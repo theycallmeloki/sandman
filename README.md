@@ -1217,6 +1217,16 @@ socket — clients speak the text protocol, never docker. A raw docker
 socket is root-equivalent; treat this fabric accordingly: private
 networks, or an L2 segment you control.
 
+### Public/private boundary
+
+Sandman is a generic public control plane. Private business logic, pipeline
+specs and data, credentials, customer or supplier records, program
+economics, and a private deployment's endpoints and topology do not belong
+in this repository. See
+[docs/security/public-private-boundary.md](docs/security/public-private-boundary.md)
+for the boundary rule, the review requirement, the release checklist, and
+the procedure for handling leaked material.
+
 ### HTTP Basic Auth (optional, default off)
 
 Set both a user and a password to gate the daemon's HTTP surface — the

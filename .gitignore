@@ -1,3 +1,9 @@
 # build artifact
 /sandman
 /sandman-local
+
+# Private key material and local credentials are never tracked. The scanner
+# and the release-hygiene gate also fail on a committed key or .env file.
+*.key
+*.pem
+.env

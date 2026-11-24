@@ -1,0 +1,9 @@
+# Pre-existing boundary findings accepted as release residuals.
+#
+# Each entry is a tracked path that still contains a forbidden reference and
+# a reason it has not been removed yet. The hygiene gate warns for these
+# paths and fails for any *new* occurrence. This is a debt ledger, not a
+# blanket allowlist: remove a line when the path is migrated or cleaned.
+#
+# This repository currently has no accepted residuals. Add a path only with
+# a written reason after a maintainer review.
