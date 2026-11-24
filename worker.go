@@ -127,6 +127,12 @@ type execResult struct {
 	// only in this process, and without it `sandman logs` was empty for
 	// exactly the jobs an operator most needs to read.
 	Log string `json:"log,omitempty"`
+	// ImageDigest is the immutable digest the worker resolved for the
+	// image it ran, so the control plane's job record names what actually
+	// executed. Empty means the worker could not observe it (image absent,
+	// no repo digest, old worker) — explicit unknown, not a fabricated
+	// value.
+	ImageDigest string `json:"imageDigest,omitempty"`
 }
 
 // maxShippedLog bounds the output returned with a result: a runaway
@@ -247,11 +253,12 @@ func cmdWorker(args []string) {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		if err := runRemoteService(req); err != nil {
+		digest, err := runRemoteService(req)
+		if err != nil {
 			writeJSON(w, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, map[string]string{"ok": "true"})
+		writeJSON(w, map[string]string{"ok": "true", "imageDigest": digest})
 	})
 	mux.HandleFunc("POST /service/refresh", func(w http.ResponseWriter, r *http.Request) {
 		var req serviceRefreshRequest
@@ -600,7 +607,7 @@ func runExecTo(nodeName string, req execRequest, live io.Writer) execResult {
 	if live != nil {
 		capture = io.MultiWriter(&logBuf, live)
 	}
-	run := func(cname string, argv, stdin []string) (int, string) {
+	run := func(cname string, argv, stdin []string) (int, string, string) {
 		if len(argv) == 0 && len(stdin) == 0 {
 			// default entry point: copy every side's files to OUT
 			code := 0
@@ -609,11 +616,11 @@ func runExecTo(nodeName string, req execRequest, live io.Writer) execResult {
 					code = c
 				}
 			}
-			return code, ""
+			return code, "", ""
 		}
 		return runDatumContainer(tr, nodeName, cname, env, mounts, outDir, capture, argv, stdin, req.Gpus)
 	}
-	primaryCode, tail := run(cname, req.Cmd, req.Stdin)
+	primaryCode, tail, imageDigest := run(cname, req.Cmd, req.Stdin)
 	// without an error-handling command a nonzero primary exit fails the
 	// datum (matching the local path): errCode carries the primary code
 	// unless an ErrCmd runs and recovers the datum. Defaulting
@@ -621,8 +628,11 @@ func runExecTo(nodeName string, req execRequest, live io.Writer) execResult {
 	// success/recovered datum.
 	errCode := primaryCode
 	if primaryCode != 0 && (len(req.ErrCmd) > 0 || len(req.ErrStdin) > 0) {
-		ec, et := run(cname+"-err", req.ErrCmd, req.ErrStdin)
+		ec, et, edigest := run(cname+"-err", req.ErrCmd, req.ErrStdin)
 		errCode, tail = ec, tail+et
+		if imageDigest == "" {
+			imageDigest = edigest
+		}
 	}
 	accepted := req.AcceptReturnCode != 0 && primaryCode == req.AcceptReturnCode
 	if primaryCode == 0 || accepted || errCode == 0 {
@@ -655,17 +665,17 @@ func runExecTo(nodeName string, req execRequest, live io.Writer) execResult {
 			outputs = append(outputs, shipFile{Path: rel, Data: data})
 			return nil
 		}); err != nil {
-			return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), Error: "scan output: " + err.Error(), Log: shippedLog(logBuf.String())}
+			return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), ImageDigest: imageDigest, Error: "scan output: " + err.Error(), Log: shippedLog(logBuf.String())}
 		}
 		if len(tail) > 2000 {
 			tail = tail[len(tail)-2000:]
 		}
-		return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), Outputs: outputs, Log: shippedLog(logBuf.String())}
+		return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), ImageDigest: imageDigest, Outputs: outputs, Log: shippedLog(logBuf.String())}
 	}
 	if len(tail) > 2000 {
 		tail = tail[len(tail)-2000:]
 	}
-	return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), Log: shippedLog(logBuf.String())}
+	return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), ImageDigest: imageDigest, Log: shippedLog(logBuf.String())}
 }
 
 // execOnHost pushes one datum attempt to a worker and decodes the result.
@@ -750,20 +760,22 @@ var (
 // runRemoteService starts a detached service container: the input files
 // are materialized into a host directory mounted at /sandman/in, and the
 // internal port is published on the worker's host address so the control
-// plane can proxy to it.
-func runRemoteService(req serviceStartRequest) error {
+// plane can proxy to it. The returned digest is the immutable image the
+// service runs (empty when the runtime exposes none), so the control plane
+// can record the evidence.
+func runRemoteService(req serviceStartRequest) (string, error) {
 	dir, err := os.MkdirTemp("", "sandman-svc-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := writeShippedFiles(dir, req.Files); err != nil {
 		os.RemoveAll(dir)
-		return err
+		return "", err
 	}
 	outDir := filepath.Join(dir, "out")
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		os.RemoveAll(dir)
-		return err
+		return "", err
 	}
 	image := req.Image
 	if image == "" {
@@ -785,14 +797,20 @@ func runRemoteService(req serviceStartRequest) error {
 	if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
 		os.RemoveAll(dir)
 		if isProvisioningError(string(out)) {
-			return fmt.Errorf("provisioning failed: %s", strings.TrimSpace(string(out)))
+			return "", fmt.Errorf("provisioning failed: %s", strings.TrimSpace(string(out)))
 		}
-		return fmt.Errorf("docker run: %s", strings.TrimSpace(string(out)))
+		return "", fmt.Errorf("docker run: %s", strings.TrimSpace(string(out)))
 	}
 	workerServicesMu.Lock()
 	workerServices[req.Name] = &workerService{dir: dir}
 	workerServicesMu.Unlock()
-	return nil
+	// The image is local now. A missing repo digest is explicit unknown:
+	// the service still runs, but the worker does not fabricate evidence.
+	digest := ""
+	if resolved, derr := (containerRunner{}).ImageDigest(image); derr == nil {
+		digest = resolved
+	}
+	return digest, nil
 }
 
 // refreshRemoteService replaces the running service's served input with

@@ -1185,8 +1185,29 @@ type Job struct {
 	Reason       string   `json:"reason,omitempty"`
 	InputCommits []string `json:"inputCommits,omitempty"`
 	OutputCommit string   `json:"outputCommit,omitempty"`
-	Started      string   `json:"started,omitempty"`
-	Finished     string   `json:"finished,omitempty"`
+	// Started is queue-entry time: the record is created in the queued
+	// state and Started is stamped then, before the per-pipeline gate
+	// hands the job a slot. It is deliberately not execution start.
+	Started string `json:"started,omitempty"`
+	// ExecutionStarted is the instant the job actually began executing:
+	// the gate handed it the pipeline slot and it left the queue. It is
+	// absent for a job that never executed (a queued job, a cancelled
+	// queue entry, or a job short-circuited by an upstream failure), so
+	// Unknown is explicit rather than a zero timestamp.
+	ExecutionStarted string `json:"executionStarted,omitempty"`
+	// Finished is terminal time. Together with ExecutionStarted it bounds
+	// the real execution duration; without ExecutionStarted it is only
+	// wall-clock elapsed since queue entry.
+	Finished string `json:"finished,omitempty"`
+	// Image is the transform image reference (tag) the job declared.
+	// Empty means the execution backend's default image.
+	Image string `json:"image,omitempty"`
+	// ImageDigest is the immutable OCI digest the execution backend
+	// resolved for Image, when it could. A nil value is the explicit
+	// unknown state — never a zero or fabricated digest — and is emitted
+	// as JSON null so downstream evidence projections can distinguish
+	// "not observed" from "observed and different".
+	ImageDigest *string `json:"imageDigest"`
 	// Version is the pipeline version the job ran under; Transform and
 	// Input are snapshots of that version's spec, populated only in full
 	// listings: a lightweight listing omits the spec-heavy fields while

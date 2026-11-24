@@ -860,11 +860,24 @@ func newJobCmd() *cobra.Command {
 				if err != nil {
 					dieErr("job inspect", err, "")
 				}
+				executionStarted := j.ExecutionStarted
+				if executionStarted == "" {
+					executionStarted = "unknown"
+				}
+				imageDigest := "unknown"
+				if j.ImageDigest != nil {
+					imageDigest = *j.ImageDigest
+				}
 				rows := [][2]string{
 					{"id", j.ID},
 					{"pipeline", j.Pipeline},
 					{"state", j.State},
 					{"reason", j.Reason},
+					{"started", j.Started},
+					{"executionStarted", executionStarted},
+					{"finished", j.Finished},
+					{"image", j.Image},
+					{"imageDigest", imageDigest},
 					{"outputCommit", j.OutputCommit},
 					{"processed", fmt.Sprintf("%d", j.Processed)},
 					{"recovered", fmt.Sprintf("%d", j.Recovered)},

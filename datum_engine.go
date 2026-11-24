@@ -500,6 +500,16 @@ type jobExec struct {
 	// when the job settles.
 	gpus []int
 
+	// imageDigest is the immutable digest an execution host reported for
+	// the image it ran; the first non-empty report wins. Empty means no
+	// worker observed one, and the job record stays explicitly unknown.
+	// imageRan records that a container execution was actually attempted,
+	// so a job whose datums were all skipped never claims a cached image's
+	// digest as executed evidence.
+	imageDigestMu sync.Mutex
+	imageDigest   string
+	imageRan      bool
+
 	// tmpDir is the job's temp directory, mounted at the container's /tmp:
 	// temp files a transform creates are host-readable, so symlinks to
 	// them resolve in the output scan.
@@ -547,6 +557,44 @@ func (jx *jobExec) restartRequested(datumID string) bool {
 
 func (jx *jobExec) canceled() bool {
 	return jx.rj.cancelled.Load()
+}
+
+// noteImageDigest records a digest reported by an execution host. The
+// first non-empty report wins: every datum of a job runs the same image,
+// so later reports add nothing, and a worker that could not resolve the
+// digest must not overwrite one that could.
+func (jx *jobExec) noteImageDigest(digest string) {
+	if digest == "" {
+		return
+	}
+	jx.imageDigestMu.Lock()
+	if jx.imageDigest == "" {
+		jx.imageDigest = digest
+	}
+	jx.imageDigestMu.Unlock()
+}
+
+// noteImageExecution records that a container execution is being attempted
+// for this job: only then is a resolved digest evidence of what ran.
+func (jx *jobExec) noteImageExecution() {
+	jx.imageDigestMu.Lock()
+	jx.imageRan = true
+	jx.imageDigestMu.Unlock()
+}
+
+// imageExecuted reports whether any container execution was attempted.
+func (jx *jobExec) imageExecuted() bool {
+	jx.imageDigestMu.Lock()
+	defer jx.imageDigestMu.Unlock()
+	return jx.imageRan
+}
+
+// imageDigestValue returns the recorded host-reported digest, or "" when no
+// host observed one.
+func (jx *jobExec) imageDigestValue() string {
+	jx.imageDigestMu.Lock()
+	defer jx.imageDigestMu.Unlock()
+	return jx.imageDigest
 }
 
 // setDatum records one datum's state and persists the pipeline's dedup
@@ -960,6 +1008,7 @@ func (d *daemon) runDatumAttempt(jx *jobExec, dt datum, index, attempt int, star
 			}
 			return code, ""
 		}
+		jx.noteImageExecution()
 		return d.runSpec(jx.pl.Pipeline.Transform, d.name, cname, env, mounts, outDir, capture, argv, stdin)
 	}
 
@@ -1138,6 +1187,10 @@ func (d *daemon) runRemoteAttempt(jx *jobExec, dt datum, index, attempt int, sta
 		return stateFailed, "execution host: " + err.Error(), nil
 	}
 	code, errCode, tail, timedOut, outputs := res.PrimaryCode, res.ErrCode, res.Tail, res.TimedOut, res.Outputs
+	// The worker resolved the immutable digest of the image it executed;
+	// the job record carries it as worker-observed evidence. An empty
+	// report (old worker, local-only image) stays unknown.
+	jx.noteImageDigest(res.ImageDigest)
 	// The worker's capture is journaled for every outcome. It used to be
 	// written only on failure, and only the 2KB the failure reason quotes,
 	// so a successful placed job left no log at all — the work most likely

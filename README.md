@@ -1053,7 +1053,16 @@ searches every job's logs.
 `?state=` (repeatable), `?history=` (version depth), `?full=1` (each job's
 own version's transform and input spec — history survives updates).
 Listing jobs of a pipeline that does not exist is an error. Job inspection
-accepts a job id or its output commit. `POST …/{id}/cancel` and `…/stop`
+accepts a job id or its output commit. Each job record distinguishes
+queue-entry time (`started`) from the real execution start
+(`executionStarted`, stamped when the pipeline gate hands the job its
+slot) and carries the resolved immutable image digest (`imageDigest`)
+beside the declared image reference (`image`). A job that never executed
+has no `executionStarted`; a digest the execution backend could not
+observe is JSON `null` — an explicit unknown, never a zero or a
+fabricated value. The `run-observability/v1` projection uses exactly
+these fields for queue wait and execution duration.
+`POST …/{id}/cancel` and `…/stop`
 kill the in-flight work and mark the job killed; `DELETE …/{id}` removes
 the record after finalizing its output revision; `GET …/{id}/wait` blocks
 until the job is terminal. Datums live under
