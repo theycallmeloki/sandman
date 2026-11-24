@@ -126,7 +126,9 @@ func clientWorkerRunCmd(worker, addr, image string, env, argv []string) int {
 // execOnWorker posts one request to a worker's /exec and decodes either
 // the streamed NDJSON reply (live output) or the older single JSON result.
 // A single-result reply's Log is written to out so the command still
-// behaves like a run; a streamed reply was already written live.
+// behaves like a run; a streamed reply was already written live. When
+// SANDMAN_WORKER_TOKEN is set it authenticates the direct exec the same way
+// the control plane does.
 func execOnWorker(ctx context.Context, base string, req execRequest, out io.Writer) (execResult, error) {
 	b, err := json.Marshal(req)
 	if err != nil {
@@ -137,6 +139,7 @@ func execOnWorker(ctx context.Context, base string, req execRequest, out io.Writ
 		return execResult{}, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	applyWorkerToken(httpReq, workerTokenFromEnv())
 	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
 		return execResult{}, err

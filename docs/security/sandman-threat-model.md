@@ -146,7 +146,9 @@ P1 (required before the fabric can be considered trusted beyond the
 current LAN):
 
 - authenticated worker join and `/exec` (worker token), so a reachable
-  worker is not automatically an open executor;
+  worker is not automatically an open executor — implemented as an optional
+  shared bearer secret (`SANDMAN_WORKER_TOKEN`, default off); it raises the
+  bar but is not per-worker identity or mTLS;
 - mutation audit log (op, source IP, timestamp, status);
 - explicit ingress/egress policy for MCP/REST and agent networks;
 - continued secret-at-rest verification and backup tests.

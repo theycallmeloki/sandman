@@ -25,7 +25,10 @@ ExecStartPre=/bin/mkdir -p /var/lib/sandman/jobs
 # Optional HTTP Basic Auth for the API, MCP, and dashboard. Create this
 # root-owned file (mode 0600) with SANDMAN_AUTH_USER=... and either
 # SANDMAN_AUTH_PASSWORD=... or SANDMAN_AUTH_PASSWORD_FILE=... and restart.
-# The leading '-' keeps the unit valid when the file is absent (auth off).
+# The same file may carry SANDMAN_WORKER_TOKEN=... to require the shared
+# worker token on host registration and worker /exec (set the same value
+# on every worker). The leading '-' keeps the unit valid when the file is
+# absent (both features off).
 # systemd reads this file before dropping to the sandman user, so the
 # file itself may remain root:root 0600. A password FILE named *inside*
 # it must be readable by the sandman user (root:sandman 0640).

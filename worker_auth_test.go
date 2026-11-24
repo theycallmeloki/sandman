@@ -28,7 +28,7 @@ func TestRegisterHostSendsControlPlaneAuth(t *testing.T) {
 
 	addr := srv.URL
 	cfg := authConfig{User: "worker-user", Password: "worker-pass"}
-	if err := registerHost(addr, "worker-1", "10.0.0.2:9595", nil, nil, cfg); err != nil {
+	if err := registerHost(addr, "worker-1", "10.0.0.2:9595", nil, nil, cfg, ""); err != nil {
 		t.Fatalf("registerHost with auth: %v", err)
 	}
 	if !saw || gotUser != cfg.User || gotPass != cfg.Password {

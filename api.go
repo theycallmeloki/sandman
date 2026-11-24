@@ -1020,6 +1020,13 @@ func (d *daemon) deleteSecretH(w http.ResponseWriter, r *http.Request) error {
 // host bearing the required label is available, and its output provably
 // came from that host's execution.
 func (d *daemon) registerHostH(w http.ResponseWriter, r *http.Request) error {
+	// The worker token is checked before the body is read and before any
+	// registry mutation: an unauthenticated join or heartbeat must leave
+	// the fleet exactly as it was. Empty d.workerToken means default-off.
+	if !workerTokenOK(r, d.workerToken) {
+		rejectWorkerToken(w)
+		return nil
+	}
 	var body struct {
 		Name   string    `json:"name"`
 		Addr   string    `json:"addr"`

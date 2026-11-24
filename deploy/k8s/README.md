@@ -22,6 +22,12 @@ kubectl -n monitoring create secret generic sandman-auth \
 - `hook-configmap.yaml` injects `SANDMAN_AUTH_USER` and
   `SANDMAN_AUTH_PASSWORD` into each worker from `sandman/sandman-auth`.
   Workers use those credentials for `/api/v1/hosts` registration.
+- It also injects `SANDMAN_WORKER_TOKEN` from the optional `workerToken`
+  key in the same Secret. Leave that key absent to keep worker-token
+  enforcement off (the default); when the daemon sets
+  `SANDMAN_WORKER_TOKEN`, add the key with the same value and restart the
+  worker fleet. See `deploy/ops/README.md` for the rollout order and the
+  no-TLS caveat.
 - `sandmand-monitor.yaml` attaches the same credentials to the
   ServiceMonitor scrape.
 - The worker image must be new enough to send the credentials; the hook
@@ -40,9 +46,10 @@ implements NetworkPolicy; on a CNI without enforcement this is a no-op.
 
 The worker pods are created with `hostNetwork: true` and a privileged
 dockerd-in-Docker sidecar. **Pod NetworkPolicy does not apply to
-hostNetwork pods.** The worker's unauthenticated exec endpoint on TCP 9595
-(and its traffic to the LAN daemon on 4242) is therefore not restricted by
-this manifest. The node/CNI rule remains required:
+hostNetwork pods.** The worker's exec endpoint on TCP 9595 (open unless
+`SANDMAN_WORKER_TOKEN` is set, and then still only token-gated over
+cleartext) and its traffic to the LAN daemon on 4242 are therefore not
+restricted by this manifest. The node/CNI rule remains required:
 
 - enforce 4242 only from operator/worker CIDRs and 9595 only from the
   control-plane host on each node (host firewall, or a CNI that actually

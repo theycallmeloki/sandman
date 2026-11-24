@@ -185,16 +185,55 @@ each Kubernetes node (host firewall, CNI with host-firewall support, or the
 node's own enforcement), and this script is the host-side reference for
 that rule.
 
-## Worker exec endpoint is separate
+## Worker join and exec authentication
 
 HTTP Basic Auth covers the HTTP API, MCP, and dashboard (and worker
-*registration*). The fabric's text protocol and the worker's `/exec`
-endpoint are different protocols on different paths: `/exec` remains
-unauthenticated and, when `-advertise` is set, listens on all interfaces.
-The 9595 firewall rule restricts **who can reach** that endpoint; it does
-not authenticate the caller and does not change the protocol. Do not treat
-the firewall as a substitute for the worker-token work
-(`pemqual-9q2.6.3`).
+*registration*). `SANDMAN_WORKER_TOKEN` is an additional, optional shared
+secret for the two worker-facing protocols: `POST /api/v1/hosts`
+(join/heartbeat) and the worker's direct `POST /exec`. It is **default
+off**: with the variable unset on both ends, the historical trusted-LAN
+behaviour is unchanged.
+
+Put the same random, high-entropy value in the daemon's and every
+worker's environment. Both units already read
+`/etc/sandman/auth.env`, so the token can live there:
+
+```sh
+# daemon host and every worker host, same value
+sudo touch /etc/sandman/auth.env
+sudo chmod 600 /etc/sandman/auth.env
+echo 'SANDMAN_WORKER_TOKEN=replace-with-a-long-random-value' \
+  | sudo tee -a /etc/sandman/auth.env >/dev/null
+```
+
+The token travels in `X-Sandman-Worker-Token: Bearer <token>` (bare
+token accepted; `Authorization: Bearer` also works where Basic Auth is
+not used), is compared in constant time, and is never logged or echoed.
+A worker request still needs Basic Auth when the control plane's HTTP
+surface is gated, so both credentials are sent together.
+
+### Rollout order
+
+1. Upgrade the daemon and all workers with `SANDMAN_WORKER_TOKEN` unset.
+   The default-off binary preserves the old join and exec paths.
+2. Drain the fleet of in-flight placed jobs, set the same token on the
+   daemon and every worker, and restart the daemon and worker fleet.
+   Do not leave a mixed-token steady state: a daemon with the token
+   rejects unauthenticated registration and a worker with it rejects an
+   unauthenticated exec push. The host registry is in memory and
+   repopulates on the next heartbeat.
+3. Verify a worker rejoins and a placed/ad-hoc exec succeeds.
+
+### Cleartext caveat
+
+The token crosses plain HTTP; v1 has no TLS. It is a bar-raiser against
+accidental access and an open executor, not identity or mTLS: a network
+observer can read or replay it, and any holder can join or execute. Keep
+the 9595 firewall rule; do not treat the token as a replacement for it.
+The fabric's text protocol remains outside both Basic Auth and the
+worker token. An operator host running `sandman run --worker` also needs
+`SANDMAN_WORKER_TOKEN` in its environment, since that command dials the
+worker directly.
 
 See `docs/security/sandman-threat-model.md` for the full risk model and the
 2026-11-24 deferral conditions.

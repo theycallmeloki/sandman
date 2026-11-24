@@ -134,6 +134,12 @@ type daemon struct {
 	// auth gates the HTTP surface (API, MCP, dashboard) when enabled; the
 	// zero value leaves the port open, preserving the trusted-LAN default.
 	auth authConfig
+
+	// workerToken gates worker host registration and the workers' direct
+	// exec endpoint when set; empty preserves the trusted-LAN default. It
+	// is shared with workers via SANDMAN_WORKER_TOKEN and only covers those
+	// two worker-facing protocols, not the rest of the HTTP API.
+	workerToken string
 }
 
 func (d *daemon) getMCP() *mcpServer {
@@ -185,10 +191,13 @@ func cmdDaemon(args []string) {
 	// tighten secret material written by an earlier release (0755 dir,
 	// 0644 files); a missing store is normal and never fails startup
 	hardenSecretStore(*state)
-	d := &daemon{reg: newRegistry(*state, *name), state: *state, name: *name, store: store.New(*state), hosts: newHostRegistry(30 * time.Second), runner: containerRunner{}, running: map[string]*runningJob{}, auth: auth}
+	d := &daemon{reg: newRegistry(*state, *name), state: *state, name: *name, store: store.New(*state), hosts: newHostRegistry(30 * time.Second), runner: containerRunner{}, running: map[string]*runningJob{}, auth: auth, workerToken: workerTokenFromEnv()}
 	d.text = textBackend{nodeName: *name, handleNodes: d.handleNodes, handleStats: d.handleStats, handleRun: d.handleRun}
 	if auth.enabled() {
 		log.Printf("sandmand: HTTP Basic Auth enabled for the API, MCP, and dashboard")
+	}
+	if d.workerToken != "" {
+		log.Printf("sandmand: worker token required for host registration and worker exec")
 	}
 	d.store.SetOnFinish(func() { d.stateChanged.signal() })
 	if *runner == "process" {

@@ -153,7 +153,7 @@ func cmdWorker(args []string) {
 	authPassword := fs.String("auth-password", "", "control-plane HTTP Basic Auth password (default $SANDMAN_AUTH_PASSWORD; prefer env or -auth-password-file)")
 	authPasswordFile := fs.String("auth-password-file", "", "read the control-plane HTTP Basic Auth password from a file (default $SANDMAN_AUTH_PASSWORD_FILE)")
 	port := fs.Int("port", 0, "exec endpoint port (0 = ephemeral)")
-	advertise := fs.String("advertise", "", "host:port the control plane must dial to reach this worker (required for placement on a remote host; binds the exec endpoint on all interfaces — the endpoint is unauthenticated, so only set this when the control plane is on another host)")
+	advertise := fs.String("advertise", "", "host:port the control plane must dial to reach this worker (required for placement on a remote host; binds the exec endpoint on all interfaces — set SANDMAN_WORKER_TOKEN on both ends when the control plane is on another host)")
 	var labels multiFlag
 	fs.Var(&labels, "label", "placement label this host bears (repeatable)")
 	var gpuFilter multiFlag
@@ -164,12 +164,17 @@ func cmdWorker(args []string) {
 		fmt.Fprintf(os.Stderr, "sandman worker: auth: %v\n", err)
 		os.Exit(2)
 	}
+	// The shared worker token is read once. Empty means the exec endpoint
+	// and the control plane's host registry stay open (trusted-LAN
+	// default); set on both ends it makes registration and direct exec
+	// fail closed.
+	workerToken := workerTokenFromEnv()
 	if *name == "" {
 		// a bare `sandman worker` is a legal default worker: the unit and
 		// installer can omit every flag, and the node still joins the
 		// fleet under its hostname with the daemon discovered via mDNS
 		// (placement needs -advertise, which stays explicit — the exec
-		// endpoint is unauthenticated).
+		// endpoint is open unless SANDMAN_WORKER_TOKEN is set).
 		host, err := os.Hostname()
 		if err != nil || host == "" {
 			fmt.Fprintln(os.Stderr, "sandman worker: -name is required (cannot determine hostname)")
@@ -208,8 +213,8 @@ func cmdWorker(args []string) {
 		}
 	}
 
-	// the exec listener binds loopback by default: the endpoint is
-	// unauthenticated, so it must not be reachable off-host unless the
+	// the exec listener binds loopback by default: without a worker token
+	// the endpoint is open, so it must not be reachable off-host unless the
 	// operator explicitly advertises a reachable address (remote
 	// placement) — then it listens on every interface so the
 	// advertised host is actually reachable, and registers the
@@ -231,18 +236,7 @@ func cmdWorker(args []string) {
 		addr = *advertise
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /exec", func(w http.ResponseWriter, r *http.Request) {
-		var req execRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "bad request", http.StatusBadRequest)
-			return
-		}
-		if req.Stream {
-			serveExecStream(w, r, *name, req)
-			return
-		}
-		writeJSON(w, runExec(*name, req))
-	})
+	mux.HandleFunc("POST /exec", workerExecHandler(*name, workerToken))
 	// remote service support: the control plane asks the worker
 	// to keep a service container alive serving a materialized input
 	// directory; the control-plane host proxies its external port to
@@ -370,7 +364,7 @@ func cmdWorker(args []string) {
 		fmt.Fprintf(os.Stderr, "sandman worker %s: GPUs schedulable: %v\n", *name, names)
 	}
 	for {
-		if err := registerHost(*control, *name, addr, labels, gpus, controlAuth); err != nil {
+		if err := registerHost(*control, *name, addr, labels, gpus, controlAuth, workerToken); err != nil {
 			fmt.Fprintf(os.Stderr, "sandman worker %s: register: %v\n", *name, err)
 		}
 		select {
@@ -378,6 +372,29 @@ func cmdWorker(args []string) {
 			return
 		case <-time.After(3 * time.Second):
 		}
+	}
+}
+
+// workerExecHandler serves the worker's direct POST /exec. When token is
+// non-empty the request must carry it before the body is decoded or any
+// container starts; rejection is a uniform 401 and never echoes the token.
+// An empty token is the historical default-off endpoint.
+func workerExecHandler(nodeName, token string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !workerTokenOK(r, token) {
+			rejectWorkerToken(w)
+			return
+		}
+		var req execRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		if req.Stream {
+			serveExecStream(w, r, nodeName, req)
+			return
+		}
+		writeJSON(w, runExec(nodeName, req))
 	}
 }
 
@@ -420,8 +437,9 @@ func detectGPUs(filter []string) []GpuInfo {
 }
 
 // registerHost joins (or refreshes) the worker in the control plane's
-// host registry.
-func registerHost(control, name, addr string, labels []string, gpus []GpuInfo, auth authConfig) error {
+// host registry. The shared worker token, when set, travels in
+// X-Sandman-Worker-Token alongside any HTTP Basic Auth credentials.
+func registerHost(control, name, addr string, labels []string, gpus []GpuInfo, auth authConfig, workerToken string) error {
 	body, err := json.Marshal(map[string]any{"name": name, "addr": addr, "labels": labels, "gpus": gpus})
 	if err != nil {
 		return err
@@ -432,6 +450,7 @@ func registerHost(control, name, addr string, labels []string, gpus []GpuInfo, a
 	}
 	req.Header.Set("Content-Type", "application/json")
 	auth.apply(req)
+	applyWorkerToken(req, workerToken)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
@@ -673,6 +692,7 @@ func (d *daemon) execOnHost(ctx context.Context, h *execHost, req execRequest) (
 		return execResult{}, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	applyWorkerToken(httpReq, d.workerToken)
 	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
 		return execResult{}, err
