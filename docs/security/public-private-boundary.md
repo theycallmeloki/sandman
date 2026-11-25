@@ -113,11 +113,18 @@ Clive's configuration and results stay private.
   range. It fails on a finding and never requires a private repository or a
   repository secret.
 - `scripts/release-hygiene.sh` checks the tracked tree for private key
-  files, forbidden Clive-specific identifiers, private-repository access in
-  the scanner workflow, and the presence of this policy. A pre-existing
-  finding is recorded, with a written reason, in
+  files, forbidden Clive-specific identifiers, the operator's live
+  ingress/registry domain, private-repository access in the scanner
+  workflow, and the presence of this policy. A pre-existing finding is
+  recorded, with an owner and a reason, in
   `scripts/release-hygiene-baseline.txt`; that ledger is debt, not a blanket
-  exception, and any new occurrence fails the gate.
+  exception, and any new occurrence fails the gate. The gate also fails when
+  a ledger entry lacks an owner or reason, or names a path that is no longer
+  tracked.
+- `.gitleaks.toml` carries a rule for the same live domain, so the pinned
+  secret scan also catches it in the working tree and in new commits. Its
+  only path-scoped exception is the exact live reference-deployment wiring
+  recorded in the ledger.
 - The `Release` tag workflow depends on a `hygiene` job that runs the same
   two scripts. A tag cannot publish when either check fails.
 - Exceptions to a blocking rule require a reviewed allowlist entry with a
@@ -154,3 +161,12 @@ image references, or a live Clive deployment address to code, tests,
 examples, or docs. Deployment manifests in `deploy/` are public reference
 material: they may carry a reference LAN address, but never a credential or
 business data, and new private addresses must not be added.
+
+The worker image reference in `deploy/k8s/hook-configmap.yaml` and the test
+that asserts it are retained as ledgered debt with an owner in
+`scripts/release-hygiene-baseline.txt`: the hook is applied to the live
+cluster and the image exists only in the operator registry, so changing it
+unilaterally would break live worker pods. Publish the worker image
+somewhere public, then update the hook and the test together. Do not add a
+second live registry or ingress reference; generic material uses
+`registry.example` or another placeholder.
