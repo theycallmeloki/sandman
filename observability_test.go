@@ -218,7 +218,7 @@ func TestStaleJobPreservesExecutionEvidence(t *testing.T) {
 // is used as-is without consulting docker.
 func TestImageDigestPropagation(t *testing.T) {
 	const digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	const repoDigest = "registry.example/pemqual/fabric@" + digest
+	const repoDigest = "registry.example/fabric@" + digest
 
 	// A fake docker: `image inspect` reports the RepoDigests list, `run`
 	// succeeds. Nothing touches a real daemon.
@@ -230,7 +230,7 @@ func TestImageDigestPropagation(t *testing.T) {
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("REPO_DIGESTS", `["`+repoDigest+`"]`)
 
-	res := containerRunner{}.Run(JobSpec{Image: "registry.example/pemqual/fabric:af649a8", Name: "digest-test", OutDir: t.TempDir(), Cmd: []string{"true"}, ResolveImageDigest: true})
+	res := containerRunner{}.Run(JobSpec{Image: "registry.example/fabric:af649a8", Name: "digest-test", OutDir: t.TempDir(), Cmd: []string{"true"}, ResolveImageDigest: true})
 	if res.Code != 0 {
 		t.Fatalf("fake docker run failed: code %d tail %q", res.Code, res.Tail)
 	}
@@ -240,7 +240,7 @@ func TestImageDigestPropagation(t *testing.T) {
 
 	// The worker's exec result carries the digest to the control plane.
 	worker := runExec("node", execRequest{
-		JobID: "j1", Cname: "sandman-j1-0-1", Image: "registry.example/pemqual/fabric:af649a8",
+		JobID: "j1", Cname: "sandman-j1-0-1", Image: "registry.example/fabric:af649a8",
 		Cmd: []string{"true"},
 	})
 	if worker.PrimaryCode != 0 {
@@ -253,7 +253,7 @@ func TestImageDigestPropagation(t *testing.T) {
 	// The worker's remote-service start returns the same digest so the
 	// control plane can record a placed service's executed image.
 	serviceDigest, err := runRemoteService(serviceStartRequest{
-		Name: "digest-service", Image: "registry.example/pemqual/fabric:af649a8", InternalPort: 18080,
+		Name: "digest-service", Image: "registry.example/fabric:af649a8", InternalPort: 18080,
 	})
 	defer stopRemoteService("digest-service")
 	if err != nil {
@@ -274,10 +274,10 @@ func TestImageDigestPropagation(t *testing.T) {
 	d.store = store.New(filepath.Join(d.state, "store"))
 	pl := pipelineRec{Pipeline: client.Pipeline{
 		Name:      "p",
-		Transform: &client.Transform{Image: "registry.example/pemqual/fabric:af649a8"},
+		Transform: &client.Transform{Image: "registry.example/fabric:af649a8"},
 	}}
 	rec := newJobRec(pl, nil, "record-job")
-	if rec.Image != "registry.example/pemqual/fabric:af649a8" {
+	if rec.Image != "registry.example/fabric:af649a8" {
 		t.Fatalf("job record image = %q, want the declared reference", rec.Image)
 	}
 	if rec.ImageDigest != nil {
