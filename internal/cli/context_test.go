@@ -100,11 +100,6 @@ func TestContextCoverageRequiresSubjectAndValidDate(t *testing.T) {
 
 const cliClaimTerms = `{"terms":[{"id":"coverage","name":"Coverage"}]}`
 
-func shaHex(body string) string {
-	sum := sha256.Sum256([]byte(body))
-	return hex.EncodeToString(sum[:])
-}
-
 func readSHA(t *testing.T, path string) string {
 	t.Helper()
 	body, err := os.ReadFile(path)
