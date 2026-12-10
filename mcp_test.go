@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"sandman/internal/contextpack"
 	"sandman/internal/store"
 )
 
@@ -1167,5 +1170,489 @@ func TestMCPBranchAndFileTools(t *testing.T) {
 	})
 	if rpcErr != nil || res.IsError {
 		t.Fatalf("repo_delete failed: %v %v", rpcErr, res)
+	}
+}
+
+// writeContextPackFixture builds a small neutral context pack for the MCP
+// context tools. Hashes are computed from the exact bytes written, so claim
+// verification starts current. The demo subject id is declared as a subject
+// type because a pack claim's subject is validated against that declaration;
+// the subject's own type is dataset.
+func writeContextPackFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	write := func(rel string, body []byte) string {
+		t.Helper()
+		path := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(body)
+		return hex.EncodeToString(sum[:])
+	}
+
+	packHash := write("pack.json", []byte(`{
+  "schemaVersion": "context/v1",
+  "grades": [
+    {"id": "unknown", "rank": 0},
+    {"id": "estimated", "rank": 1},
+    {"id": "observed", "rank": 2},
+    {"id": "verified", "rank": 3}
+  ],
+  "subjectTypes": ["dataset"],
+  "thresholds": {"answerable": 0.75}
+}`))
+	termsHash := write("terms.json", []byte(`{
+  "terms": [
+    {
+      "id": "coverage",
+      "name": "Evidence Coverage",
+      "definition": "Share of required weight backed by satisfied requirements.",
+      "synonyms": ["readiness"],
+      "unit": "fraction",
+      "owner": "data",
+      "source": "pack",
+      "status": "certified"
+    },
+    {
+      "id": "freshness",
+      "name": "Evidence Freshness",
+      "definition": "Age of an estimate relative to its maximum allowed age.",
+      "synonyms": ["recency"],
+      "unit": "days",
+      "owner": "data",
+      "source": "pack",
+      "status": "certified"
+    }
+  ]
+}`))
+	write("relations.json", []byte(`{"relations": []}`))
+	reqHash := write("requirements.json", []byte(`{
+  "requirements": [
+    {
+      "id": "profile.row_count",
+      "appliesTo": "dataset",
+      "kind": "fact",
+      "selector": "profile.row_count",
+      "minGrade": "observed",
+      "maxAgeDays": 30,
+      "weight": 1,
+      "description": "Current row count from the profiler.",
+      "settle": {"action": "run the profiler on the current snapshot", "owner": "data", "effort": "minutes"}
+    },
+    {
+      "id": "quality.grade",
+      "appliesTo": "dataset",
+      "kind": "claim",
+      "predicate": "quality.grade",
+      "minGrade": "observed",
+      "weight": 1,
+      "description": "Quality grade stated by the quality report.",
+      "settle": {"action": "refresh the quality assessment", "owner": "data", "effort": "hours"}
+    },
+    {
+      "id": "profile.pii_scan",
+      "appliesTo": "dataset",
+      "kind": "fact",
+      "selector": "profile.pii_scan",
+      "minGrade": "observed",
+      "weight": 1,
+      "description": "Current PII scan result.",
+      "settle": {"action": "run the PII scan", "owner": "privacy", "effort": "hours"}
+    }
+  ]
+}`))
+
+	obsBody := []byte(`{"quality": {"grade": 0.82}}`)
+	obsHash := write("observations/quality.json", obsBody)
+
+	write("claims/quality.json", []byte(fmt.Sprintf(`{
+  "id": "quality.grade",
+  "subject": "demo",
+  "predicate": "quality.grade",
+  "value": 0.82,
+  "grade": "observed",
+  "status": "current",
+  "asOf": "2026-12-01",
+  "source": "quality report",
+  "note": "",
+  "certifiedBy": "fixture",
+  "binding": {
+    "evidence": [
+      {"kind": "file", "path": "observations/quality.json", "sha256": %q},
+      {"kind": "commit", "repo": "fixtures/demo", "branch": "main", "commit": "abc123"},
+      {"kind": "observation", "repo": "fixtures/demo", "branch": "main", "observationId": "obs-quality-1"}
+    ],
+    "definitions": [
+      {"path": "pack.json", "sha256": %q},
+      {"path": "terms.json", "sha256": %q},
+      {"path": "requirements.json", "sha256": %q}
+    ],
+    "evaluator": "context/v1"
+  }
+}`, obsHash, packHash, termsHash, reqHash)))
+
+	write("claims/quality.source.json", []byte(fmt.Sprintf(`{
+  "id": "quality.source",
+  "subject": "demo",
+  "predicate": "quality.source",
+  "value": "legacy",
+  "grade": "estimated",
+  "status": "revoked",
+  "asOf": "2026-12-01",
+  "source": "legacy report",
+  "note": "",
+  "binding": {
+    "evidence": [
+      {"kind": "file", "path": "observations/missing.json", "sha256": %q}
+    ],
+    "definitions": [
+      {"path": "pack.json", "sha256": %q}
+    ],
+    "evaluator": "context/v1"
+  }
+}`, strings.Repeat("0", 64), packHash)))
+
+	write("subjects/demo.json", []byte(`{
+  "id": "demo",
+  "type": "dataset",
+  "record": {
+    "profile": {
+      "row_count": {
+        "value": 120000,
+        "unit": "rows",
+        "evidence": "observed",
+        "source": "profiler",
+        "as_of": "2026-12-01",
+        "note": ""
+      },
+      "pii_scan": {
+        "value": null,
+        "unit": "rows",
+        "evidence": "unknown",
+        "source": "",
+        "as_of": "2026-12-01",
+        "note": "PII scan has not run"
+      }
+    }
+  },
+  "claims": []
+}`))
+
+	return dir
+}
+
+// TestMCPContextTools exercises the read-only context pack tools end to end:
+// vocabulary reads, coverage evaluation, claim drift, and evidence tracing.
+func TestMCPContextTools(t *testing.T) {
+	d, addr, cleanup := setupTestDaemon(t)
+	defer cleanup()
+
+	packDir := writeContextPackFixture(t)
+	d.contextPack = packDir
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sr, msgPath := connectSSE(ctx, t, fmt.Sprintf("http://%s/mcp/sse", addr))
+	defer sr.resp.Body.Close()
+	msgURL := fmt.Sprintf("http://%s%s", addr, msgPath)
+
+	nextID := 0
+	rpc := func(method string, params any) (json.RawMessage, *jsonRPCError) {
+		nextID++
+		req := map[string]any{"jsonrpc": "2.0", "id": nextID, "method": method}
+		if params != nil {
+			req["params"] = params
+		}
+		resp, err := postMessage(t, msgURL, req)
+		if err != nil {
+			t.Fatalf("%s POST failed: %v", method, err)
+		}
+		defer resp.Body.Close()
+		ev, err := sr.readEvent(5 * time.Second)
+		if err != nil {
+			t.Fatalf("%s read event: %v", method, err)
+		}
+		var out struct {
+			JSONRPC string          `json:"jsonrpc"`
+			ID      json.RawMessage `json:"id"`
+			Result  json.RawMessage `json:"result"`
+			Error   *jsonRPCError   `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(ev.Data), &out); err != nil {
+			t.Fatalf("%s unmarshal response: %v\ndata: %s", method, err, ev.Data)
+		}
+		return out.Result, out.Error
+	}
+	callTool := func(name string, args map[string]any) (*mcpToolResult, *jsonRPCError) {
+		raw, rpcErr := rpc("tools/call", map[string]any{"name": name, "arguments": args})
+		if rpcErr != nil {
+			return nil, rpcErr
+		}
+		var res mcpToolResult
+		if err := json.Unmarshal(raw, &res); err != nil {
+			t.Fatalf("callTool %s unmarshal result: %v", name, err)
+		}
+		return &res, nil
+	}
+	mustCall := func(name string, args map[string]any) *mcpToolResult {
+		t.Helper()
+		res, rpcErr := callTool(name, args)
+		if rpcErr != nil {
+			t.Fatalf("%s rpc error: %+v", name, rpcErr)
+		}
+		if res.IsError {
+			t.Fatalf("%s failed: %s", name, res.Content[0].Text)
+		}
+		return res
+	}
+
+	// Initialize advertises the sequencing and the unknown boundary.
+	initRaw, initErr := rpc("initialize", map[string]any{
+		"protocolVersion": "2024-11-05",
+		"capabilities":    map[string]any{},
+		"clientInfo":      map[string]string{"name": "test-client", "version": "1.0"},
+	})
+	if initErr != nil {
+		t.Fatalf("initialize rpc error: %+v", initErr)
+	}
+	var initRes struct {
+		Instructions string `json:"instructions"`
+	}
+	if err := json.Unmarshal(initRaw, &initRes); err != nil {
+		t.Fatalf("unmarshal initialize result: %v", err)
+	}
+	if !strings.Contains(initRes.Instructions, "context_get") {
+		t.Fatalf("initialize instructions do not mention context_get: %s", initRes.Instructions)
+	}
+	if !strings.Contains(strings.ToLower(initRes.Instructions), "unknown") {
+		t.Fatalf("initialize instructions do not mention the unknown boundary: %s", initRes.Instructions)
+	}
+
+	// tools/list includes the four context tools and stays curated.
+	listRaw, listErr := rpc("tools/list", map[string]any{})
+	if listErr != nil {
+		t.Fatalf("tools/list rpc error: %+v", listErr)
+	}
+	var listRes struct {
+		Tools []mcpTool `json:"tools"`
+	}
+	if err := json.Unmarshal(listRaw, &listRes); err != nil {
+		t.Fatalf("unmarshal tools/list result: %v", err)
+	}
+	if len(listRes.Tools) < 25 {
+		t.Fatalf("tools/list has %d tools, want >= 25", len(listRes.Tools))
+	}
+	toolNames := make(map[string]bool, len(listRes.Tools))
+	for _, tool := range listRes.Tools {
+		toolNames[tool.Name] = true
+	}
+	for _, name := range []string{"context_get", "coverage_get", "claims_status", "evidence_trace"} {
+		if !toolNames[name] {
+			t.Errorf("tools/list missing %q", name)
+		}
+	}
+
+	// context_get: terms and requirements.
+	res := mustCall("context_get", map[string]any{})
+	var summary struct {
+		SchemaVersion string                    `json:"schemaVersion"`
+		SubjectTypes  []string                  `json:"subjectTypes"`
+		Grades        []contextpack.Grade       `json:"grades"`
+		Thresholds    *contextpack.Thresholds   `json:"thresholds"`
+		Terms         []contextpack.Term        `json:"terms"`
+		Requirements  []contextpack.Requirement `json:"requirements"`
+	}
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &summary); err != nil {
+		t.Fatalf("unmarshal context_get: %v", err)
+	}
+	if summary.SchemaVersion != contextpack.SchemaVersion {
+		t.Fatalf("context_get schemaVersion = %q", summary.SchemaVersion)
+	}
+	if len(summary.Terms) != 2 {
+		t.Fatalf("context_get terms = %d, want 2", len(summary.Terms))
+	}
+	if len(summary.Grades) != 4 || summary.Thresholds == nil || summary.Thresholds.Answerable == nil {
+		t.Fatalf("context_get grades/thresholds = %#v / %#v", summary.Grades, summary.Thresholds)
+	}
+	res = mustCall("context_get", map[string]any{"subjectType": "dataset"})
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &summary); err != nil {
+		t.Fatalf("unmarshal context_get filtered: %v", err)
+	}
+	if len(summary.Requirements) != 3 {
+		t.Fatalf("context_get dataset requirements = %d, want 3", len(summary.Requirements))
+	}
+	res = mustCall("context_get", map[string]any{"term": "evidence coverage"})
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &summary); err != nil {
+		t.Fatalf("unmarshal context_get term: %v", err)
+	}
+	if len(summary.Terms) != 1 || summary.Terms[0].ID != "coverage" {
+		t.Fatalf("context_get term filter = %#v", summary.Terms)
+	}
+	res, rpcErr := callTool("context_get", map[string]any{"term": "does-not-exist"})
+	if rpcErr != nil || res == nil || !res.IsError {
+		t.Fatalf("context_get unknown term: rpcErr=%v res=%+v", rpcErr, res)
+	}
+	if !strings.Contains(res.Content[0].Text, "does-not-exist") {
+		t.Fatalf("context_get unknown term error does not name the term: %s", res.Content[0].Text)
+	}
+
+	// coverage_get: successful report with a reasoned, settleable gap.
+	res = mustCall("coverage_get", map[string]any{"subject": "demo", "asOf": "2026-12-10"})
+	var report contextpack.Report
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &report); err != nil {
+		t.Fatalf("unmarshal coverage report: %v", err)
+	}
+	if report.Subject != "demo" || report.SubjectType != "dataset" {
+		t.Fatalf("coverage subject = %q (%q)", report.Subject, report.SubjectType)
+	}
+	if report.Required != 3 || report.Satisfied != 2 || report.Unknown != 1 || report.Missing != 0 || report.Stale != 0 {
+		t.Fatalf("coverage counts = %+v", report)
+	}
+	if report.Coverage <= 0 || report.Coverage >= 1 {
+		t.Fatalf("coverage = %v, want a partial non-zero value", report.Coverage)
+	}
+	if report.Answerable {
+		t.Fatalf("report unexpectedly answerable at coverage %v", report.Coverage)
+	}
+	var gap *contextpack.Item
+	for i := range report.Items {
+		if report.Items[i].ID == "profile.pii_scan" {
+			gap = &report.Items[i]
+		}
+	}
+	if gap == nil {
+		t.Fatal("coverage report omitted profile.pii_scan")
+	}
+	if gap.Status != contextpack.StatusUnknown || gap.Reason == "" || gap.Settle.Action == "" {
+		t.Fatalf("gap = %+v, want unknown with a reason and settle action", gap)
+	}
+
+	// claims_status: current, drifted, restored, and revoked.
+	decodeStatus := func(res *mcpToolResult) contextpack.ClaimStatus {
+		t.Helper()
+		var status contextpack.ClaimStatus
+		if err := json.Unmarshal([]byte(res.Content[0].Text), &status); err != nil {
+			t.Fatalf("unmarshal claim status: %v", err)
+		}
+		return status
+	}
+	status := decodeStatus(mustCall("claims_status", map[string]any{"claim": "quality.grade"}))
+	if status.State != contextpack.EvidenceCurrent {
+		t.Fatalf("initial claim state = %q, want current", status.State)
+	}
+	if len(status.Evidence) != 3 || len(status.Definitions) != 3 {
+		t.Fatalf("initial claim refs = %d evidence, %d definitions", len(status.Evidence), len(status.Definitions))
+	}
+	res = mustCall("claims_status", map[string]any{})
+	var statuses []contextpack.ClaimStatus
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &statuses); err != nil {
+		t.Fatalf("unmarshal claim statuses: %v", err)
+	}
+	if len(statuses) != 2 || statuses[0].ID != "quality.grade" || statuses[1].ID != "quality.source" {
+		t.Fatalf("claim statuses = %#v", statuses)
+	}
+
+	obsPath := filepath.Join(packDir, "observations", "quality.json")
+	original, err := os.ReadFile(obsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(obsPath, []byte(`{"quality": {"grade": 0.1}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	status = decodeStatus(mustCall("claims_status", map[string]any{"claim": "quality.grade"}))
+	if status.State != contextpack.StatusStale {
+		t.Fatalf("drifted claim state = %q, want stale", status.State)
+	}
+	if !strings.Contains(strings.Join(status.Reasons, "; "), "changed") {
+		t.Fatalf("drifted claim reasons = %v, want changed", status.Reasons)
+	}
+	changed := false
+	for _, e := range status.Evidence {
+		if e.Path == "observations/quality.json" && e.State == contextpack.EvidenceChanged && e.Reason != "" {
+			changed = true
+		}
+	}
+	if !changed {
+		t.Fatalf("drifted evidence = %#v, want changed file evidence", status.Evidence)
+	}
+	if err := os.WriteFile(obsPath, original, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	status = decodeStatus(mustCall("claims_status", map[string]any{"claim": "quality.grade"}))
+	if status.State != contextpack.EvidenceCurrent {
+		t.Fatalf("restored claim state = %q, want current", status.State)
+	}
+	revoked := decodeStatus(mustCall("claims_status", map[string]any{"claim": "quality.source"}))
+	if revoked.State != contextpack.StatusRevoked {
+		t.Fatalf("revoked claim state = %q, want revoked", revoked.State)
+	}
+
+	// evidence_trace: full metadata on the current claim.
+	res = mustCall("evidence_trace", map[string]any{"claim": "quality.grade"})
+	var trace struct {
+		Claim  contextpack.Claim       `json:"claim"`
+		Status contextpack.ClaimStatus `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &trace); err != nil {
+		t.Fatalf("unmarshal evidence trace: %v", err)
+	}
+	if trace.Claim.Binding == nil || len(trace.Claim.Binding.Evidence) != 3 {
+		t.Fatalf("trace claim binding = %#v", trace.Claim.Binding)
+	}
+	var sawFile, sawCommit, sawObservation bool
+	for _, e := range trace.Status.Evidence {
+		switch e.Kind {
+		case contextpack.EvidenceFile:
+			if e.Path == "observations/quality.json" && e.State == contextpack.EvidenceCurrent {
+				sawFile = true
+			}
+		case contextpack.EvidenceCommit:
+			if e.Repo == "fixtures/demo" && e.Branch == "main" && e.Commit == "abc123" {
+				sawCommit = true
+			}
+		case contextpack.EvidenceObservation:
+			if e.Repo == "fixtures/demo" && e.Branch == "main" && e.ObservationID == "obs-quality-1" {
+				sawObservation = true
+			}
+		}
+	}
+	if !sawFile || !sawCommit || !sawObservation {
+		t.Fatalf("trace evidence metadata = %#v", trace.Status.Evidence)
+	}
+	if len(trace.Status.Definitions) != 3 {
+		t.Fatalf("trace definitions = %d, want 3", len(trace.Status.Definitions))
+	}
+
+	// A missing reference is reported, not skipped.
+	res = mustCall("evidence_trace", map[string]any{"claim": "quality.source"})
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &trace); err != nil {
+		t.Fatalf("unmarshal missing-ref trace: %v", err)
+	}
+	if len(trace.Status.Evidence) != 1 {
+		t.Fatalf("missing-ref trace evidence = %d, want 1", len(trace.Status.Evidence))
+	}
+	missing := trace.Status.Evidence[0]
+	if missing.Path != "observations/missing.json" || missing.State != contextpack.EvidenceMissing || missing.Reason == "" {
+		t.Fatalf("missing-ref evidence = %+v, want missing with a reason", missing)
+	}
+
+	// An unconfigured daemon reports a configuration error.
+	d.contextPack = ""
+	for _, name := range []string{"coverage_get", "claims_status"} {
+		res, rpcErr := callTool(name, map[string]any{"subject": "demo"})
+		if rpcErr != nil {
+			t.Fatalf("%s unconfigured rpc error: %+v", name, rpcErr)
+		}
+		if res == nil || !res.IsError {
+			t.Fatalf("%s unconfigured result = %+v, want IsError", name, res)
+		}
+		if !strings.Contains(res.Content[0].Text, "no context pack configured") {
+			t.Fatalf("%s unconfigured message = %q", name, res.Content[0].Text)
+		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"sandman/client"
+	"sandman/internal/contextpack"
 	"sandman/internal/store"
 )
 
@@ -424,7 +426,10 @@ func (s *mcpServer) dispatchRequest(req jsonRPCRequest) jsonRPCResponse {
 					"listChanged": false,
 				},
 			},
-			Instructions: "Sandman peer-to-peer data and compute fabric daemon. Manage repos, commits, files, pipelines, jobs, and cluster nodes.",
+			Instructions: "Sandman peer-to-peer data and compute fabric daemon. Manage repos, commits, files, pipelines, jobs, and cluster nodes. " +
+				"For evidence-bound context packs, read in sequence: context_get for terms and requirements, coverage_get for a subject's gaps, " +
+				"claims_status for certification and drift, and evidence_trace for one claim's evidence and definitions. " +
+				"These context tools are read-only. Never invent a number: unknown is an answer, with a reason and a settle action.",
 		}
 		res.ServerInfo.Name = "sandman"
 		res.ServerInfo.Version = ver
@@ -566,6 +571,21 @@ func getStringSlice(args map[string]any, key string) []string {
 func (s *mcpServer) registerTool(tool mcpTool, handler mcpToolHandler) {
 	s.tools = append(s.tools, tool)
 	s.handlers[tool.Name] = handler
+}
+
+// loadContextPack loads the daemon's configured pack for one read. It is
+// deliberately per-call (no watcher or cache) so evidence drift is observed
+// on every request. An unconfigured daemon reports a configuration error
+// rather than a misleading empty pack.
+func (s *mcpServer) loadContextPack() (*contextpack.Pack, error) {
+	if s.d == nil || s.d.contextPack == "" {
+		return nil, fmt.Errorf("no context pack configured: start the daemon with -context-pack <dir>")
+	}
+	p, err := contextpack.LoadDir(s.d.contextPack)
+	if err != nil {
+		return nil, fmt.Errorf("load context pack %s: %w", s.d.contextPack, err)
+	}
+	return p, nil
 }
 
 func (s *mcpServer) registerTools() {
@@ -1753,5 +1773,179 @@ func (s *mcpServer) registerTools() {
 			"pipelines_by_state": pipes,
 		}
 		return jsonResult(stats)
+	})
+
+	// 33. context_get
+	s.registerTool(mcpTool{
+		Name: "context_get",
+		Description: "Read a context pack's shared vocabulary and checks: schema version, subject types, trust grades, " +
+			"answerability thresholds, terms, and requirements. Optionally select one term by exact id or " +
+			"case-insensitive name, and filter requirements to one subject type. Read-only; no subject or record browsing.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"term": map[string]any{
+					"type":        "string",
+					"description": "Optional term id (exact) or name (case-insensitive) to return",
+				},
+				"subjectType": map[string]any{
+					"type":        "string",
+					"description": "Optional subject type to filter requirements by",
+				},
+			},
+		},
+	}, func(args map[string]any) (*mcpToolResult, error) {
+		p, err := s.loadContextPack()
+		if err != nil {
+			return nil, err
+		}
+		term, _ := getString(args, "term")
+		subjectType, _ := getString(args, "subjectType")
+
+		terms := make([]contextpack.Term, 0, len(p.Terms))
+		if term == "" {
+			terms = append(terms, p.Terms...)
+		} else {
+			matched := false
+			for _, t := range p.Terms {
+				if t.ID == term || strings.EqualFold(t.Name, term) {
+					terms = append(terms, t)
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return nil, fmt.Errorf("term %q not found in context pack", term)
+			}
+		}
+
+		requirements := make([]contextpack.Requirement, 0, len(p.Requirements))
+		for _, r := range p.Requirements {
+			if subjectType == "" || r.AppliesTo == subjectType {
+				requirements = append(requirements, r)
+			}
+		}
+
+		return jsonResult(map[string]any{
+			"schemaVersion": p.SchemaVersion,
+			"subjectTypes":  p.SubjectTypes,
+			"grades":        p.Grades,
+			"thresholds":    p.Thresholds,
+			"terms":         terms,
+			"requirements":  requirements,
+		})
+	})
+
+	// 34. coverage_get
+	s.registerTool(mcpTool{
+		Name: "coverage_get",
+		Description: "Evaluate one subject record against the context pack and return its coverage report: " +
+			"coverage, answerability, and every required item with its status, reason, and settle action. " +
+			"Unmet requirements stay unknown, missing, stale, or revoked with a reason; a gap is never reported as zero. Read-only.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"subject": map[string]any{
+					"type":        "string",
+					"description": "Subject id to load from <pack>/subjects/<id>.json",
+				},
+				"asOf": map[string]any{
+					"type":        "string",
+					"description": "Optional reference date for age checks (YYYY-MM-DD, default today UTC)",
+				},
+			},
+			"required": []string{"subject"},
+		},
+	}, func(args map[string]any) (*mcpToolResult, error) {
+		subject, ok := getString(args, "subject")
+		if !ok || subject == "" {
+			return nil, fmt.Errorf("invalid arguments: subject is required")
+		}
+		p, err := s.loadContextPack()
+		if err != nil {
+			return nil, err
+		}
+		asOf := time.Now().UTC()
+		if raw, ok := getString(args, "asOf"); ok && raw != "" {
+			asOf, err = time.Parse("2006-01-02", raw)
+			if err != nil {
+				return nil, fmt.Errorf("invalid asOf %q: want YYYY-MM-DD", raw)
+			}
+		}
+		s2, err := p.LoadSubject(subject)
+		if err != nil {
+			return nil, fmt.Errorf("subject %q: %v (expected %s)", subject, err, filepath.Join(p.Dir, "subjects", subject+".json"))
+		}
+		report, err := contextpack.Evaluate(p, s2, asOf)
+		if err != nil {
+			return nil, err
+		}
+		return jsonResult(report)
+	})
+
+	// 35. claims_status
+	s.registerTool(mcpTool{
+		Name: "claims_status",
+		Description: "Verify context-pack claims against their stored status, evaluator contract, definition hashes, " +
+			"and evidence. Returns one claim's status when claim is set, otherwise every claim sorted by id. " +
+			"Reasons, evidence, and definitions expose whether a claim is current, stale, or revoked. Read-only.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"claim": map[string]any{
+					"type":        "string",
+					"description": "Optional claim id; omit to list every claim",
+				},
+			},
+		},
+	}, func(args map[string]any) (*mcpToolResult, error) {
+		p, err := s.loadContextPack()
+		if err != nil {
+			return nil, err
+		}
+		claim, _ := getString(args, "claim")
+		if claim == "" {
+			return jsonResult(p.ClaimStatuses())
+		}
+		c, ok := p.FindClaim(claim)
+		if !ok {
+			return nil, fmt.Errorf("claim %q not found in context pack", claim)
+		}
+		return jsonResult(p.ClaimStatus(*c))
+	})
+
+	// 36. evidence_trace
+	s.registerTool(mcpTool{
+		Name: "evidence_trace",
+		Description: "Trace one context-pack claim to its source: the claim record and its verification status, " +
+			"including every evidence reference (repo, branch, commit, path, observationId) and definition reference. " +
+			"Missing references are reported as missing, never skipped. Read-only.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"claim": map[string]any{
+					"type":        "string",
+					"description": "Claim id to trace",
+				},
+			},
+			"required": []string{"claim"},
+		},
+	}, func(args map[string]any) (*mcpToolResult, error) {
+		claim, ok := getString(args, "claim")
+		if !ok || claim == "" {
+			return nil, fmt.Errorf("invalid arguments: claim is required")
+		}
+		p, err := s.loadContextPack()
+		if err != nil {
+			return nil, err
+		}
+		c, ok := p.FindClaim(claim)
+		if !ok {
+			return nil, fmt.Errorf("claim %q not found in context pack", claim)
+		}
+		return jsonResult(map[string]any{
+			"claim":  c,
+			"status": p.ClaimStatus(*c),
+		})
 	})
 }

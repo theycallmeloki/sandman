@@ -22,7 +22,8 @@ func newContextCmd() *cobra.Command {
 			"required, and what would settle each gap. Evaluation is deterministic and\n" +
 			"offline; see docs/context-packs.md.",
 	}
-	cmd.AddCommand(newContextValidateCmd(), newContextListCmd(), newContextCoverageCmd())
+	cmd.AddCommand(newContextValidateCmd(), newContextListCmd(), newContextCoverageCmd(),
+		newContextClaimsCmd(), newContextTraceCmd())
 	return cmd
 }
 
@@ -48,6 +49,7 @@ func newContextValidateCmd() *cobra.Command {
 			fmt.Printf("  terms:         %d\n", len(p.Terms))
 			fmt.Printf("  relations:     %d\n", len(p.Relations))
 			fmt.Printf("  requirements:  %d\n", len(p.Requirements))
+			fmt.Printf("  claims:        %d\n", len(p.Claims))
 			return nil
 		},
 	}
@@ -169,9 +171,13 @@ func newContextCoverageCmd() *cobra.Command {
 				fmt.Printf("  (threshold %.3f)", *p.Thresholds.Answerable)
 			}
 			fmt.Println()
-			if report.Missing+report.Unknown+report.Stale > 0 {
-				fmt.Printf("gaps       missing %d, unknown %d, stale %d\n",
+			if report.Missing+report.Unknown+report.Stale+report.Revoked > 0 {
+				line := fmt.Sprintf("gaps       missing %d, unknown %d, stale %d",
 					report.Missing, report.Unknown, report.Stale)
+				if report.Revoked > 0 {
+					line += fmt.Sprintf(", revoked %d", report.Revoked)
+				}
+				fmt.Println(line)
 			}
 			if len(report.Items) > 0 {
 				fmt.Println("\nrequirements:")
@@ -213,6 +219,169 @@ func newContextCoverageCmd() *cobra.Command {
 	cmd.Flags().StringVar(&asOf, "as-of", "", "reference date for age checks (YYYY-MM-DD, default today UTC)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the report as JSON")
 	return cmd
+}
+
+func newContextClaimsCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "claims",
+		Short: "list and verify evidence-bound pack claims",
+	}
+	cmd.AddCommand(newContextClaimsListCmd(), newContextClaimsVerifyCmd())
+	return cmd
+}
+
+func newContextClaimsListCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "list a pack's claim verification states",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			dir, _ := cmd.Flags().GetString("pack")
+			p, err := contextpack.LoadDir(dir)
+			if err != nil {
+				return err
+			}
+			statuses := p.ClaimStatuses()
+			if asJSON {
+				return emitContextJSON(statuses)
+			}
+			if len(statuses) == 0 {
+				fmt.Println("no claims")
+				return nil
+			}
+			rows := make([][]string, 0, len(statuses))
+			for _, s := range statuses {
+				rows = append(rows, []string{s.ID, s.Subject, s.Predicate, s.State})
+			}
+			RenderTable([]string{"ID", "SUBJECT", "PREDICATE", "STATE"}, rows)
+			return nil
+		},
+	}
+	packFlag(cmd)
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit JSON instead of a table")
+	return cmd
+}
+
+func newContextClaimsVerifyCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "verify",
+		Short: "verify claim bindings against the pack's current bytes",
+		Long: "Verify every claim's stored status, evaluator contract, definition hashes,\n" +
+			"and file evidence. Exits non-zero when any claim is not current.",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			dir, _ := cmd.Flags().GetString("pack")
+			p, err := contextpack.LoadDir(dir)
+			if err != nil {
+				return err
+			}
+			statuses := p.ClaimStatuses()
+			if asJSON {
+				if err := emitContextJSON(statuses); err != nil {
+					return err
+				}
+			} else if len(statuses) == 0 {
+				fmt.Println("no claims")
+			} else {
+				rows := make([][]string, 0, len(statuses))
+				for _, s := range statuses {
+					rows = append(rows, []string{s.ID, s.Subject, s.Predicate, s.State})
+				}
+				RenderTable([]string{"ID", "SUBJECT", "PREDICATE", "STATE"}, rows)
+				for _, s := range statuses {
+					for _, reason := range s.Reasons {
+						fmt.Printf("  %s: %s\n", s.ID, reason)
+					}
+				}
+			}
+			bad := 0
+			for _, s := range statuses {
+				if s.State != contextpack.EvidenceCurrent {
+					bad++
+				}
+			}
+			if bad > 0 {
+				return fmt.Errorf("%d claim(s) are not current", bad)
+			}
+			return nil
+		},
+	}
+	packFlag(cmd)
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit JSON instead of a table")
+	return cmd
+}
+
+func newContextTraceCmd() *cobra.Command {
+	var (
+		asJSON  bool
+		claimID string
+	)
+	cmd := &cobra.Command{
+		Use:   "trace",
+		Short: "show one claim's evidence and definition trace",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			dir, _ := cmd.Flags().GetString("pack")
+			p, err := contextpack.LoadDir(dir)
+			if err != nil {
+				return err
+			}
+			claim, ok := p.FindClaim(claimID)
+			if !ok {
+				return fmt.Errorf("claim %q not found in pack", claimID)
+			}
+			status := p.ClaimStatus(*claim)
+			if asJSON {
+				return emitContextJSON(status)
+			}
+			fmt.Printf("claim      %s\n", status.ID)
+			fmt.Printf("subject    %s\n", status.Subject)
+			fmt.Printf("predicate  %s\n", status.Predicate)
+			fmt.Printf("state      %s\n", status.State)
+			if len(status.Reasons) > 0 {
+				fmt.Println("\nreasons:")
+				for _, reason := range status.Reasons {
+					fmt.Printf("  - %s\n", reason)
+				}
+			}
+			if len(status.Evidence) > 0 {
+				fmt.Println("\nevidence:")
+				rows := make([][]string, 0, len(status.Evidence))
+				for _, e := range status.Evidence {
+					rows = append(rows, []string{
+						e.Kind, orDash(e.Path), orDash(e.Repo), orDash(e.Branch),
+						orDash(e.Commit), orDash(e.ObservationID),
+						orDash(e.ExpectedSHA256), orDash(e.ActualSHA256),
+						e.State, orDash(e.Reason),
+					})
+				}
+				RenderTable([]string{"KIND", "PATH", "REPO", "BRANCH", "COMMIT", "OBSERVATION", "EXPECTED", "ACTUAL", "STATE", "REASON"}, rows)
+			}
+			if len(status.Definitions) > 0 {
+				fmt.Println("\ndefinitions:")
+				rows := make([][]string, 0, len(status.Definitions))
+				for _, d := range status.Definitions {
+					rows = append(rows, []string{
+						d.Path, d.ExpectedSHA256, orDash(d.ActualSHA256),
+						d.State, orDash(d.Reason),
+					})
+				}
+				RenderTable([]string{"PATH", "EXPECTED", "ACTUAL", "STATE", "REASON"}, rows)
+			}
+			return nil
+		},
+	}
+	packFlag(cmd)
+	cmd.Flags().StringVar(&claimID, "claim", "", "claim id")
+	_ = cmd.MarkFlagRequired("claim")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the trace as JSON")
+	return cmd
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
 }
 
 func emitContextJSON(v any) error {

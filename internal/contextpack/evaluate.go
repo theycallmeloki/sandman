@@ -4,18 +4,25 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 )
 
-// Claim is a stated value with a trust grade and freshness status.
+// Claim is a stated value with a trust grade and freshness status. Pack
+// claims carry an id, subject, certifier, and evidence binding; claims
+// embedded in a subject may omit them.
 type Claim struct {
-	Predicate string `json:"predicate"`
-	Value     any    `json:"value"`
-	Grade     string `json:"grade"`
-	Status    string `json:"status"`
-	AsOf      string `json:"asOf"`
-	Source    string `json:"source"`
-	Note      string `json:"note"`
+	ID          string   `json:"id,omitempty"`
+	Subject     string   `json:"subject,omitempty"`
+	Predicate   string   `json:"predicate"`
+	Value       any      `json:"value"`
+	Grade       string   `json:"grade"`
+	Status      string   `json:"status"`
+	AsOf        string   `json:"asOf"`
+	Source      string   `json:"source"`
+	Note        string   `json:"note"`
+	CertifiedBy string   `json:"certifiedBy,omitempty"`
+	Binding     *Binding `json:"binding,omitempty"`
 }
 
 // Artifact is a named produced file.
@@ -92,6 +99,7 @@ type Report struct {
 	Missing       int      `json:"missing"`
 	Unknown       int      `json:"unknown"`
 	Stale         int      `json:"stale"`
+	Revoked       int      `json:"revoked,omitempty"`
 	Items         []Item   `json:"items"`
 	Next          []Settle `json:"next"`
 }
@@ -155,6 +163,8 @@ func Evaluate(p *Pack, s *Subject, asOf time.Time) (*Report, error) {
 			report.Unknown++
 		case StatusStale:
 			report.Stale++
+		case StatusRevoked:
+			report.Revoked++
 		}
 		if item.Status != StatusSatisfied {
 			pendingNext = append(pendingNext, pending{weight: item.Weight, id: item.ID, settle: item.Settle})
@@ -309,10 +319,16 @@ func evaluateClaim(p *Pack, s *Subject, req Requirement) Item {
 		Settle: req.Settle,
 	}
 	var claim *Claim
-	for i := range s.Claims {
-		if s.Claims[i].Predicate == req.Predicate {
-			claim = &s.Claims[i]
-			break
+	fromPack := false
+	if packClaim, ok := p.findClaimFor(s.ID, req.Predicate); ok {
+		claim = packClaim
+		fromPack = true
+	} else {
+		for i := range s.Claims {
+			if s.Claims[i].Predicate == req.Predicate {
+				claim = &s.Claims[i]
+				break
+			}
 		}
 	}
 	if claim == nil {
@@ -323,6 +339,19 @@ func evaluateClaim(p *Pack, s *Subject, req Requirement) Item {
 	item.Grade = claim.Grade
 	item.AsOf = claim.AsOf
 	item.Source = claim.Source
+	if fromPack {
+		status := p.ClaimStatus(*claim)
+		switch status.State {
+		case StatusRevoked:
+			item.Status = StatusRevoked
+			item.Reason = claimStatusReason(status, fmt.Sprintf("claim %q is revoked", req.Predicate))
+			return item
+		case StatusStale:
+			item.Status = StatusStale
+			item.Reason = claimStatusReason(status, fmt.Sprintf("claim %q is stale", req.Predicate))
+			return item
+		}
+	}
 	if claim.Status == "stale" {
 		item.Status = StatusStale
 		item.Reason = fmt.Sprintf("claim %q is stale", req.Predicate)
@@ -357,6 +386,14 @@ func evaluateClaim(p *Pack, s *Subject, req Requirement) Item {
 	}
 	item.Status = StatusSatisfied
 	return item
+}
+
+// claimStatusReason joins the verification reasons into one item reason.
+func claimStatusReason(status ClaimStatus, fallback string) string {
+	if len(status.Reasons) == 0 {
+		return fallback
+	}
+	return strings.Join(status.Reasons, "; ")
 }
 
 func evaluateArtifact(s *Subject, req Requirement) Item {
