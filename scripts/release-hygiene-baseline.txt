@@ -10,15 +10,6 @@
 # reason, or if the path is no longer tracked, so the ledger cannot silently
 # grow into an exception.
 #
-# Owner decision recorded 2026-11-25 (public/private boundary cleanup):
-#
-# - worker image reference (`deploy/k8s/hook-configmap.yaml` and the test that
-#   asserts the same value): RETAINED. The hook ConfigMap is applied to the
-#   live cluster and the worker image exists only in the operator registry.
-#   Replacing the reference here would make the decorator attach worker pods
-#   that cannot pull. The ConfigMap and `deploy/k8s/test/sync.test.js` must be
-#   changed together after the worker image is published somewhere public.
-#   Owner: repository maintainer.
-
-deploy/k8s/hook-configmap.yaml  # owner: repository maintainer | reason: live worker image reference; removing breaks live worker pods | exit: publish the worker image publicly and re-pin hook + test together
-deploy/k8s/test/sync.test.js  # owner: repository maintainer | reason: asserts the live worker image used by the hook ConfigMap | exit: update together with the hook ConfigMap
+# No residual private-deployment references are currently recorded. The
+# worker pin is a public, versioned DockerHub reference; keep
+# deploy/k8s/hook-configmap.yaml and deploy/k8s/test/sync.test.js in sync.

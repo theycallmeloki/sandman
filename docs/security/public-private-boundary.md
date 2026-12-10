@@ -162,10 +162,7 @@ they may carry a reference LAN address, but never a credential or business
 data, and new private addresses must not be added.
 
 The worker image reference in `deploy/k8s/hook-configmap.yaml` and the test
-that asserts it are retained as ledgered debt with an owner in
-`scripts/release-hygiene-baseline.txt`: the hook is applied to the live
-cluster and the image exists only in a private registry, so changing it
-unilaterally would break live worker pods. Publish the worker image
-somewhere public, then update the hook and the test together. Do not add a
-second live registry or ingress reference; generic material uses
+that asserts it are public, version-pinned DockerHub references
+(`docker.io/ogmiladyloki/sandman:worker-vX.Y.Z`). Update them together; do
+not add a private registry or ingress reference. Generic material uses
 `registry.example` or another placeholder.
