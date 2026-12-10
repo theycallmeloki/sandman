@@ -78,7 +78,7 @@ echo "rollout-worker: plan"
 echo "  version:  $version"
 echo "  image:    $image"
 echo "  source:   $([ "$skip_push" -eq 1 ] && echo "existing (--skip-push)" || echo "build and push locally")"
-echo "  pin:      rewrite sandman:worker-v* in $hook_file and $test_file"
+echo "  pin:      set $image in $hook_file and $test_file"
 echo "  apply:    kubectl ${kube_context:+--context ${kube_context} }apply -k deploy/k8s"
 echo "  wait:     kubectl ${kube_context:+--context ${kube_context} }-n sandman rollout status deployment/sandman-worker-hook"
 echo "  verify:   sandman nodes --json; sandman status"
@@ -114,20 +114,25 @@ else
   docker push "$image"
 fi
 
-# Rewrite both pins to the new suffix. A temp file plus mv keeps this
-# portable across GNU and BSD sed (no sed -i), and the postcondition
-# catches a pin whose format drifted from the sed expression.
+# Rewrite both pins to the full image reference — including the registry
+# prefix, so a move from one registry to another actually changes where the
+# workers pull. A temp file plus mv keeps this portable across GNU and BSD
+# sed (no sed -i), and the postcondition catches a pin whose format drifted
+# from the sed expression.
 rewrite_pin() {
   local file=$1 tmp mode
   mode=$(stat -c '%a' "$file" 2>/dev/null || stat -f '%Lp' "$file")
   tmp=$(mktemp "${file}.XXXXXX") || fail "mktemp failed for $file"
-  if ! sed -E "s#sandman:worker-v[A-Za-z0-9._-]+#sandman:worker-v${version}#g" "$file" > "$tmp"; then
+  if ! sed -E \
+    -e "s#const workerImage = '[^']*'#const workerImage = '${image}'#" \
+    -e "s#(assert\.strictEqual\(init\.image, ')[^']*('\))#\1${image}\2#" \
+    "$file" > "$tmp"; then
     rm -f "$tmp"
     fail "could not rewrite $file"
   fi
   chmod "$mode" "$tmp"
   mv "$tmp" "$file"
-  grep -q "sandman:worker-v${version}" "$file" || fail "rewrite did not take in $file"
+  grep -qF "$image" "$file" || fail "rewrite did not take in $file"
 }
 
 echo "rollout-worker: pinning worker image to worker-v$version"
