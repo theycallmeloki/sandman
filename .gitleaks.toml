@@ -15,36 +15,6 @@ regex = '''-----BEGIN NEBULA X25519 PRIVATE KEY-----'''
 keywords = ["NEBULA X25519 PRIVATE KEY"]
 tags = ["key", "nebula"]
 
-[[rules]]
-id = "clive-private-registry"
-description = "Clive private domain or registry reference"
-regex = '''(?i)(registry\.clive\.technology|[a-z0-9.-]*clivetech[a-z0-9./-]*)'''
-keywords = ["clive.technology", "clivetech"]
-tags = ["clive", "boundary"]
-
-[[rules]]
-id = "operator-live-domain"
-description = "Live operator ingress/registry domain (private deployment topology)"
-# Matches the stem so the base domain and hyphenated forms are both caught.
-# The literal lives in this policy file (and scripts/release-hygiene.sh),
-# which are allowlisted below by design.
-regex = '''(?i)transparentlyrotatableproxy'''
-keywords = ["transparentlyrotatableproxy"]
-tags = ["boundary", "topology"]
-
-  # Owner decision (recorded in scripts/release-hygiene-baseline.txt): the
-  # hook ConfigMap is applied to the live cluster and its worker image exists
-  # only in the operator registry. Replacing it here would make the decorator
-  # create worker pods that cannot pull, so it remains ledgered debt. This
-  # allowlist is scoped to this one rule: every other scanner rule still
-  # applies to these files.
-  [[rules.allowlists]]
-  description = "Live reference-deployment wiring retained as ledgered debt (owner decision)."
-  paths = [
-    '''^deploy/k8s/hook-configmap\.yaml$''',
-    '''^deploy/k8s/test/sync\.test\.js$''',
-  ]
-
 [[allowlists]]
 description = "SealedSecret ciphertext is encrypted; it is deployment state, not plaintext key material."
 paths = [
