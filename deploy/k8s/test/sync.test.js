@@ -152,7 +152,7 @@ test('worker firewall is a privileged host-network init container', async () => 
   const pod = res.body.attachments[0];
   const init = pod.spec.initContainers.find((c) => c.name === 'firewall');
   assert.ok(init, 'firewall init container missing');
-  assert.strictEqual(init.image, 'docker.io/ogmiladyloki/sandman:worker-v0.2.60');
+  assert.strictEqual(init.image, 'docker.io/ogmiladyloki/sandman:worker-v0.2.61');
   assert.deepStrictEqual(init.command, ['/usr/local/bin/worker-firewall']);
   assert.strictEqual(init.securityContext.privileged, true);
   assert.deepStrictEqual(init.env, [{ name: 'SANDMAN_CONTROL_PLANE', value: '192.168.1.15' }]);
