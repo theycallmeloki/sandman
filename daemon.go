@@ -87,6 +87,11 @@ type daemon struct {
 	// runner is the execution backend: the container backend by default;
 	// -runner process selects the local-process backend.
 	runner Runner
+	// jobRetention is how long terminal job scratch (in/out) is kept; the
+	// hourly sweep removes older trees. Zero disables automatic pruning.
+	// Job records, logs, and repo commits are never removed by retention.
+	jobRetention time.Duration
+	retentionMu  sync.Mutex
 	// stateChanged broadcasts control-plane state transitions (job
 	// records, commit finishes, pipeline states) to the server-side
 	// blocking waits.
@@ -176,6 +181,7 @@ func cmdDaemon(args []string) {
 	name := fs.String("name", sanitizeName(hostname()), "advertised instance name")
 	state := fs.String("state", defaultState(), stateFlagHelp)
 	runner := fs.String("runner", "container", "execution backend: container (default) or process")
+	jobRetention := fs.Duration("job-retention", defaultJobRetention, "delete terminal job scratch (in/out) older than this; 0 disables")
 	authUser := fs.String("auth-user", "", "HTTP Basic Auth user (default $SANDMAN_AUTH_USER; empty disables auth)")
 	authPass := fs.String("auth-password", "", "HTTP Basic Auth password (default $SANDMAN_AUTH_PASSWORD; prefer the env or -auth-password-file)")
 	authPassFile := fs.String("auth-password-file", "", "read the HTTP Basic Auth password from a file (default $SANDMAN_AUTH_PASSWORD_FILE)")
@@ -185,13 +191,16 @@ func cmdDaemon(args []string) {
 		log.Fatalf("auth: %v", err)
 	}
 
+	if *jobRetention < 0 {
+		log.Fatalf("job-retention: must be zero or positive")
+	}
 	if err := os.MkdirAll(filepath.Join(*state, "jobs"), 0o755); err != nil {
 		log.Fatalf("state dir: %v", err)
 	}
 	// tighten secret material written by an earlier release (0755 dir,
 	// 0644 files); a missing store is normal and never fails startup
 	hardenSecretStore(*state)
-	d := &daemon{reg: newRegistry(*state, *name), state: *state, name: *name, store: store.New(*state), hosts: newHostRegistry(30 * time.Second), runner: containerRunner{}, running: map[string]*runningJob{}, auth: auth, workerToken: workerTokenFromEnv()}
+	d := &daemon{reg: newRegistry(*state, *name), state: *state, name: *name, store: store.New(*state), hosts: newHostRegistry(30 * time.Second), runner: containerRunner{}, jobRetention: *jobRetention, running: map[string]*runningJob{}, auth: auth, workerToken: workerTokenFromEnv()}
 	d.text = textBackend{nodeName: *name, handleNodes: d.handleNodes, handleStats: d.handleStats, handleRun: d.handleRun}
 	if auth.enabled() {
 		log.Printf("sandmand: HTTP Basic Auth enabled for the API, MCP, and dashboard")
@@ -213,6 +222,7 @@ func cmdDaemon(args []string) {
 	d.markStaleJobsFailed()   // jobs running in a previous daemon died with it
 	d.respawnBackgroundJobs() // spout/service pipelines come back with their marker state
 	d.restartCronTickers()    // persisted cron schedules died with the old process
+	d.startJobRetention()     // terminal job scratch is not authoritative; bound it
 
 	server, err := advertiseMDNS(*name, *port, "daemon", "")
 	if err != nil {

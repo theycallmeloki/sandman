@@ -153,6 +153,7 @@ func (d *daemon) apiHandler() http.Handler {
 	mux.HandleFunc("POST /api/v1/pipelines/{name}/run", d.instrument("pipelines.run", hErr(d.runPipelineH)))
 	mux.HandleFunc("POST /api/v1/pipelines/{name}/trigger", d.instrument("pipelines.trigger", hErr(d.triggerCronH)))
 	mux.HandleFunc("GET /api/v1/jobs", d.instrument("jobs.list", hErr(d.listJobsH)))
+	mux.HandleFunc("POST /api/v1/jobs/prune", d.instrument("jobs.prune", hErr(d.pruneJobsH)))
 	mux.HandleFunc("GET /api/v1/jobs/{id}", d.instrument("jobs.inspect", hErr(d.inspectJobH)))
 	mux.HandleFunc("GET /api/v1/jobs/{id}/datums", d.instrument("jobs.datums", hErr(d.listDatumsH)))
 	mux.HandleFunc("GET /api/v1/jobs/{id}/datums/{datumID}", d.instrument("jobs.datum", hErr(d.inspectDatumH)))

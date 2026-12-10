@@ -1326,6 +1326,28 @@ func (c *Client) DeleteJob(id string) error {
 	return c.do("DELETE", "/api/v1/jobs/"+url.PathEscape(id), nil, nil)
 }
 
+// PruneResult is the outcome of a job-scratch prune. OlderThan is the
+// normalized duration the daemon applied; Jobs is the number of terminal
+// jobs whose in/out scratch was (or, for a dry run, would be) removed.
+type PruneResult struct {
+	OlderThan string `json:"olderThan"`
+	DryRun    bool   `json:"dryRun"`
+	Jobs      int    `json:"jobs"`
+}
+
+// PruneJobs removes terminal job scratch older than olderThan (zero uses
+// the daemon's configured default). Only in/out are removed: job records,
+// logs, output commits, and provenance survive.
+func (c *Client) PruneJobs(olderThan time.Duration, dryRun bool) (PruneResult, error) {
+	body := map[string]any{"dryRun": dryRun}
+	if olderThan > 0 {
+		body["olderThan"] = olderThan.String()
+	}
+	var out PruneResult
+	err := c.do("POST", "/api/v1/jobs/prune", body, &out)
+	return out, err
+}
+
 // Reset removes every repository, pipeline, and job. It is idempotent
 // and requires healthy metadata. The yes=1 parameter is
 // the destructive confirmation: the endpoint refuses without it.
