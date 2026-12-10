@@ -84,7 +84,8 @@ all be the same `sandman:worker-vX.Y.Z` reference. `make release-check
 VERSION=x.y.z` enforces the first two and builds a temp binary to assert
 `sandman -version` reports `x.y.z`; `--no-build` skips the binary check.
 `rollout-worker.sh` leaves the pin edit uncommitted so it can be reviewed
-and committed with the release.
+and committed with the release. Commit and push it: ArgoCD reconciles
+`deploy/k8s` from git, so an uncommitted pin is reverted on the next sync.
 
 The namespace is `ogmiladyloki` in three places: the `WORKER_REGISTRY`
 default in the Makefile, the `IMAGE` in the release workflow, and the

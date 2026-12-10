@@ -156,4 +156,7 @@ rollout-worker: done. Verify the fleet:
 
 The pin change is left uncommitted for review:
   git diff -- $hook_file $test_file
+
+Commit and push it as part of the release: ArgoCD reconciles deploy/k8s
+from git, so an uncommitted pin drifts back on the next sync.
 EOF
