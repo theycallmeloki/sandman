@@ -215,10 +215,12 @@ endif
 
 # Worker image: `make worker-image` builds exactly the release binary
 # (Dockerfile.worker stamps -X main.Version=$(VERSION)) and
-# `make worker-push` pushes it. WORKER_IMAGE is overridable so the
-# registry prefix can be supplied without editing this file; the k8s pin
-# must use the same reference — `make release-check` enforces that.
-WORKER_IMAGE ?= sandman:worker-v$(VERSION)
+# `make worker-push` pushes it. WORKER_REGISTRY defaults to the public
+# DockerHub namespace the fleet pulls from; override it for another
+# registry. WORKER_IMAGE is fully overridable. The k8s pin must use the
+# same reference — `make release-check` enforces that.
+WORKER_REGISTRY ?= docker.io/ogmiladyloki
+WORKER_IMAGE ?= $(WORKER_REGISTRY)/sandman:worker-v$(VERSION)
 worker-image:
 	docker build -f deploy/k8s/Dockerfile.worker --build-arg VERSION=$(VERSION) -t $(WORKER_IMAGE) .
 

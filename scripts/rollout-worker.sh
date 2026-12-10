@@ -4,8 +4,8 @@
 # Builds and pushes <registry>/sandman:worker-v<version>, rewrites the two
 # places the pin lives (hook ConfigMap and its sync test), applies the
 # kustomization, and waits for the hook deployment. The registry defaults
-# to the one already in the hook config, so no private endpoint is
-# hardcoded here.
+# to the public DockerHub namespace the fleet pulls from; override it with
+# --registry (or SANDMAN_WORKER_REGISTRY) for another registry.
 #
 # Usage: scripts/rollout-worker.sh <version> --yes [--registry REG] [--context KUBE_CONTEXT]
 set -euo pipefail
@@ -21,8 +21,9 @@ usage: scripts/rollout-worker.sh <version> --yes [--registry REG] [--context KUB
 
   <version>           release version without the leading v (e.g. 0.2.59)
   --yes               required: acknowledge build, push, pin rewrite and apply
-  --registry REG      image registry (default: derived from the current hook pin)
+  --registry REG      image registry (default: docker.io/ogmiladyloki)
   --context NAME      kubectl context (default: current context)
+  SANDMAN_WORKER_REGISTRY  same as --registry when the flag is absent
 EOF
 }
 
@@ -63,17 +64,8 @@ version=${version#v}
 printf '%s\n' "$version" | grep -Eq '^[0-9A-Za-z][0-9A-Za-z._-]*$' \
   || fail "invalid version '$version'"
 
-hook_image=$(sed -n "s/.*const workerImage = '\([^']*\)'.*/\1/p" "$hook_file" | head -n 1)
-[ -n "$hook_image" ] || fail "could not find the workerImage pin in $hook_file"
-hook_image=${hook_image#docker://}
-hook_image=${hook_image#docker:}
-current_registry=
-case "$hook_image" in
-  */*) current_registry=${hook_image%/*} ;;
-esac
-
 if [ -z "$registry" ]; then
-  registry=$current_registry
+  registry=${SANDMAN_WORKER_REGISTRY:-docker.io/ogmiladyloki}
 fi
 registry=${registry%/}
 image="${registry:+${registry}/}sandman:worker-v${version}"

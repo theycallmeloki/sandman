@@ -40,21 +40,31 @@ may be omitted once the hook is also updated to not require them.
 ## Releasing and rolling the worker image
 
 Releases are tag-driven: pushing `vX.Y.Z` runs
-`.github/workflows/release.yml`, which publishes the binaries stamped with
-that version (`-X main.Version=X.Y.Z`). The k8s worker fleet is pinned
-separately, so it follows in two steps:
+`.github/workflows/release.yml`, which publishes the binaries stamped
+`X.Y.Z` (no leading `v`) and, when the `DOCKERHUB_USERNAME` /
+`DOCKERHUB_TOKEN` repository secrets are present, builds and pushes
+`docker.io/ogmiladyloki/sandman:worker-vX.Y.Z`. The image is built from
+`deploy/k8s/Dockerfile.worker` with the same version, and the job refuses
+to push if `sandman -version` inside the image does not report `X.Y.Z`.
+Without the secrets the release is binary-only and the image job skips
+with a warning.
+
+The k8s worker fleet is pinned separately, so after the release:
 
 ```sh
-# 1. Build (and optionally push) the worker image from this tree.
-make worker-image VERSION=x.y.z
-make worker-push VERSION=x.y.z
-#    Override WORKER_IMAGE to target the fleet registry explicitly:
-#    make worker-push VERSION=x.y.z \
-#      WORKER_IMAGE=<registry>/sandman:worker-vx.y.z
+# Confirm the hook pin, the hook test pin and a freshly built binary agree.
+make release-check VERSION=x.y.z
 
-# 2. Rewrite the pin in the hook ConfigMap and its sync test, apply the
-#    kustomization, and wait for the hook deployment. The registry is
-#    derived from the current pin; --context selects a kubectl context.
+# Rewrite both pins, apply the kustomization, and wait for the hook.
+# The default registry is docker.io/ogmiladyloki; --registry overrides it.
+scripts/rollout-worker.sh x.y.z --yes
+```
+
+To build and push from a workstation instead of CI:
+
+```sh
+docker login -u ogmiladyloki
+make worker-push VERSION=x.y.z     # builds and pushes the DockerHub tag
 scripts/rollout-worker.sh x.y.z --yes
 ```
 
@@ -68,11 +78,16 @@ sandman status
 
 Pin invariant: the hook's `workerImage` (hook-configmap.yaml), the
 `init.image` assertion (test/sync.test.js), and the pushed image tag must
-all be `<registry>/sandman:worker-vX.Y.Z`. `make release-check
+all be the same `sandman:worker-vX.Y.Z` reference. `make release-check
 VERSION=x.y.z` enforces the first two and builds a temp binary to assert
 `sandman -version` reports `x.y.z`; `--no-build` skips the binary check.
 `rollout-worker.sh` leaves the pin edit uncommitted so it can be reviewed
 and committed with the release.
+
+The namespace is `ogmiladyloki` in three places: the `WORKER_REGISTRY`
+default in the Makefile, the `IMAGE` in the release workflow, and the
+`rollout-worker.sh` default. Change them together if the fleet moves to
+another account or registry.
 
 ## NetworkPolicy and hostNetwork
 

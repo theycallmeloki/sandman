@@ -62,8 +62,11 @@ jobs:
           # and nothing here depends on the host architecture.
           for target in "linux amd64" "linux arm64" "darwin amd64" "darwin arm64"; do
             set -- $target
+            # Bake the version without the leading v: make build, the
+            # Dockerfile, and release-check all use the bare
+            # major.minor.patch, and `sandman update` accepts either.
             GOOS=$1 GOARCH=$2 CGO_ENABLED=0 go build -trimpath \
-              -ldflags "-X main.Version=$GITHUB_REF_NAME" \
+              -ldflags "-X main.Version=${GITHUB_REF_NAME#v}" \
               -o dist/sandman-$1-$2 .
             # cd so sha256sum records the bare filename: the asset label
             # matches the downloaded name (a "dist/..." label breaks
@@ -93,3 +96,50 @@ jobs:
           fi
           gh release view "$GITHUB_REF_NAME" --json name,tagName,assets \
             -q '"published " + .name + " (" + .tagName + ") with " + ([.assets[].name] | join(", "))'
+
+  # The k8s worker fleet pulls from DockerHub; publish the image for the
+  # same tag as the binaries. Skipped (with a warning) when the DockerHub
+  # secrets are absent, so a fork can still cut binary-only releases.
+  worker-image:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check DockerHub credentials
+        id: hub
+        env:
+          HUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          if [ -n "$HUB_USER" ]; then
+            echo "push=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "push=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::DOCKERHUB_USERNAME/DOCKERHUB_TOKEN unset; worker image not pushed"
+          fi
+
+      - name: Log in to DockerHub
+        if: steps.hub.outputs.push == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build, verify and push worker image
+        if: steps.hub.outputs.push == 'true'
+        env:
+          TAG: ${{ github.ref_name }}
+          IMAGE: docker.io/ogmiladyloki/sandman
+        run: |
+          set -euo pipefail
+          version=${TAG#v}
+          image="${IMAGE}:worker-v${version}"
+          docker build -f deploy/k8s/Dockerfile.worker \
+            --build-arg VERSION="$version" -t "$image" .
+          got=$(docker run --rm "$image" -version 2>&1 | sed -n '1s/^sandman //p')
+          if [ "$got" != "$version" ]; then
+            echo "image reports '$got', expected '$version'" >&2
+            exit 1
+          fi
+          docker push "$image"
+          echo "pushed $image"
