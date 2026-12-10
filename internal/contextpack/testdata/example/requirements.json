@@ -1,0 +1,67 @@
+{
+  "requirements": [
+    {
+      "id": "profile.row_count",
+      "appliesTo": "dataset",
+      "kind": "fact",
+      "selector": "profile.row_count",
+      "minGrade": "observed",
+      "maxAgeDays": 30,
+      "weight": 2,
+      "description": "Current row count from the profiler.",
+      "settle": {"action": "run the profiler on the current snapshot", "owner": "data", "effort": "minutes"}
+    },
+    {
+      "id": "profile.duplicate_rate",
+      "appliesTo": "dataset",
+      "kind": "fact",
+      "selector": "profile.duplicate_rate",
+      "minGrade": "observed",
+      "maxAgeDays": 30,
+      "weight": 1,
+      "description": "Duplicate rate from a recent profile.",
+      "settle": {"action": "re-run the duplicate check", "owner": "data", "effort": "minutes"}
+    },
+    {
+      "id": "quality.grade",
+      "appliesTo": "dataset",
+      "kind": "claim",
+      "predicate": "quality.grade",
+      "minGrade": "observed",
+      "weight": 1,
+      "description": "Quality grade stated by the quality report.",
+      "settle": {"action": "refresh the quality assessment", "owner": "data", "effort": "hours"}
+    },
+    {
+      "id": "schema.contract",
+      "appliesTo": "dataset",
+      "kind": "artifact",
+      "artifact": "schema.contract.json",
+      "digest": true,
+      "weight": 1,
+      "description": "Digested schema contract artifact.",
+      "settle": {"action": "publish the schema contract artifact", "owner": "data", "effort": "minutes"}
+    },
+    {
+      "id": "lineage.owner",
+      "appliesTo": "dataset",
+      "kind": "relation",
+      "predicate": "owned_by",
+      "minCount": 1,
+      "weight": 1,
+      "description": "Dataset has a recorded owner.",
+      "settle": {"action": "record the owning team", "owner": "data", "effort": "minutes"}
+    },
+    {
+      "id": "profile.pii_scan",
+      "appliesTo": "dataset",
+      "kind": "fact",
+      "selector": "profile.pii_scan",
+      "minGrade": "observed",
+      "maxAgeDays": 30,
+      "weight": 1,
+      "description": "Current PII scan result.",
+      "settle": {"action": "run the PII scan", "owner": "privacy", "effort": "hours"}
+    }
+  ]
+}

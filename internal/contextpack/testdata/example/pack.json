@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "context/v1",
+  "grades": [
+    {"id": "unknown", "rank": 0},
+    {"id": "estimated", "rank": 1},
+    {"id": "observed", "rank": 2},
+    {"id": "verified", "rank": 3}
+  ],
+  "subjectTypes": ["dataset"],
+  "thresholds": {"answerable": 0.75}
+}

@@ -1,0 +1,11 @@
+{
+  "relations": [
+    {
+      "from": "dataset",
+      "predicate": "owned_by",
+      "to": "team",
+      "validatedBy": "asset registry",
+      "note": "A dataset has exactly one accountable owner."
+    }
+  ]
+}

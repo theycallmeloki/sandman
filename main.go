@@ -194,6 +194,8 @@ verbs:
   status              one-glance view: daemon, hosts, pipelines, jobs
   dag [--format json|dot] [--pipeline name] [--json]
                       pipeline/repo graph, or the subgraph around a pipeline
+  context             validate/list/evaluate an evidence-bound context pack
+                      (local, offline; see docs/context-packs.md)
 
   repo                create/list/inspect/delete repositories
   commit              start/finish/list/inspect/delete commits

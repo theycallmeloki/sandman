@@ -1,0 +1,24 @@
+{
+  "terms": [
+    {
+      "id": "coverage",
+      "name": "Evidence coverage",
+      "definition": "Share of requirement weight backed by satisfied requirements.",
+      "synonyms": ["readiness"],
+      "unit": "fraction",
+      "owner": "data",
+      "source": "pack",
+      "status": "certified"
+    },
+    {
+      "id": "freshness",
+      "name": "Evidence freshness",
+      "definition": "Age of an estimate relative to its maximum allowed age.",
+      "synonyms": ["recency"],
+      "unit": "days",
+      "owner": "data",
+      "source": "pack",
+      "status": "certified"
+    }
+  ]
+}

@@ -614,6 +614,28 @@ repo[@branch]`, `--glob`, `--cron`, `--parallelism`, `--gpu`, `--memory`,
 blocks until it settles, exiting non-zero unless it succeeded; `logs
 [pipeline-or-job]` takes the subject positionally.
 
+### Context packs
+
+`sandman context` validates and evaluates a local, versioned **context
+pack**: terms, relations, and evidence requirements for a class of
+subject. Evaluation is offline and deterministic; it reports weighted
+coverage, the status of every requirement (`satisfied`, `missing`,
+`unknown`, `stale`), and the actions that would settle each gap.
+
+```sh
+sandman context validate --pack ./context
+sandman context coverage --pack ./context --subject ./subject.json
+sandman context coverage --pack ./context --subject ./subject.json --json
+```
+
+A subject's facts must be `Estimate`-shaped (`value`, `unit`, `evidence`,
+`source`, `as_of`); a bare number or an undeclared grade is `unknown`,
+never a satisfied fact. Coverage is not a decision: the owning system
+keeps authority over the value. The public repository owns the mechanism
+and a neutral example; a deployment's pack (terms, requirements,
+thresholds, settling actions) is private state. The full contract is in
+[docs/context-packs.md](docs/context-packs.md).
+
 ### Repositories
 
 - `POST/GET/DELETE /api/v1/repos[/{name}]` — create, list, inspect
