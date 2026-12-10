@@ -147,8 +147,28 @@ fi
 echo "rollout-worker: applying deploy/k8s"
 kubectl "${kubectl_args[@]}" apply -k deploy/k8s
 
-echo "rollout-worker: waiting for deployment/sandman-worker-hook"
+echo "rollout-worker: restarting the hook to load the new pin"
+kubectl "${kubectl_args[@]}" -n sandman rollout restart deployment/sandman-worker-hook
 kubectl "${kubectl_args[@]}" -n sandman rollout status deployment/sandman-worker-hook --timeout=300s
+
+echo "rollout-worker: recreating worker pods with $image"
+kubectl "${kubectl_args[@]}" -n sandman delete pod -l app=sandman-worker --wait=false || true
+
+echo "rollout-worker: waiting for worker pods to run the new image"
+deadline=$((SECONDS + 300))
+while :; do
+  pod_state=$(kubectl "${kubectl_args[@]}" -n sandman get pods -l app=sandman-worker \
+    -o jsonpath='{range .items[*]}{.status.phase}{" "}{.spec.containers[0].image}{"\n"}{end}' 2>/dev/null || true)
+  total=$(printf '%s\n' "$pod_state" | grep -c . || true)
+  ready=$(printf '%s\n' "$pod_state" | awk -v img="$image" '$1 == "Running" && index($2, img) > 0 { n++ } END { print n+0 }')
+  if [ "$total" -gt 0 ] && [ "$ready" -eq "$total" ]; then
+    break
+  fi
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    fail "timed out waiting for worker pods to run $image (check kubectl -n sandman get pods)"
+  fi
+  sleep 5
+done
 
 echo "rollout-worker: worker pods"
 kubectl "${kubectl_args[@]}" -n sandman get pods -l app=sandman-worker
