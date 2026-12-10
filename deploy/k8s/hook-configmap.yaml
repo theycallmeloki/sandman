@@ -140,6 +140,11 @@ data:
               env: [
                 { name: 'SANDMAN_AUTH_USER', valueFrom: { secretKeyRef: { name: 'sandman-auth', key: 'username' } } },
                 { name: 'SANDMAN_AUTH_PASSWORD', valueFrom: { secretKeyRef: { name: 'sandman-auth', key: 'password' } } },
+                // Optional shared worker token: when the Secret has a
+                // workerToken key and the daemon sets SANDMAN_WORKER_TOKEN,
+                // registration and this worker's /exec require it. Missing
+                // key leaves the variable unset (default off).
+                { name: 'SANDMAN_WORKER_TOKEN', valueFrom: { secretKeyRef: { name: 'sandman-auth', key: 'workerToken', optional: true } } },
                 { name: 'DOCKER_HOST', value: 'unix:///var/run/docker/docker.sock' },
                 { name: 'TMPDIR', value: '/scratch' },
               ],

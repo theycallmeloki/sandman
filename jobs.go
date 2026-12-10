@@ -32,21 +32,34 @@ type datumRef = store.DatumRef
 // snapshots of the pipeline version that created the job: historical jobs
 // keep their original transform across pipeline updates.
 type jobRec struct {
-	ID           string            `json:"id"`
-	Pipeline     string            `json:"pipeline"`
-	State        string            `json:"state"` // running | queued | success | failure | killed | skipped
-	Reason       string            `json:"reason,omitempty"`
-	InputCommits []string          `json:"inputCommits,omitempty"`
-	OutputCommit string            `json:"outputCommit,omitempty"`
-	Started      string            `json:"started,omitempty"`
-	Finished     string            `json:"finished,omitempty"`
-	Version      int               `json:"version,omitempty"`
-	Transform    *client.Transform `json:"transform,omitempty"`
-	Input        *client.Input     `json:"input,omitempty"`
-	Datums       []datumRef        `json:"datums,omitempty"`
-	DatumIDs     []string          `json:"datumIds,omitempty"`
-	DatumStates  map[string]string `json:"datumStates,omitempty"`
-	StatsCommit  string            `json:"statsCommit,omitempty"`
+	ID           string   `json:"id"`
+	Pipeline     string   `json:"pipeline"`
+	State        string   `json:"state"` // running | queued | success | failure | killed | skipped
+	Reason       string   `json:"reason,omitempty"`
+	InputCommits []string `json:"inputCommits,omitempty"`
+	OutputCommit string   `json:"outputCommit,omitempty"`
+	// Started is queue-entry time; ExecutionStarted is the real start,
+	// stamped when the per-pipeline gate hands the job its slot; Finished
+	// is the terminal/execution-finish time. All three are timestamps,
+	// never duration arithmetic: the run-observability/v1 projection
+	// derives queue wait from Started→ExecutionStarted and execution
+	// duration from ExecutionStarted→Finished.
+	Started          string `json:"started,omitempty"`
+	ExecutionStarted string `json:"executionStarted,omitempty"`
+	Finished         string `json:"finished,omitempty"`
+	// Image is the transform image reference; ImageDigest is the
+	// immutable digest the execution backend resolved for it. A nil
+	// digest is serialized as JSON null (explicit unknown), so a reader
+	// never mistakes a missing observation for a zero/fabricated value.
+	Image       string            `json:"image,omitempty"`
+	ImageDigest *string           `json:"imageDigest"`
+	Version     int               `json:"version,omitempty"`
+	Transform   *client.Transform `json:"transform,omitempty"`
+	Input       *client.Input     `json:"input,omitempty"`
+	Datums      []datumRef        `json:"datums,omitempty"`
+	DatumIDs    []string          `json:"datumIds,omitempty"`
+	DatumStates map[string]string `json:"datumStates,omitempty"`
+	StatsCommit string            `json:"statsCommit,omitempty"`
 	// Manual marks a job spawned by an explicit pipeline run: its output
 	// never propagates downstream.
 	Manual    bool `json:"manual,omitempty"`
@@ -62,20 +75,23 @@ func (d *daemon) jobDir(id string) string {
 
 func (rec *jobRec) job() client.Job {
 	return client.Job{
-		ID:           rec.ID,
-		Pipeline:     rec.Pipeline,
-		State:        rec.State,
-		Reason:       rec.Reason,
-		InputCommits: rec.InputCommits,
-		OutputCommit: rec.OutputCommit,
-		Started:      rec.Started,
-		Finished:     rec.Finished,
-		Version:      rec.Version,
-		StatsCommit:  rec.StatsCommit,
-		Processed:    rec.Processed,
-		Recovered:    rec.Recovered,
-		Failed:       rec.Failed,
-		Skipped:      rec.Skipped,
+		ID:               rec.ID,
+		Pipeline:         rec.Pipeline,
+		State:            rec.State,
+		Reason:           rec.Reason,
+		InputCommits:     rec.InputCommits,
+		OutputCommit:     rec.OutputCommit,
+		Started:          rec.Started,
+		ExecutionStarted: rec.ExecutionStarted,
+		Finished:         rec.Finished,
+		Image:            rec.Image,
+		ImageDigest:      rec.ImageDigest,
+		Version:          rec.Version,
+		StatsCommit:      rec.StatsCommit,
+		Processed:        rec.Processed,
+		Recovered:        rec.Recovered,
+		Failed:           rec.Failed,
+		Skipped:          rec.Skipped,
 	}
 }
 
@@ -334,9 +350,16 @@ func (d *daemon) jobProgress(rec *jobRec, workers []client.WorkerStatus) *client
 func (d *daemon) markStaleJobsFailed() {
 	for _, j := range d.mustListJobs() {
 		if j.State == stateRunning || j.State == stateQueued {
+			// Preserve the evidence the job already produced: a job that
+			// was executing keeps its real start and observed image
+			// digest, so the failed record still distinguishes queue wait
+			// from execution and names what ran. A queued job keeps an
+			// empty ExecutionStarted (explicit unknown).
 			rec := jobRec{ID: j.ID, Pipeline: j.Pipeline, State: stateFailure,
 				Reason: reasonDaemonRestarted, InputCommits: j.InputCommits,
-				OutputCommit: j.OutputCommit, Started: j.Started, Finished: now()}
+				OutputCommit: j.OutputCommit, Started: j.Started,
+				ExecutionStarted: j.ExecutionStarted, Finished: now(),
+				Image: j.Image, ImageDigest: j.ImageDigest}
 			d.saveJob(&rec)
 			if p, err := d.loadPipeline(j.Pipeline); err == nil && p.Pipeline.Standby && p.State == stateRunning {
 				p.State = stateStandby
@@ -395,6 +418,27 @@ func (d *daemon) jobByOutput(commitID string) (client.Job, bool) {
 // to the historical format).
 func newJobID(node string) string { return newID(node, "") }
 
+// jobImageRef is the image reference a job record carries alongside its
+// digest: the transform's declared tag, verbatim. An empty value means the
+// execution backend's default image and stays empty — the record must not
+// invent a reference the pipeline never declared. jobExecutionImage is the
+// same reference resolved to the backend default for digest lookup.
+func jobImageRef(tr *client.Transform) string {
+	if tr == nil {
+		return ""
+	}
+	return tr.Image
+}
+
+// jobExecutionImage resolves an empty transform image to the container
+// backend's default ("alpine"), matching every container launch path.
+func jobExecutionImage(tr *client.Transform) string {
+	if tr == nil || tr.Image == "" {
+		return "alpine"
+	}
+	return tr.Image
+}
+
 // newJobRec builds a job's initial record: the queued state, the input
 // pairing it consumed, and the pipeline-version snapshots. The input
 // snapshot is copied verbatim — including the lazy-input flag — so a
@@ -405,7 +449,7 @@ func newJobID(node string) string { return newID(node, "") }
 // cancellable.
 func newJobRec(pl pipelineRec, heads []client.Commit, id string) *jobRec {
 	rec := &jobRec{ID: id, Pipeline: pl.Pipeline.Name, State: stateQueued,
-		Started: now(),
+		Started: now(), Image: jobImageRef(pl.Pipeline.Transform),
 		Version: pl.Version, Transform: pl.Pipeline.Transform, Input: pl.Pipeline.Input}
 	seen := map[string]bool{}
 	for _, h := range heads {

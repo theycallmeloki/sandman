@@ -113,8 +113,11 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 	}
 	defer gate.release()
 
-	// the slot is ours: the queued record becomes running
+	// the slot is ours: the queued record becomes running. This is the
+	// real execution start — Started is queue entry — and the record
+	// carries it so queue wait and execution duration are separable.
 	rec.State = stateRunning
+	rec.ExecutionStarted = now()
 	d.saveJob(rec)
 
 	cname := fmt.Sprintf("sandman-%s-spout", id)
@@ -168,6 +171,13 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 		rec.Finished = now()
 		d.saveJob(rec)
 		return
+	}
+	// The container started, so the image is local: record the immutable
+	// digest the runtime resolves for it. An unresolvable digest stays
+	// nil (explicit unknown) rather than a fabricated value.
+	if digest, derr := (containerRunner{}).ImageDigest(jobExecutionImage(pl.Pipeline.Transform)); derr == nil {
+		rec.ImageDigest = &digest
+		d.saveJob(rec)
 	}
 
 	committedOut := map[string]string{}

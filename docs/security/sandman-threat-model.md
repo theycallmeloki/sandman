@@ -1,6 +1,6 @@
 # Sandman threat model and deferral conditions
 
-Status: working security note for the single-team Clive deployment,
+Status: working security note for a single-team private deployment,
 2026-11-24. It records the decision to **defer full identity, RBAC, and
 tenancy**, the seven conditions that make that deferral acceptable, and the
 risks that remain. It is not a claim that the fabric is safe on an
@@ -13,7 +13,7 @@ rollback, firewall runbook) and `deploy/ops/sandman-fabric-firewall.sh`
 
 ## Scope and trust boundaries
 
-Sandman is a LAN control plane at `192.168.1.15:4242` plus execution
+Sandman is a LAN control plane at a private address (`<control-plane-host>:4242`) plus execution
 workers that join it. The deployment is one producing team in one private
 cluster/LAN. The relevant boundaries are:
 
@@ -89,9 +89,9 @@ in scope: that deployment needs the full identity/RBAC/tenancy work.
 Tenancy, full wire authentication, and per-principal authorization are
 deferred only while **all seven** hold. The list is verbatim from the memo:
 
-1. 4242 is reachable only from the pemqual operator host(s) and the sandman
+1. 4242 is reachable only from the operator host(s) and the sandman
    worker nodes; 9595 reachable only from the control-plane host. Enforced
-   by host firewall on 192.168.1.15 and every worker node (or a CNI
+   by host firewall on the control-plane host and every worker node (or a CNI
    host-firewall that actually covers hostNetwork pods), and verified by an
    off-host probe.
 2. No ingress route exposes MCP or REST beyond the internal hostname;
@@ -125,14 +125,14 @@ deferred only while **all seven** hold. The list is verbatim from the memo:
 - Condition 5: external AX/ATE egress policy.
 - Condition 6: mutation audit is implemented; verify the live audit file on
   the daemon host.
-- Condition 7: true for the current single-team Clive workload.
+- Condition 7: true for the current single-team workload.
 
 If any condition fails, stop treating the LAN as the security boundary and
 complete the deferred work below before continuing with production data.
 
 ## P0/P1 scope of the deferral
 
-P0 (must hold before Clive production data):
+P0 (must hold before production data):
 
 - secret hygiene: 0600/0700 store and job mounts, backup redaction,
   transform environment isolation;
@@ -146,7 +146,9 @@ P1 (required before the fabric can be considered trusted beyond the
 current LAN):
 
 - authenticated worker join and `/exec` (worker token), so a reachable
-  worker is not automatically an open executor;
+  worker is not automatically an open executor — implemented as an optional
+  shared bearer secret (`SANDMAN_WORKER_TOKEN`, default off); it raises the
+  bar but is not per-worker identity or mTLS;
 - mutation audit log (op, source IP, timestamp, status);
 - explicit ingress/egress policy for MCP/REST and agent networks;
 - continued secret-at-rest verification and backup tests.

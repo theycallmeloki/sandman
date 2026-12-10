@@ -152,15 +152,16 @@ func cliClient() *client.Client {
 // verbs (daemon, worker, nodes, ...).
 func Commands() []*cobra.Command {
 	cmds := dataPlaneCommands()
-	cmds = append(cmds, getCmd())    // get [file] <ref> [-o dest]
-	cmds = append(cmds, putCmd())    // cp-like upload
-	cmds = append(cmds, patchCmd())  // deliver a checkout's edits as a delta
-	cmds = append(cmds, deltaCmd())  // submit a delta payload, print the report
-	cmds = append(cmds, lsCmd())     // repos, or files in a repo
-	cmds = append(cmds, catCmd())    // files to stdout
-	cmds = append(cmds, psCmd())     // jobs, alias for `job list`
-	cmds = append(cmds, statusCmd()) // one-glance fleet/pipeline/job view
-	cmds = append(cmds, newDagCmd()) // whole pipeline/repo graph, or a subgraph
+	cmds = append(cmds, getCmd())        // get [file] <ref> [-o dest]
+	cmds = append(cmds, putCmd())        // cp-like upload
+	cmds = append(cmds, patchCmd())      // deliver a checkout's edits as a delta
+	cmds = append(cmds, deltaCmd())      // submit a delta payload, print the report
+	cmds = append(cmds, lsCmd())         // repos, or files in a repo
+	cmds = append(cmds, catCmd())        // files to stdout
+	cmds = append(cmds, psCmd())         // jobs, alias for `job list`
+	cmds = append(cmds, statusCmd())     // one-glance fleet/pipeline/job view
+	cmds = append(cmds, newDagCmd())     // whole pipeline/repo graph, or a subgraph
+	cmds = append(cmds, newContextCmd()) // local context packs: validate/list/coverage
 	cmds = append(cmds, &cobra.Command{
 		Use: "version",
 		Run: func(*cobra.Command, []string) { PrintVersion() },
@@ -860,11 +861,24 @@ func newJobCmd() *cobra.Command {
 				if err != nil {
 					dieErr("job inspect", err, "")
 				}
+				executionStarted := j.ExecutionStarted
+				if executionStarted == "" {
+					executionStarted = "unknown"
+				}
+				imageDigest := "unknown"
+				if j.ImageDigest != nil {
+					imageDigest = *j.ImageDigest
+				}
 				rows := [][2]string{
 					{"id", j.ID},
 					{"pipeline", j.Pipeline},
 					{"state", j.State},
 					{"reason", j.Reason},
+					{"started", j.Started},
+					{"executionStarted", executionStarted},
+					{"finished", j.Finished},
+					{"image", j.Image},
+					{"imageDigest", imageDigest},
 					{"outputCommit", j.OutputCommit},
 					{"processed", fmt.Sprintf("%d", j.Processed)},
 					{"recovered", fmt.Sprintf("%d", j.Recovered)},

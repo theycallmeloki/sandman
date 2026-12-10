@@ -1,0 +1,53 @@
+{
+  "id": "demo",
+  "type": "dataset",
+  "record": {
+    "profile": {
+      "row_count": {
+        "value": 120000,
+        "unit": "rows",
+        "evidence": "observed",
+        "source": "profiler",
+        "as_of": "2026-12-01",
+        "note": ""
+      },
+      "duplicate_rate": {
+        "value": 0.03,
+        "unit": "fraction",
+        "evidence": "observed",
+        "source": "profiler",
+        "as_of": "2025-01-01",
+        "note": ""
+      },
+      "pii_scan": {
+        "value": null,
+        "unit": "rows",
+        "evidence": "unknown",
+        "source": "",
+        "as_of": "2026-12-01",
+        "note": "PII scan has not run"
+      }
+    }
+  },
+  "claims": [
+    {
+      "predicate": "quality.grade",
+      "value": 0.82,
+      "grade": "observed",
+      "status": "current",
+      "asOf": "2026-12-01",
+      "source": "quality report",
+      "note": ""
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "snapshot.parquet",
+      "commit": "abc123",
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  ],
+  "relations": {
+    "owned_by": [{"id": "team-data"}]
+  }
+}

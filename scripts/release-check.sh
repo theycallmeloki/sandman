@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Pre-release gate: the version about to be tagged must already be the
+# worker image pin, and a binary built from this tree must report it.
+#
+# The pin is written twice — the hook ConfigMap's `workerImage` and the
+# sync test's `init.image` assertion — so a release that updates one and
+# not the other ships a stale or inconsistent worker. The registry is
+# compared too (it is part of the image reference), but the actionable
+# suffix is reported separately.
+#
+# Usage: scripts/release-check.sh <version> [--no-build]
+#   --no-build  skip the go build/version check (no toolchain, e.g. CI).
+set -euo pipefail
+
+cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+hook_file="deploy/k8s/hook-configmap.yaml"
+test_file="deploy/k8s/test/sync.test.js"
+
+usage() {
+  cat >&2 <<'EOF'
+usage: scripts/release-check.sh <version> [--no-build]
+
+  <version>   release version without the leading v (e.g. 0.2.58)
+  --no-build  skip building a temp binary and checking -version
+EOF
+}
+
+fail() {
+  printf 'release-check: %s\n' "$*" >&2
+  exit 1
+}
+
+version=
+build=1
+for arg in "$@"; do
+  case "$arg" in
+    --no-build) build=0 ;;
+    -h|--help) usage; exit 0 ;;
+    -*) fail "unknown flag: $arg (try --help)" ;;
+    *)
+      [ -z "$version" ] || fail "unexpected extra argument: $arg"
+      version=$arg
+      ;;
+  esac
+done
+
+[ -n "$version" ] || { usage; exit 2; }
+version=${version#v}
+printf '%s\n' "$version" | grep -Eq '^[0-9A-Za-z][0-9A-Za-z._-]*$' \
+  || fail "invalid version '$version'"
+
+# Pin lookup. Both files are single-line anchors; if either format changes
+# the empty extraction is itself a failure rather than a silent pass.
+hook_image=$(sed -n "s/.*const workerImage = '\([^']*\)'.*/\1/p" "$hook_file" | head -n 1)
+test_image=$(sed -n "s/.*assert\.strictEqual(init\.image, '\([^']*\)').*/\1/p" "$test_file" | head -n 1)
+[ -n "$hook_image" ] || fail "could not find the workerImage pin in $hook_file"
+[ -n "$test_image" ] || fail "could not find the init.image pin in $test_file"
+
+# k8s manifests sometimes carry an explicit docker: scheme; the registry
+# parsing below only cares about the reference itself.
+strip_scheme() {
+  printf '%s' "$1" | sed -E 's#^docker(://|:)##'
+}
+ref_registry() {
+  case "$1" in
+    */*) printf '%s' "${1%/*}" ;;
+    *) printf '' ;;
+  esac
+}
+ref_suffix() {
+  printf '%s' "${1##*/}"
+}
+
+hook_ref=$(strip_scheme "$hook_image")
+test_ref=$(strip_scheme "$test_image")
+suffix="sandman:worker-v${version}"
+registry=$(ref_registry "$hook_ref")
+if [ -n "$registry" ]; then
+  expected="${registry}/${suffix}"
+else
+  expected="$suffix"
+fi
+
+mismatch=0
+if [ "$hook_ref" != "$expected" ]; then mismatch=1; fi
+if [ "$test_ref" != "$expected" ]; then mismatch=1; fi
+
+if [ "$mismatch" -ne 0 ]; then
+  echo "release-check: worker image pin does not match release $version" >&2
+  echo "  expected: $expected" >&2
+  echo "  found:    $hook_ref  ($hook_file)" >&2
+  echo "  found:    $test_ref  ($test_file)" >&2
+  echo "  expected suffix: $suffix" >&2
+  echo "  found suffix:    $(ref_suffix "$hook_ref")  ($hook_file)" >&2
+  echo "  found suffix:    $(ref_suffix "$test_ref")  ($test_file)" >&2
+  echo "remedy: update both pins together (scripts/rollout-worker.sh ${version} rewrites them;" >&2
+  echo "        add --yes to build, push and roll), then re-run make release-check VERSION=${version}." >&2
+  exit 1
+fi
+printf 'release-check: pin matches %s\n' "$expected"
+
+if [ "$build" -eq 0 ]; then
+  echo "release-check: binary version check skipped (--no-build)"
+else
+  command -v go >/dev/null 2>&1 \
+    || fail "go not found on PATH; use --no-build to check the pin only"
+
+  tmpdir=$(mktemp -d) || fail "mktemp failed"
+  trap 'rm -rf "$tmpdir"' EXIT
+
+  CGO_ENABLED=0 go build -trimpath -ldflags "-X main.Version=${version}" \
+    -o "$tmpdir/sandman" . \
+    || fail "go build failed"
+
+  # -version also probes the daemon, which may be absent; only the first
+  # line is the baked binary version.
+  version_out=$("$tmpdir/sandman" -version 2>&1) || fail "sandman -version failed"
+  got=$(printf '%s\n' "$version_out" | sed -n '1s/^sandman //p')
+  if [ "$got" != "$version" ]; then
+    echo "release-check: binary version mismatch" >&2
+    echo "  expected: sandman $version" >&2
+    echo "  found:    ${version_out%%$'\n'*}" >&2
+    exit 1
+  fi
+  printf 'release-check: sandman -version reports %s\n' "$got"
+fi
+
+echo "release-check: OK"

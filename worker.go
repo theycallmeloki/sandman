@@ -127,6 +127,12 @@ type execResult struct {
 	// only in this process, and without it `sandman logs` was empty for
 	// exactly the jobs an operator most needs to read.
 	Log string `json:"log,omitempty"`
+	// ImageDigest is the immutable digest the worker resolved for the
+	// image it ran, so the control plane's job record names what actually
+	// executed. Empty means the worker could not observe it (image absent,
+	// no repo digest, old worker) — explicit unknown, not a fabricated
+	// value.
+	ImageDigest string `json:"imageDigest,omitempty"`
 }
 
 // maxShippedLog bounds the output returned with a result: a runaway
@@ -153,7 +159,7 @@ func cmdWorker(args []string) {
 	authPassword := fs.String("auth-password", "", "control-plane HTTP Basic Auth password (default $SANDMAN_AUTH_PASSWORD; prefer env or -auth-password-file)")
 	authPasswordFile := fs.String("auth-password-file", "", "read the control-plane HTTP Basic Auth password from a file (default $SANDMAN_AUTH_PASSWORD_FILE)")
 	port := fs.Int("port", 0, "exec endpoint port (0 = ephemeral)")
-	advertise := fs.String("advertise", "", "host:port the control plane must dial to reach this worker (required for placement on a remote host; binds the exec endpoint on all interfaces — the endpoint is unauthenticated, so only set this when the control plane is on another host)")
+	advertise := fs.String("advertise", "", "host:port the control plane must dial to reach this worker (required for placement on a remote host; binds the exec endpoint on all interfaces — set SANDMAN_WORKER_TOKEN on both ends when the control plane is on another host)")
 	var labels multiFlag
 	fs.Var(&labels, "label", "placement label this host bears (repeatable)")
 	var gpuFilter multiFlag
@@ -164,12 +170,17 @@ func cmdWorker(args []string) {
 		fmt.Fprintf(os.Stderr, "sandman worker: auth: %v\n", err)
 		os.Exit(2)
 	}
+	// The shared worker token is read once. Empty means the exec endpoint
+	// and the control plane's host registry stay open (trusted-LAN
+	// default); set on both ends it makes registration and direct exec
+	// fail closed.
+	workerToken := workerTokenFromEnv()
 	if *name == "" {
 		// a bare `sandman worker` is a legal default worker: the unit and
 		// installer can omit every flag, and the node still joins the
 		// fleet under its hostname with the daemon discovered via mDNS
 		// (placement needs -advertise, which stays explicit — the exec
-		// endpoint is unauthenticated).
+		// endpoint is open unless SANDMAN_WORKER_TOKEN is set).
 		host, err := os.Hostname()
 		if err != nil || host == "" {
 			fmt.Fprintln(os.Stderr, "sandman worker: -name is required (cannot determine hostname)")
@@ -208,8 +219,8 @@ func cmdWorker(args []string) {
 		}
 	}
 
-	// the exec listener binds loopback by default: the endpoint is
-	// unauthenticated, so it must not be reachable off-host unless the
+	// the exec listener binds loopback by default: without a worker token
+	// the endpoint is open, so it must not be reachable off-host unless the
 	// operator explicitly advertises a reachable address (remote
 	// placement) — then it listens on every interface so the
 	// advertised host is actually reachable, and registers the
@@ -231,18 +242,7 @@ func cmdWorker(args []string) {
 		addr = *advertise
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /exec", func(w http.ResponseWriter, r *http.Request) {
-		var req execRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "bad request", http.StatusBadRequest)
-			return
-		}
-		if req.Stream {
-			serveExecStream(w, r, *name, req)
-			return
-		}
-		writeJSON(w, runExec(*name, req))
-	})
+	mux.HandleFunc("POST /exec", workerExecHandler(*name, workerToken))
 	// remote service support: the control plane asks the worker
 	// to keep a service container alive serving a materialized input
 	// directory; the control-plane host proxies its external port to
@@ -253,11 +253,12 @@ func cmdWorker(args []string) {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		if err := runRemoteService(req); err != nil {
+		digest, err := runRemoteService(req)
+		if err != nil {
 			writeJSON(w, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, map[string]string{"ok": "true"})
+		writeJSON(w, map[string]string{"ok": "true", "imageDigest": digest})
 	})
 	mux.HandleFunc("POST /service/refresh", func(w http.ResponseWriter, r *http.Request) {
 		var req serviceRefreshRequest
@@ -370,7 +371,7 @@ func cmdWorker(args []string) {
 		fmt.Fprintf(os.Stderr, "sandman worker %s: GPUs schedulable: %v\n", *name, names)
 	}
 	for {
-		if err := registerHost(*control, *name, addr, labels, gpus, controlAuth); err != nil {
+		if err := registerHost(*control, *name, addr, labels, gpus, controlAuth, workerToken); err != nil {
 			fmt.Fprintf(os.Stderr, "sandman worker %s: register: %v\n", *name, err)
 		}
 		select {
@@ -378,6 +379,29 @@ func cmdWorker(args []string) {
 			return
 		case <-time.After(3 * time.Second):
 		}
+	}
+}
+
+// workerExecHandler serves the worker's direct POST /exec. When token is
+// non-empty the request must carry it before the body is decoded or any
+// container starts; rejection is a uniform 401 and never echoes the token.
+// An empty token is the historical default-off endpoint.
+func workerExecHandler(nodeName, token string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !workerTokenOK(r, token) {
+			rejectWorkerToken(w)
+			return
+		}
+		var req execRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		if req.Stream {
+			serveExecStream(w, r, nodeName, req)
+			return
+		}
+		writeJSON(w, runExec(nodeName, req))
 	}
 }
 
@@ -420,8 +444,9 @@ func detectGPUs(filter []string) []GpuInfo {
 }
 
 // registerHost joins (or refreshes) the worker in the control plane's
-// host registry.
-func registerHost(control, name, addr string, labels []string, gpus []GpuInfo, auth authConfig) error {
+// host registry. The shared worker token, when set, travels in
+// X-Sandman-Worker-Token alongside any HTTP Basic Auth credentials.
+func registerHost(control, name, addr string, labels []string, gpus []GpuInfo, auth authConfig, workerToken string) error {
 	body, err := json.Marshal(map[string]any{"name": name, "addr": addr, "labels": labels, "gpus": gpus})
 	if err != nil {
 		return err
@@ -432,6 +457,7 @@ func registerHost(control, name, addr string, labels []string, gpus []GpuInfo, a
 	}
 	req.Header.Set("Content-Type", "application/json")
 	auth.apply(req)
+	applyWorkerToken(req, workerToken)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
@@ -581,7 +607,7 @@ func runExecTo(nodeName string, req execRequest, live io.Writer) execResult {
 	if live != nil {
 		capture = io.MultiWriter(&logBuf, live)
 	}
-	run := func(cname string, argv, stdin []string) (int, string) {
+	run := func(cname string, argv, stdin []string) (int, string, string) {
 		if len(argv) == 0 && len(stdin) == 0 {
 			// default entry point: copy every side's files to OUT
 			code := 0
@@ -590,11 +616,11 @@ func runExecTo(nodeName string, req execRequest, live io.Writer) execResult {
 					code = c
 				}
 			}
-			return code, ""
+			return code, "", ""
 		}
 		return runDatumContainer(tr, nodeName, cname, env, mounts, outDir, capture, argv, stdin, req.Gpus)
 	}
-	primaryCode, tail := run(cname, req.Cmd, req.Stdin)
+	primaryCode, tail, imageDigest := run(cname, req.Cmd, req.Stdin)
 	// without an error-handling command a nonzero primary exit fails the
 	// datum (matching the local path): errCode carries the primary code
 	// unless an ErrCmd runs and recovers the datum. Defaulting
@@ -602,8 +628,11 @@ func runExecTo(nodeName string, req execRequest, live io.Writer) execResult {
 	// success/recovered datum.
 	errCode := primaryCode
 	if primaryCode != 0 && (len(req.ErrCmd) > 0 || len(req.ErrStdin) > 0) {
-		ec, et := run(cname+"-err", req.ErrCmd, req.ErrStdin)
+		ec, et, edigest := run(cname+"-err", req.ErrCmd, req.ErrStdin)
 		errCode, tail = ec, tail+et
+		if imageDigest == "" {
+			imageDigest = edigest
+		}
 	}
 	accepted := req.AcceptReturnCode != 0 && primaryCode == req.AcceptReturnCode
 	if primaryCode == 0 || accepted || errCode == 0 {
@@ -636,17 +665,17 @@ func runExecTo(nodeName string, req execRequest, live io.Writer) execResult {
 			outputs = append(outputs, shipFile{Path: rel, Data: data})
 			return nil
 		}); err != nil {
-			return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), Error: "scan output: " + err.Error(), Log: shippedLog(logBuf.String())}
+			return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), ImageDigest: imageDigest, Error: "scan output: " + err.Error(), Log: shippedLog(logBuf.String())}
 		}
 		if len(tail) > 2000 {
 			tail = tail[len(tail)-2000:]
 		}
-		return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), Outputs: outputs, Log: shippedLog(logBuf.String())}
+		return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), ImageDigest: imageDigest, Outputs: outputs, Log: shippedLog(logBuf.String())}
 	}
 	if len(tail) > 2000 {
 		tail = tail[len(tail)-2000:]
 	}
-	return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), Log: shippedLog(logBuf.String())}
+	return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), ImageDigest: imageDigest, Log: shippedLog(logBuf.String())}
 }
 
 // execOnHost pushes one datum attempt to a worker and decodes the result.
@@ -673,6 +702,7 @@ func (d *daemon) execOnHost(ctx context.Context, h *execHost, req execRequest) (
 		return execResult{}, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	applyWorkerToken(httpReq, d.workerToken)
 	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
 		return execResult{}, err
@@ -730,20 +760,22 @@ var (
 // runRemoteService starts a detached service container: the input files
 // are materialized into a host directory mounted at /sandman/in, and the
 // internal port is published on the worker's host address so the control
-// plane can proxy to it.
-func runRemoteService(req serviceStartRequest) error {
+// plane can proxy to it. The returned digest is the immutable image the
+// service runs (empty when the runtime exposes none), so the control plane
+// can record the evidence.
+func runRemoteService(req serviceStartRequest) (string, error) {
 	dir, err := os.MkdirTemp("", "sandman-svc-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := writeShippedFiles(dir, req.Files); err != nil {
 		os.RemoveAll(dir)
-		return err
+		return "", err
 	}
 	outDir := filepath.Join(dir, "out")
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		os.RemoveAll(dir)
-		return err
+		return "", err
 	}
 	image := req.Image
 	if image == "" {
@@ -765,14 +797,20 @@ func runRemoteService(req serviceStartRequest) error {
 	if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
 		os.RemoveAll(dir)
 		if isProvisioningError(string(out)) {
-			return fmt.Errorf("provisioning failed: %s", strings.TrimSpace(string(out)))
+			return "", fmt.Errorf("provisioning failed: %s", strings.TrimSpace(string(out)))
 		}
-		return fmt.Errorf("docker run: %s", strings.TrimSpace(string(out)))
+		return "", fmt.Errorf("docker run: %s", strings.TrimSpace(string(out)))
 	}
 	workerServicesMu.Lock()
 	workerServices[req.Name] = &workerService{dir: dir}
 	workerServicesMu.Unlock()
-	return nil
+	// The image is local now. A missing repo digest is explicit unknown:
+	// the service still runs, but the worker does not fabricate evidence.
+	digest := ""
+	if resolved, derr := (containerRunner{}).ImageDigest(image); derr == nil {
+		digest = resolved
+	}
+	return digest, nil
 }
 
 // refreshRemoteService replaces the running service's served input with

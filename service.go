@@ -129,8 +129,11 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 	}
 	defer gate.release()
 
-	// the slot is ours: the queued record becomes running
+	// the slot is ours: the queued record becomes running. This is the
+	// real execution start — Started is queue entry — and the record
+	// carries it so queue wait and execution duration are separable.
 	rec.State = stateRunning
+	rec.ExecutionStarted = now()
 	d.saveJob(rec)
 
 	// the served input side: the pipeline's first repo side, at its
@@ -229,6 +232,10 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 		PathMap:  pathMap,
 		Workdir:  pl.Pipeline.Transform.Workdir,
 		User:     pl.Pipeline.Transform.User,
+		// The service's RunResult is the only place its digest is
+		// observable: the process runs until exit, so there is no later
+		// batch-style resolution point.
+		ResolveImageDigest: true,
 	}
 
 	internalPort := pl.Pipeline.Service.InternalPort
@@ -251,16 +258,18 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 
 	// start the process: locally through the execution backend, or on
 	// the placed host through the worker's service endpoints
-	exited := make(chan int, 1)
+	resultCh := make(chan RunResult, 1)
 	var stop func()
 	if remote == "" {
 		go func() {
-			res := d.runner.Run(spec)
-			exited <- res.Code
+			// The backend reports the immutable digest of the image it
+			// ran, so the service's job record can name it at settlement.
+			resultCh <- d.runner.Run(spec)
 		}()
 		stop = func() { d.runner.Kill(cname) }
 	} else {
-		if err := d.remoteServiceStart(remote, spec, internalPort, side); err != nil {
+		digest, err := d.remoteServiceStart(remote, spec, internalPort, side)
+		if err != nil {
 			// best-effort cleanup: a docker run that failed mid-way (e.g.
 			// the port was already taken) can leave a created-but-never-
 			// started container holding the port — remove it or every
@@ -272,11 +281,16 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 			d.saveJob(rec)
 			return
 		}
+		if digest != "" {
+			// The worker observed the image it actually started.
+			rec.ImageDigest = &digest
+			d.saveJob(rec)
+		}
 		go func() {
 			// the remote service's lifetime is the job's own: it stays
 			// up until stopped, so wait for the cancel to release us
 			<-rj.cancelCh
-			exited <- 0
+			resultCh <- RunResult{}
 		}()
 		stop = func() { d.remoteServiceStop(remote, cname) }
 	}
@@ -324,15 +338,23 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 			rec.Finished = now()
 			d.saveJob(rec)
 			return
-		case code := <-exited:
+		case res := <-resultCh:
+			// The process's image digest is evidence even when the exit
+			// was a failure: record what actually ran, or leave the
+			// digest nil (explicit unknown) when the backend could not
+			// observe it.
+			if res.ImageDigest != "" {
+				digest := res.ImageDigest
+				rec.ImageDigest = &digest
+			}
 			if rj.cancelled.Load() {
 				rec.State = stateKilled
 				rec.Reason = reasonJobCancelled
-			} else if code == 0 {
+			} else if res.Code == 0 {
 				rec.State = stateSuccess
 			} else {
 				rec.State = stateFailure
-				rec.Reason = fmt.Sprintf("service process exited with code %d", code)
+				rec.Reason = fmt.Sprintf("service process exited with code %d", res.Code)
 			}
 			rec.Finished = now()
 			d.saveJob(rec)
@@ -535,43 +557,46 @@ func (d *daemon) serviceViewFiles(side client.Input, headID string) ([]shipFile,
 // The worker replies 200 with an error field on failure — the body must
 // be checked, not just the status. The call is bounded (image pulls can
 // be slow, but a wedged worker must not hold the control plane's
-// goroutine forever).
-func remoteServicePost(host, path string, body any) error {
+// goroutine forever). The returned digest is the immutable image the
+// worker started (empty when it cannot resolve one); refresh replies carry
+// no digest.
+func remoteServicePost(host, path string, body any) (string, error) {
 	b, err := json.Marshal(body)
 	if err != nil {
-		return err
+		return "", err
 	}
 	req, err := http.NewRequest(http.MethodPost, "http://"+host+path, bytes.NewReader(b))
 	if err != nil {
-		return err
+		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	client := &http.Client{Timeout: 5 * time.Minute}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode != 200 {
-		return fmt.Errorf("status %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
+		return "", fmt.Errorf("status %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
 	}
 	var out struct {
-		Error string `json:"error"`
+		Error       string `json:"error"`
+		ImageDigest string `json:"imageDigest"`
 	}
 	if json.Unmarshal(data, &out) == nil && out.Error != "" {
-		return fmt.Errorf("%s", out.Error)
+		return "", fmt.Errorf("%s", out.Error)
 	}
-	return nil
+	return out.ImageDigest, nil
 }
 
 // remoteServiceStart asks the placed host to run the service process and
 // serve the input's current head.
-func (d *daemon) remoteServiceStart(host string, spec JobSpec, internalPort int, side client.Input) error {
+func (d *daemon) remoteServiceStart(host string, spec JobSpec, internalPort int, side client.Input) (string, error) {
 	var files []shipFile
 	if h, err := d.store.HeadCommitRec(side.Repo, inputBranch(side)); err == nil && h.Finished {
 		if files, err = d.serviceViewFiles(side, h.ID); err != nil {
-			return err
+			return "", err
 		}
 	}
 	return remoteServicePost(host, "/service", serviceStartRequest{
@@ -596,7 +621,8 @@ func (d *daemon) remoteServiceRefresh(host, name string, side client.Input) erro
 	if err != nil {
 		return err
 	}
-	return remoteServicePost(host, "/service/refresh", serviceRefreshRequest{Name: name, Files: files})
+	_, err = remoteServicePost(host, "/service/refresh", serviceRefreshRequest{Name: name, Files: files})
+	return err
 }
 
 // remoteServiceStop removes the service from the placed host.

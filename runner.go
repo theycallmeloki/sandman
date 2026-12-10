@@ -12,6 +12,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -74,6 +75,20 @@ type JobSpec struct {
 	// allocated by the control plane; empty means no GPU. The container
 	// sees exactly these devices — never "all GPUs".
 	Gpus []int
+	// ResolveImageDigest asks the backend to report the immutable digest
+	// of the executed image in RunResult. It is set where the result is
+	// the only evidence channel (a remote worker's reply, a long-lived
+	// service's exit); a batch job's control plane resolves it once after
+	// the datums finish instead of paying an inspect per datum.
+	ResolveImageDigest bool
+}
+
+// ImageDigester is the optional Runner capability that resolves an image
+// reference to the immutable digest the backend executes. A backend with no
+// image concept (processRunner) does not implement it, and a failed
+// resolution is reported as an error, never as a zero digest.
+type ImageDigester interface {
+	ImageDigest(image string) (string, error)
 }
 
 // RunResult is one execution's outcome.
@@ -88,6 +103,11 @@ type RunResult struct {
 	// image, runtime unavailable). The control plane surfaces it as the
 	// pipeline's crashed state, never as user-code failure.
 	ProvisioningErr error
+	// ImageDigest is the immutable OCI digest the backend resolved for the
+	// executed image. Empty means the backend could not observe it (no
+	// image concept, image never pulled, or no repo digest recorded) and
+	// is surfaced as explicit unknown, never fabricated.
+	ImageDigest string
 }
 
 // isProvisioningError reports whether a failed run never started the
@@ -120,6 +140,104 @@ func isProvisioningError(tail string) bool {
 		}
 	}
 	return false
+}
+
+// digestFromImageRef returns the digest already pinned in an image
+// reference (repo@sha256:...), or "" when the reference is tag-only.
+func digestFromImageRef(ref string) string {
+	_, digest, ok := strings.Cut(ref, "@")
+	if !ok {
+		return ""
+	}
+	if !validImageDigest(digest) {
+		return ""
+	}
+	return digest
+}
+
+// validImageDigest accepts the OCI content-digest shape shared by the
+// program-run and run-observability contracts: <algorithm>:<32..128 hex>.
+func validImageDigest(digest string) bool {
+	algorithm, hex, ok := strings.Cut(digest, ":")
+	if !ok || algorithm == "" || len(hex) < 32 || len(hex) > 128 {
+		return false
+	}
+	for _, r := range algorithm {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && !strings.ContainsRune("+._-", r) {
+			return false
+		}
+	}
+	for _, r := range hex {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// imageRepository strips a tag or digest from an image reference, keeping
+// a registry host's port intact (the colon after the last slash is the
+// tag separator; an earlier one belongs to the host:port).
+func imageRepository(ref string) string {
+	if i := strings.Index(ref, "@"); i >= 0 {
+		ref = ref[:i]
+	}
+	if colon := strings.LastIndex(ref, ":"); colon > strings.LastIndex(ref, "/") {
+		ref = ref[:colon]
+	}
+	return ref
+}
+
+// chooseRepoDigest selects the immutable digest for an image reference
+// from the runtime's RepoDigests list: the entry naming the same
+// repository wins, otherwise the first well-formed digest is the
+// fallback. A malformed entry is never returned.
+func chooseRepoDigest(image string, repoDigests []string) string {
+	repo := imageRepository(image)
+	fallback := ""
+	for _, entry := range repoDigests {
+		entryRepo, digest, ok := strings.Cut(entry, "@")
+		if !ok || !validImageDigest(digest) {
+			continue
+		}
+		if entryRepo == repo {
+			return digest
+		}
+		if fallback == "" {
+			fallback = digest
+		}
+	}
+	return fallback
+}
+
+// ImageDigest resolves the immutable repo digest docker holds for image.
+// It reads local runtime state only (no registry call, no credential use).
+// An image that is not present, has no repo digest, or was built locally
+// without one yields an error; callers record that as explicit unknown.
+func (containerRunner) ImageDigest(image string) (string, error) {
+	if image == "" {
+		image = "alpine"
+	}
+	if digest := digestFromImageRef(image); digest != "" {
+		return digest, nil
+	}
+	// Bounded like the other runtime probes: a stalled docker daemon must
+	// not hold a job's settlement (or a service start) open indefinitely.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{json .RepoDigests}}", image).Output()
+	if err != nil {
+		return "", fmt.Errorf("inspect image %q: %w", image, err)
+	}
+	var repoDigests []string
+	if err := json.Unmarshal(bytes.TrimSpace(out), &repoDigests); err != nil {
+		return "", fmt.Errorf("decode repo digests for %q: %w", image, err)
+	}
+	digest := chooseRepoDigest(image, repoDigests)
+	if digest == "" {
+		return "", fmt.Errorf("image %q has no immutable repo digest", image)
+	}
+	return digest, nil
 }
 
 // containerRunner executes runs in throwaway containers (the production
@@ -238,6 +356,16 @@ func (containerRunner) Run(spec JobSpec) RunResult {
 	}
 	if res.Code != 0 && isProvisioningError(res.Tail) {
 		res.ProvisioningErr = fmt.Errorf("%s", strings.TrimSpace(res.Tail))
+	}
+	// The image is local after the run (the pull happens inside docker
+	// run), so the digest resolved here is the immutable content the
+	// execution used. A failure to resolve leaves it empty — explicit
+	// unknown, never a fabricated digest. Only callers that consume the
+	// result as evidence ask for the extra inspect.
+	if spec.ResolveImageDigest {
+		if digest, err := (containerRunner{}).ImageDigest(image); err == nil {
+			res.ImageDigest = digest
+		}
 	}
 	return res
 }

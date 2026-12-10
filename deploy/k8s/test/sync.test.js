@@ -137,6 +137,16 @@ test('worker receives control-plane auth from the sandman-auth Secret', async ()
   assert.deepStrictEqual(auth.SANDMAN_AUTH_PASSWORD, { secretKeyRef: { name: 'sandman-auth', key: 'password' } });
 });
 
+test('worker receives an optional shared worker token from the sandman-auth Secret', async () => {
+  const res = await sync(workerNode);
+  const worker = res.body.attachments[0].spec.containers.find((c) => c.name === 'worker');
+  const token = worker.env.find((e) => e.name === 'SANDMAN_WORKER_TOKEN');
+  assert.ok(token, 'SANDMAN_WORKER_TOKEN env missing');
+  assert.deepStrictEqual(token.valueFrom, {
+    secretKeyRef: { name: 'sandman-auth', key: 'workerToken', optional: true },
+  });
+});
+
 test('worker firewall is a privileged host-network init container', async () => {
   const res = await sync(workerNode);
   const pod = res.body.attachments[0];

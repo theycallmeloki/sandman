@@ -60,7 +60,8 @@ Three things are deliberately *not* here, and they change how you operate:
 - **Optional auth on the wire.** Off by default (trusted-LAN): *the
   firewall is the auth*. Set `-auth-user` plus `-auth-password` /
   `$SANDMAN_AUTH_PASSWORD` to gate the HTTP API, MCP, and dashboard with
-  HTTP Basic Auth. See [Security posture](#security-posture).
+  HTTP Basic Auth, and `SANDMAN_WORKER_TOKEN` to gate worker join and
+  `/exec`. See [Security posture](#security-posture).
 
 ## Design principles
 
@@ -407,8 +408,9 @@ The equivalent manual flags: `sandman worker -name <host> -port <n>
 -advertise <host:port> -control <url> -label <label> -gpu <index>`. `-port
 0` (the default) binds an ephemeral exec port; `-advertise` is required for
 placement on a remote host and binds the exec endpoint on all interfaces —
-the endpoint is unauthenticated, so only set it when the control plane is
-on another host. `-label` and `-gpu` are repeatable: `-gpu` limits which
+without `SANDMAN_WORKER_TOKEN` the endpoint is unauthenticated, so only set
+it when the control plane is on another host (preferably with the token
+set on both ends). `-label` and `-gpu` are repeatable: `-gpu` limits which
 detected NVIDIA devices the worker makes schedulable (default: every GPU
 `nvidia-smi` reports).
 
@@ -611,6 +613,28 @@ repo[@branch]`, `--glob`, `--cron`, `--parallelism`, `--gpu`, `--memory`,
 `--secret`, `--reprocess`). `pipeline run <name> --wait` starts a job and
 blocks until it settles, exiting non-zero unless it succeeded; `logs
 [pipeline-or-job]` takes the subject positionally.
+
+### Context packs
+
+`sandman context` validates and evaluates a local, versioned **context
+pack**: terms, relations, and evidence requirements for a class of
+subject. Evaluation is offline and deterministic; it reports weighted
+coverage, the status of every requirement (`satisfied`, `missing`,
+`unknown`, `stale`), and the actions that would settle each gap.
+
+```sh
+sandman context validate --pack ./context
+sandman context coverage --pack ./context --subject ./subject.json
+sandman context coverage --pack ./context --subject ./subject.json --json
+```
+
+A subject's facts must be `Estimate`-shaped (`value`, `unit`, `evidence`,
+`source`, `as_of`); a bare number or an undeclared grade is `unknown`,
+never a satisfied fact. Coverage is not a decision: the owning system
+keeps authority over the value. The public repository owns the mechanism
+and a neutral example; a deployment's pack (terms, requirements,
+thresholds, settling actions) is private state. The full contract is in
+[docs/context-packs.md](docs/context-packs.md).
 
 ### Repositories
 
@@ -1051,7 +1075,16 @@ searches every job's logs.
 `?state=` (repeatable), `?history=` (version depth), `?full=1` (each job's
 own version's transform and input spec — history survives updates).
 Listing jobs of a pipeline that does not exist is an error. Job inspection
-accepts a job id or its output commit. `POST …/{id}/cancel` and `…/stop`
+accepts a job id or its output commit. Each job record distinguishes
+queue-entry time (`started`) from the real execution start
+(`executionStarted`, stamped when the pipeline gate hands the job its
+slot) and carries the resolved immutable image digest (`imageDigest`)
+beside the declared image reference (`image`). A job that never executed
+has no `executionStarted`; a digest the execution backend could not
+observe is JSON `null` — an explicit unknown, never a zero or a
+fabricated value. The `run-observability/v1` projection uses exactly
+these fields for queue wait and execution duration.
+`POST …/{id}/cancel` and `…/stop`
 kill the in-flight work and mark the job killed; `DELETE …/{id}` removes
 the record after finalizing its output revision; `GET …/{id}/wait` blocks
 until the job is terminal. Datums live under
@@ -1215,6 +1248,16 @@ socket — clients speak the text protocol, never docker. A raw docker
 socket is root-equivalent; treat this fabric accordingly: private
 networks, or an L2 segment you control.
 
+### Public/private boundary
+
+Sandman is a generic public control plane. Private business logic, pipeline
+specs and data, credentials, customer or supplier records, program
+economics, and a private deployment's endpoints and topology do not belong
+in this repository. See
+[docs/security/public-private-boundary.md](docs/security/public-private-boundary.md)
+for the boundary rule, the review requirement, the release checklist, and
+the procedure for handling leaked material.
+
 ### HTTP Basic Auth (optional, default off)
 
 Set both a user and a password to gate the daemon's HTTP surface — the
@@ -1249,18 +1292,14 @@ opt in with `client.New(addr, client.WithBasicAuth(user, pass))`; the CLI
 uses `-auth-user` plus the password/env/file forms above. `curl` uses
 `-u user:pass`.
 
-Two limits are deliberate. The fabric's text protocol (the same port's
-non-HTTP verbs) and the worker's exec endpoint are separate protocols and
-are **not** covered by HTTP Basic Auth. The worker's host *registration*
-goes through `POST /api/v1/hosts`, which is part of the authenticated
-HTTP API; a worker can send the same credentials through
+The fabric's text protocol (the same port's non-HTTP verbs) is a separate
+protocol and is **not** covered by HTTP Basic Auth. The worker's host
+*registration* goes through `POST /api/v1/hosts`, which is part of the
+authenticated HTTP API; a worker can send the same credentials through
 `SANDMAN_AUTH_USER`/`SANDMAN_AUTH_PASSWORD` (or the matching worker
 flags). The in-cluster worker hook injects those values from the
 `sandman/sandman-auth` Secret, and the Prometheus ServiceMonitor reads
-the monitoring-namespace copy. Basic Auth over plain HTTP protects
-against accidental access, not a network observer: there is still no TLS
-or encryption (v1), and the worker's exec endpoint remains unauthenticated
-— only expose it where the control plane can reach it.
+the monitoring-namespace copy.
 
 ```sh
 # Kubernetes worker and scrape credential (same values as the daemon)
@@ -1273,6 +1312,77 @@ kubectl -n monitoring create secret generic sandman-auth \
 The worker image must be new enough to send those credentials; the
 current hook pins `worker-v0.2.58`. A worker that does not send them is
 rejected by an auth-enabled daemon and simply fails to join the fleet.
+
+### Worker token (optional, default off)
+
+`SANDMAN_WORKER_TOKEN` adds one shared secret to the two worker-facing
+protocols HTTP Basic Auth does not cover: the control plane's
+`POST /api/v1/hosts` join/heartbeat and a worker's direct `POST /exec`.
+Set the same value in the daemon's and every worker's environment. With
+it unset (the default), both paths behave exactly as before.
+
+```sh
+# daemon host and every worker host: same random, high-entropy value
+sudo touch /etc/sandman/auth.env
+sudo chmod 600 /etc/sandman/auth.env
+echo 'SANDMAN_WORKER_TOKEN=replace-with-a-long-random-value' \
+  | sudo tee -a /etc/sandman/auth.env >/dev/null
+sudo systemctl restart sandman sandman-worker
+```
+
+The token travels in `X-Sandman-Worker-Token: Bearer <token>` (a bare
+token is accepted) so one request can also carry
+`Authorization: Basic ...` for the control-plane API. A direct caller
+without Basic Auth may instead use `Authorization: Bearer <token>`. The
+token is compared in constant time and is never logged, audited, or
+echoed in an error.
+
+When the token is required:
+
+- an unauthenticated or wrong-token `POST /api/v1/hosts` gets `401` with
+  `WWW-Authenticate: Bearer realm="sandman-worker"` before the body is
+  decoded, so the host registry is not mutated;
+- an unauthenticated or wrong-token direct `POST /exec` gets the same
+  `401` before the body is decoded, so no container starts;
+- a worker still needs valid Basic Auth on registration when the
+  control-plane HTTP surface is gated. The token is an additional layer,
+  not a replacement for Basic Auth or the firewall.
+
+**Rollout order.** The binary upgrade is safe on its own because the
+feature is default-off:
+
+1. Upgrade the daemon and every worker with `SANDMAN_WORKER_TOKEN` unset.
+   Existing joins, heartbeats, and exec continue unchanged.
+2. In a maintenance window with no in-flight placed jobs, put the same
+   token into the daemon's and every worker's environment (a `0600`
+   systemd `EnvironmentFile`, or the cluster secret) and restart the
+   whole fleet and the daemon. There is no safe mixed-token steady
+   state: a daemon with the token rejects unauthenticated registration,
+   and a worker with the token rejects an unauthenticated exec push, so
+   updating one side first strands the other. The in-memory registry
+   repopulates as workers re-register on their next heartbeat.
+3. Verify a worker rejoins and both a placed datum and
+   `sandman run --worker` succeed.
+
+**Cleartext caveat.** The token crosses plain HTTP; v1 has no TLS. It
+raises the bar against accidental or opportunistic use and against a
+reachable worker being an open executor, but a network observer can read
+or replay it. Keep 4242/9595 restricted by the fabric firewall. This is
+a shared bearer secret, not per-worker identity, mTLS, or RBAC: any
+holder can join a host or execute work. Full identity remains deferred.
+`sandman run --worker` dials the worker directly, so the CLI host needs
+the same `SANDMAN_WORKER_TOKEN` in its environment as well.
+
+```sh
+# Kubernetes: add the token to the existing Secret and expose it to the
+# daemon and workers as SANDMAN_WORKER_TOKEN (deployment change)
+kubectl -n sandman patch secret sandman-auth --type merge \
+  -p '{"stringData":{"workerToken":"replace-with-a-long-random-value"}}'
+```
+
+Only expose the worker's exec endpoint where the control plane can reach
+it, and prefer setting `SANDMAN_WORKER_TOKEN` whenever `-advertise` makes
+it reachable off-host.
 
 ### Secret handling, environment isolation, and the mutation audit trail
 
@@ -1289,8 +1399,8 @@ rejected by an auth-enabled daemon and simply fails to join the fleet.
   (`PATH`, `HOME`, `TMPDIR`, `TMP`, `TEMP`, `LANG`, `LANGUAGE`, `LC_*`,
   `TZ`, `DOCKER_HOST`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH`, `USER`,
   `LOGNAME`, `SHELL`) plus its own declared env, which wins on key
-  conflicts. Daemon-only values such as `SANDMAN_AUTH_PASSWORD` or cloud
-  credentials never reach user code.
+  conflicts. Daemon-only values such as `SANDMAN_AUTH_PASSWORD`,
+  `SANDMAN_WORKER_TOKEN`, or cloud credentials never reach user code.
 - **Mutation audit trail** — every mutating HTTP request (`POST`, `PUT`,
   `DELETE`, `PATCH`, including one rejected by Basic Auth) appends one
   JSON line to `<state>/audit/mutations.jsonl` (`0700` dir, `0600` file):
@@ -1307,8 +1417,9 @@ rejected by an auth-enabled daemon and simply fails to join the fleet.
 - mDNS is link-local: discovery works on one broadcast segment; `attach`
   covers the rest
 - Trusted-LAN by default: HTTP Basic Auth is optional and covers the HTTP
-  API/MCP/dashboard plus worker registration when configured — the text
-  protocol and worker exec endpoint remain unauthenticated (see [Security posture](#security-posture))
+  API/MCP/dashboard plus worker registration when configured; the text
+  protocol is unauthenticated and worker `/exec` is unauthenticated unless
+  `SANDMAN_WORKER_TOKEN` is set on both ends (see [Security posture](#security-posture))
 - No cluster scheduler or backfill: pipelines process commits in order, one
   job at a time per pipeline; parallelism and autoscaling are per-pipeline
 - Fabric `run` artifacts stay in the node's scratch dir

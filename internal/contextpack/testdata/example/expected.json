@@ -1,0 +1,128 @@
+{
+  "schemaVersion": "context/v1",
+  "subject": "demo",
+  "subjectType": "dataset",
+  "asOf": "2026-12-10",
+  "coverage": 0.5714285714285714,
+  "answerable": false,
+  "required": 6,
+  "satisfied": 3,
+  "missing": 1,
+  "unknown": 1,
+  "stale": 1,
+  "items": [
+    {
+      "id": "profile.row_count",
+      "kind": "fact",
+      "status": "satisfied",
+      "weight": 2,
+      "grade": "observed",
+      "asOf": "2026-12-01",
+      "reason": "",
+      "source": "profiler",
+      "selector": "profile.row_count",
+      "settle": {
+        "action": "run the profiler on the current snapshot",
+        "owner": "data",
+        "effort": "minutes"
+      }
+    },
+    {
+      "id": "profile.duplicate_rate",
+      "kind": "fact",
+      "status": "stale",
+      "weight": 1,
+      "grade": "observed",
+      "asOf": "2025-01-01",
+      "reason": "as_of \"2025-01-01\" is older than 30 days",
+      "source": "profiler",
+      "selector": "profile.duplicate_rate",
+      "settle": {
+        "action": "re-run the duplicate check",
+        "owner": "data",
+        "effort": "minutes"
+      }
+    },
+    {
+      "id": "quality.grade",
+      "kind": "claim",
+      "status": "satisfied",
+      "weight": 1,
+      "grade": "observed",
+      "asOf": "2026-12-01",
+      "reason": "",
+      "source": "quality report",
+      "selector": "",
+      "settle": {
+        "action": "refresh the quality assessment",
+        "owner": "data",
+        "effort": "hours"
+      }
+    },
+    {
+      "id": "schema.contract",
+      "kind": "artifact",
+      "status": "missing",
+      "weight": 1,
+      "grade": "",
+      "asOf": "",
+      "reason": "no artifact named \"schema.contract.json\"",
+      "source": "",
+      "selector": "",
+      "settle": {
+        "action": "publish the schema contract artifact",
+        "owner": "data",
+        "effort": "minutes"
+      }
+    },
+    {
+      "id": "lineage.owner",
+      "kind": "relation",
+      "status": "satisfied",
+      "weight": 1,
+      "grade": "",
+      "asOf": "",
+      "reason": "",
+      "source": "",
+      "selector": "",
+      "settle": {
+        "action": "record the owning team",
+        "owner": "data",
+        "effort": "minutes"
+      }
+    },
+    {
+      "id": "profile.pii_scan",
+      "kind": "fact",
+      "status": "unknown",
+      "weight": 1,
+      "grade": "unknown",
+      "asOf": "2026-12-01",
+      "reason": "PII scan has not run",
+      "source": "",
+      "selector": "profile.pii_scan",
+      "settle": {
+        "action": "run the PII scan",
+        "owner": "privacy",
+        "effort": "hours"
+      }
+    }
+  ],
+  "next": [
+    {
+      "action": "re-run the duplicate check",
+      "owner": "data",
+      "effort": "minutes"
+    },
+    {
+      "action": "run the PII scan",
+      "owner": "privacy",
+      "effort": "hours"
+    },
+    {
+      "action": "publish the schema contract artifact",
+      "owner": "data",
+      "effort": "minutes"
+    }
+  ]
+}

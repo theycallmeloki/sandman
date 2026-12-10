@@ -165,6 +165,17 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		return
 	}
 
+	// Execution evidence: the gate has handed this job its slot and the
+	// job will now do work, so this — not Started, which is queue entry —
+	// is the real execution start. Stamped after the propagated-failure
+	// short-circuit because that job never executed: its record keeps
+	// ExecutionStarted empty (explicit unknown) rather than fabricating a
+	// zero-length execution. The image reference is the version snapshot
+	// the record was created with; the digest is resolved once the
+	// execution backend has actually run the image.
+	rec.ExecutionStarted = now()
+	d.saveJob(rec)
+
 	fail := func(reason string) {
 		rec.State = stateFailure
 		rec.Reason = reason
@@ -602,6 +613,11 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		}
 	}
 	failedAny := d.runDatums(jx, todo)
+	// The datums have run (or were skipped), so the image is local and its
+	// immutable digest is observable. A remote worker reported the digest
+	// it executed directly; a local container run is resolved once here.
+	// Every terminal path below saves the record, carrying the evidence.
+	d.applyImageDigest(rec, jx)
 
 	for _, dt := range datums {
 		if _, ok := rec.DatumStates[dt.ID]; !ok {
@@ -835,13 +851,41 @@ func (d *daemon) runSpec(tr *client.Transform, nodeName, cname string, env []str
 	return res.Code, res.Tail
 }
 
+// applyImageDigest records the immutable digest the execution resolved for
+// the job's image. A remote execution host reports the digest it actually
+// ran; for local execution the container backend is asked once after the
+// datums finish, when the image is necessarily local. A backend without an
+// image concept, an image with no repo digest, or a non-container local
+// runner leaves the record's digest nil — explicit unknown, never a
+// fabricated value.
+func (d *daemon) applyImageDigest(rec *jobRec, jx *jobExec) {
+	if rec.ImageDigest != nil {
+		return
+	}
+	digest := jx.imageDigestValue()
+	if digest == "" && jx.host == nil && jx.imageExecuted() {
+		if resolver, ok := d.runner.(ImageDigester); ok {
+			if resolved, err := resolver.ImageDigest(jobExecutionImage(jx.pl.Pipeline.Transform)); err == nil {
+				digest = resolved
+			}
+		}
+	}
+	if digest != "" {
+		rec.ImageDigest = &digest
+	}
+}
+
 // runDatumContainer runs one command through the container backend — the
 // remote execution host's worker executor: nodeName is the host
 // identity the container is labelled with; gpus are the device indices
-// the control plane allocated for this attempt (empty = no GPU).
-func runDatumContainer(tr *client.Transform, nodeName, cname string, env []string, mounts []string, outDir string, capture io.Writer, argv, stdin []string, gpus []int) (int, string) {
-	res := containerRunner{}.Run(datumSpec(tr, nodeName, cname, env, mounts, outDir, capture, argv, stdin, gpus))
-	return res.Code, res.Tail
+// the control plane allocated for this attempt (empty = no GPU). The
+// resolved image digest travels back with the result so the control plane
+// can record what the worker executed.
+func runDatumContainer(tr *client.Transform, nodeName, cname string, env []string, mounts []string, outDir string, capture io.Writer, argv, stdin []string, gpus []int) (int, string, string) {
+	spec := datumSpec(tr, nodeName, cname, env, mounts, outDir, capture, argv, stdin, gpus)
+	spec.ResolveImageDigest = true // the worker's reply is the only evidence channel
+	res := containerRunner{}.Run(spec)
+	return res.Code, res.Tail, res.ImageDigest
 }
 
 // shQuote single-quotes s for /bin/sh (busybox included).
