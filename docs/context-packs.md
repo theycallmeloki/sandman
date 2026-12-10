@@ -1,6 +1,6 @@
 # Context packs
 
-Status: v1 (Phase A). A context pack is a small, versioned description of
+Status: v2 (Phase B). A context pack is a small, versioned description of
 what a class of subject means, what evidence is required for it, and what
 would settle each missing piece. Sandman evaluates a pack against a subject
 record and reports coverage, gaps, and the next actions. It is deterministic,
@@ -17,10 +17,10 @@ actions — lives in that deployment's own pack. A pack is data, not code.
 3. What is required for it? (`requirements.json`)
 4. What evidence do we have, with what grade and age? (subject record)
 5. What is missing, and what would settle it? (coverage report)
-6. What changed since a claim was certified? (Phase B: claims and drift)
+6. What changed since a claim was certified? (`claims/*.json`, `claims verify`)
 
-Questions 1–5 are deterministic. Question 6 adds evidence-bound claims in
-Phase B; it is not part of the v1 evaluator.
+All six are deterministic and offline. Claims bind to evidence and pack
+definition hashes; verification recomputes them and reports drift.
 
 ## Non-goals
 
@@ -41,6 +41,8 @@ context/
   terms.json           vocabulary
   relations.json       typed links between subject types
   requirements.json    what a subject type must satisfy
+  claims/*.json        optional evidence-bound certifications (Phase B)
+  subjects/<id>.json   optional subject records for MCP coverage_get
 ```
 
 `pack.json`:
@@ -183,10 +185,12 @@ errors, not empty results.
 | `satisfied` | present, meets the minimum grade, and is current |
 | `missing` | absent, or present below the minimum grade |
 | `unknown` | declared as unknown (no value, no grade, or a non-Estimate leaf) |
-| `stale` | present but older than `maxAgeDays`, or a claim marked stale |
+| `stale` | present but older than `maxAgeDays`, or a claim whose binding changed |
+| `revoked` | a claim explicitly revoked by the certifier |
 
 `unknown` and `missing` are deliberately distinct: “we have not measured it”
-is not “the value is zero”.
+is not “the value is zero”. `stale` and `revoked` are also distinct: drift is
+fixable by restoring the evidence, revocation is a decision.
 
 Coverage is `sum(weight of satisfied) / sum(weight)`; a pack with no
 requirements is fully covered. `answerable` is coverage at or above the
@@ -199,11 +203,21 @@ sandman context validate --pack ./context
 sandman context list     --pack ./context
 sandman context coverage --pack ./context --subject ./subject.json
 sandman context coverage --pack ./context --subject ./subject.json --json
+sandman context claims list   --pack ./context
+sandman context claims verify --pack ./context --json
+sandman context trace --pack ./context --claim dataset.example.quality
 ```
 
 `coverage` prints the weighted result, the per-requirement statuses, and the
 `next` actions for every unmet requirement. `--as-of YYYY-MM-DD` fixes the
-reference date for age checks; the default is today (UTC).
+reference date for age checks; the default is today (UTC). A pack claim's
+binding is verified while coverage runs, so a changed observation or
+definition shows up as `stale` immediately.
+
+`claims verify` exits non-zero when any claim is not `current`, which makes it
+usable as a CI gate. `trace` prints the claim's evidence references (file,
+commit, observation, content hash) and definition hashes, including missing
+and changed entries.
 
 ## Determinism
 
@@ -221,10 +235,67 @@ settling actions, subject records — is private state. Do not commit customer
 names, supplier data, private endpoints, credentials, or economics to the
 public pack examples.
 
-## Phase B: claims and drift
+## Claims and drift
 
-A claim binds a statement to the exact evidence and definitions it was
-certified against. When any bound input changes, the claim becomes `stale`
-and coverage drops until it is re-verified. The v1 subject record already
-carries claims so the evaluator contract does not change; Phase B adds the
-binding hashes, verification command, and evidence trace.
+A claim is a statement a human or system certified, bound to the exact
+evidence and pack definitions it was derived from. It lives in
+`claims/<id>.json`:
+
+```json
+{
+  "id": "dataset.example.quality",
+  "subject": "example",
+  "predicate": "quality.grade",
+  "value": 0.82,
+  "grade": "observed",
+  "asOf": "2026-12-01",
+  "source": "profile report",
+  "certifiedBy": "data-owner",
+  "status": "current",
+  "binding": {
+    "evidence": [
+      {"kind": "file", "path": "observations/quality.json",
+       "sha256": "…"}
+    ],
+    "definitions": [
+      {"path": "pack.json", "sha256": "…"},
+      {"path": "terms.json", "sha256": "…"},
+      {"path": "requirements.json", "sha256": "…"}
+    ],
+    "evaluator": "context/v1"
+  }
+}
+```
+
+- `subject` is the **subject record id** (for example `example`), not the
+  subject type (`dataset`); `predicate`/`grade` are declared by the pack. A
+  claim without a binding, evidence, or definitions is invalid.
+- `file` evidence is verified by hashing the pack-relative path. `commit`,
+  `observation`, and `sha256` refs are immutable identifiers recorded for the
+  trace; they may carry `repo`, `branch`, `path`, and `observationId`.
+- Any changed bound input makes the claim `stale` until the bytes are restored
+  or the claim is re-certified. A stored `status: "stale"` or
+  `"revoked"` is authoritative; verification never upgrades it.
+- Coverage treats stale and revoked claims as unsatisfied, with the drift or
+  revocation reason in the item; they remain in `next` so the settling action
+  is visible.
+
+## Read-only MCP surface
+
+When the daemon is started with `-context-pack <dir>`, it serves four curated,
+read-only MCP tools:
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `context_get` | optional `term`, `subjectType` | pack terms/requirements, filtered |
+| `coverage_get` | `subject`, optional `asOf` | the coverage report for `subjects/<subject>.json` |
+| `claims_status` | optional `claim` | verification states, reasons, evidence and definition refs |
+| `evidence_trace` | `claim` | the claim and its evidence/definition trace |
+
+The initialize instructions tell an agent to sequence `context_get` →
+`coverage_get` → `claims_status`/`evidence_trace`. The tools are read-only,
+never browse raw subjects or repos, and return `unknown`/`missing`/`stale`/
+`revoked` with a reason and the requirement's `settle` action; they never
+substitute a bare zero. A missing pack or subject is a tool error naming the
+expected path; a missing evidence reference appears in the trace as `missing`,
+not skipped.

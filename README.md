@@ -617,23 +617,35 @@ blocks until it settles, exiting non-zero unless it succeeded; `logs
 ### Context packs
 
 `sandman context` validates and evaluates a local, versioned **context
-pack**: terms, relations, and evidence requirements for a class of
-subject. Evaluation is offline and deterministic; it reports weighted
-coverage, the status of every requirement (`satisfied`, `missing`,
-`unknown`, `stale`), and the actions that would settle each gap.
+pack**: terms, relations, evidence requirements, and optional
+evidence-bound claims for a class of subject. Evaluation is offline and
+deterministic; it reports weighted coverage, the status of every
+requirement (`satisfied`, `missing`, `unknown`, `stale`, `revoked`), and the
+actions that would settle each gap.
 
 ```sh
 sandman context validate --pack ./context
 sandman context coverage --pack ./context --subject ./subject.json
-sandman context coverage --pack ./context --subject ./subject.json --json
+sandman context claims verify --pack ./context --json
+sandman context trace --pack ./context --claim dataset.example.quality
 ```
 
+Claims live in `claims/*.json` and bind a statement to the exact evidence
+files, pack definitions, and evaluator contract it was certified against.
+`claims verify` exits non-zero when a binding drifted; coverage treats a
+stale or revoked claim as unsatisfied, with the reason and settling action.
 A subject's facts must be `Estimate`-shaped (`value`, `unit`, `evidence`,
 `source`, `as_of`); a bare number or an undeclared grade is `unknown`,
 never a satisfied fact. Coverage is not a decision: the owning system
-keeps authority over the value. The public repository owns the mechanism
-and a neutral example; a deployment's pack (terms, requirements,
-thresholds, settling actions) is private state. The full contract is in
+keeps authority over the value.
+
+A daemon started with `-context-pack <dir>` serves the pack read-only over
+MCP: `context_get`, `coverage_get`, `claims_status`, and `evidence_trace`.
+The tools read `subjects/<id>.json`, never browse raw records, and return
+`unknown`/`missing`/`stale`/`revoked` with a reason and settle action rather
+than a bare zero. The public repository owns the mechanism and a neutral
+example; a deployment's pack (terms, requirements, thresholds, settling
+actions, claims) is private state. The full contract is in
 [docs/context-packs.md](docs/context-packs.md).
 
 ### Repositories

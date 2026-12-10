@@ -29,6 +29,7 @@ const (
 	StatusMissing   = "missing"
 	StatusUnknown   = "unknown"
 	StatusStale     = "stale"
+	StatusRevoked   = "revoked"
 )
 
 // Grade is a trust grade with a total order given by Rank.
@@ -96,8 +97,14 @@ type Pack struct {
 	Terms         []Term
 	Relations     []RelationDecl
 	Requirements  []Requirement
+	Claims        []Claim
 
-	gradeRanks map[string]int
+	// Dir is the directory the pack was loaded from; claim verification
+	// resolves pack-relative evidence and definition paths against it.
+	Dir string
+
+	gradeRanks  map[string]int
+	claimSource []string
 }
 
 // Separate wire types keep pack.json strict: terms, relations, and
@@ -163,6 +170,11 @@ func LoadDir(dir string) (*Pack, error) {
 		return nil, err
 	}
 
+	claims, sources, err := loadClaims(dir)
+	if err != nil {
+		return nil, err
+	}
+
 	p := &Pack{
 		SchemaVersion: pf.SchemaVersion,
 		Grades:        pf.Grades,
@@ -171,6 +183,9 @@ func LoadDir(dir string) (*Pack, error) {
 		Terms:         tf.Terms,
 		Relations:     rf.Relations,
 		Requirements:  reqf.Requirements,
+		Claims:        claims,
+		Dir:           dir,
+		claimSource:   sources,
 	}
 	if err := p.Validate(); err != nil {
 		return nil, err
@@ -291,6 +306,27 @@ func (p *Pack) Validate() error {
 				return fmt.Errorf("%s: predicate is required for kind relation", label)
 			}
 		}
+	}
+
+	claimIDs := make(map[string]bool, len(p.Claims))
+	claimPredicates := make(map[string]bool, len(p.Claims))
+	for i, c := range p.Claims {
+		label := fmt.Sprintf("pack: claims[%d]", i)
+		if i < len(p.claimSource) && p.claimSource[i] != "" {
+			label = p.claimSource[i]
+		}
+		if err := validateClaim(c, grades); err != nil {
+			return fmt.Errorf("%s: %w", label, err)
+		}
+		if claimIDs[c.ID] {
+			return fmt.Errorf("%s: claim %q: duplicate id", label, c.ID)
+		}
+		claimIDs[c.ID] = true
+		key := c.Subject + "\x00" + c.Predicate
+		if claimPredicates[key] {
+			return fmt.Errorf("%s: claim %q: duplicate subject %q and predicate %q", label, c.ID, c.Subject, c.Predicate)
+		}
+		claimPredicates[key] = true
 	}
 
 	p.gradeRanks = grades

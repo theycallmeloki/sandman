@@ -136,6 +136,11 @@ type daemon struct {
 	mcpMu sync.Mutex
 	mcp   *mcpServer
 
+	// contextPack is the optional directory of a declarative context pack
+	// exposed read-only through MCP. Empty means the context tools report a
+	// configuration error; the pack is loaded per call so drift is observed.
+	contextPack string
+
 	// auth gates the HTTP surface (API, MCP, dashboard) when enabled; the
 	// zero value leaves the port open, preserving the trusted-LAN default.
 	auth authConfig
@@ -185,6 +190,7 @@ func cmdDaemon(args []string) {
 	authUser := fs.String("auth-user", "", "HTTP Basic Auth user (default $SANDMAN_AUTH_USER; empty disables auth)")
 	authPass := fs.String("auth-password", "", "HTTP Basic Auth password (default $SANDMAN_AUTH_PASSWORD; prefer the env or -auth-password-file)")
 	authPassFile := fs.String("auth-password-file", "", "read the HTTP Basic Auth password from a file (default $SANDMAN_AUTH_PASSWORD_FILE)")
+	contextPack := fs.String("context-pack", "", "directory of a context pack served read-only through MCP (optional)")
 	fs.Parse(args)
 	auth, err := authFromEnv(*authUser, *authPass, *authPassFile)
 	if err != nil {
@@ -200,7 +206,7 @@ func cmdDaemon(args []string) {
 	// tighten secret material written by an earlier release (0755 dir,
 	// 0644 files); a missing store is normal and never fails startup
 	hardenSecretStore(*state)
-	d := &daemon{reg: newRegistry(*state, *name), state: *state, name: *name, store: store.New(*state), hosts: newHostRegistry(30 * time.Second), runner: containerRunner{}, jobRetention: *jobRetention, running: map[string]*runningJob{}, auth: auth, workerToken: workerTokenFromEnv()}
+	d := &daemon{reg: newRegistry(*state, *name), state: *state, name: *name, store: store.New(*state), hosts: newHostRegistry(30 * time.Second), runner: containerRunner{}, jobRetention: *jobRetention, running: map[string]*runningJob{}, auth: auth, workerToken: workerTokenFromEnv(), contextPack: *contextPack}
 	d.text = textBackend{nodeName: *name, handleNodes: d.handleNodes, handleStats: d.handleStats, handleRun: d.handleRun}
 	if auth.enabled() {
 		log.Printf("sandmand: HTTP Basic Auth enabled for the API, MCP, and dashboard")
