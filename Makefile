@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s install-paths install-service-user install-systemd-units
+.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -74,7 +74,7 @@ install-release: release-fetch do-install
 # symlinks; newer curls refuse the write, which breaks the installer
 # either way).
 release-fetch:
-	@test -n "$(VERSION)" || (echo "no release tags yet — use 'make install' (builds from source)" >&2; exit 1)
+	@printf '%s\n' "$(VERSION)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || (echo "VERSION '$(VERSION)' is not a release tag — use 'make install' (builds from source)" >&2; exit 1)
 	@set -e; os=$$(uname -s | tr 'A-Z' 'a-z'); arch=$$(uname -m); \
 	case "$$arch" in x86_64|amd64) goarch=amd64;; aarch64|arm64) goarch=arm64;; *) echo "unsupported arch $$arch" >&2; exit 1;; esac; \
 	asset="sandman-$$os-$$goarch"; \
@@ -197,17 +197,39 @@ uninstall:
 	@echo "left user $(SANDMAN_USER), group $(SANDMAN_GROUP), and state /var/lib/sandman in place; remove them explicitly to roll back"
 endif
 
-# VERSION defaults to the highest semver tag (v stripped) — git describe
-# picks arbitrarily when several tags share one commit (the 0.0.x re-cut
-# line all point at the same revision). A source tarball (install.sh
-# fetches the archive, which has no .git) falls back to the latest
-# release tag from the GitHub API. Releases themselves are built and
-# published by .github/workflows/release.yml on every v* tag push — there
-# is no local release target; `sandman update` installs release builds.
-VERSION ?= $(shell git tag --sort=-v:refname 2>/dev/null | head -1 | sed 's/^v//')
+# VERSION is baked into the binary as main.Version, so a source-built
+# daemon reports the tag it came from instead of main.go's 0.0.1 default.
+# It defaults to git describe --tags --always (leading v stripped), which
+# pins the nearest tag plus commit distance when several tags share one
+# revision. An explicit `make VERSION=...` or environment value wins.
+# A source tarball (install.sh fetches the archive, which has no .git) has
+# no tags to describe: fall back to the latest published release tag, then
+# to 0.0.1 when the network is unavailable too.
+VERSION ?= $(shell git describe --tags --always 2>/dev/null | sed 's/^v//')
 ifeq ($(VERSION),)
-VERSION := $(shell curl -fsSL https://api.github.com/repos/theycallmeloki/sandman/releases/latest 2>/dev/null | grep -m1 '"tag_name"' | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/' | sed 's/^v//')
+VERSION := $(shell curl -fsSL --max-time 5 https://api.github.com/repos/theycallmeloki/sandman/releases/latest 2>/dev/null | grep -m1 '"tag_name"' | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/' | sed 's/^v//')
 endif
+ifeq ($(VERSION),)
+VERSION := 0.0.1
+endif
+
+# Worker image: `make worker-image` builds exactly the release binary
+# (Dockerfile.worker stamps -X main.Version=$(VERSION)) and
+# `make worker-push` pushes it. WORKER_IMAGE is overridable so the
+# registry prefix can be supplied without editing this file; the k8s pin
+# must use the same reference — `make release-check` enforces that.
+WORKER_IMAGE ?= sandman:worker-v$(VERSION)
+worker-image:
+	docker build -f deploy/k8s/Dockerfile.worker --build-arg VERSION=$(VERSION) -t $(WORKER_IMAGE) .
+
+worker-push: worker-image
+	docker push $(WORKER_IMAGE)
+
+# release-check: assert the release version and the worker image pin in
+# deploy/k8s (hook configmap + sync test) agree before tagging. Pass
+# VERSION explicitly; the git-describe default carries a commit suffix.
+release-check:
+	scripts/release-check.sh $(VERSION)
 
 clean:
 	rm -f sandman

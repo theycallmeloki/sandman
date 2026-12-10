@@ -30,11 +30,49 @@ kubectl -n monitoring create secret generic sandman-auth \
   no-TLS caveat.
 - `sandmand-monitor.yaml` attaches the same credentials to the
   ServiceMonitor scrape.
-- The worker image must be new enough to send the credentials; the hook
-  currently pins `sandman:worker-v0.2.58`.
+- The worker image must be new enough to send the credentials; see
+  "Releasing and rolling the worker image" for the pinned tag and how a
+  rollout updates it.
 
 If the daemon has auth disabled, the headers are harmless but the Secrets
 may be omitted once the hook is also updated to not require them.
+
+## Releasing and rolling the worker image
+
+Releases are tag-driven: pushing `vX.Y.Z` runs
+`.github/workflows/release.yml`, which publishes the binaries stamped with
+that version (`-X main.Version=X.Y.Z`). The k8s worker fleet is pinned
+separately, so it follows in two steps:
+
+```sh
+# 1. Build (and optionally push) the worker image from this tree.
+make worker-image VERSION=x.y.z
+make worker-push VERSION=x.y.z
+#    Override WORKER_IMAGE to target the fleet registry explicitly:
+#    make worker-push VERSION=x.y.z \
+#      WORKER_IMAGE=<registry>/sandman:worker-vx.y.z
+
+# 2. Rewrite the pin in the hook ConfigMap and its sync test, apply the
+#    kustomization, and wait for the hook deployment. The registry is
+#    derived from the current pin; --context selects a kubectl context.
+scripts/rollout-worker.sh x.y.z --yes
+```
+
+Then verify the rollout:
+
+```sh
+kubectl -n sandman get pods -l app=sandman-worker
+sandman nodes --json   # each worker's reported version
+sandman status
+```
+
+Pin invariant: the hook's `workerImage` (hook-configmap.yaml), the
+`init.image` assertion (test/sync.test.js), and the pushed image tag must
+all be `<registry>/sandman:worker-vX.Y.Z`. `make release-check
+VERSION=x.y.z` enforces the first two and builds a temp binary to assert
+`sandman -version` reports `x.y.z`; `--no-build` skips the binary check.
+`rollout-worker.sh` leaves the pin edit uncommitted so it can be reviewed
+and committed with the release.
 
 ## NetworkPolicy and hostNetwork
 
@@ -64,4 +102,4 @@ ArgoCD reconcile it.
 
 ## Worker exec firewall
 
-Each worker pod runs a privileged `hostNetwork` init container from the same `sandman:worker-v0.2.58` image. The init container installs a `sandman_fabric_worker` nftables table that allows TCP 9595 only from `192.168.1.15` and drops all other ingress to that port. This is required because worker pods are `hostNetwork`; Kubernetes NetworkPolicy cannot cover their socket. The init container is fail-closed: if the firewall cannot be applied, the worker does not start. There is no separate firewall image or DaemonSet.
+Each worker pod runs a privileged `hostNetwork` init container from the same pinned worker image (`sandman:worker-v<version>`, see above). The init container installs a `sandman_fabric_worker` nftables table that allows TCP 9595 only from `192.168.1.15` and drops all other ingress to that port. This is required because worker pods are `hostNetwork`; Kubernetes NetworkPolicy cannot cover their socket. The init container is fail-closed: if the firewall cannot be applied, the worker does not start. There is no separate firewall image or DaemonSet.
