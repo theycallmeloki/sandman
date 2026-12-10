@@ -20,7 +20,9 @@ usage() {
 usage: scripts/rollout-worker.sh <version> --yes [--registry REG] [--context KUBE_CONTEXT]
 
   <version>           release version without the leading v (e.g. 0.2.59)
-  --yes               required: acknowledge build, push, pin rewrite and apply
+  --yes               required: acknowledge the pin rewrite and apply
+  --skip-push         use the image CI already pushed; verify it exists instead
+                      of building and pushing locally (no DockerHub auth needed)
   --registry REG      image registry (default: docker.io/ogmiladyloki)
   --context NAME      kubectl context (default: current context)
   SANDMAN_WORKER_REGISTRY  same as --registry when the flag is absent
@@ -34,11 +36,13 @@ fail() {
 
 version=
 assume_yes=0
+skip_push=0
 registry=
 kube_context=
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --yes) assume_yes=1 ;;
+    --skip-push) skip_push=1 ;;
     --registry)
       [ "$#" -ge 2 ] || fail "--registry needs a value"
       registry=$2
@@ -73,6 +77,7 @@ image="${registry:+${registry}/}sandman:worker-v${version}"
 echo "rollout-worker: plan"
 echo "  version:  $version"
 echo "  image:    $image"
+echo "  source:   $([ "$skip_push" -eq 1 ] && echo "existing (--skip-push)" || echo "build and push locally")"
 echo "  pin:      rewrite sandman:worker-v* in $hook_file and $test_file"
 echo "  apply:    kubectl ${kube_context:+--context ${kube_context} }apply -k deploy/k8s"
 echo "  wait:     kubectl ${kube_context:+--context ${kube_context} }-n sandman rollout status deployment/sandman-worker-hook"
@@ -85,19 +90,29 @@ fi
 command -v docker >/dev/null 2>&1 || fail "docker not found on PATH"
 command -v kubectl >/dev/null 2>&1 || fail "kubectl not found on PATH"
 
-echo "rollout-worker: building $image"
-docker build -f deploy/k8s/Dockerfile.worker --build-arg VERSION="$version" -t "$image" .
+if [ "$skip_push" -eq 1 ]; then
+  # CI already built and version-verified the image. Confirm it is actually
+  # pullable before rewriting the pin: a pin whose image is absent puts
+  # every worker into ImagePullBackOff.
+  echo "rollout-worker: checking existing image $image"
+  docker manifest inspect "$image" >/dev/null 2>&1 \
+    || fail "image $image is not pullable; push it first or drop --skip-push"
+else
+  echo "rollout-worker: building $image"
+  docker build -f deploy/k8s/Dockerfile.worker --build-arg VERSION="$version" -t "$image" .
 
-# The image must report the version it is pinned as; a stale build cache or
-# a Dockerfile that ignores the build arg would otherwise roll the fleet to
-# a binary whose /api/v1/version lies. The first line is the baked binary
-# version (the daemon probe that follows may fail inside the container).
-image_version=$(docker run --rm "$image" -version 2>&1 | sed -n '1s/^sandman //p')
-[ "$image_version" = "$version" ] \
-  || fail "image reports '$image_version', expected '$version' (refusing to push)"
+  # The image must report the version it is pinned as; a stale build cache
+  # or a Dockerfile that ignores the build arg would otherwise roll the
+  # fleet to a binary whose /api/v1/version lies. The first line is the
+  # baked binary version (the daemon probe that follows may fail inside
+  # the container).
+  image_version=$(docker run --rm "$image" -version 2>&1 | sed -n '1s/^sandman //p')
+  [ "$image_version" = "$version" ] \
+    || fail "image reports '$image_version', expected '$version' (refusing to push)"
 
-echo "rollout-worker: pushing $image"
-docker push "$image"
+  echo "rollout-worker: pushing $image"
+  docker push "$image"
+fi
 
 # Rewrite both pins to the new suffix. A temp file plus mv keeps this
 # portable across GNU and BSD sed (no sed -i), and the postcondition

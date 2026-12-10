@@ -57,7 +57,9 @@ make release-check VERSION=x.y.z
 
 # Rewrite both pins, apply the kustomization, and wait for the hook.
 # The default registry is docker.io/ogmiladyloki; --registry overrides it.
-scripts/rollout-worker.sh x.y.z --yes
+# --skip-push uses the CI-built image and verifies it is pullable first, so
+# no local DockerHub auth is needed.
+scripts/rollout-worker.sh x.y.z --yes --skip-push
 ```
 
 To build and push from a workstation instead of CI:
