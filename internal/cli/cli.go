@@ -852,6 +852,30 @@ func newJobCmd() *cobra.Command {
 	list.Flags().StringSliceVar(&jobInputCommits, "input-commit", nil, "only jobs whose input set includes every commit (repeatable)")
 	list.Flags().BoolVar(&jsonOut, "json", false, "emit JSON instead of a table")
 	cmd.AddCommand(list)
+	prune := &cobra.Command{
+		Use:   "prune",
+		Short: "delete terminal job scratch (in/out) older than a retention age",
+		Args:  cobra.NoArgs,
+		Run: func(cmd *cobra.Command, _ []string) {
+			older, _ := cmd.Flags().GetDuration("older-than")
+			dry, _ := cmd.Flags().GetBool("dry-run")
+			if older <= 0 {
+				die("job prune: --older-than must be positive", 2)
+			}
+			res, err := cliClient().PruneJobs(older, dry)
+			if err != nil {
+				dieErr("job prune", err, "")
+			}
+			if dry {
+				fmt.Printf("would prune scratch for %d job(s) older than %s\n", res.Jobs, res.OlderThan)
+				return
+			}
+			fmt.Printf("pruned scratch for %d job(s) older than %s\n", res.Jobs, res.OlderThan)
+		},
+	}
+	prune.Flags().Duration("older-than", 168*time.Hour, "minimum age of terminal job scratch to prune")
+	prune.Flags().Bool("dry-run", false, "report what would be pruned without deleting")
+	cmd.AddCommand(prune)
 	cmd.AddCommand(
 		&cobra.Command{
 			Use:  "inspect <id>",

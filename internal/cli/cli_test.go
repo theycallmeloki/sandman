@@ -240,6 +240,15 @@ func (f *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.err(w, http.StatusMethodNotAllowed, "method not allowed")
+	case r.Method == "POST" && p == "/api/v1/jobs/prune":
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		older, _ := body["olderThan"].(string)
+		if older == "" {
+			older = "168h0m0s"
+		}
+		dry, _ := body["dryRun"].(bool)
+		_ = json.NewEncoder(w).Encode(client.PruneResult{OlderThan: older, DryRun: dry, Jobs: 2})
 	case r.Method == "GET" && p == "/api/v1/jobs":
 		q := r.URL.Query()
 		var out []client.Job

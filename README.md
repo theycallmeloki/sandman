@@ -1190,6 +1190,19 @@ Data-plane CLI verbs default to the local daemon
   ends its in-flight work, so collection can proceed.
 - `POST /api/v1/check` / `sandman check` — a consistency check (the fsck
   analog) over the control-plane state.
+- **Job scratch retention** — a terminal job's `in`/`out` trees are
+  scratch, not data: the output commit is authoritative. The daemon keeps
+  them for `-job-retention` (default `168h`; `0` disables) and sweeps
+  hourly and at startup. Only `jobs/<id>/in` and `jobs/<id>/out` are
+  removed; `job.json`, logs, output commits, tags, and provenance survive.
+  Run a sweep on demand with `sandman job prune [--older-than 168h]
+  [--dry-run]` (`POST /api/v1/jobs/prune`). This matters when the state
+  filesystem fills its *inodes* while block space remains — a common
+  long-lived-fabric failure. A reboot does not help. Resizing ext4 adds
+  inodes only in proportion to the new block groups; the inode-to-block
+  ratio is fixed at `mkfs`, so a tiny-file workload can still exhaust them.
+  Pruning scratch, or moving the state to a filesystem with a denser inode
+  budget (XFS allocates inodes dynamically), is the reliable fix.
 
 ### Updating the binary
 
