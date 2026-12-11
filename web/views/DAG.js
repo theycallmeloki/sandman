@@ -4,6 +4,7 @@
 // is a longest-path layering: sources at the left, each consumer one column
 // to the right.
 import { api, inputSummary, shortID } from "../shared.js";
+import { downloadDAGPNG } from "../dag-export.js";
 
 const COL = 264;
 const ROW = 100;
@@ -94,6 +95,13 @@ export default {
   },
   beforeUnmount() { clearInterval(this.tick); },
   methods: {
+    async exportPNG() {
+      try {
+        await downloadDAGPNG(this.graph, this.layout);
+      } catch (e) {
+        this.err = String(e.message || e);
+      }
+    },
     async load() {
       try {
         const g = await api("/dag");
@@ -160,7 +168,8 @@ export default {
   template: `
     <div v-if="err" class="error">{{ err }}</div>
     <section>
-      <h2>Fabric DAG <span class="muted dag-count">{{ graph.nodes.length }} nodes · {{ graph.edges.length }} edges</span></h2>
+      <h2>Fabric DAG <span class="muted dag-count">{{ graph.nodes.length }} nodes · {{ graph.edges.length }} edges</span>
+        <button type="button" class="dag-export" @click="exportPNG">Download PNG</button></h2>
       <div class="dag-wrap">
         <div class="dag-canvas" :style="{ width: layout.width + 'px', height: layout.height + 'px' }">
           <svg class="dag-edges" :width="layout.width" :height="layout.height">
