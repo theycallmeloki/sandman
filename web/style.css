@@ -387,6 +387,8 @@ select.filter:focus { outline: none; border-color: var(--accent-dim); }
 
 /* ---- fabric DAG ---- */
 .dag-count { font-size: 11px; letter-spacing: .5px; text-transform: none; margin-left: 8px; }
+.dag-export { float: right; margin-top: -5px; padding: 5px 11px; border: 1px solid var(--border-dim); border-radius: 7px; background: var(--panel-solid); color: var(--text); font-size: 11px; cursor: pointer; }
+.dag-export:hover { border-color: var(--accent-dim); color: var(--accent); }
 .dag-wrap {
   overflow: auto; border: 1px solid var(--border); border-radius: 10px;
   background: radial-gradient(circle at 20% 0%, rgba(0,255,65,0.04), transparent 55%), var(--panel);
