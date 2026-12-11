@@ -862,6 +862,24 @@ type Pipeline struct {
 	// fails the job with an egress-related reason even though the output
 	// commit itself succeeded.
 	Egress *Egress `json:"egress,omitempty"`
+	// Requires, when set, is an opt-in dispatch precondition: before a job
+	// runs, the daemon reads a context pack from a repository commit,
+	// evaluates it against one subject record, and refuses to dispatch
+	// unless every applicable requirement is satisfied. Omitted means no
+	// precondition, exactly as before.
+	Requires *ContextRequires `json:"requires,omitempty"`
+}
+
+// ContextRequires is a pipeline's opt-in context-pack precondition. Pack is
+// the pack repository and branch in repo@branch form; Path is the pack
+// directory within that revision (empty means the repository root); Subject
+// names the record at <Path>/subjects/<Subject>.json. The pack is read at
+// dispatch time from the branch head, so an updated pack applies to the next
+// job without a pipeline update.
+type ContextRequires struct {
+	Pack    string `json:"pack"`
+	Path    string `json:"path,omitempty"`
+	Subject string `json:"subject"`
 }
 
 // SecretMount references one secret's key into the execution
@@ -905,27 +923,28 @@ type Spout struct {
 // Transform and Input are populated in full inspections; the other fields
 // are the current version's state.
 type PipelineInfo struct {
-	Name         string        `json:"name"`
-	State        string        `json:"state"`
-	Reason       string        `json:"reason,omitempty"`
-	Description  string        `json:"description,omitempty"`
-	Stopped      bool          `json:"stopped"`
-	Version      int           `json:"version,omitempty"`
-	Transform    *Transform    `json:"transform,omitempty"`
-	Input        *Input        `json:"input,omitempty"`
-	Parallelism  *Parallelism  `json:"parallelism,omitempty"`
-	ChunkSpec    *ChunkSpec    `json:"chunkSpec,omitempty"`
-	MaxQueueSize int           `json:"maxQueueSize,omitempty"`
-	Autoscaling  bool          `json:"autoscaling,omitempty"`
-	Standby      bool          `json:"standby,omitempty"`
-	OutputBranch string        `json:"outputBranch,omitempty"`
-	Reprocess    bool          `json:"reprocess,omitempty"`
-	EnableStats  bool          `json:"enableStats,omitempty"`
-	Spout        *Spout        `json:"spout,omitempty"`
-	Service      *Service      `json:"service,omitempty"`
-	Egress       *Egress       `json:"egress,omitempty"`
-	Secrets      []SecretMount `json:"secrets,omitempty"`
-	Placement    string        `json:"placement,omitempty"`
+	Name         string           `json:"name"`
+	State        string           `json:"state"`
+	Reason       string           `json:"reason,omitempty"`
+	Description  string           `json:"description,omitempty"`
+	Stopped      bool             `json:"stopped"`
+	Version      int              `json:"version,omitempty"`
+	Transform    *Transform       `json:"transform,omitempty"`
+	Input        *Input           `json:"input,omitempty"`
+	Parallelism  *Parallelism     `json:"parallelism,omitempty"`
+	ChunkSpec    *ChunkSpec       `json:"chunkSpec,omitempty"`
+	MaxQueueSize int              `json:"maxQueueSize,omitempty"`
+	Autoscaling  bool             `json:"autoscaling,omitempty"`
+	Standby      bool             `json:"standby,omitempty"`
+	OutputBranch string           `json:"outputBranch,omitempty"`
+	Reprocess    bool             `json:"reprocess,omitempty"`
+	EnableStats  bool             `json:"enableStats,omitempty"`
+	Spout        *Spout           `json:"spout,omitempty"`
+	Service      *Service         `json:"service,omitempty"`
+	Egress       *Egress          `json:"egress,omitempty"`
+	Secrets      []SecretMount    `json:"secrets,omitempty"`
+	Placement    string           `json:"placement,omitempty"`
+	Requires     *ContextRequires `json:"requires,omitempty"`
 	// JobCounts maps every job state to the number of that pipeline's
 	// jobs currently in that state, derived live from the job records
 	// and keyed strictly by state — a successful job increments only the
