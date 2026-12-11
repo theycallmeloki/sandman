@@ -309,6 +309,9 @@ func validatePipelineSpec(p client.Pipeline) error {
 			return err
 		}
 	}
+	if err := validatePipelineRequires(p); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -666,6 +669,29 @@ var (
 // standby. heads is the job's input pairing — one commit per input side,
 // empty when a side has no head (its cross contributes no datums).
 func (d *daemon) spawnJob(rec *pipelineRec, heads []client.Commit, propagated, id string, pre *jobRec) string {
+	if id == "" {
+		id = newJobID(d.name)
+	}
+	// Opt-in context-pack preflight: a pipeline declaring requires refuses
+	// to dispatch unless its pack's subject meets every applicable
+	// requirement at this moment. The refusal is a failed job record for
+	// this input pairing (no execution, no output commit), so it is
+	// durable and observable; the pipeline itself stays running so a later
+	// input or a corrected pack is evaluated afresh. A propagated upstream
+	// failure never executes this stage, so it is not gated.
+	if propagated == "" && rec.Pipeline.Requires != nil {
+		if detail := d.contextRequirementReason(rec.Pipeline.Requires); detail != "" {
+			jr := pre
+			if jr == nil {
+				jr = newJobRec(*rec, heads, id)
+			}
+			jr.State = stateFailure
+			jr.Reason = reasonContextRequirement + ": " + detail
+			jr.Finished = now()
+			d.saveJob(jr)
+			return id
+		}
+	}
 	if rec.Pipeline.Standby {
 		standbyMu.Lock()
 		standbyActive[rec.Pipeline.Name]++
@@ -674,9 +700,6 @@ func (d *daemon) spawnJob(rec *pipelineRec, heads []client.Commit, propagated, i
 			d.savePipeline(rec)
 		}
 		standbyMu.Unlock()
-	}
-	if id == "" {
-		id = newJobID(d.name)
 	}
 	// the running handle is registered before the goroutine starts, so a
 	// cancel arriving the instant the job spawns can always find it — a
@@ -1277,6 +1300,7 @@ func (rec *pipelineRec) info() client.PipelineInfo {
 		Egress:       rec.Pipeline.Egress,
 		Secrets:      rec.Pipeline.Transform.Secrets,
 		Placement:    rec.Pipeline.Placement,
+		Requires:     rec.Pipeline.Requires,
 	}
 }
 

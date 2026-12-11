@@ -36,6 +36,9 @@ const (
 	reasonJobCancelled    = "job cancelled"
 	reasonDaemonRestarted = "daemon restarted mid-job"
 	reasonNoCommandStdin  = "no command specified but stdin lines provided"
+	// reasonContextRequirement prefixes a preflight refusal: the dispatch
+	// never ran because its declared context-pack requirement was not met.
+	reasonContextRequirement = "context requirement not satisfied"
 )
 
 // newID generates a unique id with a node prefix, an optional kind, and

@@ -196,6 +196,54 @@ Coverage is `sum(weight of satisfied) / sum(weight)`; a pack with no
 requirements is fully covered. `answerable` is coverage at or above the
 pack's `thresholds.answerable`, else all requirements satisfied.
 
+## Pipeline preflight (`requires`)
+
+A pipeline may declare an opt-in context-pack precondition. Omitted, it has
+no effect and dispatch is exactly as before.
+
+```json
+{
+  "name": "publish",
+  "transform": {"image": "alpine", "cmd": ["sh", "-c", "cp $in/* $OUT/"]},
+  "input": {"repo": "in", "glob": "/*"},
+  "requires": {
+    "pack": "context@master",
+    "path": "context",
+    "subject": "dataset.example"
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `pack` | Required. `repo@branch`: the pack repository and the branch whose finished head is read at dispatch. |
+| `path` | Optional. The pack directory inside that revision (empty or omitted means the repository root). Must be a relative slash path with no `.`, `..`, or empty components. |
+| `subject` | Required. A subject id; the record is `<path>/subjects/<subject>.json`. |
+
+**Dispatch rule.** Before a job runs, the daemon reads the pack from the
+branch head, loads the subject, and evaluates it at the current UTC time.
+Dispatch proceeds only when every requirement that applies to the subject is
+`satisfied`: any `missing`, `unknown`, `stale`, or `revoked` requirement
+refuses the job. A subject with no applicable requirements passes vacuously.
+The pack is read per dispatch and never cached, so a corrected pack applies
+to the next job without a pipeline update; age limits are judged at dispatch
+time, not creation time.
+
+**Refusal.** A refused job is recorded as `failure` with the reason
+`context requirement not satisfied: ...` naming the pack, subject, counts,
+and the first unsatisfied requirements with their reasons. Nothing executes
+and no output commit is written, so the refusal propagates no downstream
+work. The pipeline itself stays `running`: a later input revision or a
+corrected pack is evaluated afresh. A missing repository/branch, a pack that
+does not load or validate, and a missing or invalid subject are refusals
+too, with the same reason prefix.
+
+**Creation and update.** Creation (and update) validates the declaration's
+shape only — `repo@branch`, the path, and the subject id. Existence and
+coverage are dispatch-time concerns, so a pipeline can be created before its
+pack repo exists. `requires` is rejected on spout and service pipelines,
+whose background/long-lived jobs are not per-dispatch work.
+
 ## CLI
 
 ```sh

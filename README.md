@@ -639,6 +639,15 @@ A subject's facts must be `Estimate`-shaped (`value`, `unit`, `evidence`,
 never a satisfied fact. Coverage is not a decision: the owning system
 keeps authority over the value.
 
+A pipeline may opt into a preflight gate with `requires`: `{"pack":
+"repo@branch", "path": "context", "subject": "example"}` reads the pack from
+that branch's head at dispatch, evaluates the subject, and refuses to run the
+job unless every applicable requirement is satisfied. A refusal is recorded on
+the job (`failure`, reason `context requirement not satisfied: ...`), writes
+no output commit, and leaves the pipeline running so the next input or a
+corrected pack is evaluated afresh. Pipelines without `requires` are
+unaffected. See [docs/context-packs.md](docs/context-packs.md#pipeline-preflight-requires).
+
 A daemon started with `-context-pack <dir>` serves the pack read-only over
 MCP: `context_get`, `coverage_get`, `claims_status`, and `evidence_trace`.
 The tools read `subjects/<id>.json`, never browse raw records, and return
