@@ -752,6 +752,9 @@ type workerService struct {
 	dir string
 }
 
+// workerServicesMu/workerServices are the worker process's own live-service
+// registry: `sandman worker` has no daemon instance, so this is worker-role
+// process state, not daemon control-plane state.
 var (
 	workerServicesMu sync.Mutex
 	workerServices   = map[string]*workerService{}

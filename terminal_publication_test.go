@@ -102,9 +102,7 @@ func waitTerminalDeliveries(t *testing.T, d *daemon) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		deliveryClaims.Lock()
-		active := len(deliveryClaims.ids) > 0
-		deliveryClaims.Unlock()
+		active := d.runtime().publicationDeliveries.active()
 		if !active {
 			for _, rec := range d.allCommitDeliveries() {
 				if rec.State == deliveryPending || rec.State == deliveryDelivering {

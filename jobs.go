@@ -158,11 +158,6 @@ func (d *daemon) requirePipeline(pipeline string) error {
 	return nil
 }
 
-// jobHistoryListings counts full job-directory scans. Dispatch and
-// provenance lookups must stay off this path; tests assert it does not
-// move while a trigger runs.
-var jobHistoryListings atomic.Int64
-
 // listJobsFiltered lists jobs, applying the pipeline, output-commit, and
 // inclusive state-set filters, plus a history depth (0 = current version
 // only, N = N most recent versions, -1 = every version). The output-commit
@@ -178,7 +173,7 @@ var jobHistoryListings atomic.Int64
 // Listing jobs for a pipeline that does not exist is an error, not an
 // empty list.
 func (d *daemon) listJobsFiltered(pipeline, outputCommit string, states []string, full bool, history *int, inputCommits []string) ([]client.Job, error) {
-	jobHistoryListings.Add(1)
+	d.runtime().jobHistoryListings.Add(1)
 	if pipeline != "" {
 		if err := d.requirePipeline(pipeline); err != nil {
 			return nil, err
@@ -492,20 +487,8 @@ type outputJobIndex struct {
 	byJob map[string]string
 }
 
-// outputIndexes holds one output index per daemon (same lifetime and
-// isolation rule as activeIndexes).
-var outputIndexes sync.Map
-
 func (d *daemon) outputJobs() *outputJobIndex {
-	if v, ok := outputIndexes.Load(d); ok {
-		return v.(*outputJobIndex)
-	}
-	idx := &outputJobIndex{
-		byOutput: map[string]map[string]struct{}{},
-		byJob:    map[string]string{},
-	}
-	v, _ := outputIndexes.LoadOrStore(d, idx)
-	return v.(*outputJobIndex)
+	return &d.runtime().outputJobs
 }
 
 // observe mirrors one saved record's output link into the index. A record
@@ -793,7 +776,7 @@ func (d *daemon) notifyCommitBody(deliveryKey string, cm client.Commit, already 
 		// A pipeline whose transaction head job has not been scheduled yet
 		// must not be triggered twice: the transaction coordinator is the
 		// sole scheduler for it.
-		if txNoteTrigger(name) {
+		if d.txNoteTrigger(name) {
 			continue
 		}
 		rec, err := d.loadPipeline(name)
@@ -829,9 +812,10 @@ func (d *daemon) notifyCommitBody(deliveryKey string, cm client.Commit, already 
 		// same input set (one job per wave, never extra). The
 		// duplicate check and the job record's creation are atomic, so a
 		// racing trigger sees the record instead of double-spawning.
-		triggerMu.Lock()
+		rt := d.runtime()
+		rt.triggerMu.Lock()
 		if d.hasRunningJobWithInputs(rec.Pipeline.Name, heads) {
-			triggerMu.Unlock()
+			rt.triggerMu.Unlock()
 			continue
 		}
 		// provenance consistency: two sides that derive from the same
@@ -842,14 +826,14 @@ func (d *daemon) notifyCommitBody(deliveryKey string, cm client.Commit, already 
 		// coherent pairing (one commit per source revision, never one per
 		// dependency path).
 		if !d.crossPairingConsistent(heads) {
-			triggerMu.Unlock()
+			rt.triggerMu.Unlock()
 			continue
 		}
 		id := newJobID(d.name)
 		jr := newJobRec(*rec, heads, id)
 		jr.Delivery = deliveryKey
 		d.saveJob(jr) // creates the job dir atomically
-		triggerMu.Unlock()
+		rt.triggerMu.Unlock()
 		// the saved record is the request: dispatch materializes exactly
 		// the input set persisted above, never a fresh branch-head read (a
 		// head that advanced between the request's creation and dispatch
@@ -958,10 +942,8 @@ func inputConsumesRepo(in *client.Input, repo string) bool {
 	return false
 }
 
-// triggerMu serializes the duplicate check and the job record's creation
-// in triggerForCommit: a racing trigger for the same input pairing must
-// observe the record the first trigger just saved.
-var triggerMu sync.Mutex
+// triggerMu (runtimeState) serializes the duplicate check and the job
+// record's creation in triggerForCommit.
 
 // activeJobKey identifies an active job by its pipeline and its exact
 // input set (order- and duplicate-insensitive).
@@ -1004,22 +986,8 @@ type activeJobIndex struct {
 	byJob map[string]activeJobKey
 }
 
-// activeIndexes holds one index per daemon, keyed by the daemon pointer so
-// a restarted daemon (or a test daemon) starts from its own durable
-// records and never observes a sibling's in-flight work. Keeping the
-// registry here means the trigger path needs no daemon-struct setup.
-var activeIndexes sync.Map
-
 func (d *daemon) activeJobs() *activeJobIndex {
-	if v, ok := activeIndexes.Load(d); ok {
-		return v.(*activeJobIndex)
-	}
-	idx := &activeJobIndex{
-		byKey: map[activeJobKey]map[string]struct{}{},
-		byJob: map[string]activeJobKey{},
-	}
-	v, _ := activeIndexes.LoadOrStore(d, idx)
-	return v.(*activeJobIndex)
+	return &d.runtime().activeJobs
 }
 
 // observeActiveJob mirrors a saved record into the index: queued/running
@@ -1320,8 +1288,8 @@ func (d *daemon) cancelPipelineJobs(pipeline string) {
 // markPipelineFailed records a pipeline-level failure with a reason; the
 // pipeline stops scheduling until repaired.
 func (d *daemon) markPipelineFailed(name, reason string) {
-	pipelineRecMu.Lock()
-	defer pipelineRecMu.Unlock()
+	d.runtime().pipelineRecMu.Lock()
+	defer d.runtime().pipelineRecMu.Unlock()
 	if rec, err := d.loadPipeline(name); err == nil && !rec.Stopped {
 		rec.State = stateFailure
 		rec.Reason = reason
@@ -1335,8 +1303,8 @@ func (d *daemon) markPipelineFailed(name, reason string) {
 // state, and the system keeps retrying provisioning until the crash
 // converges. The reason is queryable through pipeline inspection.
 func (d *daemon) markPipelineCrashed(name, reason string) {
-	pipelineRecMu.Lock()
-	defer pipelineRecMu.Unlock()
+	d.runtime().pipelineRecMu.Lock()
+	defer d.runtime().pipelineRecMu.Unlock()
 	if rec, err := d.loadPipeline(name); err == nil && !rec.Stopped {
 		rec.State = stateCrashed
 		rec.Reason = reason
@@ -1348,8 +1316,8 @@ func (d *daemon) markPipelineCrashed(name, reason string) {
 // the pipeline's label has registered: the crashed state was only the
 // unplaced outage, and placement has become possible again.
 func (d *daemon) markPipelineRunning(name string) {
-	pipelineRecMu.Lock()
-	defer pipelineRecMu.Unlock()
+	d.runtime().pipelineRecMu.Lock()
+	defer d.runtime().pipelineRecMu.Unlock()
 	if rec, err := d.loadPipeline(name); err == nil && rec.State == stateCrashed {
 		rec.State = stateRunning
 		rec.Reason = ""
@@ -1364,8 +1332,8 @@ func (d *daemon) markPipelineRunning(name string) {
 // (output repository missing) that stays failed until an explicit repair.
 // It reports whether the state was cleared.
 func (d *daemon) clearPipelineFailure(name, reasonPrefix string) bool {
-	pipelineRecMu.Lock()
-	defer pipelineRecMu.Unlock()
+	d.runtime().pipelineRecMu.Lock()
+	defer d.runtime().pipelineRecMu.Unlock()
 	if rec, err := d.loadPipeline(name); err == nil && rec.State == stateFailure && strings.HasPrefix(rec.Reason, reasonPrefix) {
 		rec.State = stateRunning
 		rec.Reason = ""
@@ -1374,17 +1342,6 @@ func (d *daemon) clearPipelineFailure(name, reasonPrefix string) bool {
 	}
 	return false
 }
-
-// outputMu serializes each pipeline's output-commit write phase. Output
-// commits are opened at job start (their id goes into the job's
-// environment); concurrent jobs of one pipeline would otherwise parent
-// against the same stale head and the last finisher would orphan the other
-// off the branch. Under the lock the open commit is re-parented to the
-// current head, so the branch stays linear whatever order the jobs finish.
-var (
-	outputMuGuard sync.Mutex
-	outputMu      = map[string]*sync.Mutex{}
-)
 
 // jobGate serializes a pipeline's jobs in spawn order: strictly one job at
 // a time, the slot handed to the oldest waiter. With parallelism
@@ -1406,18 +1363,14 @@ type jobGateNode struct {
 	next *jobGateNode
 }
 
-var (
-	jobGateGuard sync.Mutex
-	jobGates     = map[string]*jobGate{}
-)
-
 func (d *daemon) jobGate(pipeline string) *jobGate {
-	jobGateGuard.Lock()
-	defer jobGateGuard.Unlock()
-	g, ok := jobGates[pipeline]
+	rt := d.runtime()
+	rt.jobGatesMu.Lock()
+	defer rt.jobGatesMu.Unlock()
+	g, ok := rt.jobGates[pipeline]
 	if !ok {
 		g = &jobGate{}
-		jobGates[pipeline] = g
+		rt.jobGates[pipeline] = g
 	}
 	return g
 }
@@ -1510,13 +1463,20 @@ func (g *jobGate) release() {
 	g.held = false
 }
 
+// repoLock serializes each repository's output-commit write phase. Output
+// commits are opened at job start (their id goes into the job's
+// environment); concurrent jobs of one repository would otherwise parent
+// against the same stale head and the last finisher would orphan the other
+// off the branch. Under the lock the open commit is re-parented to the
+// current head, so the branch stays linear whatever order the jobs finish.
 func (d *daemon) repoLock(repo string) *sync.Mutex {
-	outputMuGuard.Lock()
-	defer outputMuGuard.Unlock()
-	m, ok := outputMu[repo]
+	rt := d.runtime()
+	rt.repoLocksMu.Lock()
+	defer rt.repoLocksMu.Unlock()
+	m, ok := rt.repoLocks[repo]
 	if !ok {
 		m = &sync.Mutex{}
-		outputMu[repo] = m
+		rt.repoLocks[repo] = m
 	}
 	return m
 }
@@ -1712,7 +1672,7 @@ func waitJobsSettled(rjs []*runningJob, budget time.Duration) {
 // cancelSettleBudget is the shared settle deadline for batched cancels
 // (deleteCommit, cancelPipelineJobs, shutdown): a wedged job can hold the
 // API handler for the budget, never for the sum of per-job waits.
-// Overridable for tests.
+// Overridable for tests (a test seam, not daemon runtime state).
 var cancelSettleBudget = 30 * time.Second
 
 // deleteJob removes a job's record. Deleting a job — even one whose

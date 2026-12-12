@@ -50,7 +50,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"sync"
 
 	"sandman/client"
 )
@@ -91,10 +90,10 @@ type commitDelivery struct {
 	FinishedAt string `json:"finishedAt,omitempty"`
 }
 
-// publicationFault is the crash-injection seam: tests replace it to stop
-// publication at a durability boundary. Production leaves it nil. The
-// delivery bead's crash harness can reuse the same boundaries.
-var publicationFault func(step string, cm client.Commit) error
+// publicationFault (runtimeState) is the crash-injection seam: tests
+// replace it to stop publication at a durability boundary. Production
+// leaves it nil. The delivery bead's crash harness can reuse the same
+// boundaries.
 
 const (
 	publicationAfterIntent = "after-intent"
@@ -218,39 +217,30 @@ func (d *daemon) allCommitDeliveries() []commitDelivery {
 	return out
 }
 
-// deliveryClaims keeps at most one goroutine consuming a given delivery.
-// The claim is independent of the trigger's job lock: publication finishes
-// commits (store mutex) and only then claims, so there is no lock ordering
-// between the two.
-var deliveryClaims = struct {
-	sync.Mutex
-	ids map[string]bool
-}{ids: map[string]bool{}}
+// publicationDeliveries (runtimeState) keeps at most one goroutine
+// consuming a given delivery. The claim is independent of the trigger's
+// job lock: publication finishes commits (store mutex) and only then
+// claims, so there is no lock ordering between the two.
 
-func claimCommitDelivery(key string) bool {
-	deliveryClaims.Lock()
-	defer deliveryClaims.Unlock()
-	if deliveryClaims.ids[key] {
-		return false
-	}
-	deliveryClaims.ids[key] = true
-	return true
+// claimCommitDelivery records the caller as the delivery consumer,
+// reporting false when another goroutine already holds the claim.
+func (d *daemon) claimCommitDelivery(key string) bool {
+	return d.runtime().publicationDeliveries.claim(key)
 }
 
-func releaseCommitDelivery(key string) {
-	deliveryClaims.Lock()
-	delete(deliveryClaims.ids, key)
-	deliveryClaims.Unlock()
+// releaseCommitDelivery drops the caller's delivery claim.
+func (d *daemon) releaseCommitDelivery(key string) {
+	d.runtime().publicationDeliveries.release(key)
 }
 
-// publicationOpenMu serializes publications of already-open commits (the
-// HTTP/MCP finish API and the panic settle). New-commit publications have a
-// unique commit id and need no serialization; open-commit publications can
-// race each other for the same id (a repeated finish, a panic settle while
-// the job's own finish is landing). The lock is held across the durable
-// ordering, so the loser observes the winner's delivered/suppressed record
-// instead of overwriting it with a stale pending intent.
-var publicationOpenMu sync.Mutex
+// publicationOpenMu (runtimeState) serializes publications of
+// already-open commits (the HTTP/MCP finish API and the panic settle).
+// New-commit publications have a unique commit id and need no
+// serialization; open-commit publications can race each other for the same
+// id (a repeated finish, a panic settle while the job's own finish is
+// landing). The lock is held across the durable ordering, so the loser
+// observes the winner's delivered/suppressed record instead of overwriting
+// it with a stale pending intent.
 
 // publishCommit is the single publication primitive every producer uses.
 // See the file comment for the durability order.
@@ -259,8 +249,9 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 		return client.Commit{}, errors.New("no store")
 	}
 	if p.Open.ID != "" {
-		publicationOpenMu.Lock()
-		defer publicationOpenMu.Unlock()
+		rt := d.runtime()
+		rt.publicationOpenMu.Lock()
+		defer rt.publicationOpenMu.Unlock()
 		// The commit may have been finished while this publisher waited.
 		// Refuse before journaling anything: republishing an already
 		// finished revision would replay its downstream wave.
@@ -297,7 +288,7 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 	if err := d.beginPublicationOperation(cm, p.Repo, p.Branch, p.Notify); err != nil {
 		return client.Commit{}, fmt.Errorf("journal publication operation: %w", err)
 	}
-	if f := publicationFault; f != nil {
+	if f := d.runtime().publicationFault; f != nil {
 		if ferr := f(publicationAfterJournal, cm); ferr != nil {
 			return client.Commit{}, ferr
 		}
@@ -338,7 +329,7 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 		d.completePublicationOperation(cm.ID)
 		return client.Commit{}, fmt.Errorf("journal publication: %w", err)
 	}
-	if f := publicationFault; f != nil {
+	if f := d.runtime().publicationFault; f != nil {
 		if ferr := f(publicationAfterIntent, cm); ferr != nil {
 			// crash before publication: discard the intent; the commit
 			// stays open and unreachable, so there is neither revision nor
@@ -375,7 +366,7 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 		return client.Commit{}, err
 	}
 	d.markOperationStep(opKindPublication, cm.ID, opStepPublished)
-	if f := publicationFault; f != nil {
+	if f := d.runtime().publicationFault; f != nil {
 		if ferr := f(publicationAfterHead, fin); ferr != nil {
 			// crash after the head advanced, before the downstream
 			// notification: leave the pending record for reconciliation.
@@ -489,10 +480,10 @@ func (d *daemon) consumeCommitDelivery(rec commitDelivery, cm client.Commit) {
 		d.completePublicationOperation(rec.CommitID)
 		return
 	}
-	if !claimCommitDelivery(rec.Key) {
+	if !d.claimCommitDelivery(rec.Key) {
 		return
 	}
-	defer releaseCommitDelivery(rec.Key)
+	defer d.releaseCommitDelivery(rec.Key)
 
 	// Re-read under the claim: a racing consumer may have completed it.
 	if cur, ok := d.loadCommitDelivery(rec.Key); ok {
@@ -521,7 +512,7 @@ func (d *daemon) consumeCommitDelivery(rec commitDelivery, cm client.Commit) {
 		cm.Branch = rec.Branch
 	}
 	d.notifyCommitBody(rec.Key, cm, already)
-	if f := publicationFault; f != nil {
+	if f := d.runtime().publicationFault; f != nil {
 		if ferr := f(publicationAfterDelivery, cm); ferr != nil {
 			// crash after the downstream jobs were created: the durable
 			// delivery stays in the delivering state, so recovery reads

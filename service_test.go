@@ -19,14 +19,15 @@ func TestServiceProxyForwardsQuery(t *testing.T) {
 		w.WriteHeader(200)
 	}))
 	defer srv.Close()
-	defer unregisterService("svc")
-	registerService("svc", 0, 0, nil, strings.TrimPrefix(srv.URL, "http://"))
+	d := &daemon{}
+	defer d.unregisterService("svc")
+	d.registerService("svc", 0, 0, nil, strings.TrimPrefix(srv.URL, "http://"))
 
 	req := httptest.NewRequest("GET", "http://sandman/api/v1/services/svc/x?a=1&b=two", nil)
 	req.SetPathValue("pipeline", "svc")
 	req.SetPathValue("path", "x")
 	rec := httptest.NewRecorder()
-	if err := (&daemon{}).serviceProxyH(rec, req); err != nil {
+	if err := d.serviceProxyH(rec, req); err != nil {
 		t.Fatalf("proxy: %v", err)
 	}
 	if got != "/x?a=1&b=two" {
@@ -45,19 +46,21 @@ func TestServiceProxyTimesOut(t *testing.T) {
 	defer srv.Close()
 	defer close(hang)
 
-	defer unregisterService("svc2")
-	registerService("svc2", 0, 0, nil, strings.TrimPrefix(srv.URL, "http://"))
+	d2 := &daemon{}
+	defer d2.unregisterService("svc2")
+	d2.registerService("svc2", 0, 0, nil, strings.TrimPrefix(srv.URL, "http://"))
 
-	old := serviceProxyClient
-	serviceProxyClient = &http.Client{Timeout: 100 * time.Millisecond}
-	defer func() { serviceProxyClient = old }()
+	rt := d2.runtime()
+	old := rt.serviceProxyClient
+	rt.serviceProxyClient = &http.Client{Timeout: 100 * time.Millisecond}
+	defer func() { rt.serviceProxyClient = old }()
 
 	req := httptest.NewRequest("GET", "http://sandman/api/v1/services/svc2/x", nil)
 	req.SetPathValue("pipeline", "svc2")
 	req.SetPathValue("path", "x")
 	rec := httptest.NewRecorder()
 	start := time.Now()
-	if err := (&daemon{}).serviceProxyH(rec, req); err == nil {
+	if err := d2.serviceProxyH(rec, req); err == nil {
 		t.Fatal("proxy returned nil over a hung service")
 	}
 	if d := time.Since(start); d > 2*time.Second {

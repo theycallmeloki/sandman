@@ -60,7 +60,7 @@ func waitForJobState(t *testing.T, dir, id, state string) jobRec {
 // can compute queue wait and execution duration separately.
 func TestJobExecutionStartIsNotQueueEntry(t *testing.T) {
 	dir := t.TempDir()
-	d := &daemon{state: dir, name: "test", runner: processRunner{}, running: map[string]*runningJob{}}
+	d := &daemon{state: dir, name: "test", runner: &processRunner{}, running: map[string]*runningJob{}}
 	d.store = store.New(filepath.Join(dir, "store"))
 	pl := pipelineRec{Pipeline: client.Pipeline{
 		Name:      "timing-pipeline",

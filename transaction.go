@@ -29,7 +29,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"sandman/client"
@@ -235,8 +234,9 @@ func (d *daemon) startTransaction() (string, error) {
 // attempt's side effects (created repos, tickers, spec commits) that the
 // journal exists to remove.
 func (d *daemon) deleteTransaction(id string) error {
-	txFinishMu.Lock()
-	defer txFinishMu.Unlock()
+	rt := d.runtime()
+	rt.txFinishMu.Lock()
+	defer rt.txFinishMu.Unlock()
 	if err := d.txExists(id); err != nil {
 		// A completed or rolled-back attempt can still have a resume record
 		// (a finish retried after the artifacts were removed). Aborting it
@@ -289,15 +289,14 @@ func (d *daemon) reconcileTransactions() {
 
 // ---- finish: validate, then apply ----
 
-// txFinishMu serializes finish and abort for the control plane: a retried
-// finish must observe the journal its predecessor left, not race it.
-var txFinishMu sync.Mutex
-
-// transactionFault is the crash-injection seam for the apply loop:
-// tests make it return an error to stop as an abrupt process death would,
-// leaving the durable journal and its side effects for recovery. Production
-// leaves it nil.
-var transactionFault func(step string) error
+// txFinishMu (runtimeState) serializes finish and abort for the control
+// plane: a retried finish must observe the journal its predecessor left,
+// not race it.
+//
+// transactionFault is the crash-injection seam for the apply loop: tests
+// make it return an error to stop as an abrupt process death would, leaving
+// the durable journal and its side effects for recovery. Production leaves
+// it nil.
 
 const (
 	txFaultAfterJournal = "after-journal"
@@ -314,8 +313,8 @@ const (
 )
 
 // txFault returns the injected crash for a step, when configured.
-func txFault(step string) error {
-	if f := transactionFault; f != nil {
+func (d *daemon) txFault(step string) error {
+	if f := d.runtime().transactionFault; f != nil {
 		return f(step)
 	}
 	return nil
@@ -509,8 +508,9 @@ func (d *daemon) txNewCronTickers(spec client.Pipeline) []string {
 // A retried finish first rolls back any journal it finds and then applies
 // the staged operations afresh.
 func (d *daemon) finishTransaction(id string) error {
-	txFinishMu.Lock()
-	defer txFinishMu.Unlock()
+	rt := d.runtime()
+	rt.txFinishMu.Lock()
+	defer rt.txFinishMu.Unlock()
 
 	if err := d.txExists(id); err != nil {
 		// A previous attempt applied the metadata, removed the transaction
@@ -609,11 +609,11 @@ func (d *daemon) finishTransaction(id string) error {
 	// Phase 2 — hold every staged pipeline's event triggers, then apply the
 	// metadata in staged order. The coordinator (spawned below) schedules
 	// each pipeline's head job exactly once, in dependency order.
-	txHoldMu.Lock()
+	rt.txHoldMu.Lock()
 	for name := range final {
-		txHold[name] = true
+		rt.txHold[name] = true
 	}
-	txHoldMu.Unlock()
+	rt.txHoldMu.Unlock()
 
 	// The operation record names the applied shape and its scheduling graph.
 	// It is durable before the tx journal and the first side effect, and it
@@ -645,7 +645,7 @@ func (d *daemon) finishTransaction(id string) error {
 		if err := d.saveTxJournal(id, j); err != nil {
 			return fail(err)
 		}
-		if err := txFault(txFaultAfterJournal); err != nil {
+		if err := d.txFault(txFaultAfterJournal); err != nil {
 			// abrupt stop: the journal is durable, nothing applied yet
 			return err
 		}
@@ -665,7 +665,7 @@ func (d *daemon) finishTransaction(id string) error {
 		if err != nil {
 			return fail(err)
 		}
-		if err := txFault(txFaultAfterApply); err != nil {
+		if err := d.txFault(txFaultAfterApply); err != nil {
 			// abrupt stop after the side effects but before the journal
 			// records them; the rollback reads the entry's identity, not
 			// its Applied flag
@@ -676,7 +676,7 @@ func (d *daemon) finishTransaction(id string) error {
 		if err := d.saveTxJournal(id, j); err != nil {
 			return fail(err)
 		}
-		if err := txFault(txFaultAfterMark); err != nil {
+		if err := d.txFault(txFaultAfterMark); err != nil {
 			// abrupt stop after this operation was durably journaled
 			return err
 		}
@@ -687,7 +687,7 @@ func (d *daemon) finishTransaction(id string) error {
 	if err := os.RemoveAll(d.txDir(id)); err != nil {
 		return fail(fmt.Errorf("remove transaction artifacts: %w", err))
 	}
-	if err := txFault(txFaultAfterArtifacts); err != nil {
+	if err := d.txFault(txFaultAfterArtifacts); err != nil {
 		// Abrupt stop between removing the staged transaction and starting
 		// the coordinator: the applied operation record is all recovery
 		// needs.
@@ -704,7 +704,7 @@ func (d *daemon) finishTransaction(id string) error {
 func (d *daemon) coordinateTransaction(id string, final map[string]client.Pipeline, deps map[string][]string, order []string) {
 	// Capture the seam synchronously: a test clears it as soon as finish
 	// returns, and the goroutine must not race that write.
-	fault := transactionFault
+	fault := d.runtime().transactionFault
 	go guard(func() {
 		d.txCoordinate(final, deps, order)
 		if fault != nil {
@@ -721,12 +721,13 @@ func (d *daemon) coordinateTransaction(id string, final map[string]client.Pipeli
 // transaction fails mid-apply: without a coordinator, the holds would
 // otherwise suppress triggers forever.
 func (d *daemon) txAbortHolds(final map[string]client.Pipeline) {
-	txHoldMu.Lock()
+	rt := d.runtime()
+	rt.txHoldMu.Lock()
 	for name := range final {
-		txHold[name] = false
-		txPending[name] = false
+		rt.txHold[name] = false
+		rt.txPending[name] = false
 	}
-	txHoldMu.Unlock()
+	rt.txHoldMu.Unlock()
 }
 
 // rollbackTxJournal undoes an attempt in reverse apply order. It is
@@ -838,19 +839,15 @@ func (d *daemon) deleteRepoIfEmpty(name string) {
 // coordinator is the sole scheduler for it until its head job is settled.
 // txPending records a commit that arrived while held, so the coordinator
 // re-schedules rather than missing it.
-var (
-	txHoldMu  sync.Mutex
-	txHold    = map[string]bool{}
-	txPending = map[string]bool{}
-)
 
 // txNoteTrigger reports whether the pipeline's event-driven trigger must be
 // suppressed (held); the arrival is then recorded for the coordinator.
-func txNoteTrigger(name string) bool {
-	txHoldMu.Lock()
-	defer txHoldMu.Unlock()
-	if txHold[name] {
-		txPending[name] = true
+func (d *daemon) txNoteTrigger(name string) bool {
+	rt := d.runtime()
+	rt.txHoldMu.Lock()
+	defer rt.txHoldMu.Unlock()
+	if rt.txHold[name] {
+		rt.txPending[name] = true
 		return true
 	}
 	return false
@@ -913,15 +910,16 @@ func (d *daemon) txCoordinate(final map[string]client.Pipeline, deps map[string]
 		}
 		last := ""
 		for {
-			txHoldMu.Lock()
-			txHold[name] = true
-			txPending[name] = false
-			txHoldMu.Unlock()
+			rt := d.runtime()
+			rt.txHoldMu.Lock()
+			rt.txHold[name] = true
+			rt.txPending[name] = false
+			rt.txHoldMu.Unlock()
 			last = d.scheduleHeadJob(rec)
-			txHoldMu.Lock()
-			again := txPending[name]
-			txHold[name] = false
-			txHoldMu.Unlock()
+			rt.txHoldMu.Lock()
+			again := rt.txPending[name]
+			rt.txHold[name] = false
+			rt.txHoldMu.Unlock()
 			if !again {
 				break
 			}
@@ -934,10 +932,11 @@ func (d *daemon) txCoordinate(final map[string]client.Pipeline, deps map[string]
 }
 
 func (d *daemon) txUnhold(name string) {
-	txHoldMu.Lock()
-	txHold[name] = false
-	txPending[name] = false
-	txHoldMu.Unlock()
+	rt := d.runtime()
+	rt.txHoldMu.Lock()
+	rt.txHold[name] = false
+	rt.txPending[name] = false
+	rt.txHoldMu.Unlock()
 }
 
 // waitJobSettled blocks until the named job's record is terminal. An

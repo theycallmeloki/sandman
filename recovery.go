@@ -36,7 +36,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"sync"
 
 	"sandman/client"
 	"sandman/internal/store"
@@ -368,9 +367,6 @@ type orphanReport struct {
 	Orphans     []orphanEntry `json:"orphans,omitempty"`
 }
 
-// orphanReportMu serializes the read-modify-write of the shared report file.
-var orphanReportMu sync.Mutex
-
 func (d *daemon) recoveryDir() string {
 	return filepath.Join(d.state, "recovery")
 }
@@ -396,8 +392,9 @@ func (d *daemon) surfaceOrphan(repo, branch string, rec *store.CommitRec, reason
 	if rec == nil || rec.ID == "" {
 		return
 	}
-	orphanReportMu.Lock()
-	defer orphanReportMu.Unlock()
+	rt := d.runtime()
+	rt.orphanReportMu.Lock()
+	defer rt.orphanReportMu.Unlock()
 
 	var rep orphanReport
 	if b, err := os.ReadFile(d.orphanReportPath()); err == nil {
@@ -464,11 +461,6 @@ func (d *daemon) reconcileOrphanCommits() {
 
 // ---- transaction coordinator resume ----
 
-var (
-	txResumeMu sync.Mutex
-	txResuming = map[string]bool{}
-)
-
 // resumeTransactionOperation restarts the coordinator for an applied
 // transaction whose transaction directory is gone. It is a no-op when the
 // record is absent, not yet applied, or the staged transaction is still
@@ -509,33 +501,34 @@ func (d *daemon) resumeTransactionOperation(id string) bool {
 		return false
 	}
 
-	txResumeMu.Lock()
-	if txResuming[id] {
-		txResumeMu.Unlock()
+	rt := d.runtime()
+	rt.txResumeMu.Lock()
+	if rt.txResuming[id] {
+		rt.txResumeMu.Unlock()
 		return true
 	}
-	txResuming[id] = true
-	txResumeMu.Unlock()
+	rt.txResuming[id] = true
+	rt.txResumeMu.Unlock()
 
 	// Holds are installed before the goroutine so an arriving commit cannot
 	// schedule the pipeline behind the coordinator's back. The coordinator
 	// releases each hold exactly as the normal path does.
-	txHoldMu.Lock()
+	rt.txHoldMu.Lock()
 	for name := range final {
-		txHold[name] = true
-		txPending[name] = false
+		rt.txHold[name] = true
+		rt.txPending[name] = false
 	}
-	txHoldMu.Unlock()
+	rt.txHoldMu.Unlock()
 	d.ensureTransactionTickers(rec.Pipelines)
 
 	// Capture the seam before starting the goroutine so a test clearing it
 	// after the caller returns cannot race the read.
-	fault := transactionFault
+	fault := d.runtime().transactionFault
 	go guard(func() {
 		defer func() {
-			txResumeMu.Lock()
-			delete(txResuming, id)
-			txResumeMu.Unlock()
+			rt.txResumeMu.Lock()
+			delete(rt.txResuming, id)
+			rt.txResumeMu.Unlock()
 		}()
 		d.txResumeCoordinate(final, deps, order)
 		if fault != nil {
@@ -605,15 +598,16 @@ func (d *daemon) txResumeCoordinate(final map[string]client.Pipeline, deps map[s
 		}
 		last := ""
 		for {
-			txHoldMu.Lock()
-			txHold[name] = true
-			txPending[name] = false
-			txHoldMu.Unlock()
+			rt := d.runtime()
+			rt.txHoldMu.Lock()
+			rt.txHold[name] = true
+			rt.txPending[name] = false
+			rt.txHoldMu.Unlock()
 			last = d.scheduleHeadJob(rec)
-			txHoldMu.Lock()
-			again := txPending[name]
-			txHold[name] = false
-			txHoldMu.Unlock()
+			rt.txHoldMu.Lock()
+			again := rt.txPending[name]
+			rt.txHold[name] = false
+			rt.txHoldMu.Unlock()
 			if !again {
 				break
 			}

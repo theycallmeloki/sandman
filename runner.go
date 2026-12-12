@@ -393,15 +393,65 @@ func (containerRunner) Kill(name string) error {
 // DOCKER_HOST, …; see processRunnerEnvAllowlist) plus its own declared
 // env, so daemon-only secrets such as SANDMAN_AUTH_PASSWORD or cloud
 // credentials never reach user code.
-type processRunner struct{}
+type processRunner struct {
+	// mu guards reg: the backend's live-process registry, created on first
+	// use so the zero value (and a directly constructed test backend) is
+	// ready.
+	mu  sync.Mutex
+	reg *procRegistry
+}
 
-// procMu guards the running-process registry (name → command) so Kill can
-// terminate a run in flight (datum timeout, job timeout, cancel).
-var (
-	procMu  sync.Mutex
-	procs   = map[string]*exec.Cmd{}
-	procSeq int
-)
+// procRegistry is the process backend's live-process registry (name →
+// command). It is owned by one processRunner: Kill terminates a run in
+// flight (datum timeout, job timeout, cancel) through it, and no other
+// runner observes those executions.
+type procRegistry struct {
+	mu    sync.Mutex
+	procs map[string]*exec.Cmd
+	seq   int
+}
+
+// registry returns the backend's process registry, creating it on first
+// use.
+func (r *processRunner) registry() *procRegistry {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.reg == nil {
+		r.reg = &procRegistry{procs: map[string]*exec.Cmd{}}
+	}
+	return r.reg
+}
+
+// add registers a started command under its stable name (or a generated
+// one) and returns the name it used.
+func (p *procRegistry) add(name string, cmd *exec.Cmd) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.procs == nil {
+		p.procs = map[string]*exec.Cmd{}
+	}
+	p.seq++
+	if name == "" {
+		name = fmt.Sprintf("proc-%d", p.seq)
+	}
+	p.procs[name] = cmd
+	return name
+}
+
+// remove drops a finished command's registry entry.
+func (p *procRegistry) remove(name string) {
+	p.mu.Lock()
+	delete(p.procs, name)
+	p.mu.Unlock()
+}
+
+// get returns a running command by its stable name.
+func (p *procRegistry) get(name string) (*exec.Cmd, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	cmd, ok := p.procs[name]
+	return cmd, ok
+}
 
 // processRunnerEnvAllowlist is the explicit set of daemon environment
 // variables a process-run job inherits. The process backend must not hand
@@ -469,7 +519,7 @@ func processRunnerEnv(jobEnv []string) []string {
 // Run executes the command as a local process: env and workdir translated
 // through PathMap, output captured (log store + tail), exit code mapped
 // 1:1. The command's working directory is created if missing.
-func (processRunner) Run(spec JobSpec) RunResult {
+func (r *processRunner) Run(spec JobSpec) RunResult {
 	// env values and the workdir translate through the /sandman/
 	// execution namespace only: an already-host value (the staging dirs
 	// live under /tmp) must never be re-translated through the /tmp key
@@ -553,18 +603,10 @@ func (processRunner) Run(spec JobSpec) RunResult {
 		// a provisioning-class failure
 		return RunResult{Code: 1, Tail: err.Error(), ProvisioningErr: err}
 	}
-	procMu.Lock()
-	procSeq++
-	procName := spec.Name
-	if procName == "" {
-		procName = fmt.Sprintf("proc-%d", procSeq)
-	}
-	procs[procName] = cmd
-	procMu.Unlock()
+	reg := r.registry()
+	procName := reg.add(spec.Name, cmd)
 	runErr := cmd.Wait()
-	procMu.Lock()
-	delete(procs, procName)
-	procMu.Unlock()
+	reg.remove(procName)
 	res := RunResult{}
 	if runErr != nil {
 		if ee, ok := runErr.(*exec.ExitError); ok {
@@ -581,10 +623,8 @@ func (processRunner) Run(spec JobSpec) RunResult {
 }
 
 // Kill terminates a running process by its stable name.
-func (processRunner) Kill(name string) error {
-	procMu.Lock()
-	cmd, ok := procs[name]
-	procMu.Unlock()
+func (r *processRunner) Kill(name string) error {
+	cmd, ok := r.registry().get(name)
 	if os.Getenv("SANDMAN_DEBUG_RUNNER") != "" {
 		fmt.Fprintf(os.Stderr, "DEBUG kill: name=%s found=%v\n", name, ok)
 	}

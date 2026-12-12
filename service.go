@@ -21,7 +21,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"sandman/client"
@@ -40,15 +39,11 @@ type serviceRec struct {
 	internal    string            `json:"-"` // dial target (host:port)
 }
 
-var (
-	servicesMu sync.Mutex
-	services   = map[string]serviceRec{}
-)
-
-func registerService(name string, internalPort, externalPort int, annotations map[string]string, internal string) {
-	servicesMu.Lock()
-	defer servicesMu.Unlock()
-	services[name] = serviceRec{
+func (d *daemon) registerService(name string, internalPort, externalPort int, annotations map[string]string, internal string) {
+	rt := d.runtime()
+	rt.servicesMu.Lock()
+	defer rt.servicesMu.Unlock()
+	rt.services[name] = serviceRec{
 		Pipeline:    name,
 		Internal:    internalPort,
 		External:    externalPort,
@@ -57,16 +52,18 @@ func registerService(name string, internalPort, externalPort int, annotations ma
 	}
 }
 
-func unregisterService(name string) {
-	servicesMu.Lock()
-	defer servicesMu.Unlock()
-	delete(services, name)
+func (d *daemon) unregisterService(name string) {
+	rt := d.runtime()
+	rt.servicesMu.Lock()
+	defer rt.servicesMu.Unlock()
+	delete(rt.services, name)
 }
 
-func serviceRecord(name string) (serviceRec, bool) {
-	servicesMu.Lock()
-	defer servicesMu.Unlock()
-	r, ok := services[name]
+func (d *daemon) serviceRecord(name string) (serviceRec, bool) {
+	rt := d.runtime()
+	rt.servicesMu.Lock()
+	defer rt.servicesMu.Unlock()
+	r, ok := rt.services[name]
 	return r, ok
 }
 
@@ -253,8 +250,8 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 	for k, v := range pl.Pipeline.Service.Annotations {
 		ann[k] = v
 	}
-	registerService(pl.Pipeline.Name, internalPort, pl.Pipeline.Service.ExternalPort, ann, internal)
-	defer unregisterService(pl.Pipeline.Name)
+	d.registerService(pl.Pipeline.Name, internalPort, pl.Pipeline.Service.ExternalPort, ann, internal)
+	defer d.unregisterService(pl.Pipeline.Name)
 
 	// start the process: locally through the execution backend, or on
 	// the placed host through the worker's service endpoints
@@ -477,14 +474,13 @@ func proxyListener(ln net.Listener, internal string) {
 
 // ---- service HTTP endpoints ----
 
-// serviceProxyClient forwards service requests with a bounded total
-// timeout: a wedged service must fail the proxy request, not hold the
-// daemon's handler goroutine (and the client's connection) forever.
-var serviceProxyClient = &http.Client{Timeout: 30 * time.Second}
+// serviceProxyClient (runtimeState) forwards service requests with a
+// bounded total timeout: a wedged service must fail the proxy request, not
+// hold the daemon's handler goroutine (and the client's connection) forever.
 
 func (d *daemon) serviceProxyH(w http.ResponseWriter, r *http.Request) error {
 	name := r.PathValue("pipeline")
-	rec, ok := serviceRecord(name)
+	rec, ok := d.serviceRecord(name)
 	if !ok {
 		return notFound("service pipeline %q not found", name)
 	}
@@ -496,7 +492,7 @@ func (d *daemon) serviceProxyH(w http.ResponseWriter, r *http.Request) error {
 	if r.URL.RawQuery != "" {
 		rest += "?" + r.URL.RawQuery
 	}
-	resp, err := serviceProxyClient.Get("http://" + rec.internal + "/" + rest)
+	resp, err := d.runtime().serviceProxyClient.Get("http://" + rec.internal + "/" + rest)
 	if err != nil {
 		return fmt.Errorf("service %q unreachable: %v", name, err)
 	}
@@ -509,7 +505,7 @@ func (d *daemon) serviceProxyH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) inspectServiceH(w http.ResponseWriter, r *http.Request) error {
-	rec, ok := serviceRecord(r.PathValue("name"))
+	rec, ok := d.serviceRecord(r.PathValue("name"))
 	if !ok {
 		return notFound("service pipeline %q not found", r.PathValue("name"))
 	}
@@ -518,10 +514,11 @@ func (d *daemon) inspectServiceH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) listServicesH(w http.ResponseWriter, r *http.Request) error {
-	servicesMu.Lock()
-	defer servicesMu.Unlock()
-	out := make([]serviceRec, 0, len(services))
-	for _, s := range services {
+	rt := d.runtime()
+	rt.servicesMu.Lock()
+	defer rt.servicesMu.Unlock()
+	out := make([]serviceRec, 0, len(rt.services))
+	for _, s := range rt.services {
 		out = append(out, s)
 	}
 	writeJSON(w, out)

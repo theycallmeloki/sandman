@@ -81,27 +81,17 @@ func newCrashHarness(t *testing.T, repo string) crashHarness {
 // in-memory transaction holds, then the startup reconciliation hooks.
 func restartCrashChild(t *testing.T, h crashHarness) crashHarness {
 	t.Helper()
-	resetCrashTxHolds()
 	st := store.New(filepath.Join(h.dir, "store"))
 	d := &daemon{
 		state:   h.dir,
 		name:    "crash-restarted",
 		store:   st,
-		runner:  processRunner{},
+		runner:  &processRunner{},
 		running: map[string]*runningJob{},
 	}
 	d.reconcileTransactions()
 	d.reconcileCommitDeliveries()
 	return crashHarness{d: d, st: st, dir: h.dir, repo: h.repo}
-}
-
-// resetCrashTxHolds clears the process-global transaction hold maps, which
-// a real process death would discard. It changes nothing durable.
-func resetCrashTxHolds() {
-	txHoldMu.Lock()
-	txHold = map[string]bool{}
-	txPending = map[string]bool{}
-	txHoldMu.Unlock()
 }
 
 // crashFinishedCommitsHaveProvenance fails when any finished commit in the
@@ -152,8 +142,8 @@ type publicationCrashCase struct {
 // pins the finished revision/provenance and exactly-once delivery.
 func TestPublicationCrashHarnessStopsAtEveryBoundary(t *testing.T) {
 	pubFault := func(step string) func(crashHarness, *string) {
-		return func(_ crashHarness, seen *string) {
-			publicationFault = func(got string, cm client.Commit) error {
+		return func(h crashHarness, seen *string) {
+			h.d.runtime().publicationFault = func(got string, cm client.Commit) error {
 				if got == step {
 					*seen = cm.ID
 					return errCrashInjected
@@ -264,10 +254,6 @@ func TestPublicationCrashHarnessStopsAtEveryBoundary(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			defer func() {
-				publicationFault = nil
-				transactionFault = nil
-			}()
 			h := newCrashHarness(t, "crash-source")
 			var seen string
 			tc.install(h, &seen)
@@ -296,7 +282,7 @@ func TestPublicationCrashHarnessStopsAtEveryBoundary(t *testing.T) {
 				t.Fatalf("publication returned commit %q, observed %q", cm.ID, seen)
 			}
 
-			publicationFault = nil
+			h.d.runtime().publicationFault = nil
 			h.st.SetFinishFault(nil)
 			tc.afterCrash(t, h, seen)
 
@@ -366,15 +352,13 @@ func TestTransactionCrashApplyRecoversExactlyOnce(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			defer func() { transactionFault = nil }()
-
 			dir := t.TempDir()
 			st := store.New(filepath.Join(dir, "store"))
 			d := &daemon{
 				state:   dir,
 				name:    "crash-tx",
 				store:   st,
-				runner:  processRunner{},
+				runner:  &processRunner{},
 				running: map[string]*runningJob{},
 			}
 			t.Cleanup(func() {
@@ -405,7 +389,7 @@ func TestTransactionCrashApplyRecoversExactlyOnce(t *testing.T) {
 			}
 			beforeSpec := txParitySpecCount(d)
 
-			transactionFault = func(step string) error {
+			d.runtime().transactionFault = func(step string) error {
 				if step == tc.step {
 					return errCrashInjected
 				}
@@ -414,7 +398,7 @@ func TestTransactionCrashApplyRecoversExactlyOnce(t *testing.T) {
 			if err := d.finishTransaction(tx); err == nil {
 				t.Fatalf("transaction applied across an injected crash at %s", tc.step)
 			}
-			transactionFault = nil
+			d.runtime().transactionFault = nil
 
 			if err := d.txExists(tx); err != nil {
 				t.Fatalf("crashed transaction directory disappeared: %v", err)
@@ -437,13 +421,12 @@ func TestTransactionCrashApplyRecoversExactlyOnce(t *testing.T) {
 
 			// Restart over the same state: startup recovers the journal
 			// before any background work can observe the residue.
-			resetCrashTxHolds()
 			st2 := store.New(filepath.Join(dir, "store"))
 			d2 := &daemon{
 				state:   dir,
 				name:    "crash-tx-restarted",
 				store:   st2,
-				runner:  processRunner{},
+				runner:  &processRunner{},
 				running: map[string]*runningJob{},
 			}
 			d2.reconcileTransactions()
@@ -494,14 +477,15 @@ func TestTransactionCrashApplyRecoversExactlyOnce(t *testing.T) {
 			// removed (bounded; it has no heads to schedule).
 			deadline := time.Now().Add(5 * time.Second)
 			for time.Now().Before(deadline) {
-				txHoldMu.Lock()
+				rt := d2.runtime()
+				rt.txHoldMu.Lock()
 				held := false
 				for _, name := range names {
-					if txHold[name] {
+					if rt.txHold[name] {
 						held = true
 					}
 				}
-				txHoldMu.Unlock()
+				rt.txHoldMu.Unlock()
 				if !held {
 					break
 				}

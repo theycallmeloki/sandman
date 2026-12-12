@@ -65,7 +65,7 @@ func TestProcessRunnerCapturesBothFDs(t *testing.T) {
 		Capture: lc,
 		Workdir: dir,
 	}
-	res := processRunner{}.Run(spec)
+	res := (&processRunner{}).Run(spec)
 	if res.Code != 0 {
 		t.Fatalf("run code = %d, tail = %q", res.Code, res.Tail)
 	}

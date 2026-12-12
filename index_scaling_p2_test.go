@@ -356,13 +356,13 @@ func TestP2DispatchIgnores100kHistoricalJobs(t *testing.T) {
 	// active job among the terminal history).
 	d.rebuildActiveJobIndex()
 	d.rebuildOutputJobIndex()
-	jobHistoryListings.Store(0)
+	d.runtime().jobHistoryListings.Store(0)
 
 	start := time.Now()
 	d.triggerForCommit(cm)
 	elapsed := time.Since(start)
 
-	if n := jobHistoryListings.Load(); n != 0 {
+	if n := d.runtime().jobHistoryListings.Load(); n != 0 {
 		t.Fatalf("dispatch scanned the job history %d time(s) despite the indexes", n)
 	}
 	if elapsed > 5*time.Second {

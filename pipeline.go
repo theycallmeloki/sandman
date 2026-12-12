@@ -720,14 +720,10 @@ func (d *daemon) scheduleHeadJob(rec *pipelineRec) string {
 	return ""
 }
 
-// A standby pipeline's activation is counted so its settle hook never
-// races an incoming job: spawnJob increments before the job can run, and
-// the job's settle decrements and returns the pipeline to standby when the
-// count reaches zero.
-var (
-	standbyMu     sync.Mutex
-	standbyActive = map[string]int{}
-)
+// A standby pipeline's activation is counted (runtimeState.standbyActive)
+// so its settle hook never races an incoming job: spawnJob increments
+// before the job can run, and the job's settle decrements and returns the
+// pipeline to standby when the count reaches zero.
 
 // spawnJob launches a job, activating a standby pipeline synchronously:
 // the activation count is incremented and the state moves to "running"
@@ -765,13 +761,14 @@ func (d *daemon) spawnJob(rec *pipelineRec, heads []client.Commit, propagated, i
 		}
 	}
 	if rec.Pipeline.Standby {
-		standbyMu.Lock()
-		standbyActive[rec.Pipeline.Name]++
+		rt := d.runtime()
+		rt.standbyMu.Lock()
+		rt.standbyActive[rec.Pipeline.Name]++
 		if rec.State != stateRunning {
 			rec.State = stateRunning
 			d.savePipeline(rec)
 		}
-		standbyMu.Unlock()
+		rt.standbyMu.Unlock()
 	}
 	// the running handle is registered before the goroutine starts, so a
 	// cancel arriving the instant the job spawns can always find it — a
@@ -801,17 +798,18 @@ func (d *daemon) spawnJob(rec *pipelineRec, heads []client.Commit, propagated, i
 // activation: a trigger that increments between the decrement and the
 // state save would otherwise leave a running job under a "standby" label.
 func (d *daemon) standbySettle(name string) {
-	standbyMu.Lock()
-	defer standbyMu.Unlock()
-	standbyActive[name]--
-	if standbyActive[name] < 0 {
-		standbyActive[name] = 0 // non-standby job settling: nothing tracked
+	rt := d.runtime()
+	rt.standbyMu.Lock()
+	defer rt.standbyMu.Unlock()
+	rt.standbyActive[name]--
+	if rt.standbyActive[name] < 0 {
+		rt.standbyActive[name] = 0 // non-standby job settling: nothing tracked
 	}
-	if standbyActive[name] > 0 {
+	if rt.standbyActive[name] > 0 {
 		return
 	}
-	pipelineRecMu.Lock()
-	defer pipelineRecMu.Unlock()
+	rt.pipelineRecMu.Lock()
+	defer rt.pipelineRecMu.Unlock()
 	rec, err := d.loadPipeline(name)
 	if err != nil || !rec.Pipeline.Standby || rec.Stopped {
 		return
@@ -1121,8 +1119,8 @@ func (d *daemon) loadAllPipelineRecs() []*pipelineRec {
 // rejected with one), so it has no watermark — stopping it just ends the
 // background job.
 func (d *daemon) stopPipeline(name string) error {
-	pipelineRecMu.Lock()
-	defer pipelineRecMu.Unlock()
+	d.runtime().pipelineRecMu.Lock()
+	defer d.runtime().pipelineRecMu.Unlock()
 	rec, err := d.loadPipeline(name)
 	if err != nil {
 		return notFound("pipeline %q not found", name)
@@ -1151,8 +1149,8 @@ func (d *daemon) stopPipeline(name string) error {
 // consumed together as one job producing exactly one additional output
 // commit, and the pipeline returns to standby afterward.
 func (d *daemon) startPipeline(name string) error {
-	pipelineRecMu.Lock()
-	defer pipelineRecMu.Unlock()
+	d.runtime().pipelineRecMu.Lock()
+	defer d.runtime().pipelineRecMu.Unlock()
 	rec, err := d.loadPipeline(name)
 	if err != nil {
 		return notFound("pipeline %q not found", name)
@@ -1194,13 +1192,13 @@ func (d *daemon) startPipeline(name string) error {
 	return nil
 }
 
-// pipelineRecMu serializes load-modify-save sequences on pipeline records:
-// state transitions arrive from concurrent goroutines (standby settle,
-// placement crash marking, stop/start), and an unserialized sequence loses
-// updates. savePipeline's tmp+rename makes each write atomic against
-// concurrent readers. Lock order: standbyMu → pipelineRecMu (standbySettle);
-// no path takes pipelineRecMu before standbyMu.
-var pipelineRecMu sync.Mutex
+// pipelineRecMu (runtimeState) serializes load-modify-save sequences on
+// pipeline records: state transitions arrive from concurrent goroutines
+// (standby settle, placement crash marking, stop/start), and an
+// unserialized sequence loses updates. savePipeline's tmp+rename makes each
+// write atomic against concurrent readers. Lock order: standbyMu →
+// pipelineRecMu (standbySettle); no path takes pipelineRecMu before
+// standbyMu.
 
 func (d *daemon) savePipeline(rec *pipelineRec) error {
 	b, err := json.Marshal(rec)
@@ -1302,20 +1300,8 @@ type pipelineSubscriberIndex struct {
 	ready bool
 }
 
-// pipelineSubscriberIndexes holds one index per daemon (same lifetime and
-// isolation rule as activeIndexes).
-var pipelineSubscriberIndexes sync.Map
-
 func (d *daemon) pipelineSubs() *pipelineSubscriberIndex {
-	if v, ok := pipelineSubscriberIndexes.Load(d); ok {
-		return v.(*pipelineSubscriberIndex)
-	}
-	idx := &pipelineSubscriberIndex{
-		byKey:      map[subscriberKey]map[string]map[int]struct{}{},
-		byPipeline: map[string][]subscriberKey{},
-	}
-	v, _ := pipelineSubscriberIndexes.LoadOrStore(d, idx)
-	return v.(*pipelineSubscriberIndex)
+	return &d.runtime().pipelineSubs
 }
 
 // observePipelineSubscriptions replaces a saved pipeline's subscription

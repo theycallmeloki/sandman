@@ -175,7 +175,9 @@ func probeLocalDaemon(port int) (name, docker, version string) {
 // and versions are always visible — the file alone goes stale when the
 // daemon moves (observed: after a host became a worker, its frozen
 // registry file hid the host itself from the dashboard and showed the
-// fleet's old versions).
+// fleet's old versions). This is a process-local CLI/dashboard cache, not
+// daemon control-plane state: the daemon never calls it, and a short-lived
+// CLI process drops it on exit.
 var (
 	fleetCacheMu    sync.Mutex
 	fleetCacheNodes []fleetNode

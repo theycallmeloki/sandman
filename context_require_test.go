@@ -38,7 +38,7 @@ func newPreflightDaemon(t *testing.T) *daemon {
 		state:   dir,
 		name:    "test",
 		store:   store.New(dir),
-		runner:  processRunner{},
+		runner:  &processRunner{},
 		running: map[string]*runningJob{},
 	}
 	return d

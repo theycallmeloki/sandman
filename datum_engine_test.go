@@ -26,7 +26,7 @@ func (k *killRecorder) Kill(string) error   { k.kills.Add(1); return nil }
 // symptom is a transform's own read error.
 func TestEnsureViewReportsCaseCollisionInsteadOfSkippingTheMount(t *testing.T) {
 	dir := t.TempDir()
-	d := &daemon{state: dir, runner: processRunner{}}
+	d := &daemon{state: dir, runner: &processRunner{}}
 	d.store = store.New(filepath.Join(dir, "store"))
 	jx := &jobExec{
 		d:  d,
