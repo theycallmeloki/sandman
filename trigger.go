@@ -8,7 +8,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,6 +19,21 @@ import (
 
 	"sandman/client"
 	"sandman/internal/store"
+)
+
+// Trigger delivery failures. A firing either snapshots a resolvable source
+// revision onto the accumulation branch (a delivery) or leaves the debited
+// threshold unit in the ledger for a later retry; the sentinels let callers
+// tell an unreadable source from a revision that was not published.
+var (
+	// errTriggerSource marks a firing whose source revision could not be
+	// resolved: nothing was accumulated or delivered for it, and the ledger
+	// keeps its prior pending bytes.
+	errTriggerSource = errors.New("trigger source revision unavailable")
+	// errTriggerCommit marks a firing whose trigger revision was not
+	// published (start, snapshot, or finish failed): nothing was delivered,
+	// so the threshold unit returns to the ledger.
+	errTriggerCommit = errors.New("trigger revision not published")
 )
 
 // triggerBranch is a trigger input's deterministic accumulation branch:
@@ -68,11 +85,13 @@ func (d *daemon) saveTriggerAccum(pipeline string, pos int, accum int64) {
 }
 
 // commitDelta is a commit's newly committed bytes: the sizes of files
-// that are new or grew versus the parent's view.
-func (d *daemon) commitDelta(cm client.Commit) int64 {
+// that are new or grew versus the parent's view. An unresolvable source
+// revision is an error, not zero bytes: treating it as an empty delta
+// would silently lose the revision's accumulation.
+func (d *daemon) commitDelta(cm client.Commit) (int64, error) {
 	view, err := d.store.ResolveViewByID(cm.ID)
 	if err != nil {
-		return 0
+		return 0, fmt.Errorf("%w: commit %q: %w", errTriggerSource, cm.ID, err)
 	}
 	var parent map[string]store.ViewEntry
 	if cm.ParentID != "" {
@@ -91,7 +110,7 @@ func (d *daemon) commitDelta(cm client.Commit) int64 {
 			}
 		}
 	}
-	return delta
+	return delta, nil
 }
 
 // accumulateTriggers applies every size trigger watching the commit's
@@ -116,7 +135,15 @@ func (d *daemon) accumulateTriggers(cm client.Commit) {
 		// accumulation branches depend on
 		walkInputs(rec.Pipeline.Input, func(in *client.Input) {
 			if in.Trigger != nil && in.Trigger.SizeBytes > 0 && in.Repo == cm.Repo && in.Trigger.Branch == cm.Branch {
-				d.fireTrigger(rec.Pipeline.Name, pos, *in, cm)
+				if err := d.fireTrigger(rec.Pipeline.Name, pos, *in, cm); err != nil {
+					// No caller can retry a background trigger, so the
+					// failure is logged with its subject: the ledger keeps
+					// the undelivered threshold unit and the next commit
+					// retries it (the commit-id replay guard prevents a
+					// redelivery of this same commit from double-counting).
+					log.Printf("trigger %s input %d: commit %s on %s@%s: %v",
+						rec.Pipeline.Name, pos, cm.ID, cm.Repo, cm.Branch, err)
+				}
 			}
 			pos++
 		})
@@ -140,10 +167,26 @@ var triggerLedgerMu sync.Mutex
 // single oversized commit fires once per threshold unit, sub-threshold
 // commits never run the pipeline, and the ledger survives control-plane
 // restarts without losing or double-counting bytes.
-func (d *daemon) fireTrigger(pipeline string, pos int, in client.Input, cm client.Commit) {
+//
+// A failed firing is not a delivery: its debited threshold unit returns to
+// the ledger and the error is returned, so a later commit retries the
+// pending unit. The commit-id replay guard keeps a redelivery of the same
+// source commit from adding its delta a second time — without it the
+// restored unit plus the re-added delta would fire the trigger twice.
+func (d *daemon) fireTrigger(pipeline string, pos int, in client.Input, cm client.Commit) error {
 	key := triggerBranch(pipeline, pos)
 	triggerLedgerMu.Lock()
-	accum := d.loadTriggerAccum(pipeline, pos) + d.commitDelta(cm)
+	seen := d.loadTriggerSeen(pipeline, pos)
+	accum := d.loadTriggerAccum(pipeline, pos)
+	if !triggerSeenHas(seen, cm.ID) {
+		delta, err := d.commitDelta(cm)
+		if err != nil {
+			triggerLedgerMu.Unlock()
+			return err
+		}
+		accum += delta
+		d.saveTriggerSeen(pipeline, pos, triggerSeenAdd(seen, cm.ID))
+	}
 	fires := 0
 	for accum >= in.Trigger.SizeBytes {
 		fires++
@@ -151,9 +194,21 @@ func (d *daemon) fireTrigger(pipeline string, pos int, in client.Input, cm clien
 	}
 	d.saveTriggerAccum(pipeline, pos, accum)
 	triggerLedgerMu.Unlock()
-	for i := 0; i < fires; i++ {
-		d.fireOnce(pipeline, key, in, cm)
+
+	var errs []error
+	for range fires {
+		if err := d.fireOnce(pipeline, key, in, cm); err != nil {
+			// Nothing was delivered: put the debited unit back so the next
+			// commit retries it. The source commit's delta is already in
+			// the replay guard, so retrying this same commit does not add
+			// it again.
+			triggerLedgerMu.Lock()
+			d.saveTriggerAccum(pipeline, pos, d.loadTriggerAccum(pipeline, pos)+in.Trigger.SizeBytes)
+			triggerLedgerMu.Unlock()
+			errs = append(errs, err)
+		}
 	}
+	return errors.Join(errs...)
 }
 
 // fireOnce creates one trigger commit: the watched branch's current view
@@ -163,23 +218,91 @@ func (d *daemon) fireTrigger(pipeline string, pos int, in client.Input, cm clien
 // paths that vanished from the source, so a deleted file is never left
 // readable from the prior firing and unchanged content is not rewritten.
 // Any publish failure abandons the commit (no partial snapshot is
-// published).
-func (d *daemon) fireOnce(pipeline, branch string, in client.Input, cm client.Commit) {
+// published), and the error names which half failed: resolving the source
+// view (errTriggerSource) or publishing the trigger revision
+// (errTriggerCommit), including the store's own publish error.
+func (d *daemon) fireOnce(pipeline, branch string, in client.Input, cm client.Commit) error {
 	snapshot, err := d.store.ResolveViewByID(cm.ID)
 	if err != nil {
-		return
+		return fmt.Errorf("%w: pipeline %q: commit %q: %w", errTriggerSource, pipeline, cm.ID, err)
 	}
-	d.commitRevision(in.Repo, branch, func(commitID string) bool {
-		return d.store.PublishView(commitID, snapshot) == nil
+	var publishErr error
+	published := d.commitRevision(in.Repo, branch, func(commitID string) bool {
+		publishErr = d.store.PublishView(commitID, snapshot)
+		return publishErr == nil
 	}, nil)
+	if published {
+		return nil
+	}
+	if publishErr != nil {
+		return fmt.Errorf("%w: pipeline %q: commit %q onto %s@%s: %w",
+			errTriggerCommit, pipeline, cm.ID, in.Repo, branch, publishErr)
+	}
+	// commitRevision reports only "no revision", not which stage failed, so
+	// name the subject and keep the cause opaque rather than inventing one.
+	return fmt.Errorf("%w: pipeline %q: commit %q onto %s@%s",
+		errTriggerCommit, pipeline, cm.ID, in.Repo, branch)
+}
+
+// triggerSeenPath is a trigger's replay guard: which source commits the
+// ledger has already counted. Redelivery of a commit (a retry after a
+// failed publication, or a repeated finish notification) must not add its
+// delta again, or the restored threshold unit would fire twice.
+func (d *daemon) triggerSeenPath(pipeline string, pos int) string {
+	return filepath.Join(d.state, "triggers", triggerBranch(pipeline, pos)+".seen.json")
+}
+
+// triggerSeenLimit bounds the replay guard. Redeliveries are near-term
+// (the same commit replayed by a retry), so a bounded window keeps the
+// guard useful without growing the state directory with every commit.
+const triggerSeenLimit = 64
+
+func (d *daemon) loadTriggerSeen(pipeline string, pos int) []string {
+	b, err := os.ReadFile(d.triggerSeenPath(pipeline, pos))
+	if err != nil {
+		return nil
+	}
+	var seen []string
+	_ = json.Unmarshal(b, &seen)
+	return seen
+}
+
+func (d *daemon) saveTriggerSeen(pipeline string, pos int, seen []string) {
+	os.MkdirAll(filepath.Join(d.state, "triggers"), 0o755)
+	b, _ := json.Marshal(seen)
+	tmp := d.triggerSeenPath(pipeline, pos) + ".tmp"
+	os.WriteFile(tmp, b, 0o644)
+	os.Rename(tmp, d.triggerSeenPath(pipeline, pos))
+}
+
+func triggerSeenHas(seen []string, commitID string) bool {
+	for _, id := range seen {
+		if id == commitID {
+			return true
+		}
+	}
+	return false
+}
+
+// triggerSeenAdd records a commit id, keeping only the most recent window.
+func triggerSeenAdd(seen []string, commitID string) []string {
+	if triggerSeenHas(seen, commitID) {
+		return seen
+	}
+	seen = append(seen, commitID)
+	if len(seen) > triggerSeenLimit {
+		seen = seen[len(seen)-triggerSeenLimit:]
+	}
+	return seen
 }
 
 // clearTriggerLedgers removes a pipeline's trigger accumulation state
 // (used by deletion and reset). A ledger's name is
-// <pipeline>-<pos>.json with an integer pos, so a name belongs to this
-// pipeline only when the suffix after <pipeline>- parses as an integer
-// — a plain prefix match would also remove another pipeline's ledgers
-// ("foo" must not clear "foo-bar"'s).
+// <pipeline>-<pos>.json (or its <pipeline>-<pos>.seen.json replay guard)
+// with an integer pos, so a name belongs to this pipeline only when the
+// suffix after <pipeline>- parses as an integer — a plain prefix match
+// would also remove another pipeline's ledgers ("foo" must not clear
+// "foo-bar"'s).
 func (d *daemon) clearTriggerLedgers(pipeline string) {
 	prefix := pipeline + "-"
 	entries, err := os.ReadDir(filepath.Join(d.state, "triggers"))
@@ -194,6 +317,7 @@ func (d *daemon) clearTriggerLedgers(pipeline string) {
 		rest := strings.TrimPrefix(name, prefix)
 		rest = strings.TrimSuffix(rest, ".tmp") // a crash-leftover tmp+rename
 		rest = strings.TrimSuffix(rest, ".json")
+		rest = strings.TrimSuffix(rest, ".seen") // the replay guard sidecar
 		if _, err := strconv.Atoi(rest); err != nil {
 			continue // a different pipeline's ledger (foo-bar-0 under foo-)
 		}

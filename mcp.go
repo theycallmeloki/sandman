@@ -931,6 +931,11 @@ func (s *mcpServer) registerTools() {
 		}
 		cm, err := d.store.FinishCommit(commitID, desc, empty)
 		if err != nil {
+			var stale *store.StaleHeadError
+			if errors.As(err, &stale) {
+				return nil, fmt.Errorf("commit_finish conflict in repo %q branch %q: expected head %q, current head %q — the commit is still open; retarget it to the current head and finish it again",
+					stale.Repo, stale.Branch, stale.Expected, stale.Actual)
+			}
 			if errors.Is(err, store.ErrNotFound) {
 				return nil, fmt.Errorf("commit %q not found", commitID)
 			}

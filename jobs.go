@@ -122,6 +122,11 @@ func (d *daemon) saveJob(rec *jobRec) error {
 	if err := os.Rename(tmp, filepath.Join(dir, "job.json")); err != nil {
 		return err
 	}
+	// mirror the record's activity into the in-memory index before any
+	// waiter runs: a queue/running record claims its pipeline+input-set
+	// key, a terminal record releases it. Every state write funnels here,
+	// so the trigger's duplicate guard never rescans job history.
+	d.observeActiveJob(rec)
 	// every job-record change can advance a flush (a new job, a datum
 	// state, a terminal transition): wake the blocking waits
 	d.stateChanged.signal()
@@ -354,6 +359,10 @@ func (d *daemon) jobProgress(rec *jobRec, workers []client.WorkerStatus) *client
 // lost that way has no pending work left and returns to standby, to be
 // re-triggered by fresh input.
 func (d *daemon) markStaleJobsFailed() {
+	// rebuild the active-job index from the durable records first: the
+	// index is the trigger path's only view of in-flight work, and the
+	// terminal transitions below then remove each stale job from it
+	d.rebuildActiveJobIndex()
 	for _, j := range d.mustListJobs() {
 		if j.State == stateRunning || j.State == stateQueued {
 			// Preserve the evidence the job already produced: a job that
@@ -735,35 +744,174 @@ func inputConsumesRepo(in *client.Input, repo string) bool {
 // observe the record the first trigger just saved.
 var triggerMu sync.Mutex
 
+// activeJobKey identifies an active job by its pipeline and its exact
+// input set (order- and duplicate-insensitive).
+type activeJobKey string
+
+// makeActiveJobKey canonicalizes a pipeline's input set: empty ids are
+// absent sides, order carries no meaning, and a revision repeated on two
+// sides is one input. The NUL separator cannot occur in an id.
+func makeActiveJobKey(pipeline string, inputCommits []string) activeJobKey {
+	seen := make(map[string]struct{}, len(inputCommits))
+	ids := make([]string, 0, len(inputCommits))
+	for _, id := range inputCommits {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return activeJobKey(pipeline + "\x00" + strings.Join(ids, "\x00"))
+}
+
+// activeJobIndex is the in-memory authority for duplicate suppression:
+// every queued/running job, keyed by pipeline + exact input set. It is
+// maintained by saveJob and rebuilt from durable records at startup, so
+// the trigger decision never scans job history.
+type activeJobIndex struct {
+	mu sync.Mutex
+	// byKey maps a key to the ids of the active jobs holding it. Trigger
+	// jobs never share a key; a background job (spout/service) with no
+	// input revisions may legitimately coexist with another, so the value
+	// is a set and a job's terminal transition removes only its own id.
+	byKey map[activeJobKey]map[string]struct{}
+	// byJob maps a job id to its current key, so a state transition or an
+	// input-set correction (execute.go's late-head trim) moves the job in
+	// one step instead of leaking its previous key.
+	byJob map[string]activeJobKey
+}
+
+// activeIndexes holds one index per daemon, keyed by the daemon pointer so
+// a restarted daemon (or a test daemon) starts from its own durable
+// records and never observes a sibling's in-flight work. Keeping the
+// registry here means the trigger path needs no daemon-struct setup.
+var activeIndexes sync.Map
+
+func (d *daemon) activeJobs() *activeJobIndex {
+	if v, ok := activeIndexes.Load(d); ok {
+		return v.(*activeJobIndex)
+	}
+	idx := &activeJobIndex{
+		byKey: map[activeJobKey]map[string]struct{}{},
+		byJob: map[string]activeJobKey{},
+	}
+	v, _ := activeIndexes.LoadOrStore(d, idx)
+	return v.(*activeJobIndex)
+}
+
+// observeActiveJob mirrors a saved record into the index: queued/running
+// claims the record's current key (dropping any previous key when an
+// input set changed), terminal releases it.
+func (d *daemon) observeActiveJob(rec *jobRec) {
+	active := rec.State == stateRunning || rec.State == stateQueued
+	d.activeJobs().observe(rec.ID, rec.Pipeline, rec.InputCommits, active)
+}
+
+func (idx *activeJobIndex) observe(id, pipeline string, inputs []string, active bool) {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	if !active {
+		idx.removeLocked(id)
+		return
+	}
+	key := makeActiveJobKey(pipeline, inputs)
+	if prev, ok := idx.byJob[id]; ok {
+		if prev == key {
+			return
+		}
+		idx.removeLocked(id)
+	}
+	idx.byJob[id] = key
+	ids := idx.byKey[key]
+	if ids == nil {
+		ids = map[string]struct{}{}
+		idx.byKey[key] = ids
+	}
+	ids[id] = struct{}{}
+}
+
+func (idx *activeJobIndex) removeLocked(id string) {
+	key, ok := idx.byJob[id]
+	if !ok {
+		return
+	}
+	delete(idx.byJob, id)
+	ids := idx.byKey[key]
+	delete(ids, id)
+	if len(ids) == 0 {
+		delete(idx.byKey, key)
+	}
+}
+
+// remove releases a job id explicitly (record deleted without a terminal
+// write, e.g. a queued job whose directory is removed before it settles).
+func (idx *activeJobIndex) remove(id string) {
+	idx.mu.Lock()
+	idx.removeLocked(id)
+	idx.mu.Unlock()
+}
+
+// clear drops every entry (the whole job set was reset).
+func (idx *activeJobIndex) clear() {
+	idx.mu.Lock()
+	idx.byKey = map[activeJobKey]map[string]struct{}{}
+	idx.byJob = map[string]activeJobKey{}
+	idx.mu.Unlock()
+}
+
+func (idx *activeJobIndex) contains(pipeline string, inputs []string) bool {
+	key := makeActiveJobKey(pipeline, inputs)
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	return len(idx.byKey[key]) > 0
+}
+
+// rebuild replaces the index with the durable records' active jobs.
+func (idx *activeJobIndex) rebuild(jobs []client.Job) {
+	byKey := map[activeJobKey]map[string]struct{}{}
+	byJob := map[string]activeJobKey{}
+	for _, j := range jobs {
+		if j.State != stateRunning && j.State != stateQueued {
+			continue
+		}
+		key := makeActiveJobKey(j.Pipeline, j.InputCommits)
+		byJob[j.ID] = key
+		ids := byKey[key]
+		if ids == nil {
+			ids = map[string]struct{}{}
+			byKey[key] = ids
+		}
+		ids[j.ID] = struct{}{}
+	}
+	idx.mu.Lock()
+	idx.byKey = byKey
+	idx.byJob = byJob
+	idx.mu.Unlock()
+}
+
+// rebuildActiveJobIndex reconstructs the active-job index from the
+// durable job records (startup, before the trigger path accepts work).
+func (d *daemon) rebuildActiveJobIndex() {
+	d.activeJobs().rebuild(d.mustListJobs())
+}
+
 // hasRunningJobWithInputs reports whether the pipeline already has a
 // non-terminal job consuming exactly this input set — the guard against
-// duplicate pairing jobs when two input sides' commits land together.
+// duplicate pairing jobs when two input sides' commits land together. It
+// consults the in-memory active-job index only; historical job records
+// are never scanned on the trigger path.
 func (d *daemon) hasRunningJobWithInputs(pipeline string, heads []client.Commit) bool {
-	set := map[string]bool{}
+	ids := make([]string, 0, len(heads))
 	for _, h := range heads {
 		if h.ID != "" {
-			set[h.ID] = true
+			ids = append(ids, h.ID)
 		}
 	}
-	for _, j := range d.mustListJobs() {
-		if j.Pipeline != pipeline || (j.State != stateRunning && j.State != stateQueued) {
-			continue
-		}
-		if len(j.InputCommits) != len(set) {
-			continue
-		}
-		all := true
-		for _, ic := range j.InputCommits {
-			if !set[ic] {
-				all = false
-				break
-			}
-		}
-		if all {
-			return true
-		}
-	}
-	return false
+	return d.activeJobs().contains(pipeline, ids)
 }
 
 // hasJobWithExactInputs reports whether the pipeline already has any job —
@@ -1366,7 +1514,13 @@ func (d *daemon) deleteJob(id string) error {
 		return err
 	}
 	os.Remove(d.logPath(id))
-	return os.RemoveAll(d.jobDir(id))
+	err := os.RemoveAll(d.jobDir(id))
+	// a job deleted while still queued never writes a terminal record (its
+	// settle path refuses to resurrect a removed record), so release its
+	// active key here: an explicitly deleted job must never suppress a
+	// later wave.
+	d.activeJobs().remove(id)
+	return err
 }
 
 // checkMetadata verifies the control-plane metadata parses, tolerating
@@ -1437,6 +1591,9 @@ func (d *daemon) reset() error {
 	if err := os.MkdirAll(filepath.Join(d.state, "repos"), 0o755); err != nil {
 		return err
 	}
+	// every job record is gone; a queued job cancelled above may have lost
+	// the race to write its terminal record before the wipe
+	d.activeJobs().clear()
 	// the spec repository is internal and recreated empty
 	return d.store.CreateRepo("spec")
 }

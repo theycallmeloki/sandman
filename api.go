@@ -236,6 +236,16 @@ func readBody(r io.Reader, maxBody int64) ([]byte, error) {
 func hErr(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := h(w, r); err != nil {
+			// A commit finish refused because the branch head moved is a
+			// conflict, not a bad request: the caller can still close the
+			// commit after retargeting it. Carry the identities in a
+			// stable body so every consumer can act without parsing the
+			// message text.
+			var stale *store.StaleHeadError
+			if errors.As(err, &stale) {
+				writeStaleHeadErr(w, stale)
+				return
+			}
 			code := http.StatusBadRequest
 			switch {
 			case errors.Is(err, errNotFound) || errors.Is(err, store.ErrNotFound):
@@ -246,6 +256,32 @@ func hErr(h handler) http.HandlerFunc {
 			writeErr(w, code, err.Error())
 		}
 	}
+}
+
+// staleHeadBody is the stable 409 payload of a commit-finish conflict: the
+// branch moved between the commit's start and its finish. Expected is the
+// head the commit was opened on and Actual is the head now; the commit
+// remains open until the caller retargets and finishes it again.
+type staleHeadBody struct {
+	Error    string `json:"error"`
+	Code     string `json:"code"`
+	Repo     string `json:"repo"`
+	Branch   string `json:"branch"`
+	Expected string `json:"expected"`
+	Actual   string `json:"actual"`
+}
+
+func writeStaleHeadErr(w http.ResponseWriter, stale *store.StaleHeadError) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusConflict)
+	json.NewEncoder(w).Encode(staleHeadBody{
+		Error:    stale.Error(),
+		Code:     "stale_head",
+		Repo:     stale.Repo,
+		Branch:   stale.Branch,
+		Expected: stale.Expected,
+		Actual:   stale.Actual,
+	})
 }
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
