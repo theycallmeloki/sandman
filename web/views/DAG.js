@@ -5,6 +5,7 @@
 // to the right.
 import { api, inputSummary, shortID } from "../shared.js";
 import { downloadDAGPNG } from "../dag-export.js";
+import { EvaAlert, EvaButton, EvaCard, EvaSection, EvaStatus } from "../eva/index.js";
 
 const COL = 264;
 const ROW = 100;
@@ -82,6 +83,7 @@ function layeredLayout(graph) {
 
 export default {
   name: "DAG",
+  components: { EvaAlert, EvaButton, EvaCard, EvaSection, EvaStatus },
   data: () => ({
     graph: { nodes: [], edges: [], orphans: [] },
     selected: "",
@@ -166,10 +168,12 @@ export default {
     selectedNode() { return this.graph.nodes.find((n) => n.id === this.selected) || null; },
   },
   template: `
-    <div v-if="err" class="error">{{ err }}</div>
-    <section>
-      <h2>Fabric DAG <span class="muted dag-count">{{ graph.nodes.length }} nodes · {{ graph.edges.length }} edges</span>
-        <button type="button" class="dag-export" @click="exportPNG">Download PNG</button></h2>
+    <EvaAlert v-if="err" tone="critical" title="fabric dag">{{ err }}</EvaAlert>
+    <EvaSection eyebrow="fabric" title="Fabric DAG">
+      <template #actions>
+        <span class="muted dag-count">{{ graph.nodes.length }} nodes · {{ graph.edges.length }} edges</span>
+        <EvaButton size="sm" @click="exportPNG">Download PNG</EvaButton>
+      </template>
       <div class="dag-wrap">
         <div class="dag-canvas" :style="{ width: layout.width + 'px', height: layout.height + 'px' }">
           <svg class="dag-edges" :width="layout.width" :height="layout.height">
@@ -183,7 +187,7 @@ export default {
             <span class="dn-name">{{ n.name }}</span>
             <template v-if="n.kind === 'pipeline'">
               <span class="dn-meta">
-                <span :class="'chip ' + (n.state || '')">{{ n.state || "unknown" }}</span>
+                <EvaStatus :state="n.state || 'unknown'" :live="false" />
                 <span class="muted">v{{ n.version || "?" }} · {{ n.outputBranch || "master" }}</span>
               </span>
               <span class="dn-meta" v-if="n.cron">cron {{ n.cron }}</span>
@@ -203,14 +207,15 @@ export default {
         solid edges are repo → pipeline inputs; dashed edges are pipeline → output repos (named after the pipeline).
         click a node to inspect it.
       </p>
-    </section>
+    </EvaSection>
 
-    <section v-if="selectedNode">
-      <h2>{{ selectedNode.name }}
-        <span v-if="selectedNode.kind === 'pipeline'" :class="'chip ' + (selectedNode.state || '')">{{ selectedNode.state || "unknown" }}</span>
-        <span v-else class="chip">repo</span>
-      </h2>
-      <div class="card">
+    <EvaSection v-if="selectedNode" eyebrow="selection">
+      <template #title>
+        {{ selectedNode.name }}
+        <EvaStatus v-if="selectedNode.kind === 'pipeline'" :state="selectedNode.state || 'unknown'" :live="false" />
+        <EvaStatus v-else tone="muted" label="repo" :live="false" />
+      </template>
+      <EvaCard dense>
         <div class="keyvals" v-if="selectedNode.kind === 'pipeline'">
           <span class="k">version</span><span>{{ selectedNode.version || "—" }}</span>
           <span class="k">output branch</span><span>{{ selectedNode.outputBranch || "master" }}</span>
@@ -219,7 +224,7 @@ export default {
           <span class="k">last job</span>
             <span v-if="selectedNode.lastJob">
               <a :href="jobLink(selectedNode)">{{ shortID(selectedNode.lastJob.id) }}</a>
-              <span :class="'chip ' + selectedNode.lastJob.state">{{ selectedNode.lastJob.state }}</span>
+              <EvaStatus :state="selectedNode.lastJob.state" :live="false" />
               <span class="muted">{{ selectedNode.lastJob.time }}</span>
             </span>
             <span v-else class="muted">—</span>
@@ -230,7 +235,7 @@ export default {
             <span class="k">description</span><span class="muted">{{ spec.description || "—" }}</span>
           </template>
           <template v-if="specErr">
-            <span class="k">spec</span><span class="error">{{ specErr }}</span>
+            <span class="k">spec</span><EvaAlert tone="warning">{{ specErr }}</EvaAlert>
           </template>
         </div>
         <div class="keyvals" v-else>
@@ -238,7 +243,7 @@ export default {
           <span class="k">branches</span><span>{{ branchLine(selectedNode.branches) }}</span>
           <span class="k">orphan</span><span>{{ selectedNode.orphan ? "yes" : "no" }}</span>
         </div>
-      </div>
-    </section>
+      </EvaCard>
+    </EvaSection>
   `,
 };
