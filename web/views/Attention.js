@@ -8,14 +8,24 @@
 // ordered, so the failed datums of the newest failing jobs are pulled
 // per job, capped — failures are rare in practice, so the request
 // volume stays flat when nothing is wrong.
-import { api, jobHref, shortID, relTime, hostStale, stateClass } from "../shared.js";
+import { api, jobHref, shortID, relTime, hostStale } from "../shared.js";
+import { EvaAlert, EvaCard, EvaSection, EvaStat, EvaStatus, EvaTable } from "../eva/index.js";
 
 const DATUM_JOBS_CAP = 3;
 const DATUM_LIMIT = 25;
+const JOB_COLUMNS = [
+  { label: "job", key: "id" },
+  { label: "pipeline", key: "pipeline" },
+  { label: "state", key: "state" },
+  { label: "outcome", key: "outcome" },
+  { label: "started", key: "started" },
+  { label: "reason", key: "reason" },
+];
 
 export default {
   name: "Attention",
-  data: () => ({ pipelines: [], jobs: [], hosts: [], datumJobs: {}, err: "" }),
+  components: { EvaAlert, EvaCard, EvaSection, EvaStat, EvaStatus, EvaTable },
+  data: () => ({ pipelines: [], jobs: [], hosts: [], datumJobs: {}, err: "", jobColumns: JOB_COLUMNS }),
   mounted() {
     this.load();
     this.tick = setInterval(this.load, 5000);
@@ -91,52 +101,50 @@ export default {
     },
   },
   template: `
-    <div v-if="err" class="error">{{ err }}</div>
-    <div v-if="allClear" class="allclear">
-      <span class="big">ALL CLEAR</span>
-      <span class="muted">{{ pipelines.length }} pipelines · no failed jobs · no failed datums · {{ hosts.length }} hosts heartbeating</span>
-    </div>
+    <EvaAlert v-if="err" tone="critical" title="API error">{{ err }}</EvaAlert>
+    <EvaAlert v-if="allClear" tone="success" title="All clear">
+      <div class="pulse">
+        <EvaStat label="pipelines" :value="pipelines.length" tone="mint" />
+        <EvaStat label="failed jobs" :value="0" tone="mint" />
+        <EvaStat label="failed datums" :value="0" tone="mint" />
+        <EvaStat label="hosts heartbeating" :value="hosts.length" tone="mint" />
+      </div>
+    </EvaAlert>
     <template v-else>
-      <section v-if="problemPipelines.length">
-        <h2>Pipelines</h2>
-        <div class="card" v-for="p in problemPipelines" :key="p.name" :class="{ trouble: true }">
-          <a :href="'#/pipelines/' + encodeURIComponent(p.name)"><b>{{ p.name }}</b></a>
-          <span :class="'chip ' + p.state">{{ p.state }}</span>
-          <p class="reason" style="margin:6px 0 0">{{ p.reason || "no reason recorded" }}</p>
-          <p v-if="counts(p.jobCounts).length" style="margin:6px 0 0">
-            <span v-for="c in counts(p.jobCounts)" :key="c[0]" :class="'chip ' + c[0]">{{ c[1] }} {{ c[0] }}</span>
-          </p>
+      <EvaSection v-if="problemPipelines.length" title="Pipelines">
+        <div style="display:grid;gap:10px">
+          <EvaCard v-for="p in problemPipelines" :key="p.name" tone="alert" dense>
+            <div>
+              <a :href="'#/pipelines/' + encodeURIComponent(p.name)"><b>{{ p.name }}</b></a>
+              <EvaStatus :state="p.state" style="margin-left:8px" />
+            </div>
+            <p class="reason" style="margin:6px 0 0">{{ p.reason || "no reason recorded" }}</p>
+            <p v-if="counts(p.jobCounts).length" style="margin:6px 0 0">
+              <EvaStatus v-for="c in counts(p.jobCounts)" :key="c[0]" :state="c[0]" :label="c[1] + ' ' + c[0]" :live="false" style="margin-right:6px" />
+            </p>
+          </EvaCard>
         </div>
-      </section>
-      <section v-if="problemJobs.length">
-        <h2>Failed jobs</h2>
-        <table>
-          <thead>
-            <tr><th>job</th><th>pipeline</th><th>state</th><th>outcome</th><th>started</th><th>reason</th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="j in problemJobs" :key="j.id" class="rowfail">
-              <td><a :href="jobHref(j)">{{ shortID(j.id) }}</a></td>
-              <td>{{ j.pipeline }}</td>
-              <td><span :class="'chip ' + j.state">{{ j.state }}</span></td>
-              <td class="muted">{{ j.processed }} / {{ j.recovered }} / {{ j.failed }} / {{ j.skipped }}</td>
-              <td class="muted">{{ relTime(j.started) }}</td>
-              <td :title="j.reason">{{ j.reason || "" }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
-      <section v-if="problemJobs.length && !failedDatumGroups.length">
-        <h2>Failed datums</h2>
+      </EvaSection>
+      <EvaSection v-if="problemJobs.length" title="Failed jobs">
+        <EvaTable :columns="jobColumns" :rows="problemJobs" row-key="id" row-class="rowfail">
+          <template #cell-id="{ row }"><a :href="jobHref(row)">{{ shortID(row.id) }}</a></template>
+          <template #cell-state="{ row }"><EvaStatus :state="row.state" /></template>
+          <template #cell-outcome="{ row }"><span class="muted">{{ row.processed }} / {{ row.recovered }} / {{ row.failed }} / {{ row.skipped }}</span></template>
+          <template #cell-started="{ row }"><span class="muted">{{ relTime(row.started) }}</span></template>
+          <template #cell-reason="{ row }"><span :title="row.reason">{{ row.reason || "" }}</span></template>
+        </EvaTable>
+      </EvaSection>
+      <EvaSection v-if="problemJobs.length && !failedDatumGroups.length" title="Failed datums">
         <p class="muted">per-datum statistics are not enabled for the failing pipelines — set <code>enableStats</code> on the spec to inspect individual datums</p>
-      </section>
-      <section v-if="staleHosts.length">
-        <h2>Hosts</h2>
-        <div class="card" v-for="h in staleHosts" :key="h.name" :class="{ trouble: true }">
-          <b>{{ h.name }}</b> <span class="muted">{{ h.addr }}</span>
-          <p class="reason" style="margin:6px 0 0">no heartbeat since {{ relTime(h.seen) }} — worker may be down</p>
+      </EvaSection>
+      <EvaSection v-if="staleHosts.length" title="Hosts">
+        <div style="display:grid;gap:10px">
+          <EvaCard v-for="h in staleHosts" :key="h.name" tone="alert" dense>
+            <div><b>{{ h.name }}</b> <span class="muted">{{ h.addr }}</span></div>
+            <p class="reason" style="margin:6px 0 0">no heartbeat since {{ relTime(h.seen) }} — worker may be down</p>
+          </EvaCard>
         </div>
-      </section>
+      </EvaSection>
     </template>
   `,
 };

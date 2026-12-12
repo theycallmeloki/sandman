@@ -1,10 +1,28 @@
 // Pipeline: spec summary + job history with state filtering.
 import { api } from "../shared.js";
+import {
+  EvaAlert, EvaButton, EvaCard, EvaProgress, EvaSection, EvaStatus, EvaTable,
+} from "../eva/index.js";
 
 export default {
   name: "Pipeline",
+  components: { EvaAlert, EvaButton, EvaCard, EvaProgress, EvaSection, EvaStatus, EvaTable },
   props: { name: { type: String, required: true } },
-  data: () => ({ p: null, jobs: [], progs: {}, filter: "", allVersions: false, err: "" }),
+  data: () => ({
+    p: null, jobs: [], progs: {}, filter: "", allVersions: false, err: "",
+    jobCols: [
+      { label: "job", key: "id" },
+      { label: "state", key: "state" },
+      { label: "progress", key: "progress" },
+      { label: "started", key: "started" },
+      { label: "duration", key: "duration" },
+      { label: "proc", key: "processed" },
+      { label: "rec", key: "recovered" },
+      { label: "fail", key: "failed" },
+      { label: "skip", key: "skipped" },
+      { label: "reason", key: "reason" },
+    ],
+  }),
   mounted() {
     this.load();
     this.tick = setInterval(() => { if (this.live) this.load(); }, 5000);
@@ -33,7 +51,6 @@ export default {
       } catch (e) { this.err = String(e.message || e); }
     },
     progOf(j) { const x = this.progs[j.id]; return x && x.progress; },
-    barPct(p) { return p && p.total ? Math.round(p.done / p.total * 100) : 0; },
     setFilter(s) { this.filter = this.filter === s ? "" : s; this.load(); },
     toggleVersions() { this.allVersions = !this.allVersions; this.load(); },
     counts(jc) {
@@ -55,13 +72,14 @@ export default {
   },
   template: `
     <div class="breadcrumb"><a href="#/flow">flow</a> / {{ name }}</div>
-    <div v-if="err" class="error">{{ err }}</div>
+    <EvaAlert v-if="err" tone="critical" title="pipeline">{{ err }}</EvaAlert>
     <template v-if="p">
-      <section>
-        <h2>{{ p.name }} <span :class="'chip ' + stateOf()">{{ stateOf() }}</span>
+      <EvaSection>
+        <template #title>
+          {{ p.name }} <EvaStatus :state="stateOf()" />
           <span v-if="p.reason" class="muted" style="text-transform:none;letter-spacing:0">— {{ p.reason }}</span>
-        </h2>
-        <div class="card" :class="{ running: stateOf() === 'running' }">
+        </template>
+        <EvaCard :tone="stateOf() === 'running' ? 'amber' : 'default'">
           <div class="keyvals">
             <span class="k">input</span><span>{{ inputSummary(p.input) }}</span>
             <span class="k">image</span><span>{{ p.transform && p.transform.image || "—" }}</span>
@@ -70,52 +88,41 @@ export default {
             <span class="k">parallelism</span><span>{{ p.parallelism ? (p.parallelism.constant !== undefined ? p.parallelism.constant : JSON.stringify(p.parallelism)) : "—" }}</span>
             <span class="k">options</span>
               <span>
-                <span v-if="p.reprocess" class="chip success">reprocess</span>
-                <span v-if="p.service" class="chip queued">service</span>
-                <span v-if="p.spout" class="chip queued">spout</span>
-                <span v-if="p.enableStats" class="chip queued">stats</span>
-                <span v-if="p.standby" class="chip queued">standby</span>
-                <span v-if="p.autoscaling" class="chip queued">autoscale</span>
+                <EvaStatus v-if="p.reprocess" state="success" label="reprocess" />
+                <EvaStatus v-if="p.service" state="queued" label="service" />
+                <EvaStatus v-if="p.spout" state="queued" label="spout" />
+                <EvaStatus v-if="p.enableStats" state="queued" label="stats" />
+                <EvaStatus v-if="p.standby" state="standby" label="standby" />
+                <EvaStatus v-if="p.autoscaling" state="queued" label="autoscale" />
                 <span v-if="!p.reprocess && !p.service && !p.spout" class="muted">—</span>
               </span>
             <span class="k">jobs</span>
-              <span><span v-for="c in counts(p.jobCounts)" :key="c[0]" :class="'chip ' + c[0]">{{ c[1] }} {{ c[0] }}</span></span>
+              <span><EvaStatus v-for="c in counts(p.jobCounts)" :key="c[0]" :state="c[0]" :label="c[1] + ' ' + c[0]" /></span>
           </div>
-        </div>
-      </section>
-      <section>
-        <h2>Jobs
-          <button class="filter" :class="{active: !filter}" @click="setFilter('')">all</button>
-          <button v-for="s in states" :key="s" class="filter" :class="{active: filter === s}" @click="setFilter(s)">{{ s }}</button>
+        </EvaCard>
+      </EvaSection>
+      <EvaSection title="Jobs">
+        <template #actions>
+          <EvaButton size="sm" :tone="!filter ? 'amber' : 'default'" @click="setFilter('')">all</EvaButton>
+          <EvaButton v-for="s in states" :key="s" size="sm" :tone="filter === s ? 'amber' : 'default'" @click="setFilter(s)">{{ s }}</EvaButton>
           <label class="toggle"><input type="checkbox" :checked="allVersions" @change="toggleVersions"> all versions</label>
-        </h2>
-        <table>
-          <thead>
-            <tr><th>job</th><th>state</th><th>progress</th><th>started</th><th>duration</th><th>proc</th><th>rec</th><th>fail</th><th>skip</th><th>reason</th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="j in jobs" :key="j.id">
-              <td><a :href="jobHref(j)">{{ shortID(j.id) }}</a></td>
-              <td><span :class="'chip ' + j.state">{{ j.state }}</span></td>
-              <td>
-                <span v-if="progOf(j) && progOf(j).total > 0" :title="progOf(j).done + '/' + progOf(j).total + ' done'">
-                  <span class="minibar"><span class="fill ok" :style="{ width: barPct(progOf(j)) + '%' }"></span></span>
-                  {{ progOf(j).done }}/{{ progOf(j).total }}
-                </span>
-                <span v-else class="muted">—</span>
-              </td>
-              <td class="muted"><span :title="fmtTime(j.started)" style="cursor:help">{{ relTime(j.started) }}</span></td>
-              <td class="muted">{{ dur(j.started, j.finished) }}</td>
-              <td>{{ j.processed }}</td>
-              <td>{{ j.recovered }}</td>
-              <td>{{ j.failed }}</td>
-              <td>{{ j.skipped }}</td>
-              <td class="muted" :title="j.reason">{{ j.reason || "" }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-if="!jobs.length" class="muted">no jobs</p>
-      </section>
+        </template>
+        <EvaTable :columns="jobCols" :rows="jobs" empty="no jobs">
+          <template #cell-id="{ row }"><a :href="jobHref(row)">{{ shortID(row.id) }}</a></template>
+          <template #cell-state="{ row }"><EvaStatus :state="row.state" /></template>
+          <template #cell-progress="{ row }">
+            <div v-if="progOf(row) && progOf(row).total > 0" :title="progOf(row).done + '/' + progOf(row).total + ' done'"
+                 style="display:flex;align-items:center;gap:8px;min-width:130px">
+              <EvaProgress size="sm" :value="progOf(row).done" :max="progOf(row).total" style="flex:1" />
+              <span>{{ progOf(row).done }}/{{ progOf(row).total }}</span>
+            </div>
+            <span v-else class="muted">—</span>
+          </template>
+          <template #cell-started="{ row }"><span class="muted" :title="fmtTime(row.started)" style="cursor:help">{{ relTime(row.started) }}</span></template>
+          <template #cell-duration="{ row }"><span class="muted">{{ dur(row.started, row.finished) }}</span></template>
+          <template #cell-reason="{ row }"><span class="muted" :title="row.reason">{{ row.reason || "" }}</span></template>
+        </EvaTable>
+      </EvaSection>
     </template>
     <p v-else class="muted">loading…</p>
   `,

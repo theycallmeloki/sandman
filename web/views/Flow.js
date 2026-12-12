@@ -7,15 +7,45 @@
 // pipeline system reasons in terms of data moving through stages, not
 // in terms of an inventory of pipelines and jobs.
 import { api, chainLayout, inputRepos, jobPulse, jobHref, shortID, relTime, dur } from "../shared.js";
+import {
+  EvaAlert,
+  EvaCard,
+  EvaMeter,
+  EvaProgress,
+  EvaSection,
+  EvaStat,
+  EvaStatus,
+  EvaTable,
+} from "../eva/index.js";
 
 // inspected live jobs: the progress snapshot rides inspect only, so the
 // running/queued jobs are re-inspected each refresh, capped to bound
 // the request rate
 const LIVE_CAP = 8;
 
+const JOB_COLUMNS = [
+  { label: "job", key: "job" },
+  { label: "pipeline", key: "pipeline" },
+  { label: "state", key: "state" },
+  { label: "outcome", key: "outcome" },
+  { label: "started", key: "started" },
+  { label: "duration", key: "duration" },
+  { label: "reason", key: "reason" },
+];
+
 export default {
   name: "Flow",
-  data: () => ({ pipelines: [], jobs: [], progs: {}, err: "" }),
+  components: {
+    EvaAlert,
+    EvaCard,
+    EvaMeter,
+    EvaProgress,
+    EvaSection,
+    EvaStat,
+    EvaStatus,
+    EvaTable,
+  },
+  data: () => ({ pipelines: [], jobs: [], progs: {}, err: "", jobColumns: JOB_COLUMNS }),
   mounted() {
     this.load();
     this.tick = setInterval(this.load, 5000);
@@ -93,6 +123,17 @@ export default {
       }
       return Object.entries(acc).sort((a, b) => b[1] - a[1]).slice(0, 3);
     },
+    // EVA card tone for a pipeline node: failure dominates, then a live
+    // job (flow), otherwise the neutral surface.
+    nodeTone(p) {
+      const state = this.stateOf(p);
+      if (state === "failure" || state === "crashed") return "alert";
+      if (this.nodeLive(p)) return "amber";
+      return "default";
+    },
+    jobRowClass(j) {
+      return j.state === "failure" || j.state === "killed" ? "rowfail" : null;
+    },
   },
   computed: {
     layout() { return chainLayout(this.pipelines); },
@@ -124,32 +165,24 @@ export default {
     },
   },
   template: `
-    <div v-if="err" class="error">{{ err }}</div>
+    <EvaAlert v-if="err" tone="critical" title="flow feed">{{ err }}</EvaAlert>
+
     <section class="pulse">
-      <div class="stat">
-        <span :key="pulse.jp.running" class="num running tick">{{ pulse.jp.running }}</span>
-        <span class="lbl">jobs running</span>
-      </div>
-      <div class="stat">
-        <span :key="pulse.jp.queued" class="num queued tick">{{ pulse.jp.queued }}</span>
-        <span class="lbl">jobs queued</span>
-      </div>
-      <div class="stat">
-        <span :key="pulse.queuedDatums" class="num queued tick">{{ pulse.queuedDatums }}</span>
-        <span class="lbl">datums in flight</span>
-      </div>
-      <div class="stat">
-        <span :key="pulse.failedDatums" class="num tick" :class="{ failure: pulse.failedDatums > 0 }">{{ pulse.failedDatums }}</span>
-        <span class="lbl">datums failed · 24h</span>
-      </div>
-      <div class="stat">
-        <span :key="trouble.length" class="num tick" :class="{ failure: trouble.length > 0 }">{{ trouble.length }}</span>
-        <span class="lbl">pipelines in trouble</span>
-      </div>
+      <EvaStat label="jobs running" :value="pulse.jp.running" tone="amber" />
+      <EvaStat label="jobs queued" :value="pulse.jp.queued" />
+      <EvaStat label="datums in flight" :value="pulse.queuedDatums" />
+      <EvaStat label="datums failed · 24h" :value="pulse.failedDatums"
+               :tone="pulse.failedDatums > 0 ? 'alert' : 'default'" />
+      <EvaStat label="pipelines in trouble" :value="trouble.length"
+               :tone="trouble.length > 0 ? 'alert' : 'default'" />
     </section>
 
-    <section>
-      <h2>Flow</h2>
+    <EvaSection eyebrow="pipeline fabric" title="Flow">
+      <template #actions>
+        <EvaMeter v-if="pipelines.length" label="operational"
+                  :value="pipelines.length - trouble.length" :max="pipelines.length"
+                  :tone="trouble.length ? 'alert' : 'mint'" size="sm" />
+      </template>
       <div class="chain" v-if="pipelines.length">
         <div class="chain-col" v-if="layout.sources.length">
           <div class="chain-col-head">sources</div>
@@ -158,11 +191,10 @@ export default {
         <template v-for="(col, i) in pipelineCols" :key="'col' + col.map((p) => p.name).join('+')">
           <div class="chain-arrow" :class="{ live: colLive(i + 1) }">▶</div>
           <div class="chain-col">
-            <div v-for="p in col" :key="p.name" class="chain-node"
-                 :class="{ running: nodeLive(p), trouble: stateOf(p) === 'failure' || stateOf(p) === 'crashed' }">
+            <EvaCard v-for="p in col" :key="p.name" dense :tone="nodeTone(p)">
               <div class="node-head">
                 <a :href="'#/pipelines/' + encodeURIComponent(p.name)"><b>{{ p.name }}</b></a>
-                <span :class="'chip ' + stateOf(p)">{{ stateOf(p) }}</span>
+                <EvaStatus :state="stateOf(p)" :live="false" />
               </div>
               <div class="node-in" v-if="nodeInputs(p).length">
                 <span class="in-lbl">from</span>
@@ -175,49 +207,48 @@ export default {
                 <span class="pill driver">{{ driverOf(p) }}</span>
               </div>
               <p v-if="p.description" class="muted node-desc">{{ p.description }}</p>
-              <div class="node-live" v-if="liveProg(p)">
-                <span class="minibar" :title="liveProg(p).done + '/' + liveProg(p).total + ' done, ' + liveProg(p).failed + ' failed'">
-                  <span class="fill ok" :style="{ width: barPct(liveProg(p)) + '%' }"></span>
-                </span>
+              <div class="node-live" v-if="liveProg(p)"
+                   :title="liveProg(p).done + '/' + liveProg(p).total + ' done, ' + liveProg(p).failed + ' failed'">
+                <EvaProgress size="sm" tone="mint" :value="barPct(liveProg(p))" />
                 <span class="muted">{{ liveProg(p).done }}/{{ liveProg(p).total }}</span>
               </div>
               <div class="node-counts" v-if="countsOf(p).length">
-                <span v-for="c in countsOf(p)" :key="c[0]" :class="'chip ' + c[0]">{{ c[1] }} {{ c[0] }}</span>
+                <EvaStatus v-for="c in countsOf(p)" :key="c[0]" :state="c[0]"
+                           :label="c[1] + ' ' + c[0]" :live="false" />
               </div>
               <p v-if="p.reason" class="reason">{{ p.reason }}</p>
-            </div>
+            </EvaCard>
           </div>
         </template>
       </div>
       <p v-if="!pipelines.length" class="muted">no pipelines yet — create one with the CLI</p>
       <p class="muted chain-note">chain edges follow the output repo of each pipeline; a pipeline downstream of another lists it under "from"</p>
-    </section>
+    </EvaSection>
 
-    <section>
-      <h2>Recent jobs</h2>
-      <table>
-        <thead>
-          <tr><th>job</th><th>pipeline</th><th>state</th><th>outcome</th><th>started</th><th>duration</th><th>reason</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="j in recentJobs" :key="j.id" :class="{ rowfail: j.state === 'failure' || j.state === 'killed' }">
-            <td><a :href="jobHref(j)">{{ shortID(j.id) }}</a></td>
-            <td>{{ j.pipeline }}</td>
-            <td><span :class="'chip ' + j.state">{{ j.state }}</span></td>
-            <td class="outcome">
-              <span v-if="j.processed" class="ok">{{ j.processed }} ✓</span>
-              <span v-if="j.recovered" class="rec">{{ j.recovered }} ↻</span>
-              <span v-if="j.failed" class="bad">{{ j.failed }} ✗</span>
-              <span v-if="j.skipped" class="muted">{{ j.skipped }} –</span>
-              <span v-if="!j.processed && !j.recovered && !j.failed && !j.skipped" class="muted">—</span>
-            </td>
-            <td class="muted"><span :title="j.started" style="cursor:help">{{ relTime(j.started) }}</span></td>
-            <td class="muted">{{ dur(j.started, j.finished) }}</td>
-            <td class="muted" :title="j.reason">{{ j.reason || "" }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-if="!jobs.length" class="muted">no jobs yet</p>
-    </section>
+    <EvaSection eyebrow="activity" title="Recent jobs">
+      <EvaTable :columns="jobColumns" :rows="recentJobs" row-key="id"
+                :row-class="jobRowClass" empty="no jobs yet">
+        <template #cell-job="{ row }">
+          <a :href="jobHref(row)">{{ shortID(row.id) }}</a>
+        </template>
+        <template #cell-state="{ row }"><EvaStatus :state="row.state" :live="false" /></template>
+        <template #cell-outcome="{ row }">
+          <div class="outcome">
+            <EvaStatus v-if="row.processed" state="success" :label="row.processed + ' ✓'" :live="false" />
+            <EvaStatus v-if="row.recovered" state="recovered" :label="row.recovered + ' ↻'" :live="false" />
+            <EvaStatus v-if="row.failed" state="failure" :label="row.failed + ' ✗'" :live="false" />
+            <EvaStatus v-if="row.skipped" state="skipped" :label="row.skipped + ' –'" :live="false" />
+            <span v-if="!row.processed && !row.recovered && !row.failed && !row.skipped" class="muted">—</span>
+          </div>
+        </template>
+        <template #cell-started="{ row }">
+          <span class="muted" :title="row.started" style="cursor:help">{{ relTime(row.started) }}</span>
+        </template>
+        <template #cell-duration="{ row }"><span class="muted">{{ dur(row.started, row.finished) }}</span></template>
+        <template #cell-reason="{ row }">
+          <span class="muted" :title="row.reason">{{ row.reason || "" }}</span>
+        </template>
+      </EvaTable>
+    </EvaSection>
   `,
 };

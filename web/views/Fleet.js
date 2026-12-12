@@ -1,10 +1,25 @@
 // Fleet: the infrastructure inventory — execution hosts (with heartbeat
 // freshness), service pipelines, and build/version info. Auto-refresh.
 import { api, relTime, hostStale } from "../shared.js";
+import { EvaAlert, EvaCard, EvaSection, EvaStatus, EvaTable } from "../eva/index.js";
+
+const HOST_COLUMNS = [
+  { label: "host", key: "host" },
+  { label: "addr", key: "addr" },
+  { label: "labels", key: "labels" },
+  { label: "gpus", key: "gpus" },
+  { label: "last heartbeat", key: "heartbeat" },
+];
+const SERVICE_COLUMNS = [
+  { label: "pipeline", key: "pipeline" },
+  { label: "port", key: "port" },
+  { label: "annotations", key: "annotations" },
+];
 
 export default {
   name: "Fleet",
-  data: () => ({ hosts: [], services: [], version: "", err: "" }),
+  components: { EvaAlert, EvaCard, EvaSection, EvaStatus, EvaTable },
+  data: () => ({ hosts: [], services: [], version: "", err: "", hostColumns: HOST_COLUMNS, serviceColumns: SERVICE_COLUMNS }),
   mounted() {
     this.load();
     this.tick = setInterval(this.load, 5000);
@@ -24,46 +39,43 @@ export default {
         this.err = "";
       } catch (e) { this.err = String(e.message || e); }
     },
+    hostRowClass(h) { return hostStale(h) ? "rowfail" : ""; },
   },
   template: `
-    <div v-if="err" class="error">{{ err }}</div>
-    <section>
-      <h2>Hosts</h2>
-      <table>
-        <thead>
-          <tr><th>host</th><th>addr</th><th>labels</th><th>gpus</th><th>last heartbeat</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="h in hosts" :key="h.name" :class="{ rowfail: hostStale(h) }">
-            <td><b>{{ h.name }}</b></td>
-            <td class="muted">{{ h.addr }}</td>
-            <td><span v-for="l in (h.labels || [])" :key="l" class="pill">{{ l }}</span><span v-if="!(h.labels || []).length" class="muted">—</span></td>
-            <td><span v-for="g in (h.gpus || [])" :key="g.index" class="pill" :class="{ failure: g.busy }">GPU{{ g.index }} {{ g.name }}<template v-if="g.memoryMiB"> · {{ g.memoryMiB }}MiB</template><template v-if="g.busy"> · busy</template></span><span v-if="!(h.gpus || []).length" class="muted">—</span></td>
-            <td class="muted">{{ relTime(h.seen) }}<span v-if="hostStale(h)" class="chip failure" style="margin-left:8px">no heartbeat</span></td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-if="!hosts.length" class="muted">no execution hosts registered — jobs run on the control plane itself</p>
-    </section>
-    <section>
-      <h2>Services</h2>
-      <table>
-        <thead>
-          <tr><th>pipeline</th><th>port</th><th>annotations</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="s in services" :key="s.pipeline">
-            <td><a :href="'#/pipelines/' + encodeURIComponent(s.pipeline)"><b>{{ s.pipeline }}</b></a></td>
-            <td class="muted">:{{ s.internalPort }} → :{{ s.externalPort }}</td>
-            <td class="muted">{{ s.annotations ? JSON.stringify(s.annotations) : "—" }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-if="!services.length" class="muted">no service pipelines</p>
-    </section>
-    <section v-if="version">
-      <h2>Build</h2>
-      <div class="card"><span class="muted">build</span> <b>{{ version }}</b> · read-only console — writes go through the CLI</div>
-    </section>
+    <EvaAlert v-if="err" tone="critical" title="API error">{{ err }}</EvaAlert>
+    <EvaSection title="Hosts">
+      <EvaTable
+        :columns="hostColumns"
+        :rows="hosts"
+        row-key="name"
+        :row-class="hostRowClass"
+        empty="no execution hosts registered — jobs run on the control plane itself"
+      >
+        <template #cell-host="{ row }"><b>{{ row.name }}</b></template>
+        <template #cell-addr="{ row }"><span class="muted">{{ row.addr }}</span></template>
+        <template #cell-labels="{ row }">
+          <span v-for="l in (row.labels || [])" :key="l" class="pill">{{ l }}</span>
+          <span v-if="!(row.labels || []).length" class="muted">—</span>
+        </template>
+        <template #cell-gpus="{ row }">
+          <span v-for="g in (row.gpus || [])" :key="g.index" class="pill" :class="{ failure: g.busy }">GPU{{ g.index }} {{ g.name }}<template v-if="g.memoryMiB"> · {{ g.memoryMiB }}MiB</template><template v-if="g.busy"> · busy</template></span>
+          <span v-if="!(row.gpus || []).length" class="muted">—</span>
+        </template>
+        <template #cell-heartbeat="{ row }">
+          <span class="muted">{{ relTime(row.seen) }}</span>
+          <EvaStatus v-if="hostStale(row)" state="failure" label="no heartbeat" style="margin-left:8px" />
+        </template>
+      </EvaTable>
+    </EvaSection>
+    <EvaSection title="Services">
+      <EvaTable :columns="serviceColumns" :rows="services" row-key="pipeline" empty="no service pipelines">
+        <template #cell-pipeline="{ row }"><a :href="'#/pipelines/' + encodeURIComponent(row.pipeline)"><b>{{ row.pipeline }}</b></a></template>
+        <template #cell-port="{ row }"><span class="muted">:{{ row.internalPort }} → :{{ row.externalPort }}</span></template>
+        <template #cell-annotations="{ row }"><span class="muted">{{ row.annotations ? JSON.stringify(row.annotations) : "—" }}</span></template>
+      </EvaTable>
+    </EvaSection>
+    <EvaSection v-if="version" title="Build">
+      <EvaCard dense><span class="muted">build</span> <b>{{ version }}</b> · read-only console — writes go through the CLI</EvaCard>
+    </EvaSection>
   `,
 };
