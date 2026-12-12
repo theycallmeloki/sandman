@@ -1,0 +1,163 @@
+/* EVA-UI visual port for the Vue dashboard.
+   Tokens/typography inspired by Evangelion UI (MIT, Soham Waychal):
+   https://www.ff.bio/ui/evangelion — adapted to sandman's existing markup.
+   No React, no build step: this file only re-themes the Vue views. */
+
+:root {
+  --bg: #060405;
+  --panel: rgba(11, 6, 7, 0.88);
+  --panel-solid: #0b0607;
+  --border: rgba(240, 135, 36, 0.5);
+  --border-dim: rgba(240, 135, 36, 0.24);
+  --text: #f4e8dc;
+  --muted: rgba(244, 232, 220, 0.62);
+  --accent: #f08724;
+  --accent-dim: #b45f16;
+  --success: #5ee39b;
+  --failure: #e31c18;
+  --queued: #4c96ff;
+  --recovered: #d5b465;
+  --killed: #b78cff;
+  --skipped: #7d7068;
+  --glow: rgba(240, 135, 36, 0.42);
+  --eva-mono: "Share Tech Mono", ui-monospace, monospace;
+  --eva-telop: "Barlow Condensed", sans-serif;
+  --eva-display: "League Gothic", sans-serif;
+  --eva-serif: "Newsreader", Georgia, serif;
+}
+
+body {
+  background:
+    radial-gradient(1100px 600px at 50% -10%, rgba(82, 30, 10, 0.35), transparent 60%),
+    linear-gradient(180deg, #060405 0%, #080506 100%);
+  color: var(--text);
+  font-family: var(--eva-mono);
+  letter-spacing: 0.01em;
+}
+
+/* fine control-room grid + CRT scanlines */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background-image:
+    linear-gradient(rgba(240,135,36,0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(240,135,36,0.045) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse at 50% 0%, #000 25%, transparent 85%);
+}
+body::after {
+  content: ""; position: fixed; inset: 0; z-index: 100; pointer-events: none; opacity: 0.22;
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,0.26) 0 1px, transparent 1px 3px);
+  mix-blend-mode: multiply;
+}
+
+::selection { background: rgba(240,135,36,0.3); color: #fff7ed; text-shadow: 0 0 8px var(--glow); }
+::-webkit-scrollbar-track { background: #070405; }
+::-webkit-scrollbar-thumb { background: rgba(240,135,36,0.35); border-color: #070405; }
+::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+a { color: var(--accent); text-shadow: 0 0 6px var(--glow); }
+a:hover { text-shadow: 0 0 12px var(--glow); }
+
+header.top {
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(180deg, rgba(8,5,6,0.96), rgba(8,5,6,0.78));
+  box-shadow: 0 1px 0 rgba(240,135,36,0.12), 0 12px 40px rgba(0,0,0,0.45);
+}
+header.top h1 a {
+  font-family: var(--eva-display);
+  font-size: 30px; letter-spacing: 0.14em; text-transform: uppercase;
+  text-shadow: 0 0 10px rgba(240,135,36,0.55), 0 0 32px rgba(240,135,36,0.25);
+}
+header.top .sub, header.top .clock { color: var(--accent-dim); }
+header.top .clock { font-family: var(--eva-mono); letter-spacing: 0.14em; }
+header.top .live { color: var(--accent-dim); letter-spacing: 0.18em; }
+header.top .live .dot { background: var(--accent); box-shadow: 0 0 8px var(--glow), 0 0 20px var(--glow); }
+
+nav.tabs a {
+  font-family: var(--eva-telop);
+  text-transform: uppercase; letter-spacing: 0.12em; font-size: 14px;
+  color: var(--muted);
+}
+nav.tabs a:hover { color: var(--text); text-shadow: 0 0 8px var(--glow); }
+nav.tabs a.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  text-shadow: 0 0 10px var(--glow);
+  box-shadow: inset 0 -2px 0 var(--accent), 0 0 18px rgba(240,135,36,0.18);
+}
+nav.tabs a.active::before { content: "▸ "; color: var(--accent); }
+
+main { position: relative; z-index: 3; }
+h2 {
+  font-family: var(--eva-telop);
+  text-transform: uppercase; letter-spacing: 0.16em; font-size: 15px;
+  color: var(--accent); text-shadow: 0 0 8px rgba(240,135,36,0.35);
+}
+h2::before { content: "// "; color: var(--muted); opacity: 0.8; }
+.error { color: var(--failure); text-shadow: 0 0 6px rgba(227,28,24,0.45); }
+.muted { color: var(--muted); }
+
+.card {
+  background: linear-gradient(180deg, rgba(18,9,10,0.92), rgba(9,5,6,0.94));
+  border: 1px solid var(--border-dim); border-radius: 0;
+  box-shadow: inset 0 1px 0 rgba(240,135,36,0.08), 0 14px 30px rgba(0,0,0,0.25);
+}
+.card::before, .card::after { border-color: var(--accent); opacity: 0.75; }
+.card:hover { border-color: var(--border); box-shadow: 0 0 22px rgba(240,135,36,0.12); }
+
+.chip {
+  border-radius: 0; font-family: var(--eva-mono); letter-spacing: 0.08em;
+  background: rgba(11,6,7,0.9);
+}
+.chip.success { background: rgba(94,227,155,0.08); color: var(--success); border-color: rgba(94,227,155,0.42); }
+.chip.failure, .chip.crashed { background: rgba(227,28,24,0.1); color: var(--failure); border-color: rgba(227,28,24,0.5); }
+.chip.running { background: rgba(240,135,36,0.12); color: var(--accent); border-color: var(--accent); }
+.chip.queued, .chip.paused, .chip.standby { background: rgba(76,150,255,0.08); color: var(--queued); border-color: rgba(76,150,255,0.4); }
+.chip.recovered { background: rgba(213,180,101,0.08); color: var(--recovered); border-color: rgba(213,180,101,0.4); }
+.chip.killed { background: rgba(183,140,255,0.08); color: var(--killed); border-color: rgba(183,140,255,0.4); }
+
+table { border-color: var(--border-dim); }
+th {
+  font-family: var(--eva-telop); text-transform: uppercase; letter-spacing: 0.12em;
+  color: var(--accent-dim); border-color: var(--border-dim);
+}
+td { border-color: rgba(240,135,36,0.12); }
+tr:hover td { background: rgba(240,135,36,0.045); }
+
+button, .pager button, button.filter, .filter {
+  border-radius: 0;
+  font-family: var(--eva-telop); text-transform: uppercase; letter-spacing: 0.1em;
+  border-color: var(--border-dim); color: var(--text); background: var(--panel-solid);
+}
+button:hover, .pager button:hover, button.filter:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 14px rgba(240,135,36,0.16); }
+button.filter.active { color: var(--accent); border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+
+input, select, textarea {
+  border-radius: 0; background: #0a0607; color: var(--text);
+  border: 1px solid var(--border-dim); font-family: var(--eva-mono);
+}
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 18px rgba(240,135,36,0.15); }
+
+.breadcrumb { letter-spacing: 0.06em; }
+.breadcrumb a { color: var(--accent); }
+.pill { border-radius: 0; border-color: var(--border-dim); color: var(--muted); font-family: var(--eva-mono); }
+.stat { border-left: 2px solid var(--accent); }
+.dag-node { border-radius: 0; border-color: var(--border-dim); background: var(--panel-solid); }
+.dag-node:hover { border-color: var(--accent); box-shadow: 0 0 18px rgba(240,135,36,0.12); }
+.dag-edge { stroke: rgba(240,135,36,0.45); }
+.dag-count { color: var(--muted); }
+.progressbar, .minibar { border-radius: 0; }
+.progressbar > *, .minibar > * { border-radius: 0; }
+
+footer.foot { border-top-color: var(--border-dim); color: var(--muted); }
+footer.foot .dot { background: var(--accent); box-shadow: 0 0 8px var(--glow); }
+
+/* EVA-like section rule and instrument tick */
+section > h2 { padding-bottom: 8px; border-bottom: 1px solid var(--border-dim); }
+.card > h2:first-child, .card > h3:first-child {
+  border-bottom: 1px solid var(--border-dim); padding-bottom: 6px; margin-bottom: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
