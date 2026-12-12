@@ -161,6 +161,17 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 			d.saveJob(rec)
 			d.finishOutput(pl, oc, "", true)
 			d.recordProvenance(oc.ID, rec.InputCommits)
+			if !rj.cancelled.Load() && !rec.Manual {
+				// the propagated failure's empty output is still a
+				// revision: trigger every downstream stage so the
+				// failure reaches the rest of the chain. A cancelled
+				// job's output is not a processing event, and neither
+				// is a manual run's — same exceptions as the executed
+				// failure path.
+				if fin, err := d.store.InspectCommit(oc.ID); err == nil {
+					d.triggerForCommit(fin)
+				}
+			}
 		}
 		return
 	}

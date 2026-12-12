@@ -196,6 +196,29 @@ type markerError struct {
 func (e *markerError) Error() string { return e.msg }
 func (e *markerError) Unwrap() error { return e.marker }
 
+// ErrStaleHead marks a FinishCommit refusal: the branch head moved since
+// the commit was opened, so closing it would orphan the commit that moved
+// the head. The commit stays open; the caller retargets it with Reparent
+// and retries.
+var ErrStaleHead = errors.New("stale branch head")
+
+// StaleHeadError reports a commit whose expected parent is no longer the
+// branch head. Expected is the commit's parent (the head it was opened on,
+// empty for a branch with no head); Actual is the branch head at finish.
+type StaleHeadError struct {
+	Repo     string
+	Branch   string
+	Expected string
+	Actual   string
+}
+
+func (e *StaleHeadError) Error() string {
+	return fmt.Sprintf("stale branch head in repo %q branch %q: expected head %q (the commit's parent), actual head %q — reparent the open commit to the current head and finish it again",
+		e.Repo, e.Branch, e.Expected, e.Actual)
+}
+
+func (e *StaleHeadError) Unwrap() error { return ErrStaleHead }
+
 // Now returns the current UTC time in the wire format every durable
 // record timestamp uses (RFC3339Nano).
 func Now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
@@ -568,6 +591,11 @@ func (s *Store) HeadCommit(repo, branch string) string {
 	return strings.TrimSpace(string(b))
 }
 
+// refTempPrefix names the transient file SetHead renames over a ref; a
+// branch listing skips it so an in-flight write is never reported as a
+// branch.
+const refTempPrefix = ".ref-tmp-"
+
 // setHead moves a branch ref, creating the refs dir and default marker on
 // the first commit.
 func (s *Store) SetHead(repo, branch, id string) error {
@@ -582,7 +610,27 @@ func (s *Store) SetHead(repo, branch, id string) error {
 	if err := CaseNameCollision("branch", refs, branch, ""); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(refs, branch), []byte(id+"\n"), 0o644); err != nil {
+	// the ref is replaced atomically: readers (HeadCommit, branch listing,
+	// workflow triggers) never observe a partially written head, and a
+	// crash mid-write leaves the old head intact rather than a truncated id.
+	f, err := os.CreateTemp(refs, refTempPrefix+"*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp) // no-op after a successful rename
+	if _, err := f.WriteString(id + "\n"); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Chmod(0o644); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(refs, branch)); err != nil {
 		return err
 	}
 	if _, err := os.Stat(filepath.Join(s.RepoDir(repo), "default")); os.IsNotExist(err) {
@@ -620,7 +668,7 @@ func (s *Store) BranchRefs(repo string) ([]client.Branch, error) {
 	}
 	out := make([]client.Branch, 0, len(entries))
 	for _, e := range entries {
-		if e.IsDir() {
+		if e.IsDir() || strings.HasPrefix(e.Name(), refTempPrefix) {
 			continue
 		}
 		id, err := os.ReadFile(filepath.Join(s.RepoDir(repo), "refs", e.Name()))
@@ -1085,6 +1133,16 @@ func (s *Store) FinishCommit(commitID, description string, empty bool) (client.C
 	}
 	if rec.Finished {
 		return client.Commit{}, fmt.Errorf("commit %q already finished", commitID)
+	}
+	// A commit may only close onto the branch head it was opened on. If
+	// the head moved meanwhile (a concurrent finish on the same branch), a
+	// blind finish would advance the ref to a commit that does not include
+	// the intervening one, silently dropping it from the branch view. The
+	// commit stays open: the caller reparents it to the current head
+	// (Reparent) and retries. An empty parent means the branch must have
+	// no head.
+	if head := s.HeadCommit(rec.Repo, rec.Branch); head != rec.ParentID {
+		return client.Commit{}, &StaleHeadError{Repo: rec.Repo, Branch: rec.Branch, Expected: rec.ParentID, Actual: head}
 	}
 	if description != "" {
 		rec.Description = description
