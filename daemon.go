@@ -225,10 +225,11 @@ func cmdDaemon(args []string) {
 	// of the daemon; a restart finds it already there
 	d.store.CreateRepo("spec")
 	pruneOrphans(*name)
-	d.markStaleJobsFailed()   // jobs running in a previous daemon died with it
-	d.respawnBackgroundJobs() // spout/service pipelines come back with their marker state
-	d.restartCronTickers()    // persisted cron schedules died with the old process
-	d.startJobRetention()     // terminal job scratch is not authoritative; bound it
+	d.markStaleJobsFailed()        // jobs running in a previous daemon died with it
+	d.respawnBackgroundJobs()      // spout/service pipelines come back with their marker state
+	d.restartCronTickers()         // persisted cron schedules died with the old process
+	d.reconcileTriggerDeliveries() // pending size-trigger firings resume or resolve
+	d.startJobRetention()          // terminal job scratch is not authoritative; bound it
 
 	server, err := advertiseMDNS(*name, *port, "daemon", "")
 	if err != nil {

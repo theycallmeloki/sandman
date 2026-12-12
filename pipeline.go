@@ -369,6 +369,106 @@ func validateSecrets(p client.Pipeline) error {
 	return nil
 }
 
+// pipelineScope is the surrounding control-plane state a pipeline
+// definition is validated and planned against. The direct create/update
+// path resolves against the live store; a transaction resolves against
+// the pipelines it stages, so a staged pipeline may consume another
+// staged pipeline's output before that repo exists.
+//
+// A nil repoExists defers repository existence to finish (transaction
+// staging cannot know which pipelines a later stage will add). A nil
+// portTaken resolves conflicts against the live pipelines.
+// specCommitStarted, when set, observes a spec commit's id after it is
+// opened and before it is finished — a transaction journals it so a
+// crash can delete it.
+type pipelineScope struct {
+	repoExists        func(repo string) bool
+	portTaken         func(port int, except string) bool
+	specCommitStarted func(commitID string) error
+}
+
+// pipelinePlan is a validated pipeline definition with its input defaults
+// materialized, ready to apply.
+type pipelinePlan struct {
+	Spec client.Pipeline
+}
+
+// validateAndPlanPipeline is the single validation-and-planning path
+// shared by direct create, direct update, transaction staging, and
+// transaction finish. It checks, in order: the basic spec shape, the
+// service, spout, and secret-binding contracts, the existence of every
+// referenced secret, external-port conflicts, every declared input
+// repository, and finally materializes the input's implicit name and
+// branch defaults into the stored spec. Repository existence resolves
+// through scope, so a transaction accepts references to its own staged
+// outputs while a direct create checks the live store; both reject a
+// missing repository with the same "input repo ... not found" reason.
+func (d *daemon) validateAndPlanPipeline(p client.Pipeline, scope pipelineScope) (pipelinePlan, error) {
+	if err := validatePipelineSpec(p); err != nil {
+		return pipelinePlan{}, err
+	}
+	if err := validateService(p); err != nil {
+		return pipelinePlan{}, err
+	}
+	if err := validateSpout(p); err != nil {
+		return pipelinePlan{}, err
+	}
+	if err := validateSecrets(p); err != nil {
+		return pipelinePlan{}, err
+	}
+	for _, m := range p.Transform.Secrets {
+		// a pipeline consumes a secret only through an explicit reference
+		// to an existing secret; the reference must be a valid name (it
+		// becomes a path component at provisioning time)
+		if !store.ValidName(m.Name) {
+			return pipelinePlan{}, fmt.Errorf("invalid secret name %q", m.Name)
+		}
+		if _, err := d.loadSecret(m.Name); err != nil {
+			return pipelinePlan{}, notFound("secret %q not found", m.Name)
+		}
+	}
+	if p.Service != nil {
+		taken := d.externalPortTaken
+		if scope.portTaken != nil {
+			taken = scope.portTaken
+		}
+		if taken(p.Service.ExternalPort, p.Name) {
+			return pipelinePlan{}, fmt.Errorf("external port %d is already declared by another service pipeline", p.Service.ExternalPort)
+		}
+	}
+	if scope.repoExists != nil {
+		var repoErr error
+		walkInputs(p.Input, func(in *client.Input) {
+			// a cron or git input's repository is derived from the
+			// pipeline and does not exist before apply creates it
+			if repoErr != nil || in.Repo == "" || in.Cron != "" || in.Git != nil {
+				return
+			}
+			if !scope.repoExists(in.Repo) {
+				repoErr = notFound("input repo %q not found", in.Repo)
+			}
+		})
+		if repoErr != nil {
+			return pipelinePlan{}, repoErr
+		}
+	}
+	// materialize the input's implicit defaults into the stored spec so
+	// extraction echoes them: every side's name defaults to its
+	// repo and its branch to master
+	materializeInputDefaults(p.Input)
+	return pipelinePlan{Spec: p}, nil
+}
+
+// directPipelineScope validates a definition against the live store.
+func (d *daemon) directPipelineScope() pipelineScope {
+	return pipelineScope{
+		repoExists: func(repo string) bool {
+			_, err := os.Stat(d.store.RepoDir(repo))
+			return err == nil
+		},
+	}
+}
+
 // hasSizeTrigger reports whether the input subtree declares a size
 // trigger: unions reject them at creation (validateInputSides), so the
 // subtree scan only ever fires in the union-rejection path.
@@ -468,45 +568,12 @@ func sideKey(s client.Input) string {
 // repo is rejected synchronously with a 'not found' error, rather than
 // deferred to job scheduling or datum processing.
 func (d *daemon) createPipeline(p client.Pipeline) error {
-	if err := validatePipelineSpec(p); err != nil {
+	scope := d.directPipelineScope()
+	plan, err := d.validateAndPlanPipeline(p, scope)
+	if err != nil {
 		return err
 	}
-	if err := validateService(p); err != nil {
-		return err
-	}
-	if err := validateSpout(p); err != nil {
-		return err
-	}
-	if err := validateSecrets(p); err != nil {
-		return err
-	}
-	if p.Input == nil {
-		// a spout has no input repo to check; anything else with no input
-		// is rejected by the spec validation's "no input set"
-		if p.Spout == nil {
-			return fmt.Errorf("no input set")
-		}
-	} else if _, err := os.Stat(d.store.RepoDir(p.Input.Repo)); err != nil {
-		return notFound("input repo %q not found", p.Input.Repo)
-	}
-	if p.Service != nil && d.externalPortTaken(p.Service.ExternalPort, p.Name) {
-		return fmt.Errorf("external port %d is already declared by another service pipeline", p.Service.ExternalPort)
-	}
-	for _, m := range p.Transform.Secrets {
-		// a pipeline consumes a secret only through an explicit reference
-		// to an existing secret; the reference must be a valid name (it
-		// becomes a path component at provisioning time)
-		if !store.ValidName(m.Name) {
-			return fmt.Errorf("invalid secret name %q", m.Name)
-		}
-		if _, err := d.loadSecret(m.Name); err != nil {
-			return notFound("secret %q not found", m.Name)
-		}
-	}
-	// materialize the input's implicit defaults into the stored spec so
-	// extraction echoes them: every side's name defaults to its
-	// repo and its branch to master
-	materializeInputDefaults(p.Input)
+	p = plan.Spec
 
 	// update (or create) branching. A corrupt record is an incomplete
 	// pipeline: not updatable, not silently recreated.
@@ -529,7 +596,7 @@ func (d *daemon) createPipeline(p client.Pipeline) error {
 		}
 	}
 
-	rec, err := d.applyCreate(p)
+	rec, err := d.applyCreate(plan, scope)
 	if err != nil {
 		return err
 	}
@@ -558,7 +625,8 @@ func (d *daemon) createPipeline(p client.Pipeline) error {
 // validation error — and the pipeline is immediately recorded in the
 // failure state with reason 'no command specified but stdin lines
 // provided', so it can never run rather than hanging.
-func (d *daemon) applyCreate(p client.Pipeline) (*pipelineRec, error) {
+func (d *daemon) applyCreate(plan pipelinePlan, scope pipelineScope) (*pipelineRec, error) {
+	p := plan.Spec
 	p.Update = false
 	// cron inputs get their derived repositories and their schedules
 	// started; size triggers get their accumulation branches — the
@@ -590,7 +658,11 @@ func (d *daemon) applyCreate(p client.Pipeline) (*pipelineRec, error) {
 	// The spec commit is durable before the pipeline is considered created:
 	// a failed create leaves no spec commit behind because the validation
 	// above ran first.
-	rec.SpecCommit = d.writeSpecCommit(p.Name, p, 1)
+	specCommit, err := d.writeSpecCommitWith(p.Name, p, 1, scope.specCommitStarted)
+	if err != nil {
+		return nil, err
+	}
+	rec.SpecCommit = specCommit
 	d.archiveVersion(&rec)
 	if err := d.savePipeline(&rec); err != nil {
 		return nil, err
@@ -875,7 +947,7 @@ func (d *daemon) standbyIdle(rec *pipelineRec) {
 // update.
 func (d *daemon) updatePipeline(existing *pipelineRec, p client.Pipeline) error {
 	d.cancelPipelineJobs(existing.Pipeline.Name) // no old-version work may race the new head job
-	rec, err := d.applyUpdate(existing, p)
+	rec, err := d.applyUpdate(existing, p, d.directPipelineScope())
 	if err != nil {
 		return err
 	}
@@ -898,16 +970,23 @@ func (d *daemon) updatePipeline(existing *pipelineRec, p client.Pipeline) error 
 
 // applyUpdate persists a new version of an existing pipeline — the spec
 // commit, the version archive, and the head record — without scheduling
-// any job. In-flight work cancellation is the caller's job so a
-// transaction can coordinate it. An update must not implicitly restart a
-// paused pipeline: updating a stopped pipeline increments its version and
-// applies the new configuration but leaves the state paused, producing no
-// new output commit — input written while paused accumulates in the head
-// and is processed only after the pipeline is started again. Per-datum
+// any job. It runs the same shared validation and planning as create, so
+// an update (direct or staged) accepts exactly what a create accepts.
+// In-flight work cancellation is the caller's job so a transaction can
+// coordinate it. An update must not implicitly restart a paused pipeline:
+// updating a stopped pipeline increments its version and applies the new
+// configuration but leaves the state paused, producing no new output
+// commit — input written while paused accumulates in the head and is
+// processed only after the pipeline is started again. Per-datum
 // statistics are a one-way flag: an update may enable them, but an update
 // attempting to disable them is rejected with an error rather than
 // silently ignored.
-func (d *daemon) applyUpdate(existing *pipelineRec, p client.Pipeline) (*pipelineRec, error) {
+func (d *daemon) applyUpdate(existing *pipelineRec, p client.Pipeline, scope pipelineScope) (*pipelineRec, error) {
+	plan, err := d.validateAndPlanPipeline(p, scope)
+	if err != nil {
+		return nil, err
+	}
+	p = plan.Spec
 	name := existing.Pipeline.Name
 	p.Update = false
 	if existing.Pipeline.EnableStats && !p.EnableStats {
@@ -946,7 +1025,11 @@ func (d *daemon) applyUpdate(existing *pipelineRec, p client.Pipeline) (*pipelin
 	} else if existing.Stopped {
 		rec.State = statePaused // an update must not restart a paused pipeline
 	}
-	rec.SpecCommit = d.writeSpecCommit(name, p, v)
+	specCommit, err := d.writeSpecCommitWith(name, p, v, scope.specCommitStarted)
+	if err != nil {
+		return nil, err
+	}
+	rec.SpecCommit = specCommit
 	d.archiveVersion(&rec)
 	if err := d.savePipeline(&rec); err != nil {
 		return nil, err
@@ -959,21 +1042,39 @@ func (d *daemon) applyUpdate(existing *pipelineRec, p client.Pipeline) (*pipelin
 // passed. It returns the commit id — the pipeline's provenance anchor for
 // spout epochs.
 func (d *daemon) writeSpecCommit(name string, spec client.Pipeline, version int) string {
+	id, _ := d.writeSpecCommitWith(name, spec, version, nil)
+	return id
+}
+
+// writeSpecCommitWith records one pipeline definition as a commit in the
+// spec repository and returns its id. started, when set, is called after
+// the commit is opened — its id is not yet durable history — and before it
+// is finished; a transaction journals the id there so a crash between the
+// two leaves no orphaned spec commit behind.
+func (d *daemon) writeSpecCommitWith(name string, spec client.Pipeline, version int, started func(string) error) (string, error) {
 	b, err := json.Marshal(spec)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	cm, err := d.store.StartCommit("spec", defaultBranch, fmt.Sprintf("pipeline %s v%d", name, version))
 	if err != nil {
-		return ""
+		return "", err
+	}
+	if started != nil {
+		if err := started(cm.ID); err != nil {
+			os.Remove(d.store.CommitPath("spec", cm.ID))
+			return "", err
+		}
 	}
 	if err := d.store.OverwriteFile(cm.ID, "spec.json", b); err != nil {
-		return ""
+		os.Remove(d.store.CommitPath("spec", cm.ID))
+		return "", err
 	}
 	if _, err := d.store.FinishCommit(cm.ID, "", false); err != nil {
-		return ""
+		os.Remove(d.store.CommitPath("spec", cm.ID))
+		return "", err
 	}
-	return cm.ID
+	return cm.ID, nil
 }
 
 func (d *daemon) versionPath(name string, version int) string {

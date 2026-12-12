@@ -73,6 +73,61 @@ jobs:
       - name: Test (root unit tests)
         run: go test -timeout 15m . ./client/ ./internal/...
 
+  correctness:
+    # sandman-wcb.11.1 — the correctness program's fast regressions run as
+    # their own gate on every push and PR. The A1–A4 contract is: concurrent
+    # commits must not silently lose changes (store), a size-trigger snapshot
+    # must reflect source deletions, rapid commits must pair with the
+    # revision that fired the trigger, and a propagated failure must reach
+    # every downstream DAG stage. The new trigger/durability/conflict
+    # regressions and the transaction semantics ride along.
+    #
+    # Everything here runs on the process backend (the conformance harness
+    # starts its daemon with -runner process, and a command-less transform
+    # runs copyDir in-process), so the job needs no containers and finishes
+    # in minutes. Container-facing cases stay in the `test` shards, `arm64`,
+    # and `macos` jobs; this job deliberately does not duplicate them.
+    #
+    # -count=1 defeats the test cache so a cached pass cannot mask a
+    # regression, and there is no retry or continue-on-error: a failing test
+    # fails the step deterministically and visibly. The job name is stable
+    # (`correctness`): branch protection must list it as a required status
+    # check alongside the existing jobs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Correctness (store concurrency and snapshot publication)
+        run: |
+          go test -count=1 -timeout 5m \
+            -run '^(TestConcurrentCommitsDoNotSilentlyLoseChanges|TestPublishViewAddsReplacesDeletesNested|TestPublishViewReusesBlobParts|TestPublishViewUnchangedViewAddsNoOps)$' \
+            ./internal/store/
+
+      - name: Correctness (root trigger, pairing, publication, conflict)
+        run: |
+          go test -count=1 -timeout 5m \
+            -run '^(TestRapidCommitsPairWithTheTriggeringRevision|TestSizeTriggerSnapshotReflectsDeletions|TestSizeTriggerPublishesSnapshotByReference|TestTriggerFireOnceMissingSourceIsObservable|TestTriggerFireOncePublishFailureIsObservable|TestTriggerFireTriggerMissingSourceIsObservable|TestTriggerFireTriggerFailureRetainsLedgerAndRetriesSafely|TestClearTriggerLedgersRemovesReplayGuard|TestClearTriggerLedgersExactOwner|TestActiveJobIndexTracksExactSetAndTerminal|TestActiveJobIndexReleasesDeletedJob|TestActiveJobIndexRebuildsFromDurableRecords|TestTriggerDecisionUsesActiveIndexNotHistory|TestRapidTwoSideTriggersSpawnOneJobPerWave|TestJobRequestSurvivesReloadAndRedispatch|TestTerminalPublication|TestConflictFinishAPIUses409|TestConflictClientTypedError|TestMCPCommitFinishConflict|TestConflictCommitFinishActionable)$' \
+            . ./internal/cli/
+
+      - name: Correctness (durability, scheduler, transactions)
+        run: |
+          go test -count=1 -timeout 5m \
+            -run '^(TestTriggerDurability|TestPipelineOutputConcurrentFinishesStayLinear|TestGeneralWriterStillConflicts|TestProvenanceFinalizedWithCommit|TestTerminalPublicationProvenanceFinalized|TestPropagationUsesPersistedRequest|TestTransaction(ValidationParity|AcceptedSpecsParity|UpdateParity|RollbackLeavesNoSideEffects|RollbackKeepsExistingSpecCommit|RetryRecoversCrashedApply|StagedPortConflict))$' \
+            .
+
+      - name: "Correctness (conformance: rapid pairing, large DAG failure, transactions)"
+        run: |
+          go test -count=1 -timeout 10m ./conformance/ \
+            -run '^(TestRapidPairingConformance|TestFailurePropagationReachesAllDownstreamStages|TestTransactionAtomicApply|TestTransactionInvalidatedByExternalUpdate|TestTxAbortLeavesNoSpecCommits|TestTxInspectList)$'
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 60

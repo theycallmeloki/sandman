@@ -1242,6 +1242,18 @@ func (s *Store) Reparent(commitID, parentID string) error {
 // concatenates with) the start-time one; inspection returns the effective
 // description.
 func (s *Store) FinishCommit(commitID, description string, empty bool) (client.Commit, error) {
+	return s.FinishCommitWithProvenance(commitID, description, empty, nil)
+}
+
+// FinishCommitWithProvenance is FinishCommit with the revision's
+// derivation supplied to the finalization itself: provenance, when
+// non-empty, is stamped on the record before it is saved, so the finished
+// commit becomes observable only together with its provenance. There is
+// no window in which a finished head is readable without its derivation,
+// and no separate post-finish write that a crash or a store error can
+// lose. The onFinish callback runs after both the record and the ref are
+// durable, so every observer of the finish sees the provenance too.
+func (s *Store) FinishCommitWithProvenance(commitID, description string, empty bool, provenance []string) (client.Commit, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec, err := s.LoadCommitByID(commitID)
@@ -1301,6 +1313,10 @@ func (s *Store) FinishCommit(commitID, description string, empty bool) (client.C
 	// a type conflict; finishing fails ("x" then "x/y" type conflict)
 	if conflict := pathConflict(view); conflict != "" {
 		return client.Commit{}, fmt.Errorf("type conflict at path %q", conflict)
+	}
+	if len(provenance) > 0 {
+		// the record owns its derivation: never alias a caller-owned slice
+		rec.Provenance = append([]string(nil), provenance...)
 	}
 	rec.Empty = empty
 	rec.Finished = true

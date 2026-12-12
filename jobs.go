@@ -8,6 +8,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -420,13 +421,51 @@ func (d *daemon) mustListJobs() []client.Job {
 
 // jobByOutput finds the job that produced a commit, if any. Commits with
 // no producing job — user commits and spec commits — are not failures.
+// Resolution reads only the persisted job records and matches the exact
+// output commit, never a branch head: the producing job of a revision is
+// fixed when that revision is published and cannot be substituted by a
+// newer one. When several records name the same output commit (a repaired
+// or duplicated record), the smallest job id wins, so every caller — the
+// failure propagation and the provenance walk — resolves the same job
+// regardless of directory iteration order.
 func (d *daemon) jobByOutput(commitID string) (client.Job, bool) {
+	if commitID == "" {
+		return client.Job{}, false
+	}
+	var best client.Job
+	found := false
 	for _, j := range d.mustListJobs() {
-		if j.OutputCommit == commitID {
-			return j, true
+		if j.OutputCommit != commitID || j.ID == "" {
+			continue
+		}
+		if !found || j.ID < best.ID {
+			best, found = j, true
 		}
 	}
-	return client.Job{}, false
+	return best, found
+}
+
+// propagatedFailure resolves the upstream failure a job inherits from its
+// persisted execution request: the producing job of each commit in the
+// request, in request order. The request's commit set is fixed at trigger
+// time (InputCommits), so a branch head that advanced afterwards can never
+// attach a newer revision's job to this one, and a revision the job does
+// not consume can never fail it. The first failed producer in request
+// order is the cause; a request commit no job produced is not a failure.
+func (d *daemon) propagatedFailure(inputs []string) string {
+	seen := map[string]bool{}
+	for _, id := range inputs {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		j, ok := d.jobByOutput(id)
+		if !ok || j.State != stateFailure {
+			continue
+		}
+		return "upstream job " + j.ID + " failed: " + j.Reason
+	}
+	return ""
 }
 
 // newJobID builds a job's unique id: <node>-<hex> (kept byte-identical
@@ -517,9 +556,10 @@ func (d *daemon) requestHeads(rec *jobRec) ([]client.Commit, error) {
 // never triggers.
 //
 // Provenance (optional — the spout's epoch anchor) is part of the revision,
-// not an annotation applied to it afterwards: it is stamped before the
-// commit is finished, so any consumer that can see the finished commit can
-// already see its provenance. Stamping after finishCommit left a window in
+// not an annotation applied to it afterwards: it is supplied to the store's
+// finalization, which saves the record and advances the head in one
+// operation, so any consumer that can see the finished commit can already
+// see its provenance. A separate write after the finish left a window in
 // which a finished commit was readable with no provenance — and, because
 // that write's error was swallowed, a permanently unanchored commit on any
 // store hiccup. Observed on CI as one spout commit of an epoch reporting
@@ -533,17 +573,7 @@ func (d *daemon) commitRevision(repo, branch string, write func(commitID string)
 	if write != nil && !write(cm.ID) {
 		return false
 	}
-	if len(provenance) > 0 {
-		rec, err := d.store.LoadCommitByID(cm.ID)
-		if err != nil {
-			return false
-		}
-		rec.Provenance = provenance
-		if err := d.store.SaveCommit(rec); err != nil {
-			return false
-		}
-	}
-	fin, err := d.store.FinishCommit(cm.ID, "", false)
+	fin, err := d.store.FinishCommitWithProvenance(cm.ID, "", false, provenance)
 	if err != nil {
 		return false
 	}
@@ -607,12 +637,6 @@ func (d *daemon) triggerForCommit(cm client.Commit) {
 		// past it — a delayed trigger must process the revision whose
 		// finish called it, not the newer head.
 		heads := d.pairHeadsForCommit(rec.Pipeline.Input, cm)
-		// a commit produced by a failed job propagates the failure: the
-		// consuming pipeline's job is recorded failed without executing
-		propagated := ""
-		if j, ok := d.jobByOutput(cm.ID); ok && j.State == stateFailure {
-			propagated = "upstream job " + j.ID + " failed: " + j.Reason
-		}
 		// exactly one job per input pairing: two sides' commits landing
 		// near-simultaneously can each pair with the other's fresh head,
 		// and the second trigger must not spawn a duplicate job for the
@@ -651,6 +675,14 @@ func (d *daemon) triggerForCommit(cm client.Commit) {
 			d.saveJob(jr)
 			continue
 		}
+		// a commit produced by a failed job propagates the failure: the
+		// consuming job is recorded failed without executing. The
+		// producing job is resolved from this job's persisted execution
+		// request, not from the commit that fired the trigger: a caller
+		// that re-resolved a newer head must never attach that head's
+		// failure (or miss the request commit's) to work it does not
+		// consume.
+		propagated := d.propagatedFailure(jr.InputCommits)
 		d.spawnJob(rec, reqHeads, propagated, id, jr)
 	}
 	// a finished commit always wakes the blocking waits, even when no
@@ -1303,43 +1335,79 @@ func (d *daemon) repoLock(repo string) *sync.Mutex {
 }
 
 // finishOutput finalizes a job's output commit under the pipeline's commit
-// lock: re-parent to the current head, upload OUT unless the commit is an
-// explicit empty finish, and close it.
-func (d *daemon) finishOutput(pl pipelineRec, outCommit client.Commit, outDir string, empty bool) (client.Commit, error) {
+// lock: upload OUT unless the commit is an explicit empty finish, then
+// close it onto the branch's current head. provenance is supplied to the
+// store's finalization, so the finished revision is durable with its
+// derivation in the same operation that advances the head.
+//
+// Concurrent jobs of one pipeline open their output commits at job start
+// and finish here; the per-output-repo lock plus the re-parent makes the
+// branch stay linear — the later finish lands on the earlier finished
+// commit, never orphaning it — so pipeline output can never be lost to the
+// store's expected-head conflict check. A writer outside the pipeline (the
+// commit API, a git push) may still move the head between the re-parent
+// and the finish; that is a real conflict, and the bounded re-parent retry
+// resolves it against the new head instead of failing the job.
+func (d *daemon) finishOutput(pl pipelineRec, outCommit client.Commit, outDir string, empty bool, provenance []string) (client.Commit, error) {
 	m := d.repoLock(pl.Pipeline.Name)
 	m.Lock()
 	defer m.Unlock()
 	outBranch := outputBranch(pl)
-	if head := d.store.HeadCommit(pl.Pipeline.Name, outBranch); head != "" && head != outCommit.ParentID {
-		if err := d.store.Reparent(outCommit.ID, head); err != nil {
-			return client.Commit{}, err
-		}
-	}
 	if !empty {
 		if err := d.store.AddFilesFromDir(outCommit.ID, outDir); err != nil {
 			// all-or-nothing: a failed upload closes the commit empty
-			d.store.FinishCommit(outCommit.ID, "", true)
-			return client.Commit{}, err
+			fin, _ := d.finishLinear(pl.Pipeline.Name, outBranch, outCommit.ID, true, provenance)
+			return fin, err
 		}
 		// deletions propagate to the output revision: paths that were in
 		// the parent's view and are gone from this output are tombstoned
 		// (a deleted input file is absent, not stale)
 		d.store.TombstoneRemoved(outCommit.ID, outDir)
 	}
-	return d.store.FinishCommit(outCommit.ID, "", empty)
+	return d.finishLinear(pl.Pipeline.Name, outBranch, outCommit.ID, empty, provenance)
 }
 
-// recordProvenance stamps a finished output commit with its derivation:
-// its input commits and their own provenance, transitively. The recorded
-// provenance makes spout epochs and spec-commit subvenance observable: a
-// downstream commit's recorded
+// finishLinear closes an output commit onto its branch's current head:
+// re-parent while the recorded parent is not the head, then finish. A
+// stale-head refusal means a writer outside this pipeline advanced the
+// branch between the re-parent and the finish; the commit is still open,
+// so the loop re-parents onto the new head and retries. The bound keeps a
+// pathological writer storm finite; the pipeline's own jobs cannot
+// trigger it because they serialize on the same repo lock.
+func (d *daemon) finishLinear(repo, branch, commitID string, empty bool, provenance []string) (client.Commit, error) {
+	const attempts = 8
+	var lastErr error
+	for range attempts {
+		rec, err := d.store.LoadCommitByID(commitID)
+		if err != nil {
+			return client.Commit{}, err
+		}
+		if head := d.store.HeadCommit(repo, branch); head != "" && head != rec.ParentID {
+			if err := d.store.Reparent(commitID, head); err != nil {
+				return client.Commit{}, err
+			}
+		}
+		fin, err := d.store.FinishCommitWithProvenance(commitID, "", empty, provenance)
+		if err == nil {
+			return fin, nil
+		}
+		if !errors.Is(err, store.ErrStaleHead) {
+			return client.Commit{}, err
+		}
+		lastErr = err
+	}
+	return client.Commit{}, lastErr
+}
+
+// provenanceFor expands a job's input commits into the derivation recorded
+// on its output commit: each input and, transitively, the provenance those
+// commits already carry. The recorded provenance makes spout epochs and
+// spec-commit subvenance observable: a downstream commit's recorded
 // provenance includes its upstream spout commit AND that spout's
 // specification commit, so the spec commit's subvenants are exactly the
-// spout output and the downstream output.
-func (d *daemon) recordProvenance(commitID string, inputs []string) {
-	if commitID == "" {
-		return
-	}
+// spout output and the downstream output. The result is the value handed
+// to the store's finalization; nothing is saved here.
+func (d *daemon) provenanceFor(inputs []string) []string {
 	seen := map[string]bool{}
 	var prov []string
 	var expand func(id string)
@@ -1358,13 +1426,7 @@ func (d *daemon) recordProvenance(commitID string, inputs []string) {
 	for _, in := range inputs {
 		expand(in)
 	}
-	if len(prov) == 0 {
-		return
-	}
-	if cm, err := d.store.LoadCommitByID(commitID); err == nil {
-		cm.Provenance = prov
-		d.store.SaveCommit(cm)
-	}
+	return prov
 }
 
 // cancelAllRunningJobs cancels every in-flight job; the kill loops run
