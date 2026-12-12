@@ -789,27 +789,27 @@ func (d *daemon) publishTerminal(pl pipelineRec, rec *jobRec, outCommit client.C
 }
 
 // publishTerminalOutput is the single publication path for a job's
-// terminal output. It stamps the output commit's provenance while the
-// commit is still open, publishes the revision (uploading outDir, or
-// finishing it explicitly empty), runs the caller's settle step when one is
-// supplied, and notifies downstream. Stamping provenance before the finish
-// means a consumer that can see the terminal revision can already see its
-// derivation; publication never leaves an unprovenanced head. settle is the
-// success path's post-publication work (statistics, egress, and the
-// terminal success record): it may still turn the job into a failure and
-// runs before the notification, so the downstream trigger observes that
-// failure and propagates it. A killed job's output and a manual run's are
-// not processing waves: they publish (the DAG stays continuous) but never
-// notify. Callers that pass no settle must save the terminal job record
-// before calling — the trigger reads the producing job to propagate a
-// failure.
+// terminal output. It computes the revision's derivation from the job's
+// persisted request and hands it to the store's finalization together with
+// the finish, so the published commit is durable with its provenance in
+// the same operation that advances the head — there is no separate
+// post-finish write to lose, and publication never leaves an unprovenanced
+// head. It publishes the revision (uploading outDir, or finishing it
+// explicitly empty), runs the caller's settle step when one is supplied,
+// and notifies downstream. settle is the success path's post-publication
+// work (statistics, egress, and the terminal success record): it may still
+// turn the job into a failure and runs before the notification, so the
+// downstream trigger observes that failure and propagates it. A killed
+// job's output and a manual run's are not processing waves: they publish
+// (the DAG stays continuous) but never notify. Callers that pass no settle
+// must save the terminal job record before calling — the trigger resolves
+// the producing job to propagate a failure.
 func (d *daemon) publishTerminalOutput(pl pipelineRec, rec *jobRec, outCommit client.Commit, outDir string, empty, killed bool, settle func(client.Commit, error)) (client.Commit, error) {
-	d.recordProvenance(outCommit.ID, rec.InputCommits)
-	fin, err := d.finishOutput(pl, outCommit, outDir, empty)
+	fin, err := d.finishOutput(pl, outCommit, outDir, empty, d.provenanceFor(rec.InputCommits))
 	if fin.ID == "" {
 		// finishOutput closes the commit empty when the upload fails and
 		// returns the zero commit: the terminal revision is still the one
-		// the caller opened, and its provenance is already recorded.
+		// the caller opened, and its provenance was finalized with it.
 		fin = outCommit
 	}
 	if settle != nil {

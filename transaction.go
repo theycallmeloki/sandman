@@ -25,7 +25,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +50,24 @@ func (d *daemon) txExists(id string) error {
 
 func newTxID(node string) string { return newID(node, "tx") }
 
+// txJournalName is the finish attempt's durable journal. It lives in the
+// transaction directory beside the staged operations; txOpNumber keeps it
+// (and the rollback backups) from decoding as an operation.
+const txJournalName = "journal.json"
+
+// txOpNumber reports whether a transaction-directory entry is a staged
+// operation file and its numeric position.
+func txOpNumber(name string) (int, bool) {
+	if !strings.HasSuffix(name, ".json") || name == txJournalName {
+		return 0, false
+	}
+	n, err := strconv.Atoi(strings.TrimSuffix(name, ".json"))
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	return n, true
+}
+
 // txOp is one staged operation. Baseline is the pipeline's version when
 // the op was staged: finish refuses if the live pipeline has since been
 // modified outside the transaction.
@@ -66,9 +86,14 @@ func (d *daemon) loadTxOps(id string) ([]txOp, error) {
 	if err != nil {
 		return nil, notFound("transaction %q not found", id)
 	}
-	var ops []txOp
+	type numbered struct {
+		n  int
+		op txOp
+	}
+	var staged []numbered
 	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), ".json") {
+		n, ok := txOpNumber(e.Name())
+		if !ok {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(d.txDir(id), e.Name()))
@@ -79,23 +104,101 @@ func (d *daemon) loadTxOps(id string) ([]txOp, error) {
 		if json.Unmarshal(b, &op) != nil {
 			return nil, fmt.Errorf("transaction %q has a corrupted operation record", id)
 		}
-		ops = append(ops, op)
+		staged = append(staged, numbered{n: n, op: op})
+	}
+	sort.Slice(staged, func(i, j int) bool { return staged[i].n < staged[j].n })
+	ops := make([]txOp, len(staged))
+	for i := range staged {
+		ops[i] = staged[i].op
 	}
 	return ops, nil
 }
 
+// ---- finish journal ----
+//
+// txJournal is the durable record of a finish attempt. An entry is written
+// before its operation's side effects and updated as they land, so a
+// failed or crashed apply can be rolled back exactly once and a retried
+// finish starts from the transaction's pre-apply state rather than a
+// partially applied one. The journal holds no secret material.
+
+type txJournal struct {
+	Started string         `json:"started"`
+	Ops     []*txJournalOp `json:"ops,omitempty"`
+}
+
+type txJournalOp struct {
+	Kind        string   `json:"kind"`
+	Name        string   `json:"name"`
+	Baseline    int      `json:"baseline,omitempty"`
+	Version     int      `json:"version,omitempty"`
+	RepoExisted bool     `json:"repoExisted,omitempty"`
+	SideRepos   []string `json:"sideRepos,omitempty"`
+	CronStarted []string `json:"cronStarted,omitempty"`
+	DedupBackup string   `json:"dedupBackup,omitempty"`
+	DedupAbsent bool     `json:"dedupAbsent,omitempty"`
+	PrevRecord  string   `json:"prevRecord,omitempty"`
+	SpecCommit  string   `json:"specCommit,omitempty"`
+	Applied     bool     `json:"applied,omitempty"`
+}
+
+func (d *daemon) txJournalPath(id string) string {
+	return filepath.Join(d.txDir(id), txJournalName)
+}
+
+func (d *daemon) loadTxJournal(id string) (*txJournal, error) {
+	b, err := os.ReadFile(d.txJournalPath(id))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var j txJournal
+	if err := json.Unmarshal(b, &j); err != nil {
+		return nil, fmt.Errorf("transaction %q has a corrupted journal", id)
+	}
+	return &j, nil
+}
+
+func (d *daemon) saveTxJournal(id string, j *txJournal) error {
+	b, err := json.Marshal(j)
+	if err != nil {
+		return err
+	}
+	p := d.txJournalPath(id)
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+func (d *daemon) removeTxJournal(id string) {
+	os.Remove(d.txJournalPath(id))
+}
+
 // ---- staging ----
 
-// stageTxOp records a create or update into an open transaction. Only the
-// structural rules are checked here; repo existence and name conflicts are
-// validated at finish, where cross-transaction references can resolve.
+// stageTxOp records a create or update into an open transaction. It runs
+// the same validation and planning as direct creation, so a definition a
+// transaction accepts is one direct creation accepts (and vice versa); the
+// only deferred check is input repository existence, because a pipeline
+// staged later in the transaction may create that repository — finish
+// resolves it against the transaction's final shape.
 func (d *daemon) stageTxOp(id string, p client.Pipeline) error {
 	if err := d.txExists(id); err != nil {
 		return err
 	}
-	if err := validatePipelineSpec(p); err != nil {
+	ops, err := d.loadTxOps(id)
+	if err != nil {
 		return err
 	}
+	plan, err := d.validateAndPlanPipeline(p, d.txStageScope(ops))
+	if err != nil {
+		return err
+	}
+	p = plan.Spec
 	op := txOp{Spec: p}
 	if p.Update {
 		op.Kind = "update"
@@ -105,18 +208,18 @@ func (d *daemon) stageTxOp(id string, p client.Pipeline) error {
 	} else {
 		op.Kind = "create"
 	}
+	next := 0
 	entries, _ := os.ReadDir(d.txDir(id))
-	n := 0
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".json") {
-			n++
+		if n, ok := txOpNumber(e.Name()); ok && n >= next {
+			next = n + 1
 		}
 	}
 	b, err := json.Marshal(op)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(d.txDir(id), fmt.Sprintf("%06d.json", n)), b, 0o644)
+	return os.WriteFile(filepath.Join(d.txDir(id), fmt.Sprintf("%06d.json", next)), b, 0o644)
 }
 
 func (d *daemon) startTransaction() (string, error) {
@@ -127,14 +230,193 @@ func (d *daemon) startTransaction() (string, error) {
 	return id, nil
 }
 
+// deleteTransaction aborts an open transaction. A journal from a failed or
+// crashed finish is rolled back first: aborting must not strand the
+// attempt's side effects (created repos, tickers, spec commits) that the
+// journal exists to remove.
 func (d *daemon) deleteTransaction(id string) error {
+	txFinishMu.Lock()
+	defer txFinishMu.Unlock()
 	if err := d.txExists(id); err != nil {
 		return err
+	}
+	if j, err := d.loadTxJournal(id); err != nil {
+		return err
+	} else if j != nil && len(j.Ops) > 0 {
+		d.rollbackTxJournal(id, j)
 	}
 	return os.RemoveAll(d.txDir(id))
 }
 
 // ---- finish: validate, then apply ----
+
+// txFinishMu serializes finish and abort for the control plane: a retried
+// finish must observe the journal its predecessor left, not race it.
+var txFinishMu sync.Mutex
+
+// txKnownNames is the set of pipeline names the staged operations will
+// produce or update. Their output repos resolve inside the transaction
+// even before apply creates them.
+func txKnownNames(ops []txOp) map[string]client.Pipeline {
+	final := map[string]client.Pipeline{}
+	for _, op := range ops {
+		if op.Spec.Name != "" {
+			final[op.Spec.Name] = op.Spec
+		}
+	}
+	return final
+}
+
+// txPortTaken reports an external-port conflict with another staged
+// pipeline's final service declaration, or with a live pipeline the
+// transaction does not touch. The transaction's own transient mid-apply
+// store is not consulted: a service swapping ports with another service in
+// the same transaction must not be rejected because its target port is
+// still held by that other pipeline until its own operation applies.
+func (d *daemon) txPortTaken(final map[string]client.Pipeline) func(port int, except string) bool {
+	return func(port int, except string) bool {
+		for name, spec := range final {
+			if name != except && spec.Service != nil && spec.Service.ExternalPort == port {
+				return true
+			}
+		}
+		pipes, err := d.listPipelinesFiltered(nil, "", false)
+		if err != nil {
+			return false
+		}
+		for _, p := range pipes {
+			if p.Name == except {
+				continue
+			}
+			if _, inTx := final[p.Name]; inTx {
+				continue
+			}
+			if p.Service != nil && p.Service.ExternalPort == port {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// txStageScope validates a staged operation against the live store and
+// the operations already staged. Repository existence is deferred to
+// finish: a pipeline staged later may create the repo.
+func (d *daemon) txStageScope(ops []txOp) pipelineScope {
+	return pipelineScope{portTaken: d.txPortTaken(txKnownNames(ops))}
+}
+
+// txApplyScope validates against the transaction's final shape: every
+// staged output repository resolves, and ports are checked against the
+// final service declarations rather than the transient mid-apply store.
+func (d *daemon) txApplyScope(final map[string]client.Pipeline, hook func(string) error) pipelineScope {
+	return pipelineScope{
+		repoExists: func(repo string) bool {
+			if _, ok := final[repo]; ok {
+				return true
+			}
+			_, err := os.Stat(d.store.RepoDir(repo))
+			return err == nil
+		},
+		portTaken:         d.txPortTaken(final),
+		specCommitStarted: hook,
+	}
+}
+
+// prepareTxJournalOp captures an operation's reversible pre-state and
+// writes its rollback backups. It runs before the operation applies, so a
+// crash at any point after this record is durable can be undone.
+func (d *daemon) prepareTxJournalOp(id string, idx int, op *txOp) (*txJournalOp, *pipelineRec, error) {
+	jop := &txJournalOp{Kind: op.Kind, Name: op.Spec.Name}
+	var rec *pipelineRec
+	switch op.Kind {
+	case "create":
+		jop.Version = 1
+		if _, err := os.Stat(d.store.RepoDir(op.Spec.Name)); err == nil {
+			jop.RepoExisted = true
+		}
+	case "update":
+		var err error
+		rec, err = d.loadPipeline(op.Spec.Name)
+		if err != nil {
+			return nil, nil, err
+		}
+		jop.Baseline = rec.Version
+		jop.Version = rec.Version + 1
+		if b, err := os.ReadFile(d.pipelinePath(op.Spec.Name)); err == nil {
+			name := fmt.Sprintf("op-%06d-record.json", idx)
+			if err := os.WriteFile(filepath.Join(d.txDir(id), name), b, 0o644); err != nil {
+				return nil, nil, err
+			}
+			jop.PrevRecord = name
+		}
+		// applyUpdate drops the dedup table when the input changes;
+		// snapshot it first so rollback restores the exact prior state.
+		if !reflect.DeepEqual(rec.Pipeline.Input, op.Spec.Input) {
+			if b, err := os.ReadFile(d.dedupPath(op.Spec.Name)); err == nil {
+				name := fmt.Sprintf("op-%06d-dedup.json", idx)
+				if err := os.WriteFile(filepath.Join(d.txDir(id), name), b, 0o644); err != nil {
+					return nil, nil, err
+				}
+				jop.DedupBackup = name
+			} else {
+				jop.DedupAbsent = true
+			}
+		}
+	}
+	jop.SideRepos = d.txNewSideRepos(op.Spec)
+	jop.CronStarted = d.txNewCronTickers(op.Spec)
+	return jop, rec, nil
+}
+
+// txNewSideRepos lists the cron and git-derived repositories the
+// operation's application will create (they do not exist yet), so a
+// rollback removes exactly the side repos the transaction introduced.
+func (d *daemon) txNewSideRepos(spec client.Pipeline) []string {
+	seen := map[string]bool{}
+	var out []string
+	walkInputs(spec.Input, func(in *client.Input) {
+		var repo string
+		switch {
+		case in.Cron != "":
+			repo = cronRepo(spec.Name, in.Name)
+		case in.Git != nil:
+			repo = in.Name
+			if repo == "" {
+				repo = gitRepoName(in.Git.URL)
+			}
+		default:
+			return
+		}
+		if repo == "" || repo == spec.Name || seen[repo] {
+			return
+		}
+		seen[repo] = true
+		if _, err := os.Stat(d.store.RepoDir(repo)); err != nil {
+			out = append(out, repo)
+		}
+	})
+	return out
+}
+
+// txNewCronTickers lists the cron schedules the operation will start (no
+// ticker owns the repo yet), so a rollback stops exactly those.
+func (d *daemon) txNewCronTickers(spec client.Pipeline) []string {
+	var out []string
+	walkInputs(spec.Input, func(in *client.Input) {
+		if in.Cron == "" {
+			return
+		}
+		repo := cronRepo(spec.Name, in.Name)
+		d.cronMu.Lock()
+		_, running := d.cronTickers[repo]
+		d.cronMu.Unlock()
+		if !running {
+			out = append(out, repo)
+		}
+	})
+	return out
+}
 
 // finishTransaction applies the transaction's staged pipeline creations
 // and updates atomically — all or nothing: either every staged
@@ -152,10 +434,30 @@ func (d *daemon) deleteTransaction(id string) error {
 // transaction" — the concurrent modification invalidates the
 // transaction, which applies nothing rather than silently overwriting
 // or merging.
+//
+// A journal entry is durable before each operation's side effects, so a
+// failed or crashed apply leaves no observable trace: created output and
+// side repos are removed, started cron tickers stopped, dedup state
+// restored, spec commits deleted, and pipeline versions left unchanged.
+// A retried finish first rolls back any journal it finds and then applies
+// the staged operations afresh.
 func (d *daemon) finishTransaction(id string) error {
+	txFinishMu.Lock()
+	defer txFinishMu.Unlock()
+
 	if err := d.txExists(id); err != nil {
 		return err
 	}
+	// A journal left by a failed or crashed apply is rolled back before
+	// anything else: a retried finish starts from the transaction's
+	// pre-apply state, never from a partially applied one.
+	if j, err := d.loadTxJournal(id); err != nil {
+		return err
+	} else if j != nil && len(j.Ops) > 0 {
+		d.rollbackTxJournal(id, j)
+		d.removeTxJournal(id)
+	}
+
 	ops, err := d.loadTxOps(id)
 	if err != nil {
 		return err
@@ -164,70 +466,61 @@ func (d *daemon) finishTransaction(id string) error {
 		return fmt.Errorf("transaction %q has no operations", id)
 	}
 
-	// Phase 1 — validate and conflict-check everything up front so a
-	// failing transaction applies nothing (all or nothing). txState tracks
-	// each name's version as it will stand after the transaction's own ops.
+	// Phase 1 — validate and conflict-check everything up front with the
+	// same validate-and-plan path direct creation uses, so the transaction
+	// and a direct request reject a definition for the same reason. txState
+	// tracks each name's version as it will stand after the transaction's
+	// own ops.
+	names := txKnownNames(ops)
 	txState := map[string]int{}
-	for _, op := range ops {
-		if err := validatePipelineSpec(op.Spec); err != nil {
+	for i := range ops {
+		plan, err := d.validateAndPlanPipeline(ops[i].Spec, d.txApplyScope(names, nil))
+		if err != nil {
 			return err
 		}
-		switch op.Kind {
+		ops[i].Spec = plan.Spec
+		switch ops[i].Kind {
 		case "create":
-			if _, touched := txState[op.Spec.Name]; touched {
-				return fmt.Errorf("pipeline %q specified more than once in the transaction", op.Spec.Name)
+			if _, touched := txState[ops[i].Spec.Name]; touched {
+				return fmt.Errorf("pipeline %q specified more than once in the transaction", ops[i].Spec.Name)
 			}
-			if _, err := d.loadPipeline(op.Spec.Name); err == nil {
-				return fmt.Errorf("pipeline %q already exists", op.Spec.Name)
+			if _, err := d.loadPipeline(ops[i].Spec.Name); err == nil {
+				return fmt.Errorf("pipeline %q already exists", ops[i].Spec.Name)
 			}
-			txState[op.Spec.Name] = 1
+			txState[ops[i].Spec.Name] = 1
 		case "update":
-			v, touched := txState[op.Spec.Name]
+			v, touched := txState[ops[i].Spec.Name]
 			if !touched {
-				rec, err := d.loadPipeline(op.Spec.Name)
+				rec, err := d.loadPipeline(ops[i].Spec.Name)
 				if err != nil {
-					if _, statErr := os.Stat(d.pipelinePath(op.Spec.Name)); statErr == nil {
-						return fmt.Errorf("pipeline %q is incomplete and cannot be updated", op.Spec.Name)
+					if _, statErr := os.Stat(d.pipelinePath(ops[i].Spec.Name)); statErr == nil {
+						return fmt.Errorf("pipeline %q is incomplete and cannot be updated", ops[i].Spec.Name)
 					}
-					return notFound("pipeline %q not found", op.Spec.Name)
+					return notFound("pipeline %q not found", ops[i].Spec.Name)
 				}
-				if rec.Version != op.Baseline {
+				if rec.Version != ops[i].Baseline {
 					// modified outside the transaction between staging and
 					// finish: refuse to commit
-					return fmt.Errorf("pipeline %q was modified outside of transaction", op.Spec.Name)
+					return fmt.Errorf("pipeline %q was modified outside of transaction", ops[i].Spec.Name)
 				}
 				v = rec.Version
 			}
-			txState[op.Spec.Name] = v + 1
+			txState[ops[i].Spec.Name] = v + 1
 		default:
-			return fmt.Errorf("transaction %q contains an unknown operation %q", id, op.Kind)
-		}
-	}
-
-	// Repo existence resolves against the transaction's own pipelines: a
-	// pipeline staged here may consume another staged here, whose output
-	// repo does not exist yet.
-	for _, op := range ops {
-		for _, s := range inputSides(op.Spec.Input) {
-			if _, pending := txState[s.Repo]; pending {
-				continue
-			}
-			if _, err := os.Stat(d.store.RepoDir(s.Repo)); err != nil {
-				return notFound("input repo %q not found", s.Repo)
-			}
+			return fmt.Errorf("transaction %q contains an unknown operation %q", id, ops[i].Kind)
 		}
 	}
 
 	// The final spec of each staged name and its dependency graph, for
 	// topological head-job scheduling; a cycle would deadlock the
 	// coordinator, so it is refused here.
-	final := map[string]client.Pipeline{}
-	for _, op := range ops {
-		final[op.Spec.Name] = op.Spec
-	}
+	final := txKnownNames(ops)
 	deps := map[string][]string{}
 	for name, spec := range final {
 		for _, s := range inputSides(spec.Input) {
+			// repo existence across the transaction's own pipelines is
+			// validated by txApplyScope above; here only the scheduling
+			// graph matters
 			if dep, ok := final[s.Repo]; ok && s.Repo != name {
 				deps[name] = append(deps[name], dep.Name)
 			}
@@ -247,35 +540,44 @@ func (d *daemon) finishTransaction(id string) error {
 	}
 	txHoldMu.Unlock()
 
-	var applied []txOp
-	for _, op := range ops {
+	j := &txJournal{Started: now()}
+	fail := func(err error) error {
+		d.txAbortHolds(final)
+		d.rollbackTxJournal(id, j)
+		d.removeTxJournal(id)
+		return fmt.Errorf("apply transaction: %v", err)
+	}
+	for i := range ops {
+		op := &ops[i]
+		entry, rec, err := d.prepareTxJournalOp(id, i, op)
+		if err != nil {
+			return fail(err)
+		}
+		j.Ops = append(j.Ops, entry)
+		if err := d.saveTxJournal(id, j); err != nil {
+			return fail(err)
+		}
+		scope := d.txApplyScope(final, func(commitID string) error {
+			entry.SpecCommit = commitID
+			return d.saveTxJournal(id, j)
+		})
+		var nrec *pipelineRec
 		switch op.Kind {
 		case "create":
-			rec, err := d.applyCreate(op.Spec)
-			if err != nil {
-				d.txAbortHolds(final)
-				d.rollbackTx(applied)
-				return fmt.Errorf("apply transaction: %v", err)
-			}
-			op.SpecCommit = rec.SpecCommit
+			nrec, err = d.applyCreate(pipelinePlan{Spec: op.Spec}, scope)
 		case "update":
-			rec, err := d.loadPipeline(op.Spec.Name)
-			if err != nil {
-				d.txAbortHolds(final)
-				d.rollbackTx(applied)
-				return fmt.Errorf("apply transaction: %v", err)
-			}
 			// in-flight old-version work must not race the new head job
 			d.cancelPipelineJobs(op.Spec.Name)
-			nrec, err := d.applyUpdate(rec, op.Spec)
-			if err != nil {
-				d.txAbortHolds(final)
-				d.rollbackTx(applied)
-				return fmt.Errorf("apply transaction: %v", err)
-			}
-			op.SpecCommit = nrec.SpecCommit
+			nrec, err = d.applyUpdate(rec, op.Spec, scope)
 		}
-		applied = append(applied, op)
+		if err != nil {
+			return fail(err)
+		}
+		entry.Version = nrec.Version
+		entry.Applied = true
+		if err := d.saveTxJournal(id, j); err != nil {
+			return fail(err)
+		}
 	}
 	os.RemoveAll(d.txDir(id))
 
@@ -295,37 +597,107 @@ func (d *daemon) txAbortHolds(final map[string]client.Pipeline) {
 	txHoldMu.Unlock()
 }
 
-// rollbackTx undoes already-applied operations on a mid-apply failure:
-// created pipelines are removed, updated pipelines are restored from
-// their immutable version archives (the restored pipelines' historical
-// spec commits remain — they are durable history, not observable
-// pipeline state). The spec commits the applied operations wrote are
-// rolled back with them: each op recorded the spec-repository commit it
-// wrote when it applied, and rollback deletes it, so an aborted or
-// failed transaction leaves no orphaned spec commits — a failed
-// duplicate create (no update flag) leaves no temporary spec commit
-// behind, and a successful creation leaves exactly one. Spec commits
-// are durable before a pipeline is considered created and are cleaned
-// up on every failure path.
-func (d *daemon) rollbackTx(applied []txOp) {
-	for i := len(applied) - 1; i >= 0; i-- {
-		op := applied[i]
+// rollbackTxJournal undoes an attempt in reverse apply order. It is
+// idempotent: a rollback interrupted by a crash is retried from the same
+// journal (which is removed only after the whole rollback completes), so
+// repeated deletions/restores and a repeated spec-commit delete are safe.
+func (d *daemon) rollbackTxJournal(id string, j *txJournal) {
+	for i := len(j.Ops) - 1; i >= 0; i-- {
+		op := j.Ops[i]
+		if op == nil {
+			continue
+		}
+		// Only a commit this operation actually opened is deleted: the
+		// journal hook persists its id before the commit becomes durable
+		// history, so an operation that failed before writing one (a
+		// rejected update) must never delete the pipeline's existing,
+		// legitimate spec commit.
+		specCommit := op.SpecCommit
+
+		for _, repo := range op.CronStarted {
+			d.stopCronTicker(repo)
+		}
 		switch op.Kind {
 		case "create":
-			os.Remove(d.pipelinePath(op.Spec.Name))
-			os.RemoveAll(filepath.Join(d.state, "pipelines", "versions", op.Spec.Name))
-		case "update":
-			if b, err := os.ReadFile(d.versionPath(op.Spec.Name, op.Baseline)); err == nil {
-				os.WriteFile(d.pipelinePath(op.Spec.Name), b, 0o644)
+			os.Remove(d.pipelinePath(op.Name))
+			os.RemoveAll(filepath.Join(d.state, "pipelines", "versions", op.Name))
+			if !op.RepoExisted {
+				d.deleteRepoIfEmpty(op.Name)
 			}
+		case "update":
+			restored := false
+			if op.PrevRecord != "" {
+				if b, err := os.ReadFile(filepath.Join(d.txDir(id), op.PrevRecord)); err == nil {
+					if err := os.MkdirAll(filepath.Join(d.state, "pipelines"), 0o755); err == nil {
+						if os.WriteFile(d.pipelinePath(op.Name), b, 0o644) == nil {
+							restored = true
+						}
+					}
+				}
+			}
+			if !restored {
+				if b, err := os.ReadFile(d.versionPath(op.Name, op.Baseline)); err == nil {
+					os.WriteFile(d.pipelinePath(op.Name), b, 0o644)
+				}
+			}
+			if op.Version > op.Baseline {
+				os.Remove(d.versionPath(op.Name, op.Version))
+			}
+			d.restoreTxDedup(id, op)
 		}
-		// an aborted transaction leaves no spec commits behind:
-		// the applied op's definition commit is deleted with its pipeline
-		// — no orphaned entries on the failure path
-		if op.SpecCommit != "" {
-			d.deleteCommit(op.SpecCommit)
+		for _, repo := range op.SideRepos {
+			d.deleteRepoIfEmpty(repo)
+		}
+		if specCommit != "" {
+			// the op's definition commit is not durable history if it was
+			// rolled back; historical commits (referenced by an archived
+			// pipeline version) are never candidates here
+			d.deleteCommit(specCommit)
 		}
 	}
+}
+
+// restoreTxDedup puts the pipeline's datum table back to its pre-apply
+// bytes (or removes it when the update introduced it empty).
+func (d *daemon) restoreTxDedup(id string, op *txJournalOp) {
+	if op.DedupBackup != "" {
+		if b, err := os.ReadFile(filepath.Join(d.txDir(id), op.DedupBackup)); err == nil {
+			if os.MkdirAll(filepath.Dir(d.dedupPath(op.Name)), 0o755) == nil {
+				os.WriteFile(d.dedupPath(op.Name), b, 0o644)
+			}
+		}
+		return
+	}
+	if op.DedupAbsent {
+		os.Remove(d.dedupPath(op.Name))
+	}
+}
+
+// stopCronTicker stops exactly one cron schedule, identified by its
+// derived repository.
+func (d *daemon) stopCronTicker(repo string) {
+	d.cronMu.Lock()
+	if t, ok := d.cronTickers[repo]; ok {
+		t.cancel()
+		delete(d.cronTickers, repo)
+	}
+	d.cronMu.Unlock()
+}
+
+// deleteRepoIfEmpty removes a repository a transaction created, but only
+// while it holds no commits: a commit arriving meanwhile is another
+// writer's data, never the transaction's to discard.
+func (d *daemon) deleteRepoIfEmpty(name string) {
+	if name == "" || name == "spec" {
+		return
+	}
+	if _, err := os.Stat(d.store.RepoDir(name)); err != nil {
+		return
+	}
+	if len(d.repoCommitRecs(name)) > 0 {
+		return
+	}
+	d.store.DeleteRepo(name, true)
 }
 
 // ---- head-job coordination ----
