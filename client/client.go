@@ -63,6 +63,25 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("%s (%d)", e.Message, e.Status)
 }
 
+// ConflictError is a 409 API response — for a commit finish, the branch
+// head moved after the commit was opened, so the commit stays open until
+// the caller retargets it. Repo, Branch, Expected (the parent the commit
+// was opened on) and Actual (the head now) let callers act without
+// parsing Message. It unwraps to the *Error carrying the status and
+// message, so errors.As(err, *Error) keeps working.
+type ConflictError struct {
+	Status   int
+	Message  string
+	Repo     string
+	Branch   string
+	Expected string
+	Actual   string
+	api      *Error
+}
+
+func (e *ConflictError) Error() string { return e.Message }
+func (e *ConflictError) Unwrap() error { return e.api }
+
 // Client speaks Sandman's HTTP API.
 type Client struct {
 	base string
@@ -118,19 +137,41 @@ func (c *Client) do(method, p string, in, out any) error {
 // are {"error": msg} JSON; mux-generated 404/405 and any other non-JSON
 // body fall back to the raw text so callers print a readable message
 // instead of an empty one — the version-skew case (a new CLI hitting an
-// old daemon's missing endpoint) depends on this.
-func decodeError(status int, body []byte) *Error {
+// old daemon's missing endpoint) depends on this. A 409 becomes a
+// *ConflictError carrying the stale-head identities when the server
+// supplies them.
+func decodeError(status int, body []byte) error {
 	var e struct {
-		Error string `json:"error"`
+		Error    string `json:"error"`
+		Repo     string `json:"repo"`
+		Branch   string `json:"branch"`
+		Expected string `json:"expected"`
+		Actual   string `json:"actual"`
 	}
 	if json.Unmarshal(body, &e) == nil && e.Error != "" {
-		return &Error{Status: status, Message: e.Error}
+		base := &Error{Status: status, Message: e.Error}
+		if status == http.StatusConflict {
+			return &ConflictError{
+				Status:   status,
+				Message:  e.Error,
+				Repo:     e.Repo,
+				Branch:   e.Branch,
+				Expected: e.Expected,
+				Actual:   e.Actual,
+				api:      base,
+			}
+		}
+		return base
 	}
 	msg := strings.TrimSpace(string(body))
 	if msg == "" {
 		msg = http.StatusText(status)
 	}
-	return &Error{Status: status, Message: msg}
+	base := &Error{Status: status, Message: msg}
+	if status == http.StatusConflict {
+		return &ConflictError{Status: status, Message: msg, api: base}
+	}
+	return base
 }
 
 func (c *Client) doClient(hc *http.Client, method, p string, in, out any) error {

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -97,6 +98,28 @@ func dieErr(verb string, err error, hint string) {
 	default:
 		die(fmt.Sprintf("%s: %v", verb, err), 1)
 	}
+}
+
+// headLabel renders a commit head id, distinguishing the empty head of a
+// branch that had no commits from a concrete id.
+func headLabel(id string) string {
+	if id == "" {
+		return "(none)"
+	}
+	return id
+}
+
+// dieFinishErr is dieErr for a commit finish. A stale-head conflict means
+// the branch moved after the commit was opened: retrying the finish
+// unchanged cannot succeed, so name the expected and current heads and
+// tell the caller the one recovery step. Nothing is retried automatically.
+func dieFinishErr(verb string, err error) {
+	var conflict *client.ConflictError
+	if errors.As(err, &conflict) {
+		die(fmt.Sprintf("%s: %v (repo %s branch %s: expected head %s, current head %s) — reopen or retarget the open commit to the current head and retry; nothing was finished and no retry was attempted",
+			verb, err, conflict.Repo, conflict.Branch, headLabel(conflict.Expected), headLabel(conflict.Actual)), 1)
+	}
+	dieErr(verb, err, "")
 }
 
 // jsonOut is the shared --json flag of the list verbs: a command binds it
@@ -532,7 +555,7 @@ func newCommitCmd() *cobra.Command {
 			Args: cobra.ExactArgs(1),
 			Run: func(_ *cobra.Command, args []string) {
 				if _, err := cliClient().FinishCommit(args[0], "", false); err != nil {
-					dieErr("commit finish", err, "")
+					dieFinishErr("commit finish", err)
 				}
 				fmt.Printf("finished commit %s\n", args[0])
 			},
@@ -783,7 +806,7 @@ func newFileCmd() *cobra.Command {
 				dieErr("file copy", err, "")
 			}
 			if _, err := cliClient().FinishCommit(dst.ID, "", false); err != nil {
-				dieErr("file copy", err, "")
+				dieFinishErr("file copy", err)
 			}
 			fmt.Printf("copied %s to %s@%s:%s (commit %s)\n", srcPath, dstRepo, dstBranch, dstPath, dst.ID)
 		},
@@ -811,7 +834,7 @@ func newFileCmd() *cobra.Command {
 					dieErr("file delete", err, "")
 				}
 				if _, err := cliClient().FinishCommit(cm.ID, "", false); err != nil {
-					dieErr("file delete", err, "")
+					dieFinishErr("file delete", err)
 				}
 				fmt.Printf("deleted %s@%s:%s (commit %s)\n", repo, branch, path, cm.ID)
 			},
