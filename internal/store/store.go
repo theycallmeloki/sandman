@@ -1083,6 +1083,126 @@ func (s *Store) CopyFile(dstCommitID, dstPath, srcCommitID, srcPath string, over
 	return s.SaveCommit(dstRec)
 }
 
+// PublishView replaces an open commit's resolved view with src: every
+// source entry's existing blob parts become the commit's ops, and every
+// path in the commit's prior view that src lacks is tombstoned. Content
+// is published by reference — a part's SHA already names stored bytes, so
+// nothing is read back or rewritten (WriteBlob would dedupe the same
+// SHA, but reusing the parts avoids even the read). Paths whose
+// accumulated content is already identical are left untouched, so
+// re-publishing an unchanged source adds no ops. Nested paths need no
+// special case: "a/b" is just a path, and the resolved view decides the
+// final tree.
+//
+// The whole view is validated and assembled before the commit record is
+// saved, so a rejected publish leaves the open commit unchanged.
+//
+// Follow-up (owners of pipeline.go/jobs.go and spout.go): pipeline output
+// assembly (AddFilesFromDir + TombstoneRemoved) and the spout cycle
+// (OverwriteFile per changed file) still write file-by-file. Where they
+// have a resolved source view in hand, they can call PublishView instead
+// and publish by reference.
+func (s *Store) PublishView(commitID string, src map[string]ViewEntry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, err := s.LoadCommitByID(commitID)
+	if err != nil {
+		return notFound("commit %q not found", commitID)
+	}
+	if !rec.Started || rec.Finished {
+		return fmt.Errorf("commit %q is not open for writes", commitID)
+	}
+	view := s.ResolveView(rec)
+	paths := make([]string, 0, len(src))
+	for p := range src {
+		if !validPath(p) {
+			return fmt.Errorf("invalid file path %q", p)
+		}
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	var deleted []string
+	for p := range view {
+		if _, ok := src[p]; !ok {
+			deleted = append(deleted, p)
+		}
+	}
+	sort.Strings(deleted)
+	entries := make([]fileOp, 0, len(deleted)+len(src))
+	for _, p := range deleted {
+		entries = append(entries, fileOp{Path: p, Delete: true})
+	}
+	for _, p := range paths {
+		parts := src[p].parts
+		if len(parts) == 0 {
+			return fmt.Errorf("path %q has no content parts to publish", p)
+		}
+		if sameViewContent(view[p].parts, parts) {
+			continue // the path already holds exactly this content
+		}
+		// The first part resets any inherited content; the rest append in
+		// the source's own order, preserving its accumulated segments.
+		for i, part := range parts {
+			entries = append(entries, fileOp{
+				Path:      p,
+				SHA:       part.SHA,
+				Size:      part.Size,
+				Overwrite: i == 0 || part.Overwrite,
+			})
+		}
+	}
+	// The final view is what materializes on disk, so judge case collisions
+	// against it: a tombstoned path is gone and must not veto a surviving
+	// differently-cased path.
+	if s.caseInsensitive() {
+		final := make(map[string]ViewEntry, len(view)+len(paths))
+		for p, e := range view {
+			final[p] = e
+		}
+		for _, p := range deleted {
+			delete(final, p)
+		}
+		for _, p := range paths {
+			final[p] = src[p]
+		}
+		if err := s.checkPathsCase(final, paths); err != nil {
+			return err
+		}
+	}
+	rec.Ops = append(rec.Ops, entries...)
+	return s.SaveCommit(rec)
+}
+
+// sameViewContent reports whether two ordered part sequences accumulate the
+// same bytes. Only the parts from the last overwrite on contribute (earlier
+// parts are reset away), and the overwrite bit itself carries no bytes, so
+// the remaining blob references can be compared directly — no content is
+// read. Different segmentations of equal bytes (one blob vs two) are not
+// detected; the path is simply republished by reference.
+func sameViewContent(a, b []ViewPart) bool {
+	a, b = viewContentParts(a), viewContentParts(b)
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].SHA != b[i].SHA || a[i].Size != b[i].Size {
+			return false
+		}
+	}
+	return true
+}
+
+// viewContentParts is the part sequence from the last overwrite on: what the
+// entry's accumulated content is made of.
+func viewContentParts(parts []ViewPart) []ViewPart {
+	for i := len(parts) - 1; i >= 0; i-- {
+		if parts[i].Overwrite {
+			return parts[i:]
+		}
+	}
+	return parts
+}
+
 // finishCommit closes the commit, advances the branch ref, and reports the
 // final record. An explicitly empty commit (empty=true) is a real commit
 // whose view is nothing — parent files are not readable through it.

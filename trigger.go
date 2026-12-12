@@ -158,10 +158,11 @@ func (d *daemon) fireTrigger(pipeline string, pos int, in client.Input, cm clien
 
 // fireOnce creates one trigger commit: the watched branch's current view
 // (all accumulated data, not just the newest delta) on the accumulation
-// branch. The snapshot replaces the branch's previous view, so paths that
-// vanished from the source must be tombstoned here too — overwriting only
-// the surviving paths would leave a deleted file readable from the prior
-// firing. Any write failure abandons the commit (no partial snapshot is
+// branch. The snapshot replaces the branch's previous view — PublishView
+// publishes the source's existing blob parts by reference and tombstones
+// paths that vanished from the source, so a deleted file is never left
+// readable from the prior firing and unchanged content is not rewritten.
+// Any publish failure abandons the commit (no partial snapshot is
 // published).
 func (d *daemon) fireOnce(pipeline, branch string, in client.Input, cm client.Commit) {
 	snapshot, err := d.store.ResolveViewByID(cm.ID)
@@ -169,34 +170,7 @@ func (d *daemon) fireOnce(pipeline, branch string, in client.Input, cm client.Co
 		return
 	}
 	d.commitRevision(in.Repo, branch, func(commitID string) bool {
-		rec, err := d.store.LoadCommitByID(commitID)
-		if err != nil {
-			return false
-		}
-		if rec.ParentID != "" {
-			parent, err := d.store.ResolveViewByID(rec.ParentID)
-			if err != nil {
-				return false
-			}
-			for p := range parent {
-				if _, ok := snapshot[p]; ok {
-					continue
-				}
-				if err := d.store.DeleteFile(commitID, p); err != nil {
-					return false
-				}
-			}
-		}
-		for p, f := range snapshot {
-			b, err := f.Bytes(d.store)
-			if err != nil {
-				return false
-			}
-			if err := d.store.OverwriteFile(commitID, p, b); err != nil {
-				return false
-			}
-		}
-		return true
+		return d.store.PublishView(commitID, snapshot) == nil
 	}, nil)
 }
 
