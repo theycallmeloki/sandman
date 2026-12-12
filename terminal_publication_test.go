@@ -114,6 +114,14 @@ func waitTerminalDeliveries(t *testing.T, d *daemon) {
 			}
 		}
 		if !active {
+			// A downstream job records its terminal state before it publishes
+			// that terminal revision. Stay here until the job leaves the
+			// registry: the publication (and its delivery file) follows.
+			d.jobsMu.Lock()
+			active = len(d.running) > 0
+			d.jobsMu.Unlock()
+		}
+		if !active {
 			return
 		}
 		if time.Now().After(deadline) {
