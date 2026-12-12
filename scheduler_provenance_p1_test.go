@@ -35,6 +35,7 @@ func newP1Daemon(t *testing.T) (*daemon, *store.Store, string) {
 	dir := t.TempDir()
 	st := store.New(filepath.Join(dir, "store"))
 	d := &daemon{state: dir, store: st, name: "p1", running: map[string]*runningJob{}}
+	t.Cleanup(func() { waitTerminalDeliveries(t, d) })
 	return d, st, dir
 }
 
@@ -394,11 +395,21 @@ func TestPropagationUsesPersistedRequest(t *testing.T) {
 	if j.OutputCommit == "" {
 		t.Fatal("propagated failure published no output commit; the DAG must stay continuous")
 	}
-	out, err := st.LoadCommitByID(j.OutputCommit)
+	// The terminal job record is durable before the empty output commit is
+	// finished; wait for publication instead of racing it.
+	deadline := time.Now().Add(10 * time.Second)
+	var out *store.CommitRec
+	for time.Now().Before(deadline) {
+		out, err = st.LoadCommitByID(j.OutputCommit)
+		if err == nil && out.Finished {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if err != nil {
 		t.Fatalf("load propagated output: %v", err)
 	}
-	if !out.Finished {
+	if out == nil || !out.Finished {
 		t.Fatalf("propagated output %s is not finished", j.OutputCommit)
 	}
 	for _, want := range []string{u1.ID, e1.ID} {
