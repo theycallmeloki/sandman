@@ -48,7 +48,9 @@ func TestSizeTriggerPublishesSnapshotByReference(t *testing.T) {
 		write(id, "top.txt", "one")
 		write(id, "keep.txt", "k")
 	})
-	d.fireOnce("pipe", accBranch, in, first)
+	if err := d.fireOnce("pipe", accBranch, in, first); err != nil {
+		t.Fatalf("first firing: %v", err)
+	}
 
 	head, err := st.HeadCommitRec("src", accBranch)
 	if err != nil {
@@ -70,7 +72,9 @@ func TestSizeTriggerPublishesSnapshotByReference(t *testing.T) {
 	// Every blob the second snapshot needs was written by the source commit;
 	// publishing it by reference must add none.
 	before := objectFiles(t, dir)
-	d.fireOnce("pipe", accBranch, in, second)
+	if err := d.fireOnce("pipe", accBranch, in, second); err != nil {
+		t.Fatalf("second firing: %v", err)
+	}
 	if after := objectFiles(t, dir); !slices.Equal(before, after) {
 		t.Fatalf("firing rewrote content: objects before %v, after %v", before, after)
 	}

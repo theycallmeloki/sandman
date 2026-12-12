@@ -43,7 +43,9 @@ func TestSizeTriggerSnapshotReflectsDeletions(t *testing.T) {
 			t.Fatalf("write gone.txt: %v", err)
 		}
 	})
-	d.fireOnce("pipe", accBranch, in, first)
+	if err := d.fireOnce("pipe", accBranch, in, first); err != nil {
+		t.Fatalf("first firing: %v", err)
+	}
 
 	head, err := st.HeadCommitRec("src", accBranch)
 	if err != nil {
@@ -62,7 +64,9 @@ func TestSizeTriggerSnapshotReflectsDeletions(t *testing.T) {
 			t.Fatalf("rewrite keep.txt: %v", err)
 		}
 	})
-	d.fireOnce("pipe", accBranch, in, second)
+	if err := d.fireOnce("pipe", accBranch, in, second); err != nil {
+		t.Fatalf("second firing: %v", err)
+	}
 
 	head, err = st.HeadCommitRec("src", accBranch)
 	if err != nil {
