@@ -128,11 +128,13 @@ func (d *daemon) saveJob(rec *jobRec) error {
 	if err := os.Rename(tmp, filepath.Join(dir, "job.json")); err != nil {
 		return err
 	}
-	// mirror the record's activity into the in-memory index before any
+	// mirror the record's activity into the in-memory indexes before any
 	// waiter runs: a queue/running record claims its pipeline+input-set
-	// key, a terminal record releases it. Every state write funnels here,
-	// so the trigger's duplicate guard never rescans job history.
+	// key, a terminal record releases it, and a produced output commit is
+	// resolvable without rescanning job history. Every state write funnels
+	// here, so the trigger's duplicate guard never rescans job history.
 	d.observeActiveJob(rec)
+	d.observeOutputJob(rec)
 	// every job-record change can advance a flush (a new job, a datum
 	// state, a terminal transition): wake the blocking waits
 	d.stateChanged.signal()
@@ -156,6 +158,11 @@ func (d *daemon) requirePipeline(pipeline string) error {
 	return nil
 }
 
+// jobHistoryListings counts full job-directory scans. Dispatch and
+// provenance lookups must stay off this path; tests assert it does not
+// move while a trigger runs.
+var jobHistoryListings atomic.Int64
+
 // listJobsFiltered lists jobs, applying the pipeline, output-commit, and
 // inclusive state-set filters, plus a history depth (0 = current version
 // only, N = N most recent versions, -1 = every version). The output-commit
@@ -171,6 +178,7 @@ func (d *daemon) requirePipeline(pipeline string) error {
 // Listing jobs for a pipeline that does not exist is an error, not an
 // empty list.
 func (d *daemon) listJobsFiltered(pipeline, outputCommit string, states []string, full bool, history *int, inputCommits []string) ([]client.Job, error) {
+	jobHistoryListings.Add(1)
 	if pipeline != "" {
 		if err := d.requirePipeline(pipeline); err != nil {
 			return nil, err
@@ -365,10 +373,12 @@ func (d *daemon) jobProgress(rec *jobRec, workers []client.WorkerStatus) *client
 // lost that way has no pending work left and returns to standby, to be
 // re-triggered by fresh input.
 func (d *daemon) markStaleJobsFailed() {
-	// rebuild the active-job index from the durable records first: the
-	// index is the trigger path's only view of in-flight work, and the
-	// terminal transitions below then remove each stale job from it
+	// rebuild the in-memory job indexes from the durable records first:
+	// the active set is the trigger path's only view of in-flight work,
+	// the output index is the only producer lookup, and the terminal
+	// transitions below remove each stale job from both
 	d.rebuildActiveJobIndex()
+	d.rebuildOutputJobIndex()
 	for _, j := range d.mustListJobs() {
 		if j.State == stateRunning || j.State == stateQueued {
 			// Preserve the evidence the job already produced: a job that
@@ -436,28 +446,169 @@ func (d *daemon) mustListJobs() []client.Job {
 
 // jobByOutput finds the job that produced a commit, if any. Commits with
 // no producing job — user commits and spec commits — are not failures.
-// Resolution reads only the persisted job records and matches the exact
-// output commit, never a branch head: the producing job of a revision is
-// fixed when that revision is published and cannot be substituted by a
-// newer one. When several records name the same output commit (a repaired
-// or duplicated record), the smallest job id wins, so every caller — the
-// failure propagation and the provenance walk — resolves the same job
-// regardless of directory iteration order.
+// Resolution reads only the output-commit index and the indexed job's
+// record, never a branch head and never job history: the producing job of
+// a revision is fixed when that revision is published and cannot be
+// substituted by a newer one. When several records name the same output
+// commit (a repaired or duplicated record), the smallest job id wins, so
+// every caller — the failure propagation and the provenance walk —
+// resolves the same job regardless of directory iteration order.
 func (d *daemon) jobByOutput(commitID string) (client.Job, bool) {
 	if commitID == "" {
 		return client.Job{}, false
 	}
-	var best client.Job
-	found := false
-	for _, j := range d.mustListJobs() {
-		if j.OutputCommit != commitID || j.ID == "" {
+	idx := d.outputJobs()
+	for {
+		id, ok := idx.smallest(commitID)
+		if !ok {
+			return client.Job{}, false
+		}
+		rec, err := d.loadJobRec(id)
+		if err != nil {
+			// the record was removed behind the index (an explicit delete
+			// that bypassed saveJob): drop the stale entry and fall through
+			// to the next duplicate producer, if any.
+			idx.remove(id)
 			continue
 		}
-		if !found || j.ID < best.ID {
-			best, found = j, true
+		return rec.job(), true
+	}
+}
+
+// outputJobIndex maps a produced output commit to the ids of the jobs that
+// named it. It is an in-memory projection of the durable job records,
+// maintained by saveJob/deleteJob and rebuilt once at startup: resolving a
+// commit's producer must never walk the job directory (historical jobs can
+// number in the millions, and the provenance walk calls this per hop).
+type outputJobIndex struct {
+	mu sync.RWMutex
+	// byOutput maps an output commit id to its producing job ids. More
+	// than one record may name the same commit (a duplicate/ repaired
+	// record); jobByOutput picks the smallest id deterministically.
+	byOutput map[string]map[string]struct{}
+	// byJob maps a job id to the output commit it currently names, so a
+	// record that first saved without an output and later gained one (or
+	// changed it) releases its previous key.
+	byJob map[string]string
+}
+
+// outputIndexes holds one output index per daemon (same lifetime and
+// isolation rule as activeIndexes).
+var outputIndexes sync.Map
+
+func (d *daemon) outputJobs() *outputJobIndex {
+	if v, ok := outputIndexes.Load(d); ok {
+		return v.(*outputJobIndex)
+	}
+	idx := &outputJobIndex{
+		byOutput: map[string]map[string]struct{}{},
+		byJob:    map[string]string{},
+	}
+	v, _ := outputIndexes.LoadOrStore(d, idx)
+	return v.(*outputJobIndex)
+}
+
+// observe mirrors one saved record's output link into the index. A record
+// with no output commit (still running, or a failed job that never
+// published) occupies no output key but is still tracked so a later save
+// can move it.
+func (d *daemon) observeOutputJob(rec *jobRec) {
+	d.outputJobs().observe(rec.ID, rec.OutputCommit)
+}
+
+func (idx *outputJobIndex) observe(id, commit string) {
+	if id == "" {
+		return
+	}
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	if prev, ok := idx.byJob[id]; ok {
+		if prev == commit {
+			return
+		}
+		idx.removeLocked(id)
+	}
+	if commit == "" {
+		return
+	}
+	idx.byJob[id] = commit
+	ids := idx.byOutput[commit]
+	if ids == nil {
+		ids = map[string]struct{}{}
+		idx.byOutput[commit] = ids
+	}
+	ids[id] = struct{}{}
+}
+
+func (idx *outputJobIndex) removeLocked(id string) {
+	commit, ok := idx.byJob[id]
+	if !ok {
+		return
+	}
+	delete(idx.byJob, id)
+	ids := idx.byOutput[commit]
+	delete(ids, id)
+	if len(ids) == 0 {
+		delete(idx.byOutput, commit)
+	}
+}
+
+// remove drops a job id explicitly (record deleted without a save).
+func (idx *outputJobIndex) remove(id string) {
+	idx.mu.Lock()
+	idx.removeLocked(id)
+	idx.mu.Unlock()
+}
+
+// clear drops every entry (the whole job set was reset).
+func (idx *outputJobIndex) clear() {
+	idx.mu.Lock()
+	idx.byOutput = map[string]map[string]struct{}{}
+	idx.byJob = map[string]string{}
+	idx.mu.Unlock()
+}
+
+// smallest returns the deterministically chosen producer id for a commit:
+// the smallest job id in the commit's set.
+func (idx *outputJobIndex) smallest(commit string) (string, bool) {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+	ids := idx.byOutput[commit]
+	best := ""
+	for id := range ids {
+		if best == "" || id < best {
+			best = id
 		}
 	}
-	return best, found
+	return best, best != ""
+}
+
+// rebuild replaces the index with the durable records' output links.
+func (idx *outputJobIndex) rebuild(jobs []client.Job) {
+	byOutput := map[string]map[string]struct{}{}
+	byJob := map[string]string{}
+	for _, j := range jobs {
+		if j.ID == "" || j.OutputCommit == "" {
+			continue
+		}
+		byJob[j.ID] = j.OutputCommit
+		ids := byOutput[j.OutputCommit]
+		if ids == nil {
+			ids = map[string]struct{}{}
+			byOutput[j.OutputCommit] = ids
+		}
+		ids[j.ID] = struct{}{}
+	}
+	idx.mu.Lock()
+	idx.byOutput = byOutput
+	idx.byJob = byJob
+	idx.mu.Unlock()
+}
+
+// rebuildOutputJobIndex reconstructs the output index from the durable job
+// records (startup, before any provenance lookup runs).
+func (d *daemon) rebuildOutputJobIndex() {
+	d.outputJobs().rebuild(d.mustListJobs())
 }
 
 // propagatedFailure resolves the upstream failure a job inherits from its
@@ -635,25 +786,27 @@ func (d *daemon) notifyCommitBody(deliveryKey string, cm client.Commit, already 
 	// size triggers watching the commit's branch accumulate their bytes and
 	// may fire; the trigger commits they create re-enter here
 	d.accumulateTriggers(cm)
-	pipes, _ := d.listPipelinesFiltered(nil, "", false)
-	for _, p := range pipes {
-		if p.State == stateFailure || p.State == stateCrashed {
-			continue
-		}
+	// only the commit's subscribers are candidates: the repository/branch
+	// index replaced a full pipeline listing, so dispatch cost tracks the
+	// consumers of this revision, not the size of the pipeline fleet.
+	for _, name := range d.subscribersFor(cm.Repo, cm.Branch) {
 		// A pipeline whose transaction head job has not been scheduled yet
 		// must not be triggered twice: the transaction coordinator is the
 		// sole scheduler for it.
-		if txNoteTrigger(p.Name) {
+		if txNoteTrigger(name) {
 			continue
 		}
-		rec, err := d.loadPipeline(p.Name)
+		rec, err := d.loadPipeline(name)
 		if err != nil || rec.Pipeline.Input == nil {
+			continue
+		}
+		if rec.State == stateFailure || rec.State == stateCrashed {
 			continue
 		}
 		if rec.Stopped {
 			continue // stopped pipelines ignore new commits
 		}
-		if already[rec.Pipeline.Name] {
+		if already[name] {
 			continue // this delivery already spawned the pipeline's job
 		}
 		if rec.Pipeline.Service != nil {
@@ -1580,9 +1733,10 @@ func (d *daemon) deleteJob(id string) error {
 	err := os.RemoveAll(d.jobDir(id))
 	// a job deleted while still queued never writes a terminal record (its
 	// settle path refuses to resurrect a removed record), so release its
-	// active key here: an explicitly deleted job must never suppress a
-	// later wave.
+	// active key and its output-commit link here: an explicitly deleted
+	// job must neither suppress a later wave nor resolve a producer.
 	d.activeJobs().remove(id)
+	d.outputJobs().remove(id)
 	return err
 }
 
@@ -1657,6 +1811,8 @@ func (d *daemon) reset() error {
 	// every job record is gone; a queued job cancelled above may have lost
 	// the race to write its terminal record before the wipe
 	d.activeJobs().clear()
+	d.outputJobs().clear()
+	d.pipelineSubs().clear()
 	// the spec repository is internal and recreated empty
 	return d.store.CreateRepo("spec")
 }

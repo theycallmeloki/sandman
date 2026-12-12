@@ -225,8 +225,12 @@ func cmdDaemon(args []string) {
 	// of the daemon; a restart finds it already there
 	d.store.CreateRepo("spec")
 	pruneOrphans(*name)
-	d.markStaleJobsFailed()        // jobs running in a previous daemon died with it
-	d.reconcileTransactions()      // half-applied transactions roll back before anything restarts
+	d.markStaleJobsFailed()   // jobs running in a previous daemon died with it
+	d.reconcileTransactions() // half-applied transactions roll back before anything restarts
+	// the subscriber index is rebuilt after transaction recovery (a
+	// rollback restores/removes pipeline records) and before any durable
+	// delivery is replayed, so reconciliation sees the final fleet.
+	d.rebuildPipelineSubscriberIndex()
 	d.reconcileOrphanCommits()     // finished records stranded before their branch ref surface for an operator
 	d.respawnBackgroundJobs()      // spout/service pipelines come back with their marker state
 	d.restartCronTickers()         // persisted cron schedules died with the old process

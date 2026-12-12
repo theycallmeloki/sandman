@@ -477,14 +477,25 @@ func (d *daemon) commitDelta(cm client.Commit) (int64, error) {
 // watched branch's accumulated view to the trigger's accumulation branch
 // — whose finish triggers the pipeline normally.
 func (d *daemon) accumulateTriggers(cm client.Commit) {
-	pipes, err := d.listPipelinesFiltered(nil, "", false)
-	if err != nil {
-		return
+	// only pipelines that subscribe to the commit's repo/branch can hold a
+	// size trigger watching it; the subscriber index keeps this walk off
+	// the whole pipeline fleet. The watched branch is indexed as a second
+	// subscription of the trigger node, so a commit on it resolves here
+	// even though the input consumes its derived accumulation branch.
+	subs := d.ensurePipelineSubscribers().lookup(makeSubscriberKey(cm.Repo, cm.Branch))
+	names := make([]string, 0, len(subs))
+	for name := range subs {
+		names = append(names, name)
 	}
-	for _, p := range pipes {
-		rec, err := d.loadPipeline(p.Name)
+	sort.Strings(names)
+	for _, name := range names {
+		rec, err := d.loadPipeline(name)
 		if err != nil || rec.Pipeline.Input == nil || rec.Stopped {
 			continue
+		}
+		wanted := make(map[int]struct{}, len(subs[name]))
+		for _, pos := range subs[name] {
+			wanted[pos] = struct{}{}
 		}
 		pos := 0
 		// union members carry no size triggers (rejected at creation);
@@ -492,7 +503,8 @@ func (d *daemon) accumulateTriggers(cm client.Commit) {
 		// deriveTriggerBranches, whose numbering the trigger ledgers and
 		// accumulation branches depend on
 		walkInputs(rec.Pipeline.Input, func(in *client.Input) {
-			if in.Trigger != nil && in.Trigger.SizeBytes > 0 && in.Repo == cm.Repo && in.Trigger.Branch == cm.Branch {
+			if _, ok := wanted[pos]; ok && in.Trigger != nil && in.Trigger.SizeBytes > 0 &&
+				in.Repo == cm.Repo && in.Trigger.Branch == cm.Branch {
 				if err := d.fireTrigger(rec.Pipeline.Name, pos, *in, cm); err != nil {
 					// No caller can retry a background trigger, so the
 					// failure is logged with its subject: the ledger keeps
