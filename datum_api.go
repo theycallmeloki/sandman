@@ -21,29 +21,51 @@ import (
 // distinct and queryable separately from the normal output tree — and its
 // change propagates through the DAG so downstream pipelines can consume
 // it like any branch and run on it.
-func (d *daemon) writeStatsCommit(pl pipelineRec, dedup map[string]datumState, datums []datum) string {
+//
+// Publication goes through the shared primitive, which stamps the job's
+// derivation and journals a suppressed delivery. The caller decides when
+// the statistics wave is a processing event (notifyCommit): the statistics
+// commit is written before the job's terminal success/egress outcome is
+// known, and manual/killed runs never notify. A failed per-datum write
+// closes the commit empty (all-or-nothing), exactly as before.
+func (d *daemon) writeStatsCommit(pl pipelineRec, dedup map[string]datumState, datums []datum, provenance []string) string {
 	m := d.repoLock(pl.Pipeline.Name)
 	m.Lock()
 	defer m.Unlock()
-	cm, err := d.store.StartCommit(pl.Pipeline.Name, "stats", "")
-	if err != nil {
+	var commitID string
+	writeFailed := false
+	var pub *commitPublication
+	pub = &commitPublication{
+		Repo:       pl.Pipeline.Name,
+		Branch:     "stats",
+		Provenance: provenance,
+		Notify:     false,
+		Write: func(id string) error {
+			commitID = id
+			for i, dt := range datums {
+				b, err := json.Marshal(dedup[dt.ID])
+				if err != nil {
+					continue
+				}
+				if err := d.store.OverwriteFile(id, fmt.Sprintf("%06d", i), b); err != nil {
+					// all-or-nothing: the empty commit still lands on the
+					// stats branch, but it is not reported as a statistics
+					// revision (no downstream wave).
+					pub.Empty = true
+					writeFailed = true
+					return nil
+				}
+			}
+			return nil
+		},
+	}
+	if _, err := d.publishCommit(pub); err != nil {
 		return ""
 	}
-	for i, dt := range datums {
-		b, err := json.Marshal(dedup[dt.ID])
-		if err != nil {
-			continue
-		}
-		if err := d.store.OverwriteFile(cm.ID, fmt.Sprintf("%06d", i), b); err != nil {
-			d.store.FinishCommit(cm.ID, "", true)
-			return ""
-		}
-	}
-	fin, err := d.store.FinishCommit(cm.ID, "", false)
-	if err != nil {
+	if writeFailed {
 		return ""
 	}
-	return fin.ID
+	return commitID
 }
 
 // restartDatum aborts a datum's current processing and starts it over

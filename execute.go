@@ -684,14 +684,14 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		if pl.Pipeline.EnableStats {
 			// the failed job's datum records are still published on the
 			// stats branch (output + statistics commits)
-			if statsID := d.writeStatsCommit(pl, dedup, datums); statsID != "" {
+			if statsID := d.writeStatsCommit(pl, dedup, datums, d.provenanceFor(rec.InputCommits)); statsID != "" {
 				rec.StatsCommit = statsID
 			}
 		}
 		d.saveDedup(pl.Pipeline.Name, dedup)
 		if rec.StatsCommit != "" {
 			if sc, err := d.store.InspectCommit(rec.StatsCommit); err == nil {
-				d.triggerForCommit(sc)
+				d.notifyCommit(sc)
 			}
 		}
 		return
@@ -733,7 +733,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		// commit on the output repo's "stats" branch, consumable downstream
 		// (two commits per job: output + statistics)
 		if pl.Pipeline.EnableStats {
-			if statsID := d.writeStatsCommit(pl, dedup, datums); statsID != "" {
+			if statsID := d.writeStatsCommit(pl, dedup, datums, d.provenanceFor(rec.InputCommits)); statsID != "" {
 				rec.StatsCommit = statsID
 			}
 		}
@@ -763,7 +763,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 	// statistics commit is the second wave.
 	if rec.State == stateSuccess && !rec.Manual && rec.StatsCommit != "" {
 		if sc, err := d.store.InspectCommit(rec.StatsCommit); err == nil {
-			d.triggerForCommit(sc)
+			d.notifyCommit(sc)
 		}
 	}
 }
@@ -789,37 +789,75 @@ func (d *daemon) publishTerminal(pl pipelineRec, rec *jobRec, outCommit client.C
 }
 
 // publishTerminalOutput is the single publication path for a job's
-// terminal output. It computes the revision's derivation from the job's
-// persisted request and hands it to the store's finalization together with
-// the finish, so the published commit is durable with its provenance in
-// the same operation that advances the head — there is no separate
-// post-finish write to lose, and publication never leaves an unprovenanced
-// head. It publishes the revision (uploading outDir, or finishing it
-// explicitly empty), runs the caller's settle step when one is supplied,
-// and notifies downstream. settle is the success path's post-publication
-// work (statistics, egress, and the terminal success record): it may still
-// turn the job into a failure and runs before the notification, so the
-// downstream trigger observes that failure and propagates it. A killed
-// job's output and a manual run's are not processing waves: they publish
-// (the DAG stays continuous) but never notify. Callers that pass no settle
-// must save the terminal job record before calling — the trigger resolves
-// the producing job to propagate a failure.
+// terminal output. It runs through the shared publication primitive, which
+// journals the downstream delivery before advancing the head and notifies
+// only after the finished revision (with its provenance) is durable.
+//
+// Concurrent jobs of one pipeline open their output commits at job start
+// and finish here; the per-output-repo publication lock plus the re-parent
+// keeps the branch linear — the later finish lands on the earlier finished
+// commit, never orphaning it — so pipeline output is never lost to the
+// store's expected-head conflict check. A writer outside the pipeline (the
+// commit API, a git push) may still move the head between the re-parent and
+// the finish; that is a real conflict, and the bounded re-parent retry
+// resolves it against the new head instead of failing the job.
+//
+// A failed upload closes the commit empty (all-or-nothing) and still
+// publishes its provenance; settle is the success path's post-publication
+// work (statistics, egress, and the terminal success record). It may turn
+// the job into a failure and runs before downstream notification, so the
+// trigger observes that failure and propagates it. A killed job's output
+// and a manual run's are not processing waves: they publish (the DAG stays
+// continuous) but store a suppressed delivery instead of notifying. Callers
+// that pass no settle must save the terminal job record before calling —
+// the trigger resolves the producing job to propagate a failure.
 func (d *daemon) publishTerminalOutput(pl pipelineRec, rec *jobRec, outCommit client.Commit, outDir string, empty, killed bool, settle func(client.Commit, error)) (client.Commit, error) {
-	fin, err := d.finishOutput(pl, outCommit, outDir, empty, d.provenanceFor(rec.InputCommits))
+	var uploadErr error
+	var pub *commitPublication
+	pub = &commitPublication{
+		Repo:       pl.Pipeline.Name,
+		Branch:     outputBranch(pl),
+		Provenance: d.provenanceFor(rec.InputCommits),
+		Open:       outCommit,
+		Empty:      empty,
+		Linear:     true,
+		LockRepo:   true,
+		Notify:     !killed && !rec.Manual,
+		Prepare: func(commitID string) error {
+			if pub.Empty {
+				return nil
+			}
+			if err := d.store.AddFilesFromDir(commitID, outDir); err != nil {
+				// all-or-nothing: a failed upload closes the commit empty;
+				// the error still settles the job as failed.
+				pub.Empty = true
+				uploadErr = err
+				return nil
+			}
+			// deletions propagate to the output revision: paths that were in
+			// the parent's view and are gone from this output are tombstoned
+			// (a deleted input file is absent, not stale)
+			d.store.TombstoneRemoved(commitID, outDir)
+			return nil
+		},
+		AfterPublish: func(fin client.Commit, finishErr error) {
+			if settle == nil {
+				return
+			}
+			if uploadErr != nil {
+				finishErr = uploadErr
+			}
+			settle(fin, finishErr)
+		},
+	}
+	fin, err := d.publishCommit(pub)
 	if fin.ID == "" {
-		// finishOutput closes the commit empty when the upload fails and
-		// returns the zero commit: the terminal revision is still the one
-		// the caller opened, and its provenance was finalized with it.
+		// The terminal revision is the commit the caller opened; its
+		// provenance was finalized with it even when the finish failed.
 		fin = outCommit
 	}
-	if settle != nil {
-		settle(fin, err)
-	}
-	if killed || rec.Manual {
-		return fin, err
-	}
-	if cm, ierr := d.store.InspectCommit(fin.ID); ierr == nil {
-		d.triggerForCommit(cm)
+	if uploadErr != nil {
+		return fin, uploadErr
 	}
 	return fin, err
 }

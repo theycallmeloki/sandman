@@ -459,12 +459,11 @@ func (d *daemon) finishCommitH(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeBody(r, &body); err != nil {
 		return fmt.Errorf("invalid request body")
 	}
-	cm, err := d.store.FinishCommit(r.PathValue("id"), body.Description, body.Empty)
+	cm, err := d.finishPublishedCommit(r.PathValue("id"), body.Description, body.Empty)
 	if err != nil {
 		return err
 	}
 	writeJSON(w, cm)
-	d.triggerForCommit(cm)
 	return nil
 }
 

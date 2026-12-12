@@ -1,0 +1,577 @@
+package main
+
+// Durable commit publication and downstream delivery.
+//
+// Every producer that finishes a revision (the HTTP/MCP commit API,
+// pipeline output, spout cycles, size-trigger snapshots, git ingestion,
+// statistics commits) funnels through publishCommit. The durability order
+// is deliberate:
+//
+//  1. fill the open commit (writer-specific writes, tombstones, uploads);
+//  2. persist a delivery intent for the commit, keyed by
+//     (repo, branch, commit id), under <state>/deliveries;
+//  3. finish the commit, stamping provenance and advancing the branch head;
+//  4. consume the delivery: spawn the consuming pipelines' jobs, then mark
+//     the delivery delivered.
+//
+// A crash before (3) leaves an open, unfinished commit and at worst a
+// pending intent that startup reconciliation discards because the branch
+// head never moved. A crash after (3) leaves a finished revision on its
+// branch whose pending intent reconciliation delivers exactly once. A crash
+// during (4) leaves the intent in the "delivering" state; on the next
+// attempt the jobs already created for that delivery are read back from the
+// durable job records and their pipelines are skipped, so a redelivery
+// cannot fire a pipeline twice.
+//
+// A suppressed delivery (Notify=false) is a real commit whose downstream
+// wave is not automatic (manual/killed output, statistics written before the
+// job's final state is known). It gets the same durable record, but
+// reconciliation resolves it without firing; an explicit notifyCommit later
+// promotes and consumes it, preserving the producer's existing trigger
+// timing.
+//
+// Lock ordering: for a publication of an already-open commit (the finish
+// API, the panic settle) publicationOpenMu is taken first, then — for a
+// linear output — the per-output-repo lock, then the store's write mutex.
+// The repo lock is released before the post-publication work and the
+// delivery consume, so the notification path never runs with the commit
+// locks held. publicationOpenMu is released only after the loser can
+// observe the winner's delivered/suppressed record. The delivery claim and
+// trigger's job lock are independent, short critical sections acquired
+// only after the commit is durable. No path takes these in the reverse
+// order, and no external database is involved.
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"sandman/client"
+)
+
+// errPublicationAbandoned marks a producer's refusal to publish (a failed
+// file write, a rejected snapshot): the open commit is left unfinished and
+// no intent is journaled.
+var errPublicationAbandoned = errors.New("publication abandoned")
+
+// Delivery lifecycle states. A record is created pending, moves to
+// delivering once a consumer owns it, and ends delivered. The intermediate
+// state is what makes a crash mid-consumption recognizable: the retry reads
+// the jobs already created for the delivery instead of spawning them again.
+const (
+	deliveryPending    = "pending"
+	deliveryDelivering = "delivering"
+	deliveryDelivered  = "delivered"
+	// deliverySuppressed is a finished revision whose downstream wave is
+	// not automatic (manual/killed output, statistics before the job's
+	// final outcome). It is durable and reviewable, but reconciliation
+	// never fires it; notifyCommit promotes it when the producer decides
+	// the wave is real.
+	deliverySuppressed = "suppressed"
+)
+
+// commitDelivery is the durable downstream event for one finished revision.
+// Key is the delivery identity (repo+branch+commit); it is also recorded on
+// every job the delivery creates, so recovery can tell which pipelines have
+// already been notified.
+type commitDelivery struct {
+	Key        string `json:"key"`
+	CommitID   string `json:"commitId"`
+	Repo       string `json:"repo"`
+	Branch     string `json:"branch"`
+	Notify     bool   `json:"notify"`
+	State      string `json:"state"`
+	CreatedAt  string `json:"createdAt,omitempty"`
+	FinishedAt string `json:"finishedAt,omitempty"`
+}
+
+// publicationFault is the crash-injection seam: tests replace it to stop
+// publication at a durability boundary. Production leaves it nil. The
+// delivery bead's crash harness can reuse the same boundaries.
+var publicationFault func(step string, cm client.Commit) error
+
+const (
+	publicationAfterIntent = "after-intent"
+	publicationAfterHead   = "after-head"
+)
+
+// commitPublication is one revision's publication. The zero Open starts a
+// new commit; a non-zero Open finishes an already-open one (the commit API
+// and MCP finish path). Write/Prepare are the producer's file work; they
+// run before the intent is journaled, so a failure abandons the revision
+// with no event.
+type commitPublication struct {
+	Repo        string
+	Branch      string
+	Description string
+	Provenance  []string
+	Open        client.Commit
+	Empty       bool
+	// Write fills a newly started commit. Returning an error abandons the
+	// publication (the commit stays open).
+	Write func(commitID string) error
+	// Prepare runs after Write (and for an Open commit) before the intent
+	// is journaled. Producers use it for tombstones and uploads; it may
+	// mutate the publication (stats closes empty on a failed write).
+	Prepare func(commitID string) error
+	// Linear closes the commit onto the branch's current head (re-parent
+	// then finish, retrying stale-head conflicts) — pipeline output commits
+	// use this so concurrent jobs of one pipeline stay one line.
+	Linear bool
+	// LockRepo serializes the whole publication under the output repo's
+	// commit lock. finishOutput's callers use it; the API does not.
+	LockRepo bool
+	// Notify says the finished revision is a processing wave. False stores
+	// a suppressed delivery record (no automatic downstream job).
+	Notify bool
+	// AfterPublish runs after the revision is durable and its repo lock is
+	// released, before the downstream notification. The finish error (or a
+	// producer's deferred publish error) is passed through; a terminal job
+	// uses it to settle statistics/egress before downstream observes it.
+	AfterPublish func(cm client.Commit, err error)
+}
+
+// publicationKey is the delivery identity. Branch is part of it: retargeting
+// an existing commit to another branch is itself a trigger (createBranch),
+// and must be able to deliver the same revision once per watched branch.
+func publicationKey(repo, branch, commitID string) string {
+	sum := sha256.Sum256([]byte(repo + "\x00" + branch + "\x00" + commitID))
+	return hex.EncodeToString(sum[:])
+}
+
+func (d *daemon) deliveryDir() string {
+	return filepath.Join(d.state, "deliveries")
+}
+
+func (d *daemon) deliveryPath(key string) string {
+	return filepath.Join(d.deliveryDir(), key+".json")
+}
+
+func (d *daemon) saveCommitDelivery(rec commitDelivery) error {
+	if err := os.MkdirAll(d.deliveryDir(), 0o755); err != nil {
+		return err
+	}
+	b, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	path := d.deliveryPath(rec.Key)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func (d *daemon) loadCommitDelivery(key string) (commitDelivery, bool) {
+	b, err := os.ReadFile(d.deliveryPath(key))
+	if err != nil {
+		return commitDelivery{}, false
+	}
+	var rec commitDelivery
+	if err := json.Unmarshal(b, &rec); err != nil || rec.Key == "" {
+		return commitDelivery{}, false
+	}
+	return rec, true
+}
+
+func (d *daemon) removeCommitDelivery(key string) error {
+	err := os.Remove(d.deliveryPath(key))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
+// allCommitDeliveries lists every outstanding or completed delivery record,
+// for startup reconciliation. Completed records are kept so a repeated
+// trigger for the same revision (a branch retarget replay, a retried call)
+// is recognized as already delivered.
+func (d *daemon) allCommitDeliveries() []commitDelivery {
+	entries, err := os.ReadDir(d.deliveryDir())
+	if err != nil {
+		return nil
+	}
+	out := make([]commitDelivery, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
+			continue
+		}
+		rec, ok := d.loadCommitDelivery(e.Name()[:len(e.Name())-len(".json")])
+		if ok {
+			out = append(out, rec)
+		}
+	}
+	return out
+}
+
+// deliveryClaims keeps at most one goroutine consuming a given delivery.
+// The claim is independent of the trigger's job lock: publication finishes
+// commits (store mutex) and only then claims, so there is no lock ordering
+// between the two.
+var deliveryClaims = struct {
+	sync.Mutex
+	ids map[string]bool
+}{ids: map[string]bool{}}
+
+func claimCommitDelivery(key string) bool {
+	deliveryClaims.Lock()
+	defer deliveryClaims.Unlock()
+	if deliveryClaims.ids[key] {
+		return false
+	}
+	deliveryClaims.ids[key] = true
+	return true
+}
+
+func releaseCommitDelivery(key string) {
+	deliveryClaims.Lock()
+	delete(deliveryClaims.ids, key)
+	deliveryClaims.Unlock()
+}
+
+// publicationOpenMu serializes publications of already-open commits (the
+// HTTP/MCP finish API and the panic settle). New-commit publications have a
+// unique commit id and need no serialization; open-commit publications can
+// race each other for the same id (a repeated finish, a panic settle while
+// the job's own finish is landing). The lock is held across the durable
+// ordering, so the loser observes the winner's delivered/suppressed record
+// instead of overwriting it with a stale pending intent.
+var publicationOpenMu sync.Mutex
+
+// publishCommit is the single publication primitive every producer uses.
+// See the file comment for the durability order.
+func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
+	if d.store == nil {
+		return client.Commit{}, errors.New("no store")
+	}
+	if p.Open.ID != "" {
+		publicationOpenMu.Lock()
+		defer publicationOpenMu.Unlock()
+		// The commit may have been finished while this publisher waited.
+		// Refuse before journaling anything: republishing an already
+		// finished revision would replay its downstream wave.
+		if cur, err := d.store.LoadCommitByID(p.Open.ID); err == nil && cur.Finished {
+			return client.Commit{}, fmt.Errorf("commit %q already finished", p.Open.ID)
+		}
+	}
+	unlock := func() {}
+	if p.LockRepo {
+		m := d.repoLock(p.Repo)
+		m.Lock()
+		unlock = m.Unlock
+	}
+	locked := true
+	release := func() {
+		if locked {
+			unlock()
+			locked = false
+		}
+	}
+	defer release()
+
+	cm := p.Open
+	if cm.ID == "" {
+		started, err := d.store.StartCommit(p.Repo, p.Branch, p.Description)
+		if err != nil {
+			return client.Commit{}, err
+		}
+		cm = started
+	}
+	if p.Write != nil {
+		if err := p.Write(cm.ID); err != nil {
+			return client.Commit{}, err
+		}
+	}
+	if p.Prepare != nil {
+		if err := p.Prepare(cm.ID); err != nil {
+			return client.Commit{}, err
+		}
+	}
+	key := publicationKey(p.Repo, p.Branch, cm.ID)
+	if prev, ok := d.loadCommitDelivery(key); ok && prev.State == deliveryDelivered {
+		// The revision was already published and its downstream wave
+		// delivered (a repeated finish API call, a racing panic settle).
+		// Never overwrite the delivered record with a fresh pending intent:
+		// that would let a later restart deliver the same revision twice.
+		return client.Commit{}, fmt.Errorf("commit %q already published", cm.ID)
+	}
+	rec := commitDelivery{
+		Key:       key,
+		CommitID:  cm.ID,
+		Repo:      p.Repo,
+		Branch:    p.Branch,
+		Notify:    p.Notify,
+		State:     deliveryPending,
+		CreatedAt: now(),
+	}
+	// The intent is durable before the head can move: a crash after the
+	// finish must find the event it owes.
+	if err := d.saveCommitDelivery(rec); err != nil {
+		return client.Commit{}, fmt.Errorf("journal publication: %w", err)
+	}
+	if f := publicationFault; f != nil {
+		if ferr := f(publicationAfterIntent, cm); ferr != nil {
+			// crash before publication: discard the intent; the commit
+			// stays open and unreachable, so there is neither revision nor
+			// event to recover.
+			_ = d.removeCommitDelivery(rec.Key)
+			return client.Commit{}, ferr
+		}
+	}
+	fin, err := d.finishPublication(p, cm.ID)
+	release()
+	if err != nil {
+		// A finish can fail after the record was marked finished (the head
+		// advance failed). Keep the intent only when the revision became
+		// finished; reconciliation verifies the branch head before firing.
+		// Otherwise no publication happened: drop the intent.
+		if stored, lerr := d.store.LoadCommitByID(cm.ID); lerr == nil && stored.Finished {
+			if fin.ID == "" {
+				fin = stored.Commit()
+			}
+			if p.AfterPublish != nil {
+				p.AfterPublish(fin, err)
+			}
+			return fin, err
+		}
+		_ = d.removeCommitDelivery(rec.Key)
+		if p.AfterPublish != nil {
+			// The producer's terminal work (a failed-upload reason, egress)
+			// still runs: the revision is not published, and the caller
+			// settles the job as failed.
+			p.AfterPublish(cm, err)
+		}
+		return client.Commit{}, err
+	}
+	if f := publicationFault; f != nil {
+		if ferr := f(publicationAfterHead, fin); ferr != nil {
+			// crash after the head advanced, before the downstream
+			// notification: leave the pending record for reconciliation.
+			return fin, ferr
+		}
+	}
+	if p.AfterPublish != nil {
+		p.AfterPublish(fin, nil)
+	}
+	if p.Notify {
+		d.notifyCommit(fin)
+	} else {
+		d.resolveSuppressedDelivery(rec)
+	}
+	return fin, nil
+}
+
+// finishPublication closes the filled commit, optionally re-parenting it
+// onto the current head for a linear output branch.
+func (d *daemon) finishPublication(p *commitPublication, commitID string) (client.Commit, error) {
+	if p.Linear {
+		return d.finishLinear(p.Repo, p.Branch, commitID, p.Empty, p.Provenance)
+	}
+	return d.store.FinishCommitWithProvenance(commitID, p.Description, p.Empty, p.Provenance)
+}
+
+// finishPublishedCommit is the shared publication path for an already-open
+// commit (the HTTP and MCP finish endpoints). It journals the delivery
+// intent before advancing the head and notifies downstream once the
+// revision is durable.
+func (d *daemon) finishPublishedCommit(commitID, description string, empty bool) (client.Commit, error) {
+	rec, err := d.store.LoadCommitByID(commitID)
+	if err != nil {
+		return client.Commit{}, err
+	}
+	if rec.Finished {
+		return client.Commit{}, fmt.Errorf("commit %q already finished", commitID)
+	}
+	return d.publishCommit(&commitPublication{
+		Repo:        rec.Repo,
+		Branch:      rec.Branch,
+		Description: description,
+		Open:        rec.Commit(),
+		Empty:       empty,
+		Notify:      true,
+	})
+}
+
+// resolveSuppressedDelivery finalizes a finished-but-not-notified revision:
+// the record stays durable (observable provenance stays paired with a
+// delivery record) but reconciliation will not fire it. An explicit
+// notifyCommit may still promote it later.
+func (d *daemon) resolveSuppressedDelivery(rec commitDelivery) {
+	if cur, ok := d.loadCommitDelivery(rec.Key); ok &&
+		(cur.State == deliveryDelivering || cur.State == deliveryDelivered) {
+		// A producer explicitly promoted the revision while the suppressed
+		// publication was finishing; never downgrade its active delivery.
+		return
+	}
+	rec.State = deliverySuppressed
+	rec.FinishedAt = now()
+	if err := d.saveCommitDelivery(rec); err != nil {
+		log.Printf("commit %s: settle suppressed delivery: %v", rec.CommitID, err)
+	}
+}
+
+// notifyCommit makes the finished revision's delivery explicit and consumes
+// it. A suppressed record (manual/killed output, statistics written before
+// the job's final state) is promoted here, preserving the caller's existing
+// trigger timing; an already-delivered revision is a no-op, which is what
+// makes repeated trigger/reconcile calls idempotent.
+func (d *daemon) notifyCommit(cm client.Commit) {
+	key := publicationKey(cm.Repo, cm.Branch, cm.ID)
+	rec, ok := d.loadCommitDelivery(key)
+	if !ok {
+		rec = commitDelivery{
+			Key:       key,
+			CommitID:  cm.ID,
+			Repo:      cm.Repo,
+			Branch:    cm.Branch,
+			Notify:    true,
+			State:     deliveryPending,
+			CreatedAt: now(),
+		}
+		if err := d.saveCommitDelivery(rec); err != nil {
+			log.Printf("commit %s: journal delivery: %v", cm.ID, err)
+			return
+		}
+	}
+	if rec.State == deliveryDelivered {
+		return
+	}
+	if rec.State == "" || rec.State == deliverySuppressed {
+		rec.State = deliveryPending
+	}
+	rec.Notify = true
+	rec.Repo = cm.Repo
+	rec.Branch = cm.Branch
+	d.consumeCommitDelivery(rec, cm)
+}
+
+// consumeCommitDelivery drains one durable delivery: it records that the
+// delivery is in progress, spawns the consuming pipelines' jobs, and marks
+// it delivered. On a retry after an interrupted consumption, the durable job
+// records carrying this delivery key name the pipelines already notified, so
+// they are skipped.
+func (d *daemon) consumeCommitDelivery(rec commitDelivery, cm client.Commit) {
+	if rec.State == deliveryDelivered {
+		return
+	}
+	if !claimCommitDelivery(rec.Key) {
+		return
+	}
+	defer releaseCommitDelivery(rec.Key)
+
+	// Re-read under the claim: a racing consumer may have completed it.
+	if cur, ok := d.loadCommitDelivery(rec.Key); ok {
+		rec = cur
+	}
+	if rec.State == deliveryDelivered {
+		return
+	}
+	var already map[string]bool
+	if rec.State == deliveryDelivering {
+		already = d.deliveryJobPipelines(rec.Key)
+	}
+	rec.State = deliveryDelivering
+	rec.Notify = true
+	if rec.CreatedAt == "" {
+		rec.CreatedAt = now()
+	}
+	if err := d.saveCommitDelivery(rec); err != nil {
+		log.Printf("commit %s: mark delivery in progress: %v", rec.CommitID, err)
+	}
+	if cm.ID == "" {
+		cm.ID = rec.CommitID
+	}
+	if rec.Branch != "" {
+		cm.Branch = rec.Branch
+	}
+	d.notifyCommitBody(rec.Key, cm, already)
+	rec.State = deliveryDelivered
+	rec.FinishedAt = now()
+	if err := d.saveCommitDelivery(rec); err != nil {
+		log.Printf("commit %s: mark delivery delivered: %v", rec.CommitID, err)
+	}
+}
+
+// deliveryJobPipelines reads the durable job records carrying a delivery
+// key and returns the pipelines already notified. It runs only when a
+// delivery is retried (crash mid-consumption), not on the normal path.
+func (d *daemon) deliveryJobPipelines(key string) map[string]bool {
+	out := map[string]bool{}
+	entries, err := os.ReadDir(filepath.Join(d.state, "jobs"))
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(d.state, "jobs", e.Name(), "job.json"))
+		if err != nil {
+			continue
+		}
+		var rec jobRec
+		if json.Unmarshal(b, &rec) != nil {
+			continue
+		}
+		if rec.Delivery == key && rec.Pipeline != "" {
+			out[rec.Pipeline] = true
+		}
+	}
+	return out
+}
+
+// reconcileCommitDeliveries is the startup hook for the publication journal.
+// Every unresolved record is either delivered (a durable head advanced) or
+// discarded (the publication never happened). A suppressed record resolves
+// without firing.
+func (d *daemon) reconcileCommitDeliveries() {
+	if d.store == nil {
+		return
+	}
+	for _, rec := range d.allCommitDeliveries() {
+		if rec.State == deliveryDelivered {
+			continue
+		}
+		stored, err := d.store.LoadCommitByID(rec.CommitID)
+		if err != nil || !stored.Finished || !d.commitOnBranch(rec) {
+			// Crash before publication, or a revision finished without
+			// reaching this delivery's branch: there is no observable
+			// revision to notify for.
+			if err := d.removeCommitDelivery(rec.Key); err != nil {
+				log.Printf("commit %s: drop unpublished delivery: %v", rec.CommitID, err)
+			}
+			continue
+		}
+		if !rec.Notify {
+			d.resolveSuppressedDelivery(rec)
+			continue
+		}
+		cm := stored.Commit()
+		cm.Branch = rec.Branch
+		d.consumeCommitDelivery(rec, cm)
+	}
+}
+
+// commitOnBranch reports whether the delivery's revision is reachable from
+// the branch head. It guards the one non-atomic half of the store's finish
+// (record saved, head ref not yet advanced): such a commit is finished on
+// disk but was never published to consumers, so firing it would be a
+// spurious event.
+func (d *daemon) commitOnBranch(rec commitDelivery) bool {
+	if rec.Repo == "" || rec.Branch == "" {
+		return false
+	}
+	for _, id := range d.store.ChainFromHead(rec.Repo, rec.Branch, "") {
+		if id == rec.CommitID {
+			return true
+		}
+	}
+	return false
+}

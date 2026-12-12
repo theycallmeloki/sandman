@@ -229,6 +229,7 @@ func cmdDaemon(args []string) {
 	d.respawnBackgroundJobs()      // spout/service pipelines come back with their marker state
 	d.restartCronTickers()         // persisted cron schedules died with the old process
 	d.reconcileTriggerDeliveries() // pending size-trigger firings resume or resolve
+	d.reconcileCommitDeliveries()  // finished revisions owed a downstream delivery fire once
 	d.startJobRetention()          // terminal job scratch is not authoritative; bound it
 
 	server, err := advertiseMDNS(*name, *port, "daemon", "")
