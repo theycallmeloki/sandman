@@ -377,6 +377,10 @@ func TestTransactionCrashApplyRecoversExactlyOnce(t *testing.T) {
 				runner:  processRunner{},
 				running: map[string]*runningJob{},
 			}
+			t.Cleanup(func() {
+				waitTerminalDeliveries(t, d)
+				waitTxJournalIdle(t, d)
+			})
 			if err := st.CreateRepo("spec"); err != nil {
 				t.Fatalf("create spec repo: %v", err)
 			}
