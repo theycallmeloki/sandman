@@ -42,8 +42,6 @@ package main
 // order, and no external database is involved.
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,6 +50,7 @@ import (
 	"path/filepath"
 
 	"sandman/client"
+	"sandman/internal/publication"
 )
 
 // errPublicationAbandoned marks a producer's refusal to publish (a failed
@@ -59,36 +58,19 @@ import (
 // no intent is journaled.
 var errPublicationAbandoned = errors.New("publication abandoned")
 
-// Delivery lifecycle states. A record is created pending, moves to
-// delivering once a consumer owns it, and ends delivered. The intermediate
-// state is what makes a crash mid-consumption recognizable: the retry reads
-// the jobs already created for the delivery instead of spawning them again.
+// Delivery lifecycle states, spelled for this package's callers. The state
+// machine itself lives in internal/publication.
 const (
-	deliveryPending    = "pending"
-	deliveryDelivering = "delivering"
-	deliveryDelivered  = "delivered"
-	// deliverySuppressed is a finished revision whose downstream wave is
-	// not automatic (manual/killed output, statistics before the job's
-	// final outcome). It is durable and reviewable, but reconciliation
-	// never fires it; notifyCommit promotes it when the producer decides
-	// the wave is real.
-	deliverySuppressed = "suppressed"
+	deliveryPending    = publication.StatePending
+	deliveryDelivering = publication.StateDelivering
+	deliveryDelivered  = publication.StateDelivered
+	deliverySuppressed = publication.StateSuppressed
 )
 
 // commitDelivery is the durable downstream event for one finished revision.
-// Key is the delivery identity (repo+branch+commit); it is also recorded on
-// every job the delivery creates, so recovery can tell which pipelines have
-// already been notified.
-type commitDelivery struct {
-	Key        string `json:"key"`
-	CommitID   string `json:"commitId"`
-	Repo       string `json:"repo"`
-	Branch     string `json:"branch"`
-	Notify     bool   `json:"notify"`
-	State      string `json:"state"`
-	CreatedAt  string `json:"createdAt,omitempty"`
-	FinishedAt string `json:"finishedAt,omitempty"`
-}
+// The record's shape, file naming, and state machine live in
+// internal/publication; this alias keeps the daemon's existing method set.
+type commitDelivery = publication.Record
 
 // publicationFault (runtimeState) is the crash-injection seam: tests
 // replace it to stop publication at a durability boundary. Production
@@ -147,52 +129,26 @@ type commitPublication struct {
 // an existing commit to another branch is itself a trigger (createBranch),
 // and must be able to deliver the same revision once per watched branch.
 func publicationKey(repo, branch, commitID string) string {
-	sum := sha256.Sum256([]byte(repo + "\x00" + branch + "\x00" + commitID))
-	return hex.EncodeToString(sum[:])
+	return publication.Key(repo, branch, commitID)
 }
 
-func (d *daemon) deliveryDir() string {
-	return filepath.Join(d.state, "deliveries")
-}
+// The delivery journal is owned by this daemon's runtime state
+// (internal/publication.Store); these methods are the wiring.
 
 func (d *daemon) deliveryPath(key string) string {
-	return filepath.Join(d.deliveryDir(), key+".json")
+	return d.runtime().deliveryStore.Path(key)
 }
 
 func (d *daemon) saveCommitDelivery(rec commitDelivery) error {
-	if err := os.MkdirAll(d.deliveryDir(), 0o755); err != nil {
-		return err
-	}
-	b, err := json.Marshal(rec)
-	if err != nil {
-		return err
-	}
-	path := d.deliveryPath(rec.Key)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return d.runtime().deliveryStore.Save(rec)
 }
 
 func (d *daemon) loadCommitDelivery(key string) (commitDelivery, bool) {
-	b, err := os.ReadFile(d.deliveryPath(key))
-	if err != nil {
-		return commitDelivery{}, false
-	}
-	var rec commitDelivery
-	if err := json.Unmarshal(b, &rec); err != nil || rec.Key == "" {
-		return commitDelivery{}, false
-	}
-	return rec, true
+	return d.runtime().deliveryStore.Load(key)
 }
 
 func (d *daemon) removeCommitDelivery(key string) error {
-	err := os.Remove(d.deliveryPath(key))
-	if os.IsNotExist(err) {
-		return nil
-	}
-	return err
+	return d.runtime().deliveryStore.Remove(key)
 }
 
 // allCommitDeliveries lists every outstanding or completed delivery record,
@@ -200,21 +156,7 @@ func (d *daemon) removeCommitDelivery(key string) error {
 // trigger for the same revision (a branch retarget replay, a retried call)
 // is recognized as already delivered.
 func (d *daemon) allCommitDeliveries() []commitDelivery {
-	entries, err := os.ReadDir(d.deliveryDir())
-	if err != nil {
-		return nil
-	}
-	out := make([]commitDelivery, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
-			continue
-		}
-		rec, ok := d.loadCommitDelivery(e.Name()[:len(e.Name())-len(".json")])
-		if ok {
-			out = append(out, rec)
-		}
-	}
-	return out
+	return d.runtime().deliveryStore.All()
 }
 
 // publicationDeliveries (runtimeState) keeps at most one goroutine
@@ -225,12 +167,12 @@ func (d *daemon) allCommitDeliveries() []commitDelivery {
 // claimCommitDelivery records the caller as the delivery consumer,
 // reporting false when another goroutine already holds the claim.
 func (d *daemon) claimCommitDelivery(key string) bool {
-	return d.runtime().publicationDeliveries.claim(key)
+	return d.runtime().publicationDeliveries.Claim(key)
 }
 
 // releaseCommitDelivery drops the caller's delivery claim.
 func (d *daemon) releaseCommitDelivery(key string) {
-	d.runtime().publicationDeliveries.release(key)
+	d.runtime().publicationDeliveries.Release(key)
 }
 
 // publicationOpenMu (runtimeState) serializes publications of
@@ -420,19 +362,25 @@ func (d *daemon) finishPublishedCommit(commitID, description string, empty bool)
 // delivery record) but reconciliation will not fire it. An explicit
 // notifyCommit may still promote it later.
 func (d *daemon) resolveSuppressedDelivery(rec commitDelivery) {
-	if cur, ok := d.loadCommitDelivery(rec.Key); ok &&
-		(cur.State == deliveryDelivering || cur.State == deliveryDelivered) {
-		// A producer explicitly promoted the revision while the suppressed
-		// publication was finishing; never downgrade its active delivery.
+	if cur, ok := d.loadCommitDelivery(rec.Key); ok {
+		rec = cur
+	}
+	next, changed := rec.Transition(deliverySuppressed, now())
+	if !changed {
+		if next.Active() {
+			// A producer explicitly promoted the revision while the
+			// suppressed publication was finishing; never downgrade its
+			// active delivery.
+			return
+		}
+		d.completePublicationOperation(next.CommitID)
 		return
 	}
-	rec.State = deliverySuppressed
-	rec.FinishedAt = now()
-	if err := d.saveCommitDelivery(rec); err != nil {
-		log.Printf("commit %s: settle suppressed delivery: %v", rec.CommitID, err)
+	if err := d.saveCommitDelivery(next); err != nil {
+		log.Printf("commit %s: settle suppressed delivery: %v", next.CommitID, err)
 		return
 	}
-	d.completePublicationOperation(rec.CommitID)
+	d.completePublicationOperation(next.CommitID)
 }
 
 // notifyCommit makes the finished revision's delivery explicit and consumes
@@ -461,10 +409,7 @@ func (d *daemon) notifyCommit(cm client.Commit) {
 	if rec.State == deliveryDelivered {
 		return
 	}
-	if rec.State == "" || rec.State == deliverySuppressed {
-		rec.State = deliveryPending
-	}
-	rec.Notify = true
+	rec = rec.Promoted()
 	rec.Repo = cm.Repo
 	rec.Branch = cm.Branch
 	d.consumeCommitDelivery(rec, cm)
@@ -497,11 +442,7 @@ func (d *daemon) consumeCommitDelivery(rec commitDelivery, cm client.Commit) {
 	if rec.State == deliveryDelivering {
 		already = d.deliveryJobPipelines(rec.Key)
 	}
-	rec.State = deliveryDelivering
-	rec.Notify = true
-	if rec.CreatedAt == "" {
-		rec.CreatedAt = now()
-	}
+	rec = rec.Begin(now())
 	if err := d.saveCommitDelivery(rec); err != nil {
 		log.Printf("commit %s: mark delivery in progress: %v", rec.CommitID, err)
 	}
@@ -521,8 +462,7 @@ func (d *daemon) consumeCommitDelivery(rec commitDelivery, cm client.Commit) {
 			return
 		}
 	}
-	rec.State = deliveryDelivered
-	rec.FinishedAt = now()
+	rec = rec.Complete(now())
 	if err := d.saveCommitDelivery(rec); err != nil {
 		log.Printf("commit %s: mark delivery delivered: %v", rec.CommitID, err)
 		return

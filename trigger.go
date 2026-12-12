@@ -484,7 +484,7 @@ func (d *daemon) accumulateTriggers(cm client.Commit) {
 	// the whole pipeline fleet. The watched branch is indexed as a second
 	// subscription of the trigger node, so a commit on it resolves here
 	// even though the input consumes its derived accumulation branch.
-	subs := d.ensurePipelineSubscribers().lookup(makeSubscriberKey(cm.Repo, cm.Branch))
+	subs := d.ensurePipelineSubscribers().Lookup(makeSubscriberKey(cm.Repo, cm.Branch))
 	names := make([]string, 0, len(subs))
 	for name := range subs {
 		names = append(names, name)
@@ -540,12 +540,12 @@ func (d *daemon) accumulateTriggers(cm client.Commit) {
 // claimTriggerDelivery records the caller as the delivery owner, reporting
 // false when another goroutine already holds the claim.
 func (d *daemon) claimTriggerDelivery(id string) bool {
-	return d.runtime().triggerDeliveries.claim(id)
+	return d.runtime().triggerDeliveries.Claim(id)
 }
 
 // releaseTriggerDelivery drops the caller's delivery claim.
 func (d *daemon) releaseTriggerDelivery(id string) {
-	d.runtime().triggerDeliveries.release(id)
+	d.runtime().triggerDeliveries.Release(id)
 }
 
 // attemptTriggerDelivery claims and publishes one delivery. A claim lost

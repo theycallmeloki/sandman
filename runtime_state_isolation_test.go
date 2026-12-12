@@ -84,10 +84,10 @@ func TestTwoDaemonsRuntimeStateIsolated(t *testing.T) {
 		State: stateRunning,
 	})
 
-	if _, ok := a.outputJobs().smallest("iso-out"); !ok {
+	if _, ok := a.outputJobs().Smallest("iso-out"); !ok {
 		t.Fatal("daemon a lost its own output index entry")
 	}
-	if _, ok := b.outputJobs().smallest("iso-out"); ok {
+	if _, ok := b.outputJobs().Smallest("iso-out"); ok {
 		t.Fatal("daemon b observed daemon a's output index entry")
 	}
 	if !a.hasRunningJobWithInputs("iso-pipe", []client.Commit{{ID: "iso-input"}}) {

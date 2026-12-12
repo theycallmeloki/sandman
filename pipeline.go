@@ -17,10 +17,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"sandman/client"
+	"sandman/internal/scheduler"
 	"sandman/internal/store"
 )
 
@@ -1226,81 +1226,17 @@ func (d *daemon) savePipeline(rec *pipelineRec) error {
 	return nil
 }
 
-// subscriberKey identifies one (repo, branch) pair a pipeline consumes.
-// Runs of NULs are impossible in a repository or branch name, so the
-// concatenation is unambiguous.
-type subscriberKey string
+// subscriberKey identifies one (repo, branch) pair a pipeline consumes. The
+// key and the subscription derivation live in internal/scheduler.
+type subscriberKey = scheduler.SubscriberKey
 
 func makeSubscriberKey(repo, branch string) subscriberKey {
-	if branch == "" {
-		branch = defaultBranch
-	}
-	return subscriberKey(repo + "\x00" + branch)
+	return scheduler.NewSubscriberKey(repo, branch)
 }
 
-// pipelineSubscriptions resolves a pipeline's input tree to the
-// (repo, branch) pairs it subscribes to. Every repo-bearing input node
-// contributes its branch, nested crosses/unions included; a size trigger
-// additionally subscribes to the branch it watches (its own branch field
-// is the derived accumulation branch after deriveTriggerBranches). The
-// position is the node's walkInputs index — the same numbering
-// deriveTriggerBranches gives trigger ledgers and accumulation branches.
-func pipelineSubscriptions(in *client.Input) map[subscriberKey][]int {
-	out := map[subscriberKey][]int{}
-	if in == nil {
-		return out
-	}
-	add := func(repo, branch string, pos int) {
-		if repo == "" {
-			return
-		}
-		key := makeSubscriberKey(repo, branch)
-		for _, p := range out[key] {
-			if p == pos {
-				return
-			}
-		}
-		out[key] = append(out[key], pos)
-	}
-	pos := 0
-	walkInputs(in, func(cur *client.Input) {
-		if cur.Repo != "" {
-			add(cur.Repo, inputBranch(*cur), pos)
-			if cur.Trigger != nil && cur.Trigger.SizeBytes > 0 {
-				branch := cur.Trigger.Branch
-				if branch == "" {
-					branch = inputBranch(*cur)
-				}
-				add(cur.Repo, branch, pos)
-			}
-		}
-		pos++
-	})
-	return out
-}
-
-// pipelineSubscriberIndex maps a (repo, branch) pair to the pipelines that
-// subscribe to it and the input positions responsible. It is the trigger
-// path's only view of consumers: a finished commit looks up its
-// subscribers instead of listing (and loading) every pipeline, so a large
-// pipeline fleet does not slow dispatch. The index is an in-memory
-// projection of the durable pipeline records, maintained by savePipeline
-// and rebuilt once at startup.
-type pipelineSubscriberIndex struct {
-	mu sync.RWMutex
-	// byKey maps a subscription to pipeline name → input positions.
-	byKey map[subscriberKey]map[string]map[int]struct{}
-	// byPipeline maps a pipeline to every key it currently holds, so a
-	// replacement or deletion removes exactly its old subscriptions.
-	byPipeline map[string][]subscriberKey
-	// ready is set once the index reflects the durable pipeline set. A
-	// daemon constructed without the startup hook (tests, recovery
-	// helpers) rebuilds on first trigger instead of serving an empty
-	// index; a live daemon is rebuilt before it accepts commits.
-	ready bool
-}
-
-func (d *daemon) pipelineSubs() *pipelineSubscriberIndex {
+// pipelineSubs returns this daemon's subscriber index. The index type and
+// its semantics live in internal/scheduler.
+func (d *daemon) pipelineSubs() *scheduler.SubscriberIndex {
 	return &d.runtime().pipelineSubs
 }
 
@@ -1313,95 +1249,18 @@ func (d *daemon) observePipelineSubscriptions(rec *pipelineRec) {
 	}
 	name := rec.Pipeline.Name
 	if rec.Stopped || rec.Pipeline.Input == nil {
-		d.pipelineSubs().remove(name)
+		d.pipelineSubs().Remove(name)
 		return
 	}
-	d.pipelineSubs().observe(name, pipelineSubscriptions(rec.Pipeline.Input))
-}
-
-func (idx *pipelineSubscriberIndex) observe(name string, subs map[subscriberKey][]int) {
-	idx.mu.Lock()
-	defer idx.mu.Unlock()
-	idx.removeLocked(name)
-	keys := make([]subscriberKey, 0, len(subs))
-	for key, positions := range subs {
-		keys = append(keys, key)
-		pls := idx.byKey[key]
-		if pls == nil {
-			pls = map[string]map[int]struct{}{}
-			idx.byKey[key] = pls
-		}
-		set := make(map[int]struct{}, len(positions))
-		for _, pos := range positions {
-			set[pos] = struct{}{}
-		}
-		pls[name] = set
-	}
-	if len(keys) > 0 {
-		sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
-		idx.byPipeline[name] = keys
-	}
-}
-
-func (idx *pipelineSubscriberIndex) removeLocked(name string) {
-	keys, ok := idx.byPipeline[name]
-	if !ok {
-		return
-	}
-	delete(idx.byPipeline, name)
-	for _, key := range keys {
-		pls := idx.byKey[key]
-		delete(pls, name)
-		if len(pls) == 0 {
-			delete(idx.byKey, key)
-		}
-	}
-}
-
-// remove drops a pipeline explicitly (deletePipeline removes the record
-// without a save).
-func (idx *pipelineSubscriberIndex) remove(name string) {
-	idx.mu.Lock()
-	idx.removeLocked(name)
-	idx.mu.Unlock()
-}
-
-// clear drops every entry (the whole pipeline set was reset).
-func (idx *pipelineSubscriberIndex) clear() {
-	idx.mu.Lock()
-	idx.byKey = map[subscriberKey]map[string]map[int]struct{}{}
-	idx.byPipeline = map[string][]subscriberKey{}
-	idx.ready = false
-	idx.mu.Unlock()
-}
-
-// lookup returns the pipelines subscribed to a key and their input
-// positions. The returned slices are copies, safe to use without the lock.
-func (idx *pipelineSubscriberIndex) lookup(key subscriberKey) map[string][]int {
-	idx.mu.RLock()
-	defer idx.mu.RUnlock()
-	pls := idx.byKey[key]
-	out := make(map[string][]int, len(pls))
-	for name, positions := range pls {
-		ps := make([]int, 0, len(positions))
-		for pos := range positions {
-			ps = append(ps, pos)
-		}
-		sort.Ints(ps)
-		out[name] = ps
-	}
-	return out
+	d.pipelineSubs().Observe(name, scheduler.Subscriptions(rec.Pipeline.Input))
 }
 
 // ensurePipelineSubscribers returns the index, rebuilding it once from the
 // durable records when this daemon never ran the startup hook.
-func (d *daemon) ensurePipelineSubscribers() *pipelineSubscriberIndex {
+func (d *daemon) ensurePipelineSubscribers() *scheduler.SubscriberIndex {
 	idx := d.pipelineSubs()
-	idx.mu.RLock()
-	ready := idx.ready
-	idx.mu.RUnlock()
-	if !ready {
-		idx.rebuild(d.loadAllPipelineRecs())
+	if !idx.Ready() {
+		d.rebuildPipelineSubscriberIndex()
 	}
 	return idx
 }
@@ -1410,7 +1269,7 @@ func (d *daemon) ensurePipelineSubscribers() *pipelineSubscriberIndex {
 // (name) order. It is the trigger path's replacement for listing every
 // pipeline record.
 func (d *daemon) subscribersFor(repo, branch string) []string {
-	subs := d.ensurePipelineSubscribers().lookup(makeSubscriberKey(repo, branch))
+	subs := d.ensurePipelineSubscribers().Lookup(makeSubscriberKey(repo, branch))
 	names := make([]string, 0, len(subs))
 	for name := range subs {
 		names = append(names, name)
@@ -1419,46 +1278,23 @@ func (d *daemon) subscribersFor(repo, branch string) []string {
 	return names
 }
 
-// rebuild replaces the index with the durable pipeline records' current
-// subscriptions.
-func (idx *pipelineSubscriberIndex) rebuild(recs []*pipelineRec) {
-	byKey := map[subscriberKey]map[string]map[int]struct{}{}
-	byPipeline := map[string][]subscriberKey{}
-	for _, rec := range recs {
-		if rec == nil || rec.Pipeline.Name == "" || rec.Stopped || rec.Pipeline.Input == nil {
-			continue
-		}
-		name := rec.Pipeline.Name
-		subs := pipelineSubscriptions(rec.Pipeline.Input)
-		keys := make([]subscriberKey, 0, len(subs))
-		for key, positions := range subs {
-			keys = append(keys, key)
-			pls := byKey[key]
-			if pls == nil {
-				pls = map[string]map[int]struct{}{}
-				byKey[key] = pls
-			}
-			set := make(map[int]struct{}, len(positions))
-			for _, pos := range positions {
-				set[pos] = struct{}{}
-			}
-			pls[name] = set
-		}
-		sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
-		byPipeline[name] = keys
-	}
-	idx.mu.Lock()
-	idx.byKey = byKey
-	idx.byPipeline = byPipeline
-	idx.ready = true
-	idx.mu.Unlock()
-}
-
 // rebuildPipelineSubscriberIndex reconstructs the subscriber index from
 // the durable pipeline records (startup, after transaction recovery and
 // before durable deliveries are replayed).
 func (d *daemon) rebuildPipelineSubscriberIndex() {
-	d.pipelineSubs().rebuild(d.loadAllPipelineRecs())
+	recs := d.loadAllPipelineRecs()
+	entries := make([]scheduler.PipelineSubscriber, 0, len(recs))
+	for _, rec := range recs {
+		if rec == nil {
+			continue
+		}
+		entries = append(entries, scheduler.PipelineSubscriber{
+			Name:    rec.Pipeline.Name,
+			Input:   rec.Pipeline.Input,
+			Stopped: rec.Stopped,
+		})
+	}
+	d.pipelineSubs().Rebuild(entries)
 }
 
 // hasJob reports whether the pipeline already ran a job for the commit.
@@ -1695,12 +1531,12 @@ func (d *daemon) deletePipeline(name string, force, keepRepo bool) error {
 			os.Remove(d.logPath(j.ID))
 			// the records are gone without a terminal write: release the
 			// pipeline's in-flight keys and output links explicitly.
-			d.activeJobs().remove(j.ID)
-			d.outputJobs().remove(j.ID)
+			d.activeJobs().Remove(j.ID)
+			d.outputJobs().Remove(j.ID)
 		}
 	}
 	os.Remove(d.pipelinePath(name))
-	d.pipelineSubs().remove(name)
+	d.pipelineSubs().Remove(name)
 	os.Remove(d.dedupPath(name))
 	os.RemoveAll(filepath.Join(d.state, "pipelines", "versions", name))
 	if !keepRepo {

@@ -130,7 +130,7 @@ func p2Subscribers(d *daemon, repo, branch string) []string {
 
 func p2Positions(t *testing.T, d *daemon, repo, branch, pipeline string) []int {
 	t.Helper()
-	return d.pipelineSubs().lookup(makeSubscriberKey(repo, branch))[pipeline]
+	return d.pipelineSubs().Lookup(makeSubscriberKey(repo, branch))[pipeline]
 }
 
 // TestP2PipelineSubscriberIndexNestedAndLifecycle pins the subscriber
@@ -185,7 +185,7 @@ func TestP2PipelineSubscriberIndexNestedAndLifecycle(t *testing.T) {
 	// (and, for a daemon constructed without that hook, first use) fills
 	// it from the durable records.
 	d2 := &daemon{state: state}
-	if got := d2.pipelineSubs().lookup(makeSubscriberKey("alpha", "master")); len(got) != 0 {
+	if got := d2.pipelineSubs().Lookup(makeSubscriberKey("alpha", "master")); len(got) != 0 {
 		t.Fatalf("a freshly constructed index already holds subscribers %v", got)
 	}
 	d2.rebuildPipelineSubscriberIndex()

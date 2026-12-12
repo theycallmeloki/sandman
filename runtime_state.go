@@ -36,11 +36,14 @@ package main
 
 import (
 	"net/http"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"sandman/client"
+	"sandman/internal/publication"
+	"sandman/internal/scheduler"
 )
 
 // runtimeState is the daemon-scoped mutable runtime state. See the file
@@ -53,13 +56,13 @@ type runtimeState struct {
 
 	// outputJobs maps a produced output commit to the ids of the jobs that
 	// named it (a projection of the durable job records).
-	outputJobs outputJobIndex
+	outputJobs scheduler.OutputIndex
 	// activeJobs is the in-memory authority for duplicate suppression:
 	// every queued/running job keyed by pipeline + exact input set.
-	activeJobs activeJobIndex
+	activeJobs scheduler.ActiveIndex
 	// pipelineSubs maps a (repo, branch) pair to the pipelines subscribing
 	// to it (a projection of the durable pipeline records).
-	pipelineSubs pipelineSubscriberIndex
+	pipelineSubs scheduler.SubscriberIndex
 
 	// triggerMu serializes the duplicate check and the job record's
 	// creation in notifyCommitBody.
@@ -74,7 +77,7 @@ type runtimeState struct {
 	triggerLedgerMu sync.Mutex
 	// triggerDeliveries keeps at most one goroutine delivering a pending
 	// size-trigger record.
-	triggerDeliveries claimRegistry
+	triggerDeliveries publication.ClaimSet
 
 	// txFinishMu serializes finish and abort for the transaction control
 	// plane.
@@ -87,7 +90,9 @@ type runtimeState struct {
 	publicationOpenMu sync.Mutex
 	// publicationDeliveries keeps at most one goroutine consuming a given
 	// commit delivery.
-	publicationDeliveries claimRegistry
+	publicationDeliveries publication.ClaimSet
+	// deliveryStore is the durable delivery journal under the state dir.
+	deliveryStore *publication.Store
 	// publicationFault is the publication crash-injection seam (nil in
 	// production).
 	publicationFault func(step string, cm client.Commit) error
@@ -135,19 +140,16 @@ type runtimeState struct {
 // first use. It is the constructor hook for both the production daemon and
 // directly constructed test daemons; concurrent first use is safe.
 func (d *daemon) runtime() *runtimeState {
-	d.rtOnce.Do(d.rt.init)
+	d.rtOnce.Do(func() {
+		d.rt.init()
+		d.rt.deliveryStore = publication.NewStore(filepath.Join(d.state, "deliveries"))
+	})
 	return &d.rt
 }
 
 // init fills the maps and defaults of a zero runtimeState. It runs once,
 // under daemon.rtOnce, before any concurrent use.
 func (s *runtimeState) init() {
-	s.outputJobs.byOutput = map[string]map[string]struct{}{}
-	s.outputJobs.byJob = map[string]string{}
-	s.activeJobs.byKey = map[activeJobKey]map[string]struct{}{}
-	s.activeJobs.byJob = map[string]activeJobKey{}
-	s.pipelineSubs.byKey = map[subscriberKey]map[string]map[int]struct{}{}
-	s.pipelineSubs.byPipeline = map[string][]subscriberKey{}
 	s.standbyActive = map[string]int{}
 	s.repoLocks = map[string]*sync.Mutex{}
 	s.jobGates = map[string]*jobGate{}
@@ -156,40 +158,4 @@ func (s *runtimeState) init() {
 	s.txPending = map[string]bool{}
 	s.services = map[string]serviceRec{}
 	s.serviceProxyClient = &http.Client{Timeout: 30 * time.Second}
-}
-
-// claimRegistry keeps at most one goroutine owning a named delivery claim.
-// The zero value is ready to use: init lazily creates the id set.
-type claimRegistry struct {
-	mu  sync.Mutex
-	ids map[string]bool
-}
-
-// claim records the caller as the owner, reporting false when another
-// goroutine already holds the claim.
-func (c *claimRegistry) claim(id string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.ids == nil {
-		c.ids = map[string]bool{}
-	}
-	if c.ids[id] {
-		return false
-	}
-	c.ids[id] = true
-	return true
-}
-
-// release drops the caller's claim.
-func (c *claimRegistry) release(id string) {
-	c.mu.Lock()
-	delete(c.ids, id)
-	c.mu.Unlock()
-}
-
-// active reports whether any claim is currently held.
-func (c *claimRegistry) active() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.ids) > 0
 }

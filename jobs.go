@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/scheduler"
 	"sandman/internal/store"
 )
 
@@ -454,7 +455,7 @@ func (d *daemon) jobByOutput(commitID string) (client.Job, bool) {
 	}
 	idx := d.outputJobs()
 	for {
-		id, ok := idx.smallest(commitID)
+		id, ok := idx.Smallest(commitID)
 		if !ok {
 			return client.Job{}, false
 		}
@@ -463,135 +464,31 @@ func (d *daemon) jobByOutput(commitID string) (client.Job, bool) {
 			// the record was removed behind the index (an explicit delete
 			// that bypassed saveJob): drop the stale entry and fall through
 			// to the next duplicate producer, if any.
-			idx.remove(id)
+			idx.Remove(id)
 			continue
 		}
 		return rec.job(), true
 	}
 }
 
-// outputJobIndex maps a produced output commit to the ids of the jobs that
-// named it. It is an in-memory projection of the durable job records,
-// maintained by saveJob/deleteJob and rebuilt once at startup: resolving a
-// commit's producer must never walk the job directory (historical jobs can
-// number in the millions, and the provenance walk calls this per hop).
-type outputJobIndex struct {
-	mu sync.RWMutex
-	// byOutput maps an output commit id to its producing job ids. More
-	// than one record may name the same commit (a duplicate/ repaired
-	// record); jobByOutput picks the smallest id deterministically.
-	byOutput map[string]map[string]struct{}
-	// byJob maps a job id to the output commit it currently names, so a
-	// record that first saved without an output and later gained one (or
-	// changed it) releases its previous key.
-	byJob map[string]string
-}
-
-func (d *daemon) outputJobs() *outputJobIndex {
+// outputJobs returns this daemon's output-commit index. The index type and
+// its semantics live in internal/scheduler.
+func (d *daemon) outputJobs() *scheduler.OutputIndex {
 	return &d.runtime().outputJobs
 }
 
-// observe mirrors one saved record's output link into the index. A record
-// with no output commit (still running, or a failed job that never
-// published) occupies no output key but is still tracked so a later save
-// can move it.
+// observeOutputJob mirrors one saved record's output link into the index. A
+// record with no output commit (still running, or a failed job that never
+// published) occupies no output key but is still tracked so a later save can
+// move it.
 func (d *daemon) observeOutputJob(rec *jobRec) {
-	d.outputJobs().observe(rec.ID, rec.OutputCommit)
-}
-
-func (idx *outputJobIndex) observe(id, commit string) {
-	if id == "" {
-		return
-	}
-	idx.mu.Lock()
-	defer idx.mu.Unlock()
-	if prev, ok := idx.byJob[id]; ok {
-		if prev == commit {
-			return
-		}
-		idx.removeLocked(id)
-	}
-	if commit == "" {
-		return
-	}
-	idx.byJob[id] = commit
-	ids := idx.byOutput[commit]
-	if ids == nil {
-		ids = map[string]struct{}{}
-		idx.byOutput[commit] = ids
-	}
-	ids[id] = struct{}{}
-}
-
-func (idx *outputJobIndex) removeLocked(id string) {
-	commit, ok := idx.byJob[id]
-	if !ok {
-		return
-	}
-	delete(idx.byJob, id)
-	ids := idx.byOutput[commit]
-	delete(ids, id)
-	if len(ids) == 0 {
-		delete(idx.byOutput, commit)
-	}
-}
-
-// remove drops a job id explicitly (record deleted without a save).
-func (idx *outputJobIndex) remove(id string) {
-	idx.mu.Lock()
-	idx.removeLocked(id)
-	idx.mu.Unlock()
-}
-
-// clear drops every entry (the whole job set was reset).
-func (idx *outputJobIndex) clear() {
-	idx.mu.Lock()
-	idx.byOutput = map[string]map[string]struct{}{}
-	idx.byJob = map[string]string{}
-	idx.mu.Unlock()
-}
-
-// smallest returns the deterministically chosen producer id for a commit:
-// the smallest job id in the commit's set.
-func (idx *outputJobIndex) smallest(commit string) (string, bool) {
-	idx.mu.RLock()
-	defer idx.mu.RUnlock()
-	ids := idx.byOutput[commit]
-	best := ""
-	for id := range ids {
-		if best == "" || id < best {
-			best = id
-		}
-	}
-	return best, best != ""
-}
-
-// rebuild replaces the index with the durable records' output links.
-func (idx *outputJobIndex) rebuild(jobs []client.Job) {
-	byOutput := map[string]map[string]struct{}{}
-	byJob := map[string]string{}
-	for _, j := range jobs {
-		if j.ID == "" || j.OutputCommit == "" {
-			continue
-		}
-		byJob[j.ID] = j.OutputCommit
-		ids := byOutput[j.OutputCommit]
-		if ids == nil {
-			ids = map[string]struct{}{}
-			byOutput[j.OutputCommit] = ids
-		}
-		ids[j.ID] = struct{}{}
-	}
-	idx.mu.Lock()
-	idx.byOutput = byOutput
-	idx.byJob = byJob
-	idx.mu.Unlock()
+	d.outputJobs().Observe(rec.ID, rec.OutputCommit)
 }
 
 // rebuildOutputJobIndex reconstructs the output index from the durable job
 // records (startup, before any provenance lookup runs).
 func (d *daemon) rebuildOutputJobIndex() {
-	d.outputJobs().rebuild(d.mustListJobs())
+	d.outputJobs().Rebuild(d.mustListJobs())
 }
 
 // propagatedFailure resolves the upstream failure a job inherits from its
@@ -945,145 +842,35 @@ func inputConsumesRepo(in *client.Input, repo string) bool {
 // triggerMu (runtimeState) serializes the duplicate check and the job
 // record's creation in triggerForCommit.
 
-// activeJobKey identifies an active job by its pipeline and its exact
-// input set (order- and duplicate-insensitive).
-type activeJobKey string
+// activeJobKey identifies an active job by its pipeline and its exact input
+// set. The key's canonicalization and the index live in internal/scheduler.
+type activeJobKey = scheduler.ExactInputKey
 
-// makeActiveJobKey canonicalizes a pipeline's input set: empty ids are
-// absent sides, order carries no meaning, and a revision repeated on two
-// sides is one input. The NUL separator cannot occur in an id.
+// makeActiveJobKey canonicalizes a pipeline's input set: empty ids are absent
+// sides, order carries no meaning, and a revision repeated on two sides is
+// one input.
 func makeActiveJobKey(pipeline string, inputCommits []string) activeJobKey {
-	seen := make(map[string]struct{}, len(inputCommits))
-	ids := make([]string, 0, len(inputCommits))
-	for _, id := range inputCommits {
-		if id == "" {
-			continue
-		}
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	return activeJobKey(pipeline + "\x00" + strings.Join(ids, "\x00"))
+	return scheduler.NewExactInputKey(pipeline, inputCommits)
 }
 
-// activeJobIndex is the in-memory authority for duplicate suppression:
-// every queued/running job, keyed by pipeline + exact input set. It is
-// maintained by saveJob and rebuilt from durable records at startup, so
-// the trigger decision never scans job history.
-type activeJobIndex struct {
-	mu sync.Mutex
-	// byKey maps a key to the ids of the active jobs holding it. Trigger
-	// jobs never share a key; a background job (spout/service) with no
-	// input revisions may legitimately coexist with another, so the value
-	// is a set and a job's terminal transition removes only its own id.
-	byKey map[activeJobKey]map[string]struct{}
-	// byJob maps a job id to its current key, so a state transition or an
-	// input-set correction (execute.go's late-head trim) moves the job in
-	// one step instead of leaking its previous key.
-	byJob map[string]activeJobKey
-}
-
-func (d *daemon) activeJobs() *activeJobIndex {
+// activeJobs returns this daemon's active-job index. The index type and its
+// semantics live in internal/scheduler.
+func (d *daemon) activeJobs() *scheduler.ActiveIndex {
 	return &d.runtime().activeJobs
 }
 
 // observeActiveJob mirrors a saved record into the index: queued/running
-// claims the record's current key (dropping any previous key when an
-// input set changed), terminal releases it.
+// claims the record's current key (dropping any previous key when an input
+// set changed), terminal releases it.
 func (d *daemon) observeActiveJob(rec *jobRec) {
 	active := rec.State == stateRunning || rec.State == stateQueued
-	d.activeJobs().observe(rec.ID, rec.Pipeline, rec.InputCommits, active)
-}
-
-func (idx *activeJobIndex) observe(id, pipeline string, inputs []string, active bool) {
-	idx.mu.Lock()
-	defer idx.mu.Unlock()
-	if !active {
-		idx.removeLocked(id)
-		return
-	}
-	key := makeActiveJobKey(pipeline, inputs)
-	if prev, ok := idx.byJob[id]; ok {
-		if prev == key {
-			return
-		}
-		idx.removeLocked(id)
-	}
-	idx.byJob[id] = key
-	ids := idx.byKey[key]
-	if ids == nil {
-		ids = map[string]struct{}{}
-		idx.byKey[key] = ids
-	}
-	ids[id] = struct{}{}
-}
-
-func (idx *activeJobIndex) removeLocked(id string) {
-	key, ok := idx.byJob[id]
-	if !ok {
-		return
-	}
-	delete(idx.byJob, id)
-	ids := idx.byKey[key]
-	delete(ids, id)
-	if len(ids) == 0 {
-		delete(idx.byKey, key)
-	}
-}
-
-// remove releases a job id explicitly (record deleted without a terminal
-// write, e.g. a queued job whose directory is removed before it settles).
-func (idx *activeJobIndex) remove(id string) {
-	idx.mu.Lock()
-	idx.removeLocked(id)
-	idx.mu.Unlock()
-}
-
-// clear drops every entry (the whole job set was reset).
-func (idx *activeJobIndex) clear() {
-	idx.mu.Lock()
-	idx.byKey = map[activeJobKey]map[string]struct{}{}
-	idx.byJob = map[string]activeJobKey{}
-	idx.mu.Unlock()
-}
-
-func (idx *activeJobIndex) contains(pipeline string, inputs []string) bool {
-	key := makeActiveJobKey(pipeline, inputs)
-	idx.mu.Lock()
-	defer idx.mu.Unlock()
-	return len(idx.byKey[key]) > 0
-}
-
-// rebuild replaces the index with the durable records' active jobs.
-func (idx *activeJobIndex) rebuild(jobs []client.Job) {
-	byKey := map[activeJobKey]map[string]struct{}{}
-	byJob := map[string]activeJobKey{}
-	for _, j := range jobs {
-		if j.State != stateRunning && j.State != stateQueued {
-			continue
-		}
-		key := makeActiveJobKey(j.Pipeline, j.InputCommits)
-		byJob[j.ID] = key
-		ids := byKey[key]
-		if ids == nil {
-			ids = map[string]struct{}{}
-			byKey[key] = ids
-		}
-		ids[j.ID] = struct{}{}
-	}
-	idx.mu.Lock()
-	idx.byKey = byKey
-	idx.byJob = byJob
-	idx.mu.Unlock()
+	d.activeJobs().Observe(rec.ID, rec.Pipeline, rec.InputCommits, active)
 }
 
 // rebuildActiveJobIndex reconstructs the active-job index from the
 // durable job records (startup, before the trigger path accepts work).
 func (d *daemon) rebuildActiveJobIndex() {
-	d.activeJobs().rebuild(d.mustListJobs())
+	d.activeJobs().Rebuild(d.mustListJobs())
 }
 
 // hasRunningJobWithInputs reports whether the pipeline already has a
@@ -1098,7 +885,7 @@ func (d *daemon) hasRunningJobWithInputs(pipeline string, heads []client.Commit)
 			ids = append(ids, h.ID)
 		}
 	}
-	return d.activeJobs().contains(pipeline, ids)
+	return d.activeJobs().Contains(pipeline, ids)
 }
 
 // hasJobWithExactInputs reports whether the pipeline already has any job —
@@ -1695,8 +1482,8 @@ func (d *daemon) deleteJob(id string) error {
 	// settle path refuses to resurrect a removed record), so release its
 	// active key and its output-commit link here: an explicitly deleted
 	// job must neither suppress a later wave nor resolve a producer.
-	d.activeJobs().remove(id)
-	d.outputJobs().remove(id)
+	d.activeJobs().Remove(id)
+	d.outputJobs().Remove(id)
 	return err
 }
 
@@ -1770,9 +1557,9 @@ func (d *daemon) reset() error {
 	}
 	// every job record is gone; a queued job cancelled above may have lost
 	// the race to write its terminal record before the wipe
-	d.activeJobs().clear()
-	d.outputJobs().clear()
-	d.pipelineSubs().clear()
+	d.activeJobs().Clear()
+	d.outputJobs().Clear()
+	d.pipelineSubs().Clear()
 	// the spec repository is internal and recreated empty
 	return d.store.CreateRepo("spec")
 }
