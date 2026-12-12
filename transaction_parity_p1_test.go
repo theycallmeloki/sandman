@@ -21,6 +21,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"sandman/client"
 	"sandman/internal/store"
@@ -39,7 +40,28 @@ func newTxParityDaemon(t *testing.T) *daemon {
 	if err := d.store.CreateRepo("spec"); err != nil {
 		t.Fatalf("create spec repo: %v", err)
 	}
+	// The finish coordinator removes its journal after finishTransaction
+	// returns; wait for it before TempDir cleanup removes the state tree.
+	t.Cleanup(func() {
+		waitTerminalDeliveries(t, d)
+		waitTxJournalIdle(t, d)
+	})
 	return d
+}
+
+func waitTxJournalIdle(t *testing.T, d *daemon) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		entries, err := os.ReadDir(d.operationJournalDir())
+		if err != nil || len(entries) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("operation journal still has %d entries", len(entries))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func txParityRepo(t *testing.T, d *daemon, name string) {
