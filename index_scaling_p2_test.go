@@ -345,7 +345,9 @@ func TestP2DispatchIgnores100kHistoricalJobs(t *testing.T) {
 		if err := os.Mkdir(jobDir, 0o755); err != nil {
 			t.Fatalf("mkdir historical job %d: %v", i, err)
 		}
-		if err := os.Link(tmpl, filepath.Join(jobDir, "job.json")); err != nil {
+		// Symlink, not hardlink: 100k hardlinks exceed Linux's per-file
+		// link limit. loadJobRec reads through the symlink unchanged.
+		if err := os.Symlink(tmpl, filepath.Join(jobDir, "job.json")); err != nil {
 			t.Fatalf("link historical job %d: %v", i, err)
 		}
 	}
