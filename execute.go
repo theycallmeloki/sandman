@@ -164,7 +164,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 			// failure reaches the rest of the chain. A cancelled job's
 			// output is not a processing event, and neither is a manual
 			// run's — same exceptions as the executed failure path.
-			d.publishTerminalOutput(pl, rec, oc, "", true, rj.cancelled.Load(), nil)
+			d.publishTerminal(pl, rec, oc, "", true, rj.cancelled.Load(), nil)
 		}
 		return
 	}
@@ -492,7 +492,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		// the empty output is still a terminal revision (provenance and
 		// downstream notification), not a silently dropped commit
 		fail("customization: " + err.Error())
-		d.publishTerminalOutput(pl, rec, outCommit, "", true, false, nil)
+		d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
 		return
 	} else if custom != nil {
 		for k, v := range custom.Env {
@@ -523,20 +523,20 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 	for _, m := range pl.Pipeline.Transform.Secrets {
 		if !store.ValidName(m.Name) {
 			fail("invalid secret name: " + m.Name)
-			d.publishTerminalOutput(pl, rec, outCommit, "", true, false, nil)
+			d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
 			return
 		}
 		srec, err := d.loadSecret(m.Name)
 		if err != nil {
 			fail("secret: " + err.Error())
-			d.publishTerminalOutput(pl, rec, outCommit, "", true, false, nil)
+			d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
 			return
 		}
 		if m.EnvVar != "" {
 			v, ok := srec.Data[m.Key]
 			if !ok {
 				fail(fmt.Sprintf("secret %q has no key %q", m.Name, m.Key))
-				d.publishTerminalOutput(pl, rec, outCommit, "", true, false, nil)
+				d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
 				return
 			}
 			jx.extraEnv = append(jx.extraEnv, m.EnvVar+"="+v)
@@ -549,7 +549,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 				// plaintext secret values from the store.
 				if err := ensureSecretDir(dir); err != nil {
 					fail("secret mount: " + err.Error())
-					d.publishTerminalOutput(pl, rec, outCommit, "", true, false, nil)
+					d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
 					return
 				}
 				mountDirs[m.MountPath] = dir
@@ -559,13 +559,13 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 			mount := func(key, val string) bool {
 				if owner, dup := mountKeys[dir][key]; dup {
 					fail(fmt.Sprintf("secret mount: key %q at %q already mounted from secret %q", key, m.MountPath, owner))
-					d.publishTerminalOutput(pl, rec, outCommit, "", true, false, nil)
+					d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
 					return false
 				}
 				mountKeys[dir][key] = m.Name
 				if err := writeSecretFile(dir, key, val); err != nil {
 					fail("secret mount: " + err.Error())
-					d.publishTerminalOutput(pl, rec, outCommit, "", true, false, nil)
+					d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
 					return false
 				}
 				return true
@@ -574,7 +574,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 				v, ok := srec.Data[m.Key]
 				if !ok {
 					fail(fmt.Sprintf("secret %q has no key %q", m.Name, m.Key))
-					d.publishTerminalOutput(pl, rec, outCommit, "", true, false, nil)
+					d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
 					return
 				}
 				if !mount(m.Key, v) {
@@ -680,7 +680,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		if partial {
 			outPath = outDir
 		}
-		d.publishTerminalOutput(pl, rec, outCommit, outPath, !partial, killed, nil)
+		d.publishTerminal(pl, rec, outCommit, outPath, !partial, killed, nil)
 		if pl.Pipeline.EnableStats {
 			// the failed job's datum records are still published on the
 			// stats branch (output + statistics commits)
@@ -701,7 +701,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 	// processed datum's fresh files, a skipped datum's carried files.
 	if err := d.mergeOutputs(jx, datums, skipped); err != nil {
 		fail("merge output: " + err.Error())
-		d.publishTerminalOutput(pl, rec, outCommit, "", true, false, nil)
+		d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
 		d.saveDedup(pl.Pipeline.Name, dedup)
 		return
 	}
@@ -712,7 +712,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 	// the pipeline rather than silently resurrecting the repo.
 	if _, err := os.Stat(d.store.RepoDir(pl.Pipeline.Name)); err != nil {
 		fail("output repository missing: " + err.Error())
-		d.publishTerminalOutput(pl, rec, outCommit, "", true, false, nil)
+		d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
 		d.markPipelineFailed(pl.Pipeline.Name, "output repository deleted while running")
 		return
 	}
@@ -755,7 +755,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		d.saveJob(rec)
 		d.saveDedup(pl.Pipeline.Name, dedup)
 	}
-	d.publishTerminalOutput(pl, rec, outCommit, outDir, false, rj.cancelled.Load(), settle)
+	d.publishTerminal(pl, rec, outCommit, outDir, false, rj.cancelled.Load(), settle)
 
 	// The output commit is a real revision of the output repo: its
 	// downstream trigger already ran inside the publication helper (unless
@@ -766,6 +766,26 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 			d.triggerForCommit(sc)
 		}
 	}
+}
+
+// publishTerminal is the checked entry point used by runJob: a publication
+// failure is recorded on the terminal job record instead of leaving a
+// finished/success state with an unpublished revision.
+func (d *daemon) publishTerminal(pl pipelineRec, rec *jobRec, outCommit client.Commit, outDir string, empty, killed bool, settle func(client.Commit, error)) client.Commit {
+	fin, err := d.publishTerminalOutput(pl, rec, outCommit, outDir, empty, killed, settle)
+	if err != nil {
+		if rec.State != stateKilled {
+			rec.State = stateFailure
+		}
+		if rec.Reason == "" {
+			rec.Reason = "publish: " + err.Error()
+		} else if !strings.Contains(rec.Reason, err.Error()) {
+			rec.Reason += "; publish: " + err.Error()
+		}
+		rec.Finished = now()
+		d.saveJob(rec)
+	}
+	return fin
 }
 
 // publishTerminalOutput is the single publication path for a job's
