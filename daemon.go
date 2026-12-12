@@ -227,8 +227,10 @@ func cmdDaemon(args []string) {
 	pruneOrphans(*name)
 	d.markStaleJobsFailed()        // jobs running in a previous daemon died with it
 	d.reconcileTransactions()      // half-applied transactions roll back before anything restarts
+	d.reconcileOrphanCommits()     // finished records stranded before their branch ref surface for an operator
 	d.respawnBackgroundJobs()      // spout/service pipelines come back with their marker state
 	d.restartCronTickers()         // persisted cron schedules died with the old process
+	d.reconcileOperationJournal()  // applied transactions resume their coordinator; stale publication hints clear
 	d.reconcileTriggerDeliveries() // pending size-trigger firings resume or resolve
 	d.reconcileCommitDeliveries()  // finished revisions owed a downstream delivery fire once
 	d.startJobRetention()          // terminal job scratch is not authoritative; bound it
