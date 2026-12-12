@@ -32,10 +32,16 @@ type datumRef = store.DatumRef
 // snapshots of the pipeline version that created the job: historical jobs
 // keep their original transform across pipeline updates.
 type jobRec struct {
-	ID           string   `json:"id"`
-	Pipeline     string   `json:"pipeline"`
-	State        string   `json:"state"` // running | queued | success | failure | killed | skipped
-	Reason       string   `json:"reason,omitempty"`
+	ID       string `json:"id"`
+	Pipeline string `json:"pipeline"`
+	State    string `json:"state"` // running | queued | success | failure | killed | skipped
+	Reason   string `json:"reason,omitempty"`
+	// InputCommits is the job's durable execution request: the exact
+	// input revision set resolved when the job was created (the triggering
+	// commit plus every other side at its then-current head). Dispatch
+	// materializes this stored set rather than re-reading branch heads, so
+	// a head that advances after the request was recorded can never
+	// replace or extend what the job consumes.
 	InputCommits []string `json:"inputCommits,omitempty"`
 	OutputCommit string   `json:"outputCommit,omitempty"`
 	// Started is queue-entry time; ExecutionStarted is the real start,
@@ -461,6 +467,37 @@ func newJobRec(pl pipelineRec, heads []client.Commit, id string) *jobRec {
 	return rec
 }
 
+// requestHeads materializes a job's persisted execution request into the
+// per-side pairing dispatch consumes. The record's InputCommits is the
+// authority: every commit is loaded by id and placed on the input side it
+// belongs to (repo + branch), with no branch-head lookup. A persisted
+// commit that cannot be loaded fails the request instead of falling back to
+// the current head, so dispatch can never run an input set other than the
+// one recorded at trigger time. A side whose request was empty at creation
+// stays empty — a later head is not substituted for it here.
+func (d *daemon) requestHeads(rec *jobRec) ([]client.Commit, error) {
+	if rec.Input == nil {
+		return nil, nil
+	}
+	sides := inputSides(rec.Input)
+	heads := make([]client.Commit, len(sides))
+	for _, id := range rec.InputCommits {
+		cm, err := d.store.LoadCommitByID(id)
+		if err != nil {
+			return nil, fmt.Errorf("input commit %s: %w", id, err)
+		}
+		for i, s := range sides {
+			if s.Repo == "" || s.Repo != cm.Repo || inputBranch(s) != cm.Branch {
+				continue
+			}
+			if heads[i].ID == "" {
+				heads[i] = client.Commit{ID: cm.ID, Repo: cm.Repo, Branch: cm.Branch}
+			}
+		}
+	}
+	return heads, nil
+}
+
 // commitRevision writes and finishes one revision and triggers the
 // pipelines that consume it — the shared tail of every commit-and-trigger
 // path (cron tick, size-trigger fire, spout cycle, git push). The writer
@@ -593,7 +630,19 @@ func (d *daemon) triggerForCommit(cm client.Commit) {
 		jr := newJobRec(*rec, heads, id)
 		d.saveJob(jr) // creates the job dir atomically
 		triggerMu.Unlock()
-		d.spawnJob(rec, heads, propagated, id, jr)
+		// the saved record is the request: dispatch materializes exactly
+		// the input set persisted above, never a fresh branch-head read (a
+		// head that advanced between the request's creation and dispatch
+		// must not replace it)
+		reqHeads, err := d.requestHeads(jr)
+		if err != nil {
+			jr.State = stateFailure
+			jr.Reason = "execution request: " + err.Error()
+			jr.Finished = now()
+			d.saveJob(jr)
+			continue
+		}
+		d.spawnJob(rec, reqHeads, propagated, id, jr)
 	}
 	// a finished commit always wakes the blocking waits, even when no
 	// job spawned (a service pipeline consumes the commit by refreshing
