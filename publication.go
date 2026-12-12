@@ -98,7 +98,11 @@ var publicationFault func(step string, cm client.Commit) error
 
 const (
 	publicationAfterIntent = "after-intent"
-	publicationAfterHead   = "after-head"
+	// publicationAfterJournal stops after the operation journal is durable
+	// but before the delivery intent/fill/finish. Nothing is observable to
+	// recover, so startup only removes the hint record.
+	publicationAfterJournal = "after-journal"
+	publicationAfterHead    = "after-head"
 	// publicationAfterDelivery stops after a delivery's downstream jobs
 	// were spawned but before its durable record is marked delivered.
 	publicationAfterDelivery = "after-delivery-jobs"
@@ -287,13 +291,26 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 		}
 		cm = started
 	}
+	// The operation journal is durable before the commit is filled or
+	// finalized. It is a hint only: recovery verifies the commit before
+	// acting on it.
+	if err := d.beginPublicationOperation(cm, p.Repo, p.Branch, p.Notify); err != nil {
+		return client.Commit{}, fmt.Errorf("journal publication operation: %w", err)
+	}
+	if f := publicationFault; f != nil {
+		if ferr := f(publicationAfterJournal, cm); ferr != nil {
+			return client.Commit{}, ferr
+		}
+	}
 	if p.Write != nil {
 		if err := p.Write(cm.ID); err != nil {
+			d.completePublicationOperation(cm.ID)
 			return client.Commit{}, err
 		}
 	}
 	if p.Prepare != nil {
 		if err := p.Prepare(cm.ID); err != nil {
+			d.completePublicationOperation(cm.ID)
 			return client.Commit{}, err
 		}
 	}
@@ -303,6 +320,7 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 		// delivered (a repeated finish API call, a racing panic settle).
 		// Never overwrite the delivered record with a fresh pending intent:
 		// that would let a later restart deliver the same revision twice.
+		d.completePublicationOperation(cm.ID)
 		return client.Commit{}, fmt.Errorf("commit %q already published", cm.ID)
 	}
 	rec := commitDelivery{
@@ -317,6 +335,7 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 	// The intent is durable before the head can move: a crash after the
 	// finish must find the event it owes.
 	if err := d.saveCommitDelivery(rec); err != nil {
+		d.completePublicationOperation(cm.ID)
 		return client.Commit{}, fmt.Errorf("journal publication: %w", err)
 	}
 	if f := publicationFault; f != nil {
@@ -325,6 +344,7 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 			// stays open and unreachable, so there is neither revision nor
 			// event to recover.
 			_ = d.removeCommitDelivery(rec.Key)
+			d.completePublicationOperation(cm.ID)
 			return client.Commit{}, ferr
 		}
 	}
@@ -345,6 +365,7 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 			return fin, err
 		}
 		_ = d.removeCommitDelivery(rec.Key)
+		d.completePublicationOperation(cm.ID)
 		if p.AfterPublish != nil {
 			// The producer's terminal work (a failed-upload reason, egress)
 			// still runs: the revision is not published, and the caller
@@ -353,6 +374,7 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 		}
 		return client.Commit{}, err
 	}
+	d.markOperationStep(opKindPublication, cm.ID, opStepPublished)
 	if f := publicationFault; f != nil {
 		if ferr := f(publicationAfterHead, fin); ferr != nil {
 			// crash after the head advanced, before the downstream
@@ -417,7 +439,9 @@ func (d *daemon) resolveSuppressedDelivery(rec commitDelivery) {
 	rec.FinishedAt = now()
 	if err := d.saveCommitDelivery(rec); err != nil {
 		log.Printf("commit %s: settle suppressed delivery: %v", rec.CommitID, err)
+		return
 	}
+	d.completePublicationOperation(rec.CommitID)
 }
 
 // notifyCommit makes the finished revision's delivery explicit and consumes
@@ -462,6 +486,7 @@ func (d *daemon) notifyCommit(cm client.Commit) {
 // they are skipped.
 func (d *daemon) consumeCommitDelivery(rec commitDelivery, cm client.Commit) {
 	if rec.State == deliveryDelivered {
+		d.completePublicationOperation(rec.CommitID)
 		return
 	}
 	if !claimCommitDelivery(rec.Key) {
@@ -474,6 +499,7 @@ func (d *daemon) consumeCommitDelivery(rec commitDelivery, cm client.Commit) {
 		rec = cur
 	}
 	if rec.State == deliveryDelivered {
+		d.completePublicationOperation(rec.CommitID)
 		return
 	}
 	var already map[string]bool
@@ -508,7 +534,9 @@ func (d *daemon) consumeCommitDelivery(rec commitDelivery, cm client.Commit) {
 	rec.FinishedAt = now()
 	if err := d.saveCommitDelivery(rec); err != nil {
 		log.Printf("commit %s: mark delivery delivered: %v", rec.CommitID, err)
+		return
 	}
+	d.completePublicationOperation(rec.CommitID)
 }
 
 // deliveryJobPipelines reads the durable job records carrying a delivery
@@ -549,16 +577,22 @@ func (d *daemon) reconcileCommitDeliveries() {
 	}
 	for _, rec := range d.allCommitDeliveries() {
 		if rec.State == deliveryDelivered {
+			d.completePublicationOperation(rec.CommitID)
 			continue
 		}
 		stored, err := d.store.LoadCommitByID(rec.CommitID)
 		if err != nil || !stored.Finished || !d.commitOnBranch(rec) {
-			// Crash before publication, or a revision finished without
-			// reaching this delivery's branch: there is no observable
-			// revision to notify for.
+			// Crash before publication, or a finished record whose branch
+			// head never moved. The revision is never deleted: an
+			// unreachable finished commit is surfaced for an operator, then
+			// the intent it can no longer honor is dropped.
+			if err == nil && stored.Finished && rec.Repo != "" && rec.Branch != "" {
+				d.surfaceOrphan(rec.Repo, rec.Branch, stored, "publication finished without advancing its branch head")
+			}
 			if err := d.removeCommitDelivery(rec.Key); err != nil {
 				log.Printf("commit %s: drop unpublished delivery: %v", rec.CommitID, err)
 			}
+			d.completePublicationOperation(rec.CommitID)
 			continue
 		}
 		if !rec.Notify {

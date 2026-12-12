@@ -238,6 +238,10 @@ func (d *daemon) deleteTransaction(id string) error {
 	txFinishMu.Lock()
 	defer txFinishMu.Unlock()
 	if err := d.txExists(id); err != nil {
+		// A completed or rolled-back attempt can still have a resume record
+		// (a finish retried after the artifacts were removed). Aborting it
+		// clears that hint even though there is nothing left to undo.
+		d.completeTransactionOperation(id)
 		return err
 	}
 	if j, err := d.loadTxJournal(id); err != nil {
@@ -245,7 +249,11 @@ func (d *daemon) deleteTransaction(id string) error {
 	} else if j != nil && len(j.Ops) > 0 {
 		d.rollbackTxJournal(id, j)
 	}
-	return os.RemoveAll(d.txDir(id))
+	err := os.RemoveAll(d.txDir(id))
+	if err == nil {
+		d.completeTransactionOperation(id)
+	}
+	return err
 }
 
 // reconcileTransactions rolls back any finish journal a crashed process
@@ -273,6 +281,9 @@ func (d *daemon) reconcileTransactions() {
 		}
 		d.rollbackTxJournal(id, j)
 		d.removeTxJournal(id)
+		// The rolled-back attempt no longer owes a coordinator; its
+		// operation record must not survive to schedule the pre-apply shape.
+		d.completeTransactionOperation(id)
 	}
 }
 
@@ -292,6 +303,14 @@ const (
 	txFaultAfterJournal = "after-journal"
 	txFaultAfterApply   = "after-apply"
 	txFaultAfterMark    = "after-journal-mark"
+	// txFaultAfterArtifacts stops after the applied transaction directory was
+	// removed and before the head-job coordinator starts: the window the
+	// operation journal exists to close.
+	txFaultAfterArtifacts = "after-artifacts"
+	// txFaultAfterCoordinate stops after the coordinator scheduled every
+	// head job but before its completion record was cleared: a retry must
+	// reuse the durable jobs rather than duplicate them.
+	txFaultAfterCoordinate = "after-coordinate"
 )
 
 // txFault returns the injected crash for a step, when configured.
@@ -494,6 +513,12 @@ func (d *daemon) finishTransaction(id string) error {
 	defer txFinishMu.Unlock()
 
 	if err := d.txExists(id); err != nil {
+		// A previous attempt applied the metadata, removed the transaction
+		// directory, and died before the coordinator: the retry resumes that
+		// coordinator instead of claiming the transaction never existed.
+		if d.resumeTransactionOperation(id) {
+			return nil
+		}
 		return err
 	}
 	// A journal left by a failed or crashed apply is rolled back before
@@ -505,6 +530,8 @@ func (d *daemon) finishTransaction(id string) error {
 		d.rollbackTxJournal(id, j)
 		d.removeTxJournal(id)
 	}
+	// Any earlier operation record describes the attempt just rolled back.
+	d.completeTransactionOperation(id)
 
 	ops, err := d.loadTxOps(id)
 	if err != nil {
@@ -588,6 +615,15 @@ func (d *daemon) finishTransaction(id string) error {
 	}
 	txHoldMu.Unlock()
 
+	// The operation record names the applied shape and its scheduling graph.
+	// It is durable before the tx journal and the first side effect, and it
+	// outlives the transaction directory so a crash after the apply can
+	// still finish the coordinator step.
+	if err := d.beginTransactionOperation(id, final, deps, order); err != nil {
+		d.txAbortHolds(final)
+		return fmt.Errorf("apply transaction: %v", err)
+	}
+
 	// A journal entry is durable before each operation's side effects; a
 	// crash at one of these seams leaves the same on-disk state a killed
 	// process would: recovery rolls the attempt back before retrying.
@@ -596,6 +632,7 @@ func (d *daemon) finishTransaction(id string) error {
 		d.txAbortHolds(final)
 		d.rollbackTxJournal(id, j)
 		d.removeTxJournal(id)
+		d.completeTransactionOperation(id)
 		return fmt.Errorf("apply transaction: %v", err)
 	}
 	for i := range ops {
@@ -644,9 +681,40 @@ func (d *daemon) finishTransaction(id string) error {
 			return err
 		}
 	}
-	os.RemoveAll(d.txDir(id))
-	go d.txCoordinate(final, deps, order)
+	if err := d.markTransactionOperationApplied(id); err != nil {
+		return fail(err)
+	}
+	if err := os.RemoveAll(d.txDir(id)); err != nil {
+		return fail(fmt.Errorf("remove transaction artifacts: %w", err))
+	}
+	if err := txFault(txFaultAfterArtifacts); err != nil {
+		// Abrupt stop between removing the staged transaction and starting
+		// the coordinator: the applied operation record is all recovery
+		// needs.
+		return err
+	}
+	d.coordinateTransaction(id, final, deps, order)
 	return nil
+}
+
+// coordinateTransaction schedules the applied transaction's head jobs and
+// clears the operation record only after the coordinator returns. A crash
+// in between leaves the record for a resume that reuses already-created
+// jobs; txFaultAfterCoordinate is the harness seam for that boundary.
+func (d *daemon) coordinateTransaction(id string, final map[string]client.Pipeline, deps map[string][]string, order []string) {
+	// Capture the seam synchronously: a test clears it as soon as finish
+	// returns, and the goroutine must not race that write.
+	fault := transactionFault
+	go guard(func() {
+		d.txCoordinate(final, deps, order)
+		if fault != nil {
+			if err := fault(txFaultAfterCoordinate); err != nil {
+				return
+			}
+		}
+		d.markTransactionOperationCoordinated(id)
+		d.completeTransactionOperation(id)
+	})
 }
 
 // txAbortHolds releases every staged pipeline's trigger hold when the

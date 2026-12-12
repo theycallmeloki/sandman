@@ -1627,6 +1627,85 @@ func (s *Store) ViewDatums(commitID string) ([]DatumRef, error) {
 	return out, nil
 }
 
+// OrphanCommit is a finished revision that no branch ref reaches. It is a
+// recovery observation, never an automatic collection candidate: a branch
+// retarget can legitimately leave an old revision off every ref, and a
+// collector would discard durable data that a later retarget (or a tag-like
+// reference) could re-expose. Recovery surfaces these instead.
+type OrphanCommit struct {
+	Repo     string
+	ID       string
+	Branch   string
+	ParentID string
+}
+
+// OrphanFinishedCommits lists every finished commit in every repository
+// (including the internal spec repo) that is not reachable by parent links
+// from any branch head. The scan holds the store's read lock, so it observes
+// one consistent ref/record state. It only reads: nothing is deleted.
+func (s *Store) OrphanFinishedCommits() []OrphanCommit {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil
+	}
+	var out []OrphanCommit
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		repo := e.Name()
+		reachable := map[string]bool{}
+		refs, err := os.ReadDir(filepath.Join(s.RepoDir(repo), "refs"))
+		if err == nil {
+			for _, ref := range refs {
+				if ref.IsDir() || strings.HasPrefix(ref.Name(), refTempPrefix) {
+					continue
+				}
+				b, err := os.ReadFile(filepath.Join(s.RepoDir(repo), "refs", ref.Name()))
+				if err != nil {
+					continue
+				}
+				id := strings.TrimSpace(string(b))
+				for id != "" && !reachable[id] {
+					reachable[id] = true
+					rec, err := s.LoadCommit(repo, id)
+					if err != nil {
+						break
+					}
+					id = rec.ParentID
+				}
+			}
+		}
+		commits, err := os.ReadDir(filepath.Join(s.RepoDir(repo), "commits"))
+		if err != nil {
+			continue
+		}
+		for _, ce := range commits {
+			if ce.IsDir() || !strings.HasSuffix(ce.Name(), ".json") {
+				continue
+			}
+			id := strings.TrimSuffix(ce.Name(), ".json")
+			if reachable[id] {
+				continue
+			}
+			rec, err := s.LoadCommit(repo, id)
+			if err != nil || !rec.Finished {
+				continue
+			}
+			out = append(out, OrphanCommit{Repo: repo, ID: rec.ID, Branch: rec.Branch, ParentID: rec.ParentID})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Repo != out[j].Repo {
+			return out[i].Repo < out[j].Repo
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
 // chainFromHead lists the commit ids of a branch from the head down to
 // (excluding) stopAt, oldest first — the backlog a stopped pipeline must
 // process on restart.

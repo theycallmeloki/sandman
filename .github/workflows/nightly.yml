@@ -1,0 +1,127 @@
+# Nightly correctness stress.
+#
+# The PR workflow (`go.yml`) keeps the fast correctness gate and the
+# sharded conformance suite. This workflow is the long-running counterpart:
+# it runs the full root/client/internal test set (concurrency, rapid
+# commits, triggers, failure propagation, transactions, crash/restart and
+# durability regressions), a race-detector pass over the same correctness
+# surface, the complete conformance suite on a docker-capable runner, and
+# the 100k-history benchmark once it exists.
+#
+# There is deliberately no retry and no continue-on-error anywhere here:
+# a nightly regression must fail the run visibly, with the step name saying
+# which invariant family broke. Every job and every step is bounded by
+# both a job-level timeout and the test binary's own -timeout, so a hang
+# fails instead of burning the runner.
+#
+# The 100k-history benchmark is not in the tree yet (sandman-wcb.9.3 owns
+# it). The guarded step below is ready for the exact expected name
+# `BenchmarkResolveView100kHistory` in ./internal/store/ and emits a
+# notice while it is absent, rather than pretending a fake test covers it.
+# When the benchmark lands under that name the step runs it automatically;
+# if it lands under another name, update this workflow and
+# docs/correctness-invariants.md together.
+
+name: Nightly correctness
+
+on:
+  schedule:
+    # 03:17 UTC daily: off the hour to avoid the scheduler stampede.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  stress:
+    # Correctness suites that live in the root, client, and internal
+    # packages. The conformance suite runs in its own job below because it
+    # is the long pole and needs the docker images warmed.
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Stress (concurrency, rapid commits, triggers, failure, transactions, crash/restart)
+        timeout-minutes: 35
+        run: |
+          go test -count=1 -timeout 30m . ./client/ ./internal/...
+
+      # The race detector widens the same suites beyond the PR `race` job:
+      # the store's expected-head concurrency regression and the CLI
+      # conflict surface run under -race here, not only at PR time.
+      - name: Race detector (correctness suites)
+        timeout-minutes: 35
+        run: |
+          go test -race -count=1 -timeout 30m . ./internal/store/ ./internal/cli/
+
+  conformance:
+    # Full behavior contract on a docker-capable runner. GitHub's
+    # ubuntu-latest image ships a working Docker daemon; the suite's
+    # images are pulled explicitly so pull latency is not charged to the
+    # first container test.
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Prepare docker images
+        timeout-minutes: 10
+        run: |
+          docker pull alpine:3.21
+          docker pull python:3.12-alpine
+
+      - name: Full conformance suite
+        timeout-minutes: 165
+        run: |
+          go test -count=1 -timeout 150m ./conformance/
+
+  benchmark-100k:
+    # Ready for sandman-wcb.9.3. See the workflow comment for the exact
+    # expected name and the documentation gap while it is absent.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Stress (100k-history benchmark, when present)
+        timeout-minutes: 50
+        run: |
+          set -euo pipefail
+          bench=BenchmarkResolveView100kHistory
+          # -list compiles the package and prints the matching test and
+          # benchmark names; a compile failure fails this step, not the
+          # guard below.
+          list="$(go test -list "^${bench}$" ./internal/store/)"
+          printf '%s\n' "$list"
+          if printf '%s\n' "$list" | grep -qx "${bench}"; then
+            go test -run '^$' -bench "^${bench}$" -benchtime=1x -timeout 45m ./internal/store/
+          else
+            echo "::notice title=100k-history benchmark not present::${bench} is not in ./internal/store/ yet (sandman-wcb.9.3); this step will run it when it lands."
+          fi
