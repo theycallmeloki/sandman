@@ -67,6 +67,11 @@ type jobRec struct {
 	DatumIDs    []string          `json:"datumIds,omitempty"`
 	DatumStates map[string]string `json:"datumStates,omitempty"`
 	StatsCommit string            `json:"statsCommit,omitempty"`
+	// Delivery is the durable publication delivery that created this job.
+	// A retried delivery reads it back to skip pipelines it already
+	// notified, so a crash between spawning and marking the delivery
+	// cannot fire the same wave twice.
+	Delivery string `json:"delivery,omitempty"`
 	// Manual marks a job spawned by an explicit pipeline run: its output
 	// never propagates downstream.
 	Manual    bool `json:"manual,omitempty"`
@@ -371,11 +376,21 @@ func (d *daemon) markStaleJobsFailed() {
 			// digest, so the failed record still distinguishes queue wait
 			// from execution and names what ran. A queued job keeps an
 			// empty ExecutionStarted (explicit unknown).
+			// The publication delivery that created the job is preserved: a
+			// delivery retried after the restart reads it back and does not
+			// spawn a duplicate for a wave already recorded.
+			delivery := ""
+			if b, err := os.ReadFile(filepath.Join(d.jobDir(j.ID), "job.json")); err == nil {
+				var old jobRec
+				if json.Unmarshal(b, &old) == nil {
+					delivery = old.Delivery
+				}
+			}
 			rec := jobRec{ID: j.ID, Pipeline: j.Pipeline, State: stateFailure,
 				Reason: reasonDaemonRestarted, InputCommits: j.InputCommits,
 				OutputCommit: j.OutputCommit, Started: j.Started,
 				ExecutionStarted: j.ExecutionStarted, Finished: now(),
-				Image: j.Image, ImageDigest: j.ImageDigest}
+				Image: j.Image, ImageDigest: j.ImageDigest, Delivery: delivery}
 			d.saveJob(&rec)
 			if p, err := d.loadPipeline(j.Pipeline); err == nil && p.Pipeline.Standby && p.State == stateRunning {
 				p.State = stateStandby
@@ -566,19 +581,22 @@ func (d *daemon) requestHeads(rec *jobRec) ([]client.Commit, error) {
 // provenance = [] while its siblings carried the epoch's spec commit
 // (TestSpoutEpochsAndMarker/provenance_epochs_across_updates).
 func (d *daemon) commitRevision(repo, branch string, write func(commitID string) bool, provenance []string) bool {
-	cm, err := d.store.StartCommit(repo, branch, "")
-	if err != nil {
-		return false
+	pub := &commitPublication{
+		Repo:       repo,
+		Branch:     branch,
+		Provenance: provenance,
+		Notify:     true,
 	}
-	if write != nil && !write(cm.ID) {
-		return false
+	if write != nil {
+		pub.Write = func(commitID string) error {
+			if !write(commitID) {
+				return errPublicationAbandoned
+			}
+			return nil
+		}
 	}
-	fin, err := d.store.FinishCommitWithProvenance(cm.ID, "", false, provenance)
-	if err != nil {
-		return false
-	}
-	d.triggerForCommit(fin)
-	return true
+	_, err := d.publishCommit(pub)
+	return err == nil
 }
 
 // triggerForCommit launches one job per running pipeline subscribed to the
@@ -602,6 +620,18 @@ func (d *daemon) commitRevision(repo, branch string, write func(commitID string)
 // every revision is accepted and consumed with a job, and the final head
 // converges to completion.
 func (d *daemon) triggerForCommit(cm client.Commit) {
+	// The durable delivery is the authority: a revision already delivered
+	// (or one whose publication stored a suppressed record) is not fired
+	// again; a direct caller (branch retarget, legacy/test path) journals
+	// the intent here before any job is spawned.
+	d.notifyCommit(cm)
+}
+
+// notifyCommitBody spawns the jobs for one durable delivery. already names
+// the pipelines a prior, interrupted consumption of the same delivery
+// already notified; they are skipped so a retry cannot double-fire. The
+// body is called with no publication lock held.
+func (d *daemon) notifyCommitBody(deliveryKey string, cm client.Commit, already map[string]bool) {
 	// size triggers watching the commit's branch accumulate their bytes and
 	// may fire; the trigger commits they create re-enter here
 	d.accumulateTriggers(cm)
@@ -622,6 +652,9 @@ func (d *daemon) triggerForCommit(cm client.Commit) {
 		}
 		if rec.Stopped {
 			continue // stopped pipelines ignore new commits
+		}
+		if already[rec.Pipeline.Name] {
+			continue // this delivery already spawned the pipeline's job
 		}
 		if rec.Pipeline.Service != nil {
 			// a service is never triggered per commit: its single
@@ -661,6 +694,7 @@ func (d *daemon) triggerForCommit(cm client.Commit) {
 		}
 		id := newJobID(d.name)
 		jr := newJobRec(*rec, heads, id)
+		jr.Delivery = deliveryKey
 		d.saveJob(jr) // creates the job dir atomically
 		triggerMu.Unlock()
 		// the saved record is the request: dispatch materializes exactly
@@ -1334,39 +1368,6 @@ func (d *daemon) repoLock(repo string) *sync.Mutex {
 	return m
 }
 
-// finishOutput finalizes a job's output commit under the pipeline's commit
-// lock: upload OUT unless the commit is an explicit empty finish, then
-// close it onto the branch's current head. provenance is supplied to the
-// store's finalization, so the finished revision is durable with its
-// derivation in the same operation that advances the head.
-//
-// Concurrent jobs of one pipeline open their output commits at job start
-// and finish here; the per-output-repo lock plus the re-parent makes the
-// branch stay linear — the later finish lands on the earlier finished
-// commit, never orphaning it — so pipeline output can never be lost to the
-// store's expected-head conflict check. A writer outside the pipeline (the
-// commit API, a git push) may still move the head between the re-parent
-// and the finish; that is a real conflict, and the bounded re-parent retry
-// resolves it against the new head instead of failing the job.
-func (d *daemon) finishOutput(pl pipelineRec, outCommit client.Commit, outDir string, empty bool, provenance []string) (client.Commit, error) {
-	m := d.repoLock(pl.Pipeline.Name)
-	m.Lock()
-	defer m.Unlock()
-	outBranch := outputBranch(pl)
-	if !empty {
-		if err := d.store.AddFilesFromDir(outCommit.ID, outDir); err != nil {
-			// all-or-nothing: a failed upload closes the commit empty
-			fin, _ := d.finishLinear(pl.Pipeline.Name, outBranch, outCommit.ID, true, provenance)
-			return fin, err
-		}
-		// deletions propagate to the output revision: paths that were in
-		// the parent's view and are gone from this output are tombstoned
-		// (a deleted input file is absent, not stale)
-		d.store.TombstoneRemoved(outCommit.ID, outDir)
-	}
-	return d.finishLinear(pl.Pipeline.Name, outBranch, outCommit.ID, empty, provenance)
-}
-
 // finishLinear closes an output commit onto its branch's current head:
 // re-parent while the recorded parent is not the head, then finish. A
 // stale-head refusal means a writer outside this pipeline advanced the
@@ -1983,19 +1984,37 @@ func (d *daemon) settlePanicJob(id string) {
 	if rec.OutputCommit == "" {
 		return
 	}
-	// close the output commit empty so the DAG stays continuous;
-	// bounded so a panic under the repo lock cannot wedge this settle too
+	// close the output commit empty so the DAG stays continuous; the
+	// publication primitive journals the (suppressed) delivery and stamps
+	// the job's provenance. Bounded so a panic under the repo lock cannot
+	// wedge this settle too.
 	go func() {
-		m := d.repoLock(rec.Pipeline)
-		acquired := make(chan struct{})
+		done := make(chan struct{}, 1)
 		go func() {
-			m.Lock()
-			close(acquired)
+			if _, err := d.store.LoadCommitByID(rec.OutputCommit); err != nil {
+				// the panic struck before the output commit was opened:
+				// nothing to close, and no revision to journal.
+				done <- struct{}{}
+				return
+			}
+			branch := defaultBranch
+			if pl, err := d.loadPipeline(rec.Pipeline); err == nil {
+				branch = outputBranch(*pl)
+			}
+			_, _ = d.publishCommit(&commitPublication{
+				Repo:       rec.Pipeline,
+				Branch:     branch,
+				Open:       client.Commit{ID: rec.OutputCommit, Repo: rec.Pipeline, Branch: branch},
+				Provenance: d.provenanceFor(rec.InputCommits),
+				Empty:      true,
+				Linear:     true,
+				LockRepo:   true,
+				Notify:     false,
+			})
+			done <- struct{}{}
 		}()
 		select {
-		case <-acquired:
-			defer m.Unlock()
-			d.store.FinishCommit(rec.OutputCommit, "", true)
+		case <-done:
 		case <-time.After(2 * time.Second):
 		}
 	}()

@@ -295,19 +295,16 @@ func (d *daemon) publishTriggerSnapshot(repo, branch, description string, snapsh
 	if d.store == nil {
 		return errors.New("no store")
 	}
-	cm, err := d.store.StartCommit(repo, branch, description)
-	if err != nil {
-		return err
-	}
-	if err := d.store.PublishView(cm.ID, snapshot); err != nil {
-		return err
-	}
-	fin, err := d.store.FinishCommit(cm.ID, description, false)
-	if err != nil {
-		return err
-	}
-	d.triggerForCommit(fin)
-	return nil
+	_, err := d.publishCommit(&commitPublication{
+		Repo:        repo,
+		Branch:      branch,
+		Description: description,
+		Notify:      true,
+		Write: func(commitID string) error {
+			return d.store.PublishView(commitID, snapshot)
+		},
+	})
+	return err
 }
 
 // ensureTriggerDebit makes the pending delivery's threshold unit paid

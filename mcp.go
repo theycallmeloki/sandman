@@ -929,7 +929,7 @@ func (s *mcpServer) registerTools() {
 		if d.store == nil {
 			return nil, fmt.Errorf("commit %q not found", commitID)
 		}
-		cm, err := d.store.FinishCommit(commitID, desc, empty)
+		cm, err := d.finishPublishedCommit(commitID, desc, empty)
 		if err != nil {
 			var stale *store.StaleHeadError
 			if errors.As(err, &stale) {
@@ -941,7 +941,6 @@ func (s *mcpServer) registerTools() {
 			}
 			return nil, err
 		}
-		d.triggerForCommit(cm)
 		return jsonResult(cm)
 	})
 
