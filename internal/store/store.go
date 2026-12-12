@@ -47,7 +47,19 @@ type Store struct {
 	// onFinish, when set, is called after every commit finish — the
 	// daemon's state-change broadcast for the blocking waits.
 	onFinish func()
+	// finishFault, when non-nil, is the crash-injection seam at the
+	// finalization boundary: tests stop after the finished record is saved
+	// (before the head moves) or after the head advanced. Production
+	// leaves it nil.
+	finishFault func(step string) error
 }
+
+// Finalization crash-injection steps: the two non-atomic halves of a
+// finish (record saved, then branch head moved).
+const (
+	FaultAfterSaveCommit = "after-save-commit"
+	FaultAfterSetHead    = "after-set-head"
+)
 
 // fileEntry is one file written in a commit (legacy supersede model,
 // decoded only for pre-append records).
@@ -169,6 +181,10 @@ func New(stateDir string) *Store {
 // SetOnFinish installs the callback invoked after every commit finish
 // (the daemon's state-change broadcast for the blocking waits).
 func (s *Store) SetOnFinish(fn func()) { s.onFinish = fn }
+
+// SetFinishFault installs the finalization crash-injection hook. It is a
+// test seam: production never sets it, and a nil hook is a no-op.
+func (s *Store) SetFinishFault(fn func(step string) error) { s.finishFault = fn }
 
 // Dir is the store's root: the parent of every repo directory, including
 // the hidden internal repositories (the consistency check walks all of
@@ -1323,8 +1339,22 @@ func (s *Store) FinishCommitWithProvenance(commitID, description string, empty b
 	if err := s.SaveCommit(rec); err != nil {
 		return client.Commit{}, err
 	}
+	if s.finishFault != nil {
+		if err := s.finishFault(FaultAfterSaveCommit); err != nil {
+			// the finished record is durable but the head has not moved:
+			// the revision is unreachable from its branch
+			return client.Commit{}, err
+		}
+	}
 	if err := s.SetHead(rec.Repo, rec.Branch, rec.ID); err != nil {
 		return client.Commit{}, err
+	}
+	if s.finishFault != nil {
+		if err := s.finishFault(FaultAfterSetHead); err != nil {
+			// the head and provenance are durable; the caller never saw
+			// the successful finish
+			return client.Commit{}, err
+		}
 	}
 	if s.onFinish != nil {
 		s.onFinish()
