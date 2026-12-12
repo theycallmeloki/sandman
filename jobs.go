@@ -555,9 +555,12 @@ func (d *daemon) triggerForCommit(cm client.Commit) {
 		if !pipelineConsumes(rec.Pipeline.Input, cm.Repo, cm.Branch) {
 			continue
 		}
-		// the pairing at trigger time: the new commit on its side, each
-		// other side at its current head
-		heads := d.pairHeads(rec.Pipeline.Input)
+		// the pairing at trigger time: the commit that fired the trigger
+		// on its side, each other side at its current head. Anchoring the
+		// firing revision matters when the branch has already advanced
+		// past it — a delayed trigger must process the revision whose
+		// finish called it, not the newer head.
+		heads := d.pairHeadsForCommit(rec.Pipeline.Input, cm)
 		// a commit produced by a failed job propagates the failure: the
 		// consuming pipeline's job is recorded failed without executing
 		propagated := ""
@@ -618,6 +621,27 @@ func (d *daemon) pairHeads(in *client.Input) []client.Commit {
 	sides := inputSides(in)
 	heads := make([]client.Commit, len(sides))
 	for i, s := range sides {
+		heads[i] = d.finishedHead(s.Repo, inputBranch(s))
+	}
+	return heads
+}
+
+// pairHeadsForCommit resolves the input pairing for a trigger fired by cm:
+// every side that consumes cm's (repo, branch) contributes cm itself — the
+// revision whose finish fired the trigger — instead of the branch's current
+// finished head, which may have advanced to a newer revision while the
+// trigger was pending. Every other side uses its current finished head,
+// exactly as pairHeads. Nested cross and union sides are matched through
+// the same recursive walk as pipelineConsumes, so a nested member that
+// consumes cm anchors the pairing just as a direct side does.
+func (d *daemon) pairHeadsForCommit(in *client.Input, cm client.Commit) []client.Commit {
+	sides := inputSides(in)
+	heads := make([]client.Commit, len(sides))
+	for i, s := range sides {
+		if pipelineConsumes(&s, cm.Repo, cm.Branch) {
+			heads[i] = cm
+			continue
+		}
 		heads[i] = d.finishedHead(s.Repo, inputBranch(s))
 	}
 	return heads
