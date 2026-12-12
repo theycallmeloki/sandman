@@ -117,15 +117,6 @@ func (d *daemon) loadTriggerAccum(pipeline string, pos int) int64 {
 	return d.loadTriggerLedger(pipeline, pos).Accum
 }
 
-// saveTriggerAccum preserves the ledger's pending-delivery debit set; it
-// exists for the ledger-arithmetic tests and any caller that only needs
-// to adjust the accumulated bytes.
-func (d *daemon) saveTriggerAccum(pipeline string, pos int, accum int64) {
-	st := d.loadTriggerLedger(pipeline, pos)
-	st.Accum = accum
-	_ = d.saveTriggerLedger(pipeline, pos, st)
-}
-
 func triggerLedgerHasDebit(st triggerLedgerState, id string) bool {
 	for _, d := range st.Debits {
 		if d == id {

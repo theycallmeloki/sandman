@@ -1037,15 +1037,6 @@ func (d *daemon) applyUpdate(existing *pipelineRec, p client.Pipeline, scope pip
 	return &rec, nil
 }
 
-// writeSpecCommit records one pipeline definition as a commit in the spec
-// repository: one commit per definition, written only after validation
-// passed. It returns the commit id — the pipeline's provenance anchor for
-// spout epochs.
-func (d *daemon) writeSpecCommit(name string, spec client.Pipeline, version int) string {
-	id, _ := d.writeSpecCommitWith(name, spec, version, nil)
-	return id
-}
-
 // writeSpecCommitWith records one pipeline definition as a commit in the
 // spec repository and returns its id. started, when set, is called after
 // the commit is opened — its id is not yet durable history — and before it
