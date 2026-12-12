@@ -27,7 +27,7 @@ import (
 // job whose output c001 feeds the next, up to c200.
 func TestDeleteCommitClosureLinear(t *testing.T) {
 	dir := t.TempDir()
-	d := &daemon{state: dir, store: store.New(dir), runner: processRunner{}, running: map[string]*runningJob{}}
+	d := &daemon{state: dir, store: store.New(dir), runner: &processRunner{}, running: map[string]*runningJob{}}
 	const n = 200
 	commitDir := filepath.Join(dir, "repos", "r", "commits")
 	if err := os.MkdirAll(commitDir, 0o755); err != nil {

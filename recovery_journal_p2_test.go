@@ -48,7 +48,7 @@ func p2RestartPublication(t *testing.T, stateDir string) *daemon {
 		state:   stateDir,
 		name:    "p2-restarted",
 		store:   store.New(filepath.Join(stateDir, "store")),
-		runner:  processRunner{},
+		runner:  &processRunner{},
 		running: map[string]*runningJob{},
 	}
 }
@@ -140,7 +140,7 @@ func TestP2OrphanFinishedCommitSurfaced(t *testing.T) {
 func p2CrashAfterHead(t *testing.T, repo string) (publicationFix, client.Commit) {
 	t.Helper()
 	f := newPublicationFix(t, repo)
-	withPublicationFault(t, func(step string, cm client.Commit) error {
+	withPublicationFault(t, f.d, func(step string, cm client.Commit) error {
 		if step == publicationAfterHead {
 			return errCrashInjected
 		}
@@ -156,7 +156,7 @@ func p2CrashAfterHead(t *testing.T, repo string) (publicationFix, client.Commit)
 	if err == nil {
 		t.Fatal("publication succeeded across the after-head crash boundary")
 	}
-	publicationFault = nil
+	f.d.runtime().publicationFault = nil
 	if cm.ID == "" {
 		t.Fatal("crash did not surface the commit id")
 	}
@@ -235,7 +235,7 @@ func TestP2PublicationJournalCrashBeforeIntent(t *testing.T) {
 	d, st, dir := newP1Daemon(t)
 	newP1Repo(t, st, "jr-noop")
 	var seen string
-	publicationFault = func(step string, cm client.Commit) error {
+	d.runtime().publicationFault = func(step string, cm client.Commit) error {
 		if step == publicationAfterJournal {
 			seen = cm.ID
 			return errCrashInjected
@@ -249,7 +249,7 @@ func TestP2PublicationJournalCrashBeforeIntent(t *testing.T) {
 		Notify:     true,
 		Write:      publicationWrite(t, st, "f.txt", "payload"),
 	})
-	publicationFault = nil
+	d.runtime().publicationFault = nil
 	if err == nil {
 		t.Fatal("publication succeeded across the post-journal crash boundary")
 	}
@@ -328,12 +328,11 @@ func p2TxSetup(t *testing.T) (*daemon, string, string) {
 
 func p2RestartTx(t *testing.T, old *daemon, restartTickers bool) *daemon {
 	t.Helper()
-	resetCrashTxHolds()
 	d := &daemon{
 		state:   old.state,
 		name:    "p2-tx-restarted",
 		store:   store.New(old.state),
-		runner:  processRunner{},
+		runner:  &processRunner{},
 		running: map[string]*runningJob{},
 	}
 	d.markStaleJobsFailed()
@@ -370,7 +369,7 @@ func TestP2TransactionPostApplyCoordinatorResumes(t *testing.T) {
 		}
 		defer d.stopCronTickers("tx-cron")
 
-		transactionFault = func(step string) error {
+		d.runtime().transactionFault = func(step string) error {
 			if step == txFaultAfterArtifacts {
 				return errCrashInjected
 			}
@@ -379,7 +378,7 @@ func TestP2TransactionPostApplyCoordinatorResumes(t *testing.T) {
 		if err := d.finishTransaction(tx); err == nil {
 			t.Fatal("transaction finish crossed the after-artifacts crash boundary")
 		}
-		transactionFault = nil
+		d.runtime().transactionFault = nil
 		d.stopCronTickers("tx-cron") // process death discards in-memory tickers
 
 		if _, err := os.Stat(d.txDir(tx)); err == nil {
@@ -423,7 +422,7 @@ func TestP2TransactionPostApplyCoordinatorResumes(t *testing.T) {
 
 	t.Run("finish-retry-resumes", func(t *testing.T) {
 		d, head, tx := p2TxSetup(t)
-		transactionFault = func(step string) error {
+		d.runtime().transactionFault = func(step string) error {
 			if step == txFaultAfterArtifacts {
 				return errCrashInjected
 			}
@@ -432,7 +431,7 @@ func TestP2TransactionPostApplyCoordinatorResumes(t *testing.T) {
 		if err := d.finishTransaction(tx); err == nil {
 			t.Fatal("transaction finish crossed the after-artifacts crash boundary")
 		}
-		transactionFault = nil
+		d.runtime().transactionFault = nil
 		if _, err := os.Stat(d.txDir(tx)); err == nil {
 			t.Fatal("crashed finish left the transaction directory")
 		}
@@ -455,7 +454,7 @@ func TestP2TransactionPostApplyCoordinatorResumes(t *testing.T) {
 	t.Run("coordinator-completion-crash", func(t *testing.T) {
 		d, head, tx := p2TxSetup(t)
 		hit := make(chan struct{}, 1)
-		transactionFault = func(step string) error {
+		d.runtime().transactionFault = func(step string) error {
 			if step == txFaultAfterCoordinate {
 				select {
 				case hit <- struct{}{}:
@@ -473,7 +472,7 @@ func TestP2TransactionPostApplyCoordinatorResumes(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatal("coordinator never reached the completion crash boundary")
 		}
-		transactionFault = nil
+		d.runtime().transactionFault = nil
 		p2AssertOneHeadJob(t, d, "tx-a", head)
 		p2AssertOneHeadJob(t, d, "tx-b", head)
 		if rec, err := d.loadOperationJournal(opKindTransaction, tx); err != nil || rec == nil {

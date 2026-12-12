@@ -324,9 +324,10 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 	// runs under the trigger mutex, so it cannot interleave with the
 	// trigger's own dedup+save.
 	if len(resolvedHead) > 0 {
-		triggerMu.Lock()
+		rt := d.runtime()
+		rt.triggerMu.Lock()
 		dup := d.hasJobWithExactInputs(rec.Pipeline, rec.InputCommits, rec.ID)
-		triggerMu.Unlock()
+		rt.triggerMu.Unlock()
 		if dup {
 			late := map[string]bool{}
 			for key, h := range resolvedHead {

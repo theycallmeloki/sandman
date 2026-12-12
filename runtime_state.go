@@ -1,0 +1,161 @@
+package main
+
+// Daemon-owned mutable runtime state.
+//
+// Everything in runtimeState is in-memory control-plane state scoped to one
+// daemon instance: per-daemon locks, rebuildable indexes, delivery claim
+// registries, crash-injection seams, the standby activation counter, the
+// transaction hold maps, the service registry, and the per-pipeline gate /
+// repository locks. It is deliberately NOT process-global: two daemons in
+// one process (tests, embedded instances) must never observe each other's
+// in-flight work, duplicate suppression, claims, or fault seams.
+//
+// Durable state stays on disk under the daemon's state directory; the
+// indexes here are projections of those records and are rebuilt by the
+// existing startup hooks. Nothing here holds a goroutine or needs a
+// shutdown step: dropping the daemon drops its runtime state.
+//
+// Ownership and lock ordering:
+//   - pipelineRecMu serializes load-modify-save on pipeline records.
+//   - standbyMu is taken before pipelineRecMu (standbySettle); no path takes
+//     them in the other order.
+//   - triggerMu serializes the trigger duplicate check and job-record save.
+//   - triggerLedgerMu serializes the size-trigger ledger arithmetic, never
+//     across a re-entrant trigger fire.
+//   - txFinishMu serializes transaction finish/abort; txHoldMu guards the
+//     coordinator's trigger holds and is independent of it.
+//   - publicationOpenMu serializes publications of already-open commits;
+//     the delivery claim registries are independent of it and of the
+//     trigger's job lock.
+//
+// Zero value: a directly constructed daemon (a test, a lightweight helper)
+// initializes this state lazily through daemon.runtime(). The accessor is
+// idempotent and safe for concurrent first use, so constructors do not have
+// to change and the zero value behaves exactly like the production
+// constructor's.
+
+import (
+	"net/http"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"sandman/client"
+	"sandman/internal/publication"
+	"sandman/internal/scheduler"
+)
+
+// runtimeState is the daemon-scoped mutable runtime state. See the file
+// comment for ownership, ordering, and zero-value behavior.
+type runtimeState struct {
+	// jobHistoryListings counts full job-directory scans. Dispatch and
+	// provenance lookups must stay off this path; tests assert it does not
+	// move while a trigger runs.
+	jobHistoryListings atomic.Int64
+
+	// outputJobs maps a produced output commit to the ids of the jobs that
+	// named it (a projection of the durable job records).
+	outputJobs scheduler.OutputIndex
+	// activeJobs is the in-memory authority for duplicate suppression:
+	// every queued/running job keyed by pipeline + exact input set.
+	activeJobs scheduler.ActiveIndex
+	// pipelineSubs maps a (repo, branch) pair to the pipelines subscribing
+	// to it (a projection of the durable pipeline records).
+	pipelineSubs scheduler.SubscriberIndex
+
+	// triggerMu serializes the duplicate check and the job record's
+	// creation in notifyCommitBody.
+	triggerMu sync.Mutex
+
+	// pipelineRecMu serializes load-modify-save sequences on pipeline
+	// records.
+	pipelineRecMu sync.Mutex
+
+	// triggerLedgerMu serializes each size-trigger's accumulate-fire-save
+	// cycle.
+	triggerLedgerMu sync.Mutex
+	// triggerDeliveries keeps at most one goroutine delivering a pending
+	// size-trigger record.
+	triggerDeliveries publication.ClaimSet
+
+	// txFinishMu serializes finish and abort for the transaction control
+	// plane.
+	txFinishMu sync.Mutex
+	// transactionFault is the transaction crash-injection seam (nil in
+	// production).
+	transactionFault func(step string) error
+
+	// publicationOpenMu serializes publications of already-open commits.
+	publicationOpenMu sync.Mutex
+	// publicationDeliveries keeps at most one goroutine consuming a given
+	// commit delivery.
+	publicationDeliveries publication.ClaimSet
+	// deliveryStore is the durable delivery journal under the state dir.
+	deliveryStore *publication.Store
+	// publicationFault is the publication crash-injection seam (nil in
+	// production).
+	publicationFault func(step string, cm client.Commit) error
+
+	// orphanReportMu serializes the read-modify-write of the shared orphan
+	// report file.
+	orphanReportMu sync.Mutex
+
+	// standbyMu guards standbyActive: a standby pipeline's activation count
+	// so its settle hook never races an incoming job.
+	standbyMu     sync.Mutex
+	standbyActive map[string]int
+
+	// repoLocksMu guards repoLocks: each repository's output-commit write
+	// phase is serialized by its own lock, created on demand.
+	repoLocksMu sync.Mutex
+	repoLocks   map[string]*sync.Mutex
+
+	// jobGatesMu guards jobGates: each pipeline's jobs are serialized in
+	// spawn order by its own gate.
+	jobGatesMu sync.Mutex
+	jobGates   map[string]*jobGate
+
+	// txResumeMu guards txResuming: transaction operation ids whose
+	// coordinator goroutine is already running.
+	txResumeMu sync.Mutex
+	txResuming map[string]bool
+	// txHoldMu guards txHold/txPending: pipelines held from event-driven
+	// triggers while their transaction coordinator schedules the head job,
+	// and commits that arrived while held.
+	txHoldMu  sync.Mutex
+	txHold    map[string]bool
+	txPending map[string]bool
+
+	// servicesMu guards services: the live service endpoints served by the
+	// control plane's proxy.
+	servicesMu sync.Mutex
+	services   map[string]serviceRec
+	// serviceProxyClient is the bounded outbound client for the service
+	// proxy (a test seam).
+	serviceProxyClient *http.Client
+}
+
+// runtime returns this daemon's mutable runtime state, initializing it on
+// first use. It is the constructor hook for both the production daemon and
+// directly constructed test daemons; concurrent first use is safe.
+func (d *daemon) runtime() *runtimeState {
+	d.rtOnce.Do(func() {
+		d.rt.init()
+		d.rt.deliveryStore = publication.NewStore(filepath.Join(d.state, "deliveries"))
+	})
+	return &d.rt
+}
+
+// init fills the maps and defaults of a zero runtimeState. It runs once,
+// under daemon.rtOnce, before any concurrent use.
+func (s *runtimeState) init() {
+	s.standbyActive = map[string]int{}
+	s.repoLocks = map[string]*sync.Mutex{}
+	s.jobGates = map[string]*jobGate{}
+	s.txResuming = map[string]bool{}
+	s.txHold = map[string]bool{}
+	s.txPending = map[string]bool{}
+	s.services = map[string]serviceRec{}
+	s.serviceProxyClient = &http.Client{Timeout: 30 * time.Second}
+}

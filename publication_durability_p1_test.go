@@ -52,10 +52,10 @@ func newPublicationFix(t *testing.T, repo string) publicationFix {
 	return publicationFix{d: d, st: st}
 }
 
-func withPublicationFault(t *testing.T, fault func(step string, cm client.Commit) error) {
+func withPublicationFault(t *testing.T, d *daemon, fault func(step string, cm client.Commit) error) {
 	t.Helper()
-	publicationFault = fault
-	t.Cleanup(func() { publicationFault = nil })
+	d.runtime().publicationFault = fault
+	t.Cleanup(func() { d.runtime().publicationFault = nil })
 }
 
 func publicationWrite(t *testing.T, st *store.Store, path, content string) func(string) error {
@@ -71,7 +71,7 @@ func publicationWrite(t *testing.T, st *store.Store, path, content string) func(
 // must not fire again.
 func TestPublicationCrashAfterHeadDeliversOnce(t *testing.T) {
 	f := newPublicationFix(t, "pub-in")
-	withPublicationFault(t, func(step string, cm client.Commit) error {
+	withPublicationFault(t, f.d, func(step string, cm client.Commit) error {
 		if step == publicationAfterHead {
 			return errors.New("injected crash after head")
 		}
@@ -103,7 +103,7 @@ func TestPublicationCrashAfterHeadDeliversOnce(t *testing.T) {
 		t.Fatalf("downstream fired before reconciliation: %v", jobs)
 	}
 
-	publicationFault = nil
+	f.d.runtime().publicationFault = nil
 	f.d.reconcileCommitDeliveries()
 	job := waitP1Job(t, f.d, "pub-down")
 	if job.State != stateFailure {
@@ -127,7 +127,7 @@ func TestPublicationCrashAfterHeadDeliversOnce(t *testing.T) {
 func TestPublicationCrashBeforeHeadLeavesNothing(t *testing.T) {
 	f := newPublicationFix(t, "pub-in")
 	var open client.Commit
-	withPublicationFault(t, func(step string, cm client.Commit) error {
+	withPublicationFault(t, f.d, func(step string, cm client.Commit) error {
 		open = cm
 		if step == publicationAfterIntent {
 			return errors.New("injected crash before head")
@@ -157,7 +157,7 @@ func TestPublicationCrashBeforeHeadLeavesNothing(t *testing.T) {
 		t.Fatalf("pre-publication intent was not discarded")
 	}
 
-	publicationFault = nil
+	f.d.runtime().publicationFault = nil
 	f.d.reconcileCommitDeliveries()
 	if jobs := f.d.mustListJobs(); len(jobs) != 0 {
 		t.Fatalf("pre-publication crash produced %d job(s)", len(jobs))

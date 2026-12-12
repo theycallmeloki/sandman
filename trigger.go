@@ -18,7 +18,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"sandman/client"
@@ -312,8 +311,9 @@ func (d *daemon) publishTriggerSnapshot(repo, branch, description string, snapsh
 // while one whose process died before persisting the debit removes its
 // unit now. It reports whether the unit is backed by the ledger.
 func (d *daemon) ensureTriggerDebit(rec triggerDelivery) bool {
-	triggerLedgerMu.Lock()
-	defer triggerLedgerMu.Unlock()
+	rt := d.runtime()
+	rt.triggerLedgerMu.Lock()
+	defer rt.triggerLedgerMu.Unlock()
 	st := d.loadTriggerLedger(rec.Pipeline, rec.Position)
 	if triggerLedgerHasDebit(st, rec.ID) {
 		return true
@@ -331,8 +331,9 @@ func (d *daemon) ensureTriggerDebit(rec triggerDelivery) bool {
 // retry. This is the durable form of the existing failed-firing rule: the
 // undelivered threshold unit stays accumulated.
 func (d *daemon) restoreTriggerDelivery(rec triggerDelivery) {
-	triggerLedgerMu.Lock()
-	defer triggerLedgerMu.Unlock()
+	rt := d.runtime()
+	rt.triggerLedgerMu.Lock()
+	defer rt.triggerLedgerMu.Unlock()
 	st := d.loadTriggerLedger(rec.Pipeline, rec.Position)
 	st.Accum += rec.Threshold
 	triggerLedgerDropDebit(&st, rec.ID)
@@ -345,8 +346,9 @@ func (d *daemon) restoreTriggerDelivery(rec triggerDelivery) {
 // is recognized as published on the next reconciliation.
 func (d *daemon) completeTriggerDelivery(rec triggerDelivery) {
 	_ = d.removeTriggerDelivery(rec)
-	triggerLedgerMu.Lock()
-	defer triggerLedgerMu.Unlock()
+	rt := d.runtime()
+	rt.triggerLedgerMu.Lock()
+	defer rt.triggerLedgerMu.Unlock()
 	st := d.loadTriggerLedger(rec.Pipeline, rec.Position)
 	if triggerLedgerDropDebit(&st, rec.ID) {
 		_ = d.saveTriggerLedger(rec.Pipeline, rec.Position, st)
@@ -402,12 +404,12 @@ func (d *daemon) retryTriggerDeliveries(pipeline string, pos int, in *client.Inp
 			remaining++
 			continue
 		}
-		if !claimTriggerDelivery(rec.ID) {
+		if !d.claimTriggerDelivery(rec.ID) {
 			remaining++
 			continue
 		}
 		err := d.deliverTrigger(rec)
-		releaseTriggerDelivery(rec.ID)
+		d.releaseTriggerDelivery(rec.ID)
 		if err != nil {
 			d.settleTriggerDeliveryFailure(rec)
 			remaining++
@@ -482,7 +484,7 @@ func (d *daemon) accumulateTriggers(cm client.Commit) {
 	// the whole pipeline fleet. The watched branch is indexed as a second
 	// subscription of the trigger node, so a commit on it resolves here
 	// even though the input consumes its derived accumulation branch.
-	subs := d.ensurePipelineSubscribers().lookup(makeSubscriberKey(cm.Repo, cm.Branch))
+	subs := d.ensurePipelineSubscribers().Lookup(makeSubscriberKey(cm.Repo, cm.Branch))
 	names := make([]string, 0, len(subs))
 	for name := range subs {
 		names = append(names, name)
@@ -520,50 +522,40 @@ func (d *daemon) accumulateTriggers(cm client.Commit) {
 	}
 }
 
-// triggerLedgerMu serializes each size-trigger's accumulate-fire-save
-// cycle: commit finishes and job outputs arrive from concurrent
-// goroutines, and an unserialized read-modify-write on the ledger file
-// double-fires (or drops) threshold units. The fire commits themselves
-// run outside the lock — fireOnce re-enters triggerForCommit (and thus
-// accumulateTriggers) for its own commit, so holding the lock across it
-// would deadlock; the ledger arithmetic is what must be atomic.
-var triggerLedgerMu sync.Mutex
+// triggerLedgerMu (runtimeState) serializes each size-trigger's
+// accumulate-fire-save cycle: commit finishes and job outputs arrive from
+// concurrent goroutines, and an unserialized read-modify-write on the
+// ledger file double-fires (or drops) threshold units. The fire commits
+// themselves run outside the lock — fireOnce re-enters triggerForCommit
+// (and thus accumulateTriggers) for its own commit, so holding the lock
+// across it would deadlock; the ledger arithmetic is what must be atomic.
+//
+// triggerDeliveries keeps at most one goroutine delivering a given pending
+// record. Two commit finishes can race into retryTriggerDeliveries for the
+// same pending unit; without the claim both could pass the "already
+// published?" check before either commits and then publish the same
+// delivery twice. A failed claim is not an error: the owner is delivering
+// it, so the unit is neither restored nor re-journaled.
 
-// triggerDeliveryClaims keeps at most one goroutine delivering a given
-// pending record. Two commit finishes can race into retryTriggerDeliveries
-// for the same pending unit; without the claim both could pass the
-// "already published?" check before either commits and then publish the
-// same delivery twice. A failed claim is not an error: the owner is
-// delivering it, so the unit is neither restored nor re-journaled.
-var triggerDeliveryClaims = struct {
-	sync.Mutex
-	ids map[string]bool
-}{ids: map[string]bool{}}
-
-func claimTriggerDelivery(id string) bool {
-	triggerDeliveryClaims.Lock()
-	defer triggerDeliveryClaims.Unlock()
-	if triggerDeliveryClaims.ids[id] {
-		return false
-	}
-	triggerDeliveryClaims.ids[id] = true
-	return true
+// claimTriggerDelivery records the caller as the delivery owner, reporting
+// false when another goroutine already holds the claim.
+func (d *daemon) claimTriggerDelivery(id string) bool {
+	return d.runtime().triggerDeliveries.Claim(id)
 }
 
-func releaseTriggerDelivery(id string) {
-	triggerDeliveryClaims.Lock()
-	defer triggerDeliveryClaims.Unlock()
-	delete(triggerDeliveryClaims.ids, id)
+// releaseTriggerDelivery drops the caller's delivery claim.
+func (d *daemon) releaseTriggerDelivery(id string) {
+	d.runtime().triggerDeliveries.Release(id)
 }
 
 // attemptTriggerDelivery claims and publishes one delivery. A claim lost
 // to a concurrent deliverer returns nil: the other goroutine owns the
 // record and will mark it delivered.
 func (d *daemon) attemptTriggerDelivery(rec triggerDelivery) error {
-	if !claimTriggerDelivery(rec.ID) {
+	if !d.claimTriggerDelivery(rec.ID) {
 		return nil
 	}
-	defer releaseTriggerDelivery(rec.ID)
+	defer d.releaseTriggerDelivery(rec.ID)
 	return d.deliverTrigger(rec)
 }
 
@@ -607,20 +599,21 @@ func (d *daemon) fireTrigger(pipeline string, pos int, in client.Input, cm clien
 	// new commit to re-journal would double-fire them.
 	pendingUnits, retryErr := d.retryTriggerDeliveries(pipeline, pos, &in)
 
-	triggerLedgerMu.Lock()
+	rt := d.runtime()
+	rt.triggerLedgerMu.Lock()
 	seen := d.loadTriggerSeen(pipeline, pos)
 	st := d.loadTriggerLedger(pipeline, pos)
 	if !triggerSeenHas(seen, cm.ID) {
 		delta, err := d.commitDelta(cm)
 		if err != nil {
-			triggerLedgerMu.Unlock()
+			rt.triggerLedgerMu.Unlock()
 			return errors.Join(retryErr, err)
 		}
 		st.Accum += delta
 		// Persist the accumulated delta before journaling its threshold
 		// units: a crash after the pending write still finds the bytes.
 		if err := d.saveTriggerLedger(pipeline, pos, st); err != nil {
-			triggerLedgerMu.Unlock()
+			rt.triggerLedgerMu.Unlock()
 			return errors.Join(retryErr, fmt.Errorf("trigger ledger: %w", err))
 		}
 		d.saveTriggerSeen(pipeline, pos, triggerSeenAdd(seen, cm.ID))
@@ -651,7 +644,7 @@ func (d *daemon) fireTrigger(pipeline string, pos int, in client.Input, cm clien
 			for _, done := range deliveries {
 				_ = d.removeTriggerDelivery(done)
 			}
-			triggerLedgerMu.Unlock()
+			rt.triggerLedgerMu.Unlock()
 			return errors.Join(retryErr, fmt.Errorf("persist trigger delivery: %w", err))
 		}
 		deliveries = append(deliveries, rec)
@@ -667,11 +660,11 @@ func (d *daemon) fireTrigger(pipeline string, pos int, in client.Input, cm clien
 			for _, rec := range deliveries {
 				_ = d.removeTriggerDelivery(rec)
 			}
-			triggerLedgerMu.Unlock()
+			rt.triggerLedgerMu.Unlock()
 			return errors.Join(retryErr, fmt.Errorf("trigger ledger: %w", err))
 		}
 	}
-	triggerLedgerMu.Unlock()
+	rt.triggerLedgerMu.Unlock()
 
 	var errs []error
 	if retryErr != nil {

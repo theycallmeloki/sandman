@@ -25,7 +25,7 @@ func TestProcessRunnerEnvIsolation(t *testing.T) {
 		`printf 'path=%s\n' "$([ -n "${PATH-}" ] && echo present || echo absent)"`,
 	}, "\n")
 	var out bytes.Buffer
-	res := processRunner{}.Run(JobSpec{
+	res := (&processRunner{}).Run(JobSpec{
 		Name:    "env-isolation",
 		Cmd:     []string{"sh", "-c", script},
 		Env:     []string{"JOB_EXPLICIT=job-value"},

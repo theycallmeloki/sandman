@@ -28,6 +28,9 @@ import (
 	"sandman/internal/store"
 )
 
+// dockerVerOnce/dockerVer memoize the host's docker server version: a
+// write-once environment probe shared by the daemon, the worker, and CLI
+// commands. It is not daemon runtime state (no per-instance semantics).
 var (
 	dockerVerOnce sync.Once
 	dockerVer     string
@@ -150,6 +153,13 @@ type daemon struct {
 	// is shared with workers via SANDMAN_WORKER_TOKEN and only covers those
 	// two worker-facing protocols, not the rest of the HTTP API.
 	workerToken string
+
+	// rt is this daemon's mutable runtime state (locks, rebuildable
+	// indexes, claim registries, fault seams, counters). See
+	// runtime_state.go; runtime() initializes it lazily so directly
+	// constructed daemons behave like the production constructor.
+	rtOnce sync.Once
+	rt     runtimeState
 }
 
 func (d *daemon) getMCP() *mcpServer {
@@ -207,6 +217,10 @@ func cmdDaemon(args []string) {
 	// 0644 files); a missing store is normal and never fails startup
 	hardenSecretStore(*state)
 	d := &daemon{reg: newRegistry(*state, *name), state: *state, name: *name, store: store.New(*state), hosts: newHostRegistry(30 * time.Second), runner: containerRunner{}, jobRetention: *jobRetention, running: map[string]*runningJob{}, auth: auth, workerToken: workerTokenFromEnv(), contextPack: *contextPack}
+	// initialize the daemon-owned runtime state before any goroutine can
+	// touch it; directly constructed daemons (tests, helpers) use the same
+	// accessor lazily.
+	d.runtime()
 	d.text = textBackend{nodeName: *name, handleNodes: d.handleNodes, handleStats: d.handleStats, handleRun: d.handleRun}
 	if auth.enabled() {
 		log.Printf("sandmand: HTTP Basic Auth enabled for the API, MCP, and dashboard")
@@ -216,7 +230,7 @@ func cmdDaemon(args []string) {
 	}
 	d.store.SetOnFinish(func() { d.stateChanged.signal() })
 	if *runner == "process" {
-		d.runner = processRunner{}
+		d.runner = &processRunner{}
 	}
 	if err := d.reg.loadStatic(); err != nil {
 		log.Printf("peers file: %v", err)

@@ -34,7 +34,7 @@ func newTxParityDaemon(t *testing.T) *daemon {
 		state:   dir,
 		name:    "tx-parity",
 		store:   store.New(dir),
-		runner:  processRunner{},
+		runner:  &processRunner{},
 		running: map[string]*runningJob{},
 	}
 	if err := d.store.CreateRepo("spec"); err != nil {

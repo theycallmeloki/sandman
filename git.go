@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"sandman/client"
+	"sandman/internal/scheduler"
 )
 
 // validateGitURL enforces a git input's supported URL vocabulary: the
@@ -78,22 +79,10 @@ func gitTrackedBranch(g *client.GitInput) string {
 // group, so a tick or size-trigger side nested there was invisible
 // while its enumeration twin listed it).
 func walkInputs(in *client.Input, visit func(*client.Input)) {
-	if in == nil {
-		return
-	}
-	for i := range in.Cross {
-		walkInputs(&in.Cross[i], visit)
-	}
-	for i := range in.Union {
-		walkInputs(&in.Union[i], visit)
-	}
-	for i := range in.Join {
-		walkInputs(&in.Join[i], visit)
-	}
-	for i := range in.Group {
-		walkInputs(&in.Group[i], visit)
-	}
-	visit(in)
+	// one walker for every derivation: the subscriber index numbers inputs
+	// with the same walk, so trigger ledgers and accumulation branches stay
+	// aligned with the scheduler's subscriptions.
+	scheduler.WalkInputs(in, visit)
 }
 
 // gitSideRepos returns the mapped repo names of every git input in the

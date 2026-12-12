@@ -42,7 +42,7 @@ func setupTestDaemon(t *testing.T) (*daemon, string, func()) {
 		name:    "test-node",
 		store:   st,
 		hosts:   newHostRegistry(30 * time.Second),
-		runner:  processRunner{},
+		runner:  &processRunner{},
 		running: map[string]*runningJob{},
 	}
 	d.text = textBackend{nodeName: "test-node", handleNodes: d.handleNodes, handleStats: d.handleStats, handleRun: d.handleRun}
