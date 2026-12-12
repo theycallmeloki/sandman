@@ -83,11 +83,44 @@ func newTerminalFixture(t *testing.T, requires bool) terminalFixture {
 	if err != nil {
 		t.Fatalf("start output commit: %v", err)
 	}
+	// The test's TempDir cleanup is registered before this one. Wait for
+	// publication deliveries before the directory is removed: a downstream
+	// job can publish its terminal revision just after the test stops
+	// looking, and the delivery file must not race RemoveAll.
+	t.Cleanup(func() { waitTerminalDeliveries(t, d) })
 	return terminalFixture{
 		d: d, st: st, dir: dir,
 		pl:  pipelineRec{Pipeline: client.Pipeline{Name: "pub-out"}, State: stateRunning, Version: 1},
 		in:  in,
 		out: out,
+	}
+}
+
+// waitTerminalDeliveries drains the publication journal's in-flight state so
+// a test's temp directory is not removed under an asynchronous delivery.
+func waitTerminalDeliveries(t *testing.T, d *daemon) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		deliveryClaims.Lock()
+		active := len(deliveryClaims.ids) > 0
+		deliveryClaims.Unlock()
+		if !active {
+			for _, rec := range d.allCommitDeliveries() {
+				if rec.State == deliveryPending || rec.State == deliveryDelivering {
+					active = true
+					break
+				}
+			}
+		}
+		if !active {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("deliveries still active during cleanup: %+v", d.allCommitDeliveries())
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
