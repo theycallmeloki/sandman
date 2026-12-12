@@ -248,11 +248,59 @@ func (d *daemon) deleteTransaction(id string) error {
 	return os.RemoveAll(d.txDir(id))
 }
 
+// reconcileTransactions rolls back any finish journal a crashed process
+// left behind. Startup calls it before background jobs and cron tickers
+// are restored, so a half-applied transaction never becomes observable:
+// the transaction itself stays staged and a later finish (or abort)
+// starts from its pre-apply state.
+func (d *daemon) reconcileTransactions() {
+	entries, err := os.ReadDir(filepath.Join(d.state, "transactions"))
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		id := e.Name()
+		j, err := d.loadTxJournal(id)
+		if err != nil {
+			log.Printf("transaction %s: recovery: %v", id, err)
+			continue
+		}
+		if j == nil || len(j.Ops) == 0 {
+			continue
+		}
+		d.rollbackTxJournal(id, j)
+		d.removeTxJournal(id)
+	}
+}
+
 // ---- finish: validate, then apply ----
 
 // txFinishMu serializes finish and abort for the control plane: a retried
 // finish must observe the journal its predecessor left, not race it.
 var txFinishMu sync.Mutex
+
+// transactionFault is the crash-injection seam for the apply loop:
+// tests make it return an error to stop as an abrupt process death would,
+// leaving the durable journal and its side effects for recovery. Production
+// leaves it nil.
+var transactionFault func(step string) error
+
+const (
+	txFaultAfterJournal = "after-journal"
+	txFaultAfterApply   = "after-apply"
+	txFaultAfterMark    = "after-journal-mark"
+)
+
+// txFault returns the injected crash for a step, when configured.
+func txFault(step string) error {
+	if f := transactionFault; f != nil {
+		return f(step)
+	}
+	return nil
+}
 
 // txKnownNames is the set of pipeline names the staged operations will
 // produce or update. Their output repos resolve inside the transaction
@@ -540,6 +588,9 @@ func (d *daemon) finishTransaction(id string) error {
 	}
 	txHoldMu.Unlock()
 
+	// A journal entry is durable before each operation's side effects; a
+	// crash at one of these seams leaves the same on-disk state a killed
+	// process would: recovery rolls the attempt back before retrying.
 	j := &txJournal{Started: now()}
 	fail := func(err error) error {
 		d.txAbortHolds(final)
@@ -557,6 +608,10 @@ func (d *daemon) finishTransaction(id string) error {
 		if err := d.saveTxJournal(id, j); err != nil {
 			return fail(err)
 		}
+		if err := txFault(txFaultAfterJournal); err != nil {
+			// abrupt stop: the journal is durable, nothing applied yet
+			return err
+		}
 		scope := d.txApplyScope(final, func(commitID string) error {
 			entry.SpecCommit = commitID
 			return d.saveTxJournal(id, j)
@@ -573,14 +628,23 @@ func (d *daemon) finishTransaction(id string) error {
 		if err != nil {
 			return fail(err)
 		}
+		if err := txFault(txFaultAfterApply); err != nil {
+			// abrupt stop after the side effects but before the journal
+			// records them; the rollback reads the entry's identity, not
+			// its Applied flag
+			return err
+		}
 		entry.Version = nrec.Version
 		entry.Applied = true
 		if err := d.saveTxJournal(id, j); err != nil {
 			return fail(err)
 		}
+		if err := txFault(txFaultAfterMark); err != nil {
+			// abrupt stop after this operation was durably journaled
+			return err
+		}
 	}
 	os.RemoveAll(d.txDir(id))
-
 	go d.txCoordinate(final, deps, order)
 	return nil
 }

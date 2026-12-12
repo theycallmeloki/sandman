@@ -99,6 +99,9 @@ var publicationFault func(step string, cm client.Commit) error
 const (
 	publicationAfterIntent = "after-intent"
 	publicationAfterHead   = "after-head"
+	// publicationAfterDelivery stops after a delivery's downstream jobs
+	// were spawned but before its durable record is marked delivered.
+	publicationAfterDelivery = "after-delivery-jobs"
 )
 
 // commitPublication is one revision's publication. The zero Open starts a
@@ -492,6 +495,15 @@ func (d *daemon) consumeCommitDelivery(rec commitDelivery, cm client.Commit) {
 		cm.Branch = rec.Branch
 	}
 	d.notifyCommitBody(rec.Key, cm, already)
+	if f := publicationFault; f != nil {
+		if ferr := f(publicationAfterDelivery, cm); ferr != nil {
+			// crash after the downstream jobs were created: the durable
+			// delivery stays in the delivering state, so recovery reads
+			// the job records and skips the pipelines they name instead
+			// of firing them twice.
+			return
+		}
+	}
 	rec.State = deliveryDelivered
 	rec.FinishedAt = now()
 	if err := d.saveCommitDelivery(rec); err != nil {

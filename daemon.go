@@ -226,6 +226,7 @@ func cmdDaemon(args []string) {
 	d.store.CreateRepo("spec")
 	pruneOrphans(*name)
 	d.markStaleJobsFailed()        // jobs running in a previous daemon died with it
+	d.reconcileTransactions()      // half-applied transactions roll back before anything restarts
 	d.respawnBackgroundJobs()      // spout/service pipelines come back with their marker state
 	d.restartCronTickers()         // persisted cron schedules died with the old process
 	d.reconcileTriggerDeliveries() // pending size-trigger firings resume or resolve
