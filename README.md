@@ -3,20 +3,20 @@
 <img width="1402" height="1122" alt="ChatGPT Image Aug 15, 2026, 03_26_17 PM (1)" src="https://github.com/user-attachments/assets/e22fd1eb-82fe-47ac-a124-70a0da6d0f48" />
 
 
-*"Exit light, enter night."* — Metallica, "Enter Sandman"
+*"Exit light, enter night."* (Metallica, "Enter Sandman")
 
 sandman is a peer-to-peer data and compute fabric for a trusted LAN. Nodes
 discover each other with zero configuration (mDNS, Bonjour-style), expose
-their docker, and speak two things over one port: a shell-like job protocol
-and a versioned-data API. Data lives in content-addressed repositories,
-pipelines turn revisions into revisions, and the fleet runs the jobs —
-no Kubernetes, no database, no coordinator. The daemon is the only moving
-part, and it is just another verb.
+their docker, and speak two protocols over one port: a shell-like job
+protocol and a versioned-data API. Data lives in content-addressed
+repositories, pipelines turn revisions into revisions, and the fleet runs
+the jobs. There is no Kubernetes, no database, and no coordinator. The
+daemon is the only moving part, and it is just another verb.
 
 **Thesis: a remote docker node is just a process you can't see.** The whole
-fabric is process verbs you already know — run, signals, exit codes, `&&`
-chains across machines. No scheduler, no job queue, no database, no
-coordinator. The shell is the scheduler:
+fabric is process verbs you already know: run, signals, exit codes, `&&`
+chains across machines. Placement is a shell decision, so nothing needs a
+scheduler or a job queue. The shell is the scheduler:
 
 ```sh
 sandman nodes | grep gpu | head -1 | xargs sandman run -- pytorch/train ...
@@ -44,11 +44,11 @@ where the fun starts.
 The mental model in one line: **commits are data; pipelines are functions;
 provenance is the graph; the LAN is the cluster.** You commit data, a
 pipeline sees the commit, runs a container transform, and commits the
-result to its own repo — which the next pipeline sees. Finish is recursive,
-so chains of pipelines fan out on their own, one commit and one job per
-stage per wave.
+result to its own repo, where the next pipeline picks it up. Finishing is
+recursive, so chains fan out on their own: one commit and one job per stage
+per wave.
 
-Three things are deliberately *not* here, and they change how you operate:
+Three deliberate omissions change how you operate:
 
 - **No cluster scheduler.** Jobs are placed by the shell (`xargs sandman
   run`), or by pipeline placement labels. There is no backfill, no
@@ -65,26 +65,25 @@ Three things are deliberately *not* here, and they change how you operate:
 
 ## Design principles
 
-- **Composition** — a job is argv + env + stdin. `echo data | sandman run b2 -- alpine cat`
-- **Representation** — the fleet is a text file (`<state>/registry`,
+- **Composition.** A job is argv + env + stdin. `echo data | sandman run b2 -- alpine cat`
+- **Representation.** The fleet is a text file (`<state>/registry`,
   `/var/lib/sandman` by default); node knowledge is data, not code
-- **Transparency** — output streams live, like ssh; job state is a directory
+- **Transparency.** Output streams live, like ssh; job state is a directory
   you can cat
-- **Silence** — only the job's stdout on stdout; diagnostics on stderr
-- **Repair** — exit codes return verbatim, so `&&`/`||`/`$?` compose across
-  the fabric; failures surface as broken pipes, never phantom jobs
-- **Separation** — policy lives in the shell, mechanism in docker; the
+- **Silence.** Only the job's stdout on stdout; diagnostics on stderr
+- **Repair.** Exit codes return verbatim, so `&&`/`||`/`$?` compose across
+  the fabric; failures surface as broken pipes, with no phantom jobs
+- **Separation.** Policy lives in the shell, mechanism in docker; the
   daemon owns the docker socket, clients never see it
-- **Parsimony** — one static binary, busybox-style verbs; the daemon is
-  just another verb
+- **Parsimony.** One static binary, busybox-style verbs
 
 ---
 
 ## Quickstart: ten minutes to a dream
 
-Requirements: Linux or macOS (Apple Silicon or Intel), docker — on macOS
-that means Docker Desktop, started at least once (see
-[macOS](#macos-apple-silicon)) — and a LAN with multicast (one L2 segment).
+Requirements: Linux or macOS (Apple Silicon or Intel), a LAN with multicast
+(one L2 segment), and docker. On macOS that means Docker Desktop, started
+at least once (see [macOS](#macos-apple-silicon)).
 
 ### 1. Install the daemon
 
@@ -94,16 +93,16 @@ sudo make install         # binary + systemd unit
 sudo systemctl enable --now sandman
 ```
 
-On macOS the same command installs a per-user launchd agent instead — no
-sudo, no systemd (see [macOS](#macos-apple-silicon)):
+On macOS the same command installs a per-user launchd agent instead, with
+no sudo and no systemd (see [macOS](#macos-apple-silicon)):
 
 ```sh
 make install daemon
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.sandman.daemon.plist
 ```
 
-That's it. The node advertises `_sandman._tcp` and browses for peers on
-boot — it joins the fleet by itself. Nothing to register, nothing to
+That's it. The node advertises `_sandman._tcp` and browses for peers at
+boot, so it joins the fleet by itself. Nothing to register, nothing to
 configure. (To skip the Go toolchain on the target, see
 [Updating the binary](#updating-the-binary).)
 
@@ -122,7 +121,7 @@ the container's exit code returns verbatim:
 sandman run b2 -- alpine sh -c 'exit 7'; echo $?    # 7
 ```
 
-The container is ephemeral — here tonight, gone by morning; only the exit
+The container is ephemeral, here tonight and gone by morning; only the exit
 code remains.
 
 ### 3. Version some data
@@ -138,10 +137,10 @@ sandman get in@master:features.csv                 # stdout; -o file writes to d
 
 `put` is cp-like: sources first, destination last. A directory uploads its
 whole tree, `-` reads stdin, and one transfer is one commit. `get` fetches
-a single file to stdout (pipe it anywhere) or `-o` writes to a file,
-directory, or glob match — `sandman get in@master -o snap/` downloads the
-whole repo. Every commit is a dream you can revisit; tags are the names
-you give a dream so you can find it again later.
+a single file to stdout (pipe it anywhere), while `-o` writes to a file,
+directory, or glob match; `sandman get in@master -o snap/` downloads the
+whole repo. Every commit is a dream you can revisit, and a tag is the name
+you give one so you can find it again later.
 
 ### 4. Point a pipeline at it
 
@@ -152,12 +151,12 @@ sandman pipeline create clean --image alpine \
 
 Builder flags cover the common cases (`--gpu 1`, `--parallelism 4`,
 `--memory 100M`, `--cron '@every 5m'`, `--env K=V`, `--placement exec`,
-…); `--sh` runs the script as `sh -c '<script>'` — the natural form for
-`$in`/`$OUT` and redirects — while `--cmd` splits into an exec-form argv.
+…); `--sh` runs the script as `sh -c '<script>'`, the natural form for
+`$in`/`$OUT` and redirects, while `--cmd` splits into an exec-form argv.
 The full spec file stays available via `-f spec.json` (or `-` for stdin).
-The pipeline subscribes to the `in` repo. The next commit triggers one
+Once the pipeline subscribes to the `in` repo, the next commit triggers one
 job; the job's `OUT` directory becomes a new commit in the pipeline's own
-output repo (`clean`). The environment sees each input as a variable
+output repo (`clean`). Each input reaches the environment as a variable
 named after it (`$in` = the datum's input directory), plus `OUT`,
 `JOB_ID`, `OUTPUT_COMMIT`, and `<input>_COMMIT`.
 
@@ -174,12 +173,12 @@ curl -X POST localhost:4242/api/v1/pipelines -d '{
 ```
 
 Now commit once and the whole chain runs: `in` → `clean` → `train`, one job
-and one commit per stage. That's a DAG. The daemon — the **Master of
-Puppets** — pulls the strings: every commit records which commit begot it
+and one commit per stage. That's a DAG. The daemon (the **Master of
+Puppets**) pulls the strings: every commit records which commit begot it
 (provenance), and the control plane walks those strings to decide what runs
 next (see [The control plane](#the-control-plane-master-of-puppets)).
 
-Exit light, enter night: your pipeline runs while you sleep.
+Then walk away: the pipeline runs while you sleep.
 
 ---
 
@@ -190,12 +189,12 @@ Exit light, enter night: your pipeline runs while you sleep.
 A fleet is a set of nodes that can see each other. Each node runs the same
 binary in one of two roles:
 
-- **daemon** — the control plane (default; binds `:4242`, publishes mDNS).
-  Expect one daemon per LAN. The daemon owns the docker socket, serves the
-  API and web UI, and places pipeline jobs.
-- **worker** — an execution host (`sandman worker`): no control-plane
-  duties, registers with the daemon, runs the jobs the daemon places on
-  it. See [Adding an execution worker](#adding-an-execution-worker).
+- **daemon**: the control plane (default; binds `:4242`, publishes mDNS).
+  Expect one daemon per LAN. It owns the docker socket, serves the API and
+  web UI, and places pipeline jobs.
+- **worker**: an execution host (`sandman worker`). It registers with the
+  daemon and runs the jobs placed on it, with no control-plane duties. See
+  [Adding an execution worker](#adding-an-execution-worker).
 
 Nodes discover each other via mDNS/DNS-SD (`_sandman._tcp`) and merge
 registries over TCP, so discovery is eventual and self-healing. Cross-L2
@@ -203,56 +202,57 @@ subnets use `sandman attach` for static peers.
 
 ### Repos, commits, branches, tags
 
-- **Repo** — a named, versioned dataset. Repos are auto-created as pipeline
+- **Repo**: a named, versioned dataset. Repos are auto-created as pipeline
   outputs; inputs must exist (or be another pipeline's output).
-- **Commit** — an immutable revision. Writing files happens into an *open*
+- **Commit**: an immutable revision. Writing files happens into an *open*
   commit; `finish` seals it and triggers subscribed pipelines.
-- **Branch** — a movable pointer to a commit. Finishing a commit advances
+- **Branch**: a movable pointer to a commit. Finishing a commit advances
   its branch; the "view" of a branch is the accumulated content of its
   ancestry, newest write to a path wins.
-- **Content addressing** — file content is stored by SHA, so identical
+- **Content addressing**: file content is stored by SHA, so identical
   content across commits is stored once (dedup is automatic).
-- **Tags** — durable global names bound to a commit's content.
+- **Tags**: durable global names bound to a commit's content.
 
 ### Pipelines, transforms, jobs, datums
 
-- **Pipeline** — a function: an input spec, a transform (image + command),
-  and output config. Versioned: every update is a new immutable version.
-- **Transform** — the container image and command that do the work (plus
-  stdin, retries, timeouts, environment, resources, and more — see
+- **Pipeline**: a function composed of an input spec, a transform (image +
+  command), and output config. Versioned: every update is a new immutable
+  version.
+- **Transform**: the container image and command that do the work (plus
+  stdin, retries, timeouts, environment, resources, and more; see
   [Pipelines in depth](#pipelines-in-depth)).
-- **Job** — one execution of a pipeline for one input revision. Runs a
+- **Job**: one execution of a pipeline for one input revision. Runs a
   docker container with the datum's files, captures logs, commits `OUT`.
-- **Datum** — the unit of work: each file (or directory subtree) matched by
-  the input glob. A job processes its datums with a worker pool sized by
+- **Datum**: the unit of work, one per file (or directory subtree) matched
+  by the input glob. A job processes its datums with a worker pool sized by
   the pipeline's parallelism.
 
 ### The DAG and provenance
 
 Pipelines chain: a pipeline's output repo is a normal repo, so another
-pipeline can consume it. Every output commit records its provenance — the
+pipeline can consume it. Every output commit records its provenance, the
 input commits and spec version that produced it. That record is the graph
 edge; the daemon walks edges to propagate work downstream and to answer
 "what does this commit depend on?"
 
 Key DAG laws:
 
-- One commit and one job per stage per wave — a mid-DAG commit propagates
-  forward only, never re-triggering stages that don't consume it.
+- One commit and one job per stage per wave. A mid-DAG commit propagates
+  forward only and never re-triggers a stage that does not consume it.
 - A racing pair of input commits on the two sides of a cross never
   double-spawns the pairing job.
 - A job with no datums settles successful with nothing to produce; an
   empty wave never propagates.
-- A failed stage fails every downstream stage — recorded as un-executed
-  jobs, and flushing the failing commit reports every stage's terminal
-  state.
+- A failed stage fails every downstream stage: the failure is recorded as
+  un-executed jobs, and flushing the failing commit reports every stage's
+  terminal state.
 
 ---
 
 ## The control plane (Master of Puppets)
 
-*"Master of puppets, I'm pulling your strings."* — Metallica,
-"Master of Puppets"
+*"Master of puppets, I'm pulling your strings."* (Metallica,
+"Master of Puppets")
 
 The daemon is the Master; pipelines are the puppets; **provenance is the
 string**. Every commit carries its parentage, so the Master always knows
@@ -271,8 +271,8 @@ mDNS on Linux delivers multicast to one socket per packet when several
 processes share UDP 5353 (reuseport hashing), so a specific peer pair can
 be starved while others work. The daemon therefore also gossips: each
 maintenance tick it pulls one known peer's registry over the wire (`NODES`
-verb) and merges it — mDNS bootstraps, TCP converges. Discovery is
-eventual, never a hard dependency.
+verb) and merges it; mDNS bootstraps, TCP converges. Discovery is eventual
+and never a hard dependency.
 
 ### Jobs
 
@@ -280,10 +280,10 @@ A job is an ephemeral `docker run`: the daemon creates the container with a
 scratch workdir, starts it attached, and relays the three fds over the
 connection. Exit codes come from `docker start -a` (never `docker wait`,
 which lies on `--rm` containers); signal deaths report 128+signal,
-shell-style. If the client vanishes, the daemon kills the container — no
-orphans. Containers are named `sandman-<jobid>` and labeled with their
-owning node, so a fresh daemon prunes only the containers its own crashed
-predecessor left behind.
+shell-style. If the client vanishes, the daemon kills the container,
+leaving no orphans. Containers are named `sandman-<jobid>` and labeled with
+their owning node, so a fresh daemon prunes only the containers its own
+crashed predecessor left behind.
 
 ### Wire protocol
 
@@ -308,15 +308,15 @@ S: OUT <0|1> <len>   (stdout/stderr, streaming)
 S: EXIT 0
 ```
 
-One job per connection, no idle timeout — long jobs hang like local
+One job per connection and no idle timeout, so long jobs hang like local
 processes.
 
 ### One port, two protocols
 
-The JSON API lives on the **same port** as the job protocol — each
+The JSON API lives on the **same port** as the job protocol: each
 connection is routed by its first bytes (an HTTP method line goes to the
-API, `HELLO` to the text protocol). The web UI rides the same port. No
-separate server, no port to remember.
+API, `HELLO` to the text protocol). The web UI rides that port too. No
+separate server and no second port to remember.
 
 ---
 
@@ -355,7 +355,7 @@ unreachable worker fails with an explanation; a Ctrl-C cancels the request
 and the worker kills the container.
 
 `sandman nodes` asks the control plane for its registered execution hosts
-(name, address, placement labels, GPUs with allocation state) — the same
+(name, address, placement labels, GPUs with allocation state), the same
 authoritative view the dashboard renders. Without a reachable daemon it
 falls back to the local mDNS browse (`--local` forces the browse);
 `--json` emits the raw host records. `sandman status` is the first thing
@@ -366,8 +366,8 @@ The `ADDR` column is where the **control plane** dials to place work, which
 is not the same thing as a `sandman run <node>` target: `run` speaks the
 job protocol, served by a daemon (`sandman run <daemon> -- …`, or any
 `host:port` that answers it). A worker's endpoint answers the placement API
-instead, and pointing `run <node>` at it is rejected with an explanation —
-work on a worker is placed by a pipeline carrying that worker's
+instead, and pointing `run <node>` at it is rejected with an explanation.
+Work on a worker is placed by a pipeline carrying that worker's
 `--placement` label, or run ad hoc with `run --worker <name>`.
 
 Ad-hoc streaming is additive on the worker's `/exec` (an optional `stream`
@@ -382,8 +382,8 @@ adds a static peer; `detach` removes it.
 
 ### Adding an execution worker
 
-A machine that runs jobs for your control plane — needs docker, a trusted
-LAN; make and curl are fetched if missing:
+A machine that runs jobs for your control plane. It needs docker and a
+trusted LAN; make and curl are fetched if missing:
 
 ```sh
 curl -sSL https://raw.githubusercontent.com/theycallmeloki/sandman/main/install.sh | sh
@@ -391,10 +391,10 @@ curl -sSL https://raw.githubusercontent.com/theycallmeloki/sandman/main/install.
 
 One command, everything auto-filled: worker name (hostname), exec port
 (4343), advertise address (the host's default-route LAN IP, so the daemon
-can dial back and place jobs), and the control plane — the worker
-discovers the daemon itself via mDNS (`role=daemon`; the fleet expects one
-daemon per LAN). The worker's systemd unit is written with these values
-baked in — edit `/etc/systemd/system/sandman-worker.service` and
+can dial back and place jobs), and the control plane, which the worker
+discovers itself via mDNS (`role=daemon`; the fleet expects one daemon per
+LAN). The worker's systemd unit is written with these values baked in; edit
+`/etc/systemd/system/sandman-worker.service` and run
 `systemctl restart sandman-worker` to change them. On macOS the same
 script writes `~/Library/LaunchAgents/dev.sandman.worker.plist`, loads it
 with `launchctl`, and needs no root. Set `CONTROL` to skip discovery:
@@ -407,10 +407,10 @@ CONTROL=http://192.168.1.147:4242 \
 The equivalent manual flags: `sandman worker -name <host> -port <n>
 -advertise <host:port> -control <url> -label <label> -gpu <index>`. `-port
 0` (the default) binds an ephemeral exec port; `-advertise` is required for
-placement on a remote host and binds the exec endpoint on all interfaces —
-without `SANDMAN_WORKER_TOKEN` the endpoint is unauthenticated, so only set
-it when the control plane is on another host (preferably with the token
-set on both ends). `-label` and `-gpu` are repeatable: `-gpu` limits which
+placement on a remote host and binds the exec endpoint on all interfaces.
+Without `SANDMAN_WORKER_TOKEN` the endpoint is unauthenticated, so only set
+it when the control plane is on another host (preferably with the token set
+on both ends). `-label` and `-gpu` are repeatable: `-gpu` limits which
 detected NVIDIA devices the worker makes schedulable (default: every GPU
 `nvidia-smi` reports).
 
@@ -419,7 +419,7 @@ detected NVIDIA devices the worker makes schedulable (default: every GPU
 Everything the daemon, worker, CLI, and dashboard do on Linux works on
 macOS; only the pieces that are OS-shaped differ.
 
-Install with no root at all: the binary lands in `~/.local/bin/sandman`,
+Install with no root at all: the binary goes in `~/.local/bin/sandman`,
 the state directory in `~/Library/Application Support/sandman`, and the
 service in `~/Library/LaunchAgents` (Docker Desktop is per-user anyway, so
 nothing here has a reason to be root-owned):
@@ -434,26 +434,26 @@ launch installs its privileged helper and populates `~/.docker/bin`, which
 is where its CLI lives on a Mac that has no other docker client. The agent
 is written with that directory on its `PATH` (plus `/usr/local/bin` for a
 host where the privileged helper linked the CLI there, and Homebrew's
-`/opt/homebrew/bin`), because a LaunchAgent never reads `~/.zprofile` — the
-place Docker Desktop announces itself to shells — and every job is launched
+`/opt/homebrew/bin`), because a LaunchAgent never reads `~/.zprofile` (where
+Docker Desktop announces itself to shells), and every job is launched
 through the docker CLI. Without it the daemon starts, advertises over mDNS,
 reports `docker=?` in its log, and fails every job it places. Docker
 Desktop must be running whenever the node is; keep its File Sharing list on
 the defaults (`/Users` shared) or the job bind mounts below come up empty.
 
-Re-running the install over a loaded agent needs a bootout first —
-`launchctl bootout gui/$(id -u)/dev.sandman.daemon` — and `make uninstall`
+Re-running the install over a loaded agent needs a bootout first
+(`launchctl bootout gui/$(id -u)/dev.sandman.daemon`); `make uninstall`
 does both. Logs go to `~/Library/Logs/sandman/daemon.log`: launchd has no
 journal, so the agent is written with `StandardOutPath`/`StandardErrorPath`
 and the `PATH` described above. `make install worker` and `install.sh` do
 the same for the worker, with its flags baked into `ProgramArguments`.
 
-Three things that surprise a first macOS node:
+Three surprises await a first macOS node:
 
 - **The agent is per-user, so it starts at login.** There is no root
   daemon and no `/Library/LaunchDaemons` equivalent: a Mac sitting at the
   login window runs nothing and advertises nothing. `launchctl print
-  gui/$(id -u)/dev.sandman.daemon` is the check that it is actually up.
+  gui/$(id -u)/dev.sandman.daemon` is the check that it is up.
 - **The application firewall has to allow it.** The daemon binds `:4242`
   on every interface, so with the macOS application firewall enabled
   (Settings → Network → Firewall) `sandman` needs incoming connections
@@ -467,7 +467,7 @@ Three things that surprise a first macOS node:
 Why the paths move: every job's input, scratch, and output directories are
 bind-mounted into a container from under the state directory, and Docker
 Desktop shares only a few host paths with its VM (`/Users`, `/Volumes`,
-`/private`, `/tmp`). Under `/var/lib` those mounts come up empty — the
+`/private`, `/tmp`). Under `/var/lib` those mounts come up empty, so the
 transform would see no input and write output the daemon never observes.
 `~/Library/Application Support/sandman` is both user-owned and shared, so
 the mounts work. On either OS `-state <dir>` or `$SANDMAN_STATE` overrides
@@ -480,7 +480,7 @@ What is different on macOS:
   requests one is reported unplaceable rather than silently run on the CPU
   (the same behaviour as any Linux host without a driver).
 - **No host cpu utilization.** The counter the Linux sampler reads
-  (`/proc/stat`) has no cheap macOS equivalent — `sysctl kern.cp_time` is
+  (`/proc/stat`) has no cheap macOS equivalent: `sysctl kern.cp_time` is
   gone on modern macOS, and the Mach route needs cgo, which the static
   release build forbids. `sandman stats` and the dashboard report the
   memory figures but leave cpu-busy at zero. Job execution is unaffected.
@@ -488,7 +488,8 @@ What is different on macOS:
   same; per-datum throughput is lower than a native Linux docker, and the
   gap grows with the number of files a datum touches.
 - **Images need an arm64 manifest.** A user-supplied amd64-only image
-  fails as a provisioning error — the spec has no `--platform` override.
+  fails as a provisioning error, since the spec has no `--platform`
+  override.
 - **Memory requests are advisory.** `--memory` and `--cpus` limits apply,
   but Docker Desktop does not enforce `--memory-reservation`.
 - **The state directory's filesystem decides which names can coexist.**
@@ -497,8 +498,8 @@ What is different on macOS:
   A repo, pipeline, secret, or tag whose name differs only in case from an
   existing one is refused with an error naming the existing entry, and a
   commit refuses a path that differs only in case from another path of the
-  same revision — both are accepted on a case-sensitive volume, so the
-  Linux behaviour is unchanged. One case cannot be caught before it happens:
+  same revision. Both are accepted on a case-sensitive volume, so the Linux
+  behaviour is unchanged. One case cannot be caught before it happens:
   a *transform* that writes both `OUT/Result.txt` and `OUT/result.txt` writes
   them onto a single host file, so the second replaces the first and the
   output commit carries only one. Name such outputs distinctly, or run the
@@ -510,11 +511,10 @@ What is different on macOS:
 
 ### GPUs
 
-GPU work is a counted resource on the same registry, not a label — a label
-can only say "this host has GPUs", never "this job gets one of two,
-exclusively". A worker advertises its devices (`nvidia-smi` at startup:
-index, name, memory) with its registration; a pipeline requests them in
-the spec:
+GPU work is a counted resource on the same registry. A label can only say
+"this host has GPUs"; it cannot say "this job gets one of two, exclusively".
+A worker advertises its devices (`nvidia-smi` at startup: index, name,
+memory) with its registration, and a pipeline requests them in the spec:
 
 ```json
 {
@@ -527,18 +527,18 @@ the spec:
 }
 ```
 
-The control plane allocates **specific device indices** per job — never
-`--gpus all` — from a live host with enough free devices, and the job's
-containers see exactly their own device (`--gpus device=0`, per pool
-worker). The reservation is the pool's ceiling: `parallelism` 2 with 1 GPU
-per datum holds 2 devices for the job's lifetime, and parallel pipelines
+The control plane allocates **specific device indices** from a live host
+with enough free devices (never `--gpus all`), and the job's containers see
+exactly their own device (`--gpus device=0`, per pool worker). The
+reservation is the pool's ceiling: `parallelism` 2 with 1 GPU per datum
+holds 2 devices for the job's lifetime, and parallel pipelines
 each get their own device. GPU placement composes with labels (`placement`
 still pins the machine class; `-gpu <index>` on the worker filters which
 of its devices are schedulable, e.g. reserving one GPU for another
 workload). Like an unsatisfiable label, a GPU request no host can satisfy
-surfaces as the pipeline's crashed state naming the missing capacity —
-never a silent fallback — and GPU work requires a registered execution
-host: a local (unplaced) run requesting GPUs fails provisioning explicitly.
+surfaces as the pipeline's crashed state naming the missing capacity, with
+no silent fallback. GPU work requires a registered execution host: a local
+(unplaced) run requesting GPUs fails provisioning explicitly.
 The fleet view shows each host's devices with their allocation state.
 
 ### Stats and dashboard
@@ -547,21 +547,21 @@ The `STATS` wire verb answers with every running container on the node plus
 live resource usage (cpu %, mem bytes/limit, pids) as JSON lines, and the
 host's own figures ride in the header: cpu count, real memory from
 /proc/meminfo, and host-wide cpu utilization sampled over the daemon's 5s
-tick. The client polls every known node and emits **JSONL to stdout** — one
-object per node, pipe-friendly:
+tick. The client polls every known node and emits **JSONL to stdout**, one
+object per node and pipe-friendly:
 
 ```sh
 sandman stats | jq -r '[.node, .hostCpuPerc, .hostMemPerc] | @tsv'
 ```
 
 `sandman dashboard` is a thin renderer over the same data: a tview/tcell
-TUI (the Go equivalent of htop's ncurses) — cell-based table layout that
-adapts to any terminal size, colors, and `q`/ctrl-c to quit. Each node row
-carries its own cpu/mem gauge; the rows below it break the node down per
-container. On short terminals the table scrolls — mouse wheel, `j`/`k`,
-`PgUp`/`PgDn`, `Home`/`End`. Any tool can consume the JSONL — the dashboard
-is just one consumer. For a browser, the daemon also serves a read-only web
-console (see [Web UI](#web-ui)).
+TUI (the Go equivalent of htop's ncurses) with a cell-based table layout
+that adapts to any terminal size, colors, and `q`/ctrl-c to quit. Each node
+row carries its own cpu/mem gauge; the rows below it break the node down
+per container. On short terminals the table scrolls with the mouse wheel,
+`j`/`k`, `PgUp`/`PgDn`, `Home`/`End`. Any tool can consume the JSONL; the
+dashboard is only one consumer. For a browser, the daemon also serves a
+read-only web console (see [Web UI](#web-ui)).
 
 ---
 
@@ -579,7 +579,7 @@ When the daemon requires HTTP Basic Auth, pass `-auth-user` with either
 `-auth-password` or `-auth-password-file` (or set `SANDMAN_AUTH_USER` and
 `SANDMAN_AUTH_PASSWORD` / `SANDMAN_AUTH_PASSWORD_FILE`); the CLI attaches
 the credentials to every control-plane request. Prefer the environment or
-the secret file — a password flag is visible in the process list:
+the secret file: a password flag is visible in the process list:
 
 ```sh
 sandman put data.csv in@master:data.csv        # upload: src(s) then dest
@@ -621,7 +621,7 @@ pack**: terms, relations, evidence requirements, and optional
 evidence-bound claims for a class of subject. Evaluation is offline and
 deterministic; it reports weighted coverage, the status of every
 requirement (`satisfied`, `missing`, `unknown`, `stale`, `revoked`), and the
-actions that would settle each gap.
+actions that would settle each unmet requirement.
 
 ```sh
 sandman context validate --pack ./context
@@ -659,58 +659,58 @@ actions, claims) is private state. The full contract is in
 
 ### Repositories
 
-- `POST/GET/DELETE /api/v1/repos[/{name}]` — create, list, inspect
+- `POST/GET/DELETE /api/v1/repos[/{name}]`: create, list, inspect
   (name, size, branches), delete. `DELETE` honors `?force=1` (a pipeline's
   output repo is protected from accidental deletion); the internal `spec`
   repository holding pipeline definitions can never be deleted.
 
 ### Branches
 
-- `GET /api/v1/repos/{name}/branches` — list; `GET …/{branch}/head` — the
-  branch's head commit; `GET …/{branch}` — inspect.
-- `POST /api/v1/repos/{name}/branches/{branch}` — create (optionally with
-  a `head`); `DELETE …/{branch}` — remove. Retargeting a watched branch
-  onto an existing commit processes it exactly once.
+- `GET /api/v1/repos/{name}/branches` lists them, `GET …/{branch}/head`
+  returns the branch's head commit, and `GET …/{branch}` inspects one.
+- `POST /api/v1/repos/{name}/branches/{branch}` creates a branch
+  (optionally with a `head`); `DELETE …/{branch}` removes it. Retargeting a
+  watched branch onto an existing commit processes it exactly once.
 
 ### Commits
 
-- `POST /api/v1/repos/{repo}/commits` — start a revision on a branch.
-- `PUT /api/v1/commits/{id}/files/{path}` — write a file into an open
+- `POST /api/v1/repos/{repo}/commits`: start a revision on a branch.
+- `PUT /api/v1/commits/{id}/files/{path}`: write a file into an open
   revision.
-- `DELETE /api/v1/commits/{id}/files/{path}` — tombstone a path: the file
+- `DELETE /api/v1/commits/{id}/files/{path}`: tombstone a path. The file
   is removed from the branch's view at this revision, and a pipeline's
   output reflects the deletion (the deleted file is absent, not stale).
-- `POST /api/v1/commits/{id}/files/{path}` — copy a file or directory
+- `POST /api/v1/commits/{id}/files/{path}`: copy a file or directory
   subtree from another commit (destinations already in the view are
   rejected; so are paths already written in the open commit).
-- `POST /api/v1/commits/{id}/finish` — close it (`empty: true` makes it an
+- `POST /api/v1/commits/{id}/finish`: close it (`empty: true` makes it an
   explicit empty commit: nothing is readable through it, even at the head).
-- `GET /api/v1/commits/{id}` / `GET …/files` / `GET …/files/{path}` — read;
+- `GET /api/v1/commits/{id}` / `GET …/files` / `GET …/files/{path}`: read;
   `?download=true` adds an attachment disposition, and the content type is
   sniffed from the bytes.
-- `DELETE /api/v1/commits/{id}` — remove a commit and everything derived
+- `DELETE /api/v1/commits/{id}`: remove a commit and everything derived
   from it (see [Commit deletion](#commit-deletion)).
 
 ### Tags
 
-- `PUT/GET/DELETE /api/v1/tags/{name}` / `GET /api/v1/tags` — durable
+- `PUT/GET/DELETE /api/v1/tags/{name}` / `GET /api/v1/tags`: durable
   global names bound to file content, listed with their object reference.
 
 ### File-level features
 
-- **Delimited uploads** — upload data split into records at a delimiter,
+- **Delimited uploads**: upload data split into records at a delimiter,
   each stored at `path/<i>`; with a header, the first chunk is replicated
   into every record's file. Appending under the same header continues the
-  numbering, so earlier records keep their identity and the dedup skips
-  them; a changed header re-identifies every record and replaces them, so
-  all are reprocessed. Files can also be ingested from an HTTP URL.
-- **File revision history** — the revisions of a path across a commit's
+  numbering, so earlier records keep their identity and dedup skips them; a
+  changed header re-identifies every record and replaces them, so all are
+  reprocessed. Files can also be ingested from an HTTP URL.
+- **File revision history**: the revisions of a path across a commit's
   ancestry, newest first, with full-depth listings supported on
   multi-commit cross outputs.
-- **Symlinked output** — a transform may emit its output as symbolic links:
-  the output revision stores the linked content (a link to a file yields
-  the target's content at the link's path; a link to a directory its
-  files), and a linked file's stored content is identical to the input's —
+- **Symlinked output**: a transform may emit its output as symbolic links.
+  The output revision stores the linked content (a link to a file yields
+  the target's content at the link's path; a link to a directory, its
+  files), and a linked file's stored content is identical to the input's:
   referenced, not copied. Links to the in-container input paths
   (`/sandman/in/...`, `/sandman/view/...`) and to temp files the transform
   wrote (the job's directory is mounted at the container's `/tmp`) are
@@ -720,7 +720,7 @@ actions, claims) is private state. The full contract is in
 
 Named metadata blobs with create/inspect/list/delete (the type is reported
 as "Opaque", the creation timestamp is system-assigned). Pipelines bind
-them explicitly — `transform.secrets` names existing secrets and mounts
+them explicitly: `transform.secrets` names existing secrets and mounts
 each as a file at `MountPath/<key>` and/or an environment variable. On the
 daemon host the secret store (`<state>/secrets/`) is `0700` and each
 record `0600`; a job's mounted copies are also `0700`/`0600`. The store is
@@ -759,25 +759,25 @@ The executable contract is mirrored in `client/` and enforced by
 
 - Finishing a commit triggers one job per subscribed pipeline; the job's
   `OUT` directory becomes a new commit in the pipeline's output repo
-  (named after the pipeline) — finish is recursive, so pipelines chain.
+  (named after the pipeline). Finishing is recursive, so pipelines chain.
 - A pipeline created over existing history processes the branch head once.
 - A stopped pipeline replays the commits finished while it was stopped when
-  started (backlog — consumed together as one job over the branch head).
+  started (the backlog, consumed together as one job over the branch head).
 - Updating a pipeline applies a new version, kills its in-flight jobs, and
   processes the input head under the new transform.
 - A pipeline with no command and no stdin copies inputs to output; with
   stdin but no command it is accepted and immediately fails.
 - Job output is all-or-nothing: a failed or killed job's output commit is
   finished empty.
-- A commit's view accumulates across its ancestors — the newest write to a
-  path wins, and a tombstoned path (`DeleteFile`) is gone — and the job
-  for the head revision always sees the full accumulated content.
+- A commit's view accumulates across its ancestors: the newest write to a
+  path wins, and a tombstoned path (`DeleteFile`) is gone. The job for the
+  head revision always sees the full accumulated content.
 - Pipeline states: `running`, `standby`, `paused` (stopped), `failure`,
   `crashed`.
 
 ### Lifecycle
 
-- `POST/GET/DELETE /api/v1/pipelines[/{name}]` — create, list, inspect,
+- `POST/GET/DELETE /api/v1/pipelines[/{name}]`: create, list, inspect,
   delete. The create body carries `update: true` to apply a new version
   (creating when absent); `reprocess: true` is a persisted spec field:
   every job re-executes all of its datums instead of skipping datums
@@ -788,23 +788,23 @@ The executable contract is mirrored in `client/` and enforced by
   current plus n older, `-1` every version), `?name=` and
   `?allowIncomplete=1` (lists pipelines whose definition is lost, by name
   only); inspection takes `?ancestry=<k>` for historical versions.
-- `POST /api/v1/pipelines/{name}/stop` / `/start` — pause/resume: a stopped
-  pipeline ignores new commits and replays them on start; an update does
-  not restart it.
-- **Manual pipeline runs** — `POST …/pipelines/{name}/run` triggers a job
+- `POST /api/v1/pipelines/{name}/stop` / `/start`: pause or resume. A
+  stopped pipeline ignores new commits and replays them on start; an update
+  does not restart it.
+- **Manual pipeline runs**: `POST …/pipelines/{name}/run` triggers a job
   on demand: with no provenance it re-processes the current branch heads;
   with explicit provenance it processes exactly those input revisions
   (validated: a commit outside the pipeline's input lineage or two commits
   of one branch are rejected; a pipeline with nothing to process cannot be
   run); with a job id it re-executes that job's input pairing. A run's
-  output never propagates downstream — a manual run is not a processing
+  output never propagates downstream; a manual run is not a processing
   wave. Deleting an already-deleted pipeline is a no-op.
-- **Provisioning failures** — a pipeline whose execution environment cannot
-  be provisioned (a nonexistent image — obviously invalid or
+- **Provisioning failures**: a pipeline whose execution environment cannot
+  be provisioned (a nonexistent image, obviously invalid or
   plausible-but-absent) converges on the crashed state with a recorded
   reason instead of hanging; one whose output repo is deleted mid-run
   fails with a reason. Both recover by updating the pipeline.
-- **Config extraction** — inspecting a pipeline echoes every
+- **Config extraction**: inspecting a pipeline echoes every
   user-settable field (transform, parallelism, chunk spec, queue size,
   autoscaling, standby, output branch, reprocess, stats, spout,
   description) with the input's name/branch defaults materialized,
@@ -825,21 +825,20 @@ contractual). Datums whose content is unchanged from a previous successful
 run are skipped and their output carried forward, unless `reprocess` is
 set. `transform.datumTries` retries a failing datum that many times, one
 log entry per attempt; the transform's `acceptReturnCode` applies per
-datum. A failing datum fails the job — reason names the datum — and the
-job's `processed`/`recovered`/`failed`/`skipped` fields count the
+datum. A failing datum fails the job, with the reason naming the datum, and
+the job's `processed`/`recovered`/`failed`/`skipped` fields count the
 outcomes.
 
-- **Per-datum statistics** — `enableStats: true` in the pipeline spec
+- **Per-datum statistics**: `enableStats: true` in the pipeline spec
   (one-way: an update cannot disable it) records each datum's outcome,
   input/output files, process time, and timing. `GET
-  /api/v1/jobs/{id}/datums` lists them — live during execution (queued
+  /api/v1/jobs/{id}/datums` lists them: live during execution (queued
   datums included as pending), state-ordered (failed, recovered, success,
   skipped), paginated with `?limit=&page=` and an out-of-range error;
   `GET …/datums/{datumID}` inspects one (an error when stats are off).
-  The pipeline's output repo gains a `stats` branch — one commit per job
-  holding one record file per datum — that downstream pipelines can
-  consume.
-- **Scheduling knobs** — `chunkSpec` (a target datum count or chunk size)
+  The pipeline's output repo gains a `stats` branch (one commit per job
+  holding one record file per datum) that downstream pipelines can consume.
+- **Scheduling knobs**: `chunkSpec` (a target datum count or chunk size)
   groups a side's glob matches into datums without changing the output;
   `maxQueueSize` bounds each worker's pending datums; `autoscaling` sizes
   the worker pool to the datum count, capped at the configured parallelism
@@ -851,10 +850,10 @@ outcomes.
 ### Environment, retries, and resources
 
 The transform's full contract: `env` (static environment), `stdin` /
-`errCmd` / `errStdin` (a command run when the primary fails for a datum —
-if it succeeds the datum is *recovered*, not failed), `user` and `workdir`
-for the container, `acceptReturnCode`, `datumTries`, `datumTimeout` and
-`jobTimeout` (bounds a single datum's and the whole job's execution).
+`errCmd` / `errStdin` (a command run when the primary fails for a datum; if
+it succeeds the datum is *recovered*, not failed), `user` and `workdir` for
+the container, `acceptReturnCode`, `datumTries`, plus `datumTimeout` and
+`jobTimeout` bounding a single datum's and the whole job's execution.
 `podSpec` / `podPatch` customize the execution environment
 (see [Customization](#customization)), and `secrets` binds stored secrets
 in (see [Secrets](#secrets)).
@@ -868,13 +867,13 @@ injected.
 
 ### Standby: sleep with one eye open
 
-`standby: true` in the pipeline spec — the pipeline idles in the standby
-state with no work, activates (state `running`) when input arrives, and
+`standby: true` in the pipeline spec makes the pipeline idle in the standby
+state with no work. It activates (state `running`) when input arrives and
 returns to standby once the work settles. Stopping it pauses it; commits
 written while paused never wake it. No fixed activation cap and no
-warm-participant contract (tuning choices, not requirements); a standby
-pipeline that cannot be provisioned degrades to crashed, never to a
-degraded standby state.
+warm-participant contract (tuning choices, not requirements). A standby
+pipeline that cannot be provisioned degrades to crashed, not to a degraded
+standby state.
 
 ### Job queueing
 
@@ -889,31 +888,31 @@ the head converges, and the job index stays queryable.
 
 ### DAG behavior
 
-- **Propagation** — chains produce exactly one commit and one job per stage
+- **Propagation**: chains produce exactly one commit and one job per stage
   per wave, repeatedly; a mid-DAG commit propagates forward only, never
   re-triggering stages that do not consume it. A failed stage fails every
   downstream stage: the failure propagates through the DAG as recorded,
   un-executed jobs, and flushing the failing commit reports every stage's
   terminal state instead of erroring.
-- **Provenance pairing** — a cross whose sides derive from the same source
+- **Provenance pairing**: a cross whose sides derive from the same source
   branch pairs them at the same source revision: a trigger that would
   pair a fresh commit with the other side's still-stale head is deferred
   until the other side catches up, so diamond DAGs (A→B, A→C, D=cross(B,C))
   produce exactly one commit per source revision per repository, never one
   per dependency path. A downstream pipeline can consume an upstream
   pipeline's output as one arm of a cross.
-- **Output branches + deferred processing** — a pipeline's `outputBranch`
-  names where its output lands (default `master`); output commits parent
+- **Output branches + deferred processing**: a pipeline's `outputBranch`
+  names where its output goes (default `master`); output commits parent
   against that branch's head. Pipelines trigger on watched branch heads:
   a commit on a non-watched branch produces no jobs (and flushes to zero
   immediately), retargeting the watched branch onto an existing commit
   (`CreateBranch`) processes it exactly once, and a downstream stage that
   watches a different branch of an upstream repo does not run until that
   branch is promoted onto the output commit.
-- **Transactions** — `POST /api/v1/transactions` opens one; `POST
+- **Transactions**: `POST /api/v1/transactions` opens one; `POST
   /api/v1/pipelines?transaction=<id>` stages a create or update into it;
   `POST …/transactions/{id}/finish` applies every staged operation
-  atomically — all or nothing — and `DELETE …/{id}` aborts. Pipelines
+  atomically, all or nothing, and `DELETE …/{id}` aborts. Pipelines
   staged together may consume each other's output (the input repo need
   not exist yet); after finish the chain runs end to end, and updating
   two pipelines in one transaction yields exactly one new job and one new
@@ -927,23 +926,23 @@ derived from it across the whole downstream DAG: every commit whose
 provenance includes it, and the jobs that consumed them. Surviving commits
 whose parent was removed become the first commit of their branch, and
 branch heads that pointed at a removed commit move to the nearest surviving
-ancestor or disappear — the DAG stays functional. Deleting a branch head
+ancestor or disappear, so the DAG stays functional. Deleting a branch head
 supersedes the in-flight job processing it: the job is cancelled and
 removed, the branch reverts to the previous commit, and later commits are
 processed normally.
 
 ### Input types
 
-- **Cross inputs** — `input.cross` is a list of file-scoped inputs whose
+- **Cross inputs**: `input.cross` is a list of file-scoped inputs whose
   datums combine as the cartesian product: a job's datum set is one glob
   match from every side. Each side is addressable by its own name
   (`$<name>` and `$<name>_COMMIT`); `input.branch` selects a side's branch
   (default master). Every input commit on any side creates a job pairing
-  that commit with the other sides' current heads — a side with no head
-  yet contributes no datums — and flushing a set of commits
+  that commit with the other sides' current heads (a side with no head yet
+  contributes no datums), and flushing a set of commits
   (`client.FlushSet`) returns only the pairing job. Datum enumeration is
   available standalone via `POST /api/v1/datums`.
-- **Union inputs** — a union exposes its branches under one namespace and
+- **Union inputs**: a union exposes its branches under one namespace and
   merges same-named files by concatenation in branch order, one datum per
   distinct path; the merge is tracked per occurrence, so removing a file
   from every branch is detected as a removal, never hidden by hash
@@ -954,7 +953,7 @@ processed normally.
   A union inside a cross resolves its branches' heads independently (two
   branches of one repo stay distinct) and the cross's other legs resolve
   to their branch heads at job-creation time.
-- **Join and group inputs** — a join pairs files across repositories by a
+- **Join and group inputs**: a join pairs files across repositories by a
   captured glob group (`JoinOn` selects it, e.g. `$1` or `$1$3`): a datum
   exists for every key present in all members, containing one file per
   member; an outer member's unmatched keys each form a datum carrying only
@@ -962,39 +961,38 @@ processed normally.
   group collects every file sharing a `GroupBy` capture value across all
   members into one datum (union, never a cross product), and a group whose
   members carry join-ons joins first then groups the whole pairs.
-- **Lazy inputs** — the lazy flag is part of the input spec and is recorded
+- **Lazy inputs**: the lazy flag is part of the input spec and is recorded
   on every job's input snapshot, through output-repo hops; lazy jobs
   complete even when some input files go unread. The glob `/` selects the
   whole commit as one datum. Output upload rejects special files (pipes,
-  sockets, devices) — a transform that emits one fails the job promptly
+  sockets, devices); a transform that emits one fails the job promptly
   instead of hanging the scan.
-- **Cron inputs** — an input with a schedule (`@every <duration>`) ticks on
+- **Cron inputs**: an input with a schedule (`@every <duration>`) ticks on
   its own clock: each tick commits a file named by the tick time (UTC
-  RFC3339 — a legal path) to the input's auto-created repository (named
+  RFC3339, a legal path) to the input's auto-created repository (named
   after the pipeline and the input), triggering the pipeline and its
   downstream. Overwrite mode tombstones the previous tick so the branch
   holds exactly one tick file; crosses of cron and regular inputs run when
   both are available. `TriggerCron` creates the tick immediately on every
   cron input of the pipeline, and scheduled ticks keep flowing around it.
-  Rapid spec updates never restart the ticker — the cadence survives with
+  Rapid spec updates never restart the ticker, so the cadence survives with
   no bursts or stalls.
-- **Size triggers** — an input with a `Trigger` accumulates the bytes newly
-  committed to its watched branch (durably — a ledger file, so an
-  interruption never loses or double-counts), and every completed
+- **Size triggers**: an input with a `Trigger` accumulates the bytes newly
+  committed to its watched branch (durably, via a ledger file, so an
+  interruption neither loses nor double-counts), and every completed
   threshold unit commits the accumulated view to the input's dedicated
-  accumulation branch — derived from the pipeline and the input's
-  position, and reused across updates so state is never orphaned — where
-  the pipeline runs on it. One oversized commit fires once per threshold
-  unit, accumulation resets after firing, and triggers compose across a
-  DAG.
-- **Git inputs** — an input with a `git` field points at an external
+  accumulation branch, derived from the pipeline and the input's position
+  and reused across updates so state is never orphaned; the pipeline runs
+  on that branch. One oversized commit fires once per threshold unit,
+  accumulation resets after firing, and triggers compose across a DAG.
+- **Git inputs**: an input with a `git` field points at an external
   repository (URL + tracked branch, default `master`): the daemon mirrors
   it into its own repo, and `POST /api/v1/git/push` commits the pushed
   revision into that repository and triggers the pipeline. Pushes to any
   other branch are ignored entirely. Git inputs need no repo or glob and
   share a single namespace (two git inputs with the same derived name are
   rejected). A revision is normally delivered as its full working tree,
-  but an edit can be delivered as a delta instead —
+  but an edit can be delivered as a delta instead:
   `POST /api/v1/git/delta` with the changed files' full contents plus the
   deleted paths: the daemon applies the edit onto the repository's
   existing tree as one new commit (unchanged paths untouched, resolved
@@ -1002,17 +1000,17 @@ processed normally.
   optionally names the external revision it was made against (`base`);
   when set it must equal the revision recorded at the mapped head
   (`.git/HEAD`) or the delta produces no commit and fails the bound
-  pipelines with a reason naming both revisions — a later delta with the
+  pipelines with a reason naming both revisions; a later delta with the
   matching base recovers. A delta onto a repository with no head yet
   bootstraps a partial revision when no base is set. The `patch` verb
   closes the edit loop from a real checkout: `sandman patch [dir]`
   computes the worktree's changed/new/deleted paths against a base
-  (default HEAD — uncommitted edits, constant base for agent loops) and
+  (default HEAD: uncommitted edits, constant base for agent loops) and
   delivers them as the delta, without staging, committing, or pushing
   anything. The delta receiver keeps sandman's git inputs
   credential-free: edits arrive as patches against the mirror, never as
   credentials or clones.
-- **Spouts** — the insomniacs of the DAG: a pipeline with no input whose
+- **Spouts**: the insomniacs of the DAG, a pipeline with no input whose
   transform runs in the background, committing each data-bearing cycle to
   its own output branch (accumulating or replacing per the overwrite
   option) and its marker directory to a separate markers branch. Every
@@ -1032,7 +1030,7 @@ A pipeline with a `service` block runs its transform as one long-lived
 process instead of a batch: the process listens on an **internal port**
 (the declared `internalPort`) and the daemon binds an **external port**
 on the control-plane host (`externalPort`) and proxies it to the process
-wherever it runs — locally, or on a placed execution host through the
+wherever it runs, locally or on a placed execution host through the
 worker's service endpoints. Clients only ever need the control-plane
 host's address. New input revisions are re-materialized into the served
 directory without restarting the process. The proxy endpoint carries the
@@ -1049,13 +1047,13 @@ output commit succeeds: `file://<dir>` materializes the output files into
 the directory, replacing its previous contents. Any other scheme is
 refused at provisioning. A failed egress write settles the job as a failure
 with an egress-related reason even though the output commit itself
-succeeded — output success alone never makes the job successful when the
+succeeded; output success alone cannot make the job successful when the
 destination could not be written.
 
 ### Customization
 
-A transform may carry a `podSpec` — a JSON document in the sandman
-vocabulary — and/or a `podPatch` (an RFC 6902 modification list applied to
+A transform may carry a `podSpec` (a JSON document in the sandman
+vocabulary) and/or a `podPatch` (an RFC 6902 modification list applied to
 the document in order); both are validated as JSON at creation, and
 malformed customization fails pipeline creation. The vocabulary:
 
@@ -1071,9 +1069,9 @@ malformed customization fails pipeline creation. The vocabulary:
 ```
 
 Volumes mount at `/sandman/volumes/<name>` inside the environment, so user
-code reaches them at a stable path. Every execution participant —
-including each datum's container on a placed worker — is provisioned from
-the customized document.
+code reaches them at a stable path. Every execution participant, including
+each datum's container on a placed worker, is provisioned from the
+customized document.
 
 ---
 
@@ -1081,8 +1079,8 @@ the customized document.
 
 ### Logs
 
-`GET /api/v1/logs` — a job's log lines: every container's stdout/stderr is
-captured timestamped and complete. `?pipeline=` or `?job=` (either a job id
+`GET /api/v1/logs` lists a job's log lines: every container's stdout/stderr
+is captured timestamped and complete. `?pipeline=` or `?job=` (either a job id
 or its output commit) select the stream; `?datumPath=` and `?datum=` (a
 file path or its content hash) narrow by input file and require a pipeline
 or job; `?since=` is a relative window excluding older lines; `?follow=1`
@@ -1092,9 +1090,9 @@ searches every job's logs.
 
 ### Jobs and datums
 
-`GET /api/v1/jobs[/{id}]` — jobs; `?pipeline=`, `?outputCommit=`,
+`GET /api/v1/jobs[/{id}]` lists jobs; `?pipeline=`, `?outputCommit=`,
 `?state=` (repeatable), `?history=` (version depth), `?full=1` (each job's
-own version's transform and input spec — history survives updates).
+own version's transform and input spec, so history survives updates).
 Listing jobs of a pipeline that does not exist is an error. Job inspection
 accepts a job id or its output commit. Each job record distinguishes
 queue-entry time (`started`) from the real execution start
@@ -1102,18 +1100,18 @@ queue-entry time (`started`) from the real execution start
 slot) and carries the resolved immutable image digest (`imageDigest`)
 beside the declared image reference (`image`). A job that never executed
 has no `executionStarted`; a digest the execution backend could not
-observe is JSON `null` — an explicit unknown, never a zero or a
+observe is JSON `null`, an explicit unknown rather than a zero or a
 fabricated value. The `run-observability/v1` projection uses exactly
 these fields for queue wait and execution duration.
 `POST …/{id}/cancel` and `…/stop`
 kill the in-flight work and mark the job killed; `DELETE …/{id}` removes
 the record after finalizing its output revision; `GET …/{id}/wait` blocks
 until the job is terminal. Datums live under
-`GET /api/v1/jobs/{id}/datums` (list/inspect/restart — see
+`GET /api/v1/jobs/{id}/datums` (list, inspect, restart; see
 [Datums and parallelism](#datums-and-parallelism)).
 
-Flushing is a client-side wait: poll jobs until every job for a revision —
-including downstream stages — is terminal (the `client.Flush` helper does
+Flushing is a client-side wait: poll jobs until every job for a revision,
+including downstream stages, is terminal (the `client.Flush` helper does
 exactly that, confirming the graph has stopped growing, and terminating
 empty when every consumer is stopped or failed). The CLI's `sandman flush
 commit <repo@branch>` wraps it.
@@ -1121,8 +1119,8 @@ commit <repo@branch>` wraps it.
 ### Metrics
 
 `/api/v1/metrics` serves Prometheus-format invocation counters and latency
-sum/count aggregates for file reads (split by outcome — two series), file
-writes, and job listings (one series each).
+sum/count aggregates for file reads (split by outcome into two series),
+file writes, and job listings (one series each).
 
 ### Web UI
 
@@ -1130,23 +1128,23 @@ A read-only dashboard ships embedded in the daemon: point a browser at the
 daemon's port (`http://<host>:4242`) and you get an operator's console
 organized around questions, not resource types:
 
-- **Flow** — is the DAG moving, and how does data flow? A pulse row
+- **Flow**: is the DAG moving, and how does data flow? A pulse row
   (jobs running/queued, datums in flight, failures in the last 24h,
   pipelines in trouble), a live chain diagram built from the pipeline
   graph, node state chips, and per-job progress bars that animate only
-  while a job is actually running.
-- **DAG** — the whole fabric graph from `GET /api/v1/dag`: every pipeline
+  while a job is running.
+- **DAG**: the whole fabric graph from `GET /api/v1/dag`: every pipeline
   and every repo it consumes or produces, laid out left-to-right. Solid
   edges are repo inputs, dashed edges are output repos; clicking a node
   opens its spec summary. `?format=dot` on the endpoint (or
   `sandman dag --format dot`) renders the same graph for Graphviz.
-- **Attention** — is anything wrong? Problem pipelines, failed/killed jobs
+- **Attention**: is anything wrong? Problem pipelines, failed/killed jobs
   with inline reasons, failed datums (when per-datum stats are enabled),
   and hosts whose heartbeat has gone stale. An ALL-CLEAR empty state when
   nothing is.
-- **Jobs** — what happened? Filter by pipeline, state, and version, with
+- **Jobs**: what happened? Filter by pipeline, state, and version, with
   live progress.
-- **Fleet** — what runs where? Execution hosts with heartbeat freshness,
+- **Fleet**: what runs where? Execution hosts with heartbeat freshness,
   service pipelines, and the build.
 
 Drill from pipeline → job → datum with per-job logs and live auto-refresh
@@ -1154,8 +1152,8 @@ while jobs run. A persistent header pulse and an attention badge follow you
 across views. The dashboard is served on the same port as the API (`GET /`
 serves the page, `/ui/*` its assets; the API's `/api/v1/...` routes and the
 uniform JSON 404 for unknown paths are untouched), and it is deliberately
-read-only — every write goes through the CLI (`sandman pipeline start`,
-`run`, `update`, …); the UI never mutates state. No build step: the
+read-only: every write goes through the CLI (`sandman pipeline start`,
+`run`, `update`, …), and the UI never mutates state. No build step: the
 dashboard is plain Vue 3 loaded from a CDN at runtime (ESM import map);
 only the page and its assets are embedded.
 
@@ -1165,9 +1163,9 @@ only the page and its assets are embedded.
 
 ### State is plain files
 
-Under the state dir — `/var/lib/sandman` on Linux,
+Under the state dir (`/var/lib/sandman` on Linux,
 `~/Library/Application Support/sandman` on macOS, or whatever
-`-state`/`$SANDMAN_STATE` names — cat it:
+`-state`/`$SANDMAN_STATE` names), cat it:
 
 ```
 repos/<repo>/refs/<branch>       one-line commit ids
@@ -1187,38 +1185,38 @@ Data-plane CLI verbs default to the local daemon
 
 ### Backup and restore
 
-- `GET /api/v1/backup` — control-plane state as a tar.gz: repos, tags,
-  pipelines, jobs, dedup, logs, spout markers, transactions,
+- `GET /api/v1/backup`: control-plane state as a tar.gz, holding repos,
+  tags, pipelines, jobs, dedup, logs, spout markers, transactions,
   triggers. **Secret material is excluded**: the secret store
   (`secrets/`) and the per-job mounted secret copies
   (`jobs/<id>/secrets/`) are never archived, so a backup cannot leak
   plaintext values. The store part is captured under the store's write
-  lock — the single-writer's buffer — so the archive is a consistent
+  lock (the single-writer's buffer), so the archive is a consistent
   point-in-time state (a captured ref always has its commit in the same
   archive). After a restore, recreate the secrets (bindings in pipeline
   specs and job records name secrets only, never their values).
-- `sandman backup [dest]` — same, from the CLI.
+- `sandman backup [dest]`: same, from the CLI.
 - Restore: stop the daemon, extract into the state dir, start.
-- `POST /api/v1/reset?yes=1` / `sandman reset --yes` — destroy every repo,
+- `POST /api/v1/reset?yes=1` / `sandman reset --yes`: destroy every repo,
   pipeline, job, secret, tag, spout marker, and trigger ledger; the
   internal `spec` repo is recreated empty and the fleet keeps running.
   Refuses without `yes=1`, is idempotent, and refuses to run on corrupted
   metadata.
-- **Garbage collection** — `POST /api/v1/gc` (`CollectGarbage`) reclaims
+- **Garbage collection**: `POST /api/v1/gc` (`CollectGarbage`) reclaims
   durable blobs no longer referenced by any commit tree, tag, or spec
   record; it refuses while a job is running, and it never touches
   reachable data (automatic collection defaults off). Stopping a pipeline
   ends its in-flight work, so collection can proceed.
-- `POST /api/v1/check` / `sandman check` — a consistency check (the fsck
+- `POST /api/v1/check` / `sandman check`: a consistency check (the fsck
   analog) over the control-plane state.
-- **Job scratch retention** — a terminal job's `in`/`out` trees are
-  scratch, not data: the output commit is authoritative. The daemon keeps
+- **Job scratch retention**: a terminal job's `in`/`out` trees are
+  scratch, not data; the output commit is authoritative. The daemon keeps
   them for `-job-retention` (default `168h`; `0` disables) and sweeps
   hourly and at startup. Only `jobs/<id>/in` and `jobs/<id>/out` are
   removed; `job.json`, logs, output commits, tags, and provenance survive.
   Run a sweep on demand with `sandman job prune [--older-than 168h]
   [--dry-run]` (`POST /api/v1/jobs/prune`). This matters when the state
-  filesystem fills its *inodes* while block space remains — a common
+  filesystem fills its *inodes* while block space remains, a common
   long-lived-fabric failure. A reboot does not help. Resizing ext4 adds
   inodes only in proportion to the new block groups; the inode-to-block
   ratio is fixed at `mkfs`, so a tiny-file workload can still exhaust them.
@@ -1227,18 +1225,18 @@ Data-plane CLI verbs default to the local daemon
 
 ### Updating the binary
 
-- **Self-update** — `sandman update` checks GitHub releases and installs the
+- **Self-update**: `sandman update` checks GitHub releases and installs the
   latest published build over the binary that is running (so an install
-  outside `/usr/local/bin` — a macOS `~/.local/bin`, a Homebrew prefix —
-  updates in place rather than growing a second copy); `--check` reports
-  without installing. `$SANDMAN_UPDATE_PATH` overrides the target.
-- **Release install** — `sudo make install-release VERSION=0.2.22` (no
+  outside `/usr/local/bin`, such as a macOS `~/.local/bin` or a Homebrew
+  prefix, updates in place rather than growing a second copy); `--check`
+  reports without installing. `$SANDMAN_UPDATE_PATH` overrides the target.
+- **Release install**: `sudo make install-release VERSION=0.2.22` (no
   leading `v`) installs the newest published release binary instead of
-  building — no Go toolchain needed on the target. The download lands in a
-  private mktemp dir and is checksum-verified before install.
+  building, with no Go toolchain needed on the target. The download goes to
+  a private mktemp dir and is checksum-verified before install.
 - `sudo make install` builds from source and installs the binary plus both
   systemd units (`sandman.service`, `sandman-worker.service`), so a node
-  can switch roles without reinstalling — `make install daemon` vs
+  can switch roles without reinstalling; `make install daemon` vs
   `make install worker` only picks the enable hint. If your Go lives
   outside root's `secure_path`, pass it: `sudo make GO=$HOME/sdk/go/bin/go
   install`. On macOS the same target writes launchd agents under `$HOME`
@@ -1247,7 +1245,7 @@ Data-plane CLI verbs default to the local daemon
 ### Cutting a release
 
 The release workflow (`.github/workflows/release.yml`) builds and publishes
-on every pushed `v*` tag — no manual build or upload:
+on every pushed `v*` tag, with no manual build or upload:
 
 ```sh
 git tag v0.2.22 && git push origin v0.2.22
@@ -1257,29 +1255,29 @@ It builds with the tag baked in (`-X main.Version`), checksum-ships
 `sandman-<os>-<arch>` + `.sha256` for linux/amd64, linux/arm64,
 darwin/amd64, and darwin/arm64, and creates the release with a changelog of
 the commits since the previous tag. All four are static (`CGO_ENABLED=0`)
-and built on one runner — `make install-release` and `sandman update`
-select the asset by `uname -s`/`uname -m` on the target.
+and built on one runner; `make install-release` and `sandman update` select
+the asset by `uname -s`/`uname -m` on the target.
 
 ### Rolling the fleet
 
 `sandman update` per node, workers first, the daemon last (its restart is a
 brief control-plane blip that the workers' heartbeats ride through). An
 update replaces the file, not the running process: the daemon keeps
-executing the old build — and `sandman status` keeps reporting its version
-— until it is restarted (`systemctl restart sandman` on Linux,
+executing the old build (and `sandman status` reports its version) until it
+is restarted (`systemctl restart sandman` on Linux,
 `launchctl kickstart -k gui/$(id -u)/dev.sandman.daemon` on macOS). The
 companion `sandman-pipelines` checkout ships a `roll-update.sh` that walks
-a fixed fleet manifest over ssh, restarts each unit only when an update
-actually landed, and prints the final fleet view.
+a fixed fleet manifest over ssh, restarts each unit only when an update was
+installed, and prints the final fleet view.
 
 ---
 
 ## Security posture
 
-Trusted-LAN by default: **the firewall is the auth** — unless you turn on
-HTTP Basic Auth. The daemon is the only thing that touches the docker
-socket — clients speak the text protocol, never docker. A raw docker
-socket is root-equivalent; treat this fabric accordingly: private
+Trusted-LAN by default: **the firewall is the auth**. Turn on HTTP Basic
+Auth to gate the HTTP surface. The daemon is the only thing that touches
+the docker socket; clients speak the text protocol and never see it. A raw
+docker socket is root-equivalent, so treat this fabric accordingly: private
 networks, or an L2 segment you control.
 
 ### Public/private boundary
@@ -1294,9 +1292,9 @@ the procedure for handling leaked material.
 
 ### HTTP Basic Auth (optional, default off)
 
-Set both a user and a password to gate the daemon's HTTP surface — the
-JSON API, the MCP transport, and the embedded dashboard/UI. With neither
-set (the default), the port behaves exactly as before.
+Set both a user and a password to gate the daemon's HTTP surface: the JSON
+API, the MCP transport, and the embedded dashboard/UI. With neither set
+(the default), the port behaves exactly as before.
 
 ```sh
 # flags (password visible in the process list)
@@ -1420,22 +1418,22 @@ it reachable off-host.
 
 ### Secret handling, environment isolation, and the mutation audit trail
 
-- **Secrets on disk** — `<state>/secrets/` is `0700` and each secret
-  record `0600`; daemon startup re-tightens state written by an earlier
+- **Secrets on disk**: `<state>/secrets/` is `0700` and each secret record
+  `0600`; daemon startup re-tightens state written by an earlier
   release (a missing store is normal and never blocks startup). Per-job
   bind dirs (`jobs/<id>/secrets/`) and their files use the same
   `0700`/`0600` modes.
-- **Backups never carry secrets** — `GET /api/v1/backup` omits the secret
+- **Backups never carry secrets**: `GET /api/v1/backup` omits the secret
   store and prunes `jobs/<id>/secrets/`, the plaintext copies of mounted
   values. Recreate secrets after restoring.
-- **The process backend does not inherit the daemon environment** — a
-  job run with `-runner process` receives an explicit allowlist
+- **The process backend gets an explicit environment**: a job run with
+  `-runner process` receives an explicit allowlist
   (`PATH`, `HOME`, `TMPDIR`, `TMP`, `TEMP`, `LANG`, `LANGUAGE`, `LC_*`,
   `TZ`, `DOCKER_HOST`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH`, `USER`,
   `LOGNAME`, `SHELL`) plus its own declared env, which wins on key
   conflicts. Daemon-only values such as `SANDMAN_AUTH_PASSWORD`,
   `SANDMAN_WORKER_TOKEN`, or cloud credentials never reach user code.
-- **Mutation audit trail** — every mutating HTTP request (`POST`, `PUT`,
+- **Mutation audit trail**: every mutating HTTP request (`POST`, `PUT`,
   `DELETE`, `PATCH`, including one rejected by Basic Auth) appends one
   JSON line to `<state>/audit/mutations.jsonl` (`0700` dir, `0600` file):
   timestamp, operation, method, route path, source IP, response status,
@@ -1461,7 +1459,7 @@ it reachable off-host.
   instead, which a fetch verb is not built for yet (use the API or the
   `client` library)
 - Inputs are file-scoped (repo + glob): there is no watch of an on-disk
-  directory — data must be committed to a repo (cron inputs and size
+  directory, so data must be committed to a repo (cron inputs and size
   triggers cover scheduled and volume-based ingestion)
 
 ---
@@ -1483,8 +1481,8 @@ curl -X POST localhost:4242/api/v1/repos/in/commits -d '{}'   # → commit id
 The CLI mirrors the same surface (`sandman repo`, `commit`, `branch`,
 `get`, `put`, `patch`, `file`, `check`, `pipeline`, `job`, `datum`,
 `flush`, `secret`, `tag`, `logs`, `transaction`, `backup`, `reset`), so
-every operation in this document has a shell verb — and `sandman
-version` prints both the binary and daemon versions.
+every operation in this document has a shell verb, and `sandman version`
+prints both the binary and daemon versions.
 
 ## Development
 
@@ -1511,11 +1509,11 @@ Linux runner (Docker Desktop behind a VM, a loaded laptop):
   Docker Desktop give them headroom, e.g. `SANDMAN_TEST_TIMEOUT_FACTOR=3`.
 - `SANDMAN_TEST_TMP` moves the suite's scratch state (default `os.TempDir()`).
   On macOS that default is `/var/folders/…`, which Docker Desktop shares but
-  **colima does not** — colima's VM mounts `$HOME` only, so the container-gated
+  **colima does not**: colima's VM mounts `$HOME` only, so the container-gated
   tests otherwise fail with empty bind mounts. Point it somewhere the VM
   shares: `SANDMAN_TEST_TMP=$HOME/.cache/sandman-tests`.
 
 ---
 
-*"Dreams of war, dreams of liars, dreams of dragon's fire — and of things
+*"Dreams of war, dreams of liars, dreams of dragon's fire, and of things
 that will bite."* The DAG runs all night. Check the logs in the morning.
