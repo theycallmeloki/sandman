@@ -877,7 +877,7 @@ func newJobCmd() *cobra.Command {
 	cmd.AddCommand(list)
 	prune := &cobra.Command{
 		Use:   "prune",
-		Short: "delete terminal job scratch (in/out) older than a retention age",
+		Short: "delete terminal job scratch (in/out/view/datum/tmp) older than a retention age",
 		Args:  cobra.NoArgs,
 		Run: func(cmd *cobra.Command, _ []string) {
 			older, _ := cmd.Flags().GetDuration("older-than")
