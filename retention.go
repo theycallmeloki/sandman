@@ -19,15 +19,33 @@ import (
 // recent debugging material and still bounds growth.
 const defaultJobRetention = 168 * time.Hour
 
-// pruneJobScratch removes the in/out scratch of terminal jobs whose
-// Finished timestamp (or job.json mtime for older records without one) is
-// older than olderThan. It never touches running, queued, standby, or
-// paused jobs, a job still present in the live registry, job.json, logs, or
-// repos. A dry run reports the eligible count without removing anything.
+// defaultJobViewRetention bounds the per-job input view and per-datum scratch.
+// Those trees are only needed while a job runs (and briefly for debugging),
+// yet they hold thousands of small files each; leaving them for the full
+// in/out retention is what exhausts inodes on a busy fabric. Six hours keeps
+// recent failures inspectable without accumulating a week of views.
+const defaultJobViewRetention = 6 * time.Hour
+
+// pruneJobScratch removes every disposable scratch tree of terminal jobs
+// whose Finished timestamp (or job.json mtime for older records without one)
+// is older than olderThan. The scratch set is in, out, view, datum, and tmp:
+// the output commit is authoritative, while job.json, logs, and repos are
+// never touched.
 //
 // The sweep is serialized by retentionMu so the startup/ticker loop and an
 // operator-triggered prune cannot walk and delete the same trees at once.
 func (d *daemon) pruneJobScratch(olderThan time.Duration, dryRun bool) (int, error) {
+	return d.pruneJobDirs(olderThan, dryRun, []string{"in", "out", "view", "datum", "tmp"})
+}
+
+// pruneJobViews removes only the view, datum, and tmp trees. It runs on a
+// shorter schedule than the full scratch prune because those trees are the
+// inode-heavy part of a terminal job.
+func (d *daemon) pruneJobViews(olderThan time.Duration, dryRun bool) (int, error) {
+	return d.pruneJobDirs(olderThan, dryRun, []string{"view", "datum", "tmp"})
+}
+
+func (d *daemon) pruneJobDirs(olderThan time.Duration, dryRun bool, dirs []string) (int, error) {
 	if olderThan <= 0 {
 		return 0, fmt.Errorf("job retention must be a positive duration")
 	}
@@ -76,22 +94,28 @@ func (d *daemon) pruneJobScratch(olderThan time.Duration, dryRun bool) (int, err
 		if finished.IsZero() || now.Sub(finished) < olderThan {
 			continue
 		}
-		inDir := filepath.Join(d.jobDir(id), "in")
-		outDir := filepath.Join(d.jobDir(id), "out")
-		if !pathExists(inDir) && !pathExists(outDir) {
+		present := false
+		for _, sub := range dirs {
+			if pathExists(filepath.Join(d.jobDir(id), sub)) {
+				present = true
+				break
+			}
+		}
+		if !present {
 			continue
 		}
 		if dryRun {
 			pruned++
 			continue
 		}
-		if err := os.RemoveAll(inDir); err != nil {
-			errs = append(errs, fmt.Errorf("job %s: in: %w", id, err))
-			continue
-		}
-		if err := os.RemoveAll(outDir); err != nil {
-			errs = append(errs, fmt.Errorf("job %s: out: %w", id, err))
-			continue
+		for _, sub := range dirs {
+			path := filepath.Join(d.jobDir(id), sub)
+			if !pathExists(path) {
+				continue
+			}
+			if err := os.RemoveAll(path); err != nil {
+				errs = append(errs, fmt.Errorf("job %s: %s: %w", id, sub, err))
+			}
 		}
 		pruned++
 	}
@@ -117,7 +141,7 @@ func (d *daemon) jobIsLive(id string) bool {
 // The first sweep is deliberately asynchronous: startup must not wait on a
 // state directory with millions of files.
 func (d *daemon) startJobRetention() {
-	if d.jobRetention <= 0 {
+	if d.jobRetention <= 0 && d.jobViewRetention <= 0 {
 		return
 	}
 	go guard(func() {
@@ -131,12 +155,23 @@ func (d *daemon) startJobRetention() {
 }
 
 func (d *daemon) jobRetentionSweep() {
-	n, err := d.pruneJobScratch(d.jobRetention, false)
-	if err != nil {
-		log.Printf("sandman: job retention: %v", err)
+	if d.jobRetention > 0 {
+		n, err := d.pruneJobScratch(d.jobRetention, false)
+		if err != nil {
+			log.Printf("sandman: job retention: %v", err)
+		}
+		if n > 0 {
+			log.Printf("sandman: job retention: pruned scratch for %d job(s) older than %s", n, d.jobRetention)
+		}
 	}
-	if n > 0 {
-		log.Printf("sandman: job retention: pruned scratch for %d job(s) older than %s", n, d.jobRetention)
+	if d.jobViewRetention > 0 {
+		n, err := d.pruneJobViews(d.jobViewRetention, false)
+		if err != nil {
+			log.Printf("sandman: job view retention: %v", err)
+		}
+		if n > 0 {
+			log.Printf("sandman: job view retention: pruned view/datum scratch for %d job(s) older than %s", n, d.jobViewRetention)
+		}
 	}
 }
 

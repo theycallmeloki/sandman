@@ -13,7 +13,7 @@ import (
 func writeRetentionJob(t *testing.T, d *daemon, id, state, finished string, oldMtime bool) string {
 	t.Helper()
 	dir := d.jobDir(id)
-	for _, sub := range []string{"in", "out"} {
+	for _, sub := range []string{"in", "out", "view", "datum", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -85,7 +85,7 @@ func TestPruneJobScratchSelection(t *testing.T) {
 		t.Fatalf("pruned = %d, want 2", n)
 	}
 	for _, id := range []string{"old", "legacy"} {
-		for _, sub := range []string{"in", "out"} {
+		for _, sub := range []string{"in", "out", "view", "datum", "tmp"} {
 			if _, err := os.Stat(filepath.Join(d.jobDir(id), sub)); !os.IsNotExist(err) {
 				t.Fatalf("%s/%s still exists (err=%v)", id, sub, err)
 			}
@@ -99,6 +99,8 @@ func TestPruneJobScratchSelection(t *testing.T) {
 		filepath.Join(d.jobDir("running"), "in"),
 		filepath.Join(d.jobDir("queued"), "in"),
 		filepath.Join(d.jobDir("live"), "in"),
+		filepath.Join(d.jobDir("recent"), "view"),
+		filepath.Join(d.jobDir("running"), "datum"),
 	} {
 		if _, err := os.Stat(p); err != nil {
 			t.Fatalf("%s should survive: %v", p, err)
@@ -118,6 +120,70 @@ func TestPruneJobScratchSelection(t *testing.T) {
 	}
 	if _, err := d.pruneJobScratch(0, false); err == nil {
 		t.Fatal("zero retention should be rejected")
+	}
+}
+
+func TestPruneJobViewsSelection(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "jobs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "logs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d := &daemon{state: dir, running: map[string]*runningJob{}}
+
+	oldFinished := time.Now().Add(-12 * time.Hour).UTC().Format(time.RFC3339Nano)
+	recentFinished := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)
+	oldJob := writeRetentionJob(t, d, "old", stateSuccess, oldFinished, false)
+	recentJob := writeRetentionJob(t, d, "recent", stateSuccess, recentFinished, false)
+	runningJob := writeRetentionJob(t, d, "running", stateRunning, oldFinished, false)
+
+	logPath := filepath.Join(dir, "logs", "old.jsonl")
+	if err := os.WriteFile(logPath, []byte("line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := d.pruneJobViews(6*time.Hour, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("dry-run views = %d, want 1", n)
+	}
+	if _, err := os.Stat(filepath.Join(d.jobDir("old"), "view")); err != nil {
+		t.Fatalf("dry run removed old view: %v", err)
+	}
+
+	n, err = d.pruneJobViews(6*time.Hour, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("pruned views = %d, want 1", n)
+	}
+	for _, sub := range []string{"view", "datum", "tmp"} {
+		if _, err := os.Stat(filepath.Join(d.jobDir("old"), sub)); !os.IsNotExist(err) {
+			t.Fatalf("old/%s survived view prune (err=%v)", sub, err)
+		}
+		if _, err := os.Stat(filepath.Join(d.jobDir("recent"), sub)); err != nil {
+			t.Fatalf("recent/%s should survive: %v", sub, err)
+		}
+		if _, err := os.Stat(filepath.Join(d.jobDir("running"), sub)); err != nil {
+			t.Fatalf("running/%s should survive: %v", sub, err)
+		}
+	}
+	for _, p := range []string{oldJob, recentJob, runningJob, logPath} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("%s should survive view prune: %v", p, err)
+		}
+	}
+	n, err = d.pruneJobViews(6*time.Hour, false)
+	if err != nil || n != 0 {
+		t.Fatalf("second view prune = (%d, %v), want (0, nil)", n, err)
+	}
+	if _, err := d.pruneJobViews(0, false); err == nil {
+		t.Fatal("zero view retention should be rejected")
 	}
 }
 

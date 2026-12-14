@@ -90,11 +90,14 @@ type daemon struct {
 	// runner is the execution backend: the container backend by default;
 	// -runner process selects the local-process backend.
 	runner Runner
-	// jobRetention is how long terminal job scratch (in/out) is kept; the
+	// jobRetention is how long terminal job in/out scratch is kept; the
 	// hourly sweep removes older trees. Zero disables automatic pruning.
-	// Job records, logs, and repo commits are never removed by retention.
-	jobRetention time.Duration
-	retentionMu  sync.Mutex
+	// jobViewRetention separately bounds the inode-heavy view/datum/tmp
+	// trees of terminal jobs. Job records, logs, and repo commits are never
+	// removed by retention.
+	jobRetention     time.Duration
+	jobViewRetention time.Duration
+	retentionMu      sync.Mutex
 	// stateChanged broadcasts control-plane state transitions (job
 	// records, commit finishes, pipeline states) to the server-side
 	// blocking waits.
@@ -196,7 +199,8 @@ func cmdDaemon(args []string) {
 	name := fs.String("name", sanitizeName(hostname()), "advertised instance name")
 	state := fs.String("state", defaultState(), stateFlagHelp)
 	runner := fs.String("runner", "container", "execution backend: container (default) or process")
-	jobRetention := fs.Duration("job-retention", defaultJobRetention, "delete terminal job scratch (in/out) older than this; 0 disables")
+	jobRetention := fs.Duration("job-retention", defaultJobRetention, "delete terminal job in/out scratch older than this; 0 disables")
+	jobViewRetention := fs.Duration("job-view-retention", defaultJobViewRetention, "delete terminal job view/datum/tmp scratch older than this; 0 disables")
 	authUser := fs.String("auth-user", "", "HTTP Basic Auth user (default $SANDMAN_AUTH_USER; empty disables auth)")
 	authPass := fs.String("auth-password", "", "HTTP Basic Auth password (default $SANDMAN_AUTH_PASSWORD; prefer the env or -auth-password-file)")
 	authPassFile := fs.String("auth-password-file", "", "read the HTTP Basic Auth password from a file (default $SANDMAN_AUTH_PASSWORD_FILE)")
@@ -210,13 +214,16 @@ func cmdDaemon(args []string) {
 	if *jobRetention < 0 {
 		log.Fatalf("job-retention: must be zero or positive")
 	}
+	if *jobViewRetention < 0 {
+		log.Fatalf("job-view-retention: must be zero or positive")
+	}
 	if err := os.MkdirAll(filepath.Join(*state, "jobs"), 0o755); err != nil {
 		log.Fatalf("state dir: %v", err)
 	}
 	// tighten secret material written by an earlier release (0755 dir,
 	// 0644 files); a missing store is normal and never fails startup
 	hardenSecretStore(*state)
-	d := &daemon{reg: newRegistry(*state, *name), state: *state, name: *name, store: store.New(*state), hosts: newHostRegistry(30 * time.Second), runner: containerRunner{}, jobRetention: *jobRetention, running: map[string]*runningJob{}, auth: auth, workerToken: workerTokenFromEnv(), contextPack: *contextPack}
+	d := &daemon{reg: newRegistry(*state, *name), state: *state, name: *name, store: store.New(*state), hosts: newHostRegistry(30 * time.Second), runner: containerRunner{}, jobRetention: *jobRetention, jobViewRetention: *jobViewRetention, running: map[string]*runningJob{}, auth: auth, workerToken: workerTokenFromEnv(), contextPack: *contextPack}
 	// initialize the daemon-owned runtime state before any goroutine can
 	// touch it; directly constructed daemons (tests, helpers) use the same
 	// accessor lazily.
