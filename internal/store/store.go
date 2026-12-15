@@ -303,6 +303,15 @@ func (s *Store) TarDir(tw *tar.Writer, dir, prefix string) error {
 // skipped directory prunes its whole subtree. A nil predicate skips
 // nothing.
 func (s *Store) TarDirFiltered(tw *tar.Writer, dir, prefix string, skip func(rel string, isDir bool) bool) error {
+	return s.TarDirFilteredWithHashes(tw, dir, prefix, skip, nil)
+}
+
+// TarDirFilteredWithHashes is TarDirFiltered with a callback for every
+// regular file actually written to the archive. The callback receives the
+// archive path, byte size and SHA-256 of the exact bytes copied into the
+// tar stream, so a backup manifest can verify archive integrity without a
+// second read of a changing source tree.
+func (s *Store) TarDirFilteredWithHashes(tw *tar.Writer, dir, prefix string, skip func(rel string, isDir bool) bool, record func(path string, size int64, sha string) error) error {
 	info, err := os.Stat(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -361,14 +370,21 @@ func (s *Store) TarDirFiltered(tw *tar.Writer, dir, prefix string, skip func(rel
 		// semantics); a shrunk file (truncate+rewrite) is retried once —
 		// atomic tmp+rename writers make the retry stable.
 		size := fi.Size()
+		name := hdr.Name
 		for attempt := 0; ; attempt++ {
 			f, err := os.Open(p)
 			if err != nil {
 				return err
 			}
-			_, err = io.CopyN(tw, f, size)
+			h := sha256.New()
+			_, err = io.CopyN(io.MultiWriter(tw, h), f, size)
 			f.Close()
 			if err == nil {
+				if record != nil {
+					if err := record(name, size, hex.EncodeToString(h.Sum(nil))); err != nil {
+						return err
+					}
+				}
 				return nil
 			}
 			if err == io.EOF && attempt == 0 {
@@ -385,12 +401,20 @@ func (s *Store) TarDirFiltered(tw *tar.Writer, dir, prefix string, skip func(rel
 // buffer — pending repo writes queue on it and land after the snapshot,
 // so a captured ref can never point at a commit missing from the archive.
 func (s *Store) BackupTar(tw *tar.Writer) error {
+	return s.BackupTarWithHashes(tw, nil)
+}
+
+// BackupTarWithHashes is BackupTar with the per-file hash callback from
+// TarDirFilteredWithHashes. The store's write lock still covers both the
+// repository and tag subtrees so a captured ref always points at a commit
+// present in the same archive.
+func (s *Store) BackupTarWithHashes(tw *tar.Writer, record func(path string, size int64, sha string) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.TarDir(tw, s.dir, "repos"); err != nil {
+	if err := s.TarDirFilteredWithHashes(tw, s.dir, "repos", nil, record); err != nil {
 		return err
 	}
-	if err := s.TarDir(tw, filepath.Join(filepath.Dir(s.dir), "tags"), "tags"); err != nil {
+	if err := s.TarDirFilteredWithHashes(tw, filepath.Join(filepath.Dir(s.dir), "tags"), "tags", nil, record); err != nil {
 		return err
 	}
 	return nil
