@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,16 +37,32 @@ func cronDuration(schedule string) (time.Duration, error) {
 // side's repository is derived from the pipeline and the input's name and
 // created, and the side gets the default glob — the stored spec's sides
 // then carry real repos for triggering, pairing, and enumeration.
-func (d *daemon) deriveCronRepos(p *client.Pipeline) {
+func (d *daemon) deriveCronRepos(p *client.Pipeline) error {
+	var firstErr error
 	walkInputs(p.Input, func(in *client.Input) {
 		if in.Cron != "" {
 			in.Repo = cronRepo(p.Name, in.Name)
 			if in.Glob == "" {
 				in.Glob = "/*"
 			}
-			d.store.CreateRepo(in.Repo)
+			if err := d.ensureDerivedRepo(in.Repo); err != nil && firstErr == nil {
+				firstErr = err
+			}
 		}
 	})
+	return firstErr
+}
+
+// ensureDerivedRepo creates a derived input repository only when absent.
+// CreateRepo refuses an existing repo, while an update legitimately sees
+// the derived repo already created by an earlier version.
+func (d *daemon) ensureDerivedRepo(name string) error {
+	if _, err := os.Stat(d.store.RepoDir(name)); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return d.store.CreateRepo(name)
 }
 
 // cronTicker is one pipeline's cron schedule: the owning pipeline and
@@ -162,7 +179,10 @@ func (d *daemon) cronTick(repo string, overwrite bool) {
 		if overwrite {
 			if view, err := d.store.ResolveViewByID(commitID); err == nil {
 				for p := range view {
-					d.store.DeleteFile(commitID, p)
+					if err := d.store.DeleteFile(commitID, p); err != nil {
+						log.Printf("cron %s: tombstone %s: %v", repo, p, err)
+						return false
+					}
 				}
 			}
 		}

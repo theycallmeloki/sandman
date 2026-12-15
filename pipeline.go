@@ -631,8 +631,12 @@ func (d *daemon) applyCreate(plan pipelinePlan, scope pipelineScope) (*pipelineR
 	// cron inputs get their derived repositories and their schedules
 	// started; size triggers get their accumulation branches — the
 	// derivations mutate the stored spec
-	d.deriveCronRepos(&p)
-	d.deriveGitRepos(&p)
+	if err := d.deriveCronRepos(&p); err != nil {
+		return nil, err
+	}
+	if err := d.deriveGitRepos(&p); err != nil {
+		return nil, err
+	}
 	d.deriveTriggerBranches(&p)
 	// the output repo exists from creation: downstream pipelines can be
 	// defined against it before it has any commits — including a
@@ -663,7 +667,9 @@ func (d *daemon) applyCreate(plan pipelinePlan, scope pipelineScope) (*pipelineR
 		return nil, err
 	}
 	rec.SpecCommit = specCommit
-	d.archiveVersion(&rec)
+	if err := d.archiveVersion(&rec); err != nil {
+		return nil, fmt.Errorf("archive pipeline version: %w", err)
+	}
 	if err := d.savePipeline(&rec); err != nil {
 		return nil, err
 	}
@@ -756,7 +762,10 @@ func (d *daemon) spawnJob(rec *pipelineRec, heads []client.Commit, propagated, i
 			jr.State = stateFailure
 			jr.Reason = reasonContextRequirement + ": " + detail
 			jr.Finished = now()
-			d.saveJob(jr)
+			if err := d.persistJob(jr, "context preflight failure"); err != nil {
+				// persistJob logged and recorded the pipeline failure; the
+				// refused job is not dispatched.
+			}
 			return id
 		}
 	}
@@ -766,7 +775,10 @@ func (d *daemon) spawnJob(rec *pipelineRec, heads []client.Commit, propagated, i
 		rt.standbyActive[rec.Pipeline.Name]++
 		if rec.State != stateRunning {
 			rec.State = stateRunning
-			d.savePipeline(rec)
+			if err := d.persistPipeline(rec, "standby activation"); err != nil {
+				// persistPipeline logged the failed write; the job still
+				// proceeds with the in-memory running state.
+			}
 		}
 		rt.standbyMu.Unlock()
 	}
@@ -816,7 +828,10 @@ func (d *daemon) standbySettle(name string) {
 	}
 	if rec.State == stateRunning {
 		rec.State = stateStandby
-		d.savePipeline(rec)
+		if err := d.persistPipeline(rec, "standby settle"); err != nil {
+			// persistPipeline logged the failed write; the in-memory state
+			// still parks and the next load observes the durable record.
+		}
 	}
 }
 
@@ -886,8 +901,9 @@ func (d *daemon) runPipeline(name string, provenance []string, jobID string) (cl
 	id := newJobID(d.name)
 	jr := newJobRec(*rec, heads, id)
 	jr.Manual = true
-	os.MkdirAll(d.jobDir(id), 0o755)
-	d.saveJob(jr)
+	if err := d.saveJob(jr); err != nil {
+		return client.Job{}, fmt.Errorf("persist manual job %s: %w", id, err)
+	}
 	// Snapshot before handing jr to the job goroutine: spawnJob's goroutine
 	// runs the job on this same record and writes it (State, and a re-save),
 	// so reading it after the spawn races with that write. The snapshot is
@@ -919,7 +935,9 @@ func (d *daemon) standbyIdle(rec *pipelineRec) {
 	}
 	if !any {
 		rec.State = stateStandby
-		d.savePipeline(rec)
+		if err := d.persistPipeline(rec, "standby idle"); err != nil {
+			// persistPipeline logged the failed write; no job is running.
+		}
 	}
 }
 
@@ -995,8 +1013,12 @@ func (d *daemon) applyUpdate(existing *pipelineRec, p client.Pipeline, scope pip
 	// are keyed by those repositories and are left running — an update
 	// must not restart the cron clock. Trigger branches are reused across
 	// updates.
-	d.deriveCronRepos(&p)
-	d.deriveGitRepos(&p)
+	if err := d.deriveCronRepos(&p); err != nil {
+		return nil, err
+	}
+	if err := d.deriveGitRepos(&p); err != nil {
+		return nil, err
+	}
 	d.deriveTriggerBranches(&p)
 	for _, s := range inputSides(p.Input) {
 		if s.Cron != "" {
@@ -1015,7 +1037,9 @@ func (d *daemon) applyUpdate(existing *pipelineRec, p client.Pipeline, scope pip
 	// update that changes the input (repo, branch, glob) makes the old
 	// records meaningless: drop them so nothing is wrongly skipped.
 	if !reflect.DeepEqual(existing.Pipeline.Input, p.Input) {
-		os.Remove(d.dedupPath(name))
+		if err := os.Remove(d.dedupPath(name)); err != nil && !os.IsNotExist(err) {
+			return nil, fmt.Errorf("clear dedup table: %w", err)
+		}
 	}
 	if len(p.Transform.Cmd) == 0 && len(p.Transform.Stdin) > 0 {
 		rec.State = stateFailure
@@ -1028,7 +1052,9 @@ func (d *daemon) applyUpdate(existing *pipelineRec, p client.Pipeline, scope pip
 		return nil, err
 	}
 	rec.SpecCommit = specCommit
-	d.archiveVersion(&rec)
+	if err := d.archiveVersion(&rec); err != nil {
+		return nil, fmt.Errorf("archive pipeline version: %w", err)
+	}
 	if err := d.savePipeline(&rec); err != nil {
 		return nil, err
 	}
@@ -1071,16 +1097,27 @@ func (d *daemon) versionPath(name string, version int) string {
 }
 
 // archiveVersion persists an immutable copy of a pipeline version, keeping
-// the history addressable by ancestry.
-func (d *daemon) archiveVersion(rec *pipelineRec) {
+// the history addressable by ancestry. The archive is authoritative history
+// (transactions restore pre-apply records from it), so its write errors are
+// returned to the caller and a failed write aborts the create/update.
+func (d *daemon) archiveVersion(rec *pipelineRec) error {
 	b, err := json.Marshal(rec)
 	if err != nil {
-		return
+		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(d.versionPath(rec.Pipeline.Name, rec.Version)), 0o755); err != nil {
-		return
+	p := d.versionPath(rec.Pipeline.Name, rec.Version)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
 	}
-	os.WriteFile(d.versionPath(rec.Pipeline.Name, rec.Version), b, 0o644)
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, p); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // loadAllPipelineRecs reads every pipeline record, skipping unreadable ones

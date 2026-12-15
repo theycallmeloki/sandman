@@ -20,6 +20,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -173,8 +174,11 @@ func (d *daemon) saveTxJournal(id string, j *txJournal) error {
 	return os.Rename(tmp, p)
 }
 
-func (d *daemon) removeTxJournal(id string) {
-	os.Remove(d.txJournalPath(id))
+func (d *daemon) removeTxJournal(id string) error {
+	if err := os.Remove(d.txJournalPath(id)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 // ---- staging ----
@@ -296,7 +300,9 @@ func (d *daemon) deleteTransaction(id string) error {
 	if j, err := d.loadTxJournal(id); err != nil {
 		return err
 	} else if j != nil && len(j.Ops) > 0 {
-		d.rollbackTxJournal(id, j)
+		if err := d.rollbackTxJournal(id, j); err != nil {
+			return fmt.Errorf("abort transaction %q: rollback: %w", id, err)
+		}
 	}
 	err := os.RemoveAll(d.txDir(id))
 	if err == nil {
@@ -328,8 +334,16 @@ func (d *daemon) reconcileTransactions() {
 		if j == nil || len(j.Ops) == 0 {
 			continue
 		}
-		d.rollbackTxJournal(id, j)
-		d.removeTxJournal(id)
+		if err := d.rollbackTxJournal(id, j); err != nil {
+			// Keep the journal and transaction directory for a retry; a
+			// partial rollback is retried from the same journal.
+			log.Printf("transaction %s: recovery rollback: %v", id, err)
+			continue
+		}
+		if err := d.removeTxJournal(id); err != nil {
+			log.Printf("transaction %s: recovery remove journal: %v", id, err)
+			continue
+		}
 		// The rolled-back attempt no longer owes a coordinator; its
 		// operation record must not survive to schedule the pre-apply shape.
 		d.completeTransactionOperation(id)
@@ -579,8 +593,12 @@ func (d *daemon) finishTransaction(id string) error {
 	if j, err := d.loadTxJournal(id); err != nil {
 		return err
 	} else if j != nil && len(j.Ops) > 0 {
-		d.rollbackTxJournal(id, j)
-		d.removeTxJournal(id)
+		if err := d.rollbackTxJournal(id, j); err != nil {
+			return fmt.Errorf("rollback transaction %q: %w", id, err)
+		}
+		if err := d.removeTxJournal(id); err != nil {
+			return fmt.Errorf("remove transaction %q journal: %w", id, err)
+		}
 	}
 	// Any earlier operation record describes the attempt just rolled back.
 	d.completeTransactionOperation(id)
@@ -682,8 +700,14 @@ func (d *daemon) finishTransaction(id string) error {
 	j := &txJournal{Started: now()}
 	fail := func(err error) error {
 		d.txAbortHolds(final)
-		d.rollbackTxJournal(id, j)
-		d.removeTxJournal(id)
+		if rerr := d.rollbackTxJournal(id, j); rerr != nil {
+			// Keep the journal and operation record for a retry; the
+			// rollback is idempotent and must complete before anything else.
+			return fmt.Errorf("apply transaction: %v (rollback: %v)", err, rerr)
+		}
+		if rerr := d.removeTxJournal(id); rerr != nil {
+			return fmt.Errorf("apply transaction: %v (remove journal: %v)", err, rerr)
+		}
 		d.completeTransactionOperation(id)
 		return fmt.Errorf("apply transaction: %v", err)
 	}
@@ -786,7 +810,8 @@ func (d *daemon) txAbortHolds(final map[string]client.Pipeline) {
 // idempotent: a rollback interrupted by a crash is retried from the same
 // journal (which is removed only after the whole rollback completes), so
 // repeated deletions/restores and a repeated spec-commit delete are safe.
-func (d *daemon) rollbackTxJournal(id string, j *txJournal) {
+func (d *daemon) rollbackTxJournal(id string, j *txJournal) error {
+	var errs []error
 	for i := len(j.Ops) - 1; i >= 0; i-- {
 		op := j.Ops[i]
 		if op == nil {
@@ -804,58 +829,109 @@ func (d *daemon) rollbackTxJournal(id string, j *txJournal) {
 		}
 		switch op.Kind {
 		case "create":
-			os.Remove(d.pipelinePath(op.Name))
-			os.RemoveAll(filepath.Join(d.state, "pipelines", "versions", op.Name))
+			if err := os.Remove(d.pipelinePath(op.Name)); err != nil && !os.IsNotExist(err) {
+				errs = append(errs, fmt.Errorf("rollback create %s: remove pipeline record: %w", op.Name, err))
+			}
+			if err := os.RemoveAll(filepath.Join(d.state, "pipelines", "versions", op.Name)); err != nil {
+				errs = append(errs, fmt.Errorf("rollback create %s: remove version archive: %w", op.Name, err))
+			}
 			if !op.RepoExisted {
-				d.deleteRepoIfEmpty(op.Name)
+				if err := d.deleteRepoIfEmpty(op.Name); err != nil {
+					errs = append(errs, fmt.Errorf("rollback create %s: remove output repo: %w", op.Name, err))
+				}
 			}
 		case "update":
 			restored := false
+			var restoreErr error
 			if op.PrevRecord != "" {
 				if b, err := os.ReadFile(filepath.Join(d.txDir(id), op.PrevRecord)); err == nil {
-					if err := os.MkdirAll(filepath.Join(d.state, "pipelines"), 0o755); err == nil {
-						if os.WriteFile(d.pipelinePath(op.Name), b, 0o644) == nil {
-							restored = true
-						}
+					if err := restoreTransactionFile(d.pipelinePath(op.Name), b); err != nil {
+						restoreErr = fmt.Errorf("restore pipeline record from backup: %w", err)
+					} else {
+						restored = true
 					}
+				} else if !os.IsNotExist(err) {
+					restoreErr = fmt.Errorf("read pipeline record backup: %w", err)
 				}
 			}
-			if !restored {
-				if b, err := os.ReadFile(d.versionPath(op.Name, op.Baseline)); err == nil {
-					os.WriteFile(d.pipelinePath(op.Name), b, 0o644)
+			if !restored && restoreErr == nil {
+				b, err := os.ReadFile(d.versionPath(op.Name, op.Baseline))
+				if err != nil {
+					restoreErr = fmt.Errorf("read baseline version archive: %w", err)
+				} else if err := restoreTransactionFile(d.pipelinePath(op.Name), b); err != nil {
+					restoreErr = fmt.Errorf("restore pipeline record from version archive: %w", err)
+				} else {
+					restored = true
 				}
+			}
+			if restoreErr != nil {
+				errs = append(errs, fmt.Errorf("rollback update %s: %w", op.Name, restoreErr))
+			} else if !restored {
+				errs = append(errs, fmt.Errorf("rollback update %s: no baseline record available", op.Name))
 			}
 			if op.Version > op.Baseline {
-				os.Remove(d.versionPath(op.Name, op.Version))
+				if err := os.Remove(d.versionPath(op.Name, op.Version)); err != nil && !os.IsNotExist(err) {
+					errs = append(errs, fmt.Errorf("rollback update %s: remove introduced version archive: %w", op.Name, err))
+				}
 			}
-			d.restoreTxDedup(id, op)
+			if err := d.restoreTxDedup(id, op); err != nil {
+				errs = append(errs, fmt.Errorf("rollback update %s: %w", op.Name, err))
+			}
 		}
 		for _, repo := range op.SideRepos {
-			d.deleteRepoIfEmpty(repo)
+			if err := d.deleteRepoIfEmpty(repo); err != nil {
+				errs = append(errs, fmt.Errorf("rollback %s: remove side repo %s: %w", op.Name, repo, err))
+			}
 		}
 		if specCommit != "" {
 			// the op's definition commit is not durable history if it was
 			// rolled back; historical commits (referenced by an archived
-			// pipeline version) are never candidates here
-			d.deleteCommit(specCommit)
+			// pipeline version) are never candidates here. A retried
+			// rollback may find it already gone, which is success.
+			if err := d.deleteCommit(specCommit); err != nil && !errors.Is(err, errNotFound) {
+				errs = append(errs, fmt.Errorf("rollback %s: delete spec commit %s: %w", op.Name, specCommit, err))
+			}
 		}
 	}
+	return errors.Join(errs...)
+}
+
+// restoreTransactionFile writes rollback bytes through a temp file and
+// rename so an interrupted restore never leaves a torn pipeline record.
+func restoreTransactionFile(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp := path + ".restore.tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // restoreTxDedup puts the pipeline's datum table back to its pre-apply
 // bytes (or removes it when the update introduced it empty).
-func (d *daemon) restoreTxDedup(id string, op *txJournalOp) {
+func (d *daemon) restoreTxDedup(id string, op *txJournalOp) error {
 	if op.DedupBackup != "" {
-		if b, err := os.ReadFile(filepath.Join(d.txDir(id), op.DedupBackup)); err == nil {
-			if os.MkdirAll(filepath.Dir(d.dedupPath(op.Name)), 0o755) == nil {
-				os.WriteFile(d.dedupPath(op.Name), b, 0o644)
-			}
+		b, err := os.ReadFile(filepath.Join(d.txDir(id), op.DedupBackup))
+		if err != nil {
+			return fmt.Errorf("read dedup backup: %w", err)
 		}
-		return
+		if err := restoreTransactionFile(d.dedupPath(op.Name), b); err != nil {
+			return fmt.Errorf("restore dedup table: %w", err)
+		}
+		return nil
 	}
 	if op.DedupAbsent {
-		os.Remove(d.dedupPath(op.Name))
+		if err := os.Remove(d.dedupPath(op.Name)); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("remove introduced dedup table: %w", err)
+		}
 	}
+	return nil
 }
 
 // stopCronTicker stops exactly one cron schedule, identified by its
@@ -872,17 +948,20 @@ func (d *daemon) stopCronTicker(repo string) {
 // deleteRepoIfEmpty removes a repository a transaction created, but only
 // while it holds no commits: a commit arriving meanwhile is another
 // writer's data, never the transaction's to discard.
-func (d *daemon) deleteRepoIfEmpty(name string) {
+func (d *daemon) deleteRepoIfEmpty(name string) error {
 	if name == "" || name == "spec" {
-		return
+		return nil
 	}
 	if _, err := os.Stat(d.store.RepoDir(name)); err != nil {
-		return
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
 	}
 	if len(d.repoCommitRecs(name)) > 0 {
-		return
+		return nil
 	}
-	d.store.DeleteRepo(name, true)
+	return d.store.DeleteRepo(name, true)
 }
 
 // ---- head-job coordination ----

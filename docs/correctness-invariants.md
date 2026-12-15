@@ -376,6 +376,11 @@ The fast gate in `.github/workflows/go.yml` runs the correctness regressions,
 the sharded conformance suite, the race detector, and the platform jobs on
 every push and pull request. It has no retries or `continue-on-error`.
 
+Persistence write classification and the authoritative-write AST guard are
+documented in `docs/persistence-classification.md`; the guard
+(`TestPersistenceAuthoritativeWriteGuard`) runs in the root unit-test step
+and fails on new unchecked authoritative persistence calls.
+
 The nightly workflow in `.github/workflows/nightly.yml` is scheduled daily
 (03:17 UTC) and can be dispatched manually. It runs, with bounded job and
 step timeouts and no retries or `continue-on-error`:

@@ -243,8 +243,10 @@ func cmdDaemon(args []string) {
 		log.Printf("peers file: %v", err)
 	}
 	// the internal pipeline-specification repository exists for the life
-	// of the daemon; a restart finds it already there
-	d.store.CreateRepo("spec")
+	// of the daemon; a restart finds it already there.
+	if err := d.ensureDerivedRepo("spec"); err != nil {
+		log.Fatalf("sandmand: create spec repo: %v", err)
+	}
 	pruneOrphans(*name)
 	d.markStaleJobsFailed()   // jobs running in a previous daemon died with it
 	d.reconcileTransactions() // half-applied transactions roll back before anything restarts

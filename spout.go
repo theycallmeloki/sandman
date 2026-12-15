@@ -100,14 +100,18 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 	}
 
 	rec := newJobRec(pl, nil, id)
-	d.saveJob(rec)
+	if err := d.persistJob(rec, "initial queued"); err != nil {
+		return
+	}
 	gate := d.jobGate(pl.Pipeline.Name)
 	if !gate.enter(rj) {
 		rec.State = stateKilled
 		rec.Reason = reasonJobCancelled
 		rec.Finished = now()
 		if _, err := os.Stat(filepath.Join(dir, "job.json")); err == nil {
-			d.saveJob(rec)
+			if err := d.persistJob(rec, "cancelled while queued"); err != nil {
+				return
+			}
 		}
 		return
 	}
@@ -118,7 +122,15 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 	// carries it so queue wait and execution duration are separable.
 	rec.State = stateRunning
 	rec.ExecutionStarted = now()
-	d.saveJob(rec)
+	if err := d.persistJob(rec, "running"); err != nil {
+		rec.State = stateFailure
+		rec.Reason = "persist execution start: " + err.Error()
+		rec.Finished = now()
+		if serr := d.persistJob(rec, "failure after persistence error"); serr != nil {
+			// persistJob already logged and recorded the pipeline failure.
+		}
+		return
+	}
 
 	cname := fmt.Sprintf("sandman-%s-spout", id)
 	rj.registerContainer(cname)
@@ -129,7 +141,9 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 	mounts := []string{"-v", outDir + ":/sandman/out"}
 	markerDir := d.spoutMarkerDir(pl.Pipeline.Name)
 	if pl.Pipeline.Spout.Marker != "" {
-		os.MkdirAll(markerDir, 0o755)
+		if err := os.MkdirAll(markerDir, 0o755); err != nil {
+			log.Printf("spout %s: job %s: create marker directory: %v", pl.Pipeline.Name, id, err)
+		}
 		mounts = append(mounts, "-v", markerDir+":/sandman/marker")
 	}
 	// the container is labelled so a crashed daemon's orphan prune finds
@@ -169,7 +183,9 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 		rec.State = stateFailure
 		rec.Reason = "spout container failed to start"
 		rec.Finished = now()
-		d.saveJob(rec)
+		if err := d.persistJob(rec, "container start failure"); err != nil {
+			return
+		}
 		return
 	}
 	// The container started, so the image is local: record the immutable
@@ -177,7 +193,16 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 	// nil (explicit unknown) rather than a fabricated value.
 	if digest, derr := (containerRunner{}).ImageDigest(jobExecutionImage(pl.Pipeline.Transform)); derr == nil {
 		rec.ImageDigest = &digest
-		d.saveJob(rec)
+		if err := d.persistJob(rec, "image digest"); err != nil {
+			// Do not leave the container running under an unrecorded job.
+			kctx, kcancel := context.WithTimeout(context.Background(), 30*time.Second)
+			exec.CommandContext(kctx, "docker", "kill", cname).Run()
+			kcancel()
+			rmCtx, rmCancel := context.WithTimeout(context.Background(), 30*time.Second)
+			exec.CommandContext(rmCtx, "docker", "rm", "-f", cname).Run()
+			rmCancel()
+			return
+		}
 	}
 
 	committedOut := map[string]string{}
@@ -186,7 +211,10 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 		rec.State = state
 		rec.Reason = reason
 		rec.Finished = now()
-		d.saveJob(rec)
+		if err := d.persistJob(rec, "terminal state"); err != nil {
+			// persistJob logged and recorded the pipeline failure; the
+			// container is removed by the caller regardless.
+		}
 	}
 	// commitCycle snapshots and commits any data-bearing change; final
 	// runs it once more at the settle with the stability verify
@@ -355,8 +383,17 @@ func (d *daemon) spoutCommit(dir string, changed map[string]string, branch, repo
 	}
 	return d.commitRevision(repo, branch, func(commitID string) bool {
 		for _, p := range sortedStringKeys(changed) {
-			if data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p))); err == nil {
-				d.store.OverwriteFile(commitID, p, data)
+			data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
+			if err != nil {
+				if os.IsNotExist(err) {
+					continue // file vanished between snapshot and commit
+				}
+				log.Printf("spout %s: read %s: %v; cycle stays uncommitted", repo, p, err)
+				return false
+			}
+			if err := d.store.OverwriteFile(commitID, p, data); err != nil {
+				log.Printf("spout %s: write %s to commit %s: %v; cycle stays uncommitted", repo, p, commitID, err)
+				return false
 			}
 		}
 		return true

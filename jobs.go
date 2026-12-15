@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -319,6 +320,55 @@ func (d *daemon) saveJob(rec *jobRec) error {
 	return nil
 }
 
+// persistJob saves an authoritative job record from a worker or lifecycle
+// path that cannot return an error to its caller. A failed write is logged
+// with context and, when the pipeline record is writable, recorded as a
+// durable pipeline failure so authoritative state loss is observable rather
+// than silently swallowed. Callers that can propagate an error (manual run,
+// trigger dispatch) use saveJob directly and return the error.
+func (d *daemon) persistJob(rec *jobRec, stage string) error {
+	if err := d.saveJob(rec); err != nil {
+		wrapped := fmt.Errorf("job %s (%s): persist %s: %w", rec.ID, rec.Pipeline, stage, err)
+		d.recordPersistenceFailure(rec.Pipeline, wrapped.Error())
+		return wrapped
+	}
+	return nil
+}
+
+// persistPipeline saves an authoritative pipeline record and logs a failed
+// write with context. Callers that can propagate an error return it; state
+// transition helpers whose callers cannot return use the returned error only
+// for observability (the write already happened or failed atomically).
+func (d *daemon) persistPipeline(rec *pipelineRec, stage string) error {
+	if err := d.savePipeline(rec); err != nil {
+		wrapped := fmt.Errorf("pipeline %s: persist %s: %w", rec.Pipeline.Name, stage, err)
+		log.Printf("persistence failure: %v", wrapped)
+		return wrapped
+	}
+	return nil
+}
+
+// recordPersistenceFailure logs an authoritative write failure and records
+// it durably on the pipeline record when that record is writable. It must
+// not be called while holding pipelineRecMu.
+func (d *daemon) recordPersistenceFailure(pipeline, reason string) {
+	log.Printf("persistence failure: %s", reason)
+	if pipeline == "" {
+		return
+	}
+	d.runtime().pipelineRecMu.Lock()
+	defer d.runtime().pipelineRecMu.Unlock()
+	rec, err := d.loadPipeline(pipeline)
+	if err != nil || rec.Stopped {
+		return
+	}
+	rec.State = stateFailure
+	rec.Reason = reason
+	if err := d.savePipeline(rec); err != nil {
+		log.Printf("persistence failure: pipeline %s: record failed state: %v", pipeline, err)
+	}
+}
+
 func (d *daemon) listJobs() ([]client.Job, error) {
 	return d.listJobsFiltered("", "", nil, false, nil, nil)
 }
@@ -587,10 +637,15 @@ func (d *daemon) markStaleJobsFailed() {
 			rec.State = stateFailure
 			rec.Reason = reasonDaemonRestarted
 			rec.Finished = now()
-			d.saveJob(&rec)
+			if err := d.persistJob(&rec, "restart failure"); err != nil {
+				// persistJob logged the failure and recorded it on the
+				// pipeline when possible; continue recovering other jobs.
+			}
 			if p, err := d.loadPipeline(j.Pipeline); err == nil && p.Pipeline.Standby && p.State == stateRunning {
 				p.State = stateStandby
-				d.savePipeline(p)
+				if err := d.persistPipeline(p, "standby after restart"); err != nil {
+					// logged by persistPipeline; remaining recovery continues.
+				}
 			}
 		}
 	}
@@ -1443,7 +1498,9 @@ func (d *daemon) markPipelineFailed(name, reason string) {
 	if rec, err := d.loadPipeline(name); err == nil && !rec.Stopped {
 		rec.State = stateFailure
 		rec.Reason = reason
-		d.savePipeline(rec)
+		if err := d.persistPipeline(rec, "failure state"); err != nil {
+			// persistPipeline logged the failed write.
+		}
 	}
 }
 
@@ -1458,7 +1515,9 @@ func (d *daemon) markPipelineCrashed(name, reason string) {
 	if rec, err := d.loadPipeline(name); err == nil && !rec.Stopped {
 		rec.State = stateCrashed
 		rec.Reason = reason
-		d.savePipeline(rec)
+		if err := d.persistPipeline(rec, "crashed state"); err != nil {
+			// persistPipeline logged the failed write.
+		}
 	}
 }
 
@@ -1471,7 +1530,9 @@ func (d *daemon) markPipelineRunning(name string) {
 	if rec, err := d.loadPipeline(name); err == nil && rec.State == stateCrashed {
 		rec.State = stateRunning
 		rec.Reason = ""
-		d.savePipeline(rec)
+		if err := d.persistPipeline(rec, "running state"); err != nil {
+			// persistPipeline logged the failed write.
+		}
 	}
 }
 
@@ -1487,7 +1548,10 @@ func (d *daemon) clearPipelineFailure(name, reasonPrefix string) bool {
 	if rec, err := d.loadPipeline(name); err == nil && rec.State == stateFailure && strings.HasPrefix(rec.Reason, reasonPrefix) {
 		rec.State = stateRunning
 		rec.Reason = ""
-		d.savePipeline(rec)
+		if err := d.persistPipeline(rec, "cleared failure"); err != nil {
+			// persistPipeline logged the failed write; report no durable clear.
+			return false
+		}
 		return true
 	}
 	return false
@@ -2204,25 +2268,34 @@ func (d *daemon) deleteCommit(ref string) error {
 			pfixes = append(pfixes, parentFix{cm: cm, newPar: newPar})
 		}
 	}
-	// remove the commit records, then apply the parent repairs
+	// remove the commit records, then apply the parent repairs. These are
+	// authoritative graph rewrites: collect failures and report them rather
+	// than leaving a silently half-repaired history.
+	var repairErrs []error
 	for _, cm := range d.allCommitRecs() {
 		if deleted[cm.ID] {
-			os.Remove(d.store.CommitPath(cm.Repo, cm.ID))
+			if err := os.Remove(d.store.CommitPath(cm.Repo, cm.ID)); err != nil && !os.IsNotExist(err) {
+				repairErrs = append(repairErrs, fmt.Errorf("remove commit record %s: %w", cm.ID, err))
+			}
 		}
 	}
 	for _, pf := range pfixes {
 		pf.cm.ParentID = pf.newPar
-		d.store.SaveCommit(pf.cm)
+		if err := d.store.SaveCommit(pf.cm); err != nil {
+			repairErrs = append(repairErrs, fmt.Errorf("repair parent of commit %s: %w", pf.cm.ID, err))
+		}
 	}
 	// apply the captured head repairs
 	for _, fx := range fixes {
 		if fx.newHead == "" {
-			os.Remove(filepath.Join(d.store.RepoDir(fx.repo), "refs", fx.branch))
-		} else {
-			d.store.SetHead(fx.repo, fx.branch, fx.newHead)
+			if err := os.Remove(filepath.Join(d.store.RepoDir(fx.repo), "refs", fx.branch)); err != nil && !os.IsNotExist(err) {
+				repairErrs = append(repairErrs, fmt.Errorf("clear head %s/%s: %w", fx.repo, fx.branch, err))
+			}
+		} else if err := d.store.SetHead(fx.repo, fx.branch, fx.newHead); err != nil {
+			repairErrs = append(repairErrs, fmt.Errorf("repair head %s/%s: %w", fx.repo, fx.branch, err))
 		}
 	}
-	return nil
+	return errors.Join(repairErrs...)
 }
 
 // settlePanicJob marks a job whose runJob goroutine panicked as failed:
@@ -2246,7 +2319,10 @@ func (d *daemon) settlePanicJob(id string) {
 	rec.State = stateFailure
 	rec.Reason = "internal error: job goroutine panicked"
 	rec.Finished = now()
-	d.saveJob(&rec)
+	if err := d.persistJob(&rec, "panic failure"); err != nil {
+		// persistJob logged the failure and recorded it on the pipeline when
+		// possible; still attempt to close the output commit below.
+	}
 	if rec.OutputCommit == "" {
 		return
 	}

@@ -140,7 +140,8 @@ func (d *daemon) repoReferencedByOther(repo, except string) bool {
 // repository is auto-created ... and it starts with zero commits"). The
 // stored spec's sides then carry real repos for triggering, pairing, and
 // enumeration (mirroring deriveCronRepos).
-func (d *daemon) deriveGitRepos(p *client.Pipeline) {
+func (d *daemon) deriveGitRepos(p *client.Pipeline) error {
+	var firstErr error
 	walkInputs(p.Input, func(in *client.Input) {
 		if in.Git != nil {
 			// the mapped repository is named by the input's own name
@@ -162,9 +163,12 @@ func (d *daemon) deriveGitRepos(p *client.Pipeline) {
 				in.Glob = "/"
 			}
 			in.Branch = gitTrackedBranch(in.Git)
-			d.store.CreateRepo(name)
+			if err := d.ensureDerivedRepo(name); err != nil && firstErr == nil {
+				firstErr = err
+			}
 		}
 	})
+	return firstErr
 }
 
 // gitPushEvent is the push-receiver payload (the sandman's git-input

@@ -107,11 +107,19 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 	dir := d.jobDir(id)
 	outDir := filepath.Join(dir, "out")
 	serveDir := filepath.Join(dir, "serve")
-	os.MkdirAll(outDir, 0o755)
-	os.MkdirAll(serveDir, 0o755)
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		log.Printf("service %s: job %s: create output directory: %v", pl.Pipeline.Name, id, err)
+		return
+	}
+	if err := os.MkdirAll(serveDir, 0o755); err != nil {
+		log.Printf("service %s: job %s: create serve directory: %v", pl.Pipeline.Name, id, err)
+		return
+	}
 
 	rec := newJobRec(pl, nil, id)
-	d.saveJob(rec)
+	if err := d.persistJob(rec, "initial queued"); err != nil {
+		return
+	}
 	gate := d.jobGate(pl.Pipeline.Name)
 	if !gate.enter(rj) {
 		rec.State = stateKilled
@@ -120,7 +128,9 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 		if _, err := os.Stat(filepath.Join(dir, "job.json")); err == nil {
 			// the record may have been deleted while the job was queued
 			// (deleteJob removes the whole job directory); never resurrect
-			d.saveJob(rec)
+			if err := d.persistJob(rec, "cancelled while queued"); err != nil {
+				return
+			}
 		}
 		return
 	}
@@ -131,7 +141,15 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 	// carries it so queue wait and execution duration are separable.
 	rec.State = stateRunning
 	rec.ExecutionStarted = now()
-	d.saveJob(rec)
+	if err := d.persistJob(rec, "running"); err != nil {
+		rec.State = stateFailure
+		rec.Reason = "persist execution start: " + err.Error()
+		rec.Finished = now()
+		if serr := d.persistJob(rec, "failure after persistence error"); serr != nil {
+			// persistJob already logged and recorded the pipeline failure.
+		}
+		return
+	}
 
 	// the served input side: the pipeline's first repo side, at its
 	// declared name (defaulting to the repo)
@@ -165,7 +183,9 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 				rec.State = stateKilled
 				rec.Reason = reasonJobCancelled
 				rec.Finished = now()
-				d.saveJob(rec)
+				if err := d.persistJob(rec, "cancelled while unplaced"); err != nil {
+					return
+				}
 				return
 			case <-time.After(500 * time.Millisecond):
 			}
@@ -205,7 +225,9 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 		rec.State = stateFailure
 		rec.Reason = "secrets: " + err.Error()
 		rec.Finished = now()
-		d.saveJob(rec)
+		if err := d.persistJob(rec, "secret failure"); err != nil {
+			return
+		}
 		d.markPipelineCrashed(pl.Pipeline.Name, rec.Reason)
 		return
 	}
@@ -275,13 +297,19 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 			rec.State = stateFailure
 			rec.Reason = "start service on host " + remote + ": " + err.Error()
 			rec.Finished = now()
-			d.saveJob(rec)
+			if err := d.persistJob(rec, "remote start failure"); err != nil {
+				return
+			}
 			return
 		}
 		if digest != "" {
 			// The worker observed the image it actually started.
 			rec.ImageDigest = &digest
-			d.saveJob(rec)
+			if err := d.persistJob(rec, "image digest"); err != nil {
+				// The started process must not outlive an unrecorded job.
+				d.remoteServiceStop(remote, cname)
+				return
+			}
 		}
 		go func() {
 			// the remote service's lifetime is the job's own: it stays
@@ -301,7 +329,9 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 		rec.State = stateFailure
 		rec.Reason = "bind external port: " + err.Error()
 		rec.Finished = now()
-		d.saveJob(rec)
+		if err := d.persistJob(rec, "bind failure"); err != nil {
+			return
+		}
 		return
 	}
 	defer ln.Close()
@@ -333,7 +363,9 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 			rec.State = stateKilled
 			rec.Reason = reasonJobCancelled
 			rec.Finished = now()
-			d.saveJob(rec)
+			if err := d.persistJob(rec, "cancelled"); err != nil {
+				return
+			}
 			return
 		case res := <-resultCh:
 			// The process's image digest is evidence even when the exit
@@ -354,7 +386,9 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 				rec.Reason = fmt.Sprintf("service process exited with code %d", res.Code)
 			}
 			rec.Finished = now()
-			d.saveJob(rec)
+			if err := d.persistJob(rec, "terminal process exit"); err != nil {
+				// persistJob logged and recorded the pipeline failure.
+			}
 			return
 		}
 	}

@@ -33,6 +33,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -235,12 +236,17 @@ func (d *daemon) appendLogLine(id, line string) {
 	path := d.logPath(id)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "sandman: job %s: append log: %v\n", id, err)
 		return
 	}
 	defer f.Close()
 	b, _ := json.Marshal(logLineRec{T: now(), Line: line})
 	b = append(b, '\n')
-	f.Write(b)
+	if _, err := f.Write(b); err != nil {
+		// Job logs are best-effort telemetry; record the failure without
+		// changing the job's terminal outcome.
+		fmt.Fprintf(os.Stderr, "sandman: job %s: append log write: %v\n", id, err)
+	}
 }
 
 // appendLogOutput writes an attempt's captured output into a job's log in
@@ -449,18 +455,37 @@ func (d *daemon) loadDedup(pipeline string) map[string]datumState {
 	return m
 }
 
-func (d *daemon) saveDedup(pipeline string, m map[string]datumState) {
+// saveDedup persists the pipeline's datum table. Loss of this table only
+// causes reprocessing (loadDedup fails open), so its callers treat a write
+// failure as rebuildable rather than fatal; the error is still returned and
+// must be handled/logged with context by every caller.
+func (d *daemon) saveDedup(pipeline string, m map[string]datumState) error {
 	b, err := json.Marshal(m)
 	if err != nil {
-		return
+		return fmt.Errorf("pipeline %s: marshal dedup: %w", pipeline, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(d.dedupPath(pipeline)), 0o755); err != nil {
-		return
+	path := d.dedupPath(pipeline)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("pipeline %s: create dedup directory: %w", pipeline, err)
 	}
 	// write to a temp name then rename: a reader never sees a torn file
-	tmp := d.dedupPath(pipeline) + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		os.Rename(tmp, d.dedupPath(pipeline))
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return fmt.Errorf("pipeline %s: write dedup: %w", pipeline, err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("pipeline %s: replace dedup: %w", pipeline, err)
+	}
+	return nil
+}
+
+// saveDedupBestEffort is the explicit best-effort wrapper for rebuildable
+// dedup-table writes: the failure is logged with context and the caller
+// continues (the only consequence is reprocessing on the next job).
+func (d *daemon) saveDedupBestEffort(pipeline string, m map[string]datumState, stage string) {
+	if err := d.saveDedup(pipeline, m); err != nil {
+		log.Printf("pipeline %s: persist dedup (%s): %v", pipeline, stage, err)
 	}
 }
 
@@ -609,17 +634,7 @@ func (jx *jobExec) setDatum(id string, st datumState) {
 	jx.dedupMu.Lock()
 	defer jx.dedupMu.Unlock()
 	jx.dedup[id] = st
-	b, err := json.Marshal(jx.dedup)
-	if err != nil {
-		return
-	}
-	p := jx.d.dedupPath(jx.pl.Pipeline.Name)
-	if os.MkdirAll(filepath.Dir(p), 0o755) == nil {
-		tmp := p + ".tmp"
-		if os.WriteFile(tmp, b, 0o644) == nil {
-			os.Rename(tmp, p)
-		}
-	}
+	jx.d.saveDedupBestEffort(jx.pl.Pipeline.Name, jx.dedup, "datum "+id)
 }
 
 // registerContainer / unregisterContainer track a job's live containers on
@@ -722,14 +737,22 @@ func (jx *jobExec) initWorkers(n int) {
 func (jx *jobExec) saveWorkersLocked() {
 	b, err := json.Marshal(jx.workers)
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "sandman: job %s: marshal workers status: %v\n", jx.id, err)
 		return
 	}
 	p := filepath.Join(jx.d.jobDir(jx.id), "workers.json")
 	// write to a temp name then rename: an inspection never reads a torn
-	// file (the status is read live while the workers update it)
+	// file (the status is read live while the workers update it). This is
+	// best-effort telemetry: a write failure degrades the live progress
+	// view and is logged, never failing the running job.
 	tmp := p + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		os.Rename(tmp, p)
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		fmt.Fprintf(os.Stderr, "sandman: job %s: persist workers status: %v\n", jx.id, err)
+		return
+	}
+	if err := os.Rename(tmp, p); err != nil {
+		os.Remove(tmp)
+		fmt.Fprintf(os.Stderr, "sandman: job %s: replace workers status: %v\n", jx.id, err)
 	}
 }
 

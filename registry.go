@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -126,9 +127,13 @@ func (r *registry) writeSnapshot() {
 	}
 	tmp := filepath.Join(r.dir, "registry.tmp")
 	if err := os.WriteFile(tmp, []byte(b.String()), 0o644); err != nil {
+		log.Printf("registry snapshot write %s: %v", tmp, err)
 		return
 	}
-	os.Rename(tmp, filepath.Join(r.dir, "registry"))
+	if err := os.Rename(tmp, filepath.Join(r.dir, "registry")); err != nil {
+		log.Printf("registry snapshot rename %s: %v", tmp, err)
+		_ = os.Remove(tmp)
+	}
 }
 
 // mergeSync folds a peer learned over the wire (registry gossip) into the

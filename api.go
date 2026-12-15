@@ -1055,7 +1055,9 @@ func (d *daemon) deleteSecretH(w http.ResponseWriter, r *http.Request) error {
 	if !store.ValidName(name) {
 		return fmt.Errorf("invalid secret name %q", name)
 	}
-	os.Remove(d.secretPath(name)) // idempotent in effect
+	if err := os.Remove(d.secretPath(name)); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("delete secret %q: %w", name, err)
+	}
 	writeJSON(w, map[string]string{"ok": "true"})
 	return nil
 }
