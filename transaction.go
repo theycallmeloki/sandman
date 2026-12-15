@@ -186,6 +186,11 @@ func (d *daemon) removeTxJournal(id string) {
 // staged later in the transaction may create that repository — finish
 // resolves it against the transaction's final shape.
 func (d *daemon) stageTxOp(id string, p client.Pipeline) error {
+	rt := d.runtime()
+	txMu := rt.txLock(id)
+	txMu.Lock()
+	defer txMu.Unlock()
+
 	if err := d.txExists(id); err != nil {
 		return err
 	}
@@ -208,7 +213,10 @@ func (d *daemon) stageTxOp(id string, p client.Pipeline) error {
 		op.Kind = "create"
 	}
 	next := 0
-	entries, _ := os.ReadDir(d.txDir(id))
+	entries, err := os.ReadDir(d.txDir(id))
+	if err != nil {
+		return notFound("transaction %q not found", id)
+	}
 	for _, e := range entries {
 		if n, ok := txOpNumber(e.Name()); ok && n >= next {
 			next = n + 1
@@ -218,7 +226,45 @@ func (d *daemon) stageTxOp(id string, p client.Pipeline) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(d.txDir(id), fmt.Sprintf("%06d.json", next)), b, 0o644)
+	return d.writeTxOpAtomic(id, next, b)
+}
+
+// writeTxOpAtomic writes one staged operation as a temp file in the
+// transaction directory and renames it into place, so a reader (or a crash)
+// never observes a partially written operation record. The caller holds the
+// transaction's lifecycle lock, which also owns sequence allocation.
+func (d *daemon) writeTxOpAtomic(id string, seq int, b []byte) error {
+	dir := d.txDir(id)
+	f, err := os.CreateTemp(dir, ".op-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			os.Remove(tmp)
+		}
+	}()
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, fmt.Sprintf("%06d.json", seq))); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func (d *daemon) startTransaction() (string, error) {
@@ -237,6 +283,9 @@ func (d *daemon) deleteTransaction(id string) error {
 	rt := d.runtime()
 	rt.txFinishMu.Lock()
 	defer rt.txFinishMu.Unlock()
+	txMu := rt.txLock(id)
+	txMu.Lock()
+	defer txMu.Unlock()
 	if err := d.txExists(id); err != nil {
 		// A completed or rolled-back attempt can still have a resume record
 		// (a finish retried after the artifacts were removed). Aborting it
@@ -511,6 +560,9 @@ func (d *daemon) finishTransaction(id string) error {
 	rt := d.runtime()
 	rt.txFinishMu.Lock()
 	defer rt.txFinishMu.Unlock()
+	txMu := rt.txLock(id)
+	txMu.Lock()
+	defer txMu.Unlock()
 
 	if err := d.txExists(id); err != nil {
 		// A previous attempt applied the metadata, removed the transaction

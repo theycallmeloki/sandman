@@ -24,6 +24,13 @@ package main
 //     across a re-entrant trigger fire.
 //   - txFinishMu serializes transaction finish/abort; txHoldMu guards the
 //     coordinator's trigger holds and is independent of it.
+//   - txLocksMu guards txLocks: each transaction's staging/apply lifecycle
+//     is serialized by its own lock, created on demand. stageTxOp acquires
+//     only the transaction lock. finishTransaction and deleteTransaction
+//     acquire txFinishMu first and then the transaction lock, never in the
+//     reverse order; txLocksMu is held only for the map lookup and is never
+//     nested inside a transaction lock. Different transactions stage
+//     independently.
 //   - publicationOpenMu serializes publications of already-open commits;
 //     the delivery claim registries are independent of it and of the
 //     trigger's job lock.
@@ -82,6 +89,10 @@ type runtimeState struct {
 	// txFinishMu serializes finish and abort for the transaction control
 	// plane.
 	txFinishMu sync.Mutex
+	// txLocksMu guards txLocks: one mutex per transaction id serializing
+	// staging against other staging and against finish/abort.
+	txLocksMu sync.Mutex
+	txLocks   map[string]*sync.Mutex
 	// transactionFault is the transaction crash-injection seam (nil in
 	// production).
 	transactionFault func(step string) error
@@ -147,12 +158,26 @@ func (d *daemon) runtime() *runtimeState {
 	return &d.rt
 }
 
+// txLock returns the per-transaction lifecycle lock for id, creating it on
+// first use. See the file comment for lock ordering with txFinishMu.
+func (s *runtimeState) txLock(id string) *sync.Mutex {
+	s.txLocksMu.Lock()
+	mu := s.txLocks[id]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		s.txLocks[id] = mu
+	}
+	s.txLocksMu.Unlock()
+	return mu
+}
+
 // init fills the maps and defaults of a zero runtimeState. It runs once,
 // under daemon.rtOnce, before any concurrent use.
 func (s *runtimeState) init() {
 	s.standbyActive = map[string]int{}
 	s.repoLocks = map[string]*sync.Mutex{}
 	s.jobGates = map[string]*jobGate{}
+	s.txLocks = map[string]*sync.Mutex{}
 	s.txResuming = map[string]bool{}
 	s.txHold = map[string]bool{}
 	s.txPending = map[string]bool{}
