@@ -31,9 +31,18 @@ package main
 //     reverse order; txLocksMu is held only for the map lookup and is never
 //     nested inside a transaction lock. Different transactions stage
 //     independently.
-//   - publicationOpenMu serializes publications of already-open commits;
-//     the delivery claim registries are independent of it and of the
-//     trigger's job lock.
+//   - Publication locks are ordered: per-commit lock (already-open
+//     commits only) -> per-repo output lock (LockRepo only) -> per-
+//     (repo,branch) branch lock -> the store's write mutex. The external
+//     output/datum writers take the per-repo lock before entering
+//     publishCommit, which matches repo -> branch. Branch and repo locks
+//     are released before AfterPublish/notification so synchronous trigger
+//     re-entry on the same branch cannot deadlock; the per-commit lock is
+//     held through notification so a racing duplicate finish observes the
+//     winner's delivered/suppressed record. The delivery claim registries
+//     are independent of all publication locks and of the trigger's job
+//     lock. Both lock tables are zero-value ready (their maps are created
+//     on first use), so a directly constructed daemon needs no extra init.
 //
 // Zero value: a directly constructed daemon (a test, a lightweight helper)
 // initializes this state lazily through daemon.runtime(). The accessor is
@@ -96,9 +105,21 @@ type runtimeState struct {
 	// transactionFault is the transaction crash-injection seam (nil in
 	// production).
 	transactionFault func(step string) error
+	// branchRetargetMu serializes the daemon-side branch retarget lifecycle
+	// (journal, atomic head move, trigger, journal completion). The store
+	// write mutex still serializes the head move against finalization.
+	branchRetargetMu sync.Mutex
+	// triggerFaultMu guards triggerFault, the size-trigger crash-injection
+	// seam (nil in production).
+	triggerFaultMu sync.Mutex
+	triggerFault   func(step string) error
 
-	// publicationOpenMu serializes publications of already-open commits.
-	publicationOpenMu sync.Mutex
+	// publicationCommitLocks serializes publications of one already-open
+	// commit (repeated finish, racing panic settle). publicationBranchLocks
+	// serializes conflicting publications of one (repo, branch). Both
+	// tables are zero-value ready; see the file comment for lock ordering.
+	publicationCommitLocks publicationLockTable
+	publicationBranchLocks publicationLockTable
 	// publicationDeliveries keeps at most one goroutine consuming a given
 	// commit delivery.
 	publicationDeliveries publication.ClaimSet
@@ -156,6 +177,49 @@ func (d *daemon) runtime() *runtimeState {
 		d.rt.deliveryStore = publication.NewStore(filepath.Join(d.state, "deliveries"))
 	})
 	return &d.rt
+}
+
+// publicationLockTable is a reference-counted keyed mutex table. Entries
+// are removed when the last holder or waiter releases, so commit-keyed
+// publication locks do not accumulate over a daemon's lifetime. The zero
+// value is ready for use without init.
+type publicationLockTable struct {
+	mu    sync.Mutex
+	locks map[string]*publicationLock
+}
+
+type publicationLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// lock acquires key's mutex and returns its idempotent release function.
+func (t *publicationLockTable) lock(key string) func() {
+	t.mu.Lock()
+	if t.locks == nil {
+		t.locks = map[string]*publicationLock{}
+	}
+	l := t.locks[key]
+	if l == nil {
+		l = &publicationLock{}
+		t.locks[key] = l
+	}
+	l.refs++
+	t.mu.Unlock()
+
+	l.mu.Lock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			l.mu.Unlock()
+			t.mu.Lock()
+			l.refs--
+			if l.refs == 0 {
+				delete(t.locks, key)
+			}
+			t.mu.Unlock()
+		})
+	}
 }
 
 // txLock returns the per-transaction lifecycle lock for id, creating it on

@@ -30,16 +30,27 @@ package main
 // promotes and consumes it, preserving the producer's existing trigger
 // timing.
 //
-// Lock ordering: for a publication of an already-open commit (the finish
-// API, the panic settle) publicationOpenMu is taken first, then — for a
-// linear output — the per-output-repo lock, then the store's write mutex.
-// The repo lock is released before the post-publication work and the
-// delivery consume, so the notification path never runs with the commit
-// locks held. publicationOpenMu is released only after the loser can
-// observe the winner's delivered/suppressed record. The delivery claim and
-// trigger's job lock are independent, short critical sections acquired
-// only after the commit is durable. No path takes these in the reverse
-// order, and no external database is involved.
+// Lock ordering: a publication takes locks in this order:
+//
+//  1. the per-commit lock, only when finishing an already-open commit
+//     (the finish API, the panic settle), keyed by commit id;
+//  2. the existing per-repo output-commit lock, only when LockRepo is set;
+//  3. the per-(repo, branch) publication lock, keyed by the effective
+//     branch, for every publication;
+//  4. the store's write mutex inside the store calls.
+//
+// LockRepo callers and the datum writer (which takes repoLock before
+// calling publishCommit) establish repo -> branch; no path takes branch
+// before repo or commits before repo in the other order. The repo and
+// branch locks cover Write/Prepare/journal-intent/finalization and are
+// released before the post-publication work and the delivery consume, so
+// notification (including synchronous trigger re-entry) never runs with
+// them held. The per-commit lock is released only after the loser can
+// observe the winner's delivered/suppressed record. Independent commits,
+// branches, and repositories therefore publish concurrently. The delivery
+// claim and trigger's job lock are independent, short critical sections
+// acquired only after the commit is durable. No external database is
+// involved.
 
 import (
 	"encoding/json"
@@ -188,25 +199,42 @@ func (d *daemon) releaseCommitDelivery(key string) {
 	d.runtime().publicationDeliveries.Release(key)
 }
 
-// publicationOpenMu (runtimeState) serializes publications of
-// already-open commits (the HTTP/MCP finish API and the panic settle).
-// New-commit publications have a unique commit id and need no
-// serialization; open-commit publications can race each other for the same
-// id (a repeated finish, a panic settle while the job's own finish is
-// landing). The lock is held across the durable ordering, so the loser
-// observes the winner's delivered/suppressed record instead of overwriting
-// it with a stale pending intent.
+// publicationBranchLockKey is the identity of a publication's branch lock.
+// Branch is part of the key: retargeting or publishing another branch is
+// independent, while publications sharing a branch serialize their
+// Write/Prepare/finalize phase so the branch stays linear.
+func publicationBranchLockKey(repo, branch string) string {
+	return repo + "\x00" + branch
+}
+
+// effectivePublicationBranch resolves the branch a publication will land
+// on, matching the store's default-branch handling for lock identity.
+func effectivePublicationBranch(p *commitPublication) string {
+	if p.Branch != "" {
+		return p.Branch
+	}
+	if p.Open.Branch != "" {
+		return p.Open.Branch
+	}
+	return defaultBranch
+}
 
 // publishCommit is the single publication primitive every producer uses.
-// See the file comment for the durability order.
+// See the file comment for the durability order and lock ordering.
 func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 	if d.store == nil {
 		return client.Commit{}, errors.New("no store")
 	}
+	rt := d.runtime()
+	// The per-commit lock serializes publications of an already-open commit
+	// (a repeated finish, a panic settle while the job's own finish is
+	// landing). New-commit publications have a unique commit id and only
+	// need the branch lock. Held through notification so a racing duplicate
+	// observes the winner's delivered/suppressed record instead of
+	// overwriting it with a stale pending intent.
 	if p.Open.ID != "" {
-		rt := d.runtime()
-		rt.publicationOpenMu.Lock()
-		defer rt.publicationOpenMu.Unlock()
+		unlockCommit := rt.publicationCommitLocks.lock(p.Open.ID)
+		defer unlockCommit()
 		// The commit may have been finished while this publisher waited.
 		// Refuse before journaling anything: republishing an already
 		// finished revision would replay its downstream wave.
@@ -214,16 +242,23 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 			return client.Commit{}, fmt.Errorf("commit %q already finished", p.Open.ID)
 		}
 	}
-	unlock := func() {}
+	// Keep the existing per-repo output lock interactions intact: LockRepo
+	// serializes a pipeline's whole output publication repo-wide, and the
+	// datum writer already holds repoLock before entering publishCommit.
+	// Taking it before the branch lock keeps the ordering repo -> branch.
+	unlockRepo := func() {}
 	if p.LockRepo {
 		m := d.repoLock(p.Repo)
 		m.Lock()
-		unlock = m.Unlock
+		unlockRepo = m.Unlock
 	}
+	branch := effectivePublicationBranch(p)
+	unlockBranch := rt.publicationBranchLocks.lock(publicationBranchLockKey(p.Repo, branch))
 	locked := true
 	release := func() {
 		if locked {
-			unlock()
+			unlockBranch()
+			unlockRepo()
 			locked = false
 		}
 	}
