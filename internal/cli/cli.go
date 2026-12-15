@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 	"sandman/client"
+	"sandman/internal/backup"
 	"sandman/internal/store"
 )
 
@@ -396,7 +397,27 @@ func dataPlaneCommands() []*cobra.Command {
 // point-in-time state. Restore is manual by design: stop the daemon,
 // extract into the state dir, start the daemon.
 func newBackupCmd() *cobra.Command {
-	return &cobra.Command{
+	verifyCmd := &cobra.Command{
+		Use:   "verify <archive>",
+		Short: "verify a backup archive's manifest and checksums without restoring",
+		Args:  cobra.ExactArgs(1),
+		Run: func(_ *cobra.Command, args []string) {
+			path := args[0]
+			f, err := os.Open(path)
+			if err != nil {
+				dieErr("backup verify", err, "")
+			}
+			defer f.Close()
+			res, err := backup.Verify(f)
+			if err != nil {
+				die(fmt.Sprintf("%s: %v", path, err), 1)
+			}
+			m := res.Manifest
+			fmt.Printf("verified %s: %s v%d, %d entries, %d bytes, created %s\n",
+				path, m.Format, m.Version, res.FileCount, res.TotalBytes, m.CreatedAt)
+		},
+	}
+	cmd := &cobra.Command{
 		Use:   "backup [dest]",
 		Short: "snapshot the full control-plane state to a tar.gz",
 		Args:  cobra.MaximumNArgs(1),
@@ -424,6 +445,8 @@ func newBackupCmd() *cobra.Command {
 			fmt.Println("restore: stop the daemon, extract the archive into the state dir, start the daemon")
 		},
 	}
+	cmd.AddCommand(verifyCmd)
+	return cmd
 }
 
 // newResetCmd destroys every pipeline and repository, returning the state

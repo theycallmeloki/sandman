@@ -3,8 +3,6 @@ package main
 import (
 	"archive/tar"
 	"compress/gzip"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,12 +11,14 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"sandman/internal/backup"
 )
 
 const (
-	backupManifestName    = "manifest.json"
-	backupManifestFormat  = "sandman-backup"
-	backupManifestVersion = 1
+	backupManifestName    = backup.ManifestName
+	backupManifestFormat  = backup.ManifestFormat
+	backupManifestVersion = backup.ManifestVersion
 )
 
 // backupStateRoots is the authoritative state inventory a backup captures
@@ -40,23 +40,10 @@ var backupDaemonDirs = []string{
 	"deliveries", "journal", "audit", "recovery",
 }
 
-type backupEntry struct {
-	Path   string `json:"path"`
-	Size   int64  `json:"size"`
-	SHA256 string `json:"sha256"`
-}
-
-// backupManifest versions the archive and records every included regular
-// file's archive path, byte size and SHA-256. It is written as the final tar
-// entry so the manifest describes the exact bytes captured by this backup.
-type backupManifest struct {
-	Format    string        `json:"format"`
-	Version   int           `json:"version"`
-	CreatedAt string        `json:"created_at"`
-	State     []string      `json:"state"`
-	Excluded  []string      `json:"excluded"`
-	Entries   []backupEntry `json:"entries"`
-}
+// Compatibility aliases: the shared archive types live in internal/backup
+// so the server writer and the CLI verifier use one implementation.
+type backupEntry = backup.Entry
+type backupManifest = backup.Manifest
 
 // backupH streams the entire control-plane state as a tar.gz: the store's
 // own dirs (repos, tags) under the store write lock — the single-writer's
@@ -141,79 +128,8 @@ func (d *daemon) backupH(w http.ResponseWriter, r *http.Request) error {
 // missing, corrupt or unexpected entries; restore code should call this
 // before applying an archive to a state directory.
 func verifyBackupArchive(r io.Reader) error {
-	gz, err := gzip.NewReader(r)
-	if err != nil {
-		return fmt.Errorf("backup verify: gzip: %w", err)
-	}
-	defer func() { _ = gz.Close() }()
-	tr := tar.NewReader(gz)
-	actual := map[string]backupEntry{}
-	var manifest *backupManifest
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("backup verify: tar: %w", err)
-		}
-		if hdr.Typeflag == tar.TypeDir {
-			continue
-		}
-		if hdr.Name == backupManifestName {
-			b, err := io.ReadAll(tr)
-			if err != nil {
-				return fmt.Errorf("backup verify: read manifest: %w", err)
-			}
-			var m backupManifest
-			if err := json.Unmarshal(b, &m); err != nil {
-				return fmt.Errorf("backup verify: decode manifest: %w", err)
-			}
-			manifest = &m
-			continue
-		}
-		h := sha256.New()
-		n, err := io.Copy(h, tr)
-		if err != nil {
-			return fmt.Errorf("backup verify: read %s: %w", hdr.Name, err)
-		}
-		actual[hdr.Name] = backupEntry{
-			Path:   hdr.Name,
-			Size:   n,
-			SHA256: hex.EncodeToString(h.Sum(nil)),
-		}
-	}
-	if manifest == nil {
-		return fmt.Errorf("backup verify: missing %s", backupManifestName)
-	}
-	if manifest.Format != backupManifestFormat {
-		return fmt.Errorf("backup verify: unsupported format %q", manifest.Format)
-	}
-	if manifest.Version != backupManifestVersion {
-		return fmt.Errorf("backup verify: unsupported version %d", manifest.Version)
-	}
-	listed := make(map[string]backupEntry, len(manifest.Entries))
-	for _, e := range manifest.Entries {
-		if _, dup := listed[e.Path]; dup {
-			return fmt.Errorf("backup verify: duplicate manifest entry %q", e.Path)
-		}
-		listed[e.Path] = e
-	}
-	for path, want := range listed {
-		got, ok := actual[path]
-		if !ok {
-			return fmt.Errorf("backup verify: missing entry %q", path)
-		}
-		if got.Size != want.Size || got.SHA256 != want.SHA256 {
-			return fmt.Errorf("backup verify: corrupt entry %q", path)
-		}
-	}
-	for path := range actual {
-		if _, ok := listed[path]; !ok {
-			return fmt.Errorf("backup verify: unlisted entry %q", path)
-		}
-	}
-	return nil
+	_, err := backup.Verify(r)
+	return err
 }
 
 // skipJobSecretMounts reports whether a path under the jobs tree is a

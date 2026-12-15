@@ -346,6 +346,9 @@ func extractBackupForTest(t *testing.T, dst string, body []byte) {
 			t.Fatal(err)
 		}
 		if hdr.Typeflag == tar.TypeDir {
+			if err := os.MkdirAll(filepath.Join(dst, filepath.FromSlash(hdr.Name)), 0o755); err != nil {
+				t.Fatal(err)
+			}
 			continue
 		}
 		p := filepath.Join(dst, filepath.FromSlash(hdr.Name))

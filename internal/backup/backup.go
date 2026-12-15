@@ -1,0 +1,159 @@
+// Package backup holds the versioned manifest and verification logic shared
+// by the server's backup writer and the CLI's offline verifier. The archive
+// format lives here so one implementation validates every backup archive.
+package backup
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sort"
+)
+
+const (
+	// ManifestName is the final tar entry carrying the archive manifest.
+	ManifestName = "manifest.json"
+	// ManifestFormat identifies a sandman control-plane backup.
+	ManifestFormat = "sandman-backup"
+	// ManifestVersion is the current manifest version.
+	ManifestVersion = 1
+)
+
+// Entry is one regular file captured by a backup.
+type Entry struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+// Manifest versions the archive and records every included regular file's
+// archive path, byte size and SHA-256. It is written as the final tar entry
+// so it describes the exact bytes captured by this backup.
+type Manifest struct {
+	Format    string   `json:"format"`
+	Version   int      `json:"version"`
+	CreatedAt string   `json:"created_at"`
+	State     []string `json:"state"`
+	Excluded  []string `json:"excluded"`
+	Entries   []Entry  `json:"entries"`
+}
+
+// Result is the verified archive summary.
+type Result struct {
+	Manifest   *Manifest
+	FileCount  int
+	TotalBytes int64
+}
+
+// Verify reads a backup stream and checks its versioned manifest against the
+// actual file entries and checksums. It detects missing, corrupt, unlisted
+// and truncated entries. It never writes to or modifies a state directory.
+func Verify(r io.Reader) (*Result, error) {
+	gz, err := gzip.NewReader(r)
+	if err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, fmt.Errorf("backup verify: truncated archive: gzip: %w", err)
+		}
+		return nil, fmt.Errorf("backup verify: gzip: %w", err)
+	}
+	defer func() { _ = gz.Close() }()
+	tr := tar.NewReader(gz)
+	actual := map[string]Entry{}
+	var manifest *Manifest
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+				return nil, fmt.Errorf("backup verify: truncated archive: tar: %w", err)
+			}
+			return nil, fmt.Errorf("backup verify: tar: %w", err)
+		}
+		if hdr.Typeflag == tar.TypeDir {
+			continue
+		}
+		if hdr.Name == ManifestName {
+			if manifest != nil {
+				return nil, fmt.Errorf("backup verify: duplicate %s", ManifestName)
+			}
+			b, err := io.ReadAll(tr)
+			if err != nil {
+				return nil, fmt.Errorf("backup verify: read manifest: %w", err)
+			}
+			var m Manifest
+			if err := json.Unmarshal(b, &m); err != nil {
+				return nil, fmt.Errorf("backup verify: decode manifest: %w", err)
+			}
+			manifest = &m
+			continue
+		}
+		h := sha256.New()
+		n, err := io.Copy(h, tr)
+		if err != nil {
+			if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+				return nil, fmt.Errorf("backup verify: truncated archive: read %s: %w", hdr.Name, err)
+			}
+			return nil, fmt.Errorf("backup verify: read %s: %w", hdr.Name, err)
+		}
+		actual[hdr.Name] = Entry{
+			Path:   hdr.Name,
+			Size:   n,
+			SHA256: hex.EncodeToString(h.Sum(nil)),
+		}
+	}
+	// tar.Reader stops at the tar end-of-archive blocks without consuming the
+	// gzip trailer. Drain the rest so a truncated gzip stream or bad checksum
+	// is detected instead of passing verification.
+	if _, err := io.Copy(io.Discard, gz); err != nil {
+		if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+			return nil, fmt.Errorf("backup verify: truncated archive: gzip stream: %w", err)
+		}
+		return nil, fmt.Errorf("backup verify: corrupt gzip stream: %w", err)
+	}
+	if manifest == nil {
+		return nil, fmt.Errorf("backup verify: missing %s", ManifestName)
+	}
+	if manifest.Format != ManifestFormat {
+		return nil, fmt.Errorf("backup verify: unsupported format %q", manifest.Format)
+	}
+	if manifest.Version != ManifestVersion {
+		return nil, fmt.Errorf("backup verify: unsupported version %d", manifest.Version)
+	}
+	listed := make(map[string]Entry, len(manifest.Entries))
+	for _, e := range manifest.Entries {
+		if _, dup := listed[e.Path]; dup {
+			return nil, fmt.Errorf("backup verify: duplicate manifest entry %q", e.Path)
+		}
+		listed[e.Path] = e
+	}
+	var total int64
+	for _, want := range manifest.Entries {
+		got, ok := actual[want.Path]
+		if !ok {
+			return nil, fmt.Errorf("backup verify: missing entry %q", want.Path)
+		}
+		if got.Size != want.Size || got.SHA256 != want.SHA256 {
+			return nil, fmt.Errorf("backup verify: corrupt entry %q: size %d (want %d), sha256 %s (want %s)",
+				want.Path, got.Size, want.Size, got.SHA256, want.SHA256)
+		}
+		total += got.Size
+	}
+	var unexpected []string
+	for path := range actual {
+		if _, ok := listed[path]; !ok {
+			unexpected = append(unexpected, path)
+		}
+	}
+	if len(unexpected) > 0 {
+		sort.Strings(unexpected)
+		return nil, fmt.Errorf("backup verify: unexpected entry %q (not in manifest)", unexpected[0])
+	}
+	return &Result{Manifest: manifest, FileCount: len(actual), TotalBytes: total}, nil
+}
