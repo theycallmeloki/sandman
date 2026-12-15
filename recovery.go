@@ -30,6 +30,8 @@ package main
 //     coordinator idempotently.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -44,17 +46,23 @@ import (
 const (
 	operationJournalDir = "journal"
 
-	opKindPublication = "publication"
-	opKindTransaction = "transaction"
+	opKindPublication    = "publication"
+	opKindTransaction    = "transaction"
+	opKindBranchRetarget = "branch-retarget"
 
 	opStateOpen    = "open"
 	opStateApplied = "applied"
 
 	opStepOpened      = "opened"
 	opStepPublished   = "published"
+	opStepRetargeted  = "retargeted"
 	opStepApplied     = "applied"
 	opStepCoordinated = "coordinated"
 )
+
+// The daemon-side branch retarget lifecycle is serialized by
+// runtimeState.branchRetargetMu; the store's write mutex still serializes
+// the head move itself against commit finalization and open-commit writes.
 
 // operationRecord is one multi-step operation's durable intent. The payload
 // fields are keyed by kind; State/Steps are progress observations used for
@@ -72,6 +80,11 @@ type operationRecord struct {
 	Repo     string `json:"repo,omitempty"`
 	Branch   string `json:"branch,omitempty"`
 	Notify   bool   `json:"notify,omitempty"`
+
+	// Branch retarget payload. CommitID is the target commit; Repo/Branch
+	// identify the retargeted branch and PrevHead is the branch's head when
+	// the intent was journaled.
+	PrevHead string `json:"prevHead,omitempty"`
 
 	// Transaction payload.
 	Pipelines []string            `json:"pipelines,omitempty"`
@@ -270,6 +283,83 @@ func (d *daemon) reconcilePublicationOperation(rec operationRecord) {
 	}
 }
 
+// ---- branch retarget operations ----
+
+// branchRetargetOpID is the deterministic journal identity for a branch:
+// one retarget per (repo, branch) is in flight at a time, and recovery
+// replays the record idempotently.
+func branchRetargetOpID(repo, branch string) string {
+	sum := sha256.Sum256([]byte(repo + "\x00" + branch))
+	return hex.EncodeToString(sum[:8])
+}
+
+func (d *daemon) beginBranchRetargetOperation(repo, branch, head, prevHead string) error {
+	return d.saveOperationJournal(&operationRecord{
+		ID:        branchRetargetOpID(repo, branch),
+		Kind:      opKindBranchRetarget,
+		State:     opStateOpen,
+		Steps:     []string{opStepOpened},
+		CreatedAt: now(),
+		CommitID:  head,
+		Repo:      repo,
+		Branch:    branch,
+		Notify:    true,
+		PrevHead:  prevHead,
+	})
+}
+
+// finishBranchRetargetOperation removes the retarget journal once the head
+// move and a durable delivery intent (or already-delivered record) both
+// exist. If the trigger could not persist the delivery, the journal stays
+// for startup recovery to retry.
+func (d *daemon) finishBranchRetargetOperation(repo, branch, head string) {
+	if _, ok := d.loadCommitDelivery(publicationKey(repo, branch, head)); !ok {
+		return
+	}
+	d.removeOperationJournal(opKindBranchRetarget, branchRetargetOpID(repo, branch))
+}
+
+// reconcileBranchRetargetOperation resumes an interrupted branch retarget.
+// The journal is only a hint: the target commit must still exist, belong to
+// the recorded repo, and be finished before the store will accept the head
+// move under its lock. An invalid or unfinished target is never made
+// visible; the hint is dropped. Replaying a completed retarget is
+// idempotent (the head already equals the target and the delivery is
+// already delivered).
+func (d *daemon) reconcileBranchRetargetOperation(rec operationRecord) {
+	if d.store == nil || rec.CommitID == "" || rec.Repo == "" || rec.Branch == "" {
+		d.removeOperationJournal(rec.Kind, rec.ID)
+		return
+	}
+	rt := d.runtime()
+	rt.branchRetargetMu.Lock()
+	defer rt.branchRetargetMu.Unlock()
+
+	stored, err := d.store.LoadCommitByID(rec.CommitID)
+	if err != nil || !stored.Finished || stored.Repo != rec.Repo {
+		d.removeOperationJournal(rec.Kind, rec.ID)
+		return
+	}
+	curHead := d.store.HeadCommit(rec.Repo, rec.Branch)
+	if rec.PrevHead != "" && curHead != rec.PrevHead && curHead != rec.CommitID {
+		// A newer retarget already moved this branch; do not clobber it
+		// with the older journal hint.
+		d.removeOperationJournal(rec.Kind, rec.ID)
+		return
+	}
+	if _, err := d.store.RetargetBranch(rec.Repo, rec.Branch, rec.CommitID); err != nil {
+		// Re-validation refused it (unfinished, invalid branch, store
+		// error): leave the branch head untouched and drop the hint.
+		d.removeOperationJournal(rec.Kind, rec.ID)
+		return
+	}
+	d.markOperationStep(rec.Kind, rec.ID, opStepRetargeted)
+	cm := stored.Commit()
+	cm.Branch = rec.Branch
+	d.triggerForCommit(cm)
+	d.finishBranchRetargetOperation(rec.Repo, rec.Branch, rec.CommitID)
+}
+
 // ---- transaction operations ----
 
 func (d *daemon) beginTransactionOperation(id string, final map[string]client.Pipeline, deps map[string][]string, order []string) error {
@@ -344,6 +434,8 @@ func (d *daemon) reconcileOperationJournal() {
 			d.resumeTransactionOperation(rec.ID)
 		case opKindPublication:
 			d.reconcilePublicationOperation(rec)
+		case opKindBranchRetarget:
+			d.reconcileBranchRetargetOperation(rec)
 		default:
 			d.removeOperationJournal(rec.Kind, rec.ID)
 		}

@@ -250,6 +250,10 @@ func hErr(h handler) http.HandlerFunc {
 			switch {
 			case errors.Is(err, errNotFound) || errors.Is(err, store.ErrNotFound):
 				code = http.StatusNotFound
+			case errors.Is(err, store.ErrCommitNotFinished):
+				// The target commit is still open: it cannot become a
+				// branch head until finalization makes it immutable.
+				code = http.StatusConflict
 			case errors.Is(err, errInternal):
 				code = http.StatusInternalServerError
 			}
@@ -435,19 +439,31 @@ func (d *daemon) createBranch(repo, branch, head string) error {
 	if branch == "" {
 		return fmt.Errorf("branch must specify a name")
 	}
-	rec, err := d.store.LoadCommitByID(head)
-	if err != nil {
-		return notFound("commit %q not found", head)
-	}
-	if rec.Repo != repo {
-		return fmt.Errorf("commit %s is not in repo %q", head, repo)
-	}
-	if err := d.store.SetHead(repo, branch, head); err != nil {
+	// Serialize the branch-mutation lifecycle (journal, atomic head move,
+	// trigger, journal completion) so two retargets of one branch cannot
+	// interleave their journal records or reorder their triggers. The
+	// store's own write lock serializes the head move itself against commit
+	// finalization and open-commit writes.
+	rt := d.runtime()
+	rt.branchRetargetMu.Lock()
+	defer rt.branchRetargetMu.Unlock()
+
+	prevHead := d.store.HeadCommit(repo, branch)
+	if err := d.beginBranchRetargetOperation(repo, branch, head, prevHead); err != nil {
 		return err
 	}
+	rec, err := d.store.RetargetBranch(repo, branch, head)
+	if err != nil {
+		// Validation refused the target (missing, wrong repo, unfinished):
+		// no durable head change occurred, so drop the hint.
+		d.removeOperationJournal(opKindBranchRetarget, branchRetargetOpID(repo, branch))
+		return err
+	}
+	d.markOperationStep(opKindBranchRetarget, branchRetargetOpID(repo, branch), opStepRetargeted)
 	cm := rec.Commit()
 	cm.Branch = branch // the trigger keys off the watched branch, not the commit's origin
 	d.triggerForCommit(cm)
+	d.finishBranchRetargetOperation(repo, branch, head)
 	return nil
 }
 

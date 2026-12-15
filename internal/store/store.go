@@ -260,6 +260,27 @@ func (e *StaleHeadError) Error() string {
 
 func (e *StaleHeadError) Unwrap() error { return ErrStaleHead }
 
+// ErrCommitNotFinished marks a branch retarget refusal: a branch head may
+// only point at a finished commit, so an open commit cannot become visible
+// through a branch ref and later writes to it cannot alter that head.
+var ErrCommitNotFinished = errors.New("commit not finished")
+
+// UnfinishedCommitError reports an attempt to point a branch at a commit
+// that has not finished. The commit stays open and the branch ref is not
+// modified.
+type UnfinishedCommitError struct {
+	Repo     string
+	Branch   string
+	CommitID string
+}
+
+func (e *UnfinishedCommitError) Error() string {
+	return fmt.Sprintf("commit %q in repo %q is not finished; cannot point branch %q at it",
+		e.CommitID, e.Repo, e.Branch)
+}
+
+func (e *UnfinishedCommitError) Unwrap() error { return ErrCommitNotFinished }
+
 // Now returns the current UTC time in the wire format every durable
 // record timestamp uses (RFC3339Nano).
 func Now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
@@ -683,8 +704,8 @@ func (s *Store) HeadCommit(repo, branch string) string {
 const refTempPrefix = ".ref-tmp-"
 
 // setHead moves a branch ref, creating the refs dir and default marker on
-// the first commit.
-func (s *Store) SetHead(repo, branch, id string) error {
+// the first commit. Callers hold s.mu.
+func (s *Store) setHeadLocked(repo, branch, id string) error {
 	refs := filepath.Join(s.RepoDir(repo), "refs")
 	if err := os.MkdirAll(refs, 0o755); err != nil {
 		return err
@@ -725,6 +746,49 @@ func (s *Store) SetHead(repo, branch, id string) error {
 		}
 	}
 	return nil
+}
+
+// SetHead moves a branch ref under the store's write lock. It is the
+// low-level ref primitive; branch-creating API paths use RetargetBranch so
+// the target commit is loaded, validated as finished, and made the head
+// atomically with respect to commit finalization and open-commit writes.
+func (s *Store) SetHead(repo, branch, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.setHeadLocked(repo, branch, id)
+}
+
+// RetargetBranch atomically validates a finished commit in repo and points
+// branch at it. Loading the commit, checking its repo and finished state,
+// and moving the ref all happen under the same store write lock that
+// finalization uses to save a finished record and advance its own branch
+// head, so a retarget racing a commit finish is linearizable and an open
+// commit can never become a branch head. On refusal the ref is untouched;
+// an unfinished target returns *UnfinishedCommitError (wrapping
+// ErrCommitNotFinished).
+func (s *Store) RetargetBranch(repo, branch, head string) (*CommitRec, error) {
+	if !ValidName(repo) {
+		return nil, fmt.Errorf("invalid repo name %q", repo)
+	}
+	if !validBranchName(branch) {
+		return nil, fmt.Errorf("invalid branch name %q", branch)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, err := s.LoadCommitByID(head)
+	if err != nil {
+		return nil, notFound("commit %q not found", head)
+	}
+	if rec.Repo != repo {
+		return nil, fmt.Errorf("commit %s is not in repo %q", head, repo)
+	}
+	if !rec.Started || !rec.Finished {
+		return nil, &UnfinishedCommitError{Repo: repo, Branch: branch, CommitID: head}
+	}
+	if err := s.setHeadLocked(repo, branch, head); err != nil {
+		return nil, err
+	}
+	return rec, nil
 }
 
 // validBranchName rejects names that would escape the refs dir or embed a
@@ -1417,7 +1481,7 @@ func (s *Store) FinishCommitWithProvenance(commitID, description string, empty b
 			return client.Commit{}, err
 		}
 	}
-	if err := s.SetHead(rec.Repo, rec.Branch, rec.ID); err != nil {
+	if err := s.setHeadLocked(rec.Repo, rec.Branch, rec.ID); err != nil {
 		return client.Commit{}, err
 	}
 	if s.finishFault != nil {
