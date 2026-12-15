@@ -38,10 +38,11 @@ func outputBranch(pl pipelineRec) string {
 // runJob coordinates one job: enumerate the input sides' datums, take
 // their cartesian product, run the datums with a bounded worker pool, merge
 // their outputs into the single output commit, and record the per-datum
-// outcomes in the pipeline's dedup table. heads is the input pairing — one
-// commit per side, empty where a side has no head (a lone cross side whose
-// partner has no head yet still gets a job; its cross contributes no
-// datums).
+// outcomes in the pipeline's dedup table. Dispatch materializes the job's
+// frozen per-input bindings (one commit per input leaf, empty where a side
+// had no head at job creation); queued jobs never expand to later branch
+// heads. A lone cross side whose partner was empty still gets a job; its
+// cross contributes no datums.
 // Datum dedup: a datum whose content hash is unchanged from a previous
 // successful run is skipped rather than re-executed — the job still
 // produces its output commit but does not re-run the transform for
@@ -75,7 +76,7 @@ func outputBranch(pl pipelineRec) string {
 // job stays observable while running even though it is destined to be
 // killed.
 // Cross resolution: when a cross member is a union of two branches of one
-// repository, the union's branches are resolved and keyed by branch
+// repository, the union's branches are bound and keyed by branch
 // (unionBranchKey) so they stay distinct in the views, and the union
 // member contributes its own merged datums even though it has no single
 // head commit; the cross's other legs resolve to the current head of their
@@ -250,102 +251,60 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		d.markPipelineRunning(pl.Pipeline.Name)
 	}
 
-	// Resolve each side's input revision and enumerate its datums; the
-	// job's datum set depends on the input kind: a cross takes the
+	// Resolve the job's frozen input bindings and enumerate their datums;
+	// the job's datum set depends on the input kind: a cross takes the
 	// cartesian product, a join pairs files by their join key, a group
-	// collects files by their group key. A side without a head contributes
-	// no datums, so the product is empty.
+	// collects files by their group key. A side whose binding is
+	// explicitly empty contributes no datums, so the product is empty.
+	//
+	// The bindings are the sole authority for what this job consumes:
+	// queued-time head expansion is gone, and no current branch head is
+	// ever read here. A missing/unresolvable binding fails the job
+	// explicitly; a missing binding entry is an unsatisfied execution
+	// request. Nested cross/join/group/union leaves are all bound at job
+	// creation, with their view keys preserved.
 	views := map[string]map[string]store.ViewEntry{}
 	sideLists := make([][]datumSide, len(sides))
 	in := pl.Pipeline.Input
-	// Resolve every consumed repo's head into the views: union branches
-	// nested anywhere — including inside a cross — contribute their own
-	// branches' heads, keyed by branch so two branches of one repo stay
-	// distinct. Sides already covered by the pairing heads are
-	// left to the loop below — a manual run pins the job to specific
-	// commits, and the current head must not leak into the recorded
-	// input set. The full resolved input set is recorded on the
-	// job so the flush can find it.
-	seenInput := map[string]bool{}
-	covered := map[string]bool{} // repo/branch covered by the pairing heads
-	for _, h := range heads {
-		if h.ID != "" {
-			seenInput[h.ID] = true
-			covered[h.Repo+"/"+h.Branch] = true
-		}
+	bindings, err := d.requestBindings(rec)
+	if err != nil {
+		fail("execution request: " + err.Error())
+		return
 	}
-	resolvedHead := map[string]client.Commit{} // side key → head picked up while queued
-	var resolve func(s client.Input, key string)
-	resolve = func(s client.Input, key string) {
-		if key == "" {
-			key = s.Name
-			if key == "" {
-				key = s.Repo
-			}
+	viewCache := map[string]map[string]store.ViewEntry{}
+	for _, b := range bindings {
+		if b.Commit == "" {
+			continue // explicitly unsatisfied/empty side at job creation
 		}
-		switch {
-		case s.Repo != "":
-			if covered[s.Repo+"/"+inputBranch(s)] {
+		view, ok := viewCache[b.Commit]
+		if !ok {
+			v, err := d.store.ResolveViewByID(b.Commit)
+			if err != nil {
+				fail("materialize input: " + err.Error())
 				return
 			}
-			if h := d.finishedHead(s.Repo, inputBranch(s)); h.ID != "" && !seenInput[h.ID] {
-				if v, err := d.store.ResolveViewByID(h.ID); err == nil {
-					views[key] = v
-					seenInput[h.ID] = true
-					rec.InputCommits = append(rec.InputCommits, h.ID)
-					// a side whose spawn-time pairing was empty can pick
-					// up the head that finished while the job was queued:
-					// the record grows to the full pairing, and the datum
-					// loop below must enumerate it too — otherwise the
-					// record claims a pairing the job never executed and
-					// the trigger dedup suppresses the real job
-					resolvedHead[key] = h
-				}
-			}
-		case len(s.Union) > 0:
-			for _, b := range s.Union {
-				resolve(b, unionBranchKey(b))
-			}
-		case len(s.Cross) > 0:
-			for i := range s.Cross {
-				resolve(s.Cross[i], "")
-			}
+			view = v
+			viewCache[b.Commit] = view
+		}
+		views[b.Key] = view
+	}
+	// Derive the top-level per-side heads from the same frozen bindings
+	// (not from the caller's heads argument), so job env and log datum
+	// attribution also reflect the immutable request.
+	bindingByPath := make(map[string]inputBinding, len(bindings))
+	for _, b := range bindings {
+		bindingByPath[fmt.Sprint(b.Path)] = b
+	}
+	topHeads := make([]client.Commit, len(sides))
+	for i := range sides {
+		var p []int
+		if in != nil && (len(in.Cross) > 0 || len(in.Join) > 0 || len(in.Group) > 0 || len(in.Union) > 0) {
+			p = []int{i}
+		}
+		if b, ok := bindingByPath[fmt.Sprint(p)]; ok && b.Commit != "" {
+			topHeads[i] = client.Commit{ID: b.Commit, Repo: b.Repo, Branch: b.Branch}
 		}
 	}
-	resolve(*in, "")
-	d.saveJob(rec)
-	// A late head picked up while queued must not duplicate a pairing a
-	// sibling job already covers: the lone side job and the pairing job
-	// race — whichever runs first claims the pairing, the other settles as
-	// the lone job with no output: the lone C job for E1 must not produce
-	// a second wave-1 output after the B1×E1 pairing job spawned; when no
-	// sibling exists the lone job grows into the pairing itself and the
-	// trigger's dedup suppresses the duplicate. The check
-	// runs under the trigger mutex, so it cannot interleave with the
-	// trigger's own dedup+save.
-	if len(resolvedHead) > 0 {
-		rt := d.runtime()
-		rt.triggerMu.Lock()
-		dup := d.hasJobWithExactInputs(rec.Pipeline, rec.InputCommits, rec.ID)
-		rt.triggerMu.Unlock()
-		if dup {
-			late := map[string]bool{}
-			for key, h := range resolvedHead {
-				late[h.ID] = true
-				delete(views, key)
-			}
-			var keep []string
-			for _, id := range rec.InputCommits {
-				if !late[id] {
-					keep = append(keep, id)
-				}
-			}
-			rec.InputCommits = keep
-			resolvedHead = map[string]client.Commit{}
-			d.saveJob(rec)
-		}
-	}
-	d.saveJob(rec)
 	for i, s := range sides {
 		if len(s.Union) > 0 {
 			// a union member of a cross contributes its own merged datums
@@ -357,18 +316,13 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 			sideLists[i] = us
 			continue
 		}
-		head := client.Commit{}
-		if i < len(heads) && heads[i].ID != "" {
-			head = heads[i]
-		} else if h, ok := resolvedHead[sideKey(s)]; ok {
-			head = h // the side's head finished while the job was queued
-		}
+		head := topHeads[i]
 		if head.ID == "" {
 			continue
 		}
-		view, err := d.store.ResolveViewByID(head.ID)
-		if err != nil {
-			fail("materialize input: " + err.Error())
+		view, ok := viewCache[head.ID]
+		if !ok {
+			fail("materialize input: binding commit " + head.ID + " was not resolved")
 			return
 		}
 		views[s.Name] = view
@@ -403,13 +357,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 	// the datum set for log filters is the first side's full input files;
 	// cross jobs filter by their sides' files.
 	var logDatums []datumRef
-	for i := range sides {
-		head := client.Commit{}
-		if i < len(heads) && heads[i].ID != "" {
-			head = heads[i]
-		} else if h, ok := resolvedHead[sideKey(sides[i])]; ok {
-			head = h
-		}
+	for _, head := range topHeads {
 		if head.ID == "" {
 			continue
 		}
@@ -483,7 +431,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 	jx := &jobExec{d: d, pl: pl, id: id, outDir: outDir, views: views,
 		viewDirs: map[string]string{}, dedup: dedup, rj: rj, host: placedHost, gpus: placedGpus,
 		transformHash: transformHash(pl.Pipeline.Transform)}
-	jx.env = d.jobEnv(pl, id, outCommit.ID, sides, heads)
+	jx.env = d.jobEnv(pl, id, outCommit.ID, sides, topHeads)
 	// apply the pipeline's execution-environment customization: the
 	// document's env vars join the job environment and
 	// its volumes become mounts at /sandman/volumes/<name> — an
