@@ -1,0 +1,15 @@
+# Example regression thresholds for scripts/benchmarks.sh --thresholds.
+# Format: BenchmarkName.metric=MAX_VALUE (observed > max fails).
+# Values are illustrative smoke-mode ceilings with headroom over the recorded
+# 2026-12-15 baseline; tune on the release/CI runner.
+BenchmarkColdDaemonStartup.op_ms=400
+BenchmarkPublicationRecovery.op_ms=1000
+BenchmarkRepositoryStartup.op_ms=200
+BenchmarkTriggerRecovery/unresolved_10.op_ms=20
+BenchmarkTriggerRecovery/unresolved_100.op_ms=200
+BenchmarkBackupWithCAS.op_ms=200
+BenchmarkRetentionSweep.op_ms=600
+BenchmarkConcurrentPublication.small_write_after_large_end=0
+BenchmarkConcurrentPublication.correct_commits=32
+BenchmarkConcurrentPublication.correct_deliveries=32
+BenchmarkConcurrentPublication.correct_jobs=32
