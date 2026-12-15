@@ -574,9 +574,11 @@ func TestTransactionRollbackLeavesNoSideEffects(t *testing.T) {
 		t.Fatalf("seed pipeline: %v", err)
 	}
 	// durable dedup state the update's input change will drop
-	d.saveDedup("existing", map[string]datumState{
+	if err := d.saveDedup("existing", map[string]datumState{
 		"datum-1": {Hash: "h1", Outcome: "success"},
-	})
+	}); err != nil {
+		t.Fatalf("seed dedup: %v", err)
+	}
 	dedupBefore, err := os.ReadFile(d.dedupPath("existing"))
 	if err != nil {
 		t.Fatalf("read seeded dedup: %v", err)

@@ -62,7 +62,9 @@ func TestDeriveGitRepoSideEnvName(t *testing.T) {
 	if err := validateInputSides(p.Input, p.Name); err != nil {
 		t.Fatalf("validation rejected the hyphenated git side: %v", err)
 	}
-	d.deriveGitRepos(&p)
+	if err := d.deriveGitRepos(&p); err != nil {
+		t.Fatalf("derive git repos: %v", err)
+	}
 
 	side := p.Input.Cross[0]
 	if side.Repo != "vendor-specs" {

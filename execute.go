@@ -748,6 +748,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 				if err := d.persistJob(rec, "egress failure"); err != nil {
 					// persistJob logged and recorded the pipeline failure;
 					// downstream notification observes the pipeline state.
+					log.Printf("job %s: egress terminal persistence: %v", rec.ID, err)
 				}
 				d.saveDedupBestEffort(pl.Pipeline.Name, dedup, "egress failure")
 				return
@@ -758,6 +759,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		if err := d.persistJob(rec, "terminal success"); err != nil {
 			// persistJob logged and recorded the pipeline failure; the
 			// downstream trigger sees the pipeline is no longer running.
+			log.Printf("job %s: terminal success persistence: %v", rec.ID, err)
 		}
 		d.saveDedupBestEffort(pl.Pipeline.Name, dedup, "success")
 	}
@@ -791,6 +793,7 @@ func (d *daemon) publishTerminal(pl pipelineRec, rec *jobRec, outCommit client.C
 		rec.Finished = now()
 		if err := d.persistJob(rec, "terminal publish failure"); err != nil {
 			// persistJob logged and recorded the pipeline failure.
+			log.Printf("job %s: terminal publish failure persistence: %v", rec.ID, err)
 		}
 	}
 	return fin

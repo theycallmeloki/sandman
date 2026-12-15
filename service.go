@@ -147,6 +147,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 		rec.Finished = now()
 		if serr := d.persistJob(rec, "failure after persistence error"); serr != nil {
 			// persistJob already logged and recorded the pipeline failure.
+			log.Printf("job %s: service failure-state persistence: %v", rec.ID, serr)
 		}
 		return
 	}
@@ -388,6 +389,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 			rec.Finished = now()
 			if err := d.persistJob(rec, "terminal process exit"); err != nil {
 				// persistJob logged and recorded the pipeline failure.
+				log.Printf("job %s: service terminal persistence: %v", rec.ID, err)
 			}
 			return
 		}

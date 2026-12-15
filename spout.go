@@ -128,6 +128,7 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 		rec.Finished = now()
 		if serr := d.persistJob(rec, "failure after persistence error"); serr != nil {
 			// persistJob already logged and recorded the pipeline failure.
+			log.Printf("job %s: spout failure-state persistence: %v", rec.ID, serr)
 		}
 		return
 	}
@@ -214,6 +215,7 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 		if err := d.persistJob(rec, "terminal state"); err != nil {
 			// persistJob logged and recorded the pipeline failure; the
 			// container is removed by the caller regardless.
+			log.Printf("job %s: spout terminal persistence: %v", rec.ID, err)
 		}
 	}
 	// commitCycle snapshots and commits any data-bearing change; final

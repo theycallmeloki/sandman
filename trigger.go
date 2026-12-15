@@ -485,18 +485,6 @@ func (d *daemon) removeTriggerDelivery(rec triggerDelivery) error {
 	return err
 }
 
-func (d *daemon) readTriggerDelivery(path string) (triggerDelivery, bool) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return triggerDelivery{}, false
-	}
-	var rec triggerDelivery
-	if err := json.Unmarshal(b, &rec); err != nil || rec.ID == "" || rec.Threshold <= 0 || rec.Pipeline == "" {
-		return triggerDelivery{}, false
-	}
-	return rec, true
-}
-
 func (d *daemon) readTriggerDeliveryChecked(path string) (triggerDelivery, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -552,16 +540,6 @@ func (d *daemon) loadTriggerDeliveriesChecked(pipeline string, pos int) ([]trigg
 		return out[i].ID < out[j].ID
 	})
 	return out, nil
-}
-
-// loadTriggerDeliveries lists a trigger's outstanding deliveries, oldest
-// ordinal first, reconstructing their input key from the record.
-func (d *daemon) loadTriggerDeliveries(pipeline string, pos int) []triggerDelivery {
-	out, err := d.loadTriggerDeliveriesChecked(pipeline, pos)
-	if err != nil {
-		return nil
-	}
-	return out
 }
 
 // allTriggerDeliveries lists every outstanding delivery under the state

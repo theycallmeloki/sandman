@@ -41,9 +41,13 @@ func TestNestedSidesDeriveUnderGroup(t *testing.T) {
 
 	// the create/update path runs all three derivations on the spec
 	// (pipeline.go: applyCreate/applyUpdate)
-	d.deriveCronRepos(&p)
+	if err := d.deriveCronRepos(&p); err != nil {
+		t.Fatalf("derive cron repos: %v", err)
+	}
 	d.deriveTriggerBranches(&p)
-	d.deriveGitRepos(&p)
+	if err := d.deriveGitRepos(&p); err != nil {
+		t.Fatalf("derive git repos: %v", err)
+	}
 
 	if p.Input == nil || len(p.Input.Group) != 3 {
 		t.Fatalf("group members = %v, want 3", p.Input)

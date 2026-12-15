@@ -10,6 +10,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -765,6 +766,7 @@ func (d *daemon) spawnJob(rec *pipelineRec, heads []client.Commit, propagated, i
 			if err := d.persistJob(jr, "context preflight failure"); err != nil {
 				// persistJob logged and recorded the pipeline failure; the
 				// refused job is not dispatched.
+				log.Printf("job %s: context preflight failure persistence: %v", jr.ID, err)
 			}
 			return id
 		}
@@ -778,6 +780,7 @@ func (d *daemon) spawnJob(rec *pipelineRec, heads []client.Commit, propagated, i
 			if err := d.persistPipeline(rec, "standby activation"); err != nil {
 				// persistPipeline logged the failed write; the job still
 				// proceeds with the in-memory running state.
+				log.Printf("pipeline %s: standby activation persistence: %v", rec.Pipeline.Name, err)
 			}
 		}
 		rt.standbyMu.Unlock()
@@ -831,6 +834,7 @@ func (d *daemon) standbySettle(name string) {
 		if err := d.persistPipeline(rec, "standby settle"); err != nil {
 			// persistPipeline logged the failed write; the in-memory state
 			// still parks and the next load observes the durable record.
+			log.Printf("pipeline %s: standby settle persistence: %v", rec.Pipeline.Name, err)
 		}
 	}
 }
@@ -937,6 +941,7 @@ func (d *daemon) standbyIdle(rec *pipelineRec) {
 		rec.State = stateStandby
 		if err := d.persistPipeline(rec, "standby idle"); err != nil {
 			// persistPipeline logged the failed write; no job is running.
+			log.Printf("pipeline %s: standby idle persistence: %v", rec.Pipeline.Name, err)
 		}
 	}
 }

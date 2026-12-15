@@ -640,11 +640,13 @@ func (d *daemon) markStaleJobsFailed() {
 			if err := d.persistJob(&rec, "restart failure"); err != nil {
 				// persistJob logged the failure and recorded it on the
 				// pipeline when possible; continue recovering other jobs.
+				log.Printf("job %s: restart failure persistence: %v", rec.ID, err)
 			}
 			if p, err := d.loadPipeline(j.Pipeline); err == nil && p.Pipeline.Standby && p.State == stateRunning {
 				p.State = stateStandby
 				if err := d.persistPipeline(p, "standby after restart"); err != nil {
 					// logged by persistPipeline; remaining recovery continues.
+					log.Printf("pipeline %s: standby after restart persistence: %v", p.Pipeline.Name, err)
 				}
 			}
 		}
@@ -1500,6 +1502,7 @@ func (d *daemon) markPipelineFailed(name, reason string) {
 		rec.Reason = reason
 		if err := d.persistPipeline(rec, "failure state"); err != nil {
 			// persistPipeline logged the failed write.
+			log.Printf("pipeline %s: failure state persistence: %v", rec.Pipeline.Name, err)
 		}
 	}
 }
@@ -1517,6 +1520,7 @@ func (d *daemon) markPipelineCrashed(name, reason string) {
 		rec.Reason = reason
 		if err := d.persistPipeline(rec, "crashed state"); err != nil {
 			// persistPipeline logged the failed write.
+			log.Printf("pipeline %s: crashed state persistence: %v", rec.Pipeline.Name, err)
 		}
 	}
 }
@@ -1532,6 +1536,7 @@ func (d *daemon) markPipelineRunning(name string) {
 		rec.Reason = ""
 		if err := d.persistPipeline(rec, "running state"); err != nil {
 			// persistPipeline logged the failed write.
+			log.Printf("pipeline %s: running state persistence: %v", rec.Pipeline.Name, err)
 		}
 	}
 }
@@ -2322,6 +2327,7 @@ func (d *daemon) settlePanicJob(id string) {
 	if err := d.persistJob(&rec, "panic failure"); err != nil {
 		// persistJob logged the failure and recorded it on the pipeline when
 		// possible; still attempt to close the output commit below.
+		log.Printf("job %s: panic failure persistence: %v", rec.ID, err)
 	}
 	if rec.OutputCommit == "" {
 		return
