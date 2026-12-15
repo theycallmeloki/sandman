@@ -96,6 +96,26 @@ type jobRec struct {
 	Recovered int  `json:"recovered,omitempty"`
 	Failed    int  `json:"failed,omitempty"`
 	Skipped   int  `json:"skipped,omitempty"`
+
+	// SpecCommit is the pipeline specification commit for the version this
+	// job ran under (the provenance anchor recorded at job creation).
+	SpecCommit string `json:"specCommit,omitempty"`
+	// Worker/WorkerKind/WorkerLabels identify the execution participant
+	// (the placed host identity, or the control-plane daemon) recorded for
+	// the reproducibility manifest. Names and labels only, no addresses.
+	Worker       string   `json:"worker,omitempty"`
+	WorkerKind   string   `json:"workerKind,omitempty"`
+	WorkerLabels []string `json:"workerLabels,omitempty"`
+	// Manifest is the immutable, redacted reproducibility manifest written
+	// once when the job becomes terminal. Re-saves/retries preserve it.
+	Manifest *client.ReproducibilityManifest `json:"manifest,omitempty"`
+	// Attempts links prior/retried attempts when a job record is retried or
+	// replayed; an ordinary job has one terminal attempt.
+	Attempts []client.ManifestAttempt `json:"attempts,omitempty"`
+	// ArtifactDeclarations are the explicit artifact paths/directories this
+	// job publishes. Terminal jobs capture them into durable artifact
+	// storage independent of job scratch retention.
+	ArtifactDeclarations []client.ArtifactDeclaration `json:"artifactDeclarations,omitempty"`
 }
 
 // inputBindingsVersion is the current durable input-binding schema
@@ -292,6 +312,12 @@ func (d *daemon) saveJob(rec *jobRec) (err error) {
 			d.recordMetadataWriteFailure()
 		}
 	}()
+	// Every terminal job carries an immutable reproducibility manifest,
+	// assigned once and preserved across retries/restarts by subsequent
+	// saves.
+	if terminalJobState(rec.State) && rec.Manifest == nil {
+		rec.Manifest = d.buildJobManifest(rec)
+	}
 	b, err := json.Marshal(rec)
 	if err != nil {
 		return err
@@ -322,6 +348,16 @@ func (d *daemon) saveJob(rec *jobRec) (err error) {
 	// every job-record change can advance a flush (a new job, a datum
 	// state, a terminal transition): wake the blocking waits
 	d.stateChanged.signal()
+	// Terminal jobs with explicit artifact declarations capture them into
+	// durable artifact storage before scratch retention can remove the
+	// source. Capture failure is observable through the artifact endpoint
+	// (which retries); job persistence itself must not fail because a
+	// declared source is absent yet.
+	if terminalJobState(rec.State) && len(rec.ArtifactDeclarations) > 0 {
+		if _, aerr := d.ensureJobArtifacts(rec); aerr != nil {
+			log.Printf("job %s: capture artifacts: %v", rec.ID, aerr)
+		}
+	}
 	return nil
 }
 
@@ -810,7 +846,8 @@ func jobExecutionImage(tr *client.Transform) string {
 func newJobRec(pl pipelineRec, heads []client.Commit, id string) *jobRec {
 	rec := &jobRec{ID: id, Pipeline: pl.Pipeline.Name, State: stateQueued,
 		Started: now(), Image: jobImageRef(pl.Pipeline.Transform),
-		Version: pl.Version, Transform: pl.Pipeline.Transform, Input: pl.Pipeline.Input}
+		Version: pl.Version, SpecCommit: pl.SpecCommit,
+		Transform: pl.Pipeline.Transform, Input: pl.Pipeline.Input}
 	if pl.Pipeline.Input != nil {
 		rec.InputBindings = bindInputs(pl.Pipeline.Input, heads)
 		rec.InputBindingVersion = inputBindingsVersion
@@ -1917,6 +1954,7 @@ func (d *daemon) deleteJob(id string) error {
 	}
 	os.Remove(d.logPath(id))
 	err := os.RemoveAll(d.jobDir(id))
+	d.deleteJobArtifacts(id)
 	// a job deleted while still queued never writes a terminal record (its
 	// settle path refuses to resurrect a removed record), so release its
 	// active key and its output-commit link here: an explicitly deleted
@@ -2206,6 +2244,7 @@ func (d *daemon) deleteCommit(ref string) error {
 			continue
 		}
 		os.RemoveAll(d.jobDir(j.ID))
+		d.deleteJobArtifacts(j.ID)
 		os.Remove(d.logPath(j.ID))
 	}
 	// branch heads that point at a removed commit move to the nearest

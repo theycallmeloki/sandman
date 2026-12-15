@@ -122,6 +122,8 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 	// carries it so queue wait and execution duration are separable.
 	rec.State = stateRunning
 	rec.ExecutionStarted = now()
+	rec.Worker = d.name
+	rec.WorkerKind = "daemon"
 	if err := d.persistJob(rec, "running"); err != nil {
 		rec.State = stateFailure
 		rec.Reason = "persist execution start: " + err.Error()

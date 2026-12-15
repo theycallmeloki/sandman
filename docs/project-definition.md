@@ -1,0 +1,207 @@
+# Declarative project definitions (`sandman.yaml`)
+
+A project definition is a single declarative YAML file (JSON is valid YAML
+and is accepted too) describing the repositories, reusable inputs, container
+images, resource profiles, named secret references, and pipelines of one
+project. Validate one locally with:
+
+```sh
+sandman validate sandman.yaml
+sandman validate sandman.yaml --json
+```
+
+`sandman validate` is completely offline: it never contacts a daemon. A
+valid file exits 0; any diagnostic exits 1 with deterministic, bounded
+output. `--json` emits a stable report regardless of validity:
+
+```json
+{
+  "file": "sandman.yaml",
+  "apiVersion": "sandman/v1",
+  "project": "ml-demo",
+  "valid": false,
+  "summary": {
+    "repos": 2,
+    "inputs": 1,
+    "images": 1,
+    "resources": 1,
+    "secrets": 1,
+    "pipelines": 1
+  },
+  "diagnostics": [
+    {
+      "code": "missing_reference",
+      "path": "pipelines[0].input",
+      "line": 42,
+      "message": "pipeline \"train\" references unknown input \"missing\"; declare it under inputs"
+    }
+  ]
+}
+```
+
+Diagnostic codes include `syntax`, `invalid_type`, `unknown_field`,
+`duplicate_field`, `missing_required`, `duplicate_name`, `missing_reference`,
+`invalid_value`, `invalid_input`, `invalid_resource`, `invalid_secret`,
+`secret_value`, `invalid_env`, `invalid_pipeline`, `invalid_requires`, `io`,
+`file_too_large`, and `truncated`. Diagnostics are capped at 50 entries.
+
+## Top-level shape
+
+```yaml
+apiVersion: sandman/v1   # required, exact version
+kind: Project            # required, exact kind
+name: my-project         # required, safe state-directory name
+description: ...         # optional
+repos: []                # repositories consumed by inputs
+inputs: []               # named, reusable input declarations
+images: []               # named container image references
+resources: []            # named CPU/memory/disk/GPU resource profiles
+secrets: []              # named secret references (names only)
+pipelines: []            # required, at least one pipeline
+```
+
+Validation is strict: any unknown field at any nesting level is an error, a
+duplicate YAML key is an error, and fields must have the declared YAML types
+(strings are not coerced from numbers and vice versa). A complete valid
+example lives at [`docs/examples/sandman.yaml`](examples/sandman.yaml).
+
+## `repos`
+
+```yaml
+repos:
+  - name: raw-data          # required, unique, safe name
+    description: optional
+```
+
+Every repository a file input consumes must be declared here. A pipeline's
+own output repository is created implicitly and is named after the pipeline,
+so pipeline names may not collide with declared repository names.
+
+## `inputs`
+
+Inputs are named declarations referenced by pipelines via `input: <name>`.
+The recursive fields mirror the control-plane pipeline input contract
+(`client.Input` / `pipeline.go`):
+
+```yaml
+inputs:
+  - name: training_files    # required, unique, shell identifier, not "out"
+    repo: raw-data          # required unless cron/git/union; must be declared in repos
+    glob: "/*.csv"          # required for repository inputs
+    branch: master          # optional, defaults to master
+```
+
+Supported input forms and fields:
+
+- repository input: `name`, `repo`, `glob`, optional `branch`, `lazy`
+- cross/join/group: `name`, plus a list of inline members under `cross`,
+  `join`, or `group`; `joinOn`/`groupBy` capture selectors where supported;
+  `outer` for join members
+- union: `name` plus inline members under `union` (a union requires a name)
+- cron: `name`, `cron` (`@every <duration>`), optional `overwrite`
+- git: `name` (optional), `git: {url, branch}` — `url` must be a plain
+  `https://…/…git` clone URL with no port or userinfo
+- size trigger: `trigger: {sizeBytes: <positive integer>, branch}`
+
+The same structural validation as pipeline creation is applied (for example
+combining a union with another input kind, duplicate namespaces in a cross,
+reserved names, self-referencing a pipeline's own output, invalid capture
+selectors, or size triggers inside unions all fail).
+
+## `images`
+
+```yaml
+images:
+  - name: trainer           # required, unique, safe name
+    image: python:3.12-slim # required, non-empty container image reference
+```
+
+Pipeline `image` fields reference declared image names; the container image
+reference is resolved when the project is turned into pipeline specs.
+
+## `resources`
+
+Resource profiles declare execution-environment requests and hard limits.
+At least one request or limit field is required.
+
+```yaml
+resources:
+  - name: gpu-train         # required, unique, safe name
+    requests:
+      cpu: 2                # positive finite number of cores (fractional allowed)
+      memory: 4G            # positive size string: optional unit b/k/m/g/t
+      disk: 10G             # positive size string
+      gpu: 1                # non-negative integer device count
+    limits:
+      cpu: 4
+      memory: 8G
+```
+
+Malformed quantities (non-numeric or string-valued GPU counts, non-positive
+or non-finite CPU, zero/negative/unparseable sizes, negative GPU counts, or
+a request exceeding its limit) fail validation with an actionable message.
+`gpu` is only valid under `requests`; `disk` and `gpu` are not limit fields.
+
+## `secrets`
+
+```yaml
+secrets:
+  - name: registry-token    # required, unique, safe name
+    description: optional
+```
+
+Secret declarations are **references only**. A project file must never carry
+a secret value: value-like fields (`value`, `values`, `data`, `password`,
+`token`, `plaintext`, `content`, `raw`, `literal`, `secretValue`,
+`credentials`), an inline `secrets: {name: value}` mapping, or an unknown
+field on a secret declaration or pipeline binding is rejected with a
+`secret_value`/`unknown_field` diagnostic explaining that values belong in
+the control plane's secret store. Create secret values out of band.
+
+## `pipelines`
+
+```yaml
+pipelines:
+  - name: train             # required, unique, safe name
+    description: optional
+    image: trainer          # required, must name an entry in images
+    input: training_files   # required unless spout; must name an entry in inputs
+    resources: gpu-train    # optional, must name an entry in resources
+    cmd: ["sh", "-c", "python train.py"]
+    env:
+      LOG_LEVEL: info
+    secrets:
+      - name: registry-token # required, must name an entry in secrets
+        key: token           # required when envVar is set
+        envVar: REGISTRY_TOKEN # valid shell identifier, not OUT/JOB_ID/OUTPUT_COMMIT
+        mountPath: /sandman/secrets # must live under /sandman/
+```
+
+Pipeline fields cover the transform and pipeline spec:
+
+- transform: `image`, `cmd`, `stdin`, `errCmd`, `errStdin`, `env`, `user`,
+  `workdir`, `acceptReturnCode`, `datumTries`, `datumTimeout`, `jobTimeout`,
+  `podSpec` (JSON string), `podPatch` (JSON array string), `secrets`
+- pipeline: `name`, `description`, `input`, `resources`, `parallelism`
+  (`constant` or `coefficient`, never both), `chunkSpec` (`number` or
+  `sizeBytes`), `maxQueueSize`, `autoscaling`, `standby`, `outputBranch`,
+  `reprocess`, `enableStats`, `placement`
+- execution modes: `spout` (`overwrite`, `marker`), `service`
+  (`internalPort`, `externalPort`, `annotations`), `egress` (`url`, only
+  `file://<dir>`), `requires` (`pack` as `repo@branch`, optional safe
+  relative `path`, `subject`)
+
+Validation mirrors the control plane's rules: a spout has no input and a
+marker without glob metacharacters; a service has positive ports, is not
+standby and not a spout, and runs with parallelism 1; service/spout cannot
+declare `requires`; durations must parse as positive Go durations; environment
+variable names must be valid shell identifiers and not system-reserved;
+secret bindings must name a declared secret, set a mount path or env var, and
+follow the `/sandman/` mount and reserved-env rules.
+
+## Turning a project into pipeline specs
+
+The Go API in `sandman/internal/project` exposes the schema types, `Parse`,
+`ValidateBytes`, `ValidateFile`, and `(*Project).ClientPipelines()`, which
+resolves all declared references into concrete `client.Pipeline` values for
+plan/apply consumers.

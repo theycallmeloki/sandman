@@ -141,6 +141,8 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 	// carries it so queue wait and execution duration are separable.
 	rec.State = stateRunning
 	rec.ExecutionStarted = now()
+	rec.Worker = d.name
+	rec.WorkerKind = "daemon"
 	if err := d.persistJob(rec, "running"); err != nil {
 		rec.State = stateFailure
 		rec.Reason = "persist execution start: " + err.Error()
@@ -171,10 +173,14 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 	// waits for a live host like any placed job (the pipeline
 	// surfaces the outage as crashed until a host registers)
 	remote := ""
+	var remoteHost string
+	var remoteLabels []string
 	if pl.Pipeline.Placement != "" {
 		for {
 			if h, _, ok := d.hosts.pickAndReserve(pl.Pipeline.Placement, 0); ok {
 				remote = h.Addr
+				remoteHost = h.Name
+				remoteLabels = append([]string(nil), h.Labels...)
 				break
 			}
 			d.markPipelineCrashed(pl.Pipeline.Name,
@@ -190,6 +196,11 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 				return
 			case <-time.After(500 * time.Millisecond):
 			}
+		}
+		if remoteHost != "" {
+			rec.Worker = remoteHost
+			rec.WorkerKind = "worker"
+			rec.WorkerLabels = remoteLabels
 		}
 		d.markPipelineRunning(pl.Pipeline.Name)
 	}

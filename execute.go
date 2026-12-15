@@ -240,6 +240,11 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		}
 		wantGPU = workers * gpuPerDatum
 	}
+	// Record the execution participant for the reproducibility manifest:
+	// the control-plane daemon by default, overridden by the placed host
+	// once placement resolves. Names/labels only, never addresses/paths.
+	rec.Worker = d.name
+	rec.WorkerKind = "daemon"
 	var placedHost *execHost
 	var placedGpus []int
 	if pl.Pipeline.Placement != "" || wantGPU > 0 {
@@ -274,6 +279,9 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		// the job's devices are its own for its lifetime: release them
 		// on every exit from runJob (success, failure, kill, propagated)
 		defer d.hosts.release(placedHost.Name, placedGpus)
+		rec.Worker = placedHost.Name
+		rec.WorkerKind = "worker"
+		rec.WorkerLabels = append([]string(nil), placedHost.Labels...)
 		d.markPipelineRunning(pl.Pipeline.Name)
 	}
 

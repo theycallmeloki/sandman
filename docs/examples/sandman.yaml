@@ -1,0 +1,53 @@
+apiVersion: sandman/v1
+kind: Project
+name: ml-demo
+description: Reproducible training pipeline with a GPU resource profile.
+
+repos:
+  - name: raw-data
+    description: Input datasets committed by upstream producers.
+  - name: run-logs
+    description: Optional scratch repository.
+
+images:
+  - name: trainer
+    image: python:3.12-slim
+
+inputs:
+  - name: training_files
+    repo: raw-data
+    glob: "/*.csv"
+    branch: master
+
+resources:
+  - name: gpu-train
+    requests:
+      cpu: 2
+      memory: 4G
+      disk: 10G
+      gpu: 1
+    limits:
+      cpu: 4
+      memory: 8G
+
+# Declarations carry names only. Never put a secret value in this file;
+# create the value out of band (for example `sandman secret create`).
+secrets:
+  - name: registry-token
+    description: Registry credentials stored in the control plane secret store.
+
+pipelines:
+  - name: train
+    description: Train the model on the training_files input.
+    image: trainer
+    cmd: ["sh", "-c", "python train.py"]
+    input: training_files
+    resources: gpu-train
+    outputBranch: master
+    env:
+      LOG_LEVEL: info
+    secrets:
+      - name: registry-token
+        key: token
+        envVar: REGISTRY_TOKEN
+        mountPath: /sandman/secrets

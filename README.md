@@ -599,6 +599,8 @@ sandman get 'in@master:data/*.csv' -o out/     #   a glob of files
 sandman get in@master -o snap/                 #   the whole repo
 sandman ls [in@master[:path]]                  # repos, or files in a repo
 sandman cat in@master:data.csv                 # files to stdout
+sandman watch ./data in@master:data            # mirror a local dir as immutable commits (docs/watch.md)
+sandman validate sandman.yaml                  # validate a declarative project file (docs/project-definition.md)
 sandman ps [pipeline]                          # jobs (job list -s filters state)
 sandman status                                 # daemon, hosts, pipelines, jobs
 sandman dag                                    # repos/pipelines graph; --json or --format dot
@@ -1116,6 +1118,29 @@ until the job is terminal. Datums live under
 `GET /api/v1/jobs/{id}/datums` (list, inspect, restart; see
 [Datums and parallelism](#datums-and-parallelism)).
 
+Every terminal job also has an immutable reproducibility manifest
+(`GET /api/v1/jobs/{id}/manifest` and
+`GET /api/v1/commits/{output-commit}/manifest`, client
+`GetJobManifest`/`GetCommitManifest`): the redacted record of input
+bindings (repo, branch, commit), pipeline version, image reference and
+resolved digest, worker/runtime identity, output commit, attempts, and
+timestamps. Environment variables and secret bindings appear by name only;
+values are never recorded. The manifest is part of the durable job record,
+so retries and restarts preserve it.
+
+Jobs can explicitly declare output artifacts with
+`POST /api/v1/jobs/{id}/artifacts` (`{"paths":["report.csv","dir"],
+"source":"out"}`, or `{"directory":"dir"}`; `source` defaults to `out`
+and may be `artifacts` for the job's scratch artifact directory). Relative
+ paths are validated; traversal and escaping symlinks are rejected. Once
+captured, `GET /api/v1/jobs/{id}/artifacts` returns the durable manifest
+(relative path, size, SHA-256 digest, content type, producer) and
+`GET /api/v1/jobs/{id}/artifacts/{path…}` fetches the content. Artifacts
+are stored under `<state>/artifacts/` (included in backups), independent
+of job scratch retention, so they remain fetchable after `in`/`out`/scratch
+pruning; deleting a job removes its artifacts. Responses never expose
+host paths.
+
 Flushing is a client-side wait: poll jobs until every job for a revision,
 including downstream stages, is terminal (the `client.Flush` helper does
 exactly that, confirming the graph has stopped growing, and terminating
@@ -1249,8 +1274,8 @@ Data-plane CLI verbs default to the local daemon
   authoritative. The daemon keeps `in`/`out` for `-job-retention` (default
   `168h`; `0` disables) and the inode-heavy `view`/`datum`/`tmp` for
   `-job-view-retention` (default `6h`; `0` disables), sweeping hourly and
-  at startup. `job.json`, logs, output commits, tags, and provenance
-  survive every sweep. Run one on demand with `sandman job prune
+  at startup. `job.json`, logs, output commits, tags, provenance, and captured job
+  artifacts (`<state>/artifacts/`) survive every sweep. Run one on demand with `sandman job prune
   [--older-than 168h] [--dry-run]` (`POST /api/v1/jobs/prune`). This
   matters when the state filesystem fills its *inodes* while block space
   remains, a common long-lived-fabric failure. A reboot does not help.
@@ -1495,9 +1520,12 @@ it reachable off-host.
   (`<state>/jobs/<id>/`); pipeline jobs publish to output repos
   instead, which a fetch verb is not built for yet (use the API or the
   `client` library)
-- Inputs are file-scoped (repo + glob): there is no watch of an on-disk
-  directory, so data must be committed to a repo (cron inputs and size
-  triggers cover scheduled and volume-based ingestion)
+- Inputs are file-scoped (repo + glob); the daemon itself does not watch
+  host directories. `sandman watch <dir> <repo@branch:path>` bridges a local
+  source directory into immutable repository revisions (debounced batches,
+  ignore/delete rules, incomplete-file detection, and periodic
+  reconciliation; see [docs/watch.md](docs/watch.md)); cron inputs and
+  size triggers cover scheduled and volume-based ingestion
 
 ---
 
@@ -1518,8 +1546,9 @@ curl -X POST localhost:4242/api/v1/repos/in/commits -d '{}'   # → commit id
 The CLI mirrors the same surface (`sandman repo`, `commit`, `branch`,
 `get`, `put`, `patch`, `file`, `check`, `pipeline`, `job`, `datum`,
 `flush`, `secret`, `tag`, `logs`, `transaction`, `backup`, `reset`,
-`doctor`, `explain`), so every operation in this document has a shell verb, and
-`sandman version` prints both the binary and daemon versions.
+`doctor`, `explain`, `validate`, `watch`), so every operation in this
+document has a shell verb, and `sandman version` prints both the binary and
+daemon versions.
 
 ## Development
 

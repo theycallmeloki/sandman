@@ -38,6 +38,7 @@ var authoritativePersistenceCalls = map[string]bool{
 	// Daemon durable records and journals.
 	"saveJob":              true,
 	"persistJob":           true,
+	"saveArtifactManifest": true,
 	"savePipeline":         true,
 	"persistPipeline":      true,
 	"saveDedup":            true,

@@ -1,0 +1,286 @@
+package main
+
+// Immutable per-job reproducibility manifests (sandman-q9y.3.1). Every
+// terminal job record carries a redacted manifest that answers what ran,
+// which input revisions and image digest were consumed, which pipeline
+// version was active, which worker executed it, and what it produced.
+//
+// The manifest is embedded in the durable job record (job.json) so it is
+// preserved by restart/replay and included in backups automatically. Once
+// set it is never recomputed: retries and re-saves keep the original
+// manifest byte-for-byte, while attempts are linked inside the manifest.
+// Secrets and environment values are never recorded — only variable names
+// and secret binding names.
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+
+	"sandman/client"
+)
+
+// terminalJobState reports whether a job state is terminal (a manifest is
+// assigned to every terminal job).
+func terminalJobState(state string) bool {
+	switch state {
+	case stateSuccess, stateFailure, stateKilled, stateSkipped:
+		return true
+	}
+	return false
+}
+
+// buildJobManifest derives the redacted manifest for a job record. It is
+// tolerant of incomplete records (legacy/minimal records may have no
+// transform, input, or bindings) and never includes secret or environment
+// values.
+func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
+	m := &client.ReproducibilityManifest{
+		SchemaVersion:       client.ManifestSchemaVersion,
+		JobID:               rec.ID,
+		Pipeline:            rec.Pipeline,
+		PipelineVersion:     rec.Version,
+		PipelineVersionRef:  rec.SpecCommit,
+		State:               rec.State,
+		Reason:              rec.Reason,
+		InputBindingVersion: rec.InputBindingVersion,
+		Inputs:              []client.ManifestInput{},
+		InputCommits:        append([]string(nil), rec.InputCommits...),
+		OutputCommit:        rec.OutputCommit,
+		Image:               rec.Image,
+		Timestamps: client.ManifestTimestamps{
+			Queued:           rec.Started,
+			ExecutionStarted: rec.ExecutionStarted,
+			Finished:         rec.Finished,
+		},
+		CreatedAt: rec.Finished,
+	}
+	if m.CreatedAt == "" {
+		m.CreatedAt = rec.Started
+	}
+	if rec.ImageDigest != nil {
+		digest := *rec.ImageDigest
+		m.ImageDigest = &digest
+	}
+
+	// Explicit per-input bindings. Versioned records already carry them;
+	// legacy records are reconstructed through the documented compatibility
+	// path when the store is available, falling back to declared leaves.
+	bindings := rec.InputBindings
+	if len(bindings) == 0 && rec.Input != nil && d != nil && d.store != nil {
+		if bs, err := d.requestBindings(rec); err == nil {
+			bindings = bs
+		}
+	}
+	if len(bindings) == 0 && rec.Input != nil {
+		for _, l := range inputLeaves(rec.Input) {
+			m.Inputs = append(m.Inputs, client.ManifestInput{
+				Path: append([]int{}, l.Path...), Key: l.Key, Name: l.Name,
+				Repo: l.Input.Repo, Branch: inputBranch(l.Input),
+			})
+		}
+	}
+	for _, b := range bindings {
+		m.Inputs = append(m.Inputs, client.ManifestInput{
+			Path:   append([]int{}, b.Path...),
+			Key:    b.Key,
+			Name:   b.Name,
+			Repo:   b.Repo,
+			Branch: b.Branch,
+			Commit: b.Commit,
+		})
+	}
+	if len(m.Inputs) == 0 {
+		m.Inputs = []client.ManifestInput{}
+	}
+
+	// Worker identity: the execution host identity when placed, otherwise
+	// the control-plane daemon identity. Names/labels only, never addresses.
+	m.Worker = client.ManifestWorker{
+		Identity: rec.Worker,
+		Kind:     rec.WorkerKind,
+		Labels:   append([]string(nil), rec.WorkerLabels...),
+	}
+	if m.Worker.Identity == "" && d != nil {
+		m.Worker.Identity = d.name
+	}
+	if m.Worker.Kind == "" && m.Worker.Identity != "" {
+		m.Worker.Kind = "daemon"
+	}
+	sort.Strings(m.Worker.Labels)
+
+	m.Runtime = client.ManifestRuntime{
+		DaemonVersion: Version,
+		GoVersion:     runtime.Version(),
+		OS:            runtime.GOOS,
+		Arch:          runtime.GOARCH,
+	}
+
+	// Transform metadata: environment values are deliberately omitted
+	// (names only), and secret bindings are recorded by name only.
+	if tr := rec.Transform; tr != nil {
+		m.Transform = client.ManifestTransform{
+			Hash:             transformHash(tr),
+			Image:            tr.Image,
+			Cmd:              append([]string(nil), tr.Cmd...),
+			Workdir:          tr.Workdir,
+			User:             tr.User,
+			AcceptReturnCode: tr.AcceptReturnCode,
+			DatumTries:       tr.DatumTries,
+			DatumTimeout:     tr.DatumTimeout,
+			JobTimeout:       tr.JobTimeout,
+		}
+		envSet := map[string]bool{}
+		for k := range tr.Env {
+			envSet[k] = true
+		}
+		for k := range reservedEnv {
+			envSet[k] = true
+		}
+		m.Transform.EnvNames = sortedKeys(envSet)
+		secretSet := map[string]bool{}
+		secretEnvSet := map[string]bool{}
+		for _, s := range tr.Secrets {
+			if s.Name != "" {
+				secretSet[s.Name] = true
+			}
+			if s.EnvVar != "" {
+				secretEnvSet[s.EnvVar] = true
+			}
+		}
+		m.Transform.SecretNames = sortedKeys(secretSet)
+		m.Transform.SecretEnvNames = sortedKeys(secretEnvSet)
+	}
+
+	m.Datums = client.ManifestDatumSummary{
+		Count:     len(rec.DatumIDs),
+		Processed: rec.Processed,
+		Recovered: rec.Recovered,
+		Failed:    rec.Failed,
+		Skipped:   rec.Skipped,
+	}
+	if m.Datums.Count == 0 {
+		m.Datums.Count = rec.Processed + rec.Recovered + rec.Failed + rec.Skipped
+	}
+	if d != nil && d.state != "" && rec.Pipeline != "" && len(rec.DatumIDs) > 0 {
+		dedup := d.loadDedup(rec.Pipeline)
+		for _, id := range rec.DatumIDs {
+			st, ok := dedup[id]
+			if !ok || st.Tries <= 0 {
+				continue
+			}
+			if st.Tries > 1 {
+				m.Datums.Retried++
+			}
+			if st.Tries > m.Datums.MaxTries {
+				m.Datums.MaxTries = st.Tries
+			}
+		}
+	}
+	if m.Datums.MaxTries < 1 && m.Datums.Count > 0 {
+		m.Datums.MaxTries = 1
+	}
+
+	// Attempts: a job record may carry linked attempts (retries/replays);
+	// otherwise the terminal attempt is linked as attempt 1.
+	if len(rec.Attempts) > 0 {
+		m.Attempts = append([]client.ManifestAttempt(nil), rec.Attempts...)
+	} else {
+		m.Attempts = []client.ManifestAttempt{{
+			Number:        1,
+			JobID:         rec.ID,
+			Started:       firstNonEmpty(rec.ExecutionStarted, rec.Started),
+			Finished:      rec.Finished,
+			State:         rec.State,
+			Reason:        rec.Reason,
+			RetriedDatums: m.Datums.Retried,
+		}}
+	}
+	for i := range m.Attempts {
+		if m.Attempts[i].Number == 0 {
+			m.Attempts[i].Number = i + 1
+		}
+		if m.Attempts[i].JobID == "" {
+			m.Attempts[i].JobID = rec.ID
+		}
+	}
+	m.ID = manifestDigest(m)
+	return m
+}
+
+// manifestDigest computes the content-addressed identity of a manifest
+// (excluding the ID field itself).
+func manifestDigest(m *client.ReproducibilityManifest) string {
+	cp := *m
+	cp.ID = ""
+	b, err := json.Marshal(&cp)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// resolveJobRec resolves a job reference — a job ID or the output commit
+// it produced — to the durable job record. Job IDs are validated before
+// being used as a directory name; output commits are matched by scanning
+// durable records, never a branch head.
+func (d *daemon) resolveJobRec(ref string) (*jobRec, error) {
+	if ref == "" {
+		return nil, notFound("job not found: specify a Job or an OutputCommit")
+	}
+	if storeValidJobID(ref) {
+		if rec, err := d.loadJobRec(ref); err == nil {
+			return rec, nil
+		}
+	}
+	entries, err := os.ReadDir(filepath.Join(d.state, "jobs"))
+	if err != nil {
+		return nil, notFound("job %q not found: specify a Job or an OutputCommit", ref)
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if !storeValidJobID(name) {
+			continue
+		}
+		rec, err := d.loadJobRec(name)
+		if err != nil {
+			continue
+		}
+		if rec.ID == ref || (rec.OutputCommit != "" && rec.OutputCommit == ref) {
+			return rec, nil
+		}
+	}
+	return nil, notFound("job %q not found: specify a Job or an OutputCommit", ref)
+}
+
+// storeValidJobID matches the store's safe-name rule for a job directory
+// component: non-empty, not dot/dotdot, no leading dot, no path separators.
+func storeValidJobID(name string) bool {
+	if name == "" || name == "." || name == ".." {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		switch name[i] {
+		case '/', '\\':
+			return false
+		}
+	}
+	return name[0] != '.'
+}

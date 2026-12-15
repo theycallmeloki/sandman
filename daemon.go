@@ -98,6 +98,9 @@ type daemon struct {
 	jobRetention     time.Duration
 	jobViewRetention time.Duration
 	retentionMu      sync.Mutex
+	// artifactMu serializes durable job artifact manifest/blob updates
+	// (declaration, terminal capture, lazy capture on retrieval).
+	artifactMu sync.Mutex
 	// stateChanged broadcasts control-plane state transitions (job
 	// records, commit finishes, pipeline states) to the server-side
 	// blocking waits.

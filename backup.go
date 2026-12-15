@@ -28,7 +28,7 @@ const (
 var backupStateRoots = []string{
 	"repos", "tags", "jobs", "pipelines", "dedup", "logs", "spout",
 	"triggers", "transactions", "deliveries", "journal", "audit", "recovery",
-	"health",
+	"health", "artifacts",
 }
 
 var backupExcludedRoots = []string{"secrets", "jobs/*/secrets"}
@@ -38,7 +38,7 @@ var backupExcludedRoots = []string{"secrets", "jobs/*/secrets"}
 // same per-file hash collector as repos/tags.
 var backupDaemonDirs = []string{
 	"pipelines", "dedup", "logs", "spout", "triggers", "transactions",
-	"deliveries", "journal", "audit", "recovery", "health",
+	"deliveries", "journal", "audit", "recovery", "health", "artifacts",
 }
 
 // Compatibility aliases: the shared archive types live in internal/backup
