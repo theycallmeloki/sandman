@@ -48,6 +48,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"sandman/client"
 	"sandman/internal/publication"
@@ -65,6 +66,14 @@ const (
 	deliveryDelivering = publication.StateDelivering
 	deliveryDelivered  = publication.StateDelivered
 	deliverySuppressed = publication.StateSuppressed
+)
+
+// Per-subscriber delivery ledger states, spelled for this package.
+const (
+	subscriberPending   = publication.SubscriberStatePending
+	subscriberDelivered = publication.SubscriberStateDelivered
+	subscriberFailed    = publication.SubscriberStateFailed
+	subscriberSkipped   = publication.SubscriberStateSkipped
 )
 
 // commitDelivery is the durable downstream event for one finished revision.
@@ -87,6 +96,10 @@ const (
 	// publicationAfterDelivery stops after a delivery's downstream jobs
 	// were spawned but before its durable record is marked delivered.
 	publicationAfterDelivery = "after-delivery-jobs"
+	// publicationBeforeSubscriberJob fails one subscriber's job persistence
+	// (the step is suffixed ":<pipeline>") to exercise the per-subscriber
+	// ledger deterministically.
+	publicationBeforeSubscriberJob = "before-subscriber-job"
 )
 
 // commitPublication is one revision's publication. The zero Open starts a
@@ -439,12 +452,13 @@ func (d *daemon) consumeCommitDelivery(rec commitDelivery, cm client.Commit) {
 		return
 	}
 	var already map[string]bool
-	if rec.State == deliveryDelivering {
+	if rec.State == deliveryDelivering || len(rec.Subscribers) > 0 {
 		already = d.deliveryJobPipelines(rec.Key)
 	}
 	rec = rec.Begin(now())
 	if err := d.saveCommitDelivery(rec); err != nil {
 		log.Printf("commit %s: mark delivery in progress: %v", rec.CommitID, err)
+		return
 	}
 	if cm.ID == "" {
 		cm.ID = rec.CommitID
@@ -452,7 +466,17 @@ func (d *daemon) consumeCommitDelivery(rec commitDelivery, cm client.Commit) {
 	if rec.Branch != "" {
 		cm.Branch = rec.Branch
 	}
-	d.notifyCommitBody(rec.Key, cm, already)
+	if err := d.notifyCommitBody(&rec, cm, already); err != nil {
+		// Leave the durable record in its retryable delivering state so a
+		// later consumption (startup reconciliation) retries only the
+		// unresolved/failed subscribers.
+		log.Printf("commit %s: deliver downstream: %v", rec.CommitID, err)
+		return
+	}
+	if !rec.SubscribersResolved() {
+		log.Printf("commit %s: delivery has unresolved subscribers", rec.CommitID)
+		return
+	}
 	if f := d.runtime().publicationFault; f != nil {
 		if ferr := f(publicationAfterDelivery, cm); ferr != nil {
 			// crash after the downstream jobs were created: the durable
@@ -475,6 +499,18 @@ func (d *daemon) consumeCommitDelivery(rec commitDelivery, cm client.Commit) {
 // delivery is retried (crash mid-consumption), not on the normal path.
 func (d *daemon) deliveryJobPipelines(key string) map[string]bool {
 	out := map[string]bool{}
+	for name := range d.deliveryJobRecords(key) {
+		out[name] = true
+	}
+	return out
+}
+
+// deliveryJobRecords returns the durable job id for each pipeline already
+// notified by a delivery key. The job records are the crash-safe evidence
+// behind the per-subscriber ledger: a crash after saveJob and before the
+// ledger write still prevents a duplicate job.
+func (d *daemon) deliveryJobRecords(key string) map[string]string {
+	out := map[string]string{}
 	entries, err := os.ReadDir(filepath.Join(d.state, "jobs"))
 	if err != nil {
 		return out
@@ -492,10 +528,23 @@ func (d *daemon) deliveryJobPipelines(key string) map[string]bool {
 			continue
 		}
 		if rec.Delivery == key && rec.Pipeline != "" {
-			out[rec.Pipeline] = true
+			if prev, ok := out[rec.Pipeline]; !ok || rec.ID < prev {
+				out[rec.Pipeline] = rec.ID
+			}
 		}
 	}
 	return out
+}
+
+// subscriberRetryAt returns the durable next-attempt timestamp for a failed
+// subscriber after attempts attempts: exponential backoff capped at a
+// minute. Startup reconciliation still retries immediately on restart.
+func subscriberRetryAt(attempts int) string {
+	delay := time.Second
+	for i := 1; i < attempts && delay < time.Minute; i++ {
+		delay *= 2
+	}
+	return time.Now().UTC().Add(delay).Format(time.RFC3339Nano)
 }
 
 // reconcileCommitDeliveries is the startup hook for the publication journal.

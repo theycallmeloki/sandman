@@ -658,43 +658,118 @@ func (d *daemon) triggerForCommit(cm client.Commit) {
 	d.notifyCommit(cm)
 }
 
-// notifyCommitBody spawns the jobs for one durable delivery. already names
-// the pipelines a prior, interrupted consumption of the same delivery
-// already notified; they are skipped so a retry cannot double-fire. The
-// body is called with no publication lock held.
-func (d *daemon) notifyCommitBody(deliveryKey string, cm client.Commit, already map[string]bool) {
+// notifyCommitBody spawns the jobs for one durable delivery, updating the
+// per-subscriber ledger after each outcome. already names the pipelines a
+// prior, interrupted consumption of the same delivery already notified;
+// they are skipped so a retry cannot double-fire. All subscribers are
+// processed even when one fails: a successful subscriber stays durably
+// delivered while a failed one remains retryable. The body is called with
+// no publication lock held.
+func (d *daemon) notifyCommitBody(delivery *commitDelivery, cm client.Commit, already map[string]bool) error {
 	// size triggers watching the commit's branch accumulate their bytes and
 	// may fire; the trigger commits they create re-enter here
 	d.accumulateTriggers(cm)
+	var errs []error
+	saveDelivery := func() {
+		if err := d.saveCommitDelivery(*delivery); err != nil {
+			errs = append(errs, fmt.Errorf("commit %s: persist subscriber ledger: %w", cm.ID, err))
+		}
+	}
+	// Durable job records are authoritative evidence of a subscriber that
+	// was already notified: recover ledger entries for a legacy delivering
+	// record or a crash between saveJob and the ledger write.
+	if len(already) > 0 {
+		durable := d.deliveryJobRecords(delivery.Key)
+		for name, ok := range already {
+			if !ok {
+				continue
+			}
+			jobID := durable[name]
+			out, _ := delivery.Subscriber(name)
+			if out.State == subscriberDelivered && out.JobID == jobID {
+				continue
+			}
+			delivery.MarkSubscriberDelivered(name, jobID, now())
+			saveDelivery()
+		}
+	}
+	// Candidate subscribers are the current index members plus any
+	// unresolved ledger entries (so a stopped/removed pipeline converges to
+	// an explicit skip and a failed subscriber is retried).
+	names := d.subscribersFor(cm.Repo, cm.Branch)
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		seen[name] = true
+	}
+	for name, out := range delivery.Subscribers {
+		if out.State == subscriberDelivered || out.State == subscriberSkipped {
+			continue
+		}
+		if !seen[name] {
+			names = append(names, name)
+			seen[name] = true
+		}
+	}
+	sort.Strings(names)
+	pendingAdded := false
+	for _, name := range names {
+		if out, ok := delivery.Subscriber(name); ok &&
+			(out.State == subscriberDelivered || out.State == subscriberSkipped) {
+			continue
+		}
+		if delivery.EnsureSubscriber(name) {
+			pendingAdded = true
+		}
+	}
+	if pendingAdded {
+		saveDelivery()
+	}
+	markSkipped := func(name, reason string) {
+		delivery.MarkSubscriberSkipped(name, reason, now())
+		saveDelivery()
+	}
 	// only the commit's subscribers are candidates: the repository/branch
 	// index replaced a full pipeline listing, so dispatch cost tracks the
 	// consumers of this revision, not the size of the pipeline fleet.
-	for _, name := range d.subscribersFor(cm.Repo, cm.Branch) {
+	for _, name := range names {
+		if delivery.SubscriberResolved(name) {
+			continue // already delivered/skipped by an earlier consumption
+		}
+		if already[name] {
+			// The durable job merge above normally records this; keep the
+			// guard so a supplied already map can never double-spawn.
+			delivery.MarkSubscriberDelivered(name, "", now())
+			saveDelivery()
+			continue
+		}
 		// A pipeline whose transaction head job has not been scheduled yet
 		// must not be triggered twice: the transaction coordinator is the
 		// sole scheduler for it.
 		if d.txNoteTrigger(name) {
+			markSkipped(name, "transaction coordinator owns trigger")
 			continue
 		}
 		rec, err := d.loadPipeline(name)
 		if err != nil || rec.Pipeline.Input == nil {
+			markSkipped(name, "pipeline unavailable")
 			continue
 		}
 		if rec.State == stateFailure || rec.State == stateCrashed {
+			markSkipped(name, "pipeline not running")
 			continue
 		}
 		if rec.Stopped {
+			markSkipped(name, "pipeline stopped")
 			continue // stopped pipelines ignore new commits
-		}
-		if already[name] {
-			continue // this delivery already spawned the pipeline's job
 		}
 		if rec.Pipeline.Service != nil {
 			// a service is never triggered per commit: its single
 			// long-lived job refreshes its served input itself
+			markSkipped(name, "service pipeline")
 			continue
 		}
 		if !pipelineConsumes(rec.Pipeline.Input, cm.Repo, cm.Branch) {
+			markSkipped(name, "pipeline does not consume commit")
 			continue
 		}
 		// the pairing at trigger time: the commit that fired the trigger
@@ -713,6 +788,7 @@ func (d *daemon) notifyCommitBody(deliveryKey string, cm client.Commit, already 
 		rt.triggerMu.Lock()
 		if d.hasRunningJobWithInputs(rec.Pipeline.Name, heads) {
 			rt.triggerMu.Unlock()
+			markSkipped(name, "input pairing already has a job")
 			continue
 		}
 		// provenance consistency: two sides that derive from the same
@@ -724,13 +800,33 @@ func (d *daemon) notifyCommitBody(deliveryKey string, cm client.Commit, already 
 		// dependency path).
 		if !d.crossPairingConsistent(heads) {
 			rt.triggerMu.Unlock()
+			markSkipped(name, "input pairing inconsistent")
 			continue
 		}
 		id := newJobID(d.name)
 		jr := newJobRec(*rec, heads, id)
-		jr.Delivery = deliveryKey
-		d.saveJob(jr) // creates the job dir atomically
+		jr.Delivery = delivery.Key
+		var saveErr error
+		if f := d.runtime().publicationFault; f != nil {
+			if ferr := f(publicationBeforeSubscriberJob+":"+name, cm); ferr != nil {
+				saveErr = ferr
+			}
+		}
+		if saveErr == nil {
+			saveErr = d.saveJob(jr) // creates the job dir atomically
+		}
 		rt.triggerMu.Unlock()
+		if saveErr != nil {
+			prev, _ := delivery.Subscriber(name)
+			delivery.MarkSubscriberFailed(name, saveErr.Error(), now(), subscriberRetryAt(prev.Attempts+1))
+			saveDelivery()
+			errs = append(errs, fmt.Errorf("commit %s: save job for pipeline %s: %w", cm.ID, name, saveErr))
+			continue
+		}
+		// The job is durable: record the subscriber delivered immediately
+		// so a later dispatch error cannot make a retry create another job.
+		delivery.MarkSubscriberDelivered(name, id, now())
+		saveDelivery()
 		// the saved record is the request: dispatch materializes exactly
 		// the input set persisted above, never a fresh branch-head read (a
 		// head that advanced between the request's creation and dispatch
@@ -740,7 +836,9 @@ func (d *daemon) notifyCommitBody(deliveryKey string, cm client.Commit, already 
 			jr.State = stateFailure
 			jr.Reason = "execution request: " + err.Error()
 			jr.Finished = now()
-			d.saveJob(jr)
+			if serr := d.saveJob(jr); serr != nil {
+				errs = append(errs, fmt.Errorf("commit %s: save failed job %s for pipeline %s: %w", cm.ID, jr.ID, name, serr))
+			}
 			continue
 		}
 		// a commit produced by a failed job propagates the failure: the
@@ -758,6 +856,13 @@ func (d *daemon) notifyCommitBody(deliveryKey string, cm client.Commit, already 
 	// its served input; an empty flush re-checks its closure): services
 	// and flushes advance on the signal
 	d.stateChanged.signal()
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	if !delivery.SubscribersResolved() {
+		return fmt.Errorf("commit %s: delivery has unresolved subscribers", cm.ID)
+	}
+	return nil
 }
 
 // finishedHead returns the branch's finished head commit, or the zero

@@ -40,19 +40,138 @@ const (
 	StateSuppressed = "suppressed"
 )
 
+// Per-subscriber outcome states inside a delivery record. A subscriber is
+// pending until attempted, delivered once its downstream job is durable,
+// failed when job persistence failed and the subscriber needs a retry, and
+// skipped when this revision explicitly needs no job for that subscriber
+// (stopped/service/transaction-owned pipeline, duplicate pairing, ...).
+const (
+	SubscriberStatePending   = "pending"
+	SubscriberStateDelivered = "delivered"
+	SubscriberStateFailed    = "failed"
+	SubscriberStateSkipped   = "skipped"
+)
+
+// SubscriberOutcome is the durable delivery ledger entry for one consuming
+// pipeline. Pipeline names are stable identities within a delivery; JobID
+// records the durable job evidence when one was created.
+type SubscriberOutcome struct {
+	State         string `json:"state"`
+	Attempts      int    `json:"attempts,omitempty"`
+	JobID         string `json:"jobId,omitempty"`
+	LastError     string `json:"lastError,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+	UpdatedAt     string `json:"updatedAt,omitempty"`
+	NextAttemptAt string `json:"nextAttemptAt,omitempty"`
+}
+
 // Record is the durable downstream event for one finished revision. Key is
 // the delivery identity (repo+branch+commit); it is also recorded on every
 // job the delivery creates, so recovery can tell which pipelines have
-// already been notified.
+// already been notified. Subscribers is the per-pipeline delivery ledger;
+// it is absent in records written before per-subscriber tracking existed
+// and loads as an empty map.
 type Record struct {
-	Key        string `json:"key"`
-	CommitID   string `json:"commitId"`
-	Repo       string `json:"repo"`
-	Branch     string `json:"branch"`
-	Notify     bool   `json:"notify"`
-	State      string `json:"state"`
-	CreatedAt  string `json:"createdAt,omitempty"`
-	FinishedAt string `json:"finishedAt,omitempty"`
+	Key         string                       `json:"key"`
+	CommitID    string                       `json:"commitId"`
+	Repo        string                       `json:"repo"`
+	Branch      string                       `json:"branch"`
+	Notify      bool                         `json:"notify"`
+	State       string                       `json:"state"`
+	CreatedAt   string                       `json:"createdAt,omitempty"`
+	FinishedAt  string                       `json:"finishedAt,omitempty"`
+	Subscribers map[string]SubscriberOutcome `json:"subscribers,omitempty"`
+}
+
+// Subscriber returns the durable outcome for one pipeline.
+func (r Record) Subscriber(name string) (SubscriberOutcome, bool) {
+	out, ok := r.Subscribers[name]
+	return out, ok
+}
+
+// EnsureSubscriber registers a pipeline as pending when it has no ledger
+// entry yet, reporting whether a new entry was added.
+func (r *Record) EnsureSubscriber(name string) bool {
+	if r.Subscribers == nil {
+		r.Subscribers = map[string]SubscriberOutcome{}
+	}
+	if _, ok := r.Subscribers[name]; ok {
+		return false
+	}
+	r.Subscribers[name] = SubscriberOutcome{State: SubscriberStatePending}
+	return true
+}
+
+// SetSubscriber stores one pipeline's outcome.
+func (r *Record) SetSubscriber(name string, out SubscriberOutcome) {
+	if r.Subscribers == nil {
+		r.Subscribers = map[string]SubscriberOutcome{}
+	}
+	r.Subscribers[name] = out
+}
+
+// MarkSubscriberDelivered records durable downstream job evidence for one
+// pipeline. A repeated delivered mark preserves the original attempt count.
+func (r *Record) MarkSubscriberDelivered(name, jobID, at string) {
+	prev := r.Subscribers[name]
+	attempts := prev.Attempts
+	if prev.State != SubscriberStateDelivered {
+		attempts++
+	}
+	r.SetSubscriber(name, SubscriberOutcome{
+		State:     SubscriberStateDelivered,
+		Attempts:  attempts,
+		JobID:     jobID,
+		UpdatedAt: at,
+	})
+}
+
+// MarkSubscriberSkipped records an explicit terminal skip for one pipeline
+// on this delivery.
+func (r *Record) MarkSubscriberSkipped(name, reason, at string) {
+	prev := r.Subscribers[name]
+	r.SetSubscriber(name, SubscriberOutcome{
+		State:     SubscriberStateSkipped,
+		Attempts:  prev.Attempts,
+		Reason:    reason,
+		UpdatedAt: at,
+	})
+}
+
+// MarkSubscriberFailed records a failed attempt and schedules the next
+// retry. Every failure increments attempts and keeps the last error.
+func (r *Record) MarkSubscriberFailed(name, errMsg, at, nextAt string) {
+	prev := r.Subscribers[name]
+	r.SetSubscriber(name, SubscriberOutcome{
+		State:         SubscriberStateFailed,
+		Attempts:      prev.Attempts + 1,
+		JobID:         prev.JobID,
+		LastError:     errMsg,
+		UpdatedAt:     at,
+		NextAttemptAt: nextAt,
+	})
+}
+
+// SubscriberResolved reports whether one pipeline's ledger entry is
+// terminal (delivered or skipped).
+func (r Record) SubscriberResolved(name string) bool {
+	out, ok := r.Subscribers[name]
+	if !ok {
+		return false
+	}
+	return out.State == SubscriberStateDelivered || out.State == SubscriberStateSkipped
+}
+
+// SubscribersResolved reports whether every recorded subscriber is
+// terminal. An empty ledger is resolved: a delivery with no subscribers
+// has no downstream job to wait for.
+func (r Record) SubscribersResolved() bool {
+	for _, out := range r.Subscribers {
+		if out.State != SubscriberStateDelivered && out.State != SubscriberStateSkipped {
+			return false
+		}
+	}
+	return true
 }
 
 // Key is the delivery identity. Branch is part of it: retargeting an

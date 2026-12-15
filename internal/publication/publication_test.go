@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 )
@@ -51,7 +52,7 @@ func TestRecordTransitionsAreIdempotent(t *testing.T) {
 	}
 	for _, state := range []string{StatePending, StateDelivering, StateSuppressed, StateDelivered} {
 		next, changed := rec.Transition(state, "t3")
-		if changed || next != rec {
+		if changed || !reflect.DeepEqual(next, rec) {
 			t.Fatalf("delivered → %s was not a no-op: %+v, %t", state, next, changed)
 		}
 	}
@@ -78,7 +79,7 @@ func TestRecordPromoteBeginComplete(t *testing.T) {
 	}
 
 	delivered := Record{State: StateDelivered, Notify: true, FinishedAt: "t2"}
-	if got := delivered.Promoted(); got != delivered {
+	if got := delivered.Promoted(); !reflect.DeepEqual(got, delivered) {
 		t.Fatalf("Promoted(delivered) changed the record: %+v", got)
 	}
 
@@ -90,7 +91,7 @@ func TestRecordPromoteBeginComplete(t *testing.T) {
 	if kept.CreatedAt != "t0" {
 		t.Fatalf("Begin replaced an existing CreatedAt: %+v", kept)
 	}
-	if got := delivered.Begin("t3"); got != delivered {
+	if got := delivered.Begin("t3"); !reflect.DeepEqual(got, delivered) {
 		t.Fatalf("Begin(delivered) changed the record: %+v", got)
 	}
 
@@ -122,7 +123,7 @@ func TestStoreRoundTripAndFileNaming(t *testing.T) {
 		t.Fatalf("save: %v", err)
 	}
 	got, ok := st.Load(key)
-	if !ok || got != rec {
+	if !ok || !reflect.DeepEqual(got, rec) {
 		t.Fatalf("load = %+v, %t; want %+v", got, ok, rec)
 	}
 
@@ -198,6 +199,127 @@ func TestStoreRoundTripAndFileNaming(t *testing.T) {
 	}
 	if err := st.Remove(key); err != nil {
 		t.Fatalf("removing a missing record must be a no-op: %v", err)
+	}
+}
+
+func TestSubscriberLedgerOutcomes(t *testing.T) {
+	rec := Record{Key: "k", State: StateDelivering}
+	if !rec.SubscribersResolved() {
+		t.Fatal("an empty subscriber ledger should be resolved")
+	}
+	if !rec.EnsureSubscriber("a") {
+		t.Fatal("EnsureSubscriber did not add a new subscriber")
+	}
+	if rec.EnsureSubscriber("a") {
+		t.Fatal("EnsureSubscriber added a duplicate")
+	}
+	if out, ok := rec.Subscriber("a"); !ok || out.State != SubscriberStatePending {
+		t.Fatalf("new subscriber = %+v, %t; want pending", out, ok)
+	}
+	if rec.SubscribersResolved() {
+		t.Fatal("pending subscriber resolved")
+	}
+
+	rec.MarkSubscriberFailed("a", "disk full", "t1", "t2")
+	out, _ := rec.Subscriber("a")
+	if out.State != SubscriberStateFailed || out.Attempts != 1 || out.LastError != "disk full" ||
+		out.UpdatedAt != "t1" || out.NextAttemptAt != "t2" {
+		t.Fatalf("failed outcome = %+v", out)
+	}
+	rec.MarkSubscriberFailed("a", "still full", "t3", "t4")
+	out, _ = rec.Subscriber("a")
+	if out.Attempts != 2 || out.LastError != "still full" || out.NextAttemptAt != "t4" {
+		t.Fatalf("second failed outcome = %+v", out)
+	}
+
+	rec.MarkSubscriberDelivered("a", "job-1", "t5")
+	out, _ = rec.Subscriber("a")
+	if out.State != SubscriberStateDelivered || out.JobID != "job-1" || out.Attempts != 3 ||
+		out.LastError != "" || out.NextAttemptAt != "" {
+		t.Fatalf("delivered outcome = %+v", out)
+	}
+	if !rec.SubscriberResolved("a") || !rec.SubscribersResolved() {
+		t.Fatal("delivered subscriber did not resolve the ledger")
+	}
+	// A repeated delivered mark is idempotent and preserves the attempt count.
+	rec.MarkSubscriberDelivered("a", "job-1", "t6")
+	out, _ = rec.Subscriber("a")
+	if out.Attempts != 3 || out.JobID != "job-1" || out.UpdatedAt != "t6" {
+		t.Fatalf("repeated delivered mark = %+v", out)
+	}
+
+	rec.EnsureSubscriber("b")
+	rec.MarkSubscriberSkipped("b", "service pipeline", "t7")
+	out, _ = rec.Subscriber("b")
+	if out.State != SubscriberStateSkipped || out.Reason != "service pipeline" || out.UpdatedAt != "t7" {
+		t.Fatalf("skipped outcome = %+v", out)
+	}
+	if !rec.SubscriberResolved("b") || !rec.SubscribersResolved() {
+		t.Fatal("skipped subscriber did not resolve the ledger")
+	}
+}
+
+func TestStoreLoadsLegacyRecordAndPersistsSubscribers(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "deliveries")
+	st := NewStore(dir)
+	key := Key("repo", "master", "legacy-commit")
+	// A record written before per-subscriber outcomes existed has no
+	// subscribers field at all.
+	legacy := `{"key":"` + key + `","commitId":"legacy-commit","repo":"repo","branch":"master","notify":true,"state":"delivering","createdAt":"2026-01-02T03:04:05Z"}`
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(st.Path(key), []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec, ok := st.Load(key)
+	if !ok {
+		t.Fatal("legacy delivery record did not load")
+	}
+	if rec.Subscribers != nil {
+		t.Fatalf("legacy record subscribers = %+v, want nil", rec.Subscribers)
+	}
+	if !rec.SubscribersResolved() {
+		t.Fatal("legacy record with no ledger should be resolved")
+	}
+
+	rec.EnsureSubscriber("pipe-a")
+	rec.MarkSubscriberFailed("pipe-a", "job dir unavailable", "t1", "t2")
+	rec.EnsureSubscriber("pipe-b")
+	rec.MarkSubscriberDelivered("pipe-b", "job-b", "t1")
+	if err := st.Save(rec); err != nil {
+		t.Fatalf("save ledged record: %v", err)
+	}
+	got, ok := st.Load(key)
+	if !ok || !reflect.DeepEqual(got, rec) {
+		t.Fatalf("reloaded = %+v, %t; want %+v", got, ok, rec)
+	}
+	b, err := os.ReadFile(st.Path(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := raw["subscribers"]; !ok {
+		t.Fatalf("ledger was not persisted: %s", b)
+	}
+	subs, ok := raw["subscribers"].(map[string]any)
+	if !ok {
+		t.Fatalf("subscribers field = %T, want object", raw["subscribers"])
+	}
+	a, ok := subs["pipe-a"].(map[string]any)
+	if !ok {
+		t.Fatalf("pipe-a outcome = %T, want object", subs["pipe-a"])
+	}
+	for _, field := range []string{"state", "attempts", "lastError", "updatedAt", "nextAttemptAt"} {
+		if _, ok := a[field]; !ok {
+			t.Fatalf("failed outcome lacks %q: %s", field, b)
+		}
+	}
+	if got, _ := a["attempts"].(float64); got != 1 {
+		t.Fatalf("attempts = %v, want 1", a["attempts"])
 	}
 }
 
