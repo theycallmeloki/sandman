@@ -25,7 +25,7 @@ const JOB_COLUMNS = [
 export default {
   name: "Attention",
   components: { EvaAlert, EvaCard, EvaSection, EvaStat, EvaStatus, EvaTable },
-  data: () => ({ pipelines: [], jobs: [], hosts: [], datumJobs: {}, err: "", jobColumns: JOB_COLUMNS }),
+  data: () => ({ pipelines: [], jobs: [], hosts: [], datumJobs: {}, health: null, healthErr: "", err: "", jobColumns: JOB_COLUMNS }),
   mounted() {
     this.load();
     this.tick = setInterval(this.load, 5000);
@@ -34,17 +34,47 @@ export default {
   methods: {
     async load() {
       try {
-        const [p, j, h] = await Promise.all([
+        const healthReq = api("/health")
+          .then((v) => ({ ok: true, v }))
+          .catch((e) => ({ ok: false, e: String(e.message || e) }));
+        const [p, j, h, hr] = await Promise.all([
           api("/pipelines"),
           api("/jobs?history=0"),
           api("/hosts").catch(() => []),
+          healthReq,
         ]);
         this.pipelines = p || [];
         this.jobs = j || [];
         this.hosts = h || [];
+        if (hr.ok) {
+          this.health = hr.v;
+          this.healthErr = "";
+        } else {
+          this.health = null;
+          this.healthErr = hr.e;
+        }
         this.err = "";
         await this.loadFailedDatums();
       } catch (e) { this.err = String(e.message || e); }
+    },
+    ageLabel(seconds) {
+      const s = Number(seconds) || 0;
+      if (s < 60) return s + "s";
+      if (s < 3600) return Math.floor(s / 60) + "m";
+      if (s < 86400) return Math.floor(s / 3600) + "h";
+      return Math.floor(s / 86400) + "d";
+    },
+    formatBytes(n) {
+      const v = Math.max(0, Number(n) || 0);
+      if (v >= 1024 * 1024 * 1024) return (v / (1024 * 1024 * 1024)).toFixed(1) + " GiB";
+      if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(1) + " MiB";
+      if (v >= 1024) return (v / 1024).toFixed(1) + " KiB";
+      return v + " B";
+    },
+    revisionLabel(r) {
+      if (!r) return "none";
+      if (r.kind === "trigger") return "trigger " + (r.deliveryId || r.commitId || "?");
+      return (r.repo || "") + "@" + (r.branch || "") + ":" + (r.commitId || "");
     },
     // failed datums of the newest failing/killed jobs — the listing is
     // failed-first ordered, so page 0 carries them. Datum listings are
@@ -95,13 +125,57 @@ export default {
     staleHosts() {
       return this.hosts.filter(hostStale);
     },
+    oldestUndeliveredHint() {
+      const r = this.health && this.health.oldestUndeliveredRevision;
+      if (!r) return "oldest: none";
+      return "oldest " + this.revisionLabel(r) + " · " + this.ageLabel(r.ageSeconds) + " ago";
+    },
+    lastBackupLabel() {
+      if (!this.health || !this.health.lastSuccessfulBackup) return "none";
+      if (this.health.lastSuccessfulBackupAgeSeconds === null || this.health.lastSuccessfulBackupAgeSeconds === undefined) {
+        return this.health.lastSuccessfulBackup;
+      }
+      return this.ageLabel(this.health.lastSuccessfulBackupAgeSeconds) + " ago";
+    },
+    reclaimableLabel() {
+      const r = this.health && this.health.reclaimableStorage;
+      if (!r) return "unknown";
+      if (!r.known) return "unknown";
+      return this.formatBytes(r.bytes) + " (" + r.objects + " objects)";
+    },
     allClear() {
-      return !this.problemPipelines.length && !this.problemJobs.length &&
+      return !this.err && !this.healthErr && !!this.health &&
+             this.health.status === "healthy" &&
+             !this.problemPipelines.length && !this.problemJobs.length &&
              !this.failedDatumGroups.length && !this.staleHosts.length;
     },
   },
   template: `
     <EvaAlert v-if="err" tone="critical" title="API error">{{ err }}</EvaAlert>
+    <EvaAlert v-if="healthErr" tone="critical" title="Health unavailable">
+      recovery health could not be read: {{ healthErr }} — state is unknown, not clear
+    </EvaAlert>
+    <EvaAlert v-else-if="!health" tone="warning" title="Health unknown">
+      waiting for the daemon health report — state is unknown, not clear
+    </EvaAlert>
+    <EvaSection v-if="health" title="Recovery health">
+      <div class="pulse">
+        <EvaStat label="pending deliveries" :value="health.pendingDeliveries" :hint="oldestUndeliveredHint" :tone="health.pendingDeliveries ? 'alert' : 'mint'" />
+        <EvaStat label="interrupted transactions" :value="health.interruptedTransactions" :tone="health.interruptedTransactions ? 'alert' : 'mint'" />
+        <EvaStat label="orphaned commits" :value="health.orphanedCommits" :tone="health.orphanedCommits ? 'alert' : 'mint'" />
+        <EvaStat label="stale open commits" :value="health.staleOpenCommits" :tone="health.staleOpenCommits ? 'alert' : 'mint'" />
+        <EvaStat label="unavailable workers" :value="health.unavailableWorkers" :tone="health.unavailableWorkers ? 'alert' : 'mint'" />
+        <EvaStat label="failed metadata writes" :value="health.failedMetadataWrites" :tone="health.failedMetadataWrites ? 'alert' : 'mint'" />
+        <EvaStat label="last successful backup" :value="lastBackupLabel" :hint="health.lastSuccessfulBackup || 'never recorded'" />
+        <EvaStat label="reclaimable storage" :value="reclaimableLabel" :hint="health.reclaimableStorage && health.reclaimableStorage.known ? 'GC candidates' : 'unknown'" />
+      </div>
+      <p v-if="health.oldestUndeliveredRevision" class="muted" style="margin:8px 0 0">
+        oldest undelivered: {{ revisionLabel(health.oldestUndeliveredRevision) }} ({{ ageLabel(health.oldestUndeliveredRevision.ageSeconds) }} ago)
+      </p>
+      <p v-if="health.oldestOpenCommit" class="muted" style="margin:4px 0 0">
+        oldest stale open commit: {{ health.oldestOpenCommit.repo }}@{{ health.oldestOpenCommit.branch }}:{{ health.oldestOpenCommit.commitId }} ({{ ageLabel(health.oldestOpenCommit.ageSeconds) }} ago)
+      </p>
+    </EvaSection>
     <EvaAlert v-if="allClear" tone="success" title="All clear">
       <div class="pulse">
         <EvaStat label="pipelines" :value="pipelines.length" tone="mint" />

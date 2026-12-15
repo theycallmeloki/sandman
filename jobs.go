@@ -286,7 +286,12 @@ func (rec *jobRec) job() client.Job {
 	}
 }
 
-func (d *daemon) saveJob(rec *jobRec) error {
+func (d *daemon) saveJob(rec *jobRec) (err error) {
+	defer func() {
+		if err != nil {
+			d.recordMetadataWriteFailure()
+		}
+	}()
 	b, err := json.Marshal(rec)
 	if err != nil {
 		return err
@@ -341,6 +346,7 @@ func (d *daemon) persistJob(rec *jobRec, stage string) error {
 // for observability (the write already happened or failed atomically).
 func (d *daemon) persistPipeline(rec *pipelineRec, stage string) error {
 	if err := d.savePipeline(rec); err != nil {
+		d.recordMetadataWriteFailure()
 		wrapped := fmt.Errorf("pipeline %s: persist %s: %w", rec.Pipeline.Name, stage, err)
 		log.Printf("persistence failure: %v", wrapped)
 		return wrapped
@@ -365,6 +371,7 @@ func (d *daemon) recordPersistenceFailure(pipeline, reason string) {
 	rec.State = stateFailure
 	rec.Reason = reason
 	if err := d.savePipeline(rec); err != nil {
+		d.recordMetadataWriteFailure()
 		log.Printf("persistence failure: pipeline %s: record failed state: %v", pipeline, err)
 	}
 }

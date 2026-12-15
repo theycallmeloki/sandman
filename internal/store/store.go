@@ -239,23 +239,30 @@ func (e *markerError) Unwrap() error { return e.marker }
 
 // ErrStaleHead marks a FinishCommit refusal: the branch head moved since
 // the commit was opened, so closing it would orphan the commit that moved
-// the head. The commit stays open; the caller retargets it with Reparent
-// and retries.
+// the head. The commit stays open; the caller inspects its diff, rebases it
+// onto the current head (when clean), and finishes it again.
 var ErrStaleHead = errors.New("stale branch head")
 
 // StaleHeadError reports a commit whose expected parent is no longer the
 // branch head. Expected is the commit's parent (the head it was opened on,
 // empty for a branch with no head); Actual is the branch head at finish.
+// CommitID identifies the open commit for the recovery commands.
 type StaleHeadError struct {
 	Repo     string
 	Branch   string
 	Expected string
 	Actual   string
+	CommitID string
 }
 
 func (e *StaleHeadError) Error() string {
-	return fmt.Sprintf("stale branch head in repo %q branch %q: expected head %q (the commit's parent), actual head %q — reparent the open commit to the current head and finish it again",
-		e.Repo, e.Branch, e.Expected, e.Actual)
+	id := e.CommitID
+	if id == "" {
+		id = "COMMIT_ID"
+	}
+	return fmt.Sprintf("stale branch head in repo %q branch %q for commit %s: expected head %q, actual head %q — inspect with `sandman commit diff %s --against %s`, rebase with `sandman commit rebase %s --onto %s --expect %s`, then finish with `sandman commit finish %s` (or recover in one step with `sandman commit recover %s --expect %s`)",
+		e.Repo, e.Branch, id, e.Expected, e.Actual,
+		id, e.Branch, id, e.Branch, e.Actual, id, id, e.Actual)
 }
 
 func (e *StaleHeadError) Unwrap() error { return ErrStaleHead }
@@ -1416,15 +1423,24 @@ func (s *Store) FinishCommitWithProvenance(commitID, description string, empty b
 	if rec.Finished {
 		return client.Commit{}, fmt.Errorf("commit %q already finished", commitID)
 	}
+	return s.finishCommitLocked(rec, description, empty, provenance)
+}
+
+// finishCommitLocked closes an open commit and advances its branch head.
+// The caller holds the store write lock and has already loaded/validated rec
+// as open. Recover/rebase may have just moved rec.ParentID onto the current
+// head under that same lock, so the expected-head check is still the single
+// guard that prevents a blind finish from orphaning an intervening commit.
+func (s *Store) finishCommitLocked(rec *CommitRec, description string, empty bool, provenance []string) (client.Commit, error) {
 	// A commit may only close onto the branch head it was opened on. If
 	// the head moved meanwhile (a concurrent finish on the same branch), a
 	// blind finish would advance the ref to a commit that does not include
 	// the intervening one, silently dropping it from the branch view. The
-	// commit stays open: the caller reparents it to the current head
-	// (Reparent) and retries. An empty parent means the branch must have
-	// no head.
+	// commit stays open: the caller inspects its diff, rebases it onto the
+	// current head when clean, and retries. An empty parent means the
+	// branch must have no head.
 	if head := s.HeadCommit(rec.Repo, rec.Branch); head != rec.ParentID {
-		return client.Commit{}, &StaleHeadError{Repo: rec.Repo, Branch: rec.Branch, Expected: rec.ParentID, Actual: head}
+		return client.Commit{}, &StaleHeadError{Repo: rec.Repo, Branch: rec.Branch, Expected: rec.ParentID, Actual: head, CommitID: rec.ID}
 	}
 	if description != "" {
 		rec.Description = description

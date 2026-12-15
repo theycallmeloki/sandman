@@ -1,0 +1,1418 @@
+package main
+
+// Explain: operational diagnostics for one pipeline, job, commit, or worker.
+// Every explainer reads bounded slices of durable state (a capped job-record
+// scan, branch-local parent walks, bounded log tails and file-change lists)
+// and never dumps unbounded logs or full commit/job history. The wire models
+// live in client/explain.go so the CLI and API share one stable shape.
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"sandman/client"
+	"sandman/internal/store"
+)
+
+const (
+	explainMaxJobScan        = 2000
+	explainMaxListedJobs     = 20
+	explainMaxListedFailures = 10
+	explainMaxFileChanges    = 50
+	explainMaxLogLines       = 20
+	explainMaxLogBytes       = 4096
+	explainMaxChainWalk      = 10000
+	explainMaxBranches       = 1000
+	explainMaxProvenance     = 50
+	explainMaxFailedDatums   = 10
+	explainMaxHosts          = 500
+)
+
+var (
+	explainStaleCommitAge   = time.Hour
+	explainStaleDeliveryAge = 10 * time.Minute
+)
+
+// ---- shared bounded readers ----
+
+// scanJobRecsBounded reads at most explainMaxJobScan job records. It lists
+// only the first cap directory entries instead of walking job history.
+func (d *daemon) scanJobRecsBounded() ([]jobRec, bool) {
+	f, err := os.Open(filepath.Join(d.state, "jobs"))
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	names, err := f.Readdirnames(explainMaxJobScan + 1)
+	if err != nil && len(names) == 0 {
+		return nil, false
+	}
+	truncated := len(names) > explainMaxJobScan
+	if truncated {
+		names = names[:explainMaxJobScan]
+	}
+	sort.Strings(names)
+	out := make([]jobRec, 0, len(names))
+	for _, name := range names {
+		b, err := os.ReadFile(filepath.Join(d.state, "jobs", name, "job.json"))
+		if err != nil {
+			continue
+		}
+		var rec jobRec
+		if json.Unmarshal(b, &rec) != nil {
+			continue
+		}
+		out = append(out, rec)
+	}
+	return out, truncated
+}
+
+type hostSnapshot struct {
+	Name     string
+	Addr     string
+	Seen     string
+	Labels   []string
+	Gpus     []GpuInfo
+	Live     bool
+	FreeGPUs int
+}
+
+func (d *daemon) snapshotHosts() []hostSnapshot {
+	if d.hosts == nil {
+		return nil
+	}
+	r := d.hosts
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]hostSnapshot, 0, len(r.hosts))
+	for name, h := range r.hosts {
+		if len(out) >= explainMaxHosts {
+			break
+		}
+		labels := append([]string{}, h.Labels...)
+		gpus := make([]GpuInfo, len(h.Gpus))
+		copy(gpus, h.Gpus)
+		busy := r.busy[name]
+		free := 0
+		for i := range gpus {
+			gpus[i].Busy = busy[gpus[i].Index]
+			if !gpus[i].Busy {
+				free++
+			}
+		}
+		out = append(out, hostSnapshot{
+			Name:     h.Name,
+			Addr:     h.Addr,
+			Seen:     h.Seen,
+			Labels:   labels,
+			Gpus:     gpus,
+			Live:     r.liveLocked(h),
+			FreeGPUs: free,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+func findHostSnapshot(snaps []hostSnapshot, name string) *hostSnapshot {
+	for i := range snaps {
+		if snaps[i].Name == name {
+			return &snaps[i]
+		}
+	}
+	return nil
+}
+
+func parseExplainTime(s string) time.Time {
+	if s == "" {
+		return time.Time{}
+	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t
+	}
+	return time.Time{}
+}
+
+func explainAgeSeconds(ts string, nowT time.Time) float64 {
+	t := parseExplainTime(ts)
+	if t.IsZero() {
+		return 0
+	}
+	age := nowT.Sub(t).Seconds()
+	if age < 0 {
+		return 0
+	}
+	return age
+}
+
+func isTerminalJobState(state string) bool {
+	switch state {
+	case stateSuccess, stateFailure, stateKilled, stateSkipped, stateFailed:
+		return true
+	}
+	return false
+}
+
+func explainQueueAge(rec *jobRec, nowT time.Time) float64 {
+	start := parseExplainTime(rec.Started)
+	if start.IsZero() {
+		return 0
+	}
+	end := nowT
+	if rec.ExecutionStarted != "" {
+		if t := parseExplainTime(rec.ExecutionStarted); !t.IsZero() {
+			end = t
+		}
+	} else if isTerminalJobState(rec.State) && rec.Finished != "" {
+		if t := parseExplainTime(rec.Finished); !t.IsZero() {
+			end = t
+		}
+	}
+	if end.Before(start) {
+		return 0
+	}
+	return end.Sub(start).Seconds()
+}
+
+func explainRunDuration(rec *jobRec, nowT time.Time) float64 {
+	start := parseExplainTime(rec.ExecutionStarted)
+	if start.IsZero() {
+		return 0
+	}
+	end := nowT
+	if rec.Finished != "" {
+		if t := parseExplainTime(rec.Finished); !t.IsZero() {
+			end = t
+		}
+	}
+	if end.Before(start) {
+		return 0
+	}
+	return end.Sub(start).Seconds()
+}
+
+func appendUnique(list []string, values ...string) []string {
+	for _, v := range values {
+		if v == "" {
+			continue
+		}
+		found := false
+		for _, e := range list {
+			if e == v {
+				found = true
+				break
+			}
+		}
+		if !found {
+			list = append(list, v)
+		}
+	}
+	return list
+}
+
+func containsString(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- placement ----
+
+func pipelineExplainPlacement(pl pipelineRec) client.ExplainPlacement {
+	p := client.ExplainPlacement{Label: pl.Pipeline.Placement, Parallelism: 1}
+	if pl.Pipeline.Parallelism != nil && pl.Pipeline.Parallelism.Constant > 0 {
+		p.Parallelism = pl.Pipeline.Parallelism.Constant
+	}
+	if tr := pl.Pipeline.Transform; tr != nil {
+		if tr.ResourceRequests != nil {
+			p.CPURequest = tr.ResourceRequests.CPU
+			p.MemoryRequest = tr.ResourceRequests.Memory
+			p.GPUPerDatum = tr.ResourceRequests.GPU
+		}
+		if tr.ResourceLimits != nil {
+			p.CPULimit = tr.ResourceLimits.CPU
+			p.MemoryLimit = tr.ResourceLimits.Memory
+		}
+	}
+	p.GPURequest = p.Parallelism * p.GPUPerDatum
+	return p
+}
+
+func placementWaitReason(p client.ExplainPlacement) string {
+	switch {
+	case p.GPURequest > 0 && p.Label != "":
+		return fmt.Sprintf("no execution host bearing placement label %q with %d free GPUs", p.Label, p.GPURequest)
+	case p.GPURequest > 0:
+		return fmt.Sprintf("no execution host with %d free GPUs", p.GPURequest)
+	case p.Label != "":
+		return fmt.Sprintf("no execution host bearing placement label %q", p.Label)
+	default:
+		return ""
+	}
+}
+
+func evaluateHostForPlacement(s hostSnapshot, p client.ExplainPlacement) client.ExplainWorkerEval {
+	ev := client.ExplainWorkerEval{
+		Name:           s.Name,
+		State:          "healthy",
+		Labels:         append([]string{}, s.Labels...),
+		AdvertisedGPUs: len(s.Gpus),
+		FreeGPUs:       s.FreeGPUs,
+		Heartbeat:      s.Seen,
+	}
+	if !s.Live {
+		ev.State = "stale"
+	}
+	labelOK := p.Label == "" || containsString(s.Labels, p.Label)
+	totalOK := len(s.Gpus) >= p.GPURequest
+	ev.Eligible = labelOK && totalOK
+	ev.Available = ev.Eligible && s.Live && s.FreeGPUs >= p.GPURequest
+	switch {
+	case !labelOK:
+		ev.Reason = fmt.Sprintf("missing placement label %q", p.Label)
+	case !totalOK:
+		ev.Reason = fmt.Sprintf("requires %d GPUs; worker advertises %d", p.GPURequest, len(s.Gpus))
+	case !s.Live:
+		ev.Reason = "heartbeat stale"
+	case s.FreeGPUs < p.GPURequest:
+		ev.Reason = fmt.Sprintf("requires %d free GPUs; worker has %d of %d free", p.GPURequest, s.FreeGPUs, len(s.Gpus))
+	}
+	return ev
+}
+
+func (d *daemon) placementBlocker(pl pipelineRec, snaps []hostSnapshot) string {
+	placement := pipelineExplainPlacement(pl)
+	if placement.Label == "" && placement.GPURequest == 0 {
+		return ""
+	}
+	for _, s := range snaps {
+		if evaluateHostForPlacement(s, placement).Available {
+			return ""
+		}
+	}
+	return "unavailable worker: " + placementWaitReason(placement)
+}
+
+func workerSchedulabilityReasons(snap *hostSnapshot, found bool, label string, gpuReq int) []string {
+	var reasons []string
+	if !found {
+		reasons = append(reasons, "worker is not registered")
+	} else if !snap.Live {
+		reasons = append(reasons, "worker heartbeat is stale")
+	}
+	if label == "" && gpuReq == 0 {
+		reasons = append(reasons, "job is unconstrained and runs on the control plane, not on a worker")
+		return reasons
+	}
+	if label != "" && !containsString(snap.Labels, label) {
+		reasons = append(reasons, fmt.Sprintf("requires placement label %q; worker labels: %v", label, snap.Labels))
+	}
+	if gpuReq > 0 {
+		total := len(snap.Gpus)
+		if total < gpuReq {
+			reasons = append(reasons, fmt.Sprintf("requires %d GPUs; worker advertises %d", gpuReq, total))
+		} else if snap.FreeGPUs < gpuReq {
+			reasons = append(reasons, fmt.Sprintf("requires %d free GPUs; worker has %d of %d free", gpuReq, snap.FreeGPUs, total))
+		}
+	}
+	return reasons
+}
+
+// ---- job bindings / blockers / attempts / logs ----
+
+func (d *daemon) explainJobBindings(rec *jobRec) ([]client.ExplainInputBinding, []client.ExplainDependency, []string) {
+	bindingsOut := []client.ExplainInputBinding{}
+	depsOut := []client.ExplainDependency{}
+	var blockers []string
+	var bindings []inputBinding
+	if rec.Input != nil {
+		if rec.InputBindingVersion > 0 || len(rec.InputBindings) > 0 {
+			bindings = append(bindings, rec.InputBindings...)
+		} else if bs, err := d.requestBindings(rec); err == nil {
+			bindings = bs
+		} else {
+			blockers = appendUnique(blockers, "input bindings: "+err.Error())
+		}
+	} else if len(rec.InputBindings) > 0 {
+		bindings = append(bindings, rec.InputBindings...)
+	}
+	for _, b := range bindings {
+		ob := client.ExplainInputBinding{
+			Path:   append([]int{}, b.Path...),
+			Key:    b.Key,
+			Name:   b.Name,
+			Repo:   b.Repo,
+			Branch: b.Branch,
+			Commit: b.Commit,
+		}
+		dep := client.ExplainDependency{
+			Key:    b.Key,
+			Repo:   b.Repo,
+			Branch: b.Branch,
+			Commit: b.Commit,
+		}
+		if b.Commit == "" {
+			ob.CommitReason = "missing finished revision at job creation"
+			dep.State = "missing"
+			dep.Blocker = fmt.Sprintf("missing finished revision for input %s (%s@%s)", bindingLabel(b), b.Repo, b.Branch)
+			blockers = appendUnique(blockers, dep.Blocker)
+		} else {
+			cm, err := d.store.LoadCommitByID(b.Commit)
+			switch {
+			case err != nil:
+				ob.CommitReason = err.Error()
+				dep.State = "missing-commit"
+				dep.Blocker = fmt.Sprintf("input commit %s for %s not found", b.Commit, bindingLabel(b))
+				blockers = appendUnique(blockers, dep.Blocker)
+			case !cm.Finished:
+				ob.CommitReason = "commit is not finished"
+				dep.State = "unfinished"
+				dep.Blocker = fmt.Sprintf("input commit %s for %s is not finished", b.Commit, bindingLabel(b))
+				blockers = appendUnique(blockers, dep.Blocker)
+			case b.Repo != "" && cm.Repo != b.Repo:
+				ob.CommitReason = fmt.Sprintf("commit belongs to repo %q, want %q", cm.Repo, b.Repo)
+				dep.State = "wrong-repo"
+				dep.Blocker = fmt.Sprintf("input commit %s for %s belongs to repo %q", b.Commit, bindingLabel(b), cm.Repo)
+				blockers = appendUnique(blockers, dep.Blocker)
+			default:
+				ob.CommitReady = true
+				dep.State = "ready"
+			}
+		}
+		if b.Commit != "" {
+			if prod, ok := d.jobByOutput(b.Commit); ok {
+				dep.ProducerJob = prod.ID
+				if prod.State == stateFailure {
+					msg := "upstream job " + prod.ID + " failed: " + prod.Reason
+					dep.State = "upstream-failed"
+					dep.Blocker = msg
+					blockers = appendUnique(blockers, msg)
+				}
+			}
+		}
+		bindingsOut = append(bindingsOut, ob)
+		depsOut = append(depsOut, dep)
+	}
+	return bindingsOut, depsOut, blockers
+}
+
+func (d *daemon) explainJobBlockers(rec *jobRec, pl *pipelineRec, allJobs []jobRec, snaps []hostSnapshot) ([]client.ExplainInputBinding, []client.ExplainDependency, []string) {
+	bindings, deps, blockers := d.explainJobBindings(rec)
+	if pl != nil {
+		if msg := d.placementBlocker(*pl, snaps); msg != "" {
+			blockers = appendUnique(blockers, msg)
+		}
+		if (rec.State == stateQueued || rec.State == stateRunning) &&
+			(pl.State == stateCrashed || pl.State == stateFailure) && pl.Reason != "" {
+			blockers = appendUnique(blockers, "pipeline "+pl.State+": "+pl.Reason)
+		}
+	}
+	if rec.State == stateQueued {
+		var slot string
+		for _, j := range allJobs {
+			if j.Pipeline != rec.Pipeline || j.ID == rec.ID {
+				continue
+			}
+			if j.State == stateRunning {
+				slot = j.ID
+				break
+			}
+			if j.State == stateQueued && slot == "" && (j.Started < rec.Started || (j.Started == rec.Started && j.ID < rec.ID)) {
+				slot = j.ID
+			}
+		}
+		if slot != "" {
+			blockers = appendUnique(blockers, "waiting for pipeline slot behind job "+slot)
+		}
+	}
+	return bindings, deps, blockers
+}
+
+func (d *daemon) explainJobAttempts(rec *jobRec) client.ExplainAttempts {
+	out := client.ExplainAttempts{FailedDatums: []client.ExplainFailedDatum{}}
+	dedup := d.loadDedup(rec.Pipeline)
+	idSet := map[string]bool{}
+	for _, id := range rec.DatumIDs {
+		idSet[id] = true
+	}
+	for id := range rec.DatumStates {
+		idSet[id] = true
+	}
+	ids := make([]string, 0, len(idSet))
+	for id := range idSet {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	if len(ids) == 0 {
+		out.Succeeded = rec.Processed
+		out.Recovered = rec.Recovered
+		out.Failed = rec.Failed
+		out.Skipped = rec.Skipped
+		out.DatumCount = rec.Processed + rec.Recovered + rec.Failed + rec.Skipped
+		if out.DatumCount > 0 && out.Failed > 0 {
+			out.MaxTries = 1
+		}
+		return out
+	}
+	out.DatumCount = len(ids)
+	for _, id := range ids {
+		st := dedup[id]
+		outcome := rec.DatumStates[id]
+		if outcome == "" {
+			outcome = st.Outcome
+		}
+		tries := st.Tries
+		if tries <= 0 && outcome != "" && outcome != stateSkipped && outcome != stateRunning {
+			tries = 1
+		}
+		if tries > out.MaxTries {
+			out.MaxTries = tries
+		}
+		if tries > 1 {
+			out.Retried++
+		}
+		switch outcome {
+		case stateSuccess:
+			out.Succeeded++
+		case stateRecovered:
+			out.Recovered++
+		case stateFailed, stateFailure:
+			out.Failed++
+			if len(out.FailedDatums) < explainMaxFailedDatums {
+				out.FailedDatums = append(out.FailedDatums, client.ExplainFailedDatum{
+					ID:      id,
+					Outcome: outcome,
+					Tries:   tries,
+					Reason:  st.Reason,
+				})
+			} else {
+				out.FailedDatumsTruncated = true
+			}
+		case stateSkipped:
+			out.Skipped++
+		}
+	}
+	return out
+}
+
+func (d *daemon) explainLogTail(jobID string) client.ExplainLogTail {
+	out := client.ExplainLogTail{
+		Lines:    []string{},
+		MaxLines: explainMaxLogLines,
+		MaxBytes: explainMaxLogBytes,
+	}
+	f, err := os.Open(d.logPath(jobID))
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return out
+	}
+	out.FileBytes = fi.Size()
+	var offset int64
+	if fi.Size() > int64(explainMaxLogBytes) {
+		offset = fi.Size() - int64(explainMaxLogBytes)
+		out.Truncated = true
+	}
+	if offset > 0 {
+		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+			return out
+		}
+	}
+	data, err := io.ReadAll(io.LimitReader(f, int64(explainMaxLogBytes)+1))
+	if err != nil {
+		return out
+	}
+	if len(data) > explainMaxLogBytes {
+		data = data[:explainMaxLogBytes]
+		out.Truncated = true
+	}
+	rawLines := strings.Split(string(data), "\n")
+	if offset > 0 && len(rawLines) > 0 {
+		rawLines = rawLines[1:] // first line may start mid-record
+	}
+	var lines []string
+	for _, raw := range rawLines {
+		raw = strings.TrimSuffix(raw, "\r")
+		if raw == "" {
+			continue
+		}
+		var lr logLineRec
+		if json.Unmarshal([]byte(raw), &lr) != nil {
+			continue
+		}
+		lines = append(lines, lr.Line)
+	}
+	if len(lines) > explainMaxLogLines {
+		lines = lines[len(lines)-explainMaxLogLines:]
+		out.Truncated = true
+	}
+	out.Lines = lines
+	out.LineCount = len(lines)
+	for _, l := range lines {
+		out.ByteCount += len(l)
+	}
+	return out
+}
+
+func (d *daemon) explainJobWorker(rec *jobRec, pl *pipelineRec) (string, []int, bool) {
+	if rec.State == stateQueued {
+		return "", []int{}, false
+	}
+	d.jobsMu.Lock()
+	if rj := d.running[rec.ID]; rj != nil && rj.jx != nil && rj.jx.host != nil {
+		name := rj.jx.host.Name
+		gpus := append([]int{}, rj.jx.gpus...)
+		d.jobsMu.Unlock()
+		return name, gpus, true
+	}
+	d.jobsMu.Unlock()
+	if pl != nil {
+		p := pipelineExplainPlacement(*pl)
+		if p.Label != "" || p.GPURequest > 0 {
+			return "", []int{}, false
+		}
+	}
+	return "control-plane", []int{}, true
+}
+
+// ---- pipeline ----
+
+func (d *daemon) explainPipeline(name string) (client.ExplainPipeline, error) {
+	rec, err := d.loadPipeline(name)
+	if err != nil {
+		if _, statErr := os.Stat(d.pipelinePath(name)); statErr == nil {
+			return client.ExplainPipeline{}, fmt.Errorf("pipeline %q is incomplete", name)
+		}
+		return client.ExplainPipeline{}, notFound("pipeline %q not found", name)
+	}
+	nowT := time.Now().UTC()
+	out := client.ExplainPipeline{
+		Name:             rec.Pipeline.Name,
+		State:            rec.State,
+		Reason:           rec.Reason,
+		Stopped:          rec.Stopped,
+		Version:          rec.Version,
+		VersionRef:       fmt.Sprintf("pipeline:%s@%d", name, rec.Version),
+		SpecCommit:       rec.SpecCommit,
+		Inputs:           []client.ExplainPipelineInput{},
+		Workers:          []client.ExplainWorkerEval{},
+		EligibleWorkers:  []string{},
+		AvailableWorkers: []string{},
+		QueuedJobs:       []client.ExplainQueuedJob{},
+		RunningJobs:      []client.ExplainQueuedJob{},
+		WaitingReasons:   []string{},
+	}
+	out.Placement = pipelineExplainPlacement(*rec)
+	out.Ready = true
+
+	if rec.Pipeline.Input != nil {
+		for _, leaf := range inputLeaves(rec.Pipeline.Input) {
+			repo := leaf.Input.Repo
+			branch := inputBranch(leaf.Input)
+			inp := client.ExplainPipelineInput{
+				Key:    leaf.Key,
+				Name:   leaf.Name,
+				Repo:   repo,
+				Branch: branch,
+				Path:   append([]int{}, leaf.Path...),
+			}
+			if repo == "" {
+				inp.Status = "missing"
+				inp.Detail = "input has no repository"
+			} else {
+				head, err := d.store.HeadCommitRec(repo, branch)
+				if err != nil {
+					inp.Status = "missing"
+					inp.Detail = err.Error()
+				} else {
+					inp.HeadCommit = head.ID
+					cur := head
+					for depth := 0; depth < explainMaxChainWalk && cur.ID != ""; depth++ {
+						if cur.Finished {
+							inp.LatestCommit = cur.ID
+							inp.LatestFinished = true
+							break
+						}
+						if cur.ParentID == "" {
+							break
+						}
+						next, err := d.store.LoadCommitByID(cur.ParentID)
+						if err != nil {
+							break
+						}
+						cur = next.Commit()
+					}
+					if head.Finished {
+						inp.Ready = true
+						inp.Status = "ready"
+					} else {
+						inp.Status = "unfinished"
+						inp.Detail = "watched branch head is not finished"
+					}
+				}
+			}
+			if !inp.Ready {
+				out.Ready = false
+			}
+			out.Inputs = append(out.Inputs, inp)
+		}
+	}
+
+	snaps := d.snapshotHosts()
+	for _, s := range snaps {
+		ev := evaluateHostForPlacement(s, out.Placement)
+		out.Workers = append(out.Workers, ev)
+		if ev.Eligible {
+			out.EligibleWorkers = append(out.EligibleWorkers, ev.Name)
+		}
+		if ev.Available {
+			out.AvailableWorkers = append(out.AvailableWorkers, ev.Name)
+		}
+	}
+
+	jobRecs, scanTrunc := d.scanJobRecsBounded()
+	out.ScanTruncated = scanTrunc
+	var queuedAll []client.ExplainQueuedJob
+	var lastSuccess string
+	for _, jr := range jobRecs {
+		if jr.Pipeline != name {
+			continue
+		}
+		if jr.State == stateSuccess && jr.Finished > lastSuccess {
+			lastSuccess = jr.Finished
+		}
+		if jr.State != stateQueued && jr.State != stateRunning {
+			continue
+		}
+		_, _, blockers := d.explainJobBlockers(&jr, rec, jobRecs, snaps)
+		qj := client.ExplainQueuedJob{
+			ID:              jr.ID,
+			Pipeline:        jr.Pipeline,
+			State:           jr.State,
+			Started:         jr.Started,
+			QueueAgeSeconds: explainQueueAge(&jr, nowT),
+			InputCommits:    append([]string{}, jr.InputCommits...),
+			Blockers:        blockers,
+		}
+		if qj.InputCommits == nil {
+			qj.InputCommits = []string{}
+		}
+		if qj.Blockers == nil {
+			qj.Blockers = []string{}
+		}
+		if jr.State == stateQueued {
+			queuedAll = append(queuedAll, qj)
+		} else {
+			out.RunningJobs = append(out.RunningJobs, qj)
+		}
+	}
+	out.LastSuccessAt = lastSuccess
+	sort.Slice(queuedAll, func(i, j int) bool {
+		if queuedAll[i].Started != queuedAll[j].Started {
+			return queuedAll[i].Started < queuedAll[j].Started
+		}
+		return queuedAll[i].ID < queuedAll[j].ID
+	})
+	sort.Slice(out.RunningJobs, func(i, j int) bool {
+		if out.RunningJobs[i].Started != out.RunningJobs[j].Started {
+			return out.RunningJobs[i].Started < out.RunningJobs[j].Started
+		}
+		return out.RunningJobs[i].ID < out.RunningJobs[j].ID
+	})
+	if len(queuedAll) > 0 {
+		out.OldestQueueAgeSeconds = queuedAll[0].QueueAgeSeconds
+		for _, q := range queuedAll[1:] {
+			if q.QueueAgeSeconds > out.OldestQueueAgeSeconds {
+				out.OldestQueueAgeSeconds = q.QueueAgeSeconds
+			}
+		}
+	}
+	if len(queuedAll) > explainMaxListedJobs {
+		out.QueuedJobs = append([]client.ExplainQueuedJob{}, queuedAll[:explainMaxListedJobs]...)
+		out.ScanTruncated = true
+	} else {
+		out.QueuedJobs = queuedAll
+	}
+	if len(out.RunningJobs) > explainMaxListedJobs {
+		out.RunningJobs = out.RunningJobs[:explainMaxListedJobs]
+		out.ScanTruncated = true
+	}
+
+	var reasons []string
+	if rec.Stopped {
+		reasons = appendUnique(reasons, "pipeline is stopped")
+	}
+	if rec.Reason != "" && (rec.State == stateCrashed || rec.State == stateFailure) {
+		reasons = appendUnique(reasons, rec.Reason)
+	}
+	for _, inp := range out.Inputs {
+		if inp.Ready {
+			continue
+		}
+		switch inp.Status {
+		case "unfinished":
+			reasons = appendUnique(reasons, fmt.Sprintf("missing finished revision for input %s (%s@%s): watched head %s is not finished", inp.Key, inp.Repo, inp.Branch, inp.HeadCommit))
+		default:
+			reasons = appendUnique(reasons, fmt.Sprintf("missing finished revision for input %s (%s@%s): %s", inp.Key, inp.Repo, inp.Branch, inp.Detail))
+		}
+	}
+	if out.Placement.Label != "" || out.Placement.GPURequest > 0 {
+		if len(out.AvailableWorkers) == 0 {
+			reasons = appendUnique(reasons, "unavailable worker: "+placementWaitReason(out.Placement))
+		}
+	}
+	for _, q := range out.QueuedJobs {
+		if len(q.Blockers) > 0 {
+			reasons = appendUnique(reasons, q.Blockers...)
+		} else {
+			reasons = appendUnique(reasons, "job "+q.ID+" is queued waiting for a pipeline execution slot")
+		}
+	}
+	out.WaitingReasons = reasons
+	return out, nil
+}
+
+// ---- job ----
+
+func (d *daemon) explainJob(id string) (client.ExplainJob, error) {
+	if id == "" {
+		return client.ExplainJob{}, fmt.Errorf("must specify a Job or an OutputCommit")
+	}
+	rec, err := d.loadJobRec(id)
+	if err != nil {
+		all, _ := d.scanJobRecsBounded()
+		for i := range all {
+			if all[i].OutputCommit == id {
+				rec, err = d.loadJobRec(all[i].ID)
+				break
+			}
+		}
+	}
+	if err != nil || rec == nil {
+		return client.ExplainJob{}, notFound("job %q not found: specify a Job or an OutputCommit", id)
+	}
+	nowT := time.Now().UTC()
+	var pl *pipelineRec
+	if p, err := d.loadPipeline(rec.Pipeline); err == nil {
+		pl = p
+	}
+	out := client.ExplainJob{
+		ID:                  rec.ID,
+		Pipeline:            rec.Pipeline,
+		PipelineVersion:     rec.Version,
+		PipelineVersionRef:  fmt.Sprintf("pipeline:%s@%d", rec.Pipeline, rec.Version),
+		State:               rec.State,
+		Reason:              rec.Reason,
+		Image:               rec.Image,
+		ImageDigest:         rec.ImageDigest,
+		Started:             rec.Started,
+		ExecutionStarted:    rec.ExecutionStarted,
+		Finished:            rec.Finished,
+		QueueAgeSeconds:     explainQueueAge(rec, nowT),
+		RunDurationSeconds:  explainRunDuration(rec, nowT),
+		InputBindingVersion: rec.InputBindingVersion,
+		InputBindings:       []client.ExplainInputBinding{},
+		InputCommits:        append([]string{}, rec.InputCommits...),
+		OutputCommit:        rec.OutputCommit,
+		StatsCommit:         rec.StatsCommit,
+		Manual:              rec.Manual,
+		Terminal:            isTerminalJobState(rec.State),
+		Blockers:            []string{},
+		Dependencies:        []client.ExplainDependency{},
+		Attempts:            d.explainJobAttempts(rec),
+		Logs:                d.explainLogTail(rec.ID),
+	}
+	if out.InputCommits == nil {
+		out.InputCommits = []string{}
+	}
+	allJobs, _ := d.scanJobRecsBounded()
+	snaps := d.snapshotHosts()
+	bindings, deps, blockers := d.explainJobBlockers(rec, pl, allJobs, snaps)
+	out.InputBindings = bindings
+	out.Dependencies = deps
+	if blockers == nil {
+		blockers = []string{}
+	}
+	out.Blockers = blockers
+	switch rec.State {
+	case stateQueued:
+		if len(blockers) > 0 {
+			out.Outcome = "blocked"
+		} else {
+			out.Outcome = "queued"
+		}
+	case stateRunning:
+		out.Outcome = "running"
+	case stateSuccess:
+		out.Outcome = "succeeded"
+	case stateFailure:
+		out.Outcome = "failed"
+	case stateKilled:
+		out.Outcome = "cancelled"
+	case stateSkipped:
+		out.Outcome = "skipped"
+	default:
+		out.Outcome = rec.State
+	}
+	worker, gpus, known := d.explainJobWorker(rec, pl)
+	out.Worker = worker
+	out.WorkerKnown = known
+	out.GPUs = gpus
+	out.Links = client.ExplainJobLinks{
+		Pipeline:        out.Pipeline,
+		PipelineVersion: out.PipelineVersionRef,
+		InputCommits:    out.InputCommits,
+		OutputCommit:    out.OutputCommit,
+	}
+	if pl != nil {
+		out.Progress = d.jobProgress(rec, nil)
+	}
+	return out, nil
+}
+
+// ---- commit ----
+
+func (d *daemon) commitBranchReachability(repo, id string) ([]string, bool) {
+	branches := []string{}
+	refs, err := d.store.BranchRefs(repo)
+	if err != nil {
+		return branches, false
+	}
+	truncated := false
+	for i, br := range refs {
+		if i >= explainMaxBranches {
+			truncated = true
+			break
+		}
+		cur := br.Head
+		walked := 0
+		for cur != "" && walked < explainMaxChainWalk {
+			if cur == id {
+				branches = append(branches, br.Branch)
+				break
+			}
+			rec, err := d.store.LoadCommit(repo, cur)
+			if err != nil {
+				break
+			}
+			cur = rec.ParentID
+			walked++
+		}
+		if cur != "" && walked >= explainMaxChainWalk {
+			truncated = true
+		}
+	}
+	sort.Strings(branches)
+	return branches, truncated
+}
+
+func (d *daemon) explainCommitChanges(rec *store.CommitRec) client.ExplainCommitChanges {
+	out := client.ExplainCommitChanges{Files: []client.ExplainFileChange{}}
+	curFiles, err := d.store.ListFiles(rec.ID)
+	if err != nil {
+		return out
+	}
+	parentByPath := map[string]client.FileInfo{}
+	if rec.ParentID != "" {
+		if parentFiles, err := d.store.ListFiles(rec.ParentID); err == nil {
+			for _, f := range parentFiles {
+				parentByPath[f.Path] = f
+			}
+		}
+	}
+	curByPath := map[string]client.FileInfo{}
+	pathSet := map[string]bool{}
+	for _, f := range curFiles {
+		curByPath[f.Path] = f
+		pathSet[f.Path] = true
+	}
+	for p := range parentByPath {
+		pathSet[p] = true
+	}
+	paths := make([]string, 0, len(pathSet))
+	for p := range pathSet {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	for _, p := range paths {
+		cur, inCur := curByPath[p]
+		parent, inParent := parentByPath[p]
+		var change string
+		var size uint64
+		switch {
+		case !inParent:
+			change = "added"
+			size = cur.Size
+			out.Added++
+		case !inCur:
+			change = "deleted"
+			size = parent.Size
+			out.Deleted++
+		case cur.Hash != parent.Hash || cur.Size != parent.Size:
+			change = "modified"
+			size = cur.Size
+			out.Modified++
+		default:
+			continue
+		}
+		out.Total++
+		if len(out.Files) < explainMaxFileChanges {
+			out.Files = append(out.Files, client.ExplainFileChange{Path: p, Change: change, Size: size})
+		} else {
+			out.Truncated = true
+		}
+	}
+	return out
+}
+
+func (d *daemon) explainCommitDeliveries(cm client.Commit, branchNames []string, nowT time.Time) ([]client.ExplainDelivery, client.ExplainPublication, []string, bool) {
+	deliveries := []client.ExplainDelivery{}
+	failures := []string{}
+	var staleDelivery []string
+	seenBranch := map[string]bool{}
+	branches := []string{}
+	addBranch := func(b string) {
+		if b == "" || seenBranch[b] {
+			return
+		}
+		seenBranch[b] = true
+		branches = append(branches, b)
+	}
+	addBranch(cm.Branch)
+	for _, b := range branchNames {
+		addBranch(b)
+	}
+	sort.Strings(branches)
+	sawPending, sawStuck, sawDelivered, sawSuppressed := false, false, false, false
+	for i, branch := range branches {
+		if i >= explainMaxBranches {
+			break
+		}
+		key := publicationKey(cm.Repo, branch, cm.ID)
+		rec, ok := d.loadCommitDelivery(key)
+		if !ok {
+			continue
+		}
+		pending := rec.State == deliveryPending || rec.State == deliveryDelivering
+		if pending {
+			sawPending = true
+		}
+		if rec.State == deliveryDelivered {
+			sawDelivered = true
+		}
+		if rec.State == deliverySuppressed {
+			sawSuppressed = true
+		}
+		subs := []client.ExplainSubscriber{}
+		names := make([]string, 0, len(rec.Subscribers))
+		for p := range rec.Subscribers {
+			names = append(names, p)
+		}
+		sort.Strings(names)
+		subFailed := false
+		for _, p := range names {
+			sub := rec.Subscribers[p]
+			subs = append(subs, client.ExplainSubscriber{
+				Pipeline:      p,
+				State:         sub.State,
+				Attempts:      sub.Attempts,
+				JobID:         sub.JobID,
+				LastError:     sub.LastError,
+				Reason:        sub.Reason,
+				UpdatedAt:     sub.UpdatedAt,
+				NextAttemptAt: sub.NextAttemptAt,
+			})
+			if sub.State == subscriberFailed {
+				subFailed = true
+				msg := fmt.Sprintf("delivery on branch %s subscriber %s failed: %s", branch, p, sub.LastError)
+				failures = appendUnique(failures, msg)
+			}
+		}
+		createdAge := explainAgeSeconds(rec.CreatedAt, nowT)
+		stuck := subFailed || (pending && rec.CreatedAt != "" && createdAge > explainStaleDeliveryAge.Seconds())
+		if stuck {
+			sawStuck = true
+		}
+		if pending && rec.CreatedAt != "" && createdAge > explainStaleDeliveryAge.Seconds() {
+			staleDelivery = appendUnique(staleDelivery, fmt.Sprintf("delivery on branch %s is %s for longer than %s", branch, rec.State, explainStaleDeliveryAge))
+		}
+		deliveries = append(deliveries, client.ExplainDelivery{
+			Key:         rec.Key,
+			Branch:      branch,
+			State:       rec.State,
+			Notify:      rec.Notify,
+			CreatedAt:   rec.CreatedAt,
+			FinishedAt:  rec.FinishedAt,
+			Pending:     pending,
+			Stuck:       stuck,
+			Subscribers: subs,
+		})
+	}
+	var status string
+	switch {
+	case len(deliveries) == 0:
+		status = "none"
+	case sawStuck:
+		status = "stuck"
+	case sawPending:
+		status = "pending"
+	case sawDelivered:
+		status = "delivered"
+	case sawSuppressed:
+		status = "suppressed"
+	default:
+		status = deliveries[0].State
+	}
+	pub := client.ExplainPublication{
+		Status:             status,
+		Pending:            sawPending,
+		Stuck:              sawStuck,
+		SubscriberFailures: failures,
+	}
+	if pub.SubscriberFailures == nil {
+		pub.SubscriberFailures = []string{}
+	}
+	return deliveries, pub, staleDelivery, sawPending
+}
+
+func (d *daemon) explainCommit(id string) (client.ExplainCommit, error) {
+	if id == "" {
+		return client.ExplainCommit{}, fmt.Errorf("commit id is required")
+	}
+	rec, err := d.store.LoadCommitByID(id)
+	if err != nil {
+		return client.ExplainCommit{}, notFound("commit %q not found", id)
+	}
+	cm := rec.Commit()
+	nowT := time.Now().UTC()
+	out := client.ExplainCommit{
+		ID:             cm.ID,
+		Repo:           cm.Repo,
+		Branch:         cm.Branch,
+		Branches:       []string{},
+		Parent:         cm.ParentID,
+		Description:    cm.Description,
+		CreatedAt:      cm.CreatedAt,
+		AgeSeconds:     explainAgeSeconds(cm.CreatedAt, nowT),
+		Open:           !cm.Finished,
+		Finished:       cm.Finished,
+		Empty:          cm.Empty,
+		Deliveries:     []client.ExplainDelivery{},
+		DownstreamJobs: []client.ExplainDownstreamJob{},
+		Provenance:     []string{},
+		StaleReasons:   []string{},
+		Warnings:       []string{},
+	}
+	if cm.ParentID == "" {
+		out.ParentExists = true
+	} else if _, err := d.store.LoadCommitByID(cm.ParentID); err == nil {
+		out.ParentExists = true
+	} else {
+		out.Warnings = appendUnique(out.Warnings, "parent commit "+cm.ParentID+" is not present")
+	}
+
+	reachable, reachTrunc := d.commitBranchReachability(cm.Repo, cm.ID)
+	out.Branches = reachable
+	out.Orphaned = cm.Finished && len(reachable) == 0
+	if reachTrunc {
+		out.Warnings = appendUnique(out.Warnings, "branch reachability walk was truncated")
+	}
+
+	out.Changes = d.explainCommitChanges(rec)
+
+	var branchNames []string
+	if refs, err := d.store.BranchRefs(cm.Repo); err == nil {
+		for i, br := range refs {
+			if i >= explainMaxBranches {
+				break
+			}
+			branchNames = append(branchNames, br.Branch)
+		}
+	}
+	deliveries, pub, staleDelivery, _ := d.explainCommitDeliveries(cm, branchNames, nowT)
+	out.Deliveries = deliveries
+	out.Publication = pub
+	for _, dmsg := range staleDelivery {
+		out.StaleReasons = appendUnique(out.StaleReasons, dmsg)
+	}
+	for _, fmsg := range pub.SubscriberFailures {
+		out.Warnings = appendUnique(out.Warnings, fmsg)
+	}
+
+	if out.Open {
+		if out.AgeSeconds > explainStaleCommitAge.Seconds() {
+			out.StaleReasons = appendUnique(out.StaleReasons, fmt.Sprintf("open commit is older than %s", explainStaleCommitAge))
+		}
+		out.Warnings = appendUnique(out.Warnings, "commit is open (unfinished); downstream pipelines are not triggered until it is finished")
+	}
+	if out.Orphaned {
+		out.Warnings = appendUnique(out.Warnings, "finished commit is orphaned: no branch head reaches it")
+	}
+	if cm.Finished && len(deliveries) == 0 {
+		out.Warnings = appendUnique(out.Warnings, "finished commit has no delivery record on any branch (not published, or delivery dropped)")
+	}
+	for _, dl := range deliveries {
+		if dl.Pending {
+			out.Warnings = appendUnique(out.Warnings, fmt.Sprintf("delivery on branch %s is %s (pending)", dl.Branch, dl.State))
+		}
+		if dl.Stuck {
+			out.Warnings = appendUnique(out.Warnings, fmt.Sprintf("delivery on branch %s is stuck", dl.Branch))
+		}
+	}
+	out.Stale = len(out.StaleReasons) > 0
+
+	jobRecs, scanTrunc := d.scanJobRecsBounded()
+	out.ScanTruncated = scanTrunc
+	downstreamCount := 0
+	for _, jr := range jobRecs {
+		if jr.OutputCommit == cm.ID && (out.ProducerJob == "" || jr.ID < out.ProducerJob) {
+			out.ProducerJob = jr.ID
+		}
+		contains := false
+		for _, ic := range jr.InputCommits {
+			if ic == cm.ID {
+				contains = true
+				break
+			}
+		}
+		if !contains {
+			continue
+		}
+		downstreamCount++
+		if len(out.DownstreamJobs) < explainMaxListedJobs {
+			out.DownstreamJobs = append(out.DownstreamJobs, client.ExplainDownstreamJob{
+				ID:           jr.ID,
+				Pipeline:     jr.Pipeline,
+				State:        jr.State,
+				Started:      jr.Started,
+				Finished:     jr.Finished,
+				OutputCommit: jr.OutputCommit,
+				Reason:       jr.Reason,
+			})
+		} else {
+			out.DownstreamJobsTruncated = true
+		}
+	}
+	out.DownstreamJobCount = downstreamCount
+	if scanTrunc {
+		out.DownstreamJobsTruncated = true
+	}
+	sort.Slice(out.DownstreamJobs, func(i, j int) bool {
+		if out.DownstreamJobs[i].Started != out.DownstreamJobs[j].Started {
+			return out.DownstreamJobs[i].Started < out.DownstreamJobs[j].Started
+		}
+		return out.DownstreamJobs[i].ID < out.DownstreamJobs[j].ID
+	})
+
+	out.ProvenanceCount = len(cm.Provenance)
+	if len(cm.Provenance) > explainMaxProvenance {
+		out.Provenance = append(out.Provenance, cm.Provenance[:explainMaxProvenance]...)
+		out.ProvenanceTruncated = true
+	} else {
+		out.Provenance = append(out.Provenance, cm.Provenance...)
+	}
+	return out, nil
+}
+
+// ---- worker ----
+
+func (d *daemon) workerPeerInfo(name string) (version, docker string) {
+	if d.reg == nil {
+		return "", ""
+	}
+	d.reg.mu.Lock()
+	defer d.reg.mu.Unlock()
+	if p := d.reg.peers[name]; p != nil {
+		return p.Version, p.Docker
+	}
+	return "", ""
+}
+
+func (d *daemon) explainWorker(name string) (client.ExplainWorker, error) {
+	nowT := time.Now().UTC()
+	out := client.ExplainWorker{
+		Name:           name,
+		State:          "unavailable",
+		Labels:         []string{},
+		Capacity:       client.ExplainWorkerCapacity{GPUDevices: []client.ExplainGPUDevice{}},
+		RunningJobs:    []client.ExplainWorkerJob{},
+		QueuedJobs:     []client.ExplainWorkerQueuedJob{},
+		RecentFailures: []client.ExplainWorkerFailure{},
+		WaitingReasons: []string{},
+	}
+	snaps := d.snapshotHosts()
+	snap := findHostSnapshot(snaps, name)
+	found := snap != nil
+	if !found {
+		snap = &hostSnapshot{}
+		out.WaitingReasons = appendUnique(out.WaitingReasons, "worker is not registered")
+	}
+	out.Found = found
+	out.Address = snap.Addr
+	out.Heartbeat = snap.Seen
+	out.HeartbeatAgeSeconds = explainAgeSeconds(snap.Seen, nowT)
+	out.Version, out.DockerVersion = d.workerPeerInfo(name)
+	out.Labels = append([]string{}, snap.Labels...)
+	if out.Labels == nil {
+		out.Labels = []string{}
+	}
+	out.Capacity.GPUs = len(snap.Gpus)
+	out.Capacity.FreeGPUs = snap.FreeGPUs
+	for _, g := range snap.Gpus {
+		out.Capacity.GPUMemoryMiB += g.MemoryMiB
+		out.Capacity.GPUDevices = append(out.Capacity.GPUDevices, client.ExplainGPUDevice{
+			Index:     g.Index,
+			Name:      g.Name,
+			MemoryMiB: g.MemoryMiB,
+			Busy:      g.Busy,
+		})
+	}
+	if found {
+		if snap.Live {
+			out.State = "healthy"
+		} else {
+			out.State = "stale"
+			out.WaitingReasons = appendUnique(out.WaitingReasons, "worker heartbeat is stale")
+		}
+	}
+
+	// Running jobs assigned to this host: the live execution context names
+	// the selected host (terminal job records do not persist host identity).
+	type liveRun struct {
+		id       string
+		pipeline string
+		gpus     []int
+	}
+	var live []liveRun
+	d.jobsMu.Lock()
+	for id, rj := range d.running {
+		if rj == nil || rj.jx == nil || rj.jx.host == nil || rj.jx.host.Name != name {
+			continue
+		}
+		live = append(live, liveRun{id: id, pipeline: rj.pipeline, gpus: append([]int{}, rj.jx.gpus...)})
+	}
+	d.jobsMu.Unlock()
+	sort.Slice(live, func(i, j int) bool { return live[i].id < live[j].id })
+	for _, lr := range live {
+		jr, _ := d.loadJobRec(lr.id)
+		job := client.ExplainWorkerJob{
+			ID:       lr.id,
+			Pipeline: lr.pipeline,
+			State:    stateRunning,
+			GPUs:     lr.gpus,
+		}
+		if job.GPUs == nil {
+			job.GPUs = []int{}
+		}
+		if jr != nil {
+			job.Pipeline = jr.Pipeline
+			job.State = jr.State
+			job.Started = jr.Started
+			job.QueueAgeSeconds = explainQueueAge(jr, nowT)
+		}
+		out.RunningJobs = append(out.RunningJobs, job)
+	}
+
+	jobRecs, scanTrunc := d.scanJobRecsBounded()
+	out.ScanTruncated = scanTrunc
+	plCache := map[string]*pipelineRec{}
+	loadPl := func(pipeline string) *pipelineRec {
+		if p, ok := plCache[pipeline]; ok {
+			return p
+		}
+		p, err := d.loadPipeline(pipeline)
+		if err != nil {
+			plCache[pipeline] = nil
+			return nil
+		}
+		plCache[pipeline] = p
+		return p
+	}
+	var failures []client.ExplainWorkerFailure
+	for _, jr := range jobRecs {
+		switch jr.State {
+		case stateQueued:
+			if len(out.QueuedJobs) >= explainMaxListedJobs {
+				out.QueuedJobsTruncated = true
+				continue
+			}
+			pl := loadPl(jr.Pipeline)
+			placement := client.ExplainPlacement{}
+			var reasons []string
+			if pl == nil {
+				reasons = []string{"pipeline " + jr.Pipeline + " not found or incomplete"}
+			} else {
+				placement = pipelineExplainPlacement(*pl)
+				reasons = workerSchedulabilityReasons(snap, found, placement.Label, placement.GPURequest)
+			}
+			if reasons == nil {
+				reasons = []string{}
+			}
+			out.QueuedJobs = append(out.QueuedJobs, client.ExplainWorkerQueuedJob{
+				ID:              jr.ID,
+				Pipeline:        jr.Pipeline,
+				Started:         jr.Started,
+				QueueAgeSeconds: explainQueueAge(&jr, nowT),
+				Placement:       placement.Label,
+				GPURequest:      placement.GPURequest,
+				Schedulable:     len(reasons) == 0,
+				Reasons:         reasons,
+			})
+		case stateFailure:
+			pl := loadPl(jr.Pipeline)
+			if pl == nil {
+				continue
+			}
+			placement := pipelineExplainPlacement(*pl)
+			matchesWorker := (placement.Label != "" && containsString(snap.Labels, placement.Label)) ||
+				(placement.GPURequest > 0 && len(snap.Gpus) >= placement.GPURequest)
+			if !matchesWorker {
+				continue
+			}
+			failures = append(failures, client.ExplainWorkerFailure{
+				JobID:        jr.ID,
+				Pipeline:     jr.Pipeline,
+				Finished:     jr.Finished,
+				Reason:       jr.Reason,
+				OutputCommit: jr.OutputCommit,
+			})
+		}
+	}
+	sort.Slice(out.QueuedJobs, func(i, j int) bool {
+		if out.QueuedJobs[i].Started != out.QueuedJobs[j].Started {
+			return out.QueuedJobs[i].Started < out.QueuedJobs[j].Started
+		}
+		return out.QueuedJobs[i].ID < out.QueuedJobs[j].ID
+	})
+	sort.Slice(failures, func(i, j int) bool {
+		if failures[i].Finished != failures[j].Finished {
+			return failures[i].Finished > failures[j].Finished
+		}
+		return failures[i].JobID < failures[j].JobID
+	})
+	if len(failures) > explainMaxListedFailures {
+		out.RecentFailures = failures[:explainMaxListedFailures]
+		out.FailuresTruncated = true
+	} else {
+		out.RecentFailures = failures
+	}
+	if out.RecentFailures == nil {
+		out.RecentFailures = []client.ExplainWorkerFailure{}
+	}
+	return out, nil
+}

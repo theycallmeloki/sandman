@@ -1,0 +1,736 @@
+package main
+
+// Operational health model (M2 P1): one daemon-side computation behind
+// GET /api/v1/health, `sandman check`, `sandman doctor`, and the web
+// dashboard. Every indicator comes from durable metadata, in-memory
+// counters, or small read-only scans of the delivery/transaction/repo
+// metadata — never from the job history listing.
+//
+// The tracker covers the two indicators that have no durable record of
+// their own: the last successful backup timestamp and failed metadata
+// writes. Both are kept in memory and mirrored atomically to
+// <state>/health/state.json so they survive a daemon restart. A failed
+// mirror write is logged, never allowed to hide the failure it records.
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+
+	"sandman/client"
+)
+
+const (
+	healthDirName = "health"
+
+	// A commit left open longer than this is stale work needing attention.
+	staleOpenCommitAge = 24 * time.Hour
+	// A successful backup older than this raises a warning issue.
+	backupStaleAge = 7 * 24 * time.Hour
+	// Reclaimable object bytes above this raise a warning issue.
+	reclaimableWarningBytes = 64 << 20
+	// Filesystem usage thresholds for storage pressure.
+	storageWarningPercent  = 85.0
+	storageCriticalPercent = 95.0
+)
+
+// healthState is the daemon-scoped durability tracker for health counters.
+// It is guarded by daemon.healthMu.
+type healthState struct {
+	loaded               bool
+	lastBackupAt         string
+	failedMetadataWrites int
+	lastMetadataFailure  string
+}
+
+type durableHealthState struct {
+	LastSuccessfulBackup     string `json:"lastSuccessfulBackup,omitempty"`
+	FailedMetadataWrites     int    `json:"failedMetadataWrites,omitempty"`
+	LastMetadataWriteFailure string `json:"lastMetadataWriteFailure,omitempty"`
+}
+
+func (d *daemon) healthStatePath() string {
+	return filepath.Join(d.state, healthDirName, "state.json")
+}
+
+// loadHealthStateLocked lazily loads the durable health tracker. A corrupt
+// file is logged and ignored: the tracker is an observation aid, not the
+// authoritative control-plane state.
+func (d *daemon) loadHealthStateLocked() {
+	if d.health.loaded {
+		return
+	}
+	d.health.loaded = true
+	b, err := os.ReadFile(d.healthStatePath())
+	if err != nil {
+		if !os.IsNotExist(err) {
+			log.Printf("health state: read: %v", err)
+		}
+		return
+	}
+	var st durableHealthState
+	if err := json.Unmarshal(b, &st); err != nil {
+		log.Printf("health state: decode: %v", err)
+		return
+	}
+	d.health.lastBackupAt = st.LastSuccessfulBackup
+	d.health.failedMetadataWrites = st.FailedMetadataWrites
+	d.health.lastMetadataFailure = st.LastMetadataWriteFailure
+}
+
+// persistHealthStateLocked mirrors the tracker to disk atomically. Failure
+// is logged because the tracker must never make the health query fail; the
+// in-memory values remain accurate for this process.
+func (d *daemon) persistHealthStateLocked() {
+	if d.state == "" {
+		return
+	}
+	b, err := json.MarshalIndent(durableHealthState{
+		LastSuccessfulBackup:     d.health.lastBackupAt,
+		FailedMetadataWrites:     d.health.failedMetadataWrites,
+		LastMetadataWriteFailure: d.health.lastMetadataFailure,
+	}, "", "  ")
+	if err != nil {
+		log.Printf("health state: encode: %v", err)
+		return
+	}
+	dir := filepath.Join(d.state, healthDirName)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		log.Printf("health state: dir: %v", err)
+		return
+	}
+	p := d.healthStatePath()
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		log.Printf("health state: write: %v", err)
+		return
+	}
+	if err := os.Rename(tmp, p); err != nil {
+		log.Printf("health state: publish: %v", err)
+	}
+}
+
+// recordBackupSuccess records a completed backup stream as the latest
+// successful backup. Called only after the archive and gzip trailer were
+// written successfully.
+func (d *daemon) recordBackupSuccess(at string) {
+	if d.state == "" {
+		return
+	}
+	d.healthMu.Lock()
+	defer d.healthMu.Unlock()
+	d.loadHealthStateLocked()
+	d.health.lastBackupAt = at
+	d.persistHealthStateLocked()
+}
+
+// recordMetadataWriteFailure increments the durable failed-metadata-write
+// counter and stamps the failure time. It records no free-form error text,
+// so no secret material can reach the health surface.
+func (d *daemon) recordMetadataWriteFailure() {
+	if d.state == "" {
+		return
+	}
+	d.healthMu.Lock()
+	defer d.healthMu.Unlock()
+	d.loadHealthStateLocked()
+	d.health.failedMetadataWrites++
+	d.health.lastMetadataFailure = now()
+	d.persistHealthStateLocked()
+}
+
+func (d *daemon) healthTrackerSnapshot() (lastBackup, lastFailure string, failedWrites int) {
+	d.healthMu.Lock()
+	defer d.healthMu.Unlock()
+	d.loadHealthStateLocked()
+	return d.health.lastBackupAt, d.health.lastMetadataFailure, d.health.failedMetadataWrites
+}
+
+// healthH serves GET /api/v1/health.
+func (d *daemon) healthH(w http.ResponseWriter, r *http.Request) error {
+	rep, err := d.healthReport(time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	writeJSON(w, rep)
+	return nil
+}
+
+// healthReport computes the complete operational health snapshot.
+func (d *daemon) healthReport(now time.Time) (client.HealthReport, error) {
+	now = now.UTC()
+	rep := client.HealthReport{
+		SchemaVersion:             client.HealthSchemaVersion,
+		GeneratedAt:               now.Format(time.RFC3339Nano),
+		Daemon:                    client.DaemonHealth{Name: d.name, Version: Version},
+		InterruptedTransactionIDs: []string{},
+		Pipelines:                 client.PipelinesHealth{Failing: []string{}},
+		Issues:                    []client.HealthIssue{},
+	}
+	if err := d.collectPendingDeliveryHealth(now, &rep); err != nil {
+		return rep, err
+	}
+	if err := d.collectInterruptedTransactionHealth(&rep); err != nil {
+		return rep, err
+	}
+	if err := d.collectOrphanHealth(&rep); err != nil {
+		return rep, err
+	}
+	referenced, err := d.collectOpenCommitHealth(now, &rep)
+	if err != nil {
+		return rep, err
+	}
+	rep.ReclaimableStorage = d.reclaimableStorage(referenced)
+	d.collectHostHealth(now, &rep)
+	if err := d.collectPipelineHealth(&rep); err != nil {
+		return rep, err
+	}
+	lastBackup, lastFailure, failedWrites := d.healthTrackerSnapshot()
+	rep.FailedMetadataWrites = failedWrites
+	if lastFailure != "" {
+		v := lastFailure
+		rep.LastMetadataWriteFailureAt = &v
+	}
+	if lastBackup != "" {
+		v := lastBackup
+		rep.LastSuccessfulBackup = &v
+		if t, ok := parseHealthTime(lastBackup); ok {
+			age := int64(0)
+			if now.After(t) {
+				age = int64(now.Sub(t) / time.Second)
+			}
+			rep.LastSuccessfulBackupAgeSeconds = &age
+		}
+	}
+	rep.Storage = d.storageHealth()
+	classifyHealth(&rep, now)
+	return rep, nil
+}
+
+func parseHealthTime(s string) (time.Time, bool) {
+	if s == "" {
+		return time.Time{}, false
+	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t.UTC(), true
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t.UTC(), true
+	}
+	return time.Time{}, false
+}
+
+func ageSeconds(now, t time.Time) int64 {
+	if t.IsZero() || now.Before(t) {
+		return 0
+	}
+	return int64(now.Sub(t) / time.Second)
+}
+
+type undeliveredCandidate struct {
+	rev client.UndeliveredRevision
+	at  time.Time
+}
+
+// collectPendingDeliveryHealth counts pending/delivering commit deliveries
+// and pending trigger deliveries from their durable journals, and finds the
+// oldest undelivered revision.
+func (d *daemon) collectPendingDeliveryHealth(now time.Time, rep *client.HealthReport) error {
+	var best *undeliveredCandidate
+	consider := func(cand undeliveredCandidate) {
+		if best == nil {
+			best = &cand
+			return
+		}
+		// Prefer a real timestamp; an older timestamp wins.
+		if !cand.at.IsZero() && (best.at.IsZero() || cand.at.Before(best.at)) {
+			best = &cand
+		} else if best.at.IsZero() && cand.at.IsZero() && cand.rev.CreatedAt < best.rev.CreatedAt {
+			best = &cand
+		}
+	}
+	for _, rec := range d.allCommitDeliveries() {
+		if rec.State != deliveryPending && rec.State != deliveryDelivering {
+			continue
+		}
+		rep.PendingCommitDeliveries++
+		created := rec.CreatedAt
+		if created == "" {
+			if info, err := os.Stat(d.deliveryPath(rec.Key)); err == nil {
+				created = info.ModTime().UTC().Format(time.RFC3339Nano)
+			}
+		}
+		t, _ := parseHealthTime(created)
+		consider(undeliveredCandidate{
+			rev: client.UndeliveredRevision{
+				Kind:       "commit",
+				Repo:       rec.Repo,
+				Branch:     rec.Branch,
+				CommitID:   rec.CommitID,
+				DeliveryID: rec.Key,
+				CreatedAt:  created,
+			},
+			at: t,
+		})
+	}
+	triggerRecs, err := d.allTriggerDeliveriesChecked()
+	if err != nil {
+		return fmt.Errorf("health: trigger pending deliveries: %w", err)
+	}
+	for _, rec := range triggerRecs {
+		rep.PendingTriggerDeliveries++
+		created := ""
+		if info, err := os.Stat(d.triggerPendingPath(rec.Pipeline, rec.Position, rec.ID)); err == nil {
+			created = info.ModTime().UTC().Format(time.RFC3339Nano)
+		}
+		t, _ := parseHealthTime(created)
+		consider(undeliveredCandidate{
+			rev: client.UndeliveredRevision{
+				Kind:       "trigger",
+				Repo:       rec.Repo,
+				Branch:     rec.SourceBranch,
+				CommitID:   rec.Source,
+				DeliveryID: rec.ID,
+				CreatedAt:  created,
+			},
+			at: t,
+		})
+	}
+	rep.PendingDeliveries = rep.PendingCommitDeliveries + rep.PendingTriggerDeliveries
+	if best != nil {
+		rev := best.rev
+		rev.AgeSeconds = ageSeconds(now, best.at)
+		rep.OldestUndeliveredRevision = &rev
+	}
+	return nil
+}
+
+// collectInterruptedTransactionHealth finds transaction directories with a
+// finish journal left behind (a failed/crashed finish that rollback has not
+// yet cleared) and applied transaction resume records whose coordinator has
+// not finished.
+func (d *daemon) collectInterruptedTransactionHealth(rep *client.HealthReport) error {
+	ids := map[string]string{}
+	dir := filepath.Join(d.state, "transactions")
+	entries, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("health: transactions: %w", err)
+	}
+	if err == nil {
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			p := filepath.Join(dir, e.Name(), txJournalName)
+			info, statErr := os.Stat(p)
+			if statErr != nil || info.IsDir() {
+				continue
+			}
+			ids[e.Name()] = info.ModTime().UTC().Format(time.RFC3339Nano)
+		}
+	}
+	for _, rec := range d.allOperationJournals() {
+		if rec.Kind != opKindTransaction || rec.State != opStateApplied {
+			continue
+		}
+		if _, ok := ids[rec.ID]; ok {
+			continue
+		}
+		if _, statErr := os.Stat(d.txDir(rec.ID)); statErr == nil {
+			continue
+		}
+		ts := rec.UpdatedAt
+		if ts == "" {
+			ts = rec.CreatedAt
+		}
+		ids[rec.ID] = ts
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(ids))
+	var oldest string
+	var oldestTT time.Time
+	for id, ts := range ids {
+		out = append(out, id)
+		if t, ok := parseHealthTime(ts); ok {
+			if oldest == "" || t.Before(oldestTT) {
+				oldest = ts
+				oldestTT = t
+			}
+		} else if oldest == "" && ts != "" {
+			oldest = ts
+		}
+	}
+	sort.Strings(out)
+	rep.InterruptedTransactions = len(out)
+	rep.InterruptedTransactionIDs = out
+	if oldest != "" {
+		v := oldest
+		rep.OldestInterruptedTransactionAt = &v
+	}
+	return nil
+}
+
+func (d *daemon) collectOrphanHealth(rep *client.HealthReport) error {
+	report, err := d.loadOrphanReport()
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("health: orphan report: %w", err)
+	}
+	rep.OrphanedCommits = len(report.Orphans)
+	if report.GeneratedAt != "" {
+		v := report.GeneratedAt
+		rep.OrphanedCommitReportAt = &v
+	}
+	return nil
+}
+
+// repoCommitHealth is the minimal commit-record view needed for stale open
+// commit detection and the reclaimable-object referenced set. It parses
+// only the fields health needs, never the full job history.
+type repoCommitHealth struct {
+	ID        string `json:"id"`
+	Repo      string `json:"repo"`
+	Branch    string `json:"branch"`
+	CreatedAt string `json:"createdAt"`
+	Finished  bool   `json:"finished"`
+	Ops       []struct {
+		SHA string `json:"sha"`
+	} `json:"ops"`
+	Files []struct {
+		SHA string `json:"sha"`
+	} `json:"files"`
+}
+
+// collectOpenCommitHealth scans the durable repository commit records to
+// count stale open commits and to build the referenced-blob set used by the
+// reclaimable storage estimate. Repository metadata only: no job record is
+// read.
+func (d *daemon) collectOpenCommitHealth(now time.Time, rep *client.HealthReport) (map[string]bool, error) {
+	referenced := map[string]bool{}
+	reposDir := filepath.Join(d.state, "repos")
+	repos, err := os.ReadDir(reposDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return referenced, nil
+		}
+		return nil, fmt.Errorf("health: repo metadata: %w", err)
+	}
+	var oldest *client.OpenCommit
+	var oldestTT time.Time
+	for _, repoEntry := range repos {
+		if !repoEntry.IsDir() || strings.HasPrefix(repoEntry.Name(), ".") {
+			continue
+		}
+		commitsDir := filepath.Join(reposDir, repoEntry.Name(), "commits")
+		commits, err := os.ReadDir(commitsDir)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, fmt.Errorf("health: commits for %s: %w", repoEntry.Name(), err)
+		}
+		for _, ce := range commits {
+			if ce.IsDir() || !strings.HasSuffix(ce.Name(), ".json") {
+				continue
+			}
+			p := filepath.Join(commitsDir, ce.Name())
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return nil, fmt.Errorf("health: commit record %s/%s: %w", repoEntry.Name(), ce.Name(), err)
+			}
+			var rec repoCommitHealth
+			if err := json.Unmarshal(b, &rec); err != nil {
+				return nil, fmt.Errorf("health: commit record %s/%s: %w", repoEntry.Name(), ce.Name(), err)
+			}
+			for _, op := range rec.Ops {
+				if op.SHA != "" {
+					referenced[op.SHA] = true
+				}
+			}
+			for _, f := range rec.Files {
+				if f.SHA != "" {
+					referenced[f.SHA] = true
+				}
+			}
+			if rec.Finished {
+				continue
+			}
+			id := rec.ID
+			if id == "" {
+				id = strings.TrimSuffix(ce.Name(), ".json")
+			}
+			repo := rec.Repo
+			if repo == "" {
+				repo = repoEntry.Name()
+			}
+			created := rec.CreatedAt
+			if created == "" {
+				if info, err := ce.Info(); err == nil {
+					created = info.ModTime().UTC().Format(time.RFC3339Nano)
+				}
+			}
+			t, ok := parseHealthTime(created)
+			if !ok || now.Sub(t) <= staleOpenCommitAge {
+				continue
+			}
+			rep.StaleOpenCommits++
+			c := client.OpenCommit{
+				Repo:       repo,
+				Branch:     rec.Branch,
+				CommitID:   id,
+				CreatedAt:  created,
+				AgeSeconds: ageSeconds(now, t),
+			}
+			if oldest == nil || t.Before(oldestTT) {
+				v := c
+				oldest = &v
+				oldestTT = t
+			}
+		}
+	}
+	rep.OldestOpenCommit = oldest
+	// Tags reference blob content too; an object held by a tag is not
+	// reclaimable.
+	if entries, err := os.ReadDir(filepath.Join(d.state, "tags")); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			if b, err := os.ReadFile(filepath.Join(d.state, "tags", e.Name())); err == nil {
+				if sha := strings.TrimSpace(string(b)); sha != "" {
+					referenced[sha] = true
+				}
+			}
+		}
+	}
+	return referenced, nil
+}
+
+// reclaimableStorage estimates the blobs GC would remove, without deleting
+// anything. An unreadable object directory is reported as unknown, never
+// as zero.
+func (d *daemon) reclaimableStorage(referenced map[string]bool) client.ReclaimableStorage {
+	out := client.ReclaimableStorage{Known: true}
+	objects := filepath.Join(d.state, "repos", ".objects")
+	entries, err := os.ReadDir(objects)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return out
+		}
+		out.Known = false
+		return out
+	}
+	for _, e := range entries {
+		if !e.IsDir() || len(e.Name()) != 2 {
+			continue
+		}
+		sub, err := os.ReadDir(filepath.Join(objects, e.Name()))
+		if err != nil {
+			out.Known = false
+			continue
+		}
+		for _, b := range sub {
+			if b.IsDir() {
+				continue
+			}
+			sha := e.Name() + b.Name()
+			if referenced[sha] {
+				continue
+			}
+			info, err := b.Info()
+			if err != nil {
+				out.Known = false
+				continue
+			}
+			out.Objects++
+			out.Bytes += info.Size()
+		}
+	}
+	return out
+}
+
+func (d *daemon) collectHostHealth(now time.Time, rep *client.HealthReport) {
+	if d.hosts == nil {
+		return
+	}
+	ttl := d.hosts.ttl
+	hosts := d.hosts.list()
+	rep.Hosts.Registered = len(hosts)
+	for _, h := range hosts {
+		rep.Hosts.GPUs += len(h.Gpus)
+		live := true
+		if ttl > 0 {
+			seen, ok := parseHealthTime(h.Seen)
+			live = ok && now.Sub(seen) < ttl
+		}
+		if live {
+			rep.Hosts.Live++
+		} else {
+			rep.Hosts.Unavailable++
+			rep.UnavailableWorkers++
+		}
+	}
+}
+
+func (d *daemon) collectPipelineHealth(rep *client.HealthReport) error {
+	dir := filepath.Join(d.state, "pipelines")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("health: pipelines: %w", err)
+	}
+	failing := []string{}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		name := strings.TrimSuffix(e.Name(), ".json")
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		var rec pipelineRec
+		if err != nil || json.Unmarshal(b, &rec) != nil {
+			rep.Pipelines.Total++
+			rep.Pipelines.Other++
+			failing = append(failing, name)
+			continue
+		}
+		if rec.Pipeline.Name != "" {
+			name = rec.Pipeline.Name
+		}
+		rep.Pipelines.Total++
+		if rec.Stopped {
+			rep.Pipelines.Stopped++
+			continue
+		}
+		switch rec.State {
+		case stateRunning:
+			rep.Pipelines.Running++
+		case stateFailure:
+			rep.Pipelines.Failed++
+			failing = append(failing, name)
+		case stateCrashed:
+			rep.Pipelines.Crashed++
+			failing = append(failing, name)
+		case stateStandby:
+			rep.Pipelines.Standby++
+		case statePaused:
+			rep.Pipelines.Paused++
+		default:
+			rep.Pipelines.Other++
+		}
+	}
+	sort.Strings(failing)
+	rep.Pipelines.Failing = failing
+	return nil
+}
+
+func (d *daemon) storageHealth() client.StorageHealth {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(d.state, &st); err != nil {
+		return client.StorageHealth{Known: false}
+	}
+	total := int64(st.Blocks) * int64(st.Bsize)
+	free := int64(st.Bavail) * int64(st.Bsize)
+	if total <= 0 {
+		return client.StorageHealth{Known: false}
+	}
+	used := float64(total-free) / float64(total) * 100
+	if used < 0 {
+		used = 0
+	}
+	if used > 100 {
+		used = 100
+	}
+	return client.StorageHealth{
+		Known:       true,
+		TotalBytes:  total,
+		FreeBytes:   free,
+		UsedPercent: used,
+	}
+}
+
+func classifyHealth(rep *client.HealthReport, now time.Time) {
+	issues := []client.HealthIssue{}
+	critical, warning := false, false
+	add := func(sev, code, msg string) {
+		if sev == "critical" {
+			critical = true
+		} else {
+			warning = true
+		}
+		issues = append(issues, client.HealthIssue{Severity: sev, Code: code, Message: msg})
+	}
+	if rep.PendingDeliveries > 0 {
+		add("critical", "pending_deliveries",
+			fmt.Sprintf("%d pending delivery record(s); oldest revision %s", rep.PendingDeliveries, oldestUndeliveredLabel(rep.OldestUndeliveredRevision)))
+	}
+	if rep.InterruptedTransactions > 0 {
+		add("critical", "interrupted_transactions",
+			fmt.Sprintf("%d interrupted transaction(s): %s", rep.InterruptedTransactions, strings.Join(rep.InterruptedTransactionIDs, ", ")))
+	}
+	if rep.OrphanedCommits > 0 {
+		add("critical", "orphaned_commits",
+			fmt.Sprintf("%d orphaned finished commit(s) surfaced in the recovery report", rep.OrphanedCommits))
+	}
+	if rep.StaleOpenCommits > 0 {
+		add("critical", "stale_open_commits",
+			fmt.Sprintf("%d open commit(s) older than %s", rep.StaleOpenCommits, staleOpenCommitAge))
+	}
+	if rep.UnavailableWorkers > 0 {
+		add("critical", "unavailable_workers",
+			fmt.Sprintf("%d registered worker(s) missed their heartbeat", rep.UnavailableWorkers))
+	}
+	if rep.FailedMetadataWrites > 0 {
+		add("critical", "metadata_write_failures",
+			fmt.Sprintf("%d failed metadata write(s)", rep.FailedMetadataWrites))
+	}
+	if rep.LastSuccessfulBackupAgeSeconds != nil && *rep.LastSuccessfulBackupAgeSeconds > int64(backupStaleAge/time.Second) {
+		add("warning", "stale_backup",
+			fmt.Sprintf("last successful backup is %s old", time.Duration(*rep.LastSuccessfulBackupAgeSeconds)*time.Second))
+	}
+	if rep.ReclaimableStorage.Known && rep.ReclaimableStorage.Bytes > reclaimableWarningBytes {
+		add("warning", "reclaimable_storage",
+			fmt.Sprintf("%d reclaimable object bytes across %d object(s)", rep.ReclaimableStorage.Bytes, rep.ReclaimableStorage.Objects))
+	}
+	if rep.Storage.Known {
+		switch {
+		case rep.Storage.UsedPercent >= storageCriticalPercent:
+			add("critical", "storage_pressure",
+				fmt.Sprintf("state filesystem is %.1f%% used", rep.Storage.UsedPercent))
+		case rep.Storage.UsedPercent >= storageWarningPercent:
+			add("warning", "storage_pressure",
+				fmt.Sprintf("state filesystem is %.1f%% used", rep.Storage.UsedPercent))
+		}
+	}
+	rep.Issues = issues
+	switch {
+	case critical:
+		rep.Status = client.HealthStatusCritical
+	case warning:
+		rep.Status = client.HealthStatusDegraded
+	default:
+		rep.Status = client.HealthStatusHealthy
+	}
+}
+
+func oldestUndeliveredLabel(rev *client.UndeliveredRevision) string {
+	if rev == nil {
+		return "none"
+	}
+	if rev.Kind == "trigger" {
+		return fmt.Sprintf("trigger delivery %s (commit %s, %s ago)", rev.DeliveryID, rev.CommitID, time.Duration(rev.AgeSeconds)*time.Second)
+	}
+	return fmt.Sprintf("%s@%s:%s (%s ago)", rev.Repo, rev.Branch, rev.CommitID, time.Duration(rev.AgeSeconds)*time.Second)
+}

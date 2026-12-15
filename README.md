@@ -328,6 +328,12 @@ separate server and no second port to remember.
 sandman daemon                # run the node side (TCP :4242, mDNS)
 sandman nodes                 # list registered hosts (asks the daemon; --local for mDNS)
 sandman status                # one glance: daemon version, hosts, pipelines, jobs
+sandman check [--json]        # fsck + recovery health indicators
+sandman doctor [--json] [--fail-on-critical]   # aggregate operational report
+sandman explain pipeline|job|commit|worker <ref> [--json]   # bounded diagnostics
+sandman commit diff <id> [--against <ref>] [--json]
+sandman commit rebase <id> [--onto <ref>] [--json]
+sandman commit recover <id> [--json]
 sandman dag                   # pipeline/repo topology (summary, --json, --format dot)
 sandman dag --pipeline extract --format dot   # upstream + downstream subgraph
 sandman stats                 # poll every node; fleet state as JSONL on stdout
@@ -1209,6 +1215,35 @@ Data-plane CLI verbs default to the local daemon
   ends its in-flight work, so collection can proceed.
 - `POST /api/v1/check` / `sandman check`: a consistency check (the fsck
   analog) over the control-plane state.
+- **Operational health**: `GET /api/v1/health` (client `Health()`),
+  `sandman check [--json]`, `sandman doctor [--json] [--fail-on-critical]`,
+  and the dashboard's Attention view all read the same snapshot. The
+  snapshot's stable JSON (`schemaVersion: 1`) reports `status`
+  (`healthy|degraded|critical`), `daemon`, `hosts`, `pipelines`,
+  `pendingDeliveries` (`pendingCommitDeliveries` + `pendingTriggerDeliveries`),
+  `oldestUndeliveredRevision`, `interruptedTransactions` (+ IDs),
+  `orphanedCommits`, `staleOpenCommits` (+ `oldestOpenCommit`),
+  `unavailableWorkers`, `failedMetadataWrites`,
+  `lastSuccessfulBackup` (+ age seconds), `reclaimableStorage`,
+  `storage` capacity, and `issues`. Indicators come from existing
+  delivery/transaction/repo metadata and small durable counters under
+  `<state>/health/state.json`, never from a full job-history scan; an
+  unreadable daemon or health endpoint is reported as unavailable/unknown,
+  not as a zero healthy report. `staleOpenCommitAge` is 24h; a backup older
+  than 7d or more than 64 MiB reclaimable raises a warning; filesystem usage
+  at 85%/95% raises warning/critical storage pressure. `sandman doctor
+  --fail-on-critical` exits `2` when `status` is `critical` (after printing
+  the report/JSON), and the health surface contains names, counts,
+  timestamps, and sizes only, never secret values or free-form failure
+  text.
+- **Explain and recovery**: `sandman explain pipeline|job|commit|worker
+  <ref> [--json]` and `GET /api/v1/explain/{pipeline,job,commit,worker}/...`
+  expose bounded readiness, placement, provenance, delivery, and conflict
+  diagnostics without scanning full job history or dumping unbounded logs.
+  `sandman commit diff|rebase|recover` (`GET /api/v1/commits/{id}/diff`,
+  `POST /api/v1/commits/{id}/rebase`, `POST /api/v1/commits/{id}/recover`)
+  report conflicting paths, preserve commit identity on clean rebase, and
+  fail safely with exact next commands on stale heads or unresolved conflicts.
 - **Job scratch retention**: a terminal job's `in`, `out`, `view`, `datum`,
   and `tmp` trees are scratch, not data; the output commit is
   authoritative. The daemon keeps `in`/`out` for `-job-retention` (default
@@ -1482,9 +1517,9 @@ curl -X POST localhost:4242/api/v1/repos/in/commits -d '{}'   # → commit id
 
 The CLI mirrors the same surface (`sandman repo`, `commit`, `branch`,
 `get`, `put`, `patch`, `file`, `check`, `pipeline`, `job`, `datum`,
-`flush`, `secret`, `tag`, `logs`, `transaction`, `backup`, `reset`), so
-every operation in this document has a shell verb, and `sandman version`
-prints both the binary and daemon versions.
+`flush`, `secret`, `tag`, `logs`, `transaction`, `backup`, `reset`,
+`doctor`, `explain`), so every operation in this document has a shell verb, and
+`sandman version` prints both the binary and daemon versions.
 
 ## Development
 

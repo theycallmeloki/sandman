@@ -28,6 +28,7 @@ const (
 var backupStateRoots = []string{
 	"repos", "tags", "jobs", "pipelines", "dedup", "logs", "spout",
 	"triggers", "transactions", "deliveries", "journal", "audit", "recovery",
+	"health",
 }
 
 var backupExcludedRoots = []string{"secrets", "jobs/*/secrets"}
@@ -37,7 +38,7 @@ var backupExcludedRoots = []string{"secrets", "jobs/*/secrets"}
 // same per-file hash collector as repos/tags.
 var backupDaemonDirs = []string{
 	"pipelines", "dedup", "logs", "spout", "triggers", "transactions",
-	"deliveries", "journal", "audit", "recovery",
+	"deliveries", "journal", "audit", "recovery", "health",
 }
 
 // Compatibility aliases: the shared archive types live in internal/backup
@@ -120,6 +121,7 @@ func (d *daemon) backupH(w http.ResponseWriter, r *http.Request) error {
 	if err := gz.Close(); err != nil {
 		return fmt.Errorf("backup gzip close: %w", err)
 	}
+	d.recordBackupSuccess(time.Now().UTC().Format(time.RFC3339Nano))
 	return nil
 }
 

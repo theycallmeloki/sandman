@@ -376,6 +376,8 @@ func dataPlaneCommands() []*cobra.Command {
 		newBranchCmd(),
 		newFileCmd(),
 		newCheckCmd(),
+		newDoctorCmd(),
+		newExplainCmd(),
 		newJobCmd(),
 		newDatumCmd(),
 		newPipelineCmd(),
@@ -623,6 +625,7 @@ func newCommitCmd() *cobra.Command {
 			},
 		},
 	)
+	registerCommitRecoveryCommands(cmd)
 	return cmd
 }
 
@@ -873,16 +876,30 @@ var (
 )
 
 func newCheckCmd() *cobra.Command {
-	return &cobra.Command{
+	var jsonMode bool
+	cmd := &cobra.Command{
 		Use:   "check",
-		Short: "consistency check (fsck analog)",
+		Short: "consistency check (fsck analog) and recovery health indicators",
 		Run: func(_ *cobra.Command, _ []string) {
-			if err := cliClient().Check(); err != nil {
+			c := cliClient()
+			if err := c.Check(); err != nil {
 				dieErr("check", err, "")
 			}
+			rep, err := c.Health()
+			if err != nil {
+				dieErr("check", err, "")
+				return
+			}
+			if jsonMode {
+				emitJSON(rep)
+				return
+			}
 			fmt.Println("ok")
+			renderCheckReport(rep)
 		},
 	}
+	cmd.Flags().BoolVar(&jsonMode, "json", false, "emit the health indicators as stable JSON")
+	return cmd
 }
 
 func newJobCmd() *cobra.Command {

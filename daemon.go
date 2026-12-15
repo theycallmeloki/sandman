@@ -163,6 +163,11 @@ type daemon struct {
 	// constructed daemons behave like the production constructor.
 	rtOnce sync.Once
 	rt     runtimeState
+
+	// healthMu guards the durable health tracker (last successful backup,
+	// failed metadata write counter). See health.go.
+	healthMu sync.Mutex
+	health   healthState
 }
 
 func (d *daemon) getMCP() *mcpServer {
