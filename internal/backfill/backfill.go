@@ -28,6 +28,17 @@ const (
 	PolicyAll    = "all"
 )
 
+// Failure policies for backfill execution.
+const (
+	// FailureContinue records a failed/killed revision and keeps dispatching
+	// unrelated planned work (the default).
+	FailureContinue = "continue"
+	// FailureStop stops dispatching new work after the first failed/killed
+	// revision; already-running work settles and remaining pending items are
+	// skipped.
+	FailureStop = "stop"
+)
+
 const (
 	// DefaultBranch is the branch selected when --branch is omitted.
 	DefaultBranch = "master"
@@ -73,6 +84,9 @@ type Request struct {
 	// to. Empty defaults to DefaultDestinationBranch. Planning never creates
 	// or moves it.
 	DestinationBranch string
+	// FailurePolicy is how execution handles a failed or killed planned
+	// revision: continue (default) or stop.
+	FailurePolicy string
 }
 
 // Revision is one selected historical revision (commit) on a branch.
@@ -123,6 +137,7 @@ type Plan struct {
 	MaxConcurrency        int               `json:"maxConcurrency"`
 	DownstreamPolicy      string            `json:"downstreamPolicy"`
 	DestinationBranch     string            `json:"destinationBranch"`
+	FailurePolicy         string            `json:"failurePolicy"`
 	Revisions             []Revision        `json:"revisions"`
 	SkippedRevisions      []SkippedRevision `json:"skippedRevisions"`
 	ExcludedRevisionCount int               `json:"excludedRevisionCount"`
@@ -161,6 +176,10 @@ func BuildPlan(c Client, req Request) (*Plan, error) {
 	}
 	if !validBranch(destination) {
 		return nil, fmt.Errorf("backfill plan: invalid destination branch %q", destination)
+	}
+	failurePolicy, err := normalizeFailurePolicy(req.FailurePolicy)
+	if err != nil {
+		return nil, fmt.Errorf("backfill plan: %w", err)
 	}
 
 	branchSet := make(map[string]bool, len(branches))
@@ -223,6 +242,28 @@ func BuildPlan(c Client, req Request) (*Plan, error) {
 
 	// Which selected branches each pipeline directly consumes on repo.
 	directWatch := directPipelineBranches(pipelines, repo, branchSet)
+
+	// A backfill publishes to an explicit destination branch in each
+	// affected pipeline's output repository. It must never silently change
+	// a normal pipeline output branch or a selected source branch on the
+	// source repository.
+	pipelineByName := make(map[string]client.PipelineInfo, len(pipelines))
+	for _, p := range pipelines {
+		pipelineByName[p.Name] = p
+	}
+	for name := range directWatch {
+		p := pipelineByName[name]
+		normal := p.OutputBranch
+		if normal == "" {
+			normal = DefaultBranch
+		}
+		if destination == normal {
+			return nil, fmt.Errorf("backfill plan: destination branch %q conflicts with pipeline %q normal output branch %q (choose a separate destination branch)", destination, name, normal)
+		}
+		if p.Name == repo && branchSet[destination] {
+			return nil, fmt.Errorf("backfill plan: destination branch %q is a selected source branch on repository %q", destination, repo)
+		}
+	}
 
 	plannedJobs := []PlannedJob{}
 	directBranches := map[string]map[string]bool{}
@@ -332,6 +373,7 @@ func BuildPlan(c Client, req Request) (*Plan, error) {
 		MaxConcurrency:        req.MaxConcurrency,
 		DownstreamPolicy:      policy,
 		DestinationBranch:     destination,
+		FailurePolicy:         failurePolicy,
 		Revisions:             revisions,
 		SkippedRevisions:      skipped,
 		ExcludedRevisionCount: excluded,
@@ -380,6 +422,17 @@ func normalizePolicy(p string) (string, error) {
 		return PolicyAll, nil
 	default:
 		return "", fmt.Errorf("invalid downstream policy %q (use none, direct, or all)", p)
+	}
+}
+
+func normalizeFailurePolicy(p string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(p)) {
+	case "", FailureContinue:
+		return FailureContinue, nil
+	case FailureStop:
+		return FailureStop, nil
+	default:
+		return "", fmt.Errorf("invalid failure policy %q (use continue or stop)", p)
 	}
 }
 

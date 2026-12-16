@@ -115,6 +115,7 @@ func (d *daemon) apiHandler() http.Handler {
 	mux := http.NewServeMux()
 	d.registerManifestArtifactRoutes(mux)
 	d.registerReplayRoutes(mux)
+	d.registerBackfillRoutes(mux)
 	mux.HandleFunc("POST /api/v1/repos", d.instrument("repos.create", hErr(d.createRepoH)))
 	mux.HandleFunc("GET /api/v1/repos", d.instrument("repos.list", hErr(d.listReposH)))
 	mux.HandleFunc("GET /api/v1/repos/{name}", d.instrument("repos.inspect", hErr(d.inspectRepoH)))
@@ -139,6 +140,7 @@ func (d *daemon) apiHandler() http.Handler {
 	mux.HandleFunc("GET /api/v1/secrets/{name}", d.instrument("secrets.inspect", hErr(d.inspectSecretH)))
 	mux.HandleFunc("DELETE /api/v1/secrets/{name}", d.instrument("secrets.delete", hErr(d.deleteSecretH)))
 	mux.HandleFunc("POST /api/v1/hosts", d.instrument("hosts.register", hErr(d.registerHostH)))
+	mux.HandleFunc("POST /api/v1/hosts/cache", d.instrument("hosts.cache", hErr(d.reportHostCacheH)))
 	mux.HandleFunc("GET /api/v1/hosts", d.instrument("hosts.list", hErr(d.listHostsH)))
 	mux.HandleFunc("DELETE /api/v1/hosts/{name}", d.instrument("hosts.delete", hErr(d.deleteHostH)))
 	mux.HandleFunc("GET /api/v1/metrics", hErr(d.metricsH))
@@ -754,6 +756,7 @@ func (d *daemon) metricsH(w http.ResponseWriter, r *http.Request) error {
 	for _, st := range []string{stateRunning, stateFailure, stateCrashed, "stopped"} {
 		fmt.Fprintf(w, "sandman_pipelines{state=%q} %d\n", st, pipes[st])
 	}
+	d.emitCacheMetrics(w)
 	d.emitOperationalMetrics(w)
 	return nil
 }

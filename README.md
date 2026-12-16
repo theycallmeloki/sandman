@@ -51,8 +51,9 @@ per wave.
 Three deliberate omissions change how you operate:
 
 - **No cluster scheduler.** Jobs are placed by the shell (`xargs sandman
-  run`), or by pipeline placement labels. There is no backfill, no
-  preemption, no resource broker.
+  run`), or by pipeline placement labels. There is no automatic cluster
+  scheduler, preemption, or resource broker; historical backfills are
+  explicit (`sandman backfill`, see [docs/workflows.md](docs/workflows.md)).
 - **No central database.** State is plain files under `/var/lib/sandman`
   (macOS: `~/Library/Application Support/sandman`);
   `cat /var/lib/sandman/registry` is the fleet, `ls repos/in/commits` is
@@ -606,7 +607,7 @@ sandman apply sandman.yaml                     # apply a validated project in on
 sandman job reproduce <id> --export manifest.json   # export a replay manifest (docs/reproduce-replay.md)
 sandman job replay <id> [--failed-only]        # replay recorded inputs, version, and image
 sandman artifacts <id> [--json]                # list job artifacts and availability
-sandman fetch <id>:/path --output <path>       # fetch an artifact or pipeline output file
+sandman fetch <id>:/path --output <path>       # fetch a declared job artifact (pipeline shortcuts supported)
 sandman storage [--json]                       # state accounting and reclaimable storage (docs/storage-retention.md)
 sandman retention plan [--json]                # dry-run retention policy preview
 sandman retention apply --yes                  # gated retention apply (review plan first)
@@ -614,10 +615,17 @@ sandman gc --dry-run [--json]                  # read-only reclaim plan (docs/st
 sandman job compare <job-a> <job-b> [--json]   # compare manifests and lineage (docs/job-compare.md)
 sandman status [project] [--json]              # fleet one-glance, or project drift/health status
 sandman backfill plan [repo] --json            # dry-run historical backfill plan (docs/backfill.md)
+sandman backfill execute [repo]                # run a selective backfill (docs/workflows.md)
+sandman backfill status <id> [--json]          # durable backfill progress and item states
+sandman backfill cancel <id>                   # graceful cancel: stop new dispatch, report running jobs
 sandman ps [pipeline]                          # jobs (job list -s filters state)
 sandman dag                                    # repos/pipelines graph; --json or --format dot
 sandman dag --pipeline build --format json     # subgraph around one pipeline
 ```
+
+End-to-end examples for manifests and export, replay and compare, artifact
+listing and secure fetch, declarative projects, watch, and selective backfill
+are in [docs/workflows.md](docs/workflows.md).
 
 Transfers over a megabyte show progress on stderr when stderr is a
 terminal (`--no-progress` disables); stdout stays clean for scripts.
@@ -1138,7 +1146,13 @@ bindings (repo, branch, commit), pipeline version, image reference and
 resolved digest, worker/runtime identity, output commit, attempts, and
 timestamps. Environment variables and secret bindings appear by name only;
 values are never recorded. The manifest is part of the durable job record,
-so retries and restarts preserve it.
+so retries and restarts preserve it. Export it with `sandman job reproduce
+<job-id> --export manifest.json`, replay the recorded execution with
+`sandman job replay <job-id> [--failed-only]`, and compare two jobs with
+`sandman job compare <job-a> <job-b> [--json]`; see
+[docs/reproduce-replay.md](docs/reproduce-replay.md),
+[docs/job-compare.md](docs/job-compare.md), and
+[docs/workflows.md](docs/workflows.md).
 
 Jobs can explicitly declare output artifacts with
 `POST /api/v1/jobs/{id}/artifacts` (`{"paths":["report.csv","dir"],
@@ -1151,7 +1165,10 @@ captured, `GET /api/v1/jobs/{id}/artifacts` returns the durable manifest
 are stored under `<state>/artifacts/` (included in backups), independent
 of job scratch retention, so they remain fetchable after `in`/`out`/scratch
 pruning; deleting a job removes its artifacts. Responses never expose
-host paths.
+host paths. List declared artifacts with `sandman artifacts <job-id> [--json]`
+and fetch one securely with `sandman fetch <job-id>:/path --output <path>
+[--overwrite]`; see [docs/artifacts-cli.md](docs/artifacts-cli.md) and
+[docs/workflows.md](docs/workflows.md).
 
 Flushing is a client-side wait: poll jobs until every job for a revision,
 including downstream stages, is terminal (the `client.Flush` helper does
@@ -1279,7 +1296,9 @@ Data-plane CLI verbs default to the local daemon
   to an action; `docs/metrics.md` documents Prometheus recovery/delivery
   gauges; `docs/recovery-indexes.md` documents A10 indexes and compaction;
   `docs/job-compare.md` and `docs/backfill.md` document comparison and
-  historical backfill planning.
+  historical backfill; `docs/workflows.md` collects copy-pasteable
+  end-to-end examples for manifests, replay, artifacts, projects, watch,
+  and backfill.
 - **Explain and recovery**: `sandman explain pipeline|job|commit|worker
   <ref> [--json]` and `GET /api/v1/explain/{pipeline,job,commit,worker}/...`
   expose bounded readiness, placement, provenance, delivery, and conflict
@@ -1533,12 +1552,15 @@ it reachable off-host.
   API/MCP/dashboard plus worker registration when configured; the text
   protocol is unauthenticated and worker `/exec` is unauthenticated unless
   `SANDMAN_WORKER_TOKEN` is set on both ends (see [Security posture](#security-posture))
-- No cluster scheduler or backfill: pipelines process commits in order, one
-  job at a time per pipeline; parallelism and autoscaling are per-pipeline
+- No automatic cluster scheduler: pipelines process commits in order, one
+  job at a time per pipeline; parallelism and autoscaling are per-pipeline.
+  Historical backfill is explicit (`sandman backfill plan|execute|status|cancel`;
+  see [docs/workflows.md](docs/workflows.md))
 - Fabric `run` artifacts stay in the node's scratch dir
-  (`<state>/jobs/<id>/`); pipeline jobs publish to output repos
-  instead, which a fetch verb is not built for yet (use the API or the
-  `client` library)
+  (`<state>/jobs/<id>/`); only explicitly declared job artifacts captured
+  into durable storage are listed and fetched by `sandman artifacts` and
+  `sandman fetch`. Pipeline outputs remain repository commits, retrieved with
+  `sandman get` (see [docs/workflows.md](docs/workflows.md))
 - Inputs are file-scoped (repo + glob); the daemon itself does not watch
   host directories. `sandman watch <dir> <repo@branch:path>` bridges a local
   source directory into immutable repository revisions (debounced batches,
@@ -1566,9 +1588,10 @@ The CLI mirrors the same surface (`sandman repo`, `commit`, `branch`,
 `get`, `put`, `patch`, `file`, `check`, `pipeline`, `job`, `datum`,
 `flush`, `secret`, `tag`, `logs`, `transaction`, `backup`, `reset`,
 `doctor`, `explain`, `validate`, `plan`, `apply`, `storage`, `retention`,
-`gc`, `backfill`, `artifacts`, `fetch`, `watch`), so every operation in this
-document has a shell verb, and `sandman version` prints both the binary and
-daemon versions.
+`gc`, `backfill`, `artifacts`, `fetch`, `watch`, `status`), so every operation
+in this document has a shell verb;
+[docs/workflows.md](docs/workflows.md) shows end-to-end examples, and
+`sandman version` prints both the binary and daemon versions.
 
 ## Development
 

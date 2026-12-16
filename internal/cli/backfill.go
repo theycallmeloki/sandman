@@ -1,43 +1,88 @@
 package cli
 
-// `sandman backfill plan`: dry-run planning for historical revision
-// backfills. The command reads existing commit, pipeline, and job query
-// APIs only and never creates jobs or moves branches. Execution is a
-// separate follow-up; see docs/backfill.md.
+// `sandman backfill`: historical revision backfill planning and execution.
+// `plan` is the read-only dry-run; `execute` accepts a durable backfill
+// request in the control plane and follows its progress; `status` and
+// `cancel` inspect and gracefully cancel a running backfill. See
+// docs/backfill.md for the execution contract.
 
 import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
+	"sandman/client"
 	"sandman/internal/backfill"
 )
 
 // newBackfillCmd is the `sandman backfill` verb group. Parent registration
-// belongs in dataPlaneCommands() in internal/cli/cli.go; tests construct
-// this command directly until that wiring lands.
+// belongs in dataPlaneCommands() in internal/cli/cli.go.
 func newBackfillCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "backfill",
-		Short: "plan historical revision backfills (dry-run)",
+		Short: "plan, execute, inspect, and cancel historical revision backfills",
 	}
-	cmd.AddCommand(newBackfillPlanCmd())
+	cmd.AddCommand(newBackfillPlanCmd(), newBackfillExecuteCmd(), newBackfillStatusCmd(), newBackfillCancelCmd())
 	return cmd
 }
 
+type backfillFlags struct {
+	repo              string
+	branches          []string
+	from              string
+	to                string
+	failedOnly        bool
+	maxConcurrency    int
+	downstreamPolicy  string
+	destinationBranch string
+	failurePolicy     string
+}
+
+func (f *backfillFlags) add(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&f.repo, "repo", "", "repository whose revisions are backfilled (alternative to positional <repo>)")
+	cmd.Flags().StringArrayVar(&f.branches, "branch", nil, "branch to select on the repository (repeatable; default master)")
+	cmd.Flags().StringVar(&f.from, "from", "", "inclusive starting commit id (default oldest revision on each branch)")
+	cmd.Flags().StringVar(&f.to, "to", "", "inclusive ending commit id (default branch head)")
+	cmd.Flags().BoolVar(&f.failedOnly, "failed-only", false, "keep only revisions with at least one failed job consuming them")
+	cmd.Flags().IntVar(&f.maxConcurrency, "max-concurrency", 1, "maximum number of in-flight backfill jobs (>= 1)")
+	cmd.Flags().StringVar(&f.downstreamPolicy, "downstream", backfill.PolicyNone, "downstream impact policy: none, direct, or all")
+	cmd.Flags().StringVar(&f.destinationBranch, "destination-branch", backfill.DefaultDestinationBranch, "branch backfill outputs publish to in each affected pipeline's output repo")
+	cmd.Flags().StringVar(&f.failurePolicy, "failure-policy", backfill.FailureContinue, "failed revision policy: continue unrelated work or stop new dispatch")
+}
+
+func (f *backfillFlags) resolveRepo(args []string) (string, error) {
+	repo := f.repo
+	if len(args) == 1 {
+		if repo != "" && repo != args[0] {
+			return "", fmt.Errorf("--repo %q conflicts with positional repository %q", repo, args[0])
+		}
+		repo = args[0]
+	}
+	if strings.TrimSpace(repo) == "" {
+		return "", fmt.Errorf("repository is required (pass <repo> or --repo)")
+	}
+	return repo, nil
+}
+
+func (f *backfillFlags) request(repo string) backfill.Request {
+	return backfill.Request{
+		Repo:              repo,
+		Branches:          f.branches,
+		From:              f.from,
+		To:                f.to,
+		FailedOnly:        f.failedOnly,
+		MaxConcurrency:    f.maxConcurrency,
+		Downstream:        f.downstreamPolicy,
+		DestinationBranch: f.destinationBranch,
+		FailurePolicy:     f.failurePolicy,
+	}
+}
+
 func newBackfillPlanCmd() *cobra.Command {
-	var (
-		repo              string
-		branches          []string
-		from              string
-		to                string
-		failedOnly        bool
-		maxConcurrency    int
-		downstreamPolicy  string
-		destinationBranch string
-		asJSON            bool
-	)
+	var f backfillFlags
+	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "plan [repo]",
 		Short: "dry-run backfill plan with affected pipelines and estimated jobs",
@@ -45,31 +90,16 @@ func newBackfillPlanCmd() *cobra.Command {
 			"branches. Selects inclusive from/to ranges on one or more branches,\n" +
 			"optionally restricts to revisions with failed jobs, and previews\n" +
 			"directly affected pipelines plus downstream propagation impact.\n" +
-			"Execution, concurrency, progress, and cancellation are a separate\n" +
-			"follow-up; see docs/backfill.md.",
+			"Execution is `sandman backfill execute`; see docs/backfill.md.",
 		Args:          cobra.MaximumNArgs(1),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 1 {
-				if repo != "" && repo != args[0] {
-					return fmt.Errorf("backfill plan: --repo %q conflicts with positional repository %q", repo, args[0])
-				}
-				repo = args[0]
+			repo, err := f.resolveRepo(args)
+			if err != nil {
+				return fmt.Errorf("backfill plan: %w", err)
 			}
-			if strings.TrimSpace(repo) == "" {
-				return fmt.Errorf("backfill plan: repository is required (pass <repo> or --repo)")
-			}
-			plan, err := backfill.BuildPlan(cliClient(), backfill.Request{
-				Repo:              repo,
-				Branches:          branches,
-				From:              from,
-				To:                to,
-				FailedOnly:        failedOnly,
-				MaxConcurrency:    maxConcurrency,
-				Downstream:        downstreamPolicy,
-				DestinationBranch: destinationBranch,
-			})
+			plan, err := backfill.BuildPlan(cliClient(), f.request(repo))
 			if err != nil {
 				return err
 			}
@@ -80,16 +110,234 @@ func newBackfillPlanCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&repo, "repo", "", "repository whose revisions are backfilled (alternative to positional <repo>)")
-	cmd.Flags().StringArrayVar(&branches, "branch", nil, "branch to select on the repository (repeatable; default master)")
-	cmd.Flags().StringVar(&from, "from", "", "inclusive starting commit id (default oldest revision on each branch)")
-	cmd.Flags().StringVar(&to, "to", "", "inclusive ending commit id (default branch head)")
-	cmd.Flags().BoolVar(&failedOnly, "failed-only", false, "keep only revisions with at least one failed job consuming them")
-	cmd.Flags().IntVar(&maxConcurrency, "max-concurrency", 1, "requested execution concurrency (>= 1; recorded for execution)")
-	cmd.Flags().StringVar(&downstreamPolicy, "downstream", backfill.PolicyNone, "downstream propagation policy: none, direct, or all")
-	cmd.Flags().StringVar(&destinationBranch, "destination-branch", backfill.DefaultDestinationBranch, "branch a future execution would publish to (recorded only; never created or moved by plan)")
+	f.add(cmd)
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON plan")
 	return cmd
+}
+
+func newBackfillExecuteCmd() *cobra.Command {
+	var f backfillFlags
+	var asJSON, wait bool
+	var timeout time.Duration
+	cmd := &cobra.Command{
+		Use:   "execute [repo]",
+		Short: "accept and execute a durable historical revision backfill",
+		Long: "Accept a backfill request as a durable control-plane record and execute\n" +
+			"its planned jobs with bounded concurrency. Each job is pinned to the\n" +
+			"selected revision's immutable commit and publishes to the destination\n" +
+			"branch in its pipeline's output repository; source branches and normal\n" +
+			"pipeline output branches are never modified.",
+		Args:          cobra.MaximumNArgs(1),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			repo, err := f.resolveRepo(args)
+			if err != nil {
+				return fmt.Errorf("backfill execute: %w", err)
+			}
+			if f.maxConcurrency < 1 {
+				return fmt.Errorf("backfill execute: max concurrency must be >= 1 (got %d)", f.maxConcurrency)
+			}
+			req, err := backfillRequest(f.request(repo))
+			if err != nil {
+				return fmt.Errorf("backfill execute: %w", err)
+			}
+			c := cliClient()
+			rec, err := c.CreateBackfill(req)
+			if err != nil {
+				return fmt.Errorf("backfill execute: %w", err)
+			}
+			if !wait || backfillTerminalState(rec.State) {
+				if asJSON {
+					return writeJSONCommand(cmd.OutOrStdout(), rec)
+				}
+				renderBackfillRecord(cmd.OutOrStdout(), rec)
+				return backfillExitError(rec)
+			}
+			rec, err = waitForBackfill(cmd, c, rec, timeout, asJSON)
+			if err != nil {
+				return fmt.Errorf("backfill execute: %w", err)
+			}
+			if asJSON {
+				if err := writeJSONCommand(cmd.OutOrStdout(), rec); err != nil {
+					return err
+				}
+			} else {
+				renderBackfillRecord(cmd.OutOrStdout(), rec)
+			}
+			return backfillExitError(rec)
+		},
+	}
+	f.add(cmd)
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the final JSON backfill record")
+	cmd.Flags().BoolVar(&wait, "wait", true, "wait for the backfill to reach a terminal state")
+	cmd.Flags().DurationVar(&timeout, "timeout", 30*time.Minute, "maximum time to wait for the backfill to finish")
+	return cmd
+}
+
+func newBackfillStatusCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:           "status <backfill-id>",
+		Short:         "show durable backfill progress and item states",
+		Args:          cobra.ExactArgs(1),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			rec, err := cliClient().GetBackfill(args[0])
+			if err != nil {
+				return fmt.Errorf("backfill status: %w", err)
+			}
+			if asJSON {
+				return writeJSONCommand(cmd.OutOrStdout(), rec)
+			}
+			renderBackfillRecord(cmd.OutOrStdout(), rec)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON backfill record")
+	return cmd
+}
+
+func newBackfillCancelCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:           "cancel <backfill-id>",
+		Short:         "gracefully cancel a backfill (stop new dispatch; report running jobs)",
+		Args:          cobra.ExactArgs(1),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			rec, err := cliClient().CancelBackfill(args[0])
+			if err != nil {
+				return fmt.Errorf("backfill cancel: %w", err)
+			}
+			if asJSON {
+				return writeJSONCommand(cmd.OutOrStdout(), rec)
+			}
+			renderBackfillRecord(cmd.OutOrStdout(), rec)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON backfill record")
+	return cmd
+}
+
+func backfillRequest(r backfill.Request) (client.BackfillRequest, error) {
+	if r.MaxConcurrency < 1 {
+		return client.BackfillRequest{}, fmt.Errorf("max concurrency must be >= 1 (got %d)", r.MaxConcurrency)
+	}
+	if r.DestinationBranch == "" {
+		r.DestinationBranch = backfill.DefaultDestinationBranch
+	}
+	if r.FailurePolicy == "" {
+		r.FailurePolicy = backfill.FailureContinue
+	}
+	return client.BackfillRequest{
+		Repo:              r.Repo,
+		Branches:          r.Branches,
+		From:              r.From,
+		To:                r.To,
+		FailedOnly:        r.FailedOnly,
+		MaxConcurrency:    r.MaxConcurrency,
+		DownstreamPolicy:  r.Downstream,
+		DestinationBranch: r.DestinationBranch,
+		FailurePolicy:     r.FailurePolicy,
+	}, nil
+}
+
+func backfillTerminalState(state string) bool {
+	switch state {
+	case client.BackfillStateSucceeded, client.BackfillStateFailed, client.BackfillStateCancelled:
+		return true
+	}
+	return false
+}
+
+func backfillExitError(rec client.BackfillRecord) error {
+	if rec.State == client.BackfillStateFailed {
+		return fmt.Errorf("backfill %s failed: success=%d failure=%d killed=%d skipped=%d",
+			rec.ID, rec.Progress.Success, rec.Progress.Failure, rec.Progress.Killed, rec.Progress.Skipped)
+	}
+	return nil
+}
+
+func waitForBackfill(cmd *cobra.Command, c *client.Client, rec client.BackfillRecord, timeout time.Duration, asJSON bool) (client.BackfillRecord, error) {
+	deadline := time.Now().Add(timeout)
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	last := ""
+	out := cmd.OutOrStdout()
+	for {
+		if backfillTerminalState(rec.State) {
+			return rec, nil
+		}
+		line := backfillProgressLine(rec)
+		if !asJSON && line != last {
+			_, _ = fmt.Fprintln(out, line)
+			last = line
+		}
+		if time.Now().After(deadline) {
+			return rec, fmt.Errorf("backfill %s did not finish within %s (state %s)", rec.ID, timeout, rec.State)
+		}
+		select {
+		case <-cmd.Context().Done():
+			return rec, cmd.Context().Err()
+		case <-ticker.C:
+		}
+		next, err := c.GetBackfill(rec.ID)
+		if err != nil {
+			return rec, err
+		}
+		rec = next
+	}
+}
+
+func backfillProgressLine(r client.BackfillRecord) string {
+	p := r.Progress
+	line := fmt.Sprintf("backfill %s: state=%s total=%d pending=%d running=%d success=%d failure=%d killed=%d skipped=%d",
+		r.ID, r.State, p.Total, p.Pending, p.Running, p.Success, p.Failure, p.Killed, p.Skipped)
+	if len(p.RunningJobs) > 0 {
+		line += " running-jobs=" + strings.Join(p.RunningJobs, ",")
+	}
+	return line
+}
+
+func renderBackfillRecord(w io.Writer, r client.BackfillRecord) {
+	_, _ = fmt.Fprintf(w, "backfill %s: %s\n", r.ID, r.State)
+	_, _ = fmt.Fprintf(w, "  repo: %s branches=%s range=%s..%s\n", r.Repo, strings.Join(r.Branches, ","), rangeLabel(r.From), rangeLabel(r.To))
+	_, _ = fmt.Fprintln(w, "  "+backfillProgressLine(r))
+	if r.CancelRequested {
+		_, _ = fmt.Fprintln(w, "  cancellation requested (running jobs are reported, not killed)")
+	}
+	if len(r.Warnings) > 0 {
+		for _, warn := range r.Warnings {
+			_, _ = fmt.Fprintf(w, "  warning: %s\n", warn)
+		}
+	}
+	for _, it := range r.Items {
+		line := fmt.Sprintf("  - %s <- %s@%s -> %s state=%s", it.Pipeline, it.Revision, it.Branch, it.DestinationBranch, it.State)
+		if it.JobID != "" {
+			line += " job=" + it.JobID
+		}
+		if it.OutputCommit != "" {
+			line += " output=" + it.OutputCommit
+		}
+		if len(it.Provenance) > 0 {
+			line += " provenance=" + strings.Join(it.Provenance, ",")
+		}
+		if it.Reason != "" {
+			line += " reason=" + it.Reason
+		}
+		_, _ = fmt.Fprintln(w, line)
+	}
+}
+
+func rangeLabel(v string) string {
+	if v == "" {
+		return "(default)"
+	}
+	return v
 }
 
 func renderBackfillPlan(w io.Writer, p *backfill.Plan) {
@@ -104,8 +352,8 @@ func renderBackfillPlan(w io.Writer, p *backfill.Plan) {
 		to = "(head)"
 	}
 	_, _ = fmt.Fprintf(w, "  range: from %s to %s\n", from, to)
-	_, _ = fmt.Fprintf(w, "  selection: failed-only=%t max-concurrency=%d downstream=%s destination-branch=%s\n",
-		p.FailedOnly, p.MaxConcurrency, p.DownstreamPolicy, p.DestinationBranch)
+	_, _ = fmt.Fprintf(w, "  selection: failed-only=%t max-concurrency=%d downstream=%s destination-branch=%s failure-policy=%s\n",
+		p.FailedOnly, p.MaxConcurrency, p.DownstreamPolicy, p.DestinationBranch, p.FailurePolicy)
 	_, _ = fmt.Fprintf(w, "  revisions: %d planned, %d skipped, %d excluded by failed-only\n",
 		len(p.Revisions), len(p.SkippedRevisions), p.ExcludedRevisionCount)
 	for _, r := range p.Revisions {

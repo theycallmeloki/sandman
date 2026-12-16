@@ -264,6 +264,7 @@ func cmdDaemon(args []string) {
 	d.rebuildPipelineSubscriberIndex()
 	d.reconcileOrphanCommits()     // finished records stranded before their branch ref surface for an operator
 	d.respawnBackgroundJobs()      // spout/service pipelines come back with their marker state
+	d.resumeBackfills()            // nonterminal durable backfills resume without duplicate work
 	d.restartCronTickers()         // persisted cron schedules died with the old process
 	d.reconcileOperationJournal()  // applied transactions resume their coordinator; stale publication hints clear
 	d.reconcileTriggerDeliveries() // pending size-trigger firings resume or resolve

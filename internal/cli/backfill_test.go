@@ -272,8 +272,113 @@ func TestBackfillPlanCLIErrors(t *testing.T) {
 
 func TestBackfillCommandRegistersPlan(t *testing.T) {
 	cmd := newBackfillCmd()
-	found, _, err := cmd.Find([]string{"plan"})
-	if err != nil || found == nil || found.Name() != "plan" {
-		t.Fatalf("backfill plan subcommand not registered: cmd=%v err=%v", found, err)
+	for _, name := range []string{"plan", "execute", "status", "cancel"} {
+		found, _, err := cmd.Find([]string{name})
+		if err != nil || found == nil || found.Name() != name {
+			t.Fatalf("backfill %s subcommand not registered: cmd=%v err=%v", name, found, err)
+		}
+	}
+}
+
+func TestBackfillCLIExecuteStatusCancel(t *testing.T) {
+	var mu sync.Mutex
+	var gotReq client.BackfillRequest
+	statusCalls := 0
+	record := client.BackfillRecord{
+		SchemaVersion:  client.BackfillSchemaVersion,
+		ID:             "bf-cli-1",
+		State:          client.BackfillStateRunning,
+		Repo:           "src",
+		Branches:       []string{"master"},
+		MaxConcurrency: 2, DownstreamPolicy: "none", DestinationBranch: "backfill", FailurePolicy: "stop",
+		CreatedAt: "2026-01-01T00:00:00Z", StartedAt: "2026-01-01T00:00:00Z",
+		Items: []client.BackfillItem{{
+			Pipeline: "proc", Revision: "c2", Branch: "master", DestinationBranch: "backfill",
+			State: client.BackfillItemPending, Provenance: []string{"c2"},
+		}},
+		Progress: client.BackfillProgress{Total: 1, Pending: 1, RunningJobs: []string{}},
+		Warnings: []string{},
+	}
+	success := func() client.BackfillRecord {
+		r := record
+		r.State = client.BackfillStateSucceeded
+		r.Items = []client.BackfillItem{{
+			Pipeline: "proc", Revision: "c2", Branch: "master", DestinationBranch: "backfill",
+			State: client.BackfillItemSuccess, JobID: "job-1", OutputCommit: "out-1",
+			Provenance: []string{"c2", "out-1"},
+		}}
+		r.Progress = client.BackfillProgress{Total: 1, Success: 1, RunningJobs: []string{}}
+		return r
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/backfills":
+			if err := json.NewDecoder(r.Body).Decode(&gotReq); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(record)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/backfills/bf-cli-1":
+			statusCalls++
+			_ = json.NewEncoder(w).Encode(success())
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/backfills/bf-cli-1/cancel":
+			cancelled := record
+			cancelled.CancelRequested = true
+			cancelled.State = client.BackfillStateCancelling
+			_ = json.NewEncoder(w).Encode(cancelled)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	oldAddr, oldUser, oldPass := addr, authUser, authPass
+	SetAddr(strings.TrimPrefix(srv.URL, "http://"))
+	SetAuth("", "")
+	t.Cleanup(func() {
+		srv.Close()
+		SetAddr(oldAddr)
+		SetAuth(oldUser, oldPass)
+	})
+
+	out, err := runBackfillCommand(t, "execute", "src", "--from", "c2", "--to", "c2",
+		"--max-concurrency", "2", "--downstream", "none", "--destination-branch", "backfill",
+		"--failure-policy", "stop", "--json")
+	if err != nil {
+		t.Fatalf("backfill execute --json: %v\n%s", err, out)
+	}
+	var final client.BackfillRecord
+	if err := json.Unmarshal([]byte(out), &final); err != nil {
+		t.Fatalf("execute --json output is not JSON: %v\n%s", err, out)
+	}
+	if final.ID != "bf-cli-1" || final.State != client.BackfillStateSucceeded || final.Progress.Success != 1 {
+		t.Fatalf("final record = %+v", final)
+	}
+	if gotReq.Repo != "src" || gotReq.From != "c2" || gotReq.To != "c2" || gotReq.MaxConcurrency != 2 || gotReq.FailurePolicy != "stop" || gotReq.DestinationBranch != "backfill" {
+		t.Fatalf("execute request = %+v", gotReq)
+	}
+	if statusCalls == 0 {
+		t.Fatal("execute did not poll progress/status")
+	}
+
+	out, err = runBackfillCommand(t, "status", "bf-cli-1", "--json")
+	if err != nil {
+		t.Fatalf("backfill status --json: %v\n%s", err, out)
+	}
+	if err := json.Unmarshal([]byte(out), &final); err != nil || final.ID != "bf-cli-1" {
+		t.Fatalf("status output = %q, %v", out, err)
+	}
+
+	out, err = runBackfillCommand(t, "cancel", "bf-cli-1", "--json")
+	if err != nil {
+		t.Fatalf("backfill cancel --json: %v\n%s", err, out)
+	}
+	var cancelled client.BackfillRecord
+	if err := json.Unmarshal([]byte(out), &cancelled); err != nil {
+		t.Fatalf("cancel output not JSON: %v\n%s", err, out)
+	}
+	if !cancelled.CancelRequested || cancelled.State != client.BackfillStateCancelling {
+		t.Fatalf("cancel record = %+v", cancelled)
 	}
 }

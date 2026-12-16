@@ -25,6 +25,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ import (
 	"time"
 
 	"sandman/client"
+	cachepkg "sandman/internal/cache"
 	"sandman/internal/store"
 )
 
@@ -105,10 +107,15 @@ type execSide struct {
 }
 
 // shipFile is one file's content crossing the wire (JSON []byte carries
-// base64).
+// base64). Digest is the file's lowercase hex SHA-256; CacheRef marks a
+// digest-only reference that a cache-enabled worker resolves locally and
+// verifies. Older workers ignore Digest/CacheRef and only receive bytes
+// (CacheRef is sent only to workers that advertised cache support).
 type shipFile struct {
-	Path string `json:"path"`
-	Data []byte `json:"data"`
+	Path     string `json:"path"`
+	Data     []byte `json:"data,omitempty"`
+	Digest   string `json:"digest,omitempty"`
+	CacheRef bool   `json:"cacheRef,omitempty"`
 }
 
 // execResult is the worker's reply: the primary and error-handler exit
@@ -133,6 +140,10 @@ type execResult struct {
 	// no repo digest, old worker) — explicit unknown, not a fabricated
 	// value.
 	ImageDigest string `json:"imageDigest,omitempty"`
+	// MissingInputs lists digest references the worker could not satisfy
+	// from its input cache (missing, expired, or corrupted). The control
+	// plane re-ships the bytes and retries; no container was started.
+	MissingInputs []string `json:"missingInputs,omitempty"`
 }
 
 // maxShippedLog bounds the output returned with a result: a runaway
@@ -164,6 +175,11 @@ func cmdWorker(args []string) {
 	fs.Var(&labels, "label", "placement label this host bears (repeatable)")
 	var gpuFilter multiFlag
 	fs.Var(&gpuFilter, "gpu", "GPU device index this worker makes schedulable (repeatable; default: every GPU detected)")
+	cacheDir, cacheMaxBytes, cacheMaxAge, cacheFlagErr := workerCacheFlags(fs)
+	if cacheFlagErr != nil {
+		fmt.Fprintf(os.Stderr, "sandman worker: cache config: %v\n", cacheFlagErr)
+		os.Exit(2)
+	}
 	fs.Parse(args)
 	controlAuth, err := authFromEnv(*authUser, *authPassword, *authPasswordFile)
 	if err != nil {
@@ -175,6 +191,11 @@ func cmdWorker(args []string) {
 	// default); set on both ends it makes registration and direct exec
 	// fail closed.
 	workerToken := workerTokenFromEnv()
+	workerCache, err := openWorkerCache(*cacheDir, *cacheMaxBytes, *cacheMaxAge)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "sandman worker: cache: %v\n", err)
+		os.Exit(1)
+	}
 	if *name == "" {
 		// a bare `sandman worker` is a legal default worker: the unit and
 		// installer can omit every flag, and the node still joins the
@@ -187,6 +208,9 @@ func cmdWorker(args []string) {
 			os.Exit(2)
 		}
 		*name = host
+	}
+	if workerCache != nil {
+		fmt.Fprintf(os.Stderr, "sandman worker %s: input cache enabled (max %d bytes)\n", *name, workerCache.Stats().MaxBytes)
 	}
 
 	// A worker with no explicit control plane discovers the daemon on the
@@ -242,7 +266,7 @@ func cmdWorker(args []string) {
 		addr = *advertise
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /exec", workerExecHandler(*name, workerToken))
+	mux.HandleFunc("POST /exec", workerExecHandlerWithCache(*name, workerToken, workerCache))
 	// remote service support: the control plane asks the worker
 	// to keep a service container alive serving a materialized input
 	// directory; the control-plane host proxies its external port to
@@ -370,9 +394,17 @@ func cmdWorker(args []string) {
 		}
 		fmt.Fprintf(os.Stderr, "sandman worker %s: GPUs schedulable: %v\n", *name, names)
 	}
+	var lastCacheReportErr time.Time
 	for {
 		if err := registerHost(*control, *name, addr, labels, gpus, controlAuth, workerToken); err != nil {
 			fmt.Fprintf(os.Stderr, "sandman worker %s: register: %v\n", *name, err)
+		} else if err := reportHostCache(*control, *name, cacheReportFrom(workerCache), controlAuth, workerToken); err != nil {
+			// An older control plane has no cache-report route; keep the
+			// worker heartbeat unaffected and log at most every 5 minutes.
+			if time.Since(lastCacheReportErr) > 5*time.Minute {
+				fmt.Fprintf(os.Stderr, "sandman worker %s: cache report: %v\n", *name, err)
+				lastCacheReportErr = time.Now()
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -387,6 +419,11 @@ func cmdWorker(args []string) {
 // container starts; rejection is a uniform 401 and never echoes the token.
 // An empty token is the historical default-off endpoint.
 func workerExecHandler(nodeName, token string) http.HandlerFunc {
+	return workerExecHandlerImpl(nodeName, token, nil)
+}
+
+// workerExecHandlerImpl is workerExecHandler with an optional input cache.
+func workerExecHandlerImpl(nodeName, token string, c *cachepkg.Cache) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !workerTokenOK(r, token) {
 			rejectWorkerToken(w)
@@ -398,10 +435,10 @@ func workerExecHandler(nodeName, token string) http.HandlerFunc {
 			return
 		}
 		if req.Stream {
-			serveExecStream(w, r, nodeName, req)
+			serveExecStreamImpl(w, r, nodeName, req, c)
 			return
 		}
-		writeJSON(w, runExec(nodeName, req))
+		writeJSON(w, runExecToWithCache(nodeName, req, nil, c))
 	}
 }
 
@@ -476,7 +513,7 @@ func registerHost(control, name, addr string, labels []string, gpus []GpuInfo, a
 // clients see exactly the old reply. A client that goes away kills the
 // container it named — streaming is interactive, and an abandoned
 // `sandman run --worker` must not leave the transform running.
-func serveExecStream(w http.ResponseWriter, r *http.Request, nodeName string, req execRequest) {
+func serveExecStreamImpl(w http.ResponseWriter, r *http.Request, nodeName string, req execRequest, c *cachepkg.Cache) {
 	w.Header().Set("Content-Type", execStreamType)
 	w.WriteHeader(http.StatusOK)
 	flusher, _ := w.(http.Flusher)
@@ -510,7 +547,7 @@ func serveExecStream(w http.ResponseWriter, r *http.Request, nodeName string, re
 		}
 		return len(p), nil
 	})
-	res := runExecTo(nodeName, req, live)
+	res := runExecToWithCache(nodeName, req, live, c)
 	_ = write(execStreamEvent{Type: "result", Result: &res})
 }
 
@@ -521,7 +558,7 @@ func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 // runExec executes one datum attempt on the worker.
 func runExec(nodeName string, req execRequest) execResult {
-	return runExecTo(nodeName, req, nil)
+	return runExecToWithCache(nodeName, req, nil, nil)
 }
 
 // runExecTo executes one datum attempt on the worker: materialize the
@@ -531,6 +568,16 @@ func runExec(nodeName string, req execRequest) execResult {
 // attempt semantics (recovery, datum timeout, output
 // scan) so a placed job's result is identical to a locally run one.
 func runExecTo(nodeName string, req execRequest, live io.Writer) execResult {
+	return runExecToWithCache(nodeName, req, live, nil)
+}
+
+// runExecToWithCache is runExecTo with an optional content-addressed input
+// cache. CacheRef files are resolved from the cache and digest-verified;
+// full-shipment files are digest-checked when a digest is present and
+// stored best-effort for later attempts. Missing verified inputs abort the
+// attempt before any container starts, reporting the missing digests so the
+// control plane can retry with full bytes.
+func runExecToWithCache(nodeName string, req execRequest, live io.Writer, c *cachepkg.Cache) execResult {
 	dir, err := os.MkdirTemp("", "sandman-worker-*")
 	if err != nil {
 		return execResult{Error: err.Error()}
@@ -557,23 +604,60 @@ func runExecTo(nodeName string, req execRequest, live io.Writer) execResult {
 		mounts = append(mounts, "-v", host+":/sandman/volumes/"+v.Name)
 	}
 	sideDirs := map[string]string{}
+	var missingInputs []string
 	for _, sd := range req.Sides {
 		inDir := filepath.Join(dir, "in", sd.Name)
 		if err := os.MkdirAll(inDir, 0o755); err != nil {
 			return execResult{Error: err.Error()}
 		}
 		for _, f := range sd.Files {
+			var data []byte
+			if f.CacheRef {
+				if f.Digest == "" {
+					return execResult{Error: "cache reference without digest"}
+				}
+				if c != nil {
+					got, ok := c.Get(f.Digest)
+					if ok {
+						data = got
+					}
+				}
+				if data == nil {
+					missingInputs = append(missingInputs, f.Digest)
+					continue
+				}
+			} else {
+				data = f.Data
+				if f.Digest != "" && cachepkg.Digest(data) != f.Digest {
+					return execResult{Error: "input digest mismatch"}
+				}
+				if c != nil {
+					digest := f.Digest
+					if digest == "" {
+						digest = cachepkg.Digest(data)
+					}
+					if _, perr := c.Put(digest, data); perr != nil {
+						// Cache is rebuildable derived state; a local write
+						// failure never fails the attempt.
+						fmt.Fprintf(os.Stderr, "sandman worker %s: cache store: %v\n", nodeName, perr)
+					}
+				}
+			}
 			dst := filepath.Join(inDir, filepath.FromSlash(f.Path))
 			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 				return execResult{Error: err.Error()}
 			}
-			if err := os.WriteFile(dst, f.Data, 0o644); err != nil {
+			if err := os.WriteFile(dst, data, 0o644); err != nil {
 				return execResult{Error: err.Error()}
 			}
 		}
 		env = append(env, sd.Name+"=/sandman/in/"+sd.Name)
 		mounts = append(mounts, "-v", inDir+":/sandman/in/"+sd.Name+":ro")
 		sideDirs[sd.Name] = inDir
+	}
+	if len(missingInputs) > 0 {
+		sort.Strings(missingInputs)
+		return execResult{Error: "worker input cache miss", MissingInputs: missingInputs}
 	}
 	tr := &client.Transform{Image: req.Image, User: req.User, Workdir: req.Workdir}
 	if req.Memory != "" || req.CPU > 0 {
@@ -715,6 +799,9 @@ func (d *daemon) execOnHost(ctx context.Context, h *execHost, req execRequest) (
 	var res execResult
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
 		return execResult{}, err
+	}
+	if len(res.MissingInputs) > 0 {
+		return res, &execCacheMissError{Digests: res.MissingInputs}
 	}
 	if res.Error != "" {
 		return execResult{}, errors.New(res.Error)

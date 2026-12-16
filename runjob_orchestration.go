@@ -647,8 +647,19 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 	// indices reserved from the picked host (never "all GPUs") and released
 	// when the job settles; a cancel while unplaced settles the job killed
 	// like any other in-flight cancel.
+	// Scheduler affinity hints: when the fleet has a cache-enabled worker,
+	// compute the job's input digests so eligible cached workers are
+	// preferred. Hints never relax placement/GPU/liveness constraints, and a
+	// resolution failure simply yields no hints (preparation reports the
+	// real error later).
+	var affinity []string
+	affinityComputed := false
 	for {
-		if h, gpus, ok := p.d.hosts.pickAndReserve(pl.Pipeline.Placement, wantGPU); ok {
+		if !affinityComputed && p.d.hosts.anyCachedHost() {
+			affinity = p.d.inputAffinityDigests(pl, rec)
+			affinityComputed = true
+		}
+		if h, gpus, ok := p.d.hosts.pickAndReserveFor(pl.Pipeline.Placement, wantGPU, affinity); ok {
 			hostName := h.Name
 			rec.Worker = hostName
 			rec.WorkerKind = "worker"

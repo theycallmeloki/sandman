@@ -141,6 +141,7 @@ func TestPlanLinearRangeAndStableJSON(t *testing.T) {
   "maxConcurrency": 2,
   "downstreamPolicy": "none",
   "destinationBranch": "backfill",
+  "failurePolicy": "continue",
   "revisions": [
     {
       "commit": "c2",
@@ -395,6 +396,8 @@ func TestPlanErrors(t *testing.T) {
 		{"zero concurrency", Request{Repo: "src", Branches: []string{"a"}, MaxConcurrency: 0}, []string{"max concurrency must be >= 1"}},
 		{"bad branch", Request{Repo: "src", Branches: []string{"a/b"}, MaxConcurrency: 1}, []string{"invalid branch name", "a/b"}},
 		{"bad destination", Request{Repo: "src", Branches: []string{"a"}, MaxConcurrency: 1, DestinationBranch: "x/y"}, []string{"invalid destination branch"}},
+		{"bad failure policy", Request{Repo: "src", Branches: []string{"a"}, MaxConcurrency: 1, FailurePolicy: "retry"}, []string{"invalid failure policy", "continue or stop"}},
+		{"destination conflicts with normal output", Request{Repo: "src", Branches: []string{"a"}, MaxConcurrency: 1, DestinationBranch: "master"}, []string{"conflicts with pipeline", "normal output branch"}},
 		{"missing branch", Request{Repo: "src", Branches: []string{"nope"}, MaxConcurrency: 1}, []string{"history of src@nope", "not found"}},
 		{"empty branch", Request{Repo: "src", Branches: []string{"empty"}, MaxConcurrency: 1}, []string{"has no revisions"}},
 		{"missing from", Request{Repo: "src", Branches: []string{"a"}, From: "ffffffffffffffff", MaxConcurrency: 1}, []string{"from revision", "not found", "src@a", "commit ids"}},
@@ -418,6 +421,29 @@ func TestPlanErrors(t *testing.T) {
 	}
 	if _, err := BuildPlan(nil, Request{Repo: "src", MaxConcurrency: 1}); err == nil || !strings.Contains(err.Error(), "nil client") {
 		t.Fatalf("nil client error = %v", err)
+	}
+}
+
+func TestPlanFailurePolicyDefaultAndStop(t *testing.T) {
+	f := &fakeClient{
+		histories: map[string]map[string][]client.Commit{
+			"src": {"master": {commit("c1", "", true)}},
+		},
+		pipelines: []client.PipelineInfo{pipeline("proc", "src", "master")},
+	}
+	plan, err := BuildPlan(f, Request{Repo: "src", Branches: []string{"master"}, MaxConcurrency: 1})
+	if err != nil {
+		t.Fatalf("Plan default failure policy: %v", err)
+	}
+	if plan.FailurePolicy != FailureContinue {
+		t.Fatalf("default failure policy = %q, want %q", plan.FailurePolicy, FailureContinue)
+	}
+	plan, err = BuildPlan(f, Request{Repo: "src", Branches: []string{"master"}, MaxConcurrency: 1, FailurePolicy: "STOP"})
+	if err != nil {
+		t.Fatalf("Plan stop failure policy: %v", err)
+	}
+	if plan.FailurePolicy != FailureStop {
+		t.Fatalf("stop failure policy = %q, want %q", plan.FailurePolicy, FailureStop)
 	}
 }
 

@@ -1,14 +1,18 @@
-# Backfill planning (dry-run)
+# Backfill planning and execution
 
 `sandman backfill plan` plans a historical revision backfill and previews
 downstream impact. It is **read-only**: the command issues GET requests
 only and never creates jobs, commits, or branches, and never retargets a
 branch.
 
-Execution (creating jobs, enforcing concurrency, progress, cancellation,
-publishing to the destination branch) is a separate follow-up. This
-command records the requested execution parameters in the plan so that
-follow-up can consume them; it does not execute or simulate jobs.
+`sandman backfill execute` accepts a backfill request as a durable
+control-plane record and executes its planned jobs with bounded
+concurrency, progress reporting, graceful cancellation, a failure policy,
+destination-branch publication, and immutable provenance. It is not an
+in-memory loop: the request, every item, and its durable job id are
+persisted under `<state>/backfills/<id>.json` and execution reconciles
+against durable job records, so restart resumes safely without duplicating
+work. See [Execution contract](#execution-contract) below.
 
 ## Usage
 
@@ -29,9 +33,10 @@ agree).
 | `--from <commit>` | oldest revision on each branch | Inclusive range start; must be a commit id. |
 | `--to <commit>` | branch head | Inclusive range end; must be a commit id. |
 | `--failed-only` | `false` | Keep only revisions with at least one failed job consuming them. |
-| `--max-concurrency <n>` | `1` | Requested execution concurrency; must be `>= 1`. Recorded only by planning. |
+| `--max-concurrency <n>` | `1` | Execution concurrency bound; must be `>= 1`. Recorded by planning and enforced by execution. |
 | `--downstream <policy>` | `none` | Downstream propagation policy: `none`, `direct`, or `all`. |
-| `--destination-branch <branch>` | `backfill` | Branch a future execution would publish to. Recorded/validated only; never created or moved. |
+| `--destination-branch <branch>` | `backfill` | Destination branch in each affected pipeline's output repository; must be a separate branch from the pipeline's normal output branch and from selected source branches on the source repo. Planning never creates or moves it. |
+| `--failure-policy <policy>` | `continue` | How execution handles a failed/killed revision: `continue` keeps dispatching unrelated work; `stop` stops new dispatch after the first failed/killed item. |
 | `--json` | `false` | Emit the stable JSON plan (`schemaVersion: 1`). |
 
 ## Selection semantics
@@ -124,6 +129,7 @@ revisions are deterministically ordered.
 | `maxConcurrency` | int | Requested execution concurrency (`>= 1`). |
 | `downstreamPolicy` | string | `none`, `direct`, or `all`. |
 | `destinationBranch` | string | Recorded destination branch (default `backfill`). |
+| `failurePolicy` | string | `continue` (default) or `stop`. |
 | `revisions` | object[] | Planned revisions: `commit`, `branch`, `parent`, `description`, `createdAt`, optional `failedJobCount`. |
 | `skippedRevisions` | object[] | In-range revisions not planned: `commit`, `branch`, `reason`. |
 | `excludedRevisionCount` | int | Revisions excluded by `--failed-only`. |
@@ -146,6 +152,7 @@ Example:
   "maxConcurrency": 2,
   "downstreamPolicy": "direct",
   "destinationBranch": "backfill",
+  "failurePolicy": "continue",
   "revisions": [],
   "skippedRevisions": [],
   "excludedRevisionCount": 0,
@@ -156,15 +163,197 @@ Example:
 }
 ```
 
+## Execution contract
+
+### Command surface and API
+
+```sh
+sandman backfill execute <repo> --branch master --from <commit> --to <commit>
+sandman backfill execute <repo> --max-concurrency 2 --failure-policy stop \
+  --destination-branch backfill --json
+sandman backfill status <backfill-id> [--json]
+sandman backfill cancel <backfill-id> [--json]
+```
+
+`execute` accepts the same selection/execution flags as `plan`
+(`--repo`, repeatable `--branch`, `--from`, `--to`, `--failed-only`,
+`--max-concurrency`, `--downstream`, `--destination-branch`,
+`--failure-policy`), plus `--json`, `--wait` (default `true`), and
+`--timeout` (default `30m`). With `--wait=false`, it returns the accepted
+running record immediately. In human mode it reports progress changes and
+then the final summary; with `--json` it emits one stable
+`BackfillRecord` JSON document (the final record when waiting, or the
+accepted record with `--wait=false`). `execute` exits non-zero when the
+final state is `failed`; `cancelled` is a successful command outcome.
+`status` prints the current durable snapshot (human or `--json`), and
+`cancel` requests graceful cancellation and returns the updated snapshot.
+
+HTTP endpoints (registered by `registerBackfillRoutes`):
+
+| Method and path | Meaning |
+| --- | --- |
+| `POST /api/v1/backfills` | Accept a backfill request, plan against live state, persist the durable record, and start bounded execution. |
+| `GET /api/v1/backfills` | List durable backfill records (sorted by id). |
+| `GET /api/v1/backfills/{id}` | Inspect current progress, running job ids, and items. |
+| `POST /api/v1/backfills/{id}/cancel` | Request graceful cancellation. |
+
+The request body is `BackfillRequest` (`repo`, `branches`, `from`, `to`,
+`failedOnly`, `maxConcurrency`, `downstreamPolicy`, `destinationBranch`,
+`failurePolicy`). The daemon rebuilds the plan from live state at
+acceptance; a client-supplied plan is never trusted. Validation failures
+(for example a destination branch equal to a pipeline's normal output
+branch) are rejected before any record or job is created, and a
+persistence failure propagates as an error instead of reporting an
+accepted backfill.
+
+### Durable representation, jobs, and concurrency
+
+Acceptance persists one `BackfillRecord` and starts one coordinator over
+it. Planned direct jobs (one per `(pipeline, selected revision, branch)`)
+become items in deterministic plan order. For each item the coordinator:
+
+1. persists the item's durable job id and `dispatching` state before the
+   job exists;
+2. creates one ordinary durable job record pinned to the selected
+   revision's immutable commit (A5/A7 input bindings, never re-reading a
+   branch head) and records it as a manual job (not a downstream
+   processing wave);
+3. spawns it through the normal job execution/settlement/publication path.
+
+At most `maxConcurrency` items are in flight (`dispatching` or `running`)
+at once. Per-pipeline serialization and all normal job semantics (datum
+enumeration, dedup, placement, settlement, publication ordering) are
+preserved. Downstream policies remain planning-impact previews:
+execution runs the direct planned jobs, and manual backfill output does
+not trigger downstream pipelines.
+
+### Destination branch and isolation
+
+Each backfill job publishes to `destinationBranch` in its pipeline's own
+output repository (`<pipeline>` repo), by overriding only that job's
+output branch. The job's normal output branch and the selected source
+repository branches are never moved or rewritten, and the selected
+revision's immutable input binding is derived from the plan snapshot's
+commit id. A pre-existing destination branch is continued linearly through
+the normal publication primitive; the backfill never silently retargets an
+unrelated branch. Planning and acceptance reject a destination branch
+equal to an affected
+pipeline's normal output branch, and a destination branch that is a
+selected source branch when a pipeline's output repository is the source
+repository.
+
+### Progress, cancellation, and failure policy
+
+`BackfillProgress` is recomputed from item states on every durable write:
+
+| Field | Meaning |
+| --- | --- |
+| `total` | Planned item count. |
+| `pending` | Not yet dispatched. |
+| `running` | In flight (`dispatching` or `running`); includes `runningJobs` in item order. |
+| `success` / `failure` / `killed` | Terminal item outcomes mirrored from the durable job. |
+| `skipped` | Items not dispatched (cancelled or stopped by failure policy). |
+| `runningJobs` | Durable job ids of in-flight items, always `[]` when none. |
+
+Cancellation is graceful: `POST /api/v1/backfills/{id}/cancel` sets
+`cancelRequested`, stops dispatching new items, marks remaining pending
+items `skipped` (`cancelled before dispatch`), and **does not kill**
+already-running jobs. Those jobs remain reported in
+`progress.runningJobs`; the record stays `cancelling` until they settle,
+then becomes `cancelled`. `BackfillRecord` states are `pending`,
+`running`, `cancelling`, `succeeded`, `failed`, and `cancelled`.
+
+Failure policy is recorded in the plan and record. Under `continue`, a
+failed or killed item is recorded with its reason and unrelated items keep
+dispatching. Under `stop`, the first `failure`/`killed` item stops new
+dispatch, remaining pending items become `skipped`
+(`not dispatched: failure policy stop`), already-running items settle, and
+the final state is `failed`. A record is `succeeded` only when every item
+finished successfully; any failed/killed item yields `failed`.
+
+### Provenance and JSON record
+
+Every item records its immutable `revision` (the selected input commit),
+source `branch`, `destinationBranch`, durable `jobId`, `outputCommit`,
+`reason`, timestamps, and `provenance`. Provenance starts with the selected
+input revision, then the output commit and its recorded provenance chain
+(when available). The job record independently carries the immutable
+per-leaf input bindings (`inputBindingVersion: 1`, watched repo/branch and
+commit id), and the published output commit carries the normal
+`provenanceFor(inputCommits)` derivation including the selected revision.
+
+`BackfillRecord` (`schemaVersion: 1`) is the stable JSON progress and final
+summary document. Empty collections are always `[]`, never `null`:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `schemaVersion` | int | Always `1`. |
+| `id` | string | Durable backfill id. |
+| `state` | string | `pending`, `running`, `cancelling`, `succeeded`, `failed`, or `cancelled`. |
+| `repo` | string | Selected source repository. |
+| `branches` | string[] | Selected branches, sorted. |
+| `from`, `to` | string | Requested inclusive range endpoints (`""` means default). |
+| `failedOnly` | bool | Whether failed-only selection was applied. |
+| `maxConcurrency` | int | Enforced in-flight item bound (`>= 1`). |
+| `downstreamPolicy` | string | `none`, `direct`, or `all`. |
+| `destinationBranch` | string | Branch backfill outputs publish to. |
+| `failurePolicy` | string | `continue` or `stop`. |
+| `createdAt`, `startedAt`, `finishedAt` | string | RFC3339Nano timestamps; `finishedAt` set when terminal. |
+| `cancelRequested` | bool | True once graceful cancellation was requested. |
+| `items` | object[] | `pipeline`, `revision`, `branch`, `destinationBranch`, `state`, `jobId`, `outputCommit`, `provenance`, `reason`, `started`, `finished`. |
+| `progress` | object | `total`, `pending`, `running`, `success`, `failure`, `killed`, `skipped`, `runningJobs`. |
+| `warnings` | string[] | Planning warnings carried into the record. |
+
+Item states are `pending`, `dispatching`, `running`, `success`, `failure`,
+`killed`, and `skipped`.
+
+### Restart and idempotency
+
+Daemon startup reconciliation (`resumeBackfills`) starts a coordinator for
+every nonterminal durable record. Already-completed items are preserved;
+items that reached a durable terminal job are reconciled from that job
+record (success, failure, killed, reason, output commit, provenance) and
+are not re-executed. Items marked `dispatching` whose job record was never
+written reuse the same durable job id on resume, so no duplicate job is
+created. Items whose job was in flight when the daemon died were already
+settled failed by normal daemon restart recovery (`markStaleJobsFailed`)
+and are recorded per the failure policy; pending items continue within the
+original concurrency bound. Calling resume on a terminal record creates no
+work.
+
+### Execution limits
+
+- Execution covers the direct planned jobs; downstream propagation remains
+  a planning impact estimate, as above.
+- Cancellation is graceful, not a kill: running jobs run to completion and
+  are reported rather than forcibly stopped. Use the existing job cancel API
+  to stop an individual running job if needed.
+- Destination publication is per affected pipeline output repository; the
+  destination branch is a separate branch and its prior head (if any) is
+  the linear parent. No merge, cherry-pick, or source-branch retarget is
+  performed.
+- Failed items may still publish their normal failed-revision semantics
+  (including a partial/empty output commit) on the destination branch
+  through the shared publication path; they never touch the normal output
+  branch.
+- Job dedup tables are shared with normal pipeline execution; a backfill
+  job that skips unchanged datums still records success with its terminal
+  output revision.
+- `--from`/`--to` selection, ambiguous-range failures, and failed-only
+  eligibility follow the planner semantics above; an accepted request is a
+  snapshot and later input branch changes are not applied to its frozen
+  bindings.
+
 ## Dry-run guarantee and limits
 
 - Planning calls only existing read endpoints: branch head/commit
   inspection (commit history), pipeline listing, and (with
   `--failed-only`) bounded job queries. It never calls job-create,
   pipeline-run, branch retarget, or commit-finish APIs.
-- `maxConcurrency` and `destinationBranch` are validated and recorded; the
-  planner does not enforce concurrency, create the destination branch, or
-  guarantee publication semantics. Those belong to the execution follow-up.
+- `maxConcurrency`, `destinationBranch`, and `failurePolicy` are validated
+  and recorded; the planner does not enforce concurrency, create the
+  destination branch, or create jobs. Those are enforced by `execute`
+  (see the execution contract above).
 - Downstream edges are branch-insensitive in the static graph: propagation
   is previewed structurally, not by replanning downstream inputs for the
   destination branch. Branch-specific scheduling is left to execution.

@@ -1174,16 +1174,12 @@ func (d *daemon) runRemoteAttempt(jx *jobExec, dt datum, index, attempt int, sta
 			}
 		}
 	}
+	sides, err := d.shipDatumSides(jx, dt, true)
+	if err != nil {
+		return stateFailed, "materialize input: " + err.Error(), nil
+	}
+	req.Sides = sides
 	for _, sd := range dt.Sides {
-		side := execSide{Name: sd.Name}
-		for _, f := range sd.Files {
-			data, err := d.sideFileData(jx, sd, f)
-			if err != nil {
-				return stateFailed, "materialize input: " + err.Error(), nil
-			}
-			side.Files = append(side.Files, shipFile{Path: f, Data: data})
-		}
-		req.Sides = append(req.Sides, side)
 		req.Env = append(req.Env, sd.Name+"=/sandman/in/"+sd.Name)
 	}
 
@@ -1202,6 +1198,17 @@ func (d *daemon) runRemoteAttempt(jx *jobExec, dt datum, index, attempt int, sta
 	}()
 
 	res, err := d.execOnHost(ctx, jx.host, req)
+	if _, miss := isCacheMissError(err); miss {
+		// The worker advertised a digest it no longer holds (evicted,
+		// expired, or corrupted and discarded). Cache presence is never
+		// proof of correctness: re-ship the full bytes once and retry.
+		sides, serr := d.shipDatumSides(jx, dt, false)
+		if serr != nil {
+			return stateFailed, "materialize input: " + serr.Error(), nil
+		}
+		req.Sides = sides
+		res, err = d.execOnHost(ctx, jx.host, req)
+	}
 	if err != nil {
 		// the host is unreachable or the attempt could not be produced:
 		// an environment problem, not a user-code failure — the pipeline

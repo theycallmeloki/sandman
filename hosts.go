@@ -37,6 +37,47 @@ type execHost struct {
 	Labels []string  `json:"labels,omitempty"`
 	Gpus   []GpuInfo `json:"gpus,omitempty"`
 	Seen   string    `json:"seen"` // last heartbeat, RFC3339Nano
+	// CacheEnabled reports that the worker runs a content-addressed input
+	// cache; CacheDigests is the set of digests it last advertised. These
+	// are affinity/transfer hints only: a worker still verifies an entry's
+	// digest before using it, and a miss falls back to shipping the bytes.
+	CacheEnabled bool            `json:"cacheEnabled,omitempty"`
+	CacheDigests []string        `json:"cacheDigests,omitempty"`
+	CacheStats   *HostCacheStats `json:"cacheStats,omitempty"`
+	// cacheSet is the membership index for CacheDigests. It is replaced,
+	// never mutated, so copies of execHost stay safe to read.
+	cacheSet map[string]struct{}
+}
+
+// HostCacheStats is a worker's reported cache counters and occupancy. It
+// carries no host paths or content.
+type HostCacheStats struct {
+	Hits         uint64 `json:"hits,omitempty"`
+	Misses       uint64 `json:"misses,omitempty"`
+	BytesSaved   uint64 `json:"bytesSaved,omitempty"`
+	Evictions    uint64 `json:"evictions,omitempty"`
+	EvictedBytes uint64 `json:"evictedBytes,omitempty"`
+	Corruptions  uint64 `json:"corruptions,omitempty"`
+	Entries      int    `json:"entries,omitempty"`
+	Bytes        int64  `json:"bytes,omitempty"`
+	MaxBytes     int64  `json:"maxBytes,omitempty"`
+}
+
+// hasCachedDigest reports whether the host advertised holding digest.
+func (h *execHost) hasCachedDigest(digest string) bool {
+	if !h.CacheEnabled {
+		return false
+	}
+	if h.cacheSet != nil {
+		_, ok := h.cacheSet[digest]
+		return ok
+	}
+	for _, d := range h.CacheDigests {
+		if d == digest {
+			return true
+		}
+	}
+	return false
 }
 
 // GpuInfo is one GPU a worker advertises for allocation: the device index
@@ -76,6 +117,14 @@ func (r *hostRegistry) register(name, addr string, labels []string, gpus []GpuIn
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	h := &execHost{Name: name, Addr: addr, Labels: labels, Gpus: gpus, Seen: now()}
+	// A heartbeat refresh must not erase the cache state reported through
+	// the separate cache-report path: the two arrive independently.
+	if prev, ok := r.hosts[name]; ok {
+		h.CacheEnabled = prev.CacheEnabled
+		h.CacheDigests = prev.CacheDigests
+		h.CacheStats = prev.CacheStats
+		h.cacheSet = prev.cacheSet
+	}
 	r.hosts[name] = h
 	if b, ok := r.busy[name]; ok {
 		keep := map[int]bool{}
@@ -118,11 +167,28 @@ func (r *hostRegistry) liveLocked(h *execHost) bool {
 // satisfies the request nothing is reserved and ok is false — the
 // pipeline waits (surfaced as the crashed state) for a host that can.
 func (r *hostRegistry) pickAndReserve(label string, wantGPU int) (execHost, []int, bool) {
+	return r.pickAndReserveFor(label, wantGPU, nil)
+}
+
+// pickAndReserveFor is pickAndReserve with scheduler affinity hints: the
+// caller passes content digests the job wants to read. Among hosts that
+// already satisfy every hard constraint (live heartbeat, placement label,
+// enough free GPUs), hosts advertising more of those digests are preferred,
+// breaking ties by the existing deterministic order. Hints never relax a
+// constraint; with no hints the ordering is identical to pickAndReserve.
+func (r *hostRegistry) pickAndReserveFor(label string, wantGPU int, affinity []string) (execHost, []int, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	affinitySet := map[string]bool{}
+	for _, d := range affinity {
+		if d != "" {
+			affinitySet[d] = true
+		}
+	}
 	type cand struct {
-		name string
-		free []int
+		name  string
+		free  []int
+		hints int
 	}
 	var cands []cand
 	for n, h := range r.hosts {
@@ -148,9 +214,20 @@ func (r *hostRegistry) pickAndReserve(label string, wantGPU int) (execHost, []in
 			}
 		}
 		sort.Ints(free)
-		cands = append(cands, cand{name: n, free: free})
+		hits := 0
+		if len(affinitySet) > 0 && h.CacheEnabled {
+			for d := range affinitySet {
+				if h.hasCachedDigest(d) {
+					hits++
+				}
+			}
+		}
+		cands = append(cands, cand{name: n, free: free, hints: hits})
 	}
 	sort.Slice(cands, func(i, j int) bool {
+		if len(affinitySet) > 0 && cands[i].hints != cands[j].hints {
+			return cands[i].hints > cands[j].hints
+		}
 		if wantGPU > 0 && len(cands[i].free) != len(cands[j].free) {
 			return len(cands[i].free) > len(cands[j].free)
 		}
@@ -170,6 +247,121 @@ func (r *hostRegistry) pickAndReserve(label string, wantGPU int) (execHost, []in
 		return *r.hosts[c.name], got, true
 	}
 	return execHost{}, nil, false
+}
+
+// reportCache replaces a registered host's advertised cache state. The
+// report is only accepted for a registered host (it is not a heartbeat:
+// liveness comes solely from register). It returns the updated host.
+func (r *hostRegistry) reportCache(report hostCacheReport) (execHost, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	h, ok := r.hosts[report.Name]
+	if !ok {
+		return execHost{}, false
+	}
+	var digests []string
+	set := map[string]struct{}{}
+	if report.Enabled {
+		digests = make([]string, 0, len(report.Digests))
+		for _, d := range report.Digests {
+			if !validCacheDigest(d) {
+				continue
+			}
+			if _, dup := set[d]; dup {
+				continue
+			}
+			set[d] = struct{}{}
+			digests = append(digests, d)
+		}
+	}
+	sort.Strings(digests)
+	h.CacheEnabled = report.Enabled
+	if len(digests) == 0 {
+		h.CacheDigests = nil
+		h.cacheSet = nil
+	} else {
+		h.CacheDigests = digests
+		h.cacheSet = set
+	}
+	h.CacheStats = &HostCacheStats{
+		Hits:         report.Hits,
+		Misses:       report.Misses,
+		BytesSaved:   report.BytesSaved,
+		Evictions:    report.Evictions,
+		EvictedBytes: report.EvictedBytes,
+		Corruptions:  report.Corruptions,
+		Entries:      report.Entries,
+		Bytes:        report.Bytes,
+		MaxBytes:     report.MaxBytes,
+	}
+	return cloneHost(h), true
+}
+
+// anyCachedHost reports whether any live host advertises a usable cache.
+func (r *hostRegistry) anyCachedHost() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, h := range r.hosts {
+		if r.liveLocked(h) && h.CacheEnabled {
+			return true
+		}
+	}
+	return false
+}
+
+// workerCacheSummary is the fleet-wide cache aggregate for metrics,
+// summed over live hosts so a vanished worker's stale counters do not
+// persist forever. It has no per-host labels.
+type workerCacheSummary struct {
+	Hosts        int
+	EnabledHosts int
+	Entries      int64
+	Bytes        int64
+	Hits         uint64
+	Misses       uint64
+	BytesSaved   uint64
+	Evictions    uint64
+	EvictedBytes uint64
+	Corruptions  uint64
+}
+
+func (r *hostRegistry) cacheSummary() workerCacheSummary {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var s workerCacheSummary
+	for _, h := range r.hosts {
+		if !r.liveLocked(h) {
+			continue
+		}
+		s.Hosts++
+		if !h.CacheEnabled {
+			continue
+		}
+		s.EnabledHosts++
+		if st := h.CacheStats; st != nil {
+			s.Entries += int64(st.Entries)
+			s.Bytes += st.Bytes
+			s.Hits += st.Hits
+			s.Misses += st.Misses
+			s.BytesSaved += st.BytesSaved
+			s.Evictions += st.Evictions
+			s.EvictedBytes += st.EvictedBytes
+			s.Corruptions += st.Corruptions
+		}
+	}
+	return s
+}
+
+func cloneHost(h *execHost) execHost {
+	c := *h
+	if len(h.CacheDigests) > 0 {
+		c.CacheDigests = append([]string(nil), h.CacheDigests...)
+	}
+	if h.CacheStats != nil {
+		st := *h.CacheStats
+		c.CacheStats = &st
+	}
+	return c
 }
 
 // release frees a job's reserved GPU devices back to its host.
@@ -206,7 +398,7 @@ func (r *hostRegistry) list() []execHost {
 	defer r.mu.Unlock()
 	out := make([]execHost, 0, len(r.hosts))
 	for _, h := range r.hosts {
-		c := *h
+		c := cloneHost(h)
 		if len(h.Gpus) > 0 {
 			c.Gpus = make([]GpuInfo, len(h.Gpus))
 			copy(c.Gpus, h.Gpus)
