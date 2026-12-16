@@ -158,6 +158,7 @@ func (d *daemon) apiHandler() http.Handler {
 	mux.HandleFunc("POST /api/v1/pipelines/{name}/run", d.instrument("pipelines.run", hErr(d.runPipelineH)))
 	mux.HandleFunc("POST /api/v1/pipelines/{name}/trigger", d.instrument("pipelines.trigger", hErr(d.triggerCronH)))
 	mux.HandleFunc("GET /api/v1/jobs", d.instrument("jobs.list", hErr(d.listJobsH)))
+	mux.HandleFunc("GET /api/v1/jobs/query", d.instrument("jobs.query", hErr(d.listJobsH)))
 	mux.HandleFunc("POST /api/v1/jobs/prune", d.instrument("jobs.prune", hErr(d.pruneJobsH)))
 	mux.HandleFunc("GET /api/v1/jobs/{id}", d.instrument("jobs.inspect", hErr(d.inspectJobH)))
 	mux.HandleFunc("GET /api/v1/jobs/{id}/datums", d.instrument("jobs.datums", hErr(d.listDatumsH)))
@@ -171,6 +172,7 @@ func (d *daemon) apiHandler() http.Handler {
 	mux.HandleFunc("GET /api/v1/services/{name}", d.instrument("services.inspect", hErr(d.inspectServiceH)))
 	mux.HandleFunc("GET /api/v1/services/{pipeline}/{path...}", d.instrument("services.proxy", hErr(d.serviceProxyH)))
 	mux.HandleFunc("GET /api/v1/logs", d.instrument("logs.get", hErr(d.logsH)))
+	mux.HandleFunc("POST /api/v1/logs/prune", d.instrument("logs.prune", hErr(d.pruneLogsH)))
 	mux.HandleFunc("POST /api/v1/jobs/{id}/cancel", d.instrument("jobs.cancel", hErr(d.cancelJobH)))
 	mux.HandleFunc("POST /api/v1/jobs/{id}/stop", d.instrument("jobs.stop", hErr(d.cancelJobH)))
 	mux.HandleFunc("DELETE /api/v1/jobs/{id}", d.instrument("jobs.delete", hErr(d.deleteJobH)))
@@ -733,7 +735,8 @@ func (d *daemon) metricsH(w http.ResponseWriter, r *http.Request) error {
 		emitHist(w, "sandman_api_request_seconds", fmt.Sprintf("op=%q", op), om.ok.add(om.err))
 		fmt.Fprintf(w, "sandman_api_request_errors_total{op=%q} %d\n", op, om.err.count)
 	}
-	// fleet state gauges (TTL-cached)
+	// fleet state gauges (TTL-cached; job counts come from the rebuildable
+	// job index, never a historical job-directory scan)
 	jobs, pipes, hosts, hostsGPU, gpus, spouts := d.fleetCounts()
 	fmt.Fprintf(w, "# HELP sandman_hosts_total Registered execution hosts.\n# TYPE sandman_hosts_total gauge\nsandman_hosts_total %d\n", hosts)
 	fmt.Fprintf(w, "# HELP sandman_hosts_with_gpus_total Registered hosts advertising GPUs.\n# TYPE sandman_hosts_with_gpus_total gauge\nsandman_hosts_with_gpus_total %d\n", hostsGPU)
@@ -807,23 +810,9 @@ func (d *daemon) fleetCounts() (jobs, pipes map[string]int64, hosts, hostsGPU, g
 	if time.Since(d.metricCounts.at) < 5*time.Second && d.metricCounts.jobs != nil {
 		return d.metricCounts.jobs, d.metricCounts.pipes, d.metricCounts.hosts, d.metricCounts.hostsGPU, d.metricCounts.gpus, d.metricCounts.spout
 	}
-	jobs = map[string]int64{}
-	entries, err := os.ReadDir(filepath.Join(d.state, "jobs"))
-	if err == nil {
-		for _, e := range entries {
-			if !e.IsDir() {
-				continue
-			}
-			b, err := os.ReadFile(filepath.Join(d.state, "jobs", e.Name(), "job.json"))
-			if err != nil {
-				continue
-			}
-			var rec jobRec
-			if json.Unmarshal(b, &rec) != nil {
-				continue
-			}
-			jobs[rec.State]++
-		}
+	jobs, _ = d.jobStateCounts()
+	if jobs == nil {
+		jobs = map[string]int64{}
 	}
 	pipes = map[string]int64{}
 	pents, err := os.ReadDir(filepath.Join(d.state, "pipelines"))
@@ -894,14 +883,14 @@ func (d *daemon) collectGarbageH(w http.ResponseWriter, r *http.Request) error {
 // re-creating the same pipeline and input must yield fully readable,
 // correct data — no stale cache may resurface collected storage.
 func (d *daemon) collectGarbage() error {
-	for _, j := range d.mustListJobs() {
-		if j.State == stateRunning || j.State == stateQueued {
-			// name the offender: a GC refusal on a stale "running" record
-			// from a dead/cancelled job is a bug in whoever left it, and
-			// the job id + pipeline make the culprit identifiable in one
-			// log line
-			return fmt.Errorf("cannot collect garbage while job %s (pipeline %s) is running", j.ID, j.Pipeline)
-		}
+	if j, ok, err := d.jobIndexFindState(stateRunning, stateQueued); err != nil {
+		return err
+	} else if ok {
+		// name the offender: a GC refusal on a stale "running" record
+		// from a dead/cancelled job is a bug in whoever left it, and
+		// the job id + pipeline make the culprit identifiable in one
+		// log line
+		return fmt.Errorf("cannot collect garbage while job %s (pipeline %s) is running", j.ID, j.Pipeline)
 	}
 	referenced := map[string]bool{}
 	for _, cm := range d.allCommitRecs() {
@@ -1658,18 +1647,31 @@ func (d *daemon) restartDatumH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) listJobsH(w http.ResponseWriter, r *http.Request) error {
-	q := r.URL.Query()
-	var history *int
-	if v := q.Get("history"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			history = &n
-		}
-	}
-	jobs, err := d.listJobsFiltered(q.Get("pipeline"), q.Get("outputCommit"), q["state"], q.Get("full") == "1", history, q["inputCommit"])
+	jq, pageFormat, err := resolveJobQuery(r.URL.Query(), defaultJobListLimit)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, jobs)
+	if r.URL.Path == "/api/v1/jobs/query" {
+		pageFormat = true
+	}
+	page, err := d.queryJobs(jq)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("X-Sandman-Total", strconv.Itoa(page.Total))
+	w.Header().Set("X-Sandman-Limit", strconv.Itoa(page.Limit))
+	w.Header().Set("X-Sandman-Offset", strconv.Itoa(page.Offset))
+	if page.HasMore {
+		w.Header().Set("X-Sandman-Truncated", "true")
+	}
+	if page.NextCursor != "" {
+		w.Header().Set("X-Sandman-Next-Cursor", page.NextCursor)
+	}
+	if pageFormat {
+		writeJSON(w, page)
+		return nil
+	}
+	writeJSON(w, page.Jobs)
 	return nil
 }
 

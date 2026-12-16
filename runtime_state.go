@@ -133,6 +133,12 @@ type runtimeState struct {
 	// report file.
 	orphanReportMu sync.Mutex
 
+	// pipelineLifecycleMu serializes stop/start transitions. It is taken
+	// before pipelineRecMu and may be held while waiting for cancelled jobs
+	// to settle; stopPipeline releases pipelineRecMu before that wait so a
+	// settling job's standbySettle cannot deadlock on the record lock.
+	pipelineLifecycleMu sync.Mutex
+
 	// standbyMu guards standbyActive: a standby pipeline's activation count
 	// so its settle hook never races an incoming job.
 	standbyMu     sync.Mutex

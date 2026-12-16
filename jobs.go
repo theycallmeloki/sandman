@@ -226,6 +226,7 @@ func (d *daemon) saveJob(rec *jobRec) (err error) {
 	// here, so the trigger's duplicate guard never rescans job history.
 	d.observeActiveJob(rec)
 	d.observeOutputJob(rec)
+	d.observeJobIndex(rec)
 	// every job-record change can advance a flush (a new job, a datum
 	// state, a terminal transition): wake the blocking waits
 	d.stateChanged.signal()
@@ -325,91 +326,18 @@ func (d *daemon) requirePipeline(pipeline string) error {
 // Listing jobs for a pipeline that does not exist is an error, not an
 // empty list.
 func (d *daemon) listJobsFiltered(pipeline, outputCommit string, states []string, full bool, history *int, inputCommits []string) ([]client.Job, error) {
-	d.runtime().jobHistoryListings.Add(1)
-	if pipeline != "" {
-		if err := d.requirePipeline(pipeline); err != nil {
-			return nil, err
-		}
-	}
-	entries, err := os.ReadDir(filepath.Join(d.state, "jobs"))
+	page, err := d.queryJobs(jobQuery{
+		Pipeline:     pipeline,
+		OutputCommit: outputCommit,
+		States:       states,
+		Full:         full,
+		History:      history,
+		InputCommits: inputCommits,
+	})
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
 		return nil, err
 	}
-	out := make([]client.Job, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		b, err := os.ReadFile(filepath.Join(d.state, "jobs", e.Name(), "job.json"))
-		if err != nil {
-			continue
-		}
-		var rec jobRec
-		if json.Unmarshal(b, &rec) != nil {
-			continue
-		}
-		if pipeline != "" && rec.Pipeline != pipeline {
-			continue
-		}
-		if outputCommit != "" && rec.OutputCommit != outputCommit {
-			continue
-		}
-		if len(inputCommits) > 0 {
-			want := map[string]bool{}
-			for _, ic := range inputCommits {
-				want[ic] = true
-			}
-			got := map[string]bool{}
-			for _, jic := range rec.InputCommits {
-				if want[jic] {
-					got[jic] = true
-				}
-			}
-			if len(got) != len(want) {
-				continue
-			}
-		}
-		if len(states) > 0 {
-			match := false
-			for _, s := range states {
-				if s == rec.State {
-					match = true
-					break
-				}
-			}
-			if !match {
-				continue
-			}
-		}
-		if history != nil {
-			h := *history
-			keep := h < 0
-			if !keep {
-				if cur, err := d.loadPipeline(rec.Pipeline); err == nil {
-					// depth 0 = current version only; depth N = the current
-					// version plus N older versions (the record's exact
-					// counts: depth 1 lists the two most recent versions)
-					keep = rec.Version >= cur.Version-h
-				}
-			}
-			if !keep {
-				continue
-			}
-		}
-		if full {
-			j := rec.job()
-			j.Transform = rec.Transform
-			j.Input = rec.Input
-			out = append(out, j)
-		} else {
-			out = append(out, rec.job())
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Started > out[j].Started })
-	return out, nil
+	return page.Jobs, nil
 }
 
 // inspectJob is keyed by a job id or the output commit it produced: an
@@ -429,6 +357,17 @@ func (d *daemon) inspectJob(id string) (client.Job, error) {
 		}
 	}
 	// a job may also be keyed by the output commit it produced
+	if info.ID == "" {
+		if jid, ok := d.outputJobs().Smallest(id); ok {
+			if b, err := os.ReadFile(filepath.Join(d.jobDir(jid), "job.json")); err == nil {
+				var r jobRec
+				if json.Unmarshal(b, &r) == nil {
+					rec = &r
+					info = rec.job()
+				}
+			}
+		}
+	}
 	if info.ID == "" {
 		for _, j := range d.mustListJobs() {
 			if j.OutputCommit == id {
@@ -1735,9 +1674,10 @@ func (d *daemon) deleteJob(id string) error {
 	if err := d.cancelJob(id); err != nil {
 		return err
 	}
-	os.Remove(d.logPath(id))
+	d.removeJobLogs(id)
 	err := os.RemoveAll(d.jobDir(id))
 	d.deleteJobArtifacts(id)
+	d.removeJobIndex(id)
 	// a job deleted while still queued never writes a terminal record (its
 	// settle path refuses to resurrect a removed record), so release its
 	// active key and its output-commit link here: an explicitly deleted
@@ -1820,6 +1760,7 @@ func (d *daemon) reset() error {
 	d.activeJobs().Clear()
 	d.outputJobs().Clear()
 	d.pipelineSubs().Clear()
+	d.clearJobIndex()
 	// the spec repository is internal and recreated empty
 	return d.store.CreateRepo("spec")
 }
@@ -2028,7 +1969,10 @@ func (d *daemon) deleteCommit(ref string) error {
 		}
 		os.RemoveAll(d.jobDir(j.ID))
 		d.deleteJobArtifacts(j.ID)
-		os.Remove(d.logPath(j.ID))
+		d.removeJobLogs(j.ID)
+		d.removeJobIndex(j.ID)
+		d.activeJobs().Remove(j.ID)
+		d.outputJobs().Remove(j.ID)
 	}
 	// branch heads that point at a removed commit move to the nearest
 	// surviving ancestor, or the ref goes away. The repair is computed

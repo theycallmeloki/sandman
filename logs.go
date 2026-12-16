@@ -3,8 +3,9 @@ package main
 // Meta plane, log store: every job's container output is captured as
 // timestamped JSON lines under <state>/logs/<jobid>.jsonl and served
 // through GET /api/v1/logs. Plain files, no
-// external backend: a job's logs are complete, streamable in follow mode
-// at any volume, and searchable globally.
+// external backend: a job's logs are streamable in follow mode and
+// searchable globally, with per-file rotation and age retention bounding
+// disk use and per-query limits bounding response cost.
 
 import (
 	"bufio"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -40,21 +42,29 @@ func (d *daemon) logPath(id string) string {
 // goroutine when Stdout and Stderr are the same writer, but that is a
 // property of the caller's wiring, not of this type — concurrent writers
 // must be safe (the partial-line buffer and the file are shared state).
+// emit rotates the file when it would exceed MaxBytes, keeping at most
+// MaxBackups archives so a job's log size is bounded.
 type logCapture struct {
-	f    *os.File
-	mu   sync.Mutex
-	part []byte
+	f          *os.File
+	path       string
+	size       int64
+	maxBytes   int64
+	maxBackups int
+	mu         sync.Mutex
+	part       []byte
 }
 
 func newLogCapture(path string) (*logCapture, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	return newLogCaptureConfig(path, loadLogConfigFromEnv())
+}
+
+func newLogCaptureConfig(path string, cfg logConfig) (*logCapture, error) {
+	cfg.normalize()
+	f, size, err := openRotatingLog(path, cfg)
 	if err != nil {
 		return nil, err
 	}
-	return &logCapture{f: f}, nil
+	return &logCapture{f: f, path: path, size: size, maxBytes: cfg.MaxBytes, maxBackups: cfg.MaxBackups}, nil
 }
 
 func (l *logCapture) Write(p []byte) (int, error) {
@@ -78,7 +88,30 @@ func (l *logCapture) Write(p []byte) (int, error) {
 func (l *logCapture) emit(line string) {
 	b, _ := json.Marshal(logLineRec{T: now(), Line: strings.TrimSuffix(line, "\r")})
 	b = append(b, '\n')
-	l.f.Write(b)
+	if l.maxBytes > 0 && l.size > 0 && l.size+int64(len(b)) > l.maxBytes {
+		l.rotate()
+	}
+	n, _ := l.f.Write(b)
+	l.size += int64(n)
+}
+
+func (l *logCapture) rotate() {
+	if l.f != nil {
+		_ = l.f.Close()
+	}
+	if err := rotateLogFile(l.path, l.maxBackups); err != nil {
+		// reopen the original file so logging continues
+		f, _, _ := openRotatingLog(l.path, logConfig{MaxBytes: 0, MaxBackups: l.maxBackups})
+		l.f = f
+		return
+	}
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		l.f = nil
+		return
+	}
+	l.f = f
+	l.size = 0
 }
 
 // Close flushes any unterminated line and closes the file.
@@ -89,11 +122,15 @@ func (l *logCapture) Close() {
 		l.emit(string(l.part))
 		l.part = nil
 	}
-	l.f.Close()
+	if l.f != nil {
+		_ = l.f.Close()
+	}
 }
 
-// readLogLines decodes a job's log file. A missing file is an empty log;
-// a line a hard crash left torn is skipped, not fatal.
+// readLogLines decodes a job's active log file. A missing file is an
+// empty log; a line a hard crash left torn is skipped, not fatal.
+//
+//nolint:unused // retained for package tests and backward-compatible helpers
 func (d *daemon) readLogLines(id string) []logLineRec {
 	b, err := os.ReadFile(d.logPath(id))
 	if err != nil {
@@ -123,6 +160,14 @@ func sinceOK(r logLineRec, cutoff time.Time) bool {
 	return err == nil && !t.Before(cutoff)
 }
 
+func untilOK(r logLineRec, cutoff time.Time) bool {
+	if cutoff.IsZero() {
+		return true
+	}
+	t, err := time.Parse(time.RFC3339Nano, r.T)
+	return err == nil && !t.After(cutoff)
+}
+
 // ---- query surface ----
 
 // logFilter is the resolved form of GET /api/v1/logs.
@@ -133,18 +178,25 @@ type logFilter struct {
 	datumPath string
 	datum     string
 	since     time.Time // cutoff: lines older are excluded
+	until     time.Time // cutoff: lines newer are excluded
 	follow    bool
+
+	limit    int
+	limitSet bool
+	offset   int
+	tail     int
+	tailSet  bool
+	timeout  time.Duration
+	deadline time.Time
 }
 
 // resolveLogFilter resolves GET /api/v1/logs's query into a filter of
 // pipeline, job (a job id or the output commit it produced), datum path,
-// datum value (a path or its content hash), a since-window, and a follow
-// flag. A datum filter with neither a pipeline nor a job is an error; a
-// since-window excludes lines older than the window relative to query
-// time; follow mode re-resolves the matching job set each tick so logs
-// produced by a mid-stream commit are streamed without a fresh query;
-// and a literal %s in the transform output must pass through verbatim
-// (never a MISSING placeholder).
+// datum value (a path or its content hash), since/until windows, bounded
+// limit/offset/tail/timeout controls, and a follow flag. A datum filter
+// with neither a pipeline nor a job is an error; a literal %s in the
+// transform output must pass through verbatim (never a MISSING
+// placeholder).
 func (d *daemon) resolveLogFilter(r *http.Request) (*logFilter, error) {
 	q := r.URL.Query()
 	f := &logFilter{
@@ -154,12 +206,59 @@ func (d *daemon) resolveLogFilter(r *http.Request) (*logFilter, error) {
 		datum:     q.Get("datum"),
 		follow:    q.Get("follow") == "1",
 	}
+	nowT := time.Now().UTC()
 	if s := q.Get("since"); s != "" {
 		win, err := time.ParseDuration(s)
 		if err != nil {
 			return nil, fmt.Errorf("invalid since %q: %v", s, err)
 		}
-		f.since = time.Now().UTC().Add(-win)
+		f.since = nowT.Add(-win)
+	}
+	if s := q.Get("until"); s != "" {
+		win, err := time.ParseDuration(s)
+		if err != nil {
+			return nil, fmt.Errorf("invalid until %q: %v", s, err)
+		}
+		f.until = nowT.Add(-win)
+	}
+	if s := q.Get("limit"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("limit must be a non-negative integer")
+		}
+		f.limit = n
+		f.limitSet = true
+	}
+	if s := q.Get("offset"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("offset must be a non-negative integer")
+		}
+		f.offset = n
+	}
+	if s := q.Get("tail"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n <= 0 {
+			return nil, fmt.Errorf("tail must be a positive integer")
+		}
+		f.tail = n
+		f.tailSet = true
+	}
+	if s := q.Get("timeout"); s != "" {
+		dur, err := time.ParseDuration(s)
+		if err != nil || dur <= 0 {
+			return nil, fmt.Errorf("invalid timeout %q", s)
+		}
+		f.timeout = dur
+	}
+	cfg := d.logConfig()
+	timeout := cfg.QueryTimeout
+	if f.timeout > 0 {
+		timeout = f.timeout
+	}
+	f.deadline = nowT.Add(timeout)
+	if dl, ok := r.Context().Deadline(); ok && dl.Before(f.deadline) {
+		f.deadline = dl
 	}
 	if f.job != "" {
 		j, err := d.inspectJob(f.job) // also accepts an output commit
@@ -178,36 +277,33 @@ func (d *daemon) resolveLogFilter(r *http.Request) (*logFilter, error) {
 	return f, nil
 }
 
-// logJobIDs resolves the filter to the matching job ids. Follow mode
-// re-resolves per tick so jobs that appear mid-stream are picked up.
-// Logs are searchable globally: with no pipeline or job filter the query
-// resolves every job in the system, so a job's logs are complete and
-// streamable in follow mode at any volume — the global aggregated,
-// searchable log store contract, implemented with the daemon's own log
-// store and no external backend (the reference collector's name is not
-// contractual).
+// logJobIDs resolves the filter to the matching job ids, newest first and
+// bounded to the configured candidate count. Follow mode re-resolves per
+// tick so jobs that appear mid-stream are picked up.
 func (d *daemon) logJobIDs(f *logFilter) ([]string, error) {
-	var ids []string
 	if f.jobID != "" {
-		ids = []string{f.jobID}
-	} else {
-		for _, j := range d.mustListJobs() {
-			if f.pipeline == "" || j.Pipeline == f.pipeline {
-				ids = append(ids, j.ID)
-			}
-		}
+		return []string{f.jobID}, nil
+	}
+	cfg := d.logConfig()
+	jobs, err := d.jobIndexJobsByPipeline(f.pipeline, cfg.QueryMaxJobs)
+	if err != nil {
+		return nil, err
 	}
 	if f.datumPath == "" && f.datum == "" {
+		ids := make([]string, 0, len(jobs))
+		for _, j := range jobs {
+			ids = append(ids, j.ID)
+		}
 		return ids, nil
 	}
 	var out []string
-	for _, id := range ids {
-		rec, err := d.loadJobRec(id)
+	for _, j := range jobs {
+		rec, err := d.loadJobRec(j.ID)
 		if err != nil {
 			continue
 		}
 		if datumMatch(rec.Datums, f.datumPath, f.datum) {
-			out = append(out, id)
+			out = append(out, j.ID)
 		}
 	}
 	return out, nil
@@ -250,49 +346,223 @@ func (d *daemon) loadJobRec(id string) (*jobRec, error) {
 	return &rec, nil
 }
 
-// collectLogs gathers the matching lines, oldest first. Log retrieval
-// works identically whether or not the pipeline was created with
-// per-datum statistics enabled: querying by pipeline, by job, by
-// datum/file filters, in follow mode, or with a since-window returns
-// the user log lines the transform emitted. An empty query on an empty
-// system returns no lines and no error; a nonexistent pipeline or job
-// fails with a "could not get" error; a datum filter without a pipeline
-// or job fails. A job's logs are retrievable in full without loss or
-// truncation — every user log line the execution emitted comes back,
-// and the count matches exactly (a job emitting 10,000 lines returns
-// exactly 10,000 lines, never dropped, truncated, or coalesced);
-// retrieval may be retried within a bounded window because lines can
-// take time to become available after the job finishes.
+type logQueryResult struct {
+	Lines     []string
+	Truncated bool
+	Reason    string
+}
+
+// collectLogs gathers the matching lines, oldest first, with the default
+// per-query limit. It is the compatibility entry point for callers that
+// only need the lines (MCP job_logs, tests).
 func (d *daemon) collectLogs(f *logFilter) ([]string, error) {
-	ids, err := d.logJobIDs(f)
+	res, err := d.collectLogsBounded(f)
 	if err != nil {
 		return nil, err
 	}
-	type ent struct {
-		t    time.Time
-		line string
+	return res.Lines, nil
+}
+
+// collectLogsBounded gathers matching lines oldest first while bounding
+// lines, bytes, jobs, and wall time. A job query with no explicit limit
+// returns up to the configured per-query line limit; an unfiltered global
+// query returns the newest bounded slice rather than loading every line of
+// every job. Explicit limit/offset slice the oldest-first result; tail=N
+// selects the newest N lines.
+func (d *daemon) collectLogsBounded(f *logFilter) (logQueryResult, error) {
+	cfg := d.logConfig()
+	ids, err := d.logJobIDs(f)
+	if err != nil {
+		return logQueryResult{}, err
 	}
-	var all []ent
-	for _, id := range ids {
-		for _, r := range d.readLogLines(id) {
-			if !sinceOK(r, f.since) {
-				continue
-			}
-			t, _ := time.Parse(time.RFC3339Nano, r.T)
-			all = append(all, ent{t: t, line: r.Line})
+	var res logQueryResult
+	if len(ids) == 0 {
+		res.Lines = []string{}
+		return res, nil
+	}
+	deadline := f.deadline
+	if deadline.IsZero() {
+		deadline = time.Now().UTC().Add(cfg.QueryTimeout)
+	}
+	tailMode := f.tailSet || !f.limitSet
+	effectiveLimit := cfg.QueryLimit
+	scoped := f.jobID != "" || f.pipeline != "" || f.datumPath != "" || f.datum != ""
+	if !scoped {
+		effectiveLimit = cfg.QueryGlobalLimit
+	}
+	if f.limitSet {
+		effectiveLimit = f.limit
+	}
+	if f.tailSet {
+		effectiveLimit = f.tail
+	}
+	if effectiveLimit > cfg.QueryMaxLimit {
+		effectiveLimit = cfg.QueryMaxLimit
+	}
+	if effectiveLimit <= 0 {
+		res.Lines = []string{}
+		return res, nil
+	}
+	offset := f.offset
+	if tailMode {
+		offset = 0
+	}
+	needed := effectiveLimit
+	if !tailMode {
+		needed = offset + effectiveLimit
+	}
+	match := func(r logLineRec) bool {
+		return sinceOK(r, f.since) && untilOK(r, f.until)
+	}
+
+	if !tailMode {
+		// Head mode reads oldest jobs first so the bounded scan matches
+		// the oldest-first result slice.
+		for i, j := 0, len(ids)-1; i < j; i, j = i+1, j-1 {
+			ids[i], ids[j] = ids[j], ids[i]
 		}
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].t.Before(all[j].t) })
-	lines := make([]string, len(all))
-	for i, e := range all {
+
+	budget := cfg.QueryMaxBytes
+	var entries []logEntry
+	truncated := false
+	reason := ""
+	var parts [][]logEntry
+	totalTail := 0
+	stop := false
+	for _, id := range ids {
+		if stop {
+			break
+		}
+		if !deadline.IsZero() && time.Now().After(deadline) {
+			truncated = true
+			reason = "timeout"
+			break
+		}
+		chain := d.logChain(id)
+		if !tailMode {
+			// Head/range mode: oldest job and oldest log file first.
+			for ci := 0; ci < len(chain) && !stop; ci++ {
+				path := chain[ci]
+				remaining := needed - len(entries)
+				if remaining <= 0 {
+					break
+				}
+				got, trunc, why := readLogHead(path, match, remaining, &budget, deadline)
+				if len(got) > 0 {
+					entries = append(entries, got...)
+				}
+				if trunc {
+					truncated = true
+					reason = why
+				}
+				if trunc && why == "limit" {
+					stop = true
+				}
+				if why == "timeout" || why == "bytes" {
+					stop = true
+				}
+				if len(entries) >= needed {
+					if ci+1 < len(chain) || id != ids[len(ids)-1] {
+						truncated = true
+						if reason == "" {
+							reason = "limit"
+						}
+					}
+					stop = true
+				}
+			}
+		} else {
+			// Tail mode: newest file and newest job first; collect newest
+			// chunks bounded by needed and byte budget.
+			var jobParts [][]logEntry
+			collected := 0
+			for ci := len(chain) - 1; ci >= 0; ci-- {
+				if collected >= needed {
+					break
+				}
+				path := chain[ci]
+				if _, err := os.Stat(path); err != nil {
+					continue
+				}
+				got, trunc, why := readLogTail(path, match, needed-collected, &budget, deadline)
+				if len(got) > 0 {
+					jobParts = append(jobParts, got)
+					collected += len(got)
+				}
+				if trunc && (why == "timeout" || why == "bytes") {
+					truncated = true
+					reason = why
+					stop = why == "timeout"
+					break
+				}
+				if trunc && why == "limit" {
+					truncated = true
+					if reason == "" {
+						reason = "limit"
+					}
+				}
+				if budget <= 0 {
+					truncated = true
+					if reason == "" {
+						reason = "bytes"
+					}
+					stop = true
+					break
+				}
+			}
+			// jobParts are newest-first chunks; flatten oldest-first.
+			for i := len(jobParts) - 1; i >= 0; i-- {
+				parts = append(parts, jobParts[i])
+			}
+			totalTail += collected
+			if totalTail >= needed && !stop {
+				stop = true
+				if id != ids[len(ids)-1] {
+					truncated = true
+					if reason == "" {
+						reason = "limit"
+					}
+				}
+			}
+		}
+	}
+	if tailMode {
+		for _, p := range parts {
+			entries = append(entries, p...)
+		}
+	}
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].t.Before(entries[j].t) })
+	if tailMode {
+		if len(entries) > effectiveLimit {
+			entries = entries[len(entries)-effectiveLimit:]
+		}
+	}
+	if !tailMode {
+		if offset >= len(entries) {
+			entries = nil
+		} else {
+			entries = entries[offset:]
+		}
+		if len(entries) > effectiveLimit {
+			entries = entries[:effectiveLimit]
+		}
+	}
+	lines := make([]string, len(entries))
+	for i, e := range entries {
 		lines[i] = e.line
 	}
-	return lines, nil
+	res.Lines = lines
+	res.Truncated = truncated
+	res.Reason = reason
+	return res, nil
 }
 
 // logsH serves GET /api/v1/logs: a JSON {"lines": [...]} listing, or a
-// live newline-delimited stream in follow mode.
+// live newline-delimited stream in follow mode. Query limits are reported
+// in X-Sandman-Logs-Truncated / X-Sandman-Logs-Truncated-Reason headers.
 func (d *daemon) logsH(w http.ResponseWriter, r *http.Request) error {
+	d.maybeSweepLogs()
 	f, err := d.resolveLogFilter(r)
 	if err != nil {
 		return err
@@ -300,11 +570,17 @@ func (d *daemon) logsH(w http.ResponseWriter, r *http.Request) error {
 	if f.follow {
 		return d.followLogs(w, r, f)
 	}
-	lines, err := d.collectLogs(f)
+	res, err := d.collectLogsBounded(f)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, map[string][]string{"lines": lines})
+	if res.Truncated {
+		w.Header().Set("X-Sandman-Logs-Truncated", "true")
+		if res.Reason != "" {
+			w.Header().Set("X-Sandman-Logs-Truncated-Reason", res.Reason)
+		}
+	}
+	writeJSON(w, map[string][]string{"lines": res.Lines})
 	return nil
 }
 
@@ -361,7 +637,7 @@ func (d *daemon) followLogs(w http.ResponseWriter, r *http.Request, f *logFilter
 				line, err := rd.ReadString('\n')
 				if len(line) > 0 {
 					var rec logLineRec
-					if json.Unmarshal([]byte(line), &rec) == nil && sinceOK(rec, f.since) {
+					if json.Unmarshal([]byte(line), &rec) == nil && sinceOK(rec, f.since) && untilOK(rec, f.until) {
 						enc.Line = rec.Line
 						b, _ := json.Marshal(enc)
 						b = append(b, '\n')

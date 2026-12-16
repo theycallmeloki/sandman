@@ -46,80 +46,106 @@ func (d *daemon) pruneJobViews(olderThan time.Duration, dryRun bool) (int, error
 }
 
 func (d *daemon) pruneJobDirs(olderThan time.Duration, dryRun bool, dirs []string) (int, error) {
+	n, _, err := d.pruneJobDirsPage(olderThan, dryRun, dirs, 0, "")
+	return n, err
+}
+
+// pruneJobDirsPage is pruneJobDirs with explicit pagination: it walks the
+// rebuildable job index in bounded id-sorted batches instead of reading
+// every historical job record, processes at most limit matching jobs
+// (0 = all), and returns the cursor for the next page.
+func (d *daemon) pruneJobDirsPage(olderThan time.Duration, dryRun bool, dirs []string, limit int, after string) (int, string, error) {
 	if olderThan <= 0 {
-		return 0, fmt.Errorf("job retention must be a positive duration")
+		return 0, "", fmt.Errorf("job retention must be a positive duration")
+	}
+	if limit < 0 {
+		return 0, "", fmt.Errorf("limit must be non-negative")
 	}
 	d.retentionMu.Lock()
 	defer d.retentionMu.Unlock()
 
-	entries, err := os.ReadDir(filepath.Join(d.state, "jobs"))
-	if err != nil {
-		if os.IsNotExist(err) {
-			return 0, nil
-		}
-		return 0, err
-	}
 	now := time.Now()
 	pruned := 0
+	processed := 0
+	last := ""
 	var errs []error
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
+	cursor := after
+	for {
+		batchSize := defaultLogPruneBatch
+		if limit > 0 {
+			if remain := limit - processed; remain < batchSize {
+				batchSize = remain
+			}
+			if batchSize <= 0 {
+				return pruned, last, errors.Join(errs...)
+			}
 		}
-		id := e.Name()
-		rec, err := d.loadJobRec(id)
+		batch, nextBatch, err := d.jobIndexBatch(cursor, batchSize)
 		if err != nil {
-			// A missing or corrupt record is not a prune candidate: leave
-			// the directory for the explicit delete path to handle.
-			continue
+			return pruned, last, errors.Join(errors.Join(errs...), err)
 		}
-		switch rec.State {
-		case stateRunning, stateQueued, stateStandby, statePaused:
-			continue
+		if len(batch) == 0 {
+			return pruned, "", errors.Join(errs...)
 		}
-		if d.jobIsLive(id) {
-			continue
-		}
-		finished := time.Time{}
-		if rec.Finished != "" {
-			if t, err := time.Parse(time.RFC3339Nano, rec.Finished); err == nil {
-				finished = t
+		for _, j := range batch {
+			if limit > 0 && processed >= limit {
+				return pruned, last, errors.Join(errs...)
 			}
-		}
-		if finished.IsZero() {
-			if info, err := os.Stat(filepath.Join(d.jobDir(id), "job.json")); err == nil {
-				finished = info.ModTime()
-			}
-		}
-		if finished.IsZero() || now.Sub(finished) < olderThan {
-			continue
-		}
-		present := false
-		for _, sub := range dirs {
-			if pathExists(filepath.Join(d.jobDir(id), sub)) {
-				present = true
-				break
-			}
-		}
-		if !present {
-			continue
-		}
-		if dryRun {
-			pruned++
-			continue
-		}
-		for _, sub := range dirs {
-			path := filepath.Join(d.jobDir(id), sub)
-			if !pathExists(path) {
+			processed++
+			last = j.ID
+			switch j.State {
+			case stateRunning, stateQueued, stateStandby, statePaused:
 				continue
 			}
-			if err := os.RemoveAll(path); err != nil {
-				errs = append(errs, fmt.Errorf("job %s: %s: %w", id, sub, err))
+			if d.jobIsLive(j.ID) {
+				continue
 			}
+			info, statErr := os.Stat(filepath.Join(d.jobDir(j.ID), "job.json"))
+			if statErr != nil {
+				// A missing or corrupt record is not a prune candidate:
+				// leave the directory for the explicit delete path.
+				continue
+			}
+			finished := timeStart(j.Finished)
+			if finished.IsZero() {
+				finished = info.ModTime()
+			}
+			if finished.IsZero() || now.Sub(finished) < olderThan {
+				continue
+			}
+			present := false
+			for _, sub := range dirs {
+				if pathExists(filepath.Join(d.jobDir(j.ID), sub)) {
+					present = true
+					break
+				}
+			}
+			if !present {
+				continue
+			}
+			if dryRun {
+				pruned++
+				continue
+			}
+			for _, sub := range dirs {
+				path := filepath.Join(d.jobDir(j.ID), sub)
+				if !pathExists(path) {
+					continue
+				}
+				if err := os.RemoveAll(path); err != nil {
+					errs = append(errs, fmt.Errorf("job %s: %s: %w", j.ID, sub, err))
+				}
+			}
+			pruned++
 		}
-		pruned++
+		if nextBatch == "" {
+			return pruned, "", errors.Join(errs...)
+		}
+		if limit > 0 && processed >= limit {
+			return pruned, last, errors.Join(errs...)
+		}
+		cursor = nextBatch
 	}
-	return pruned, errors.Join(errs...)
 }
 
 func pathExists(path string) bool {
@@ -141,6 +167,10 @@ func (d *daemon) jobIsLive(id string) bool {
 // The first sweep is deliberately asynchronous: startup must not wait on a
 // state directory with millions of files.
 func (d *daemon) startJobRetention() {
+	// Log retention rides the same startup/hourly retention lifecycle; it
+	// has its own default retention even when job-scratch retention is
+	// disabled.
+	d.startLogRetention()
 	if d.jobRetention <= 0 && d.jobViewRetention <= 0 {
 		return
 	}
@@ -180,6 +210,8 @@ type pruneJobsResponse struct {
 	OlderThan string `json:"olderThan"`
 	DryRun    bool   `json:"dryRun"`
 	Jobs      int    `json:"jobs"`
+	HasMore   bool   `json:"hasMore,omitempty"`
+	Next      string `json:"next,omitempty"`
 }
 
 // pruneJobsH serves POST /api/v1/jobs/prune. An empty body uses the
@@ -189,6 +221,8 @@ func (d *daemon) pruneJobsH(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		OlderThan string `json:"olderThan"`
 		DryRun    bool   `json:"dryRun"`
+		Limit     int    `json:"limit"`
+		After     string `json:"after"`
 	}
 	if err := decodeBody(r, &body); err != nil {
 		return fmt.Errorf("invalid request body")
@@ -204,10 +238,17 @@ func (d *daemon) pruneJobsH(w http.ResponseWriter, r *http.Request) error {
 	if olderThan <= 0 {
 		return fmt.Errorf("job retention is disabled; pass olderThan")
 	}
-	n, err := d.pruneJobScratch(olderThan, body.DryRun)
+	var dirs = []string{"in", "out", "view", "datum", "tmp"}
+	n, next, err := d.pruneJobDirsPage(olderThan, body.DryRun, dirs, body.Limit, body.After)
 	if err != nil {
 		return fmt.Errorf("pruned %d job(s): %w", n, err)
 	}
-	writeJSON(w, pruneJobsResponse{OlderThan: olderThan.String(), DryRun: body.DryRun, Jobs: n})
+	writeJSON(w, pruneJobsResponse{
+		OlderThan: olderThan.String(),
+		DryRun:    body.DryRun,
+		Jobs:      n,
+		HasMore:   next != "",
+		Next:      next,
+	})
 	return nil
 }

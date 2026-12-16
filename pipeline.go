@@ -1149,10 +1149,13 @@ func (d *daemon) loadAllPipelineRecs() []*pipelineRec {
 // rejected with one), so it has no watermark — stopping it just ends the
 // background job.
 func (d *daemon) stopPipeline(name string) error {
-	d.runtime().pipelineRecMu.Lock()
-	defer d.runtime().pipelineRecMu.Unlock()
+	rt := d.runtime()
+	rt.pipelineLifecycleMu.Lock()
+	defer rt.pipelineLifecycleMu.Unlock()
+	rt.pipelineRecMu.Lock()
 	rec, err := d.loadPipeline(name)
 	if err != nil {
+		rt.pipelineRecMu.Unlock()
 		return notFound("pipeline %q not found", name)
 	}
 	rec.Stopped = true
@@ -1162,11 +1165,19 @@ func (d *daemon) stopPipeline(name string) error {
 			rec.StoppedAt = head.ID
 		}
 	}
+	// Persist the stopped state before waiting for jobs: cancelled jobs
+	// run their deferred standbySettle, which needs pipelineRecMu. If the
+	// save fails, leave in-flight work untouched.
+	err = d.savePipeline(rec)
+	rt.pipelineRecMu.Unlock()
+	if err != nil {
+		return err
+	}
 	// a paused pipeline's in-flight work stops: stopping ends active
 	// processing, so garbage collection can proceed and the
 	// paused pipeline holds no containers
 	d.cancelPipelineJobs(name)
-	return d.savePipeline(rec)
+	return nil
 }
 
 // startPipeline resumes the pipeline and processes the backlog: commits
@@ -1179,8 +1190,11 @@ func (d *daemon) stopPipeline(name string) error {
 // consumed together as one job producing exactly one additional output
 // commit, and the pipeline returns to standby afterward.
 func (d *daemon) startPipeline(name string) error {
-	d.runtime().pipelineRecMu.Lock()
-	defer d.runtime().pipelineRecMu.Unlock()
+	rt := d.runtime()
+	rt.pipelineLifecycleMu.Lock()
+	defer rt.pipelineLifecycleMu.Unlock()
+	rt.pipelineRecMu.Lock()
+	defer rt.pipelineRecMu.Unlock()
 	rec, err := d.loadPipeline(name)
 	if err != nil {
 		return notFound("pipeline %q not found", name)
@@ -1558,11 +1572,13 @@ func (d *daemon) deletePipeline(name string, force, keepRepo bool) error {
 	for _, j := range d.mustListJobs() {
 		if j.Pipeline == name {
 			os.RemoveAll(d.jobDir(j.ID))
-			os.Remove(d.logPath(j.ID))
+			d.removeJobLogs(j.ID)
 			// the records are gone without a terminal write: release the
-			// pipeline's in-flight keys and output links explicitly.
+			// pipeline's in-flight keys, output links, and index entry
+			// explicitly.
 			d.activeJobs().Remove(j.ID)
 			d.outputJobs().Remove(j.ID)
+			d.removeJobIndex(j.ID)
 		}
 	}
 	os.Remove(d.pipelinePath(name))
