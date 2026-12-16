@@ -40,6 +40,7 @@ change) is still caught and published.
 | `--poll <duration>` | Metadata poll interval for change events (default `200ms`, `0` disables). |
 | `--state <path>` | Durable journal path (default `<directory>/.sandman-watch.json`). |
 | `--once` | Reconcile once, publish any pending batch, and exit. |
+| `--rebuild-state` | Quarantine a corrupt journal and rebuild state from the remote branch head. Not applied to a journal whose target differs from the requested target. |
 
 ## Partial and incomplete files
 
@@ -59,6 +60,29 @@ file changes between the scan and the upload, the in-flight batch is
 abandoned (its open commit is deleted) and the directory is rescanned; a
 half-written or stale file never enters a finished revision.
 
+The same applies when a file changes only content between scan and upload
+(same size and mtime), when a sibling `.incomplete` marker appears while the
+batch is uploading, and when a file or directory is deleted during the
+transfer: the open commit is deleted without finishing, the journal's
+published entries stay unchanged, and the next reconciliation converges to
+the current source directory (including the deletion under `--delete`).
+An incomplete marker over an already-published file suppresses its deletion;
+the previous remote copy remains until the marker is removed and the file is
+publishable again.
+
+## Permission and control-plane failures
+
+Read failures (including `EACCES`) abort the scan or in-flight batch before a
+revision is finished; no open commit is left behind and the journal is not
+advanced. Errors name the failing path and include the recovery hint
+(`check that the watcher user can read the source file and its parent
+directories`). Journal writes are authoritative: if staging the pending
+intent fails, the open commit is abandoned and no revision is finished; a
+failed write after finishing is reported while the durable pending intent
+lets the next run adopt the finished commit instead of republishing it. The
+runner reports these errors on stderr and retries on the next event or
+periodic reconciliation.
+
 ## Durable journal and restart recovery
 
 The journal records, for every published file, its relative path, size,
@@ -77,6 +101,25 @@ On startup the watcher settles the in-flight intent before scanning:
 - **Commit still open** — the abandoned open commit is deleted, the intent
   is cleared, and the directory is rescanned and published fresh.
 - **Commit missing** — the intent is cleared and the directory rescanned.
+- **Daemon restarted mid-batch** — an open commit lost by the restarted
+  daemon is treated as missing: the intent is cleared and the whole pending
+  batch is republished as a fresh commit. A partial batch is never finished.
+
+A missing journal starts from the remote branch head (when the control plane
+supports listing it): already-published files with identical content are not
+republished, and remote-only files under the watched prefix are removed
+under `--delete`, so recovery converges to the source directory. If listing
+the branch fails, the sync reports an actionable error and publishes nothing;
+the next sync retries the rebuild.
+
+A corrupted or semantically invalid journal is detected and refused with an
+error naming the journal and the `--rebuild-state` remedy. With
+`--rebuild-state`, the bad file is renamed aside to
+`<journal>.corrupt` (or `.corrupt.N` if that name exists) and excluded from
+publication, state is rebuilt from the remote branch head, and the directory
+is reconciled against that baseline. A valid journal for a different target
+is a configuration mismatch, not corruption: `--rebuild-state` does not move
+it, and the error points to using a different `--state` file.
 
 All publication uses the control plane's normal start/put/delete/finish
 commit lifecycle, so finished watch revisions are immutable and pass through

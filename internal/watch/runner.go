@@ -28,7 +28,40 @@ type RunnerOptions struct {
 	// OnError is called for non-fatal reconciliation/publication errors.
 	// The runner keeps running and retries on the next event/reconcile.
 	OnError func(error)
+
+	// Test seams (unexported): injected clock and arm acknowledgement.
+	clock    runnerClock
+	afterArm func(time.Duration)
 }
+
+type runnerTimer interface {
+	C() <-chan time.Time
+	Reset(time.Duration) bool
+	Stop() bool
+}
+
+type runnerTicker interface {
+	C() <-chan time.Time
+	Stop()
+}
+
+type runnerClock interface {
+	NewTimer(time.Duration) runnerTimer
+	NewTicker(time.Duration) runnerTicker
+}
+
+type stdTimer struct{ *time.Timer }
+
+func (t stdTimer) C() <-chan time.Time { return t.Timer.C }
+
+type stdTicker struct{ *time.Ticker }
+
+func (t stdTicker) C() <-chan time.Time { return t.Ticker.C }
+
+type stdClock struct{}
+
+func (stdClock) NewTimer(d time.Duration) runnerTimer   { return stdTimer{time.NewTimer(d)} }
+func (stdClock) NewTicker(d time.Duration) runnerTicker { return stdTicker{time.NewTicker(d)} }
 
 // Runner drives debounced batches and periodic reconciliation for an
 // Engine.
@@ -53,27 +86,35 @@ func (r *Runner) Run(ctx context.Context) error {
 		return fmt.Errorf("watch: debounce interval must be positive")
 	}
 
-	var debounceTimer *time.Timer
+	clk := r.opts.clock
+	if clk == nil {
+		clk = stdClock{}
+	}
+	var debounceTimer runnerTimer
 	var debounceC <-chan time.Time
 	arm := func() {
 		if debounceTimer == nil {
-			debounceTimer = time.NewTimer(r.opts.Debounce)
+			debounceTimer = clk.NewTimer(r.opts.Debounce)
+			debounceC = debounceTimer.C()
 		} else {
 			if !debounceTimer.Stop() {
 				select {
-				case <-debounceTimer.C:
+				case <-debounceC:
 				default:
 				}
 			}
 			debounceTimer.Reset(r.opts.Debounce)
+			debounceC = debounceTimer.C()
 		}
-		debounceC = debounceTimer.C
+		if r.opts.afterArm != nil {
+			r.opts.afterArm(r.opts.Debounce)
+		}
 	}
 	stopDebounce := func() {
 		if debounceTimer != nil {
 			if !debounceTimer.Stop() {
 				select {
-				case <-debounceTimer.C:
+				case <-debounceC:
 				default:
 				}
 			}
@@ -107,17 +148,23 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	var reconcileC <-chan time.Time
 	if r.opts.Reconcile > 0 {
-		ticker := time.NewTicker(r.opts.Reconcile)
+		ticker := clk.NewTicker(r.opts.Reconcile)
 		defer ticker.Stop()
-		reconcileC = ticker.C
+		reconcileC = ticker.C()
 	}
 	var pollC <-chan time.Time
-	var pollSig string
+	var pollSig, lastPollErr string
 	if r.opts.Poll > 0 {
-		ticker := time.NewTicker(r.opts.Poll)
+		ticker := clk.NewTicker(r.opts.Poll)
 		defer ticker.Stop()
-		pollC = ticker.C
-		pollSig, _ = r.engine.PollSignature()
+		pollC = ticker.C()
+		sig, err := r.engine.PollSignature()
+		if err != nil {
+			lastPollErr = err.Error()
+			reportErr(fmt.Errorf("watch: poll source: %w (the next reconciliation still runs)", err))
+		} else {
+			pollSig = sig
+		}
 	}
 
 	events := r.opts.Events
@@ -136,8 +183,14 @@ func (r *Runner) Run(ctx context.Context) error {
 		case <-pollC:
 			sig, err := r.engine.PollSignature()
 			if err != nil {
+				msg := err.Error()
+				if msg != lastPollErr {
+					lastPollErr = msg
+					reportErr(fmt.Errorf("watch: poll source: %w (the next reconciliation still runs)", err))
+				}
 				continue
 			}
+			lastPollErr = ""
 			if sig != pollSig {
 				pollSig = sig
 				arm()

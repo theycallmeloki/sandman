@@ -1,0 +1,174 @@
+# Reproduce and replay
+
+Sandman records an immutable, redacted reproducibility manifest for every
+terminal job (schema version 1, `client.ManifestSchemaVersion`). Reproduce
+exports that record; replay re-runs a job from it. Reproduce is inspection
+only — it never executes a job and never mutates the job record or manifest.
+
+## Reproduce (export)
+
+```sh
+sandman job reproduce <job-id>                 # write JSON to stdout
+sandman job reproduce <job-id> --export -      # write JSON to stdout
+sandman job reproduce <job-id> --export manifest.json
+```
+
+`--export <path>` writes the document atomically: a temp file in the same
+directory is written, synced, and renamed over the destination, so a failed
+export never leaves a partial file. The manifest is self-contained and can
+be inspected independently.
+
+The endpoint is `GET /api/v1/jobs/{id}/reproduce` (an output commit id also
+resolves to its producing job). The client method is `GetJobReproduce`.
+
+### Export schema version 1
+
+Top-level document (`client.ReproduceManifest`):
+
+| Field | Description |
+| --- | --- |
+| `schemaVersion` | Export schema version; currently `1` (`client.ReproduceSchemaVersion`). |
+| `exportedAt` | RFC 3339 UTC timestamp of the export operation. |
+| `manifest` | The job's immutable reproducibility manifest (below). |
+| `missingFields` | Sorted list of required schema-v1 fields the source job could not populate. Empty array when complete. |
+
+`manifest` is `client.ReproducibilityManifest`:
+
+- identity/state: `schemaVersion` (manifest schema 1), `id` (content digest),
+  `jobId`, `pipeline`, `pipelineVersion`, `pipelineVersionRef`, `state`,
+  `reason`, `inputBindingVersion`
+- input bindings: `inputs[]` (`path`, `key`, `name`, `repo`, `branch`,
+  `commit`) and `inputCommits[]`
+- execution evidence: `image`, `imageDigest` (explicit `null` when unknown),
+  `transform` (hash, image, cmd, workdir, user, resource-relevant fields,
+  and **names only** for environment variables and secret bindings),
+  `worker` (identity, kind, labels), `runtime` (daemon/go/os/arch)
+- results/lineage: `outputCommit`, `datums` (counts), `attempts[]`
+  (number, job id, timestamps, state, reason, retried datums),
+  `timestamps`, `createdAt`
+- replay lineage (present only on replay jobs): `replayOf`, `replayMode`,
+  `replayBranch`
+
+### Redaction
+
+Manifests and exports never contain environment variable values or secret
+material. Transform environment variables are recorded by name only
+(`envNames`) and secret bindings by secret name and env-var name only
+(`secretNames`, `secretEnvNames`). Runtime metadata is names/versions only;
+worker identity is a name/label, never an address or host path.
+
+### Explicit missing fields
+
+The exporter never invents values. Schema-v1 required fields that are absent
+are listed in `missingFields`:
+
+`jobId`, `pipeline`, `pipelineVersion`, `state`, `inputs`,
+`inputs[i].repo`, `inputs[i].branch`, `inputs[i].commit`, `image`,
+`imageDigest`, `worker.identity`, `transform.hash`, `attempts`,
+`outputCommit`, `timestamps.finished`.
+
+An explicitly empty input side (no finished head at job creation) is
+reported as a missing commit binding rather than silently treated as
+reproducible.
+
+## Replay
+
+```sh
+sandman job replay <job-id>
+sandman job replay <job-id> --failed-only
+```
+
+Endpoints: `POST /api/v1/jobs/{id}/replay` with `{"failedOnly": bool}`.
+Client methods: `ReplayJob(id, failedOnly)`.
+
+A replay always creates a **new job** linked to the original via `replayOf`
+(the original job record and its manifest are never mutated). Execution
+uses:
+
+- the original job's recorded immutable input bindings (never current branch
+  heads),
+- the recorded pipeline version (the archived immutable version record; if
+  it is not archived, the current record is accepted only when its version
+  is still the exact recorded version — otherwise replay fails explicitly
+  rather than falling back to the current pipeline head),
+- the recorded immutable image digest, pinned as `repository@digest`. A job
+  with a null/missing digest cannot be replayed; replay never falls back to
+  the latest digest for an image tag.
+
+### Output naming
+
+A replay publishes to a linked branch of the pipeline's output repository:
+`replay-<original-job-id>`. The normal output branch and its commits are
+never moved or overwritten. Replay jobs are manual (`manual: true`), so
+their outputs do not propagate downstream. The replay branch is recorded in
+the new job and manifest (`replayBranch`) and returned in the replay result.
+
+### Lineage and attempts
+
+The original manifest's attempts are preserved unchanged. The new job's
+manifest `attempts` lists the original attempt(s), any earlier replay
+attempts, and then the new replay attempt, each with its job id and terminal
+state. Replaying a failed/killed replay creates a new attempt linked to the
+same original job.
+
+### Idempotency and deduplication
+
+Replay creation is serialized and durable-state checked:
+
+- if an identical replay (same original job, mode, and failed-datum set) is
+  already `queued`, `running`, or `success`, the existing job is returned
+  with `deduplicated: true` and no new work is launched;
+- a `failure` or `killed` replay is not reused — an explicit retry creates a
+  new linked attempt;
+- the rule survives daemon restart because it scans durable job records.
+
+### Failure preflight
+
+Before creating a job, replay checks:
+
+- a recorded, valid image digest exists;
+- the pinned image is available locally when the runner can check (a missing
+  image is a clear error; no registry pull is attempted by preflight);
+- if the original execution ran on a remote worker, that recorded worker is
+  still live; placement/GPU requirements have a satisfiable live worker.
+
+These produce clear synchronous errors instead of a silently different image
+or an indefinitely queued job.
+
+### `--failed-only`
+
+In failed-only mode, only datums recorded `failed` in the original execution
+are relaunched (with the recorded bindings, transform, and pinned image).
+Datums recorded `success`, `recovered`, or `skipped` are carried forward
+from the pipeline dedup table and are **not** re-executed. The result reports:
+
+- `replayed`: failed datums selected for relaunch,
+- `skipped`: successful/recovered/skipped datums left alone,
+- `unreplayable`: datums whose recorded outcome is unavailable, plus
+  job-level failures with no failed datum to reconstruct, plus failed datums
+  whose recorded input bindings cannot be loaded. Reasons are listed in
+  `unreplayableReasons`.
+
+Failure cases are reported explicitly:
+
+- a failed job with no failed datums (for example a merge/egress failure)
+  yields `unreplayable: 1` with the job-level reason instead of re-running
+  successful datums;
+- a successful original job yields `replayed: 0` and `skipped: N` with no new
+  job;
+- if the recorded input bindings/commits cannot be resolved, the selected
+  failed datums are counted unreplayable and no job is launched.
+
+### Exit status
+
+`sandman job replay` waits for the replay job to reach a terminal state and
+exits non-zero when the replay job ends `failure` or `killed`, or when the
+replay has any unreplayable items. A successful replay (including a
+deduplicated successful one) exits zero.
+
+### Restart and retry
+
+A replay job that was queued/running when the daemon died is settled
+`failed` (`daemon restarted mid-job`) by the normal restart recovery, keeping
+its replay lineage fields; retrying the replay creates a new linked attempt.
+A successfully completed replay is deduplicated on repeat calls.

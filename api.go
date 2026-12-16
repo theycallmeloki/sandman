@@ -114,6 +114,7 @@ func routeConn(c net.Conn, apiConns chan<- net.Conn, text func(net.Conn, *bufio.
 func (d *daemon) apiHandler() http.Handler {
 	mux := http.NewServeMux()
 	d.registerManifestArtifactRoutes(mux)
+	d.registerReplayRoutes(mux)
 	mux.HandleFunc("POST /api/v1/repos", d.instrument("repos.create", hErr(d.createRepoH)))
 	mux.HandleFunc("GET /api/v1/repos", d.instrument("repos.list", hErr(d.listReposH)))
 	mux.HandleFunc("GET /api/v1/repos/{name}", d.instrument("repos.inspect", hErr(d.inspectRepoH)))

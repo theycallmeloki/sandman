@@ -205,3 +205,74 @@ The Go API in `sandman/internal/project` exposes the schema types, `Parse`,
 `ValidateBytes`, `ValidateFile`, and `(*Project).ClientPipelines()`, which
 resolves all declared references into concrete `client.Pipeline` values for
 plan/apply consumers.
+
+## Planning (`sandman plan`)
+
+`sandman plan sandman.yaml` compares the validated project definition with
+live control-plane state without mutating it:
+
+```sh
+sandman plan sandman.yaml
+sandman plan sandman.yaml --json
+```
+
+Planning uses the same validation and reference-resolution model as apply,
+so the two cannot disagree about the desired pipelines. The plan reports:
+
+- **new repos** — declared repositories that do not exist yet;
+- **pipeline changes and versions** — each declared pipeline as `create`
+  (resulting version 1), `update` (current version to next version, with the
+  changed top-level fields), or `noop` (current version unchanged);
+- **missing secrets** — declared secret names absent from the control-plane
+  secret store;
+- **resource requirements** — each declared resource profile with its
+  requests/limits and the pipelines that reference it;
+- **affected downstream pipelines** — existing live pipelines that consume a
+  new declared repository or a changed pipeline's output repository;
+- **likely reprocessing** — pipelines whose current input head will process
+  or re-run as a result of the planned changes, including requested
+  `reprocess` updates and affected downstream pipelines.
+
+Rerunning `sandman plan` against unchanged state reports `no changes`; the
+JSON output carries `"noChanges": true` with empty `newRepos` and noop
+pipeline entries. Planning only issues read requests, so server state is
+unchanged.
+
+## Applying (`sandman apply`)
+
+`sandman apply sandman.yaml` validates the definition, computes the same
+plan, and applies it:
+
+```sh
+sandman apply sandman.yaml
+sandman apply sandman.yaml --json
+```
+
+Apply refuses to run when declared secrets are missing, naming every missing
+secret and the out-of-band `sandman secret create` step before any mutation.
+It also refuses concurrent drift: if a declared repository appeared or
+disappeared, or a declared pipeline's version or definition changed after
+planning (including between staging and transaction finish), apply fails
+with a concurrent-drift error and leaves existing state untouched.
+
+When apply proceeds, it creates missing declared repositories through the
+repo API and stages every declared pipeline create/update into one
+transaction through the existing `/api/v1/transactions` and
+`/api/v1/pipelines?transaction=<id>` endpoints, then finishes the
+transaction atomically. The control plane's transaction validation,
+planning, baseline conflict detection and durable rollback semantics apply
+unchanged; apply does not introduce a new mutation path:
+
+- only declared repositories and pipelines are created/updated (extra live
+  resources are never deleted);
+- a missing secret or concurrent drift blocks actionably before mutation;
+- if staging, repository creation or transaction finish fails midway, the
+  transaction is aborted and repositories created by that attempt are
+  removed, so no partial deployment remains (if cleanup itself reports an
+  error, the error names the transaction/repository recovery actions);
+- rerunning apply against unchanged state is a no-op that opens no
+  transaction and leaves versions/revisions stable.
+
+The `--json` apply result is a stable object with `project`, `noChanges`,
+`createdRepos`, `createdPipelines`, `updatedPipelines`, `transactionId`
+(omitted for no-op or repository-only changes), and optional `file`.

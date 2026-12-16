@@ -79,25 +79,32 @@ func ValidateBytes(fileName string, data []byte) *Report {
 	return rep
 }
 
+// ParseFile reads, parses, and validates a project definition from path.
+// File I/O failures become an io diagnostic in the report rather than a
+// separate error channel, so callers always render one stable report shape.
+func ParseFile(path string) (*Project, *Report) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return &Project{}, fileErrorReport(path, fmt.Sprintf("cannot read project file: %v", err))
+	}
+	if info.IsDir() {
+		return &Project{}, fileErrorReport(path, "project path is a directory; pass a project definition file (for example sandman.yaml)")
+	}
+	if info.Size() > maxProjectFileBytes {
+		return &Project{}, fileErrorReport(path, fmt.Sprintf("project file is %d bytes; the limit is %d bytes", info.Size(), maxProjectFileBytes))
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return &Project{}, fileErrorReport(path, fmt.Sprintf("cannot read project file: %v", err))
+	}
+	return Parse(path, data)
+}
+
 // ValidateFile reads and validates a project definition from path. File I/O
 // failures become an io diagnostic in the report rather than a separate
 // error channel, so callers always render one stable report shape.
 func ValidateFile(path string) *Report {
-	info, err := os.Stat(path)
-	if err != nil {
-		return fileErrorReport(path, fmt.Sprintf("cannot read project file: %v", err))
-	}
-	if info.IsDir() {
-		return fileErrorReport(path, "project path is a directory; pass a project definition file (for example sandman.yaml)")
-	}
-	if info.Size() > maxProjectFileBytes {
-		return fileErrorReport(path, fmt.Sprintf("project file is %d bytes; the limit is %d bytes", info.Size(), maxProjectFileBytes))
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return fileErrorReport(path, fmt.Sprintf("cannot read project file: %v", err))
-	}
-	_, rep := Parse(path, data)
+	_, rep := ParseFile(path)
 	return rep
 }
 

@@ -1,0 +1,182 @@
+package cli
+
+// `sandman plan <file>`: dry-run desired-vs-actual comparison for a
+// declarative project definition. Planning reads live state only and never
+// mutates the control plane. `sandman apply <file>` applies the same plan.
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+
+	"github.com/spf13/cobra"
+	"sandman/client"
+	"sandman/internal/project"
+)
+
+func newPlanCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "plan <file>",
+		Short: "dry-run plan comparing a project definition with live state",
+		Long: "Compare a declarative project definition (sandman.yaml) with live\n" +
+			"control-plane state without mutating anything. Reports new repositories,\n" +
+			"pipeline creates/updates with versions, missing secrets, resource\n" +
+			"requirements, affected downstream pipelines, and likely reprocessing.\n" +
+			"See docs/project-definition.md.",
+		Args:          cobra.ExactArgs(1),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			file := args[0]
+			p, err := loadProjectForPlan(cmd, file)
+			if err != nil {
+				return err
+			}
+			pl, err := project.PlanLive(cliClient(), p, file)
+			if err != nil {
+				return fmt.Errorf("plan: %w", err)
+			}
+			if asJSON {
+				b, err := json.MarshalIndent(pl, "", "  ")
+				if err != nil {
+					return fmt.Errorf("plan: encode JSON plan: %w", err)
+				}
+				if _, err := fmt.Fprintln(cmd.OutOrStdout(), string(b)); err != nil {
+					return fmt.Errorf("plan: write JSON plan: %w", err)
+				}
+				return nil
+			}
+			renderPlan(cmd.OutOrStdout(), pl)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON plan")
+	return cmd
+}
+
+func loadProjectForPlan(cmd *cobra.Command, file string) (*project.Project, error) {
+	p, rep := project.ParseFile(file)
+	if rep.Valid {
+		return p, nil
+	}
+	for _, d := range rep.Diagnostics {
+		loc := file
+		if d.Line > 0 {
+			loc = file + ":" + strconv.Itoa(d.Line)
+		}
+		if d.Path != "" {
+			loc += ": " + d.Path
+		}
+		fmt.Fprintf(cmd.ErrOrStderr(), "sandman: %s: %s\n", loc, d.Message)
+	}
+	fmt.Fprintf(cmd.ErrOrStderr(), "sandman: %s: %d error(s)\n", file, len(rep.Diagnostics))
+	return nil, project.ErrInvalid
+}
+
+func renderPlan(w io.Writer, pl *project.Plan) {
+	title := pl.Project
+	if pl.File != "" {
+		title += " (" + pl.File + ")"
+	}
+	_, _ = fmt.Fprintf(w, "plan: %s\n", title)
+
+	if len(pl.NewRepos) == 0 {
+		_, _ = fmt.Fprintln(w, "new repos: none")
+	} else {
+		_, _ = fmt.Fprintf(w, "new repos: %s\n", strings.Join(pl.NewRepos, ", "))
+	}
+
+	_, _ = fmt.Fprintln(w, "pipelines:")
+	if len(pl.Pipelines) == 0 {
+		_, _ = fmt.Fprintln(w, "  (none)")
+	}
+	for _, ch := range pl.Pipelines {
+		switch ch.Action {
+		case project.ActionCreate:
+			_, _ = fmt.Fprintf(w, "  create %s (v%d)\n", ch.Name, ch.Version)
+		case project.ActionUpdate:
+			_, _ = fmt.Fprintf(w, "  update %s (v%d -> v%d): %s\n", ch.Name, ch.CurrentVersion, ch.Version, strings.Join(ch.ChangedFields, ", "))
+		default:
+			_, _ = fmt.Fprintf(w, "  noop %s (v%d)\n", ch.Name, ch.Version)
+		}
+	}
+
+	if len(pl.MissingSecrets) == 0 {
+		_, _ = fmt.Fprintln(w, "missing secrets: none")
+	} else {
+		_, _ = fmt.Fprintf(w, "missing secrets: %s (create them out of band before apply)\n", strings.Join(pl.MissingSecrets, ", "))
+	}
+
+	_, _ = fmt.Fprintln(w, "resource requirements:")
+	if len(pl.Resources) == 0 {
+		_, _ = fmt.Fprintln(w, "  (none)")
+	}
+	for _, r := range pl.Resources {
+		line := "  " + r.Name
+		if len(r.Pipelines) > 0 {
+			line += " (pipelines: " + strings.Join(r.Pipelines, ", ") + ")"
+		}
+		if req := formatResourceRequests(r.Requests); req != "" {
+			line += " requests: " + req
+		}
+		if lim := formatResourceLimits(r.Limits); lim != "" {
+			line += " limits: " + lim
+		}
+		_, _ = fmt.Fprintln(w, line)
+	}
+
+	if len(pl.AffectedDownstreamPipelines) == 0 {
+		_, _ = fmt.Fprintln(w, "affected downstream pipelines: none")
+	} else {
+		_, _ = fmt.Fprintf(w, "affected downstream pipelines: %s\n", strings.Join(pl.AffectedDownstreamPipelines, ", "))
+	}
+
+	_, _ = fmt.Fprintln(w, "likely reprocessing:")
+	if len(pl.LikelyReprocessing) == 0 {
+		_, _ = fmt.Fprintln(w, "  (none)")
+	}
+	for _, r := range pl.LikelyReprocessing {
+		_, _ = fmt.Fprintf(w, "  %s: %s\n", r.Pipeline, r.Reason)
+	}
+
+	if pl.NoChanges {
+		_, _ = fmt.Fprintln(w, "no changes")
+	}
+}
+
+func formatResourceRequests(r *client.ResourceRequests) string {
+	if r == nil {
+		return ""
+	}
+	var parts []string
+	if r.CPU != 0 {
+		parts = append(parts, "cpu="+strconv.FormatFloat(r.CPU, 'f', -1, 64))
+	}
+	if r.Memory != "" {
+		parts = append(parts, "memory="+r.Memory)
+	}
+	if r.Disk != "" {
+		parts = append(parts, "disk="+r.Disk)
+	}
+	if r.GPU != 0 {
+		parts = append(parts, "gpu="+strconv.Itoa(r.GPU))
+	}
+	return strings.Join(parts, " ")
+}
+
+func formatResourceLimits(l *client.ResourceLimits) string {
+	if l == nil {
+		return ""
+	}
+	var parts []string
+	if l.CPU != 0 {
+		parts = append(parts, "cpu="+strconv.FormatFloat(l.CPU, 'f', -1, 64))
+	}
+	if l.Memory != "" {
+		parts = append(parts, "memory="+l.Memory)
+	}
+	return strings.Join(parts, " ")
+}

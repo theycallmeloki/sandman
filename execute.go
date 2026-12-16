@@ -451,9 +451,26 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 	reprocess := pl.Pipeline.Reprocess
 	rec.DatumStates = map[string]string{}
 	skipped := map[string]bool{}
+	// Failed-only replay: only the explicitly selected failed datums from
+	// the original execution are executed. Every other datum keeps its
+	// carried output from the pipeline dedup table and is recorded as
+	// skipped, so successful items are never re-executed. Full replay
+	// leaves the filter empty and processes every datum.
+	var replayOnly map[string]bool
+	if rec.ReplayMode == client.ReplayModeFailedOnly && len(rec.ReplayOnlyDatums) > 0 {
+		replayOnly = make(map[string]bool, len(rec.ReplayOnlyDatums))
+		for _, id := range rec.ReplayOnlyDatums {
+			replayOnly[id] = true
+		}
+	}
 	var todo []datum
 	for _, dt := range datums {
-		if st, ok := dedup[dt.ID]; ok && !reprocess && st.Outcome == stateSuccess && st.Hash == dt.Hash {
+		if replayOnly != nil && !replayOnly[dt.ID] {
+			rec.DatumStates[dt.ID] = stateSkipped
+			skipped[dt.ID] = true
+			continue
+		}
+		if (replayOnly == nil || !replayOnly[dt.ID]) && dedupSkip(dedup, reprocess, dt) {
 			rec.DatumStates[dt.ID] = stateSkipped
 			skipped[dt.ID] = true
 			continue
@@ -782,6 +799,13 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 			d.notifyCommit(sc)
 		}
 	}
+}
+
+// dedupSkip reports whether a datum may be carried forward from the
+// pipeline dedup table instead of re-executed.
+func dedupSkip(dedup map[string]datumState, reprocess bool, dt datum) bool {
+	st, ok := dedup[dt.ID]
+	return ok && !reprocess && st.Outcome == stateSuccess && st.Hash == dt.Hash
 }
 
 // publishTerminal is the checked entry point used by runJob: a publication

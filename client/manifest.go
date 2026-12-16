@@ -108,6 +108,13 @@ type ReproducibilityManifest struct {
 	Attempts            []ManifestAttempt    `json:"attempts"`
 	Timestamps          ManifestTimestamps   `json:"timestamps"`
 	CreatedAt           string               `json:"createdAt,omitempty"`
+	// Replay lineage: a replay job records the original job it re-runs,
+	// the replay mode ("full" or "failed-only"), and the linked output
+	// branch the replay publishes to so the original outputs stay intact.
+	// Ordinary jobs leave these empty (omitted from JSON).
+	ReplayOf     string `json:"replayOf,omitempty"`
+	ReplayMode   string `json:"replayMode,omitempty"`
+	ReplayBranch string `json:"replayBranch,omitempty"`
 }
 
 // JobManifest is an alias for ReproducibilityManifest.

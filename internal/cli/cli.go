@@ -379,6 +379,10 @@ func dataPlaneCommands() []*cobra.Command {
 		newDoctorCmd(),
 		newExplainCmd(),
 		newValidateCmd(),
+		newPlanCmd(),
+		newApplyCmd(),
+		newArtifactsCmd(),
+		newFetchCmd(),
 		newWatchCmd(),
 		newJobCmd(),
 		newDatumCmd(),
@@ -1011,6 +1015,7 @@ func newJobCmd() *cobra.Command {
 			},
 		},
 	)
+	registerJobReproCommands(cmd)
 	return cmd
 }
 

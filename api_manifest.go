@@ -74,16 +74,7 @@ func (d *daemon) commitManifestH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) listJobArtifactsH(w http.ResponseWriter, r *http.Request) error {
-	rec, err := d.resolveJobRec(r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	m, err := d.jobArtifacts(rec)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, m)
-	return nil
+	return d.listJobArtifactsREST(w, r)
 }
 
 func (d *daemon) declareJobArtifactsH(w http.ResponseWriter, r *http.Request) error {

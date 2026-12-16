@@ -46,6 +46,15 @@ var (
 	// published (or an abandoned concurrent head). The batch is aborted
 	// and the watcher rescans.
 	ErrRescan = errors.New("watch: source changed during publish; rescan required")
+	// ErrJournalCorrupt marks a journal that failed to parse or validate.
+	// It is never overwritten silently: repair requires RebuildState (the
+	// --rebuild-state flag), which quarantines the bad file and rebuilds the
+	// baseline from the remote branch head.
+	ErrJournalCorrupt = errors.New("watch: journal is corrupt")
+	// errTargetMismatch is kept distinct from ErrJournalCorrupt: a valid
+	// journal for another target is a configuration mistake, not corruption,
+	// and --rebuild-state must not silently discard it.
+	errTargetMismatch = errors.New("target mismatch")
 )
 
 // Target is the destination the watched directory publishes to. It is
@@ -138,6 +147,14 @@ type CommitState struct {
 	Finished bool
 }
 
+// RemoteFile is one file in a remote branch head, used to rebuild a
+// missing or corrupted watch journal against what is already published.
+type RemoteFile struct {
+	Path   string
+	Size   int64
+	Digest string
+}
+
 // Remote is the publication surface the watch drives. Implementations
 // must publish through the control plane's normal commit lifecycle so
 // immutable revisions and downstream publication guarantees hold.
@@ -151,13 +168,23 @@ type Remote interface {
 	DeleteCommit(commitID string) error
 }
 
+// RemoteLister is the optional read surface used to rebuild watch state
+// from the current branch head after a missing or repaired journal. A
+// remote that does not implement it still works; rebuilt state then starts
+// from an empty baseline (remaining local files are republished, but
+// remote-only files cannot be detected under --delete).
+type RemoteLister interface {
+	ListBranch(repo, branch string) (commitID string, files []RemoteFile, err error)
+}
+
 // Config configures an Engine.
 type Config struct {
-	Root        string
-	Target      Target
-	JournalPath string   // default: <root>/.sandman-watch.json
-	Ignore      []string // glob patterns relative to the root
-	Delete      bool     // delete remote files whose local source vanished
+	Root         string
+	Target       Target
+	JournalPath  string   // default: <root>/.sandman-watch.json
+	Ignore       []string // glob patterns relative to the root
+	Delete       bool     // delete remote files whose local source vanished
+	RebuildState bool     // quarantine a corrupt journal and rebuild from the remote head
 }
 
 type ignoreRule struct {
@@ -176,9 +203,15 @@ type Engine struct {
 	rules      []ignoreRule
 	state      *State
 
-	// beforeReadHook is a test seam invoked after the first file stat and
-	// before its bytes are read, to simulate a concurrently changing file.
-	beforeReadHook func(fullPath string)
+	// needsRebuild is set for a fresh, missing, or quarantined journal; the
+	// next Sync settles the baseline from the remote branch head when the
+	// remote implements RemoteLister.
+	needsRebuild bool
+
+	// Test seams (unexported; deterministic failure injection).
+	beforeReadHook       func(fullPath string)
+	openHook             func(fullPath string) error
+	beforeWriteStateHook func(*State) error
 }
 
 // New validates the configuration, loads any existing journal, and
@@ -237,11 +270,12 @@ func New(cfg Config, remote Remote) (*Engine, error) {
 		remote:     remote,
 		rules:      rules,
 	}
-	state, err := e.loadOrNewState()
+	state, fresh, err := e.loadOrNewState(cfg.RebuildState)
 	if err != nil {
 		return nil, err
 	}
 	e.state = state
+	e.needsRebuild = fresh
 	return e, nil
 }
 
@@ -268,6 +302,9 @@ func (e *Engine) State() State {
 // deleted paths as one commit. Files that are incomplete or changing
 // during the read are skipped (never half-published) and set Retry.
 func (e *Engine) Sync() (Result, error) {
+	if err := e.rebuildStateIfNeeded(); err != nil {
+		return Result{}, err
+	}
 	if err := e.resolvePending(); err != nil {
 		return Result{}, err
 	}
@@ -285,6 +322,77 @@ func (e *Engine) Sync() (Result, error) {
 	res, err := e.publish(changes)
 	res.Retry = unstable
 	return res, err
+}
+
+// rebuildStateIfNeeded establishes the published baseline from the remote
+// branch head after a missing or quarantined journal. This lets recovery
+// converge on the source directory (including deletions under --delete)
+// without republishing unchanged content or discarding remote-only files.
+func (e *Engine) rebuildStateIfNeeded() error {
+	if !e.needsRebuild {
+		return nil
+	}
+	lister, ok := e.remote.(RemoteLister)
+	if !ok {
+		e.needsRebuild = false
+		return nil
+	}
+	commitID, files, err := lister.ListBranch(e.target.Repo, e.target.Branch)
+	if err != nil {
+		return fmt.Errorf("watch: rebuild journal from %s: list branch: %w (check that the control plane is reachable; the next sync retries)",
+			e.target.Label(), err)
+	}
+	entries, err := e.entriesFromRemote(commitID, files)
+	if err != nil {
+		return fmt.Errorf("watch: rebuild journal from %s: %w", e.target.Label(), err)
+	}
+	next := e.state.clone()
+	next.LastCommit = commitID
+	next.Entries = entries
+	next.Pending = nil
+	if err := e.writeState(next); err != nil {
+		return fmt.Errorf("watch: rebuild journal from %s: %w", e.target.Label(), err)
+	}
+	e.state = next
+	e.needsRebuild = false
+	return nil
+}
+
+func (e *Engine) entriesFromRemote(commitID string, files []RemoteFile) (map[string]Entry, error) {
+	entries := make(map[string]Entry)
+	prefix := ""
+	if e.target.Prefix != "" {
+		prefix = e.target.Prefix + "/"
+	}
+	for _, f := range files {
+		rel := f.Path
+		if prefix != "" {
+			if rel == e.target.Prefix {
+				continue
+			}
+			var ok bool
+			rel, ok = strings.CutPrefix(rel, prefix)
+			if !ok {
+				continue
+			}
+		}
+		if err := validateRelPath(rel); err != nil {
+			return nil, fmt.Errorf("remote path %q under %s: %w", f.Path, e.target.Label(), err)
+		}
+		if !isHexDigest(f.Digest) {
+			return nil, fmt.Errorf("remote path %q has invalid content digest %q", f.Path, f.Digest)
+		}
+		if f.Size < 0 {
+			return nil, fmt.Errorf("remote path %q has negative size", f.Path)
+		}
+		entries[rel] = Entry{
+			Path:            rel,
+			Size:            f.Size,
+			Digest:          f.Digest,
+			PublishedCommit: commitID,
+		}
+	}
+	return entries, nil
 }
 
 func (e *Engine) diff(snap map[string]Entry, seen map[string]bool) ([]Change, error) {
@@ -379,7 +487,7 @@ func (e *Engine) publish(changes []Change) (Result, error) {
 					return Result{}, errors.Join(ErrRescan, aerr)
 				}
 				aerr := e.abortPending()
-				return Result{}, errors.Join(fmt.Errorf("watch: read %s: %w", c.Path, rerr), aerr)
+				return Result{}, errors.Join(fmt.Errorf("watch: read %s: %w%s", c.Path, rerr, sourcePermissionHint(rerr)), aerr)
 			}
 			if err := e.remote.PutFile(commitID, c.TargetPath, data); err != nil {
 				aerr := e.abortPending()
@@ -484,7 +592,7 @@ func (e *Engine) abortPending() error {
 
 func (e *Engine) writeAndAssign(next *State) error {
 	if err := e.writeState(next); err != nil {
-		return err
+		return fmt.Errorf("watch: persist journal: %w", err)
 	}
 	e.state = next
 	return nil
@@ -505,10 +613,23 @@ func (e *Engine) readVerified(c Change) ([]byte, error) {
 	if !pre.Mode().IsRegular() {
 		return nil, ErrRescan
 	}
+	if marker, merr := incompleteMarker(full); merr != nil {
+		return nil, merr
+	} else if marker {
+		return nil, ErrRescan
+	}
+	if e.openHook != nil {
+		if herr := e.openHook(full); herr != nil {
+			return nil, herr
+		}
+	}
 	f, err := os.Open(full)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, ErrRescan
+		}
+		if errors.Is(err, fs.ErrPermission) {
+			return nil, fmt.Errorf("open %s: %w (check that the watcher user can read the file)", full, err)
 		}
 		return nil, err
 	}
@@ -545,6 +666,11 @@ func (e *Engine) readVerified(c Change) ([]byte, error) {
 		post.ModTime().Equal(info2.ModTime()) &&
 		os.SameFile(info2, post)
 	if !stable {
+		return nil, ErrRescan
+	}
+	if marker, merr := incompleteMarker(full); merr != nil {
+		return nil, merr
+	} else if marker {
 		return nil, ErrRescan
 	}
 	sum := sha256.Sum256(data)
@@ -605,7 +731,7 @@ func (e *Engine) scan() (map[string]Entry, map[string]bool, bool, error) {
 			}
 			return nil
 		}
-		if filepath.Clean(full) == e.journalAbs {
+		if e.isJournalFile(full) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -647,7 +773,7 @@ func (e *Engine) scan() (map[string]Entry, map[string]bool, bool, error) {
 		}
 		entry, stable, rerr := readStableEntry(e, full, relSlash)
 		if rerr != nil {
-			return rerr
+			return fmt.Errorf("read %s: %w", relSlash, rerr)
 		}
 		if !stable {
 			unstable = true
@@ -657,7 +783,11 @@ func (e *Engine) scan() (map[string]Entry, map[string]bool, bool, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, nil, false, fmt.Errorf("watch: scan %s: %w", e.root, err)
+		msg := fmt.Errorf("watch: scan %s: %w", e.root, err)
+		if errors.Is(err, fs.ErrPermission) {
+			return nil, nil, false, fmt.Errorf("%w (check that the watcher user can read the source tree, or ignore the path)", msg)
+		}
+		return nil, nil, false, msg
 	}
 	return snap, seen, unstable, nil
 }
@@ -673,10 +803,18 @@ func readStableEntry(e *Engine, full, rel string) (Entry, bool, error) {
 	if !pre.Mode().IsRegular() {
 		return Entry{}, false, nil
 	}
+	if e.openHook != nil {
+		if herr := e.openHook(full); herr != nil {
+			return Entry{}, false, herr
+		}
+	}
 	f, err := os.Open(full)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return Entry{}, false, nil
+		}
+		if errors.Is(err, fs.ErrPermission) {
+			return Entry{}, false, fmt.Errorf("open %s: %w (check that the watcher user can read the file)", full, err)
 		}
 		return Entry{}, false, err
 	}
@@ -795,7 +933,7 @@ func (e *Engine) PollSignature() (string, error) {
 			}
 			return nil
 		}
-		if filepath.Clean(full) == e.journalAbs {
+		if e.isJournalFile(full) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -985,29 +1123,106 @@ func (e *Engine) ignored(rel string) bool {
 	return false
 }
 
-func (e *Engine) loadOrNewState() (*State, error) {
+func newState(target Target) *State {
+	return &State{
+		Version: StateVersion,
+		Target:  target,
+		Entries: map[string]Entry{},
+	}
+}
+
+func (e *Engine) loadOrNewState(rebuild bool) (*State, bool, error) {
 	b, err := os.ReadFile(e.journalAbs)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return &State{
-				Version: StateVersion,
-				Target:  e.target,
-				Entries: map[string]Entry{},
-			}, nil
+			return newState(e.target), true, nil
 		}
-		return nil, fmt.Errorf("watch: read journal: %w", err)
+		return nil, false, fmt.Errorf("watch: read journal %s: %w%s", e.journalAbs, err, journalPermissionHint(err))
 	}
 	var st State
-	if err := json.Unmarshal(b, &st); err != nil {
-		return nil, fmt.Errorf("watch: invalid journal %s: %w", e.journalAbs, err)
+	parseErr := json.Unmarshal(b, &st)
+	var valErr error
+	if parseErr == nil {
+		valErr = validateState(&st, e.target)
 	}
-	if err := validateState(&st, e.target); err != nil {
-		return nil, fmt.Errorf("watch: invalid journal %s: %w", e.journalAbs, err)
+	if parseErr != nil || valErr != nil {
+		if parseErr == nil && errors.Is(valErr, errTargetMismatch) {
+			return nil, false, fmt.Errorf("watch: invalid journal %s: %w", e.journalAbs, valErr)
+		}
+		reason := parseErr
+		if reason == nil {
+			reason = valErr
+		}
+		if !rebuild {
+			return nil, false, fmt.Errorf("%w: %s: %v; pass --rebuild-state (or set RebuildState) to quarantine it and rebuild state from the remote branch head",
+				ErrJournalCorrupt, e.journalAbs, reason)
+		}
+		if _, qerr := quarantineJournal(e.journalAbs); qerr != nil {
+			return nil, false, fmt.Errorf("watch: repair journal %s: quarantine failed: %w%s", e.journalAbs, qerr, journalPermissionHint(qerr))
+		}
+		fresh := newState(e.target)
+		if werr := e.writeState(fresh); werr != nil {
+			return nil, false, fmt.Errorf("watch: repair journal %s: %w", e.journalAbs, werr)
+		}
+		return fresh, true, nil
 	}
 	if st.Entries == nil {
 		st.Entries = map[string]Entry{}
 	}
-	return &st, nil
+	return &st, false, nil
+}
+
+// quarantineJournal renames a corrupt journal out of the way so the
+// replacement state can be written atomically and the bad bytes remain
+// available for diagnosis. The quarantined name is excluded from scanning.
+func quarantineJournal(path string) (string, error) {
+	dest := path + ".corrupt"
+	for i := 1; i < 1000; i++ {
+		if _, err := os.Lstat(dest); os.IsNotExist(err) {
+			break
+		} else if err != nil {
+			return "", err
+		}
+		dest = fmt.Sprintf("%s.corrupt.%d", path, i)
+	}
+	if err := os.Rename(path, dest); err != nil {
+		return "", err
+	}
+	return dest, nil
+}
+
+func (e *Engine) isJournalFile(full string) bool {
+	clean := filepath.Clean(full)
+	if clean == e.journalAbs {
+		return true
+	}
+	prefix := e.journalAbs + ".corrupt"
+	if clean == prefix {
+		return true
+	}
+	if rest, ok := strings.CutPrefix(clean, prefix+"."); ok && rest != "" {
+		for _, r := range rest {
+			if r < '0' || r > '9' {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func journalPermissionHint(err error) string {
+	if errors.Is(err, fs.ErrPermission) {
+		return " (check that the watcher user can read and write the journal path)"
+	}
+	return ""
+}
+
+func sourcePermissionHint(err error) string {
+	if errors.Is(err, fs.ErrPermission) {
+		return " (check that the watcher user can read the source file and its parent directories)"
+	}
+	return ""
 }
 
 func validateState(st *State, target Target) error {
@@ -1015,8 +1230,8 @@ func validateState(st *State, target Target) error {
 		return fmt.Errorf("unsupported version %d", st.Version)
 	}
 	if st.Target != target {
-		return fmt.Errorf("journal target %s does not match %s (use a different --state file)",
-			st.Target.Label(), target.Label())
+		return fmt.Errorf("%w: journal target %s does not match %s (use a different --state file)",
+			errTargetMismatch, st.Target.Label(), target.Label())
 	}
 	for rel, ent := range st.Entries {
 		if err := validateRelPath(rel); err != nil {
@@ -1073,18 +1288,23 @@ func (e *Engine) writeState(st *State) error {
 	if st.Entries == nil {
 		st.Entries = map[string]Entry{}
 	}
+	if e.beforeWriteStateHook != nil {
+		if err := e.beforeWriteStateHook(st); err != nil {
+			return journalErr(e.journalAbs, "stage", err)
+		}
+	}
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
-		return fmt.Errorf("watch: encode journal: %w", err)
+		return journalErr(e.journalAbs, "encode", err)
 	}
 	b = append(b, '\n')
 	dir := filepath.Dir(e.journalAbs)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("watch: create journal dir: %w", err)
+		return journalErr(e.journalAbs, "create dir", err)
 	}
 	tmp, err := os.CreateTemp(dir, ".sandman-watch-state-*.tmp")
 	if err != nil {
-		return fmt.Errorf("watch: create journal temp: %w", err)
+		return journalErr(e.journalAbs, "create temp", err)
 	}
 	tmpName := tmp.Name()
 	renamed := false
@@ -1095,21 +1315,21 @@ func (e *Engine) writeState(st *State) error {
 	}()
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("watch: chmod journal temp: %w", err)
+		return journalErr(e.journalAbs, "chmod temp", err)
 	}
 	if _, err := tmp.Write(b); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("watch: write journal temp: %w", err)
+		return journalErr(e.journalAbs, "write temp", err)
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("watch: sync journal temp: %w", err)
+		return journalErr(e.journalAbs, "sync temp", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("watch: close journal temp: %w", err)
+		return journalErr(e.journalAbs, "close temp", err)
 	}
 	if err := os.Rename(tmpName, e.journalAbs); err != nil {
-		return fmt.Errorf("watch: rename journal: %w", err)
+		return journalErr(e.journalAbs, "rename temp", err)
 	}
 	renamed = true
 	if d, err := os.Open(dir); err == nil {
@@ -1117,4 +1337,8 @@ func (e *Engine) writeState(st *State) error {
 		_ = d.Close()
 	}
 	return nil
+}
+
+func journalErr(path, op string, err error) error {
+	return fmt.Errorf("journal %s: %s: %w%s", path, op, err, journalPermissionHint(err))
 }

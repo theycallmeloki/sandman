@@ -116,6 +116,17 @@ type jobRec struct {
 	// job publishes. Terminal jobs capture them into durable artifact
 	// storage independent of job scratch retention.
 	ArtifactDeclarations []client.ArtifactDeclaration `json:"artifactDeclarations,omitempty"`
+	// Replay lineage: a replay job is a new job linked to the original job
+	// it re-runs (ReplayOf). ReplayMode is "full" or "failed-only";
+	// ReplayOnlyDatums is the explicit failed-datum filter for failed-only
+	// replay (empty for full replay). ReplayBranch is the linked output
+	// branch the replay publishes to, chosen so the original pipeline
+	// output branch and its commits are never overwritten. The original
+	// job record and manifest are never mutated.
+	ReplayOf         string   `json:"replayOf,omitempty"`
+	ReplayMode       string   `json:"replayMode,omitempty"`
+	ReplayOnlyDatums []string `json:"replayOnlyDatums,omitempty"`
+	ReplayBranch     string   `json:"replayBranch,omitempty"`
 }
 
 // inputBindingsVersion is the current durable input-binding schema

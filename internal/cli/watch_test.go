@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -47,11 +49,13 @@ func newWatchFakeServer() (*httptest.Server, *watchFakeServer) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/repos/{name}", f.inspectRepo)
+	mux.HandleFunc("GET /api/v1/repos/{name}/branches/{branch}", f.inspectBranch)
 	mux.HandleFunc("POST /api/v1/repos/{name}/commits", f.startCommit)
 	mux.HandleFunc("PUT /api/v1/commits/{id}/files/{path...}", f.putFile)
 	mux.HandleFunc("DELETE /api/v1/commits/{id}/files/{path...}", f.deleteFile)
 	mux.HandleFunc("POST /api/v1/commits/{id}/finish", f.finishCommit)
 	mux.HandleFunc("GET /api/v1/commits/{id}", f.inspectCommit)
+	mux.HandleFunc("GET /api/v1/commits/{id}/files", f.listFiles)
 	mux.HandleFunc("DELETE /api/v1/commits/{id}", f.deleteCommit)
 	return httptest.NewServer(mux), f
 }
@@ -76,6 +80,49 @@ func (f *watchFakeServer) inspectRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	watchWriteJSON(w, map[string]any{"name": name})
+}
+
+func (f *watchFakeServer) inspectBranch(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	repo := r.PathValue("name")
+	branch := r.PathValue("branch")
+	if !f.repos[repo] {
+		watchWriteErr(w, http.StatusNotFound, fmt.Sprintf("repo %q not found", repo))
+		return
+	}
+	head := f.heads[repo+"\x00"+branch]
+	if head == "" {
+		watchWriteErr(w, http.StatusNotFound, fmt.Sprintf("branch %q not found", branch))
+		return
+	}
+	watchWriteJSON(w, map[string]any{"repo": repo, "branch": branch, "head": head})
+}
+
+func (f *watchFakeServer) listFiles(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := r.PathValue("id")
+	if f.commits[id] == nil {
+		watchWriteErr(w, http.StatusNotFound, "commit not found")
+		return
+	}
+	view := f.viewLocked(id, map[string]bool{})
+	paths := make([]string, 0, len(view))
+	for p := range view {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	out := make([]map[string]any, 0, len(paths))
+	for _, p := range paths {
+		sum := sha256.Sum256(view[p])
+		out = append(out, map[string]any{
+			"path": p,
+			"size": len(view[p]),
+			"hash": hex.EncodeToString(sum[:]),
+		})
+	}
+	watchWriteJSON(w, out)
 }
 
 func (f *watchFakeServer) startCommit(w http.ResponseWriter, r *http.Request) {
@@ -240,6 +287,53 @@ func (f *watchFakeServer) finishedCount() int {
 	return len(f.finished)
 }
 
+type watchCLIExit struct{ code int }
+
+func runWatchOnceExpectExit(t *testing.T, addr string, args ...string) (int, string) {
+	t.Helper()
+	oldAddr, oldExit := addr, exitFunc
+	oldStderr := os.Stderr
+	errF, err := os.CreateTemp(t.TempDir(), "watch-stderr-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = errF
+	defer func() {
+		os.Stderr = oldStderr
+		exitFunc, addr = oldExit, oldAddr
+		_ = os.Remove(errF.Name())
+	}()
+	SetAddr(addr)
+	exitFunc = func(c int) { panic(watchCLIExit{code: c}) }
+	code := 0
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				if e, ok := r.(watchCLIExit); ok {
+					code = e.code
+					return
+				}
+				panic(r)
+			}
+		}()
+		cmd := newWatchCmd()
+		cmd.SetArgs(args)
+		cmd.SilenceUsage = true
+		cmd.SilenceErrors = true
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("watch %v: %v", args, err)
+		}
+	}()
+	if err := errF.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(errF.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return code, string(b)
+}
+
 func runWatchOnce(t *testing.T, addr string, args ...string) {
 	t.Helper()
 	SetAddr(addr)
@@ -249,6 +343,75 @@ func runWatchOnce(t *testing.T, addr string, args ...string) {
 	cmd.SilenceErrors = true
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("watch %v: %v", args, err)
+	}
+}
+
+func TestWatchCommandCorruptJournalAndMissingJournalRecover(t *testing.T) {
+	srv, fake := newWatchFakeServer()
+	defer srv.Close()
+	oldAddr := addr
+	defer SetAddr(oldAddr)
+	addrStr := strings.TrimPrefix(srv.URL, "http://")
+
+	dir := t.TempDir()
+	writeFile(t, dir, "a.txt", "alpha")
+	writeFile(t, dir, "b.txt", "beta")
+	args := []string{"--once", "--delete", dir, "in@master:data"}
+	runWatchOnce(t, addrStr, args...)
+	if fake.finishedCount() != 1 {
+		t.Fatalf("finished commits = %d, want 1", fake.finishedCount())
+	}
+
+	journal := filepath.Join(dir, ".sandman-watch.json")
+	if err := os.WriteFile(journal, []byte("{corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, stderr := runWatchOnceExpectExit(t, addrStr, args...)
+	if code == 0 {
+		t.Fatalf("corrupt journal without --rebuild-state exited 0")
+	}
+	if !strings.Contains(stderr, "--rebuild-state") || !strings.Contains(stderr, "corrupt") {
+		t.Fatalf("corrupt journal error is not actionable: %q", stderr)
+	}
+	if fake.finishedCount() != 1 {
+		t.Fatalf("corrupt-journal run published: finished = %d", fake.finishedCount())
+	}
+
+	if err := os.Remove(filepath.Join(dir, "b.txt")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "a.txt", "alpha2")
+	writeFile(t, dir, "c.txt", "gamma")
+	rebuildArgs := append([]string{"--rebuild-state"}, args...)
+	runWatchOnce(t, addrStr, rebuildArgs...)
+	if fake.finishedCount() != 2 {
+		t.Fatalf("rebuild finished commits = %d, want 2", fake.finishedCount())
+	}
+	view := fake.headView(t, "in", "master")
+	if len(view) != 2 || string(view["data/a.txt"]) != "alpha2" || string(view["data/c.txt"]) != "gamma" {
+		t.Fatalf("rebuilt head view = %v", view)
+	}
+	if _, leaked := view["data/.sandman-watch.json.corrupt"]; leaked {
+		t.Fatalf("quarantined journal published: %v", view)
+	}
+
+	// A missing journal rebuilds from the remote head automatically and
+	// still converges deletions under --delete.
+	if err := os.Remove(journal); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "c.txt")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "d.txt", "delta")
+	writeFile(t, dir, "a.txt", "alpha3")
+	runWatchOnce(t, addrStr, args...)
+	if fake.finishedCount() != 3 {
+		t.Fatalf("missing-journal finished commits = %d, want 3", fake.finishedCount())
+	}
+	view = fake.headView(t, "in", "master")
+	if len(view) != 2 || string(view["data/a.txt"]) != "alpha3" || string(view["data/d.txt"]) != "delta" {
+		t.Fatalf("missing-journal head view = %v", view)
 	}
 }
 

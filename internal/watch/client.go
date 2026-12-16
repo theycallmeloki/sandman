@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"sandman/client"
 )
@@ -65,6 +66,38 @@ func (r *ClientRemote) DeleteCommit(commitID string) error {
 		return err
 	}
 	return nil
+}
+
+// ListBranch implements RemoteLister: it returns the branch head and the
+// files currently visible at that head so watch can rebuild its journal
+// after a missing or corrupt state file.
+func (r *ClientRemote) ListBranch(repo, branch string) (string, []RemoteFile, error) {
+	br, err := r.Client.InspectBranch(repo, branch)
+	if err != nil {
+		if isNotFound(err) {
+			return "", nil, nil
+		}
+		return "", nil, err
+	}
+	if br.Head == "" {
+		return "", nil, nil
+	}
+	infos, err := r.Client.ListFiles(br.Head)
+	if err != nil {
+		return "", nil, err
+	}
+	files := make([]RemoteFile, 0, len(infos))
+	for _, f := range infos {
+		if f.Size > uint64(1<<63-1) {
+			return "", nil, fmt.Errorf("remote path %q has oversized length %d", f.Path, f.Size)
+		}
+		files = append(files, RemoteFile{
+			Path:   f.Path,
+			Size:   int64(f.Size),
+			Digest: strings.ToLower(f.Hash),
+		})
+	}
+	return br.Head, files, nil
 }
 
 func isNotFound(err error) bool {

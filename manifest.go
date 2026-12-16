@@ -57,7 +57,10 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 			ExecutionStarted: rec.ExecutionStarted,
 			Finished:         rec.Finished,
 		},
-		CreatedAt: rec.Finished,
+		CreatedAt:    rec.Finished,
+		ReplayOf:     rec.ReplayOf,
+		ReplayMode:   rec.ReplayMode,
+		ReplayBranch: rec.ReplayBranch,
 	}
 	if m.CreatedAt == "" {
 		m.CreatedAt = rec.Started
@@ -185,20 +188,35 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 		m.Datums.MaxTries = 1
 	}
 
-	// Attempts: a job record may carry linked attempts (retries/replays);
-	// otherwise the terminal attempt is linked as attempt 1.
+	// Attempts: a job record may carry linked prior attempts (original and
+	// earlier replay/retry attempts). The current job's terminal attempt is
+	// always linked; for a replay of a job that already recorded its
+	// manifest, the original attempts are included when no explicit prior
+	// list was supplied. An ordinary job therefore has exactly attempt 1.
 	if len(rec.Attempts) > 0 {
 		m.Attempts = append([]client.ManifestAttempt(nil), rec.Attempts...)
-	} else {
-		m.Attempts = []client.ManifestAttempt{{
-			Number:        1,
+	} else if rec.ReplayOf != "" && d != nil {
+		if orig, err := d.resolveJobRec(rec.ReplayOf); err == nil && orig.Manifest != nil {
+			m.Attempts = append([]client.ManifestAttempt(nil), orig.Manifest.Attempts...)
+		}
+	}
+	hasSelf := false
+	for _, a := range m.Attempts {
+		if a.JobID == rec.ID {
+			hasSelf = true
+			break
+		}
+	}
+	if !hasSelf {
+		m.Attempts = append(m.Attempts, client.ManifestAttempt{
+			Number:        len(m.Attempts) + 1,
 			JobID:         rec.ID,
 			Started:       firstNonEmpty(rec.ExecutionStarted, rec.Started),
 			Finished:      rec.Finished,
 			State:         rec.State,
 			Reason:        rec.Reason,
 			RetriedDatums: m.Datums.Retried,
-		}}
+		})
 	}
 	for i := range m.Attempts {
 		if m.Attempts[i].Number == 0 {
@@ -210,6 +228,80 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 	}
 	m.ID = manifestDigest(m)
 	return m
+}
+
+// manifestForReplayAttempts collects the linked prior attempts for a new
+// replay job: the original job's manifest attempts plus every earlier
+// replay job's terminal attempt, in creation order, deduplicated by job
+// id. The new replay job's own attempt is appended by buildJobManifest
+// when it becomes terminal. The original job's record and manifest are
+// only read, never modified.
+func (d *daemon) priorReplayAttempts(orig *jobRec, mode string, onlyDatums []string) []client.ManifestAttempt {
+	var out []client.ManifestAttempt
+	seen := map[string]bool{}
+	add := func(as []client.ManifestAttempt) {
+		for _, a := range as {
+			if a.JobID == "" || seen[a.JobID] {
+				continue
+			}
+			seen[a.JobID] = true
+			out = append(out, a)
+		}
+	}
+	if orig.Manifest != nil {
+		add(orig.Manifest.Attempts)
+	} else if d != nil {
+		if m, err := d.manifestForJob(orig); err == nil && m != nil {
+			add(m.Attempts)
+		}
+	}
+	if d != nil {
+		if jobs, err := d.listJobs(); err == nil {
+			for _, j := range jobs {
+				if j.ID == orig.ID {
+					continue
+				}
+				rec, err := d.loadJobRec(j.ID)
+				if err != nil || rec.ReplayOf != orig.ID || rec.ReplayMode != mode {
+					continue
+				}
+				if !sameStrings(rec.ReplayOnlyDatums, onlyDatums) {
+					continue
+				}
+				if rec.Manifest != nil {
+					add(rec.Manifest.Attempts)
+				} else if terminalJobState(rec.State) {
+					add([]client.ManifestAttempt{{
+						JobID:    rec.ID,
+						Started:  firstNonEmpty(rec.ExecutionStarted, rec.Started),
+						Finished: rec.Finished,
+						State:    rec.State,
+						Reason:   rec.Reason,
+					}})
+				}
+			}
+		}
+	}
+	for i := range out {
+		if out[i].Number == 0 {
+			out[i].Number = i + 1
+		}
+	}
+	return out
+}
+
+// sameStrings reports whether two string slices have identical contents
+// in order (nil and empty are equal).
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // manifestDigest computes the content-addressed identity of a manifest

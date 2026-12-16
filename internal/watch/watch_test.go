@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -45,6 +46,10 @@ type fakeRemote struct {
 	conflictOnce           bool
 	failPutOnce            bool
 	failDeleteCommitOnce   bool
+	failPutOnAttempt       int
+	putAttempts            int
+	failDeleteAll          bool
+	failListOnce           bool
 }
 
 func newFakeRemote() *fakeRemote {
@@ -80,8 +85,12 @@ func (f *fakeRemote) StartCommit(repo, branch, description string) (string, erro
 func (f *fakeRemote) PutFile(commitID, p string, data []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.putAttempts++
 	if f.failPutOnce {
 		f.failPutOnce = false
+		return errors.New("injected put failure")
+	}
+	if f.failPutOnAttempt > 0 && f.putAttempts == f.failPutOnAttempt {
 		return errors.New("injected put failure")
 	}
 	c, ok := f.commits[commitID]
@@ -162,6 +171,9 @@ func (f *fakeRemote) InspectCommit(commitID string) (CommitState, bool, error) {
 func (f *fakeRemote) DeleteCommit(commitID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failDeleteAll {
+		return errors.New("injected delete failure")
+	}
 	if f.failDeleteCommitOnce {
 		f.failDeleteCommitOnce = false
 		return errors.New("injected delete failure")
@@ -174,6 +186,45 @@ func (f *fakeRemote) DeleteCommit(commitID string) error {
 		f.deleted = append(f.deleted, commitID)
 	}
 	return nil
+}
+
+// ListBranch implements RemoteLister by hashing the files visible at the
+// branch head, mirroring the daemon's ListFiles response.
+func (f *fakeRemote) ListBranch(repo, branch string) (string, []RemoteFile, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failListOnce {
+		f.failListOnce = false
+		return "", nil, errors.New("injected list failure")
+	}
+	id := f.heads[headKey(repo, branch)]
+	if id == "" {
+		return "", nil, nil
+	}
+	view := f.viewLocked(id, map[string]bool{})
+	files := make([]RemoteFile, 0, len(view))
+	for p, data := range view {
+		sum := sha256.Sum256(data)
+		files = append(files, RemoteFile{
+			Path:   p,
+			Size:   int64(len(data)),
+			Digest: hex.EncodeToString(sum[:]),
+		})
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+	return id, files, nil
+}
+
+// dropOpenCommits simulates a daemon restart that loses in-flight open
+// commits while keeping finished revisions and branch heads.
+func (f *fakeRemote) dropOpenCommits() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, c := range f.commits {
+		if !c.finished {
+			delete(f.commits, id)
+		}
+	}
 }
 
 func (f *fakeRemote) viewLocked(id string, seen map[string]bool) map[string][]byte {
@@ -810,6 +861,15 @@ func waitResult(t *testing.T, ch <-chan Result, timeout time.Duration) Result {
 	}
 }
 
+func waitArmed(t *testing.T, ch <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for debounce arm")
+	}
+}
+
 func TestRunnerDebounceBatchesEventsIntoOneCommit(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "base.txt", "base")
@@ -820,12 +880,16 @@ func TestRunnerDebounceBatchesEventsIntoOneCommit(t *testing.T) {
 	errs := make(chan error, 16)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	clk := newFakeClock()
+	armed := make(chan struct{}, 16)
 	runner := NewRunner(eng, RunnerOptions{
-		Debounce:  80 * time.Millisecond,
+		Debounce:  time.Second,
 		Reconcile: time.Hour,
 		Events:    events,
 		OnResult:  func(r Result) { results <- r },
 		OnError:   func(err error) { errs <- err },
+		clock:     clk,
+		afterArm:  func(time.Duration) { armed <- struct{}{} },
 	})
 	done := make(chan error, 1)
 	go func() { done <- runner.Run(ctx) }()
@@ -835,14 +899,18 @@ func TestRunnerDebounceBatchesEventsIntoOneCommit(t *testing.T) {
 		t.Fatalf("initial result = %+v", first)
 	}
 
-	// Write three files before/around three events inside one debounce
-	// window; they must land in a single commit.
+	// Three events inside one quiet window arm the debounce; advancing the
+	// fake clock publishes one batch for all three files.
 	writeSource(t, root, "a.txt", "a")
 	events <- struct{}{}
+	waitArmed(t, armed)
 	writeSource(t, root, "b.txt", "b")
 	events <- struct{}{}
+	waitArmed(t, armed)
 	writeSource(t, root, "c.txt", "c")
 	events <- struct{}{}
+	waitArmed(t, armed)
+	clk.Advance(time.Second)
 	r := waitResult(t, results, 2*time.Second)
 	if len(r.Changes) != 3 {
 		t.Fatalf("batched changes = %+v, want 3", r.Changes)
@@ -851,16 +919,36 @@ func TestRunnerDebounceBatchesEventsIntoOneCommit(t *testing.T) {
 		t.Fatalf("finished commits = %d, want 2", remote.finishedCount("in"))
 	}
 
-	// Events separated by less than the debounce window reset the timer and
-	// still coalesce into one commit.
+	// An event part-way through the window resets the timer; nothing
+	// publishes at the original deadline, and the later batch still
+	// coalesces all three changes.
 	writeSource(t, root, "a.txt", "a2")
 	events <- struct{}{}
-	time.Sleep(20 * time.Millisecond)
+	waitArmed(t, armed)
+	clk.Advance(600 * time.Millisecond)
 	writeSource(t, root, "b.txt", "b2")
 	events <- struct{}{}
-	time.Sleep(20 * time.Millisecond)
+	waitArmed(t, armed)
+	clk.Advance(600 * time.Millisecond)
+	select {
+	case extra := <-results:
+		t.Fatalf("debounce timer was not reset: %+v", extra)
+	case err := <-errs:
+		t.Fatalf("unexpected runner error: %v", err)
+	default:
+	}
 	writeSource(t, root, "c.txt", "c2")
 	events <- struct{}{}
+	waitArmed(t, armed)
+	clk.Advance(600 * time.Millisecond)
+	select {
+	case extra := <-results:
+		t.Fatalf("debounce timer fired too early: %+v", extra)
+	case err := <-errs:
+		t.Fatalf("unexpected runner error: %v", err)
+	default:
+	}
+	clk.Advance(400 * time.Millisecond)
 	r = waitResult(t, results, 2*time.Second)
 	if len(r.Changes) != 3 {
 		t.Fatalf("debounced changes = %+v, want 3", r.Changes)
@@ -873,7 +961,7 @@ func TestRunnerDebounceBatchesEventsIntoOneCommit(t *testing.T) {
 		t.Fatalf("unexpected extra commit: %+v", extra)
 	case err := <-errs:
 		t.Fatalf("unexpected runner error: %v", err)
-	case <-time.After(150 * time.Millisecond):
+	default:
 	}
 	cancel()
 	select {
@@ -895,11 +983,13 @@ func TestRunnerReconcilesMissedEventsPeriodically(t *testing.T) {
 	errs := make(chan error, 4)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	clk := newFakeClock()
 	runner := NewRunner(eng, RunnerOptions{
 		Debounce:  time.Hour,
-		Reconcile: 40 * time.Millisecond,
+		Reconcile: time.Minute,
 		OnResult:  func(r Result) { results <- r },
 		OnError:   func(err error) { errs <- err },
+		clock:     clk,
 	})
 	done := make(chan error, 1)
 	go func() { done <- runner.Run(ctx) }()
@@ -910,6 +1000,7 @@ func TestRunnerReconcilesMissedEventsPeriodically(t *testing.T) {
 
 	// Write with no event at all: only periodic reconciliation can see it.
 	writeSource(t, root, "missed.txt", "missed event")
+	clk.Advance(time.Minute)
 	r := waitResult(t, results, 2*time.Second)
 	if len(r.Changes) != 1 || r.Changes[0].Path != "missed.txt" {
 		t.Fatalf("reconciled result = %+v", r)
@@ -938,12 +1029,16 @@ func TestRunnerPollSynthesizesChangeEvents(t *testing.T) {
 	results := make(chan Result, 4)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	clk := newFakeClock()
+	armed := make(chan struct{}, 4)
 	runner := NewRunner(eng, RunnerOptions{
-		Debounce:  60 * time.Millisecond,
+		Debounce:  time.Second,
 		Reconcile: 0,
-		Poll:      15 * time.Millisecond,
+		Poll:      time.Minute,
 		OnResult:  func(r Result) { results <- r },
 		OnError:   func(error) {},
+		clock:     clk,
+		afterArm:  func(time.Duration) { armed <- struct{}{} },
 	})
 	done := make(chan error, 1)
 	go func() { done <- runner.Run(ctx) }()
@@ -954,6 +1049,9 @@ func TestRunnerPollSynthesizesChangeEvents(t *testing.T) {
 
 	writeSource(t, root, "p1.txt", "one")
 	writeSource(t, root, "p2.txt", "two")
+	clk.Advance(time.Minute)
+	waitArmed(t, armed)
+	clk.Advance(time.Second)
 	r := waitResult(t, results, 2*time.Second)
 	if len(r.Changes) != 2 {
 		t.Fatalf("poll-batched changes = %+v, want 2", r.Changes)

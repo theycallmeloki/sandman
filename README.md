@@ -601,6 +601,12 @@ sandman ls [in@master[:path]]                  # repos, or files in a repo
 sandman cat in@master:data.csv                 # files to stdout
 sandman watch ./data in@master:data            # mirror a local dir as immutable commits (docs/watch.md)
 sandman validate sandman.yaml                  # validate a declarative project file (docs/project-definition.md)
+sandman plan sandman.yaml                      # dry-run project create/update/secret/drift plan
+sandman apply sandman.yaml                     # apply a validated project in one transaction
+sandman job reproduce <id> --export manifest.json   # export a replay manifest (docs/reproduce-replay.md)
+sandman job replay <id> [--failed-only]        # replay recorded inputs, version, and image
+sandman artifacts <id> [--json]                # list job artifacts and availability
+sandman fetch <id>:/path --output <path>       # fetch an artifact or pipeline output file
 sandman ps [pipeline]                          # jobs (job list -s filters state)
 sandman status                                 # daemon, hosts, pipelines, jobs
 sandman dag                                    # repos/pipelines graph; --json or --format dot
@@ -1546,9 +1552,9 @@ curl -X POST localhost:4242/api/v1/repos/in/commits -d '{}'   # → commit id
 The CLI mirrors the same surface (`sandman repo`, `commit`, `branch`,
 `get`, `put`, `patch`, `file`, `check`, `pipeline`, `job`, `datum`,
 `flush`, `secret`, `tag`, `logs`, `transaction`, `backup`, `reset`,
-`doctor`, `explain`, `validate`, `watch`), so every operation in this
-document has a shell verb, and `sandman version` prints both the binary and
-daemon versions.
+`doctor`, `explain`, `validate`, `plan`, `apply`, `artifacts`, `fetch`,
+`watch`), so every operation in this document has a shell verb, and
+`sandman version` prints both the binary and daemon versions.
 
 ## Development
 

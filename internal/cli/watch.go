@@ -23,13 +23,14 @@ import (
 // newWatchCmd constructs the `sandman watch` verb.
 func newWatchCmd() *cobra.Command {
 	var (
-		deleteMode bool
-		ignores    []string
-		debounce   time.Duration
-		reconcile  time.Duration
-		poll       time.Duration
-		statePath  string
-		once       bool
+		deleteMode   bool
+		ignores      []string
+		debounce     time.Duration
+		reconcile    time.Duration
+		poll         time.Duration
+		statePath    string
+		once         bool
+		rebuildState bool
 	)
 	cmd := &cobra.Command{
 		Use:   "watch [flags] <directory> <repo@branch:path>",
@@ -79,11 +80,12 @@ caught by reconciliation.
 				dieErr("watch", err, fmt.Sprintf("create it with: sandman repo create %s", repo))
 			}
 			eng, err := watch.New(watch.Config{
-				Root:        dir,
-				Target:      watch.Target{Repo: repo, Branch: branch, Prefix: prefix},
-				JournalPath: statePath,
-				Ignore:      ignores,
-				Delete:      deleteMode,
+				Root:         dir,
+				Target:       watch.Target{Repo: repo, Branch: branch, Prefix: prefix},
+				JournalPath:  statePath,
+				Ignore:       ignores,
+				Delete:       deleteMode,
+				RebuildState: rebuildState,
 			}, watch.NewClientRemote(c))
 			if err != nil {
 				dieErr("watch", err, "")
@@ -137,6 +139,7 @@ caught by reconciliation.
 	cmd.Flags().DurationVar(&poll, "poll", 200*time.Millisecond, "metadata poll interval for change events (0 disables)")
 	cmd.Flags().StringVar(&statePath, "state", "", "durable watch journal path (default <directory>/.sandman-watch.json)")
 	cmd.Flags().BoolVar(&once, "once", false, "reconcile once and exit")
+	cmd.Flags().BoolVar(&rebuildState, "rebuild-state", false, "quarantine a corrupt journal and rebuild state from the remote branch head")
 	return cmd
 }
 
