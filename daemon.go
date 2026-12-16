@@ -256,20 +256,13 @@ func cmdDaemon(args []string) {
 		log.Fatalf("sandmand: create spec repo: %v", err)
 	}
 	pruneOrphans(*name)
-	d.markStaleJobsFailed()   // jobs running in a previous daemon died with it
-	d.reconcileTransactions() // half-applied transactions roll back before anything restarts
-	// the subscriber index is rebuilt after transaction recovery (a
-	// rollback restores/removes pipeline records) and before any durable
-	// delivery is replayed, so reconciliation sees the final fleet.
-	d.rebuildPipelineSubscriberIndex()
-	d.reconcileOrphanCommits()     // finished records stranded before their branch ref surface for an operator
-	d.respawnBackgroundJobs()      // spout/service pipelines come back with their marker state
-	d.resumeBackfills()            // nonterminal durable backfills resume without duplicate work
-	d.restartCronTickers()         // persisted cron schedules died with the old process
-	d.reconcileOperationJournal()  // applied transactions resume their coordinator; stale publication hints clear
-	d.reconcileTriggerDeliveries() // pending size-trigger firings resume or resolve
-	d.reconcileCommitDeliveries()  // finished revisions owed a downstream delivery fire once
-	d.startJobRetention()          // terminal job scratch is not authoritative; bound it
+	d.markStaleJobsFailed() // jobs running in a previous daemon died with it
+	// One ordered recovery pass: transactions roll back, indexes rebuild
+	// (the subscriber index sees the final fleet), orphan records surface,
+	// background work resumes, operation journals replay, trigger
+	// deliveries reconcile, and pending commit deliveries fire once.
+	d.runStartupRecovery()
+	d.startJobRetention() // terminal job scratch is not authoritative; bound it
 
 	server, err := advertiseMDNS(*name, *port, "daemon", "")
 	if err != nil {

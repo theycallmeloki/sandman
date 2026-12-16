@@ -420,25 +420,9 @@ func (d *daemon) finishPublishedCommit(commitID, description string, empty bool)
 // delivery record) but reconciliation will not fire it. An explicit
 // notifyCommit may still promote it later.
 func (d *daemon) resolveSuppressedDelivery(rec commitDelivery) {
-	if cur, ok := d.loadCommitDelivery(rec.Key); ok {
-		rec = cur
+	if err := d.recoveryCoordinator().ResolveSuppressed(rec); err != nil {
+		log.Print(err)
 	}
-	next, changed := rec.Transition(deliverySuppressed, now())
-	if !changed {
-		if next.Active() {
-			// A producer explicitly promoted the revision while the
-			// suppressed publication was finishing; never downgrade its
-			// active delivery.
-			return
-		}
-		d.completePublicationOperation(next.CommitID)
-		return
-	}
-	if err := d.saveCommitDelivery(next); err != nil {
-		log.Printf("commit %s: settle suppressed delivery: %v", next.CommitID, err)
-		return
-	}
-	d.completePublicationOperation(next.CommitID)
 }
 
 // notifyCommit makes the finished revision's delivery explicit and consumes
@@ -600,52 +584,5 @@ func subscriberRetryAt(attempts int) string {
 // publication journals) happens where the record transitions. The unresolved
 // index keeps this loop proportional to outstanding work.
 func (d *daemon) reconcileCommitDeliveries() {
-	if d.store == nil {
-		return
-	}
-	for _, rec := range d.unresolvedCommitDeliveries() {
-		if rec.State == deliveryDelivered {
-			d.completePublicationOperation(rec.CommitID)
-			continue
-		}
-		stored, err := d.store.LoadCommitByID(rec.CommitID)
-		if err != nil || !stored.Finished || !d.commitOnBranch(rec) {
-			// Crash before publication, or a finished record whose branch
-			// head never moved. The revision is never deleted: an
-			// unreachable finished commit is surfaced for an operator, then
-			// the intent it can no longer honor is dropped.
-			if err == nil && stored.Finished && rec.Repo != "" && rec.Branch != "" {
-				d.surfaceOrphan(rec.Repo, rec.Branch, stored, "publication finished without advancing its branch head")
-			}
-			if err := d.removeCommitDelivery(rec.Key); err != nil {
-				log.Printf("commit %s: drop unpublished delivery: %v", rec.CommitID, err)
-			}
-			d.completePublicationOperation(rec.CommitID)
-			continue
-		}
-		if !rec.Notify {
-			d.resolveSuppressedDelivery(rec)
-			continue
-		}
-		cm := stored.Commit()
-		cm.Branch = rec.Branch
-		d.consumeCommitDelivery(rec, cm)
-	}
-}
-
-// commitOnBranch reports whether the delivery's revision is reachable from
-// the branch head. It guards the one non-atomic half of the store's finish
-// (record saved, head ref not yet advanced): such a commit is finished on
-// disk but was never published to consumers, so firing it would be a
-// spurious event.
-func (d *daemon) commitOnBranch(rec commitDelivery) bool {
-	if rec.Repo == "" || rec.Branch == "" {
-		return false
-	}
-	for _, id := range d.store.ChainFromHead(rec.Repo, rec.Branch, "") {
-		if id == rec.CommitID {
-			return true
-		}
-	}
-	return false
+	d.recoveryCoordinator().ReconcileDeliveries()
 }

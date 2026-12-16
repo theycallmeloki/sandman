@@ -36,7 +36,7 @@ const (
 	statusMaxTransactionsListed    = 20
 )
 
-var statusFailedJobStates = []string{"failure", "failed"}
+func statusFailedJobStates() []string { return []string{"failure", "failed"} }
 
 // StatusReport is the stable result of `sandman status <project>`.
 type StatusReport struct {
@@ -332,7 +332,7 @@ func StatusLive(c StatusClient, p *Project, file string) (*StatusReport, error) 
 		// Bounded indexed job query for recent failures.
 		fpage, err := c.QueryJobs(client.JobQuery{
 			Pipeline: ch.Name,
-			States:   statusFailedJobStates,
+			States:   statusFailedJobStates(),
 			Limit:    statusMaxRecentFailuresPerPipe,
 		})
 		if err != nil {

@@ -1,41 +1,26 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
-	"os"
-	"path/filepath"
 	"time"
 
 	"sandman/internal/publication"
+	"sandman/internal/retention"
 )
 
-// defaultJobRetention bounds how long a terminal job's scratch survives.
-// Pipeline jobs materialize their input and output under
-// <state>/jobs/<id>/{in,out}; those trees are not authoritative (the output
-// commit is) and were historically never removed, so a long-lived fabric
-// accumulates millions of small files and can exhaust the state
-// filesystem's inodes even when block space remains. Seven days keeps
-// recent debugging material and still bounds growth.
-const defaultJobRetention = 168 * time.Hour
-
-// defaultJobViewRetention bounds the per-job input view and per-datum scratch.
-// Those trees are only needed while a job runs (and briefly for debugging),
-// yet they hold thousands of small files each; leaving them for the full
-// in/out retention is what exhausts inodes on a busy fabric. Six hours keeps
-// recent failures inspectable without accumulating a week of views.
-const defaultJobViewRetention = 6 * time.Hour
-
-// defaultDeliveryRetention bounds how long completed/suppressed delivery
-// records remain full history before compaction to acknowledgement
-// tombstones. Pending, delivering, retryable subscriber, and audit-relevant
-// records are never selected by CompactTerminal regardless of age.
-const defaultDeliveryRetention = 168 * time.Hour
+// Retention defaults, selection, safety predicates, planning, and execution
+// live in internal/retention; these aliases preserve the daemon's existing
+// flag and env defaults and test-visible spellings.
+const (
+	defaultJobRetention      = retention.DefaultJobRetention
+	defaultJobViewRetention  = retention.DefaultJobViewRetention
+	defaultDeliveryRetention = retention.DefaultDeliveryRetention
+)
 
 func deliveryRetentionFromEnv() time.Duration {
-	return envDuration("SANDMAN_DELIVERY_RETENTION", defaultDeliveryRetention)
+	return envDuration("SANDMAN_DELIVERY_RETENTION", retention.DefaultDeliveryRetention)
 }
 
 // compactTerminalDeliveries compacts terminal delivery history strictly
@@ -43,18 +28,15 @@ func deliveryRetentionFromEnv() time.Duration {
 // a tombstone before removing the live record, so a crash is recoverable and
 // retries are idempotent.
 func (d *daemon) compactTerminalDeliveries(cutoff time.Time) (publication.CompactionReport, error) {
-	if cutoff.IsZero() {
-		return publication.CompactionReport{}, errors.New("delivery compaction requires a cutoff")
-	}
-	return d.runtime().deliveryStore.CompactTerminal(cutoff)
+	return retention.CompactDeliveries(d.runtime().deliveryStore, cutoff)
 }
 
 func (d *daemon) deliveryRetentionSweep() {
-	retention := deliveryRetentionFromEnv()
-	if retention <= 0 {
+	ret := deliveryRetentionFromEnv()
+	if ret <= 0 {
 		return
 	}
-	rep, err := d.compactTerminalDeliveries(time.Now().UTC().Add(-retention))
+	rep, err := d.compactTerminalDeliveries(time.Now().UTC().Add(-ret))
 	if err != nil {
 		log.Printf("sandman: delivery retention: %v", err)
 	}
@@ -75,22 +57,15 @@ func (d *daemon) startDeliveryRetention() {
 }
 
 // pruneJobScratch removes every disposable scratch tree of terminal jobs
-// whose Finished timestamp (or job.json mtime for older records without one)
-// is older than olderThan. The scratch set is in, out, view, datum, and tmp:
-// the output commit is authoritative, while job.json, logs, and repos are
-// never touched.
-//
-// The sweep is serialized by retentionMu so the startup/ticker loop and an
-// operator-triggered prune cannot walk and delete the same trees at once.
+// older than olderThan. The output commit is authoritative, while job.json,
+// logs, and repos are never touched.
 func (d *daemon) pruneJobScratch(olderThan time.Duration, dryRun bool) (int, error) {
-	return d.pruneJobDirs(olderThan, dryRun, []string{"in", "out", "view", "datum", "tmp"})
+	return d.pruneJobDirs(olderThan, dryRun, retention.ScratchDirs())
 }
 
-// pruneJobViews removes only the view, datum, and tmp trees. It runs on a
-// shorter schedule than the full scratch prune because those trees are the
-// inode-heavy part of a terminal job.
+// pruneJobViews removes only the view, datum, and tmp trees.
 func (d *daemon) pruneJobViews(olderThan time.Duration, dryRun bool) (int, error) {
-	return d.pruneJobDirs(olderThan, dryRun, []string{"view", "datum", "tmp"})
+	return d.pruneJobDirs(olderThan, dryRun, retention.ViewDirs())
 }
 
 func (d *daemon) pruneJobDirs(olderThan time.Duration, dryRun bool, dirs []string) (int, error) {
@@ -98,107 +73,11 @@ func (d *daemon) pruneJobDirs(olderThan time.Duration, dryRun bool, dirs []strin
 	return n, err
 }
 
-// pruneJobDirsPage is pruneJobDirs with explicit pagination: it walks the
-// rebuildable job index in bounded id-sorted batches instead of reading
-// every historical job record, processes at most limit matching jobs
-// (0 = all), and returns the cursor for the next page.
+// pruneJobDirsPage walks the rebuildable job index in bounded id-sorted
+// batches, processes at most limit matching jobs (0 = all), and returns the
+// cursor for the next page.
 func (d *daemon) pruneJobDirsPage(olderThan time.Duration, dryRun bool, dirs []string, limit int, after string) (int, string, error) {
-	if olderThan <= 0 {
-		return 0, "", fmt.Errorf("job retention must be a positive duration")
-	}
-	if limit < 0 {
-		return 0, "", fmt.Errorf("limit must be non-negative")
-	}
-	d.retentionMu.Lock()
-	defer d.retentionMu.Unlock()
-
-	now := time.Now()
-	pruned := 0
-	processed := 0
-	last := ""
-	var errs []error
-	cursor := after
-	for {
-		batchSize := defaultLogPruneBatch
-		if limit > 0 {
-			if remain := limit - processed; remain < batchSize {
-				batchSize = remain
-			}
-			if batchSize <= 0 {
-				return pruned, last, errors.Join(errs...)
-			}
-		}
-		batch, nextBatch, err := d.jobIndexBatch(cursor, batchSize)
-		if err != nil {
-			return pruned, last, errors.Join(errors.Join(errs...), err)
-		}
-		if len(batch) == 0 {
-			return pruned, "", errors.Join(errs...)
-		}
-		for _, j := range batch {
-			if limit > 0 && processed >= limit {
-				return pruned, last, errors.Join(errs...)
-			}
-			processed++
-			last = j.ID
-			switch j.State {
-			case stateRunning, stateQueued, stateStandby, statePaused:
-				continue
-			}
-			if d.jobIsLive(j.ID) {
-				continue
-			}
-			info, statErr := os.Stat(filepath.Join(d.jobDir(j.ID), "job.json"))
-			if statErr != nil {
-				// A missing or corrupt record is not a prune candidate:
-				// leave the directory for the explicit delete path.
-				continue
-			}
-			finished := timeStart(j.Finished)
-			if finished.IsZero() {
-				finished = info.ModTime()
-			}
-			if finished.IsZero() || now.Sub(finished) < olderThan {
-				continue
-			}
-			present := false
-			for _, sub := range dirs {
-				if pathExists(filepath.Join(d.jobDir(j.ID), sub)) {
-					present = true
-					break
-				}
-			}
-			if !present {
-				continue
-			}
-			if dryRun {
-				pruned++
-				continue
-			}
-			for _, sub := range dirs {
-				path := filepath.Join(d.jobDir(j.ID), sub)
-				if !pathExists(path) {
-					continue
-				}
-				if err := os.RemoveAll(path); err != nil {
-					errs = append(errs, fmt.Errorf("job %s: %s: %w", j.ID, sub, err))
-				}
-			}
-			pruned++
-		}
-		if nextBatch == "" {
-			return pruned, "", errors.Join(errs...)
-		}
-		if limit > 0 && processed >= limit {
-			return pruned, last, errors.Join(errs...)
-		}
-		cursor = nextBatch
-	}
-}
-
-func pathExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
+	return d.retentionEngine().PruneJobDirs(time.Now(), olderThan, dryRun, dirs, limit, after)
 }
 
 // jobIsLive reports whether the daemon's in-memory registry still holds
@@ -215,9 +94,6 @@ func (d *daemon) jobIsLive(id string) bool {
 // The first sweep is deliberately asynchronous: startup must not wait on a
 // state directory with millions of files.
 func (d *daemon) startJobRetention() {
-	// Log retention rides the same startup/hourly retention lifecycle; it
-	// has its own default retention even when job-scratch retention is
-	// disabled.
 	d.startLogRetention()
 	d.startDeliveryRetention()
 	if d.jobRetention <= 0 && d.jobViewRetention <= 0 {
@@ -287,8 +163,7 @@ func (d *daemon) pruneJobsH(w http.ResponseWriter, r *http.Request) error {
 	if olderThan <= 0 {
 		return fmt.Errorf("job retention is disabled; pass olderThan")
 	}
-	var dirs = []string{"in", "out", "view", "datum", "tmp"}
-	n, next, err := d.pruneJobDirsPage(olderThan, body.DryRun, dirs, body.Limit, body.After)
+	n, next, err := d.pruneJobDirsPage(olderThan, body.DryRun, retention.ScratchDirs(), body.Limit, body.After)
 	if err != nil {
 		return fmt.Errorf("pruned %d job(s): %w", n, err)
 	}

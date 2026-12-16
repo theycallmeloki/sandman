@@ -38,10 +38,20 @@ Finishing is a compare-and-swap against that recorded parent:
   stays one linear chain. A writer outside the pipeline that advances the
   head between the re-parent and the finish can still provoke a stale-head
   refusal within that bound; it is never silently merged.
-- Retargeting a watched branch onto an existing commit (`CreateBranch`)
-  processes that commit exactly once for that watched branch. The watched
-  branch identity rides with the trigger and is never replaced by the
-  commit record's origin branch
+- Retargeting a branch (`CreateBranch` / `RetargetBranch`) accepts only an
+  existing **finished** commit in the same repository (A4). An unfinished
+  target is refused as `store.ErrCommitNotFinished` /
+  `*store.UnfinishedCommitError` (HTTP `409`), leaves the branch head and
+  commit record unchanged, and creates no delivery or job. A branch retarget
+  is journaled durably and serialized by the branch-mutation lock; the store
+  write lock serializes the head move against commit finalization, so no
+  observer sees an unfinished commit as a visible branch head. Restart
+  recovery completes a journaled retarget idempotently and drops a journal
+  whose target is no longer valid.
+- Retargeting a watched branch onto an existing finished commit
+  (`CreateBranch`) processes that commit exactly once for that watched
+  branch. The watched branch identity rides with the trigger and is never
+  replaced by the commit record's origin branch
   (`docs/adr/0001-input-binding-late-binding-replay.md`). A retarget to the
   same head is idempotent; a commit finished on a non-watched branch creates
   no job and flushes immediately.
@@ -50,7 +60,14 @@ Enforced by: `TestConcurrentCommitsDoNotSilentlyLoseChanges`,
 `TestPipelineOutputConcurrentFinishesStayLinear`,
 `TestGeneralWriterStillConflicts`, `TestConflictFinishAPIUses409`,
 `TestConflictClientTypedError`, `TestMCPCommitFinishConflict`, and
-`TestConflictCommitFinishActionable`.
+`TestConflictCommitFinishActionable`; branch-target and retarget contracts by
+`TestBranchRetargetRejectsUnfinishedCommit`,
+`TestOpenCommitMutationLeavesVisibleHeadUnchanged`,
+`TestBranchRetargetRaceWithFinalizationLinearizable`,
+`TestBranchRetargetJournalRecoveryIdempotent`,
+`TestBranchRetargetRecoveryRefusesInvalidTarget`, and
+`TestBranchRetargetFinishedTriggersAndIsIdempotent`
+(`branch_integrity_test.go`).
 
 Not promised: no automatic merge, rebase, or blind retry for ordinary
 writers (the pipeline linearization above is bounded and is not a general
@@ -117,14 +134,39 @@ work converges on the head), and a stopped pipeline replays the backlog on
 start. Trigger decisions use the active-job index's exact set of in-flight
 and terminal jobs, never a scan of historical jobs.
 
-Enforced by: `TestRapidCommitsPairWithTheTriggeringRevision`,
+Enforced by (A5/A7): `TestRapidCommitsPairWithTheTriggeringRevision`,
 `TestRapidTwoSideTriggersSpawnOneJobPerWave`,
 `TestTriggerDecisionUsesActiveIndexNotHistory`,
 `TestTriggerFireOnce*`, `TestJobRequestSurvivesReloadAndRedispatch`,
 `TestCrossInputProcessesEveryCombination`,
 `TestJobSamePathDatumConcat`, `TestUnion*`, `TestJoin*`, `TestGroup*`,
 `TestRapidPairingConformance`, and the datum-file-semantics conformance
-tests.
+tests. Binding freeze, retarget identity, restart, and legacy compatibility
+are also enforced by `TestInputBindingRetargetPreservesWatchedBranchAndCommit`,
+`TestQueuedJobDoesNotReadLaterHead`,
+`TestInitiallyEmptySideStaysEmptyAndPairingStillRuns`,
+`TestCrossDuplicatePairingSuppressedWithBindings`,
+`TestQueuedJobWithMissingBoundCommitFailsExplicitly`,
+`TestNestedUnionBindsAllLeavesAndFreezesHeads`,
+`TestLegacyRequestCompatibilityAndUnsatisfiedBindings`, and
+`TestRestartAndReplayPreserveBindings` (`input_binding_test.go`);
+`TestBindInputsFreezesWatchedIdentityNotBranchHead`,
+`TestResolveBindingsCopiesAndStaysImmutable`,
+`TestHeadsLoadsOnlyBoundCommitsAndKeepsEmptySide`,
+`TestMissingAndInvalidInputsFailExplicitly`,
+`TestLegacyBindingsCompatibility`,
+`TestMaterializeResolvesFrozenViewsWithoutHeadExpansion`,
+`TestMaterializeEmptyBindingDoesNotResolveView`, and
+`TestMaterializeWrapsBindingErrorsAsExecutionRequest`
+(`internal/execution/request_test.go`); and
+`TestADRInputBindingFreezesRequestAndRetargetIdentity`
+(`adr_input_binding_test.go`). Replay identity and manifest preservation are
+covered by `TestReplayFullUsesRecordedVersionDigestAndLinkedBranch`,
+`TestReplayRefusesCurrentHeadFallbackWhenVersionMissing`,
+`TestReplayFailedOnlySkipsSuccessesReportsCountsAndLinksAttempts`,
+`TestReplayRetryAndRestartLineage` (`replay_test.go`), and
+`TestJobManifestLifecycleAndImmutability`
+(`manifest_artifacts_test.go`).
 
 Not promised: datum or file enumeration order, the order in which datums
 are executed, or the order in which same-path outputs from different datums
@@ -192,8 +234,13 @@ durable order is fixed:
 3. Finish the commit: provenance is stamped and the commit record is saved,
    then the branch ref advances. Linear output publications may re-parent
    under the output-repo lock as described above.
-4. Consume the delivery: spawn the consuming pipelines' jobs, then mark the
-   delivery `delivered`.
+4. Consume the delivery: for each due subscriber, persist its downstream job
+   before marking that subscriber `delivered` in the delivery's per-subscriber
+   ledger (A1/A1.1). A subscriber whose job persistence fails is recorded
+   `failed` with attempts, last error, and next-attempt metadata while the
+   other subscribers proceed; the delivery stays unresolved/delivering until
+   every subscriber is `delivered` or explicitly `skipped`, then becomes
+   `delivered`.
 
 This yields the crash contract:
 
@@ -206,7 +253,8 @@ This yields the crash contract:
 - Crash during consumption: the record is `delivering`. A retry reads the
   durable job records that carry the delivery key and skips the pipelines
   already notified, so a redelivery cannot fire a pipeline twice.
-- A completed `delivered` record is retained. A repeated finish or
+- A completed `delivered` record is retained (or later compacted to an
+  acknowledgement tombstone under A10). A repeated finish or
   re-publication of that revision is refused or treated as already
   delivered; it cannot replay the downstream wave.
 
@@ -214,26 +262,60 @@ A suppressed delivery is a real, finished revision whose downstream wave is
 not automatic (for example a manual or killed output, or statistics written
 before the job's final state is known). It gets the same durable record but
 is not fired by reconciliation; an explicit notify promotes and consumes
-it, preserving the producer's trigger timing. Lock ordering is
-`publicationOpenMu` first, then the per-output-repo lock, then the store
-write mutex; the repo lock is released before post-publication work and
-delivery consumption. No external database is involved.
+it, preserving the producer's trigger timing.
 
-Delivery records, job records, input bindings, manifests, and replay lineage
-are authoritative identity. Recovery indexes/checkpoints and compacted
-terminal delivery history added under A10 (`sandman-q9y.1.13`) are
-rebuildable derived state: they must not alter those records, lose pending
+Publication locking is scoped (A9): an already-open commit takes its
+per-commit lock first, then the per-output-repo lock only when `LockRepo` is
+set, then the per-`(repo, branch)` publication lock for every publication,
+with the store write mutex acquired inside store calls. The repo and branch
+locks cover the write, prepare, intent, and finalization steps and are
+released before post-publication hooks and delivery consumption;
+post-publication work never runs with them held, so synchronous trigger
+re-entry cannot deadlock. Independent repos, branches, and commits publish
+concurrently; publications of one branch serialize; concurrent publications
+of one open commit have one winner. No external database is involved. The
+full A9 lock contract is in section 9.
+
+Delivery records (including each subscriber ledger entry), job records,
+input bindings, manifests, and replay lineage are authoritative identity.
+Recovery indexes/checkpoints and compacted terminal delivery history added
+under A10 (`sandman-q9y.1.13`) are rebuildable derived state or minimal
+acknowledgement tombstones: they must not alter those records, lose pending
 work, or become the source for retarget/replay identity. See
-`docs/adr/0001-input-binding-late-binding-replay.md`.
+`docs/adr/0001-input-binding-late-binding-replay.md` and
+`docs/recovery-indexes.md`.
 
-Enforced by: `TestPublicationCrashAfterHeadDeliversOnce`,
+Enforced by: A1/A1.1 by
+`TestPublicationUnavailableJobDirLeavesDeliveryUnresolved`,
+`TestPublicationRestoreReconcileCreatesEachJobExactlyOnce`,
+`TestSubscriberLedgerPartialFailureRetryAndRestart`
+(`publication_job_persistence_test.go`), `TestSubscriberLedgerOutcomes`
+(`internal/publication/publication_test.go`), and
+`TestInterruptedDeliverySkipsAlreadySpawnedPipelines`; crash/publication
+ordering by `TestPublicationCrashAfterHeadDeliversOnce`,
 `TestPublicationCrashBeforeHeadLeavesNothing`,
 `TestPublicationCrashHarnessStopsAtEveryBoundary`,
 `TestFinishPublishedCommitIsIdempotent`,
 `TestCommitRevisionProducerJournalsDelivery`,
-`TestInterruptedDeliverySkipsAlreadySpawnedPipelines`,
 `TestTerminalPublication`, and
-`TestStatsProducerUsesSuppressedDelivery`.
+`TestStatsProducerUsesSuppressedDelivery`; A9 lock scoping by
+`TestPublicationIndependentReposDoNotBlock`,
+`TestPublicationDifferentBranchesConcurrent`,
+`TestPublicationSameCommitRacesSafely`,
+`TestFinishPublishedCommitConcurrentRacesSafely`,
+`TestPublicationSameBranchSerialized`,
+`TestPublicationBranchRetargetInteraction`, and
+`TestPublicationAfterPublishReentersSameBranch`
+(`publication_lock_test.go`); and A10 recovery indexes/compaction by
+`TestUnresolvedIndexTracksActiveAndRebuilds`,
+`TestUnresolvedDropsPhantomIndexEntryAfterCrash`, and
+`TestCompactTerminalRetentionBoundaryAndCrashSafe`
+(`internal/publication/index_test.go`), plus
+`TestPublicationIndexRebuildNoPendingLoss`,
+`TestPublicationCompactionPreservesUnresolvedAndIdempotency`,
+`TestPublicationJournalClearedForTerminalDelivery`, and
+`TestOrphanCheckpointRebuildAndIndexedCandidates`
+(`recovery_index_test.go`).
 
 Not promised: exactly-once semantics for external side effects inside a
 transform or job (delivery of a wave is exactly once; the work's external
@@ -307,7 +389,7 @@ Transactions stage pipeline creates and updates and apply them atomically.
   staged operations afresh from the pre-apply state. Aborting an open
   transaction rolls back any journal and removes the transaction directory.
 
-Enforced by: `TestTransactionValidationParity`,
+Enforced by (A2/A2.1): `TestTransactionValidationParity`,
 `TestTransactionAcceptedSpecsParity`, `TestTransactionUpdateParity`,
 `TestTransactionRollbackLeavesNoSideEffects`,
 `TestTransactionRollbackKeepsExistingSpecCommit`,
@@ -316,7 +398,13 @@ Enforced by: `TestTransactionValidationParity`,
 `TestTransactionCrashApplyRecoversExactlyOnce`, and the transaction
 conformance tests (`TestTransactionAtomicApply`,
 `TestTransactionInvalidatedByExternalUpdate`,
-`TestTxAbortLeavesNoSpecCommits`, `TestTxInspectList`).
+`TestTxAbortLeavesNoSpecCommits`, `TestTxInspectList`). Concurrent staging
+serialization and finish/abort linearizability are pinned by
+`TestTransactionConcurrentStagingUniqueOps`,
+`TestTransactionConcurrentStagingAuditShape`,
+`TestTransactionFinishRacingStagingLinearizable`, and
+`TestTransactionAbortRacingStagingLinearizable`
+(`transaction_concurrency_test.go`).
 
 Not promised: transactions are metadata transactions, not a distributed
 transaction manager; they do not roll back arbitrary external effects of a
@@ -354,7 +442,8 @@ order:
    branch is delivered exactly once; records for revisions that never
    reached the branch or are no longer on it are discarded. Suppressed
    records are not fired.
-7. Start terminal-job retention; scratch space is not authoritative.
+7. Start terminal-job retention and delivery-history compaction; scratch
+   space and derived indexes are not authoritative.
 
 An open commit left by a crash is not a finished revision: it is not on a
 branch, owes no delivery, and must not be treated as published. A finished
@@ -363,12 +452,53 @@ commit-record save and the ref advance) is likewise unreachable from branch
 history; reconciliation drops its delivery because the commit is not on the
 branch.
 
+Backup and restore completeness (A3/A3.1) is part of the recovery contract:
+
+- A backup is a tar.gz stream ending in a versioned manifest (`format:
+  sandman-backup`, version 1) that records the captured state roots, excluded
+  roots, and every included regular file's archive path, byte size, and
+  SHA-256. The store's `repos` and `tags` trees are captured while the store
+  write lock is held, so a captured ref and its commit and blobs are present
+  in the same archive. Daemon-owned roots are explicit (`jobs`, `pipelines`,
+  `dedup`, `logs`, `spout`, `triggers`, `transactions`, `deliveries`,
+  `journal`, `audit`, `recovery`, `health`, `artifacts`); temporary `.tmp`
+  files are omitted, and each regular file is hashed from the exact bytes
+  written into the archive.
+- Secret material is excluded by design: the `secrets` root and each job's
+  `jobs/<id>/secrets` subtree are not archived; all other job files remain.
+  Delivery `deliveries/.index` and `deliveries/.compacted` state is captured
+  recursively.
+- `sandman backup verify <archive>` (and `internal/backup.Verify`) reads the
+  archive only and never modifies live state. It fails nonzero on a missing
+  or duplicate manifest, unsupported format/version, missing, duplicate,
+  corrupt, or unexpected entries, and truncated tar or gzip streams.
+- Restoring a verified archive is manual: stop the daemon, extract into the
+  state directory, start the daemon, then check health and doctor. A restored
+  state converges to the same recovered state as restarting from the original
+  directory across publication crash boundaries (including an intent saved
+  before the head moved) and transaction apply crash boundaries.
+
 Enforced by: `TestPublicationCrashHarnessStopsAtEveryBoundary`,
 `TestTransactionCrashApplyRecoversExactlyOnce`, `TestTriggerDurability*`
 (including `TestTriggerDurabilityWriteFailureDoesNotDebit` and
 `TestTriggerDurabilityFailedDeliveryRetainsPending`),
 `TestPublicationCrash*`, `TestInterruptedDeliverySkipsAlreadySpawnedPipelines`,
-and `TestMidFlightJobRecordedFailedOnRestart`.
+`TestMidFlightJobRecordedFailedOnRestart`, `TestP2OrphanFinishedCommitSurfaced`,
+`TestP2PublicationJournalResume`, and
+`TestP2PublicationJournalCrashBeforeIntent`. Backup/restore recovery is
+enforced by `TestBackupTarRoundTrip` (`internal/store/backup_test.go`),
+`TestBackupExcludesSecrets`, `TestBackupManifestIncludesRecoveryState`,
+`TestBackupVerifyDetectsCorruptAndMissingEntries`, and
+`TestBackupRestoreRecoversInterruptedPublication` (`backup_test.go`),
+`TestBackupVerifyCommand` (`internal/cli/backup_test.go`),
+`TestBackupRestorePublicationCrashBoundariesConverge`,
+`TestBackupRestoreDurablePublicationIntentConverges`, and
+`TestBackupRestoreTransactionCrashBoundariesConverge`
+(`restore_boundary_test.go`), `TestBackupRestoreRoundTrip`
+(`conformance/backup_test.go`), `TestJobArtifactsBackupInventory`
+(`manifest_artifacts_test.go`), `TestPersistenceFaultBackupInterruptedAndShortWrites`,
+and `TestPersistenceFaultBackupMetadataReadFailure`
+(`persistence_fault_suite_test.go`).
 
 Not promised: no automatic re-execution of jobs that were in flight at a
 crash (they are recorded failed; a later input or explicit run is needed);
@@ -401,7 +531,371 @@ them and callers must not rely on them:
 - Durability against storage-media corruption; atomic rename protects
   against torn writes, not a failing disk rewriting committed bytes.
 
-## 9. Enforcement and CI
+## 9. Second-audit guarantees (A1-A10)
+
+This section maps each second-audit guarantee to its observable contract,
+executable evidence, and explicit limits. These are normative alongside
+sections 1 to 8; package extraction must preserve them.
+
+### A1/A1.1 Durable acknowledgement and per-subscriber delivery ledger
+
+Observable behavior:
+
+- A delivery record keyed by `(repo, branch, commit id)` carries a durable
+  per-subscriber ledger (`pending`, `delivered`, `failed`, `skipped`) with
+  attempts, job id, last error, reason, updated timestamp, and next-attempt
+  metadata. The daemon persists a subscriber's downstream job record before
+  marking that subscriber `delivered`.
+- A failed job persistence records the subscriber `failed` with the error
+  and retry time and keeps the delivery pending/delivering; other subscribers
+  may still complete. The publication operation journal stays open until the
+  delivery is terminal. Reconciliation retries only unresolved/failed
+  subscribers and skips delivered/skipped ones, so repeated reconciliation or
+  restart produces one job per subscriber.
+- Durable job records carrying the delivery key are authoritative evidence
+  when a crash lands between saving a job and updating the ledger; recovery
+  merges those records into the ledger without spawning a duplicate.
+- A delivery becomes `delivered` only after every recorded subscriber is
+  resolved. Repeated finish/publication of an already delivered revision is
+  refused or reported as already delivered and cannot replay the wave.
+
+Enforced by: `TestPublicationUnavailableJobDirLeavesDeliveryUnresolved`,
+`TestPublicationRestoreReconcileCreatesEachJobExactlyOnce`,
+`TestSubscriberLedgerPartialFailureRetryAndRestart`
+(`publication_job_persistence_test.go`), `TestSubscriberLedgerOutcomes`,
+`TestStoreLoadsLegacyRecordAndPersistsSubscribers`
+(`internal/publication/publication_test.go`), and
+`TestInterruptedDeliverySkipsAlreadySpawnedPipelines`.
+
+Limits: delivery exactly-once covers the daemon's downstream job/trigger
+acknowledgement, not external side effects inside a job. Failed-subscriber
+retries are driven by reconciliation, restart, or a later consumption, not by
+a separate durable retry timer; `nextAttemptAt` is recorded retry metadata.
+Stopped/removed pipelines and duplicate pairings converge to an explicit
+`skipped` outcome, not a job. There is no cross-repo or cross-daemon atomic
+delivery transaction.
+
+### A2/A2.1 Serialized transaction staging and atomic operation sequence
+
+Observable behavior:
+
+- Transaction staging runs validation, planning, operation loading, sequence
+  allocation, and the atomic temp+sync+rename write under that transaction's
+  lifecycle lock. Concurrent staging requests allocate unique, monotonic
+  operation sequence numbers and every accepted operation is durable.
+- Finish and abort take the same per-transaction lifecycle lock as staging.
+  An accepted staging racing a finish is either applied by the successful
+  finish or refused because the transaction no longer exists; a rejected
+  staging is never applied. Abort removes the transaction directory only
+  after any in-flight accepted staging completes.
+- Finish validates and conflict-checks every operation up front, then applies
+  under a durable journal. A failed or crashed apply rolls back in reverse
+  order and is retried from the same journal; exactly one new job/commit per
+  applied pipeline is scheduled after finish.
+- The transaction manager (extracted as `internal/transactions`) preserves the
+  same validation and planning path as direct create/update.
+
+Enforced by: `TestTransactionConcurrentStagingUniqueOps`,
+`TestTransactionConcurrentStagingAuditShape`,
+`TestTransactionFinishRacingStagingLinearizable`, and
+`TestTransactionAbortRacingStagingLinearizable`
+(`transaction_concurrency_test.go`); plus
+`TestTransactionValidationParity`, `TestTransactionAcceptedSpecsParity`,
+`TestTransactionUpdateParity`, `TestTransactionRollbackLeavesNoSideEffects`,
+`TestTransactionRollbackKeepsExistingSpecCommit`,
+`TestTransactionRetryRecoversCrashedApply`, and
+`TestTransactionStagedPortConflict` (`transaction_parity_p1_test.go`),
+`TestTransactionCrashApplyRecoversExactlyOnce` (`crash_harness_p1_test.go`),
+and `TestBackupRestoreTransactionCrashBoundariesConverge`
+(`restore_boundary_test.go`).
+
+Limits: transactions are daemon-local metadata transactions, not a distributed
+transaction manager or general MVCC store. Concurrent readers can observe
+intermediate applied operations during an apply. External effects of transforms
+are not rolled back, and concurrent modification outside the transaction is
+refused rather than merged.
+
+### A3/A3.1 Backup archive, manifest, verification, and restore completeness
+
+Observable behavior:
+
+- Backups include the complete authoritative control-plane inventory
+  (`repos`, `tags`, `jobs`, `pipelines`, `dedup`, `logs`, `spout`, `triggers`,
+  `transactions`, `deliveries`, `journal`, `audit`, `recovery`, `health`,
+  `artifacts`) and end with a versioned manifest listing every regular file's
+  path, size, and SHA-256, plus captured state and excluded roots.
+- The store refs/commits/blobs and tags are captured under the store write
+  lock; daemon-owned directories are written atomically per file with `.tmp`
+  scratch excluded. Secrets (`secrets/`, `jobs/<id>/secrets/`) are never
+  archived.
+- `backup verify` validates the manifest against the stream without touching
+  state and rejects missing, duplicate, corrupt, unexpected, or truncated
+  content, missing manifest, and unsupported format/version.
+- Restoring a verified archive into a stopped daemon's state directory and
+  restarting recovers to the same state as restarting the original directory
+  across publication and transaction crash boundaries, including durable
+  publication intents that never advanced a head.
+
+Enforced by: `TestBackupTarRoundTrip` (`internal/store/backup_test.go`),
+`TestBackupExcludesSecrets`, `TestBackupManifestIncludesRecoveryState`,
+`TestBackupVerifyDetectsCorruptAndMissingEntries`,
+`TestBackupRestoreRecoversInterruptedPublication` (`backup_test.go`),
+`TestBackupVerifyCommand` (`internal/cli/backup_test.go`),
+`TestBackupRestorePublicationCrashBoundariesConverge`,
+`TestBackupRestoreDurablePublicationIntentConverges`,
+`TestBackupRestoreTransactionCrashBoundariesConverge`
+(`restore_boundary_test.go`), `TestBackupRestoreRoundTrip`
+(`conformance/backup_test.go`), `TestJobArtifactsBackupInventory`
+(`manifest_artifacts_test.go`),
+`TestPersistenceFaultBackupInterruptedAndShortWrites`, and
+`TestPersistenceFaultBackupMetadataReadFailure`
+(`persistence_fault_suite_test.go`).
+
+Limits: restore is an offline operator procedure, not a live hot restore or
+transactional archive apply. The archive is a point-in-time snapshot of
+atomic files: the store ref/commit/tag set is captured atomically under its
+write lock, while independent daemon-owned directories are not a single
+cross-directory snapshot. `.tmp` scratch and secrets are omitted, and external
+container/worker state is not included. Verification checks archive integrity
+and manifest consistency, not semantic correctness of the restored state.
+
+### A4 Finished-only branch targets and retarget identity
+
+Observable behavior:
+
+- `CreateBranch` / `RetargetBranch` rejects an unfinished, missing, or
+  wrong-repo target as a typed conflict (`store.ErrCommitNotFinished` /
+  `*store.UnfinishedCommitError`, HTTP `409`) without moving the branch head,
+  writing a delivery, or spawning a job. The store write lock serializes the
+  head move against commit finalization, so an unfinished commit is never a
+  visible branch head.
+- Retargets are journaled and serialized by the branch-mutation lock. Crash
+  recovery completes a valid journaled retarget idempotently and drops an
+  invalid journal; retargeting to the same finished head is idempotent.
+- Watched-branch retargeting processes the commit once and carries the watched
+  branch identity, not the commit's origin branch. A commit not on a watched
+  branch creates no job.
+
+Enforced by: `TestBranchRetargetRejectsUnfinishedCommit`,
+`TestOpenCommitMutationLeavesVisibleHeadUnchanged`,
+`TestBranchRetargetRaceWithFinalizationLinearizable`,
+`TestBranchRetargetJournalRecoveryIdempotent`,
+`TestBranchRetargetRecoveryRefusesInvalidTarget`, and
+`TestBranchRetargetFinishedTriggersAndIsIdempotent`
+(`branch_integrity_test.go`).
+
+Limits: finished commit records and their origin branch are immutable; only
+branch refs move. The branch-mutation lock is daemon-local. Retarget recovery
+does not invent a target if its journaled commit no longer exists or is
+unfinished; it drops the invalid journal. No automatic merge or rebase is
+implied.
+
+### A5/A7 Immutable per-leaf input bindings, no late binding
+
+Observable behavior:
+
+- Input bindings version 1 are fixed once at durable job-request creation
+  before queueing, for every repo-scoped leaf including nested cross, join,
+  group, and union leaves. Each binding records path, key, name, watched
+  repo/branch, and immutable commit id, or an explicit empty commit.
+- `InputBindings` is authoritative; `InputCommits` is a deduplicated
+  compatibility/provenance summary. Dispatch, queue wait, restart, retry, and
+  replay load only bound commit ids and never re-resolve a branch head. An
+  initially empty side stays empty for that job.
+- Missing, duplicate, mismatched, unsupported, or unloadable bindings fail
+  explicitly; there is no fallback to current heads. A retargeted commit binds
+  under its watched branch identity. Legacy version-0 records use a documented
+  read compatibility path by original repo/branch and fail on unmatched sides;
+  new records always write version 1.
+- Replay uses recorded bindings, recorded pipeline version, and pinned image
+  digest; manifests are immutable once assigned and preserve replay lineage
+  additively.
+
+Enforced by: bindings in `input_binding_test.go`
+(`TestInputBindingRetargetPreservesWatchedBranchAndCommit`,
+`TestQueuedJobDoesNotReadLaterHead`,
+`TestInitiallyEmptySideStaysEmptyAndPairingStillRuns`,
+`TestCrossDuplicatePairingSuppressedWithBindings`,
+`TestQueuedJobWithMissingBoundCommitFailsExplicitly`,
+`TestNestedUnionBindsAllLeavesAndFreezesHeads`,
+`TestLegacyRequestCompatibilityAndUnsatisfiedBindings`,
+`TestRestartAndReplayPreserveBindings`); materialization in
+`internal/execution/request_test.go` (including
+`TestBindInputsFreezesWatchedIdentityNotBranchHead`,
+`TestHeadsLoadsOnlyBoundCommitsAndKeepsEmptySide`,
+`TestMissingAndInvalidInputsFailExplicitly`,
+`TestMaterializeResolvesFrozenViewsWithoutHeadExpansion`, and
+`TestMaterializeEmptyBindingDoesNotResolveView`); ADR contract checks in
+`adr_input_binding_test.go`; replay in `replay_test.go`; and manifest
+immutability in `TestJobManifestLifecycleAndImmutability`
+(`manifest_artifacts_test.go`). See
+`docs/adr/0001-input-binding-late-binding-replay.md`.
+
+Limits: schema version 1 has no implicit or explicit late-binding state; an
+empty binding is final and a missing binding is an error. Genuine late binding
+would require a new binding schema version with its own durable state and
+tests. Legacy records cannot reconstruct a retargeted watched identity and
+report the mismatch explicitly. A bound commit that is later deleted or
+corrupted fails explicitly rather than substituting another revision.
+
+### A6/A8 Durable trigger accounting and replay protection
+
+Observable behavior:
+
+- Each size trigger has one atomic version-2 ledger file under
+  `<state>/triggers/` holding accumulated bytes, pending threshold-unit
+  debits, and processed source delivery identities. The delta and its replay
+  acknowledgement commit in one atomic transition, and the pending delivery
+  journal is written before the ledger debit.
+- Processed identities are keyed by publication delivery identity
+  (`repo`, `branch`, `commit`), so the older bounded replay window is gone:
+  redelivering an old source revision after many revisions adds no bytes and
+  fires no extra commit, and the same commit retargeted to another watched
+  branch is a distinct delivery. Legacy bare ledger, versionless ledger, and
+  `.seen.json` replay-window files migrate once and are removed.
+- Every threshold unit is journaled as a pending trigger delivery before
+  debit. The trigger commit carries a deterministic delivery description, so
+  recovery recognizes an already-published unit without double-debiting or
+  double-publishing. A failed firing restores its unit to the accumulator and
+  retains the pending record; a write failure reports an error and does not
+  debit. A single oversized source revision fires once per completed threshold
+  unit, and each snapshot publishes the accumulated source view by reference
+  (tombstoning deleted paths).
+- Ledger compaction prunes orphan debit markers and, above a 1024-entry recent
+  floor, only processed identities whose source publication delivery is
+  acknowledged `delivered` and not referenced by a pending trigger delivery.
+  Unresolved or redeliverable identities are never dropped.
+
+Enforced by: `TestTriggerDurabilityMultipleUnitsAndSnapshotSemantics`,
+`TestTriggerDurabilityCrashAfterDebitBeforePublish`,
+`TestTriggerDurabilityCrashBeforeDebitPersisted`,
+`TestTriggerDurabilityCrashAfterPublishBeforeMark`,
+`TestTriggerDurabilityPublishedWithPrunedDebitMark`,
+`TestTriggerDurabilityFailedDeliveryRetainsPending`,
+`TestTriggerDurabilityWriteFailureDoesNotDebit`,
+`TestTriggerDurabilityClearRemovesPending` (`trigger_durability_p1_test.go`);
+`TestTriggerLedgerReplayAfterManyRevisions`,
+`TestTriggerLedgerRecoveryBacklogOver64`, `TestTriggerLedgerFaultAtEveryStep`,
+`TestTriggerLedgerFaultAfterEnsureDebit`,
+`TestTriggerLedgerFaultAfterRestore`, `TestTriggerRestartBeforeAndAfterRetry`,
+`TestTriggerLedgerWriteFailuresVisible`, `TestTriggerLegacyLedgerMigration`,
+`TestTriggerLedgerCompactionRetainsUnresolved`, and
+`TestTriggerCleanupNamingAllArtifacts` (`trigger_ledger_q9y_test.go`);
+`TestSizeTriggerPublishesSnapshotByReference` (`trigger_publication_test.go`);
+and `TestPersistenceFaultTriggerLedgerWriteAndRename`
+(`persistence_fault_suite_test.go`).
+
+Limits: trigger accounting is per trigger/pipeline input and daemon-local;
+there is no shared throttling across pipelines. Compaction retains a recent
+floor of 1024 processed identities, so ledger size is bounded by that floor
+plus unresolved/pending work rather than strictly constant. Corruption or
+manual deletion of authoritative trigger state is not auto-repaired beyond
+legacy migration; a permanently unloadable source fails explicitly and is not
+silently skipped. External effects of a trigger consumer remain outside
+exactly-once delivery.
+
+### A9 Scoped publication locking
+
+Observable behavior:
+
+- Publication takes locks in one order: the per-commit lock for an already-open
+  commit, the per-output-repo lock only when `LockRepo` is set, the
+  per-`(repo, branch)` lock for every publication, and the store write mutex
+  inside store calls. The repo and branch locks cover fill, prepare, delivery
+  intent, and finalization, and are released before post-publication hooks and
+  delivery consumption.
+- Publications on independent repositories or branches proceed concurrently
+  while one open-commit publication is slow; publications of one branch
+  serialize; concurrent publications of the same open commit produce one
+  winner and the loser observes the finished/delivered state. A branch retarget
+  racing a linear publication is resolved by bounded reparenting without
+  deadlock, and synchronous re-entry from post-publication hooks does not
+  deadlock.
+
+Enforced by: `TestPublicationIndependentReposDoNotBlock`,
+`TestPublicationDifferentBranchesConcurrent`,
+`TestPublicationSameCommitRacesSafely`,
+`TestFinishPublishedCommitConcurrentRacesSafely`,
+`TestPublicationSameBranchSerialized`,
+`TestPublicationBranchRetargetInteraction`, and
+`TestPublicationAfterPublishReentersSameBranch`
+(`publication_lock_test.go`).
+
+Limits: locks are in-process daemon locks, not cross-daemon or cross-repo
+filesystem locks. There is no atomic multi-commit publication across branches
+or repositories. Pipeline output linearization still retries a stale-head
+refusal only a bounded number of times, and a writer outside the pipeline can
+still cause a refusal.
+
+### A10 Bounded publication/recovery indexes and terminal compaction
+
+Observable behavior:
+
+- The recovery coordinator (extracted as `internal/recovery`) and the
+  retention policy/engine (extracted as `internal/retention`) own these
+  rebuild, sweep, and compaction flows while treating indexes and checkpoints
+  as derived acceleration state.
+- Authoritative delivery state remains one record per key. The derived
+  unresolved index (`<state>/deliveries/.index/unresolved.json`, version 1)
+  lists only active pending/delivering/legacy-empty keys, so reconciliation
+  and health are bounded by outstanding work, not total history. Active saves
+  add the index key before the record; terminal saves write the record before
+  removing the key; index write failures invalidate the derived index. Missing,
+  corrupt, wrong-version, or inconsistent indexes rebuild from authoritative
+  live records and self-heal phantom entries without losing pending work.
+- Terminal compaction writes a minimal acknowledgement tombstone under
+  `.compacted/<key>.json` (same key/repo/branch/commit identity and terminal
+  `delivered`/`suppressed` state, minus the subscriber retry ledger) before
+  removing the live record. Only terminal records strictly before a nonzero
+  caller cutoff are selected; pending/delivering records and records with
+  pending/failed subscriber ledger entries are never compacted. `Load` and
+  `Remove` understand compacted records, keeping repeated notifications and
+  trigger replays idempotent. Automatic delivery retention runs at startup
+  and hourly with `SANDMAN_DELIVERY_RETENTION` (default `168h`, `0` disables);
+  `sandman retention plan` and gated `retention apply --yes` use this cutoff
+  and report compaction bytes.
+- The orphan recovery checkpoint (`<state>/recovery/orphan-checkpoint.json`)
+  is derived branch-ref state. Unchanged refs and append-only advances scan no
+  commit history; deleted/retargeted branches and newly appearing repositories
+  scan only affected repositories; indexed incomplete-publication candidates
+  are always checked; a missing, corrupt, or wrong-version checkpoint triggers
+  a full baseline scan and rebuild. The checkpoint is written only after a
+  completed scan, and `recovery/orphans.json` remains the durable observation
+  report.
+- Trigger ledger compaction (A6/A8), the rebuildable job index
+  (`docs/log-retention.md`), and delivery compaction (A10) bound recovery,
+  health, metrics, listing, and retention cost without replacing authoritative
+  records. See `docs/recovery-indexes.md`.
+
+Enforced by: `TestUnresolvedIndexTracksActiveAndRebuilds`,
+`TestUnresolvedDropsPhantomIndexEntryAfterCrash`,
+`TestCompactTerminalRetentionBoundaryAndCrashSafe`
+(`internal/publication/index_test.go`);
+`TestPublicationIndexRebuildNoPendingLoss`,
+`TestPublicationCompactionPreservesUnresolvedAndIdempotency`,
+`TestPublicationJournalClearedForTerminalDelivery`, and
+`TestOrphanCheckpointRebuildAndIndexedCandidates`
+(`recovery_index_test.go`); `TestDeliveryCompactionRetentionAndSafety`
+(`delivery_retention_test.go`); `TestTriggerLedgerCompactionRetainsUnresolved`
+(`trigger_ledger_q9y_test.go`); `TestJobIndexRebuildOnMissingAndCorrupt`,
+`TestJobIndexWriteFailureKeepsAuthoritativeRecord`, and
+`TestMetricsCountsUseIndexWithoutScanningJobs` (`job_index_query_test.go`);
+`TestHealthQueryDoesNotScanJobHistory` (`health_test.go`);
+`TestRetentionPlanDryRunAndGatedApply` (`storage_retention_test.go`); and
+`TestRecoveryMetricsHealthyAndPopulated` (`metrics_recovery_test.go`).
+
+Limits: indexes, checkpoints, and compacted tombstones are derived or minimal
+acknowledgement state and are never authoritative for delivery recovery,
+retarget/replay identity, input bindings, or manifests. Compaction permanently
+drops the per-subscriber retry ledger for terminal records older than the
+cutoff; unresolved or retryable work is never selected. A missing/corrupt
+index or checkpoint incurs a full rebuild scan until the next completed write.
+No index repairs corrupted authoritative records, and there is no cross-daemon
+coordination. Once `SANDMAN_DELIVERY_RETENTION` is `0`, automatic compaction is
+disabled; an explicit retention cutoff still requires the configured policy to
+be positive.
+
+## 10. Enforcement and CI
 
 The fast gate in `.github/workflows/go.yml` runs the correctness regressions,
 the sharded conformance suite, the race detector, and the platform jobs on
@@ -410,7 +904,17 @@ every push and pull request. It has no retries or `continue-on-error`.
 Persistence write classification and the authoritative-write AST guard are
 documented in `docs/persistence-classification.md`; the guard
 (`TestPersistenceAuthoritativeWriteGuard`) runs in the root unit-test step
-and fails on new unchecked authoritative persistence calls.
+and fails when new authoritative persistence calls are not error-checked or
+wrapped by a named best-effort helper. Persistence error propagation is
+pinned by `persistence_errors_test.go` and the filesystem fault-injection
+suite (`persistence_fault_suite_test.go`, including
+`TestPersistenceFaultUnavailableJobsDirRecoversAfterRestart`,
+`TestPersistenceFaultTransactionStagingWriteAndRename`,
+`TestPersistenceFaultTriggerLedgerWriteAndRename`,
+`TestPersistenceFaultMetadataReadFailure`,
+`TestPersistenceFaultBackupInterruptedAndShortWrites`,
+`TestPersistenceFaultBackupMetadataReadFailure`, and
+`TestPersistenceFaultPartialWriteScratchIgnored`).
 
 The nightly workflow in `.github/workflows/nightly.yml` is scheduled daily
 (03:17 UTC) and can be dispatched manually. It runs, with bounded job and

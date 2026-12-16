@@ -22,7 +22,6 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -33,10 +32,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"sandman/internal/retention"
 )
 
 const (
-	defaultLogRetention        = 168 * time.Hour
+	defaultLogRetention        = retention.DefaultLogRetention
 	defaultLogMaxBytes         = 16 << 20
 	defaultLogMaxBackups       = 3
 	defaultLogQueryLimit       = 10000
@@ -45,7 +46,7 @@ const (
 	defaultLogQueryMaxBytes    = 8 << 20
 	defaultLogQueryTimeout     = 10 * time.Second
 	defaultLogQueryMaxJobs     = 256
-	defaultLogPruneBatch       = 512
+	defaultLogPruneBatch       = retention.DefaultPruneBatch
 )
 
 type logConfig struct {
@@ -261,25 +262,6 @@ func (d *daemon) removeJobLogs(id string) {
 	}
 }
 
-// logIDFromFile maps a logs-directory entry to its job id; false for
-// unrelated files.
-func logIDFromFile(name string) (string, bool) {
-	idx := strings.Index(name, ".jsonl")
-	if idx <= 0 {
-		return "", false
-	}
-	suffix := name[idx+len(".jsonl"):]
-	if suffix != "" {
-		if !strings.HasPrefix(suffix, ".") {
-			return "", false
-		}
-		if _, err := strconv.Atoi(strings.TrimPrefix(suffix, ".")); err != nil {
-			return "", false
-		}
-	}
-	return name[:idx], true
-}
-
 // ---- retention ----
 
 type logPruneResult struct {
@@ -290,122 +272,12 @@ type logPruneResult struct {
 	Next      string `json:"next,omitempty"`
 }
 
-// pruneLogs deletes log files (active and rotated) for job ids whose
-// logs are older than olderThan and whose job is terminal or gone. Live
-// and non-terminal job logs are always preserved. Entries are processed
-// in id-sorted pages bounded by limit (0 = all), with after as the
-// pagination cursor.
+// pruneLogs deletes log files (active and rotated) for job ids whose logs
+// are older than olderThan and whose job is terminal or gone. Selection and
+// execution live in internal/retention; the daemon supplies the job index and
+// serializes sweeps.
 func (d *daemon) pruneLogs(olderThan time.Duration, dryRun bool, limit int, after string) (int, string, error) {
-	if olderThan <= 0 {
-		return 0, "", fmt.Errorf("log retention must be a positive duration")
-	}
-	if limit < 0 {
-		return 0, "", fmt.Errorf("limit must be non-negative")
-	}
-	s := d.ops()
-	s.sweepMu.Lock()
-	defer s.sweepMu.Unlock()
-
-	logsDir := filepath.Join(d.state, "logs")
-	entries, err := os.ReadDir(logsDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return 0, "", nil
-		}
-		return 0, "", err
-	}
-	type fileEnt struct {
-		name string
-		mod  time.Time
-	}
-	byID := map[string][]fileEnt{}
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		id, ok := logIDFromFile(e.Name())
-		if !ok {
-			continue
-		}
-		var mod time.Time
-		if info, err := e.Info(); err == nil {
-			mod = info.ModTime()
-		}
-		byID[id] = append(byID[id], fileEnt{name: e.Name(), mod: mod})
-	}
-	ids := make([]string, 0, len(byID))
-	for id := range byID {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	start := 0
-	if after != "" {
-		start = sort.SearchStrings(ids, after)
-		if start < len(ids) && ids[start] == after {
-			start++
-		}
-	}
-	now := time.Now()
-	cutoff := now.Add(-olderThan)
-	if err := d.ensureJobIndex(); err != nil {
-		return 0, "", err
-	}
-	idx := &s.idx
-	pruned := 0
-	var errs []error
-	next := ""
-	processed := 0
-	for _, id := range ids[start:] {
-		if limit > 0 && processed >= limit {
-			next = ids[processed+start-1]
-			break
-		}
-		processed++
-		if d.jobIsLive(id) {
-			continue
-		}
-		idx.mu.RLock()
-		job, known := idx.entries[id]
-		idx.mu.RUnlock()
-		if known {
-			switch job.State {
-			case stateRunning, stateQueued, stateStandby, statePaused:
-				continue
-			}
-		}
-		newest := time.Time{}
-		for _, f := range byID[id] {
-			if f.mod.After(newest) {
-				newest = f.mod
-			}
-		}
-		finished := time.Time{}
-		if known && job.Finished != "" {
-			finished = timeStart(job.Finished)
-		}
-		if !finished.IsZero() && finished.After(newest) {
-			newest = finished
-		}
-		if newest.IsZero() || !newest.Before(cutoff) {
-			continue
-		}
-		if dryRun {
-			pruned++
-			continue
-		}
-		removed := false
-		for _, f := range byID[id] {
-			if err := os.Remove(filepath.Join(logsDir, f.name)); err != nil && !os.IsNotExist(err) {
-				errs = append(errs, err)
-			} else {
-				removed = true
-			}
-		}
-		if removed {
-			pruned++
-		}
-	}
-	return pruned, next, errors.Join(errs...)
+	return d.retentionEngine().PruneLogs(time.Now(), olderThan, dryRun, limit, after)
 }
 
 // maybeSweepLogs applies log retention lazily once per daemon so existing

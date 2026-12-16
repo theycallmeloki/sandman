@@ -405,21 +405,17 @@ func builtProjectSchema() *schema {
 	}, false)
 }
 
-// secretValueFields are field names that unambiguously attempt to carry a
-// literal secret value in a declaration or binding. They are rejected with a
-// dedicated diagnostic rather than a generic unknown-field message.
-var secretValueFields = map[string]bool{
-	"value":       true,
-	"values":      true,
-	"data":        true,
-	"password":    true,
-	"token":       true,
-	"plaintext":   true,
-	"content":     true,
-	"raw":         true,
-	"literal":     true,
-	"secretValue": true,
-	"credentials": true,
+// isSecretValueField reports whether name unambiguously attempts to carry a
+// literal secret value in a declaration or binding. Such fields are rejected
+// with a dedicated diagnostic rather than a generic unknown-field message.
+func isSecretValueField(name string) bool {
+	switch name {
+	case "value", "values", "data", "password", "token", "plaintext",
+		"content", "raw", "literal", "secretValue", "credentials":
+		return true
+	default:
+		return false
+	}
 }
 
 func walk(n *yaml.Node, s *schema, path string, c *collector) {
@@ -461,7 +457,7 @@ func walk(n *yaml.Node, s *schema, path string, c *collector) {
 			}
 			seen[key] = kn.Line
 
-			if s.secretValues && secretValueFields[key] {
+			if s.secretValues && isSecretValueField(key) {
 				c.add("secret_value", childPath, kn.Line, fmt.Sprintf("field %q looks like a secret value; project definitions must never contain secret values — remove the value, declare only the secret name, and store the value out of band (for example with `sandman secret create`)", key))
 				continue
 			}

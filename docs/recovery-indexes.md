@@ -1,10 +1,15 @@
 # Publication recovery indexes, checkpoints, and terminal compaction
 
 This document describes the bounded-cost recovery state added for
-`sandman-q9y.1.13` (A10). Authoritative delivery records, operation journals,
-commit records, and branch refs remain the source of truth. Everything added
-here is either an authoritative per-record acknowledgement tombstone or
-rebuildable derived state.
+`sandman-q9y.1.13` (A10), together with the related durable trigger ledger
+compaction (A6/A8). Authoritative delivery records (including per-subscriber
+ledgers), operation journals, commit records, trigger ledgers, and branch refs
+remain the source of truth. Everything added here is either an authoritative
+per-record acknowledgement tombstone or rebuildable derived state. The
+normative guarantees and limits are in
+[correctness-invariants.md](correctness-invariants.md); input binding,
+retarget, and replay identity rules are in
+[adr/0001-input-binding-late-binding-replay.md](adr/0001-input-binding-late-binding-replay.md).
 
 ## State layout
 
@@ -20,6 +25,11 @@ rebuildable derived state.
 `Store.Load`, and `Store.CompactTerminal` live in
 `internal/publication/`. `Store.All` still returns every live and compacted
 record for inspection; routine reconciliation uses `Store.Unresolved`.
+`TestKeyIdentity`, `TestRecordTransitionsAreIdempotent`,
+`TestRecordPromoteBeginComplete`, `TestStoreRoundTripAndFileNaming`,
+`TestSubscriberLedgerOutcomes`, `TestStoreLoadsLegacyRecordAndPersistsSubscribers`,
+and `TestClaimSetSingleOwner` (`internal/publication/publication_test.go`) pin
+the pure record and subscriber-ledger semantics.
 
 ### Orphan recovery checkpoint (`<state>/recovery/orphan-checkpoint.json`)
 
@@ -56,11 +66,15 @@ Delivery writes never rely on the index for authority:
   corruption cost; subsequent reconciliation reads only indexed pending keys.
 
 `TestUnresolvedIndexTracksActiveAndRebuilds`,
-`TestUnresolvedDropsPhantomIndexEntryAfterCrash`,
-`TestPublicationIndexRebuildNoPendingLoss`, and
-`TestPublicationJournalClearedForTerminalDelivery` cover missing/corrupt/wrong
-version indexes, phantom entries, pending recovery after crash, and terminal
-journal acknowledgement.
+`TestUnresolvedDropsPhantomIndexEntryAfterCrash`, and
+`TestCompactTerminalRetentionBoundaryAndCrashSafe`
+(`internal/publication/index_test.go`), plus
+`TestPublicationIndexRebuildNoPendingLoss`,
+`TestPublicationCompactionPreservesUnresolvedAndIdempotency`, and
+`TestPublicationJournalClearedForTerminalDelivery`
+(`recovery_index_test.go`), cover missing/corrupt/wrong-version indexes,
+phantom entries, pending recovery after crash, terminal journal
+acknowledgement, and crash-safe compaction boundaries.
 
 ### Terminal reconciliation and journal cleanup
 
@@ -93,11 +107,50 @@ is the safe compaction primitive for M2 retention (`sandman-q9y.2.11`):
 M2 retention wiring (`.2.11`) runs a terminal-delivery sweep at startup and
 hourly using `SANDMAN_DELIVERY_RETENTION` (default `168h`; `0` disables).
 `CompactTerminal` also retains records with pending or failed subscriber
-ledger entries, so unresolved/retryable work is never compacted. The
-`sandman retention plan` dry-run and separately gated `sandman retention
-apply --yes` surfaces use this cutoff; see `docs/storage-retention.md`. The
-existing backup roots already capture `deliveries/` recursively, including
-`.index` and `.compacted`, so no backup inventory change is required.
+ledger entries, so unresolved/retryable work is never compacted.
+`TestDeliveryCompactionRetentionAndSafety` (`delivery_retention_test.go`)
+pins old delivered/suppressed compaction, protection of pending/delivering/
+failed-subscriber/recent records, idempotence, zero-cutoff rejection, and the
+`0` disable switch. The `sandman retention plan` dry-run and separately gated
+`sandman retention apply --yes` surfaces use this cutoff; see
+[storage-retention.md](storage-retention.md). The existing backup roots
+already capture `deliveries/` recursively, including `.index` and
+`.compacted`, so no backup inventory change is required.
+
+## Trigger ledger accounting and compaction (A6/A8)
+
+Size-trigger accounting has one authoritative version-2 ledger per trigger at
+`<state>/triggers/<pipeline>-<pos>.json`, holding `accum`, pending debit ids,
+and processed source publication-delivery identities (`repo`, `branch`,
+`commit`). The delta and replay acknowledgement commit in one atomic ledger
+transition; pending threshold-unit journals (`<pipeline>-<pos>.pending.<id>.json`)
+are written before the ledger debit and removed only after the deterministic
+trigger commit is published. Legacy bare-count/versionless ledgers and the old
+bounded `.seen.json` replay window are migrated once and removed; processed
+source delivery identities are no longer limited to a fixed recent window.
+The same commit retargeted to a different watched branch has a distinct
+delivery identity and is counted once per delivery.
+
+Compaction runs as part of ledger transitions and is deliberately conservative:
+
+- debit ids with no pending journal record are pruned because the pending
+  record is authoritative for unresolved units;
+- processed source identities are pruned only above a 1024-entry recent floor,
+  and only when their publication delivery record is acknowledged `delivered`
+  and no pending trigger delivery still references that source/delivery;
+- unresolved, failed, suppressed, or pending-referenced identities are never
+  dropped, and all ledger updates are serialized by the trigger-ledger lock.
+
+`TestTriggerLedgerReplayAfterManyRevisions`,
+`TestTriggerLedgerRecoveryBacklogOver64`, `TestTriggerLedgerFaultAtEveryStep`,
+`TestTriggerLedgerFaultAfterEnsureDebit`, `TestTriggerLedgerFaultAfterRestore`,
+`TestTriggerRestartBeforeAndAfterRetry`, `TestTriggerLedgerWriteFailuresVisible`,
+`TestTriggerLegacyLedgerMigration`, `TestTriggerLedgerCompactionRetainsUnresolved`,
+and `TestTriggerCleanupNamingAllArtifacts` (`trigger_ledger_q9y_test.go`) pin
+the ledger contract; `trigger_durability_p1_test.go` covers crash boundaries
+and failed-delivery/write-failure behavior, and
+`TestPersistenceFaultTriggerLedgerWriteAndRename`
+(`persistence_fault_suite_test.go`) injects filesystem faults.
 
 ## Incremental orphan detection
 
@@ -119,9 +172,12 @@ existing backup roots already capture `deliveries/` recursively, including
 4. Write the new ref checkpoint only after the scan completes. A crash mid-scan
    leaves the old checkpoint so the next startup rescans safely.
 
-`TestOrphanCheckpointRebuildAndIndexedCandidates` covers corrupt and missing
-checkpoint fallback, branch deletion, branch retarget, and an incomplete
-publication crash with unchanged refs.
+`TestOrphanCheckpointRebuildAndIndexedCandidates`
+(`recovery_index_test.go`) covers corrupt and missing checkpoint fallback,
+branch deletion, branch retarget, and an incomplete publication crash with
+unchanged refs. `recovery/orphans.json` remains the durable observation
+report; `recovery/orphan-checkpoint.json` is only derived acceleration state
+and is written after a completed scan.
 
 ## Benchmark results
 
@@ -175,5 +231,29 @@ allocation than the full history scan at 100k commits.
 
 `health.go`'s `collectPendingDeliveryHealth` uses
 `d.unresolvedCommitDeliveries()`, so health queries are bounded by pending
-state. Runtime state constructs the existing `publication.Store`; startup hook
+state; pending trigger deliveries are read from their authoritative pending
+journals. `TestHealthQueryDoesNotScanJobHistory` (`health_test.go`) pins the
+bound. Runtime state constructs the existing `publication.Store`; startup hook
 order is unchanged and backup includes the delivery directory recursively.
+
+The same bounded-cost integration applies to the other operator surfaces:
+
+- `GET /api/v1/metrics` emits recovery/delivery gauges from the same health
+  snapshot; see [metrics.md](metrics.md) and
+  `TestRecoveryMetricsHealthyAndPopulated` (`metrics_recovery_test.go`).
+- `sandman storage`, `retention plan`, `retention apply --yes`, and
+  `sandman gc --dry-run` account for pending/terminal deliveries, scratch,
+  logs, and reachable blobs without rebuilding derived indexes; see
+  [storage-retention.md](storage-retention.md), `TestStorageAccountingCategories`,
+  `TestRetentionPlanDryRunAndGatedApply`, `TestStorageAndRetentionAPI`
+  (`storage_retention_test.go`), `TestStorageAttributionReconcilesAndAttributesOwners`
+  (`storage_attribution_test.go`), and `TestGCPlanDryRunReachabilityAndNoSideEffects`
+  (`gc_plan_test.go`).
+- The rebuildable job index (`<state>/indexes/jobs.jsonl`) bounds job listing,
+  metrics counts, and retention sweeps; see
+  [log-retention.md](log-retention.md) and `TestJobIndexRebuildOnMissingAndCorrupt`,
+  `TestJobIndexWriteFailureKeepsAuthoritativeRecord`, and
+  `TestMetricsCountsUseIndexWithoutScanningJobs` (`job_index_query_test.go`).
+- Backups capture the derived indexes/checkpoints and compacted tombstones
+  recursively with the authoritative roots; verification and restore never
+  use an index as authority for identity, replay, or delivery recovery.

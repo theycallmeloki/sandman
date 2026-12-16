@@ -698,7 +698,8 @@ actions, claims) is private state. The full contract is in
   returns the branch's head commit, and `GET …/{branch}` inspects one.
 - `POST /api/v1/repos/{name}/branches/{branch}` creates a branch
   (optionally with a `head`); `DELETE …/{branch}` removes it. Retargeting a
-  watched branch onto an existing commit processes it exactly once.
+  watched branch onto an existing finished commit processes it exactly
+  once. Unfinished commits are refused with `409`.
 
 ### Commits
 
@@ -795,8 +796,9 @@ The executable contract is mirrored in `client/` and enforced by
   processes the input head under the new transform.
 - A pipeline with no command and no stdin copies inputs to output; with
   stdin but no command it is accepted and immediately fails.
-- Job output is all-or-nothing: a failed or killed job's output commit is
-  finished empty.
+- A failed job preserves the outputs of its successful datums. An upload
+  failure finishes the output commit empty; a killed or manually failed job
+  finishes its own empty revision so downstream stages still trigger.
 - A commit's view accumulates across its ancestors: the newest write to a
   path wins, and a tombstoned path (`DeleteFile`) is gone. The job for the
   head revision always sees the full accumulated content.
@@ -1245,9 +1247,11 @@ Data-plane CLI verbs default to the local daemon
 
 ### Backup and restore
 
-- `GET /api/v1/backup`: control-plane state as a tar.gz, holding repos,
-  tags, pipelines, jobs, dedup, logs, spout markers, transactions,
-  triggers. **Secret material is excluded**: the secret store
+- `GET /api/v1/backup`: control-plane state as a tar.gz with a versioned
+  manifest, holding repos, tags, pipelines, jobs, dedup, logs, spout
+  markers, transactions, triggers, deliveries, operation journal, recovery
+  and health state, audit, artifacts, and tombstones. Verify with
+  `sandman backup verify` before restore. **Secret material is excluded**: the secret store
   (`secrets/`) and the per-job mounted secret copies
   (`jobs/<id>/secrets/`) are never archived, so a backup cannot leak
   plaintext values. The store part is captured under the store's write
@@ -1256,7 +1260,7 @@ Data-plane CLI verbs default to the local daemon
   archive). After a restore, recreate the secrets (bindings in pipeline
   specs and job records name secrets only, never their values).
 - `sandman backup [dest]`: same, from the CLI.
-- Restore: stop the daemon, extract into the state dir, start.
+- Restore: stop the daemon, verify the archive, extract into the state dir, start.
 - `POST /api/v1/reset?yes=1` / `sandman reset --yes`: destroy every repo,
   pipeline, job, secret, tag, spout marker, and trigger ledger; the
   internal `spec` repo is recreated empty and the fleet keeps running.

@@ -1,22 +1,42 @@
 package main
 
 import (
-	"errors"
+	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 
 	"sandman/client"
-	"sandman/internal/publication"
+	"sandman/internal/retention"
 )
 
-func durationPolicy(d time.Duration) string {
-	if d <= 0 {
-		return "0"
-	}
-	return d.String()
+// daemonJobSource adapts the rebuildable job index and live registry to the
+// retention package's narrow JobSource surface.
+type daemonJobSource struct{ d *daemon }
+
+func (s daemonJobSource) Prepare() error { return s.d.ensureJobIndex() }
+
+func (s daemonJobSource) Batch(after string, limit int) ([]client.Job, string, error) {
+	return s.d.jobIndexBatch(after, limit)
 }
+
+func (s daemonJobSource) Lookup(id string) (client.Job, bool, error) {
+	if err := s.d.ensureJobIndex(); err != nil {
+		return client.Job{}, false, err
+	}
+	st := s.d.ops()
+	idx := &st.idx
+	idx.mu.RLock()
+	j, ok := idx.entries[id]
+	idx.mu.RUnlock()
+	return j, ok, nil
+}
+
+func (s daemonJobSource) Live(id string) bool { return s.d.jobIsLive(id) }
 
 func (d *daemon) activeJobCount() int {
 	d.jobsMu.Lock()
@@ -32,306 +52,217 @@ func (d *daemon) pendingDeliveryCount() int {
 	return n
 }
 
+func (d *daemon) retentionPolicy() retention.Policy {
+	return retention.Policy{
+		JobScratch: d.jobRetention,
+		JobViews:   d.jobViewRetention,
+		Logs:       d.logConfig().Retention,
+		Deliveries: deliveryRetentionFromEnv(),
+	}
+}
+
+// retentionEngine wires the daemon's state, indexes, delivery journal, and
+// live-safety counts into internal/retention. The package owns all selection
+// and execution; the daemon only supplies views and per-daemon locks.
+func (d *daemon) retentionEngine() *retention.Engine {
+	s := d.ops()
+	return &retention.Engine{
+		StateDir:          d.state,
+		Policy:            d.retentionPolicy(),
+		Jobs:              daemonJobSource{d: d},
+		Deliveries:        d.runtime().deliveryStore,
+		ActiveJobs:        d.activeJobCount,
+		PendingDeliveries: d.pendingDeliveryCount,
+		References:        d.retentionReferences,
+		BlobGCGuard:       d.blobGCGuard,
+		RetentionMu:       &d.retentionMu,
+		SweepMu:           &s.sweepMu,
+		Logf:              log.Printf,
+	}
+}
+
+func (d *daemon) blobGCGuard() error {
+	if j, ok, err := d.jobIndexFindState(stateRunning, stateQueued); err != nil {
+		return err
+	} else if ok {
+		return fmt.Errorf("cannot collect garbage while job %s (pipeline %s) is running", j.ID, j.Pipeline)
+	}
+	return nil
+}
+
+// retentionReferences gathers the durable reference snapshot used by
+// retention/blob safety, GC planning, and storage reclaimable accounting.
+func (d *daemon) retentionReferences() (retention.ReferencesInput, error) {
+	repoNames, commitsByRepo, err := d.readStorageRepoCommits()
+	if err != nil {
+		return retention.ReferencesInput{}, err
+	}
+	return d.retentionReferencesFrom(repoNames, commitsByRepo), nil
+}
+
+func (d *daemon) retentionReferencesFrom(repoNames []string, commitsByRepo map[string][]*storageCommitAttr) retention.ReferencesInput {
+	var in retention.ReferencesInput
+	for _, repo := range repoNames {
+		for _, c := range commitsByRepo[repo] {
+			in.Commits = append(in.Commits, retention.CommitRef{
+				ID:          c.ID,
+				Repo:        c.Repo,
+				Branch:      c.Branch,
+				ParentID:    c.ParentID,
+				Description: c.Description,
+				CreatedAt:   c.CreatedAt,
+				Finished:    c.Finished,
+				SHAs:        c.shas(),
+			})
+		}
+	}
+
+	// Branch heads: every ref file, walking commit ancestry later.
+	for _, repo := range repoNames {
+		refsDir := filepath.Join(d.state, "repos", repo, "refs")
+		entries, err := os.ReadDir(refsDir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(refsDir, e.Name()))
+			if err != nil {
+				continue
+			}
+			head := strings.TrimSpace(string(b))
+			if head == "" {
+				continue
+			}
+			in.BranchHeads = append(in.BranchHeads, retention.BranchHead{Repo: repo, Head: head})
+		}
+	}
+
+	// Tags hold references too.
+	if tagEntries, err := os.ReadDir(filepath.Join(d.state, "tags")); err == nil {
+		for _, e := range tagEntries {
+			if e.IsDir() {
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(d.state, "tags", e.Name()))
+			if err != nil {
+				continue
+			}
+			if sha := strings.TrimSpace(string(b)); sha != "" {
+				in.Tags = append(in.Tags, sha)
+			}
+		}
+	}
+
+	pipelines := d.readStoragePipelines()
+	for _, name := range sortedMapKeys(pipelines) {
+		in.Pipelines = append(in.Pipelines, retention.PipelineRef{
+			Name:       name,
+			SpecCommit: pipelines[name].specCommit,
+		})
+	}
+
+	// Recovery operation journals.
+	for _, rec := range d.allOperationJournals() {
+		in.Journals = append(in.Journals, retention.JournalRef{
+			CommitID:  rec.CommitID,
+			Repo:      rec.Repo,
+			PrevHead:  rec.PrevHead,
+			Pipelines: rec.Pipelines,
+		})
+	}
+	// Transaction finish journals.
+	if txDirs, err := os.ReadDir(filepath.Join(d.state, "transactions")); err == nil {
+		for _, td := range txDirs {
+			if !td.IsDir() {
+				continue
+			}
+			jp := filepath.Join(d.state, "transactions", td.Name(), txJournalName)
+			b, err := os.ReadFile(jp)
+			if err != nil {
+				continue
+			}
+			var j txJournal
+			if json.Unmarshal(b, &j) != nil {
+				continue
+			}
+			ref := retention.JournalRef{}
+			for _, op := range j.Ops {
+				if op != nil && op.SpecCommit != "" {
+					ref.SpecCommits = append(ref.SpecCommits, op.SpecCommit)
+				}
+			}
+			in.Journals = append(in.Journals, ref)
+		}
+	}
+
+	// Pending deliveries: unresolved commit deliveries and trigger pending
+	// publication intents (matched by the commit description they stamp).
+	for _, rec := range d.readOnlyUnresolvedCommitDeliveries() {
+		in.PendingDeliveries = append(in.PendingDeliveries, retention.DeliveryRef{
+			Repo:     rec.Repo,
+			CommitID: rec.CommitID,
+		})
+	}
+	if triggerRecs, err := d.allTriggerDeliveriesChecked(); err == nil {
+		for _, rec := range triggerRecs {
+			in.PendingDeliveries = append(in.PendingDeliveries, retention.DeliveryRef{
+				Repo:        rec.Repo,
+				Description: triggerDeliveryDescription(rec.ID),
+			})
+		}
+	}
+	return in
+}
+
 // retentionPlan is read-only: it computes what configured age policies would
 // remove, while leaving active jobs, pending/retryable deliveries, open
 // commits, and referenced blobs untouched.
 func (d *daemon) retentionPlan(now time.Time) (client.RetentionPlan, error) {
-	logCfg := d.logConfig()
-	deliveryRet := deliveryRetentionFromEnv()
-	plan := client.RetentionPlan{
-		GeneratedAt: now.UTC().Format(time.RFC3339Nano),
-		Policies: client.RetentionPolicies{
-			JobScratch:         durationPolicy(d.jobRetention),
-			JobViews:           durationPolicy(d.jobViewRetention),
-			Logs:               durationPolicy(logCfg.Retention),
-			TerminalDeliveries: durationPolicy(deliveryRet),
-		},
-		ActiveJobs:        d.activeJobCount(),
-		PendingDeliveries: d.pendingDeliveryCount(),
-	}
-
-	jobs, err := d.planJobScratch(now)
-	if err != nil {
-		return plan, fmt.Errorf("retention plan: job scratch: %w", err)
-	}
-	logs, err := d.planLogs(now)
-	if err != nil {
-		return plan, fmt.Errorf("retention plan: logs: %w", err)
-	}
-	deliveries, err := d.planDeliveries(now, deliveryRet)
-	if err != nil {
-		return plan, fmt.Errorf("retention plan: deliveries: %w", err)
-	}
-	blobs, err := d.planReclaimableBlobs(now)
-	if err != nil {
-		return plan, fmt.Errorf("retention plan: blobs: %w", err)
-	}
-	plan.Categories = []client.RetentionCategory{jobs, logs, deliveries, blobs}
-	for _, c := range plan.Categories {
-		plan.TotalRemove += c.Remove
-		plan.TotalRemoveBytes += c.RemoveBytes
-	}
-	if plan.ActiveJobs > 0 {
-		plan.Notes = append(plan.Notes, fmt.Sprintf("%d active job(s) protect their scratch and block blob GC during apply", plan.ActiveJobs))
-	}
-	if plan.PendingDeliveries > 0 {
-		plan.Notes = append(plan.Notes, fmt.Sprintf("%d pending delivery record(s) are protected from delivery compaction", plan.PendingDeliveries))
-	}
-	return plan, nil
-}
-
-func (d *daemon) planJobScratch(now time.Time) (client.RetentionCategory, error) {
-	cat := client.RetentionCategory{Name: "terminal_jobs_scratch"}
-	if d.jobRetention <= 0 && d.jobViewRetention <= 0 {
-		cat.Detail = "job scratch retention disabled"
-		return cat, nil
-	}
-	if err := d.ensureJobIndex(); err != nil {
-		return cat, err
-	}
-	cursor := ""
-	for {
-		batch, next, err := d.jobIndexBatch(cursor, defaultLogPruneBatch)
-		if err != nil {
-			return cat, err
-		}
-		if len(batch) == 0 {
-			break
-		}
-		for _, j := range batch {
-			switch j.State {
-			case stateRunning, stateQueued, stateStandby, statePaused:
-				cat.Protected++
-				continue
-			}
-			if d.jobIsLive(j.ID) {
-				cat.Protected++
-				continue
-			}
-			finished := timeStart(j.Finished)
-			if finished.IsZero() {
-				if info, err := os.Stat(filepath.Join(d.jobDir(j.ID), "job.json")); err == nil {
-					finished = info.ModTime()
-				}
-			}
-			if finished.IsZero() {
-				cat.Retained++
-				continue
-			}
-			eligible := false
-			var bytes int64
-			for _, sub := range []string{"in", "out", "view", "datum", "tmp"} {
-				ret := d.jobRetention
-				if sub == "view" || sub == "datum" || sub == "tmp" {
-					ret = d.jobViewRetention
-					if ret <= 0 {
-						ret = d.jobRetention
-					}
-				}
-				if ret <= 0 || now.Sub(finished) < ret {
-					continue
-				}
-				p := filepath.Join(d.jobDir(j.ID), sub)
-				if info, err := os.Stat(p); err == nil && info.IsDir() {
-					eligible = true
-					bytes += dirSizeBytes(p)
-				}
-			}
-			if eligible {
-				cat.Remove++
-				cat.RemoveBytes += bytes
-			} else {
-				cat.Retained++
-			}
-		}
-		if next == "" {
-			break
-		}
-		cursor = next
-	}
-	return cat, nil
-}
-
-func (d *daemon) planLogs(now time.Time) (client.RetentionCategory, error) {
-	cat := client.RetentionCategory{Name: "logs"}
-	ret := d.logConfig().Retention
-	if ret <= 0 {
-		cat.Detail = "log retention disabled"
-		return cat, nil
-	}
-	entries, err := os.ReadDir(filepath.Join(d.state, "logs"))
-	if err != nil {
-		if os.IsNotExist(err) {
-			return cat, nil
-		}
-		return cat, err
-	}
-	cutoff := now.Add(-ret)
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		id, ok := logIDFromFile(e.Name())
-		if !ok {
-			continue
-		}
-		if d.jobIsLive(id) {
-			cat.Protected++
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		if info.ModTime().Before(cutoff) {
-			cat.Remove++
-			cat.RemoveBytes += info.Size()
-		} else {
-			cat.Retained++
-		}
-	}
-	return cat, nil
-}
-
-func deliveryRecordTime(rec publication.Record, path string) time.Time {
-	for _, v := range []string{rec.FinishedAt, rec.CreatedAt} {
-		if t, ok := parseHealthTime(v); ok {
-			return t
-		}
-	}
-	if info, err := os.Stat(path); err == nil {
-		return info.ModTime()
-	}
-	return time.Time{}
-}
-
-func deliveryHasRetryableSubscriber(rec publication.Record) bool {
-	for _, out := range rec.Subscribers {
-		if out.State == publication.SubscriberStatePending || out.State == publication.SubscriberStateFailed {
-			return true
-		}
-	}
-	return false
-}
-
-func (d *daemon) planDeliveries(now time.Time, retention time.Duration) (client.RetentionCategory, error) {
-	cat := client.RetentionCategory{Name: "terminal_deliveries"}
-	if retention <= 0 {
-		cat.Detail = "delivery retention disabled"
-		return cat, nil
-	}
-	store := d.runtime().deliveryStore
-	cutoff := now.Add(-retention)
-	for _, rec := range store.All() {
-		if rec.State != publication.StateDelivered && rec.State != publication.StateSuppressed {
-			cat.Protected++
-			continue
-		}
-		if deliveryHasRetryableSubscriber(rec) {
-			cat.Protected++
-			continue
-		}
-		path := store.Path(rec.Key)
-		info, err := os.Stat(path)
-		if err != nil {
-			continue // already compacted / absent live record
-		}
-		if deliveryRecordTime(rec, path).Before(cutoff) {
-			cat.Remove++
-			cat.RemoveBytes += info.Size()
-		} else {
-			cat.Retained++
-		}
-	}
-	return cat, nil
-}
-
-func (d *daemon) planReclaimableBlobs(now time.Time) (client.RetentionCategory, error) {
-	cat := client.RetentionCategory{Name: "unreferenced_blobs"}
-	var healthRep client.HealthReport
-	ref, err := d.collectOpenCommitHealth(now, &healthRep)
-	if err != nil {
-		return cat, err
-	}
-	reclaim := d.reclaimableStorage(ref)
-	if !reclaim.Known {
-		cat.Detail = "object store unknown"
-		return cat, nil
-	}
-	cat.Remove = reclaim.Objects
-	cat.RemoveBytes = reclaim.Bytes
-	if healthRep.StaleOpenCommits > 0 {
-		cat.Detail = fmt.Sprintf("%d stale open commit(s) referenced blobs are protected", healthRep.StaleOpenCommits)
-	}
-	return cat, nil
+	return d.retentionEngine().Plan(now)
 }
 
 // applyRetention is the separately gated destructive path. The caller must
-// pass confirm=true; dry-run callers use retentionPlan instead. Job scratch,
-// logs, terminal deliveries, and unreferenced blobs each retain their safety
-// guards, and active jobs block blob GC.
+// pass confirm=true; dry-run callers use retentionPlan instead.
 func (d *daemon) applyRetention(confirm bool, now time.Time) (client.RetentionApplyResult, error) {
-	if !confirm {
-		return client.RetentionApplyResult{}, errors.New("retention apply requires explicit confirmation")
-	}
-	plan, err := d.retentionPlan(now)
+	return d.retentionEngine().Apply(confirm, now)
+}
+
+// gcPlan builds the read-only reclaim plan for sandman gc --dry-run. The
+// package owns reachability, candidate selection, and deterministic ordering;
+// the daemon supplies the read-only job snapshot and reference records.
+func (d *daemon) gcPlan(now time.Time) (client.GCPlan, error) {
+	repoNames, commitsByRepo, err := d.readStorageRepoCommits()
 	if err != nil {
-		return client.RetentionApplyResult{}, err
+		return client.GCPlan{}, fmt.Errorf("gc plan: %w", err)
 	}
-	res := client.RetentionApplyResult{
-		Applied:         true,
-		Categories:      append([]client.RetentionCategory(nil), plan.Categories...),
-		TotalRemoved:    plan.TotalRemove,
-		ReclaimedBytes:  plan.TotalRemoveBytes,
-		PlanGeneratedAt: plan.GeneratedAt,
-	}
-	var errs []error
-	if d.jobRetention > 0 {
-		if _, err := d.pruneJobScratch(d.jobRetention, false); err != nil {
-			errs = append(errs, fmt.Errorf("job scratch: %w", err))
+	refs := d.retentionReferencesFrom(repoNames, commitsByRepo)
+	jobIndex, jobIndexOK := d.readOnlyJobIndex()
+	var jobs []client.Job
+	if jobIndexOK {
+		ids := make([]string, 0, len(jobIndex))
+		for id := range jobIndex {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			jobs = append(jobs, jobIndex[id])
 		}
 	}
-	if d.jobViewRetention > 0 {
-		if _, err := d.pruneJobViews(d.jobViewRetention, false); err != nil {
-			errs = append(errs, fmt.Errorf("job views: %w", err))
-		}
-	}
-	if ret := d.logConfig().Retention; ret > 0 {
-		if _, _, err := d.pruneLogs(ret, false, 0, ""); err != nil {
-			errs = append(errs, fmt.Errorf("logs: %w", err))
-		}
-	}
-	if ret := deliveryRetentionFromEnv(); ret > 0 {
-		if _, err := d.compactTerminalDeliveries(now.Add(-ret)); err != nil {
-			errs = append(errs, fmt.Errorf("terminal deliveries: %w", err))
-		}
-	}
-	if plan.ActiveJobs > 0 {
-		res.Skipped = append(res.Skipped, "unreferenced_blobs: active jobs must settle before blob GC")
-	} else if err := d.collectGarbage(); err != nil {
-		errs = append(errs, fmt.Errorf("unreferenced blobs: %w", err))
-	}
-	for _, e := range errs {
-		res.Errors = append(res.Errors, e.Error())
-	}
-	if len(errs) > 0 {
-		res.Applied = false
-	}
-	return res, nil
-}
-
-func dirSizeBytes(root string) int64 {
-	var total int64
-	_ = filepath.WalkDir(root, func(_ string, de os.DirEntry, err error) error {
-		if err != nil || de.IsDir() {
-			return nil
-		}
-		if info, err := de.Info(); err == nil {
-			total += info.Size()
-		}
-		return nil
+	plan, err := retention.PlanGC(retention.GCInput{
+		StateDir:      d.state,
+		Now:           now,
+		Policy:        retention.Policy{JobScratch: d.jobRetention, JobViews: d.jobViewRetention},
+		Jobs:          jobs,
+		JobIndexKnown: jobIndexOK,
+		Live:          d.jobIsLive,
+		ActiveJobs:    d.activeJobCount(),
+		References:    refs,
 	})
-	return total
+	if err != nil {
+		return plan, fmt.Errorf("gc plan: %w", err)
+	}
+	return plan, nil
 }
-
-// logIDFromFile and timeStart are provided by logs_retention.go and jobs.go.

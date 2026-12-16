@@ -1,0 +1,195 @@
+package retention
+
+import (
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"sandman/client"
+	"sandman/internal/publication"
+)
+
+// Engine is the plan/dry-run/apply facade. All inputs are explicit fields so
+// the package holds no daemon state or package-level mutable state. Locks,
+// when supplied by the caller, serialize sweeps per daemon.
+type Engine struct {
+	StateDir   string
+	Policy     Policy
+	Jobs       JobSource
+	Deliveries DeliveryStore
+
+	// ActiveJobs and PendingDeliveries report live safety counts for plan
+	// notes and blob-GC gating.
+	ActiveJobs        func() int
+	PendingDeliveries func() int
+	// References supplies the blob-reference snapshot for plan/apply.
+	References func() (ReferencesInput, error)
+	// BlobGCGuard optionally refuses collection (for example, while durable
+	// job records still claim running/queued state).
+	BlobGCGuard func() error
+
+	RetentionMu *sync.Mutex
+	SweepMu     *sync.Mutex
+	Logf        func(format string, args ...any)
+}
+
+func (e *Engine) activeJobCount() int {
+	if e.ActiveJobs != nil {
+		return e.ActiveJobs()
+	}
+	return 0
+}
+
+func (e *Engine) pendingDeliveryCount() int {
+	if e.PendingDeliveries != nil {
+		return e.PendingDeliveries()
+	}
+	return 0
+}
+
+// Plan computes the dry-run retention plan. It never deletes or rewrites
+// state; all categories use the same selection/safety predicates as apply.
+func (e *Engine) Plan(now time.Time) (client.RetentionPlan, error) {
+	plan := client.RetentionPlan{
+		GeneratedAt: now.UTC().Format(time.RFC3339Nano),
+		Policies: client.RetentionPolicies{
+			JobScratch:         DurationPolicy(e.Policy.JobScratch),
+			JobViews:           DurationPolicy(e.Policy.JobViews),
+			Logs:               DurationPolicy(e.Policy.Logs),
+			TerminalDeliveries: DurationPolicy(e.Policy.Deliveries),
+		},
+		ActiveJobs:        e.activeJobCount(),
+		PendingDeliveries: e.pendingDeliveryCount(),
+	}
+
+	jobs, err := PlanJobScratch(e.StateDir, e.Jobs, now, e.Policy.JobScratch, e.Policy.JobViews)
+	if err != nil {
+		return plan, fmt.Errorf("retention plan: job scratch: %w", err)
+	}
+	logs, err := PlanLogs(e.StateDir, e.Jobs, now, e.Policy.Logs)
+	if err != nil {
+		return plan, fmt.Errorf("retention plan: logs: %w", err)
+	}
+	deliveries, err := PlanDeliveries(e.Deliveries, now, e.Policy.Deliveries)
+	if err != nil {
+		return plan, fmt.Errorf("retention plan: deliveries: %w", err)
+	}
+	if e.References == nil {
+		return plan, fmt.Errorf("retention plan: blobs: %w", errors.New("no reference source"))
+	}
+	refs, err := e.References()
+	if err != nil {
+		return plan, fmt.Errorf("retention plan: blobs: %w", err)
+	}
+	blobs := PlanUnreferencedBlobs(e.StateDir, refs, now)
+	plan.Categories = []client.RetentionCategory{jobs, logs, deliveries, blobs}
+	for _, c := range plan.Categories {
+		plan.TotalRemove += c.Remove
+		plan.TotalRemoveBytes += c.RemoveBytes
+	}
+	if plan.ActiveJobs > 0 {
+		plan.Notes = append(plan.Notes, fmt.Sprintf("%d active job(s) protect their scratch and block blob GC during apply", plan.ActiveJobs))
+	}
+	if plan.PendingDeliveries > 0 {
+		plan.Notes = append(plan.Notes, fmt.Sprintf("%d pending delivery record(s) are protected from delivery compaction", plan.PendingDeliveries))
+	}
+	return plan, nil
+}
+
+// PruneJobDirs runs one job scratch/view retention sweep under the engine's
+// configured state and serialization lock.
+func (e *Engine) PruneJobDirs(now time.Time, olderThan time.Duration, dryRun bool, dirs []string, limit int, after string) (int, string, error) {
+	return PruneJobDirs(e.StateDir, e.Jobs, now, olderThan, dryRun, dirs, limit, after, e.RetentionMu)
+}
+
+// PruneLogs runs one log retention sweep under the engine's sweep lock.
+func (e *Engine) PruneLogs(now time.Time, olderThan time.Duration, dryRun bool, limit int, after string) (int, string, error) {
+	if e.SweepMu != nil {
+		e.SweepMu.Lock()
+		defer e.SweepMu.Unlock()
+	}
+	return PruneLogs(e.StateDir, e.Jobs, now, olderThan, dryRun, limit, after)
+}
+
+// CompactDeliveries compacts terminal delivery history before cutoff.
+func (e *Engine) CompactDeliveries(cutoff time.Time) (publication.CompactionReport, error) {
+	return CompactDeliveries(e.Deliveries, cutoff)
+}
+
+// Apply is the separately gated destructive path. The caller must pass
+// confirm=true; dry-run callers use Plan instead. Every category keeps its
+// safety guards, and active jobs block blob GC.
+func (e *Engine) Apply(confirm bool, now time.Time) (client.RetentionApplyResult, error) {
+	if !confirm {
+		return client.RetentionApplyResult{}, errors.New("retention apply requires explicit confirmation")
+	}
+	plan, err := e.Plan(now)
+	if err != nil {
+		return client.RetentionApplyResult{}, err
+	}
+	res := client.RetentionApplyResult{
+		Applied:         true,
+		Categories:      append([]client.RetentionCategory(nil), plan.Categories...),
+		TotalRemoved:    plan.TotalRemove,
+		ReclaimedBytes:  plan.TotalRemoveBytes,
+		PlanGeneratedAt: plan.GeneratedAt,
+	}
+	var errs []error
+	if e.Policy.JobScratch > 0 {
+		if _, _, err := e.PruneJobDirs(now, e.Policy.JobScratch, false, ScratchDirs(), 0, ""); err != nil {
+			errs = append(errs, fmt.Errorf("job scratch: %w", err))
+		}
+	}
+	if e.Policy.JobViews > 0 {
+		if _, _, err := e.PruneJobDirs(now, e.Policy.JobViews, false, ViewDirs(), 0, ""); err != nil {
+			errs = append(errs, fmt.Errorf("job views: %w", err))
+		}
+	}
+	if e.Policy.Logs > 0 {
+		if _, _, err := e.PruneLogs(now, e.Policy.Logs, false, 0, ""); err != nil {
+			errs = append(errs, fmt.Errorf("logs: %w", err))
+		}
+	}
+	if e.Policy.Deliveries > 0 {
+		if _, err := e.CompactDeliveries(now.Add(-e.Policy.Deliveries)); err != nil {
+			errs = append(errs, fmt.Errorf("terminal deliveries: %w", err))
+		}
+	}
+	if ActiveJobsBlockBlobGC(plan.ActiveJobs) {
+		res.Skipped = append(res.Skipped, "unreferenced_blobs: active jobs must settle before blob GC")
+	} else if err := e.collectGarbage(); err != nil {
+		errs = append(errs, fmt.Errorf("unreferenced blobs: %w", err))
+	}
+	for _, err := range errs {
+		res.Errors = append(res.Errors, err.Error())
+	}
+	if len(errs) > 0 {
+		res.Applied = false
+	}
+	return res, nil
+}
+
+func (e *Engine) collectGarbage() error {
+	if e.BlobGCGuard != nil {
+		if err := e.BlobGCGuard(); err != nil {
+			return err
+		}
+	}
+	if e.References == nil {
+		return errors.New("no reference source")
+	}
+	refs, err := e.References()
+	if err != nil {
+		return err
+	}
+	set := BuildReferences(refs)
+	removed, err := CollectGarbage(e.StateDir, set)
+	if err != nil {
+		return err
+	}
+	if e.Logf != nil {
+		e.Logf("garbage collection removed %d unreferenced objects", removed)
+	}
+	return nil
+}

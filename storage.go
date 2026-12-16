@@ -11,13 +11,11 @@ import (
 
 	"sandman/client"
 	"sandman/internal/publication"
+	"sandman/internal/retention"
 )
 
-// storageScratchDirs are the disposable per-job scratch subtrees. Everything
-// else under jobs/ (job.json, manifest data, etc.) is metadata.
-var storageScratchDirs = map[string]bool{
-	"in": true, "out": true, "view": true, "datum": true, "tmp": true,
-}
+// Job scratch subtrees are owned by internal/retention (retention.IsScratchDir);
+// everything else under jobs/ is metadata.
 
 type storageCommitOp struct {
 	Path   string `json:"path"`
@@ -41,6 +39,7 @@ type storageCommitAttr struct {
 	Branch      string              `json:"branch"`
 	Description string              `json:"description,omitempty"`
 	ParentID    string              `json:"parentId,omitempty"`
+	CreatedAt   string              `json:"createdAt,omitempty"`
 	Started     bool                `json:"started"`
 	Finished    bool                `json:"finished"`
 	Provenance  []string            `json:"provenance,omitempty"`
@@ -122,6 +121,11 @@ func (d *daemon) readStorageRepoCommits() ([]string, map[string][]*storageCommit
 			if rec.Repo == "" {
 				rec.Repo = e.Name()
 			}
+			if rec.CreatedAt == "" {
+				if info, err := ce.Info(); err == nil {
+					rec.CreatedAt = info.ModTime().UTC().Format(time.RFC3339Nano)
+				}
+			}
 			byRepo[e.Name()] = append(byRepo[e.Name()], &rec)
 		}
 	}
@@ -141,7 +145,7 @@ func (d *daemon) readOnlyJobIndex() (map[string]client.Job, bool) {
 }
 
 func readOnlyActiveDeliveryState(state string) bool {
-	return state == "" || state == publication.StatePending || state == publication.StateDelivering
+	return retention.IsPendingDeliveryState(state)
 }
 
 // readOnlyUnresolvedCommitDeliveries lists pending/delivering commit delivery
@@ -539,7 +543,7 @@ func (d *daemon) storageReport(now time.Time) (client.StorageReport, error) {
 			out.LogsBytes += size
 			parts := strings.Split(rel, "/")
 			if len(parts) >= 2 {
-				if id, ok := logIDFromFile(parts[1]); ok {
+				if id, ok := retention.LogJobID(parts[1]); ok {
 					if p := jobPipeline[id]; p != "" {
 						pipelineLogs[p] += size
 					}
@@ -547,7 +551,7 @@ func (d *daemon) storageReport(now time.Time) (client.StorageReport, error) {
 			}
 		case strings.HasPrefix(rel, "jobs/"):
 			parts := strings.Split(rel, "/")
-			if len(parts) >= 3 && storageScratchDirs[parts[2]] {
+			if len(parts) >= 3 && retention.IsScratchDir(parts[2]) {
 				out.JobScratchBytes += size
 				if p := jobPipeline[parts[1]]; p != "" {
 					pipelineScratch[p] += size
@@ -667,12 +671,8 @@ func (d *daemon) storageReport(now time.Time) (client.StorageReport, error) {
 		},
 	}
 
-	var healthRep client.HealthReport
-	ref, err := d.collectOpenCommitHealth(now, &healthRep)
-	if err != nil {
-		return out, err
-	}
-	reclaim := d.reclaimableStorage(ref)
+	refs := d.retentionReferencesFrom(repoNames, commitsByRepo)
+	reclaim := retention.ReclaimableBlobs(d.state, retention.BuildReferences(refs))
 	out.ReclaimableKnown = reclaim.Known
 	out.ReclaimableBytes = reclaim.Bytes
 	out.ReclaimableObjects = reclaim.Objects
@@ -701,350 +701,5 @@ func sortedMapKeys[T any](m map[string]T) []string {
 	return keys
 }
 
-const gcBlobCandidateReason = "unreferenced"
-const gcScratchCandidateReason = "expired_terminal_job_scratch"
-
-// gcPlan builds the read-only reclaim plan for sandman gc --dry-run. It never
-// deletes, writes, rebuilds indexes, or prunes records. Blob reachability is
-// computed from branch heads, open commits, recovery journals, pending
-// deliveries, all commit records, and tags.
-func (d *daemon) gcPlan(now time.Time) (client.GCPlan, error) {
-	plan := client.GCPlan{
-		GeneratedAt:       now.UTC().Format(time.RFC3339Nano),
-		DryRun:            true,
-		ReclaimableKnown:  true,
-		BlobCandidates:    []client.GCBlobCandidate{},
-		ScratchCandidates: []client.GCScratchCandidate{},
-		ActiveJobs:        d.activeJobCount(),
-	}
-	repoNames, commitsByRepo, err := d.readStorageRepoCommits()
-	if err != nil {
-		return plan, fmt.Errorf("gc plan: %w", err)
-	}
-	byRepo := map[string]map[string]*storageCommitAttr{}
-	byID := map[string]*storageCommitAttr{}
-	allCommits := make([]*storageCommitAttr, 0)
-	for _, repo := range repoNames {
-		byRepo[repo] = map[string]*storageCommitAttr{}
-	}
-	for _, repo := range repoNames {
-		for _, c := range commitsByRepo[repo] {
-			byRepo[repo][c.ID] = c
-			if _, ok := byID[c.ID]; !ok {
-				byID[c.ID] = c
-			}
-			allCommits = append(allCommits, c)
-		}
-	}
-	findCommit := func(repo, id string) *storageCommitAttr {
-		if id == "" {
-			return nil
-		}
-		if repo != "" {
-			if m := byRepo[repo]; m != nil {
-				if c := m[id]; c != nil {
-					return c
-				}
-			}
-		}
-		return byID[id]
-	}
-
-	sourceSets := map[string]map[string]bool{}
-	sourceRoots := map[string]int{}
-	addSHAs := func(source string, c *storageCommitAttr) {
-		if sourceSets[source] == nil {
-			sourceSets[source] = map[string]bool{}
-		}
-		for _, sha := range c.shas() {
-			if sha != "" {
-				sourceSets[source][sha] = true
-			}
-		}
-	}
-	markCommit := func(repo, id, source string) bool {
-		seen := map[string]bool{}
-		marked := false
-		curRepo, curID := repo, id
-		for curID != "" {
-			key := curRepo + "\x00" + curID
-			if seen[key] {
-				break
-			}
-			seen[key] = true
-			c := findCommit(curRepo, curID)
-			if c == nil {
-				break
-			}
-			marked = true
-			addSHAs(source, c)
-			if c.Repo != "" {
-				curRepo = c.Repo
-			}
-			curID = c.ParentID
-		}
-		return marked
-	}
-
-	// Branch heads: every ref file, walking its commit ancestry.
-	for _, repo := range repoNames {
-		refsDir := filepath.Join(d.state, "repos", repo, "refs")
-		entries, err := os.ReadDir(refsDir)
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-				continue
-			}
-			b, err := os.ReadFile(filepath.Join(refsDir, e.Name()))
-			if err != nil {
-				continue
-			}
-			head := strings.TrimSpace(string(b))
-			if head == "" {
-				continue
-			}
-			sourceRoots["branch_heads"]++
-			markCommit(repo, head, "branch_heads")
-		}
-	}
-
-	// Open commits.
-	for _, c := range allCommits {
-		if c.Finished {
-			continue
-		}
-		sourceRoots["open_commits"]++
-		markCommit(c.Repo, c.ID, "open_commits")
-	}
-
-	// Recovery journals: operation journals plus transaction finish journals.
-	pipelines := d.readStoragePipelines()
-	for _, rec := range d.allOperationJournals() {
-		sourceRoots["recovery_journals"]++
-		if rec.CommitID != "" {
-			markCommit(rec.Repo, rec.CommitID, "recovery_journals")
-		}
-		if rec.PrevHead != "" {
-			markCommit(rec.Repo, rec.PrevHead, "recovery_journals")
-		}
-		for _, name := range rec.Pipelines {
-			if info, ok := pipelines[name]; ok && info.specCommit != "" {
-				markCommit("spec", info.specCommit, "recovery_journals")
-			}
-		}
-	}
-	if txDirs, err := os.ReadDir(filepath.Join(d.state, "transactions")); err == nil {
-		for _, td := range txDirs {
-			if !td.IsDir() {
-				continue
-			}
-			jp := filepath.Join(d.state, "transactions", td.Name(), txJournalName)
-			if b, err := os.ReadFile(jp); err == nil {
-				var j txJournal
-				if json.Unmarshal(b, &j) == nil {
-					sourceRoots["recovery_journals"]++
-					for _, op := range j.Ops {
-						if op != nil && op.SpecCommit != "" {
-							markCommit("spec", op.SpecCommit, "recovery_journals")
-						}
-					}
-				}
-			}
-		}
-	}
-
-	// Pending deliveries: unresolved commit deliveries and trigger pending
-	// publication intents (matched by the commit description they stamp).
-	triggerDescriptions := map[string]bool{}
-	for _, rec := range d.readOnlyUnresolvedCommitDeliveries() {
-		sourceRoots["pending_deliveries"]++
-		markCommit(rec.Repo, rec.CommitID, "pending_deliveries")
-	}
-	if triggerRecs, err := d.allTriggerDeliveriesChecked(); err == nil {
-		for _, rec := range triggerRecs {
-			sourceRoots["pending_deliveries"]++
-			triggerDescriptions[triggerDeliveryDescription(rec.ID)] = true
-		}
-	}
-	if len(triggerDescriptions) > 0 {
-		for _, c := range allCommits {
-			if c.Description != "" && triggerDescriptions[c.Description] {
-				markCommit(c.Repo, c.ID, "pending_deliveries")
-			}
-		}
-	}
-
-	// All commit records are durable references (matching real GC's safety).
-	sourceRoots["commit_records"] = len(allCommits)
-	for _, c := range allCommits {
-		addSHAs("commit_records", c)
-	}
-
-	// Tags hold references too.
-	if tagEntries, err := os.ReadDir(filepath.Join(d.state, "tags")); err == nil {
-		for _, e := range tagEntries {
-			if e.IsDir() {
-				continue
-			}
-			b, err := os.ReadFile(filepath.Join(d.state, "tags", e.Name()))
-			if err != nil {
-				continue
-			}
-			sha := strings.TrimSpace(string(b))
-			if sha == "" {
-				continue
-			}
-			sourceRoots["tags"]++
-			if sourceSets["tags"] == nil {
-				sourceSets["tags"] = map[string]bool{}
-			}
-			sourceSets["tags"][sha] = true
-		}
-	}
-
-	referenced := map[string]bool{}
-	for _, set := range sourceSets {
-		for sha := range set {
-			referenced[sha] = true
-		}
-	}
-
-	// Object store scan.
-	objectsDir := filepath.Join(d.state, "repos", ".objects")
-	objectSizes := map[string]int64{}
-	entries, err := os.ReadDir(objectsDir)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			plan.ReclaimableKnown = false
-		}
-	} else {
-		for _, e := range entries {
-			if !e.IsDir() || len(e.Name()) != 2 {
-				continue
-			}
-			sub, err := os.ReadDir(filepath.Join(objectsDir, e.Name()))
-			if err != nil {
-				plan.ReclaimableKnown = false
-				continue
-			}
-			for _, b := range sub {
-				if b.IsDir() {
-					continue
-				}
-				info, err := b.Info()
-				if err != nil {
-					plan.ReclaimableKnown = false
-					continue
-				}
-				objectSizes[e.Name()+b.Name()] = info.Size()
-			}
-		}
-	}
-	sourceSummary := func(source string) client.GCReachSource {
-		out := client.GCReachSource{Roots: sourceRoots[source]}
-		for sha := range sourceSets[source] {
-			if size, ok := objectSizes[sha]; ok {
-				out.ProtectedObjects++
-				out.ProtectedBytes += size
-			}
-		}
-		return out
-	}
-	plan.Reachability = client.GCReachability{
-		BranchHeads:       sourceSummary("branch_heads"),
-		OpenCommits:       sourceSummary("open_commits"),
-		RecoveryJournals:  sourceSummary("recovery_journals"),
-		PendingDeliveries: sourceSummary("pending_deliveries"),
-		CommitRecords:     sourceSummary("commit_records"),
-		Tags:              sourceSummary("tags"),
-	}
-	objectSHAs := make([]string, 0, len(objectSizes))
-	for sha := range objectSizes {
-		objectSHAs = append(objectSHAs, sha)
-	}
-	sort.Strings(objectSHAs)
-	for _, sha := range objectSHAs {
-		if referenced[sha] {
-			continue
-		}
-		plan.BlobCandidates = append(plan.BlobCandidates, client.GCBlobCandidate{
-			SHA:    sha,
-			Bytes:  objectSizes[sha],
-			Reason: gcBlobCandidateReason,
-		})
-		plan.EstimatedBlobBytes += objectSizes[sha]
-	}
-	plan.EstimatedBlobObjects = len(plan.BlobCandidates)
-
-	// Scratch candidates use the read-only job index and the same retention
-	// rules as the retention planner.
-	jobIndex, jobIndexOK := d.readOnlyJobIndex()
-	if jobIndexOK {
-		categoryOrder := map[string]int{"in": 0, "out": 1, "view": 2, "datum": 3, "tmp": 4}
-		for _, id := range sortedMapKeys(jobIndex) {
-			j := jobIndex[id]
-			switch j.State {
-			case stateRunning, stateQueued, stateStandby, statePaused:
-				continue
-			}
-			if d.jobIsLive(j.ID) {
-				continue
-			}
-			finished := timeStart(j.Finished)
-			if finished.IsZero() {
-				if info, err := os.Stat(filepath.Join(d.jobDir(j.ID), "job.json")); err == nil {
-					finished = info.ModTime()
-				}
-			}
-			if finished.IsZero() {
-				continue
-			}
-			for _, sub := range []string{"in", "out", "view", "datum", "tmp"} {
-				ret := d.jobRetention
-				if sub == "view" || sub == "datum" || sub == "tmp" {
-					ret = d.jobViewRetention
-					if ret <= 0 {
-						ret = d.jobRetention
-					}
-				}
-				if ret <= 0 || now.Sub(finished) < ret {
-					continue
-				}
-				p := filepath.Join(d.jobDir(j.ID), sub)
-				info, err := os.Stat(p)
-				if err != nil || !info.IsDir() {
-					continue
-				}
-				bytes := dirSizeBytes(p)
-				plan.ScratchCandidates = append(plan.ScratchCandidates, client.GCScratchCandidate{
-					JobID:    j.ID,
-					Pipeline: j.Pipeline,
-					Category: sub,
-					Bytes:    bytes,
-					Reason:   gcScratchCandidateReason,
-				})
-				plan.EstimatedScratchBytes += bytes
-			}
-		}
-		sort.SliceStable(plan.ScratchCandidates, func(i, j int) bool {
-			if plan.ScratchCandidates[i].JobID != plan.ScratchCandidates[j].JobID {
-				return plan.ScratchCandidates[i].JobID < plan.ScratchCandidates[j].JobID
-			}
-			return categoryOrder[plan.ScratchCandidates[i].Category] < categoryOrder[plan.ScratchCandidates[j].Category]
-		})
-	} else {
-		plan.Notes = append(plan.Notes, "job index unavailable; scratch candidates omitted")
-	}
-	plan.EstimatedScratchObjects = len(plan.ScratchCandidates)
-	plan.EstimatedReclaimBytes = plan.EstimatedBlobBytes + plan.EstimatedScratchBytes
-	plan.EstimatedReclaimObjects = plan.EstimatedBlobObjects + plan.EstimatedScratchObjects
-	if !plan.ReclaimableKnown {
-		plan.Notes = append(plan.Notes, "object store unreadable; blob candidates are incomplete")
-	}
-	if plan.ActiveJobs > 0 {
-		plan.Notes = append(plan.Notes, "blob garbage collection is deferred while active jobs exist; this plan is read-only")
-	}
-	return plan, nil
-}
+const gcBlobCandidateReason = retention.GCBlobCandidateReason
+const gcScratchCandidateReason = retention.GCScratchCandidateReason

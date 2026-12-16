@@ -1,9 +1,16 @@
 # Recovery and operations runbook
 
 This runbook covers everyday operator workflows for health, backup/restore,
-storage and retention, stale-head conflicts, and explain diagnostics. It
-complements the alert-to-action mapping in
-[runbook-alerts.md](runbook-alerts.md).
+storage, retention, and garbage-collection planning, stale-head conflicts,
+recovery indexes, and explain diagnostics. It complements the alert-to-action
+mapping in [runbook-alerts.md](runbook-alerts.md), the Prometheus
+recovery/delivery gauges in [metrics.md](metrics.md), the storage/retention
+JSON contract in [storage-retention.md](storage-retention.md), the bounded
+recovery indexes in [recovery-indexes.md](recovery-indexes.md), and the
+reproduce/replay ADR in
+[adr/0001-input-binding-late-binding-replay.md](adr/0001-input-binding-late-binding-replay.md).
+All contracts are stated normatively in
+[correctness-invariants.md](correctness-invariants.md).
 
 ## Health: check and doctor
 
@@ -23,14 +30,24 @@ filesystem/inode capacity, queue state, alerts, and issues. Healthy empty
 state is explicit zeros; an unreachable/unreadable daemon or health endpoint
 is reported as unknown/unavailable, not as a healthy zero report. Names,
 counts, timestamps, and sizes are included; secrets and free-form failure text
-are not.
+are not. `GET /api/v1/metrics` exports the same snapshot as Prometheus gauges
+(`sandman_pending_deliveries`, `sandman_oldest_undelivered_age_seconds`,
+`sandman_interrupted_transactions`, `sandman_orphaned_commits`,
+`sandman_stale_open_commits`, `sandman_failed_metadata_writes`,
+`sandman_backup_age_seconds`, reclaimable/storage gauges, and so on); see
+[metrics.md](metrics.md). Health and metrics read durable counters and
+indexes, not full job history.
 
 Procedures:
 
 - **Pending deliveries / oldest undelivered age:** inspect `sandman explain
-  commit <id>` for delivery/subscriber state, then check the daemon's own
-  reconciliation logs. Do not delete unresolved delivery records or recovery
-  journals; they are authoritative until acknowledged.
+  commit <id>` for delivery state and the per-subscriber ledger (delivered,
+  failed with retry metadata, skipped, or pending), then check the daemon's
+  reconciliation logs. Pending deliveries are counted from the unresolved
+  set; failed-subscriber retries occur on reconciliation, restart, or a later
+  consumption. Do not delete unresolved delivery records, compacted terminal
+  tombstones, or recovery journals; authoritative records remain authoritative
+  until acknowledged. See [recovery-indexes.md](recovery-indexes.md).
 - **Interrupted transactions:** inspect `sandman transaction list` and
   `sandman transaction inspect <id>`. Preserve the transaction journal for
   recovery; do not delete it to "clear" a health warning.
@@ -38,9 +55,15 @@ Procedures:
   `sandman explain commit <id>`. Use the supported finish/recovery workflow
   below rather than direct head edits.
 - **Failed metadata writes / last backup age / storage pressure:** use
-  `sandman doctor` plus `docs/runbook-alerts.md`; check filesystem blocks and
-  inodes, prune only via a reviewed retention plan, and take/verify a fresh
-  backup when backup age is stale.
+  `sandman doctor` plus [runbook-alerts.md](runbook-alerts.md); check
+  filesystem blocks and inodes, prune only via a reviewed retention plan, and
+  take/verify a fresh backup when backup age is stale.
+- **Recovery indexes and trigger accounting:** delivery unresolved indexes
+  (`deliveries/.index`) and orphan checkpoints (`recovery/orphan-checkpoint.json`)
+  are derived and rebuild automatically; delivery compacted tombstones and
+  trigger ledgers (`triggers/`) are authoritative for acknowledgement and
+  replay protection. Leave them in place; inspect health/recovery logs rather
+  than deleting state. See [recovery-indexes.md](recovery-indexes.md).
 
 ## Backup verification and restore
 
@@ -49,11 +72,22 @@ sandman backup /var/backups/sandman-$(date +%Y%m%d-%H%M%S).tar.gz
 sandman backup verify /var/backups/sandman-YYYYMMDD-HHMMSS.tar.gz
 ```
 
+Backups are tar.gz streams ending in a versioned `sandman-backup` v1 manifest
+that records captured state roots, excluded roots, and the path, size, and
+SHA-256 of every included regular file. The archive includes `repos`, `tags`,
+`jobs`, `pipelines`, `dedup`, `logs`, `spout`, `triggers`, `transactions`,
+`deliveries`, `journal`, `audit`, `recovery`, `health`, and `artifacts` (the
+store's repositories/tags are captured under the store write lock; `.tmp`
+scratch is omitted; delivery `.index`/`.compacted` state is included
+recursively).
+
 `backup verify` reads the archive only. It validates the versioned manifest
 against every included regular file's path, size, and SHA-256, and fails
-nonzero with a diagnostic for missing, corrupt, unexpected, duplicate, or
-truncated entries. A successful verify prints a summary of entries and state
-roots. Verification never overlays live state.
+nonzero with a diagnostic for a missing or duplicate manifest, unsupported
+format/version, missing, corrupt, unexpected, or duplicate entries, and
+truncated tar or gzip streams. A successful verify prints the archive path,
+manifest format/version, entry count, total bytes, and creation time.
+Verification never overlays live state.
 
 Restore procedure:
 
@@ -62,6 +96,8 @@ Restore procedure:
 3. Extract the verified archive into the state directory, preserving the
    relative layout.
 4. Start the daemon and check `sandman check --json` and `sandman doctor`.
+   Recovery reconstructs the same state as restarting the original directory
+   across publication and transaction crash boundaries.
 5. Secrets are excluded from backups by design (`secrets/` and per-job secret
    mounts). Restore secret material from the operator-controlled secret store,
    then verify affected pipelines.
@@ -74,22 +110,41 @@ sandman storage --json
 sandman retention plan
 sandman retention plan --json
 sandman retention apply --yes
+sandman gc --dry-run [--json]
 ```
 
 `storage` reports repository logical/unique/dedup bytes, job scratch, logs,
 metadata, pending deliveries, reclaimable objects/bytes, and filesystem/inode
-capacity. `reclaimableKnown=false` or `capacity.known=false` means unknown, not
-zero. See [storage-retention.md](storage-retention.md) for the JSON contract.
+capacity, plus read-only attribution (`byRepository` and `byPipeline`) that
+reconciles to the report totals. `reclaimableKnown=false` or
+`capacity.known=false` means unknown, not zero. See
+[storage-retention.md](storage-retention.md) for the JSON contract.
 
 `retention plan` is read-only. It lists `terminal_jobs_scratch`, `logs`,
 `terminal_deliveries`, and `unreferenced_blobs` with retained/remove/protected
 counts and bytes. Review the plan before applying; `retention apply` requires
 explicit `--yes` on the CLI (and `{"confirm":true}` on the API). Apply protects
 active jobs, pending/retryable deliveries, open commits, and referenced blobs:
-active jobs block blob GC and are reported under `skipped`. Never delete
-`<state>/journal`, `<state>/recovery`, `<state>/deliveries`, transaction
-journals, or open commits to force space reclamation; use the plan and fix the
-underlying condition.
+active jobs block blob GC and are reported under `skipped`. Delivery retention
+compacts only terminal records strictly older than `SANDMAN_DELIVERY_RETENTION`
+(default `168h`; `0` disables) and never selects pending/delivering records or
+records with failed/pending subscriber ledger entries; compacted records become
+minimal acknowledgement tombstones under `deliveries/.compacted/`, while
+`deliveries/.index/` is a rebuildable pending-work index. Log rotation and
+retention are documented in [log-retention.md](log-retention.md).
+
+`sandman gc --dry-run [--json]` emits a read-only reclaim plan with blob and
+terminal scratch candidates plus protection reachability (`branchHeads`,
+`openCommits`, `recoveryJournals`, `pendingDeliveries`, `commitRecords`,
+`tags`). It never deletes files or rewrites indexes; real collection stays
+separately gated with `sandman gc --yes`.
+
+Never delete `<state>/journal`, `<state>/recovery`, `<state>/deliveries`
+(including `.index` and `.compacted`), transaction journals, trigger ledgers,
+or open commits to force space reclamation; use the plan and fix the
+underlying condition. See [storage-retention.md](storage-retention.md) for the
+full policy and [recovery-indexes.md](recovery-indexes.md) for bounded
+recovery state and compaction rules.
 
 ## Stale-head conflict recovery
 
@@ -117,6 +172,10 @@ sandman commit recover <id> --expect <head> --json   # finish a clean open commi
   conflicts; dirty/unresolved states fail with actionable output naming what
   remains unresolved. Do not call internal Reparent or write refs by hand.
 
+Branch retargeting (`POST /api/v1/repos/{repo}/branches/{branch}` with a
+`head`) accepts only an existing finished commit; an unfinished target is a
+`409` conflict and changes nothing.
+
 ## Reading explain output
 
 ```sh
@@ -134,8 +193,11 @@ sandman explain worker <name> [--json]
   outcome, and bounded log tail. Distinguishes queued, running, failed,
   succeeded, and blocked jobs.
 - **commit:** repo, branches, parent, bounded file-change summary,
-  open/finished state, publication/delivery/subscriber status, downstream jobs,
-  provenance, and orphaned/stale warnings. Use it first when a commit is stuck.
+  open/finished state, publication/delivery/subscriber status (including the
+  per-subscriber ledger and retry metadata), downstream jobs, provenance, and
+  orphaned/stale warnings. Use it first when a commit is stuck. Explain reads
+  authoritative job/commit/delivery records, not replay indexes; see
+  [reproduce-replay.md](reproduce-replay.md) for manifest and replay identity.
 - **worker:** heartbeat/version, labels, capacity including GPU devices,
   running/queued jobs, recent failures, and unschedulable reasons. Use it to
   distinguish an unavailable worker from a placement mismatch.
@@ -145,11 +207,18 @@ never dump unbounded history. JSON fields are stable for scripting.
 
 ## Safety rules
 
-- Never delete recovery journals, transaction journals, delivery records, or
-  open commit records to silence an alert.
+- Never delete recovery journals, transaction journals, delivery records
+  (including compacted tombstones), trigger ledgers, or open commit records to
+  silence an alert. Derived indexes/checkpoints rebuild, but their deletion
+  only adds recovery cost; unresolved authoritative work must be reconciled.
+- Do not edit branch refs or commit records by hand; use the supported
+  stale-head rebase/recover workflow and finished-only retarget API.
 - Do not run destructive GC or `retention apply` without reviewing
   `retention plan` and verifying a recent backup.
 - Use `backup verify` before any restore; verification does not modify live
-  state.
-- Keep secrets out of command lines/logs; the health/explain/storage/retention
-  surfaces redact secret values and host paths.
+  state. A restore is an offline procedure into a stopped daemon's state
+  directory, not a live overlay.
+- Keep secrets out of command lines/logs; backups exclude the secret store and
+  per-job secret mounts, and the health/explain/storage/retention surfaces
+  redact secret values and host paths. Restore secrets separately after a
+  restore.

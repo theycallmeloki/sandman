@@ -36,7 +36,10 @@ state. Categories:
 - `terminal_deliveries`: delivered/suppressed records older than
   `SANDMAN_DELIVERY_RETENTION` (default `168h`, `0` disables). Pending,
   delivering, and records with pending/failed subscriber retries are protected.
-- `unreferenced_blobs`: GC candidates not referenced by commits or tags.
+- `unreferenced_blobs`: GC candidates not referenced by branch heads,
+  open commits, recovery journals, pending deliveries, commit records, or
+  tags. The same reference policy protects blobs during apply and is used
+  for storage-accounting reclaimable estimates.
 
 JSON fields: `generatedAt`, `policies` (`jobScratch`, `jobViews`, `logs`,
 `terminalDeliveries`), `categories[]` (`name`, `retained`, `remove`,

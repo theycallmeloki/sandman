@@ -220,7 +220,7 @@ func validateSemantics(p *Project, c *collector) {
 				envPath := path + ".env." + k
 				if !shIdent.MatchString(k) {
 					c.add("invalid_env", envPath, 0, fmt.Sprintf("environment variable %q is not a valid shell identifier", k))
-				} else if reservedEnv[k] {
+				} else if isReservedEnv(k) {
 					c.add("invalid_env", envPath, 0, fmt.Sprintf("environment variable %q is reserved by the system", k))
 				}
 			}

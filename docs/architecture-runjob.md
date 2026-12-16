@@ -20,7 +20,12 @@ calls its `Run` method. `Run` is the single ordered coordination path:
    hold reserved devices for the job lifetime.
 3. **Input preparation** — materialize the job's frozen per-leaf input
    bindings into immutable views/heads (`internal/execution`) and enumerate
-   the datum set with content hashes.
+   the datum set with content hashes. Binding identity is fixed at durable
+   job-request creation and is never re-resolved from branch heads at
+   dispatch, restart, retry, or replay; see
+   [adr/0001-input-binding-late-binding-replay.md](adr/0001-input-binding-late-binding-replay.md)
+   and section 2 of
+   [correctness-invariants.md](correctness-invariants.md).
 4. **Zero-datum settlement** — a job whose inputs contribute no datums
    settles successful with no output commit.
 5. **Output commit open** — open the output revision and durably link it on
@@ -109,6 +114,40 @@ package functions; the orchestrator holds no second copy of job state.
   other adapters remain production-wired. No daemon globals are referenced by
   the extracted packages.
 
+## Adjacent extracted boundaries
+
+`runJob` remains the coordination boundary for one dispatched job; the
+second-audit guarantees around it are owned by adjacent packages and are
+normative in [correctness-invariants.md](correctness-invariants.md):
+
+- **Input binding and execution requests**: frozen per-leaf bindings and
+  immutable request validation/materialization live in `internal/execution`
+  (A5/A7, ADR 0001).
+- **Terminal settlement and publication**: terminal state ordering, recorder
+  idempotence, and output publication hooks live in `internal/jobs`; the
+  durable delivery record and per-subscriber ledger, unresolved index, and
+  terminal-record compaction live in `internal/publication` (A1/A1.1, A9,
+  A10; see [recovery-indexes.md](recovery-indexes.md)).
+- **Transaction staging and rollback**: staged pipeline creates/updates,
+  per-transaction serialization, atomic operation sequencing, and journaled
+  rollback live in the transaction manager extracted as
+  `internal/transactions` (A2/A2.1). The coordinator that schedules
+  post-transaction head jobs is part of the orchestration/settlement flow.
+- **Recovery coordination**: startup reconciliation of publication delivery
+  intents, unresolved indexes, orphan checkpoints, trigger pending deliveries,
+  and transaction journals lives in the recovery coordinator being extracted
+  as `internal/recovery` (A3/A10; see
+  [recovery-indexes.md](recovery-indexes.md)).
+- **Retention and storage accounting**: terminal scratch/log/delivery/blob
+  retention planning and bounded sweeps are owned by the retention package
+  being extracted as `internal/retention` and the storage accounting API;
+  see [storage-retention.md](storage-retention.md) and
+  [log-retention.md](log-retention.md).
+
+These boundaries share authoritative records (job records, delivery records,
+commit records, journals) rather than duplicating state; recovery indexes and
+checkpoints are derived acceleration state and never replace those records.
+
 ## Tests
 
 `runjob_orchestration_test.go` exercises each collaborator failure seam in
@@ -125,5 +164,10 @@ isolation while asserting durable job/pipeline outcomes:
 - lifecycle persistence failure at a mid-flow stage;
 - dedup-plan-driven dispatch todo set and skipped/processed counts.
 
-Existing execution, binding, replay, publication, persistence-guard, and
-crash/restart tests remain the integration coverage for the flow.
+`internal/execution/request_test.go` covers frozen binding validation and
+materialization, and `internal/jobs/jobs_test.go` covers terminal settlement
+ordering, idempotence, and upload/egress failure policy. Existing execution,
+binding, replay, publication, persistence-guard, and crash/restart tests
+remain the integration coverage for the flow. Delivery and recovery contracts
+are pinned by the tests cited under A1, A3, A9, and A10 in
+[correctness-invariants.md](correctness-invariants.md).

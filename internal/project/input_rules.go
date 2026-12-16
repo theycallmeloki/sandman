@@ -18,10 +18,16 @@ import (
 
 var shIdent = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// reservedEnv are the job environment variables owned by the system; a
-// custom environment variable or secret env binding may not shadow them.
-var reservedEnv = map[string]bool{
-	"OUT": true, "JOB_ID": true, "OUTPUT_COMMIT": true,
+// isReservedEnv reports whether name is a job environment variable owned by
+// the system; a custom environment variable or secret env binding may not
+// shadow it.
+func isReservedEnv(name string) bool {
+	switch name {
+	case "OUT", "JOB_ID", "OUTPUT_COMMIT":
+		return true
+	default:
+		return false
+	}
 }
 
 // envName renders a shell-identifier from an arbitrary string (hyphens
@@ -377,7 +383,7 @@ func checkSecretBinding(m SecretBinding, path string, declaredSecrets map[string
 		}
 		if !shIdent.MatchString(m.EnvVar) {
 			c.add("invalid_secret", path+".envVar", 0, fmt.Sprintf("secret env var %q is not a valid shell identifier", m.EnvVar))
-		} else if reservedEnv[m.EnvVar] {
+		} else if isReservedEnv(m.EnvVar) {
 			c.add("invalid_secret", path+".envVar", 0, fmt.Sprintf("secret env var %q is reserved by the system", m.EnvVar))
 		}
 	}
