@@ -249,9 +249,15 @@ func (d *daemon) reconcilePublicationOperation(rec operationRecord) {
 		d.removeOperationJournal(rec.Kind, rec.ID)
 		return
 	}
-	if _, ok := d.loadCommitDelivery(key); ok {
-		// The delivery record is the authority; reconcileCommitDeliveries
-		// resumes it and completes this journal.
+	if drec, ok := d.loadCommitDelivery(key); ok {
+		// The delivery record is the authority. A terminal delivery already
+		// acknowledged its downstream work (or suppression); clear the
+		// journal here because reconciliation no longer scans terminal
+		// delivery history. An unresolved record is resumed by
+		// reconcileCommitDeliveries, which completes this journal.
+		if drec.State == deliveryDelivered || drec.State == deliverySuppressed {
+			d.completePublicationOperation(rec.CommitID)
+		}
 		return
 	}
 	// Rebuild the delivery intent from the verified operation state. This is
@@ -535,20 +541,18 @@ func (d *daemon) surfaceOrphan(repo, branch string, rec *store.CommitRec, reason
 	log.Printf("recovery: finished commit %s in repo %q is not reachable from any branch ref (%s); surfaced, not deleted", rec.ID, repo, reason)
 }
 
-// reconcileOrphanCommits scans every repository for finished commits that
-// no branch ref reaches and surfaces them. Startup-only: a live writer may
-// legitimately be between the store's two finalization halves.
+// reconcileOrphanCommits surfaces finished commits that no branch ref reaches.
+// It uses the durable orphan checkpoint and indexed incomplete-publication
+// candidates so steady-state cost scales with ref changes and unresolved
+// work rather than total commit history; a missing or corrupt checkpoint
+// falls back to the full store scan and rebuilds the checkpoint. Startup-only:
+// a live writer may legitimately be between the store's two finalization
+// halves.
 func (d *daemon) reconcileOrphanCommits() {
 	if d.store == nil {
 		return
 	}
-	for _, o := range d.store.OrphanFinishedCommits() {
-		rec, err := d.store.LoadCommit(o.Repo, o.ID)
-		if err != nil {
-			continue
-		}
-		d.surfaceOrphan(o.Repo, o.Branch, rec, "finished commit is not reachable from any branch ref")
-	}
+	d.reconcileOrphanCommitsIncremental()
 }
 
 // ---- transaction coordinator resume ----

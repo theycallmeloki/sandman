@@ -176,11 +176,21 @@ func (d *daemon) removeCommitDelivery(key string) error {
 }
 
 // allCommitDeliveries lists every outstanding or completed delivery record,
-// for startup reconciliation. Completed records are kept so a repeated
-// trigger for the same revision (a branch retarget replay, a retried call)
-// is recognized as already delivered.
+// for inspection and compatibility. Completed records are kept (and may be
+// compacted into acknowledgement tombstones) so a repeated trigger for the
+// same revision (a branch retarget replay, a retried call) is recognized as
+// already delivered.
 func (d *daemon) allCommitDeliveries() []commitDelivery {
 	return d.runtime().deliveryStore.All()
+}
+
+// unresolvedCommitDeliveries lists only pending/delivering records through
+// the durable unresolved index. Startup/routine reconciliation uses this so
+// its cost scales with unresolved deliveries, not total historical records.
+// The index is derived and rebuilt from authoritative records if missing or
+// corrupt.
+func (d *daemon) unresolvedCommitDeliveries() []commitDelivery {
+	return d.runtime().deliveryStore.Unresolved()
 }
 
 // publicationDeliveries (runtimeState) keeps at most one goroutine
@@ -583,14 +593,17 @@ func subscriberRetryAt(attempts int) string {
 }
 
 // reconcileCommitDeliveries is the startup hook for the publication journal.
-// Every unresolved record is either delivered (a durable head advanced) or
-// discarded (the publication never happened). A suppressed record resolves
-// without firing.
+// Every unresolved (pending/delivering) record is either delivered (a durable
+// head advanced) or discarded (the publication never happened). Completed and
+// suppressed records are terminal and are not replayed; terminal reconciliation
+// (discarding unpublished intents, resolving suppressed records, clearing
+// publication journals) happens where the record transitions. The unresolved
+// index keeps this loop proportional to outstanding work.
 func (d *daemon) reconcileCommitDeliveries() {
 	if d.store == nil {
 		return
 	}
-	for _, rec := range d.allCommitDeliveries() {
+	for _, rec := range d.unresolvedCommitDeliveries() {
 		if rec.State == deliveryDelivered {
 			d.completePublicationOperation(rec.CommitID)
 			continue

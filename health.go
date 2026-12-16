@@ -259,7 +259,7 @@ func (d *daemon) collectPendingDeliveryHealth(now time.Time, rep *client.HealthR
 			best = &cand
 		}
 	}
-	for _, rec := range d.allCommitDeliveries() {
+	for _, rec := range d.unresolvedCommitDeliveries() {
 		if rec.State != deliveryPending && rec.State != deliveryDelivering {
 			continue
 		}

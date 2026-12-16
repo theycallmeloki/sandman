@@ -1,0 +1,179 @@
+# Publication recovery indexes, checkpoints, and terminal compaction
+
+This document describes the bounded-cost recovery state added for
+`sandman-q9y.1.13` (A10). Authoritative delivery records, operation journals,
+commit records, and branch refs remain the source of truth. Everything added
+here is either an authoritative per-record acknowledgement tombstone or
+rebuildable derived state.
+
+## State layout
+
+### Delivery journal (`<state>/deliveries/`)
+
+| Path | Authority | Contents |
+|---|---|---|
+| `<key>.json` | authoritative | One delivery record per `(repo, branch, commit)` while unresolved or live-terminal. |
+| `.index/unresolved.json` | derived, rebuildable | Versioned sorted key set of delivery records whose state is pending, delivering, or legacy-empty. Bounded by outstanding work, not total history. |
+| `.compacted/<key>.json` | authoritative acknowledgement | Minimal terminal record (`delivered` or `suppressed`) produced by compaction after a caller-supplied safe retention cutoff. Drops the subscriber retry ledger while preserving key, repo/branch/commit identity, timestamps, and terminal state. |
+
+`Store.Save`, `Store.Remove`, `Store.Unresolved`, `Store.All`,
+`Store.Load`, and `Store.CompactTerminal` live in
+`internal/publication/`. `Store.All` still returns every live and compacted
+record for inspection; routine reconciliation uses `Store.Unresolved`.
+
+### Orphan recovery checkpoint (`<state>/recovery/orphan-checkpoint.json`)
+
+A derived snapshot of every repository's branch refs (including the internal
+`spec` repository) at the last completed orphan scan. It records no commit
+history. `recovery/orphans.json` remains the durable observation report.
+
+### Operation journals (`<state>/journal/`)
+
+Unchanged: one JSON record per open multi-step operation, removed when the
+terminal step is acknowledged. Because completed journals are deleted, the
+directory scan in `reconcileOperationJournal` is already proportional to
+open/incomplete recovery work, not history. Open publication records also name
+incomplete commits for orphan detection.
+
+## Crash-safety ordering and rebuild rules
+
+Delivery writes never rely on the index for authority:
+
+- **Active save (pending/delivering):** add the key to the index atomically
+  first, then write the authoritative record atomically. A crash between the
+  two leaves a harmless phantom key that reconciliation drops; the reverse
+  order could lose a pending delivery.
+- **Terminal save (delivered/suppressed):** write the authoritative terminal
+  record first, then remove the key from the index. A crash between the two
+  leaves a stale key that reconciliation verifies and prunes.
+- **Remove:** remove the authoritative record first, then the index key. A
+  crash leaves at most a stale key.
+- **Index write failure:** the derived index is invalidated (removed) rather
+  than trusted stale. The next reader rebuilds it from authoritative records.
+- **Missing, corrupt, wrong-version, or inconsistent index:** `Unresolved`
+  relists all authoritative live records, rebuilds `unresolved.json` with only
+  active keys, and self-heals phantom entries. Rebuild is a one-time legacy/
+  corruption cost; subsequent reconciliation reads only indexed pending keys.
+
+`TestUnresolvedIndexTracksActiveAndRebuilds`,
+`TestUnresolvedDropsPhantomIndexEntryAfterCrash`,
+`TestPublicationIndexRebuildNoPendingLoss`, and
+`TestPublicationJournalClearedForTerminalDelivery` cover missing/corrupt/wrong
+version indexes, phantom entries, pending recovery after crash, and terminal
+journal acknowledgement.
+
+### Terminal reconciliation and journal cleanup
+
+`reconcileCommitDeliveries` processes only `Store.Unresolved()`. When the
+publication operation journal is reconciled and the delivery record is already
+terminal (`delivered` or `suppressed`), `reconcilePublicationOperation` clears
+the operation journal directly. This closes the crash window after the
+terminal record is saved (and leaves the unresolved index) but before the
+journal is removed.
+
+## Terminal-history compaction and M2 retention interface
+
+`publication.Store.CompactTerminal(cutoff time.Time) (CompactionReport, error)`
+is the safe compaction primitive for M2 retention (`sandman-q9y.2.11`):
+
+- Only `delivered` and `suppressed` records may be selected.
+- Records are selected only when their terminal timestamp (`FinishedAt`, then
+  `CreatedAt`, then file mtime fallback) is strictly before `cutoff`; a zero
+  cutoff is rejected.
+- Pending/delivering records are never selected regardless of age, and their
+  unresolved index entries are untouched.
+- Compaction writes the compact tombstone atomically before removing the live
+  record. A crash between those steps leaves both; `Load` prefers the live
+  record and a retry is idempotent.
+- `Load`/`Remove` understand compacted records, so repeated notifications or
+  trigger replays stay idempotent through the acknowledgement tombstone.
+- The report returns scanned, compacted, retained, reclaimed/tombstone bytes
+  for retention accounting and dry-run planning.
+
+M2 retention wiring is deliberately not implemented here. A retention sweep
+should compute its policy cutoff (preserving unresolved, failed/retryable, and
+audit-relevant records) and call `deliveryStore.CompactTerminal(cutoff)`;
+`docs/retention`/M2 can layer dry-run planning over the report. The existing
+backup roots already capture `deliveries/` recursively, including `.index`
+and `.compacted`, so no backup inventory change is required.
+
+## Incremental orphan detection
+
+`reconcileOrphanCommits` now runs `reconcileOrphanCommitsIncremental`:
+
+1. **Indexed incomplete-publication candidates are always checked** via the
+   unresolved-delivery index and open publication operation journals: a
+   finished commit that is not reachable from its branch head is surfaced
+   without scanning history.
+2. **No checkpoint (fresh/legacy/corrupt/missing):** run the full baseline
+   scan (`store.OrphanFinishedCommits`) and write the ref checkpoint.
+3. **Checkpoint present:** diff refs per repository:
+   - unchanged refs: no commit scan;
+   - append-only branch advance (old head is an ancestor of the new head): no
+     commit scan, because no previously reachable commit became unreachable;
+   - deleted/retargeted branch or newly appearing repository: scan only that
+     repository's commits for finished unreachable records;
+   - new branch: no scan (its chain is reachable by definition).
+4. Write the new ref checkpoint only after the scan completes. A crash mid-scan
+   leaves the old checkpoint so the next startup rescans safely.
+
+`TestOrphanCheckpointRebuildAndIndexedCandidates` covers corrupt and missing
+checkpoint fallback, branch deletion, branch retarget, and an incomplete
+publication crash with unchanged refs.
+
+## Benchmark results
+
+Commands use `GOTOOLCHAIN=go1.26.5` and `-benchtime=1x`. The existing
+`recovery_bench_test.go` harness was left unchanged; the focused indexed
+benchmarks are in `recovery_index_bench_test.go`.
+
+### 1M completed deliveries + 10 pending at startup
+
+```sh
+# Existing unindexed baseline (full fixture: 1M completed + 10 pending files)
+SANDMAN_BENCH_MODE=full go test . -run '^$' \
+  -bench '^BenchmarkPublicationRecovery$' -benchtime=1x -count=1
+
+# Indexed steady state (same 1M completed + 10 pending records; .index names 10 keys)
+tmp=$(mktemp -d /path/on/repo/fs)   # avoids small /tmp inode limit for 1M files
+SANDMAN_BENCH_MODE=full SANDMAN_BENCH_TMPDIR="$tmp" go test . -run '^$' \
+  -bench '^BenchmarkPublicationRecoveryIndexed$' -benchtime=1x -count=1
+```
+
+Measured on this workstation (AMD Ryzen Threadripper PRO 5955WX, 16 cores):
+
+| Benchmark | Fixture | op_ms | op_alloc_mb | cost_usd @ $0.50/h |
+|---|---|---:|---:|---:|
+| `BenchmarkPublicationRecovery` (existing baseline) | 1,000,000 completed + 10 pending (unindexed, `/tmp` tmpfs) | 14,159 | 1,763 | 0.001967 |
+| `BenchmarkPublicationRecoveryIndexed` (new) | 1,000,000 completed + 10 pending, valid index with 10 keys (repo filesystem) | 216.9 | 0.4062 | 0.0000301 |
+
+The indexed path is ~65x lower wall time and ~4,300x lower allocation cost in
+this run despite running on the slower repository filesystem; reconciliation
+visits 10 pending records instead of reading 1,000,010 JSON records. The
+smoke-mode comparison on the same tmpfs (`5,000` completed + `10` pending) is
+71.52 ms / 8.962 MB alloc for the baseline vs 5.596 ms / 0.3725 MB alloc for
+the indexed path.
+
+### Orphan detection over 100 repositories x 1,000 commits
+
+```sh
+SANDMAN_BENCH_MODE=full go test . -run '^$' \
+  -bench '^BenchmarkRepositoryStartup(Indexed)?$' -benchtime=1x -count=1
+```
+
+| Benchmark | Fixture | op_ms | op_alloc_mb | cost_usd @ $0.50/h |
+|---|---|---:|---:|---:|
+| `BenchmarkRepositoryStartup` (existing baseline) | 100 repositories, 100,000 commits | 1,547 | 178.3 | 0.0002149 |
+| `BenchmarkRepositoryStartupIndexed` (new, warm checkpoint, unchanged refs) | 100 repositories, 100,000 commits | 2.791 | 0.3667 | 0.0000004 |
+
+Warm-checkpoint orphan reconciliation is ~554x faster and ~486x smaller in
+allocation than the full history scan at 100k commits.
+
+## Integration note for other slices
+
+`health.go`'s `collectPendingDeliveryHealth` still calls
+`allCommitDeliveries()` (all live and compacted records) to count pending
+work. It should call the new `d.unresolvedCommitDeliveries()` so health queries
+are also bounded by pending state. No other shared-file edits are required:
+runtime state constructs the existing `publication.Store`, startup hook order
+is unchanged, and backup already includes the delivery directory recursively.

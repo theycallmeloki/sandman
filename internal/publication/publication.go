@@ -20,7 +20,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"sync"
 )
@@ -248,11 +247,15 @@ func (r Record) Complete(at string) Record {
 	return r
 }
 
-// Store is the on-disk delivery journal rooted at Dir. It is stateless apart
-// from its root; every write replaces one record atomically (tmp+rename) and
-// the file name is the record key.
+// Store is the on-disk delivery journal rooted at Dir. Every authoritative
+// write replaces one record atomically (tmp+rename) and the file name is the
+// record key. A derived unresolved index lives under Dir/.index; it can always
+// be rebuilt from the authoritative records, which remain the source of truth.
 type Store struct {
 	Dir string
+
+	indexMu sync.Mutex
+	stripes [storeLockStripes]sync.Mutex
 }
 
 // NewStore returns a store rooted at dir.
@@ -266,66 +269,37 @@ func (s *Store) Path(key string) string {
 }
 
 // Save writes rec atomically: a crash leaves either the previous record or
-// the new one, never a partial file.
+// the new one, never a partial file. The derived unresolved index is updated
+// in crash-safe order: an active record is indexed before its file is written
+// so a pending intent can never be unindexed, and a terminal record is written
+// before its key leaves the index so an unresolved record is never dropped.
 func (s *Store) Save(rec Record) error {
-	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
-		return err
-	}
 	b, err := json.Marshal(rec)
 	if err != nil {
 		return err
 	}
-	path := s.Path(rec.Key)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return s.saveRecord(rec, b)
 }
 
 // Load reads the record for key, reporting false when it is absent or
-// unreadable/incomplete (the record carries no key).
+// unreadable/incomplete (the record carries no key). A compacted terminal
+// record is loaded from the compacted area when no live record exists.
 func (s *Store) Load(key string) (Record, bool) {
-	b, err := os.ReadFile(s.Path(key))
-	if err != nil {
-		return Record{}, false
-	}
-	var rec Record
-	if err := json.Unmarshal(b, &rec); err != nil || rec.Key == "" {
-		return Record{}, false
-	}
-	return rec, true
+	return s.loadRecord(key)
 }
 
-// Remove deletes the record for key; a missing record is not an error.
+// Remove deletes the record for key (live or compacted); a missing record is
+// not an error. The live record is removed before the index entry so a crash
+// can leave at most a stale index entry, which reconciliation self-heals.
 func (s *Store) Remove(key string) error {
-	err := os.Remove(s.Path(key))
-	if os.IsNotExist(err) {
-		return nil
-	}
-	return err
+	return s.removeRecord(key)
 }
 
-// All lists every record in the store, for startup reconciliation. Records
-// are kept after delivery so a repeated trigger for the same revision (a
-// branch retarget replay, a retried call) is recognized as already
-// delivered.
+// All lists every record in the store, live and compacted, for inspection and
+// tests. Routine reconciliation uses Unresolved instead so it scales with
+// pending work rather than total history.
 func (s *Store) All() []Record {
-	entries, err := os.ReadDir(s.Dir)
-	if err != nil {
-		return nil
-	}
-	out := make([]Record, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
-			continue
-		}
-		rec, ok := s.Load(e.Name()[:len(e.Name())-len(".json")])
-		if ok {
-			out = append(out, rec)
-		}
-	}
-	return out
+	return s.allRecords()
 }
 
 // ClaimSet keeps at most one goroutine owning a named delivery claim. The
