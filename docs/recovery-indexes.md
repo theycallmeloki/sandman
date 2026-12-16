@@ -90,12 +90,14 @@ is the safe compaction primitive for M2 retention (`sandman-q9y.2.11`):
 - The report returns scanned, compacted, retained, reclaimed/tombstone bytes
   for retention accounting and dry-run planning.
 
-M2 retention wiring is deliberately not implemented here. A retention sweep
-should compute its policy cutoff (preserving unresolved, failed/retryable, and
-audit-relevant records) and call `deliveryStore.CompactTerminal(cutoff)`;
-`docs/retention`/M2 can layer dry-run planning over the report. The existing
-backup roots already capture `deliveries/` recursively, including `.index`
-and `.compacted`, so no backup inventory change is required.
+M2 retention wiring (`.2.11`) runs a terminal-delivery sweep at startup and
+hourly using `SANDMAN_DELIVERY_RETENTION` (default `168h`; `0` disables).
+`CompactTerminal` also retains records with pending or failed subscriber
+ledger entries, so unresolved/retryable work is never compacted. The
+`sandman retention plan` dry-run and separately gated `sandman retention
+apply --yes` surfaces use this cutoff; see `docs/storage-retention.md`. The
+existing backup roots already capture `deliveries/` recursively, including
+`.index` and `.compacted`, so no backup inventory change is required.
 
 ## Incremental orphan detection
 
@@ -169,11 +171,9 @@ SANDMAN_BENCH_MODE=full go test . -run '^$' \
 Warm-checkpoint orphan reconciliation is ~554x faster and ~486x smaller in
 allocation than the full history scan at 100k commits.
 
-## Integration note for other slices
+## Integration note
 
-`health.go`'s `collectPendingDeliveryHealth` still calls
-`allCommitDeliveries()` (all live and compacted records) to count pending
-work. It should call the new `d.unresolvedCommitDeliveries()` so health queries
-are also bounded by pending state. No other shared-file edits are required:
-runtime state constructs the existing `publication.Store`, startup hook order
-is unchanged, and backup already includes the delivery directory recursively.
+`health.go`'s `collectPendingDeliveryHealth` uses
+`d.unresolvedCommitDeliveries()`, so health queries are bounded by pending
+state. Runtime state constructs the existing `publication.Store`; startup hook
+order is unchanged and backup includes the delivery directory recursively.

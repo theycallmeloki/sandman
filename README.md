@@ -607,6 +607,9 @@ sandman job reproduce <id> --export manifest.json   # export a replay manifest (
 sandman job replay <id> [--failed-only]        # replay recorded inputs, version, and image
 sandman artifacts <id> [--json]                # list job artifacts and availability
 sandman fetch <id>:/path --output <path>       # fetch an artifact or pipeline output file
+sandman storage [--json]                       # state accounting and reclaimable storage (docs/storage-retention.md)
+sandman retention plan [--json]                # dry-run retention policy preview
+sandman retention apply --yes                  # gated retention apply (review plan first)
 sandman ps [pipeline]                          # jobs (job list -s filters state)
 sandman status                                 # daemon, hosts, pipelines, jobs
 sandman dag                                    # repos/pipelines graph; --json or --format dot
@@ -1267,6 +1270,11 @@ Data-plane CLI verbs default to the local daemon
   the report/JSON), and the health surface contains names, counts,
   timestamps, and sizes only, never secret values or free-form failure
   text.
+- **Operations runbooks and metrics**: `docs/runbook-operations.md` covers
+  doctor/check, backup verify/restore, storage/retention dry-runs, stale-head
+  recovery, and explain workflows; `docs/runbook-alerts.md` maps every alert
+  to an action; `docs/metrics.md` documents Prometheus recovery/delivery
+  gauges; `docs/recovery-indexes.md` documents A10 indexes and compaction.
 - **Explain and recovery**: `sandman explain pipeline|job|commit|worker
   <ref> [--json]` and `GET /api/v1/explain/{pipeline,job,commit,worker}/...`
   expose bounded readiness, placement, provenance, delivery, and conflict
@@ -1552,9 +1560,9 @@ curl -X POST localhost:4242/api/v1/repos/in/commits -d '{}'   # → commit id
 The CLI mirrors the same surface (`sandman repo`, `commit`, `branch`,
 `get`, `put`, `patch`, `file`, `check`, `pipeline`, `job`, `datum`,
 `flush`, `secret`, `tag`, `logs`, `transaction`, `backup`, `reset`,
-`doctor`, `explain`, `validate`, `plan`, `apply`, `artifacts`, `fetch`,
-`watch`), so every operation in this document has a shell verb, and
-`sandman version` prints both the binary and daemon versions.
+`doctor`, `explain`, `validate`, `plan`, `apply`, `storage`, `retention`,
+`artifacts`, `fetch`, `watch`), so every operation in this document has a
+shell verb, and `sandman version` prints both the binary and daemon versions.
 
 ## Development
 

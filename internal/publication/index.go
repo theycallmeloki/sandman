@@ -385,6 +385,11 @@ func (s *Store) CompactTerminal(cutoff time.Time) (CompactionReport, error) {
 			unlock()
 			continue
 		}
+		if recordHasRetryableSubscriber(rec) {
+			rep.Retained++
+			unlock()
+			continue
+		}
 		ts, ok := recordRetentionTime(rec, path)
 		if !ok || !ts.Before(cutoff) {
 			rep.Retained++
@@ -420,6 +425,19 @@ func (s *Store) CompactTerminal(cutoff time.Time) (CompactionReport, error) {
 		unlock()
 	}
 	return rep, errors.Join(errs...)
+}
+
+// recordHasRetryableSubscriber keeps a terminal delivery with a pending or
+// failed subscriber ledger entry: those entries are still retryable and are
+// not safe to compact even when the top-level delivery state is terminal.
+func recordHasRetryableSubscriber(rec Record) bool {
+	for _, out := range rec.Subscribers {
+		switch out.State {
+		case SubscriberStatePending, SubscriberStateFailed:
+			return true
+		}
+	}
+	return false
 }
 
 func recordRetentionTime(rec Record, path string) (time.Time, bool) {

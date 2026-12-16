@@ -381,6 +381,8 @@ func dataPlaneCommands() []*cobra.Command {
 		newValidateCmd(),
 		newPlanCmd(),
 		newApplyCmd(),
+		newStorageCmd(),
+		newRetentionCmd(),
 		newArtifactsCmd(),
 		newFetchCmd(),
 		newWatchCmd(),

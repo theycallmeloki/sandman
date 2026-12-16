@@ -112,4 +112,31 @@ func (d *daemon) emitOperationalMetrics(w io.Writer) {
 	fmt.Fprintf(w, "# HELP sandman_storage_used_percent State filesystem space used percent.\n# TYPE sandman_storage_used_percent gauge\nsandman_storage_used_percent %g\n", rep.Storage.UsedPercent)
 	fmt.Fprintf(w, "# HELP sandman_inodes_known Whether state filesystem inode capacity could be read.\n# TYPE sandman_inodes_known gauge\nsandman_inodes_known %d\n", inodesKnown)
 	fmt.Fprintf(w, "# HELP sandman_inodes_used_percent State filesystem inode used percent.\n# TYPE sandman_inodes_used_percent gauge\nsandman_inodes_used_percent %g\n", rep.Storage.UsedInodePercent)
+
+	oldestUndelivered := int64(0)
+	if rep.OldestUndeliveredRevision != nil {
+		oldestUndelivered = rep.OldestUndeliveredRevision.AgeSeconds
+	}
+	reclaimableKnown := 0
+	if rep.ReclaimableStorage.Known {
+		reclaimableKnown = 1
+	}
+	fmt.Fprintf(w, "# HELP sandman_pending_deliveries Pending commit and trigger deliveries.\n# TYPE sandman_pending_deliveries gauge\nsandman_pending_deliveries %d\n", rep.PendingDeliveries)
+	fmt.Fprintf(w, "# HELP sandman_pending_commit_deliveries Pending commit deliveries.\n# TYPE sandman_pending_commit_deliveries gauge\nsandman_pending_commit_deliveries %d\n", rep.PendingCommitDeliveries)
+	fmt.Fprintf(w, "# HELP sandman_pending_trigger_deliveries Pending trigger deliveries.\n# TYPE sandman_pending_trigger_deliveries gauge\nsandman_pending_trigger_deliveries %d\n", rep.PendingTriggerDeliveries)
+	fmt.Fprintf(w, "# HELP sandman_oldest_undelivered_age_seconds Age of the oldest undelivered commit or trigger revision in seconds (0 when none).\n# TYPE sandman_oldest_undelivered_age_seconds gauge\nsandman_oldest_undelivered_age_seconds %d\n", oldestUndelivered)
+	fmt.Fprintf(w, "# HELP sandman_interrupted_transactions Transaction directories with unfinished recovery state.\n# TYPE sandman_interrupted_transactions gauge\nsandman_interrupted_transactions %d\n", rep.InterruptedTransactions)
+	fmt.Fprintf(w, "# HELP sandman_orphaned_commits Commits reported orphaned by the latest recovery scan.\n# TYPE sandman_orphaned_commits gauge\nsandman_orphaned_commits %d\n", rep.OrphanedCommits)
+	fmt.Fprintf(w, "# HELP sandman_stale_open_commits Open commits older than the stale threshold.\n# TYPE sandman_stale_open_commits gauge\nsandman_stale_open_commits %d\n", rep.StaleOpenCommits)
+	fmt.Fprintf(w, "# HELP sandman_failed_metadata_writes Durable count of failed authoritative metadata writes.\n# TYPE sandman_failed_metadata_writes gauge\nsandman_failed_metadata_writes %d\n", rep.FailedMetadataWrites)
+	failureTimestamp := float64(0)
+	if rep.LastMetadataWriteFailureAt != nil {
+		if t, ok := parseHealthTime(*rep.LastMetadataWriteFailureAt); ok {
+			failureTimestamp = float64(t.Unix())
+		}
+	}
+	fmt.Fprintf(w, "# HELP sandman_last_metadata_write_failure_timestamp_seconds Unix timestamp of the last failed metadata write (0 when none).\n# TYPE sandman_last_metadata_write_failure_timestamp_seconds gauge\nsandman_last_metadata_write_failure_timestamp_seconds %g\n", failureTimestamp)
+	fmt.Fprintf(w, "# HELP sandman_reclaimable_known Whether the reclaimable object estimate could be computed.\n# TYPE sandman_reclaimable_known gauge\nsandman_reclaimable_known %d\n", reclaimableKnown)
+	fmt.Fprintf(w, "# HELP sandman_reclaimable_bytes Estimated bytes reclaimable by garbage collection.\n# TYPE sandman_reclaimable_bytes gauge\nsandman_reclaimable_bytes %d\n", rep.ReclaimableStorage.Bytes)
+	fmt.Fprintf(w, "# HELP sandman_reclaimable_objects Estimated objects reclaimable by garbage collection.\n# TYPE sandman_reclaimable_objects gauge\nsandman_reclaimable_objects %d\n", rep.ReclaimableStorage.Objects)
 }

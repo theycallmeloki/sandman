@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"sandman/internal/publication"
 )
 
 // defaultJobRetention bounds how long a terminal job's scratch survives.
@@ -25,6 +27,52 @@ const defaultJobRetention = 168 * time.Hour
 // in/out retention is what exhausts inodes on a busy fabric. Six hours keeps
 // recent failures inspectable without accumulating a week of views.
 const defaultJobViewRetention = 6 * time.Hour
+
+// defaultDeliveryRetention bounds how long completed/suppressed delivery
+// records remain full history before compaction to acknowledgement
+// tombstones. Pending, delivering, retryable subscriber, and audit-relevant
+// records are never selected by CompactTerminal regardless of age.
+const defaultDeliveryRetention = 168 * time.Hour
+
+func deliveryRetentionFromEnv() time.Duration {
+	return envDuration("SANDMAN_DELIVERY_RETENTION", defaultDeliveryRetention)
+}
+
+// compactTerminalDeliveries compacts terminal delivery history strictly
+// before cutoff. The delivery store remains authoritative; compaction writes
+// a tombstone before removing the live record, so a crash is recoverable and
+// retries are idempotent.
+func (d *daemon) compactTerminalDeliveries(cutoff time.Time) (publication.CompactionReport, error) {
+	if cutoff.IsZero() {
+		return publication.CompactionReport{}, errors.New("delivery compaction requires a cutoff")
+	}
+	return d.runtime().deliveryStore.CompactTerminal(cutoff)
+}
+
+func (d *daemon) deliveryRetentionSweep() {
+	retention := deliveryRetentionFromEnv()
+	if retention <= 0 {
+		return
+	}
+	rep, err := d.compactTerminalDeliveries(time.Now().UTC().Add(-retention))
+	if err != nil {
+		log.Printf("sandman: delivery retention: %v", err)
+	}
+	if rep.Compacted > 0 || rep.ReclaimedBytes > 0 {
+		log.Printf("sandman: delivery retention: compacted %d record(s), reclaimed %d byte(s), retained %d", rep.Compacted, rep.ReclaimedBytes, rep.Retained)
+	}
+}
+
+func (d *daemon) startDeliveryRetention() {
+	go guard(func() {
+		d.deliveryRetentionSweep()
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for range t.C {
+			d.deliveryRetentionSweep()
+		}
+	})
+}
 
 // pruneJobScratch removes every disposable scratch tree of terminal jobs
 // whose Finished timestamp (or job.json mtime for older records without one)
@@ -171,6 +219,7 @@ func (d *daemon) startJobRetention() {
 	// has its own default retention even when job-scratch retention is
 	// disabled.
 	d.startLogRetention()
+	d.startDeliveryRetention()
 	if d.jobRetention <= 0 && d.jobViewRetention <= 0 {
 		return
 	}
