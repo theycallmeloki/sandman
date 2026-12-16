@@ -18,8 +18,95 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/execution"
+	"sandman/internal/jobs"
 	"sandman/internal/store"
 )
+
+// jobRecordAdapter exposes a persisted job record to internal/jobs
+// terminal settlement without moving the daemon's record type or globals
+// into the package.
+type jobRecordAdapter struct{ rec *jobRec }
+
+func (a jobRecordAdapter) JobID() string               { return a.rec.ID }
+func (a jobRecordAdapter) JobPipeline() string         { return a.rec.Pipeline }
+func (a jobRecordAdapter) State() string               { return a.rec.State }
+func (a jobRecordAdapter) SetState(state string)       { a.rec.State = state }
+func (a jobRecordAdapter) Reason() string              { return a.rec.Reason }
+func (a jobRecordAdapter) SetReason(reason string)     { a.rec.Reason = reason }
+func (a jobRecordAdapter) Finished() string            { return a.rec.Finished }
+func (a jobRecordAdapter) SetFinished(finished string) { a.rec.Finished = finished }
+func (a jobRecordAdapter) OutputCommit() string        { return a.rec.OutputCommit }
+func (a jobRecordAdapter) SetOutputCommit(id string)   { a.rec.OutputCommit = id }
+func (a jobRecordAdapter) StatsCommit() string         { return a.rec.StatsCommit }
+func (a jobRecordAdapter) SetStatsCommit(id string)    { a.rec.StatsCommit = id }
+func (a jobRecordAdapter) Manual() bool                { return a.rec.Manual }
+func (a jobRecordAdapter) InputCommits() []string      { return a.rec.InputCommits }
+
+// jobRecorder records terminal job transitions through persistJob (the
+// worker/lifecycle authoritative-write wrapper).
+func (d *daemon) jobRecorder(rec *jobRec) *jobs.Recorder {
+	return &jobs.Recorder{
+		Rec:     jobRecordAdapter{rec: rec},
+		Now:     now,
+		Persist: func(stage string) error { return d.persistJob(rec, stage) },
+	}
+}
+
+// saveJobRecorder records terminal job transitions whose caller can return
+// a persistence error directly (using saveJob, not persistJob).
+func (d *daemon) saveJobRecorder(rec *jobRec) *jobs.Recorder {
+	return &jobs.Recorder{
+		Rec:     jobRecordAdapter{rec: rec},
+		Now:     now,
+		Persist: func(stage string) error { return d.saveJob(rec) },
+	}
+}
+
+// jobPublisher adapts the daemon's shared commitPublication primitive to
+// internal/jobs. The package owns terminal output policy and ordering; the
+// primitive owns the durable journal/head/notify order.
+type jobPublisher struct{ d *daemon }
+
+func (p jobPublisher) Publish(pub *jobs.Publication) (client.Commit, error) {
+	cp := &commitPublication{
+		Repo:         pub.Repo,
+		Branch:       pub.Branch,
+		Provenance:   pub.Provenance,
+		Open:         pub.Open,
+		Empty:        pub.Empty,
+		Linear:       pub.Linear,
+		LockRepo:     pub.LockRepo,
+		Notify:       pub.Notify,
+		AfterPublish: pub.AfterPublish,
+	}
+	// The terminal upload/tombstone hook may flip the publication to empty
+	// (all-or-nothing); mirror that decision onto the shared primitive's
+	// publication before it finishes the commit.
+	cp.Prepare = func(commitID string) error {
+		if pub.Prepare != nil {
+			if err := pub.Prepare(commitID); err != nil {
+				return err
+			}
+		}
+		cp.Empty = pub.Empty
+		return nil
+	}
+	return p.d.publishCommit(cp)
+}
+
+func (d *daemon) jobOutputCompleter() *jobs.Completer {
+	return &jobs.Completer{Store: d.store, Publisher: jobPublisher{d: d}, Logf: log.Printf}
+}
+
+func (d *daemon) jobSettlement(rec *jobRec, pl pipelineRec, outDir string) *jobs.Settlement {
+	hooks := jobs.SettlementHooks{
+		Provenance: func(inputs []string) []string { return d.provenanceFor(inputs) },
+		Logf:       log.Printf,
+	}
+	return jobs.NewSettlement(jobRecordAdapter{rec: rec}, d.jobRecorder(rec),
+		d.jobOutputCompleter(), pl.Pipeline.Name, outputBranch(pl), outDir, hooks)
+}
 
 // outputBranch returns the branch a pipeline's output commits land on
 // (default "master"). A pipeline triggers only on commits on the branches
@@ -101,12 +188,6 @@ func outputBranch(pl pipelineRec) string {
 // content, and the pipeline returns from crashed to running without
 // recreation or manual re-trigger.
 func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated string, pre *jobRec, rj *runningJob) {
-	sides := inputSides(pl.Pipeline.Input)
-	for i := range sides {
-		if sides[i].Name == "" {
-			sides[i].Name = sides[i].Repo
-		}
-	}
 	dir := d.jobDir(id)
 	outDir := filepath.Join(dir, "out")
 	// the defers must register before any failure path: spawnJob already
@@ -126,16 +207,13 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 	if rec == nil {
 		rec = newJobRec(pl, heads, id)
 	}
+	settlement := d.jobSettlement(rec, pl, outDir)
+	recorder := settlement.Recorder
 	fail := func(reason string) bool {
-		rec.State = stateFailure
-		rec.Reason = reason
-		rec.Finished = now()
-		if err := d.persistJob(rec, "terminal failure"); err != nil {
-			// persistJob logged the failure and recorded it on the pipeline
-			// when possible; report that the terminal record is not durable.
-			return false
-		}
-		return true
+		// internal/jobs records the terminal failure durably; persistJob
+		// logged the failure and recorded it on the pipeline when possible,
+		// so a false result reports that the terminal record is not durable.
+		return recorder.Fail(reason, "terminal failure") == nil
 	}
 	if err := d.persistJob(rec, "queued"); err != nil {
 		// Without a durable request record the job cannot run or be
@@ -149,13 +227,10 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 	// killed without doing any work and passes the slot on.
 	gate := d.jobGate(pl.Pipeline.Name)
 	if !gate.enter(rj) {
-		rec.State = stateKilled
-		rec.Reason = reasonJobCancelled
-		rec.Finished = now()
 		if _, err := os.Stat(filepath.Join(dir, "job.json")); err == nil {
 			// the record may have been deleted while the job was queued
 			// (deleteJob removes the whole job directory); never resurrect
-			if err := d.persistJob(rec, "cancelled while queued"); err != nil {
+			if err := recorder.Kill("cancelled while queued"); err != nil {
 				return
 			}
 		}
@@ -174,27 +249,10 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		// an upstream stage failed, so this stage fails too — recorded,
 		// never executed. The empty output commit keeps the DAG's
 		// commits continuous, so the failure reaches every downstream stage
-		// and the flush can walk the chain.
-		rec.State = stateFailure
-		rec.Reason = propagated
-		rec.Finished = now()
-		if err := d.persistJob(rec, "propagated terminal failure"); err != nil {
-			// terminal state must be durable before the output commit
-			// finishes; do not publish without it.
-			return
-		}
-		if oc, err := d.store.StartCommit(pl.Pipeline.Name, outputBranch(pl), ""); err == nil {
-			rec.OutputCommit = oc.ID
-			if err := d.persistJob(rec, "propagated output commit"); err != nil {
-				return
-			}
-			// the propagated failure's empty output is still a revision:
-			// publishing it notifies every downstream stage, so the
-			// failure reaches the rest of the chain. A cancelled job's
-			// output is not a processing event, and neither is a manual
-			// run's — same exceptions as the executed failure path.
-			d.publishTerminal(pl, rec, oc, "", true, rj.cancelled.Load(), nil)
-		}
+		// and the flush can walk the chain. Its output is still a revision
+		// (notified unless cancelled/manual); internal/jobs owns the state
+		// recording and empty-output publication ordering.
+		settlement.PropagatedFailure(propagated, rj.cancelled.Load())
 		return
 	}
 
@@ -266,10 +324,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 			d.markPipelineCrashed(pl.Pipeline.Name, reason)
 			select {
 			case <-rj.cancelCh:
-				rec.State = stateKilled
-				rec.Reason = reasonJobCancelled
-				rec.Finished = now()
-				if err := d.persistJob(rec, "cancelled while unplaced"); err != nil {
+				if err := recorder.Kill("cancelled while unplaced"); err != nil {
 					return
 				}
 				return
@@ -297,48 +352,19 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 	// explicitly; a missing binding entry is an unsatisfied execution
 	// request. Nested cross/join/group/union leaves are all bound at job
 	// creation, with their view keys preserved.
-	views := map[string]map[string]store.ViewEntry{}
-	sideLists := make([][]datumSide, len(sides))
+	// internal/execution materializes the frozen per-leaf bindings into
+	// immutable views and per-side heads; the datum engine below enumerates
+	// those resolved views into datum sets.
 	in := pl.Pipeline.Input
-	bindings, err := d.requestBindings(rec)
+	mat, err := execution.Materialize(in, jobExecutionRequest(rec), d.store, d.store)
 	if err != nil {
-		fail("execution request: " + err.Error())
+		fail(err.Error())
 		return
 	}
-	viewCache := map[string]map[string]store.ViewEntry{}
-	for _, b := range bindings {
-		if b.Commit == "" {
-			continue // explicitly unsatisfied/empty side at job creation
-		}
-		view, ok := viewCache[b.Commit]
-		if !ok {
-			v, err := d.store.ResolveViewByID(b.Commit)
-			if err != nil {
-				fail("materialize input: " + err.Error())
-				return
-			}
-			view = v
-			viewCache[b.Commit] = view
-		}
-		views[b.Key] = view
-	}
-	// Derive the top-level per-side heads from the same frozen bindings
-	// (not from the caller's heads argument), so job env and log datum
-	// attribution also reflect the immutable request.
-	bindingByPath := make(map[string]inputBinding, len(bindings))
-	for _, b := range bindings {
-		bindingByPath[fmt.Sprint(b.Path)] = b
-	}
-	topHeads := make([]client.Commit, len(sides))
-	for i := range sides {
-		var p []int
-		if in != nil && (len(in.Cross) > 0 || len(in.Join) > 0 || len(in.Group) > 0 || len(in.Union) > 0) {
-			p = []int{i}
-		}
-		if b, ok := bindingByPath[fmt.Sprint(p)]; ok && b.Commit != "" {
-			topHeads[i] = client.Commit{ID: b.Commit, Repo: b.Repo, Branch: b.Branch}
-		}
-	}
+	sides := mat.Sides
+	views := mat.Views
+	topHeads := mat.TopHeads
+	sideLists := make([][]datumSide, len(sides))
 	for i, s := range sides {
 		if len(s.Union) > 0 {
 			// a union member of a cross contributes its own merged datums
@@ -354,12 +380,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		if head.ID == "" {
 			continue
 		}
-		view, ok := viewCache[head.ID]
-		if !ok {
-			fail("materialize input: binding commit " + head.ID + " was not resolved")
-			return
-		}
-		views[s.Name] = view
+		view := views[s.Name]
 		sd := enumerateDatums(view, s.Glob)
 		sd = chunkSideDatums(sd, pl.Pipeline.ChunkSpec, view)
 		for j := range sd {
@@ -391,18 +412,9 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		fail("persist datum ids: " + err.Error())
 		return
 	}
-	// the datum set for log filters is the first side's full input files;
-	// cross jobs filter by their sides' files.
-	var logDatums []datumRef
-	for _, head := range topHeads {
-		if head.ID == "" {
-			continue
-		}
-		if vd, err := d.store.ViewDatums(head.ID); err == nil {
-			logDatums = append(logDatums, vd...)
-		}
-	}
-	rec.Datums = logDatums
+	// the datum set for log filters is the materialized top sides' full
+	// input files; cross jobs filter by their sides' files.
+	rec.Datums = mat.LogDatums
 	if err := d.persistJob(rec, "datum set"); err != nil {
 		fail("persist datum set: " + err.Error())
 		return
@@ -413,9 +425,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 	// propagates through the DAG (exactly one commit per wave; lone cross
 	// jobs produce nothing downstream)
 	if len(datums) == 0 {
-		rec.State = stateSuccess
-		rec.Finished = now()
-		if err := d.persistJob(rec, "terminal success"); err != nil {
+		if err := settlement.ZeroDatumSuccess(); err != nil {
 			return
 		}
 		return
@@ -490,6 +500,22 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		todo = append(todo, dt)
 	}
 
+	// Terminal settlement hooks: statistics and egress run after the output
+	// revision is durable but before downstream notification (inside
+	// internal/jobs); the dedup table is rebuilt best-effort.
+	settlement.EnableStats = pl.Pipeline.EnableStats
+	settlement.HasEgress = pl.Pipeline.Egress != nil
+	settlement.Hooks.WriteStats = func() string {
+		return d.writeStatsCommit(pl, dedup, datums, d.provenanceFor(rec.InputCommits))
+	}
+	settlement.Hooks.Egress = func(fin client.Commit) error { return d.runEgress(pl, fin) }
+	settlement.Hooks.SaveDedup = func(stage string) {
+		d.saveDedupBestEffort(pl.Pipeline.Name, dedup, stage)
+	}
+	settlement.Hooks.InspectCommit = d.store.InspectCommit
+	settlement.Hooks.NotifyCommit = d.notifyCommit
+	settlement.Hooks.Logf = log.Printf
+
 	jx := &jobExec{d: d, pl: pl, id: id, outDir: outDir, views: views,
 		viewDirs: map[string]string{}, dedup: dedup, rj: rj, host: placedHost, gpus: placedGpus,
 		transformHash: transformHash(pl.Pipeline.Transform)}
@@ -502,9 +528,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		// validated at creation; reaching here is a provisioning failure;
 		// the empty output is still a terminal revision (provenance and
 		// downstream notification), not a silently dropped commit
-		if fail("customization: " + err.Error()) {
-			d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
-		}
+		settlement.FailAndPublishEmpty(outCommit, "customization: "+err.Error(), "terminal failure", "")
 		return
 	} else if custom != nil {
 		for k, v := range custom.Env {
@@ -534,24 +558,18 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 	mountKeys := map[string]map[string]string{} // host dir -> key -> secret name
 	for _, m := range pl.Pipeline.Transform.Secrets {
 		if !store.ValidName(m.Name) {
-			if fail("invalid secret name: " + m.Name) {
-				d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
-			}
+			settlement.FailAndPublishEmpty(outCommit, "invalid secret name: "+m.Name, "terminal failure", "")
 			return
 		}
 		srec, err := d.loadSecret(m.Name)
 		if err != nil {
-			if fail("secret: " + err.Error()) {
-				d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
-			}
+			settlement.FailAndPublishEmpty(outCommit, "secret: "+err.Error(), "terminal failure", "")
 			return
 		}
 		if m.EnvVar != "" {
 			v, ok := srec.Data[m.Key]
 			if !ok {
-				if fail(fmt.Sprintf("secret %q has no key %q", m.Name, m.Key)) {
-					d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
-				}
+				settlement.FailAndPublishEmpty(outCommit, fmt.Sprintf("secret %q has no key %q", m.Name, m.Key), "terminal failure", "")
 				return
 			}
 			jx.extraEnv = append(jx.extraEnv, m.EnvVar+"="+v)
@@ -563,9 +581,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 				// 0700 dir / 0600 files (secretfs.go): the bind carries
 				// plaintext secret values from the store.
 				if err := ensureSecretDir(dir); err != nil {
-					if fail("secret mount: " + err.Error()) {
-						d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
-					}
+					settlement.FailAndPublishEmpty(outCommit, "secret mount: "+err.Error(), "terminal failure", "")
 					return
 				}
 				mountDirs[m.MountPath] = dir
@@ -574,16 +590,14 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 			}
 			mount := func(key, val string) bool {
 				if owner, dup := mountKeys[dir][key]; dup {
-					if fail(fmt.Sprintf("secret mount: key %q at %q already mounted from secret %q", key, m.MountPath, owner)) {
-						d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
-					}
+					settlement.FailAndPublishEmpty(outCommit,
+						fmt.Sprintf("secret mount: key %q at %q already mounted from secret %q", key, m.MountPath, owner),
+						"terminal failure", "")
 					return false
 				}
 				mountKeys[dir][key] = m.Name
 				if err := writeSecretFile(dir, key, val); err != nil {
-					if fail("secret mount: " + err.Error()) {
-						d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
-					}
+					settlement.FailAndPublishEmpty(outCommit, "secret mount: "+err.Error(), "terminal failure", "")
 					return false
 				}
 				return true
@@ -591,9 +605,7 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 			if m.Key != "" {
 				v, ok := srec.Data[m.Key]
 				if !ok {
-					if fail(fmt.Sprintf("secret %q has no key %q", m.Name, m.Key)) {
-						d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
-					}
+					settlement.FailAndPublishEmpty(outCommit, fmt.Sprintf("secret %q has no key %q", m.Name, m.Key), "terminal failure", "")
 					return
 				}
 				if !mount(m.Key, v) {
@@ -670,63 +682,28 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 		// datums' contributions. A killed job's output stays
 		// all-or-nothing empty: stopping a pipeline is not a processing
 		// event. A job with no successful output falls back to the empty
-		// finish (parent view preserved, no tombstones).
+		// finish (parent view preserved, no tombstones). internal/jobs
+		// owns the terminal state, publication, statistics, and dedup
+		// ordering.
 		killed := rj.cancelled.Load()
-		if killed {
-			rec.State = stateKilled
-			rec.Reason = reasonJobCancelled
-		} else {
-			rec.State = stateFailure
-			rec.Reason = failedDatumReason(dedup, datums)
-		}
-		rec.Finished = now()
-		// the terminal state is durable before the output commit finishes,
-		// so the downstream trigger observes the failure
-		if err := d.persistJob(rec, "terminal failure"); err != nil {
-			// do not publish a revision whose producing job state is not
-			// durable; persistJob already made the failure observable.
-			return
-		}
-		partial := false
+		reason := ""
 		if !killed {
-			if err := d.mergeOutputs(jx, datums, skipped); err == nil {
-				if entries, err := os.ReadDir(outDir); err == nil && len(entries) > 0 {
-					partial = true
-				}
+			reason = failedDatumReason(dedup, datums)
+		}
+		settlement.ExecutionFailure(outCommit, killed, reason, func() bool {
+			if err := d.mergeOutputs(jx, datums, skipped); err != nil {
+				return false
 			}
-		}
-		// a failed output is still a revision: every downstream stage is
-		// triggered and fails in turn. A killed job's empty output is not
-		// a processing event — stopping a pipeline must not create
-		// spurious downstream commits; neither is a manual run's.
-		outPath := ""
-		if partial {
-			outPath = outDir
-		}
-		d.publishTerminal(pl, rec, outCommit, outPath, !partial, killed, nil)
-		if pl.Pipeline.EnableStats {
-			// the failed job's datum records are still published on the
-			// stats branch (output + statistics commits)
-			if statsID := d.writeStatsCommit(pl, dedup, datums, d.provenanceFor(rec.InputCommits)); statsID != "" {
-				rec.StatsCommit = statsID
-			}
-		}
-		d.saveDedupBestEffort(pl.Pipeline.Name, dedup, "failed job")
-		if rec.StatsCommit != "" {
-			if sc, err := d.store.InspectCommit(rec.StatsCommit); err == nil {
-				d.notifyCommit(sc)
-			}
-		}
+			entries, err := os.ReadDir(outDir)
+			return err == nil && len(entries) > 0
+		})
 		return
 	}
 
 	// Merge every datum's contribution into the output directory — a
 	// processed datum's fresh files, a skipped datum's carried files.
 	if err := d.mergeOutputs(jx, datums, skipped); err != nil {
-		if fail("merge output: " + err.Error()) {
-			d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
-		}
-		d.saveDedupBestEffort(pl.Pipeline.Name, dedup, "merge failure")
+		settlement.MergeFailure(outCommit, "merge output: "+err.Error())
 		return
 	}
 
@@ -735,70 +712,22 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 	// been force-deleted while the job ran: that fails the job and
 	// the pipeline rather than silently resurrecting the repo.
 	if _, err := os.Stat(d.store.RepoDir(pl.Pipeline.Name)); err != nil {
-		if fail("output repository missing: " + err.Error()) {
-			d.publishTerminal(pl, rec, outCommit, "", true, false, nil)
-		}
+		settlement.FailAndPublishEmpty(outCommit, "output repository missing: "+err.Error(), "terminal failure", "")
 		d.markPipelineFailed(pl.Pipeline.Name, "output repository deleted while running")
 		return
 	}
-	// The success path's post-publication work: statistics, egress, and the
-	// terminal success record. It runs inside the publication helper, after
-	// the commit is published but before downstream is notified, so a
+	// The success path's post-publication work (statistics, egress, the
+	// terminal success record, dedup) runs inside internal/jobs after the
+	// commit is published but before downstream is notified, so a
 	// post-publication failure still publishes its provenance and reaches
 	// every downstream stage as a failure.
-	settle := func(fin client.Commit, pubErr error) {
-		if pubErr != nil {
-			// finishOutput closed the commit empty; the job fails and the
-			// empty revision is still the terminal output that notifies
-			// downstream
-			fail("upload output: " + pubErr.Error())
-			return
-		}
-		// statistics-enabled pipelines also produce a per-job statistics
-		// commit on the output repo's "stats" branch, consumable downstream
-		// (two commits per job: output + statistics)
-		if pl.Pipeline.EnableStats {
-			if statsID := d.writeStatsCommit(pl, dedup, datums, d.provenanceFor(rec.InputCommits)); statsID != "" {
-				rec.StatsCommit = statsID
-			}
-		}
-		// the egress step runs after the output commit succeeds: a failure to
-		// write the external destination fails the job with an egress-related
-		// reason — output success alone does not make the job successful
-		if pl.Pipeline.Egress != nil {
-			if err := d.runEgress(pl, fin); err != nil {
-				rec.State = stateFailure
-				rec.Reason = "egress: " + err.Error()
-				rec.Finished = now()
-				if err := d.persistJob(rec, "egress failure"); err != nil {
-					// persistJob logged and recorded the pipeline failure;
-					// downstream notification observes the pipeline state.
-					log.Printf("job %s: egress terminal persistence: %v", rec.ID, err)
-				}
-				d.saveDedupBestEffort(pl.Pipeline.Name, dedup, "egress failure")
-				return
-			}
-		}
-		rec.State = stateSuccess
-		rec.Finished = now()
-		if err := d.persistJob(rec, "terminal success"); err != nil {
-			// persistJob logged and recorded the pipeline failure; the
-			// downstream trigger sees the pipeline is no longer running.
-			log.Printf("job %s: terminal success persistence: %v", rec.ID, err)
-		}
-		d.saveDedupBestEffort(pl.Pipeline.Name, dedup, "success")
-	}
-	d.publishTerminal(pl, rec, outCommit, outDir, false, rj.cancelled.Load(), settle)
+	settlement.SuccessOutput(outCommit, rj.cancelled.Load())
 
 	// The output commit is a real revision of the output repo: its
 	// downstream trigger already ran inside the publication helper (unless
 	// this was a manual run, whose output is not a processing wave). The
 	// statistics commit is the second wave.
-	if rec.State == stateSuccess && !rec.Manual && rec.StatsCommit != "" {
-		if sc, err := d.store.InspectCommit(rec.StatsCommit); err == nil {
-			d.notifyCommit(sc)
-		}
-	}
+	settlement.NotifyStats()
 }
 
 // dedupSkip reports whether a datum may be carried forward from the
@@ -806,29 +735,6 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 func dedupSkip(dedup map[string]datumState, reprocess bool, dt datum) bool {
 	st, ok := dedup[dt.ID]
 	return ok && !reprocess && st.Outcome == stateSuccess && st.Hash == dt.Hash
-}
-
-// publishTerminal is the checked entry point used by runJob: a publication
-// failure is recorded on the terminal job record instead of leaving a
-// finished/success state with an unpublished revision.
-func (d *daemon) publishTerminal(pl pipelineRec, rec *jobRec, outCommit client.Commit, outDir string, empty, killed bool, settle func(client.Commit, error)) client.Commit {
-	fin, err := d.publishTerminalOutput(pl, rec, outCommit, outDir, empty, killed, settle)
-	if err != nil {
-		if rec.State != stateKilled {
-			rec.State = stateFailure
-		}
-		if rec.Reason == "" {
-			rec.Reason = "publish: " + err.Error()
-		} else if !strings.Contains(rec.Reason, err.Error()) {
-			rec.Reason += "; publish: " + err.Error()
-		}
-		rec.Finished = now()
-		if err := d.persistJob(rec, "terminal publish failure"); err != nil {
-			// persistJob logged and recorded the pipeline failure.
-			log.Printf("job %s: terminal publish failure persistence: %v", rec.ID, err)
-		}
-	}
-	return fin
 }
 
 // publishTerminalOutput is the single publication path for a job's
@@ -855,59 +761,17 @@ func (d *daemon) publishTerminal(pl pipelineRec, rec *jobRec, outCommit client.C
 // that pass no settle must save the terminal job record before calling —
 // the trigger resolves the producing job to propagate a failure.
 func (d *daemon) publishTerminalOutput(pl pipelineRec, rec *jobRec, outCommit client.Commit, outDir string, empty, killed bool, settle func(client.Commit, error)) (client.Commit, error) {
-	var uploadErr error
-	var pub *commitPublication
-	pub = &commitPublication{
+	return d.jobOutputCompleter().Publish(jobs.Output{
 		Repo:       pl.Pipeline.Name,
 		Branch:     outputBranch(pl),
 		Provenance: d.provenanceFor(rec.InputCommits),
 		Open:       outCommit,
+		Dir:        outDir,
 		Empty:      empty,
-		Linear:     true,
-		LockRepo:   true,
-		Notify:     !killed && !rec.Manual,
-		Prepare: func(commitID string) error {
-			if pub.Empty {
-				return nil
-			}
-			if err := d.store.AddFilesFromDir(commitID, outDir); err != nil {
-				// all-or-nothing: a failed upload closes the commit empty;
-				// the error still settles the job as failed.
-				pub.Empty = true
-				uploadErr = err
-				return nil
-			}
-			// deletions propagate to the output revision: paths that were in
-			// the parent's view and are gone from this output are tombstoned
-			// (a deleted input file is absent, not stale). A tombstone write
-			// failure is an output-assembly failure: close the revision empty
-			// (all-or-nothing) and settle the job failed with the error.
-			if err := d.store.TombstoneRemoved(commitID, outDir); err != nil {
-				pub.Empty = true
-				uploadErr = err
-			}
-			return nil
-		},
-		AfterPublish: func(fin client.Commit, finishErr error) {
-			if settle == nil {
-				return
-			}
-			if uploadErr != nil {
-				finishErr = uploadErr
-			}
-			settle(fin, finishErr)
-		},
-	}
-	fin, err := d.publishCommit(pub)
-	if fin.ID == "" {
-		// The terminal revision is the commit the caller opened; its
-		// provenance was finalized with it even when the finish failed.
-		fin = outCommit
-	}
-	if uploadErr != nil {
-		return fin, uploadErr
-	}
-	return fin, err
+		Killed:     killed,
+		Manual:     rec.Manual,
+		After:      settle,
+	})
 }
 
 // copyDir copies every file under src into dst, preserving relative paths.

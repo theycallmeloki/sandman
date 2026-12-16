@@ -22,16 +22,14 @@ import (
 	"sort"
 
 	"sandman/client"
+	"sandman/internal/jobs"
 )
 
 // terminalJobState reports whether a job state is terminal (a manifest is
-// assigned to every terminal job).
+// assigned to every terminal job). The terminal vocabulary is owned by
+// internal/jobs terminal settlement.
 func terminalJobState(state string) bool {
-	switch state {
-	case stateSuccess, stateFailure, stateKilled, stateSkipped:
-		return true
-	}
-	return false
+	return jobs.IsTerminal(state)
 }
 
 // buildJobManifest derives the redacted manifest for a job record. It is

@@ -122,13 +122,10 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 	}
 	gate := d.jobGate(pl.Pipeline.Name)
 	if !gate.enter(rj) {
-		rec.State = stateKilled
-		rec.Reason = reasonJobCancelled
-		rec.Finished = now()
 		if _, err := os.Stat(filepath.Join(dir, "job.json")); err == nil {
 			// the record may have been deleted while the job was queued
 			// (deleteJob removes the whole job directory); never resurrect
-			if err := d.persistJob(rec, "cancelled while queued"); err != nil {
+			if err := d.jobRecorder(rec).Kill("cancelled while queued"); err != nil {
 				return
 			}
 		}
@@ -144,10 +141,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 	rec.Worker = d.name
 	rec.WorkerKind = "daemon"
 	if err := d.persistJob(rec, "running"); err != nil {
-		rec.State = stateFailure
-		rec.Reason = "persist execution start: " + err.Error()
-		rec.Finished = now()
-		if serr := d.persistJob(rec, "failure after persistence error"); serr != nil {
+		if serr := d.jobRecorder(rec).Fail("persist execution start: "+err.Error(), "failure after persistence error"); serr != nil {
 			// persistJob already logged and recorded the pipeline failure.
 			log.Printf("job %s: service failure-state persistence: %v", rec.ID, serr)
 		}
@@ -187,10 +181,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 				fmt.Sprintf("no execution host bearing placement label %q", pl.Pipeline.Placement))
 			select {
 			case <-rj.cancelCh:
-				rec.State = stateKilled
-				rec.Reason = reasonJobCancelled
-				rec.Finished = now()
-				if err := d.persistJob(rec, "cancelled while unplaced"); err != nil {
+				if err := d.jobRecorder(rec).Kill("cancelled while unplaced"); err != nil {
 					return
 				}
 				return
@@ -234,10 +225,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 	// half-configured, so a missing or invalid binding fails the spawn
 	env, mounts, err := d.serviceSecretEnv(id, pl, env, mounts)
 	if err != nil {
-		rec.State = stateFailure
-		rec.Reason = "secrets: " + err.Error()
-		rec.Finished = now()
-		if err := d.persistJob(rec, "secret failure"); err != nil {
+		if serr := d.jobRecorder(rec).Fail("secrets: "+err.Error(), "secret failure"); serr != nil {
 			return
 		}
 		d.markPipelineCrashed(pl.Pipeline.Name, rec.Reason)
@@ -306,10 +294,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 			// started container holding the port — remove it or every
 			// later start fails the same way
 			d.remoteServiceStop(remote, cname)
-			rec.State = stateFailure
-			rec.Reason = "start service on host " + remote + ": " + err.Error()
-			rec.Finished = now()
-			if err := d.persistJob(rec, "remote start failure"); err != nil {
+			if err := d.jobRecorder(rec).Fail("start service on host "+remote+": "+err.Error(), "remote start failure"); err != nil {
 				return
 			}
 			return
@@ -338,10 +323,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", pl.Pipeline.Service.ExternalPort))
 	if err != nil {
 		stop()
-		rec.State = stateFailure
-		rec.Reason = "bind external port: " + err.Error()
-		rec.Finished = now()
-		if err := d.persistJob(rec, "bind failure"); err != nil {
+		if serr := d.jobRecorder(rec).Fail("bind external port: "+err.Error(), "bind failure"); serr != nil {
 			return
 		}
 		return
@@ -372,10 +354,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 		case <-ch:
 		case <-rj.cancelCh:
 			stop()
-			rec.State = stateKilled
-			rec.Reason = reasonJobCancelled
-			rec.Finished = now()
-			if err := d.persistJob(rec, "cancelled"); err != nil {
+			if err := d.jobRecorder(rec).Kill("cancelled"); err != nil {
 				return
 			}
 			return
@@ -388,19 +367,18 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 				digest := res.ImageDigest
 				rec.ImageDigest = &digest
 			}
+			recorder := d.jobRecorder(rec)
+			var settleErr error
 			if rj.cancelled.Load() {
-				rec.State = stateKilled
-				rec.Reason = reasonJobCancelled
+				settleErr = recorder.Settle(stateKilled, reasonJobCancelled, "terminal process exit")
 			} else if res.Code == 0 {
-				rec.State = stateSuccess
+				settleErr = recorder.Succeed("terminal process exit")
 			} else {
-				rec.State = stateFailure
-				rec.Reason = fmt.Sprintf("service process exited with code %d", res.Code)
+				settleErr = recorder.Fail(fmt.Sprintf("service process exited with code %d", res.Code), "terminal process exit")
 			}
-			rec.Finished = now()
-			if err := d.persistJob(rec, "terminal process exit"); err != nil {
+			if settleErr != nil {
 				// persistJob logged and recorded the pipeline failure.
-				log.Printf("job %s: service terminal persistence: %v", rec.ID, err)
+				log.Printf("job %s: service terminal persistence: %v", rec.ID, settleErr)
 			}
 			return
 		}

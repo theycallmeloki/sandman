@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/execution"
 	"sandman/internal/scheduler"
 	"sandman/internal/store"
 )
@@ -129,166 +130,35 @@ type jobRec struct {
 	ReplayBranch     string   `json:"replayBranch,omitempty"`
 }
 
-// inputBindingsVersion is the current durable input-binding schema
-// version. Legacy job records carry no bindings and version 0.
-const inputBindingsVersion = 1
+// The immutable execution-request bindings live in internal/execution;
+// these aliases keep the durable job-record shape and existing callers
+// stable.
+const inputBindingsVersion = execution.BindingsVersion
 
-// inputBinding is one immutable per-input-side commitment recorded on a
-// job. Path is the index path from the root input through nested
-// cross/join/group/union containers to the leaf side; Key is the view key
-// the leaf's resolved view is stored under (including union branch
-// naming); Name is the leaf's declared input name; Repo and Branch are the
-// watched repository/branch identity; Commit is the immutable commit ID
-// (empty when the side was explicitly empty at job creation).
-type inputBinding struct {
-	Path   []int  `json:"path,omitempty"`
-	Key    string `json:"key"`
-	Name   string `json:"name,omitempty"`
-	Repo   string `json:"repo,omitempty"`
-	Branch string `json:"branch,omitempty"`
-	Commit string `json:"commit,omitempty"`
-}
-
-// inputLeaf is one repo-scoped leaf of an input declaration together with
-// the view key and nested path it occupies.
-type inputLeaf struct {
-	Path  []int
-	Key   string
-	Name  string
-	Input client.Input
-}
+type inputBinding = execution.Binding
 
 // inputLeaves walks an input declaration and returns its repo-scoped
-// leaves in declaration order, matching the recursive resolution order the
-// execution path uses for cross/join/group/union nesting.
-func inputLeaves(in *client.Input) []inputLeaf {
-	var out []inputLeaf
-	var walk func(node *client.Input, path []int, incomingKey string)
-	walk = func(node *client.Input, path []int, incomingKey string) {
-		if node == nil {
-			return
-		}
-		childPath := func(i int) []int {
-			p := make([]int, len(path)+1)
-			copy(p, path)
-			p[len(path)] = i
-			return p
-		}
-		switch {
-		case len(node.Cross) > 0:
-			for i := range node.Cross {
-				walk(&node.Cross[i], childPath(i), "")
-			}
-			return
-		case len(node.Join) > 0:
-			for i := range node.Join {
-				walk(&node.Join[i], childPath(i), "")
-			}
-			return
-		case len(node.Group) > 0:
-			for i := range node.Group {
-				walk(&node.Group[i], childPath(i), "")
-			}
-			return
-		case len(node.Union) > 0:
-			for i := range node.Union {
-				walk(&node.Union[i], childPath(i), unionBranchKey(node.Union[i]))
-			}
-			return
-		}
-		key := incomingKey
-		if key == "" {
-			key = sideKey(*node)
-		}
-		p := make([]int, len(path))
-		copy(p, path)
-		out = append(out, inputLeaf{Path: p, Key: key, Name: node.Name, Input: *node})
-	}
-	walk(in, nil, "")
-	return out
-}
+// leaves in declaration order (see internal/execution.InputLeaves).
+func inputLeaves(in *client.Input) []execution.Leaf { return execution.InputLeaves(in) }
 
 // bindingLabel names a binding in diagnostics.
-func bindingLabel(b inputBinding) string {
-	if b.Key != "" {
-		return b.Key
-	}
-	if b.Repo != "" {
-		return b.Repo + "@" + b.Branch
-	}
-	return "input"
-}
-
-// validateInputBindings checks that a versioned binding set covers every
-// input leaf exactly once and preserves each leaf's watched repo/branch.
-// A missing binding is an explicit unsatisfied execution request, never a
-// cue to read the current branch head.
-func validateInputBindings(in *client.Input, bindings []inputBinding) error {
-	leaves := inputLeaves(in)
-	if len(bindings) != len(leaves) {
-		return fmt.Errorf("input bindings have %d entries, want %d input sides", len(bindings), len(leaves))
-	}
-	byPath := make(map[string]inputBinding, len(bindings))
-	for _, b := range bindings {
-		k := fmt.Sprint(b.Path)
-		if _, dup := byPath[k]; dup {
-			return fmt.Errorf("duplicate input binding for %s", bindingLabel(b))
-		}
-		byPath[k] = b
-	}
-	for _, l := range leaves {
-		b, ok := byPath[fmt.Sprint(l.Path)]
-		if !ok {
-			return fmt.Errorf("missing input binding for input side %s", l.Key)
-		}
-		if b.Key == "" {
-			return fmt.Errorf("input binding for side %s has no input key", l.Key)
-		}
-		if b.Repo != l.Input.Repo || b.Branch != inputBranch(l.Input) {
-			return fmt.Errorf("input binding %s watches %s/%s, input declares %s/%s",
-				bindingLabel(b), b.Repo, b.Branch, l.Input.Repo, inputBranch(l.Input))
-		}
-	}
-	return nil
-}
+func bindingLabel(b inputBinding) string { return execution.BindingLabel(b) }
 
 // bindInputs builds explicit bindings for every input leaf from a pairing
-// of commits. A head matches a leaf by its watched repo/branch identity
-// (repairing the historical mistake of matching a commit's original
-// branch); when no head matches, the leaf is bound explicitly empty.
+// of commits (see internal/execution.BindInputs).
 func bindInputs(in *client.Input, heads []client.Commit) []inputBinding {
-	leaves := inputLeaves(in)
-	bindings := make([]inputBinding, len(leaves))
-	for i, l := range leaves {
-		branch := inputBranch(l.Input)
-		b := inputBinding{
-			Path:   append([]int{}, l.Path...),
-			Key:    l.Key,
-			Name:   l.Name,
-			Repo:   l.Input.Repo,
-			Branch: branch,
-		}
-		match := -1
-		for j, h := range heads {
-			if h.ID != "" && h.Repo == l.Input.Repo && h.Branch == branch {
-				match = j
-				break
-			}
-		}
-		if match < 0 && len(heads) == len(leaves) {
-			h := heads[i]
-			if h.ID != "" &&
-				(h.Repo == "" || h.Repo == l.Input.Repo) &&
-				(h.Branch == "" || h.Branch == branch) {
-				match = i
-			}
-		}
-		if match >= 0 {
-			b.Commit = heads[match].ID
-		}
-		bindings[i] = b
+	return execution.BindInputs(in, heads)
+}
+
+// jobExecutionRequest projects a job record onto its immutable execution
+// request for resolution/materialization by internal/execution.
+func jobExecutionRequest(rec *jobRec) execution.Request {
+	return execution.Request{
+		Input:          rec.Input,
+		BindingVersion: rec.InputBindingVersion,
+		Bindings:       rec.InputBindings,
+		InputCommits:   rec.InputCommits,
 	}
-	return bindings
 }
 
 func (d *daemon) jobDir(id string) string {
@@ -688,10 +558,7 @@ func (d *daemon) markStaleJobsFailed() {
 			}
 			rec.ID = j.ID
 			rec.Pipeline = j.Pipeline
-			rec.State = stateFailure
-			rec.Reason = reasonDaemonRestarted
-			rec.Finished = now()
-			if err := d.persistJob(&rec, "restart failure"); err != nil {
+			if err := d.jobRecorder(&rec).Fail(reasonDaemonRestarted, "restart failure"); err != nil {
 				// persistJob logged the failure and recorded it on the
 				// pipeline when possible; continue recovering other jobs.
 				log.Printf("job %s: restart failure persistence: %v", rec.ID, err)
@@ -873,110 +740,18 @@ func newJobRec(pl pipelineRec, heads []client.Commit, id string) *jobRec {
 	return rec
 }
 
-// requestBindings returns the record's frozen per-side bindings. Versioned
-// records use their explicit bindings (validating completeness). Legacy
-// records without bindings use the compatibility path below, matching the
-// frozen InputCommits by each commit's original repo/branch.
+// requestBindings returns the record's frozen per-side bindings through
+// internal/execution. Versioned records validate their explicit bindings;
+// legacy records use the documented compatibility path matching frozen
+// InputCommits by each commit's original repo/branch.
 func (d *daemon) requestBindings(rec *jobRec) ([]inputBinding, error) {
-	if rec.Input == nil {
-		return nil, nil
-	}
-	if rec.InputBindingVersion > inputBindingsVersion {
-		return nil, fmt.Errorf("unsupported input binding version %d (max %d)",
-			rec.InputBindingVersion, inputBindingsVersion)
-	}
-	if rec.InputBindingVersion > 0 || len(rec.InputBindings) > 0 {
-		if err := validateInputBindings(rec.Input, rec.InputBindings); err != nil {
-			return nil, err
-		}
-		out := make([]inputBinding, len(rec.InputBindings))
-		copy(out, rec.InputBindings)
-		return out, nil
-	}
-	return d.legacyInputBindings(rec.Input, rec.InputCommits)
-}
-
-// legacyInputBindings is the documented compatibility path for legacy job
-// records created before input bindings existed: each frozen InputCommits
-// entry is loaded and matched to input leaves by the commit record's
-// original repo/branch. A commit that matches no side is an explicit
-// reconstruction error (never a silently empty side), and an unmatched
-// leaf stays explicitly empty — current branch heads are never consulted.
-func (d *daemon) legacyInputBindings(in *client.Input, commits []string) ([]inputBinding, error) {
-	leaves := inputLeaves(in)
-	bindings := make([]inputBinding, len(leaves))
-	for i, l := range leaves {
-		bindings[i] = inputBinding{
-			Path:   append([]int{}, l.Path...),
-			Key:    l.Key,
-			Name:   l.Name,
-			Repo:   l.Input.Repo,
-			Branch: inputBranch(l.Input),
-		}
-	}
-	for _, id := range commits {
-		cm, err := d.store.LoadCommitByID(id)
-		if err != nil {
-			return nil, fmt.Errorf("input commit %s: %w", id, err)
-		}
-		matched := false
-		for i, l := range leaves {
-			if l.Input.Repo == "" || l.Input.Repo != cm.Repo || inputBranch(l.Input) != cm.Branch {
-				continue
-			}
-			matched = true
-			if bindings[i].Commit == "" {
-				bindings[i].Commit = cm.ID
-			}
-		}
-		if !matched {
-			return nil, fmt.Errorf("legacy input commit %s (repo %s branch %s) matches no input side",
-				id, cm.Repo, cm.Branch)
-		}
-	}
-	return bindings, nil
+	return jobExecutionRequest(rec).ResolveBindings(d.store)
 }
 
 // requestHeads materializes a job's persisted execution request into the
-// per-binding commits dispatch consumes. Versioned records reconstruct
-// from their explicit bindings — every binding's immutable commit is
-// loaded by ID and returned with its watched repo/branch, never matched by
-// the commit's original branch or re-read from a branch head. Legacy
-// records use legacyInputBindings. A binding that cannot be loaded fails
-// the request instead of falling back to the current head; a binding with
-// an empty commit stays explicitly unsatisfied (empty) and is never filled
-// from a later head.
+// per-binding commits dispatch consumes through internal/execution.
 func (d *daemon) requestHeads(rec *jobRec) ([]client.Commit, error) {
-	if rec.Input == nil {
-		return nil, nil
-	}
-	bindings, err := d.requestBindings(rec)
-	if err != nil {
-		return nil, err
-	}
-	heads := make([]client.Commit, len(bindings))
-	for i, b := range bindings {
-		if b.Commit == "" {
-			// Explicitly unsatisfied/empty side at job creation: keep its
-			// watched identity, never its current branch head.
-			heads[i] = client.Commit{Repo: b.Repo, Branch: b.Branch}
-			continue
-		}
-		cm, err := d.store.LoadCommitByID(b.Commit)
-		if err != nil {
-			return nil, fmt.Errorf("input binding %s: commit %s: %w", bindingLabel(b), b.Commit, err)
-		}
-		if b.Repo != "" && cm.Repo != b.Repo {
-			return nil, fmt.Errorf("input binding %s: commit %s belongs to repo %q, want %q",
-				bindingLabel(b), b.Commit, cm.Repo, b.Repo)
-		}
-		repo := b.Repo
-		if repo == "" {
-			repo = cm.Repo
-		}
-		heads[i] = client.Commit{ID: cm.ID, Repo: repo, Branch: b.Branch}
-	}
-	return heads, nil
+	return jobExecutionRequest(rec).Heads(d.store)
 }
 
 // commitRevision writes and finishes one revision and triggers the
@@ -1220,10 +995,7 @@ func (d *daemon) notifyCommitBody(delivery *commitDelivery, cm client.Commit, al
 		// must not replace it)
 		reqHeads, err := d.requestHeads(jr)
 		if err != nil {
-			jr.State = stateFailure
-			jr.Reason = "execution request: " + err.Error()
-			jr.Finished = now()
-			if serr := d.saveJob(jr); serr != nil {
+			if serr := d.saveJobRecorder(jr).Fail("execution request: "+err.Error(), "execution request failure"); serr != nil {
 				errs = append(errs, fmt.Errorf("commit %s: save failed job %s for pipeline %s: %w", cm.ID, jr.ID, name, serr))
 			}
 			continue
@@ -2378,10 +2150,7 @@ func (d *daemon) settlePanicJob(id string) {
 	if json.Unmarshal(b, &rec) != nil || (rec.State != stateRunning && rec.State != stateQueued) {
 		return // already terminal: nothing to settle
 	}
-	rec.State = stateFailure
-	rec.Reason = "internal error: job goroutine panicked"
-	rec.Finished = now()
-	if err := d.persistJob(&rec, "panic failure"); err != nil {
+	if err := d.jobRecorder(&rec).Fail("internal error: job goroutine panicked", "panic failure"); err != nil {
 		// persistJob logged the failure and recorded it on the pipeline when
 		// possible; still attempt to close the output commit below.
 		log.Printf("job %s: panic failure persistence: %v", rec.ID, err)

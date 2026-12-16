@@ -105,11 +105,8 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 	}
 	gate := d.jobGate(pl.Pipeline.Name)
 	if !gate.enter(rj) {
-		rec.State = stateKilled
-		rec.Reason = reasonJobCancelled
-		rec.Finished = now()
 		if _, err := os.Stat(filepath.Join(dir, "job.json")); err == nil {
-			if err := d.persistJob(rec, "cancelled while queued"); err != nil {
+			if err := d.jobRecorder(rec).Kill("cancelled while queued"); err != nil {
 				return
 			}
 		}
@@ -125,10 +122,7 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 	rec.Worker = d.name
 	rec.WorkerKind = "daemon"
 	if err := d.persistJob(rec, "running"); err != nil {
-		rec.State = stateFailure
-		rec.Reason = "persist execution start: " + err.Error()
-		rec.Finished = now()
-		if serr := d.persistJob(rec, "failure after persistence error"); serr != nil {
+		if serr := d.jobRecorder(rec).Fail("persist execution start: "+err.Error(), "failure after persistence error"); serr != nil {
 			// persistJob already logged and recorded the pipeline failure.
 			log.Printf("job %s: spout failure-state persistence: %v", rec.ID, serr)
 		}
@@ -183,10 +177,7 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 	err := exec.CommandContext(sctx, "docker", argv...).Run()
 	scancel()
 	if err != nil {
-		rec.State = stateFailure
-		rec.Reason = "spout container failed to start"
-		rec.Finished = now()
-		if err := d.persistJob(rec, "container start failure"); err != nil {
+		if err := d.jobRecorder(rec).Fail("spout container failed to start", "container start failure"); err != nil {
 			return
 		}
 		return
@@ -211,10 +202,7 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 	committedOut := map[string]string{}
 	committedMarker := map[string]string{}
 	settle := func(state, reason string) {
-		rec.State = state
-		rec.Reason = reason
-		rec.Finished = now()
-		if err := d.persistJob(rec, "terminal state"); err != nil {
+		if err := d.jobRecorder(rec).Settle(state, reason, "terminal state"); err != nil {
 			// persistJob logged and recorded the pipeline failure; the
 			// container is removed by the caller regardless.
 			log.Printf("job %s: spout terminal persistence: %v", rec.ID, err)

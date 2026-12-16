@@ -4,6 +4,10 @@ Sandman records an immutable, redacted reproducibility manifest for every
 terminal job (schema version 1, `client.ManifestSchemaVersion`). Reproduce
 exports that record; replay re-runs a job from it. Reproduce is inspection
 only — it never executes a job and never mutates the job record or manifest.
+The normative model for input bindings, retarget identity, replay versus
+current-pipeline rerun, and manifest preservation is
+[`docs/adr/0001-input-binding-late-binding-replay.md`](adr/0001-input-binding-late-binding-replay.md)
+(A5/A7/A10 and M3 replay).
 
 ## Reproduce (export)
 
@@ -49,6 +53,13 @@ Top-level document (`client.ReproduceManifest`):
 - replay lineage (present only on replay jobs): `replayOf`, `replayMode`,
   `replayBranch`
 
+The manifest is assigned once on the first terminal save and is immutable
+thereafter: re-saves, retries, restart recovery, reproduce exports, and
+replays preserve it, and new lineage is recorded on the new job's manifest
+instead. It records `inputBindingVersion` and each binding's watched
+repository/branch plus immutable commit (empty for an explicitly empty
+side, which is never late-bound); see the ADR.
+
 ### Redaction
 
 Manifests and exports never contain environment variable values or secret
@@ -83,10 +94,11 @@ Client methods: `ReplayJob(id, failedOnly)`.
 
 A replay always creates a **new job** linked to the original via `replayOf`
 (the original job record and its manifest are never mutated). Execution
-uses:
+uses (see the ADR):
 
-- the original job's recorded immutable input bindings (never current branch
-  heads),
+- the original job's recorded immutable per-leaf input bindings — watched
+  repo/branch and commit, never the commit's origin branch and never current
+  branch heads,
 - the recorded pipeline version (the archived immutable version record; if
   it is not archived, the current record is accepted only when its version
   is still the exact recorded version — otherwise replay fails explicitly
@@ -172,3 +184,25 @@ A replay job that was queued/running when the daemon died is settled
 `failed` (`daemon restarted mid-job`) by the normal restart recovery, keeping
 its replay lineage fields; retrying the replay creates a new linked attempt.
 A successfully completed replay is deduplicated on repeat calls.
+
+## Replay versus current-pipeline rerun
+
+Replay is exact reproduction: recorded per-leaf bindings, archived exact
+pipeline version (never a newer current version), pinned recorded image
+digest, linked replay output branch, manual/non-propagating output, and
+replay lineage on a new job. It never silently falls back to current branch
+heads, the current pipeline definition, or the latest image digest.
+
+A manual pipeline run (`POST /api/v1/pipelines/{name}/run`) is a
+**current-pipeline rerun**, not replay: it executes the current pipeline
+record, transform, version, and image resolution against current heads or
+an explicitly requested input revision set (including an existing job's
+frozen input commit set for a job-ID rerun), maps those revisions against
+the current input declaration, and publishes with normal manual-run output
+semantics. It does not use an archived historical transform/digest, does not
+record replay lineage, and does not mutate the source job or manifest. If an
+explicit revision cannot be mapped to the current input leaves (for example
+a retargeted commit whose watched branch differs from its origin branch),
+the rerun fails explicitly instead of substituting a newer head; use replay
+for the exact recorded execution. See
+[`docs/adr/0001-input-binding-late-binding-replay.md`](adr/0001-input-binding-late-binding-replay.md).

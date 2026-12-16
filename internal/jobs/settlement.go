@@ -1,0 +1,244 @@
+package jobs
+
+import (
+	"errors"
+
+	"sandman/client"
+)
+
+// SettlementHooks are the daemon services terminal settlement invokes after
+// the core state transition: provenance resolution for output commits,
+// per-job statistics and egress completion, best-effort dedup persistence,
+// and downstream/statistics notification. Nil hooks are skipped.
+type SettlementHooks struct {
+	Provenance    func(inputs []string) []string
+	WriteStats    func() string
+	Egress        func(commit client.Commit) error
+	SaveDedup     func(stage string)
+	InspectCommit func(commitID string) (client.Commit, error)
+	NotifyCommit  func(commit client.Commit)
+	Logf          func(format string, args ...any)
+}
+
+// Settlement binds one job's terminal record and output to the settlement
+// policy: terminal state is durably recorded before output publication, a
+// killed job stays killed and its output is not a downstream wave, a failed
+// upload closes the output empty, statistics and egress run after the
+// output revision is durable but before downstream notification, and a
+// duplicate settlement is a no-op.
+type Settlement struct {
+	Rec          Record
+	Recorder     *Recorder
+	Outputs      *Completer
+	OutputRepo   string
+	OutputBranch string
+	OutputDir    string
+	EnableStats  bool
+	HasEgress    bool
+	Hooks        SettlementHooks
+}
+
+// NewSettlement constructs a settlement over a job record, its recorder,
+// and the output completer.
+func NewSettlement(rec Record, recorder *Recorder, outputs *Completer, repo, branch, outDir string, hooks SettlementHooks) *Settlement {
+	return &Settlement{
+		Rec:          rec,
+		Recorder:     recorder,
+		Outputs:      outputs,
+		OutputRepo:   repo,
+		OutputBranch: branch,
+		OutputDir:    outDir,
+		Hooks:        hooks,
+	}
+}
+
+func (s *Settlement) logf(format string, args ...any) {
+	if s.Hooks.Logf != nil {
+		s.Hooks.Logf(format, args...)
+	}
+}
+
+func (s *Settlement) provenance() []string {
+	if s.Hooks.Provenance == nil {
+		return nil
+	}
+	return s.Hooks.Provenance(s.Rec.InputCommits())
+}
+
+func (s *Settlement) saveDedupBestEffort(stage string) {
+	if s.Hooks.SaveDedup != nil {
+		s.Hooks.SaveDedup(stage)
+	}
+}
+
+func (s *Settlement) output(open client.Commit, empty, killed bool, after func(client.Commit, error)) Output {
+	return Output{
+		Repo:       s.OutputRepo,
+		Branch:     s.OutputBranch,
+		Provenance: s.provenance(),
+		Open:       open,
+		Dir:        s.OutputDir,
+		Empty:      empty,
+		Killed:     killed,
+		Manual:     s.Rec.Manual(),
+		After:      after,
+	}
+}
+
+func (s *Settlement) publish(open client.Commit, empty, killed bool, after func(client.Commit, error)) {
+	s.Outputs.PublishAndRecord(s.Recorder, s.output(open, empty, killed, after))
+}
+
+// PropagatedFailure settles a job whose upstream stage failed: its terminal
+// failure is recorded first, then an empty output revision is started,
+// linked on the record, and published (suppressed when cancelled or
+// manual). The empty revision keeps the DAG continuous so the failure
+// reaches every downstream stage.
+func (s *Settlement) PropagatedFailure(reason string, killed bool) {
+	if err := s.Recorder.Fail(reason, "propagated terminal failure"); err != nil {
+		// terminal state must be durable before the output commit finishes;
+		// do not publish without it.
+		return
+	}
+	oc, err := s.Outputs.Store.StartCommit(s.OutputRepo, s.OutputBranch, "")
+	if err != nil {
+		return
+	}
+	if err := s.Recorder.SetOutputCommit(oc.ID, "propagated output commit"); err != nil {
+		return
+	}
+	s.publish(oc, true, killed, nil)
+}
+
+// ZeroDatumSuccess settles a job whose frozen inputs contribute no datums:
+// success with no output commit, so an empty wave never propagates through
+// the DAG.
+func (s *Settlement) ZeroDatumSuccess() error {
+	return s.Recorder.Succeed("terminal success")
+}
+
+// FailAndPublishEmpty records a terminal failure and, once durable,
+// publishes the already-open output commit empty (the DAG stays
+// continuous). saveDedupStage, when non-empty, persists the rebuildable
+// dedup table after publication. A persistence failure or duplicate
+// settlement suppresses publication.
+func (s *Settlement) FailAndPublishEmpty(open client.Commit, reason, stage, saveDedupStage string) {
+	if err := s.Recorder.Fail(reason, stage); err == nil {
+		s.publish(open, true, false, nil)
+	}
+	if saveDedupStage != "" {
+		s.saveDedupBestEffort(saveDedupStage)
+	}
+}
+
+// MergeFailure settles a failure to merge the job's output directory: the
+// terminal failure is recorded (publishing the empty revision when durable)
+// and the dedup table is saved best-effort.
+func (s *Settlement) MergeFailure(open client.Commit, reason string) {
+	s.FailAndPublishEmpty(open, reason, "terminal failure", "merge failure")
+}
+
+// ExecutionFailure settles a job after its datums ran: cancellation turns
+// the outcome killed (and leaves the output all-or-nothing empty), any
+// datum failure records failure. A failed job preserves its successful
+// datums' partial output when not killed. After publication, statistics and
+// dedup completion run as on the failure path.
+func (s *Settlement) ExecutionFailure(open client.Commit, killed bool, reason string, mergePartial func() bool) {
+	state, why := StateFailure, reason
+	if killed {
+		state, why = StateKilled, ReasonCancelled
+	}
+	// the terminal state is durable before the output commit finishes, so
+	// the downstream trigger observes the failure
+	if err := s.Recorder.Settle(state, why, "terminal failure"); err != nil {
+		// persistence failure or duplicate settlement: do not publish a
+		// revision whose producing job state is not durable.
+		return
+	}
+	partial := false
+	if !killed && mergePartial != nil {
+		partial = mergePartial()
+	}
+	s.publish(open, !partial, killed, nil)
+	if s.EnableStats {
+		// the failed job's datum records are still published on the stats
+		// branch (output + statistics commits)
+		if s.Hooks.WriteStats != nil {
+			if statsID := s.Hooks.WriteStats(); statsID != "" {
+				s.Rec.SetStatsCommit(statsID)
+			}
+		}
+	}
+	s.saveDedupBestEffort("failed job")
+	if s.Rec.StatsCommit() != "" {
+		// the failed path notifies the statistics revision regardless of
+		// manual/success state
+		s.notifyStatsCommit()
+	}
+}
+
+// SuccessOutput publishes a successful job's output through the terminal
+// publication path. The after-publish work (statistics, egress, terminal
+// success recording, dedup) runs after the revision is durable and before
+// downstream notification. A duplicate settlement does not publish again.
+func (s *Settlement) SuccessOutput(open client.Commit, killed bool) {
+	if IsTerminal(s.Rec.State()) {
+		return
+	}
+	s.publish(open, false, killed, s.CompleteSuccess)
+}
+
+// CompleteSuccess is the success path's post-publication work. It may turn
+// the job into a failure (upload/egress failure), and it records the
+// terminal success only after statistics and egress complete, so a
+// downstream trigger always observes the final job state.
+func (s *Settlement) CompleteSuccess(fin client.Commit, pubErr error) {
+	if pubErr != nil {
+		// finishOutput closed the commit empty; the job fails and the
+		// empty revision is still the terminal output that notifies
+		// downstream.
+		_ = s.Recorder.Fail("upload output: "+pubErr.Error(), "terminal failure")
+		return
+	}
+	if s.EnableStats && s.Hooks.WriteStats != nil {
+		if statsID := s.Hooks.WriteStats(); statsID != "" {
+			s.Rec.SetStatsCommit(statsID)
+		}
+	}
+	if s.HasEgress && s.Hooks.Egress != nil {
+		if err := s.Hooks.Egress(fin); err != nil {
+			if perr := s.Recorder.Fail("egress: "+err.Error(), "egress failure"); perr != nil && !errors.Is(perr, ErrAlreadyTerminal) {
+				// persistJob logged and recorded the pipeline failure;
+				// downstream notification observes the pipeline state.
+				s.logf("job %s: egress terminal persistence: %v", s.Rec.JobID(), perr)
+			}
+			s.saveDedupBestEffort("egress failure")
+			return
+		}
+	}
+	if perr := s.Recorder.Succeed("terminal success"); perr != nil && !errors.Is(perr, ErrAlreadyTerminal) {
+		// persistJob logged and recorded the pipeline failure; the
+		// downstream trigger sees the pipeline is no longer running.
+		s.logf("job %s: terminal success persistence: %v", s.Rec.JobID(), perr)
+	}
+	s.saveDedupBestEffort("success")
+}
+
+// NotifyStats notifies the downstream trigger of the second (statistics)
+// wave after a successful non-manual job. It reads the terminal record so a
+// job that settled failed has no statistics wave.
+func (s *Settlement) NotifyStats() {
+	if s.Rec.State() != StateSuccess || s.Rec.Manual() || s.Rec.StatsCommit() == "" {
+		return
+	}
+	s.notifyStatsCommit()
+}
+
+func (s *Settlement) notifyStatsCommit() {
+	if s.Hooks.InspectCommit == nil || s.Hooks.NotifyCommit == nil {
+		return
+	}
+	if sc, err := s.Hooks.InspectCommit(s.Rec.StatsCommit()); err == nil {
+		s.Hooks.NotifyCommit(sc)
+	}
+}

@@ -551,15 +551,6 @@ func materializeInputDefaults(in *client.Input) {
 func inputSides(in *client.Input) []client.Input { return client.InputSides(in) }
 func inputBranch(s client.Input) string          { return client.InputBranch(s) }
 
-// sideKey is the resolve-loop key for a repo side: its declared name, else
-// its repo (matching the resolve func's key derivation).
-func sideKey(s client.Input) string {
-	if s.Name != "" {
-		return s.Name
-	}
-	return s.Repo
-}
-
 // createPipeline validates and persists a pipeline. Pipeline names are
 // unique: a create whose name matches an existing pipeline is rejected
 // with an 'already exists' error unless the update flag is set — identical
@@ -760,10 +751,7 @@ func (d *daemon) spawnJob(rec *pipelineRec, heads []client.Commit, propagated, i
 			if jr == nil {
 				jr = newJobRec(*rec, heads, id)
 			}
-			jr.State = stateFailure
-			jr.Reason = reasonContextRequirement + ": " + detail
-			jr.Finished = now()
-			if err := d.persistJob(jr, "context preflight failure"); err != nil {
+			if err := d.jobRecorder(jr).Fail(reasonContextRequirement+": "+detail, "context preflight failure"); err != nil {
 				// persistJob logged and recorded the pipeline failure; the
 				// refused job is not dispatched.
 				log.Printf("job %s: context preflight failure persistence: %v", jr.ID, err)

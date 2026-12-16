@@ -39,8 +39,12 @@ Finishing is a compare-and-swap against that recorded parent:
   head between the re-parent and the finish can still provoke a stale-head
   refusal within that bound; it is never silently merged.
 - Retargeting a watched branch onto an existing commit (`CreateBranch`)
-  processes that commit exactly once. A commit finished on a non-watched
-  branch creates no job and flushes immediately.
+  processes that commit exactly once for that watched branch. The watched
+  branch identity rides with the trigger and is never replaced by the
+  commit record's origin branch
+  (`docs/adr/0001-input-binding-late-binding-replay.md`). A retarget to the
+  same head is idempotent; a commit finished on a non-watched branch creates
+  no job and flushes immediately.
 
 Enforced by: `TestConcurrentCommitsDoNotSilentlyLoseChanges`,
 `TestPipelineOutputConcurrentFinishesStayLinear`,
@@ -55,11 +59,24 @@ reported, not resolved, and no retry is attempted on the caller's behalf.
 
 ## 2. Exact input-set semantics
 
-A pipeline's input spec names one or more sides. At job dispatch the daemon
-resolves every side to exactly one branch head and persists that pairing on
-the job (`InputCommits`). The job's input set is the view of those exact
-commits; later branch movement never changes a job's inputs. A side with no
-head yet is recorded empty and contributes no datums.
+A pipeline's input spec names one or more sides. At durable job-request
+creation — before the job is queued for dispatch — the daemon resolves every
+repo-scoped input leaf (including nested cross/join/group/union leaves) to
+its watched repo/branch and exactly one immutable commit ID, or explicitly
+empty when that side has no finished head. The versioned per-leaf bindings
+(`InputBindings`, `inputBindingsVersion` 1) are the authority; the
+deduplicated `InputCommits` list is compatibility and provenance summary.
+The job's input set is the view of those exact bound commits; later branch
+movement never changes a job's inputs, and dispatch, restart, or retry never
+re-reads a branch head. A side with no head yet is recorded empty and
+contributes no datums; that empty binding is final for the job and is not
+an implicit late-binding pending state. A missing, duplicate, mismatched,
+or unloadable binding fails the execution request explicitly instead of
+falling back. A commit's origin branch is not used to reconstruct the
+watched side, so a branch retarget (staging to production) still binds the
+exact commit under the watched branch. Input binding, late-binding, retarget,
+and legacy compatibility rules are fixed by
+`docs/adr/0001-input-binding-late-binding-replay.md` (A5/A7).
 
 The resolved view accumulates along a commit's ancestry: the newest write to
 a path wins, a tombstoned path is absent, and an explicit empty commit
@@ -85,11 +102,11 @@ outcome, and a job with all datums skipped still produces its one output
 commit.
 
 The commit-producing input forms follow the same rule: the job's input set
-is the resolved head(s) at dispatch, whatever produced them. A cron tick
-commits one tick-named file (overwrite mode tombstones the previous tick);
-a size trigger commits the exact accumulated source revision to its
-deterministic accumulation branch once per completed threshold unit; a git
-push commits the pushed revision's tree to the mirror, and a git delta
+is the resolved head(s) frozen at request creation, whatever produced them.
+A cron tick commits one tick-named file (overwrite mode tombstones the
+previous tick); a size trigger commits the exact accumulated source revision
+to its deterministic accumulation branch once per completed threshold unit; a
+git push commits the pushed revision's tree to the mirror, and a git delta
 applies the edit onto the existing tree (a declared base that does not
 match the mapped head produces no commit and fails the bound pipelines,
 with a later matching delta recovering).
@@ -112,9 +129,10 @@ tests.
 Not promised: datum or file enumeration order, the order in which datums
 are executed, or the order in which same-path outputs from different datums
 concatenate; the input set of a job never includes commits that appear
-after dispatch; a job does not re-resolve a newer head on retry or recovery;
-and unchanged-input dedup means a nondeterministic transform is not re-run
-for unchanged input unless `reprocess` is set.
+after request creation; a job does not re-resolve a newer head at dispatch,
+on retry, or on recovery; no implicit late binding fills an empty or missing
+binding; and unchanged-input dedup means a nondeterministic transform is not
+re-run for unchanged input unless `reprocess` is set.
 
 ## 3. Failure propagation
 
@@ -200,6 +218,13 @@ it, preserving the producer's trigger timing. Lock ordering is
 `publicationOpenMu` first, then the per-output-repo lock, then the store
 write mutex; the repo lock is released before post-publication work and
 delivery consumption. No external database is involved.
+
+Delivery records, job records, input bindings, manifests, and replay lineage
+are authoritative identity. Recovery indexes/checkpoints and compacted
+terminal delivery history added under A10 (`sandman-q9y.1.13`) are
+rebuildable derived state: they must not alter those records, lose pending
+work, or become the source for retarget/replay identity. See
+`docs/adr/0001-input-binding-late-binding-replay.md`.
 
 Enforced by: `TestPublicationCrashAfterHeadDeliversOnce`,
 `TestPublicationCrashBeforeHeadLeavesNothing`,
@@ -312,7 +337,10 @@ order:
 
 1. Mark jobs that were running or queued when the previous process died as
    failed with reason `daemon restarted mid-job`, retaining their observed
-   execution evidence. They are never reported successful.
+   execution evidence, frozen input bindings, and replay lineage. They are
+   never reported successful. Recovery never re-resolves their inputs or
+   recomputes an existing manifest
+   (`docs/adr/0001-input-binding-late-binding-replay.md`).
 2. Roll back any half-applied transaction journal, before background work
    restarts.
 3. Respawn spout and service pipelines from their preserved marker/input
@@ -363,6 +391,9 @@ them and callers must not rely on them:
   same-path output concatenation.
 - Re-processing unchanged input under a nondeterministic transform without
   `reprocess`.
+- Implicit late binding of queued jobs to branch heads that appear after
+  request creation, or fallback reconstruction from current heads when a
+  recorded input binding is missing or unloadable.
 - Automatic recovery of pipelines that crashed, jobs that were in flight,
   or state corrupted or deleted by an operator.
 - MVCC isolation or distributed transactions beyond staged pipeline
