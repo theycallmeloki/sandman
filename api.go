@@ -750,6 +750,7 @@ func (d *daemon) metricsH(w http.ResponseWriter, r *http.Request) error {
 	for _, st := range []string{stateRunning, stateFailure, stateCrashed, "stopped"} {
 		fmt.Fprintf(w, "sandman_pipelines{state=%q} %d\n", st, pipes[st])
 	}
+	d.emitOperationalMetrics(w)
 	return nil
 }
 

@@ -125,6 +125,14 @@ export default {
     staleHosts() {
       return this.hosts.filter(hostStale);
     },
+    problemAlerts() {
+      const a = (this.health && this.health.alerts) || [];
+      return a.filter((x) => x.status === "warning" || x.status === "critical");
+    },
+    unknownAlerts() {
+      const a = (this.health && this.health.alerts) || [];
+      return a.filter((x) => x.status === "unknown");
+    },
     oldestUndeliveredHint() {
       const r = this.health && this.health.oldestUndeliveredRevision;
       if (!r) return "oldest: none";
@@ -145,7 +153,7 @@ export default {
     },
     allClear() {
       return !this.err && !this.healthErr && !!this.health &&
-             this.health.status === "healthy" &&
+             this.health.status === "healthy" && !this.problemAlerts.length &&
              !this.problemPipelines.length && !this.problemJobs.length &&
              !this.failedDatumGroups.length && !this.staleHosts.length;
     },
@@ -175,6 +183,20 @@ export default {
       <p v-if="health.oldestOpenCommit" class="muted" style="margin:4px 0 0">
         oldest stale open commit: {{ health.oldestOpenCommit.repo }}@{{ health.oldestOpenCommit.branch }}:{{ health.oldestOpenCommit.commitId }} ({{ ageLabel(health.oldestOpenCommit.ageSeconds) }} ago)
       </p>
+    </EvaSection>
+    <EvaSection v-if="problemAlerts.length || unknownAlerts.length" title="Alerts">
+      <div style="display:grid;gap:10px">
+        <EvaCard v-for="a in problemAlerts" :key="a.code" tone="alert" dense>
+          <div><b>{{ a.title }}</b> <span class="muted">{{ a.code }} · {{ a.severity }}</span></div>
+          <p class="reason" style="margin:6px 0 0">{{ a.reason }}</p>
+          <p class="muted" style="margin:4px 0 0">owner: {{ a.owner }} · runbook: {{ a.runbook }}</p>
+        </EvaCard>
+        <EvaCard v-for="a in unknownAlerts" :key="a.code" dense>
+          <div><b>{{ a.title }}</b> <span class="muted">{{ a.code }} · unknown</span></div>
+          <p class="reason" style="margin:6px 0 0">{{ a.reason }}</p>
+          <p class="muted" style="margin:4px 0 0">owner: {{ a.owner }} · runbook: {{ a.runbook }}</p>
+        </EvaCard>
+      </div>
     </EvaSection>
     <EvaAlert v-if="allClear" tone="success" title="All clear">
       <div class="pulse">

@@ -172,6 +172,8 @@ func (d *daemon) healthReport(now time.Time) (client.HealthReport, error) {
 		Daemon:                    client.DaemonHealth{Name: d.name, Version: Version},
 		InterruptedTransactionIDs: []string{},
 		Pipelines:                 client.PipelinesHealth{Failing: []string{}},
+		Queue:                     client.QueueHealth{Known: true},
+		Alerts:                    []client.HealthAlert{},
 		Issues:                    []client.HealthIssue{},
 	}
 	if err := d.collectPendingDeliveryHealth(now, &rep); err != nil {
@@ -210,6 +212,7 @@ func (d *daemon) healthReport(now time.Time) (client.HealthReport, error) {
 		}
 	}
 	rep.Storage = d.storageHealth()
+	d.collectQueueHealth(now, &rep)
 	classifyHealth(&rep, now)
 	return rep, nil
 }
@@ -646,22 +649,44 @@ func (d *daemon) storageHealth() client.StorageHealth {
 	if total <= 0 {
 		return client.StorageHealth{Known: false}
 	}
-	used := float64(total-free) / float64(total) * 100
-	if used < 0 {
-		used = 0
-	}
-	if used > 100 {
-		used = 100
-	}
-	return client.StorageHealth{
+	used := clampPercent(float64(total-free) / float64(total) * 100)
+	out := client.StorageHealth{
 		Known:       true,
 		TotalBytes:  total,
 		FreeBytes:   free,
 		UsedPercent: used,
 	}
+	// Inode accounting (files vs free files). A filesystem with no inode
+	// table (or an error) reports InodesKnown=false, never a fabricated zero.
+	if st.Files > 0 {
+		totalInodes := int64(st.Files)
+		freeInodes := int64(st.Ffree)
+		if freeInodes < 0 {
+			freeInodes = 0
+		}
+		if freeInodes > totalInodes {
+			freeInodes = totalInodes
+		}
+		out.InodesKnown = true
+		out.TotalInodes = totalInodes
+		out.FreeInodes = freeInodes
+		out.UsedInodePercent = clampPercent(float64(totalInodes-freeInodes) / float64(totalInodes) * 100)
+	}
+	return out
+}
+
+func clampPercent(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 100 {
+		return 100
+	}
+	return v
 }
 
 func classifyHealth(rep *client.HealthReport, now time.Time) {
+	classifyAlerts(rep, now, true)
 	issues := []client.HealthIssue{}
 	critical, warning := false, false
 	add := func(sev, code, msg string) {
@@ -688,31 +713,65 @@ func classifyHealth(rep *client.HealthReport, now time.Time) {
 		add("critical", "stale_open_commits",
 			fmt.Sprintf("%d open commit(s) older than %s", rep.StaleOpenCommits, staleOpenCommitAge))
 	}
-	if rep.UnavailableWorkers > 0 {
+	if status := workerLeaseStatus(rep); status == client.AlertStatusCritical {
 		add("critical", "unavailable_workers",
 			fmt.Sprintf("%d registered worker(s) missed their heartbeat", rep.UnavailableWorkers))
+	} else if status == client.AlertStatusWarning {
+		add("warning", "unavailable_workers",
+			fmt.Sprintf("%d registered worker(s) missed their heartbeat", rep.UnavailableWorkers))
+	}
+	if status := failedChainStatus(rep); status == client.AlertStatusCritical {
+		add("critical", "failed_chain",
+			fmt.Sprintf("%d failed/crashed pipeline(s): %s",
+				rep.Pipelines.Failed+rep.Pipelines.Crashed, alertNameList(rep.Pipelines.Failing)))
+	} else if status == client.AlertStatusWarning {
+		add("warning", "failed_chain",
+			fmt.Sprintf("%d failed/crashed pipeline(s): %s",
+				rep.Pipelines.Failed+rep.Pipelines.Crashed, alertNameList(rep.Pipelines.Failing)))
+	}
+	if status := queueAlertStatus(rep.Queue); status == client.AlertStatusCritical || status == client.AlertStatusWarning {
+		sev := "warning"
+		if status == client.AlertStatusCritical {
+			sev = "critical"
+		}
+		age := int64(0)
+		if rep.Queue.OldestAgeSeconds != nil {
+			age = *rep.Queue.OldestAgeSeconds
+		}
+		add(sev, "queue_age",
+			fmt.Sprintf("%d queued job(s); oldest waiting %s", rep.Queue.Queued, formattedDuration(age)))
 	}
 	if rep.FailedMetadataWrites > 0 {
 		add("critical", "metadata_write_failures",
 			fmt.Sprintf("%d failed metadata write(s)", rep.FailedMetadataWrites))
 	}
-	if rep.LastSuccessfulBackupAgeSeconds != nil && *rep.LastSuccessfulBackupAgeSeconds > int64(backupStaleAge/time.Second) {
-		add("warning", "stale_backup",
+	if status := backupAlertStatus(rep); status == client.AlertStatusCritical || status == client.AlertStatusWarning {
+		sev := "warning"
+		if status == client.AlertStatusCritical {
+			sev = "critical"
+		}
+		add(sev, "stale_backup",
 			fmt.Sprintf("last successful backup is %s old", time.Duration(*rep.LastSuccessfulBackupAgeSeconds)*time.Second))
 	}
 	if rep.ReclaimableStorage.Known && rep.ReclaimableStorage.Bytes > reclaimableWarningBytes {
 		add("warning", "reclaimable_storage",
 			fmt.Sprintf("%d reclaimable object bytes across %d object(s)", rep.ReclaimableStorage.Bytes, rep.ReclaimableStorage.Objects))
 	}
-	if rep.Storage.Known {
-		switch {
-		case rep.Storage.UsedPercent >= storageCriticalPercent:
-			add("critical", "storage_pressure",
-				fmt.Sprintf("state filesystem is %.1f%% used", rep.Storage.UsedPercent))
-		case rep.Storage.UsedPercent >= storageWarningPercent:
-			add("warning", "storage_pressure",
-				fmt.Sprintf("state filesystem is %.1f%% used", rep.Storage.UsedPercent))
+	if status := storagePressureStatus(rep); status == client.AlertStatusCritical || status == client.AlertStatusWarning {
+		sev := "warning"
+		if status == client.AlertStatusCritical {
+			sev = "critical"
 		}
+		add(sev, "storage_pressure",
+			fmt.Sprintf("state filesystem is %.1f%% used", rep.Storage.UsedPercent))
+	}
+	if status := inodePressureStatus(rep); status == client.AlertStatusCritical || status == client.AlertStatusWarning {
+		sev := "warning"
+		if status == client.AlertStatusCritical {
+			sev = "critical"
+		}
+		add(sev, "inode_pressure",
+			fmt.Sprintf("state filesystem inodes are %.1f%% used", rep.Storage.UsedInodePercent))
 	}
 	rep.Issues = issues
 	switch {

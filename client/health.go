@@ -16,12 +16,43 @@ const (
 	HealthStatusCritical = "critical"
 )
 
+// Alert status values. Unknown is distinct from healthy: an indicator that
+// could not be observed never reads as clear.
+const (
+	AlertStatusHealthy  = "healthy"
+	AlertStatusWarning  = "warning"
+	AlertStatusCritical = "critical"
+	AlertStatusUnknown  = "unknown"
+)
+
+// Alert severity values (what the current alert condition asks of an owner).
+const (
+	AlertSeverityInfo     = "info"
+	AlertSeverityWarning  = "warning"
+	AlertSeverityCritical = "critical"
+)
+
 // HealthIssue is one actionable condition discovered while building a
 // health report. Codes are stable identifiers for automation.
 type HealthIssue struct {
 	Severity string `json:"severity"` // warning | critical
 	Code     string `json:"code"`
 	Message  string `json:"message"`
+}
+
+// HealthAlert is one named operational alert with its current state and
+// the action metadata an operator or automation needs: severity, reason,
+// owning team/role, and the runbook section that maps it to a procedure.
+// Reason strings contain counts, names, and timestamps only — never secret
+// material or host-private paths.
+type HealthAlert struct {
+	Code     string `json:"code"`
+	Title    string `json:"title"`
+	Status   string `json:"status"`   // healthy | warning | critical | unknown
+	Severity string `json:"severity"` // info | warning | critical
+	Reason   string `json:"reason"`
+	Owner    string `json:"owner"`
+	Runbook  string `json:"runbook"`
 }
 
 // DaemonHealth identifies the control plane that produced the report.
@@ -81,12 +112,28 @@ type ReclaimableStorage struct {
 }
 
 // StorageHealth reports filesystem capacity for the state filesystem. Known
-// is false when capacity could not be read.
+// is false when capacity could not be read; InodesKnown is false when the
+// filesystem exposes no inode accounting or cannot be read. Unknown is not
+// zero for either dimension.
 type StorageHealth struct {
-	Known       bool    `json:"known"`
-	TotalBytes  int64   `json:"totalBytes"`
-	FreeBytes   int64   `json:"freeBytes"`
-	UsedPercent float64 `json:"usedPercent"`
+	Known            bool    `json:"known"`
+	TotalBytes       int64   `json:"totalBytes"`
+	FreeBytes        int64   `json:"freeBytes"`
+	UsedPercent      float64 `json:"usedPercent"`
+	InodesKnown      bool    `json:"inodesKnown"`
+	TotalInodes      int64   `json:"totalInodes"`
+	FreeInodes       int64   `json:"freeInodes"`
+	UsedInodePercent float64 `json:"usedInodePercent"`
+}
+
+// QueueHealth reports the live job queue. Queued jobs exist only in the
+// daemon's active registry, so this indicator is derived from that bounded
+// in-memory set rather than a scan of historical job records. Known is
+// false when the queue could not be observed.
+type QueueHealth struct {
+	Known            bool   `json:"known"`
+	Queued           int    `json:"queued"`
+	OldestAgeSeconds *int64 `json:"oldestAgeSeconds"`
 }
 
 // HealthReport is the complete operational health snapshot.
@@ -120,6 +167,8 @@ type HealthReport struct {
 
 	ReclaimableStorage ReclaimableStorage `json:"reclaimableStorage"`
 	Storage            StorageHealth      `json:"storage"`
+	Queue              QueueHealth        `json:"queue"`
+	Alerts             []HealthAlert      `json:"alerts"`
 	Issues             []HealthIssue      `json:"issues"`
 }
 
