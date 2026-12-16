@@ -38,6 +38,7 @@ type StorageReport struct {
 	ReclaimableBytes   int64                    `json:"reclaimableBytes"`
 	ReclaimableObjects int                      `json:"reclaimableObjects"`
 	Capacity           StorageCapacity          `json:"capacity"`
+	Attribution        StorageAttribution       `json:"attribution"`
 }
 
 type RetentionPolicies struct {
@@ -92,5 +93,110 @@ func (c *Client) RetentionPlan() (RetentionPlan, error) {
 func (c *Client) ApplyRetention(confirm bool) (RetentionApplyResult, error) {
 	var out RetentionApplyResult
 	err := c.do("POST", "/api/v1/retention/apply", map[string]any{"confirm": confirm}, &out)
+	return out, err
+}
+
+// StorageAttribution breaks storage bytes down by repository and by pipeline.
+// Each breakdown is additive: entries plus unattributed reconcile exactly to
+// the corresponding StorageReport totals. Blob bytes are assigned to one
+// deterministic owner (the lexicographically first referencing repository or
+// pipeline); unreferenced blobs land in unattributed. DedupSavingsBytes are
+// signed contributions to the report's deduplication savings: unreferenced
+// object bytes can make the unattributed contribution negative.
+type StorageAttributionTotals struct {
+	Commits              int   `json:"commits"`
+	LogicalBytes         int64 `json:"logicalBytes"`
+	UniqueBlobBytes      int64 `json:"uniqueBlobBytes"`
+	DedupSavingsBytes    int64 `json:"dedupSavingsBytes"`
+	Blobs                int   `json:"blobs"`
+	MetadataBytes        int64 `json:"metadataBytes"`
+	JobScratchBytes      int64 `json:"jobScratchBytes"`
+	LogsBytes            int64 `json:"logsBytes"`
+	PendingDeliveries    int   `json:"pendingDeliveries"`
+	PendingDeliveryBytes int64 `json:"pendingDeliveryBytes"`
+}
+
+type StorageAttributionEntry struct {
+	Name                 string   `json:"name"`
+	Pipeline             string   `json:"pipeline,omitempty"`
+	Repositories         []string `json:"repositories,omitempty"`
+	Commits              int      `json:"commits"`
+	LogicalBytes         int64    `json:"logicalBytes"`
+	UniqueBlobBytes      int64    `json:"uniqueBlobBytes"`
+	DedupSavingsBytes    int64    `json:"dedupSavingsBytes"`
+	Blobs                int      `json:"blobs"`
+	MetadataBytes        int64    `json:"metadataBytes"`
+	JobScratchBytes      int64    `json:"jobScratchBytes"`
+	LogsBytes            int64    `json:"logsBytes"`
+	PendingDeliveries    int      `json:"pendingDeliveries"`
+	PendingDeliveryBytes int64    `json:"pendingDeliveryBytes"`
+}
+
+type StorageAttributionBreakdown struct {
+	Entries      []StorageAttributionEntry `json:"entries"`
+	Unattributed StorageAttributionTotals  `json:"unattributed"`
+	Totals       StorageAttributionTotals  `json:"totals"`
+}
+
+type StorageAttribution struct {
+	ByRepository StorageAttributionBreakdown `json:"byRepository"`
+	ByPipeline   StorageAttributionBreakdown `json:"byPipeline"`
+}
+
+// GCPlan is the read-only reclaim plan produced by sandman gc --dry-run.
+// Nothing is deleted when a plan is generated. Candidates are sorted
+// deterministically; reasons are stable machine strings.
+type GCBlobCandidate struct {
+	SHA    string `json:"sha"`
+	Bytes  int64  `json:"bytes"`
+	Reason string `json:"reason"`
+}
+
+type GCScratchCandidate struct {
+	JobID    string `json:"jobId"`
+	Pipeline string `json:"pipeline,omitempty"`
+	Category string `json:"category"`
+	Bytes    int64  `json:"bytes"`
+	Reason   string `json:"reason"`
+}
+
+// GCReachSource summarizes one reachability root set. ProtectedObjects and
+// ProtectedBytes count distinct present object-store files reachable from
+// that source; a blob reachable from several sources is counted by each.
+type GCReachSource struct {
+	Roots            int   `json:"roots"`
+	ProtectedObjects int   `json:"protectedObjects"`
+	ProtectedBytes   int64 `json:"protectedBytes"`
+}
+
+type GCReachability struct {
+	BranchHeads       GCReachSource `json:"branchHeads"`
+	OpenCommits       GCReachSource `json:"openCommits"`
+	RecoveryJournals  GCReachSource `json:"recoveryJournals"`
+	PendingDeliveries GCReachSource `json:"pendingDeliveries"`
+	CommitRecords     GCReachSource `json:"commitRecords"`
+	Tags              GCReachSource `json:"tags"`
+}
+
+type GCPlan struct {
+	GeneratedAt             string               `json:"generatedAt"`
+	DryRun                  bool                 `json:"dryRun"`
+	ReclaimableKnown        bool                 `json:"reclaimableKnown"`
+	EstimatedReclaimBytes   int64                `json:"estimatedReclaimBytes"`
+	EstimatedReclaimObjects int                  `json:"estimatedReclaimObjects"`
+	EstimatedBlobBytes      int64                `json:"estimatedBlobBytes"`
+	EstimatedBlobObjects    int                  `json:"estimatedBlobObjects"`
+	EstimatedScratchBytes   int64                `json:"estimatedScratchBytes"`
+	EstimatedScratchObjects int                  `json:"estimatedScratchObjects"`
+	BlobCandidates          []GCBlobCandidate    `json:"blobCandidates"`
+	ScratchCandidates       []GCScratchCandidate `json:"scratchCandidates"`
+	Reachability            GCReachability       `json:"reachability"`
+	ActiveJobs              int                  `json:"activeJobs"`
+	Notes                   []string             `json:"notes,omitempty"`
+}
+
+func (c *Client) GCPlan() (GCPlan, error) {
+	var out GCPlan
+	err := c.do("GET", "/api/v1/gc/plan", nil, &out)
 	return out, err
 }

@@ -276,3 +276,63 @@ unchanged; apply does not introduce a new mutation path:
 The `--json` apply result is a stable object with `project`, `noChanges`,
 `createdRepos`, `createdPipelines`, `updatedPipelines`, `transactionId`
 (omitted for no-op or repository-only changes), and optional `file`.
+
+## Project status (`sandman status`)
+
+`sandman status <project>` shows a project-scoped deployment and health view:
+
+```sh
+sandman status sandman.yaml
+sandman status sandman.yaml --json
+```
+
+`<project>` is the path to the project definition file, the same contract
+`validate`, `plan`, and `apply` use; the project name is read from the
+file's required `name` field (it is not a control-plane lookup by name). A
+missing or unreadable local file, or an invalid definition, fails before any
+control-plane request. Status is strictly read-only: it issues GET/bounded
+query calls and never mutates server state.
+
+The top-level `status` distinguishes four states:
+
+- `failed` — a declared deployed pipeline is in the `failure` or `crashed`
+  state, bounded failed-job queries found failed jobs for a declared
+  pipeline, or an interrupted transaction touches a declared pipeline
+  (takes precedence over drift);
+- `not-deployed` — no declared repository or pipeline exists live yet
+  (fresh project; drift still reports what apply would create);
+- `drifted` — at least one declared repository or pipeline exists live, and
+  the local definition differs from live state (a new repository, a
+  pipeline create/update, or a missing declared secret), with no failures;
+- `in-sync` — every declared repository/pipeline is deployed with no
+  planned changes, missing secrets, or detected failures.
+
+Status reports:
+
+- `repos`: each declared repository and whether it is `deployed`;
+- `pipelines`: each declared pipeline's deployed version, desired next
+  version, `change` (`create`, `update`, or `noop`), `changedFields`, and
+  live health from the bounded explain-pipeline view (state, reason,
+  readiness, stopped flag, last success, queued/running/failed counts,
+  waiting reasons, and an `hint` to `sandman explain pipeline <name>` when
+  action is needed);
+- `drift`: `changed`, `newRepos`, `changedPipelines`, and `missingSecrets`;
+- `jobs`: queued/running/failed counts for declared deployed pipelines,
+  a bounded list of queued jobs with blockers, and bounded recent failures
+  enriched by explain-job (outcome, reason, blockers, failed datums, and an
+  `hint` to `sandman explain job <id>`). Job reads use bounded indexed
+  `/api/v1/jobs/query` calls and bounded explain calls, never a full history
+  scan; `truncated` marks omitted entries;
+- `transactions`: `open` transactions touching declared pipelines with
+  their project-scoped staged `create`/`update` operations and `state`
+  (`open` or `interrupted`), plus daemon `interrupted` transaction ids from
+  health. Completed transactions are removed by the control plane and are
+  not retained as an apply-result record; the deployed pipeline versions in
+  `pipelines` are the authoritative result of the last successful apply.
+
+The `--json` report is stable and always carries arrays for `repos`,
+`pipelines`, `drift.newRepos`, `drift.changedPipelines`,
+`drift.missingSecrets`, `jobs.queuedJobs`, `jobs.recentFailures`,
+`transactions.open`, and `transactions.interrupted`. Human output is
+rendered from the same report object, naming the same status, versions,
+drift, health, failure hints, and transaction state.

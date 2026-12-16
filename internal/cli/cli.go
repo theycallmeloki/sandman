@@ -383,6 +383,7 @@ func dataPlaneCommands() []*cobra.Command {
 		newApplyCmd(),
 		newStorageCmd(),
 		newRetentionCmd(),
+		newGCCmd(),
 		newArtifactsCmd(),
 		newFetchCmd(),
 		newWatchCmd(),
@@ -396,6 +397,7 @@ func dataPlaneCommands() []*cobra.Command {
 		newTransactionCmd(),
 		newBackupCmd(),
 		newResetCmd(),
+		newBackfillCmd(),
 	}
 }
 
@@ -1018,6 +1020,7 @@ func newJobCmd() *cobra.Command {
 		},
 	)
 	registerJobReproCommands(cmd)
+	registerJobCompareCommands(cmd)
 	return cmd
 }
 
@@ -1071,15 +1074,23 @@ func psCmd() *cobra.Command {
 	return cmd
 }
 
+var statusJSON bool
+
 // statusCmd is the one-glance view: daemon version, registered hosts,
 // pipelines by state, jobs by state — the first thing to type when
-// something feels off.
+// something feels off. With a project definition file argument it shows the
+// read-only project status view instead.
 func statusCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "status",
-		Short: "one-glance view: daemon, hosts, pipelines, jobs",
-		Args:  cobra.NoArgs,
-		Run: func(_ *cobra.Command, _ []string) {
+		Use:           "status [project]",
+		Short:         "one-glance view: daemon, hosts, pipelines, jobs; or project status",
+		Args:          cobra.MaximumNArgs(1),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 1 {
+				return runProjectStatus(cmd, args[0], statusJSON)
+			}
 			c := cliClient()
 			ver, err := c.Version()
 			if err != nil {
@@ -1111,8 +1122,10 @@ func statusCmd() *cobra.Command {
 				dieErr("status", err, "")
 			}
 			fmt.Printf("jobs      %d (%s)\n", len(js), countStates(js, func(j client.Job) string { return j.State }))
+			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&statusJSON, "json", false, "emit the stable JSON project status report")
 	return cmd
 }
 

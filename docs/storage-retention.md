@@ -72,3 +72,85 @@ failure reports errors and `applied=false`; rerunning is safe. Review
 - Logs: `SANDMAN_LOG_RETENTION` (default `168h`; see `docs/log-retention.md`).
 - Deliveries: `SANDMAN_DELIVERY_RETENTION` (default `168h`; `0` disables;
   startup + hourly sweep).
+
+## Attribution (`attribution`)
+
+The storage report also carries `attribution`, a read-only ownership
+breakdown split into two additive dimensions:
+
+- `byRepository`: one entry per repository directory (including the internal
+  `spec` repository), with the owning pipeline in `pipeline` when the
+  repository is a pipeline output repository.
+- `byPipeline`: one entry per pipeline known from pipeline records, the job
+  index, or commit provenance/output metadata, with `repositories` naming the
+  repositories whose commits were attributed to it.
+
+Each dimension has the same shape:
+
+| JSON field | Meaning |
+|---|---|
+| `entries[]` | Sorted by `name`; fields `commits`, `logicalBytes`, `uniqueBlobBytes`, `dedupSavingsBytes`, `blobs`, `metadataBytes`, `jobScratchBytes`, `logsBytes`, `pendingDeliveries`, `pendingDeliveryBytes`. |
+| `unattributed` | The same fields for bytes with no owner in that dimension (for example unreferenced object bytes, unknown jobs, or shared/other metadata). |
+| `totals` | Copy of the corresponding report totals. `entries + unattributed == totals` always holds. |
+
+Attribution rules:
+
+- Logical bytes come from commit records and are attributed to the repository
+  that owns the commit; pipeline attribution uses the pipeline output repo
+  (repository name equals pipeline name), a pipeline's `specCommit`, a commit's
+  `provenance` containing a pipeline spec commit, or the bounded job index's
+  output-commit mapping.
+- Each content-store object is assigned to exactly one deterministic owner:
+  the lexicographically first referencing repository (or pipeline). Objects
+  referenced by no commit are `unattributed`. Object files whose names are
+  temporary/dot files are counted in bytes as in the report, and only real
+  blob objects are counted in `blobs`.
+- Job scratch, job logs, and job metadata are attributed to the job's pipeline
+  from the durable job index (read-only; a missing index leaves them
+  unattributed and never triggers a rebuild or a full job-history scan).
+- Pipeline configuration files and pipeline metadata belong to the pipeline;
+  repository metadata belongs to the repository (and to its pipeline when the
+  repository is that pipeline's output repository). Pending commit deliveries
+  are attributed to their repository and, when the record has exactly one
+  subscriber, to that pipeline; pending trigger deliveries are attributed to
+  their repository and pipeline.
+- `dedupSavingsBytes` on an entry is `logicalBytes - uniqueBlobBytes` and may
+  be negative only in `unattributed` (unreferenced object bytes offset the
+  report's global deduplication savings). The unattributed contribution is
+  computed so the dimension reconciles exactly to
+  `repositories.dedupSavingsBytes`.
+
+No host paths, file contents, or secrets are included in attribution JSON.
+
+## `sandman gc --dry-run`
+
+`sandman gc --dry-run [--json]` (API `GET /api/v1/gc/plan`, client
+`GCPlan()`) emits a read-only reclaim plan. It never deletes files, rewrites
+indexes, compacts records, or rebuilds derived indexes. Running real
+collection remains separately gated: `sandman gc --yes` calls the existing
+`POST /api/v1/gc` endpoint, and active jobs still block blob collection.
+
+JSON fields:
+
+| JSON field | Meaning |
+|---|---|
+| `generatedAt` | UTC snapshot timestamp. |
+| `dryRun` | Always `true`; the plan is side-effect-free. |
+| `reclaimableKnown` | False when the object store cannot be read; candidates are then incomplete. |
+| `blobCandidates[]` | Sorted object-store candidates: `sha`, `bytes`, `reason` (`unreferenced`). |
+| `scratchCandidates[]` | Sorted terminal-job scratch trees eligible under the configured job/view retention: `jobId`, `pipeline`, `category` (`in`, `out`, `view`, `datum`, `tmp`), `bytes`, `reason` (`expired_terminal_job_scratch`). Active/live jobs and recent scratch are never candidates. |
+| `estimatedReclaimBytes` / `estimatedReclaimObjects` | Total estimated bytes and candidate count (blobs + scratch trees). |
+| `estimatedBlobBytes` / `estimatedBlobObjects` | Blob candidate subtotal. |
+| `estimatedScratchBytes` / `estimatedScratchObjects` | Scratch candidate subtotal. |
+| `reachability` | Protection sources, each with `roots`, `protectedObjects`, and `protectedBytes`: `branchHeads`, `openCommits`, `recoveryJournals`, `pendingDeliveries`, `commitRecords`, `tags`. A blob reachable from multiple sources is counted in each source but is never a candidate. |
+| `activeJobs` | Running jobs; when non-zero blob collection is deferred on apply. |
+| `notes[]` | Safety/availability notes (for example unreadable object store or unavailable job index). |
+
+Blob reachability is the union of blobs referenced by branch heads (walking
+parent ancestry), open commits, recovery journals (operation journals and
+transaction finish journals), pending deliveries (unresolved commit deliveries
+and pending trigger publications), all commit records (matching real GC's
+existing safety), and tags. Only object-store files in none of those sets are
+listed as candidates. Scratch candidates use the same retention cutoffs as
+`sandman retention plan`, read from the bounded job index without rebuilding
+it. Human output prints the same plan; `--json` is the stable machine format.
