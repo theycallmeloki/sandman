@@ -135,7 +135,7 @@ func (c *Completer) Publish(out Output) (client.Commit, error) {
 func (c *Completer) PublishAndRecord(rec *Recorder, out Output) client.Commit {
 	fin, err := c.Publish(out)
 	if err != nil {
-		if perr := rec.PublishFailure(err, "terminal publish failure"); perr != nil {
+		if perr := rec.PublishFailure(err, "terminal publish failure"); perr != nil && !errors.Is(perr, ErrAlreadyTerminal) {
 			if c.Logf != nil {
 				c.Logf("job %s: terminal publish failure persistence: %v", rec.Rec.JobID(), perr)
 			}

@@ -453,4 +453,15 @@ func TestPublishFailurePolicy(t *testing.T) {
 	if recK.State() != StateKilled || !strings.Contains(recK.Reason(), "publish: late error") {
 		t.Fatalf("killed publish failure record = %+v", recK)
 	}
+	// A terminal success is immutable: a late publish failure must not
+	// downgrade it or rewrite its reason/finished timestamp.
+	recS := &memRecord{id: "j-pub-s", pipeline: "p", state: StateSuccess, reason: "terminal success", finished: "t0"}
+	plogS := &persistLog{}
+	rs := &Recorder{Rec: recS, Now: func() string { return "t1" }, Persist: plogS.persist}
+	if err := rs.PublishFailure(errors.New("late error"), "terminal publish failure"); !errors.Is(err, ErrAlreadyTerminal) {
+		t.Fatalf("terminal success PublishFailure err = %v, want ErrAlreadyTerminal", err)
+	}
+	if recS.State() != StateSuccess || recS.Reason() != "terminal success" || recS.Finished() != "t0" || len(plogS.stages) != 0 {
+		t.Fatalf("terminal success was mutated by publish failure: %+v stages=%v", recS, plogS.stages)
+	}
 }

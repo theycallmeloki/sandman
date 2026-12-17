@@ -140,6 +140,11 @@ func (r *Recorder) PublishFailure(err error, stage string) error {
 	if err == nil {
 		return nil
 	}
+	// Terminal success/skip must never be downgraded by a late or duplicate
+	// publication failure; the settled result is immutable.
+	if r.Rec.State() == StateSuccess || r.Rec.State() == StateSkipped {
+		return ErrAlreadyTerminal
+	}
 	msg := err.Error()
 	if r.Rec.State() != StateKilled {
 		r.Rec.SetState(StateFailure)
