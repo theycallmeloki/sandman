@@ -5,10 +5,10 @@ package main
 // Input digests are the content hashes of the files a job's datum will
 // read. They serve two advisory purposes:
 //
-//   - placement: when a job must be placed on a registered worker, an
-//     eligible worker that already advertises more of the job's input
-//     digests is preferred, without relaxing label, GPU, liveness, or
-//     capacity constraints;
+//   - placement: when a job must be placed on a registered worker,
+//     placement_score.go scores eligible workers by cached input bytes and
+//     transfer estimate among the other policy factors, without relaxing
+//     label, GPU, liveness, or capacity constraints;
 //   - transfer: when shipping a datum attempt to a worker that advertised
 //     holding a file's digest, the control plane sends a digest reference
 //     instead of the file bytes. The worker verifies the digest before
@@ -21,10 +21,8 @@ package main
 import (
 	"errors"
 	"fmt"
-	"sort"
 
 	"sandman/internal/cache"
-	"sandman/internal/execution"
 )
 
 // execCacheMissError reports that a worker could not satisfy one or more
@@ -71,34 +69,6 @@ func cacheShipFile(path string, data []byte, host *execHost, useCache bool) ship
 		sf.Data = data
 	}
 	return sf
-}
-
-// inputAffinityDigests returns the distinct content digests of a job's
-// resolved input views, used only as scheduler affinity hints. Resolution
-// failures yield no hints (placement and input preparation still report
-// the real error through their own paths); a cache hint must never block
-// or alter placement correctness.
-func (d *daemon) inputAffinityDigests(pl pipelineRec, rec *jobRec) []string {
-	mat, err := execution.Materialize(pl.Pipeline.Input, jobExecutionRequest(rec), d.store, d.store)
-	if err != nil {
-		return nil
-	}
-	set := map[string]struct{}{}
-	for _, view := range mat.Views {
-		for _, e := range view {
-			h, err := e.Hash(d.store)
-			if err != nil || h == "" {
-				continue
-			}
-			set[h] = struct{}{}
-		}
-	}
-	out := make([]string, 0, len(set))
-	for dg := range set {
-		out = append(out, dg)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // isCacheMissError reports whether err is a worker cache miss and returns

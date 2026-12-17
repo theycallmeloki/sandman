@@ -87,6 +87,12 @@ func TestAuditRecordsMutations(t *testing.T) {
 		t.Fatalf("version: status %d", rec.Code)
 	}
 
+	// promotion plan is a read-only POST preview and must not be audited
+	rec = httptest.NewRecorder()
+	preq := httptest.NewRequest("POST", "/api/v1/promotions/plan", strings.NewReader(`{"source":{"repo":"r","ref":"master"},"destination":{"repo":"r","ref":"master"}}`))
+	preq.Header.Set("Authorization", "Basic YWxpY2U6aHVudGVyMg==")
+	h.ServeHTTP(rec, preq)
+
 	path := d.auditLogPath()
 	recs := readAuditRecords(t, path)
 	if len(recs) != 2 {

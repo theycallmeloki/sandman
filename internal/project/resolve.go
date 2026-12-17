@@ -1,6 +1,7 @@
 package project
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"sandman/client"
@@ -143,6 +144,13 @@ func (p *Project) ClientPipelines() ([]client.Pipeline, error) {
 				Path:    pl.Requires.Path,
 				Subject: pl.Requires.Subject,
 			}
+		}
+		if pl.Quality != nil {
+			raw, err := json.Marshal(pl.Quality)
+			if err != nil {
+				return nil, fmt.Errorf("pipeline %q quality: %w", pl.Name, err)
+			}
+			cp.Quality = raw
 		}
 		out = append(out, cp)
 	}

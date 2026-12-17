@@ -1,0 +1,73 @@
+apiVersion: sandman/v1
+kind: Project
+name: {{PROJECT}}
+description: Deterministic Python ETL starter pipeline using only the standard library.
+
+repos:
+  - name: raw
+    description: Sample CSV inputs for the transform pipeline.
+
+images:
+  - name: runtime
+    image: python:3.12-slim
+
+inputs:
+  - name: raw_files
+    repo: raw
+    branch: master
+    glob: "/*.csv"
+
+pipelines:
+  - name: transform
+    description: Normalize CSV rows, drop cancelled orders, and write clean.csv plus summary.json.
+    image: runtime
+    placement: cpu
+    input: raw_files
+    jobTimeout: 5m
+    cmd:
+      - sh
+      - -c
+      - |
+        python3 - <<'PY'
+        import csv
+        import glob
+        import json
+        import os
+
+        in_dir = os.environ["raw_files"]
+        out_dir = os.environ.get("OUT", "/sandman/out")
+        os.makedirs(out_dir, exist_ok=True)
+
+        rows = []
+        rows_read = 0
+        files = sorted(glob.glob(os.path.join(in_dir, "*.csv")))
+        for path in files:
+            with open(path, newline="", encoding="utf-8") as fh:
+                for row in csv.DictReader(fh):
+                    rows_read += 1
+                    status = (row.get("status") or "").strip().lower()
+                    if status == "cancelled":
+                        continue
+                    rows.append({
+                        "order_id": (row.get("order_id") or "").strip(),
+                        "customer": (row.get("customer") or "").strip(),
+                        "amount": f"{float(row.get('amount') or 0):.2f}",
+                        "status": status,
+                    })
+
+        rows.sort(key=lambda r: (r["order_id"], r["customer"]))
+        with open(os.path.join(out_dir, "clean.csv"), "w", newline="", encoding="utf-8") as fh:
+            writer = csv.DictWriter(fh, fieldnames=["order_id", "customer", "amount", "status"], lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+
+        summary = {
+            "inputFiles": len(files),
+            "rowsRead": rows_read,
+            "rowsWritten": len(rows),
+            "totalAmount": round(sum(float(r["amount"]) for r in rows), 2),
+        }
+        with open(os.path.join(out_dir, "summary.json"), "w", encoding="utf-8") as fh:
+            json.dump(summary, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+        PY

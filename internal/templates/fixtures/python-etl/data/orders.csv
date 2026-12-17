@@ -1,0 +1,6 @@
+order_id,customer,amount,status
+1001,acme,125.50,paid
+1002,globex,89.00,pending
+1003,initech,42.75,paid
+1004,umbrella,250.00,cancelled
+1005,hooli,15.25,paid

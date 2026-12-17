@@ -30,15 +30,24 @@ func newPlanCmd() *cobra.Command {
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runProduct(cmd, asJSON, func() error {
+				ctxOpts, err := validateProjectContextOptions(cmd, asJSON)
+				if err != nil {
+					return err
+				}
 				file := args[0]
 				p, err := loadProjectForPlan(cmd, file, asJSON)
 				if err != nil {
 					return err
 				}
-				pl, err := project.PlanLive(cliClient(), p, file)
+				c, ctxSummary, err := projectClientForContext(cmd, file, p.Name, ctxOpts, asJSON)
+				if err != nil {
+					return err
+				}
+				pl, err := project.PlanLive(c, p, file)
 				if err != nil {
 					return fmt.Errorf("plan: %w", err)
 				}
+				pl.Context = ctxSummary
 				if asJSON {
 					if err := writeVersionedJSON(cmd.OutOrStdout(), ProjectPlanSchemaVersion, pl); err != nil {
 						return fmt.Errorf("plan: write JSON plan: %w", err)
@@ -51,6 +60,7 @@ func newPlanCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON plan")
+	attachProjectContextFlags(cmd)
 	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
@@ -84,6 +94,7 @@ func renderPlan(w io.Writer, pl *project.Plan) {
 		title += " (" + pl.File + ")"
 	}
 	_, _ = fmt.Fprintf(w, "plan: %s\n", title)
+	renderContextLine(w, pl.Context)
 
 	if len(pl.NewRepos) == 0 {
 		_, _ = fmt.Fprintln(w, "new repos: none")

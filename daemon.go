@@ -233,6 +233,8 @@ func cmdDaemon(args []string) {
 	authPass := fs.String("auth-password", "", "HTTP Basic Auth password (default $SANDMAN_AUTH_PASSWORD; prefer the env or -auth-password-file)")
 	authPassFile := fs.String("auth-password-file", "", "read the HTTP Basic Auth password from a file (default $SANDMAN_AUTH_PASSWORD_FILE)")
 	contextPack := fs.String("context-pack", "", "directory of a context pack served read-only through MCP (optional)")
+	bind := fs.String("bind", "", "listen address (default all interfaces; use 127.0.0.1 for loopback only)")
+	noMDNS := fs.Bool("no-mdns", false, "disable mDNS advertisement and browsing")
 	fs.Parse(args)
 	auth, err := authFromEnv(*authUser, *authPass, *authPassFile)
 	if err != nil {
@@ -290,11 +292,13 @@ func cmdDaemon(args []string) {
 	d.runStartupRecovery()
 	d.startJobRetention() // terminal job scratch is not authoritative; bound it
 
-	server, err := advertiseMDNS(*name, *port, "daemon", "")
-	if err != nil {
-		log.Printf("mDNS advertise failed (continuing without): %v", err)
-	} else {
-		defer server.Shutdown()
+	if !*noMDNS {
+		server, err := advertiseMDNS(*name, *port, "daemon", "")
+		if err != nil {
+			log.Printf("mDNS advertise failed (continuing without): %v", err)
+		} else {
+			defer server.Shutdown()
+		}
 	}
 
 	// Discovery maintenance, every 5s: a short one-shot browse with a fresh
@@ -315,13 +319,15 @@ func cmdDaemon(args []string) {
 			}
 			last, haveLast = cur, true
 
-			ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
-			ch := make(chan *zeroconf.ServiceEntry, 64)
-			go browse(ctx, ch)
-			for e := range ch {
-				d.reg.mergeMdns(e)
+			if !*noMDNS {
+				ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+				ch := make(chan *zeroconf.ServiceEntry, 64)
+				go browse(ctx, ch)
+				for e := range ch {
+					d.reg.mergeMdns(e)
+				}
+				cancel()
 			}
-			cancel()
 			d.reg.loadStatic()
 			d.reg.prune()
 			d.reg.writeSnapshot()
@@ -329,11 +335,15 @@ func cmdDaemon(args []string) {
 		}
 	})
 
-	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
-	if err != nil {
-		log.Fatalf("listen :%d: %v", *port, err)
+	listenAddr := fmt.Sprintf(":%d", *port)
+	if *bind != "" {
+		listenAddr = net.JoinHostPort(*bind, strconv.Itoa(*port))
 	}
-	log.Printf("sandmand %q on :%d docker=%s", *name, *port, dockerVersion())
+	ln, err := net.Listen("tcp", listenAddr)
+	if err != nil {
+		log.Fatalf("listen %s: %v", listenAddr, err)
+	}
+	log.Printf("sandmand %q on %s docker=%s", *name, listenAddr, dockerVersion())
 
 	// The HTTP API shares this port with the text protocol. HTTP conns are
 	// routed to http.Server (keep-alive friendly) via a channel listener;

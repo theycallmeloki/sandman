@@ -1,0 +1,17 @@
+{
+  "name": "sample-repository",
+  "branch": "main",
+  "files": [
+    {"path": "cmd/app.py", "language": "Python", "bytes": 1280, "lines": 42},
+    {"path": "src/core.py", "language": "Python", "bytes": 2400, "lines": 88},
+    {"path": "src/store.py", "language": "Python", "bytes": 900, "lines": 31},
+    {"path": "tests/test_core.py", "language": "Python", "bytes": 1500, "lines": 54},
+    {"path": "README.md", "language": "Markdown", "bytes": 820, "lines": 26},
+    {"path": "Makefile", "language": "Makefile", "bytes": 640, "lines": 22}
+  ],
+  "commits": [
+    {"id": "c1", "author": "ada", "filesChanged": 3},
+    {"id": "c2", "author": "grace", "filesChanged": 2},
+    {"id": "c3", "author": "ada", "filesChanged": 1}
+  ]
+}

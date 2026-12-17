@@ -1,0 +1,215 @@
+package cli
+
+// Deployment-context support for project plan/apply/status: --context and
+// --contexts-file select a named endpoint/auth description from a
+// project-local, secret-free contexts file (.sandman/contexts.yaml by
+// default). Without --context, existing addr/auth/env behavior is unchanged.
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+	"sandman/client"
+	"sandman/internal/project"
+)
+
+const (
+	contextFlagName       = "context"
+	contextsFileFlagName  = "contexts-file"
+	contextsFileFlagUsage = "path to contexts file (default .sandman/contexts.yaml beside the project file)"
+	contextFlagUsage      = "named deployment context from .sandman/contexts.yaml"
+)
+
+var contextAddrAuthFlagNames = []string{"addr", "auth-user", "auth-password", "auth-password-file"}
+
+// attachProjectContextFlags registers --context and --contexts-file on a
+// project command. It is called by plan/apply/status project commands; the
+// shared top-level status command must call it too so project status accepts
+// the same flags.
+func attachProjectContextFlags(cmd *cobra.Command) {
+	if cmd == nil || cmd.Flags().Lookup(contextFlagName) != nil {
+		return
+	}
+	cmd.Flags().String(contextFlagName, "", contextFlagUsage)
+	cmd.Flags().String(contextsFileFlagName, "", contextsFileFlagUsage)
+
+	// Validate --context flag usage before the root pre-run resolves
+	// --addr/--auth-* flags, so a conflicting or malformed context flag is
+	// always a usage_error (exit 2) even when the auth flags alone would be
+	// incomplete. Cobra runs only the closest PersistentPreRunE, so delegate
+	// to the existing (root) hook when this command does not fail first.
+	existing := cmd.PersistentPreRunE
+	cmd.PersistentPreRunE = func(c *cobra.Command, args []string) error {
+		jsonMode := false
+		if f := c.Flags().Lookup("json"); f != nil {
+			if v, err := c.Flags().GetBool("json"); err == nil {
+				jsonMode = v
+			}
+		}
+		if _, err := validateProjectContextOptions(c, jsonMode); err != nil {
+			return err
+		}
+		if existing != nil {
+			return existing(c, args)
+		}
+		if root := c.Root(); root != nil && root != c && root.PersistentPreRunE != nil {
+			return root.PersistentPreRunE(c, args)
+		}
+		return nil
+	}
+}
+
+type projectContextOptions struct {
+	Name            string
+	ContextsFile    string
+	ContextsFileSet bool
+	Selected        bool
+}
+
+func projectContextOptionsFor(cmd *cobra.Command) projectContextOptions {
+	var opts projectContextOptions
+	if cmd == nil {
+		return opts
+	}
+	if f := cmd.Flags().Lookup(contextFlagName); f != nil && f.Changed {
+		opts.Selected = true
+		opts.Name = f.Value.String()
+	}
+	if f := cmd.Flags().Lookup(contextsFileFlagName); f != nil && f.Changed {
+		opts.ContextsFileSet = true
+		opts.ContextsFile = f.Value.String()
+	}
+	return opts
+}
+
+// validateProjectContextOptions performs flag/usage validation before any
+// project or contexts file is read. It returns a productError already
+// rendered to stderr (usage_error, exit 2).
+func validateProjectContextOptions(cmd *cobra.Command, jsonMode bool) (projectContextOptions, error) {
+	opts := projectContextOptionsFor(cmd)
+	if opts.Selected && strings.TrimSpace(opts.Name) == "" {
+		return opts, failProduct(cmd, jsonMode, ErrorCodeUsage, 2, 0,
+			fmt.Errorf("--context requires a non-empty context name"), false)
+	}
+	if !opts.Selected && opts.ContextsFileSet {
+		return opts, failProduct(cmd, jsonMode, ErrorCodeUsage, 2, 0,
+			fmt.Errorf("--contexts-file requires --context"), false)
+	}
+	if opts.Selected {
+		if err := contextAddrAuthConflict(cmd); err != nil {
+			return opts, failProduct(cmd, jsonMode, ErrorCodeUsage, 2, 0, err, false)
+		}
+	}
+	return opts, nil
+}
+
+// contextAddrAuthConflict refuses mixing --context with an explicit address
+// or auth flag, whether the flag is on the command/root persistent flags or
+// appears in the leading Go-flag position parsed by main before Cobra.
+func contextAddrAuthConflict(cmd *cobra.Command) error {
+	for _, name := range contextAddrAuthFlagNames {
+		if cobraFlagChanged(cmd, name) || leadingExplicitFlagInArgs(os.Args[1:], name) {
+			return fmt.Errorf("--context cannot be combined with explicit address/auth flags (--addr, --auth-user, --auth-password, --auth-password-file)")
+		}
+	}
+	return nil
+}
+
+func cobraFlagChanged(cmd *cobra.Command, name string) bool {
+	if cmd == nil {
+		return false
+	}
+	check := func(fs *pflag.FlagSet) bool {
+		if fs == nil {
+			return false
+		}
+		f := fs.Lookup(name)
+		return f != nil && f.Changed
+	}
+	if check(cmd.Flags()) || check(cmd.PersistentFlags()) || check(cmd.InheritedFlags()) {
+		return true
+	}
+	for p := cmd.Parent(); p != nil; p = p.Parent() {
+		if check(p.Flags()) || check(p.PersistentFlags()) {
+			return true
+		}
+	}
+	if root := cmd.Root(); root != nil {
+		if check(root.PersistentFlags()) {
+			return true
+		}
+	}
+	return false
+}
+
+// leadingExplicitFlagInArgs scans the Go-flag leading position (before the
+// verb) for one explicit flag name. Go's flag package stops at the first
+// non-flag argument, so scanning stops there too.
+func leadingExplicitFlagInArgs(args []string, name string) bool {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" || a == "" || a == "-" || a[0] != '-' {
+			return false
+		}
+		flagName := strings.TrimLeft(a, "-")
+		hasValue := false
+		if eq := strings.IndexByte(flagName, '='); eq >= 0 {
+			flagName = flagName[:eq]
+			hasValue = true
+		}
+		if flagName == name {
+			return true
+		}
+		if !hasValue {
+			// All leading flags of interest take a value; skip it so a value
+			// that looks like a flag name is never mistaken for one.
+			i++
+		}
+	}
+	return false
+}
+
+// projectClientForContext returns the client the selected command must use.
+// Without --context it is the existing cliClient(); with --context it is a
+// fresh client built solely from the resolved context (global addr/auth/env
+// are ignored, except the context's named authPasswordEnv variable or
+// authPasswordFile). Context failures are rendered with their stable code:
+// missing file or unknown name -> not_found; malformed file, bad entry,
+// literal secret, missing auth source, or project mismatch -> validation_failed.
+func projectClientForContext(cmd *cobra.Command, projectFile, projectName string, opts projectContextOptions, jsonMode bool) (*client.Client, *project.ContextSummary, error) {
+	if !opts.Selected {
+		return cliClient(), nil, nil
+	}
+	contextsPath := opts.ContextsFile
+	if contextsPath == "" {
+		contextsPath = project.DefaultContextsPath(projectFile)
+	}
+	resolved, err := project.ResolveContext(contextsPath, opts.Name, projectName)
+	if err != nil {
+		code := ErrorCodeValidation
+		if errors.Is(err, project.ErrContextsFileNotFound) || errors.Is(err, project.ErrContextNotFound) {
+			code = ErrorCodeNotFound
+		}
+		return nil, nil, failProduct(cmd, jsonMode, code, 1, 0, err, false)
+	}
+	var c *client.Client
+	if resolved.AuthConfigured {
+		c = client.New(resolved.Address, client.WithBasicAuth(resolved.AuthUser, resolved.AuthPassword))
+	} else {
+		c = client.New(resolved.Address)
+	}
+	summary := resolved.Summary()
+	return c, &summary, nil
+}
+
+func renderContextLine(w io.Writer, summary *project.ContextSummary) {
+	if summary == nil {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "context: %s (%s)\n", summary.Name, summary.Address)
+}

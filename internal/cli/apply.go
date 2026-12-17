@@ -34,12 +34,19 @@ func newApplyCmd() *cobra.Command {
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runProduct(cmd, asJSON, func() error {
+				ctxOpts, err := validateProjectContextOptions(cmd, asJSON)
+				if err != nil {
+					return err
+				}
 				file := args[0]
 				p, err := loadProjectForPlan(cmd, file, asJSON)
 				if err != nil {
 					return err
 				}
-				c := cliClient()
+				c, ctxSummary, err := projectClientForContext(cmd, file, p.Name, ctxOpts, asJSON)
+				if err != nil {
+					return err
+				}
 				pl, err := project.PlanLive(c, p, file)
 				if err != nil {
 					return fmt.Errorf("apply: %w", err)
@@ -48,6 +55,7 @@ func newApplyCmd() *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("apply: %w", err)
 				}
+				res.Context = ctxSummary
 				if asJSON {
 					if err := writeVersionedJSON(cmd.OutOrStdout(), ProjectApplySchemaVersion, res); err != nil {
 						return fmt.Errorf("apply: write JSON result: %w", err)
@@ -61,6 +69,7 @@ func newApplyCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON apply result")
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "persistent deployment key used to retry/discover an existing outcome")
+	attachProjectContextFlags(cmd)
 	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
@@ -68,6 +77,7 @@ func newApplyCmd() *cobra.Command {
 func renderApplyResult(w io.Writer, res *project.ApplyResult) {
 	if res.NoChanges {
 		_, _ = fmt.Fprintf(w, "no changes: project %s matches current state\n", res.Project)
+		renderContextLine(w, res.Context)
 		return
 	}
 	_, _ = fmt.Fprintf(w, "applied project %s", res.Project)
@@ -75,6 +85,7 @@ func renderApplyResult(w io.Writer, res *project.ApplyResult) {
 		_, _ = fmt.Fprintf(w, " in transaction %s", res.TransactionID)
 	}
 	_, _ = fmt.Fprintln(w)
+	renderContextLine(w, res.Context)
 	if res.Replayed {
 		_, _ = fmt.Fprintln(w, "  replayed existing deployment outcome")
 	}

@@ -62,6 +62,7 @@ type ReprocessingEntry struct {
 // `sandman apply`. Building a plan performs only reads.
 type Plan struct {
 	File                        string                `json:"file,omitempty"`
+	Context                     *ContextSummary       `json:"context,omitempty"`
 	Project                     string                `json:"project"`
 	NoChanges                   bool                  `json:"noChanges"`
 	NewRepos                    []string              `json:"newRepos"`
@@ -369,6 +370,7 @@ func pipelineFromInfo(pi client.PipelineInfo) client.Pipeline {
 		Service:      pi.Service,
 		Egress:       pi.Egress,
 		Requires:     pi.Requires,
+		Quality:      pi.Quality,
 	}
 }
 

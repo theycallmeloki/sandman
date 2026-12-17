@@ -1,0 +1,27 @@
+# {{PROJECT}}
+
+Starter project generated from the `model-evaluation` template.
+
+## Layout
+
+- `sandman.yaml`: project definition with one pipeline, `evaluate`.
+- `data/evaluation.csv`: deterministic expected-versus-predicted label sample.
+- `.sandman/contexts.yaml`: local `dev` context (no secrets).
+
+## Pipeline
+
+`evaluate` reads `dataset` (`raw@master:/*.csv`) with `expected` and
+`predicted` columns and writes `metrics.json` (accuracy plus per-label
+precision, recall, f1, support) and `report.md` (Markdown table). It uses
+only the Python standard library.
+
+## Run it
+
+```sh
+sandman validate sandman.yaml
+sandman dev --once
+```
+
+Edit `data/evaluation.csv` and run `sandman dev` to watch and republish
+changes. Promote to another control plane with `sandman plan --context prod`
+and `sandman apply --context prod` after adding a `prod` context.

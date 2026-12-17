@@ -1,0 +1,96 @@
+apiVersion: sandman/v1
+kind: Project
+name: {{PROJECT}}
+description: Deterministic model evaluation starter pipeline computing accuracy and per-label metrics.
+
+repos:
+  - name: raw
+    description: Sample expected-versus-predicted labels for the evaluate pipeline.
+
+images:
+  - name: runtime
+    image: python:3.12-slim
+
+inputs:
+  - name: dataset
+    repo: raw
+    branch: master
+    glob: "/*.csv"
+
+pipelines:
+  - name: evaluate
+    description: Compare expected and predicted labels and emit metrics.json plus report.md.
+    image: runtime
+    placement: cpu
+    input: dataset
+    jobTimeout: 5m
+    cmd:
+      - sh
+      - -c
+      - |
+        python3 - <<'PY'
+        import csv
+        import glob
+        import os
+
+        in_dir = os.environ["dataset"]
+        out_dir = os.environ.get("OUT", "/sandman/out")
+        os.makedirs(out_dir, exist_ok=True)
+
+        records = []
+        for path in sorted(glob.glob(os.path.join(in_dir, "*.csv"))):
+            with open(path, newline="", encoding="utf-8") as fh:
+                for row in csv.DictReader(fh):
+                    expected = (row.get("expected") or "").strip()
+                    predicted = (row.get("predicted") or "").strip()
+                    if not expected and not predicted:
+                        continue
+                    records.append((expected, predicted))
+
+        samples = len(records)
+        correct = sum(1 for e, p in records if e == p)
+        labels = sorted({e for e, _ in records} | {p for _, p in records})
+        metrics = {}
+        for label in labels:
+            tp = sum(1 for e, p in records if e == label and p == label)
+            fp = sum(1 for e, p in records if e != label and p == label)
+            fn = sum(1 for e, p in records if e == label and p != label)
+            support = tp + fn
+            precision = round(tp / (tp + fp), 4) if (tp + fp) else 0.0
+            recall = round(tp / (tp + fn), 4) if (tp + fn) else 0.0
+            f1 = round(2 * precision * recall / (precision + recall), 4) if (precision + recall) else 0.0
+            metrics[label] = {
+                "precision": precision,
+                "recall": recall,
+                "f1": f1,
+                "support": support,
+            }
+
+        accuracy = round(correct / samples, 4) if samples else 0.0
+        summary = {
+            "samples": samples,
+            "correct": correct,
+            "accuracy": accuracy,
+            "labels": metrics,
+        }
+        import json
+        with open(os.path.join(out_dir, "metrics.json"), "w", encoding="utf-8") as fh:
+            json.dump(summary, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+
+        lines = [
+            "# Evaluation report",
+            "",
+            f"- samples: {samples}",
+            f"- correct: {correct}",
+            f"- accuracy: {accuracy}",
+            "",
+            "| label | precision | recall | f1 | support |",
+            "| --- | --- | --- | --- | --- |",
+        ]
+        for label in labels:
+            m = metrics[label]
+            lines.append(f"| {label} | {m['precision']} | {m['recall']} | {m['f1']} | {m['support']} |")
+        with open(os.path.join(out_dir, "report.md"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        PY

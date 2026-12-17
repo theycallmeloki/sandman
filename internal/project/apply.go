@@ -49,6 +49,7 @@ func (e *DriftError) Error() string {
 // ApplyResult is the stable result of applying a project plan.
 type ApplyResult struct {
 	File             string           `json:"file,omitempty"`
+	Context          *ContextSummary  `json:"context,omitempty"`
 	Project          string           `json:"project"`
 	NoChanges        bool             `json:"noChanges"`
 	CreatedRepos     []string         `json:"createdRepos"`

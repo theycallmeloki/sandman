@@ -36,6 +36,7 @@ func newProjectStatusCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON status report")
+	attachProjectContextFlags(cmd)
 	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
@@ -44,14 +45,23 @@ func newProjectStatusCmd() *cobra.Command {
 // definition file, writing JSON or human output. It is shared so the root
 // `status` command can dispatch to it when given a project argument.
 func runProjectStatus(cmd *cobra.Command, file string, asJSON bool) error {
+	ctxOpts, err := validateProjectContextOptions(cmd, asJSON)
+	if err != nil {
+		return err
+	}
 	p, err := loadProjectForPlan(cmd, file, asJSON)
 	if err != nil {
 		return err
 	}
-	rep, err := project.StatusLive(cliClient(), p, file)
+	c, ctxSummary, err := projectClientForContext(cmd, file, p.Name, ctxOpts, asJSON)
+	if err != nil {
+		return err
+	}
+	rep, err := project.StatusLive(c, p, file)
 	if err != nil {
 		return fmt.Errorf("status: %w", err)
 	}
+	rep.Context = ctxSummary
 	if asJSON {
 		if err := writeVersionedJSON(cmd.OutOrStdout(), ProjectStatusSchemaVersion, rep); err != nil {
 			return fmt.Errorf("status: write JSON report: %w", err)
@@ -71,6 +81,7 @@ func renderProjectStatus(w io.Writer, r *project.StatusReport) {
 	}
 	_, _ = fmt.Fprintf(w, "status: %s\n", r.Status)
 	_, _ = fmt.Fprintf(w, "project: %s\n", title)
+	renderContextLine(w, r.Context)
 
 	if len(r.Repos) == 0 {
 		_, _ = fmt.Fprintln(w, "repos: none")

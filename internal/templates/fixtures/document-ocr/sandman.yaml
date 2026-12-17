@@ -1,0 +1,90 @@
+apiVersion: sandman/v1
+kind: Project
+name: {{PROJECT}}
+description: Deterministic document OCR starter pipeline for P2 ASCII PGM images.
+
+repos:
+  - name: raw
+    description: Sample document images for the ocr pipeline.
+
+images:
+  - name: runtime
+    image: python:3.12-slim
+
+inputs:
+  - name: documents
+    repo: raw
+    branch: master
+    glob: "/*.pgm"
+
+pipelines:
+  - name: ocr
+    description: Parse P2 ASCII PGM documents and emit a pixel rendering plus document metadata.
+    image: runtime
+    placement: cpu
+    input: documents
+    jobTimeout: 5m
+    cmd:
+      - sh
+      - -c
+      - |
+        python3 - <<'PY'
+        import glob
+        import json
+        import os
+
+        in_dir = os.environ["documents"]
+        out_dir = os.environ.get("OUT", "/sandman/out")
+        os.makedirs(out_dir, exist_ok=True)
+
+        def parse_p2(path):
+            tokens = []
+            with open(path, encoding="ascii") as fh:
+                for line in fh:
+                    tokens.extend(line.split("#", 1)[0].split())
+            if not tokens or tokens[0] != "P2":
+                raise ValueError("expected P2 ASCII PGM: " + path)
+            if len(tokens) < 4:
+                raise ValueError("truncated PGM header: " + path)
+            width, height, maxval = (int(tokens[i]) for i in (1, 2, 3))
+            if width <= 0 or height <= 0 or maxval <= 0:
+                raise ValueError("invalid PGM dimensions: " + path)
+            values = [int(t) for t in tokens[4:4 + width * height]]
+            if len(values) < width * height:
+                raise ValueError("truncated PGM pixels: " + path)
+            return width, height, maxval, values
+
+        documents = []
+        lines = []
+        dark_total = 0
+        for path in sorted(glob.glob(os.path.join(in_dir, "*.pgm"))):
+            width, height, maxval, values = parse_p2(path)
+            threshold = max(1, maxval // 2)
+            dark = sum(1 for v in values if v < threshold)
+            dark_total += dark
+            art = []
+            for y in range(height):
+                row = "".join("#" if values[y * width + x] < threshold else "." for x in range(width))
+                art.append(row)
+            name = os.path.basename(path)
+            documents.append({
+                "file": name,
+                "width": width,
+                "height": height,
+                "darkPixels": dark,
+                "rendering": art,
+            })
+            lines.append(f"[{name}] {width}x{height}")
+            lines.extend(art)
+
+        with open(os.path.join(out_dir, "ocr.txt"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        report = {
+            "documentCount": len(documents),
+            "darkPixels": dark_total,
+            "documents": documents,
+        }
+        with open(os.path.join(out_dir, "ocr.json"), "w", encoding="utf-8") as fh:
+            json.dump(report, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+        PY

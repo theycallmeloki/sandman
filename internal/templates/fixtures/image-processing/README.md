@@ -1,0 +1,27 @@
+# {{PROJECT}}
+
+Starter project generated from the `image-processing` template.
+
+## Layout
+
+- `sandman.yaml`: project definition with one pipeline, `process`.
+- `data/sample.ppm`: deterministic P3 ASCII PPM sample image.
+- `.sandman/contexts.yaml`: local `dev` context (no secrets).
+
+## Pipeline
+
+`process` reads `images` (`raw@master:/*.ppm`), converts each P3 PPM image
+to grayscale, combines them left to right on a white canvas, and writes
+`processed.ppm` plus `stats.json` (image count, canvas size, luminance
+statistics). It uses only the Python standard library.
+
+## Run it
+
+```sh
+sandman validate sandman.yaml
+sandman dev --once
+```
+
+Edit `data/sample.ppm` and run `sandman dev` to watch and republish changes.
+Promote to another control plane with `sandman plan --context prod` and
+`sandman apply --context prod` after adding a `prod` context.

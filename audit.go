@@ -85,7 +85,7 @@ func auditOpFrom(ctx context.Context) *auditOp {
 // the target (MCP, unknown routes).
 func (d *daemon) auditHTTP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !isMutatingMethod(r.Method) {
+		if !isMutatingMethod(r.Method) || isReadOnlyPost(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -103,6 +103,12 @@ func (d *daemon) auditHTTP(next http.Handler) http.Handler {
 		}
 		d.recordMutation(name, r, sw.status, time.Since(start))
 	})
+}
+
+// isReadOnlyPost reports POST routes that compute a read-only preview and
+// must not append a mutation audit record (ADR 0004 promotion plan).
+func isReadOnlyPost(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.URL != nil && r.URL.Path == "/api/v1/promotions/plan"
 }
 
 // auditLogPath is the append-only trail's location under the state dir.

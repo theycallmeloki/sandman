@@ -1,0 +1,88 @@
+apiVersion: sandman/v1
+kind: Project
+name: {{PROJECT}}
+description: Deterministic text embeddings starter pipeline using only hashing.
+
+repos:
+  - name: raw
+    description: Sample JSONL corpus for the embed pipeline.
+
+images:
+  - name: runtime
+    image: python:3.12-slim
+
+inputs:
+  - name: corpus
+    repo: raw
+    branch: master
+    glob: "/*.jsonl"
+
+pipelines:
+  - name: embed
+    description: Hash each corpus document into a deterministic 8-dimensional embedding vector.
+    image: runtime
+    placement: cpu
+    input: corpus
+    jobTimeout: 5m
+    cmd:
+      - sh
+      - -c
+      - |
+        python3 - <<'PY'
+        import glob
+        import hashlib
+        import json
+        import os
+
+        in_dir = os.environ["corpus"]
+        out_dir = os.environ.get("OUT", "/sandman/out")
+        os.makedirs(out_dir, exist_ok=True)
+
+        DIM = 8
+
+        def embed(text):
+            vec = [0.0] * DIM
+            for token in text.lower().split():
+                digest = hashlib.sha256(token.encode("utf-8")).digest()
+                offset = digest[-1] % DIM
+                for i in range(DIM):
+                    chunk = digest[i * 4:(i + 1) * 4]
+                    value = int.from_bytes(chunk, "big") / 0xFFFFFFFF
+                    if digest[i] % 2 == 0:
+                        vec[(i + offset) % DIM] += value
+                    else:
+                        vec[(i + offset) % DIM] -= value
+            norm = sum(v * v for v in vec) ** 0.5
+            if norm == 0:
+                return [0.0] * DIM
+            return [round(v / norm, 6) for v in vec]
+
+        records = []
+        for path in sorted(glob.glob(os.path.join(in_dir, "*.jsonl"))):
+            with open(path, encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    item = json.loads(line)
+                    text = str(item.get("text", ""))
+                    records.append({
+                        "id": str(item.get("id", "")),
+                        "text": text,
+                        "embedding": embed(text),
+                    })
+        records.sort(key=lambda r: (r["id"], r["text"]))
+
+        with open(os.path.join(out_dir, "embeddings.jsonl"), "w", encoding="utf-8") as fh:
+            for record in records:
+                fh.write(json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n")
+        index = {
+            "model": "sha256-token-hash-v1",
+            "dimensions": DIM,
+            "count": len(records),
+            "ids": [r["id"] for r in records],
+        }
+        with open(os.path.join(out_dir, "index.json"), "w", encoding="utf-8") as fh:
+            json.dump(index, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+        PY

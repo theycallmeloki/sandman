@@ -41,6 +41,7 @@ func statusFailedJobStates() []string { return []string{"failure", "failed"} }
 // StatusReport is the stable result of `sandman status <project>`.
 type StatusReport struct {
 	File         string            `json:"file,omitempty"`
+	Context      *ContextSummary   `json:"context,omitempty"`
 	Project      string            `json:"project"`
 	Status       string            `json:"status"`
 	Repos        []RepoStatus      `json:"repos"`

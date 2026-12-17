@@ -41,9 +41,28 @@ type execHost struct {
 	// cache; CacheDigests is the set of digests it last advertised. These
 	// are affinity/transfer hints only: a worker still verifies an entry's
 	// digest before using it, and a miss falls back to shipping the bytes.
-	CacheEnabled bool            `json:"cacheEnabled,omitempty"`
-	CacheDigests []string        `json:"cacheDigests,omitempty"`
-	CacheStats   *HostCacheStats `json:"cacheStats,omitempty"`
+	CacheEnabled    bool            `json:"cacheEnabled,omitempty"`
+	CacheDigests    []string        `json:"cacheDigests,omitempty"`
+	CacheStats      *HostCacheStats `json:"cacheStats,omitempty"`
+	CacheReportedAt string          `json:"cacheReportedAt,omitempty"`
+	// Placement metadata is optional and additive. Workers that advertise
+	// none stay eligible under the placement-policy-v1 compatibility rules:
+	// unknown dimensions are omitted from load ratios and clearly reported
+	// as unknown instead of being guessed.
+	Health              string `json:"health,omitempty"` // healthy | degraded | unhealthy
+	HealthReportedAt    string `json:"healthReportedAt,omitempty"`
+	CPUCapacityMillis   int64  `json:"cpuCapacityMillis,omitempty"`
+	MemoryCapacityBytes int64  `json:"memoryCapacityBytes,omitempty"`
+	DiskCapacityBytes   int64  `json:"diskCapacityBytes,omitempty"`
+	MaxInFlight         int    `json:"maxInFlight,omitempty"`
+	WaitingOnHost       int    `json:"waitingOnHost,omitempty"`
+	LinkBytesPerSec     int64  `json:"linkBytesPerSec,omitempty"`
+	MetricsReportedAt   string `json:"metricsReportedAt,omitempty"`
+	// Drained and Disabled are administrative placement overrides. A
+	// disabled or drained host is removed before any pipeline/job override
+	// or scoring, so an explicit pin cannot bypass it.
+	Drained  bool `json:"drained,omitempty"`
+	Disabled bool `json:"disabled,omitempty"`
 	// cacheSet is the membership index for CacheDigests. It is replaced,
 	// never mutated, so copies of execHost stay safe to read.
 	cacheSet map[string]struct{}
@@ -101,11 +120,25 @@ type hostRegistry struct {
 	// (re-asserting capacity) within a heartbeat. In-flight jobs never
 	// survive the restart, so a fresh all-free registry is correct.
 	busy map[string]map[int]bool
-	ttl  time.Duration
+	// leases track live scored placements: their reserved resources and
+	// attempt slots feed the next placement snapshot. They are in-memory
+	// like the registry and released exactly once when the job settles.
+	leases   map[uint64]*placementLease
+	leaseSeq uint64
+	// now is the injectable decision clock; nil means time.Now.
+	now func() time.Time
+	ttl time.Duration
 }
 
 func newHostRegistry(ttl time.Duration) *hostRegistry {
-	return &hostRegistry{hosts: map[string]*execHost{}, busy: map[string]map[int]bool{}, ttl: ttl}
+	return &hostRegistry{hosts: map[string]*execHost{}, busy: map[string]map[int]bool{}, leases: map[uint64]*placementLease{}, ttl: ttl}
+}
+
+func (r *hostRegistry) clock() time.Time {
+	if r.now != nil {
+		return r.now()
+	}
+	return time.Now()
 }
 
 // register upserts a host's registration (a heartbeat refresh when the
@@ -116,14 +149,27 @@ func newHostRegistry(ttl time.Duration) *hostRegistry {
 func (r *hostRegistry) register(name, addr string, labels []string, gpus []GpuInfo) execHost {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	h := &execHost{Name: name, Addr: addr, Labels: labels, Gpus: gpus, Seen: now()}
-	// A heartbeat refresh must not erase the cache state reported through
-	// the separate cache-report path: the two arrive independently.
+	h := &execHost{Name: name, Addr: addr, Labels: labels, Gpus: gpus, Seen: r.clock().UTC().Format(time.RFC3339Nano)}
+	// A heartbeat refresh must not erase cache or placement metadata that
+	// arrives through separate report paths: they are independent of the
+	// heartbeat and must survive it.
 	if prev, ok := r.hosts[name]; ok {
 		h.CacheEnabled = prev.CacheEnabled
 		h.CacheDigests = prev.CacheDigests
 		h.CacheStats = prev.CacheStats
+		h.CacheReportedAt = prev.CacheReportedAt
 		h.cacheSet = prev.cacheSet
+		h.Health = prev.Health
+		h.HealthReportedAt = prev.HealthReportedAt
+		h.CPUCapacityMillis = prev.CPUCapacityMillis
+		h.MemoryCapacityBytes = prev.MemoryCapacityBytes
+		h.DiskCapacityBytes = prev.DiskCapacityBytes
+		h.MaxInFlight = prev.MaxInFlight
+		h.WaitingOnHost = prev.WaitingOnHost
+		h.LinkBytesPerSec = prev.LinkBytesPerSec
+		h.MetricsReportedAt = prev.MetricsReportedAt
+		h.Drained = prev.Drained
+		h.Disabled = prev.Disabled
 	}
 	r.hosts[name] = h
 	if b, ok := r.busy[name]; ok {
@@ -152,7 +198,7 @@ func (r *hostRegistry) liveLocked(h *execHost) bool {
 	if err != nil {
 		return false
 	}
-	return time.Since(seen) < r.ttl
+	return r.clock().Sub(seen) < r.ttl
 }
 
 // pickAndReserve returns a live host for the job: bearing the placement
@@ -294,6 +340,9 @@ func (r *hostRegistry) reportCache(report hostCacheReport) (execHost, bool) {
 		Bytes:        report.Bytes,
 		MaxBytes:     report.MaxBytes,
 	}
+	// The control plane stamps receipt time so placement can distinguish a
+	// fresh cache report from a stale one without trusting a worker clock.
+	h.CacheReportedAt = r.clock().UTC().Format(time.RFC3339Nano)
 	return cloneHost(h), true
 }
 
@@ -389,6 +438,11 @@ func (r *hostRegistry) drop(name string) {
 	defer r.mu.Unlock()
 	delete(r.hosts, name)
 	delete(r.busy, name)
+	for id, lease := range r.leases {
+		if lease.host == name {
+			delete(r.leases, id)
+		}
+	}
 }
 
 // list returns every registered host, live or stale, with each device's

@@ -1,0 +1,309 @@
+// Package promotion holds the pure, daemon-independent parts of dataset
+// promotion: revision-reference grammar, canonical plan hashing, validation
+// policy aggregation, and deterministic ordering helpers. It holds no
+// package-level mutable state and never touches daemon state.
+package promotion
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+
+	"sandman/client"
+	"sandman/internal/store"
+)
+
+// SchemaVersion is the promotion plan/record document schema version.
+const SchemaVersion = client.PromotionSchemaVersion
+
+// DefaultMaxDiffFiles and MaxDiffFiles bound the plan's diff file list.
+const (
+	DefaultMaxDiffFiles = client.PromotionDefaultMaxDiffFiles
+	MaxDiffFiles        = client.PromotionMaxDiffFiles
+)
+
+// Promotion actions, validation policies, and validation outcomes.
+const (
+	ActionPromote  = "promote"
+	ActionRollback = "rollback"
+
+	PolicyRequire  = "require"
+	PolicyAdvisory = "advisory"
+
+	OutcomePassed      = "passed"
+	OutcomeFailed      = "failed"
+	OutcomeUnavailable = "unavailable"
+	OutcomeSkipped     = "skipped"
+)
+
+// SourceRef is a syntactically valid source reference:
+// <repo>@<branch|tag|16-hex-commit>, <repo>@<16-hex-commit>, or a bare
+// 16-hex commit id (whose repository is resolved from the commit record).
+type SourceRef struct {
+	Raw            string
+	Repo           string
+	Ref            string
+	ExplicitCommit bool
+}
+
+// DestinationRef is a syntactically valid destination reference:
+// <repo>@<branch> or a bare <branch> (resolved in the source repository for
+// promote).
+type DestinationRef struct {
+	Raw    string
+	Repo   string
+	Branch string
+	Bare   bool
+}
+
+func validBranchName(b string) bool {
+	return b != "" && b != "." && b != ".." && !strings.ContainsAny(b, "/\\")
+}
+
+func validRefChars(s string) bool {
+	if s == "" || s != strings.TrimSpace(s) {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || r == ' ' || r == '\t' || r == '\r' || r == '\n' {
+			return false
+		}
+	}
+	return true
+}
+
+func validUserRepo(repo string) bool {
+	return store.ValidName(repo) && repo != "spec"
+}
+
+// ParseSourceRef parses the source revision grammar. Path suffixes (:path)
+// are rejected; the repository must be a valid user repository, never the
+// internal spec repository.
+func ParseSourceRef(raw string) (SourceRef, error) {
+	if raw == "" {
+		return SourceRef{}, fmt.Errorf("source ref is empty")
+	}
+	if !validRefChars(raw) {
+		return SourceRef{}, fmt.Errorf("invalid source ref %q", raw)
+	}
+	if strings.ContainsAny(raw, ":") {
+		return SourceRef{}, fmt.Errorf("invalid source ref %q: path suffixes are not supported", raw)
+	}
+	if strings.Count(raw, "@") > 1 {
+		return SourceRef{}, fmt.Errorf("invalid source ref %q: expected one repo@ref", raw)
+	}
+	at := strings.IndexByte(raw, '@')
+	if at < 0 {
+		if !store.IsCommitID(raw) {
+			return SourceRef{}, fmt.Errorf("invalid source ref %q: expected repo@branch, repo@commit, or a 16-hex commit id", raw)
+		}
+		return SourceRef{Raw: raw, Ref: raw, ExplicitCommit: true}, nil
+	}
+	repo, name := raw[:at], raw[at+1:]
+	if repo == "" || name == "" {
+		return SourceRef{}, fmt.Errorf("invalid source ref %q: expected repo@ref", raw)
+	}
+	if !validUserRepo(repo) {
+		return SourceRef{}, fmt.Errorf("invalid source repository %q", repo)
+	}
+	if store.IsCommitID(name) {
+		return SourceRef{Raw: raw, Repo: repo, Ref: name, ExplicitCommit: true}, nil
+	}
+	if !validBranchName(name) {
+		return SourceRef{}, fmt.Errorf("invalid source revision %q", name)
+	}
+	return SourceRef{Raw: raw, Repo: repo, Ref: name}, nil
+}
+
+// ParseDestinationRef parses the destination grammar. A bare branch is
+// syntactically valid here; the server resolves it in the source repository
+// for promote (and rejects it for rollback).
+func ParseDestinationRef(raw string) (DestinationRef, error) {
+	if raw == "" {
+		return DestinationRef{}, fmt.Errorf("destination ref is empty")
+	}
+	if !validRefChars(raw) {
+		return DestinationRef{}, fmt.Errorf("invalid destination ref %q", raw)
+	}
+	if strings.ContainsAny(raw, ":") {
+		return DestinationRef{}, fmt.Errorf("invalid destination ref %q: path suffixes are not supported", raw)
+	}
+	if strings.Count(raw, "@") > 1 {
+		return DestinationRef{}, fmt.Errorf("invalid destination ref %q: expected repo@branch", raw)
+	}
+	at := strings.IndexByte(raw, '@')
+	if at < 0 {
+		if !validBranchName(raw) {
+			return DestinationRef{}, fmt.Errorf("invalid destination branch %q", raw)
+		}
+		return DestinationRef{Raw: raw, Branch: raw, Bare: true}, nil
+	}
+	repo, branch := raw[:at], raw[at+1:]
+	if repo == "" || branch == "" {
+		return DestinationRef{}, fmt.Errorf("invalid destination ref %q: expected repo@branch", raw)
+	}
+	if !validUserRepo(repo) {
+		return DestinationRef{}, fmt.Errorf("invalid destination repository %q", repo)
+	}
+	if !validBranchName(branch) {
+		return DestinationRef{}, fmt.Errorf("invalid destination branch %q", branch)
+	}
+	return DestinationRef{Raw: raw, Repo: repo, Branch: branch}, nil
+}
+
+// NormalizeValidationPolicy applies the default (require) and rejects any
+// other value.
+func NormalizeValidationPolicy(policy string) (string, error) {
+	switch policy {
+	case "", PolicyRequire:
+		return PolicyRequire, nil
+	case PolicyAdvisory:
+		return PolicyAdvisory, nil
+	default:
+		return "", fmt.Errorf("validation policy must be %q or %q", PolicyRequire, PolicyAdvisory)
+	}
+}
+
+// CanonicalJSON returns the canonical compact JSON of v with planHash
+// omitted. The plan contains no maps of its own; marshal-to-map with
+// encoding/json's sorted keys gives a deterministic canonical form that
+// additive fields automatically participate in.
+func CanonicalJSON(v any) ([]byte, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fields); err != nil {
+		return nil, err
+	}
+	delete(fields, "planHash")
+	return json.Marshal(fields)
+}
+
+// PlanHash is the lower-case hex SHA-256 of the canonical compact JSON of
+// the plan with planHash omitted.
+func PlanHash(plan client.PromotionPlan) (string, error) {
+	b, err := CanonicalJSON(plan)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// SortValidationChecks orders checks by kind, pipeline, id (stable for ties).
+func SortValidationChecks(checks []client.PromotionCheck) []client.PromotionCheck {
+	out := append([]client.PromotionCheck{}, checks...)
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Kind != b.Kind {
+			return a.Kind < b.Kind
+		}
+		if a.Pipeline != b.Pipeline {
+			return a.Pipeline < b.Pipeline
+		}
+		return a.ID < b.ID
+	})
+	return out
+}
+
+func uniqueSortedIDs(checks []client.PromotionCheck, match func(client.PromotionCheck) bool) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, c := range checks {
+		if !match(c) {
+			continue
+		}
+		id := c.ID
+		if id == "" {
+			id = "validation"
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// AggregateValidation computes the aggregate outcome, blocking entries under
+// require, and advisory-override warning under advisory. Checks must already
+// carry their normalized statuses.
+func AggregateValidation(policy, revision string, checks []client.PromotionCheck) (client.PromotionValidation, []client.PromotionBlocking, []string) {
+	if policy != PolicyAdvisory {
+		policy = PolicyRequire
+	}
+	sorted := SortValidationChecks(checks)
+	val := client.PromotionValidation{
+		Policy:   policy,
+		Revision: revision,
+		Checks:   sorted,
+	}
+	blocking := []client.PromotionBlocking{}
+	warnings := []string{}
+	if len(sorted) == 0 {
+		val.Outcome = OutcomeSkipped
+		return val, blocking, warnings
+	}
+
+	failed := false
+	unavailable := false
+	for _, c := range sorted {
+		if !c.Required {
+			continue
+		}
+		switch c.Status {
+		case OutcomePassed:
+		case OutcomeFailed:
+			failed = true
+		default:
+			unavailable = true
+		}
+	}
+	switch {
+	case failed:
+		val.Outcome = OutcomeFailed
+	case unavailable:
+		val.Outcome = OutcomeUnavailable
+	default:
+		val.Outcome = OutcomePassed
+	}
+
+	if policy == PolicyAdvisory && (val.Outcome == OutcomeFailed || val.Outcome == OutcomeUnavailable) {
+		val.Overridden = true
+		ids := uniqueSortedIDs(sorted, func(c client.PromotionCheck) bool {
+			return c.Required && c.Status != OutcomePassed
+		})
+		if len(ids) == 0 {
+			ids = uniqueSortedIDs(sorted, func(client.PromotionCheck) bool { return true })
+		}
+		warnings = append(warnings, fmt.Sprintf("validation policy advisory overrides %s checks: %s", val.Outcome, strings.Join(ids, ", ")))
+		return val, blocking, warnings
+	}
+	if policy != PolicyRequire {
+		return val, blocking, warnings
+	}
+	switch val.Outcome {
+	case OutcomeFailed:
+		blocking = append(blocking, client.PromotionBlocking{
+			Code:     "validation_failed",
+			Message:  "required validation checks failed",
+			CheckIDs: uniqueSortedIDs(sorted, func(c client.PromotionCheck) bool { return c.Required && c.Status == OutcomeFailed }),
+		})
+	case OutcomeUnavailable:
+		blocking = append(blocking, client.PromotionBlocking{
+			Code:    "validation_unavailable",
+			Message: "required validation checks are unavailable",
+			CheckIDs: uniqueSortedIDs(sorted, func(c client.PromotionCheck) bool {
+				return c.Required && c.Status != OutcomePassed && c.Status != OutcomeFailed
+			}),
+		})
+	}
+	return val, blocking, warnings
+}

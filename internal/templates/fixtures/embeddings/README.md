@@ -1,0 +1,27 @@
+# {{PROJECT}}
+
+Starter project generated from the `embeddings` template.
+
+## Layout
+
+- `sandman.yaml`: project definition with one pipeline, `embed`.
+- `data/corpus.jsonl`: deterministic sample corpus.
+- `.sandman/contexts.yaml`: local `dev` context (no secrets).
+
+## Pipeline
+
+`embed` reads `corpus` (`raw@master:/*.jsonl`) and writes
+`embeddings.jsonl` (id, text, deterministic 8-dimensional vector) plus
+`index.json` (dimension, count, sorted ids). Hashing uses SHA-256 from the
+Python standard library, so no model download or network access is needed.
+
+## Run it
+
+```sh
+sandman validate sandman.yaml
+sandman dev --once
+```
+
+Edit `data/corpus.jsonl` and run `sandman dev` to watch and republish changes.
+Promote to another control plane with `sandman plan --context prod` and
+`sandman apply --context prod` after adding a `prod` context.

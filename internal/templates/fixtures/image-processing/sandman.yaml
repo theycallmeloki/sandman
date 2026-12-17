@@ -1,0 +1,97 @@
+apiVersion: sandman/v1
+kind: Project
+name: {{PROJECT}}
+description: Deterministic image processing starter pipeline for P3 ASCII PPM images.
+
+repos:
+  - name: raw
+    description: Sample P3 ASCII PPM images for the process pipeline.
+
+images:
+  - name: runtime
+    image: python:3.12-slim
+
+inputs:
+  - name: images
+    repo: raw
+    branch: master
+    glob: "/*.ppm"
+
+pipelines:
+  - name: process
+    description: Convert P3 PPM images to a combined grayscale canvas and emit pixel statistics.
+    image: runtime
+    placement: cpu
+    input: images
+    jobTimeout: 5m
+    cmd:
+      - sh
+      - -c
+      - |
+        python3 - <<'PY'
+        import glob
+        import json
+        import os
+
+        in_dir = os.environ["images"]
+        out_dir = os.environ.get("OUT", "/sandman/out")
+        os.makedirs(out_dir, exist_ok=True)
+
+        def parse_p3(path):
+            tokens = []
+            with open(path, encoding="ascii") as fh:
+                for line in fh:
+                    tokens.extend(line.split("#", 1)[0].split())
+            if not tokens or tokens[0] != "P3":
+                raise ValueError("expected P3 ASCII PPM: " + path)
+            if len(tokens) < 4:
+                raise ValueError("truncated PPM header: " + path)
+            width, height, maxval = (int(tokens[i]) for i in (1, 2, 3))
+            if width <= 0 or height <= 0 or maxval <= 0:
+                raise ValueError("invalid PPM dimensions: " + path)
+            values = [int(t) for t in tokens[4:4 + width * height * 3]]
+            if len(values) < width * height * 3:
+                raise ValueError("truncated PPM pixels: " + path)
+            pixels = []
+            for i in range(0, width * height * 3, 3):
+                r, g, b = values[i], values[i + 1], values[i + 2]
+                pixels.append((299 * r + 587 * g + 114 * b + 500) // 1000)
+            return width, height, maxval, pixels
+
+        images = []
+        for path in sorted(glob.glob(os.path.join(in_dir, "*.ppm"))):
+            width, height, maxval, pixels = parse_p3(path)
+            images.append((os.path.basename(path), width, height, maxval, pixels))
+
+        canvas_width = sum(img[1] for img in images)
+        canvas_height = max((img[2] for img in images), default=0)
+        canvas = [255] * (canvas_width * canvas_height)
+        offset = 0
+        for _, width, height, _, pixels in images:
+            for y in range(height):
+                for x in range(width):
+                    canvas[y * canvas_width + offset + x] = pixels[y * width + x]
+            offset += width
+
+        with open(os.path.join(out_dir, "processed.ppm"), "w", encoding="ascii") as fh:
+            fh.write("P3\n")
+            fh.write(f"{canvas_width} {canvas_height}\n")
+            fh.write("255\n")
+            for y in range(canvas_height):
+                row = canvas[y * canvas_width:(y + 1) * canvas_width]
+                fh.write(" ".join(str(v) for v in row) + "\n")
+
+        flat = [v for img in images for v in img[4]]
+        stats = {
+            "images": len(images),
+            "width": canvas_width,
+            "height": canvas_height,
+            "pixels": len(flat),
+            "minLuminance": min(flat) if flat else 0,
+            "maxLuminance": max(flat) if flat else 0,
+            "meanLuminance": round(sum(flat) / len(flat), 4) if flat else 0.0,
+        }
+        with open(os.path.join(out_dir, "stats.json"), "w", encoding="utf-8") as fh:
+            json.dump(stats, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+        PY

@@ -903,6 +903,11 @@ type Pipeline struct {
 	// fails the job with an egress-related reason even though the output
 	// commit itself succeeded.
 	Egress *Egress `json:"egress,omitempty"`
+	// Quality is the optional output-quality declaration validated by the
+	// project parser and evaluated after a job's output is merged. It is
+	// stored as the raw JSON block so the daemon can decode it into the
+	// project schema without a client -> internal import cycle.
+	Quality json.RawMessage `json:"quality,omitempty"`
 	// Requires, when set, is an opt-in dispatch precondition: before a job
 	// runs, the daemon reads a context pack from a repository commit,
 	// evaluates it against one subject record, and refuses to dispatch
@@ -986,6 +991,7 @@ type PipelineInfo struct {
 	Secrets      []SecretMount    `json:"secrets,omitempty"`
 	Placement    string           `json:"placement,omitempty"`
 	Requires     *ContextRequires `json:"requires,omitempty"`
+	Quality      json.RawMessage  `json:"quality,omitempty"`
 	// JobCounts maps every job state to the number of that pipeline's
 	// jobs currently in that state, derived live from the job records
 	// and keyed strictly by state — a successful job increments only the

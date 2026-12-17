@@ -184,6 +184,8 @@ func Commands() []*cobra.Command {
 	cmds = append(cmds, statusCmd())     // one-glance fleet/pipeline/job view
 	cmds = append(cmds, newDagCmd())     // whole pipeline/repo graph, or a subgraph
 	cmds = append(cmds, newContextCmd()) // local context packs: validate/list/coverage
+	cmds = append(cmds, NewInitCmd())    // scaffold a project from a template
+	cmds = append(cmds, NewDevCmd())     // isolated local dev loop
 	cmds = append(cmds, &cobra.Command{
 		Use: "version",
 		Run: func(*cobra.Command, []string) { PrintVersion() },
@@ -399,6 +401,8 @@ func dataPlaneCommands() []*cobra.Command {
 		newDatasetDiffCmd(),
 		newDatasetLineageCmd(),
 		newDatasetImpactCmd(),
+		newTraceCmd(),
+		newPromoteCmd(),
 	}
 }
 
@@ -1137,6 +1141,7 @@ func statusCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&statusJSON, "json", false, "emit the stable JSON project status report")
+	attachProjectContextFlags(cmd)
 	productFlagErrors(cmd, &statusJSON)
 	return cmd
 }

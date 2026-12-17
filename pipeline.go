@@ -1540,6 +1540,7 @@ func (rec *pipelineRec) info() client.PipelineInfo {
 		Secrets:      rec.Pipeline.Transform.Secrets,
 		Placement:    rec.Pipeline.Placement,
 		Requires:     rec.Pipeline.Requires,
+		Quality:      rec.Pipeline.Quality,
 	}
 }
 

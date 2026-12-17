@@ -182,6 +182,7 @@ type jobOrchestrator struct {
 	outputs     jobOutputHandler
 	dispatch    jobWorkerDispatcher
 	deadline    jobDeadline
+	quality     jobQualityEvaluator
 }
 
 func (d *daemon) newJobOrchestrator() *jobOrchestrator {
@@ -195,6 +196,7 @@ func (d *daemon) newJobOrchestrator() *jobOrchestrator {
 		outputs:     daemonJobOutputHandler{d: d},
 		dispatch:    daemonJobWorkerDispatcher{d: d},
 		deadline:    daemonJobDeadline{},
+		quality:     daemonJobQualityEvaluator{d: d},
 	}
 }
 
@@ -529,6 +531,19 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 		}
 		return
 	}
+	// Evaluate declared output-quality checks against the merged staged
+	// output and persist the structured report as durable job evidence
+	// (<jobDir>/quality.json) before terminal success publication. The
+	// report's pass/fail policy (quarantine/failure) is applied by the
+	// quality-gate promotion layer; a nil/empty declaration is a no-op.
+	if o.quality != nil {
+		report, qerr := o.quality.EvaluateJobQuality(pl, rec, outDir)
+		if qerr != nil {
+			settlement.FailAndPublishEmpty(outCommit, "quality evaluation: "+qerr.Error(), "terminal failure", "")
+			return
+		}
+		_ = report
+	}
 	// The success path's post-publication work (statistics, egress, the
 	// terminal success record, dedup) runs inside internal/jobs after the
 	// commit is published but before downstream is notified, so a
@@ -816,19 +831,20 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 	// indices reserved from the picked host (never "all GPUs") and released
 	// when the job settles; a cancel while unplaced settles the job killed
 	// like any other in-flight cancel.
-	// Scheduler affinity hints: when the fleet has a cache-enabled worker,
-	// compute the job's input digests so eligible cached workers are
-	// preferred. Hints never relax placement/GPU/liveness constraints, and a
-	// resolution failure simply yields no hints (preparation reports the
-	// real error later).
-	var affinity []string
-	affinityComputed := false
+	// Data-aware placement scoring (placement-policy-v1): when the fleet has
+	// a cache-enabled worker, resolve the job's input digests and byte sizes
+	// so cached bytes and transfer time enter scoring. Hard constraints and
+	// explicit overrides are evaluated before scores; input resolution
+	// failure simply leaves score inputs empty (preparation reports the real
+	// error later).
+	request := placementRequestForJob(pl, rec, wantGPU)
+	inputsComputed := false
 	for {
-		if !affinityComputed && p.d.hosts.anyCachedHost() {
-			affinity = p.d.inputAffinityDigests(pl, rec)
-			affinityComputed = true
+		if !inputsComputed && p.d.hosts.anyCachedHost() {
+			request.InputFiles = p.d.placementInputFiles(pl, rec)
+			inputsComputed = true
 		}
-		if h, gpus, ok := p.d.hosts.pickAndReserveFor(pl.Pipeline.Placement, wantGPU, affinity); ok {
+		if h, gpus, lease, _, ok := p.d.hosts.pickAndReserveScored(request); ok {
 			hostName := h.Name
 			rec.Worker = hostName
 			rec.WorkerKind = "worker"
@@ -840,7 +856,7 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 				Host: &h,
 				Gpus: gpus,
 				Release: func() {
-					p.d.hosts.release(hostName, gpus)
+					p.d.hosts.releasePlacementLease(lease)
 				},
 			}
 		}

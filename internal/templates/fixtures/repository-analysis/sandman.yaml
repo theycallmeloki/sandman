@@ -1,0 +1,112 @@
+apiVersion: sandman/v1
+kind: Project
+name: {{PROJECT}}
+description: Deterministic repository snapshot analysis starter pipeline.
+
+repos:
+  - name: raw
+    description: Sample repository snapshot JSON for the analyze pipeline.
+
+images:
+  - name: runtime
+    image: python:3.12-slim
+
+inputs:
+  - name: snapshot
+    repo: raw
+    branch: master
+    glob: "/*.json"
+
+pipelines:
+  - name: analyze
+    description: Summarize repository files, languages, commits, and authors into analysis.json and summary.md.
+    image: runtime
+    placement: cpu
+    input: snapshot
+    jobTimeout: 5m
+    cmd:
+      - sh
+      - -c
+      - |
+        python3 - <<'PY'
+        import glob
+        import json
+        import os
+
+        in_dir = os.environ["snapshot"]
+        out_dir = os.environ.get("OUT", "/sandman/out")
+        os.makedirs(out_dir, exist_ok=True)
+
+        reports = []
+        for path in sorted(glob.glob(os.path.join(in_dir, "*.json"))):
+            with open(path, encoding="utf-8") as fh:
+                repo = json.load(fh)
+            files = repo.get("files") or []
+            commits = repo.get("commits") or []
+            languages = {}
+            total_bytes = 0
+            total_lines = 0
+            for entry in files:
+                language = str(entry.get("language") or "unknown")
+                size = int(entry.get("bytes") or 0)
+                lines = int(entry.get("lines") or 0)
+                total_bytes += size
+                total_lines += lines
+                lang = languages.setdefault(language, {"files": 0, "bytes": 0, "lines": 0})
+                lang["files"] += 1
+                lang["bytes"] += size
+                lang["lines"] += lines
+            authors = {}
+            for commit in commits:
+                author = str(commit.get("author") or "unknown")
+                authors[author] = authors.get(author, 0) + 1
+            largest = sorted(
+                (
+                    {
+                        "path": str(f.get("path") or ""),
+                        "language": str(f.get("language") or "unknown"),
+                        "bytes": int(f.get("bytes") or 0),
+                        "lines": int(f.get("lines") or 0),
+                    }
+                    for f in files
+                ),
+                key=lambda f: (-f["bytes"], f["path"]),
+            )[:5]
+            reports.append({
+                "name": str(repo.get("name") or os.path.basename(path)),
+                "branch": str(repo.get("branch") or ""),
+                "files": len(files),
+                "totalBytes": total_bytes,
+                "totalLines": total_lines,
+                "languages": languages,
+                "commits": len(commits),
+                "authors": authors,
+                "largestFiles": largest,
+            })
+        reports.sort(key=lambda r: (r["name"], r["branch"]))
+
+        analysis = {"repositoryCount": len(reports), "repositories": reports}
+        with open(os.path.join(out_dir, "analysis.json"), "w", encoding="utf-8") as fh:
+            json.dump(analysis, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+
+        lines = ["# Repository analysis", ""]
+        for report in reports:
+            lines.extend([
+                f"## {report['name']} ({report['branch']})",
+                "",
+                f"- files: {report['files']}",
+                f"- total bytes: {report['totalBytes']}",
+                f"- total lines: {report['totalLines']}",
+                f"- commits: {report['commits']}",
+                "",
+                "| language | files | bytes | lines |",
+                "| --- | --- | --- | --- |",
+            ])
+            for language in sorted(report["languages"]):
+                info = report["languages"][language]
+                lines.append(f"| {language} | {info['files']} | {info['bytes']} | {info['lines']} |")
+            lines.append("")
+        with open(os.path.join(out_dir, "summary.md"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        PY
