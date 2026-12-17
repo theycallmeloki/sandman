@@ -392,15 +392,25 @@ func TestPropagationUsesPersistedRequest(t *testing.T) {
 	if j.ExecutionStarted != "" {
 		t.Fatalf("propagated job executed (ExecutionStarted %q); it must not run work", j.ExecutionStarted)
 	}
-	if j.OutputCommit == "" {
+	// The terminal job record is durable before the empty output commit is
+	// opened/linked/finished. Wait for the durable OutputCommit link and
+	// publication instead of racing the two-step propagated settlement.
+	deadline := time.Now().Add(10 * time.Second)
+	var outID string
+	for time.Now().Before(deadline) {
+		cur, lerr := d.loadJobRec(j.ID)
+		if lerr == nil && cur.OutputCommit != "" {
+			outID = cur.OutputCommit
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if outID == "" {
 		t.Fatal("propagated failure published no output commit; the DAG must stay continuous")
 	}
-	// The terminal job record is durable before the empty output commit is
-	// finished; wait for publication instead of racing it.
-	deadline := time.Now().Add(10 * time.Second)
 	var out *store.CommitRec
 	for time.Now().Before(deadline) {
-		out, err = st.LoadCommitByID(j.OutputCommit)
+		out, err = st.LoadCommitByID(outID)
 		if err == nil && out.Finished {
 			break
 		}
@@ -410,7 +420,7 @@ func TestPropagationUsesPersistedRequest(t *testing.T) {
 		t.Fatalf("load propagated output: %v", err)
 	}
 	if out == nil || !out.Finished {
-		t.Fatalf("propagated output %s is not finished", j.OutputCommit)
+		t.Fatalf("propagated output %s is not finished", outID)
 	}
 	for _, want := range []string{u1.ID, e1.ID} {
 		if !containsP1(out.Provenance, want) {
