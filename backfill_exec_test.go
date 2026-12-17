@@ -70,19 +70,23 @@ func (r *bfGateRunner) releaseName(name string) {
 	}
 }
 
-func (r *bfGateRunner) releaseFirst() {
+// releaseJob releases the datum run for jobID, matching the container name
+// which is built from the job id.
+func (r *bfGateRunner) releaseJob(jobID string) bool {
 	r.mu.Lock()
 	var target string
 	for _, n := range r.names {
-		if !r.release[n] {
+		if !r.release[n] && strings.Contains(n, jobID) {
 			target = n
 			break
 		}
 	}
 	r.mu.Unlock()
-	if target != "" {
-		r.releaseName(target)
+	if target == "" {
+		return false
 	}
+	r.releaseName(target)
+	return true
 }
 
 func (r *bfGateRunner) releaseAll() {
@@ -304,8 +308,35 @@ func TestBackfillConcurrencyBoundAndProgress(t *testing.T) {
 	if total != 2 || maxSeen > 2 {
 		t.Fatalf("concurrency bound violated before release: max=%d total=%d", maxSeen, total)
 	}
-	// Releasing one lets exactly the next item dispatch.
-	runner.releaseFirst()
+	// Releasing the job whose pipeline owns the next pending item lets
+	// exactly the next item dispatch. Per-pipeline gates serialize jobs of
+	// the same pipeline, so releasing an arbitrary job can leave the next
+	// pending item queued behind its own pipeline's running job.
+	nextPending := -1
+	for i := range rec.Items {
+		if rec.Items[i].State == client.BackfillItemPending {
+			nextPending = i
+			break
+		}
+	}
+	if nextPending < 0 {
+		t.Fatalf("no pending item after initial dispatch: %+v", rec.Items)
+	}
+	nextPipeline := rec.Items[nextPending].Pipeline
+	var releaseID string
+	for _, jid := range rec.Progress.RunningJobs {
+		jr, err := d.loadJobRec(jid)
+		if err == nil && jr.Pipeline == nextPipeline {
+			releaseID = jid
+			break
+		}
+	}
+	if releaseID == "" {
+		t.Fatalf("no running job for next pending pipeline %q: running=%v", nextPipeline, rec.Progress.RunningJobs)
+	}
+	if !runner.releaseJob(releaseID) {
+		t.Fatalf("no gated runner found for job %s (names=%v)", releaseID, runner.names)
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		active, max, total := runner.snapshot()
@@ -316,7 +347,8 @@ func TestBackfillConcurrencyBoundAndProgress(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("third item was not dispatched: total=%d active=%d", total, active)
+			cur, getErr := c.GetBackfill(rec.ID)
+			t.Fatalf("third item was not dispatched: total=%d active=%d getErr=%v record=%+v", total, active, getErr, cur)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

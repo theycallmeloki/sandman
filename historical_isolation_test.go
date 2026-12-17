@@ -103,6 +103,10 @@ func TestHistoricalExecutionIsolatesEgressDownstreamStatsHealthAndDedup(t *testi
 		})
 	}
 
+	// Drain the live job's asynchronous publication/delivery work before
+	// snapshotting health; otherwise a normal pending→terminal transition
+	// can look like a historical mutation.
+	waitTerminalDeliveries(t, d)
 	liveMasterHead := st.HeadCommit(p.Name, "master")
 	liveDedupPath := d.dedupPath(p.Name)
 	liveDedupBefore, err := os.ReadFile(liveDedupPath)
