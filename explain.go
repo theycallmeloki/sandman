@@ -64,11 +64,11 @@ func (d *daemon) scanJobRecsBounded() ([]jobRec, bool) {
 		if err != nil {
 			continue
 		}
-		var rec jobRec
-		if json.Unmarshal(b, &rec) != nil {
+		rec, err := decodeJobRec(b)
+		if err != nil {
 			continue
 		}
-		out = append(out, rec)
+		out = append(out, *rec)
 	}
 	return out, truncated
 }
@@ -857,6 +857,21 @@ func (d *daemon) explainJob(id string) (client.ExplainJob, error) {
 	}
 	if out.InputCommits == nil {
 		out.InputCommits = []string{}
+	}
+	if rec.ExecutionPlan != nil {
+		hash := rec.ExecutionPlanHash
+		if hash == "" {
+			hash = rec.ExecutionPlan.IdentityHash()
+		}
+		out.ExecutionPlanHash = hash
+		out.ExecutionPlan = executionPlanSummaryFor(rec.ExecutionPlan, hash)
+		m := rec.Manifest
+		if m == nil && terminalJobState(rec.State) {
+			m = d.buildJobManifest(rec)
+		}
+		if m != nil {
+			out.PlanComparison = compareJobPlanToManifest(rec, m)
+		}
 	}
 	allJobs, _ := d.scanJobRecsBounded()
 	snaps := d.snapshotHosts()

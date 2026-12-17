@@ -146,6 +146,13 @@ type jobRec struct {
 	// carried-replay provenance when applicable. Failed-only replay carries
 	// successful datums from here instead of the live pipeline dedup table.
 	DatumResults map[string]datumState `json:"datumResults,omitempty"`
+	// ExecutionPlan is the immutable execution plan built before dispatch
+	// (mode, pipeline version/spec, image identity, bindings, cache and
+	// side-effect policy, resources, redacted transform intent).
+	// ExecutionPlanHash is its deterministic content identity. Both are
+	// optional for legacy records; load validates a present plan and hash.
+	ExecutionPlan     *execution.Plan `json:"executionPlan,omitempty"`
+	ExecutionPlanHash string          `json:"executionPlanHash,omitempty"`
 }
 
 // The immutable execution-request bindings live in internal/execution;
@@ -169,8 +176,14 @@ func bindInputs(in *client.Input, heads []client.Commit) []inputBinding {
 }
 
 // jobExecutionRequest projects a job record onto its immutable execution
-// request for resolution/materialization by internal/execution.
+// request for resolution/materialization by internal/execution. A job with
+// a persisted execution plan uses the plan's frozen request/bindings; legacy
+// records use their persisted fields through the documented compatibility
+// path.
 func jobExecutionRequest(rec *jobRec) execution.Request {
+	if rec != nil && rec.ExecutionPlan != nil {
+		return rec.ExecutionPlan.ExecutionRequest()
+	}
 	return execution.Request{
 		Input:          rec.Input,
 		BindingVersion: rec.InputBindingVersion,
@@ -184,24 +197,29 @@ func (d *daemon) jobDir(id string) string {
 }
 
 func (rec *jobRec) job() client.Job {
+	planHash := rec.ExecutionPlanHash
+	if planHash == "" && rec.ExecutionPlan != nil {
+		planHash = rec.ExecutionPlan.IdentityHash()
+	}
 	return client.Job{
-		ID:               rec.ID,
-		Pipeline:         rec.Pipeline,
-		State:            rec.State,
-		Reason:           rec.Reason,
-		InputCommits:     rec.InputCommits,
-		OutputCommit:     rec.OutputCommit,
-		Started:          rec.Started,
-		ExecutionStarted: rec.ExecutionStarted,
-		Finished:         rec.Finished,
-		Image:            rec.Image,
-		ImageDigest:      rec.ImageDigest,
-		Version:          rec.Version,
-		StatsCommit:      rec.StatsCommit,
-		Processed:        rec.Processed,
-		Recovered:        rec.Recovered,
-		Failed:           rec.Failed,
-		Skipped:          rec.Skipped,
+		ID:                rec.ID,
+		Pipeline:          rec.Pipeline,
+		State:             rec.State,
+		Reason:            rec.Reason,
+		InputCommits:      rec.InputCommits,
+		OutputCommit:      rec.OutputCommit,
+		Started:           rec.Started,
+		ExecutionStarted:  rec.ExecutionStarted,
+		Finished:          rec.Finished,
+		Image:             rec.Image,
+		ImageDigest:       rec.ImageDigest,
+		Version:           rec.Version,
+		StatsCommit:       rec.StatsCommit,
+		Processed:         rec.Processed,
+		Recovered:         rec.Recovered,
+		Failed:            rec.Failed,
+		Skipped:           rec.Skipped,
+		ExecutionPlanHash: planHash,
 	}
 }
 
@@ -213,6 +231,23 @@ func (d *daemon) saveJob(rec *jobRec) (err error) {
 			d.recordMetadataWriteFailure()
 		}
 	}()
+	// A persisted plan must be valid and carry its recorded identity hash
+	// before any manifest or record bytes are derived from it.
+	if rec.ExecutionPlan != nil {
+		if err := rec.ExecutionPlan.Validate(); err != nil {
+			return fmt.Errorf("job %s: invalid executionPlan: %w", rec.ID, err)
+		}
+		hash := rec.ExecutionPlan.IdentityHash()
+		if hash == "" {
+			return fmt.Errorf("job %s: executionPlan has no identity hash", rec.ID)
+		}
+		if rec.ExecutionPlanHash != "" && rec.ExecutionPlanHash != hash {
+			return fmt.Errorf("job %s: executionPlanHash mismatch: got %s, want %s", rec.ID, rec.ExecutionPlanHash, hash)
+		}
+		rec.ExecutionPlanHash = hash
+	} else if rec.ExecutionPlanHash != "" {
+		return fmt.Errorf("job %s: executionPlanHash is present without executionPlan", rec.ID)
+	}
 	// Stamp the job's published output commit onto each recorded per-datum
 	// result that does not already carry one. The per-datum mapping stays
 	// owned by this job; a carried replay result keeps its original source
@@ -381,22 +416,16 @@ func (d *daemon) listJobsFiltered(pipeline, outputCommit string, states []string
 func (d *daemon) inspectJob(id string) (client.Job, error) {
 	var info client.Job
 	var rec *jobRec
-	if b, err := os.ReadFile(filepath.Join(d.jobDir(id), "job.json")); err == nil {
-		var r jobRec
-		if json.Unmarshal(b, &r) == nil {
-			rec = &r
-			info = rec.job()
-		}
+	if r, err := d.loadJobRec(id); err == nil {
+		rec = r
+		info = rec.job()
 	}
 	// a job may also be keyed by the output commit it produced
 	if info.ID == "" {
 		if jid, ok := d.outputJobs().Smallest(id); ok {
-			if b, err := os.ReadFile(filepath.Join(d.jobDir(jid), "job.json")); err == nil {
-				var r jobRec
-				if json.Unmarshal(b, &r) == nil {
-					rec = &r
-					info = rec.job()
-				}
+			if r, err := d.loadJobRec(jid); err == nil {
+				rec = r
+				info = rec.job()
 			}
 		}
 	}
@@ -414,11 +443,8 @@ func (d *daemon) inspectJob(id string) (client.Job, error) {
 	// keyed by output commit: load the record so the progress snapshot
 	// (below) still has the datum set and states
 	if rec == nil {
-		if b, err := os.ReadFile(filepath.Join(d.jobDir(info.ID), "job.json")); err == nil {
-			var r jobRec
-			if json.Unmarshal(b, &r) == nil {
-				rec = &r
-			}
+		if r, err := d.loadJobRec(info.ID); err == nil {
+			rec = r
 		}
 	}
 	// the live per-worker status
@@ -694,22 +720,19 @@ func jobExecutionImage(tr *client.Transform) string {
 // watched branch identity independently of each commit's original branch,
 // including nested cross/join/group/union sides, so dispatch/restart/replay
 // can reconstruct the exact frozen request.
+func decodeJobRec(b []byte) (*jobRec, error) {
+	var rec jobRec
+	if err := json.Unmarshal(b, &rec); err != nil {
+		return nil, err
+	}
+	if err := validateLoadedJobPlan(&rec); err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
 func newJobRec(pl pipelineRec, heads []client.Commit, id string) *jobRec {
-	rec := &jobRec{ID: id, Pipeline: pl.Pipeline.Name, State: stateQueued,
-		Started: now(), Image: jobImageRef(pl.Pipeline.Transform),
-		Version: pl.Version, SpecCommit: pl.SpecCommit,
-		Transform: pl.Pipeline.Transform, Input: pl.Pipeline.Input}
-	if pl.Pipeline.Input != nil {
-		rec.InputBindings = bindInputs(pl.Pipeline.Input, heads)
-		rec.InputBindingVersion = inputBindingsVersion
-	}
-	seen := map[string]bool{}
-	for _, bind := range rec.InputBindings {
-		if bind.Commit != "" && !seen[bind.Commit] {
-			seen[bind.Commit] = true
-			rec.InputCommits = append(rec.InputCommits, bind.Commit)
-		}
-	}
+	rec, _ := newJobRecForMode(pl, heads, id, execution.ModeNormal, jobPlanOptions{})
 	return rec
 }
 
@@ -939,7 +962,12 @@ func (d *daemon) notifyCommitBody(delivery *commitDelivery, cm client.Commit, al
 			continue
 		}
 		id := newJobID(d.name)
-		jr := newJobRec(*rec, heads, id)
+		jr, planErr := newJobRecForMode(*rec, heads, id, execution.ModeNormal, jobPlanOptions{})
+		if planErr != nil {
+			markSkipped(name, "execution plan: "+planErr.Error())
+			rt.triggerMu.Unlock()
+			continue
+		}
 		jr.Delivery = delivery.Key
 		var saveErr error
 		if f := d.runtime().publicationFault; f != nil {

@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"sandman/client"
+	"sandman/internal/execution"
 )
 
 // jobIsHistoricalRec reports whether a job record represents a historical
@@ -26,6 +27,9 @@ import (
 func jobIsHistoricalRec(rec *jobRec) bool {
 	if rec == nil {
 		return false
+	}
+	if rec.ExecutionPlan != nil && rec.ExecutionPlan.Mode.Historical() {
+		return true
 	}
 	if rec.ReplayOf != "" || rec.ReplayMode != "" || rec.BackfillID != "" {
 		return true
@@ -56,6 +60,9 @@ func effectiveSideEffectPolicyForJob(rec *jobRec) client.SideEffectPolicy {
 	if rec == nil {
 		return client.LiveSideEffectPolicy()
 	}
+	if rec.ExecutionPlan != nil {
+		return rec.ExecutionPlan.ClientSideEffectPolicy()
+	}
 	if rec.SideEffects != nil {
 		return *rec.SideEffects
 	}
@@ -76,7 +83,20 @@ func resolveJobSideEffectPolicy(rec *jobRec, pl pipelineRec) (client.SideEffectP
 	}
 	historical := jobIsHistoricalRec(rec)
 	var policy client.SideEffectPolicy
-	if rec.SideEffects != nil {
+	if rec.ExecutionPlan != nil {
+		if err := rec.ExecutionPlan.Validate(); err != nil {
+			return client.LiveSideEffectPolicy(), err
+		}
+		policy = rec.ExecutionPlan.ClientSideEffectPolicy()
+		if rec.SideEffects != nil {
+			if err := rec.SideEffects.Validate(); err != nil {
+				return *rec.SideEffects, err
+			}
+			if err := planSideEffectPolicyMismatch(policy, *rec.SideEffects); err != nil {
+				return policy, err
+			}
+		}
+	} else if rec.SideEffects != nil {
 		policy = *rec.SideEffects
 	} else if historical {
 		policy = defaultHistoricalPolicyForJob(rec)
@@ -188,6 +208,12 @@ func historicalDedupNamespace(rec *jobRec) string {
 // (or "" for a live job).
 func dedupNamespaceForJob(rec *jobRec) string {
 	if rec == nil {
+		return ""
+	}
+	if rec.ExecutionPlan != nil {
+		if rec.ExecutionPlan.CachePolicy.Mode == execution.CachePolicyIsolatedHistorical {
+			return rec.ExecutionPlan.CachePolicy.Namespace
+		}
 		return ""
 	}
 	if rec.SideEffects != nil && !rec.SideEffects.Historical && !jobIsHistoricalRec(rec) {

@@ -349,11 +349,7 @@ func (d *daemon) loadJobRec(id string) (*jobRec, error) {
 	if err != nil {
 		return nil, err
 	}
-	var rec jobRec
-	if err := json.Unmarshal(b, &rec); err != nil {
-		return nil, err
-	}
-	return &rec, nil
+	return decodeJobRec(b)
 }
 
 type logQueryResult struct {

@@ -213,8 +213,26 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	outDir := filepath.Join(dir, "out")
 
 	rec := pre
+	var planErr error
 	if rec == nil {
-		rec = newJobRec(pl, heads, id)
+		rec, planErr = newJobRecForMode(pl, heads, id, execution.ModeNormal, jobPlanOptions{})
+	} else if err := validateLoadedJobPlan(rec); err != nil {
+		planErr = err
+	}
+	if rec == nil {
+		// The plan build failed before a record existed; keep a minimal
+		// record so the failure settles durably through normal settlement.
+		rec = &jobRec{ID: id, Pipeline: pl.Pipeline.Name, State: stateQueued,
+			Started: now(), Version: pl.Version, SpecCommit: pl.SpecCommit,
+			Transform: pl.Pipeline.Transform, Input: pl.Pipeline.Input}
+	}
+	if planErr == nil && rec.ExecutionPlan != nil {
+		if err := verifyPlanMatchesPipeline(rec, pl); err != nil {
+			planErr = err
+		} else {
+			// Dispatch uses the plan's frozen output branch.
+			pl.Pipeline.OutputBranch = rec.ExecutionPlan.OutputBranch
+		}
 	}
 	policy, policyErr := resolveJobSideEffectPolicy(rec, pl)
 	historical := jobIsHistoricalRec(rec) || policy.Historical
@@ -241,6 +259,13 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 		// logged the failure and recorded it on the pipeline when possible,
 		// so a false result reports that the terminal record is not durable.
 		return settlement.Fail(reason, "terminal failure") == nil
+	}
+	if planErr != nil {
+		// A plan that cannot be reconciled with the dispatched pipeline
+		// snapshot fails explicitly before any side effect; never fall back
+		// to the current pipeline definition.
+		_ = settlement.Fail(planErr.Error(), "execution plan mismatch")
+		return
 	}
 	if policyErr != nil {
 		// Structured policy mismatch surfaces before any output or resource
@@ -573,8 +598,15 @@ func (p daemonJobInputPreparer) Prepare(pl pipelineRec, rec *jobRec) (*preparedJ
 	// missing binding entry is an unsatisfied execution request. Nested
 	// cross/join/group/union leaves are all bound at job creation, with
 	// their view keys preserved.
+	req := jobExecutionRequest(rec)
 	in := pl.Pipeline.Input
-	mat, err := execution.Materialize(in, jobExecutionRequest(rec), p.d.store, p.d.store)
+	if rec.ExecutionPlan != nil {
+		if req.Input == nil {
+			return nil, fmt.Errorf("execution plan has no input declaration for %s mode", rec.ExecutionPlan.Mode)
+		}
+		in = req.Input
+	}
+	mat, err := execution.Materialize(in, req, p.d.store, p.d.store)
 	if err != nil {
 		return nil, err
 	}
@@ -605,7 +637,11 @@ func (p daemonJobInputPreparer) Prepare(pl pipelineRec, rec *jobRec) (*preparedJ
 		}
 		view := views[s.Name]
 		sd := enumerateDatums(view, s.Glob)
-		sd = chunkSideDatums(sd, pl.Pipeline.ChunkSpec, view)
+		chunkSpec := pl.Pipeline.ChunkSpec
+		if rec.ExecutionPlan != nil {
+			chunkSpec = rec.ExecutionPlan.Resources.ChunkSpec
+		}
+		sd = chunkSideDatums(sd, chunkSpec, view)
 		for j := range sd {
 			sd[j].Name = s.Name
 		}

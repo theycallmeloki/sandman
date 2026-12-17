@@ -15,9 +15,13 @@ package main
 // Every benchmark reports the operation time (op_ms), fixture generation
 // cost (setup_ms), fixture payload size (fixture_mb/files, which are
 // generated, not measured transfer), peak process RSS, heap allocation delta
-// during the measured operation, and an estimated cost in USD using
+// during the measured operation, process CPU time where the platform exposes
+// it (cpu_ms/cpu_user_ms/cpu_sys_ms/cpu_pct), procfs I/O counters where
+// available (disk_write_bytes from /proc/self/io write_bytes,
+// write_syscall_bytes from wchar), and an estimated cost in USD using
 // SANDMAN_BENCH_COST_PER_HOUR (default 0.50 USD/hour; a documented reference
-// rate, not a provider quote).
+// rate, not a provider quote). When SANDMAN_BENCH_METRICS_FILE is set, every
+// report is also appended as one JSON line for structured baseline capture.
 
 import (
 	"encoding/json"
@@ -72,6 +76,23 @@ func (c benchConfig) int(b *testing.B, envName string, smoke, full int) int {
 		v, err := strconv.Atoi(raw)
 		if err != nil || v < 0 {
 			b.Fatalf("SANDMAN_BENCH_%s=%q: want a non-negative integer", envName, raw)
+		}
+		return v
+	}
+	if c.full() {
+		return full
+	}
+	return smoke
+}
+
+// int64 is int with a 64-bit result for byte/transfer sizes that exceed a
+// 32-bit int on small architectures.
+func (c benchConfig) int64(b *testing.B, envName string, smoke, full int64) int64 {
+	b.Helper()
+	if raw := strings.TrimSpace(os.Getenv("SANDMAN_BENCH_" + envName)); raw != "" {
+		v, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || v < 0 {
+			b.Fatalf("SANDMAN_BENCH_%s=%q: want a non-negative 64-bit integer", envName, raw)
 		}
 		return v
 	}
@@ -180,19 +201,65 @@ func benchPayload(seed, size int) []byte {
 	return out
 }
 
+type benchProcIO struct {
+	Available  bool
+	ReadBytes  int64 // storage layer bytes read (/proc/self/io read_bytes)
+	WriteBytes int64 // storage layer bytes written (/proc/self/io write_bytes)
+	Rchar      int64 // characters read via read syscalls
+	Wchar      int64 // characters written via write syscalls
+}
+
+func readBenchProcIO() benchProcIO {
+	data, err := os.ReadFile("/proc/self/io")
+	if err != nil {
+		return benchProcIO{}
+	}
+	out := benchProcIO{Available: true}
+	for _, line := range strings.Split(string(data), "\n") {
+		key, raw, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		v, perr := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+		if perr != nil {
+			continue
+		}
+		switch key {
+		case "read_bytes":
+			out.ReadBytes = v
+		case "write_bytes":
+			out.WriteBytes = v
+		case "rchar":
+			out.Rchar = v
+		case "wchar":
+			out.Wchar = v
+		}
+	}
+	return out
+}
+
 type benchMemSnapshot struct {
 	TotalAlloc uint64
 	HeapAlloc  uint64
 	PeakRSS    int64
+	CPUUser    time.Duration
+	CPUSys     time.Duration
+	HasCPU     bool
+	IO         benchProcIO
 }
 
 func readBenchMem() benchMemSnapshot {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
+	user, sys, cpuOK := readProcessCPUTime()
 	return benchMemSnapshot{
 		TotalAlloc: ms.TotalAlloc,
 		HeapAlloc:  ms.HeapAlloc,
 		PeakRSS:    readPeakRSSBytes(),
+		CPUUser:    user,
+		CPUSys:     sys,
+		HasCPU:     cpuOK,
+		IO:         readBenchProcIO(),
 	}
 }
 
@@ -232,9 +299,68 @@ func benchCostPerHour() float64 {
 	return v
 }
 
-// reportBenchMetrics reports a benchmark's time, memory, generated-fixture,
-// and cost metrics. wall is the total measured operation time across b.N
-// iterations; setup is excluded.
+// benchMetricsSinkMu serializes appends when SANDMAN_BENCH_METRICS_FILE is
+// configured (sub-benchmarks may report from parallel/sequential contexts).
+var benchMetricsSinkMu sync.Mutex
+
+// benchMetricsRecord is the JSONL schema written when
+// SANDMAN_BENCH_METRICS_FILE is set.
+type benchMetricsRecord struct {
+	SchemaVersion int                `json:"schemaVersion"`
+	Benchmark     string             `json:"benchmark"`
+	Mode          string             `json:"mode"`
+	RecordedAt    string             `json:"recordedAt"`
+	Metrics       map[string]float64 `json:"metrics"`
+}
+
+func appendBenchMetricsJSON(name string, metrics map[string]float64) error {
+	path := strings.TrimSpace(os.Getenv("SANDMAN_BENCH_METRICS_FILE"))
+	if path == "" {
+		return nil
+	}
+	mode := strings.ToLower(strings.TrimSpace(os.Getenv("SANDMAN_BENCH_MODE")))
+	if mode == "" {
+		mode = benchModeSmoke
+	}
+	rec := benchMetricsRecord{
+		SchemaVersion: 1,
+		Benchmark:     name,
+		Mode:          mode,
+		RecordedAt:    time.Now().UTC().Format(time.RFC3339Nano),
+		Metrics:       metrics,
+	}
+	line, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	line = append(line, '\n')
+	benchMetricsSinkMu.Lock()
+	defer benchMetricsSinkMu.Unlock()
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err := f.Write(line); err != nil {
+		return err
+	}
+	return f.Sync()
+}
+
+// benchLatencyExtra adds p50/p95/p99/max latency metrics (milliseconds) under
+// prefix (e.g. "latency_" or "refresh_"). Percentiles use the same sorted
+// nearest-index method as the concurrent-publication benchmark.
+func benchLatencyExtra(prefix string, durations []time.Duration, extra map[string]float64) {
+	_, p50, p95, p99, maxMs := benchDurationStats(durations)
+	extra[prefix+"p50_ms"] = p50
+	extra[prefix+"p95_ms"] = p95
+	extra[prefix+"p99_ms"] = p99
+	extra[prefix+"max_ms"] = maxMs
+}
+
+// reportBenchMetrics reports a benchmark's time, memory, CPU, I/O,
+// generated-fixture, and cost metrics. wall is the total measured operation
+// time across b.N iterations; setup is excluded.
 func reportBenchMetrics(b *testing.B, wall time.Duration, fixture fixtureStats, before, after benchMemSnapshot, extra map[string]float64) {
 	b.Helper()
 	iters := float64(b.N)
@@ -259,6 +385,41 @@ func reportBenchMetrics(b *testing.B, wall time.Duration, fixture fixtureStats, 
 		"cost_usd":             wall.Seconds() * rate / 3600,
 		"cost_rate_usd_per_hr": rate,
 	}
+	if before.HasCPU && after.HasCPU {
+		userDelta := after.CPUUser - before.CPUUser
+		sysDelta := after.CPUSys - before.CPUSys
+		if userDelta < 0 {
+			userDelta = 0
+		}
+		if sysDelta < 0 {
+			sysDelta = 0
+		}
+		total := userDelta + sysDelta
+		metrics["cpu_ms"] = total.Seconds() * 1000 / iters
+		metrics["cpu_user_ms"] = userDelta.Seconds() * 1000 / iters
+		metrics["cpu_sys_ms"] = sysDelta.Seconds() * 1000 / iters
+		if wall > 0 {
+			metrics["cpu_pct"] = total.Seconds() / wall.Seconds() * 100
+		}
+	}
+	if before.IO.Available && after.IO.Available {
+		writeDelta := after.IO.WriteBytes - before.IO.WriteBytes
+		wcharDelta := after.IO.Wchar - before.IO.Wchar
+		rcharDelta := after.IO.Rchar - before.IO.Rchar
+		if writeDelta < 0 {
+			writeDelta = 0
+		}
+		if wcharDelta < 0 {
+			wcharDelta = 0
+		}
+		if rcharDelta < 0 {
+			rcharDelta = 0
+		}
+		metrics["disk_write_bytes"] = float64(writeDelta) / iters
+		metrics["disk_write_mb"] = float64(writeDelta) / iters / (1 << 20)
+		metrics["write_syscall_bytes"] = float64(wcharDelta) / iters
+		metrics["read_syscall_bytes"] = float64(rcharDelta) / iters
+	}
 	for k, v := range extra {
 		metrics[k] = v
 	}
@@ -269,6 +430,9 @@ func reportBenchMetrics(b *testing.B, wall time.Duration, fixture fixtureStats, 
 	sort.Strings(keys)
 	for _, k := range keys {
 		b.ReportMetric(metrics[k], k)
+	}
+	if err := appendBenchMetricsJSON(b.Name(), metrics); err != nil {
+		b.Fatalf("write SANDMAN_BENCH_METRICS_FILE: %v", err)
 	}
 }
 

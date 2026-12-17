@@ -259,7 +259,14 @@ the complete per-leaf input bindings/policy. For each item the coordinator:
    side-effect policy;
 3. creates one ordinary durable job record as a manual job (not a
    downstream processing wave) and spawns it through the normal job
-   execution/settlement/publication path.
+   execution/settlement/publication path. The record persists the
+   schema-version-1 execution plan (`executionPlan`, `executionPlanHash`)
+   built from the frozen snapshot and complete bindings in mode `backfill`,
+   with its isolated destination branch, isolated historical cache
+   namespace, pinned digest when known, and disabled live side effects; the
+   terminal manifest records the same plan hash and plan-versus-evidence
+   comparison. Legacy frozen items whose snapshot predates spec-commit
+   identity remain executable through the frozen compatibility fields.
 
 A pipeline update mid-backfill therefore affects only future pipelines: every
 already-accepted backfill item continues to run the version, transform,

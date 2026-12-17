@@ -4,16 +4,22 @@
 #
 # Usage:
 #   scripts/benchmarks.sh [--mode smoke|full] [--focused]
-#                         [--bench REGEX] [--thresholds FILE]
-#                         [--strict-thresholds]
+#                         [--bench REGEX] [--metrics FILE]
+#                         [--thresholds FILE] [--strict-thresholds]
 #
 # Modes:
 #   smoke  CI/developer defaults: bounded fixtures, seconds to run (default)
-#   full   release-review target sizes (100k jobs/commits, 1M deliveries/
-#          retention dirs, 10k unresolved trigger deliveries)
+#   full   release-review target sizes: 100k jobs/commits/revisions, 1M
+#          deliveries/retention dirs, 10k backfill items, 32/64/128
+#          publishers, 10 GiB worker input transfer, 100k ingestion files,
+#          100 dashboard clients, backup under sustained write load
 #
 # Focused mode runs only the concurrent publication benchmark at smoke scale
 # unless --mode full is also given.
+#
+# --metrics FILE appends each reported benchmark as one JSON line for
+# structured baseline capture (same as SANDMAN_BENCH_METRICS_FILE). FILE is
+# truncated before the run.
 #
 # Threshold file format (one per line, # comments allowed):
 #   BenchmarkName.metric=MAX_VALUE
@@ -37,12 +43,13 @@ fi
 export GOTOOLCHAIN
 
 usage() {
-  sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
 }
 
 mode="${SANDMAN_BENCH_MODE:-smoke}"
 focused=0
 bench_regex=""
+metrics="${SANDMAN_BENCH_METRICS_FILE:-}"
 thresholds="${SANDMAN_BENCH_THRESHOLDS:-}"
 strict=0
 
@@ -55,6 +62,9 @@ while [ $# -gt 0 ]; do
     --bench)
       [ $# -ge 2 ] || { echo "benchmarks: --bench needs a regex" >&2; exit 2; }
       bench_regex="$2"; shift 2 ;;
+    --metrics)
+      [ $# -ge 2 ] || { echo "benchmarks: --metrics needs a file" >&2; exit 2; }
+      metrics="$2"; shift 2 ;;
     --thresholds)
       [ $# -ge 2 ] || { echo "benchmarks: --thresholds needs a file" >&2; exit 2; }
       thresholds="$2"; shift 2 ;;
@@ -74,12 +84,20 @@ if [ -n "$bench_regex" ]; then
 elif [ "$focused" -eq 1 ]; then
   regex='^BenchmarkConcurrentPublication$'
 else
-  regex='^Benchmark(ColdDaemonStartup|PublicationRecovery|RepositoryStartup|TriggerRecovery|BackupWithCAS|RetentionSweep|ConcurrentPublication)$'
+  regex='^Benchmark(ColdDaemonStartup|HistoricalJobLookup|PublicationRecovery|BackfillPlanning|BackfillScaling|RepositoryStartup|TriggerRecovery|BackupWithCAS|BackupUnderLoad|RetentionSweep|ConcurrentPublication|ConcurrentPublicationScale|WorkerInputTransfer|DirectoryIngestion|DashboardQueries)$'
 fi
 
 if [ -n "$thresholds" ] && [ ! -r "$thresholds" ]; then
   echo "benchmarks: threshold file not readable: $thresholds" >&2
   exit 2
+fi
+
+if [ -n "$metrics" ]; then
+  if ! : > "$metrics" 2>/dev/null; then
+    echo "benchmarks: cannot write metrics file: $metrics" >&2
+    exit 2
+  fi
+  export SANDMAN_BENCH_METRICS_FILE="$metrics"
 fi
 
 export SANDMAN_BENCH_MODE="$mode"
@@ -99,7 +117,7 @@ if [ "$mode" = "full" ] && [ -z "${SANDMAN_BENCH_TMPDIR:-}" ]; then
   export SANDMAN_BENCH_TMPDIR="$tmp_root"
 fi
 
-echo "==> mode=$mode regex=$regex${SANDMAN_BENCH_TMPDIR:+ tmpdir=$SANDMAN_BENCH_TMPDIR}" >&2
+echo "==> mode=$mode regex=$regex${SANDMAN_BENCH_TMPDIR:+ tmpdir=$SANDMAN_BENCH_TMPDIR}${metrics:+ metrics=$metrics}" >&2
 if ! go test . -run '^$' -bench "$regex" -benchtime=1x -count=1 2>&1 | tee "$log"; then
   exit 1
 fi

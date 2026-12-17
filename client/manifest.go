@@ -1,6 +1,10 @@
 package client
 
-import "net/url"
+import (
+	"fmt"
+	"net/url"
+	"strings"
+)
 
 // ManifestSchemaVersion is the version of the per-job reproducibility
 // manifest document returned by GetJobManifest / GetCommitManifest.
@@ -152,12 +156,117 @@ type ReproducibilityManifest struct {
 	// digest, execution config hash).
 	SideEffects       *SideEffectPolicy  `json:"sideEffects,omitempty"`
 	ExecutionIdentity *ExecutionIdentity `json:"executionIdentity,omitempty"`
+	// ExecutionPlanHash is the deterministic content identity hash of the
+	// immutable execution plan the job was created from. PlanComparison is
+	// the intended-plan versus observed-manifest comparison computed when
+	// the manifest was fixed. Legacy manifests without a plan omit both.
+	ExecutionPlanHash string          `json:"executionPlanHash,omitempty"`
+	PlanComparison    *PlanComparison `json:"planComparison,omitempty"`
 	// DatumResults is the immutable per-datum output mapping (sorted by
 	// datum id): outcome, input/output blob refs (path, hash, size), owning
 	// output commit, execution identity, and carried-replay provenance.
 	// Empty array (never null) for a record with no datum results; legacy
 	// manifests that predate the field decode with no entries.
 	DatumResults []ManifestDatumResult `json:"datumResults"`
+}
+
+// PlanMismatch is one field where the intended execution plan and the
+// recorded manifest evidence disagree. Plan and Manifest are safe,
+// redacted display values (never secret material).
+type PlanMismatch struct {
+	Field    string `json:"field"`
+	Plan     string `json:"plan"`
+	Manifest string `json:"manifest"`
+}
+
+// PlanComparison is the deterministic comparison between an immutable
+// execution plan (intent fixed before dispatch) and a reproducibility
+// manifest (observed evidence). Matches is true only when every compared
+// field agrees; Mismatches is always an array (never null).
+type PlanComparison struct {
+	PlanHash   string         `json:"planHash"`
+	Mode       string         `json:"mode"`
+	Matches    bool           `json:"matches"`
+	Mismatches []PlanMismatch `json:"mismatches"`
+}
+
+// ExecutionPlanMismatchError is the structured error returned when a plan
+// and manifest cannot be reconciled for verification, replay, or dispatch.
+// Field/Plan/Manifest describe the first mismatch; Mismatches carries all.
+type ExecutionPlanMismatchError struct {
+	Field      string         `json:"field"`
+	Plan       string         `json:"plan"`
+	Manifest   string         `json:"manifest"`
+	Mismatches []PlanMismatch `json:"mismatches,omitempty"`
+}
+
+func (e *ExecutionPlanMismatchError) Error() string {
+	if e == nil {
+		return "execution plan mismatch"
+	}
+	field, plan, manifest := e.Field, e.Plan, e.Manifest
+	if field == "" && len(e.Mismatches) > 0 {
+		field, plan, manifest = e.Mismatches[0].Field, e.Mismatches[0].Plan, e.Mismatches[0].Manifest
+	}
+	msg := fmt.Sprintf("execution plan mismatch: %s (plan=%q, manifest=%q)", field, plan, manifest)
+	if len(e.Mismatches) > 1 {
+		fields := make([]string, 0, len(e.Mismatches))
+		for _, m := range e.Mismatches {
+			fields = append(fields, m.Field)
+		}
+		msg += " [" + strings.Join(fields, ", ") + "]"
+	}
+	return msg
+}
+
+// NewExecutionPlanMismatchError builds the structured mismatch error from a
+// non-matching comparison.
+func NewExecutionPlanMismatchError(c PlanComparison) error {
+	if c.Matches {
+		return nil
+	}
+	e := &ExecutionPlanMismatchError{Mismatches: append([]PlanMismatch(nil), c.Mismatches...)}
+	if len(e.Mismatches) > 0 {
+		e.Field = e.Mismatches[0].Field
+		e.Plan = e.Mismatches[0].Plan
+		e.Manifest = e.Mismatches[0].Manifest
+	}
+	if e.Field == "" {
+		e.Field = "plan"
+	}
+	return e
+}
+
+// PlanSideEffects is the plan's redacted side-effect control projection.
+type PlanSideEffects struct {
+	Egress     bool `json:"egress"`
+	Downstream bool `json:"downstream"`
+	LiveDedup  bool `json:"liveDedup"`
+	Stats      bool `json:"stats"`
+	Health     bool `json:"health"`
+}
+
+// ExecutionPlanSummary is the stable, redacted wire view of an execution
+// plan exposed by explain and replay outputs. It derives from the persisted
+// plan document; it never contains environment values or secret material.
+type ExecutionPlanSummary struct {
+	SchemaVersion    int             `json:"schemaVersion"`
+	Hash             string          `json:"hash"`
+	Mode             string          `json:"mode"`
+	Pipeline         string          `json:"pipeline"`
+	PipelineVersion  int             `json:"pipelineVersion"`
+	SpecCommit       string          `json:"specCommit"`
+	Image            string          `json:"image,omitempty"`
+	ImageDigest      *string         `json:"imageDigest"`
+	OutputBranch     string          `json:"outputBranch"`
+	CachePolicy      string          `json:"cachePolicy"`
+	CacheNamespace   string          `json:"cacheNamespace,omitempty"`
+	SideEffects      PlanSideEffects `json:"sideEffects"`
+	TransformHash    string          `json:"transformHash"`
+	Bindings         []ManifestInput `json:"bindings"`
+	ReplayOf         string          `json:"replayOf,omitempty"`
+	ReplayOnlyDatums []string        `json:"replayOnlyDatums,omitempty"`
+	BackfillID       string          `json:"backfillId,omitempty"`
 }
 
 // JobManifest is an alias for ReproducibilityManifest.

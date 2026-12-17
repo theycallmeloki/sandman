@@ -30,6 +30,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/backfill"
+	"sandman/internal/execution"
 )
 
 const backfillSchemaVersion = client.BackfillSchemaVersion
@@ -939,38 +940,55 @@ func (d *daemon) dispatchBackfillItem(id string, idx int) error {
 		return failItem(err.Error())
 	}
 
-	pl := pipelineRec{
+	planPl := pipelineRec{
 		Pipeline:   snap.Pipeline,
 		State:      stateRunning,
 		Version:    snap.Version,
 		SpecCommit: snap.SpecCommit,
 	}
+	if planPl.Pipeline.OutputBranch == "" {
+		planPl.Pipeline.OutputBranch = normal
+	}
+	pl := planPl
 	pl.Pipeline.OutputBranch = dest
 	pl.Pipeline.Standby = false
 
-	jr := newJobRec(pl, heads, item.JobID)
 	// The frozen bindings are authoritative: preserve their exact paths,
 	// keys, watched identities, and commits (including explicit empty sides
 	// would be rejected above, never silently bound empty here).
-	jr.InputBindings = backfillBindingsToExecution(bindings)
-	jr.InputBindingVersion = inputBindingsVersion
-	jr.InputCommits = nil
-	seenCommit := map[string]bool{}
-	for _, b := range bindings {
-		if b.Commit != "" && !seenCommit[b.Commit] {
-			seenCommit[b.Commit] = true
-			jr.InputCommits = append(jr.InputCommits, b.Commit)
-		}
+	frozenBindings := backfillBindingsToExecution(bindings)
+	digest := cloneStringValue(snap.ImageDigest)
+	if digest == nil {
+		digest = cloneStringValue(item.ImageDigest)
 	}
-	if snap.ImageDigest != nil {
-		jr.ImageDigest = cloneStringValue(snap.ImageDigest)
-	} else if item.ImageDigest != nil {
-		jr.ImageDigest = cloneStringValue(item.ImageDigest)
+	jr, planErr := newJobRecForMode(planPl, heads, item.JobID, execution.ModeBackfill, jobPlanOptions{
+		Bindings:     frozenBindings,
+		BindingsSet:  true,
+		ImageDigest:  digest,
+		OutputBranch: dest,
+		BackfillID:   recSnapshot.ID,
+	})
+	if planErr != nil {
+		return failItem("build backfill execution plan: " + planErr.Error())
+	}
+	if jr.ExecutionPlan == nil {
+		if !legacyPlanIdentityMissing(planPl) {
+			return failItem("build backfill execution plan: pipeline execution identity is incomplete")
+		}
+		// Legacy frozen snapshots persisted before spec-commit identity
+		// existed continue through the compatibility path with their frozen
+		// transform/input/bindings. New snapshots always carry a plan.
+		jr.SideEffects = &policy
+	} else if err := planSideEffectPolicyMismatch(jr.ExecutionPlan.ClientSideEffectPolicy(), policy); err != nil {
+		_ = failItem(err.Error())
+		return err
+	}
+	if digest != nil {
+		jr.ImageDigest = cloneStringValue(digest)
 	}
 	jr.Manual = true
 	jr.BackfillID = recSnapshot.ID
 	jr.BackfillDestinationBranch = dest
-	jr.SideEffects = &policy
 	if err := d.saveJob(jr); err != nil {
 		return failItem("persist job: " + err.Error())
 	}

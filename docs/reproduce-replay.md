@@ -29,6 +29,46 @@ secret-leaking or mode-inconsistent intent. See
 for the full schema, mode defaults, validation rules, and compatibility
 contract; the package lives in `internal/execution/plan*.go`.
 
+Every execution-creation mode (normal trigger, manual run, transaction head,
+replay, failed-only replay, backfill, service, and spout) builds and persists
+its schema-version-1 plan on the job record as `executionPlan` together with
+the deterministic content identity `executionPlanHash`. Loading a job record
+validates a present plan and rejects an invalid plan or a mismatched hash;
+legacy job records without either field remain readable and execute through
+their existing persisted request compatibility path. Dispatch uses the plan's
+frozen execution request/bindings, output branch, cache policy, and
+side-effect policy; a plan that disagrees with the dispatched pipeline or
+job lineage is a structured mismatch error rather than a fallback to current
+pipeline state.
+
+### Plan identity and manifest comparison
+
+The reproducibility manifest records `executionPlanHash` and a deterministic
+`planComparison` when the job has a plan:
+
+| Field | Description |
+| --- | --- |
+| `executionPlanHash` | Deterministic identity hash of the job's immutable execution plan (`plan.IdentityHash()`); omitted on legacy manifests without a plan. |
+| `planComparison.planHash` | The plan hash compared. |
+| `planComparison.mode` | Plan mode being compared. |
+| `planComparison.matches` | `true` only when every compared field agrees. |
+| `planComparison.mismatches[]` | Sorted `{field, plan, manifest}` entries for each disagreement (redacted/display-safe values only). |
+
+The comparison covers pipeline/version/spec identity, transform intent and
+redacted transform fields, image reference and digest, complete input
+bindings and frozen commits, replay lineage, and side-effect policy
+(including each policy control). A live plan's explicit `imageDigest: null`
+means unknown before execution, so an observed manifest digest is accepted;
+a pinned replay/failed-only (or frozen backfill) digest must match the
+manifest exactly. Verification surfaces mismatches as
+`client.ExecutionPlanMismatchError` (`field`, `plan`, `manifest`, and all
+`mismatches`), and `explain job` exposes `executionPlan`,
+`executionPlanHash`, and `planComparison`. `job replay` includes the new
+job's `executionPlan`/`executionPlanHash`, the original job's
+`planComparison`, and refuses to replay an original whose plan contradicts
+its recorded manifest evidence. Legacy records without a plan omit these
+fields and remain replayable from their recorded identity.
+
 ## Reproduce (export)
 
 ```sh
@@ -82,6 +122,9 @@ Top-level document (`client.ReproduceManifest`):
 - policy/identity evidence: `sideEffects` (the effective side-effect policy
   this execution ran under) and `executionIdentity` (pipeline version/spec
   commit, transform hash, image digest, execution config hash)
+- execution plan evidence: `executionPlanHash` and `planComparison`
+  (intended plan versus recorded manifest comparison; omitted for legacy
+  planless records)
 
 ### Per-datum output evidence (`datumResults`)
 

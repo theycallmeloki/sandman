@@ -245,6 +245,18 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 			m.Attempts[i].JobID = rec.ID
 		}
 	}
+	// Execution-plan identity and intended-versus-observed comparison.
+	// Legacy records without a plan omit both fields and keep their
+	// manifest shape unchanged.
+	if rec.ExecutionPlan != nil {
+		hash := rec.ExecutionPlanHash
+		if hash == "" {
+			hash = rec.ExecutionPlan.IdentityHash()
+		}
+		m.ExecutionPlanHash = hash
+		comparison := compareExecutionPlanToManifest(rec.ExecutionPlan, m)
+		m.PlanComparison = &comparison
+	}
 	m.ID = manifestDigest(m)
 	return m
 }

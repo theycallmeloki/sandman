@@ -138,6 +138,19 @@ func replayEvidenceSummary(res client.ReplayResult) string {
 			res.SideEffects.EgressEnabled, res.SideEffects.StatsEnabled, res.SideEffects.DedupMode,
 			res.SideEffects.DownstreamEnabled, res.SideEffects.PipelineStateMutationsEnabled)
 	}
+	if res.ExecutionPlanHash != "" {
+		fmt.Fprintf(&b, " planHash=%s", res.ExecutionPlanHash)
+	}
+	if res.PlanComparison != nil {
+		fmt.Fprintf(&b, " planMatches=%t", res.PlanComparison.Matches)
+		if len(res.PlanComparison.Mismatches) > 0 {
+			fields := make([]string, 0, len(res.PlanComparison.Mismatches))
+			for _, m := range res.PlanComparison.Mismatches {
+				fields = append(fields, m.Field)
+			}
+			fmt.Fprintf(&b, " planMismatches=%s", strings.Join(fields, ","))
+		}
+	}
 	return b.String()
 }
 

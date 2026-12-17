@@ -107,9 +107,16 @@ type ExplainJob struct {
 	// (path, blob hash, size, owning output commit, identity, carried
 	// provenance) for audit/explain. Sorted by datum id.
 	DatumResults []ManifestDatumResult `json:"datumResults"`
-	Progress     *JobProgress          `json:"progress"`
-	Logs         ExplainLogTail        `json:"logs"`
-	Links        ExplainJobLinks       `json:"links"`
+	// ExecutionPlan is the redacted intended-work plan; ExecutionPlanHash
+	// is its content identity. PlanComparison reconciles the plan with the
+	// job's manifest evidence when both exist (legacy records omit plan
+	// and comparison fields).
+	ExecutionPlanHash string                `json:"executionPlanHash,omitempty"`
+	ExecutionPlan     *ExecutionPlanSummary `json:"executionPlan,omitempty"`
+	PlanComparison    *PlanComparison       `json:"planComparison,omitempty"`
+	Progress          *JobProgress          `json:"progress"`
+	Logs              ExplainLogTail        `json:"logs"`
+	Links             ExplainJobLinks       `json:"links"`
 }
 
 type ExplainInputBinding struct {

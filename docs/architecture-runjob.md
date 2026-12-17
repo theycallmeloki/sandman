@@ -18,7 +18,11 @@ calls its `Run` method. `Run` is the single ordered coordination path:
    side-effect policy, output branch, resources, and redacted transform) is
    the schema-version-1 execution plan (`internal/execution/plan*.go`, see
    [adr/0002-immutable-execution-plan.md](adr/0002-immutable-execution-plan.md));
-   the manifest remains the terminal observed-evidence record.
+   the plan and `executionPlanHash` are persisted on the job record before
+   dispatch, dispatch consumes the plan's request/bindings, output branch,
+   cache policy, and side-effect policy, and the manifest remains the
+   terminal observed-evidence record carrying the same plan hash plus a
+   deterministic plan-versus-manifest comparison.
 2. **Placement** — resolve the execution participant (the local daemon by
    default or a registered host satisfying placement labels and GPU
    requests), surface an unplaceable outage on the pipeline as `crashed`, and

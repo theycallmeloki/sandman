@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/execution"
 )
 
 // replayCreateMu serializes replay creation (idempotency scan + job record
@@ -393,7 +394,8 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 	if !terminalJobState(orig.State) {
 		return client.ReplayResult{}, fmt.Errorf("job %s is %s; replay requires a terminal job with an immutable manifest", orig.ID, orig.State)
 	}
-	if _, err := d.manifestForJob(orig); err != nil {
+	origManifest, err := d.manifestForJob(orig)
+	if err != nil {
 		return client.ReplayResult{}, err
 	}
 
@@ -405,6 +407,18 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 		Pipeline: orig.Pipeline,
 		ReplayOf: orig.ID,
 		Mode:     mode,
+	}
+	// Verify the original job's intended plan against its recorded
+	// manifest evidence before creating a replay. A contradiction refuses
+	// replay explicitly instead of reproducing mismatched intent. Legacy
+	// records without a plan remain replayable through the identity checks
+	// below.
+	if orig.ExecutionPlan != nil {
+		comparison, verr := verifyJobPlanAgainstManifest(orig, origManifest)
+		result.PlanComparison = comparison
+		if verr != nil {
+			return result, verr
+		}
 	}
 
 	// Recorded image digest is mandatory: never fall back to the latest
@@ -511,6 +525,10 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 	probe := *orig
 	probe.Input = in
 	heads, err := d.requestHeads(&probe)
+	bindings := orig.InputBindings
+	if err == nil {
+		bindings, err = d.requestBindings(&probe)
+	}
 	if err != nil {
 		if failedOnly {
 			result.Unreplayable = plan.unreplayable + len(plan.only)
@@ -563,6 +581,29 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 		}
 	}
 
+	// Build the new replay job's immutable plan from the recorded identity
+	// (archived version transform, frozen bindings, pinned digest, linked
+	// branch) — never from the current pipeline head.
+	modePlan := execution.ModeReplay
+	if failedOnly {
+		modePlan = execution.ModeFailedOnly
+	}
+	planOpts := jobPlanOptions{
+		Bindings:         bindings,
+		BindingsSet:      true,
+		ImageDigest:      &digest,
+		OutputBranch:     branch,
+		ReplayOf:         orig.ID,
+		ReplayOnlyDatums: append([]string(nil), plan.only...),
+	}
+	newPlan, perr := buildJobPlan(pl, modePlan, bindings, planOpts)
+	if perr != nil {
+		return result, fmt.Errorf("build replay execution plan: %w", perr)
+	}
+	planHash := newPlan.IdentityHash()
+	result.ExecutionPlanHash = planHash
+	result.ExecutionPlan = executionPlanSummaryFor(&newPlan, planHash)
+
 	// Image and worker availability: clear errors instead of silently
 	// running a different image or hanging on a missing host.
 	if err := d.checkReplayImage(imageRef); err != nil {
@@ -599,6 +640,17 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 		if existing.SpecCommit != "" {
 			result.SpecCommit = existing.SpecCommit
 		}
+		if existing.ExecutionPlan != nil {
+			h := existing.ExecutionPlanHash
+			if h == "" {
+				h = existing.ExecutionPlan.IdentityHash()
+			}
+			result.ExecutionPlanHash = h
+			result.ExecutionPlan = executionPlanSummaryFor(existing.ExecutionPlan, h)
+		} else {
+			result.ExecutionPlanHash = ""
+			result.ExecutionPlan = nil
+		}
 		return result, nil
 	}
 
@@ -607,8 +659,7 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 	prior := d.priorReplayAttempts(orig, mode, plan.only)
 
 	id := newJobID(d.name)
-	bindings := append([]inputBinding(nil), orig.InputBindings...)
-	commits := append([]string(nil), orig.InputCommits...)
+	commits := uniqueBindingCommits(bindings)
 	only := append([]string(nil), plan.only...)
 	rrec := &jobRec{
 		ID:                  id,
@@ -619,8 +670,8 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 		SpecCommit:          identity.SpecCommit,
 		Transform:           tr,
 		Input:               in,
-		InputBindings:       bindings,
-		InputBindingVersion: orig.InputBindingVersion,
+		InputBindings:       cloneJobBindings(bindings),
+		InputBindingVersion: inputBindingsVersion,
 		InputCommits:        commits,
 		Image:               imageRef,
 		ImageDigest:         &digest,
@@ -630,9 +681,9 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 		ReplayOnlyDatums:    only,
 		ReplayBranch:        branch,
 		Attempts:            prior,
-		SideEffects:         &policy,
 		ExecutionIdentity:   &identity,
 	}
+	attachJobPlan(rrec, newPlan)
 	if err := d.saveJob(rrec); err != nil {
 		return result, fmt.Errorf("persist replay job %s: %w", id, err)
 	}

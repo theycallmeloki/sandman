@@ -1,12 +1,16 @@
 # Operational benchmarks
 
 This document describes the reproducible benchmark harnesses for operational
-trust (sandman-q9y.2.9), concurrent publication (sandman-q9y.2.10), and durable
-backfill record metadata scaling (M6 B9, sandman-9j9.2.23). They are Go
+trust (sandman-q9y.2.9), concurrent publication (sandman-q9y.2.10), durable
+backfill record metadata scaling (M6 B9, sandman-9j9.2.23), and the large-scale
+qualification scenarios (sandman-9j9.2.31, M6 audit 7.4). They are Go
 `Benchmark*` functions in the root `sandman` package, so a routine
 `go test .` never runs them: they only execute when `-bench` is passed. All
 fixtures are generated deterministically from integer indices into a temporary
-directory; no large state is checked in.
+directory; no large state is checked in. The large-scale section below
+documents the scenario matrix, commands, structured metrics schema, methodology,
+and actual smoke evidence; final baseline capture and budgets are follow-ups
+(`sandman-9j9.2.32`/`.33`).
 
 ## Quick start
 
@@ -17,9 +21,17 @@ scripts/benchmarks.sh
 # Focused concurrent-publication run (post-A9 baseline):
 scripts/benchmarks.sh --focused
 
-# Full release-review suite (100k jobs/commits, 1M deliveries/retention dirs,
-# 10k unresolved trigger deliveries):
+# Full release-review suite (100k jobs/commits/revisions, 1M deliveries/
+# retention dirs, 10k backfill items, 10 GiB worker input transfer, 100k
+# ingestion files, 100 dashboard clients, backup under write load, and the
+# existing full-scale scenarios):
 scripts/benchmarks.sh --mode full
+
+# Any single qualification scenario, with structured JSONL metrics capture:
+scripts/benchmarks.sh --mode smoke --metrics /tmp/sandman-bench.jsonl \
+  --bench '^BenchmarkWorkerInputTransfer$'
+scripts/benchmarks.sh --mode full --metrics /tmp/sandman-full.jsonl \
+  --bench '^BenchmarkBackfillPlanning$'
 
 # Equivalent direct commands (always pass -benchtime=1x: several benchmarks
 # are one-shot/mutating or have large generated fixtures):
@@ -27,7 +39,14 @@ export PATH="$HOME/.local/bin:$PATH"
 export GOTOOLCHAIN=go1.26.5
 SANDMAN_BENCH_MODE=smoke \
   go test . -run '^$' \
-  -bench '^Benchmark(ColdDaemonStartup|PublicationRecovery|RepositoryStartup|TriggerRecovery|BackupWithCAS|RetentionSweep|ConcurrentPublication)$' \
+  -bench '^Benchmark(ColdDaemonStartup|HistoricalJobLookup|PublicationRecovery|BackfillPlanning|BackfillScaling|RepositoryStartup|TriggerRecovery|BackupWithCAS|BackupUnderLoad|RetentionSweep|ConcurrentPublication|ConcurrentPublicationScale|WorkerInputTransfer|DirectoryIngestion|DashboardQueries)$' \
+  -benchtime=1x -count=1
+
+# A single new scenario with explicit size overrides (smoke-scale shown):
+SANDMAN_BENCH_MODE=smoke \
+SANDMAN_BENCH_JOB_LOOKUP_JOBS=100000 \
+SANDMAN_BENCH_JOB_LOOKUP_SAMPLES=500 \
+  go test . -run '^$' -bench '^BenchmarkHistoricalJobLookup$' \
   -benchtime=1x -count=1
 
 SANDMAN_BENCH_MODE=smoke \
@@ -53,6 +72,9 @@ prepends `$HOME/.local/bin` to `PATH` when present. In full mode it creates a
 temporary fixture root on the repository's filesystem (via
 `SANDMAN_BENCH_TMPDIR`) and removes it on exit, because the 1M-job retention
 fixture needs roughly 3M inodes and `/tmp` is commonly a small-inode tmpfs.
+`--metrics FILE` (or `SANDMAN_BENCH_METRICS_FILE`) truncates `FILE` before the
+run and appends one JSON object per reported benchmark/sub-benchmark; see
+"Structured metrics output" below.
 
 ## Modes, knobs, and env vars
 
@@ -442,6 +464,247 @@ Comparison with the B9 audit expectation:
    count and the full lifecycle becomes linear in N; set generous regression
    thresholds only after the redesign's measured baseline on the release
    runner.
+
+## Large-scale qualification scenarios (M6 audit 7.4, sandman-9j9.2.31)
+
+These scenarios extend the operational harness to the audited large-scale
+qualification targets. This bead implements the runnable harness and scenarios;
+it does **not** establish final baseline budgets (those are `sandman-9j9.2.32`
+and `.33`). Default `smoke` sizes are bounded and fast; the audited target
+sizes are selected with `SANDMAN_BENCH_MODE=full` or per-scenario env knobs.
+Every benchmark runs only under `-bench`, and the script always passes
+`-benchtime=1x`.
+
+### Scenario matrix
+
+The ten audited scenarios map to existing and new root-package benchmarks:
+
+| Audited scenario | Benchmark | Smoke default | Full default (audited target) | Measured operation and verification | Knobs |
+|---|---|---|---|---|---|
+| Historical job lookup (100k jobs) | `BenchmarkHistoricalJobLookup` | 2,000 jobs × 50 samples | 100,000 jobs × 500 samples | HTTP handler through `d.apiHandler()` for `inspect_by_id`, `inspect_by_output_commit`, `list_history_page`, `query_by_output_commit`, `query_success_page`; verifies status/body/headers. Job and output indexes are warmed before timing. | `JOB_LOOKUP_JOBS`, `JOB_LOOKUP_SAMPLES` |
+| Delivery recovery (1M deliveries) | `BenchmarkPublicationRecovery` (existing) | 5,000 delivered + 10 pending | 1,000,000 delivered + 10 pending | `reconcileCommitDeliveries`; verifies 10/10 pending deliveries resolve to delivered. | `DELIVERIES`, `PENDING_DELIVERIES` |
+| Backfill planning (100k revisions) | `BenchmarkBackfillPlanning` | 1,000 revisions | 100,000 revisions | `backfill.BuildPlan` via `daemonBackfillClient` over one linear repo history and one consuming pipeline; verifies revision/planned-job/estimated counts; `plan_bytes` is a derived JSON size measured after the timed operation. | `BACKFILL_PLAN_REVISIONS` |
+| Backfill execution metadata (10k items) | `BenchmarkBackfillScaling` (existing) | 100 / 1k / 10k items | adds 100,000 items | `load_decode`, `state_scan`, `reconcile_pass`, `update_item_write`, bounded `lifecycle_updates_sample`; verifies item counts and visit accounting. 10k items are included in the smoke suite. | `BACKFILL_SIZES`, `BACKFILL_LIFECYCLE_OPS` |
+| Repository history (100k revisions) | `BenchmarkRepositoryStartup` (existing) | 100 repos × 20 commits (2,000) | 100 repos × 1,000 commits (100,000) | `reconcileOrphanCommits` startup scan over generated history; verifies no orphan report. (The separate `BenchmarkRepositoryStartupIndexed` covers the warm-checkpoint path.) | `REPOS`, `COMMITS_PER_REPO` |
+| Concurrent publications (32–128 publishers) | `BenchmarkConcurrentPublicationScale`; `BenchmarkConcurrentPublication` (existing base) | 32 publishers, 64-file large producer | 32, 64, 128 publishers, 512-file large producer | One concurrent publication wave per publisher count; verifies every commit, delivery, and downstream job exists exactly once; reports per-publication latency, contention, throughput, and `correct_*` counts. Base benchmark stays at 32 unless `PUB_PUBLISHERS` overrides. | `PUB_SCALE_PUBLISHERS` (comma list), `PUB_PUBLISHERS`, `PUB_LARGE_FILES`, `PUB_FILE_BYTES` |
+| Worker input transfer (10 GiB) | `BenchmarkWorkerInputTransfer` | 16 MiB total, 4 MiB chunk, 4 files | 10 GiB total, 64 MiB chunk, 16 files (160 shipments) | Production `execOnHost` JSON/base64 `execRequest` + loopback HTTP to a test receiver that decodes the request, verifies every file digest, counts files/bytes, and replies `execResult{PrimaryCode:0}`; verifies receiver totals. Bounded-memory sequential shipments reuse deterministic payload buffers. Excludes container execution and worker disk materialization. | `WORKER_TRANSFER_BYTES`, `WORKER_TRANSFER_CHUNK_BYTES`, `WORKER_TRANSFER_FILES` |
+| Directory ingestion (100k files) | `BenchmarkDirectoryIngestion` | 1,000 files × 256 B | 100,000 files × 256 B | Production `watch.Engine.Sync` over a nested generated source tree: stable-read scan, SHA-256 hashing, diff, durable journal writes, and one batch commit through the `watch.Remote` lifecycle; verifies published changes, remote put/byte counts, and journal existence. Remote is an in-memory counter/validator (no blob/commit persistence, HTTP, deliveries, or jobs). | `INGEST_FILES`, `INGEST_FILE_BYTES` |
+| Dashboard querying (100 simultaneous clients) | `BenchmarkDashboardQueries` | 8 clients × 1 refresh, 200 jobs, 8 pipelines, 4 hosts | 100 clients × 1 refresh, 5,000 jobs, 32 pipelines, 16 hosts | Real loopback `httptest` server using `d.apiHandler()`; each client performs 8 read-only dashboard API requests per refresh (`/pipelines`, `/jobs?history=0&limit=100`, `/hosts`, `/health`, `/dag`, `/version`, `/services`, filtered jobs page). Verifies HTTP 200 and non-empty bodies; reports p50/p95/p99 per request and per refresh, throughput, response bytes. Excludes browser JSON parsing/rendering. Job index warmed before timing. | `DASHBOARD_CLIENTS`, `DASHBOARD_REFRESHES`, `DASHBOARD_JOBS`, `DASHBOARD_PIPELINES`, `DASHBOARD_HOSTS` |
+| Backup under write load (sustained ingestion) | `BenchmarkBackupUnderLoad` | 500 CAS objects, 4 repos × 2 commits, 2 writers × 512 B | 20,000 CAS objects, 20 repos × 25 commits, 8 writers × 4 KiB | Production `backupH` tar+gzip+SHA-256 archive while writer goroutines continuously start/write/finish commits in the same store. Each writer performs one warm-up commit, then loops until backup finishes; report archive bytes, writes started/completed/overlapping, writer commits/bytes, and write latency p50/p95/p99/max (includes queueing behind the store lock backup holds for its capture). Writers call the store API directly (no HTTP/delivery/job creation); backup stream is counted, not persisted. | `BACKUP_LOAD_WRITERS`, `BACKUP_LOAD_WRITE_BYTES` plus the `BACKUP_*` fixture knobs |
+
+Existing scenarios not in the ten (cold daemon startup, trigger recovery,
+backup with idle CAS, retention sweep) remain in the default smoke suite and
+full mode for regression coverage.
+
+### Commands and prerequisites
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+export GOTOOLCHAIN=go1.26.5
+
+# Full smoke catalog (bounded; ~8s on the development host), JSON metrics:
+scripts/benchmarks.sh --mode smoke --metrics /tmp/sandman-smoke.jsonl
+
+# Full audited-scale qualification suite (opt-in; heavy; see estimates below):
+scripts/benchmarks.sh --mode full --metrics /tmp/sandman-full.jsonl
+
+# Selected full scenarios:
+scripts/benchmarks.sh --mode full --bench '^Benchmark(BackfillPlanning|ConcurrentPublicationScale)$'
+
+# Worker transfer at an intermediate size:
+SANDMAN_BENCH_MODE=full \
+SANDMAN_BENCH_WORKER_TRANSFER_BYTES=$((1<<30)) \
+  go test . -run '^$' -bench '^BenchmarkWorkerInputTransfer$' -benchtime=1x -count=1
+
+# Publication scale across 32/64/128 with smoke file sizes:
+SANDMAN_BENCH_MODE=smoke SANDMAN_BENCH_PUB_SCALE_PUBLISHERS=32,64,128 \
+  go test . -run '^$' -bench '^BenchmarkConcurrentPublicationScale$' \
+  -benchtime=1x -count=1
+```
+
+Prerequisites and environment:
+
+- Go `1.26.5` (`GOTOOLCHAIN=go1.26.5`); no Docker, Kubernetes, or external
+  network access is needed by any scenario.
+- Linux provides `getrusage` CPU time and `/proc/self/io` counters; on other
+  platforms `cpu_*` and procfs I/O metrics are omitted rather than fabricated.
+  On Linux, `disk_write_bytes` comes from `/proc/self/io` `write_bytes`
+  (storage-layer accounting; often 0 on tmpfs/page-cache-only writes) and
+  `write_syscall_bytes`/`read_syscall_bytes` come from `wchar`/`rchar`
+  (including loopback sockets/pipes, not just files).
+- Full mode needs a filesystem with enough space/inodes: 1M deliveries plus
+  the retention fixture uses >4M files/inodes across the suite, backfill
+  planning writes 100k commit files, and directory ingestion writes 100k
+  source files. `scripts/benchmarks.sh --mode full` creates a temporary root
+  under the repository filesystem via `SANDMAN_BENCH_TMPDIR` and removes it on
+  exit; set `SANDMAN_BENCH_TMPDIR` explicitly to place fixtures elsewhere.
+- Worker input transfer bounds live memory to roughly one chunk plus its JSON
+  encoding; it does not allocate the full 10 GiB. Dashboard uses loopback HTTP
+  sockets and the native `d.apiHandler()`; backup under load runs tar/gzip and
+  store writes in-process.
+- Mutating/one-shot scenarios (retention, publication, under-load backup,
+  directory ingestion resets its journal between `b.N` iterations) should be
+  run with `-benchtime=1x`; the script always does.
+
+### Structured metrics output
+
+Standard Go benchmark output reports each metric as a `value metric` pair.
+In addition to the existing fields (`op_ms`, `wall_ms`, `iterations`,
+`setup_ms`, `fixture_files`, `fixture_mb`, `op_alloc_mb`, `heap_mb`,
+`peak_rss_mb`, `cost_usd`, `cost_rate_usd_per_hr`, plus scenario-specific
+operation counts/bytes and standard `ns/op`/`B/op`/`allocs/op`), every
+scenario reports where available:
+
+- CPU: `cpu_ms`, `cpu_user_ms`, `cpu_sys_ms` (process-wide user+system
+  `getrusage` delta per iteration) and `cpu_pct` (`cpu`/wall × 100; values
+  above 100 reflect parallel workers/GC, and sub-millisecond scenarios are
+  noisy because of clock granularity).
+- I/O: `disk_write_bytes`/`disk_write_mb` (procfs `write_bytes` delta),
+  `write_syscall_bytes`, `read_syscall_bytes` (procfs `wchar`/`rchar` delta,
+  when procfs is readable).
+- Latency: `latency_p50_ms`, `latency_p95_ms`, `latency_p99_ms`,
+  `latency_max_ms` for per-request/shipment query scenarios and
+  `refresh_p50_ms`/`refresh_p95_ms`/`refresh_p99_ms`/`refresh_max_ms` for
+  dashboard client refreshes; backup under load reports `write_latency_*`.
+  Percentiles sort all samples ascending and use nearest index
+  `int((n-1)*p)` (see `benchPercentile`/`benchDurationStats`); an empty sample
+  set reports 0.
+- Scenario metrics: e.g. `jobs`, `requests`, `throughput_ops_per_s`,
+  `throughput_rps`, `transfer_bytes`/`transfer_mb`/`throughput_mb_s`,
+  `ingested_files`/`journal_bytes`, `revisions`/`planned_jobs`/`plan_bytes`,
+  `archive_bytes`/`archive_mb`/`writes_started_during`/`writes_completed_during`.
+
+`--metrics FILE` (or `SANDMAN_BENCH_METRICS_FILE=FILE`) appends one JSON object
+per `Benchmark*`/sub-benchmark report (the script truncates `FILE` first):
+
+```json
+{
+  "schemaVersion": 1,
+  "benchmark": "BenchmarkHistoricalJobLookup/inspect_by_id",
+  "mode": "smoke",
+  "recordedAt": "2026-12-17T10:01:07.123456789Z",
+  "metrics": {
+    "op_ms": 1.37,
+    "wall_ms": 1.37,
+    "setup_ms": 21.58,
+    "peak_rss_mb": 223.5,
+    "cpu_ms": 1.47,
+    "cpu_pct": 107.3,
+    "disk_write_bytes": 0,
+    "write_syscall_bytes": 0,
+    "latency_p95_ms": 0.0328
+  }
+}
+```
+
+The `metrics` map contains exactly the numeric values reported by that
+benchmark; missing optional keys (CPU/procfs unavailable, or metrics that do
+not apply to a scenario) are simply absent. This is the intended input for
+baseline capture/tooling in `.2.32`/`.33`; it is not a thresholds file until
+the release runner baseline is recorded.
+
+### Methodology and boundaries
+
+- All fixtures are generated deterministically from integer indices into
+  `benchTempDir` (`SANDMAN_BENCH_TMPDIR` or `b.TempDir()`); setup time is
+  measured separately as `setup_ms` and excluded from `op_ms`/`wall_ms`.
+- Indexes that production warms on startup or on first access in an
+  operational steady state (job index, output-commit index in historical
+  lookup; job index in dashboard) are built before timing and called out in the
+  scenario table. Cold index rebuilding is covered by
+  `BenchmarkColdDaemonStartup`.
+- Every scenario verifies its own invariants before reporting; a verification
+  failure aborts the benchmark instead of emitting a misleading metric.
+- The dashboard is exercised with real loopback HTTP (`httptest.NewServer`)
+  and concurrent clients; historical job lookup uses the production HTTP
+  handler chain in-process. Worker transfer uses production `execOnHost` and
+  the production `execRequest` JSON wire contract with a digest-verifying test
+  receiver (no container, no worker-local disk writes). Directory ingestion
+  uses production `watch.Engine.Sync` against an in-memory `watch.Remote`
+  validator (no control-plane blob/commit persistence, HTTP, deliveries, or
+  jobs). Backup under load runs production `backupH` and store commit writes
+  directly (no HTTP/delivery/job creation) and counts the archive stream
+  rather than writing it to disk.
+- `peak_rss_mb` is process-wide `VmHWM`; running multiple benchmarks in one
+  process can carry an earlier benchmark's high-water mark. Run a single
+  scenario in isolation for its own RSS peak. `op_alloc_mb`/`B/op` are
+  cumulative allocation deltas, not live heap. `plan_bytes` is derived after
+  the timed planning operation (JSON marshal outside `op_ms`).
+
+### Measured smoke evidence (2026-12-17)
+
+This section records only smoke/fixture-scale runs actually executed on the
+development host (Linux x86_64, AMD Ryzen Threadripper PRO 5955WX 32 logical
+CPUs, Go `go1.26.5`, shared M6 worktree). It is **not** a full-scale baseline;
+no full-mode numbers are claimed here. Command:
+
+```sh
+scripts/benchmarks.sh --mode smoke --metrics /tmp/sandman-smoke-metrics.jsonl
+```
+
+Result: `PASS`, `ok sandman 7.21s` (7.2–7.3 s across repeated smoke runs),
+35 JSONL metric records; the wall time includes fixture setup/cleanup for all
+scenarios. (Peak RSS values in that combined run reflect process-wide
+high-water carryover; isolated single-scenario runs were lower.)
+
+| Scenario (smoke size) | Key observed metrics |
+|---|---|
+| `HistoricalJobLookup` (2,000 jobs, 50 samples/sub-benchmark) | `inspect_by_id` op 1.37 ms, request p50/p95/p99 0.025/0.033/0.048 ms; `inspect_by_output_commit` op 1.90 ms, p50/p95/p99 0.034/0.046/0.057 ms; `list_history_page` 50-request batch 87.28 ms (p50/p95/p99 1.75/2.32/2.65 ms); `query_by_output_commit` 7.01 ms (0.142/0.161/0.164 ms); `query_success_page` 75.44 ms (1.51/1.83/1.99 ms); fixture 0.33 MB, setup 21.6 ms, heap 3.6–5.1 MB; CPU 86–100 ms. |
+| `PublicationRecovery` (5,000 + 10 pending) | op 79.87 ms, setup 49.52 ms, 10/10 pending resolved to delivered, heap 7.41 MB, CPU 85.6 ms (107% CPU), write-syscall bytes 8,755. |
+| `BackfillPlanning` (1,000 revisions) | op 45.75 ms, setup 43.29 ms, 1,000 planned jobs, derived plan 883,431 B, op_alloc 5.65 MB, heap 4.10 MB, CPU 51.6 ms (113%). |
+| `BackfillScaling` (100 / 1k / 10k items) | 10k items: `load_decode` 190.6 ms, `state_scan` 0.372 ms, `reconcile_pass` 202.1 ms, `update_item_write` 314.3 ms, bounded lifecycle sample (10 updates) 3,005.7 ms; record 18.88 MB; 100k full case is not claimed as run here. |
+| `RepositoryStartup` (100 repos × 20 = 2,000 commits) | op 33.75 ms, setup 22.17 ms, no orphan report, heap 6.75 MB, CPU 37.4 ms (111%). |
+| `ConcurrentPublication` (32 publishers) | op 52.41 ms, setup 6.30 ms, 32/32 commits/deliveries/jobs, heap 5.15 MB, CPU 142.9 ms (273% CPU). |
+| `ConcurrentPublicationScale` (scale check, smoke files) | With `SANDMAN_BENCH_PUB_SCALE_PUBLISHERS=32,64,128`: 53.1 ms / 134.0 ms / 310.9 ms wall, 32/64/128 commits/deliveries/jobs verified; default smoke runs `publishers=32` (50.32 ms). |
+| `WorkerInputTransfer` (16 MiB total, 4 × 4 MiB shipments, 16 files) | wall 205.97 ms (4,194,304-byte chunks), 77.7 MiB/s, shipment p50/p95/p99 49.35/57.87/57.87 ms, heap 29.92 MB, CPU 242.9 ms (118%); receiver verified 16 MiB/16 files and digests; write-syscall bytes 22,373,428 (JSON/base64 wire volume). |
+| `DirectoryIngestion` (1,000 files × 256 B) | op 62.99 ms, setup 11.33 ms, 15,875 files/s, journal 258,144 B, remote puts 1,000 / 256,000 B, op_alloc 40.11 MB, heap 5.02 MB, CPU 97.2 ms (154%); verified one published commit and all changes. |
+| `DashboardQueries` (8 clients × 1 refresh, 200 jobs, 8 pipelines, 4 hosts) | wall 14.13 ms, 64 requests, 4,531 rps, request p50/p95/p99 0.845/6.465/6.933 ms, refresh p50/p95/p99 13.80/13.94/13.94 ms, 276,496 response bytes, heap 6.51 MB, CPU 108.8 ms (770%). Scaled smoke check with `SANDMAN_BENCH_DASHBOARD_CLIENTS=100` (200 jobs) passed at 115.72 ms wall. |
+| `BackupUnderLoad` (500 objects, 4 repos × 2 commits, 2 writers × 512 B) | backup wall 20.57 ms, setup 36.87 ms (includes writer warm-up), archive 56,664 B, 8 writer operations started / 6 completed during / 8 overlapping, 4,096 writer bytes; write latency p50/p95/p99/max 0.72/17.41/17.41/19.87 ms (writers queued behind the store lock during backup capture); op_alloc 2.96 MB, heap 6.28 MB, CPU 26.1 ms. |
+
+Observed smoke caveat: the combined run's `peak_rss_mb` reached ~223.2 MB
+because the 10k-item backfill sub-benchmarks ran earlier in the same process;
+isolated runs of the new scenarios were much lower (e.g. historical lookup
+~20–23 MB, dashboard ~24.6 MB, directory ingestion ~19 MB, transfer ~69 MB).
+`disk_write_bytes` was 0 on the tmpfs smoke fixtures while `write_syscall_bytes`
+captured journal/file writes; full-mode ext4 runs may populate `write_bytes`
+depending on writeback timing.
+
+### Full-scale runtime estimates and caveats (not measured here)
+
+The following are engineering estimates for `--mode full` on the development
+host from smoke scaling and the pre-existing recorded full baselines; they are
+**not** measured results and should be replaced by baseline capture in
+`sandman-9j9.2.32`/`.33`:
+
+| Scenario | Full-size estimate / caveat |
+|---|---|
+| `HistoricalJobLookup` (100k jobs, 500 samples) | Fixture ~5 s; request loop roughly 1–3 min because each history/query page scans the 100k-entry index and page validation loads up to 100 job records; `peak_rss_mb` of the job index may be hundreds of MB. |
+| `PublicationRecovery` (1M + 10 deliveries) | Recorded prior full baseline: ~80 s op + ~37 s setup on ext4 (~2 min); needs ~1M files/inodes and ~243 MB payload. |
+| `BackfillPlanning` (100k revisions) | Fixture writes 100k linear commit files sequentially (estimate tens of seconds on ext4); planning reads the commit chain, builds 100k frozen jobs, and can allocate hundreds of MB; derived plan JSON is ~88 MB extrapolated from smoke (~883 B/revision). |
+| `BackfillScaling` (adds 100k items) | Prior full baseline measured 100k load ~1.66 s, update ~2.91 s, 3-update lifecycle sample ~8.6 s; expect tens of seconds total with setup and all sub-benchmarks; record JSON ~189 MB and temporary write up to ~2×. |
+| `RepositoryStartup` (100 repos × 1,000 commits) | Prior full baseline ~1.5 s op + ~2.7 s setup, 100k files. |
+| `ConcurrentPublicationScale` (32/64/128, 512-file producer) | Prior full baseline for 32 publishers ~0.6 s op; expect a few seconds for the three counts plus ext4 setup/writes; 128 publishers create 128 repos/subscribers/deliveries/jobs. |
+| `WorkerInputTransfer` (10 GiB, 64 MiB chunks) | At observed ~78 MiB/s loopback JSON+digest throughput, ~130–150 s (2–3 min) plus setup; memory bounded near one chunk + JSON (~200–400 MB); wire bytes are ~1.33× payload due to base64 JSON framing; no container/disk materialization measured. |
+| `DirectoryIngestion` (100k files) | Fixture write + scan/publish estimate <1 min on ext4 (linear from ~63 ms/1k files ~6–10 s for scan/publish, journal ~25 MB, hundreds of MB heap); in-memory remote excludes production blob/commit persistence. Note `Store.OverwriteFile` rewrites the open commit record per file, so a real single-commit 100k-file upload can have different (quadratic) persistence cost not captured by this in-memory-remote scenario. |
+| `DashboardQueries` (100 clients, 5,000 jobs) | Scaled smoke with 100 clients/200 jobs took ~116 ms; with 5,000 jobs `/health`, `/jobs`, and `/dag` can grow with job index/record state; expect seconds to tens of seconds and more response bytes; no browser rendering time measured. |
+| `BackupUnderLoad` (20k objects, 20×25 commits, 8 writers) | Existing idle backup fixture setup ~2.4 s + backup ~0.55 s; writers add commits/bytes and may queue behind the store lock; expect <10 s plus temp cleanup; archive includes writer warm-up repos and is counted, not persisted. |
+| `RetentionSweep` (1M terminal dirs) | Unchanged from the pre-existing caveat above: ~3M inodes and multi-minute fixture/prune/cleanup on ext4; prior full run did not complete on the available host/time budget. |
+
+General caveats:
+
+- Wall-clock, RSS, and disk metrics vary with host load, page cache, filesystem,
+  and Go GC; one sample is not a distribution. CPU/procfs counters are
+  process-wide and include background fixture/writer goroutines where the
+  scenario runs them concurrently.
+- Latency percentiles use nearest-index on observed samples; smoke sample
+  counts (e.g. 50 requests) make p99 equal or near max. Raise sample/clients/
+  refreshes knobs for a meaningful tail baseline.
+- In-memory test boundaries (worker receiver, watch remote, dashboard API
+  loopback, direct store writers) are deliberate to keep full scenarios
+  runnable and deterministic; production persistence/network overheads that
+  are excluded are stated per scenario in the matrix.
+- Do not copy thresholds from smoke evidence; record full baselines on the
+  release runner first.
 
 ## Risks and follow-up notes
 

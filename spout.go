@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/execution"
 )
 
 // markerBranch is the branch a spout's marker files land on.
@@ -99,7 +100,16 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 		return
 	}
 
-	rec := newJobRec(pl, nil, id)
+	rec, planErr := newJobRecForMode(pl, nil, id, execution.ModeSpout, jobPlanOptions{})
+	if planErr == nil && rec.ExecutionPlan != nil {
+		planErr = verifyPlanMatchesPipeline(rec, pl)
+	}
+	if planErr != nil {
+		if serr := d.jobRecorder(rec).Fail("build spout execution plan: "+planErr.Error(), "execution plan failure"); serr != nil {
+			log.Printf("job %s: spout execution plan failure persistence: %v", rec.ID, serr)
+		}
+		return
+	}
 	if err := d.persistJob(rec, "initial queued"); err != nil {
 		return
 	}
@@ -221,7 +231,7 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 		changed, deferred := spoutDiffVerify(outDir, committedOut, !final)
 		if len(changed) > 0 {
 			log.Printf("spout %s: cycle commit (final=%v) %d files: %v", pl.Pipeline.Name, final, len(changed), sortedStringKeys(changed))
-			if d.spoutCommit(outDir, changed, outputBranch(pl), pl.Pipeline.Name, rj, pl.SpecCommit) {
+			if d.spoutCommit(outDir, changed, jobOutputBranch(rec, pl), pl.Pipeline.Name, rj, pl.SpecCommit) {
 				// The committed set is the previous committed files plus
 				// this cycle's changed files, refreshed to their current
 				// content. It is NOT the raw post-commit snapshot: a file

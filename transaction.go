@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/execution"
 	"sandman/internal/store"
 	"sandman/internal/transactions"
 )
@@ -245,7 +246,7 @@ func (d *daemon) txCoordinate(final map[string]client.Pipeline, deps map[string]
 			rt.txHold[name] = true
 			rt.txPending[name] = false
 			rt.txHoldMu.Unlock()
-			last = d.scheduleHeadJob(rec)
+			last = d.scheduleHeadJobMode(rec, execution.ModeTransaction)
 			rt.txHoldMu.Lock()
 			again := rt.txPending[name]
 			rt.txHold[name] = false

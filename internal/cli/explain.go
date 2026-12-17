@@ -223,6 +223,19 @@ func printExplainJob(w io.Writer, r client.ExplainJob) {
 		fmt.Fprintf(w, "  reason: %s\n", r.Reason)
 	}
 	fmt.Fprintf(w, "  image: %q digest=%s\n", r.Image, explainDigest(r.ImageDigest))
+	if r.ExecutionPlan != nil {
+		fmt.Fprintf(w, "  execution plan: hash=%s mode=%s outputBranch=%s cachePolicy=%s transformHash=%s\n",
+			r.ExecutionPlan.Hash, r.ExecutionPlan.Mode, r.ExecutionPlan.OutputBranch,
+			r.ExecutionPlan.CachePolicy, r.ExecutionPlan.TransformHash)
+	} else if r.ExecutionPlanHash != "" {
+		fmt.Fprintf(w, "  execution plan: hash=%s\n", r.ExecutionPlanHash)
+	}
+	if r.PlanComparison != nil {
+		fmt.Fprintf(w, "  plan comparison: matches=%t mismatches=%d\n", r.PlanComparison.Matches, len(r.PlanComparison.Mismatches))
+		for _, m := range r.PlanComparison.Mismatches {
+			fmt.Fprintf(w, "    - %s plan=%q manifest=%q\n", m.Field, m.Plan, m.Manifest)
+		}
+	}
 	if r.WorkerKnown {
 		fmt.Fprintf(w, "  worker: %s\n", r.Worker)
 	} else {

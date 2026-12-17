@@ -1296,6 +1296,10 @@ type Job struct {
 	Recovered int `json:"recovered,omitempty"`
 	Failed    int `json:"failed,omitempty"`
 	Skipped   int `json:"skipped,omitempty"`
+	// ExecutionPlanHash is the deterministic identity hash of the job's
+	// immutable execution plan (omitted for legacy records). The full plan
+	// is persisted on the job record and surfaced by explain.
+	ExecutionPlanHash string `json:"executionPlanHash,omitempty"`
 	// Workers is the live per-worker status while the job runs.
 	Workers []WorkerStatus `json:"workers,omitempty"`
 	// Progress is a live progress snapshot computed on inspection (never

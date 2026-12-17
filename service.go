@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/execution"
 	"sandman/internal/store"
 )
 
@@ -116,7 +117,16 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 		return
 	}
 
-	rec := newJobRec(pl, nil, id)
+	rec, planErr := newJobRecForMode(pl, nil, id, execution.ModeService, jobPlanOptions{})
+	if planErr == nil && rec.ExecutionPlan != nil {
+		planErr = verifyPlanMatchesPipeline(rec, pl)
+	}
+	if planErr != nil {
+		if serr := d.jobRecorder(rec).Fail("build service execution plan: "+planErr.Error(), "execution plan failure"); serr != nil {
+			log.Printf("job %s: service execution plan failure persistence: %v", rec.ID, serr)
+		}
+		return
+	}
 	if err := d.persistJob(rec, "initial queued"); err != nil {
 		return
 	}

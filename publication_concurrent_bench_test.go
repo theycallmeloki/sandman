@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -34,7 +35,7 @@ import (
 	"sandman/client"
 )
 
-const benchPublicationPipelines = 32
+const defaultBenchPublicationPublishers = 32
 
 type pubTaskResult struct {
 	index      int
@@ -90,6 +91,47 @@ func BenchmarkConcurrentPublication(b *testing.B) {
 	cfg := newBenchConfig(b)
 	largeFiles := cfg.int(b, "PUB_LARGE_FILES", 64, 512)
 	fileSize := cfg.int(b, "PUB_FILE_BYTES", 128, 256)
+	publishers := cfg.int(b, "PUB_PUBLISHERS", defaultBenchPublicationPublishers, defaultBenchPublicationPublishers)
+	runConcurrentPublication(b, publishers, largeFiles, fileSize)
+}
+
+// BenchmarkConcurrentPublicationScale exercises the audited 32-128 publisher
+// range. Smoke mode runs 32 publishers; full mode runs 32, 64, and 128 unless
+// SANDMAN_BENCH_PUB_SCALE_PUBLISHERS overrides the comma-separated list.
+func BenchmarkConcurrentPublicationScale(b *testing.B) {
+	cfg := newBenchConfig(b)
+	largeFiles := cfg.int(b, "PUB_LARGE_FILES", 64, 512)
+	fileSize := cfg.int(b, "PUB_FILE_BYTES", 128, 256)
+	counts := []int{defaultBenchPublicationPublishers}
+	if cfg.full() {
+		counts = []int{32, 64, 128}
+	}
+	if raw := strings.TrimSpace(os.Getenv("SANDMAN_BENCH_PUB_SCALE_PUBLISHERS")); raw != "" {
+		counts = nil
+		for _, field := range strings.Split(raw, ",") {
+			v, err := strconv.Atoi(strings.TrimSpace(field))
+			if err != nil || v < 2 || v > 512 {
+				b.Fatalf("SANDMAN_BENCH_PUB_SCALE_PUBLISHERS=%q: want comma-separated integers in 2..512", raw)
+			}
+			counts = append(counts, v)
+		}
+		if len(counts) == 0 {
+			b.Fatal("SANDMAN_BENCH_PUB_SCALE_PUBLISHERS: no publisher counts")
+		}
+	}
+	for _, publishers := range counts {
+		publishers := publishers
+		b.Run(fmt.Sprintf("publishers=%d", publishers), func(b *testing.B) {
+			runConcurrentPublication(b, publishers, largeFiles, fileSize)
+		})
+	}
+}
+
+func runConcurrentPublication(b *testing.B, publishers, largeFiles, fileSize int) {
+	b.Helper()
+	if publishers < 2 || publishers > 512 {
+		b.Fatalf("publishers=%d: want 2..512", publishers)
+	}
 	const largeIdx = 0
 	b.StopTimer()
 
@@ -98,9 +140,9 @@ func BenchmarkConcurrentPublication(b *testing.B) {
 	d := newBenchDaemon(stateDir)
 	d.runner = &processRunner{}
 
-	repos := make([]string, benchPublicationPipelines)
-	opens := make([]client.Commit, benchPublicationPipelines)
-	for i := 0; i < benchPublicationPipelines; i++ {
+	repos := make([]string, publishers)
+	opens := make([]client.Commit, publishers)
+	for i := 0; i < publishers; i++ {
 		repos[i] = fmt.Sprintf("bench-pub-%02d", i)
 		subName := fmt.Sprintf("bench-sub-%02d", i)
 		rec := &pipelineRec{
@@ -123,18 +165,18 @@ func BenchmarkConcurrentPublication(b *testing.B) {
 	}
 	d.rebuildPipelineSubscriberIndex()
 	fixture := fixtureStats{
-		Files: benchPublicationPipelines * (1 + 1 + 1), // open commit + pipeline + subscriber job (per pipeline)
-		Bytes: int64(benchPublicationPipelines+largeFiles) * int64(fileSize),
+		Files: publishers * (1 + 1 + 1), // open commit + pipeline + subscriber job (per pipeline)
+		Bytes: int64(publishers+largeFiles) * int64(fileSize),
 		Setup: time.Since(setupStart),
 	}
 
-	results := make([]pubTaskResult, benchPublicationPipelines)
+	results := make([]pubTaskResult, publishers)
 	startBarrier := make(chan struct{})
 	var ready sync.WaitGroup
 	var wg sync.WaitGroup
 	// Launch all publishers; each records its own timeline relative to the
 	// barrier release.
-	for i := 0; i < benchPublicationPipelines; i++ {
+	for i := 0; i < publishers; i++ {
 		wg.Add(1)
 		ready.Add(1)
 		go func(idx int) {
@@ -238,7 +280,7 @@ func BenchmarkConcurrentPublication(b *testing.B) {
 	_, smallPreP50, smallPreP95, smallPreP99, smallPreMax := benchDurationStats(smallPreWrite)
 	var parallelUtil float64
 	if wall > 0 {
-		parallelUtil = float64(sumLatency) / float64(wall) / float64(benchPublicationPipelines)
+		parallelUtil = float64(sumLatency) / float64(wall) / float64(publishers)
 	}
 	var wallOverLarge float64
 	if largeLat > 0 {
@@ -246,8 +288,8 @@ func BenchmarkConcurrentPublication(b *testing.B) {
 	}
 
 	extra := map[string]float64{
-		"ops":                         float64(benchPublicationPipelines),
-		"throughput_ops_per_s":        float64(benchPublicationPipelines) / wall.Seconds(),
+		"ops":                         float64(publishers),
+		"throughput_ops_per_s":        float64(publishers) / wall.Seconds(),
 		"latency_p50_ms":              allP50,
 		"latency_p95_ms":              allP95,
 		"latency_p99_ms":              allP99,
@@ -270,14 +312,15 @@ func BenchmarkConcurrentPublication(b *testing.B) {
 		"small_write_after_large_end": float64(smallWriteAfterLargeEnd),
 		"small_done_before_large_end": float64(smallDoneBeforeLargeEnd),
 		"small_blocked_behind_large":  float64(smallWriteAfterLargeEnd),
-		"average_concurrency":         parallelUtil * benchPublicationPipelines,
+		"average_concurrency":         parallelUtil * float64(publishers),
 		"parallel_utilization":        parallelUtil,
 		"wall_over_large_latency":     wallOverLarge,
-		"correct_commits":             float64(benchPublicationPipelines),
-		"correct_deliveries":          float64(benchPublicationPipelines),
-		"correct_jobs":                float64(benchPublicationPipelines),
+		"correct_commits":             float64(publishers),
+		"correct_deliveries":          float64(publishers),
+		"correct_jobs":                float64(publishers),
 		"large_dir_files":             float64(largeFiles),
-		"small_metadata_files":        float64(benchPublicationPipelines - 1),
+		"small_metadata_files":        float64(publishers - 1),
+		"publishers":                  float64(publishers),
 	}
 	// The wave is a single one-shot operation; report standard ns/op via
 	// b.ReportMetric as well as the explicit wall_ms/op_ms metrics.
@@ -342,8 +385,8 @@ func verifyConcurrentPublication(b *testing.B, d *daemon, state string, repos []
 			deliveryFiles++
 		}
 	}
-	if deliveryFiles != benchPublicationPipelines {
-		b.Fatalf("delivery journal has %d records, want %d", deliveryFiles, benchPublicationPipelines)
+	if deliveryFiles != len(repos) {
+		b.Fatalf("delivery journal has %d records, want %d", deliveryFiles, len(repos))
 	}
 	deliveryJob := map[string]string{} // delivery key -> subscriber job id
 	for i := range results {
@@ -409,11 +452,11 @@ func verifyConcurrentPublication(b *testing.B, d *daemon, state string, repos []
 			b.Fatalf("job %s delivery subscriber points at %s", rec.ID, jobID)
 		}
 	}
-	if jobDirs != benchPublicationPipelines {
-		b.Fatalf("state has %d job dirs, want %d", jobDirs, benchPublicationPipelines)
+	if jobDirs != len(repos) {
+		b.Fatalf("state has %d job dirs, want %d", jobDirs, len(repos))
 	}
-	if len(seenPipelines) != benchPublicationPipelines {
-		b.Fatalf("state has %d distinct job pipelines, want %d", len(seenPipelines), benchPublicationPipelines)
+	if len(seenPipelines) != len(repos) {
+		b.Fatalf("state has %d distinct job pipelines, want %d", len(seenPipelines), len(repos))
 	}
 	_ = largeIdx
 }

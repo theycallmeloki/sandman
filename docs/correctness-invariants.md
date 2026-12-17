@@ -933,6 +933,12 @@ suite (`persistence_fault_suite_test.go`, including
 `TestPersistenceFaultBackupMetadataReadFailure`, and
 `TestPersistenceFaultPartialWriteScratchIgnored`).
 
+The M6 lifecycle state-machine models and model-level properties for
+publications, deliveries, triggers, backfills, jobs, cancellation, recovery,
+transactions, and watch are documented in
+[`docs/lifecycle-models.md`](lifecycle-models.md) and checked by
+`go test ./internal/lifecycle`.
+
 The nightly workflow in `.github/workflows/nightly.yml` is scheduled daily
 (03:17 UTC) and can be dispatched manually. It runs, with bounded job and
 step timeouts and no retries or `continue-on-error`:

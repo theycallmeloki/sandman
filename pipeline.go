@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/execution"
 	"sandman/internal/scheduler"
 	"sandman/internal/store"
 )
@@ -684,13 +685,29 @@ func (d *daemon) applyCreate(plan pipelinePlan, scope pipelineScope) (*pipelineR
 // nothing was scheduled — the caller can wait for exactly that job to
 // settle.
 func (d *daemon) scheduleHeadJob(rec *pipelineRec) string {
+	return d.scheduleHeadJobMode(rec, execution.ModeNormal)
+}
+
+// scheduleHeadJobMode schedules the pipeline's head job with an explicit
+// execution-plan mode: normal for create/update/cron/recovery heads,
+// transaction for a transaction coordinator's head job.
+func (d *daemon) scheduleHeadJobMode(rec *pipelineRec, mode execution.PlanMode) string {
 	if rec.State == stateFailure || rec.Stopped {
 		return ""
+	}
+	schedule := func(heads []client.Commit) string {
+		id := newJobID(d.name)
+		jr, err := newJobRecForMode(*rec, heads, id, mode, jobPlanOptions{})
+		if err != nil {
+			log.Printf("pipeline %s: build %s execution plan: %v", rec.Pipeline.Name, mode, err)
+			return ""
+		}
+		return d.spawnJob(rec, heads, "", id, jr)
 	}
 	heads := d.pairHeads(rec.Pipeline.Input)
 	for _, h := range heads {
 		if h.ID != "" {
-			return d.spawnJob(rec, heads, "", "", nil)
+			return schedule(heads)
 		}
 	}
 	// a nested union/cross may still consume repos whose heads exist even
@@ -713,7 +730,7 @@ func (d *daemon) scheduleHeadJob(rec *pipelineRec) string {
 		return false
 	}
 	if nestedAny(rec.Pipeline.Input) {
-		return d.spawnJob(rec, heads, "", "", nil)
+		return schedule(heads)
 	}
 	return ""
 }
@@ -749,7 +766,17 @@ func (d *daemon) spawnJob(rec *pipelineRec, heads []client.Commit, propagated, i
 		if detail := d.contextRequirementReason(rec.Pipeline.Requires); detail != "" {
 			jr := pre
 			if jr == nil {
-				jr = newJobRec(*rec, heads, id)
+				var perr error
+				jr, perr = newJobRecForMode(*rec, heads, id, execution.ModeNormal, jobPlanOptions{})
+				if perr != nil || (jr.ExecutionPlan == nil && !legacyPlanIdentityMissing(*rec)) {
+					if perr == nil {
+						perr = fmt.Errorf("execution plan was not built")
+					}
+					if err := d.jobRecorder(jr).Fail("build execution plan: "+perr.Error(), "execution plan failure"); err != nil {
+						log.Printf("job %s: execution plan failure persistence: %v", jr.ID, err)
+					}
+					return id
+				}
 			}
 			if err := d.jobRecorder(jr).Fail(reasonContextRequirement+": "+detail, "context preflight failure"); err != nil {
 				// persistJob logged and recorded the pipeline failure; the
@@ -891,7 +918,10 @@ func (d *daemon) runPipeline(name string, provenance []string, jobID string) (cl
 		}
 	}
 	id := newJobID(d.name)
-	jr := newJobRec(*rec, heads, id)
+	jr, err := newJobRecForMode(*rec, heads, id, execution.ModeManual, jobPlanOptions{})
+	if err != nil {
+		return client.Job{}, fmt.Errorf("build manual execution plan: %w", err)
+	}
 	jr.Manual = true
 	if err := d.saveJob(jr); err != nil {
 		return client.Job{}, fmt.Errorf("persist manual job %s: %w", id, err)

@@ -65,6 +65,13 @@ type ReplayResult struct {
 	Identity        *ExecutionIdentity    `json:"identity,omitempty"`
 	CarriedOutputs  []ReplayCarriedOutput `json:"carriedOutputs,omitempty"`
 	SideEffects     *SideEffectPolicy     `json:"sideEffects,omitempty"`
+	// Execution plan identity and comparison evidence (additive). The new
+	// replay job's plan hash/summary records the frozen intent built from
+	// the original job; PlanComparison verifies the original job's intended
+	// plan against its recorded manifest evidence.
+	ExecutionPlanHash string                `json:"executionPlanHash,omitempty"`
+	ExecutionPlan     *ExecutionPlanSummary `json:"executionPlan,omitempty"`
+	PlanComparison    *PlanComparison       `json:"planComparison,omitempty"`
 }
 
 // MissingReproduceFields returns the schema-v1 fields a manifest does not

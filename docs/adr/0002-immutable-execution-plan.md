@@ -282,13 +282,18 @@ current behavior and remain compatible.
     `TestPlanFailedOnlySortsSelection` (`plan_test.go`,
     `plan_contract_test.go`) cover validation errors, unknown fields,
     round-trip determinism, ordering, immutability, and error redaction.
-- Next tranche wiring points (not in this change): every job-creation path
-  (`newJobRec` callers in `jobs.go`, `pipeline.go` manual/head jobs,
-  `replay.go`, `backfill_exec.go`, `service.go`, `spout.go`, transaction
-  head-job scheduling, and startup/trigger paths) constructs its plan via
-  `BuildPlan`/mode builder and persists it with the execution request;
-  dispatch/settlement consume the plan's bindings, cache policy, output
-  branch, and side-effect policy rather than re-deriving defaults.
+- Wiring (`sandman-9j9.2.4`/`.2.5`): every job-creation path (trigger, manual
+  run, transaction head job, replay/failed-only, backfill, service, spout,
+  and startup/head scheduling) constructs its plan via `BuildPlan`/mode
+  builder and persists it as `executionPlan` with its deterministic
+  `executionPlanHash`; job loading validates a present plan/hash; dispatch
+  and settlement consume the plan's request/bindings, output branch, cache
+  policy, and side-effect policy rather than re-deriving defaults; and
+  manifests/explain/replay record the plan identity plus a deterministic
+  plan-versus-manifest comparison with structured
+  `client.ExecutionPlanMismatchError` failures for transform, image, input,
+  policy, or lineage contradictions. Legacy planless records remain readable
+  and executable through the compatibility path.
 
 See also [`0001-input-binding-late-binding-replay.md`](0001-input-binding-late-binding-replay.md),
 `docs/reproduce-replay.md`, and `docs/backfill.md`.
