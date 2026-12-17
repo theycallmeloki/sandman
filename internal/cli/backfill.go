@@ -7,6 +7,7 @@ package cli
 // docs/backfill.md for the execution contract.
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -38,6 +39,8 @@ type backfillFlags struct {
 	downstreamPolicy  string
 	destinationBranch string
 	failurePolicy     string
+	inputPolicy       string
+	inputBindings     []string
 }
 
 func (f *backfillFlags) add(cmd *cobra.Command) {
@@ -50,6 +53,42 @@ func (f *backfillFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.downstreamPolicy, "downstream", backfill.PolicyNone, "downstream impact policy: none, direct, or all")
 	cmd.Flags().StringVar(&f.destinationBranch, "destination-branch", backfill.DefaultDestinationBranch, "branch backfill outputs publish to in each affected pipeline's output repo")
 	cmd.Flags().StringVar(&f.failurePolicy, "failure-policy", backfill.FailureContinue, "failed revision policy: continue unrelated work or stop new dispatch")
+	cmd.Flags().StringVar(&f.inputPolicy, "input-policy", "", "historical input-resolution policy: original (default) or explicit")
+	cmd.Flags().StringArrayVar(&f.inputBindings, "input", nil, "explicit non-selected input revision as repo[@branch]=commit (repeatable; explicit policy)")
+	cmd.Flags().StringArrayVar(&f.inputBindings, "input-binding", nil, "alias for --input")
+}
+
+func parseBackfillInputBindings(specs []string) ([]client.BackfillInputBinding, error) {
+	out := make([]client.BackfillInputBinding, 0, len(specs))
+	for _, raw := range specs {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			return nil, fmt.Errorf("empty input binding (use repo[@branch]=commit)")
+		}
+		eq := strings.LastIndexByte(s, '=')
+		if eq <= 0 || eq == len(s)-1 {
+			return nil, fmt.Errorf("invalid input binding %q (use repo[@branch]=commit)", raw)
+		}
+		left := strings.TrimSpace(s[:eq])
+		commit := strings.TrimSpace(s[eq+1:])
+		repo := left
+		branch := backfill.DefaultBranch
+		if at := strings.LastIndexByte(left, '@'); at >= 0 {
+			repo = strings.TrimSpace(left[:at])
+			branch = strings.TrimSpace(left[at+1:])
+		}
+		if repo == "" {
+			return nil, fmt.Errorf("input binding %q is missing repo", raw)
+		}
+		if branch == "" {
+			branch = backfill.DefaultBranch
+		}
+		if commit == "" {
+			return nil, fmt.Errorf("input binding %q is missing commit", raw)
+		}
+		out = append(out, client.BackfillInputBinding{Repo: repo, Branch: branch, Commit: commit, Source: "explicit"})
+	}
+	return out, nil
 }
 
 func (f *backfillFlags) resolveRepo(args []string) (string, error) {
@@ -66,7 +105,11 @@ func (f *backfillFlags) resolveRepo(args []string) (string, error) {
 	return repo, nil
 }
 
-func (f *backfillFlags) request(repo string) backfill.Request {
+func (f *backfillFlags) request(repo string) (backfill.Request, error) {
+	bindings, err := parseBackfillInputBindings(f.inputBindings)
+	if err != nil {
+		return backfill.Request{}, err
+	}
 	return backfill.Request{
 		Repo:              repo,
 		Branches:          f.branches,
@@ -77,7 +120,9 @@ func (f *backfillFlags) request(repo string) backfill.Request {
 		Downstream:        f.downstreamPolicy,
 		DestinationBranch: f.destinationBranch,
 		FailurePolicy:     f.failurePolicy,
-	}
+		InputPolicy:       f.inputPolicy,
+		InputBindings:     bindings,
+	}, nil
 }
 
 func newBackfillPlanCmd() *cobra.Command {
@@ -100,8 +145,16 @@ func newBackfillPlanCmd() *cobra.Command {
 				if err != nil {
 					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("backfill plan: %w", err), false)
 				}
-				plan, err := backfill.BuildPlan(cliClient(), f.request(repo))
+				req, err := f.request(repo)
 				if err != nil {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("backfill plan: %w", err), false)
+				}
+				plan, err := backfill.BuildPlan(cliClient(), req)
+				if err != nil {
+					var pairing *backfill.InputPairingError
+					if errors.As(err, &pairing) {
+						return failProduct(cmd, asJSON, ErrorCodeValidation, 1, 0, err, false)
+					}
 					return err
 				}
 				if asJSON {
@@ -143,7 +196,11 @@ func newBackfillExecuteCmd() *cobra.Command {
 					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0,
 						fmt.Errorf("backfill execute: max concurrency must be >= 1 (got %d)", f.maxConcurrency), false)
 				}
-				req, err := backfillRequest(f.request(repo))
+				bfReq, err := f.request(repo)
+				if err != nil {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("backfill execute: %w", err), false)
+				}
+				req, err := backfillRequest(bfReq)
 				if err != nil {
 					return fmt.Errorf("backfill execute: %w", err)
 				}
@@ -249,6 +306,9 @@ func backfillRequest(r backfill.Request) (client.BackfillRequest, error) {
 	if r.FailurePolicy == "" {
 		r.FailurePolicy = backfill.FailureContinue
 	}
+	if r.InputPolicy == "" && len(r.InputBindings) > 0 {
+		r.InputPolicy = backfill.InputPolicyExplicit
+	}
 	return client.BackfillRequest{
 		Repo:              r.Repo,
 		Branches:          r.Branches,
@@ -259,6 +319,8 @@ func backfillRequest(r backfill.Request) (client.BackfillRequest, error) {
 		DownstreamPolicy:  r.Downstream,
 		DestinationBranch: r.DestinationBranch,
 		FailurePolicy:     r.FailurePolicy,
+		InputPolicy:       r.InputPolicy,
+		InputBindings:     r.InputBindings,
 	}, nil
 }
 
@@ -333,6 +395,12 @@ func renderBackfillRecord(w io.Writer, r client.BackfillRecord) {
 	}
 	for _, it := range r.Items {
 		line := fmt.Sprintf("  - %s <- %s@%s -> %s state=%s", it.Pipeline, it.Revision, it.Branch, it.DestinationBranch, it.State)
+		if it.PipelineVersion > 0 {
+			line += fmt.Sprintf(" version=%d", it.PipelineVersion)
+		}
+		if it.InputPolicy != "" {
+			line += " input-policy=" + it.InputPolicy
+		}
 		if it.JobID != "" {
 			line += " job=" + it.JobID
 		}
@@ -368,8 +436,8 @@ func renderBackfillPlan(w io.Writer, p *backfill.Plan) {
 		to = "(head)"
 	}
 	_, _ = fmt.Fprintf(w, "  range: from %s to %s\n", from, to)
-	_, _ = fmt.Fprintf(w, "  selection: failed-only=%t max-concurrency=%d downstream=%s destination-branch=%s failure-policy=%s\n",
-		p.FailedOnly, p.MaxConcurrency, p.DownstreamPolicy, p.DestinationBranch, p.FailurePolicy)
+	_, _ = fmt.Fprintf(w, "  selection: failed-only=%t max-concurrency=%d downstream=%s destination-branch=%s failure-policy=%s input-policy=%s\n",
+		p.FailedOnly, p.MaxConcurrency, p.DownstreamPolicy, p.DestinationBranch, p.FailurePolicy, firstNonEmptyString(p.InputPolicy, backfill.InputPolicyOriginal))
 	_, _ = fmt.Fprintf(w, "  revisions: %d planned, %d skipped, %d excluded by failed-only\n",
 		len(p.Revisions), len(p.SkippedRevisions), p.ExcludedRevisionCount)
 	for _, r := range p.Revisions {
@@ -400,7 +468,15 @@ func renderBackfillPlan(w io.Writer, p *backfill.Plan) {
 	} else {
 		_, _ = fmt.Fprintf(w, "  planned jobs: %d\n", len(p.PlannedJobs))
 		for _, j := range p.PlannedJobs {
-			_, _ = fmt.Fprintf(w, "    %s <- %s %s\n", j.Pipeline, j.Branch, j.Revision)
+			line := fmt.Sprintf("    %s <- %s %s version=%d", j.Pipeline, j.Branch, j.Revision, j.PipelineVersion)
+			if len(j.InputBindings) > 0 {
+				parts := make([]string, 0, len(j.InputBindings))
+				for _, b := range j.InputBindings {
+					parts = append(parts, fmt.Sprintf("%s@%s=%s", b.Repo, b.Branch, b.Commit))
+				}
+				line += " inputs=" + strings.Join(parts, ",")
+			}
+			_, _ = fmt.Fprintln(w, line)
 		}
 	}
 	_, _ = fmt.Fprintf(w, "  estimated job count: %d\n", p.EstimatedJobCount)
@@ -414,4 +490,11 @@ func renderBackfillPlan(w io.Writer, p *backfill.Plan) {
 		_, _ = fmt.Fprintf(w, "  warning: %s\n", warn)
 	}
 	_, _ = fmt.Fprintln(w, "  dry-run: no jobs created and no branches changed")
+}
+
+func firstNonEmptyString(v, fallback string) string {
+	if strings.TrimSpace(v) == "" {
+		return fallback
+	}
+	return v
 }

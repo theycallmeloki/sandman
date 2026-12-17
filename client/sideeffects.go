@@ -193,6 +193,7 @@ func (id ExecutionIdentity) Key() string {
 type ReplayCarriedFile struct {
 	Path string `json:"path"`
 	Hash string `json:"hash"`
+	Size uint64 `json:"size"`
 }
 
 // ReplayCarriedOutput is one datum result carried from the original job

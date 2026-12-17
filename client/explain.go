@@ -103,9 +103,13 @@ type ExplainJob struct {
 	Blockers            []string              `json:"blockers"`
 	Dependencies        []ExplainDependency   `json:"dependencies"`
 	Attempts            ExplainAttempts       `json:"attempts"`
-	Progress            *JobProgress          `json:"progress"`
-	Logs                ExplainLogTail        `json:"logs"`
-	Links               ExplainJobLinks       `json:"links"`
+	// DatumResults exposes the job's immutable per-datum output refs
+	// (path, blob hash, size, owning output commit, identity, carried
+	// provenance) for audit/explain. Sorted by datum id.
+	DatumResults []ManifestDatumResult `json:"datumResults"`
+	Progress     *JobProgress          `json:"progress"`
+	Logs         ExplainLogTail        `json:"logs"`
+	Links        ExplainJobLinks       `json:"links"`
 }
 
 type ExplainInputBinding struct {

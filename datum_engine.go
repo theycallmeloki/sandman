@@ -222,6 +222,15 @@ type datumState struct {
 	SpecCommit      string `json:"specCommit,omitempty"`
 	ImageDigest     string `json:"imageDigest,omitempty"`
 	ExecConfigHash  string `json:"execConfigHash,omitempty"`
+	// OutputCommit is the immutable output commit of the job that owns this
+	// datum result. Each Files entry's Hash is the content-addressed blob
+	// reference in the store; Path is the output-relative path.
+	OutputCommit string `json:"outputCommit,omitempty"`
+	// CarriedFromJob/CarriedFromOutputCommit identify the original job and
+	// its immutable output commit when this result was carried into a
+	// failed-only replay instead of executed by this job.
+	CarriedFromJob          string `json:"carriedFromJob,omitempty"`
+	CarriedFromOutputCommit string `json:"carriedFromOutputCommit,omitempty"`
 }
 
 // fileRef points at stored content: a relative path and its sha256.

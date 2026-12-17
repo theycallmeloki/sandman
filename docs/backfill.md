@@ -37,7 +37,9 @@ agree).
 | `--downstream <policy>` | `none` | Downstream propagation policy: `none`, `direct`, or `all`. |
 | `--destination-branch <branch>` | `backfill` | Destination branch in each affected pipeline's output repository; must be a separate branch from the pipeline's normal output branch and from selected source branches on the source repo. Planning never creates or moves it. |
 | `--failure-policy <policy>` | `continue` | How execution handles a failed/killed revision: `continue` keeps dispatching unrelated work; `stop` stops new dispatch after the first failed/killed item. |
-| `--json` | `false` | Emit the stable JSON plan (`schemaVersion: 1`). |
+| `--input-policy <policy>` | `original` | Historical input-resolution policy: `original` reconstructs every input leaf from the selected revision plus the original historical job's complete immutable bindings; `explicit` requires the caller to supply every non-selected input revision with `--input`. `current` and `as-of` are reserved enum values and are rejected as not yet implemented. |
+| `--input <repo>[@<branch>]=<commit>` | none | Explicit non-selected input revision for `--input-policy explicit`. Repeatable; `<branch>` defaults to `master`. Also accepted as `--input-binding`. Validation checks existence, repository membership, and finished status at plan/acceptance time. |
+| `--json` | `false` | Emit the stable JSON plan (`schemaVersion: 2`). |
 
 ## Selection semantics
 
@@ -74,16 +76,38 @@ filter are counted in `excludedRevisionCount`. Successful/unattempted
 revisions remain eligible without `--failed-only`, and no job query is
 issued in that mode.
 
-### Direct pipeline impact
+### Direct pipeline impact and complete input pairing
 
 Current pipeline specs are read from `GET /api/v1/pipelines`. A pipeline is
-**directly affected** when any input side (including nested cross, union,
-join, and group members) consumes the selected repository on one of the
-selected branches (input branch defaults to `master`).
+**directly affected** when any **recursive input leaf** (including nested
+cross, union, join, and group members) consumes the selected repository on
+one of the selected branches (input branch defaults to `master`). The planner
+and dispatch use the same recursive leaf enumeration (`internal/execution`
+`InputLeaves`), so nested sides cannot be discovered by planning but missed by
+dispatch.
 
-Direct planned work is one estimated job per `(revision, directly affected
-pipeline whose watched branch matches the revision's branch)`. These are
-listed in `plannedJobs`.
+Direct planned work is one job per `(revision, directly affected pipeline
+whose watched branch matches the revision's branch)`. These are listed in
+`plannedJobs`, each with a **complete frozen input binding set** covering
+every recursive leaf. A leaf whose commit is empty/unresolved is never
+accepted: if complete historical pairing cannot be established, planning and
+acceptance fail with a structured reason naming the pipeline, revision, and
+unresolved input sides before any record or job is created. Multi-input
+backfills therefore cannot silently run with an empty side and process zero
+datums.
+
+#### Historical input-resolution policies
+
+| Policy | Meaning |
+| --- | --- |
+| `original` (default) | The selected `(repo, branch, revision)` fills every leaf that watches that repo/branch. Every other leaf is reconstructed from the complete immutable bindings of the original historical job for that pipeline and revision (ordinary jobs preferred; legacy job records are reconstructed from their frozen input commits). If no historical job exists or any side was empty/does not match the selected revision, planning rejects with a structured pairing error explaining why; use explicit policy to supply the missing sides. |
+| `explicit` | The caller supplies a revision for every non-selected input leaf as `inputBindings` entries (`repo`, `branch`, `commit`). Every supplied commit must exist, belong to the named repository, and be finished; conflicting duplicates, commits on the selected side that differ from the selected revision, and missing sides are rejected before acceptance. |
+| `current` | Reserved enum value; rejected as not implemented yet. |
+| `as-of` | Reserved enum value; rejected as not implemented yet. |
+
+Bindings are frozen per leaf with their nested `path`, view `key`, watched
+`repo`/`branch`, immutable `commit`, and `source` (`selected`, `historical`,
+or `explicit`).
 
 ### Downstream propagation policies
 
@@ -114,13 +138,14 @@ their hop and estimated job count.
 
 `--json` emits the stable schema-versioned document (errors use the shared
 JSON error envelope on stderr; see [json-contracts.md](json-contracts.md))
-`backfill.Plan` (`schemaVersion: 1`). Empty collections are always `[]`,
+`backfill.Plan` (`schemaVersion: 2`). Empty collections are always `[]`,
 not `null`; branches, revisions, pipelines, planned jobs, and skipped
 revisions are deterministically ordered.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `schemaVersion` | int | Always `1`. |
+| `schemaVersion` | int | Always `2`. |
+| `inputPolicy` | string | Present for explicit requests and multi-input plans: `original` or `explicit` (omitted for legacy single-input default plans for additive compatibility). |
 | `dryRun` | bool | Always `true`. |
 | `repo` | string | Selected repository. |
 | `branches` | string[] | Selected branches, sorted. |
@@ -135,7 +160,7 @@ revisions are deterministically ordered.
 | `skippedRevisions` | object[] | In-range revisions not planned: `commit`, `branch`, `reason`. |
 | `excludedRevisionCount` | int | Revisions excluded by `--failed-only`. |
 | `affectedPipelines` | object[] | `name`, `role` (`direct`/`downstream`), `hop`, `branches`, `estimatedJobs`. |
-| `plannedJobs` | object[] | Direct estimates: `pipeline`, `revision`, `branch`. |
+| `plannedJobs` | object[] | Direct jobs: `pipeline`, `revision`, `branch`, `inputPolicy`, complete `inputBindings` (per recursive leaf), `pipelineVersion`, `specCommit`, `imageDigest` (null = explicitly unknown), and `frozenPipeline` (full immutable pipeline snapshot including transform, input, output branch, resources, and side-effect policy). |
 | `estimatedJobCount` | int | Total estimated jobs (direct + downstream). |
 | `warnings` | string[] | Estimation and planning notes. |
 
@@ -143,7 +168,7 @@ Example:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "dryRun": true,
   "repo": "src",
   "branches": ["master"],
@@ -179,7 +204,8 @@ sandman backfill cancel <backfill-id> [--json]
 `execute` accepts the same selection/execution flags as `plan`
 (`--repo`, repeatable `--branch`, `--from`, `--to`, `--failed-only`,
 `--max-concurrency`, `--downstream`, `--destination-branch`,
-`--failure-policy`), plus `--json`, `--wait` (default `true`), and
+`--failure-policy`), plus `--input-policy` and repeatable `--input`
+(`repo[@branch]=commit`), `--json`, `--wait` (default `true`), and
 `--timeout` (default `30m`). With `--wait=false`, it returns the accepted
 running record immediately. In human mode it reports progress changes and
 then the final summary; with `--json` it emits one stable
@@ -200,26 +226,45 @@ HTTP endpoints (registered by `registerBackfillRoutes`):
 
 The request body is `BackfillRequest` (`repo`, `branches`, `from`, `to`,
 `failedOnly`, `maxConcurrency`, `downstreamPolicy`, `destinationBranch`,
-`failurePolicy`). The daemon rebuilds the plan from live state at
-acceptance; a client-supplied plan is never trusted. Validation failures
-(for example a destination branch equal to a pipeline's normal output
-branch) are rejected before any record or job is created, and a
-persistence failure propagates as an error instead of reporting an
+`failurePolicy`, `inputPolicy`, `inputBindings`). The daemon rebuilds the
+plan from live state at acceptance; a client-supplied plan is never trusted.
+Validation failures (for example a destination branch equal to a pipeline's
+normal output branch, unresolved historical input pairing, or missing
+explicit side revisions) are rejected before any record or job is created,
+and a persistence failure propagates as an error instead of reporting an
 accepted backfill.
+
+Read-only planning evidence used by clients is available via
+`GET /api/v1/backfills/job-bindings?pipeline=<name>&commit=<id>` (durable
+historical job bindings used by `original`) and
+`GET /api/v1/backfills/pipeline-snapshots/{name}` (frozen pipeline snapshot
+used for plan previews). Both are GET-only and never mutate state.
 
 ### Durable representation, jobs, and concurrency
 
 Acceptance persists one `BackfillRecord` and starts one coordinator over
 it. Planned direct jobs (one per `(pipeline, selected revision, branch)`)
-become items in deterministic plan order. For each item the coordinator:
+become items in deterministic plan order, each carrying a **frozen execution
+plan**: pipeline version, specification commit, image reference/digest, the
+full pipeline specification (transform, inputs, resources, parallelism,
+placement, output branch), the effective historical side-effect policy, and
+the complete per-leaf input bindings/policy. For each item the coordinator:
 
 1. persists the item's durable job id and `dispatching` state before the
    job exists;
-2. creates one ordinary durable job record pinned to the selected
-   revision's immutable commit (A5/A7 input bindings, never re-reading a
-   branch head) and records it as a manual job (not a downstream
-   processing wave);
-3. spawns it through the normal job execution/settlement/publication path.
+2. builds the job execution request from the **frozen item plan** (never by
+   reloading the mutable current pipeline definition), pinning every input
+   leaf to its frozen immutable commit and preserving the frozen transform,
+   version, spec commit, image digest, resources, output branch, and
+   side-effect policy;
+3. creates one ordinary durable job record as a manual job (not a
+   downstream processing wave) and spawns it through the normal job
+   execution/settlement/publication path.
+
+A pipeline update mid-backfill therefore affects only future pipelines: every
+already-accepted backfill item continues to run the version, transform,
+image, resources, bindings, and side-effect policy frozen at acceptance,
+including across coordinator restarts.
 
 At most `maxConcurrency` items are in flight (`dispatching` or `running`)
 at once. Per-pipeline serialization and all normal job semantics (datum
@@ -264,6 +309,16 @@ already-running jobs. Those jobs remain reported in
 then becomes `cancelled`. `BackfillRecord` states are `pending`,
 `running`, `cancelling`, `succeeded`, `failed`, and `cancelled`.
 
+Cancellation reconciliation handles the crash window between persisting an
+item's job id (`dispatching`) and creating its durable job record: a
+`dispatching` item with an existing durable job is promoted to `running` and
+cancellation waits for that job to settle; a `dispatching` item with **no**
+durable job record has nothing to wait for and becomes `skipped`
+(`cancelled before durable job record was created`), so cancellation
+converges to a terminal `cancelled` state. Reconciliation is idempotent
+across repeated restarts and never creates a duplicate job for a cancelled
+item.
+
 Failure policy is recorded in the plan and record. Under `continue`, a
 failed or killed item is recorded with its reason and unrelated items keep
 dispatching. Under `stop`, the first `failure`/`killed` item stops new
@@ -283,12 +338,12 @@ per-leaf input bindings (`inputBindingVersion: 1`, watched repo/branch and
 commit id), and the published output commit carries the normal
 `provenanceFor(inputCommits)` derivation including the selected revision.
 
-`BackfillRecord` (`schemaVersion: 1`) is the stable JSON progress and final
+`BackfillRecord` (`schemaVersion: 2`) is the stable JSON progress and final
 summary document. Empty collections are always `[]`, never `null`:
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `schemaVersion` | int | Always `1`. |
+| `schemaVersion` | int | `2` for new records; schema-version-1 records are migrated on read. |
 | `id` | string | Durable backfill id. |
 | `state` | string | `pending`, `running`, `cancelling`, `succeeded`, `failed`, or `cancelled`. |
 | `repo` | string | Selected source repository. |
@@ -299,9 +354,11 @@ summary document. Empty collections are always `[]`, never `null`:
 | `downstreamPolicy` | string | `none`, `direct`, or `all`. |
 | `destinationBranch` | string | Branch backfill outputs publish to. |
 | `failurePolicy` | string | `continue` or `stop`. |
+| `inputPolicy` | string | `original` or `explicit` (persisted on new records; legacy records default to `original`). |
+| `frozenPipelines` | object[] | Immutable per-pipeline execution snapshots captured at acceptance: `name`, `version`, `specCommit`, `imageDigest` (null = explicitly unknown), full `pipeline` spec (transform/input/resources), `outputBranch`, and `sideEffects`. |
 | `createdAt`, `startedAt`, `finishedAt` | string | RFC3339Nano timestamps; `finishedAt` set when terminal. |
 | `cancelRequested` | bool | True once graceful cancellation was requested. |
-| `items` | object[] | `pipeline`, `revision`, `branch`, `destinationBranch`, `state`, `jobId`, `outputCommit`, `provenance`, `reason`, `started`, `finished`. |
+| `items` | object[] | `pipeline`, `revision`, `branch`, `destinationBranch`, `state`, `jobId`, `outputCommit`, `provenance`, `reason`, `started`, `finished`, plus frozen plan fields `inputPolicy`, `inputBindings`, `pipelineVersion`, `specCommit`, `imageDigest`, and `frozenPipeline` on new records. |
 | `progress` | object | `total`, `pending`, `running`, `success`, `failure`, `killed`, `skipped`, `runningJobs`. |
 | `warnings` | string[] | Planning warnings carried into the record. |
 | `sideEffects` | object | Persisted historical `SideEffectPolicy` (egress, downstream, live dedup, stats, and pipeline health isolated; see [reproduce-replay.md](reproduce-replay.md)). |
@@ -317,11 +374,30 @@ items that reached a durable terminal job are reconciled from that job
 record (success, failure, killed, reason, output commit, provenance) and
 are not re-executed. Items marked `dispatching` whose job record was never
 written reuse the same durable job id on resume, so no duplicate job is
-created. Items whose job was in flight when the daemon died were already
-settled failed by normal daemon restart recovery (`markStaleJobsFailed`)
-and are recorded per the failure policy; pending items continue within the
-original concurrency bound. Calling resume on a terminal record creates no
-work.
+created, unless cancellation has been requested (then the item becomes
+skipped/cancelled as described above). Items whose job was in flight when
+the daemon died were already settled failed by normal daemon restart
+recovery (`markStaleJobsFailed`) and are recorded per the failure policy;
+pending items continue within the original concurrency bound. Calling resume
+on a terminal record creates no work. Every persisted nonterminal record
+state (`pending`, `running`, `cancelling`) and item state (`pending`,
+`dispatching`, `running`) has a progress transition to a terminal outcome
+under restart or cancellation, and reconciliation is idempotent.
+
+#### Schema migration and explicit limitations
+
+Schema-version-1 records (and records whose items lack frozen plan fields)
+load safely and migrate to schema version 2 in memory with a warning.
+Terminal items are preserved. A pending/restart-interrupted legacy item is
+reconstructed at dispatch under the `original` policy from the current
+pipeline snapshot plus durable historical job bindings, and the reconstructed
+frozen plan is persisted before its job is created. When complete historical
+input pairing cannot be reconstructed (for example a multi-input legacy
+record with no historical job or a side that was historically empty), the
+item fails explicitly with a reason naming the legacy-record limitation and
+the unresolved sides; it is never silently dispatched with empty input
+sides. Re-accept the backfill with `inputPolicy: explicit` and complete
+`inputBindings` to execute it.
 
 ### Execution limits
 
@@ -344,7 +420,8 @@ work.
 - `--from`/`--to` selection, ambiguous-range failures, and failed-only
   eligibility follow the planner semantics above; an accepted request is a
   snapshot and later input branch changes are not applied to its frozen
-  bindings.
+  bindings. Pipeline updates after acceptance likewise do not change the
+  frozen pipeline version/spec/image/resources/transform of accepted items.
 
 ## Dry-run guarantee and limits
 

@@ -48,7 +48,10 @@ expand per binding/attempt.
   `.finished`, `.state`, `.reason`, `.retriedDatums`
 - timing: `timestamps.queued`, `timestamps.executionStarted`,
   `timestamps.finished`, `createdAt`
-- outcome: `datums` counts
+- outcome: `datums` counts and immutable `datumResults.count` plus per-datum
+  `datumId`, `outcome`, `inputHash`, `inputFiles`, `outputFiles`,
+  `outputCommit`, `carriedFromJob`, `carriedFromOutputCommit`,
+  `executionIdentity`, `tries`, `started`, `finished`, and `reason`
 - output/lineage: `outputCommit`, `replayOf`, `replayMode`,
   `replayBranch`
 
@@ -115,6 +118,7 @@ Each side (`a`, `b`):
 | `attemptCount`, `attemptsDigest`, `attemptsTruncated` | Full attempt count, digest over all attempts, and whether `attempts` was capped. |
 | `timing` | `{queued, executionStarted, finished, createdAt}`. |
 | `datums` | `{count, processed, recovered, failed, skipped, retried, maxTries}`. |
+| `datumResults` | Sorted immutable per-datum evidence: datum id, outcome, input hash/files, output files (`path`, `hash`, `size`), owning `outputCommit`, execution identity, carried provenance, retries/timing/reason. |
 | `outputCommit`, `replayOf`, `replayMode`, `replayBranch` | Output and replay lineage references. |
 
 ## Errors

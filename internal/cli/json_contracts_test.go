@@ -113,7 +113,7 @@ func TestJSONContractExplainShapes(t *testing.T) {
 				"executionStarted", "finished", "queueAgeSeconds", "runDurationSeconds",
 				"inputBindingVersion", "inputBindings", "inputCommits", "outputCommit",
 				"statsCommit", "manual", "terminal", "blockers", "dependencies", "attempts",
-				"progress", "logs", "links"},
+				"datumResults", "progress", "logs", "links"},
 		},
 		{
 			"commit",

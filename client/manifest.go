@@ -65,6 +65,37 @@ type ManifestDatumSummary struct {
 	MaxTries  int `json:"maxTries,omitempty"`
 }
 
+// ManifestDatumFile identifies one immutable stored-blob contribution of a
+// datum result. Hash is the content-addressed store blob digest and Path is
+// the output-relative path.
+type ManifestDatumFile struct {
+	Path string `json:"path"`
+	Hash string `json:"hash"`
+	Size uint64 `json:"size"`
+}
+
+// ManifestDatumResult is one settled datum's immutable output evidence:
+// its identity/outcome, input and output file refs (paths, blob hashes,
+// sizes), the output commit that owns them, the producing execution
+// identity, and the original job/commit when a failed-only replay carried
+// the result. Results are sorted by DatumID.
+type ManifestDatumResult struct {
+	DatumID                 string              `json:"datumId"`
+	Outcome                 string              `json:"outcome"`
+	InputHash               string              `json:"inputHash,omitempty"`
+	InputFiles              []ManifestDatumFile `json:"inputFiles"`
+	OutputFiles             []ManifestDatumFile `json:"outputFiles"`
+	OutputCommit            string              `json:"outputCommit,omitempty"`
+	CarriedFromJob          string              `json:"carriedFromJob,omitempty"`
+	CarriedFromOutputCommit string              `json:"carriedFromOutputCommit,omitempty"`
+	ExecutionIdentity       *ExecutionIdentity  `json:"executionIdentity,omitempty"`
+	Tries                   int                 `json:"tries,omitempty"`
+	Started                 string              `json:"started,omitempty"`
+	Finished                string              `json:"finished,omitempty"`
+	ProcessTime             float64             `json:"processTime,omitempty"`
+	Reason                  string              `json:"reason,omitempty"`
+}
+
 // ManifestAttempt links one execution attempt of a job to the manifest.
 type ManifestAttempt struct {
 	Number        int    `json:"number"`
@@ -121,6 +152,12 @@ type ReproducibilityManifest struct {
 	// digest, execution config hash).
 	SideEffects       *SideEffectPolicy  `json:"sideEffects,omitempty"`
 	ExecutionIdentity *ExecutionIdentity `json:"executionIdentity,omitempty"`
+	// DatumResults is the immutable per-datum output mapping (sorted by
+	// datum id): outcome, input/output blob refs (path, hash, size), owning
+	// output commit, execution identity, and carried-replay provenance.
+	// Empty array (never null) for a record with no datum results; legacy
+	// manifests that predate the field decode with no entries.
+	DatumResults []ManifestDatumResult `json:"datumResults"`
 }
 
 // JobManifest is an alias for ReproducibilityManifest.

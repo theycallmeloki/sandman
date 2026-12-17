@@ -440,9 +440,26 @@ func (d *daemon) explainJobBlockers(rec *jobRec, pl *pipelineRec, allJobs []jobR
 	return bindings, deps, blockers
 }
 
+// explainJobDatumDedup selects the immutable per-datum evidence recorded
+// on the job when present; only legacy records with no DatumResults fall
+// back to the job's dedup view (isolated for historical jobs).
+func (d *daemon) explainJobDatumDedup(rec *jobRec) map[string]datumState {
+	if rec != nil && len(rec.DatumResults) > 0 {
+		return rec.DatumResults
+	}
+	return d.loadJobDedup(rec)
+}
+
+// explainJobDatumResults returns the job's sorted immutable datum→output
+// reference list for audit/explain. New records always answer from
+// rec.DatumResults; legacy records reconstruct what the dedup view knows.
+func (d *daemon) explainJobDatumResults(rec *jobRec) []client.ManifestDatumResult {
+	return manifestDatumResultsFor(rec, d.explainJobDatumDedup(rec))
+}
+
 func (d *daemon) explainJobAttempts(rec *jobRec) client.ExplainAttempts {
 	out := client.ExplainAttempts{FailedDatums: []client.ExplainFailedDatum{}}
-	dedup := d.loadJobDedup(rec)
+	dedup := d.explainJobDatumDedup(rec)
 	idSet := map[string]bool{}
 	for _, id := range rec.DatumIDs {
 		idSet[id] = true
@@ -835,6 +852,7 @@ func (d *daemon) explainJob(id string) (client.ExplainJob, error) {
 		Blockers:            []string{},
 		Dependencies:        []client.ExplainDependency{},
 		Attempts:            d.explainJobAttempts(rec),
+		DatumResults:        d.explainJobDatumResults(rec),
 		Logs:                d.explainLogTail(rec.ID),
 	}
 	if out.InputCommits == nil {

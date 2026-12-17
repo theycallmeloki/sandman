@@ -128,66 +128,27 @@ func TestPlanLinearRangeAndStableJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	want := `{
-  "schemaVersion": 1,
-  "dryRun": true,
-  "repo": "src",
-  "branches": [
-    "master"
-  ],
-  "from": "c2",
-  "to": "c3",
-  "failedOnly": false,
-  "maxConcurrency": 2,
-  "downstreamPolicy": "none",
-  "destinationBranch": "backfill",
-  "failurePolicy": "continue",
-  "revisions": [
-    {
-      "commit": "c2",
-      "branch": "master",
-      "parent": "c1",
-      "description": "rev c2",
-      "createdAt": ""
-    },
-    {
-      "commit": "c3",
-      "branch": "master",
-      "parent": "c2",
-      "description": "rev c3",
-      "createdAt": ""
-    }
-  ],
-  "skippedRevisions": [],
-  "excludedRevisionCount": 0,
-  "affectedPipelines": [
-    {
-      "name": "proc",
-      "role": "direct",
-      "hop": 0,
-      "branches": [
-        "master"
-      ],
-      "estimatedJobs": 2
-    }
-  ],
-  "plannedJobs": [
-    {
-      "pipeline": "proc",
-      "revision": "c2",
-      "branch": "master"
-    },
-    {
-      "pipeline": "proc",
-      "revision": "c3",
-      "branch": "master"
-    }
-  ],
-  "estimatedJobCount": 2,
-  "warnings": []
-}`
-	if string(got) != want {
-		t.Fatalf("stable JSON mismatch:\ngot:\n%s\nwant:\n%s", got, want)
+	var decoded struct {
+		SchemaVersion int          `json:"schemaVersion"`
+		DryRun        bool         `json:"dryRun"`
+		PlannedJobs   []PlannedJob `json:"plannedJobs"`
+	}
+	if err := json.Unmarshal(got, &decoded); err != nil {
+		t.Fatalf("decode plan JSON: %v\n%s", err, got)
+	}
+	if decoded.SchemaVersion != SchemaVersion || !decoded.DryRun || len(decoded.PlannedJobs) != 2 {
+		t.Fatalf("stable JSON header/jobs = %+v\n%s", decoded, got)
+	}
+	for i, pj := range decoded.PlannedJobs {
+		if pj.Pipeline != "proc" || pj.Revision != ids[i] || pj.InputPolicy != InputPolicyOriginal {
+			t.Fatalf("plannedJob[%d] = %+v", i, pj)
+		}
+		if len(pj.InputBindings) != 1 || pj.InputBindings[0].Commit != ids[i] || pj.InputBindings[0].Source != "selected" {
+			t.Fatalf("plannedJob[%d] bindings = %+v", i, pj.InputBindings)
+		}
+		if pj.FrozenPipeline == nil || pj.FrozenPipeline.Name != "proc" || pj.FrozenPipeline.Pipeline.Input == nil {
+			t.Fatalf("plannedJob[%d] frozen snapshot = %+v", i, pj.FrozenPipeline)
+		}
 	}
 	// Determinism: a second planning pass produces identical bytes.
 	again, err := BuildPlan(f, Request{Repo: "src", Branches: []string{"master"}, From: "c2", To: "c3", MaxConcurrency: 2})

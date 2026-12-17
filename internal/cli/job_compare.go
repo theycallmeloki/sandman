@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -126,32 +127,62 @@ type JobCompareDatums struct {
 	MaxTries  int `json:"maxTries"`
 }
 
+// JobCompareDatumFile is one immutable stored-blob output/input reference
+// of a datum result: output-relative path, content-addressed blob hash,
+// and size in bytes.
+type JobCompareDatumFile struct {
+	Path string `json:"path"`
+	Hash string `json:"hash"`
+	Size uint64 `json:"size"`
+}
+
+// JobCompareDatumResult is one datum's immutable result evidence in a
+// compared manifest: outcome, input hash and file refs, output blob refs,
+// owning output commit, execution identity, carried-replay provenance, and
+// retry evidence. Sorted by datum id.
+type JobCompareDatumResult struct {
+	DatumID                 string                   `json:"datumId"`
+	Outcome                 string                   `json:"outcome"`
+	InputHash               string                   `json:"inputHash"`
+	InputFiles              []JobCompareDatumFile    `json:"inputFiles"`
+	OutputFiles             []JobCompareDatumFile    `json:"outputFiles"`
+	OutputCommit            string                   `json:"outputCommit"`
+	CarriedFromJob          string                   `json:"carriedFromJob"`
+	CarriedFromOutputCommit string                   `json:"carriedFromOutputCommit"`
+	ExecutionIdentity       client.ExecutionIdentity `json:"executionIdentity"`
+	Tries                   int                      `json:"tries"`
+	Started                 string                   `json:"started"`
+	Finished                string                   `json:"finished"`
+	Reason                  string                   `json:"reason"`
+}
+
 // JobCompareSide is the stable summary of one compared job manifest.
 type JobCompareSide struct {
-	JobID               string              `json:"jobId"`
-	ManifestID          string              `json:"manifestId"`
-	Pipeline            string              `json:"pipeline"`
-	PipelineVersion     int                 `json:"pipelineVersion"`
-	PipelineVersionRef  string              `json:"pipelineVersionRef"`
-	State               string              `json:"state"`
-	Reason              string              `json:"reason"`
-	InputBindingVersion int                 `json:"inputBindingVersion"`
-	Inputs              []JobCompareInput   `json:"inputs"`
-	InputCommits        []string            `json:"inputCommits"`
-	Image               string              `json:"image"`
-	ImageDigest         *string             `json:"imageDigest"`
-	Worker              JobCompareWorker    `json:"worker"`
-	Transform           JobCompareTransform `json:"transform"`
-	Attempts            []JobCompareAttempt `json:"attempts"`
-	AttemptCount        int                 `json:"attemptCount"`
-	AttemptsDigest      string              `json:"attemptsDigest"`
-	AttemptsTruncated   bool                `json:"attemptsTruncated"`
-	Timing              JobCompareTiming    `json:"timing"`
-	Datums              JobCompareDatums    `json:"datums"`
-	OutputCommit        string              `json:"outputCommit"`
-	ReplayOf            string              `json:"replayOf"`
-	ReplayMode          string              `json:"replayMode"`
-	ReplayBranch        string              `json:"replayBranch"`
+	JobID               string                  `json:"jobId"`
+	ManifestID          string                  `json:"manifestId"`
+	Pipeline            string                  `json:"pipeline"`
+	PipelineVersion     int                     `json:"pipelineVersion"`
+	PipelineVersionRef  string                  `json:"pipelineVersionRef"`
+	State               string                  `json:"state"`
+	Reason              string                  `json:"reason"`
+	InputBindingVersion int                     `json:"inputBindingVersion"`
+	Inputs              []JobCompareInput       `json:"inputs"`
+	InputCommits        []string                `json:"inputCommits"`
+	Image               string                  `json:"image"`
+	ImageDigest         *string                 `json:"imageDigest"`
+	Worker              JobCompareWorker        `json:"worker"`
+	Transform           JobCompareTransform     `json:"transform"`
+	Attempts            []JobCompareAttempt     `json:"attempts"`
+	AttemptCount        int                     `json:"attemptCount"`
+	AttemptsDigest      string                  `json:"attemptsDigest"`
+	AttemptsTruncated   bool                    `json:"attemptsTruncated"`
+	Timing              JobCompareTiming        `json:"timing"`
+	Datums              JobCompareDatums        `json:"datums"`
+	DatumResults        []JobCompareDatumResult `json:"datumResults"`
+	OutputCommit        string                  `json:"outputCommit"`
+	ReplayOf            string                  `json:"replayOf"`
+	ReplayMode          string                  `json:"replayMode"`
+	ReplayBranch        string                  `json:"replayBranch"`
 }
 
 // registerJobCompareCommands attaches the compare subcommand to the job
@@ -297,6 +328,51 @@ func CompareJobManifests(a, b client.JobManifest) JobCompareReport {
 	add("createdAt", stringValue(a.CreatedAt), stringValue(b.CreatedAt))
 	add("datums", datumsValue(a.Datums), datumsValue(b.Datums))
 
+	datumResultsA := normalizedDatumResults(a.DatumResults)
+	datumResultsB := normalizedDatumResults(b.DatumResults)
+	add("datumResults.count", intValue(len(datumResultsA)), intValue(len(datumResultsB)))
+	datumIDSet := map[string]bool{}
+	for _, dr := range datumResultsA {
+		datumIDSet[dr.DatumID] = true
+	}
+	for _, dr := range datumResultsB {
+		datumIDSet[dr.DatumID] = true
+	}
+	datumIDs := make([]string, 0, len(datumIDSet))
+	for id := range datumIDSet {
+		datumIDs = append(datumIDs, id)
+	}
+	sort.Strings(datumIDs)
+	for i, id := range datumIDs {
+		da, aok := datumResultAt(datumResultsA, id)
+		db, bok := datumResultAt(datumResultsB, id)
+		prefix := fmt.Sprintf("datumResults[%d]", i)
+		addDatumValue := func(prop string, av, bv compareValue) {
+			if !aok {
+				av = missingValue()
+			}
+			if !bok {
+				bv = missingValue()
+			}
+			add(prefix+"."+prop, av, bv)
+		}
+		av := datumResultCompareValues{da}
+		bv := datumResultCompareValues{db}
+		addDatumValue("datumId", av.datumID(), bv.datumID())
+		addDatumValue("outcome", av.outcome(), bv.outcome())
+		addDatumValue("inputHash", av.inputHash(), bv.inputHash())
+		addDatumValue("inputFiles", av.inputFiles(), bv.inputFiles())
+		addDatumValue("outputFiles", av.outputFiles(), bv.outputFiles())
+		addDatumValue("outputCommit", av.outputCommit(), bv.outputCommit())
+		addDatumValue("carriedFromJob", av.carriedFromJob(), bv.carriedFromJob())
+		addDatumValue("carriedFromOutputCommit", av.carriedFromOutputCommit(), bv.carriedFromOutputCommit())
+		addDatumValue("executionIdentity", av.executionIdentity(), bv.executionIdentity())
+		addDatumValue("tries", av.tries(), bv.tries())
+		addDatumValue("started", av.started(), bv.started())
+		addDatumValue("finished", av.finished(), bv.finished())
+		addDatumValue("reason", av.reason(), bv.reason())
+	}
+
 	add("outputCommit", stringValue(a.OutputCommit), stringValue(b.OutputCommit))
 	add("replayOf", stringValue(a.ReplayOf), stringValue(b.ReplayOf))
 	add("replayMode", stringValue(a.ReplayMode), stringValue(b.ReplayMode))
@@ -400,6 +476,7 @@ func buildJobCompareSide(m client.JobManifest) JobCompareSide {
 			Retried:   m.Datums.Retried,
 			MaxTries:  m.Datums.MaxTries,
 		},
+		DatumResults: normalizedDatumResults(m.DatumResults),
 		OutputCommit: m.OutputCommit,
 		ReplayOf:     m.ReplayOf,
 		ReplayMode:   m.ReplayMode,
@@ -451,6 +528,18 @@ func writeJobCompareSideText(w io.Writer, s JobCompareSide) {
 	}
 	fmt.Fprintf(w, " datums: count=%d processed=%d recovered=%d failed=%d skipped=%d\n",
 		s.Datums.Count, s.Datums.Processed, s.Datums.Recovered, s.Datums.Failed, s.Datums.Skipped)
+	fmt.Fprintf(w, "  datum results: %d\n", len(s.DatumResults))
+	for _, dr := range s.DatumResults {
+		fmt.Fprintf(w, "    - %s outcome=%s outputCommit=%s outputs=%d",
+			dr.DatumID, displayText(dr.Outcome), displayText(dr.OutputCommit), len(dr.OutputFiles))
+		if dr.CarriedFromJob != "" {
+			fmt.Fprintf(w, " carriedFrom=%s@%s", dr.CarriedFromJob, displayText(dr.CarriedFromOutputCommit))
+		}
+		_, _ = fmt.Fprintln(w)
+		for _, f := range dr.OutputFiles {
+			fmt.Fprintf(w, "        %s hash=%s size=%d\n", f.Path, f.Hash, f.Size)
+		}
+	}
 	fmt.Fprintf(w, "  output: commit=%s replayOf=%s replayMode=%s replayBranch=%s\n",
 		displayText(s.OutputCommit), displayText(s.ReplayOf), displayText(s.ReplayMode), displayText(s.ReplayBranch))
 	fmt.Fprintf(w, "  timing: queued=%s executionStarted=%s finished=%s createdAt=%s\n",
@@ -531,6 +620,115 @@ func datumsValue(d client.ManifestDatumSummary) compareValue {
 func summarizeDatums(d client.ManifestDatumSummary) string {
 	return fmt.Sprintf("count=%d processed=%d recovered=%d failed=%d skipped=%d retried=%d maxTries=%d",
 		d.Count, d.Processed, d.Recovered, d.Failed, d.Skipped, d.Retried, d.MaxTries)
+}
+
+func normalizedDatumFiles(in []client.ManifestDatumFile) []JobCompareDatumFile {
+	out := make([]JobCompareDatumFile, 0, len(in))
+	for _, f := range in {
+		out = append(out, JobCompareDatumFile{Path: f.Path, Hash: f.Hash, Size: f.Size})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Path != out[j].Path {
+			return out[i].Path < out[j].Path
+		}
+		if out[i].Hash != out[j].Hash {
+			return out[i].Hash < out[j].Hash
+		}
+		return out[i].Size < out[j].Size
+	})
+	return out
+}
+
+func normalizedDatumResults(in []client.ManifestDatumResult) []JobCompareDatumResult {
+	out := make([]JobCompareDatumResult, 0, len(in))
+	for _, r := range in {
+		dr := JobCompareDatumResult{
+			DatumID:                 r.DatumID,
+			Outcome:                 r.Outcome,
+			InputHash:               r.InputHash,
+			InputFiles:              normalizedDatumFiles(r.InputFiles),
+			OutputFiles:             normalizedDatumFiles(r.OutputFiles),
+			OutputCommit:            r.OutputCommit,
+			CarriedFromJob:          r.CarriedFromJob,
+			CarriedFromOutputCommit: r.CarriedFromOutputCommit,
+			Tries:                   r.Tries,
+			Started:                 r.Started,
+			Finished:                r.Finished,
+			Reason:                  r.Reason,
+		}
+		if r.ExecutionIdentity != nil {
+			dr.ExecutionIdentity = *r.ExecutionIdentity
+		}
+		out = append(out, dr)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].DatumID < out[j].DatumID })
+	return out
+}
+
+func datumResultAt(results []JobCompareDatumResult, id string) (JobCompareDatumResult, bool) {
+	for _, dr := range results {
+		if dr.DatumID == id {
+			return dr, true
+		}
+	}
+	return JobCompareDatumResult{}, false
+}
+
+func datumFilesValue(files []JobCompareDatumFile) compareValue {
+	raw := canonicalJSON(files)
+	if len(files) == 0 {
+		return displayValue(raw, "(none)")
+	}
+	parts := make([]string, 0, len(files))
+	for _, f := range files {
+		parts = append(parts, fmt.Sprintf("%s@%s(%d)", f.Path, f.Hash, f.Size))
+	}
+	text := strings.Join(parts, ", ")
+	if len(files) > jobCompareMaxInlineListItems || len(text) > jobCompareMaxInputTextChars {
+		text = summarizeText(text, jobCompareMaxInputTextChars)
+	}
+	return displayValue(raw, text)
+}
+
+func identityCompareValue(id client.ExecutionIdentity) compareValue {
+	raw := canonicalJSON(id)
+	if id.PipelineVersion == 0 && id.SpecCommit == "" && id.TransformHash == "" &&
+		id.ImageDigest == "" && id.ExecutionConfigHash == "" {
+		return displayValue(raw, "(none)")
+	}
+	return displayValue(raw, raw)
+}
+
+type datumResultCompareValues struct {
+	dr JobCompareDatumResult
+}
+
+func (v datumResultCompareValues) datumID() compareValue    { return stringValue(v.dr.DatumID) }
+func (v datumResultCompareValues) outcome() compareValue    { return stringValue(v.dr.Outcome) }
+func (v datumResultCompareValues) inputHash() compareValue  { return stringValue(v.dr.InputHash) }
+func (v datumResultCompareValues) inputFiles() compareValue { return datumFilesValue(v.dr.InputFiles) }
+func (v datumResultCompareValues) outputFiles() compareValue {
+	return datumFilesValue(v.dr.OutputFiles)
+}
+func (v datumResultCompareValues) outputCommit() compareValue { return stringValue(v.dr.OutputCommit) }
+func (v datumResultCompareValues) carriedFromJob() compareValue {
+	return stringValue(v.dr.CarriedFromJob)
+}
+func (v datumResultCompareValues) carriedFromOutputCommit() compareValue {
+	return stringValue(v.dr.CarriedFromOutputCommit)
+}
+func (v datumResultCompareValues) executionIdentity() compareValue {
+	return identityCompareValue(v.dr.ExecutionIdentity)
+}
+func (v datumResultCompareValues) tries() compareValue { return intValue(v.dr.Tries) }
+func (v datumResultCompareValues) started() compareValue {
+	return stringValue(v.dr.Started)
+}
+func (v datumResultCompareValues) finished() compareValue {
+	return stringValue(v.dr.Finished)
+}
+func (v datumResultCompareValues) reason() compareValue {
+	return textValue(v.dr.Reason, jobCompareMaxReasonChars)
 }
 
 type inputCompareValues struct {

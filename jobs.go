@@ -140,9 +140,10 @@ type jobRec struct {
 	// digest, execution config hash).
 	ExecutionIdentity *client.ExecutionIdentity `json:"executionIdentity,omitempty"`
 	// DatumResults is the immutable per-datum result evidence of this job:
-	// outcome, input/output file refs, and the execution identity that
-	// produced them. Failed-only replay carries successful datums from
-	// here instead of the live pipeline dedup table.
+	// outcome, input/output file refs (path, blob hash, size), owning
+	// output commit, and the execution identity that produced them, plus
+	// carried-replay provenance when applicable. Failed-only replay carries
+	// successful datums from here instead of the live pipeline dedup table.
 	DatumResults map[string]datumState `json:"datumResults,omitempty"`
 }
 
@@ -211,6 +212,18 @@ func (d *daemon) saveJob(rec *jobRec) (err error) {
 			d.recordMetadataWriteFailure()
 		}
 	}()
+	// Stamp the job's published output commit onto each recorded per-datum
+	// result that does not already carry one. The per-datum mapping stays
+	// owned by this job; a carried replay result keeps its original source
+	// fields and only gains this job's output commit when it had none.
+	if rec.OutputCommit != "" {
+		for id, st := range rec.DatumResults {
+			if st.OutputCommit == "" {
+				st.OutputCommit = rec.OutputCommit
+				rec.DatumResults[id] = st
+			}
+		}
+	}
 	// Every terminal job carries an immutable reproducibility manifest,
 	// assigned once and preserved across retries/restarts by subsequent
 	// saves.

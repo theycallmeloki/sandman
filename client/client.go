@@ -1167,6 +1167,7 @@ type DatumFile struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
 	Hash string `json:"hash,omitempty"`
+	Size uint64 `json:"size,omitempty"`
 }
 
 // EnumerateDatums lists the datum set an input would process at its
@@ -1183,15 +1184,21 @@ func (c *Client) EnumerateDatums(input Input) ([]Datum, error) {
 // files, the produced output files, outcome state (running | success |
 // recovered | failed | skipped), process time, and timing.
 type DatumInfo struct {
-	ID          string      `json:"id"`
-	State       string      `json:"state"`
-	InputFiles  []DatumFile `json:"inputFiles,omitempty"`
-	OutputFiles []DatumFile `json:"outputFiles,omitempty"`
-	ProcessTime float64     `json:"processTime,omitempty"` // seconds
-	Started     string      `json:"started,omitempty"`
-	Finished    string      `json:"finished,omitempty"`
-	Worker      int         `json:"worker,omitempty"`
-	Reason      string      `json:"reason,omitempty"`
+	ID                      string             `json:"id"`
+	State                   string             `json:"state"`
+	InputHash               string             `json:"inputHash,omitempty"`
+	InputFiles              []DatumFile        `json:"inputFiles,omitempty"`
+	OutputFiles             []DatumFile        `json:"outputFiles,omitempty"`
+	OutputCommit            string             `json:"outputCommit,omitempty"`
+	CarriedFromJob          string             `json:"carriedFromJob,omitempty"`
+	CarriedFromOutputCommit string             `json:"carriedFromOutputCommit,omitempty"`
+	ExecutionIdentity       *ExecutionIdentity `json:"executionIdentity,omitempty"`
+	Tries                   int                `json:"tries,omitempty"`
+	ProcessTime             float64            `json:"processTime,omitempty"` // seconds
+	Started                 string             `json:"started,omitempty"`
+	Finished                string             `json:"finished,omitempty"`
+	Worker                  int                `json:"worker,omitempty"`
+	Reason                  string             `json:"reason,omitempty"`
 }
 
 // DatumPage is a paginated datum listing: the page's datums

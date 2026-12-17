@@ -53,7 +53,8 @@ Top-level document (`client.ReproduceManifest`):
   `transform` (hash, image, cmd, workdir, user, resource-relevant fields,
   and **names only** for environment variables and secret bindings),
   `worker` (identity, kind, labels), `runtime` (daemon/go/os/arch)
-- results/lineage: `outputCommit`, `datums` (counts), `attempts[]`
+- results/lineage: `outputCommit`, `datums` (counts), `datumResults[]`
+  (immutable per-datum output evidence, below), `attempts[]`
   (number, job id, timestamps, state, reason, retried datums),
   `timestamps`, `createdAt`
 - replay lineage (present only on replay jobs): `replayOf`, `replayMode`,
@@ -61,6 +62,33 @@ Top-level document (`client.ReproduceManifest`):
 - policy/identity evidence: `sideEffects` (the effective side-effect policy
   this execution ran under) and `executionIdentity` (pipeline version/spec
   commit, transform hash, image digest, execution config hash)
+
+### Per-datum output evidence (`datumResults`)
+
+Every terminal job record (`datumResults` on `job.json`) and its
+manifest/reproduce export (`datumResults[]`, sorted by datum id) carries
+the immutable mapping from each settled datum to its outputs:
+
+| Field | Description |
+| --- | --- |
+| `datumId` | Datum identity within the job's input set. |
+| `outcome` | `success`, `recovered`, `failed`, or `skipped` (carried). |
+| `inputHash` | Content hash of the datum's inputs. |
+| `inputFiles[]` | Input refs `{path, hash, size}` (`hash` is the stored blob digest). |
+| `outputFiles[]` | Output refs `{path, hash, size}`; `hash` is the content-addressed store blob reference for that output path, `size` is its byte length. Empty array when the datum produced no files. |
+| `outputCommit` | Output commit of the job that owns/published this result. |
+| `carriedFromJob`, `carriedFromOutputCommit` | Present when a failed-only replay carried the result from the original job; identifies the original job and its immutable output commit. |
+| `executionIdentity` | Recorded `pipelineVersion`, `specCommit`, `transformHash`, `imageDigest`, `execConfigHash` that produced the result. |
+| `tries`, `started`, `finished`, `processTime`, `reason` | Retry/timing/failure evidence. |
+
+Arrays are always arrays (never `null`); legacy job records and manifests
+without `datumResults` remain readable and decode with no entries. The
+mapping is owned by the job that recorded it: later pipeline versions may
+overwrite the live dedup table, but they never change an older job's
+`datumResults` or manifest. Restart/reload preserves the mapping from the
+durable job record. The same shape is exposed by `explain job --json`
+(`datumResults`) and `job compare --json` (each side's `datumResults`, plus
+per-datum compared fields).
 
 The manifest is assigned once on the first terminal save and is immutable
 thereafter: re-saves, retries, restart recovery, reproduce exports, and
@@ -196,11 +224,16 @@ In failed-only mode, only datums recorded `failed` in the original execution
 are relaunched (with the recorded bindings, transform, and pinned image).
 Datums recorded `success`, `recovered`, or `skipped` are carried from the
 original job's durable immutable per-datum outputs (`datumResults` on the job
-record), never from the live pipeline dedup table. Each carried result is
-validated against the recorded execution identity (pipeline version/spec,
+record), never from the live pipeline dedup table. A newer pipeline version
+that succeeds on the same inputs — overwriting the live dedup table — cannot
+replace or mix into the original job's carried results. Each carried result
+is validated against the recorded execution identity (pipeline version/spec,
 transform hash, image digest, execution config); a missing result or a
 wrong-version result is rejected before any replay job is created. The
-result reports:
+replay job records the carried result with `carriedFromJob` and
+`carriedFromOutputCommit` pointing at the original job and its immutable
+output commit, while `outputCommit` names the replay's own published commit.
+The result reports:
 
 - `replayed`: failed datums selected for relaunch,
 - `skipped`: successful/recovered/skipped datums left alone,
@@ -223,7 +256,8 @@ evidence:
 - `identity`: `pipelineVersion`, `specCommit`, `transformHash`,
   `imageDigest`, `execConfigHash`,
 - `carriedOutputs[]`: each carried datum's `datumId`, `originalJobId`,
-  `originalOutputCommit`, `outcome`, files, `identity`, and `verified`,
+  `originalOutputCommit`, `outcome`, files `{path, hash, size}`, `identity`,
+  and `verified`,
 - `sideEffects`: the effective persisted `SideEffectPolicy` (below).
 
 Failure cases are reported explicitly:

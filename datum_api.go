@@ -147,25 +147,46 @@ func datumStateRank(outcome string) int {
 	}
 }
 
-func datumInfo(id string, st datumState) client.DatumInfo {
+func datumInfo(id string, st datumState, jobOutputCommit string) client.DatumInfo {
 	info := client.DatumInfo{ID: id}
 	state := st.Outcome
 	if state == "" {
 		state = stateRunning // picked up, not yet settled
 	}
 	info.State = state
+	info.InputHash = st.Hash
 	for _, f := range st.InputFiles {
-		info.InputFiles = append(info.InputFiles, client.DatumFile{Path: f.Path, Hash: f.Hash})
+		info.InputFiles = append(info.InputFiles, client.DatumFile{Path: f.Path, Hash: f.Hash, Size: f.Size})
 	}
 	for _, f := range st.Files {
-		info.OutputFiles = append(info.OutputFiles, client.DatumFile{Path: f.Path, Hash: f.Hash})
+		info.OutputFiles = append(info.OutputFiles, client.DatumFile{Path: f.Path, Hash: f.Hash, Size: f.Size})
 	}
+	info.OutputCommit = firstNonEmpty(st.OutputCommit, jobOutputCommit)
+	info.CarriedFromJob = st.CarriedFromJob
+	info.CarriedFromOutputCommit = st.CarriedFromOutputCommit
+	idn := st.executionIdentity()
+	if idn.PipelineVersion != 0 || idn.SpecCommit != "" || idn.TransformHash != "" ||
+		idn.ImageDigest != "" || idn.ExecutionConfigHash != "" {
+		info.ExecutionIdentity = &idn
+	}
+	info.Tries = st.Tries
 	info.ProcessTime = st.ProcessTime
 	info.Started = st.Started
 	info.Finished = st.Finished
 	info.Worker = st.Worker
 	info.Reason = st.Reason
 	return info
+}
+
+// datumView returns the per-datum records for a job. A terminal job with
+// recorded immutable DatumResults answers from those (never the mutable
+// live pipeline dedup table); in-flight and legacy records fall back to
+// the job's dedup view.
+func (d *daemon) datumView(rec *jobRec) map[string]datumState {
+	if rec != nil && len(rec.DatumResults) > 0 && terminalJobState(rec.State) {
+		return rec.DatumResults
+	}
+	return d.loadJobDedup(rec)
 }
 
 // listDatums serves a job's datum listing: the job's datum set with each
@@ -187,7 +208,7 @@ func (d *daemon) listDatums(jobID string, limit, page int) (client.DatumPage, er
 	if err != nil {
 		return client.DatumPage{}, err
 	}
-	dedup := d.loadJobDedup(rec)
+	dedup := d.datumView(rec)
 	detailed := d.statsEnabled(rec.Pipeline)
 
 	datums := append([]string{}, rec.DatumIDs...)
@@ -240,7 +261,7 @@ func (d *daemon) listDatums(jobID string, limit, page int) (client.DatumPage, er
 			out.Datums = append(out.Datums, client.DatumInfo{ID: id, State: stateRunning})
 			continue
 		}
-		info := datumInfo(id, st)
+		info := datumInfo(id, st, rec.OutputCommit)
 		if s, ok := rec.DatumStates[id]; ok {
 			info.State = s
 		}
@@ -259,12 +280,12 @@ func (d *daemon) inspectDatum(jobID, datumID string) (client.DatumInfo, error) {
 	if !d.statsEnabled(rec.Pipeline) {
 		return client.DatumInfo{}, fmt.Errorf("per-datum statistics are not enabled for pipeline %q", rec.Pipeline)
 	}
-	dedup := d.loadJobDedup(rec)
+	dedup := d.datumView(rec)
 	st, ok := dedup[datumID]
 	if !ok {
 		return client.DatumInfo{}, notFound("datum %q not found in job %q", datumID, jobID)
 	}
-	info := datumInfo(datumID, st)
+	info := datumInfo(datumID, st, rec.OutputCommit)
 	if s, ok := rec.DatumStates[datumID]; ok {
 		info.State = s
 	}

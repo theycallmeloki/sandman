@@ -205,6 +205,197 @@ func TestJobManifestLifecycleAndImmutability(t *testing.T) {
 	}
 }
 
+func TestJobManifestDatumResultsImmutableAndRestart(t *testing.T) {
+	d := maNewDaemon(t)
+	// A newer live dedup entry (same pipeline, different output) must never
+	// influence the manifest of the older job that owns its DatumResults.
+	digest := "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	if err := d.saveDedup("p", map[string]datumState{
+		"a.txt": {Hash: "in-a", Outcome: stateSuccess, Files: []fileRef{{Path: "a.txt", Hash: "blob-new", Size: 99}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := &jobRec{
+		ID: "b8-datum-job", Pipeline: "p", State: stateFailure, Reason: "datum b.txt failed",
+		Version: 4, SpecCommit: "spec-4", OutputCommit: "out-c1",
+		Transform:   &client.Transform{Image: "alpine"},
+		DatumIDs:    []string{"b.txt", "a.txt"},
+		DatumStates: map[string]string{"a.txt": stateSuccess, "b.txt": stateFailed},
+		DatumResults: map[string]datumState{
+			"a.txt": {
+				Hash: "in-a", Outcome: stateSuccess,
+				InputFiles: []fileRef{{Path: "a.txt", Hash: "in-a-blob", Size: 3}},
+				Files:      []fileRef{{Path: "out/a.txt", Hash: "blob-a", Size: 5}},
+				Tries:      2, Reason: "",
+				PipelineVersion: 4, SpecCommit: "spec-4", TransformHash: "th",
+				ImageDigest: digest, ExecConfigHash: "cfg",
+			},
+			"b.txt": {
+				Hash: "in-b", Outcome: stateFailed, Reason: "exit 1", Tries: 1,
+				PipelineVersion: 4, SpecCommit: "spec-4", TransformHash: "th",
+				ImageDigest: digest, ExecConfigHash: "cfg",
+			},
+		},
+	}
+	loaded := maSaveTerminalJob(t, d, rec)
+	if got := loaded.DatumResults["a.txt"].OutputCommit; got != "out-c1" {
+		t.Fatalf("per-datum output commit = %q, want out-c1", got)
+	}
+	m := loaded.Manifest
+	if m == nil {
+		t.Fatal("terminal job has no manifest")
+	}
+	if len(m.DatumResults) != 2 {
+		t.Fatalf("manifest datumResults = %+v, want 2", m.DatumResults)
+	}
+	if m.DatumResults[0].DatumID != "a.txt" || m.DatumResults[1].DatumID != "b.txt" {
+		t.Fatalf("manifest datumResults not sorted by datum id: %+v", m.DatumResults)
+	}
+	a := m.DatumResults[0]
+	if a.Outcome != stateSuccess || a.InputHash != "in-a" || a.OutputCommit != "out-c1" ||
+		len(a.InputFiles) != 1 || a.InputFiles[0].Hash != "in-a-blob" || a.InputFiles[0].Size != 3 ||
+		len(a.OutputFiles) != 1 || a.OutputFiles[0].Path != "out/a.txt" || a.OutputFiles[0].Hash != "blob-a" ||
+		a.OutputFiles[0].Size != 5 || a.Tries != 2 {
+		t.Fatalf("manifest datumResult a = %+v", a)
+	}
+	if a.ExecutionIdentity == nil || a.ExecutionIdentity.PipelineVersion != 4 || a.ExecutionIdentity.ImageDigest != digest {
+		t.Fatalf("manifest datumResult identity = %+v", a.ExecutionIdentity)
+	}
+	b := m.DatumResults[1]
+	if b.Outcome != stateFailed || b.Reason != "exit 1" || b.OutputFiles == nil || len(b.OutputFiles) != 0 {
+		t.Fatalf("manifest datumResult b = %+v", b)
+	}
+	blob, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(blob), `"datumResults":[`) || !strings.Contains(string(blob), `"hash":"blob-a"`) {
+		t.Fatalf("manifest JSON missing datumResults output refs: %s", blob)
+	}
+
+	// Restart/reload preserves the per-datum mapping and manifest identity.
+	d2 := &daemon{state: d.state, name: "restarted", store: store.New(d.state), running: map[string]*runningJob{}}
+	reloaded, err := d2.loadJobRec(loaded.ID)
+	if err != nil {
+		t.Fatalf("reload job: %v", err)
+	}
+	if len(reloaded.DatumResults) != 2 || reloaded.DatumResults["a.txt"].Files[0].Hash != "blob-a" ||
+		reloaded.DatumResults["a.txt"].OutputCommit != "out-c1" {
+		t.Fatalf("reloaded datum results = %+v", reloaded.DatumResults)
+	}
+	m2, err := d2.manifestForJob(reloaded)
+	if err != nil {
+		t.Fatalf("manifest after restart: %v", err)
+	}
+	if m2.ID != m.ID || len(m2.DatumResults) != 2 || m2.DatumResults[0].OutputFiles[0].Hash != "blob-a" {
+		t.Fatalf("manifest changed across restart: before=%+v after=%+v", m, m2)
+	}
+	// Later live dedup mutation cannot change the immutable manifest evidence.
+	if err := d2.saveDedup("p", map[string]datumState{
+		"a.txt": {Hash: "in-a", Outcome: stateSuccess, Files: []fileRef{{Path: "a.txt", Hash: "blob-newer", Size: 100}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m3, err := d2.manifestForJob(reloaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m3.ID != m.ID || m3.DatumResults[0].OutputFiles[0].Hash != "blob-a" {
+		t.Fatalf("live dedup mutation changed manifest: %+v", m3)
+	}
+}
+
+func TestDatumAPIExposesImmutableJobOutputRefs(t *testing.T) {
+	d := maNewDaemon(t)
+	pl := pipelineRec{
+		Pipeline: client.Pipeline{Name: "p", EnableStats: true, Transform: &client.Transform{Image: "alpine"}},
+		State:    stateRunning, Version: 3,
+	}
+	if err := d.savePipeline(&pl); err != nil {
+		t.Fatal(err)
+	}
+	rec := &jobRec{
+		ID: "datum-audit-job", Pipeline: "p", State: stateSuccess, OutputCommit: "out-c1",
+		Version: 3, SpecCommit: "spec-3", Transform: &client.Transform{Image: "alpine"},
+		DatumIDs: []string{"a.txt"}, DatumStates: map[string]string{"a.txt": stateSuccess},
+		DatumResults: map[string]datumState{
+			"a.txt": {
+				Hash: "in-a", Outcome: stateSuccess,
+				Files:           []fileRef{{Path: "a.txt", Hash: "blob-a", Size: 5}},
+				PipelineVersion: 3, SpecCommit: "spec-3", TransformHash: "th",
+				ImageDigest: "sha256:aa", ExecConfigHash: "cfg",
+			},
+		},
+	}
+	maSaveTerminalJob(t, d, rec)
+	if err := d.saveDedup("p", map[string]datumState{
+		"a.txt": {Hash: "in-a", Outcome: stateSuccess, Files: []fileRef{{Path: "a.txt", Hash: "blob-newer", Size: 99}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := d.listDatums(rec.ID, 0, 0)
+	if err != nil {
+		t.Fatalf("list datums: %v", err)
+	}
+	if len(page.Datums) != 1 {
+		t.Fatalf("datums = %+v, want 1", page.Datums)
+	}
+	dt := page.Datums[0]
+	if dt.ID != "a.txt" || dt.State != stateSuccess || dt.OutputCommit != "out-c1" || dt.InputHash != "in-a" ||
+		len(dt.OutputFiles) != 1 || dt.OutputFiles[0].Path != "a.txt" || dt.OutputFiles[0].Hash != "blob-a" ||
+		dt.OutputFiles[0].Size != 5 || dt.ExecutionIdentity == nil || dt.ExecutionIdentity.PipelineVersion != 3 {
+		t.Fatalf("datum output refs = %+v", dt)
+	}
+	insp, err := d.inspectDatum(rec.ID, "a.txt")
+	if err != nil {
+		t.Fatalf("inspect datum: %v", err)
+	}
+	if insp.OutputCommit != "out-c1" || len(insp.OutputFiles) != 1 || insp.OutputFiles[0].Hash != "blob-a" {
+		t.Fatalf("inspect datum output refs = %+v", insp)
+	}
+}
+
+func TestJobManifestLegacyRecordWithoutDatumResultsCompatible(t *testing.T) {
+	d := maNewDaemon(t)
+	dir := d.jobDir("legacy-job")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	legacy := `{"id":"legacy-job","pipeline":"p","state":"failure","reason":"boom","outputCommit":"out-old","finished":"2026-12-16T00:00:00Z"}`
+	if err := os.WriteFile(filepath.Join(dir, "job.json"), []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := d.loadJobRec("legacy-job")
+	if err != nil {
+		t.Fatalf("load legacy job: %v", err)
+	}
+	if rec.DatumResults != nil {
+		t.Fatalf("legacy job DatumResults = %+v, want nil", rec.DatumResults)
+	}
+	m, err := d.manifestForJob(rec)
+	if err != nil {
+		t.Fatalf("manifest for legacy job: %v", err)
+	}
+	if m.DatumResults == nil || len(m.DatumResults) != 0 {
+		t.Fatalf("legacy manifest datumResults = %#v, want empty array", m.DatumResults)
+	}
+	blob, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(blob), `"datumResults":[]`) {
+		t.Fatalf("empty datumResults must serialize as []: %s", blob)
+	}
+	// Older manifest JSON without datumResults still decodes cleanly.
+	var old client.ReproducibilityManifest
+	if err := json.Unmarshal([]byte(`{"schemaVersion":1,"id":"old-id","jobId":"j","pipeline":"p","state":"failure"}`), &old); err != nil {
+		t.Fatalf("decode legacy manifest: %v", err)
+	}
+	if old.ID != "old-id" || old.DatumResults != nil {
+		t.Fatalf("legacy manifest decode = %+v", old)
+	}
+}
+
 func TestJobManifestIncompleteAndIdentity(t *testing.T) {
 	d := maNewDaemon(t)
 	rec := maSaveTerminalJob(t, d, &jobRec{ID: "incomplete-job", Pipeline: "p", State: stateFailure, Reason: "boom"})

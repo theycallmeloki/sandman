@@ -141,7 +141,22 @@ API code with exit `1`, and no partial target file is left behind.
 - `client.ReplayResult` uses `omitempty` for `jobId`, `pipeline`, `state`,
   `reason`, `outputCommit`, `outputBranch`, `attempt`, and
   `unreplayableReasons`; those fields are absent when empty and are never
-  removed or renamed.
+  removed or renamed. Additive `carriedOutputs[].files[]` entries include
+  `{path, hash, size}`.
+- Per-datum output evidence is additive and stable at the current schema
+  versions: `client.ReproducibilityManifest` (and reproduce exports)
+  exposes `datumResults[]`, `ExplainJob` exposes `datumResults[]`, and each
+  `job compare --json` side exposes `datumResults[]` with per-datum
+  compared fields (`datumResults.count`, `datumResults[i].datumId`,
+  `.outcome`, `.inputHash`, `.inputFiles`, `.outputFiles`, `.outputCommit`,
+  `.carriedFromJob`, `.carriedFromOutputCommit`, `.executionIdentity`,
+  `.tries`, `.started`, `.finished`, `.reason`). Each result carries
+  `datumId`, `outcome`, `inputFiles[]`, `outputFiles[]` (`path`, `hash`,
+  `size`), `outputCommit`, optional `carriedFromJob` /
+  `carriedFromOutputCommit`, and `executionIdentity`; see
+  [reproduce-replay.md](reproduce-replay.md#per-datum-output-evidence-datumresults).
+  Arrays are always arrays (never `null`); legacy manifests without the
+  field remain valid.
 - `client.StorageReport`, `RetentionPlan`, `RetentionApplyResult`,
   `project.Plan`, `project.ApplyResult`, `project.StatusReport`, and artifact
   manifests retain their existing optional fields. `project.ApplyResult` adds

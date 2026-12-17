@@ -546,8 +546,8 @@ func TestJobCompareJSONShape(t *testing.T) {
 		"jobId", "manifestId", "pipeline", "pipelineVersion", "pipelineVersionRef",
 		"state", "reason", "inputBindingVersion", "inputs", "inputCommits",
 		"image", "imageDigest", "worker", "transform", "attempts", "attemptCount",
-		"attemptsDigest", "attemptsTruncated", "timing", "datums", "outputCommit",
-		"replayOf", "replayMode", "replayBranch")
+		"attemptsDigest", "attemptsTruncated", "timing", "datums", "datumResults",
+		"outputCommit", "replayOf", "replayMode", "replayBranch")
 	var workerRaw, transformRaw, timingRaw, datumsRaw map[string]json.RawMessage
 	for name, dst := range map[string]*map[string]json.RawMessage{
 		"worker": &workerRaw, "transform": &transformRaw, "timing": &timingRaw, "datums": &datumsRaw,
@@ -680,6 +680,79 @@ func TestJobCompareSummarizesLargeMetadata(t *testing.T) {
 		"attempts: 25 (showing 20)",
 		"envNames=10",
 	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("text output missing %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestJobCompareDatumOutputReferences(t *testing.T) {
+	a := compareBaseManifest("j1")
+	a.DatumResults = []client.ManifestDatumResult{{
+		DatumID: "a.txt", Outcome: "success", InputHash: "in-a",
+		InputFiles:   []client.ManifestDatumFile{{Path: "a.txt", Hash: "in-blob-a", Size: 3}},
+		OutputFiles:  []client.ManifestDatumFile{{Path: "a.txt", Hash: "blob-a", Size: 5}},
+		OutputCommit: "out1", Tries: 1,
+		ExecutionIdentity: &client.ExecutionIdentity{PipelineVersion: 2, TransformHash: "th1"},
+	}}
+	b := compareBaseManifest("j2")
+	b.DatumResults = []client.ManifestDatumResult{
+		{
+			DatumID: "a.txt", Outcome: "skipped", InputHash: "in-a",
+			InputFiles:   []client.ManifestDatumFile{{Path: "a.txt", Hash: "in-blob-a", Size: 3}},
+			OutputFiles:  []client.ManifestDatumFile{{Path: "a.txt", Hash: "blob-b", Size: 6}},
+			OutputCommit: "out2", CarriedFromJob: "j1", CarriedFromOutputCommit: "out1",
+			ExecutionIdentity: &client.ExecutionIdentity{PipelineVersion: 2, TransformHash: "th2"},
+		},
+		{
+			DatumID: "b.txt", Outcome: "success", InputHash: "in-b",
+			InputFiles:   []client.ManifestDatumFile{},
+			OutputFiles:  []client.ManifestDatumFile{{Path: "b.txt", Hash: "blob-b2", Size: 7}},
+			OutputCommit: "out2",
+		},
+	}
+	_, srv := newCompareFakeServer(t, map[string]client.JobManifest{"j1": a, "j2": b}, nil)
+	out, errOut, code := runJobCompareCLI(t, srv, "compare", "--json", "j1", "j2")
+	if code != 0 || errOut != "" {
+		t.Fatalf("job compare --json exit=%d stderr=%q", code, errOut)
+	}
+	report, _ := decodeCompareReport(t, out)
+	if report.Identical {
+		t.Fatal("datum output differences reported identical")
+	}
+	diffs := compareDiffMap(report)
+	for _, field := range []string{
+		"datumResults.count",
+		"datumResults[0].outcome",
+		"datumResults[0].outputFiles",
+		"datumResults[0].outputCommit",
+		"datumResults[0].carriedFromJob",
+		"datumResults[0].executionIdentity",
+		"datumResults[1].datumId",
+		"datumResults[1].outputFiles",
+	} {
+		if _, ok := diffs[field]; !ok {
+			t.Fatalf("missing datum diff %q; got %+v", field, report.Differences)
+		}
+	}
+	if !strings.Contains(diffs["datumResults[0].outputFiles"].A, "blob-a") ||
+		!strings.Contains(diffs["datumResults[0].outputFiles"].B, "blob-b") {
+		t.Fatalf("output file diff not explicit: %+v", diffs["datumResults[0].outputFiles"])
+	}
+	if report.A.DatumResults[0].OutputFiles[0].Path != "a.txt" ||
+		report.A.DatumResults[0].OutputFiles[0].Hash != "blob-a" ||
+		report.A.DatumResults[0].OutputFiles[0].Size != 5 ||
+		report.A.DatumResults[0].OutputCommit != "out1" {
+		t.Fatalf("side A datum result refs = %+v", report.A.DatumResults)
+	}
+	if report.B.DatumResults[0].CarriedFromJob != "j1" || report.B.DatumResults[0].CarriedFromOutputCommit != "out1" {
+		t.Fatalf("side B carried provenance = %+v", report.B.DatumResults[0])
+	}
+	text, _, code := runJobCompareCLI(t, srv, "compare", "j1", "j2")
+	if code != 0 {
+		t.Fatalf("text compare exit = %d", code)
+	}
+	for _, want := range []string{"datum results: 2", "a.txt outcome=success outputCommit=out1 outputs=1", "changed datumResults[0].outputCommit: out1 -> out2"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text output missing %q:\n%s", want, text)
 		}

@@ -149,13 +149,23 @@ func carriedReplayDatumResult(orig *jobRec, want client.ExecutionIdentity, datum
 			Got:     got, Want: want, Fields: fields,
 		}
 	}
+	if out.OriginalOutputCommit == "" {
+		out.OriginalOutputCommit = st.OutputCommit
+	}
 	out.Outcome = st.Outcome
 	out.Identity = got
 	out.Verified = true
 	for _, f := range st.Files {
-		out.Files = append(out.Files, client.ReplayCarriedFile{Path: f.Path, Hash: f.Hash})
+		out.Files = append(out.Files, client.ReplayCarriedFile{Path: f.Path, Hash: f.Hash, Size: f.Size})
 	}
-	return st, out, nil
+	// Return a copy for the replay job: preserve the source provenance,
+	// clear the source job's owning output commit so the replay job stamps
+	// its own published commit onto the carried result.
+	carried := st
+	carried.CarriedFromJob = orig.ID
+	carried.CarriedFromOutputCommit = firstNonEmpty(st.OutputCommit, orig.OutputCommit)
+	carried.OutputCommit = ""
+	return carried, out, nil
 }
 
 // identityContradictionsExact requires every recorded component to match

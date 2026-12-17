@@ -323,6 +323,57 @@ func TestExplainJobCases(t *testing.T) {
 	}
 }
 
+func TestExplainJobDatumResultsPreferImmutableRecord(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	c1 := explainTestCommit(t, d, "in", "master", map[string]string{"a.txt": "one"}, nil)
+	pl := &pipelineRec{
+		Pipeline: client.Pipeline{Name: "p", Transform: &client.Transform{Image: "img:1"}, Input: explainTestInput("in")},
+		State:    stateRunning, Version: 2,
+	}
+	explainTestSavePipeline(t, d, pl)
+	finished := time.Now().UTC().Format(time.RFC3339Nano)
+	j := &jobRec{
+		ID: "j-datums", Pipeline: "p", State: stateFailure, Finished: finished,
+		InputCommits: []string{c1.ID}, Input: explainTestInput("in"), InputBindingVersion: 1,
+		InputBindings: []inputBinding{explainTestBinding("in", c1.ID)},
+		Version:       2, OutputCommit: "out-orig",
+		DatumIDs:    []string{"a.txt", "b.txt"},
+		DatumStates: map[string]string{"a.txt": stateSuccess, "b.txt": stateFailed},
+		DatumResults: map[string]datumState{
+			"a.txt": {
+				Hash: "in-a", Outcome: stateSuccess, OutputCommit: "out-orig",
+				Files:           []fileRef{{Path: "a.txt", Hash: "blob-orig", Size: 4}},
+				PipelineVersion: 2, SpecCommit: "spec-v2", TransformHash: "th", ImageDigest: "sha256:aa", ExecConfigHash: "cfg",
+			},
+			"b.txt": {Hash: "in-b", Outcome: stateFailed, Reason: "exit 1", Tries: 1},
+		},
+	}
+	explainTestSaveJob(t, d, j)
+	// A newer live dedup entry for the same datum must not leak into explain.
+	if err := d.saveDedup("p", map[string]datumState{
+		"a.txt": {Hash: "in-a", Outcome: stateSuccess, Files: []fileRef{{Path: "a.txt", Hash: "blob-newer", Size: 99}}},
+	}); err != nil {
+		t.Fatalf("save dedup: %v", err)
+	}
+	got, err := d.explainJob("j-datums")
+	if err != nil {
+		t.Fatalf("explain job: %v", err)
+	}
+	if len(got.DatumResults) != 2 {
+		t.Fatalf("datum results = %+v, want 2", got.DatumResults)
+	}
+	if got.DatumResults[0].DatumID != "a.txt" || len(got.DatumResults[0].OutputFiles) != 1 ||
+		got.DatumResults[0].OutputFiles[0].Hash != "blob-orig" ||
+		got.DatumResults[0].OutputFiles[0].Size != 4 ||
+		got.DatumResults[0].OutputCommit != "out-orig" ||
+		got.DatumResults[0].ExecutionIdentity == nil || got.DatumResults[0].ExecutionIdentity.PipelineVersion != 2 {
+		t.Fatalf("immutable datum result a = %+v", got.DatumResults[0])
+	}
+	if got.DatumResults[1].DatumID != "b.txt" || got.DatumResults[1].Outcome != stateFailed || got.DatumResults[1].Reason != "exit 1" {
+		t.Fatalf("immutable datum result b = %+v", got.DatumResults[1])
+	}
+}
+
 func TestExplainCommitCases(t *testing.T) {
 	d := newExplainTestDaemon(t)
 	c1 := explainTestCommit(t, d, "repo", "master", map[string]string{"a.txt": "one", "b.txt": "two"}, nil)

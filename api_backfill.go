@@ -18,6 +18,11 @@ func (d *daemon) registerBackfillRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/backfills", d.instrument("backfills.list", hErr(d.listBackfillsH)))
 	mux.HandleFunc("GET /api/v1/backfills/{id}", d.instrument("backfills.inspect", hErr(d.inspectBackfillH)))
 	mux.HandleFunc("POST /api/v1/backfills/{id}/cancel", d.instrument("backfills.cancel", hErr(d.cancelBackfillH)))
+	// Read-only planning evidence: durable historical job bindings for the
+	// original input-resolution policy and frozen pipeline execution
+	// snapshots for plan previews. Both are GET-only and never mutate state.
+	mux.HandleFunc("GET /api/v1/backfills/job-bindings", d.instrument("backfills.job_bindings", hErr(d.backfillJobBindingsH)))
+	mux.HandleFunc("GET /api/v1/backfills/pipeline-snapshots/{name}", d.instrument("backfills.pipeline_snapshot", hErr(d.backfillPipelineSnapshotH)))
 }
 
 func (d *daemon) startBackfillH(w http.ResponseWriter, r *http.Request) error {
@@ -57,5 +62,24 @@ func (d *daemon) cancelBackfillH(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	writeJSON(w, rec)
+	return nil
+}
+
+func (d *daemon) backfillJobBindingsH(w http.ResponseWriter, r *http.Request) error {
+	q := r.URL.Query()
+	jobs, err := d.backfillHistoricalJobs(q.Get("pipeline"), q.Get("commit"))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, jobs)
+	return nil
+}
+
+func (d *daemon) backfillPipelineSnapshotH(w http.ResponseWriter, r *http.Request) error {
+	snap, err := d.freezeBackfillPipeline(r.PathValue("name"), r.URL.Query().Get("destinationBranch"))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, snap)
 	return nil
 }

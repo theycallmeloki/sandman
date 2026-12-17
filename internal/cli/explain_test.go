@@ -54,6 +54,11 @@ func explainTestServer(t *testing.T) *httptest.Server {
 		Attempts: client.ExplainAttempts{
 			DatumCount: 1, Succeeded: 1, FailedDatums: []client.ExplainFailedDatum{},
 		},
+		DatumResults: []client.ManifestDatumResult{{
+			DatumID: "d1", Outcome: "success", InputHash: "in-hash",
+			OutputCommit: "out1",
+			OutputFiles:  []client.ManifestDatumFile{{Path: "out.txt", Hash: "blob-a", Size: 3}},
+		}},
 		Logs: client.ExplainLogTail{
 			Lines: []string{"hello", "world"}, LineCount: 2, ByteCount: 10, FileBytes: 10,
 			MaxLines: 20, MaxBytes: 4096,
@@ -161,7 +166,7 @@ func TestExplainCLIJSONAndHuman(t *testing.T) {
 			"job",
 			[]string{"job", "j1"},
 			"inputBindings",
-			[]string{"job j1", "outcome=blocked", "input bindings", "missing finished revision", "links:"},
+			[]string{"job j1", "outcome=blocked", "input bindings", "missing finished revision", "datum results: 1", "out.txt hash=blob-a size=3", "links:"},
 		},
 		{
 			"commit",
@@ -193,5 +198,28 @@ func TestExplainCLIJSONAndHuman(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestExplainJobJSONDatumResults(t *testing.T) {
+	srv := explainTestServer(t)
+	defer srv.Close()
+	SetAddr(strings.TrimPrefix(srv.URL, "http://"))
+	SetAuth("", "")
+
+	out := runExplainCommand(t, "job", "j1", "--json")
+	var doc struct {
+		DatumResults []client.ManifestDatumResult `json:"datumResults"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("explain job --json: %v\n%s", err, out)
+	}
+	if len(doc.DatumResults) != 1 {
+		t.Fatalf("datumResults = %+v, want 1", doc.DatumResults)
+	}
+	dr := doc.DatumResults[0]
+	if dr.DatumID != "d1" || dr.OutputCommit != "out1" || len(dr.OutputFiles) != 1 ||
+		dr.OutputFiles[0].Path != "out.txt" || dr.OutputFiles[0].Hash != "blob-a" || dr.OutputFiles[0].Size != 3 {
+		t.Fatalf("datum result refs = %+v", dr)
 	}
 }

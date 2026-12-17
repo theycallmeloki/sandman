@@ -186,26 +186,21 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 	if m.Datums.Count == 0 {
 		m.Datums.Count = rec.Processed + rec.Recovered + rec.Failed + rec.Skipped
 	}
-	if d != nil && d.state != "" && rec.Pipeline != "" && len(rec.DatumIDs) > 0 {
-		var dedup map[string]datumState
-		if jobIsHistoricalRec(rec) {
-			// Historical manifests read their own immutable datum results,
-			// never the live pipeline dedup table.
-			dedup = rec.DatumResults
-		} else {
-			dedup = d.loadDedup(rec.Pipeline)
+	// Per-datum output evidence is owned by the job record. Prefer it for
+	// every job (genuinely immutable, independent of later pipeline dedup
+	// state); only legacy records with no recorded results fall back to the
+	// live dedup table for backwards-compatible manifest construction.
+	datumDedup := rec.DatumResults
+	if len(datumDedup) == 0 && !jobIsHistoricalRec(rec) && d != nil && d.state != "" && rec.Pipeline != "" {
+		datumDedup = d.loadDedup(rec.Pipeline)
+	}
+	m.DatumResults = manifestDatumResultsFor(rec, datumDedup)
+	for _, dr := range m.DatumResults {
+		if dr.Tries > 1 {
+			m.Datums.Retried++
 		}
-		for _, id := range rec.DatumIDs {
-			st, ok := dedup[id]
-			if !ok || st.Tries <= 0 {
-				continue
-			}
-			if st.Tries > 1 {
-				m.Datums.Retried++
-			}
-			if st.Tries > m.Datums.MaxTries {
-				m.Datums.MaxTries = st.Tries
-			}
+		if dr.Tries > m.Datums.MaxTries {
+			m.Datums.MaxTries = dr.Tries
 		}
 	}
 	if m.Datums.MaxTries < 1 && m.Datums.Count > 0 {
@@ -252,6 +247,84 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 	}
 	m.ID = manifestDigest(m)
 	return m
+}
+
+// manifestDatumFileRefs converts persisted datum file refs into the stable
+// manifest shape. Arrays are always non-nil so JSON emits [].
+func manifestDatumFileRefs(files []fileRef) []client.ManifestDatumFile {
+	out := make([]client.ManifestDatumFile, 0, len(files))
+	for _, f := range files {
+		out = append(out, client.ManifestDatumFile{Path: f.Path, Hash: f.Hash, Size: f.Size})
+	}
+	return out
+}
+
+// manifestDatumResult builds one manifest datum result from a persisted
+// datumState. jobOutputCommit is the fallback owning commit for legacy
+// results recorded before per-datum commit stamping.
+func manifestDatumResult(id string, st datumState, outcome, jobOutputCommit string) client.ManifestDatumResult {
+	if outcome == "" {
+		outcome = st.Outcome
+	}
+	out := client.ManifestDatumResult{
+		DatumID:                 id,
+		Outcome:                 outcome,
+		InputHash:               st.Hash,
+		InputFiles:              manifestDatumFileRefs(st.InputFiles),
+		OutputFiles:             manifestDatumFileRefs(st.Files),
+		OutputCommit:            firstNonEmpty(st.OutputCommit, jobOutputCommit),
+		CarriedFromJob:          st.CarriedFromJob,
+		CarriedFromOutputCommit: st.CarriedFromOutputCommit,
+		Tries:                   st.Tries,
+		Started:                 st.Started,
+		Finished:                st.Finished,
+		ProcessTime:             st.ProcessTime,
+		Reason:                  st.Reason,
+	}
+	idn := st.executionIdentity()
+	if idn.PipelineVersion != 0 || idn.SpecCommit != "" || idn.TransformHash != "" ||
+		idn.ImageDigest != "" || idn.ExecutionConfigHash != "" {
+		out.ExecutionIdentity = &idn
+	}
+	return out
+}
+
+// manifestDatumResultsFor projects a job's per-datum evidence into the
+// stable sorted manifest array. The union of the job's recorded datum ids,
+// states, and supplied results is considered so an old record with only
+// DatumStates still reports an outcome entry (without fabricated outputs).
+func manifestDatumResultsFor(rec *jobRec, dedup map[string]datumState) []client.ManifestDatumResult {
+	out := []client.ManifestDatumResult{}
+	if rec == nil {
+		return out
+	}
+	idSet := map[string]bool{}
+	for _, id := range rec.DatumIDs {
+		idSet[id] = true
+	}
+	for id := range rec.DatumStates {
+		idSet[id] = true
+	}
+	for id := range rec.DatumResults {
+		idSet[id] = true
+	}
+	ids := make([]string, 0, len(idSet))
+	for id := range idSet {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		st, ok := dedup[id]
+		outcome := st.Outcome
+		if outcome == "" {
+			outcome = rec.DatumStates[id]
+		}
+		if !ok && outcome == "" {
+			continue
+		}
+		out = append(out, manifestDatumResult(id, st, outcome, rec.OutputCommit))
+	}
+	return out
 }
 
 // manifestForReplayAttempts collects the linked prior attempts for a new

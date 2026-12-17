@@ -32,7 +32,7 @@ func TestJobReplayCLIProvenanceHumanJSONAgreement(t *testing.T) {
 		CarriedOutputs: []client.ReplayCarriedOutput{{
 			DatumID: "a.txt", OriginalJobID: "j1", OriginalOutputCommit: "out1",
 			Outcome: "success", Verified: true,
-			Files:    []client.ReplayCarriedFile{{Path: "a.txt", Hash: "abc"}},
+			Files:    []client.ReplayCarriedFile{{Path: "a.txt", Hash: "abc", Size: 3}},
 			Identity: identity,
 		}},
 	}
@@ -95,6 +95,9 @@ func TestJobReplayCLIProvenanceHumanJSONAgreement(t *testing.T) {
 	}
 	if len(doc.CarriedOutputs) != 1 || doc.CarriedOutputs[0].DatumID != "a.txt" || !doc.CarriedOutputs[0].Verified {
 		t.Fatalf("json carried outputs = %+v", doc.CarriedOutputs)
+	}
+	if len(doc.CarriedOutputs[0].Files) != 1 || doc.CarriedOutputs[0].Files[0].Size != 3 {
+		t.Fatalf("json carried output file refs = %+v", doc.CarriedOutputs[0].Files)
 	}
 
 	long := newJobReplayCmd().Long

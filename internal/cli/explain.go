@@ -284,6 +284,30 @@ func printExplainJob(w io.Writer, r client.ExplainJob) {
 	for _, fd := range a.FailedDatums {
 		fmt.Fprintf(w, "    - datum %s outcome=%s tries=%d reason=%s\n", fd.ID, fd.Outcome, fd.Tries, fd.Reason)
 	}
+	if len(r.DatumResults) == 0 {
+		explainPrintln(w, "  datum results: (none)")
+	} else {
+		fmt.Fprintf(w, "  datum results: %d\n", len(r.DatumResults))
+		for _, dr := range r.DatumResults {
+			line := fmt.Sprintf("    - %s outcome=%s", dr.DatumID, dr.Outcome)
+			if dr.OutputCommit != "" {
+				line += " outputCommit=" + dr.OutputCommit
+			}
+			if dr.CarriedFromJob != "" {
+				line += " carriedFrom=" + dr.CarriedFromJob
+				if dr.CarriedFromOutputCommit != "" {
+					line += "@" + dr.CarriedFromOutputCommit
+				}
+			}
+			if len(dr.OutputFiles) > 0 {
+				line += fmt.Sprintf(" outputs=%d", len(dr.OutputFiles))
+				for _, f := range dr.OutputFiles {
+					line += fmt.Sprintf(" [%s hash=%s size=%d]", f.Path, f.Hash, f.Size)
+				}
+			}
+			explainPrintln(w, line)
+		}
+	}
 	fmt.Fprintf(w, "  logs: %d line(s), %d byte(s), file=%d bytes, maxLines=%d maxBytes=%d truncated=%t\n",
 		r.Logs.LineCount, r.Logs.ByteCount, r.Logs.FileBytes, r.Logs.MaxLines, r.Logs.MaxBytes, r.Logs.Truncated)
 	for _, line := range r.Logs.Lines {

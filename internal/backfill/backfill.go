@@ -10,16 +10,22 @@
 package backfill
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 
 	"sandman/client"
 	"sandman/internal/dag"
+	"sandman/internal/execution"
 )
 
 // SchemaVersion is the version of the stable JSON plan document.
-const SchemaVersion = 1
+// Version 2 adds frozen per-job execution plans (pipeline version, spec
+// commit, image digest, complete input bindings/policy, output branch,
+// resources, and side-effect policy).
+const SchemaVersion = 2
 
 // Downstream propagation policies.
 const (
@@ -87,6 +93,14 @@ type Request struct {
 	// FailurePolicy is how execution handles a failed or killed planned
 	// revision: continue (default) or stop.
 	FailurePolicy string
+	// InputPolicy selects how non-selected input sides are resolved:
+	// original (default) reconstructs complete historical job bindings;
+	// explicit requires every non-selected side revision in InputBindings.
+	// current and as-of are reserved and rejected until implemented.
+	InputPolicy string
+	// InputBindings are caller-supplied explicit input revisions, keyed by
+	// repo and watched branch (branch defaults to master).
+	InputBindings []client.BackfillInputBinding
 }
 
 // Revision is one selected historical revision (commit) on a branch.
@@ -107,12 +121,18 @@ type SkippedRevision struct {
 	Reason string `json:"reason"`
 }
 
-// PlannedJob is one estimated direct job: a pipeline processing one
-// selected revision on one branch.
+// PlannedJob is one direct job: a pipeline processing one selected
+// revision on one branch, with its complete frozen execution plan.
 type PlannedJob struct {
-	Pipeline string `json:"pipeline"`
-	Revision string `json:"revision"`
-	Branch   string `json:"branch"`
+	Pipeline        string                           `json:"pipeline"`
+	Revision        string                           `json:"revision"`
+	Branch          string                           `json:"branch"`
+	InputPolicy     string                           `json:"inputPolicy"`
+	InputBindings   []client.BackfillInputBinding    `json:"inputBindings"`
+	PipelineVersion int                              `json:"pipelineVersion"`
+	SpecCommit      string                           `json:"specCommit"`
+	ImageDigest     *string                          `json:"imageDigest"`
+	FrozenPipeline  *client.BackfillPipelineSnapshot `json:"frozenPipeline"`
 }
 
 // PipelineImpact is one directly affected or downstream pipeline.
@@ -138,6 +158,7 @@ type Plan struct {
 	DownstreamPolicy      string            `json:"downstreamPolicy"`
 	DestinationBranch     string            `json:"destinationBranch"`
 	FailurePolicy         string            `json:"failurePolicy"`
+	InputPolicy           string            `json:"inputPolicy,omitempty"`
 	Revisions             []Revision        `json:"revisions"`
 	SkippedRevisions      []SkippedRevision `json:"skippedRevisions"`
 	ExcludedRevisionCount int               `json:"excludedRevisionCount"`
@@ -145,6 +166,24 @@ type Plan struct {
 	PlannedJobs           []PlannedJob      `json:"plannedJobs"`
 	EstimatedJobCount     int               `json:"estimatedJobCount"`
 	Warnings              []string          `json:"warnings"`
+
+	// showInputPolicy controls whether the top-level inputPolicy field is
+	// emitted, preserving the additive JSON contract for existing
+	// single-input default plans while surfacing policy for explicit
+	// requests and multi-input plans.
+	showInputPolicy bool
+}
+
+// MarshalJSON preserves the existing top-level plan shape for single-input
+// default plans (no inputPolicy key) while emitting it for explicit requests
+// and multi-input plans.
+func (p Plan) MarshalJSON() ([]byte, error) {
+	type alias Plan
+	aux := alias(p)
+	if !p.showInputPolicy {
+		aux.InputPolicy = ""
+	}
+	return json.Marshal(aux)
 }
 
 // Plan validates req, reads live state through c, and returns a dry-run
@@ -180,6 +219,14 @@ func BuildPlan(c Client, req Request) (*Plan, error) {
 	failurePolicy, err := normalizeFailurePolicy(req.FailurePolicy)
 	if err != nil {
 		return nil, fmt.Errorf("backfill plan: %w", err)
+	}
+	inputPolicy, err := normalizeInputPolicy(req.InputPolicy)
+	if err != nil {
+		return nil, fmt.Errorf("backfill plan: %w", err)
+	}
+	explicitBindings, err := normalizeExplicitBindings(c, req.InputBindings)
+	if err != nil {
+		return nil, err
 	}
 
 	branchSet := make(map[string]bool, len(branches))
@@ -265,9 +312,42 @@ func BuildPlan(c Client, req Request) (*Plan, error) {
 		}
 	}
 
+	// Freeze one immutable execution snapshot per directly affected pipeline
+	// before any job is planned. Snapshot sources that support it supply the
+	// pipeline version, spec commit, resolved image digest, full pipeline
+	// spec, resources, and side-effect policy; clients without snapshot
+	// support fall back to the listed pipeline metadata.
+	warnings := []string{}
+	snapshots := make(map[string]client.BackfillPipelineSnapshot, len(directWatch))
+	for name := range directWatch {
+		p := pipelineByName[name]
+		var snap client.BackfillPipelineSnapshot
+		haveSnap := false
+		if sc, ok := c.(SnapshotClient); ok {
+			s, serr := sc.BackfillPipelineSnapshot(name, destination)
+			if serr == nil {
+				snap = s
+				haveSnap = true
+			} else {
+				var ce *client.Error
+				if !errors.As(serr, &ce) || ce.Status != 404 {
+					warnings = append(warnings, fmt.Sprintf("pipeline %q frozen snapshot unavailable (%v); planning used listed metadata", name, serr))
+				}
+			}
+		}
+		if !haveSnap {
+			snap = snapshotFromInfo(p, destination)
+		}
+		if err := normalizePipelineSnapshot(&snap, p, destination); err != nil {
+			return nil, fmt.Errorf("backfill plan: pipeline %q: %w", name, err)
+		}
+		snapshots[name] = snap
+	}
+
 	plannedJobs := []PlannedJob{}
 	directBranches := map[string]map[string]bool{}
 	directCounts := map[string]int{}
+	multiInput := false
 	for _, rev := range revisions {
 		names := make([]string, 0, len(directWatch))
 		for name, watched := range directWatch {
@@ -277,10 +357,29 @@ func BuildPlan(c Client, req Request) (*Plan, error) {
 		}
 		sort.Strings(names)
 		for _, name := range names {
+			snap := snapshots[name]
+			input := snap.Pipeline.Input
+			if input == nil {
+				input = pipelineByName[name].Input
+			}
+			bindings, berr := ResolveInputBindings(c, inputPolicy, name, input, repo, rev.Branch, rev.Commit, explicitBindings)
+			if berr != nil {
+				return nil, fmt.Errorf("backfill plan: %w", berr)
+			}
+			if len(bindings) > 1 {
+				multiInput = true
+			}
+			snapCopy := clonePipelineSnapshot(snap)
 			plannedJobs = append(plannedJobs, PlannedJob{
-				Pipeline: name,
-				Revision: rev.Commit,
-				Branch:   rev.Branch,
+				Pipeline:        name,
+				Revision:        rev.Commit,
+				Branch:          rev.Branch,
+				InputPolicy:     inputPolicy,
+				InputBindings:   bindings,
+				PipelineVersion: snap.Version,
+				SpecCommit:      snap.SpecCommit,
+				ImageDigest:     cloneStringPtr(snap.ImageDigest),
+				FrozenPipeline:  &snapCopy,
 			})
 			directCounts[name]++
 			if directBranches[name] == nil {
@@ -351,7 +450,6 @@ func BuildPlan(c Client, req Request) (*Plan, error) {
 		total += a.EstimatedJobs
 	}
 
-	warnings := []string{}
 	if len(downstreamNames) > 0 {
 		warnings = append(warnings, "downstream job counts are estimates along the shortest propagation path; actual execution may differ due to datum skipping and dedup")
 	}
@@ -374,6 +472,7 @@ func BuildPlan(c Client, req Request) (*Plan, error) {
 		DownstreamPolicy:      policy,
 		DestinationBranch:     destination,
 		FailurePolicy:         failurePolicy,
+		InputPolicy:           inputPolicy,
 		Revisions:             revisions,
 		SkippedRevisions:      skipped,
 		ExcludedRevisionCount: excluded,
@@ -381,6 +480,7 @@ func BuildPlan(c Client, req Request) (*Plan, error) {
 		PlannedJobs:           plannedJobs,
 		EstimatedJobCount:     total,
 		Warnings:              warnings,
+		showInputPolicy:       strings.TrimSpace(req.InputPolicy) != "" || inputPolicy != InputPolicyOriginal || len(req.InputBindings) > 0 || multiInput,
 	}, nil
 }
 
@@ -492,39 +592,24 @@ func directPipelineBranches(pipelines []client.PipelineInfo, repo string, select
 	out := map[string]map[string]bool{}
 	for _, p := range pipelines {
 		matched := map[string]bool{}
-		walkInputs(p.Input, func(in *client.Input) {
-			if inputRepo(p.Name, in) != repo {
-				return
+		// Use the exact recursive leaf enumeration dispatch materializes so
+		// planner discovery and dispatch binding sets can never diverge on
+		// nested cross/join/group/union inputs.
+		for _, leaf := range execution.InputLeaves(p.Input) {
+			in := leaf.Input
+			if inputRepo(p.Name, &in) != repo {
+				continue
 			}
-			b := client.InputBranch(*in)
+			b := client.InputBranch(in)
 			if selected[b] {
 				matched[b] = true
 			}
-		})
+		}
 		if len(matched) > 0 {
 			out[p.Name] = matched
 		}
 	}
 	return out
-}
-
-func walkInputs(in *client.Input, visit func(*client.Input)) {
-	if in == nil {
-		return
-	}
-	for i := range in.Cross {
-		walkInputs(&in.Cross[i], visit)
-	}
-	for i := range in.Union {
-		walkInputs(&in.Union[i], visit)
-	}
-	for i := range in.Join {
-		walkInputs(&in.Join[i], visit)
-	}
-	for i := range in.Group {
-		walkInputs(&in.Group[i], visit)
-	}
-	visit(in)
 }
 
 // inputRepo resolves the repository an input side consumes, including the

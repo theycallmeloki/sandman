@@ -81,6 +81,35 @@ func backfillSideEffectPolicy(rec *client.BackfillRecord) client.SideEffectPolic
 	return client.HistoricalSideEffectPolicy(dest)
 }
 
+// migrateBackfillRecord upgrades older persisted schema versions in memory.
+// Schema-version-1 records lack frozen execution plans; they remain readable
+// and executable, with items reconstructing under the original input policy
+// at dispatch or failing with an explicit limitation when reconstruction is
+// impossible.
+func migrateBackfillRecord(rec *client.BackfillRecord) {
+	if rec == nil {
+		return
+	}
+	if rec.SchemaVersion < client.BackfillSchemaVersion {
+		old := rec.SchemaVersion
+		rec.SchemaVersion = client.BackfillSchemaVersion
+		warning := fmt.Sprintf("legacy backfill record migrated from schemaVersion %d to %d: items without frozen execution plans reconstruct complete input bindings under the original policy at dispatch; an item that cannot be reconstructed fails explicitly", old, client.BackfillSchemaVersion)
+		already := false
+		for _, w := range rec.Warnings {
+			if strings.Contains(w, "legacy backfill record migrated") {
+				already = true
+				break
+			}
+		}
+		if !already {
+			rec.Warnings = append(rec.Warnings, warning)
+		}
+	}
+	if rec.InputPolicy == "" {
+		rec.InputPolicy = backfill.InputPolicyOriginal
+	}
+}
+
 func normalizeBackfillRecord(rec *client.BackfillRecord) {
 	if rec.Items == nil {
 		rec.Items = []client.BackfillItem{}
@@ -94,6 +123,9 @@ func normalizeBackfillRecord(rec *client.BackfillRecord) {
 	if rec.SideEffects == nil {
 		p := backfillSideEffectPolicy(rec)
 		rec.SideEffects = &p
+	}
+	if rec.MaxConcurrency < 1 {
+		rec.MaxConcurrency = 1
 	}
 	for i := range rec.Items {
 		if rec.Items[i].Provenance == nil {
@@ -138,6 +170,7 @@ func (d *daemon) loadBackfill(id string) (*client.BackfillRecord, error) {
 	if rec.ID == "" {
 		rec.ID = id
 	}
+	migrateBackfillRecord(&rec)
 	normalizeBackfillRecord(&rec)
 	return &rec, nil
 }
@@ -270,6 +303,10 @@ func backfillRequestFromClient(req client.BackfillRequest) backfill.Request {
 	if failure == "" {
 		failure = backfill.FailureContinue
 	}
+	inputPolicy := req.InputPolicy
+	if inputPolicy == "" && len(req.InputBindings) > 0 {
+		inputPolicy = client.BackfillInputPolicyExplicit
+	}
 	return backfill.Request{
 		Repo:              req.Repo,
 		Branches:          req.Branches,
@@ -280,6 +317,8 @@ func backfillRequestFromClient(req client.BackfillRequest) backfill.Request {
 		Downstream:        policy,
 		DestinationBranch: dest,
 		FailurePolicy:     failure,
+		InputPolicy:       inputPolicy,
+		InputBindings:     req.InputBindings,
 	}
 }
 
@@ -289,6 +328,9 @@ func (d *daemon) startBackfill(req client.BackfillRequest) (client.BackfillRecor
 	}
 	plan, err := backfill.BuildPlan(daemonBackfillClient{d: d}, backfillRequestFromClient(req))
 	if err != nil {
+		return client.BackfillRecord{}, err
+	}
+	if err := validateBackfillPlanFrozen(plan); err != nil {
 		return client.BackfillRecord{}, err
 	}
 
@@ -322,42 +364,7 @@ func (d *daemon) startBackfill(req client.BackfillRequest) (client.BackfillRecor
 
 	id := newID(d.name, "bf")
 	nowAt := now()
-	rec := &client.BackfillRecord{
-		SchemaVersion:     backfillSchemaVersion,
-		ID:                id,
-		State:             client.BackfillStateRunning,
-		Repo:              plan.Repo,
-		Branches:          append([]string(nil), plan.Branches...),
-		From:              plan.From,
-		To:                plan.To,
-		FailedOnly:        plan.FailedOnly,
-		MaxConcurrency:    plan.MaxConcurrency,
-		DownstreamPolicy:  plan.DownstreamPolicy,
-		DestinationBranch: plan.DestinationBranch,
-		FailurePolicy:     plan.FailurePolicy,
-		CreatedAt:         nowAt,
-		StartedAt:         nowAt,
-		Items:             make([]client.BackfillItem, 0, len(plan.PlannedJobs)),
-		Warnings:          append([]string(nil), plan.Warnings...),
-	}
-	bfPolicy := client.HistoricalSideEffectPolicy(plan.DestinationBranch)
-	rec.SideEffects = &bfPolicy
-	rec.Warnings = append(rec.Warnings,
-		"historical execution: Sandman-managed output branch, external egress, statistics, dedup, downstream propagation and pipeline health are isolated; user transform commands can perform arbitrary external writes that Sandman cannot sandbox")
-	for _, pj := range plan.PlannedJobs {
-		rec.Items = append(rec.Items, client.BackfillItem{
-			Pipeline:          pj.Pipeline,
-			Revision:          pj.Revision,
-			Branch:            pj.Branch,
-			DestinationBranch: plan.DestinationBranch,
-			State:             client.BackfillItemPending,
-			Provenance:        []string{pj.Revision},
-		})
-	}
-	if len(rec.Items) == 0 {
-		rec.State = client.BackfillStateSucceeded
-		rec.FinishedAt = nowAt
-	}
+	rec := buildBackfillRecordFromPlan(plan, id, nowAt)
 	normalizeBackfillRecord(rec)
 
 	backfillStateMu.Lock()
@@ -432,9 +439,10 @@ func (d *daemon) runBackfill(id string) {
 			return
 		}
 
-		if rec.CancelRequested {
+		if rec.CancelRequested || rec.State == client.BackfillStateCancelling {
 			updated, err := d.updateBackfill(id, func(r *client.BackfillRecord) error {
 				nowAt := now()
+				r.CancelRequested = true
 				for i := range r.Items {
 					if r.Items[i].State == client.BackfillItemPending {
 						r.Items[i].State = client.BackfillItemSkipped
@@ -498,7 +506,7 @@ func (d *daemon) runBackfill(id string) {
 				log.Printf("backfill %s: reload before dispatch: %v", id, err)
 				return
 			}
-			if rec.CancelRequested || (rec.FailurePolicy == backfill.FailureStop && backfillHasFailure(rec)) {
+			if rec.CancelRequested || rec.State == client.BackfillStateCancelling || (rec.FailurePolicy == backfill.FailureStop && backfillHasFailure(rec)) {
 				break
 			}
 			if backfillActiveCount(rec) >= rec.MaxConcurrency {
@@ -520,7 +528,7 @@ func (d *daemon) runBackfill(id string) {
 			log.Printf("backfill %s: final load: %v", id, err)
 			return
 		}
-		if rec.CancelRequested {
+		if rec.CancelRequested || rec.State == client.BackfillStateCancelling {
 			continue
 		}
 		if backfillActiveCount(rec) == 0 && backfillPendingCount(rec) == 0 {
@@ -604,6 +612,7 @@ func (d *daemon) reconcileBackfillItems(id string) error {
 		prov     []string
 		finished string
 	}
+	cancelRequested := rec.CancelRequested || rec.State == client.BackfillStateCancelling
 	var outcomes []outcome
 	var orphanDispatch []int
 	for i, it := range rec.Items {
@@ -611,12 +620,24 @@ func (d *daemon) reconcileBackfillItems(id string) error {
 			continue
 		}
 		if it.JobID == "" {
+			if cancelRequested && it.State == client.BackfillItemDispatching {
+				outcomes = append(outcomes, outcome{idx: i, state: client.BackfillItemSkipped, reason: "cancelled before durable job was created", finished: now(), prov: []string{it.Revision}})
+				continue
+			}
 			outcomes = append(outcomes, outcome{idx: i, state: client.BackfillItemFailure, reason: "missing durable job id", finished: now(), prov: []string{it.Revision}})
 			continue
 		}
 		jr, err := d.loadJobRec(it.JobID)
 		if err != nil {
 			if it.State == client.BackfillItemDispatching && os.IsNotExist(err) {
+				if cancelRequested {
+					// Crash between persisting the item's job id and writing
+					// the durable job record, followed by cancellation: there
+					// is no job to wait for, so the item must become terminal
+					// (skipped/cancelled) instead of wedging cancellation.
+					outcomes = append(outcomes, outcome{idx: i, state: client.BackfillItemSkipped, reason: "cancelled before durable job record was created", finished: now(), prov: []string{it.Revision}})
+					continue
+				}
 				// the record was marked dispatching before the job record
 				// was written; create it now with the same durable id (no
 				// duplicate). It is not in flight yet, so it must not count
@@ -629,7 +650,8 @@ func (d *daemon) reconcileBackfillItems(id string) error {
 		}
 		if !terminalJobState(jr.State) {
 			if it.State == client.BackfillItemDispatching {
-				// Job exists and is queued/running: it is in flight.
+				// Job exists and is queued/running: it is in flight and
+				// cancellation must wait for it to settle.
 				outcomes = append(outcomes, outcome{idx: i, state: client.BackfillItemRunning})
 			}
 			continue
@@ -727,8 +749,32 @@ func (d *daemon) dispatchBackfillItem(id string, idx int) error {
 		return fmt.Errorf("item index %d out of range", idx)
 	}
 	item := rec.Items[idx]
-	if backfillTerminal(rec.State) || rec.CancelRequested {
+	if backfillTerminal(rec.State) {
 		backfillStateMu.Unlock()
+		return nil
+	}
+	if rec.CancelRequested || rec.State == client.BackfillStateCancelling {
+		skipNoJob := false
+		if item.State == client.BackfillItemDispatching && item.JobID != "" {
+			if _, jerr := d.loadJobRec(item.JobID); os.IsNotExist(jerr) {
+				skipNoJob = true
+			}
+		}
+		backfillStateMu.Unlock()
+		if skipNoJob {
+			_, uerr := d.updateBackfill(id, func(r *client.BackfillRecord) error {
+				if idx >= len(r.Items) {
+					return nil
+				}
+				if r.Items[idx].State == client.BackfillItemDispatching {
+					r.Items[idx].State = client.BackfillItemSkipped
+					r.Items[idx].Reason = "cancelled before durable job record was created"
+					r.Items[idx].Finished = now()
+				}
+				return nil
+			})
+			return uerr
+		}
 		return nil
 	}
 	if item.State != client.BackfillItemPending && item.State != client.BackfillItemDispatching {
@@ -800,40 +846,79 @@ func (d *daemon) dispatchBackfillItem(id string, idx int) error {
 		return failItem("load job: " + err.Error())
 	}
 
-	pl, err := d.loadPipeline(item.Pipeline)
-	if err != nil {
-		return failItem("pipeline unavailable: " + err.Error())
-	}
-	cm, err := d.store.LoadCommitByID(item.Revision)
-	if err != nil {
-		return failItem("selected revision unavailable: " + err.Error())
-	}
-	if !cm.Finished {
-		return failItem("selected revision is not finished")
-	}
-	if cm.Repo != recSnapshot.Repo {
-		return failItem(fmt.Sprintf("selected revision %s belongs to repository %q, want %q", cm.ID, cm.Repo, recSnapshot.Repo))
-	}
-	if pl.Pipeline.Input == nil {
-		return failItem("pipeline has no inputs")
-	}
-	sides := inputSides(pl.Pipeline.Input)
-	heads := make([]client.Commit, len(sides))
-	matched := false
-	for i, s := range sides {
-		if s.Repo == cm.Repo && inputBranch(s) == item.Branch {
-			heads[i] = client.Commit{ID: cm.ID, Repo: cm.Repo, Branch: item.Branch}
-			matched = true
-		}
-	}
-	if !matched {
-		return failItem(fmt.Sprintf("revision %s on %s/%s is not part of pipeline %q input", item.Revision, cm.Repo, item.Branch, item.Pipeline))
-	}
+	// Resolve the frozen execution plan. A complete frozen plan is
+	// authoritative; a legacy item without any frozen fields migrates under
+	// the original input policy, failing explicitly when complete historical
+	// pairing cannot be reconstructed. A partially populated frozen plan is
+	// rejected instead of falling back to the mutable current pipeline.
 	dest := item.DestinationBranch
 	if dest == "" {
 		dest = recSnapshot.DestinationBranch
 	}
-	normal := pl.Pipeline.OutputBranch
+	if dest == "" {
+		dest = backfill.DefaultDestinationBranch
+	}
+	var snap client.BackfillPipelineSnapshot
+	var bindings []client.BackfillInputBinding
+	if backfillItemHasAnyFrozenFields(item) {
+		snap, bindings, err = validateFrozenBackfillItem(&recSnapshot, item)
+		if err != nil {
+			return failItem("invalid frozen execution plan: " + err.Error())
+		}
+	} else {
+		snap, bindings, err = d.migrateLegacyBackfillItem(&recSnapshot, item)
+		if err != nil {
+			return failItem(err.Error())
+		}
+		temp := item
+		temp.InputPolicy = backfill.InputPolicyOriginal
+		temp.InputBindings = cloneBackfillBindings(bindings)
+		temp.PipelineVersion = snap.Version
+		temp.SpecCommit = snap.SpecCommit
+		temp.ImageDigest = cloneStringValue(snap.ImageDigest)
+		temp.FrozenPipeline = &snap
+		snap, bindings, err = validateFrozenBackfillItem(&recSnapshot, temp)
+		if err != nil {
+			return failItem("legacy backfill record frozen execution plan invalid: " + err.Error())
+		}
+		// Persist the migrated frozen plan so a restart reuses the exact
+		// reconstructed identity instead of recomputing it.
+		_, uerr := d.updateBackfill(id, func(r *client.BackfillRecord) error {
+			if idx >= len(r.Items) {
+				return nil
+			}
+			it := &r.Items[idx]
+			if backfillItemHasAnyFrozenFields(*it) {
+				return nil
+			}
+			it.InputPolicy = temp.InputPolicy
+			it.InputBindings = cloneBackfillBindings(bindings)
+			it.PipelineVersion = snap.Version
+			it.SpecCommit = snap.SpecCommit
+			it.ImageDigest = cloneStringValue(snap.ImageDigest)
+			it.FrozenPipeline = &snap
+			found := false
+			for k := range r.FrozenPipelines {
+				if r.FrozenPipelines[k].Name == snap.Name {
+					found = true
+					break
+				}
+			}
+			if !found {
+				r.FrozenPipelines = append(r.FrozenPipelines, snapCopy(snap))
+			}
+			return nil
+		})
+		if uerr != nil {
+			return uerr
+		}
+		item = temp
+	}
+
+	normal := snap.OutputBranch
+	if normal == "" {
+		normal = snap.Pipeline.OutputBranch
+	}
 	if normal == "" {
 		normal = defaultBranch
 	}
@@ -849,10 +934,39 @@ func (d *daemon) dispatchBackfillItem(id string, idx int) error {
 		_ = failItem(err.Error())
 		return err
 	}
+	heads, err := d.backfillHeadsForBindings(&recSnapshot, item, bindings)
+	if err != nil {
+		return failItem(err.Error())
+	}
+
+	pl := pipelineRec{
+		Pipeline:   snap.Pipeline,
+		State:      stateRunning,
+		Version:    snap.Version,
+		SpecCommit: snap.SpecCommit,
+	}
 	pl.Pipeline.OutputBranch = dest
 	pl.Pipeline.Standby = false
 
-	jr := newJobRec(*pl, heads, item.JobID)
+	jr := newJobRec(pl, heads, item.JobID)
+	// The frozen bindings are authoritative: preserve their exact paths,
+	// keys, watched identities, and commits (including explicit empty sides
+	// would be rejected above, never silently bound empty here).
+	jr.InputBindings = backfillBindingsToExecution(bindings)
+	jr.InputBindingVersion = inputBindingsVersion
+	jr.InputCommits = nil
+	seenCommit := map[string]bool{}
+	for _, b := range bindings {
+		if b.Commit != "" && !seenCommit[b.Commit] {
+			seenCommit[b.Commit] = true
+			jr.InputCommits = append(jr.InputCommits, b.Commit)
+		}
+	}
+	if snap.ImageDigest != nil {
+		jr.ImageDigest = cloneStringValue(snap.ImageDigest)
+	} else if item.ImageDigest != nil {
+		jr.ImageDigest = cloneStringValue(item.ImageDigest)
+	}
 	jr.Manual = true
 	jr.BackfillID = recSnapshot.ID
 	jr.BackfillDestinationBranch = dest
@@ -860,7 +974,7 @@ func (d *daemon) dispatchBackfillItem(id string, idx int) error {
 	if err := d.saveJob(jr); err != nil {
 		return failItem("persist job: " + err.Error())
 	}
-	d.spawnJob(pl, heads, "", item.JobID, jr)
+	d.spawnJob(&pl, heads, "", item.JobID, jr)
 	_, err = d.updateBackfill(id, func(r *client.BackfillRecord) error {
 		if idx < len(r.Items) {
 			if r.Items[idx].State == client.BackfillItemDispatching {
@@ -908,6 +1022,23 @@ func (d *daemon) cancelBackfill(id string) (client.BackfillRecord, error) {
 				r.Items[i].State = client.BackfillItemSkipped
 				r.Items[i].Reason = "cancelled before dispatch"
 				r.Items[i].Finished = nowAt
+			}
+			// A dispatching item whose durable job record was never written
+			// (crash between persisting its job id and creating the job) has
+			// nothing to wait for: skip it so cancellation converges instead
+			// of waiting forever on an active item that will never dispatch.
+			if r.Items[i].State == client.BackfillItemDispatching {
+				missing := r.Items[i].JobID == ""
+				if !missing {
+					if _, jerr := d.loadJobRec(r.Items[i].JobID); os.IsNotExist(jerr) {
+						missing = true
+					}
+				}
+				if missing {
+					r.Items[i].State = client.BackfillItemSkipped
+					r.Items[i].Reason = "cancelled before durable job record was created"
+					r.Items[i].Finished = nowAt
+				}
 			}
 		}
 		if backfillActiveCount(r) == 0 {

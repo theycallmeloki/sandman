@@ -269,6 +269,196 @@ func TestReplayFailedOnlyCarriesOriginalImmutableOutputs(t *testing.T) {
 	}
 }
 
+// TestReplayFailedOnlyCrossVersionPreservesOriginalSuccessesAfterReload is
+// the permanent B8 regression: an original job succeeds on some datums and
+// fails on others; a newer pipeline version later succeeds on every datum
+// and overwrites the live dedup table. After a restart/reload, failed-only
+// replay of the original job must carry only the original job's immutable
+// successes, execute only the original failures under the original
+// transform, publish no newer-transform outputs, and expose the per-datum
+// provenance in both job records and manifests.
+func TestReplayFailedOnlyCrossVersionPreservesOriginalSuccessesAfterReload(t *testing.T) {
+	d, st, rr := rpNewDaemon(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := st.CreateRepo("in"); err != nil {
+		t.Fatal(err)
+	}
+	cm := ibCommit(t, st, "in", "master", map[string]string{
+		"a.txt": "A", "b.txt": "B", "c.txt": "C", "d.txt": "D",
+	})
+	v1Script := `if { [ -f "${in}/b.txt" ] || [ -f "${in}/d.txt" ]; } && [ ! -f "$HOME/ok" ]; then exit 1; fi; for f in a b c d; do if [ -f "${in}/$f.txt" ]; then printf "V1$f" > "${OUT}/$f.txt"; fi; done`
+	v2Script := `for f in a b c d; do if [ -f "${in}/$f.txt" ]; then printf "V2$f" > "${OUT}/$f.txt"; fi; done`
+	p := client.Pipeline{
+		Name:      "replay-failed-cross-version",
+		Transform: &client.Transform{Image: "alpine:3.21", Cmd: []string{"sh", "-c", v1Script}},
+		Input:     &client.Input{Name: "in", Repo: "in", Branch: "master", Glob: "/*"},
+	}
+	rpSavePipeline(t, d, p, 1)
+	orig := rpTriggerAndWait(t, d, p.Name, cm)
+	if orig.State != stateFailure {
+		t.Fatalf("original job = %s (%s), want failure", orig.State, orig.Reason)
+	}
+	for _, id := range []string{"a.txt", "c.txt"} {
+		if orig.DatumStates[id] != stateSuccess {
+			t.Fatalf("original %s state = %q, want success (all=%v)", id, orig.DatumStates[id], orig.DatumStates)
+		}
+		res := orig.DatumResults[id]
+		if res.Outcome != stateSuccess || len(res.Files) == 0 || res.OutputCommit != orig.OutputCommit {
+			t.Fatalf("original %s immutable result = %+v, commit=%q", id, res, orig.OutputCommit)
+		}
+	}
+	for _, id := range []string{"b.txt", "d.txt"} {
+		if orig.DatumStates[id] != stateFailed {
+			t.Fatalf("original %s state = %q, want failed (all=%v)", id, orig.DatumStates[id], orig.DatumStates)
+		}
+	}
+	origManifest := orig.Manifest
+	if origManifest == nil || len(origManifest.DatumResults) != 4 {
+		t.Fatalf("original manifest datum results = %+v", origManifest)
+	}
+	origAHash := orig.DatumResults["a.txt"].Files[0].Hash
+	origCHash := orig.DatumResults["c.txt"].Files[0].Hash
+	if origAHash == "" || origCHash == "" {
+		t.Fatal("original successes have no immutable output blob refs")
+	}
+
+	// Newer v2 succeeds on every datum and overwrites the live dedup table.
+	p2 := p
+	p2.Update = true
+	p2.Reprocess = true
+	p2.Transform = &client.Transform{Image: "alpine:3.21", Cmd: []string{"sh", "-c", v2Script}}
+	rpSavePipeline(t, d, p2, 2)
+	j2, err := d.runPipeline(p.Name, []string{cm.ID}, "")
+	if err != nil {
+		t.Fatalf("run v2: %v", err)
+	}
+	v2Job := rpWaitTerminal(t, d, j2.ID)
+	if v2Job.State != stateSuccess {
+		t.Fatalf("v2 job = %s (%s)", v2Job.State, v2Job.Reason)
+	}
+	for _, id := range []string{"a.txt", "b.txt", "c.txt", "d.txt"} {
+		if got, err := st.GetFile(v2Job.OutputCommit, id); err != nil || string(got) != "V2"+strings.TrimSuffix(id, ".txt") {
+			t.Fatalf("v2 output %s = %q, %v; want newer transform output", id, got, err)
+		}
+	}
+	liveDedupBefore, err := os.ReadFile(d.dedupPath(p.Name))
+	if err != nil {
+		t.Fatalf("read live dedup: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "ok"), []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Restart/reload: a fresh daemon over the same durable state must see
+	// the original job's immutable per-datum mapping unchanged.
+	d2 := &daemon{state: d.state, name: "restarted", store: st, runner: rr, running: map[string]*runningJob{}}
+	origReloaded, err := d2.loadJobRec(orig.ID)
+	if err != nil {
+		t.Fatalf("reload original job: %v", err)
+	}
+	if origReloaded.DatumResults["a.txt"].Files[0].Hash != origAHash ||
+		origReloaded.DatumResults["c.txt"].Files[0].Hash != origCHash {
+		t.Fatalf("reload changed original datum outputs: %+v", origReloaded.DatumResults)
+	}
+	if origReloaded.Manifest == nil || len(origReloaded.Manifest.DatumResults) != 4 {
+		t.Fatalf("reload lost original manifest datum evidence: %+v", origReloaded.Manifest)
+	}
+
+	res, err := d2.replayJob(orig.ID, true)
+	if err != nil {
+		t.Fatalf("failed-only replay: %v", err)
+	}
+	if res.Replayed != 2 || res.Skipped != 2 || res.Unreplayable != 0 || res.Executed != 2 || res.Carried != 2 {
+		t.Fatalf("failed-only counts = %+v, want replayed/executed=2 skipped/carried=2 unreplayable=0", res)
+	}
+	if len(res.CarriedOutputs) != 2 {
+		t.Fatalf("carried outputs = %+v, want 2", res.CarriedOutputs)
+	}
+	for _, co := range res.CarriedOutputs {
+		if co.OriginalJobID != orig.ID || co.OriginalOutputCommit != orig.OutputCommit || !co.Verified || len(co.Files) == 0 {
+			t.Fatalf("carried output evidence = %+v", co)
+		}
+		switch co.DatumID {
+		case "a.txt":
+			if co.Files[0].Hash != origAHash || co.Files[0].Size == 0 {
+				t.Fatalf("carried a.txt files = %+v, want original blob %s", co.Files, origAHash)
+			}
+		case "c.txt":
+			if co.Files[0].Hash != origCHash || co.Files[0].Size == 0 {
+				t.Fatalf("carried c.txt files = %+v, want original blob %s", co.Files, origCHash)
+			}
+		default:
+			t.Fatalf("unexpected carried datum %q", co.DatumID)
+		}
+	}
+	replayed := rpWaitTerminal(t, d2, res.JobID)
+	if replayed.State != stateSuccess {
+		t.Fatalf("failed-only replay = %s (%s)", replayed.State, replayed.Reason)
+	}
+	// Original successes are preserved byte-for-byte; only original failures
+	// were executed by the original v1 transform. No V2 output appears.
+	for id, want := range map[string]string{"a.txt": "V1a", "b.txt": "V1b", "c.txt": "V1c", "d.txt": "V1d"} {
+		if got, err := st.GetFile(replayed.OutputCommit, id); err != nil || string(got) != want {
+			t.Fatalf("replayed output %s = %q, %v; want %q", id, got, err, want)
+		}
+		shouldBeV2 := "V2" + strings.TrimSuffix(id, ".txt")
+		if got, err := st.GetFile(replayed.OutputCommit, id); err == nil && string(got) == shouldBeV2 {
+			t.Fatalf("replayed output %s mixed newer transform output %q", id, got)
+		}
+	}
+	// The replay's job record and manifest expose per-datum provenance:
+	// carried datums point at the original job/output commit and the replay
+	// commit owns the published result; recovered datums own the replay commit.
+	for _, id := range []string{"a.txt", "c.txt"} {
+		r := replayed.DatumResults[id]
+		if r.Outcome != stateSkipped || r.CarriedFromJob != orig.ID ||
+			r.CarriedFromOutputCommit != orig.OutputCommit || r.OutputCommit != replayed.OutputCommit {
+			t.Fatalf("replayed carried datum %s = %+v", id, r)
+		}
+	}
+	for _, id := range []string{"b.txt", "d.txt"} {
+		r := replayed.DatumResults[id]
+		if r.Outcome != stateSuccess || r.CarriedFromJob != "" || r.OutputCommit != replayed.OutputCommit || len(r.Files) == 0 {
+			t.Fatalf("replayed recovered datum %s = %+v", id, r)
+		}
+	}
+	if replayed.Manifest == nil || len(replayed.Manifest.DatumResults) != 4 {
+		t.Fatalf("replay manifest datum results = %+v", replayed.Manifest)
+	}
+	for _, dr := range replayed.Manifest.DatumResults {
+		switch dr.DatumID {
+		case "a.txt", "c.txt":
+			if dr.CarriedFromJob != orig.ID || dr.CarriedFromOutputCommit != orig.OutputCommit ||
+				dr.OutputCommit != replayed.OutputCommit || len(dr.OutputFiles) == 0 {
+				t.Fatalf("replay manifest carried result = %+v", dr)
+			}
+		default:
+			if dr.CarriedFromJob != "" || dr.OutputCommit != replayed.OutputCommit || len(dr.OutputFiles) == 0 {
+				t.Fatalf("replay manifest recovered result = %+v", dr)
+			}
+		}
+	}
+	// Original manifest stays byte-for-byte immutable and never adopts v2 refs.
+	origAfter, err := d2.loadJobRec(orig.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if origAfter.Manifest == nil || origAfter.Manifest.ID != origManifest.ID {
+		t.Fatalf("original manifest changed across replay: before=%s after=%+v", origManifest.ID, origAfter.Manifest)
+	}
+	if origAfter.DatumResults["a.txt"].Files[0].Hash != origAHash || origAfter.DatumResults["c.txt"].Files[0].Hash != origCHash {
+		t.Fatalf("original datum results changed across replay: %+v", origAfter.DatumResults)
+	}
+	liveDedupAfter, err := os.ReadFile(d.dedupPath(p.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(liveDedupBefore, liveDedupAfter) {
+		t.Fatalf("failed-only replay modified live pipeline dedup table")
+	}
+}
+
 // TestReplayFailedOnlyRejectsWrongVersionCarriedOutput pins that a carried
 // result whose recorded identity does not match the original/replay
 // execution identity is rejected before any replay job is created.
