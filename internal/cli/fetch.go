@@ -21,9 +21,28 @@ import (
 // SHA-256 digest before atomically publishing the target. Pipeline output
 // shortcuts resolve the latest successful job's output commit (or a named
 // pipeline job's output commit) so callers need not look up job IDs first.
+// FetchMetadata is the stable JSON document emitted by `sandman fetch --json`
+// after an artifact is streamed, verified, and published. It describes the
+// local result and the manifest identity it was verified against.
+type FetchMetadata struct {
+	SchemaVersion         int    `json:"schemaVersion"`
+	RequestedRef          string `json:"requestedRef"`
+	Ref                   string `json:"ref"`
+	Path                  string `json:"path"`
+	Output                string `json:"output"`
+	Size                  int64  `json:"size"`
+	Digest                string `json:"digest"`
+	ContentType           string `json:"contentType,omitempty"`
+	Verified              bool   `json:"verified"`
+	JobID                 string `json:"jobId,omitempty"`
+	Pipeline              string `json:"pipeline,omitempty"`
+	OutputCommit          string `json:"outputCommit,omitempty"`
+	ManifestSchemaVersion int    `json:"manifestSchemaVersion"`
+}
+
 func newFetchCmd() *cobra.Command {
 	var output string
-	var overwrite, force bool
+	var overwrite, force, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "fetch <job-id>:/path --output <path>",
 		Short: "fetch a captured job artifact securely to a local file",
@@ -44,34 +63,51 @@ only then is it named at --output, so a failed or partial fetch never
 leaves a corrupt target file. An existing target file is refused unless
 --overwrite is given, in which case the verified temp file replaces it
 atomically.`,
-		Args: cobra.ExactArgs(1),
+		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
 		Run: func(c *cobra.Command, args []string) {
 			ref, rawPath, err := parseArtifactFetchRef(args[0])
 			if err != nil {
-				die("fetch: "+err.Error(), 2)
+				abortProduct(c, asJSON, ErrorCodeUsage, 2, 0, "fetch: "+err.Error())
+				return
 			}
 			clean, err := normalizeFetchArtifactPath(rawPath)
 			if err != nil {
-				die("fetch: "+err.Error(), 2)
+				abortProduct(c, asJSON, ErrorCodeUsage, 2, 0, "fetch: "+err.Error())
+				return
 			}
 			if output == "" {
-				die("fetch: --output is required", 2)
+				abortProduct(c, asJSON, ErrorCodeUsage, 2, 0, "fetch: --output is required")
+				return
 			}
 			cclient := cliClient()
 			resolved, err := resolveArtifactFetchRef(cclient, ref)
 			if err != nil {
-				dieErr("fetch", err, "")
+				abortProductErr(c, "fetch", err, "", asJSON)
+				return
 			}
-			n, err := fetchArtifactVerified(cclient, resolved, clean, output, overwrite || force)
+			meta, err := fetchArtifactVerified(cclient, resolved, clean, output, overwrite || force)
 			if err != nil {
-				dieErr("fetch", err, "")
+				abortProductErr(c, "fetch", err, "", asJSON)
+				return
 			}
-			fmt.Fprintf(c.OutOrStdout(), "wrote %s (%s)\n", output, HumanSize(uint64(n)))
+			meta.RequestedRef = args[0]
+			if asJSON {
+				if err := writeVersionedJSON(c.OutOrStdout(), FetchMetadataSchemaVersion, meta); err != nil {
+					abortProduct(c, asJSON, ErrorCodeOperation, 1, 0, "fetch: encode JSON metadata: "+err.Error())
+					return
+				}
+				return
+			}
+			fmt.Fprintf(c.OutOrStdout(), "wrote %s (%s)\n", output, HumanSize(uint64(meta.Size)))
 		},
 	}
 	cmd.Flags().StringVarP(&output, "output", "o", "", "target file path (required)")
 	cmd.Flags().BoolVar(&overwrite, "overwrite", false, "replace an existing target file atomically")
 	cmd.Flags().BoolVar(&force, "force", false, "alias for --overwrite")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit fetched artifact metadata as stable JSON")
+	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
 
@@ -244,17 +280,34 @@ func (s *artifactSink) Write(p []byte) (int, error) {
 	return n, err
 }
 
+func fetchMetadataFromManifest(ref, path, output string, manifest client.JobArtifacts, artifact *client.JobArtifact) FetchMetadata {
+	return FetchMetadata{
+		SchemaVersion:         FetchMetadataSchemaVersion,
+		Ref:                   ref,
+		Path:                  path,
+		Output:                output,
+		Size:                  artifact.Size,
+		Digest:                artifact.Digest,
+		ContentType:           artifact.ContentType,
+		Verified:              true,
+		JobID:                 manifest.JobID,
+		Pipeline:              manifest.Pipeline,
+		OutputCommit:          manifest.OutputCommit,
+		ManifestSchemaVersion: manifest.SchemaVersion,
+	}
+}
+
 // fetchArtifactVerified fetches one artifact by job/commit reference and
 // relative path, verifies size and SHA-256 against the manifest, and
 // publishes it atomically at output.
-func fetchArtifactVerified(c *client.Client, ref, path, output string, overwrite bool) (int64, error) {
+func fetchArtifactVerified(c *client.Client, ref, path, output string, overwrite bool) (FetchMetadata, error) {
 	clean, err := client.ValidateArtifactPath(path)
 	if err != nil {
-		return 0, err
+		return FetchMetadata{}, err
 	}
 	manifest, err := c.ListJobArtifacts(ref)
 	if err != nil {
-		return 0, err
+		return FetchMetadata{}, err
 	}
 	var artifact *client.JobArtifact
 	for i := range manifest.Artifacts {
@@ -265,40 +318,40 @@ func fetchArtifactVerified(c *client.Client, ref, path, output string, overwrite
 		}
 	}
 	if artifact == nil {
-		return 0, fmt.Errorf("artifact %q not found in job %s", clean, ref)
+		return FetchMetadata{}, fmt.Errorf("artifact %q not found in job %s", clean, ref)
 	}
 	if artifact.Availability == client.ArtifactAvailabilityUnavailable {
 		reason := artifact.AvailabilityReason
 		if reason == "" {
 			reason = "content is no longer stored (expired or removed)"
 		}
-		return 0, fmt.Errorf("artifact %q is unavailable: %s", clean, reason)
+		return FetchMetadata{}, fmt.Errorf("artifact %q is unavailable: %s", clean, reason)
 	}
 	if !client.ValidArtifactDigest(artifact.Digest) {
-		return 0, fmt.Errorf("artifact %q manifest digest is invalid", clean)
+		return FetchMetadata{}, fmt.Errorf("artifact %q manifest digest is invalid", clean)
 	}
 	if artifact.Size < 0 {
-		return 0, fmt.Errorf("artifact %q manifest size is invalid", clean)
+		return FetchMetadata{}, fmt.Errorf("artifact %q manifest size is invalid", clean)
 	}
 
 	if _, err := os.Lstat(output); err == nil {
 		if st, serr := os.Stat(output); serr == nil && st.IsDir() {
-			return 0, fmt.Errorf("output path %q is a directory", output)
+			return FetchMetadata{}, fmt.Errorf("output path %q is a directory", output)
 		}
 		if !overwrite {
-			return 0, fmt.Errorf("output file %q already exists (use --overwrite to replace it)", output)
+			return FetchMetadata{}, fmt.Errorf("output file %q already exists (use --overwrite to replace it)", output)
 		}
 	} else if !os.IsNotExist(err) {
-		return 0, fmt.Errorf("check output path %q: %w", output, err)
+		return FetchMetadata{}, fmt.Errorf("check output path %q: %w", output, err)
 	}
 
 	dir := filepath.Dir(output)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return 0, fmt.Errorf("create output directory for %q: %w", output, err)
+		return FetchMetadata{}, fmt.Errorf("create output directory for %q: %w", output, err)
 	}
 	tmp, err := os.CreateTemp(dir, ".sandman-fetch-*.tmp")
 	if err != nil {
-		return 0, fmt.Errorf("create temporary file for %q: %w", output, err)
+		return FetchMetadata{}, fmt.Errorf("create temporary file for %q: %w", output, err)
 	}
 	tmpName := tmp.Name()
 	cleanup := true
@@ -312,55 +365,55 @@ func fetchArtifactVerified(c *client.Client, ref, path, output string, overwrite
 	fetched, err := c.FetchJobArtifactTo(sink, ref, clean, 0)
 	if err != nil {
 		_ = tmp.Close()
-		return 0, fmt.Errorf("fetch artifact %q: %w", clean, err)
+		return FetchMetadata{}, fmt.Errorf("fetch artifact %q: %w", clean, err)
 	}
 	if fetched.Digest != "" && !strings.EqualFold(fetched.Digest, artifact.Digest) {
 		_ = tmp.Close()
-		return 0, fmt.Errorf("artifact %q failed verification: server digest does not match the manifest digest", clean)
+		return FetchMetadata{}, fmt.Errorf("artifact %q failed verification: server digest does not match the manifest digest", clean)
 	}
 	if fetched.Size >= 0 && fetched.Size != artifact.Size {
 		_ = tmp.Close()
-		return 0, fmt.Errorf("artifact %q failed verification: size %d does not match the manifest size %d", clean, fetched.Size, artifact.Size)
+		return FetchMetadata{}, fmt.Errorf("artifact %q failed verification: size %d does not match the manifest size %d", clean, fetched.Size, artifact.Size)
 	}
 	if sink.n != artifact.Size {
 		_ = tmp.Close()
-		return 0, fmt.Errorf("artifact %q failed verification: size %d does not match the manifest size %d", clean, sink.n, artifact.Size)
+		return FetchMetadata{}, fmt.Errorf("artifact %q failed verification: size %d does not match the manifest size %d", clean, sink.n, artifact.Size)
 	}
 	gotDigest := hex.EncodeToString(sink.h.Sum(nil))
 	if !strings.EqualFold(gotDigest, artifact.Digest) {
 		_ = tmp.Close()
-		return 0, fmt.Errorf("artifact %q failed verification: digest %s does not match the manifest digest %s", clean, gotDigest, artifact.Digest)
+		return FetchMetadata{}, fmt.Errorf("artifact %q failed verification: digest %s does not match the manifest digest %s", clean, gotDigest, artifact.Digest)
 	}
 	if err := tmp.Close(); err != nil {
-		return 0, fmt.Errorf("close temporary file for %q: %w", output, err)
+		return FetchMetadata{}, fmt.Errorf("close temporary file for %q: %w", output, err)
 	}
 	if err := os.Chmod(tmpName, 0o644); err != nil {
-		return 0, fmt.Errorf("set permissions on temporary file for %q: %w", output, err)
+		return FetchMetadata{}, fmt.Errorf("set permissions on temporary file for %q: %w", output, err)
 	}
 
 	if overwrite {
 		if err := os.Rename(tmpName, output); err != nil {
-			return 0, fmt.Errorf("publish artifact to %q: %w", output, err)
+			return FetchMetadata{}, fmt.Errorf("publish artifact to %q: %w", output, err)
 		}
 		cleanup = false
-		return sink.n, nil
+		return fetchMetadataFromManifest(ref, clean, output, manifest, artifact), nil
 	}
 	// Link is an atomic no-clobber publish on the same filesystem. If the
 	// filesystem does not support hard links, fall back to a re-checked
 	// rename so an existing target is still refused.
 	if err := os.Link(tmpName, output); err != nil {
 		if errors.Is(err, os.ErrExist) {
-			return 0, fmt.Errorf("output file %q already exists (use --overwrite to replace it)", output)
+			return FetchMetadata{}, fmt.Errorf("output file %q already exists (use --overwrite to replace it)", output)
 		}
 		if _, statErr := os.Lstat(output); statErr == nil {
-			return 0, fmt.Errorf("output file %q already exists (use --overwrite to replace it)", output)
+			return FetchMetadata{}, fmt.Errorf("output file %q already exists (use --overwrite to replace it)", output)
 		}
 		if rerr := os.Rename(tmpName, output); rerr != nil {
-			return 0, fmt.Errorf("publish artifact to %q: %w", output, rerr)
+			return FetchMetadata{}, fmt.Errorf("publish artifact to %q: %w", output, rerr)
 		}
 	} else {
 		os.Remove(tmpName)
 	}
 	cleanup = false
-	return sink.n, nil
+	return fetchMetadataFromManifest(ref, clean, output, manifest, artifact), nil
 }

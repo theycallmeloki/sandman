@@ -22,6 +22,12 @@ directory is written, synced, and renamed over the destination, so a failed
 export never leaves a partial file. The manifest is self-contained and can
 be inspected independently.
 
+Reproduce has no separate `--json` flag because its stdout contract is
+already the versioned JSON manifest document (`schemaVersion: 1`), so it is
+the documented deliberate exception to the `--json` convention. Failures on
+stderr always use the shared JSON error envelope. See
+[json-contracts.md](json-contracts.md).
+
 The endpoint is `GET /api/v1/jobs/{id}/reproduce` (an output commit id also
 resolves to its producing job). The client method is `GetJobReproduce`.
 
@@ -87,7 +93,14 @@ reproducible.
 ```sh
 sandman job replay <job-id>
 sandman job replay <job-id> --failed-only
+sandman job replay <job-id> --json
 ```
+
+`--json` emits the stable `ReplayResult` document plus `schemaVersion: 1`.
+A replay that creates a job with state `failure` or `killed`, or reports
+unreplayable items, still prints the result on stdout, emits the shared JSON
+error envelope (`operation_failed`) on stderr in JSON mode, and exits `1`.
+See [json-contracts.md](json-contracts.md).
 
 Endpoints: `POST /api/v1/jobs/{id}/replay` with `{"failedOnly": bool}`.
 Client methods: `ReplayJob(id, failedOnly)`.

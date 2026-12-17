@@ -8,7 +8,6 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -21,29 +20,34 @@ const doctorCriticalExitCode = 2
 func newDoctorCmd() *cobra.Command {
 	var jsonMode, failOnCritical bool
 	cmd := &cobra.Command{
-		Use:   "doctor",
-		Short: "aggregate operational health report (daemons, workers, pipelines, recovery)",
-		Args:  cobra.NoArgs,
-		Run: func(_ *cobra.Command, _ []string) {
+		Use:           "doctor",
+		Short:         "aggregate operational health report (daemons, workers, pipelines, recovery)",
+		Args:          jsonArgs(&jsonMode, cobra.NoArgs),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		Run: func(c *cobra.Command, _ []string) {
 			rep, err := cliClient().Health()
 			if err != nil {
-				dieErr("doctor", err, "")
+				abortProductErr(c, "doctor", err, "", jsonMode)
 				return
 			}
 			if jsonMode {
-				emitJSON(rep)
+				if err := writeVersionedJSON(c.OutOrStdout(), client.HealthSchemaVersion, rep); err != nil {
+					abortProduct(c, jsonMode, ErrorCodeOperation, 1, 0, "doctor: encode JSON report: "+err.Error())
+					return
+				}
 			} else {
 				renderDoctorReport(rep)
 			}
 			if failOnCritical && rep.Status == client.HealthStatusCritical {
-				fmt.Fprintln(os.Stderr, "sandman: doctor: critical conditions present")
-				exitFunc(doctorCriticalExitCode)
+				abortProduct(c, jsonMode, ErrorCodeCritical, doctorCriticalExitCode, 0, "doctor: critical conditions present")
 				return
 			}
 		},
 	}
 	cmd.Flags().BoolVar(&jsonMode, "json", false, "emit the stable health report JSON")
 	cmd.Flags().BoolVar(&failOnCritical, "fail-on-critical", false, "exit 2 when the report status is critical")
+	productFlagErrors(cmd, &jsonMode)
 	return cmd
 }
 

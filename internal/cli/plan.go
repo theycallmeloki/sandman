@@ -5,7 +5,6 @@ package cli
 // mutates the control plane. `sandman apply <file>` applies the same plan.
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
@@ -26,41 +25,44 @@ func newPlanCmd() *cobra.Command {
 			"pipeline creates/updates with versions, missing secrets, resource\n" +
 			"requirements, affected downstream pipelines, and likely reprocessing.\n" +
 			"See docs/project-definition.md.",
-		Args:          cobra.ExactArgs(1),
+		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			file := args[0]
-			p, err := loadProjectForPlan(cmd, file)
-			if err != nil {
-				return err
-			}
-			pl, err := project.PlanLive(cliClient(), p, file)
-			if err != nil {
-				return fmt.Errorf("plan: %w", err)
-			}
-			if asJSON {
-				b, err := json.MarshalIndent(pl, "", "  ")
+			return runProduct(cmd, asJSON, func() error {
+				file := args[0]
+				p, err := loadProjectForPlan(cmd, file, asJSON)
 				if err != nil {
-					return fmt.Errorf("plan: encode JSON plan: %w", err)
+					return err
 				}
-				if _, err := fmt.Fprintln(cmd.OutOrStdout(), string(b)); err != nil {
-					return fmt.Errorf("plan: write JSON plan: %w", err)
+				pl, err := project.PlanLive(cliClient(), p, file)
+				if err != nil {
+					return fmt.Errorf("plan: %w", err)
 				}
+				if asJSON {
+					if err := writeVersionedJSON(cmd.OutOrStdout(), ProjectPlanSchemaVersion, pl); err != nil {
+						return fmt.Errorf("plan: write JSON plan: %w", err)
+					}
+					return nil
+				}
+				renderPlan(cmd.OutOrStdout(), pl)
 				return nil
-			}
-			renderPlan(cmd.OutOrStdout(), pl)
-			return nil
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON plan")
+	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
 
-func loadProjectForPlan(cmd *cobra.Command, file string) (*project.Project, error) {
+func loadProjectForPlan(cmd *cobra.Command, file string, jsonMode bool) (*project.Project, error) {
 	p, rep := project.ParseFile(file)
 	if rep.Valid {
 		return p, nil
+	}
+	if jsonMode {
+		return nil, failProduct(cmd, true, ErrorCodeValidation, 1, 0,
+			fmt.Errorf("%w: %s: %d error(s)", project.ErrInvalid, file, len(rep.Diagnostics)), true)
 	}
 	for _, d := range rep.Diagnostics {
 		loc := file
@@ -73,7 +75,7 @@ func loadProjectForPlan(cmd *cobra.Command, file string) (*project.Project, erro
 		fmt.Fprintf(cmd.ErrOrStderr(), "sandman: %s: %s\n", loc, d.Message)
 	}
 	fmt.Fprintf(cmd.ErrOrStderr(), "sandman: %s: %d error(s)\n", file, len(rep.Diagnostics))
-	return nil, project.ErrInvalid
+	return nil, failProduct(cmd, false, ErrorCodeValidation, 1, 0, project.ErrInvalid, true)
 }
 
 func renderPlan(w io.Writer, pl *project.Plan) {

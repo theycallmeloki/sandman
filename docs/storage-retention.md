@@ -3,7 +3,10 @@
 ## `sandman storage`
 
 `sandman storage [--json]` (API `GET /api/v1/storage`, client `Storage()`)
-reports where state bytes live:
+reports where state bytes live. The JSON document carries `schemaVersion: 1`
+(additive to the existing fields below; see
+[json-contracts.md](json-contracts.md) for the shared error envelope, exit
+codes, and redaction contract):
 
 | JSON field | Meaning |
 |---|---|
@@ -41,7 +44,7 @@ state. Categories:
   tags. The same reference policy protects blobs during apply and is used
   for storage-accounting reclaimable estimates.
 
-JSON fields: `generatedAt`, `policies` (`jobScratch`, `jobViews`, `logs`,
+JSON fields: `schemaVersion` (`1`), `generatedAt`, `policies` (`jobScratch`, `jobViews`, `logs`,
 `terminalDeliveries`), `categories[]` (`name`, `retained`, `remove`,
 `protected`, `removeBytes`, `detail`), `totalRemove`, `totalRemoveBytes`,
 `activeJobs`, `pendingDeliveries`, and `notes`. Human output prints the same
@@ -63,7 +66,7 @@ the same policy guards as plan:
 4. collect unreferenced blobs only when no active jobs exist (otherwise the
    blobs category is reported in `skipped`).
 
-The JSON result contains `applied`, `categories`, `totalRemoved`,
+The JSON result contains `schemaVersion` (`1`), `applied`, `categories`, `totalRemoved`,
 `reclaimedBytes`, `skipped[]`, `errors[]`, and `planGeneratedAt`. A partial
 failure reports errors and `applied=false`; rerunning is safe. Review
 `sandman retention plan` first and do not run destructive GC without a plan.

@@ -5,7 +5,8 @@ storage, retention, and garbage-collection planning, stale-head conflicts,
 recovery indexes, and explain diagnostics. It complements the alert-to-action
 mapping in [runbook-alerts.md](runbook-alerts.md), the Prometheus
 recovery/delivery gauges in [metrics.md](metrics.md), the storage/retention
-JSON contract in [storage-retention.md](storage-retention.md), the bounded
+JSON contract in [storage-retention.md](storage-retention.md) and
+[json-contracts.md](json-contracts.md), the bounded
 recovery indexes in [recovery-indexes.md](recovery-indexes.md), and the
 reproduce/replay ADR in
 [adr/0001-input-binding-late-binding-replay.md](adr/0001-input-binding-late-binding-replay.md).

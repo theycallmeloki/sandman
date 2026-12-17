@@ -91,27 +91,30 @@ func newBackfillPlanCmd() *cobra.Command {
 			"optionally restricts to revisions with failed jobs, and previews\n" +
 			"directly affected pipelines plus downstream propagation impact.\n" +
 			"Execution is `sandman backfill execute`; see docs/backfill.md.",
-		Args:          cobra.MaximumNArgs(1),
+		Args:          jsonArgs(&asJSON, cobra.MaximumNArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			repo, err := f.resolveRepo(args)
-			if err != nil {
-				return fmt.Errorf("backfill plan: %w", err)
-			}
-			plan, err := backfill.BuildPlan(cliClient(), f.request(repo))
-			if err != nil {
-				return err
-			}
-			if asJSON {
-				return writeJSONCommand(cmd.OutOrStdout(), plan)
-			}
-			renderBackfillPlan(cmd.OutOrStdout(), plan)
-			return nil
+			return runProduct(cmd, asJSON, func() error {
+				repo, err := f.resolveRepo(args)
+				if err != nil {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("backfill plan: %w", err), false)
+				}
+				plan, err := backfill.BuildPlan(cliClient(), f.request(repo))
+				if err != nil {
+					return err
+				}
+				if asJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), backfill.SchemaVersion, plan)
+				}
+				renderBackfillPlan(cmd.OutOrStdout(), plan)
+				return nil
+			})
 		},
 	}
 	f.add(cmd)
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON plan")
+	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
 
@@ -127,51 +130,58 @@ func newBackfillExecuteCmd() *cobra.Command {
 			"selected revision's immutable commit and publishes to the destination\n" +
 			"branch in its pipeline's output repository; source branches and normal\n" +
 			"pipeline output branches are never modified.",
-		Args:          cobra.MaximumNArgs(1),
+		Args:          jsonArgs(&asJSON, cobra.MaximumNArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			repo, err := f.resolveRepo(args)
-			if err != nil {
-				return fmt.Errorf("backfill execute: %w", err)
-			}
-			if f.maxConcurrency < 1 {
-				return fmt.Errorf("backfill execute: max concurrency must be >= 1 (got %d)", f.maxConcurrency)
-			}
-			req, err := backfillRequest(f.request(repo))
-			if err != nil {
-				return fmt.Errorf("backfill execute: %w", err)
-			}
-			c := cliClient()
-			rec, err := c.CreateBackfill(req)
-			if err != nil {
-				return fmt.Errorf("backfill execute: %w", err)
-			}
-			if !wait || backfillTerminalState(rec.State) {
+			return runProduct(cmd, asJSON, func() error {
+				repo, err := f.resolveRepo(args)
+				if err != nil {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("backfill execute: %w", err), false)
+				}
+				if f.maxConcurrency < 1 {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0,
+						fmt.Errorf("backfill execute: max concurrency must be >= 1 (got %d)", f.maxConcurrency), false)
+				}
+				req, err := backfillRequest(f.request(repo))
+				if err != nil {
+					return fmt.Errorf("backfill execute: %w", err)
+				}
+				c := cliClient()
+				rec, err := c.CreateBackfill(req)
+				if err != nil {
+					return fmt.Errorf("backfill execute: %w", err)
+				}
+				if !wait || backfillTerminalState(rec.State) {
+					if asJSON {
+						if err := writeVersionedJSON(cmd.OutOrStdout(), client.BackfillSchemaVersion, rec); err != nil {
+							return err
+						}
+					} else {
+						renderBackfillRecord(cmd.OutOrStdout(), rec)
+					}
+					return backfillExitError(rec)
+				}
+				rec, err = waitForBackfill(cmd, c, rec, timeout, asJSON)
+				if err != nil {
+					return fmt.Errorf("backfill execute: %w", err)
+				}
 				if asJSON {
-					return writeJSONCommand(cmd.OutOrStdout(), rec)
+					if err := writeVersionedJSON(cmd.OutOrStdout(), client.BackfillSchemaVersion, rec); err != nil {
+						return err
+					}
+				} else {
+					renderBackfillRecord(cmd.OutOrStdout(), rec)
 				}
-				renderBackfillRecord(cmd.OutOrStdout(), rec)
 				return backfillExitError(rec)
-			}
-			rec, err = waitForBackfill(cmd, c, rec, timeout, asJSON)
-			if err != nil {
-				return fmt.Errorf("backfill execute: %w", err)
-			}
-			if asJSON {
-				if err := writeJSONCommand(cmd.OutOrStdout(), rec); err != nil {
-					return err
-				}
-			} else {
-				renderBackfillRecord(cmd.OutOrStdout(), rec)
-			}
-			return backfillExitError(rec)
+			})
 		},
 	}
 	f.add(cmd)
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the final JSON backfill record")
 	cmd.Flags().BoolVar(&wait, "wait", true, "wait for the backfill to reach a terminal state")
 	cmd.Flags().DurationVar(&timeout, "timeout", 30*time.Minute, "maximum time to wait for the backfill to finish")
+	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
 
@@ -180,22 +190,25 @@ func newBackfillStatusCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "status <backfill-id>",
 		Short:         "show durable backfill progress and item states",
-		Args:          cobra.ExactArgs(1),
+		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rec, err := cliClient().GetBackfill(args[0])
-			if err != nil {
-				return fmt.Errorf("backfill status: %w", err)
-			}
-			if asJSON {
-				return writeJSONCommand(cmd.OutOrStdout(), rec)
-			}
-			renderBackfillRecord(cmd.OutOrStdout(), rec)
-			return nil
+			return runProduct(cmd, asJSON, func() error {
+				rec, err := cliClient().GetBackfill(args[0])
+				if err != nil {
+					return fmt.Errorf("backfill status: %w", err)
+				}
+				if asJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), client.BackfillSchemaVersion, rec)
+				}
+				renderBackfillRecord(cmd.OutOrStdout(), rec)
+				return nil
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON backfill record")
+	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
 
@@ -204,22 +217,25 @@ func newBackfillCancelCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "cancel <backfill-id>",
 		Short:         "gracefully cancel a backfill (stop new dispatch; report running jobs)",
-		Args:          cobra.ExactArgs(1),
+		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rec, err := cliClient().CancelBackfill(args[0])
-			if err != nil {
-				return fmt.Errorf("backfill cancel: %w", err)
-			}
-			if asJSON {
-				return writeJSONCommand(cmd.OutOrStdout(), rec)
-			}
-			renderBackfillRecord(cmd.OutOrStdout(), rec)
-			return nil
+			return runProduct(cmd, asJSON, func() error {
+				rec, err := cliClient().CancelBackfill(args[0])
+				if err != nil {
+					return fmt.Errorf("backfill cancel: %w", err)
+				}
+				if asJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), client.BackfillSchemaVersion, rec)
+				}
+				renderBackfillRecord(cmd.OutOrStdout(), rec)
+				return nil
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON backfill record")
+	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
 

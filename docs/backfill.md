@@ -112,7 +112,8 @@ their hop and estimated job count.
 
 ## JSON contract
 
-`--json` emits the stable schema-versioned document
+`--json` emits the stable schema-versioned document (errors use the shared
+JSON error envelope on stderr; see [json-contracts.md](json-contracts.md))
 `backfill.Plan` (`schemaVersion: 1`). Empty collections are always `[]`,
 not `null`; branches, revisions, pipelines, planned jobs, and skipped
 revisions are deterministically ordered.

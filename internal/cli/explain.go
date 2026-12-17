@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -19,79 +18,95 @@ func newExplainCmd() *cobra.Command {
 	}
 
 	pipeline := &cobra.Command{
-		Use:   "pipeline <name>",
-		Short: "explain a pipeline's state, inputs, placement, and queued work",
-		Args:  cobra.ExactArgs(1),
+		Use:           "pipeline <name>",
+		Short:         "explain a pipeline's state, inputs, placement, and queued work",
+		Args:          jsonArgs(&explainJSON, cobra.ExactArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
 		Run: func(c *cobra.Command, args []string) {
 			report, err := cliClient().ExplainPipeline(args[0])
 			if err != nil {
-				dieErr("explain pipeline", err, "")
+				abortProductErr(c, "explain pipeline", err, "", explainJSON)
+				return
 			}
 			if explainJSON {
-				emitExplainJSON(c.OutOrStdout(), report)
+				emitExplainJSON(c, report)
 				return
 			}
 			printExplainPipeline(c.OutOrStdout(), report)
 		},
 	}
 	pipeline.Flags().BoolVar(&explainJSON, "json", false, "emit JSON")
+	productFlagErrors(pipeline, &explainJSON)
 	cmd.AddCommand(pipeline)
 
 	job := &cobra.Command{
-		Use:   "job <id>",
-		Short: "explain one job's bindings, attempts, blockers, and bounded logs",
-		Args:  cobra.ExactArgs(1),
+		Use:           "job <id>",
+		Short:         "explain one job's bindings, attempts, blockers, and bounded logs",
+		Args:          jsonArgs(&explainJSON, cobra.ExactArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
 		Run: func(c *cobra.Command, args []string) {
 			report, err := cliClient().ExplainJob(args[0])
 			if err != nil {
-				dieErr("explain job", err, "")
+				abortProductErr(c, "explain job", err, "", explainJSON)
+				return
 			}
 			if explainJSON {
-				emitExplainJSON(c.OutOrStdout(), report)
+				emitExplainJSON(c, report)
 				return
 			}
 			printExplainJob(c.OutOrStdout(), report)
 		},
 	}
 	job.Flags().BoolVar(&explainJSON, "json", false, "emit JSON")
+	productFlagErrors(job, &explainJSON)
 	cmd.AddCommand(job)
 
 	commit := &cobra.Command{
-		Use:   "commit <id>",
-		Short: "explain one commit's branches, changes, deliveries, and downstream jobs",
-		Args:  cobra.ExactArgs(1),
+		Use:           "commit <id>",
+		Short:         "explain one commit's branches, changes, deliveries, and downstream jobs",
+		Args:          jsonArgs(&explainJSON, cobra.ExactArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
 		Run: func(c *cobra.Command, args []string) {
 			report, err := cliClient().ExplainCommit(args[0])
 			if err != nil {
-				dieErr("explain commit", err, "")
+				abortProductErr(c, "explain commit", err, "", explainJSON)
+				return
 			}
 			if explainJSON {
-				emitExplainJSON(c.OutOrStdout(), report)
+				emitExplainJSON(c, report)
 				return
 			}
 			printExplainCommit(c.OutOrStdout(), report)
 		},
 	}
 	commit.Flags().BoolVar(&explainJSON, "json", false, "emit JSON")
+	productFlagErrors(commit, &explainJSON)
 	cmd.AddCommand(commit)
 
 	worker := &cobra.Command{
-		Use:   "worker <name>",
-		Short: "explain a worker's heartbeat, capacity, running/queued work, and placement reasons",
-		Args:  cobra.ExactArgs(1),
+		Use:           "worker <name>",
+		Short:         "explain a worker's heartbeat, capacity, running/queued work, and placement reasons",
+		Args:          jsonArgs(&explainJSON, cobra.ExactArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
 		Run: func(c *cobra.Command, args []string) {
 			report, err := cliClient().ExplainWorker(args[0])
 			if err != nil {
-				dieErr("explain worker", err, "")
+				abortProductErr(c, "explain worker", err, "", explainJSON)
+				return
 			}
 			if explainJSON {
-				emitExplainJSON(c.OutOrStdout(), report)
+				emitExplainJSON(c, report)
 				return
 			}
 			printExplainWorker(c.OutOrStdout(), report)
 		},
 	}
 	worker.Flags().BoolVar(&explainJSON, "json", false, "emit JSON")
+	productFlagErrors(worker, &explainJSON)
 	cmd.AddCommand(worker)
 
 	return cmd
@@ -101,12 +116,10 @@ func newExplainCmd() *cobra.Command {
 // command executes per run, matching the CLI's shared-flag pattern.
 var explainJSON bool
 
-func emitExplainJSON(w io.Writer, v any) {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		die("json: "+err.Error(), 1)
+func emitExplainJSON(c *cobra.Command, v any) {
+	if err := writeVersionedJSON(c.OutOrStdout(), ExplainSchemaVersion, v); err != nil {
+		abortProduct(c, explainJSON, ErrorCodeOperation, 1, 0, "explain: encode JSON report: "+err.Error())
 	}
-	fmt.Fprintf(w, "%s\n", string(b))
 }
 
 // explainPrintln writes one line through fmt.Fprintf (the project's

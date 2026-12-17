@@ -137,8 +137,12 @@ pipelines:
 	if !errors.Is(err, project.ErrInvalid) {
 		t.Fatalf("invalid --json error = %v, want ErrInvalid", err)
 	}
-	if errOut != "" {
-		t.Fatalf("invalid --json wrote to stderr: %s", errOut)
+	var env jsonErrorEnvelope
+	if jerr := json.Unmarshal([]byte(errOut), &env); jerr != nil {
+		t.Fatalf("invalid --json stderr is not a JSON error envelope: %v\n%s", jerr, errOut)
+	}
+	if env.SchemaVersion != JSONErrorSchemaVersion || env.Error.Code != ErrorCodeValidation || env.Error.ExitCode != 1 {
+		t.Fatalf("invalid --json error envelope = %+v", env)
 	}
 	var rep project.Report
 	if err := json.Unmarshal([]byte(out), &rep); err != nil {

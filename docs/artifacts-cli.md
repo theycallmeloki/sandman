@@ -12,7 +12,7 @@ Two CLI verbs expose the manifest and retrieval:
 
 ```sh
 sandman artifacts <job-id> [--json] [--limit N] [--offset N | --page N]
-sandman fetch <job-id>:/path --output <path> [--overwrite]
+sandman fetch <job-id>:/path --output <path> [--overwrite] [--json]
 ```
 
 ## `sandman artifacts <job-id>`
@@ -99,6 +99,17 @@ failed `--overwrite` fetch, the previous target file remains intact.
   file is still refused.
 
 Parent directories of `--output` are created as needed.
+
+### JSON fetch metadata
+
+With `--json`, `fetch` writes the same verified file and emits one indented
+JSON document (`schemaVersion: 1`) on stdout instead of the human `wrote`
+line: `requestedRef`, `ref`, `path`, `output`, `size`, `digest`,
+`contentType`, `verified`, `jobId`, `pipeline`, `outputCommit`, and
+`manifestSchemaVersion`. Failures emit the shared JSON error envelope on
+stderr with a nonzero exit code and never leave a partial target file. See
+[json-contracts.md](json-contracts.md) for the envelope, exit codes, and
+redaction contract.
 
 ### Pipeline output shortcuts
 

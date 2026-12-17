@@ -6,7 +6,6 @@ package cli
 // Status reads only: no state is mutated.
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -27,14 +26,17 @@ func newProjectStatusCmd() *cobra.Command {
 			"the path to the project definition file; the project name is read\n" +
 			"from its name field. Status only issues read requests and never\n" +
 			"mutates control-plane state. See docs/project-definition.md.",
-		Args:          cobra.ExactArgs(1),
+		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runProjectStatus(cmd, args[0], asJSON)
+			return runProduct(cmd, asJSON, func() error {
+				return runProjectStatus(cmd, args[0], asJSON)
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON status report")
+	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
 
@@ -42,20 +44,16 @@ func newProjectStatusCmd() *cobra.Command {
 // definition file, writing JSON or human output. It is shared so the root
 // `status` command can dispatch to it when given a project argument.
 func runProjectStatus(cmd *cobra.Command, file string, asJSON bool) error {
-	p, err := loadProjectForPlan(cmd, file)
+	p, err := loadProjectForPlan(cmd, file, asJSON)
 	if err != nil {
 		return err
 	}
 	rep, err := project.StatusLive(cliClient(), p, file)
 	if err != nil {
-		return err
+		return fmt.Errorf("status: %w", err)
 	}
 	if asJSON {
-		b, err := json.MarshalIndent(rep, "", "  ")
-		if err != nil {
-			return fmt.Errorf("status: encode JSON report: %w", err)
-		}
-		if _, err := fmt.Fprintln(cmd.OutOrStdout(), string(b)); err != nil {
+		if err := writeVersionedJSON(cmd.OutOrStdout(), ProjectStatusSchemaVersion, rep); err != nil {
 			return fmt.Errorf("status: write JSON report: %w", err)
 		}
 		return nil

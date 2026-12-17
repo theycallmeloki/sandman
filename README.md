@@ -605,12 +605,12 @@ sandman validate sandman.yaml                  # validate a declarative project 
 sandman plan sandman.yaml                      # dry-run project create/update/secret/drift plan
 sandman apply sandman.yaml                     # apply a validated project in one transaction
 sandman job reproduce <id> --export manifest.json   # export a replay manifest (docs/reproduce-replay.md)
-sandman job replay <id> [--failed-only]        # replay recorded inputs, version, and image
+sandman job replay <id> [--failed-only] [--json] # replay recorded inputs, version, and image
 sandman artifacts <id> [--json]                # list job artifacts and availability
-sandman fetch <id>:/path --output <path>       # fetch a declared job artifact (pipeline shortcuts supported)
+sandman fetch <id>:/path --output <path> [--json] # fetch a declared job artifact (pipeline shortcuts supported)
 sandman storage [--json]                       # state accounting and reclaimable storage (docs/storage-retention.md)
 sandman retention plan [--json]                # dry-run retention policy preview
-sandman retention apply --yes                  # gated retention apply (review plan first)
+sandman retention apply --yes [--json]         # gated retention apply (review plan first)
 sandman gc --dry-run [--json]                  # read-only reclaim plan (docs/storage-retention.md)
 sandman job compare <job-a> <job-b> [--json]   # compare manifests and lineage (docs/job-compare.md)
 sandman status [project] [--json]              # fleet one-glance, or project drift/health status
@@ -625,7 +625,9 @@ sandman dag --pipeline build --format json     # subgraph around one pipeline
 
 End-to-end examples for manifests and export, replay and compare, artifact
 listing and secure fetch, declarative projects, watch, and selective backfill
-are in [docs/workflows.md](docs/workflows.md).
+are in [docs/workflows.md](docs/workflows.md). Shared JSON field conventions,
+schema versions, the error envelope, exit codes, streams, and secret
+redaction are documented in [docs/json-contracts.md](docs/json-contracts.md).
 
 Transfers over a megabyte show progress on stderr when stderr is a
 terminal (`--no-progress` disables); stdout stays clean for scripts.
@@ -1302,7 +1304,9 @@ Data-plane CLI verbs default to the local daemon
   `docs/job-compare.md` and `docs/backfill.md` document comparison and
   historical backfill; `docs/workflows.md` collects copy-pasteable
   end-to-end examples for manifests, replay, artifacts, projects, watch,
-  and backfill.
+  and backfill; `docs/json-contracts.md` defines the shared JSON output
+  conventions, schema versions, error envelopes, exit codes, and redaction
+  rules.
 - **Explain and recovery**: `sandman explain pipeline|job|commit|worker
   <ref> [--json]` and `GET /api/v1/explain/{pipeline,job,commit,worker}/...`
   expose bounded readiness, placement, provenance, delivery, and conflict

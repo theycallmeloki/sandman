@@ -12,10 +12,12 @@ sandman validate sandman.yaml --json
 
 `sandman validate` is completely offline: it never contacts a daemon. A
 valid file exits 0; any diagnostic exits 1 with deterministic, bounded
-output. `--json` emits a stable report regardless of validity:
+output. `--json` emits a stable report regardless of validity (and an error
+envelope on stderr when invalid; see [json-contracts.md](json-contracts.md)):
 
 ```json
 {
+  "schemaVersion": 1,
   "file": "sandman.yaml",
   "apiVersion": "sandman/v1",
   "project": "ml-demo",
@@ -273,7 +275,8 @@ unchanged; apply does not introduce a new mutation path:
 - rerunning apply against unchanged state is a no-op that opens no
   transaction and leaves versions/revisions stable.
 
-The `--json` apply result is a stable object with `project`, `noChanges`,
+The `--json` apply result is a stable object with `schemaVersion: 1`,
+`project`, `noChanges`,
 `createdRepos`, `createdPipelines`, `updatedPipelines`, `transactionId`
 (omitted for no-op or repository-only changes), and optional `file`.
 
@@ -330,7 +333,8 @@ Status reports:
   not retained as an apply-result record; the deployed pipeline versions in
   `pipelines` are the authoritative result of the last successful apply.
 
-The `--json` report is stable and always carries arrays for `repos`,
+The `--json` report is stable, carries `schemaVersion: 1`, and always
+carries arrays for `repos`,
 `pipelines`, `drift.newRepos`, `drift.changedPipelines`,
 `drift.missingSecrets`, `jobs.queuedJobs`, `jobs.recentFailures`,
 `transactions.open`, and `transactions.interrupted`. Human output is

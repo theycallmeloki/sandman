@@ -1,0 +1,151 @@
+# JSON output and scripting contracts
+
+Sandman's product commands expose stable, machine-readable JSON alongside
+their human output. This page is the shared contract for `explain`, `doctor`,
+`check`, `storage` and `retention`, `job reproduce` and `job replay`,
+`artifacts` and `fetch`, the declarative project commands (`validate`,
+`plan`, `apply`, `status`), and `backfill`.
+
+## Shared rules
+
+- **Same data for humans and JSON.** Human rendering and `--json` are two
+  views of one report value returned by the client or project package. A
+  field is not computed specially for JSON.
+- **One document per success.** Successful `--json` output is a single
+  indented JSON object on stdout followed by a newline. Nothing else is
+  written to stdout in JSON mode.
+- **Errors go to stderr.** Failures emit a single JSON error envelope on
+  stderr (see below) and exit nonzero. If a domain report was already written
+  to stdout (for example an invalid `validate` report, a failed replay
+  result, or a failed backfill record), it stays intact on stdout and the
+  envelope is written to stderr.
+- **Schema versions.** Every product JSON document carries a camelCase
+  `schemaVersion` integer. Version `1` is the current contract for each
+  command family. Existing versioned documents keep their existing fields
+  and constants. New commands add `schemaVersion` without renaming or
+  removing existing fields. If an older daemon response omits the field, the
+  CLI injects the current version for that document; a server-provided
+  nonzero version is preserved, including nested manifest versions.
+- **Stable field names and deterministic output.** Field names are fixed and
+  camelCase. Struct fields have stable ordering and Go's encoder sorts map
+  keys, so identical inputs produce byte-identical output. Arrays are
+  rendered in the order returned by the command's documented sort order.
+  Fields marked `omitempty` in the table notes are present only when they
+  carry a value; all other listed fields are always present.
+- **No secrets.** JSON documents, human output, and error envelopes never
+  include secret values. Reproducibility manifests and artifact metadata
+  record secret names only. The CLI redacts the configured auth password,
+  its Basic Auth token, and common `password=...`, `secret: ...`, `token=...`
+  assignment shapes from JSON output and error messages. Tests use a
+  sentinel credential value to prove it never appears in stdout or stderr.
+
+## Error envelope
+
+All product commands emit the same envelope on stderr for failures in JSON
+mode, including Cobra positional-argument and flag validation errors. In
+human mode, errors keep the existing human wording and are not replaced by
+JSON.
+
+```json
+{
+  "schemaVersion": 1,
+  "error": {
+    "code": "not_found",
+    "message": "storage: job \"j1\" not found (404)",
+    "exitCode": 1,
+    "status": 404
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `schemaVersion` | Error envelope schema version, currently `1` (`JSONErrorSchemaVersion`). |
+| `error.code` | Stable machine-detectable category (table below). |
+| `error.message` | Human-readable, redacted error text. |
+| `error.exitCode` | Process exit code the command returns for this failure. |
+| `error.status` | Optional HTTP status for daemon API failures; omitted for local/usage errors. |
+
+Stable error codes:
+
+| Code | Meaning | Exit code |
+|---|---|---|
+| `usage_error` | Invalid flags, missing/extra positional arguments, or invalid command options. | `2` |
+| `validation_failed` | Local project definition/plan validation failed, including `validate --json` reports with `valid:false`. | `1` |
+| `api_error` | Control plane returned a non-2xx response other than 401/403/404. | `1` |
+| `not_found` | Control plane returned 404 or a referenced object was not found. | `1` |
+| `unauthorized` | Control plane returned 401 or 403. | `1` |
+| `daemon_unreachable` | Control plane connection failed (refused, reset, timeout, DNS, EOF). | `1` |
+| `operation_failed` | A command-level failure such as a failed replay, failed backfill, failed retention apply, or artifact verification failure. | `1` |
+| `critical` | `doctor --fail-on-critical` found a critical health report. | `2` |
+
+Exit code summary: `0` success, `1` runtime/API/validation failure, `2`
+usage or argument validation failure (and `doctor --fail-on-critical` when
+the report is critical). Command output on stdout is still emitted before a
+`critical` envelope.
+
+## Per-command modes
+
+| Command | JSON flag | Document and `schemaVersion` |
+|---|---|---|
+| `explain pipeline\|job\|commit\|worker <ref>` | `--json` | `ExplainPipeline`, `ExplainJob`, `ExplainCommit`, `ExplainWorker` plus `schemaVersion: 1` (`ExplainSchemaVersion`). Fields are documented in [runbook-operations.md](runbook-operations.md). |
+| `doctor` | `--json` | `client.HealthReport` (`schemaVersion: 1`, `client.HealthSchemaVersion`). `--fail-on-critical` prints the report then emits the `critical` envelope on stderr and exits `2`. |
+| `check` | `--json` | The same `HealthReport` as `doctor --json`. |
+| `storage` | `--json` | `client.StorageReport` plus `schemaVersion: 1` (`StorageSchemaVersion`). Fields in [storage-retention.md](storage-retention.md). |
+| `retention plan` | `--json` | `client.RetentionPlan` plus `schemaVersion: 1` (`RetentionPlanSchemaVersion`). |
+| `retention apply` | `--yes --json` | `client.RetentionApplyResult` plus `schemaVersion: 1` (`RetentionApplySchemaVersion`). Missing `--yes` is a `usage_error` with exit `2`. A completed apply with errors prints the result on stdout then emits `operation_failed` on stderr and exits `1`. |
+| `job reproduce <job-id>` | deliberate exception, no `--json` | Its default stdout is already the `client.ReproduceManifest` JSON document (`schemaVersion: 1`, `client.ReproduceSchemaVersion`). With `--export <path>` stdout is the human confirmation `wrote <path> (schemaVersion 1)` and the file contains the same JSON document. Errors on stderr always use the JSON envelope because this command's stdout contract is JSON. See [reproduce-replay.md](reproduce-replay.md). |
+| `job replay <job-id>` | `--json` | `client.ReplayResult` plus `schemaVersion: 1` (`ReplayResultSchemaVersion`). A failed or unreplayable replay prints the result on stdout, emits `operation_failed` on stderr, and exits `1`. |
+| `artifacts <job-id>` | `--json` | `client.JobArtifactsPage`, which embeds the manifest fields (`schemaVersion: 1`, `client.ArtifactSchemaVersion`) plus `total`, `offset`, `limit`, `hasMore`, and optional `nextOffset`. See [artifacts-cli.md](artifacts-cli.md). |
+| `fetch <ref>:/path --output <path>` | `--json` | `FetchMetadata` (`schemaVersion: 1`, `FetchMetadataSchemaVersion`). Human mode keeps `wrote <path> (<size>)`. See below. |
+| `validate <file>` | `--json` | `project.Report` plus `schemaVersion: 1` (`ProjectReportSchemaVersion`). Always prints the report on stdout, even when `valid:false`; invalid reports also emit `validation_failed` on stderr and exit `1`. See [project-definition.md](project-definition.md). |
+| `plan <file>` | `--json` | `project.Plan` plus `schemaVersion: 1` (`ProjectPlanSchemaVersion`). An invalid local file emits only the `validation_failed` envelope on stderr before contacting the daemon. |
+| `apply <file>` | `--json` | `project.ApplyResult` plus `schemaVersion: 1` (`ProjectApplySchemaVersion`). |
+| `status <project>` | `--json` | `project.StatusReport` plus `schemaVersion: 1` (`ProjectStatusSchemaVersion`). An invalid local file emits the `validation_failed` envelope on stderr. |
+| `backfill plan [repo]` | `--json` | `backfill.Plan` (`schemaVersion: 1`, `backfill.SchemaVersion`). See [backfill.md](backfill.md). |
+| `backfill execute\|status\|cancel` | `--json` | `client.BackfillRecord` (`schemaVersion: 1`, `client.BackfillSchemaVersion`). A failed execute prints the record on stdout, emits `operation_failed` on stderr, and exits `1`. |
+
+Other existing JSON command families follow the same versioned convention:
+`job compare --json` emits `schemaVersion: 1` (`JobCompareSchemaVersion`) and
+is documented in [job-compare.md](job-compare.md); health and alert JSON is
+documented in [metrics.md](metrics.md) and [runbook-alerts.md](runbook-alerts.md).
+
+### `fetch --json` metadata
+
+`fetch --json` writes the same verified file as human mode and replaces the
+one-line confirmation on stdout with:
+
+| Field | Meaning |
+|---|---|
+| `schemaVersion` | Fetch metadata schema version, `1`. |
+| `requestedRef` | The reference exactly as supplied on the command line. |
+| `ref` | The resolved job id or output commit used for the artifact request. |
+| `path` | Normalized artifact-relative path. |
+| `output` | Local target path written atomically. |
+| `size` | Verified artifact size in bytes. |
+| `digest` | Verified SHA-256 hex digest. |
+| `contentType` | Artifact content type when the manifest records one (optional). |
+| `verified` | Always `true` on success; verification happens before publication. |
+| `jobId` | Manifest job id when present. |
+| `pipeline` | Manifest pipeline name when present (optional). |
+| `outputCommit` | Manifest output commit when present (optional). |
+| `manifestSchemaVersion` | The artifact manifest schema version read from the daemon. |
+
+`fetch` validation errors (bad reference, traversal path, missing `--output`)
+are `usage_error` with exit `2`; missing/unavailable artifacts, digest or
+size mismatches, and write failures are `operation_failed` or the classified
+API code with exit `1`, and no partial target file is left behind.
+
+### Optional fields and versioning notes
+
+- `client.ReplayResult` uses `omitempty` for `jobId`, `pipeline`, `state`,
+  `reason`, `outputCommit`, `outputBranch`, `attempt`, and
+  `unreplayableReasons`; those fields are absent when empty and are never
+  removed or renamed.
+- `client.StorageReport`, `RetentionPlan`, `RetentionApplyResult`,
+  `project.Plan`, `project.StatusReport`, and artifact manifests retain their
+  existing optional fields. Adding fields at the current `schemaVersion` is
+  allowed only when additive; removing, renaming, or changing a field's type
+  requires incrementing that document's schema version.
+- Non-JSON human output is not a scripting interface. Script consumers
+  should pass `--json` and read the documented fields.

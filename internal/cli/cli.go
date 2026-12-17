@@ -131,11 +131,9 @@ var jsonOut bool
 
 // emitJSON prints v as indented JSON — the --json mode of the list verbs.
 func emitJSON(v any) {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
+	if err := writeJSONValue(os.Stdout, v); err != nil {
 		die("json: "+err.Error(), 1)
 	}
-	fmt.Println(string(b))
 }
 
 // listingGlob turns a file-list [:path] argument into the server's
@@ -888,20 +886,27 @@ var (
 func newCheckCmd() *cobra.Command {
 	var jsonMode bool
 	cmd := &cobra.Command{
-		Use:   "check",
-		Short: "consistency check (fsck analog) and recovery health indicators",
-		Run: func(_ *cobra.Command, _ []string) {
-			c := cliClient()
-			if err := c.Check(); err != nil {
-				dieErr("check", err, "")
+		Use:           "check",
+		Short:         "consistency check (fsck analog) and recovery health indicators",
+		Args:          jsonArgs(&jsonMode, cobra.NoArgs),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		Run: func(c *cobra.Command, _ []string) {
+			cl := cliClient()
+			if err := cl.Check(); err != nil {
+				abortProductErr(c, "check", err, "", jsonMode)
+				return
 			}
-			rep, err := c.Health()
+			rep, err := cl.Health()
 			if err != nil {
-				dieErr("check", err, "")
+				abortProductErr(c, "check", err, "", jsonMode)
 				return
 			}
 			if jsonMode {
-				emitJSON(rep)
+				if err := writeVersionedJSON(c.OutOrStdout(), client.HealthSchemaVersion, rep); err != nil {
+					abortProduct(c, jsonMode, ErrorCodeOperation, 1, 0, "check: encode JSON report: "+err.Error())
+					return
+				}
 				return
 			}
 			fmt.Println("ok")
@@ -909,6 +914,7 @@ func newCheckCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&jsonMode, "json", false, "emit the health indicators as stable JSON")
+	productFlagErrors(cmd, &jsonMode)
 	return cmd
 }
 
@@ -1084,12 +1090,14 @@ func statusCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "status [project]",
 		Short:         "one-glance view: daemon, hosts, pipelines, jobs; or project status",
-		Args:          cobra.MaximumNArgs(1),
+		Args:          jsonArgs(&statusJSON, cobra.MaximumNArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 {
-				return runProjectStatus(cmd, args[0], statusJSON)
+				return runProduct(cmd, statusJSON, func() error {
+					return runProjectStatus(cmd, args[0], statusJSON)
+				})
 			}
 			c := cliClient()
 			ver, err := c.Version()
@@ -1126,6 +1134,7 @@ func statusCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&statusJSON, "json", false, "emit the stable JSON project status report")
+	productFlagErrors(cmd, &statusJSON)
 	return cmd
 }
 

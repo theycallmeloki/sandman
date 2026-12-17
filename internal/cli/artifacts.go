@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
@@ -34,33 +33,44 @@ Listing is bounded by default (--limit 100). Use --offset or --page to
 walk later pages, or --limit 0 to list every artifact. --json emits the
 manifest fields plus pagination metadata (total, offset, limit, hasMore,
 nextOffset).`,
-		Args: cobra.ExactArgs(1),
+		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
 		Run: func(c *cobra.Command, args []string) {
 			if limit < 0 {
-				die("artifacts: --limit must not be negative", 2)
+				abortProduct(c, asJSON, ErrorCodeUsage, 2, 0, "artifacts: --limit must not be negative")
+				return
 			}
 			if offset < 0 {
-				die("artifacts: --offset must not be negative", 2)
+				abortProduct(c, asJSON, ErrorCodeUsage, 2, 0, "artifacts: --offset must not be negative")
+				return
 			}
 			if c.Flags().Changed("page") {
 				if c.Flags().Changed("offset") {
-					die("artifacts: --page and --offset are mutually exclusive", 2)
+					abortProduct(c, asJSON, ErrorCodeUsage, 2, 0, "artifacts: --page and --offset are mutually exclusive")
+					return
 				}
 				if page < 0 {
-					die("artifacts: --page must not be negative", 2)
+					abortProduct(c, asJSON, ErrorCodeUsage, 2, 0, "artifacts: --page must not be negative")
+					return
 				}
 				if page > 0 && limit == 0 {
-					die("artifacts: --page requires a positive --limit", 2)
+					abortProduct(c, asJSON, ErrorCodeUsage, 2, 0, "artifacts: --page requires a positive --limit")
+					return
 				}
 				offset = page * limit
 			}
 			listing, err := cliClient().ListJobArtifactsPage(args[0], limit, offset)
 			if err != nil {
-				dieErr("artifacts", err, "")
+				abortProductErr(c, "artifacts", err, "", asJSON)
+				return
 			}
 			out := c.OutOrStdout()
 			if asJSON {
-				emitArtifactsJSON(out, listing)
+				if err := writeVersionedJSON(out, client.ArtifactSchemaVersion, listing); err != nil {
+					abortProduct(c, asJSON, ErrorCodeOperation, 1, 0, "artifacts: encode JSON report: "+err.Error())
+					return
+				}
 				return
 			}
 			printArtifactListing(out, listing)
@@ -70,15 +80,8 @@ nextOffset).`,
 	cmd.Flags().IntVar(&limit, "limit", 100, "maximum artifacts to list (0 = all)")
 	cmd.Flags().IntVar(&offset, "offset", 0, "number of artifacts to skip")
 	cmd.Flags().IntVar(&page, "page", 0, "zero-based page index (with --limit)")
+	productFlagErrors(cmd, &asJSON)
 	return cmd
-}
-
-func emitArtifactsJSON(w io.Writer, listing client.JobArtifactsPage) {
-	b, err := json.MarshalIndent(listing, "", "  ")
-	if err != nil {
-		die("json: "+err.Error(), 1)
-	}
-	fmt.Fprintf(w, "%s\n", b)
 }
 
 func artifactAvailabilityLabel(a client.JobArtifact) string {

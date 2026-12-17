@@ -5,7 +5,6 @@ package cli
 // are recorded and rolled back when the transaction cannot finish.
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -25,39 +24,38 @@ func newApplyCmd() *cobra.Command {
 			"block apply, concurrent drift is refused, and a failed transition\n" +
 			"leaves no partial deployment. Rerunning against unchanged state is a\n" +
 			"no-op. See docs/project-definition.md.",
-		Args:          cobra.ExactArgs(1),
+		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			file := args[0]
-			p, err := loadProjectForPlan(cmd, file)
-			if err != nil {
-				return err
-			}
-			c := cliClient()
-			pl, err := project.PlanLive(c, p, file)
-			if err != nil {
-				return fmt.Errorf("apply: %w", err)
-			}
-			res, err := project.ApplyPlan(c, p, pl)
-			if err != nil {
-				return fmt.Errorf("apply: %w", err)
-			}
-			if asJSON {
-				b, err := json.MarshalIndent(res, "", "  ")
+			return runProduct(cmd, asJSON, func() error {
+				file := args[0]
+				p, err := loadProjectForPlan(cmd, file, asJSON)
 				if err != nil {
-					return fmt.Errorf("apply: encode JSON result: %w", err)
+					return err
 				}
-				if _, err := fmt.Fprintln(cmd.OutOrStdout(), string(b)); err != nil {
-					return fmt.Errorf("apply: write JSON result: %w", err)
+				c := cliClient()
+				pl, err := project.PlanLive(c, p, file)
+				if err != nil {
+					return fmt.Errorf("apply: %w", err)
 				}
+				res, err := project.ApplyPlan(c, p, pl)
+				if err != nil {
+					return fmt.Errorf("apply: %w", err)
+				}
+				if asJSON {
+					if err := writeVersionedJSON(cmd.OutOrStdout(), ProjectApplySchemaVersion, res); err != nil {
+						return fmt.Errorf("apply: write JSON result: %w", err)
+					}
+					return nil
+				}
+				renderApplyResult(cmd.OutOrStdout(), res)
 				return nil
-			}
-			renderApplyResult(cmd.OutOrStdout(), res)
-			return nil
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON apply result")
+	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
 

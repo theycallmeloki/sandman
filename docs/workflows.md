@@ -5,7 +5,9 @@ artifacts, declarative projects, local directory ingestion, and historical
 backfill. Examples assume a daemon on the default address
 (`127.0.0.1:4242`); pass `--addr host:port` or set `SANDMAN_ADDR` to target
 another control plane. Commands that accept `--json` emit stable,
-machine-readable output with the same data as the human view.
+machine-readable output with the same data as the human view. Shared field,
+schema version, error envelope, exit code, and redaction conventions are in
+[json-contracts.md](json-contracts.md).
 
 Project verbs are top-level commands (`sandman validate`, `sandman plan`,
 `sandman apply`, and `sandman status <project>`). Replay and comparison live

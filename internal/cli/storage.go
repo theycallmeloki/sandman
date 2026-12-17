@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 
@@ -14,32 +13,30 @@ func newStorageCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "storage",
 		Short:         "account for repositories, dedup savings, scratch, logs, metadata, and capacity",
-		Args:          cobra.NoArgs,
+		Args:          jsonArgs(&asJSON, cobra.NoArgs),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			rep, err := cliClient().Storage()
-			if err != nil {
-				return fmt.Errorf("storage: %w", err)
-			}
-			if asJSON {
-				return writeJSONCommand(cmd.OutOrStdout(), rep)
-			}
-			renderStorageReport(cmd.OutOrStdout(), rep)
-			return nil
+			return runProduct(cmd, asJSON, func() error {
+				rep, err := cliClient().Storage()
+				if err != nil {
+					return fmt.Errorf("storage: %w", err)
+				}
+				if asJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), StorageSchemaVersion, rep)
+				}
+				renderStorageReport(cmd.OutOrStdout(), rep)
+				return nil
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON storage report")
+	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
 
 func writeJSONCommand(w io.Writer, v any) error {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintln(w, string(b))
-	return err
+	return writeJSONValue(w, v)
 }
 
 func renderStorageReport(w io.Writer, r client.StorageReport) {
@@ -79,22 +76,25 @@ func newRetentionPlanCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "plan",
 		Short:         "preview terminal job scratch, log, delivery, and blob retention",
-		Args:          cobra.NoArgs,
+		Args:          jsonArgs(&asJSON, cobra.NoArgs),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			plan, err := cliClient().RetentionPlan()
-			if err != nil {
-				return fmt.Errorf("retention plan: %w", err)
-			}
-			if asJSON {
-				return writeJSONCommand(cmd.OutOrStdout(), plan)
-			}
-			renderRetentionPlan(cmd.OutOrStdout(), plan)
-			return nil
+			return runProduct(cmd, asJSON, func() error {
+				plan, err := cliClient().RetentionPlan()
+				if err != nil {
+					return fmt.Errorf("retention plan: %w", err)
+				}
+				if asJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), RetentionPlanSchemaVersion, plan)
+				}
+				renderRetentionPlan(cmd.OutOrStdout(), plan)
+				return nil
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON retention plan")
+	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
 
@@ -122,32 +122,36 @@ func newRetentionApplyCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "apply",
 		Short:         "apply configured retention (requires --yes)",
-		Args:          cobra.NoArgs,
+		Args:          jsonArgs(&asJSON, cobra.NoArgs),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if !yes {
-				return fmt.Errorf("retention apply: pass --yes after reviewing `sandman retention plan`")
-			}
-			res, err := cliClient().ApplyRetention(true)
-			if err != nil {
-				return fmt.Errorf("retention apply: %w", err)
-			}
-			if asJSON {
-				if err := writeJSONCommand(cmd.OutOrStdout(), res); err != nil {
-					return err
+			return runProduct(cmd, asJSON, func() error {
+				if !yes {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0,
+						fmt.Errorf("retention apply: pass --yes after reviewing `sandman retention plan`"), false)
 				}
-			} else {
-				renderRetentionApplyResult(cmd.OutOrStdout(), res)
-			}
-			if !res.Applied || len(res.Errors) > 0 {
-				return fmt.Errorf("retention apply completed with %d error(s)", len(res.Errors))
-			}
-			return nil
+				res, err := cliClient().ApplyRetention(true)
+				if err != nil {
+					return fmt.Errorf("retention apply: %w", err)
+				}
+				if asJSON {
+					if err := writeVersionedJSON(cmd.OutOrStdout(), RetentionApplySchemaVersion, res); err != nil {
+						return err
+					}
+				} else {
+					renderRetentionApplyResult(cmd.OutOrStdout(), res)
+				}
+				if !res.Applied || len(res.Errors) > 0 {
+					return fmt.Errorf("retention apply completed with %d error(s)", len(res.Errors))
+				}
+				return nil
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON apply result")
 	cmd.Flags().BoolVar(&yes, "yes", false, "confirm destructive retention apply")
+	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
 

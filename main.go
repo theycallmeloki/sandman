@@ -66,9 +66,10 @@ func defaultAddr() string {
 // passthrough) and the cobra data-plane subtree.
 func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
-		Use:          "sandman",
-		Short:        "sandman — a naive peer-to-peer docker fabric",
-		SilenceUsage: true,
+		Use:           "sandman",
+		Short:         "sandman — a naive peer-to-peer docker fabric",
+		SilenceUsage:  true,
+		SilenceErrors: true,
 	}
 	// --addr also works after the verb (`sandman repo list --addr X`);
 	// the leading-position -addr is consumed by the std flag package
@@ -153,9 +154,12 @@ func main() {
 		os.Exit(2)
 	}
 	root := newRootCmd()
+	cli.SetRawArgs(args)
 	root.SetArgs(args)
 	if err := root.Execute(); err != nil {
-		os.Exit(1)
+		err = cli.NormalizeExecuteError(args, err)
+		cli.ReportExecuteError(args, err)
+		os.Exit(cli.ExitCode(err))
 	}
 }
 
