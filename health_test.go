@@ -19,13 +19,29 @@ import (
 func newHealthTestDaemon(t *testing.T) *daemon {
 	t.Helper()
 	state := t.TempDir()
-	return &daemon{
+	d := &daemon{
 		state:   state,
 		name:    "health-test",
 		store:   store.New(state),
 		hosts:   newHostRegistry(30 * time.Second),
 		running: map[string]*runningJob{},
 	}
+	// Keep health fixtures independent of the host filesystem's free space:
+	// CI runners may legitimately have a state filesystem above the warning
+	// threshold.
+	d.runtime().storageHealthFn = func() client.StorageHealth {
+		return client.StorageHealth{
+			Known:            true,
+			TotalBytes:       1000,
+			FreeBytes:        500,
+			UsedPercent:      50,
+			InodesKnown:      true,
+			TotalInodes:      1000,
+			FreeInodes:       500,
+			UsedInodePercent: 50,
+		}
+	}
+	return d
 }
 
 func TestHealthHealthyEmptyState(t *testing.T) {

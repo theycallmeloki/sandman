@@ -172,6 +172,11 @@ type runtimeState struct {
 	// serviceProxyClient is the bounded outbound client for the service
 	// proxy (a test seam).
 	serviceProxyClient *http.Client
+
+	// storageHealthFn overrides filesystem capacity reporting for tests.
+	// Nil in production, where storageHealth uses syscall.Statfs on the
+	// state directory.
+	storageHealthFn func() client.StorageHealth
 }
 
 // runtime returns this daemon's mutable runtime state, initializing it on

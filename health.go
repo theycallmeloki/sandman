@@ -640,6 +640,9 @@ func (d *daemon) collectPipelineHealth(rep *client.HealthReport) error {
 }
 
 func (d *daemon) storageHealth() client.StorageHealth {
+	if fn := d.runtime().storageHealthFn; fn != nil {
+		return fn()
+	}
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(d.state, &st); err != nil {
 		return client.StorageHealth{Known: false}

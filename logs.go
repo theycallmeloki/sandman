@@ -282,7 +282,17 @@ func (d *daemon) resolveLogFilter(r *http.Request) (*logFilter, error) {
 // tick so jobs that appear mid-stream are picked up.
 func (d *daemon) logJobIDs(f *logFilter) ([]string, error) {
 	if f.jobID != "" {
-		return []string{f.jobID}, nil
+		if f.datumPath == "" && f.datum == "" {
+			return []string{f.jobID}, nil
+		}
+		rec, err := d.loadJobRec(f.jobID)
+		if err != nil {
+			return nil, err
+		}
+		if datumMatch(rec.Datums, f.datumPath, f.datum) {
+			return []string{f.jobID}, nil
+		}
+		return nil, nil
 	}
 	cfg := d.logConfig()
 	jobs, err := d.jobIndexJobsByPipeline(f.pipeline, cfg.QueryMaxJobs)

@@ -304,6 +304,12 @@ func (f *fakeRemote) openCommitCount() int {
 
 func writeSource(t *testing.T, root, rel, content string) string {
 	t.Helper()
+	// Engine.New resolves symlinks in the source root (notably /var ->
+	// /private/var on macOS). Return the same canonical path so hook-path
+	// comparisons in tests are platform-independent.
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
 	full := filepath.Join(root, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		t.Fatal(err)
