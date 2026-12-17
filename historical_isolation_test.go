@@ -136,6 +136,10 @@ func TestHistoricalExecutionIsolatesEgressDownstreamStatsHealthAndDedup(t *testi
 	if replayed.State != stateSuccess {
 		t.Fatalf("replay job = %s (%s)", replayed.State, replayed.Reason)
 	}
+	// Terminal job success is recorded before the publication helper settles
+	// its suppressed delivery record; drain that asynchronous transition
+	// before snapshotting health/delivery state.
+	waitTerminalDeliveries(t, d)
 	if got, err := st.GetFile(replayed.OutputCommit, "out.txt"); err != nil || string(got) != "two" {
 		t.Fatalf("replay isolated output = %q, %v", got, err)
 	}
@@ -215,6 +219,7 @@ func TestHistoricalExecutionIsolatesEgressDownstreamStatsHealthAndDedup(t *testi
 	if final.State != client.BackfillStateSucceeded || len(final.Items) != 1 {
 		t.Fatalf("backfill final = %+v", final)
 	}
+	waitTerminalDeliveries(t, d)
 	if final.SideEffects == nil || !final.SideEffects.Historical {
 		t.Fatalf("final backfill policy = %+v", final.SideEffects)
 	}
@@ -245,6 +250,7 @@ func TestHistoricalExecutionIsolatesEgressDownstreamStatsHealthAndDedup(t *testi
 	// Wait briefly to catch any asynchronous downstream spawn that could
 	// follow a notification (none is expected).
 	time.Sleep(100 * time.Millisecond)
+	waitTerminalDeliveries(t, d)
 	assertIsolated("post-backfill")
 }
 
