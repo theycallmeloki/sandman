@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1865,7 +1866,7 @@ func newLogsCmd() *cobra.Command {
 		Args:  cobra.MaximumNArgs(1),
 		Run: func(_ *cobra.Command, args []string) {
 			if len(args) == 1 {
-				if store.IsCommitID(args[0]) {
+				if logArgIsJob(cliClient(), args[0]) {
 					logJob = args[0]
 				} else {
 					logPipeline = args[0]
@@ -1914,6 +1915,24 @@ var (
 	logSince    time.Duration
 	logFollow   bool
 )
+
+// logArgIsJob reports whether a positional logs argument refers to a job.
+// Commit ids are explicit job references; generated job ids have the
+// <node>-<12 hex> shape, so resolve that shape against the job API before
+// falling back to a pipeline name.
+func logArgIsJob(c *client.Client, arg string) bool {
+	if store.IsCommitID(arg) {
+		return true
+	}
+	if len(arg) > 13 && arg[len(arg)-13] == '-' {
+		if _, err := hex.DecodeString(arg[len(arg)-12:]); err == nil {
+			if _, err := c.InspectJob(arg); err == nil {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 func newTransactionCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "transaction", Short: "manage transactions"}

@@ -243,14 +243,16 @@ func (d *daemon) datasetTrace(repo, ref, rawPath string, logsLimit, versionsLimi
 		}
 		out.Logs = d.traceLogs(prec, logsLimit, addGap)
 	} else {
-		if len(resolved.Rec.Provenance) > 0 {
+		if cp, corrupt := lookup.corruptProducer(resolved.Rec.ID); corrupt {
+			addGap("unreadable_producer_job", cp.ID, fmt.Sprintf("producing job record %s for commit %s is unreadable", cp.ID, resolved.Rec.ID))
+		} else if len(resolved.Rec.Provenance) > 0 {
 			addGap("missing_producer_job", resolved.Rec.ID, fmt.Sprintf("derived commit %s has provenance but no producing job record was found", resolved.Rec.ID))
 		}
 	}
 
 	earlier, versionsTruncated, hardTruncated := d.traceEarlierVersions(resolved, path, artifactHash, artifactPresent, versionsLimit, addGap)
 	out.EarlierVersions = earlier
-	out.EarlierVersionsTruncated = versionsTruncated || hardTruncated
+	out.EarlierVersionsTruncated = versionsTruncated
 	out.Truncated = hardTruncated || out.EarlierVersionsTruncated || out.DatumCandidatesTruncated || out.Logs.Truncated
 	if out.Logs.Lines == nil {
 		out.Logs.Lines = []string{}
@@ -468,6 +470,7 @@ func (d *daemon) traceLogs(rec *jobRec, logsLimit int, addGap func(code, subject
 	res, err := d.collectLogsBounded(f)
 	if err != nil {
 		out.State = "unavailable"
+		out.Available = false
 		addGap("logs_unavailable", rec.ID, fmt.Sprintf("logs for job %s could not be read: %v", rec.ID, err))
 		return out
 	}

@@ -1,0 +1,25 @@
+trace: out@master [branch c222222222222222 branch=master] path=result.txt
+complete: true truncated: false origin: pipeline ambiguous: true
+artifact: path=result.txt size=7 hash=h-out present=true
+datum: d1 outcome=success inputHash=agg outputCommit=c222222222222222 tries=0
+  datum input in.txt size=3 hash=h-in
+  datum output result.txt size=3 hash=h-one
+datum candidates: 2
+  - d1 outcome=success selected=true outputCommit=c222222222222222 size=3 hash=h-one
+  - d2 outcome=success selected=false outputCommit=c222222222222222 size=3 hash=h-two
+job: id=job-1 pipeline=pipe version=2 versionRef=pipeline:pipe@2 specCommit=spec-1 state=success outputCommit=c222222222222222
+  worker: identity=worker-1 kind=worker labels=cpu, gpu image=alpine imageDigest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  inputCommits: c111111111111111
+  manifest: id=manifest-1 schemaVersion=1 transformHash=transform-hash datumResults=1
+pipeline: name=pipe version=2 versionRef=pipeline:pipe@2 specCommit=spec-1 outputBranch=master placement=local archived=false
+  transform: image=alpine hash=transform-hash cmd=sh, -c, cat env=API_TOKEN secrets=credentials
+worker: identity=worker-1 kind=worker labels=cpu, gpu image=alpine imageDigest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+inputs: 1
+  - key=raw name=raw repo=raw@master path=[] commit=c111111111111111 present=true files=1
+    file in.txt size=3 hash=h-in
+logs: job=job-1 state=available available=true files=1 bytes=60 lines=3 limit=25 truncated=false reason=
+  | line-one
+  | line-two
+  | line-three
+earlier versions: 1
+  - commit=c333333333333333 repo=out branch=master size=3 hash=h-old created=2026-12-16T00:00:00Z

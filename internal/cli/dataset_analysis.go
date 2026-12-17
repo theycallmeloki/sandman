@@ -123,6 +123,12 @@ total, limit, offset, hasMore, and nextOffset.`,
 }
 
 func printDatasetDiff(w io.Writer, r client.DatasetDiff) {
+	var b strings.Builder
+	renderDatasetDiff(&b, r)
+	_, _ = io.WriteString(w, redactText(b.String()))
+}
+
+func renderDatasetDiff(w io.Writer, r client.DatasetDiff) {
 	fmt.Fprintf(w, "from: %s\n", cliRevisionLabel(r.From))
 	fmt.Fprintf(w, "to: %s\n", cliRevisionLabel(r.To))
 	fmt.Fprintf(w, "rename detection: %s\n", r.RenameDetection)
@@ -205,6 +211,12 @@ exists and the traversal was not truncated. File lists are bounded by
 }
 
 func printDatasetLineage(w io.Writer, r client.DatasetLineage) {
+	var b strings.Builder
+	renderDatasetLineage(&b, r)
+	_, _ = io.WriteString(w, redactText(b.String()))
+}
+
+func renderDatasetLineage(w io.Writer, r client.DatasetLineage) {
 	fmt.Fprintf(w, "lineage: %s\n", cliRevisionLabel(r.Revision))
 	fmt.Fprintf(w, "complete: %t truncated: %t nodes: %d gaps: %d\n", r.Complete, r.Truncated, len(r.Nodes), len(r.Gaps))
 	for _, n := range r.Nodes {
@@ -304,6 +316,12 @@ bounded by --jobs-limit.`,
 }
 
 func printDatasetImpact(w io.Writer, r client.DatasetImpact) {
+	var b strings.Builder
+	renderDatasetImpact(&b, r)
+	_, _ = io.WriteString(w, redactText(b.String()))
+}
+
+func renderDatasetImpact(w io.Writer, r client.DatasetImpact) {
 	fmt.Fprintf(w, "impact: %s\n", cliRevisionLabel(r.Revision))
 	fmt.Fprintf(w, "affected pipelines: %d (direct %d, downstream %d, stopped %d, blocked %d) affected jobs: %d\n",
 		r.Summary.Total, r.Summary.Direct, r.Summary.Downstream, r.Summary.Stopped, r.Summary.Blocked, r.Summary.AffectedJobs)

@@ -15,15 +15,21 @@ import unittest
 import uuid
 
 from sandman import (
+    ArtifactDeclaration,
     AuthenticationError,
     BadRequestError,
     BasicAuth,
     CommitStateError,
     ConflictError,
+    Input,
     InvalidArgumentError,
+    JobQuery,
+    LogQuery,
     NotFoundError,
     OperationTimeoutError,
+    PipelineSpec,
     Sandman,
+    Transform,
 )
 
 
@@ -431,6 +437,130 @@ class RealDaemonIntegrationTests(unittest.TestCase):
                     break
                 got.update(piece)
         self.assertEqual(got.hexdigest(), expected_digest)
+
+
+    def test_pipeline_run_logs_and_artifacts_against_real_daemon(self) -> None:
+        repo, repo_name = self._new_repo()
+        pipeline_name = f"pipe-{uuid.uuid4().hex[:10]}"
+
+        def cleanup_pipeline() -> None:
+            try:
+                self.client.pipelines.stop(pipeline_name)
+            except Exception:
+                pass
+            try:
+                self.client.pipelines.delete(pipeline_name, force=True)
+            except Exception:
+                pass
+
+        self.addCleanup(cleanup_pipeline)
+
+        spec = PipelineSpec(
+            name=pipeline_name,
+            description="integration pipeline",
+            input=Input(name="training_files", repo=repo_name, glob="/*.csv"),
+            transform=Transform(
+                image="python:3.12-slim",
+                cmd=[
+                    "sh",
+                    "-c",
+                    "echo hello-log-line; echo report-data > report.txt",
+                ],
+            ),
+            output_branch="master",
+        )
+        # Create the pipeline over an empty repo so no job starts yet.
+        self.client.pipelines.create(spec)
+        self.assertIn(
+            pipeline_name,
+            [info.name for info in self.client.pipelines.list()],
+        )
+        inspected = self.client.pipelines.inspect(pipeline_name)
+        self.assertEqual(inspected.name, pipeline_name)
+        self.assertIsNotNone(inspected.transform)
+        self.assertEqual(inspected.input.repo, repo_name)
+
+        # Invalid/duplicate spec is a typed API error, not a transport error.
+        with self.assertRaises(BadRequestError) as dup_ctx:
+            self.client.pipelines.create(spec)
+        self.assertEqual(dup_ctx.exception.status, 400)
+        self.assertEqual(dup_ctx.exception.code, "api_error")
+
+        # Stop/start are lifecycle operations over the HTTP API.
+        self.client.pipelines.stop(pipeline_name)
+        self.assertTrue(self.client.pipelines.inspect(pipeline_name).stopped)
+        self.client.pipelines.start(pipeline_name)
+        self.assertFalse(self.client.pipelines.inspect(pipeline_name).stopped)
+
+        # Committing input triggers the pipeline's normal job.
+        with repo.commit(description="pipeline input") as tx:
+            tx.put_text("input.csv", "a,b\n1,2\n")
+        input_commit = tx.id
+
+        # The trigger watcher is asynchronous: await the spawned job.
+        deadline = time.monotonic() + 10.0
+        triggered = []
+        while time.monotonic() < deadline:
+            triggered = list(
+                self.client.jobs.iter(
+                    JobQuery(pipeline=pipeline_name), page_size=10
+                )
+            )
+            if triggered:
+                break
+            time.sleep(0.05)
+        self.assertTrue(triggered, "pipeline commit did not trigger a job")
+        job = triggered[0]
+        terminal = self.client.jobs.wait(job.id, timeout=30.0)
+        self.assertEqual(terminal.id, job.id)
+        self.assertEqual(terminal.state, "success", terminal.reason)
+
+        logs = self.client.jobs.logs(LogQuery(job_id=job.id, limit=100))
+        self.assertIn("hello-log-line", logs.lines)
+
+        # Artifact declaration on the terminal job captures out/report.txt.
+        self.client.jobs.declare_artifacts(
+            job.id, ArtifactDeclaration(paths=["report.txt"], source="out")
+        )
+        manifest = self.client.jobs.artifacts(job.id)
+        self.assertEqual(manifest.schema_version, 1)
+        by_path = {artifact.path: artifact for artifact in manifest.artifacts}
+        self.assertIn("report.txt", by_path)
+        artifact = by_path["report.txt"]
+        self.assertEqual(artifact.availability, "available")
+        self.assertEqual(artifact.size, len(b"report-data\n"))
+
+        dest = Path(self.tmp.name) / "report.txt"
+        fetch = self.client.jobs.download_artifact(job.id, "report.txt", dest)
+        self.assertEqual(dest.read_bytes(), b"report-data\n")
+        self.assertEqual(fetch.digest, artifact.digest)
+        self.assertTrue(fetch.verified)
+
+        with self.assertRaises(NotFoundError):
+            self.client.jobs.artifact_bytes(job.id, "missing.txt")
+
+        # Job query pagination includes the triggered job.
+        page = self.client.jobs.list(JobQuery(pipeline=pipeline_name, limit=1))
+        self.assertGreaterEqual(page.total, 1)
+
+        # A manual run is a new job distinct from the triggered job.
+        manual_job = self.client.pipelines.run(
+            pipeline_name, provenance=[input_commit]
+        )
+        self.assertEqual(manual_job.pipeline, pipeline_name)
+        manual_terminal = self.client.jobs.wait(manual_job.id, timeout=30.0)
+        self.assertEqual(manual_terminal.id, manual_job.id)
+        self.assertIn(manual_terminal.state, {"success", "failure"})
+
+        # Cancelling a terminal job is either idempotent or a typed error.
+        try:
+            self.client.jobs.cancel(job.id)
+        except (BadRequestError, ConflictError):
+            pass
+
+        self.client.pipelines.delete(pipeline_name, force=True)
+        with self.assertRaises(NotFoundError):
+            self.client.pipelines.inspect(pipeline_name)
 
     def test_flush_wait_and_validation_against_real_daemon(self) -> None:
         repo, _ = self._new_repo()

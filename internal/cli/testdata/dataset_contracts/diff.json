@@ -1,0 +1,51 @@
+{
+  "changes": [
+    {
+      "path": "a.txt",
+      "status": "modified",
+      "oldHash": "h-mod-old",
+      "oldSize": 3,
+      "newHash": "h-mod-new",
+      "newSize": 9
+    },
+    {
+      "path": "b.txt",
+      "status": "deleted",
+      "oldHash": "h-deleted",
+      "oldSize": 3
+    }
+  ],
+  "from": {
+    "repo": "data",
+    "ref": "v1",
+    "kind": "tag",
+    "commit": "c111111111111111",
+    "branch": "master",
+    "tag": "data@v1"
+  },
+  "hasMore": true,
+  "limit": 2,
+  "nextOffset": 2,
+  "offset": 0,
+  "renameDetection": "none",
+  "schemaVersion": 1,
+  "summary": {
+    "added": 1,
+    "modified": 1,
+    "deleted": 1,
+    "unchanged": 2,
+    "totalChanges": 3,
+    "addedBytes": 4,
+    "modifiedOldBytes": 3,
+    "modifiedNewBytes": 9,
+    "deletedBytes": 3
+  },
+  "to": {
+    "repo": "data",
+    "ref": "master",
+    "kind": "branch",
+    "commit": "c222222222222222",
+    "branch": "master"
+  },
+  "total": 3
+}

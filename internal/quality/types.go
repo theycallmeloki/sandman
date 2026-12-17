@@ -120,6 +120,28 @@ type Report struct {
 	Passed        bool          `json:"passed"`
 	Quarantined   bool          `json:"quarantined"`
 	Checks        []CheckResult `json:"checks"`
+	// Quarantine is the resolved quarantine policy and, when a gate failed,
+	// the quarantine write outcome (destination, commit, or error). It is
+	// evidence for why an output was preserved in quarantine or rejected.
+	Quarantine *QuarantineEvidence `json:"quarantine,omitempty"`
+}
+
+// QuarantineEvidence records the effective quarantine policy for one quality
+// evaluation and the outcome of any quarantine write. Policy is one of
+// "quarantine", "fail", or "disabled". Commit is set only after the
+// quarantined output commit is durable; Error is set when the quarantine
+// write failed (in which case Passed/Quarantined stay false and the output is
+// rejected).
+type QuarantineEvidence struct {
+	Enabled    bool   `json:"enabled"`
+	Policy     string `json:"policy"`
+	Attempted  bool   `json:"attempted"`
+	Repository string `json:"repository,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+	PathPrefix string `json:"pathPrefix,omitempty"`
+	Commit     string `json:"commit,omitempty"`
+	Error      string `json:"error,omitempty"`
+	Historical bool   `json:"historical,omitempty"`
 }
 
 // CheckResult is one built-in or custom check's structured pass/fail

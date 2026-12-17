@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import errno
 import hashlib
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -15,6 +16,7 @@ from typing import Any, Callable, Iterable, Iterator, Mapping
 from .errors import (
     IntegrityError,
     InvalidArgumentError,
+    ProtocolError,
     UsageError,
 )
 from .models.commits import FileFetch
@@ -454,3 +456,113 @@ def download_stream(
                 os.unlink(tmp_path)
             except OSError:
                 pass
+
+
+def read_stream_bytes(
+    stream: Any,
+    *,
+    endpoint: str = "response",
+    max_bytes: int = MAX_BUFFERED_BYTES,
+    chunk_size: int = 64 * 1024,
+) -> bytes:
+    """Read a bounded response stream into memory, refusing oversized bodies."""
+
+    _validate_chunk_size(chunk_size)
+    declared = getattr(stream, "content_length", None)
+    if isinstance(declared, int) and declared >= 0 and declared > max_bytes:
+        stream.close()
+        raise UsageError(
+            f"response from {endpoint} declares {declared} bytes, exceeding "
+            f"MAX_BUFFERED_BYTES ({max_bytes}); use the streaming API"
+        )
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        for chunk in stream.iter_chunks(chunk_size):
+            total += len(chunk)
+            if total > max_bytes:
+                raise UsageError(
+                    f"response from {endpoint} exceeds MAX_BUFFERED_BYTES ({max_bytes}); "
+                    "use the streaming API"
+                )
+            chunks.append(chunk)
+    finally:
+        stream.close()
+    return b"".join(chunks)
+
+
+class LogStream:
+    """Lazy NDJSON live-log stream yielding decoded ``str`` log lines.
+
+    The stream is an iterator and a context manager; closing it cancels the
+    underlying HTTP connection. It never buffers the complete response.
+    """
+
+    def __init__(self, stream: Any, *, chunk_size: int = 64 * 1024) -> None:
+        self._stream = stream
+        self._chunk_size = _validate_chunk_size(chunk_size)
+        self._closed = False
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def __iter__(self) -> Iterator[str]:
+        return self.iter_lines()
+
+    def iter_lines(self) -> Iterator[str]:
+        if self._closed:
+            raise InvalidArgumentError("log stream is closed")
+        buffer = bytearray()
+        try:
+            for chunk in self._stream.iter_chunks(self._chunk_size):
+                buffer.extend(chunk)
+                while True:
+                    index = buffer.find(b"\n")
+                    if index < 0:
+                        break
+                    raw = bytes(buffer[:index])
+                    del buffer[: index + 1]
+                    line = _decode_log_line(raw)
+                    if line is not None:
+                        yield line
+            if buffer:
+                line = _decode_log_line(bytes(buffer))
+                if line is not None:
+                    yield line
+        finally:
+            self.close()
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self._stream.close()
+        except Exception:
+            pass
+
+    def __enter__(self) -> "LogStream":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.close()
+
+
+def _decode_log_line(raw: bytes) -> str | None:
+    try:
+        text = raw.rstrip(b"\r").decode("utf-8", errors="strict") if raw else ""
+    except UnicodeDecodeError as exc:
+        raise ProtocolError("invalid UTF-8 in NDJSON log line") from exc
+    if not text.strip():
+        return None
+    try:
+        document = json.loads(text)
+    except ValueError as exc:
+        raise ProtocolError("invalid NDJSON log line") from exc
+    if not isinstance(document, Mapping):
+        raise ProtocolError("NDJSON log line must be a JSON object")
+    line = document.get("line")
+    if not isinstance(line, str):
+        raise ProtocolError("NDJSON log object is missing a string 'line' field")
+    return line

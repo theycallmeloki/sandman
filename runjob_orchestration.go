@@ -166,6 +166,7 @@ type jobLifecycle interface {
 	StandbySettle(pipeline string)
 	SetJobExec(id string, jx *jobExec)
 	MarkPipelineFailed(pipeline, reason string)
+	RecordQuality(pipeline string, quality *client.JobQuality)
 }
 
 // jobOrchestrator is the complete collaborator set of one runJob call. It
@@ -533,16 +534,48 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	}
 	// Evaluate declared output-quality checks against the merged staged
 	// output and persist the structured report as durable job evidence
-	// (<jobDir>/quality.json) before terminal success publication. The
-	// report's pass/fail policy (quarantine/failure) is applied by the
-	// quality-gate promotion layer; a nil/empty declaration is a no-op.
+	// (<jobDir>/quality.json) before terminal publication. Quarantine/fail
+	// policy is applied here: a failing gate records a distinguishable
+	// terminal quality failure (with any quarantine commit already durable)
+	// and NEVER publishes/replaces the production output revision or
+	// notifies downstream. A nil/empty quality declaration is a no-op.
+	qualityDeclared := false
 	if o.quality != nil {
 		report, qerr := o.quality.EvaluateJobQuality(pl, rec, outDir)
+		qualityDeclared = report.SchemaVersion != 0
 		if qerr != nil {
-			settlement.FailAndPublishEmpty(outCommit, "quality evaluation: "+qerr.Error(), "terminal failure", "")
+			reason := "quality evaluation: " + qerr.Error()
+			if report.SchemaVersion != 0 && !report.Passed {
+				reason = qualityFailureReason(report, "quality report persistence failed: "+qerr.Error())
+			}
+			if rec.Quality == nil {
+				rec.Quality = qualityJobSummary(report)
+			}
+			rec.Quality.State = client.QualityStateUnavailable
+			rec.Quality.Passed = false
+			rec.Quality.ReportAvailable = false
+			rec.Quality.ReportError = qerr.Error()
+			rec.Quality.Reason = reason
+			if err := settlement.Fail(reason, "quality failure"); err == nil &&
+				!historical && !rec.Manual && policy.AllowsPipelineStateMutations() {
+				o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
+			}
 			return
 		}
-		_ = report
+		if qualityDeclared {
+			if rec.Quality == nil {
+				rec.Quality = qualityJobSummary(report)
+			}
+			rec.Quality.ReportAvailable = true
+			if !report.Passed {
+				reason := qualityFailureReason(report, "")
+				if err := settlement.Fail(reason, "quality failure"); err == nil &&
+					!historical && !rec.Manual && policy.AllowsPipelineStateMutations() {
+					o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
+				}
+				return
+			}
+		}
 	}
 	// The success path's post-publication work (statistics, egress, the
 	// terminal success record, dedup) runs inside internal/jobs after the
@@ -550,6 +583,10 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// post-publication failure still publishes its provenance and reaches
 	// every downstream stage as a failure.
 	settlement.SuccessOutput(outCommit, rj.cancelled.Load())
+	if qualityDeclared && rec.State == stateSuccess && !historical && !rec.Manual &&
+		policy.AllowsPipelineStateMutations() && rec.Quality != nil {
+		o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
+	}
 
 	// The output commit is a real revision of the output repo: its
 	// downstream trigger already ran inside the publication helper (unless
@@ -589,6 +626,9 @@ func (l daemonJobLifecycle) SetJobExec(id string, jx *jobExec) {
 }
 func (l daemonJobLifecycle) MarkPipelineFailed(pipeline, reason string) {
 	l.d.markPipelineFailed(pipeline, reason)
+}
+func (l daemonJobLifecycle) RecordQuality(pipeline string, q *client.JobQuality) {
+	l.d.recordPipelineQuality(pipeline, q)
 }
 
 type daemonJobSlotGate struct{ g *jobGate }

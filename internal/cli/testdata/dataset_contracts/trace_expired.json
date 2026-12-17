@@ -1,0 +1,126 @@
+{
+  "ambiguous": false,
+  "artifact": {
+    "path": "result.txt",
+    "size": 3,
+    "hash": "h-res",
+    "present": true
+  },
+  "complete": false,
+  "datum": {
+    "datumId": "d1",
+    "outcome": "success",
+    "inputFiles": [],
+    "outputFiles": [
+      {
+        "path": "result.txt",
+        "hash": "h-res",
+        "size": 3
+      }
+    ],
+    "outputCommit": "c333333333333333"
+  },
+  "datumCandidates": [
+    {
+      "datumId": "d1",
+      "outcome": "success",
+      "outputCommit": "c333333333333333",
+      "hash": "h-res",
+      "size": 3,
+      "selected": true
+    }
+  ],
+  "datumCandidatesTruncated": false,
+  "earlierVersions": [],
+  "earlierVersionsTruncated": false,
+  "gaps": [
+    {
+      "code": "logs_expired",
+      "subject": "job-old",
+      "message": "logs for terminal job job-old are unavailable (expired by retention or never captured)"
+    },
+    {
+      "code": "missing_input_commit",
+      "subject": "deadbeefdeadbeef",
+      "message": "input raw references commit deadbeefdeadbeef which is not in the store"
+    },
+    {
+      "code": "missing_manifest",
+      "subject": "job-old",
+      "message": "job job-old has no persisted reproducibility manifest"
+    },
+    {
+      "code": "missing_worker",
+      "subject": "job-old",
+      "message": "job job-old has no recorded worker identity"
+    }
+  ],
+  "inputs": [
+    {
+      "path": [],
+      "key": "raw",
+      "repo": "raw",
+      "branch": "master",
+      "commit": "deadbeefdeadbeef",
+      "present": false,
+      "fileCount": 0,
+      "files": [],
+      "filesTruncated": false
+    }
+  ],
+  "job": {
+    "id": "job-old",
+    "pipeline": "pipe",
+    "pipelineVersion": 1,
+    "pipelineVersionRef": "pipeline:pipe@1",
+    "state": "success",
+    "workerLabels": [],
+    "imageDigest": null,
+    "started": "2026-12-17T00:00:00Z",
+    "finished": "2026-12-17T00:00:05Z",
+    "outputCommit": "c333333333333333",
+    "inputCommits": [
+      "deadbeefdeadbeef"
+    ],
+    "inputBindings": [
+      {
+        "key": "raw",
+        "repo": "raw",
+        "branch": "master",
+        "commit": "deadbeefdeadbeef"
+      }
+    ]
+  },
+  "logs": {
+    "jobId": "job-old",
+    "state": "expired",
+    "available": false,
+    "fileCount": 0,
+    "bytes": 0,
+    "lines": [],
+    "truncated": false,
+    "limit": 100
+  },
+  "origin": "pipeline",
+  "path": "result.txt",
+  "pipeline": {
+    "name": "pipe",
+    "version": 1,
+    "versionRef": "pipeline:pipe@1",
+    "outputBranch": "master",
+    "archived": false
+  },
+  "revision": {
+    "repo": "aged",
+    "ref": "master",
+    "kind": "branch",
+    "commit": "c333333333333333",
+    "branch": "master"
+  },
+  "schemaVersion": 1,
+  "truncated": false,
+  "worker": {
+    "labels": [],
+    "imageDigest": null
+  }
+}

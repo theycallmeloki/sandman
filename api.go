@@ -19,10 +19,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -155,6 +153,8 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerPromotionRoutes(mux)
 	d.registerExplainRoutes(mux)
 	d.registerStorageRetentionRoutes(mux)
+	d.registerUploadRoutes(mux)
+	mux.HandleFunc("GET /api/v1/jobs/{id}/quality", d.instrument("jobs.quality", hErr(d.jobQualityReportH)))
 	mux.HandleFunc("POST /api/v1/pipelines", d.instrument("pipelines.create", hErr(d.createPipelineH)))
 	mux.HandleFunc("GET /api/v1/pipelines", d.instrument("pipelines.list", hErr(d.listPipelinesH)))
 	mux.HandleFunc("GET /api/v1/pipelines/{name}", d.instrument("pipelines.inspect", hErr(d.inspectPipelineH)))
@@ -891,60 +891,7 @@ func (d *daemon) collectGarbageH(w http.ResponseWriter, r *http.Request) error {
 // the pipeline's retained spec revisions survive. After collection,
 // re-creating the same pipeline and input must yield fully readable,
 // correct data — no stale cache may resurface collected storage.
-func (d *daemon) collectGarbage() error {
-	if j, ok, err := d.jobIndexFindState(stateRunning, stateQueued); err != nil {
-		return err
-	} else if ok {
-		// name the offender: a GC refusal on a stale "running" record
-		// from a dead/cancelled job is a bug in whoever left it, and
-		// the job id + pipeline make the culprit identifiable in one
-		// log line
-		return fmt.Errorf("cannot collect garbage while job %s (pipeline %s) is running", j.ID, j.Pipeline)
-	}
-	referenced := map[string]bool{}
-	for _, cm := range d.allCommitRecs() {
-		for _, op := range cm.Ops {
-			if op.SHA != "" {
-				referenced[op.SHA] = true
-			}
-		}
-	}
-	// tags hold a reference to their blob, so collection never reclaims
-	// reachable tagged data
-	if entries, err := os.ReadDir(filepath.Join(d.state, "tags")); err == nil {
-		for _, e := range entries {
-			if b, err := os.ReadFile(filepath.Join(d.state, "tags", e.Name())); err == nil {
-				referenced[strings.TrimSpace(string(b))] = true
-			}
-		}
-	}
-	objects := filepath.Join(d.state, "repos", ".objects")
-	entries, err := os.ReadDir(objects)
-	if err != nil {
-		return nil // nothing stored
-	}
-	removed := 0
-	for _, e := range entries {
-		if !e.IsDir() || len(e.Name()) != 2 {
-			continue
-		}
-		sub, err := os.ReadDir(filepath.Join(objects, e.Name()))
-		if err != nil {
-			continue
-		}
-		for _, b := range sub {
-			sha := e.Name() + b.Name()
-			if referenced[sha] {
-				continue
-			}
-			if os.Remove(filepath.Join(objects, e.Name(), b.Name())) == nil {
-				removed++
-			}
-		}
-	}
-	log.Printf("garbage collection removed %d unreferenced objects", removed)
-	return nil
-}
+func (d *daemon) collectGarbage() error { return d.collectGarbageSafe() }
 
 // ---- secrets ----
 
@@ -1115,185 +1062,10 @@ func (d *daemon) deleteHostH(w http.ResponseWriter, r *http.Request) error {
 
 // ---- files ----
 
-// putFileH stores a file in an open commit; the request body becomes the
-// file's entire content at the path — a plain PUT is an idempotent
-// replace (REST semantics; repeated uploads of a file replace it, they do
-// not silently concatenate). Appending is an explicit ?append=1 opt-in
-// for log-style accumulation at a path. A ?overwrite=1 query parameter is
-// ignored (no code path reads it): replace was the historic explicit
-// spelling's meaning and is the default, so the parameter is a no-op kept
-// only so pre-v0.2.46 clients that sent it keep working. With fetch=URL the
-// file is ingested from an HTTP(S) URL: the URL's body becomes the
-// content, redirects are not followed, and link-local/broadcast/metadata
-// ranges are rejected (loopback stays allowed); the ingested file
-// replaces any prior content at the path. With split=1&delimiter=X
-// [&header=1] the upload is split into records stored at path/<index>; a
-// header chunk is replicated into every record's file so each processing
-// participant sees it exactly once, and appending records under the same
-// header leaves earlier records' identity unchanged (they are skipped by
-// the dedup, never reprocessed). A changed header re-identifies every
-// existing record, rewriting it with the new header while keeping its
-// path and record content, so all are reprocessed — none skipped.
+// putFileH stores a file in an open commit from a bounded-memory stream;
+// the streaming implementation lives in api_stream_upload.go.
 func (d *daemon) putFileH(w http.ResponseWriter, r *http.Request) error {
-	q := r.URL.Query()
-	// fetch=URL: ingest a remote file — the URL's body becomes
-	// the file's content. The fetch is a server-side request to a
-	// caller-chosen URL, so it is constrained: http(s) only, link-local
-	// and broadcast destinations rejected (cloud-metadata ranges like
-	// 169.254.169.254 must not be reachable through the daemon), redirects
-	// not followed, bounded by the request context and a client timeout.
-	// Loopback stays allowed: the documented ingest story includes local
-	// HTTP servers (the conformance suite's own URL-ingest fixture).
-	if u := q.Get("fetch"); u != "" {
-		parsed, err := url.Parse(u)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-			return fmt.Errorf("fetch %s: only http(s) URLs are allowed", u)
-		}
-		// The host is resolved now and every address checked, so a
-		// hostname resolving to the forbidden ranges is rejected too, not
-		// just a literal IP (a DNS-rebinding URL must not reach cloud
-		// metadata like 169.254.169.254). The dial itself re-resolves, so
-		// this is a gate for the common single-answer case, not a binding
-		// guarantee.
-		addrs, err := net.LookupIP(parsed.Hostname())
-		if err != nil {
-			return internal("fetch %s: %v", u, err)
-		}
-		for _, ip := range addrs {
-			if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
-				return fmt.Errorf("fetch %s: link-local and broadcast addresses are not reachable", u)
-			}
-		}
-		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u, nil)
-		if err != nil {
-			return internal("fetch %s: %v", u, err)
-		}
-		client := &http.Client{
-			Timeout:       60 * time.Second,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			return internal("fetch %s: %v", u, err)
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode >= 300 {
-			return internal("fetch %s: status %d", u, resp.StatusCode)
-		}
-		data, err := readBody(resp.Body, 1<<30)
-		if err != nil {
-			return internal("read fetch: %v", err)
-		}
-		// an ingested file replaces any content already at the path
-		if err := d.store.OverwriteFile(r.PathValue("id"), r.PathValue("path"), data); err != nil {
-			return err
-		}
-		writeJSON(w, map[string]string{"ok": "true"})
-		return nil
-	}
-	defer r.Body.Close()
-	data, err := readBody(r.Body, 1<<30)
-	if err != nil {
-		return fmt.Errorf("read body: %v", err)
-	}
-	// split=1&delimiter=X[&header=1]: split the upload into records at
-	// the delimiter; with a header, the first chunk is the header and is
-	// replicated into every record's file, each stored at path/<i>
-	// (same-header appends leave earlier records' identity unchanged, so
-	// they are skipped by the dedup)
-	if q.Get("split") == "1" {
-		delim := q.Get("delimiter")
-		header := q.Get("header") == "1"
-		// a split with a header needs at least one delimiter occurrence:
-		// the body-less slice below (chunks[1:]) panics otherwise
-		if delim == "" {
-			return fmt.Errorf("split upload needs a non-empty delimiter")
-		}
-		chunks := strings.Split(string(data), delim)
-		if header && len(chunks) < 2 {
-			return fmt.Errorf("split upload with a header needs at least one delimiter in the body")
-		}
-		start := 0
-		if header {
-			start = 1
-		}
-		records := chunks[start:]
-		prefix := r.PathValue("path") + "/"
-		base := 0
-		var firstHeader string
-		if view, err := d.store.ResolveViewByID(r.PathValue("id")); err == nil {
-			for p := range view {
-				if strings.HasPrefix(p, prefix) {
-					base++
-				}
-			}
-		}
-		// a changed header re-identifies every record: the existing record
-		// paths are overwritten with the new header + their existing record
-		// content (a the header swaps everywhere without changing the
-		// record count or numbering), so all are reprocessed
-		changed := false
-		if header && base > 0 {
-			if first, err := d.store.GetFile(r.PathValue("id"), prefix+"0"); err == nil {
-				firstHeader = string(first)
-				if i := strings.IndexByte(firstHeader, '\n'); i >= 0 {
-					firstHeader = firstHeader[:i]
-				}
-				changed = firstHeader != chunks[0]
-			}
-		}
-		if changed {
-			// swap the header into every existing record, keeping its path
-			// (record content after the first delimiter); the upload's own
-			// records only supply extra records beyond the existing count
-			for i := 0; i < base; i++ {
-				stored, err := d.store.GetFile(r.PathValue("id"), prefix+strconv.Itoa(i))
-				if err != nil {
-					return err
-				}
-				rec := string(stored)
-				if j := strings.Index(rec, delim); j >= 0 {
-					rec = rec[j+len(delim):]
-				}
-				if err := d.store.OverwriteFile(r.PathValue("id"), prefix+strconv.Itoa(i), []byte(chunks[0]+delim+rec)); err != nil {
-					return err
-				}
-			}
-			records = records[min(base, len(records)):]
-		}
-		// new records continue the numbering after the existing records,
-		// whether or not the header changed
-		off := base
-		for i, rec := range records {
-			content := rec
-			if header {
-				content = chunks[0] + delim + content
-			}
-			// each record lands on a fresh numbered path beyond the
-			// existing count, so a replace write is exact (a plain put
-			// would be identical at a new path, but the replace makes the
-			// no-accumulation intent explicit)
-			if err := d.store.OverwriteFile(r.PathValue("id"), prefix+strconv.Itoa(off+i), []byte(content)); err != nil {
-				return err
-			}
-		}
-		writeJSON(w, map[string]string{"ok": "true"})
-		return nil
-	}
-	// plain PUT replaces; ?append=1 is the explicit accumulation opt-in;
-	// ?overwrite=1 is the historic spelling of the replace (still accepted)
-	if q.Get("append") == "1" {
-		if err := d.store.PutFile(r.PathValue("id"), r.PathValue("path"), data); err != nil {
-			return err
-		}
-		writeJSON(w, map[string]string{"ok": "true"})
-		return nil
-	}
-	if err := d.store.OverwriteFile(r.PathValue("id"), r.PathValue("path"), data); err != nil {
-		return err
-	}
-	writeJSON(w, map[string]string{"ok": "true"})
-	return nil
+	return d.streamPutFileH(w, r)
 }
 
 // getFileH serves a file from a commit by path: a plain GET returns the

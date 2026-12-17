@@ -3,17 +3,21 @@ package main
 // Runtime quality gate evaluation hook. The project quality declaration is
 // owned by internal/project and evaluated by internal/quality; this file
 // bridges a daemon job's staged output, datum results, secret set, and
-// previous successful output into an evaluation and persists the structured
-// report as durable job evidence (jobs/<id>/quality.json).
+// previous successful output into an evaluation, applies the quarantine /
+// failure policy, and persists the structured report as durable job evidence
+// (jobs/<id>/quality.json).
 //
-// Execution wiring is intentionally not performed here: the pipeline record
-// must carry the parsed *project.Quality and the orchestrator must invoke
-// evaluateJobQuality after merging staged outputs and before terminal output
-// publication. See the wiring notes reported with this change.
+// A failed gate never publishes or replaces the pipeline's production output
+// branch: the orchestrator settles the job as a distinguishable quality
+// failure without publishing an output revision or notifying downstream. A
+// configured quarantine copies the staged output into a dedicated
+// quarantine repository/branch (never the production output branch) and
+// records the destination/commit in the report and job status.
 
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -23,9 +27,11 @@ import (
 )
 
 // jobQualityEvaluator is the job orchestrator's collaborator for durable
-// quality evidence. The production implementation decodes the pipeline's
-// persisted quality block and writes <jobDir>/quality.json; policy
-// enforcement (quarantine/failure) consumes the report separately.
+// quality evidence and policy enforcement. EvaluateJobQuality decodes the
+// pipeline's persisted quality block, evaluates checks against the staged
+// output, applies quarantine/failure policy, and writes <jobDir>/quality.json.
+// It returns a zero report (SchemaVersion 0) when the pipeline declares no
+// quality block, so existing jobs behave exactly as before.
 type jobQualityEvaluator interface {
 	EvaluateJobQuality(pl pipelineRec, rec *jobRec, outDir string) (quality.Report, error)
 }
@@ -146,18 +152,50 @@ func qualityFiles(files []client.FileInfo) []quality.File {
 }
 
 // evaluateJobQuality runs the declared quality checks against the job's
-// staged output and persists the structured report to
-// <state>/jobs/<jobID>/quality.json. It returns the report together with a
-// persistence error, if any; evaluation itself never fails a job here (the
-// caller applies failure/quarantine policy from report.Passed/Checks).
+// staged output, applies the quality block's quarantine/failure policy, and
+// persists the structured report to <state>/jobs/<jobID>/quality.json.
+//
+// Evaluation itself never publishes production output. A passing report is
+// returned for the orchestrator to continue the normal success publication.
+// A failing report is returned with Passed=false, Quarantined set only when
+// the quarantine commit is durable, and Quarantine.Error describing a
+// quarantine write failure; the orchestrator then settles the job as a
+// quality failure without publishing. A report persistence or decode error is
+// returned as an error so the caller fails closed (no production publication).
 func (d *daemon) evaluateJobQuality(ctx context.Context, pl pipelineRec, rec *jobRec, outDir string, q *project.Quality) (quality.Report, error) {
 	ev := d.jobQualityEvaluation(pl, rec, outDir, q)
 	report := quality.Evaluate(ctx, ev)
+
+	plan := resolveQualityQuarantine(q, pl, rec)
+	evidence := plan.evidence()
+	if !report.Passed && plan.Enabled && plan.Policy == project.QualityOnFailureQuarantine {
+		evidence.Attempted = true
+		cm, qerr := d.writeQuarantineCommit(pl, rec, outDir, plan)
+		if qerr != nil {
+			evidence.Error = qerr.Error()
+		} else {
+			evidence.Commit = cm.ID
+			report.Quarantined = true
+		}
+	}
+	report.Quarantine = evidence
+
 	if rec == nil || q == nil || d == nil || strings.TrimSpace(d.state) == "" {
+		if rec != nil && q != nil {
+			rec.Quality = qualityJobSummary(report)
+		}
 		return report, nil
 	}
 	if err := quality.SaveReport(d.jobDir(rec.ID), report); err != nil {
-		return report, err
+		sum := qualityJobSummary(report)
+		sum.State = client.QualityStateUnavailable
+		sum.Passed = false
+		sum.ReportAvailable = false
+		sum.ReportError = err.Error()
+		rec.Quality = sum
+		return report, fmt.Errorf("persist quality report: %w", err)
 	}
+	rec.Quality = qualityJobSummary(report)
+	rec.Quality.ReportAvailable = true
 	return report, nil
 }

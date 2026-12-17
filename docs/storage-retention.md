@@ -62,6 +62,22 @@ Safety guards: open commits and their referenced blobs are never GC
 candidates; pending/retryable deliveries are never compacted; active jobs
 protect scratch/logs and block blob GC during apply.
 
+Provenance evidence is preserved, never age-pruned: job records, embedded
+reproducibility manifests, per-datum results, worker metadata, commit
+records, and captured artifacts stay intact while scratch directories and
+old logs are swept. Expired log evidence is reported explicitly by
+`sandman trace` as `logs.state: "expired"` plus the `logs_expired` gap.
+Blob GC protects every blob referenced by a durable job record's manifest
+datum results (in addition to commit records, branch heads, open commits,
+recovery journals, pending deliveries, and tags), so blobs referenced
+only by per-datum evidence (for example multi-datum contributions merged
+into one output path) survive. If any job record cannot be read or parsed
+to enumerate that evidence, blob GC is deferred: the retention plan's
+`unreferenced_blobs` category reports `remove: 0` with a deferred detail
+and the report notes the unreadable record count, `reclaimableKnown`
+becomes `false`, and apply or GC refuses blob collection with an explicit
+error instead of silently discarding provenance.
+
 ## `sandman retention apply --yes`
 
 Applying is separately gated. The CLI refuses without `--yes`; the API
@@ -161,7 +177,7 @@ JSON fields:
 | `estimatedReclaimBytes` / `estimatedReclaimObjects` | Total estimated bytes and candidate count (blobs + scratch trees). |
 | `estimatedBlobBytes` / `estimatedBlobObjects` | Blob candidate subtotal. |
 | `estimatedScratchBytes` / `estimatedScratchObjects` | Scratch candidate subtotal. |
-| `reachability` | Protection sources, each with `roots`, `protectedObjects`, and `protectedBytes`: `branchHeads`, `openCommits`, `recoveryJournals`, `pendingDeliveries`, `commitRecords`, `tags`. A blob reachable from multiple sources is counted in each source but is never a candidate. |
+| `reachability` | Protection sources, each with `roots`, `protectedObjects`, and `protectedBytes`: `branchHeads`, `openCommits`, `recoveryJournals`, `pendingDeliveries`, `commitRecords`, `tags`, `jobEvidence`. `jobEvidence` covers blobs referenced by durable job-record manifests/datum results. A blob reachable from multiple sources is counted in each source but is never a candidate. |
 | `activeJobs` | Running jobs; when non-zero blob collection is deferred on apply. |
 | `notes[]` | Safety/availability notes (for example unreadable object store or unavailable job index). |
 
@@ -169,7 +185,11 @@ Blob reachability is the union of blobs referenced by branch heads (walking
 parent ancestry), open commits, recovery journals (operation journals and
 transaction finish journals), pending deliveries (unresolved commit deliveries
 and pending trigger publications), all commit records (matching real GC's
-existing safety), and tags. Only object-store files in none of those sets are
-listed as candidates. Scratch candidates use the same retention cutoffs as
-`sandman retention plan`, read from the bounded job index without rebuilding
-it. Human output prints the same plan; `--json` is the stable machine format.
+existing safety), tags, and durable job-record manifest/datum evidence. Only
+object-store files in none of those sets are listed as candidates. If any
+job record is unreadable, `reclaimableKnown` is `false`, blob candidates are
+omitted with an explicit note, and blob collection is refused until the
+evidence is readable again. Scratch candidates use the same retention cutoffs
+as `sandman retention plan`, read from the bounded job index without
+rebuilding it. Human output prints the same plan; `--json` is the stable
+machine format.

@@ -1,0 +1,19 @@
+impact: raw@master [branch c111111111111111 branch=master]
+affected pipelines: 3 (direct 1, downstream 2, stopped 1, blocked 2) affected jobs: 3
+affected branches: master, published
+pipeline p-direct role=direct hop=0 state=running stopped=false version=3 outputBranch=published branches=master via=raw
+  binding key=raw name=raw_input repo=raw@master path=[] head=c111111111111111
+  jobs: 1
+    - job j1 state=success started=2026-12-17T00:00:00Z output=c222222222222222 reason=done
+pipeline p-stopped role=downstream hop=1 state=paused stopped=true version=1 outputBranch=master branches=published via=p-direct
+  binding key=direct name=direct repo=p-direct@published path=[0] head=
+  jobs: none
+pipeline p-blocked role=downstream hop=2 state=queued stopped=false version=1 outputBranch=master branches=master via=p-stopped
+  blocked by: p-stopped
+  binding key=stopped name=stopped repo=p-stopped@master path=[0] head=
+  jobs: 2
+    - job j2 state=queued started=2026-12-17T00:00:06Z output= reason=
+  jobs truncated: showing 1 of 2
+warnings:
+  - pipeline "p-blocked" is blocked by upstream p-stopped
+  - pipeline "p-stopped" is stopped; affected work waits until it is started

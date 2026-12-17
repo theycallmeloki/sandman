@@ -153,6 +153,10 @@ type jobRec struct {
 	// optional for legacy records; load validates a present plan and hash.
 	ExecutionPlan     *execution.Plan `json:"executionPlan,omitempty"`
 	ExecutionPlanHash string          `json:"executionPlanHash,omitempty"`
+	// Quality is the job's terminal quality-gate outcome when the pipeline
+	// version declares a quality block. It is compact summary evidence; the
+	// full structured report is persisted alongside as quality.json.
+	Quality *client.JobQuality `json:"quality,omitempty"`
 }
 
 // The immutable execution-request bindings live in internal/execution;
@@ -220,6 +224,7 @@ func (rec *jobRec) job() client.Job {
 		Failed:            rec.Failed,
 		Skipped:           rec.Skipped,
 		ExecutionPlanHash: planHash,
+		Quality:           cloneJobQuality(rec.Quality),
 	}
 }
 
@@ -461,6 +466,9 @@ func (d *daemon) inspectJob(id string) (client.Job, error) {
 	// the live progress snapshot
 	if rec != nil {
 		info.Progress = d.jobProgress(rec, info.Workers)
+		// quality report evidence: attach the durable sidecar or expose its
+		// missing/corrupt state explicitly (never as a passed report).
+		d.attachJobQuality(&info, rec)
 	}
 	return info, nil
 }
@@ -1366,6 +1374,26 @@ func (d *daemon) markPipelineRunning(name string) {
 			// persistPipeline logged the failed write.
 			log.Printf("pipeline %s: running state persistence: %v", rec.Pipeline.Name, err)
 		}
+	}
+}
+
+// recordPipelineQuality records the latest live quality-gate outcome on the
+// pipeline record without changing its scheduling state. Historical,
+// manual, and policy-isolated executions never call this path, so live
+// pipeline health/metadata is isolated from replay/backfill quality failures.
+func (d *daemon) recordPipelineQuality(name string, q *client.JobQuality) {
+	if name == "" || q == nil {
+		return
+	}
+	d.runtime().pipelineRecMu.Lock()
+	defer d.runtime().pipelineRecMu.Unlock()
+	rec, err := d.loadPipeline(name)
+	if err != nil {
+		return
+	}
+	rec.LastQuality = cloneJobQuality(q)
+	if err := d.persistPipeline(rec, "quality status"); err != nil {
+		log.Printf("pipeline %s: quality status persistence: %v", rec.Pipeline.Name, err)
 	}
 }
 

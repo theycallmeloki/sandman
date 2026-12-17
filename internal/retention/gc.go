@@ -1,6 +1,7 @@
 package retention
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -43,22 +44,31 @@ func PlanGC(in GCInput) (client.GCPlan, error) {
 		ActiveJobs:        in.ActiveJobs,
 	}
 	refs := BuildReferences(in.References)
-	objectSizes, known := ScanObjects(in.StateDir)
-	plan.ReclaimableKnown = known
+	objectSizes, objectKnown := ScanObjects(in.StateDir)
+	plan.ReclaimableKnown = objectKnown
 	plan.Reachability = refs.Reachability(objectSizes)
 
-	for _, sha := range sortedObjectSHAs(objectSizes) {
-		if refs.Referenced(sha) {
-			continue
+	if in.References.JobEvidenceUnavailable > 0 {
+		// Blob reachability is incomplete when a durable job record could
+		// not be read: its manifest/datum results may reference blobs not
+		// reachable from any commit op. Report unknown candidates and omit
+		// them rather than deleting lineage/manifest evidence.
+		plan.ReclaimableKnown = false
+		plan.Notes = append(plan.Notes, fmt.Sprintf("%d job record(s) unreadable; blob candidates omitted and blob GC deferred to protect lineage/manifest evidence", in.References.JobEvidenceUnavailable))
+	} else {
+		for _, sha := range sortedObjectSHAs(objectSizes) {
+			if refs.Referenced(sha) {
+				continue
+			}
+			plan.BlobCandidates = append(plan.BlobCandidates, client.GCBlobCandidate{
+				SHA:    sha,
+				Bytes:  objectSizes[sha],
+				Reason: GCBlobCandidateReason,
+			})
+			plan.EstimatedBlobBytes += objectSizes[sha]
 		}
-		plan.BlobCandidates = append(plan.BlobCandidates, client.GCBlobCandidate{
-			SHA:    sha,
-			Bytes:  objectSizes[sha],
-			Reason: GCBlobCandidateReason,
-		})
-		plan.EstimatedBlobBytes += objectSizes[sha]
+		plan.EstimatedBlobObjects = len(plan.BlobCandidates)
 	}
-	plan.EstimatedBlobObjects = len(plan.BlobCandidates)
 
 	if in.JobIndexKnown {
 		categoryOrder := map[string]int{"in": 0, "out": 1, "view": 2, "datum": 3, "tmp": 4}
@@ -111,7 +121,7 @@ func PlanGC(in GCInput) (client.GCPlan, error) {
 	plan.EstimatedScratchObjects = len(plan.ScratchCandidates)
 	plan.EstimatedReclaimBytes = plan.EstimatedBlobBytes + plan.EstimatedScratchBytes
 	plan.EstimatedReclaimObjects = plan.EstimatedBlobObjects + plan.EstimatedScratchObjects
-	if !plan.ReclaimableKnown {
+	if !objectKnown {
 		plan.Notes = append(plan.Notes, "object store unreadable; blob candidates are incomplete")
 	}
 	if ActiveJobsBlockBlobGC(in.ActiveJobs) {

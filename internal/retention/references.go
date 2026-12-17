@@ -19,7 +19,20 @@ const (
 	SourcePendingDeliveries = "pending_deliveries"
 	SourceCommitRecords     = "commit_records"
 	SourceTags              = "tags"
+	SourceJobEvidence       = "job_evidence"
 )
+
+// JobEvidenceRef is the blob evidence referenced by one durable job
+// record: its reproducibility manifest datum results (per-datum input and
+// output blob hashes) and, for legacy records without a manifest, the job
+// record's own datum result file refs. These blobs can be unreferenced by
+// any commit op (for example per-datum contributions concatenated into one
+// output path, or a successful datum from a job whose output commit was
+// closed empty), so blob GC must protect them explicitly.
+type JobEvidenceRef struct {
+	JobID string
+	SHAs  []string
+}
 
 // CommitRef is the retention view of one durable commit record.
 type CommitRef struct {
@@ -73,14 +86,21 @@ type ReferencesInput struct {
 	Journals          []JournalRef
 	Pipelines         []PipelineRef
 	PendingDeliveries []DeliveryRef
+	JobEvidence       []JobEvidenceRef
+	// JobEvidenceUnavailable counts durable job records that could not be
+	// read or parsed to enumerate manifest/datum blob refs. When non-zero,
+	// blob reachability is incomplete: blob GC is deferred rather than risk
+	// deleting lineage/manifest evidence that could not be accounted for.
+	JobEvidenceUnavailable int
 }
 
 // ReferenceSet is the immutable union of all blob SHAs reachable from
 // retention safety roots, grouped by root source for GC plan reporting.
 type ReferenceSet struct {
-	roots    map[string]int
-	bySource map[string]map[string]bool
-	all      map[string]bool
+	roots                  map[string]int
+	bySource               map[string]map[string]bool
+	all                    map[string]bool
+	jobEvidenceUnavailable int
 }
 
 // BuildReferences computes the referenced blob set from branch heads, open
@@ -227,13 +247,36 @@ func BuildReferences(in ReferencesInput) ReferenceSet {
 		bySource[SourceTags][sha] = true
 	}
 
+	// Durable job records carry manifest/datum blob references that may
+	// not be reachable from any commit op. Treat every readable job record
+	// as a protection root so lineage, trace, compare, and failed-only
+	// replay evidence stay intact under GC.
+	for _, je := range in.JobEvidence {
+		roots[SourceJobEvidence]++
+		if bySource[SourceJobEvidence] == nil {
+			bySource[SourceJobEvidence] = map[string]bool{}
+		}
+		for _, sha := range je.SHAs {
+			if sha == "" {
+				continue
+			}
+			bySource[SourceJobEvidence][sha] = true
+		}
+	}
+
 	all := map[string]bool{}
 	for _, set := range bySource {
 		for sha := range set {
 			all[sha] = true
 		}
 	}
-	return ReferenceSet{roots: roots, bySource: bySource, all: all}
+	return ReferenceSet{roots: roots, bySource: bySource, all: all, jobEvidenceUnavailable: in.JobEvidenceUnavailable}
+}
+
+// JobEvidenceUnavailable reports how many durable job records could not be
+// read/parsed when the reference snapshot was built.
+func (r ReferenceSet) JobEvidenceUnavailable() int {
+	return r.jobEvidenceUnavailable
 }
 
 // Referenced reports whether sha is protected by any retention safety root.
@@ -262,6 +305,7 @@ func (r ReferenceSet) Reachability(objectSizes map[string]int64) client.GCReacha
 		PendingDeliveries: summary(SourcePendingDeliveries),
 		CommitRecords:     summary(SourceCommitRecords),
 		Tags:              summary(SourceTags),
+		JobEvidence:       summary(SourceJobEvidence),
 	}
 }
 
@@ -324,6 +368,9 @@ func ScanObjects(stateDir string) (map[string]int64, bool) {
 // reference policy as the retention plan. An unreadable object tree reports
 // Known=false rather than zero.
 func ReclaimableBlobs(stateDir string, refs ReferenceSet) client.ReclaimableStorage {
+	if refs.JobEvidenceUnavailable() > 0 {
+		return client.ReclaimableStorage{Known: false}
+	}
 	sizes, known := ScanObjects(stateDir)
 	out := client.ReclaimableStorage{Known: known}
 	for sha, size := range sizes {
@@ -340,6 +387,10 @@ func ReclaimableBlobs(stateDir string, refs ReferenceSet) client.ReclaimableStor
 // category from the same reference safety policy.
 func PlanUnreferencedBlobs(stateDir string, refs ReferencesInput, now time.Time) client.RetentionCategory {
 	cat := client.RetentionCategory{Name: stateinventory.RetentionCategory(stateinventory.RetentionUnreferencedBlobs)}
+	if refs.JobEvidenceUnavailable > 0 {
+		cat.Detail = fmt.Sprintf("blob collection deferred: %d job record(s) unreadable; lineage/manifest evidence cannot be verified", refs.JobEvidenceUnavailable)
+		return cat
+	}
 	set := BuildReferences(refs)
 	reclaim := ReclaimableBlobs(stateDir, set)
 	if !reclaim.Known {

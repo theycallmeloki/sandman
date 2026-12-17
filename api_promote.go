@@ -27,6 +27,10 @@ const promotionPlanMaxBody = 1 << 20
 // jobs, or promotion audit state.
 func (d *daemon) registerPromotionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/promotions/plan", d.instrument("promotions.plan", d.promotionPlanH))
+	mux.HandleFunc("POST /api/v1/promotions", d.instrument("promotions.apply", d.promotionApplyH))
+	mux.HandleFunc("GET /api/v1/promotions/by-key/{key}", d.instrument("promotions.byKey", d.promotionByKeyH))
+	mux.HandleFunc("GET /api/v1/promotions/{id}", d.instrument("promotions.inspect", d.promotionInspectH))
+	mux.HandleFunc("GET /api/v1/promotions", d.instrument("promotions.list", d.promotionListH))
 }
 
 // promotionErrorBody is the structured promotion error payload. It keeps the
@@ -45,11 +49,16 @@ type promotionErrorBody struct {
 }
 
 type promotionAPIError struct {
-	status   int
-	code     string
-	message  string
-	blocking []client.PromotionBlocking
-	details  []client.PromotionGap
+	status                  int
+	code                    string
+	message                 string
+	blocking                []client.PromotionBlocking
+	details                 []client.PromotionGap
+	promotionID             string
+	idempotencyKey          string
+	expectedDestinationHead string
+	currentDestinationHead  string
+	replayed                bool
 }
 
 func (e *promotionAPIError) Error() string { return e.message }
@@ -67,10 +76,15 @@ func writePromotionError(w http.ResponseWriter, err *promotionAPIError) {
 		status = http.StatusBadRequest
 	}
 	body := promotionErrorBody{
-		Error:    err.message,
-		Code:     err.code,
-		Blocking: err.blocking,
-		Details:  err.details,
+		Error:                   err.message,
+		Code:                    err.code,
+		PromotionID:             err.promotionID,
+		IdempotencyKey:          err.idempotencyKey,
+		ExpectedDestinationHead: err.expectedDestinationHead,
+		CurrentDestinationHead:  err.currentDestinationHead,
+		Replayed:                err.replayed,
+		Blocking:                err.blocking,
+		Details:                 err.details,
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

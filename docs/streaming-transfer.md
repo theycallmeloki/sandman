@@ -59,6 +59,77 @@ atomic temp-file publication for worker materialization and cache objects.
 Encryption/compression is not part of this contract unless added separately;
 the benchmark records HTTP framing overhead as `wire_bytes`.
 
+## Streaming upload implementation (`sandman-9j9.3.28`)
+
+The control-plane upload path now streams instead of buffering whole objects:
+
+- `putFileH` delegates to the streaming handler in `api_stream_upload.go`.
+  The `PUT /api/v1/commits/{id}/files/{path...}` route streams the request
+  body to a temp file under the state directory's `.tmp-uploads/` staging
+  area using fixed 64 KiB buffers, incrementally computing SHA-256 and exact
+  byte count, then atomically renames the completed temp file into
+  `repos/.objects/<aa>/<rest>` (deduping an existing object) and appends the
+  file op under the store lock. The store lock is never held while the body
+  is read, so concurrent uploads overlap I/O and serialize only the short
+  object-publication/commit step. The per-upload ceiling defaults to a
+  finite 1 TiB (large enough for the 50 GiB target, with no body-size memory
+  allocation) and `SANDMAN_MAX_UPLOAD_BYTES` can set a positive byte limit;
+  oversized `Content-Length` requests are rejected before reading.
+- Ordinary upload compatibility is preserved: `Content-Length` and chunked
+  bodies, empty files, plain-PUT replace semantics, `?append=1`,
+  `?overwrite=1` (ignored no-op), `?fetch=URL` security checks, existing
+  split upload/header replication semantics, closed-commit/path errors,
+  auth, and the `{"ok":"true"}` response body all behave as before. New
+  response headers `X-Content-SHA256` and `X-Content-Size` report the exact
+  committed identity; clients that ignore them are unaffected.
+- Optional request integrity headers verify before commit: `X-Content-SHA256`
+  (also accepted as `X-Checksum-Sha256` or `?sha256=`) must match the
+  streamed lowercase hex digest, and `X-Content-Size` must match the exact
+  byte count (a `Content-Length`/body truncation mismatch also fails). Any
+  mismatch, read error, over-limit body, or aborted request discards the
+  staged temp file and leaves the commit untouched.
+
+### Resumable upload sessions
+
+An additive, idempotent upload-session protocol supports chunked/resumable
+transfers (`registerUploadRoutes` called from the API mux):
+
+| Method and path | Purpose |
+|---|---|
+| `POST /api/v1/uploads` | Create or idempotently reuse a session. JSON body: `id` (optional client idempotency key, `[A-Za-z0-9_-]{1,64}`), `commit` (or `commitId`), `path`, optional `size`, optional `sha256`, optional `append`. New session answers `201` + `Location: /api/v1/uploads/<id>`; same-id/same-parameters retry answers `200`; conflicting parameters answer `409`. |
+| `GET`/`HEAD /api/v1/uploads/{id}` | Current session state (`id`, `commit`, `path`, `received`, `size`, `sha256`, `append`, `complete`, `expiresAt`) with `Upload-Offset`/`Upload-Length` headers. |
+| `PATCH` or `PUT /api/v1/uploads/{id}` | Append the next raw chunk at `Upload-Offset` (or `?offset=`; omitted means current offset). A mismatched offset answers `409` with the server's `Upload-Offset`; a truncated/failed chunk is rolled back to the prior offset so the session remains resumable. |
+| `POST /api/v1/uploads/{id}/complete` | Verify the declared size and SHA-256 (streamed over the assembled part file), then atomically commit and answer `200` with `X-Content-SHA256`/`X-Content-Size`. Repeating complete is idempotent and does not append a second commit op. Incomplete, size-mismatched, or digest-mismatched sessions fail without committing; mismatch paths clean up the staged files. |
+| `DELETE /api/v1/uploads/{id}` | Abort and remove the part and metadata files (`200`); unknown ids answer `404`. |
+
+Session metadata (`<id>.json`) and part files (`<id>.part`) live in the same
+state-root `.tmp-uploads/` directory (an ignored temp prefix, same filesystem
+as the CAS, not included in store backups), so a restarted daemon resumes a
+session from its recorded byte offset. Sessions expire after 24 hours of
+inactivity. `Upload-Offset` on chunk/complete/status responses and
+`X-Content-SHA256`/`X-Content-Size` on commit responses are the machine
+coordination headers; all error responses keep the standard
+`{"error": "..."}` JSON shape.
+
+### Client and CLI
+
+- `client/stream_upload.go` adds `StreamUpload` (bounded-memory single-request
+  streaming with optional size/digest, progress callback, and server-reported
+  result identity) and the resumable protocol methods `StartUpload`,
+  `UploadStatus`, `UploadChunk`, `CompleteUpload`, `AbortUpload`, plus
+  `PutFileResumable` (computes missing digest/size in a bounded-memory pass
+  over a seekable source, sends fixed-size chunks, resynchronizes from
+  `UploadStatus` after a lost chunk response, and aborts on unrecoverable
+  errors unless `KeepPartial` is set). Existing `PutFile`/`PutFileStream`
+  methods are unchanged.
+- `sandman put` uses `StreamUpload` for normal uploads and exposes
+  `--sha256` (expected digest verified by the server) plus `--resumable`
+  and `--chunk-size` for chunked sessions (local files only). Progress still
+  goes to stderr only for interactive terminals; stdout summaries, exit
+  codes, and error redaction are unchanged. Without `--resumable`/`--sha256`
+  the CLI remains compatible with older daemons because it still uses the
+  original file PUT route and only adds ignorable headers.
+
 ## Workload definition
 
 One benchmark iteration processes one job containing one datum and one input

@@ -71,6 +71,13 @@ func renderCheckReport(rep client.HealthReport) {
 	if ts := rep.LastMetadataWriteFailureAt; ts != nil {
 		fmt.Printf("  last metadata write failure: %s\n", *ts)
 	}
+	if rep.Pipelines.QualityFailed > 0 || rep.Pipelines.Quarantined > 0 {
+		fmt.Printf("quality: %d failed pipeline(s), %d quarantined", rep.Pipelines.QualityFailed, rep.Pipelines.Quarantined)
+		if len(rep.Pipelines.QualityFailing) > 0 {
+			fmt.Printf(" (%s)", strings.Join(rep.Pipelines.QualityFailing, ", "))
+		}
+		fmt.Println()
+	}
 	fmt.Printf("last successful backup: %s\n", stringOrNone(rep.LastSuccessfulBackup))
 	if age := rep.LastSuccessfulBackupAgeSeconds; age != nil {
 		fmt.Printf("  last backup age: %s\n", time.Duration(*age)*time.Second)
@@ -89,6 +96,10 @@ func renderDoctorReport(rep client.HealthReport) {
 	fmt.Printf("pipelines   %d total (%s)\n", rep.Pipelines.Total, pipelineStateSummary(rep.Pipelines))
 	if len(rep.Pipelines.Failing) > 0 {
 		fmt.Printf("  failing   %s\n", strings.Join(rep.Pipelines.Failing, ", "))
+	}
+	fmt.Printf("quality     %d failed pipeline(s), %d quarantined\n", rep.Pipelines.QualityFailed, rep.Pipelines.Quarantined)
+	if len(rep.Pipelines.QualityFailing) > 0 {
+		fmt.Printf("  quality   %s\n", strings.Join(rep.Pipelines.QualityFailing, ", "))
 	}
 	fmt.Printf("deliveries  %d pending (commit %d, trigger %d)", rep.PendingDeliveries,
 		rep.PendingCommitDeliveries, rep.PendingTriggerDeliveries)

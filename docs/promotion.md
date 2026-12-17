@@ -4,7 +4,8 @@ Dataset promotion moves a destination branch pointer to an existing finished
 revision in the same repository. It never creates a new commit or rewrites
 history. The full contract is fixed by
 [`adr/0004-dataset-promotion.md`](adr/0004-dataset-promotion.md); this page
-documents the read-only plan available today.
+documents the read-only plan and the atomic, idempotent apply with its
+durable audit manifest.
 
 ## Preview a promotion
 
@@ -37,6 +38,151 @@ Plan is deterministic and read-only: identical live state and request options
 produce byte-identical JSON and the same `planHash`, and planning never moves
 a branch, creates a delivery/job, writes a promotion audit record, or mutates
 quarantine state.
+
+## Apply a promotion
+
+```sh
+sandman promote apply <source> --to <destination> --expect-head <commit> \
+  [--expect-source <commit>] [--expect-plan <plan-hash>] \
+  [--validation-policy require|advisory] [--allow-empty] \
+  [--idempotency-key <key>] [--json]
+```
+
+The API exposes the same mutation as `POST /api/v1/promotions` with a strict
+JSON body matching `PromotionApplyRequest` (`action` defaults to `promote`,
+`source`, `destination`, required `expectedDestinationHead`, optional
+`expectedSourceCommit`, `expectedPlanHash`, `validationPolicy`, `allowEmpty`,
+and required `idempotencyKey`). The CLI generates a random 32-hex key when
+`--idempotency-key` is omitted and reports it in results and failure
+envelopes. `--expect-head` is required and must equal the reviewed plan's
+`expectedDestinationHead`.
+
+Apply re-plans server-side from live state and never trusts a client plan.
+Before any branch mutation it enforces:
+
+- strict request/key/ref/plan pin validation (`expectedPlanHash` is a
+  64-hex lowercase SHA-256 over the plan with `planHash` omitted);
+- destination repository/branch existence and a finished destination head;
+- source commit existence, finished state, same repository
+  (`promotion_cross_repo_unsupported` for another repository), and complete
+  readable content-addressed evidence;
+- non-empty source unless `allowEmpty` is explicit;
+- `expectedDestinationHead == live destination head` and optional
+  `expectedSourceCommit == resolved source commit` pins;
+- validation outcomes under the selected policy: `require` refuses
+  `failed`/`unavailable` (`validation_failed`/`validation_unavailable`,
+  HTTP 422); explicit `advisory` applies and records `validation.overridden:
+  true` plus the failed/unavailable evidence in the audit manifest;
+- a no-op (`source commit == destination head`) returns terminal `noop`
+  without writing the ref, creating a delivery, or spawning jobs.
+
+The linearization point is the store write-lock compare-and-swap
+`RetargetBranchExpected(repo, branch, head, expectedHead)`: the current head
+must equal the expected head, the target commit must be finished and in the
+same repository, and the ref is replaced atomically. A concurrent commit
+finish, retarget, or competing promotion makes one writer win; the loser gets
+`destination_head_changed` (409) with expected/current heads and no ref move.
+The destination branch-mutation lifecycle lock serializes promotions with
+existing branch retargets.
+
+### Idempotency, lost responses, and reconciliation
+
+The promotion record id is deterministic from the key:
+`promo-<first 32 lowercase hex of sha256("sandman-promotion" ||
+NUL || idempotencyKey)>`. `requestHash` covers normalized `action`,
+canonical source/destination, `promotionId`, `expectedDestinationHead`,
+`expectedSourceCommit`, `expectedPlanHash`, `validationPolicy`, and
+`allowEmpty` (never the key, time, or live-resolved source head). Same key +
+same hash:
+
+- terminal `completed`/`noop` returns the stored record with response-only
+  `replayed: true`, without a branch move or delivery;
+- terminal `rejected`/`conflict`/`aborted` returns the same structured
+  refusal (`promotionId`, `replayed: true`) without mutation;
+- same key + different request hash returns `idempotency_conflict` (409)
+  and leaves the stored record untouched.
+
+An interrupted `open` record whose destination head is still the expected
+head is finalized `aborted` (`promotion_aborted`, 409); it is never
+auto-applied. If the head already equals `resultRevision`, recovery ensures
+the durable delivery and finalizes `completed` with `replayed: true`. Any
+other head finalizes `conflict` (`destination_head_changed`) and never
+rewrites or compensates the ref. Discovery is available through
+`GET /api/v1/promotions/by-key/{key}` or retrying the same request/key.
+
+### Exactly-once downstream delivery
+
+Apply reuses the durable publication journal for the key
+`(destination.repo, destination.branch, resultRevision)`:
+
+- absent → create `pending` with `Notify: true`, then consume;
+- suppressed or non-notify → `Promoted()`, then consume;
+- pending/delivering → resume/reconcile through the existing claim and
+  per-subscriber ledger;
+- `delivered` → no new wave/jobs (`downstreamTriggered: false`,
+  `delivery.action: "already_delivered"`).
+
+The trigger carries the **destination branch** as the watched branch
+identity (not the source commit's origin branch), so each subscriber job
+binds `(destination repo/branch, resultRevision)`. No-op and rollback apply
+never create, promote, or consume a delivery. Retries, replays, duplicate
+keys, and recovery reconciliation cannot spawn a second job for the same
+delivery because the existing subscriber ledger and durable job records are
+authoritative.
+
+### CLI apply result and failures
+
+`promote apply` prints the same `PromotionRecord` as JSON (`schemaVersion: 1`,
+one indented object on stdout) or a human rendering derived from it: audit
+id, idempotency key, replay flag, source/destination refs and heads,
+expected/result/rollback revisions, diff and size totals, provenance,
+validation outcome/checks, downstream entries, delivery action/key/state,
+and audit timestamps. `completed` and `noop` (including replayed) exit 0.
+Definite refusals emit the shared JSON error envelope on stderr with
+`error.code` `api_error` (or `not_found`/`unauthorized`), `error.reason` set
+to the daemon promotion code, and additive `promotionId`,
+`idempotencyKey`, `expectedDestinationHead`, `currentDestinationHead`, and
+`blocking` fields; exit 1. Usage/ref/local-pin errors are `usage_error`
+exit 2. Connection/EOF/timeout and 5xx outcomes are ambiguous: the CLI
+names the idempotency key and never compensates; retry the same request/key
+or query `GET /api/v1/promotions/by-key/{key}`.
+
+Read-only audit inspection is served by `GET /api/v1/promotions/{id}`,
+`GET /api/v1/promotions/by-key/{key}`, and `GET /api/v1/promotions`
+(`destination`, `status`, `limit` default 50 max 200; newest-first by
+`createdAt` then `id`, `truncated` marks omissions). CLI wrappers are
+`sandman promote inspect` and `sandman promote list`.
+
+### Audit manifest and persistence
+
+Every apply attempt that passes request validation and reaches plan
+preconditions persists a terminal immutable audit manifest (and transitional
+`open`/`applied` intent records) under
+`<state>/promotions/<promotionId>.json` using atomic tmp+rename writes. The
+`promotions` root is declared in `internal/stateinventory` as authoritative:
+backed up (`directory` capture), restored by extract, wiped by reset, never
+age-pruned or compacted, and GC-protected. The manifest embeds the plan
+snapshots (diff, provenance, validation, downstream, delivery) so audit
+evidence survives later state changes:
+
+| Area | Fields |
+| --- | --- |
+| Header | `schemaVersion`, `id`, `action`, `status` (`open`/`applied`/`completed`/`noop`/`rejected`/`conflict`/`aborted`), `idempotencyKey`, `requestHash`, `planHash` |
+| Revisions | `source`, `destination.{ref,repo,branch,priorHead,resultingHead}`, `expectedDestinationHead`, `resultRevision`, `rollbackRevision` (`null` for no-op), optional `rollbackOf`, `noChanges` |
+| Evidence | `diff`, `provenance`, `validation`, `downstream[]`, `delivery` (preview/outcome snapshot) |
+| Result | `result.{applied,branchMoved,fromHead,toHead,downstreamTriggered,deliveryKey?,deliveryAction?,deliveryStateAtCompletion?}` |
+| Error/audit | `error` (`null` on success; otherwise `{code,message,blocking?,expectedDestinationHead?,currentDestinationHead?}`), `createdAt`, optional `appliedAt`, optional `completedAt`; `replayed` is response-only and never persisted |
+
+Plan/evidence/ref-resolution errors that occur before record reservation
+(e.g. `source_not_found`, `source_evidence_unavailable`,
+`destination_branch_not_found`) return the structured error without creating
+an audit record. Precondition/validation/conflict refusals persist a terminal
+`rejected`/`conflict` record that is replayed by key; `open`/`applied`
+records are reconciled on startup against the live destination head and
+delivery journal. Startup recovery is wired by calling
+`d.reconcilePromotionRecords()` from `runStartupRecovery` before the
+coordinator's delivery reconciliation pass; same-key retries and by-key
+discovery also reconcile lazily.
 
 ## Plan document (`schemaVersion: 1`)
 
@@ -136,6 +282,17 @@ Errors use the existing `{"error": ...}` response shape with an additive
 | `source_unfinished` | 409 | Source commit is still open |
 | `source_evidence_unavailable` | 409 | Source view/ancestor/blob evidence is unreadable; `details[]` carries structured gaps |
 | `promotion_cross_repo_unsupported` | 422 | Source commit belongs to a different repository than the destination |
+| `invalid_idempotency_key` | 400 | Missing, over-long, control-character, invalid UTF-8, or outer-whitespace apply key |
+| `destination_head_changed` | 409 | Expected destination head did not match at plan check or CAS; includes expected/current heads |
+| `source_revision_changed` | 409 | `expectedSourceCommit` does not match the resolved source commit |
+| `plan_stale` | 409 | `expectedPlanHash` does not match the recomputed plan |
+| `idempotency_conflict` | 409 | Idempotency key reused for a different request hash |
+| `promotion_in_progress` | 409 | Same-key attempt still open/applied and not yet reconcilable |
+| `promotion_aborted` | 409 | Recorded definite not-applied outcome from an interrupted open attempt |
+| `validation_failed` / `validation_unavailable` | 422 | Required quality/provenance checks failed or were unavailable under `require` |
+| `source_empty` | 422 | Empty source revision without explicit `allowEmpty` |
+| `persistence_failed` | 500 | Authoritative audit/delivery write failed; after CAS the outcome is ambiguous and reconciled by retry/key |
+| `promotion_not_found` | 404 | Inspect/by-key promotion record not found |
 
 CLI mapping follows the shared product contract: usage/local ref parse errors
 are `usage_error` exit 2; a computed plan with `applyable: false` prints the

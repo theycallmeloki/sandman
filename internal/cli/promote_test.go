@@ -326,6 +326,8 @@ type promotionCLIErrorEnvelope struct {
 		ExitCode                int                        `json:"exitCode"`
 		Status                  int                        `json:"status,omitempty"`
 		Reason                  string                     `json:"reason,omitempty"`
+		PromotionID             string                     `json:"promotionId,omitempty"`
+		IdempotencyKey          string                     `json:"idempotencyKey,omitempty"`
 		ExpectedDestinationHead string                     `json:"expectedDestinationHead,omitempty"`
 		CurrentDestinationHead  string                     `json:"currentDestinationHead,omitempty"`
 		Blocking                []client.PromotionBlocking `json:"blocking,omitempty"`

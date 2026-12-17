@@ -39,26 +39,6 @@ func progressOn(size int64, noProgress bool) (*os.File, bool) {
 	return os.Stderr, true
 }
 
-// countingReader wraps an upload body, printing a progress line to stderr
-// at most every 100ms.
-type countingReader struct {
-	r     io.Reader
-	n     int64
-	total int64
-	out   *os.File
-	last  time.Time
-}
-
-func (c *countingReader) Read(b []byte) (int, error) {
-	n, err := c.r.Read(b)
-	c.n += int64(n)
-	if c.out != nil && c.total > 0 && time.Since(c.last) > 100*time.Millisecond {
-		c.last = time.Now()
-		fmt.Fprintf(c.out, "\r  up %s / %s", HumanSize(uint64(c.n)), HumanSize(uint64(c.total)))
-	}
-	return n, err
-}
-
 // countingWriter wraps a download destination the same way.
 type countingWriter struct {
 	w     io.Writer
@@ -94,8 +74,16 @@ func joinPath(prefix, rel string) string {
 
 // ---- put ----
 
+// putOptions are the streaming upload controls exposed by `put`.
+type putOptions struct {
+	resumable bool
+	sha256    string
+	chunkSize int64
+}
+
 func putCmd() *cobra.Command {
 	var append_, noProgress bool
+	var opts putOptions
 	cmd := &cobra.Command{
 		Use:   "put [flags] <src>... <repo[@branch][:path]>",
 		Short: "upload local files to a repo (cp-like; directories upload recursively)",
@@ -116,17 +104,31 @@ path (cp semantics); --append grows accumulated content instead.`,
 		Args: cobra.MinimumNArgs(2),
 		Run: func(_ *cobra.Command, args []string) {
 			srcs, dst := args[:len(args)-1], args[len(args)-1]
-			putRun(srcs, dst, append_, noProgress, "put")
+			putRunOpts(srcs, dst, append_, noProgress, "put", opts)
 		},
 	}
 	cmd.Flags().BoolVarP(&append_, "append", "a", false, "append to content accumulated at each destination path")
 	cmd.Flags().BoolVar(&noProgress, "no-progress", false, "disable the transfer progress display")
+	cmd.Flags().BoolVar(&opts.resumable, "resumable", false, "upload via a resumable chunked session (local files only)")
+	cmd.Flags().StringVar(&opts.sha256, "sha256", "", "verify the uploaded content against this expected SHA-256 digest")
+	cmd.Flags().Int64Var(&opts.chunkSize, "chunk-size", 0, "resumable chunk size in bytes (default 4 MiB)")
 	return cmd
 }
 
 // putRun is the shared upload: `file put <ref> <src>` (reference order)
 // and `put <src>... <ref>` (cp order) both land here.
 func putRun(srcs []string, dst string, append_, noProgress bool, verb string) {
+	putRunOpts(srcs, dst, append_, noProgress, verb, putOptions{})
+}
+
+func putRunOpts(srcs []string, dst string, append_, noProgress bool, verb string, opts putOptions) {
+	if opts.resumable {
+		for _, src := range srcs {
+			if src == "-" {
+				die(fmt.Sprintf("%s: --resumable requires a local file, not stdin", verb), 2)
+			}
+		}
+	}
 	c := cliClient()
 	repo, branch, dstPath := "", "", ""
 	// a bare commit-id destination (<commit-id>:path) writes into that
@@ -236,7 +238,9 @@ func putRun(srcs []string, dst string, append_, noProgress bool, verb string) {
 	}
 	for _, u := range ups {
 		var r io.Reader
+		var seeker io.ReadSeeker
 		var size int64
+		var sizeKnown bool
 		var closeSrc func()
 		if u.local == "-" {
 			r, closeSrc = os.Stdin, func() {}
@@ -250,33 +254,44 @@ func putRun(srcs []string, dst string, append_, noProgress bool, verb string) {
 				f.Close()
 				fail(err)
 			}
-			size, r, closeSrc = fi.Size(), f, func() { f.Close() }
+			size, sizeKnown = fi.Size(), true
+			r, seeker, closeSrc = f, f, func() { f.Close() }
 		}
 		out, on := progressOn(size, noProgress)
-		var cr *countingReader
-		n := size
-		if on {
-			cr = &countingReader{r: r, total: size, out: out}
-			r = cr
-		} else if u.local == "-" {
-			// stdin: count the bytes for the summary line (no progress
-			// bar — the total is unknown)
-			cr = &countingReader{r: r}
-			r = cr
+		lastPrint := time.Time{}
+		progress := func(sent, total int64) {
+			if !on || total <= 0 {
+				return
+			}
+			if time.Since(lastPrint) > 100*time.Millisecond {
+				lastPrint = time.Now()
+				fmt.Fprintf(out, "\r  up %s / %s", HumanSize(uint64(sent)), HumanSize(uint64(total)))
+			}
 		}
+		streamOpts := &client.StreamUploadOptions{
+			Append:    append_,
+			SHA256:    opts.sha256,
+			Progress:  progress,
+			ChunkSize: opts.chunkSize,
+		}
+		if sizeKnown {
+			streamOpts.Size = &size
+		}
+		var res *client.UploadResult
 		var err error
-		if append_ {
-			err = c.PutFileAppendStream(cmID, u.target, r)
+		if opts.resumable {
+			res, err = c.PutFileResumable(cmID, u.target, seeker, streamOpts)
 		} else {
-			err = c.PutFileStream(cmID, u.target, r)
+			res, err = c.StreamUpload(cmID, u.target, r, streamOpts)
 		}
 		progressDone(out)
 		closeSrc()
 		if err != nil {
 			fail(err)
 		}
-		if cr != nil {
-			n = cr.n
+		n := size
+		if res != nil {
+			n = res.Size
 		}
 		fmt.Printf("wrote %s@%s:%s (%s, commit %s)\n", repo, branch, u.target, HumanSize(uint64(n)), cmID)
 	}

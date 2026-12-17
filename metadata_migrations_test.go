@@ -593,14 +593,15 @@ func TestPreviousReleaseBackupFixturesHaveExplicitLimitations(t *testing.T) {
 				t.Fatalf("legacy verifier rejected its own release fixture: %v", err)
 			}
 			// Current verification refuses the old manifest explicitly: the
-			// current inventory includes backfills (and metadata), absent from
-			// the release's declared inventory.
+			// current inventory includes newer roots (backfills, promotions,
+			// metadata), absent from the release's declared inventory.
 			err = verifyBackupArchive(bytes.NewReader(archive))
 			if err == nil {
 				t.Fatal("current verify accepted an old manifest with an incomplete inventory")
 			}
-			if !strings.Contains(err.Error(), "missing state root") || !strings.Contains(err.Error(), `"backfills"`) {
-				t.Fatalf("current verify error = %v, want missing state root backfills", err)
+			if !strings.Contains(err.Error(), "missing state root") ||
+				(!strings.Contains(err.Error(), `"backfills"`) && !strings.Contains(err.Error(), `"promotions"`)) {
+				t.Fatalf("current verify error = %v, want missing state root (backfills or promotions)", err)
 			}
 		})
 	}

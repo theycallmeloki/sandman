@@ -1,0 +1,22 @@
+trace: aged@master [branch c333333333333333 branch=master] path=result.txt
+complete: false truncated: false origin: pipeline ambiguous: false
+artifact: path=result.txt size=3 hash=h-res present=true
+datum: d1 outcome=success inputHash= outputCommit=c333333333333333 tries=0
+  datum output result.txt size=3 hash=h-res
+datum candidates: 1
+  - d1 outcome=success selected=true outputCommit=c333333333333333 size=3 hash=h-res
+job: id=job-old pipeline=pipe version=1 versionRef=pipeline:pipe@1 specCommit= state=success outputCommit=c333333333333333
+  worker: identity= kind= labels=(none) image= imageDigest=
+  inputCommits: deadbeefdeadbeef
+  manifest: missing
+pipeline: name=pipe version=1 versionRef=pipeline:pipe@1 specCommit= outputBranch=master placement= archived=false
+worker: identity= kind= labels=(none) image= imageDigest=
+inputs: 1
+  - key=raw name= repo=raw@master path=[] commit=deadbeefdeadbeef present=false files=0
+logs: job=job-old state=expired available=false files=0 bytes=0 lines=0 limit=100 truncated=false reason=
+earlier versions: 0
+gaps: 4
+  - logs_expired job-old: logs for terminal job job-old are unavailable (expired by retention or never captured)
+  - missing_input_commit deadbeefdeadbeef: input raw references commit deadbeefdeadbeef which is not in the store
+  - missing_manifest job-old: job job-old has no persisted reproducibility manifest
+  - missing_worker job-old: job job-old has no recorded worker identity

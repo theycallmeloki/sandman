@@ -43,6 +43,9 @@ class JobState:
     CRASHED = "crashed"
 
     TERMINAL = frozenset({SUCCESS, FAILURE, KILLED, SKIPPED, CRASHED})
+    ALL = frozenset(
+        {QUEUED, RUNNING, SUCCESS, FAILURE, KILLED, SKIPPED, CRASHED}
+    )
 
 
 class PipelineState:

@@ -1,0 +1,10 @@
+trace: source@master [branch c444444444444444 branch=master] path=missing.txt
+complete: false truncated: false origin: commit ambiguous: false
+artifact: path=missing.txt size=5 hash= present=false
+datum: (none)
+job: (none)
+inputs: (none)
+logs: job= state=none available=false files=0 bytes=0 lines=0 limit=100 truncated=false reason=
+earlier versions: 0
+gaps: 1
+  - missing_artifact missing.txt: artifact missing.txt at commit c444444444444444 is unavailable

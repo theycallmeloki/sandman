@@ -1,0 +1,19 @@
+lineage: broken@master [branch c333333333333333 branch=master]
+complete: false truncated: true nodes: 2 gaps: 6
+node c333333333333333 depth=0 repo=broken branch=master finished=false files=2
+  file x.txt size=1 hash=hx
+  files truncated: showing 1 of 2
+  producer job job-b pipeline=bp version=1 (pipeline:bp@1) state=success specCommit=
+  worker  kind= labels=(none) image= digest=
+  manifest: missing
+  inputs:
+    - key=raw repo=raw@master path=[] commit=deadbeefdeadbeef present=false
+node c444444444444444 depth=1 repo=derived branch=master finished=true files=0
+  producer job: (none)
+gaps:
+  - commit_not_finished c333333333333333: commit c333333333333333 is not finished
+  - lineage_truncated : lineage traversal stopped after 1000 commit nodes
+  - missing_input_commit deadbeefdeadbeef: job job-b input raw references commit deadbeefdeadbeef which is not in the store
+  - missing_manifest job-b: job job-b has no persisted reproducibility manifest
+  - missing_producer_job c444444444444444: derived commit c444444444444444 has provenance but no producing job record was found
+  - missing_worker job-b: job job-b has no recorded worker identity

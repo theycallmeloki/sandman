@@ -152,6 +152,7 @@ document's `complete` flag is true only when `gaps` is empty and
 | Code | Meaning |
 |---|---|
 | `missing_producer_job` | A derived commit (non-empty provenance) has no producing job record. |
+| `unreadable_producer_job` | A producing job record exists for the commit but cannot be decoded; the gap subject is the job id. |
 | `missing_manifest` | The producing job has no persisted reproducibility manifest. |
 | `missing_worker` | Neither the job nor its manifest records a worker identity. |
 | `missing_input_bindings` | The job's input bindings could not be reconstructed; leaf metadata is reported without fabricated commits. |
@@ -159,6 +160,12 @@ document's `complete` flag is true only when `gaps` is empty and
 | `missing_files` | A commit record exists but its resolved file view could not be read. |
 | `commit_not_finished` | A commit in the lineage is not finished. |
 | `lineage_truncated` | The traversal hit the bounded node cap (1000). |
+
+Retention and GC preserve job records, manifests, per-datum results, output
+commits, artifacts, and the CAS blobs referenced by manifest datum results;
+age retention only removes disposable scratch trees and logs. A corrupt
+producer job record is reported explicitly as `unreadable_producer_job`
+rather than silently degrading a derived revision to a source commit.
 
 File listings are bounded per commit by `--files-limit` (default 200,
 server cap 1000), with `fileCount`, `files`, and `filesTruncated`; manifest

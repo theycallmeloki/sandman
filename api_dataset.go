@@ -344,6 +344,45 @@ type lineageJobLookup struct {
 	d        *daemon
 	scanned  bool
 	byOutput map[string]*jobRec
+	corrupt  map[string]lineageCorruptProducer
+}
+
+func (l *lineageJobLookup) scan() {
+	if l.scanned {
+		return
+	}
+	l.scanned = true
+	l.byOutput = map[string]*jobRec{}
+	l.corrupt = map[string]lineageCorruptProducer{}
+	entries, err := os.ReadDir(filepath.Join(l.d.state, "jobs"))
+	if err != nil {
+		return
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		rec, err := l.d.loadJobRec(name)
+		if err != nil {
+			if outCommit, cp, ok := readCorruptProducerHint(l.d.jobDir(name), name); ok {
+				if _, exists := l.corrupt[outCommit]; !exists {
+					l.corrupt[outCommit] = cp
+				}
+			}
+			continue
+		}
+		if rec.OutputCommit == "" {
+			continue
+		}
+		cur, exists := l.byOutput[rec.OutputCommit]
+		if !exists || rec.ID < cur.ID {
+			l.byOutput[rec.OutputCommit] = rec
+		}
+	}
 }
 
 // producer resolves the deterministic producing job for an output commit:
@@ -353,37 +392,37 @@ func (l *lineageJobLookup) producer(commitID string) (*jobRec, bool) {
 	if commitID == "" {
 		return nil, false
 	}
+	var indexedCorrupt *lineageCorruptProducer
 	if id, ok := l.d.outputJobs().Smallest(commitID); ok {
 		if rec, err := l.d.loadJobRec(id); err == nil {
 			return rec, true
+		} else if _, statErr := os.Stat(filepath.Join(l.d.jobDir(id), "job.json")); statErr == nil {
+			// The output index named this job for the commit, but its
+			// record on disk cannot be decoded. Keep the hint even when
+			// the raw file is not even valid JSON.
+			indexedCorrupt = &lineageCorruptProducer{ID: id}
 		}
 	}
-	if !l.scanned {
-		l.scanned = true
-		l.byOutput = map[string]*jobRec{}
-		entries, err := os.ReadDir(filepath.Join(l.d.state, "jobs"))
-		if err == nil {
-			names := make([]string, 0, len(entries))
-			for _, e := range entries {
-				if e.IsDir() {
-					names = append(names, e.Name())
-				}
-			}
-			sort.Strings(names)
-			for _, name := range names {
-				rec, err := l.d.loadJobRec(name)
-				if err != nil || rec.OutputCommit == "" {
-					continue
-				}
-				cur, exists := l.byOutput[rec.OutputCommit]
-				if !exists || rec.ID < cur.ID {
-					l.byOutput[rec.OutputCommit] = rec
-				}
-			}
-		}
+	l.scan()
+	if rec, ok := l.byOutput[commitID]; ok {
+		return rec, true
 	}
-	rec, ok := l.byOutput[commitID]
-	return rec, ok
+	if _, ok := l.corrupt[commitID]; !ok && indexedCorrupt != nil {
+		l.corrupt[commitID] = *indexedCorrupt
+	}
+	return nil, false
+}
+
+// corruptProducer reports a job record that exists for commitID but could
+// not be decoded, so callers emit an explicit gap instead of treating the
+// commit as source input or silently dropping the derivation.
+func (l *lineageJobLookup) corruptProducer(commitID string) (lineageCorruptProducer, bool) {
+	if commitID == "" {
+		return lineageCorruptProducer{}, false
+	}
+	l.scan()
+	cp, ok := l.corrupt[commitID]
+	return cp, ok
 }
 
 func lineageManifestInputs(bindings []inputBinding) []client.ManifestInput {
@@ -475,9 +514,7 @@ func lineageJobFromRec(rec *jobRec) client.LineageJob {
 		}
 		if m.PipelineVersion != 0 {
 			job.PipelineVersion = m.PipelineVersion
-			if m.PipelineVersionRef != "" {
-				job.PipelineVersionRef = m.PipelineVersionRef
-			}
+			job.PipelineVersionRef = fmt.Sprintf("pipeline:%s@%d", job.Pipeline, job.PipelineVersion)
 		}
 		lm := &client.LineageManifest{
 			ID:                 m.ID,
@@ -641,6 +678,8 @@ func (d *daemon) datasetLineage(repo, ref string, filesLimit int) (client.Datase
 				}
 			}
 			node.ProducerJob = &job
+		} else if cp, corrupt := lookup.corruptProducer(cm.ID); corrupt {
+			addGap("unreadable_producer_job", cp.ID, fmt.Sprintf("producing job record %s for commit %s is unreadable", cp.ID, cm.ID))
 		} else if len(cm.Provenance) > 0 {
 			addGap("missing_producer_job", cm.ID, fmt.Sprintf("derived commit %s has provenance but no producing job record was found", cm.ID))
 		}

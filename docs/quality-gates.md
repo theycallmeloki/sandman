@@ -188,6 +188,88 @@ the same rules but reject glob metacharacters (`*`, `?`, `[`, `]`).
 
 An empty `quarantine: {}` block is valid and selects the defaults above.
 
+## Runtime enforcement
+
+After a job's datums finish, merge its staged output, and before terminal
+publication, the daemon evaluates the pipeline version's quality block against
+the staged output and writes the structured report to the job's durable
+evidence sidecar (`<state>/jobs/<jobID>/quality.json`). A pipeline without a
+`quality` block behaves exactly as before.
+
+A failed gate never publishes or replaces the pipeline's production output:
+the opened output commit stays unpublished, the branch head does not move, and
+no downstream pipeline is notified. The job settles in the existing terminal
+`failure` state with a quality-specific reason and quality evidence. Bounded
+failed check evidence, the effective policy, and the quarantine destination
+are included in the quality report.
+
+Effective quarantine policy is resolved from the quality block:
+
+| Policy | Behavior on a failed gate |
+| --- | --- |
+| `quarantine` (default; `enabled` defaults to `true`) | Copy the staged output into a dedicated quarantine commit before settling the job failed. |
+| `fail` (`onFailure: fail`) | Reject the output without a quarantine copy. |
+| disabled (`enabled: false`) | Disable quarantine handling: reject the output without a quarantine copy. The quality gate still fails the job. |
+
+Resolved destination defaults:
+
+- `repository`: when omitted, `quarantine` is used (created on demand). A
+  pipeline named `quarantine` falls back to `<pipeline>-quarantine` so the
+  pipeline's own production output repository is never targeted. An explicit
+  quarantine repository must be declared under `repos` and must not be the
+  pipeline's own output repository.
+- `branch`: when omitted, the default branch (`master`) is used. Sandman
+  branch refs are single path components, so git-style separators in a
+  declared quarantine branch are normalized to `-` (for example
+  `quarantine/out` becomes `quarantine-out`); the evidence records the actual
+  committed branch.
+- `pathPrefix`: when omitted, `.quarantine` is used. Quarantined files land at
+  `<pathPrefix>/<relative output path>` in the destination commit.
+
+Quarantine publications set `Notify=false`: they never trigger downstream
+pipelines and never touch the pipeline's production output branch. The
+quarantine commit id, repository, branch, and path prefix are recorded in the
+report (`quarantine`), the job's `quality` summary, and pipeline
+`lastQuality`.
+
+### Failure, isolation, and unavailable-evidence behavior
+
+| Condition | Behavior |
+| --- | --- |
+| Built-in or custom check fails with policy `quarantine` | Quarantine commit is written and finished first; job settles `failure`; report `passed=false`, `quarantined=true`, `quarantine.commit` set; production output and downstream untouched. |
+| Built-in or custom check fails with policy `fail` or `enabled: false` | No quarantine write; job settles `failure`; report `passed=false`, `quarantined=false`, effective policy recorded; production output and downstream untouched. |
+| Quarantine target write fails (invalid destination, store error, finish failure) | Job fails closed with `quality gate failed: quarantine write failed: ...`; job quality state is `quarantine_failed`; report `quarantined=false` and `quarantine.error` describes the failure; production output and downstream untouched. A partial quarantine commit is never treated as published. |
+| Quality report persistence fails (or the persisted quality block cannot be decoded) | Job fails closed (`quality evaluation: ...` or `quality report persistence failed: ...`) with no production publication and no downstream trigger. |
+| Quality report sidecar missing or corrupt at inspection/status time | Never treated as passed. Job inspection keeps the durable quality summary and sets `quality.reportAvailable=false` with `quality.reportError`; `qualityReport` is absent. The quality evidence endpoint returns not-found for a missing sidecar and an error for a corrupt one. |
+| Historical execution (full replay, failed-only replay, backfill) fails quality | Identical failed-gate isolation: no production/replay/backfill output branch publication, no downstream trigger, and no live pipeline `lastQuality`/state/health mutation. The quarantine branch is isolated per job as `<branch>-<jobID>` so live quarantine state is never overwritten. |
+| Historical execution's side-effect policy already disables egress/stats/dedup/downstream | Quality enforcement adds no live side effects; rejected historical output writes no live dedup/stats/egress state. |
+
+### Diagnostic surfaces
+
+- **Job JSON** (`GET /api/v1/jobs/{id}`, job listings): terminal state remains
+  `failure`; `reason` distinguishes plain rejection, quarantine
+  (`output quarantined at <repo>@<branch>:<prefix> (commit <id>)`), and
+  quarantine write failure. `quality` carries `state` (`passed`, `failed`,
+  `quarantined`, `quarantine_failed`, `unavailable`), `passed`, `quarantined`,
+  `policy`, `reason`, `failedChecks`, `quarantine` evidence, and sidecar
+  availability. Job inspection also attaches the full `qualityReport` when the
+  sidecar is readable; the same report is available at
+  `GET /api/v1/jobs/{id}/quality`.
+- **Pipeline JSON** (`GET /api/v1/pipelines`, pipeline inspection): live
+  quality outcomes are reflected in `lastQuality` without changing the
+  pipeline's scheduling state.
+- **Project status** (`sandman status <project>`): pipeline health includes the
+  last quality outcome; recent failures carry the job's `quality` summary in
+  JSON and human output.
+- **Doctor / health** (`GET /api/v1/health`, `sandman doctor`,
+  `sandman check`): `pipelines.qualityFailed`, `pipelines.quarantined`, and
+  sorted `pipelines.qualityFailing` counts/names are reported, and a
+  `quality_failures` warning issue is raised (doctor status degrades).
+- **Exit codes**: `sandman pipeline run --wait` already exits non-zero for any
+  non-success terminal job, so a quality failure exits 1 with the quality
+  reason and JSON job evidence; `sandman promote apply --policy require`
+  refuses failed/unavailable quality outcomes (promotion validation).
+
 ## Diagnostics
 
 Quality validation uses the same deterministic, bounded report as all

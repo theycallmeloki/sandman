@@ -121,6 +121,7 @@ makes `complete` false:
 | `logs_unavailable` | Log files exist but the bounded reader failed to read them. |
 | `missing_manifest` | The producing job has no persisted reproducibility manifest. Job-record per-datum evidence, when present, is still reported. |
 | `missing_producer_job` | A derived commit (non-empty provenance) has no producing job record; a source/manual commit with no provenance is not a gap. |
+| `unreadable_producer_job` | A producing job record for the commit exists but cannot be decoded; the job id is the gap subject. Derivation is still followed through recorded provenance input commits. |
 | `missing_input_bindings` | The producing job's input bindings could not be reconstructed. |
 | `missing_input_commit` | An input binding references a commit id that is not present in the store. |
 | `missing_worker` | Neither the job nor its manifest records a worker identity. |
@@ -135,6 +136,12 @@ log retention pruned them, the report carries `logs.state: "expired"`,
 `logs.available: false`, empty `logs.lines`, and `gaps[].code:
 "logs_expired"`; it never errors and never fabricates lines. See
 [log-retention.md](log-retention.md) for retention policy and pruning.
+
+Job records, manifests, per-datum results, output commits, artifacts, and
+the CAS blobs named by manifest datum results are protected from retention
+and GC; only scratch trees and logs are age-pruned. If a manifest
+referenced blob or target artifact is missing, trace reports
+`missing_artifact` rather than silently omitting the evidence.
 
 ## API endpoint and client
 

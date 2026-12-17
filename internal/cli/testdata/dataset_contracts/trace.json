@@ -1,0 +1,225 @@
+{
+  "ambiguous": true,
+  "artifact": {
+    "path": "result.txt",
+    "size": 7,
+    "hash": "h-out",
+    "present": true
+  },
+  "complete": true,
+  "datum": {
+    "datumId": "d1",
+    "outcome": "success",
+    "inputHash": "agg",
+    "inputFiles": [
+      {
+        "path": "in.txt",
+        "hash": "h-in",
+        "size": 3
+      }
+    ],
+    "outputFiles": [
+      {
+        "path": "result.txt",
+        "hash": "h-one",
+        "size": 3
+      }
+    ],
+    "outputCommit": "c222222222222222"
+  },
+  "datumCandidates": [
+    {
+      "datumId": "d1",
+      "outcome": "success",
+      "outputCommit": "c222222222222222",
+      "hash": "h-one",
+      "size": 3,
+      "selected": true
+    },
+    {
+      "datumId": "d2",
+      "outcome": "success",
+      "outputCommit": "c222222222222222",
+      "hash": "h-two",
+      "size": 3,
+      "selected": false
+    }
+  ],
+  "datumCandidatesTruncated": false,
+  "earlierVersions": [
+    {
+      "commit": "c333333333333333",
+      "repo": "out",
+      "branch": "master",
+      "description": "older",
+      "createdAt": "2026-12-16T00:00:00Z",
+      "finished": true,
+      "size": 3,
+      "hash": "h-old"
+    }
+  ],
+  "earlierVersionsTruncated": false,
+  "gaps": [],
+  "inputs": [
+    {
+      "path": [],
+      "key": "raw",
+      "name": "raw",
+      "repo": "raw",
+      "branch": "master",
+      "commit": "c111111111111111",
+      "present": true,
+      "fileCount": 1,
+      "files": [
+        {
+          "path": "in.txt",
+          "size": 3,
+          "hash": "h-in"
+        }
+      ],
+      "filesTruncated": false
+    }
+  ],
+  "job": {
+    "id": "job-1",
+    "pipeline": "pipe",
+    "pipelineVersion": 2,
+    "pipelineVersionRef": "pipeline:pipe@2",
+    "specCommit": "spec-1",
+    "state": "success",
+    "reason": "done",
+    "worker": "worker-1",
+    "workerKind": "worker",
+    "workerLabels": [
+      "cpu",
+      "gpu"
+    ],
+    "image": "alpine",
+    "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "started": "2026-12-17T00:00:00Z",
+    "finished": "2026-12-17T00:00:05Z",
+    "outputCommit": "c222222222222222",
+    "inputCommits": [
+      "c111111111111111"
+    ],
+    "inputBindings": [
+      {
+        "key": "raw",
+        "repo": "raw",
+        "branch": "master",
+        "commit": "c111111111111111"
+      }
+    ],
+    "manifest": {
+      "id": "manifest-1",
+      "schemaVersion": 1,
+      "jobId": "job-1",
+      "pipeline": "pipe",
+      "pipelineVersion": 2,
+      "pipelineVersionRef": "spec-1",
+      "state": "success",
+      "createdAt": "2026-12-17T00:00:05Z",
+      "worker": {
+        "identity": "worker-1",
+        "kind": "worker",
+        "labels": [
+          "cpu",
+          "gpu"
+        ]
+      },
+      "inputCommits": [
+        "c111111111111111"
+      ],
+      "outputCommit": "c222222222222222",
+      "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "transformHash": "transform-hash",
+      "datumResults": [
+        {
+          "datumId": "d1",
+          "outcome": "success",
+          "inputHash": "agg",
+          "inputFiles": [
+            {
+              "path": "in.txt",
+              "hash": "h-in",
+              "size": 3
+            }
+          ],
+          "outputFiles": [
+            {
+              "path": "result.txt",
+              "hash": "h-one",
+              "size": 3
+            }
+          ],
+          "outputCommit": "c222222222222222",
+          "tries": 1
+        }
+      ],
+      "datumResultsTruncated": false
+    }
+  },
+  "logs": {
+    "jobId": "job-1",
+    "state": "available",
+    "available": true,
+    "fileCount": 1,
+    "bytes": 60,
+    "lines": [
+      "line-one",
+      "line-two",
+      "line-three"
+    ],
+    "truncated": false,
+    "limit": 25
+  },
+  "origin": "pipeline",
+  "path": "result.txt",
+  "pipeline": {
+    "name": "pipe",
+    "version": 2,
+    "versionRef": "pipeline:pipe@2",
+    "specCommit": "spec-1",
+    "description": "demo pipeline",
+    "outputBranch": "master",
+    "placement": "local",
+    "archived": false,
+    "transform": {
+      "hash": "transform-hash",
+      "image": "alpine",
+      "cmd": [
+        "sh",
+        "-c",
+        "cat"
+      ],
+      "envNames": [
+        "API_TOKEN"
+      ],
+      "secretNames": [
+        "credentials"
+      ],
+      "secretEnvNames": [
+        "CREDENTIALS"
+      ]
+    }
+  },
+  "revision": {
+    "repo": "out",
+    "ref": "master",
+    "kind": "branch",
+    "commit": "c222222222222222",
+    "branch": "master"
+  },
+  "schemaVersion": 1,
+  "truncated": false,
+  "worker": {
+    "identity": "worker-1",
+    "kind": "worker",
+    "labels": [
+      "cpu",
+      "gpu"
+    ],
+    "image": "alpine",
+    "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+}

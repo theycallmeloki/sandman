@@ -118,7 +118,12 @@ func TestStorageAttributionReconcilesAndAttributesOwners(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	writeStorageFixture(t, filepath.Join(state, "jobs", "j1", "job.json"), 5, time.Time{})
+	if err := os.MkdirAll(filepath.Join(state, "jobs", "j1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, "jobs", "j1", "job.json"), []byte(`{"id":"j1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	writeStorageFixture(t, filepath.Join(state, "jobs", "j1", "out", "file"), 10, time.Time{})
 	writeStorageFixture(t, filepath.Join(state, "logs", "j1.jsonl"), 7, time.Time{})
 

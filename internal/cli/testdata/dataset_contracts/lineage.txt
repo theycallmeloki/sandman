@@ -1,0 +1,13 @@
+lineage: out@master [branch c222222222222222 branch=master]
+complete: true truncated: false nodes: 2 gaps: 0
+node c222222222222222 depth=0 repo=out branch=master finished=true files=1
+  file result.txt size=4 hash=h-out
+  producer job job-1 pipeline=pipe version=2 (pipeline:pipe@2) state=success specCommit=spec-1
+  worker worker-1 kind=worker labels=gpu image=alpine digest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  manifest manifest-1 schemaVersion=1 datumResults=1
+    datum d1 output result.txt size=4 hash=h-out
+  inputs:
+    - key=raw repo=raw@master path=[] commit=c111111111111111 present=true
+node c111111111111111 depth=1 repo=raw branch=master finished=true files=1
+  file input.txt size=3 hash=h-in
+  producer job: (none)

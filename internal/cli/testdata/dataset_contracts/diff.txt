@@ -1,0 +1,8 @@
+from: data@v1 [tag c111111111111111 branch=master tag=data@v1]
+to: data@master [branch c222222222222222 branch=master]
+rename detection: none
+changes: 3 (added 1, modified 1, deleted 1, unchanged 2)
+~ a.txt oldSize=3 newSize=9 oldHash=h-mod-old newHash=h-mod-new
+- b.txt size=3 hash=h-deleted
+showing 1-2 of 3 changes
+next page: --offset 2

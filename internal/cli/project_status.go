@@ -122,6 +122,18 @@ func renderProjectStatus(w io.Writer, r *project.StatusReport) {
 				line += " reason=" + ps.Health.Reason
 			}
 			_, _ = fmt.Fprintln(w, line)
+			if q := ps.Health.Quality; q != nil {
+				qline := fmt.Sprintf("    quality: state=%s policy=%s passed=%t quarantined=%t",
+					q.State, q.Policy, q.Passed, q.Quarantined)
+				if q.Quarantine != nil && q.Quarantine.Commit != "" {
+					qline += fmt.Sprintf(" destination=%s@%s:%s commit=%s",
+						q.Quarantine.Repository, q.Quarantine.Branch, q.Quarantine.PathPrefix, q.Quarantine.Commit)
+				}
+				if q.Reason != "" {
+					qline += " reason=" + q.Reason
+				}
+				_, _ = fmt.Fprintln(w, qline)
+			}
 			if ps.Health.LastSuccessAt != "" {
 				_, _ = fmt.Fprintf(w, "    last success: %s\n", ps.Health.LastSuccessAt)
 			}
@@ -170,6 +182,13 @@ func renderProjectStatus(w io.Writer, r *project.StatusReport) {
 			}
 			if fj.Reason != "" {
 				line += " reason=" + fj.Reason
+			}
+			if q := fj.Quality; q != nil {
+				line += " quality=" + q.State
+				if q.Quarantined && q.Quarantine != nil && q.Quarantine.Commit != "" {
+					line += fmt.Sprintf(" quarantine=%s@%s:%s#%s",
+						q.Quarantine.Repository, q.Quarantine.Branch, q.Quarantine.PathPrefix, q.Quarantine.Commit)
+				}
 			}
 			if fj.Finished != "" {
 				line += " finished=" + fj.Finished

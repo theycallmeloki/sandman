@@ -84,6 +84,10 @@ type PipelineHealth struct {
 	Failed         int      `json:"failed"`
 	WaitingReasons []string `json:"waitingReasons"`
 	Hint           string   `json:"hint,omitempty"`
+	// Quality is the pipeline's latest live quality-gate outcome when its
+	// jobs declare a quality block (including quarantine destination or
+	// failure reason). Historical/replay/backfill outcomes never appear.
+	Quality *client.JobQuality `json:"quality,omitempty"`
 }
 
 // DriftReport summarizes local-vs-live differences. Changed is true when a
@@ -131,7 +135,11 @@ type FailedJobStatus struct {
 	Finished     string        `json:"finished,omitempty"`
 	Blockers     []string      `json:"blockers,omitempty"`
 	FailedDatums []FailedDatum `json:"failedDatums,omitempty"`
-	Hint         string        `json:"hint"`
+	// Quality is the failed job's quality-gate outcome when its pipeline
+	// declares a quality block (distinguishes failed/quarantined/
+	// quarantine_failed and carries the quarantine commit evidence).
+	Quality *client.JobQuality `json:"quality,omitempty"`
+	Hint    string             `json:"hint"`
 }
 
 // FailedDatum is one failed datum reported by explain-job.
@@ -270,6 +278,7 @@ func StatusLive(c StatusClient, p *Project, file string) (*StatusReport, error) 
 			report.Pipelines = append(report.Pipelines, ps)
 			continue
 		}
+		ps.Health.Quality = live.LastQuality
 
 		// Pipeline health: explain-pipeline is bounded and carries
 		// queued/running blockers; fall back to the live record if it is
@@ -406,6 +415,7 @@ func StatusLive(c StatusClient, p *Project, file string) (*StatusReport, error) 
 			Reason:   job.Reason,
 			Started:  job.Started,
 			Finished: job.Finished,
+			Quality:  job.Quality,
 			Hint:     "sandman explain job " + job.ID,
 		}
 		ex, exErr := c.ExplainJob(job.ID)

@@ -8,6 +8,7 @@ from typing import Any, Callable, Mapping
 from ._version import __version__
 from .api.commits import CommitsAPI
 from .api.jobs import JobsAPI
+from .api.pipelines import PipelinesAPI
 from .api.repos import ReposAPI
 from .api.system import SystemAPI
 from .auth import BasicAuth
@@ -51,6 +52,7 @@ class Sandman:
         self.repos = ReposAPI(self)
         self.commits = CommitsAPI(self)
         self.jobs = JobsAPI(self)
+        self.pipelines = PipelinesAPI(self)
         self.system = SystemAPI(self)
 
     @property

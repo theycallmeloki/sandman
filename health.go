@@ -171,7 +171,7 @@ func (d *daemon) healthReport(now time.Time) (client.HealthReport, error) {
 		GeneratedAt:               now.Format(time.RFC3339Nano),
 		Daemon:                    client.DaemonHealth{Name: d.name, Version: Version},
 		InterruptedTransactionIDs: []string{},
-		Pipelines:                 client.PipelinesHealth{Failing: []string{}},
+		Pipelines:                 client.PipelinesHealth{Failing: []string{}, QualityFailing: []string{}},
 		Queue:                     client.QueueHealth{Known: true},
 		Alerts:                    []client.HealthAlert{},
 		Issues:                    []client.HealthIssue{},
@@ -596,6 +596,7 @@ func (d *daemon) collectPipelineHealth(rep *client.HealthReport) error {
 		return fmt.Errorf("health: pipelines: %w", err)
 	}
 	failing := []string{}
+	qualityFailing := []string{}
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
@@ -613,6 +614,15 @@ func (d *daemon) collectPipelineHealth(rep *client.HealthReport) error {
 			name = rec.Pipeline.Name
 		}
 		rep.Pipelines.Total++
+		if q := rec.LastQuality; q != nil {
+			switch q.State {
+			case client.QualityStateQuarantined:
+				rep.Pipelines.Quarantined++
+			case client.QualityStateFailed, client.QualityStateQuarantineFailed, client.QualityStateUnavailable:
+				rep.Pipelines.QualityFailed++
+				qualityFailing = append(qualityFailing, name)
+			}
+		}
 		if rec.Stopped {
 			rep.Pipelines.Stopped++
 			continue
@@ -636,6 +646,8 @@ func (d *daemon) collectPipelineHealth(rep *client.HealthReport) error {
 	}
 	sort.Strings(failing)
 	rep.Pipelines.Failing = failing
+	sort.Strings(qualityFailing)
+	rep.Pipelines.QualityFailing = qualityFailing
 	return nil
 }
 
@@ -731,6 +743,13 @@ func classifyHealth(rep *client.HealthReport, now time.Time) {
 		add("warning", "failed_chain",
 			fmt.Sprintf("%d failed/crashed pipeline(s): %s",
 				rep.Pipelines.Failed+rep.Pipelines.Crashed, alertNameList(rep.Pipelines.Failing)))
+	}
+	if rep.Pipelines.QualityFailed > 0 || rep.Pipelines.Quarantined > 0 {
+		msg := fmt.Sprintf("%d pipeline(s) with failed quality gates, %d quarantined", rep.Pipelines.QualityFailed, rep.Pipelines.Quarantined)
+		if len(rep.Pipelines.QualityFailing) > 0 {
+			msg += ": " + alertNameList(rep.Pipelines.QualityFailing)
+		}
+		add("warning", "quality_failures", msg)
 	}
 	if status := queueAlertStatus(rep.Queue); status == client.AlertStatusCritical || status == client.AlertStatusWarning {
 		sev := "warning"

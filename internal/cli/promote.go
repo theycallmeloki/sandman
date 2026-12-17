@@ -7,6 +7,8 @@ package cli
 // and docs/adr/0004-dataset-promotion.md.
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -29,7 +31,7 @@ func newPromoteCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	cmd.AddCommand(newPromotePlanCmd())
+	cmd.AddCommand(newPromotePlanCmd(), newPromoteApplyCmd(), newPromoteInspectCmd(), newPromoteListCmd())
 	return cmd
 }
 
@@ -187,6 +189,10 @@ func failPromotionEnvelope(cmd *cobra.Command, jsonMode bool, code string, exitC
 // usage/connection failures, generic HTTP status classification, and the
 // additive promotion reason/details fields for typed promotion refusals.
 func failPromotionRequest(cmd *cobra.Command, jsonMode bool, verb string, err error) error {
+	return failPromotionRequestWithKey(cmd, jsonMode, verb, err, "")
+}
+
+func failPromotionRequestWithKey(cmd *cobra.Command, jsonMode bool, verb string, err error, key string) error {
 	var pe *client.PromotionError
 	if errors.As(err, &pe) {
 		code, exitCode := ErrorCodeOperation, 1
@@ -201,10 +207,17 @@ func failPromotionRequest(cmd *cobra.Command, jsonMode bool, verb string, err er
 			code = ErrorCodeAPI
 		}
 		msg := fmt.Sprintf("%s: %s", verb, pe.Error())
+		if pe.Status >= 500 && key != "" {
+			msg += fmt.Sprintf(" (idempotency key %s; retry the same request with the same key to reconcile)", key)
+		}
+		effectiveKey := pe.IdempotencyKey
+		if effectiveKey == "" {
+			effectiveKey = key
+		}
 		details := &promotionEnvelopeDetails{
 			reason:                  pe.Code,
 			promotionID:             pe.PromotionID,
-			idempotencyKey:          pe.IdempotencyKey,
+			idempotencyKey:          effectiveKey,
 			expectedDestinationHead: pe.ExpectedDestinationHead,
 			currentDestinationHead:  pe.CurrentDestinationHead,
 			blocking:                pe.Blocking,
@@ -214,11 +227,20 @@ func failPromotionRequest(cmd *cobra.Command, jsonMode bool, verb string, err er
 	}
 	if isConnErr(err.Error()) {
 		msg := fmt.Sprintf("%s: %v (daemon not reachable at %s — is it running? start it with `sandman daemon`)", verb, err, addr)
-		return failPromotionEnvelope(cmd, jsonMode, ErrorCodeUnreachable, 1, 0, msg, nil, err)
+		var details *promotionEnvelopeDetails
+		if key != "" {
+			msg += fmt.Sprintf(" (idempotency key %s; outcome is ambiguous — retry the same request with the same key to reconcile)", key)
+			details = &promotionEnvelopeDetails{idempotencyKey: key}
+		}
+		return failPromotionEnvelope(cmd, jsonMode, ErrorCodeUnreachable, 1, 0, msg, details, err)
 	}
 	code, exitCode, status := classifyProductError(err)
 	msg := fmt.Sprintf("%s: %v", verb, err)
-	return failPromotionEnvelope(cmd, jsonMode, code, exitCode, status, msg, nil, err)
+	var details *promotionEnvelopeDetails
+	if key != "" {
+		details = &promotionEnvelopeDetails{idempotencyKey: key}
+	}
+	return failPromotionEnvelope(cmd, jsonMode, code, exitCode, status, msg, details, err)
 }
 
 func printPromotionPlan(w io.Writer, p client.PromotionPlan) {
@@ -340,6 +362,273 @@ func printPromotionPlan(w io.Writer, p client.PromotionPlan) {
 		p.Delivery.Key, p.Delivery.Existing, p.Delivery.ExistingState, p.Delivery.Notify, p.Delivery.Action)
 	if p.Delivery.Reason != "" {
 		fmt.Fprintf(w, " reason=%s", p.Delivery.Reason)
+	}
+	_, _ = fmt.Fprintln(w)
+}
+
+// newPromoteApplyCmd is `sandman promote apply`: the guarded, idempotent
+// destination branch CAS with a durable audit manifest. Retrying with the
+// same --idempotency-key (or the generated key reported in results/failures)
+// reconciles a lost response without a second branch move or delivery.
+func newPromoteApplyCmd() *cobra.Command {
+	var to, expectHead, expectSource, expectPlan, policy, idemKey string
+	var allowEmpty, asJSON bool
+	cmd := &cobra.Command{
+		Use:   "apply <source> --to <destination> --expect-head <commit>",
+		Short: "atomically promote a revision onto a destination branch with an audit manifest",
+		Long: `Apply a guarded, idempotent promotion: the destination branch moves from
+the exact expected head to the existing finished source revision in the same
+repository (atomic compare-and-swap), records an immutable audit manifest,
+and journals downstream delivery exactly once through the existing durable
+delivery path. Stale heads, changed source/plan pins, failed required
+validation, and missing evidence are refused before mutation. A no-op
+(source already the destination head) writes no ref and triggers nothing.
+
+A random 32-hex idempotency key is generated when --idempotency-key is
+omitted and is reported in the result and failure envelopes; retry an
+ambiguous/lost response with the same key to reconcile. --expect-head is
+required and must match the reviewed plan's expectedDestinationHead.`,
+		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProduct(cmd, asJSON, func() error {
+				if strings.TrimSpace(to) == "" {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: --to <destination> is required"), false)
+				}
+				if _, err := promotion.ParseSourceRef(args[0]); err != nil {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: %w", err), false)
+				}
+				if _, err := promotion.ParseDestinationRef(to); err != nil {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: %w", err), false)
+				}
+				if strings.TrimSpace(expectHead) == "" {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: --expect-head <commit> is required"), false)
+				}
+				if !validPromotionCommitPin(expectHead) {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: --expect-head must be a 16-hex commit id"), false)
+				}
+				if expectSource != "" && !validPromotionCommitPin(expectSource) {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: --expect-source must be a 16-hex commit id"), false)
+				}
+				if expectPlan != "" && !validPromotionPlanHashPin(expectPlan) {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: --expect-plan must be a 64-hex lowercase SHA-256 plan hash"), false)
+				}
+				normalizedPolicy, err := promotion.NormalizeValidationPolicy(policy)
+				if err != nil {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: %w", err), false)
+				}
+				key := idemKey
+				if key == "" {
+					key, err = generatePromotionIdempotencyKey()
+					if err != nil {
+						return failProduct(cmd, asJSON, ErrorCodeOperation, 1, 0, fmt.Errorf("promote apply: generate idempotency key: %w", err), false)
+					}
+				} else if err := promotion.ValidateIdempotencyKey(key); err != nil {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: %w", err), false)
+				}
+				res, err := cliClient().ApplyPromotion(client.PromotionApplyRequest{
+					Action:                  promotion.ActionPromote,
+					Source:                  args[0],
+					Destination:             to,
+					ExpectedDestinationHead: strings.ToLower(expectHead),
+					ExpectedSourceCommit:    strings.ToLower(expectSource),
+					ExpectedPlanHash:        expectPlan,
+					ValidationPolicy:        normalizedPolicy,
+					AllowEmpty:              allowEmpty,
+					IdempotencyKey:          key,
+				})
+				if err != nil {
+					return failPromotionRequestWithKey(cmd, asJSON, "promote apply", err, key)
+				}
+				if asJSON {
+					if err := writeVersionedJSON(cmd.OutOrStdout(), client.PromotionSchemaVersion, res); err != nil {
+						return err
+					}
+					return nil
+				}
+				printPromotionRecord(cmd.OutOrStdout(), res)
+				return nil
+			})
+		},
+	}
+	cmd.Flags().StringVar(&to, "to", "", "destination ref (repo@branch, or bare branch in the source repo)")
+	cmd.Flags().StringVar(&expectHead, "expect-head", "", "required exact destination head commit (CAS precondition)")
+	cmd.Flags().StringVar(&expectSource, "expect-source", "", "optional exact resolved source commit pin")
+	cmd.Flags().StringVar(&expectPlan, "expect-plan", "", "optional exact reviewed plan hash pin")
+	cmd.Flags().StringVar(&policy, "validation-policy", promotion.PolicyRequire, "validation policy: require or advisory")
+	cmd.Flags().BoolVar(&allowEmpty, "allow-empty", false, "explicitly allow an empty source revision")
+	cmd.Flags().StringVar(&idemKey, "idempotency-key", "", "persistent apply key; generated 32-hex when omitted")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable promotion audit record JSON document")
+	productFlagErrors(cmd, &asJSON)
+	return cmd
+}
+
+func newPromoteInspectCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:           "inspect <promotion-id>",
+		Short:         "inspect a persisted promotion audit manifest",
+		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProduct(cmd, asJSON, func() error {
+				rec, err := cliClient().InspectPromotion(args[0])
+				if err != nil {
+					return failPromotionRequest(cmd, asJSON, "promote inspect", err)
+				}
+				if asJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), client.PromotionSchemaVersion, rec)
+				}
+				printPromotionRecord(cmd.OutOrStdout(), rec)
+				return nil
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable promotion audit record JSON document")
+	productFlagErrors(cmd, &asJSON)
+	return cmd
+}
+
+func newPromoteListCmd() *cobra.Command {
+	var destination, status string
+	var limit int
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:           "list",
+		Short:         "list persisted promotion audit manifests (newest first)",
+		Args:          jsonArgs(&asJSON, cobra.NoArgs),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProduct(cmd, asJSON, func() error {
+				if limit < 1 || limit > 200 {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote list: --limit must be between 1 and 200"), false)
+				}
+				res, err := cliClient().ListPromotions(destination, status, limit)
+				if err != nil {
+					return failPromotionRequest(cmd, asJSON, "promote list", err)
+				}
+				if asJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), client.PromotionSchemaVersion, res)
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "promotion records: %d (truncated=%t)\n", len(res.Promotions), res.Truncated)
+				for _, rec := range res.Promotions {
+					fmt.Fprintf(cmd.OutOrStdout(), "  %s action=%s status=%s destination=%s result=%s created=%s completed=%s\n",
+						rec.ID, rec.Action, rec.Status, rec.Destination.Ref, rec.ResultRevision, rec.CreatedAt, rec.CompletedAt)
+				}
+				return nil
+			})
+		},
+	}
+	cmd.Flags().StringVar(&destination, "destination", "", "filter by destination repo@branch")
+	cmd.Flags().StringVar(&status, "status", "", "filter by record status")
+	cmd.Flags().IntVar(&limit, "limit", 50, "maximum records returned (1..200)")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable promotion list JSON document")
+	productFlagErrors(cmd, &asJSON)
+	return cmd
+}
+
+func validPromotionCommitPin(s string) bool {
+	if len(s) != 16 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
+func validPromotionPlanHashPin(s string) bool {
+	if len(s) != 64 || s != strings.ToLower(s) {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
+func generatePromotionIdempotencyKey() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
+}
+
+func printPromotionRecord(w io.Writer, rec client.PromotionRecord) {
+	fmt.Fprintf(w, "promotion record: action=%s status=%s id=%s\n", rec.Action, rec.Status, rec.ID)
+	fmt.Fprintf(w, "idempotency key: %s replayed=%t\n", rec.IdempotencyKey, rec.Replayed)
+	fmt.Fprintf(w, "source: %s repo=%s branch=%s commit=%s originBranch=%s finished=%t empty=%t\n",
+		rec.Source.Ref, rec.Source.Repo, rec.Source.Branch, rec.Source.Commit, rec.Source.OriginBranch, rec.Source.Finished, rec.Source.Empty)
+	fmt.Fprintf(w, "destination: %s repo=%s branch=%s priorHead=%s resultingHead=%s\n",
+		rec.Destination.Ref, rec.Destination.Repo, rec.Destination.Branch, headLabel(rec.Destination.PriorHead), headLabel(rec.Destination.ResultingHead))
+	fmt.Fprintf(w, "expected head: %s\n", headLabel(rec.ExpectedDestinationHead))
+	fmt.Fprintf(w, "result revision: %s\n", headLabel(rec.ResultRevision))
+	rollback := "(none)"
+	if rec.RollbackRevision != nil {
+		rollback = *rec.RollbackRevision
+	}
+	fmt.Fprintf(w, "rollback revision: %s\n", rollback)
+	if rec.RollbackOf != "" {
+		fmt.Fprintf(w, "rollback of: %s\n", rec.RollbackOf)
+	}
+	fmt.Fprintf(w, "no changes: %t plan hash: %s\n", rec.NoChanges, rec.PlanHash)
+	fmt.Fprintf(w, "result: applied=%t branchMoved=%t fromHead=%s toHead=%s downstreamTriggered=%t",
+		rec.Result.Applied, rec.Result.BranchMoved, headLabel(rec.Result.FromHead), headLabel(rec.Result.ToHead), rec.Result.DownstreamTriggered)
+	if rec.Result.DeliveryKey != "" {
+		fmt.Fprintf(w, " deliveryKey=%s", rec.Result.DeliveryKey)
+	}
+	if rec.Result.DeliveryAction != "" {
+		fmt.Fprintf(w, " deliveryAction=%s", rec.Result.DeliveryAction)
+	}
+	if rec.Result.DeliveryStateAtCompletion != "" {
+		fmt.Fprintf(w, " deliveryState=%s", rec.Result.DeliveryStateAtCompletion)
+	}
+	_, _ = fmt.Fprintln(w)
+	if rec.Error != nil {
+		fmt.Fprintf(w, "error: %s: %s\n", rec.Error.Code, rec.Error.Message)
+		for _, b := range rec.Error.Blocking {
+			line := fmt.Sprintf("  - %s: %s", b.Code, b.Message)
+			if len(b.CheckIDs) > 0 {
+				line += " (" + strings.Join(b.CheckIDs, ", ") + ")"
+			}
+			_, _ = fmt.Fprintln(w, line)
+		}
+	}
+	fmt.Fprintf(w, "audit: created=%s applied=%s completed=%s\n", rec.CreatedAt, rec.AppliedAt, rec.CompletedAt)
+	fmt.Fprintf(w, "diff: base=%s head=%s totalChanges=%d added=%d modified=%d deleted=%d\n",
+		rec.Diff.BaseRevision, rec.Diff.HeadRevision, rec.Diff.TotalChanges,
+		rec.Diff.Counts.Added, rec.Diff.Counts.Modified, rec.Diff.Counts.Deleted)
+	fmt.Fprintf(w, "size: base=%d head=%d delta=%+d bytes (truncated=%t)\n",
+		rec.Diff.BaseBytes, rec.Diff.HeadBytes, rec.Diff.DeltaBytes, rec.Diff.Truncated)
+	for _, f := range rec.Diff.Files {
+		fmt.Fprintf(w, "  %s %s baseSize=%d newSize=%d delta=%+d\n", f.Change, f.Path, f.BaseSize, f.NewSize, f.DeltaBytes)
+	}
+	fmt.Fprintf(w, "provenance: sourceCommit=%s complete=%t producers=%d gaps=%d\n",
+		rec.Provenance.SourceCommit, rec.Provenance.Complete, len(rec.Provenance.ProducerJobs), len(rec.Provenance.Unavailable))
+	for _, g := range rec.Provenance.Unavailable {
+		fmt.Fprintf(w, "  gap %s id=%s pipeline=%s: %s\n", g.Item, g.ID, g.Pipeline, g.Reason)
+	}
+	fmt.Fprintf(w, "validation: policy=%s outcome=%s revision=%s overridden=%t checks=%d\n",
+		rec.Validation.Policy, rec.Validation.Outcome, rec.Validation.Revision, rec.Validation.Overridden, len(rec.Validation.Checks))
+	for _, c := range rec.Validation.Checks {
+		fmt.Fprintf(w, "  [%s] %s %s pipeline=%s required=%t", c.Status, c.Kind, c.ID, c.Pipeline, c.Required)
+		if c.Reason != "" {
+			fmt.Fprintf(w, ": %s", c.Reason)
+		}
+		_, _ = fmt.Fprintln(w)
+	}
+	for _, e := range rec.Downstream {
+		fmt.Fprintf(w, "downstream %s hop=%d pipeline=%s repo=%s@%s willTrigger=%t estimatedJobs=%d",
+			e.Role, e.Hop, e.Pipeline, e.Repo, e.Branch, e.WillTrigger, e.EstimatedJobs)
+		if e.Reason != "" {
+			fmt.Fprintf(w, " reason=%s", e.Reason)
+		}
+		_, _ = fmt.Fprintln(w)
+	}
+	fmt.Fprintf(w, "delivery: key=%s existing=%t state=%s notify=%t action=%s",
+		rec.Delivery.Key, rec.Delivery.Existing, rec.Delivery.ExistingState, rec.Delivery.Notify, rec.Delivery.Action)
+	if rec.Delivery.Reason != "" {
+		fmt.Fprintf(w, " reason=%s", rec.Delivery.Reason)
 	}
 	_, _ = fmt.Fprintln(w)
 }

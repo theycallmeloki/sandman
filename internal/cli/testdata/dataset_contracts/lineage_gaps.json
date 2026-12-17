@@ -1,0 +1,100 @@
+{
+  "complete": false,
+  "gaps": [
+    {
+      "code": "commit_not_finished",
+      "subject": "c333333333333333",
+      "message": "commit c333333333333333 is not finished"
+    },
+    {
+      "code": "lineage_truncated",
+      "subject": "",
+      "message": "lineage traversal stopped after 1000 commit nodes"
+    },
+    {
+      "code": "missing_input_commit",
+      "subject": "deadbeefdeadbeef",
+      "message": "job job-b input raw references commit deadbeefdeadbeef which is not in the store"
+    },
+    {
+      "code": "missing_manifest",
+      "subject": "job-b",
+      "message": "job job-b has no persisted reproducibility manifest"
+    },
+    {
+      "code": "missing_producer_job",
+      "subject": "c444444444444444",
+      "message": "derived commit c444444444444444 has provenance but no producing job record was found"
+    },
+    {
+      "code": "missing_worker",
+      "subject": "job-b",
+      "message": "job job-b has no recorded worker identity"
+    }
+  ],
+  "nodes": [
+    {
+      "commit": "c333333333333333",
+      "repo": "broken",
+      "branch": "master",
+      "finished": false,
+      "depth": 0,
+      "provenance": [
+        "deadbeefdeadbeef"
+      ],
+      "fileCount": 2,
+      "files": [
+        {
+          "path": "x.txt",
+          "size": 1,
+          "hash": "hx"
+        }
+      ],
+      "filesTruncated": true,
+      "producerJob": {
+        "id": "job-b",
+        "pipeline": "bp",
+        "pipelineVersion": 1,
+        "pipelineVersionRef": "pipeline:bp@1",
+        "state": "success",
+        "workerLabels": [],
+        "imageDigest": null,
+        "outputCommit": "c333333333333333",
+        "inputCommits": [],
+        "inputBindings": []
+      },
+      "inputs": [
+        {
+          "path": [],
+          "key": "raw",
+          "repo": "raw",
+          "branch": "master",
+          "commit": "deadbeefdeadbeef",
+          "present": false
+        }
+      ]
+    },
+    {
+      "commit": "c444444444444444",
+      "repo": "derived",
+      "branch": "master",
+      "finished": true,
+      "depth": 1,
+      "provenance": [],
+      "fileCount": 0,
+      "files": [],
+      "filesTruncated": false,
+      "inputs": []
+    }
+  ],
+  "revision": {
+    "repo": "broken",
+    "ref": "master",
+    "kind": "branch",
+    "commit": "c333333333333333",
+    "branch": "master"
+  },
+  "root": "c333333333333333",
+  "schemaVersion": 1,
+  "truncated": true
+}

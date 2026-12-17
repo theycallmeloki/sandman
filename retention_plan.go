@@ -215,6 +215,7 @@ func (d *daemon) retentionReferencesFrom(repoNames []string, commitsByRepo map[s
 			})
 		}
 	}
+	in.JobEvidence, in.JobEvidenceUnavailable = d.readJobEvidenceReferences()
 	return in
 }
 

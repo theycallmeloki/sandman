@@ -1,0 +1,42 @@
+{
+  "ambiguous": false,
+  "artifact": {
+    "path": "missing.txt",
+    "size": 5,
+    "hash": "",
+    "present": false
+  },
+  "complete": false,
+  "datumCandidates": [],
+  "datumCandidatesTruncated": false,
+  "earlierVersions": [],
+  "earlierVersionsTruncated": false,
+  "gaps": [
+    {
+      "code": "missing_artifact",
+      "subject": "missing.txt",
+      "message": "artifact missing.txt at commit c444444444444444 is unavailable"
+    }
+  ],
+  "inputs": [],
+  "logs": {
+    "state": "none",
+    "available": false,
+    "fileCount": 0,
+    "bytes": 0,
+    "lines": [],
+    "truncated": false,
+    "limit": 100
+  },
+  "origin": "commit",
+  "path": "missing.txt",
+  "revision": {
+    "repo": "source",
+    "ref": "master",
+    "kind": "branch",
+    "commit": "c444444444444444",
+    "branch": "master"
+  },
+  "schemaVersion": 1,
+  "truncated": false
+}

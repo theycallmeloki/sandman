@@ -176,6 +176,7 @@ type GCReachability struct {
 	PendingDeliveries GCReachSource `json:"pendingDeliveries"`
 	CommitRecords     GCReachSource `json:"commitRecords"`
 	Tags              GCReachSource `json:"tags"`
+	JobEvidence       GCReachSource `json:"jobEvidence"`
 }
 
 type GCPlan struct {

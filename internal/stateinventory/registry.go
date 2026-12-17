@@ -38,6 +38,7 @@ const (
 	RootTriggers     = "triggers"
 	RootTransactions = "transactions"
 	RootDeliveries   = "deliveries"
+	RootPromotions   = "promotions"
 	RootJournal      = "journal"
 	RootAudit        = "audit"
 	RootRecovery     = "recovery"
@@ -468,6 +469,31 @@ func all() []Entry {
 			Diagnostics:   []string{"sandman doctor", "sandman explain commit", "sandman retention plan"},
 			SchemaVersion: 1,
 			Upgrade:       "v1 delivery journal; .index is derived with its own version and rebuilt on mismatch",
+		},
+		{
+			Name:        RootPromotions,
+			Kind:        KindDirectory,
+			Owner:       "api_promote_apply.go and internal/promotion",
+			Authority:   Authoritative,
+			Description: "Promotion audit manifests and transition records (<promotionId>.json), keyed deterministically by idempotency key and embedding the plan/evidence snapshots.",
+			Backup:      BackupPolicy{Included: true, Capture: CaptureDirectory},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Promotion records restore with their deterministic ids; terminal manifests stay immutable and any transient open/applied records are reconciled from durable ref and delivery state.",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "Promotion audit manifests are authoritative history and are never age-pruned or compacted.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"promotion records parse as JSON with schemaVersion 1",
+				"recoverable open/applied records are reconciled from the destination branch head and delivery journal",
+			},
+			Diagnostics:   []string{"sandman promote inspect", "sandman promote list", "sandman check", "sandman doctor"},
+			SchemaVersion: 1,
+			Upgrade:       "v1 promotion plan/record document schema; additive fields preserve older records",
 		},
 		{
 			Name:        RootJournal,
@@ -1034,7 +1060,7 @@ func GCEligibleRoots(eligible string) []string {
 func RequiredDaemonRoots() []string {
 	return []string{
 		RootRepos, RootTags, RootJobs, RootPipelines, RootDedup, RootLogs,
-		RootSpout, RootTriggers, RootTransactions, RootDeliveries, RootJournal,
+		RootSpout, RootTriggers, RootTransactions, RootDeliveries, RootPromotions, RootJournal,
 		RootAudit, RootRecovery, RootHealth, RootArtifacts, RootBackfills,
 		RootMetadata, RootReplayDedup, RootIndexes, RootSecrets, RootRegistry, RootPeers,
 	}

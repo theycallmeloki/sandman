@@ -57,15 +57,16 @@ func renderGCPlan(w io.Writer, p client.GCPlan) {
 			p.EstimatedReclaimBytes, p.EstimatedReclaimObjects, p.EstimatedBlobObjects, p.EstimatedBlobBytes,
 			p.EstimatedScratchObjects, p.EstimatedScratchBytes)
 	} else {
-		_, _ = fmt.Fprintln(w, "  estimated reclaim: unknown (object store unreadable)")
+		_, _ = fmt.Fprintln(w, "  estimated reclaim: unknown (object store or evidence reachability unavailable)")
 	}
-	_, _ = fmt.Fprintf(w, "  protected reachability: branch heads %d root(s)/%d blob(s), open commits %d/%d, recovery journals %d/%d, pending deliveries %d/%d, commit records %d/%d, tags %d/%d\n",
+	_, _ = fmt.Fprintf(w, "  protected reachability: branch heads %d root(s)/%d blob(s), open commits %d/%d, recovery journals %d/%d, pending deliveries %d/%d, commit records %d/%d, tags %d/%d, job evidence %d/%d\n",
 		p.Reachability.BranchHeads.Roots, p.Reachability.BranchHeads.ProtectedObjects,
 		p.Reachability.OpenCommits.Roots, p.Reachability.OpenCommits.ProtectedObjects,
 		p.Reachability.RecoveryJournals.Roots, p.Reachability.RecoveryJournals.ProtectedObjects,
 		p.Reachability.PendingDeliveries.Roots, p.Reachability.PendingDeliveries.ProtectedObjects,
 		p.Reachability.CommitRecords.Roots, p.Reachability.CommitRecords.ProtectedObjects,
-		p.Reachability.Tags.Roots, p.Reachability.Tags.ProtectedObjects)
+		p.Reachability.Tags.Roots, p.Reachability.Tags.ProtectedObjects,
+		p.Reachability.JobEvidence.Roots, p.Reachability.JobEvidence.ProtectedObjects)
 	for _, c := range p.BlobCandidates {
 		_, _ = fmt.Fprintf(w, "  blob %s %d B (%s)\n", c.SHA, c.Bytes, c.Reason)
 	}

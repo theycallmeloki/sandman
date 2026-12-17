@@ -80,6 +80,13 @@ type PipelinesHealth struct {
 	Paused  int      `json:"paused"`
 	Other   int      `json:"other"`
 	Failing []string `json:"failing"`
+	// QualityFailed counts pipelines whose latest live quality-gate outcome
+	// was a failure (failed or quarantine_failed, or unavailable evidence);
+	// Quarantined counts pipelines whose latest outcome was quarantined.
+	// QualityFailing names the quality-failed pipelines (sorted).
+	QualityFailed  int      `json:"qualityFailed"`
+	Quarantined    int      `json:"quarantined"`
+	QualityFailing []string `json:"qualityFailing"`
 }
 
 // UndeliveredRevision identifies the oldest pending delivery record.

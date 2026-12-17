@@ -992,6 +992,11 @@ type PipelineInfo struct {
 	Placement    string           `json:"placement,omitempty"`
 	Requires     *ContextRequires `json:"requires,omitempty"`
 	Quality      json.RawMessage  `json:"quality,omitempty"`
+	// LastQuality is the terminal quality outcome of the pipeline's most
+	// recent live quality-evaluated job (passed, failed, quarantined, or
+	// quarantine_failed). It is absent for pipelines without quality gates
+	// and is never mutated by historical/replay/backfill executions.
+	LastQuality *JobQuality `json:"lastQuality,omitempty"`
 	// JobCounts maps every job state to the number of that pipeline's
 	// jobs currently in that state, derived live from the job records
 	// and keyed strictly by state — a successful job increments only the
@@ -1313,6 +1318,106 @@ type Job struct {
 	// done/running/queued/failed counts and the mean process time of the
 	// finished datums — the dashboard's progress bar and ETA inputs.
 	Progress *JobProgress `json:"progress,omitempty"`
+	// Quality is the job's terminal quality-gate outcome for pipelines that
+	// declare a quality block. The job state stays "failure" for a failed
+	// gate; Quality distinguishes a plain rejection from a quarantined or
+	// quarantine-failed output and carries the destination/commit evidence.
+	Quality *JobQuality `json:"quality,omitempty"`
+	// QualityReport is the complete structured quality report evidence,
+	// populated on job inspection when the durable quality.json sidecar is
+	// readable. Missing/corrupt sidecars leave it absent and set
+	// Quality.ReportError instead.
+	QualityReport *QualityReport `json:"qualityReport,omitempty"`
+}
+
+// Quality gate outcome states. A failed quality gate never marks a job
+// successful: the job remains in the terminal "failure" state and these
+// values distinguish the quality-specific outcome.
+const (
+	QualityStatePassed           = "passed"
+	QualityStateFailed           = "failed"
+	QualityStateQuarantined      = "quarantined"
+	QualityStateQuarantineFailed = "quarantine_failed"
+	QualityStateUnavailable      = "unavailable"
+)
+
+// Quality policy values recorded in JobQuality.Policy.
+const (
+	QualityPolicyQuarantine = "quarantine"
+	QualityPolicyFail       = "fail"
+	QualityPolicyDisabled   = "disabled"
+)
+
+// JobQuality is the compact, durable quality-gate outcome for one job. It is
+// safe to embed in job listings and pipeline metadata (bounded: failed check
+// names and quarantine destination only, never logs or artifacts).
+type JobQuality struct {
+	State           string                     `json:"state"`
+	Passed          bool                       `json:"passed"`
+	Quarantined     bool                       `json:"quarantined"`
+	Policy          string                     `json:"policy,omitempty"`
+	Reason          string                     `json:"reason,omitempty"`
+	FailedChecks    []string                   `json:"failedChecks,omitempty"`
+	Quarantine      *QualityQuarantineEvidence `json:"quarantine,omitempty"`
+	ReportAvailable bool                       `json:"reportAvailable"`
+	ReportError     string                     `json:"reportError,omitempty"`
+}
+
+// QualityQuarantineEvidence is the resolved quarantine policy and write
+// outcome attached to a quality report and job/pipeline status.
+type QualityQuarantineEvidence struct {
+	Enabled    bool   `json:"enabled"`
+	Policy     string `json:"policy"`
+	Attempted  bool   `json:"attempted"`
+	Repository string `json:"repository,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+	PathPrefix string `json:"pathPrefix,omitempty"`
+	Commit     string `json:"commit,omitempty"`
+	Error      string `json:"error,omitempty"`
+	Historical bool   `json:"historical,omitempty"`
+}
+
+// QualityReport mirrors the durable quality.json evidence document for job
+// inspection and the quality-report endpoint.
+type QualityReport struct {
+	SchemaVersion int                        `json:"schemaVersion"`
+	JobID         string                     `json:"jobId"`
+	Pipeline      string                     `json:"pipeline"`
+	OutputCommit  string                     `json:"outputCommit,omitempty"`
+	Passed        bool                       `json:"passed"`
+	Quarantined   bool                       `json:"quarantined"`
+	Checks        []QualityCheckResult       `json:"checks"`
+	Quarantine    *QualityQuarantineEvidence `json:"quarantine,omitempty"`
+}
+
+// QualityCheckResult is one built-in or custom check's report evidence.
+type QualityCheckResult struct {
+	Name          string           `json:"name"`
+	Type          string           `json:"type"`
+	Builtin       string           `json:"builtin,omitempty"`
+	Status        string           `json:"status"`
+	Passed        bool             `json:"passed"`
+	Observed      map[string]any   `json:"observed,omitempty"`
+	Limit         map[string]any   `json:"limit,omitempty"`
+	Details       map[string]any   `json:"details,omitempty"`
+	Reason        string           `json:"reason,omitempty"`
+	Duration      string           `json:"duration"`
+	DurationMs    float64          `json:"durationMs"`
+	ExitCode      *int             `json:"exitCode,omitempty"`
+	Timeout       bool             `json:"timeout,omitempty"`
+	Crashed       bool             `json:"crashed,omitempty"`
+	Logs          string           `json:"logs,omitempty"`
+	LogsTruncated bool             `json:"logsTruncated,omitempty"`
+	Artifact      *QualityArtifact `json:"artifact,omitempty"`
+}
+
+// QualityArtifact is captured structured evidence from a custom check.
+type QualityArtifact struct {
+	Path      string          `json:"path"`
+	Size      int64           `json:"size"`
+	JSON      json.RawMessage `json:"json,omitempty"`
+	Text      string          `json:"text,omitempty"`
+	Truncated bool            `json:"truncated,omitempty"`
 }
 
 // JobProgress is one job's progress snapshot (see Job.Progress). Done
@@ -1382,6 +1487,17 @@ func (c *Client) InspectJob(id string) (Job, error) {
 		return out, fmt.Errorf("must specify a Job or an OutputCommit")
 	}
 	return out, c.do("GET", "/api/v1/jobs/"+url.PathEscape(id), nil, &out)
+}
+
+// InspectJobQuality fetches a job's structured quality report evidence from
+// GET /api/v1/jobs/{id}/quality. A job without persisted quality evidence is
+// reported as not found; a corrupt report is an error, never a passed report.
+func (c *Client) InspectJobQuality(id string) (QualityReport, error) {
+	var out QualityReport
+	if id == "" {
+		return out, fmt.Errorf("must specify a Job")
+	}
+	return out, c.do("GET", "/api/v1/jobs/"+url.PathEscape(id)+"/quality", nil, &out)
 }
 
 func (c *Client) CancelJob(id string) error {

@@ -1,0 +1,142 @@
+{
+  "complete": true,
+  "gaps": [],
+  "nodes": [
+    {
+      "commit": "c222222222222222",
+      "repo": "out",
+      "branch": "master",
+      "finished": true,
+      "depth": 0,
+      "provenance": [
+        "c111111111111111"
+      ],
+      "fileCount": 1,
+      "files": [
+        {
+          "path": "result.txt",
+          "size": 4,
+          "hash": "h-out"
+        }
+      ],
+      "filesTruncated": false,
+      "producerJob": {
+        "id": "job-1",
+        "pipeline": "pipe",
+        "pipelineVersion": 2,
+        "pipelineVersionRef": "pipeline:pipe@2",
+        "specCommit": "spec-1",
+        "state": "success",
+        "reason": "done",
+        "worker": "worker-1",
+        "workerKind": "worker",
+        "workerLabels": [
+          "gpu"
+        ],
+        "image": "alpine",
+        "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "started": "2026-12-17T00:00:00Z",
+        "finished": "2026-12-17T00:00:05Z",
+        "outputCommit": "c222222222222222",
+        "inputCommits": [
+          "c111111111111111"
+        ],
+        "inputBindings": [
+          {
+            "key": "raw",
+            "name": "raw",
+            "repo": "raw",
+            "branch": "master",
+            "commit": "c111111111111111"
+          }
+        ],
+        "manifest": {
+          "id": "manifest-1",
+          "schemaVersion": 1,
+          "jobId": "job-1",
+          "pipeline": "pipe",
+          "pipelineVersion": 2,
+          "pipelineVersionRef": "spec-1",
+          "state": "success",
+          "createdAt": "2026-12-17T00:00:05Z",
+          "worker": {
+            "identity": "worker-1",
+            "kind": "worker",
+            "labels": [
+              "gpu"
+            ]
+          },
+          "inputCommits": [
+            "c111111111111111"
+          ],
+          "outputCommit": "c222222222222222",
+          "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "transformHash": "transform-hash",
+          "datumResults": [
+            {
+              "datumId": "d1",
+              "outcome": "success",
+              "inputHash": "agg",
+              "inputFiles": [
+                {
+                  "path": "in.txt",
+                  "hash": "h-in",
+                  "size": 3
+                }
+              ],
+              "outputFiles": [
+                {
+                  "path": "result.txt",
+                  "hash": "h-out",
+                  "size": 4
+                }
+              ],
+              "outputCommit": "c222222222222222",
+              "tries": 1
+            }
+          ],
+          "datumResultsTruncated": false
+        }
+      },
+      "inputs": [
+        {
+          "path": [],
+          "key": "raw",
+          "name": "raw",
+          "repo": "raw",
+          "branch": "master",
+          "commit": "c111111111111111",
+          "present": true
+        }
+      ]
+    },
+    {
+      "commit": "c111111111111111",
+      "repo": "raw",
+      "branch": "master",
+      "finished": true,
+      "depth": 1,
+      "provenance": [],
+      "fileCount": 1,
+      "files": [
+        {
+          "path": "input.txt",
+          "size": 3,
+          "hash": "h-in"
+        }
+      ],
+      "filesTruncated": false,
+      "inputs": []
+    }
+  ],
+  "revision": {
+    "repo": "out",
+    "ref": "master",
+    "kind": "branch",
+    "commit": "c222222222222222",
+    "branch": "master"
+  },
+  "root": "c222222222222222",
+  "schemaVersion": 1,
+  "truncated": false
+}

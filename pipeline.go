@@ -43,6 +43,10 @@ type pipelineRec struct {
 	// spout commits. An update writes a new spec commit, so spout commits
 	// before and after the update carry distinct provenance epochs.
 	SpecCommit string `json:"specCommit,omitempty"`
+	// LastQuality is the latest live quality-gate outcome for this
+	// pipeline (passed/failed/quarantined/quarantine_failed), exposed in
+	// status/doctor without changing the pipeline's scheduling state.
+	LastQuality *client.JobQuality `json:"lastQuality,omitempty"`
 }
 
 var shIdent = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -1541,6 +1545,7 @@ func (rec *pipelineRec) info() client.PipelineInfo {
 		Placement:    rec.Pipeline.Placement,
 		Requires:     rec.Pipeline.Requires,
 		Quality:      rec.Pipeline.Quality,
+		LastQuality:  cloneJobQuality(rec.LastQuality),
 	}
 }
 
