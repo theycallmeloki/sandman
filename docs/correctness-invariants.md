@@ -908,6 +908,14 @@ The fast gate in `.github/workflows/go.yml` runs the correctness regressions,
 the sharded conformance suite, the race detector, and the platform jobs on
 every push and pull request. It has no retries or `continue-on-error`.
 
+The third-audit M5 cross-feature matrix (12 historical-execution
+interactions) and consolidated permanent `B1`–`B8` reproduction fixtures are
+documented in [`docs/third-audit-regressions.md`](third-audit-regressions.md).
+The `correctness` job runs them via `make test-third-audit`
+(`go test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache`),
+with a failure naming the finding/invariant test. The future M7 promote
+command boundary and the M6 `B9`/`B10` exclusions are recorded there.
+
 Persistence write classification and the authoritative-write AST guard are
 documented in `docs/persistence-classification.md`; the guard
 (`TestPersistenceAuthoritativeWriteGuard`) runs in the root unit-test step

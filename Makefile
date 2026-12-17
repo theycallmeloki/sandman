@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -49,6 +49,14 @@ build:
 # without a cluster — requires node on PATH.
 test-k8s:
 	node --test deploy/k8s/test/sync.test.js
+
+# test-third-audit: permanent third-audit B1-B8 reproduction fixtures and
+# the M5 cross-feature matrix (including package-local watch/cache
+# invariants). Bounded, deterministic, in-process; fails with the finding
+# and invariant test name on regression. The same target runs in CI's
+# correctness job.
+test-third-audit:
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and
 # registered (requires kubectl; SANDMAN_ADDR + sandman on PATH for the

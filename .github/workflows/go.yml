@@ -123,6 +123,12 @@ jobs:
             -run '^(TestTriggerDurability|TestPipelineOutputConcurrentFinishesStayLinear|TestGeneralWriterStillConflicts|TestProvenanceFinalizedWithCommit|TestTerminalPublicationProvenanceFinalized|TestPropagationUsesPersistedRequest|TestPublication|TestFinishPublishedCommitIsIdempotent|TestCommitRevisionProducerJournalsDelivery|TestStatsProducerUsesSuppressedDelivery|TestInterruptedDeliverySkipsAlreadySpawnedPipelines|TestPublicationCrash[A-Za-z0-9_]*|TestTransactionCrashApplyRecoversExactlyOnce|TestP2[A-Za-z0-9_]*|TestTransaction(ValidationParity|AcceptedSpecsParity|UpdateParity|RollbackLeavesNoSideEffects|RollbackKeepsExistingSpecCommit|RetryRecoversCrashedApply|StagedPortConflict))$' \
             .
 
+      # Permanent third-audit B1-B8 reproduction fixtures plus the M5
+      # cross-feature matrix (docs/third-audit-regressions.md). Bounded and
+      # in-process; a failure names the finding/invariant test to reproduce.
+      - name: Third-audit reproductions and cross-feature suite
+        run: make test-third-audit
+
       - name: "Correctness (conformance: rapid pairing, large DAG failure, transactions)"
         run: |
           go test -count=1 -timeout 10m ./conformance/ \
