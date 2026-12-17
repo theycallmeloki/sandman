@@ -327,6 +327,38 @@ func builtProjectSchema() *schema {
 	}, true))
 	secretsListSchema.secretMap = true
 
+	qualityCheckSchema := obj(map[string]*schema{
+		"name":              str(),
+		"builtin":           str(),
+		"command":           listOfStrings(),
+		"timeout":           str(),
+		"expectedExitCode":  integer(),
+		"artifact":          str(),
+		"minFiles":          integer(),
+		"minDatums":         integer(),
+		"maxFailureRatio":   number(),
+		"paths":             listOfStrings(),
+		"extensions":        listOfStrings(),
+		"pattern":           str(),
+		"schemaPath":        str(),
+		"maxReductionRatio": number(),
+		"minRetainedRatio":  number(),
+	}, false)
+	qualitySchema := obj(map[string]*schema{
+		"minFiles":        integer(),
+		"minDatums":       integer(),
+		"maxFailureRatio": number(),
+		"requiredPaths":   listOfStrings(),
+		"checks":          list(qualityCheckSchema),
+		"quarantine": obj(map[string]*schema{
+			"enabled":    boolean(),
+			"onFailure":  str(),
+			"repository": str(),
+			"branch":     str(),
+			"pathPrefix": str(),
+		}, false),
+	}, false)
+
 	pipelineSchema := obj(map[string]*schema{
 		"name":             str(),
 		"description":      str(),
@@ -379,6 +411,7 @@ func builtProjectSchema() *schema {
 			"path":    str(),
 			"subject": str(),
 		}, false),
+		"quality": qualitySchema,
 	}, false)
 
 	return obj(map[string]*schema{

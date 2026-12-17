@@ -313,6 +313,10 @@ func validateSemantics(p *Project, c *collector) {
 		if pl.Requires != nil {
 			checkRequires(*pl.Requires, path+".requires", *pl, c)
 		}
+
+		if pl.Quality != nil {
+			validateQuality(pl, path+".quality", repos, c)
+		}
 	}
 }
 

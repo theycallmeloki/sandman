@@ -44,8 +44,9 @@ envelope on stderr when invalid; see [json-contracts.md](json-contracts.md)):
 Diagnostic codes include `syntax`, `invalid_type`, `unknown_field`,
 `duplicate_field`, `missing_required`, `duplicate_name`, `missing_reference`,
 `invalid_value`, `invalid_input`, `invalid_resource`, `invalid_secret`,
-`secret_value`, `invalid_env`, `invalid_pipeline`, `invalid_requires`, `io`,
-`file_too_large`, and `truncated`. Diagnostics are capped at 50 entries.
+`secret_value`, `invalid_env`, `invalid_pipeline`, `invalid_requires`,
+`invalid_quality`, `io`, `file_too_large`, and `truncated`. Diagnostics are
+capped at 50 entries.
 
 ## Top-level shape
 
@@ -188,6 +189,10 @@ Pipeline fields cover the transform and pipeline spec:
   (`constant` or `coefficient`, never both), `chunkSpec` (`number` or
   `sizeBytes`), `maxQueueSize`, `autoscaling`, `standby`, `outputBranch`,
   `reprocess`, `enableStats`, `placement`
+- quality expectations: `quality` (optional; see
+  [quality-gates.md](quality-gates.md) for `minFiles`, `minDatums`,
+  `maxFailureRatio`, `requiredPaths`, built-in/custom `checks`, and
+  `quarantine`)
 - execution modes: `spout` (`overwrite`, `marker`), `service`
   (`internalPort`, `externalPort`, `annotations`), `egress` (`url`, only
   `file://<dir>`), `requires` (`pack` as `repo@branch`, optional safe
@@ -200,6 +205,38 @@ declare `requires`; durations must parse as positive Go durations; environment
 variable names must be valid shell identifiers and not system-reserved;
 secret bindings must name a declared secret, set a mount path or env var, and
 follow the `/sandman/` mount and reserved-env rules.
+
+### Pipeline quality expectations
+
+A pipeline may declare an optional `quality` block for output quality gates:
+
+```yaml
+quality:
+  minFiles: 1
+  minDatums: 10
+  maxFailureRatio: 0.05
+  requiredPaths: ["model.bin", "metrics/*.json"]
+  checks:
+    - name: metrics-schema
+      builtin: schema
+      schemaPath: "schema/metrics.json"
+      pattern: "metrics/*.json"
+    - name: validate
+      command: ["python", "validate.py"]
+      timeout: 2m
+  quarantine:
+    onFailure: quarantine
+    repository: quarantine   # must be declared under repos
+```
+
+The block is optional and additive (projects without it validate unchanged).
+Validation is strict: unknown or misplaced fields, duplicate/conflicting
+check names, invalid built-in parameters, invalid relative paths/globs/URL
+schemes, out-of-range ratios, and undeclared quarantine repositories fail
+with field-path diagnostics (`invalid_quality`, `duplicate_name`,
+`missing_required`, or `missing_reference`). The complete field reference,
+defaults, limits, and JSON Schema mirror are in
+[quality-gates.md](quality-gates.md).
 
 ## Turning a project into pipeline specs
 

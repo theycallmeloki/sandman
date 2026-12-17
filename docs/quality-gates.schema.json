@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sandman pipeline quality expectations (pipelines[].quality)",
+  "description": "JSON Schema mirror of the project-file quality block parsed and validated by sandman/internal/project. Semantic checks (builtin parameter compatibility, duplicate/conflicting check names, glob syntax, and reserved check names) are enforced by the Go validator and described in docs/quality-gates.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "minProperties": 1,
+  "properties": {
+    "minFiles": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000,
+      "description": "Minimum number of output files; 0 disables the minimum (default)."
+    },
+    "minDatums": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000,
+      "description": "Minimum number of datums in the output; 0 disables the minimum (default)."
+    },
+    "maxFailureRatio": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Maximum allowed failed-datum ratio in [0, 1]; defaults to 0 (no failed datums)."
+    },
+    "requiredPaths": {
+      "type": "array",
+      "maxItems": 256,
+      "items": { "$ref": "#/$defs/globPath" },
+      "description": "Relative output paths or glob patterns that must exist in the output."
+    },
+    "checks": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/qualityCheck" },
+      "description": "Named built-in checks and custom command checks."
+    },
+    "quarantine": { "$ref": "#/$defs/quarantine" }
+  },
+  "$defs": {
+    "globPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?!/)(?!.*//)(?!.*(?:^|/)\\.\\.?(?:/|$))(?!.*\\\\)[^\\x00-\\x1f\\x7f]+$",
+      "not": { "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:" },
+      "description": "Slash-separated relative path or glob using Go path.Match component syntax; no URL scheme, absolute path, backslash, empty, '.' or '..' component."
+    },
+    "literalPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?!/)(?!.*//)(?!.*(?:^|/)\\.\\.?(?:/|$))(?!.*\\\\)(?!.*[*?\\[\\]])[^\\x00-\\x1f\\x7f]+$",
+      "not": { "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:" },
+      "description": "Slash-separated relative literal path without glob metacharacters, URL scheme, absolute path, backslash, empty, '.' or '..' component."
+    },
+    "qualityCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+          "not": {
+            "enum": [
+              "expectedExtensions",
+              "maxFailureRatio",
+              "maxSizeReduction",
+              "minDatums",
+              "minFiles",
+              "nonempty",
+              "previousOutput",
+              "requiredPaths",
+              "schema"
+            ]
+          },
+          "description": "Unique check name; may not equal a built-in check name."
+        },
+        "builtin": {
+          "type": "string",
+          "enum": [
+            "nonempty",
+            "minFiles",
+            "minDatums",
+            "maxFailureRatio",
+            "requiredPaths",
+            "expectedExtensions",
+            "schema",
+            "maxSizeReduction",
+            "previousOutput"
+          ]
+        },
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "items": { "type": "string" },
+          "description": "Custom check argv; mutually exclusive with builtin."
+        },
+        "timeout": {
+          "type": "string",
+          "description": "Positive Go duration up to 24h; defaults to 60s for custom checks."
+        },
+        "expectedExitCode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "description": "Expected custom check exit code; defaults to 0."
+        },
+        "artifact": {
+          "$ref": "#/$defs/literalPath",
+          "description": "Optional relative output path for the custom check's structured result artifact."
+        },
+        "minFiles": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000,
+          "description": "Builtin minFiles parameter; defaults to 1."
+        },
+        "minDatums": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000,
+          "description": "Builtin minDatums parameter; defaults to 1."
+        },
+        "maxFailureRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Builtin maxFailureRatio parameter; defaults to 0."
+        },
+        "paths": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": { "$ref": "#/$defs/globPath" },
+          "description": "Builtin requiredPaths parameter."
+        },
+        "extensions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 32,
+            "pattern": "\\.[A-Za-z0-9][A-Za-z0-9._+-]*$"
+          },
+          "description": "Builtin expectedExtensions parameter; dot-prefixed extensions."
+        },
+        "pattern": {
+          "$ref": "#/$defs/globPath",
+          "description": "Builtin schema output glob; defaults to '*'."
+        },
+        "schemaPath": {
+          "$ref": "#/$defs/literalPath",
+          "description": "Builtin schema check schema path; required for the schema builtin."
+        },
+        "maxReductionRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Builtin maxSizeReduction parameter; defaults to 0.5."
+        },
+        "minRetainedRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Builtin previousOutput parameter; defaults to 0.8."
+        }
+      },
+      "oneOf": [
+        { "required": ["builtin"], "not": { "required": ["command"] } },
+        { "required": ["command"], "not": { "required": ["builtin"] } }
+      ]
+    },
+    "quarantine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable quarantine handling; defaults to true."
+        },
+        "onFailure": {
+          "type": "string",
+          "enum": ["quarantine", "fail"],
+          "description": "Policy for failing outputs; defaults to quarantine."
+        },
+        "repository": {
+          "type": "string",
+          "description": "Optional declared repository that receives quarantined outputs; must be declared under repos and must not be the pipeline's own output repository."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Optional quarantine branch name."
+        },
+        "pathPrefix": {
+          "$ref": "#/$defs/literalPath",
+          "description": "Optional relative destination prefix for quarantined outputs; defaults to .quarantine."
+        }
+      }
+    }
+  }
+}

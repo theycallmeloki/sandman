@@ -4,7 +4,8 @@ Sandman's product commands expose stable, machine-readable JSON alongside
 their human output. This page is the shared contract for `explain`, `doctor`,
 `check`, `storage` and `retention`, `job reproduce` and `job replay`,
 `artifacts` and `fetch`, the declarative project commands (`validate`,
-`plan`, `apply`, `status`), and `backfill`.
+`plan`, `apply`, `status`), `backfill`, and dataset analysis (`diff`,
+`lineage`, `impact`).
 
 ## Shared rules
 
@@ -104,6 +105,9 @@ the report is critical). Command output on stdout is still emitted before a
 | `status <project>` | `--json` | `project.StatusReport` plus `schemaVersion: 1` (`ProjectStatusSchemaVersion`). An invalid local file emits the `validation_failed` envelope on stderr. |
 | `backfill plan [repo]` | `--json` | `backfill.Plan` (`schemaVersion: 1`, `backfill.SchemaVersion`). See [backfill.md](backfill.md). |
 | `backfill execute\|status\|cancel` | `--json` | `client.BackfillRecord` (`schemaVersion: 1`, `client.BackfillSchemaVersion`). Additive `sideEffects` records the historical execution side-effect policy. A failed execute prints the record on stdout, emits `operation_failed` on stderr, and exits `1`. |
+| `diff <repo@v1> <repo@v2>` | `--json` | `client.DatasetDiff` plus `schemaVersion: 1` (`client.DatasetAnalysisSchemaVersion`): resolved revisions, `renameDetection: "none"` (renames are delete+add), summary counts/bytes, and a bounded page of changes (`total`, `limit`, `offset`, `hasMore`, optional `nextOffset`). See [dataset-analysis.md](dataset-analysis.md). |
+| `lineage <repo@rev>` | `--json` | `client.DatasetLineage` plus `schemaVersion: 1` (`client.DatasetAnalysisSchemaVersion`): root-first commit nodes with files/hashes, producing job/pipeline version/worker, input bindings, immutable manifest and datum results, plus explicit `gaps[]`, `complete`, and `truncated`. See [dataset-analysis.md](dataset-analysis.md). |
+| `impact <repo@rev>` | `--json` | `client.DatasetImpact` plus `schemaVersion: 1` (`client.DatasetAnalysisSchemaVersion`): affected pipelines with role/hop, branches, via, matched bindings, stopped/blocked state, bounded affected jobs, `affectedBranches`, `summary`, and `warnings`. See [dataset-analysis.md](dataset-analysis.md). |
 
 Other existing JSON command families follow the same versioned convention:
 `job compare --json` emits `schemaVersion: 1` (`JobCompareSchemaVersion`) and

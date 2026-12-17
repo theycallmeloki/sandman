@@ -1,0 +1,335 @@
+# Streaming transfer benchmark target: 50 GiB file / 8 GiB worker
+
+- Status: design target (`sandman-9j9.3.27`)
+- Implementation beads: streaming uploads `sandman-9j9.3.28`, worker input
+  materialization/cache `sandman-9j9.3.29`, watch/transfer interfaces
+  `sandman-9j9.3.30`
+- Full measurement bead: `sandman-9j9.3.33`
+- Related: [`benchmarks.md`](benchmarks.md),
+  [`benchmark-baselines.md`](benchmark-baselines.md),
+  [`worker-cache.md`](worker-cache.md),
+  [`artifacts-cli.md`](artifacts-cli.md)
+
+## Status and non-claims
+
+This document defines the workload, fixture, instrumentation, pass condition,
+and CI/full split for a worker with an 8 GiB memory limit processing a single
+50 GiB file through a streaming transform.
+
+**No 50 GiB run has been performed for this design.** Every numeric threshold
+below is an initial **target** (or a clearly labeled illustrative example),
+not a measurement. The only full-scale worker-transfer evidence in the
+repository is the M6 `BenchmarkWorkerInputTransfer` 10 GiB scenario in
+[`benchmark-baselines.md`](benchmark-baselines.md), which uses the old
+JSON/base64 in-memory shipment path without a container or worker-disk
+materialization:
+
+| Recorded scenario | What it shows | Why it is not a 50 GiB result |
+|---|---|---|
+| `BenchmarkWorkerInputTransfer` (10 GiB, 16 files, 64 MiB chunks) | 106,068.84 ms wall, 96.54 MiB/s, 1,030.31 MB process peak RSS, ~14.32 GB write syscalls (~1.33× payload base64/JSON), 0 disk writes | Different workload (multi-file, loopback JSON, no container execution, no streaming materialization) and its peak RSS is itself the reason this target exists |
+
+The full 50 GiB result must come from `sandman-9j9.3.33` and be recorded with
+host, filesystem, toolchain, fixture digest, and raw JSONL provenance. Until
+then, this document must be linked as a design target only; scaled CI runs
+must never be reported as a 50 GiB result.
+
+## Current path and gaps addressed by .3.28–.3.30
+
+The current code (as of this design) buffers large object bytes in memory:
+
+- `PUT /api/v1/commits/{id}/files/{path...}` calls `readBody(r.Body, 1<<30)`
+  in `api.go`, so the server holds the full file and rejects bodies over
+  1 GiB. The client `PutFileStream` streams the request body, but the
+  control-plane handler still reads it all into a `[]byte`.
+- Remote worker execution ships `shipFile.Data []byte` inside an
+  `execRequest` JSON document (`worker.go`), base64-encoded on the wire;
+  `execOnHost` marshals the whole request and the worker decodes it, then
+  `writeShippedFiles`/`runExecToWithCache` writes the bytes after holding
+  `[]byte` values. Outputs are also returned as `shipFile.Data`.
+- The worker input cache (`internal/cache`) stores objects via `Put(digest,
+  []byte)` and `Get(digest) ([]byte, bool)`; objects larger than
+  `-cache-max-bytes` (default 1 GiB) are uncacheable by design. A 50 GiB
+  single file therefore cannot use the default cache; cache hit/miss
+  behavior must be tested at the scaled size (and optionally with a
+  larger configured cache for the full run).
+
+The streaming work replaces whole-object buffering with bounded-memory
+streaming on both sides of each hop, incremental SHA-256 verification, and
+atomic temp-file publication for worker materialization and cache objects.
+Encryption/compression is not part of this contract unless added separately;
+the benchmark records HTTP framing overhead as `wire_bytes`.
+
+## Workload definition
+
+One benchmark iteration processes one job containing one datum and one input
+side with exactly one file:
+
+| Parameter | Full opt-in run | Scaled CI run |
+|---|---|---|
+| Input file | `data/blob.bin`, exactly 50 GiB = 53,687,091,200 bytes | `data/blob.bin`, 512 MiB = 536,870,912 bytes (default; env-overridable) |
+| Worker / container memory limit | 8 GiB = 8,589,934,592 bytes (`--memory=8g`, swap disabled/limited to the same value) | 256 MiB (file is 2× the limit, so whole-file buffering cannot pass) |
+| Streaming buffer / chunk size | 8 MiB default (configurable 1–64 MiB; recorded) | 4 MiB default (recorded) |
+| Transform | Streaming SHA-256 + byte count over the entire input, writing a small JSON summary (`bytes`, `sha256`) to `/sandman/out/summary.json` | Same transform |
+| Output | Small (~100 B) verified output file returned through the normal result path | Same |
+| Cache | Disabled by default (default 1 GiB cache cannot hold 50 GiB); optional cache-enabled cold/warm run with `-cache-max-bytes >= 64 GiB` | Separate cache subcase: 64 MiB file, 256 MiB cache, cold miss then warm hit |
+| Topology | One worker process on the same host as the control-plane daemon over loopback HTTP (isolates software/digest/disk overhead; record if a remote host is used instead) | Same host loopback |
+| Container | Minimal pinned image containing the streaming transform helper; exact image digest recorded | Same image |
+
+The transform is deliberately a single-file streaming transform:
+
+1. Read `/sandman/in/data/blob.bin` in buffer-sized reads until EOF, updating
+   SHA-256 and the byte count; memory usage must not grow with file size.
+2. Write `/sandman/out/summary.json` incrementally/atomically with the final
+   byte count and lowercase SHA-256 digest.
+3. Exit 0 only after the input reached EOF and the summary was flushed.
+
+The input file is mounted read-only into the container after the worker has
+stream-materialized it to worker scratch (or resolved it from the verified
+cache) and verified its digest. The output summary is small on purpose: this
+target measures bounded-memory input ingest, worker materialization, and
+bounded-memory transform. Streaming *large outputs* back to the control
+plane is a separate interface and is not claimed by this benchmark; a
+transform that produces a huge output must not be used to claim a pass here.
+
+### Unconstrained/local vs worker execution
+
+The benchmark requires a worker placement so the control plane streams input
+to a separate worker process with the configured memory limit. Use a
+placement label (for example `stream-bench`) and register the worker with
+that label, or an explicit host override, so placement is deterministic and
+does not fall back to the daemon-local executor. The worker container is the
+memory-limited execution participant; the worker process and control-plane
+daemon are measured separately and must also stay bounded.
+
+## Fixture design
+
+- **Deterministic content.** Generate the file as a sequential stream of
+  fixed blocks (default 1 MiB) from a seeded PRNG (for example xorshift64*
+  seeded with a recorded constant), mixing the block index into each block so
+  no blocks repeat and filesystem/sparse-file compression or hole punching
+  cannot shortcut the I/O. A real non-sparse file is written; zeros or a
+  sparse file are not acceptable fixtures.
+- **Fixture verification.** While generating, compute the fixture SHA-256 and
+  byte count and store them in a small sidecar/manifest (for example
+  `<fixture-root>/blob.meta.json`). The fixture must be `fsync`ed before the
+  measured run. The transform's output digest and byte count must equal this
+  manifest; the post-run expected digest is not read from the transform.
+- **Storage location.** Put the fixture, the control-plane repository state,
+  and worker scratch on a filesystem with enough free space for the full
+  pipeline. A 50 GiB run holds at least: fixture (1×), control-plane blob in
+  the sandman store (1×), worker materialized input (1×), and optionally the
+  worker cache copy (1×). Preflight requires **≥ 3.5× input size free**
+  (≥ 175 GiB for 50 GiB) without cache and **≥ 4.5×** (≥ 225 GiB) with cache,
+  plus inodes and container image space. If preflight fails, record
+  `status: not_run` with the missing capacity; never skip the file silently
+  or report a partial run as a pass.
+- **Setup exclusion.** Fixture generation and repository ingest setup are
+  excluded from `op_ms` (reported separately as `setup_ms` and
+  `setup_disk_write_bytes`), but cleanup time and any failure to clean up are
+  recorded. The measured operation starts with the job ready to dispatch and
+  ends after the result is verified and the attempt settles.
+- **Sparse/large-file safety.** Full-run fixture creation is opt-in and
+  gated by an explicit full-mode flag or `SANDMAN_BENCH_STREAM_BYTES` set to
+  the full size; a default test run never creates a 50 GiB fixture.
+
+## Instrumentation
+
+The harness emits one structured JSONL record per run using the existing
+metrics schema conventions (`schemaVersion: 1`, `benchmark`, `mode`,
+`metrics`; see [`benchmarks.md`](benchmarks.md)). Proposed benchmark name:
+`BenchmarkWorkerStreamingTransform` (with a `cache` subcase or sub-benchmark
+names such as `BenchmarkWorkerStreamingTransform/cache=cold` and `cache=warm`).
+
+All metrics are per measured iteration, with setup excluded from `op_ms`
+unless stated. "MiB" means bytes/1,048,576, matching existing harness
+fields. Metrics marked *required* must be present on Linux; platform-only
+sources are marked when missing instead of silently reporting zero.
+
+| Area | Metric fields | Source / definition |
+|---|---|---|
+| Scale identity | `scale` (`smoke`, `full`, `custom`), `fixture_bytes`, `fixture_sha256`, `chunk_bytes`, `worker_memory_limit_bytes`, `cache_mode` (`disabled`, `cold`, `warm`), `topology` | Harness configuration and verified fixture manifest; `scale=full` only when the verified file is exactly 50 GiB |
+| Wall time | `op_ms`, `wall_ms`, `setup_ms`, phase timings `transfer_ms`, `materialize_ms`, `transform_ms`, `result_ms`, `cleanup_ms` | Monotonic harness timer from dispatch to verified settlement; phases measured around the production streaming boundaries |
+| Peak RSS | `daemon_peak_rss_mb`, `worker_peak_rss_mb`, `container_peak_rss_mb`, `peak_rss_mb` | `/proc/<pid>/status` `VmHWM` read before process exit for each separate process; container cgroup v2 `memory.peak` (or cgroup v1 `memory.max_usage_in_bytes` / Docker memory stats) read before container removal. `peak_rss_mb` is the maximum across daemon, worker, and container and names its component in `peak_rss_component` |
+| Go memory | `daemon_heap_mb`, `worker_heap_mb`, `daemon_op_alloc_mb`, `worker_op_alloc_mb` | Go runtime `HeapAlloc` snapshot after settlement and cumulative allocation delta (reported, not used as the primary memory gate) |
+| Disk writes and I/O | `disk_write_bytes`, `disk_read_bytes`, `write_syscall_bytes`, `read_syscall_bytes`, `fixture_bytes`, `bytes_materialized`, `bytes_transferred_payload`, `bytes_transferred_wire`, `scratch_peak_bytes`, `scratch_bytes_after_cleanup` | `/proc/<pid>/io` (`write_bytes`, `read_bytes`, `wchar`, `rchar`) for daemon and worker plus cgroup `io.stat` for the container; harness byte counters around HTTP bodies and materialized files; filesystem usage scan. `disk_*` can lag or read 0 on tmpfs/writeback; syscall counters and harness byte counters are always recorded alongside |
+| CPU | `daemon_cpu_ms`, `worker_cpu_ms`, `container_cpu_ms`, `cpu_ms`, `cpu_user_ms`, `cpu_sys_ms`, `cpu_pct` | `getrusage`/`/proc/<pid>/stat` per process and cgroup `cpu.stat usage_usec` for the container; `cpu_pct = cpu_ms / op_ms × 100` (can exceed 100 with concurrency/GC) |
+| Cache hit/miss | `cache_enabled`, `cache_max_bytes`, `cache_hits`, `cache_misses`, `cache_bytes_saved`, `cache_evictions`, `cache_evicted_bytes`, `cache_corruptions`, `cache_entries`, `cache_bytes`, `cache_refs_sent`, `cache_ref_misses`, `cache_full_shipments` | Worker's cache report/counters and control-plane shipment counters (cache refs vs full bytes); assert cold vs warm expectations explicitly |
+| Correctness | `output_bytes`, `output_sha256`, `expected_bytes`, `expected_sha256`, `correct_bytes`, `correct_sha256`, `attempts`, `retries`, `fallback_shipments`, `digest_verified`, `oom_killed`, `result_ok` | Verified transform result against the fixture manifest, attempt/retry records, worker cache-miss fallback count, container exit/OOM state |
+| Host context | `filesystem`, `free_bytes_before`, `free_bytes_after`, `host_cpu_count`, `page_cache_state`, `container_runtime_version`, `go_toolchain`, `commit` | Provenance for comparability; never infer pass/fail from host fields |
+
+Peak RSS must be read from `VmHWM` (high-water mark), not current `VmRSS`,
+and each measurement should run in a fresh process where possible so one
+scenario's high-water mark does not bleed into another. The worker and
+daemon are separate processes in this harness (unlike the in-process
+`BenchmarkWorkerInputTransfer` loopback harness) so their peaks and I/O are
+attributable.
+
+## Pass condition
+
+A run passes only when all of the following hold. Numeric targets are
+**initial targets** to be re-baselined by `sandman-9j9.3.33` from measured
+full runs; the target values are not measurements.
+
+### Full run (50 GiB / 8 GiB limit, opt-in)
+
+1. **Correctness and completion.** Exactly one datum attempt (`attempts == 1`,
+   `retries == 0`, `fallback_shipments == 0`), exit 0, `oom_killed == false`,
+   `digest_verified == true`; `output_bytes == expected_bytes ==
+   53,687,091,200`; `output_sha256 == expected_sha256`; `correct_bytes` and
+   `correct_sha256` are `true`; `bytes_materialized == 53,687,091,200`;
+   `bytes_transferred_payload` equals the uncached input bytes (50 GiB for a
+   cold cache-disabled run; 0 payload bytes for a verified cache hit).
+2. **Bounded memory under the 8 GiB limit.** No component OOM-killed under
+   the enforced 8 GiB container limit (swap disabled or capped to the same
+   value; `memory_limit_enforced == true` is required). Initial targets:
+   `daemon_peak_rss_mb <= 512`, `worker_peak_rss_mb <= 512`,
+   `container_peak_rss_mb <= 256` (well under 1 GiB total headroom, 1/8 of the
+   limit), with a hard failure if any component exceeds **1,024 MiB** or if
+   the size-scaling check shows growth: measure the same harness at 1 GiB
+   (or the scaled CI size) on the same host and require
+   `full_peak_rss_mb <= small_peak_rss_mb + 256 MiB` for each component
+   (`peak_rss_mb` uses the component maximum). A host that grows linearly
+   with file size fails even if the 8 GiB limit happened not to be reached at
+   50 GiB.
+3. **Wall time / throughput.** Initial target: `wall_ms <= 1,024,000` ms
+   (~17.1 min), equivalent to at least **50 MiB/s** effective throughput over
+   the 50 GiB payload on the documented reference host (NVMe/local
+   filesystem, loopback worker, recorded CPU count and container runtime).
+   Record all phase timings and report achieved MiB/s; a slower host may
+   still be a valid memory pass but must be labeled as failing the initial
+   throughput target until the reference-host baseline is approved in .3.33.
+4. **Disk and I/O bound.** Worker scratch writes include the one streaming
+   materialization of the input plus the small output:
+   `worker_disk_write_bytes <= 1.10 × fixture_bytes + 64 MiB` and
+   `bytes_materialized == fixture_bytes`; no duplicate whole-file copies. On
+   a real (non-tmpfs) filesystem, `worker_write_syscall_bytes >= fixture_bytes`
+   and control-plane/worker `read_syscall_bytes` reflect reading the source
+   and transform input; `disk_write_bytes`/`disk_read_bytes` are recorded but
+   not required to be nonzero on tmpfs or when writeback lags. Scratch is
+   removed on exit (`scratch_bytes_after_cleanup == 0`).
+5. **Cache expectations.** For the default cache-disabled full run:
+   `cache_enabled == false`, `cache_hits == 0`, `cache_misses == 0`,
+   `cache_bytes_saved == 0`, `cache_refs_sent == 0`. For the optional
+   cache-enabled full run (`-cache-max-bytes >= 64 GiB`): the cold pass has
+   `cache_misses >= 1`, `cache_hits == 0`, `cache_full_shipments >= 1`, and
+   `cache_bytes_saved == 0`; the immediately following warm pass has
+   `cache_hits >= 1`, `cache_misses == 0`, `cache_refs_sent >= 1`, zero
+   input payload bytes re-shipped for the cached file (allowing only small
+   protocol metadata), `cache_bytes_saved >= fixture_bytes`, and
+   `cache_corruptions == 0`.
+6. **CPU recorded.** `daemon_cpu_ms`, `worker_cpu_ms`, `container_cpu_ms`,
+   and `cpu_pct` must be recorded for every pass; CPU is reported for
+   regression comparison rather than having an independent hard ceiling,
+   because digesting 50 GiB is intentionally CPU-consuming. A missing Linux
+   CPU source is recorded as unavailable, not fabricated as zero.
+
+### Scaled CI run (default bounded target)
+
+The scaled target is the same workload and production code path with small
+fixtures; it exists so CI can catch unbounded buffering without 50 GiB of
+storage or minutes of runtime:
+
+| Property | Scaled CI target (`smoke`) |
+|---|---|
+| Input file | 512 MiB single deterministic file (env-overridable for an explicitly labeled custom run) |
+| Worker/container limit | 256 MiB; container swap disabled/capped |
+| Buffer | 4 MiB |
+| Correctness | Same exact byte-count and SHA-256 verification, one attempt, no fallback/retry |
+| Memory targets | `daemon_peak_rss_mb <= 128`, `worker_peak_rss_mb <= 128`, `container_peak_rss_mb <= 128`, hard failure if any exceeds 256 MiB or OOMs; size scaling compared with a 64 MiB run requires peak growth ≤ 64 MiB per component |
+| Wall time | Initial ceiling `op_ms <= 30,000` ms (512 MiB at ≥ ~17 MiB/s including setup-free transfer, digest, and transform; tighten after the first CI baseline) |
+| Disk/IO | Worker materialization writes ≈ 1× input: `<= 1.10 × input + 16 MiB`; scratch cleaned |
+| Cache subcase | 64 MiB file with 256 MiB cache: cold pass ships bytes and populates cache; warm pass sends `cacheRef` (zero input payload bytes), verifies digest, `cache_hits == 1`, `cache_misses == 0`, `cache_corruptions == 0`. Corrupt/miss fallback still produces the correct result with bounded memory |
+
+Routine unit tests (`go test ./...`) must **not** run this benchmark or
+create large fixtures; the scaled benchmark is an explicit `-bench` selection
+(and may be skipped with a recorded reason on hosts without a container
+runtime, never counted as a pass). The opt-in full 50 GiB run is never part of
+unit CI, the default smoke suite, or release-check.
+
+### Proposed harness interface (implementation follow-up)
+
+The harness and environment knobs are implemented by .3.28–.3.30 and run by
+.3.33; these commands are the intended interface, not yet present:
+
+```sh
+# Scaled CI benchmark target (bounded ~512 MiB fixture, never 50 GiB):
+SANDMAN_BENCH_STREAM_MODE=smoke \
+  go test . -run '^$' -bench '^BenchmarkWorkerStreamingTransform$' \
+  -benchtime=1x -count=1
+
+# Explicit cache cold/warm subcase (small fixture):
+SANDMAN_BENCH_STREAM_MODE=smoke SANDMAN_BENCH_STREAM_CACHE=1 \
+  go test . -run '^$' -bench '^BenchmarkWorkerStreamingTransform/cache=' \
+  -benchtime=1x -count=1
+
+# Full opt-in run (explicit, heavy; only on a host with >= 3.5x input free
+# space, NVMe/local ext4, Docker with 8 GiB memory limit, and several minutes):
+SANDMAN_BENCH_STREAM_MODE=full \
+SANDMAN_BENCH_STREAM_BYTES=53687091200 \
+SANDMAN_BENCH_STREAM_WORKER_MEMORY=8g \
+SANDMAN_BENCH_STREAM_METRICS_FILE=/tmp/streaming-full.jsonl \
+  go test . -run '^$' -bench '^BenchmarkWorkerStreamingTransform$' \
+  -benchtime=1x -count=3
+```
+
+A run whose `fixture_bytes` differs from 53,687,091,200 must record
+`scale: custom` (or `smoke`) and must not be cited as the 50 GiB target.
+Metric output should be evaluable by the existing structured metrics/budget
+checker, with separate smoke and full budget sections (a required-record
+rule must never require the 50 GiB record in smoke).
+
+## Methodology and caveats
+
+- **Design vs measured.** This document contains targets and illustrative
+  threshold numbers only. The 50 GiB workload has not run; .3.33 must record
+  actual measured peak RSS, wall time, disk writes, I/O, CPU, and cache
+  counters, plus limitations of the hardware actually available. Do not
+  extrapolate a 512 MiB CI number into a 50 GiB claim or copy the old
+  `WorkerInputTransfer` 10 GiB RSS/wire numbers as this workload's result.
+- **Filesystem matters.** `disk_write_bytes` is often 0 on tmpfs and can lag
+  on ext4; syscall counters and harness byte counters are the primary I/O
+  evidence. Full runs should use a real local filesystem (ext4/NVMe or
+  equivalent), record free space and filesystem type, and avoid a
+  near-full filesystem (the M6 capture showed strong distortion at 98–99%
+  full). Page cache is not dropped automatically: record free memory and
+  whether fixture reads were cached; sequential 50 GiB reads are mostly
+  device-bound, but a cached scaled run is not representative of cold I/O.
+- **Host and container limits.** The 8 GiB claim requires an enforced cgroup
+  memory limit (Docker `--memory=8g` with swap disabled or capped to the
+  same limit), and the harness must read the container's cgroup memory peak
+  before removal. If the runtime cannot enforce the limit or the container
+  cannot be inspected, record `memory_limit_enforced: false` and do not
+  qualify the run. The daemon and worker processes are measured separately;
+  process-wide `VmHWM` from a combined in-process harness is not sufficient.
+- **Single-sample noise.** Full runs are expensive; the initial target is
+  one sample with phase timings, or three samples for a median/spread if the
+  host time budget allows. Document that one sample is not a distribution.
+  CI ceiling values should be generous and re-baselined after the first
+  observed smoke/full measurements; never tighten budgets from a single
+  noisy run.
+- **Topology.** The baseline uses a local host worker over loopback so
+  network bandwidth does not dominate or vary; a remote-worker run must
+  record link speed/topology and is not directly comparable. The loopback
+  HTTP framing still adds wire overhead, which is intentionally measured as
+  `bytes_transferred_wire` vs payload bytes.
+- **Output scope.** The benchmark's transform writes a small verified
+  summary; it does not test streaming large outputs or arbitrary transform
+  memory bugs outside the defined helper. A true streaming implementation
+  must still be verified by correctness tests for exact digests, partial
+  read/write failures, abort/cleanup, and cache corruption/miss fallback in
+  .3.28–.3.30; those unit tests use tiny fixtures and stay out of the large
+  benchmark.
+- **Preflight and honesty.** The harness must report `status` (`passed`,
+  `failed`, `skipped` with reason) and never report a pass when the fixture
+  size, byte count, or memory-limit enforcement was not what was requested.
+  Cleanup of the multi-tens-of-gigabytes fixture is explicit and timed.
+
+## Relationship to existing benchmark budgets
+
+The existing `WorkerInputTransfer` benchmark remains the record for the old
+JSON/base64 loopback transfer path and its 10 GiB baseline. This design does
+not modify `docs/benchmarks.md`, `docs/benchmark-baselines.md`, or the budget
+configs in this task; follow-up implementation should add the new scenario
+to the smoke/full metric schema, keep the full 50 GiB record opt-in and
+outside unit CI, and record the first full measurement in the baselines
+document with provenance rather than reusing these targets.

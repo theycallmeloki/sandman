@@ -172,10 +172,60 @@ type Requires struct {
 	Subject string `yaml:"subject"`
 }
 
+// Quality declares the output-quality expectations enforced for one
+// pipeline. An omitted block disables quality gating for the pipeline, so
+// existing project files remain valid. Shorthand fields cover the common
+// built-in expectations; Checks adds named built-in checks and custom
+// command checks; Quarantine controls what happens to failing outputs.
+type Quality struct {
+	MinFiles        *int               `yaml:"minFiles,omitempty" json:"minFiles,omitempty"`
+	MinDatums       *int               `yaml:"minDatums,omitempty" json:"minDatums,omitempty"`
+	MaxFailureRatio *float64           `yaml:"maxFailureRatio,omitempty" json:"maxFailureRatio,omitempty"`
+	RequiredPaths   []string           `yaml:"requiredPaths,omitempty" json:"requiredPaths,omitempty"`
+	Checks          []QualityCheck     `yaml:"checks,omitempty" json:"checks,omitempty"`
+	Quarantine      *QualityQuarantine `yaml:"quarantine,omitempty" json:"quarantine,omitempty"`
+}
+
+// QualityCheck declares one named quality check. A check is either a
+// built-in kind (Builtin, with the parameters that kind accepts) or a
+// custom command (Command and its execution settings); the two are mutually
+// exclusive.
+type QualityCheck struct {
+	Name              string   `yaml:"name" json:"name"`
+	Builtin           string   `yaml:"builtin,omitempty" json:"builtin,omitempty"`
+	Command           []string `yaml:"command,omitempty" json:"command,omitempty"`
+	Timeout           string   `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	ExpectedExitCode  *int     `yaml:"expectedExitCode,omitempty" json:"expectedExitCode,omitempty"`
+	Artifact          string   `yaml:"artifact,omitempty" json:"artifact,omitempty"`
+	MinFiles          *int     `yaml:"minFiles,omitempty" json:"minFiles,omitempty"`
+	MinDatums         *int     `yaml:"minDatums,omitempty" json:"minDatums,omitempty"`
+	MaxFailureRatio   *float64 `yaml:"maxFailureRatio,omitempty" json:"maxFailureRatio,omitempty"`
+	Paths             []string `yaml:"paths,omitempty" json:"paths,omitempty"`
+	Extensions        []string `yaml:"extensions,omitempty" json:"extensions,omitempty"`
+	Pattern           string   `yaml:"pattern,omitempty" json:"pattern,omitempty"`
+	SchemaPath        string   `yaml:"schemaPath,omitempty" json:"schemaPath,omitempty"`
+	MaxReductionRatio *float64 `yaml:"maxReductionRatio,omitempty" json:"maxReductionRatio,omitempty"`
+	MinRetainedRatio  *float64 `yaml:"minRetainedRatio,omitempty" json:"minRetainedRatio,omitempty"`
+}
+
+// QualityQuarantine declares the policy applied to outputs that fail a
+// quality gate. Enabled defaults to true; OnFailure defaults to
+// "quarantine" and may be "fail" to reject the output without preserving
+// it; Repository optionally names a declared repository to receive
+// quarantined outputs; Branch and PathPrefix choose its location.
+type QualityQuarantine struct {
+	Enabled    *bool  `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	OnFailure  string `yaml:"onFailure,omitempty" json:"onFailure,omitempty"`
+	Repository string `yaml:"repository,omitempty" json:"repository,omitempty"`
+	Branch     string `yaml:"branch,omitempty" json:"branch,omitempty"`
+	PathPrefix string `yaml:"pathPrefix,omitempty" json:"pathPrefix,omitempty"`
+}
+
 // Pipeline declares one pipeline. Image is the name of a declared Image,
 // Input is the name of a declared Input (unless the pipeline is a spout),
-// Resources is the name of a declared Resource profile, and Secrets are
-// bindings to declared Secret names.
+// Resources is the name of a declared Resource profile, Secrets are bindings
+// to declared Secret names, and Quality declares optional output-quality
+// expectations.
 type Pipeline struct {
 	Name             string            `yaml:"name"`
 	Description      string            `yaml:"description,omitempty"`
@@ -209,6 +259,7 @@ type Pipeline struct {
 	Service          *Service          `yaml:"service,omitempty"`
 	Egress           *Egress           `yaml:"egress,omitempty"`
 	Requires         *Requires         `yaml:"requires,omitempty"`
+	Quality          *Quality          `yaml:"quality,omitempty" json:"quality,omitempty"`
 }
 
 // Diagnostic is one deterministic, bounded validation finding.

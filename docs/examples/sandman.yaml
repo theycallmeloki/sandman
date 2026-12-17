@@ -51,3 +51,13 @@ pipelines:
         key: token
         envVar: REGISTRY_TOKEN
         mountPath: /sandman/secrets
+    quality:
+      minFiles: 1
+      requiredPaths: ["model.bin"]
+      checks:
+        - name: metrics-schema
+          builtin: schema
+          schemaPath: "schema/metrics.json"
+          pattern: "metrics/*.json"
+      quarantine:
+        onFailure: fail
