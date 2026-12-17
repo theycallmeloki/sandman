@@ -1,0 +1,82 @@
+{
+  "format": "sandman-migration-fixtures",
+  "version": 1,
+  "documentation": "docs/migrations.md",
+  "captureMethod": "Reconstructed explicitly from the tagged release sources (struct json tags, storage layout, and backup inventory) read with `git show <tag>:<path>`. No live release state directory was available; files are deterministic examples of the documented on-disk formats rather than snapshots of a particular operator state.",
+  "releases": {
+    "v0.3.9": {
+      "tag": "v0.3.9",
+      "commit": "0a8cf9f4665fae1a556b3993cbe1c28cd69c4243",
+      "sources": [
+        "jobs.go (jobRec)",
+        "pipeline.go (pipelineRec)",
+        "trigger.go (triggerLedgerState, triggerDelivery)",
+        "transaction.go (txOp, txJournal)",
+        "internal/store/store.go (CommitRec, repo layout)",
+        "backup.go (unversioned tar.gz; no manifest.json)",
+        "worker.go (execRequest, execResult)"
+      ],
+      "fixtures": {
+        "state/": "Legacy state directory records (jobs, pipelines, triggers with .seen sidecar, transactions, repo/tag store).",
+        "backup/layout.json": "v0.3.9 backup archive had no manifest: tar stream of store repos/tags plus jobs (secret-pruned), pipelines, dedup, logs, spout, triggers, transactions.",
+        "worker/exec-request.json": "execRequest wire payload decoded by workerExecHandler (identical field set to current; no cache fields).",
+        "worker/exec-result.json": "execResult reply without post-v0.3.18 MissingInputs."
+      }
+    },
+    "v0.3.18": {
+      "tag": "v0.3.18",
+      "commit": "f604c6da75c2cdbbe812b0200b471fce37d9471a",
+      "sources": [
+        "jobs.go (jobRec with inputBindings and embedded manifest)",
+        "pipeline.go (pipelineRec)",
+        "client/manifest.go (ReproducibilityManifest schemaVersion 1)",
+        "client/artifacts.go (JobArtifacts schemaVersion 1)",
+        "health.go (durable health/state.json)",
+        "trigger.go (triggerLedgerState with Version field)",
+        "internal/backup/backup.go (sandman-backup v1 manifest; state roots through artifacts)",
+        "worker.go (execRequest, execResult; no MissingInputs)",
+        "protocol.go (ProtoVersion sandman/0.1)"
+      ],
+      "fixtures": {
+        "state/": "State directory examples with v1 input bindings, embedded job manifest, artifact manifest, health, trigger and transaction records.",
+        "manifests/job-manifest.json": "ReproducibilityManifest document returned by GET /api/v1/jobs/{id}/manifest.",
+        "backup/manifest.json": "v1 backup manifest declaring the v0.3.18 state inventory (no backfills or metadata root).",
+        "protocol/hello.txt": "Legacy text-protocol handshake line (HELLO sandman/0.1) sent by v0.3.9-v0.3.23 clients.",
+        "worker/exec-request.json": "execRequest wire payload with v1 input sides; no cache fields.",
+        "worker/exec-result.json": "execResult reply without MissingInputs (added after v0.3.18)."
+      }
+    },
+    "v0.3.21": {
+      "tag": "v0.3.21",
+      "commit": "807038a7292b83d509e511f88a0790dfcd610594",
+      "sources": [
+        "jobs.go (jobRec)",
+        "pipeline.go (pipelineRec)",
+        "client/backfill.go (BackfillRecord schemaVersion 1, no frozen plans)",
+        "client/manifest.go (same schemaVersion 1 as v0.3.18)",
+        "client/artifacts.go (JobArtifacts schemaVersion 1)",
+        "health.go (durable health/state.json)",
+        "internal/backup/backup.go (sandman-backup v1 manifest; state roots through artifacts, no backfills root)",
+        "worker.go (execRequest, execResult with MissingInputs)",
+        "protocol.go (ProtoVersion sandman/0.1)"
+      ],
+      "fixtures": {
+        "state/": "State directory examples with backfill schemaVersion 1, job manifest, artifact manifest, pipeline and health records.",
+        "manifests/job-manifest.json": "ReproducibilityManifest document; additive fields added after v0.3.21 are absent.",
+        "backup/manifest.json": "v1 backup manifest declaring the v0.3.21 state inventory (no backfills or metadata root).",
+        "worker/exec-request.json": "execRequest wire payload with v0.3.21 side fields; no cacheRef (worker cache support is optional/advertised).",
+        "worker/exec-result.json": "execResult reply including the additive empty missingInputs field."
+      }
+    }
+  },
+  "synthetic": {
+    "artifact-manifest-no-schema": "Artifact manifest object missing schemaVersion, matching the pre-field manifests decoded by loadArtifactManifest's 0->1 default; used to exercise the artifacts v0->v1 rewrite.",
+    "job-manifest-no-schema": "Embedded job manifest object missing schemaVersion (schemaVersion 0), matching api_manifest.go's 0->1 default; used to exercise the jobs v0->v1 rewrite.",
+    "backfill-v1": "Synthetic schemaVersion 1 backfill record with field preservation sentinels; matches v0.3.21 BackfillRecord shape."
+  },
+  "compatibilityExpectations": {
+    "currentLoad": "Current daemon loaders accept the v0.3.9/v0.3.18/v0.3.21 state records; legacy job input bindings use the documented compatibility path, legacy backfills load through the v1->v2 migration, and old manifests decode with new additive fields empty.",
+    "oldBackupVerify": "v0.3.18/v0.3.21 backup manifests are unchanged in format/version but declare a smaller state inventory than current verification requires (`backfills` is missing), so current `backup verify` rejects them with an explicit missing-state-root diagnostic. v0.3.9 archives have no manifest and are rejected as missing manifest.json.",
+    "newBackupOldCli": "Current backups keep sandman-backup manifest v1 and include a superset of v0.3.18/v0.3.21 state roots/entries; the legacy verifier logic accepts them."
+  }
+}

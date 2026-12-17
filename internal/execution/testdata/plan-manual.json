@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "mode": "manual",
+  "pipeline": "orders",
+  "pipelineVersion": 3,
+  "specCommit": "spec-commit-abc123",
+  "image": "registry.example/orders:1.0",
+  "imageDigest": null,
+  "input": {
+    "cross": [
+      {
+        "name": "orders",
+        "repo": "orders",
+        "glob": "/*.json",
+        "branch": "main"
+      },
+      {
+        "name": "rates",
+        "repo": "rates",
+        "glob": "/*.json",
+        "branch": "main"
+      }
+    ]
+  },
+  "bindings": [
+    {
+      "path": [
+        0
+      ],
+      "key": "orders",
+      "name": "orders",
+      "repo": "orders",
+      "branch": "main",
+      "commit": "c-orders-1"
+    },
+    {
+      "path": [
+        1
+      ],
+      "key": "rates",
+      "name": "rates",
+      "repo": "rates",
+      "branch": "main",
+      "commit": "c-rates-1"
+    }
+  ],
+  "cachePolicy": {
+    "mode": "live"
+  },
+  "outputBranch": "main",
+  "sideEffects": {
+    "egress": true,
+    "downstream": false,
+    "liveDedup": true,
+    "stats": true,
+    "health": true
+  },
+  "resources": {
+    "parallelism": {
+      "constant": 2
+    },
+    "chunkSpec": {
+      "sizeBytes": 1024
+    },
+    "maxQueueSize": 4,
+    "autoscaling": true,
+    "placement": "gpu-pool",
+    "requests": {
+      "memory": "256M",
+      "cpu": 0.5,
+      "disk": "1G",
+      "gpu": 1
+    },
+    "limits": {
+      "memory": "512M",
+      "cpu": 1
+    }
+  },
+  "transform": {
+    "hash": "3d924faf167fddf5250426a205cbb317b1e526ee354d48a072f6edb5f38e23df",
+    "image": "registry.example/orders:1.0",
+    "cmd": [
+      "sh",
+      "-c",
+      "process-orders"
+    ],
+    "workdir": "/work",
+    "user": "1000",
+    "acceptReturnCode": 2,
+    "datumTries": 3,
+    "datumTimeout": "30s",
+    "jobTimeout": "10m",
+    "envNames": [
+      "API_TOKEN",
+      "MODE"
+    ],
+    "secretNames": [
+      "db-password"
+    ],
+    "secretEnvNames": [
+      "DB_PASSWORD"
+    ]
+  }
+}

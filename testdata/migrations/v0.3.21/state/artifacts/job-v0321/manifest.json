@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "jobId": "job-v0321",
+  "pipeline": "web",
+  "outputCommit": "c0000000000000003",
+  "artifacts": [
+    {
+      "path": "out/f.txt",
+      "size": 5,
+      "digest": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+    }
+  ]
+}

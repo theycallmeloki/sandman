@@ -1,0 +1,11 @@
+{
+  "started": "2025-01-01T00:00:00Z",
+  "ops": [
+    {
+      "kind": "create",
+      "name": "web",
+      "version": 1,
+      "applied": true
+    }
+  ]
+}

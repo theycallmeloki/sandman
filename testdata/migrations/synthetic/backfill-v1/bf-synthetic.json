@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "bf-synthetic",
+  "state": "pending",
+  "repo": "src",
+  "branches": ["master"],
+  "from": "",
+  "to": "",
+  "failedOnly": false,
+  "maxConcurrency": 1,
+  "downstreamPolicy": "none",
+  "destinationBranch": "backfill",
+  "failurePolicy": "continue",
+  "createdAt": "2024-06-01T00:00:00Z",
+  "cancelRequested": false,
+  "items": [],
+  "progress": {"total": 0, "pending": 0, "running": 0, "success": 0, "failure": 0, "killed": 0, "skipped": 0, "runningJobs": []},
+  "warnings": [],
+  "syntheticSentinel": "preserve-me"
+}

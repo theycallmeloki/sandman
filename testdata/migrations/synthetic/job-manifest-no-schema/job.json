@@ -1,0 +1,28 @@
+{
+  "id": "job-legacy",
+  "pipeline": "web",
+  "state": "success",
+  "inputCommits": ["c0000000000000001"],
+  "outputCommit": "c0000000000000002",
+  "started": "2024-06-01T00:00:00Z",
+  "finished": "2024-06-01T00:00:01Z",
+  "image": "alpine:3.21",
+  "imageDigest": null,
+  "version": 1,
+  "manifest": {
+    "id": "m-legacy",
+    "jobId": "job-legacy",
+    "pipeline": "web",
+    "pipelineVersion": 1,
+    "state": "success",
+    "inputs": [],
+    "imageDigest": null,
+    "worker": {},
+    "runtime": {},
+    "transform": {},
+    "datums": {"count": 0},
+    "attempts": [],
+    "timestamps": {}
+  },
+  "syntheticSentinel": "preserve-me"
+}

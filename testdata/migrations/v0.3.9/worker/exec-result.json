@@ -1,0 +1,9 @@
+{
+  "primaryCode": 0,
+  "tail": "",
+  "outputs": [
+    {"path": "f.txt", "data": "aGVsbG8K"}
+  ],
+  "log": "ok\n",
+  "imageDigest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+}

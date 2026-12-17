@@ -1,0 +1,94 @@
+{
+  "id": "job-v0321",
+  "pipeline": "web",
+  "state": "success",
+  "inputCommits": ["c0000000000000001"],
+  "inputBindings": [
+    {
+      "key": "web",
+      "name": "web",
+      "repo": "web",
+      "branch": "master",
+      "commit": "c0000000000000001"
+    }
+  ],
+  "inputBindingVersion": 1,
+  "outputCommit": "c0000000000000003",
+  "started": "2025-01-01T00:00:00Z",
+  "executionStarted": "2025-01-01T00:00:01Z",
+  "finished": "2025-01-01T00:00:02Z",
+  "image": "alpine:3.21",
+  "imageDigest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "version": 1,
+  "transform": {
+    "image": "alpine:3.21",
+    "cmd": ["sh", "-c", "cat \"$web/f.txt\" > \"$OUT/f.txt\""]
+  },
+  "input": {
+    "name": "web",
+    "repo": "web",
+    "branch": "master",
+    "glob": "/*"
+  },
+  "datumIds": ["f.txt"],
+  "datumStates": {"f.txt": "success"},
+  "processed": 1,
+  "specCommit": "c0000000000000004",
+  "worker": "daemon",
+  "workerKind": "daemon",
+  "manifest": {
+    "schemaVersion": 1,
+    "id": "m-v0321",
+    "jobId": "job-v0321",
+    "pipeline": "web",
+    "pipelineVersion": 1,
+    "pipelineVersionRef": "c0000000000000004",
+    "state": "success",
+    "inputBindingVersion": 1,
+    "inputs": [
+      {
+        "key": "web",
+        "name": "web",
+        "repo": "web",
+        "branch": "master",
+        "commit": "c0000000000000001"
+      }
+    ],
+    "inputCommits": ["c0000000000000001"],
+    "outputCommit": "c0000000000000003",
+    "image": "alpine:3.21",
+    "imageDigest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "worker": {"identity": "daemon", "kind": "daemon"},
+    "runtime": {"daemonVersion": "0.3.21", "goVersion": "go1.24.0", "os": "linux", "arch": "amd64"},
+    "transform": {
+      "image": "alpine:3.21",
+      "cmd": ["sh", "-c", "cat \"$web/f.txt\" > \"$OUT/f.txt\""],
+      "envNames": ["JOB_ID", "OUT", "OUTPUT_COMMIT", "web_COMMIT"]
+    },
+    "datums": {"count": 1, "processed": 1, "maxTries": 1},
+    "attempts": [
+      {
+        "number": 1,
+        "jobId": "job-v0321",
+        "started": "2025-01-01T00:00:01Z",
+        "finished": "2025-01-01T00:00:02Z",
+        "state": "success"
+      }
+    ],
+    "timestamps": {
+      "queued": "2025-01-01T00:00:00Z",
+      "executionStarted": "2025-01-01T00:00:01Z",
+      "finished": "2025-01-01T00:00:02Z"
+    },
+    "createdAt": "2025-01-01T00:00:02Z"
+  },
+  "attempts": [
+    {
+      "number": 1,
+      "jobId": "job-v0321",
+      "started": "2025-01-01T00:00:01Z",
+      "finished": "2025-01-01T00:00:02Z",
+      "state": "success"
+    }
+  ]
+}

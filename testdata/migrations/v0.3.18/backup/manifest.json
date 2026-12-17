@@ -1,0 +1,63 @@
+{
+  "format": "sandman-backup",
+  "version": 1,
+  "created_at": "2025-01-01T00:00:00Z",
+  "state": [
+    "repos",
+    "tags",
+    "jobs",
+    "pipelines",
+    "dedup",
+    "logs",
+    "spout",
+    "triggers",
+    "transactions",
+    "deliveries",
+    "journal",
+    "audit",
+    "recovery",
+    "health",
+    "artifacts"
+  ],
+  "excluded": [
+    "secrets",
+    "jobs/*/secrets"
+  ],
+  "entries": [
+    {
+      "path": "artifacts/job-v0318/manifest.json",
+      "size": 444,
+      "sha256": "9dea34ee59bd3ca2e7c981dec0035189f4aee5350ebc035bc9efba4d3a73128b"
+    },
+    {
+      "path": "health/state.json",
+      "size": 82,
+      "sha256": "258b258565e91dcb978f8aeedb391277326eded699300a7af4c3db71d347ba6a"
+    },
+    {
+      "path": "jobs/job-v0318/job.json",
+      "size": 2662,
+      "sha256": "72a7f69157d156f243801f431f3b43e88c7a6271c0b399fdff1d19d9527e9634"
+    },
+    {
+      "path": "pipelines/web.json",
+      "size": 347,
+      "sha256": "f15b06c25b87fadf43c2867d58dd79b650ff7c4abda4ee171109ad748a25027e"
+    },
+    {
+      "path": "transactions/tx-v0318/000000.json",
+      "size": 155,
+      "sha256": "543507e721de81a0780b5d7da803fd977f117dfb8843c0656a55ac6e16de0165"
+    },
+    {
+      "path": "transactions/tx-v0318/journal.json",
+      "size": 155,
+      "sha256": "c9806747d1bb54d2c66c76c0e80865627e1b2a741755e32d243355224e5b3467"
+    },
+    {
+      "path": "triggers/web-0.json",
+      "size": 74,
+      "sha256": "fedbdad87f578dde5d5c1392283876c5610a94b09ec0c621f57b7edc3f29583a"
+    }
+  ]
+}

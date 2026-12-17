@@ -1,0 +1,16 @@
+{
+  "format": "sandman-backup",
+  "manifest": false,
+  "sourceTag": "v0.3.9",
+  "captureOrder": [
+    "repos (store BackupTar; includes tags)",
+    "jobs (secret mount dirs pruned)",
+    "pipelines",
+    "dedup",
+    "logs",
+    "spout",
+    "triggers",
+    "transactions"
+  ],
+  "note": "v0.3.9 backupH wrote a plain tar.gz with no manifest.json; restore extracted it directly into a stopped daemon state directory."
+}

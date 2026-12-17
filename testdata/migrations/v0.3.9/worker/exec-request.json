@@ -1,0 +1,20 @@
+{
+  "jobID": "job-v039",
+  "index": 0,
+  "attempt": 1,
+  "cname": "sandman-job-v039-0",
+  "image": "alpine:3.21",
+  "cmd": ["sh", "-c", "cat \"$web/f.txt\" > \"$OUT/f.txt\""],
+  "env": ["JOB_ID=job-v039", "OUT=/sandman/out", "web_COMMIT=c0000000000000001"],
+  "sides": [
+    {
+      "name": "web",
+      "files": [
+        {"path": "f.txt", "data": "aGVsbG8K"}
+      ]
+    }
+  ],
+  "memory": "256M",
+  "cpu": 1,
+  "stream": false
+}

@@ -1,0 +1,539 @@
+package migrations
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// BuiltinRegistry returns a fresh registry describing every persisted
+// control-plane metadata family. The families mirror the authoritative state
+// inventory in internal/backup; read-compatible families carry an explicit
+// baseline migration so their adoption is recorded, while families whose
+// legacy records need a record rewrite register ordered version steps.
+//
+// Feature packages extend the framework by constructing a registry (or
+// cloning this one through Register) and registering descriptors before
+// applying it; the daemon applies the built-in registry at startup.
+func BuiltinRegistry() *Registry {
+	r := NewRegistry()
+
+	baseline := func(family, description string) Descriptor {
+		return Descriptor{
+			Family:         family,
+			CurrentVersion: 1,
+			Description:    description,
+			Migrations: []Migration{{
+				From:        0,
+				To:          1,
+				Name:        family + "-v1-baseline",
+				Description: description,
+				Reversible:  true,
+				Apply:       noOpMigration,
+			}},
+		}
+	}
+
+	r.MustRegister(Descriptor{
+		Family:         "artifacts",
+		CurrentVersion: 1,
+		Description:    "per-job artifact manifests under artifacts/<job>/manifest.json",
+		Migrations: []Migration{{
+			From:        0,
+			To:          1,
+			Name:        "artifacts-manifest-schema-v1",
+			Description: "materialize schemaVersion=1 on artifact manifests that predate the field; all artifact fields are preserved",
+			Reversible:  true,
+			Apply:       migrateArtifactsV1,
+		}},
+	})
+	r.MustRegister(baseline("audit", "append-only mutation audit JSONL; format is read-compatible across v0.3.9-v0.3.23"))
+	r.MustRegister(Descriptor{
+		Family:         "backfills",
+		CurrentVersion: 2,
+		Description:    "durable backfill records under backfills/<id>.json",
+		Migrations: []Migration{
+			{
+				From:        0,
+				To:          1,
+				Name:        "backfills-record-v1-baseline",
+				Description: "legacy schema-version-1 backfill records (v0.3.21) are read-compatible; frozen execution plans are absent and reconstructed at dispatch or fail explicitly",
+				Reversible:  true,
+				Apply:       noOpMigration,
+			},
+			{
+				From:        1,
+				To:          2,
+				Name:        "backfills-schema-v2",
+				Description: "record schemaVersion=2 and inputPolicy=original for legacy backfill records and add the documented reconstruction warning; item data is preserved",
+				Reversible:  true,
+				Apply:       migrateBackfillsV2,
+			},
+		},
+	})
+	r.MustRegister(baseline("dedup", "per-pipeline dedup tables under dedup/; rebuildable skip memory"))
+	r.MustRegister(baseline("deliveries", "publication delivery journal under deliveries/; records are read-compatible"))
+	r.MustRegister(baseline("health", "daemon durability counters under health/state.json; missing state is normal"))
+	r.MustRegister(Descriptor{
+		Family:         "jobs",
+		CurrentVersion: 1,
+		Description:    "job records under jobs/<id>/job.json, including embedded reproducibility manifests",
+		Migrations: []Migration{{
+			From:        0,
+			To:          1,
+			Name:        "jobs-manifest-schema-v1",
+			Description: "materialize schemaVersion=1 on embedded job manifests that predate the field; job and manifest fields are preserved",
+			Reversible:  true,
+			Apply:       migrateJobsV1,
+		}},
+	})
+	r.MustRegister(baseline("journal", "multi-step operation journal under journal/; hints only"))
+	r.MustRegister(baseline("logs", "per-job log JSONL under logs/; append-only telemetry"))
+	r.MustRegister(baseline("pipelines", "pipeline records and archived versions under pipelines/; v0.3.9+ JSON is read-compatible"))
+	r.MustRegister(baseline("indexes", "rebuildable job index under indexes/; header format sandman.job.index v1, version mismatch rebuilds from job records"))
+	r.MustRegister(baseline("peers", "static peer list file; whitespace-separated peer lines, operator-managed"))
+	r.MustRegister(baseline("recovery", "orphan report/checkpoint under recovery/; rebuildable diagnostics"))
+	r.MustRegister(baseline("registry", "rebuildable plain-text peer registry snapshot"))
+	r.MustRegister(baseline("replay-dedup", "rebuildable replay dedup cache under replay-dedup/; torn content fails open"))
+	r.MustRegister(baseline("secrets", "named secret records under secrets/; values remain opaque and excluded from backups"))
+	r.MustRegister(baseline("spout", "spout marker working state under spout/"))
+	r.MustRegister(baseline("store", "repository commit/ref/object/tag state under repos/ and tags/; legacy supersede fields are read-converted by internal/store"))
+	r.MustRegister(baseline("transactions", "staged transaction operations, finish journals, and deployment outcomes under transactions/"))
+	r.MustRegister(Descriptor{
+		Family:         "triggers",
+		CurrentVersion: 2,
+		Description:    "size-trigger ledgers and pending deliveries under triggers/",
+		Migrations: []Migration{
+			{
+				From:        0,
+				To:          1,
+				Name:        "triggers-ledger-v1-baseline",
+				Description: "legacy bare-count and versionless trigger ledgers are read-compatible",
+				Reversible:  true,
+				Apply:       noOpMigration,
+			},
+			{
+				From:        1,
+				To:          2,
+				Name:        "triggers-ledger-v2",
+				Description: "materialize version=2 ledgers, merge legacy .seen.json replay windows into processed entries, and remove migrated sidecars",
+				Reversible:  true,
+				Apply:       migrateTriggersV2,
+			},
+		},
+	})
+
+	return r
+}
+
+func noOpMigration(_ *Context) error { return nil }
+
+// migrateArtifactsV1 adds schemaVersion=1 to artifact manifests that lack it,
+// preserving every other raw field. A manifest carrying a newer schema version
+// is refused rather than rewritten.
+func migrateArtifactsV1(ctx *Context) error {
+	root := filepath.Join(ctx.StateDir, "artifacts")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("artifacts migration: read %s: %w", root, err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		path := filepath.Join(root, entry.Name(), "manifest.json")
+		rel := filepath.ToSlash(filepath.Join("artifacts", entry.Name(), "manifest.json"))
+		obj, err := readJSONObject(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return fmt.Errorf("artifacts migration: %w", err)
+		}
+		version, present, err := decodeIntField(obj, "schemaVersion")
+		if err != nil {
+			return fmt.Errorf("artifacts migration: %s: %w", rel, err)
+		}
+		if present && version > 1 {
+			return fmt.Errorf("%w: %s has schemaVersion %d (supported 1)", ErrNewerVersion, rel, version)
+		}
+		if present && version == 1 {
+			continue
+		}
+		if present && version < 0 {
+			return fmt.Errorf("%w: %s has negative schemaVersion %d", ErrCorruptRegistry, rel, version)
+		}
+		if err := ctx.Checkpoint("before-write:" + rel); err != nil {
+			return err
+		}
+		obj["schemaVersion"] = json.RawMessage("1")
+		b, err := encodeJSONObject(obj, false)
+		if err != nil {
+			return fmt.Errorf("artifacts migration: encode %s: %w", rel, err)
+		}
+		if err := writeFileAtomic(path, b, 0o644); err != nil {
+			return fmt.Errorf("artifacts migration: write %s: %w", rel, err)
+		}
+		if err := ctx.Checkpoint("after-write:" + rel); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migrateJobsV1 normalizes embedded reproducibility manifests whose
+// schemaVersion field is absent or zero. Job records without a manifest and
+// manifests already at schemaVersion 1 are left byte-for-byte unchanged.
+func migrateJobsV1(ctx *Context) error {
+	root := filepath.Join(ctx.StateDir, "jobs")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("jobs migration: read %s: %w", root, err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		path := filepath.Join(root, entry.Name(), "job.json")
+		rel := filepath.ToSlash(filepath.Join("jobs", entry.Name(), "job.json"))
+		obj, err := readJSONObject(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return fmt.Errorf("jobs migration: %w", err)
+		}
+		rawManifest, ok := obj["manifest"]
+		if !ok {
+			continue
+		}
+		trimmed := bytes.TrimSpace(rawManifest)
+		if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+			continue
+		}
+		var manifest map[string]json.RawMessage
+		if err := json.Unmarshal(rawManifest, &manifest); err != nil {
+			return fmt.Errorf("jobs migration: %s: manifest: %w", rel, err)
+		}
+		version, present, err := decodeIntField(manifest, "schemaVersion")
+		if err != nil {
+			return fmt.Errorf("jobs migration: %s: %w", rel, err)
+		}
+		if present && version > 1 {
+			return fmt.Errorf("%w: %s manifest has schemaVersion %d (supported 1)", ErrNewerVersion, rel, version)
+		}
+		if present && version == 1 {
+			continue
+		}
+		if present && version < 0 {
+			return fmt.Errorf("%w: %s manifest has negative schemaVersion %d", ErrCorruptRegistry, rel, version)
+		}
+		if err := ctx.Checkpoint("before-write:" + rel); err != nil {
+			return err
+		}
+		manifest["schemaVersion"] = json.RawMessage("1")
+		encodedManifest, err := json.Marshal(manifest)
+		if err != nil {
+			return fmt.Errorf("jobs migration: encode %s manifest: %w", rel, err)
+		}
+		obj["manifest"] = encodedManifest
+		b, err := encodeJSONObject(obj, false)
+		if err != nil {
+			return fmt.Errorf("jobs migration: encode %s: %w", rel, err)
+		}
+		if err := writeFileAtomic(path, b, 0o644); err != nil {
+			return fmt.Errorf("jobs migration: write %s: %w", rel, err)
+		}
+		if err := ctx.Checkpoint("after-write:" + rel); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migrateBackfillsV2 mirrors the loader's legacy record upgrade onto disk:
+// schemaVersion becomes 2, inputPolicy defaults to original, and the
+// documented reconstruction warning is appended once. Every other raw field
+// (including unknown future fields) is preserved. Records already at
+// schemaVersion 2 are untouched, so replaying the migration is idempotent.
+func migrateBackfillsV2(ctx *Context) error {
+	root := filepath.Join(ctx.StateDir, "backfills")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("backfills migration: read %s: %w", root, err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		path := filepath.Join(root, entry.Name())
+		rel := filepath.ToSlash(filepath.Join("backfills", entry.Name()))
+		obj, err := readJSONObject(path)
+		if err != nil {
+			return fmt.Errorf("backfills migration: %w", err)
+		}
+		version, present, err := decodeIntField(obj, "schemaVersion")
+		if err != nil {
+			return fmt.Errorf("backfills migration: %s: %w", rel, err)
+		}
+		if !present {
+			version = 0
+		}
+		if version > 2 {
+			return fmt.Errorf("%w: %s has schemaVersion %d (supported 2)", ErrNewerVersion, rel, version)
+		}
+		if version < 0 {
+			return fmt.Errorf("%w: %s has negative schemaVersion %d", ErrCorruptRegistry, rel, version)
+		}
+		if version == 2 {
+			continue
+		}
+		if err := ctx.Checkpoint("before-write:" + rel); err != nil {
+			return err
+		}
+		obj["schemaVersion"] = json.RawMessage("2")
+
+		policy := ""
+		if raw, ok := obj["inputPolicy"]; ok {
+			if err := json.Unmarshal(raw, &policy); err != nil {
+				return fmt.Errorf("backfills migration: %s: inputPolicy: %w", rel, err)
+			}
+		}
+		if policy == "" {
+			obj["inputPolicy"] = json.RawMessage(`"original"`)
+		}
+
+		var warnings []string
+		if raw, ok := obj["warnings"]; ok {
+			if err := json.Unmarshal(raw, &warnings); err != nil {
+				return fmt.Errorf("backfills migration: %s: warnings: %w", rel, err)
+			}
+		}
+		const warningMarker = "legacy backfill record migrated"
+		already := false
+		for _, w := range warnings {
+			if strings.Contains(w, warningMarker) {
+				already = true
+				break
+			}
+		}
+		if !already {
+			warning := fmt.Sprintf("legacy backfill record migrated from schemaVersion %d to %d: items without frozen execution plans reconstruct complete input bindings under the original policy at dispatch; an item that cannot be reconstructed fails explicitly", version, 2)
+			warnings = append(warnings, warning)
+		}
+		encodedWarnings, err := json.Marshal(warnings)
+		if err != nil {
+			return fmt.Errorf("backfills migration: encode %s warnings: %w", rel, err)
+		}
+		obj["warnings"] = encodedWarnings
+
+		b, err := encodeJSONObject(obj, true)
+		if err != nil {
+			return fmt.Errorf("backfills migration: encode %s: %w", rel, err)
+		}
+		if err := writeFileAtomic(path, b, 0o644); err != nil {
+			return fmt.Errorf("backfills migration: write %s: %w", rel, err)
+		}
+		if err := ctx.Checkpoint("after-write:" + rel); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migrateTriggersV2 materializes the version-2 trigger ledger format (the
+// same normalization the authoritative loader performs on a read-modify-write)
+// for every legacy ledger: bare accumulated-byte JSON numbers, version-less
+// objects, and the legacy .seen.json replay-guard sidecar. Ledger files are
+// written atomically before their sidecar is removed; a crash between the two
+// leaves the sidecar, and a retry deduplicates processed entries by commit id.
+func migrateTriggersV2(ctx *Context) error {
+	root := filepath.Join(ctx.StateDir, "triggers")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("triggers migration: read %s: %w", root, err)
+	}
+	seenNames := map[string]struct{}{}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if strings.HasSuffix(name, ".seen.json") {
+			seenNames[name] = struct{}{}
+			continue
+		}
+		if !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		path := filepath.Join(root, name)
+		rel := filepath.ToSlash(filepath.Join("triggers", name))
+		seenPath := filepath.Join(root, strings.TrimSuffix(name, ".json")+".seen.json")
+		seenRel := filepath.ToSlash(filepath.Join("triggers", strings.TrimSuffix(name, ".json")+".seen.json"))
+		if err := mutateTriggerLedger(ctx, path, rel, seenPath, seenRel); err != nil {
+			return err
+		}
+	}
+	// Any replay-guard sidecar without a ledger still represents counted
+	// source commits: materialize an empty ledger with those processed entries
+	// so the guard is never dropped.
+	for name := range seenNames {
+		ledgerName := strings.TrimSuffix(name, ".seen.json") + ".json"
+		ledgerPath := filepath.Join(root, ledgerName)
+		if _, err := os.Stat(ledgerPath); err == nil {
+			continue
+		} else if !os.IsNotExist(err) {
+			return fmt.Errorf("triggers migration: stat %s: %w", ledgerPath, err)
+		}
+		rel := filepath.ToSlash(filepath.Join("triggers", ledgerName))
+		seenRel := filepath.ToSlash(filepath.Join("triggers", name))
+		if err := mutateTriggerLedger(ctx, ledgerPath, rel, filepath.Join(root, name), seenRel); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// mutateTriggerLedger rewrites one legacy ledger (if needed) and removes its
+// migrated .seen.json sidecar. It preserves the ledger's semantics: balances,
+// debits, and processed entries are deduplicated and carried forward.
+func mutateTriggerLedger(ctx *Context, ledgerPath, ledgerRel, seenPath, seenRel string) error {
+	type processed struct {
+		Delivery string `json:"delivery,omitempty"`
+		CommitID string `json:"commitId,omitempty"`
+	}
+	type ledger struct {
+		Version   int         `json:"version,omitempty"`
+		Accum     int64       `json:"accum"`
+		Debits    []string    `json:"debits,omitempty"`
+		Processed []processed `json:"processed,omitempty"`
+	}
+	var st ledger
+	ledgerExists := false
+	b, err := os.ReadFile(ledgerPath)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return fmt.Errorf("triggers migration: read %s: %w", ledgerRel, err)
+		}
+	} else {
+		ledgerExists = true
+		var legacyAccum int64
+		if uerr := json.Unmarshal(b, &legacyAccum); uerr == nil {
+			st.Accum = legacyAccum
+		} else {
+			var raw map[string]json.RawMessage
+			if uerr := json.Unmarshal(b, &raw); uerr != nil {
+				return fmt.Errorf("triggers migration: decode %s: %w", ledgerRel, uerr)
+			}
+			version, present, verr := decodeIntField(raw, "version")
+			if verr != nil {
+				return fmt.Errorf("triggers migration: %s: %w", ledgerRel, verr)
+			}
+			if present && version > 2 {
+				return fmt.Errorf("%w: %s has ledger version %d (supported 2)", ErrNewerVersion, ledgerRel, version)
+			}
+			if uerr := json.Unmarshal(b, &st); uerr != nil {
+				return fmt.Errorf("triggers migration: decode %s: %w", ledgerRel, uerr)
+			}
+		}
+	}
+	var seen []string
+	sidecarExists := false
+	if sb, serr := os.ReadFile(seenPath); serr == nil {
+		sidecarExists = true
+		if uerr := json.Unmarshal(sb, &seen); uerr != nil {
+			return fmt.Errorf("triggers migration: decode %s: %w", seenRel, uerr)
+		}
+	} else if !os.IsNotExist(serr) {
+		return fmt.Errorf("triggers migration: read %s: %w", seenRel, serr)
+	}
+	if st.Version >= 2 && !sidecarExists {
+		// Already current and no legacy sidecar: leave byte-for-byte intact.
+		return nil
+	}
+	if ledgerExists || sidecarExists {
+		if err := ctx.Checkpoint("before-write:" + ledgerRel); err != nil {
+			return err
+		}
+	}
+	for _, id := range seen {
+		if id == "" {
+			continue
+		}
+		found := false
+		for _, p := range st.Processed {
+			if p.CommitID == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			st.Processed = append(st.Processed, processed{CommitID: id})
+		}
+	}
+	// Normalize debits and processed entries exactly as the trigger loader
+	// does: drop empties and duplicates while preserving order.
+	seenDebits := map[string]bool{}
+	keptDebits := st.Debits[:0]
+	for _, id := range st.Debits {
+		if id == "" || seenDebits[id] {
+			continue
+		}
+		seenDebits[id] = true
+		keptDebits = append(keptDebits, id)
+	}
+	st.Debits = keptDebits
+	type processedKey struct{ delivery, commit string }
+	seenProc := map[processedKey]bool{}
+	keptProc := st.Processed[:0]
+	for _, p := range st.Processed {
+		if p.Delivery == "" && p.CommitID == "" {
+			continue
+		}
+		key := processedKey{p.Delivery, p.CommitID}
+		if seenProc[key] {
+			continue
+		}
+		seenProc[key] = true
+		keptProc = append(keptProc, p)
+	}
+	st.Processed = keptProc
+	st.Version = 2
+	encoded, err := json.Marshal(st)
+	if err != nil {
+		return fmt.Errorf("triggers migration: encode %s: %w", ledgerRel, err)
+	}
+	if err := writeFileAtomic(ledgerPath, encoded, 0o644); err != nil {
+		return fmt.Errorf("triggers migration: write %s: %w", ledgerRel, err)
+	}
+	if err := ctx.Checkpoint("after-write:" + ledgerRel); err != nil {
+		return err
+	}
+	if sidecarExists {
+		if err := ctx.Checkpoint("before-remove:" + seenRel); err != nil {
+			return err
+		}
+		if err := os.Remove(seenPath); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("triggers migration: remove %s: %w", seenRel, err)
+		}
+		if err := ctx.Checkpoint("after-remove:" + seenRel); err != nil {
+			return err
+		}
+	}
+	return nil
+}

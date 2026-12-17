@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "bf-v0321",
+  "state": "pending",
+  "repo": "src",
+  "branches": ["master"],
+  "from": "c0000000000000001",
+  "to": "c0000000000000002",
+  "failedOnly": false,
+  "maxConcurrency": 1,
+  "downstreamPolicy": "none",
+  "destinationBranch": "backfill",
+  "failurePolicy": "continue",
+  "createdAt": "2025-01-01T00:00:00Z",
+  "cancelRequested": false,
+  "items": [
+    {
+      "pipeline": "web",
+      "revision": "c0000000000000002",
+      "branch": "master",
+      "destinationBranch": "backfill",
+      "state": "pending",
+      "provenance": []
+    }
+  ],
+  "progress": {
+    "total": 1,
+    "pending": 1,
+    "running": 0,
+    "success": 0,
+    "failure": 0,
+    "killed": 0,
+    "skipped": 0,
+    "runningJobs": []
+  },
+  "warnings": []
+}

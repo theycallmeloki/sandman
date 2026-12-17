@@ -1,0 +1,17 @@
+{
+  "pipeline": {
+    "name": "web",
+    "transform": {
+      "image": "alpine:3.21",
+      "cmd": ["sh", "-c", "cat \"$web/f.txt\" > \"$OUT/f.txt\""]
+    },
+    "input": {
+      "name": "web",
+      "repo": "web",
+      "branch": "master",
+      "glob": "/*"
+    }
+  },
+  "state": "running",
+  "version": 1
+}

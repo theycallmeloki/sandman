@@ -1,0 +1,53 @@
+{
+  "format": "sandman-backup",
+  "version": 1,
+  "created_at": "2025-01-01T00:00:00Z",
+  "state": [
+    "repos",
+    "tags",
+    "jobs",
+    "pipelines",
+    "dedup",
+    "logs",
+    "spout",
+    "triggers",
+    "transactions",
+    "deliveries",
+    "journal",
+    "audit",
+    "recovery",
+    "health",
+    "artifacts"
+  ],
+  "excluded": [
+    "secrets",
+    "jobs/*/secrets"
+  ],
+  "entries": [
+    {
+      "path": "artifacts/job-v0321/manifest.json",
+      "size": 270,
+      "sha256": "9276f9a574f19472de35174023ea4e899e4652365f41050159ce7acdfc79c91a"
+    },
+    {
+      "path": "backfills/bf-v0321.json",
+      "size": 771,
+      "sha256": "51a8668f428c7eef41e701044da81973062ed1adcbe2983ae2b399fe9b372a7b"
+    },
+    {
+      "path": "health/state.json",
+      "size": 82,
+      "sha256": "258b258565e91dcb978f8aeedb391277326eded699300a7af4c3db71d347ba6a"
+    },
+    {
+      "path": "jobs/job-v0321/job.json",
+      "size": 2587,
+      "sha256": "7a501b84572311693b04565a1726dccc41469f7aa3b252ddda7cfd7cadd76145"
+    },
+    {
+      "path": "pipelines/web.json",
+      "size": 347,
+      "sha256": "f15b06c25b87fadf43c2867d58dd79b650ff7c4abda4ee171109ad748a25027e"
+    }
+  ]
+}
