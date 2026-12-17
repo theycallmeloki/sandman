@@ -12,6 +12,7 @@ package main
 // single owner of all mutable runtime state.
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/store"
 	"sandman/internal/transactions"
 )
 
@@ -83,8 +85,27 @@ func (d *daemon) startTransaction() (string, error) {
 	return d.txService().Start()
 }
 
+// startDeployment opens an idempotent deployment transaction. The request
+// carries the persistent idempotency key, request fingerprint, project name,
+// and the declared repositories the server creates inside the transaction.
+func (d *daemon) startDeployment(req client.DeploymentRequest) (*client.DeploymentOutcome, bool, error) {
+	return d.txService().StartWithRequest(req)
+}
+
 func (d *daemon) deleteTransaction(id string) error {
 	return d.txService().Delete(id)
+}
+
+func (d *daemon) finishDeployment(id string) (*client.DeploymentOutcome, error) {
+	return d.txService().FinishOutcome(id)
+}
+
+func (d *daemon) loadTransactionOutcome(id string) (*client.DeploymentOutcome, error) {
+	return d.txService().LoadOutcome(id)
+}
+
+func (d *daemon) findDeploymentOutcome(key string) (*client.DeploymentOutcome, error) {
+	return d.txService().FindOutcomeByKey(key)
 }
 
 func (d *daemon) reconcileTransactions() {
@@ -284,20 +305,85 @@ func (d *daemon) waitJobSettled(id string) {
 // ---- HTTP surface ----
 
 func (d *daemon) startTransactionH(w http.ResponseWriter, r *http.Request) error {
-	id, err := d.startTransaction()
+	// The historical start request has no body; an optional JSON body adds
+	// persistent deployment identity (idempotencyKey/requestHash/project and
+	// server-owned repos) without changing the response's existing "id".
+	var req client.DeploymentRequest
+	if err := decodeBody(r, &req); err != nil {
+		return fmt.Errorf("invalid request body: %w", err)
+	}
+	for _, repo := range req.Repos {
+		if !store.ValidName(repo) {
+			return fmt.Errorf("invalid repo name %q", repo)
+		}
+	}
+	out, _, err := d.startDeployment(req)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, map[string]string{"id": id})
+	if out.ID == "" {
+		out.ID = out.TransactionID
+	}
+	if out.TransactionID == "" {
+		out.TransactionID = out.ID
+	}
+	writeJSON(w, out)
 	return nil
 }
 
 func (d *daemon) finishTransactionH(w http.ResponseWriter, r *http.Request) error {
 	id := r.PathValue("id")
-	if err := d.finishTransaction(id); err != nil {
+	out, err := d.finishDeployment(id)
+	if err != nil {
+		// A recorded rejection/abort is returned as the original error; a
+		// duplicate finish of a completed deployment returns its durable
+		// outcome above instead.
 		return err
 	}
-	writeJSON(w, map[string]string{"id": id, "status": "finished"})
+	if out == nil {
+		out = &client.DeploymentOutcome{ID: id, TransactionID: id, Status: client.DeploymentStatusFinished}
+	}
+	if out.ID == "" {
+		out.ID = id
+	}
+	if out.TransactionID == "" {
+		out.TransactionID = id
+	}
+	if out.Status == "" {
+		out.Status = client.DeploymentStatusFinished
+	}
+	writeJSON(w, out)
+	return nil
+}
+
+// transactionOutcomeH returns the durable outcome of a transaction,
+// including a completed deployment after its open transaction directory was
+// removed.
+func (d *daemon) transactionOutcomeH(w http.ResponseWriter, r *http.Request) error {
+	id := r.PathValue("id")
+	out, err := d.loadTransactionOutcome(id)
+	if err != nil {
+		return err
+	}
+	if out == nil {
+		return notFound("transaction %q has no recorded outcome", id)
+	}
+	writeJSON(w, out)
+	return nil
+}
+
+// deploymentOutcomeH returns the durable deployment outcome recorded for an
+// idempotency key; it is the retry/discovery lookup after a lost response.
+func (d *daemon) deploymentOutcomeH(w http.ResponseWriter, r *http.Request) error {
+	key := r.PathValue("key")
+	out, err := d.findDeploymentOutcome(key)
+	if err != nil {
+		return err
+	}
+	if out == nil {
+		return notFound("deployment %q not found", key)
+	}
+	writeJSON(w, out)
 	return nil
 }
 

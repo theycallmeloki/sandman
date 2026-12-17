@@ -66,6 +66,21 @@ func backfillNonTerminal(state string) bool {
 	return false
 }
 
+// backfillSideEffectPolicy returns the record's effective historical
+// side-effect policy; legacy records without a persisted policy default to
+// the historical policy (isolated output branch, egress/stats/downstream/
+// pipeline-state disabled, dedup isolated) for their destination branch.
+func backfillSideEffectPolicy(rec *client.BackfillRecord) client.SideEffectPolicy {
+	if rec.SideEffects != nil {
+		return *rec.SideEffects
+	}
+	dest := rec.DestinationBranch
+	if dest == "" {
+		dest = backfill.DefaultDestinationBranch
+	}
+	return client.HistoricalSideEffectPolicy(dest)
+}
+
 func normalizeBackfillRecord(rec *client.BackfillRecord) {
 	if rec.Items == nil {
 		rec.Items = []client.BackfillItem{}
@@ -75,6 +90,10 @@ func normalizeBackfillRecord(rec *client.BackfillRecord) {
 	}
 	if rec.Branches == nil {
 		rec.Branches = []string{}
+	}
+	if rec.SideEffects == nil {
+		p := backfillSideEffectPolicy(rec)
+		rec.SideEffects = &p
 	}
 	for i := range rec.Items {
 		if rec.Items[i].Provenance == nil {
@@ -321,6 +340,10 @@ func (d *daemon) startBackfill(req client.BackfillRequest) (client.BackfillRecor
 		Items:             make([]client.BackfillItem, 0, len(plan.PlannedJobs)),
 		Warnings:          append([]string(nil), plan.Warnings...),
 	}
+	bfPolicy := client.HistoricalSideEffectPolicy(plan.DestinationBranch)
+	rec.SideEffects = &bfPolicy
+	rec.Warnings = append(rec.Warnings,
+		"historical execution: Sandman-managed output branch, external egress, statistics, dedup, downstream propagation and pipeline health are isolated; user transform commands can perform arbitrary external writes that Sandman cannot sandbox")
 	for _, pj := range plan.PlannedJobs {
 		rec.Items = append(rec.Items, client.BackfillItem{
 			Pipeline:          pj.Pipeline,
@@ -817,11 +840,23 @@ func (d *daemon) dispatchBackfillItem(id string, idx int) error {
 	if dest == normal {
 		return failItem(fmt.Sprintf("destination branch %q conflicts with pipeline %q normal output branch %q", dest, item.Pipeline, normal))
 	}
+	// Validate the persisted historical policy against this item's
+	// isolated destination and the pipeline's normal output branch before
+	// the job can touch any branch, egress destination, dedup table, or
+	// pipeline state.
+	policy := backfillSideEffectPolicy(&recSnapshot)
+	if err := validateHistoricalPolicyForOutput(policy, dest, normal); err != nil {
+		_ = failItem(err.Error())
+		return err
+	}
 	pl.Pipeline.OutputBranch = dest
 	pl.Pipeline.Standby = false
 
 	jr := newJobRec(*pl, heads, item.JobID)
 	jr.Manual = true
+	jr.BackfillID = recSnapshot.ID
+	jr.BackfillDestinationBranch = dest
+	jr.SideEffects = &policy
 	if err := d.saveJob(jr); err != nil {
 		return failItem("persist job: " + err.Error())
 	}

@@ -85,6 +85,13 @@ func (h *daemonTxHost) RepoExists(name string) bool {
 	return err == nil
 }
 
+// CreateRepo creates a deployment-requested repository inside the
+// transaction's journaled apply; the transaction rolls it back if the apply
+// fails.
+func (h *daemonTxHost) CreateRepo(name string) error {
+	return h.d.store.CreateRepo(name)
+}
+
 func (h *daemonTxHost) DeleteRepoIfEmpty(name string) error {
 	return h.d.deleteRepoIfEmpty(name)
 }

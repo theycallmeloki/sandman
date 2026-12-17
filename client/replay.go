@@ -53,6 +53,18 @@ type ReplayResult struct {
 	Skipped             int      `json:"skipped"`
 	Unreplayable        int      `json:"unreplayable"`
 	UnreplayableReasons []string `json:"unreplayableReasons,omitempty"`
+
+	// Provenance and version selection evidence (schema additive; fields are
+	// omitted when the source record cannot populate them).
+	PipelineVersion int                   `json:"pipelineVersion,omitempty"`
+	SpecCommit      string                `json:"specCommit,omitempty"`
+	CachePolicy     string                `json:"cachePolicy,omitempty"`
+	CacheReason     string                `json:"cacheReason,omitempty"`
+	Executed        int                   `json:"executed,omitempty"`
+	Carried         int                   `json:"carried,omitempty"`
+	Identity        *ExecutionIdentity    `json:"identity,omitempty"`
+	CarriedOutputs  []ReplayCarriedOutput `json:"carriedOutputs,omitempty"`
+	SideEffects     *SideEffectPolicy     `json:"sideEffects,omitempty"`
 }
 
 // MissingReproduceFields returns the schema-v1 fields a manifest does not

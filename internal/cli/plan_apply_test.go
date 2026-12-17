@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -40,20 +41,49 @@ type cliFakeServer struct {
 	txsFinished int
 	mutations   int
 	failFinish  bool
+
+	deploymentReqs   map[string]client.DeploymentRequest
+	outcomes         map[string]client.DeploymentOutcome
+	deploymentKeys   map[string]string
+	dropFinish       bool
+	lookupsAfterDrop int
+	failLookups      int
+
+	createRepoCalls int
+	deleteRepoCalls int
+	deleteTxCalls   int
 }
 
 func newCLIFakeServer() *cliFakeServer {
 	return &cliFakeServer{
-		repos:     map[string]bool{},
-		pipelines: map[string]cliFakePipe{},
-		secrets:   map[string]bool{},
-		txs:       map[string][]cliFakeTxOp{},
+		repos:          map[string]bool{},
+		pipelines:      map[string]cliFakePipe{},
+		secrets:        map[string]bool{},
+		txs:            map[string][]cliFakeTxOp{},
+		deploymentReqs: map[string]client.DeploymentRequest{},
+		outcomes:       map[string]client.DeploymentOutcome{},
+		deploymentKeys: map[string]string{},
 	}
 }
 
 func (s *cliFakeServer) err(w http.ResponseWriter, status int, msg string) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+// dropResponse closes the connection without writing an HTTP response,
+// simulating a lost response after the server-side commit.
+func (s *cliFakeServer) dropResponse(w http.ResponseWriter) bool {
+	h, ok := w.(http.Hijacker)
+	if !ok {
+		return false
+	}
+	conn, _, err := h.Hijack()
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
 }
 
 func (s *cliFakeServer) handler() http.Handler {
@@ -80,6 +110,7 @@ func (s *cliFakeServer) handler() http.Handler {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.mutations++
+		s.createRepoCalls++
 		if s.repos[body.Name] {
 			s.err(w, http.StatusBadRequest, fmt.Sprintf("repo %q already exists", body.Name))
 			return
@@ -92,6 +123,7 @@ func (s *cliFakeServer) handler() http.Handler {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.mutations++
+		s.deleteRepoCalls++
 		if !s.repos[name] {
 			s.err(w, http.StatusNotFound, fmt.Sprintf("repo %q not found", name))
 			return
@@ -127,15 +159,41 @@ func (s *cliFakeServer) handler() http.Handler {
 		}
 		_ = json.NewEncoder(w).Encode(out)
 	})
-	mux.HandleFunc("POST /api/v1/transactions", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("POST /api/v1/transactions", func(w http.ResponseWriter, r *http.Request) {
+		var req client.DeploymentRequest
+		if r.Body != nil {
+			_ = json.NewDecoder(r.Body).Decode(&req)
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		if req.IdempotencyKey != "" {
+			if txID, ok := s.deploymentKeys[req.IdempotencyKey]; ok {
+				out := s.outcomes[txID]
+				out.Idempotent = true
+				_ = json.NewEncoder(w).Encode(out)
+				return
+			}
+		}
 		s.mutations++
 		s.txsStarted++
 		s.txSeq++
 		id := fmt.Sprintf("tx-%d", s.txSeq)
 		s.txs[id] = nil
-		_ = json.NewEncoder(w).Encode(map[string]string{"id": id})
+		s.deploymentReqs[id] = req
+		out := client.DeploymentOutcome{
+			ID:             id,
+			TransactionID:  id,
+			IdempotencyKey: req.IdempotencyKey,
+			RequestHash:    req.RequestHash,
+			Project:        req.Project,
+			Status:         client.DeploymentStatusOpen,
+			Repos:          append([]string(nil), req.Repos...),
+		}
+		s.outcomes[id] = out
+		if req.IdempotencyKey != "" {
+			s.deploymentKeys[req.IdempotencyKey] = id
+		}
+		_ = json.NewEncoder(w).Encode(out)
 	})
 	mux.HandleFunc("POST /api/v1/pipelines", func(w http.ResponseWriter, r *http.Request) {
 		tx := r.URL.Query().Get("transaction")
@@ -181,12 +239,29 @@ func (s *cliFakeServer) handler() http.Handler {
 		s.mutations++
 		ops, ok := s.txs[id]
 		if !ok {
+			if out, found := s.outcomes[id]; found && out.Status == client.DeploymentStatusFinished {
+				out.Idempotent = true
+				_ = json.NewEncoder(w).Encode(out)
+				return
+			}
 			s.err(w, http.StatusNotFound, fmt.Sprintf("transaction %q not found", id))
 			return
 		}
 		if s.failFinish {
+			if out, found := s.outcomes[id]; found {
+				out.Status = client.DeploymentStatusRejected
+				out.Error = "injected transaction failure"
+				out.CreatedRepos = nil
+				out.Ops = nil
+				s.outcomes[id] = out
+			}
 			s.err(w, http.StatusBadRequest, "injected transaction failure")
 			return
+		}
+		req := s.deploymentReqs[id]
+		requested := map[string]bool{}
+		for _, repo := range req.Repos {
+			requested[repo] = true
 		}
 		final := map[string]client.Pipeline{}
 		for _, op := range ops {
@@ -215,15 +290,24 @@ func (s *cliFakeServer) handler() http.Handler {
 				if _, inTx := final[in.Repo]; inTx {
 					return
 				}
-				if !s.repos[in.Repo] {
-					repoErr = fmt.Sprintf("input repo %q not found", in.Repo)
+				if requested[in.Repo] || s.repos[in.Repo] {
+					return
 				}
+				repoErr = fmt.Sprintf("input repo %q not found", in.Repo)
 			})
 			if repoErr != "" {
 				s.err(w, http.StatusNotFound, repoErr)
 				return
 			}
 		}
+		createdRepos := []string{}
+		for _, repo := range req.Repos {
+			if !s.repos[repo] {
+				s.repos[repo] = true
+				createdRepos = append(createdRepos, repo)
+			}
+		}
+		outOps := []client.DeploymentOp{}
 		for _, op := range ops {
 			v := 1
 			if op.Update {
@@ -233,21 +317,98 @@ func (s *cliFakeServer) handler() http.Handler {
 			spec.Update = false
 			s.pipelines[spec.Name] = cliFakePipe{Version: v, Spec: spec}
 			s.repos[spec.Name] = true
+			kind := "create"
+			if op.Update {
+				kind = "update"
+			}
+			outOps = append(outOps, client.DeploymentOp{
+				Kind:     kind,
+				Pipeline: spec.Name,
+				Baseline: op.Baseline,
+				Version:  v,
+			})
 		}
 		delete(s.txs, id)
 		s.txsFinished++
-		_ = json.NewEncoder(w).Encode(map[string]string{"id": id, "status": "finished"})
+		out := client.DeploymentOutcome{
+			ID:             id,
+			TransactionID:  id,
+			IdempotencyKey: req.IdempotencyKey,
+			RequestHash:    req.RequestHash,
+			Project:        req.Project,
+			Status:         client.DeploymentStatusFinished,
+			Repos:          append([]string(nil), req.Repos...),
+			CreatedRepos:   createdRepos,
+			Ops:            outOps,
+		}
+		s.outcomes[id] = out
+		if req.IdempotencyKey != "" {
+			s.deploymentKeys[req.IdempotencyKey] = id
+		}
+		if s.dropFinish {
+			s.dropFinish = false
+			s.failLookups = s.lookupsAfterDrop
+			if !s.dropResponse(w) {
+				s.err(w, http.StatusInternalServerError, "injected lost response")
+			}
+			return
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	})
+	mux.HandleFunc("GET /api/v1/transactions/{id}/outcome", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.failLookups > 0 {
+			s.failLookups--
+			if !s.dropResponse(w) {
+				s.err(w, http.StatusInternalServerError, "injected lost response")
+			}
+			return
+		}
+		out, ok := s.outcomes[id]
+		if !ok {
+			s.err(w, http.StatusNotFound, fmt.Sprintf("transaction %q has no recorded outcome", id))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	})
+	mux.HandleFunc("GET /api/v1/deployments/{key}", func(w http.ResponseWriter, r *http.Request) {
+		key := r.PathValue("key")
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.failLookups > 0 {
+			s.failLookups--
+			if !s.dropResponse(w) {
+				s.err(w, http.StatusInternalServerError, "injected lost response")
+			}
+			return
+		}
+		id, ok := s.deploymentKeys[key]
+		if !ok {
+			s.err(w, http.StatusNotFound, fmt.Sprintf("deployment %q not found", key))
+			return
+		}
+		out := s.outcomes[id]
+		out.Idempotent = true
+		_ = json.NewEncoder(w).Encode(out)
 	})
 	mux.HandleFunc("DELETE /api/v1/transactions/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.mutations++
+		s.deleteTxCalls++
 		if _, ok := s.txs[id]; !ok {
 			s.err(w, http.StatusNotFound, fmt.Sprintf("transaction %q not found", id))
 			return
 		}
 		delete(s.txs, id)
+		if out, ok := s.outcomes[id]; ok && out.Status == client.DeploymentStatusOpen {
+			out.Status = client.DeploymentStatusAborted
+			out.Error = fmt.Sprintf("deployment transaction %s aborted", id)
+			s.outcomes[id] = out
+		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"id": id, "status": "deleted"})
 	})
 	return mux
@@ -545,5 +706,157 @@ func TestApplyCLIFailureRollsBackRepoAndTransaction(t *testing.T) {
 	}
 	if len(srvState.txs) != 0 {
 		t.Fatalf("transaction not aborted after failed apply: %v", srvState.txs)
+	}
+}
+
+func TestApplyCLILostFinishResponseRetryDiscoversDeployment(t *testing.T) {
+	srvState := newCLIFakeServer()
+	srvState.secrets["registry-token"] = true
+	srvState.dropFinish = true
+	srvState.lookupsAfterDrop = 2 // finish response + both reconciliation lookups lost
+	ts := httptest.NewServer(srvState.handler())
+	defer ts.Close()
+	oldAddr := addr
+	SetAddr(strings.TrimPrefix(ts.URL, "http://"))
+	t.Cleanup(func() { SetAddr(oldAddr) })
+
+	path := writeCLIProject(t, cliProjectYAML("python train.py"))
+	const key = "cli-apply-lost-response-1"
+	out, errOut, err := runCLIProjectCmd(t, newApplyCmd(), path, "--json", "--idempotency-key", key)
+	if err == nil {
+		t.Fatalf("first apply across lost finish response succeeded unexpectedly (stdout=%s)", out)
+	}
+	if out != "" {
+		t.Fatalf("failed JSON apply wrote stdout: %q", out)
+	}
+	env := assertEnvelope(t, "lost finish response", errOut, ErrorCodeUnreachable, 1, 0)
+	if !strings.Contains(env.Error.Message, key) {
+		t.Fatalf("ambiguous error does not name retry key %q: %q", key, env.Error.Message)
+	}
+	// The server committed before dropping the response; the client must
+	// leave that coherent deployment intact and never compensate it.
+	srvState.mu.Lock()
+	rawExists := srvState.repos["raw-data"]
+	trainRepo := srvState.repos["train"]
+	trainVersion := srvState.pipelines["train"].Version
+	txsStarted := srvState.txsStarted
+	deleteRepos := srvState.deleteRepoCalls
+	deleteTxs := srvState.deleteTxCalls
+	srvState.mu.Unlock()
+	if !rawExists || !trainRepo || trainVersion != 1 {
+		t.Fatalf("coherent deployment after lost response: raw-data=%t train-repo=%t train-v=%d", rawExists, trainRepo, trainVersion)
+	}
+	if deleteRepos != 0 || deleteTxs != 0 {
+		t.Fatalf("ambiguous response triggered compensation: deleteRepos=%d deleteTxs=%d", deleteRepos, deleteTxs)
+	}
+	if txsStarted != 1 {
+		t.Fatalf("transactions started = %d, want 1", txsStarted)
+	}
+
+	// Retry with the same idempotency key discovers the completed deployment
+	// and returns the original transaction identity in JSON.
+	out, errOut, err = runCLIProjectCmd(t, newApplyCmd(), path, "--json", "--idempotency-key", key)
+	if err != nil {
+		t.Fatalf("retry after lost response: %v (stderr=%s)", err, errOut)
+	}
+	if errOut != "" {
+		t.Fatalf("successful retry wrote stderr: %q", errOut)
+	}
+	raw := decodeJSONObject(t, "apply retry JSON", out)
+	assertSchemaVersion(t, "apply retry JSON", raw, ProjectApplySchemaVersion)
+	var res project.ApplyResult
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("decode apply result: %v\n%s", err, out)
+	}
+	if !res.Replayed || res.TransactionID != "tx-1" || res.IdempotencyKey != key {
+		t.Fatalf("retry result = %+v, want replayed tx-1 with key", res)
+	}
+	if !reflect.DeepEqual(res.CreatedRepos, []string{"raw-data"}) ||
+		len(res.CreatedPipelines) != 1 || res.CreatedPipelines[0].Name != "train" ||
+		res.CreatedPipelines[0].Version != 1 {
+		t.Fatalf("retry result resources = %+v", res)
+	}
+	srvState.mu.Lock()
+	againTxs := srvState.txsStarted
+	againVersion := srvState.pipelines["train"].Version
+	againDeleteRepos := srvState.deleteRepoCalls
+	srvState.mu.Unlock()
+	if againTxs != 1 || againVersion != 1 || againDeleteRepos != 0 {
+		t.Fatalf("retry mutated/duplicated deployment: txs=%d version=%d deleteRepos=%d", againTxs, againVersion, againDeleteRepos)
+	}
+
+	// Human retry reports the same original deployment identity.
+	out, _, err = runCLIProjectCmd(t, newApplyCmd(), path, "--idempotency-key", key)
+	if err != nil {
+		t.Fatalf("human retry: %v", err)
+	}
+	for _, want := range []string{"applied project ml-demo in transaction tx-1", "replayed existing deployment outcome", "train (v1)"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("human retry output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestApplyCLIDefiniteRejectionJSONAndRollback(t *testing.T) {
+	srvState := newCLIFakeServer()
+	srvState.secrets["registry-token"] = true
+	srvState.failFinish = true
+	ts := httptest.NewServer(srvState.handler())
+	defer ts.Close()
+	oldAddr := addr
+	SetAddr(strings.TrimPrefix(ts.URL, "http://"))
+	t.Cleanup(func() { SetAddr(oldAddr) })
+
+	path := writeCLIProject(t, cliProjectYAML("python train.py"))
+	const key = "cli-apply-rejected-1"
+	out, errOut, err := runCLIProjectCmd(t, newApplyCmd(), path, "--json", "--idempotency-key", key)
+	if err == nil {
+		t.Fatalf("rejected JSON apply succeeded unexpectedly (stdout=%s)", out)
+	}
+	if out != "" {
+		t.Fatalf("failed JSON apply wrote stdout: %q", out)
+	}
+	assertEnvelope(t, "definite rejection", errOut, ErrorCodeAPI, 1, http.StatusBadRequest)
+	srvState.mu.Lock()
+	reposAfter := len(srvState.repos)
+	pipelinesAfter := len(srvState.pipelines)
+	txsAfter := len(srvState.txs)
+	createRepos := srvState.createRepoCalls
+	deleteRepos := srvState.deleteRepoCalls
+	txsStarted := srvState.txsStarted
+	srvState.mu.Unlock()
+	if reposAfter != 0 || pipelinesAfter != 0 || txsAfter != 0 {
+		t.Fatalf("definite rejection left state: repos=%d pipelines=%d txs=%d", reposAfter, pipelinesAfter, txsAfter)
+	}
+	if createRepos != 0 || deleteRepos != 0 {
+		t.Fatalf("client compensated repositories on server rejection: create=%d delete=%d", createRepos, deleteRepos)
+	}
+	if txsStarted != 1 {
+		t.Fatalf("transactions started = %d, want 1", txsStarted)
+	}
+
+	// Replaying the same key returns the recorded rejection without opening
+	// another transaction or creating anything.
+	srvState.mu.Lock()
+	srvState.failFinish = false
+	mutsBefore := srvState.mutations
+	srvState.mu.Unlock()
+	out, errOut, err = runCLIProjectCmd(t, newApplyCmd(), path, "--json", "--idempotency-key", key)
+	if err == nil {
+		t.Fatalf("duplicate rejected key succeeded unexpectedly (stdout=%s)", out)
+	}
+	if out != "" {
+		t.Fatalf("duplicate rejected key wrote stdout: %q", out)
+	}
+	env := assertEnvelope(t, "duplicate rejected key", errOut, ErrorCodeOperation, 1, 0)
+	if !strings.Contains(env.Error.Message, "rejected") {
+		t.Fatalf("duplicate rejected message = %q", env.Error.Message)
+	}
+	srvState.mu.Lock()
+	mutsAfter := srvState.mutations
+	newTxs := srvState.txsStarted
+	srvState.mu.Unlock()
+	if mutsAfter != mutsBefore || newTxs != 1 {
+		t.Fatalf("duplicate rejected key mutated state: mutations %d->%d txs=%d", mutsBefore, mutsAfter, newTxs)
 	}
 }

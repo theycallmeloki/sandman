@@ -24,22 +24,16 @@ const (
 // backupStateRoots is the authoritative state inventory a backup captures
 // (in addition to the store's repos and tags). Keep this explicit: a new
 // durable state directory must be added here or it is silently omitted from
-// recovery archives.
-var backupStateRoots = []string{
-	"repos", "tags", "jobs", "pipelines", "dedup", "logs", "spout",
-	"triggers", "transactions", "deliveries", "journal", "audit", "recovery",
-	"health", "artifacts",
-}
+// recovery archives. The canonical list lives in internal/backup so the
+// archive verifier rejects a manifest with an incomplete inventory.
+var backupStateRoots = backup.StateRoots()
 
 var backupExcludedRoots = []string{"secrets", "jobs/*/secrets"}
 
 // backupDaemonDirs are the daemon-owned trees written after the store tree.
 // jobs uses the secret-mount filter; these directories are written with the
 // same per-file hash collector as repos/tags.
-var backupDaemonDirs = []string{
-	"pipelines", "dedup", "logs", "spout", "triggers", "transactions",
-	"deliveries", "journal", "audit", "recovery", "health", "artifacts",
-}
+var backupDaemonDirs = backup.DaemonStateRoots()
 
 // Compatibility aliases: the shared archive types live in internal/backup
 // so the server writer and the CLI verifier use one implementation.

@@ -6,6 +6,7 @@ package main
 // pipeline.go (spec validation + CRUD) and jobs.go (lifecycle).
 
 import (
+	"fmt"
 	"io"
 	"log"
 	"os"
@@ -39,10 +40,21 @@ func (a jobRecordAdapter) InputCommits() []string      { return a.rec.InputCommi
 // jobRecorder records terminal job transitions through persistJob (the
 // worker/lifecycle authoritative-write wrapper).
 func (d *daemon) jobRecorder(rec *jobRec) *jobs.Recorder {
+	persist := func(stage string) error { return d.persistJob(rec, stage) }
+	if jobIsHistoricalRec(rec) {
+		// Historical records never mutate live pipeline state/health on a
+		// persistence failure; the record write still propagates its error.
+		persist = func(stage string) error {
+			if err := d.saveJob(rec); err != nil {
+				return fmt.Errorf("job %s (%s): persist %s: %w", rec.ID, rec.Pipeline, stage, err)
+			}
+			return nil
+		}
+	}
 	return &jobs.Recorder{
 		Rec:     jobRecordAdapter{rec: rec},
 		Now:     now,
-		Persist: func(stage string) error { return d.persistJob(rec, stage) },
+		Persist: persist,
 	}
 }
 
@@ -97,8 +109,11 @@ func (d *daemon) jobSettlement(rec *jobRec, pl pipelineRec, outDir string) *jobs
 		Provenance: func(inputs []string) []string { return d.provenanceFor(inputs) },
 		Logf:       log.Printf,
 	}
-	return jobs.NewSettlement(jobRecordAdapter{rec: rec}, d.jobRecorder(rec),
+	settlement := jobs.NewSettlement(jobRecordAdapter{rec: rec}, d.jobRecorder(rec),
 		d.jobOutputCompleter(), pl.Pipeline.Name, outputBranch(pl), outDir, hooks)
+	policy := effectiveSideEffectPolicyForJob(rec)
+	settlement.Policy = &policy
+	return settlement
 }
 
 // outputBranch returns the branch a pipeline's output commits land on

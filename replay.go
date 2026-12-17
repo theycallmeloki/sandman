@@ -276,25 +276,20 @@ func (d *daemon) checkReplayImage(imageRef string) error {
 // replayDatumPlan classifies the original execution's datums for a replay.
 type replayDatumPlan struct {
 	only         []string // sorted failed datum IDs to relaunch (failed-only)
+	allIDs       []string
 	replayed     int
 	skipped      int
 	unreplayable int
 	reasons      []string
 }
 
-// datumOutcome resolves a datum's recorded outcome, falling back to the
-// pipeline dedup table for legacy records that did not persist
-// DatumStates.
+// datumOutcome resolves a datum's recorded outcome from the original
+// job's immutable record. It never consults the live pipeline dedup table:
+// current pipeline state cannot determine what the original execution
+// recorded.
 func (d *daemon) datumOutcome(orig *jobRec, id string) string {
 	if st, ok := orig.DatumStates[id]; ok && st != "" {
 		return st
-	}
-	if d != nil && d.state != "" && orig.Pipeline != "" {
-		if dedup := d.loadDedup(orig.Pipeline); dedup != nil {
-			if st, ok := dedup[id]; ok && st.Outcome != "" {
-				return st.Outcome
-			}
-		}
 	}
 	return ""
 }
@@ -316,6 +311,7 @@ func (d *daemon) planReplayDatums(orig *jobRec, failedOnly bool) replayDatumPlan
 	ids = append(ids, stateKeys...)
 
 	var p replayDatumPlan
+	p.allIDs = append([]string(nil), ids...)
 	if !failedOnly {
 		p.replayed = len(ids)
 		return p
@@ -455,10 +451,24 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 	imageRef := pinnedImageReference(orig.Image, digest)
 	tr.Image = imageRef
 
+	// Recorded execution identity: pipeline version/spec commit, recorded
+	// transform identity, immutable image digest, and execution config.
+	identity, err := replayIdentityForOriginal(orig, versionRec, baseTransform, digest)
+	if err != nil {
+		return result, err
+	}
+	branch := replayBranchFor(orig.ID)
+	normalBranch := outputBranch(versionRec)
+	policy := client.HistoricalSideEffectPolicy(branch)
+	if err := validateHistoricalPolicyForOutput(policy, branch, normalBranch); err != nil {
+		return result, err
+	}
+
 	pl := versionRec
+	pl.Version = orig.Version
+	pl.SpecCommit = identity.SpecCommit
 	pl.Pipeline.Transform = tr
 	pl.Pipeline.Input = in
-	branch := replayBranchFor(orig.ID)
 	pl.Pipeline.OutputBranch = branch
 	pl.Pipeline.Standby = false
 	pl.Stopped = false
@@ -471,6 +481,19 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 	result.Unreplayable = plan.unreplayable
 	result.UnreplayableReasons = append([]string(nil), plan.reasons...)
 	result.OutputBranch = branch
+	result.PipelineVersion = orig.Version
+	result.SpecCommit = identity.SpecCommit
+	result.Identity = &identity
+	result.SideEffects = &policy
+	result.Executed = plan.replayed
+	result.Carried = plan.skipped
+	if failedOnly {
+		result.CachePolicy = "isolated-historical"
+		result.CacheReason = "failed datums execute; successful datums carry from the original job's immutable outputs; live pipeline dedup is isolated"
+	} else {
+		result.CachePolicy = "isolated-historical"
+		result.CacheReason = "full replay executes every selected datum; live pipeline dedup is isolated"
+	}
 	if failedOnly {
 		if plan.unreplayable > 0 && len(plan.only) == 0 {
 			return result, nil
@@ -499,6 +522,47 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 		return result, fmt.Errorf("replay input bindings cannot be reconstructed: %v", err)
 	}
 
+	// Failed-only replay carries successful datums from the original job's
+	// immutable per-datum results. Validate every carried result against
+	// the recorded execution identity before creating any job; a missing or
+	// wrong-version output is rejected explicitly.
+	if failedOnly && len(plan.only) > 0 {
+		var carried []client.ReplayCarriedOutput
+		var reasons []string
+		onlySet := make(map[string]bool, len(plan.only))
+		for _, id := range plan.only {
+			onlySet[id] = true
+		}
+		unverified := 0
+		for _, id := range plan.allIDs {
+			if onlySet[id] {
+				continue
+			}
+			switch d.datumOutcome(orig, id) {
+			case stateSuccess, stateRecovered, stateSkipped:
+			default:
+				continue
+			}
+			_, out, cerr := carriedReplayDatumResult(orig, identity, id)
+			if cerr != nil {
+				unverified++
+				reasons = append(reasons, fmt.Sprintf("datum %s: %v", id, cerr))
+				out.Verified = false
+			}
+			carried = append(carried, out)
+		}
+		if len(carried) > 0 {
+			result.CarriedOutputs = carried
+		}
+		if unverified > 0 {
+			result.Replayed = 0
+			result.Executed = 0
+			result.Unreplayable = plan.unreplayable + unverified
+			result.UnreplayableReasons = append(result.UnreplayableReasons, reasons...)
+			return result, nil
+		}
+	}
+
 	// Image and worker availability: clear errors instead of silently
 	// running a different image or hanging on a missing host.
 	if err := d.checkReplayImage(imageRef); err != nil {
@@ -521,6 +585,20 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 		result.OutputBranch = firstNonEmpty(existing.ReplayBranch, branch)
 		result.Attempt = replayAttemptNumber(existing)
 		result.Deduplicated = true
+		if existing.ExecutionIdentity != nil {
+			id := *existing.ExecutionIdentity
+			result.Identity = &id
+		}
+		if existing.SideEffects != nil {
+			p := *existing.SideEffects
+			result.SideEffects = &p
+		}
+		if existing.Version > 0 {
+			result.PipelineVersion = existing.Version
+		}
+		if existing.SpecCommit != "" {
+			result.SpecCommit = existing.SpecCommit
+		}
 		return result, nil
 	}
 
@@ -538,7 +616,7 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 		State:               stateQueued,
 		Started:             now(),
 		Version:             orig.Version,
-		SpecCommit:          orig.SpecCommit,
+		SpecCommit:          identity.SpecCommit,
 		Transform:           tr,
 		Input:               in,
 		InputBindings:       bindings,
@@ -552,6 +630,8 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 		ReplayOnlyDatums:    only,
 		ReplayBranch:        branch,
 		Attempts:            prior,
+		SideEffects:         &policy,
+		ExecutionIdentity:   &identity,
 	}
 	if err := d.saveJob(rrec); err != nil {
 		return result, fmt.Errorf("persist replay job %s: %w", id, err)

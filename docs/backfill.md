@@ -304,6 +304,7 @@ summary document. Empty collections are always `[]`, never `null`:
 | `items` | object[] | `pipeline`, `revision`, `branch`, `destinationBranch`, `state`, `jobId`, `outputCommit`, `provenance`, `reason`, `started`, `finished`. |
 | `progress` | object | `total`, `pending`, `running`, `success`, `failure`, `killed`, `skipped`, `runningJobs`. |
 | `warnings` | string[] | Planning warnings carried into the record. |
+| `sideEffects` | object | Persisted historical `SideEffectPolicy` (egress, downstream, live dedup, stats, and pipeline health isolated; see [reproduce-replay.md](reproduce-replay.md)). |
 
 Item states are `pending`, `dispatching`, `running`, `success`, `failure`,
 `killed`, and `skipped`.

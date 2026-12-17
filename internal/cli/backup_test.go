@@ -90,7 +90,7 @@ func cliArchiveManifest(files map[string]string) backup.Manifest {
 		Format:    backup.ManifestFormat,
 		Version:   backup.ManifestVersion,
 		CreatedAt: "2026-01-02T03:04:05Z",
-		State:     []string{"repos", "tags"},
+		State:     backup.StateRoots(),
 		Excluded:  []string{"secrets"},
 		Entries:   entries,
 	}

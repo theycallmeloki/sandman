@@ -545,28 +545,39 @@ If a declared pipeline changes, for example the transform command in
 and apply stages the update as version `2`. Status and plan also show drift
 until the update is applied.
 
-Transaction, drift, and rollback semantics:
+Transaction, drift, idempotency, and rollback semantics:
 
-- Applying a changed project stages every pipeline create and update into
-  one control-plane transaction through the existing transaction API and
-  finishes it atomically. Only declared repositories and pipelines are
-  created or updated; extra live repositories and pipelines are never
-  deleted.
+- Applying a changed project opens an idempotent server-side deployment
+  transaction, stages every pipeline create and update into it, and lets the
+  server create missing declared repositories inside the same journaled
+  transaction. Only declared repositories and pipelines are created or
+  updated; extra live repositories and pipelines are never deleted.
 - Missing declared secrets block apply before mutation. Concurrent drift is
   detected and refused: if a declared repository appears or disappears, or a
   declared pipeline's version or definition changes after planning
   (including between staging and transaction finish), apply fails with a
   concurrent-drift error and leaves existing state untouched.
-- If staging, repository creation, or transaction finish fails midway, the
-  transaction is aborted and repositories created by that attempt are
-  removed, leaving no partial deployment. If cleanup itself reports an
-  error, the error names the transaction or repository recovery actions.
-- A repository-only change creates the missing repositories without opening
-  a pipeline transaction and omits `transactionId`. A no-op apply opens no
-  transaction and leaves versions and revisions stable.
+- A definite rejection (4xx) rolls back the transaction and its
+  server-created repositories; the client aborts the retained transaction
+  and reports the failure. No partial deployment remains.
+- Lost or ambiguous responses (connection loss, EOF, timeout, 5xx) reconcile
+  by transaction id and idempotency key before any compensation. Completed
+  deployments return the original transaction identity and result; if the
+  outcome is still unknown, apply never deletes repositories and tells you
+  to rerun with the same `--idempotency-key`. Definite rejection and unknown
+  completion are never conflated into repository deletion.
+- A repository-only change uses the same deployment transaction for
+  server-owned repository creation and includes `transactionId`. A no-op
+  apply opens no transaction and leaves versions and revisions stable.
+- The durable deployment outcome remains queryable after the transaction
+  leaves the open list (`GET /api/v1/transactions/{id}/outcome`,
+  `GET /api/v1/deployments/{key}`). Duplicate start/finish requests and
+  retries with the same idempotency key return the original outcome;
+  reusing a key for a different request is refused.
 - `--json` emits the stable result object: `project`, `noChanges`,
   `createdRepos`, `createdPipelines`, `updatedPipelines`, optional
-  `transactionId`, and optional `file`.
+  `transactionId`, optional `idempotencyKey`, optional `replayed`, and
+  optional `file`.
 
 ### Project status
 
@@ -643,9 +654,10 @@ recent failed jobs with blockers and explain hints, and project-scoped open
 or interrupted transactions with staged operations. Job lists are bounded
 indexed queries; `truncated` or a human note marks omitted entries. `--json`
 uses the same report object with arrays for every list. Completed
-transactions are removed by the control plane, so deployed pipeline versions
-are the authoritative result of the last successful apply. Use `sandman
-explain pipeline <name>` or `sandman explain job <id>` for deeper detail.
+transactions leave the open transaction list, while their durable deployment
+outcomes remain discoverable by transaction id or idempotency key; deployed
+pipeline versions are the live authoritative state. Use `sandman explain
+pipeline <name>` or `sandman explain job <id>` for deeper detail.
 
 ## Filesystem watch
 

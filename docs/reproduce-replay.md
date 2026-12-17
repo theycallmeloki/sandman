@@ -58,6 +58,9 @@ Top-level document (`client.ReproduceManifest`):
   `timestamps`, `createdAt`
 - replay lineage (present only on replay jobs): `replayOf`, `replayMode`,
   `replayBranch`
+- policy/identity evidence: `sideEffects` (the effective side-effect policy
+  this execution ran under) and `executionIdentity` (pipeline version/spec
+  commit, transform hash, image digest, execution config hash)
 
 The manifest is assigned once on the first terminal save and is immutable
 thereafter: re-saves, retries, restart recovery, reproduce exports, and
@@ -124,9 +127,36 @@ uses (see the ADR):
 
 A replay publishes to a linked branch of the pipeline's output repository:
 `replay-<original-job-id>`. The normal output branch and its commits are
-never moved or overwritten. Replay jobs are manual (`manual: true`), so
-their outputs do not propagate downstream. The replay branch is recorded in
-the new job and manifest (`replayBranch`) and returned in the replay result.
+never moved or overwritten. Replay jobs are manual (`manual: true`), and
+carry the historical side-effect policy below, so their outputs do not
+propagate downstream. The replay branch is recorded in the new job and
+manifest (`replayBranch`) and returned in the replay result.
+
+### Replay cache correctness and identity equivalence
+
+Full replay never consults live pipeline dedup state to decide whether to
+skip a datum. A full replay executes every selected datum under the
+recorded pipeline version/transform/config and pinned image; an intervening
+pipeline version (v2/v3) whose live dedup entry has the same input content
+hash can never cause a v1 replay to skip and publish v2 output.
+
+Historical cache entries live in an isolated namespace under
+`<state>/replay-dedup/<pipeline>/<namespace>.json`; live and historical
+dedup lookups/writes cannot influence each other, and the isolated namespace
+survives restart. Equivalence for any reusable/carried historical result is
+version-aware and includes all of:
+
+- pipeline version and specification commit (`pipelineVersion`,
+  `specCommit`),
+- transform identity (transform hash),
+- immutable image digest (`imageDigest`),
+- relevant execution configuration (`execConfigHash`: transform identity
+  plus parallelism/chunking/queue execution shape).
+
+Changing any component is a cache miss and never reuses a prior datum
+result. (Live pipeline dedup keeps its existing content-based skip
+semantics; the strict identity equivalence governs historical/replay cache
+and carried-result validity.)
 
 ### Lineage and attempts
 
@@ -164,15 +194,37 @@ or an indefinitely queued job.
 
 In failed-only mode, only datums recorded `failed` in the original execution
 are relaunched (with the recorded bindings, transform, and pinned image).
-Datums recorded `success`, `recovered`, or `skipped` are carried forward
-from the pipeline dedup table and are **not** re-executed. The result reports:
+Datums recorded `success`, `recovered`, or `skipped` are carried from the
+original job's durable immutable per-datum outputs (`datumResults` on the job
+record), never from the live pipeline dedup table. Each carried result is
+validated against the recorded execution identity (pipeline version/spec,
+transform hash, image digest, execution config); a missing result or a
+wrong-version result is rejected before any replay job is created. The
+result reports:
 
 - `replayed`: failed datums selected for relaunch,
 - `skipped`: successful/recovered/skipped datums left alone,
 - `unreplayable`: datums whose recorded outcome is unavailable, plus
   job-level failures with no failed datum to reconstruct, plus failed datums
-  whose recorded input bindings cannot be loaded. Reasons are listed in
-  `unreplayableReasons`.
+  whose recorded input bindings cannot be loaded, plus carried results
+  missing/contradicting the recorded execution identity. Reasons are listed
+  in `unreplayableReasons`.
+
+### Provenance output
+
+The `ReplayResult` (and `--json` with `schemaVersion: 1`) exposes the
+recorded version and identity evidence; human output prints the same
+evidence:
+
+- `pipelineVersion`, `specCommit`: the recorded/selected pipeline version,
+- `cachePolicy` / `cacheReason`: historical isolated cache policy and reason,
+- `executed` / `carried`: executed vs carried datum counts (`replayed` /
+  `skipped` retain their existing meanings),
+- `identity`: `pipelineVersion`, `specCommit`, `transformHash`,
+  `imageDigest`, `execConfigHash`,
+- `carriedOutputs[]`: each carried datum's `datumId`, `originalJobId`,
+  `originalOutputCommit`, `outcome`, files, `identity`, and `verified`,
+- `sideEffects`: the effective persisted `SideEffectPolicy` (below).
 
 Failure cases are reported explicitly:
 
@@ -197,6 +249,61 @@ A replay job that was queued/running when the daemon died is settled
 `failed` (`daemon restarted mid-job`) by the normal restart recovery, keeping
 its replay lineage fields; retrying the replay creates a new linked attempt.
 A successfully completed replay is deduplicated on repeat calls.
+
+## Historical execution side-effect policy (B2 contract matrix)
+
+Replay (full and failed-only) and backfill are **historical executions**.
+Every historical job/record/manifest carries an explicit, versioned
+`SideEffectPolicy` (`client.SideEffectPolicy`, version 1) persisted on the
+job record (`sideEffects`), the replay result, the backfill record, and the
+reproducibility manifest. The policy is validated at dispatch and again at
+settlement; an invalid or mismatched policy is a structured
+`SideEffectPolicyMismatchError` (`field`, `got`, `want`) and prevents the
+execution from performing side effects.
+
+| Side-effect control | Live job default | Historical job default (replay/backfill/failed-only) |
+| --- | --- | --- |
+| Output branch | pipeline's normal output branch | isolated branch only (`replay-<job-id>` or backfill `destinationBranch`); never the normal branch |
+| External egress (`egressEnabled`) | enabled when pipeline declares egress | **disabled** — destination directory is never read, cleared, or written |
+| Statistics branch (`statsEnabled`) | enabled when pipeline `enableStats` | **disabled** — no stats commit on the live stats branch |
+| Dedup (`dedupMode`) | `live` — reads/updates live pipeline dedup table | `isolated` — isolated `replay-dedup` namespace; live dedup untouched |
+| Downstream propagation (`downstreamEnabled`) | enabled per normal publication | **disabled** — outputs are never processing waves; no downstream jobs/queues |
+| Pipeline state/health mutations (`pipelineStateMutationsEnabled`) | enabled (failure/crashed/running/standby transitions) | **disabled** — historical job failures never mark the live pipeline failed/crashed, never mutate standby state, and never surface as live pipeline failure health |
+| User transform external writes | transform-owned | transform-owned — **not sandboxed** (see warning below) |
+
+Validation also requires a historical policy's `outputBranch` to equal the
+job's isolated output branch and to differ from the pipeline's normal output
+branch. A policy that enables egress/stats/downstream/pipeline-state
+mutations, uses live dedup, or lacks isolation is rejected as a structured
+mismatch. Legacy records without a persisted policy default to the
+historical policy for replay/backfill lineage and to the live policy for
+ordinary jobs.
+
+### Transform external writes warning
+
+Sandman's side-effect policy controls only the side effects **Sandman
+manages** (output branches, egress destinations, statistics branches,
+dedup tables, downstream scheduling, and pipeline state/health). User
+transform commands still execute as declared inside their execution
+environment and may write to arbitrary external systems — files outside the
+output directory, network services, external APIs, databases, or mounted
+volumes. Sandman cannot sandbox, intercept, or observe those transform-owned
+external writes; operators running replay or backfill against transforms
+with external side effects must ensure those writes are safe or idempotent
+before starting a historical execution.
+
+### Limitations
+
+- Failed-only replay of legacy job records without durable per-datum
+  outputs/identity evidence reports carried datums as unreplayable rather
+  than reading current pipeline dedup state or guessing an output version.
+- Egress/statistics/downstream isolation covers Sandman-managed side
+  effects only; transform-command external writes are not sandboxed.
+- Historical results are inspectable through the replay result
+  (`outputBranch`, `outputCommit`, `carriedOutputs`, `identity`,
+  `sideEffects`), the backfill record/items (`outputCommit`,
+  `destinationBranch`, `sideEffects`), and the isolated output branch
+  commits; live branches and stats remain unchanged.
 
 ## Replay versus current-pipeline rerun
 

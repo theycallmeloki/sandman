@@ -257,28 +257,58 @@ disappeared, or a declared pipeline's version or definition changed after
 planning (including between staging and transaction finish), apply fails
 with a concurrent-drift error and leaves existing state untouched.
 
-When apply proceeds, it creates missing declared repositories through the
-repo API and stages every declared pipeline create/update into one
-transaction through the existing `/api/v1/transactions` and
-`/api/v1/pipelines?transaction=<id>` endpoints, then finishes the
-transaction atomically. The control plane's transaction validation,
-planning, baseline conflict detection and durable rollback semantics apply
-unchanged; apply does not introduce a new mutation path:
+When apply proceeds, it opens an idempotent server-side deployment
+transaction through `/api/v1/transactions` and stages every declared
+pipeline create/update through `/api/v1/pipelines?transaction=<id>`. The
+transaction request names the missing declared repositories, so the server
+creates those repositories and applies the pipeline operations inside one
+journaled transaction. Finish is authoritative and atomic: the control
+plane's validation, planning, baseline conflict detection, and durable
+rollback semantics apply unchanged.
 
+Persistent deployment identity and recovery:
+
+- Every mutating apply uses an idempotency key. Pass `--idempotency-key
+  <key>` to choose one explicitly; otherwise the CLI generates one for the
+  attempt and reports it in `idempotencyKey`. Retry the exact same command
+  with the same key after an ambiguous response.
+- The server records the request identity (`project`, declared repositories,
+  request fingerprint) and persists a terminal deployment outcome
+  (`finished`, `rejected`, or `aborted`) keyed by both transaction id and
+  idempotency key. The outcome remains readable after the transaction leaves
+  the open transaction list via `GET /api/v1/transactions/{id}/outcome` and
+  `GET /api/v1/deployments/{key}`. Duplicate start/finish requests return the
+  same outcome and original transaction identity; reusing a key for a
+  different request is refused.
+- A definite rejection (a 4xx response from the server, such as validation
+  or baseline drift) rolls back the server-side transaction, including the
+  repositories it created; the client aborts the retained open transaction
+  and reports the failure. No partial deployment remains.
+- An unknown completion (connection loss, EOF, timeout, or 5xx — including a
+  lost response after the server committed FinishTransaction) is reconciled
+  by transaction id and idempotency key before any compensating action. If
+  the outcome is `finished`, apply reports the original result and
+  transaction identity; if it is still unresolved, apply never deletes
+  repositories, names the retry key, and exits nonzero so the same command
+  with the same key can discover the completed outcome. A client never
+  deletes server-created deployment repositories on an ambiguous response.
+- A rejected/aborted outcome is terminal for that key: replaying the key
+  reports the same refusal without opening a new transaction or creating
+  resources.
 - only declared repositories and pipelines are created/updated (extra live
   resources are never deleted);
 - a missing secret or concurrent drift blocks actionably before mutation;
-- if staging, repository creation or transaction finish fails midway, the
-  transaction is aborted and repositories created by that attempt are
-  removed, so no partial deployment remains (if cleanup itself reports an
-  error, the error names the transaction/repository recovery actions);
 - rerunning apply against unchanged state is a no-op that opens no
   transaction and leaves versions/revisions stable.
 
 The `--json` apply result is a stable object with `schemaVersion: 1`,
 `project`, `noChanges`,
 `createdRepos`, `createdPipelines`, `updatedPipelines`, `transactionId`
-(omitted for no-op or repository-only changes), and optional `file`.
+(omitted for no-op changes; repository-only changes use the same deployment
+transaction), optional `file`, optional `idempotencyKey`, and optional
+`replayed` (`true` when the result was discovered from an existing deployment
+outcome). Human retries report the same original transaction identity and
+note that the existing deployment outcome was replayed.
 
 ## Project status (`sandman status`)
 
@@ -329,9 +359,12 @@ Status reports:
 - `transactions`: `open` transactions touching declared pipelines with
   their project-scoped staged `create`/`update` operations and `state`
   (`open` or `interrupted`), plus daemon `interrupted` transaction ids from
-  health. Completed transactions are removed by the control plane and are
-  not retained as an apply-result record; the deployed pipeline versions in
-  `pipelines` are the authoritative result of the last successful apply.
+  health. Completed transactions are removed from the open transaction list,
+  while their durable deployment outcomes remain queryable by transaction id
+  or idempotency key (`GET /api/v1/transactions/{id}/outcome`,
+  `GET /api/v1/deployments/{key}`, or `sandman apply --idempotency-key`); the
+  deployed pipeline versions in `pipelines` remain the live authoritative
+  state.
 
 The `--json` report is stable, carries `schemaVersion: 1`, and always
 carries arrays for `repos`,

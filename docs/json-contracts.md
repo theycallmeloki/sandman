@@ -95,15 +95,15 @@ the report is critical). Command output on stdout is still emitted before a
 | `retention plan` | `--json` | `client.RetentionPlan` plus `schemaVersion: 1` (`RetentionPlanSchemaVersion`). |
 | `retention apply` | `--yes --json` | `client.RetentionApplyResult` plus `schemaVersion: 1` (`RetentionApplySchemaVersion`). Missing `--yes` is a `usage_error` with exit `2`. A completed apply with errors prints the result on stdout then emits `operation_failed` on stderr and exits `1`. |
 | `job reproduce <job-id>` | deliberate exception, no `--json` | Its default stdout is already the `client.ReproduceManifest` JSON document (`schemaVersion: 1`, `client.ReproduceSchemaVersion`). With `--export <path>` stdout is the human confirmation `wrote <path> (schemaVersion 1)` and the file contains the same JSON document. Errors on stderr always use the JSON envelope because this command's stdout contract is JSON. See [reproduce-replay.md](reproduce-replay.md). |
-| `job replay <job-id>` | `--json` | `client.ReplayResult` plus `schemaVersion: 1` (`ReplayResultSchemaVersion`). A failed or unreplayable replay prints the result on stdout, emits `operation_failed` on stderr, and exits `1`. |
+| `job replay <job-id>` | `--json` | `client.ReplayResult` plus `schemaVersion: 1` (`ReplayResultSchemaVersion`). Additive provenance fields include `pipelineVersion`, `specCommit`, `cachePolicy`, `cacheReason`, `executed`, `carried`, `identity`, `carriedOutputs`, and `sideEffects` (see [reproduce-replay.md](reproduce-replay.md)). A failed or unreplayable replay prints the result on stdout, emits `operation_failed` on stderr, and exits `1`. |
 | `artifacts <job-id>` | `--json` | `client.JobArtifactsPage`, which embeds the manifest fields (`schemaVersion: 1`, `client.ArtifactSchemaVersion`) plus `total`, `offset`, `limit`, `hasMore`, and optional `nextOffset`. See [artifacts-cli.md](artifacts-cli.md). |
 | `fetch <ref>:/path --output <path>` | `--json` | `FetchMetadata` (`schemaVersion: 1`, `FetchMetadataSchemaVersion`). Human mode keeps `wrote <path> (<size>)`. See below. |
 | `validate <file>` | `--json` | `project.Report` plus `schemaVersion: 1` (`ProjectReportSchemaVersion`). Always prints the report on stdout, even when `valid:false`; invalid reports also emit `validation_failed` on stderr and exit `1`. See [project-definition.md](project-definition.md). |
 | `plan <file>` | `--json` | `project.Plan` plus `schemaVersion: 1` (`ProjectPlanSchemaVersion`). An invalid local file emits only the `validation_failed` envelope on stderr before contacting the daemon. |
-| `apply <file>` | `--json` | `project.ApplyResult` plus `schemaVersion: 1` (`ProjectApplySchemaVersion`). |
+| `apply <file>` | `--json` | `project.ApplyResult` plus `schemaVersion: 1` (`ProjectApplySchemaVersion`). Uses `--idempotency-key <key>` for retry/discovery after a lost response; additive optional fields `idempotencyKey` and `replayed` may be present. A definite 4xx rejection is `api_error` (or `not_found`/`unauthorized` by status) with exit `1`; an ambiguous connection loss/EOF is `daemon_unreachable`, and a duplicated rejected deployment outcome is `operation_failed`, both exit `1`, with the retry key named in the message. See [project-definition.md](project-definition.md) and the recovery procedure in [runbook-operations.md](runbook-operations.md). |
 | `status <project>` | `--json` | `project.StatusReport` plus `schemaVersion: 1` (`ProjectStatusSchemaVersion`). An invalid local file emits the `validation_failed` envelope on stderr. |
 | `backfill plan [repo]` | `--json` | `backfill.Plan` (`schemaVersion: 1`, `backfill.SchemaVersion`). See [backfill.md](backfill.md). |
-| `backfill execute\|status\|cancel` | `--json` | `client.BackfillRecord` (`schemaVersion: 1`, `client.BackfillSchemaVersion`). A failed execute prints the record on stdout, emits `operation_failed` on stderr, and exits `1`. |
+| `backfill execute\|status\|cancel` | `--json` | `client.BackfillRecord` (`schemaVersion: 1`, `client.BackfillSchemaVersion`). Additive `sideEffects` records the historical execution side-effect policy. A failed execute prints the record on stdout, emits `operation_failed` on stderr, and exits `1`. |
 
 Other existing JSON command families follow the same versioned convention:
 `job compare --json` emits `schemaVersion: 1` (`JobCompareSchemaVersion`) and
@@ -143,9 +143,12 @@ API code with exit `1`, and no partial target file is left behind.
   `unreplayableReasons`; those fields are absent when empty and are never
   removed or renamed.
 - `client.StorageReport`, `RetentionPlan`, `RetentionApplyResult`,
-  `project.Plan`, `project.StatusReport`, and artifact manifests retain their
-  existing optional fields. Adding fields at the current `schemaVersion` is
-  allowed only when additive; removing, renaming, or changing a field's type
-  requires incrementing that document's schema version.
+  `project.Plan`, `project.ApplyResult`, `project.StatusReport`, and artifact
+  manifests retain their existing optional fields. `project.ApplyResult` adds
+  `idempotencyKey` (the persistent deployment key used, omitted for no-op)
+  and `replayed` (`true` when reported from an existing durable deployment
+  outcome). Adding fields at the current `schemaVersion` is allowed only when
+  additive; removing, renaming, or changing a field's type requires
+  incrementing that document's schema version.
 - Non-JSON human output is not a scripting interface. Script consumers
   should pass `--json` and read the documented fields.

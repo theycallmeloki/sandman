@@ -75,8 +75,18 @@ type Op struct {
 // starts from the transaction's pre-apply state rather than a partially
 // applied one. The journal holds no secret material.
 type Journal struct {
-	Started string       `json:"started"`
-	Ops     []*JournalOp `json:"ops,omitempty"`
+	Started string         `json:"started"`
+	Repos   []*JournalRepo `json:"repos,omitempty"`
+	Ops     []*JournalOp   `json:"ops,omitempty"`
+}
+
+// JournalRepo is one repository a deployment transaction is authorized to
+// create. Existed is captured before creation; rollback removes exactly the
+// repositories that did not exist before the attempt.
+type JournalRepo struct {
+	Name    string `json:"name"`
+	Existed bool   `json:"existed,omitempty"`
+	Created bool   `json:"created,omitempty"`
 }
 
 // JournalOp is one operation's reversible pre-state and apply progress.
@@ -112,6 +122,28 @@ type PipelineState struct {
 type ApplyResult struct {
 	Version int
 }
+
+// Outcome and request spellings for deployment persistence. The on-disk
+// outcome is a client.DeploymentOutcome so the API, CLI, and daemon share one
+// stable JSON shape. Statuses are persisted independently of the open
+// transaction directory.
+const (
+	OutcomeStatusOpen     = client.DeploymentStatusOpen
+	OutcomeStatusFinished = client.DeploymentStatusFinished
+	OutcomeStatusRejected = client.DeploymentStatusRejected
+	OutcomeStatusAborted  = client.DeploymentStatusAborted
+)
+
+// Outcome is a durable deployment/transaction outcome keyed by transaction
+// id and (when supplied) idempotency key.
+type Outcome = client.DeploymentOutcome
+
+// OutcomeOp is one applied pipeline operation recorded in an outcome.
+type OutcomeOp = client.DeploymentOp
+
+// DeploymentRequest is the idempotency-keyed request identity recorded when a
+// deployment transaction is opened.
+type DeploymentRequest = client.DeploymentRequest
 
 // Scope is the surrounding control-plane state a pipeline definition is
 // validated and planned against. See the daemon's pipelineScope for the
@@ -160,6 +192,7 @@ type Host interface {
 	ApplyCreate(spec client.Pipeline, scope Scope) (ApplyResult, error)
 	ApplyUpdate(existing any, spec client.Pipeline, scope Scope) (ApplyResult, error)
 	CancelPipelineJobs(name string)
+	CreateRepo(name string) error
 
 	// Cron ticker state.
 	CronTickerRunning(repo string) bool

@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"sandman/client"
@@ -53,6 +54,15 @@ type dedupPlan struct {
 	Table   map[string]datumState
 	Todo    []datum
 	Skipped map[string]bool
+	// Policy is the job's effective side-effect policy, Identity its
+	// recorded execution identity, DedupNamespace the isolated cache
+	// namespace for historical jobs ("" for live), and Err any dispatch-time
+	// policy/carried-output verification failure that must settle the job
+	// before execution.
+	Policy         *client.SideEffectPolicy
+	Identity       client.ExecutionIdentity
+	DedupNamespace string
+	Err            error
 }
 
 // jobDedupPlanner applies dedup and replay selection to a prepared datum
@@ -201,29 +211,47 @@ func (d *daemon) newJobOrchestrator() *jobOrchestrator {
 func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propagated string, pre *jobRec, rj *runningJob) {
 	dir := o.lifecycle.JobDir(id)
 	outDir := filepath.Join(dir, "out")
-	// the defers must register before any failure path: spawnJob already
-	// put the job in the running map, and an early return without them
-	// leaks the running handle (a later cancel waits 30s and errors) and
-	// the standby activation count (the pipeline never returns to standby)
-	defer o.lifecycle.Unregister(id, rj)
-	// a standby pipeline returns to standby once its work settles; the
-	// defer covers every terminal path (success, failure, killed)
-	defer o.lifecycle.StandbySettle(pl.Pipeline.Name)
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		log.Printf("job %s (%s): create output directory: %v", id, pl.Pipeline.Name, err)
-		return
-	}
 
 	rec := pre
 	if rec == nil {
 		rec = newJobRec(pl, heads, id)
 	}
+	policy, policyErr := resolveJobSideEffectPolicy(rec, pl)
+	historical := jobIsHistoricalRec(rec) || policy.Historical
+
+	// the defers must register before any failure path: spawnJob already
+	// put the job in the running map, and an early return without them
+	// leaks the running handle (a later cancel waits 30s and errors) and
+	// the standby activation count (the pipeline never returns to standby).
+	// Historical executions never mutate live pipeline standby state.
+	defer o.lifecycle.Unregister(id, rj)
+	if !historical {
+		// a standby pipeline returns to standby once its work settles; the
+		// defer covers every terminal path (success, failure, killed)
+		defer o.lifecycle.StandbySettle(pl.Pipeline.Name)
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		log.Printf("job %s (%s): create output directory: %v", id, pl.Pipeline.Name, err)
+		return
+	}
+
 	settlement := o.settlements.New(pl, rec, outDir)
 	fail := func(reason string) bool {
 		// internal/jobs records the terminal failure durably; persistJob
 		// logged the failure and recorded it on the pipeline when possible,
 		// so a false result reports that the terminal record is not durable.
 		return settlement.Fail(reason, "terminal failure") == nil
+	}
+	if policyErr != nil {
+		// Structured policy mismatch surfaces before any output or resource
+		// side effect; settlement persistence for historical records never
+		// mutates the live pipeline.
+		_ = settlement.Fail(policyErr.Error(), "side-effect policy mismatch")
+		return
+	}
+	if rec.SideEffects == nil {
+		p := policy
+		rec.SideEffects = &p
 	}
 	if err := o.lifecycle.Persist(rec, "queued"); err != nil {
 		// Without a durable request record the job cannot run or be
@@ -325,9 +353,10 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	outCommit, err := o.outputs.StartOutputCommit(pl)
 	if err != nil {
 		fail("start output commit: " + err.Error())
-		if o.outputs.IsRepoMissing(err) {
+		if o.outputs.IsRepoMissing(err) && policy.PipelineStateMutationsEnabled {
 			// the output repository vanished: the pipeline fails with
-			// a recorded reason and stops scheduling
+			// a recorded reason and stops scheduling (historical executions
+			// isolate live pipeline state/health).
 			o.lifecycle.MarkPipelineFailed(pl.Pipeline.Name, "output repository missing")
 		}
 		return
@@ -342,6 +371,19 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// holds the single shared dedup table the rest of the job reads and
 	// updates.
 	plan := o.dedup.Plan(pl, rec, inputs)
+	if plan.Err != nil {
+		// Dispatch-time policy or carried-output verification failure:
+		// close the already-open output commit without executing anything.
+		settlement.FailAndPublishEmpty(outCommit, plan.Err.Error(), "side-effect policy mismatch", "")
+		return
+	}
+	if plan.Policy != nil {
+		policy = *plan.Policy
+	}
+	if rec.ExecutionIdentity == nil && plan.Identity.Key() != "" {
+		ident := plan.Identity
+		rec.ExecutionIdentity = &ident
+	}
 
 	// Terminal settlement hooks: statistics and egress run after the output
 	// revision is durable but before downstream notification (inside
@@ -379,10 +421,33 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// Every terminal path below saves the record, carrying the evidence.
 	o.dispatch.ApplyImageDigest(rec, jx)
 
+	// Finalize the execution identity with the observed image digest and
+	// record each datum's immutable result evidence on the job (used by
+	// failed-only replay carry-forward and identity validation).
+	identity := plan.Identity
+	if identity.Key() == "" {
+		identity = computeJobExecutionIdentity(pl, rec)
+	}
+	if rec.ImageDigest != nil && strings.TrimSpace(*rec.ImageDigest) != "" {
+		identity.ImageDigest = strings.TrimSpace(*rec.ImageDigest)
+	}
+	if identity.Key() != "" {
+		ident := identity
+		rec.ExecutionIdentity = &ident
+	}
+	if rec.DatumResults == nil {
+		rec.DatumResults = map[string]datumState{}
+	}
 	for _, dt := range inputs.Datums {
 		if _, ok := rec.DatumStates[dt.ID]; !ok {
 			rec.DatumStates[dt.ID] = plan.Table[dt.ID].Outcome
 		}
+		st := plan.Table[dt.ID]
+		if !plan.Skipped[dt.ID] {
+			st.setExecutionIdentity(identity)
+			plan.Table[dt.ID] = st
+		}
+		rec.DatumResults[dt.ID] = st
 		switch rec.DatumStates[dt.ID] {
 		case stateSuccess:
 			rec.Processed++
@@ -434,7 +499,9 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// pipeline rather than silently resurrecting the repo.
 	if err := o.outputs.OutputRepoPresent(pl); err != nil {
 		settlement.FailAndPublishEmpty(outCommit, "output repository missing: "+err.Error(), "terminal failure", "")
-		o.lifecycle.MarkPipelineFailed(pl.Pipeline.Name, "output repository deleted while running")
+		if policy.PipelineStateMutationsEnabled {
+			o.lifecycle.MarkPipelineFailed(pl.Pipeline.Name, "output repository deleted while running")
+		}
 		return
 	}
 	// The success path's post-publication work (statistics, egress, the
@@ -462,6 +529,15 @@ func (l daemonJobLifecycle) Gate(pipeline string) jobSlotGate {
 	return daemonJobSlotGate{g: l.d.jobGate(pipeline)}
 }
 func (l daemonJobLifecycle) Persist(rec *jobRec, stage string) error {
+	if jobIsHistoricalRec(rec) {
+		// Historical records never mutate live pipeline state/health on a
+		// persistence failure; the job record write itself is still durable
+		// and error-propagating.
+		if err := l.d.saveJob(rec); err != nil {
+			return fmt.Errorf("job %s (%s): persist %s: %w", rec.ID, rec.Pipeline, stage, err)
+		}
+		return nil
+	}
 	return l.d.persistJob(rec, stage)
 }
 func (l daemonJobLifecycle) Unregister(id string, rj *runningJob) {
@@ -561,30 +637,83 @@ func (p daemonJobInputPreparer) Prepare(pl pipelineRec, rec *jobRec) (*preparedJ
 type daemonJobDedupPlanner struct{ d *daemon }
 
 func (p daemonJobDedupPlanner) Plan(pl pipelineRec, rec *jobRec, inputs *preparedJobInputs) *dedupPlan {
-	dedup := p.d.loadDedup(pl.Pipeline.Name)
-	reprocess := pl.Pipeline.Reprocess
 	rec.DatumStates = map[string]string{}
 	skipped := map[string]bool{}
+	policy, perr := resolveJobSideEffectPolicy(rec, pl)
+	if perr != nil {
+		return &dedupPlan{Table: map[string]datumState{}, Skipped: skipped, Err: perr}
+	}
+	identity := computeJobExecutionIdentity(pl, rec)
+	if rec.ExecutionIdentity == nil && identity.Key() != "" {
+		ident := identity
+		rec.ExecutionIdentity = &ident
+	}
+	namespace := ""
+	var dedup map[string]datumState
+	if policy.Historical {
+		namespace = dedupNamespaceForJob(rec)
+		if namespace == "" {
+			namespace = sanitizeCacheNamespace("job-" + rec.ID)
+		}
+		// Historical executions never read the live pipeline dedup table.
+		dedup = p.d.loadDedupNamespace(pl.Pipeline.Name, namespace)
+	} else {
+		dedup = p.d.loadDedup(pl.Pipeline.Name)
+	}
+	reprocess := pl.Pipeline.Reprocess
+
 	// Failed-only replay: only the explicitly selected failed datums from
-	// the original execution are executed. Every other datum keeps its
-	// carried output from the pipeline dedup table and is recorded as
-	// skipped, so successful items are never re-executed. Full replay leaves
-	// the filter empty and processes every datum.
+	// the original execution are executed. Every other datum is carried
+	// from the original job's immutable per-datum results (validated
+	// against the recorded identity), never from the live dedup table.
+	// Full replay executes every selected datum (no live dedup skip).
 	var replayOnly map[string]bool
-	if rec.ReplayMode == client.ReplayModeFailedOnly && len(rec.ReplayOnlyDatums) > 0 {
+	if rec.ReplayMode == client.ReplayModeFailedOnly && rec.ReplayOf != "" {
 		replayOnly = make(map[string]bool, len(rec.ReplayOnlyDatums))
 		for _, id := range rec.ReplayOnlyDatums {
 			replayOnly[id] = true
 		}
 	}
+	var orig *jobRec
+	if policy.Historical && replayOnly != nil {
+		loaded, err := p.d.loadJobRec(rec.ReplayOf)
+		if err != nil {
+			return &dedupPlan{Table: dedup, Skipped: skipped, Err: fmt.Errorf("load original job %s for carried replay outputs: %w", rec.ReplayOf, err)}
+		}
+		orig = loaded
+	}
 	var todo []datum
 	for _, dt := range inputs.Datums {
 		if replayOnly != nil && !replayOnly[dt.ID] {
+			if orig == nil {
+				return &dedupPlan{Table: dedup, Skipped: skipped, Err: fmt.Errorf("datum %s: original job %s is unavailable for carried replay outputs", dt.ID, rec.ReplayOf)}
+			}
+			st, _, err := carriedReplayDatumResult(orig, identity, dt.ID)
+			if err != nil {
+				return &dedupPlan{Table: dedup, Skipped: skipped, Err: err}
+			}
+			st.Outcome = stateSkipped
+			dedup[dt.ID] = st
 			rec.DatumStates[dt.ID] = stateSkipped
 			skipped[dt.ID] = true
 			continue
 		}
-		if (replayOnly == nil || !replayOnly[dt.ID]) && dedupSkip(dedup, reprocess, dt) {
+		if policy.Historical {
+			forceExecute := rec.ReplayOf != "" // full replay and selected failed-only datums always execute
+			if !forceExecute && historicalDedupSkip(dedup, reprocess, dt, identity) {
+				rec.DatumStates[dt.ID] = stateSkipped
+				skipped[dt.ID] = true
+				continue
+			}
+			// A datum that runs this job cannot inherit a stale historical
+			// cache result (wrong files/outcome could leak into merge).
+			fresh := datumState{Hash: dt.Hash}
+			fresh.setExecutionIdentity(identity)
+			dedup[dt.ID] = fresh
+			todo = append(todo, dt)
+			continue
+		}
+		if dedupSkip(dedup, reprocess, dt) {
 			rec.DatumStates[dt.ID] = stateSkipped
 			skipped[dt.ID] = true
 			continue
@@ -603,7 +732,10 @@ func (p daemonJobDedupPlanner) Plan(pl pipelineRec, rec *jobRec, inputs *prepare
 		}
 		todo = append(todo, dt)
 	}
-	return &dedupPlan{Table: dedup, Todo: todo, Skipped: skipped}
+	return &dedupPlan{
+		Table: dedup, Todo: todo, Skipped: skipped,
+		Policy: &policy, Identity: identity, DedupNamespace: namespace,
+	}
 }
 
 // daemonJobPlacer implements placement, GPU reservation, the crashed/running
@@ -664,7 +796,9 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 			rec.Worker = hostName
 			rec.WorkerKind = "worker"
 			rec.WorkerLabels = append([]string(nil), h.Labels...)
-			p.d.markPipelineRunning(pl.Pipeline.Name)
+			if !jobIsHistoricalRec(rec) {
+				p.d.markPipelineRunning(pl.Pipeline.Name)
+			}
 			return jobPlacement{
 				Host: &h,
 				Gpus: gpus,
@@ -682,7 +816,9 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 		default:
 			reason = fmt.Sprintf("no execution host bearing placement label %q", pl.Pipeline.Placement)
 		}
-		p.d.markPipelineCrashed(pl.Pipeline.Name, reason)
+		if !jobIsHistoricalRec(rec) {
+			p.d.markPipelineCrashed(pl.Pipeline.Name, reason)
+		}
 		select {
 		case <-rj.cancelCh:
 			return jobPlacement{Cancelled: true}
@@ -700,6 +836,18 @@ func (p daemonJobEnvironmentProvisioner) Build(pl pipelineRec, id, outDir, outCo
 		d: p.d, pl: pl, id: id, outDir: outDir, views: inputs.Views,
 		viewDirs: map[string]string{}, dedup: plan.Table, rj: rj, host: place.Host, gpus: place.Gpus,
 		transformHash: transformHash(pl.Pipeline.Transform),
+		identity:      plan.Identity,
+	}
+	if plan.Policy != nil {
+		pol := *plan.Policy
+		jx.sideEffects = &pol
+	}
+	jx.dedupNamespace = plan.DedupNamespace
+	if jx.identity.TransformHash != "" {
+		// For replay the canonical transform identity is the original
+		// recorded transform hash (the pinned image string differs), so
+		// carried and fresh results remain merge-equivalent.
+		jx.transformHash = jx.identity.TransformHash
 	}
 	jx.env = p.d.jobEnv(pl, id, outCommit, inputs.Sides, inputs.TopHeads)
 	// apply the pipeline's execution-environment customization: the
@@ -861,8 +1009,16 @@ func (h daemonJobOutputHandler) OutputRepoPresent(pl pipelineRec) error {
 type daemonJobSettlementFactory struct{ d *daemon }
 
 func (f daemonJobSettlementFactory) New(pl pipelineRec, rec *jobRec, outDir string) jobSettlement {
+	settlement := f.d.jobSettlement(rec, pl, outDir)
+	if policy, err := resolveJobSideEffectPolicy(rec, pl); err == nil {
+		p := policy
+		settlement.Policy = &p
+	} else {
+		p := effectiveSideEffectPolicyForJob(rec)
+		settlement.Policy = &p
+	}
 	return &daemonJobSettlement{
-		Settlement: f.d.jobSettlement(rec, pl, outDir),
+		Settlement: settlement,
 		d:          f.d,
 		rec:        rec,
 		pl:         pl,
@@ -884,14 +1040,19 @@ func (s *daemonJobSettlement) Kill(stage string) error {
 }
 func (s *daemonJobSettlement) ConfigureOutput(dedup map[string]datumState, datums []datum) {
 	st := s.Settlement
+	policy := effectiveSideEffectPolicyForJob(s.rec)
+	if st.Policy == nil {
+		p := policy
+		st.Policy = &p
+	}
 	st.EnableStats = s.pl.Pipeline.EnableStats
 	st.HasEgress = s.pl.Pipeline.Egress != nil
 	st.Hooks.WriteStats = func() string {
 		return s.d.writeStatsCommit(s.pl, dedup, datums, s.d.provenanceFor(s.rec.InputCommits))
 	}
-	st.Hooks.Egress = func(fin client.Commit) error { return s.d.runEgress(s.pl, fin) }
+	st.Hooks.Egress = func(fin client.Commit) error { return s.d.runEgress(s.pl, fin, policy) }
 	st.Hooks.SaveDedup = func(stage string) {
-		s.d.saveDedupBestEffort(s.pl.Pipeline.Name, dedup, stage)
+		s.d.saveDedupForJob(s.rec, s.pl.Pipeline.Name, dedup, stage)
 	}
 	st.Hooks.InspectCommit = s.d.store.InspectCommit
 	st.Hooks.NotifyCommit = s.d.notifyCommit

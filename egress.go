@@ -22,7 +22,25 @@ import (
 // an egress-related reason even though the output commit itself
 // succeeded — output success alone never makes the job successful when
 // the destination could not be written.
-func (d *daemon) runEgress(pl pipelineRec, outCommit client.Commit) error {
+//
+// When a SideEffectPolicy is supplied and disables egress (the default
+// for historical replay/backfill executions), runEgress returns nil
+// without inspecting or touching the destination directory at all. This
+// is the last-line guard; settlement also refuses to invoke egress for a
+// policy-disabled run.
+func (d *daemon) runEgress(pl pipelineRec, outCommit client.Commit, policies ...client.SideEffectPolicy) error {
+	if len(policies) > 0 {
+		policy := policies[0]
+		if err := policy.Validate(); err != nil {
+			return fmt.Errorf("egress refused: %w", err)
+		}
+		if !policy.EgressEnabled {
+			return nil
+		}
+	}
+	if pl.Pipeline.Egress == nil {
+		return nil
+	}
 	u, err := url.Parse(pl.Pipeline.Egress.URL)
 	if err != nil {
 		return fmt.Errorf("invalid egress URL: %w", err)

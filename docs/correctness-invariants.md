@@ -461,17 +461,18 @@ Backup and restore completeness (A3/A3.1) is part of the recovery contract:
   write lock is held, so a captured ref and its commit and blobs are present
   in the same archive. Daemon-owned roots are explicit (`jobs`, `pipelines`,
   `dedup`, `logs`, `spout`, `triggers`, `transactions`, `deliveries`,
-  `journal`, `audit`, `recovery`, `health`, `artifacts`); temporary `.tmp`
-  files are omitted, and each regular file is hashed from the exact bytes
-  written into the archive.
+  `journal`, `audit`, `recovery`, `health`, `artifacts`, `backfills`);
+  temporary `.tmp` files are omitted, and each regular file is hashed from
+  the exact bytes written into the archive.
 - Secret material is excluded by design: the `secrets` root and each job's
   `jobs/<id>/secrets` subtree are not archived; all other job files remain.
   Delivery `deliveries/.index` and `deliveries/.compacted` state is captured
   recursively.
 - `sandman backup verify <archive>` (and `internal/backup.Verify`) reads the
   archive only and never modifies live state. It fails nonzero on a missing
-  or duplicate manifest, unsupported format/version, missing, duplicate,
-  corrupt, or unexpected entries, and truncated tar or gzip streams.
+  or duplicate manifest, unsupported format/version, an incomplete manifest
+  state inventory, missing, duplicate, corrupt, or unexpected entries, and
+  truncated tar or gzip streams.
 - Restoring a verified archive is manual: stop the daemon, extract into the
   state directory, start the daemon, then check health and doctor. A restored
   state converges to the same recovered state as restarting from the original
@@ -488,8 +489,10 @@ Enforced by: `TestPublicationCrashHarnessStopsAtEveryBoundary`,
 `TestP2PublicationJournalCrashBeforeIntent`. Backup/restore recovery is
 enforced by `TestBackupTarRoundTrip` (`internal/store/backup_test.go`),
 `TestBackupExcludesSecrets`, `TestBackupManifestIncludesRecoveryState`,
-`TestBackupVerifyDetectsCorruptAndMissingEntries`, and
-`TestBackupRestoreRecoversInterruptedPublication` (`backup_test.go`),
+ `TestBackupVerifyDetectsCorruptAndMissingEntries`, and
+ `TestBackupRestoreRecoversInterruptedPublication` (`backup_test.go`),
+ `TestBackupRestoreBackfillRecords`, and
+ `TestBackupRestoreBackfillResumeNoDuplicateWork` (`backup_test.go`),
 `TestBackupVerifyCommand` (`internal/cli/backup_test.go`),
 `TestBackupRestorePublicationCrashBoundariesConverge`,
 `TestBackupRestoreDurablePublicationIntentConverges`, and
@@ -622,15 +625,17 @@ Observable behavior:
 - Backups include the complete authoritative control-plane inventory
   (`repos`, `tags`, `jobs`, `pipelines`, `dedup`, `logs`, `spout`, `triggers`,
   `transactions`, `deliveries`, `journal`, `audit`, `recovery`, `health`,
-  `artifacts`) and end with a versioned manifest listing every regular file's
-  path, size, and SHA-256, plus captured state and excluded roots.
+  `artifacts`, `backfills`) and end with a versioned manifest listing every
+  regular file's path, size, and SHA-256, plus captured state and excluded
+  roots.
 - The store refs/commits/blobs and tags are captured under the store write
   lock; daemon-owned directories are written atomically per file with `.tmp`
   scratch excluded. Secrets (`secrets/`, `jobs/<id>/secrets/`) are never
   archived.
 - `backup verify` validates the manifest against the stream without touching
   state and rejects missing, duplicate, corrupt, unexpected, or truncated
-  content, missing manifest, and unsupported format/version.
+  content, missing manifest, incomplete state inventory, and unsupported
+  format/version.
 - Restoring a verified archive into a stopped daemon's state directory and
   restarting recovers to the same state as restarting the original directory
   across publication and transaction crash boundaries, including durable
@@ -638,8 +643,10 @@ Observable behavior:
 
 Enforced by: `TestBackupTarRoundTrip` (`internal/store/backup_test.go`),
 `TestBackupExcludesSecrets`, `TestBackupManifestIncludesRecoveryState`,
-`TestBackupVerifyDetectsCorruptAndMissingEntries`,
-`TestBackupRestoreRecoversInterruptedPublication` (`backup_test.go`),
+ `TestBackupVerifyDetectsCorruptAndMissingEntries`,
+ `TestBackupRestoreRecoversInterruptedPublication` (`backup_test.go`),
+ `TestBackupRestoreBackfillRecords`, and
+ `TestBackupRestoreBackfillResumeNoDuplicateWork` (`backup_test.go`),
 `TestBackupVerifyCommand` (`internal/cli/backup_test.go`),
 `TestBackupRestorePublicationCrashBoundariesConverge`,
 `TestBackupRestoreDurablePublicationIntentConverges`,

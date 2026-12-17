@@ -187,7 +187,7 @@ func (d *daemon) listDatums(jobID string, limit, page int) (client.DatumPage, er
 	if err != nil {
 		return client.DatumPage{}, err
 	}
-	dedup := d.loadDedup(rec.Pipeline)
+	dedup := d.loadJobDedup(rec)
 	detailed := d.statsEnabled(rec.Pipeline)
 
 	datums := append([]string{}, rec.DatumIDs...)
@@ -259,7 +259,7 @@ func (d *daemon) inspectDatum(jobID, datumID string) (client.DatumInfo, error) {
 	if !d.statsEnabled(rec.Pipeline) {
 		return client.DatumInfo{}, fmt.Errorf("per-datum statistics are not enabled for pipeline %q", rec.Pipeline)
 	}
-	dedup := d.loadDedup(rec.Pipeline)
+	dedup := d.loadJobDedup(rec)
 	st, ok := dedup[datumID]
 	if !ok {
 		return client.DatumInfo{}, notFound("datum %q not found in job %q", datumID, jobID)

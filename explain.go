@@ -442,7 +442,7 @@ func (d *daemon) explainJobBlockers(rec *jobRec, pl *pipelineRec, allJobs []jobR
 
 func (d *daemon) explainJobAttempts(rec *jobRec) client.ExplainAttempts {
 	out := client.ExplainAttempts{FailedDatums: []client.ExplainFailedDatum{}}
-	dedup := d.loadDedup(rec.Pipeline)
+	dedup := d.loadJobDedup(rec)
 	idSet := map[string]bool{}
 	for _, id := range rec.DatumIDs {
 		idSet[id] = true

@@ -55,24 +55,64 @@ type ApplyResult struct {
 	CreatedPipelines []PipelineChange `json:"createdPipelines"`
 	UpdatedPipelines []PipelineChange `json:"updatedPipelines"`
 	TransactionID    string           `json:"transactionId,omitempty"`
+	IdempotencyKey   string           `json:"idempotencyKey,omitempty"`
+	Replayed         bool             `json:"replayed,omitempty"`
+}
+
+// ApplyOptions configures project apply. IdempotencyKey is the persistent
+// deployment identity used to retry discovery after an ambiguous response;
+// when empty, a fresh key is generated for the mutation attempt.
+type ApplyOptions struct {
+	IdempotencyKey string
 }
 
 // ApplyLive computes a fresh plan and applies it.
 func ApplyLive(c ApplyClient, p *Project, file string) (*ApplyResult, error) {
+	return ApplyLiveWithOptions(c, p, file, ApplyOptions{})
+}
+
+// ApplyLiveWithOptions computes a fresh plan and applies it with options.
+func ApplyLiveWithOptions(c ApplyClient, p *Project, file string, opts ApplyOptions) (*ApplyResult, error) {
 	plan, err := PlanLive(c, p, file)
 	if err != nil {
 		return nil, err
 	}
-	return ApplyPlan(c, p, plan)
+	return ApplyPlanWithOptions(c, p, plan, opts)
 }
 
-// ApplyPlan applies a previously computed plan. It re-reads live state,
-// rejects concurrent drift and missing secrets before any mutation, creates
-// missing declared repositories, stages every declared pipeline create or
-// update into one existing transaction, and finishes it atomically. If any
-// step fails, staged operations are aborted and repositories created by
-// this attempt are removed.
+// ApplyPlan applies a previously computed plan with default options.
 func ApplyPlan(c ApplyClient, p *Project, plan *Plan) (*ApplyResult, error) {
+	return ApplyPlanWithOptions(c, p, plan, ApplyOptions{})
+}
+
+// ApplyPlanWithOptions applies a previously computed plan. When the client
+// exposes the idempotent deployment API, missing declared repositories are
+// created by the server inside the authoritative transaction and the
+// deployment outcome is durable across a lost response; a retry with the
+// same idempotency key discovers the original result instead of duplicating
+// or compensating it. The legacy client surface keeps its existing
+// transaction+repository behavior.
+func ApplyPlanWithOptions(c ApplyClient, p *Project, plan *Plan, opts ApplyOptions) (*ApplyResult, error) {
+	if p == nil {
+		return nil, fmt.Errorf("apply: nil project")
+	}
+	if plan == nil {
+		return nil, fmt.Errorf("apply: nil plan")
+	}
+	if dc, ok := c.(deploymentApplyClient); ok {
+		return applyPlanDeployment(dc, p, plan, opts)
+	}
+	if opts.IdempotencyKey != "" {
+		return nil, fmt.Errorf("apply: control plane client does not support idempotent deployments")
+	}
+	return applyPlanLegacy(c, p, plan)
+}
+
+// applyPlanLegacy applies a plan through the original transaction API: the
+// client creates missing repositories separately, stages pipeline ops, and
+// finishes atomically. If any step fails, staged operations are aborted and
+// repositories created by this attempt are removed.
+func applyPlanLegacy(c ApplyClient, p *Project, plan *Plan) (*ApplyResult, error) {
 	if p == nil {
 		return nil, fmt.Errorf("apply: nil project")
 	}
@@ -200,6 +240,12 @@ func ApplyPlan(c ApplyClient, p *Project, plan *Plan) (*ApplyResult, error) {
 	}
 
 	if err := c.FinishTransaction(tx); err != nil {
+		// Unknown completion (connection loss/EOF/5xx) must never trigger
+		// compensating repository deletion: the server may already have
+		// committed the pipelines and the repositories they depend on.
+		if client.IsAmbiguousCompletion(err) {
+			return nil, fmt.Errorf("apply: finish transaction %s: %w (outcome unknown; repositories created by this attempt were not deleted; retry apply to reconcile)", tx, err)
+		}
 		rbErr := rollback()
 		if rbErr != nil {
 			return nil, fmt.Errorf("apply: finish transaction %s: %w (recovery: %v)", tx, err, rbErr)

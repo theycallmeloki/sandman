@@ -115,6 +115,12 @@ type ReproducibilityManifest struct {
 	ReplayOf     string `json:"replayOf,omitempty"`
 	ReplayMode   string `json:"replayMode,omitempty"`
 	ReplayBranch string `json:"replayBranch,omitempty"`
+	// SideEffects is the effective side-effect policy the job executed
+	// under. ExecutionIdentity is the version-aware cache equivalence
+	// identity (pipeline version/spec commit, transform hash, image
+	// digest, execution config hash).
+	SideEffects       *SideEffectPolicy  `json:"sideEffects,omitempty"`
+	ExecutionIdentity *ExecutionIdentity `json:"executionIdentity,omitempty"`
 }
 
 // JobManifest is an alias for ReproducibilityManifest.

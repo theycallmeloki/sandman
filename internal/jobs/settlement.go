@@ -36,6 +36,61 @@ type Settlement struct {
 	EnableStats  bool
 	HasEgress    bool
 	Hooks        SettlementHooks
+	// Policy is the effective side-effect policy of the job. Nil preserves
+	// the historical live default for callers that do not set a policy.
+	Policy *client.SideEffectPolicy
+}
+
+// policyErr validates the settlement policy against this settlement's
+// output branch. A mismatch is the structured policy error.
+func (s *Settlement) policyErr() error {
+	if s.Policy == nil {
+		return nil
+	}
+	if err := s.Policy.Validate(); err != nil {
+		return err
+	}
+	if s.Policy.OutputBranchIsolated && s.OutputBranch != s.Policy.OutputBranch {
+		return &client.SideEffectPolicyMismatchError{
+			Field: "outputBranch", Got: s.OutputBranch, Want: s.Policy.OutputBranch,
+		}
+	}
+	return nil
+}
+
+// PolicyError reports the structured policy validation/mismatch error for
+// this settlement, or nil when the policy is valid for its output branch.
+func (s *Settlement) PolicyError() error {
+	return s.policyErr()
+}
+
+// rejectPolicyMismatch fails the job with the structured policy error and
+// reports true when the policy is invalid or mismatched.
+func (s *Settlement) rejectPolicyMismatch() bool {
+	err := s.policyErr()
+	if err == nil {
+		return false
+	}
+	_ = s.Recorder.Fail(err.Error(), "side-effect policy mismatch")
+	return true
+}
+
+func (s *Settlement) statsEnabled() bool {
+	if !s.EnableStats {
+		return false
+	}
+	return s.Policy == nil || s.Policy.StatsEnabled
+}
+
+func (s *Settlement) egressEnabled() bool {
+	if !s.HasEgress {
+		return false
+	}
+	return s.Policy == nil || s.Policy.EgressEnabled
+}
+
+func (s *Settlement) downstreamEnabled() bool {
+	return s.Policy == nil || s.Policy.DownstreamEnabled
 }
 
 // NewSettlement constructs a settlement over a job record, its recorder,
@@ -80,7 +135,7 @@ func (s *Settlement) output(open client.Commit, empty, killed bool, after func(c
 		Dir:        s.OutputDir,
 		Empty:      empty,
 		Killed:     killed,
-		Manual:     s.Rec.Manual(),
+		Manual:     s.Rec.Manual() || !s.downstreamEnabled(),
 		After:      after,
 	}
 }
@@ -95,6 +150,9 @@ func (s *Settlement) publish(open client.Commit, empty, killed bool, after func(
 // manual). The empty revision keeps the DAG continuous so the failure
 // reaches every downstream stage.
 func (s *Settlement) PropagatedFailure(reason string, killed bool) {
+	if s.rejectPolicyMismatch() {
+		return
+	}
 	if err := s.Recorder.Fail(reason, "propagated terminal failure"); err != nil {
 		// terminal state must be durable before the output commit finishes;
 		// do not publish without it.
@@ -123,6 +181,9 @@ func (s *Settlement) ZeroDatumSuccess() error {
 // dedup table after publication. A persistence failure or duplicate
 // settlement suppresses publication.
 func (s *Settlement) FailAndPublishEmpty(open client.Commit, reason, stage, saveDedupStage string) {
+	if s.rejectPolicyMismatch() {
+		return
+	}
 	if err := s.Recorder.Fail(reason, stage); err == nil {
 		s.publish(open, true, false, nil)
 	}
@@ -144,6 +205,9 @@ func (s *Settlement) MergeFailure(open client.Commit, reason string) {
 // datums' partial output when not killed. After publication, statistics and
 // dedup completion run as on the failure path.
 func (s *Settlement) ExecutionFailure(open client.Commit, killed bool, reason string, mergePartial func() bool) {
+	if s.rejectPolicyMismatch() {
+		return
+	}
 	state, why := StateFailure, reason
 	if killed {
 		state, why = StateKilled, ReasonCancelled
@@ -160,7 +224,7 @@ func (s *Settlement) ExecutionFailure(open client.Commit, killed bool, reason st
 		partial = mergePartial()
 	}
 	s.publish(open, !partial, killed, nil)
-	if s.EnableStats {
+	if s.statsEnabled() {
 		// the failed job's datum records are still published on the stats
 		// branch (output + statistics commits)
 		if s.Hooks.WriteStats != nil {
@@ -170,7 +234,7 @@ func (s *Settlement) ExecutionFailure(open client.Commit, killed bool, reason st
 		}
 	}
 	s.saveDedupBestEffort("failed job")
-	if s.Rec.StatsCommit() != "" {
+	if s.Rec.StatsCommit() != "" && s.downstreamEnabled() {
 		// the failed path notifies the statistics revision regardless of
 		// manual/success state
 		s.notifyStatsCommit()
@@ -185,6 +249,9 @@ func (s *Settlement) SuccessOutput(open client.Commit, killed bool) {
 	if IsTerminal(s.Rec.State()) {
 		return
 	}
+	if s.rejectPolicyMismatch() {
+		return
+	}
 	s.publish(open, false, killed, s.CompleteSuccess)
 }
 
@@ -193,6 +260,9 @@ func (s *Settlement) SuccessOutput(open client.Commit, killed bool) {
 // terminal success only after statistics and egress complete, so a
 // downstream trigger always observes the final job state.
 func (s *Settlement) CompleteSuccess(fin client.Commit, pubErr error) {
+	if s.rejectPolicyMismatch() {
+		return
+	}
 	if pubErr != nil {
 		// finishOutput closed the commit empty; the job fails and the
 		// empty revision is still the terminal output that notifies
@@ -200,12 +270,12 @@ func (s *Settlement) CompleteSuccess(fin client.Commit, pubErr error) {
 		_ = s.Recorder.Fail("upload output: "+pubErr.Error(), "terminal failure")
 		return
 	}
-	if s.EnableStats && s.Hooks.WriteStats != nil {
+	if s.statsEnabled() && s.Hooks.WriteStats != nil {
 		if statsID := s.Hooks.WriteStats(); statsID != "" {
 			s.Rec.SetStatsCommit(statsID)
 		}
 	}
-	if s.HasEgress && s.Hooks.Egress != nil {
+	if s.egressEnabled() && s.Hooks.Egress != nil {
 		if err := s.Hooks.Egress(fin); err != nil {
 			if perr := s.Recorder.Fail("egress: "+err.Error(), "egress failure"); perr != nil && !errors.Is(perr, ErrAlreadyTerminal) {
 				// persistJob logged and recorded the pipeline failure;
@@ -229,6 +299,9 @@ func (s *Settlement) CompleteSuccess(fin client.Commit, pubErr error) {
 // job that settled failed has no statistics wave.
 func (s *Settlement) NotifyStats() {
 	if s.Rec.State() != StateSuccess || s.Rec.Manual() || s.Rec.StatsCommit() == "" {
+		return
+	}
+	if !s.statsEnabled() || !s.downstreamEnabled() {
 		return
 	}
 	s.notifyStatsCommit()

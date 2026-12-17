@@ -214,6 +214,14 @@ type datumState struct {
 	// transform — under a changed transform the carried content is stale
 	// and a fresh datum's output for the same path supersedes it.
 	TransformHash string `json:"transformHash,omitempty"`
+	// Version-aware execution identity fields (cache equivalence and
+	// carried replay result validation). PipelineVersion/SpecCommit/
+	// ImageDigest/ExecConfigHash complete TransformHash; any mismatch means
+	// a carried result is not equivalent to the execution being considered.
+	PipelineVersion int    `json:"pipelineVersion,omitempty"`
+	SpecCommit      string `json:"specCommit,omitempty"`
+	ImageDigest     string `json:"imageDigest,omitempty"`
+	ExecConfigHash  string `json:"execConfigHash,omitempty"`
 }
 
 // fileRef points at stored content: a relative path and its sha256.
@@ -556,6 +564,33 @@ type jobExec struct {
 	// records store it so the merge can tell re-run-equivalent carried
 	// content from stale carried content (see datumState.TransformHash).
 	transformHash string
+
+	// sideEffects is the job's effective side-effect policy; identity is
+	// the version-aware execution identity stamped on datum results;
+	// dedupNamespace isolates historical cache writes from the live dedup
+	// table.
+	sideEffects    *client.SideEffectPolicy
+	identity       client.ExecutionIdentity
+	dedupNamespace string
+}
+
+// dedupTableNamespace returns the isolated historical cache namespace for
+// this job, or "" for the live dedup table.
+func (jx *jobExec) dedupTableNamespace() string {
+	if jx.sideEffects != nil && jx.sideEffects.DedupMode == client.DedupModeIsolated {
+		return jx.dedupNamespace
+	}
+	return ""
+}
+
+// saveDedupBestEffort persists this job's dedup table to its isolated
+// namespace for historical jobs, never to the live pipeline dedup table.
+func (jx *jobExec) saveDedupBestEffort(stage string) {
+	if ns := jx.dedupTableNamespace(); ns != "" {
+		jx.d.saveDedupNamespaceBestEffort(jx.pl.Pipeline.Name, ns, jx.dedup, stage)
+		return
+	}
+	jx.d.saveDedupBestEffort(jx.pl.Pipeline.Name, jx.dedup, stage)
 }
 
 // requestRestart asks that a datum's current processing be aborted and
@@ -634,7 +669,7 @@ func (jx *jobExec) setDatum(id string, st datumState) {
 	jx.dedupMu.Lock()
 	defer jx.dedupMu.Unlock()
 	jx.dedup[id] = st
-	jx.d.saveDedupBestEffort(jx.pl.Pipeline.Name, jx.dedup, "datum "+id)
+	jx.saveDedupBestEffort("datum " + id)
 }
 
 // registerContainer / unregisterContainer track a job's live containers on
@@ -809,6 +844,7 @@ func (d *daemon) execDatum(jx *jobExec, dt datum, worker, index int) (requeue bo
 		Started:    started.Format(time.RFC3339Nano),
 		Worker:     worker,
 	}
+	rec.setExecutionIdentity(jx.identity)
 	jx.setDatum(dt.ID, rec) // live record: the datum is in progress
 	var lastReason string
 	attempt := 1
@@ -841,6 +877,7 @@ func (d *daemon) execDatum(jx *jobExec, dt datum, worker, index int) (requeue bo
 			rec.Tries = attempt
 			rec.Files = files
 			rec.TransformHash = jx.transformHash
+			rec.setExecutionIdentity(jx.identity)
 			rec.Finished = now()
 			rec.ProcessTime = time.Since(started).Seconds()
 			jx.setDatum(dt.ID, rec)
@@ -853,13 +890,15 @@ func (d *daemon) execDatum(jx *jobExec, dt datum, worker, index int) (requeue bo
 	rec.Outcome = stateFailed
 	rec.Tries = tries
 	rec.Reason = lastReason
+	rec.setExecutionIdentity(jx.identity)
 	rec.Finished = now()
 	rec.ProcessTime = time.Since(started).Seconds()
 	jx.setDatum(dt.ID, rec)
 	// a provisioning failure (the image cannot be obtained at all) is an
 	// environment problem, not a user-code failure: the pipeline enters
-	// the crashed state.
-	if isProvisioningError(lastReason) {
+	// the crashed state. Historical executions never mutate the live
+	// pipeline's health/state.
+	if isProvisioningError(lastReason) && (jx.sideEffects == nil || jx.sideEffects.PipelineStateMutationsEnabled) {
 		d.markPipelineCrashed(jx.pl.Pipeline.Name, "datum "+dt.ID+": "+strings.TrimSpace(lastReason))
 	}
 	return false

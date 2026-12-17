@@ -253,9 +253,23 @@ func (m *Manager) StageScope(ops []Op) Scope {
 // output repository resolves, and ports are checked against the final
 // service declarations rather than the transient mid-apply store.
 func (m *Manager) ApplyScope(final map[string]client.Pipeline, hook func(string) error) Scope {
+	return m.ApplyScopeWithRepos(final, nil, hook)
+}
+
+// ApplyScopeWithRepos is ApplyScope plus the declared repositories the
+// transaction itself creates: a staged pipeline may consume one of those
+// input repositories before the create has physically landed.
+func (m *Manager) ApplyScopeWithRepos(final map[string]client.Pipeline, repos []string, hook func(string) error) Scope {
+	owned := make(map[string]bool, len(repos))
+	for _, repo := range repos {
+		owned[repo] = true
+	}
 	return Scope{
 		RepoExists: func(repo string) bool {
 			if _, ok := final[repo]; ok {
+				return true
+			}
+			if owned[repo] {
 				return true
 			}
 			return m.host.RepoExists(repo)
@@ -356,9 +370,9 @@ func (m *Manager) WriteOpAtomic(id string, seq int, b []byte) error {
 
 // Start creates a new empty transaction directory and returns its id.
 func (m *Manager) Start() (string, error) {
-	id := m.host.NewID()
-	if err := os.MkdirAll(Dir(m.host.StateDir(), id), 0o755); err != nil {
+	out, _, err := m.StartWithRequest(DeploymentRequest{})
+	if err != nil {
 		return "", err
 	}
-	return id, nil
+	return out.ID, nil
 }

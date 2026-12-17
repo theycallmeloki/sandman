@@ -128,6 +128,22 @@ type jobRec struct {
 	ReplayMode       string   `json:"replayMode,omitempty"`
 	ReplayOnlyDatums []string `json:"replayOnlyDatums,omitempty"`
 	ReplayBranch     string   `json:"replayBranch,omitempty"`
+	// BackfillID links a historical backfill job to its durable backfill
+	// record; BackfillDestinationBranch names the isolated branch.
+	BackfillID                string `json:"backfillId,omitempty"`
+	BackfillDestinationBranch string `json:"backfillDestinationBranch,omitempty"`
+	// SideEffects is the effective, durable side-effect policy this job
+	// executes under (absent on legacy/live records: live defaults apply).
+	SideEffects *client.SideEffectPolicy `json:"sideEffects,omitempty"`
+	// ExecutionIdentity is the version-aware cache equivalence identity
+	// recorded for the job (pipeline version/spec, transform hash, image
+	// digest, execution config hash).
+	ExecutionIdentity *client.ExecutionIdentity `json:"executionIdentity,omitempty"`
+	// DatumResults is the immutable per-datum result evidence of this job:
+	// outcome, input/output file refs, and the execution identity that
+	// produced them. Failed-only replay carries successful datums from
+	// here instead of the live pipeline dedup table.
+	DatumResults map[string]datumState `json:"datumResults,omitempty"`
 }
 
 // The immutable execution-request bindings live in internal/execution;
@@ -189,7 +205,9 @@ func (rec *jobRec) job() client.Job {
 
 func (d *daemon) saveJob(rec *jobRec) (err error) {
 	defer func() {
-		if err != nil {
+		if err != nil && !jobIsHistoricalRec(rec) {
+			// Historical executions isolate health/pipeline-level
+			// mutations, including metadata failure counters.
 			d.recordMetadataWriteFailure()
 		}
 	}()
@@ -414,7 +432,7 @@ func (d *daemon) inspectJob(id string) (client.Job, error) {
 // active datums; the remainder is queued. AvgProcessTime is the mean
 // process time of the finished non-skipped datums so far.
 func (d *daemon) jobProgress(rec *jobRec, workers []client.WorkerStatus) *client.JobProgress {
-	dedup := d.loadDedup(rec.Pipeline)
+	dedup := d.loadJobDedup(rec)
 	p := &client.JobProgress{Total: len(rec.DatumIDs)}
 	running := map[string]bool{}
 	for _, w := range workers {
@@ -502,11 +520,13 @@ func (d *daemon) markStaleJobsFailed() {
 				// pipeline when possible; continue recovering other jobs.
 				log.Printf("job %s: restart failure persistence: %v", rec.ID, err)
 			}
-			if p, err := d.loadPipeline(j.Pipeline); err == nil && p.Pipeline.Standby && p.State == stateRunning {
-				p.State = stateStandby
-				if err := d.persistPipeline(p, "standby after restart"); err != nil {
-					// logged by persistPipeline; remaining recovery continues.
-					log.Printf("pipeline %s: standby after restart persistence: %v", p.Pipeline.Name, err)
+			if !jobIsHistoricalRec(&rec) {
+				if p, err := d.loadPipeline(j.Pipeline); err == nil && p.Pipeline.Standby && p.State == stateRunning {
+					p.State = stateStandby
+					if err := d.persistPipeline(p, "standby after restart"); err != nil {
+						// logged by persistPipeline; remaining recovery continues.
+						log.Printf("pipeline %s: standby after restart persistence: %v", p.Pipeline.Name, err)
+					}
 				}
 			}
 		}

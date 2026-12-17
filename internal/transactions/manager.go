@@ -33,7 +33,17 @@ func (m *Manager) Reconcile() {
 			log.Printf("transaction %s: recovery: %v", id, err)
 			continue
 		}
-		if j == nil || len(j.Ops) == 0 {
+		if j == nil || (len(j.Ops) == 0 && len(j.Repos) == 0) {
+			continue
+		}
+		// A finished outcome is written before the staged transaction
+		// directory is removed. A crash in that window leaves the applied
+		// state and the durable outcome authoritative; drop the stale
+		// transaction artifacts instead of rolling the committed work back.
+		if out, oerr := m.LoadOutcome(id); oerr == nil && out != nil && out.Status == OutcomeStatusFinished {
+			if rerr := os.RemoveAll(Dir(m.host.StateDir(), id)); rerr != nil {
+				log.Printf("transaction %s: recovery remove finished artifacts: %v", id, rerr)
+			}
 			continue
 		}
 		if err := m.RollbackJournal(id, j); err != nil {
@@ -71,7 +81,7 @@ func (m *Manager) Delete(id string) error {
 	}
 	if j, err := m.LoadJournal(id); err != nil {
 		return err
-	} else if j != nil && len(j.Ops) > 0 {
+	} else if j != nil && (len(j.Ops) > 0 || len(j.Repos) > 0) {
 		if err := m.RollbackJournal(id, j); err != nil {
 			return fmt.Errorf("abort transaction %q: rollback: %w", id, err)
 		}
@@ -79,6 +89,19 @@ func (m *Manager) Delete(id string) error {
 	err := os.RemoveAll(Dir(m.host.StateDir(), id))
 	if err == nil {
 		m.CompleteOperation(id)
+		// An aborted keyed deployment keeps a terminal outcome so a retry
+		// with the same idempotency key returns the same refusal rather
+		// than reopening the operation. A recorded rejection stays a
+		// rejection.
+		if out, oerr := m.LoadOutcome(id); oerr == nil && out != nil && out.Status == OutcomeStatusOpen {
+			out.Status = OutcomeStatusAborted
+			out.Error = fmt.Sprintf("deployment transaction %s aborted", id)
+			out.CreatedRepos = nil
+			out.Ops = nil
+			if oerr := m.SaveOutcome(out); oerr != nil {
+				return oerr
+			}
+		}
 	}
 	return err
 }
@@ -180,68 +203,136 @@ func (m *Manager) NewCronTickers(spec client.Pipeline) []string {
 // atomically — all or nothing. It owns the complete lifecycle: lifecycle
 // locking, journal rollback of a prior crashed attempt, phase-1 validation
 // and conflict checking, dependency graph validation, trigger holds, the
-// write-ahead journal apply loop, durable operation transitions, artifact
-// removal, and starting the head-job coordinator.
+// write-ahead journal apply loop, durable operation transitions, durable
+// deployment outcome, artifact removal, and starting the head-job
+// coordinator. Server-requested repositories are created inside the same
+// journaled apply and rolled back with the transaction.
 func (m *Manager) Finish(id string) error {
+	_, err := m.FinishOutcome(id)
+	return err
+}
+
+// FinishOutcome is Finish returning the durable deployment outcome. A
+// repeated finish of an already-finished transaction returns the original
+// outcome (Idempotent=true) instead of claiming the transaction never
+// existed, so a lost response can be reconciled by transaction id.
+func (m *Manager) FinishOutcome(id string) (*Outcome, error) {
 	locks := m.host.Locks()
 	locks.LockFinish()
 	defer locks.UnlockFinish()
 	locks.LockTx(id)
 	defer locks.UnlockTx(id)
 
+	out, err := m.LoadOutcome(id)
+	if err != nil {
+		return nil, err
+	}
+	if out != nil {
+		switch out.Status {
+		case OutcomeStatusFinished:
+			// A previous attempt applied the metadata and persisted the
+			// finished outcome; it may still owe the coordinator resume.
+			if m.Exists(id) == nil {
+				if rerr := os.RemoveAll(Dir(m.host.StateDir(), id)); rerr != nil {
+					return nil, fmt.Errorf("remove finished transaction artifacts: %w", rerr)
+				}
+			}
+			_ = m.host.ResumeTransactionOperation(id)
+			out.Idempotent = true
+			return out, nil
+		case OutcomeStatusRejected, OutcomeStatusAborted:
+			msg := out.Error
+			if msg == "" {
+				msg = fmt.Sprintf("deployment transaction %s was %s", id, out.Status)
+			}
+			return nil, fmt.Errorf("%s", msg)
+		}
+	}
+
+	reject := func(err error) (*Outcome, error) {
+		if err == nil {
+			return nil, nil
+		}
+		if out != nil && out.IdempotencyKey != "" {
+			out.Status = OutcomeStatusRejected
+			out.Error = err.Error()
+			out.CreatedRepos = nil
+			out.Ops = nil
+			if serr := m.SaveOutcome(out); serr != nil {
+				return nil, fmt.Errorf("%v (record outcome: %v)", err, serr)
+			}
+		}
+		return nil, err
+	}
+
 	if err := m.Exists(id); err != nil {
 		// A previous attempt applied the metadata, removed the transaction
 		// directory, and died before the coordinator: the retry resumes that
 		// coordinator instead of claiming the transaction never existed.
 		if m.host.ResumeTransactionOperation(id) {
-			return nil
+			if out != nil && out.Status == OutcomeStatusOpen {
+				out.Status = OutcomeStatusFinished
+				out.Error = ""
+				if serr := m.SaveOutcome(out); serr != nil {
+					return nil, serr
+				}
+			}
+			if out != nil {
+				out.Idempotent = true
+			}
+			return out, nil
 		}
-		return err
+		return nil, err
 	}
 	// A journal left by a failed or crashed apply is rolled back before
 	// anything else: a retried finish starts from the transaction's
 	// pre-apply state, never from a partially applied one.
 	if j, err := m.LoadJournal(id); err != nil {
-		return err
-	} else if j != nil && len(j.Ops) > 0 {
+		return reject(err)
+	} else if j != nil && (len(j.Ops) > 0 || len(j.Repos) > 0) {
 		if err := m.RollbackJournal(id, j); err != nil {
-			return fmt.Errorf("rollback transaction %q: %w", id, err)
+			return nil, fmt.Errorf("rollback transaction %q: %w", id, err)
 		}
 		if err := m.RemoveJournal(id); err != nil {
-			return fmt.Errorf("remove transaction %q journal: %w", id, err)
+			return nil, fmt.Errorf("remove transaction %q journal: %w", id, err)
 		}
 	}
 	// Any earlier operation record describes the attempt just rolled back.
 	m.CompleteOperation(id)
 
+	var repos []string
+	if out != nil {
+		repos = append([]string(nil), out.Repos...)
+	}
 	ops, err := m.LoadOps(id)
 	if err != nil {
-		return err
+		return reject(err)
 	}
-	if len(ops) == 0 {
-		return fmt.Errorf("transaction %q has no operations", id)
+	if len(ops) == 0 && len(repos) == 0 {
+		return reject(fmt.Errorf("transaction %q has no operations", id))
 	}
 
 	// Phase 1 — validate and conflict-check everything up front with the
 	// same validate-and-plan path direct creation uses, so the transaction
 	// and a direct request reject a definition for the same reason. txState
 	// tracks each name's version as it will stand after the transaction's
-	// own ops.
+	// own ops. Server-requested repositories are known to the scope: they
+	// are created by this transaction before the pipeline operations apply.
 	names := KnownNames(ops)
 	txState := map[string]int{}
 	for i := range ops {
-		planned, err := m.host.ValidateAndPlan(ops[i].Spec, m.ApplyScope(names, nil))
+		planned, err := m.host.ValidateAndPlan(ops[i].Spec, m.ApplyScopeWithRepos(names, repos, nil))
 		if err != nil {
-			return err
+			return reject(err)
 		}
 		ops[i].Spec = planned
 		switch ops[i].Kind {
 		case KindCreate:
 			if _, touched := txState[ops[i].Spec.Name]; touched {
-				return fmt.Errorf("pipeline %q specified more than once in the transaction", ops[i].Spec.Name)
+				return reject(fmt.Errorf("pipeline %q specified more than once in the transaction", ops[i].Spec.Name))
 			}
 			if _, err := m.host.LoadPipeline(ops[i].Spec.Name); err == nil {
-				return fmt.Errorf("pipeline %q already exists", ops[i].Spec.Name)
+				return reject(fmt.Errorf("pipeline %q already exists", ops[i].Spec.Name))
 			}
 			txState[ops[i].Spec.Name] = 1
 		case KindUpdate:
@@ -250,20 +341,20 @@ func (m *Manager) Finish(id string) error {
 				state, err := m.host.LoadPipeline(ops[i].Spec.Name)
 				if err != nil {
 					if _, statErr := os.Stat(m.host.PipelinePath(ops[i].Spec.Name)); statErr == nil {
-						return fmt.Errorf("pipeline %q is incomplete and cannot be updated", ops[i].Spec.Name)
+						return reject(fmt.Errorf("pipeline %q is incomplete and cannot be updated", ops[i].Spec.Name))
 					}
-					return m.host.NotFound("pipeline %q not found", ops[i].Spec.Name)
+					return reject(m.host.NotFound("pipeline %q not found", ops[i].Spec.Name))
 				}
 				if state.Version != ops[i].Baseline {
 					// modified outside the transaction between staging and
 					// finish: refuse to commit
-					return fmt.Errorf("pipeline %q was modified outside of transaction", ops[i].Spec.Name)
+					return reject(fmt.Errorf("pipeline %q was modified outside of transaction", ops[i].Spec.Name))
 				}
 				v = state.Version
 			}
 			txState[ops[i].Spec.Name] = v + 1
 		default:
-			return fmt.Errorf("transaction %q contains an unknown operation %q", id, ops[i].Kind)
+			return reject(fmt.Errorf("transaction %q contains an unknown operation %q", id, ops[i].Kind))
 		}
 	}
 
@@ -284,7 +375,7 @@ func (m *Manager) Finish(id string) error {
 	}
 	order, err := TopoOrder(final, deps)
 	if err != nil {
-		return fmt.Errorf("transaction pipelines form a dependency cycle")
+		return reject(fmt.Errorf("transaction pipelines form a dependency cycle"))
 	}
 
 	// Phase 2 — hold every staged pipeline's event triggers, then apply the
@@ -298,7 +389,7 @@ func (m *Manager) Finish(id string) error {
 	// still finish the coordinator step.
 	if err := m.BeginOperation(id, final, deps, order); err != nil {
 		m.host.ReleaseHolds(sortedNames(final))
-		return fmt.Errorf("apply transaction: %v", err)
+		return reject(fmt.Errorf("apply transaction: %v", err))
 	}
 
 	// A journal entry is durable before each operation's side effects; a
@@ -316,23 +407,60 @@ func (m *Manager) Finish(id string) error {
 			return fmt.Errorf("apply transaction: %v (remove journal: %v)", err, rerr)
 		}
 		m.CompleteOperation(id)
+		if out != nil && out.IdempotencyKey != "" {
+			out.Status = OutcomeStatusRejected
+			out.Error = fmt.Sprintf("apply transaction: %v", err)
+			out.CreatedRepos = nil
+			out.Ops = nil
+			if serr := m.SaveOutcome(out); serr != nil {
+				return fmt.Errorf("apply transaction: %v (record outcome: %v)", err, serr)
+			}
+		}
 		return fmt.Errorf("apply transaction: %v", err)
 	}
+
+	// Repositories requested by a deployment are created inside the same
+	// journaled apply as the pipeline operations. The journal records the
+	// pre-create existence of each repository before the first create, so
+	// rollback removes exactly what this attempt introduced and a crash can
+	// never leave a partially created repository set behind.
+	for _, name := range repos {
+		if m.host.RepoExists(name) {
+			continue
+		}
+		j.Repos = append(j.Repos, &JournalRepo{Name: name})
+	}
+	if len(j.Repos) > 0 {
+		if err := m.WriteJournal(id, j); err != nil {
+			return nil, fail(err)
+		}
+		if err := m.host.Fault(FaultAfterJournal); err != nil {
+			// abrupt stop: the journal is durable, nothing created yet
+			return nil, err
+		}
+		for _, entry := range j.Repos {
+			if err := m.host.CreateRepo(entry.Name); err != nil {
+				return nil, fail(err)
+			}
+			entry.Created = true
+		}
+	}
+
 	for i := range ops {
 		op := &ops[i]
 		entry, existing, err := m.PrepareJournalOp(id, i, op)
 		if err != nil {
-			return fail(err)
+			return nil, fail(err)
 		}
 		j.Ops = append(j.Ops, entry)
 		if err := m.WriteJournal(id, j); err != nil {
-			return fail(err)
+			return nil, fail(err)
 		}
 		if err := m.host.Fault(FaultAfterJournal); err != nil {
 			// abrupt stop: the journal is durable, nothing applied yet
-			return err
+			return nil, err
 		}
-		scope := m.ApplyScope(final, func(commitID string) error {
+		scope := m.ApplyScopeWithRepos(final, repos, func(commitID string) error {
 			entry.SpecCommit = commitID
 			return m.WriteJournal(id, j)
 		})
@@ -346,38 +474,71 @@ func (m *Manager) Finish(id string) error {
 			result, err = m.host.ApplyUpdate(existing, op.Spec, scope)
 		}
 		if err != nil {
-			return fail(err)
+			return nil, fail(err)
 		}
 		if err := m.host.Fault(FaultAfterApply); err != nil {
 			// abrupt stop after the side effects but before the journal
 			// records them; the rollback reads the entry's identity, not
 			// its Applied flag
-			return err
+			return nil, err
 		}
 		entry.Version = result.Version
 		entry.Applied = true
 		if err := m.WriteJournal(id, j); err != nil {
-			return fail(err)
+			return nil, fail(err)
 		}
 		if err := m.host.Fault(FaultAfterMark); err != nil {
 			// abrupt stop after this operation was durably journaled
-			return err
+			return nil, err
 		}
 	}
 	if err := m.MarkOperationApplied(id); err != nil {
-		return fail(err)
+		return nil, fail(err)
+	}
+
+	// Persist the terminal outcome before removing the staged transaction:
+	// once the outcome says finished, a lost response or a crash in the
+	// artifact-removal/coordinator window can be reconciled to the original
+	// transaction identity and created resources.
+	if out == nil {
+		out = &Outcome{ID: id, TransactionID: id}
+	}
+	out.Status = OutcomeStatusFinished
+	out.Error = ""
+	out.Repos = append([]string(nil), repos...)
+	out.CreatedRepos = nil
+	for _, r := range j.Repos {
+		if r != nil && !r.Existed && r.Created {
+			out.CreatedRepos = append(out.CreatedRepos, r.Name)
+		}
+	}
+	out.Ops = nil
+	for _, op := range j.Ops {
+		if op == nil {
+			continue
+		}
+		out.Ops = append(out.Ops, OutcomeOp{
+			Kind:     op.Kind,
+			Pipeline: op.Name,
+			Baseline: op.Baseline,
+			Version:  op.Version,
+		})
+	}
+	if err := m.SaveOutcome(out); err != nil {
+		return nil, fail(fmt.Errorf("persist deployment outcome: %w", err))
 	}
 	if err := os.RemoveAll(Dir(m.host.StateDir(), id)); err != nil {
-		return fail(fmt.Errorf("remove transaction artifacts: %w", err))
+		return nil, fail(fmt.Errorf("remove transaction artifacts: %w", err))
 	}
 	if err := m.host.Fault(FaultAfterArtifacts); err != nil {
 		// Abrupt stop between removing the staged transaction and starting
-		// the coordinator: the applied operation record is all recovery
-		// needs.
-		return err
+		// the coordinator: the applied operation record and durable outcome
+		// are all recovery needs.
+		return nil, err
 	}
 	m.CoordinateAsync(id, final, deps, order)
-	return nil
+	out.Idempotent = false
+	return out, nil
 }
 
 // CoordinateAsync schedules the applied transaction's head jobs and clears
@@ -479,6 +640,19 @@ func (m *Manager) RollbackJournal(id string, j *Journal) error {
 			if err := m.host.DeleteCommit(specCommit); err != nil && !m.host.IsNotFoundError(err) {
 				errs = append(errs, fmt.Errorf("rollback %s: delete spec commit %s: %w", op.Name, specCommit, err))
 			}
+		}
+	}
+	// Repositories this attempt created are removed only when they did not
+	// exist before it and still hold no commits; a commit arriving meanwhile
+	// is another writer's data. DeleteRepoIfEmpty is idempotent, so a
+	// retried crash rollback finds an already-removed repo as success.
+	for i := len(j.Repos) - 1; i >= 0; i-- {
+		repo := j.Repos[i]
+		if repo == nil || repo.Existed {
+			continue
+		}
+		if err := m.host.DeleteRepoIfEmpty(repo.Name); err != nil {
+			errs = append(errs, fmt.Errorf("rollback repo %s: %w", repo.Name, err))
 		}
 	}
 	return errors.Join(errs...)

@@ -10,7 +10,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
+
+	"sandman/client"
 
 	"github.com/spf13/cobra"
 )
@@ -102,11 +105,56 @@ func writeManifestAtomic(path string, data []byte) error {
 	return nil
 }
 
+// replayEvidenceSummary renders the same provenance/policy evidence the
+// JSON ReplayResult carries, so human and --json replay output agree.
+func replayEvidenceSummary(res client.ReplayResult) string {
+	var b strings.Builder
+	if res.PipelineVersion > 0 {
+		fmt.Fprintf(&b, " pipelineVersion=%d", res.PipelineVersion)
+	}
+	if res.SpecCommit != "" {
+		fmt.Fprintf(&b, " specCommit=%s", res.SpecCommit)
+	}
+	if res.CachePolicy != "" {
+		fmt.Fprintf(&b, " cachePolicy=%s", res.CachePolicy)
+	}
+	if res.CacheReason != "" {
+		fmt.Fprintf(&b, " cacheReason=%q", res.CacheReason)
+	}
+	if res.Executed > 0 {
+		fmt.Fprintf(&b, " executed=%d", res.Executed)
+	}
+	if res.Carried > 0 {
+		fmt.Fprintf(&b, " carried=%d", res.Carried)
+	}
+	if res.Identity != nil {
+		if key := res.Identity.Key(); key != "" {
+			fmt.Fprintf(&b, " identity=%s", key)
+		}
+	}
+	if res.SideEffects != nil {
+		fmt.Fprintf(&b, " sideEffects{historical=%t outputBranchIsolated=%t outputBranch=%s egressEnabled=%t statsEnabled=%t dedupMode=%s downstreamEnabled=%t pipelineStateMutationsEnabled=%t}",
+			res.SideEffects.Historical, res.SideEffects.OutputBranchIsolated, res.SideEffects.OutputBranch,
+			res.SideEffects.EgressEnabled, res.SideEffects.StatsEnabled, res.SideEffects.DedupMode,
+			res.SideEffects.DownstreamEnabled, res.SideEffects.PipelineStateMutationsEnabled)
+	}
+	return b.String()
+}
+
 func newJobReplayCmd() *cobra.Command {
 	var failedOnly, asJSON bool
 	cmd := &cobra.Command{
-		Use:           "replay <job-id>",
-		Short:         "replay a job from its recorded inputs, pipeline version, and image digest",
+		Use:   "replay <job-id>",
+		Short: "replay a job from its recorded inputs, pipeline version, and image digest",
+		Long: "Replay a terminal job from its recorded immutable inputs, archived pipeline version, and pinned image digest.\n\n" +
+			"Historical side-effect policy: a replay publishes only to its linked replay-<job-id> output branch; " +
+			"external egress, statistics publication, live dedup reads/writes, downstream propagation, and live pipeline " +
+			"state/health mutations are disabled. Full replay executes every selected datum from the recorded version; " +
+			"--failed-only carries successful datums from the original job's immutable per-datum outputs after validating " +
+			"their recorded execution identity, and rejects wrong-version outputs.\n\n" +
+			"Warning: Sandman isolates the side effects it manages (branches, egress, stats, dedup, downstream, health). " +
+			"User transform commands still run as declared and may write to arbitrary external systems (files, sockets, " +
+			"network services, mounted volumes); Sandman cannot sandbox or observe those transform-owned writes.",
 		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -124,8 +172,8 @@ func newJobReplayCmd() *cobra.Command {
 						return
 					}
 				} else {
-					fmt.Fprintf(out, "replay of %s (%s): replayed=%d skipped=%d unreplayable=%d\n",
-						res.ReplayOf, res.Mode, res.Replayed, res.Skipped, res.Unreplayable)
+					fmt.Fprintf(out, "replay of %s (%s): replayed=%d skipped=%d unreplayable=%d%s\n",
+						res.ReplayOf, res.Mode, res.Replayed, res.Skipped, res.Unreplayable, replayEvidenceSummary(res))
 					for _, reason := range res.UnreplayableReasons {
 						fmt.Fprintf(out, "  unreplayable: %s\n", reason)
 					}
@@ -156,9 +204,10 @@ func newJobReplayCmd() *cobra.Command {
 				if res.Deduplicated {
 					prefix = "deduplicated (existing replay)"
 				}
-				fmt.Fprintf(out, "%s job %s: replayOf=%s mode=%s state=%s attempt=%d replayed=%d skipped=%d unreplayable=%d outputBranch=%s outputCommit=%s\n",
+				fmt.Fprintf(out, "%s job %s: replayOf=%s mode=%s state=%s attempt=%d replayed=%d skipped=%d unreplayable=%d outputBranch=%s outputCommit=%s%s\n",
 					prefix, res.JobID, res.ReplayOf, res.Mode, res.State, res.Attempt,
-					res.Replayed, res.Skipped, res.Unreplayable, res.OutputBranch, res.OutputCommit)
+					res.Replayed, res.Skipped, res.Unreplayable, res.OutputBranch, res.OutputCommit,
+					replayEvidenceSummary(res))
 				for _, reason := range res.UnreplayableReasons {
 					fmt.Fprintf(out, "  unreplayable: %s\n", reason)
 				}

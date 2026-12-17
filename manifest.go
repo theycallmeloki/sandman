@@ -67,6 +67,25 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 		digest := *rec.ImageDigest
 		m.ImageDigest = &digest
 	}
+	policy := manifestSideEffectPolicy(rec)
+	m.SideEffects = &policy
+	if rec.ExecutionIdentity != nil {
+		id := *rec.ExecutionIdentity
+		m.ExecutionIdentity = &id
+	} else if rec.Transform != nil {
+		pl := pipelineRec{}
+		if d != nil && rec.Pipeline != "" {
+			if v, err := d.replayPipelineVersion(rec); err == nil {
+				pl = v
+			} else if cur, err := d.loadPipeline(rec.Pipeline); err == nil {
+				pl = *cur
+			}
+		}
+		id := computeJobExecutionIdentity(pl, rec)
+		if id.Key() != "" {
+			m.ExecutionIdentity = &id
+		}
+	}
 
 	// Explicit per-input bindings. Versioned records already carry them;
 	// legacy records are reconstructed through the documented compatibility
@@ -168,7 +187,14 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 		m.Datums.Count = rec.Processed + rec.Recovered + rec.Failed + rec.Skipped
 	}
 	if d != nil && d.state != "" && rec.Pipeline != "" && len(rec.DatumIDs) > 0 {
-		dedup := d.loadDedup(rec.Pipeline)
+		var dedup map[string]datumState
+		if jobIsHistoricalRec(rec) {
+			// Historical manifests read their own immutable datum results,
+			// never the live pipeline dedup table.
+			dedup = rec.DatumResults
+		} else {
+			dedup = d.loadDedup(rec.Pipeline)
+		}
 		for _, id := range rec.DatumIDs {
 			st, ok := dedup[id]
 			if !ok || st.Tries <= 0 {

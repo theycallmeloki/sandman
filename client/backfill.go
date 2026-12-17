@@ -114,6 +114,9 @@ type BackfillRecord struct {
 	Items             []BackfillItem   `json:"items"`
 	Progress          BackfillProgress `json:"progress"`
 	Warnings          []string         `json:"warnings"`
+	// SideEffects is the effective historical side-effect policy applied
+	// to every job dispatched by this backfill record.
+	SideEffects *SideEffectPolicy `json:"sideEffects,omitempty"`
 }
 
 // CreateBackfill accepts and starts a backfill request. The daemon plans

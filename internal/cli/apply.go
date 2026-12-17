@@ -1,8 +1,10 @@
 package cli
 
 // `sandman apply <file>`: plan and apply a declarative project definition
-// through the control plane's existing transaction APIs. Repository creates
-// are recorded and rolled back when the transaction cannot finish.
+// through the control plane's idempotent deployment transaction API.
+// Missing repositories are created by the server inside the authoritative
+// transaction, and the deployment outcome is durable so a retry after a
+// lost response discovers the original result instead of compensating it.
 
 import (
 	"fmt"
@@ -15,15 +17,18 @@ import (
 
 func newApplyCmd() *cobra.Command {
 	var asJSON bool
+	var idempotencyKey string
 	cmd := &cobra.Command{
 		Use:   "apply <file>",
 		Short: "create or update a project's repositories and pipelines atomically",
 		Long: "Validate a declarative project definition (sandman.yaml) and apply it\n" +
-			"to the control plane. Pipeline creates/updates are staged in one\n" +
-			"transaction through the existing transaction API; missing secrets\n" +
-			"block apply, concurrent drift is refused, and a failed transition\n" +
-			"leaves no partial deployment. Rerunning against unchanged state is a\n" +
-			"no-op. See docs/project-definition.md.",
+			"to the control plane. Missing repositories and pipeline creates/updates\n" +
+			"are applied atomically in one server-side deployment transaction;\n" +
+			"missing secrets block apply, concurrent drift is refused, and a definite\n" +
+			"rejection leaves no partial deployment. An ambiguous or lost response\n" +
+			"never deletes deployed repositories: retry with the same\n" +
+			"--idempotency-key to discover the original deployment result. Rerunning\n" +
+			"against unchanged state is a no-op. See docs/project-definition.md.",
 		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -39,7 +44,7 @@ func newApplyCmd() *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("apply: %w", err)
 				}
-				res, err := project.ApplyPlan(c, p, pl)
+				res, err := project.ApplyPlanWithOptions(c, p, pl, project.ApplyOptions{IdempotencyKey: idempotencyKey})
 				if err != nil {
 					return fmt.Errorf("apply: %w", err)
 				}
@@ -55,6 +60,7 @@ func newApplyCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON apply result")
+	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "persistent deployment key used to retry/discover an existing outcome")
 	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
@@ -69,6 +75,9 @@ func renderApplyResult(w io.Writer, res *project.ApplyResult) {
 		_, _ = fmt.Fprintf(w, " in transaction %s", res.TransactionID)
 	}
 	_, _ = fmt.Fprintln(w)
+	if res.Replayed {
+		_, _ = fmt.Fprintln(w, "  replayed existing deployment outcome")
+	}
 	if len(res.CreatedRepos) == 0 {
 		_, _ = fmt.Fprintln(w, "  created repos: none")
 	} else {

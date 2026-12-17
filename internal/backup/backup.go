@@ -50,6 +50,30 @@ type Result struct {
 	TotalBytes int64
 }
 
+// StateRoots returns the authoritative control-plane state inventory a v1
+// backup must declare in its manifest. The store roots (repos, tags), the
+// jobs tree, and every daemon-owned durable directory are named explicitly:
+// omitting one silently drops that state from recovery archives, and the
+// verifier rejects a manifest whose state inventory is incomplete.
+func StateRoots() []string {
+	return []string{
+		"repos", "tags", "jobs", "pipelines", "dedup", "logs", "spout",
+		"triggers", "transactions", "deliveries", "journal", "audit", "recovery",
+		"health", "artifacts", "backfills",
+	}
+}
+
+// DaemonStateRoots returns the daemon-owned state roots written after the
+// store's repos/tags tree and the filtered jobs tree. Each is captured
+// recursively with the shared per-file hash collector.
+func DaemonStateRoots() []string {
+	return []string{
+		"pipelines", "dedup", "logs", "spout", "triggers", "transactions",
+		"deliveries", "journal", "audit", "recovery", "health", "artifacts",
+		"backfills",
+	}
+}
+
 // Verify reads a backup stream and checks its versioned manifest against the
 // actual file entries and checksums. It detects missing, corrupt, unlisted
 // and truncated entries. It never writes to or modifies a state directory.
@@ -154,6 +178,15 @@ func Verify(r io.Reader) (*Result, error) {
 	if len(unexpected) > 0 {
 		sort.Strings(unexpected)
 		return nil, fmt.Errorf("backup verify: unexpected entry %q (not in manifest)", unexpected[0])
+	}
+	declared := make(map[string]bool, len(manifest.State))
+	for _, root := range manifest.State {
+		declared[root] = true
+	}
+	for _, root := range StateRoots() {
+		if !declared[root] {
+			return nil, fmt.Errorf("backup verify: missing state root %q", root)
+		}
 	}
 	return &Result{Manifest: manifest, FileCount: len(actual), TotalBytes: total}, nil
 }

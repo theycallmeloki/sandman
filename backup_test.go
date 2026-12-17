@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -103,7 +105,7 @@ func TestBackupManifestIncludesRecoveryState(t *testing.T) {
 	d := &daemon{state: state, store: store.New(state)}
 	for _, dir := range []string{
 		"deliveries", "journal", "audit", "recovery", "transactions", "triggers",
-		"pipelines", "dedup", "logs", "spout",
+		"pipelines", "dedup", "logs", "spout", "backfills",
 	} {
 		if err := os.MkdirAll(filepath.Join(state, dir), 0o755); err != nil {
 			t.Fatal(err)
@@ -162,6 +164,7 @@ func TestBackupManifestIncludesRecoveryState(t *testing.T) {
 	for _, want := range []string{
 		"repos", "tags", "jobs", "pipelines", "dedup", "logs", "spout",
 		"triggers", "transactions", "deliveries", "journal", "audit", "recovery",
+		"artifacts", "backfills",
 	} {
 		if !states[want] {
 			t.Errorf("manifest missing authoritative state %q", want)
@@ -173,7 +176,7 @@ func TestBackupManifestIncludesRecoveryState(t *testing.T) {
 	}
 	for _, want := range []string{
 		"deliveries/marker", "journal/marker", "audit/marker", "recovery/marker",
-		"transactions/marker", "triggers/marker",
+		"transactions/marker", "triggers/marker", "backfills/marker",
 	} {
 		e, ok := entries[want]
 		if !ok {
@@ -239,6 +242,326 @@ func TestBackupVerifyDetectsCorruptAndMissingEntries(t *testing.T) {
 	missing := makeArchive(map[string]string{}, missingManifest)
 	if err := verifyBackupArchive(bytes.NewReader(missing)); err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Fatalf("missing archive verify error = %v, want missing", err)
+	}
+}
+
+func backupFilesForTest(t *testing.T, body []byte) map[string][]byte {
+	t.Helper()
+	gz, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = gz.Close() }()
+	tr := tar.NewReader(gz)
+	files := map[string][]byte{}
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			return files
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hdr.Typeflag == tar.TypeDir {
+			continue
+		}
+		b, err := io.ReadAll(tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[hdr.Name] = b
+	}
+}
+
+func buildBackupForTest(t *testing.T, files map[string][]byte) []byte {
+	t.Helper()
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var raw bytes.Buffer
+	gz := gzip.NewWriter(&raw)
+	tw := tar.NewWriter(gz)
+	for _, name := range names {
+		data := files[name]
+		if err := tw.WriteHeader(&tar.Header{
+			Name: name, Mode: 0o644, Size: int64(len(data)), Typeflag: tar.TypeReg,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return raw.Bytes()
+}
+
+func cloneBackupFilesForTest(files map[string][]byte) map[string][]byte {
+	out := make(map[string][]byte, len(files))
+	for name, data := range files {
+		out[name] = append([]byte(nil), data...)
+	}
+	return out
+}
+
+// TestBackupRestoreBackfillRecords pins durable backfill records as part of
+// the backup inventory: active, completed, and cancelled records (plus the
+// nested jobs/ state they reference) round-trip through backup and restore,
+// and the verifier rejects missing, corrupt, unexpected, or undeclared
+// backfill state.
+func TestBackupRestoreBackfillRecords(t *testing.T) {
+	state := t.TempDir()
+	d := &daemon{state: state, name: "backup-bf", store: store.New(state), running: map[string]*runningJob{}}
+	maSaveTerminalJob(t, d, &jobRec{
+		ID: "bf-job-done", Pipeline: "proc", State: stateSuccess, OutputCommit: "done-output",
+	})
+
+	active := client.BackfillRecord{
+		SchemaVersion: client.BackfillSchemaVersion, ID: "bf-active",
+		State: client.BackfillStateRunning, Repo: "src", Branches: []string{"master"},
+		MaxConcurrency: 1, DestinationBranch: "backfill", FailurePolicy: "continue",
+		CreatedAt: now(), StartedAt: now(),
+		Items: []client.BackfillItem{{
+			Pipeline: "proc", Revision: "rev-active", Branch: "master",
+			DestinationBranch: "backfill", State: client.BackfillItemRunning,
+			JobID: "bf-job-active", Provenance: []string{"rev-active"},
+		}},
+		Warnings: []string{},
+	}
+	completed := client.BackfillRecord{
+		SchemaVersion: client.BackfillSchemaVersion, ID: "bf-done",
+		State: client.BackfillStateSucceeded, Repo: "src", Branches: []string{"master"},
+		MaxConcurrency: 1, DestinationBranch: "backfill", FailurePolicy: "continue",
+		CreatedAt: now(), StartedAt: now(), FinishedAt: now(),
+		Items: []client.BackfillItem{{
+			Pipeline: "proc", Revision: "rev-done", Branch: "master",
+			DestinationBranch: "backfill", State: client.BackfillItemSuccess,
+			JobID: "bf-job-done", OutputCommit: "done-output",
+			Provenance: []string{"rev-done", "done-output"},
+		}},
+		Warnings: []string{},
+	}
+	cancelled := client.BackfillRecord{
+		SchemaVersion: client.BackfillSchemaVersion, ID: "bf-cancelled",
+		State: client.BackfillStateCancelled, Repo: "src", Branches: []string{"master"},
+		MaxConcurrency: 1, DestinationBranch: "backfill", FailurePolicy: "continue",
+		CreatedAt: now(), StartedAt: now(), FinishedAt: now(), CancelRequested: true,
+		Items: []client.BackfillItem{{
+			Pipeline: "proc", Revision: "rev-cancel", Branch: "master",
+			DestinationBranch: "backfill", State: client.BackfillItemSkipped,
+			Reason: "cancelled before dispatch", Provenance: []string{"rev-cancel"},
+		}},
+		Warnings: []string{},
+	}
+	for _, rec := range []*client.BackfillRecord{&active, &completed, &cancelled} {
+		if err := d.saveBackfill(rec); err != nil {
+			t.Fatalf("save backfill %s: %v", rec.ID, err)
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	if err := d.backupH(rec, httptest.NewRequest("GET", "/api/v1/backup", nil)); err != nil {
+		t.Fatalf("backup: %v", err)
+	}
+	archive := rec.Body.Bytes()
+	if err := verifyBackupArchive(bytes.NewReader(archive)); err != nil {
+		t.Fatalf("verify backup: %v", err)
+	}
+	files := backupFilesForTest(t, archive)
+	var manifest backupManifest
+	if err := json.Unmarshal(files[backupManifestName], &manifest); err != nil {
+		t.Fatalf("decode manifest: %v", err)
+	}
+	declared := map[string]bool{}
+	for _, root := range manifest.State {
+		declared[root] = true
+	}
+	if !declared["backfills"] {
+		t.Fatalf("manifest state inventory missing backfills: %v", manifest.State)
+	}
+	listed := map[string]bool{}
+	for _, e := range manifest.Entries {
+		listed[e.Path] = true
+	}
+	for _, id := range []string{active.ID, completed.ID, cancelled.ID} {
+		p := "backfills/" + id + ".json"
+		if !listed[p] {
+			t.Errorf("manifest entries missing %q", p)
+		}
+		if _, ok := files[p]; !ok {
+			t.Errorf("backup archive missing %q", p)
+		}
+	}
+
+	restoreDir := t.TempDir()
+	extractBackupForTest(t, restoreDir, archive)
+	restored := &daemon{state: restoreDir, name: "restored", store: store.New(restoreDir), running: map[string]*runningJob{}}
+	for _, id := range []string{active.ID, completed.ID, cancelled.ID} {
+		got, err := restored.loadBackfill(id)
+		if err != nil {
+			t.Fatalf("restored loadBackfill %s: %v", id, err)
+		}
+		want, err := d.loadBackfill(id)
+		if err != nil {
+			t.Fatalf("source loadBackfill %s: %v", id, err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("restored backfill %s = %+v, want %+v", id, got, want)
+		}
+		raw, err := os.ReadFile(filepath.Join(restoreDir, "backfills", id+".json"))
+		if err != nil {
+			t.Fatalf("read restored backfill %s: %v", id, err)
+		}
+		if !bytes.Equal(raw, files["backfills/"+id+".json"]) {
+			t.Errorf("restored backfill %s bytes changed", id)
+		}
+	}
+	list, err := restored.listBackfills()
+	if err != nil {
+		t.Fatalf("list restored backfills: %v", err)
+	}
+	if len(list) != 3 {
+		t.Fatalf("restored backfill count = %d, want 3: %+v", len(list), list)
+	}
+	if _, err := restored.loadJobRec("bf-job-done"); err != nil {
+		t.Fatalf("restored nested job record missing: %v", err)
+	}
+
+	expectReject := func(name string, mutated map[string][]byte, want ...string) {
+		t.Helper()
+		err := verifyBackupArchive(bytes.NewReader(buildBackupForTest(t, mutated)))
+		if err == nil {
+			t.Fatalf("%s: verify accepted mutated archive", name)
+		}
+		for _, sub := range want {
+			if !strings.Contains(err.Error(), sub) {
+				t.Errorf("%s: verify error %q missing %q", name, err, sub)
+			}
+		}
+	}
+	missing := cloneBackupFilesForTest(files)
+	delete(missing, "backfills/"+active.ID+".json")
+	expectReject("missing-backfill", missing, "missing entry", "backfills/"+active.ID+".json")
+
+	corrupt := cloneBackupFilesForTest(files)
+	corruptPath := "backfills/" + completed.ID + ".json"
+	corrupt[corruptPath][0] ^= 0x01
+	expectReject("corrupt-backfill", corrupt, "corrupt entry", corruptPath)
+
+	extra := cloneBackupFilesForTest(files)
+	extra["backfills/bf-extra.json"] = []byte(`{"id":"bf-extra"}`)
+	expectReject("unexpected-backfill", extra, "unexpected entry", "backfills/bf-extra.json")
+
+	noInventory := cloneBackupFilesForTest(files)
+	if err := json.Unmarshal(noInventory[backupManifestName], &manifest); err != nil {
+		t.Fatalf("decode manifest for state mutation: %v", err)
+	}
+	roots := make([]string, 0, len(manifest.State))
+	for _, root := range manifest.State {
+		if root != "backfills" {
+			roots = append(roots, root)
+		}
+	}
+	manifest.State = roots
+	b, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatalf("encode mutated manifest: %v", err)
+	}
+	noInventory[backupManifestName] = b
+	expectReject("missing-state-root", noInventory, "missing state root", `"backfills"`)
+}
+
+// TestBackupRestoreBackfillResumeNoDuplicateWork verifies that a running
+// backfill restored from a backup resumes its pending item without
+// re-dispatching the permanently completed item or duplicating its job.
+func TestBackupRestoreBackfillResumeNoDuplicateWork(t *testing.T) {
+	state := t.TempDir()
+	st := store.New(state)
+	if err := st.CreateRepo("src"); err != nil {
+		t.Fatal(err)
+	}
+	c1 := ibCommit(t, st, "src", "master", map[string]string{"f.txt": "one"})
+	c2 := ibCommit(t, st, "src", "master", map[string]string{"f.txt": "two"})
+
+	d := &daemon{
+		state: state, name: "backup-bf-resume", store: st,
+		runner: &bfGateRunner{}, running: map[string]*runningJob{},
+	}
+	ibSavePipeline(t, d, client.Pipeline{
+		Name:         "proc",
+		Transform:    &client.Transform{Image: "alpine"},
+		Input:        &client.Input{Name: "src", Repo: "src", Branch: "master", Glob: "/*"},
+		OutputBranch: "master",
+	})
+	maSaveTerminalJob(t, d, &jobRec{
+		ID: "bf-job-done", Pipeline: "proc", State: stateSuccess, OutputCommit: "done-output",
+	})
+	rec := client.BackfillRecord{
+		SchemaVersion: client.BackfillSchemaVersion, ID: "bf-restore-resume",
+		State: client.BackfillStateRunning, Repo: "src", Branches: []string{"master"},
+		MaxConcurrency: 1, DestinationBranch: "backfill", FailurePolicy: "continue",
+		CreatedAt: now(), StartedAt: now(),
+		Items: []client.BackfillItem{
+			{
+				Pipeline: "proc", Revision: c1.ID, Branch: "master", DestinationBranch: "backfill",
+				State: client.BackfillItemSuccess, JobID: "bf-job-done", OutputCommit: "done-output",
+				Provenance: []string{c1.ID, "done-output"},
+			},
+			{
+				Pipeline: "proc", Revision: c2.ID, Branch: "master", DestinationBranch: "backfill",
+				State: client.BackfillItemPending, Provenance: []string{c2.ID},
+			},
+		},
+		Warnings: []string{},
+	}
+	if err := d.saveBackfill(&rec); err != nil {
+		t.Fatalf("save running backfill: %v", err)
+	}
+
+	backupRec := httptest.NewRecorder()
+	if err := d.backupH(backupRec, httptest.NewRequest("GET", "/api/v1/backup", nil)); err != nil {
+		t.Fatalf("backup: %v", err)
+	}
+	archive := backupRec.Body.Bytes()
+	if err := verifyBackupArchive(bytes.NewReader(archive)); err != nil {
+		t.Fatalf("verify backup: %v", err)
+	}
+	restoreDir := t.TempDir()
+	extractBackupForTest(t, restoreDir, archive)
+
+	d2 := &daemon{
+		state: restoreDir, name: "backup-bf-restored", store: store.New(restoreDir),
+		runner: &processRunner{}, running: map[string]*runningJob{},
+	}
+	if jobs := bfJobsForPipeline(d2, "proc"); len(jobs) != 1 {
+		t.Fatalf("restored job count before resume = %d, want 1: %v", len(jobs), jobs)
+	}
+	d2.resumeBackfills()
+
+	c := bfServer(t, d2)
+	final := waitBackfill(t, c, rec.ID, nil)
+	if final.State != client.BackfillStateSucceeded || final.Progress.Success != 2 || final.Progress.Total != 2 {
+		t.Fatalf("resumed backfill = %+v, want succeeded with 2 successes", final)
+	}
+	if final.Items[0].JobID != "bf-job-done" || final.Items[0].OutputCommit != "done-output" {
+		t.Fatalf("resume rewrote completed item: %+v", final.Items[0])
+	}
+	if final.Items[1].State != client.BackfillItemSuccess || final.Items[1].JobID == "" || final.Items[1].JobID == "bf-job-done" {
+		t.Fatalf("resumed pending item = %+v", final.Items[1])
+	}
+	if jobs := bfJobsForPipeline(d2, "proc"); len(jobs) != 2 {
+		t.Fatalf("jobs after restored resume = %d, want 2 (no duplicate): %v", len(jobs), jobs)
+	}
+	d2.resumeBackfills()
+	if jobs := bfJobsForPipeline(d2, "proc"); len(jobs) != 2 {
+		t.Fatalf("re-resume after restore created duplicate work: %v", jobs)
 	}
 }
 

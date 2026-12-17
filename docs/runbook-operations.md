@@ -52,6 +52,23 @@ Procedures:
 - **Interrupted transactions:** inspect `sandman transaction list` and
   `sandman transaction inspect <id>`. Preserve the transaction journal for
   recovery; do not delete it to "clear" a health warning.
+- **Declarative project apply lost response / ambiguous outcome:** do not
+  delete repositories or the transaction to "roll back" an EOF, timeout, or
+  other ambiguous apply failure; the server may already have committed the
+  transaction and its required input/output repositories. Retry the same
+  `sandman apply <file> --idempotency-key <key>` (the CLI names the key in an
+  ambiguous error; an omitted key is generated and reported in JSON as
+  `idempotencyKey`). The retry discovers the durable deployment outcome via
+  `GET /api/v1/deployments/{key}` (or `GET
+  /api/v1/transactions/{id}/outcome`), reports success with the original
+  transaction identity when finished, and returns the recorded refusal for a
+  rejected/aborted deployment without re-applying. Only a definite 4xx
+  rejection triggers server rollback of repositories created by that
+  transaction; ambiguous outcomes never cause compensating repository
+  deletion. Completed open transactions disappear from `sandman transaction
+  list`, while their outcomes remain queryable; see
+  [project-definition.md](project-definition.md) and
+  [json-contracts.md](json-contracts.md).
 - **Orphaned/stale commits:** inspect with `sandman commit inspect <id>` and
   `sandman explain commit <id>`. Use the supported finish/recovery workflow
   below rather than direct head edits.
@@ -77,16 +94,17 @@ Backups are tar.gz streams ending in a versioned `sandman-backup` v1 manifest
 that records captured state roots, excluded roots, and the path, size, and
 SHA-256 of every included regular file. The archive includes `repos`, `tags`,
 `jobs`, `pipelines`, `dedup`, `logs`, `spout`, `triggers`, `transactions`,
-`deliveries`, `journal`, `audit`, `recovery`, `health`, and `artifacts` (the
-store's repositories/tags are captured under the store write lock; `.tmp`
-scratch is omitted; delivery `.index`/`.compacted` state is included
-recursively).
+`deliveries`, `journal`, `audit`, `recovery`, `health`, `artifacts`, and
+`backfills` (the store's repositories/tags are captured under the store write
+lock; `.tmp` scratch is omitted; delivery `.index`/`.compacted` state is
+included recursively).
 
 `backup verify` reads the archive only. It validates the versioned manifest
 against every included regular file's path, size, and SHA-256, and fails
 nonzero with a diagnostic for a missing or duplicate manifest, unsupported
-format/version, missing, corrupt, unexpected, or duplicate entries, and
-truncated tar or gzip streams. A successful verify prints the archive path,
+format/version, an incomplete manifest state inventory, missing, corrupt,
+unexpected, or duplicate entries, and truncated tar or gzip streams. A
+successful verify prints the archive path,
 manifest format/version, entry count, total bytes, and creation time.
 Verification never overlays live state.
 

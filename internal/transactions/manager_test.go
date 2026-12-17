@@ -183,6 +183,16 @@ func (h *fakeHost) RepoExists(name string) bool {
 	return err == nil
 }
 
+func (h *fakeHost) CreateRepo(name string) error {
+	if name == "" {
+		return fmt.Errorf("invalid repo name %q", name)
+	}
+	if h.RepoExists(name) {
+		return fmt.Errorf("repo %q already exists", name)
+	}
+	return os.MkdirAll(h.repoDir(name), 0o755)
+}
+
 func (h *fakeHost) DeleteRepoIfEmpty(name string) error {
 	if name == "" || name == "spec" {
 		return nil
@@ -1197,6 +1207,202 @@ func TestSideReposAndCronTickers(t *testing.T) {
 	h.mu.Unlock()
 	if tickers := m.NewCronTickers(spec); !reflect.DeepEqual(tickers, []string{"p-tick"}) {
 		t.Fatalf("new tickers = %v", tickers)
+	}
+}
+
+func TestDeploymentOutcomePersistsAndIdempotent(t *testing.T) {
+	h := newFakeHost(t)
+	m := New(h)
+	req := DeploymentRequest{
+		IdempotencyKey: "deploy-key-1",
+		RequestHash:    "request-hash-1",
+		Project:        "ml-demo",
+		Repos:          []string{"raw"},
+	}
+	out, created, err := m.StartWithRequest(req)
+	if err != nil {
+		t.Fatalf("StartWithRequest: %v", err)
+	}
+	if !created || out.Status != OutcomeStatusOpen || out.ID == "" {
+		t.Fatalf("start outcome = %+v created=%t", out, created)
+	}
+	id := out.ID
+	spec := specFor("train")
+	spec.Input = &client.Input{Name: "raw", Repo: "raw", Glob: "/*"}
+	if err := m.Stage(id, spec); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	fin, err := m.FinishOutcome(id)
+	if err != nil {
+		t.Fatalf("FinishOutcome: %v", err)
+	}
+	if fin.Status != OutcomeStatusFinished || fin.ID != id || fin.IdempotencyKey != req.IdempotencyKey {
+		t.Fatalf("finished outcome = %+v", fin)
+	}
+	if !reflect.DeepEqual(fin.CreatedRepos, []string{"raw"}) {
+		t.Fatalf("created repos = %v, want [raw]", fin.CreatedRepos)
+	}
+	if len(fin.Ops) != 1 || fin.Ops[0].Kind != KindCreate || fin.Ops[0].Pipeline != "train" || fin.Ops[0].Version != 1 {
+		t.Fatalf("outcome ops = %+v", fin.Ops)
+	}
+	if !h.RepoExists("raw") || !h.RepoExists("train") {
+		t.Fatalf("repos after finish = raw:%t train:%t", h.RepoExists("raw"), h.RepoExists("train"))
+	}
+	if err := m.Exists(id); err == nil {
+		t.Fatal("finished transaction directory still exists")
+	}
+	// The outcome remains readable after the transaction leaves the open list,
+	// both by transaction id and by idempotency key.
+	loaded, err := m.LoadOutcome(id)
+	if err != nil || loaded == nil || loaded.Status != OutcomeStatusFinished {
+		t.Fatalf("LoadOutcome = %+v (err %v)", loaded, err)
+	}
+	byKey, err := m.FindOutcomeByKey(req.IdempotencyKey)
+	if err != nil || byKey == nil || byKey.ID != id {
+		t.Fatalf("FindOutcomeByKey = %+v (err %v)", byKey, err)
+	}
+	// Duplicate start and finish return the same identity/outcome.
+	dup, created, err := m.StartWithRequest(req)
+	if err != nil {
+		t.Fatalf("duplicate StartWithRequest: %v", err)
+	}
+	if created || !dup.Idempotent || dup.ID != id || dup.Status != OutcomeStatusFinished {
+		t.Fatalf("duplicate start outcome = %+v created=%t", dup, created)
+	}
+	again, err := m.FinishOutcome(id)
+	if err != nil {
+		t.Fatalf("duplicate FinishOutcome: %v", err)
+	}
+	if !again.Idempotent || again.ID != id || again.Status != OutcomeStatusFinished {
+		t.Fatalf("duplicate finish outcome = %+v", again)
+	}
+	if len(h.applied) != 1 {
+		t.Fatalf("duplicate finish reapplied: %v", h.applied)
+	}
+	// Reusing the key for a different request is refused.
+	other := req
+	other.RequestHash = "different-hash"
+	if _, _, err := m.StartWithRequest(other); err == nil {
+		t.Fatal("idempotency key reused for a different request must be refused")
+	}
+	// Non-keyed transactions also keep a durable finished outcome.
+	plain := startTx(t, m)
+	if err := m.Stage(plain, specFor("plain")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Finish(plain); err != nil {
+		t.Fatalf("finish plain: %v", err)
+	}
+	plainOut, err := m.LoadOutcome(plain)
+	if err != nil || plainOut == nil || plainOut.Status != OutcomeStatusFinished {
+		t.Fatalf("plain outcome = %+v (err %v)", plainOut, err)
+	}
+}
+
+func TestDeploymentRepoRollbackRejectAndCrashRecovery(t *testing.T) {
+	h := newFakeHost(t)
+	m := New(h)
+	req := DeploymentRequest{
+		IdempotencyKey: "deploy-reject",
+		RequestHash:    "hash-reject",
+		Project:        "ml-demo",
+		Repos:          []string{"raw"},
+	}
+	out, _, err := m.StartWithRequest(req)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	h.mu.Lock()
+	h.failOn = "broken"
+	h.mu.Unlock()
+	if err := m.Stage(out.ID, specFor("broken")); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if _, err := m.FinishOutcome(out.ID); err == nil {
+		t.Fatal("finish succeeded despite injected apply failure")
+	}
+	if h.RepoExists("raw") || h.RepoExists("broken") {
+		t.Fatalf("rejected deployment left repos: raw=%t broken=%t", h.RepoExists("raw"), h.RepoExists("broken"))
+	}
+	rejected, err := m.LoadOutcome(out.ID)
+	if err != nil || rejected == nil || rejected.Status != OutcomeStatusRejected || rejected.Error == "" {
+		t.Fatalf("rejected outcome = %+v (err %v)", rejected, err)
+	}
+	if len(rejected.CreatedRepos) != 0 {
+		t.Fatalf("rejected outcome claims created repos: %v", rejected.CreatedRepos)
+	}
+	dup, created, err := m.StartWithRequest(req)
+	if err != nil {
+		t.Fatalf("duplicate start after reject: %v", err)
+	}
+	if created || !dup.Idempotent || dup.Status != OutcomeStatusRejected || dup.ID != out.ID {
+		t.Fatalf("duplicate rejected outcome = %+v created=%t", dup, created)
+	}
+
+	// Crash after the first applied operation: server-owned input repo and
+	// pipeline residue roll back on recovery, then a retried finish applies
+	// exactly once.
+	h.mu.Lock()
+	h.failOn = ""
+	h.mu.Unlock()
+	req2 := DeploymentRequest{
+		IdempotencyKey: "deploy-crash",
+		RequestHash:    "hash-crash",
+		Project:        "ml-demo",
+		Repos:          []string{"crash-in"},
+	}
+	out2, _, err := m.StartWithRequest(req2)
+	if err != nil {
+		t.Fatalf("start crash deployment: %v", err)
+	}
+	if err := m.Stage(out2.ID, specFor("crashy")); err != nil {
+		t.Fatalf("stage crashy: %v", err)
+	}
+	h.fault = func(step string) error {
+		if step == FaultAfterApply {
+			return errors.New("injected crash")
+		}
+		return nil
+	}
+	if _, err := m.FinishOutcome(out2.ID); err == nil {
+		t.Fatal("finish crossed injected crash")
+	}
+	if !h.RepoExists("crash-in") {
+		t.Fatal("crash-in repo missing before recovery")
+	}
+	h.fault = nil
+	m2 := New(h)
+	m2.Reconcile()
+	if h.RepoExists("crash-in") || h.RepoExists("crashy") {
+		t.Fatalf("recovery left repos: crash-in=%t crashy=%t", h.RepoExists("crash-in"), h.RepoExists("crashy"))
+	}
+	if _, err := h.LoadPipeline("crashy"); err == nil {
+		t.Fatal("recovery left pipeline residue")
+	}
+	if err := m2.Exists(out2.ID); err != nil {
+		t.Fatalf("recovery removed staged transaction: %v", err)
+	}
+	crashOut, err := m2.LoadOutcome(out2.ID)
+	if err != nil || crashOut == nil || crashOut.Status != OutcomeStatusOpen {
+		t.Fatalf("outcome after crash = %+v (err %v), want open", crashOut, err)
+	}
+	fin, err := m2.FinishOutcome(out2.ID)
+	if err != nil {
+		t.Fatalf("retried finish: %v", err)
+	}
+	if fin.Status != OutcomeStatusFinished || fin.ID != out2.ID {
+		t.Fatalf("retried outcome = %+v", fin)
+	}
+	if !h.RepoExists("crash-in") || !h.RepoExists("crashy") {
+		t.Fatalf("retried finish repos: crash-in=%t crashy=%t", h.RepoExists("crash-in"), h.RepoExists("crashy"))
+	}
+	st, err := h.LoadPipeline("crashy")
+	if err != nil || st.Version != 1 {
+		t.Fatalf("pipeline after retry = %+v (err %v), want version 1", st, err)
+	}
+	commits, err := os.ReadDir(filepath.Join(h.dir, "spec-commits"))
+	if err != nil || len(commits) != 1 {
+		t.Fatalf("spec commits after retry = %d (err %v), want exactly 1", len(commits), err)
 	}
 }
 
