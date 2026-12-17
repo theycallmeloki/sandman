@@ -147,6 +147,10 @@ type commitPublication struct {
 	// producer's deferred publish error) is passed through; a terminal job
 	// uses it to settle statistics/egress before downstream observes it.
 	AfterPublish func(cm client.Commit, err error)
+	// Policy, when set, is the producing execution's effective side-effect
+	// policy. An invalid policy refuses publication; a historical policy can
+	// only publish to its isolated branch and never notify downstream.
+	Policy *client.SideEffectPolicy
 }
 
 // publicationKey is the delivery identity. Branch is part of it: retargeting
@@ -235,6 +239,16 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 	if d.store == nil {
 		return client.Commit{}, errors.New("no store")
 	}
+	notify := p.Notify
+	if p.Policy != nil {
+		if err := p.Policy.Validate(); err != nil {
+			return client.Commit{}, fmt.Errorf("publication refused: %w", err)
+		}
+		if p.Policy.Historical {
+			// Historical output is never a processing wave.
+			notify = false
+		}
+	}
 	rt := d.runtime()
 	// The per-commit lock serializes publications of an already-open commit
 	// (a repeated finish, a panic settle while the job's own finish is
@@ -263,6 +277,11 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 		unlockRepo = m.Unlock
 	}
 	branch := effectivePublicationBranch(p)
+	if p.Policy != nil && p.Policy.Historical && p.Policy.OutputBranchIsolated && branch != p.Policy.OutputBranch {
+		return client.Commit{}, &client.SideEffectPolicyMismatchError{
+			Field: "outputBranch", Got: branch, Want: p.Policy.OutputBranch,
+		}
+	}
 	unlockBranch := rt.publicationBranchLocks.lock(publicationBranchLockKey(p.Repo, branch))
 	locked := true
 	release := func() {
@@ -285,7 +304,7 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 	// The operation journal is durable before the commit is filled or
 	// finalized. It is a hint only: recovery verifies the commit before
 	// acting on it.
-	if err := d.beginPublicationOperation(cm, p.Repo, p.Branch, p.Notify); err != nil {
+	if err := d.beginPublicationOperation(cm, p.Repo, p.Branch, notify); err != nil {
 		return client.Commit{}, fmt.Errorf("journal publication operation: %w", err)
 	}
 	if f := d.runtime().publicationFault; f != nil {
@@ -319,7 +338,7 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 		CommitID:  cm.ID,
 		Repo:      p.Repo,
 		Branch:    p.Branch,
-		Notify:    p.Notify,
+		Notify:    notify,
 		State:     deliveryPending,
 		CreatedAt: now(),
 	}
@@ -376,7 +395,7 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 	if p.AfterPublish != nil {
 		p.AfterPublish(fin, nil)
 	}
-	if p.Notify {
+	if notify {
 		d.notifyCommit(fin)
 	} else {
 		d.resolveSuppressedDelivery(rec)

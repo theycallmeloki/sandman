@@ -584,10 +584,18 @@ type jobExec struct {
 }
 
 // dedupTableNamespace returns the isolated historical cache namespace for
-// this job, or "" for the live dedup table.
+// this job, or "" for the live dedup table. Invalid policies and historical
+// executions always route to an isolated namespace, never live dedup.
 func (jx *jobExec) dedupTableNamespace() string {
-	if jx.sideEffects != nil && jx.sideEffects.DedupMode == client.DedupModeIsolated {
-		return jx.dedupNamespace
+	if jx.sideEffects == nil {
+		return ""
+	}
+	p := *jx.sideEffects
+	if p.Historical || p.DedupMode == client.DedupModeIsolated || p.Validate() != nil {
+		if jx.dedupNamespace != "" {
+			return jx.dedupNamespace
+		}
+		return sanitizeCacheNamespace("job-" + jx.id)
 	}
 	return ""
 }
@@ -600,6 +608,29 @@ func (jx *jobExec) saveDedupBestEffort(stage string) {
 		return
 	}
 	jx.d.saveDedupBestEffort(jx.pl.Pipeline.Name, jx.dedup, stage)
+}
+
+// mayMutatePipelineState reports whether this execution may perform live
+// pipeline state/health transitions. An explicit policy is fail-closed;
+// nil preserves the legacy live default.
+func (jx *jobExec) mayMutatePipelineState() bool {
+	if jx == nil {
+		return false
+	}
+	if jx.sideEffects == nil {
+		return true
+	}
+	return jx.sideEffects.AllowsPipelineStateMutations()
+}
+
+// markPipelineCrashedForExec applies the central pipeline-health gate before
+// recording a crash: historical/invalid-policy executions never mutate live
+// pipeline state.
+func (d *daemon) markPipelineCrashedForExec(jx *jobExec, reason string) {
+	if !jx.mayMutatePipelineState() {
+		return
+	}
+	d.markPipelineCrashed(jx.pl.Pipeline.Name, reason)
 }
 
 // requestRestart asks that a datum's current processing be aborted and
@@ -907,8 +938,8 @@ func (d *daemon) execDatum(jx *jobExec, dt datum, worker, index int) (requeue bo
 	// environment problem, not a user-code failure: the pipeline enters
 	// the crashed state. Historical executions never mutate the live
 	// pipeline's health/state.
-	if isProvisioningError(lastReason) && (jx.sideEffects == nil || jx.sideEffects.PipelineStateMutationsEnabled) {
-		d.markPipelineCrashed(jx.pl.Pipeline.Name, "datum "+dt.ID+": "+strings.TrimSpace(lastReason))
+	if isProvisioningError(lastReason) {
+		d.markPipelineCrashedForExec(jx, "datum "+dt.ID+": "+strings.TrimSpace(lastReason))
 	}
 	return false
 }
@@ -1260,8 +1291,8 @@ func (d *daemon) runRemoteAttempt(jx *jobExec, dt datum, index, attempt int, sta
 	if err != nil {
 		// the host is unreachable or the attempt could not be produced:
 		// an environment problem, not a user-code failure — the pipeline
-		// surfaces the crash
-		d.markPipelineCrashed(jx.pl.Pipeline.Name, "execution host "+jx.host.Name+": "+err.Error())
+		// surfaces the crash. Historical executions isolate live health.
+		d.markPipelineCrashedForExec(jx, "execution host "+jx.host.Name+": "+err.Error())
 		return stateFailed, "execution host: " + err.Error(), nil
 	}
 	code, errCode, tail, timedOut, outputs := res.PrimaryCode, res.ErrCode, res.Tail, res.TimedOut, res.Outputs

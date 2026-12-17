@@ -289,11 +289,15 @@ func validateFrozenBackfillItem(rec *client.BackfillRecord, it client.BackfillIt
 	if snap.SideEffects.Version == 0 {
 		return snap, nil, fmt.Errorf("frozen execution plan is missing side-effect policy")
 	}
+	dest := firstNonEmpty(strings.TrimSpace(it.DestinationBranch), strings.TrimSpace(rec.DestinationBranch), backfill.DefaultDestinationBranch)
 	if snap.OutputBranch == "" {
 		snap.OutputBranch = snap.Pipeline.OutputBranch
 	}
 	if snap.OutputBranch == "" {
 		snap.OutputBranch = defaultBranch
+	}
+	if err := validateHistoricalPolicyForOutput(snap.SideEffects, dest, snap.OutputBranch); err != nil {
+		return snap, nil, fmt.Errorf("frozen execution plan side-effect policy: %w", err)
 	}
 	if len(it.InputBindings) == 0 {
 		return snap, nil, fmt.Errorf("frozen execution plan is missing input bindings")
@@ -403,6 +407,17 @@ func validateBackfillPlanFrozen(plan *backfill.Plan) error {
 		}
 		if snap.SideEffects.Version == 0 {
 			return fmt.Errorf("backfill plan: pipeline %q frozen snapshot missing side-effect policy", pj.Pipeline)
+		}
+		dest := firstNonEmpty(strings.TrimSpace(plan.DestinationBranch), backfill.DefaultDestinationBranch)
+		normal := snap.OutputBranch
+		if normal == "" {
+			normal = snap.Pipeline.OutputBranch
+		}
+		if normal == "" {
+			normal = defaultBranch
+		}
+		if err := validateHistoricalPolicyForOutput(snap.SideEffects, dest, normal); err != nil {
+			return fmt.Errorf("backfill plan: pipeline %q revision %s@%s: %w", pj.Pipeline, pj.Revision, pj.Branch, err)
 		}
 		if len(pj.InputBindings) == 0 {
 			return fmt.Errorf("backfill plan: pipeline %q revision %s@%s has no frozen input bindings", pj.Pipeline, pj.Revision, pj.Branch)

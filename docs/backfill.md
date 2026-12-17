@@ -9,10 +9,11 @@ branch.
 control-plane record and executes its planned jobs with bounded
 concurrency, progress reporting, graceful cancellation, a failure policy,
 destination-branch publication, and immutable provenance. It is not an
-in-memory loop: the request, every item, and its durable job id are
-persisted under `<state>/backfills/<id>.json` and execution reconciles
-against durable job records, so restart resumes safely without duplicating
-work. See [Execution contract](#execution-contract) below.
+in-memory loop: the compact manifest, immutable plan chunks, mutable progress
+chunks, and every item's durable job id are persisted under
+`<state>/backfills/` and execution reconciles against durable job records, so
+restart resumes safely without duplicating work. See
+[Execution contract](#execution-contract) below.
 
 ## Usage
 
@@ -280,6 +281,51 @@ preserved. Downstream policies remain planning-impact previews:
 execution runs the direct planned jobs, and manual backfill output does
 not trigger downstream pipelines.
 
+### Chunked storage layout and bounded operations
+
+The public `BackfillRecord` JSON shape is unchanged (`schemaVersion: 2`), but
+the durable representation is split so a coordinator operation does not load
+or rewrite every item:
+
+```text
+<state>/backfills/
+  <id>.json                         compact mutable manifest/header
+  <id>/gen-NNNNNN/plan/meta.json    immutable plan metadata + frozen snapshots
+  <id>/gen-NNNNNN/plan/chunk-000000.json ... immutable plan chunks (256 items each)
+  <id>/gen-NNNNNN/progress/000000.json ... mutable progress chunks (same 256-item shard)
+```
+
+- `<id>.json` carries record identity, state, the pending cursor, progress
+  counters, the in-flight item list, and bulk pending-skip evidence. It stays
+  a few kilobytes regardless of item count. Writers replace it atomically
+  through a temporary file and rename.
+- Plan metadata stores each frozen pipeline snapshot once instead of copying
+  it into every item. Immutable plan chunks contain the item's pipeline,
+  revision, branch, destination branch, frozen bindings/version/spec/digest,
+  and initial provenance; they are written once per generation and never
+  rewritten by progress updates.
+- Progress chunks hold terminal/override evidence for items in one plan chunk.
+  A single-item transition rewrites at most one bounded progress chunk plus
+  the compact manifest. Terminal progress entries are written before the
+  manifest commit; reconciliation/recovery repeats idempotently if a crash
+  lands between them. Bulk cancellation and failure-policy `stop` skip every
+  pending item with one manifest change rather than materializing one entry
+  per item.
+- The manifest records active (`dispatching`/`running`) items directly, so
+  reconcile, cancellation, dispatch concurrency checks, failure detection, and
+  next-pending lookup are O(active) or O(1), never a full N-item scan.
+- A full `BackfillRecord` is materialized only for the public inspect/list/API
+  response by reading the manifest, plan chunks, and progress chunks. That
+  API response is inherently O(N) because it returns every item; internal
+  coordinator updates are bounded.
+- Full-record rewrites (acceptance and legacy migration) build a fresh
+  generation directory and atomically rename the manifest as the single commit
+  point. A crash before the rename leaves the previous generation (or legacy
+  file) authoritative; unreferenced staging/generation directories are ignored
+  by readers and cleaned on the next save/startup.
+- A legacy item's reconstructed frozen execution plan is stored in a small
+  immutable plan patch file rather than rewriting its plan chunk or record.
+
 ### Destination branch and isolation
 
 Each backfill job publishes to `destinationBranch` in its pipeline's own
@@ -297,7 +343,9 @@ repository.
 
 ### Progress, cancellation, and failure policy
 
-`BackfillProgress` is recomputed from item states on every durable write:
+`BackfillProgress` is maintained incrementally in the compact manifest and
+projected from those counters/active entries on reads (and recomputed from
+items when a full record is materialized):
 
 | Field | Meaning |
 | --- | --- |
@@ -389,7 +437,11 @@ pending items continue within the original concurrency bound. Calling resume
 on a terminal record creates no work. Every persisted nonterminal record
 state (`pending`, `running`, `cancelling`) and item state (`pending`,
 `dispatching`, `running`) has a progress transition to a terminal outcome
-under restart or cancellation, and reconciliation is idempotent.
+under restart or cancellation, and reconciliation is idempotent. Resume reads
+the compact manifest only (legacy files are migrated once), and dispatch
+commits the durable job record and its `running` manifest transition under
+the backfill state lock so cancellation cannot skip a dispatching item while
+a job is being created.
 
 #### Schema migration and explicit limitations
 
@@ -398,13 +450,39 @@ load safely and migrate to schema version 2 in memory with a warning.
 Terminal items are preserved. A pending/restart-interrupted legacy item is
 reconstructed at dispatch under the `original` policy from the current
 pipeline snapshot plus durable historical job bindings, and the reconstructed
-frozen plan is persisted before its job is created. When complete historical
-input pairing cannot be reconstructed (for example a multi-input legacy
-record with no historical job or a side that was historically empty), the
-item fails explicitly with a reason naming the legacy-record limitation and
-the unresolved sides; it is never silently dispatched with empty input
-sides. Re-accept the backfill with `inputPolicy: explicit` and complete
-`inputBindings` to execute it.
+frozen plan is persisted in a plan patch before its job is created. When
+complete historical input pairing cannot be reconstructed (for example a
+multi-input legacy record with no historical job or a side that was
+historically empty), the item fails explicitly with a reason naming the
+legacy-record limitation and the unresolved sides; it is never silently
+dispatched with empty input sides. Re-accept the backfill with
+`inputPolicy: explicit` and complete `inputBindings` to execute it.
+
+Storage migration from the legacy single-record file (`backfills/<id>.json`
+containing every item) to the chunked layout is atomic and idempotent:
+
+- Read paths still accept a legacy single-record file and return the same
+  record, without mutating it. Daemon startup reconciliation (`resumeBackfills`)
+  and every mutating backfill operation migrate a legacy file first.
+- Migration decodes the legacy record, applies the schema-version-2 upgrade,
+  writes a complete fresh generation (plan meta/chunks/progress chunks), then
+  atomically renames the compact manifest over `backfills/<id>.json`. The
+  legacy file remains authoritative until that rename. A crash before the
+  rename leaves the legacy file untouched (plus ignorable staging/generation
+  leftovers); retrying the migration cleanly replaces the partial generation.
+  A second migration on an already-chunked record is a no-op that rewrites
+  nothing.
+- Explicit legacy limits: legacy single-record files are decoded in full, so
+  they are refused when larger than 1 GiB (`LegacyMaxRecordBytes`) or when
+  they contain more than 1,000,000 items (`LegacyMaxItems`), with an error
+  naming the limit. Migration also needs transient disk space for a second
+  copy of the record (new chunks plus the legacy file) until the manifest
+  rename commits. Corrupt legacy JSON fails without replacing or partially
+  migrating the original file; records with a newer schema version are
+  rejected by the migration framework as before.
+- Records are stored under the `backfills/` state root; backup/restore captures
+  the manifest and generation files together and restores chunked state with
+  progress intact.
 
 ### Execution limits
 
@@ -429,6 +507,13 @@ sides. Re-accept the backfill with `inputPolicy: explicit` and complete
   snapshot and later input branch changes are not applied to its frozen
   bindings. Pipeline updates after acceptance likewise do not change the
   frozen pipeline version/spec/image/resources/transform of accepted items.
+- Storage scaling: coordinator metadata operations (manifest load, progress
+  checks, reconcile of active items, single-item update) are bounded by the
+  compact manifest and 256-item chunk size, not total item count. Full lifecycle
+  cost is linear in item count; the public inspect/list API still materializes
+  all items as its response shape requires. Legacy single-record reads remain
+  full-record O(N) until migrated. See the backfill scaling section in
+  [benchmarks.md](benchmarks.md) for measured budgets.
 
 ## Dry-run guarantee and limits
 

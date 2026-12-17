@@ -79,18 +79,27 @@ func (s *Settlement) statsEnabled() bool {
 	if !s.EnableStats {
 		return false
 	}
-	return s.Policy == nil || s.Policy.StatsEnabled
+	if s.Policy == nil {
+		return true
+	}
+	return s.Policy.AllowsStats()
 }
 
 func (s *Settlement) egressEnabled() bool {
 	if !s.HasEgress {
 		return false
 	}
-	return s.Policy == nil || s.Policy.EgressEnabled
+	if s.Policy == nil {
+		return true
+	}
+	return s.Policy.AllowsEgress()
 }
 
 func (s *Settlement) downstreamEnabled() bool {
-	return s.Policy == nil || s.Policy.DownstreamEnabled
+	if s.Policy == nil {
+		return true
+	}
+	return s.Policy.AllowsDownstream()
 }
 
 // NewSettlement constructs a settlement over a job record, its recorder,
@@ -172,6 +181,10 @@ func (s *Settlement) PropagatedFailure(reason string, killed bool) {
 // success with no output commit, so an empty wave never propagates through
 // the DAG.
 func (s *Settlement) ZeroDatumSuccess() error {
+	if err := s.policyErr(); err != nil {
+		s.rejectPolicyMismatch()
+		return err
+	}
 	return s.Recorder.Succeed("terminal success")
 }
 

@@ -244,10 +244,13 @@ version-aware and includes all of:
 - transform identity (transform hash),
 - immutable image digest (`imageDigest`),
 - relevant execution configuration (`execConfigHash`: transform identity
-  plus parallelism/chunking/queue execution shape).
+  plus parallelism/chunking/queue/placement execution shape).
 
 Changing any component is a cache miss and never reuses a prior datum
-result. (Live pipeline dedup keeps its existing content-based skip
+result. An incomplete identity (for example an unresolved image digest), a
+torn/missing cache file, or a cache entry whose output blob is no longer in
+the content store is also a miss: the datum is reprocessed rather than
+serving stale or missing bytes. (Live pipeline dedup keeps its existing content-based skip
 semantics; the strict identity equivalence governs historical/replay cache
 and carried-result validity.)
 

@@ -6,9 +6,9 @@
 // persisted state vocabularies and recovery boundaries in the production
 // packages (publication, transactions, recovery, jobs, backfills, triggers,
 // and watch). Tests in this package assert that the definitions stay aligned
-// with the real constants and source boundaries; a later generated-sequence
-// runner can execute the same Transition and RecoveryRule data without
-// changing these definitions.
+// with the real constants and source boundaries; the generated-sequence
+// runner in runner.go and generator.go executes the same Transition and
+// RecoveryRule data without changing these definitions.
 package lifecycle
 
 import (
@@ -595,7 +595,7 @@ func CheckAcknowledgedPreserved(m Machine) []string {
 
 // CheckModel validates every machine, its property coverage, and every
 // property's model check. It is the shared entry point for tests and for the
-// generated-sequence runner added later.
+// generated-sequence runner.
 func CheckModel(machines []Machine, properties []Property) []string {
 	var problems []string
 	byID := map[string]Machine{}

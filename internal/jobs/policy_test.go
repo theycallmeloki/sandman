@@ -107,6 +107,50 @@ func TestSettlementHistoricalPolicyIsolatesSideEffects(t *testing.T) {
 	})
 }
 
+func TestSettlementInvalidPolicyFailsClosedForZeroDatumAndStatsNotify(t *testing.T) {
+	t.Run("zero datum success rejects invalid policy", func(t *testing.T) {
+		rec := &memRecord{id: "hist-zero", pipeline: "p", state: "running"}
+		plog := &persistLog{}
+		store := &fakeStore{}
+		pub := &fakePublisher{}
+		policy := client.HistoricalSideEffectPolicy("replay-zero")
+		policy.EgressEnabled = true
+		settle, _ := newTestSettlement(rec, plog, store, pub, SettlementHooks{})
+		settle.Policy = &policy
+		if err := settle.ZeroDatumSuccess(); err == nil {
+			t.Fatal("invalid policy zero-datum success did not error")
+		}
+		if rec.State() != StateFailure || !strings.Contains(rec.Reason(), "side-effect policy mismatch") {
+			t.Fatalf("state/reason = %q/%q, want policy failure", rec.State(), rec.Reason())
+		}
+		if !reflect.DeepEqual(plog.stages, []string{"side-effect policy mismatch"}) {
+			t.Fatalf("persist stages = %v", plog.stages)
+		}
+	})
+
+	t.Run("invalid policy never notifies stats", func(t *testing.T) {
+		rec := &memRecord{id: "hist-stats", pipeline: "p", state: StateSuccess, statsCommit: "stats-1"}
+		plog := &persistLog{}
+		store := &fakeStore{}
+		pub := &fakePublisher{}
+		notified := 0
+		policy := client.HistoricalSideEffectPolicy("replay-stats")
+		policy.StatsEnabled = true // invalid historical override
+		policy.DownstreamEnabled = true
+		settle, _ := newTestSettlement(rec, plog, store, pub, SettlementHooks{
+			InspectCommit: func(id string) (client.Commit, error) {
+				return client.Commit{ID: id}, nil
+			},
+			NotifyCommit: func(client.Commit) { notified++ },
+		})
+		settle.Policy = &policy
+		settle.NotifyStats()
+		if notified != 0 {
+			t.Fatalf("invalid policy notified stats %d time(s)", notified)
+		}
+	})
+}
+
 func TestSettlementPolicyMismatchFailsStructured(t *testing.T) {
 	t.Run("invalid historical policy", func(t *testing.T) {
 		rec := &memRecord{id: "hist-bad", pipeline: "p", state: "running"}

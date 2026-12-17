@@ -26,11 +26,13 @@ import (
 // shape fields are included so a changed execution configuration never
 // reuses a prior cache entry.
 type executionConfigIdentity struct {
-	TransformHash string            `json:"transformHash"`
-	Parallelism   int               `json:"parallelism,omitempty"`
-	Autoscaling   bool              `json:"autoscaling,omitempty"`
-	MaxQueueSize  int               `json:"maxQueueSize,omitempty"`
-	ChunkSpec     *client.ChunkSpec `json:"chunkSpec,omitempty"`
+	TransformHash          string            `json:"transformHash"`
+	Parallelism            int               `json:"parallelism,omitempty"`
+	ParallelismCoefficient float64           `json:"parallelismCoefficient,omitempty"`
+	Autoscaling            bool              `json:"autoscaling,omitempty"`
+	MaxQueueSize           int               `json:"maxQueueSize,omitempty"`
+	ChunkSpec              *client.ChunkSpec `json:"chunkSpec,omitempty"`
+	Placement              string            `json:"placement,omitempty"`
 }
 
 // executionConfigHash digests the relevant execution configuration of a
@@ -41,9 +43,11 @@ func executionConfigHash(pl pipelineRec, tr *client.Transform) string {
 		Autoscaling:   pl.Pipeline.Autoscaling,
 		MaxQueueSize:  pl.Pipeline.MaxQueueSize,
 		ChunkSpec:     pl.Pipeline.ChunkSpec,
+		Placement:     pl.Pipeline.Placement,
 	}
 	if pl.Pipeline.Parallelism != nil {
 		cfg.Parallelism = pl.Pipeline.Parallelism.Constant
+		cfg.ParallelismCoefficient = pl.Pipeline.Parallelism.Coefficient
 	}
 	b, err := json.Marshal(cfg)
 	if err != nil {
@@ -143,11 +147,18 @@ func (st *datumState) setExecutionIdentity(id client.ExecutionIdentity) {
 // may be reused for dt under identity. Unlike live dedup (content-based),
 // a reused historical result requires exact identity equivalence.
 func historicalDedupSkip(dedup map[string]datumState, reprocess bool, dt datum, identity client.ExecutionIdentity) bool {
+	if !identity.Complete() {
+		return false
+	}
 	st, ok := dedup[dt.ID]
 	if !ok || reprocess || st.Outcome != stateSuccess || st.Hash != dt.Hash {
 		return false
 	}
-	return st.executionIdentity().Equal(identity)
+	got := st.executionIdentity()
+	if !got.Complete() {
+		return false
+	}
+	return got.Equal(identity)
 }
 
 // identityMismatchReasons builds human-readable evidence for a cache

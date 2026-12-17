@@ -933,11 +933,13 @@ suite (`persistence_fault_suite_test.go`, including
 `TestPersistenceFaultBackupMetadataReadFailure`, and
 `TestPersistenceFaultPartialWriteScratchIgnored`).
 
-The M6 lifecycle state-machine models and model-level properties for
+The M6 lifecycle state-machine models, model-level properties, and the
+deterministic seeded operation-sequence/failure-injection runner for
 publications, deliveries, triggers, backfills, jobs, cancellation, recovery,
 transactions, and watch are documented in
 [`docs/lifecycle-models.md`](lifecycle-models.md) and checked by
-`go test ./internal/lifecycle`.
+`go test ./internal/lifecycle` (bounded default seeds; deeper opt-in seeds are
+described there).
 
 The nightly workflow in `.github/workflows/nightly.yml` is scheduled daily
 (03:17 UTC) and can be dispatched manually. It runs, with bounded job and

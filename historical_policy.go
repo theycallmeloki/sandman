@@ -54,6 +54,16 @@ func defaultHistoricalPolicyForJob(rec *jobRec) client.SideEffectPolicy {
 	return client.HistoricalSideEffectPolicy(branch)
 }
 
+// jobCanMutatePipelineState reports whether a job record's effective policy
+// permits live pipeline state/health mutations. An invalid policy fails
+// closed so historical and tampered records can never mutate live health.
+func jobCanMutatePipelineState(rec *jobRec) bool {
+	if rec == nil {
+		return true
+	}
+	return effectiveSideEffectPolicyForJob(rec).AllowsPipelineStateMutations()
+}
+
 // effectiveSideEffectPolicyForJob resolves the effective policy for a job
 // record, applying the historical defaults to legacy records.
 func effectiveSideEffectPolicyForJob(rec *jobRec) client.SideEffectPolicy {
@@ -112,9 +122,20 @@ func resolveJobSideEffectPolicy(rec *jobRec, pl pipelineRec) (client.SideEffectP
 				Field: "historical", Got: fmt.Sprint(policy.Historical), Want: fmt.Sprint(true),
 			}
 		}
-		if rec.ReplayOf != "" && rec.ReplayBranch != "" && policy.OutputBranch != rec.ReplayBranch {
+		// Lineage fixes the isolated branch even for legacy records that
+		// omitted ReplayBranch/BackfillDestinationBranch; a tampered policy
+		// can never redirect a historical execution to the live branch.
+		if rec.ReplayOf != "" {
+			want := firstNonEmpty(rec.ReplayBranch, replayBranchFor(rec.ReplayOf))
+			if policy.OutputBranch != want {
+				return policy, &client.SideEffectPolicyMismatchError{
+					Field: "outputBranch", Got: policy.OutputBranch, Want: want,
+				}
+			}
+		}
+		if rec.BackfillID != "" && rec.BackfillDestinationBranch != "" && policy.OutputBranch != rec.BackfillDestinationBranch {
 			return policy, &client.SideEffectPolicyMismatchError{
-				Field: "outputBranch", Got: policy.OutputBranch, Want: rec.ReplayBranch,
+				Field: "outputBranch", Got: policy.OutputBranch, Want: rec.BackfillDestinationBranch,
 			}
 		}
 		if got := outputBranch(pl); got != policy.OutputBranch {
@@ -180,10 +201,13 @@ func sanitizeCacheNamespace(s string) string {
 			b.WriteByte('-')
 		}
 	}
-	if b.Len() == 0 {
+	// Trim leading dots so a "."/".." pipeline/namespace can never escape
+	// the replay-dedup root through filepath.Join.
+	out := strings.TrimLeft(b.String(), ".")
+	if out == "" {
 		return "historical"
 	}
-	return b.String()
+	return out
 }
 
 // historicalDedupNamespace returns the isolated cache namespace for a
@@ -212,7 +236,15 @@ func dedupNamespaceForJob(rec *jobRec) string {
 	}
 	if rec.ExecutionPlan != nil {
 		if rec.ExecutionPlan.CachePolicy.Mode == execution.CachePolicyIsolatedHistorical {
-			return rec.ExecutionPlan.CachePolicy.Namespace
+			if ns := strings.TrimSpace(rec.ExecutionPlan.CachePolicy.Namespace); ns != "" {
+				return sanitizeCacheNamespace(ns)
+			}
+			return historicalDedupNamespace(rec)
+		}
+		if jobIsHistoricalRec(rec) {
+			// A historical record can never route to the live dedup table,
+			// even if its persisted cache policy is missing or inconsistent.
+			return historicalDedupNamespace(rec)
 		}
 		return ""
 	}
@@ -257,6 +289,25 @@ func (d *daemon) loadDedupNamespace(pipeline, namespace string) map[string]datum
 		return map[string]datumState{}
 	}
 	return m
+}
+
+// historicalCacheEntryAvailable verifies that every output blob a historical
+// cache entry would carry still exists in the content store. A missing blob
+// (evicted/deleted out of band) turns the entry into a cache miss so the
+// datum is reprocessed instead of merging missing or stale references.
+func (d *daemon) historicalCacheEntryAvailable(st datumState) bool {
+	if d == nil || d.store == nil {
+		return false
+	}
+	for _, f := range st.Files {
+		if strings.TrimSpace(f.Hash) == "" {
+			return false
+		}
+		if _, err := os.Stat(d.store.ObjectPath(f.Hash)); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // saveDedupNamespace persists an isolated historical cache namespace.

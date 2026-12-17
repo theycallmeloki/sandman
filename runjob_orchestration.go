@@ -378,7 +378,7 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	outCommit, err := o.outputs.StartOutputCommit(pl)
 	if err != nil {
 		fail("start output commit: " + err.Error())
-		if o.outputs.IsRepoMissing(err) && policy.PipelineStateMutationsEnabled {
+		if o.outputs.IsRepoMissing(err) && policy.AllowsPipelineStateMutations() {
 			// the output repository vanished: the pipeline fails with
 			// a recorded reason and stops scheduling (historical executions
 			// isolate live pipeline state/health).
@@ -524,7 +524,7 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// pipeline rather than silently resurrecting the repo.
 	if err := o.outputs.OutputRepoPresent(pl); err != nil {
 		settlement.FailAndPublishEmpty(outCommit, "output repository missing: "+err.Error(), "terminal failure", "")
-		if policy.PipelineStateMutationsEnabled {
+		if policy.AllowsPipelineStateMutations() {
 			o.lifecycle.MarkPipelineFailed(pl.Pipeline.Name, "output repository deleted while running")
 		}
 		return
@@ -736,7 +736,8 @@ func (p daemonJobDedupPlanner) Plan(pl pipelineRec, rec *jobRec, inputs *prepare
 		}
 		if policy.Historical {
 			forceExecute := rec.ReplayOf != "" // full replay and selected failed-only datums always execute
-			if !forceExecute && historicalDedupSkip(dedup, reprocess, dt, identity) {
+			if !forceExecute && historicalDedupSkip(dedup, reprocess, dt, identity) &&
+				p.d.historicalCacheEntryAvailable(dedup[dt.ID]) {
 				rec.DatumStates[dt.ID] = stateSkipped
 				skipped[dt.ID] = true
 				continue
@@ -832,7 +833,7 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 			rec.Worker = hostName
 			rec.WorkerKind = "worker"
 			rec.WorkerLabels = append([]string(nil), h.Labels...)
-			if !jobIsHistoricalRec(rec) {
+			if jobCanMutatePipelineState(rec) {
 				p.d.markPipelineRunning(pl.Pipeline.Name)
 			}
 			return jobPlacement{
@@ -852,7 +853,7 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 		default:
 			reason = fmt.Sprintf("no execution host bearing placement label %q", pl.Pipeline.Placement)
 		}
-		if !jobIsHistoricalRec(rec) {
+		if jobCanMutatePipelineState(rec) {
 			p.d.markPipelineCrashed(pl.Pipeline.Name, reason)
 		}
 		select {
@@ -1077,13 +1078,20 @@ func (s *daemonJobSettlement) Kill(stage string) error {
 func (s *daemonJobSettlement) ConfigureOutput(dedup map[string]datumState, datums []datum) {
 	st := s.Settlement
 	policy := effectiveSideEffectPolicyForJob(s.rec)
-	if st.Policy == nil {
+	if st.Policy != nil {
+		// The resolved, validated policy is authoritative; the record-level
+		// fallback only covers direct/legacy construction without a policy.
+		policy = *st.Policy
+	} else {
 		p := policy
 		st.Policy = &p
 	}
 	st.EnableStats = s.pl.Pipeline.EnableStats
 	st.HasEgress = s.pl.Pipeline.Egress != nil
 	st.Hooks.WriteStats = func() string {
+		if !policy.AllowsStats() {
+			return ""
+		}
 		return s.d.writeStatsCommit(s.pl, dedup, datums, s.d.provenanceFor(s.rec.InputCommits))
 	}
 	st.Hooks.Egress = func(fin client.Commit) error { return s.d.runEgress(s.pl, fin, policy) }

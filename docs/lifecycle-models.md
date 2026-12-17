@@ -31,6 +31,9 @@ guarantees; it does not replace the production state machines.
   `PropertyByID`, `HistoricalPolicyRequirements`,
   `HistoricalForbiddenEffects`. No package-level mutable state exists; every
   call returns a new value.
+- Generated-sequence runner: `World`, `Trace`, `TraceEvent`, `FaultProfile`,
+  `GenerateTrace`, `SimulateTrace`, `RunCampaign`, `ShrinkFailingTrace`, and
+  `FormatTrace` (see "Generated operation-sequence runner" below).
 
 Recovery is modeled as a relation (`From` → set of `To` states), not a single
 function, because startup reconciliation can leave an active record for a
@@ -215,114 +218,293 @@ Executable tests in `internal/lifecycle/lifecycle_test.go`:
 - `TestNoAcknowledgedOperationDisappearsProperty`
 - `TestPropertiesCoverAllMachinesAndKinds`
 
-No generated operation-sequence runner exists yet; `.2.29` can enumerate
-valid `Transition`/`RecoveryRule` edges and inject crashes at the declared
-boundaries, using `CheckModel` and the `Check*` helpers as assertions.
+## Generated operation-sequence runner (.2.29)
 
-## Gaps and ambiguities for .2.29 / .2.30
+`internal/lifecycle/runner.go` and `internal/lifecycle/generator.go` add a
+deterministic seeded runner over the same `Machine` definitions. They do not
+change model data or production state machines. The runner executes valid
+operation sequences, injects failures, checks the properties below at every
+step, and can minimize a failing trace.
+
+### World, trace, and fault model
+
+- `World` is one or more named actors (`ActorSpec{Name, Machine}`) plus a
+  `RecoveryOrder` used by restart events (empty means `Actors` order).
+  `SingleMachineWorld(m)` wraps one record. `operation`, `duplicate` and
+  `delay` events target one `Actor`; `crash` and `restart` apply to the whole
+  world.
+- `Trace` is a concrete `[]TraceEvent` plus its seed. Event kinds:
+  - **`operation`** applies one `Transition` whose `From` contains the
+    current state. Generated traces only choose applicable transitions.
+    Events that are not applicable (for example after shrinking removed an
+    earlier event) are recorded as no-ops, not violations.
+  - **`crash`** is an abrupt stop between durable steps. Model transitions are
+    atomic, so durable state is unchanged and in-flight delayed operations are
+    dropped. Crash events carry the boundary of the preceding transition for
+    reporting; they do not model half-written files.
+  - **`restart`** applies `RecoveryOutcomes(machine, state)` to each actor in
+    `RecoveryOrder`. `TraceEvent.Outcomes` stores the concrete outcome chosen
+    for each actor so replay and shrinking are deterministic and do not depend
+    on a random stream. If a stored outcome is no longer in the relation after
+    shrinking changed history, the simulator picks the first sorted outcome
+    deterministically.
+  - **`duplicate`** re-issues an earlier operation against the current state.
+    If no transition with that operation is applicable (for example a
+    terminal settlement replay), it is a recorded no-op. A duplicate that is
+    still valid (for example `fail` from `failed`) applies normally.
+  - **`delay`** schedules an operation to be attempted after `Delay` event
+    slots: at the start of event `i+Delay`, or after the trace when
+    `i+Delay <= len(events)`. If the transition is no longer applicable the
+    attempt is a stale no-op; a crash before the due slot drops it.
+- `GenerateTrace` chooses events with weights from `FaultProfile`
+  (`DefaultFaultProfile`, `RetryFaultProfile`, `NoFaultProfile`) using a local
+  SplitMix64 PRNG, so the same seed always generates the same trace.
+  `RunCampaign` runs a bounded seed list, stops at the first violation, and
+  retains the failing trace/simulation for shrinking. `ShrinkFailingTrace`
+  greedily removes events while a failure predicate still holds and returns a
+  1-minimal failing trace; `FormatTrace` renders the trace, final actor
+  states, and violations.
+- Bounds live in `GenerateConfig` / `CampaignConfig`: seed list, `MaxSteps`
+  (default `DefaultMaxSteps = 32`), optional `MaxDuration`, and
+  `ConvergeCancellation`. With `ConvergeCancellation`, the generator drains
+  any cancellation-in-flight actor to a terminal state before resuming normal
+  fault generation, avoids starting a cancellation without enough remaining
+  steps, and `SimulateTrace` asserts that the trace does not end with
+  cancellation still in flight.
+- `SimulateOptions.Check` adds scenario-specific invariants over the trace and
+  final actors. Base property checks always run.
+
+Typical use:
+
+```go
+world := lifecycle.SingleMachineWorld(machine)
+report := lifecycle.RunCampaign(world, lifecycle.CampaignConfig{
+    Seeds:                []uint64{1, 7, 19, 42},
+    MaxSteps:             32,
+    MaxDuration:          5 * time.Second,
+    Faults:               lifecycle.DefaultFaultProfile(),
+    ConvergeCancellation: true,
+})
+if report.HasViolations() {
+    shrunk, sim, _ := lifecycle.ShrinkFailingTrace(world, *report.FirstFailingTrace,
+        lifecycle.SimulateOptions{RequireCancelConvergence: true},
+        func(s lifecycle.Simulation) bool { return len(s.Violations) > 0 })
+    log.Print(lifecycle.FormatTrace(shrunk, sim))
+}
+```
+
+### Trace-level property coverage
+
+| Property ID | Runtime assertion in `SimulateTrace` |
+|---|---|
+| `lifecycle.model_consistent` | `ValidateMachine` at world preparation; applied transitions target declared states; unknown event kinds, actors, identity effects, or malformed worlds are violations. |
+| `lifecycle.no_acknowledged_operation_disappears` | Acked states (`AcknowledgedStates`, else `TerminalStates`) must have recovery outcomes exactly `{state}`; recovery and terminal operations leaving an acked terminal state are violations. Acknowledged non-terminal idle states (watch `clean`) may still begin a new operation; recovery must preserve them. |
+| `lifecycle.terminal_operations_never_reactivate` | No transition may apply from a terminal state; recovery outcomes on terminal states must equal `{state}`; duplicate/delayed operations cannot reactivate a terminal record. |
+| `lifecycle.reconciliation_is_idempotent` | On every restart, the runner computes `R(R(s))` from `RecoveryOutcomes` for every actor and requires set equality with `R(s)`. Chosen outcomes must be in the relation. Repeated restart events are generated and curated. |
+| `lifecycle.cancellation_converges` | On machines declaring the property, every visited non-terminal state must have `cancelDistance >= 0` (same first-cancel then cancel/progress rule as `CheckCancellationConvergence`). With `RequireCancelConvergence`, ending with cancellation in flight at a non-terminal state is a violation; the generator drains to terminal. |
+| `lifecycle.immutable_execution_identity` | `IdentityCreate` is allowed only from initial states; identity fields are seeded deterministically per actor/field and must not change; preserve transitions and recovery leave the identity snapshot unchanged; historical execution requires a frozen identity spec. |
+| `lifecycle.historical_execution_cannot_mutate_live_state` | Every applied transition of a historical machine is checked against `HistoricalForbiddenEffects` (`live-output-branch`, `live-dedup`, `live-stats`, `egress`, `downstream`, `live-pipeline-state`). Existing alignment tests still check `client.HistoricalSideEffectPolicy`. |
+
+Scenario-level auxiliary assertions in `internal/lifecycle/scenarios_test.go`
+check trace fixtures the state tuples do not encode:
+
+| Auxiliary property | Assertion |
+|---|---|
+| `scenario.backfill_job_identity` | The backfill item durable job id is assigned once and every dispatching/running/terminal-work item state has a persisted job id; reassignment is a violation. |
+| `scenario.trigger_accounting` | Active ledger debit marker and deterministic published commit are derived from states/operations; double debit, double publish, and marker/state mismatch are violations. |
+| `scenario.watch_commit_intent` | Pending commit id is kept across recovery, `finish_unknown`, `record_failed`, and duplicate retention; cleared on adopt/abort/publish; never replaced while pending; a new publish from clean gets a new id. |
+| `scenario.job_skipped_writer` | Job records never enter `skipped`, because production has no writer; generated/curated traces cannot invent it. |
+| `scenario` historical pair isolation | Original and replay historical actors keep distinct frozen identity maps; original terminal state is unaffected by replay. |
+
+### Representative scenarios and tests
+
+Generated campaigns (seeded valid operations plus weighted crash, restart,
+duplicate, and delay faults) run over every single machine and these composed
+worlds, all with their scenario checks:
+
+| Scenario | World actors (recovery order) | Focus |
+|---|---|---|
+| `backfill_crash_cancel_restart` | `job`, `record`, `item` | `markStaleJobsFailed` before backfill resume; dispatch job-id persistence, cancel tracking, crash/restart reconcile, cancel convergence. Curated trace follows the audit example: create record → dispatch item/persist job id → crash → cancel/restart → reconcile → restart → inspect, plus a live job-cancel trace. |
+| `publication_delivery_retry` | `delivery`, `subscriber` | delivery begin/complete retry, subscriber fail/deliver, crash/restart fixed points, duplicate terminal settlement, suppress/promote path. |
+| `transaction_outcome_finish` | `outcome`, `journal` | finish journal crash points annotated `FaultAfterJournal`, `FaultAfterApply`, `FaultAfterMark`, `FaultAfterArtifacts`; rollback to staged; finish outcome authoritative; abort branch. Separate non-keyed rollback trace leaves outcome open. |
+| `trigger_accounting` | `trigger` | debit/publish/complete, crash between writes, restore/retry, recognized published commit, double-debit/double-publish detection. |
+| `job_cancel_recovery` | `job` | queued/running cancel to killed, startup/restart failure, terminal duplicate refusal, no invented skipped job. |
+| `watch_journal` | `watch` | pending intent across crash/restart and ambiguous finish, adopt/clear on recovery, abort/conflict, commit id stability. |
+| `historical_isolation` | `original`, `replay` | replay runs while original terminal record is unchanged; isolated effects only; distinct frozen identity; successful and failed replay. |
+
+Executable runner tests in `internal/lifecycle/runner_test.go` and
+`scenarios_test.go`:
+
+- `TestGeneratedCampaignsPreserveProperties` (all 13 machines)
+- `TestGeneratedFaultModesAreExercised`
+- `TestGenerateTraceIsDeterministicAndValid`
+- `TestGenerateTraceHonorsBounds`
+- `TestGeneratedCancellationReachesTerminal`
+- `TestDuplicateAndDelayFaultSemantics`
+- `TestShrinkFailingTraceReproducesKnownBugs` (injected terminal
+  reactivation, ack loss, non-idempotent recovery, identity rebinding,
+  cancellation wedge, historical live effect; asserts 1-minimal shrink and
+  shrink idempotence)
+- `TestRunnerReproducesMutantBugFromGeneration` (generated campaign finds an
+  injected terminal reactivation bug and shrinks the failing trace)
+- `TestShrinkNonFailingTraceIsUnchanged`
+- `TestFormatTraceIncludesViolations`
+- `TestRepresentativeScenariosGenerated`
+- `TestScenarioRestartHonorsRecoveryOrder`
+- `TestScenarioBackfillCrashCancelRestart`
+- `TestScenarioPublicationDeliveryRetry`
+- `TestScenarioTransactionOutcomeFinish`
+- `TestScenarioTransactionNonKeyedRollbackLeavesOutcomeOpen`
+- `TestScenarioTriggerAccounting`
+- `TestScenarioTriggerAccountingDetectsDoubleDebit`
+- `TestScenarioJobCancelRecovery`
+- `TestScenarioWatchJournal`
+- `TestScenarioWatchDetectsCommitIDReplacement`
+- `TestScenarioHistoricalIsolation`
+
+### Seeds, runtime bounds, and CI integration
+
+Default tests use seeds `1, 7, 19, 42, 73, 101, 2026, 24301` (the last is
+`0x5eed`), `MaxSteps = 32`, and a 20-second wall-clock safety ceiling per
+campaign. The default suite is fast (well under a second locally) and fully
+deterministic; the wall-clock ceiling only bounds pathological runs.
+
+Opt-in deeper runs are environment-driven:
+
+| Variable | Meaning |
+|---|---|
+| `SANDMAN_LIFECYCLE_SEEDS` | Comma-separated uint64 seeds; replaces the default list. |
+| `SANDMAN_LIFECYCLE_ITERATIONS` | Run seeds `1..N` when `SANDMAN_LIFECYCLE_SEEDS` is unset. |
+| `SANDMAN_LIFECYCLE_MAX_STEPS` | Override per-trace `MaxSteps` (default 32). |
+| `SANDMAN_LIFECYCLE_MAX_SECONDS` | Override campaign wall-clock ceiling in seconds (default 20). |
+
+Example deeper run:
+
+```sh
+SANDMAN_LIFECYCLE_ITERATIONS=100 SANDMAN_LIFECYCLE_MAX_STEPS=80 \
+  SANDMAN_LIFECYCLE_MAX_SECONDS=30 \
+  go test -count=1 -timeout 120s ./internal/lifecycle
+```
+
+CI uses the existing root unit-test step in `.github/workflows/go.yml`
+(`go test -timeout 15m . ./client/ ./internal/...`) and the nightly workflow's
+`./internal/...` run; `go test ./internal/lifecycle` is therefore part of the
+bounded default gate without a new workflow or unbounded deep seeds. Local
+verification also runs `go test -race -count=1 ./internal/lifecycle`, `go vet
+./...`, and `golangci-lint run --timeout=5m`.
+
+## Gaps and ambiguities after .2.29 / for .2.30
 
 These are real production gaps or model approximations, not hidden promises:
 
 1. **Job `skipped` has no writer.** `jobs.StateSkipped` is accepted by
    `jobs.IsTerminal` and manifests and mapped from job→backfill item, but no
    production job-record transition setting job state to `skipped` was found.
-   The model lists it terminal with no incoming transition. The generated
-   runner must not invent it unless a writer is added or the vocabulary is
+   The model lists it terminal with no incoming transition; the generator has
+   no transition to it, and `scenario.job_skipped_writer` fails any trace that
+   enters it. Production gap remains until a writer is added or vocabulary is
    narrowed.
-2. **Conditional transitions are modeled as nondeterministic edges.** Examples:
-   backfill record `cancel_request` vs `cancel_immediate`, backfill item
-   `cancel_dispatching_no_job` vs `cancel_track_job`, publication `suppress`
-   vs explicit `promote`, transaction journal `rollback` vs recovery. Guards
-   (active count, durable job existence, `Notify`, finished outcome present,
-   request cancel flag) are described in transition descriptions but not yet
-   executable predicates. `.2.29` must either track the auxiliary durable
-   state or treat these as allowed nondeterministic outcomes; `.2.30` should
-   decide whether guards become first-class model fields.
-3. **Trigger ledger is only partially modeled.** `Accum` is numeric, and
-   processed source-delivery identities (`Processed`) are a replay guard not a
-   state enum. The model covers the per-unit journal/debit/publish/ack phases,
-   not aggregate accounting, the 1024-entry compaction floor, legacy ledger
-   migration, or the “same commit retargeted to another branch is a distinct
-   delivery” rule. `compactTriggerLedger` retention must be tested separately.
-4. **Crash-in-window persistence ordering is abstracted.** Transitions assume
-   each persisted step is atomic. Tests inject crashes between steps at known
-   boundaries (publication after-intent/after-head/after-delivery-jobs,
-   transaction `FaultAfter*`, trigger pending/debit/publish/complete, watch
-   pending/finish, delivery index active/terminal ordering), but the model does
-   not encode intermediate half-written files. `.2.29` should drive fault
-   injection at those named boundaries, not between arbitrary model edges.
-5. **Recovery relation over-approximates retryable outcomes.** `From → To`
-   includes both progress and retry-stays (for example delivery `pending` →
-   `{pending, delivering, delivered, suppressed, dropped}`). That preserves
-   idempotence `R(R(s)) == R(s)` but does not check that each concrete retry
-   follows durable evidence; `.2.29` must pair recovery outcomes with real
-   state fixtures (commit on branch, terminal job record, deterministic
-   trigger description).
-6. **Subscriber terminal guard is caller-side.** `MarkSubscriberFailed` /
-   `MarkSubscriberDelivered` / `MarkSubscriberSkipped` do not themselves check
-   terminal state; delivery consumption relies on `SubscriberResolved`.
-   A direct out-of-order call is not prevented by the record methods. Terminal
-   immutability property is therefore a property of the intended operation
-   language, not a hard guard in every helper.
-7. **Publication legacy `""` and compacted tombstones.** Legacy never-started
-   records have persisted `State == ""` (treated active by the index); the
-   model includes `""` as a legacy state. Compaction to `.compacted/<key>.json`
-   is a representation of loaded terminal `delivered`/`suppressed` states, not
-   a separate state; `.2.29` should still test compaction/load idempotency and
-   the crash window where live and compacted records coexist.
-8. **Watch has no terminal state and per-attempt identity.** A watch engine
-   lifetime alternates `clean` and `pending`; corrupt journals are an explicit
-   error requiring `--rebuild-state`, and target mismatch is a configuration
-   error. The pending commit id is not part of the journal target identity;
-   `.2.29` should assert commit id is never replaced while pending and that
-   finished pending commits are adopted rather than republished.
-9. **Transaction outcome rejection on non-keyed requests.** `reject` saves a
-   rejected outcome only when an idempotency key is present; otherwise the
-   outcome remains open or absent and the staged transaction is rolled back.
-   The model collapses the keyed durable outcome path; `.2.29` must cover the
-   non-keyed rollback path separately.
-10. **Transaction attempt phases are derived.** `journaled`, `applied`, and
-    `finished` are combinations of `journal.json`, operation record state, and
-    outcome status, not one enum. Recovery from `applied` may roll back to
-    `staged`, remain applied for coordinator resume, or observe an already
-    finished outcome; `.2.29` should check the finished-outcome-wins cleanup
-    and reverse-order rollback idempotence with real fixtures.
+2. **Conditional transitions remain nondeterministic.** Guards (active count,
+   durable job existence, `Notify`, finished outcome present, request cancel
+   flag, subscriber-resolved) are described in transition text, not executable
+   predicates. Generated composite worlds treat cross-machine guards as
+   allowed nondeterministic outcomes; curated traces respect the real sequence
+   (for example subscriber deliver before delivery complete). Scenario checks
+   cover trigger markers, watch commit id, and backfill job-id assignment, but
+   not all guards. `.2.30` should decide whether guards become first-class
+   model fields.
+3. **Trigger ledger remains only partially modeled.** The runner adds
+   `scenario.trigger_accounting` over derived per-unit phases, debit marker,
+   and published-commit evidence, plus restore/recognize/double-debit tests.
+   Numeric `Accum`, `Processed` replay guard, the 1024-entry compaction floor,
+   legacy ledger migration, and the “same commit retargeted to another branch
+   is a distinct delivery” rule are still outside the model and need separate
+   production fixtures.
+4. **Crash-in-window persistence ordering is still abstracted.** Crash/restart
+   events are injected at atomic model boundaries; the transaction curated
+   trace annotates `FaultAfterJournal`, `FaultAfterApply`, `FaultAfterMark`,
+   and `FaultAfterArtifacts`, and watch/trigger/backfill traces place crashes
+   between modeled steps. Intermediate half-written files, index add-before-save
+   ordering, and filesystem errors remain the domain of the persistence fault
+   suite, not this runner.
+5. **Recovery relation still over-approximates retryable outcomes.** The runner
+   checks relation closure `R(R(s)) == R(s)`, outcome membership, fixed points,
+   and repeated restarts, but does not verify durable evidence for every
+   generated outcome. Curated traces pin realistic outcomes (delivering stays
+   delivering, journaled rolls back to staged, cancelled settles); exhaustive
+   evidence fixtures remain `.2.30` work.
+6. **Subscriber terminal guard is caller-side.** Unchanged production gap:
+   `MarkSubscriberFailed` / `MarkSubscriberDelivered` /
+   `MarkSubscriberSkipped` do not reject terminal entries; terminal
+   immutability is an operation-language property, not a hard helper guard.
+7. **Publication legacy `""` and compacted tombstones.** Generated delivery
+   sequences include the legacy state and curated traces cover
+   suppress/promote and retry; compaction to `.compacted/<key>.json` and the
+   live/compacted coexistence crash window are still representation concerns
+   outside the state tuple.
+8. **Watch has no terminal state and per-attempt identity.** The model still
+   has no terminal state; `scenario.watch_commit_intent` now asserts the
+   pending commit id is preserved across recovery/ambiguous finish, never
+   replaced while pending, and cleared on adopt/abort/publish, with a mutant
+   replacement test. Corrupt journal `ErrJournalCorrupt`/`RebuildState` and
+   target mismatch remain explicit error paths outside the model.
+9. **Transaction outcome rejection on non-keyed requests.** The keyed outcome
+   path is modeled; `TestScenarioTransactionNonKeyedRollbackLeavesOutcomeOpen`
+   covers the non-keyed rollback semantics at trace level (outcome stays
+   open/absent, journal returns to staged). The production keyed guard and
+   absent-vs-open outcome representation are still not first-class model
+   transitions.
+10. **Transaction attempt phases are derived.** The model still represents
+    `journaled`/`applied`/`finished` as derived phases; curated traces cover
+    crash points, `finished` wins over stale artifacts, and rollback to staged.
+    Durable journal fixture construction and reverse-order partial rollback
+    retry remain production-test concerns.
 11. **Historical execution: user external effects and identity evidence.**
-    The policy model covers Sandman-managed surfaces only; arbitrary writes by
-    user commands are outside it. `ExecutionIdentity.ImageDigest`/`ImageDigest`
-    may be an explicit unknown filled once from observed digest after
-    execution; a pinned digest is never overwritten. `OutputCommit`,
-    `StatsCommit`, `ExecutionStarted`, and datum result evidence are
-    operational fields outside the declared immutable identity set. Replay
-    original-record/manifest immutability is asserted at code-boundary level
-    but not yet modeled as a separate attempt/lineage machine; `.2.29` should
-    exercise replay/failed-only lineage and carried-output identity mismatch
-    rejection.
-12. **Backfill legacy v1 migration mutates frozen plan once.** Legacy items
-    without frozen fields write the reconstructed frozen plan once at dispatch
-    under a guard; the model treats the first assignment as
-    `dispatch_assign` identity creation. A populated frozen plan must never be
-    recomputed; destination-branch conflict and policy mismatch fail the item
-    before dispatch. `.2.29` should inject a crash between job save and item
-    update (same JobID adoption) and between item dispatching and job record
-    creation (orphan re-dispatch).
-13. **Recovery index and startup order are cross-machine.** The derived
-    unresolved delivery index’s add-before-save / save-before-remove crash
-    ordering is represented by delivery transitions plus the store
-    boundaries, not its own machine. `Coordinator.RunStartup` ordering
-    (transactions rollback → index rebuild → orphan surface → restore
-    background → operation journals → trigger deliveries → commit deliveries)
-    is documented here and must be respected by the `.2.29` runner when it
-    composes machines.
+    Two-actor `original`/`replay` isolation, distinct frozen identity maps,
+    and successful/failed replay are now generated and curated. There is still
+    no separate attempt/lineage machine for original-manifest immutability;
+    carried-output identity mismatch rejection, pinned/unknown digest evidence,
+    and arbitrary user-command external writes remain outside the model.
+12. **Backfill legacy v1 migration mutates frozen plan once.** The runner
+    checks job-id assignment persistence/reassignment via
+    `scenario.backfill_job_identity` and exercises dispatch/adopt/cancel/restart
+    sequences. Legacy v1 reconstruction guard, destination-branch conflict, and
+    policy mismatch before dispatch still need production fixtures; generated
+    item recovery can over-approximate terminal outcomes without modeling the
+    job record link.
+13. **Recovery index and startup order are cross-machine.** Composite worlds
+    encode startup order in `RecoveryOrder`: job startup repair before backfill
+    resume, transaction outcome/journal reconcile first, trigger deliveries
+    before commit delivery/subscriber repair. Restart events still apply each
+    actor's relation independently; causal cross-record updates (job failure
+    driving item failure, delivery completion waiting for subscribers) are not
+    encoded and remain curated/fixture concerns.
 14. **Orphan checkpoint ref snapshot is derived and intentionally mutable.**
-    `valid` is the only converged state; refs change normally on incremental
-    scans. Report durability (`recovery/orphans.json`) and incremental scan
-    conditions (unchanged/append-only/retarget/repo-added) are code boundary
-    and fixture concerns for `.2.29`, not state transitions here.
-15. **Cross-machine effects are not composed in one product automaton.**
-    A delivery drives subscriber jobs (`publication.delivery` ↔ `job.execution`
-    ↔ `publication.subscriber`), a backfill item drives a historical job, and
-    trigger publication creates a commit delivery. Each machine is verified
-    separately; `.2.29` sequences across machines will need shared fixtures
-    (repo/commit/branch/job/backfill records) rather than pure state tuples
-    alone.
+    Generated runs exercise missing/corrupt/valid load transitions and
+    incremental scans; `recovery/orphans.json` durability and changed/append/
+    retarget/repo-added scan conditions remain production fixtures.
+15. **Cross-machine effects are not one product automaton.** Multi-actor
+    worlds share crash/restart and duplicate/delay faults plus per-actor
+    operations and scenario checks, but the state space is still a tuple of
+    independent machine states. Cross-machine guards and causal outcomes are
+    pinned only in curated traces, not enforced as one product automaton.
+16. **Production mismatch found by model review: `PublishFailure` can rewrite
+    terminal success.** In `internal/jobs/record.go`, `Recorder.PublishFailure`
+    preserves `killed` but sets every other state—including an already
+    terminal `success`—to `failure` before appending the reason. If invoked on
+    a terminal success record (late/duplicate publication failure or direct
+    call), a job leaves terminal `success` for `failure`, violating
+    `job.execution` terminal immutability and acknowledged preservation. The
+    normal sequential success path calls `PublishFailure` during
+    `CompleteSuccess` before `Recorder.Succeed`, so it is not hit by the happy
+    path, and there is no `ErrAlreadyTerminal` guard in `PublishFailure`.
+    Production code was not edited per ownership; the model/contract and code
+    differ in this window. A terminal-state guard in `PublishFailure` (or an
+    explicit model transition if intentional) should be decided in `.2.30`.
+17. **Runner cannot catch missing production tests by itself.** The runner
+    validates model definitions and trace invariants over abstract durable
+    state; it does not read JSON files, repositories, or job/backfill records.
+    Code-boundary alignment tests remain responsible for symbol/constant
+    drift, and real repository/disk fixtures are still required for
+    persistence ordering, compaction, trigger ledger compaction, and
+    historical carried-output rejection.

@@ -18,7 +18,7 @@ package main
 // job id before the job record is written and resume reuses that id.
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -47,8 +47,10 @@ func backfillCoordKey(d *daemon, id string) string { return d.state + "\x00" + i
 
 func (d *daemon) backfillDir() string { return filepath.Join(d.state, "backfills") }
 
+func (d *daemon) backfillStore() *backfill.Store { return backfill.NewStore(d.backfillDir()) }
+
 func (d *daemon) backfillPath(id string) string {
-	return filepath.Join(d.backfillDir(), id+".json")
+	return d.backfillStore().Path(id)
 }
 
 func backfillTerminal(state string) bool {
@@ -157,71 +159,51 @@ func normalizeBackfillRecord(rec *client.BackfillRecord) {
 }
 
 func (d *daemon) loadBackfill(id string) (*client.BackfillRecord, error) {
-	b, err := os.ReadFile(d.backfillPath(id))
+	st := d.backfillStore()
+	rec, err := st.LoadRecord(id)
 	if err != nil {
+		if errors.Is(err, backfill.ErrLegacyBackfill) {
+			legacy, lerr := st.LoadLegacyRecord(id)
+			if lerr != nil {
+				if os.IsNotExist(lerr) {
+					return nil, notFound("backfill %q not found", id)
+				}
+				return nil, lerr
+			}
+			if legacy.ID == "" {
+				legacy.ID = id
+			}
+			migrateBackfillRecord(legacy)
+			normalizeBackfillRecord(legacy)
+			return legacy, nil
+		}
 		if os.IsNotExist(err) {
 			return nil, notFound("backfill %q not found", id)
 		}
 		return nil, err
 	}
-	var rec client.BackfillRecord
-	if err := json.Unmarshal(b, &rec); err != nil {
-		return nil, fmt.Errorf("backfill %q has a corrupted record: %w", id, err)
-	}
 	if rec.ID == "" {
 		rec.ID = id
 	}
-	migrateBackfillRecord(&rec)
-	normalizeBackfillRecord(&rec)
-	return &rec, nil
+	migrateBackfillRecord(rec)
+	normalizeBackfillRecord(rec)
+	return rec, nil
 }
 
-// saveBackfill persists one authoritative backfill record atomically. The
-// caller must hold backfillStateMu when part of a load-modify-save cycle.
+// saveBackfill persists one authoritative backfill record atomically in the
+// chunked layout (fresh generation + manifest commit). The caller must hold
+// backfillStateMu when part of a load-modify-save cycle.
 func (d *daemon) saveBackfill(rec *client.BackfillRecord) error {
+	if rec == nil {
+		return fmt.Errorf("backfill: nil record")
+	}
+	migrateBackfillRecord(rec)
 	normalizeBackfillRecord(rec)
-	b, err := json.MarshalIndent(rec, "", "  ")
-	if err != nil {
-		return err
-	}
-	b = append(b, '\n')
-	if err := os.MkdirAll(d.backfillDir(), 0o755); err != nil {
-		d.recordMetadataWriteFailure()
-		return fmt.Errorf("create backfill directory: %w", err)
-	}
-	path := d.backfillPath(rec.ID)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		d.recordMetadataWriteFailure()
-		return fmt.Errorf("write backfill record %s: %w", rec.ID, err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := d.backfillStore().SaveRecord(rec); err != nil {
 		d.recordMetadataWriteFailure()
 		return fmt.Errorf("replace backfill record %s: %w", rec.ID, err)
 	}
 	return nil
-}
-
-func (d *daemon) updateBackfill(id string, mutate func(*client.BackfillRecord) error) (client.BackfillRecord, error) {
-	backfillStateMu.Lock()
-	defer backfillStateMu.Unlock()
-	rec, err := d.loadBackfill(id)
-	if err != nil {
-		return client.BackfillRecord{}, err
-	}
-	if err := mutate(rec); err != nil {
-		return client.BackfillRecord{}, err
-	}
-	if err := d.saveBackfill(rec); err != nil {
-		return client.BackfillRecord{}, err
-	}
-	cp := *rec
-	cp.Items = append([]client.BackfillItem(nil), rec.Items...)
-	cp.Progress.RunningJobs = append([]string(nil), rec.Progress.RunningJobs...)
-	cp.Warnings = append([]string(nil), rec.Warnings...)
-	cp.Branches = append([]string(nil), rec.Branches...)
-	return cp, nil
 }
 
 // daemonBackfillClient reads live state through the same read paths the
@@ -421,12 +403,14 @@ func (d *daemon) ensureBackfillCoordinator(id string) {
 // from the persisted record and durable job records.
 func (d *daemon) runBackfill(id string) {
 	for {
-		rec, err := d.loadBackfill(id)
+		backfillStateMu.Lock()
+		m, _, err := d.loadBackfillManifestLocked(id)
+		backfillStateMu.Unlock()
 		if err != nil {
 			log.Printf("backfill %s: load: %v", id, err)
 			return
 		}
-		if backfillTerminal(rec.State) {
+		if backfillTerminal(m.State) {
 			return
 		}
 		if err := d.reconcileBackfillItems(id); err != nil {
@@ -434,32 +418,18 @@ func (d *daemon) runBackfill(id string) {
 			time.Sleep(20 * time.Millisecond)
 			continue
 		}
-		rec, err = d.loadBackfill(id)
+		backfillStateMu.Lock()
+		m, _, err = d.loadBackfillManifestLocked(id)
+		backfillStateMu.Unlock()
 		if err != nil {
 			log.Printf("backfill %s: reload: %v", id, err)
 			return
 		}
 
-		if rec.CancelRequested || rec.State == client.BackfillStateCancelling {
-			updated, err := d.updateBackfill(id, func(r *client.BackfillRecord) error {
-				nowAt := now()
-				r.CancelRequested = true
-				for i := range r.Items {
-					if r.Items[i].State == client.BackfillItemPending {
-						r.Items[i].State = client.BackfillItemSkipped
-						r.Items[i].Reason = "cancelled before dispatch"
-						r.Items[i].Finished = nowAt
-					}
-				}
-				if r.State != client.BackfillStateCancelled {
-					r.State = client.BackfillStateCancelling
-				}
-				if backfillActiveCount(r) == 0 {
-					r.State = client.BackfillStateCancelled
-					r.FinishedAt = nowAt
-				}
-				return nil
-			})
+		if m.CancelRequested || m.State == client.BackfillStateCancelling {
+			backfillStateMu.Lock()
+			updated, err := d.applyCancelLocked(id)
+			backfillStateMu.Unlock()
 			if err != nil {
 				log.Printf("backfill %s: cancel update: %v", id, err)
 				time.Sleep(20 * time.Millisecond)
@@ -472,22 +442,10 @@ func (d *daemon) runBackfill(id string) {
 			continue
 		}
 
-		if rec.FailurePolicy == backfill.FailureStop && backfillHasFailure(rec) {
-			updated, err := d.updateBackfill(id, func(r *client.BackfillRecord) error {
-				nowAt := now()
-				for i := range r.Items {
-					if r.Items[i].State == client.BackfillItemPending {
-						r.Items[i].State = client.BackfillItemSkipped
-						r.Items[i].Reason = "not dispatched: failure policy stop"
-						r.Items[i].Finished = nowAt
-					}
-				}
-				if backfillActiveCount(r) == 0 {
-					r.State = client.BackfillStateFailed
-					r.FinishedAt = nowAt
-				}
-				return nil
-			})
+		if m.FailurePolicy == backfill.FailureStop && m.HasFailure() {
+			backfillStateMu.Lock()
+			updated, err := d.applyFailureStopLocked(id)
+			backfillStateMu.Unlock()
 			if err != nil {
 				log.Printf("backfill %s: failure policy update: %v", id, err)
 				time.Sleep(20 * time.Millisecond)
@@ -502,19 +460,21 @@ func (d *daemon) runBackfill(id string) {
 
 		// Dispatch pending items up to the bounded concurrency.
 		for {
-			rec, err = d.loadBackfill(id)
+			backfillStateMu.Lock()
+			m, _, err = d.loadBackfillManifestLocked(id)
+			backfillStateMu.Unlock()
 			if err != nil {
 				log.Printf("backfill %s: reload before dispatch: %v", id, err)
 				return
 			}
-			if rec.CancelRequested || rec.State == client.BackfillStateCancelling || (rec.FailurePolicy == backfill.FailureStop && backfillHasFailure(rec)) {
+			if m.CancelRequested || m.State == client.BackfillStateCancelling || (m.FailurePolicy == backfill.FailureStop && m.HasFailure()) {
 				break
 			}
-			if backfillActiveCount(rec) >= rec.MaxConcurrency {
+			if m.ActiveCount() >= m.MaxConcurrency {
 				break
 			}
-			idx := backfillNextPending(rec)
-			if idx < 0 {
+			idx := m.NextPendingIndex()
+			if idx < 0 || idx >= m.Plan.Total {
 				break
 			}
 			if err := d.dispatchBackfillItem(id, idx); err != nil {
@@ -524,60 +484,50 @@ func (d *daemon) runBackfill(id string) {
 			}
 		}
 
-		rec, err = d.loadBackfill(id)
+		backfillStateMu.Lock()
+		m, _, err = d.loadBackfillManifestLocked(id)
 		if err != nil {
+			backfillStateMu.Unlock()
 			log.Printf("backfill %s: final load: %v", id, err)
 			return
 		}
-		if rec.CancelRequested || rec.State == client.BackfillStateCancelling {
+		if m.CancelRequested || m.State == client.BackfillStateCancelling {
+			backfillStateMu.Unlock()
 			continue
 		}
-		if backfillActiveCount(rec) == 0 && backfillPendingCount(rec) == 0 {
-			updated, err := d.updateBackfill(id, func(r *client.BackfillRecord) error {
-				if backfillTerminal(r.State) {
-					return nil
-				}
-				if backfillHasFailure(r) {
-					r.State = client.BackfillStateFailed
+		if m.ActiveCount() == 0 && m.PendingCount() == 0 {
+			if !backfillTerminal(m.State) {
+				if m.HasFailure() {
+					m.State = client.BackfillStateFailed
 				} else {
-					r.State = client.BackfillStateSucceeded
+					m.State = client.BackfillStateSucceeded
 				}
-				r.FinishedAt = now()
-				return nil
-			})
-			if err != nil {
-				log.Printf("backfill %s: finalize: %v", id, err)
-				time.Sleep(20 * time.Millisecond)
-				continue
+				m.FinishedAt = now()
+				if err := d.saveManifestLocked(m); err != nil {
+					backfillStateMu.Unlock()
+					log.Printf("backfill %s: finalize: %v", id, err)
+					time.Sleep(20 * time.Millisecond)
+					continue
+				}
 			}
-			if backfillTerminal(updated.State) {
+			terminal := backfillTerminal(m.State)
+			backfillStateMu.Unlock()
+			if terminal {
 				return
 			}
+			time.Sleep(10 * time.Millisecond)
+			continue
 		}
+		backfillStateMu.Unlock()
 		time.Sleep(10 * time.Millisecond)
 	}
 }
 
-func backfillActiveCount(rec *client.BackfillRecord) int {
-	n := 0
-	for _, it := range rec.Items {
-		if it.State == client.BackfillItemDispatching || it.State == client.BackfillItemRunning {
-			n++
-		}
-	}
-	return n
-}
-
-func backfillPendingCount(rec *client.BackfillRecord) int {
-	n := 0
-	for _, it := range rec.Items {
-		if it.State == client.BackfillItemPending {
-			n++
-		}
-	}
-	return n
-}
-
+// backfillHasFailure is retained as the lifecycle model's named failure
+// predicate for full records; coordinator decisions use the O(1) manifest
+// counters instead.
+//
+//nolint:unused // referenced by the lifecycle model symbol inventory
 func backfillHasFailure(rec *client.BackfillRecord) bool {
 	for _, it := range rec.Items {
 		if it.State == client.BackfillItemFailure || it.State == client.BackfillItemKilled {
@@ -587,73 +537,64 @@ func backfillHasFailure(rec *client.BackfillRecord) bool {
 	return false
 }
 
-func backfillNextPending(rec *client.BackfillRecord) int {
-	for i := range rec.Items {
-		if rec.Items[i].State == client.BackfillItemPending {
-			return i
-		}
-	}
-	return -1
-}
-
 // reconcileBackfillItems advances in-flight items from their durable job
 // records and converts dispatching items that already have a job record to
 // running. A dispatching item with no job record is left for dispatch,
 // which reuses its recorded id and therefore cannot duplicate work.
 func (d *daemon) reconcileBackfillItems(id string) error {
-	rec, err := d.loadBackfill(id)
+	backfillStateMu.Lock()
+	st := d.backfillStore()
+	m, meta, err := d.loadBackfillManifestLocked(id)
 	if err != nil {
+		backfillStateMu.Unlock()
 		return err
 	}
-	type outcome struct {
-		idx      int
-		state    string
-		output   string
-		reason   string
-		prov     []string
-		finished string
-	}
-	cancelRequested := rec.CancelRequested || rec.State == client.BackfillStateCancelling
-	var outcomes []outcome
+	cancelRequested := m.CancelRequested || m.State == client.BackfillStateCancelling
+	var outcomes []backfillItemOutcome
 	var orphanDispatch []int
-	for i, it := range rec.Items {
-		if it.State != client.BackfillItemDispatching && it.State != client.BackfillItemRunning {
-			continue
+	promote := map[int]bool{}
+	active := append([]backfill.ActiveItem(nil), m.Active...)
+	for _, a := range active {
+		pi, err := st.LoadItemPlan(id, m, a.Index)
+		if err != nil {
+			backfillStateMu.Unlock()
+			return err
 		}
-		if it.JobID == "" {
-			if cancelRequested && it.State == client.BackfillItemDispatching {
-				outcomes = append(outcomes, outcome{idx: i, state: client.BackfillItemSkipped, reason: "cancelled before durable job was created", finished: now(), prov: []string{it.Revision}})
+		revision := pi.Revision
+		if a.JobID == "" {
+			if cancelRequested && a.State == client.BackfillItemDispatching {
+				outcomes = append(outcomes, backfillItemOutcome{Index: a.Index, State: client.BackfillItemSkipped, Reason: "cancelled before durable job was created", Finished: now(), Provenance: []string{revision}})
 				continue
 			}
-			outcomes = append(outcomes, outcome{idx: i, state: client.BackfillItemFailure, reason: "missing durable job id", finished: now(), prov: []string{it.Revision}})
+			outcomes = append(outcomes, backfillItemOutcome{Index: a.Index, State: client.BackfillItemFailure, Reason: "missing durable job id", Finished: now(), Provenance: []string{revision}})
 			continue
 		}
-		jr, err := d.loadJobRec(it.JobID)
+		jr, err := d.loadJobRec(a.JobID)
 		if err != nil {
-			if it.State == client.BackfillItemDispatching && os.IsNotExist(err) {
+			if a.State == client.BackfillItemDispatching && os.IsNotExist(err) {
 				if cancelRequested {
 					// Crash between persisting the item's job id and writing
 					// the durable job record, followed by cancellation: there
 					// is no job to wait for, so the item must become terminal
 					// (skipped/cancelled) instead of wedging cancellation.
-					outcomes = append(outcomes, outcome{idx: i, state: client.BackfillItemSkipped, reason: "cancelled before durable job record was created", finished: now(), prov: []string{it.Revision}})
+					outcomes = append(outcomes, backfillItemOutcome{Index: a.Index, State: client.BackfillItemSkipped, Reason: "cancelled before durable job record was created", Finished: now(), Provenance: []string{revision}})
 					continue
 				}
-				// the record was marked dispatching before the job record
+				// The record was marked dispatching before the job record
 				// was written; create it now with the same durable id (no
 				// duplicate). It is not in flight yet, so it must not count
 				// against the concurrency bound.
-				orphanDispatch = append(orphanDispatch, i)
+				orphanDispatch = append(orphanDispatch, a.Index)
 				continue
 			}
-			outcomes = append(outcomes, outcome{idx: i, state: client.BackfillItemFailure, reason: "job record missing: " + err.Error(), finished: now(), prov: []string{it.Revision}})
+			outcomes = append(outcomes, backfillItemOutcome{Index: a.Index, State: client.BackfillItemFailure, Reason: "job record missing: " + err.Error(), Finished: now(), Provenance: []string{revision}})
 			continue
 		}
 		if !terminalJobState(jr.State) {
-			if it.State == client.BackfillItemDispatching {
+			if a.State == client.BackfillItemDispatching {
 				// Job exists and is queued/running: it is in flight and
 				// cancellation must wait for it to settle.
-				outcomes = append(outcomes, outcome{idx: i, state: client.BackfillItemRunning})
+				promote[a.Index] = true
 			}
 			continue
 		}
@@ -668,42 +609,33 @@ func (d *daemon) reconcileBackfillItems(id string) error {
 		case stateSkipped:
 			state = client.BackfillItemSkipped
 		}
-		prov := backfillItemProvenance(d, it.Revision, jr.OutputCommit)
-		outcomes = append(outcomes, outcome{
-			idx:      i,
-			state:    state,
-			output:   jr.OutputCommit,
-			reason:   jr.Reason,
-			prov:     prov,
-			finished: firstNonEmpty(jr.Finished, now()),
+		prov := backfillItemProvenance(d, revision, jr.OutputCommit)
+		outcomes = append(outcomes, backfillItemOutcome{
+			Index:        a.Index,
+			State:        state,
+			OutputCommit: jr.OutputCommit,
+			Reason:       jr.Reason,
+			Provenance:   prov,
+			Finished:     firstNonEmpty(jr.Finished, now()),
 		})
 	}
-	if len(outcomes) > 0 {
-		_, err = d.updateBackfill(id, func(r *client.BackfillRecord) error {
-			for _, o := range outcomes {
-				if o.idx < 0 || o.idx >= len(r.Items) {
-					continue
-				}
-				it := &r.Items[o.idx]
-				it.State = o.state
-				if o.output != "" {
-					it.OutputCommit = o.output
-				}
-				if o.reason != "" {
-					it.Reason = o.reason
-				}
-				if o.prov != nil {
-					it.Provenance = o.prov
-				}
-				if o.finished != "" {
-					it.Finished = o.finished
-				}
+	promoted := false
+	if len(promote) > 0 {
+		for i := range m.Active {
+			if promote[m.Active[i].Index] && m.Active[i].State == client.BackfillItemDispatching {
+				m.Active[i].State = client.BackfillItemRunning
+				promoted = true
 			}
-			return nil
-		})
-		if err != nil {
-			return err
 		}
+	}
+	if len(outcomes) > 0 {
+		err = d.finishBackfillItemsLocked(id, m, meta, outcomes)
+	} else if promoted {
+		err = d.saveManifestLocked(m)
+	}
+	backfillStateMu.Unlock()
+	if err != nil {
+		return err
 	}
 	for _, idx := range orphanDispatch {
 		if err := d.dispatchBackfillItem(id, idx); err != nil {
@@ -740,72 +672,113 @@ func backfillItemProvenance(d *daemon, revision, outputCommit string) []string {
 // and an existing job record is never created a second time.
 func (d *daemon) dispatchBackfillItem(id string, idx int) error {
 	backfillStateMu.Lock()
-	rec, err := d.loadBackfill(id)
+	st := d.backfillStore()
+	stManifest, meta, _, err := d.loadBackfillStateLocked(id)
 	if err != nil {
 		backfillStateMu.Unlock()
 		return err
 	}
-	if idx < 0 || idx >= len(rec.Items) {
+	if idx < 0 || idx >= stManifest.Plan.Total {
 		backfillStateMu.Unlock()
 		return fmt.Errorf("item index %d out of range", idx)
 	}
-	item := rec.Items[idx]
-	if backfillTerminal(rec.State) {
+	if backfillTerminal(stManifest.State) {
 		backfillStateMu.Unlock()
 		return nil
 	}
-	if rec.CancelRequested || rec.State == client.BackfillStateCancelling {
+	item, err := st.LoadItem(id, stManifest, meta, idx)
+	if err != nil {
+		backfillStateMu.Unlock()
+		return err
+	}
+	if stManifest.CancelRequested || stManifest.State == client.BackfillStateCancelling {
 		skipNoJob := false
-		if item.State == client.BackfillItemDispatching && item.JobID != "" {
-			if _, jerr := d.loadJobRec(item.JobID); os.IsNotExist(jerr) {
+		if a, ok := stManifest.FindActive(idx); ok && a.State == client.BackfillItemDispatching && a.JobID != "" {
+			if _, jerr := d.loadJobRec(a.JobID); os.IsNotExist(jerr) {
 				skipNoJob = true
 			}
 		}
-		backfillStateMu.Unlock()
 		if skipNoJob {
-			_, uerr := d.updateBackfill(id, func(r *client.BackfillRecord) error {
-				if idx >= len(r.Items) {
-					return nil
-				}
-				if r.Items[idx].State == client.BackfillItemDispatching {
-					r.Items[idx].State = client.BackfillItemSkipped
-					r.Items[idx].Reason = "cancelled before durable job record was created"
-					r.Items[idx].Finished = now()
-				}
-				return nil
-			})
+			uerr := d.finishBackfillItemsLocked(id, stManifest, meta, []backfillItemOutcome{{
+				Index:    idx,
+				State:    client.BackfillItemSkipped,
+				Reason:   "cancelled before durable job record was created",
+				Finished: now(),
+			}})
+			backfillStateMu.Unlock()
 			return uerr
 		}
+		backfillStateMu.Unlock()
 		return nil
 	}
 	if item.State != client.BackfillItemPending && item.State != client.BackfillItemDispatching {
+		// Recover a crash between writing a terminal progress entry for a
+		// pending item and committing its manifest counters/cursor.
+		if item.State != "" && item.State != client.BackfillItemPending && item.State != client.BackfillItemDispatching && stManifest.NextPending == idx {
+			if stManifest.Counts.Pending > 0 {
+				stManifest.Counts.Pending--
+			}
+			if b := backfillBucket(item.State); b >= 0 {
+				backfillIncCount(&stManifest.Counts, b)
+			}
+			stManifest.NextPending = idx + 1
+			if aerr := d.advanceNextPendingLocked(id, stManifest, meta); aerr != nil {
+				backfillStateMu.Unlock()
+				return aerr
+			}
+			if serr := d.saveManifestLocked(stManifest); serr != nil {
+				backfillStateMu.Unlock()
+				return serr
+			}
+		}
 		backfillStateMu.Unlock()
 		return nil
 	}
 	if item.State == client.BackfillItemPending {
 		jobID := newJobID(d.name)
-		rec.Items[idx].JobID = jobID
-		rec.Items[idx].State = client.BackfillItemDispatching
-		rec.Items[idx].Started = now()
-		if err := d.saveBackfill(rec); err != nil {
+		started := now()
+		if stManifest.Counts.Pending > 0 {
+			stManifest.Counts.Pending--
+		}
+		stManifest.Active = append(stManifest.Active, backfill.ActiveItem{Index: idx, State: client.BackfillItemDispatching, JobID: jobID, Started: started})
+		sort.Slice(stManifest.Active, func(i, j int) bool { return stManifest.Active[i].Index < stManifest.Active[j].Index })
+		if stManifest.NextPending == idx {
+			stManifest.NextPending = idx + 1
+		}
+		if err := d.advanceNextPendingLocked(id, stManifest, meta); err != nil {
 			backfillStateMu.Unlock()
 			return err
 		}
-		item = rec.Items[idx]
+		if err := d.saveManifestLocked(stManifest); err != nil {
+			backfillStateMu.Unlock()
+			return err
+		}
+		item.JobID = jobID
+		item.State = client.BackfillItemDispatching
+		item.Started = started
 	}
-	recSnapshot := *rec
+	recSnapshot := stManifest.HeaderRecord(meta.FrozenPipelines)
 	backfillStateMu.Unlock()
 
 	failItem := func(reason string) error {
-		_, uerr := d.updateBackfill(id, func(r *client.BackfillRecord) error {
-			if idx >= len(r.Items) {
-				return nil
-			}
-			r.Items[idx].State = client.BackfillItemFailure
-			r.Items[idx].Reason = reason
-			r.Items[idx].Finished = now()
-			return nil
-		})
+		backfillStateMu.Lock()
+		m2, meta2, lerr := d.loadBackfillManifestLocked(id)
+		if lerr != nil {
+			backfillStateMu.Unlock()
+			return fmt.Errorf("%s (record update: %w)", reason, lerr)
+		}
+		active, ok := m2.FindActive(idx)
+		if !ok || active.JobID != item.JobID {
+			backfillStateMu.Unlock()
+			return fmt.Errorf("%s", reason)
+		}
+		uerr := d.finishBackfillItemsLocked(id, m2, meta2, []backfillItemOutcome{{
+			Index:    idx,
+			State:    client.BackfillItemFailure,
+			Reason:   reason,
+			Finished: now(),
+		}})
+		backfillStateMu.Unlock()
 		if uerr != nil {
 			return fmt.Errorf("%s (record update: %w)", reason, uerr)
 		}
@@ -819,29 +792,36 @@ func (d *daemon) dispatchBackfillItem(id string, idx int) error {
 	// If the durable job already exists (restart between job save and item
 	// update), adopt its state instead of creating another job.
 	if jr, err := d.loadJobRec(item.JobID); err == nil {
-		if terminalJobState(jr.State) {
-			_, uerr := d.updateBackfill(id, func(r *client.BackfillRecord) error {
-				if idx >= len(r.Items) {
-					return nil
-				}
-				r.Items[idx].State = backfillItemStateForJob(jr.State)
-				r.Items[idx].OutputCommit = jr.OutputCommit
-				r.Items[idx].Reason = jr.Reason
-				r.Items[idx].Provenance = backfillItemProvenance(d, r.Items[idx].Revision, jr.OutputCommit)
-				r.Items[idx].Finished = firstNonEmpty(jr.Finished, now())
-				return nil
-			})
-			if uerr != nil {
-				return uerr
-			}
-			return nil
+		backfillStateMu.Lock()
+		m2, meta2, lerr := d.loadBackfillManifestLocked(id)
+		if lerr != nil {
+			backfillStateMu.Unlock()
+			return lerr
 		}
-		_, uerr := d.updateBackfill(id, func(r *client.BackfillRecord) error {
-			if idx < len(r.Items) {
-				r.Items[idx].State = client.BackfillItemRunning
+		if terminalJobState(jr.State) {
+			uerr := d.finishBackfillItemsLocked(id, m2, meta2, []backfillItemOutcome{{
+				Index:        idx,
+				State:        backfillItemStateForJob(jr.State),
+				OutputCommit: jr.OutputCommit,
+				Reason:       jr.Reason,
+				Provenance:   backfillItemProvenance(d, item.Revision, jr.OutputCommit),
+				Finished:     firstNonEmpty(jr.Finished, now()),
+			}})
+			backfillStateMu.Unlock()
+			return uerr
+		}
+		changed := false
+		for i := range m2.Active {
+			if m2.Active[i].Index == idx && m2.Active[i].State == client.BackfillItemDispatching {
+				m2.Active[i].State = client.BackfillItemRunning
+				changed = true
 			}
-			return nil
-		})
+		}
+		var uerr error
+		if changed {
+			uerr = d.saveManifestLocked(m2)
+		}
+		backfillStateMu.Unlock()
 		return uerr
 	} else if !os.IsNotExist(err) {
 		return failItem("load job: " + err.Error())
@@ -862,12 +842,12 @@ func (d *daemon) dispatchBackfillItem(id string, idx int) error {
 	var snap client.BackfillPipelineSnapshot
 	var bindings []client.BackfillInputBinding
 	if backfillItemHasAnyFrozenFields(item) {
-		snap, bindings, err = validateFrozenBackfillItem(&recSnapshot, item)
+		snap, bindings, err = validateFrozenBackfillItem(recSnapshot, item)
 		if err != nil {
 			return failItem("invalid frozen execution plan: " + err.Error())
 		}
 	} else {
-		snap, bindings, err = d.migrateLegacyBackfillItem(&recSnapshot, item)
+		snap, bindings, err = d.migrateLegacyBackfillItem(recSnapshot, item)
 		if err != nil {
 			return failItem(err.Error())
 		}
@@ -878,40 +858,29 @@ func (d *daemon) dispatchBackfillItem(id string, idx int) error {
 		temp.SpecCommit = snap.SpecCommit
 		temp.ImageDigest = cloneStringValue(snap.ImageDigest)
 		temp.FrozenPipeline = &snap
-		snap, bindings, err = validateFrozenBackfillItem(&recSnapshot, temp)
+		snap, bindings, err = validateFrozenBackfillItem(recSnapshot, temp)
 		if err != nil {
 			return failItem("legacy backfill record frozen execution plan invalid: " + err.Error())
 		}
-		// Persist the migrated frozen plan so a restart reuses the exact
-		// reconstructed identity instead of recomputing it.
-		_, uerr := d.updateBackfill(id, func(r *client.BackfillRecord) error {
-			if idx >= len(r.Items) {
-				return nil
+		// Persist the migrated frozen plan in an immutable plan patch so a
+		// restart reuses the exact reconstructed identity instead of
+		// recomputing it, without rewriting the immutable plan chunk.
+		backfillStateMu.Lock()
+		m2, meta2, lerr := d.loadBackfillManifestLocked(id)
+		if lerr != nil {
+			backfillStateMu.Unlock()
+			return lerr
+		}
+		cur, lerr := st.LoadItem(id, m2, meta2, idx)
+		if lerr == nil && !backfillItemHasAnyFrozenFields(cur) {
+			if werr := st.WritePlanPatch(id, m2.Generation, idx, backfill.PlanItemFromClient(temp), &snap); werr != nil {
+				d.recordMetadataWriteFailure()
+				lerr = fmt.Errorf("write backfill plan patch %s item %d: %w", id, idx, werr)
 			}
-			it := &r.Items[idx]
-			if backfillItemHasAnyFrozenFields(*it) {
-				return nil
-			}
-			it.InputPolicy = temp.InputPolicy
-			it.InputBindings = cloneBackfillBindings(bindings)
-			it.PipelineVersion = snap.Version
-			it.SpecCommit = snap.SpecCommit
-			it.ImageDigest = cloneStringValue(snap.ImageDigest)
-			it.FrozenPipeline = &snap
-			found := false
-			for k := range r.FrozenPipelines {
-				if r.FrozenPipelines[k].Name == snap.Name {
-					found = true
-					break
-				}
-			}
-			if !found {
-				r.FrozenPipelines = append(r.FrozenPipelines, snapCopy(snap))
-			}
-			return nil
-		})
-		if uerr != nil {
-			return uerr
+		}
+		backfillStateMu.Unlock()
+		if lerr != nil {
+			return lerr
 		}
 		item = temp
 	}
@@ -930,12 +899,12 @@ func (d *daemon) dispatchBackfillItem(id string, idx int) error {
 	// isolated destination and the pipeline's normal output branch before
 	// the job can touch any branch, egress destination, dedup table, or
 	// pipeline state.
-	policy := backfillSideEffectPolicy(&recSnapshot)
+	policy := backfillSideEffectPolicy(recSnapshot)
 	if err := validateHistoricalPolicyForOutput(policy, dest, normal); err != nil {
 		_ = failItem(err.Error())
 		return err
 	}
-	heads, err := d.backfillHeadsForBindings(&recSnapshot, item, bindings)
+	heads, err := d.backfillHeadsForBindings(recSnapshot, item, bindings)
 	if err != nil {
 		return failItem(err.Error())
 	}
@@ -989,22 +958,54 @@ func (d *daemon) dispatchBackfillItem(id string, idx int) error {
 	jr.Manual = true
 	jr.BackfillID = recSnapshot.ID
 	jr.BackfillDestinationBranch = dest
+
+	// Commit the job record and the running manifest transition under the
+	// state lock so cancellation cannot skip a dispatching item while a job
+	// record is being created. A cancelled or terminal record never creates
+	// a job.
+	backfillStateMu.Lock()
+	m2, meta2, lerr := d.loadBackfillManifestLocked(id)
+	if lerr != nil {
+		backfillStateMu.Unlock()
+		return lerr
+	}
+	if backfillTerminal(m2.State) || m2.CancelRequested || m2.State == client.BackfillStateCancelling {
+		backfillStateMu.Unlock()
+		return nil
+	}
+	active, ok := m2.FindActive(idx)
+	if !ok || active.JobID != item.JobID || (active.State != client.BackfillItemDispatching && active.State != client.BackfillItemRunning) {
+		backfillStateMu.Unlock()
+		return nil
+	}
 	if err := d.saveJob(jr); err != nil {
-		return failItem("persist job: " + err.Error())
+		reason := "persist job: " + err.Error()
+		uerr := d.finishBackfillItemsLocked(id, m2, meta2, []backfillItemOutcome{{
+			Index:    idx,
+			State:    client.BackfillItemFailure,
+			Reason:   reason,
+			Finished: now(),
+		}})
+		backfillStateMu.Unlock()
+		if uerr != nil {
+			return fmt.Errorf("%s (record update: %w)", reason, uerr)
+		}
+		return fmt.Errorf("%s", reason)
 	}
 	d.spawnJob(&pl, heads, "", item.JobID, jr)
-	_, err = d.updateBackfill(id, func(r *client.BackfillRecord) error {
-		if idx < len(r.Items) {
-			if r.Items[idx].State == client.BackfillItemDispatching {
-				r.Items[idx].State = client.BackfillItemRunning
-			}
+	changed := false
+	for i := range m2.Active {
+		if m2.Active[i].Index == idx && m2.Active[i].State == client.BackfillItemDispatching {
+			m2.Active[i].State = client.BackfillItemRunning
+			changed = true
 		}
-		return nil
-	})
-	if err != nil {
-		return err
 	}
-	return nil
+	var uerr error
+	if changed {
+		uerr = d.saveManifestLocked(m2)
+	}
+	backfillStateMu.Unlock()
+	return uerr
 }
 
 func backfillItemStateForJob(state string) string {
@@ -1026,52 +1027,22 @@ func backfillItemStateForJob(state string) string {
 // jobs: new dispatch stops and progress.runningJobs reports what is still
 // in flight; remaining pending items become skipped.
 func (d *daemon) cancelBackfill(id string) (client.BackfillRecord, error) {
-	rec, err := d.updateBackfill(id, func(r *client.BackfillRecord) error {
-		if backfillTerminal(r.State) {
-			return nil
-		}
-		nowAt := now()
-		r.CancelRequested = true
-		if r.State != client.BackfillStateCancelled {
-			r.State = client.BackfillStateCancelling
-		}
-		for i := range r.Items {
-			if r.Items[i].State == client.BackfillItemPending {
-				r.Items[i].State = client.BackfillItemSkipped
-				r.Items[i].Reason = "cancelled before dispatch"
-				r.Items[i].Finished = nowAt
-			}
-			// A dispatching item whose durable job record was never written
-			// (crash between persisting its job id and creating the job) has
-			// nothing to wait for: skip it so cancellation converges instead
-			// of waiting forever on an active item that will never dispatch.
-			if r.Items[i].State == client.BackfillItemDispatching {
-				missing := r.Items[i].JobID == ""
-				if !missing {
-					if _, jerr := d.loadJobRec(r.Items[i].JobID); os.IsNotExist(jerr) {
-						missing = true
-					}
-				}
-				if missing {
-					r.Items[i].State = client.BackfillItemSkipped
-					r.Items[i].Reason = "cancelled before durable job record was created"
-					r.Items[i].Finished = nowAt
-				}
-			}
-		}
-		if backfillActiveCount(r) == 0 {
-			r.State = client.BackfillStateCancelled
-			r.FinishedAt = nowAt
-		}
-		return nil
-	})
+	backfillStateMu.Lock()
+	m, err := d.applyCancelLocked(id)
+	if err != nil {
+		backfillStateMu.Unlock()
+		return client.BackfillRecord{}, err
+	}
+	terminal := backfillTerminal(m.State)
+	rec, err := d.loadBackfill(id)
+	backfillStateMu.Unlock()
 	if err != nil {
 		return client.BackfillRecord{}, err
 	}
-	if !backfillTerminal(rec.State) {
+	if !terminal {
 		d.ensureBackfillCoordinator(id)
 	}
-	return rec, nil
+	return *rec, nil
 }
 
 func (d *daemon) inspectBackfill(id string) (client.BackfillRecord, error) {
@@ -1086,21 +1057,10 @@ func (d *daemon) inspectBackfill(id string) (client.BackfillRecord, error) {
 }
 
 func (d *daemon) listBackfills() ([]client.BackfillRecord, error) {
-	entries, err := os.ReadDir(d.backfillDir())
+	ids, err := d.backfillStore().ListIDs()
 	if err != nil {
-		if os.IsNotExist(err) {
-			return []client.BackfillRecord{}, nil
-		}
 		return nil, err
 	}
-	ids := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || strings.HasSuffix(e.Name(), ".tmp") {
-			continue
-		}
-		ids = append(ids, strings.TrimSuffix(e.Name(), ".json"))
-	}
-	sort.Strings(ids)
 	out := make([]client.BackfillRecord, 0, len(ids))
 	for _, id := range ids {
 		rec, err := d.inspectBackfill(id)
@@ -1118,21 +1078,22 @@ func (d *daemon) listBackfills() ([]client.BackfillRecord, error) {
 // items. Stale in-flight jobs were already settled by markStaleJobsFailed;
 // the coordinator records their terminal outcomes according to policy.
 func (d *daemon) resumeBackfills() {
-	entries, err := os.ReadDir(d.backfillDir())
+	ids, err := d.backfillStore().ListIDs()
 	if err != nil {
 		return
 	}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || strings.HasSuffix(e.Name(), ".tmp") {
-			continue
-		}
-		id := strings.TrimSuffix(e.Name(), ".json")
-		rec, err := d.loadBackfill(id)
+	for _, id := range ids {
+		backfillStateMu.Lock()
+		m, _, err := d.loadBackfillManifestLocked(id)
 		if err != nil {
+			backfillStateMu.Unlock()
 			log.Printf("backfill %s: resume load: %v", id, err)
 			continue
 		}
-		if !backfillNonTerminal(rec.State) {
+		d.backfillStore().CleanupOrphans(id)
+		nonTerminal := backfillNonTerminal(m.State)
+		backfillStateMu.Unlock()
+		if !nonTerminal {
 			continue
 		}
 		d.ensureBackfillCoordinator(id)

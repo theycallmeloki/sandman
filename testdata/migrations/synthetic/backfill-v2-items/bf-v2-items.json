@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 2,
+  "id": "bf-v2-items",
+  "state": "running",
+  "repo": "src",
+  "branches": ["master"],
+  "from": "1111111111111111111111111111111111111111",
+  "to": "2222222222222222222222222222222222222222",
+  "failedOnly": false,
+  "maxConcurrency": 1,
+  "downstreamPolicy": "none",
+  "destinationBranch": "backfill",
+  "failurePolicy": "continue",
+  "inputPolicy": "original",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "startedAt": "2026-01-01T00:00:01Z",
+  "cancelRequested": false,
+  "items": [
+    {
+      "pipeline": "proc",
+      "revision": "1111111111111111111111111111111111111111",
+      "branch": "master",
+      "destinationBranch": "backfill",
+      "state": "success",
+      "jobId": "bf-job-done",
+      "outputCommit": "3333333333333333333333333333333333333333",
+      "provenance": ["1111111111111111111111111111111111111111", "3333333333333333333333333333333333333333"],
+      "started": "2026-01-01T00:00:01Z",
+      "finished": "2026-01-01T00:00:02Z",
+      "inputPolicy": "original",
+      "inputBindings": [
+        {
+          "key": "src",
+          "name": "src",
+          "repo": "src",
+          "branch": "master",
+          "commit": "1111111111111111111111111111111111111111",
+          "source": "selected"
+        }
+      ],
+      "pipelineVersion": 1,
+      "specCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "frozenPipeline": {
+        "name": "proc",
+        "version": 1,
+        "specCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "imageDigest": null,
+        "pipeline": {
+          "name": "proc",
+          "transform": {"image": "alpine"},
+          "input": {"name": "src", "repo": "src", "branch": "master", "glob": "/*"},
+          "outputBranch": "master"
+        },
+        "outputBranch": "master",
+        "sideEffects": {
+          "version": 1,
+          "historical": true,
+          "outputBranchIsolated": true,
+          "outputBranch": "backfill",
+          "egressEnabled": false,
+          "statsEnabled": false,
+          "dedupMode": "isolated",
+          "downstreamEnabled": false,
+          "pipelineStateMutationsEnabled": false
+        }
+      }
+    },
+    {
+      "pipeline": "proc",
+      "revision": "2222222222222222222222222222222222222222",
+      "branch": "master",
+      "destinationBranch": "backfill",
+      "state": "pending",
+      "provenance": ["2222222222222222222222222222222222222222"],
+      "inputPolicy": "original",
+      "inputBindings": [
+        {
+          "key": "src",
+          "name": "src",
+          "repo": "src",
+          "branch": "master",
+          "commit": "2222222222222222222222222222222222222222",
+          "source": "selected"
+        }
+      ],
+      "pipelineVersion": 1,
+      "specCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "frozenPipeline": {
+        "name": "proc",
+        "version": 1,
+        "specCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "imageDigest": null,
+        "pipeline": {
+          "name": "proc",
+          "transform": {"image": "alpine"},
+          "input": {"name": "src", "repo": "src", "branch": "master", "glob": "/*"},
+          "outputBranch": "master"
+        },
+        "outputBranch": "master",
+        "sideEffects": {
+          "version": 1,
+          "historical": true,
+          "outputBranchIsolated": true,
+          "outputBranch": "backfill",
+          "egressEnabled": false,
+          "statsEnabled": false,
+          "dedupMode": "isolated",
+          "downstreamEnabled": false,
+          "pipelineStateMutationsEnabled": false
+        }
+      }
+    }
+  ],
+  "progress": {
+    "total": 2,
+    "pending": 1,
+    "running": 0,
+    "success": 1,
+    "failure": 0,
+    "killed": 0,
+    "skipped": 0,
+    "runningJobs": []
+  },
+  "warnings": [],
+  "sideEffects": {
+    "version": 1,
+    "historical": true,
+    "outputBranchIsolated": true,
+    "outputBranch": "backfill",
+    "egressEnabled": false,
+    "statsEnabled": false,
+    "dedupMode": "isolated",
+    "downstreamEnabled": false,
+    "pipelineStateMutationsEnabled": false
+  },
+  "frozenPipelines": [
+    {
+      "name": "proc",
+      "version": 1,
+      "specCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "imageDigest": null,
+      "pipeline": {
+        "name": "proc",
+        "transform": {"image": "alpine"},
+        "input": {"name": "src", "repo": "src", "branch": "master", "glob": "/*"},
+        "outputBranch": "master"
+      },
+      "outputBranch": "master",
+      "sideEffects": {
+        "version": 1,
+        "historical": true,
+        "outputBranchIsolated": true,
+        "outputBranch": "backfill",
+        "egressEnabled": false,
+        "statsEnabled": false,
+        "dedupMode": "isolated",
+        "downstreamEnabled": false,
+        "pipelineStateMutationsEnabled": false
+      }
+    }
+  ]
+}

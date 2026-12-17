@@ -1,12 +1,15 @@
 package main
 
-// Durable backfill metadata scaling benchmark (sandman-9j9.2.23 / B9).
+// Durable backfill metadata scaling benchmark (sandman-9j9.2.23 / B9,
+// updated for the chunked layout in sandman-9j9.2.24).
 //
-// The backfill coordinator persists one JSON record containing every planned
-// item under <state>/backfills/<id>.json. Every load decodes and normalizes
-// all items; every progress update rewrites the full record. This harness
-// measures those operations at increasing item counts so a redesign
-// (sandman-9j9.2.24) can compare the same shapes.
+// A backfill is stored as a compact manifest (<state>/backfills/<id>.json),
+// immutable plan chunks, and bounded mutable progress chunks. This harness
+// measures the chunked representation's bounded operations at increasing item
+// counts: manifest load, single-item chunk lookup, O(1) manifest state reads,
+// active-only reconcile, and single-item progress update (chunk rewrite +
+// manifest write). The full lifecycle should be linear in N instead of
+// quadratic because each transition is bounded by the plan chunk size.
 //
 // Run directly (always use -benchtime=1x; -count repeats the sample):
 //
@@ -30,6 +33,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/backfill"
 )
 
 const backfillBenchID = "bench-backfill"
@@ -68,9 +72,8 @@ func backfillBenchSizes(b *testing.B) []int {
 // backfillBenchLifecycleOps returns how many single-item progress updates the
 // lifecycle sub-benchmark executes for a record of n items. At 100 items the
 // full item lifecycle is run (n updates); larger records take a bounded sample
-// so the observed quadratic rewrite cost cannot exhaust the run budget. The
-// sample size is reported and the projected full-lifecycle cost is a separate,
-// clearly labelled extrapolation.
+// so the run budget stays small. The new chunked updates are already bounded
+// per item; the projection multiplies the measured per-update cost by N.
 func backfillBenchLifecycleOps(b *testing.B, n int) int {
 	b.Helper()
 	if raw := strings.TrimSpace(os.Getenv("SANDMAN_BENCH_BACKFILL_LIFECYCLE_OPS")); raw != "" {
@@ -94,8 +97,8 @@ func backfillBenchLifecycleOps(b *testing.B, n int) int {
 }
 
 // backfillBenchSnapshot builds a realistic schema-version-2 frozen pipeline
-// snapshot. Every item embeds its own copy in production records; JSON
-// decoding therefore allocates one copy per item.
+// snapshot. The chunked layout stores this snapshot once in PlanMeta instead
+// of duplicating it per item.
 func backfillBenchSnapshot() client.BackfillPipelineSnapshot {
 	digest := "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	dest := "backfill"
@@ -126,9 +129,7 @@ func backfillBenchSnapshot() client.BackfillPipelineSnapshot {
 	}
 }
 
-// backfillBenchItem builds one frozen planned item for revision index i. The
-// frozen snapshot pointer is shared while constructing the fixture; JSON
-// serialization writes a full copy per item, matching persisted records.
+// backfillBenchItem builds one frozen planned item for revision index i.
 func backfillBenchItem(i int, snap *client.BackfillPipelineSnapshot, state string) client.BackfillItem {
 	rev := fmt.Sprintf("%040x", i+1)
 	item := client.BackfillItem{
@@ -158,12 +159,12 @@ func backfillBenchItem(i int, snap *client.BackfillPipelineSnapshot, state strin
 func backfillBenchRecord(n int) *client.BackfillRecord {
 	snap := backfillBenchSnapshot()
 	items := make([]client.BackfillItem, n)
-	for i := range items {
+	for idx := range n {
 		state := client.BackfillItemPending
-		if i == 0 {
+		if idx == 0 {
 			state = client.BackfillItemRunning
 		}
-		items[i] = backfillBenchItem(i, &snap, state)
+		items[idx] = backfillBenchItem(idx, &snap, state)
 	}
 	jobID := "bench-job-running-0000"
 	items[0].JobID = jobID
@@ -204,11 +205,13 @@ func writeBackfillBenchJob(b *testing.B, state, jobID string) {
 }
 
 type backfillBenchFixture struct {
-	d          *daemon
-	loaded     *client.BackfillRecord
-	recordPath string
-	recordSize int64
-	stats      fixtureStats
+	d            *daemon
+	manifest     *backfill.Manifest
+	meta         *backfill.PlanMeta
+	recordPath   string
+	recordSize   int64
+	manifestSize int64
+	stats        fixtureStats
 }
 
 func newBackfillBenchFixture(b *testing.B, n int) backfillBenchFixture {
@@ -223,44 +226,68 @@ func newBackfillBenchFixture(b *testing.B, n int) backfillBenchFixture {
 	if err := d.saveBackfill(rec); err != nil {
 		b.Fatalf("seed backfill record (%d items): %v", n, err)
 	}
-	recordPath := d.backfillPath(rec.ID)
-	info, err := os.Stat(recordPath)
+	st := d.backfillStore()
+	manifest, err := st.LoadManifest(rec.ID)
 	if err != nil {
-		b.Fatalf("stat seeded backfill record: %v", err)
+		b.Fatalf("load seeded backfill manifest: %v", err)
 	}
-	loaded, err := d.loadBackfill(rec.ID)
+	meta, err := st.LoadPlanMeta(rec.ID, manifest.Generation)
 	if err != nil {
-		b.Fatalf("load seeded backfill record: %v", err)
+		b.Fatalf("load seeded backfill plan meta: %v", err)
+	}
+	recordPath := d.backfillPath(rec.ID)
+	manifestInfo, err := os.Stat(recordPath)
+	if err != nil {
+		b.Fatalf("stat seeded backfill manifest: %v", err)
+	}
+	files, bytes := int64(0), int64(0)
+	if err := filepath.Walk(filepath.Join(state, "backfills"), func(_ string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			files++
+			bytes += info.Size()
+		}
+		return nil
+	}); err != nil {
+		b.Fatalf("walk seeded backfill layout: %v", err)
 	}
 	setup := time.Since(start)
 	return backfillBenchFixture{
-		d:          d,
-		loaded:     loaded,
-		recordPath: recordPath,
-		recordSize: info.Size(),
+		d:            d,
+		manifest:     manifest,
+		meta:         meta,
+		recordPath:   recordPath,
+		recordSize:   bytes,
+		manifestSize: manifestInfo.Size(),
 		stats: fixtureStats{
-			Files: 1,
-			Bytes: info.Size(),
+			Files: int(files),
+			Bytes: bytes,
 			Setup: setup,
 		},
 	}
 }
 
-// backfillBenchProgressMutation marks one pending item successful with its
-// durable job/output evidence, matching the coordinator's item completion
-// update. Repeat invocations rewrite the same item values so the record size
-// and shape remain stable while the full load-modify-save cycle is measured.
-func backfillBenchCompleteItem(r *client.BackfillRecord, idx int) {
-	if idx < 0 || idx >= len(r.Items) {
-		return
+func backfillBenchOutcome(idx int) backfillItemOutcome {
+	rev := fmt.Sprintf("%040x", idx+1)
+	out := fmt.Sprintf("%040x", 1<<40+uint64(idx))
+	return backfillItemOutcome{
+		Index:        idx,
+		State:        client.BackfillItemSuccess,
+		JobID:        fmt.Sprintf("bench-job-%06d", idx),
+		OutputCommit: out,
+		Provenance:   []string{rev, out},
+		Started:      "2026-01-01T00:00:01Z",
+		Finished:     "2026-01-01T00:00:02Z",
 	}
-	it := &r.Items[idx]
-	it.State = client.BackfillItemSuccess
-	it.JobID = fmt.Sprintf("bench-job-%06d", idx)
-	it.OutputCommit = fmt.Sprintf("%040x", 1<<40+uint64(idx))
-	it.Provenance = []string{it.Revision, it.OutputCommit}
-	it.Finished = "2026-01-01T00:00:02Z"
-	it.Reason = ""
+}
+
+func backfillBenchChunkWork(n int) int {
+	if n < backfill.DefaultPlanChunkSize {
+		return n
+	}
+	return backfill.DefaultPlanChunkSize
 }
 
 func backfillBenchExtra(fx backfillBenchFixture, n int, itemVisits float64, extra map[string]float64) map[string]float64 {
@@ -271,6 +298,9 @@ func backfillBenchExtra(fx backfillBenchFixture, n int, itemVisits float64, extr
 	extra["record_bytes"] = float64(fx.recordSize)
 	extra["record_mb"] = float64(fx.recordSize) / (1 << 20)
 	extra["bytes_per_item"] = float64(fx.recordSize) / float64(n)
+	extra["manifest_bytes"] = float64(fx.manifestSize)
+	extra["plan_chunks"] = float64(fx.manifest.Plan.Chunks)
+	extra["chunk_items"] = float64(backfillBenchChunkWork(n))
 	extra["item_visits"] = itemVisits
 	extra["visits_per_item"] = itemVisits / float64(n)
 	return extra
@@ -289,56 +319,83 @@ func benchmarkBackfillScalingSize(b *testing.B, n int) {
 	fx := newBackfillBenchFixture(b, n)
 	d := fx.d
 	id := backfillBenchID
+	st := d.backfillStore()
+	chunkWork := backfillBenchChunkWork(n)
 
-	b.Run("load_decode", func(b *testing.B) {
+	b.Run("load_manifest", func(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		memBefore := readBenchMem()
 		start := time.Now()
-		var loaded int
+		loaded := 0
 		for range b.N {
-			rec, err := d.loadBackfill(id)
+			backfillStateMu.Lock()
+			m, meta, err := d.loadBackfillManifestLocked(id)
+			backfillStateMu.Unlock()
 			if err != nil {
-				b.Fatalf("loadBackfill: %v", err)
+				b.Fatalf("loadBackfillManifestLocked: %v", err)
 			}
-			loaded += len(rec.Items)
+			loaded += m.Plan.Total + len(meta.FrozenPipelines)
 		}
 		wall := time.Since(start)
 		memAfter := readBenchMem()
 		b.StopTimer()
 		benchBackfillSink += loaded
-		if loaded != b.N*n {
-			b.Fatalf("loaded %d items over %d iterations, want %d", loaded, b.N, b.N*n)
+		if loaded < b.N*n {
+			b.Fatalf("loaded %d items over %d iterations, want >= %d", loaded, b.N, b.N*n)
 		}
-		// Decode (1 pass) + normalize provenance/progress (2 passes).
 		reportBenchMetrics(b, wall, fx.stats, memBefore, memAfter,
-			backfillBenchExtra(fx, n, float64(3*n*b.N), nil))
+			backfillBenchExtra(fx, n, float64(b.N), nil))
+	})
+
+	b.Run("item_lookup", func(b *testing.B) {
+		lookupIdx := n - 1
+		b.ReportAllocs()
+		b.ResetTimer()
+		memBefore := readBenchMem()
+		start := time.Now()
+		loaded := 0
+		for range b.N {
+			it, err := st.LoadItem(id, fx.manifest, fx.meta, lookupIdx)
+			if err != nil {
+				b.Fatalf("LoadItem: %v", err)
+			}
+			loaded += len(it.Revision)
+		}
+		wall := time.Since(start)
+		memAfter := readBenchMem()
+		b.StopTimer()
+		benchBackfillSink += loaded
+		if loaded != b.N*40 {
+			b.Fatalf("loaded revision bytes %d, want %d", loaded, b.N*40)
+		}
+		// Bounded: one plan chunk + one progress chunk (<= chunk size).
+		reportBenchMetrics(b, wall, fx.stats, memBefore, memAfter,
+			backfillBenchExtra(fx, n, float64(2*chunkWork*b.N), nil))
 	})
 
 	b.Run("state_scan", func(b *testing.B) {
-		rec := fx.loaded
+		m := fx.manifest
 		b.ReportAllocs()
 		b.ResetTimer()
 		memBefore := readBenchMem()
 		start := time.Now()
 		visits := 0
 		for range b.N {
-			visits += backfillActiveCount(rec)
-			visits += backfillPendingCount(rec)
-			if backfillHasFailure(rec) {
+			visits += m.ActiveCount()
+			visits += m.PendingCount()
+			if m.HasFailure() {
 				visits += 1000000
 			}
-			visits += backfillNextPending(rec)
+			visits += m.NextPendingIndex()
 		}
 		wall := time.Since(start)
 		memAfter := readBenchMem()
 		b.StopTimer()
 		benchBackfillSink += visits
-		// Fixture: item 0 running, rest pending, no failures.
-		// active/pending/failure scan n items; nextPending stops at index 1.
-		scanVisits := 3*n + 2
+		// Manifest counters/cursor are O(1): no item loop.
 		reportBenchMetrics(b, wall, fx.stats, memBefore, memAfter,
-			backfillBenchExtra(fx, n, float64(scanVisits*b.N), nil))
+			backfillBenchExtra(fx, n, float64(1*b.N), nil))
 	})
 
 	b.Run("reconcile_pass", func(b *testing.B) {
@@ -354,41 +411,40 @@ func benchmarkBackfillScalingSize(b *testing.B, n int) {
 		wall := time.Since(start)
 		memAfter := readBenchMem()
 		b.StopTimer()
-		// Load/decode+norms (3n) + reconcile item scan (n) + one durable job
-		// record load (not an item visit). No terminal outcomes => no rewrite.
+		// Active-only: manifest+meta, one active item plan chunk, one job
+		// lookup. No full-record scan and no rewrite when nothing settled.
 		reportBenchMetrics(b, wall, fx.stats, memBefore, memAfter,
-			backfillBenchExtra(fx, n, float64(4*n*b.N), nil))
+			backfillBenchExtra(fx, n, float64((chunkWork+1)*b.N), nil))
 	})
 
 	b.Run("update_item_write", func(b *testing.B) {
+		idx := n - 1
+		outcome := backfillBenchOutcome(idx)
 		b.ReportAllocs()
 		b.ResetTimer()
 		memBefore := readBenchMem()
 		start := time.Now()
 		for range b.N {
-			_, err := d.updateBackfill(id, func(r *client.BackfillRecord) error {
-				backfillBenchCompleteItem(r, len(r.Items)-1)
-				return nil
-			})
-			if err != nil {
-				b.Fatalf("updateBackfill: %v", err)
+			if _, err := d.applyBackfillItemOutcomes(id, []backfillItemOutcome{outcome}); err != nil {
+				b.Fatalf("applyBackfillItemOutcomes: %v", err)
 			}
 		}
 		wall := time.Since(start)
 		memAfter := readBenchMem()
 		b.StopTimer()
-		// load 3n + mutate 1 + encode/normalize 3n + updateBackfill slice copy n.
+		// Bounded: load item (plan+progress chunk) + rewrite one progress
+		// chunk (<= chunk size entries) + compact manifest write.
 		reportBenchMetrics(b, wall, fx.stats, memBefore, memAfter,
-			backfillBenchExtra(fx, n, float64((7*n+1)*b.N), nil))
+			backfillBenchExtra(fx, n, float64((2*chunkWork+1)*b.N), nil))
 	})
 
-	// lifecycle_updates advances one item per update, each doing a full
-	// load-modify-save. For larger sizes it runs a bounded sample of updates
-	// (see backfillBenchLifecycleOps); projected_full_* extrapolates from the
-	// measured per-update cost and is not a measured full-lifecycle run.
+	// lifecycle_updates advances one item per bounded update. At 100 items
+	// it runs all 100 updates; larger sizes run a bounded sample. The
+	// projected full lifecycle multiplies the measured per-update cost by N.
 	b.Run("lifecycle_updates_sample", func(b *testing.B) {
 		ops := backfillBenchLifecycleOps(b, n)
-		perIterVisits := float64(ops) * float64(7*n+1)
+		perUpdateVisits := float64(2*chunkWork + 1)
+		perIterVisits := float64(ops) * perUpdateVisits
 		b.ReportAllocs()
 		b.ResetTimer()
 		memBefore := readBenchMem()
@@ -396,12 +452,8 @@ func benchmarkBackfillScalingSize(b *testing.B, n int) {
 		for range b.N {
 			for i := range ops {
 				idx := i % n
-				_, err := d.updateBackfill(id, func(r *client.BackfillRecord) error {
-					backfillBenchCompleteItem(r, idx)
-					return nil
-				})
-				if err != nil {
-					b.Fatalf("updateBackfill lifecycle item %d: %v", i, err)
+				if _, err := d.applyBackfillItemOutcomes(id, []backfillItemOutcome{backfillBenchOutcome(idx)}); err != nil {
+					b.Fatalf("applyBackfillItemOutcomes lifecycle item %d: %v", i, err)
 				}
 			}
 		}
@@ -412,7 +464,7 @@ func benchmarkBackfillScalingSize(b *testing.B, n int) {
 		if b.N > 0 {
 			perIter = wall / time.Duration(b.N)
 		}
-		fullProjected := perIter * time.Duration(n/ops) // integer ceil below
+		fullProjected := perIter * time.Duration(n/ops)
 		if n%ops != 0 {
 			fullProjected += perIter
 		}
@@ -426,7 +478,7 @@ func benchmarkBackfillScalingSize(b *testing.B, n int) {
 			"ms_per_update":          msPerUpdate,
 			"item_visits_per_op":     perIterVisits,
 			"projected_full_updates": float64(n),
-			"projected_full_visits":  float64(n) * float64(7*n+1),
+			"projected_full_visits":  float64(n) * perUpdateVisits,
 			"projected_full_ms":      float64(fullProjected.Microseconds()) / 1000,
 			"sample_fraction":        float64(ops) / float64(n),
 		})

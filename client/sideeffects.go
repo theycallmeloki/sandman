@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // SideEffectPolicyVersion is the schema version of the explicit
@@ -121,7 +122,7 @@ func (p SideEffectPolicy) Validate() error {
 		if !p.OutputBranchIsolated {
 			return policyMismatch("outputBranchIsolated", p.OutputBranchIsolated, true)
 		}
-		if p.OutputBranch == "" {
+		if strings.TrimSpace(p.OutputBranch) == "" {
 			return policyMismatch("outputBranch", p.OutputBranch, "<non-empty isolated branch>")
 		}
 		if p.EgressEnabled {
@@ -158,6 +159,45 @@ func (p SideEffectPolicy) Equal(o SideEffectPolicy) bool {
 	return p == o
 }
 
+// The Allows* helpers are the fail-closed enforcement gates for Sandman-managed
+// side effects. An invalid or mismatched policy authorizes nothing; callers
+// never fall back to an "unset means live" shortcut once a policy is present.
+
+// AllowsEgress reports whether the policy is valid and external egress may run.
+func (p SideEffectPolicy) AllowsEgress() bool {
+	return p.Validate() == nil && p.EgressEnabled
+}
+
+// AllowsStats reports whether the policy is valid and statistics publication
+// may run.
+func (p SideEffectPolicy) AllowsStats() bool {
+	return p.Validate() == nil && p.StatsEnabled
+}
+
+// AllowsDownstream reports whether the policy is valid and finished revisions
+// may propagate downstream.
+func (p SideEffectPolicy) AllowsDownstream() bool {
+	return p.Validate() == nil && p.DownstreamEnabled
+}
+
+// AllowsPipelineStateMutations reports whether the policy is valid and live
+// pipeline state/health transitions may be performed.
+func (p SideEffectPolicy) AllowsPipelineStateMutations() bool {
+	return p.Validate() == nil && p.PipelineStateMutationsEnabled
+}
+
+// UsesIsolatedDedup reports whether the policy is valid and requires the
+// isolated historical cache namespace instead of the live dedup table.
+func (p SideEffectPolicy) UsesIsolatedDedup() bool {
+	return p.Validate() == nil && p.DedupMode == DedupModeIsolated
+}
+
+// UsesLiveDedup reports whether the policy is valid and uses the live pipeline
+// dedup table.
+func (p SideEffectPolicy) UsesLiveDedup() bool {
+	return p.Validate() == nil && p.DedupMode == DedupModeLive
+}
+
 // ExecutionIdentity is the version-aware cache-equivalence identity of one
 // execution: the pipeline version and specification commit, the transform
 // identity, the immutable image digest, and the relevant execution
@@ -175,6 +215,17 @@ type ExecutionIdentity struct {
 // Equal reports whether every identity component matches.
 func (id ExecutionIdentity) Equal(o ExecutionIdentity) bool {
 	return id == o
+}
+
+// Complete reports whether every identity component is present. An incomplete
+// identity cannot prove cache equivalence: consumers must treat it as a cache
+// miss and never reuse a prior datum result under it.
+func (id ExecutionIdentity) Complete() bool {
+	return id.PipelineVersion > 0 &&
+		strings.TrimSpace(id.SpecCommit) != "" &&
+		strings.TrimSpace(id.TransformHash) != "" &&
+		strings.TrimSpace(id.ImageDigest) != "" &&
+		strings.TrimSpace(id.ExecutionConfigHash) != ""
 }
 
 // Key returns the deterministic content digest of the identity. It is the

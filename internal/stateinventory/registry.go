@@ -599,7 +599,7 @@ func all() []Entry {
 			Kind:        KindDirectory,
 			Owner:       "backfill_exec.go and internal/backfill",
 			Authority:   Authoritative,
-			Description: "Durable backfill records (<id>.json) including progress, item state, and frozen pipeline snapshots.",
+			Description: "Durable chunked backfill state: <id>.json manifest, immutable plan/meta.json and plan/chunk-*.json snapshots, and bounded progress/*.json chunks (legacy single-file records migrate on read).",
 			Backup:      BackupPolicy{Included: true, Capture: CaptureDirectory},
 			Restore: RestorePolicy{
 				Behavior: RestoreExtract,
@@ -612,12 +612,13 @@ func all() []Entry {
 			Reset: ResetPolicy{Behavior: ResetWipe},
 			GC:    GCPolicy{Protected: true},
 			ConsistencyChecks: []string{
-				"backfill records parse and running records resume without duplicate work",
+				"backfill manifest, plan chunks, and progress chunks parse and agree",
+				"running records resume without duplicate work",
 				"frozen pipeline snapshots match referenced pipeline versions",
 			},
 			Diagnostics:   []string{"sandman backfill status", "sandman doctor", "sandman storage"},
 			SchemaVersion: 2,
-			Upgrade:       "schemaVersion 2 backfill records; v1 records migrate to v2 by materializing schemaVersion, inputPolicy, and warning fields",
+			Upgrade:       "schemaVersion 2 manifests; v1 single-record files migrate to schema v2 and chunked-v1 layout atomically on read/startup; immutable plan chunks are generation-scoped",
 		},
 		{
 			Name:        RootMetadata,

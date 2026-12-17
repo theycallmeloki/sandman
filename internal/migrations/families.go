@@ -54,7 +54,7 @@ func BuiltinRegistry() *Registry {
 	r.MustRegister(Descriptor{
 		Family:         "backfills",
 		CurrentVersion: 2,
-		Description:    "durable backfill records under backfills/<id>.json",
+		Description:    "durable backfill manifests under backfills/<id>.json plus bounded plan/progress chunks under backfills/<id>/ (legacy single-record files remain readable)",
 		Migrations: []Migration{
 			{
 				From:        0,
@@ -68,7 +68,7 @@ func BuiltinRegistry() *Registry {
 				From:        1,
 				To:          2,
 				Name:        "backfills-schema-v2",
-				Description: "record schemaVersion=2 and inputPolicy=original for legacy backfill records and add the documented reconstruction warning; item data is preserved",
+				Description: "record schemaVersion=2 and inputPolicy=original for legacy single-record backfill files and add the documented reconstruction warning; item data is preserved; chunked manifests are already schemaVersion 2 and untouched",
 				Reversible:  true,
 				Apply:       migrateBackfillsV2,
 			},

@@ -23,20 +23,17 @@ import (
 // succeeded — output success alone never makes the job successful when
 // the destination could not be written.
 //
-// When a SideEffectPolicy is supplied and disables egress (the default
-// for historical replay/backfill executions), runEgress returns nil
-// without inspecting or touching the destination directory at all. This
-// is the last-line guard; settlement also refuses to invoke egress for a
+// The validated SideEffectPolicy is required: historical replay/backfill
+// policies disable egress, in which case runEgress returns nil without
+// inspecting or touching the destination directory at all. This is the
+// last-line guard; settlement also refuses to invoke egress for a
 // policy-disabled run.
-func (d *daemon) runEgress(pl pipelineRec, outCommit client.Commit, policies ...client.SideEffectPolicy) error {
-	if len(policies) > 0 {
-		policy := policies[0]
-		if err := policy.Validate(); err != nil {
-			return fmt.Errorf("egress refused: %w", err)
-		}
-		if !policy.EgressEnabled {
-			return nil
-		}
+func (d *daemon) runEgress(pl pipelineRec, outCommit client.Commit, policy client.SideEffectPolicy) error {
+	if err := policy.Validate(); err != nil {
+		return fmt.Errorf("egress refused: %w", err)
+	}
+	if !policy.AllowsEgress() {
+		return nil
 	}
 	if pl.Pipeline.Egress == nil {
 		return nil
