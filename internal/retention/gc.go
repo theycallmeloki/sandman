@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/stateinventory"
 )
 
 // GC candidate reasons are stable machine strings in the GC plan JSON.
@@ -74,12 +75,16 @@ func PlanGC(in GCInput) (client.GCPlan, error) {
 			if finished.IsZero() {
 				continue
 			}
+			scratchRoot := jobsRoot(in.StateDir)
+			if roots := stateinventory.GCEligibleRoots(stateinventory.GCEligibleExpiredJobScratch); len(roots) > 0 {
+				scratchRoot = filepath.Join(in.StateDir, roots[0])
+			}
 			for _, sub := range ScratchDirs() {
 				ret := subdirRetention(sub, in.Policy.JobScratch, in.Policy.JobViews)
 				if ret <= 0 || in.Now.Sub(finished) < ret {
 					continue
 				}
-				p := filepath.Join(in.StateDir, "jobs", j.ID, sub)
+				p := filepath.Join(scratchRoot, j.ID, sub)
 				if !osStatDir(p) {
 					continue
 				}
@@ -119,7 +124,7 @@ func PlanGC(in GCInput) (client.GCPlan, error) {
 // set, returning the number removed. It only deletes files under
 // repos/.objects/<2-char>/ and never touches metadata.
 func CollectGarbage(stateDir string, refs ReferenceSet) (int, error) {
-	objectsDir := filepath.Join(stateDir, "repos", ".objects")
+	objectsDir := objectStoreDir(stateDir)
 	entries, err := os.ReadDir(objectsDir)
 	if err != nil {
 		return 0, nil

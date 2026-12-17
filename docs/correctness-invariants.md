@@ -461,9 +461,11 @@ Backup and restore completeness (A3/A3.1) is part of the recovery contract:
   write lock is held, so a captured ref and its commit and blobs are present
   in the same archive. Daemon-owned roots are explicit (`jobs`, `pipelines`,
   `dedup`, `logs`, `spout`, `triggers`, `transactions`, `deliveries`,
-  `journal`, `audit`, `recovery`, `health`, `artifacts`, `backfills`);
-  temporary `.tmp` files are omitted, and each regular file is hashed from
-  the exact bytes written into the archive.
+  `journal`, `audit`, `recovery`, `health`, `artifacts`, `backfills`,
+  `metadata`); the canonical ownership and lifecycle table is
+  [state-ownership.md](state-ownership.md). Temporary `.tmp` files are
+  omitted, and each regular file is hashed from the exact bytes written into
+  the archive.
 - Secret material is excluded by design: the `secrets` root and each job's
   `jobs/<id>/secrets` subtree are not archived; all other job files remain.
   Delivery `deliveries/.index` and `deliveries/.compacted` state is captured
@@ -623,11 +625,11 @@ refused rather than merged.
 Observable behavior:
 
 - Backups include the complete authoritative control-plane inventory
-  (`repos`, `tags`, `jobs`, `pipelines`, `dedup`, `logs`, `spout`, `triggers`,
-  `transactions`, `deliveries`, `journal`, `audit`, `recovery`, `health`,
-  `artifacts`, `backfills`) and end with a versioned manifest listing every
-  regular file's path, size, and SHA-256, plus captured state and excluded
-  roots.
+   (`repos`, `tags`, `jobs`, `pipelines`, `dedup`, `logs`, `spout`, `triggers`,
+   `transactions`, `deliveries`, `journal`, `audit`, `recovery`, `health`,
+   `artifacts`, `backfills`, `metadata`) and end with a versioned manifest
+   listing every regular file's path, size, and SHA-256, plus captured state
+   and excluded roots; see [state-ownership.md](state-ownership.md).
 - The store refs/commits/blobs and tags are captured under the store write
   lock; daemon-owned directories are written atomically per file with `.tmp`
   scratch excluded. Secrets (`secrets/`, `jobs/<id>/secrets/`) are never

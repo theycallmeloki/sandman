@@ -1,4 +1,10 @@
-# Worker input caching and scheduler affinity
+ # Worker input caching and scheduler affinity
+
+Worker cache ownership and lifecycle (local worker state, rebuildable
+authority, no daemon backup, eviction retention, reset, GC eligibility,
+consistency, diagnostics, and schema contract) are declared separately in the
+[state-ownership.md](state-ownership.md#worker-local-state-outside-the-daemon-state-directory)
+registry table.
 
 Execution hosts can keep a local content-addressed cache of the input file
 blobs their datums read. The cache is **rebuildable derived state**: it is

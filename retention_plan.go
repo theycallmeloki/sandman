@@ -12,6 +12,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/retention"
+	"sandman/internal/stateinventory"
 )
 
 // daemonJobSource adapts the rebuildable job index and live registry to the
@@ -119,7 +120,7 @@ func (d *daemon) retentionReferencesFrom(repoNames []string, commitsByRepo map[s
 
 	// Branch heads: every ref file, walking commit ancestry later.
 	for _, repo := range repoNames {
-		refsDir := filepath.Join(d.state, "repos", repo, "refs")
+		refsDir := filepath.Join(d.state, stateinventory.RootRepos, repo, "refs")
 		entries, err := os.ReadDir(refsDir)
 		if err != nil {
 			continue
@@ -141,12 +142,12 @@ func (d *daemon) retentionReferencesFrom(repoNames []string, commitsByRepo map[s
 	}
 
 	// Tags hold references too.
-	if tagEntries, err := os.ReadDir(filepath.Join(d.state, "tags")); err == nil {
+	if tagEntries, err := os.ReadDir(filepath.Join(d.state, stateinventory.RootTags)); err == nil {
 		for _, e := range tagEntries {
 			if e.IsDir() {
 				continue
 			}
-			b, err := os.ReadFile(filepath.Join(d.state, "tags", e.Name()))
+			b, err := os.ReadFile(filepath.Join(d.state, stateinventory.RootTags, e.Name()))
 			if err != nil {
 				continue
 			}
@@ -174,12 +175,12 @@ func (d *daemon) retentionReferencesFrom(repoNames []string, commitsByRepo map[s
 		})
 	}
 	// Transaction finish journals.
-	if txDirs, err := os.ReadDir(filepath.Join(d.state, "transactions")); err == nil {
+	if txDirs, err := os.ReadDir(filepath.Join(d.state, stateinventory.RootTransactions)); err == nil {
 		for _, td := range txDirs {
 			if !td.IsDir() {
 				continue
 			}
-			jp := filepath.Join(d.state, "transactions", td.Name(), txJournalName)
+			jp := filepath.Join(d.state, stateinventory.RootTransactions, td.Name(), txJournalName)
 			b, err := os.ReadFile(jp)
 			if err != nil {
 				continue

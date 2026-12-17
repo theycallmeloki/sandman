@@ -12,6 +12,7 @@ import (
 	"sandman/client"
 	"sandman/internal/publication"
 	"sandman/internal/retention"
+	"sandman/internal/stateinventory"
 )
 
 // Job scratch subtrees are owned by internal/retention (retention.IsScratchDir);
@@ -80,7 +81,7 @@ func (c *storageCommitAttr) shas() []string {
 // directory (including the internal spec repository). No job history is
 // scanned here; repository commits are the storage report's logical index.
 func (d *daemon) readStorageRepoCommits() ([]string, map[string][]*storageCommitAttr, error) {
-	reposDir := filepath.Join(d.state, "repos")
+	reposDir := filepath.Join(d.state, stateinventory.RootRepos)
 	entries, err := os.ReadDir(reposDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -209,7 +210,7 @@ type storagePipelineInfo struct {
 // history.
 func (d *daemon) readStoragePipelines() map[string]storagePipelineInfo {
 	out := map[string]storagePipelineInfo{}
-	entries, err := os.ReadDir(filepath.Join(d.state, "pipelines"))
+	entries, err := os.ReadDir(filepath.Join(d.state, stateinventory.RootPipelines))
 	if err != nil {
 		return out
 	}
@@ -217,7 +218,7 @@ func (d *daemon) readStoragePipelines() map[string]storagePipelineInfo {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(d.state, "pipelines", e.Name()))
+		b, err := os.ReadFile(filepath.Join(d.state, stateinventory.RootPipelines, e.Name()))
 		if err != nil {
 			continue
 		}
@@ -504,8 +505,14 @@ func (d *daemon) storageReport(now time.Time) (client.StorageReport, error) {
 	pipelinePending := map[string]int64{}
 
 	// Single walk over the state tree: classify regular files into storage
-	// categories and attribute them to repo/pipeline owners. Paths are never
-	// returned; only aggregates leave this function.
+	// categories and attribute them to repo/pipeline owners using the
+	// registered state root names. Paths are never returned; only aggregates
+	// leave this function.
+	reposPrefix := stateinventory.RootRepos + "/"
+	objectsPrefix := stateinventory.RootRepos + "/.objects/"
+	logsPrefix := stateinventory.RootLogs + "/"
+	jobsPrefix := stateinventory.RootJobs + "/"
+	pipelinesPrefix := stateinventory.RootPipelines + "/"
 	err = filepath.WalkDir(d.state, func(path string, de os.DirEntry, err error) error {
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -528,7 +535,7 @@ func (d *daemon) storageReport(now time.Time) (client.StorageReport, error) {
 		size := info.Size()
 		pendingOwner, isPendingPath := pendingOwners[filepath.Clean(path)]
 		switch {
-		case strings.HasPrefix(rel, "repos/.objects/"):
+		case strings.HasPrefix(rel, objectsPrefix):
 			parts := strings.Split(rel, "/")
 			if len(parts) >= 4 {
 				sha := parts[2] + parts[3]
@@ -539,7 +546,7 @@ func (d *daemon) storageReport(now time.Time) (client.StorageReport, error) {
 			if !strings.HasPrefix(de.Name(), ".") && !strings.HasSuffix(de.Name(), ".tmp") {
 				out.Repositories.Blobs++
 			}
-		case strings.HasPrefix(rel, "logs/"):
+		case strings.HasPrefix(rel, logsPrefix):
 			out.LogsBytes += size
 			parts := strings.Split(rel, "/")
 			if len(parts) >= 2 {
@@ -549,7 +556,7 @@ func (d *daemon) storageReport(now time.Time) (client.StorageReport, error) {
 					}
 				}
 			}
-		case strings.HasPrefix(rel, "jobs/"):
+		case strings.HasPrefix(rel, jobsPrefix):
 			parts := strings.Split(rel, "/")
 			if len(parts) >= 3 && retention.IsScratchDir(parts[2]) {
 				out.JobScratchBytes += size
@@ -574,7 +581,7 @@ func (d *daemon) storageReport(now time.Time) (client.StorageReport, error) {
 			}
 		default:
 			out.MetadataBytes += size
-			if strings.HasPrefix(rel, "repos/") {
+			if strings.HasPrefix(rel, reposPrefix) {
 				parts := strings.Split(rel, "/")
 				if len(parts) >= 2 && parts[1] != ".objects" {
 					repo := parts[1]
@@ -583,7 +590,7 @@ func (d *daemon) storageReport(now time.Time) (client.StorageReport, error) {
 						pipelineMeta[repo] += size
 					}
 				}
-			} else if strings.HasPrefix(rel, "pipelines/") {
+			} else if strings.HasPrefix(rel, pipelinesPrefix) {
 				parts := strings.Split(rel, "/")
 				if len(parts) >= 2 {
 					name := strings.TrimSuffix(parts[1], ".json")

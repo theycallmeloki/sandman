@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/grandcat/zeroconf"
+	"sandman/internal/migrations"
 	"sandman/internal/store"
 )
 
@@ -201,6 +202,25 @@ func guard(fn func()) {
 	fn()
 }
 
+// migrateMetadataAtStartup applies the persisted metadata schema migrations
+// for stateDir through the built-in registry. It is the daemon's startup hook:
+// older state advances through ordered, idempotent migrations, current state
+// is a no-op, and newer or unsupported state is refused before the daemon
+// recovers or serves anything.
+func migrateMetadataAtStartup(stateDir string) (*migrations.Result, error) {
+	res, err := migrations.Apply(stateDir, migrations.Options{})
+	if err != nil {
+		return res, err
+	}
+	if len(res.Steps) > 0 {
+		log.Printf("sandmand: applied %d metadata migration step(s)", len(res.Steps))
+	}
+	if res.RecoveredInterrupted {
+		log.Printf("sandmand: recovered an interrupted metadata migration")
+	}
+	return res, nil
+}
+
 func cmdDaemon(args []string) {
 	fs := flag.NewFlagSet("daemon", flag.ExitOnError)
 	port := fs.Int("port", DefaultPort, "TCP listen port")
@@ -227,6 +247,12 @@ func cmdDaemon(args []string) {
 	}
 	if err := os.MkdirAll(filepath.Join(*state, "jobs"), 0o755); err != nil {
 		log.Fatalf("state dir: %v", err)
+	}
+	// Advance persisted metadata schema versions before any recovery/loading
+	// path reads state. Newer-version state is refused explicitly; a failed
+	// migration aborts startup rather than serving partially migrated state.
+	if _, err := migrateMetadataAtStartup(*state); err != nil {
+		log.Fatalf("sandmand: metadata migration: %v", err)
 	}
 	// tighten secret material written by an earlier release (0755 dir,
 	// 0644 files); a missing store is normal and never fails startup

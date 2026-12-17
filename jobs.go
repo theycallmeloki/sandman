@@ -22,6 +22,7 @@ import (
 	"sandman/client"
 	"sandman/internal/execution"
 	"sandman/internal/scheduler"
+	"sandman/internal/stateinventory"
 	"sandman/internal/store"
 )
 
@@ -1777,15 +1778,26 @@ func (d *daemon) reset() error {
 	for _, id := range ids {
 		d.cancelJob(id)
 	}
-	// the whole state dir goes: repos, pipelines, jobs, logs, dedup,
-	// spout markers, trigger ledgers, secrets, transactions, tags
-	entries, err := os.ReadDir(d.state)
-	if err == nil {
-		for _, e := range entries {
-			os.RemoveAll(filepath.Join(d.state, e.Name()))
+	// The whole state dir goes (repos, pipelines, jobs, logs, dedup, spout
+	// markers, trigger ledgers, secrets, transactions, backfills, caches,
+	// ...) except roots the state ownership registry declares ResetPreserve.
+	preserve := map[string]bool{}
+	for _, e := range stateinventory.All() {
+		if e.Reset.Behavior == stateinventory.ResetPreserve {
+			preserve[e.Name] = true
 		}
 	}
-	if err := os.MkdirAll(filepath.Join(d.state, "repos"), 0o755); err != nil {
+	entries, err := os.ReadDir(d.state)
+	if err == nil {
+		for _, dirEntry := range entries {
+			name := dirEntry.Name()
+			if preserve[name] {
+				continue
+			}
+			os.RemoveAll(filepath.Join(d.state, name))
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(d.state, stateinventory.RootRepos), 0o755); err != nil {
 		return err
 	}
 	// every job record is gone; a queued job cancelled above may have lost

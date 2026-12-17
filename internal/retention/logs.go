@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/stateinventory"
 )
 
 // LogJobID maps a logs-directory entry to its job id; false for unrelated
@@ -47,7 +48,7 @@ func PruneLogs(stateDir string, jobs JobSource, now time.Time, olderThan time.Du
 	if jobs == nil {
 		return 0, "", errors.New("log retention: no job source")
 	}
-	logsDir := filepath.Join(stateDir, "logs")
+	logsDir := logsRoot(stateDir)
 	entries, err := os.ReadDir(logsDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -147,7 +148,7 @@ func PruneLogs(stateDir string, jobs JobSource, now time.Time, olderThan time.Du
 // Live jobs and non-terminal persisted jobs are protected; orphaned log
 // files with no job record are eligible once past the cutoff.
 func PlanLogs(stateDir string, jobs JobSource, now time.Time, retention time.Duration) (client.RetentionCategory, error) {
-	cat := client.RetentionCategory{Name: "logs"}
+	cat := client.RetentionCategory{Name: stateinventory.RetentionCategory(stateinventory.RetentionLogs)}
 	if retention <= 0 {
 		cat.Detail = "log retention disabled"
 		return cat, nil
@@ -158,7 +159,7 @@ func PlanLogs(stateDir string, jobs JobSource, now time.Time, retention time.Dur
 	if err := jobs.Prepare(); err != nil {
 		return cat, err
 	}
-	entries, err := os.ReadDir(filepath.Join(stateDir, "logs"))
+	entries, err := os.ReadDir(logsRoot(stateDir))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return cat, nil

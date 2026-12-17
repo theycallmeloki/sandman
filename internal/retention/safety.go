@@ -7,6 +7,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/publication"
+	"sandman/internal/stateinventory"
 )
 
 // Job states are the durable job vocabulary values relevant to retention
@@ -89,7 +90,7 @@ func pathExists(path string) bool {
 }
 
 func jobRecordPath(stateDir, id string) string {
-	return filepath.Join(stateDir, "jobs", id, "job.json")
+	return filepath.Join(stateDir, stateinventory.RootJobs, id, "job.json")
 }
 
 func parseTime(s string) time.Time {

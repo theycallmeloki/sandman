@@ -13,7 +13,12 @@ calls its `Run` method. `Run` is the single ordered coordination path:
 1. **Queue admission and durable record** — create the job output directory,
    persist the queued record, acquire the per-pipeline slot, and stamp the
    real execution start. A propagated upstream failure settles here without
-   executing input or output work.
+   executing input or output work. The execution's immutable intent (mode,
+   version/spec commit, image identity, complete inputs/bindings, cache and
+   side-effect policy, output branch, resources, and redacted transform) is
+   the schema-version-1 execution plan (`internal/execution/plan*.go`, see
+   [adr/0002-immutable-execution-plan.md](adr/0002-immutable-execution-plan.md));
+   the manifest remains the terminal observed-evidence record.
 2. **Placement** — resolve the execution participant (the local daemon by
    default or a registered host satisfying placement labels and GPU
    requests), surface an unplaceable outage on the pipeline as `crashed`, and

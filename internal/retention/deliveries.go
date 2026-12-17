@@ -7,6 +7,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/publication"
+	"sandman/internal/stateinventory"
 )
 
 // DeliveryRecordTime returns the record's effective age timestamp: the
@@ -28,7 +29,7 @@ func DeliveryRecordTime(rec publication.Record, path string) time.Time {
 // remove without touching state. Pending/delivering records and terminal
 // records with retryable subscribers are protected regardless of age.
 func PlanDeliveries(store DeliveryStore, now time.Time, retention time.Duration) (client.RetentionCategory, error) {
-	cat := client.RetentionCategory{Name: "terminal_deliveries"}
+	cat := client.RetentionCategory{Name: stateinventory.RetentionCategory(stateinventory.RetentionDeliveryCompaction)}
 	if retention <= 0 {
 		cat.Detail = "delivery retention disabled"
 		return cat, nil

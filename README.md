@@ -1243,6 +1243,10 @@ logs/<jobid>.jsonl               captured container output, timestamped lines
 transactions/<id>/000000.json    staged transaction operations, in order
 ```
 
+Every top-level state entry's owner, authority, backup/restore, retention,
+reset, GC protection, consistency checks, diagnostics, and schema/upgrade
+contract is declared in [docs/state-ownership.md](docs/state-ownership.md).
+
 Data-plane CLI verbs default to the local daemon
 (`-addr`, or `$SANDMAN_ADDR`); a remote control plane is one flag away:
 `sandman -addr 192.168.1.15:4242 pipeline list`.
@@ -1252,7 +1256,9 @@ Data-plane CLI verbs default to the local daemon
 - `GET /api/v1/backup`: control-plane state as a tar.gz with a versioned
   manifest, holding repos, tags, pipelines, jobs, dedup, logs, spout
   markers, transactions, triggers, deliveries, operation journal, recovery
-  and health state, audit, artifacts, and tombstones. Verify with
+  and health state, audit, artifacts, backfills, metadata schema state, and
+  tombstones; the complete inventory, exclusions, and per-root ownership are
+  declared in [docs/state-ownership.md](docs/state-ownership.md). Verify with
   `sandman backup verify` before restore. **Secret material is excluded**: the secret store
   (`secrets/`) and the per-job mounted secret copies
   (`jobs/<id>/secrets/`) are never archived, so a backup cannot leak

@@ -1,4 +1,12 @@
-# Storage accounting and retention planning
+ # Storage accounting and retention planning
+
+State roots, authority, retention ownership, GC eligibility, and reset/backup
+behavior are declared centrally in [state-ownership.md](state-ownership.md)
+(generated from `internal/stateinventory`). The retention planner and GC
+resolve their roots and category ownership from that registry: `jobs` owns
+`terminal_jobs_scratch`, `logs` owns `logs`, `deliveries` owns
+`terminal_deliveries`, and `repos/.objects` owns `unreferenced_blobs`; every
+other declared root is GC-protected.
 
 ## `sandman storage`
 
@@ -128,7 +136,12 @@ Attribution rules:
 
 No host paths, file contents, or secrets are included in attribution JSON.
 
-## `sandman gc --dry-run`
+ ## `sandman gc --dry-run`
+
+GC scans only the root declared eligible for `unreferenced_blobs`
+(`repos/.objects`); every other declared root is protected. See
+[state-ownership.md](state-ownership.md) for the full per-root GC and lifecycle
+inventory.
 
 `sandman gc --dry-run [--json]` (API `GET /api/v1/gc/plan`, client
 `GCPlan()`) emits a read-only reclaim plan. It never deletes files, rewrites

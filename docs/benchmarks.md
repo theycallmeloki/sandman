@@ -1,8 +1,9 @@
 # Operational benchmarks
 
 This document describes the reproducible benchmark harnesses for operational
-trust (sandman-q9y.2.9) and concurrent publication (sandman-q9y.2.10). They are
-Go `Benchmark*` functions in the root `sandman` package, so a routine
+trust (sandman-q9y.2.9), concurrent publication (sandman-q9y.2.10), and durable
+backfill record metadata scaling (M6 B9, sandman-9j9.2.23). They are Go
+`Benchmark*` functions in the root `sandman` package, so a routine
 `go test .` never runs them: they only execute when `-bench` is passed. All
 fixtures are generated deterministically from integer indices into a temporary
 directory; no large state is checked in.
@@ -32,6 +33,19 @@ SANDMAN_BENCH_MODE=smoke \
 SANDMAN_BENCH_MODE=smoke \
   go test . -run '^$' -bench '^BenchmarkConcurrentPublication$' \
   -benchtime=1x -count=1
+
+# Backfill record metadata scaling (default 100/1k/10k; full mode adds 100k):
+go test . -run '^$' -bench '^BenchmarkBackfillScaling$' \
+  -benchtime=1x -count=3
+SANDMAN_BENCH_MODE=full \
+  go test . -run '^$' -bench '^BenchmarkBackfillScaling$' \
+  -benchtime=1x -count=1
+
+# Or select sizes/sample sizes explicitly:
+SANDMAN_BENCH_BACKFILL_SIZES=100,1000,10000,100000 \
+SANDMAN_BENCH_BACKFILL_LIFECYCLE_OPS=3 \
+  go test . -run '^$' -bench '^BenchmarkBackfillScaling$' \
+  -benchtime=1x -count=3
 ```
 
 `scripts/benchmarks.sh` defaults `GOTOOLCHAIN` to `go1.26.5` when unset and
@@ -64,6 +78,8 @@ intermediate scale.
 | `SANDMAN_BENCH_PUB_FILE_BYTES` | 128 | 256 | Payload bytes per file |
 | `SANDMAN_BENCH_TMPDIR` | unset | repo-filesystem temp root via script | Parent dir for generated fixtures |
 | `SANDMAN_BENCH_COST_PER_HOUR` | 0.50 | 0.50 | Reference USD/hour used for the estimated `cost_usd` metric (not a provider quote) |
+| `SANDMAN_BENCH_BACKFILL_SIZES` | unset (100,1000,10000) | unset (100,1000,10000,100000) | Comma-separated item counts for `BenchmarkBackfillScaling`; overrides mode defaults |
+| `SANDMAN_BENCH_BACKFILL_LIFECYCLE_OPS` | unset (see lifecycle note) | unset | Bounded number of sequential single-item updates in `lifecycle_updates_sample` |
 
 Trigger recovery scaling sub-benchmarks in smoke mode are `unresolved_0`,
 `unresolved_10`, and `unresolved_100`; full mode adds `unresolved_1000` and
@@ -248,6 +264,184 @@ Interpretation:
   the large one released (i.e. `small_write_after_large_end` near 31). Those
   pre-A9 numbers are not reproduced because the change is already landed;
   they are descriptive comparison context only.
+
+## Backfill record metadata scaling (M6 B9)
+
+`sandman-9j9.2.23` measures the current full-record metadata layout before the
+`sandman-9j9.2.24` redesign. The production paths under test are
+`loadBackfill`/`saveBackfill`/`updateBackfill`, `normalizeBackfillRecord`,
+`backfillActiveCount`/`backfillPendingCount`/`backfillHasFailure`/
+`backfillNextPending`, `reconcileBackfillItems`, and the coordinator's
+`dispatchBackfillItem`/`runBackfill` rewrite pattern in `backfill_exec.go`.
+No production code is changed by this benchmark.
+
+Run it directly (Go benchmarks still only run with `-bench`; always pass
+`-benchtime=1x`):
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+export GOTOOLCHAIN=go1.26.5
+
+# Default sizes 100, 1,000, 10,000; three samples each:
+go test . -run '^$' -bench '^BenchmarkBackfillScaling$' \
+  -benchtime=1x -count=3
+
+# Opt-in 100,000-item case (or SANDMAN_BENCH_BACKFILL_SIZES=...,100000):
+SANDMAN_BENCH_MODE=full \
+  go test . -run '^$' -bench '^BenchmarkBackfillScaling$' \
+  -benchtime=1x -count=1
+
+# Existing script wrapper; full mode places the fixture on the repository
+# filesystem instead of /tmp:
+scripts/benchmarks.sh --mode full --bench '^BenchmarkBackfillScaling$'
+```
+
+`SANDMAN_BENCH_BACKFILL_SIZES` overrides the size list and
+`SANDMAN_BENCH_BACKFILL_LIFECYCLE_OPS` overrides the bounded lifecycle update
+sample. Fixtures use `SANDMAN_BENCH_TMPDIR` when set, otherwise `b.TempDir()`
+(`/tmp`).
+
+### Fixture and operations
+
+The fixture is one deterministic schema-version-2 durable backfill record:
+one frozen pipeline snapshot and one `src/master` historical input binding per
+item (embedded in each item, as production records store it), item 0 `running`
+with a durable `jobs/<id>/job.json`, and the remaining items `pending`. The
+record is written once with `saveBackfill` before timing; fixture setup time is
+reported as `setup_ms` and excluded from `op_ms`. The resulting pretty-printed
+JSON records are 0.191 MB (100 items), 1.89 MB (1,000), 18.88 MB (10,000), and
+188.8 MB (100,000) — about 1,980 bytes per item. `op_ms` is wall time per
+operation, `op_alloc_mb` is the harness's Go `TotalAlloc` allocation delta per
+operation (cumulative allocation including garbage, not live heap), and
+standard Go `B/op`/`allocs/op` are also emitted. `peak_rss_mb` is the
+process-wide `VmHWM` high-water mark and can carry over between sub-benchmarks.
+
+| Sub-benchmark | Production work measured | Logical item visits | Per-operation complexity |
+|---|---|---|---|
+| `load_decode` | `loadBackfill`: `os.ReadFile` + `json.Unmarshal` + migration/normalize (provenance and progress loops) | 3N (decode, provenance, progress) | O(N) time, O(N) heap allocation, full record read |
+| `state_scan` | Production state predicates over an already-loaded in-memory record: `backfillActiveCount`, `backfillPendingCount`, `backfillHasFailure`, `backfillNextPending` | 3N + 2 (active/pending/failure scan N each; `nextPending` stops at index 1) | O(N) CPU, no I/O, no item allocation |
+| `reconcile_pass` | `reconcileBackfillItems`: full load/scan plus one durable job record lookup for the running item; no terminal outcome, so no rewrite | 4N + 1 job lookup | O(N) read/decode/scan; a settling item adds the full `updateBackfill` rewrite below (7N+1) |
+| `update_item_write` | `updateBackfill`: full load + mutate one item + `saveBackfill` (`MarshalIndent`, normalize, write `.tmp`, atomic rename) + returned-record item slice copy | 7N + 1 (load 3N, mutate 1, encode/normalize 3N, copy N) | O(N) time and allocation, full O(record) write per single-item progress |
+| `lifecycle_updates_sample` | Sequential single-item progress updates (one full load-modify-save per item); 100 items runs all 100 updates, larger sizes run a bounded sample (10 updates at 1k/10k, 3 at 100k) | M × (7N + 1) for M updates | Full lifecycle with M=N is Θ(N²) item visits, allocation and disk writes |
+
+These visit counts are derived from the current production loops, not runtime
+instrumentation. `projected_full_ms` / `projected_full_visits` in the
+lifecycle output multiply the measured per-update cost by N; they are
+extrapolations for sizes above 100 where only a sample was measured.
+
+### Recorded baseline (measured 2026-12-17)
+
+Host and toolchain:
+
+- Linux `miladyos-r42` 7.3.0-1004-oem, x86_64; AMD Ryzen Threadripper PRO
+  5955WX (32 logical CPUs); 436 GiB RAM.
+- Go `go1.26.5 linux/amd64` (`GOTOOLCHAIN=go1.26.5`), repository base HEAD
+  `e5ba3ff`.
+- Fixtures and records on `/tmp` (tmpfs, 219 GiB). `-benchtime=1x
+  -count=3`; values below are medians of 3 samples (100k: 3 samples; each
+  `-count` iteration creates a fresh temporary fixture). One operation per
+  iteration; not a throughput distribution.
+
+Per-record operations (median `op_ms` / median `op_alloc_mb`):
+
+| Items | Record MB | `load_decode` ms / alloc MB | `state_scan` ms | `reconcile_pass` ms / alloc MB | `update_item_write` ms / alloc MB |
+|---:|---:|---:|---:|---:|---:|
+| 100 | 0.191 | 2.47 / 0.487 | 0.0027 | 2.38 / 0.489 | 3.93 / 1.16 |
+| 1,000 | 1.89 | 21.98 / 4.85 | 0.023 | 21.12 / 4.85 | 35.45 / 12.86 |
+| 10,000 | 18.88 | 166.3 / 52.55 | 0.417 | 166.8 / 52.55 | 297.2 / 124.2 |
+| 100,000 | 188.8 | 1,660 / 544.0 | 6.27 | 1,660 / 544.0 | 2,908 / 1,196 |
+
+Standard Go allocation figures at 100k were: `load_decode` 570 MB/op and
+4.70M allocs/op; `update_item_write` 1.254 GB/op and 5.00M allocs/op;
+`state_scan` 12.5 KB/op and 20 allocs/op (fixed overhead independent of item
+count). Per-operation scaling from 100 → 1k → 10k → 100k is roughly 8–10× per
+10× item increase for load/decode and update/write time, allocation and record
+size: linear in N, with a large constant factor from decoding/normalizing all
+items twice and pretty-printing the whole record on every write. Even a
+100-only fixture rewrites ~0.19 MB for one item progress; 100k rewrites
+~188.8 MB and allocates ~1.2 GB per single-item update.
+
+Lifecycle of sequential single-item updates (measured sample and extrapolation):
+
+| Items | Updates measured | Sample ms / ms per update | Projected full lifecycle | Projected full item visits | Sample alloc MB / per-update MB |
+|---:|---:|---:|---:|---:|---:|
+| 100 | 100 (full) | 453.6 / 4.54 | 453.6 ms (measured full) | 70,100 | 128.6 / 1.29 |
+| 1,000 | 10 (sample) | 308.4 / 30.84 | 30,845 ms (~30.8 s, extrapolated) | 7,001,000 | 116.5 / 11.65 |
+| 10,000 | 10 (sample) | 2,932 / 293.2 | 2,932,340 ms (~48.9 min, extrapolated) | 700,010,000 | 1,178 / 117.8 |
+| 100,000 | 3 (sample) | 8,593 / 2,864 | 286,429,000 ms (~79.6 h, extrapolated) | 70,000,100,000 | 3,333 / 1,111 |
+
+The 100-item full run is measured end to end. Larger lifecycle rows are
+bounded samples and the full column is derived from `ms_per_update × N`; the
+near-100× growth in total lifecycle time for each 10× item increase confirms
+the quadratic aggregate rewrite cost. The per-update time itself is linear
+(4.5 → 30.8 → 293 → 2,864 ms), matching `update_item_write`.
+
+Comparison with the B9 audit expectation:
+
+- Each individual coordinator metadata operation is **O(N)** in record size
+  and item count, not sublinear, as expected from a single full JSON record.
+  At 100k, one load/decode/scan takes ~1.66 s and ~544 MB allocated; one
+  single-item progress write takes ~2.91 s, ~1.2 GB allocated and writes
+  ~188.8 MB.
+- The **full backfill lifecycle is quadratic**: N item transitions each
+  rewrite a full O(N) record. Extrapolated full lifecycle at 10k items is
+  ~49 minutes and at 100k items ~80 hours even on tmpfs; cumulative disk
+  writes scale as N² (10k × 18.88 MB ≈ 189 GB; 100k × 188.8 MB ≈ 18.0 TiB,
+  extrapolated). The measured `update_item_write` is a lower bound on the
+  production dispatch path: `runBackfill` re-loads the record multiple times
+  per loop (lines 423, 436, 504, 526), `reconcileBackfillItems` loads and
+  scans again (lines 603–681), `dispatchBackfillItem` loads under the lock and
+  saves pending→dispatching (lines 742, 789), then updates running (line 978),
+  and terminal settlement updates again (line 681), so a real active backfill
+  performs several full decodes/rewrites per item in addition to the single
+  `updateBackfill` proxy measured here.
+
+### Caveats
+
+- The fixture is a single backfill record on tmpfs (`/tmp`). Ext4/journaled
+  storage will make full-record writes slower, and `saveBackfill` writes a
+  temporary full copy before rename, so transient disk space is up to ~2× the
+  record size. `listBackfills`/multi-record scans, backup/restore, and actual
+  job spawning are not part of this benchmark.
+- The fixture has one pipeline snapshot per item and one input binding; real
+  records with multiple pipelines/bindings or resource-heavy transforms may
+  have larger per-item JSON, while very minimal pipelines may be smaller. Disk
+  sizes are the actual pretty-printed record sizes written by `saveBackfill`,
+  not block allocation.
+- `state_scan` is in-memory (no load) and its sub-millisecond timings are
+  noisy at small sizes; its allocation is fixed benchmark/runtime overhead.
+  `reconcile_pass` has no terminal outcome; settling a terminal job adds one
+  full `updateBackfill` write (captured by `update_item_write`).
+- `-benchtime=1x` makes every sample a one-shot operation (`b.N=1`), so
+  medians over `-count=3` show run-to-run variance, page-cache state and host
+  load; 100k lifecycle has only 3 measured updates per sample. `peak_rss_mb`
+  is process-wide and is dominated by later/large sub-benchmarks in the same
+  run (100k `heap_mb` reached ~1 GB, `peak_rss_mb` ~2.1 GB during lifecycle).
+
+### Recommendations for sandman-9j9.2.24
+
+1. **Separate immutable plan chunks from mutable progress.** Persist immutable
+   frozen items/snapshots in bounded chunks (e.g., per pipeline or fixed-size
+   chunk files) and mutable per-item progress separately, keyed by item
+   index/id. Load/decode only the chunk or progress shard needed; single-item
+   progress should be O(1) or O(chunk), not O(total items).
+2. **Stop rewriting the whole record per transition.** Use per-item/per-chunk
+   progress files or an append-only progress journal with atomic checkpointing
+   so pending→dispatching→running→terminal and reconcile updates touch only the
+   changed entries; preserve the existing durable job-id-before-job-record
+   invariant and atomic rename/crash recovery guarantees.
+3. **Index/cursor coordinator state.** Track pending/active counts, the next
+   pending cursor, running job ids, and failure flag in the progress header or
+   derive them from a small mutable index so `runBackfill`,
+   `reconcileBackfillItems`, `backfillNextPending`, `backfillActiveCount`, and
+   `dispatchBackfillItem` do not repeatedly load/scan all items. Avoid
+   duplicate `FrozenPipeline` storage per item by referencing the snapshot
+   table.
+4. **Re-run this harness as the acceptance gate** at 100/1k/10k (and opt-in
+   100k) to show single-item update/reconcile no longer grows with total item
+   count and the full lifecycle becomes linear in N; set generous regression
+   thresholds only after the redesign's measured baseline on the release
+   runner.
 
 ## Risks and follow-up notes
 

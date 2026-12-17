@@ -1,8 +1,10 @@
 # Log retention, bounded queries, and the job index
 
-This document defines the operational bounds for job logs and job/metrics
-queries, and the checked-in 100k-job benchmark that proves dispatch and API
-cost stays bounded as job history grows.
+ This document defines the operational bounds for job logs and job/metrics
+ queries, and the checked-in 100k-job benchmark that proves dispatch and API
+ cost stays bounded as job history grows. The `logs` and `indexes` roots are
+ declared (authority, backup inclusion, restore, retention, reset, GC, checks,
+ and schema contract) in [state-ownership.md](state-ownership.md).
 
 ## Log rotation and retention
 

@@ -5,13 +5,18 @@ storage, retention, and garbage-collection planning, stale-head conflicts,
 recovery indexes, and explain diagnostics. It complements the alert-to-action
 mapping in [runbook-alerts.md](runbook-alerts.md), the Prometheus
 recovery/delivery gauges in [metrics.md](metrics.md), the storage/retention
-JSON contract in [storage-retention.md](storage-retention.md) and
-[json-contracts.md](json-contracts.md), the bounded
-recovery indexes in [recovery-indexes.md](recovery-indexes.md), and the
-reproduce/replay ADR in
-[adr/0001-input-binding-late-binding-replay.md](adr/0001-input-binding-late-binding-replay.md).
-All contracts are stated normatively in
-[correctness-invariants.md](correctness-invariants.md).
+JSON contract in  [storage-retention.md](storage-retention.md) and
+ [json-contracts.md](json-contracts.md), the bounded
+ recovery indexes in [recovery-indexes.md](recovery-indexes.md), the
+  per-root ownership, backup, restore, retention, reset, GC, consistency,
+  diagnostics, and upgrade contract in
+  [state-ownership.md](state-ownership.md), the metadata schema registry and
+  migration procedure in [migrations.md](migrations.md), the cross-release
+  compatibility matrix in [compatibility.md](compatibility.md), and the
+  reproduce/replay ADR in
+  [adr/0001-input-binding-late-binding-replay.md](adr/0001-input-binding-late-binding-replay.md).
+ All contracts are stated normatively in
+ [correctness-invariants.md](correctness-invariants.md).
 
 ## Health: check and doctor
 
@@ -90,14 +95,19 @@ sandman backup /var/backups/sandman-$(date +%Y%m%d-%H%M%S).tar.gz
 sandman backup verify /var/backups/sandman-YYYYMMDD-HHMMSS.tar.gz
 ```
 
-Backups are tar.gz streams ending in a versioned `sandman-backup` v1 manifest
-that records captured state roots, excluded roots, and the path, size, and
-SHA-256 of every included regular file. The archive includes `repos`, `tags`,
-`jobs`, `pipelines`, `dedup`, `logs`, `spout`, `triggers`, `transactions`,
-`deliveries`, `journal`, `audit`, `recovery`, `health`, `artifacts`, and
-`backfills` (the store's repositories/tags are captured under the store write
-lock; `.tmp` scratch is omitted; delivery `.index`/`.compacted` state is
-included recursively).
+ Backups are tar.gz streams ending in a versioned `sandman-backup` v1 manifest
+ that records captured state roots, excluded roots, and the path, size, and
+ SHA-256 of every included regular file. The inventory is generated from the
+ central state ownership registry in `internal/stateinventory`; see
+ [state-ownership.md](state-ownership.md) for the authoritative per-root table.
+ The archive includes the store roots (`repos`, `tags`), `jobs`, `pipelines`,
+ `dedup`, `logs`, `spout`, `triggers`, `transactions`, `deliveries`, `journal`,
+ `audit`, `recovery`, `health`, `artifacts`, `backfills`, and `metadata` (the
+ store's repositories/tags are captured under the store write lock; `.tmp`
+ scratch is omitted; delivery `.index`/`.compacted` state is included
+ recursively). Rebuildable caches (`indexes`, `replay-dedup`) and the fleet
+ snapshot (`registry`) are declared excluded and rebuilt on demand; fleet
+ configuration (`peers`) is operator-managed and re-attached if needed.
 
 `backup verify` reads the archive only. It validates the versioned manifest
 against every included regular file's path, size, and SHA-256, and fails
@@ -132,12 +142,14 @@ sandman retention apply --yes
 sandman gc --dry-run [--json]
 ```
 
-`storage` reports repository logical/unique/dedup bytes, job scratch, logs,
-metadata, pending deliveries, reclaimable objects/bytes, and filesystem/inode
-capacity, plus read-only attribution (`byRepository` and `byPipeline`) that
-reconciles to the report totals. `reclaimableKnown=false` or
-`capacity.known=false` means unknown, not zero. See
-[storage-retention.md](storage-retention.md) for the JSON contract.
+ `storage` reports repository logical/unique/dedup bytes, job scratch, logs,
+ metadata, pending deliveries, reclaimable objects/bytes, and filesystem/inode
+ capacity, plus read-only attribution (`byRepository` and `byPipeline`) that
+ reconciles to the report totals. `reclaimableKnown=false` or
+ `capacity.known=false` means unknown, not zero. Retention, GC, and storage
+ accounting consume the root ownership and eligibility declarations in
+ [state-ownership.md](state-ownership.md); see
+ [storage-retention.md](storage-retention.md) for the JSON contract.
 
 `retention plan` is read-only. It lists `terminal_jobs_scratch`, `logs`,
 `terminal_deliveries`, and `unreferenced_blobs` with retained/remove/protected
@@ -224,6 +236,24 @@ sandman explain worker <name> [--json]
 All explain commands are bounded (capped scans, logs, and file lists) and
 never dump unbounded history. JSON fields are stable for scripting.
 
+## Metadata upgrade, migration recovery, and rollback
+
+Persisted metadata versions live in `<state>/metadata/versions.json` and are
+advanced by the ordered, idempotent migration runner before startup recovery
+runs. An interrupted migration resumes on restart from `metadata/migration.json`
+and the last committed registry version; do not delete the hint or rewrite
+records by hand. State written by a newer release is refused at startup rather
+than served partially understood (migration-framework binaries exit nonzero
+with an explicit newer-version/unsupported-path diagnostic). All built-in
+migrations are idempotent; backfill (schema 1→2) and trigger ledger (legacy
+→ v2 plus `.seen.json` merge) migrations rewrite records atomically.
+Backup-before-upgrade is mandatory, and rollback requires restoring a verified
+pre-upgrade backup when downgrading across migration boundaries (notably
+v0.3.9 trigger replay state). See [migrations.md](migrations.md) for the
+registry, step semantics, upgrade procedure, and rollback constraints, and
+[compatibility.md](compatibility.md) for the tested old/new CLI, worker/daemon,
+state, and backup compatibility matrix.
+
 ## Safety rules
 
 - Never delete recovery journals, transaction journals, delivery records
@@ -237,7 +267,10 @@ never dump unbounded history. JSON fields are stable for scripting.
 - Use `backup verify` before any restore; verification does not modify live
   state. A restore is an offline procedure into a stopped daemon's state
   directory, not a live overlay.
-- Keep secrets out of command lines/logs; backups exclude the secret store and
-  per-job secret mounts, and the health/explain/storage/retention surfaces
-  redact secret values and host paths. Restore secrets separately after a
-  restore.
+ - Keep secrets out of command lines/logs; backups exclude the secret store and
+   per-job secret mounts, and the health/explain/storage/retention surfaces
+   redact secret values and host paths. Restore secrets separately after a
+   restore. Every state root's owner, authority, recovery, and lifecycle
+   behavior is declared in [state-ownership.md](state-ownership.md); do not add
+   a durable state directory without a registry declaration (the CI guard test
+   fails otherwise).

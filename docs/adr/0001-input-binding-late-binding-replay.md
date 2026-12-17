@@ -6,8 +6,11 @@
 - Related: A4 `sandman-q9y.1.7` (commit `b3e2085`), A5 `sandman-q9y.1.8`
   and A7 `sandman-q9y.1.10` (commit `41968d0`), A10 `sandman-q9y.1.13`,
   M3 manifests `sandman-q9y.3.1` (commit `419f315`), reproduce
-  `sandman-q9y.3.2` (commit `419f315`), and replay
-  `sandman-q9y.3.3` / `sandman-q9y.3.4` (commit `a2ee4a3`)
+  `sandman-q9y.3.2` (commit `419f315`), replay
+  `sandman-q9y.3.3` / `sandman-q9y.3.4` (commit `a2ee4a3`), and
+  [`0002-immutable-execution-plan.md`](0002-immutable-execution-plan.md)
+  (M6 immutable execution plan: intent fixed before dispatch, manifest
+  remains observed evidence)
 
 ## Context
 

@@ -9,6 +9,26 @@ current-pipeline rerun, and manifest preservation is
 [`docs/adr/0001-input-binding-late-binding-replay.md`](adr/0001-input-binding-late-binding-replay.md)
 (A5/A7/A10 and M3 replay).
 
+## Execution plan versus manifest
+
+An execution **plan** is the immutable, validated schema-version-1 document
+fixed before dispatch that describes intended work: mode (`normal`,
+`manual`, `transaction`, `replay`, `failed-only`, `backfill`, `service`,
+`spout`), pipeline version/spec commit, image identity, complete
+inputs/bindings, cache policy, output branch, side-effect policy, resources,
+and redacted transform intent. A **manifest** is the immutable evidence
+document fixed on the first terminal save that records what actually ran and
+produced. The plan never contains observed results, timestamps, worker
+identity, or outcomes, and the manifest is never rewritten to match a plan.
+Replay builds a new plan for the new job from the original job's recorded
+identity while preserving the original plan/manifest unchanged. Plan
+redaction matches the manifest rules (env/secret names only, no values), and
+plan validation rejects unknown fields, unsupported schema versions, and
+secret-leaking or mode-inconsistent intent. See
+[`docs/adr/0002-immutable-execution-plan.md`](adr/0002-immutable-execution-plan.md)
+for the full schema, mode defaults, validation rules, and compatibility
+contract; the package lives in `internal/execution/plan*.go`.
+
 ## Reproduce (export)
 
 ```sh
@@ -168,10 +188,12 @@ recorded pipeline version/transform/config and pinned image; an intervening
 pipeline version (v2/v3) whose live dedup entry has the same input content
 hash can never cause a v1 replay to skip and publish v2 output.
 
-Historical cache entries live in an isolated namespace under
-`<state>/replay-dedup/<pipeline>/<namespace>.json`; live and historical
-dedup lookups/writes cannot influence each other, and the isolated namespace
-survives restart. Equivalence for any reusable/carried historical result is
+ Historical cache entries live in an isolated namespace under
+ `<state>/replay-dedup/<pipeline>/<namespace>.json`; live and historical
+ dedup lookups/writes cannot influence each other, and the isolated namespace
+ survives restart. The `replay-dedup` root is a rebuildable historical cache
+ (excluded from backups and rebuilt lazily on replay; see
+ [state-ownership.md](state-ownership.md)). Equivalence for any reusable/carried historical result is
 version-aware and includes all of:
 
 - pipeline version and specification commit (`pipelineVersion`,

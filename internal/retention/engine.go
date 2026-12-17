@@ -8,6 +8,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/publication"
+	"sandman/internal/stateinventory"
 )
 
 // Engine is the plan/dry-run/apply facade. All inputs are explicit fields so
@@ -136,30 +137,34 @@ func (e *Engine) Apply(confirm bool, now time.Time) (client.RetentionApplyResult
 		PlanGeneratedAt: plan.GeneratedAt,
 	}
 	var errs []error
-	if e.Policy.JobScratch > 0 {
+	// Apply only categories whose lifecycle declarations still assign them
+	// to a state root (stateinventory is the single source of truth).
+	if e.Policy.JobScratch > 0 && stateinventory.HasRetentionMode(stateinventory.RetentionScratch) {
 		if _, _, err := e.PruneJobDirs(now, e.Policy.JobScratch, false, ScratchDirs(), 0, ""); err != nil {
 			errs = append(errs, fmt.Errorf("job scratch: %w", err))
 		}
 	}
-	if e.Policy.JobViews > 0 {
+	if e.Policy.JobViews > 0 && stateinventory.HasRetentionMode(stateinventory.RetentionScratch) {
 		if _, _, err := e.PruneJobDirs(now, e.Policy.JobViews, false, ViewDirs(), 0, ""); err != nil {
 			errs = append(errs, fmt.Errorf("job views: %w", err))
 		}
 	}
-	if e.Policy.Logs > 0 {
+	if e.Policy.Logs > 0 && stateinventory.HasRetentionMode(stateinventory.RetentionLogs) {
 		if _, _, err := e.PruneLogs(now, e.Policy.Logs, false, 0, ""); err != nil {
 			errs = append(errs, fmt.Errorf("logs: %w", err))
 		}
 	}
-	if e.Policy.Deliveries > 0 {
+	if e.Policy.Deliveries > 0 && stateinventory.HasRetentionMode(stateinventory.RetentionDeliveryCompaction) {
 		if _, err := e.CompactDeliveries(now.Add(-e.Policy.Deliveries)); err != nil {
 			errs = append(errs, fmt.Errorf("terminal deliveries: %w", err))
 		}
 	}
 	if ActiveJobsBlockBlobGC(plan.ActiveJobs) {
-		res.Skipped = append(res.Skipped, "unreferenced_blobs: active jobs must settle before blob GC")
-	} else if err := e.collectGarbage(); err != nil {
-		errs = append(errs, fmt.Errorf("unreferenced blobs: %w", err))
+		res.Skipped = append(res.Skipped, stateinventory.RetentionCategory(stateinventory.RetentionUnreferencedBlobs)+": active jobs must settle before blob GC")
+	} else if stateinventory.HasRetentionMode(stateinventory.RetentionUnreferencedBlobs) {
+		if err := e.collectGarbage(); err != nil {
+			errs = append(errs, fmt.Errorf("unreferenced blobs: %w", err))
+		}
 	}
 	for _, err := range errs {
 		res.Errors = append(res.Errors, err.Error())

@@ -9,10 +9,10 @@ import (
 	"net/http"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 
 	"sandman/internal/backup"
+	"sandman/internal/stateinventory"
 )
 
 const (
@@ -20,20 +20,6 @@ const (
 	backupManifestFormat  = backup.ManifestFormat
 	backupManifestVersion = backup.ManifestVersion
 )
-
-// backupStateRoots is the authoritative state inventory a backup captures
-// (in addition to the store's repos and tags). Keep this explicit: a new
-// durable state directory must be added here or it is silently omitted from
-// recovery archives. The canonical list lives in internal/backup so the
-// archive verifier rejects a manifest with an incomplete inventory.
-var backupStateRoots = backup.StateRoots()
-
-var backupExcludedRoots = []string{"secrets", "jobs/*/secrets"}
-
-// backupDaemonDirs are the daemon-owned trees written after the store tree.
-// jobs uses the secret-mount filter; these directories are written with the
-// same per-file hash collector as repos/tags.
-var backupDaemonDirs = backup.DaemonStateRoots()
 
 // Compatibility aliases: the shared archive types live in internal/backup
 // so the server writer and the CLI verifier use one implementation.
@@ -70,18 +56,29 @@ func (d *daemon) backupH(w http.ResponseWriter, r *http.Request) error {
 		entries = append(entries, backupEntry{Path: path, Size: size, SHA256: sha})
 		return nil
 	}
-	if err := d.store.BackupTarWithHashes(tw, record); err != nil {
-		return err
-	}
-	// jobs first, with the secret mount dirs pruned; then every other
-	// daemon-owned dir, including the recovery journals. "secrets" is
-	// absent on purpose (see above).
-	if err := d.store.TarDirFilteredWithHashes(tw, filepath.Join(d.state, "jobs"), "jobs", skipJobSecretMounts, record); err != nil {
-		return err
-	}
-	for _, dir := range backupDaemonDirs {
-		if err := d.store.TarDirFilteredWithHashes(tw, filepath.Join(d.state, dir), dir, nil, record); err != nil {
-			return err
+	// Capture roots in registry declaration order. The store's repos/tags
+	// tree is captured atomically under the store write lock once; the jobs
+	// tree and every other declared directory use the per-file hash
+	// collector with the registry's exclusion patterns (jobs/*/secrets).
+	storeCaptured := false
+	for _, root := range stateinventory.BackupEntries() {
+		switch root.Backup.Capture {
+		case stateinventory.CaptureStoreLocked:
+			if storeCaptured {
+				continue
+			}
+			storeCaptured = true
+			if err := d.store.BackupTarWithHashes(tw, record); err != nil {
+				return err
+			}
+		case stateinventory.CaptureJobsFiltered, stateinventory.CaptureDirectory:
+			rootName := root.Name
+			skip := func(rel string, _ bool) bool {
+				return stateinventory.ExcludedFromBackup(rootName, rel)
+			}
+			if err := d.store.TarDirFilteredWithHashes(tw, filepath.Join(d.state, rootName), rootName, skip, record); err != nil {
+				return err
+			}
 		}
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
@@ -89,8 +86,8 @@ func (d *daemon) backupH(w http.ResponseWriter, r *http.Request) error {
 		Format:    backupManifestFormat,
 		Version:   backupManifestVersion,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
-		State:     append([]string(nil), backupStateRoots...),
-		Excluded:  append([]string(nil), backupExcludedRoots...),
+		State:     stateinventory.BackupRoots(),
+		Excluded:  stateinventory.BackupExclusions(),
 		Entries:   entries,
 	}
 	mb, err := json.MarshalIndent(manifest, "", "  ")
@@ -129,11 +126,10 @@ func verifyBackupArchive(r io.Reader) error {
 }
 
 // skipJobSecretMounts reports whether a path under the jobs tree is a
-// per-job secret bind dir (jobs/<id>/secrets[/...]) or anything beneath
-// it. The bind dir is named "secrets" only by the secret-binding code
-// (execute.go, service.go), so pruning that subtree cannot drop job
-// artifacts.
+// per-job secret bind dir (jobs/<id>/secrets[/...]) or anything beneath it,
+// as declared by the state ownership registry's jobs exclusion pattern. The
+// bind dir is named "secrets" only by the secret-binding code (execute.go,
+// service.go), so pruning that subtree cannot drop job artifacts.
 func skipJobSecretMounts(rel string, _ bool) bool {
-	parts := strings.Split(rel, "/")
-	return len(parts) >= 2 && parts[1] == "secrets"
+	return stateinventory.ExcludedFromBackup(stateinventory.RootJobs, rel)
 }

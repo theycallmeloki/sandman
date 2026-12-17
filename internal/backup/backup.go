@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"io"
 	"sort"
+
+	"sandman/internal/stateinventory"
 )
 
 const (
@@ -50,28 +52,25 @@ type Result struct {
 	TotalBytes int64
 }
 
-// StateRoots returns the authoritative control-plane state inventory a v1
-// backup must declare in its manifest. The store roots (repos, tags), the
-// jobs tree, and every daemon-owned durable directory are named explicitly:
-// omitting one silently drops that state from recovery archives, and the
-// verifier rejects a manifest whose state inventory is incomplete.
+// StateRoots returns the control-plane state inventory a v1 backup must
+// declare in its manifest, derived from the central state ownership registry.
+// Omitting a declared root silently drops that state from recovery archives,
+// and the verifier rejects a manifest whose state inventory is incomplete.
 func StateRoots() []string {
-	return []string{
-		"repos", "tags", "jobs", "pipelines", "dedup", "logs", "spout",
-		"triggers", "transactions", "deliveries", "journal", "audit", "recovery",
-		"health", "artifacts", "backfills",
-	}
+	return stateinventory.BackupRoots()
 }
 
-// DaemonStateRoots returns the daemon-owned state roots written after the
+// DaemonStateRoots returns the daemon-owned directory roots written after the
 // store's repos/tags tree and the filtered jobs tree. Each is captured
 // recursively with the shared per-file hash collector.
 func DaemonStateRoots() []string {
-	return []string{
-		"pipelines", "dedup", "logs", "spout", "triggers", "transactions",
-		"deliveries", "journal", "audit", "recovery", "health", "artifacts",
-		"backfills",
-	}
+	return stateinventory.BackupRootsByCapture(stateinventory.CaptureDirectory)
+}
+
+// ExcludedRoots returns the manifest exclusion inventory derived from the
+// state ownership registry (excluded roots plus per-root exclusion patterns).
+func ExcludedRoots() []string {
+	return stateinventory.BackupExclusions()
 }
 
 // Verify reads a backup stream and checks its versioned manifest against the
@@ -186,6 +185,11 @@ func Verify(r io.Reader) (*Result, error) {
 	for _, root := range StateRoots() {
 		if !declared[root] {
 			return nil, fmt.Errorf("backup verify: missing state root %q", root)
+		}
+	}
+	for root := range declared {
+		if !stateinventory.IsBackupIncluded(root) {
+			return nil, fmt.Errorf("backup verify: state root %q is not declared as backup-included", root)
 		}
 	}
 	return &Result{Manifest: manifest, FileCount: len(actual), TotalBytes: total}, nil

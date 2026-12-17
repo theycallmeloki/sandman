@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/stateinventory"
 )
 
 func jobFinished(stateDir string, j client.Job) time.Time {
@@ -91,7 +92,7 @@ func PruneJobDirs(stateDir string, jobs JobSource, now time.Time, olderThan time
 			}
 			present := false
 			for _, sub := range dirs {
-				if pathExists(filepath.Join(stateDir, "jobs", j.ID, sub)) {
+				if pathExists(filepath.Join(jobsRoot(stateDir), j.ID, sub)) {
 					present = true
 					break
 				}
@@ -104,7 +105,7 @@ func PruneJobDirs(stateDir string, jobs JobSource, now time.Time, olderThan time
 				continue
 			}
 			for _, sub := range dirs {
-				path := filepath.Join(stateDir, "jobs", j.ID, sub)
+				path := filepath.Join(jobsRoot(stateDir), j.ID, sub)
 				if !pathExists(path) {
 					continue
 				}
@@ -128,7 +129,7 @@ func PruneJobDirs(stateDir string, jobs JobSource, now time.Time, olderThan time
 // would remove without touching state. Active/live/non-terminal jobs are
 // counted as protected; recent/missing jobs are retained.
 func PlanJobScratch(stateDir string, jobs JobSource, now time.Time, jobRetention, viewRetention time.Duration) (client.RetentionCategory, error) {
-	cat := client.RetentionCategory{Name: "terminal_jobs_scratch"}
+	cat := client.RetentionCategory{Name: stateinventory.RetentionCategory(stateinventory.RetentionScratch)}
 	if jobRetention <= 0 && viewRetention <= 0 {
 		cat.Detail = "job scratch retention disabled"
 		return cat, nil
@@ -165,7 +166,7 @@ func PlanJobScratch(stateDir string, jobs JobSource, now time.Time, jobRetention
 				if ret <= 0 || now.Sub(finished) < ret {
 					continue
 				}
-				p := filepath.Join(stateDir, "jobs", j.ID, sub)
+				p := filepath.Join(jobsRoot(stateDir), j.ID, sub)
 				if osStatDir(p) {
 					eligible = true
 					bytes += DirSizeBytes(p)

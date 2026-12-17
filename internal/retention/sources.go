@@ -8,7 +8,29 @@ import (
 
 	"sandman/client"
 	"sandman/internal/publication"
+	"sandman/internal/stateinventory"
 )
+
+// jobsRoot returns the registered jobs state root path. Lifecycle code uses
+// registry constants so a renamed/dropped declaration is a compile or
+// validation failure rather than a silent omission.
+func jobsRoot(stateDir string) string {
+	return filepath.Join(stateDir, stateinventory.RootJobs)
+}
+
+func logsRoot(stateDir string) string {
+	return filepath.Join(stateDir, stateinventory.RootLogs)
+}
+
+// objectStoreDir resolves the content store directory from the root declared
+// eligible for unreferenced-blob GC.
+func objectStoreDir(stateDir string) string {
+	root := stateinventory.RootRepos
+	if roots := stateinventory.GCEligibleRoots(stateinventory.GCEligibleUnreferencedBlobs); len(roots) > 0 {
+		root = roots[0]
+	}
+	return filepath.Join(stateDir, root, ".objects")
+}
 
 // JobSource is the daemon-supplied job index and live-registry view.
 // Batch returns jobs in ascending ID order after the cursor, bounded by

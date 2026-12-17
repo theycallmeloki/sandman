@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/stateinventory"
 )
 
 // Reachability source names, matching the GC plan JSON contract.
@@ -286,7 +287,7 @@ func CountStaleOpenCommits(commits []CommitRef, now time.Time, age time.Duration
 // known and empty.
 func ScanObjects(stateDir string) (map[string]int64, bool) {
 	out := map[string]int64{}
-	objectsDir := filepath.Join(stateDir, "repos", ".objects")
+	objectsDir := objectStoreDir(stateDir)
 	entries, err := os.ReadDir(objectsDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -338,7 +339,7 @@ func ReclaimableBlobs(stateDir string, refs ReferenceSet) client.ReclaimableStor
 // PlanUnreferencedBlobs computes the retention plan's unreferenced blob
 // category from the same reference safety policy.
 func PlanUnreferencedBlobs(stateDir string, refs ReferencesInput, now time.Time) client.RetentionCategory {
-	cat := client.RetentionCategory{Name: "unreferenced_blobs"}
+	cat := client.RetentionCategory{Name: stateinventory.RetentionCategory(stateinventory.RetentionUnreferencedBlobs)}
 	set := BuildReferences(refs)
 	reclaim := ReclaimableBlobs(stateDir, set)
 	if !reclaim.Known {

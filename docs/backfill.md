@@ -355,7 +355,7 @@ summary document. Empty collections are always `[]`, never `null`:
 | `destinationBranch` | string | Branch backfill outputs publish to. |
 | `failurePolicy` | string | `continue` or `stop`. |
 | `inputPolicy` | string | `original` or `explicit` (persisted on new records; legacy records default to `original`). |
-| `frozenPipelines` | object[] | Immutable per-pipeline execution snapshots captured at acceptance: `name`, `version`, `specCommit`, `imageDigest` (null = explicitly unknown), full `pipeline` spec (transform/input/resources), `outputBranch`, and `sideEffects`. |
+| `frozenPipelines` | object[] | Immutable per-pipeline execution snapshots captured at acceptance: `name`, `version`, `specCommit`, `imageDigest` (null = explicitly unknown), full `pipeline` spec (transform/input/resources), `outputBranch`, and `sideEffects`. Each dispatched backfill item's intent maps onto the shared immutable execution plan (mode `backfill`, isolated destination branch, isolated historical cache, all live side effects disabled); see [`adr/0002-immutable-execution-plan.md`](adr/0002-immutable-execution-plan.md). |
 | `createdAt`, `startedAt`, `finishedAt` | string | RFC3339Nano timestamps; `finishedAt` set when terminal. |
 | `cancelRequested` | bool | True once graceful cancellation was requested. |
 | `items` | object[] | `pipeline`, `revision`, `branch`, `destinationBranch`, `state`, `jobId`, `outputCommit`, `provenance`, `reason`, `started`, `finished`, plus frozen plan fields `inputPolicy`, `inputBindings`, `pipelineVersion`, `specCommit`, `imageDigest`, and `frozenPipeline` on new records. |
