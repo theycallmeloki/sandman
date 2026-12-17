@@ -113,9 +113,10 @@ point. `CheckRecoveryIdempotent` requires `R(R(s)) == R(s)` for every state.
   `skipped` is in the accepted terminal vocabulary (`jobs.IsTerminal`,
   manifest assignment, backfill mapping). Terminal settlement is recorded
   durably before output publication; duplicate settlement is refused with
-  `ErrAlreadyTerminal`. `PublishFailure` preserves `killed` and appends the
-  failure reason; the result state is unchanged or becomes failure before the
-  terminal update, so it is not modeled as a state transition.
+  `ErrAlreadyTerminal`. `PublishFailure` preserves `killed`, refuses late
+  failures on terminal `success`/`skipped` records with `ErrAlreadyTerminal`,
+  and appends the failure reason for non-terminal failure states before the
+  terminal update.
 - `startup` recovery (`markStaleJobsFailed`) maps `queued` and `running` to
   `failure` with reason `daemon restarted mid-job`; panic settlement
   (`settlePanicJob`) maps an abandoned non-terminal job to failure. Cancellation
@@ -349,6 +350,9 @@ Executable runner tests in `internal/lifecycle/runner_test.go` and
   injected terminal reactivation bug and shrinks the failing trace)
 - `TestShrinkNonFailingTraceIsUnchanged`
 - `TestFormatTraceIncludesViolations`
+- `TestFormatCampaignFailureReportsSeedIterationAndMinimizedTrace`
+- `TestCIGoldenSeedProfileIsReproducible` (fixed CI seeds pin generated
+  traces by SHA-256 digest)
 - `TestRepresentativeScenariosGenerated`
 - `TestScenarioRestartHonorsRecoveryOrder`
 - `TestScenarioBackfillCrashCancelRestart`
@@ -386,12 +390,61 @@ SANDMAN_LIFECYCLE_ITERATIONS=100 SANDMAN_LIFECYCLE_MAX_STEPS=80 \
   go test -count=1 -timeout 120s ./internal/lifecycle
 ```
 
-CI uses the existing root unit-test step in `.github/workflows/go.yml`
-(`go test -timeout 15m . ./client/ ./internal/...`) and the nightly workflow's
-`./internal/...` run; `go test ./internal/lifecycle` is therefore part of the
-bounded default gate without a new workflow or unbounded deep seeds. Local
-verification also runs `go test -race -count=1 ./internal/lifecycle`, `go vet
-./...`, and `golangci-lint run --timeout=5m`.
+Normal `go test` keeps the fast default configuration above. In addition,
+`make test-lifecycle` runs the dedicated bounded CI profile in
+`./internal/lifecycle` (all machines, generated property/fault campaigns, and
+all composed scenarios):
+
+| Setting | Default | Override |
+|---|---|---|
+| Seeds | `1..32` (`SANDMAN_LIFECYCLE_ITERATIONS=32`) | `LIFECYCLE_SEEDS=...` or `SANDMAN_LIFECYCLE_SEEDS=...` |
+| Max steps per trace | `64` | `LIFECYCLE_MAX_STEPS=...` or `SANDMAN_LIFECYCLE_MAX_STEPS=...` |
+| Campaign wall-clock ceiling | `30s` | `LIFECYCLE_MAX_SECONDS=...` or `SANDMAN_LIFECYCLE_MAX_SECONDS=...` |
+| `go test` timeout | `5m` | `LIFECYCLE_TIMEOUT=...` |
+
+The `correctness` job in `.github/workflows/go.yml` runs this target as its
+own step on every push and pull request; the build job and nightly workflow
+also run the fast default suite through `go test ./internal/...`. The profile
+stays bounded: 32 seeds × 64 steps with a 30s per-campaign wall-clock ceiling
+and a 5m test timeout (roughly 3–4 seconds locally), and
+`-count=1` prevents a cache hit from masking a regression. No retry or
+`continue-on-error` is used.
+
+On a violation, `FormatCampaignFailure` prints:
+
+- `campaign failure: seed=<seed> iteration=<n> traces=<n> steps=<n> faults=<map>`
+  (iteration is the one-based seed position in the campaign);
+- a `reproduce: SANDMAN_LIFECYCLE_SEEDS=<seed> SANDMAN_LIFECYCLE_MAX_STEPS=<n>`
+  line naming the test to rerun;
+- the original `FormatTrace` (events, actor states, violations); and
+- the 1-minimal trace from `ShrinkFailingTrace`, labeled
+  `minimized trace: events=<n> (from <n>)`.
+
+Reproduce a reported failure with the same test and seed, for example:
+
+```sh
+SANDMAN_LIFECYCLE_SEEDS=7 SANDMAN_LIFECYCLE_MAX_STEPS=64 \
+  go test -count=1 -run 'TestGeneratedCampaignsPreserveProperties|TestRepresentativeScenariosGenerated' \
+  ./internal/lifecycle
+```
+
+Use `go test -count=1 -run '<TestName>/<subtest>' ./internal/lifecycle` to
+target the exact failing machine or scenario. The same environment variables
+are honored by `make test-lifecycle`; deeper local runs can use
+`SANDMAN_LIFECYCLE_ITERATIONS=100 make test-lifecycle` or
+`LIFECYCLE_SEEDS=1,7,42,24301 make test-lifecycle`.
+
+The CI seed policy is deterministic and live-editable in the `Makefile`
+(`LIFECYCLE_ITERATIONS`, `LIFECYCLE_SEEDS`, `LIFECYCLE_MAX_STEPS`,
+`LIFECYCLE_MAX_SECONDS`, `LIFECYCLE_TIMEOUT`). `ci_test.go` independently pins
+a fixed golden profile (seeds `1, 7, 19, 32, 42, 101, 2026, 24301`, 64 steps)
+to a SHA-256 digest of generated traces and `FormatTrace` output, so a Go
+upgrade or accidental nondeterminism cannot silently drift CI results. When
+changing seeds/runtime budget, keep the defaults bounded, run
+`make test-lifecycle`, and only update `ciGoldenDigest` when a model or
+generator change is intentional (the test prints the new digest on mismatch).
+Local verification also runs `go test -race -count=1 ./internal/lifecycle`,
+`go vet ./...`, and `golangci-lint run --timeout=5m`.
 
 ## Gaps and ambiguities after .2.29 / for .2.30
 
@@ -488,19 +541,13 @@ These are real production gaps or model approximations, not hidden promises:
     operations and scenario checks, but the state space is still a tuple of
     independent machine states. Cross-machine guards and causal outcomes are
     pinned only in curated traces, not enforced as one product automaton.
-16. **Production mismatch found by model review: `PublishFailure` can rewrite
-    terminal success.** In `internal/jobs/record.go`, `Recorder.PublishFailure`
-    preserves `killed` but sets every other state—including an already
-    terminal `success`—to `failure` before appending the reason. If invoked on
-    a terminal success record (late/duplicate publication failure or direct
-    call), a job leaves terminal `success` for `failure`, violating
-    `job.execution` terminal immutability and acknowledged preservation. The
-    normal sequential success path calls `PublishFailure` during
-    `CompleteSuccess` before `Recorder.Succeed`, so it is not hit by the happy
-    path, and there is no `ErrAlreadyTerminal` guard in `PublishFailure`.
-    Production code was not edited per ownership; the model/contract and code
-    differ in this window. A terminal-state guard in `PublishFailure` (or an
-    explicit model transition if intentional) should be decided in `.2.30`.
+16. **Resolved production mismatch: `PublishFailure` terminal immutability.**
+    Model review originally found that `Recorder.PublishFailure` could rewrite
+    an already terminal `success` record. This was fixed in `757d010`:
+    `PublishFailure` now returns `ErrAlreadyTerminal` for terminal
+    `success`/`skipped` records and leaves state, reason, finished timestamp,
+    and persisted stages unchanged; `PublishAndRecord` ignores the expected
+    `ErrAlreadyTerminal`. `TestPublishFailurePolicy` covers the guard.
 17. **Runner cannot catch missing production tests by itself.** The runner
     validates model definitions and trace invariants over abstract durable
     state; it does not read JSON files, repositories, or job/backfill records.

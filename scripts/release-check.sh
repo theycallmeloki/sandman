@@ -10,6 +10,13 @@
 #
 # Usage: scripts/release-check.sh <version> [--no-build]
 #   --no-build  skip the go build/version check (no toolchain, e.g. CI).
+#
+# Benchmark budget qualification: every run validates the machine-readable
+# smoke/full budget configs (structure, invariants, comparisons). Routine runs
+# never execute the full/10 GiB benchmark suite. To evaluate already-captured
+# full-qualification JSONL metrics, set SANDMAN_BENCH_QUALIFY_METRICS to one or
+# more comma-separated files (hard violations fail; set
+# SANDMAN_BENCH_QUALIFY_FAIL_SOFT=1 to also fail soft budget warnings).
 set -euo pipefail
 
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -99,6 +106,41 @@ if [ "$mismatch" -ne 0 ]; then
   exit 1
 fi
 printf 'release-check: pin matches %s\n' "$expected"
+
+# Benchmark budgets: validate config structure on every release check. This is
+# non-flaky and needs no benchmark run; captured full metrics are opt-in.
+budget_checker="./scripts/check-benchmark-budgets"
+smoke_budget="./scripts/benchmark-budgets/smoke.yaml"
+full_budget="./scripts/benchmark-budgets/full.yaml"
+
+if command -v go >/dev/null 2>&1; then
+  "$budget_checker" --validate-config \
+    --config "$smoke_budget" --config "$full_budget" \
+    || fail "benchmark budget config validation failed"
+elif [ "$build" -eq 0 ]; then
+  echo "release-check: benchmark budget config validation skipped (go not found; --no-build pin-only check)"
+else
+  fail "go not found on PATH; cannot validate benchmark budget configs"
+fi
+
+qualify_metrics="${SANDMAN_BENCH_QUALIFY_METRICS:-}"
+if [ -n "$qualify_metrics" ]; then
+  command -v go >/dev/null 2>&1 \
+    || fail "go not found on PATH; cannot evaluate SANDMAN_BENCH_QUALIFY_METRICS"
+  budget_args=(--config "$full_budget")
+  IFS=',' read -r -a metric_files <<< "$qualify_metrics"
+  for f in "${metric_files[@]}"; do
+    [ -n "$f" ] || fail "empty path in SANDMAN_BENCH_QUALIFY_METRICS"
+    [ -r "$f" ] || fail "SANDMAN_BENCH_QUALIFY_METRICS file not readable: $f"
+    budget_args+=(--metrics "$f")
+  done
+  if [ "${SANDMAN_BENCH_QUALIFY_FAIL_SOFT:-0}" = "1" ]; then
+    budget_args+=(--fail-soft)
+  fi
+  "$budget_checker" "${budget_args[@]}" \
+    || fail "benchmark qualification metrics failed full-profile budgets"
+  printf 'release-check: benchmark qualification metrics passed (%s)\n' "$qualify_metrics"
+fi
 
 if [ "$build" -eq 0 ]; then
   echo "release-check: binary version check skipped (--no-build)"

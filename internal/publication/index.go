@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -190,6 +193,12 @@ func (s *Store) writeIndexLocked(keys map[string]bool) error {
 
 // rebuildIndexLocked scans authoritative live records and derives the active
 // key set. A missing or corrupt index is never authoritative.
+//
+// The scan is read-only and records are independent, so large journals (for
+// example a first start after an upgrade with 1M delivered records) fan out
+// across a bounded worker pool; each worker derives a local active-key set
+// that is merged deterministically before the index is written. Small
+// directories stay on the single-goroutine path.
 func (s *Store) rebuildIndexLocked() map[string]bool {
 	keys := map[string]bool{}
 	entries, err := os.ReadDir(s.Dir)
@@ -199,13 +208,57 @@ func (s *Store) rebuildIndexLocked() map[string]bool {
 		}
 		return keys
 	}
-	for _, e := range entries {
-		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
-			continue
+	n := len(entries)
+	if n == 0 {
+		if err := s.writeIndexLocked(keys); err != nil {
+			_ = os.Remove(s.IndexPath())
 		}
-		rec, _, ok := readRecordPath(filepath.Join(s.Dir, e.Name()))
-		if ok && isActiveState(rec.State) {
-			keys[rec.Key] = true
+		return keys
+	}
+	workers := runtime.GOMAXPROCS(0)
+	if workers > 16 {
+		workers = 16
+	}
+	if workers > n {
+		workers = n
+	}
+	scan := func(dir string, entries []os.DirEntry, next *atomic.Int64) map[string]bool {
+		local := map[string]bool{}
+		for {
+			i := int(next.Add(1) - 1)
+			if i >= len(entries) {
+				break
+			}
+			e := entries[i]
+			if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
+				continue
+			}
+			rec, _, ok := readRecordPath(filepath.Join(dir, e.Name()))
+			if ok && isActiveState(rec.State) {
+				local[rec.Key] = true
+			}
+		}
+		return local
+	}
+	if workers <= 1 {
+		var next atomic.Int64
+		keys = scan(s.Dir, entries, &next)
+	} else {
+		var next atomic.Int64
+		var wg sync.WaitGroup
+		parts := make([]map[string]bool, workers)
+		wg.Add(workers)
+		for w := range workers {
+			go func(w int) {
+				defer wg.Done()
+				parts[w] = scan(s.Dir, entries, &next)
+			}(w)
+		}
+		wg.Wait()
+		for _, part := range parts {
+			for k := range part {
+				keys[k] = true
+			}
 		}
 	}
 	if err := s.writeIndexLocked(keys); err != nil {

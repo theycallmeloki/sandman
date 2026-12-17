@@ -71,19 +71,12 @@ func lifecycleTestMaxDuration(t *testing.T) time.Duration {
 	return 20 * time.Second
 }
 
-func reportFailure(t *testing.T, label string, report CampaignReport) {
+func reportFailure(t *testing.T, label string, world World, cfg CampaignConfig, report CampaignReport) {
 	t.Helper()
 	if !report.HasViolations() {
 		return
 	}
-	if report.FirstFailingTrace != nil && report.FirstFailingSimulation != nil {
-		t.Fatalf("%s: violations:\n%s", label, FormatTrace(*report.FirstFailingTrace, *report.FirstFailingSimulation))
-	}
-	var lines []string
-	for _, v := range report.Violations {
-		lines = append(lines, v.String())
-	}
-	t.Fatalf("%s: violations:\n%s", label, strings.Join(lines, "\n"))
+	t.Fatalf("%s: %s", label, FormatCampaignFailure(world, cfg, report))
 }
 
 func TestGeneratedCampaignsPreserveProperties(t *testing.T) {
@@ -101,7 +94,7 @@ func TestGeneratedCampaignsPreserveProperties(t *testing.T) {
 				ConvergeCancellation: machineHasProperty(m, PropertyIDCancellationConverges),
 			}
 			report := RunCampaign(world, cfg)
-			reportFailure(t, m.ID, report)
+			reportFailure(t, m.ID, world, cfg, report)
 			if report.Truncated {
 				t.Fatalf("%s: campaign truncated before all seeds ran (%d/%d traces)", m.ID, report.TracesRun, len(seeds))
 			}
@@ -127,11 +120,17 @@ func TestGeneratedFaultModesAreExercised(t *testing.T) {
 			Faults:               DefaultFaultProfile(),
 			ConvergeCancellation: machineHasProperty(m, PropertyIDCancellationConverges),
 		}
-		report := RunCampaign(SingleMachineWorld(m), cfg)
-		reportFailure(t, m.ID, report)
+		world := SingleMachineWorld(m)
+		report := RunCampaign(world, cfg)
+		reportFailure(t, m.ID, world, cfg, report)
 		for kind, count := range report.Faults {
 			totals[kind] += count
 		}
+	}
+	// Aggregate coverage is asserted for campaigns, not single-seed
+	// reproduction runs where one seed cannot exercise every fault mode.
+	if len(seeds) == 1 {
+		return
 	}
 	for _, kind := range []EventKind{EventCrash, EventRestart, EventDuplicate, EventDelay} {
 		if totals[kind] == 0 {
@@ -152,8 +151,9 @@ func TestGenerateTraceIsDeterministicAndValid(t *testing.T) {
 					Faults:               DefaultFaultProfile(),
 					ConvergeCancellation: machineHasProperty(m, PropertyIDCancellationConverges),
 				}
-				first := GenerateTrace(SingleMachineWorld(m), cfg)
-				second := GenerateTrace(SingleMachineWorld(m), cfg)
+				world := SingleMachineWorld(m)
+				first := GenerateTrace(world, cfg)
+				second := GenerateTrace(world, cfg)
 				if !reflect.DeepEqual(first.Trace, second.Trace) {
 					t.Fatalf("seed %d: generated traces differ\nfirst:\n%s\nsecond:\n%s", seed, FormatTrace(first.Trace, first.Simulation), FormatTrace(second.Trace, second.Simulation))
 				}
@@ -169,7 +169,7 @@ func TestGenerateTraceIsDeterministicAndValid(t *testing.T) {
 					t.Fatalf("seed %d: replay violations differ:\n%s", seed, FormatTrace(first.Trace, replay))
 				}
 				if len(first.Simulation.Violations) > 0 {
-					t.Fatalf("seed %d: generated trace violates properties:\n%s", seed, FormatTrace(first.Trace, first.Simulation))
+					t.Fatalf("%s: %s", m.ID, FormatGenerationFailure(world, cfg, first))
 				}
 				for i, ev := range first.Trace.Events {
 					if ev.Kind != EventOperation {
@@ -251,14 +251,16 @@ func TestGeneratedCancellationReachesTerminal(t *testing.T) {
 		t.Run(id, func(t *testing.T) {
 			sawCancel := false
 			for _, seed := range seeds {
-				res := GenerateTrace(SingleMachineWorld(m), GenerateConfig{
+				world := SingleMachineWorld(m)
+				cfg := GenerateConfig{
 					Seed:                 seed,
 					MaxSteps:             maxSteps,
 					Faults:               DefaultFaultProfile(),
 					ConvergeCancellation: true,
-				})
+				}
+				res := GenerateTrace(world, cfg)
 				if len(res.Simulation.Violations) > 0 {
-					t.Fatalf("seed %d: %s", seed, FormatTrace(res.Trace, res.Simulation))
+					t.Fatalf("%s: %s", m.ID, FormatGenerationFailure(world, cfg, res))
 				}
 				for _, st := range res.Simulation.Steps {
 					if st.Applied && !st.Delayed && st.Event.Kind == EventOperation {
@@ -272,11 +274,13 @@ func TestGeneratedCancellationReachesTerminal(t *testing.T) {
 				for _, actor := range res.Simulation.Actors {
 					terminals := stateSet(m.TerminalStates)
 					if actor.CancelInFlight && !terminals[actor.Final] {
-						t.Fatalf("seed %d: cancellation in flight at non-terminal state %q", seed, actor.Final)
+						t.Fatalf("seed %d: cancellation in flight at non-terminal state %q\n%s", seed, actor.Final, FormatTrace(res.Trace, res.Simulation))
 					}
 				}
 			}
-			if !sawCancel {
+			// A single-seed reproduction run need not hit a cancellation
+			// transition; the campaign profile still asserts coverage.
+			if len(seeds) > 1 && !sawCancel {
 				t.Fatalf("%s: generated traces never exercised a cancellation transition", id)
 			}
 		})
@@ -640,5 +644,56 @@ func TestFormatTraceIncludesViolations(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("formatted trace missing %q:\n%s", want, text)
 		}
+	}
+}
+
+func TestFormatCampaignFailureReportsSeedIterationAndMinimizedTrace(t *testing.T) {
+	job, ok := MachineByID(MachineJobExecution)
+	if !ok {
+		t.Fatal("job machine missing")
+	}
+	world := SingleMachineWorld(job)
+	cfg := CampaignConfig{
+		Seeds:       []uint64{1, 2, 7, 9},
+		MaxSteps:    16,
+		MaxDuration: 5 * time.Second,
+		Faults:      DefaultFaultProfile(),
+		Check: func(sim Simulation) []Violation {
+			if sim.Seed != 7 || len(sim.Steps) < 3 {
+				return nil
+			}
+			return []Violation{{
+				PropertyID: "scenario.injected_failure",
+				Actor:      job.ID,
+				Step:       len(sim.Steps),
+				Message:    "injected failure for report formatting",
+			}}
+		},
+	}
+	report := RunCampaign(world, cfg)
+	if !report.HasViolations() {
+		t.Fatal("campaign did not observe injected failure")
+	}
+	if report.FirstFailingSeed != 7 || report.FirstFailingIteration != 3 {
+		t.Fatalf("failing seed/iteration = %d/%d, want 7/3", report.FirstFailingSeed, report.FirstFailingIteration)
+	}
+	if report.TracesRun != 3 {
+		t.Fatalf("traces run = %d, want 3", report.TracesRun)
+	}
+	text := FormatCampaignFailure(world, cfg, report)
+	for _, want := range []string{
+		"campaign failure: seed=7 iteration=3",
+		"SANDMAN_LIFECYCLE_SEEDS=7",
+		"SANDMAN_LIFECYCLE_MAX_STEPS=16",
+		"original trace:",
+		"minimized trace:",
+		"scenario.injected_failure",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("failure text missing %q:\n%s", want, text)
+		}
+	}
+	if got := FormatCampaignFailure(world, cfg, CampaignReport{}); got != "" {
+		t.Fatalf("clean report formatted a failure: %q", got)
 	}
 }

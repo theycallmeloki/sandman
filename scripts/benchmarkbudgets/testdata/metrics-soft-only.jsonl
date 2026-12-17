@@ -1,0 +1,1 @@
+{"schemaVersion":1,"benchmark":"BenchmarkAlpha","mode":"smoke","recordedAt":"2026-12-17T10:00:00Z","metrics":{"items":2,"correct":2,"total":2,"op_ms":12,"cpu_ms":8,"write_syscall_bytes":50}}

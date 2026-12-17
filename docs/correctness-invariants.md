@@ -939,7 +939,10 @@ publications, deliveries, triggers, backfills, jobs, cancellation, recovery,
 transactions, and watch are documented in
 [`docs/lifecycle-models.md`](lifecycle-models.md) and checked by
 `go test ./internal/lifecycle` (bounded default seeds; deeper opt-in seeds are
-described there).
+described there). The `correctness` job additionally runs the bounded
+deterministic CI profile via `make test-lifecycle`; failures report the
+failing seed/iteration and a 1-minimal shrunk trace, and fixed golden-profile
+digests guard reproducibility.
 
 The nightly workflow in `.github/workflows/nightly.yml` is scheduled daily
 (03:17 UTC) and can be dispatched manually. It runs, with bounded job and

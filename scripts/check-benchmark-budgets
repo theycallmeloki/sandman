@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Run the benchmark budget checker (scripts/benchmarkbudgets) through go run.
+#
+# Usage:
+#   scripts/check-benchmark-budgets --validate-config --config <file> [...]
+#   scripts/check-benchmark-budgets --config <file> --metrics <jsonl> [...]
+#
+# Paths are resolved from the repository root (this script cd's there), so run
+# it from the repository root or pass absolute paths. See
+# docs/benchmarks.md "Regression budgets and release qualification".
+set -euo pipefail
+
+cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [ -d "${HOME}/.local/bin" ]; then
+  PATH="${HOME}/.local/bin:${PATH}"
+  export PATH
+fi
+: "${GOTOOLCHAIN:=go1.26.5}"
+export GOTOOLCHAIN
+
+exec go run ./scripts/benchmarkbudgets "$@"

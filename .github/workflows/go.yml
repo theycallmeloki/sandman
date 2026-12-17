@@ -129,6 +129,22 @@ jobs:
       - name: Third-audit reproductions and cross-feature suite
         run: make test-third-audit
 
+      # Deterministic seeded lifecycle models, property campaigns, and
+      # composed scenarios (docs/lifecycle-models.md). Bounded seeds/steps;
+      # failures report the failing seed/iteration, trace, and minimized trace.
+      - name: Lifecycle model properties (deterministic seeds)
+        run: make test-lifecycle
+
+      # Smoke benchmark invariants and soft performance budgets
+      # (docs/benchmarks.md). Full qualification evaluates captured
+      # metrics with scripts/check-benchmark-budgets or release-check.
+      - name: Benchmark budgets (smoke)
+        run: |
+          scripts/benchmarks.sh --mode smoke --metrics /tmp/sandman-smoke.jsonl
+          scripts/check-benchmark-budgets \
+            --config scripts/benchmark-budgets/smoke.yaml \
+            --metrics /tmp/sandman-smoke.jsonl
+
       - name: "Correctness (conformance: rapid pairing, large DAG failure, transactions)"
         run: |
           go test -count=1 -timeout 10m ./conformance/ \

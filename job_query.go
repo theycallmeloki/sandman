@@ -89,33 +89,83 @@ func jobAfterCursor(j client.Job, c jobCursorKey) bool {
 	return j.ID > c.ID
 }
 
-func jobQueryMatches(j client.Job, q *jobQuery, versions map[string]int) bool {
-	if q.Pipeline != "" && j.Pipeline != q.Pipeline {
-		return false
-	}
-	if q.OutputCommit != "" && j.OutputCommit != q.OutputCommit {
-		return false
+// jobQueryMatcher is a compiled job listing filter. Per-query setup hoists
+// input deduplication and the single-pipeline history floor out of the
+// per-job loop so listing scans allocate nothing per candidate.
+type jobQueryMatcher struct {
+	pipeline     string
+	outputCommit string
+	inputs       []string
+	states       []string
+
+	checkHistory      bool
+	useSinglePipeline bool
+	historyOK         bool
+	historyFloor      int
+	historyDepth      int
+	versions          map[string]int
+}
+
+func newJobQueryMatcher(q *jobQuery, versions map[string]int) jobQueryMatcher {
+	m := jobQueryMatcher{
+		pipeline:     q.Pipeline,
+		outputCommit: q.OutputCommit,
+		states:       q.States,
 	}
 	if len(q.InputCommits) > 0 {
-		want := make(map[string]bool, len(q.InputCommits))
+		seen := make(map[string]struct{}, len(q.InputCommits))
 		for _, ic := range q.InputCommits {
-			want[ic] = true
-		}
-		got := 0
-		seen := make(map[string]bool, len(want))
-		for _, jic := range j.InputCommits {
-			if want[jic] && !seen[jic] {
-				seen[jic] = true
-				got++
+			if _, ok := seen[ic]; ok {
+				continue
 			}
-		}
-		if got != len(want) {
-			return false
+			seen[ic] = struct{}{}
+			m.inputs = append(m.inputs, ic)
 		}
 	}
-	if len(q.States) > 0 {
+	if q.History != nil && *q.History >= 0 {
+		m.checkHistory = true
+		h := *q.History
+		if q.Pipeline != "" {
+			m.useSinglePipeline = true
+			cur, ok := versions[q.Pipeline]
+			m.historyOK = ok
+			m.historyFloor = cur - h
+		} else {
+			m.historyDepth = h
+			m.versions = versions
+		}
+	}
+	return m
+}
+
+func (m *jobQueryMatcher) matches(j client.Job) bool {
+	if m.pipeline != "" && j.Pipeline != m.pipeline {
+		return false
+	}
+	if m.outputCommit != "" && j.OutputCommit != m.outputCommit {
+		return false
+	}
+	if len(m.inputs) > 0 {
+		for _, want := range m.inputs {
+			found := false
+			for _, got := range j.InputCommits {
+				if got == want {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return false
+			}
+		}
+	}
+	if len(m.states) == 1 {
+		if j.State != m.states[0] {
+			return false
+		}
+	} else if len(m.states) > 1 {
 		match := false
-		for _, s := range q.States {
+		for _, s := range m.states {
 			if s == j.State {
 				match = true
 				break
@@ -125,11 +175,14 @@ func jobQueryMatches(j client.Job, q *jobQuery, versions map[string]int) bool {
 			return false
 		}
 	}
-	if q.History != nil {
-		h := *q.History
-		if h >= 0 {
-			cur, ok := versions[j.Pipeline]
-			if !ok || j.Version < cur-h {
+	if m.checkHistory {
+		if m.useSinglePipeline {
+			if !m.historyOK || j.Version < m.historyFloor {
+				return false
+			}
+		} else {
+			cur, ok := m.versions[j.Pipeline]
+			if !ok || j.Version < cur-m.historyDepth {
 				return false
 			}
 		}
@@ -207,17 +260,159 @@ func (d *daemon) queryJobs(q jobQuery) (jobPage, error) {
 	return d.queryJobsIndexOnly(q, cursor, versions)
 }
 
+// selectBucketPageIDs applies cursor, offset, and limit over a bucket's
+// listing-ordered ids. A nil filter means every candidate matches; the
+// common uncursored/unoffset page then slices ids directly without touching
+// the index entries map.
+func selectBucketPageIDs(idx *jobIndex, ids []string, q *jobQuery, cursor jobCursorKey, filter func(client.Job) bool) ([]string, bool) {
+	if q.Cursor == "" && q.Offset == 0 && filter == nil {
+		n := len(ids)
+		if n == 0 {
+			return nil, false
+		}
+		if q.Limit > 0 && n > q.Limit {
+			n = q.Limit
+		}
+		return ids[:n], n < len(ids)
+	}
+	var selected []string
+	if q.Limit > 0 {
+		selected = make([]string, 0, min(q.Limit, len(ids)))
+	}
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+	skipped := 0
+	for _, id := range ids {
+		j, ok := idx.entries[id]
+		if !ok {
+			continue
+		}
+		if filter != nil && !filter(j) {
+			continue
+		}
+		if q.Cursor != "" && !jobAfterCursor(j, cursor) {
+			continue
+		}
+		if skipped < q.Offset {
+			skipped++
+			continue
+		}
+		if q.Limit == 0 || len(selected) < q.Limit {
+			selected = append(selected, id)
+		} else {
+			return selected, true
+		}
+	}
+	return selected, false
+}
+
+// validateJobListings reloads the selected page's authoritative records,
+// reporting missing/unparseable records as ghosts. Full listings attach the
+// transform and input snapshots from the record.
+func (d *daemon) validateJobListings(ids []string, full bool) ([]client.Job, []string) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	jobs := make([]client.Job, 0, len(ids))
+	var ghosts []string
+	for _, id := range ids {
+		rec, err := d.loadJobRec(id)
+		if err != nil {
+			ghosts = append(ghosts, id)
+			continue
+		}
+		fj := rec.job()
+		if fj.ID == "" {
+			fj.ID = id
+		}
+		if full {
+			fj.Transform = rec.Transform
+			fj.Input = rec.Input
+		}
+		jobs = append(jobs, fj)
+	}
+	return jobs, ghosts
+}
+
+func finishJobPage(page jobPage, ghosts []string) jobPage {
+	if page.Jobs == nil {
+		page.Jobs = []client.Job{}
+	}
+	if len(ghosts) == 0 && page.HasMore && len(page.Jobs) > 0 {
+		page.NextCursor = encodeJobCursor(page.Jobs[len(page.Jobs)-1])
+	}
+	return page
+}
+
 func (d *daemon) queryJobsIndex(q jobQuery, cursor jobCursorKey, versions map[string]int) (jobPage, []string, error) {
 	if err := d.ensureJobIndex(); err != nil {
 		return jobPage{}, nil, err
 	}
 	s := d.ops()
 	idx := &s.idx
-	idx.mu.Lock()
-	ids := idx.sortedIDs()
-	idx.mu.Unlock()
-
 	page := jobPage{Limit: q.Limit, Offset: q.Offset}
+
+	// Single-state page: the state bucket is the complete match set, so the
+	// total and page slice come from the cached posting list without a
+	// full-index scan.
+	if q.Limit > 0 && len(q.States) == 1 && q.States[0] != "" &&
+		q.Pipeline == "" && q.OutputCommit == "" && len(q.InputCommits) == 0 && q.History == nil {
+		ids := idx.stateBucketSnapshot(q.States[0])
+		page.Total = len(ids)
+		selected, hasMore := selectBucketPageIDs(idx, ids, &q, cursor, nil)
+		page.HasMore = hasMore
+		var ghosts []string
+		page.Jobs, ghosts = d.validateJobListings(selected, q.Full)
+		return finishJobPage(page, ghosts), ghosts, nil
+	}
+
+	// Output-commit page: the output bucket contains every job that
+	// produced the commit (duplicates included).
+	if q.Limit > 0 && q.OutputCommit != "" &&
+		q.Pipeline == "" && len(q.States) == 0 && len(q.InputCommits) == 0 && q.History == nil {
+		ids := idx.outputBucketSnapshot(q.OutputCommit)
+		page.Total = len(ids)
+		selected, hasMore := selectBucketPageIDs(idx, ids, &q, cursor, nil)
+		page.HasMore = hasMore
+		var ghosts []string
+		page.Jobs, ghosts = d.validateJobListings(selected, q.Full)
+		return finishJobPage(page, ghosts), ghosts, nil
+	}
+
+	// Pipeline (optionally with a history depth) page: the pipeline bucket
+	// gives the ordered candidates and its version counts give the exact
+	// history-filtered total without scanning every job.
+	if q.Limit > 0 && q.Pipeline != "" &&
+		q.OutputCommit == "" && len(q.States) == 0 && len(q.InputCommits) == 0 {
+		useFloor := false
+		floor := 0
+		if q.History != nil {
+			h := *q.History
+			if h >= 0 {
+				cur, ok := versions[q.Pipeline]
+				if !ok {
+					page.Jobs = []client.Job{}
+					return page, nil, nil
+				}
+				useFloor = true
+				floor = cur - h
+			}
+		}
+		ids, total, allMatch := idx.pipelineBucketSnapshot(q.Pipeline, floor, useFloor)
+		page.Total = total
+		var filter func(client.Job) bool
+		if useFloor && !allMatch {
+			filter = func(j client.Job) bool { return j.Version >= floor }
+		}
+		selected, hasMore := selectBucketPageIDs(idx, ids, &q, cursor, filter)
+		page.HasMore = hasMore
+		var ghosts []string
+		page.Jobs, ghosts = d.validateJobListings(selected, q.Full)
+		return finishJobPage(page, ghosts), ghosts, nil
+	}
+
+	matcher := newJobQueryMatcher(&q, versions)
+	ids := idx.listingIDs()
 	if q.Limit > 0 {
 		page.Jobs = make([]client.Job, 0, q.Limit)
 	}
@@ -229,7 +424,7 @@ func (d *daemon) queryJobsIndex(q jobQuery, cursor jobCursorKey, versions map[st
 		if !ok {
 			continue
 		}
-		if !jobQueryMatches(j, &q, versions) {
+		if !matcher.matches(j) {
 			continue
 		}
 		page.Total++
@@ -269,13 +464,7 @@ func (d *daemon) queryJobsIndex(q jobQuery, cursor jobCursorKey, versions map[st
 		}
 		page.Jobs = valid
 	}
-	if page.Jobs == nil {
-		page.Jobs = []client.Job{}
-	}
-	if len(ghosts) == 0 && page.HasMore && len(page.Jobs) > 0 {
-		page.NextCursor = encodeJobCursor(page.Jobs[len(page.Jobs)-1])
-	}
-	return page, ghosts, nil
+	return finishJobPage(page, ghosts), ghosts, nil
 }
 
 // queryJobsIndexOnly is the final fallback when lazily removed ghosts keep
@@ -287,16 +476,15 @@ func (d *daemon) queryJobsIndexOnly(q jobQuery, cursor jobCursorKey, versions ma
 	}
 	s := d.ops()
 	idx := &s.idx
-	idx.mu.Lock()
-	ids := idx.sortedIDs()
-	idx.mu.Unlock()
+	ids := idx.listingIDs()
+	matcher := newJobQueryMatcher(&q, versions)
 	page := jobPage{Limit: q.Limit, Offset: q.Offset, Jobs: []client.Job{}}
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
 	skipped := 0
 	for _, id := range ids {
 		j := idx.entries[id]
-		if !jobQueryMatches(j, &q, versions) {
+		if !matcher.matches(j) {
 			continue
 		}
 		page.Total++

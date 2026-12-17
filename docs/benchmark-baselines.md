@@ -505,3 +505,165 @@ peak is the source of the combined 230.83 MB high-water mark.
    %) median regression across repeated runs. Revisit all budgets after
    `sandman-9j9.2.24` backfill storage redesign and `sandman-9j9.2.34`
    optimization land, since those intentionally change the backfill baseline.
+
+## Implemented budgets and qualification policy (sandman-9j9.2.33)
+
+The measurements above are preserved unchanged as the recorded baseline
+evidence. The first machine-readable budget configs derived from them are:
+
+- `scripts/benchmark-budgets/smoke.yaml` — per-PR smoke gate (bounded fixtures,
+  hard invariants/memory/disk bounds, hard hang envelopes, soft performance
+  budgets with generous tolerance).
+- `scripts/benchmark-budgets/full.yaml` — full release qualification on a
+  clean runner (hard invariants/bounds and generous median performance
+  ceilings, tighter soft early-warning budgets, plus soft backfill growth
+  comparisons).
+- `scripts/check-benchmark-budgets` (`scripts/benchmarkbudgets/`) — consumes
+  this JSONL schema, reports scenario/metric/observed/limit, exits nonzero on
+  hard violations, and can validate configs without running benchmarks.
+- `scripts/release-check.sh` validates both configs on every release check and
+  optionally evaluates captured full JSONL metrics via
+  `SANDMAN_BENCH_QUALIFY_METRICS` (routine release-check never runs the
+  10 GiB/full suite).
+
+Policy details, metric coverage (peak memory, wall time, disk writes, CPU, p95
+latency), smoke-vs-full separation, runner caveats, and the budget update
+process are documented in [`benchmarks.md`](benchmarks.md) under "Regression
+budgets and release qualification".
+
+Notes on baseline mapping (no recorded value above is rewritten):
+
+- The smoke and full configs use the recorded smoke/full JSONL values above
+  (and the "Additional existing full-scale scenarios" rows) for their
+  `baseline` fields; windows for hard envelopes and explicit memory/disk bounds
+  are documented inline in the YAML.
+- `BackfillScaling` configs target the current chunked-layout harness
+  (`load_manifest`, `item_lookup`, `state_scan`, `reconcile_pass`,
+  `update_item_write`, `lifecycle_updates_sample`), using the post-change
+  medians in `benchmarks.md` ("Post-change baseline"). The
+  `testdata/benchmarks/backfill-scaling-*.jsonl` artifacts above were captured
+  before that harness change and remain historical evidence; the legacy
+  `load_decode` measurements are not used as current thresholds, and the
+  chunked disk bounds (<=16 MiB per update, <=64 MiB per bounded lifecycle
+  sample) intentionally reject a return to legacy full-record rewrites
+  (188.8 MiB/update at 100k).
+- `RetentionSweep` at 1,000,000 terminal directories remains unmeasured: its
+  full-config rule is optional and checks only `pruned_jobs == terminal_jobs`,
+  with no invented timing/memory ceiling. The smoke rule uses the 1,000-dir
+  baseline.
+- Full `TriggerRecovery` 1000/10000 remain optional invariants-only rules until
+  the known superlinear scan is addressed; the full publication base scenario
+  is optional because the scale rules are the primary qualification gate.
+- Budgets should be re-baselined on the qualification runner (and after
+  approved optimization/toolchain/runner changes) following the update process
+  in `benchmarks.md`; preserve this file's measurement history by appending new
+  dated provenance rather than overwriting these tables.
+
+## Optimization pass (sandman-9j9.2.34)
+
+This section appends before/after measurements for the profile-driven
+optimization pass; all tables above remain the recorded M6 baseline and are
+unchanged.
+
+### Provenance and method for the optimization pair
+
+- **Date:** 2026-12-17.
+- **Host/toolchain:** same `miladyos-r42` host (Linux `7.3.0-1004-oem`,
+  x86_64, AMD Ryzen Threadripper PRO 5955WX, 32 logical CPUs, 436 GiB RAM) and
+  Go `go1.26.5` (`GOTOOLCHAIN=go1.26.5`, `$HOME/.local/bin` first on `PATH`).
+- **Filesystem:** `/tmp` tmpfs (219 GiB, 1,048,576 inodes). The repository
+  ext4 was 98% full (~11 GiB free) during this pass, so the pair runs used
+  explicit tmpfs sizes instead of the near-full ext4 full-mode fixtures.
+- **Before/after source:** "before" was a clean `HEAD a6e0102` checkout
+  extracted with `git archive HEAD` into a temporary tree (with the same
+  checked-in benchmark harness); "after" was the shared M6 worktree containing
+  the optimization changes. Both binaries were built with the same toolchain
+  and run with one isolated Go benchmark process per command, one sample
+  (`-benchtime=1x -count=1`, with `-benchmem`).
+- **Caveats:** single-sample values are not a distribution; run-to-run noise is
+  visible in the unchanged inspection sub-benchmarks (17.0→13.3 ms and
+  16.6→18.7 ms) and in setup times. Values are not directly comparable to the
+  near-full ext4 M6 tables above; compare each before/after pair on the same
+  tmpfs. CPU profiles mentioned in `benchmarks.md` are process-wide and include
+  fixture setup/cleanup.
+- **Profiles captured from the before tree:** `-cpuprofile` for
+  `BenchmarkHistoricalJobLookup` at 10k jobs × 200 samples,
+  `BenchmarkTriggerRecovery/unresolved_1000` in full mode, and
+  `BenchmarkPublicationRecovery` at 100k delivered + 10 pending.
+
+### Before/after: HistoricalJobLookup (100k jobs, 500 samples per sub-benchmark)
+
+Fixture: 100,000 files / 16.50 MiB on tmpfs; fixture setup excluded from
+`op_ms` (before 945.7 ms, after 893.7 ms; shared process peak RSS below).
+All five sub-benchmarks ran in one process per side; latency percentiles are
+per request; `op_ms`/metric rows are for 500 requests. `read_syscall_bytes` is
+total `rchar` for the measured operation.
+
+| Sub-benchmark | side | op_ms | p50 / p95 / p99 / max ms | req/s | heap MB | op_alloc MB | read syscall B |
+|---|---|---:|---|---:|---:|---:|---:|
+| `inspect_by_id` | before | 17.04 | 0.032 / 0.047 / 0.060 / 0.120 | 29,339 | 85.63 | 4.720 | 87,884 |
+|  | after | 13.32 | 0.025 / 0.034 / 0.042 / 0.145 | 37,543 | 99.83 | 4.720 | 87,884 |
+| `inspect_by_output_commit` | before | 16.63 | 0.032 / 0.043 / 0.052 / 0.129 | 30,060 | 85.78 | 4.853 | 87,884 |
+|  | after | 18.74 | 0.036 / 0.057 / 0.077 / 0.129 | 26,675 | 99.98 | 4.853 | 87,884 |
+| `list_history_page` | before | 4,771.0 | 9.277 / 11.03 / 15.26 / 17.17 | 104.8 | 138.4 | 131.5 | 8,810,384 |
+|  | after | 610.6 | 1.203 / 1.289 / 1.782 / 9.106 | 818.8 | 142.0 | 132.9 | 8,810,384 |
+| `query_by_output_commit` | before | 3,457.0 | 6.772 / 7.619 / 8.883 / 13.64 | 144.6 | 87.30 | 6.241 | 87,884 |
+|  | after | 11.10 | 0.021 / 0.029 / 0.041 / 0.118 | 45,065 | 101.7 | 4.928 | 87,884 |
+| `query_success_page` | before | 4,255.0 | 8.356 / 9.632 / 11.01 / 15.66 | 117.5 | 145.7 | 139.1 | 8,651,384 |
+|  | after | 615.2 | 1.199 / 1.591 / 1.737 / 7.922 | 812.7 | 149.4 | 140.5 | 8,651,384 |
+
+Process `peak_rss_mb` for the combined five-sub-benchmark process rose from
+200.6 MB to 232.5 MB (+31.9 MB) after adding the secondary posting buckets; the
+after heap after the fixture/index load is ~99.8 MB versus ~85.6 MB. Per-query
+`list_history_page` and `query_success_page` throughput rose ~7.8×/~6.9× and
+`query_by_output_commit` ~311×. Page validation read volume is unchanged
+(`loadJobRec` still reads/parses each returned record).
+
+### Before/after: TriggerRecovery (full mode, unresolved 0–10,000, tmpfs)
+
+Fixture files = unresolved records under `triggers/`; each remaining delivery
+is unresolved after reconciliation (fixture has no ledger credit), preserving
+`remaining_deliveries == unresolved_deliveries`. `op_alloc_mb` and `B/op` are
+per measured reconcile call.
+
+| Unresolved | side | op_ms | op_alloc MB | B/op | allocs/op |
+|---:|---|---:|---:|---:|---:|
+| 0 | before | 0.038 | 0.023 | 32,384 | 61 |
+|  | after | 0.040 | 0.023 | 32,384 | 61 |
+| 10 | before | 0.90 | 0.104 | 117,736 | 1,117 |
+|  | after | 0.52 | 0.070 | 81,352 | 617 |
+| 100 | before | 12.48 | 2.371 | 2,494,600 | 27,880 |
+|  | after | 3.43 | 0.413 | 441,080 | 4,507 |
+| 1,000 | before | 493.8 | 177.1 | 185,670,784 | 2,081,540 |
+|  | after | 34.67 | 4.017 | 4,220,096 | 44,148 |
+| 10,000 | before | 40,285 | 20,182 | 21,162,244,856 | 200,903,641 |
+|  | after | 310.0 | 42.74 | 44,819,912 | 440,332 |
+
+At 10,000 unresolved deliveries, `op_ms` fell ~130×, cumulative `op_alloc_mb`
+fell ~472×, `read_syscall_bytes` fell from 4,299,159 B to 2,150,266 B, and
+`remaining_deliveries` remained 10,000. This addresses the superlinear trigger
+recovery risk described above.
+
+### Before/after: PublicationRecovery with missing unresolved index (tmpfs)
+
+Fixture: N delivered records + 10 pending delivery records with a matching
+finished 10-commit branch, written directly (so `.index/unresolved.json` is
+absent and `Unresolved()` rebuilds it from authoritative records). All 10
+pending deliveries resolved to `delivered` on both sides.
+
+| Completed + pending | side | op_ms | CPU ms (user / sys; %) | heap MB | op_alloc MB | peak RSS MB | read syscall B | write syscall B |
+|---:|---|---:|---|---:|---:|---:|---:|---:|
+| 100,000 + 10 | before | 1,307 | 1,449 (798 / 651; 110.9%) | 28.13 | 176.8 | 52.26 | 25,533,920 | 8,757 |
+|  | after | 229.5 | 2,239 (1,372 / 867; 975.4%) | 17.88 | 176.8 | 54.38 | 25,533,921 | 8,758 |
+| 500,000 + 10 | before | 6,739 | 8,708 (5,619 / 3,089; 129.2%) | 139.9 | 882.3 | 181.0 | 127,533,923 | 8,755 |
+|  | after | 1,111.5 | 11,327 (7,295 / 4,032; 1,019%) | 130.0 | 882.3 | 196.8 | 127,533,923 | 8,756 |
+
+The 100k operation wall time fell 5.7× and 500k fell 6.1×; CPU rose ~1.3–1.5×
+from parallel fan-out, heap after the operation fell (17.9/130.0 MB), and
+peak RSS rose 2.1/15.8 MB from concurrent worker state and the directory-entry
+slice. Per-op allocation bytes and read/write syscall volume were otherwise
+unchanged. The full 1M + 10 ext4 baseline above (311 s wall / 20.5 s CPU) was
+not re-run in this pass because the repository filesystem remained near full;
+the same parallel rebuild path applies but a clean-runner re-measure is needed
+before tightening its budget. Remaining bottlenecks and follow-ups are listed
+in `benchmarks.md` ("Optimization pass (sandman-9j9.2.34)").

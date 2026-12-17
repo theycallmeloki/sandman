@@ -2,6 +2,7 @@ package publication
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -122,6 +123,83 @@ func TestUnresolvedIndexTracksActiveAndRebuilds(t *testing.T) {
 	}
 	if got := st.Unresolved(); len(got) != 1 || got[0].Key != legacy.Key {
 		t.Fatalf("Unresolved after legacy rebuild = %v, want %s", recordKeys(got), legacy.Key)
+	}
+}
+
+func TestUnresolvedIndexParallelRebuildMixedRecords(t *testing.T) {
+	st := NewStore(filepath.Join(t.TempDir(), "deliveries"))
+	if err := os.MkdirAll(st.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for i := range 260 {
+		key := Key("r", "m", fmt.Sprintf("c%04d", i))
+		var rec Record
+		switch i % 7 {
+		case 0, 1:
+			rec = Record{Key: key, CommitID: key, Repo: "r", Branch: "m", State: StatePending}
+			want = append(want, key)
+		case 2:
+			rec = Record{Key: key, CommitID: key, Repo: "r", Branch: "m", State: StateDelivering}
+			want = append(want, key)
+		case 3:
+			rec = Record{Key: key, CommitID: key, Repo: "r", Branch: "m", State: StateDelivered, FinishedAt: "2026-01-02T00:00:00Z"}
+		case 4:
+			rec = Record{Key: key, CommitID: key, Repo: "r", Branch: "m", State: StateSuppressed}
+		default:
+			// Corrupt JSON records are skipped, matching the existing
+			// single-record scan semantics.
+			body := []byte(`{"key":`)
+			if i%2 == 0 {
+				body = []byte("{not-json")
+			}
+			if err := os.WriteFile(filepath.Join(st.Dir, key+".json"), body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		b, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(st.Dir, key+".json"), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(st.Dir, "not-a-record"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(st.Dir, "ignored.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(want)
+
+	got := st.Unresolved()
+	var gotKeys []string
+	for _, rec := range got {
+		gotKeys = append(gotKeys, rec.Key)
+	}
+	if len(gotKeys) != len(want) {
+		t.Fatalf("Unresolved = %d keys, want %d", len(gotKeys), len(want))
+	}
+	for i := range want {
+		if gotKeys[i] != want[i] {
+			t.Fatalf("Unresolved[%d] = %s, want %s", i, gotKeys[i], want[i])
+		}
+	}
+	raw, err := os.ReadFile(st.IndexPath())
+	if err != nil {
+		t.Fatalf("rebuilt index missing: %v", err)
+	}
+	var idx unresolvedIndex
+	if err := json.Unmarshal(raw, &idx); err != nil {
+		t.Fatalf("rebuilt index invalid: %v", err)
+	}
+	if idx.Version != indexVersion || len(idx.Keys) != len(want) {
+		t.Fatalf("rebuilt index = version %d keys %d, want %d/%d", idx.Version, len(idx.Keys), indexVersion, len(want))
+	}
+	if again := st.Unresolved(); len(again) != len(want) {
+		t.Fatalf("second Unresolved = %d, want %d", len(again), len(want))
 	}
 }
 

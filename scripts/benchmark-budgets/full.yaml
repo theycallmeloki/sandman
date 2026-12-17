@@ -1,0 +1,511 @@
+# Full release-qualification benchmark budgets.
+#
+# Baseline source: docs/benchmark-baselines.md and testdata/benchmarks/*.jsonl
+# captured 2026-12-17 on the reference host (AMD Ryzen Threadripper PRO 5955WX,
+# 32 logical CPUs, 436 GiB RAM, Linux 7.3.0-1004-oem, Go go1.26.5). BackfillScaling
+# values use the post-chunked-layout medians in docs/benchmarks.md because the
+# 73b557c JSONL artifacts predate that harness change.
+#
+# Policy: correctness/count/layout/disk/memory invariants are hard. Performance
+# ceilings are hard but generous (generally 2-4x baseline, median across
+# samples, with wider tolerance for storage-bound/known-noisy scenarios).
+# Tighter soft budgets are early-warning regression signals. Full runs should
+# use -count=3 for noisy scenarios; a single sample is still assessed against
+# the hard median ceiling without gating on one-shot variance.
+schemaVersion: 1
+profile: full
+title: Sandman full release qualification budgets
+description: >-
+  Large-scale qualification profile (100k jobs/commits/revisions, 1M delivery
+  recovery, 100k backfill metadata, 32/64/128 publishers, 10 GiB worker
+  transfer, 100k ingestion files, 100 dashboard clients, backup under load).
+  Hard invariants/bounds and generous median performance ceilings gate release;
+  soft budgets warn on tighter regressions.
+
+runner:
+  os: linux
+  arch: amd64 or arm64
+  goToolchain: go1.26.5
+  filesystem: ext4 (or equivalent) with adequate free space and inodes; smoke fixtures may use tmpfs
+  minFreeGiB: 15
+  minFreeInodes: 5000000
+  notes:
+    - "Reference host: AMD Ryzen Threadripper PRO 5955WX (32 logical CPUs), 436 GiB RAM, Linux 7.3.0-1004-oem, ~11-12 GiB free on ext4 during capture (material caveat)."
+    - "Re-baseline on an idle qualification runner with ext4 >=15% free and >5M free inodes before tightening tolerances."
+    - "BackfillScaling post-change medians were captured on /tmp tmpfs with -count=3; full-mode ext4 writes may be slower, hence generous 10-30x hard ceilings for bounded chunk operations."
+  caveats:
+    - "One-shot full scenarios (1M delivery recovery, 10 GiB transfer, retention) are expensive and noisy; use -count=3 where practical and remember medians mask a single bad sample only for ceilings, never for hard invariants (all samples are checked)."
+    - "peak_rss_mb is process-wide VmHWM; run each scenario in isolation (scripts/benchmarks.sh --bench '^Name$') for an isolated RSS bound. Bounds are hard but set above the highest observed/prior baseline."
+    - "disk_write_bytes is storage-layer writeback accounting and can lag or read 0 on tmpfs; write_syscall_bytes is the portable write-volume signal. CPU/procfs metrics are absent on non-Linux hosts and if_missing=skip checks are skipped."
+    - "RetentionSweep at 1M was NOT measured; its optional rule checks invariants only. TriggerRecovery full sizes remain optional and advisory until the known superlinear scan is optimized."
+
+policy:
+  defaultAggregation: median
+  recommendedSamples: 3
+  softViolations: warn
+  failOnMissingRequired: true
+  guidance:
+    - "Hard failures block release qualification: fix the regression or explicitly approve a budget update with fresh baseline evidence."
+    - "Run with --fail-soft only when tightening soft budgets into the gate."
+    - "Capture each noisy scenario 3 times (or separate JSONL files) and pass all files to the checker; it uses medians for budgets and checks every record for invariants."
+    - "Never relax a hard invariant to accommodate a failing run; fix the scenario or the host first."
+
+rules:
+  # --- Historical job lookup (100,000 jobs x 500 samples) ------------------
+  - benchmark: BenchmarkHistoricalJobLookup/inspect_by_id
+    checks:
+      - {metric: jobs, op: eq, value: 100000, severity: hard}
+      - {metric: requests, op: eq, value: 500, severity: hard}
+      - {metric: requests, op: eq_metric, other_metric: samples_per_op, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_p95_ms, op: gte_metric, other_metric: latency_p50_ms, severity: hard}
+      - {metric: latency_max_ms, op: gte_metric, other_metric: latency_p99_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, baseline: 199.17, tolerance_pct: 414, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 16.612121, tolerance_pct: 100, severity: soft}
+      - {metric: op_ms, op: lte, value: 200, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 0.053941, tolerance_pct: 100, severity: soft}
+      - {metric: latency_p95_ms, op: lte, value: 1, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 21.459, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  - benchmark: BenchmarkHistoricalJobLookup/inspect_by_output_commit
+    checks:
+      - {metric: jobs, op: eq, value: 100000, severity: hard}
+      - {metric: requests, op: eq, value: 500, severity: hard}
+      - {metric: requests, op: eq_metric, other_metric: samples_per_op, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_p95_ms, op: gte_metric, other_metric: latency_p50_ms, severity: hard}
+      - {metric: latency_max_ms, op: gte_metric, other_metric: latency_p99_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, baseline: 199.17, tolerance_pct: 414, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 17.018183, tolerance_pct: 100, severity: soft}
+      - {metric: op_ms, op: lte, value: 200, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 0.046382, tolerance_pct: 100, severity: soft}
+      - {metric: latency_p95_ms, op: lte, value: 1, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 20.933, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  - benchmark: BenchmarkHistoricalJobLookup/list_history_page
+    checks:
+      - {metric: jobs, op: eq, value: 100000, severity: hard}
+      - {metric: requests, op: eq, value: 500, severity: hard}
+      - {metric: requests, op: eq_metric, other_metric: samples_per_op, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_p95_ms, op: gte_metric, other_metric: latency_p50_ms, severity: hard}
+      - {metric: latency_max_ms, op: gte_metric, other_metric: latency_p99_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, baseline: 199.17, tolerance_pct: 414, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 4728.334623, tolerance_pct: 100, severity: soft}
+      - {metric: op_ms, op: lte, value: 12000, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 11.177621, tolerance_pct: 50, severity: soft}
+      - {metric: latency_p95_ms, op: lte, value: 25, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 4849.098, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  - benchmark: BenchmarkHistoricalJobLookup/query_by_output_commit
+    checks:
+      - {metric: jobs, op: eq, value: 100000, severity: hard}
+      - {metric: requests, op: eq, value: 500, severity: hard}
+      - {metric: requests, op: eq_metric, other_metric: samples_per_op, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_p95_ms, op: gte_metric, other_metric: latency_p50_ms, severity: hard}
+      - {metric: latency_max_ms, op: gte_metric, other_metric: latency_p99_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, baseline: 199.17, tolerance_pct: 414, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 3615.541207, tolerance_pct: 100, severity: soft}
+      - {metric: op_ms, op: lte, value: 10000, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 8.940864, tolerance_pct: 50, severity: soft}
+      - {metric: latency_p95_ms, op: lte, value: 20, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 3623.301, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  - benchmark: BenchmarkHistoricalJobLookup/query_success_page
+    checks:
+      - {metric: jobs, op: eq, value: 100000, severity: hard}
+      - {metric: requests, op: eq, value: 500, severity: hard}
+      - {metric: requests, op: eq_metric, other_metric: samples_per_op, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_p95_ms, op: gte_metric, other_metric: latency_p50_ms, severity: hard}
+      - {metric: latency_max_ms, op: gte_metric, other_metric: latency_p99_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, baseline: 199.17, tolerance_pct: 414, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 4456.664375, tolerance_pct: 100, severity: soft}
+      - {metric: op_ms, op: lte, value: 12000, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 11.002055, tolerance_pct: 50, severity: soft}
+      - {metric: latency_p95_ms, op: lte, value: 25, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 4587.12, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  # --- Delivery recovery (1,000,000 delivered + 10 pending) ----------------
+  - benchmark: BenchmarkPublicationRecovery
+    checks:
+      - {metric: pending_deliveries, op: eq, value: 10, severity: hard}
+      - {metric: resolved_deliveries, op: eq_metric, other_metric: pending_deliveries, severity: hard}
+      - {metric: completed_deliveries, op: eq, value: 1000000, severity: hard}
+      - {metric: journal_files, op: eq, value: 1000010, severity: hard}
+      - {metric: write_syscall_bytes, op: gte, value: 1, severity: hard, if_missing: skip}
+      - {metric: peak_rss_mb, op: lte, value: 1536, severity: hard, description: "above prior 941.6 MB and current 343.2 MB isolated baselines"}
+      - {metric: op_ms, op: lte, baseline: 311456.98589, tolerance_pct: 50, severity: soft}
+      - {metric: op_ms, op: lte, value: 600000, severity: hard, description: "non-flaky envelope while ext4 state is variable"}
+      - {metric: cpu_ms, op: lte, baseline: 20545.796, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  # --- Backfill planning (100,000 revisions) ------------------------------
+  - benchmark: BenchmarkBackfillPlanning
+    checks:
+      - {metric: revisions, op: eq, value: 100000, severity: hard}
+      - {metric: planned_jobs, op: eq_metric, other_metric: revisions, severity: hard}
+      - {metric: affected_pipes, op: eq, value: 1, severity: hard}
+      - {metric: plan_bytes, op: gte, value: 1, severity: hard}
+      - {metric: plan_bytes, op: lte, value: 200000000, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 512, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 4304.192133, tolerance_pct: 50, severity: soft}
+      - {metric: op_ms, op: lte, value: 9000, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 4779.861, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  # --- Backfill execution metadata (chunked layout, 1k/10k/100k) -----------
+  - benchmark: BenchmarkBackfillScaling/items=1000/update_item_write
+    description: "Reference size for no-linear-growth ratio comparison."
+    checks:
+      - {metric: items, op: eq, value: 1000, severity: hard}
+      - {metric: chunk_items, op: eq, value: 256, severity: hard}
+      - {metric: visits_per_item, op: lte, value: 3, severity: hard}
+      - {metric: write_syscall_bytes, op: gte, value: 1, severity: hard, if_missing: skip}
+      - {metric: write_syscall_bytes, op: lte, value: 16777216, severity: hard, if_missing: skip}
+      - {metric: disk_write_bytes, op: lte, value: 16777216, severity: hard, if_missing: skip}
+      - {metric: op_ms, op: lte, baseline: 3.678, tolerance_pct: 300, severity: soft}
+      - {metric: op_ms, op: lte, value: 100, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 0.685, tolerance_pct: 300, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 8, severity: hard}
+
+  - benchmark: BenchmarkBackfillScaling/items=10000/lifecycle_updates_sample
+    description: "Reference size for projected lifecycle growth comparison."
+    checks:
+      - {metric: items, op: eq, value: 10000, severity: hard}
+      - {metric: chunk_items, op: eq, value: 256, severity: hard}
+      - {metric: updates, op: eq, value: 10, severity: hard}
+      - {metric: projected_full_updates, op: eq_metric, other_metric: items, severity: hard}
+      - {metric: write_syscall_bytes, op: gte, value: 1, severity: hard, if_missing: skip}
+      - {metric: write_syscall_bytes, op: lte, value: 67108864, severity: hard, if_missing: skip}
+      - {metric: disk_write_bytes, op: lte, value: 67108864, severity: hard, if_missing: skip}
+      - {metric: op_ms, op: lte, baseline: 37.1, tolerance_pct: 300, severity: soft}
+      - {metric: op_ms, op: lte, value: 5000, severity: hard}
+      - {metric: ms_per_update, op: lte, baseline: 3.71, tolerance_pct: 300, severity: soft}
+      - {metric: ms_per_update, op: lte, value: 50, severity: hard}
+      - {metric: projected_full_ms, op: lte, baseline: 37102, tolerance_pct: 100, severity: soft}
+      - {metric: projected_full_ms, op: lte, value: 200000, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 7.22, tolerance_pct: 300, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 64, severity: hard}
+
+  - benchmark: BenchmarkBackfillScaling/items=100000/load_manifest
+    checks:
+      - {metric: items, op: eq, value: 100000, severity: hard}
+      - {metric: chunk_items, op: eq, value: 256, severity: hard}
+      - {metric: item_visits, op: eq_metric, other_metric: iterations, severity: hard}
+      - {metric: manifest_bytes, op: gte, value: 1, severity: hard}
+      - {metric: manifest_bytes, op: lte, value: 16384, severity: hard, description: "manifest bytes must stay O(1), measured ~1.15 KB"}
+      - {metric: bytes_per_item, op: lte, value: 1024, severity: hard, description: "measured ~502-524 B/item"}
+      - {metric: record_mb, op: lte, value: 64, severity: hard, description: "measured 47.89 MB layout at 100k items"}
+      - {metric: peak_rss_mb, op: lte, value: 2048, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 0.132, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 10, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 0.022, tolerance_pct: 500, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 1, severity: hard}
+
+  - benchmark: BenchmarkBackfillScaling/items=100000/item_lookup
+    checks:
+      - {metric: items, op: eq, value: 100000, severity: hard}
+      - {metric: chunk_items, op: eq, value: 256, severity: hard}
+      - {metric: visits_per_item, op: lte, value: 3, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 1.033, tolerance_pct: 300, severity: soft}
+      - {metric: op_ms, op: lte, value: 100, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 0.256, tolerance_pct: 300, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 8, severity: hard}
+
+  - benchmark: BenchmarkBackfillScaling/items=100000/state_scan
+    checks:
+      - {metric: items, op: eq, value: 100000, severity: hard}
+      - {metric: chunk_items, op: eq, value: 256, severity: hard}
+      - {metric: item_visits, op: eq_metric, other_metric: iterations, severity: hard}
+      - {metric: op_ms, op: lte, value: 1, severity: soft, description: "O(1) sub-ms; noisy"}
+      - {metric: op_ms, op: lte, value: 10, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 0.008, tolerance_pct: 500, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 1, severity: hard}
+
+  - benchmark: BenchmarkBackfillScaling/items=100000/reconcile_pass
+    checks:
+      - {metric: items, op: eq, value: 100000, severity: hard}
+      - {metric: chunk_items, op: eq, value: 256, severity: hard}
+      - {metric: visits_per_item, op: lte, value: 3, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 1.785, tolerance_pct: 300, severity: soft}
+      - {metric: op_ms, op: lte, value: 100, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 0.356, tolerance_pct: 300, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 16, severity: hard}
+
+  - benchmark: BenchmarkBackfillScaling/items=100000/update_item_write
+    checks:
+      - {metric: items, op: eq, value: 100000, severity: hard}
+      - {metric: chunk_items, op: eq, value: 256, severity: hard}
+      - {metric: visits_per_item, op: lte, value: 3, severity: hard}
+      - {metric: write_syscall_bytes, op: gte, value: 1, severity: hard, if_missing: skip}
+      - {metric: write_syscall_bytes, op: lte, value: 16777216, severity: hard, if_missing: skip, description: "one chunk + manifest, not full 47.9 MB record rewrite"}
+      - {metric: disk_write_bytes, op: lte, value: 16777216, severity: hard, if_missing: skip}
+      - {metric: peak_rss_mb, op: lte, value: 2048, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 3.167, tolerance_pct: 300, severity: soft}
+      - {metric: op_ms, op: lte, value: 100, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 0.615, tolerance_pct: 300, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 8, severity: hard}
+
+  - benchmark: BenchmarkBackfillScaling/items=100000/lifecycle_updates_sample
+    checks:
+      - {metric: items, op: eq, value: 100000, severity: hard}
+      - {metric: chunk_items, op: eq, value: 256, severity: hard}
+      - {metric: updates, op: eq, value: 3, severity: hard}
+      - {metric: projected_full_updates, op: eq_metric, other_metric: items, severity: hard}
+      - {metric: write_syscall_bytes, op: gte, value: 1, severity: hard, if_missing: skip}
+      - {metric: write_syscall_bytes, op: lte, value: 67108864, severity: hard, if_missing: skip, description: "bounded lifecycle writes, O(chunk)"}
+      - {metric: disk_write_bytes, op: lte, value: 67108864, severity: hard, if_missing: skip}
+      - {metric: peak_rss_mb, op: lte, value: 3072, severity: hard}
+      - {metric: op_ms, op: lte, value: 2000, severity: soft}
+      - {metric: op_ms, op: lte, value: 30000, severity: hard}
+      - {metric: ms_per_update, op: lte, baseline: 3.63, tolerance_pct: 300, severity: soft}
+      - {metric: ms_per_update, op: lte, value: 50, severity: hard}
+      - {metric: projected_full_ms, op: lte, baseline: 363212, tolerance_pct: 50, severity: soft}
+      - {metric: projected_full_ms, op: lte, value: 900000, severity: hard, description: "15 min upper bound; measured ~6.1 min"}
+      - {metric: op_alloc_mb, op: lte, value: 8, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 64, severity: hard}
+
+  # --- Repository history (100 repos x 1,000 commits) ----------------------
+  - benchmark: BenchmarkRepositoryStartup
+    checks:
+      - {metric: repositories, op: eq, value: 100, severity: hard}
+      - {metric: commits, op: eq, value: 100000, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 512, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 1595.104126, tolerance_pct: 100, severity: soft}
+      - {metric: op_ms, op: lte, value: 6000, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 1705.293, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  # --- Concurrent publications (32/64/128 publishers, 512-file producer) ---
+  - benchmark: BenchmarkConcurrentPublicationScale/publishers=32
+    checks:
+      - {metric: publishers, op: eq, value: 32, severity: hard}
+      - {metric: large_dir_files, op: eq, value: 512, severity: hard}
+      - {metric: correct_commits, op: eq_metric, other_metric: publishers, severity: hard}
+      - {metric: correct_deliveries, op: eq_metric, other_metric: publishers, severity: hard}
+      - {metric: correct_jobs, op: eq_metric, other_metric: publishers, severity: hard}
+      - {metric: small_blocked_behind_large, op: eq, value: 0, severity: hard}
+      - {metric: small_done_before_large_end, op: eq, value: 31, severity: hard}
+      - {metric: small_latency_p99_ms, op: gte_metric, other_metric: small_latency_p95_ms, severity: hard}
+      - {metric: small_latency_p95_ms, op: gte_metric, other_metric: small_latency_p50_ms, severity: hard}
+      - {metric: write_syscall_bytes, op: gte, value: 1, severity: hard, if_missing: skip}
+      - {metric: peak_rss_mb, op: lte, value: 512, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 3557.047176, tolerance_pct: 50, severity: soft}
+      - {metric: op_ms, op: lte, value: 7000, severity: hard}
+      - {metric: small_latency_p95_ms, op: lte, baseline: 111.756377, tolerance_pct: 100, severity: soft}
+      - {metric: small_latency_p95_ms, op: lte, value: 300, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 710.967, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  - benchmark: BenchmarkConcurrentPublicationScale/publishers=64
+    checks:
+      - {metric: publishers, op: eq, value: 64, severity: hard}
+      - {metric: large_dir_files, op: eq, value: 512, severity: hard}
+      - {metric: correct_commits, op: eq_metric, other_metric: publishers, severity: hard}
+      - {metric: correct_deliveries, op: eq_metric, other_metric: publishers, severity: hard}
+      - {metric: correct_jobs, op: eq_metric, other_metric: publishers, severity: hard}
+      - {metric: small_blocked_behind_large, op: eq, value: 0, severity: hard}
+      - {metric: small_done_before_large_end, op: eq, value: 63, severity: hard}
+      - {metric: small_latency_p99_ms, op: gte_metric, other_metric: small_latency_p95_ms, severity: hard}
+      - {metric: small_latency_p95_ms, op: gte_metric, other_metric: small_latency_p50_ms, severity: hard}
+      - {metric: write_syscall_bytes, op: gte, value: 1, severity: hard, if_missing: skip}
+      - {metric: peak_rss_mb, op: lte, value: 512, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 1574.118486, tolerance_pct: 50, severity: soft}
+      - {metric: op_ms, op: lte, value: 4000, severity: hard}
+      - {metric: small_latency_p95_ms, op: lte, baseline: 219.402481, tolerance_pct: 100, severity: soft}
+      - {metric: small_latency_p95_ms, op: lte, value: 600, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 1018.012, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  - benchmark: BenchmarkConcurrentPublicationScale/publishers=128
+    checks:
+      - {metric: publishers, op: eq, value: 128, severity: hard}
+      - {metric: large_dir_files, op: eq, value: 512, severity: hard}
+      - {metric: correct_commits, op: eq_metric, other_metric: publishers, severity: hard}
+      - {metric: correct_deliveries, op: eq_metric, other_metric: publishers, severity: hard}
+      - {metric: correct_jobs, op: eq_metric, other_metric: publishers, severity: hard}
+      - {metric: small_blocked_behind_large, op: eq, value: 0, severity: hard}
+      - {metric: small_done_before_large_end, op: eq, value: 127, severity: hard}
+      - {metric: small_latency_p99_ms, op: gte_metric, other_metric: small_latency_p95_ms, severity: hard}
+      - {metric: small_latency_p95_ms, op: gte_metric, other_metric: small_latency_p50_ms, severity: hard}
+      - {metric: write_syscall_bytes, op: gte, value: 1, severity: hard, if_missing: skip}
+      - {metric: peak_rss_mb, op: lte, value: 512, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 1781.828271, tolerance_pct: 50, severity: soft}
+      - {metric: op_ms, op: lte, value: 5000, severity: hard}
+      - {metric: small_latency_p95_ms, op: lte, baseline: 443.008718, tolerance_pct: 100, severity: soft}
+      - {metric: small_latency_p95_ms, op: lte, value: 1200, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 1919.84, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  # --- Worker input transfer (10 GiB, 64 MiB chunks, 16 files) -------------
+  - benchmark: BenchmarkWorkerInputTransfer
+    checks:
+      - {metric: transfer_bytes, op: eq, value: 10737418240, severity: hard}
+      - {metric: files, op: eq, value: 2560, severity: hard}
+      - {metric: transfers, op: eq, value: 160, severity: hard}
+      - {metric: chunk_bytes, op: eq, value: 67108864, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_max_ms, op: gte_metric, other_metric: latency_p99_ms, severity: hard}
+      - {metric: write_syscall_bytes, op: gte_metric, other_metric: transfer_bytes, severity: hard, if_missing: skip, description: "JSON/base64 wire volume is ~1.33x payload"}
+      - {metric: disk_write_bytes, op: lte, value: 1048576, severity: hard, if_missing: skip, description: "worker input transfer must stay in memory"}
+      - {metric: peak_rss_mb, op: lte, value: 2048, severity: hard, description: "measured 1030 MB; ~1 chunk live memory"}
+      - {metric: op_ms, op: lte, baseline: 106068.844978, tolerance_pct: 50, severity: soft}
+      - {metric: op_ms, op: lte, value: 220000, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 724.392932, tolerance_pct: 50, severity: soft}
+      - {metric: latency_p95_ms, op: lte, value: 1500, severity: hard}
+      - {metric: throughput_mb_s, op: gte, baseline: 96.541072, tolerance_pct: 40, severity: soft}
+      - {metric: throughput_mb_s, op: gte, value: 40, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 115736.752, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  # --- Directory ingestion (100,000 files x 256 B) -------------------------
+  - benchmark: BenchmarkDirectoryIngestion
+    checks:
+      - {metric: changes, op: eq, value: 100000, severity: hard}
+      - {metric: ingested_files, op: eq, value: 100000, severity: hard}
+      - {metric: remote_puts, op: eq, value: 100000, severity: hard}
+      - {metric: changes, op: eq_metric, other_metric: ingested_files, severity: hard}
+      - {metric: remote_puts, op: eq_metric, other_metric: ingested_files, severity: hard}
+      - {metric: remote_bytes, op: eq_metric, other_metric: ingest_bytes, severity: hard}
+      - {metric: journal_bytes, op: gte, value: 1, severity: hard}
+      - {metric: journal_bytes, op: lte, value: 134217728, severity: hard}
+      - {metric: write_syscall_bytes, op: gte_metric, other_metric: journal_bytes, severity: hard, if_missing: skip}
+      - {metric: write_syscall_bytes, op: lte, value: 536870912, severity: hard, if_missing: skip, description: "measured 52.8 MB write volume"}
+      - {metric: peak_rss_mb, op: lte, value: 512, severity: hard, description: "measured 207.7 MB"}
+      - {metric: op_ms, op: lte, baseline: 6420.101159, tolerance_pct: 100, severity: soft}
+      - {metric: op_ms, op: lte, value: 16000, severity: hard}
+      - {metric: files_per_second, op: gte, baseline: 15576.0786, tolerance_pct: 50, severity: soft}
+      - {metric: cpu_ms, op: lte, baseline: 8196.609, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  # --- Dashboard queries (100 clients x 1 refresh = 800 requests) ----------
+  - benchmark: BenchmarkDashboardQueries
+    checks:
+      - {metric: clients, op: eq, value: 100, severity: hard}
+      - {metric: requests, op: eq, value: 800, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: response_bytes, op: gte, value: 1, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_p95_ms, op: gte_metric, other_metric: latency_p50_ms, severity: hard}
+      - {metric: refresh_p99_ms, op: gte_metric, other_metric: refresh_p95_ms, severity: hard}
+      - {metric: refresh_p95_ms, op: gte_metric, other_metric: refresh_p50_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 512, severity: hard, description: "measured 90.5 MB"}
+      - {metric: op_ms, op: lte, baseline: 302.267944, tolerance_pct: 50, severity: soft}
+      - {metric: op_ms, op: lte, value: 1000, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 160.632543, tolerance_pct: 50, severity: soft}
+      - {metric: latency_p95_ms, op: lte, value: 350, severity: hard}
+      - {metric: refresh_p95_ms, op: lte, baseline: 300.763909, tolerance_pct: 50, severity: soft}
+      - {metric: refresh_p95_ms, op: lte, value: 650, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 2530.91, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  # --- Backup under write load (20k CAS, 20x25 commits, 8 writers) ---------
+  - benchmark: BenchmarkBackupUnderLoad
+    checks:
+      - {metric: archive_bytes, op: gte, value: 1, severity: hard}
+      - {metric: writers, op: gte, value: 1, severity: hard}
+      - {metric: writes_started_during, op: gte, value: 1, severity: hard}
+      - {metric: writes_overlapping, op: gte, value: 1, severity: hard}
+      - {metric: writes_overlapping, op: lte_metric, other_metric: writes_started_during, severity: hard}
+      - {metric: write_latency_p99_ms, op: gte_metric, other_metric: write_latency_p95_ms, severity: hard}
+      - {metric: write_latency_p95_ms, op: gte_metric, other_metric: write_latency_p50_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 512, severity: hard, description: "measured 41.6 MB"}
+      - {metric: op_ms, op: lte, baseline: 604.054483, tolerance_pct: 50, severity: soft}
+      - {metric: op_ms, op: lte, value: 1500, severity: hard}
+      - {metric: write_latency_p95_ms, op: lte, baseline: 573.515939, tolerance_pct: 50, severity: soft}
+      - {metric: write_latency_p95_ms, op: lte, value: 1200, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 667.297, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  # --- Cold daemon startup (100,000 terminal jobs) -------------------------
+  - benchmark: BenchmarkColdDaemonStartup
+    checks:
+      - {metric: jobs, op: eq, value: 100000, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 512, severity: hard, description: "measured 245.7 MB"}
+      - {metric: op_ms, op: lte, baseline: 11627.553678, tolerance_pct: 50, severity: soft}
+      - {metric: op_ms, op: lte, value: 25000, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 3246.095, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  # --- Backup with CAS (20k objects, 500 commits, 20 repos) ----------------
+  - benchmark: BenchmarkBackupWithCAS
+    checks:
+      - {metric: cas_objects, op: eq, value: 20000, severity: hard}
+      - {metric: repos, op: eq, value: 20, severity: hard}
+      - {metric: commits, op: eq, value: 500, severity: hard}
+      - {metric: archive_bytes, op: gte, value: 1, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 512, severity: hard, description: "measured 42.7 MB"}
+      - {metric: op_ms, op: lte, baseline: 575.116376, tolerance_pct: 50, severity: soft}
+      - {metric: op_ms, op: lte, value: 1500, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 613.312, tolerance_pct: 100, severity: soft, if_missing: skip}
+
+  # --- Optional existing full-scale coverage -------------------------------
+  - benchmark: BenchmarkTriggerRecovery/unresolved_0
+    required: false
+    description: "Optional: invariants only; no timing gate for trigger recovery."
+    checks:
+      - {metric: unresolved_deliveries, op: eq, value: 0, severity: hard}
+      - {metric: remaining_deliveries, op: eq_metric, other_metric: unresolved_deliveries, severity: hard}
+
+  - benchmark: BenchmarkTriggerRecovery/unresolved_10
+    required: false
+    checks:
+      - {metric: unresolved_deliveries, op: eq, value: 10, severity: hard}
+      - {metric: remaining_deliveries, op: eq_metric, other_metric: unresolved_deliveries, severity: hard}
+
+  - benchmark: BenchmarkTriggerRecovery/unresolved_100
+    required: false
+    checks:
+      - {metric: unresolved_deliveries, op: eq, value: 100, severity: hard}
+      - {metric: remaining_deliveries, op: eq_metric, other_metric: unresolved_deliveries, severity: hard}
+
+  - benchmark: BenchmarkTriggerRecovery/unresolved_1000
+    required: false
+    checks:
+      - {metric: unresolved_deliveries, op: eq, value: 1000, severity: hard}
+      - {metric: remaining_deliveries, op: eq_metric, other_metric: unresolved_deliveries, severity: hard}
+
+  - benchmark: BenchmarkTriggerRecovery/unresolved_10000
+    required: false
+    description: "Known superlinear scan; timing/alloc budgets intentionally not gated until optimized."
+    checks:
+      - {metric: unresolved_deliveries, op: eq, value: 10000, severity: hard}
+      - {metric: remaining_deliveries, op: eq_metric, other_metric: unresolved_deliveries, severity: hard}
+
+  - benchmark: BenchmarkConcurrentPublication
+    required: false
+    description: "Optional base 32-publisher full-mode variant (scale rules are the primary gate)."
+    checks:
+      - {metric: publishers, op: eq, value: 32, severity: hard}
+      - {metric: large_dir_files, op: eq, value: 512, severity: hard}
+      - {metric: correct_commits, op: eq_metric, other_metric: publishers, severity: hard}
+      - {metric: correct_deliveries, op: eq_metric, other_metric: publishers, severity: hard}
+      - {metric: correct_jobs, op: eq_metric, other_metric: publishers, severity: hard}
+      - {metric: small_blocked_behind_large, op: eq, value: 0, severity: hard}
+      - {metric: small_done_before_large_end, op: eq, value: 31, severity: hard}
+      - {metric: small_latency_p99_ms, op: gte_metric, other_metric: small_latency_p95_ms, severity: hard}
+      - {metric: small_latency_p95_ms, op: gte_metric, other_metric: small_latency_p50_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 512, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 596.9, tolerance_pct: 200, severity: soft}
+      - {metric: op_ms, op: lte, value: 12000, severity: hard, description: "generous while ext4 state varies"}
+      - {metric: small_latency_p95_ms, op: lte, baseline: 104.8, tolerance_pct: 100, severity: soft}
+
+  - benchmark: BenchmarkRetentionSweep
+    required: false
+    description: "Optional: 1M retention is not baselined; invariants only until measured on a capable host."
+    checks:
+      - {metric: terminal_jobs, op: gte, value: 1, severity: hard}
+      - {metric: pruned_jobs, op: eq_metric, other_metric: terminal_jobs, severity: hard}
+
+comparisons:
+  - id: backfill-update-scaling
+    description: "Chunked 100k single-item update time must not grow linearly relative to 1k (historical legacy ratio was ~400x; ~0.9x measured)."
+    severity: soft
+    left: {benchmark: BenchmarkBackfillScaling/items=100000/update_item_write, metric: op_ms}
+    right: {benchmark: BenchmarkBackfillScaling/items=1000/update_item_write, metric: op_ms}
+    op: lte_ratio
+    value: 15
+
+  - id: backfill-lifecycle-scaling
+    description: "Projected 100k lifecycle growth must stay sub-quadratic relative to 10k (measured ~9.8x for a 10x size increase)."
+    severity: soft
+    left: {benchmark: BenchmarkBackfillScaling/items=100000/lifecycle_updates_sample, metric: projected_full_ms}
+    right: {benchmark: BenchmarkBackfillScaling/items=10000/lifecycle_updates_sample, metric: projected_full_ms}
+    op: lte_ratio
+    value: 15

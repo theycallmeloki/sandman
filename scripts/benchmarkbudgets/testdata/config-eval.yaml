@@ -1,0 +1,20 @@
+schemaVersion: 1
+profile: smoke
+title: evaluator fixture
+policy:
+  defaultAggregation: median
+  softViolations: warn
+  failOnMissingRequired: true
+rules:
+  - benchmark: BenchmarkAlpha
+    checks:
+      - {metric: items, op: eq, value: 2, severity: hard}
+      - {metric: correct, op: eq_metric, other_metric: total, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 10, tolerance_pct: 100, severity: hard}
+      - {metric: cpu_ms, op: lte, baseline: 5, tolerance_pct: 20, severity: soft}
+      - {metric: write_syscall_bytes, op: lte, value: 100, severity: hard, if_missing: skip}
+      - {metric: optional_metric, op: lte, value: 1, severity: hard, if_missing: skip}
+  - benchmark: BenchmarkBeta
+    required: false
+    checks:
+      - {metric: count, op: eq, value: 3, severity: hard}

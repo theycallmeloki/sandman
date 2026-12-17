@@ -533,13 +533,19 @@ func (d *daemon) loadTriggerDeliveriesChecked(pipeline string, pos int) ([]trigg
 		rec.InputKey = triggerBranch(rec.Pipeline, rec.Position)
 		out = append(out, rec)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Ordinal != out[j].Ordinal {
-			return out[i].Ordinal < out[j].Ordinal
-		}
-		return out[i].ID < out[j].ID
-	})
+	sortTriggerDeliveries(out)
 	return out, nil
+}
+
+// sortTriggerDeliveries orders pending deliveries oldest ordinal first,
+// ties by id, matching the trigger's drain order.
+func sortTriggerDeliveries(recs []triggerDelivery) {
+	sort.Slice(recs, func(i, j int) bool {
+		if recs[i].Ordinal != recs[j].Ordinal {
+			return recs[i].Ordinal < recs[j].Ordinal
+		}
+		return recs[i].ID < recs[j].ID
+	})
 }
 
 // allTriggerDeliveries lists every outstanding delivery under the state
@@ -805,6 +811,17 @@ func (d *daemon) retryTriggerDeliveries(pipeline string, pos int, in *client.Inp
 	if len(recs) == 0 {
 		return 0, nil
 	}
+	return d.retryTriggerDeliveriesLoaded(recs, in)
+}
+
+// retryTriggerDeliveriesLoaded drains already-loaded pending deliveries for
+// one trigger in ordinal order. Callers that have many pending records for
+// the same trigger (startup reconciliation) use this to avoid rescanning and
+// re-reading the shared triggers directory once per record.
+func (d *daemon) retryTriggerDeliveriesLoaded(recs []triggerDelivery, in *client.Input) (int, error) {
+	if len(recs) == 0 {
+		return 0, nil
+	}
 	remaining := 0
 	var errs []error
 	for _, rec := range recs {
@@ -863,21 +880,38 @@ func (d *daemon) reconcileTriggerDeliveries() {
 		log.Printf("trigger reconciliation: %v", err)
 		return
 	}
+	type triggerKey struct {
+		pipeline string
+		pos      int
+	}
+	groups := make(map[triggerKey][]triggerDelivery)
+	order := make([]triggerKey, 0)
+	firstID := make(map[triggerKey]string)
 	for _, rec := range recs {
+		k := triggerKey{pipeline: rec.Pipeline, pos: rec.Position}
+		if _, ok := groups[k]; !ok {
+			order = append(order, k)
+			firstID[k] = rec.ID
+		}
+		groups[k] = append(groups[k], rec)
+	}
+	for _, k := range order {
+		group := groups[k]
+		sortTriggerDeliveries(group)
 		var in *client.Input
-		if rec.Pipeline != "" {
-			if p, err := d.loadPipeline(rec.Pipeline); err == nil && p.Pipeline.Input != nil {
+		if k.pipeline != "" {
+			if p, err := d.loadPipeline(k.pipeline); err == nil && p.Pipeline.Input != nil {
 				pos := 0
 				walkInputs(p.Pipeline.Input, func(cur *client.Input) {
-					if pos == rec.Position {
+					if pos == k.pos {
 						in = cur
 					}
 					pos++
 				})
 			}
 		}
-		if n, err := d.retryTriggerDeliveries(rec.Pipeline, rec.Position, in); err != nil {
-			log.Printf("trigger %s input %d: pending delivery %s: %v", rec.Pipeline, rec.Position, rec.ID, err)
+		if n, err := d.retryTriggerDeliveriesLoaded(group, in); err != nil {
+			log.Printf("trigger %s input %d: pending delivery %s: %v", k.pipeline, k.pos, firstID[k], err)
 			_ = n
 		}
 	}

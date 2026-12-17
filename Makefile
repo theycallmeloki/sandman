@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit test-lifecycle benchmark-budgets install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -57,6 +57,35 @@ test-k8s:
 # correctness job.
 test-third-audit:
 	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache
+
+# test-lifecycle: deterministic seeded lifecycle property/failure campaigns and
+# curated scenarios (docs/lifecycle-models.md). The default CI profile runs
+# seeds 1..32 with 64-step traces and a 30s per-campaign wall-clock ceiling;
+# failures print the failing seed/iteration, trace, and 1-minimal shrink.
+# Override LIFECYCLE_SEEDS (comma-separated) or LIFECYCLE_ITERATIONS for
+# deeper local runs; direct `go test` accepts the SANDMAN_LIFECYCLE_* env vars.
+LIFECYCLE_SEEDS ?= $(SANDMAN_LIFECYCLE_SEEDS)
+LIFECYCLE_ITERATIONS ?= $(or $(SANDMAN_LIFECYCLE_ITERATIONS),32)
+LIFECYCLE_MAX_STEPS ?= $(or $(SANDMAN_LIFECYCLE_MAX_STEPS),64)
+LIFECYCLE_MAX_SECONDS ?= $(or $(SANDMAN_LIFECYCLE_MAX_SECONDS),30)
+LIFECYCLE_TIMEOUT ?= 5m
+test-lifecycle:
+	@echo "lifecycle campaign: seeds=$(if $(strip $(LIFECYCLE_SEEDS)),$(LIFECYCLE_SEEDS),1..$(LIFECYCLE_ITERATIONS)) max-steps=$(LIFECYCLE_MAX_STEPS) max-seconds=$(LIFECYCLE_MAX_SECONDS) timeout=$(LIFECYCLE_TIMEOUT)"
+	CGO_ENABLED=0 \
+	SANDMAN_LIFECYCLE_SEEDS="$(LIFECYCLE_SEEDS)" \
+	SANDMAN_LIFECYCLE_ITERATIONS="$(LIFECYCLE_ITERATIONS)" \
+	SANDMAN_LIFECYCLE_MAX_STEPS="$(LIFECYCLE_MAX_STEPS)" \
+	SANDMAN_LIFECYCLE_MAX_SECONDS="$(LIFECYCLE_MAX_SECONDS)" \
+	$(GO) test -count=1 -timeout $(LIFECYCLE_TIMEOUT) ./internal/lifecycle
+
+# benchmark-budgets: validate the smoke and full benchmark budget configs.
+# CI runs the smoke benchmark suite against the smoke profile separately
+# (`scripts/benchmarks.sh --mode smoke` + `scripts/check-benchmark-budgets`);
+# full qualification metrics are evaluated with `SANDMAN_BENCH_QUALIFY_METRICS`.
+benchmark-budgets:
+	scripts/check-benchmark-budgets --validate-config \
+		--config scripts/benchmark-budgets/smoke.yaml \
+		--config scripts/benchmark-budgets/full.yaml
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and
 # registered (requires kubectl; SANDMAN_ADDR + sandman on PATH for the

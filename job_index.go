@@ -89,6 +89,24 @@ type jobIndex struct {
 	idDirty bool
 	loaded  bool
 	sig     jobIndexFileSig
+
+	// Secondary lookup buckets avoid scanning the whole index for the
+	// common history/list filters. Members remain the same projection as
+	// entries; bucket order is cached lazily and invalidated on mutation.
+	byOutput   map[string][]string
+	byPipeline map[string]*jobBucket
+	byState    map[string]*jobBucket
+}
+
+// jobBucket is one secondary-index posting list. ids is the authority for
+// membership; sorted caches ids in listing order until a mutation marks it
+// dirty. versions is maintained only for pipeline buckets so a history-depth
+// total can be computed without walking every pipeline job.
+type jobBucket struct {
+	ids      map[string]struct{}
+	sorted   []string
+	dirty    bool
+	versions map[int]int
 }
 
 func (d *daemon) jobIndexPath() string {
@@ -109,6 +127,270 @@ func (idx *jobIndex) replace(entries map[string]client.Job) {
 	idx.dirty = true
 	idx.idOrder = nil
 	idx.idDirty = true
+	idx.byOutput = map[string][]string{}
+	idx.byPipeline = map[string]*jobBucket{}
+	idx.byState = map[string]*jobBucket{}
+	for _, j := range entries {
+		idx.addToBucketsLocked(j)
+	}
+}
+
+func (idx *jobIndex) addToBucketsLocked(j client.Job) {
+	if idx.byOutput == nil {
+		idx.byOutput = map[string][]string{}
+	}
+	if idx.byPipeline == nil {
+		idx.byPipeline = map[string]*jobBucket{}
+	}
+	if idx.byState == nil {
+		idx.byState = map[string]*jobBucket{}
+	}
+	if j.OutputCommit != "" && j.ID != "" {
+		out := idx.byOutput[j.OutputCommit]
+		found := false
+		for _, id := range out {
+			if id == j.ID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			idx.byOutput[j.OutputCommit] = append(out, j.ID)
+		}
+	}
+	bucketAdd(idx.byPipeline, j.Pipeline, j.ID, j.Version, true)
+	bucketAdd(idx.byState, j.State, j.ID, 0, false)
+}
+
+func (idx *jobIndex) removeFromBucketsLocked(j client.Job) {
+	if j.OutputCommit != "" && j.ID != "" {
+		if out, ok := idx.byOutput[j.OutputCommit]; ok {
+			kept := out[:0]
+			for _, id := range out {
+				if id != j.ID {
+					kept = append(kept, id)
+				}
+			}
+			if len(kept) == 0 {
+				delete(idx.byOutput, j.OutputCommit)
+			} else {
+				idx.byOutput[j.OutputCommit] = kept
+			}
+		}
+	}
+	bucketRemove(idx.byPipeline, j.Pipeline, j.ID, j.Version, true)
+	bucketRemove(idx.byState, j.State, j.ID, 0, false)
+}
+
+func bucketAdd(m map[string]*jobBucket, key, id string, version int, trackVersions bool) {
+	if key == "" || id == "" {
+		return
+	}
+	b := m[key]
+	if b == nil {
+		b = &jobBucket{ids: map[string]struct{}{}, dirty: true}
+		if trackVersions {
+			b.versions = map[int]int{}
+		}
+		m[key] = b
+	}
+	if _, ok := b.ids[id]; ok {
+		return
+	}
+	b.ids[id] = struct{}{}
+	b.dirty = true
+	b.sorted = nil
+	if trackVersions {
+		b.versions[version]++
+	}
+}
+
+func bucketRemove(m map[string]*jobBucket, key, id string, version int, trackVersions bool) {
+	if key == "" || id == "" {
+		return
+	}
+	b := m[key]
+	if b == nil {
+		return
+	}
+	if _, ok := b.ids[id]; !ok {
+		return
+	}
+	delete(b.ids, id)
+	if trackVersions {
+		b.versions[version]--
+		if b.versions[version] <= 0 {
+			delete(b.versions, version)
+		}
+	}
+	if len(b.ids) == 0 {
+		delete(m, key)
+		return
+	}
+	b.dirty = true
+	b.sorted = nil
+}
+
+// buildBucketSortedLocked returns the bucket's ids in listing order. The
+// caller holds idx.mu for writing. When the global listing order is already
+// cached, filtering it by bucket membership is a linear pass with no sort;
+// otherwise only the bucket is ordered, by extracted Started/ID keys rather
+// than repeated map lookups inside the comparator.
+func (idx *jobIndex) buildBucketSortedLocked(b *jobBucket) []string {
+	if !b.dirty && b.sorted != nil {
+		return b.sorted
+	}
+	if !idx.dirty && idx.ids != nil {
+		ids := make([]string, 0, len(b.ids))
+		for _, id := range idx.ids {
+			if _, ok := b.ids[id]; ok {
+				ids = append(ids, id)
+			}
+		}
+		b.sorted = ids
+		b.dirty = false
+		return ids
+	}
+	type bucketOrderKey struct {
+		id      string
+		started string
+		ok      bool
+	}
+	items := make([]bucketOrderKey, 0, len(b.ids))
+	for id := range b.ids {
+		j, ok := idx.entries[id]
+		items = append(items, bucketOrderKey{id: id, started: j.Started, ok: ok})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		a, c := items[i], items[j]
+		if a.ok && c.ok {
+			if a.started != c.started {
+				return a.started > c.started
+			}
+			return a.id < c.id
+		}
+		if a.ok != c.ok {
+			return a.ok
+		}
+		return a.id < c.id
+	})
+	ids := make([]string, len(items))
+	for i, item := range items {
+		ids[i] = item.id
+	}
+	b.sorted = ids
+	b.dirty = false
+	return ids
+}
+
+// stateBucketSnapshot returns one state's job ids in listing order and
+// rebuilds the lazy sort at most once after the bucket changes.
+func (idx *jobIndex) stateBucketSnapshot(state string) []string {
+	idx.mu.RLock()
+	b := idx.byState[state]
+	if b != nil && !b.dirty && b.sorted != nil {
+		ids := b.sorted
+		idx.mu.RUnlock()
+		return ids
+	}
+	idx.mu.RUnlock()
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	b = idx.byState[state]
+	if b == nil {
+		return nil
+	}
+	return idx.buildBucketSortedLocked(b)
+}
+
+// outputBucketSnapshot returns the jobs that produced an output commit in
+// listing order. The backing map stores id slices without per-key buckets
+// because most commits have a single producer; duplicate producers are
+// sorted on demand.
+func (idx *jobIndex) outputBucketSnapshot(commit string) []string {
+	idx.mu.RLock()
+	ids := idx.byOutput[commit]
+	if len(ids) <= 1 {
+		idx.mu.RUnlock()
+		return ids
+	}
+	idx.mu.RUnlock()
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	ids = idx.byOutput[commit]
+	if len(ids) <= 1 {
+		return ids
+	}
+	sorted := append([]string(nil), ids...)
+	sort.Slice(sorted, func(i, j int) bool {
+		a, aok := idx.entries[sorted[i]]
+		b, bok := idx.entries[sorted[j]]
+		if aok && bok {
+			return jobOrderLess(a, b)
+		}
+		if aok != bok {
+			return aok
+		}
+		return sorted[i] < sorted[j]
+	})
+	return sorted
+}
+
+// pipelineBucketSnapshot returns a pipeline's jobs in listing order plus the
+// number that satisfy a history floor (when useFloor is true). allMatch
+// reports that every member satisfies the floor, letting callers page over
+// ids without per-job version checks.
+func (idx *jobIndex) pipelineBucketSnapshot(pipeline string, floor int, useFloor bool) (ids []string, total int, allMatch bool) {
+	idx.mu.RLock()
+	b := idx.byPipeline[pipeline]
+	if b != nil && !b.dirty && b.sorted != nil {
+		ids = b.sorted
+		total = len(ids)
+		if useFloor {
+			total = 0
+			for v, n := range b.versions {
+				if v >= floor {
+					total += n
+				}
+			}
+		}
+		idx.mu.RUnlock()
+		return ids, total, total == len(ids)
+	}
+	idx.mu.RUnlock()
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	b = idx.byPipeline[pipeline]
+	if b == nil {
+		return nil, 0, true
+	}
+	ids = idx.buildBucketSortedLocked(b)
+	total = len(ids)
+	if useFloor {
+		total = 0
+		for v, n := range b.versions {
+			if v >= floor {
+				total += n
+			}
+		}
+	}
+	return ids, total, total == len(ids)
+}
+
+// listingIDs returns the global listing-order snapshot without taking the
+// write lock on the common cached path.
+func (idx *jobIndex) listingIDs() []string {
+	idx.mu.RLock()
+	if !idx.dirty && idx.ids != nil {
+		ids := idx.ids
+		idx.mu.RUnlock()
+		return ids
+	}
+	idx.mu.RUnlock()
+	idx.mu.Lock()
+	ids := idx.sortedIDs()
+	idx.mu.Unlock()
+	return ids
 }
 
 func (idx *jobIndex) sortedByIDLocked() []string {
@@ -439,11 +721,13 @@ func (d *daemon) observeJobIndex(rec *jobRec) {
 	old, had := idx.entries[j.ID]
 	if had {
 		idx.counts[old.State]--
+		idx.removeFromBucketsLocked(old)
 	} else if idx.counts == nil {
 		idx.counts = map[string]int64{}
 	}
 	idx.entries[j.ID] = j
 	idx.counts[j.State]++
+	idx.addToBucketsLocked(j)
 	idx.dirty = true
 	idx.idDirty = true
 	idx.mu.Unlock()
@@ -466,6 +750,7 @@ func (d *daemon) removeJobIndex(id string) {
 	if old, ok := idx.entries[id]; ok {
 		delete(idx.entries, id)
 		idx.counts[old.State]--
+		idx.removeFromBucketsLocked(old)
 		idx.dirty = true
 		idx.idDirty = true
 	}

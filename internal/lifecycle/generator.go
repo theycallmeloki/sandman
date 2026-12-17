@@ -1,7 +1,9 @@
 package lifecycle
 
 import (
+	"fmt"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -52,8 +54,13 @@ type CampaignReport struct {
 	Violations             []Violation
 	FirstFailingTrace      *Trace
 	FirstFailingSimulation *Simulation
-	Truncated              bool
-	Duration               time.Duration
+	// FirstFailingSeed is the seed of the first failing trace.
+	FirstFailingSeed uint64
+	// FirstFailingIteration is the one-based position of the failing seed in
+	// CampaignConfig.Seeds (or the default single-seed list).
+	FirstFailingIteration int
+	Truncated             bool
+	Duration              time.Duration
 }
 
 // HasViolations reports whether the campaign observed any property violation.
@@ -401,7 +408,7 @@ func RunCampaign(world World, cfg CampaignConfig) CampaignReport {
 	if maxSteps <= 0 {
 		maxSteps = DefaultMaxSteps
 	}
-	for _, seed := range seeds {
+	for i, seed := range seeds {
 		if !deadline.IsZero() && !time.Now().Before(deadline) {
 			report.Truncated = true
 			break
@@ -432,6 +439,8 @@ func RunCampaign(world World, cfg CampaignConfig) CampaignReport {
 		}
 		if len(res.Simulation.Violations) > 0 {
 			report.Violations = append(report.Violations, res.Simulation.Violations...)
+			report.FirstFailingSeed = seed
+			report.FirstFailingIteration = i + 1
 			tr := res.Trace
 			sim := res.Simulation
 			report.FirstFailingTrace = &tr
@@ -445,4 +454,71 @@ func RunCampaign(world World, cfg CampaignConfig) CampaignReport {
 	}
 	report.Duration = time.Since(start)
 	return report
+}
+
+// FormatCampaignFailure renders a failing campaign report for test logs and
+// CI output. It identifies the failing seed and iteration, reproduces the
+// shrunk 1-minimal trace, and prints the environment needed to rerun that
+// trace. It returns an empty string when the report has no violations.
+func FormatCampaignFailure(world World, cfg CampaignConfig, report CampaignReport) string {
+	if !report.HasViolations() {
+		return ""
+	}
+	var b strings.Builder
+	seed := report.FirstFailingSeed
+	iteration := report.FirstFailingIteration
+	if report.FirstFailingTrace != nil {
+		seed = report.FirstFailingTrace.Seed
+	}
+	fmt.Fprintf(&b, "campaign failure: seed=%d iteration=%d traces=%d steps=%d faults=%v\n",
+		seed, iteration, report.TracesRun, report.Steps, report.Faults)
+	maxSteps := cfg.MaxSteps
+	if maxSteps <= 0 {
+		maxSteps = DefaultMaxSteps
+	}
+	fmt.Fprintf(&b, "reproduce: SANDMAN_LIFECYCLE_SEEDS=%d SANDMAN_LIFECYCLE_MAX_STEPS=%d rerun the same test\n", seed, maxSteps)
+	if report.FirstFailingTrace == nil || report.FirstFailingSimulation == nil {
+		for _, v := range report.Violations {
+			fmt.Fprintf(&b, "  violation: %s\n", v.String())
+		}
+		return b.String()
+	}
+	b.WriteString("original trace:\n")
+	b.WriteString(FormatTrace(*report.FirstFailingTrace, *report.FirstFailingSimulation))
+	opts := SimulateOptions{RequireCancelConvergence: cfg.ConvergeCancellation, Check: cfg.Check}
+	writeMinimizedTrace(&b, world, *report.FirstFailingTrace, opts)
+	return b.String()
+}
+
+// FormatGenerationFailure renders a failing generated trace with its seed,
+// original events, and 1-minimal shrink. It returns an empty string when res
+// has no violations.
+func FormatGenerationFailure(world World, cfg GenerateConfig, res GenerationResult) string {
+	if len(res.Simulation.Violations) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	maxSteps := cfg.MaxSteps
+	if maxSteps <= 0 {
+		maxSteps = DefaultMaxSteps
+	}
+	fmt.Fprintf(&b, "generation failure: seed=%d events=%d stop=%s\n", cfg.Seed, len(res.Trace.Events), res.StopReason)
+	fmt.Fprintf(&b, "reproduce: SANDMAN_LIFECYCLE_SEEDS=%d SANDMAN_LIFECYCLE_MAX_STEPS=%d rerun the same test\n", cfg.Seed, maxSteps)
+	b.WriteString("original trace:\n")
+	b.WriteString(FormatTrace(res.Trace, res.Simulation))
+	opts := SimulateOptions{RequireCancelConvergence: cfg.ConvergeCancellation, Check: cfg.Check}
+	writeMinimizedTrace(&b, world, res.Trace, opts)
+	return b.String()
+}
+
+func writeMinimizedTrace(b *strings.Builder, world World, trace Trace, opts SimulateOptions) {
+	shrunk, shrunkSim, found := ShrinkFailingTrace(world, trace, opts, func(sim Simulation) bool {
+		return len(sim.Violations) > 0
+	})
+	if !found {
+		b.WriteString("minimized trace: unavailable (failure did not reproduce on replay)\n")
+		return
+	}
+	fmt.Fprintf(b, "minimized trace: events=%d (from %d)\n", len(shrunk.Events), len(trace.Events))
+	b.WriteString(FormatTrace(shrunk, shrunkSim))
 }

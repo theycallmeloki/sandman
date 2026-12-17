@@ -421,15 +421,16 @@ func TestRepresentativeScenariosGenerated(t *testing.T) {
 	}
 	for _, sc := range scenarios {
 		t.Run(sc.name, func(t *testing.T) {
-			report := RunCampaign(sc.world, CampaignConfig{
+			cfg := CampaignConfig{
 				Seeds:                seeds,
 				MaxSteps:             maxSteps,
 				MaxDuration:          maxDuration,
 				Faults:               sc.faults,
 				ConvergeCancellation: sc.converge,
 				Check:                sc.check,
-			})
-			reportFailure(t, sc.name, report)
+			}
+			report := RunCampaign(sc.world, cfg)
+			reportFailure(t, sc.name, sc.world, cfg, report)
 			if report.Truncated {
 				t.Fatalf("%s: campaign truncated before all seeds ran", sc.name)
 			}
