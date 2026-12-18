@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"sandman/client"
 	"sandman/internal/execution"
 )
 
@@ -73,16 +74,29 @@ const (
 	placementDecidedByLocalDefault = "local_default"
 )
 
-// PlacementWeights is the versioned scoring weight table.
-type PlacementWeights struct {
-	Load     int `json:"load"`
-	Cache    int `json:"cache"`
-	Transfer int `json:"transfer"`
-	Queue    int `json:"queue"`
-	History  int `json:"history"`
-	Health   int `json:"health"`
-	Affinity int `json:"affinity"`
-}
+// Placement decision wire types are owned by the client package so the
+// persisted job snapshot and the explain API decode the same struct.
+type PlacementWeights = client.PlacementWeights
+type PlacementAffinityTerm = client.PlacementAffinityTerm
+type PlacementLoadDimension = client.PlacementLoadDimension
+type PlacementLoadFactor = client.PlacementLoadFactor
+type PlacementCacheFactor = client.PlacementCacheFactor
+type PlacementTransferFactor = client.PlacementTransferFactor
+type PlacementQueueFactor = client.PlacementQueueFactor
+type PlacementHistoryFactor = client.PlacementHistoryFactor
+type PlacementHealthFactor = client.PlacementHealthFactor
+type PlacementAffinityTermResult = client.PlacementAffinityTermResult
+type PlacementAffinityFactor = client.PlacementAffinityFactor
+type PlacementFactors = client.PlacementFactors
+type PlacementConstraintResult = client.PlacementConstraintResult
+type PlacementFreshness = client.PlacementFreshness
+type PlacementCandidate = client.PlacementCandidate
+type PlacementRejectedCandidate = client.PlacementRejectedCandidate
+type PlacementOverride = client.PlacementOverride
+type PlacementConstraints = client.PlacementConstraints
+type PlacementTieBreakValues = client.PlacementTieBreakValues
+type PlacementTieBreak = client.PlacementTieBreak
+type PlacementDecision = client.PlacementDecision
 
 // PlacementPolicy fixes every weight, threshold, and fallback used by the
 // scorer. Changing any value requires a new policy version.
@@ -143,13 +157,6 @@ type PlacementDurationSample struct {
 	At             time.Time `json:"at"`
 }
 
-// PlacementAffinityTerm is a soft preference or hard required
-// affinity/anti-affinity term.
-type PlacementAffinityTerm struct {
-	Kind   string `json:"kind"`
-	Target string `json:"target"`
-}
-
 // PlacementRequest is the job/dispatch request evaluated by the scorer.
 type PlacementRequest struct {
 	JobID    string `json:"jobId,omitempty"`
@@ -205,218 +212,6 @@ type PlacementHost struct {
 	InFlight            int
 	Disabled            bool
 	Drained             bool
-}
-
-// PlacementLoadDimension records one known or unknown utilization ratio.
-type PlacementLoadDimension struct {
-	Known            bool   `json:"known"`
-	Ratio            string `json:"ratio,omitempty"`
-	RatioBasisPoints int    `json:"ratioBasisPoints,omitempty"`
-	Used             int64  `json:"used,omitempty"`
-	Request          int64  `json:"request,omitempty"`
-	Capacity         int64  `json:"capacity,omitempty"`
-}
-
-type PlacementLoadFactor struct {
-	Utilization            string                            `json:"utilization,omitempty"`
-	UtilizationBasisPoints int                               `json:"utilizationBasisPoints"`
-	Dimensions             map[string]PlacementLoadDimension `json:"dimensions,omitempty"`
-	UnknownMetrics         []string                          `json:"unknownMetrics,omitempty"`
-	InFlight               int                               `json:"inFlight"`
-	MaxInFlight            int                               `json:"maxInFlight,omitempty"`
-	MaxDimension           string                            `json:"maxDimension,omitempty"`
-	Fallback               bool                              `json:"fallback,omitempty"`
-	Points                 int                               `json:"points"`
-	Weight                 int                               `json:"weight"`
-}
-
-type PlacementCacheFactor struct {
-	InputBytes    int64   `json:"inputBytes"`
-	CachedBytes   int64   `json:"cachedBytes"`
-	CachedPercent float64 `json:"cachedPercent"`
-	CacheStatus   string  `json:"cacheStatus"`
-	Points        int     `json:"points"`
-	Weight        int     `json:"weight"`
-}
-
-type PlacementTransferFactor struct {
-	UncachedBytes         int64   `json:"uncachedBytes"`
-	HostRateBytesPerSec   int64   `json:"hostRateBytesPerSec"`
-	SourceRateBytesPerSec int64   `json:"sourceRateBytesPerSec"`
-	RateBytesPerSec       int64   `json:"rateBytesPerSec"`
-	RateSource            string  `json:"rateSource"`
-	HostRateSource        string  `json:"hostRateSource,omitempty"`
-	SourceRateSource      string  `json:"sourceRateSource,omitempty"`
-	Seconds               float64 `json:"seconds"`
-	SecondsExact          string  `json:"secondsExact,omitempty"`
-	EstimateSource        string  `json:"estimateSource"`
-	Stale                 bool    `json:"stale,omitempty"`
-	Points                int     `json:"points"`
-	Weight                int     `json:"weight"`
-}
-
-type PlacementQueueFactor struct {
-	InFlight                 int     `json:"inFlight"`
-	WaitingOnHost            int     `json:"waitingOnHost"`
-	MaxInFlight              int     `json:"maxInFlight,omitempty"`
-	ConcurrencyKnown         bool    `json:"concurrencyKnown"`
-	PendingAhead             int     `json:"pendingAhead"`
-	EstimatedDurationSeconds float64 `json:"estimatedDurationSeconds"`
-	DurationSource           string  `json:"durationSource"`
-	QueueDelaySeconds        float64 `json:"queueDelaySeconds"`
-	QueueDelayMicros         int64   `json:"queueDelayMicros,omitempty"`
-	Points                   int     `json:"points"`
-	Weight                   int     `json:"weight"`
-}
-
-type PlacementHistoryFactor struct {
-	Samples       int     `json:"samples"`
-	Source        string  `json:"source"`
-	MedianSeconds float64 `json:"medianSeconds"`
-	MedianMicros  int64   `json:"medianMicros,omitempty"`
-	Points        int     `json:"points"`
-	Weight        int     `json:"weight"`
-}
-
-type PlacementHealthFactor struct {
-	State      string   `json:"state"`
-	ReportedAt string   `json:"reportedAt,omitempty"`
-	AgeSeconds *float64 `json:"ageSeconds,omitempty"`
-	Stale      bool     `json:"stale,omitempty"`
-	Rank       int      `json:"rank"`
-	Points     int      `json:"points"`
-	Weight     int      `json:"weight"`
-}
-
-type PlacementAffinityTermResult struct {
-	Kind      string `json:"kind"`
-	Target    string `json:"target"`
-	Satisfied bool   `json:"satisfied"`
-}
-
-type PlacementAffinityFactor struct {
-	Terms     []PlacementAffinityTermResult `json:"terms,omitempty"`
-	Satisfied int                           `json:"satisfied"`
-	Total     int                           `json:"total"`
-	Ratio     float64                       `json:"ratio"`
-	Points    int                           `json:"points"`
-	Weight    int                           `json:"weight"`
-}
-
-type PlacementFactors struct {
-	Load     PlacementLoadFactor     `json:"load"`
-	Cache    PlacementCacheFactor    `json:"cache"`
-	Transfer PlacementTransferFactor `json:"transfer"`
-	Queue    PlacementQueueFactor    `json:"queue"`
-	History  PlacementHistoryFactor  `json:"history"`
-	Health   PlacementHealthFactor   `json:"health"`
-	Affinity PlacementAffinityFactor `json:"affinity"`
-}
-
-type PlacementConstraintResult struct {
-	Name      string `json:"name"`
-	Status    string `json:"status"` // pass | fail | unknown
-	Observed  string `json:"observed,omitempty"`
-	Requested string `json:"requested,omitempty"`
-	Reason    string `json:"reason,omitempty"`
-}
-
-type PlacementFreshness struct {
-	HeartbeatAgeSeconds *float64 `json:"heartbeatAgeSeconds,omitempty"`
-	CapacityAgeSeconds  *float64 `json:"capacityAgeSeconds,omitempty"`
-	CacheAgeSeconds     *float64 `json:"cacheAgeSeconds,omitempty"`
-	HealthAgeSeconds    *float64 `json:"healthAgeSeconds,omitempty"`
-	LinkAgeSeconds      *float64 `json:"linkAgeSeconds,omitempty"`
-	CapacityStatus      string   `json:"capacityStatus,omitempty"`
-	CacheStatus         string   `json:"cacheStatus,omitempty"`
-	HealthStatus        string   `json:"healthStatus,omitempty"`
-	LinkStatus          string   `json:"linkStatus,omitempty"`
-}
-
-type PlacementCandidate struct {
-	Name             string                      `json:"name"`
-	Eligible         bool                        `json:"eligible"`
-	Selected         bool                        `json:"selected"`
-	TotalScore       *int                        `json:"totalScore,omitempty"`
-	Rank             int                         `json:"rank,omitempty"`
-	DecidedBy        string                      `json:"decidedBy,omitempty"`
-	OverriddenBy     string                      `json:"overriddenBy,omitempty"`
-	ConstraintStatus string                      `json:"constraintStatus,omitempty"`
-	UnknownMetrics   []string                    `json:"unknownMetrics,omitempty"`
-	Factors          *PlacementFactors           `json:"factors,omitempty"`
-	Constraints      []PlacementConstraintResult `json:"constraints,omitempty"`
-	MetricsFreshness PlacementFreshness          `json:"metricsFreshness"`
-}
-
-type PlacementRejectedCandidate struct {
-	Name             string   `json:"name"`
-	Reasons          []string `json:"reasons"`
-	FailedConstraint string   `json:"failedConstraint,omitempty"`
-	Observed         string   `json:"observed,omitempty"`
-	Requested        string   `json:"requested,omitempty"`
-	OverrideSource   string   `json:"overrideSource,omitempty"`
-	Detail           string   `json:"detail,omitempty"`
-}
-
-type PlacementOverride struct {
-	Source  string `json:"source"` // admin | pipeline | job
-	Type    string `json:"type"`
-	Value   string `json:"value"`
-	Applied bool   `json:"applied"`
-	Reason  string `json:"reason,omitempty"`
-}
-
-type PlacementConstraints struct {
-	RequiredLabels     []string                `json:"requiredLabels,omitempty"`
-	GPURequest         int                     `json:"gpuRequest"`
-	CPURequestMillis   int64                   `json:"cpuRequestMillis,omitempty"`
-	MemoryRequestBytes int64                   `json:"memoryRequestBytes,omitempty"`
-	DiskRequestBytes   int64                   `json:"diskRequestBytes,omitempty"`
-	RequiredAffinity   []PlacementAffinityTerm `json:"requiredAffinity,omitempty"`
-	SoftAffinity       []PlacementAffinityTerm `json:"softAffinity,omitempty"`
-	RequireCapacity    bool                    `json:"requireCapacity,omitempty"`
-	UnknownMetrics     []string                `json:"unknownMetrics,omitempty"`
-}
-
-type PlacementTieBreakValues struct {
-	CachePoints       int    `json:"cachePoints"`
-	CachedBytes       int64  `json:"cachedBytes"`
-	TransferSeconds   string `json:"transferSeconds"`
-	LoadRatio         string `json:"loadRatio"`
-	QueueDelayMicros  int64  `json:"queueDelayMicros"`
-	HistoryMicros     int64  `json:"historyMicros"`
-	HealthRank        int    `json:"healthRank"`
-	AffinitySatisfied int    `json:"affinitySatisfied"`
-	AffinityTotal     int    `json:"affinityTotal"`
-	FreeGPUs          int    `json:"freeGpus"`
-	Host              string `json:"host"`
-}
-
-type PlacementTieBreak struct {
-	Applied      bool                     `json:"applied"`
-	Step         string                   `json:"step,omitempty"`
-	Winner       string                   `json:"winner,omitempty"`
-	RunnerUp     string                   `json:"runnerUp,omitempty"`
-	WinnerValues *PlacementTieBreakValues `json:"winnerValues,omitempty"`
-	RunnerValues *PlacementTieBreakValues `json:"runnerValues,omitempty"`
-}
-
-type PlacementDecision struct {
-	SchemaVersion        int                          `json:"schemaVersion"`
-	ScoringPolicyVersion string                       `json:"scoringPolicyVersion"`
-	EvaluatedAt          string                       `json:"evaluatedAt"`
-	Mode                 string                       `json:"mode"` // local_default | worker | unplaceable
-	JobID                string                       `json:"jobId,omitempty"`
-	Pipeline             string                       `json:"pipeline,omitempty"`
-	Constraints          PlacementConstraints         `json:"constraints"`
-	Overrides            []PlacementOverride          `json:"overrides"`
-	Weights              PlacementWeights             `json:"weights"`
-	Chosen               *PlacementCandidate          `json:"chosen,omitempty"`
-	Candidates           []PlacementCandidate         `json:"candidates"`
-	RejectedCandidates   []PlacementRejectedCandidate `json:"rejectedCandidates"`
-	WaitingReason        string                       `json:"waitingReason,omitempty"`
-	MetricsFreshness     *PlacementFreshness          `json:"metricsFreshness,omitempty"`
-	TieBreak             PlacementTieBreak            `json:"tieBreak"`
 }
 
 // ---- exact integer/fixed-point helpers ----
@@ -2044,6 +1839,18 @@ func (r *hostRegistry) placementHostsLocked() []PlacementHost {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// placementLocalDecision records the local_default decision for an
+// unconstrained job without snapshotting the fleet (the request never
+// reaches host scoring).
+func (r *hostRegistry) placementLocalDecision(req PlacementRequest) PlacementDecision {
+	if r == nil {
+		return EvaluatePlacement(nil, req, time.Now(), PlacementPolicyForTTL(placementDefaultHeartbeatTTL))
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return EvaluatePlacement(nil, req, r.clock(), PlacementPolicyForTTL(r.ttl))
 }
 
 // placementDecision returns the pure decision for the current registry

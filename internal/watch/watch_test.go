@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -80,6 +81,23 @@ func (f *fakeRemote) StartCommit(repo, branch, description string) (string, erro
 	f.commits[id] = c
 	f.started = append(f.started, id)
 	return id, nil
+}
+
+func (f *fakeRemote) PutFileStream(commitID, p string, r io.Reader, size int64, expectedSHA string) error {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	if size >= 0 && int64(len(data)) != size {
+		return fmt.Errorf("streamed upload size mismatch: got %d, want %d", len(data), size)
+	}
+	if expectedSHA != "" {
+		sum := sha256.Sum256(data)
+		if got := hex.EncodeToString(sum[:]); got != strings.ToLower(expectedSHA) {
+			return fmt.Errorf("streamed upload digest mismatch: got %s, want %s", got, expectedSHA)
+		}
+	}
+	return f.PutFile(commitID, p, data)
 }
 
 func (f *fakeRemote) PutFile(commitID, p string, data []byte) error {

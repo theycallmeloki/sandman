@@ -52,6 +52,7 @@ type promotionAPIError struct {
 	status                  int
 	code                    string
 	message                 string
+	reason                  string
 	blocking                []client.PromotionBlocking
 	details                 []client.PromotionGap
 	promotionID             string
@@ -78,6 +79,7 @@ func writePromotionError(w http.ResponseWriter, err *promotionAPIError) {
 	body := promotionErrorBody{
 		Error:                   err.message,
 		Code:                    err.code,
+		Reason:                  err.reason,
 		PromotionID:             err.promotionID,
 		IdempotencyKey:          err.idempotencyKey,
 		ExpectedDestinationHead: err.expectedDestinationHead,
@@ -95,6 +97,24 @@ func (d *daemon) promotionPlanH(w http.ResponseWriter, r *http.Request) {
 	req, apiErr := decodePromotionPlanRequest(r)
 	if apiErr != nil {
 		writePromotionError(w, apiErr)
+		return
+	}
+	if req.Action == promotion.ActionRollback {
+		destRef, err := promotion.ParseDestinationRef(req.Destination)
+		if err != nil {
+			writePromotionError(w, promotionErr(http.StatusBadRequest, "invalid_destination_ref", "%s", err.Error()))
+			return
+		}
+		if destRef.Bare {
+			writePromotionError(w, promotionErr(http.StatusBadRequest, "invalid_destination_ref", "rollback destination must be repo@branch"))
+			return
+		}
+		plan, apiErr := d.buildRollbackPromotionPlan(req, destRef)
+		if apiErr != nil {
+			writePromotionError(w, apiErr)
+			return
+		}
+		writeJSON(w, plan)
 		return
 	}
 	sourceRef, err := promotion.ParseSourceRef(req.Source)
@@ -165,17 +185,26 @@ func decodePromotionPlanRequest(r *http.Request) (client.PromotionPlanRequest, *
 	if req.Action == "" {
 		req.Action = promotion.ActionPromote
 	}
-	if req.Action != promotion.ActionPromote {
-		return req, promotionErr(http.StatusBadRequest, "invalid_request", "unsupported action %q (only %q is planned by this endpoint)", req.Action, promotion.ActionPromote)
-	}
-	if strings.TrimSpace(req.Source) == "" {
-		return req, promotionErr(http.StatusBadRequest, "invalid_request", "source is required")
+	if req.Action != promotion.ActionPromote && req.Action != promotion.ActionRollback {
+		return req, promotionErr(http.StatusBadRequest, "invalid_request", "action must be %q or %q", promotion.ActionPromote, promotion.ActionRollback)
 	}
 	if strings.TrimSpace(req.Destination) == "" {
 		return req, promotionErr(http.StatusBadRequest, "invalid_request", "destination is required")
 	}
-	if req.PromotionID != "" {
-		return req, promotionErr(http.StatusBadRequest, "invalid_request", "promotionId is only valid for rollback")
+	if req.Action == promotion.ActionPromote {
+		if strings.TrimSpace(req.Source) == "" {
+			return req, promotionErr(http.StatusBadRequest, "invalid_request", "source is required")
+		}
+		if req.PromotionID != "" {
+			return req, promotionErr(http.StatusBadRequest, "invalid_request", "promotionId is only valid for rollback")
+		}
+	} else {
+		if strings.TrimSpace(req.Source) != "" {
+			return req, promotionErr(http.StatusBadRequest, "invalid_request", "source is not valid for rollback")
+		}
+		if req.PromotionID != "" && !validPromotionID(req.PromotionID) {
+			return req, promotionErr(http.StatusBadRequest, "invalid_request", "promotionId must be a promo- promotion record id")
+		}
 	}
 	policy, err := promotion.NormalizeValidationPolicy(req.ValidationPolicy)
 	if err != nil {

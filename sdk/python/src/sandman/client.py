@@ -6,9 +6,12 @@ import os
 from typing import Any, Callable, Mapping
 
 from ._version import __version__
+from .api.backfills import BackfillsAPI
 from .api.commits import CommitsAPI
 from .api.jobs import JobsAPI
 from .api.pipelines import PipelinesAPI
+from .api.promotions import PromotionsAPI
+from .api.quality import QualityAPI
 from .api.repos import ReposAPI
 from .api.system import SystemAPI
 from .auth import BasicAuth
@@ -53,6 +56,9 @@ class Sandman:
         self.commits = CommitsAPI(self)
         self.jobs = JobsAPI(self)
         self.pipelines = PipelinesAPI(self)
+        self.backfills = BackfillsAPI(self)
+        self.promotions = PromotionsAPI(self)
+        self.quality = QualityAPI(self)
         self.system = SystemAPI(self)
 
     @property

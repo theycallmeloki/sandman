@@ -857,7 +857,14 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 		}
 		wantGPU = workers * gpuPerDatum
 	}
+	request := placementRequestForJob(pl, rec, wantGPU)
 	if pl.Pipeline.Placement == "" && wantGPU <= 0 {
+		// Unconstrained jobs keep local execution; record the local_default
+		// decision so explain can show the same snapshot the dispatcher used.
+		if rec != nil {
+			dec := p.d.hosts.placementLocalDecision(request)
+			p.recordPlacementDecision(rec, dec, true)
+		}
 		return jobPlacement{}
 	}
 	// Placement: a pipeline may require its work to run on a host bearing a
@@ -877,18 +884,19 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 	// explicit overrides are evaluated before scores; input resolution
 	// failure simply leaves score inputs empty (preparation reports the real
 	// error later).
-	request := placementRequestForJob(pl, rec, wantGPU)
 	inputsComputed := false
 	for {
 		if !inputsComputed && p.d.hosts.anyCachedHost() {
 			request.InputFiles = p.d.placementInputFiles(pl, rec)
 			inputsComputed = true
 		}
-		if h, gpus, lease, _, ok := p.d.hosts.pickAndReserveScored(request); ok {
+		h, gpus, lease, dec, ok := p.d.hosts.pickAndReserveScored(request)
+		if ok {
 			hostName := h.Name
 			rec.Worker = hostName
 			rec.WorkerKind = "worker"
 			rec.WorkerLabels = append([]string(nil), h.Labels...)
+			p.recordPlacementDecision(rec, dec, true)
 			if jobCanMutatePipelineState(rec) {
 				p.d.markPipelineRunning(pl.Pipeline.Name)
 			}
@@ -912,12 +920,53 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 		if jobCanMutatePipelineState(rec) {
 			p.d.markPipelineCrashed(pl.Pipeline.Name, reason)
 		}
+		// Persist the unplaceable decision when it first appears or its
+		// deterministic reason/candidate shape changes; never rewrite the
+		// record on every polling iteration.
+		if rec != nil && p.recordPlacementDecisionChanged(rec, dec) {
+			p.recordPlacementDecision(rec, dec, true)
+		}
 		select {
 		case <-rj.cancelCh:
 			return jobPlacement{Cancelled: true}
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+}
+
+// recordPlacementDecision stores the snapshot used for this dispatch on the
+// job record. Persisting is optional for callers that already persist the
+// record immediately afterwards; the in-memory assignment is always kept.
+func (p daemonJobPlacer) recordPlacementDecision(rec *jobRec, dec PlacementDecision, persist bool) {
+	if rec == nil {
+		return
+	}
+	cp := dec
+	rec.PlacementDecision = &cp
+	if persist && p.d != nil {
+		if err := p.d.saveJob(rec); err != nil {
+			log.Printf("job %s: persist placement decision: %v", rec.ID, err)
+		}
+	}
+}
+
+// recordPlacementDecisionChanged reports whether the freshly evaluated
+// decision differs from the one already stored in a way explain should see:
+// mode, deterministic waiting reason, or candidate/rejection shape.
+func (p daemonJobPlacer) recordPlacementDecisionChanged(rec *jobRec, dec PlacementDecision) bool {
+	if rec == nil {
+		return false
+	}
+	prev := rec.PlacementDecision
+	if prev == nil {
+		return true
+	}
+	return prev.Mode != dec.Mode ||
+		prev.WaitingReason != dec.WaitingReason ||
+		(prev.Chosen == nil) != (dec.Chosen == nil) ||
+		len(prev.Candidates) != len(dec.Candidates) ||
+		len(prev.RejectedCandidates) != len(dec.RejectedCandidates) ||
+		len(prev.Overrides) != len(dec.Overrides)
 }
 
 // daemonJobEnvironmentProvisioner builds the jobExec context and its

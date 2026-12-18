@@ -229,17 +229,26 @@ func decodePromotionApplyRequest(r *http.Request) (client.PromotionApplyRequest,
 	if req.Action == "" {
 		req.Action = promotion.ActionPromote
 	}
-	if req.Action != promotion.ActionPromote {
-		return req, promotionErr(http.StatusBadRequest, "invalid_request", "unsupported action %q (only %q is supported by promotion apply)", req.Action, promotion.ActionPromote)
-	}
-	if strings.TrimSpace(req.Source) == "" {
-		return req, promotionErr(http.StatusBadRequest, "invalid_request", "source is required")
+	if req.Action != promotion.ActionPromote && req.Action != promotion.ActionRollback {
+		return req, promotionErr(http.StatusBadRequest, "invalid_request", "action must be %q or %q", promotion.ActionPromote, promotion.ActionRollback)
 	}
 	if strings.TrimSpace(req.Destination) == "" {
 		return req, promotionErr(http.StatusBadRequest, "invalid_request", "destination is required")
 	}
-	if req.PromotionID != "" {
-		return req, promotionErr(http.StatusBadRequest, "invalid_request", "promotionId is only valid for rollback")
+	if req.Action == promotion.ActionPromote {
+		if strings.TrimSpace(req.Source) == "" {
+			return req, promotionErr(http.StatusBadRequest, "invalid_request", "source is required")
+		}
+		if req.PromotionID != "" {
+			return req, promotionErr(http.StatusBadRequest, "invalid_request", "promotionId is only valid for rollback")
+		}
+	} else {
+		if strings.TrimSpace(req.Source) != "" {
+			return req, promotionErr(http.StatusBadRequest, "invalid_request", "source is not valid for rollback")
+		}
+		if req.PromotionID != "" && !validPromotionID(req.PromotionID) {
+			return req, promotionErr(http.StatusBadRequest, "invalid_request", "promotionId must be a promo- promotion record id")
+		}
 	}
 	if err := promotion.ValidateIdempotencyKey(req.IdempotencyKey); err != nil {
 		return req, promotionErr(http.StatusBadRequest, "invalid_idempotency_key", "%s", err.Error())
@@ -276,6 +285,9 @@ func decodePromotionApplyRequest(r *http.Request) (client.PromotionApplyRequest,
 // ---- apply orchestration ----
 
 func (d *daemon) applyPromotion(req client.PromotionApplyRequest) (client.PromotionRecord, *promotionAPIError) {
+	if req.Action == promotion.ActionRollback {
+		return d.applyRollbackPromotion(req)
+	}
 	srcRef, err := promotion.ParseSourceRef(req.Source)
 	if err != nil {
 		return client.PromotionRecord{}, promotionErr(http.StatusBadRequest, "invalid_source_ref", "%s", err.Error())

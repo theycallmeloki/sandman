@@ -162,6 +162,8 @@ type RemoteFile struct {
 type Remote interface {
 	StartCommit(repo, branch, description string) (commitID string, err error)
 	PutFile(commitID, path string, data []byte) error
+	// Implement RemoteStreamer as well to receive source files by streaming
+	// with incremental digest verification instead of a whole []byte.
 	DeleteFile(commitID, path string) error
 	FinishCommit(commitID, description string) (finishedID string, err error)
 	InspectCommit(commitID string) (CommitState, bool, error)
@@ -480,6 +482,21 @@ func (e *Engine) publish(changes []Change) (Result, error) {
 	for _, c := range changes {
 		switch c.Kind {
 		case kindPut:
+			if streamer, ok := e.remote.(RemoteStreamer); ok {
+				if rerr := e.putFileStreaming(streamer, commitID, c); rerr != nil {
+					aerr := e.abortPending()
+					if errors.Is(rerr, ErrRescan) {
+						return Result{}, errors.Join(ErrRescan, aerr)
+					}
+					var srcErr *sourceError
+					if errors.As(rerr, &srcErr) {
+						err := srcErr.err
+						return Result{}, errors.Join(fmt.Errorf("watch: read %s: %w%s", c.Path, err, sourcePermissionHint(err)), aerr)
+					}
+					return Result{}, errors.Join(fmt.Errorf("watch: put %s: %w", c.Path, rerr), aerr)
+				}
+				continue
+			}
 			data, rerr := e.readVerified(c)
 			if rerr != nil {
 				if errors.Is(rerr, ErrRescan) {

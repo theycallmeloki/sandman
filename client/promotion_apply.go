@@ -112,6 +112,22 @@ func (c *Client) InspectPromotion(id string) (PromotionRecord, error) {
 	return out, err
 }
 
+// PlanRollback calls POST /api/v1/promotions/plan with action rollback. It
+// returns the same deterministic read-only PromotionPlan shape as PromotePlan.
+func (c *Client) PlanRollback(req PromotionPlanRequest) (PromotionPlan, error) {
+	req.Action = "rollback"
+	return c.PromotePlan(req)
+}
+
+// RollbackPromotion calls POST /api/v1/promotions with action rollback,
+// restoring the destination branch to the active promotion's recorded
+// rollbackRevision without notifying downstream pipelines.
+func (c *Client) RollbackPromotion(req PromotionApplyRequest) (PromotionRecord, error) {
+	req.Action = "rollback"
+	req.Source = ""
+	return c.ApplyPromotion(req)
+}
+
 // GetPromotionByKey calls GET /api/v1/promotions/by-key/{key}, discovering
 // the result of an apply after a lost response or ambiguous failure.
 func (c *Client) GetPromotionByKey(key string) (PromotionRecord, error) {

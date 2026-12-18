@@ -3,6 +3,7 @@ package watch
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -12,7 +13,8 @@ import (
 // ClientRemote adapts the typed HTTP client to the watch Remote surface.
 // All writes go through the normal start/put/delete/finish commit API, so
 // finished watch revisions are immutable and pass through the daemon's
-// authoritative publication path.
+// authoritative publication path. It implements RemoteStreamer with
+// bounded-memory streaming uploads.
 type ClientRemote struct {
 	Client *client.Client
 }
@@ -32,6 +34,33 @@ func (r *ClientRemote) StartCommit(repo, branch, description string) (string, er
 
 func (r *ClientRemote) PutFile(commitID, p string, data []byte) error {
 	return r.Client.PutFile(commitID, p, data)
+}
+
+// PutFileStream implements RemoteStreamer using the bounded-memory
+// streaming upload (declared size and expected SHA-256 headers). The
+// server verifies those values incrementally and reports the committed
+// identity; any mismatch or aborted upload is rejected without committing.
+func (r *ClientRemote) PutFileStream(commitID, p string, src io.Reader, size int64, sha256 string) error {
+	var _ RemoteStreamer = (*ClientRemote)(nil)
+	opts := &client.StreamUploadOptions{SHA256: sha256}
+	if size >= 0 {
+		sz := size
+		opts.Size = &sz
+	}
+	res, err := r.Client.StreamUpload(commitID, p, src, opts)
+	if err != nil {
+		return err
+	}
+	if res == nil {
+		return fmt.Errorf("watch: upload %s returned no result", p)
+	}
+	if res.SHA256 != "" && !strings.EqualFold(res.SHA256, sha256) {
+		return fmt.Errorf("watch: upload %s digest mismatch: server reported %s, expected %s", p, res.SHA256, sha256)
+	}
+	if size >= 0 && res.Size != size {
+		return fmt.Errorf("watch: upload %s size mismatch: server reported %d, expected %d", p, res.Size, size)
+	}
+	return nil
 }
 
 func (r *ClientRemote) DeleteFile(commitID, p string) error {

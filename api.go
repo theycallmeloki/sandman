@@ -152,8 +152,10 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerTraceRoutes(mux)
 	d.registerPromotionRoutes(mux)
 	d.registerExplainRoutes(mux)
+	d.registerExplainPlacementRoutes(mux)
 	d.registerStorageRetentionRoutes(mux)
 	d.registerUploadRoutes(mux)
+	d.registerWorkerInputRoutes(mux)
 	mux.HandleFunc("GET /api/v1/jobs/{id}/quality", d.instrument("jobs.quality", hErr(d.jobQualityReportH)))
 	mux.HandleFunc("POST /api/v1/pipelines", d.instrument("pipelines.create", hErr(d.createPipelineH)))
 	mux.HandleFunc("GET /api/v1/pipelines", d.instrument("pipelines.list", hErr(d.listPipelinesH)))
@@ -1033,10 +1035,11 @@ func (d *daemon) registerHostH(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	var body struct {
-		Name   string    `json:"name"`
-		Addr   string    `json:"addr"`
-		Labels []string  `json:"labels"`
-		Gpus   []GpuInfo `json:"gpus"`
+		Name         string    `json:"name"`
+		Addr         string    `json:"addr"`
+		Labels       []string  `json:"labels"`
+		Gpus         []GpuInfo `json:"gpus"`
+		StreamInputs bool      `json:"streamInputs,omitempty"`
 	}
 	if err := decodeBody(r, &body); err != nil {
 		return fmt.Errorf("invalid request body")
@@ -1044,7 +1047,7 @@ func (d *daemon) registerHostH(w http.ResponseWriter, r *http.Request) error {
 	if body.Name == "" || body.Addr == "" {
 		return fmt.Errorf("host registration needs a name and an address")
 	}
-	h := d.hosts.register(body.Name, body.Addr, body.Labels, body.Gpus)
+	h := d.hosts.registerWithCapabilities(body.Name, body.Addr, body.Labels, body.Gpus, body.StreamInputs)
 	writeJSON(w, h)
 	return nil
 }
@@ -1091,22 +1094,24 @@ func (d *daemon) getFileH(w http.ResponseWriter, r *http.Request) error {
 		writeJSON(w, hist)
 		return nil
 	}
-	data, err := d.store.GetFile(r.PathValue("id"), r.PathValue("path"))
+	view, err := d.store.ResolveViewByID(r.PathValue("id"))
 	if err != nil {
 		return err
 	}
-	// Content type is detected from the bytes, not a stored label.
-	w.Header().Set("Content-Type", http.DetectContentType(data))
+	path := r.PathValue("path")
+	entry, ok := view[path]
+	if !ok {
+		return notFound("file %q not found", path)
+	}
 	if r.URL.Query().Get("download") == "true" {
 		// the basename is percent-decoded untrusted input: strip quotes,
 		// backslashes and CR/LF so it cannot break out of the quoted
 		// filename (net/http already rejects CR/LF in header values, but
 		// the header must also stay well-formed for download clients)
-		base := strings.NewReplacer(`"`, "", `\`, "", "\r", "", "\n", "").Replace(filepath.Base(r.PathValue("path")))
+		base := strings.NewReplacer(`"`, "", `\`, "", "\r", "", "\n", "").Replace(filepath.Base(path))
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, base))
 	}
-	_, _ = w.Write(data)
-	return nil
+	return serveViewEntryStream(w, d.store, entry)
 }
 
 // fileHistory lists the revisions of a path across the commit's ancestry:

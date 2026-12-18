@@ -11,7 +11,8 @@ import (
 )
 
 type promotionApplyCLICapture struct {
-	Calls []client.PromotionApplyRequest
+	Calls     []client.PromotionApplyRequest
+	PlanCalls []client.PromotionPlanRequest
 }
 
 func promotionApplyCLIRecord(req client.PromotionApplyRequest) client.PromotionRecord {
@@ -60,6 +61,66 @@ func promotionApplyCLIRecord(req client.PromotionApplyRequest) client.PromotionR
 	}
 }
 
+func promotionCLIRollbackPlan(applyable bool) client.PromotionPlan {
+	plan := promotionCLIPlan(applyable)
+	plan.Action = "rollback"
+	plan.Source = client.PromotionRevision{
+		Ref: "data@5555666677778888", Repo: "data", Branch: "",
+		Commit: "5555666677778888", OriginBranch: "production",
+		Parent: "0000111122223333", Description: "prior revision",
+		CreatedAt: "2026-12-16T12:00:00Z", Finished: true, Empty: false,
+	}
+	plan.ExpectedDestinationHead = "1111222233334444"
+	plan.ResultRevision = "5555666677778888"
+	plan.RollbackRevision = nil
+	plan.RollbackOf = "promo-11223344556677889900aabbccddeeff"
+	plan.Delivery = client.PromotionDelivery{
+		Key:      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		Existing: false, Notify: false, Action: "none", Reason: "rollback does not notify downstream",
+	}
+	for i := range plan.Downstream {
+		plan.Downstream[i].WillTrigger = false
+		plan.Downstream[i].EstimatedJobs = 0
+		plan.Downstream[i].Reason = "rollback does not notify downstream"
+	}
+	plan.DownstreamSummary.WillTrigger = 0
+	plan.DownstreamSummary.EstimatedJobs = 0
+	return plan
+}
+
+func promotionApplyCLIRollbackRecord(req client.PromotionApplyRequest) client.PromotionRecord {
+	rec := promotionApplyCLIRecord(req)
+	rec.Action = "rollback"
+	rec.Source = client.PromotionRevision{
+		Ref: "data@5555666677778888", Repo: "data", Branch: "",
+		Commit: "5555666677778888", OriginBranch: "production", CreatedAt: "2026-12-16T12:00:00Z",
+		Finished: true,
+	}
+	rec.RollbackRevision = nil
+	rec.RollbackOf = req.PromotionID
+	if rec.RollbackOf == "" {
+		rec.RollbackOf = "promo-11223344556677889900aabbccddeeff"
+	}
+	rec.Destination.PriorHead = req.ExpectedDestinationHead
+	rec.Destination.ResultingHead = "5555666677778888"
+	rec.ResultRevision = "5555666677778888"
+	rec.Result = client.PromotionRecordResult{
+		Applied: true, BranchMoved: true,
+		FromHead: req.ExpectedDestinationHead, ToHead: "5555666677778888",
+		DownstreamTriggered: false,
+	}
+	rec.Delivery = client.PromotionDelivery{
+		Key:      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		Existing: false, Notify: false, Action: "none", Reason: "rollback does not notify downstream",
+	}
+	for i := range rec.Downstream {
+		rec.Downstream[i].WillTrigger = false
+		rec.Downstream[i].EstimatedJobs = 0
+		rec.Downstream[i].Reason = "rollback does not notify downstream"
+	}
+	return rec
+}
+
 func promotionCLIPromotionID(key string) string {
 	// Keep the test id deterministic and shaped like the daemon id.
 	if len(key) == 0 {
@@ -83,6 +144,38 @@ func promotionApplyCLIServer(t *testing.T) (*httptest.Server, *promotionApplyCLI
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(v)
 	}
+	mux.HandleFunc("POST /api/v1/promotions/plan", func(w http.ResponseWriter, r *http.Request) {
+		var req client.PromotionPlanRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body", "code": "invalid_request"})
+			return
+		}
+		cap.PlanCalls = append(cap.PlanCalls, req)
+		switch req.Destination {
+		case "data@unavailable":
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"error": "promotion rollback is unavailable", "code": "rollback_unavailable", "reason": "no_active_promotion",
+			})
+		case "data@blocked":
+			plan := promotionCLIRollbackPlan(false)
+			plan.ValidationPolicy = req.ValidationPolicy
+			if plan.ValidationPolicy == "" {
+				plan.ValidationPolicy = "require"
+			}
+			writeJSON(w, http.StatusOK, plan)
+		default:
+			plan := promotionCLIRollbackPlan(true)
+			plan.ValidationPolicy = req.ValidationPolicy
+			if plan.ValidationPolicy == "" {
+				plan.ValidationPolicy = "require"
+			}
+			plan.AllowEmpty = req.AllowEmpty
+			if req.PromotionID != "" {
+				plan.RollbackOf = req.PromotionID
+			}
+			writeJSON(w, http.StatusOK, plan)
+		}
+	})
 	mux.HandleFunc("POST /api/v1/promotions", func(w http.ResponseWriter, r *http.Request) {
 		var req client.PromotionApplyRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -90,6 +183,42 @@ func promotionApplyCLIServer(t *testing.T) (*httptest.Server, *promotionApplyCLI
 			return
 		}
 		cap.Calls = append(cap.Calls, req)
+		if req.Action == "rollback" {
+			switch req.Destination {
+			case "data@unavailable":
+				writeJSON(w, http.StatusConflict, map[string]any{
+					"error": "promotion rollback is unavailable", "code": "rollback_unavailable", "reason": "already_rolled_back",
+					"promotionId": promotionCLIPromotionID(req.IdempotencyKey), "idempotencyKey": req.IdempotencyKey,
+				})
+				return
+			case "data@conflict":
+				writeJSON(w, http.StatusConflict, map[string]any{
+					"error":       "destination branch head changed: expected aaaabbbbccccdddd, current eeeeffff00001111",
+					"code":        "destination_head_changed",
+					"promotionId": promotionCLIPromotionID(req.IdempotencyKey), "idempotencyKey": req.IdempotencyKey,
+					"expectedDestinationHead": "aaaabbbbccccdddd", "currentDestinationHead": "eeeeffff00001111",
+				})
+				return
+			case "data@servererror":
+				writeJSON(w, http.StatusInternalServerError, map[string]any{
+					"error": "leaked s3cr3t-auth-pass in daemon failure", "code": "persistence_failed",
+					"idempotencyKey": req.IdempotencyKey,
+				})
+				return
+			case "data@blocked":
+				writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+					"error": "rollback revision is empty; pass allowEmpty to restore it", "code": "source_empty",
+					"promotionId": promotionCLIPromotionID(req.IdempotencyKey), "idempotencyKey": req.IdempotencyKey,
+					"blocking": []client.PromotionBlocking{{Code: "source_empty", Message: "rollback revision is empty; pass allowEmpty to restore it"}},
+				})
+				return
+			default:
+				rec := promotionApplyCLIRollbackRecord(req)
+				rec.Replayed = req.Destination == "data@replay"
+				writeJSON(w, http.StatusOK, rec)
+				return
+			}
+		}
 		switch req.Source {
 		case "data@conflict":
 			writeJSON(w, http.StatusConflict, map[string]any{
@@ -361,5 +490,303 @@ func TestPromoteInspectListCLIContract(t *testing.T) {
 	human, errOut, err := runJSONContractCommand(t, newPromoteListCmd(), "--limit", "5")
 	if err != nil || errOut != "" || !strings.Contains(human, "promotion records: 1") || !strings.Contains(human, "status=completed") {
 		t.Fatalf("list human err=%v stderr=%s output=%s", err, errOut, human)
+	}
+}
+
+func TestPromoteRollbackCLIContract(t *testing.T) {
+	_, cap := promotionApplyCLIServer(t)
+	promoID := "promo-11223344556677889900aabbccddeeff"
+	planHash := "6c1f4a7d1f5c0a2f6a0f1f4b2c4d6e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d"
+
+	parent := newPromoteCmd()
+	foundRollback := false
+	for _, c := range parent.Commands() {
+		if c.Name() == "rollback" {
+			foundRollback = true
+		}
+	}
+	if !foundRollback {
+		t.Fatal("promote command has no rollback subcommand")
+	}
+
+	// Dry-run JSON: rollback plan request and stable schema.
+	out, errOut, err := runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@production", "--promotion", promoID, "--dry-run",
+		"--validation-policy", "advisory", "--allow-empty", "--json")
+	if err != nil || errOut != "" {
+		t.Fatalf("promote rollback --dry-run --json: err=%v stderr=%s", err, errOut)
+	}
+	if len(cap.PlanCalls) != 1 {
+		t.Fatalf("plan calls = %d, want 1", len(cap.PlanCalls))
+	}
+	gotPlanReq := cap.PlanCalls[0]
+	if gotPlanReq.Action != "rollback" || gotPlanReq.Destination != "data@production" ||
+		gotPlanReq.PromotionID != promoID || gotPlanReq.ValidationPolicy != "advisory" || !gotPlanReq.AllowEmpty || gotPlanReq.Source != "" {
+		t.Fatalf("rollback plan request = %+v", gotPlanReq)
+	}
+	raw := decodeJSONObject(t, "promote rollback plan", out)
+	assertSchemaVersion(t, "promote rollback plan", raw, client.PromotionSchemaVersion)
+	for _, key := range []string{
+		"schemaVersion", "dryRun", "action", "planHash", "validationPolicy", "allowEmpty",
+		"source", "destination", "expectedDestinationHead", "resultRevision", "rollbackRevision",
+		"rollbackOf", "noChanges", "applyable", "blocking", "warnings", "diff", "provenance",
+		"validation", "downstream", "downstreamSummary", "delivery",
+	} {
+		if _, ok := raw[key]; !ok {
+			t.Fatalf("promote rollback plan JSON missing %q", key)
+		}
+	}
+	if strings.TrimSpace(string(raw["rollbackRevision"])) != "null" {
+		t.Fatalf("rollback plan rollbackRevision = %s, want null", raw["rollbackRevision"])
+	}
+	var decodedPlan client.PromotionPlan
+	if err := json.Unmarshal([]byte(out), &decodedPlan); err != nil {
+		t.Fatal(err)
+	}
+	if decodedPlan.Action != "rollback" || decodedPlan.RollbackOf != promoID || decodedPlan.RollbackRevision != nil ||
+		decodedPlan.Delivery.Action != "none" || decodedPlan.Delivery.Notify {
+		t.Fatalf("decoded rollback plan = %+v", decodedPlan)
+	}
+
+	// Dry-run human output derives from the same plan.
+	human, errOut, err := runJSONContractCommand(t, newPromoteRollbackCmd(), "data@production", "--dry-run")
+	if err != nil || errOut != "" {
+		t.Fatalf("promote rollback dry-run human: err=%v stderr=%s", err, errOut)
+	}
+	for _, want := range []string{
+		"promotion plan: rollback (dry-run, applyable=true)",
+		"source: data@5555666677778888", "destination: data@production",
+		"expected head: 1111222233334444", "result revision: 5555666677778888",
+		"rollback revision: (none)", "rollback of: " + promoID,
+		"delivery: ", "action=none", "reason=rollback does not notify downstream",
+		"willTrigger=false", "reason=rollback does not notify downstream",
+	} {
+		if !strings.Contains(human, want) {
+			t.Fatalf("rollback human plan missing %q:\n%s", want, human)
+		}
+	}
+
+	// Apply JSON: action rollback, no source, all pins, no downstream.
+	out, errOut, err = runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@production", "--promotion", promoID,
+		"--expect-head", "1111222233334444", "--expect-plan", planHash,
+		"--validation-policy", "advisory", "--allow-empty",
+		"--idempotency-key", "cli-rollback-key", "--json")
+	if err != nil || errOut != "" {
+		t.Fatalf("promote rollback --json: err=%v stderr=%s", err, errOut)
+	}
+	if len(cap.Calls) != 1 {
+		t.Fatalf("apply calls = %d, want 1", len(cap.Calls))
+	}
+	gotReq := cap.Calls[0]
+	if gotReq.Action != "rollback" || gotReq.Source != "" || gotReq.Destination != "data@production" ||
+		gotReq.PromotionID != promoID || gotReq.ExpectedDestinationHead != "1111222233334444" ||
+		gotReq.ExpectedPlanHash != planHash || gotReq.ValidationPolicy != "advisory" ||
+		!gotReq.AllowEmpty || gotReq.IdempotencyKey != "cli-rollback-key" {
+		t.Fatalf("rollback apply request = %+v", gotReq)
+	}
+	rawApply := decodeJSONObject(t, "promote rollback apply", out)
+	assertSchemaVersion(t, "promote rollback apply", rawApply, client.PromotionSchemaVersion)
+	for _, key := range []string{
+		"id", "action", "status", "idempotencyKey", "requestHash", "planHash", "source", "destination",
+		"expectedDestinationHead", "resultRevision", "rollbackRevision", "rollbackOf", "noChanges",
+		"diff", "provenance", "validation", "downstream", "delivery", "result", "error",
+		"createdAt", "appliedAt", "completedAt",
+	} {
+		if _, ok := rawApply[key]; !ok {
+			t.Fatalf("promote rollback apply JSON missing %q", key)
+		}
+	}
+	if strings.TrimSpace(string(rawApply["rollbackRevision"])) != "null" {
+		t.Fatalf("rollback apply rollbackRevision = %s, want null", rawApply["rollbackRevision"])
+	}
+	if _, ok := rawApply["replayed"]; ok {
+		t.Fatalf("first rollback apply JSON must omit replayed: %s", out)
+	}
+	var decodedRec client.PromotionRecord
+	if err := json.Unmarshal([]byte(out), &decodedRec); err != nil {
+		t.Fatal(err)
+	}
+	if decodedRec.Action != "rollback" || decodedRec.Status != "completed" || decodedRec.RollbackOf != promoID ||
+		decodedRec.RollbackRevision != nil || decodedRec.Result.DownstreamTriggered ||
+		decodedRec.Delivery.Action != "none" || decodedRec.Replayed {
+		t.Fatalf("decoded rollback record = %+v", decodedRec)
+	}
+
+	// Human apply output renders the same audit record values.
+	humanApply, errOut, err := runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@production", "--promotion", promoID,
+		"--expect-head", "1111222233334444", "--idempotency-key", "cli-rollback-key")
+	if err != nil || errOut != "" {
+		t.Fatalf("promote rollback human apply: err=%v stderr=%s", err, errOut)
+	}
+	for _, want := range []string{
+		"promotion record: action=rollback status=completed id=" + promotionCLIPromotionID("cli-rollback-key"),
+		"idempotency key: cli-rollback-key replayed=false",
+		"source: data@5555666677778888", "destination: data@production",
+		"expected head: 1111222233334444", "result revision: 5555666677778888",
+		"rollback revision: (none)", "rollback of: " + promoID,
+		"result: applied=true branchMoved=true", "downstreamTriggered=false",
+		"delivery: ", "action=none", "reason=rollback does not notify downstream",
+	} {
+		if !strings.Contains(humanApply, want) {
+			t.Fatalf("rollback human apply missing %q:\n%s", want, humanApply)
+		}
+	}
+
+	// Generated key is 32 lowercase hex and reported; replayed marker is
+	// response-only.
+	out, errOut, err = runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@replay", "--expect-head", "1111222233334444", "--json")
+	if err != nil || errOut != "" {
+		t.Fatalf("generated rollback key: err=%v stderr=%s", err, errOut)
+	}
+	genReq := cap.Calls[len(cap.Calls)-1]
+	if len(genReq.IdempotencyKey) != 32 || genReq.IdempotencyKey != strings.ToLower(genReq.IdempotencyKey) {
+		t.Fatalf("generated rollback key = %q", genReq.IdempotencyKey)
+	}
+	rawReplay := decodeJSONObject(t, "rollback replay", out)
+	if string(rawReplay["replayed"]) != "true" {
+		t.Fatalf("rollback replay replayed = %s, want true", rawReplay["replayed"])
+	}
+	if !strings.Contains(out, `"idempotencyKey": "`+genReq.IdempotencyKey+`"`) {
+		t.Fatalf("generated rollback key missing from output:\n%s", out)
+	}
+}
+
+func TestPromoteRollbackCLIErrorsAndEnvelopes(t *testing.T) {
+	_, _ = promotionApplyCLIServer(t)
+	promoID := "promo-11223344556677889900aabbccddeeff"
+	usageCases := []struct {
+		name string
+		args []string
+	}{
+		{"bare destination", []string{"production", "--dry-run", "--json"}},
+		{"invalid destination", []string{"data@production:path", "--dry-run", "--json"}},
+		{"invalid promotion id", []string{"data@production", "--promotion", "promo-abc", "--dry-run", "--json"}},
+		{"invalid expect-head", []string{"data@production", "--expect-head", "nope", "--json"}},
+		{"invalid expect-plan", []string{"data@production", "--expect-head", "1111222233334444", "--expect-plan", "ABC", "--json"}},
+		{"invalid policy", []string{"data@production", "--dry-run", "--validation-policy", "strict", "--json"}},
+		{"missing expect-head", []string{"data@production", "--json"}},
+		{"invalid key", []string{"data@production", "--expect-head", "1111222233334444", "--idempotency-key", " bad", "--json"}},
+		{"unknown flag", []string{"data@production", "--dry-run", "--json", "--bogus"}},
+	}
+	for _, tc := range usageCases {
+		out, errOut, err := runJSONContractCommand(t, newPromoteRollbackCmd(), tc.args...)
+		if err == nil || ExitCode(err) != 2 {
+			t.Fatalf("%s: err=%v code=%d stderr=%s", tc.name, err, ExitCode(err), errOut)
+		}
+		if out != "" {
+			t.Fatalf("%s: stdout = %q, want empty", tc.name, out)
+		}
+		env := decodePromotionEnvelope(t, tc.name, errOut)
+		if env.Error.Code != ErrorCodeUsage || env.Error.ExitCode != 2 {
+			t.Fatalf("%s: envelope = %+v", tc.name, env.Error)
+		}
+	}
+
+	// Rollback selection refusal from plan dry-run carries reason.
+	out, errOut, err := runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@unavailable", "--dry-run", "--json")
+	if err == nil || ExitCode(err) != 1 || out != "" {
+		t.Fatalf("unavailable rollback plan err=%v code=%d stdout=%s", err, ExitCode(err), out)
+	}
+	env := decodePromotionEnvelope(t, "unavailable plan", errOut)
+	if env.Error.Code != ErrorCodeAPI || env.Error.Status != http.StatusConflict ||
+		env.Error.Reason != "rollback_unavailable" {
+		t.Fatalf("unavailable plan envelope = %+v", env.Error)
+	}
+
+	// Blocked rollback plan prints plan on stdout and validation envelope.
+	out, errOut, err = runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@blocked", "--dry-run", "--json")
+	if err == nil || ExitCode(err) != 1 {
+		t.Fatalf("blocked rollback plan err=%v code=%d", err, ExitCode(err))
+	}
+	var blocked client.PromotionPlan
+	if err := json.Unmarshal([]byte(out), &blocked); err != nil || blocked.Action != "rollback" ||
+		blocked.Applyable || len(blocked.Blocking) == 0 {
+		t.Fatalf("blocked rollback plan stdout = %s err=%v", out, err)
+	}
+	env = decodePromotionEnvelope(t, "blocked plan", errOut)
+	if env.Error.Code != ErrorCodeValidation || env.Error.ExitCode != 1 || env.Error.Status != 0 ||
+		len(env.Error.Blocking) == 0 {
+		t.Fatalf("blocked rollback envelope = %+v", env.Error)
+	}
+
+	// Daemon 409 rollback_unavailable and destination conflict map to
+	// api_error with reason and additive fields.
+	_, errOut, err = runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@unavailable", "--expect-head", "1111222233334444", "--idempotency-key", "rb-unavail-key", "--json")
+	if err == nil || ExitCode(err) != 1 {
+		t.Fatalf("unavailable apply err=%v", err)
+	}
+	env = decodePromotionEnvelope(t, "unavailable apply", errOut)
+	if env.Error.Code != ErrorCodeAPI || env.Error.Status != http.StatusConflict ||
+		env.Error.Reason != "rollback_unavailable" || env.Error.IdempotencyKey != "rb-unavail-key" {
+		t.Fatalf("unavailable apply envelope = %+v", env.Error)
+	}
+	_, errOut, err = runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@conflict", "--promotion", promoID, "--expect-head", "1111222233334444",
+		"--idempotency-key", "rb-conflict-key", "--json")
+	if err == nil || ExitCode(err) != 1 {
+		t.Fatalf("conflict apply err=%v", err)
+	}
+	env = decodePromotionEnvelope(t, "conflict apply", errOut)
+	if env.Error.Code != ErrorCodeAPI || env.Error.Status != http.StatusConflict ||
+		env.Error.Reason != "destination_head_changed" || env.Error.PromotionID != promotionCLIPromotionID("rb-conflict-key") ||
+		env.Error.IdempotencyKey != "rb-conflict-key" || env.Error.ExpectedDestinationHead != "aaaabbbbccccdddd" ||
+		env.Error.CurrentDestinationHead != "eeeeffff00001111" {
+		t.Fatalf("conflict apply envelope = %+v", env.Error)
+	}
+
+	// Source-empty rejection carries blocking evidence.
+	_, errOut, err = runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@blocked", "--expect-head", "1111222233334444", "--json")
+	if err == nil || ExitCode(err) != 1 {
+		t.Fatalf("blocked apply err=%v", err)
+	}
+	env = decodePromotionEnvelope(t, "blocked apply", errOut)
+	if env.Error.Code != ErrorCodeAPI || env.Error.Status != http.StatusUnprocessableEntity ||
+		env.Error.Reason != "source_empty" || len(env.Error.Blocking) == 0 {
+		t.Fatalf("blocked apply envelope = %+v", env.Error)
+	}
+
+	// Ambiguous 5xx names the generated retry key and redacts credentials.
+	_, errOut, err = runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@servererror", "--expect-head", "1111222233334444", "--json")
+	if err == nil || ExitCode(err) != 1 {
+		t.Fatalf("500 err=%v", err)
+	}
+	env = decodePromotionEnvelope(t, "500", errOut)
+	if env.Error.Code != ErrorCodeAPI || env.Error.Status != http.StatusInternalServerError ||
+		env.Error.IdempotencyKey == "" || !strings.Contains(env.Error.Message, env.Error.IdempotencyKey) {
+		t.Fatalf("500 envelope = %+v", env.Error)
+	}
+	SetAuth("sandman", "s3cr3t-auth-pass")
+	_, errOut, err = runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@servererror", "--expect-head", "1111222233334444", "--json")
+	if err == nil {
+		t.Fatal("expected server error")
+	}
+	if strings.Contains(errOut, "s3cr3t-auth-pass") || !strings.Contains(errOut, "[REDACTED]") {
+		t.Fatalf("rollback credential was not redacted: %s", errOut)
+	}
+	SetAuth("", "")
+
+	// Unreachable daemon maps to daemon_unreachable with generated key.
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closedAddr := closed.URL
+	closed.Close()
+	SetAddr(strings.TrimPrefix(closedAddr, "http://"))
+	_, errOut, err = runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@production", "--expect-head", "1111222233334444", "--json")
+	if err == nil || ExitCode(err) != 1 {
+		t.Fatalf("unreachable err=%v code=%d", err, ExitCode(err))
+	}
+	env = decodePromotionEnvelope(t, "unreachable", errOut)
+	if env.Error.Code != ErrorCodeUnreachable || env.Error.IdempotencyKey == "" ||
+		!strings.Contains(env.Error.Message, env.Error.IdempotencyKey) {
+		t.Fatalf("unreachable envelope = %+v", env.Error)
 	}
 }

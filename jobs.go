@@ -157,6 +157,13 @@ type jobRec struct {
 	// version declares a quality block. It is compact summary evidence; the
 	// full structured report is persisted alongside as quality.json.
 	Quality *client.JobQuality `json:"quality,omitempty"`
+	// PlacementDecision is the immutable placement snapshot used at dispatch
+	// (placement-policy-v1). It records the chosen host, every candidate's
+	// scores/factors, rejected hosts and constraints, overrides, freshness,
+	// and tie-break values. Explain renders this stored snapshot verbatim
+	// instead of re-scoring against newer registry state. Absent on legacy
+	// job records.
+	PlacementDecision *PlacementDecision `json:"placementDecision,omitempty"`
 }
 
 // The immutable execution-request bindings live in internal/execution;

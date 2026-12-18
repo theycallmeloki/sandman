@@ -82,6 +82,10 @@ Three deliberate omissions change how you operate:
 
 ## Quickstart: ten minutes to a dream
 
+To scaffold a project from one of six templates and run it locally, see
+[docs/quickstart.md](docs/quickstart.md) and
+[docs/local-workflows.md](docs/local-workflows.md).
+
 Requirements: Linux or macOS (Apple Silicon or Intel), a LAN with multicast
 (one L2 segment), and docker. On macOS that means Docker Desktop, started
 at least once (see [macOS](#macos-apple-silicon)).

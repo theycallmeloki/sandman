@@ -12,14 +12,20 @@ ERROR_ENVELOPE_SCHEMA_VERSION = 1
 HEALTH_SCHEMA_VERSION = 1
 ARTIFACT_SCHEMA_VERSION = 1
 REPRODUCE_SCHEMA_VERSION = 1
-BACKFILL_RECORD_SCHEMA_VERSION = 1
+MANIFEST_SCHEMA_VERSION = 1
+REPLAY_SCHEMA_VERSION = 1
+BACKFILL_RECORD_SCHEMA_VERSION = 2
 BACKFILL_PLAN_SCHEMA_VERSION = 2
+PROMOTION_SCHEMA_VERSION = 1
+QUALITY_REPORT_SCHEMA_VERSION = 1
 
 SUPPORTED_SCHEMA_VERSIONS: dict[str, tuple[int, ...]] = {
     "error_envelope": (1,),
     "health": (1,),
     "artifact_manifest": (1,),
+    "manifest": (1,),
     "reproduce": (1,),
+    "replay": (1,),
     "backfill_record": (1, 2),
     "backfill_plan": (2,),
     "quality_report": (1,),
@@ -163,6 +169,21 @@ def expect_mapping(document: Any, name: str) -> Mapping[str, Any]:
     return document
 
 
+def decode_object_list(value: Any, name: str) -> tuple[Mapping[str, Any], ...]:
+    """Decode a JSON array of objects, normalizing absent/null to empty."""
+
+    if value is None:
+        return ()
+    if not isinstance(value, (list, tuple)):
+        raise ProtocolError(f"{name} must be a JSON array")
+    out: list[Mapping[str, Any]] = []
+    for item in value:
+        if not isinstance(item, Mapping):
+            raise ProtocolError(f"{name} entries must be JSON objects")
+        out.append(item)
+    return tuple(out)
+
+
 def decode_str_tuple(value: Any) -> tuple[str, ...]:
     if value is None:
         return ()
@@ -177,6 +198,12 @@ def decode_optional_str(value: Any) -> str | None:
     if isinstance(value, str):
         return value
     return str(value)
+
+
+def decode_optional_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    return decode_int(value, 0)
 
 
 def decode_bool(value: Any, default: bool = False) -> bool:

@@ -106,16 +106,23 @@ type execSide struct {
 	Files []shipFile `json:"files,omitempty"`
 }
 
-// shipFile is one file's content crossing the wire (JSON []byte carries
-// base64). Digest is the file's lowercase hex SHA-256; CacheRef marks a
-// digest-only reference that a cache-enabled worker resolves locally and
-// verifies. Older workers ignore Digest/CacheRef and only receive bytes
-// (CacheRef is sent only to workers that advertised cache support).
+// shipFile is one file's content crossing the wire. Data is the legacy
+// inline payload (JSON []byte carries base64, sent only to workers that did
+// not advertise streaming input support); Parts is the streaming form: an
+// ordered list of stored content-addressed blobs the capable worker streams
+// from the control plane's object endpoint. Digest is the full file's
+// lowercase hex SHA-256 and Size its exact byte count when known. CacheRef
+// marks a digest-only reference that a cache-enabled worker resolves locally
+// and verifies. Older workers ignore Digest/CacheRef/Size/Parts and receive
+// Data; CacheRef/Parts are sent only to workers that advertised the matching
+// capability.
 type shipFile struct {
-	Path     string `json:"path"`
-	Data     []byte `json:"data,omitempty"`
-	Digest   string `json:"digest,omitempty"`
-	CacheRef bool   `json:"cacheRef,omitempty"`
+	Path     string     `json:"path"`
+	Data     []byte     `json:"data,omitempty"`
+	Digest   string     `json:"digest,omitempty"`
+	CacheRef bool       `json:"cacheRef,omitempty"`
+	Size     int64      `json:"size,omitempty"`
+	Parts    []shipPart `json:"parts,omitempty"`
 }
 
 // execResult is the worker's reply: the primary and error-handler exit
@@ -266,7 +273,8 @@ func cmdWorker(args []string) {
 		addr = *advertise
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /exec", workerExecHandlerWithCache(*name, workerToken, workerCache))
+	dl := newInputDownloader(*control, controlAuth, workerToken)
+	mux.HandleFunc("POST /exec", workerExecHandlerWithDownloader(*name, workerToken, workerCache, dl))
 	// remote service support: the control plane asks the worker
 	// to keep a service container alive serving a materialized input
 	// directory; the control-plane host proxies its external port to
@@ -277,7 +285,7 @@ func cmdWorker(args []string) {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		digest, err := runRemoteService(req)
+		digest, err := runRemoteServiceWithDownloader(req, dl, r.Context())
 		if err != nil {
 			writeJSON(w, map[string]string{"error": err.Error()})
 			return
@@ -290,7 +298,7 @@ func cmdWorker(args []string) {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		if err := refreshRemoteService(req); err != nil {
+		if err := refreshRemoteServiceWithDownloader(req, dl, r.Context()); err != nil {
 			writeJSON(w, map[string]string{"error": err.Error()})
 			return
 		}
@@ -442,6 +450,28 @@ func workerExecHandlerImpl(nodeName, token string, c *cachepkg.Cache) http.Handl
 	}
 }
 
+// workerExecHandlerWithDownloader is workerExecHandlerImpl with a streaming
+// input downloader (the worker process's configured control-plane address).
+// A nil cache/downloader keeps the historical inline/cache-ref behavior.
+func workerExecHandlerWithDownloader(nodeName, token string, c *cachepkg.Cache, dl *inputDownloader) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !workerTokenOK(r, token) {
+			rejectWorkerToken(w)
+			return
+		}
+		var req execRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		if req.Stream {
+			serveExecStreamWithDownloader(w, r, nodeName, req, c, dl)
+			return
+		}
+		writeJSON(w, runExecToWithDownload(nodeName, req, nil, c, dl, r.Context()))
+	}
+}
+
 // detectGPUs enumerates the worker's NVIDIA GPUs via nvidia-smi and
 // returns the devices the operator made schedulable (every detected
 // device when the filter is empty). A host without the NVIDIA driver or
@@ -484,7 +514,7 @@ func detectGPUs(filter []string) []GpuInfo {
 // host registry. The shared worker token, when set, travels in
 // X-Sandman-Worker-Token alongside any HTTP Basic Auth credentials.
 func registerHost(control, name, addr string, labels []string, gpus []GpuInfo, auth authConfig, workerToken string) error {
-	body, err := json.Marshal(map[string]any{"name": name, "addr": addr, "labels": labels, "gpus": gpus})
+	body, err := json.Marshal(map[string]any{"name": name, "addr": addr, "labels": labels, "gpus": gpus, "streamInputs": true})
 	if err != nil {
 		return err
 	}
@@ -514,6 +544,12 @@ func registerHost(control, name, addr string, labels []string, gpus []GpuInfo, a
 // container it named — streaming is interactive, and an abandoned
 // `sandman run --worker` must not leave the transform running.
 func serveExecStreamImpl(w http.ResponseWriter, r *http.Request, nodeName string, req execRequest, c *cachepkg.Cache) {
+	serveExecStreamWithDownloader(w, r, nodeName, req, c, nil)
+}
+
+// serveExecStreamWithDownloader is serveExecStreamImpl with streaming input
+// downloads from the control plane.
+func serveExecStreamWithDownloader(w http.ResponseWriter, r *http.Request, nodeName string, req execRequest, c *cachepkg.Cache, dl *inputDownloader) {
 	w.Header().Set("Content-Type", execStreamType)
 	w.WriteHeader(http.StatusOK)
 	flusher, _ := w.(http.Flusher)
@@ -547,7 +583,7 @@ func serveExecStreamImpl(w http.ResponseWriter, r *http.Request, nodeName string
 		}
 		return len(p), nil
 	})
-	res := runExecToWithCache(nodeName, req, live, c)
+	res := runExecToWithDownload(nodeName, req, live, c, dl, r.Context())
 	_ = write(execStreamEvent{Type: "result", Result: &res})
 }
 
@@ -578,6 +614,14 @@ func runExecTo(nodeName string, req execRequest, live io.Writer) execResult {
 // attempt before any container starts, reporting the missing digests so the
 // control plane can retry with full bytes.
 func runExecToWithCache(nodeName string, req execRequest, live io.Writer, c *cachepkg.Cache) execResult {
+	return runExecToWithDownload(nodeName, req, live, c, nil, context.Background())
+}
+
+// runExecToWithDownload is runExecToWithCache with a streaming input
+// downloader/context. Inputs are materialized one file at a time to atomic
+// temp files with bounded buffers (or resolved via atomic verified cache
+// copies) rather than buffered in memory.
+func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *cachepkg.Cache, dl *inputDownloader, ctx context.Context) execResult {
 	dir, err := os.MkdirTemp("", "sandman-worker-*")
 	if err != nil {
 		return execResult{Error: err.Error()}
@@ -611,44 +655,18 @@ func runExecToWithCache(nodeName string, req execRequest, live io.Writer, c *cac
 			return execResult{Error: err.Error()}
 		}
 		for _, f := range sd.Files {
-			var data []byte
-			if f.CacheRef {
-				if f.Digest == "" {
-					return execResult{Error: "cache reference without digest"}
-				}
-				if c != nil {
-					got, ok := c.Get(f.Digest)
-					if ok {
-						data = got
-					}
-				}
-				if data == nil {
-					missingInputs = append(missingInputs, f.Digest)
-					continue
-				}
-			} else {
-				data = f.Data
-				if f.Digest != "" && cachepkg.Digest(data) != f.Digest {
-					return execResult{Error: "input digest mismatch"}
-				}
-				if c != nil {
-					digest := f.Digest
-					if digest == "" {
-						digest = cachepkg.Digest(data)
-					}
-					if _, perr := c.Put(digest, data); perr != nil {
-						// Cache is rebuildable derived state; a local write
-						// failure never fails the attempt.
-						fmt.Fprintf(os.Stderr, "sandman worker %s: cache store: %v\n", nodeName, perr)
-					}
-				}
-			}
 			dst := filepath.Join(inDir, filepath.FromSlash(f.Path))
-			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-				return execResult{Error: err.Error()}
+			missing, merr := materializeShippedFile(dst, f, materializeOptions{
+				ctx:      ctx,
+				cache:    c,
+				fetcher:  dl,
+				nodeName: nodeName,
+			})
+			if merr != nil {
+				return execResult{Error: merr.Error()}
 			}
-			if err := os.WriteFile(dst, data, 0o644); err != nil {
-				return execResult{Error: err.Error()}
+			if missing {
+				missingInputs = append(missingInputs, f.Digest)
 			}
 		}
 		env = append(env, sd.Name+"=/sandman/in/"+sd.Name)
@@ -854,11 +872,17 @@ var (
 // service runs (empty when the runtime exposes none), so the control plane
 // can record the evidence.
 func runRemoteService(req serviceStartRequest) (string, error) {
+	return runRemoteServiceWithDownloader(req, nil, context.Background())
+}
+
+// runRemoteServiceWithDownloader is runRemoteService with streaming input
+// downloads from the control plane.
+func runRemoteServiceWithDownloader(req serviceStartRequest, dl *inputDownloader, ctx context.Context) (string, error) {
 	dir, err := os.MkdirTemp("", "sandman-svc-*")
 	if err != nil {
 		return "", err
 	}
-	if err := writeShippedFiles(dir, req.Files); err != nil {
+	if err := materializeShippedFiles(dir, req.Files, materializeOptions{ctx: ctx, fetcher: dl}); err != nil {
 		os.RemoveAll(dir)
 		return "", err
 	}
@@ -903,10 +927,11 @@ func runRemoteService(req serviceStartRequest) (string, error) {
 	return digest, nil
 }
 
-// refreshRemoteService replaces the running service's served input with
-// the shipped files: the container's mount reflects them immediately, so
-// the service serves the new revision without a restart.
-func refreshRemoteService(req serviceRefreshRequest) error {
+// refreshRemoteServiceWithDownloader replaces the running service's served
+// input with the shipped files, streaming downloads from the control plane
+// when available: the container's mount reflects them immediately, so the
+// service serves the new revision without a restart.
+func refreshRemoteServiceWithDownloader(req serviceRefreshRequest, dl *inputDownloader, ctx context.Context) error {
 	workerServicesMu.Lock()
 	svc, ok := workerServices[req.Name]
 	workerServicesMu.Unlock()
@@ -926,7 +951,7 @@ func refreshRemoteService(req serviceRefreshRequest) error {
 			return err
 		}
 	}
-	return writeShippedFiles(svc.dir, req.Files)
+	return materializeShippedFiles(svc.dir, req.Files, materializeOptions{ctx: ctx, fetcher: dl})
 }
 
 // stopRemoteService removes the service container and its materialized
@@ -942,19 +967,4 @@ func stopRemoteService(name string) {
 	}
 	exec.Command("docker", "rm", "-f", name).Run()
 	os.RemoveAll(svc.dir)
-}
-
-// writeShippedFiles materializes shipped files under dir (paths are
-// slash-relative).
-func writeShippedFiles(dir string, files []shipFile) error {
-	for _, f := range files {
-		dst := filepath.Join(dir, filepath.FromSlash(f.Path))
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(dst, f.Data, 0o644); err != nil {
-			return err
-		}
-	}
-	return nil
 }

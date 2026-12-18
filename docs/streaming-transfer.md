@@ -130,6 +130,48 @@ coordination headers; all error responses keep the standard
   the CLI remains compatible with older daemons because it still uses the
   original file PUT route and only adds ignorable headers.
 
+## Watch streaming behavior (`sandman-9j9.3.30`)
+
+The watch publisher no longer buffers a source file into a `[]byte` before
+uploading it when the remote supports streaming:
+
+- `watch.RemoteStreamer` is the optional streaming surface
+  (`PutFileStream(commitID, path, r, size, sha256)`); `watch.ClientRemote`
+  implements it by calling `client.StreamUpload` with the source's declared
+  size (`Content-Length`/`X-Content-Size`) and lowercase SHA-256
+  (`X-Content-SHA256`). Uploads remain plain replaces (`?append` is never
+  set), preserving last-write-wins semantics for a path. The original
+  `Remote.PutFile([]byte)` remains as a compatibility fallback for custom
+  remotes that do not implement `RemoteStreamer`.
+- The engine opens and stat-checks the source (same regular-file, symlink,
+  `*.tmp`/`*.part`/`*.incomplete` name and sibling `.incomplete` marker
+  rules as before), then streams it through a bounded verifying reader that
+  caps each read at 64 KiB and incrementally computes SHA-256 and exact byte
+  count. Scan-digest ingestion also streams with a fixed hash buffer; memory
+  use is independent of file size rather than proportional to it.
+- After the streamed request, the engine rechecks the file descriptor and
+  path metadata, the incomplete marker, the exact byte count, and the
+  incremental digest against the scanned change before finishing the
+  commit. A truncated/grown file, same-size content rewrite, replacement
+  file, deletion, or newly created marker returns `ErrRescan`; the open
+  commit (including any partially uploaded file op) is deleted and the
+  journal pending intent is cleared before the next reconciliation rescans.
+  Transport/server digest or size mismatches and mid-stream failures abort
+  the same way, and the server's staging area removes its temp file on every
+  failed or aborted upload.
+- Conflict and recovery semantics are unchanged: a stale head at
+  `FinishCommit` returns `ErrConflict`, abandons only the open commit, and
+  the next sync republishes the local changes from the new head; a finished
+  commit whose response was lost is still adopted from the journal pending
+  intent without duplicate revisions.
+- Limits: watch issues one single-request stream per file (no resumable
+  upload session), bounded by the server upload ceiling (default 1 TiB,
+  configurable via `SANDMAN_MAX_UPLOAD_BYTES`). Each upload still reads the
+  source twice (scan digest pass, then verified streamed upload pass), as
+  before, and a file changed during either pass aborts the batch rather
+  than publishing mixed content. Unit tests use a scaled bounded-memory
+  fixture (not a 50 GiB file) to assert constant-memory streaming.
+
 ## Workload definition
 
 One benchmark iteration processes one job containing one datum and one input

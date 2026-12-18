@@ -45,6 +45,11 @@ type execHost struct {
 	CacheDigests    []string        `json:"cacheDigests,omitempty"`
 	CacheStats      *HostCacheStats `json:"cacheStats,omitempty"`
 	CacheReportedAt string          `json:"cacheReportedAt,omitempty"`
+	// StreamInputs reports that the worker accepts streaming input
+	// references (ordered CAS part digests fetched over HTTP) instead of
+	// inline base64 JSON file bytes. Older workers omit it and keep
+	// receiving inline Data so the wire contract stays compatible.
+	StreamInputs bool `json:"streamInputs,omitempty"`
 	// Placement metadata is optional and additive. Workers that advertise
 	// none stay eligible under the placement-policy-v1 compatibility rules:
 	// unknown dimensions are omitted from load ratios and clearly reported
@@ -147,9 +152,16 @@ func (r *hostRegistry) clock() time.Time {
 // dropped, and allocations for devices it still reports survive the
 // heartbeat (in-flight jobs keep their devices).
 func (r *hostRegistry) register(name, addr string, labels []string, gpus []GpuInfo) execHost {
+	return r.registerWithCapabilities(name, addr, labels, gpus, false)
+}
+
+// registerWithCapabilities upserts a host registration including its
+// additive streaming-input capability. A heartbeat refresh preserves cache
+// and placement metadata reported through separate paths.
+func (r *hostRegistry) registerWithCapabilities(name, addr string, labels []string, gpus []GpuInfo, streamInputs bool) execHost {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	h := &execHost{Name: name, Addr: addr, Labels: labels, Gpus: gpus, Seen: r.clock().UTC().Format(time.RFC3339Nano)}
+	h := &execHost{Name: name, Addr: addr, Labels: labels, Gpus: gpus, StreamInputs: streamInputs, Seen: r.clock().UTC().Format(time.RFC3339Nano)}
 	// A heartbeat refresh must not erase cache or placement metadata that
 	// arrives through separate report paths: they are independent of the
 	// heartbeat and must survive it.

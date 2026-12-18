@@ -10,11 +10,13 @@ import (
 	"net/http"
 
 	"sandman/client"
+	"sandman/internal/backfill"
 )
 
 // registerBackfillRoutes registers the backfill execution endpoints on mux.
 func (d *daemon) registerBackfillRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/backfills", d.instrument("backfills.create", hErr(d.startBackfillH)))
+	mux.HandleFunc("POST /api/v1/backfills/plan", d.instrument("backfills.plan", hErr(d.planBackfillH)))
 	mux.HandleFunc("GET /api/v1/backfills", d.instrument("backfills.list", hErr(d.listBackfillsH)))
 	mux.HandleFunc("GET /api/v1/backfills/{id}", d.instrument("backfills.inspect", hErr(d.inspectBackfillH)))
 	mux.HandleFunc("POST /api/v1/backfills/{id}/cancel", d.instrument("backfills.cancel", hErr(d.cancelBackfillH)))
@@ -23,6 +25,22 @@ func (d *daemon) registerBackfillRoutes(mux *http.ServeMux) {
 	// snapshots for plan previews. Both are GET-only and never mutate state.
 	mux.HandleFunc("GET /api/v1/backfills/job-bindings", d.instrument("backfills.job_bindings", hErr(d.backfillJobBindingsH)))
 	mux.HandleFunc("GET /api/v1/backfills/pipeline-snapshots/{name}", d.instrument("backfills.pipeline_snapshot", hErr(d.backfillPipelineSnapshotH)))
+}
+
+// planBackfillH is the read-only dry-run planner endpoint used by the SDK.
+// It accepts the same selection fields as startBackfillH and never creates
+// jobs, records, commits, or branches.
+func (d *daemon) planBackfillH(w http.ResponseWriter, r *http.Request) error {
+	var req client.BackfillRequest
+	if err := decodeBody(r, &req); err != nil {
+		return fmt.Errorf("invalid request body: %w", err)
+	}
+	plan, err := backfill.BuildPlan(daemonBackfillClient{d: d}, backfillRequestFromClient(req))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, plan)
+	return nil
 }
 
 func (d *daemon) startBackfillH(w http.ResponseWriter, r *http.Request) error {

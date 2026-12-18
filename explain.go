@@ -853,6 +853,7 @@ func (d *daemon) explainJob(id string) (client.ExplainJob, error) {
 		Dependencies:        []client.ExplainDependency{},
 		Attempts:            d.explainJobAttempts(rec),
 		DatumResults:        d.explainJobDatumResults(rec),
+		PlacementDecision:   rec.PlacementDecision,
 		Logs:                d.explainLogTail(rec.ID),
 	}
 	if out.InputCommits == nil {

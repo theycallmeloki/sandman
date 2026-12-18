@@ -31,7 +31,7 @@ func newPromoteCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	cmd.AddCommand(newPromotePlanCmd(), newPromoteApplyCmd(), newPromoteInspectCmd(), newPromoteListCmd())
+	cmd.AddCommand(newPromotePlanCmd(), newPromoteApplyCmd(), newPromoteRollbackCmd(), newPromoteInspectCmd(), newPromoteListCmd())
 	return cmd
 }
 
@@ -462,6 +462,145 @@ required and must match the reviewed plan's expectedDestinationHead.`,
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable promotion audit record JSON document")
 	productFlagErrors(cmd, &asJSON)
 	return cmd
+}
+
+// newPromoteRollbackCmd is `sandman promote rollback`: preview or atomically
+// restore the destination branch to the active promotion's recorded prior
+// revision. Rollback never notifies downstream pipelines and is never chained
+// recursively (a second rollback is refused until a new promotion applies).
+func newPromoteRollbackCmd() *cobra.Command {
+	var promotionID, expectHead, expectPlan, policy, idemKey string
+	var dryRun, allowEmpty, asJSON bool
+	cmd := &cobra.Command{
+		Use:   "rollback <destination>",
+		Short: "restore a destination branch to its recorded prior revision without downstream replay",
+		Long: `Restore the destination branch (canonical <repo>@<branch>) to the prior
+revision recorded by the active completed promotion using the same guarded
+compare-and-swap, validation policy, idempotent audit record, and lost-response
+reconciliation as promote apply. --promotion selects an explicit promotion id,
+which must be the latest completed operation for the destination; omit it to
+select the active promotion. A second rollback is refused until a new promotion
+is applied.
+
+Rollback never creates, promotes, or consumes a downstream delivery and never
+replays history. --dry-run computes the deterministic, read-only rollback plan.
+Apply requires --expect-head matching the plan's expectedDestinationHead; a
+random 32-hex idempotency key is generated when omitted and reported in results
+and failure envelopes.`,
+		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProduct(cmd, asJSON, func() error {
+				destRef, err := promotion.ParseDestinationRef(args[0])
+				if err != nil {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote rollback: %w", err), false)
+				}
+				if destRef.Bare || destRef.Repo == "" {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote rollback: destination must be repo@branch"), false)
+				}
+				if promotionID != "" && !validPromotionRecordID(promotionID) {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote rollback: --promotion must be a promo- promotion record id"), false)
+				}
+				if expectHead != "" && !validPromotionCommitPin(expectHead) {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote rollback: --expect-head must be a 16-hex commit id"), false)
+				}
+				if expectPlan != "" && !validPromotionPlanHashPin(expectPlan) {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote rollback: --expect-plan must be a 64-hex lowercase SHA-256 plan hash"), false)
+				}
+				normalizedPolicy, err := promotion.NormalizeValidationPolicy(policy)
+				if err != nil {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote rollback: %w", err), false)
+				}
+				if dryRun {
+					res, err := cliClient().PromotePlan(client.PromotionPlanRequest{
+						Action:           promotion.ActionRollback,
+						Destination:      args[0],
+						PromotionID:      promotionID,
+						ValidationPolicy: normalizedPolicy,
+						AllowEmpty:       allowEmpty,
+					})
+					if err != nil {
+						return failPromotionRequest(cmd, asJSON, "promote rollback", err)
+					}
+					if asJSON {
+						if err := writeVersionedJSON(cmd.OutOrStdout(), client.PromotionSchemaVersion, res); err != nil {
+							return err
+						}
+					} else {
+						printPromotionPlan(cmd.OutOrStdout(), res)
+					}
+					if !res.Applyable {
+						msg := "rollback plan is not applyable"
+						if len(res.Blocking) > 0 {
+							parts := make([]string, 0, len(res.Blocking))
+							for _, b := range res.Blocking {
+								p := b.Code + ": " + b.Message
+								if len(b.CheckIDs) > 0 {
+									p += " (" + strings.Join(b.CheckIDs, ", ") + ")"
+								}
+								parts = append(parts, p)
+							}
+							msg += ": " + strings.Join(parts, "; ")
+						}
+						return failPromotionEnvelope(cmd, asJSON, ErrorCodeValidation, 1, 0, msg, &promotionEnvelopeDetails{blocking: res.Blocking}, fmt.Errorf("%s", msg))
+					}
+					return nil
+				}
+				if strings.TrimSpace(expectHead) == "" {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote rollback: --expect-head <commit> is required"), false)
+				}
+				key := idemKey
+				if key == "" {
+					key, err = generatePromotionIdempotencyKey()
+					if err != nil {
+						return failProduct(cmd, asJSON, ErrorCodeOperation, 1, 0, fmt.Errorf("promote rollback: generate idempotency key: %w", err), false)
+					}
+				} else if err := promotion.ValidateIdempotencyKey(key); err != nil {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote rollback: %w", err), false)
+				}
+				res, err := cliClient().ApplyPromotion(client.PromotionApplyRequest{
+					Action:                  promotion.ActionRollback,
+					Destination:             args[0],
+					PromotionID:             promotionID,
+					ExpectedDestinationHead: strings.ToLower(expectHead),
+					ExpectedPlanHash:        expectPlan,
+					ValidationPolicy:        normalizedPolicy,
+					AllowEmpty:              allowEmpty,
+					IdempotencyKey:          key,
+				})
+				if err != nil {
+					return failPromotionRequestWithKey(cmd, asJSON, "promote rollback", err, key)
+				}
+				if asJSON {
+					if err := writeVersionedJSON(cmd.OutOrStdout(), client.PromotionSchemaVersion, res); err != nil {
+						return err
+					}
+					return nil
+				}
+				printPromotionRecord(cmd.OutOrStdout(), res)
+				return nil
+			})
+		},
+	}
+	cmd.Flags().StringVar(&promotionID, "promotion", "", "explicit promotion record id to roll back (default: latest active)")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "preview the deterministic read-only rollback plan without mutation")
+	cmd.Flags().StringVar(&expectHead, "expect-head", "", "required exact destination head commit (CAS precondition on apply)")
+	cmd.Flags().StringVar(&expectPlan, "expect-plan", "", "optional exact reviewed rollback plan hash pin")
+	cmd.Flags().StringVar(&policy, "validation-policy", promotion.PolicyRequire, "validation policy: require or advisory")
+	cmd.Flags().BoolVar(&allowEmpty, "allow-empty", false, "explicitly allow an empty rollback revision")
+	cmd.Flags().StringVar(&idemKey, "idempotency-key", "", "persistent rollback key; generated 32-hex when omitted")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable promotion audit/plan JSON document")
+	productFlagErrors(cmd, &asJSON)
+	return cmd
+}
+
+func validPromotionRecordID(id string) bool {
+	if len(id) != len("promo-")+32 || !strings.HasPrefix(id, "promo-") || id != strings.ToLower(id) {
+		return false
+	}
+	_, err := hex.DecodeString(id[len("promo-"):])
+	return err == nil
 }
 
 func newPromoteInspectCmd() *cobra.Command {

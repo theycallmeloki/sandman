@@ -91,6 +91,40 @@ from .streaming import (
     LogStream,
     Progress,
 )
+from .models.replay import (
+    ExecutionIdentity,
+    ReproducibilityManifest,
+    ReproduceExport,
+    ReplayMode,
+    ReplayResult,
+    SideEffectPolicy,
+)
+from .models.backfills import (
+    BackfillInputBinding,
+    BackfillInputPolicy,
+    BackfillPlan,
+    BackfillPlanRequest,
+    BackfillRecord,
+    BackfillRequest,
+    BackfillState,
+)
+from .models.promotions import (
+    PromotionAction,
+    PromotionApplyRequest,
+    PromotionApplyResult,
+    PromotionPlan,
+    PromotionPlanRequest,
+    PromotionRecord,
+    PromotionRollbackRequest,
+    PromotionRollbackResult,
+    PromotionValidationPolicy,
+)
+from .models.quality import (
+    JobQuality,
+    QualityPolicy,
+    QualityReport,
+    QualityState,
+)
 
 __all__ = [
     "APIError",
@@ -182,5 +216,31 @@ __all__ = [
     "ValidationError",
     "VersionInfo",
     "WorkerStatus",
+    "ExecutionIdentity",
+    "ReproducibilityManifest",
+    "ReproduceExport",
+    "ReplayMode",
+    "ReplayResult",
+    "SideEffectPolicy",
+    "BackfillInputBinding",
+    "BackfillInputPolicy",
+    "BackfillPlan",
+    "BackfillPlanRequest",
+    "BackfillRecord",
+    "BackfillRequest",
+    "BackfillState",
+    "PromotionAction",
+    "PromotionApplyRequest",
+    "PromotionApplyResult",
+    "PromotionPlan",
+    "PromotionPlanRequest",
+    "PromotionRecord",
+    "PromotionRollbackRequest",
+    "PromotionRollbackResult",
+    "PromotionValidationPolicy",
+    "JobQuality",
+    "QualityPolicy",
+    "QualityReport",
+    "QualityState",
     "__version__",
 ]

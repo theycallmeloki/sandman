@@ -40,6 +40,7 @@ from ..models.jobs import (
     LogQuery,
     LogResult,
 )
+from ..models.replay import ReproducibilityManifest, ReproduceExport, ReplayResult
 from ..streaming import (
     DEFAULT_CHUNK_SIZE,
     FileReader,
@@ -230,6 +231,63 @@ class JobsAPI:
                 ) from exc
             raise
         return Job._from_json(doc)
+
+    def reproduce(
+        self,
+        job_id: str,
+        *,
+        timeout: float | None = None,
+    ) -> ReproduceExport:
+        segment = _job_segment(job_id)
+        doc = self._client._json(
+            "GET",
+            f"/api/v1/jobs/{segment}/reproduce",
+            timeout=timeout,
+            endpoint="jobs.reproduce",
+        )
+        return ReproduceExport._from_json(doc)
+
+    def manifest(
+        self,
+        job_id: str,
+        *,
+        timeout: float | None = None,
+    ) -> ReproducibilityManifest:
+        segment = _job_segment(job_id)
+        doc = self._client._json(
+            "GET",
+            f"/api/v1/jobs/{segment}/manifest",
+            timeout=timeout,
+            endpoint="jobs.manifest",
+        )
+        return ReproducibilityManifest._from_json(doc)
+
+    def replay(
+        self,
+        job_id: str,
+        *,
+        failed_only: bool = False,
+        wait: bool = False,
+        timeout: float = DEFAULT_WAIT_TIMEOUT,
+    ) -> ReplayResult:
+        segment = _job_segment(job_id)
+        if not isinstance(failed_only, bool):
+            raise InvalidArgumentError("failed_only must be a boolean")
+        if not isinstance(wait, bool):
+            raise InvalidArgumentError("wait must be a boolean")
+        wait_timeout = _validate_positive_finite(timeout, "timeout")
+        doc = self._client._json(
+            "POST",
+            f"/api/v1/jobs/{segment}/replay",
+            json_body={"failedOnly": failed_only},
+            timeout=None if wait else wait_timeout,
+            endpoint="jobs.replay",
+        )
+        result = ReplayResult._from_json(doc)
+        if wait and result.job_id:
+            job = self.wait(result.job_id, timeout=wait_timeout)
+            result = result.with_job(job)
+        return result
 
     def cancel(self, job_id: str, *, timeout: float | None = None) -> None:
         segment = _job_segment(job_id)

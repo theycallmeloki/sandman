@@ -114,9 +114,12 @@ type ExplainJob struct {
 	ExecutionPlanHash string                `json:"executionPlanHash,omitempty"`
 	ExecutionPlan     *ExecutionPlanSummary `json:"executionPlan,omitempty"`
 	PlanComparison    *PlanComparison       `json:"planComparison,omitempty"`
-	Progress          *JobProgress          `json:"progress"`
-	Logs              ExplainLogTail        `json:"logs"`
-	Links             ExplainJobLinks       `json:"links"`
+	// PlacementDecision is the placement-policy-v1 snapshot persisted when
+	// the job was dispatched (absent on legacy/pre-dispatch records).
+	PlacementDecision *PlacementDecision `json:"placementDecision,omitempty"`
+	Progress          *JobProgress       `json:"progress"`
+	Logs              ExplainLogTail     `json:"logs"`
+	Links             ExplainJobLinks    `json:"links"`
 }
 
 type ExplainInputBinding struct {

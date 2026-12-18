@@ -19,6 +19,7 @@ from .common import (
     expect_mapping,
 )
 from .pipelines import Input, Transform, format_go_duration
+from .quality import JobQuality, QualityReport
 
 
 @dataclass(frozen=True)
@@ -110,6 +111,8 @@ class Job:
     transform: Transform | None = None
     input: Input | None = None
     workers: tuple[WorkerStatus, ...] = ()
+    quality: JobQuality | None = None
+    quality_report: QualityReport | None = None
 
     @classmethod
     def _from_json(cls, document: Any) -> "Job":
@@ -149,6 +152,12 @@ class Job:
             workers=tuple(
                 WorkerStatus._from_json(item) for item in (doc.get("workers") or ())
             ),
+            quality=JobQuality._from_json(doc["quality"])
+            if isinstance(doc.get("quality"), dict)
+            else None,
+            quality_report=QualityReport._from_json(doc["qualityReport"])
+            if isinstance(doc.get("qualityReport"), dict)
+            else None,
         )
 
     def to_json(self) -> dict[str, Any]:
@@ -188,6 +197,10 @@ class Job:
             out["input"] = self.input.to_json()
         if self.workers:
             out["workers"] = [worker.to_json() for worker in self.workers]
+        if self.quality is not None:
+            out["quality"] = self.quality.to_json()
+        if self.quality_report is not None:
+            out["qualityReport"] = self.quality_report.to_json()
         return out
 
 

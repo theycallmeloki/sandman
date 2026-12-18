@@ -109,6 +109,8 @@ func newExplainCmd() *cobra.Command {
 	productFlagErrors(worker, &explainJSON)
 	cmd.AddCommand(worker)
 
+	cmd.AddCommand(newExplainPlacementCmd())
+
 	return cmd
 }
 
