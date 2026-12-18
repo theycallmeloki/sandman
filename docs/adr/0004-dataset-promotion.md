@@ -542,7 +542,7 @@ Illustrative plan JSON (fabricated identifiers and byte counts; shape only):
     "estimatedJobs": 2
   },
   "delivery": {
-    "key": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "key": "example-delivery-key",
     "existing": false,
     "notify": true,
     "action": "create"
@@ -753,7 +753,7 @@ Illustrative audit fragment (fabricated ids; shape only):
   "id": "promo-3f6a1c2d4e5f60718293a4b5c6d7e8f9",
   "action": "promote",
   "status": "completed",
-  "idempotencyKey": "07d1c2e3f4a5b6c7d8e9f0a1b2c3d4e5",
+  "idempotencyKey": "example-idempotency-key",
   "requestHash": "9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d",
   "planHash": "6c1f4a7d1f5c0a2f6a0f1f4b2c4d6e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d",
   "source": {
@@ -782,7 +782,7 @@ Illustrative audit fragment (fabricated ids; shape only):
     "fromHead": "aaaabbbbccccdddd",
     "toHead": "1111222233334444",
     "downstreamTriggered": true,
-    "deliveryKey": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "deliveryKey": "example-delivery-key",
     "deliveryAction": "create",
     "deliveryStateAtCompletion": "pending"
   },
@@ -870,7 +870,7 @@ promotion fields into a typed `*client.PromotionError` with the underlying
   "error": "destination branch head changed",
   "code": "destination_head_changed",
   "promotionId": "promo-3f6a1c2d4e5f60718293a4b5c6d7e8f9",
-  "idempotencyKey": "07d1c2e3f4a5b6c7d8e9f0a1b2c3d4e5",
+  "idempotencyKey": "example-idempotency-key",
   "expectedDestinationHead": "aaaabbbbccccdddd",
   "currentDestinationHead": "eeeeffff00001111",
   "replayed": false

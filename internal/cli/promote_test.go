@@ -99,7 +99,7 @@ func promotionCLIPlan(applyable bool) client.PromotionPlan {
 		},
 		DownstreamSummary: client.PromotionDownstreamSummary{Direct: 1, Downstream: 1, WillTrigger: 2, EstimatedJobs: 2},
 		Delivery: client.PromotionDelivery{
-			Key:      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			Key:      "example-delivery-key",
 			Existing: false, Notify: true, Action: "create",
 		},
 	}
@@ -272,7 +272,7 @@ func TestPromotePlanCLIJSONAndHuman(t *testing.T) {
 		"producer job node-job-0001 pipeline=train", "manifest-example",
 		"validation: policy=require outcome=passed", "[passed] quality requiredPaths",
 		"downstream: direct=1 downstream=1 willTrigger=2 estimatedJobs=2",
-		"direct hop=0 pipeline=serve", "downstream hop=1 pipeline=report", "delivery: key=0123456789abcdef", "action=create",
+		"direct hop=0 pipeline=serve", "downstream hop=1 pipeline=report", "delivery: key=example-delivery-key", "action=create",
 	} {
 		if !strings.Contains(human, want) {
 			t.Fatalf("human output missing %q:\n%s", want, human)

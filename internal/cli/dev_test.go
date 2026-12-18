@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -566,17 +567,19 @@ func TestDevWorkerStartsWithPlacementLabelsAndStops(t *testing.T) {
 	if !devProcessAlive(sess.WorkerPID) {
 		t.Fatal("worker pid is not alive")
 	}
-	cmdline, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", sess.WorkerPID))
-	cmdStr := string(cmdline)
-	if !strings.Contains(cmdStr, "-label\x00cpu") || !strings.Contains(cmdStr, "-name\x00sandman-dev-demo") || strings.Contains(cmdStr, "-advertise") {
-		t.Fatalf("worker cmdline = %q", cmdStr)
-	}
-	envData, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", sess.WorkerPID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(envData), "SANDMAN_WORKER_TOKEN=") || !strings.Contains(string(envData), "SANDMAN_DEV_DIR=") {
-		t.Fatalf("worker env not isolated: %q", string(envData))
+	if runtime.GOOS == "linux" {
+		cmdline, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", sess.WorkerPID))
+		cmdStr := string(cmdline)
+		if !strings.Contains(cmdStr, "-label\x00cpu") || !strings.Contains(cmdStr, "-name\x00sandman-dev-demo") || strings.Contains(cmdStr, "-advertise") {
+			t.Fatalf("worker cmdline = %q", cmdStr)
+		}
+		envData, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", sess.WorkerPID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(envData), "SANDMAN_WORKER_TOKEN=") || !strings.Contains(string(envData), "SANDMAN_DEV_DIR=") {
+			t.Fatalf("worker env not isolated: %q", string(envData))
+		}
 	}
 	c := client.New(address)
 	hosts, err := c.Hosts()
@@ -850,39 +853,42 @@ func TestDevWatchReloadSignalAndIsolation(t *testing.T) {
 	if !devProcessAlive(sess.DaemonPID) {
 		t.Fatal("daemon pid is not alive")
 	}
-	envData, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", sess.DaemonPID))
-	if err != nil {
-		t.Fatalf("read daemon environ: %v", err)
-	}
-	envMap := map[string]string{}
-	for _, kv := range strings.Split(string(envData), "\x00") {
-		if k, v, ok := strings.Cut(kv, "="); ok {
-			envMap[k] = v
-		}
-	}
-	if envMap["SANDMAN_STATE"] != stateDir {
-		t.Fatalf("child SANDMAN_STATE = %q, want %q", envMap["SANDMAN_STATE"], stateDir)
-	}
-	if envMap["SANDMAN_ADDR"] != address {
-		t.Fatalf("child SANDMAN_ADDR = %q, want %q", envMap["SANDMAN_ADDR"], address)
-	}
 	devDir := filepath.Join(proj, ".sandman", "dev")
-	if envMap["SANDMAN_DEV_DIR"] != devDir || envMap["SANDMAN_DEV_SESSION"] != sess.SessionID {
-		t.Fatalf("child dev env = %+v, want devDir=%s session=%s", envMap, devDir, sess.SessionID)
-	}
-	token := envMap["SANDMAN_WORKER_TOKEN"]
-	if token == "" || token == "old-host-token" {
-		t.Fatalf("child worker token was not replaced: %q", token)
-	}
-	for _, forbidden := range []string{"SANDMAN_AUTH_USER", "SANDMAN_AUTH_PASSWORD", "SANDMAN_TEST_SENTINEL_PW"} {
-		if _, ok := envMap[forbidden]; ok {
-			t.Fatalf("child env leaked %s", forbidden)
+	token := ""
+	if runtime.GOOS == "linux" {
+		envData, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", sess.DaemonPID))
+		if err != nil {
+			t.Fatalf("read daemon environ: %v", err)
 		}
-	}
-	cmdline, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", sess.DaemonPID))
-	cmdStr := string(cmdline)
-	if !strings.Contains(cmdStr, "-bind\x00127.0.0.1") || !strings.Contains(cmdStr, "-no-mdns") {
-		t.Fatalf("daemon isolation flags missing from cmdline: %q", cmdStr)
+		envMap := map[string]string{}
+		for _, kv := range strings.Split(string(envData), "\x00") {
+			if k, v, ok := strings.Cut(kv, "="); ok {
+				envMap[k] = v
+			}
+		}
+		if envMap["SANDMAN_STATE"] != stateDir {
+			t.Fatalf("child SANDMAN_STATE = %q, want %q", envMap["SANDMAN_STATE"], stateDir)
+		}
+		if envMap["SANDMAN_ADDR"] != address {
+			t.Fatalf("child SANDMAN_ADDR = %q, want %q", envMap["SANDMAN_ADDR"], address)
+		}
+		if envMap["SANDMAN_DEV_DIR"] != devDir || envMap["SANDMAN_DEV_SESSION"] != sess.SessionID {
+			t.Fatalf("child dev env = %+v, want devDir=%s session=%s", envMap, devDir, sess.SessionID)
+		}
+		token = envMap["SANDMAN_WORKER_TOKEN"]
+		if token == "" || token == "old-host-token" {
+			t.Fatalf("child worker token was not replaced: %q", token)
+		}
+		for _, forbidden := range []string{"SANDMAN_AUTH_USER", "SANDMAN_AUTH_PASSWORD", "SANDMAN_TEST_SENTINEL_PW"} {
+			if _, ok := envMap[forbidden]; ok {
+				t.Fatalf("child env leaked %s", forbidden)
+			}
+		}
+		cmdline, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", sess.DaemonPID))
+		cmdStr := string(cmdline)
+		if !strings.Contains(cmdStr, "-bind\x00127.0.0.1") || !strings.Contains(cmdStr, "-no-mdns") {
+			t.Fatalf("daemon isolation flags missing from cmdline: %q", cmdStr)
+		}
 	}
 	if conn, err := net.DialTimeout("tcp", address, time.Second); err != nil {
 		t.Fatalf("loopback daemon not reachable: %v", err)
@@ -1059,7 +1065,7 @@ loopbackChecked:
 		}
 	}
 	for _, s := range streams {
-		if strings.Contains(s, token) {
+		if token != "" && strings.Contains(s, token) {
 			t.Fatal("dev worker token leaked into output/logs/session metadata")
 		}
 		if strings.Contains(s, "sentinel-watch-password") || strings.Contains(s, "old-host-token") {
