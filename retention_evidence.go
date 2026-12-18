@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"sandman/client"
 	"sandman/internal/retention"
@@ -123,6 +124,7 @@ func (d *daemon) collectGarbageSafe() error {
 	if err := d.blobGCGuard(); err != nil {
 		return err
 	}
+	d.cleanupExpiredUploads(time.Now().UTC())
 	refs, err := d.retentionReferences()
 	if err != nil {
 		return err

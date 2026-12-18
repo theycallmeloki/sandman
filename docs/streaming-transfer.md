@@ -446,3 +446,45 @@ configs in this task; follow-up implementation should add the new scenario
 to the smoke/full metric schema, keep the full 50 GiB record opt-in and
 outside unit CI, and record the first full measurement in the baselines
 document with provenance rather than reusing these targets.
+
+## Scaled worker materialization measurement (`.3.33`)
+
+A scaled, opt-in benchmark now exercises the worker input streaming
+materialization path with a generated fixture that is never held in memory:
+`BenchmarkStreamingWorkerMaterialization` in
+`streaming_transfer_bench_test.go`. It regenerates 4 MiB content-addressed
+parts from a deterministic pattern, streams each part through
+`materializeShippedFile` into a destination file while incrementally
+verifying per-part and full-file SHA-256 and exact size, and records wall
+time, throughput, total allocations, fixture size, and process `VmHWM` delta.
+
+Measured on 2026-12-18 on the development host (AMD Ryzen Threadripper PRO
+5955WX, 32 logical CPUs, Linux 7.3 x86_64, 1 GiB fixture in `/tmp` tmpfs,
+one sample, Go 1.26.5):
+
+```sh
+SANDMAN_BENCH_STREAM_BYTES=1073741824 \
+  go test -run '^$' -bench '^BenchmarkStreamingWorkerMaterialization$' \
+  -benchtime=1x -count=1 -benchmem -v .
+```
+
+| Metric | Observed |
+|---|---|
+| Fixture size | 1024 MiB (1,073,741,824 bytes; 256 parts of 4 MiB) |
+| Wall time | 2,498 ms (2.622 s/op) |
+| Throughput | 409.86 MB/s |
+| Total allocations during materialization | 16.08 MB (`16,864,664 B/op`, 329 allocs/op) |
+| Process `VmHWM` delta | 0.5625 MiB |
+| Logical bytes written | ~1024 MiB (tmpfs; no block-device write counter) |
+| Result | PASS; full-file digest and exact size verified |
+
+This demonstrates bounded memory on the scaled fixture: materializing 1 GiB
+allocated about 16 MiB of total object memory and did not grow process peak
+RSS by more than about 1 MiB during the measured phase. It is **not** the
+full 50 GiB / 8 GiB-cgroup qualification run defined above: the host has
+436 GiB RAM, `/tmp` is tmpfs, no enforced 8 GiB cgroup limit was active, and
+a streaming transform container was not exercised. Those limitations mean
+this result must not be presented as a 50 GiB pass; a full qualification run
+still requires the cgroup-enforced 8 GiB worker, 50 GiB fixture on real local
+filesystem, container cgroup peak memory readback, and an actual streaming
+transform as specified in the workload section.

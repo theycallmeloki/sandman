@@ -32,6 +32,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -94,29 +95,37 @@ type uploadSession struct {
 	meta   uploadSessionMeta
 }
 
+type uploadChunkDigest struct {
+	Offset int64  `json:"offset"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
 type uploadSessionMeta struct {
-	ID        string `json:"id"`
-	CommitID  string `json:"commitId"`
-	Path      string `json:"path"`
-	Size      *int64 `json:"size,omitempty"`
-	SHA256    string `json:"sha256,omitempty"`
-	Append    bool   `json:"append,omitempty"`
-	Received  int64  `json:"received"`
-	Complete  bool   `json:"complete,omitempty"`
-	CreatedAt string `json:"createdAt"`
-	UpdatedAt string `json:"updatedAt"`
+	ID        string              `json:"id"`
+	CommitID  string              `json:"commitId"`
+	Path      string              `json:"path"`
+	Size      *int64              `json:"size,omitempty"`
+	SHA256    string              `json:"sha256,omitempty"`
+	Append    bool                `json:"append,omitempty"`
+	Received  int64               `json:"received"`
+	Complete  bool                `json:"complete,omitempty"`
+	Chunks    []uploadChunkDigest `json:"chunks,omitempty"`
+	CreatedAt string              `json:"createdAt"`
+	UpdatedAt string              `json:"updatedAt"`
 }
 
 type uploadSessionView struct {
-	ID        string `json:"id"`
-	Commit    string `json:"commit"`
-	Path      string `json:"path"`
-	Received  int64  `json:"received"`
-	Size      *int64 `json:"size,omitempty"`
-	SHA256    string `json:"sha256,omitempty"`
-	Append    bool   `json:"append,omitempty"`
-	Complete  bool   `json:"complete"`
-	ExpiresAt string `json:"expiresAt,omitempty"`
+	ID        string              `json:"id"`
+	Commit    string              `json:"commit"`
+	Path      string              `json:"path"`
+	Received  int64               `json:"received"`
+	Size      *int64              `json:"size,omitempty"`
+	SHA256    string              `json:"sha256,omitempty"`
+	Append    bool                `json:"append,omitempty"`
+	Complete  bool                `json:"complete"`
+	Chunks    []uploadChunkDigest `json:"chunks,omitempty"`
+	ExpiresAt string              `json:"expiresAt,omitempty"`
 }
 
 type uploadInitRequest struct {
@@ -246,6 +255,7 @@ func uploadView(meta uploadSessionMeta) uploadSessionView {
 		SHA256:   meta.SHA256,
 		Append:   meta.Append,
 		Complete: meta.Complete,
+		Chunks:   append([]uploadChunkDigest(nil), meta.Chunks...),
 	}
 	if meta.Size != nil {
 		s := *meta.Size
@@ -854,8 +864,14 @@ func (d *daemon) uploadChunkH(w http.ResponseWriter, r *http.Request) error {
 		closeF()
 		return internal("seek upload part: %v", err)
 	}
+	chunkSHA := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Chunk-SHA256")))
+	if chunkSHA != "" && !validSHA256Hex(chunkSHA) {
+		closeF()
+		return fmt.Errorf("invalid X-Chunk-SHA256 digest %q", chunkSHA)
+	}
 	buf := make([]byte, uploadChunkBufferSize)
-	n, copyErr := io.CopyBuffer(f, io.LimitReader(r.Body, limit+1), buf)
+	chunkHash := sha256.New()
+	n, copyErr := io.CopyBuffer(io.MultiWriter(f, chunkHash), io.LimitReader(r.Body, limit+1), buf)
 	rollback := func() {
 		_ = f.Truncate(offset)
 		closeF()
@@ -872,11 +888,20 @@ func (d *daemon) uploadChunkH(w http.ResponseWriter, r *http.Request) error {
 		rollback()
 		return fmt.Errorf("read body: body size mismatch: got %d, want %d", n, r.ContentLength)
 	}
+	gotChunkSHA := hex.EncodeToString(chunkHash.Sum(nil))
+	if chunkSHA != "" && !strings.EqualFold(gotChunkSHA, chunkSHA) {
+		rollback()
+		return fmt.Errorf("chunk sha256 mismatch: got %s, want %s", gotChunkSHA, chunkSHA)
+	}
 	if err := f.Close(); err != nil {
 		return internal("close upload part: %v", err)
 	}
 	prev := h.meta.Received
+	prevChunks := len(h.meta.Chunks)
 	h.meta.Received = offset + n
+	if n > 0 {
+		h.meta.Chunks = append(h.meta.Chunks, uploadChunkDigest{Offset: offset, Size: n, SHA256: gotChunkSHA})
+	}
 	h.meta.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	if err := h.saveLocked(); err != nil {
 		// roll back the appended bytes so the recorded offset stays true
@@ -885,6 +910,7 @@ func (d *daemon) uploadChunkH(w http.ResponseWriter, r *http.Request) error {
 			_ = rf.Close()
 		}
 		h.meta.Received = prev
+		h.meta.Chunks = h.meta.Chunks[:prevChunks]
 		return internal("save upload metadata: %v", err)
 	}
 	setUploadHeaders(w, h.meta)
@@ -963,6 +989,56 @@ func (d *daemon) completeUploadH(w http.ResponseWriter, r *http.Request) error {
 	setCommittedHeaders(w, sha, size)
 	writeJSON(w, map[string]string{"ok": "true"})
 	return nil
+}
+
+// cleanupExpiredUploads removes abandoned resumable-session metadata and
+// part files older than uploadSessionTTL. It is invoked from the garbage
+// collection path so abandoned staging data is reclaimed with ordinary GC.
+func (d *daemon) cleanupExpiredUploads(now time.Time) int {
+	dir, err := d.uploadDir()
+	if err != nil {
+		return 0
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	active := map[string]bool{}
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".json") {
+			id := strings.TrimSuffix(e.Name(), ".json")
+			active[id] = true
+			h := d.uploadManager().handle(id, dir)
+			h.mu.Lock()
+			raw, rerr := os.ReadFile(filepath.Join(dir, e.Name()))
+			var meta uploadSessionMeta
+			if rerr == nil && json.Unmarshal(raw, &meta) == nil && meta.ID == id && meta.UpdatedAt != "" {
+				if t, perr := time.Parse(time.RFC3339Nano, meta.UpdatedAt); perr == nil && now.Sub(t) > uploadSessionTTL {
+					h.deleteFilesLocked()
+					d.uploadManager().remove(id)
+				}
+			}
+			h.mu.Unlock()
+		}
+	}
+	removed := 0
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasSuffix(name, ".part") {
+			continue
+		}
+		id := strings.TrimSuffix(name, ".part")
+		if active[id] {
+			continue
+		}
+		info, err := e.Info()
+		if err == nil && now.Sub(info.ModTime()) > uploadSessionTTL {
+			if os.Remove(filepath.Join(dir, name)) == nil {
+				removed++
+			}
+		}
+	}
+	return removed
 }
 
 func (d *daemon) deleteUploadH(w http.ResponseWriter, r *http.Request) error {

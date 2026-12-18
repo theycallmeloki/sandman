@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -76,9 +77,13 @@ func joinPath(prefix, rel string) string {
 
 // putOptions are the streaming upload controls exposed by `put`.
 type putOptions struct {
-	resumable bool
-	sha256    string
-	chunkSize int64
+	resumable   bool
+	sha256      string
+	chunkSize   int64
+	maxRate     int64
+	concurrency int
+	jsonOut     bool
+	out         io.Writer
 }
 
 func putCmd() *cobra.Command {
@@ -112,16 +117,32 @@ path (cp semantics); --append grows accumulated content instead.`,
 	cmd.Flags().BoolVar(&opts.resumable, "resumable", false, "upload via a resumable chunked session (local files only)")
 	cmd.Flags().StringVar(&opts.sha256, "sha256", "", "verify the uploaded content against this expected SHA-256 digest")
 	cmd.Flags().Int64Var(&opts.chunkSize, "chunk-size", 0, "resumable chunk size in bytes (default 4 MiB)")
+	cmd.Flags().Int64Var(&opts.maxRate, "max-rate", 0, "bandwidth limit in bytes per second (0 = unlimited)")
+	cmd.Flags().IntVar(&opts.concurrency, "concurrency", 1, "maximum concurrent file uploads (1..256)")
+	cmd.Flags().BoolVar(&opts.jsonOut, "json", false, "emit a stable JSON upload result document")
+	opts.out = cmd.OutOrStdout()
 	return cmd
 }
 
 // putRun is the shared upload: `file put <ref> <src>` (reference order)
 // and `put <src>... <ref>` (cp order) both land here.
 func putRun(srcs []string, dst string, append_, noProgress bool, verb string) {
-	putRunOpts(srcs, dst, append_, noProgress, verb, putOptions{})
+	putRunOpts(srcs, dst, append_, noProgress, verb, putOptions{concurrency: 1})
 }
 
 func putRunOpts(srcs []string, dst string, append_, noProgress bool, verb string, opts putOptions) {
+	if opts.maxRate < 0 {
+		die(fmt.Sprintf("%s: --max-rate must not be negative", verb), 2)
+	}
+	if opts.concurrency < 1 || opts.concurrency > 256 {
+		die(fmt.Sprintf("%s: --concurrency must be between 1 and 256", verb), 2)
+	}
+	if opts.out == nil {
+		opts.out = os.Stdout
+	}
+	if opts.jsonOut {
+		noProgress = true
+	}
 	if opts.resumable {
 		for _, src := range srcs {
 			if src == "-" {
@@ -236,28 +257,39 @@ func putRunOpts(srcs []string, dst string, append_, noProgress bool, verb string
 		cleanup()
 		dieErr(verb, err, "")
 	}
-	for _, u := range ups {
+	type uploadResult struct {
+		Path     string `json:"path"`
+		Size     int64  `json:"size"`
+		SHA256   string `json:"sha256,omitempty"`
+		UploadID string `json:"uploadId,omitempty"`
+	}
+	uploadOne := func(u upload, showProgress bool) (uploadResult, error) {
 		var r io.Reader
 		var seeker io.ReadSeeker
 		var size int64
 		var sizeKnown bool
-		var closeSrc func()
+		closeSrc := func() {}
 		if u.local == "-" {
-			r, closeSrc = os.Stdin, func() {}
+			r = os.Stdin
 		} else {
 			f, err := os.Open(u.local)
 			if err != nil {
-				fail(err)
+				return uploadResult{}, err
 			}
+			closeSrc = func() { f.Close() }
 			fi, err := f.Stat()
 			if err != nil {
-				f.Close()
-				fail(err)
+				closeSrc()
+				return uploadResult{}, err
 			}
 			size, sizeKnown = fi.Size(), true
-			r, seeker, closeSrc = f, f, func() { f.Close() }
+			r, seeker = f, f
 		}
+		defer closeSrc()
 		out, on := progressOn(size, noProgress)
+		if !showProgress {
+			out, on = nil, false
+		}
 		lastPrint := time.Time{}
 		progress := func(sent, total int64) {
 			if !on || total <= 0 {
@@ -269,10 +301,11 @@ func putRunOpts(srcs []string, dst string, append_, noProgress bool, verb string
 			}
 		}
 		streamOpts := &client.StreamUploadOptions{
-			Append:    append_,
-			SHA256:    opts.sha256,
-			Progress:  progress,
-			ChunkSize: opts.chunkSize,
+			Append:            append_,
+			SHA256:            opts.sha256,
+			Progress:          progress,
+			ChunkSize:         opts.chunkSize,
+			MaxBytesPerSecond: opts.maxRate,
 		}
 		if sizeKnown {
 			streamOpts.Size = &size
@@ -285,21 +318,91 @@ func putRunOpts(srcs []string, dst string, append_, noProgress bool, verb string
 			res, err = c.StreamUpload(cmID, u.target, r, streamOpts)
 		}
 		progressDone(out)
-		closeSrc()
 		if err != nil {
-			fail(err)
+			return uploadResult{}, err
 		}
 		n := size
 		if res != nil {
 			n = res.Size
 		}
-		fmt.Printf("wrote %s@%s:%s (%s, commit %s)\n", repo, branch, u.target, HumanSize(uint64(n)), cmID)
+		result := uploadResult{Path: u.target, Size: n}
+		if res != nil {
+			result.SHA256 = res.SHA256
+			result.UploadID = res.UploadID
+		}
+		return result, nil
+	}
+	results := make([]uploadResult, len(ups))
+	if opts.concurrency > 1 && len(ups) > 1 {
+		jobs := make(chan int)
+		var wg sync.WaitGroup
+		var errMu sync.Mutex
+		var firstErr error
+		workers := opts.concurrency
+		if workers > len(ups) {
+			workers = len(ups)
+		}
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for idx := range jobs {
+					result, err := uploadOne(ups[idx], false)
+					if err != nil {
+						errMu.Lock()
+						if firstErr == nil {
+							firstErr = err
+						}
+						errMu.Unlock()
+						continue
+					}
+					results[idx] = result
+				}
+			}()
+		}
+		for i := range ups {
+			jobs <- i
+		}
+		close(jobs)
+		wg.Wait()
+		if firstErr != nil {
+			fail(firstErr)
+		}
+	} else {
+		for i, u := range ups {
+			result, err := uploadOne(u, true)
+			if err != nil {
+				fail(err)
+			}
+			results[i] = result
+		}
 	}
 	if !explicit {
 		if _, err := c.FinishCommit(cmID, "", false); err != nil {
 			cleanup()
 			dieErr(verb, err, "")
 		}
+	}
+	if opts.jsonOut {
+		doc := struct {
+			SchemaVersion int            `json:"schemaVersion"`
+			Commit        string         `json:"commit"`
+			Finished      bool           `json:"finished"`
+			Uploads       []uploadResult `json:"uploads"`
+		}{
+			SchemaVersion: 1,
+			Commit:        cmID,
+			Finished:      !explicit,
+			Uploads:       results,
+		}
+		if err := writeVersionedJSON(opts.out, 1, doc); err != nil {
+			fail(err)
+		}
+		return
+	}
+	for i, u := range ups {
+		result := results[i]
+		fmt.Fprintf(opts.out, "wrote %s@%s:%s (%s, commit %s)\n", repo, branch, u.target, HumanSize(uint64(result.Size)), cmID)
 	}
 }
 

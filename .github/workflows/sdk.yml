@@ -1,0 +1,84 @@
+name: SDK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sdk/python/**"
+      - ".github/workflows/sdk.yml"
+    tags:
+      - "sdk-v*"
+  pull_request:
+    paths:
+      - "sdk/python/**"
+      - ".github/workflows/sdk.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run SDK unit tests
+        working-directory: sdk/python
+        run: |
+          python -m unittest discover -s tests -t . -p 'test_*.py' -v
+
+      - name: Build wheel and sdist
+        run: |
+          python -m pip install --upgrade build
+          python -m build sdk/python --outdir dist/sdk
+
+      - name: Install wheel and smoke test
+        run: |
+          python -m venv /tmp/sandman-sdk-venv
+          /tmp/sandman-sdk-venv/bin/python -m pip install --upgrade pip
+          /tmp/sandman-sdk-venv/bin/python -m pip install dist/sdk/*.whl
+          /tmp/sandman-sdk-venv/bin/python -c "import sandman; from sandman.extras import to_dataframe; print(sandman.__version__)"
+          /tmp/sandman-sdk-venv/bin/python - <<'PY'
+          import sys
+          import sandman
+          assert "pandas" not in sys.modules
+          assert "pyarrow" not in sys.modules
+          assert hasattr(sandman, "AsyncSandman")
+          print("installed wheel smoke test ok")
+          PY
+
+      - name: Upload SDK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sandman-sdk-dist
+          path: dist/sdk/*
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/sdk-v')
+    needs: test-and-package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download SDK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: sandman-sdk-dist
+          path: dist/sdk
+
+      - name: Publish SDK GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/sdk/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/sdk/* \
+              --title "sandman Python SDK $GITHUB_REF_NAME" \
+              --notes "Python SDK artifacts for sandman $GITHUB_REF_NAME."
+          fi

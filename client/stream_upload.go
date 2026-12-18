@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // StreamUploadOptions configures StreamUpload and PutFileResumable.
@@ -47,6 +48,10 @@ type StreamUploadOptions struct {
 	KeepPartial bool
 	// MaxRetries bounds retries of an interrupted resumable chunk (default 2).
 	MaxRetries int
+	// MaxBytesPerSecond throttles the upload body; zero means no limit and
+	// negative values are rejected. The limit applies to bytes read from the
+	// source across retries/resume.
+	MaxBytesPerSecond int64
 }
 
 // UploadResult is the committed content identity reported by an upload.
@@ -57,16 +62,23 @@ type UploadResult struct {
 }
 
 // UploadSession is the server view of a resumable upload identifier.
+type UploadChunkDigest struct {
+	Offset int64  `json:"offset"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
 type UploadSession struct {
-	ID        string `json:"id"`
-	Commit    string `json:"commit"`
-	Path      string `json:"path"`
-	Received  int64  `json:"received"`
-	Size      *int64 `json:"size,omitempty"`
-	SHA256    string `json:"sha256,omitempty"`
-	Append    bool   `json:"append,omitempty"`
-	Complete  bool   `json:"complete"`
-	ExpiresAt string `json:"expiresAt,omitempty"`
+	ID        string              `json:"id"`
+	Commit    string              `json:"commit"`
+	Path      string              `json:"path"`
+	Received  int64               `json:"received"`
+	Size      *int64              `json:"size,omitempty"`
+	SHA256    string              `json:"sha256,omitempty"`
+	Append    bool                `json:"append,omitempty"`
+	Complete  bool                `json:"complete"`
+	Chunks    []UploadChunkDigest `json:"chunks,omitempty"`
+	ExpiresAt string              `json:"expiresAt,omitempty"`
 }
 
 // UploadSessionOptions configures StartUpload.
@@ -95,6 +107,41 @@ func (r *uploadProgressReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// rateLimitedReader paces reads from r to at most rate bytes per second.
+// With rate <= 0 it is a pass-through.
+type rateLimitedReader struct {
+	r     io.Reader
+	rate  int64
+	start time.Time
+	read  int64
+}
+
+func (l *rateLimitedReader) Read(p []byte) (int, error) {
+	if l.rate <= 0 {
+		return l.r.Read(p)
+	}
+	if l.start.IsZero() {
+		l.start = time.Now()
+	}
+	for {
+		allowed := int64(time.Since(l.start).Seconds() * float64(l.rate))
+		if allowed > l.read {
+			if budget := allowed - l.read; budget < int64(len(p)) {
+				p = p[:budget]
+			}
+			break
+		}
+		wait := time.Duration(float64(l.read-allowed+1) / float64(l.rate) * float64(time.Second))
+		if wait <= 0 {
+			wait = time.Millisecond
+		}
+		time.Sleep(wait)
+	}
+	n, err := l.r.Read(p)
+	l.read += int64(n)
+	return n, err
+}
+
 func streamingHTTPClient(c *Client) *http.Client {
 	hc := *c.hc
 	// Large streamed bodies may legitimately outlive the default 60s JSON
@@ -120,10 +167,17 @@ func (c *Client) StreamUpload(commitID, p string, r io.Reader, opts *StreamUploa
 	if o.Size != nil {
 		total = *o.Size
 	}
+	if o.MaxBytesPerSecond < 0 {
+		return nil, fmt.Errorf("max bytes per second must not be negative")
+	}
 	if o.Progress != nil {
 		o.Progress(0, total)
 	}
-	pr := &uploadProgressReader{r: r, total: total, cb: o.Progress}
+	bodyReader := io.Reader(r)
+	if o.MaxBytesPerSecond > 0 {
+		bodyReader = &rateLimitedReader{r: bodyReader, rate: o.MaxBytesPerSecond}
+	}
+	pr := &uploadProgressReader{r: bodyReader, total: total, cb: o.Progress}
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPut, c.base+u, pr)
 	if err != nil {
 		return nil, err
@@ -198,6 +252,14 @@ func (c *Client) UploadStatus(id string) (*UploadSession, error) {
 // Content-Length; a negative size streams an unknown-length chunk (chunked).
 // The response is the updated session with the server's accepted offset.
 func (c *Client) UploadChunk(id string, offset int64, r io.Reader, size int64) (*UploadSession, error) {
+	return c.UploadChunkWithDigest(id, offset, r, size, "")
+}
+
+// UploadChunkWithDigest appends one chunk and optionally declares its
+// lowercase SHA-256 in X-Chunk-SHA256. The server verifies the digest while
+// appending, records the chunk digest in session metadata, and rolls the
+// session offset back on mismatch.
+func (c *Client) UploadChunkWithDigest(id string, offset int64, r io.Reader, size int64, sha256Hex string) (*UploadSession, error) {
 	u := "/api/v1/uploads/" + url.PathEscape(id)
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPatch, c.base+u, r)
 	if err != nil {
@@ -205,6 +267,9 @@ func (c *Client) UploadChunk(id string, offset int64, r io.Reader, size int64) (
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("Upload-Offset", strconv.FormatInt(offset, 10))
+	if s := strings.ToLower(strings.TrimSpace(sha256Hex)); s != "" {
+		req.Header.Set("X-Chunk-SHA256", s)
+	}
 	if size >= 0 {
 		req.ContentLength = size
 	}
@@ -274,6 +339,9 @@ func (c *Client) PutFileResumable(commitID, p string, r io.ReadSeeker, opts *Str
 	var o StreamUploadOptions
 	if opts != nil {
 		o = *opts
+	}
+	if o.MaxBytesPerSecond < 0 {
+		return nil, fmt.Errorf("max bytes per second must not be negative")
 	}
 	start, err := r.Seek(0, io.SeekCurrent)
 	if err != nil {
@@ -345,6 +413,13 @@ func (c *Client) PutFileResumable(commitID, p string, r io.ReadSeeker, opts *Str
 		if n > chunkSize {
 			n = chunkSize
 		}
+		chunkDigest, derr := hashFileRange(r, start+offset, n)
+		if derr != nil {
+			if !o.KeepPartial {
+				_ = c.AbortUpload(sess.ID)
+			}
+			return nil, derr
+		}
 		var lastErr error
 		for attempt := 0; attempt <= retries; attempt++ {
 			if _, err := r.Seek(start+offset, io.SeekStart); err != nil {
@@ -352,10 +427,13 @@ func (c *Client) PutFileResumable(commitID, p string, r io.ReadSeeker, opts *Str
 				break
 			}
 			reader := io.Reader(io.LimitReader(r, n))
+			if o.MaxBytesPerSecond > 0 {
+				reader = &rateLimitedReader{r: reader, rate: o.MaxBytesPerSecond}
+			}
 			if o.Progress != nil {
 				reader = &uploadProgressReader{r: reader, done: offset, total: size, cb: report}
 			}
-			next, err := c.UploadChunk(sess.ID, offset, reader, n)
+			next, err := c.UploadChunkWithDigest(sess.ID, offset, reader, n, chunkDigest)
 			if err == nil {
 				sess = next
 				lastErr = nil
@@ -405,4 +483,19 @@ func (c *Client) PutFileResumable(commitID, p string, r io.ReadSeeker, opts *Str
 	}
 	res.UploadID = sess.ID
 	return res, nil
+}
+
+// hashFileRange computes the SHA-256 of n bytes at absolute offset without
+// altering the caller's postcondition expectation; callers seek explicitly
+// before reading for upload.
+func hashFileRange(r io.ReadSeeker, absOffset, n int64) (string, error) {
+	if _, err := r.Seek(absOffset, io.SeekStart); err != nil {
+		return "", fmt.Errorf("seek upload source: %w", err)
+	}
+	h := sha256.New()
+	buf := make([]byte, 64*1024)
+	if _, err := io.CopyBuffer(h, io.LimitReader(r, n), buf); err != nil {
+		return "", fmt.Errorf("hash upload chunk: %w", err)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

@@ -4,8 +4,8 @@ Sandman's product commands expose stable, machine-readable JSON alongside
 their human output. This page is the shared contract for `explain`, `doctor`,
 `check`, `storage` and `retention`, `job reproduce` and `job replay`,
 `artifacts` and `fetch`, the declarative project commands (`validate`,
-`plan`, `apply`, `status`), `backfill`, dataset analysis (`diff`, `lineage`, `impact`), and
-file-level provenance (`trace`).
+`plan`, `apply`, `status`), `backfill`, promotion (`promote plan|apply|rollback|inspect|list`),
+dataset analysis (`diff`, `lineage`, `impact`), and file-level provenance (`trace`).
 
 ## Shared rules
 
@@ -103,8 +103,12 @@ the report is critical). Command output on stdout is still emitted before a
 | `plan <file>` | `--json` | `project.Plan` plus `schemaVersion: 1` (`ProjectPlanSchemaVersion`). An invalid local file emits only the `validation_failed` envelope on stderr before contacting the daemon. |
 | `apply <file>` | `--json` | `project.ApplyResult` plus `schemaVersion: 1` (`ProjectApplySchemaVersion`). Uses `--idempotency-key <key>` for retry/discovery after a lost response; additive optional fields `idempotencyKey` and `replayed` may be present. A definite 4xx rejection is `api_error` (or `not_found`/`unauthorized` by status) with exit `1`; an ambiguous connection loss/EOF is `daemon_unreachable`, and a duplicated rejected deployment outcome is `operation_failed`, both exit `1`, with the retry key named in the message. See [project-definition.md](project-definition.md) and the recovery procedure in [runbook-operations.md](runbook-operations.md). |
 | `status <project>` | `--json` | `project.StatusReport` plus `schemaVersion: 1` (`ProjectStatusSchemaVersion`). An invalid local file emits the `validation_failed` envelope on stderr. |
-| `backfill plan [repo]` | `--json` | `backfill.Plan` (`schemaVersion: 1`, `backfill.SchemaVersion`). See [backfill.md](backfill.md). |
-| `backfill execute\|status\|cancel` | `--json` | `client.BackfillRecord` (`schemaVersion: 1`, `client.BackfillSchemaVersion`). Additive `sideEffects` records the historical execution side-effect policy. A failed execute prints the record on stdout, emits `operation_failed` on stderr, and exits `1`. |
+| `backfill plan [repo]` | `--json` | `backfill.Plan` (`schemaVersion: 2`, `backfill.SchemaVersion`). See [backfill.md](backfill.md). The SDK uses the same document from `POST /api/v1/backfills/plan`. |
+| `backfill execute\|status\|cancel` | `--json` | `client.BackfillRecord` (`schemaVersion: 2`, `client.BackfillSchemaVersion`; legacy v1 records migrate on load). Additive `sideEffects` and `frozenPipelines` record the historical execution policy and frozen pipeline snapshots. A failed execute prints the record on stdout, emits `operation_failed` on stderr, and exits `1`. |
+| `promote plan <source> --to <destination>` | `--json` | `client.PromotionPlan` (`schemaVersion: 1`): action, `planHash`, revisions, destination/expected head, diff/size deltas, provenance, validation/quality evidence, downstream impact, delivery preview, rollback revision, blocking/warnings. See [promotion.md](promotion.md). |
+| `promote apply <source> --to <destination> --expected-head <commit>` | `--json` | `client.PromotionRecord` audit manifest (`schemaVersion: 1`): id, status, idempotency key, request/plan hashes, source/destination heads, rollback revision, diff/provenance/validation/downstream/delivery, result, and error. A rejection/conflict prints the record on stdout and emits the typed envelope on stderr with exit `1`. |
+| `promote rollback --to <destination> --expected-head <commit>` | `--json` | `client.PromotionRecord` (`schemaVersion: 1`) with `action: "rollback"`, `rollbackOf`, audit chain, and no downstream replay. |
+| `promote inspect <id>` / `promote list` | `--json` | `client.PromotionRecord` / `client.PromotionList` (`schemaVersion: 1`, bounded `promotions[]` and `truncated`). See [promotion.md](promotion.md). |
 | `diff <repo@v1> <repo@v2>` | `--json` | `client.DatasetDiff` plus `schemaVersion: 1` (`client.DatasetAnalysisSchemaVersion`): resolved revisions, `renameDetection: "none"` (renames are delete+add), summary counts/bytes, and a bounded page of changes (`total`, `limit`, `offset`, `hasMore`, optional `nextOffset`). See [dataset-analysis.md](dataset-analysis.md) and [dataset-analysis-contracts.md](dataset-analysis-contracts.md). |
 | `lineage <repo@rev>` | `--json` | `client.DatasetLineage` plus `schemaVersion: 1` (`client.DatasetAnalysisSchemaVersion`): root-first commit nodes with files/hashes, producing job/pipeline version/worker, input bindings, immutable manifest and datum results, plus explicit `gaps[]`, `complete`, and `truncated`. See [dataset-analysis.md](dataset-analysis.md) and [dataset-analysis-contracts.md](dataset-analysis-contracts.md). |
 | `impact <repo@rev>` | `--json` | `client.DatasetImpact` plus `schemaVersion: 1` (`client.DatasetAnalysisSchemaVersion`): affected pipelines with role/hop, branches, via, matched bindings, stopped/blocked state, bounded affected jobs, `affectedBranches`, `summary`, and `warnings`. See [dataset-analysis.md](dataset-analysis.md) and [dataset-analysis-contracts.md](dataset-analysis-contracts.md). |
@@ -114,6 +118,33 @@ Other existing JSON command families follow the same versioned convention:
 `job compare --json` emits `schemaVersion: 1` (`JobCompareSchemaVersion`) and
 is documented in [job-compare.md](job-compare.md); health and alert JSON is
 documented in [metrics.md](metrics.md) and [runbook-alerts.md](runbook-alerts.md).
+
+### Promotion contracts
+
+Promotion commands emit schema-version-1 documents (`client.PromotionSchemaVersion`)
+with camelCase fields documented in [promotion.md](promotion.md). Promotion errors
+keep the shared error envelope shape on stderr and additionally include stable
+promotion fields when present: `code` (`invalid_request`, `invalid_source_ref`,
+`invalid_destination_ref`, `invalid_validation_policy`, `invalid_idempotency_key`,
+`promotion_not_found`, `destination_repo_not_found`, `destination_branch_not_found`,
+`source_not_found`, `source_unfinished`, `destination_head_changed`,
+`source_revision_changed`, `plan_stale`, `idempotency_conflict`,
+`promotion_in_progress`, `promotion_aborted`, `rollback_unavailable`,
+`rollback_stale`, `source_evidence_unavailable`, `promotion_cross_repo_unsupported`,
+`source_empty`, `validation_failed`, `validation_unavailable`,
+`persistence_failed`, `internal_error`), `reason`, `promotionId`,
+`idempotencyKey`, `expectedDestinationHead`, `currentDestinationHead`,
+`replayed`, `blocking[]`, and `details[]` (provenance gaps). Status mapping:
+invalid request/refs/policy/key → 400 (`api_error`); missing resources or
+promotion id → 404 (`not_found`); stale head/pin/idempotency/rollback/in-progress
+→ 409; validation failure/unavailable/cross-repo/empty source → 422
+(`operation_failed` for failed validation gates); persistence/internal → 500
+(`api_error`). CLI exit codes are `0` success, `1` runtime/API/validation
+failure, and `2` usage/argument errors. `promote plan` and `promote plan
+--action rollback` are read-only previews and do not append mutation audit
+records; apply/rollback/idempotent retries are audited and return the persisted
+record (with additive `replayed: true` on an idempotent replay). Credentials in
+promotion errors/human output are redacted.
 
 ### Dataset analysis and trace contracts
 

@@ -6,6 +6,7 @@ build-backend = "hatchling.build"
 name = "sandman"
 dynamic = ["version"]
 description = "Typed Python SDK for the Sandman data orchestration control plane"
+readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []
 classifiers = [
