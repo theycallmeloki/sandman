@@ -46,6 +46,7 @@ const (
 	RootArtifacts    = "artifacts"
 	RootBackfills    = "backfills"
 	RootMetadata     = "metadata"
+	RootBackups      = "backups"
 	RootReplayDedup  = "replay-dedup"
 	RootIndexes      = "indexes"
 	RootSecrets      = "secrets"
@@ -673,6 +674,41 @@ func all() []Entry {
 			Upgrade:       "migration framework owns schema upgrades; versions are recorded before apply and newer unknown state is refused",
 		},
 		{
+			Name:      RootBackups,
+			Kind:      KindDirectory,
+			Owner:     "backup_schedule.go and internal/backup",
+			Authority: Authoritative,
+			Description: "Scheduled backup configuration (config.json), durable schedule/run state (state.json), " +
+				"and retained scheduled archives (sandman-backup-*.tar.gz). Scheduled archives are omitted from " +
+				"backup captures to prevent recursive archive growth.",
+			Backup: BackupPolicy{
+				Included:     true,
+				Capture:      CaptureDirectory,
+				ExcludePaths: []string{"*.tar.gz", ".tmp-*", "*.tmp"},
+			},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Schedule configuration and durable run status restore and restart idempotently; scheduled archives are intentionally excluded and must be restored from an operator-controlled off-host destination.",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "Scheduled backup archives are pruned by the scheduler's configured retentionCount, retentionAge, and maxTotalBytes; only scheduler-named archives inside backups/ are eligible, the newest artifact is always preserved, and config/state are never pruned.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"config.json parses and validates interval, retentionCount, retentionAge, maxTotalBytes, and verify",
+				"state.json parses or is safely reset while a corrupt config disables scheduling until repaired",
+				"scheduled archive names are restricted to backups/sandman-backup-*.tar.gz and the newest artifact is never pruned",
+			},
+			Diagnostics: []string{
+				"sandman backup-schedule status", "GET /api/v1/backup/schedule",
+				"POST /api/v1/backup/schedule/run", "sandman doctor",
+			},
+			SchemaVersion: 1,
+			Upgrade:       "v1 schedule config/run-state JSON; additive fields preserve older records; scheduled archives are standard sandman-backup v1 tar.gz archives",
+		},
+		{
 			Name:        RootReplayDedup,
 			Kind:        KindDirectory,
 			Owner:       "historical_policy.go",
@@ -1062,7 +1098,7 @@ func RequiredDaemonRoots() []string {
 		RootRepos, RootTags, RootJobs, RootPipelines, RootDedup, RootLogs,
 		RootSpout, RootTriggers, RootTransactions, RootDeliveries, RootPromotions, RootJournal,
 		RootAudit, RootRecovery, RootHealth, RootArtifacts, RootBackfills,
-		RootMetadata, RootReplayDedup, RootIndexes, RootSecrets, RootRegistry, RootPeers,
+		RootMetadata, RootBackups, RootReplayDedup, RootIndexes, RootSecrets, RootRegistry, RootPeers,
 	}
 }
 

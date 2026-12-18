@@ -88,6 +88,40 @@ Procedures:
   replay protection. Leave them in place; inspect health/recovery logs rather
   than deleting state. See [recovery-indexes.md](recovery-indexes.md).
 
+## Worker draining and maintenance
+
+Drain an execution host before maintenance or an upgrade so the scheduler
+stops placing new work on it while already-placed jobs finish and release
+their leases normally. See [worker-draining.md](worker-draining.md) for the
+complete API/CLI and scheduler precedence contract.
+
+```sh
+sandman host status [--json]
+sandman host drain worker-a [--timeout 5m] [--cancel-policy wait|cancel] [--cancel] [--reason maintenance] [--json]
+sandman host undrain worker-a [--json]
+```
+
+- `host status` shows every registered host plus any dangling drain mark:
+  active/draining/drained state, in-flight jobs, active leases with reserved
+  GPUs/CPU/memory/disk, and queued/unplaced work matched to drained hosts
+  (`waitingOn`). It never includes worker addresses, host paths, or secrets.
+- `host drain` stops new placement immediately: drained hosts are excluded
+  before cache/score/affinity and before explicit pins; a pin to a drained host
+  stays unplaceable (`admin_drained`), never re-routed. Existing in-flight
+  leases are untouched; queued work waits and re-places automatically after
+  `host undrain`.
+- Default drain waits indefinitely for in-flight jobs. `--timeout` with the
+  default cancel policy cancels any still-in-flight jobs at the deadline;
+  `--cancel-policy wait --timeout` is advisory and reports `timedOut` without
+  cancelling; `--cancel` (or `--cancel-policy cancel` without a timeout)
+  cancels in-flight jobs immediately. Cancelled jobs settle and release their
+  leases through the normal path.
+- Drain marks persist under `health/worker-drains.json` and are keyed by worker
+  name, so a drained host stays excluded across daemon and worker restarts and
+  re-registrations until `host undrain` succeeds. A persistence failure leaves
+  the previous state in memory and returns `worker_drain_persistence_failed`
+  (500), never a partially applied drain.
+
 ## Backup verification and restore
 
 ```sh

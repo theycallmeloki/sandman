@@ -49,6 +49,18 @@ type backupManifest = backup.Manifest
 func (d *daemon) backupH(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Content-Disposition", `attachment; filename="sandman-backup.tar.gz"`)
+	if err := d.writeBackupArchive(w); err != nil {
+		return err
+	}
+	d.recordBackupSuccess(time.Now().UTC().Format(time.RFC3339Nano))
+	return nil
+}
+
+// writeBackupArchive streams the complete control-plane backup (all registry
+// declared backup roots, exclusions, and the versioned manifest) to w. It
+// records the health backup timestamp only via the caller, so scheduled
+// backups can verify the landed archive before counting it as successful.
+func (d *daemon) writeBackupArchive(w io.Writer) error {
 	gz := gzip.NewWriter(w)
 	tw := tar.NewWriter(gz)
 	entries := make([]backupEntry, 0, 256)
@@ -112,7 +124,6 @@ func (d *daemon) backupH(w http.ResponseWriter, r *http.Request) error {
 	if err := gz.Close(); err != nil {
 		return fmt.Errorf("backup gzip close: %w", err)
 	}
-	d.recordBackupSuccess(time.Now().UTC().Format(time.RFC3339Nano))
 	return nil
 }
 

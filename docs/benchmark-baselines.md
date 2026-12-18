@@ -667,3 +667,176 @@ not re-run in this pass because the repository filesystem remained near full;
 the same parallel rebuild path applies but a clean-runner re-measure is needed
 before tightening its budget. Remaining bottlenecks and follow-ups are listed
 in `benchmarks.md` ("Optimization pass (sandman-9j9.2.34)").
+
+## Optimization pass (sandman-9j9.4.19)
+
+This section appends before/after measurements for the follow-up
+storage/CAS/transfer optimization pass; all tables above remain the recorded
+M6 baseline and are unchanged.
+
+### Provenance and method for this optimization pair
+
+- **Date:** 2026-12-18.
+- **Host/toolchain:** same `miladyos-r42` host (Linux `7.3.0-1004-oem`,
+  x86_64, AMD Ryzen Threadripper PRO 5955WX 16-Cores / 32 logical CPUs,
+  436 GiB RAM) and Go `go1.26.5` (`GOTOOLCHAIN=go1.26.5`,
+  `$HOME/.local/bin` first on `PATH`).
+- **Filesystem:** `/tmp` tmpfs (219 GiB). The repository ext4 filesystem was
+  still near full, so this pass used scaled tmpfs fixtures and did not re-run
+  the near-full ext4 full-mode tables. Compare rows only within each pair.
+- **Before/after source:** "before" is a clean `HEAD 8be0a45` checkout
+  extracted with `git archive HEAD` into a temporary tree, with
+  `internal/store/write_bench_test.go` copied in so both sides ran the same
+  bench entry point. "After" is the shared working tree containing this pass
+  (other uncommitted M8 sibling edits in unrelated files were present; the
+  measured code paths were changed only by this pass). Both used the same
+  toolchain, one isolated benchmark process per command, `-benchtime=1x
+  -count=1 -benchmem` (the store write benchmark used `-count=3`; values are
+  medians).
+- **Profiles captured from the clean before tree:** `-cpuprofile`/
+  `-memprofile` for `BenchmarkOpenCommitWrites` (`internal/store`),
+  `BenchmarkPublicationRecovery` at 100k + 10 pending, and
+  `BenchmarkWorkerInputTransfer` at 64 MiB in 4 × 16 MiB shipments.
+- **Caveats:** one-shot `-benchtime=1x` samples are not a statistical
+  distribution; run-to-run noise is visible in the fixed 32-repo/one-repo
+  ordering and in CPU/system counters. Values include the benchmark
+  receiver/decoder for worker transfer and the generated fixture only in
+  `setup_ms` (excluded from `op_ms`). M8 sibling work was still landing in the
+  shared tree during capture.
+
+### Before/after: open-commit writes and commit-id lookup
+
+Fixture: 32 (or 1) repositories, one open commit in the last repository, 256
+sequential `OverwriteFile` calls per operation (128-byte payload). `B/op` and
+`allocs/op` are per 256-write wave. Command:
+
+```sh
+go test ./internal/store -run '^$' -bench '^BenchmarkOpenCommitWrites$' \
+  -benchtime=1x -count=3 -benchmem
+```
+
+| Fixture | side | op_ms (median) | B/op | allocs/op |
+|---|---|---:|---:|---:|
+| `repos=1/files=256` | before | 88.94 | 17,695,384 | 81,482 |
+|  | after | 33.54 | 5,630,688 | 8,773 |
+| `repos=32/files=256` | before | 113.81 | 21,860,736 | 138,344 |
+|  | after | 31.57 | 5,635,544 | 8,774 |
+
+The before CPU profile was ~50% `Syscall6`, ~18% JSON decode, ~9% JSON
+encode; the allocation profile attributed ~7.3 MB to `os.readFileContents`,
+~8.7 MB to `decodeState.literalStore`, ~7.2 MB to `reflect.growslice`, and
+~6.8 MB to `json.Marshal` in the process profile. The optimization caches
+decoded open commit records (validated by file size, mtime, and `os.SameFile`)
+and commit-id → repo mappings; each mutation still writes the authoritative
+record atomically through tmp+rename, and external file edits invalidate the
+cache.
+
+End-to-end `BenchmarkConcurrentPublication` smoke (32 publishers, 64-file
+large producer):
+
+| side | op_ms | large_write_ms | small_latency p50 / p95 ms | heap MB | op_alloc MB | B/op | allocs/op | read_syscall B |
+|---|---:|---:|---|---:|---:|---:|---:|---:|
+| before | 53.33 | 49.22 | 28.41 / 41.94 | 4.145 | 12.51 | 13,114,872 | 113,410 | 959,463 |
+| after | 46.26 | 41.52 | 25.78 / 36.98 | 1.632 | 9.162 | 9,607,776 | 71,385 | 590,012 |
+
+Both sides verified 32/32 commits, deliveries, and jobs,
+`small_blocked_behind_large=0`, and `small_done_before_large_end=31`.
+
+**Remaining:** per-write commit record growth is still O(N²) bytes for a commit
+with N single-op writes because the transparent JSON commit record remains the
+authoritative format. Further reduction needs a batch/journal format change or
+callers publishing by reference through existing batch APIs; no format change
+was made in this pass.
+
+### Before/after: publication delivery recovery with missing index
+
+Fixture: N delivered delivery records + 10 pending records written directly so
+`.index/unresolved.json` is absent and rebuilt from authoritative records. Both
+sides resolved all 10 pending deliveries to `delivered`. Command:
+
+```sh
+SANDMAN_BENCH_MODE=smoke SANDMAN_BENCH_DELIVERIES=N \
+SANDMAN_BENCH_PENDING_DELIVERIES=10 \
+  go test . -run '^$' -bench '^BenchmarkPublicationRecovery$' \
+  -benchtime=1x -count=1 -benchmem
+```
+
+| Completed + pending | side | op/wall ms | setup ms | heap MB | op_alloc MB | peak RSS MB | B/op | allocs/op | CPU ms (user / sys; %) | read_syscall B |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---|---:|
+| 100,000 + 10 | before | 220.5 | 896.6 | 18.47 | 176.8 | 58.53 | 185,394,088 | 2,004,434 | 2,227 (1,363 / 864.1; 1,010%) | 25,533,922 |
+|  | after | 148.3 | 816.1 | 6.212 | 104.4 | 39.40 | 109,435,376 | 1,805,062 | 1,807 (1,064 / 743.0; 1,218%) | 25,533,920 |
+| 500,000 + 10 | before | 1,225.0 | 4,688 | 143.2 | 874.7 | 212.7 | 917,198,200 | 10,004,467 | 11,676 (7,375 / 4,301; 952.9%) | 127,533,923 |
+|  | after | 673.0 | 4,489 | 6.072 | 519.8 | 42.07 | 545,080,240 | 9,007,656 | 9,563 (5,431 / 4,132; 1,421%) | 127,533,923 |
+
+The before 100k CPU profile was dominated by `Syscall6` (69.3% flat), with
+`os.readFileContents`, `os.readdir`, and `os.newFile` prominent in the
+allocation profile. The change streams directory entries in bounded batches
+through the existing bounded worker pool and reuses a per-worker record read
+buffer; record filtering and index write format are unchanged. Read syscall
+volume is unchanged, confirming all authoritative records are still read once.
+
+**Remaining:** a missing/corrupt index still requires reading every
+authoritative record (inherent without trusting derived state); streaming now
+bounds directory-listing memory, and per-record JSON decode/string allocation
+remains the leading CPU allocator. Full 1M ext4 re-measurement was not run
+because the repository filesystem remained near full.
+
+### Before/after: legacy inline worker input transfer
+
+Fixture: production `execOnHost` over loopback HTTP with inline `shipFile.Data`
+JSON; 64 MiB total in 4 × 16 MiB shipments, 4 files per shipment. Values are
+one-shot per command:
+
+```sh
+SANDMAN_BENCH_MODE=smoke \
+SANDMAN_BENCH_WORKER_TRANSFER_BYTES=$((64<<20)) \
+SANDMAN_BENCH_WORKER_TRANSFER_CHUNK_BYTES=$((16<<20)) \
+SANDMAN_BENCH_WORKER_TRANSFER_FILES=4 \
+  go test . -run '^$' -bench '^BenchmarkWorkerInputTransfer$' \
+  -benchtime=1x -count=1 -benchmem
+```
+
+| side | op/wall ms | throughput MiB/s | shipment p50 / p95 / max ms | heap MB | op_alloc MB | peak RSS MB | B/op | allocs/op | CPU ms (user / sys; %) | read / write syscall B |
+|---|---:|---:|---|---:|---:|---:|---:|---:|---|---|
+| before | 694.3 | 92.17 | 168.1 / 175.6 / 192.3 | 125.0 | 619.5 | 234.4 | 649,570,592 | 1,508 | 775.8 (642.5 / 133.3; 111.7%) | 89,483,677 / 89,482,312 |
+| after | 628.3 | 101.9 | 146.8 / 155.3 / 179.6 | 81.30 | 320.8 | 155.8 | 336,410,152 | 4,604 | 790.1 (662.8 / 125.8; 127.3%) | 89,505,496 / 89,504,132 |
+
+The before a 644 MB process allocation profile attributed 256 MB to
+`Decoder.refill`, 149 MB to `bytes.growSlice`, 85 MB to `json.Marshal` (plus
+encode state), and 64 MB to base64 `slices.Grow`. Large inline requests now
+stream JSON/base64 into an `io.Pipe` body (`writeExecRequestJSON`) with bounded
+buffers; small requests keep one-shot `json.Marshal`, and a byte-equivalence
+test pins the streamed JSON to `encoding/json` output for representative
+request shapes. Wire bytes are unchanged (~89.5 MB of base64 JSON per 64 MiB
+payload) and all file counts/bytes/digests verified. The after op allocation
+count rose (4,604 vs 1,508 allocs/op) because the streaming path allocates
+small metadata/field chunks and pipe/buffer objects instead of a few huge
+buffers, while total allocated bytes fell 48%, heap 35%, and peak RSS 33%.
+
+**Remaining:** receiver-side `encoding/json` base64 decoding still dominates
+wall time and decoded-payload memory; eliminating it requires a receiver
+streaming decoder or the existing `streamInputs` parts path for capable
+workers. Staged-upload/cache 64 KiB buffers remain per-call and pooling is a
+smaller follow-up.
+
+### Verification recorded for this pass
+
+- `go test ./internal/store ./internal/publication -count=1`
+- `go test -race ./internal/store ./internal/publication -count=1`
+- `go test . -count=1` (full root package suite passed)
+- `go test . -run 'Test(WriteExecRequestJSONMatchesMarshal|NewExecRequestBody|ExecOnHostLarge|WorkerCache|Compatibility|PersistenceAuthoritativeWriteGuard)' -count=1`
+- `go test -race . -run 'Test(WriteExecRequestJSONMatchesMarshal|NewExecRequestBody|ExecOnHostLarge|Compatibility|PersistenceAuthoritativeWriteGuard)' -count=1`
+- Focused root tests include `TestWriteExecRequestJSONMatchesMarshal`,
+  `TestNewExecRequestBodyStreamsAndVerifiesLargePayload`,
+  `TestNewExecRequestBodyFinishUnblocksAbortedStream`,
+  `TestExecOnHostLargeInlinePayloadDelivers`,
+  `TestExecOnHostLargeInvalidRequestReportsEncoderError`, worker/token and
+  compatibility tests, and `TestPersistenceAuthoritativeWriteGuard`.
+- `go vet ./...` clean. `golangci-lint run --timeout=5m .` and
+  `golangci-lint run --timeout=5m ./internal/store ./internal/publication`:
+  0 issues (whole-repo lint reported only concurrent M8 sibling issues in
+  `internal/cli/host_drain.go` / `internal/cli/backup_schedule.go`).
+- New regressions: `internal/store/commit_cache_test.go`,
+  `internal/publication/index_stream_test.go`,
+  `worker_exec_json_test.go`; benchmark entry point
+  `BenchmarkOpenCommitWrites` in `internal/store/write_bench_test.go`.

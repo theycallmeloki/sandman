@@ -179,6 +179,7 @@ func (d *daemon) replayPipelineVersion(orig *jobRec) (pipelineRec, error) {
 // can be satisfied now. Unavailable workers are a clear preflight error
 // instead of an indefinitely queued job.
 func (d *daemon) replayWorkerAvailability(orig *jobRec, pl pipelineRec) error {
+	d.ensureWorkerDrainsLoaded()
 	if orig.WorkerKind == "worker" && orig.Worker != "" {
 		if d.hosts == nil || !d.hosts.liveHostNamed(orig.Worker) {
 			return fmt.Errorf("recorded worker %q is unavailable; replay requires the original execution participant", orig.Worker)
@@ -217,7 +218,7 @@ func (r *hostRegistry) liveHostNamed(name string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	h, ok := r.hosts[name]
-	return ok && r.liveLocked(h)
+	return ok && r.liveLocked(h) && !r.administrativelyExcludedLocked(name, h)
 }
 
 // hasAvailableHost reports whether any live host satisfies the placement
@@ -226,7 +227,7 @@ func (r *hostRegistry) hasAvailableHost(label string, wantGPU int) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for n, h := range r.hosts {
-		if !r.liveLocked(h) {
+		if !r.liveLocked(h) || r.administrativelyExcludedLocked(n, h) {
 			continue
 		}
 		if label != "" {

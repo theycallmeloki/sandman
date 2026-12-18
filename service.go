@@ -180,6 +180,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 	var remoteHost string
 	var remoteLabels []string
 	if pl.Pipeline.Placement != "" {
+		d.ensureWorkerDrainsLoaded()
 		for {
 			if h, _, ok := d.hosts.pickAndReserve(pl.Pipeline.Placement, 0); ok {
 				remote = h.Addr

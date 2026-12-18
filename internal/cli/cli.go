@@ -397,6 +397,7 @@ func dataPlaneCommands() []*cobra.Command {
 		newLogsCmd(),
 		newTransactionCmd(),
 		newBackupCmd(),
+		newBackupScheduleCmd(),
 		newResetCmd(),
 		newBackfillCmd(),
 		newDatasetDiffCmd(),
@@ -404,6 +405,7 @@ func dataPlaneCommands() []*cobra.Command {
 		newDatasetImpactCmd(),
 		newTraceCmd(),
 		newPromoteCmd(),
+		newHostCmd(),
 	}
 }
 

@@ -291,6 +291,7 @@ func cmdDaemon(args []string) {
 	// deliveries reconcile, and pending commit deliveries fire once.
 	d.runStartupRecovery()
 	d.startJobRetention() // terminal job scratch is not authoritative; bound it
+	d.startBackupScheduler()
 
 	if !*noMDNS {
 		server, err := advertiseMDNS(*name, *port, "daemon", "")

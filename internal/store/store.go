@@ -67,6 +67,96 @@ type Store struct {
 	// cannot ride the store mutex.
 	ckMu    sync.Mutex
 	ckIndex map[string]map[string]struct{}
+
+	// cacheMu guards the two derived in-memory shortcuts: resolved
+	// commit-id → repo locations and the last decoded open-commit records.
+	// Both are bounded and validated against the authoritative file before
+	// use; a miss or mismatch falls back to the directory scan/read path.
+	cacheMu     sync.Mutex
+	commitRepos map[string]string
+	openCommits map[string]openCommitCache
+}
+
+// Bounds for the derived commit lookup caches. They are pure shortcuts:
+// dropping entries only costs a rescan/re-read and never changes state.
+const (
+	commitRepoCacheMax = 4096
+	openCommitCacheMax = 1024
+)
+
+// openCommitCache holds a decoded open commit record together with the
+// file identity it was loaded from (or last saved to). A write path reuses
+// the record only while the on-disk file still matches that identity, so an
+// external edit or replacement is observed exactly as before.
+type openCommitCache struct {
+	rec  *CommitRec
+	info os.FileInfo
+}
+
+func commitFileSig(info os.FileInfo) (size int64, mod int64) {
+	if info == nil {
+		return -1, 0
+	}
+	return info.Size(), info.ModTime().UnixNano()
+}
+
+func sameCommitFile(old, current os.FileInfo) bool {
+	if old == nil || current == nil {
+		return false
+	}
+	oldSize, oldMod := commitFileSig(old)
+	curSize, curMod := commitFileSig(current)
+	return oldSize == curSize && oldMod == curMod && os.SameFile(old, current)
+}
+
+func (s *Store) rememberCommitRepo(id, repo string) {
+	if id == "" || repo == "" {
+		return
+	}
+	s.cacheMu.Lock()
+	if s.commitRepos == nil || len(s.commitRepos) >= commitRepoCacheMax {
+		s.commitRepos = map[string]string{}
+	}
+	s.commitRepos[id] = repo
+	s.cacheMu.Unlock()
+}
+
+func (s *Store) forgetCommitRepo(id string) {
+	s.cacheMu.Lock()
+	delete(s.commitRepos, id)
+	s.cacheMu.Unlock()
+}
+
+func (s *Store) cachedCommitRepo(id string) (string, bool) {
+	s.cacheMu.Lock()
+	repo, ok := s.commitRepos[id]
+	s.cacheMu.Unlock()
+	return repo, ok
+}
+
+func (s *Store) rememberOpenCommit(rec *CommitRec, info os.FileInfo) {
+	if rec == nil || rec.ID == "" || rec.Finished {
+		return
+	}
+	s.cacheMu.Lock()
+	if s.openCommits == nil || len(s.openCommits) >= openCommitCacheMax {
+		s.openCommits = map[string]openCommitCache{}
+	}
+	s.openCommits[rec.ID] = openCommitCache{rec: rec, info: info}
+	s.cacheMu.Unlock()
+}
+
+func (s *Store) forgetOpenCommit(id string) {
+	s.cacheMu.Lock()
+	delete(s.openCommits, id)
+	s.cacheMu.Unlock()
+}
+
+func (s *Store) cachedOpenCommit(id string) (openCommitCache, bool) {
+	s.cacheMu.Lock()
+	entry, ok := s.openCommits[id]
+	s.cacheMu.Unlock()
+	return entry, ok
 }
 
 // defaultCheckpointInterval is the ancestry distance between materialized
@@ -486,7 +576,11 @@ func (s *Store) LoadCommit(repo, id string) (*CommitRec, error) {
 	return &rec, nil
 }
 
-func (s *Store) SaveCommit(rec *CommitRec) error {
+// writeCommitRecord is the durable write shared by SaveCommit and the
+// open-commit mutation paths: it preserves the checkpoint invalidation and
+// tmp+rename atomicity of SaveCommit, and records the commit's repo so a
+// later LoadCommitByID need not rescan every repository.
+func (s *Store) writeCommitRecord(rec *CommitRec) error {
 	// Rewriting an already-finished record changes an ancestry node the
 	// graph treats as immutable (garbage collection relinks surviving
 	// children of deleted commits this way). Every checkpoint in the repo
@@ -516,7 +610,66 @@ func (s *Store) SaveCommit(rec *CommitRec) error {
 	if err := os.WriteFile(tmp, b, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.CommitPath(rec.Repo, rec.ID))
+	if err := os.Rename(tmp, s.CommitPath(rec.Repo, rec.ID)); err != nil {
+		return err
+	}
+	s.rememberCommitRepo(rec.ID, rec.Repo)
+	return nil
+}
+
+// SaveCommit persists a commit record and invalidates any cached open-commit
+// copy: callers outside the store's mutation paths may hold a record loaded
+// elsewhere, so the next write must re-read the authoritative file.
+func (s *Store) SaveCommit(rec *CommitRec) error {
+	if err := s.writeCommitRecord(rec); err != nil {
+		return err
+	}
+	s.forgetOpenCommit(rec.ID)
+	return nil
+}
+
+// saveCommitCached persists a record produced by an in-store open-commit
+// mutation whose caller started from a shallow copy of the cached record.
+// The new immutable snapshot is cached only after the durable write succeeds.
+func (s *Store) saveCommitCached(rec *CommitRec) error {
+	if err := s.writeCommitRecord(rec); err != nil {
+		return err
+	}
+	if rec.Finished {
+		s.forgetOpenCommit(rec.ID)
+		return nil
+	}
+	info, err := os.Stat(s.CommitPath(rec.Repo, rec.ID))
+	if err != nil {
+		s.forgetOpenCommit(rec.ID)
+		return nil
+	}
+	s.rememberOpenCommit(rec, info)
+	return nil
+}
+
+// LoadCommitForWrite returns the cached decoded record for an open commit
+// while its file identity still matches, otherwise it loads and caches a
+// fresh decode. Callers must hold the store write lock and must copy the
+// returned record (shallow struct copy) before mutating it; the cached
+// record itself is never mutated.
+func (s *Store) loadCommitForWrite(commitID string) (*CommitRec, error) {
+	if entry, ok := s.cachedOpenCommit(commitID); ok {
+		if info, err := os.Stat(s.CommitPath(entry.rec.Repo, commitID)); err == nil && sameCommitFile(entry.info, info) {
+			return entry.rec, nil
+		}
+		s.forgetOpenCommit(commitID)
+	}
+	rec, err := s.LoadCommitByID(commitID)
+	if err != nil {
+		return nil, err
+	}
+	if !rec.Finished {
+		if info, statErr := os.Stat(s.CommitPath(rec.Repo, rec.ID)); statErr == nil {
+			s.rememberOpenCommit(rec, info)
+		}
+	}
+	return rec, nil
 }
 
 // writeBlob stores content under its sha256 and returns the hex digest.
@@ -928,7 +1081,7 @@ func (s *Store) StartCommit(repo, branch, description string) (client.Commit, er
 		Started:     true,
 		CreatedAt:   Now(),
 	}
-	if err := s.SaveCommit(rec); err != nil {
+	if err := s.saveCommitCached(rec); err != nil {
 		return client.Commit{}, err
 	}
 	return rec.Commit(), nil
@@ -947,7 +1100,7 @@ func (s *Store) PutFile(commitID, p string, data []byte) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec, err := s.LoadCommitByID(commitID)
+	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return notFound("commit %q not found", commitID)
 	}
@@ -961,8 +1114,9 @@ func (s *Store) PutFile(commitID, p string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	rec.Ops = append(rec.Ops, fileOp{Path: p, SHA: sha, Size: uint64(len(data))})
-	return s.SaveCommit(rec)
+	next := *rec
+	next.Ops = append(next.Ops, fileOp{Path: p, SHA: sha, Size: uint64(len(data))})
+	return s.saveCommitCached(&next)
 }
 
 // overwriteFile writes one file into an open commit replacing any
@@ -976,7 +1130,7 @@ func (s *Store) OverwriteFile(commitID, p string, data []byte) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec, err := s.LoadCommitByID(commitID)
+	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return notFound("commit %q not found", commitID)
 	}
@@ -990,8 +1144,9 @@ func (s *Store) OverwriteFile(commitID, p string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	rec.Ops = append(rec.Ops, fileOp{Path: p, SHA: sha, Size: uint64(len(data)), Overwrite: true})
-	return s.SaveCommit(rec)
+	next := *rec
+	next.Ops = append(next.Ops, fileOp{Path: p, SHA: sha, Size: uint64(len(data)), Overwrite: true})
+	return s.saveCommitCached(&next)
 }
 
 // deleteFile tombstones a path in an open commit: the path is
@@ -1005,15 +1160,16 @@ func (s *Store) DeleteFile(commitID, p string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec, err := s.LoadCommitByID(commitID)
+	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return notFound("commit %q not found", commitID)
 	}
 	if !rec.Started || rec.Finished {
 		return fmt.Errorf("commit %q is not open for writes", commitID)
 	}
-	rec.Ops = append(rec.Ops, fileOp{Path: p, Delete: true})
-	return s.SaveCommit(rec)
+	next := *rec
+	next.Ops = append(next.Ops, fileOp{Path: p, Delete: true})
+	return s.saveCommitCached(&next)
 }
 
 // tombstoneRemoved records in a commit the paths that vanished from its
@@ -1027,7 +1183,7 @@ func (s *Store) DeleteFile(commitID, p string) error {
 func (s *Store) TombstoneRemoved(commitID, outDir string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec, err := s.LoadCommitByID(commitID)
+	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return err
 	}
@@ -1049,10 +1205,11 @@ func (s *Store) TombstoneRemoved(commitID, outDir string) error {
 		}
 	}
 	sort.Strings(removed)
+	next := *rec
 	for _, p := range removed {
-		rec.Ops = append(rec.Ops, fileOp{Path: p, Delete: true})
+		next.Ops = append(next.Ops, fileOp{Path: p, Delete: true})
 	}
-	return s.SaveCommit(rec)
+	return s.saveCommitCached(&next)
 }
 
 // walkFiles visits every file under dir with its content, following
@@ -1136,7 +1293,7 @@ func walkFilesDepth(p, rel string, depth int, linkTarget func(string) string, vi
 func (s *Store) AddFilesFromDir(commitID, dir string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec, err := s.LoadCommitByID(commitID)
+	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return notFound("commit %q not found", commitID)
 	}
@@ -1163,8 +1320,9 @@ func (s *Store) AddFilesFromDir(commitID, dir string) error {
 	if err := s.checkCommitEntriesCase(rec, entries); err != nil {
 		return err
 	}
-	rec.Ops = append(rec.Ops, entries...)
-	return s.SaveCommit(rec)
+	next := *rec
+	next.Ops = append(next.Ops, entries...)
+	return s.saveCommitCached(&next)
 }
 
 // copyFile copies a file or directory subtree from srcCommit into an open
@@ -1179,7 +1337,7 @@ func (s *Store) CopyFile(dstCommitID, dstPath, srcCommitID, srcPath string, over
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	dstRec, err := s.LoadCommitByID(dstCommitID)
+	dstRec, err := s.loadCommitForWrite(dstCommitID)
 	if err != nil {
 		return notFound("commit %q not found", dstCommitID)
 	}
@@ -1221,6 +1379,7 @@ func (s *Store) CopyFile(dstCommitID, dstPath, srcCommitID, srcPath string, over
 			return fmt.Errorf("path %q already exists in commit %q", m.dst, dstCommitID)
 		}
 	}
+	next := *dstRec
 	for _, m := range moves {
 		e := srcView[m.src]
 		data, err := e.Bytes(s)
@@ -1235,9 +1394,9 @@ func (s *Store) CopyFile(dstCommitID, dstPath, srcCommitID, srcPath string, over
 		if overwrite {
 			op.Overwrite = true
 		}
-		dstRec.Ops = append(dstRec.Ops, op)
+		next.Ops = append(next.Ops, op)
 	}
-	return s.SaveCommit(dstRec)
+	return s.saveCommitCached(&next)
 }
 
 // PublishView replaces an open commit's resolved view with src: every
@@ -1262,7 +1421,7 @@ func (s *Store) CopyFile(dstCommitID, dstPath, srcCommitID, srcPath string, over
 func (s *Store) PublishView(commitID string, src map[string]ViewEntry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec, err := s.LoadCommitByID(commitID)
+	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return notFound("commit %q not found", commitID)
 	}
@@ -1326,8 +1485,9 @@ func (s *Store) PublishView(commitID string, src map[string]ViewEntry) error {
 			return err
 		}
 	}
-	rec.Ops = append(rec.Ops, entries...)
-	return s.SaveCommit(rec)
+	next := *rec
+	next.Ops = append(next.Ops, entries...)
+	return s.saveCommitCached(&next)
 }
 
 // sameViewContent reports whether two ordered part sequences accumulate the
@@ -1373,7 +1533,7 @@ func (s *Store) Reparent(commitID, parentID string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec, err := s.LoadCommitByID(commitID)
+	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return err
 	}
@@ -1383,8 +1543,9 @@ func (s *Store) Reparent(commitID, parentID string) error {
 	if rec.ParentID == parentID {
 		return nil
 	}
-	rec.ParentID = parentID
-	return s.SaveCommit(rec)
+	next := *rec
+	next.ParentID = parentID
+	return s.saveCommitCached(&next)
 }
 
 // finishCommit closes a commit as a real revision or as an explicit empty
@@ -1413,7 +1574,7 @@ func (s *Store) FinishCommit(commitID, description string, empty bool) (client.C
 func (s *Store) FinishCommitWithProvenance(commitID, description string, empty bool, provenance []string) (client.Commit, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec, err := s.LoadCommitByID(commitID)
+	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return client.Commit{}, notFound("commit %q not found", commitID)
 	}
@@ -1423,7 +1584,8 @@ func (s *Store) FinishCommitWithProvenance(commitID, description string, empty b
 	if rec.Finished {
 		return client.Commit{}, fmt.Errorf("commit %q already finished", commitID)
 	}
-	return s.finishCommitLocked(rec, description, empty, provenance)
+	next := *rec
+	return s.finishCommitLocked(&next, description, empty, provenance)
 }
 
 // finishCommitLocked closes an open commit and advances its branch head.
@@ -1487,7 +1649,7 @@ func (s *Store) finishCommitLocked(rec *CommitRec, description string, empty boo
 	}
 	rec.Empty = empty
 	rec.Finished = true
-	if err := s.SaveCommit(rec); err != nil {
+	if err := s.saveCommitCached(rec); err != nil {
 		return client.Commit{}, err
 	}
 	if s.finishFault != nil {
@@ -1563,8 +1725,16 @@ func (s *Store) HeadCommitRec(repo, branch string) (client.Commit, error) {
 	return rec.Commit(), nil
 }
 
-// loadCommitByID finds a commit record across all repos by id.
+// loadCommitByID finds a commit record across all repos by id. A resolved
+// commit-id → repo mapping short-circuits the directory scan; a stale entry
+// (deleted/moved commit) falls back to the scan and is refreshed or dropped.
 func (s *Store) LoadCommitByID(commitID string) (*CommitRec, error) {
+	if repo, ok := s.cachedCommitRepo(commitID); ok {
+		if rec, err := s.LoadCommit(repo, commitID); err == nil {
+			return rec, nil
+		}
+		s.forgetCommitRepo(commitID)
+	}
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		return nil, err
@@ -1574,6 +1744,7 @@ func (s *Store) LoadCommitByID(commitID string) (*CommitRec, error) {
 			continue
 		}
 		if rec, err := s.LoadCommit(e.Name(), commitID); err == nil {
+			s.rememberCommitRepo(commitID, e.Name())
 			return rec, nil
 		}
 	}

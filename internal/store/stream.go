@@ -220,7 +220,7 @@ func (s *Store) CheckFileWrite(commitID, p string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec, err := s.LoadCommitByID(commitID)
+	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return notFound("commit %q not found", commitID)
 	}
@@ -247,7 +247,7 @@ func (s *Store) CommitStagedPath(commitID, p string, blob *StagedBlob, overwrite
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec, err := s.LoadCommitByID(commitID)
+	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return notFound("commit %q not found", commitID)
 	}
@@ -283,11 +283,12 @@ func (s *Store) CommitStagedPath(commitID, p string, blob *StagedBlob, overwrite
 	} else {
 		return err
 	}
-	rec.Ops = append(rec.Ops, fileOp{
+	next := *rec
+	next.Ops = append(next.Ops, fileOp{
 		Path:      p,
 		SHA:       blob.sha,
 		Size:      blob.size,
 		Overwrite: overwrite,
 	})
-	return s.SaveCommit(rec)
+	return s.saveCommitCached(&next)
 }

@@ -785,11 +785,18 @@ func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *
 // deadline: a hung or partitioned worker must fail the attempt (crashing
 // the pipeline) instead of wedging the job's gate forever
 // while cancelJob finds no local container to kill.
-func (d *daemon) execOnHost(ctx context.Context, h *execHost, req execRequest) (execResult, error) {
-	b, err := json.Marshal(req)
+func (d *daemon) execOnHost(ctx context.Context, h *execHost, req execRequest) (res execResult, err error) {
+	body, finishBody, err := newExecRequestBody(req)
 	if err != nil {
 		return execResult{}, err
 	}
+	defer func() {
+		finErr := finishBody()
+		if err == nil && !streamedExecRequestError(finErr) {
+			res = execResult{}
+			err = finErr
+		}
+	}()
 	// the operator's DatumTimeout is the declared per-datum bound; without
 	// one, a generous cap keeps a black-holed worker from holding the
 	// pipeline gate indefinitely (legit long datums set DatumTimeout)
@@ -799,7 +806,7 @@ func (d *daemon) execOnHost(ctx context.Context, h *execHost, req execRequest) (
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, "http://"+h.Addr+"/exec", bytes.NewReader(b))
+	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, "http://"+h.Addr+"/exec", body)
 	if err != nil {
 		return execResult{}, err
 	}
@@ -811,10 +818,9 @@ func (d *daemon) execOnHost(ctx context.Context, h *execHost, req execRequest) (
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return execResult{}, fmt.Errorf("host %s: status %d: %s", h.Name, resp.StatusCode, strings.TrimSpace(string(body)))
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return execResult{}, fmt.Errorf("host %s: status %d: %s", h.Name, resp.StatusCode, strings.TrimSpace(string(respBody)))
 	}
-	var res execResult
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
 		return execResult{}, err
 	}

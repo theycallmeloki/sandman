@@ -147,6 +147,17 @@ candidate rankings, rejected hosts with reasons, freshness, tie-break, and
 `waitingReason`. The renderer formats stored fields and never recomputes
 scores.
 
+## Administrative drain
+
+Operators can stop new placement on a host without interrupting in-flight
+work with `sandman host drain <name>` (`POST /api/v1/hosts/{name}/drain`) and
+restore it with `sandman host undrain <name>`. Drained hosts are rejected
+before scoring/cache/affinity and before explicit pins (`admin_drained`), and
+in-flight leases finish and release normally unless a timeout/cancel policy
+is selected. Drain marks are durable across restarts; `sandman host status`
+shows drain, in-flight lease, and queue state. See
+[worker-draining.md](worker-draining.md) for the full contract.
+
 ## Redaction and determinism
 
 Placement explain output contains host names, labels, counts, byte sizes,

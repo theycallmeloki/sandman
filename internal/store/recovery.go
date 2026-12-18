@@ -116,7 +116,7 @@ func (s *Store) DiffCommit(commitID, against string) (client.CommitDiff, error) 
 func (s *Store) RebaseCommit(commitID string, req client.RebaseRequest) (client.RebaseResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec, err := s.LoadCommitByID(commitID)
+	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return client.RebaseResult{}, notFound("commit %q not found", commitID)
 	}
@@ -137,10 +137,11 @@ func (s *Store) RebaseCommit(commitID string, req client.RebaseRequest) (client.
 	if len(diff.Conflicts) > 0 {
 		return client.RebaseResult{Commit: rec.Commit(), Diff: diff}, newRebaseConflictError(rec, diff)
 	}
+	next := *rec
 	rebased := false
 	if rec.ParentID != targetHead {
-		rec.ParentID = targetHead
-		if err := s.SaveCommit(rec); err != nil {
+		next.ParentID = targetHead
+		if err := s.saveCommitCached(&next); err != nil {
 			return client.RebaseResult{}, err
 		}
 		rebased = true
@@ -148,10 +149,10 @@ func (s *Store) RebaseCommit(commitID string, req client.RebaseRequest) (client.
 	// Recompute against the new base so the response describes the
 	// post-rebase commit (clean, with its own changes relative to the new
 	// parent) rather than the pre-rebase conflict comparison.
-	if post, perr := s.computeCommitDiffLocked(rec, targetRef, targetBranch, targetHead); perr == nil {
+	if post, perr := s.computeCommitDiffLocked(&next, targetRef, targetBranch, targetHead); perr == nil {
 		diff = post
 	}
-	return client.RebaseResult{Rebased: rebased, Commit: rec.Commit(), Diff: diff}, nil
+	return client.RebaseResult{Rebased: rebased, Commit: next.Commit(), Diff: diff}, nil
 }
 
 // FinishRecoverCommit atomically rebases an open commit onto its branch's
@@ -162,7 +163,7 @@ func (s *Store) RebaseCommit(commitID string, req client.RebaseRequest) (client.
 func (s *Store) FinishRecoverCommit(commitID string, req client.RecoverRequest, provenance []string) (client.Commit, client.CommitDiff, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec, err := s.LoadCommitByID(commitID)
+	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return client.Commit{}, client.CommitDiff{}, notFound("commit %q not found", commitID)
 	}
@@ -192,10 +193,11 @@ func (s *Store) FinishRecoverCommit(commitID string, req client.RecoverRequest, 
 	// The parent move is in memory only until finishCommitLocked saves the
 	// finished record, so a failed finish leaves the durable open commit
 	// unchanged.
+	next := *rec
 	if rec.ParentID != targetHead {
-		rec.ParentID = targetHead
+		next.ParentID = targetHead
 	}
-	fin, err := s.finishCommitLocked(rec, req.Description, req.Empty, provenance)
+	fin, err := s.finishCommitLocked(&next, req.Description, req.Empty, provenance)
 	if err != nil {
 		return client.Commit{}, diff, err
 	}

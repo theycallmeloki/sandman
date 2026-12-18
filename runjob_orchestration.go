@@ -835,6 +835,7 @@ func (p daemonJobDedupPlanner) Plan(pl pipelineRec, rec *jobRec, inputs *prepare
 type daemonJobPlacer struct{ d *daemon }
 
 func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobPlacement {
+	p.d.ensureWorkerDrainsLoaded()
 	// Record the execution participant for the reproducibility manifest:
 	// the control-plane daemon by default, overridden by the placed host
 	// once placement resolves. Names/labels only, never addresses/paths.

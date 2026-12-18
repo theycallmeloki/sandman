@@ -1125,3 +1125,212 @@ journals.
   metadata and directory-ingestion/retention costs remain as recorded in the M6
   baseline; they are separate storage-engine changes tracked by M8
   (`sandman-9j9.4.19`) and retention work.
+
+## Optimization pass (sandman-9j9.4.19)
+
+This pass profiles and optimizes three storage/CAS/transfer bottlenecks found
+by the large-scale baselines: open-commit record writes and commit-id lookup
+across repositories (the storage path behind publication and per-file commit
+uploads), publication delivery recovery with a missing derived index, and
+legacy inline worker input transfer JSON encoding. Before/after tables,
+provenance, and caveats are appended in
+[`benchmark-baselines.md`](benchmark-baselines.md). The authoritative file and
+wire formats, request/response contracts, and persistence/atomicity ordering
+are unchanged.
+
+### Method
+
+- **Host/toolchain:** the same host and Go `go1.26.5 linux/amd64` toolchain as
+  the M6 baselines (`miladyos-r42`, Linux `7.3.0-1004-oem`, AMD Ryzen
+  Threadripper PRO 5955WX 16-Cores / 32 logical CPUs, 436 GiB RAM).
+- **Filesystem:** `/tmp` tmpfs (219 GiB). The repository ext4 filesystem was
+  still near full, so the before/after pairs used scaled explicit-size tmpfs
+  fixtures rather than full-mode fixtures. Compare each pair on the same
+  fixture; do not compare these values directly with the near-full ext4
+  full-mode tables above.
+- **Before/after source:** "before" was a clean `HEAD 8be0a45` checkout
+  extracted with `git archive HEAD` into a temporary tree (with the new
+  `internal/store/write_bench_test.go` copied in so both trees ran the same
+  benchmark); "after" is this working tree. Both binaries used the same
+  toolchain, one isolated process per command, `-benchtime=1x -count=1`
+  (`-benchmem`), and `-count=3` for the store write benchmark (medians below).
+  Other uncommitted M8 sibling edits were present in the shared after tree in
+  unrelated files; the measured paths were changed only by this pass.
+- **Profiles:** before profiles were captured with `-cpuprofile` and
+  `-memprofile` from the clean before tree: `BenchmarkOpenCommitWrites`
+  (store), `BenchmarkPublicationRecovery` at 100k + 10 pending deliveries, and
+  `BenchmarkWorkerInputTransfer` at 64 MiB in 4 × 16 MiB shipments.
+
+### 1. Open-commit record writes and commit-id lookup
+
+**Findings.** The store before profile for `BenchmarkOpenCommitWrites` (256
+`OverwriteFile` calls into one open commit) found ~50% of CPU in `Syscall6`,
+with the rest split between `encoding/json` decode (~18% cumulative) and
+encode (~9%). Per-write allocations came from `os.ReadFile` (7.3 MB in the
+profile), JSON decode (`literalStore` 8.7 MB, `reflect.growslice` 7.2 MB), and
+`json.Marshal` (6.8 MB). Two avoidable costs dominated beyond the unavoidable
+commit-record rewrite:
+
+- `LoadCommitByID` scanned every repository directory and attempted
+  `LoadCommit` in each repo until the commit id matched; with 32 repositories a
+  write paid up to 32 failed reads/opens and the 32-repo case added ~40% wall
+  time and ~20 MB/op of cumulative allocations.
+- Every `PutFile`/`OverwriteFile`/`DeleteFile`/`CommitStagedPath` call read and
+  JSON-decoded the whole growing open commit record before appending one op
+  and rewriting it. The decoded record was discarded after each call.
+
+**Change.** `Store` now keeps two bounded derived shortcuts: a commit-id → repo
+mapping (so `LoadCommitByID` checks the known repo first and still falls back
+to the full scan and refreshes/drops the mapping on any miss) and an
+open-commit record cache validated against the authoritative file identity
+(size, mtime, `os.SameFile`). In-store write paths copy the cached record
+shallowly before mutating and only replace the cache snapshot after the
+existing `tmp`+`rename` durable write succeeds; on any error the previous
+snapshot still matches disk. External edits/replacements of the commit file
+invalidate the cache automatically. The exported `SaveCommit` invalidates the
+cache, and `LoadCommitByID` still returns fresh decoded records, so callers
+cannot mutate store-owned cache state. Both caches are bounded (4096 repo
+mappings, 1024 open commits) and are pure shortcuts. File format, per-write
+atomicity, checkpoint invalidation, and write-guard behavior are unchanged.
+
+| Fixture (`BenchmarkOpenCommitWrites`) | side | op_ms (median of 3) | B/op | allocs/op |
+|---|---|---:|---:|---:|
+| `repos=1/files=256` | before | 88.94 | 17,695,384 | 81,482 |
+|  | after | 33.54 | 5,630,688 | 8,773 |
+| `repos=32/files=256` | before | 113.81 | 21,860,736 | 138,344 |
+|  | after | 31.57 | 5,635,544 | 8,774 |
+
+`repos=1` wall time fell ~2.7×, allocation bytes ~3.1×, and allocation count
+~9.3×; `repos=32` fell ~3.6× time, ~3.9× bytes, and ~15.8× allocations.
+End-to-end `BenchmarkConcurrentPublication` (smoke, 32 publishers, 64-file
+large producer) improved from 53.33 ms op / 49.22 ms large write / 12.51 MB
+op_alloc / 113,410 allocs/op to 46.26 ms / 41.52 ms / 9.16 MB / 71,385
+allocs/op, with all 32 commits/deliveries/jobs verified and
+`small_blocked_behind_large=0` still holding.
+
+**Remaining bottleneck.** Each write still serializes and rewrites the entire
+authoritative JSON commit record atomically, so the bytes written for a commit
+with N sequential single-op writes remain O(N²). That is inherent to the
+current transparent JSON commit file format; reducing it further would need a
+new durable append/journal format (or callers batching through `PublishView` /
+`AddFilesFromDir`, already available to output assembly). This pass did not
+change the on-disk format, so the quadratic write volume remains and is
+recorded as an accepted next-step candidate rather than hidden. Checkpoint
+writes and resolved-view materialization are not on this per-file write path.
+
+### 2. Publication delivery recovery (missing unresolved index)
+
+**Findings.** `BenchmarkPublicationRecovery` with the derived
+`.index/unresolved.json` absent rebuilds the active key set from authoritative
+delivery records. The before CPU profile at 100k + 10 pending deliveries showed
+69.3% of CPU flat in `Syscall6` (readdir/open/read/stat). The allocation
+profile showed `os.readFileContents` 52 MB, `os.File.readdir` + `os.newFile` +
+`Status`/Dirent state, and JSON decode/formatting; all directory entries were
+read into one slice (`os.ReadDir`) before fan-out, and every record allocated a
+fresh read buffer. At 500k records the process heap after the operation was
+143.2 MB and peak RSS 212.7 MB.
+
+**Change.** `rebuildIndexLocked` now opens the directory and streams entries
+in bounded batches (`rebuildIndexBatchSize = 2048`) through the same bounded
+worker pool (up to 16 workers) instead of materializing the full directory
+listing. Each worker reuses a read scratch buffer for record files and merges
+its active-key set deterministically before the existing sorted index write.
+Filtering tolerance (skip dirs/non-JSON/corrupt records, keep only active
+states), missing-directory behavior, error handling, and index file format are
+unchanged. All batches are drained before the index is written.
+
+| Completed + pending | side | op_ms | heap MB | op_alloc MB | peak RSS MB | B/op | allocs/op |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 100,000 + 10 | before | 220.5 | 18.47 | 176.8 | 58.53 | 185,394,088 | 2,004,434 |
+|  | after | 148.3 | 6.21 | 104.4 | 39.40 | 109,435,376 | 1,805,062 |
+| 500,000 + 10 | before | 1,225.0 | 143.2 | 874.7 | 212.7 | 917,198,200 | 10,004,467 |
+|  | after | 673.0 | 6.07 | 519.8 | 42.07 | 545,080,240 | 9,007,656 |
+
+All 10 pending deliveries resolved to `delivered` in both sizes and all runs.
+At 100k, wall time fell 1.5×, heap after the operation 3.0×, peak RSS 1.5×,
+and cumulative allocations 1.7×; at 500k wall fell 1.8×, heap 23.6×, peak RSS
+5.1×, and allocations 1.7×. Read syscall bytes are unchanged (25,533,923 B at
+100k; 127,533,923 B at 500k), confirming recovery still reads every
+authoritative record once when the derived index is missing.
+
+### 3. Legacy inline worker input transfer
+
+**Findings.** `BenchmarkWorkerInputTransfer` sends production `execOnHost`
+requests carrying legacy inline `shipFile.Data` (base64 in JSON). The before
+CPU profile at 64 MiB in 4 × 16 MiB shipments was dominated by the test
+receiver's `encoding/json` decode (`Decoder.readValue`, `stateInString`,
+`unquoteBytes`, `rescanLiteral`) at roughly 40% of process CPU; client
+`json.Marshal` and `base64.Encode` accounted for most of the remaining
+relevant cost. The allocation profile (644 MB total for the 64 MiB transfer)
+showed `Decoder.refill` 256 MB, `bytes.growSlice` 149 MB, `json.Marshal` 85 MB
++ its encode state, and base64 `slices.Grow` 64 MB. On the sender side,
+`json.Marshal(req)` built the complete base64 JSON document in a growing
+buffer, effectively holding multiple copies of the payload and adding
+serialization latency before the POST could start.
+
+**Change.** `execOnHost` now builds large inline requests (> 64 KiB total
+`File.Data`) incrementally with `writeExecRequestJSON`: metadata fields are
+encoded with `encoding/json` per field (preserving exact escaping, omission,
+null/empty-slice semantics, and errors), each `shipFile.Data` is base64-streamed
+into a `bufio.Writer` attached to an `io.Pipe` request body, and the remainder
+of the request is streamed while the HTTP client sends it. The helper
+`finishBody` always closes the read side and waits for the encoder goroutine
+before `execOnHost` returns, so caller-owned payload buffers are never read
+after return. Requests below the threshold still use one-shot `json.Marshal`,
+keeping common metadata-only execs unchanged. The emitted JSON is byte-for-byte
+identical to `json.Marshal` for the covered request shapes (asserted by tests).
+
+| Metric (64 MiB total, 4 × 16 MiB shipments, 4 files) | before | after |
+|---|---:|---:|
+| op_ms / wall_ms | 694.3 | 628.3 |
+| throughput (MiB/s) | 92.17 | 101.9 |
+| op_alloc MB | 619.5 | 320.8 |
+| heap MB | 125.0 | 81.3 |
+| peak_rss MB | 234.4 | 155.8 |
+| latency p50 / p95 / max ms | 168.1 / 175.6 / 192.3 | 146.8 / 155.3 / 179.6 |
+| read / write syscall bytes | 89,483,677 / 89,482,312 | 89,505,496 / 89,504,132 |
+
+Wall time improved ~9.5%, throughput ~10.5%, cumulative allocation ~48%,
+heap ~35%, and peak RSS ~33%. Wire bytes and JSON payload semantics are
+unchanged (~89.5 MB of base64 JSON per 64 MiB payload). All received files,
+bytes, and digests matched.
+
+**Remaining bottleneck.** The receiver (production `/exec` handler and the
+benchmark receiver) still decodes the base64 JSON with `encoding/json`, so
+receiver JSON scanning and decoded payload allocation dominate the remaining
+wall time and memory. The wire contract keeps base64 JSON; eliminating that
+would require a receiver-side streaming/base64 decoder or using the existing
+streaming-parts path (`shipPart` + object endpoint) for large inputs, which is
+only used when a worker advertises `streamInputs` and was not measured by this
+legacy-inline scenario. Staging buffers in `internal/store/stream.go` and
+`internal/cache/stream.go` remain bounded at 64 KiB per call; pool reuse there
+is a smaller follow-up.
+
+### Verification for this pass
+
+- `go test ./internal/store ./internal/publication -count=1`
+- `go test -race ./internal/store ./internal/publication -count=1`
+- `go test . -count=1` (full root package suite passed)
+- `go test . -run 'Test(WriteExecRequestJSONMatchesMarshal|NewExecRequestBody|ExecOnHostLarge|WorkerCache|Compatibility|PersistenceAuthoritativeWriteGuard)' -count=1`
+- `go test -race . -run 'Test(WriteExecRequestJSONMatchesMarshal|NewExecRequestBody|ExecOnHostLarge|Compatibility|PersistenceAuthoritativeWriteGuard)' -count=1`
+- `go vet ./...`
+- `golangci-lint run --timeout=5m .` and
+  `golangci-lint run --timeout=5m ./internal/store ./internal/publication`
+  (0 issues). Whole-repo `golangci-lint run --timeout=5m` reported only
+  concurrent M8 sibling issues in `internal/cli/host_drain.go` and
+  `internal/cli/backup_schedule.go`, not files changed by this pass.
+- New focused regressions:
+  - `internal/store/commit_cache_test.go`:
+    `TestOpenCommitCacheObservesExternalRecordEdit`,
+    `TestCommitRepoCacheFallsBackAfterMove`,
+    `TestLoadCommitByIDReturnsIndependentRecords` (cache freshness, fallback,
+    and independence).
+  - `internal/store/write_bench_test.go`: `BenchmarkOpenCommitWrites`
+    (benchmark-only, deterministic, not run by default tests).
+  - `internal/publication/index_stream_test.go`:
+    `TestUnresolvedIndexStreamingBatchesMultiBatch` (multi-batch mixed
+    active/terminal/corrupt/non-JSON/subdirectory scan).
+  - `worker_exec_json_test.go`: byte-equivalence to `json.Marshal`, streamed
+    large body verification, aborted-stream unblocking, and end-to-end
+    `execOnHost` large inline delivery/error handling.
+- Default tests remain fast; no new test downloads or sleeps.

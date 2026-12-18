@@ -65,9 +65,18 @@ type execHost struct {
 	MetricsReportedAt   string `json:"metricsReportedAt,omitempty"`
 	// Drained and Disabled are administrative placement overrides. A
 	// disabled or drained host is removed before any pipeline/job override
-	// or scoring, so an explicit pin cannot bypass it.
-	Drained  bool `json:"drained,omitempty"`
-	Disabled bool `json:"disabled,omitempty"`
+	// or scoring, so an explicit pin cannot bypass it. Drain metadata
+	// (timestamps, policy, timeout deadline, cancelled jobs) mirrors the
+	// registry's durable drain mark for visibility on /api/v1/hosts.
+	Drained            bool     `json:"drained,omitempty"`
+	Disabled           bool     `json:"disabled,omitempty"`
+	DrainedAt          string   `json:"drainedAt,omitempty"`
+	DrainReason        string   `json:"drainReason,omitempty"`
+	DrainTimeout       string   `json:"drainTimeout,omitempty"`
+	DrainDeadline      string   `json:"drainDeadline,omitempty"`
+	DrainCancelPolicy  string   `json:"drainCancelPolicy,omitempty"`
+	DrainCancelledAt   string   `json:"drainCancelledAt,omitempty"`
+	DrainCancelledJobs []string `json:"drainCancelledJobs,omitempty"`
 	// cacheSet is the membership index for CacheDigests. It is replaced,
 	// never mutated, so copies of execHost stay safe to read.
 	cacheSet map[string]struct{}
@@ -130,13 +139,30 @@ type hostRegistry struct {
 	// like the registry and released exactly once when the job settles.
 	leases   map[uint64]*placementLease
 	leaseSeq uint64
+	// drains maps administratively drained host names to their durable
+	// drain mark. It is keyed by name independently of registration so a
+	// host can be pre-drained or keep its mark across re-registration.
+	// drainStorePath is bound lazily by the daemon so the registry persists
+	// marks atomically; an empty path keeps pure registry tests in memory.
+	drains         map[string]*workerDrainState
+	drainStorePath string
+	drainPersistMu sync.Mutex
+	drainStoreOnce sync.Once
+	drainTimers    map[string]*time.Timer
 	// now is the injectable decision clock; nil means time.Now.
 	now func() time.Time
 	ttl time.Duration
 }
 
 func newHostRegistry(ttl time.Duration) *hostRegistry {
-	return &hostRegistry{hosts: map[string]*execHost{}, busy: map[string]map[int]bool{}, leases: map[uint64]*placementLease{}, ttl: ttl}
+	return &hostRegistry{
+		hosts:       map[string]*execHost{},
+		busy:        map[string]map[int]bool{},
+		leases:      map[uint64]*placementLease{},
+		drains:      map[string]*workerDrainState{},
+		drainTimers: map[string]*time.Timer{},
+		ttl:         ttl,
+	}
 }
 
 func (r *hostRegistry) clock() time.Time {
@@ -182,6 +208,16 @@ func (r *hostRegistry) registerWithCapabilities(name, addr string, labels []stri
 		h.MetricsReportedAt = prev.MetricsReportedAt
 		h.Drained = prev.Drained
 		h.Disabled = prev.Disabled
+		h.DrainedAt = prev.DrainedAt
+		h.DrainReason = prev.DrainReason
+		h.DrainTimeout = prev.DrainTimeout
+		h.DrainDeadline = prev.DrainDeadline
+		h.DrainCancelPolicy = prev.DrainCancelPolicy
+		h.DrainCancelledAt = prev.DrainCancelledAt
+		h.DrainCancelledJobs = append([]string(nil), prev.DrainCancelledJobs...)
+	}
+	if st, ok := r.drains[name]; ok && st != nil {
+		applyWorkerDrainStateToHost(h, st)
 	}
 	r.hosts[name] = h
 	if b, ok := r.busy[name]; ok {
@@ -250,7 +286,7 @@ func (r *hostRegistry) pickAndReserveFor(label string, wantGPU int, affinity []s
 	}
 	var cands []cand
 	for n, h := range r.hosts {
-		if !r.liveLocked(h) {
+		if !r.liveLocked(h) || r.administrativelyExcludedLocked(n, h) {
 			continue
 		}
 		if label != "" {
@@ -362,8 +398,8 @@ func (r *hostRegistry) reportCache(report hostCacheReport) (execHost, bool) {
 func (r *hostRegistry) anyCachedHost() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, h := range r.hosts {
-		if r.liveLocked(h) && h.CacheEnabled {
+	for name, h := range r.hosts {
+		if r.liveLocked(h) && h.CacheEnabled && !r.administrativelyExcludedLocked(name, h) {
 			return true
 		}
 	}
@@ -422,6 +458,9 @@ func cloneHost(h *execHost) execHost {
 		st := *h.CacheStats
 		c.CacheStats = &st
 	}
+	if len(h.DrainCancelledJobs) > 0 {
+		c.DrainCancelledJobs = append([]string(nil), h.DrainCancelledJobs...)
+	}
 	return c
 }
 
@@ -463,8 +502,11 @@ func (r *hostRegistry) list() []execHost {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := make([]execHost, 0, len(r.hosts))
-	for _, h := range r.hosts {
+	for name, h := range r.hosts {
 		c := cloneHost(h)
+		if st := r.drainStateLocked(name); st != nil {
+			applyWorkerDrainStateToHost(&c, st)
+		}
 		if len(h.Gpus) > 0 {
 			c.Gpus = make([]GpuInfo, len(h.Gpus))
 			copy(c.Gpus, h.Gpus)

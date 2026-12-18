@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -191,25 +191,96 @@ func (s *Store) writeIndexLocked(keys map[string]bool) error {
 	return writeAtomic(s.IndexPath(), b)
 }
 
+// rebuildIndexBatchSize bounds how many directory entries are read at once
+// during an index rebuild, so a million-record journal does not hold the
+// whole directory listing in memory.
+const rebuildIndexBatchSize = 2048
+
+// readFileScratch reads path's bytes into buf (reusing its capacity when it
+// fits) so a worker scanning many records does not allocate a fresh read
+// buffer per record.
+func readFileScratch(path string, buf []byte) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	buf = buf[:0]
+	for {
+		if len(buf) == cap(buf) {
+			newCap := cap(buf) * 2
+			if newCap < 1024 {
+				newCap = 1024
+			}
+			grown := make([]byte, len(buf), newCap)
+			copy(grown, buf)
+			buf = grown
+		}
+		n, rerr := f.Read(buf[len(buf):cap(buf)])
+		if n > 0 {
+			buf = buf[:len(buf)+n]
+		}
+		if rerr == io.EOF {
+			return buf, nil
+		}
+		if rerr != nil {
+			return nil, rerr
+		}
+	}
+}
+
+// scanIndexEntries adds the active keys in one batch of directory entries to
+// local, reusing scratch across reads within the batch.
+func scanIndexEntries(dir string, entries []os.DirEntry, local map[string]bool, scratch []byte) []byte {
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
+			continue
+		}
+		data, err := readFileScratch(filepath.Join(dir, e.Name()), scratch)
+		if err != nil {
+			continue
+		}
+		scratch = data
+		rec, ok := readRecordBytes(data)
+		if ok && isActiveState(rec.State) {
+			local[rec.Key] = true
+		}
+	}
+	return scratch
+}
+
 // rebuildIndexLocked scans authoritative live records and derives the active
 // key set. A missing or corrupt index is never authoritative.
 //
 // The scan is read-only and records are independent, so large journals (for
-// example a first start after an upgrade with 1M delivered records) fan out
-// across a bounded worker pool; each worker derives a local active-key set
-// that is merged deterministically before the index is written. Small
-// directories stay on the single-goroutine path.
+// example a first start after an upgrade with 1M delivered records) stream
+// directory batches into a bounded worker pool; each worker derives a local
+// active-key set using a reused read buffer, and the parts are merged
+// deterministically before the index is written. Streaming the directory in
+// batches lowers peak memory versus holding every DirEntry at once, while
+// record accept/filter behavior is unchanged. Small directories still finish
+// with a bounded worker count and a single read pass.
 func (s *Store) rebuildIndexLocked() map[string]bool {
+	return s.rebuildIndexLockedBatch(rebuildIndexBatchSize)
+}
+
+// rebuildIndexLockedBatch is rebuildIndexLocked with an explicit directory
+// batch size (tests use a small batch to exercise the streaming loop).
+func (s *Store) rebuildIndexLockedBatch(batchSize int) map[string]bool {
+	if batchSize <= 0 {
+		batchSize = rebuildIndexBatchSize
+	}
 	keys := map[string]bool{}
-	entries, err := os.ReadDir(s.Dir)
+	f, err := os.Open(s.Dir)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return keys
-		}
 		return keys
 	}
-	n := len(entries)
-	if n == 0 {
+	defer f.Close()
+	first, rerr := f.ReadDir(batchSize)
+	if rerr != nil && rerr != io.EOF {
+		return keys
+	}
+	if len(first) == 0 && rerr == io.EOF {
 		if err := s.writeIndexLocked(keys); err != nil {
 			_ = os.Remove(s.IndexPath())
 		}
@@ -219,42 +290,71 @@ func (s *Store) rebuildIndexLocked() map[string]bool {
 	if workers > 16 {
 		workers = 16
 	}
-	if workers > n {
-		workers = n
+	if workers > len(first) {
+		workers = len(first)
 	}
-	scan := func(dir string, entries []os.DirEntry, next *atomic.Int64) map[string]bool {
-		local := map[string]bool{}
-		for {
-			i := int(next.Add(1) - 1)
-			if i >= len(entries) {
-				break
-			}
-			e := entries[i]
-			if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
-				continue
-			}
-			rec, _, ok := readRecordPath(filepath.Join(dir, e.Name()))
-			if ok && isActiveState(rec.State) {
-				local[rec.Key] = true
-			}
-		}
-		return local
+	if workers < 1 {
+		workers = 1
 	}
 	if workers <= 1 {
-		var next atomic.Int64
-		keys = scan(s.Dir, entries, &next)
+		scratch := scanIndexEntries(s.Dir, first, keys, nil)
+		readErr := error(nil)
+		if rerr != io.EOF {
+			for {
+				batch, err := f.ReadDir(batchSize)
+				if len(batch) > 0 {
+					scratch = scanIndexEntries(s.Dir, batch, keys, scratch)
+				}
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					readErr = err
+					break
+				}
+			}
+		}
+		if readErr != nil {
+			return map[string]bool{}
+		}
 	} else {
-		var next atomic.Int64
-		var wg sync.WaitGroup
+		batches := make(chan []os.DirEntry, workers)
 		parts := make([]map[string]bool, workers)
+		var wg sync.WaitGroup
 		wg.Add(workers)
 		for w := range workers {
 			go func(w int) {
 				defer wg.Done()
-				parts[w] = scan(s.Dir, entries, &next)
+				local := map[string]bool{}
+				var scratch []byte
+				for entries := range batches {
+					scratch = scanIndexEntries(s.Dir, entries, local, scratch)
+				}
+				parts[w] = local
 			}(w)
 		}
+		batches <- first
+		var readErr error
+		if rerr != io.EOF {
+			for {
+				batch, err := f.ReadDir(batchSize)
+				if len(batch) > 0 {
+					batches <- batch
+				}
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					readErr = err
+					break
+				}
+			}
+		}
+		close(batches)
 		wg.Wait()
+		if readErr != nil {
+			return map[string]bool{}
+		}
 		for _, part := range parts {
 			for k := range part {
 				keys[k] = true

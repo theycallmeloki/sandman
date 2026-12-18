@@ -1768,10 +1768,13 @@ func EvaluatePlacement(hosts []PlacementHost, req PlacementRequest, at time.Time
 type placementLease struct {
 	id          uint64
 	host        string
+	jobID       string
+	pipeline    string
 	gpus        []int
 	cpuMillis   int64
 	memoryBytes int64
 	diskBytes   int64
+	acquiredAt  string
 }
 
 func parsePlacementTimestamp(s string) time.Time {
@@ -1804,6 +1807,10 @@ func (r *hostRegistry) placementHostsLocked() []PlacementHost {
 	}
 	out := make([]PlacementHost, 0, len(r.hosts))
 	for name, h := range r.hosts {
+		drained := h.Drained
+		if st, ok := r.drains[name]; ok && st != nil {
+			drained = true
+		}
 		ph := PlacementHost{
 			Name:                h.Name,
 			Labels:              append([]string(nil), h.Labels...),
@@ -1825,7 +1832,7 @@ func (r *hostRegistry) placementHostsLocked() []PlacementHost {
 			ReservedDiskBytes:   res[name].disk,
 			InFlight:            res[name].inFlight,
 			Disabled:            h.Disabled,
-			Drained:             h.Drained,
+			Drained:             drained,
 		}
 		if len(h.Gpus) > 0 {
 			ph.Gpus = make([]GpuInfo, len(h.Gpus))
@@ -1917,10 +1924,13 @@ func (r *hostRegistry) pickAndReserveScored(req PlacementRequest) (execHost, []i
 	lease := &placementLease{
 		id:          r.leaseSeq,
 		host:        name,
+		jobID:       req.JobID,
+		pipeline:    req.Pipeline,
 		gpus:        got,
 		cpuMillis:   maxInt64(req.CPURequestMillis, 0),
 		memoryBytes: maxInt64(req.MemoryRequestBytes, 0),
 		diskBytes:   maxInt64(req.DiskRequestBytes, 0),
+		acquiredAt:  at.UTC().Format(time.RFC3339Nano),
 	}
 	r.leases[lease.id] = lease
 	return cloneHost(h), got, lease, dec, true
