@@ -542,12 +542,15 @@ func TestSpoutPipelines(t *testing.T) {
 	})
 
 	t.Run("busy-loop hammer yields strictly growing commits", func(t *testing.T) {
-		// clause 3: a no-delay-ish loop (30ms spacing, spanning ~1.2s)
+		// clause 3: a no-delay-ish loop (30ms spacing, spanning ~3.6s)
 		// appends to one file; each poll-detected change is one commit
 		// with exactly one file and a strictly larger size; cycles with
 		// an empty payload (nothing changed) surface NO commit.
 		pipe := uniq(t)
-		script := "for i in $(seq 1 40); do echo x >> ${OUT}/file; sleep 0.03; done; sleep 1"
+		// The 30ms hammer spans ~3.6s (120 appends): long enough that even
+		// a loaded host's container startup cannot collapse every
+		// poll-detected change into a single final cycle.
+		script := "for i in $(seq 1 120); do echo x >> ${OUT}/file; sleep 0.03; done; sleep 1"
 		mustPipeline(t, client.Pipeline{
 			Name:      pipe,
 			Transform: &client.Transform{Image: "alpine:3.21", Cmd: []string{"sh", "-c", script}},
@@ -581,8 +584,8 @@ func TestSpoutPipelines(t *testing.T) {
 		}
 		head := ch[len(ch)-1]
 		b, err := c.GetFile(head.ID, "file")
-		if err != nil || len(b) != 80 {
-			t.Fatalf("final file = %d bytes, err %v; want 80 (40 x \"x\\n\" appends committed)", len(b), err)
+		if err != nil || len(b) != 240 {
+			t.Fatalf("final file = %d bytes, err %v; want 240 (120 x \"x\\n\" appends committed)", len(b), err)
 		}
 		// after the job settles, the unchanged snapshot surfaces no
 		// extra/empty commit

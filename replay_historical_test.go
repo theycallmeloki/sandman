@@ -223,6 +223,11 @@ func TestReplayFailedOnlyCarriesOriginalImmutableOutputs(t *testing.T) {
 	if got, err := st.GetFile(v2Job.OutputCommit, "a.txt"); err != nil || string(got) != "V2A" {
 		t.Fatalf("v2 output a = %q, %v", got, err)
 	}
+	// Terminal job.json is persisted before settlement's best-effort dedup
+	// write; wait for the job goroutine to finish before snapshotting.
+	waitForJobCleanup(t, d, "v2 job cleanup did not finish before live dedup snapshot", func() bool {
+		return d.countRunningJobs() == 0
+	})
 	liveDedupBefore, err := os.ReadFile(d.dedupPath(p.Name))
 	if err != nil {
 		t.Fatalf("read live dedup: %v", err)
@@ -348,6 +353,11 @@ func TestReplayFailedOnlyCrossVersionPreservesOriginalSuccessesAfterReload(t *te
 			t.Fatalf("v2 output %s = %q, %v; want newer transform output", id, got, err)
 		}
 	}
+	// Terminal job.json is persisted before settlement's best-effort dedup
+	// write; wait for the job goroutine to finish before snapshotting.
+	waitForJobCleanup(t, d, "v2 job cleanup did not finish before live dedup snapshot", func() bool {
+		return d.countRunningJobs() == 0
+	})
 	liveDedupBefore, err := os.ReadFile(d.dedupPath(p.Name))
 	if err != nil {
 		t.Fatalf("read live dedup: %v", err)

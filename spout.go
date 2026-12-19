@@ -228,32 +228,20 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 			snap := spoutSnapshot(outDir)
 			log.Printf("spout %s: poll snapshot %d files: %v", pl.Pipeline.Name, len(snap), sortedStringKeys(snap))
 		}
-		changed, deferred := spoutDiffVerify(outDir, committedOut, !final)
+		changed, _ := spoutDiffVerify(outDir, committedOut, !final)
 		if len(changed) > 0 {
 			log.Printf("spout %s: cycle commit (final=%v) %d files: %v", pl.Pipeline.Name, final, len(changed), sortedStringKeys(changed))
-			if d.spoutCommit(outDir, changed, jobOutputBranch(rec, pl), pl.Pipeline.Name, rj, pl.SpecCommit) {
-				// The committed set is the previous committed files plus
-				// this cycle's changed files, refreshed to their current
-				// content. It is NOT the raw post-commit snapshot: a file
-				// that appeared during the commit window was never written
-				// by this commit, and marking it committed would silently
-				// drop its cycle (observed on CI: a rapid writer's file
-				// landing mid-commit was never committed nor retried).
-				snap := spoutSnapshot(outDir)
-				for p, h := range snap {
-					if _, was := committedOut[p]; !was {
-						if _, just := changed[p]; !just {
-							delete(snap, p) // appeared mid-cycle: stays uncommitted, retried next poll
-						}
-					} else {
-						snap[p] = h // refresh a previously committed file's content hash
-					}
+			if ok, written := d.spoutCommit(outDir, changed, jobOutputBranch(rec, pl), pl.Pipeline.Name, rj, pl.SpecCommit); ok {
+				// Record only the hashes of the bytes actually written by
+				// this commit. Never refresh from the post-commit snapshot:
+				// a file that changed during the commit window would have
+				// its newer content marked committed without being written,
+				// silently dropping a cycle (observed on CI as a busy-loop
+				// spout settling with one commit). Unwritten changes stay
+				// uncommitted and are detected on the next poll.
+				for p, h := range written {
+					committedOut[p] = h
 				}
-				for p := range deferred {
-					delete(snap, p) // still being written: must stay uncommitted for the next poll
-					log.Printf("spout %s: deferred mid-write file %s (left uncommitted)", pl.Pipeline.Name, p)
-				}
-				committedOut = snap
 			} else {
 				// the files stay out of the committed set, so the next
 				// poll recomputes and retries the cycle
@@ -261,25 +249,13 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 			}
 		}
 		if markerDir != "" {
-			changed, deferred := spoutDiffVerify(markerDir, committedMarker, !final)
+			changed, _ := spoutDiffVerify(markerDir, committedMarker, !final)
 			if len(changed) > 0 {
 				log.Printf("spout %s: marker cycle commit (final=%v) %d files: %v", pl.Pipeline.Name, final, len(changed), sortedStringKeys(changed))
-				if d.spoutCommit(markerDir, changed, markerBranch, pl.Pipeline.Name, rj, pl.SpecCommit) {
-					snap := spoutSnapshot(markerDir)
-					for p, h := range snap {
-						if _, was := committedMarker[p]; !was {
-							if _, just := changed[p]; !just {
-								delete(snap, p)
-							}
-						} else {
-							snap[p] = h
-						}
+				if ok, written := d.spoutCommit(markerDir, changed, markerBranch, pl.Pipeline.Name, rj, pl.SpecCommit); ok {
+					for p, h := range written {
+						committedMarker[p] = h
 					}
-					for p := range deferred {
-						delete(snap, p)
-						log.Printf("spout %s: deferred marker mid-write file %s (left uncommitted)", pl.Pipeline.Name, p)
-					}
-					committedMarker = snap
 				} else {
 					log.Printf("spout %s: marker cycle commit failed; the cycle stays uncommitted and is retried", pl.Pipeline.Name)
 				}
@@ -372,18 +348,20 @@ func (d *daemon) spoutMarkerDir(pipeline string) string {
 // cycle is committed, so the caller only records the files as committed
 // when it was: a commit that could not be written stays uncommitted and is
 // retried on the next poll rather than silently dropped.
-func (d *daemon) spoutCommit(dir string, changed map[string]string, branch, repo string, rj *runningJob, specCommit string) bool {
+func (d *daemon) spoutCommit(dir string, changed map[string]string, branch, repo string, rj *runningJob, specCommit string) (bool, map[string]string) {
 	if rj.cancelled.Load() {
 		// the epoch is being replaced: this uncommitted cycle is
 		// deliberately dropped (the job is ending, so nothing retries),
 		// and the caller's bookkeeping is not asked to hold it back
-		return true
+		return true, nil
 	}
 	var prov []string
 	if specCommit != "" {
 		prov = []string{specCommit}
 	}
-	return d.commitRevision(repo, branch, func(commitID string) bool {
+	written := map[string]string{}
+	ok := d.commitRevision(repo, branch, func(commitID string) bool {
+		written = map[string]string{}
 		for _, p := range sortedStringKeys(changed) {
 			data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
 			if err != nil {
@@ -397,9 +375,15 @@ func (d *daemon) spoutCommit(dir string, changed map[string]string, branch, repo
 				log.Printf("spout %s: write %s to commit %s: %v; cycle stays uncommitted", repo, p, commitID, err)
 				return false
 			}
+			sum := sha256.Sum256(data)
+			written[p] = hex.EncodeToString(sum[:])
 		}
 		return true
 	}, prov)
+	if !ok {
+		return false, nil
+	}
+	return true, written
 }
 
 // spoutSnapshot maps a directory's files to their content hashes.
