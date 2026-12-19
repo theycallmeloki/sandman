@@ -26,7 +26,17 @@ or opt-in release-review jobs, documented in
 | Benchmark budget config validation | `make benchmark-budgets` | `scripts/check-benchmark-budgets --validate-config --config scripts/benchmark-budgets/smoke.yaml --config scripts/benchmark-budgets/full.yaml` | config file and invalid definition / invariant / comparison |
 | Smoke benchmark profile | `make benchmark-smoke` | validates configs, runs `scripts/benchmarks.sh --mode smoke` under a 10m wall-clock timeout with a temporary metrics file, then evaluates `scripts/benchmark-budgets/smoke.yaml` | invariant, hard bound, or budget checker result |
 
-`make release-qualify` runs the deterministic gate set:
+ Release qualification also gates the declared feature qualification levels:
+ `check-qualification-registry` validates registry declarations/evidence and
+ `check-qualification-matrix` fails if generated JSON/Markdown matrix outputs
+ are stale. Both run in `make release-qualify`, `scripts/release-check.sh`,
+ and the release workflow's `hygiene` job. During release publishing,
+ `scripts/qualification-release-notes.sh` compares the registry with the
+ previous tag and appends declared level changes to the release notes;
+ missing/invalid declarations or stale generated docs fail qualification
+ instead of silently re-labeling features.
+
+ `make release-qualify` runs the deterministic gate set:
 lifecycle/state docs policy, third-audit, lifecycle, JSON contracts,
 architecture boundaries, compatibility matrix, benchmark history tool tests,
 and benchmark budget config validation. It excludes `benchmark-smoke` because timing-based smoke budgets

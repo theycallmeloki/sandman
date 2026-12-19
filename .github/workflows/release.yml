@@ -37,6 +37,12 @@ jobs:
       - name: Secret scan (working tree)
         run: ./scripts/secret-scan.sh --tree
 
+      - name: Qualification registry declarations
+        run: make check-qualification-registry
+
+      - name: Qualification matrix freshness
+        run: make check-qualification-matrix
+
   release:
     needs: hygiene
     runs-on: ubuntu-latest
@@ -86,6 +92,11 @@ jobs:
             echo "" >> /tmp/notes.txt
             echo "## Changes since $prev" >> /tmp/notes.txt
             git log --oneline --no-merges "$prev..HEAD" >> /tmp/notes.txt || true
+            echo "" >> /tmp/notes.txt
+            if ! ./scripts/qualification-release-notes.sh --previous-ref "$prev" >> /tmp/notes.txt; then
+              echo "qualification release notes generation failed" >&2
+              exit 1
+            fi
           fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             echo "release $GITHUB_REF_NAME exists; uploading assets"

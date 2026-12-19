@@ -445,7 +445,10 @@ deterministic `downstreamOutcome` (`none`, `recompute`, or `restore`), and
   sets `result.downstreamRestored`, and does not create deliveries, notify
   downstream pipelines, or spawn jobs for the restored revisions.
 
-`restore` refuses explicitly before any branch mutation when required restore
+ Emergency operator procedures, tradeoffs, verification, and failure handling
+ for all three policies are in [rollback-runbook.md](rollback-runbook.md).
+
+ `restore` refuses explicitly before any branch mutation when required restore
 evidence/targets are missing: the plan/apply returns HTTP 409
 `rollback_restore_unavailable` with `reason: "restore_target_missing"` when no
 prior finished output derived from the restored revision exists, or

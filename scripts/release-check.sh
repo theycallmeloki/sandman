@@ -146,6 +146,8 @@ if command -v go >/dev/null 2>&1; then
   run_make_gate "architecture boundary tests" test-architecture
   run_make_gate "compatibility matrix" test-compatibility
   run_make_gate "released-binary compatibility harness self-test" test-compatibility-binary
+  run_make_gate "qualification registry declarations" check-qualification-registry
+  run_make_gate "qualification matrix freshness" check-qualification-matrix
 
   # Benchmark budgets: validate config structure on every release check. This
   # is non-flaky and needs no benchmark run; captured full metrics are opt-in.

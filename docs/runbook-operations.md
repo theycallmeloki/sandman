@@ -285,6 +285,14 @@ sandman explain worker <name> [--json]
 All explain commands are bounded (capped scans, logs, and file lists) and
 never dump unbounded history. JSON fields are stable for scripting.
 
+ ## Dataset promotion rollback
+
+Dataset branch promotion rollback (`sandman promote rollback`) has its own
+operator runbook covering the `none`/`recompute`/`restore` downstream
+tradeoffs, recorded consistency evidence, refusal behavior, audit
+verification, and failure handling: [rollback-runbook.md](rollback-runbook.md).
+It is separate from daemon/worker binary rollback below.
+
 ## Metadata upgrade, migration recovery, and rollback
 
 Persisted metadata versions live in `<state>/metadata/versions.json` and are

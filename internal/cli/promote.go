@@ -363,6 +363,12 @@ func printPromotionPlan(w io.Writer, p client.PromotionPlan) {
 	if p.DownstreamSummary.Inconsistent > 0 {
 		fmt.Fprintf(w, " inconsistent=%d", p.DownstreamSummary.Inconsistent)
 	}
+	if p.DownstreamSummary.Recompute > 0 {
+		fmt.Fprintf(w, " recompute=%d", p.DownstreamSummary.Recompute)
+	}
+	if p.DownstreamSummary.Restore > 0 {
+		fmt.Fprintf(w, " restore=%d", p.DownstreamSummary.Restore)
+	}
 	_, _ = fmt.Fprintln(w)
 	for _, e := range p.Downstream {
 		fmt.Fprintf(w, "  %s hop=%d pipeline=%s repo=%s@%s state=%s stopped=%t willTrigger=%t estimatedJobs=%d",
