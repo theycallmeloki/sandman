@@ -180,6 +180,7 @@ func cmdWorker(args []string) {
 	authPasswordFile := fs.String("auth-password-file", "", "read the control-plane HTTP Basic Auth password from a file (default $SANDMAN_AUTH_PASSWORD_FILE)")
 	port := fs.Int("port", 0, "exec endpoint port (0 = ephemeral)")
 	advertise := fs.String("advertise", "", "host:port the control plane must dial to reach this worker (required for placement on a remote host; binds the exec endpoint on all interfaces — set SANDMAN_WORKER_TOKEN on both ends when the control plane is on another host)")
+	shutdownGrace := fs.Duration("shutdown-grace", 30*time.Second, "grace period to wait for in-flight work during graceful shutdown before killing containers")
 	var labels multiFlag
 	fs.Var(&labels, "label", "placement label this host bears (repeatable)")
 	var gpuFilter multiFlag
@@ -190,6 +191,10 @@ func cmdWorker(args []string) {
 		os.Exit(2)
 	}
 	fs.Parse(args)
+	if *shutdownGrace <= 0 {
+		fmt.Fprintln(os.Stderr, "sandman worker: shutdown-grace must be positive")
+		os.Exit(2)
+	}
 	controlAuth, err := authFromEnv(*authUser, *authPassword, *authPasswordFile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "sandman worker: auth: %v\n", err)
@@ -276,12 +281,17 @@ func cmdWorker(args []string) {
 	}
 	mux := http.NewServeMux()
 	dl := newInputDownloader(*control, controlAuth, workerToken)
-	mux.HandleFunc("POST /exec", workerExecHandlerWithDownloader(*name, workerToken, workerCache, dl))
+	drainTracker := newWorkerShutdownTracker()
+	mux.HandleFunc("POST /exec", workerExecHandlerWithDownloaderAndTracker(*name, workerToken, workerCache, dl, drainTracker))
 	// remote service support: the control plane asks the worker
 	// to keep a service container alive serving a materialized input
 	// directory; the control-plane host proxies its external port to
 	// host:internal, so clients never need this worker's address.
 	mux.HandleFunc("POST /service", func(w http.ResponseWriter, r *http.Request) {
+		if !drainTracker.canAccept() {
+			drainTracker.writeDraining(w)
+			return
+		}
 		var req serviceStartRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad request", http.StatusBadRequest)
@@ -370,23 +380,39 @@ func cmdWorker(args []string) {
 	}
 	fmt.Fprintf(os.Stderr, "sandman worker %s: exec endpoint %s, labels %v\n", *name, addr, labels)
 
-	// On SIGTERM/SIGINT, stop the tracked service containers (a bare exit
-	// leaves them running and holding their fixed names and published
-	// ports, so the next worker start fails with conflicts), drain the
-	// exec server, close the listener, and return so the mDNS goodbye
-	// defer runs.
+	// On SIGTERM/SIGINT: stop accepting new exec/service work, wait for
+	// in-flight requests up to -shutdown-grace, kill any straggler
+	// containers, stop tracked service containers, drain the API, close the
+	// listener, deregister from the control plane (releasing placement
+	// leases), and return so the mDNS goodbye defer runs. A crash skips
+	// this path; daemon recovery reconciles stale work at next start.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		<-ctx.Done()
+		drainTracker.beginDrain()
+		active, _ := drainTracker.snapshot()
+		fmt.Fprintf(os.Stderr, "sandman worker %s: graceful shutdown: draining %d in-flight exec request(s) (grace %s)\n", *name, active, *shutdownGrace)
+		graceCtx, graceCancel := context.WithTimeout(context.Background(), *shutdownGrace)
+		drained := drainTracker.wait(graceCtx)
+		graceCancel()
+		if !drained {
+			killed := drainTracker.killActive()
+			fmt.Fprintf(os.Stderr, "sandman worker %s: shutdown grace elapsed: killed %d active container(s)\n", *name, killed)
+			settleCtx, settleCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			drainTracker.wait(settleCtx)
+			settleCancel()
+		}
 		workerServicesMu.Lock()
 		names := make([]string, 0, len(workerServices))
-		for name := range workerServices {
-			names = append(names, name)
+		for serviceName := range workerServices {
+			names = append(names, serviceName)
 		}
 		workerServicesMu.Unlock()
-		for _, name := range names {
-			stopRemoteService(name)
+		for _, serviceName := range names {
+			stopRemoteService(serviceName)
 		}
 		drainCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -394,6 +420,11 @@ func cmdWorker(args []string) {
 			fmt.Fprintf(os.Stderr, "sandman worker %s: api drain: %v\n", *name, err)
 		}
 		ln.Close()
+		if err := deregisterHost(*control, *name, controlAuth, workerToken); err != nil {
+			fmt.Fprintf(os.Stderr, "sandman worker %s: deregister: %v\n", *name, err)
+		} else {
+			fmt.Fprintf(os.Stderr, "sandman worker %s: deregistered from control plane\n", *name)
+		}
 	}()
 
 	gpus := detectGPUs(gpuFilter)
@@ -418,6 +449,7 @@ func cmdWorker(args []string) {
 		}
 		select {
 		case <-ctx.Done():
+			<-shutdownDone
 			return
 		case <-time.After(3 * time.Second):
 		}
@@ -449,28 +481,6 @@ func workerExecHandlerImpl(nodeName, token string, c *cachepkg.Cache) http.Handl
 			return
 		}
 		writeJSON(w, runExecToWithCache(nodeName, req, nil, c))
-	}
-}
-
-// workerExecHandlerWithDownloader is workerExecHandlerImpl with a streaming
-// input downloader (the worker process's configured control-plane address).
-// A nil cache/downloader keeps the historical inline/cache-ref behavior.
-func workerExecHandlerWithDownloader(nodeName, token string, c *cachepkg.Cache, dl *inputDownloader) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !workerTokenOK(r, token) {
-			rejectWorkerToken(w)
-			return
-		}
-		var req execRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "bad request", http.StatusBadRequest)
-			return
-		}
-		if req.Stream {
-			serveExecStreamWithDownloader(w, r, nodeName, req, c, dl)
-			return
-		}
-		writeJSON(w, runExecToWithDownload(nodeName, req, nil, c, dl, r.Context()))
 	}
 }
 

@@ -165,7 +165,10 @@ func TestJSONContractDoctorShapeAndCriticalEnvelope(t *testing.T) {
 		"oldestInterruptedTransactionAt", "orphanedCommits", "orphanedCommitReportAt",
 		"staleOpenCommits", "oldestOpenCommit", "unavailableWorkers", "failedMetadataWrites",
 		"lastMetadataWriteFailureAt", "lastSuccessfulBackup", "lastSuccessfulBackupAgeSeconds",
-		"reclaimableStorage", "storage", "queue", "alerts", "issues")
+		"reclaimableStorage", "storage", "queue", "alerts", "issues",
+		"quotaEnabled", "quotaActiveJobs", "quotaWaitingJobs",
+		"notificationsEnabled", "notificationPending", "notificationDelivered", "notificationDead",
+		"backupScheduleEnabled", "backupScheduleFailures", "backupScheduleArtifacts")
 
 	out, errOut, code = runDoctorBinary(t, healthHandler(t, unhealthyTestReport()), nil, "doctor", "--json", "--fail-on-critical")
 	if code != doctorCriticalExitCode {

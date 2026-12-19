@@ -300,6 +300,120 @@ registry, step semantics, upgrade procedure, and rollback constraints, and
 [compatibility.md](compatibility.md) for the tested old/new CLI, worker/daemon,
 state, and backup compatibility matrix.
 
+## Long-running installation lifecycle
+
+### Backup schedules and restore drills
+
+```sh
+sandman backup-schedule status --json
+sandman backup-schedule set --enabled --interval 24h --retention-count 7 --retention-age 720h --json
+sandman backup-schedule run-now --json   # status success, verification passed, artifact name
+sandman backup restore-drill <state>/backups/<artifact> --json
+# expect: status success, stateInventoryOk true, restoredFiles == fileCount, no invalidRecords
+```
+
+`restore-drill` verifies the manifest/checksums, safely extracts into an
+isolated empty/temporary directory (never live state), validates critical JSON
+records, and emits a structured error envelope on failure. See
+[backup.md](backup.md).
+
+### Quotas
+
+```sh
+sandman quotas status --json            # config, fleet/project/pipeline usage, active/waiting jobs, diagnostics
+sandman quotas set --file quotas.json --json
+```
+
+Config is durable under `quotas/`; critical limits refuse jobs with structured
+`quota` evidence (`reason` starts `quota_exceeded:`), queue-mode jobs wait and
+resume when capacity releases. See [quotas.md](quotas.md).
+
+### Disk pressure
+
+```sh
+sandman disk-pressure status --json     # state normal|warning|critical|unknown, storage, pausedAdmissions, lastReclaim
+sandman disk-pressure set --file diskpressure.json --json
+sandman disk-pressure reclaim --json    # trigger safe retention/GC reclaim and return status
+```
+
+Warning triggers safe reclaim (if `reclaimMode: auto`); critical pauses new
+admissions with job `diskPressure` evidence; hysteresis resumes only at/below
+`resumePercent`. Reclaim uses safe retention/GC and never deletes protected
+state. See [disk-pressure.md](disk-pressure.md).
+
+### Capacity report
+
+```sh
+sandman capacity report --json
+sandman capacity report                 # human summary
+```
+
+Deterministic snapshot report with `usage`, `queue`, `disk`, `cache`, `gpu`,
+`workers`, `quota`, `forecasts`, `warnings`, and explicit `missing` entries
+(including `trend.history` when no historical samples exist). See
+[capacity-planning.md](capacity-planning.md).
+
+### Notifications
+
+```sh
+sandman notifications status --json
+sandman notifications set --file notifications.json --json
+sandman notifications test --event job.failure --reason "manual test" --json
+```
+
+Deliveries are durable with bounded retry/backoff, event deduplication, and
+secret redaction; dead deliveries stop retrying and appear in status/metrics.
+See [notifications.md](notifications.md).
+
+### Execution deadlines
+
+Pipelines set `transform.jobTimeout`. Expired jobs settle deterministically as
+`killed` with `timedOut: true`, structured `timeout` evidence on the job and
+manifest, empty output, and released leases/quotas. Inspect with
+`sandman job inspect <id> --json` or `sandman explain job <id>`; see
+[deadlines.md](deadlines.md).
+
+### Worker draining and rolling upgrades
+
+```sh
+sandman host status --json
+sandman host drain <node> --timeout 5m --cancel-policy wait --wait --json
+sandman host undrain <node> --json
+scripts/rollout-worker.sh <version> --yes --skip-push   # or build/push
+bash scripts/rolling-upgrade-smoke.sh                  # stub-command smoke proof
+```
+
+Rolling upgrades validate both release pins, apply the hook, then drain,
+delete one pod, wait Ready/new image, and undrain per worker before final
+version verification. See [worker-draining.md](worker-draining.md) and
+[rolling-upgrades.md](rolling-upgrades.md).
+
+### Graceful shutdown
+
+```sh
+# daemon flags
+sandmand -shutdown-policy drain -shutdown-timeout 30s
+sandman shutdown-status --json   # state running|draining|stopped, acceptingWork, inFlightJobs
+# worker flag
+sandman worker -shutdown-grace 30s
+```
+
+Daemon shutdown rejects new mutations (`503`), drains or cancels in-flight jobs
+per policy, releases leases/quota/gates, and exposes status; worker shutdown
+rejects new exec/service work (`503` draining JSON), waits for in-flight work
+or kills stragglers after grace, and deregisters the host. See
+[shutdown.md](shutdown.md).
+
+### Lifecycle observability
+
+`GET /api/v1/health` exposes lifecycle fields (`diskPressureState`,
+`admissionsPaused`, quota/notification counts, drained hosts, backup schedule,
+shutdown state) and alerts (`disk_pressure_admissions_paused`, `quota_waiting`,
+`notification_delivery_failing`, `backup_schedule_failing`, `daemon_shutdown`).
+Metrics are listed in [metrics.md](metrics.md) and alert procedures in
+[runbook-alerts.md](runbook-alerts.md). Dashboard Attention consumes the same
+alerts.
+
 ## Safety rules
 
 - Never delete recovery journals, transaction journals, delivery records

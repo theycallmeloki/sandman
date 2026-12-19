@@ -49,6 +49,7 @@ const (
 	RootBackups       = "backups"
 	RootQuotas        = "quotas"
 	RootNotifications = "notifications"
+	RootDiskPressure  = "diskpressure"
 	RootReplayDedup   = "replay-dedup"
 	RootIndexes       = "indexes"
 	RootSecrets       = "secrets"
@@ -768,6 +769,35 @@ func all() []Entry {
 			},
 			SchemaVersion: 1,
 			Upgrade:       "v1 notification config/state JSON; additive fields preserve older records; newer unknown state schemaVersion is refused",
+		},
+		{
+			Name:      RootDiskPressure,
+			Kind:      KindDirectory,
+			Owner:     "diskpressure.go",
+			Authority: Authoritative,
+			Description: "Disk-pressure configuration (config.json) and durable threshold/hysteresis state, " +
+				"admission pause state, reclaim history, and failure counters (state.json).",
+			Backup: BackupPolicy{Included: true, Capture: CaptureDirectory},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Threshold config and pressure/reclaim state restore together; the first evaluation after restore re-reads filesystem capacity and applies hysteresis/resume rules.",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "Small operator config/state JSON; reclaim counters/history are bounded (last reclaim only); never age-pruned.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"config.json parses and validates schemaVersion, percent thresholds (resume < warning < critical <= 100), minFreeBytes, reclaim mode, and interval",
+				"state.json parses; critical state pauses admissions and resumes only below resumePercent (or when disabled)",
+				"reclaim uses the retention/GC safety engine; reclaim failures are recorded without deleting protected state",
+			},
+			Diagnostics: []string{
+				"sandman disk-pressure status", "GET /api/v1/disk-pressure/status", "POST /api/v1/disk-pressure/reclaim", "sandman doctor",
+			},
+			SchemaVersion: 1,
+			Upgrade:       "v1 disk-pressure config/state JSON; additive fields preserve older records; newer unknown state schemaVersion is refused",
 		},
 		{
 			Name:        RootReplayDedup,

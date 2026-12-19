@@ -156,6 +156,9 @@ type jobRec struct {
 	// Quota is the structured admission decision recorded when resource
 	// quotas are evaluated (admitted/queued/refused with diagnostics).
 	Quota *client.JobQuotaDecision `json:"quota,omitempty"`
+	// DiskPressure records a structured admission pause when critical disk
+	// pressure refused new work.
+	DiskPressure *client.DiskPressureDecision `json:"diskPressure,omitempty"`
 	// TimedOut/Timeout carry structured whole-job deadline expiration
 	// evidence; terminal state is killed and Reason names the deadline.
 	TimedOut bool               `json:"timedOut,omitempty"`
@@ -241,11 +244,20 @@ func (rec *jobRec) job() client.Job {
 		TimedOut:          rec.TimedOut,
 		Timeout:           cloneJobTimeout(rec.Timeout),
 		Quota:             cloneJobQuotaDecision(rec.Quota),
+		DiskPressure:      cloneDiskPressureDecision(rec.DiskPressure),
 		Quality:           cloneJobQuality(rec.Quality),
 	}
 }
 
 func cloneJobTimeout(in *client.JobTimeout) *client.JobTimeout {
+	if in == nil {
+		return nil
+	}
+	cp := *in
+	return &cp
+}
+
+func cloneDiskPressureDecision(in *client.DiskPressureDecision) *client.DiskPressureDecision {
 	if in == nil {
 		return nil
 	}

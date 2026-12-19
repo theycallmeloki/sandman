@@ -131,3 +131,12 @@ res, err = c.UndrainWorker("worker-a")
 
 Structured API failures unwrap to `*client.WorkerDrainError` carrying
 `Status`, `Code`, `Message`, and `Host`.
+
+`--wait [--wait-timeout 5m]` polls the drain status until the host reports
+zero in-flight jobs/leases (used by rolling upgrades).
+
+Graceful worker shutdown rejects new exec/service work with a structured
+`503` while in-flight work drains up to `-shutdown-grace`, then deregisters
+the host to release placement leases/state; see
+[shutdown.md](shutdown.md). Rolling worker upgrades combine this with host
+draining and release-pin checks in [rolling-upgrades.md](rolling-upgrades.md).

@@ -294,3 +294,159 @@ healthy. `sandman_inodes_used_percent` reports the figure.
 **Escalation.** `storage-on-call`; escalate to `platform-on-call` for
 write failures/daemon outage and to infrastructure for volume/inode-table
 expansion.
+
+---
+
+## disk-pressure-admissions-paused
+
+**Alert code:** `disk_pressure_admissions_paused` (owned by `storage-on-call`)
+
+**Symptom.** Configured disk-pressure detection is warning/critical, or
+critical pressure has paused new admissions. `GET /api/v1/health` reports
+`diskPressureState` and `admissionsPaused`; `GET /api/v1/disk-pressure/status`
+includes thresholds, storage, last reclaim result, and alerts.
+
+**Check.**
+1. `sandman disk-pressure status --json`: inspect `state`,
+   `pausedAdmissions`, `storage.freeBytes`/`usedPercent`, thresholds,
+   `lastReclaim`, and `reclaimFailures`.
+2. Check free space/inodes on the daemon state filesystem and whether
+   `reclaimMode` is `auto` (or run `sandman disk-pressure reclaim --json`).
+3. Inspect `sandman disk-pressure status` reclaim errors and `sandman gc
+   --dry-run`; protected authoritative state is never touched directly by
+   pressure reclaim.
+
+**Remediation.**
+- Free space / expand the state volume; safe retention/GC reclaim removes
+  only eligible scratch/logs/unreferenced blobs while preserving job
+  records, manifests, artifacts, and backups.
+- Once usage falls below `resumePercent` (hysteresis) the state returns to
+  normal and admissions resume automatically; confirm with
+  `sandman disk-pressure status`.
+- Do not delete state files to clear pressure; use the retention/GC plan.
+
+**Escalation.** `storage-on-call`; escalate to `platform-on-call` if
+admissions remain paused after space is available or reclaim repeatedly
+fails.
+
+---
+
+## quota-waiting
+
+**Alert code:** `quota_waiting` (owned by `platform-on-call`)
+
+**Symptom.** Jobs are waiting in queue mode for quota capacity
+(`quotaWaitingJobs > 0`). Active reservations and fleet/project/pipeline
+usage are available from `sandman quotas status --json`.
+
+**Check.**
+1. `sandman quotas status --json`: inspect `config`, active jobs, waiting
+   jobs, fleet/project/pipeline usage, and diagnostics (scope, dimension,
+   limit, requested).
+2. Identify the limiting scope/dimension and whether jobs are long-running
+   or stuck (`sandman explain job <id>`).
+3. Check whether an override or limit was recently changed and whether
+   admissions were paused by disk pressure instead.
+
+**Remediation.**
+- Let active jobs finish/cancel stuck ones to release reservations; verify
+  `activeJobs` drops in `sandman quotas status`.
+- Adjust limits/overrides via `sandman quotas set --file ...` if capacity
+  is intentionally available; do not bypass queue mode by restarting the
+  daemon.
+- If admissions are paused by disk pressure, resolve disk pressure first.
+
+**Escalation.** `platform-on-call`; escalate to the pipeline owner if
+queued jobs should be cancelled or limits increased.
+
+---
+
+## notification-delivery-failing
+
+**Alert code:** `notification_delivery_failing` (owned by `platform-on-call`)
+
+**Symptom.** Durable notification deliveries are pending (warning) or dead
+after bounded retries (critical). Status is in
+`GET /api/v1/notifications/status` and metric gauges
+`sandman_notifications_*`.
+
+**Check.**
+1. `sandman notifications status --json`: inspect pending/dead delivery
+   records, integration IDs, attempt counts, next attempt times, and redacted
+   last errors.
+2. Verify integration endpoint reachability, credentials/secret references
+   in the secret store, and webhook/chat/email configuration.
+3. Confirm secrets/endpoint tokens have not been recorded: state/status
+   should show `[REDACTED]` values only.
+
+**Remediation.**
+- Fix the endpoint/secret reference and save config; pending deliveries
+  resume automatically with persisted backoff state.
+- Dead deliveries are not retried automatically: ack/fix the cause, then
+  enqueue a fresh test/event if needed (`sandman notifications test`).
+- Do not edit delivery state files by hand.
+
+**Escalation.** `platform-on-call`; escalate to the integration owner for
+external endpoint outages.
+
+---
+
+## backup-schedule-failing
+
+**Alert code:** `backup_schedule_failing` (owned by `data-on-call`)
+
+**Symptom.** Automated backup schedule has consecutive failures (warning
+1–2, critical >=3). Schedule status, artifacts, and alerts are exposed by
+`sandman backup-schedule status --json` and
+`GET /api/v1/backup/schedule/status`.
+
+**Check.**
+1. `sandman backup-schedule status --json`: inspect `lastFailureCode`,
+   `lastFailureReason`, `lastVerification`, retained artifacts, and next
+   run.
+2. Check state filesystem free space/inodes, write permissions, and
+   `sandman doctor`; run a manual verified backup if safe:
+   `sandman backup /tmp/sandman-backup-check.tar.gz` and
+   `sandman backup verify /tmp/sandman-backup-check.tar.gz`.
+3. Check retention settings (`retentionCount`, `retentionAge`,
+   `maxTotalBytes`) and whether artifacts are being pruned.
+
+**Remediation.**
+- Fix the underlying storage/permission/verification fault, then trigger
+  `sandman backup-schedule run-now --json` and require success/verification
+  passed.
+- Use `sandman backup restore-drill <artifact> --json` to validate the new
+  archive before relying on it.
+- Do not disable verification to silence failures.
+
+**Escalation.** `data-on-call`; escalate to `storage-on-call` for disk
+problems and `platform-on-call` for daemon issues.
+
+---
+
+## daemon-shutdown
+
+**Alert code:** `daemon_shutdown` (owned by `platform-on-call`)
+
+**Symptom.** A daemon is in graceful shutdown `draining` or `stopped` state
+and rejects new mutating work. Status is exposed by
+`sandman shutdown-status --json` (`GET /api/v1/shutdown/status`) and
+`sandman_shutdown_state`.
+
+**Check.**
+1. Confirm whether shutdown is expected (deploy/restart/maintenance).
+2. Inspect `inFlightJobs`, configured policy (`cancel` or `drain`), timeout,
+   and started/finished timestamps.
+3. Check daemon logs for drain completion, cancel requests, or persistence
+   errors.
+
+**Remediation.**
+- For an expected shutdown, wait for completion/restart; verify after start
+  that `state` is `running`, `acceptingWork` is true, and stale jobs/leases
+  were reconciled.
+- If shutdown is unexpected or stuck, inspect in-flight jobs and logs; do
+  not kill the process until terminal records/leases settle unless the
+  timeout has elapsed (restart recovery handles stale running work).
+
+**Escalation.** `platform-on-call`; escalate to the service owner for an
+unexpected restart loop.

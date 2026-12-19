@@ -119,6 +119,12 @@ type jobQuotaAdmission interface {
 	Acquire(pl pipelineRec, rec *jobRec, rj *runningJob) (func(), *client.JobQuotaDecision, error)
 }
 
+// jobDiskPressureGate checks disk-pressure admission before quotas. A
+// critical-pressure refusal fails the job with structured evidence.
+type jobDiskPressureGate interface {
+	Check(pl pipelineRec, rec *jobRec) error
+}
+
 // jobOutputHandler owns the job's output revision assembly: opening the
 // output commit, merging datum contributions into the staging directory,
 // checking output-repository presence, and recognizing a missing output
@@ -182,32 +188,36 @@ type jobLifecycle interface {
 // job record, prepared inputs, execution context, and dedup table the
 // orchestration flow hands it.
 type jobOrchestrator struct {
-	lifecycle   jobLifecycle
-	settlements jobSettlementFactory
-	placement   jobPlacer
-	inputs      jobInputPreparer
-	dedup       jobDedupPlanner
-	environment jobEnvironmentProvisioner
-	outputs     jobOutputHandler
-	dispatch    jobWorkerDispatcher
-	deadline    jobDeadline
-	quality     jobQualityEvaluator
-	quota       jobQuotaAdmission
+	daemon       *daemon
+	lifecycle    jobLifecycle
+	settlements  jobSettlementFactory
+	placement    jobPlacer
+	inputs       jobInputPreparer
+	dedup        jobDedupPlanner
+	environment  jobEnvironmentProvisioner
+	outputs      jobOutputHandler
+	dispatch     jobWorkerDispatcher
+	deadline     jobDeadline
+	quality      jobQualityEvaluator
+	quota        jobQuotaAdmission
+	diskPressure jobDiskPressureGate
 }
 
 func (d *daemon) newJobOrchestrator() *jobOrchestrator {
 	return &jobOrchestrator{
-		lifecycle:   daemonJobLifecycle{d: d},
-		settlements: daemonJobSettlementFactory{d: d},
-		placement:   daemonJobPlacer{d: d},
-		inputs:      daemonJobInputPreparer{d: d},
-		dedup:       daemonJobDedupPlanner{d: d},
-		environment: daemonJobEnvironmentProvisioner{d: d},
-		outputs:     daemonJobOutputHandler{d: d},
-		dispatch:    daemonJobWorkerDispatcher{d: d},
-		deadline:    daemonJobDeadline{d: d},
-		quality:     daemonJobQualityEvaluator{d: d},
-		quota:       daemonJobQuota{d: d},
+		daemon:       d,
+		lifecycle:    daemonJobLifecycle{d: d},
+		settlements:  daemonJobSettlementFactory{d: d},
+		placement:    daemonJobPlacer{d: d},
+		inputs:       daemonJobInputPreparer{d: d},
+		dedup:        daemonJobDedupPlanner{d: d},
+		environment:  daemonJobEnvironmentProvisioner{d: d},
+		outputs:      daemonJobOutputHandler{d: d},
+		dispatch:     daemonJobWorkerDispatcher{d: d},
+		deadline:     daemonJobDeadline{d: d},
+		quality:      daemonJobQualityEvaluator{d: d},
+		quota:        daemonJobQuota{d: d},
+		diskPressure: daemonJobDiskPressure{d: d},
 	}
 }
 
@@ -295,6 +305,16 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 		// Without a durable request record the job cannot run or be
 		// recovered; persistJob already made the failure observable.
 		return
+	}
+
+	// Disk-pressure admission pause: evaluated after the queued record is
+	// durable and before quota admission; critical pressure fails the job
+	// with a structured decision and never starts execution.
+	if propagated == "" && o.diskPressure != nil {
+		if err := o.diskPressure.Check(pl, rec); err != nil {
+			_ = settlement.Fail(err.Error(), "disk pressure admission")
+			return
+		}
 	}
 
 	// Resource quota admission: fleet/project/pipeline limits are evaluated
@@ -534,6 +554,9 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	settleTimeout := func() bool {
 		if !rj.timedOut.Load() {
 			return false
+		}
+		if !rec.TimedOut {
+			o.daemon.runtime().deadlineExpiredTotal.Add(1)
 		}
 		rec.TimedOut = true
 		rec.Timeout = rj.timeoutEvidence()

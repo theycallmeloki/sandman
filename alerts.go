@@ -84,6 +84,36 @@ var alertCatalog = []alertDef{
 		Owner:   "storage-on-call",
 		Runbook: "docs/runbook-alerts.md#inode-pressure",
 	},
+	{
+		Code:    "disk_pressure_admissions_paused",
+		Title:   "Disk-pressure admission pause or warning",
+		Owner:   "storage-on-call",
+		Runbook: "docs/runbook-alerts.md#disk-pressure-admissions-paused",
+	},
+	{
+		Code:    "quota_waiting",
+		Title:   "Jobs waiting on resource quotas",
+		Owner:   "platform-on-call",
+		Runbook: "docs/runbook-alerts.md#quota-waiting",
+	},
+	{
+		Code:    "notification_delivery_failing",
+		Title:   "Notification delivery pending or dead",
+		Owner:   "platform-on-call",
+		Runbook: "docs/runbook-alerts.md#notification-delivery-failing",
+	},
+	{
+		Code:    "backup_schedule_failing",
+		Title:   "Scheduled backups failing",
+		Owner:   "data-on-call",
+		Runbook: "docs/runbook-alerts.md#backup-schedule-failing",
+	},
+	{
+		Code:    "daemon_shutdown",
+		Title:   "Daemon graceful shutdown in progress",
+		Owner:   "platform-on-call",
+		Runbook: "docs/runbook-alerts.md#daemon-shutdown",
+	},
 }
 
 func alertDefFor(code string) alertDef {
@@ -371,6 +401,71 @@ func classifyAlerts(rep *client.HealthReport, now time.Time, daemonUp bool) {
 			} else {
 				reason = fmt.Sprintf("state filesystem inodes are %.1f%% used (warning %.0f%%, critical %.0f%%)",
 					rep.Storage.UsedInodePercent, storageWarningPercent, storageCriticalPercent)
+			}
+		case "disk_pressure_admissions_paused":
+			switch {
+			case rep.AdmissionsPaused:
+				status = client.AlertStatusCritical
+				reason = fmt.Sprintf("disk-pressure state %s; new admissions paused", rep.DiskPressureState)
+			case rep.DiskPressureState == client.DiskPressureStateCritical:
+				status = client.AlertStatusWarning
+				reason = "disk-pressure state critical"
+			case rep.DiskPressureState == client.DiskPressureStateWarning:
+				status = client.AlertStatusWarning
+				reason = "disk-pressure state warning; safe reclaim active"
+			case rep.DiskPressureState == client.DiskPressureStateUnknown:
+				status = client.AlertStatusUnknown
+				reason = "disk-pressure state unknown (capacity unreadable)"
+			default:
+				status = client.AlertStatusHealthy
+				reason = "disk pressure below thresholds; admissions active"
+			}
+		case "quota_waiting":
+			switch {
+			case rep.QuotaWaitingJobs > 0:
+				status = client.AlertStatusWarning
+				reason = fmt.Sprintf("%d job(s) waiting on quota capacity (%d active)", rep.QuotaWaitingJobs, rep.QuotaActiveJobs)
+			case !rep.QuotaEnabled:
+				status = client.AlertStatusHealthy
+				reason = "quota enforcement disabled; no quota waiters"
+			default:
+				status = client.AlertStatusHealthy
+				reason = fmt.Sprintf("no quota waiters (%d active reservations)", rep.QuotaActiveJobs)
+			}
+		case "notification_delivery_failing":
+			switch {
+			case rep.NotificationDead > 0:
+				status = client.AlertStatusCritical
+				reason = fmt.Sprintf("%d dead notification deliver(ies); %d pending", rep.NotificationDead, rep.NotificationPending)
+			case rep.NotificationPending > 0:
+				status = client.AlertStatusWarning
+				reason = fmt.Sprintf("%d pending notification deliver(ies)", rep.NotificationPending)
+			default:
+				status = client.AlertStatusHealthy
+				reason = "no pending or dead notifications"
+			}
+		case "backup_schedule_failing":
+			switch {
+			case rep.BackupScheduleFailures >= 3:
+				status = client.AlertStatusCritical
+				reason = fmt.Sprintf("%d consecutive scheduled backup failures", rep.BackupScheduleFailures)
+			case rep.BackupScheduleFailures > 0:
+				status = client.AlertStatusWarning
+				reason = fmt.Sprintf("%d consecutive scheduled backup failure(s)", rep.BackupScheduleFailures)
+			case !rep.BackupScheduleEnabled:
+				status = client.AlertStatusHealthy
+				reason = "backup schedule disabled; no scheduled failures"
+			default:
+				status = client.AlertStatusHealthy
+				reason = "scheduled backups healthy"
+			}
+		case "daemon_shutdown":
+			if rep.ShutdownState == "draining" || rep.ShutdownState == "stopped" {
+				status = client.AlertStatusWarning
+				reason = "daemon graceful shutdown is " + rep.ShutdownState + " (new work rejected)"
+			} else {
+				status = client.AlertStatusHealthy
+				reason = "daemon accepting work"
 			}
 		}
 		alerts = append(alerts, makeAlert(def.Code, status, reason))

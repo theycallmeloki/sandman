@@ -66,7 +66,8 @@ func newHostStatusCmd() *cobra.Command {
 func newHostDrainCmd() *cobra.Command {
 	var asJSON bool
 	var timeout, cancelPolicy, reason string
-	var cancel bool
+	var cancel, wait bool
+	var waitTimeout time.Duration
 	cmd := &cobra.Command{
 		Use:           "drain <name>",
 		Short:         "stop new placement on a host and let in-flight jobs finish (or follow the timeout policy)",
@@ -109,6 +110,34 @@ func newHostDrainCmd() *cobra.Command {
 				if err != nil {
 					return failHostDrainError(cmd, asJSON, "host drain", err)
 				}
+				if wait {
+					deadline := time.Now().Add(waitTimeout)
+					for {
+						st, serr := cliClient().WorkerDrainStatus()
+						if serr != nil {
+							return failHostDrainError(cmd, asJSON, "host drain wait", serr)
+						}
+						var found *client.WorkerDrainHostStatus
+						for i := range st.Hosts {
+							if st.Hosts[i].Name == args[0] {
+								found = &st.Hosts[i]
+								break
+							}
+						}
+						if found == nil || !found.Registered || (found.InFlight == 0 && found.LeaseCount == 0) {
+							if found != nil {
+								res.Host = *found
+							}
+							break
+						}
+						if time.Now().After(deadline) {
+							return failProduct(cmd, asJSON, ErrorCodeOperation, 1, 0,
+								fmt.Errorf("host drain: host %q still has %d in-flight job(s) and %d lease(s) after %s",
+									args[0], found.InFlight, found.LeaseCount, waitTimeout), false)
+						}
+						time.Sleep(200 * time.Millisecond)
+					}
+				}
 				if asJSON {
 					if err := writeVersionedJSON(cmd.OutOrStdout(), client.WorkerDrainSchemaVersion, res); err != nil {
 						return failProduct(cmd, asJSON, ErrorCodeOperation, 1, 0,
@@ -125,6 +154,8 @@ func newHostDrainCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cancelPolicy, "cancel-policy", "", "in-flight policy on timeout: wait or cancel (default: cancel when --timeout > 0, otherwise wait)")
 	cmd.Flags().BoolVar(&cancel, "cancel", false, "cancel in-flight jobs on the host (immediately unless --timeout is also set)")
 	cmd.Flags().StringVar(&reason, "reason", "", "bounded printable operator reason recorded with the drain")
+	cmd.Flags().BoolVar(&wait, "wait", false, "wait until the host has no in-flight jobs/leases (bounded by --wait-timeout)")
+	cmd.Flags().DurationVar(&waitTimeout, "wait-timeout", 5*time.Minute, "maximum wait for --wait to reach zero in-flight jobs/leases")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable worker drain result JSON")
 	productFlagErrors(cmd, &asJSON)
 	return cmd

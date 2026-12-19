@@ -139,4 +139,5 @@ func (d *daemon) emitOperationalMetrics(w io.Writer) {
 	fmt.Fprintf(w, "# HELP sandman_reclaimable_known Whether the reclaimable object estimate could be computed.\n# TYPE sandman_reclaimable_known gauge\nsandman_reclaimable_known %d\n", reclaimableKnown)
 	fmt.Fprintf(w, "# HELP sandman_reclaimable_bytes Estimated bytes reclaimable by garbage collection.\n# TYPE sandman_reclaimable_bytes gauge\nsandman_reclaimable_bytes %d\n", rep.ReclaimableStorage.Bytes)
 	fmt.Fprintf(w, "# HELP sandman_reclaimable_objects Estimated objects reclaimable by garbage collection.\n# TYPE sandman_reclaimable_objects gauge\nsandman_reclaimable_objects %d\n", rep.ReclaimableStorage.Objects)
+	d.emitLifecycleMetrics(w)
 }

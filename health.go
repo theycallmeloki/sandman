@@ -212,6 +212,27 @@ func (d *daemon) healthReport(now time.Time) (client.HealthReport, error) {
 		}
 	}
 	rep.Storage = d.storageHealth()
+	if dp, derr := d.diskPressureStatusNow(); derr == nil {
+		rep.DiskPressureState = dp.State
+		rep.AdmissionsPaused = dp.PausedAdmissions
+	}
+	if qst, qerr := d.quotaStatus(); qerr == nil {
+		rep.QuotaEnabled = qst.Enabled
+		rep.QuotaActiveJobs = len(qst.ActiveJobs)
+		rep.QuotaWaitingJobs = len(qst.WaitingJobs)
+	}
+	if nst, nerr := d.notificationStatus(); nerr == nil {
+		rep.NotificationsEnabled = nst.Enabled
+		rep.NotificationPending = nst.Pending
+		rep.NotificationDelivered = nst.Delivered
+		rep.NotificationDead = nst.Dead
+	}
+	if bst, berr := d.backupScheduleStatus(now); berr == nil {
+		rep.BackupScheduleEnabled = bst.Config.Enabled
+		rep.BackupScheduleFailures = bst.ConsecutiveFailures
+		rep.BackupScheduleArtifacts = len(bst.Artifacts)
+	}
+	rep.ShutdownState = d.shutdownStatus().State
 	d.collectQueueHealth(now, &rep)
 	classifyHealth(&rep, now)
 	return rep, nil
@@ -582,6 +603,9 @@ func (d *daemon) collectHostHealth(now time.Time, rep *client.HealthReport) {
 		} else {
 			rep.Hosts.Unavailable++
 			rep.UnavailableWorkers++
+		}
+		if h.Drained {
+			rep.DrainedHosts++
 		}
 	}
 }

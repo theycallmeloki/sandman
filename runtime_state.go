@@ -134,6 +134,21 @@ type runtimeState struct {
 	notifyInitMu  sync.Mutex
 	notifyMgr     *notificationManager
 	notifyStarted bool
+	// Graceful shutdown state: shuttingDown gates new work immediately;
+	// shutdownState/policy/timeout/started/finished back the status API.
+	shuttingDown       atomic.Bool
+	shutdownMu         sync.Mutex
+	shutdownState      string
+	shutdownPolicy     string
+	shutdownTimeout    string
+	shutdownStartedAt  string
+	shutdownFinishedAt string
+	// Disk-pressure manager lifecycle and the reclaim fault-injection seam.
+	diskPressureInitMu    sync.Mutex
+	diskPressureMgr       *diskPressureManager
+	diskPressureStarted   bool
+	diskPressureReclaimFn func(time.Time) (client.RetentionApplyResult, error)
+	deadlineExpiredTotal  atomic.Int64
 	// publicationFault is the publication crash-injection seam (nil in
 	// production).
 	publicationFault func(step string, cm client.Commit) error

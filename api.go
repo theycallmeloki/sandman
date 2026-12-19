@@ -147,6 +147,9 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerCapabilityRoutes(mux)
 	d.registerQuotaRoutes(mux)
 	d.registerNotificationRoutes(mux)
+	d.registerShutdownRoutes(mux)
+	d.registerDiskPressureRoutes(mux)
+	d.registerCapacityRoutes(mux)
 	mux.HandleFunc("GET /api/v1/dag", d.instrument("dag.get", hErr(d.dagH)))
 	mux.HandleFunc("GET /api/v1/backup", d.instrument("backup", hErr(d.backupH)))
 	d.registerBackupScheduleRoutes(mux)
@@ -233,6 +236,7 @@ func (d *daemon) apiHandler() http.Handler {
 	if d.auth.enabled() {
 		h = basicAuth(d.auth, h)
 	}
+	h = d.shutdownGate(h)
 	// audit outside auth: a rejected mutation attempt is still part of
 	// the history (the record carries the 401 status)
 	return d.auditHTTP(h)

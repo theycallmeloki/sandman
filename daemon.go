@@ -235,7 +235,15 @@ func cmdDaemon(args []string) {
 	contextPack := fs.String("context-pack", "", "directory of a context pack served read-only through MCP (optional)")
 	bind := fs.String("bind", "", "listen address (default all interfaces; use 127.0.0.1 for loopback only)")
 	noMDNS := fs.Bool("no-mdns", false, "disable mDNS advertisement and browsing")
+	shutdownPolicy := fs.String("shutdown-policy", shutdownPolicyCancel, "graceful shutdown policy: cancel (kill in-flight jobs now) or drain (wait up to -shutdown-timeout)")
+	shutdownTimeout := fs.Duration("shutdown-timeout", 15*time.Second, "graceful shutdown drain/cancel wait before closing the API")
 	fs.Parse(args)
+	if !validShutdownPolicy(*shutdownPolicy) {
+		log.Fatalf("shutdown-policy: must be %q or %q", shutdownPolicyCancel, shutdownPolicyDrain)
+	}
+	if *shutdownTimeout <= 0 {
+		log.Fatalf("shutdown-timeout: must be positive")
+	}
 	auth, err := authFromEnv(*authUser, *authPass, *authPassFile)
 	if err != nil {
 		log.Fatalf("auth: %v", err)
@@ -293,6 +301,7 @@ func cmdDaemon(args []string) {
 	d.startJobRetention() // terminal job scratch is not authoritative; bound it
 	d.startBackupScheduler()
 	d.startNotificationDispatcher()
+	d.startDiskPressureMonitor()
 
 	if !*noMDNS {
 		server, err := advertiseMDNS(*name, *port, "daemon", "")
@@ -366,31 +375,33 @@ func cmdDaemon(args []string) {
 	// next start, destroying in-progress work on every restart.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		<-ctx.Done()
+		d.beginShutdown(*shutdownPolicy, *shutdownTimeout)
+		log.Printf("sandmand: graceful shutdown starting: policy=%s timeout=%s inFlight=%d",
+			*shutdownPolicy, *shutdownTimeout, d.countRunningJobs())
+		d.shutdownJobs(*shutdownPolicy, *shutdownTimeout)
 		if n := d.countRunningJobs(); n > 0 {
-			log.Printf("sandmand: shutting down: cancelling %d in-flight jobs", n)
+			log.Printf("sandmand: shutdown timeout with %d job(s) still settling", n)
 		}
-		d.cancelAllRunningJobs()
-		// bounded settle window: cancelled jobs write their killed
-		// records; the containers are already dead, so a straggler only
-		// leaves a record marked failed at next start — never lost work
-		deadline := time.Now().Add(15 * time.Second)
-		for time.Now().Before(deadline) && d.countRunningJobs() > 0 {
-			time.Sleep(250 * time.Millisecond)
-		}
+		d.stopBackupScheduler()
 		drainCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := apiSrv.Shutdown(drainCtx); err != nil {
 			log.Printf("sandmand: api drain: %v", err)
 		}
 		ln.Close()
+		d.finishShutdown()
+		log.Printf("sandmand: graceful shutdown complete: state=%s", d.shutdownStatus().State)
 	}()
 
 	for {
 		c, err := ln.Accept()
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
+				<-shutdownDone
 				return // graceful shutdown closed the listener
 			}
 			// transient accept failure: log and back off rather than

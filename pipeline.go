@@ -759,6 +759,10 @@ func (d *daemon) spawnJob(rec *pipelineRec, heads []client.Commit, propagated, i
 	if id == "" {
 		id = newJobID(d.name)
 	}
+	if d.isShuttingDown() {
+		log.Printf("pipeline %s: not starting job %s during graceful shutdown", rec.Pipeline.Name, id)
+		return id
+	}
 	// Opt-in context-pack preflight: a pipeline declaring requires refuses
 	// to dispatch unless its pack's subject meets every applicable
 	// requirement at this moment. The refusal is a failed job record for

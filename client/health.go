@@ -167,16 +167,30 @@ type HealthReport struct {
 	OldestOpenCommit       *OpenCommit `json:"oldestOpenCommit"`
 
 	UnavailableWorkers             int     `json:"unavailableWorkers"`
+	DrainedHosts                   int     `json:"drainedHosts,omitempty"`
 	FailedMetadataWrites           int     `json:"failedMetadataWrites"`
 	LastMetadataWriteFailureAt     *string `json:"lastMetadataWriteFailureAt"`
 	LastSuccessfulBackup           *string `json:"lastSuccessfulBackup"`
 	LastSuccessfulBackupAgeSeconds *int64  `json:"lastSuccessfulBackupAgeSeconds"`
 
-	ReclaimableStorage ReclaimableStorage `json:"reclaimableStorage"`
-	Storage            StorageHealth      `json:"storage"`
-	Queue              QueueHealth        `json:"queue"`
-	Alerts             []HealthAlert      `json:"alerts"`
-	Issues             []HealthIssue      `json:"issues"`
+	ReclaimableStorage      ReclaimableStorage `json:"reclaimableStorage"`
+	Storage                 StorageHealth      `json:"storage"`
+	DiskPressureState       string             `json:"diskPressureState,omitempty"`
+	AdmissionsPaused        bool               `json:"admissionsPaused,omitempty"`
+	Queue                   QueueHealth        `json:"queue"`
+	QuotaEnabled            bool               `json:"quotaEnabled"`
+	QuotaActiveJobs         int                `json:"quotaActiveJobs"`
+	QuotaWaitingJobs        int                `json:"quotaWaitingJobs"`
+	NotificationsEnabled    bool               `json:"notificationsEnabled"`
+	NotificationPending     int                `json:"notificationPending"`
+	NotificationDelivered   int                `json:"notificationDelivered"`
+	NotificationDead        int                `json:"notificationDead"`
+	BackupScheduleEnabled   bool               `json:"backupScheduleEnabled"`
+	BackupScheduleFailures  int                `json:"backupScheduleFailures"`
+	BackupScheduleArtifacts int                `json:"backupScheduleArtifacts"`
+	ShutdownState           string             `json:"shutdownState,omitempty"`
+	Alerts                  []HealthAlert      `json:"alerts"`
+	Issues                  []HealthIssue      `json:"issues"`
 }
 
 // Health fetches the control plane's operational health snapshot.

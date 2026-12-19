@@ -34,6 +34,35 @@ Existing alert, queue, failed-chain, storage, and inode gauges are documented
 by their `# HELP` lines in `metrics_ops.go` and the alert runbook at
 `docs/runbook-alerts.md`.
 
+## Lifecycle gauges
+
+| Metric | Meaning |
+|---|---|
+| `sandman_disk_pressure_paused` | `1` when critical disk pressure pauses admissions. |
+| `sandman_disk_pressure_state{state="..."}` | Labeled state gauge (`normal`, `warning`, `critical`, `unknown`) with value `1`. |
+| `sandman_disk_pressure_reclaim_total` | Safe reclaim attempts triggered by pressure/manual requests. |
+| `sandman_disk_pressure_reclaim_failures_total` | Reclaim attempts that failed. |
+| `sandman_quota_enabled` | `1` when quota enforcement is enabled. |
+| `sandman_quota_active_jobs` | Active quota reservations. |
+| `sandman_quota_waiting_jobs` | Jobs waiting in queue mode for quota capacity. |
+| `sandman_notifications_enabled` | `1` when notification integrations are enabled. |
+| `sandman_notifications_pending` / `_delivered` / `_dead` | Durable notification delivery counts. |
+| `sandman_worker_drained_hosts` | Hosts drained or draining from placement. |
+| `sandman_worker_drain_inflight_jobs` | In-flight jobs on drained hosts. |
+| `sandman_worker_drain_leases` | Placement leases held by drained hosts. |
+| `sandman_backup_schedule_enabled` | `1` when automated backups are enabled. |
+| `sandman_backup_schedule_consecutive_failures` | Consecutive schedule failures. |
+| `sandman_backup_schedule_artifacts` | Retained scheduled artifacts. |
+| `sandman_shutdown_state{state="..."}` | Graceful shutdown state gauge (`running`, `draining`, `stopped`). |
+| `sandman_shutdown_inflight_jobs` | In-flight jobs observed in shutdown status. |
+| `sandman_shutdown_accepting_work` | `1` when mutating work is accepted. |
+| `sandman_job_deadline_expired_total` | Whole-job deadline expiration settlements (counter). |
+
+Lifecycle alert codes `disk_pressure_admissions_paused`, `quota_waiting`,
+`notification_delivery_failing`, `backup_schedule_failing`, and
+`daemon_shutdown` are part of the same `sandman_alert_status` series and have
+runbook sections in `docs/runbook-alerts.md`.
+
 ## Stability and redaction
 
 - Metric names and label sets are stable; labels contain only static alert

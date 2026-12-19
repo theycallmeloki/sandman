@@ -1333,6 +1333,9 @@ type Job struct {
 	// or refused with diagnostics) recorded for the job when quotas are
 	// evaluated.
 	Quota *JobQuotaDecision `json:"quota,omitempty"`
+	// DiskPressure is the structured admission-pause decision recorded when
+	// critical disk pressure refused new work.
+	DiskPressure *DiskPressureDecision `json:"diskPressure,omitempty"`
 	// Quality is the job's terminal quality-gate outcome for pipelines that
 	// declare a quality block. The job state stays "failure" for a failed
 	// gate; Quality distinguishes a plain rejection from a quarantined or
