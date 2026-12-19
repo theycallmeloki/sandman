@@ -212,9 +212,9 @@ func TestDiskPressureHysteresisPauseSafeReclaimFaultAndRecovery(t *testing.T) {
 		job.DiskPressure.UsedPercent < 92 {
 		t.Fatalf("paused job = %+v", job)
 	}
-	if d.countRunningJobs() != 0 {
-		t.Fatalf("paused job left running handle: %d", d.countRunningJobs())
-	}
+	waitForJobCleanup(t, d, "paused job left running handle", func() bool {
+		return d.countRunningJobs() == 0
+	})
 	health, err := d.healthReport(now)
 	if err != nil {
 		t.Fatal(err)

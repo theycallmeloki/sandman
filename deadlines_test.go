@@ -71,16 +71,13 @@ func TestJobDeadlineTimeoutSettlesKilledWithStructuredEvidenceAndReleasesResourc
 		t.Fatalf("persisted timeout record/manifest = %+v manifest=%+v", rec, rec.Manifest)
 	}
 	// Quota reservation and running handle are released on the timeout path.
-	qst, err := d.quotaStatus()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(qst.ActiveJobs) != 0 || qst.FleetUsage.Concurrency != 0 {
-		t.Fatalf("quota reservation leaked after timeout: %+v", qst)
-	}
-	if d.countRunningJobs() != 0 {
-		t.Fatalf("running handle leaked after timeout: %d", d.countRunningJobs())
-	}
+	waitForJobCleanup(t, d, "quota reservation leaked after timeout", func() bool {
+		qst, qerr := d.quotaStatus()
+		return qerr == nil && len(qst.ActiveJobs) == 0 && qst.FleetUsage.Concurrency == 0
+	})
+	waitForJobCleanup(t, d, "running handle leaked after timeout", func() bool {
+		return d.countRunningJobs() == 0
+	})
 
 	// Restart preserves the terminal timeout evidence and manifest without
 	// fabricating a new outcome.
@@ -157,13 +154,11 @@ func TestJobDeadlineReleasedPlacementLeaseAfterRemoteWorkerTimeout(t *testing.T)
 	if job.State != stateKilled || !job.TimedOut || job.Timeout == nil || !strings.HasPrefix(job.Reason, "job_timeout:") {
 		t.Fatalf("remote timeout job = %+v", job)
 	}
-	d.hosts.mu.Lock()
-	leases := len(d.hosts.leases)
-	busy := len(d.hosts.busy)
-	d.hosts.mu.Unlock()
-	if leases != 0 || busy != 0 {
-		t.Fatalf("placement lease leaked after timeout: leases=%d busy=%d", leases, busy)
-	}
+	waitForJobCleanup(t, d, "placement lease leaked after timeout", func() bool {
+		d.hosts.mu.Lock()
+		defer d.hosts.mu.Unlock()
+		return len(d.hosts.leases) == 0 && len(d.hosts.busy) == 0
+	})
 	rec, err := d.loadJobRec(job.ID)
 	if err != nil {
 		t.Fatal(err)

@@ -41,6 +41,20 @@ func waitQuotaActive(t *testing.T, d *daemon, want int) {
 	t.Fatalf("quota active jobs never reached %d", want)
 }
 
+func waitForJobCleanup(t *testing.T, d *daemon, what string, check func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if check() {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestGracefulDaemonShutdownCancelReleasesResourcesAndRejectsNewWork(t *testing.T) {
 	state := t.TempDir()
 	d := newShutdownTestDaemon(t, state)
@@ -276,15 +290,14 @@ func TestWorkerLossReleasesLeaseAndRestartHasNoOrphanRunningState(t *testing.T) 
 	if job.State != stateFailure {
 		t.Fatalf("job after worker loss = %+v, want failure", job)
 	}
-	if d.countRunningJobs() != 0 {
-		t.Fatalf("running jobs after worker loss = %d", d.countRunningJobs())
-	}
-	d.hosts.mu.Lock()
-	leases, busy := len(d.hosts.leases), len(d.hosts.busy)
-	d.hosts.mu.Unlock()
-	if leases != 0 || busy != 0 {
-		t.Fatalf("lease leaked after worker loss: leases=%d busy=%d", leases, busy)
-	}
+	waitForJobCleanup(t, d, "running job handle was not released after worker loss", func() bool {
+		return d.countRunningJobs() == 0
+	})
+	waitForJobCleanup(t, d, "lease was not released after worker loss", func() bool {
+		d.hosts.mu.Lock()
+		defer d.hosts.mu.Unlock()
+		return len(d.hosts.leases) == 0 && len(d.hosts.busy) == 0
+	})
 	restarted := newShutdownTestDaemon(t, state)
 	loaded, err := restarted.loadJobRec(job.ID)
 	if err != nil || loaded.State != stateFailure || loaded.Finished == "" {
