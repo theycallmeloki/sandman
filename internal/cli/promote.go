@@ -277,6 +277,9 @@ func printPromotionPlan(w io.Writer, p client.PromotionPlan) {
 	}
 	fmt.Fprintf(w, "no changes: %t\n", p.NoChanges)
 	fmt.Fprintf(w, "validation policy: %s (allowEmpty=%t)\n", p.ValidationPolicy, p.AllowEmpty)
+	if p.DownstreamPolicy != "" {
+		fmt.Fprintf(w, "downstream policy: %s\n", p.DownstreamPolicy)
+	}
 	fmt.Fprintf(w, "plan hash: %s\n", p.PlanHash)
 	if len(p.Blocking) == 0 {
 		_, _ = fmt.Fprintln(w, "blocking: none")
@@ -371,6 +374,16 @@ func printPromotionPlan(w io.Writer, p client.PromotionPlan) {
 			fmt.Fprintf(w, " reason=%s", e.Reason)
 		}
 		_, _ = fmt.Fprintln(w)
+		if e.DownstreamOutcome != "" {
+			fmt.Fprintf(w, "    outcome=%s", e.DownstreamOutcome)
+			if e.RestoreTargetRevision != "" {
+				fmt.Fprintf(w, " restoreTarget=%s", e.RestoreTargetRevision)
+			}
+			if e.RecomputeJobID != "" {
+				fmt.Fprintf(w, " recomputeJob=%s", e.RecomputeJobID)
+			}
+			_, _ = fmt.Fprintln(w)
+		}
 		if e.Inconsistent {
 			fmt.Fprintf(w, "    inconsistent: currentOutput=%s %s\n", e.CurrentOutputRevision, e.InconsistentReason)
 		}
@@ -494,7 +507,7 @@ required and must match the reviewed plan's expectedDestinationHead.`,
 // revision. Rollback never notifies downstream pipelines and is never chained
 // recursively (a second rollback is refused until a new promotion applies).
 func newPromoteRollbackCmd() *cobra.Command {
-	var promotionID, expectHead, expectPlan, policy, idemKey string
+	var promotionID, expectHead, expectPlan, policy, downstream, idemKey string
 	var dryRun, allowEmpty, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "rollback <destination>",
@@ -537,12 +550,17 @@ and failure envelopes.`,
 				if err != nil {
 					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote rollback: %w", err), false)
 				}
+				normalizedDownstream, err := promotion.NormalizeDownstreamPolicy(downstream)
+				if err != nil {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote rollback: %w", err), false)
+				}
 				if dryRun {
 					res, err := cliClient().PromotePlan(client.PromotionPlanRequest{
 						Action:           promotion.ActionRollback,
 						Destination:      args[0],
 						PromotionID:      promotionID,
 						ValidationPolicy: normalizedPolicy,
+						DownstreamPolicy: normalizedDownstream,
 						AllowEmpty:       allowEmpty,
 					})
 					if err != nil {
@@ -591,6 +609,7 @@ and failure envelopes.`,
 					ExpectedDestinationHead: strings.ToLower(expectHead),
 					ExpectedPlanHash:        expectPlan,
 					ValidationPolicy:        normalizedPolicy,
+					DownstreamPolicy:        normalizedDownstream,
 					AllowEmpty:              allowEmpty,
 					IdempotencyKey:          key,
 				})
@@ -613,6 +632,7 @@ and failure envelopes.`,
 	cmd.Flags().StringVar(&expectHead, "expect-head", "", "required exact destination head commit (CAS precondition on apply)")
 	cmd.Flags().StringVar(&expectPlan, "expect-plan", "", "optional exact reviewed rollback plan hash pin")
 	cmd.Flags().StringVar(&policy, "validation-policy", promotion.PolicyRequire, "validation policy: require or advisory")
+	cmd.Flags().StringVar(&downstream, "downstream", promotion.DownstreamNone, "rollback downstream policy: none, recompute, or restore")
 	cmd.Flags().BoolVar(&allowEmpty, "allow-empty", false, "explicitly allow an empty rollback revision")
 	cmd.Flags().StringVar(&idemKey, "idempotency-key", "", "persistent rollback key; generated 32-hex when omitted")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable promotion audit/plan JSON document")
@@ -750,8 +770,17 @@ func printPromotionRecord(w io.Writer, rec client.PromotionRecord) {
 		fmt.Fprintf(w, "rollback of: %s\n", rec.RollbackOf)
 	}
 	fmt.Fprintf(w, "no changes: %t plan hash: %s\n", rec.NoChanges, rec.PlanHash)
+	if rec.DownstreamPolicy != "" {
+		fmt.Fprintf(w, "downstream policy: %s\n", rec.DownstreamPolicy)
+	}
 	fmt.Fprintf(w, "result: applied=%t branchMoved=%t fromHead=%s toHead=%s downstreamTriggered=%t",
 		rec.Result.Applied, rec.Result.BranchMoved, headLabel(rec.Result.FromHead), headLabel(rec.Result.ToHead), rec.Result.DownstreamTriggered)
+	if rec.Result.DownstreamRecomputed > 0 {
+		fmt.Fprintf(w, " downstreamRecomputed=%d", rec.Result.DownstreamRecomputed)
+	}
+	if rec.Result.DownstreamRestored > 0 {
+		fmt.Fprintf(w, " downstreamRestored=%d", rec.Result.DownstreamRestored)
+	}
 	if rec.Result.DeliveryKey != "" {
 		fmt.Fprintf(w, " deliveryKey=%s", rec.Result.DeliveryKey)
 	}
@@ -802,6 +831,16 @@ func printPromotionRecord(w io.Writer, rec client.PromotionRecord) {
 			fmt.Fprintf(w, " reason=%s", e.Reason)
 		}
 		_, _ = fmt.Fprintln(w)
+		if e.DownstreamOutcome != "" {
+			fmt.Fprintf(w, "    outcome=%s", e.DownstreamOutcome)
+			if e.RestoreTargetRevision != "" {
+				fmt.Fprintf(w, " restoreTarget=%s", e.RestoreTargetRevision)
+			}
+			if e.RecomputeJobID != "" {
+				fmt.Fprintf(w, " recomputeJob=%s", e.RecomputeJobID)
+			}
+			_, _ = fmt.Fprintln(w)
+		}
 		if e.Inconsistent {
 			fmt.Fprintf(w, "    inconsistent: currentOutput=%s %s\n", e.CurrentOutputRevision, e.InconsistentReason)
 		}

@@ -18,7 +18,8 @@ sandman promote plan <source> --to <destination> \
 The API exposes the same preview as
 `POST /api/v1/promotions/plan` with a JSON body matching
 `PromotionPlanRequest` (`source`, `destination`, optional `validationPolicy`,
-`allowEmpty`, `maxDiffFiles`, and an optional audited `override` request).
+optional rollback `downstreamPolicy` (`none`/`recompute`/`restore`), `allowEmpty`,
+`maxDiffFiles`, and an optional audited `override` request).
 
 References use the `repo@ref` convention:
 
@@ -51,7 +52,8 @@ sandman promote apply <source> --to <destination> --expect-head <commit> \
 The API exposes the same mutation as `POST /api/v1/promotions` with a strict
 JSON body matching `PromotionApplyRequest` (`action` defaults to `promote`,
 `source`, `destination`, required `expectedDestinationHead`, optional
-`expectedSourceCommit`, `expectedPlanHash`, `validationPolicy`, `allowEmpty`,
+`expectedSourceCommit`, `expectedPlanHash`, `validationPolicy`, optional rollback
+`downstreamPolicy` (`none`/`recompute`/`restore`), `allowEmpty`,
 optional `override` (`{actor, reason}`), and required `idempotencyKey`). The CLI generates a random 32-hex key when
 `--idempotency-key` is omitted and reports it in results and failure
 envelopes. `--expect-head` is required and must equal the reviewed plan's
@@ -171,10 +173,10 @@ evidence survives later state changes:
 
 | Area | Fields |
 | --- | --- |
-| Header | `schemaVersion`, `id`, `action`, `status` (`open`/`applied`/`completed`/`noop`/`rejected`/`conflict`/`aborted`), `idempotencyKey`, `requestHash`, `planHash` |
+| Header | `schemaVersion`, `id`, `action`, `status` (`open`/`applied`/`completed`/`noop`/`rejected`/`conflict`/`aborted`), `idempotencyKey`, `requestHash`, `planHash`, optional rollback `downstreamPolicy` |
 | Revisions | `source`, `destination.{ref,repo,branch,priorHead,resultingHead}`, `expectedDestinationHead`, `resultRevision`, `rollbackRevision` (`null` for no-op), optional `rollbackOf`, `noChanges` |
-| Evidence | `diff`, `provenance`, `validation`, `downstream[]`, `delivery` (preview/outcome snapshot) |
-| Result | `result.{applied,branchMoved,fromHead,toHead,downstreamTriggered,deliveryKey?,deliveryAction?,deliveryStateAtCompletion?}` |
+| Evidence | `diff`, `provenance`, `validation`, `downstream[]` (with rollback `downstreamOutcome`, `restoreTargetRevision`, `recomputeJobId`), `delivery` (preview/outcome snapshot) |
+| Result | `result.{applied,branchMoved,fromHead,toHead,downstreamTriggered,deliveryKey?,deliveryAction?,deliveryStateAtCompletion?,downstreamRecomputed?,downstreamRestored?}` |
 | Error/audit | `error` (`null` on success; otherwise `{code,message,blocking?,expectedDestinationHead?,currentDestinationHead?}`), `createdAt`, optional `appliedAt`, optional `completedAt`; `replayed` is response-only and never persisted |
 
 Plan/evidence/ref-resolution errors that occur before record reservation
@@ -194,13 +196,13 @@ The response is a `PromotionPlan`:
 
 | Area | Fields |
 | --- | --- |
-| Header | `schemaVersion`, `dryRun` (`true`), `action` (`promote`), `planHash`, `validationPolicy`, `allowEmpty` |
+| Header | `schemaVersion`, `dryRun` (`true`), `action` (`promote`), `planHash`, `validationPolicy`, optional rollback `downstreamPolicy`, `allowEmpty` |
 | Revisions | `source` (`ref`, `repo`, `branch`, `commit`, `originBranch`, optional `parent`/`description`/`createdAt`, `finished`, `empty`), `destination` (`ref`, `repo`, `branch`, `openCommits`), `expectedDestinationHead`, `resultRevision`, `rollbackRevision` (`null` for a no-op), `noChanges` |
 | Outcome | `applyable`, `blocking[]` (`code`, `message`, optional `checkIds`, optional `reasons[]`/`producerJobId`), `warnings[]` |
 | Diff | `diff.baseRevision`, `headRevision`, `baseBytes`, `headBytes`, `deltaBytes`, `counts.{added,modified,deleted}`, `totalChanges`, `truncated`, `files[]` (`path`, `change`, optional `baseHash`/`newHash`, `baseSize`, `newSize`, `deltaBytes`) |
 | Provenance | `provenance.sourceCommit`, `recordedProvenance[]`, `producerJobs[]` (`jobId`, `pipeline`, `pipelineVersion`, optional `specCommit`, `executionPlanHash`, `executionIdentityKey`, `manifestId`, `manifestAvailable`, `state`, `outputCommit`, optional `image`, `imageDigest`, `inputBindings[]`, `inputCommits[]`, optional `finished`, `datums.{total,processed,recovered,failed,skipped}`, `partialOutput`, `eligible`, `blockingReasons[]`, `qualityState`, optional `qualityContract`), `complete`, `unavailable[]` (`item`, `id`, `pipeline`, `reason`) |
 | Validation | `validation.policy`, `outcome`, `revision`, `checks[]` (`id`, `kind`, `pipeline`, `required`, `status`, `reason`, `evidence`), `overridden`, optional `override.{actor,reason,applied,overriddenChecks}` |
-| Impact | `downstream[]` (`pipeline`, `role`, `hop`, `repo`, `branch`, `state`, `stopped`, `willTrigger`, optional `reason`, `inputKeys[]`, `estimatedJobs`), `downstreamSummary.{direct,downstream,willTrigger,estimatedJobs}` |
+| Impact | `downstream[]` (`pipeline`, `role`, `hop`, `repo`, `branch`, `state`, `stopped`, `willTrigger`, optional `reason`, `inputKeys[]`, `estimatedJobs`, optional rollback `currentOutputRevision`/`inconsistent`/`inconsistentReason`/`downstreamOutcome`/`restoreTargetRevision`/`recomputeJobId`), `downstreamSummary.{direct,downstream,willTrigger,estimatedJobs,inconsistent,recompute,restore}` |
 | Delivery preview | `delivery.{key,existing,existingState,notify,action,reason}` |
 
 Arrays are always emitted as arrays (`[]`), never `null`, except explicitly
@@ -385,10 +387,68 @@ that will become inconsistent with the restored destination head. Each entry
 carries `currentOutputRevision` when the affected pipeline has an output branch
 head, and entries whose current output commit provenance derives transitively
 from the revision being removed set `inconsistent: true` with an
-`inconsistentReason`; `downstreamSummary.inconsistent` counts them. Rollback
-does not recompute or restore those outputs, so operators must recompute or
-restore them explicitly. Datasets with no current output head, or whose
-current output does not derive from the removed revision, are not flagged.
+`inconsistentReason`; `downstreamSummary.inconsistent` counts them. Datasets
+with no current output head, or whose current output does not derive from the
+removed revision, are not flagged.
+
+### Rollback downstream policies
+
+```sh
+sandman promote rollback <repo@branch> \
+  [--promotion <promotion-id>] [--dry-run] [--expect-head <commit>] \
+  [--expect-plan <plan-hash>] [--validation-policy require|advisory] \
+  [--downstream none|recompute|restore] [--allow-empty] \
+  [--idempotency-key <key>] [--json]
+```
+
+Rollback requests (`POST /api/v1/promotions/plan` or
+`POST /api/v1/promotions` with `action: "rollback"`, and
+`sandman promote rollback --downstream ...`) accept an optional
+`downstreamPolicy` in `none`, `recompute`, or `restore` (default `none`).
+Promote requests accept only the default; any other value is refused with
+`invalid_downstream_policy` (400). The normalized policy is part of the
+rollback plan hash and, when not `none`, the idempotency request hash.
+Rollback plans report `downstreamPolicy`; every downstream entry carries a
+deterministic `downstreamOutcome` (`none`, `recompute`, or `restore`), and
+`downstreamSummary.recompute`/`restore` count the selected entries.
+
+- `none` (default) preserves the historical rollback behavior: no downstream
+  branch is moved, no delivery is created or consumed, no job is spawned, and
+  every entry has `downstreamOutcome: "none"`,
+  `willTrigger: false`, and reason `"rollback does not notify downstream"`.
+  Inconsistent datasets remain for explicit operator action.
+- `recompute` marks inconsistent downstream datasets with
+  `downstreamOutcome: "recompute"`. Direct inconsistent entries that can be
+  triggered (running, not stopped/service, non-size-only inputs) report
+  `willTrigger: true`/`estimatedJobs: 1`; transitive inconsistent entries are
+  recomputed through normal upstream propagation and report
+  `willTrigger: false`. Apply restores the destination branch first, then
+  schedules a durable normal recompute job per eligible direct inconsistent
+  pipeline bound to the restored watched branch (deduplicating an existing
+  active input pairing). It sets `result.downstreamRecomputed` and
+  `result.downstreamTriggered` and records each `recomputeJobId`; it never
+  rewrites downstream branch heads or creates a destination delivery record.
+- `restore` selects `downstreamOutcome: "restore"` for inconsistent entries.
+  For each entry, planning walks the downstream output branch's parent history
+  from the current head and selects the nearest finished prior revision whose
+  transitive provenance derives from the restored destination revision and
+  not from the removed revision, verifying its content-addressed evidence.
+  The target is reported as `restoreTargetRevision`. Apply restores each
+  downstream output branch from `currentOutputRevision` to
+  `restoreTargetRevision` with a compare-and-swap after the destination CAS,
+  sets `result.downstreamRestored`, and does not create deliveries, notify
+  downstream pipelines, or spawn jobs for the restored revisions.
+
+`restore` refuses explicitly before any branch mutation when required restore
+evidence/targets are missing: the plan/apply returns HTTP 409
+`rollback_restore_unavailable` with `reason: "restore_target_missing"` when no
+prior finished output derived from the restored revision exists, or
+`reason: "restore_evidence_unavailable"` when the candidate target's
+ancestry/view/blob evidence cannot be read. `details[]` lists the structured
+restore gaps (`item`, `id`, `pipeline`, `reason`). No audit record is reserved
+and the destination and downstream heads remain unchanged. `restore` never
+recomputes or notifies, `recompute` never moves downstream branch heads, and
+`none` does neither.
 
 When the destination repository has job-managed output commits, plans also
 carry destination-scoped `managedCommits` lifecycle counts (`total`, `open`,
@@ -412,6 +472,7 @@ Errors use the existing `{"error": ...}` response shape with an additive
 | `invalid_source_ref` | 400 | Invalid source ref grammar, path suffix, internal repo, or tag payload |
 | `invalid_destination_ref` | 400 | Invalid destination ref grammar/name |
 | `invalid_validation_policy` | 400 | Policy is not `require` or `advisory` |
+| `invalid_downstream_policy` | 400 | Rollback policy is not `none`, `recompute`, or `restore`, or a non-`none` policy was supplied for promote |
 | `invalid_override` | 400 | Override missing actor or reason, too long, invalid UTF-8/control chars, or supplied for rollback |
 | `destination_repo_not_found` | 404 | Destination repository does not exist |
 | `destination_branch_not_found` | 404 | Destination branch does not exist or has no finished head |
@@ -426,6 +487,7 @@ Errors use the existing `{"error": ...}` response shape with an additive
 | `idempotency_conflict` | 409 | Idempotency key reused for a different request hash |
 | `promotion_in_progress` | 409 | Same-key attempt still open/applied and not yet reconcilable |
 | `promotion_aborted` | 409 | Recorded definite not-applied outcome from an interrupted open attempt |
+| `rollback_restore_unavailable` | 409 | `downstreamPolicy: restore` lacks required restore targets/evidence (`reason`: `restore_target_missing` or `restore_evidence_unavailable`; `details[]` carries gaps); no mutation or audit record |
 | `validation_failed` / `validation_unavailable` | 422 | Required quality/provenance/producer-eligibility checks failed or were unavailable under `require`; blocking entries carry structured `reasons[]` |
 | `source_empty` | 422 | Empty source revision without explicit `allowEmpty` |
 | `persistence_failed` | 500 | Authoritative audit/delivery write failed; after CAS the outcome is ambiguous and reconciled by retry/key |

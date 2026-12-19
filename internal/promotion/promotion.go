@@ -34,6 +34,11 @@ const (
 	PolicyRequire  = "require"
 	PolicyAdvisory = "advisory"
 
+	// Rollback downstream policies.
+	DownstreamNone      = "none"
+	DownstreamRecompute = "recompute"
+	DownstreamRestore   = "restore"
+
 	OutcomePassed      = "passed"
 	OutcomeFailed      = "failed"
 	OutcomeUnavailable = "unavailable"
@@ -207,6 +212,21 @@ func NormalizeValidationPolicy(policy string) (string, error) {
 		return PolicyAdvisory, nil
 	default:
 		return "", fmt.Errorf("validation policy must be %q or %q", PolicyRequire, PolicyAdvisory)
+	}
+}
+
+// NormalizeDownstreamPolicy applies the rollback default (none) and rejects
+// any other value. Only rollback requests may select recompute or restore.
+func NormalizeDownstreamPolicy(policy string) (string, error) {
+	switch policy {
+	case "", DownstreamNone:
+		return DownstreamNone, nil
+	case DownstreamRecompute:
+		return DownstreamRecompute, nil
+	case DownstreamRestore:
+		return DownstreamRestore, nil
+	default:
+		return "", fmt.Errorf("downstream policy must be %q, %q, or %q", DownstreamNone, DownstreamRecompute, DownstreamRestore)
 	}
 }
 

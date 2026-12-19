@@ -1,0 +1,293 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sandman durable structured event bus schema (schemaVersion 1)",
+  "description": "Root document: one durable event envelope. The definitions under $defs are normative contract fragments for event subscriptions, cursor encoding, delivery records, retention policy, and event pages. See docs/adr/0012-event-bus.md for delivery semantics, event type payload registry, storage, and retention rules. Event payload fields are defined by the type registry; secrets and secret values are forbidden in every field.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion", "id", "seq", "type", "typeVersion",
+    "occurredAt", "recordedAt", "subject", "data"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "id": {
+      "type": "string",
+      "pattern": "^evt-[0-9a-f]{32}$",
+      "description": "Deterministic event ID: evt- + first 32 lowercase hex characters of sha256('sandman-event\\0' || type || '\\0' || typeVersion || '\\0' || canonical subject identity || '\\0' || idempotencyKey). Re-emitting the same transition returns the existing event."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "1-based global log sequence assigned at append. Monotonic, never reused within a log epoch; retries cannot assign a second sequence to the same event ID."
+    },
+    "type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9_]*){1,4}$",
+      "description": "Versioned event type from the registry (for example job.failure, promotion.completed, dataset.drift.detected). Consumers ignore unknown types and unknown payload fields."
+    },
+    "typeVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Per-type payload schema generation. Additive payload fields do not increment typeVersion; removals or semantic changes require a new event type or typeVersion."
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC time of the authoritative state transition. Distinct from recordedAt (log append time)."
+    },
+    "recordedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC time the event was durably appended to the log."
+    },
+    "workspace": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Owning workspace name when the workspace model is in use; omitted for legacy single-namespace state."
+    },
+    "environment": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Owning environment name when the workspace model is in use."
+    },
+    "subject": {
+      "$ref": "#/$defs/subject"
+    },
+    "actor": {
+      "$ref": "#/$defs/actor"
+    },
+    "correlationId": {
+      "type": "string",
+      "maxLength": 128,
+      "description": "Caller-supplied or operation-derived correlation identifier (never a secret)."
+    },
+    "causationId": {
+      "type": "string",
+      "pattern": "^evt-[0-9a-f]{32}$",
+      "description": "Event ID that directly caused this event, when applicable."
+    },
+    "data": {
+      "type": "object",
+      "description": "Type-specific bounded payload from the event type registry. Must not contain secret values, authorization headers, request bodies, file contents, host paths, or raw log lines.",
+      "maxProperties": 128
+    },
+    "links": {
+      "type": "array",
+      "maxItems": 16,
+      "items": { "$ref": "#/$defs/link" }
+    }
+  },
+  "$defs": {
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "commit", "branch", "tag", "repo", "pipeline", "job", "promotion",
+            "quality", "contract", "dataset", "connector", "backfill", "backup",
+            "quota", "notification", "workspace", "environment", "node"
+          ]
+        },
+        "id": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "repo": { "type": "string", "maxLength": 128 },
+        "branch": { "type": "string", "maxLength": 256 },
+        "commit": { "type": "string", "maxLength": 64 },
+        "pipeline": { "type": "string", "maxLength": 128 },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "path": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["system", "operator", "worker", "connector", "schedule"] },
+        "id": { "type": "string", "maxLength": 256 },
+        "principal": { "type": "string", "maxLength": 256 }
+      }
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rel", "href"],
+      "properties": {
+        "rel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "href": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^/api/v1/" }
+      }
+    },
+    "eventTypeCatalog": {
+      "type": "string",
+      "description": "v1 registry groups (full payload fields in ADR 0012): commit.finished, branch.created|retargeted|deleted, tag.created|updated|deleted, job.queued|started|success|failure|killed|skipped, pipeline.version.created|state.changed, quality.evaluated, contract.applied|evaluated, dataset.drift.detected, promotion.completed|rolled_back, connector.sync.completed|failed, backfill.created|started|completed|failed|cancelled, backup.success|failure, quota.refused, disk_pressure.paused|resumed, notification.test, event.subscription.created|deleted|expired, event.delivery.dead.",
+      "enum": [
+        "commit.finished",
+        "branch.created", "branch.retargeted", "branch.deleted",
+        "tag.created", "tag.updated", "tag.deleted",
+        "job.queued", "job.started", "job.success", "job.failure", "job.killed", "job.skipped",
+        "pipeline.version.created", "pipeline.state.changed",
+        "quality.evaluated",
+        "contract.applied", "contract.evaluated",
+        "dataset.drift.detected",
+        "promotion.completed", "promotion.rolled_back",
+        "connector.sync.completed", "connector.sync.failed",
+        "backfill.created", "backfill.started", "backfill.completed", "backfill.failed", "backfill.cancelled",
+        "backup.success", "backup.failure",
+        "quota.refused",
+        "disk_pressure.paused", "disk_pressure.resumed",
+        "notification.test",
+        "event.subscription.created", "event.subscription.deleted", "event.subscription.expired",
+        "event.delivery.dead"
+      ]
+    },
+    "cursor": {
+      "type": "string",
+      "pattern": "^sme1_[A-Za-z0-9_-]{16,512}$",
+      "description": "Opaque exclusive cursor. CLI/SDK clients must not parse or construct it. Decoded payload carries version, logId, epoch, sequence, and filter hash; invalid, cross-log, corrupt, or pre-retention cursors are explicit errors, never silent resets."
+    },
+    "cursorClaims": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "logId", "epoch", "seq"],
+      "properties": {
+        "version": { "type": "integer", "const": 1 },
+        "logId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "epoch": { "type": "integer", "minimum": 1 },
+        "seq": { "type": "integer", "minimum": 0 },
+        "filterHash": { "type": "string", "pattern": "^[0-9a-f]{32}$" }
+      },
+      "description": "Decoded claims carried inside the opaque cursor. seq=0 means before the first event in an epoch."
+    },
+    "eventPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion", "logId", "epoch", "headSeq", "events",
+        "nextCursor", "hasMore", "retention"
+      ],
+      "properties": {
+        "schemaVersion": { "type": "integer", "const": 1 },
+        "logId": { "type": "string" },
+        "epoch": { "type": "integer", "minimum": 1 },
+        "headSeq": { "type": "integer", "minimum": 0 },
+        "events": { "type": "array", "items": { "$ref": "#" } },
+        "nextCursor": { "$ref": "#/$defs/cursor" },
+        "hasMore": { "type": "boolean" },
+        "retention": { "$ref": "#/$defs/retentionState" }
+      }
+    },
+    "retentionPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxAge": { "$ref": "#/$defs/duration", "description": "Delete closed segments older than this; default 168h (7d). 0 disables age pruning." },
+        "maxBytes": { "type": "integer", "minimum": 0, "description": "Delete oldest closed segments above this byte budget; default 1073741824 (1 GiB). 0 disables size pruning." },
+        "maxEvents": { "type": "integer", "minimum": 0, "description": "Optional event-count cap; 0 disables." },
+        "protectUnacked": { "type": "boolean", "description": "Whether active subscriptions keep a protection floor above retention; default true." },
+        "maxProtectedAge": { "$ref": "#/$defs/duration", "description": "Cap on how long an unacknowledged cursor may protect segments; default 24h." },
+        "deliveryRetention": { "$ref": "#/$defs/duration", "description": "How long terminal delivery receipts are retained before compaction; default 168h." }
+      }
+    },
+    "retentionState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["oldestSeq", "headSeq", "oldestRecordedAt"],
+      "properties": {
+        "oldestSeq": { "type": "integer", "minimum": 1 },
+        "headSeq": { "type": "integer", "minimum": 0 },
+        "oldestRecordedAt": { "type": "string", "format": "date-time" },
+        "oldestAvailableCursor": { "$ref": "#/$defs/cursor" }
+      }
+    },
+    "subscription": {
+      "description": "Persisted subscription resource shape returned by GET/list. Create requests omit server-assigned id, acknowledgedCursor, createdAt, and updatedAt; update requests reject attempts to change server-owned fields.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "id", "enabled", "filter", "delivery", "retry"],
+      "properties": {
+        "schemaVersion": { "type": "integer", "const": 1 },
+        "id": { "type": "string", "pattern": "^sub-[a-z0-9][a-z0-9_-]{0,63}$" },
+        "name": { "type": "string", "maxLength": 256 },
+        "description": { "type": "string", "maxLength": 1024 },
+        "enabled": { "type": "boolean" },
+        "workspace": { "type": "string", "maxLength": 128 },
+        "environment": { "type": "string", "maxLength": 128 },
+        "filter": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "types": {
+              "type": "array",
+              "maxItems": 128,
+              "items": { "type": "string", "maxLength": 128, "pattern": "^(\\*|[a-z][a-z0-9]*(\\.[a-z0-9_]+)*(\\.[*])?|\\*\\.[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*)$" },
+              "description": "Exact types or prefix wildcards (prefix.* or *). Empty matches all types."
+            },
+            "subjects": { "type": "array", "maxItems": 32, "uniqueItems": true, "items": { "type": "string", "enum": ["commit", "branch", "tag", "repo", "pipeline", "job", "promotion", "quality", "contract", "dataset", "connector", "backfill", "backup", "quota", "notification", "workspace", "environment"] } },
+            "repos": { "type": "array", "maxItems": 128, "uniqueItems": true, "items": { "type": "string", "maxLength": 128 } },
+            "pipelines": { "type": "array", "maxItems": 128, "uniqueItems": true, "items": { "type": "string", "maxLength": 128 } }
+          }
+        },
+        "delivery": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode"],
+          "properties": {
+            "mode": { "type": "string", "enum": ["webhook", "pull", "notification"] },
+            "url": { "type": "string", "maxLength": 2048, "pattern": "^https?://", "description": "Required for webhook; non-http(s) and embedded-credential URLs are rejected. Secret material must use secretRef." },
+            "secretRef": { "type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" },
+            "timeout": { "$ref": "#/$defs/duration" },
+            "ordering": { "type": "string", "enum": ["ordered", "unordered"], "default": "ordered" },
+            "maxParallelism": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Only valid with ordering=unordered; default 1." },
+            "batchSize": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 100 }
+          }
+        },
+        "retry": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxAttempts": { "type": "integer", "minimum": 1, "maximum": 20, "default": 8 },
+            "initialBackoff": { "$ref": "#/$defs/duration" },
+            "maxBackoff": { "$ref": "#/$defs/duration" },
+            "retryOnStatus": { "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "type": "string", "pattern": "^(5[0-9][0-9]|408|429)$" }, "description": "HTTP statuses always retried; other 4xx are dead-lettered unless explicitly listed." }
+          }
+        },
+        "retentionProtect": { "type": "boolean", "description": "Whether the subscription's ack cursor participates in the log retention protection floor; default true." },
+        "acknowledgedCursor": { "$ref": "#/$defs/cursor" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "delivery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "subscriptionId", "eventId", "seq", "attempt", "state", "createdAt", "updatedAt"],
+      "properties": {
+        "schemaVersion": { "type": "integer", "const": 1 },
+        "subscriptionId": { "type": "string" },
+        "eventId": { "type": "string", "pattern": "^evt-[0-9a-f]{32}$" },
+        "seq": { "type": "integer", "minimum": 1 },
+        "attempt": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "state": { "type": "string", "enum": ["pending", "delivering", "delivered", "dead", "skipped"] },
+        "idempotencyKey": { "type": "string", "maxLength": 128, "description": "Delivery idempotency key sent to receivers; deterministic per subscription and event." },
+        "nextAttemptAt": { "type": "string", "format": "date-time" },
+        "leaseOwner": { "type": "string", "maxLength": 256 },
+        "leaseExpiresAt": { "type": "string", "format": "date-time" },
+        "lastStatus": { "type": "integer", "minimum": 0, "maximum": 599 },
+        "lastError": { "type": "string", "maxLength": 1024, "description": "Redacted error summary; never contains secrets, headers, or response bodies beyond a bounded safe prefix." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "deliveredAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "duration": {
+      "type": "string",
+      "pattern": "^(0|[0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+      "description": "Non-negative Go-style duration."
+    }
+  }
+}

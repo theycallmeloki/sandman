@@ -1,0 +1,465 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sandman.local/schemas/revision-assessment.schema.json",
+  "title": "Sandman immutable revision assessment (schemaVersion 1)",
+  "description": "Normative JSON Schema proposal for a first-class immutable RevisionAssessment document. One document is fixed at terminal settlement for one producing job and records the execution result, datum outcome, quality evidence classification, provenance/identity, publication policy, evidence integrity digests, classification, productionEligible flag, and structured reasons. The document is write-once; assessmentHash is the lowercase hex SHA-256 of the canonical compact JSON with assessmentHash omitted. Unknown fields are rejected in schemaVersion 1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "assessmentHash",
+    "rulesVersion",
+    "assessedAt",
+    "subject",
+    "execution",
+    "datums",
+    "quality",
+    "provenance",
+    "publicationPolicy",
+    "publication",
+    "evidence",
+    "classification",
+    "productionEligible",
+    "reasons",
+    "warnings"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1,
+      "description": "Assessment document schema version. Only 1 is written or accepted; any other value is refused and treated as unverified by consumers."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^ra-[0-9a-f]{32}$",
+      "description": "Deterministic assessment record id: 'ra-' plus the first 32 lowercase hex characters of SHA-256('sandman-revision-assessment' || NUL || repo || NUL || jobId)."
+    },
+    "assessmentHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Lowercase hex SHA-256 of the canonical compact JSON of this document with assessmentHash omitted (and no trailing newline)."
+    },
+    "rulesVersion": {
+      "const": 1,
+      "description": "Classification and publication-eligibility rule-set version. Rules changes that can change classification bump this value and require reader support or fail-closed unverified handling."
+    },
+    "assessedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC RFC3339Nano terminal settlement timestamp copied from durable job evidence (never a wall-clock read during read-only re-evaluation)."
+    },
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "pipeline",
+        "pipelineVersion",
+        "specCommit",
+        "jobId",
+        "outputCommit",
+        "outputBranch",
+        "executionPlanHash",
+        "executionIdentityKey",
+        "manifestId",
+        "imageDigest"
+      ],
+      "properties": {
+        "repo": {"type": "string", "minLength": 1},
+        "pipeline": {"type": "string", "minLength": 1},
+        "pipelineVersion": {"type": "integer", "minimum": 1},
+        "specCommit": {"type": "string"},
+        "jobId": {"type": "string", "minLength": 1},
+        "outputCommit": {
+          "type": "string",
+          "pattern": "^(|[0-9a-f]{16})$",
+          "description": "Managed output revision commit id, or empty string for a zero-datum terminal job with no output commit."
+        },
+        "outputBranch": {"type": "string"},
+        "executionPlanHash": {
+          "type": "string",
+          "description": "Content identity hash of the frozen execution plan (64 lowercase hex when present; empty only for a documented legacy-derived view)."
+        },
+        "executionPlanMode": {
+          "type": "string",
+          "description": "Redacted execution plan mode when the plan is available."
+        },
+        "executionIdentityKey": {
+          "type": "string",
+          "description": "Cache-equivalence identity key from the producing execution; empty when identity evidence is incomplete."
+        },
+        "manifestId": {
+          "type": "string",
+          "description": "Immutable reproducibility manifest id; empty only when manifest evidence is missing (which classifies unverified)."
+        },
+        "image": {"type": "string"},
+        "imageDigest": {
+          "type": ["string", "null"],
+          "pattern": "^[a-z0-9]+:[0-9a-f]{32,128}$",
+          "description": "Immutable OCI digest or explicit null when unknown."
+        },
+        "inputBindingVersion": {"type": "integer", "minimum": 0},
+        "replayOf": {"type": "string"},
+        "backfillId": {"type": "string"}
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "outcome", "timedOut"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["success", "failure", "killed", "skipped"],
+          "description": "Durable terminal job state. Non-terminal jobs never have a persisted assessment."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["success", "partial_failure", "failure", "cancelled"],
+          "description": "Independent execution dimension from JobOutcome."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Bounded, redacted terminal reason copied from durable job evidence."
+        },
+        "startedAt": {"type": "string", "format": "date-time"},
+        "finishedAt": {"type": "string", "format": "date-time"},
+        "timedOut": {"type": "boolean"},
+        "zeroDatumCategory": {
+          "type": "string",
+          "enum": ["legitimate_empty", "unresolved_pairing", "configured_empty", "violating"]
+        }
+      }
+    },
+    "datums": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "processed",
+        "recovered",
+        "failed",
+        "skipped",
+        "partialOutput",
+        "datumResultsHash"
+      ],
+      "properties": {
+        "total": {"type": "integer", "minimum": 0},
+        "processed": {"type": "integer", "minimum": 0},
+        "recovered": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "skipped": {"type": "integer", "minimum": 0},
+        "retried": {"type": "integer", "minimum": 0},
+        "maxTries": {"type": "integer", "minimum": 0},
+        "partialOutput": {
+          "type": "boolean",
+          "description": "True when a failed/killed queryable revision carries partial datum output under the existing partialOutput definition."
+        },
+        "datumResultsHash": {
+          "type": ["string", "null"],
+          "description": "SHA-256 of the canonical manifest datumResults array, or null when no readable manifest exists."
+        }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "declared",
+        "required",
+        "evidenceState",
+        "reportAvailable",
+        "protectedMirrorAvailable",
+        "failedChecks"
+      ],
+      "properties": {
+        "declared": {"type": "boolean"},
+        "required": {"type": "boolean"},
+        "evidenceState": {
+          "type": "string",
+          "enum": [
+            "absent_policy",
+            "passed",
+            "failed",
+            "unavailable",
+            "wrong_revision",
+            "mismatched_hash"
+          ],
+          "description": "Six-state quality evidence classification shared with promotion (internal/quality)."
+        },
+        "policyHash": {"type": ["string", "null"]},
+        "reportHash": {"type": ["string", "null"]},
+        "contract": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": [
+            "schemaVersion",
+            "required",
+            "outcome",
+            "jobId",
+            "pipeline",
+            "pipelineVersion",
+            "specCommit",
+            "outputCommit",
+            "executionPlanHash",
+            "executionIdentityKey"
+          ],
+          "properties": {
+            "schemaVersion": {"type": "integer", "minimum": 1},
+            "required": {"type": "boolean"},
+            "policyHash": {"type": "string"},
+            "reportHash": {"type": "string"},
+            "outcome": {"type": "string"},
+            "jobId": {"type": "string"},
+            "pipeline": {"type": "string"},
+            "pipelineVersion": {"type": "integer", "minimum": 1},
+            "specCommit": {"type": "string"},
+            "outputCommit": {"type": "string"},
+            "executionPlanHash": {"type": "string"},
+            "executionIdentityKey": {"type": "string"}
+          }
+        },
+        "state": {
+          "type": ["string", "null"],
+          "enum": [
+            "passed",
+            "failed",
+            "quarantined",
+            "quarantine_failed",
+            "unavailable",
+            null
+          ]
+        },
+        "passed": {"type": ["boolean", "null"]},
+        "quarantined": {"type": ["boolean", "null"]},
+        "reason": {"type": "string"},
+        "failedChecks": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "reportAvailable": {"type": "boolean"},
+        "protectedMirrorAvailable": {"type": "boolean"}
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inputBindings",
+        "inputCommits",
+        "commitProvenance",
+        "artifactManifest"
+      ],
+      "properties": {
+        "inputBindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "commit"],
+            "properties": {
+              "path": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+              "key": {"type": "string"},
+              "name": {"type": "string"},
+              "repo": {"type": "string"},
+              "branch": {"type": "string"},
+              "commit": {"type": "string"}
+            }
+          },
+          "description": "Frozen input bindings in declaration order; watched repo/branch identity plus the immutable consumed commit (empty means explicitly empty side)."
+        },
+        "inputCommits": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Sorted, duplicate-free non-empty input commit ids consumed by the producer."
+        },
+        "commitProvenance": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Sorted, duplicate-free commit ids from the output commit's recorded provenance."
+        },
+        "artifactManifest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["available", "digest", "count"],
+          "properties": {
+            "available": {"type": "boolean"},
+            "digest": {"type": ["string", "null"]},
+            "count": {"type": "integer", "minimum": 0}
+          },
+          "description": "Reference to the job's durable artifact manifest; artifact entry payloads remain in artifacts/<jobId>/manifest.json and are not duplicated here."
+        }
+      }
+    },
+    "publicationPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requireValidEvidence",
+        "historical",
+        "qualityRequired",
+        "partialOutputPolicy",
+        "sideEffects"
+      ],
+      "properties": {
+        "requireValidEvidence": {
+          "const": true,
+          "description": "Schema version 1 assessments are always evaluated under conservative required-evidence rules; advisory/override decisions belong to promotion audit records and never rewrite this document."
+        },
+        "historical": {
+          "type": "boolean",
+          "description": "True for replay/failed-only/backfill isolated historical execution."
+        },
+        "qualityRequired": {"type": "boolean"},
+        "qualityPolicyHash": {"type": ["string", "null"]},
+        "partialOutputPolicy": {
+          "type": "string",
+          "enum": ["publish", "retain", "quarantine", "none"]
+        },
+        "quarantine": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["enabled", "onFailure"],
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "onFailure": {"type": "string", "enum": ["quarantine", "fail"]},
+            "repository": {"type": "string"},
+            "branch": {"type": "string"},
+            "pathPrefix": {"type": "string"}
+          }
+        },
+        "sideEffects": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["egress", "downstream", "liveDedup", "stats", "health"],
+          "properties": {
+            "egress": {"type": "boolean"},
+            "downstream": {"type": "boolean"},
+            "liveDedup": {"type": "boolean"},
+            "stats": {"type": "boolean"},
+            "health": {"type": "boolean"}
+          }
+        }
+      }
+    },
+    "publication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome", "outputCommitLifecycle"],
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "enum": ["published", "quarantined", "retained", "suppressed", "not_applicable"]
+        },
+        "outputCommitLifecycle": {
+          "type": ["string", "null"],
+          "enum": ["finished", "abandoned", "retained", "discarded", null],
+          "description": "Resolved managed output commit disposition; null when no output commit was opened."
+        },
+        "reason": {"type": "string"},
+        "quarantine": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "policy": {"type": "string"},
+            "attempted": {"type": "boolean"},
+            "repository": {"type": "string"},
+            "branch": {"type": "string"},
+            "pathPrefix": {"type": "string"},
+            "commit": {"type": "string"},
+            "error": {"type": "string"},
+            "historical": {"type": "boolean"}
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["complete", "gaps", "digests"],
+      "properties": {
+        "complete": {"type": "boolean"},
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "source", "message"],
+            "properties": {
+              "code": {"type": "string", "minLength": 1},
+              "source": {"type": "string", "minLength": 1},
+              "message": {"type": "string"}
+            }
+          }
+        },
+        "digests": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "manifest",
+            "qualityReport",
+            "qualityContract",
+            "executionPlan",
+            "pipelineVersion",
+            "commit",
+            "artifactManifest"
+          ],
+          "properties": {
+            "manifest": {"type": ["string", "null"]},
+            "qualityReport": {"type": ["string", "null"]},
+            "qualityContract": {"type": ["string", "null"]},
+            "executionPlan": {"type": ["string", "null"]},
+            "pipelineVersion": {"type": ["string", "null"]},
+            "commit": {"type": ["string", "null"]},
+            "artifactManifest": {"type": ["string", "null"]}
+          },
+          "description": "Identity/hash anchors of the evidence snapshot the assessment evaluated; null marks absent/unreadable evidence. Promotion and consistency verification compare these anchors to durable evidence."
+        }
+      }
+    },
+    "classification": {
+      "type": "string",
+      "enum": [
+        "production_ready",
+        "quality_rejected",
+        "execution_failed",
+        "not_published",
+        "unverified",
+        "no_output"
+      ],
+      "description": "Closed classification computed in the precedence order documented in ADR 0009."
+    },
+    "productionEligible": {
+      "type": "boolean",
+      "description": "True only when classification is production_ready and no reasons are blocking."
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "blocking"],
+        "properties": {
+          "code": {"type": "string", "minLength": 1},
+          "blocking": {"type": "boolean"},
+          "message": {"type": "string"}
+        }
+      },
+      "description": "Deterministically sorted (code, message) structured reasons; blocking true for every reason that prevents production_ready."
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code"],
+        "properties": {
+          "code": {"type": "string", "minLength": 1},
+          "message": {"type": "string"}
+        }
+      },
+      "description": "Non-blocking observations (for example an empty published output); sorted by code, message."
+    }
+  }
+}

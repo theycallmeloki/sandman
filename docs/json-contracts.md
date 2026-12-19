@@ -105,9 +105,9 @@ the report is critical). Command output on stdout is still emitted before a
 | `status <project>` | `--json` | `project.StatusReport` plus `schemaVersion: 1` (`ProjectStatusSchemaVersion`). An invalid local file emits the `validation_failed` envelope on stderr. |
 | `backfill plan [repo]` | `--json` | `backfill.Plan` (`schemaVersion: 2`, `backfill.SchemaVersion`). See [backfill.md](backfill.md). The SDK uses the same document from `POST /api/v1/backfills/plan`. |
 | `backfill execute\|status\|cancel` | `--json` | `client.BackfillRecord` (`schemaVersion: 2`, `client.BackfillSchemaVersion`; legacy v1 records migrate on load). Additive `sideEffects` and `frozenPipelines` record the historical execution policy and frozen pipeline snapshots. A failed execute prints the record on stdout, emits `operation_failed` on stderr, and exits `1`. |
-| `promote plan <source> --to <destination>` | `--json` | `client.PromotionPlan` (`schemaVersion: 1`): action, `planHash`, revisions, destination/expected head, diff/size deltas, provenance, validation/quality evidence, downstream impact, delivery preview, rollback revision, blocking/warnings, and destination-scoped `managedCommits` lifecycle diagnostics (when present). See [promotion.md](promotion.md). |
+| `promote plan <source> --to <destination>` | `--json` | `client.PromotionPlan` (`schemaVersion: 1`): action, `planHash`, revisions, destination/expected head, diff/size deltas, provenance, validation/quality evidence, downstream impact (rollback plans include `downstreamPolicy` and per-entry `downstreamOutcome`), delivery preview, rollback revision, blocking/warnings, and destination-scoped `managedCommits` lifecycle diagnostics (when present). See [promotion.md](promotion.md). |
 | `promote apply <source> --to <destination> --expected-head <commit>` | `--json` | `client.PromotionRecord` audit manifest (`schemaVersion: 1`): id, status, idempotency key, request/plan hashes, source/destination heads, rollback revision, diff/provenance/validation/downstream/delivery, result, and error. A rejection/conflict prints the record on stdout and emits the typed envelope on stderr with exit `1`. |
-| `promote rollback --to <destination> --expected-head <commit>` | `--json` | `client.PromotionRecord` (`schemaVersion: 1`) with `action: "rollback"`, `rollbackOf`, audit chain, and no downstream replay. |
+| `promote rollback <destination> --downstream none\|recompute\|restore` | `--json` | `client.PromotionRecord` (`schemaVersion: 1`) with `action: "rollback"`, rollback `downstreamPolicy`, per-downstream `downstreamOutcome` (`none`/`recompute`/`restore`), audit chain, and downstream `recomputeJobId`/`restoreTargetRevision` evidence as applicable. Default `none` preserves no downstream mutation/notification; `restore` refuses missing targets/evidence with `rollback_restore_unavailable`. |
 | `promote inspect <id>` / `promote list` | `--json` | `client.PromotionRecord` / `client.PromotionList` (`schemaVersion: 1`, bounded `promotions[]` and `truncated`). See [promotion.md](promotion.md). |
 | `host status` / `host drain <name>` / `host undrain <name>` | `--json` | `client.WorkerDrainStatus` / `client.WorkerDrainResult` (`schemaVersion: 1`, `client.WorkerDrainSchemaVersion`): draining/active state, in-flight leases, resource reservations, cancel policy/timeout/deadline, and queued/unplaced jobs waiting on drained hosts. Structured errors preserve the shared envelope and map 404 to `not_found`, 400/500 to `api_error`; human output redacts configured credentials and secret assignments. See [worker-draining.md](worker-draining.md). |
 | `backup restore-drill <archive>` | `--json` | `backup.DrillResult` (`schemaVersion: 1`): archive basename, status, manifest metadata, file/byte counts, restored file count, checked record count, invalid record paths, state-inventory status, target/kept, duration, semantic fields, and with `--deep` additive `deepRequested`/`deepCheck`; failures use the shared structured error envelope (`consistency_failed` for deep findings). See [backup.md](backup.md) and [deep-check.md](deep-check.md). |
@@ -135,12 +135,14 @@ Promotion commands emit schema-version-1 documents (`client.PromotionSchemaVersi
 with camelCase fields documented in [promotion.md](promotion.md). Promotion errors
 keep the shared error envelope shape on stderr and additionally include stable
 promotion fields when present: `code` (`invalid_request`, `invalid_source_ref`,
-`invalid_destination_ref`, `invalid_validation_policy`, `invalid_idempotency_key`,
+`invalid_destination_ref`, `invalid_validation_policy`, `invalid_downstream_policy`,
+`invalid_idempotency_key`,
 `promotion_not_found`, `destination_repo_not_found`, `destination_branch_not_found`,
 `source_not_found`, `source_unfinished`, `destination_head_changed`,
 `source_revision_changed`, `plan_stale`, `idempotency_conflict`,
 `promotion_in_progress`, `promotion_aborted`, `rollback_unavailable`,
-`rollback_stale`, `source_evidence_unavailable`, `promotion_cross_repo_unsupported`,
+`rollback_stale`, `rollback_restore_unavailable`, `source_evidence_unavailable`,
+`promotion_cross_repo_unsupported`,
 `source_empty`, `validation_failed`, `validation_unavailable`,
 `persistence_failed`, `internal_error`), `reason`, `promotionId`,
 `idempotencyKey`, `expectedDestinationHead`, `currentDestinationHead`,

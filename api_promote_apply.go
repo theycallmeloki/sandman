@@ -185,6 +185,7 @@ type promotionApplyRequestJSON struct {
 	ExpectedSourceCommit    string                           `json:"expectedSourceCommit"`
 	ExpectedPlanHash        string                           `json:"expectedPlanHash"`
 	ValidationPolicy        string                           `json:"validationPolicy"`
+	DownstreamPolicy        string                           `json:"downstreamPolicy"`
 	AllowEmpty              bool                             `json:"allowEmpty"`
 	IdempotencyKey          string                           `json:"idempotencyKey"`
 	Override                *client.PromotionOverrideRequest `json:"override"`
@@ -224,6 +225,7 @@ func decodePromotionApplyRequest(r *http.Request) (client.PromotionApplyRequest,
 		ExpectedSourceCommit:    raw.ExpectedSourceCommit,
 		ExpectedPlanHash:        raw.ExpectedPlanHash,
 		ValidationPolicy:        raw.ValidationPolicy,
+		DownstreamPolicy:        raw.DownstreamPolicy,
 		AllowEmpty:              raw.AllowEmpty,
 		IdempotencyKey:          raw.IdempotencyKey,
 	}
@@ -280,6 +282,14 @@ func decodePromotionApplyRequest(r *http.Request) (client.PromotionApplyRequest,
 		return req, nil, promotionErr(http.StatusBadRequest, "invalid_validation_policy", "%s", err.Error())
 	}
 	req.ValidationPolicy = policy
+	downstreamPolicy, derr := promotion.NormalizeDownstreamPolicy(req.DownstreamPolicy)
+	if derr != nil {
+		return req, nil, promotionErr(http.StatusBadRequest, "invalid_downstream_policy", "%s", derr.Error())
+	}
+	if req.Action != promotion.ActionRollback && downstreamPolicy != promotion.DownstreamNone {
+		return req, nil, promotionErr(http.StatusBadRequest, "invalid_downstream_policy", "downstreamPolicy is only valid for rollback")
+	}
+	req.DownstreamPolicy = downstreamPolicy
 	override, oerr := promotion.NormalizeOverride(raw.Override)
 	if oerr != nil {
 		return req, nil, promotionErr(http.StatusBadRequest, "invalid_override", "%s", oerr.Error())
@@ -615,6 +625,7 @@ func promotionRecordFromPlan(plan client.PromotionPlan, req client.PromotionAppl
 		rec.RollbackRevision = &v
 	}
 	rec.RollbackOf = plan.RollbackOf
+	rec.DownstreamPolicy = plan.DownstreamPolicy
 	normalizePromotionRecordArrays(&rec)
 	return rec
 }
@@ -682,7 +693,9 @@ func (d *daemon) finalizePromotionCompletedLocked(rec *client.PromotionRecord) *
 	} else {
 		rec.Result.Applied = true
 		rec.Result.BranchMoved = true
-		rec.Result.DownstreamTriggered = false
+		if rec.Action != promotion.ActionRollback || rec.DownstreamPolicy != promotion.DownstreamRecompute {
+			rec.Result.DownstreamTriggered = false
+		}
 		rec.Result.FromHead = rec.ExpectedDestinationHead
 		rec.Result.ToHead = rec.ResultRevision
 		rec.Destination.ResultingHead = rec.ResultRevision
@@ -769,13 +782,13 @@ func (d *daemon) promotionAPIErrorFromRecord(rec *client.PromotionRecord, replay
 
 func promotionStatusForCode(code string) int {
 	switch code {
-	case "invalid_request", "invalid_source_ref", "invalid_destination_ref", "invalid_validation_policy", "invalid_idempotency_key", "invalid_override":
+	case "invalid_request", "invalid_source_ref", "invalid_destination_ref", "invalid_validation_policy", "invalid_downstream_policy", "invalid_idempotency_key", "invalid_override":
 		return http.StatusBadRequest
 	case "destination_repo_not_found", "destination_branch_not_found", "source_not_found", "promotion_not_found":
 		return http.StatusNotFound
 	case "source_unfinished", "destination_head_changed", "source_revision_changed", "plan_stale",
 		"idempotency_conflict", "promotion_in_progress", "promotion_aborted",
-		"rollback_unavailable", "rollback_stale", "source_evidence_unavailable":
+		"rollback_unavailable", "rollback_stale", "rollback_restore_unavailable", "source_evidence_unavailable":
 		return http.StatusConflict
 	case "promotion_cross_repo_unsupported", "source_empty", "validation_failed", "validation_unavailable":
 		return http.StatusUnprocessableEntity
@@ -855,7 +868,9 @@ func (d *daemon) reconcilePromotionRecordLocked(rec *client.PromotionRecord) *pr
 		rec.Error = nil
 		rec.Result.Applied = true
 		rec.Result.BranchMoved = true
-		rec.Result.DownstreamTriggered = false
+		if rec.DownstreamPolicy != promotion.DownstreamRecompute {
+			rec.Result.DownstreamTriggered = false
+		}
 		rec.Result.FromHead = expected
 		rec.Result.ToHead = result
 		rec.Destination.ResultingHead = result

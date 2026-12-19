@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sandman project workspace and environment declaration (Workspace v1)",
+  "description": "Strict JSON Schema mirror of a workspace definition with explicit dev/staging/prod (or custom) environments owning repositories, pipelines, deployments, runtime config, policies, quotas, retention, attribution tags, and health scope. Health status is derived at read time; this document declares only ownership and configuration. See docs/adr/0013-workspace-environments.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "name", "environments"],
+  "properties": {
+    "apiVersion": { "type": "string", "const": "sandman.workspaces/v1" },
+    "kind": { "type": "string", "const": "Workspace" },
+    "name": { "$ref": "#/$defs/safeName" },
+    "displayName": { "type": "string", "maxLength": 256 },
+    "description": { "type": "string", "maxLength": 2048 },
+    "labels": { "$ref": "#/$defs/labels" },
+    "defaultEnvironment": {
+      "$ref": "#/$defs/safeName",
+      "description": "Environment used when a command does not select one; must name an entry in environments."
+    },
+    "environments": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 64,
+      "propertyNames": { "$ref": "#/$defs/safeName" },
+      "additionalProperties": { "$ref": "#/$defs/environment" }
+    }
+  },
+  "$defs": {
+    "safeName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "branchName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^(?!\\.)(?!.*\\.\\.)[^\\x00-\\x1f/\\\\]+$"
+    },
+    "labels": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z][A-Za-z0-9._/-]{0,63}$" },
+      "additionalProperties": { "type": "string", "maxLength": 512 }
+    },
+    "duration": {
+      "type": "string",
+      "pattern": "^(0|[0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+      "description": "Non-negative Go-style duration; zero disables the corresponding retention sweep or timeout."
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["development", "staging", "production", "custom"],
+          "description": "Operational class of the environment. Standard names dev/staging/prod are conventional but the kind is explicit; custom is allowed."
+        },
+        "description": { "type": "string", "maxLength": 1024 },
+        "labels": { "$ref": "#/$defs/labels" },
+        "repos": {
+          "type": "array",
+          "maxItems": 1000,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/safeName" },
+          "description": "Repositories owned by this environment. Names are daemon-global in v1; a repository is owned by at most one environment in the workspace."
+        },
+        "pipelines": {
+          "type": "array",
+          "maxItems": 1000,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/safeName" },
+          "description": "Pipelines owned by this environment. A pipeline's implicit output repository belongs to the same owner."
+        },
+        "deployments": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": { "$ref": "#/$defs/deployment" },
+          "description": "Project deployment bindings and their owned resources for this environment."
+        },
+        "config": { "$ref": "#/$defs/config" },
+        "policies": { "$ref": "#/$defs/policies" },
+        "quotas": { "$ref": "#/$defs/quotas" },
+        "retention": { "$ref": "#/$defs/retention" },
+        "attribution": { "$ref": "#/$defs/attribution" },
+        "health": { "$ref": "#/$defs/health" }
+      }
+    },
+    "deployment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "project"],
+      "properties": {
+        "name": { "$ref": "#/$defs/safeName" },
+        "project": { "$ref": "#/$defs/safeName", "description": "Project definition name applied by this deployment." },
+        "description": { "type": "string", "maxLength": 512 },
+        "pipelines": {
+          "type": "array",
+          "maxItems": 1000,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/safeName" },
+          "description": "Optional subset of pipelines declared by the project that belong to this deployment; defaults to every pipeline applied by the project."
+        },
+        "repos": {
+          "type": "array",
+          "maxItems": 1000,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/safeName" },
+          "description": "Optional declared project repositories owned by this deployment; defaults to the project's declared repositories."
+        }
+      }
+    },
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "defaultOutputBranch": { "$ref": "#/$defs/branchName" },
+        "placementLabels": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" },
+          "description": "Default placement label requirements for pipelines owned by the environment; explicit per-pipeline placement still wins."
+        },
+        "variables": {
+          "type": "object",
+          "maxProperties": 128,
+          "propertyNames": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$" },
+          "additionalProperties": { "type": "string", "maxLength": 4096 },
+          "description": "Non-secret defaults only. Literal credential names/values (secret, token, password, authorization, credential, apiKey shapes) are rejected by the validator; use secret references on pipelines/connectors instead."
+        },
+        "annotations": { "$ref": "#/$defs/labels" }
+      }
+    },
+    "policies": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "promotion": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "validationPolicy": { "type": "string", "enum": ["require", "advisory"], "default": "require" },
+            "allowEmpty": { "type": "boolean", "default": false },
+            "allowOverride": { "type": "boolean", "default": false },
+            "requireContracts": { "type": "boolean", "default": false, "description": "When true, promotion requires a bound dataset contract evaluation to be passing unless overridden per the promotion override policy." }
+          }
+        },
+        "contracts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enforcement": { "type": "string", "enum": ["enforce", "advisory"], "default": "enforce" }
+          }
+        },
+        "quality": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requirePassing": { "type": "boolean", "default": true },
+            "allowPartialOutput": { "type": "boolean", "default": false }
+          }
+        },
+        "branches": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "protectedBranches": {
+              "type": "array",
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": { "$ref": "#/$defs/branchName" },
+              "description": "Branches that only guarded promotion/rollback may move; direct retarget/delete is refused unless explicitly overridden by an owner."
+            },
+            "allowDirectPushes": { "type": "boolean", "default": true }
+          }
+        },
+        "jobs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "allowManualRun": { "type": "boolean", "default": true },
+            "allowManualStop": { "type": "boolean", "default": true }
+          }
+        }
+      }
+    },
+    "quotas": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "defaultAdmission": { "type": "string", "enum": ["refuse", "queue"], "default": "refuse" },
+        "limits": { "$ref": "#/$defs/quotaLimits" },
+        "overrides": {
+          "type": "array",
+          "maxItems": 256,
+          "items": { "$ref": "#/$defs/quotaOverride" }
+        }
+      }
+    },
+    "quotaLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpuMillis": { "type": "integer", "minimum": 0 },
+        "memoryBytes": { "type": "integer", "minimum": 0 },
+        "diskBytes": { "type": "integer", "minimum": 0 },
+        "concurrency": { "type": "integer", "minimum": 0 },
+        "gpus": { "type": "integer", "minimum": 0 },
+        "admission": { "type": "string", "enum": ["refuse", "queue"] },
+        "reason": { "type": "string", "maxLength": 512 }
+      },
+      "description": "Zero means unlimited for that dimension, matching existing quota semantics."
+    },
+    "quotaOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "name", "limits"],
+      "properties": {
+        "scope": { "type": "string", "enum": ["project", "pipeline", "workspace", "environment"] },
+        "name": { "$ref": "#/$defs/safeName" },
+        "priority": { "type": "integer", "minimum": -1000, "maximum": 1000 },
+        "limits": { "$ref": "#/$defs/quotaLimits" },
+        "reason": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "retention": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jobScratch": { "$ref": "#/$defs/duration" },
+        "jobViews": { "$ref": "#/$defs/duration" },
+        "logs": { "$ref": "#/$defs/duration" },
+        "terminalDeliveries": { "$ref": "#/$defs/duration" },
+        "events": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxAge": { "$ref": "#/$defs/duration" },
+            "maxBytes": { "type": "integer", "minimum": 0 },
+            "deliveryRetention": { "$ref": "#/$defs/duration" }
+          }
+        },
+        "contractEvaluations": { "$ref": "#/$defs/duration", "description": "Retention for rebuildable on-demand contract/drift evaluation cache records; contract definitions, bindings, and job quality evidence are never age-pruned." }
+      }
+    },
+    "attribution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "owner": { "type": "string", "maxLength": 256 },
+        "team": { "type": "string", "maxLength": 256 },
+        "costCenter": { "type": "string", "maxLength": 128 },
+        "budget": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "currency": { "type": "string", "maxLength": 8, "pattern": "^[A-Z]{3}$" },
+            "monthlyAmount": { "type": "number", "minimum": 0 }
+          }
+        },
+        "labels": { "$ref": "#/$defs/labels" }
+      },
+      "description": "Default ownership/cost-attribution tags inherited by jobs, commits, storage, and event records owned by the environment; per-resource attribution labels may override."
+    },
+    "health": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "owner": { "type": "string", "maxLength": 256 },
+        "runbook": { "type": "string", "maxLength": 512 },
+        "queueAgeWarningSeconds": { "type": "integer", "minimum": 0 },
+        "queueAgeCriticalSeconds": { "type": "integer", "minimum": 0 },
+        "pipelineFailureThreshold": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "checkDiskPressure": { "type": "boolean", "default": true }
+      },
+      "description": "Health scope configuration. Current status (alerts, unhealthy pipelines, queue/storage pressure, delivery backlog) is derived read-only by the environment health API and is never persisted in this document."
+    }
+  }
+}

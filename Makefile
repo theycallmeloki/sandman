@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history benchmark-budgets benchmark-smoke check-lifecycle-docs-policy rollout-rollback-drill release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history benchmark-budgets benchmark-smoke check-lifecycle-docs-policy check-qualification-registry operator-experience-baseline rollout-rollback-drill release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -117,6 +117,17 @@ test-benchmark-history:
 	@echo "==> benchmark history tool tests"
 	scripts/benchmark-history-test.sh
 
+# check-qualification-registry: validate the machine-readable L1-L6 feature
+# registry (docs/qualification-levels.md) without overclaiming evidence.
+check-qualification-registry:
+	@echo "==> qualification registry checks"
+	scripts/check-qualification-registry.sh
+
+# operator-experience-baseline: opt-in isolated baseline procedure
+# (docs/operator-experience-metrics.md); not a per-PR timing gate.
+operator-experience-baseline:
+	scripts/operator-experience-baseline.sh
+
 # test-race: bounded race-detector run for one shard of packages. CI invokes
 # this target from a matrix (.github/workflows/go.yml) so no runner carries
 # the full race cost. Override RACE_PACKAGES with a space-separated package
@@ -177,7 +188,7 @@ check-lifecycle-docs-policy:
 # It does not run the full benchmark or conformance suites; use
 # `make benchmark-smoke` for the bounded smoke profile and CI/nightly for the
 # docker-backed conformance shards.
-release-qualify: check-lifecycle-docs-policy test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-benchmark-history benchmark-budgets
+release-qualify: check-lifecycle-docs-policy test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-benchmark-history check-qualification-registry benchmark-budgets
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and

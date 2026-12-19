@@ -1,0 +1,362 @@
+{
+  "format": "sandman-binary-matrix-observation",
+  "version": 1,
+  "documentation": "docs/compatibility-binary-matrix.md",
+  "provenance": "Observed from executing scripts/compat-matrix.sh against the pinned v0.3.30/v0.3.31 release assets on linux-amd64 with Docker alpine:latest locally available. Case outcomes are reproducible assertions; timing metrics are single-run observations from this host and are not thresholds.",
+  "observedAt": "2026-12-19T08:38:29Z",
+  "platform": "linux-amd64",
+  "previous": {
+    "tag": "v0.3.30",
+    "asset": "sandman-linux-amd64",
+    "sha256": "41dc0cc41c356d84ab77ce0a88f8a3931aeaff91abaf328bc2b771c18b565113"
+  },
+  "current": {
+    "tag": "v0.3.31",
+    "asset": "sandman-linux-amd64",
+    "sha256": "c0d7d56fdd3de3aa1f051c996d0b71e5e9a1b1b8172f5a567edda02717d09ad5"
+  },
+  "activeJobImage": "alpine:latest",
+  "activeJobsAvailable": true,
+  "summary": {
+    "total": 43,
+    "pass": 33,
+    "fail": 8,
+    "unsupported": 2,
+    "matched": 43,
+    "mismatches": 0
+  },
+  "metrics": [
+    {
+      "id": "prev-worker-current-daemon-cancel-retry",
+      "metrics": {
+        "cancelMs": 63,
+        "retryMs": 103
+      }
+    },
+    {
+      "id": "rolling-wait-drain-active-job",
+      "metrics": {
+        "drainWaitMs": 2444,
+        "registerMs": 181,
+        "rerunMs": 1030
+      }
+    },
+    {
+      "id": "rolling-cancel-active-job-retry",
+      "metrics": {
+        "cancelMs": 68,
+        "retryMs": 103,
+        "replacementRegisterMs": 299
+      }
+    },
+    {
+      "id": "rolling-fleet-convergence",
+      "metrics": {
+        "convergeMs": 113
+      }
+    }
+  ],
+  "outcomes": [
+    {
+      "id": "prev-cli-version-current-daemon",
+      "bead": "sandman-xix",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "prev-cli-capabilities-current-daemon",
+      "bead": "sandman-xix",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "prev-cli-repo-commit-file-current-daemon",
+      "bead": "sandman-xix",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "prev-cli-tag-secret-current-daemon",
+      "bead": "sandman-xix",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "prev-cli-status-ps-current-daemon",
+      "bead": "sandman-xix",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "prev-cli-promotion-plan-current-daemon",
+      "bead": "sandman-xix",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "prev-cli-backup-verify-current-daemon",
+      "bead": "sandman-xix",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "prev-cli-missing-repo-error-current-daemon",
+      "bead": "sandman-xix",
+      "expectedOutcome": "fail",
+      "outcome": "fail",
+      "matched": true
+    },
+    {
+      "id": "prev-cli-missing-job-error-current-daemon",
+      "bead": "sandman-xix",
+      "expectedOutcome": "fail",
+      "outcome": "fail",
+      "matched": true
+    },
+    {
+      "id": "prev-cli-override-flags-unavailable",
+      "bead": "sandman-xix",
+      "expectedOutcome": "unsupported",
+      "outcome": "unsupported",
+      "matched": true
+    },
+    {
+      "id": "cur-cli-version-prev-daemon",
+      "bead": "sandman-ajr",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "cur-cli-capabilities-prev-daemon",
+      "bead": "sandman-ajr",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "cur-cli-repo-commit-file-prev-daemon",
+      "bead": "sandman-ajr",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "cur-cli-status-ps-prev-daemon",
+      "bead": "sandman-ajr",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "cur-cli-promotion-plan-legacy-response-prev-daemon",
+      "bead": "sandman-ajr",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "cur-cli-promotion-apply-prev-daemon",
+      "bead": "sandman-ajr",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "cur-cli-backup-verify-prev-daemon",
+      "bead": "sandman-ajr",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "cur-cli-missing-job-error-prev-daemon",
+      "bead": "sandman-ajr",
+      "expectedOutcome": "fail",
+      "outcome": "fail",
+      "matched": true
+    },
+    {
+      "id": "cur-cli-promotion-override-plan-prev-daemon",
+      "bead": "sandman-ajr",
+      "expectedOutcome": "fail",
+      "outcome": "fail",
+      "matched": true
+    },
+    {
+      "id": "cur-cli-promotion-override-apply-prev-daemon",
+      "bead": "sandman-ajr",
+      "expectedOutcome": "fail",
+      "outcome": "fail",
+      "matched": true
+    },
+    {
+      "id": "cur-cli-absent-capabilities-endpoint-prev-daemon",
+      "bead": "sandman-ajr",
+      "expectedOutcome": "unsupported",
+      "outcome": "unsupported",
+      "matched": true
+    },
+    {
+      "id": "prev-worker-current-daemon-register",
+      "bead": "sandman-4nk",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "prev-worker-current-daemon-legacy-registration",
+      "bead": "sandman-4nk",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "prev-worker-current-daemon-placement-execution",
+      "bead": "sandman-4nk",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "prev-worker-current-daemon-cancel-retry",
+      "bead": "sandman-4nk",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "cur-worker-prev-daemon-register",
+      "bead": "sandman-ihj",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "cur-worker-prev-daemon-placement-execution",
+      "bead": "sandman-ihj",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "cur-worker-prev-daemon-refuse-protocol",
+      "bead": "sandman-ihj",
+      "expectedOutcome": "fail",
+      "outcome": "fail",
+      "matched": true
+    },
+    {
+      "id": "cur-worker-prev-daemon-refuse-major",
+      "bead": "sandman-ihj",
+      "expectedOutcome": "fail",
+      "outcome": "fail",
+      "matched": true
+    },
+    {
+      "id": "mixed-fleet-registration",
+      "bead": "sandman-837",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "rolling-wait-drain-active-job",
+      "bead": "sandman-837",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "rolling-cancel-active-job-retry",
+      "bead": "sandman-837",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "rolling-fleet-convergence",
+      "bead": "sandman-837",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "rolling-job-accounting-no-loss-duplication",
+      "bead": "sandman-837",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "prev-state-current-migrate-start",
+      "bead": "sandman-z0f",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "prev-state-current-execute",
+      "bead": "sandman-z0f",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "prev-backup-current-verify-restore-drill",
+      "bead": "sandman-z0f",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "prev-backup-current-restored-execute",
+      "bead": "sandman-z0f",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "supported-rollback-pre-upgrade-backup-prev-binary",
+      "bead": "sandman-1hh",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "current-state-prev-binary-supported-start",
+      "bead": "sandman-1hh",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "current-state-prev-binary-execute",
+      "bead": "sandman-1hh",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "current-backup-prev-binary-verify-restore",
+      "bead": "sandman-1hh",
+      "expectedOutcome": "pass",
+      "outcome": "pass",
+      "matched": true
+    },
+    {
+      "id": "current-state-prev-binary-refuses-newer-registry",
+      "bead": "sandman-1hh",
+      "expectedOutcome": "fail",
+      "outcome": "fail",
+      "matched": true
+    }
+  ]
+}

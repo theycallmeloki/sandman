@@ -654,6 +654,49 @@ func TestPromoteRollbackCLIContract(t *testing.T) {
 	}
 }
 
+func TestPromoteRollbackCLIDownstreamPolicy(t *testing.T) {
+	_, cap := promotionApplyCLIServer(t)
+	promoID := "promo-11223344556677889900aabbccddeeff"
+
+	// Dry-run forwards --downstream to the rollback plan request.
+	if _, errOut, err := runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@production", "--promotion", promoID, "--downstream", "recompute", "--dry-run", "--json"); err != nil || errOut != "" {
+		t.Fatalf("rollback dry-run recompute: err=%v stderr=%s", err, errOut)
+	}
+	if len(cap.PlanCalls) != 1 || cap.PlanCalls[0].DownstreamPolicy != "recompute" {
+		t.Fatalf("rollback recompute plan calls = %+v", cap.PlanCalls)
+	}
+
+	// Apply forwards --downstream to the rollback apply request.
+	if _, errOut, err := runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@production", "--promotion", promoID,
+		"--expect-head", "1111222233334444", "--downstream", "restore",
+		"--idempotency-key", "cli-rollback-restore", "--json"); err != nil || errOut != "" {
+		t.Fatalf("rollback apply restore: err=%v stderr=%s", err, errOut)
+	}
+	if len(cap.Calls) != 1 || cap.Calls[0].DownstreamPolicy != "restore" {
+		t.Fatalf("rollback restore apply calls = %+v", cap.Calls)
+	}
+
+	// Default is none, and an invalid policy is a usage error (exit 2).
+	if _, _, err := runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@production", "--dry-run", "--json"); err != nil {
+		t.Fatalf("rollback default plan: %v", err)
+	}
+	if got := cap.PlanCalls[len(cap.PlanCalls)-1].DownstreamPolicy; got != "none" {
+		t.Fatalf("rollback default downstream policy = %q, want none", got)
+	}
+	out, errOut, err := runJSONContractCommand(t, newPromoteRollbackCmd(),
+		"data@production", "--downstream", "bogus", "--dry-run", "--json")
+	if err == nil || ExitCode(err) != 2 || out != "" {
+		t.Fatalf("invalid downstream policy: err=%v code=%d stdout=%q", err, ExitCode(err), out)
+	}
+	env := decodePromotionEnvelope(t, "invalid downstream policy", errOut)
+	if env.Error.Code != ErrorCodeUsage || env.Error.ExitCode != 2 {
+		t.Fatalf("invalid downstream policy envelope = %+v", env.Error)
+	}
+}
+
 func TestPromoteRollbackCLIErrorsAndEnvelopes(t *testing.T) {
 	_, _ = promotionApplyCLIServer(t)
 	promoID := "promo-11223344556677889900aabbccddeeff"

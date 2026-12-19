@@ -18,6 +18,12 @@ The release workflow builds `sandman-<os>-<arch>` with
 `sandman-<os>-<arch>.sha256` asset next to it. The fixtures pin the published
 sha256 for `linux-amd64`, `linux-arm64`, `darwin-amd64`, and `darwin-arm64`.
 
+The last observed run against the actual pinned `v0.3.30`/`v0.3.31` assets is
+recorded in
+`testdata/compatibility/binary-matrix-observed-v0.3.30-v0.3.31.json`
+(43 cases: 33 pass, 8 expected-fail, 2 unsupported, 0 mismatches; timings are
+single-host observations, not thresholds).
+
 ## Running
 
 ```sh
@@ -30,6 +36,9 @@ scripts/compat-matrix.sh \
   --keep-work \
   --results /tmp/compat-results.json
 
+# Active-job cases use this local Docker image (default alpine:latest).
+scripts/compat-matrix.sh --active-job-image alpine:latest
+
 # Lifecycle/download/verification only (no daemons or cases).
 scripts/compat-matrix.sh --prepare-only --results /tmp/compat-prepare.json
 
@@ -39,8 +48,14 @@ scripts/compat-matrix-test.sh
 
 Requirements: Bash 4+, `curl`, `awk`, `sed`, `grep`, `tr`, `wc`, and either
 `sha256sum` or `shasum`. `python3` or `perl` is used when present to pick a
-free loopback port; there is a Bash fallback. The offline self-test additionally
-requires `python3` for its stub binaries and JSON assertions.
+free loopback port and parse small JSON diagnostics; there are shell
+fallbacks. `docker` with a local copy of `--active-job-image` is required only
+for the active-job cancellation/retry and rolling-drain cases; when Docker or
+the image is unavailable those cases verify the precondition and record
+`unsupported` with an explicit reason instead of fabricating a pass. The
+offline self-test additionally requires `python3` for its stub binaries and
+JSON assertions, and supplies a stub `docker` so the active-job paths run
+deterministically offline.
 
 Flags:
 
@@ -52,10 +67,11 @@ Flags:
 | `--platform OS-ARCH` | Asset platform (default derived from `uname`, e.g. `linux-amd64`). |
 | `--cache-dir DIR` | Optional asset cache. Cached binaries and checksum files are reverified on every run; corruption fails instead of silently reinstalling. |
 | `--results FILE` | Result JSON path (default `./compat-matrix-results.json`; `-` writes JSON to stdout and progress to stderr). |
-| `--work-dir DIR` | Use a new/empty work directory and retain it (daemon logs, state dirs, per-case outputs). |
+| `--work-dir DIR` | Use a new/empty work directory and retain it (daemon/worker logs, state dirs, per-case outputs). |
 | `--keep-work` | Retain the auto-created temp work directory. Without it, the temp directory is removed on exit. |
 | `--prepare-only` | Download, verify, record asset lifecycle, and exit before starting daemons. |
 | `--startup-timeout SECONDS` | Daemon readiness timeout (default 20). |
+| `--active-job-image IMAGE` | Local Docker image used by active-job cases (default `alpine:latest`). |
 
 ## Lifecycle and isolation
 
@@ -70,7 +86,8 @@ Flags:
    binary asset label; the computed binary digest must equal both the published
    checksum and the pinned fixture digest. Any failure is recorded in the
    lifecycle section and stops the run before daemon startup.
-4. **Isolated daemons.** Previous and current daemons are started with:
+4. **Isolated daemons.** Primary previous/current daemons and dedicated
+   upgrade/rollback daemons are started with:
    - unique temporary `-state` directories under the work directory;
    - loopback bind `-bind 127.0.0.1` and dynamically allocated free ports
      (never the default 4242);
@@ -81,30 +98,48 @@ Flags:
 
    Readiness is polled via `GET /api/v1/version`; the reported version must
    match the release tag.
-5. **Cases.** The matrix runs the cases below. Every command's exit code,
-   stdout, and stderr are captured as ordered `steps` in the result JSON.
-6. **Cleanup.** Daemons are killed and waited on via an EXIT trap. Auto-created
-   work directories are removed unless `--keep-work`; `--work-dir` is retained.
-   Live state (`/var/lib/sandman`, default daemon port, mDNS) is never touched.
+5. **Isolated workers.** Worker processes from the previous and current
+   binaries are started with explicit `-control http://127.0.0.1:<port>`,
+   loopback `-advertise 127.0.0.1:<port>`, dynamically allocated ports,
+   `-shutdown-grace 3s`, isolated `HOME`/`TMPDIR`/logs, and no mDNS. Workers
+   deregister on SIGTERM during rolling replacement.
+6. **Cases.** The matrix runs the cases below. Every command's exit code,
+   stdout, and stderr are captured as ordered `steps` in the result JSON;
+   timing observations are recorded in optional `metrics` objects.
+7. **Cleanup.** Workers and daemons are terminated and waited on via an EXIT
+   trap. Auto-created work directories are removed unless `--keep-work`;
+   `--work-dir` is retained. Live state (`/var/lib/sandman`, default daemon
+   port, mDNS) is never touched. Restore-drill targets and state copies live
+   under the work directory.
 
 ## Results schema and outcomes
 
 Result JSON format `sandman-binary-compatibility-results` version `1`:
 
+- Top-level: `status`, `generatedAt`, `platform`, `previous`, `current`,
+  `releaseBaseUrl`, `releaseFixturesDir`, `workDir`, `workDirRetained`,
+  `activeJobImage`, `activeJobsAvailable` (and
+  `activeJobsUnavailableReason` when false).
 - `status`: `pass` when lifecycle verification succeeded and every case matched
   its expected outcome; otherwise `fail` (harness exits non-zero).
 - `lifecycle.assets[]`: per-release role, tag, asset, URLs, `cacheHit`,
   `downloaded`, `sha256`, `checksumSha256`, `fixtureSha256`, `computedSha256`,
   `checksumVerified`, `fixtureVerified`, `status`, and `error` on failure.
-- `lifecycle.daemons[]`: role, tag, binary, isolated `stateDir`, loopback
-  `host`/`port`, daemon `args`, observed `versionObserved`, `status`, log path,
-  and a bounded `logTail`.
+- `lifecycle.daemons[]`: role/instance, tag, binary, isolated `stateDir`,
+  loopback `host`/`port`, daemon `args`, observed `versionObserved`, `status`,
+  log path, and a bounded `logTail`.
+- `lifecycle.workers[]`: role/instance, owning daemon instance, tag, binary,
+  control URL, worker `name`, loopback `host`/`port`, labels, args, observed
+  `versionObserved`, `status`, log path, and bounded `logTail`.
 - `lifecycle.isolation`: loopback host, mDNS disabled, process runner,
-  retention disabled, state dirs under the work directory.
+  retention disabled, state dirs under the work directory, loopback worker
+  ports, and worker logs under the work directory.
 - `cases[]`: `id`, `bead`, `dimension`, `from`, `to`, `expectedOutcome`,
-  `outcome`, `matched`, `detail`, and `steps[]` (`command`, `exitCode`,
-  `stdout`, `stderr`, truncation flags). Captured text is sanitized/capped at
-  4096 bytes per stream; full outputs are in the work directory when retained.
+  `outcome`, `matched`, optional `metrics` (non-negative integers, e.g.
+  `drainWaitMs`, `cancelMs`, `retryMs`, `registerMs`, `convergeMs`), `detail`,
+  and `steps[]` (`command`, `exitCode`, `stdout`, `stderr`, truncation flags).
+  Captured text is sanitized/capped at 4096 bytes per stream; full outputs are
+  in the work directory when retained.
 - `summary`: counts of `total`, `pass`, `fail`, `unsupported`, `matched`, and
   `mismatches`.
 
@@ -112,17 +147,24 @@ Outcome categories follow [compatibility.md](compatibility.md):
 
 - **pass**: the command/contract succeeded as asserted.
 - **fail**: the combination is expected to fail explicitly (404, unknown field,
-  rejected flag) and the case pins that failure. A matched `fail` is a harness
-  success; it means no silent fallback or silent success is allowed.
+  rejected flag, 426 refusal, newer-state refusal) and the case pins that
+  failure. A matched `fail` is a harness success; it means no silent fallback
+  or silent success is allowed.
 - **unsupported**: the combination cannot be executed or is not applicable in
   this harness; the precondition is verified and the limitation is recorded.
-  It is not counted as passing compatibility.
+  It is not counted as passing compatibility. Active-job cases record
+  `unsupported` when Docker or `--active-job-image` is unavailable.
 
 `matched` is independent of the outcome category: an unexpected failure in a
 `pass` case, or an error without the required contract wording, records
-`matched: false` and fails the run.
+`matched: false` and fails the run. Conditional active-job expectations are
+`pass` when the precondition holds and `unsupported` otherwise; the result
+records which path ran via `activeJobsAvailable` and the case's precondition
+step.
 
 ## Matrix cases
+
+### CLI/daemon contract matrix
 
 Bead `sandman-xix` (previous CLI -> current daemon):
 
@@ -155,29 +197,130 @@ Bead `sandman-ajr` (current CLI -> previous daemon):
 | `cur-cli-promotion-override-apply-prev-daemon` | fail | Current CLI override apply is rejected as unknown field; target branch remains at its prior head (no mutation, no silent fallback). |
 | `cur-cli-absent-capabilities-endpoint-prev-daemon` | unsupported | v0.3.30 already serves `/api/v1/capabilities`, so an absent-endpoint fallback cannot be executed with this pair. |
 
+### Previous worker -> current daemon
+
+Bead `sandman-4nk`. The actual previous release worker binary runs against the
+current daemon:
+
+| Case id | Expected | What is executed/checked |
+| --- | --- | --- |
+| `prev-worker-current-daemon-register` | pass | Previous worker registers; `/api/v1/hosts` reports version `0.3.30`, protocol 1, streamInputs, `compatible: true`, worker capabilities, and an explicit version-skew warning. |
+| `prev-worker-current-daemon-legacy-registration` | pass | A legacy-shaped registration POST (no version/protocol/capabilities) is accepted with `legacyProtocol: true`, `compatible: true`, explicit legacy warning, and no fabricated version/protocol. |
+| `prev-worker-current-daemon-placement-execution` | pass | Current daemon creates a pipeline with placement label `compat-prev`; the auto-dispatched job is placed on `prev-worker` (verified through `/api/v1/explain/placement/{id}`), succeeds, produces exact output via `transform: {}` (no Docker needed), and records exactly one job. |
+| `prev-worker-current-daemon-cancel-retry` | pass (unsupported when Docker/image absent) | A slow active job on the previous worker is observed through drain status (`inFlight`/lease), cancelled by `host drain --cancel`, settles `killed` with reason `job cancelled` and drain `cancelledJobs`, then after undrain and a pipeline update the retried job succeeds with exact output; exactly two unique jobs (1 killed, 1 success) with timing metrics. |
+
+### Current worker -> previous daemon
+
+Bead `sandman-ihj`:
+
+| Case id | Expected | What is executed/checked |
+| --- | --- | --- |
+| `cur-worker-prev-daemon-register` | pass | Actual current worker registers on the previous daemon; `/api/v1/hosts` reports version `0.3.31`, protocol 1, `compatible: true`, and an explicit skew warning; previous daemon capability document is served. |
+| `cur-worker-prev-daemon-placement-execution` | pass | Previous daemon creates/places/executes a job on the current worker (placement `compat-curr`) with exact output, demonstrating additive protocol compatibility. |
+| `cur-worker-prev-daemon-refuse-protocol` | fail | Actual previous daemon refuses a protocol-2 worker declaration with HTTP 426 `incompatible worker protocol` before registry mutation. |
+| `cur-worker-prev-daemon-refuse-major` | fail | Actual previous daemon refuses a major-version `1.0.0` declaration with HTTP 426 before registry mutation. |
+
+The actual current worker declares protocol 1 and major 0, so the release pair
+negotiates successfully; the refusal cases pin the previous daemon's refusal
+path against the same registration endpoint with incompatible declarations.
+
+### Mixed-version fleet rolling upgrade
+
+Bead `sandman-837`. A dedicated current daemon runs two previous workers and
+one current worker:
+
+| Case id | Expected | What is executed/checked |
+| --- | --- | --- |
+| `mixed-fleet-registration` | pass | `roll-prev-a`/`roll-prev-b` (v0.3.30) and `roll-curr` (v0.3.31) all register compatible; previous workers carry skew warnings and the current worker has none. |
+| `rolling-wait-drain-active-job` | pass (unsupported when Docker/image absent) | Active job on the old worker is drained with `--cancel-policy wait --wait`; drain converges to zero in-flight, job succeeds once and produces exact output; old worker stops/deregisters, replacement current worker converges and registers, rerun succeeds on the replacement (`explain placement` names it), exactly two unique successful jobs; records `drainWaitMs`, `registerMs`, `rerunMs`. |
+| `rolling-cancel-active-job-retry` | pass (unsupported when Docker/image absent) | Active job on the old worker is drained with `--cancel`; job settles `killed` (`job cancelled`), old worker stops/deregisters, replacement current worker registers, pipeline update triggers retry job on the replacement (verified with `explain placement`), output exact, exactly two unique jobs (1 killed, 1 success); records `cancelMs`, `replacementRegisterMs`, `retryMs`. |
+| `rolling-fleet-convergence` | pass | Old worker names are absent from `/api/v1/hosts`, replacements and `roll-curr` are registered at `0.3.31`, compatible, no warnings; records `convergeMs`. Runs even when active-job cases are unsupported. |
+| `rolling-job-accounting-no-loss-duplication` | pass (unsupported when Docker/image absent) | Final accounting over both fixtures: 2 unique `rollwait` jobs (both success), 2 unique `rollcancel` jobs (1 killed, 1 success), zero cross-fixture ID overlap, all durable job records present. |
+
+### Previous state/backup -> current daemon
+
+Bead `sandman-z0f`. State and a backup are created by the actual previous
+release daemon/CLI, then loaded by the actual current daemon:
+
+| Case id | Expected | What is executed/checked |
+| --- | --- | --- |
+| `prev-state-current-migrate-start` | pass | Previous daemon creates repo/commit/tag/pipeline, executes a job, and writes a backup; current daemon then starts on that state directory. Verifies metadata (`sandman-metadata`, `formatVersion: 1`, `backfills` family), no `migration.json`, repo/file/job preservation, and startup log. Between v0.3.30 and v0.3.31 the registered family versions are identical, so the current startup migration is an observed no-op; previous startup applied its 22 fresh-state steps. |
+| `prev-state-current-execute` | pass | Current daemon runs a new job on the upgraded state and produces exact output. |
+| `prev-backup-current-verify-restore-drill` | pass | Current CLI `backup verify` and `backup restore-drill --json --target` accept the previous backup (`sandman-backup v1`, `stateInventoryOk: true`); extraction into a stopped state directory and current daemon start preserve metadata, repo, file, and jobs. |
+| `prev-backup-current-restored-execute` | pass | Current daemon executes a new job on the state restored from the previous backup with exact output. |
+
+### Current state -> previous binary and rollback
+
+Bead `sandman-1hh`. A pure current-created state directory and a current
+backup are tested against the actual previous binary:
+
+| Case id | Expected | What is executed/checked |
+| --- | --- | --- |
+| `supported-rollback-pre-upgrade-backup-prev-binary` | pass | The verified pre-upgrade v0.3.30 backup is extracted into a stopped empty state dir; the previous binary starts, preserves repo/file/jobs, and executes a new job with exact output (the supported rollback path). |
+| `current-state-prev-binary-supported-start` | pass | Previous binary starts directly on a copy of current v0.3.31 state, serves the repo/file/jobs, and preserves metadata. Observed read-compatible rollback for this pair (no migration family version advanced). |
+| `current-state-prev-binary-execute` | pass | Previous binary executes a new job on the current-state copy with exact output. |
+| `current-backup-prev-binary-verify-restore` | pass | Previous binary verifies and restore-drills the current backup, then starts on the extracted state preserving repo/file/jobs. |
+| `current-state-prev-binary-refuses-newer-registry` | fail | A synthetic copy of current state with `metadata/versions.json` family `backfills` bumped to version 3 is refused by the actual previous binary before serving: exit non-zero with `metadata migration: metadata written by a newer sandman release: metadata family "backfills" version 3 is newer than supported version 2`. Verifies versions.json bytes unchanged and no migration journal written. |
+
 ## Explicit limitations
 
-- This harness covers the CLI/daemon command, error, and capability matrix
-  only. Mixed workers, host registration/worker-token negotiation, state
-  migration, backup restore/downgrade, and rolling upgrades are covered by the
-  contract matrix in [compatibility.md](compatibility.md) and remain separate
-  follow-up harness work.
-- For the default pair both releases advertise the same daemon capability
-  vocabulary and both implement `/api/v1/capabilities`. The absent-capability
-  endpoint fallback is therefore recorded as `unsupported` rather than
-  simulated. Older releases such as v0.3.21 predate `-no-mdns` and `-bind` and
-  are intentionally not started by this isolated harness.
-- Backup cases download from a daemon and run the current local verifier. They
-  do not restore an archive into a state directory or run a previous binary
-  against current state.
-- Network access happens only when `scripts/compat-matrix.sh` runs. The offline
-  self-test (`scripts/compat-matrix-test.sh`) uses `file://` fake release assets
-  and verifies the same lifecycle, cache, tamper rejection, isolated daemon,
-  outcome recording, and result schema paths. It never downloads real releases.
-- The harness requires `release-<tag>.json` fixtures for custom tags. For a new
-  release pair, add the new fixture from the published `.sha256` assets and pass
-  `--previous`/`--current`.
-- This harness is not wired into `Makefile` or `.github/workflows` by default
-  because it downloads release assets and executes binaries. The offline
-  self-test is safe for CI; a network-enabled release-qualification job should
-  invoke `scripts/compat-matrix.sh` explicitly and archive its result JSON.
+- **Active-job cases and Docker.** Cancellation/retry and rolling active-job
+  cases execute real Docker commands on the worker (image
+  `--active-job-image`, default `alpine:latest`). When `docker` or that image
+  is unavailable, those cases verify the precondition and record `unsupported`
+  with the reason in `activeJobsUnavailableReason`; no outcome is fabricated.
+  The offline self-test uses its own stub binaries and stub `docker`, so it
+  always exercises these paths deterministically without a Docker daemon.
+- **Release pair migration boundary.** `v0.3.30` and `v0.3.31` share the same
+  metadata family versions, so actual current state is read-compatible with
+  the previous binary (observed in `current-state-prev-binary-supported-start`).
+  Safe refusal is pinned with a synthetic copy of current state whose
+  `backfills` family version is raised to 3; the fixture change is explicit in
+  the case steps and state bytes are verified unchanged after refusal. Older
+  pre-framework releases (`v0.3.9`-`v0.3.21`) predate `-no-mdns`/`-bind` and are
+  not started by this harness; their state/backup/rollback contracts remain
+  covered by the contract matrix in [compatibility.md](compatibility.md) and
+  the Go fixture tests.
+- **Legacy registration and refusal with actual binaries.** The `v0.3.30`
+  worker itself already sends protocol 1, version, and capabilities; it does
+  not emit a legacy registration. Legacy registration is exercised by posting
+  the legacy shape to the actual current daemon, and the previous daemon's
+  refusal path is exercised by posting incompatible protocol/major
+  declarations to the actual previous daemon (the actual `v0.3.31` worker
+  shares major 0/protocol 1 and is accepted with a warning).
+- **Migration coverage.** Between the pinned pair no registry family version
+  advances, so the upgrade case verifies metadata preservation and an observed
+  no-op migration start rather than a 0->N rewrite; older fixture migrations
+  are covered by the contract matrix and `internal/migrations` tests.
+- **Rolling-upgrade scope.** The rolling fixture uses local daemon/worker
+  processes and process/container execution, not Kubernetes. Kubernetes
+  rollout/drain/legacy-verification behavior remains covered by
+  `scripts/rolling-upgrade-smoke.sh` and `scripts/rollout-worker.sh` tests.
+- **Backup semantics.** Restore cases extract verified archives into stopped
+  directories under the work directory only; secrets remain excluded as
+  documented in [state-ownership.md](state-ownership.md) and
+  [backup.md](backup.md). Backup verify/drill checks the archive contract;
+  operator secret recreation after restore remains manual by design.
+- **Network and CI.** Network access happens only when `scripts/compat-matrix.sh`
+  runs. The offline self-test (`scripts/compat-matrix-test.sh`) uses `file://`
+  fake release assets and verifies lifecycle, cache, tamper rejection,
+  isolated daemons/workers, all matrix outcome paths, metrics, and result
+  schema. It never downloads real releases.
+- **Custom release tags.** The harness requires `release-<tag>.json` fixtures
+  for custom tags. For a new release pair, add the fixture from the published
+  `.sha256` assets and pass `--previous`/`--current`.
+- **Makefile.** This harness is intentionally not wired into `Makefile` or
+  `.github/workflows` by default because the real matrix downloads release
+  assets and executes binaries. Suggested targets (not applied here):
+
+```make
+compat-matrix: ## run released-binary matrix (network + optional Docker)
+	scripts/compat-matrix.sh --results compatibility-results.json
+
+compat-matrix-test: ## offline deterministic self-test
+	scripts/compat-matrix-test.sh
+```
+
+  A network-enabled release-qualification job should invoke
+  `scripts/compat-matrix.sh` explicitly, archive its result JSON, and keep
+  `scripts/compat-matrix-test.sh` in the deterministic CI lane.

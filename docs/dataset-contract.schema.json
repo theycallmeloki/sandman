@@ -1,0 +1,459 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sandman versioned dataset contract (DatasetContract v1)",
+  "description": "Strict JSON Schema mirror of a versioned dataset contract. The Go parser/validator in the dataset contract implementation is the source of truth for semantic rules (cross-field compatibility defaults, format/schema applicability, unique names, path safety, and binding resolution). Unknown fields at any level are rejected. See docs/adr/0011-dataset-contracts.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "name", "format", "compatibility", "expectations"],
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "const": "sandman.contracts/v1",
+      "description": "Contract document API version. Only sandman.contracts/v1 is accepted."
+    },
+    "kind": {
+      "type": "string",
+      "const": "DatasetContract",
+      "description": "Document kind. Contracts are never pipelines, connectors, or quality blocks."
+    },
+    "name": {
+      "$ref": "#/$defs/contractName",
+      "description": "Stable contract name, unique within the control plane. Version number and contract hash are assigned by the control plane; they are not part of the uploaded document."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1024
+    },
+    "labels": {
+      "$ref": "#/$defs/labels"
+    },
+    "format": {
+      "$ref": "#/$defs/format"
+    },
+    "schema": {
+      "$ref": "#/$defs/schemaObject",
+      "description": "Column/field schema for structured formats (csv, tsv, json, jsonl, parquet, arrow). Required by the semantic validator for structured formats; may be omitted for text, image, and binary formats."
+    },
+    "compatibility": {
+      "$ref": "#/$defs/compatibility"
+    },
+    "expectations": {
+      "$ref": "#/$defs/expectations"
+    },
+    "quality": {
+      "$ref": "#/$defs/qualityIntegration"
+    }
+  },
+  "$defs": {
+    "contractName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "not": { "pattern": "\\.\\." }
+    },
+    "safeName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+    },
+    "fieldName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+    },
+    "labels": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z][A-Za-z0-9._/-]{0,63}$" },
+      "additionalProperties": { "type": "string", "maxLength": 256 }
+    },
+    "duration": {
+      "type": "string",
+      "pattern": "^(0|[0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+      "description": "Non-negative Go-style duration; zero disables a time-based expectation or policy."
+    },
+    "format": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["csv", "tsv", "json", "jsonl", "parquet", "arrow", "text", "image", "binary"],
+          "description": "Canonical file format. csv/tsv/json/jsonl/parquet/arrow are structured and require schema; text/image/binary may omit schema."
+        },
+        "extensions": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 16,
+            "pattern": "^\\.[A-Za-z0-9][A-Za-z0-9.+_-]{0,14}$"
+          },
+          "description": "Allowed dot-prefixed file extensions. When omitted, the format default applies (for example .csv for csv, .parquet for parquet)."
+        },
+        "encoding": {
+          "type": "string",
+          "enum": ["utf-8", "utf-16le", "utf-16be", "iso-8859-1"],
+          "description": "Character encoding for text-based formats; defaults to utf-8."
+        },
+        "compression": {
+          "type": "string",
+          "enum": ["none", "gzip", "zstd", "snappy", "lz4"],
+          "description": "File compression; defaults to none unless the format implies one."
+        },
+        "delimiter": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1,
+          "description": "Single-character field delimiter for csv/tsv; defaults to ',' for csv and '\\t' for tsv."
+        },
+        "header": {
+          "type": "boolean",
+          "description": "Whether the first record contains column names (csv/tsv); defaults to true."
+        },
+        "quote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1,
+          "description": "Single-character quote character for csv/tsv; defaults to '\"'."
+        },
+        "escape": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1,
+          "description": "Single-character escape character for csv/tsv."
+        },
+        "mimeTypes": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,63}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,63}$" },
+          "description": "Accepted MIME types for image/binary/text formats."
+        }
+      }
+    },
+    "schemaObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fields"],
+      "properties": {
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2048,
+          "items": { "$ref": "#/$defs/field" }
+        },
+        "primaryKey": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/fieldName" },
+          "description": "Ordered field names forming the dataset's declared key; names must exist in fields."
+        },
+        "partitionBy": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/fieldName" },
+          "description": "Fields declared as partition keys; names must exist in fields."
+        },
+        "allowExtraFields": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether records/columns not declared in fields are allowed. Defaults to false so unexpected fields are surfaced as schema drift."
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type"],
+      "properties": {
+        "name": { "$ref": "#/$defs/fieldName" },
+        "type": { "$ref": "#/$defs/fieldType" },
+        "required": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether the field must be present in every record. A field may be optional (required=false) while still non-nullable when present."
+        },
+        "nullable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether null values are allowed when the field is present. Defaults to false."
+        },
+        "description": { "type": "string", "maxLength": 512 },
+        "constraints": { "$ref": "#/$defs/fieldConstraints" }
+      }
+    },
+    "fieldType": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "boolean", "int8", "int16", "int32", "int64",
+            "uint8", "uint16", "uint32", "uint64",
+            "float32", "float64", "string", "binary",
+            "date", "time", "json", "uuid"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "precision", "scale"],
+          "properties": {
+            "type": { "const": "decimal" },
+            "precision": { "type": "integer", "minimum": 1, "maximum": 38 },
+            "scale": { "type": "integer", "minimum": 0, "maximum": 38 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "timestamp" },
+            "unit": { "type": "string", "enum": ["seconds", "millis", "micros", "nanos"], "default": "micros" },
+            "timezone": { "type": "string", "maxLength": 64, "description": "UT offset name such as 'UTC'; omitted means timezone-naive. Local timezone names are not accepted." }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "fields"],
+          "properties": {
+            "type": { "const": "struct" },
+            "fields": { "type": "array", "minItems": 1, "maxItems": 2048, "items": { "$ref": "#/$defs/field" } }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "element"],
+          "properties": {
+            "type": { "const": "list" },
+            "element": { "$ref": "#/$defs/fieldType" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "value"],
+          "properties": {
+            "type": { "const": "map" },
+            "value": { "$ref": "#/$defs/fieldType" }
+          }
+        }
+      ]
+    },
+    "fieldConstraints": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enum": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": { "type": ["string", "number", "boolean", "null"] }
+        },
+        "minimum": { "type": "number" },
+        "maximum": { "type": "number" },
+        "minLength": { "type": "integer", "minimum": 0, "maximum": 1048576 },
+        "maxLength": { "type": "integer", "minimum": 0, "maximum": 1048576 },
+        "pattern": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "format": {
+          "type": "string",
+          "enum": ["date-time", "date", "time", "email", "uri", "uuid"]
+        },
+        "unique": { "type": "boolean" },
+        "minItems": { "type": "integer", "minimum": 0 },
+        "maxItems": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "compatibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["backward", "forward", "full", "none"],
+          "description": "Schema-evolution mode against baseline. backward: new contract accepts all data valid under the previous contract (add optional fields, widen/nullable relaxations, constraint relaxation). forward: previous contract accepts all data valid under the new contract (remove optional fields, narrow? governed by rules). full: both directions. none: only current-contract conformance is checked."
+        },
+        "baseline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Contract version reference name@version used as the compatibility baseline. Defaults to the immediately previous version of the same contract name; 'previous' is accepted explicitly."
+        },
+        "onViolation": {
+          "type": "string",
+          "enum": ["fail", "warn"],
+          "default": "fail",
+          "description": "Whether a breaking compatibility change is a failing or warning finding. Enforce/advisory quality policy may further override gate behavior."
+        },
+        "rules": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "allowAddOptionalField": { "type": "boolean" },
+            "allowAddRequiredField": { "type": "boolean" },
+            "allowRemoveField": { "type": "boolean" },
+            "allowTypeWiden": { "type": "boolean" },
+            "allowTypeNarrow": { "type": "boolean" },
+            "allowRequiredToNullable": { "type": "boolean" },
+            "allowNullableToRequired": { "type": "boolean" },
+            "allowConstraintRelax": { "type": "boolean" },
+            "allowConstraintTighten": { "type": "boolean" },
+            "allowReorderFields": { "type": "boolean" },
+            "allowFormatOptionChange": { "type": "boolean" }
+          },
+          "description": "Explicit rule overrides. Unspecified rules take deterministic defaults from the selected mode (documented in ADR 0011)."
+        }
+      }
+    },
+    "expectations": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fileCount": { "$ref": "#/$defs/intRange" },
+        "recordCount": { "$ref": "#/$defs/intRange" },
+        "bytes": { "$ref": "#/$defs/intRange" },
+        "fileSizeBytes": { "$ref": "#/$defs/intRange" },
+        "maxNullRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Global maximum fraction of null values across all nullable/declared fields."
+        },
+        "fieldExpectations": {
+          "type": "object",
+          "maxProperties": 2048,
+          "additionalProperties": { "$ref": "#/$defs/fieldExpectation" }
+        },
+        "freshness": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["maxAge"],
+          "properties": {
+            "field": { "$ref": "#/$defs/fieldName" },
+            "maxAge": { "$ref": "#/$defs/duration" },
+            "relativeTo": { "type": "string", "enum": ["commitTime", "evaluationTime"], "default": "commitTime" },
+            "maxFutureSkew": { "$ref": "#/$defs/duration" }
+          },
+          "description": "Freshness bound for a timestamp/date field. relativeTo=commitTime is deterministic across replays; evaluationTime is bounded by the recorded request/evaluation timestamp."
+        },
+        "drift": { "$ref": "#/$defs/driftPolicy" }
+      }
+    },
+    "intRange": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min": { "type": "integer", "minimum": 0 },
+        "max": { "type": "integer", "minimum": 0 }
+      },
+      "minProperties": 1
+    },
+    "fieldExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxNullRatio": { "type": "number", "minimum": 0, "maximum": 1 },
+        "unique": { "type": "boolean" },
+        "minimum": { "type": "number" },
+        "maximum": { "type": "number" },
+        "allowedValues": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": { "type": ["string", "number", "boolean", "null"] }
+        },
+        "maxDistinctValues": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "driftPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "baseline": {
+          "type": "string",
+          "enum": ["previous-revision", "pinned", "none"],
+          "default": "previous-revision",
+          "description": "Drift baseline source. previous-revision: nearest earlier finished revision of the same repo/branch with readable evidence; pinned: baselineRef; none: disable revision-vs-revision drift while still checking contract conformance."
+        },
+        "baselineRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "repo@ref baseline for baseline=pinned."
+        },
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "default": true },
+            "maxSeverity": { "type": "string", "enum": ["info", "warning", "breaking"], "default": "warning" },
+            "allowAddedFields": { "type": "boolean" },
+            "allowRemovedFields": { "type": "boolean" },
+            "allowTypeChanges": { "type": "boolean" }
+          }
+        },
+        "distribution": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "default": true },
+            "sampleSize": { "type": "integer", "minimum": 1, "maximum": 1000000, "default": 10000 },
+            "maxNullRatioDelta": { "type": "number", "minimum": 0, "maximum": 1 },
+            "maxDistinctRatioDelta": { "type": "number", "minimum": 0, "maximum": 1 },
+            "maxMeanShiftRatio": { "type": "number", "minimum": 0 },
+            "maxPSI": { "type": "number", "minimum": 0 },
+            "numericFields": { "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "$ref": "#/$defs/fieldName" } },
+            "categoricalFields": { "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "$ref": "#/$defs/fieldName" } }
+          },
+          "description": "Bounded deterministic distribution drift checks. Results are findings with severity thresholds; unset thresholds use the documented defaults."
+        }
+      }
+    },
+    "qualityIntegration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enforcement": {
+          "type": "string",
+          "enum": ["enforce", "advisory"],
+          "default": "enforce",
+          "description": "enforce makes required contract/drift failures fail the quality gate (which may quarantine per pipeline quality policy). advisory records failures as warnings and never blocks by itself."
+        },
+        "required": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "type": "string", "enum": ["format", "schema", "compatibility", "expectations", "drift"] },
+          "description": "Check families required for the contract gate. Defaults to [format, schema, compatibility, expectations]; include drift to require drift evaluation."
+        },
+        "driftEnforcement": {
+          "type": "string",
+          "enum": ["enforce", "advisory"],
+          "description": "Optional override for drift findings only; inherits enforcement when omitted."
+        },
+        "requireForPromotion": {
+          "type": "boolean",
+          "default": true,
+          "description": "When true, an absent/unavailable/failed contract outcome is visible to promotion validation as quality/contract evidence (the promotion request validation policy still decides require vs advisory)."
+        },
+        "quarantineOnFailure": {
+          "type": "boolean",
+          "description": "When true and the pipeline declares quarantine, contract failures follow the existing quality quarantine path; defaults to the pipeline quality policy."
+        }
+      }
+    }
+  }
+}

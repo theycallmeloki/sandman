@@ -47,6 +47,8 @@ func TestRequestHashNormalization(t *testing.T) {
 		func(r *RequestIdentity) { r.Source = "data@other" },
 		func(r *RequestIdentity) { r.PromotionID = "promo-x" },
 		func(r *RequestIdentity) { r.Action = ActionRollback },
+		func(r *RequestIdentity) { r.DownstreamPolicy = DownstreamRecompute },
+		func(r *RequestIdentity) { r.DownstreamPolicy = DownstreamRestore },
 	}
 	for i, mutate := range mutations {
 		changed := base

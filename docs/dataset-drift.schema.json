@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sandman dataset drift and contract evaluation report (schemaVersion 1)",
+  "description": "Deterministic report produced by evaluating a versioned dataset contract against one revision and an optional drift baseline. Gaps are explicit; missing evidence is never reported as a pass. See docs/adr/0011-dataset-contracts.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion", "contract", "revision", "pathGlob", "baseline",
+    "evaluatedAt", "outcome", "checks", "findings", "metrics",
+    "gaps", "complete", "truncated"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "contract": { "$ref": "#/$defs/contractRef" },
+    "revision": { "$ref": "#/$defs/revisionRef" },
+    "pathGlob": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "description": "Relative dataset path selector the contract was evaluated against."
+    },
+    "baseline": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/baselineRef" }
+      ],
+      "description": "Drift baseline used, or null when no baseline was available or drift.baseline=none."
+    },
+    "evaluatedAt": { "type": "string", "format": "date-time" },
+    "evaluationKey": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 of the canonical request/evaluation identity (contract hash, revision commit, pathGlob, baseline, evaluator version, options)."
+    },
+    "outcome": {
+      "type": "string",
+      "enum": ["pass", "warn", "fail", "unavailable"],
+      "description": "Aggregate outcome. fail on any required breaking failure; unavailable when required evidence is missing or unreadable; warn on advisory findings only; pass when no failing/warning findings remain."
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": { "$ref": "#/$defs/checkResult" }
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": { "$ref": "#/$defs/finding" }
+    },
+    "metrics": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": { "$ref": "#/$defs/metric" }
+    },
+    "profile": { "$ref": "#/$defs/profile" },
+    "gaps": {
+      "type": "array",
+      "maxItems": 256,
+      "items": { "$ref": "#/$defs/gap" }
+    },
+    "complete": { "type": "boolean" },
+    "truncated": { "type": "boolean" }
+  },
+  "$defs": {
+    "contractRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "hash"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "version": { "type": "integer", "minimum": 1 },
+        "hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "revisionRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repo", "ref", "kind", "commit"],
+      "properties": {
+        "repo": { "type": "string", "minLength": 1 },
+        "ref": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "enum": ["commit", "branch", "tag"] },
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "branch": { "type": "string" },
+        "tag": { "type": "string" }
+      }
+    },
+    "baselineRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["revision", "contract"] },
+        "revision": { "$ref": "#/$defs/revisionRef" },
+        "contract": { "$ref": "#/$defs/contractRef" },
+        "reason": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "checkResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "status", "required"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["format", "schema", "compatibility", "expectations", "drift"]
+        },
+        "status": { "type": "string", "enum": ["passed", "failed", "warning", "skipped", "unavailable"] },
+        "required": { "type": "boolean" },
+        "findings": { "type": "integer", "minimum": 0 },
+        "summary": { "type": "string", "maxLength": 1024 }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "kind", "severity", "subject", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{1,63}$",
+          "description": "Stable finding code such as schema_missing_field, schema_type_mismatch, schema_unexpected_field, format_parse_error, compatibility_breaking, expectation_failed, drift_schema_changed, drift_distribution_shift, drift_baseline_unavailable."
+        },
+        "kind": { "type": "string", "enum": ["format", "schema", "compatibility", "expectation", "drift"] },
+        "severity": { "type": "string", "enum": ["info", "warning", "breaking"] },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "field": { "type": "string", "maxLength": 256 },
+        "path": { "type": "string", "maxLength": 512 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1024 },
+        "expected": { "description": "Expected scalar or bounded structured value." },
+        "actual": { "description": "Observed scalar or bounded structured value." },
+        "evidence": { "$ref": "#/$defs/findingEvidence" }
+      }
+    },
+    "findingEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "baselineCommit": { "type": "string" },
+        "metric": { "type": "string" },
+        "baselineValue": {},
+        "observedValue": {},
+        "threshold": { "type": "number" },
+        "sampleSize": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "metric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind", "status"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": {
+          "type": "string",
+          "enum": ["count", "ratio", "mean", "min", "max", "psi", "delta", "bool"]
+        },
+        "field": { "type": "string", "maxLength": 256 },
+        "baseline": {},
+        "current": {},
+        "delta": { "type": "number" },
+        "threshold": { "type": "number" },
+        "status": { "type": "string", "enum": ["ok", "warning", "breaking", "unavailable"] }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files", "records", "bytes", "fields", "truncated"],
+      "properties": {
+        "files": { "type": "integer", "minimum": 0 },
+        "records": { "type": "integer", "minimum": 0 },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "fields": {
+          "type": "array",
+          "maxItems": 2048,
+          "items": { "$ref": "#/$defs/fieldProfile" }
+        },
+        "truncated": { "type": "boolean" }
+      }
+    },
+    "fieldProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "present"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 256 },
+        "present": { "type": "boolean" },
+        "observedType": { "type": "string", "maxLength": 64 },
+        "nullCount": { "type": "integer", "minimum": 0 },
+        "nullRatio": { "type": "number", "minimum": 0, "maximum": 1 },
+        "distinctCount": { "type": "integer", "minimum": 0 },
+        "distinctTruncated": { "type": "boolean" },
+        "minimum": {},
+        "maximum": {},
+        "mean": {}
+      }
+    },
+    "gap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "subject", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{1,63}$",
+          "description": "Stable gap codes: no_matching_files, format_unreadable, schema_unreadable, baseline_unavailable, profile_unavailable, evaluation_truncated, contract_unbound, evaluator_unavailable."
+        },
+        "subject": { "type": "string", "maxLength": 512 },
+        "message": { "type": "string", "maxLength": 1024 }
+      }
+    }
+  }
+}

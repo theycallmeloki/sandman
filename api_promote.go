@@ -144,6 +144,7 @@ type promotionPlanRequestJSON struct {
 	Destination      string                           `json:"destination"`
 	PromotionID      string                           `json:"promotionId"`
 	ValidationPolicy string                           `json:"validationPolicy"`
+	DownstreamPolicy string                           `json:"downstreamPolicy"`
 	AllowEmpty       bool                             `json:"allowEmpty"`
 	MaxDiffFiles     *int                             `json:"maxDiffFiles"`
 	Override         *client.PromotionOverrideRequest `json:"override"`
@@ -180,6 +181,7 @@ func decodePromotionPlanRequest(r *http.Request) (client.PromotionPlanRequest, *
 		Destination:      raw.Destination,
 		PromotionID:      raw.PromotionID,
 		ValidationPolicy: raw.ValidationPolicy,
+		DownstreamPolicy: raw.DownstreamPolicy,
 		AllowEmpty:       raw.AllowEmpty,
 	}
 
@@ -212,6 +214,14 @@ func decodePromotionPlanRequest(r *http.Request) (client.PromotionPlanRequest, *
 		return req, promotionErr(http.StatusBadRequest, "invalid_validation_policy", "%s", err.Error())
 	}
 	req.ValidationPolicy = policy
+	downstreamPolicy, derr := promotion.NormalizeDownstreamPolicy(req.DownstreamPolicy)
+	if derr != nil {
+		return req, promotionErr(http.StatusBadRequest, "invalid_downstream_policy", "%s", derr.Error())
+	}
+	if req.Action != promotion.ActionRollback && downstreamPolicy != promotion.DownstreamNone {
+		return req, promotionErr(http.StatusBadRequest, "invalid_downstream_policy", "downstreamPolicy is only valid for rollback")
+	}
+	req.DownstreamPolicy = downstreamPolicy
 	override, oerr := promotion.NormalizeOverride(raw.Override)
 	if oerr != nil {
 		return req, promotionErr(http.StatusBadRequest, "invalid_override", "%s", oerr.Error())

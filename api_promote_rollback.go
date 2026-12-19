@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"sandman/client"
+	"sandman/internal/execution"
 	"sandman/internal/promotion"
 	"sandman/internal/store"
 )
@@ -51,6 +52,11 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 		return client.PromotionPlan{}, promotionErr(http.StatusBadRequest, "invalid_destination_ref",
 			"rollback destination must be repo@branch")
 	}
+	downstreamPolicy, policyErr := promotion.NormalizeDownstreamPolicy(req.DownstreamPolicy)
+	if policyErr != nil {
+		return client.PromotionPlan{}, promotionErr(http.StatusBadRequest, "invalid_downstream_policy", "%s", policyErr.Error())
+	}
+	req.DownstreamPolicy = downstreamPolicy
 	destRepo, destBranch, canonical, headID, headRec, apiErr := d.resolvePromotionDestination(destRef, "")
 	if apiErr != nil {
 		return client.PromotionPlan{}, apiErr
@@ -146,19 +152,30 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 	delivery := d.promotionDeliveryPreview(destRepo, destBranch, targetRec.ID, false)
 	delivery.Notify = false
 	delivery.Action = "none"
-	delivery.Reason = "rollback does not notify downstream"
+	switch downstreamPolicy {
+	case promotion.DownstreamRecompute:
+		delivery.Reason = "rollback recompute schedules downstream recomputation without a destination delivery"
+	case promotion.DownstreamRestore:
+		delivery.Reason = "rollback restore does not notify downstream"
+	default:
+		delivery.Reason = "rollback does not notify downstream"
+	}
 
 	downstream, summary, apiErr := d.promotionDownstream(destRepo, destBranch, "rollback does not notify downstream")
 	if apiErr != nil {
 		return client.PromotionPlan{}, apiErr
 	}
 	d.annotateRollbackDownstreamImpact(destRepo, destBranch, headID, targetRec.ID, downstream, &summary)
+	if apiErr := d.applyRollbackDownstreamPolicyToPlan(destRepo, destBranch, headID, targetRec.ID, downstreamPolicy, downstream, &summary); apiErr != nil {
+		return client.PromotionPlan{}, apiErr
+	}
 
 	plan := client.PromotionPlan{
 		SchemaVersion:    promotion.SchemaVersion,
 		DryRun:           true,
 		Action:           promotion.ActionRollback,
 		ValidationPolicy: req.ValidationPolicy,
+		DownstreamPolicy: downstreamPolicy,
 		AllowEmpty:       req.AllowEmpty,
 		Source: client.PromotionRevision{
 			Ref:          destRepo + "@" + targetRec.ID,
@@ -213,7 +230,16 @@ func (d *daemon) applyRollbackPromotion(req client.PromotionApplyRequest) (clien
 	if destRef.Bare || destRef.Repo == "" {
 		return client.PromotionRecord{}, promotionErr(http.StatusBadRequest, "invalid_destination_ref", "rollback destination must be repo@branch")
 	}
+	downstreamPolicy, policyErr := promotion.NormalizeDownstreamPolicy(req.DownstreamPolicy)
+	if policyErr != nil {
+		return client.PromotionRecord{}, promotionErr(http.StatusBadRequest, "invalid_downstream_policy", "%s", policyErr.Error())
+	}
+	req.DownstreamPolicy = downstreamPolicy
 	canonicalDestination := destRef.Repo + "@" + destRef.Branch
+	identityPolicy := ""
+	if downstreamPolicy != promotion.DownstreamNone {
+		identityPolicy = downstreamPolicy
+	}
 	requestHash, err := promotion.RequestHash(promotion.RequestIdentity{
 		Action:                  promotion.ActionRollback,
 		Source:                  "",
@@ -223,6 +249,7 @@ func (d *daemon) applyRollbackPromotion(req client.PromotionApplyRequest) (clien
 		ExpectedSourceCommit:    req.ExpectedSourceCommit,
 		ExpectedPlanHash:        req.ExpectedPlanHash,
 		ValidationPolicy:        req.ValidationPolicy,
+		DownstreamPolicy:        identityPolicy,
 		AllowEmpty:              req.AllowEmpty,
 	})
 	if err != nil {
@@ -257,6 +284,7 @@ func (d *daemon) applyNewRollbackLocked(req client.PromotionApplyRequest, destRe
 		Destination:      req.Destination,
 		PromotionID:      req.PromotionID,
 		ValidationPolicy: req.ValidationPolicy,
+		DownstreamPolicy: req.DownstreamPolicy,
 		AllowEmpty:       req.AllowEmpty,
 		MaxDiffFiles:     promotion.DefaultMaxDiffFiles,
 	}, destRef)
@@ -391,9 +419,302 @@ func (d *daemon) applyNewRollbackLocked(req client.PromotionApplyRequest, destRe
 		return client.PromotionRecord{}, pe
 	}
 
-	// 9. Rollback never notifies downstream; finalize the audit record.
+	// 9. Apply the selected downstream policy, then finalize the audit record.
+	if apiErr := d.executeRollbackDownstreamActions(&rec); apiErr != nil {
+		return client.PromotionRecord{}, apiErr
+	}
 	if apiErr := d.finalizePromotionCompletedLocked(&rec); apiErr != nil {
 		return client.PromotionRecord{}, apiErr
 	}
 	return rec, nil
+}
+
+// applyRollbackDownstreamPolicyToPlan annotates every downstream entry with
+// the selected policy outcome. none preserves the no-op rollback behavior;
+// recompute marks inconsistent datasets for recomputation; restore resolves
+// and verifies a prior consistent output revision for each inconsistent
+// dataset and refuses explicitly when evidence/targets are missing.
+func (d *daemon) applyRollbackDownstreamPolicyToPlan(destRepo, destBranch, removedHead, restoredHead, policy string, entries []client.PromotionDownstreamEntry, summary *client.PromotionDownstreamSummary) *promotionAPIError {
+	var restoreGaps []client.PromotionGap
+	for i := range entries {
+		e := &entries[i]
+		if policy == promotion.DownstreamNone {
+			e.DownstreamOutcome = promotion.DownstreamNone
+			continue
+		}
+		if !e.Inconsistent {
+			e.DownstreamOutcome = promotion.DownstreamNone
+			e.WillTrigger = false
+			e.EstimatedJobs = 0
+			if e.CurrentOutputRevision != "" {
+				e.Reason = "downstream dataset is consistent with restored revision"
+			} else {
+				e.Reason = "no downstream output derived from removed revision"
+			}
+			continue
+		}
+		switch policy {
+		case promotion.DownstreamRecompute:
+			e.DownstreamOutcome = promotion.DownstreamRecompute
+			e.WillTrigger = false
+			e.EstimatedJobs = 0
+			summary.Recompute++
+			if e.Role != "direct" {
+				e.Reason = "rollback recompute policy will recompute after upstream recomputation"
+				continue
+			}
+			pl, err := d.loadPipeline(e.Pipeline)
+			if err != nil || pl == nil || pl.Pipeline.Input == nil {
+				e.Reason = "rollback recompute policy cannot schedule recomputation: pipeline unavailable"
+				continue
+			}
+			matched := promotionMatchWatches(promotionPipelineWatches(pl.Pipeline.Input), destRepo, destBranch)
+			info := client.PipelineInfo{
+				Name:    pl.Pipeline.Name,
+				State:   pl.State,
+				Stopped: pl.Stopped,
+				Input:   pl.Pipeline.Input,
+				Service: pl.Pipeline.Service,
+			}
+			will, reason := promotionEntryReason(info, matched)
+			if !will {
+				e.Reason = "rollback recompute policy cannot schedule recomputation: " + reason
+				continue
+			}
+			e.WillTrigger = true
+			e.EstimatedJobs = 1
+			e.Reason = "rollback recompute policy will schedule downstream recomputation"
+			summary.WillTrigger++
+			summary.EstimatedJobs++
+		case promotion.DownstreamRestore:
+			pl, err := d.loadPipeline(e.Pipeline)
+			if err != nil || pl == nil {
+				restoreGaps = append(restoreGaps, client.PromotionGap{
+					Item:     "restore_target",
+					ID:       e.Pipeline,
+					Pipeline: e.Pipeline,
+					Reason:   "downstream pipeline is unavailable for restore",
+				})
+				continue
+			}
+			outBranch := pl.Pipeline.OutputBranch
+			if outBranch == "" {
+				outBranch = store.DefaultBranch
+			}
+			target, gaps := d.rollbackRestoreTarget(e.Pipeline, outBranch, e.CurrentOutputRevision, removedHead, restoredHead)
+			if len(gaps) > 0 {
+				restoreGaps = append(restoreGaps, gaps...)
+				continue
+			}
+			e.DownstreamOutcome = promotion.DownstreamRestore
+			e.RestoreTargetRevision = target
+			e.WillTrigger = false
+			e.EstimatedJobs = 0
+			e.Reason = fmt.Sprintf("rollback restore policy will restore downstream dataset to %s", target)
+			summary.Restore++
+		}
+	}
+	if len(restoreGaps) == 0 {
+		return nil
+	}
+	restoreGaps = promotionNormalizeGaps(restoreGaps)
+	reason := "restore_target_missing"
+	for _, g := range restoreGaps {
+		if g.Item != "restore_target" {
+			reason = "restore_evidence_unavailable"
+			break
+		}
+	}
+	return &promotionAPIError{
+		status:  http.StatusConflict,
+		code:    "rollback_restore_unavailable",
+		message: fmt.Sprintf("rollback restore policy cannot restore downstream dataset %s: %s", restoreGaps[0].Pipeline, restoreGaps[0].Reason),
+		reason:  reason,
+		details: restoreGaps,
+	}
+}
+
+// rollbackRestoreTarget walks the downstream output branch's parent chain
+// from the current (inconsistent) head to the nearest finished prior revision
+// derived from restoredHead and not derived from removedHead, verifying its
+// content-addressed evidence. Missing targets/history or unreadable evidence
+// are returned as structured gaps; planning never guesses a target.
+func (d *daemon) rollbackRestoreTarget(pipeline, outBranch, currentOutput, removedHead, restoredHead string) (string, []client.PromotionGap) {
+	if currentOutput == "" {
+		return "", []client.PromotionGap{{
+			Item: "restore_target", ID: pipeline, Pipeline: pipeline,
+			Reason: "downstream output current revision is unavailable",
+		}}
+	}
+	cur, err := d.store.LoadCommitByID(currentOutput)
+	if err != nil || cur == nil {
+		return "", []client.PromotionGap{{
+			Item: "restore_target", ID: currentOutput, Pipeline: pipeline,
+			Reason: "current downstream output commit is unavailable",
+		}}
+	}
+	visited := map[string]bool{}
+	for !visited[cur.ID] {
+		visited[cur.ID] = true
+		if cur.ParentID == "" {
+			break
+		}
+		next, err := d.store.LoadCommitByID(cur.ParentID)
+		if err != nil || next == nil {
+			return "", []client.PromotionGap{{
+				Item: "restore_target", ID: cur.ParentID, Pipeline: pipeline,
+				Reason: "prior downstream output commit in restore history is unavailable",
+			}}
+		}
+		if !next.Finished {
+			return "", []client.PromotionGap{{
+				Item: "restore_target", ID: next.ID, Pipeline: pipeline,
+				Reason: "candidate restore target is not a finished commit",
+			}}
+		}
+		if next.Repo != pipeline {
+			return "", []client.PromotionGap{{
+				Item: "restore_target", ID: next.ID, Pipeline: pipeline,
+				Reason: fmt.Sprintf("candidate restore target belongs to repo %q, not %q", next.Repo, pipeline),
+			}}
+		}
+		cur = next
+		if !d.commitProvenanceContains(cur.ID, restoredHead, map[string]bool{}) {
+			continue
+		}
+		if d.commitProvenanceContains(cur.ID, removedHead, map[string]bool{}) {
+			continue
+		}
+		_, viewGaps := d.promotionViewFiles(cur, "restore")
+		gaps := promotionNormalizeGaps(append(d.promotionAncestryGaps(cur), viewGaps...))
+		if len(gaps) > 0 {
+			for i := range gaps {
+				if gaps[i].Pipeline == "" {
+					gaps[i].Pipeline = pipeline
+				}
+			}
+			return "", gaps
+		}
+		return cur.ID, nil
+	}
+	return "", []client.PromotionGap{{
+		Item: "restore_target", ID: currentOutput, Pipeline: pipeline,
+		Reason: fmt.Sprintf("no prior finished downstream output derived from restored revision %s is available in branch %s@%s", restoredHead, pipeline, outBranch),
+	}}
+}
+
+// executeRollbackDownstreamActions performs only the actions selected by the
+// applied rollback policy. none does nothing; recompute schedules durable
+// normal jobs for direct inconsistent downstream pipelines; restore CASes the
+// downstream output branches to their verified prior consistent revisions
+// without creating deliveries or notifications.
+func (d *daemon) executeRollbackDownstreamActions(rec *client.PromotionRecord) *promotionAPIError {
+	switch rec.DownstreamPolicy {
+	case "", promotion.DownstreamNone:
+		return nil
+	case promotion.DownstreamRecompute:
+		restored := client.Commit{ID: rec.ResultRevision, Repo: rec.Destination.Repo, Branch: rec.Destination.Branch}
+		recomputed := 0
+		for i := range rec.Downstream {
+			e := &rec.Downstream[i]
+			if e.DownstreamOutcome != promotion.DownstreamRecompute || e.Role != "direct" || !e.WillTrigger {
+				continue
+			}
+			id, spawned, err := d.scheduleRollbackRecompute(*e, restored)
+			if err != nil {
+				pe := promotionErr(http.StatusInternalServerError, "persistence_failed", "schedule recompute for %s: %v", e.Pipeline, err)
+				pe.promotionID = rec.ID
+				pe.idempotencyKey = rec.IdempotencyKey
+				return pe
+			}
+			if spawned {
+				e.RecomputeJobID = id
+				recomputed++
+			}
+		}
+		rec.Result.DownstreamRecomputed = recomputed
+		rec.Result.DownstreamTriggered = recomputed > 0
+		return nil
+	case promotion.DownstreamRestore:
+		restored := 0
+		for i := range rec.Downstream {
+			e := &rec.Downstream[i]
+			if e.DownstreamOutcome != promotion.DownstreamRestore {
+				continue
+			}
+			if e.RestoreTargetRevision == "" {
+				return rollbackRestoreActionError(rec, e.Pipeline, "restore target revision is missing")
+			}
+			pl, err := d.loadPipeline(e.Pipeline)
+			if err != nil || pl == nil {
+				return rollbackRestoreActionError(rec, e.Pipeline, "downstream pipeline is unavailable")
+			}
+			outBranch := pl.Pipeline.OutputBranch
+			if outBranch == "" {
+				outBranch = store.DefaultBranch
+			}
+			if _, err := d.store.RetargetBranchExpected(e.Pipeline, outBranch, e.RestoreTargetRevision, e.CurrentOutputRevision); err != nil {
+				return rollbackRestoreActionError(rec, e.Pipeline, err.Error())
+			}
+			restored++
+		}
+		rec.Result.DownstreamRestored = restored
+		return nil
+	default:
+		pe := promotionErr(http.StatusBadRequest, "invalid_downstream_policy", "unknown rollback downstream policy %q", rec.DownstreamPolicy)
+		pe.promotionID = rec.ID
+		pe.idempotencyKey = rec.IdempotencyKey
+		return pe
+	}
+}
+
+func rollbackRestoreActionError(rec *client.PromotionRecord, pipeline, reason string) *promotionAPIError {
+	pe := rollbackUnavailableErr("restore_target_conflict",
+		"rollback restore could not restore downstream dataset %s: %s", pipeline, reason)
+	pe.code = "rollback_restore_unavailable"
+	pe.promotionID = rec.ID
+	pe.idempotencyKey = rec.IdempotencyKey
+	return pe
+}
+
+// scheduleRollbackRecompute creates and dispatches one durable normal job for
+// a direct inconsistent downstream pipeline bound to the restored watched
+// branch. Existing active input pairings are reused (no duplicate job).
+func (d *daemon) scheduleRollbackRecompute(entry client.PromotionDownstreamEntry, restored client.Commit) (string, bool, error) {
+	pl, err := d.loadPipeline(entry.Pipeline)
+	if err != nil || pl == nil || pl.Pipeline.Input == nil {
+		return "", false, nil
+	}
+	if pl.Stopped || pl.State == stateFailure || pl.State == stateCrashed || pl.Pipeline.Service != nil {
+		return "", false, nil
+	}
+	if !pipelineConsumes(pl.Pipeline.Input, restored.Repo, restored.Branch) {
+		return "", false, nil
+	}
+	heads := d.pairHeadsForCommit(pl.Pipeline.Input, restored)
+	rt := d.runtime()
+	rt.triggerMu.Lock()
+	if d.hasRunningJobWithInputs(pl.Pipeline.Name, heads) || !d.crossPairingConsistent(heads) {
+		rt.triggerMu.Unlock()
+		return "", false, nil
+	}
+	id := newJobID(d.name)
+	jr, planErr := newJobRecForMode(*pl, heads, id, execution.ModeNormal, jobPlanOptions{})
+	if planErr != nil {
+		rt.triggerMu.Unlock()
+		return "", false, nil
+	}
+	if err := d.saveJob(jr); err != nil {
+		rt.triggerMu.Unlock()
+		return "", false, err
+	}
+	rt.triggerMu.Unlock()
+	reqHeads, err := d.requestHeads(jr)
+	if err != nil {
+		_ = d.saveJobRecorder(jr).Fail("execution request: "+err.Error(), "execution request failure")
+		return id, true, nil
+	}
+	propagated := d.propagatedFailure(jr.InputCommits)
+	d.spawnJob(pl, reqHeads, propagated, id, jr)
+	return id, true, nil
 }

@@ -21,6 +21,7 @@ type PromotionApplyRequest struct {
 	ExpectedSourceCommit    string                    `json:"expectedSourceCommit,omitempty"`
 	ExpectedPlanHash        string                    `json:"expectedPlanHash,omitempty"`
 	ValidationPolicy        string                    `json:"validationPolicy,omitempty"`
+	DownstreamPolicy        string                    `json:"downstreamPolicy,omitempty"`
 	AllowEmpty              bool                      `json:"allowEmpty,omitempty"`
 	IdempotencyKey          string                    `json:"idempotencyKey"`
 	Override                *PromotionOverrideRequest `json:"override,omitempty"`
@@ -47,6 +48,8 @@ type PromotionRecordResult struct {
 	DeliveryKey               string `json:"deliveryKey,omitempty"`
 	DeliveryAction            string `json:"deliveryAction,omitempty"`
 	DeliveryStateAtCompletion string `json:"deliveryStateAtCompletion,omitempty"`
+	DownstreamRecomputed      int    `json:"downstreamRecomputed,omitempty"`
+	DownstreamRestored        int    `json:"downstreamRestored,omitempty"`
 }
 
 // PromotionRecordError is the terminal refusal/conflict explanation stored in
@@ -80,6 +83,7 @@ type PromotionRecord struct {
 	Diff                    PromotionDiff              `json:"diff"`
 	Provenance              PromotionProvenance        `json:"provenance"`
 	Validation              PromotionValidation        `json:"validation"`
+	DownstreamPolicy        string                     `json:"downstreamPolicy,omitempty"`
 	Downstream              []PromotionDownstreamEntry `json:"downstream"`
 	Delivery                PromotionDelivery          `json:"delivery"`
 	Result                  PromotionRecordResult      `json:"result"`

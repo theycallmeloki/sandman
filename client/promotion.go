@@ -35,6 +35,7 @@ type PromotionPlanRequest struct {
 	Destination      string                    `json:"destination"`
 	PromotionID      string                    `json:"promotionId,omitempty"`
 	ValidationPolicy string                    `json:"validationPolicy,omitempty"`
+	DownstreamPolicy string                    `json:"downstreamPolicy,omitempty"`
 	AllowEmpty       bool                      `json:"allowEmpty,omitempty"`
 	MaxDiffFiles     int                       `json:"maxDiffFiles,omitempty"`
 	Override         *PromotionOverrideRequest `json:"override,omitempty"`
@@ -261,6 +262,15 @@ type PromotionDownstreamEntry struct {
 	// derived from the revision being removed.
 	Inconsistent       bool   `json:"inconsistent,omitempty"`
 	InconsistentReason string `json:"inconsistentReason,omitempty"`
+	// DownstreamOutcome is the rollback downstream policy outcome for this
+	// pipeline: none, recompute, or restore.
+	DownstreamOutcome string `json:"downstreamOutcome,omitempty"`
+	// RestoreTargetRevision is the prior finished output revision selected by
+	// the restore policy (empty unless DownstreamOutcome is restore).
+	RestoreTargetRevision string `json:"restoreTargetRevision,omitempty"`
+	// RecomputeJobID is the durable job scheduled by an applied recompute
+	// policy (empty in plans and for other outcomes).
+	RecomputeJobID string `json:"recomputeJobId,omitempty"`
 }
 
 // PromotionDownstreamSummary totals the affected pipeline set and estimate.
@@ -270,6 +280,8 @@ type PromotionDownstreamSummary struct {
 	WillTrigger   int `json:"willTrigger"`
 	EstimatedJobs int `json:"estimatedJobs"`
 	Inconsistent  int `json:"inconsistent,omitempty"`
+	Recompute     int `json:"recompute,omitempty"`
+	Restore       int `json:"restore,omitempty"`
 }
 
 // PromotionDelivery previews the durable delivery action without mutating it.
@@ -300,6 +312,7 @@ type PromotionPlan struct {
 	Action                  string                             `json:"action"`
 	PlanHash                string                             `json:"planHash"`
 	ValidationPolicy        string                             `json:"validationPolicy"`
+	DownstreamPolicy        string                             `json:"downstreamPolicy,omitempty"`
 	AllowEmpty              bool                               `json:"allowEmpty"`
 	Source                  PromotionRevision                  `json:"source"`
 	Destination             PromotionDestination               `json:"destination"`

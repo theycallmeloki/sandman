@@ -70,6 +70,7 @@ type RequestIdentity struct {
 	ExpectedSourceCommit    string `json:"expectedSourceCommit"`
 	ExpectedPlanHash        string `json:"expectedPlanHash"`
 	ValidationPolicy        string `json:"validationPolicy"`
+	DownstreamPolicy        string `json:"downstreamPolicy,omitempty"`
 	AllowEmpty              bool   `json:"allowEmpty"`
 	OverrideActor           string `json:"overrideActor,omitempty"`
 	OverrideReason          string `json:"overrideReason,omitempty"`

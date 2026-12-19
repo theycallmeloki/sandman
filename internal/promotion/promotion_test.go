@@ -107,6 +107,25 @@ func TestNormalizeValidationPolicy(t *testing.T) {
 	}
 }
 
+func TestNormalizeDownstreamPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		in      string
+		want    string
+		wantErr bool
+	}{
+		{"", DownstreamNone, false},
+		{DownstreamNone, DownstreamNone, false},
+		{DownstreamRecompute, DownstreamRecompute, false},
+		{DownstreamRestore, DownstreamRestore, false},
+		{"strict", "", true},
+	} {
+		got, err := NormalizeDownstreamPolicy(tc.in)
+		if (err != nil) != tc.wantErr || got != tc.want {
+			t.Fatalf("NormalizeDownstreamPolicy(%q) = %q, %v", tc.in, got, err)
+		}
+	}
+}
+
 func TestAggregateValidationPoliciesAndOrdering(t *testing.T) {
 	if val, blocking, warnings := AggregateValidation(PolicyRequire, "c1", nil); val.Outcome != OutcomeSkipped ||
 		len(blocking) != 0 || len(warnings) != 0 || val.Checks == nil {
