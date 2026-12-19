@@ -175,6 +175,140 @@ func TestWaitingPhaseTimeoutEnforcedWhileQueued(t *testing.T) {
 	waitTerminalDeliveries(t, d)
 }
 
+type blockingPlacer struct{}
+
+func (blockingPlacer) Place(_ pipelineRec, rj *runningJob, _ *jobRec) jobPlacement {
+	if rj != nil {
+		<-rj.cancelCh
+	}
+	return jobPlacement{Cancelled: true}
+}
+
+func TestPlacementTimeoutEnforced(t *testing.T) {
+	d, _, pl, id, _, orch := newOrchestrationFixture(t, false)
+	pl.Pipeline.Transform = &client.Transform{
+		Image: "alpine", Cmd: []string{"true"}, PlacementTimeout: "30ms",
+	}
+	if err := d.savePipeline(&pl); err != nil {
+		t.Fatalf("save pipeline: %v", err)
+	}
+	orch.placement = blockingPlacer{}
+	done := make(chan struct{})
+	go func() {
+		orch.Run(pl, nil, id, "", nil, d.running[id])
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("orchestrator deadlocked during placement timeout")
+	}
+	rec, err := d.loadJobRec(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != stateKilled || !rec.TimedOut || rec.Timeout == nil ||
+		rec.Timeout.Phase != "placement" || !strings.HasPrefix(rec.Reason, "phase_timeout:placement:") {
+		t.Fatalf("placement timeout job = state=%s timedOut=%t timeout=%+v reason=%q", rec.State, rec.TimedOut, rec.Timeout, rec.Reason)
+	}
+	job := rec.job()
+	if job.Phases == nil || job.Phases.TimedOutPhase != "placement" || job.Phases.PlacementSeconds <= 0 {
+		t.Fatalf("placement timeout phases = %+v", job.Phases)
+	}
+}
+
+type delayedSuccessSettlement struct {
+	jobSettlement
+	delay time.Duration
+}
+
+func (s *delayedSuccessSettlement) SuccessOutput(open client.Commit, killed bool) {
+	time.Sleep(s.delay)
+	s.jobSettlement.SuccessOutput(open, killed)
+}
+
+type delayedSettlementFactory struct {
+	inner jobSettlementFactory
+	delay time.Duration
+}
+
+func (f delayedSettlementFactory) New(pl pipelineRec, rec *jobRec, outDir string) jobSettlement {
+	return &delayedSuccessSettlement{jobSettlement: f.inner.New(pl, rec, outDir), delay: f.delay}
+}
+
+func TestPublicationTimeoutEnforced(t *testing.T) {
+	d, _, pl, id, _, orch := newOrchestrationFixture(t, true)
+	pl.Pipeline.Transform = &client.Transform{
+		Image: "alpine", Cmd: []string{"true"}, PublicationTimeout: "40ms",
+	}
+	if err := d.savePipeline(&pl); err != nil {
+		t.Fatalf("save pipeline: %v", err)
+	}
+	orch.inputs = stubInputPreparer{inputs: singleDatumInputs()}
+	orch.outputs = &stubOutputs{daemonJobOutputHandler: daemonJobOutputHandler{d: d}}
+	orch.dispatch = &stubDispatcher{}
+	orch.settlements = delayedSettlementFactory{inner: daemonJobSettlementFactory{d: d}, delay: 150 * time.Millisecond}
+	done := make(chan struct{})
+	go func() {
+		orch.Run(pl, nil, id, "", nil, d.running[id])
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("orchestrator deadlocked during publication timeout")
+	}
+	rec, err := d.loadJobRec(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != stateKilled || !rec.TimedOut || rec.Timeout == nil ||
+		rec.Timeout.Phase != "publication" || !strings.HasPrefix(rec.Reason, "phase_timeout:publication:") {
+		t.Fatalf("publication timeout job = state=%s timedOut=%t timeout=%+v reason=%q", rec.State, rec.TimedOut, rec.Timeout, rec.Reason)
+	}
+	job := rec.job()
+	if job.Phases == nil || job.Phases.TimedOutPhase != "publication" || job.Phases.PublicationSeconds <= 0 {
+		t.Fatalf("publication timeout phases = %+v", job.Phases)
+	}
+}
+
+func TestTotalDeadlineTakesPrecedenceOverLongerPhaseTimeout(t *testing.T) {
+	state := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(state, "logs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d := &daemon{
+		state: state, name: "total-precedence", store: store.New(state),
+		hosts: newHostRegistry(time.Minute), runner: &blockingRunner{},
+		running: map[string]*runningJob{},
+	}
+	if err := d.store.CreateRepo("in"); err != nil {
+		t.Fatal(err)
+	}
+	cm := ibCommit(t, d.store, "in", "master", map[string]string{"a.txt": "A"})
+	p := client.Pipeline{
+		Name: "total-precedence-pipe",
+		Transform: &client.Transform{
+			Cmd: []string{"true"}, JobTimeout: "40ms", PreparationTimeout: "200ms",
+		},
+		Input: &client.Input{Name: "in", Repo: "in", Branch: "master", Glob: "/*"},
+	}
+	rpSavePipeline(t, d, p, 1)
+	job := rpTriggerAndWait(t, d, p.Name, cm)
+	if job.State != stateKilled || !job.TimedOut || job.Timeout == nil ||
+		job.Timeout.Phase != "" || !strings.HasPrefix(job.Timeout.Reason, "job_timeout:") ||
+		!strings.HasPrefix(job.Reason, "job_timeout:") {
+		t.Fatalf("total precedence job = state=%s timedOut=%t timeout=%+v reason=%q", job.State, job.TimedOut, job.Timeout, job.Reason)
+	}
+	if pj := job.job(); pj.Phases == nil || pj.Phases.TimedOutPhase != "" {
+		t.Fatalf("total precedence phases = %+v", pj.Phases)
+	}
+	waitForJobCleanup(t, d, "total precedence job cleanup", func() bool {
+		return d.countRunningJobs() == 0
+	})
+	waitTerminalDeliveries(t, d)
+}
+
 type blockingQualityEvaluator struct{}
 
 func (blockingQualityEvaluator) EvaluateJobQuality(pipelineRec, *jobRec, string) (quality.Report, error) {

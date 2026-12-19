@@ -52,8 +52,78 @@ read-time wall clock):
 Phases not reached are zero/omitted; legacy records without phase timestamps
 omit `phases`. `TestJobPhaseDurationsReportedInJobAndExplain`,
 `TestPreparationTimeoutEnforcedWithPhaseEvidence`,
-`TestWaitingPhaseTimeoutEnforcedWhileQueued`, and
-`TestEvaluationTimeoutEnforced` cover reporting and enforcement.
+`TestWaitingPhaseTimeoutEnforcedWhileQueued`,
+`TestEvaluationTimeoutEnforced`, `TestPlacementTimeoutEnforced`,
+`TestPublicationTimeoutEnforced`, and
+`TestTotalDeadlineTakesPrecedenceOverLongerPhaseTimeout` cover reporting and
+enforcement.
+
+## Timeout diagnostics
+
+A timed-out job exposes the same durable evidence through `sandman job
+inspect <id> --json`, `sandman explain <job> --json`, and the corresponding
+HTTP job/explain APIs:
+
+```json
+{
+  "state": "killed",
+  "reason": "phase_timeout:preparation: phase exceeded 50ms (expired 2026-12-19T22:10:00.123456789Z)",
+  "timedOut": true,
+  "timeout": {
+    "schemaVersion": 1,
+    "configured": "50ms",
+    "deadlineAt": "2026-12-19T22:10:00.123456789Z",
+    "expiredAt": "2026-12-19T22:10:00.123456789Z",
+    "reason": "phase_timeout:preparation: phase exceeded 50ms (expired 2026-12-19T22:10:00.123456789Z)",
+    "cancelledBy": "coordinator",
+    "phase": "preparation"
+  },
+  "phases": {
+    "waitingSeconds": 0.002,
+    "placementSeconds": 0.001,
+    "preparationSeconds": 0.0501,
+    "evaluationSeconds": 0,
+    "publicationSeconds": 0.0004,
+    "totalSeconds": 0.0535,
+    "timedOutPhase": "preparation"
+  }
+}
+```
+
+Diagnostic fields:
+
+- `timedOut` — true when a whole-job or phase deadline expired.
+- `timeout.schemaVersion` — `1`.
+- `timeout.configured` — configured duration string that expired.
+- `timeout.phase` — expired phase name (`waiting`, `placement`,
+  `preparation`, `evaluation`, `publication`); omitted for whole-job
+  `jobTimeout`/`totalTimeout` deadlines.
+- `timeout.deadlineAt` / `timeout.expiredAt` — UTC RFC3339Nano absolute
+  deadline and observed expiry timestamps.
+- `timeout.cancelledBy` — `coordinator` or `worker`.
+- `timeout.reason` and top-level `reason` — deterministic reason strings:
+  - `phase_timeout:<phase>: phase exceeded <duration> (expired <timestamp>)`
+    for an explicit phase timeout;
+  - `job_timeout: execution deadline exceeded after <duration> (expired
+    <timestamp>)` for whole-job `jobTimeout`/`totalTimeout` expiration.
+- `phases.*Seconds` and `phases.timedOutPhase` — measured per-phase elapsed
+  durations and the expired phase, as described above.
+
+Precedence and boundary behavior:
+
+- An explicit phase timeout that expires first records `timeout.phase` and
+  `phase_timeout:<phase>: ...` even if a longer explicit phase timeout or
+  whole-job deadline is also configured.
+- A whole-job `jobTimeout`/`totalTimeout` deadline that expires first records
+  `job_timeout: ...` with no `timeout.phase`/`timedOutPhase`, preserving
+  pre-phase-timeout behavior.
+- A job killed while queued has no `executionStarted`; its `waitingSeconds`
+  runs from `started` (queue entry) to `finished`, and `timeout.phase` is
+  `waiting` when `queueTimeout` expired.
+- Timeout settlement is always `state: "killed"` with an all-or-nothing empty
+  output revision (or no output for a queued/zero-datum job), and takes
+  precedence over late datum success/failure, quality rejection, quarantine,
+  egress failure, and normal success settlement.
 
 All exit paths release resources through orchestrator defers: placement
 leases/devices, quota reservations, the per-pipeline gate, and the live
