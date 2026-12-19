@@ -200,7 +200,11 @@ func TestJobTimeout(t *testing.T) {
 	if d := dur - 20*time.Second; d > time.Second || d < -time.Second {
 		t.Fatalf("job duration = %s, want 20s +- 1s (killed at the boundary)", dur)
 	}
-	if !strings.Contains(j.Reason, "cancelled") && !strings.Contains(j.Reason, "killed") {
-		t.Fatalf("killed job reason %q should reflect cancellation", j.Reason)
+	if !strings.HasPrefix(j.Reason, "job_timeout:") {
+		t.Fatalf("killed job reason %q should report the structured deadline timeout", j.Reason)
+	}
+	if !j.TimedOut || j.Timeout == nil || j.Timeout.Configured != "20s" ||
+		j.Timeout.ExpiredAt == "" || j.Timeout.DeadlineAt == "" {
+		t.Fatalf("timed-out job evidence = timedOut=%t timeout=%+v", j.TimedOut, j.Timeout)
 	}
 }
