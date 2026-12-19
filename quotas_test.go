@@ -377,17 +377,21 @@ func TestQuotaOrchestratorRefusalSettlesStructuredJobFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.spawnJob(pl, heads, "", rec.ID, rec)
-	job := waitTerminalJob(t, d, "quota-pipe")
-	if job.State != stateFailure {
-		t.Fatalf("quota-refused job state = %s, want failure", job.State)
-	}
-	raw, err := os.ReadFile(filepath.Join(d.state, "jobs", rec.ID, "job.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	deadline := time.Now().Add(2 * time.Second)
 	var saved jobRec
-	if err := json.Unmarshal(raw, &saved); err != nil {
-		t.Fatal(err)
+	for {
+		loaded, lerr := d.loadJobRec(rec.ID)
+		if lerr == nil && terminalJobState(loaded.State) {
+			saved = *loaded
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("quota-refused job %s did not settle as terminal (loaded=%+v err=%v)", rec.ID, loaded, lerr)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if saved.State != stateFailure {
+		t.Fatalf("quota-refused job state = %s, want failure", saved.State)
 	}
 	if !strings.Contains(saved.Reason, "quota_exceeded") {
 		t.Fatalf("job failure reason = %q", saved.Reason)

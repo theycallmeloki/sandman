@@ -79,6 +79,12 @@ func TestReplayFullVersionedRegressionV1V2V3(t *testing.T) {
 	if got, err := st.GetFile(origV3.OutputCommit, "out.txt"); err != nil || string(got) != "v3" {
 		t.Fatalf("v3 output = %q, %v", got, err)
 	}
+	// Terminal job.json is persisted before settlement's deferred cleanup and
+	// dedup write; wait for the job goroutine to finish before snapshotting
+	// the live dedup table.
+	waitForJobCleanup(t, d, "v3 job cleanup did not finish before live dedup snapshot", func() bool {
+		return d.countRunningJobs() == 0
+	})
 	liveDedupPath := d.dedupPath(p.Name)
 	liveDedupBefore, err := os.ReadFile(liveDedupPath)
 	if err != nil {
