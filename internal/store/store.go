@@ -52,6 +52,11 @@ type Store struct {
 	// (before the head moves) or after the head advanced. Production
 	// leaves it nil.
 	finishFault func(step string) error
+	// stagedCommitFault, when non-nil, is the crash-injection seam at the
+	// staged upload publication boundary: tests stop after the CAS object
+	// moved (before the commit operation is saved) or after the commit
+	// record is saved. Production leaves it nil.
+	stagedCommitFault func(step string) error
 	// checkpointEvery is the ancestry depth interval at which a finished
 	// commit's resolved view is materialized as a checkpoint. The commit
 	// records remain authoritative: a checkpoint is only a replay
@@ -190,6 +195,11 @@ type fileOp struct {
 	Size      uint64 `json:"size"`
 	Overwrite bool   `json:"overwrite,omitempty"` // replace accumulated content
 	Delete    bool   `json:"delete,omitempty"`    // tombstone
+	// OperationID is the durable idempotency identity of an operation-backed
+	// write (resumable upload completion). It is additive and absent on
+	// legacy/ordinary file writes; a retried upload completion finds the
+	// applied operation by this id instead of appending a duplicate.
+	OperationID string `json:"operationId,omitempty"`
 }
 
 // ViewPart is one contribution to a path's accumulated content in the

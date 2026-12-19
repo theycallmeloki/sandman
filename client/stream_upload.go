@@ -69,16 +69,21 @@ type UploadChunkDigest struct {
 }
 
 type UploadSession struct {
-	ID        string              `json:"id"`
-	Commit    string              `json:"commit"`
-	Path      string              `json:"path"`
-	Received  int64               `json:"received"`
-	Size      *int64              `json:"size,omitempty"`
-	SHA256    string              `json:"sha256,omitempty"`
-	Append    bool                `json:"append,omitempty"`
-	Complete  bool                `json:"complete"`
-	Chunks    []UploadChunkDigest `json:"chunks,omitempty"`
-	ExpiresAt string              `json:"expiresAt,omitempty"`
+	ID       string `json:"id"`
+	Commit   string `json:"commit"`
+	Path     string `json:"path"`
+	Received int64  `json:"received"`
+	Size     *int64 `json:"size,omitempty"`
+	SHA256   string `json:"sha256,omitempty"`
+	Append   bool   `json:"append,omitempty"`
+	Complete bool   `json:"complete"`
+	// CompletionOpID is the durable upload-completion operation identity
+	// linked into the commit file operation; CompletionState reports the
+	// reconciled state (never-applied, prepared, applied, unacknowledged).
+	CompletionOpID  string              `json:"completionOpId,omitempty"`
+	CompletionState string              `json:"completionState,omitempty"`
+	Chunks          []UploadChunkDigest `json:"chunks,omitempty"`
+	ExpiresAt       string              `json:"expiresAt,omitempty"`
 }
 
 // UploadSessionOptions configures StartUpload.
@@ -292,7 +297,9 @@ func (c *Client) UploadChunkWithDigest(id string, offset int64, r io.Reader, siz
 
 // CompleteUpload verifies the assembled upload (declared size/digest if
 // provided at session creation) and atomically commits it to the store. It
-// is idempotent: repeating it after success returns the same identity.
+// is idempotent: repeating it after success, after a lost response, or after
+// a daemon restart that reconciles an applied-but-unacknowledged completion
+// returns the same committed identity without appending a second op.
 func (c *Client) CompleteUpload(id string) (*UploadResult, error) {
 	u := "/api/v1/uploads/" + url.PathEscape(id) + "/complete"
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, c.base+u, nil)

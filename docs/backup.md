@@ -217,4 +217,166 @@ preserved on success and cleaned of partial extraction output on failure; it
 must not exist or must be empty. `--skip-record-check` skips only the JSON
 record validation, never archive verification. On failure the CLI emits the
 standard structured error envelope and exits nonzero; `--json` success emits
-the schema-version-1 drill result document.
+the schema-version-1 drill result document. Drill results also report
+`semanticChecked`, `semanticAllowances`, and on failure `semanticIssues`
+(codes, archive-relative paths, and references — never contents).
+
+## Consistent backup snapshots
+
+A backup is captured with a **reference-before-target ordered barrier**
+(`snapshot.model = ordered-capture-v1`, recorded in `manifest.json`):
+
+1. All metadata roots from the state-ownership registry are captured first
+   (jobs, pipelines, dedup, logs, spout, triggers, transactions, deliveries,
+   promotions, journal, audit, recovery, health, artifacts, backfills,
+   metadata, backups, quotas, notifications, diskpressure), using atomic
+   per-file reads and the registry's exclusion rules (`jobs/*/secrets`,
+   scheduled archives, temp files).
+2. The store-locked repos/tags tree is captured last, once, under the store
+   write lock.
+3. The versioned manifest records the declared state inventory, exclusions,
+   SHA-256 for every regular file, and the snapshot order.
+
+Why this is consistent without a daemon-wide lock for the whole archive:
+every writer persists an immutable commit record (and starts an output
+commit) before writing the job/pipeline/delivery/backfill/promotion/journal
+metadata that names its commit id. Capturing metadata first and the store
+last therefore guarantees that any metadata record observed in the archive
+has its commits, parent chain, refs, and CAS blobs captured in the same
+archive. A job or commit that lands after the metadata barrier appears in
+the later repo capture as a harmless extra/open revision; it can never
+produce a job record whose output commit is missing from the repo capture
+(the C3 audit skew). The store write lock is held only for the repos/tags
+copy, not across the metadata roots or the whole archive.
+
+Design options considered:
+
+- **Short metadata barrier (chosen)** — capture metadata roots first and
+  repos/tags last under the existing store write lock. Writers already
+  persist references before targets; no new daemon-wide lock or journal
+  format is needed, and post-barrier repo writes are benign extra commits.
+  Cost: metadata capture is lock-free; the store lock covers only the
+  repos/tags serialization.
+- **Immutable metadata generations** — write every job/pipeline record into
+  a new generation directory and publish a generation pointer. Stronger
+  all-metadata atomicity, but requires coordinated changes in every writer
+  and doubles metadata disk churn/retention.
+- **Checkpoint + journal watermark** — snapshot metadata at a checkpoint and
+  replay journals up to a watermark at restore. Compact archives, but adds
+  journal retention/compaction and replay correctness obligations across
+  every subsystem.
+- **Copy-on-write / filesystem snapshot** — clone the state tree briefly and
+  stream the clone. Shortest lock hold, but depends on filesystem-specific
+  reflink/LVM/ZFS facilities and portability; not guaranteed on all hosts.
+
+The chosen model is the smallest change that closes the reference/target
+skew without a daemon-wide lock for the backup duration; the semantic
+verifier is the backstop for any remaining cross-root deletion race.
+
+Failure behavior: any capture or streaming error aborts the archive (no
+partial archive is published by the scheduled path); the scheduled writer
+verifies the landed `.tmp-backup-*` archive before an atomic rename. Restore
+and verify never mutate live state.
+
+Cost and boundaries: metadata roots are small atomic JSON/JSONL records; the
+repos/tags copy is the dominant I/O and holds the store write lock while it
+is serialized. The implementation lives in `backup.go`,
+`internal/backup/snapshot.go`, and `internal/backup/**`; no daemon-wide
+lock is added. A future store-level hardlink/copy snapshot staging method
+could shorten the store lock hold time further, but is not required for the
+reference-before-target guarantee above.
+
+Legacy archives without `manifest.json` snapshot metadata still pass the
+manifest/checksum checks; semantic verification applies the same reference
+rules, with legacy/synthetic archive compatibility for repositories that
+carry no commit records at all.
+
+## Semantic verification
+
+`backup verify`, `backup restore-drill`, and scheduled backup verification
+(the scheduler calls the same `internal/backup.Verify`) all run the semantic
+reference verifier in `internal/backup/semantic.go` after the
+manifest/state-inventory/SHA-256 checks. Failures are structured
+(`SemanticIssue{code, path, reference, message}`) and identify archive
+paths/commit or object references, never file contents or host paths.
+
+Checked reference classes:
+
+- **Jobs** — `job.json` (and embedded manifest) `inputCommits`,
+  `inputBindings[].commit`, `outputCommit`, `statsCommit`, `specCommit`,
+  datum result `outputCommit`/`carriedFromOutputCommit`/`specCommit`, and
+  manifest datum output/input blob hashes; `quality.json` output and
+  quarantine commit evidence.
+- **Repositories** — every `refs/<branch>` head resolves to a finished
+  commit in the same repo; `<repo>/default` points at an existing ref;
+  every commit's `id`/`repo` agree with its path, `parentId` exists and
+  parent chains are acyclic, and every commit op (append/overwrite/legacy
+  file) has its content-addressed object under `repos/.objects/aa/rest`;
+  commit provenance commit ids exist.
+- **Pipelines** — current records and immutable version archives parse,
+  names/versions agree with their paths, and `specCommit` exists in the spec
+  repository.
+- **Deliveries** — live records and compacted tombstones parse, keys agree
+  with filenames, active (`pending`/`delivering`) deliveries reference
+  existing commits and subscriber jobs; the derived `.index` is ignored and
+  rebuilt.
+- **Transactions and journal** — staged operation records, finish
+  `journal.json` entries, rollback backup files, deployment outcomes, and
+  `<state>/journal/*.json` operation records parse; transaction/journal
+  `specCommit`, `commitId`, and `prevHead` references exist.
+- **Backfills** — manifest/plan metadata/plan chunks parse and agree on
+  id/generation/counts; item `revision`, immutable `inputBindings[].commit`,
+  `specCommit`, frozen pipeline `specCommit`, provenance, `outputCommit`,
+  and progress `jobId`/`outputCommit`/`provenance` resolve.
+- **Promotions** — source/destination heads, `resultRevision`,
+  `rollbackRevision`, provenance producer job refs, validation evidence
+  output commits, and completed promotion delivery keys resolve.
+- **Quarantine** — quality report/job quarantine commit references resolve.
+
+### Legitimate retention, deletion, and compaction allowances
+
+The verifier tolerates known legitimate deletions and records each as a
+`SemanticAllowance` (code/path/reference/reason) instead of failing:
+
+- unreferenced `.objects` blobs may be garbage-collected — only blobs
+  referenced by commits or job datum evidence must exist;
+- terminal job scratch trees (`in/out/view/datum/tmp`) and rotated logs may
+  be pruned — job records and repo evidence are authoritative;
+- terminal deliveries (`delivered`/`suppressed`) may be compacted to
+  `.compacted/` tombstones and may outlive commits/jobs removed by
+  operational deletion (`deleted_commit_delivery`, `deleted_job_delivery`);
+  active deliveries still fail on missing commits/jobs;
+- deleted branches do not make commits unusable for job/audit references
+  (only existing refs are checked);
+- immutable promotion audit records for an entirely deleted repository are
+  tolerated (`deleted_repository`); a present repository with a missing
+  commit is corruption;
+- failed/killed/skipped backfill progress entries whose job record was
+  deleted may retain stale output/job references (`deleted_job_backfill_ref`);
+  success/pending entries and plan items remain strict.
+
+Non-canonical opaque labels in legacy/synthetic fixtures (non-16-hex commit
+references or non-node-hex job ids) are not treated as durable commit/job
+references; all real daemon commit ids are 16 lowercase hex and real job ids
+end in 12 hex chars.
+
+### Corruption classes and remediation
+
+Examples caught by semantic verification and restore-drill:
+
+| Code (examples) | Meaning | Remediation |
+|---|---|---|
+| `missing_output_commit` | job/manifest/quality names a commit absent from archive | do not restore; re-run backup from live state and verify |
+| `missing_input_commit` | job input/binding names a missing commit | same; check whether a commit deletion raced backup |
+| `missing_cas_object` | commit/datum blob digest absent or invalid | archive is incomplete/corrupt; repeat backup and check disk/inodes |
+| `dangling_branch_head`, `branch_head_unfinished`, `missing_parent_commit`, `parent_cycle` | repo ref/parent graph inconsistent | restore rejected; inspect repo consistency via `sandman check`/`doctor` and re-backup |
+| `missing_spec_commit` | pipeline/transaction/journal spec commit absent | re-run backup after ensuring spec repo health |
+| `missing_delivery_commit`, `missing_delivery_job` | active delivery references missing target | check publication crash/recovery state before re-backup |
+| `missing_journal_commit`, `missing_journal_prev_head` | open operation journal target missing | inspect `sandman explain commit`/recovery before restore |
+| `missing_backfill_revision`, `missing_backfill_output_commit`, `missing_backfill_job` | backfill plan/progress ref missing | inspect backfill record; cancel/recreate or re-backup |
+| `missing_promotion_commit`, `missing_promotion_delivery`, `missing_quarantine_commit` | promotion/quarantine evidence dangling | inspect promotion records; re-run backup from healthy state |
+
+A semantic failure is never repaired by deleting state or by weakening the
+manifest; take a fresh backup after resolving the underlying condition and
+verify it with both `sandman backup verify` and `sandman backup
+restore-drill`.

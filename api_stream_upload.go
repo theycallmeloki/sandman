@@ -63,6 +63,28 @@ const (
 	uploadChunkBufferSize = 64 * 1024
 )
 
+// uploadCompleteFault is a test-only crash-injection seam for resumable
+// upload completion. Production leaves it nil. Steps simulate failure after
+// verification (verify), after durable preparation (prepared), and after the
+// commit operation is applied but before the session acknowledgement is saved
+// (complete).
+var uploadCompleteFault func(step string) error
+
+const (
+	uploadCompleteFaultVerify   = "verify"
+	uploadCompleteFaultPrepared = "prepared"
+	uploadCompleteFaultComplete = "complete"
+)
+
+// Completion reconciliation classifications exposed by upload status and the
+// internal reconcile helper.
+const (
+	uploadCompletionNeverApplied   = "never-applied"
+	uploadCompletionPrepared       = "prepared"
+	uploadCompletionApplied        = "applied"
+	uploadCompletionUnacknowledged = "unacknowledged"
+)
+
 // uploadMaxBytes is the per-request upload ceiling. Deployments can set
 // SANDMAN_MAX_UPLOAD_BYTES to a positive byte count to tighten the bound.
 func uploadMaxBytes() int64 {
@@ -113,19 +135,30 @@ type uploadSessionMeta struct {
 	Chunks    []uploadChunkDigest `json:"chunks,omitempty"`
 	CreatedAt string              `json:"createdAt"`
 	UpdatedAt string              `json:"updatedAt"`
+	// CompletionOpID is the durable idempotency identity linked into the
+	// commit file operation. CompletionPrepared + Prepared* record the
+	// content identity durably before the CAS move and commit append so a
+	// crash can be reconciled without the staged part file.
+	CompletionOpID     string `json:"completionOpId,omitempty"`
+	CompletionPrepared bool   `json:"completionPrepared,omitempty"`
+	PreparedSHA256     string `json:"preparedSha256,omitempty"`
+	PreparedSize       int64  `json:"preparedSize,omitempty"`
+	PreparedOverwrite  bool   `json:"preparedOverwrite,omitempty"`
 }
 
 type uploadSessionView struct {
-	ID        string              `json:"id"`
-	Commit    string              `json:"commit"`
-	Path      string              `json:"path"`
-	Received  int64               `json:"received"`
-	Size      *int64              `json:"size,omitempty"`
-	SHA256    string              `json:"sha256,omitempty"`
-	Append    bool                `json:"append,omitempty"`
-	Complete  bool                `json:"complete"`
-	Chunks    []uploadChunkDigest `json:"chunks,omitempty"`
-	ExpiresAt string              `json:"expiresAt,omitempty"`
+	ID              string              `json:"id"`
+	Commit          string              `json:"commit"`
+	Path            string              `json:"path"`
+	Received        int64               `json:"received"`
+	Size            *int64              `json:"size,omitempty"`
+	SHA256          string              `json:"sha256,omitempty"`
+	Append          bool                `json:"append,omitempty"`
+	Complete        bool                `json:"complete"`
+	Chunks          []uploadChunkDigest `json:"chunks,omitempty"`
+	ExpiresAt       string              `json:"expiresAt,omitempty"`
+	CompletionOpID  string              `json:"completionOpId,omitempty"`
+	CompletionState string              `json:"completionState,omitempty"`
 }
 
 type uploadInitRequest struct {
@@ -228,6 +261,58 @@ func (h *uploadSession) saveLocked() error {
 	return nil
 }
 
+// prepareUploadCompletionLocked durably records the completion operation id
+// and the verified content identity before any CAS move or commit append.
+// The in-memory metadata changes only after the durable write succeeds.
+// Callers hold h.mu.
+func (h *uploadSession) prepareUploadCompletionLocked(sha string, size int64, overwrite bool) error {
+	next := h.meta
+	if next.CompletionOpID == "" {
+		opID, err := newUploadCompletionOpID()
+		if err != nil {
+			return err
+		}
+		next.CompletionOpID = opID
+	}
+	next.CompletionPrepared = true
+	next.PreparedSHA256 = sha
+	next.PreparedSize = size
+	next.PreparedOverwrite = overwrite
+	next.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	prev := h.meta
+	h.meta = next
+	if err := h.saveLocked(); err != nil {
+		h.meta = prev
+		return err
+	}
+	return nil
+}
+
+// ackUploadCompletionLocked durably marks the session complete with the
+// committed identity and clears the pending prepared marker. On failure the
+// in-memory metadata stays unacknowledged so a retry reconciles the applied
+// commit operation instead of re-appending it. Callers hold h.mu.
+func (h *uploadSession) ackUploadCompletionLocked(sha string, size int64) error {
+	next := h.meta
+	sz := size
+	next.Complete = true
+	next.Received = size
+	next.Size = &sz
+	next.SHA256 = sha
+	next.CompletionPrepared = false
+	next.PreparedSHA256 = ""
+	next.PreparedSize = 0
+	next.PreparedOverwrite = false
+	next.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	prev := h.meta
+	h.meta = next
+	if err := h.saveLocked(); err != nil {
+		h.meta = prev
+		return err
+	}
+	return nil
+}
+
 // deleteFilesLocked removes the part and metadata files. Callers hold h.mu.
 func (h *uploadSession) deleteFilesLocked() {
 	_ = os.Remove(h.partPath())
@@ -246,16 +331,28 @@ func (h *uploadSession) expiredLocked(now time.Time) bool {
 	return now.Sub(t) > uploadSessionTTL
 }
 
+func uploadCompletionStateForView(meta uploadSessionMeta) string {
+	if meta.Complete {
+		return uploadCompletionApplied
+	}
+	if meta.CompletionPrepared {
+		return uploadCompletionPrepared
+	}
+	return uploadCompletionNeverApplied
+}
+
 func uploadView(meta uploadSessionMeta) uploadSessionView {
 	v := uploadSessionView{
-		ID:       meta.ID,
-		Commit:   meta.CommitID,
-		Path:     meta.Path,
-		Received: meta.Received,
-		SHA256:   meta.SHA256,
-		Append:   meta.Append,
-		Complete: meta.Complete,
-		Chunks:   append([]uploadChunkDigest(nil), meta.Chunks...),
+		ID:              meta.ID,
+		Commit:          meta.CommitID,
+		Path:            meta.Path,
+		Received:        meta.Received,
+		SHA256:          meta.SHA256,
+		Append:          meta.Append,
+		Complete:        meta.Complete,
+		Chunks:          append([]uploadChunkDigest(nil), meta.Chunks...),
+		CompletionOpID:  meta.CompletionOpID,
+		CompletionState: uploadCompletionStateForView(meta),
 	}
 	if meta.Size != nil {
 		s := *meta.Size
@@ -293,6 +390,14 @@ func newUploadID() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(b), nil
+}
+
+func newUploadCompletionOpID() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return "upl-" + hex.EncodeToString(b), nil
 }
 
 func validUploadID(id string) bool {
@@ -695,6 +800,9 @@ func (d *daemon) createUploadH(w http.ResponseWriter, r *http.Request) error {
 			mgr.remove(id)
 			return notFound("upload %q not found", id)
 		}
+		if _, err := d.reconcileUploadCompletionLocked(h); err != nil {
+			return err
+		}
 		sizeSame := sameSizePtr(h.meta.Size, req.Size)
 		if h.meta.Complete && req.Size == nil {
 			sizeSame = true // a completed session knows its materialized size
@@ -722,6 +830,11 @@ func (d *daemon) createUploadH(w http.ResponseWriter, r *http.Request) error {
 		mgr.remove(id)
 		return err
 	}
+	opID, err := newUploadCompletionOpID()
+	if err != nil {
+		mgr.remove(id)
+		return internal("generate upload operation id: %v", err)
+	}
 	f, err := os.OpenFile(h.partPath(), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
 	if err != nil {
 		mgr.remove(id)
@@ -733,15 +846,16 @@ func (d *daemon) createUploadH(w http.ResponseWriter, r *http.Request) error {
 	}
 	ts := now.Format(time.RFC3339Nano)
 	h.meta = uploadSessionMeta{
-		ID:        id,
-		CommitID:  commit,
-		Path:      req.Path,
-		Size:      req.Size,
-		SHA256:    sha,
-		Append:    req.Append,
-		Received:  0,
-		CreatedAt: ts,
-		UpdatedAt: ts,
+		ID:             id,
+		CommitID:       commit,
+		Path:           req.Path,
+		Size:           req.Size,
+		SHA256:         sha,
+		Append:         req.Append,
+		Received:       0,
+		CreatedAt:      ts,
+		UpdatedAt:      ts,
+		CompletionOpID: opID,
 	}
 	h.loaded = true
 	if err := h.saveLocked(); err != nil {
@@ -773,7 +887,77 @@ func (d *daemon) loadUploadLocked(id string, now time.Time) (*uploadSession, err
 		mgr.remove(id)
 		return nil, notFound("upload %q not found", id)
 	}
+	if _, err := d.reconcileUploadCompletionLocked(h); err != nil {
+		h.mu.Unlock()
+		return nil, err
+	}
 	return h, nil
+}
+
+func validateUploadCompletionOp(meta uploadSessionMeta, op store.CommitOperation) error {
+	if op.Delete || op.Path != meta.Path {
+		return fmt.Errorf("upload completion operation %q targets %q, want %q", op.OperationID, op.Path, meta.Path)
+	}
+	overwrite := !meta.Append
+	if meta.CompletionPrepared {
+		overwrite = meta.PreparedOverwrite
+		if op.SHA != meta.PreparedSHA256 || op.Size != uint64(meta.PreparedSize) {
+			return fmt.Errorf("upload completion operation %q identity %s/%d differs from prepared %s/%d",
+				op.OperationID, op.SHA, op.Size, meta.PreparedSHA256, meta.PreparedSize)
+		}
+	} else {
+		if meta.SHA256 != "" && !strings.EqualFold(op.SHA, meta.SHA256) {
+			return fmt.Errorf("upload completion operation %q sha256 %s differs from declared %s", op.OperationID, op.SHA, meta.SHA256)
+		}
+		if meta.Size != nil && op.Size != uint64(*meta.Size) {
+			return fmt.Errorf("upload completion operation %q size %d differs from declared %d", op.OperationID, op.Size, *meta.Size)
+		}
+	}
+	if op.Overwrite != overwrite {
+		return fmt.Errorf("upload completion operation %q overwrite=%t, want %t", op.OperationID, op.Overwrite, overwrite)
+	}
+	return nil
+}
+
+// reconcileUploadCompletionLocked classifies the durable completion state and
+// rolls an applied-but-unacknowledged commit operation forward into the
+// session metadata. Callers hold h.mu. The returned classification is the
+// state observed before reconciliation:
+//
+//	never-applied  — no completion operation was prepared or applied
+//	prepared       — completion intent is durable; commit op is not present
+//	unacknowledged — commit op applied but session metadata was not acked
+//	applied        — session metadata already acknowledged complete
+func (d *daemon) reconcileUploadCompletionLocked(h *uploadSession) (string, error) {
+	if h.meta.Complete {
+		return uploadCompletionApplied, nil
+	}
+	if h.meta.CompletionOpID == "" {
+		return uploadCompletionNeverApplied, nil
+	}
+	if d.store == nil {
+		if h.meta.CompletionPrepared {
+			return uploadCompletionPrepared, nil
+		}
+		return uploadCompletionNeverApplied, nil
+	}
+	op, found, err := d.store.CommitOperationByID(h.meta.CommitID, h.meta.CompletionOpID)
+	if err != nil {
+		return "", internal("reconcile upload completion: %v", err)
+	}
+	if !found {
+		if h.meta.CompletionPrepared {
+			return uploadCompletionPrepared, nil
+		}
+		return uploadCompletionNeverApplied, nil
+	}
+	if err := validateUploadCompletionOp(h.meta, op); err != nil {
+		return "", internal("%v", err)
+	}
+	if err := h.ackUploadCompletionLocked(op.SHA, int64(op.Size)); err != nil {
+		return "", internal("save upload metadata: %v", err)
+	}
+	return uploadCompletionUnacknowledged, nil
 }
 
 func (d *daemon) getUploadH(w http.ResponseWriter, r *http.Request) error {
@@ -935,54 +1119,106 @@ func (d *daemon) completeUploadH(w http.ResponseWriter, r *http.Request) error {
 		writeJSON(w, map[string]string{"ok": "true"})
 		return nil
 	}
-	if h.meta.Size != nil && h.meta.Received != *h.meta.Size {
-		return fmt.Errorf("upload incomplete: received %d of %d bytes", h.meta.Received, *h.meta.Size)
-	}
 	part := h.partPath()
-	info, err := os.Stat(part)
-	if err != nil {
-		return internal("stat upload part: %v", err)
-	}
-	if info.Size() < h.meta.Received {
-		return fmt.Errorf("upload part truncated: %d of %d bytes", info.Size(), h.meta.Received)
-	}
-	if info.Size() > h.meta.Received {
-		if err := os.Truncate(part, h.meta.Received); err != nil {
-			return internal("truncate upload part: %v", err)
+	overwrite := !h.meta.Append
+	var sha string
+	var size int64
+	if h.meta.CompletionPrepared {
+		if h.meta.CompletionOpID == "" {
+			return internal("upload %q has prepared completion without an operation id", id)
+		}
+		sha = h.meta.PreparedSHA256
+		size = h.meta.PreparedSize
+		overwrite = h.meta.PreparedOverwrite
+		if h.meta.Size != nil && size != *h.meta.Size {
+			return internal("upload %q prepared size %d differs from declared %d", id, size, *h.meta.Size)
+		}
+		if h.meta.SHA256 != "" && !strings.EqualFold(sha, h.meta.SHA256) {
+			return internal("upload %q prepared sha256 %s differs from declared %s", id, sha, h.meta.SHA256)
+		}
+		if _, statErr := os.Stat(part); statErr == nil {
+			blob, err := d.store.StageExistingFile(part, uploadMaxBytes())
+			if err != nil {
+				return fmt.Errorf("verify upload: %v", err)
+			}
+			if blob.SHA256() != sha || blob.Size() != uint64(size) {
+				return internal("prepared upload part mismatch: got %s/%d, want %s/%d", blob.SHA256(), blob.Size(), sha, size)
+			}
+			if err := d.store.CommitStagedPathWithOperation(h.meta.CommitID, h.meta.Path, blob, overwrite, h.meta.CompletionOpID); err != nil {
+				return internal("commit upload: %v", err)
+			}
+		} else if os.IsNotExist(statErr) {
+			// The part may already have moved into the CAS before a crash;
+			// the prepared identity decides whether the operation can be
+			// rolled forward without re-uploading.
+			if err := d.store.CommitPreparedObject(h.meta.CommitID, h.meta.Path, sha, uint64(size), overwrite, h.meta.CompletionOpID); err != nil {
+				return internal("commit prepared upload: %v", err)
+			}
+		} else {
+			return internal("stat upload part: %v", statErr)
+		}
+	} else {
+		if h.meta.Size != nil && h.meta.Received != *h.meta.Size {
+			return fmt.Errorf("upload incomplete: received %d of %d bytes", h.meta.Received, *h.meta.Size)
+		}
+		info, err := os.Stat(part)
+		if err != nil {
+			return internal("stat upload part: %v", err)
+		}
+		if info.Size() < h.meta.Received {
+			return fmt.Errorf("upload part truncated: %d of %d bytes", info.Size(), h.meta.Received)
+		}
+		if info.Size() > h.meta.Received {
+			if err := os.Truncate(part, h.meta.Received); err != nil {
+				return internal("truncate upload part: %v", err)
+			}
+		}
+		blob, err := d.store.StageExistingFile(part, uploadMaxBytes())
+		if err != nil {
+			return fmt.Errorf("verify upload: %v", err)
+		}
+		cleanup := func() {
+			d.store.Discard(blob)
+			h.deleteFilesLocked()
+			d.uploadManager().remove(id)
+		}
+		if h.meta.SHA256 != "" && !strings.EqualFold(blob.SHA256(), h.meta.SHA256) {
+			got, want := blob.SHA256(), h.meta.SHA256
+			cleanup()
+			return fmt.Errorf("sha256 mismatch: got %s, want %s", got, want)
+		}
+		if h.meta.Size != nil && blob.Size() != uint64(*h.meta.Size) {
+			got, want := blob.Size(), *h.meta.Size
+			cleanup()
+			return fmt.Errorf("body size mismatch: got %d, want %d", got, want)
+		}
+		if uploadCompleteFault != nil {
+			if err := uploadCompleteFault(uploadCompleteFaultVerify); err != nil {
+				return internal("verify upload: %v", err)
+			}
+		}
+		sha = blob.SHA256()
+		size = int64(blob.Size())
+		if err := h.prepareUploadCompletionLocked(sha, size, overwrite); err != nil {
+			return internal("save upload metadata: %v", err)
+		}
+		if uploadCompleteFault != nil {
+			if err := uploadCompleteFault(uploadCompleteFaultPrepared); err != nil {
+				return internal("prepare upload completion: %v", err)
+			}
+		}
+		if err := d.store.CommitStagedPathWithOperation(h.meta.CommitID, h.meta.Path, blob, overwrite, h.meta.CompletionOpID); err != nil {
+			// Leave the prepared operation and staged/CAS bytes intact so a
+			// retry or restart reconciles without re-uploading.
+			return internal("commit upload: %v", err)
 		}
 	}
-	blob, err := d.store.StageExistingFile(part, uploadMaxBytes())
-	if err != nil {
-		return fmt.Errorf("verify upload: %v", err)
+	if uploadCompleteFault != nil {
+		if err := uploadCompleteFault(uploadCompleteFaultComplete); err != nil {
+			return internal("save upload metadata: %v", err)
+		}
 	}
-	cleanup := func() {
-		d.store.Discard(blob)
-		h.deleteFilesLocked()
-		d.uploadManager().remove(id)
-	}
-	if h.meta.SHA256 != "" && !strings.EqualFold(blob.SHA256(), h.meta.SHA256) {
-		got, want := blob.SHA256(), h.meta.SHA256
-		cleanup()
-		return fmt.Errorf("sha256 mismatch: got %s, want %s", got, want)
-	}
-	if h.meta.Size != nil && blob.Size() != uint64(*h.meta.Size) {
-		got, want := blob.Size(), *h.meta.Size
-		cleanup()
-		return fmt.Errorf("body size mismatch: got %d, want %d", got, want)
-	}
-	if err := d.store.CommitStagedPath(h.meta.CommitID, h.meta.Path, blob, !h.meta.Append); err != nil {
-		cleanup()
-		return err
-	}
-	sha := blob.SHA256()
-	size := int64(blob.Size())
-	sz := size
-	h.meta.Complete = true
-	h.meta.Received = size
-	h.meta.Size = &sz
-	h.meta.SHA256 = sha
-	h.meta.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
-	if err := h.saveLocked(); err != nil {
+	if err := h.ackUploadCompletionLocked(sha, size); err != nil {
 		return internal("save upload metadata: %v", err)
 	}
 	setUploadHeaders(w, h.meta)

@@ -156,6 +156,9 @@ type ReproducibilityManifest struct {
 	// digest, execution config hash).
 	SideEffects       *SideEffectPolicy  `json:"sideEffects,omitempty"`
 	ExecutionIdentity *ExecutionIdentity `json:"executionIdentity,omitempty"`
+	// QualityContract is the expected quality contract bound to this job's
+	// execution identity (required, policy hash, report hash, outcome).
+	QualityContract *QualityContract `json:"qualityContract,omitempty"`
 	// Timeout is the structured whole-job deadline evidence for a job that
 	// expired under its configured JobTimeout.
 	Timeout *JobTimeout `json:"timeout,omitempty"`

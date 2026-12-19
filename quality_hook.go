@@ -180,6 +180,16 @@ func (d *daemon) evaluateJobQuality(ctx context.Context, pl pipelineRec, rec *jo
 	}
 	report.Quarantine = evidence
 
+	contract, err := buildQualityContract(pl, rec, &report, q)
+	if err != nil {
+		if rec != nil && q != nil {
+			rec.Quality = qualityJobSummary(report)
+		}
+		return report, fmt.Errorf("quality contract: %w", err)
+	}
+	if rec != nil && q != nil {
+		rec.QualityContract = contract
+	}
 	if rec == nil || q == nil || d == nil || strings.TrimSpace(d.state) == "" {
 		if rec != nil && q != nil {
 			rec.Quality = qualityJobSummary(report)
@@ -195,7 +205,57 @@ func (d *daemon) evaluateJobQuality(ctx context.Context, pl pipelineRec, rec *jo
 		rec.Quality = sum
 		return report, fmt.Errorf("persist quality report: %w", err)
 	}
+	// Write the independent durable evidence mirror outside job scratch
+	// subtrees so ordinary job history retention and GC cannot remove the
+	// validation evidence required by promotion.
+	if err := quality.SaveProtectedReport(d.state, rec.ID, report); err != nil {
+		sum := qualityJobSummary(report)
+		sum.State = client.QualityStateUnavailable
+		sum.Passed = false
+		sum.ReportAvailable = false
+		sum.ReportError = err.Error()
+		rec.Quality = sum
+		return report, fmt.Errorf("persist protected quality report: %w", err)
+	}
 	rec.Quality = qualityJobSummary(report)
 	rec.Quality.ReportAvailable = true
 	return report, nil
+}
+
+// buildQualityContract derives the expected quality contract bound to the
+// job's execution/revision identity and binds the report hash into the report.
+func buildQualityContract(pl pipelineRec, rec *jobRec, report *quality.Report, q *project.Quality) (*quality.Contract, error) {
+	if report == nil {
+		return nil, fmt.Errorf("quality report is nil")
+	}
+	policyHash, err := quality.PolicyHash(q)
+	if err != nil {
+		return nil, err
+	}
+	c := &quality.Contract{
+		SchemaVersion: quality.ContractSchemaVersion,
+		Required:      q != nil,
+		PolicyHash:    policyHash,
+		Pipeline:      pl.Pipeline.Name,
+	}
+	if rec != nil {
+		c.JobID = rec.ID
+		if rec.Pipeline != "" {
+			c.Pipeline = rec.Pipeline
+		}
+		c.PipelineVersion = rec.Version
+		c.SpecCommit = rec.SpecCommit
+		c.OutputCommit = rec.OutputCommit
+		c.ExecutionPlanHash = rec.ExecutionPlanHash
+		if c.ExecutionPlanHash == "" && rec.ExecutionPlan != nil {
+			c.ExecutionPlanHash = rec.ExecutionPlan.IdentityHash()
+		}
+		if rec.ExecutionIdentity != nil {
+			c.ExecutionIdentityKey = rec.ExecutionIdentity.Key()
+		}
+	}
+	if err := quality.PrepareContract(c, report); err != nil {
+		return nil, err
+	}
+	return c, nil
 }

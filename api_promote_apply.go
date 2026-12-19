@@ -49,12 +49,12 @@ const (
 // ---- HTTP handlers ----
 
 func (d *daemon) promotionApplyH(w http.ResponseWriter, r *http.Request) {
-	req, apiErr := decodePromotionApplyRequest(r)
+	req, override, apiErr := decodePromotionApplyRequest(r)
 	if apiErr != nil {
 		writePromotionError(w, apiErr)
 		return
 	}
-	rec, apiErr := d.applyPromotion(req)
+	rec, apiErr := d.applyPromotionRequest(req, override)
 	if apiErr != nil {
 		writePromotionError(w, apiErr)
 		return
@@ -177,42 +177,43 @@ func promotionTime(raw string) time.Time {
 // ---- strict request decoding ----
 
 type promotionApplyRequestJSON struct {
-	Action                  string `json:"action"`
-	Source                  string `json:"source"`
-	Destination             string `json:"destination"`
-	PromotionID             string `json:"promotionId"`
-	ExpectedDestinationHead string `json:"expectedDestinationHead"`
-	ExpectedSourceCommit    string `json:"expectedSourceCommit"`
-	ExpectedPlanHash        string `json:"expectedPlanHash"`
-	ValidationPolicy        string `json:"validationPolicy"`
-	AllowEmpty              bool   `json:"allowEmpty"`
-	IdempotencyKey          string `json:"idempotencyKey"`
+	Action                  string                           `json:"action"`
+	Source                  string                           `json:"source"`
+	Destination             string                           `json:"destination"`
+	PromotionID             string                           `json:"promotionId"`
+	ExpectedDestinationHead string                           `json:"expectedDestinationHead"`
+	ExpectedSourceCommit    string                           `json:"expectedSourceCommit"`
+	ExpectedPlanHash        string                           `json:"expectedPlanHash"`
+	ValidationPolicy        string                           `json:"validationPolicy"`
+	AllowEmpty              bool                             `json:"allowEmpty"`
+	IdempotencyKey          string                           `json:"idempotencyKey"`
+	Override                *client.PromotionOverrideRequest `json:"override"`
 }
 
-func decodePromotionApplyRequest(r *http.Request) (client.PromotionApplyRequest, *promotionAPIError) {
+func decodePromotionApplyRequest(r *http.Request) (client.PromotionApplyRequest, *client.PromotionOverrideRequest, *promotionAPIError) {
 	var raw promotionApplyRequestJSON
 	defer r.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(r.Body, promotionPlanMaxBody+1))
 	if err != nil {
-		return client.PromotionApplyRequest{}, promotionErr(http.StatusBadRequest, "invalid_request", "invalid request body: %v", err)
+		return client.PromotionApplyRequest{}, nil, promotionErr(http.StatusBadRequest, "invalid_request", "invalid request body: %v", err)
 	}
 	if int64(len(body)) > promotionPlanMaxBody {
-		return client.PromotionApplyRequest{}, promotionErr(http.StatusBadRequest, "invalid_request", "request body exceeds %d bytes", promotionPlanMaxBody)
+		return client.PromotionApplyRequest{}, nil, promotionErr(http.StatusBadRequest, "invalid_request", "request body exceeds %d bytes", promotionPlanMaxBody)
 	}
 	if len(bytes.TrimSpace(body)) == 0 {
-		return client.PromotionApplyRequest{}, promotionErr(http.StatusBadRequest, "invalid_request", "request body is required")
+		return client.PromotionApplyRequest{}, nil, promotionErr(http.StatusBadRequest, "invalid_request", "request body is required")
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&raw); err != nil {
-		return client.PromotionApplyRequest{}, promotionErr(http.StatusBadRequest, "invalid_request", "invalid request body: %v", err)
+		return client.PromotionApplyRequest{}, nil, promotionErr(http.StatusBadRequest, "invalid_request", "invalid request body: %v", err)
 	}
 	var trailing any
 	if err := dec.Decode(&trailing); err != io.EOF {
 		if err == nil {
-			return client.PromotionApplyRequest{}, promotionErr(http.StatusBadRequest, "invalid_request", "request body must contain one JSON object")
+			return client.PromotionApplyRequest{}, nil, promotionErr(http.StatusBadRequest, "invalid_request", "request body must contain one JSON object")
 		}
-		return client.PromotionApplyRequest{}, promotionErr(http.StatusBadRequest, "invalid_request", "invalid trailing data: %v", err)
+		return client.PromotionApplyRequest{}, nil, promotionErr(http.StatusBadRequest, "invalid_request", "invalid trailing data: %v", err)
 	}
 	req := client.PromotionApplyRequest{
 		Action:                  raw.Action,
@@ -230,62 +231,76 @@ func decodePromotionApplyRequest(r *http.Request) (client.PromotionApplyRequest,
 		req.Action = promotion.ActionPromote
 	}
 	if req.Action != promotion.ActionPromote && req.Action != promotion.ActionRollback {
-		return req, promotionErr(http.StatusBadRequest, "invalid_request", "action must be %q or %q", promotion.ActionPromote, promotion.ActionRollback)
+		return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "action must be %q or %q", promotion.ActionPromote, promotion.ActionRollback)
 	}
 	if strings.TrimSpace(req.Destination) == "" {
-		return req, promotionErr(http.StatusBadRequest, "invalid_request", "destination is required")
+		return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "destination is required")
 	}
 	if req.Action == promotion.ActionPromote {
 		if strings.TrimSpace(req.Source) == "" {
-			return req, promotionErr(http.StatusBadRequest, "invalid_request", "source is required")
+			return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "source is required")
 		}
 		if req.PromotionID != "" {
-			return req, promotionErr(http.StatusBadRequest, "invalid_request", "promotionId is only valid for rollback")
+			return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "promotionId is only valid for rollback")
 		}
 	} else {
 		if strings.TrimSpace(req.Source) != "" {
-			return req, promotionErr(http.StatusBadRequest, "invalid_request", "source is not valid for rollback")
+			return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "source is not valid for rollback")
 		}
 		if req.PromotionID != "" && !validPromotionID(req.PromotionID) {
-			return req, promotionErr(http.StatusBadRequest, "invalid_request", "promotionId must be a promo- promotion record id")
+			return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "promotionId must be a promo- promotion record id")
 		}
 	}
 	if err := promotion.ValidateIdempotencyKey(req.IdempotencyKey); err != nil {
-		return req, promotionErr(http.StatusBadRequest, "invalid_idempotency_key", "%s", err.Error())
+		return req, nil, promotionErr(http.StatusBadRequest, "invalid_idempotency_key", "%s", err.Error())
 	}
 	if req.ExpectedDestinationHead == "" {
-		return req, promotionErr(http.StatusBadRequest, "invalid_request", "expectedDestinationHead is required")
+		return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "expectedDestinationHead is required")
 	}
 	if !store.IsCommitID(req.ExpectedDestinationHead) {
-		return req, promotionErr(http.StatusBadRequest, "invalid_request", "expectedDestinationHead must be a 16-hex commit id")
+		return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "expectedDestinationHead must be a 16-hex commit id")
 	}
 	req.ExpectedDestinationHead = strings.ToLower(req.ExpectedDestinationHead)
 	if req.ExpectedSourceCommit != "" {
 		if !store.IsCommitID(req.ExpectedSourceCommit) {
-			return req, promotionErr(http.StatusBadRequest, "invalid_request", "expectedSourceCommit must be a 16-hex commit id")
+			return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "expectedSourceCommit must be a 16-hex commit id")
 		}
 		req.ExpectedSourceCommit = strings.ToLower(req.ExpectedSourceCommit)
 	}
 	if req.ExpectedPlanHash != "" {
 		if len(req.ExpectedPlanHash) != 64 || req.ExpectedPlanHash != strings.ToLower(req.ExpectedPlanHash) {
-			return req, promotionErr(http.StatusBadRequest, "invalid_request", "expectedPlanHash must be a 64-hex lowercase SHA-256 hash")
+			return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "expectedPlanHash must be a 64-hex lowercase SHA-256 hash")
 		}
 		if _, err := hex.DecodeString(req.ExpectedPlanHash); err != nil {
-			return req, promotionErr(http.StatusBadRequest, "invalid_request", "expectedPlanHash must be a 64-hex lowercase SHA-256 hash")
+			return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "expectedPlanHash must be a 64-hex lowercase SHA-256 hash")
 		}
 	}
 	policy, err := promotion.NormalizeValidationPolicy(req.ValidationPolicy)
 	if err != nil {
-		return req, promotionErr(http.StatusBadRequest, "invalid_validation_policy", "%s", err.Error())
+		return req, nil, promotionErr(http.StatusBadRequest, "invalid_validation_policy", "%s", err.Error())
 	}
 	req.ValidationPolicy = policy
-	return req, nil
+	override, oerr := promotion.NormalizeOverride(raw.Override)
+	if oerr != nil {
+		return req, nil, promotionErr(http.StatusBadRequest, "invalid_override", "%s", oerr.Error())
+	}
+	if override != nil && req.Action != promotion.ActionPromote {
+		return req, nil, promotionErr(http.StatusBadRequest, "invalid_override", "promotion override is only valid for promote")
+	}
+	return req, override, nil
 }
 
 // ---- apply orchestration ----
 
-func (d *daemon) applyPromotion(req client.PromotionApplyRequest) (client.PromotionRecord, *promotionAPIError) {
+func (d *daemon) applyPromotionRequest(req client.PromotionApplyRequest, override *client.PromotionOverrideRequest) (client.PromotionRecord, *promotionAPIError) {
+	normOverride, oerr := promotion.NormalizeOverride(override)
+	if oerr != nil {
+		return client.PromotionRecord{}, promotionErr(http.StatusBadRequest, "invalid_override", "%s", oerr.Error())
+	}
 	if req.Action == promotion.ActionRollback {
+		if normOverride != nil {
+			return client.PromotionRecord{}, promotionErr(http.StatusBadRequest, "invalid_override", "promotion override is only valid for promote")
+		}
 		return d.applyRollbackPromotion(req)
 	}
 	srcRef, err := promotion.ParseSourceRef(req.Source)
@@ -306,7 +321,7 @@ func (d *daemon) applyPromotion(req client.PromotionApplyRequest) (client.Promot
 	} else if srcRef.Repo != "" {
 		canonicalDestination = srcRef.Repo + "@" + destRef.Branch
 	}
-	requestHash, err := promotion.RequestHash(promotion.RequestIdentity{
+	identity := promotion.RequestIdentity{
 		Action:                  promotion.ActionPromote,
 		Source:                  canonicalSource,
 		Destination:             canonicalDestination,
@@ -316,7 +331,12 @@ func (d *daemon) applyPromotion(req client.PromotionApplyRequest) (client.Promot
 		ExpectedPlanHash:        req.ExpectedPlanHash,
 		ValidationPolicy:        req.ValidationPolicy,
 		AllowEmpty:              req.AllowEmpty,
-	})
+	}
+	if normOverride != nil {
+		identity.OverrideActor = normOverride.Actor
+		identity.OverrideReason = normOverride.Reason
+	}
+	requestHash, err := promotion.RequestHash(identity)
 	if err != nil {
 		return client.PromotionRecord{}, promotionErr(http.StatusInternalServerError, "internal_error", "compute request hash: %v", err)
 	}
@@ -343,7 +363,7 @@ func (d *daemon) applyPromotion(req client.PromotionApplyRequest) (client.Promot
 		}
 		return d.handleExistingPromotionLocked(existing, req)
 	}
-	return d.applyNewPromotionLocked(req, srcRef, destRef, requestHash, promoID)
+	return d.applyNewPromotionLocked(req, srcRef, destRef, requestHash, promoID, normOverride)
 }
 
 func (d *daemon) handleExistingPromotionLocked(existing client.PromotionRecord, req client.PromotionApplyRequest) (client.PromotionRecord, *promotionAPIError) {
@@ -367,7 +387,7 @@ func (d *daemon) handleExistingPromotionLocked(existing client.PromotionRecord, 
 	}
 }
 
-func (d *daemon) applyNewPromotionLocked(req client.PromotionApplyRequest, srcRef promotion.SourceRef, destRef promotion.DestinationRef, requestHash, promoID string) (client.PromotionRecord, *promotionAPIError) {
+func (d *daemon) applyNewPromotionLocked(req client.PromotionApplyRequest, srcRef promotion.SourceRef, destRef promotion.DestinationRef, requestHash, promoID string, override *client.PromotionOverrideRequest) (client.PromotionRecord, *promotionAPIError) {
 	plan, apiErr := d.buildPromotionPlan(client.PromotionPlanRequest{
 		Action:           promotion.ActionPromote,
 		Source:           req.Source,
@@ -375,6 +395,7 @@ func (d *daemon) applyNewPromotionLocked(req client.PromotionApplyRequest, srcRe
 		ValidationPolicy: req.ValidationPolicy,
 		AllowEmpty:       req.AllowEmpty,
 		MaxDiffFiles:     promotion.DefaultMaxDiffFiles,
+		Override:         override,
 	}, srcRef, destRef)
 	if apiErr != nil {
 		// Plan/evidence/ref-resolution refusals happen before record
@@ -748,7 +769,7 @@ func (d *daemon) promotionAPIErrorFromRecord(rec *client.PromotionRecord, replay
 
 func promotionStatusForCode(code string) int {
 	switch code {
-	case "invalid_request", "invalid_source_ref", "invalid_destination_ref", "invalid_validation_policy", "invalid_idempotency_key":
+	case "invalid_request", "invalid_source_ref", "invalid_destination_ref", "invalid_validation_policy", "invalid_idempotency_key", "invalid_override":
 		return http.StatusBadRequest
 	case "destination_repo_not_found", "destination_branch_not_found", "source_not_found", "promotion_not_found":
 		return http.StatusNotFound

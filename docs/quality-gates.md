@@ -194,7 +194,10 @@ After a job's datums finish, merge its staged output, and before terminal
 publication, the daemon evaluates the pipeline version's quality block against
 the staged output and writes the structured report to the job's durable
 evidence sidecar (`<state>/jobs/<jobID>/quality.json`). A pipeline without a
-`quality` block behaves exactly as before.
+`quality` block behaves exactly as before. Zero-datum jobs and jobs with
+failed datums/partial output are evaluated before settlement/publication too
+(see [Zero-datum quality outcomes](#zero-datum-quality-outcomes) and
+[Partial failure and execution-vs-quality-vs-publication policy](#partial-failure-and-execution-vs-quality-vs-publication-policy)).
 
 A failed gate never publishes or replaces the pipeline's production output:
 the opened output commit stays unpublished, the branch head does not move, and
@@ -243,6 +246,68 @@ report (`quarantine`), the job's `quality` summary, and pipeline
 | Quality report sidecar missing or corrupt at inspection/status time | Never treated as passed. Job inspection keeps the durable quality summary and sets `quality.reportAvailable=false` with `quality.reportError`; `qualityReport` is absent. The quality evidence endpoint returns not-found for a missing sidecar and an error for a corrupt one. |
 | Historical execution (full replay, failed-only replay, backfill) fails quality | Identical failed-gate isolation: no production/replay/backfill output branch publication, no downstream trigger, and no live pipeline `lastQuality`/state/health mutation. The quarantine branch is isolated per job as `<branch>-<jobID>` so live quarantine state is never overwritten. |
 | Historical execution's side-effect policy already disables egress/stats/dedup/downstream | Quality enforcement adds no live side effects; rejected historical output writes no live dedup/stats/egress state. |
+
+### Zero-datum quality outcomes
+
+A job whose resolved inputs enumerate no datums never opens an output commit
+(an empty wave must not propagate through the DAG). A pipeline that declares
+a `quality` block is still evaluated against that empty dataset before success
+settlement: shorthand `minFiles`/`minDatums`, `requiredPaths`, built-in and
+custom checks run against the empty staged output and the job's (zero) datum
+outcome evidence, and the report is persisted to `quality.json`. A zero-datum
+job whose quality gate fails settles `failure` with the distinguishable
+quality failure reason, records the quality summary/evidence, and never
+publishes an output commit or advances the production branch. A zero-datum
+job whose declared quality block accepts the empty result settles `success`
+with no output commit and records its passed quality summary.
+
+Pipelines with no `quality` block keep the historical zero-datum behavior
+unchanged: terminal `success`, no output commit, and no quality evidence.
+
+Every zero-datum job records its classification in
+`<state>/jobs/<jobID>/zero_datum.json` (schemaVersion 1) with the category,
+reason, quality result (when declared), and unresolved input sides:
+
+| Outcome category | Meaning | Job/quality behavior |
+| --- | --- | --- |
+| `legitimate_empty` | All input bindings resolved to commits and enumeration produced no datums (for example an empty glob match or an inner join with no shared keys); no quality block is declared. | Historical zero-datum `success` with no output commit; no quality summary/report. |
+| `unresolved_pairing` | A multi-input job has an input side bound with no finished commit at job creation (an explicitly empty binding, never late-bound), so the zero-datum set may reflect an unresolved pairing side rather than empty data. | Without a quality block: historical zero-datum `success` with no output commit. The outcome sidecar names the unresolved side(s). |
+| `configured_empty` | The pipeline declares a `quality` block and the declared configuration accepts the empty dataset (for example only `maxFailureRatio`, zero/omitted count minimums, or checks that pass on empty output). | Quality evaluated and persisted (`passed`); job settles `success` with no output commit; quality summary reason records the zero-datum outcome. |
+| `violating` | The pipeline's declared quality contract rejects the empty dataset (`minFiles`/`minDatums`/`requiredPaths`/check failure) or evaluation fails closed. | Quality evaluated and persisted (`failed`/`quarantined`/`unavailable`), job settles `failure`, reason includes the quality gate failure and `zero-datum outcome: violating`; no output commit is opened/published and the production branch head does not move. If quarantine is enabled by policy, the empty staged output's quarantine behavior follows the normal failed-gate policy. |
+
+### Partial failure and execution-vs-quality-vs-publication policy
+
+When some datums fail (`failedAny`) and the job is not cancelled, the daemon
+merges the successful datums' partial output into the staged output directory
+first, then evaluates the declared quality contract against that partial
+output and the job's real datum outcomes before any terminal publication. This
+makes `maxFailureRatio` (and file/path/check expectations) evaluate the actual
+failed-datum proportion even though execution marks the job failed:
+`failed datums / total datums`, where total includes the job's datum set.
+Cancelled/killed jobs keep all-or-nothing empty output; deadline expiry keeps
+its deterministic `killed` precedence over quality (`sandman-bhn`), and
+timeout settlement never evaluates or publishes partial output.
+
+The combined dimensions behave as follows (the job state remains execution's
+terminal state unless a quality gate rejects a would-be successful job; a
+failed quality gate never publishes production output):
+
+| Execution | Data quality | Publication | Job state | Branch heads / evidence |
+| --- | --- | --- | --- | --- |
+| All datums succeed | No quality block | Normal output published | `success` | Production head advances to output revision; no quality report. |
+| All datums succeed | Quality passes | Normal output published | `success` | Production head advances; `quality.json` passed; pipeline `lastQuality` recorded. |
+| All datums succeed | Quality fails (any policy) | Suppressed: opened output commit stays unfinished, no downstream trigger | `failure` (quality reason) | Production head unchanged; quarantine commit written only per quarantine policy; report/job quality evidence persisted; pipeline `lastQuality` recorded. |
+| Datum failure(s), ratio within `maxFailureRatio` and other checks pass | Quality passes | Partial output published (successful/recovered/skipped datum contributions only; failed datums contribute nothing) | `failure` (datum failure reason) | Production head advances to the partial revision; `quality.json` passed with observed failed ratio; downstream observes the failed job; pipeline `lastQuality` recorded. |
+| Datum failure(s), ratio exceeds `maxFailureRatio` or any check fails | Quality fails | Suppressed: partial output is not published; quarantine policy copies the partial staged output when enabled; opened output commit stays unfinished | `failure` (quality + execution reason) | Production head unchanged; quarantine branch head moves to the quarantine commit per policy; `quality.json` failed with real failed ratio; downstream not triggered; pipeline `lastQuality` recorded. |
+| Datum failure(s) | No quality block | Historical partial-output preservation: partial output published when staged output exists, else empty finish | `failure` | Production head advances to partial/empty revision; no quality report. |
+| Datum failure(s), quality declared | Evaluation error / report persistence failure | Fail closed: no partial/empty production publication | `failure` (quality evaluation reason) | Production head unchanged; quality summary `unavailable`; report unavailable as recorded. |
+| Cancelled/killed datums, deadline timeout | Not evaluated (timeout precedence) | All-or-nothing empty output, no downstream wave for killed | `killed` | Production head gets empty terminal revision per killed/timeout rules; no partial output. |
+| Upstream propagated failure | Not evaluated | Empty output revision for DAG continuity | `failure` | Separate propagated-failure path; no quality evaluation. |
+
+Partial-output publication **policy** (whether a quality-gated partial failure
+may advance the normal branch and any conservative retain/quarantine default)
+is layered on this evaluation: the gate above always runs first, and a failed
+gate suppresses production publication regardless of partial-output settings.
 
 ### Diagnostic surfaces
 

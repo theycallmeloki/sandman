@@ -230,16 +230,100 @@ func (s *Store) CheckFileWrite(commitID, p string) error {
 	return s.checkCommitCase(rec, p)
 }
 
+// Crash-injection steps for staged upload publication. Production never
+// installs the hook; a nil hook is a no-op.
+const (
+	StagedCommitFaultBeforeSave = "before-save"
+	StagedCommitFaultAfterSave  = "after-save"
+)
+
+// SetStagedCommitFault installs the staged-upload publication crash-injection
+// hook. It is a test seam: production never sets it.
+func (s *Store) SetStagedCommitFault(fn func(step string) error) { s.stagedCommitFault = fn }
+
+// CommitOperation is the durable view of one commit file operation, including
+// the optional operation identity recorded for operation-backed uploads.
+type CommitOperation struct {
+	Path        string
+	SHA         string
+	Size        uint64
+	Overwrite   bool
+	Delete      bool
+	OperationID string
+}
+
+func (op CommitOperation) matches(p, sha string, size uint64, overwrite bool) bool {
+	return !op.Delete && op.Path == p && op.SHA == sha && op.Size == size && op.Overwrite == overwrite
+}
+
+func validCommitOperationID(id string) bool {
+	if id == "" || len(id) > 128 {
+		return false
+	}
+	for _, c := range id {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.', c == ':':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func findOperationByID(rec *CommitRec, operationID string) (CommitOperation, bool) {
+	for _, op := range rec.Ops {
+		if op.OperationID == operationID {
+			return CommitOperation(op), true
+		}
+	}
+	return CommitOperation{}, false
+}
+
+// CommitOperationByID returns the commit operation carrying operationID.
+// Upload completion reconciliation uses it to determine whether a prepared
+// operation was already applied after a restart.
+func (s *Store) CommitOperationByID(commitID, operationID string) (CommitOperation, bool, error) {
+	if !validCommitOperationID(operationID) {
+		return CommitOperation{}, false, fmt.Errorf("invalid operation id %q", operationID)
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	rec, err := s.LoadCommitByID(commitID)
+	if err != nil {
+		return CommitOperation{}, false, err
+	}
+	op, ok := findOperationByID(rec, operationID)
+	return op, ok, nil
+}
+
 // CommitStagedPath atomically publishes a completed staged object into the
 // commit: the temp file is renamed onto its content-addressed path (or
 // removed if an identical object already exists), then the commit record is
 // updated with an overwrite or append op. The store lock covers only this
 // short publication step, never request-body streaming.
 func (s *Store) CommitStagedPath(commitID, p string, blob *StagedBlob, overwrite bool) error {
+	return s.commitStagedPath(commitID, p, blob, overwrite, "")
+}
+
+// CommitStagedPathWithOperation is CommitStagedPath with a durable operation
+// identity stored on the appended commit operation. Retrying with the same
+// operationID is idempotent: when the commit already contains an operation
+// with that id and the same target/identity, it succeeds without publishing
+// or appending a duplicate op; a conflicting reuse is an error. A crash
+// after the CAS object move but before the commit record save leaves the op
+// unapplied; CommitPreparedObject completes that state.
+func (s *Store) CommitStagedPathWithOperation(commitID, p string, blob *StagedBlob, overwrite bool, operationID string) error {
+	if !validCommitOperationID(operationID) {
+		return fmt.Errorf("invalid operation id %q", operationID)
+	}
+	return s.commitStagedPath(commitID, p, blob, overwrite, operationID)
+}
+
+func (s *Store) commitStagedPath(commitID, p string, blob *StagedBlob, overwrite bool, operationID string) error {
 	if !validPath(p) {
 		return fmt.Errorf("invalid file path %q", p)
 	}
-	if blob == nil || blob.path == "" {
+	if blob == nil {
 		return fmt.Errorf("no staged object")
 	}
 	if len(blob.sha) != sha256.Size*2 {
@@ -256,6 +340,23 @@ func (s *Store) CommitStagedPath(commitID, p string, blob *StagedBlob, overwrite
 	}
 	if err := s.checkCommitCase(rec, p); err != nil {
 		return err
+	}
+	if operationID != "" {
+		if op, ok := findOperationByID(rec, operationID); ok {
+			if !op.matches(p, blob.sha, blob.size, overwrite) {
+				return fmt.Errorf("operation id %q already applied with different target or content", operationID)
+			}
+			if blob.path != "" {
+				if err := os.Remove(blob.path); err != nil && !os.IsNotExist(err) {
+					return err
+				}
+				blob.path = ""
+			}
+			return nil
+		}
+	}
+	if blob.path == "" {
+		return fmt.Errorf("no staged object")
 	}
 	info, err := os.Stat(blob.path)
 	if err != nil {
@@ -283,12 +384,95 @@ func (s *Store) CommitStagedPath(commitID, p string, blob *StagedBlob, overwrite
 	} else {
 		return err
 	}
-	next := *rec
-	next.Ops = append(next.Ops, fileOp{
+	if s.stagedCommitFault != nil {
+		if err := s.stagedCommitFault(StagedCommitFaultBeforeSave); err != nil {
+			return err
+		}
+	}
+	op := fileOp{
 		Path:      p,
 		SHA:       blob.sha,
 		Size:      blob.size,
 		Overwrite: overwrite,
+	}
+	if operationID != "" {
+		op.OperationID = operationID
+	}
+	next := *rec
+	next.Ops = append(next.Ops, op)
+	if err := s.saveCommitCached(&next); err != nil {
+		return err
+	}
+	if s.stagedCommitFault != nil {
+		if err := s.stagedCommitFault(StagedCommitFaultAfterSave); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CommitPreparedObject appends an operation-backed write for an object that
+// is already published in the CAS. Resumable upload completion uses it to
+// recover when a crash happened after the staged part was moved into the
+// object store but before the commit operation record was saved.
+func (s *Store) CommitPreparedObject(commitID, p, sha string, size uint64, overwrite bool, operationID string) error {
+	if !validPath(p) {
+		return fmt.Errorf("invalid file path %q", p)
+	}
+	if !validCommitOperationID(operationID) {
+		return fmt.Errorf("invalid operation id %q", operationID)
+	}
+	if len(sha) != sha256.Size*2 {
+		return fmt.Errorf("invalid staged digest %q", sha)
+	}
+	if _, err := hex.DecodeString(sha); err != nil {
+		return fmt.Errorf("invalid staged digest %q", sha)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, err := s.loadCommitForWrite(commitID)
+	if err != nil {
+		return notFound("commit %q not found", commitID)
+	}
+	if !rec.Started || rec.Finished {
+		return fmt.Errorf("commit %q is not open for writes", commitID)
+	}
+	if err := s.checkCommitCase(rec, p); err != nil {
+		return err
+	}
+	if op, ok := findOperationByID(rec, operationID); ok {
+		if !op.matches(p, sha, size, overwrite) {
+			return fmt.Errorf("operation id %q already applied with different target or content", operationID)
+		}
+		return nil
+	}
+	info, err := os.Stat(s.ObjectPath(sha))
+	if err != nil {
+		return fmt.Errorf("prepared object %s: %w", sha, err)
+	}
+	if uint64(info.Size()) != size {
+		return fmt.Errorf("prepared object size %d does not match recorded size %d", info.Size(), size)
+	}
+	if s.stagedCommitFault != nil {
+		if err := s.stagedCommitFault(StagedCommitFaultBeforeSave); err != nil {
+			return err
+		}
+	}
+	next := *rec
+	next.Ops = append(next.Ops, fileOp{
+		Path:        p,
+		SHA:         sha,
+		Size:        size,
+		Overwrite:   overwrite,
+		OperationID: operationID,
 	})
-	return s.saveCommitCached(&next)
+	if err := s.saveCommitCached(&next); err != nil {
+		return err
+	}
+	if s.stagedCommitFault != nil {
+		if err := s.stagedCommitFault(StagedCommitFaultAfterSave); err != nil {
+			return err
+		}
+	}
+	return nil
 }

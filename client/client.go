@@ -1340,7 +1340,8 @@ type Job struct {
 	// declare a quality block. The job state stays "failure" for a failed
 	// gate; Quality distinguishes a plain rejection from a quarantined or
 	// quarantine-failed output and carries the destination/commit evidence.
-	Quality *JobQuality `json:"quality,omitempty"`
+	Quality         *JobQuality      `json:"quality,omitempty"`
+	QualityContract *QualityContract `json:"qualityContract,omitempty"`
 	// QualityReport is the complete structured quality report evidence,
 	// populated on job inspection when the durable quality.json sidecar is
 	// readable. Missing/corrupt sidecars leave it absent and set
@@ -1398,14 +1399,15 @@ type QualityQuarantineEvidence struct {
 // QualityReport mirrors the durable quality.json evidence document for job
 // inspection and the quality-report endpoint.
 type QualityReport struct {
-	SchemaVersion int                        `json:"schemaVersion"`
-	JobID         string                     `json:"jobId"`
-	Pipeline      string                     `json:"pipeline"`
-	OutputCommit  string                     `json:"outputCommit,omitempty"`
-	Passed        bool                       `json:"passed"`
-	Quarantined   bool                       `json:"quarantined"`
-	Checks        []QualityCheckResult       `json:"checks"`
-	Quarantine    *QualityQuarantineEvidence `json:"quarantine,omitempty"`
+	SchemaVersion   int                        `json:"schemaVersion"`
+	JobID           string                     `json:"jobId"`
+	Pipeline        string                     `json:"pipeline"`
+	OutputCommit    string                     `json:"outputCommit,omitempty"`
+	Passed          bool                       `json:"passed"`
+	Quarantined     bool                       `json:"quarantined"`
+	Checks          []QualityCheckResult       `json:"checks"`
+	Quarantine      *QualityQuarantineEvidence `json:"quarantine,omitempty"`
+	QualityContract *QualityContract           `json:"qualityContract,omitempty"`
 }
 
 // QualityCheckResult is one built-in or custom check's report evidence.

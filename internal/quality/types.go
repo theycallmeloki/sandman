@@ -124,6 +124,10 @@ type Report struct {
 	// the quarantine write outcome (destination, commit, or error). It is
 	// evidence for why an output was preserved in quarantine or rejected.
 	Quarantine *QuarantineEvidence `json:"quarantine,omitempty"`
+	// Contract is the expected quality contract bound to this report's
+	// execution identity. It records the policy/report hashes and outcome so
+	// promotion can detect missing, tampered, or mismatched evidence.
+	Contract *Contract `json:"qualityContract,omitempty"`
 }
 
 // QuarantineEvidence records the effective quarantine policy for one quality

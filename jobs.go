@@ -21,6 +21,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/execution"
+	"sandman/internal/quality"
 	"sandman/internal/scheduler"
 	"sandman/internal/stateinventory"
 	"sandman/internal/store"
@@ -167,6 +168,11 @@ type jobRec struct {
 	// version declares a quality block. It is compact summary evidence; the
 	// full structured report is persisted alongside as quality.json.
 	Quality *client.JobQuality `json:"quality,omitempty"`
+	// QualityContract is the expected quality contract bound to this job's
+	// execution/revision identity (required, policy hash, report hash,
+	// outcome, and identity fields). Persisting it on the job record keeps
+	// expected evidence knowable even if the report sidecar is lost.
+	QualityContract *quality.Contract `json:"qualityContract,omitempty"`
 	// PlacementDecision is the immutable placement snapshot used at dispatch
 	// (placement-policy-v1). It records the chosen host, every candidate's
 	// scores/factors, rejected hosts and constraints, overrides, freshness,
@@ -246,6 +252,7 @@ func (rec *jobRec) job() client.Job {
 		Quota:             cloneJobQuotaDecision(rec.Quota),
 		DiskPressure:      cloneDiskPressureDecision(rec.DiskPressure),
 		Quality:           cloneJobQuality(rec.Quality),
+		QualityContract:   promotionQualityContract(rec.QualityContract),
 	}
 }
 

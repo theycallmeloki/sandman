@@ -97,9 +97,9 @@ transfers (`registerUploadRoutes` called from the API mux):
 | Method and path | Purpose |
 |---|---|
 | `POST /api/v1/uploads` | Create or idempotently reuse a session. JSON body: `id` (optional client idempotency key, `[A-Za-z0-9_-]{1,64}`), `commit` (or `commitId`), `path`, optional `size`, optional `sha256`, optional `append`. New session answers `201` + `Location: /api/v1/uploads/<id>`; same-id/same-parameters retry answers `200`; conflicting parameters answer `409`. |
-| `GET`/`HEAD /api/v1/uploads/{id}` | Current session state (`id`, `commit`, `path`, `received`, `size`, `sha256`, `append`, `complete`, `expiresAt`) with `Upload-Offset`/`Upload-Length` headers. |
+| `GET`/`HEAD /api/v1/uploads/{id}` | Current session state (`id`, `commit`, `path`, `received`, `size`, `sha256`, `append`, `complete`, `completionOpId`, `completionState`, `expiresAt`) with `Upload-Offset`/`Upload-Length` headers. Reconciling an applied-but-unacknowledged completion updates the session before reporting it. |
 | `PATCH` or `PUT /api/v1/uploads/{id}` | Append the next raw chunk at `Upload-Offset` (or `?offset=`; omitted means current offset). A mismatched offset answers `409` with the server's `Upload-Offset`; a truncated/failed chunk is rolled back to the prior offset so the session remains resumable. |
-| `POST /api/v1/uploads/{id}/complete` | Verify the declared size and SHA-256 (streamed over the assembled part file), then atomically commit and answer `200` with `X-Content-SHA256`/`X-Content-Size`. Repeating complete is idempotent and does not append a second commit op. Incomplete, size-mismatched, or digest-mismatched sessions fail without committing; mismatch paths clean up the staged files. |
+| `POST /api/v1/uploads/{id}/complete` | Verify the declared size and SHA-256 (streamed over the assembled part file), durably prepare the completion operation, then atomically commit and answer `200` with `X-Content-SHA256`/`X-Content-Size`. Repeating complete is idempotent and does not append a second commit op. Incomplete, size-mismatched, or digest-mismatched sessions fail without committing; verification mismatch paths clean up the staged files. A persistence failure leaves the prepared session/bytes recoverable and retrying complete reconciles without re-uploading. |
 | `DELETE /api/v1/uploads/{id}` | Abort and remove the part and metadata files (`200`); unknown ids answer `404`. |
 
 Session metadata (`<id>.json`) and part files (`<id>.part`) live in the same
@@ -110,6 +110,56 @@ inactivity. `Upload-Offset` on chunk/complete/status responses and
 `X-Content-SHA256`/`X-Content-Size` on commit responses are the machine
 coordination headers; all error responses keep the standard
 `{"error": "..."}` JSON shape.
+
+#### Completion durability, reconciliation, and retry semantics
+
+Each session has a durable completion operation id (`completionOpId`, format
+`upl-<32 hex>`). Before moving the staged part into the content-addressed
+store or appending the commit record, `complete` persists a prepared intent
+(`completionPrepared: true`, `preparedSha256`, `preparedSize`,
+`preparedOverwrite`) in the session metadata. The commit file operation
+records the same id additively as `operationId` (`ops[].operationId`); legacy
+commit records without the field remain readable and ordinary PUTs never set
+it. The commit operation is the authority for whether completion applied;
+session metadata is the acknowledgement copied from it.
+
+Reconciliation classifies a completion as one of four states:
+
+| State | Durable evidence | Retry/complete behavior |
+|---|---|---|
+| `never-applied` | Session incomplete; no prepared intent; no matching commit op (includes failures before preparation and verification rejection). | The staged part is still present; complete re-verifies and commits normally. Verification mismatch still fails `400` and removes the staged files. |
+| `prepared` | Session metadata carries `completionPrepared` with the verified content identity; the commit operation id is not present. | Complete resumes the same operation id: if the part exists it verifies and commits it; if a crash moved the part into the CAS object store before the commit record was saved, it commits that prepared object directly. No duplicate object or op is created. |
+| `applied` | The commit operation with the matching `operationId` exists and the session metadata is acknowledged (`complete: true`). | Complete and status answer the original `200`/`X-Content-SHA256`/`X-Content-Size` identity; no append or overwrite is replayed. |
+| `unacknowledged` | The commit operation with the matching `operationId` exists, but the session metadata was not yet acknowledged complete (crash after commit save/before session save, or a lost response). | `GET`/`HEAD`/`POST complete` reconcile by validating path, sha256, size, and append/overwrite against the session and durably writing `complete: true`; repeated complete is idempotent. |
+
+An inspect (`GET`/`HEAD`) or retry after a daemon restart is therefore safe
+to repeat with the same session id and payload. Errors are deterministic:
+incomplete declared size (`400`), digest/size mismatch at completion (`400`,
+session cleaned up), unknown/expired sessions (`404`), and metadata or commit
+persistence failures (`500` with session state retained). After any `500`,
+callers should inspect the session (`completionState` becomes `prepared` or
+`applied`) and retry `POST .../complete` with the same session id; do not
+create a new session or re-upload chunks unless the session reports a missing
+part and the commit operation is absent.
+
+Example recovery after a completion persistence failure (commit applied,
+session acknowledgement lost, staged `.part` already moved):
+
+```text
+POST /api/v1/uploads/c6/complete          -> 500 {"error":"save upload metadata: ..."}
+# daemon restarts; GET reports complete:true, completionState:"applied",
+# completionOpId:"upl-..." because the commit op is durable
+POST /api/v1/uploads/c6/complete          -> 200
+X-Content-SHA256: <sha256>  X-Content-Size: <bytes>
+# commit ops still contain exactly one op for the upload; append bytes unchanged
+```
+
+Crash-window failpoints (`sandman-w53`) cover verify failure before prepare,
+CAS move before commit save, commit save before session acknowledgement, and
+session acknowledgement failure, plus commit finalization after an applied
+operation; the permanent C6 fixture pins the original persistence-failure
+regression and asserts that retrying converges to one operation with unchanged
+committed bytes.
 
 ### Client and CLI
 

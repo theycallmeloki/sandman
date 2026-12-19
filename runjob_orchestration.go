@@ -25,6 +25,7 @@ import (
 	"sandman/client"
 	"sandman/internal/execution"
 	"sandman/internal/jobs"
+	"sandman/internal/quality"
 	"sandman/internal/store"
 )
 
@@ -35,6 +36,7 @@ type preparedJobInputs struct {
 	Sides     []client.Input
 	TopHeads  []client.Commit
 	Views     map[string]map[string]store.ViewEntry
+	Bindings  []inputBinding
 	LogDatums []datumRef
 	Datums    []datum
 }
@@ -425,13 +427,44 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 		return
 	}
 
-	// a job whose inputs contribute no datums settles successful with
-	// nothing to produce — no output commit, so an empty wave never
-	// propagates through the DAG (exactly one commit per wave; lone cross
-	// jobs produce nothing downstream)
+	// A job whose inputs enumerate no datums never opens an output commit
+	// (an empty wave must not propagate through the DAG), but a declared
+	// quality contract still governs whether the empty result is acceptable:
+	// minDatums/minFiles/requiredPaths/checks are evaluated against the empty
+	// staged output and persisted as durable evidence before success
+	// settlement. Only a pipeline with no declared quality contract keeps the
+	// historical zero-datum success path unchanged. The zero-datum outcome
+	// (legitimate empty, unresolved pairing, configured-empty allowance, or
+	// violation) is classified and persisted with the job.
 	if len(inputs.Datums) == 0 {
+		var gate qualityGateResult
+		if o.quality != nil {
+			gate = evaluateJobQualityGate(o.quality, pl, rec, outDir)
+		}
+		outcome := classifyZeroDatumOutcome(pl, rec, inputs, gate.Report, gate.Declared, gate.Err)
+		if err := saveZeroDatumOutcome(dir, outcome); err != nil {
+			log.Printf("job %s (%s): persist zero-datum outcome: %v", id, pl.Pipeline.Name, err)
+		}
+		if gate.Failed {
+			reason := annotateZeroDatumQualityReason(gate.Reason, outcome)
+			if rec.Quality != nil {
+				rec.Quality.Reason = reason
+			}
+			if err := settlement.Fail(reason, "quality failure"); err == nil &&
+				!historical && !rec.Manual && policy.AllowsPipelineStateMutations() && rec.Quality != nil {
+				o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
+			}
+			return
+		}
+		if gate.Declared && rec.Quality != nil {
+			rec.Quality.Reason = outcome.Description()
+		}
 		if err := settlement.ZeroDatumSuccess(); err != nil {
 			return
+		}
+		if gate.Declared && rec.State == stateSuccess && !historical && !rec.Manual &&
+			policy.AllowsPipelineStateMutations() && rec.Quality != nil {
+			o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
 		}
 		return
 	}
@@ -575,21 +608,50 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 		// remain readable and re-runnable. mergeOutputs includes
 		// successful/recovered/skipped datums' files and omits failed
 		// datums' contributions. A killed job's output stays all-or-nothing
-		// empty: stopping a pipeline is not a processing event. A job with
-		// no successful output falls back to the empty finish (parent view
-		// preserved, no tombstones). internal/jobs owns the terminal state,
-		// publication, statistics, and dedup ordering.
+		// empty: stopping a pipeline is not a processing event.
+		//
+		// The declared quality contract is evaluated BEFORE publication of
+		// the partial output: maxFailureRatio sees the real failed datum
+		// proportions, file/path/command checks see the merged partial
+		// output, and a failed gate quarantines the partial output (per the
+		// effective policy) and suppresses production publication entirely
+		// (the terminal failure is recorded, the opened output commit stays
+		// unpublished, and the branch head does not move). When the gate
+		// passes (or no quality contract is declared), internal/jobs owns
+		// the durable failure-before-publish ordering and the partial
+		// revision is published on the failure path as before.
 		killed := rj.cancelled.Load()
-		reason := ""
-		if !killed {
-			reason = failedDatumReason(plan.Table, inputs.Datums)
+		if killed {
+			settlement.ExecutionFailure(outCommit, true, "", nil)
+			return
 		}
-		settlement.ExecutionFailure(outCommit, killed, reason, func() bool {
-			if err := o.outputs.Merge(jx, inputs.Datums, plan.Skipped); err != nil {
-				return false
+		reason := failedDatumReason(plan.Table, inputs.Datums)
+		merged := false
+		if err := o.outputs.Merge(jx, inputs.Datums, plan.Skipped); err != nil {
+			reason += "; partial output merge: " + err.Error()
+		} else {
+			merged = o.outputs.HasStagedOutput(outDir)
+		}
+		var gate qualityGateResult
+		if o.quality != nil {
+			gate = evaluateJobQualityGate(o.quality, pl, rec, outDir)
+		}
+		if gate.Failed {
+			combined := gate.Reason + "; execution: " + reason
+			if len(combined) > maxQualityReasonLength {
+				combined = combined[:maxQualityReasonLength]
 			}
-			return o.outputs.HasStagedOutput(outDir)
-		})
+			if err := settlement.Fail(combined, "quality failure"); err == nil &&
+				!historical && !rec.Manual && policy.AllowsPipelineStateMutations() && rec.Quality != nil {
+				o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
+			}
+			return
+		}
+		settlement.ExecutionFailure(outCommit, false, reason, func() bool { return merged })
+		if gate.Declared && !historical && !rec.Manual &&
+			policy.AllowsPipelineStateMutations() && rec.Quality != nil {
+			o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
+		}
 		return
 	}
 
@@ -618,44 +680,18 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// terminal quality failure (with any quarantine commit already durable)
 	// and NEVER publishes/replaces the production output revision or
 	// notifies downstream. A nil/empty quality declaration is a no-op.
-	qualityDeclared := false
+	var qgate qualityGateResult
 	if o.quality != nil {
-		report, qerr := o.quality.EvaluateJobQuality(pl, rec, outDir)
-		qualityDeclared = report.SchemaVersion != 0
-		if qerr != nil {
-			reason := "quality evaluation: " + qerr.Error()
-			if report.SchemaVersion != 0 && !report.Passed {
-				reason = qualityFailureReason(report, "quality report persistence failed: "+qerr.Error())
-			}
-			if rec.Quality == nil {
-				rec.Quality = qualityJobSummary(report)
-			}
-			rec.Quality.State = client.QualityStateUnavailable
-			rec.Quality.Passed = false
-			rec.Quality.ReportAvailable = false
-			rec.Quality.ReportError = qerr.Error()
-			rec.Quality.Reason = reason
-			if err := settlement.Fail(reason, "quality failure"); err == nil &&
-				!historical && !rec.Manual && policy.AllowsPipelineStateMutations() {
+		qgate = evaluateJobQualityGate(o.quality, pl, rec, outDir)
+		if qgate.Failed {
+			if err := settlement.Fail(qgate.Reason, "quality failure"); err == nil &&
+				!historical && !rec.Manual && policy.AllowsPipelineStateMutations() && rec.Quality != nil {
 				o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
 			}
 			return
 		}
-		if qualityDeclared {
-			if rec.Quality == nil {
-				rec.Quality = qualityJobSummary(report)
-			}
-			rec.Quality.ReportAvailable = true
-			if !report.Passed {
-				reason := qualityFailureReason(report, "")
-				if err := settlement.Fail(reason, "quality failure"); err == nil &&
-					!historical && !rec.Manual && policy.AllowsPipelineStateMutations() {
-					o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
-				}
-				return
-			}
-		}
 	}
+	qualityDeclared := qgate.Declared
 	// The success path's post-publication work (statistics, egress, the
 	// terminal success record, dedup) runs inside internal/jobs after the
 	// commit is published but before downstream is notified, so a
@@ -675,6 +711,71 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// this was a manual run, whose output is not a processing wave). The
 	// statistics commit is the second wave.
 	settlement.NotifyStats()
+}
+
+// qualityGateResult is the orchestrator-facing result of evaluating a job's
+// declared quality contract. Declared reports whether the pipeline version
+// declared a quality block (a decoded report exists); Failed reports whether
+// the gate blocks successful/partial publication (a failed check or an
+// evaluation/report error, failing closed); Reason is the distinguishable
+// terminal failure reason when Failed. rec.Quality carries the compact
+// evidence summary and rec's durable quality.json path carries the report.
+type qualityGateResult struct {
+	Report   quality.Report
+	Declared bool
+	Failed   bool
+	Reason   string
+	Err      error
+}
+
+// evaluateJobQualityGate evaluates the declared quality contract against the
+// staged output and persists the report, recording the compact summary on rec.
+// A nil evaluator or an undeclared quality block is a no-op. Evaluation never
+// publishes production output; callers settle failure/success explicitly.
+func evaluateJobQualityGate(ev jobQualityEvaluator, pl pipelineRec, rec *jobRec, outDir string) qualityGateResult {
+	var res qualityGateResult
+	if ev == nil {
+		return res
+	}
+	report, qerr := ev.EvaluateJobQuality(pl, rec, outDir)
+	res.Report = report
+	res.Declared = report.SchemaVersion != 0
+	if qerr != nil {
+		// A decode or report-persistence error means a quality contract was
+		// present/evaluated but failed closed; keep the declared bit for
+		// zero-datum classification even when no schema-versioned report was
+		// produced.
+		res.Declared = true
+		reason := "quality evaluation: " + qerr.Error()
+		if report.SchemaVersion != 0 && !report.Passed {
+			reason = qualityFailureReason(report, "quality report persistence failed: "+qerr.Error())
+		}
+		if rec != nil {
+			if rec.Quality == nil {
+				rec.Quality = qualityJobSummary(report)
+			}
+			rec.Quality.State = client.QualityStateUnavailable
+			rec.Quality.Passed = false
+			rec.Quality.ReportAvailable = false
+			rec.Quality.ReportError = qerr.Error()
+			rec.Quality.Reason = reason
+		}
+		res.Failed = true
+		res.Reason = reason
+		res.Err = qerr
+		return res
+	}
+	if res.Declared && rec != nil {
+		if rec.Quality == nil {
+			rec.Quality = qualityJobSummary(report)
+		}
+		rec.Quality.ReportAvailable = true
+		if !report.Passed {
+			res.Failed = true
+			res.Reason = qualityFailureReason(report, "")
+		}
+	}
+	return res
 }
 
 // ---- production collaborators ----
@@ -751,6 +852,7 @@ func (p daemonJobInputPreparer) Prepare(pl pipelineRec, rec *jobRec) (*preparedJ
 		Sides:     mat.Sides,
 		TopHeads:  mat.TopHeads,
 		Views:     mat.Views,
+		Bindings:  mat.Bindings,
 		LogDatums: mat.LogDatums,
 	}
 	sides := mat.Sides

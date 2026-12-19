@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"sandman/client"
 	"sandman/internal/store"
@@ -37,7 +38,49 @@ const (
 	OutcomeFailed      = "failed"
 	OutcomeUnavailable = "unavailable"
 	OutcomeSkipped     = "skipped"
+
+	// Quality evidence classification states (shared with internal/quality).
+	OutcomeAbsentPolicy   = "absent_policy"
+	OutcomeWrongRevision  = "wrong_revision"
+	OutcomeMismatchedHash = "mismatched_hash"
 )
+
+// Override request bounds.
+const (
+	MaxOverrideActorBytes  = 256
+	MaxOverrideReasonBytes = 2048
+)
+
+// NormalizeOverride validates and normalizes an explicit exceptional promotion
+// override request. A nil request means no override (default off). Both actor
+// and reason are required and bounded; outer whitespace is trimmed.
+func NormalizeOverride(req *client.PromotionOverrideRequest) (*client.PromotionOverrideRequest, error) {
+	if req == nil {
+		return nil, nil
+	}
+	actor := strings.TrimSpace(req.Actor)
+	reason := strings.TrimSpace(req.Reason)
+	if actor == "" || reason == "" {
+		return nil, fmt.Errorf("promotion override requires non-empty actor and reason")
+	}
+	if len(actor) > MaxOverrideActorBytes {
+		return nil, fmt.Errorf("promotion override actor exceeds %d bytes", MaxOverrideActorBytes)
+	}
+	if len(reason) > MaxOverrideReasonBytes {
+		return nil, fmt.Errorf("promotion override reason exceeds %d bytes", MaxOverrideReasonBytes)
+	}
+	if !utf8.ValidString(actor) || !utf8.ValidString(reason) {
+		return nil, fmt.Errorf("promotion override actor and reason must be valid UTF-8")
+	}
+	for _, s := range []string{actor, reason} {
+		for _, r := range s {
+			if r < 0x20 || r == 0x7f {
+				return nil, fmt.Errorf("promotion override actor and reason must not contain control characters")
+			}
+		}
+	}
+	return &client.PromotionOverrideRequest{Actor: actor, Reason: reason}, nil
+}
 
 // SourceRef is a syntactically valid source reference:
 // <repo>@<branch|tag|16-hex-commit>, <repo>@<16-hex-commit>, or a bare
@@ -236,6 +279,48 @@ func uniqueSortedIDs(checks []client.PromotionCheck, match func(client.Promotion
 // require, and advisory-override warning under advisory. Checks must already
 // carry their normalized statuses.
 func AggregateValidation(policy, revision string, checks []client.PromotionCheck) (client.PromotionValidation, []client.PromotionBlocking, []string) {
+	val, blocking, warnings, _ := aggregateValidation(policy, revision, checks)
+	return val, blocking, warnings
+}
+
+// AggregateValidationWithOverride is AggregateValidation plus an explicit,
+// audited exceptional override. A valid override permits a blocked validation
+// outcome under require, records actor/reason in validation.override, and
+// emits a warning; non-validation blocking (for example source_empty) is owned
+// by the caller and is not removed here.
+func AggregateValidationWithOverride(policy, revision string, checks []client.PromotionCheck, override *client.PromotionOverrideRequest) (client.PromotionValidation, []client.PromotionBlocking, []string, error) {
+	norm, err := NormalizeOverride(override)
+	if err != nil {
+		return client.PromotionValidation{}, nil, nil, err
+	}
+	val, blocking, warnings, _ := aggregateValidation(policy, revision, checks)
+	if norm == nil {
+		return val, blocking, warnings, nil
+	}
+	ev := &client.PromotionOverrideEvidence{Actor: norm.Actor, Reason: norm.Reason}
+	ids := uniqueSortedIDs(val.Checks, func(c client.PromotionCheck) bool {
+		return c.Required && c.Status != OutcomePassed
+	})
+	if val.Outcome == OutcomeFailed || val.Outcome == OutcomeUnavailable {
+		if len(ids) == 0 {
+			ids = uniqueSortedIDs(val.Checks, func(client.PromotionCheck) bool { return true })
+		}
+		ev.Applied = true
+		ev.OverriddenChecks = ids
+		val.Overridden = true
+		blocking = nil
+		detail := "no checks"
+		if len(ids) > 0 {
+			detail = strings.Join(ids, ", ")
+		}
+		warnings = append(warnings, fmt.Sprintf("promotion override applied by %s: %s (overrides %s validation checks: %s)",
+			norm.Actor, norm.Reason, val.Outcome, detail))
+	}
+	val.Override = ev
+	return val, blocking, warnings, nil
+}
+
+func aggregateValidation(policy, revision string, checks []client.PromotionCheck) (client.PromotionValidation, []client.PromotionBlocking, []string, bool) {
 	if policy != PolicyAdvisory {
 		policy = PolicyRequire
 	}
@@ -249,7 +334,7 @@ func AggregateValidation(policy, revision string, checks []client.PromotionCheck
 	warnings := []string{}
 	if len(sorted) == 0 {
 		val.Outcome = OutcomeSkipped
-		return val, blocking, warnings
+		return val, blocking, warnings, true
 	}
 
 	failed := false
@@ -284,26 +369,64 @@ func AggregateValidation(policy, revision string, checks []client.PromotionCheck
 			ids = uniqueSortedIDs(sorted, func(client.PromotionCheck) bool { return true })
 		}
 		warnings = append(warnings, fmt.Sprintf("validation policy advisory overrides %s checks: %s", val.Outcome, strings.Join(ids, ", ")))
-		return val, blocking, warnings
+		return val, blocking, warnings, true
 	}
 	if policy != PolicyRequire {
-		return val, blocking, warnings
+		return val, blocking, warnings, true
 	}
 	switch val.Outcome {
 	case OutcomeFailed:
+		match := func(c client.PromotionCheck) bool { return c.Required && c.Status == OutcomeFailed }
 		blocking = append(blocking, client.PromotionBlocking{
-			Code:     "validation_failed",
-			Message:  "required validation checks failed",
-			CheckIDs: uniqueSortedIDs(sorted, func(c client.PromotionCheck) bool { return c.Required && c.Status == OutcomeFailed }),
+			Code:          "validation_failed",
+			Message:       "required validation checks failed",
+			CheckIDs:      uniqueSortedIDs(sorted, match),
+			Reasons:       uniqueSortedReasons(sorted, match),
+			ProducerJobID: producerJobIDFor(sorted, match),
 		})
 	case OutcomeUnavailable:
+		match := func(c client.PromotionCheck) bool {
+			return c.Required && c.Status != OutcomePassed && c.Status != OutcomeFailed
+		}
 		blocking = append(blocking, client.PromotionBlocking{
-			Code:    "validation_unavailable",
-			Message: "required validation checks are unavailable",
-			CheckIDs: uniqueSortedIDs(sorted, func(c client.PromotionCheck) bool {
-				return c.Required && c.Status != OutcomePassed && c.Status != OutcomeFailed
-			}),
+			Code:          "validation_unavailable",
+			Message:       "required validation checks are unavailable",
+			CheckIDs:      uniqueSortedIDs(sorted, match),
+			Reasons:       uniqueSortedReasons(sorted, match),
+			ProducerJobID: producerJobIDFor(sorted, match),
 		})
 	}
-	return val, blocking, warnings
+	return val, blocking, warnings, true
+}
+
+func uniqueSortedReasons(checks []client.PromotionCheck, match func(client.PromotionCheck) bool) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, c := range checks {
+		if !match(c) || c.Reason == "" || seen[c.Reason] {
+			continue
+		}
+		seen[c.Reason] = true
+		out = append(out, c.Reason)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func producerJobIDFor(checks []client.PromotionCheck, match func(client.PromotionCheck) bool) string {
+	seen := map[string]bool{}
+	id := ""
+	for _, c := range checks {
+		if !match(c) || c.Evidence.JobID == "" {
+			continue
+		}
+		if !seen[c.Evidence.JobID] {
+			seen[c.Evidence.JobID] = true
+			id = c.Evidence.JobID
+		}
+	}
+	if len(seen) == 1 {
+		return id
+	}
+	return ""
 }

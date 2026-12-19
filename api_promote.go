@@ -139,13 +139,14 @@ func (d *daemon) promotionPlanH(w http.ResponseWriter, r *http.Request) {
 // maxDiffFiles as a pointer so an explicitly supplied 0 is rejected rather
 // than confused with the omitted default.
 type promotionPlanRequestJSON struct {
-	Action           string `json:"action"`
-	Source           string `json:"source"`
-	Destination      string `json:"destination"`
-	PromotionID      string `json:"promotionId"`
-	ValidationPolicy string `json:"validationPolicy"`
-	AllowEmpty       bool   `json:"allowEmpty"`
-	MaxDiffFiles     *int   `json:"maxDiffFiles"`
+	Action           string                           `json:"action"`
+	Source           string                           `json:"source"`
+	Destination      string                           `json:"destination"`
+	PromotionID      string                           `json:"promotionId"`
+	ValidationPolicy string                           `json:"validationPolicy"`
+	AllowEmpty       bool                             `json:"allowEmpty"`
+	MaxDiffFiles     *int                             `json:"maxDiffFiles"`
+	Override         *client.PromotionOverrideRequest `json:"override"`
 }
 
 func decodePromotionPlanRequest(r *http.Request) (client.PromotionPlanRequest, *promotionAPIError) {
@@ -211,6 +212,11 @@ func decodePromotionPlanRequest(r *http.Request) (client.PromotionPlanRequest, *
 		return req, promotionErr(http.StatusBadRequest, "invalid_validation_policy", "%s", err.Error())
 	}
 	req.ValidationPolicy = policy
+	override, oerr := promotion.NormalizeOverride(raw.Override)
+	if oerr != nil {
+		return req, promotionErr(http.StatusBadRequest, "invalid_override", "%s", oerr.Error())
+	}
+	req.Override = override
 	if raw.MaxDiffFiles == nil {
 		req.MaxDiffFiles = promotion.DefaultMaxDiffFiles
 	} else if *raw.MaxDiffFiles < 1 || *raw.MaxDiffFiles > promotion.MaxDiffFiles {

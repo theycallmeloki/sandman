@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 
 	"sandman/internal/backup"
@@ -26,17 +27,26 @@ const (
 type backupEntry = backup.Entry
 type backupManifest = backup.Manifest
 
-// backupH streams the entire control-plane state as a tar.gz: the store's
-// own dirs (repos, tags) under the store write lock — the single-writer's
-// buffer, pending repo writes queue on the mutex and land after the
-// snapshot — then the daemon-owned dirs, whose writes are individually
-// atomic (tmp+rename). Restore: stop the daemon, extract the archive into
-// the state dir, start the daemon.
+// backupH streams the entire control-plane state as a tar.gz: first the
+// metadata roots (jobs, pipelines, deliveries, transactions, journal,
+// backfills, promotions, ...), whose records are atomically replaced
+// (tmp+rename), then the store's repos/tags tree under the store write lock.
+// Restore: stop the daemon, extract the archive into the state dir, start
+// the daemon.
+//
+// Capture order is the consistency barrier (reference-before-target): a
+// writer persists the immutable commit record (or starts the commit) before
+// the job/pipeline/delivery/backfill metadata that names its commit id, and
+// the repos/tags tree is captured last under the store write lock. Any
+// metadata record observed in the archive therefore has its commit and CAS
+// objects present in the same archive; commits finishing after the metadata
+// barrier appear in the later repo capture as harmless extra/open revisions.
+// See internal/backup/snapshot.go for the full consistency model.
 //
 // The archive ends with a versioned manifest.json recording the
-// authoritative state inventory, exclusions and a SHA-256 for every included
-// regular file. verifyBackupArchive validates the manifest against the tar
-// entries before restore.
+// authoritative state inventory, exclusions, snapshot metadata and a SHA-256
+// for every included regular file. verifyBackupArchive validates the
+// manifest and the semantic reference graph before restore.
 //
 // The archive deliberately carries no secret material. A backup is a
 // state snapshot, not a credential dump: the secret store (secrets/) is
@@ -68,18 +78,21 @@ func (d *daemon) writeBackupArchive(w io.Writer) error {
 		entries = append(entries, backupEntry{Path: path, Size: size, SHA256: sha})
 		return nil
 	}
-	// Capture roots in registry declaration order. The store's repos/tags
-	// tree is captured atomically under the store write lock once; the jobs
-	// tree and every other declared directory use the per-file hash
-	// collector with the registry's exclusion patterns (jobs/*/secrets).
+	// Capture roots in reference-before-target order: every metadata root
+	// first, then the store-locked repos/tags tree once under the store write
+	// lock. The lock is held only for the store tree, not the whole archive.
+	roots, snapshotInfo := backup.CapturePlan(stateinventory.BackupEntries())
 	storeCaptured := false
-	for _, root := range stateinventory.BackupEntries() {
+	for _, root := range roots {
 		switch root.Backup.Capture {
 		case stateinventory.CaptureStoreLocked:
 			if storeCaptured {
 				continue
 			}
 			storeCaptured = true
+			if hooks := d.backupCaptureHooks(); hooks.beforeStore != nil {
+				hooks.beforeStore()
+			}
 			if err := d.store.BackupTarWithHashes(tw, record); err != nil {
 				return err
 			}
@@ -101,6 +114,7 @@ func (d *daemon) writeBackupArchive(w io.Writer) error {
 		State:     stateinventory.BackupRoots(),
 		Excluded:  stateinventory.BackupExclusions(),
 		Entries:   entries,
+		Snapshot:  &snapshotInfo,
 	}
 	mb, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
@@ -128,12 +142,36 @@ func (d *daemon) writeBackupArchive(w io.Writer) error {
 }
 
 // verifyBackupArchive reads a backup stream and checks its versioned
-// manifest against the actual file entries and checksums. It detects
-// missing, corrupt or unexpected entries; restore code should call this
-// before applying an archive to a state directory.
+// manifest against the actual file entries and checksums, then verifies the
+// semantic reference graph (jobs, commits, refs, CAS objects, spec commits,
+// deliveries, transactions, backfills, promotions, quarantine evidence). It
+// detects missing, corrupt or unexpected entries and dangling references;
+// restore code should call this before applying an archive to a state
+// directory.
 func verifyBackupArchive(r io.Reader) error {
 	_, err := backup.Verify(r)
 	return err
+}
+
+// backupCaptureHooks is the deterministic test seam around the metadata
+// barrier and store capture. Production leaves it unset.
+type backupCaptureHooks struct {
+	// beforeStore runs after every metadata root has been captured and
+	// before the store-locked repos/tags tree is captured.
+	beforeStore func()
+}
+
+var backupCaptureHookRegistry sync.Map // *daemon -> backupCaptureHooks
+
+func (d *daemon) setBackupCaptureHooks(h backupCaptureHooks) {
+	backupCaptureHookRegistry.Store(d, h)
+}
+
+func (d *daemon) backupCaptureHooks() backupCaptureHooks {
+	if h, ok := backupCaptureHookRegistry.Load(d); ok {
+		return h.(backupCaptureHooks)
+	}
+	return backupCaptureHooks{}
 }
 
 // skipJobSecretMounts reports whether a path under the jobs tree is a

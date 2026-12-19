@@ -36,7 +36,7 @@ func newPromoteCmd() *cobra.Command {
 }
 
 func newPromotePlanCmd() *cobra.Command {
-	var to, policy string
+	var to, policy, overrideActor, overrideReason string
 	var allowEmpty, asJSON bool
 	var maxDiffFiles int
 	cmd := &cobra.Command{
@@ -76,6 +76,10 @@ unavailable validation evidence.`,
 					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0,
 						fmt.Errorf("promote plan: --max-diff-files must be between 1 and %d", promotion.MaxDiffFiles), false)
 				}
+				override, oerr := promotionOverrideFlag(overrideActor, overrideReason)
+				if oerr != nil {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote plan: %w", oerr), false)
+				}
 				res, err := cliClient().PromotePlan(client.PromotionPlanRequest{
 					Action:           promotion.ActionPromote,
 					Source:           args[0],
@@ -83,6 +87,7 @@ unavailable validation evidence.`,
 					ValidationPolicy: normalizedPolicy,
 					AllowEmpty:       allowEmpty,
 					MaxDiffFiles:     maxDiffFiles,
+					Override:         override,
 				})
 				if err != nil {
 					return failPromotionRequest(cmd, asJSON, "promote plan", err)
@@ -117,6 +122,8 @@ unavailable validation evidence.`,
 	cmd.Flags().StringVar(&policy, "validation-policy", promotion.PolicyRequire, "validation policy: require or advisory")
 	cmd.Flags().BoolVar(&allowEmpty, "allow-empty", false, "explicitly allow an empty source revision")
 	cmd.Flags().IntVar(&maxDiffFiles, "max-diff-files", cliPromoteMaxDiffFiles, "maximum changed files listed (counts and totals stay exact)")
+	cmd.Flags().StringVar(&overrideActor, "override-actor", "", "explicit audited actor for exceptional promotion override")
+	cmd.Flags().StringVar(&overrideReason, "override-reason", "", "explicit audited reason for exceptional promotion override")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable promotion plan JSON document")
 	productFlagErrors(cmd, &asJSON)
 	return cmd
@@ -371,7 +378,7 @@ func printPromotionPlan(w io.Writer, p client.PromotionPlan) {
 // same --idempotency-key (or the generated key reported in results/failures)
 // reconciles a lost response without a second branch move or delivery.
 func newPromoteApplyCmd() *cobra.Command {
-	var to, expectHead, expectSource, expectPlan, policy, idemKey string
+	var to, expectHead, expectSource, expectPlan, policy, idemKey, overrideActor, overrideReason string
 	var allowEmpty, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "apply <source> --to <destination> --expect-head <commit>",
@@ -418,6 +425,10 @@ required and must match the reviewed plan's expectedDestinationHead.`,
 				if err != nil {
 					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: %w", err), false)
 				}
+				override, oerr := promotionOverrideFlag(overrideActor, overrideReason)
+				if oerr != nil {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: %w", oerr), false)
+				}
 				key := idemKey
 				if key == "" {
 					key, err = generatePromotionIdempotencyKey()
@@ -437,6 +448,7 @@ required and must match the reviewed plan's expectedDestinationHead.`,
 					ValidationPolicy:        normalizedPolicy,
 					AllowEmpty:              allowEmpty,
 					IdempotencyKey:          key,
+					Override:                override,
 				})
 				if err != nil {
 					return failPromotionRequestWithKey(cmd, asJSON, "promote apply", err, key)
@@ -459,6 +471,8 @@ required and must match the reviewed plan's expectedDestinationHead.`,
 	cmd.Flags().StringVar(&policy, "validation-policy", promotion.PolicyRequire, "validation policy: require or advisory")
 	cmd.Flags().BoolVar(&allowEmpty, "allow-empty", false, "explicitly allow an empty source revision")
 	cmd.Flags().StringVar(&idemKey, "idempotency-key", "", "persistent apply key; generated 32-hex when omitted")
+	cmd.Flags().StringVar(&overrideActor, "override-actor", "", "explicit audited actor for exceptional promotion override")
+	cmd.Flags().StringVar(&overrideReason, "override-reason", "", "explicit audited reason for exceptional promotion override")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable promotion audit record JSON document")
 	productFlagErrors(cmd, &asJSON)
 	return cmd
@@ -593,6 +607,20 @@ and failure envelopes.`,
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable promotion audit/plan JSON document")
 	productFlagErrors(cmd, &asJSON)
 	return cmd
+}
+
+// promotionOverrideFlag parses the explicit audited exceptional override
+// flags. Both actor and reason are required when either is supplied.
+func promotionOverrideFlag(actor, reason string) (*client.PromotionOverrideRequest, error) {
+	actor = strings.TrimSpace(actor)
+	reason = strings.TrimSpace(reason)
+	if actor == "" && reason == "" {
+		return nil, nil
+	}
+	if actor == "" || reason == "" {
+		return nil, fmt.Errorf("both --override-actor and --override-reason are required")
+	}
+	return &client.PromotionOverrideRequest{Actor: actor, Reason: reason}, nil
 }
 
 func validPromotionRecordID(id string) bool {

@@ -214,3 +214,181 @@ func TestStageExistingFileAndConcurrentCommits(t *testing.T) {
 		t.Fatalf("staged files left after concurrency = %d", n)
 	}
 }
+
+func TestCommitStagedPathOperationIDIdempotencyAndRecovery(t *testing.T) {
+	s := New(t.TempDir())
+	cm, err := s.StartCommit("r", "master", "")
+	if err != nil {
+		t.Fatalf("start commit: %v", err)
+	}
+	stage := func(content string) *StagedBlob {
+		t.Helper()
+		b, err := s.StageBlob(strings.NewReader(content), 1<<20)
+		if err != nil {
+			t.Fatalf("stage: %v", err)
+		}
+		return b
+	}
+	opCount := func() int {
+		t.Helper()
+		rec, err := s.LoadCommitByID(cm.ID)
+		if err != nil {
+			t.Fatalf("load commit: %v", err)
+		}
+		return len(rec.Ops)
+	}
+
+	b1 := stage("operation-backed")
+	if err := s.CommitStagedPathWithOperation(cm.ID, "op.txt", b1, true, "upl-op-1"); err != nil {
+		t.Fatalf("commit with operation: %v", err)
+	}
+	if opCount() != 1 {
+		t.Fatalf("ops after first commit = %d, want 1", opCount())
+	}
+	op, found, err := s.CommitOperationByID(cm.ID, "upl-op-1")
+	if err != nil || !found {
+		t.Fatalf("lookup operation = %+v found=%t err=%v", op, found, err)
+	}
+	if op.Path != "op.txt" || op.SHA != b1.SHA256() || op.Size != b1.Size() || !op.Overwrite || op.OperationID != "upl-op-1" {
+		t.Fatalf("operation = %+v", op)
+	}
+	raw, err := os.ReadFile(s.CommitPath(cm.Repo, cm.ID))
+	if err != nil {
+		t.Fatalf("read raw commit: %v", err)
+	}
+	if !strings.Contains(string(raw), `"operationId":"upl-op-1"`) {
+		t.Fatalf("raw commit record did not persist operationId: %s", raw)
+	}
+
+	// Same operation id and identity retries idempotently with no duplicate op
+	// and consumes the retried staged copy.
+	b2 := stage("operation-backed")
+	if err := s.CommitStagedPathWithOperation(cm.ID, "op.txt", b2, true, "upl-op-1"); err != nil {
+		t.Fatalf("idempotent retry: %v", err)
+	}
+	if opCount() != 1 {
+		t.Fatalf("ops after idempotent retry = %d, want 1", opCount())
+	}
+	if _, err := os.Stat(b2.Path()); !os.IsNotExist(err) {
+		t.Fatalf("idempotent retry left staged file: %v", err)
+	}
+	got, err := s.GetFile(cm.ID, "op.txt")
+	if err != nil || string(got) != "operation-backed" {
+		t.Fatalf("content after retry = %q (%v)", got, err)
+	}
+
+	// Conflicting reuse of the same operation id is rejected without mutation.
+	b3 := stage("different-content")
+	if err := s.CommitStagedPathWithOperation(cm.ID, "op.txt", b3, true, "upl-op-1"); err == nil ||
+		!strings.Contains(err.Error(), "already applied") {
+		t.Fatalf("conflicting retry error = %v", err)
+	}
+	s.Discard(b3)
+	b4 := stage("operation-backed")
+	if err := s.CommitStagedPathWithOperation(cm.ID, "other.txt", b4, true, "upl-op-1"); err == nil {
+		t.Fatal("operation id reused for another path succeeded")
+	}
+	s.Discard(b4)
+	if opCount() != 1 {
+		t.Fatalf("ops after conflicting retries = %d, want 1", opCount())
+	}
+
+	// A legacy/ordinary write has no operationId and remains readable.
+	b5 := stage("legacy")
+	if err := s.CommitStagedPath(cm.ID, "legacy.txt", b5, true); err != nil {
+		t.Fatalf("legacy commit: %v", err)
+	}
+	if _, found, err := s.CommitOperationByID(cm.ID, "not-present"); err != nil || found {
+		t.Fatalf("unexpected legacy operation lookup found=%t err=%v", found, err)
+	}
+	rec, err := s.LoadCommitByID(cm.ID)
+	if err != nil || len(rec.Ops) != 2 || rec.Ops[1].OperationID != "" {
+		t.Fatalf("legacy op = %+v (%v)", rec, err)
+	}
+
+	// Crash after CAS object move but before the commit operation save:
+	// CommitPreparedObject rolls the prepared operation forward exactly once.
+	prepared := stage("prepared-object")
+	sha := prepared.SHA256()
+	size := prepared.Size()
+	if _, err := s.WriteBlob([]byte("prepared-object")); err != nil {
+		t.Fatalf("write CAS object: %v", err)
+	}
+	preparedPath := prepared.Path()
+	s.Discard(prepared)
+	if _, err := os.Stat(preparedPath); !os.IsNotExist(err) {
+		t.Fatalf("staged prepared copy remained: %v", err)
+	}
+	if err := s.CommitPreparedObject(cm.ID, "prep.txt", sha, size, true, "upl-prep-1"); err != nil {
+		t.Fatalf("CommitPreparedObject: %v", err)
+	}
+	if err := s.CommitPreparedObject(cm.ID, "prep.txt", sha, size, true, "upl-prep-1"); err != nil {
+		t.Fatalf("idempotent CommitPreparedObject: %v", err)
+	}
+	if opCount() != 3 {
+		t.Fatalf("ops after prepared object recovery = %d, want 3", opCount())
+	}
+	if got, err := s.GetFile(cm.ID, "prep.txt"); err != nil || string(got) != "prepared-object" {
+		t.Fatalf("prepared content = %q (%v)", got, err)
+	}
+	if err := s.CommitPreparedObject(cm.ID, "prep.txt", sha, size, false, "upl-prep-1"); err == nil {
+		t.Fatal("conflicting prepared object reuse succeeded")
+	}
+
+	// Before-save fault: object moved, commit op not applied.
+	s.SetStagedCommitFault(func(step string) error {
+		if step == StagedCommitFaultBeforeSave {
+			return errors.New("injected stop after move")
+		}
+		return nil
+	})
+	b6 := stage("after-move")
+	if err := s.CommitStagedPathWithOperation(cm.ID, "moved.txt", b6, true, "upl-move-1"); err == nil ||
+		!strings.Contains(err.Error(), "injected stop after move") {
+		t.Fatalf("before-save fault error = %v", err)
+	}
+	if _, found, err := s.CommitOperationByID(cm.ID, "upl-move-1"); err != nil || found {
+		t.Fatalf("operation applied despite before-save fault found=%t err=%v", found, err)
+	}
+	if _, err := os.Stat(s.ObjectPath(b6.SHA256())); err != nil {
+		t.Fatalf("CAS object missing after move fault: %v", err)
+	}
+	if opCount() != 3 {
+		t.Fatalf("ops after move fault = %d, want 3", opCount())
+	}
+	s.SetStagedCommitFault(nil)
+	if err := s.CommitPreparedObject(cm.ID, "moved.txt", b6.SHA256(), b6.Size(), true, "upl-move-1"); err != nil {
+		t.Fatalf("recover move fault: %v", err)
+	}
+	if opCount() != 4 {
+		t.Fatalf("ops after move recovery = %d, want 4", opCount())
+	}
+
+	// After-save fault: commit op durable, caller sees error; retry is
+	// idempotent and does not append again.
+	s.SetStagedCommitFault(func(step string) error {
+		if step == StagedCommitFaultAfterSave {
+			return errors.New("injected stop after commit save")
+		}
+		return nil
+	})
+	b7 := stage("after-save")
+	if err := s.CommitStagedPathWithOperation(cm.ID, "saved.txt", b7, true, "upl-save-1"); err == nil ||
+		!strings.Contains(err.Error(), "injected stop after commit save") {
+		t.Fatalf("after-save fault error = %v", err)
+	}
+	s.SetStagedCommitFault(nil)
+	if _, found, err := s.CommitOperationByID(cm.ID, "upl-save-1"); err != nil || !found {
+		t.Fatalf("operation missing after after-save fault found=%t err=%v", found, err)
+	}
+	if opCount() != 5 {
+		t.Fatalf("ops after after-save fault = %d, want 5", opCount())
+	}
+	b8 := stage("after-save")
+	if err := s.CommitStagedPathWithOperation(cm.ID, "saved.txt", b8, true, "upl-save-1"); err != nil {
+		t.Fatalf("retry after applied operation: %v", err)
+	}
+	if opCount() != 5 {
+		t.Fatalf("ops after applied retry = %d, want 5", opCount())
+	}
+}

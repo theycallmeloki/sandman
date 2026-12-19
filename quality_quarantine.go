@@ -309,14 +309,15 @@ func qualityQuarantineEvidence(ev *quality.QuarantineEvidence) *client.QualityQu
 // wire report exposed by job inspection and the quality endpoint.
 func qualityClientReport(rep quality.Report) client.QualityReport {
 	out := client.QualityReport{
-		SchemaVersion: rep.SchemaVersion,
-		JobID:         rep.JobID,
-		Pipeline:      rep.Pipeline,
-		OutputCommit:  rep.OutputCommit,
-		Passed:        rep.Passed,
-		Quarantined:   rep.Quarantined,
-		Checks:        make([]client.QualityCheckResult, 0, len(rep.Checks)),
-		Quarantine:    qualityQuarantineEvidence(rep.Quarantine),
+		SchemaVersion:   rep.SchemaVersion,
+		JobID:           rep.JobID,
+		Pipeline:        rep.Pipeline,
+		OutputCommit:    rep.OutputCommit,
+		Passed:          rep.Passed,
+		Quarantined:     rep.Quarantined,
+		Checks:          make([]client.QualityCheckResult, 0, len(rep.Checks)),
+		Quarantine:      qualityQuarantineEvidence(rep.Quarantine),
+		QualityContract: promotionQualityContract(rep.Contract),
 	}
 	for _, c := range rep.Checks {
 		cc := client.QualityCheckResult{

@@ -13,16 +13,17 @@ import (
 
 // PromotionApplyRequest is the POST /api/v1/promotions request body.
 type PromotionApplyRequest struct {
-	Action                  string `json:"action,omitempty"`
-	Source                  string `json:"source,omitempty"`
-	Destination             string `json:"destination"`
-	PromotionID             string `json:"promotionId,omitempty"`
-	ExpectedDestinationHead string `json:"expectedDestinationHead"`
-	ExpectedSourceCommit    string `json:"expectedSourceCommit,omitempty"`
-	ExpectedPlanHash        string `json:"expectedPlanHash,omitempty"`
-	ValidationPolicy        string `json:"validationPolicy,omitempty"`
-	AllowEmpty              bool   `json:"allowEmpty,omitempty"`
-	IdempotencyKey          string `json:"idempotencyKey"`
+	Action                  string                    `json:"action,omitempty"`
+	Source                  string                    `json:"source,omitempty"`
+	Destination             string                    `json:"destination"`
+	PromotionID             string                    `json:"promotionId,omitempty"`
+	ExpectedDestinationHead string                    `json:"expectedDestinationHead"`
+	ExpectedSourceCommit    string                    `json:"expectedSourceCommit,omitempty"`
+	ExpectedPlanHash        string                    `json:"expectedPlanHash,omitempty"`
+	ValidationPolicy        string                    `json:"validationPolicy,omitempty"`
+	AllowEmpty              bool                      `json:"allowEmpty,omitempty"`
+	IdempotencyKey          string                    `json:"idempotencyKey"`
+	Override                *PromotionOverrideRequest `json:"override,omitempty"`
 }
 
 // PromotionRecordDestination is the audit record's destination snapshot:

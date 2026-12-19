@@ -30,13 +30,22 @@ const (
 
 // PromotionPlanRequest selects a promotion (or rollback) preview.
 type PromotionPlanRequest struct {
-	Action           string `json:"action,omitempty"`
-	Source           string `json:"source,omitempty"`
-	Destination      string `json:"destination"`
-	PromotionID      string `json:"promotionId,omitempty"`
-	ValidationPolicy string `json:"validationPolicy,omitempty"`
-	AllowEmpty       bool   `json:"allowEmpty,omitempty"`
-	MaxDiffFiles     int    `json:"maxDiffFiles,omitempty"`
+	Action           string                    `json:"action,omitempty"`
+	Source           string                    `json:"source,omitempty"`
+	Destination      string                    `json:"destination"`
+	PromotionID      string                    `json:"promotionId,omitempty"`
+	ValidationPolicy string                    `json:"validationPolicy,omitempty"`
+	AllowEmpty       bool                      `json:"allowEmpty,omitempty"`
+	MaxDiffFiles     int                       `json:"maxDiffFiles,omitempty"`
+	Override         *PromotionOverrideRequest `json:"override,omitempty"`
+}
+
+// PromotionOverrideRequest is the explicit, audited exceptional promotion
+// override for recovery. Presence opts in; both actor and reason are required
+// and recorded in the promotion plan/audit manifest. Default is off (nil).
+type PromotionOverrideRequest struct {
+	Actor  string `json:"actor"`
+	Reason string `json:"reason"`
 }
 
 // PromotionRevision is the resolved source revision snapshot.
@@ -63,9 +72,11 @@ type PromotionDestination struct {
 
 // PromotionBlocking explains why apply would refuse the reviewed plan.
 type PromotionBlocking struct {
-	Code     string   `json:"code"`
-	Message  string   `json:"message"`
-	CheckIDs []string `json:"checkIds,omitempty"`
+	Code          string   `json:"code"`
+	Message       string   `json:"message"`
+	CheckIDs      []string `json:"checkIds,omitempty"`
+	Reasons       []string `json:"reasons,omitempty"`
+	ProducerJobID string   `json:"producerJobId,omitempty"`
 }
 
 // PromotionDiffCounts counts changed paths by kind across the full diff.
@@ -119,23 +130,59 @@ type PromotionInputBinding struct {
 	Commit string `json:"commit,omitempty"`
 }
 
+// PromotionDatumCounts summarizes a producer job's datum outcomes.
+type PromotionDatumCounts struct {
+	Total     int `json:"total"`
+	Processed int `json:"processed"`
+	Recovered int `json:"recovered"`
+	Failed    int `json:"failed"`
+	Skipped   int `json:"skipped"`
+}
+
+// PromotionQualityContract is the expected quality contract bound to a
+// producer execution/revision identity as projected into promotion plans.
+type PromotionQualityContract struct {
+	SchemaVersion        int    `json:"schemaVersion,omitempty"`
+	Required             bool   `json:"required"`
+	PolicyHash           string `json:"policyHash,omitempty"`
+	ReportHash           string `json:"reportHash,omitempty"`
+	Outcome              string `json:"outcome"`
+	JobID                string `json:"jobId,omitempty"`
+	Pipeline             string `json:"pipeline,omitempty"`
+	PipelineVersion      int    `json:"pipelineVersion,omitempty"`
+	SpecCommit           string `json:"specCommit,omitempty"`
+	OutputCommit         string `json:"outputCommit,omitempty"`
+	ExecutionPlanHash    string `json:"executionPlanHash,omitempty"`
+	ExecutionIdentityKey string `json:"executionIdentityKey,omitempty"`
+}
+
+// QualityContract is the shared wire name for the persisted quality contract.
+type QualityContract = PromotionQualityContract
+
 // PromotionProducerJob is the durable evidence for one job that produced the
 // source revision. imageDigest is explicit null when unknown.
 type PromotionProducerJob struct {
-	JobID             string                  `json:"jobId"`
-	Pipeline          string                  `json:"pipeline"`
-	PipelineVersion   int                     `json:"pipelineVersion"`
-	SpecCommit        string                  `json:"specCommit,omitempty"`
-	ExecutionPlanHash string                  `json:"executionPlanHash"`
-	ManifestID        string                  `json:"manifestId"`
-	ManifestAvailable bool                    `json:"manifestAvailable"`
-	State             string                  `json:"state"`
-	OutputCommit      string                  `json:"outputCommit"`
-	Image             string                  `json:"image,omitempty"`
-	ImageDigest       *string                 `json:"imageDigest"`
-	InputBindings     []PromotionInputBinding `json:"inputBindings"`
-	InputCommits      []string                `json:"inputCommits"`
-	Finished          string                  `json:"finished,omitempty"`
+	JobID                string                    `json:"jobId"`
+	Pipeline             string                    `json:"pipeline"`
+	PipelineVersion      int                       `json:"pipelineVersion"`
+	SpecCommit           string                    `json:"specCommit,omitempty"`
+	ExecutionPlanHash    string                    `json:"executionPlanHash"`
+	ExecutionIdentityKey string                    `json:"executionIdentityKey,omitempty"`
+	ManifestID           string                    `json:"manifestId"`
+	ManifestAvailable    bool                      `json:"manifestAvailable"`
+	State                string                    `json:"state"`
+	OutputCommit         string                    `json:"outputCommit"`
+	Image                string                    `json:"image,omitempty"`
+	ImageDigest          *string                   `json:"imageDigest"`
+	InputBindings        []PromotionInputBinding   `json:"inputBindings"`
+	InputCommits         []string                  `json:"inputCommits"`
+	Finished             string                    `json:"finished,omitempty"`
+	Datums               PromotionDatumCounts      `json:"datums"`
+	PartialOutput        bool                      `json:"partialOutput"`
+	Eligible             bool                      `json:"eligible"`
+	BlockingReasons      []string                  `json:"blockingReasons"`
+	QualityState         string                    `json:"qualityState,omitempty"`
+	QualityContract      *PromotionQualityContract `json:"qualityContract,omitempty"`
 }
 
 // PromotionProvenance describes how the source revision was produced.
@@ -149,13 +196,17 @@ type PromotionProvenance struct {
 
 // PromotionEvidence carries safe evidence references for one validation check.
 type PromotionEvidence struct {
-	JobID          string `json:"jobId,omitempty"`
-	OutputCommit   string `json:"outputCommit,omitempty"`
-	ManifestID     string `json:"manifestId,omitempty"`
-	CheckID        string `json:"checkId,omitempty"`
-	DefinitionHash string `json:"definitionHash,omitempty"`
-	ExitCode       *int   `json:"exitCode,omitempty"`
-	State          string `json:"state,omitempty"`
+	JobID              string `json:"jobId,omitempty"`
+	OutputCommit       string `json:"outputCommit,omitempty"`
+	ManifestID         string `json:"manifestId,omitempty"`
+	CheckID            string `json:"checkId,omitempty"`
+	DefinitionHash     string `json:"definitionHash,omitempty"`
+	ExitCode           *int   `json:"exitCode,omitempty"`
+	State              string `json:"state,omitempty"`
+	QualityState       string `json:"qualityState,omitempty"`
+	PolicyHash         string `json:"policyHash,omitempty"`
+	ReportHash         string `json:"reportHash,omitempty"`
+	ExpectedReportHash string `json:"expectedReportHash,omitempty"`
 }
 
 // PromotionCheck is one quality, provenance, or policy validation outcome.
@@ -171,11 +222,22 @@ type PromotionCheck struct {
 
 // PromotionValidation aggregates the recorded validation outcomes.
 type PromotionValidation struct {
-	Policy     string           `json:"policy"`
-	Outcome    string           `json:"outcome"`
-	Revision   string           `json:"revision"`
-	Checks     []PromotionCheck `json:"checks"`
-	Overridden bool             `json:"overridden"`
+	Policy     string                     `json:"policy"`
+	Outcome    string                     `json:"outcome"`
+	Revision   string                     `json:"revision"`
+	Checks     []PromotionCheck           `json:"checks"`
+	Overridden bool                       `json:"overridden"`
+	Override   *PromotionOverrideEvidence `json:"override,omitempty"`
+}
+
+// PromotionOverrideEvidence is the audited record of an explicit exceptional
+// promotion override request. Applied is true only when it permitted a
+// blocked validation/eligibility outcome; actor/reason are always recorded.
+type PromotionOverrideEvidence struct {
+	Actor            string   `json:"actor"`
+	Reason           string   `json:"reason"`
+	Applied          bool     `json:"applied"`
+	OverriddenChecks []string `json:"overriddenChecks,omitempty"`
 }
 
 // PromotionDownstreamEntry is one directly or transitively affected pipeline.
@@ -381,5 +443,17 @@ func (c *Client) promotionDo(method, p string, in, out any) error {
 func (c *Client) PromotePlan(req PromotionPlanRequest) (PromotionPlan, error) {
 	var out PromotionPlan
 	err := c.promotionDo("POST", "/api/v1/promotions/plan", req, &out)
+	return out, err
+}
+
+// ApplyPromotionWithOverride calls POST /api/v1/promotions with an explicit
+// audited exceptional override request alongside the standard apply request.
+// It exists so callers can opt in without mutating the base apply contract.
+func (c *Client) ApplyPromotionWithOverride(req PromotionApplyRequest, override *PromotionOverrideRequest) (PromotionRecord, error) {
+	var out PromotionRecord
+	if override != nil {
+		req.Override = override
+	}
+	err := c.promotionDo("POST", "/api/v1/promotions", req, &out)
 	return out, err
 }

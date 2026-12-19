@@ -5,6 +5,7 @@ package backup
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 
 	"sandman/internal/stateinventory"
 )
@@ -37,12 +39,13 @@ type Entry struct {
 // archive path, byte size and SHA-256. It is written as the final tar entry
 // so it describes the exact bytes captured by this backup.
 type Manifest struct {
-	Format    string   `json:"format"`
-	Version   int      `json:"version"`
-	CreatedAt string   `json:"created_at"`
-	State     []string `json:"state"`
-	Excluded  []string `json:"excluded"`
-	Entries   []Entry  `json:"entries"`
+	Format    string        `json:"format"`
+	Version   int           `json:"version"`
+	CreatedAt string        `json:"created_at"`
+	State     []string      `json:"state"`
+	Excluded  []string      `json:"excluded"`
+	Entries   []Entry       `json:"entries"`
+	Snapshot  *SnapshotInfo `json:"snapshot,omitempty"`
 }
 
 // Result is the verified archive summary.
@@ -50,6 +53,7 @@ type Result struct {
 	Manifest   *Manifest
 	FileCount  int
 	TotalBytes int64
+	Semantic   *SemanticResult
 }
 
 // StateRoots returns the control-plane state inventory a v1 backup must
@@ -87,6 +91,7 @@ func Verify(r io.Reader) (*Result, error) {
 	defer func() { _ = gz.Close() }()
 	tr := tar.NewReader(gz)
 	actual := map[string]Entry{}
+	meta := map[string][]byte{}
 	var manifest *Manifest
 	for {
 		hdr, err := tr.Next()
@@ -118,12 +123,21 @@ func Verify(r io.Reader) (*Result, error) {
 			continue
 		}
 		h := sha256.New()
-		n, err := io.Copy(h, tr)
+		var buf *bytes.Buffer
+		w := io.Writer(h)
+		if isSemanticMetaPath(hdr.Name) {
+			buf = &bytes.Buffer{}
+			w = io.MultiWriter(h, buf)
+		}
+		n, err := io.Copy(w, tr)
 		if err != nil {
 			if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
 				return nil, fmt.Errorf("backup verify: truncated archive: read %s: %w", hdr.Name, err)
 			}
 			return nil, fmt.Errorf("backup verify: read %s: %w", hdr.Name, err)
+		}
+		if buf != nil {
+			meta[hdr.Name] = buf.Bytes()
 		}
 		actual[hdr.Name] = Entry{
 			Path:   hdr.Name,
@@ -192,5 +206,42 @@ func Verify(r io.Reader) (*Result, error) {
 			return nil, fmt.Errorf("backup verify: state root %q is not declared as backup-included", root)
 		}
 	}
-	return &Result{Manifest: manifest, FileCount: len(actual), TotalBytes: total}, nil
+	sem, err := verifySemanticsWithMode(actual, meta, manifest.Snapshot != nil)
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Manifest: manifest, FileCount: len(actual), TotalBytes: total, Semantic: sem}, nil
+}
+
+// isSemanticMetaPath reports whether an archive entry is a metadata record
+// whose references the semantic verifier checks. Content-addressed blobs,
+// logs and scratch trees are deliberately not buffered.
+func isSemanticMetaPath(p string) bool {
+	switch {
+	case strings.HasPrefix(p, "jobs/"):
+		parts := strings.Split(p, "/")
+		return len(parts) == 3 && (parts[2] == "job.json" || parts[2] == "quality.json")
+	case strings.HasPrefix(p, "repos/"):
+		parts := strings.Split(p, "/")
+		if len(parts) == 4 {
+			if parts[1] == "" || parts[1] == ".objects" {
+				return false
+			}
+			if parts[2] == "commits" && strings.HasSuffix(parts[3], ".json") {
+				return true
+			}
+			if parts[2] == "refs" && !strings.HasPrefix(parts[3], ".ref-tmp-") && !strings.HasSuffix(parts[3], ".tmp") {
+				return true
+			}
+		}
+		return len(parts) == 3 && parts[2] == "default"
+	case strings.HasPrefix(p, "pipelines/"),
+		strings.HasPrefix(p, "deliveries/"),
+		strings.HasPrefix(p, "transactions/"),
+		strings.HasPrefix(p, "journal/"),
+		strings.HasPrefix(p, "backfills/"),
+		strings.HasPrefix(p, "promotions/"):
+		return strings.HasSuffix(p, ".json")
+	}
+	return false
 }

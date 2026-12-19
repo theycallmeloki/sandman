@@ -38,24 +38,27 @@ type DrillOptions struct {
 
 // DrillResult is the structured restore-drill outcome.
 type DrillResult struct {
-	SchemaVersion      int      `json:"schemaVersion"`
-	Status             string   `json:"status"`
-	Archive            string   `json:"archive"`
-	Target             string   `json:"target,omitempty"`
-	Kept               bool     `json:"kept"`
-	ManifestFormat     string   `json:"manifestFormat"`
-	ManifestVersion    int      `json:"manifestVersion"`
-	CreatedAt          string   `json:"createdAt,omitempty"`
-	FileCount          int      `json:"fileCount"`
-	TotalBytes         int64    `json:"totalBytes"`
-	RestoredFiles      int      `json:"restoredFiles"`
-	RecordsChecked     int      `json:"recordsChecked"`
-	InvalidRecords     []string `json:"invalidRecords,omitempty"`
-	StateInventoryOK   bool     `json:"stateInventoryOk"`
-	RecordCheckSkipped bool     `json:"recordCheckSkipped,omitempty"`
-	DurationMs         int64    `json:"durationMs"`
-	ErrorCode          string   `json:"errorCode,omitempty"`
-	Error              string   `json:"error,omitempty"`
+	SchemaVersion      int             `json:"schemaVersion"`
+	Status             string          `json:"status"`
+	Archive            string          `json:"archive"`
+	Target             string          `json:"target,omitempty"`
+	Kept               bool            `json:"kept"`
+	ManifestFormat     string          `json:"manifestFormat"`
+	ManifestVersion    int             `json:"manifestVersion"`
+	CreatedAt          string          `json:"createdAt,omitempty"`
+	FileCount          int             `json:"fileCount"`
+	TotalBytes         int64           `json:"totalBytes"`
+	RestoredFiles      int             `json:"restoredFiles"`
+	RecordsChecked     int             `json:"recordsChecked"`
+	InvalidRecords     []string        `json:"invalidRecords,omitempty"`
+	StateInventoryOK   bool            `json:"stateInventoryOk"`
+	SemanticChecked    bool            `json:"semanticChecked"`
+	SemanticAllowances int             `json:"semanticAllowances,omitempty"`
+	SemanticIssues     []SemanticIssue `json:"semanticIssues,omitempty"`
+	RecordCheckSkipped bool            `json:"recordCheckSkipped,omitempty"`
+	DurationMs         int64           `json:"durationMs"`
+	ErrorCode          string          `json:"errorCode,omitempty"`
+	Error              string          `json:"error,omitempty"`
 }
 
 // RunDrill verifies an archive, extracts it into an isolated directory, and
@@ -89,6 +92,10 @@ func RunDrill(opts DrillOptions) (*DrillResult, error) {
 	verified, verifyErr := Verify(f)
 	_ = f.Close()
 	if verifyErr != nil {
+		var semErr *SemanticError
+		if errors.As(verifyErr, &semErr) {
+			res.SemanticIssues = append([]SemanticIssue(nil), semErr.Issues...)
+		}
 		return fail("verification_failed", verifyErr)
 	}
 	res.ManifestFormat = verified.Manifest.Format
@@ -97,6 +104,10 @@ func RunDrill(opts DrillOptions) (*DrillResult, error) {
 	res.FileCount = verified.FileCount
 	res.TotalBytes = verified.TotalBytes
 	res.StateInventoryOK = true
+	if verified.Semantic != nil {
+		res.SemanticChecked = verified.Semantic.Checked
+		res.SemanticAllowances = len(verified.Semantic.Allowances)
+	}
 	targetExisted := false
 	if opts.TargetDir != "" {
 		info, err := os.Stat(opts.TargetDir)

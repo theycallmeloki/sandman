@@ -18,7 +18,7 @@ sandman promote plan <source> --to <destination> \
 The API exposes the same preview as
 `POST /api/v1/promotions/plan` with a JSON body matching
 `PromotionPlanRequest` (`source`, `destination`, optional `validationPolicy`,
-`allowEmpty`, `maxDiffFiles`).
+`allowEmpty`, `maxDiffFiles`, and an optional audited `override` request).
 
 References use the `repo@ref` convention:
 
@@ -52,7 +52,7 @@ The API exposes the same mutation as `POST /api/v1/promotions` with a strict
 JSON body matching `PromotionApplyRequest` (`action` defaults to `promote`,
 `source`, `destination`, required `expectedDestinationHead`, optional
 `expectedSourceCommit`, `expectedPlanHash`, `validationPolicy`, `allowEmpty`,
-and required `idempotencyKey`). The CLI generates a random 32-hex key when
+optional `override` (`{actor, reason}`), and required `idempotencyKey`). The CLI generates a random 32-hex key when
 `--idempotency-key` is omitted and reports it in results and failure
 envelopes. `--expect-head` is required and must equal the reviewed plan's
 `expectedDestinationHead`.
@@ -69,10 +69,14 @@ Before any branch mutation it enforces:
 - non-empty source unless `allowEmpty` is explicit;
 - `expectedDestinationHead == live destination head` and optional
   `expectedSourceCommit == resolved source commit` pins;
-- validation outcomes under the selected policy: `require` refuses
-  `failed`/`unavailable` (`validation_failed`/`validation_unavailable`,
-  HTTP 422); explicit `advisory` applies and records `validation.overridden:
-  true` plus the failed/unavailable evidence in the audit manifest;
+- execution eligibility and validation outcomes under the selected policy:
+  `require` refuses ineligible producers and `failed`/`unavailable`
+  validation (`validation_failed`/`validation_unavailable`, HTTP 422);
+  explicit `advisory` applies and records `validation.overridden: true` plus
+  the failed/unavailable evidence in the audit manifest; an explicit
+  `override` (`{actor, reason}`) permits recovery from validation/eligibility
+  blocking and records the override in the audit manifest (§ Producer
+  execution eligibility);
 - a no-op (`source commit == destination head`) returns terminal `noop`
   without writing the ref, creating a delivery, or spawning jobs.
 
@@ -192,10 +196,10 @@ The response is a `PromotionPlan`:
 | --- | --- |
 | Header | `schemaVersion`, `dryRun` (`true`), `action` (`promote`), `planHash`, `validationPolicy`, `allowEmpty` |
 | Revisions | `source` (`ref`, `repo`, `branch`, `commit`, `originBranch`, optional `parent`/`description`/`createdAt`, `finished`, `empty`), `destination` (`ref`, `repo`, `branch`, `openCommits`), `expectedDestinationHead`, `resultRevision`, `rollbackRevision` (`null` for a no-op), `noChanges` |
-| Outcome | `applyable`, `blocking[]` (`code`, `message`, optional `checkIds`), `warnings[]` |
+| Outcome | `applyable`, `blocking[]` (`code`, `message`, optional `checkIds`, optional `reasons[]`/`producerJobId`), `warnings[]` |
 | Diff | `diff.baseRevision`, `headRevision`, `baseBytes`, `headBytes`, `deltaBytes`, `counts.{added,modified,deleted}`, `totalChanges`, `truncated`, `files[]` (`path`, `change`, optional `baseHash`/`newHash`, `baseSize`, `newSize`, `deltaBytes`) |
-| Provenance | `provenance.sourceCommit`, `recordedProvenance[]`, `producerJobs[]` (`jobId`, `pipeline`, `pipelineVersion`, optional `specCommit`, `executionPlanHash`, `manifestId`, `manifestAvailable`, `state`, `outputCommit`, optional `image`, `imageDigest`, `inputBindings[]`, `inputCommits[]`, optional `finished`), `complete`, `unavailable[]` (`item`, `id`, `pipeline`, `reason`) |
-| Validation | `validation.policy`, `outcome`, `revision`, `checks[]` (`id`, `kind`, `pipeline`, `required`, `status`, `reason`, `evidence`), `overridden` |
+| Provenance | `provenance.sourceCommit`, `recordedProvenance[]`, `producerJobs[]` (`jobId`, `pipeline`, `pipelineVersion`, optional `specCommit`, `executionPlanHash`, `executionIdentityKey`, `manifestId`, `manifestAvailable`, `state`, `outputCommit`, optional `image`, `imageDigest`, `inputBindings[]`, `inputCommits[]`, optional `finished`, `datums.{total,processed,recovered,failed,skipped}`, `partialOutput`, `eligible`, `blockingReasons[]`, `qualityState`, optional `qualityContract`), `complete`, `unavailable[]` (`item`, `id`, `pipeline`, `reason`) |
+| Validation | `validation.policy`, `outcome`, `revision`, `checks[]` (`id`, `kind`, `pipeline`, `required`, `status`, `reason`, `evidence`), `overridden`, optional `override.{actor,reason,applied,overriddenChecks}` |
 | Impact | `downstream[]` (`pipeline`, `role`, `hop`, `repo`, `branch`, `state`, `stopped`, `willTrigger`, optional `reason`, `inputKeys[]`, `estimatedJobs`), `downstreamSummary.{direct,downstream,willTrigger,estimatedJobs}` |
 | Delivery preview | `delivery.{key,existing,existingState,notify,action,reason}` |
 
@@ -218,11 +222,15 @@ bounded list.
 
 `producerJobs[]` lists jobs whose `outputCommit` is the source revision,
 sorted by `jobId` then `pipeline`, with their frozen input bindings, input
-commits, manifest evidence, execution plan hash, and recorded timestamps. A
+commits, manifest evidence, execution plan hash, execution identity key,
+recorded timestamps, datum outcome counts (`datums`), `partialOutput`, and
+execution eligibility (`eligible`, `blockingReasons[]`, `qualityState`,
+optional `qualityContract`) — see § Producer execution eligibility. A
 revision with no producing job (an externally uploaded/manual commit) has
-`producerJobs: []` and is not itself a gap. A missing manifest, unreadable job
-record, or missing recorded provenance commit is listed in `unavailable[]` and
-sets `complete: false`. Missing source blobs or unreadable view ancestors are
+`producerJobs: []` and is not itself a gap; manually authored datasets use the
+explicit request validation policy and are otherwise skipped. A missing
+manifest, unreadable job record, or missing recorded provenance commit is
+listed in `unavailable[]` and sets `complete: false`. Missing source blobs or unreadable view ancestors are
 a hard `source_evidence_unavailable` (409) error with structured gap details;
 planning never guesses or substitutes current state.
 
@@ -230,8 +238,14 @@ planning never guesses or substitutes current state.
 
 Validation consumes recorded, read-only evidence (quality reports under job
 evidence and provenance gaps). A producer job's `quality.json` sidecar
-contributes `kind: "quality"` checks; missing evidence produces a required
-`pipeline_provenance` `kind: "provenance"` check with status `unavailable`.
+contributes `kind: "quality"` checks; missing provenance evidence produces a
+required `pipeline_provenance` `kind: "provenance"` check with status
+`unavailable`, and missing required quality evidence produces a required
+`quality_report` check with status `unavailable` (never silently skipped).
+Producer execution eligibility contributes required `kind: "producer"` checks
+as described above. Every check evidence object may carry `qualityState`,
+`policyHash`, `reportHash`, and `expectedReportHash` for contract-verified
+evidence.
 Aggregation rules:
 
 1. No checks → `skipped`.
@@ -246,6 +260,112 @@ with `validation.overridden: true` and a warning naming the overridden
 checks. An empty source adds blocking `source_empty` unless `allowEmpty` is
 true (which adds an `allowEmpty` warning). Open destination commits produce a
 warning; finishing them after the branch moves requires rebase.
+
+### Producer execution eligibility (C1)
+
+Promotion planning enforces execution eligibility for every producer job that
+contributed to the source revision. A producer is eligible only when its job
+state is `success`, its manifest/evidence is readable, and its recorded
+quality evidence is valid. Under the default `require` policy the following
+states are blocked and add required validation checks (`kind: "producer"`,
+`id: "producer:<jobId>"`) plus structured producer fields
+(`eligible: false`, `blockingReasons[]`):
+
+| Producer state | Classification | Blocking reason | Check status |
+| --- | --- | --- | --- |
+| `success` + valid evidence | eligible | — | — |
+| `failure` (including partial output revision) | ineligible | `producer_failed`, `partial_output` when successful datums were published | `failed` |
+| `killed` | ineligible | `producer_killed` | `failed` |
+| `skipped` | ineligible | `producer_skipped` | `failed` |
+| `running` | ineligible | `producer_running` | `unavailable` |
+| `queued` | ineligible | `producer_queued` | `unavailable` |
+| quality gate rejected | ineligible | `quality_rejected` | `failed` |
+| manifest missing | ineligible | `manifest_missing` | provenance check `unavailable` |
+| required quality evidence missing/unavailable | ineligible | `quality_evidence_unavailable` | `unavailable` |
+| quality evidence wrong revision/identity | ineligible | `quality_evidence_wrong_revision` | `unavailable` |
+| quality evidence hash/tamper mismatch | ineligible | `quality_evidence_mismatched_hash` | `unavailable` |
+
+Plan/apply APIs expose the producer's `state`, datum counts, `partialOutput`,
+`eligible`, `blockingReasons`, `qualityState`, and expected `qualityContract`
+in `provenance.producerJobs[]`. Blocking entries carry `checkIds`, `reasons`,
+and `producerJobId` when they come from a single producer check. A failed or
+partial producer revision never becomes applyable by default; recovery
+requires the explicit audited override below.
+
+#### Exceptional override (default off)
+
+An operator may opt in to an exceptional recovery promotion by supplying
+`override: {"actor": "...", "reason": "..."}` on the plan/apply request (the
+Go client helper is `ApplyPromotionWithOverride`). Both `actor` and `reason`
+are required, bounded (actor 256 bytes, reason 2048 bytes), control-character
+free, and trimmed. Omitting `override` keeps the default strict behavior.
+An invalid override is refused with `invalid_override` (400) before any audit
+record reservation or branch mutation.
+
+When the effective validation/eligibility outcome is `failed` or
+`unavailable`, a valid override makes the plan applyable (for non-overridable
+blockers such as `source_empty`, use `allowEmpty`), sets
+`validation.overridden: true`, records
+`validation.override.{actor,reason,applied,overriddenChecks}`, and adds a
+warning naming the actor/reason. The original validation outcome, checks, and
+producer ineligibility evidence remain in the plan/audit manifest; apply
+persists the same `validation.override` object in
+`<state>/promotions/<promotionId>.json` before the branch CAS, so no branch
+moves without durable audit evidence. The override is part of the request
+hash and recomputed plan hash (`expectedPlanHash` pins it); reusing an
+idempotency key with a different override is `idempotency_conflict` (409).
+
+### Quality evidence contract and durability (C2)
+
+A pipeline that declares a `quality` block produces an expected quality
+contract bound to the producing execution/revision identity:
+
+```json
+"qualityContract": {
+  "schemaVersion": 1,
+  "required": true,
+  "policyHash": "<sha256 of canonical declared quality block>",
+  "reportHash": "<sha256 of canonical report with qualityContract.reportHash omitted>",
+  "outcome": "passed|failed",
+  "jobId": "...",
+  "pipeline": "...",
+  "pipelineVersion": 2,
+  "specCommit": "...",
+  "outputCommit": "<16-hex commit>",
+  "executionPlanHash": "...",
+  "executionIdentityKey": "<sha256 of execution identity>"
+}
+```
+
+The contract is persisted in three places: the job record
+(`jobs/<jobId>/job.json` `qualityContract`), embedded in the structured report
+(`jobs/<jobId>/quality.json` `qualityContract`), and in an independent
+protected mirror at `jobs/.quality-evidence/<jobId>.json`. The mirror lives
+outside the job scratch/view subtrees (`in`, `out`, `view`, `datum`, `tmp`)
+and is not a blob, so configured job history retention and blob GC cannot
+remove required validation evidence. The report hash covers all report
+evidence (checks, quarantine, identity fields) and the contract hash; a
+mismatch between the job contract, embedded report contract, report content
+hash, policy hash, or protected mirror is classified as evidence tampering.
+
+Promotion classification distinguishes six evidence states, exposed in
+`producerJobs[].qualityState` and validation `evidence.qualityState`:
+
+| State | Meaning | Promotion behavior under `require` |
+| --- | --- | --- |
+| `absent_policy` | producer declared no quality policy and has no required evidence | not a quality blocker |
+| `passed` | required report present, identity-bound, hashes verified, passed | eligible |
+| `failed` | verified report failed or producer quality gate rejected | `validation_failed` (`quality_rejected`) |
+| `unavailable` | expected report missing/unreadable or persistence failed | `validation_unavailable` |
+| `wrong_revision` | report output commit/job id/execution identity does not match the producer/source | `validation_unavailable` |
+| `mismatched_hash` | policy hash, report hash, contract outcome, or protected mirror mismatch | `validation_unavailable` |
+
+A missing report for a producer with a required contract or persisted quality
+summary is never treated as `skipped`: planning adds a required
+`quality_report` check with status `unavailable`, `evidence.qualityState:
+"unavailable"`, and blocking code `validation_unavailable` with structured
+`reasons[]`; apply refuses with HTTP 422 and persists the rejected audit
+record. Missing expected evidence always returns `validation_unavailable`.
 
 ### Downstream impact and delivery preview
 
@@ -276,6 +396,7 @@ Errors use the existing `{"error": ...}` response shape with an additive
 | `invalid_source_ref` | 400 | Invalid source ref grammar, path suffix, internal repo, or tag payload |
 | `invalid_destination_ref` | 400 | Invalid destination ref grammar/name |
 | `invalid_validation_policy` | 400 | Policy is not `require` or `advisory` |
+| `invalid_override` | 400 | Override missing actor or reason, too long, invalid UTF-8/control chars, or supplied for rollback |
 | `destination_repo_not_found` | 404 | Destination repository does not exist |
 | `destination_branch_not_found` | 404 | Destination branch does not exist or has no finished head |
 | `source_not_found` | 404 | Source branch, tag, or commit not found |
@@ -289,7 +410,7 @@ Errors use the existing `{"error": ...}` response shape with an additive
 | `idempotency_conflict` | 409 | Idempotency key reused for a different request hash |
 | `promotion_in_progress` | 409 | Same-key attempt still open/applied and not yet reconcilable |
 | `promotion_aborted` | 409 | Recorded definite not-applied outcome from an interrupted open attempt |
-| `validation_failed` / `validation_unavailable` | 422 | Required quality/provenance checks failed or were unavailable under `require` |
+| `validation_failed` / `validation_unavailable` | 422 | Required quality/provenance/producer-eligibility checks failed or were unavailable under `require`; blocking entries carry structured `reasons[]` |
 | `source_empty` | 422 | Empty source revision without explicit `allowEmpty` |
 | `persistence_failed` | 500 | Authoritative audit/delivery write failed; after CAS the outcome is ambiguous and reconciled by retry/key |
 | `promotion_not_found` | 404 | Inspect/by-key promotion record not found |

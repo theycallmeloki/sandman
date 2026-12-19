@@ -85,7 +85,10 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 		return client.PromotionPlan{}, apiErr
 	}
 	checks := d.promotionValidationChecks(src.Rec, provenance)
-	validation, validationBlocking, validationWarnings := promotion.AggregateValidation(req.ValidationPolicy, src.Rec.ID, checks)
+	validation, validationBlocking, validationWarnings, overrideErr := promotion.AggregateValidationWithOverride(req.ValidationPolicy, src.Rec.ID, checks, req.Override)
+	if overrideErr != nil {
+		return client.PromotionPlan{}, promotionErr(400, "invalid_override", "%s", overrideErr.Error())
+	}
 
 	noChanges := src.Rec.ID == destHeadID
 	rollbackRevision := (*string)(nil)
@@ -550,6 +553,7 @@ func (d *daemon) promotionProvenance(sourceRec *store.CommitRec) (client.Promoti
 	if err != nil && !os.IsNotExist(err) {
 		return prov, promotionErr(500, "internal_error", "list job records: %v", err)
 	}
+	seenProducerJobs := map[string]bool{}
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
@@ -577,6 +581,7 @@ func (d *daemon) promotionProvenance(sourceRec *store.CommitRec) (client.Promoti
 		if jobID == "" {
 			jobID = dirID
 		}
+		seenProducerJobs[jobID] = true
 		planHash := rec.ExecutionPlanHash
 		if planHash == "" && rec.ExecutionPlan != nil {
 			planHash = rec.ExecutionPlan.IdentityHash()
@@ -634,22 +639,75 @@ func (d *daemon) promotionProvenance(sourceRec *store.CommitRec) (client.Promoti
 		if image == "" && rec.Transform != nil {
 			image = rec.Transform.Image
 		}
+		execIdentityKey := ""
+		if rec.ExecutionIdentity != nil {
+			execIdentityKey = rec.ExecutionIdentity.Key()
+		}
+		qualitySummaryState := ""
+		if rec.Quality != nil {
+			qualitySummaryState = rec.Quality.State
+		}
 		prov.ProducerJobs = append(prov.ProducerJobs, client.PromotionProducerJob{
-			JobID:             jobID,
-			Pipeline:          rec.Pipeline,
-			PipelineVersion:   rec.Version,
-			SpecCommit:        rec.SpecCommit,
-			ExecutionPlanHash: planHash,
-			ManifestID:        manifestID,
-			ManifestAvailable: manifestAvailable,
-			State:             rec.State,
-			OutputCommit:      rec.OutputCommit,
-			Image:             image,
-			ImageDigest:       digest,
-			InputBindings:     bindings,
-			InputCommits:      inputCommits,
-			Finished:          rec.Finished,
+			JobID:                jobID,
+			Pipeline:             rec.Pipeline,
+			PipelineVersion:      rec.Version,
+			SpecCommit:           rec.SpecCommit,
+			ExecutionPlanHash:    planHash,
+			ExecutionIdentityKey: execIdentityKey,
+			ManifestID:           manifestID,
+			ManifestAvailable:    manifestAvailable,
+			State:                rec.State,
+			OutputCommit:         rec.OutputCommit,
+			Image:                image,
+			ImageDigest:          digest,
+			InputBindings:        bindings,
+			InputCommits:         inputCommits,
+			Finished:             rec.Finished,
+			Datums:               promotionDatumCounts(rec),
+			PartialOutput:        promotionProducerPartialOutput(rec),
+			Eligible:             true,
+			BlockingReasons:      []string{},
+			QualityState:         qualitySummaryState,
+			QualityContract:      promotionQualityContract(rec.QualityContract),
 		})
+	}
+	// Retained protected quality evidence can outlive a removed job record.
+	// Never let that turn into "no producer / skipped": synthesize a blocked
+	// producer entry and provenance gap so required evidence loss is explicit.
+	if entries, err := os.ReadDir(filepath.Join(jobsDir, quality.ProtectedReportDir)); err == nil {
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+				continue
+			}
+			jobID := strings.TrimSuffix(e.Name(), ".json")
+			if jobID == "" || seenProducerJobs[jobID] {
+				continue
+			}
+			rep, rerr := quality.LoadProtectedReport(d.state, jobID)
+			if rerr != nil || rep.Contract == nil || rep.Contract.OutputCommit != sourceRec.ID {
+				continue
+			}
+			c := rep.Contract
+			addGap("job_record", jobID, c.Pipeline, "producing job record is unavailable; retained quality evidence exists")
+			prov.ProducerJobs = append(prov.ProducerJobs, client.PromotionProducerJob{
+				JobID:                jobID,
+				Pipeline:             c.Pipeline,
+				PipelineVersion:      c.PipelineVersion,
+				SpecCommit:           c.SpecCommit,
+				ExecutionPlanHash:    c.ExecutionPlanHash,
+				ExecutionIdentityKey: c.ExecutionIdentityKey,
+				ManifestID:           "",
+				ManifestAvailable:    false,
+				State:                "missing",
+				OutputCommit:         sourceRec.ID,
+				InputBindings:        []client.PromotionInputBinding{},
+				InputCommits:         []string{},
+				Eligible:             false,
+				BlockingReasons:      []string{"manifest_missing", "producer_state_missing"},
+				QualityState:         c.Outcome,
+				QualityContract:      promotionQualityContract(c),
+			})
+		}
 	}
 	sort.Slice(prov.ProducerJobs, func(i, j int) bool {
 		if prov.ProducerJobs[i].JobID != prov.ProducerJobs[j].JobID {
@@ -690,100 +748,451 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 			},
 		})
 	}
-	for _, pj := range prov.ProducerJobs {
-		report, err := quality.LoadReport(d.jobDir(pj.JobID))
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
+	for i := range prov.ProducerJobs {
+		pj := &prov.ProducerJobs[i]
+		summaryState := pj.QualityState
+		qualityChecked := false
+		qualityState := ""
+
+		addQualityCheck := func(id string, status string, reason string, ev client.PromotionEvidence) {
+			qualityChecked = true
+			if ev.JobID == "" {
+				ev.JobID = pj.JobID
 			}
-			checks = append(checks, client.PromotionCheck{
-				ID:       "quality_report",
-				Kind:     "quality",
-				Pipeline: pj.Pipeline,
-				Required: true,
-				Status:   promotion.OutcomeUnavailable,
-				Reason:   "quality report is unreadable",
-				Evidence: client.PromotionEvidence{
-					JobID:        pj.JobID,
-					OutputCommit: pj.OutputCommit,
-					ManifestID:   pj.ManifestID,
-					State:        promotion.OutcomeUnavailable,
-				},
-			})
-			continue
-		}
-		if report.OutputCommit != "" && report.OutputCommit != sourceRec.ID {
-			checks = append(checks, client.PromotionCheck{
-				ID:       "quality_report",
-				Kind:     "quality",
-				Pipeline: pj.Pipeline,
-				Required: true,
-				Status:   promotion.OutcomeUnavailable,
-				Reason:   "quality report output commit does not match the source revision",
-				Evidence: client.PromotionEvidence{
-					JobID:        pj.JobID,
-					OutputCommit: pj.OutputCommit,
-					ManifestID:   pj.ManifestID,
-					State:        promotion.OutcomeUnavailable,
-				},
-			})
-			continue
-		}
-		if len(report.Checks) == 0 {
-			if !report.Passed {
-				checks = append(checks, client.PromotionCheck{
-					ID:       "quality",
-					Kind:     "quality",
-					Pipeline: pj.Pipeline,
-					Required: true,
-					Status:   promotion.OutcomeUnavailable,
-					Reason:   "quality report did not pass and recorded no checks",
-					Evidence: client.PromotionEvidence{
-						JobID:        pj.JobID,
-						OutputCommit: pj.OutputCommit,
-						ManifestID:   pj.ManifestID,
-						State:        promotion.OutcomeUnavailable,
-					},
-				})
+			if ev.OutputCommit == "" {
+				ev.OutputCommit = pj.OutputCommit
 			}
-			continue
-		}
-		for _, c := range report.Checks {
-			status := c.Status
-			switch status {
-			case quality.StatusPassed, quality.StatusFailed, promotion.OutcomeUnavailable, promotion.OutcomeSkipped:
-			default:
-				status = promotion.OutcomeUnavailable
+			if ev.ManifestID == "" {
+				ev.ManifestID = pj.ManifestID
 			}
-			id := c.Name
-			if id == "" {
-				id = "quality"
-			}
-			ev := client.PromotionEvidence{
-				JobID:        pj.JobID,
-				OutputCommit: pj.OutputCommit,
-				ManifestID:   pj.ManifestID,
-				CheckID:      id,
-				State:        status,
-			}
-			if c.ExitCode != nil {
-				ev.ExitCode = new(*c.ExitCode)
-			}
-			if report.Quarantined {
-				ev.State = "quarantined"
-			}
+			ev.QualityState = qualityState
 			checks = append(checks, client.PromotionCheck{
 				ID:       id,
 				Kind:     "quality",
 				Pipeline: pj.Pipeline,
 				Required: true,
 				Status:   status,
-				Reason:   promotionBoundReason(c.Reason),
+				Reason:   promotionBoundReason(reason),
 				Evidence: ev,
 			})
 		}
+
+		report, readErr := quality.LoadReport(d.jobDir(pj.JobID))
+		switch {
+		case readErr != nil && errors.Is(readErr, os.ErrNotExist):
+			if (pj.QualityContract != nil && pj.QualityContract.Required) || summaryState != "" {
+				qualityState = quality.OutcomeUnavailable
+				addQualityCheck("quality_report", promotion.OutcomeUnavailable,
+					"required quality evidence is unavailable: quality report is missing",
+					client.PromotionEvidence{State: promotion.OutcomeUnavailable})
+			} else {
+				qualityState = quality.OutcomeAbsentPolicy
+			}
+		case readErr != nil:
+			qualityState = quality.OutcomeUnavailable
+			addQualityCheck("quality_report", promotion.OutcomeUnavailable,
+				"quality report is unreadable: "+readErr.Error(),
+				client.PromotionEvidence{State: promotion.OutcomeUnavailable})
+		default:
+			actualReportHash, hashErr := quality.ReportHash(report)
+			rc := report.Contract
+			expectedContract := pj.QualityContract
+
+			wrongRev := []string{}
+			if report.OutputCommit != "" && report.OutputCommit != sourceRec.ID {
+				wrongRev = append(wrongRev, "quality report output commit does not match the source revision")
+			}
+			if report.JobID != "" && report.JobID != pj.JobID {
+				wrongRev = append(wrongRev, "quality report job id does not match the producer job")
+			}
+			checkIdentity := func(c *client.PromotionQualityContract, source string) {
+				if c == nil {
+					return
+				}
+				if c.JobID != "" && c.JobID != pj.JobID {
+					wrongRev = append(wrongRev, source+" job id does not match the producer job")
+				}
+				if c.OutputCommit != "" && c.OutputCommit != sourceRec.ID {
+					wrongRev = append(wrongRev, source+" output commit does not match the source revision")
+				}
+				if c.OutputCommit != "" && pj.OutputCommit != "" && c.OutputCommit != pj.OutputCommit {
+					wrongRev = append(wrongRev, source+" output commit does not match the producer job output")
+				}
+				if c.PipelineVersion != 0 && pj.PipelineVersion != 0 && c.PipelineVersion != pj.PipelineVersion {
+					wrongRev = append(wrongRev, source+" pipeline version does not match the producer job")
+				}
+				if c.SpecCommit != "" && pj.SpecCommit != "" && c.SpecCommit != pj.SpecCommit {
+					wrongRev = append(wrongRev, source+" spec commit does not match the producer job")
+				}
+				if c.ExecutionPlanHash != "" && pj.ExecutionPlanHash != "" && c.ExecutionPlanHash != pj.ExecutionPlanHash {
+					wrongRev = append(wrongRev, source+" execution plan hash does not match the producer job")
+				}
+				if c.ExecutionIdentityKey != "" && pj.ExecutionIdentityKey != "" && c.ExecutionIdentityKey != pj.ExecutionIdentityKey {
+					wrongRev = append(wrongRev, source+" execution identity does not match the producer job")
+				}
+			}
+			checkIdentity(expectedContract, "job quality contract")
+			checkIdentity(promotionQualityContractFromReport(rc), "quality report contract")
+
+			mismatch := []string{}
+			if hashErr != nil {
+				mismatch = append(mismatch, "quality report cannot be hashed: "+hashErr.Error())
+			}
+			if rc != nil {
+				if err := quality.VerifyReportContract(report); err != nil {
+					mismatch = append(mismatch, err.Error())
+				}
+				if rc.ReportHash != "" && rc.ReportHash != actualReportHash {
+					mismatch = append(mismatch, fmt.Sprintf("quality report hash mismatch: computed %s, recorded %s", actualReportHash, rc.ReportHash))
+				}
+			}
+			if expectedContract != nil {
+				if expectedContract.ReportHash != "" && expectedContract.ReportHash != actualReportHash {
+					mismatch = append(mismatch, fmt.Sprintf("job quality contract report hash mismatch: computed %s, recorded %s", actualReportHash, expectedContract.ReportHash))
+				}
+				if expectedContract.Required && expectedContract.ReportHash == "" {
+					mismatch = append(mismatch, "job quality contract is missing its expected report hash")
+				}
+				if rc == nil && expectedContract.Required {
+					mismatch = append(mismatch, "quality report is missing its contract binding")
+				}
+				if expectedContract.PolicyHash != "" {
+					if rc != nil && rc.PolicyHash != "" && rc.PolicyHash != expectedContract.PolicyHash {
+						mismatch = append(mismatch, fmt.Sprintf("quality policy hash mismatch: computed %s, recorded %s", expectedContract.PolicyHash, rc.PolicyHash))
+					}
+					if rc != nil && rc.PolicyHash == "" && expectedContract.Required {
+						mismatch = append(mismatch, "quality report contract is missing its policy hash")
+					}
+				}
+			}
+			if rc != nil && expectedContract == nil {
+				mismatch = append(mismatch, "job record is missing the expected quality contract")
+			}
+			// When the archived/current pipeline version is available, verify
+			// the contract's policy hash against the authoritative declared
+			// quality block as well as the report binding.
+			if len(mismatch) == 0 && expectedContract != nil && expectedContract.PolicyHash != "" {
+				pjRec := &jobRec{ID: pj.JobID, Pipeline: pj.Pipeline, Version: pj.PipelineVersion, SpecCommit: pj.SpecCommit}
+				if pl, perr := d.replayPipelineVersion(pjRec); perr == nil {
+					q, qerr := decodePipelineQuality(pl.Pipeline.Quality)
+					if qerr == nil {
+						actualPolicyHash, herr := quality.PolicyHash(q)
+						if herr == nil && actualPolicyHash != expectedContract.PolicyHash {
+							mismatch = append(mismatch, fmt.Sprintf("quality policy hash does not match the recorded pipeline quality declaration: computed %s, contract %s", actualPolicyHash, expectedContract.PolicyHash))
+						}
+					}
+				}
+			}
+			// Compare the durable job summary outcome with the verified report.
+			if mismatch == nil && summaryState != "" {
+				summaryPassed := summaryState == client.QualityStatePassed
+				summaryFailed := summaryState == client.QualityStateFailed || summaryState == client.QualityStateQuarantined || summaryState == client.QualityStateQuarantineFailed
+				if (summaryPassed && !report.Passed) || (summaryFailed && report.Passed) {
+					mismatch = append(mismatch, fmt.Sprintf("quality report outcome does not match the persisted job quality summary %q", summaryState))
+				}
+			}
+			if len(mismatch) == 0 && expectedContract != nil && expectedContract.Outcome != "" {
+				reportOutcome := quality.OutcomePassed
+				if !report.Passed {
+					reportOutcome = quality.OutcomeFailed
+				}
+				if expectedContract.Outcome != reportOutcome {
+					mismatch = append(mismatch, fmt.Sprintf("quality contract outcome mismatch: recorded %s, report %s", expectedContract.Outcome, reportOutcome))
+				}
+			}
+			if len(mismatch) == 0 {
+				// The durable protected mirror, when present, must agree with
+				// the primary report. A missing mirror is tolerated for legacy
+				// records; an unreadable or differing mirror is tampering/loss.
+				if mirror, merr := quality.LoadProtectedReport(d.state, pj.JobID); merr == nil {
+					if mh, herr := quality.ReportHash(mirror); herr != nil || mh != actualReportHash {
+						mismatch = append(mismatch, "protected quality evidence mirror does not match the primary quality report")
+					}
+				} else if !errors.Is(merr, os.ErrNotExist) {
+					mismatch = append(mismatch, "protected quality evidence mirror is unreadable")
+				}
+			}
+
+			switch {
+			case len(wrongRev) > 0:
+				qualityState = quality.OutcomeWrongRevision
+				addQualityCheck("quality_report", promotion.OutcomeUnavailable,
+					"quality evidence belongs to a different revision or execution identity: "+strings.Join(wrongRev, "; "),
+					client.PromotionEvidence{
+						State:        promotion.OutcomeUnavailable,
+						ReportHash:   actualReportHash,
+						QualityState: quality.OutcomeWrongRevision,
+					})
+			case len(mismatch) > 0:
+				qualityState = quality.OutcomeMismatchedHash
+				ev := client.PromotionEvidence{
+					State:        promotion.OutcomeUnavailable,
+					ReportHash:   actualReportHash,
+					QualityState: quality.OutcomeMismatchedHash,
+				}
+				if expectedContract != nil {
+					ev.PolicyHash = expectedContract.PolicyHash
+					ev.ExpectedReportHash = expectedContract.ReportHash
+				}
+				addQualityCheck("quality_report", promotion.OutcomeUnavailable,
+					"quality evidence integrity mismatch: "+strings.Join(mismatch, "; "), ev)
+			default:
+				if report.Passed {
+					qualityState = quality.OutcomePassed
+				} else {
+					qualityState = quality.OutcomeFailed
+				}
+				policyHash := ""
+				expectedReportHash := ""
+				if expectedContract != nil {
+					policyHash = expectedContract.PolicyHash
+					expectedReportHash = expectedContract.ReportHash
+				} else if rc != nil {
+					policyHash = rc.PolicyHash
+				}
+				if policyHash == "" && rc != nil {
+					policyHash = rc.PolicyHash
+				}
+				if expectedReportHash == "" && rc != nil {
+					expectedReportHash = rc.ReportHash
+				}
+				baseEv := client.PromotionEvidence{
+					State:              promotion.OutcomePassed,
+					QualityState:       qualityState,
+					PolicyHash:         policyHash,
+					ReportHash:         actualReportHash,
+					ExpectedReportHash: expectedReportHash,
+				}
+				if !report.Passed {
+					baseEv.State = promotion.OutcomeFailed
+				}
+				if len(report.Checks) == 0 {
+					if expectedContract != nil || !report.Passed {
+						status := promotion.OutcomePassed
+						reason := "quality report passed with no declared checks"
+						if !report.Passed {
+							status = promotion.OutcomeFailed
+							reason = "quality report did not pass and recorded no checks"
+						}
+						addQualityCheck("quality", status, reason, baseEv)
+					}
+				} else {
+					for _, c := range report.Checks {
+						status := c.Status
+						switch status {
+						case quality.StatusPassed, quality.StatusFailed, promotion.OutcomeUnavailable, promotion.OutcomeSkipped:
+						default:
+							status = promotion.OutcomeUnavailable
+						}
+						id := c.Name
+						if id == "" {
+							id = "quality"
+						}
+						ev := baseEv
+						ev.CheckID = id
+						ev.State = status
+						if c.ExitCode != nil {
+							ev.ExitCode = new(*c.ExitCode)
+						}
+						if report.Quarantined {
+							ev.State = "quarantined"
+						}
+						addQualityCheck(id, status, c.Reason, ev)
+					}
+				}
+			}
+		}
+
+		// Producer execution eligibility (C1): only a successful producer
+		// with valid evidence is eligible. Failed/killed/skipped producers,
+		// partial output revisions, running/queued producers, quality
+		// rejections, and missing evidence are blocked under require.
+		reasons := []string{}
+		eligible := true
+		addReason := func(reason string) {
+			for _, existing := range reasons {
+				if existing == reason {
+					return
+				}
+			}
+			reasons = append(reasons, reason)
+		}
+		if pj.State != stateSuccess {
+			eligible = false
+			code := "producer_state_" + pj.State
+			status := promotion.OutcomeFailed
+			switch pj.State {
+			case stateFailure:
+				code = "producer_failed"
+				if summaryState == client.QualityStateFailed || summaryState == client.QualityStateQuarantined || summaryState == client.QualityStateQuarantineFailed ||
+					qualityState == quality.OutcomeFailed {
+					addReason("quality_rejected")
+				}
+			case stateKilled:
+				code = "producer_killed"
+			case stateSkipped:
+				code = "producer_skipped"
+			case stateRunning:
+				code = "producer_running"
+				status = promotion.OutcomeUnavailable
+			case stateQueued:
+				code = "producer_queued"
+				status = promotion.OutcomeUnavailable
+			default:
+				if pj.State == "" {
+					code = "producer_state_unknown"
+				}
+				status = promotion.OutcomeUnavailable
+			}
+			addReason(code)
+			if pj.PartialOutput {
+				addReason("partial_output")
+			}
+			detail := fmt.Sprintf("%s (state=%s, datums total=%d processed=%d recovered=%d failed=%d skipped=%d)",
+				code, pj.State, pj.Datums.Total, pj.Datums.Processed, pj.Datums.Recovered, pj.Datums.Failed, pj.Datums.Skipped)
+			if pj.PartialOutput {
+				detail += "; partial_output: partial output revision"
+			}
+			if summaryState == "" {
+				detail += "; quality evidence absent"
+			}
+			checks = append(checks, client.PromotionCheck{
+				ID:       "producer:" + pj.JobID,
+				Kind:     "producer",
+				Pipeline: pj.Pipeline,
+				Required: true,
+				Status:   status,
+				Reason:   promotionBoundReason(detail),
+				Evidence: client.PromotionEvidence{
+					JobID:        pj.JobID,
+					OutputCommit: pj.OutputCommit,
+					ManifestID:   pj.ManifestID,
+					State:        pj.State,
+					QualityState: qualityState,
+				},
+			})
+		}
+		if qualityState == quality.OutcomeFailed ||
+			summaryState == client.QualityStateFailed || summaryState == client.QualityStateQuarantined || summaryState == client.QualityStateQuarantineFailed {
+			eligible = false
+			addReason("quality_rejected")
+			if !qualityChecked {
+				addQualityCheck("quality", promotion.OutcomeFailed,
+					"producer quality gate failed: "+summaryState,
+					client.PromotionEvidence{State: promotion.OutcomeFailed})
+				qualityChecked = true
+			}
+		}
+		switch qualityState {
+		case quality.OutcomeUnavailable:
+			eligible = false
+			addReason("quality_evidence_unavailable")
+		case quality.OutcomeWrongRevision:
+			eligible = false
+			addReason("quality_evidence_wrong_revision")
+		case quality.OutcomeMismatchedHash:
+			eligible = false
+			addReason("quality_evidence_mismatched_hash")
+		}
+		if !pj.ManifestAvailable {
+			eligible = false
+			addReason("manifest_missing")
+		}
+		pj.QualityState = qualityState
+		pj.Eligible = eligible
+		sort.Strings(reasons)
+		pj.BlockingReasons = reasons
 	}
 	return checks
+}
+
+func promotionDatumCounts(rec *jobRec) client.PromotionDatumCounts {
+	counts := client.PromotionDatumCounts{
+		Processed: rec.Processed,
+		Recovered: rec.Recovered,
+		Failed:    rec.Failed,
+		Skipped:   rec.Skipped,
+	}
+	ids := map[string]bool{}
+	for _, id := range rec.DatumIDs {
+		if id != "" {
+			ids[id] = true
+		}
+	}
+	for id := range rec.DatumStates {
+		if id != "" {
+			ids[id] = true
+		}
+	}
+	for id := range rec.DatumResults {
+		if id != "" {
+			ids[id] = true
+		}
+	}
+	counts.Total = len(ids)
+	if counts.Total == 0 {
+		counts.Total = counts.Processed + counts.Recovered + counts.Failed + counts.Skipped
+	}
+	if counts.Processed+counts.Recovered+counts.Failed+counts.Skipped == 0 {
+		for id := range ids {
+			outcome := rec.DatumStates[id]
+			if outcome == "" {
+				outcome = rec.DatumResults[id].Outcome
+			}
+			switch outcome {
+			case stateSuccess:
+				counts.Processed++
+			case stateRecovered:
+				counts.Recovered++
+			case stateFailure, stateFailed:
+				counts.Failed++
+			case stateSkipped:
+				counts.Skipped++
+			}
+		}
+	}
+	return counts
+}
+
+func promotionProducerPartialOutput(rec *jobRec) bool {
+	if rec.OutputCommit == "" {
+		return false
+	}
+	if rec.State != stateFailure && rec.State != stateKilled {
+		return false
+	}
+	counts := promotionDatumCounts(rec)
+	if counts.Processed+counts.Recovered == 0 {
+		return false
+	}
+	return counts.Failed > 0 || rec.State == stateFailure
+}
+
+func promotionQualityContract(c *quality.Contract) *client.PromotionQualityContract {
+	if c == nil {
+		return nil
+	}
+	return &client.PromotionQualityContract{
+		SchemaVersion:        c.SchemaVersion,
+		Required:             c.Required,
+		PolicyHash:           c.PolicyHash,
+		ReportHash:           c.ReportHash,
+		Outcome:              c.Outcome,
+		JobID:                c.JobID,
+		Pipeline:             c.Pipeline,
+		PipelineVersion:      c.PipelineVersion,
+		SpecCommit:           c.SpecCommit,
+		OutputCommit:         c.OutputCommit,
+		ExecutionPlanHash:    c.ExecutionPlanHash,
+		ExecutionIdentityKey: c.ExecutionIdentityKey,
+	}
+}
+
+func promotionQualityContractFromReport(c *quality.Contract) *client.PromotionQualityContract {
+	if c == nil {
+		return nil
+	}
+	return promotionQualityContract(c)
 }
 
 // ---- downstream impact and delivery preview ----
@@ -1139,6 +1548,11 @@ func promotionNormalizeBlocking(blocking []client.PromotionBlocking) []client.Pr
 			sorted := append([]string{}, b.CheckIDs...)
 			sort.Strings(sorted)
 			b.CheckIDs = sorted
+		}
+		if len(b.Reasons) > 0 {
+			sorted := append([]string{}, b.Reasons...)
+			sort.Strings(sorted)
+			b.Reasons = sorted
 		}
 		out = append(out, b)
 	}

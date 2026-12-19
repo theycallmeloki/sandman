@@ -71,6 +71,8 @@ type RequestIdentity struct {
 	ExpectedPlanHash        string `json:"expectedPlanHash"`
 	ValidationPolicy        string `json:"validationPolicy"`
 	AllowEmpty              bool   `json:"allowEmpty"`
+	OverrideActor           string `json:"overrideActor,omitempty"`
+	OverrideReason          string `json:"overrideReason,omitempty"`
 }
 
 // RequestHash is the lower-case hex SHA-256 of the canonical compact JSON of
