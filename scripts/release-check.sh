@@ -11,6 +11,16 @@
 # Usage: scripts/release-check.sh <version> [--no-build]
 #   --no-build  skip the go build/version check (no toolchain, e.g. CI).
 #
+# Release qualification gates: pin/version checks are followed by bounded,
+# deterministic gates (lifecycle/state docs policy, third-audit cross-feature,
+# lifecycle models, JSON contracts, architecture boundaries, compatibility
+# matrix, and benchmark budget config validation). `--no-build` skips only the
+# temp binary build/version check; the gates still run when Go is available,
+# and when no toolchain is present the static docs check runs and the pin-only
+# check remains available. No full benchmark or docker conformance suite runs
+# here; set SANDMAN_RELEASE_QUALIFY_BENCHMARK_SMOKE=1 to opt into the bounded
+# smoke benchmark profile.
+#
 # Benchmark budget qualification: every run validates the machine-readable
 # smoke/full budget configs (structure, invariants, comparisons). Routine runs
 # never execute the full/10 GiB benchmark suite. To evaluate already-captured
@@ -36,6 +46,14 @@ EOF
 fail() {
   printf 'release-check: %s\n' "$*" >&2
   exit 1
+}
+
+run_make_gate() {
+  label=$1
+  target=$2
+  printf 'release-check: gate: %s\n' "$label" >&2
+  command -v make >/dev/null 2>&1 || fail "make not found on PATH; cannot run gate: $label"
+  make --no-print-directory "$target" || fail "gate failed: $label"
 }
 
 version=
@@ -107,20 +125,40 @@ if [ "$mismatch" -ne 0 ]; then
 fi
 printf 'release-check: pin matches %s\n' "$expected"
 
-# Benchmark budgets: validate config structure on every release check. This is
-# non-flaky and needs no benchmark run; captured full metrics are opt-in.
+# Lifecycle/state docs policy plus bounded deterministic qualification gates.
+# The label after "gate failed:" names the failing gate; each underlying make
+# target keeps its own -count=1 and -timeout bounds.
 budget_checker="./scripts/check-benchmark-budgets"
 smoke_budget="./scripts/benchmark-budgets/smoke.yaml"
 full_budget="./scripts/benchmark-budgets/full.yaml"
 
 if command -v go >/dev/null 2>&1; then
+  printf 'release-check: gate: lifecycle/state docs policy\n' >&2
+  ./scripts/check-lifecycle-docs-policy.sh \
+    || fail "gate failed: lifecycle/state docs policy"
+
+  run_make_gate "third-audit cross-feature suite" test-third-audit
+  run_make_gate "lifecycle model properties" test-lifecycle
+  run_make_gate "JSON output contracts" test-json-contracts
+  run_make_gate "architecture boundary tests" test-architecture
+  run_make_gate "compatibility matrix" test-compatibility
+
+  # Benchmark budgets: validate config structure on every release check. This
+  # is non-flaky and needs no benchmark run; captured full metrics are opt-in.
   "$budget_checker" --validate-config \
     --config "$smoke_budget" --config "$full_budget" \
     || fail "benchmark budget config validation failed"
+
+  if [ "${SANDMAN_RELEASE_QUALIFY_BENCHMARK_SMOKE:-0}" = "1" ]; then
+    run_make_gate "benchmark smoke profile" benchmark-smoke
+  fi
 elif [ "$build" -eq 0 ]; then
+  ./scripts/check-lifecycle-docs-policy.sh --static-only \
+    || fail "gate failed: lifecycle/state docs policy (static)"
+  echo "release-check: go test gates skipped (go not found; --no-build pin-only check)"
   echo "release-check: benchmark budget config validation skipped (go not found; --no-build pin-only check)"
 else
-  fail "go not found on PATH; cannot validate benchmark budget configs"
+  fail "go not found on PATH; cannot run release qualification gates (use --no-build to check pins/docs only)"
 fi
 
 qualify_metrics="${SANDMAN_BENCH_QUALIFY_METRICS:-}"

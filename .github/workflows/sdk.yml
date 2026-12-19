@@ -12,9 +12,24 @@ on:
     paths:
       - "sdk/python/**"
       - ".github/workflows/sdk.yml"
+  workflow_dispatch:
+
+# A superseded SDK run should not keep consuming a runner, matching the Go
+# workflow's bounded-latency policy.
+concurrency:
+  group: sdk-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
+
+env:
+  PYTHONUNBUFFERED: "1"
+  PYTHONHASHSEED: "0"
+  TZ: UTC
+  # Unit CI is deterministic and offline: keep the opt-in real-daemon
+  # integration tests skipped even if a runner happens to have a binary.
+  SANDMAN_TEST_INTEGRATION: "0"
 
 jobs:
   test-and-package:
@@ -30,22 +45,25 @@ jobs:
           python-version: "3.12"
 
       - name: Run SDK unit tests
+        timeout-minutes: 10
         working-directory: sdk/python
         run: |
-          python -m unittest discover -s tests -t . -p 'test_*.py' -v
+          timeout 10m python -m unittest discover -s tests -t . -p 'test_*.py' -v
 
       - name: Build wheel and sdist
+        timeout-minutes: 5
         run: |
-          python -m pip install --upgrade build
-          python -m build sdk/python --outdir dist/sdk
+          timeout 5m python -m pip install --upgrade build
+          timeout 5m python -m build sdk/python --outdir dist/sdk
 
       - name: Install wheel and smoke test
+        timeout-minutes: 5
         run: |
           python -m venv /tmp/sandman-sdk-venv
-          /tmp/sandman-sdk-venv/bin/python -m pip install --upgrade pip
-          /tmp/sandman-sdk-venv/bin/python -m pip install dist/sdk/*.whl
-          /tmp/sandman-sdk-venv/bin/python -c "import sandman; from sandman.extras import to_dataframe; print(sandman.__version__)"
-          /tmp/sandman-sdk-venv/bin/python - <<'PY'
+          timeout 5m /tmp/sandman-sdk-venv/bin/python -m pip install --upgrade pip
+          timeout 5m /tmp/sandman-sdk-venv/bin/python -m pip install dist/sdk/*.whl
+          timeout 1m /tmp/sandman-sdk-venv/bin/python -c "import sandman; from sandman.extras import to_dataframe; print(sandman.__version__)"
+          timeout 1m /tmp/sandman-sdk-venv/bin/python - <<'PY'
           import sys
           import sandman
           assert "pandas" not in sys.modules
@@ -64,6 +82,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/sdk-v')
     needs: test-and-package
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Download SDK artifacts
         uses: actions/download-artifact@v4

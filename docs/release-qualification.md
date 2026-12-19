@@ -1,0 +1,209 @@
+# Release qualification gates
+
+This document defines the bounded, deterministic gates that must pass before
+a sandman release is qualified, and how those gates are wired into the
+`Makefile`, `.github/workflows/go.yml`, `.github/workflows/sdk.yml`, and
+`scripts/release-check.sh`.
+
+The gates are deliberately fast and non-flaky. They never run the full
+benchmark suite (including the 10 GiB transfer scenarios), the docker-backed
+conformance suite, or cluster smoke checks. Those remain separate CI/nightly
+or opt-in release-review jobs, documented in
+[`correctness-invariants.md`](correctness-invariants.md) and
+[`benchmarks.md`](benchmarks.md).
+
+## Gate inventory
+
+| Gate | Make target | Underlying bounded command | Failure label / evidence |
+|---|---|---|---|
+| Lifecycle/state docs policy | `make check-lifecycle-docs-policy` | `scripts/check-lifecycle-docs-policy.sh` (static doc/link checks plus targeted Go sync guards) | `lifecycle-docs-policy: FAIL: ...` naming the missing doc/link/anchor or failing guard |
+| Third-audit cross-feature and B1-B8 fixtures | `make test-third-audit` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache` | failing `TestThirdAudit...` name names the finding/interaction |
+| Deterministic lifecycle models | `make test-lifecycle` | bounded seeded campaigns in `./internal/lifecycle` (`seeds=1..32`, max-steps `64`, 30s per-campaign ceiling, 5m timeout by default) | failing seed/iteration, trace, and 1-minimal shrunk trace |
+| JSON output contracts | `make test-json-contracts` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run 'JSONContract' . ./client ./internal/cli ./internal/project` | failing contract test name and package |
+| Architecture boundaries | `make test-architecture` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestArchitectureBoundary' .` | forbidden import / mutable package state / forbidden source offender |
+| Mixed-version compatibility matrix | `make test-compatibility` | `go test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .` (old/new CLI/daemon/worker wire contracts, state/backup fixtures, expected outcomes in `testdata/compatibility/expected-outcomes.json`) | failing matrix or compatibility contract test name |
+| Benchmark history tool | `make test-benchmark-history` | `scripts/benchmark-history-test.sh` deterministic fixture tests for baseline recording, provenance, tolerance comparisons, and actionable failures (`docs/benchmark-history.md`) | failing history-tool self-test assertion |
+| Benchmark budget config validation | `make benchmark-budgets` | `scripts/check-benchmark-budgets --validate-config --config scripts/benchmark-budgets/smoke.yaml --config scripts/benchmark-budgets/full.yaml` | config file and invalid definition / invariant / comparison |
+| Smoke benchmark profile | `make benchmark-smoke` | validates configs, runs `scripts/benchmarks.sh --mode smoke` under a 10m wall-clock timeout with a temporary metrics file, then evaluates `scripts/benchmark-budgets/smoke.yaml` | invariant, hard bound, or budget checker result |
+
+`make release-qualify` runs the deterministic gate set:
+lifecycle/state docs policy, third-audit, lifecycle, JSON contracts,
+architecture boundaries, compatibility matrix, benchmark history tool tests,
+and benchmark budget config validation. It excludes `benchmark-smoke` because timing-based smoke budgets
+belong in the dedicated CI/smoke gate, and excludes full benchmarks and
+conformance.
+
+`make test-third-audit` uses the unanchored `^TestThirdAudit` prefix, so new
+`TestThirdAuditFixture...` tests are picked up automatically without a
+Makefile edit.
+
+## Release-check command
+
+`make release-check VERSION=x.y.z` calls `scripts/release-check.sh x.y.z`.
+Existing pin logic is preserved: the worker image pin in
+`deploy/k8s/hook-configmap.yaml` and `deploy/k8s/test/sync.test.js` must match
+`sandman:worker-v<version>`, and unless `--no-build` is passed a temporary
+binary is built with the release version and checked with `-version`.
+
+After the pin check, `scripts/release-check.sh` runs the qualification gates
+with explicit labels:
+
+```sh
+make release-check VERSION=0.3.30
+# underlying script:
+scripts/release-check.sh 0.3.30
+
+# Pin-only / no-toolchain mode: skips the temp binary build/version check.
+# When Go is present the deterministic gates still run; with no Go toolchain
+# only the static docs/link check and budget-config skip are reported.
+scripts/release-check.sh 0.3.30 --no-build
+```
+
+Each failing gate is reported as `release-check: gate failed: <label>`, so the
+failed qualification area is visible without re-reading the log. The script
+never runs the full/10 GiB benchmark suite or the docker conformance suite.
+The bounded smoke profile is opt-in during release-check:
+
+```sh
+SANDMAN_RELEASE_QUALIFY_BENCHMARK_SMOKE=1 \
+  scripts/release-check.sh 0.3.30
+```
+
+Captured full-profile qualification metrics remain opt-in and unchanged:
+
+```sh
+SANDMAN_BENCH_QUALIFY_METRICS=/tmp/full-1.jsonl,/tmp/full-2.jsonl \
+  scripts/release-check.sh 0.3.30
+# Optional: fail on soft warnings too.
+SANDMAN_BENCH_QUALIFY_FAIL_SOFT=1 scripts/release-check.sh 0.3.30
+```
+
+`--no-build` preserves the existing pin-only contract: it skips only the
+binary build and version check, not the release pin or (when available) the
+bounded Go gates. Use it on a host without a Go toolchain for a pin/static
+docs check only.
+
+## CI wiring
+
+`.github/workflows/go.yml` wires the same targets:
+
+- `build`: formatting, `go vet`, golangci-lint, metacontroller hook test,
+  `make check-lifecycle-docs-policy`, build, root unit tests.
+- `correctness`: store/root/transactions correctness regressions,
+  `make test-third-audit`, `make test-lifecycle`, `make test-json-contracts`,
+  `make test-architecture`, `make test-compatibility`,
+  `make benchmark-budgets`, `make benchmark-smoke`, and the bounded
+  process-backend conformance subset.
+- `race`: the sharded race matrix described below.
+- `test` shards, `arm64`, and `macos`: existing conformance/platform coverage.
+
+All steps use `-count=1` in the bounded target commands, have a job or step
+timeout, and use no retries or `continue-on-error`.
+
+`.github/workflows/sdk.yml` keeps the Python SDK path bounded and
+deterministic: superseded runs are canceled, unit tests/build/install smoke
+steps have per-step timeouts plus `timeout` wrappers, `PYTHONHASHSEED=0` and
+`TZ=UTC` are pinned, and offline unit CI keeps `SANDMAN_TEST_INTEGRATION=0`
+so opt-in real-daemon integration tests do not run implicitly.
+
+## Lifecycle/state documentation policy
+
+`scripts/check-lifecycle-docs-policy.sh` is the deterministic policy gate for
+the lifecycle and state-ownership documentation. It checks only a fixed set
+of lifecycle/state documents, so unrelated work cannot break it:
+
+1. Required documents exist and are non-empty:
+   `docs/lifecycle-models.md`, `docs/state-ownership.md`,
+   `docs/recovery-indexes.md`, `docs/correctness-invariants.md`.
+2. Required policy anchors remain documented: `make test-lifecycle` and
+   `internal/lifecycle` in `docs/lifecycle-models.md`; the
+   `TestStateOwnershipDocInSync` regeneration/sync command and
+   `internal/stateinventory` in `docs/state-ownership.md`; and links to
+   `lifecycle-models.md` and `third-audit-regressions.md` from
+   `docs/correctness-invariants.md`.
+3. Relative Markdown links in those documents resolve to existing repository
+   files (fenced code blocks are skipped; external and anchor-only links are
+   ignored).
+4. Unless `--static-only` is passed, bounded in-process Go guards run:
+   - `go test -count=1 -timeout 5m ./internal/stateinventory -run '^TestStateOwnershipDocInSync$'`
+     (generated `docs/state-ownership.md` matches `internal/stateinventory`);
+   - `go test -count=1 -timeout 5m . -run '^TestStateOwnershipRegistryGuard$'`
+     (repository state roots are declared in the registry);
+   - `go test -count=1 -timeout 5m ./internal/lifecycle -run '^(TestModelDefinitionsAreConsistentAndCovered|TestDefinitionsAreDeterministicAndStateless|TestBoundariesReferenceExistingCode|TestMachineStatesAlignWithRealConstants)$'`
+     (lifecycle models/boundaries align with production code).
+
+The policy is wired into the Go workflow `build` job and
+`scripts/release-check.sh`. It does not scan the full test suite, Docker, or
+benchmarks. `--static-only` exists for no-toolchain pin checks; CI runs the
+full guard set.
+
+To update the state-ownership document after changing
+`internal/stateinventory`, regenerate it as documented there:
+
+```sh
+UPDATE_STATE_OWNERSHIP_DOC=1 go test ./internal/stateinventory -run '^TestStateOwnershipDocInSync$'
+make check-lifecycle-docs-policy
+```
+
+## Race coverage and sharding
+
+`make test-race` runs one bounded race shard:
+
+```sh
+make test-race RACE_PACKAGES="<space-separated package list>" RACE_TIMEOUT=10m
+```
+
+Before compiling, the target runs `go list` over `RACE_PACKAGES` so an
+unknown package fails fast with `test-race: unknown package ...` instead of a
+misleading compile error. `-race -count=1 -timeout <RACE_TIMEOUT>` is passed
+to `go test`; the default `RACE_TIMEOUT` is `10m` and the default package is
+`.`.
+
+The Go workflow runs six parallel race shards (each with a 20-minute step
+timeout, a 25-minute job timeout, `RACE_TIMEOUT=10m`, and `fail-fast: false`):
+
+| Shard | Packages | Coverage intent |
+|---|---|---|
+| `extracted-core` | `./internal/backfill ./internal/cache ./internal/transactions ./internal/recovery` | extracted lifecycle/recovery/backfill/cache packages |
+| `extracted-state` | `./internal/retention ./internal/project ./internal/watch ./internal/promotion` | retention, project apply, watch, promotion packages |
+| `sdk` | `./client` | Go client SDK contracts/streaming/auth |
+| `store-cli` | `./internal/store ./internal/cli` | store concurrency and CLI conflict/JSON surface |
+| `root` | `.` | root daemon, scheduler, publication, jobs, API tests |
+| `cli-smoke` | `./cli/...` | docker-gated CLI smoke (self-skips without Docker) |
+
+The package list is verified against `go list ./...`; all listed packages
+exist in this tree. The conformance suite remains excluded from race because
+it exceeds a practical CI budget under `-race`; nightly and correctness jobs
+keep their existing coverage.
+
+Latency expectations:
+
+- The deterministic gate set (`make release-qualify` and release-check) is
+  expected to complete in well under a few minutes on a developer/CI host.
+  The lifecycle target is documented as roughly 3-4 seconds locally in
+  [`lifecycle-models.md`](lifecycle-models.md); the smoke benchmark is
+  documented as roughly 2-8 seconds in [`benchmarks.md`](benchmarks.md).
+  Those figures are documented expectations, not new measurements for this
+  change.
+- Race shards are bounded by a 10-minute test timeout, a 20-minute step
+  timeout, and a 25-minute job timeout. Splitting packages into six shards
+  keeps the race workflow latency near the slowest single shard instead of
+  the sum of all packages. Exact per-shard wall times are not measured here
+  and should be recorded from CI runs before tightening any timeout.
+
+## Changing a gate
+
+- Keep new bounded tests under the existing prefixes (`TestThirdAudit...`,
+  `TestJSONContract...`/`...JSONContract`, `TestArchitectureBoundary...`,
+  `TestCompatibilityMatrix...`) so the Make targets pick them up without
+  scanning the full suite.
+- Any new race shard must list only existing packages (verify with
+  `go list`) and keep an explicit `RACE_TIMEOUT`, step timeout, and job
+  timeout.
+- New lifecycle/state documents must be added to the fixed `required_docs`
+  list in `scripts/check-lifecycle-docs-policy.sh` and provide deterministic
+  link/sync checks; do not add a tree-wide Markdown scan.
+- Full benchmark and conformance suites stay out of `release-check.sh` and
+  the `correctness` job. Budget config changes follow
+  [`benchmarks.md`](benchmarks.md); lifecycle seed/golden changes follow
+  [`lifecycle-models.md`](lifecycle-models.md).

@@ -1,0 +1,45 @@
+benchmark-history compare
+history_dir=testdata/benchmarks/history
+baseline_entry=v0.3.25-73b557c-override-publication-recovery-100k
+baseline_release=v0.3.25
+baseline_commit=73b557c09ebf494027b2d025b3bd196b109ea2f1
+baseline_captured_at=2026-12-17T10:54:35.66884923Z
+baseline_host=miladyos-r42 Linux 7.3.0-1004-oem x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
+baseline_toolchain=go1.26.5 linux/amd64 (GOTOOLCHAIN=go1.26.5)
+baseline_purpose=Intermediate 100k delivery recovery override capture on tmpfs (not part of the canonical smoke or full profile)
+baseline_profile=smoke
+baseline_label=override-publication-recovery-100k
+baseline_source=testdata/benchmarks/publication-recovery-100k-override-73b557c.jsonl
+baseline_caveat=Base HEAD 73b557c09ebf494027b2d025b3bd196b109ea2f1 (v0.3.25) in a shared M6 worktree with uncommitted sibling edits at capture time (backfill_exec.go, backfill_frozen.go, backfill_scaling_bench_test.go, client/sideeffects.go, datum_engine.go, docs); the benchmark binary was built from that working tree, not bare 73b557c.
+baseline_caveat=Raw metrics copied unmodified from testdata/benchmarks/publication-recovery-100k-override-73b557c.jsonl. Captured with SANDMAN_BENCH_MODE=smoke SANDMAN_BENCH_DELIVERIES=100000 SANDMAN_BENCH_PENDING_DELIVERIES=10 on /tmp tmpfs, not full mode.
+baseline_caveat=Not auto-selected as a smoke or full baseline (label != profile); not directly comparable to the full 1M ext4 baseline because fixture size and filesystem differ.
+baseline_artifact=testdata/benchmarks/history/v0.3.25-73b557c-override-publication-recovery-100k/metrics.jsonl
+profile=smoke
+current=testdata/benchmarks/publication-recovery-100k-override-73b557c.jsonl
+tolerance_default=25%
+=== history comparison ===
+[PASS] BenchmarkPublicationRecovery.completed_deliveries: current=100000 baseline=100000 (fixture/invariant match)
+[PASS] BenchmarkPublicationRecovery.cost_rate_usd_per_hr: current=0.5 baseline=0.5 delta=+0.00% tolerance=25% limit=0.625 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.cost_usd: current=0.0001914796115 baseline=0.0001914796115 delta=+0.00% tolerance=25% limit=0.0002393495144 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.cpu_ms: current=1565.755 baseline=1565.755 delta=+0.00% tolerance=25% limit=1957.19375 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.cpu_pct: current=113.571346 baseline=113.571346 delta=+0.00% tolerance=25% limit=141.9641826 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.cpu_sys_ms: current=627.974 baseline=627.974 delta=+0.00% tolerance=25% limit=784.9675 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.cpu_user_ms: current=937.781 baseline=937.781 delta=+0.00% tolerance=25% limit=1172.22625 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.disk_write_bytes: current=0 baseline=0 delta=0.00% tolerance=25% limit=0 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.disk_write_mb: current=0 baseline=0 delta=0.00% tolerance=25% limit=0 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.fixture_files: current=100020 baseline=100020 (fixture/invariant match)
+[PASS] BenchmarkPublicationRecovery.fixture_mb: current=24.32232285 baseline=24.32232285 delta=+0.00% tolerance=25% limit=30.40290356 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.heap_mb: current=23.37760925 baseline=23.37760925 delta=+0.00% tolerance=25% limit=29.22201157 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.iterations: current=1 baseline=1 (fixture/invariant match)
+[PASS] BenchmarkPublicationRecovery.journal_files: current=100010 baseline=100010 (fixture/invariant match)
+[PASS] BenchmarkPublicationRecovery.op_alloc_mb: current=175.2580872 baseline=175.2580872 delta=+0.00% tolerance=25% limit=219.0726089 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.op_ms: current=1378.653203 baseline=1378.653203 delta=+0.00% tolerance=25% limit=1723.316504 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.peak_rss_mb: current=53.05859375 baseline=53.05859375 delta=+0.00% tolerance=25% limit=66.32324219 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.pending_deliveries: current=10 baseline=10 (fixture/invariant match)
+[PASS] BenchmarkPublicationRecovery.read_syscall_bytes: current=25533928 baseline=25533928 delta=+0.00% tolerance=25% limit=31917410 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.resolved_deliveries: current=10 baseline=10 delta=+0.00% tolerance=25% limit=7.5 direction=higher-is-better
+[PASS] BenchmarkPublicationRecovery.setup_ms: current=871.515345 baseline=871.515345 delta=+0.00% tolerance=25% limit=1089.394181 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.wall_ms: current=1378.653203 baseline=1378.653203 delta=+0.00% tolerance=25% limit=1723.316504 direction=lower-is-better
+[PASS] BenchmarkPublicationRecovery.write_syscall_bytes: current=8757 baseline=8757 delta=+0.00% tolerance=25% limit=10946.25 direction=lower-is-better
+benchmark-history history: profile=smoke baseline=v0.3.25-73b557c-override-publication-recovery-100k compared=23 passed=23 failures=0 missing=0 new=0 ignored=0 ignored_records=0
+benchmark-history compare: PASS

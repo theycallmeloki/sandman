@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit test-lifecycle benchmark-budgets install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-race test-benchmark-history benchmark-budgets benchmark-smoke check-lifecycle-docs-policy rollout-rollback-drill release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -78,14 +78,95 @@ test-lifecycle:
 	SANDMAN_LIFECYCLE_MAX_SECONDS="$(LIFECYCLE_MAX_SECONDS)" \
 	$(GO) test -count=1 -timeout $(LIFECYCLE_TIMEOUT) ./internal/lifecycle
 
+# test-json-contracts: stable JSON output/error-envelope contracts
+# (docs/json-contracts.md). The unanchored regex picks up both
+# TestJSONContract* and Test*JSONContract* names across the root, client, CLI,
+# and project packages.
+test-json-contracts:
+	@echo "==> JSON output contracts"
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run 'JSONContract' . ./client ./internal/cli ./internal/project
+
+# test-architecture: dependency and package-state boundary guard.
+test-architecture:
+	@echo "==> architecture boundary tests"
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestArchitectureBoundary' .
+
+# test-compatibility: mixed-version compatibility contract/matrix tests
+# (docs/compatibility.md). TestCompatibilityMatrix* covers the old/new
+# CLI/daemon/worker wire contracts, state/backup fixtures, and expected
+# pass/fail/unsupported outcomes.
+test-compatibility:
+	@echo "==> compatibility matrix tests"
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .
+
+# test-benchmark-history: deterministic fixture tests for the benchmark
+# baseline history/regression tool (docs/benchmark-history.md).
+test-benchmark-history:
+	@echo "==> benchmark history tool tests"
+	scripts/benchmark-history-test.sh
+
+# test-race: bounded race-detector run for one shard of packages. CI invokes
+# this target from a matrix (.github/workflows/go.yml) so no runner carries
+# the full race cost. Override RACE_PACKAGES with a space-separated package
+# list and RACE_TIMEOUT with the go test timeout; unknown packages fail fast
+# before compiling.
+RACE_PACKAGES ?= .
+RACE_TIMEOUT ?= 10m
+test-race:
+	@echo "==> race shard: packages=$(RACE_PACKAGES) timeout=$(RACE_TIMEOUT)"
+	@CGO_ENABLED=1 $(GO) list $(RACE_PACKAGES) >/dev/null || { echo "test-race: unknown package in RACE_PACKAGES=$(RACE_PACKAGES)" >&2; exit 2; }
+	CGO_ENABLED=1 $(GO) test -race -count=1 -timeout $(RACE_TIMEOUT) $(RACE_PACKAGES)
+
 # benchmark-budgets: validate the smoke and full benchmark budget configs.
-# CI runs the smoke benchmark suite against the smoke profile separately
-# (`scripts/benchmarks.sh --mode smoke` + `scripts/check-benchmark-budgets`);
-# full qualification metrics are evaluated with `SANDMAN_BENCH_QUALIFY_METRICS`.
+# CI runs the bounded smoke benchmark suite via `make benchmark-smoke`; full
+# qualification metrics are evaluated with `SANDMAN_BENCH_QUALIFY_METRICS`.
 benchmark-budgets:
 	scripts/check-benchmark-budgets --validate-config \
 		--config scripts/benchmark-budgets/smoke.yaml \
 		--config scripts/benchmark-budgets/full.yaml
+
+# benchmark-smoke: validate the budget configs, capture bounded smoke metrics,
+# and evaluate them against the smoke profile. Wrapped in a wall-clock timeout
+# so a hang fails instead of stalling CI; the temporary metrics file is removed
+# on exit. Full/10 GiB benchmark runs stay opt-in release qualification work.
+BENCHMARK_SMOKE_TIMEOUT ?= 10m
+benchmark-smoke: benchmark-budgets
+	@set -e; \
+	metrics=$$(mktemp "$${TMPDIR:-/tmp}/sandman-smoke.XXXXXX") || exit 1; \
+	trap 'rm -f "$$metrics"' EXIT; \
+	timeout_cmd=$$(command -v timeout || command -v gtimeout || true); \
+	echo "==> benchmark smoke (timeout=$(BENCHMARK_SMOKE_TIMEOUT), metrics=$$metrics)"; \
+	if [ -n "$$timeout_cmd" ]; then \
+		"$$timeout_cmd" $(BENCHMARK_SMOKE_TIMEOUT) scripts/benchmarks.sh --mode smoke --metrics "$$metrics"; \
+	else \
+		scripts/benchmarks.sh --mode smoke --metrics "$$metrics"; \
+	fi; \
+	scripts/check-benchmark-budgets --config scripts/benchmark-budgets/smoke.yaml --metrics "$$metrics"
+
+# rollout-rollback-drill: stub-environment staged rollout + rollback exercise
+# using the real rollout-worker.sh (docs/rollout-rollback-drill.md).
+rollout-rollback-drill:
+	@echo "==> staged rollout and rollback drill"
+	scripts/rollout-rollback-drill.sh
+
+# check-lifecycle-docs-policy: deterministic lifecycle/state documentation
+# policy gate. Verifies required docs and relative links, then runs targeted
+# state-ownership and lifecycle model alignment guards. Bounded and
+# in-process; no full-suite scan, Docker, or benchmark run.
+check-lifecycle-docs-policy:
+	@echo "==> lifecycle/state docs policy"
+	scripts/check-lifecycle-docs-policy.sh
+
+# release-qualify: run the bounded deterministic release qualification gates
+# locally (the same gates wired into CI and scripts/release-check.sh):
+# lifecycle docs policy, third-audit, lifecycle, JSON contracts, architecture
+# boundaries, compatibility matrix, benchmark history tool tests, and benchmark
+# budget config validation.
+# It does not run the full benchmark or conformance suites; use
+# `make benchmark-smoke` for the bounded smoke profile and CI/nightly for the
+# docker-backed conformance shards.
+release-qualify: check-lifecycle-docs-policy test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-benchmark-history benchmark-budgets
+	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and
 # registered (requires kubectl; SANDMAN_ADDR + sandman on PATH for the

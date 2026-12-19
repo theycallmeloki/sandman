@@ -175,7 +175,10 @@ Restore procedure:
    across publication and transaction crash boundaries.
 5. Secrets are excluded from backups by design (`secrets/` and per-job secret
    mounts). Restore secret material from the operator-controlled secret store,
-   then verify affected pipelines.
+   then verify affected pipelines. Every root's restore behavior is declared
+   in [state-ownership.md](state-ownership.md); rollback across a metadata
+   migration boundary requires the verified pre-upgrade backup described in
+   [upgrade-recovery.md](upgrade-recovery.md).
 
 ## Storage accounting and retention
 
@@ -193,8 +196,8 @@ sandman gc --dry-run [--json]
  capacity, plus read-only attribution (`byRepository` and `byPipeline`) that
  reconciles to the report totals. `reclaimableKnown=false` or
  `capacity.known=false` means unknown, not zero. Retention, GC, and storage
- accounting consume the root ownership and eligibility declarations in
- [state-ownership.md](state-ownership.md); see
+ accounting consume the root ownership, backup inclusion, and eligibility
+ declarations in [state-ownership.md](state-ownership.md); see
  [storage-retention.md](storage-retention.md) for the JSON contract.
 
 `retention plan` is read-only. It lists `terminal_jobs_scratch`, `logs`,
@@ -295,10 +298,13 @@ migrations are idempotent; backfill (schema 1→2) and trigger ledger (legacy
 → v2 plus `.seen.json` merge) migrations rewrite records atomically.
 Backup-before-upgrade is mandatory, and rollback requires restoring a verified
 pre-upgrade backup when downgrading across migration boundaries (notably
-v0.3.9 trigger replay state). See [migrations.md](migrations.md) for the
-registry, step semantics, upgrade procedure, and rollback constraints, and
-[compatibility.md](compatibility.md) for the tested old/new CLI, worker/daemon,
-state, and backup compatibility matrix.
+v0.3.9 trigger replay state). The `metadata` root itself is declared in
+[state-ownership.md](state-ownership.md). See [migrations.md](migrations.md)
+for the registry, step semantics, upgrade procedure, and rollback
+constraints, [upgrade-recovery.md](upgrade-recovery.md) for status
+diagnostics, interruption recovery, validation commands, and restore
+rollback boundaries, and [compatibility.md](compatibility.md) for the tested
+old/new CLI, worker/daemon, state, and backup compatibility matrix.
 
 ## Long-running installation lifecycle
 
@@ -385,8 +391,9 @@ bash scripts/rolling-upgrade-smoke.sh                  # stub-command smoke proo
 
 Rolling upgrades validate both release pins, apply the hook, then drain,
 delete one pod, wait Ready/new image, and undrain per worker before final
-version verification. See [worker-draining.md](worker-draining.md) and
-[rolling-upgrades.md](rolling-upgrades.md).
+version verification. See [worker-draining.md](worker-draining.md),
+[rolling-upgrades.md](rolling-upgrades.md), and the executed
+[rollout/rollback drill report](rollout-rollback-drill.md).
 
 ### Graceful shutdown
 
@@ -427,10 +434,19 @@ alerts.
 - Use `backup verify` before any restore; verification does not modify live
   state. A restore is an offline procedure into a stopped daemon's state
   directory, not a live overlay.
- - Keep secrets out of command lines/logs; backups exclude the secret store and
-   per-job secret mounts, and the health/explain/storage/retention surfaces
-   redact secret values and host paths. Restore secrets separately after a
-   restore. Every state root's owner, authority, recovery, and lifecycle
-   behavior is declared in [state-ownership.md](state-ownership.md); do not add
-   a durable state directory without a registry declaration (the CI guard test
-   fails otherwise).
+- Keep secrets out of command lines/logs; backups exclude the secret store and
+  per-job secret mounts, and the health/explain/storage/retention surfaces
+  redact secret values and host paths. Restore secrets separately after a
+  restore. Every state root's owner, authority, recovery, and lifecycle
+  behavior is declared in [state-ownership.md](state-ownership.md); do not add
+  a durable state directory without a registry declaration (the CI guard test
+  fails otherwise).
+
+### Third-audit acceptance and evidence
+
+Operator acceptance steps and runbook coverage are in
+[third-audit-acceptance.md](third-audit-acceptance.md); resolution evidence
+(B1-B10 fixtures, benchmarks, compatibility matrix, and explicit limitations)
+is in [third-audit-verification.md](third-audit-verification.md). The archived
+audit scope/provenance and deferrals are in
+[third-audit-archive.md](third-audit-archive.md).

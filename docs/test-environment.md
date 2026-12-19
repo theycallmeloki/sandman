@@ -1,0 +1,94 @@
+# Test environment and determinism
+
+This document records the environment assumptions for the bounded verification
+suites and the conventions used to keep tests deterministic under parallel
+package load. The guidance applies to local runs and CI; it is not a product
+feature contract.
+
+## Required tools
+
+- Go toolchain matching `go.mod` (`GOTOOLCHAIN` is pinned in CI and release
+  instructions).
+- Node 18+ for `make test-k8s` (`deploy/k8s/test/sync.test.js`).
+- Docker daemon for the container-backed conformance subset and the smoke
+  benchmarks. Tests that require Docker call `dockerAvailable()` and skip with
+  an explicit message when it is absent; they never silently pass.
+- `kubectl` only for the cluster smoke script (`make smoke-k8s`), never for the
+  bounded unit/conformance suites.
+
+## Network and port assumptions
+
+- Unit and in-process tests must bind ephemeral loopback ports (`127.0.0.1:0`
+  or an explicit `freePort()` helper). Fixed well-known ports are reserved for
+  parsing/mock-address fixtures and must not be opened by a test.
+- Daemon/worker harnesses bind loopback only. Tests must not assume outbound
+  internet access; container images and `apk`/package commands used by the
+  conformance suite require the prepared Docker image cache noted in
+  `conformance/` and CI's image preparation step.
+- Service tests allocate the external service port with `freePort()` rather
+  than hard-coding a port, so parallel runs cannot collide on the control-plane
+  relay listener.
+- Tests invoked by `make test-third-audit`, `make test-lifecycle`, and the
+  bounded race shards must not depend on a listening port being free across
+  process boundaries; they use in-process fakes or ephemeral listeners.
+
+## Environment isolation
+
+- Do not export daemon auth variables (`SANDMAN_ADDR`, `SANDMAN_AUTH_USER`,
+  `SANDMAN_AUTH_PASSWORD`, `SANDMAN_AUTH_PASSWORD_FILE`) into a test shell that
+  starts in-process conformance daemons; they enable Basic Auth and cause the
+  local test client to receive `401 unauthorized`. Unset them or run the suite
+  in a clean environment.
+- Conformance and CLI smoke tests use temporary state directories and isolated
+  `HOME`/config paths; they must not touch the operator's real state root or
+  context files.
+- Locale-dependent output is avoided or asserted structurally (JSON fields,
+  sorted lists) rather than by translated text.
+
+## Timing and cleanup conventions
+
+- Wait on observable state (job terminal record, host registration, file
+  creation, listener readiness) with a bounded deadline instead of a fixed
+  sleep. Polling helpers should use short intervals and report the last
+  observed state on timeout.
+- Terminal job records may be persisted before settlement's deferred cleanup
+  and dedup writes complete. Tests asserting on post-settlement resources,
+  active reservations, dedup files, or running handles must wait for the job
+  goroutine/running-handle count to reach zero (see `waitForJobCleanup` in
+  `shutdown_test.go`) rather than reading the terminal record alone.
+- Shutdown tests must release child processes and temporary state before
+  returning; conformance harnesses pre-kill orphaned children by parent PID on
+  test failure as a belt-and-braces measure.
+- Do not make tests depend on wall-clock ordering between independent jobs.
+  When testing timeout boundaries, assert a tolerance around the configured
+  deadline and never reuse a job ID or dedup namespace across subtests.
+
+## Known flake classes resolved
+
+- **Terminal-before-cleanup assertions:** quota, deadline, disk-pressure, and
+  worker-loss tests now use `waitForJobCleanup` before inspecting deferred
+  resource release.
+- **Auto-triggered job races:** tests spawning a manual job for a pipeline that
+  also auto-triggers wait for their own job ID to settle instead of selecting
+  the first terminal job for the pipeline.
+- **Replay dedup snapshots:** replay regression tests wait for the original
+  job's deferred dedup write before snapshotting the live dedup table.
+- **Fixed service port:** `conformance/service_test.go` allocates its external
+  relay port dynamically instead of hard-coding `31801`.
+- **Conformance timeout expectation:** timeout conformance asserts the M8
+  structured `job_timeout:` reason and timeout evidence instead of the legacy
+  plain cancellation text.
+
+## Commands
+
+```sh
+# bounded third-audit and lifecycle suites
+make test-third-audit
+make test-lifecycle
+
+# compatibility matrix (after M9 wiring)
+go test -count=1 -run '^TestCompatibilityMatrix' .
+
+# race detector over the bounded package set
+go test -race -count=1 -timeout 10m .
+```

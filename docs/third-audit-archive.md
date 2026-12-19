@@ -1,0 +1,190 @@
+# Third-audit archive: scope, provenance, and deferred decisions
+
+This document is the M9 `.5.16` archive record for the third architecture and
+product audit. It fixes the audit provenance, the findings reviewed, the
+scope limits, and the decisions that remain explicitly deferred. It is an
+index and decision record, not an implementation walkthrough; resolution
+evidence is in [`third-audit-verification.md`](third-audit-verification.md),
+the M5 regression details are in
+[`third-audit-regressions.md`](third-audit-regressions.md), and operator
+acceptance is in [`third-audit-acceptance.md`](third-audit-acceptance.md).
+
+## Audit provenance
+
+| Field | Record |
+| --- | --- |
+| Audit | Sandman third architecture and product audit (bead `sandman-9j9`) |
+| Reviewed commit | `807038a` (`chore(release): pin worker-v0.3.21`) |
+| Comparison base | `4063e29` (`chore(release): pin worker-v0.3.9`) |
+| Theme | Interactions between historical execution, shared state, external side effects, persistence lifecycle, and recovery, plus developer adoption, long-running installation operations, and verification/qualification |
+| Findings | Reproduced `B1`-`B10` (historical execution correctness, backfill scaling, persistent-state ownership) |
+| Implementation milestones | M5 historical execution correctness (`8c5840f`, `517e9cb`, `2c0499e`); M6 execution identity/platform lifecycle (`4684735`, `8e9e24c`, `e90c0ca`, `ca7ed48`, `757d010`, `99f187d`, `e406551`); M7 developer adoption (`66058cb`, `82461da`, `57e54ac`, `5911e4d`, `b379758`); M8 long-running installations (`57c0b62`, `e1a3373`, `de2bf2c`); M9 verification/qualification updates (current tree) |
+| Evidence baseline | `main` at `42b3fb4`; current release pin `v0.3.29` (tag `ef8345d`) |
+| Fixture provenance | `testdata/migrations/provenance.json`: reconstructed from tagged release sources (struct tags, store layout, backup inventory), not live operator state |
+
+Commit references above are the milestones recorded by the corresponding
+audit milestones; the authoritative resolution test/benchmark/contract map
+is [`third-audit-verification.md`](third-audit-verification.md).
+
+## Audit findings (`B1`-`B10`)
+
+The findings drove focused implementation tracks M5-M8; each is addressed by
+tests and documented contracts, with limits recorded in the verification
+index.
+
+| Finding | Defect class | Disposition |
+| --- | --- | --- |
+| B1 | Replay used live pipeline-version cache/dedup and mutable outputs | Resolved in M5: recorded version/identity, isolated replay cache namespace, version-aware equivalence, immutable output carry. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
+| B2 | Historical execution mutated live egress/stats/dedup/downstream/pipeline state | Resolved in M5/M6: explicit persisted side-effect policy with historical defaults and dispatch/settlement validation. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
+| B3 | Project apply could delete repositories after an ambiguous/lost response | Resolved in M5: idempotent server-owned deployment transaction and durable outcome discovery. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
+| B4 | Multi-input historical backfills could perform zero work | Resolved in M5: complete original/explicit leaf bindings, rejection of unresolved pairing, recursive leaf alignment. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
+| B5 | Backups omitted backfill state and progress | Resolved in M5: `backfills` included in archive/verify/restore with resume safety. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
+| B6 | Cancelling backfills could remain stuck in dispatch without a durable job | Resolved in M5: cancellation convergence/invariants and restart idempotence. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
+| B7 | Backfill dispatch could drift with later pipeline versions/restarts | Resolved in M5: full execution plan frozen at acceptance, validated at dispatch, legacy migration. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
+| B8 | Failed-only replay carried mutable live-dedup outputs | Resolved in M5: immutable per-datum `datumResults` and identity-validated carry. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
+| B9 | Legacy single-record backfill metadata scaled quadratically over a lifecycle | Resolved in M6: compact manifest, immutable plan chunks, bounded progress chunks, legacy migration. Evidence and measurement caveats in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
+| B10 | Persistent-state ownership/lifecycle was inconsistent and undocumented | Resolved in M6: central state registry drives backup/restore/reset/retention/GC/storage, generated ownership doc, CI guard, migration framework. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
+
+The M5 cross-feature matrix and `B1`-`B8` fixtures are recorded in
+[`third-audit-regressions.md`](third-audit-regressions.md); the permanent
+`B1`-`B10` fixture map is
+[`third-audit-fixtures.md`](third-audit-fixtures.md).
+
+## Scope limits
+
+Included in the third-audit implementation and M9 verification:
+
+- Historical execution correctness (replay, failed-only replay, backfill,
+  input binding/retarget identity, side-effect policy, manifests/provenance).
+- Execution identity and platform lifecycle (immutable execution plans,
+  version-aware cache/dedup identity, state ownership, migration framework
+  and previous-release fixtures, chunked backfill metadata, lifecycle models,
+  large-scale benchmark qualification).
+- Developer adoption (init/dev/contexts workflows, promotion/rollback,
+  quality gates/quarantine, Python SDK, streaming transfer interfaces,
+  dataset diff/lineage/impact/trace, placement scoring).
+- Long-running installation operations (backup schedules/restore drills,
+  worker draining, capability negotiation, rolling upgrades, quotas,
+  disk-pressure admission pause/safe reclaim, capacity reports, durable
+  notifications, execution deadlines, graceful daemon/worker shutdown).
+- Verification/compatibility/qualification documentation and fixtures.
+
+Outside this archive and not claimed as complete here:
+
+- Full identity, RBAC, and multi-tenancy. This remains deferred under the
+  seven conditions in
+  [security/sandman-threat-model.md](security/sandman-threat-model.md).
+- Sandboxing of user-transform external writes; Sandman isolates only its
+  managed side effects ([reproduce-replay.md](reproduce-replay.md)).
+- Cross-daemon coordination, distributed transactions, or cross-repository
+  promotion in promotion schema v1
+  ([promotion.md](promotion.md)).
+- Executable compatibility with retained old-release binaries; compatibility
+  evidence is contract tests and reconstructed fixtures
+  ([compatibility.md](compatibility.md), `testdata/migrations/provenance.json`).
+- Live cluster hardware remediation or uncordon/reboot decisions; operator
+  node decisions are outside this repository (see blocker below).
+
+## Explicit deferrals and blockers
+
+These items are not completed/qualified and must not be reported as passed:
+
+1. **Full-scale and 50 GiB benchmarks are not fully run.**
+   - `RetentionSweep` at 1,000,000 terminal directories is **not measured**;
+     only the 100,000-directory tmpfs override is measured
+     ([benchmark-baselines.md](benchmark-baselines.md#11-retention-sweep--1000000-target-not-measured-100000-override-measured)).
+   - The full-profile baseline has not been re-captured on a clean
+     qualification runner with sufficient free space/inodes; existing full
+     numbers were single-sample on a near-full ext4 and include the 1M
+     delivery recovery cleanup-timeout caveat (no final PASS line).
+   - `BenchmarkResolveView100kHistory` is not in the tree; the nightly
+     workflow emits a notice until it lands (`sandman-wcb.9.3`).
+   - Full `TriggerRecovery` sizes remain optional/advisory in the full budget
+     config.
+   - The 50 GiB file / 8 GiB worker streaming qualification has **not run**.
+     Only a scaled 1 GiB materialization benchmark exists (see
+     [streaming-transfer.md](streaming-transfer.md)); a full run still
+     requires a 50 GiB fixture on a real local filesystem, an enforced 8 GiB
+     cgroup limit, container cgroup peak readback, and an actual streaming
+     transform container. Do not cite the scaled result as a 50 GiB pass.
+   - Full 1M ext4 re-measurement after optimization passes was not run.
+2. **Staged rollout/rollback drill (`sandman-9j9.5.12`): test-environment
+   drill executed; live cluster drill remains deferred.** The deterministic
+   test-environment drill in
+   [`scripts/rollout-rollback-drill.sh`](../scripts/rollout-rollback-drill.sh)
+   ran the real `scripts/rollout-worker.sh` against a stub
+   Kubernetes/docker/sandman environment from a mixed worker fleet
+   (`worker-v0.3.27`/`worker-v0.3.28`, staged `0.3.29` pin), verified serial
+   drain/delete/undrain ordering and final fleet version verification, then
+   rolled back to `worker-v0.3.28` and verified pins and fleet state. Observed
+   output and timings are in
+   [rollout-rollback-drill.md](rollout-rollback-drill.md); the mixed-version
+   compatibility probe (`TestCompatibilityMatrixMixedWorkerDaemonWireContracts`)
+   passed. This is stub-environment evidence only, not live cluster
+   qualification. The live cluster drill of daemon/worker mixed-version
+   rollout and rollback has not been performed: the `talos-koo` node is
+   **NotReady** in the test environment, so a live cluster rollout cannot be
+   qualified there. Earlier cluster recovery notes (`sandman-pod`) also
+   recorded Talos node degradation with residual NotReady/SchedulingDisabled
+   nodes and explicitly required operator decision before uncordon/reboot.
+   Do not uncordon, reboot, or delete pods to force this drill without the
+   operator decision.
+   - Completed deterministic evidence also includes stub-command rollout
+     smoke `scripts/rolling-upgrade-smoke.sh` (documented output
+     `rolling-upgrade-smoke: OK`) and the k8s hook unit test
+     (`node --test deploy/k8s/test/sync.test.js`); live
+     `bash deploy/k8s/test/smoke.sh` is not qualified by this archive. See
+     [rolling-upgrades.md](rolling-upgrades.md) and
+     [worker-draining.md](worker-draining.md).
+3. **Post-implementation recheck (`sandman-9j9.5.11`) executed.**
+   The deterministic M9 recheck results (qualification gates, smoke
+   benchmark, rollout/rollback drill, targeted race, vet/lint, release-check
+   pin mode, secret scan, and document links) are recorded in
+   [third-audit-verification.md](third-audit-verification.md). This archive
+   remains an evidence map; it does not substitute for a fresh full-suite,
+   full-benchmark, or live-cluster recheck.
+4. **Historical input policy deferrals.** Backfill supports `original` and
+   `explicit`; reserved values `current` and `as-of` are rejected as not yet
+   implemented ([backfill.md](backfill.md)). Cross-repository promotion is
+   unsupported in schema version 1 and would require a new materialization
+   contract/schema ([promotion.md](promotion.md)).
+5. **Legacy-evidence and backup limitations.** Failed-only replay of legacy
+   job records without durable per-datum evidence reports carried datums as
+   unreplayable rather than guessing. v0.3.9 backups are unversioned and
+   rejected by current `backup verify`; v0.3.18/v0.3.21 backup manifests fail
+   current verification on the newer state inventory but remain extractable
+   through current startup migration (see
+   [compatibility.md](compatibility.md)).
+6. **Security/identity deferral.** Full identity, RBAC, and tenancy remain
+   deferred under the seven conditions in
+   [security/sandman-threat-model.md](security/sandman-threat-model.md). If
+   any condition fails, stop treating the LAN as the security boundary and
+   complete that work before production data.
+7. **Transform external writes.** Sandman cannot sandbox, intercept, or
+   observe user transform writes to external systems; historical execution
+   requires operator review of transform safety/idempotence
+   ([reproduce-replay.md](reproduce-replay.md#transform-external-writes-warning)).
+8. **Not-part-of-audit-definition items.** No automatic merge/rebase of
+   ordinary branch conflicts, exactly-once external transform effects, global
+   ordering across independent repositories/pipelines, general MVCC
+   transactions, or repair of operator-deleted/corrupted state beyond the
+   documented procedures ([correctness-invariants.md](correctness-invariants.md)
+   section 8).
+
+## Related records
+
+- [Third-audit verification and evidence index](third-audit-verification.md)
+- [Third-audit operator acceptance checklist](third-audit-acceptance.md)
+- [Third-audit M5 regressions and cross-feature evidence](third-audit-regressions.md)
+- [Third-audit permanent fixtures](third-audit-fixtures.md)
+- [Correctness invariants](correctness-invariants.md)
+- [Compatibility matrix](compatibility.md),
+  `testdata/compatibility/expected-outcomes.json`, and
+  [migrations](migrations.md)
+- [State ownership](state-ownership.md) and [backup](backup.md)
+- [Release qualification gates](release-qualification.md) and
+  [test environment](test-environment.md)
+- [Upgrade and interrupted-migration recovery](upgrade-recovery.md)
+- [Benchmark baselines](benchmark-baselines.md) and [benchmarks](benchmarks.md)
+- [Runbook operations](runbook-operations.md),
+  [runbook alerts](runbook-alerts.md), and [threat model](security/sandman-threat-model.md)

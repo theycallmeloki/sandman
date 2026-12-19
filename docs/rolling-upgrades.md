@@ -54,6 +54,11 @@ verification, and rejection of mismatched release pins. Output:
 
 ## Safe rollback
 
+For the executed test-environment staged rollout/rollback drill evidence and
+limitations, see [rollout-rollback-drill.md](rollout-rollback-drill.md) (run
+with `scripts/rollout-rollback-drill.sh` or
+`make rollout-rollback-drill`).
+
 1. If the fault is in a newly upgraded worker, drain its host first with
    `sandman host drain <node> --timeout 5m --cancel-policy wait --wait`.
 2. Re-run `scripts/rollout-worker.sh <previous-version> --yes --skip-push`

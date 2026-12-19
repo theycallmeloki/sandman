@@ -1,0 +1,352 @@
+{
+  "format": "sandman-compatibility-matrix",
+  "version": 1,
+  "documentation": "docs/compatibility.md",
+  "provenance": "testdata/migrations/provenance.json",
+  "evidence": "contract-fixtures-no-old-binaries",
+  "note": "The harness retains no previous-release binaries. pass = the contract-compatible behavior is verified; fail = the combination is expected to fail explicitly (rejection/refusal/error) and the test pins that failure; unsupported = the combination is not executable or not supported in this harness and is recorded as a documented limitation.",
+  "cases": [
+    {
+      "id": "old-cli-text-handshake-new-daemon",
+      "dimension": "cli-daemon",
+      "from": "v0.3.9..v0.3.23",
+      "to": "current",
+      "outcome": "pass",
+      "evidence": "TestCompatibilityMatrixOldCLITextHandshakeWithCurrentDaemon",
+      "detail": "Legacy HELLO sandman/0.1 fixture receives OK node=... version=... and NODES is served by the current text protocol."
+    },
+    {
+      "id": "old-cli-http-endpoints-new-daemon",
+      "dimension": "cli-daemon",
+      "from": "v0.3.9..v0.3.21",
+      "to": "current",
+      "outcome": "pass",
+      "evidence": "TestCompatibilityMatrixOldCLIHTTPEndpointsAndBodiesAcceptedByCurrentDaemon",
+      "detail": "Recorded v0.3.9-v0.3.21 read endpoints route and legacy repo/secret/pipeline/transaction request bodies are accepted."
+    },
+    {
+      "id": "old-cli-new-feature-endpoints",
+      "dimension": "cli-daemon",
+      "from": "v0.3.9..v0.3.21",
+      "to": "current",
+      "outcome": "unsupported",
+      "evidence": "compatLegacyHTTPReadEndpoints inventory",
+      "detail": "Post-release endpoints (capabilities, promotions, backfills) are absent from the old client inventory; old binaries cannot call them and are not retained."
+    },
+    {
+      "id": "new-cli-old-daemon-existing-calls",
+      "dimension": "cli-daemon",
+      "from": "current",
+      "to": "v0.3.9..v0.3.21",
+      "outcome": "pass",
+      "evidence": "TestCompatibilityMatrixNewCLIAgainstOldDaemonCapabilities",
+      "detail": "Old version/job-list response shapes and v0.3.18/v0.3.21 manifest documents decode with current client types and empty additive fields."
+    },
+    {
+      "id": "new-cli-old-daemon-absent-endpoints",
+      "dimension": "cli-daemon",
+      "from": "current",
+      "to": "v0.3.9..v0.3.21",
+      "outcome": "fail",
+      "evidence": "TestCompatibilityMatrixNewCLIAgainstOldDaemonCapabilities",
+      "detail": "Endpoints absent from the old daemon return a readable *client.Error status 404; there is no silent fallback."
+    },
+    {
+      "id": "old-worker-new-daemon",
+      "dimension": "worker-daemon",
+      "from": "v0.3.9..v0.3.21",
+      "to": "current",
+      "outcome": "pass",
+      "evidence": "TestCompatibilityMatrixMixedWorkerDaemonWireContracts",
+      "detail": "Legacy execRequest/execResult fixtures decode into current wire types without fabricated cache or missing-input fields."
+    },
+    {
+      "id": "new-daemon-old-worker",
+      "dimension": "daemon-worker",
+      "from": "current",
+      "to": "v0.3.9..v0.3.21",
+      "outcome": "pass",
+      "evidence": "TestCompatibilityMatrixMixedWorkerDaemonWireContracts",
+      "detail": "Current daemon dispatches to a legacy-shaped worker without cacheRef and accepts its legacy execResult."
+    },
+    {
+      "id": "old-daemon-new-worker",
+      "dimension": "daemon-worker",
+      "from": "v0.3.9..v0.3.21",
+      "to": "current",
+      "outcome": "pass",
+      "evidence": "TestCompatibilityMatrixMixedWorkerDaemonWireContracts",
+      "detail": "Current worker decodes the legacy execRequest body; malformed JSON is rejected before execution."
+    },
+    {
+      "id": "new-worker-old-daemon-registration",
+      "dimension": "worker-daemon",
+      "from": "current",
+      "to": "v0.3.9..v0.3.21",
+      "outcome": "pass",
+      "evidence": "TestCompatibilityMatrixMixedHostRegistrationAndWorkerToken",
+      "detail": "A legacy host-registration decoder ignores additive fields in the current worker registration shape."
+    },
+    {
+      "id": "worker-token-missing-header",
+      "dimension": "worker-token",
+      "from": "legacy worker without token",
+      "to": "token-enforcing current daemon/worker",
+      "outcome": "fail",
+      "evidence": "TestCompatibilityMatrixMixedHostRegistrationAndWorkerToken",
+      "detail": "Registration and exec without the token fail with 401 and WWW-Authenticate Bearer realm=\"sandman-worker\" before registry mutation or execution."
+    },
+    {
+      "id": "worker-token-present-header",
+      "dimension": "worker-token",
+      "from": "legacy worker with token",
+      "to": "token-enforcing current daemon",
+      "outcome": "pass",
+      "evidence": "TestCompatibilityMatrixMixedHostRegistrationAndWorkerToken",
+      "detail": "A legacy worker that presents the shared token joins the token-enforcing daemon."
+    },
+    {
+      "id": "worker-token-additive-header",
+      "dimension": "worker-token",
+      "from": "v0.3.21+ worker",
+      "to": "current/legacy peer",
+      "outcome": "pass",
+      "evidence": "TestCompatibilityMatrixWorkerTokenIsAdditiveHeader",
+      "detail": "X-Sandman-Worker-Token and SANDMAN_WORKER_TOKEN names are pinned; the header is additive and unknown to older peers."
+    },
+    {
+      "id": "capability-legacy-registration-warning",
+      "dimension": "capability-negotiation",
+      "from": "legacy worker (protocol omitted)",
+      "to": "current daemon",
+      "outcome": "pass",
+      "evidence": "TestCompatibilityMatrixExpectedOutcomes",
+      "detail": "Legacy registration is accepted as protocol 0 with legacyProtocol=true, a compatibilityWarning, and legacy streamInputs semantics."
+    },
+    {
+      "id": "capability-current-registration",
+      "dimension": "capability-negotiation",
+      "from": "current worker",
+      "to": "current daemon",
+      "outcome": "pass",
+      "evidence": "TestCompatibilityMatrixExpectedOutcomes",
+      "detail": "Current registration negotiates the declared protocol/capabilities with no compatibility warning."
+    },
+    {
+      "id": "capability-minor-skew-warning",
+      "dimension": "capability-negotiation",
+      "from": "v0.3.27 worker",
+      "to": "v0.3.28 daemon",
+      "outcome": "pass",
+      "evidence": "TestCompatibilityMatrixExpectedOutcomes",
+      "detail": "Same-major minor/patch skew is accepted with a compatibilityWarning."
+    },
+    {
+      "id": "capability-unparseable-version-warning",
+      "dimension": "capability-negotiation",
+      "from": "unparseable worker version",
+      "to": "current daemon",
+      "outcome": "pass",
+      "evidence": "TestCompatibilityMatrixExpectedOutcomes",
+      "detail": "An unparseable worker version is accepted with an explicit warning that version skew cannot be checked."
+    },
+    {
+      "id": "capability-major-skew-refusal",
+      "dimension": "capability-negotiation",
+      "from": "1.0.0 worker",
+      "to": "0.3.x daemon",
+      "outcome": "fail",
+      "evidence": "TestCompatibilityMatrixExpectedOutcomes",
+      "detail": "Major-version skew is refused with HTTP 426 before host registry mutation."
+    },
+    {
+      "id": "capability-unsupported-protocol-refusal",
+      "dimension": "capability-negotiation",
+      "from": "unsupported protocol (-1 or > current)",
+      "to": "current daemon",
+      "outcome": "fail",
+      "evidence": "TestCompatibilityMatrixExpectedOutcomes",
+      "detail": "Unsupported worker protocol values are refused with HTTP 426 before host registry mutation."
+    },
+    {
+      "id": "state-v0.3.9-load-migrate",
+      "dimension": "state-fixture",
+      "from": "v0.3.9 state",
+      "to": "current",
+      "outcome": "pass",
+      "evidence": "TestPreviousReleaseStateFixturesLoadAndMigrate",
+      "detail": "Legacy jobs/pipelines/triggers/transactions/repo store migrate at startup and load; trigger sidecar merges and is removed; legacy binding path preserved."
+    },
+    {
+      "id": "state-v0.3.18-load-migrate",
+      "dimension": "state-fixture",
+      "from": "v0.3.18 state",
+      "to": "current",
+      "outcome": "pass",
+      "evidence": "TestPreviousReleaseStateFixturesLoadAndMigrate",
+      "detail": "v1 input bindings, embedded job manifest, artifact manifest, health, trigger, and transaction fixtures load after startup migration."
+    },
+    {
+      "id": "state-v0.3.21-load-migrate",
+      "dimension": "state-fixture",
+      "from": "v0.3.21 state",
+      "to": "current",
+      "outcome": "pass",
+      "evidence": "TestPreviousReleaseStateFixturesLoadAndMigrate",
+      "detail": "v0.3.21 state including backfill schemaVersion 1 migrates to schemaVersion 2 with inputPolicy original and one migration warning."
+    },
+    {
+      "id": "synthetic-legacy-records-migrate",
+      "dimension": "state-fixture",
+      "from": "synthetic pre-schema records",
+      "to": "current",
+      "outcome": "pass",
+      "evidence": "TestSyntheticLegacyRecordsMigratePreservingFields",
+      "detail": "Missing schemaVersion fields materialize and unknown sentinel fields are preserved without duplicate warnings."
+    },
+    {
+      "id": "newer-record-schema-refusal",
+      "dimension": "state-fixture",
+      "from": "future record schemaVersion",
+      "to": "current",
+      "outcome": "fail",
+      "evidence": "TestMigrationRefusesNewerRecordSchema",
+      "detail": "Job, artifact, and backfill records newer than supported are refused with migrations.ErrNewerVersion and no rewrite."
+    },
+    {
+      "id": "backup-v0.3.9-current-verify",
+      "dimension": "backup-fixture",
+      "from": "v0.3.9 unversioned archive",
+      "to": "current verify",
+      "outcome": "fail",
+      "evidence": "TestPreviousReleaseBackupFixturesHaveExplicitLimitations",
+      "detail": "Current verify rejects the archive explicitly with missing manifest.json."
+    },
+    {
+      "id": "backup-v0.3.9-legacy-verifier",
+      "dimension": "backup-fixture",
+      "from": "v0.3.9 layout",
+      "to": "v0.3.9 verifier",
+      "outcome": "unsupported",
+      "evidence": "testdata/migrations/v0.3.9/backup/layout.json",
+      "detail": "v0.3.9 has no manifest verifier; restore was manual extraction and no old binary is retained."
+    },
+    {
+      "id": "backup-v0.3.9-manual-restore-startup",
+      "dimension": "backup-fixture",
+      "from": "v0.3.9 unversioned archive",
+      "to": "current startup",
+      "outcome": "pass",
+      "evidence": "TestPreviousReleaseBackupFixturesHaveExplicitLimitations",
+      "detail": "Manual extraction into an empty state directory then current startup migration loads the restored job."
+    },
+    {
+      "id": "backup-v0.3.18-current-verify",
+      "dimension": "backup-fixture",
+      "from": "v0.3.18 sandman-backup v1",
+      "to": "current verify",
+      "outcome": "fail",
+      "evidence": "TestPreviousReleaseBackupFixturesHaveExplicitLimitations",
+      "detail": "Current verify rejects the older declared state inventory with an explicit missing state root diagnostic."
+    },
+    {
+      "id": "backup-v0.3.18-legacy-verify",
+      "dimension": "backup-fixture",
+      "from": "v0.3.18 sandman-backup v1",
+      "to": "v0.3.18/v0.3.21 verifier contract",
+      "outcome": "pass",
+      "evidence": "legacyBackupVerify",
+      "detail": "The release's own verifier contract accepts its fixture archive."
+    },
+    {
+      "id": "backup-v0.3.18-restore-startup",
+      "dimension": "backup-fixture",
+      "from": "v0.3.18 archive",
+      "to": "current startup",
+      "outcome": "pass",
+      "evidence": "TestPreviousReleaseBackupFixturesHaveExplicitLimitations",
+      "detail": "Extraction into a stopped state directory and current startup migration loads the restored v0.3.18 job."
+    },
+    {
+      "id": "backup-v0.3.21-current-verify",
+      "dimension": "backup-fixture",
+      "from": "v0.3.21 sandman-backup v1",
+      "to": "current verify",
+      "outcome": "fail",
+      "evidence": "TestPreviousReleaseBackupFixturesHaveExplicitLimitations",
+      "detail": "Current verify rejects the older declared state inventory with an explicit missing state root diagnostic."
+    },
+    {
+      "id": "backup-v0.3.21-legacy-verify",
+      "dimension": "backup-fixture",
+      "from": "v0.3.21 sandman-backup v1",
+      "to": "v0.3.18/v0.3.21 verifier contract",
+      "outcome": "pass",
+      "evidence": "legacyBackupVerify",
+      "detail": "The release's own verifier contract accepts its fixture archive."
+    },
+    {
+      "id": "backup-v0.3.21-restore-startup",
+      "dimension": "backup-fixture",
+      "from": "v0.3.21 archive",
+      "to": "current startup",
+      "outcome": "pass",
+      "evidence": "TestPreviousReleaseBackupFixturesHaveExplicitLimitations",
+      "detail": "Extraction into a stopped state directory and current startup migration loads the restored v0.3.21 job."
+    },
+    {
+      "id": "backup-current-current-verify",
+      "dimension": "backup-fixture",
+      "from": "current archive",
+      "to": "current verify/restore",
+      "outcome": "pass",
+      "evidence": "TestCurrentBackupPreservesMetadataRegistryAndLegacyVerifier",
+      "detail": "Current backup verifies, contains metadata/versions.json, and restores into a compatible no-op startup state."
+    },
+    {
+      "id": "backup-current-legacy-verifier",
+      "dimension": "backup-fixture",
+      "from": "current archive",
+      "to": "v0.3.21 legacy verifier",
+      "outcome": "pass",
+      "evidence": "TestCurrentBackupPreservesMetadataRegistryAndLegacyVerifier",
+      "detail": "Current backup retains sandman-backup v1 and is accepted by the legacy v0.3.21 verifier contract."
+    },
+    {
+      "id": "backup-current-v0.3.9-cli",
+      "dimension": "backup-fixture",
+      "from": "current archive",
+      "to": "v0.3.9 CLI",
+      "outcome": "unsupported",
+      "evidence": "testdata/migrations/v0.3.9/backup/layout.json",
+      "detail": "v0.3.9 has no manifest verifier; restore is manual extraction and no executable old binary is retained."
+    },
+    {
+      "id": "rollback-restored-current-backup-older-binary",
+      "dimension": "rollback",
+      "from": "current backup restored state",
+      "to": "older migration-framework binary",
+      "outcome": "fail",
+      "evidence": "TestCurrentBackupPreservesMetadataRegistryAndLegacyVerifier",
+      "detail": "An older schema registry refuses the restored newer family version with migrations.ErrNewerVersion."
+    },
+    {
+      "id": "rollback-downgrade-pre-framework",
+      "dimension": "rollback",
+      "from": "post-migration current state",
+      "to": "v0.3.9-v0.3.21 binary",
+      "outcome": "unsupported",
+      "evidence": "docs/migrations.md#rollback-and-downgrade-constraints",
+      "detail": "Pre-framework binaries do not read metadata/versions.json and do not refuse newer state; trigger ledger v2 and removed .seen sidecars can lose replay state. No old binary is retained; restore a pre-upgrade backup instead."
+    },
+    {
+      "id": "rollback-pre-upgrade-backup-restore",
+      "dimension": "rollback",
+      "from": "pre-upgrade v0.3.21 backup",
+      "to": "stopped state dir + current startup contract",
+      "outcome": "pass",
+      "evidence": "TestPreviousReleaseBackupFixturesHaveExplicitLimitations",
+      "detail": "The documented rollback path restores a pre-upgrade backup into a stopped state directory; extraction and current startup migration load the restored state. The previous-release binary leg is not executable here (see rollback-downgrade-pre-framework)."
+    }
+  ]
+}

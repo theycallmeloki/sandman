@@ -67,6 +67,11 @@ jobs:
       - name: Test metacontroller worker hook
         run: node --test deploy/k8s/test/sync.test.js
 
+      - name: Lifecycle and state documentation policy
+        # Deterministic required-doc/link checks plus targeted state-ownership
+        # and lifecycle model alignment guards; no full-suite scan.
+        run: make check-lifecycle-docs-policy
+
       - name: Build
         run: go build -v ./...
 
@@ -135,15 +140,31 @@ jobs:
       - name: Lifecycle model properties (deterministic seeds)
         run: make test-lifecycle
 
-      # Smoke benchmark invariants and soft performance budgets
-      # (docs/benchmarks.md). Full qualification evaluates captured
-      # metrics with scripts/check-benchmark-budgets or release-check.
+      # JSON output/error-envelope contracts (docs/json-contracts.md).
+      - name: JSON output contracts
+        run: make test-json-contracts
+
+      # Dependency-light package boundaries and no mutable package state.
+      - name: Architecture boundary tests
+        run: make test-architecture
+
+      # Mixed-version compatibility matrix (docs/compatibility.md), including
+      # the M9 TestCompatibilityMatrix* prefix and existing TestCompat* fixtures.
+      - name: Compatibility matrix
+        run: make test-compatibility
+
+      # Benchmark budget config validation (smoke + full, non-flaky) and the
+      # bounded smoke benchmark profile (docs/benchmarks.md). Full/10 GiB
+      # qualification stays opt-in with scripts/check-benchmark-budgets or
+      # release-check's SANDMAN_BENCH_QUALIFY_METRICS hook.
+      - name: Benchmark budget configs (smoke and full)
+        run: make benchmark-budgets
+
+      - name: Benchmark history tool tests
+        run: make test-benchmark-history
+
       - name: Benchmark budgets (smoke)
-        run: |
-          scripts/benchmarks.sh --mode smoke --metrics /tmp/sandman-smoke.jsonl
-          scripts/check-benchmark-budgets \
-            --config scripts/benchmark-budgets/smoke.yaml \
-            --metrics /tmp/sandman-smoke.jsonl
+        run: make benchmark-smoke
 
       - name: "Correctness (conformance: rapid pairing, large DAG failure, transactions)"
         run: |
@@ -193,12 +214,32 @@ jobs:
           go test -timeout 15m .
 
   race:
-    # race-detector pass over the fast suites (root unit tests + the
-    # docker-gated cli smoke, which runs a real container daemon). The
-    # conformance suite is excluded: with -race it exceeds a practical CI
-    # budget.
+    # Broadened race-detector pass over the extracted dependency-light packages,
+    # the Go client SDK, the root daemon, store/internal CLI, and the docker-gated
+    # CLI smoke. Sharded so each runner carries a bounded package set and no
+    # single shard becomes the release latency pole (docs/release-qualification.md).
+    # The conformance suite stays excluded: with -race it exceeds a practical CI
+    # budget. Each shard keeps a step timeout and a go test -timeout, and
+    # -count=1 defeats the test cache. fail-fast: false keeps one shard's failure
+    # from hiding the others.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - name: extracted-core
+            packages: ./internal/backfill ./internal/cache ./internal/transactions ./internal/recovery
+          - name: extracted-state
+            packages: ./internal/retention ./internal/project ./internal/watch ./internal/promotion
+          - name: sdk
+            packages: ./client
+          - name: store-cli
+            packages: ./internal/store ./internal/cli
+          - name: root
+            packages: .
+          - name: cli-smoke
+            packages: ./cli/...
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -207,8 +248,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Test with race detector
-        run: go test -race -timeout 15m . ./cli/...
+      - name: Race detector (${{ matrix.shard.name }})
+        timeout-minutes: 20
+        run: make test-race RACE_PACKAGES="${{ matrix.shard.packages }}" RACE_TIMEOUT=10m
 
   arm64:
     # linux/arm64 is a released platform (release.yml ships

@@ -204,6 +204,7 @@ func TestRemoteServiceReachable(t *testing.T) {
 
 	label := "svc-" + uniq(t)
 	workerPort := freePort()
+	servicePort := freePort()
 	workerName := "w-" + uniq(t)
 	cmd := exec.Command(binPath, "worker", "-name", workerName, "-control", c.Base(),
 		"-port", strconv.Itoa(workerPort), "-label", label)
@@ -225,7 +226,7 @@ func TestRemoteServiceReachable(t *testing.T) {
 		Placement:   label,
 		Service: &client.Service{
 			InternalPort: 8001,
-			ExternalPort: 31801,
+			ExternalPort: servicePort,
 		},
 	}
 	mustPipeline(t, p)
@@ -233,11 +234,11 @@ func TestRemoteServiceReachable(t *testing.T) {
 
 	// reachable at the control-plane host's external port, converged via
 	// the retry loop
-	svcURL := "http://127.0.0.1:31801/" + repo + "/file1"
+	svcURL := "http://127.0.0.1:" + strconv.Itoa(servicePort) + "/" + repo + "/file1"
 	getUntil(t, svcURL, "foo")
 
 	// a new revision is forwarded through the same path without a
 	// redeploy
 	commitFiles(t, repo, "master", map[string]string{"file2": "bar"})
-	getUntil(t, "http://127.0.0.1:31801/"+repo+"/file2", "bar")
+	getUntil(t, "http://127.0.0.1:"+strconv.Itoa(servicePort)+"/"+repo+"/file2", "bar")
 }

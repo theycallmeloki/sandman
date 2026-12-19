@@ -3,13 +3,17 @@
 Sandman persists control-plane state as JSON/text records under the state
 directory. This document defines the persisted metadata schema-version registry,
 the ordered migration runner, the startup/upgrade procedure, and rollback
-constraints. Previous-release fixtures and compatibility contracts are
-documented in [compatibility.md](compatibility.md).
+constraints. Operator-facing upgrade and interrupted-migration recovery steps
+are in [upgrade-recovery.md](upgrade-recovery.md); persistent state ownership
+and cleanup boundaries are inventoried in [state-ownership.md](state-ownership.md).
+Previous-release fixtures and compatibility contracts are documented in
+[compatibility.md](compatibility.md).
 
 ## Registry and persisted files
 
-Two files live under `<state>/metadata/` (declared in the central state
-ownership registry as authoritative, backup-included, restore-extract):
+Two files live under `<state>/metadata/` (declared in the central
+[state ownership registry](state-ownership.md) as authoritative,
+backup-included, restore-extract):
 
 - `versions.json` — the schema-version registry.
 - `migration.json` — an in-flight migration crash-recovery hint (never

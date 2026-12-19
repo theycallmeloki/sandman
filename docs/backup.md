@@ -7,7 +7,8 @@ CLI, durable run state, and the mutation audit trail. The backup format and
 secrets exclusion contract are unchanged: see
 [state-ownership.md](state-ownership.md) and
 [runbook-operations.md](runbook-operations.md) for the archive manifest and
-manual restore procedure.
+manual restore procedure. Backup-before-upgrade and restore rollback
+boundaries are in [upgrade-recovery.md](upgrade-recovery.md).
 
 ## Configuration
 
@@ -167,6 +168,9 @@ or verified archive diagnostics only — no secret values or host paths.
 
 ## Retention safety limits
 
+Per-root retention declarations, including the `backups` root, are in
+[state-ownership.md](state-ownership.md).
+
 Retention runs after each successful publish and only considers regular
 files in `<state>/backups/` whose basenames match
 `sandman-backup-*.tar.gz`. Config, state, operator notes, and temp files are
@@ -185,6 +189,9 @@ failures are logged and never turn a successfully verified backup into a
 failed run.
 
 ## Restore drill
+
+Per-root restore behavior and excluded roots are declared in
+[state-ownership.md](state-ownership.md).
 
 `restore-drill` verifies an archive and test-restores it into an isolated
 directory without reading or modifying live daemon state:
