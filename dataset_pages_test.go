@@ -14,6 +14,7 @@ func datasetPagesHandler(d *daemon) http.Handler {
 	mux := http.NewServeMux()
 	d.registerDatasetPageRoutes(mux)
 	d.registerDatasetPreviewRoutes(mux)
+	d.registerDatasetProfileRoutes(mux)
 	return mux
 }
 

@@ -26,7 +26,38 @@ or opt-in release-review jobs, documented in
 | Benchmark budget config validation | `make benchmark-budgets` | `scripts/check-benchmark-budgets --validate-config --config scripts/benchmark-budgets/smoke.yaml --config scripts/benchmark-budgets/full.yaml` | config file and invalid definition / invariant / comparison |
 | Smoke benchmark profile | `make benchmark-smoke` | validates configs, runs `scripts/benchmarks.sh --mode smoke` under a 10m wall-clock timeout with a temporary metrics file, then evaluates `scripts/benchmark-budgets/smoke.yaml` | invariant, hard bound, or budget checker result |
 
- Release qualification also gates the declared feature qualification levels:
+ ### Qualification and evidence levels in release and operator docs
+
+Release qualification and operator docs distinguish four evidence layers:
+
+1. **Bounded deterministic gates** — the table above plus qualification
+   registry/matrix checks run in `make release-qualify`,
+   `scripts/release-check.sh`, CI correctness, and release hygiene. They fail
+   on missing/stale declarations.
+2. **Declared feature levels (L1-L6)** — the machine-readable registry
+   [`qualification-registry.json`](qualification-registry.json) with level
+   definitions in [`qualification-levels.md`](qualification-levels.md) and the
+   generated implemented-vs-qualified matrix in
+   [`qualification-matrix.md`](qualification-matrix.md) / `.json`. Levels are
+   cumulative evidence claims, not marketing; `L5` clean-environment operator
+   qualification and `L6` release-gate signoff are currently unearned.
+3. **Operator workflow evidence** — [`operator-experience-metrics.md`](operator-experience-metrics.md),
+   the isolated baseline script, and [`clean-environment-qualification.md`](clean-environment-qualification.md)
+   (`scripts/qualify-clean-env.sh`, scheduled `operator-qualification.yml`)
+   publish measured timings/command counts and explicit manual/unrun limits.
+4. **Release and compatibility evidence** — per-release release notes now
+   include declared feature-level changes from
+   `scripts/qualification-release-notes.sh`; released-binary compatibility
+   evidence lives in [`compatibility-binary-matrix.md`](compatibility-binary-matrix.md),
+   deep verification in [`deep-check.md`](deep-check.md), and third/fourth-audit
+   acceptance trails in the third-audit docs and Beads evidence.
+
+Operator runbooks (`runbook-operations.md`, `rollback-runbook.md`,
+`rolling-upgrades.md`, `backup.md`) link to these evidence references so an
+on-call operator can see what was actually verified, at what level, and which
+environments remain manual/unrun.
+
+Release qualification also gates the declared feature qualification levels:
  `check-qualification-registry` validates registry declarations/evidence and
  `check-qualification-matrix` fails if generated JSON/Markdown matrix outputs
  are stale. Both run in `make release-qualify`, `scripts/release-check.sh`,

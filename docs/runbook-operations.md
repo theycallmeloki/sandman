@@ -450,6 +450,26 @@ alerts.
   a durable state directory without a registry declaration (the CI guard test
   fails otherwise).
 
+ ### Qualification and evidence references
+
+Release and operator qualification evidence is layered:
+
+- Deterministic release gates and qualification-level policy:
+  [`release-qualification.md`](release-qualification.md).
+- L1-L6 feature levels, registry, and generated matrix:
+  [`qualification-levels.md`](qualification-levels.md),
+  [`qualification-matrix.md`](qualification-matrix.md).
+- Operator workflow metrics and clean-environment qualification:
+  [`operator-experience-metrics.md`](operator-experience-metrics.md),
+  [`clean-environment-qualification.md`](clean-environment-qualification.md).
+- Released-binary compatibility evidence:
+  [`compatibility-binary-matrix.md`](compatibility-binary-matrix.md).
+- Logical consistency verification: [`deep-check.md`](deep-check.md).
+- Dataset promotion rollback procedures: [`rollback-runbook.md`](rollback-runbook.md).
+
+Update the registry/matrix and feature docs when evidence changes; do not
+promote levels from a passing local check alone.
+
 ### Third-audit acceptance and evidence
 
 Operator acceptance steps and runbook coverage are in

@@ -160,6 +160,7 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerDatasetRoutes(mux)
 	d.registerDatasetPageRoutes(mux)
 	d.registerDatasetPreviewRoutes(mux)
+	d.registerDatasetProfileRoutes(mux)
 	d.registerTraceRoutes(mux)
 	d.registerPromotionRoutes(mux)
 	d.registerExplainRoutes(mux)

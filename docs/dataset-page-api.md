@@ -7,7 +7,8 @@ preview/metadata for text, Markdown, CSV/TSV, JSON/JSONL, images, PDF,
 Parquet, and manifests (`api_dataset_preview.go`, `client/dataset_preview.go`).
 The `/history` and contract/evaluation page endpoints remain follow-up work;
 contract bindings/evaluations are emitted as explicit empty arrays until
-dataset contract storage lands.
+dataset contract storage lands. Bounded dataset profiling is available at
+`GET /api/v1/datasets/profile` ([dataset-profiling.md](dataset-profiling.md)).
 Related: [`dataset-analysis.md`](dataset-analysis.md),
 [`dataset-analysis-contracts.md`](dataset-analysis-contracts.md),
 [`promotion.md`](promotion.md),
@@ -69,6 +70,7 @@ page APIs below add bounded, composable views over the same durable evidence.
 | Revision overview (metadata/files/changed/quality/consumers summaries) | `GET /api/v1/datasets/overview` | new | Store commit/ref/view; diff; quality/contract; impact; promotions |
 | Browse files | `GET /api/v1/datasets/files` | new (paginated view) | `Store.ListFiles` resolved view |
 | Preview file | `GET /api/v1/datasets/file` | new (bounded preview) | Resolved view + content-addressed blob reader |
+| Profiling | `GET /api/v1/datasets/profile` | new (bounded profile) | Resolved view metadata + bounded CSV/TSV samples and parent schema comparison; see [dataset-profiling.md](dataset-profiling.md) |
 | Changed files / compare | `GET /api/v1/datasets/changed-files` | new page facade | Existing `/api/v1/datasets/diff` derivation |
 | Compare two arbitrary revisions | `GET /api/v1/datasets/diff` | existing | Unchanged |
 | Lineage | `GET /api/v1/datasets/lineage` | existing | Unchanged |
