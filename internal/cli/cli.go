@@ -404,6 +404,7 @@ func dataPlaneCommands() []*cobra.Command {
 		newShutdownStatusCmd(),
 		newDiskPressureCmd(),
 		newCapacityCmd(),
+		newUsageCmd(),
 		newResetCmd(),
 		newBackfillCmd(),
 		newDatasetDiffCmd(),

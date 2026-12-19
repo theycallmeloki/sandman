@@ -1,0 +1,18 @@
+{
+  "documents": [
+    {
+      "documentId": "digital-invoice",
+      "fixture": "corpus/digital-invoice.pdf"
+    },
+    {
+      "documentId": "digital-report",
+      "fixture": "corpus/digital-report.pdf"
+    },
+    {
+      "documentId": "scanned-receipt",
+      "fixture": "corpus/scanned-receipt.png"
+    }
+  ],
+  "schemaVersion": 1,
+  "snapshot": "raw-1"
+}

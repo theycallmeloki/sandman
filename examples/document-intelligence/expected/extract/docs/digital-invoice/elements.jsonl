@@ -1,0 +1,5 @@
+{"bbox":[72.0,708.0,168.0,720.0],"index":0,"page":1,"text":"INVOICE 2026-001","type":"text_line"}
+{"bbox":[72.0,690.0,192.0,702.0],"index":1,"page":1,"text":"Item Quantity Amount","type":"text_line"}
+{"bbox":[72.0,672.0,168.0,684.0],"index":2,"page":1,"text":"Widget A 2 19.50","type":"text_line"}
+{"bbox":[72.0,654.0,162.0,666.0],"index":3,"page":1,"text":"Widget B 1 7.25","type":"text_line"}
+{"bbox":[72.0,636.0,138.0,648.0],"index":4,"page":1,"text":"TOTAL 26.75","type":"text_line"}

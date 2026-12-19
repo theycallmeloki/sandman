@@ -1,0 +1,28 @@
+{
+  "documentId": "digital-invoice",
+  "extractor": {
+    "imageDigest": "",
+    "name": "fixture-doc-extractor",
+    "version": "extract-v1"
+  },
+  "kind": "digital_pdf",
+  "mediaType": "application/pdf",
+  "pageCount": 1,
+  "pages": [
+    {
+      "blank": false,
+      "charCount": 83,
+      "height": 792,
+      "method": "pdf_text",
+      "pageNumber": 1,
+      "rotation": 0,
+      "text": "INVOICE 2026-001\nItem Quantity Amount\nWidget A 2 19.50\nWidget B 1 7.25\nTOTAL 26.75\n",
+      "textSha256": "1192a8791b396121ddadfd9ec3265f7fe12e7b5bf8628f8d523d84c55444af14",
+      "width": 612
+    }
+  ],
+  "schemaVersion": 1,
+  "sourceFile": "docs/digital-invoice/source.pdf",
+  "sourceSha256": "4b0b99866254dd110bfd196984691493b1da781af87f50fd4d14a041410cb48f",
+  "warnings": []
+}

@@ -1,0 +1,30 @@
+{
+  "documents": [
+    {
+      "documentId": "digital-invoice",
+      "fixture": "corpus/digital-invoice.pdf"
+    },
+    {
+      "documentId": "digital-report",
+      "fixture": "corpus/digital-report.pdf"
+    },
+    {
+      "documentId": "rotated-ticket",
+      "fixture": "corpus/rotated-ticket.png"
+    },
+    {
+      "documentId": "scanned-letter",
+      "fixture": "corpus/scanned-letter.pdf"
+    },
+    {
+      "documentId": "scanned-receipt",
+      "fixture": "corpus/scanned-receipt.png"
+    },
+    {
+      "documentId": "unicode-notice",
+      "fixture": "corpus/unicode-notice.pdf"
+    }
+  ],
+  "schemaVersion": 1,
+  "snapshot": "raw-2"
+}

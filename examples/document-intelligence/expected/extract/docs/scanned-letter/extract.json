@@ -1,0 +1,41 @@
+{
+  "documentId": "scanned-letter",
+  "extractor": {
+    "imageDigest": "",
+    "name": "fixture-doc-extractor",
+    "version": "extract-v1"
+  },
+  "kind": "scanned_pdf",
+  "mediaType": "application/pdf",
+  "pageCount": 2,
+  "pages": [
+    {
+      "blank": false,
+      "charCount": 56,
+      "height": 792,
+      "meanConfidence": 0.97,
+      "method": "ocr",
+      "pageNumber": 1,
+      "rotation": 0,
+      "text": "Dear resident,\nYour document is ready.\nPage one of two.\n",
+      "textSha256": "1f819513868349aeeec13dd8c055b5a4aac6a9ea6d71c51f7ec80ee29262c4d4",
+      "width": 612
+    },
+    {
+      "blank": false,
+      "charCount": 63,
+      "height": 792,
+      "meanConfidence": 0.96,
+      "method": "ocr",
+      "pageNumber": 2,
+      "rotation": 0,
+      "text": "Please bring this letter\nto the service desk.\nPage two of two.\n",
+      "textSha256": "fe3edb9c6a5ee6fe357307fcd59145f08049d1189abb918475aff41610e5d349",
+      "width": 612
+    }
+  ],
+  "schemaVersion": 1,
+  "sourceFile": "docs/scanned-letter/source.pdf",
+  "sourceSha256": "c0ad6d2ad178089b08de43f483501f4ab16988b4e3c8322689226b02159658f1",
+  "warnings": []
+}

@@ -1,0 +1,177 @@
+apiVersion: sandman/v1
+kind: Project
+name: document-intelligence-reference
+description: >
+  Deterministic PDF/image ingestion, CPU text extraction, and GPU-placed
+  OCR/extraction reference fixtures with explicit CPU/GPU resource placement.
+  The OCR transform is a deterministic fixture decoder stub; it is not a
+  production OCR engine.
+
+repos:
+  - name: documents-raw
+    description: Immutable document snapshots (docs/<documentId>/source.* plus source.json).
+  - name: quarantine
+    description: Failed quality-gate outputs retained as evidence.
+
+images:
+  - name: doc-tools
+    image: python:3.12-slim
+  - name: doc-tools-gpu
+    image: python:3.12-slim
+
+inputs:
+  - name: documents
+    repo: documents-raw
+    glob: "/docs/*"
+    branch: master
+
+resources:
+  - name: cpu-small
+    requests:
+      cpu: 1
+      memory: 1G
+      disk: 2G
+    limits:
+      cpu: 2
+      memory: 2G
+  - name: cpu-doc
+    requests:
+      cpu: 2
+      memory: 2G
+      disk: 4G
+    limits:
+      cpu: 4
+      memory: 8G
+  - name: gpu-ocr
+    requests:
+      cpu: 4
+      memory: 8G
+      disk: 8G
+      gpu: 1
+    limits:
+      cpu: 8
+      memory: 16G
+
+pipelines:
+  - name: ingest
+    description: CPU deterministic fixture snapshot producer (spout).
+    image: doc-tools
+    cmd:
+      - python3
+      - /opt/ref/ingest.py
+      - --fixtures
+      - /opt/ref/fixtures
+      - --snapshot
+      - raw-1
+      - --out
+      - /sandman/out
+    env:
+      PYTHONHASHSEED: "0"
+      TZ: UTC
+      LC_ALL: C.UTF-8
+      LANG: C.UTF-8
+    resources: cpu-small
+    placement: cpu
+    outputBranch: candidate
+    spout:
+      overwrite: true
+    quality:
+      minFiles: 1
+      minDatums: 1
+      maxFailureRatio: 0
+      requiredPaths:
+        - "docs/*/source.json"
+        - ".sandman/ingest-manifest.json"
+      quarantine:
+        enabled: true
+        onFailure: quarantine
+        repository: quarantine
+        branch: quarantine/out
+        pathPrefix: .quarantine
+
+  - name: extract
+    description: CPU PDF/image ingestion extraction (digital PDF text + fixture OCR stub).
+    image: doc-tools
+    input: documents
+    cmd:
+      - python3
+      - /opt/ref/extract.py
+    env:
+      PYTHONHASHSEED: "0"
+      TZ: UTC
+      LC_ALL: C.UTF-8
+      LANG: C.UTF-8
+      OCR_CATALOG: /opt/ref/fixtures/ocr-catalog.json
+      OCR_ENGINE: fixture-ocr-stub-v1
+    resources: cpu-doc
+    placement: cpu
+    outputBranch: candidate
+    datumTries: 1
+    datumTimeout: 1m
+    jobTimeout: 10m
+    quality:
+      minFiles: 1
+      minDatums: 1
+      maxFailureRatio: 0
+      requiredPaths:
+        - "docs/*/extract.json"
+        - "docs/*/extract.summary.json"
+      checks:
+        - name: extract-contract
+          command:
+            - python3
+            - /opt/ref/check_extract.py
+            - --root
+            - .
+          timeout: 1m
+      quarantine:
+        enabled: true
+        onFailure: quarantine
+        repository: quarantine
+        branch: quarantine/out
+        pathPrefix: .quarantine
+
+  - name: ocr-gpu
+    description: >
+      GPU-placed OCR/extraction pipeline using the deterministic fixture OCR
+      stub. Requires a worker with placement label gpu and at least one GPU.
+    image: doc-tools-gpu
+    input: documents
+    cmd:
+      - python3
+      - /opt/ref/extract.py
+    env:
+      PYTHONHASHSEED: "0"
+      TZ: UTC
+      LC_ALL: C.UTF-8
+      LANG: C.UTF-8
+      OCR_CATALOG: /opt/ref/fixtures/ocr-catalog.json
+      OCR_ENGINE: fixture-ocr-stub-v1
+      OCR_DEVICE: gpu
+    resources: gpu-ocr
+    placement: gpu
+    outputBranch: candidate
+    datumTries: 1
+    datumTimeout: 2m
+    jobTimeout: 15m
+    quality:
+      minFiles: 1
+      minDatums: 1
+      maxFailureRatio: 0
+      requiredPaths:
+        - "docs/*/extract.json"
+        - "docs/*/extract.summary.json"
+      checks:
+        - name: extract-contract
+          command:
+            - python3
+            - /opt/ref/check_extract.py
+            - --root
+            - .
+          timeout: 1m
+      quarantine:
+        enabled: true
+        onFailure: quarantine
+        repository: quarantine
+        branch: quarantine/out
+        pathPrefix: .quarantine

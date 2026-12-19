@@ -1,0 +1,39 @@
+{
+  "documentId": "digital-report",
+  "extractor": {
+    "imageDigest": "",
+    "name": "fixture-doc-extractor",
+    "version": "extract-v1"
+  },
+  "kind": "digital_pdf",
+  "mediaType": "application/pdf",
+  "pageCount": 2,
+  "pages": [
+    {
+      "blank": false,
+      "charCount": 75,
+      "height": 792,
+      "method": "pdf_text",
+      "pageNumber": 1,
+      "rotation": 0,
+      "text": "Quarterly Operations Report\nPrepared for the regional review\nRegion: North\n",
+      "textSha256": "2722d1433eb0824a457afd6f558a4cc3da4711ee106dd7494814435d6a1db8c0",
+      "width": 612
+    },
+    {
+      "blank": false,
+      "charCount": 112,
+      "height": 792,
+      "method": "pdf_text",
+      "pageNumber": 2,
+      "rotation": 0,
+      "text": "Summary\nDigital text extraction kept both pages in reading order.\nInvoice totals and table rows remain ordered.\n",
+      "textSha256": "c0e98539aca10e6f2356666dc2eb691ac8b7f2dfefd804033b53f5bb2cd1b751",
+      "width": 612
+    }
+  ],
+  "schemaVersion": 1,
+  "sourceFile": "docs/digital-report/source.pdf",
+  "sourceSha256": "bcbb35733e58401192f847207dc35eb0ebb04cda9a8cad08f546dbef4088f35f",
+  "warnings": []
+}

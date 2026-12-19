@@ -1,0 +1,29 @@
+{
+  "documentId": "rotated-ticket",
+  "extractor": {
+    "imageDigest": "",
+    "name": "fixture-doc-extractor",
+    "version": "extract-v1"
+  },
+  "kind": "image",
+  "mediaType": "image/png",
+  "pageCount": 1,
+  "pages": [
+    {
+      "blank": false,
+      "charCount": 31,
+      "height": 120,
+      "meanConfidence": 0.96,
+      "method": "ocr",
+      "pageNumber": 1,
+      "rotation": 90,
+      "text": "BOARDING PASS\nSEAT 14A\nGATE B7\n",
+      "textSha256": "b8aa0cb73358d3566613b1001883c4248f288c7d3e6116b8d9ee4fac98433901",
+      "width": 180
+    }
+  ],
+  "schemaVersion": 1,
+  "sourceFile": "docs/rotated-ticket/source.png",
+  "sourceSha256": "0ebe3818558822ead85459bb3dc93caaba3ea14387a3ec1744702dc871daedb0",
+  "warnings": []
+}

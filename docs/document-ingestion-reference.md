@@ -1,0 +1,261 @@
+# Document ingestion, OCR/extraction reference (CPU/GPU placement)
+
+This page documents the deterministic document-intelligence reference
+components for PDF/image ingestion and extraction added for bead
+`sandman-6au`, aligned with the broader contract in
+[reference-document-intelligence.md](reference-document-intelligence.md) and
+the project schema in [project-definition.md](project-definition.md).
+
+All new assets live under `examples/document-intelligence/` plus the bounded
+test script `scripts/document-intelligence-reference-test.sh`. The reference
+is offline: it needs no Docker, network, Kubernetes, external OCR service, or
+real GPU. The committed OCR path is an explicit **fixture decoder stub**, not
+a production OCR engine (see [Limitations](#limitations)).
+
+## Architecture and data flow
+
+```text
+fixtures/corpus + fixtures/degraded + fixtures/updates
+    |  scripts/ingest.py (full-snapshot raw tree, SHA256SUMS verified)
+    v
+documents-raw@master: docs/<documentId>/source.<ext> + source.json
+    |-- CPU extract    (placement cpu, resources cpu-doc) --> extract@candidate
+    |-- GPU ocr-gpu    (placement gpu, resources gpu-ocr) --> ocr-gpu@candidate
+    |-- CPU ingest spout (placement cpu, resources cpu-small) --> ingest@candidate
+    `-- quality failure --> quarantine@quarantine/out(.quarantine/...)
+```
+
+- `examples/document-intelligence/sandman.yaml` is the declarative project
+  `document-intelligence-reference`. It declares `documents-raw` and
+  `quarantine` repositories, one `/docs/*` input datum per document, and
+  explicit CPU/GPU resource profiles and placement labels.
+- One input datum is `docs/<documentId>/`; the transform reads the input
+  directory from `$documents` (default `/sandman/in/documents`) and writes
+  deterministic UTF-8/LF output under `$OUT` (default `/sandman/out`),
+  preserving `docs/<documentId>/...`.
+- `scripts/ingest.py` is the deterministic filesystem importer. It verifies
+  every source against `fixtures/SHA256SUMS`, writes
+  `docs/<id>/source.<ext>`, deterministic `source.json`, and
+  `.sandman/ingest-manifest.json` for full snapshots `raw-1`, `raw-2`,
+  `raw-3`, and `degraded`. Output trees are byte-identical across runs.
+- `scripts/extract.py` extracts the minimal text layer from the fixture PDFs,
+  rejects truncated/encrypted PDFs with stable stderr lines
+  (`ERROR reason=corrupt_pdf document=<id>` /
+  `ERROR reason=encrypted_pdf document=<id>`), and for image/scanned fixtures
+  looks up the expected text and metadata in
+  `fixtures/ocr-catalog.json` keyed by source SHA-256. It writes:
+  - `docs/<id>/extract.json` (document/pages metadata, text and hashes),
+  - `docs/<id>/pages/<NNNN>.txt` (canonical raw page text),
+  - `docs/<id>/elements.jsonl` (ordered line boxes and optional confidence),
+  - `docs/<id>/extract.summary.json` (counts, mean confidence, blank ratio).
+- `scripts/check_extract.py` implements the deterministic
+  `extract-contract` quality check: schema shape, page order/files/hashes,
+  source-hash agreement, element bounds, and OCR confidence/blank thresholds
+  (`min-mean-confidence` 0.85, `max-blank-ratio` 0.5).
+- `scripts/run_local.py extract` is a project-local runner that mirrors
+  Sandman datum execution (one isolated process per `docs/<id>` datum,
+  sorted merge of successful outputs, no partial output from failed datums,
+  deterministic `PYTHONHASHSEED=0`, `TZ=UTC`, `LC_ALL=C.UTF-8`).
+
+### Pipeline specs and placement intent
+
+| Pipeline | Kind | Placement label | Resources (requests / limits) | Image | Input → output | Role |
+|---|---|---|---|---|---|---|
+| `ingest` | spout | `cpu` | `cpu-small`: 1 CPU, 1G mem, 2G disk / 2 CPU, 2G mem | `doc-tools` | none → `ingest@candidate` | CPU deterministic fixture snapshot producer (`raw-1`). |
+| `extract` | transform | `cpu` | `cpu-doc`: 2 CPU, 2G mem, 4G disk / 4 CPU, 8G mem | `doc-tools` | `documents-raw@master:/docs/*` → `extract@candidate` | CPU PDF/image ingestion extraction; writes `docs/<id>/...`; quality gate `extract-contract`, `minFiles: 1`, `minDatums: 1`, `maxFailureRatio: 0`, quarantine on failure. |
+| `ocr-gpu` | transform | `gpu` | `gpu-ocr`: 4 CPU, 8G mem, 8G disk, **1 GPU** / 8 CPU, 16G mem | `doc-tools-gpu` | `documents-raw@master:/docs/*` → `ocr-gpu@candidate` | GPU-placed OCR/extraction pipeline using the deterministic fixture stub; requires `placement: gpu` and a worker with `-label gpu` and ≥1 GPU (`-gpu`). Same output contract and quality gate as `extract`. |
+
+`placement` is the schema-supported placement label; pipeline labels are not
+a separate schema field. GPU capacity is declared through
+`resources.requests.gpu: 1`. The GPU pipeline's command/quality declaration is
+real and placeable on a GPU worker; running it on a worker with a real GPU is
+described below. The reference test never reports GPU execution as performed:
+without a GPU worker, `sandman explain pipeline ocr-gpu` reports the
+unplaceable reason `no execution host bearing placement label "gpu" with 1
+free GPUs`.
+
+## Fixtures
+
+`fixtures/SHA256SUMS` pins every fixture byte (including the OCR catalog and
+snapshot manifests).
+
+| Fixture path | Document ID / use | SHA-256 | Expected behavior |
+|---|---|---|---|
+| `corpus/digital-report.pdf` | `digital-report` | `bcbb35733e58401192f847207dc35eb0ebb04cda9a8cad08f546dbef4088f35f` | 2-page text-layer PDF; `kind: digital_pdf`, both pages `method: pdf_text`, reading order, no OCR confidence. |
+| `corpus/digital-invoice.pdf` | `digital-invoice` | `4b0b99866254dd110bfd196984691493b1da781af87f50fd4d14a041410cb48f` | 1-page text-layer PDF with ordered table lines and `TOTAL 26.75`. |
+| `corpus/unicode-notice.pdf` | `unicode-notice` | `fb1ff4ce0c267a8be6712716021aa560ec189a8dd3033a5ecc884457307156ed` | 1-page text-layer PDF retaining decomposed accents and non-ASCII code points (`Cafe\u0301`, `re\u0301sume\u0301`, `\u03a9`, `\u00b5`, `\u2014`, curly quotes) pre-normalization. |
+| `corpus/scanned-letter.pdf` | `scanned-letter` | `c0ad6d2ad178089b08de43f483501f4ab16988b4e3c8322689226b02159658f1` | 2-page image-only PDF; `kind: scanned_pdf`, two `ocr` pages decoded from the fixture catalog in page order. |
+| `corpus/scanned-receipt.png` | `scanned-receipt` | `52f7b666cf38ca284fbc67373c1701a80a79fc3fd73151f1ef7b2364a871c380` | 1-page PNG; `kind: image`, `method: ocr`, receipt lines including `TOTAL 7.75`, mean confidence 0.976. |
+| `corpus/rotated-ticket.png` | `rotated-ticket` | `0ebe3818558822ead85459bb3dc93caaba3ea14387a3ec1744702dc871daedb0` | 1-page PNG with fixture catalog rotation `90` corrected; upright text (`BOARDING PASS`, `SEAT 14A`, `GATE B7`). |
+| `updates/scanned-receipt.png` | `raw-3` changed object | `16b05031e0d052fd78b7bc2fb1b25e64936476666496841025af02ae1c2c101f` | Changed receipt bytes for the `raw-3` snapshot (`TOTAL 9.25`). |
+| `degraded/corrupt-truncated.pdf` | `corrupt-truncated` | `857537fa9d615a1b3055980e28f0b1b6a08f3fb6fd0408778744fec2bbb824d3` | Truncated PDF; datum fails deterministically with `corrupt_pdf`, exit 2, no partial output. |
+| `degraded/encrypted.pdf` | `encrypted` | `fd622c51baad3da428db4ee2e55c5d476b4cc5d0a0164ab3d9000aed3fa4ef6e` | PDF trailer carrying `/Encrypt`; fails deterministically with `encrypted_pdf`, no password guessing, no partial output. |
+| `degraded/low-confidence-scan.png` | `low-confidence-scan` | `afca6ae8b1515b4711a08bdb504534fa98c21713c2e38bf61af64e35c2815d12` | 1-page PNG extraction succeeds but mean confidence 0.42 fails `extract-contract` (`mean_confidence_below_min`), so the quality gate fails/quarantines rather than publishing. |
+| `ocr-catalog.json` | fixture decoder table | `eefa68ab75f63762d45d624828a9d492bc7c73acc018b1b12ef38589b320fc2f` | Deterministic `fixture-ocr-stub-v1` table keyed by source SHA-256. Not a production OCR engine. |
+| `ingest-sequence/raw-1.json` | snapshot manifest | pinned in SHA256SUMS | 3 documents: `digital-invoice`, `digital-report`, `scanned-receipt`. |
+| `ingest-sequence/raw-2.json` | snapshot manifest | pinned in SHA256SUMS | Adds `scanned-letter`, `rotated-ticket`, `unicode-notice` (6 documents). |
+| `ingest-sequence/raw-3.json` | snapshot manifest | pinned in SHA256SUMS | Updates `scanned-receipt`, removes `digital-invoice` (5 documents). |
+| `ingest-sequence/degraded.json` | snapshot manifest | pinned in SHA256SUMS | Six valid documents plus the three degraded fixtures (9 documents). |
+
+`scripts/make_fixtures.py` regenerates all fixture bytes and `SHA256SUMS`
+deterministically with only the Python standard library (no timestamps or
+randomness).
+
+## Expected outputs and checksums
+
+Committed goldens live under `examples/document-intelligence/expected/`:
+
+- `expected/extract/docs/<documentId>/...` — exact extraction output tree for
+  the six valid `raw-2` documents.
+- `expected/outcomes.json` — machine-checkable summary:
+  - extract snapshot `raw-2`, datum outcomes, and output tree SHA-256
+    `c7c306a606b7b092ec3407bdbcd68670e7c5aff6dd1bfb3aafd08f6ad5db9c73`;
+  - degraded datum outcomes and expected quality failure
+    (`low-confidence-scan`, `mean_confidence_below_min`);
+  - ingest tree digests and source hashes for `raw-1`, `raw-2`, `raw-3`,
+    and `degraded`:
+    - `raw-1`: `46fea2b5a900edd414b7825d5867745f8d136003fcb15f312e07fb4d3d9ccc77`
+    - `raw-2`: `d949d3f25c7fe95ff6715fdb59bf3e113f2234e39d843d79c5174ef96905eb91`
+    - `raw-3`: `b6049d495d972ac0adf99f9fa84225c6575cbbc3ce87698e5d19c75e8285f648`
+    - `degraded`: `6df2a08ab81a9a8c04093349992eb427dfee6fa93e5668e14c36d8b6e63dd76c`
+  - placement intent metadata for `extract` (cpu) and `ocr-gpu` (gpu, 1 GPU).
+- `expected/SHA256SUMS` — SHA-256 of every expected artifact; verified by the
+  test script.
+
+Tree digest definition (used for ingest and extraction goldens): SHA-256 over
+the concatenation of sorted lines
+`<relative_path>\t<byte_size>\t<file_sha256>\n` for every file in the tree.
+No output includes wall-clock timestamps, random values, or host paths.
+
+`scripts/check_extract.py` validates the contract for valid outputs and
+fails the degraded output tree with:
+
+```text
+check_extract: low-confidence-scan: mean_confidence_below_min (0.4200 < 0.8500)
+check_extract: FAILED with 1 error(s)
+```
+
+## Running the reference test
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+bash scripts/document-intelligence-reference-test.sh
+```
+
+Environment: `SANDMAN_BIN` may point at a specific CLI binary; otherwise
+`sandman` is resolved from `PATH` (falling back to `./sandman` or
+`$HOME/.local/bin/sandman`). `SANDMAN_ADDR`, `SANDMAN_AUTH_*`, and
+`SANDMAN_STATE` from the caller are stripped for sandbox commands.
+
+The script runs in ~5 seconds and performs bounded, real checks:
+
+1. `sha256sum -c` for `fixtures/SHA256SUMS` and `expected/SHA256SUMS`.
+2. `sandman validate` (human and `--json`) on the committed project, plus
+   static assertions for the declared pipeline/resource/placement names.
+3. Deterministic ingestion of `raw-1`, `raw-2`, `raw-3`, and `degraded`;
+   compares tree digests, document sets, and source hashes against
+   `expected/outcomes.json`; repeats `raw-2` and asserts byte-identical trees.
+4. Two project-local extraction runs over `raw-2`, byte-identical to each
+   other and to `expected/extract`; compares datum outcomes and tree digest;
+   runs `check_extract.py` successfully.
+5. Degraded fixtures: asserts `corrupt-truncated`/`encrypted` fail with
+   `corrupt_pdf`/`encrypted_pdf` and no partial output; asserts
+   `low-confidence-scan` extracts but fails the quality contract.
+6. Starts an isolated sandbox daemon (`-bind 127.0.0.1 -no-mdns -runner
+   process`, free port, temp state), applies the **committed** project with
+   no workers, puts `raw-2`, and asserts `explain pipeline` reports the
+   declared CPU placement/resources (`cpu`, 2 CPU request, 2G memory) and GPU
+   placement/resources (`gpu`, 4 CPU, 8G memory, 1 GPU) as unplaceable, with
+   no GPU job success.
+7. Starts another isolated sandbox daemon with a **test-only temp overlay**
+   generated from the committed project: only `placement: cpu` is removed
+   (the daemon's local process backend executes only unplaced work) and
+   `/opt/ref/...` paths are rewritten to the checked-out scripts/fixtures;
+   GPU placement stays declared and unplaced. It applies the overlay, puts
+   `raw-2`, waits for the CPU `extract` job to succeed with quality `passed`
+   and 6 processed datums, fetches `extract@candidate`, and asserts the
+   published tree equals `expected/extract` byte-for-byte.
+
+All daemon state, logs, and temporary trees are under a `mktemp` directory
+outside the repository and cleaned up by an `EXIT` trap.
+
+### Limit of the process-backend execution
+
+Docker/container execution was not used by the test. The daemon's
+`-runner process` backend intentionally executes only unplaced pipelines and
+does not enforce resource requests or placement labels. Therefore the
+committed `sandman.yaml` is validated and its placement plan is checked with
+a no-worker sandbox daemon, while actual process-backend execution uses the
+documented temp overlay that removes `placement: cpu`. The GPU pipeline is
+never executed by the test because no GPU worker exists; the test only
+asserts the GPU placement/resource/plan declaration.
+
+## Running on real CPU/GPU placement
+
+For a real distributed deployment (on a host with Docker/container runtime
+and a GPU host with NVIDIA runtime):
+
+1. Build/package both images and pin their digests in the project instead of
+   the placeholder `python:3.12-slim` reference. Bake into the image:
+   - `scripts/extract.py`, `scripts/ingest.py`, `scripts/check_extract.py`
+     at `/opt/ref/`,
+   - `fixtures/ocr-catalog.json` and the fixture tree at
+     `/opt/ref/fixtures/`,
+   - a real production OCR/extraction backend for real documents (see
+     below).
+2. Start workers with the exact labels required by the project:
+   ```sh
+   sandman worker -control http://<daemon>:<port> -name cpu-worker-1 \
+     -label cpu -port 4343 -advertise <host>:4343
+   sandman worker -control http://<daemon>:<port> -name gpu-worker-1 \
+     -label gpu -gpu 0 -port 4344 -advertise <host>:4344
+   ```
+3. Apply and trigger the project:
+   ```sh
+   sandman apply examples/document-intelligence/sandman.yaml --json
+   sandman put <raw-snapshot>/docs documents-raw@master:docs
+   sandman explain pipeline extract --json
+   sandman explain pipeline ocr-gpu --json
+   sandman explain placement <job-id> --json
+   ```
+   `extract` places on the `cpu` worker (`cpu-doc`: 2 CPU/2G/4G request);
+   `ocr-gpu` places on the `gpu` worker with one free GPU (`gpu-ocr`: 4
+   CPU/8G/8G + 1 GPU request). The `ingest` spout runs on CPU via
+   `sandman pipeline run ingest --wait` or its spout schedule.
+4. Fetch outputs with `sandman get extract@candidate -o out/` or
+   `sandman get ocr-gpu@candidate -o out/` and run
+   `python3 /opt/ref/check_extract.py --root out --input <raw-snapshot>` as
+   a deployment-side sanity check (the pipeline's quality block runs the same
+   contract automatically).
+
+## Limitations
+
+- **OCR is a deterministic fixture stub.** `extract.py` does not perform
+  image recognition. It parses a minimal PDF text layer emitted by
+  `make_fixtures.py` and looks up scanned/image fixture text, line boxes,
+  orientation metadata, and confidence in `fixtures/ocr-catalog.json` by
+  source SHA-256. `rotated-ticket` rotation is catalog metadata, not detected
+  from pixels. Do not treat these outputs as evidence of production OCR
+  accuracy, orientation detection, confidence calibration, or robustness to
+  real scans. Replacing the stub with a real OCR engine (for example a
+  pinned Tesseract/PaddleOCR/GPU OCR image) requires regenerating goldens in a
+  reviewed commit with recorded model/tool versions and accuracy evidence.
+- **Minimal PDF parser.** The stdlib parser reads the simple uncompressed
+  content streams and page trees produced by `make_fixtures.py`; it is not a
+  general-purpose PDF parser, does not handle arbitrary fonts/CMaps/object
+  streams/encryption algorithms, and rejects encrypted PDFs
+  deterministically without password guessing rather than decrypting them.
+- **Placeholder images.** `sandman.yaml` references `python:3.12-slim` for
+  local/process demonstration; a real deployment must pin immutable image
+  digests and include `/opt/ref` assets and a real OCR backend. The project
+  does not build or push container images.
+- **Only ingestion + extraction are implemented in this slice.** The broader
+  document-intelligence reference stages (`normalize`, `chunk`, GPU
+  embedding, `search-index`, `search-api`) and the S3/MinIO connector,
+  backfill, promotion/rollback, and failure drills are tracked by the other
+  beads in [reference-document-intelligence.md](reference-document-intelligence.md)
+  and are not claimed here.
+- **No GPU execution in the test.** The GPU pipeline's declaration and
+  placement plan are validated by the no-worker sandbox check; actual GPU
+  execution and container resource enforcement are not exercised by
+  `scripts/document-intelligence-reference-test.sh`.

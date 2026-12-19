@@ -150,6 +150,7 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerShutdownRoutes(mux)
 	d.registerDiskPressureRoutes(mux)
 	d.registerCapacityRoutes(mux)
+	d.registerUsageRoutes(mux)
 	mux.HandleFunc("GET /api/v1/dag", d.instrument("dag.get", hErr(d.dagH)))
 	mux.HandleFunc("GET /api/v1/backup", d.instrument("backup", hErr(d.backupH)))
 	d.registerBackupScheduleRoutes(mux)

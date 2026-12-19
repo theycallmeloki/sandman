@@ -1,0 +1,28 @@
+{
+  "documentId": "unicode-notice",
+  "extractor": {
+    "imageDigest": "",
+    "name": "fixture-doc-extractor",
+    "version": "extract-v1"
+  },
+  "kind": "digital_pdf",
+  "mediaType": "application/pdf",
+  "pageCount": 1,
+  "pages": [
+    {
+      "blank": false,
+      "charCount": 59,
+      "height": 792,
+      "method": "pdf_text",
+      "pageNumber": 1,
+      "rotation": 0,
+      "text": "Unicode notice: Café and résumé\nSymbols: Ω µ — “quoted”\n",
+      "textSha256": "926b1a48af31e046624dbf12af7015f7665c06f269f142c57425ea6e0e59e95c",
+      "width": 612
+    }
+  ],
+  "schemaVersion": 1,
+  "sourceFile": "docs/unicode-notice/source.pdf",
+  "sourceSha256": "fb1ff4ce0c267a8be6712716021aa560ec189a8dd3033a5ecc884457307156ed",
+  "warnings": []
+}

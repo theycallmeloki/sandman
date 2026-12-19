@@ -1,0 +1,6 @@
+{"bbox":[24.0,20.0,108.0,32.0],"confidence":0.98,"index":0,"page":1,"text":"Dear resident,","type":"text_line"}
+{"bbox":[24.0,44.0,162.0,56.0],"confidence":0.97,"index":1,"page":1,"text":"Your document is ready.","type":"text_line"}
+{"bbox":[24.0,68.0,120.0,80.0],"confidence":0.96,"index":2,"page":1,"text":"Page one of two.","type":"text_line"}
+{"bbox":[24.0,20.0,168.0,32.0],"confidence":0.97,"index":0,"page":2,"text":"Please bring this letter","type":"text_line"}
+{"bbox":[24.0,44.0,144.0,56.0],"confidence":0.96,"index":1,"page":2,"text":"to the service desk.","type":"text_line"}
+{"bbox":[24.0,68.0,120.0,80.0],"confidence":0.95,"index":2,"page":2,"text":"Page two of two.","type":"text_line"}

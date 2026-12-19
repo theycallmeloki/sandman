@@ -1,0 +1,5 @@
+{"bbox":[24.0,20.0,102.0,32.0],"confidence":0.99,"index":0,"page":1,"text":"CORNER MARKET","type":"text_line"}
+{"bbox":[24.0,44.0,132.0,56.0],"confidence":0.98,"index":1,"page":1,"text":"RECEIPT 2026-01-15","type":"text_line"}
+{"bbox":[24.0,68.0,90.0,80.0],"confidence":0.97,"index":2,"page":1,"text":"COFFEE 4.50","type":"text_line"}
+{"bbox":[24.0,92.0,84.0,104.0],"confidence":0.96,"index":3,"page":1,"text":"BREAD 3.25","type":"text_line"}
+{"bbox":[24.0,116.0,84.0,128.0],"confidence":0.98,"index":4,"page":1,"text":"TOTAL 7.75","type":"text_line"}

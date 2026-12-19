@@ -1,0 +1,218 @@
+{
+  "degraded": {
+    "outcomes": {
+      "datums": [
+        {
+          "documentId": "corrupt-truncated",
+          "exitCode": 2,
+          "outcome": "failed",
+          "reason": "corrupt_pdf"
+        },
+        {
+          "documentId": "digital-invoice",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "digital-report",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "encrypted",
+          "exitCode": 2,
+          "outcome": "failed",
+          "reason": "encrypted_pdf"
+        },
+        {
+          "documentId": "low-confidence-scan",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "rotated-ticket",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "scanned-letter",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "scanned-receipt",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "unicode-notice",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        }
+      ],
+      "runner": "deterministic-project-local",
+      "schemaVersion": 1
+    },
+    "qualityCheck": {
+      "exitCode": 1,
+      "failedDocument": "low-confidence-scan",
+      "reason": "mean_confidence_below_min"
+    },
+    "snapshot": "degraded"
+  },
+  "extract": {
+    "outcomes": {
+      "datums": [
+        {
+          "documentId": "digital-invoice",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "digital-report",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "rotated-ticket",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "scanned-letter",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "scanned-receipt",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "unicode-notice",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        }
+      ],
+      "runner": "deterministic-project-local",
+      "schemaVersion": 1
+    },
+    "snapshot": "raw-2",
+    "treeSha256": "c7c306a606b7b092ec3407bdbcd68670e7c5aff6dd1bfb3aafd08f6ad5db9c73"
+  },
+  "ingest": {
+    "degraded": {
+      "documents": [
+        "corrupt-truncated",
+        "digital-invoice",
+        "digital-report",
+        "encrypted",
+        "low-confidence-scan",
+        "rotated-ticket",
+        "scanned-letter",
+        "scanned-receipt",
+        "unicode-notice"
+      ],
+      "sourceSha256": {
+        "corrupt-truncated": "857537fa9d615a1b3055980e28f0b1b6a08f3fb6fd0408778744fec2bbb824d3",
+        "digital-invoice": "4b0b99866254dd110bfd196984691493b1da781af87f50fd4d14a041410cb48f",
+        "digital-report": "bcbb35733e58401192f847207dc35eb0ebb04cda9a8cad08f546dbef4088f35f",
+        "encrypted": "fd622c51baad3da428db4ee2e55c5d476b4cc5d0a0164ab3d9000aed3fa4ef6e",
+        "low-confidence-scan": "afca6ae8b1515b4711a08bdb504534fa98c21713c2e38bf61af64e35c2815d12",
+        "rotated-ticket": "0ebe3818558822ead85459bb3dc93caaba3ea14387a3ec1744702dc871daedb0",
+        "scanned-letter": "c0ad6d2ad178089b08de43f483501f4ab16988b4e3c8322689226b02159658f1",
+        "scanned-receipt": "52f7b666cf38ca284fbc67373c1701a80a79fc3fd73151f1ef7b2364a871c380",
+        "unicode-notice": "fb1ff4ce0c267a8be6712716021aa560ec189a8dd3033a5ecc884457307156ed"
+      },
+      "treeSha256": "6df2a08ab81a9a8c04093349992eb427dfee6fa93e5668e14c36d8b6e63dd76c"
+    },
+    "raw-1": {
+      "documents": [
+        "digital-invoice",
+        "digital-report",
+        "scanned-receipt"
+      ],
+      "sourceSha256": {
+        "digital-invoice": "4b0b99866254dd110bfd196984691493b1da781af87f50fd4d14a041410cb48f",
+        "digital-report": "bcbb35733e58401192f847207dc35eb0ebb04cda9a8cad08f546dbef4088f35f",
+        "scanned-receipt": "52f7b666cf38ca284fbc67373c1701a80a79fc3fd73151f1ef7b2364a871c380"
+      },
+      "treeSha256": "46fea2b5a900edd414b7825d5867745f8d136003fcb15f312e07fb4d3d9ccc77"
+    },
+    "raw-2": {
+      "documents": [
+        "digital-invoice",
+        "digital-report",
+        "rotated-ticket",
+        "scanned-letter",
+        "scanned-receipt",
+        "unicode-notice"
+      ],
+      "sourceSha256": {
+        "digital-invoice": "4b0b99866254dd110bfd196984691493b1da781af87f50fd4d14a041410cb48f",
+        "digital-report": "bcbb35733e58401192f847207dc35eb0ebb04cda9a8cad08f546dbef4088f35f",
+        "rotated-ticket": "0ebe3818558822ead85459bb3dc93caaba3ea14387a3ec1744702dc871daedb0",
+        "scanned-letter": "c0ad6d2ad178089b08de43f483501f4ab16988b4e3c8322689226b02159658f1",
+        "scanned-receipt": "52f7b666cf38ca284fbc67373c1701a80a79fc3fd73151f1ef7b2364a871c380",
+        "unicode-notice": "fb1ff4ce0c267a8be6712716021aa560ec189a8dd3033a5ecc884457307156ed"
+      },
+      "treeSha256": "d949d3f25c7fe95ff6715fdb59bf3e113f2234e39d843d79c5174ef96905eb91"
+    },
+    "raw-3": {
+      "documents": [
+        "digital-report",
+        "rotated-ticket",
+        "scanned-letter",
+        "scanned-receipt",
+        "unicode-notice"
+      ],
+      "sourceSha256": {
+        "digital-report": "bcbb35733e58401192f847207dc35eb0ebb04cda9a8cad08f546dbef4088f35f",
+        "rotated-ticket": "0ebe3818558822ead85459bb3dc93caaba3ea14387a3ec1744702dc871daedb0",
+        "scanned-letter": "c0ad6d2ad178089b08de43f483501f4ab16988b4e3c8322689226b02159658f1",
+        "scanned-receipt": "16b05031e0d052fd78b7bc2fb1b25e64936476666496841025af02ae1c2c101f",
+        "unicode-notice": "fb1ff4ce0c267a8be6712716021aa560ec189a8dd3033a5ecc884457307156ed"
+      },
+      "treeSha256": "b6049d495d972ac0adf99f9fa84225c6575cbbc3ce87698e5d19c75e8285f648"
+    }
+  },
+  "ocrEngine": "fixture-ocr-stub-v1",
+  "placement": {
+    "cpu": {
+      "pipeline": "extract",
+      "placement": "cpu",
+      "requests": {
+        "cpu": 2,
+        "disk": "4G",
+        "memory": "2G"
+      },
+      "resources": "cpu-doc"
+    },
+    "gpu": {
+      "pipeline": "ocr-gpu",
+      "placement": "gpu",
+      "requests": {
+        "cpu": 4,
+        "disk": "8G",
+        "gpu": 1,
+        "memory": "8G"
+      },
+      "resources": "gpu-ocr"
+    }
+  },
+  "reference": "document-intelligence-fixture-stub",
+  "schemaVersion": 1
+}

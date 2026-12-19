@@ -1,0 +1,300 @@
+{
+  "engine": "fixture-ocr-stub-v1",
+  "entries": {
+    "0ebe3818558822ead85459bb3dc93caaba3ea14387a3ec1744702dc871daedb0": {
+      "kind": "image",
+      "mediaType": "image/png",
+      "pages": [
+        {
+          "blank": false,
+          "height": 120,
+          "lines": [
+            {
+              "bbox": [
+                24,
+                20,
+                102,
+                32
+              ],
+              "confidence": 0.97,
+              "text": "BOARDING PASS"
+            },
+            {
+              "bbox": [
+                24,
+                44,
+                72,
+                56
+              ],
+              "confidence": 0.96,
+              "text": "SEAT 14A"
+            },
+            {
+              "bbox": [
+                24,
+                68,
+                66,
+                80
+              ],
+              "confidence": 0.95,
+              "text": "GATE B7"
+            }
+          ],
+          "meanConfidence": 0.96,
+          "rotation": 90,
+          "width": 180
+        }
+      ]
+    },
+    "16b05031e0d052fd78b7bc2fb1b25e64936476666496841025af02ae1c2c101f": {
+      "kind": "image",
+      "mediaType": "image/png",
+      "pages": [
+        {
+          "blank": false,
+          "height": 96,
+          "lines": [
+            {
+              "bbox": [
+                24,
+                20,
+                102,
+                32
+              ],
+              "confidence": 0.99,
+              "text": "CORNER MARKET"
+            },
+            {
+              "bbox": [
+                24,
+                44,
+                132,
+                56
+              ],
+              "confidence": 0.98,
+              "text": "RECEIPT 2026-01-16"
+            },
+            {
+              "bbox": [
+                24,
+                68,
+                90,
+                80
+              ],
+              "confidence": 0.97,
+              "text": "COFFEE 5.00"
+            },
+            {
+              "bbox": [
+                24,
+                92,
+                84,
+                104
+              ],
+              "confidence": 0.97,
+              "text": "BREAD 4.25"
+            },
+            {
+              "bbox": [
+                24,
+                116,
+                84,
+                128
+              ],
+              "confidence": 0.98,
+              "text": "TOTAL 9.25"
+            }
+          ],
+          "meanConfidence": 0.978,
+          "rotation": 0,
+          "width": 160
+        }
+      ]
+    },
+    "52f7b666cf38ca284fbc67373c1701a80a79fc3fd73151f1ef7b2364a871c380": {
+      "kind": "image",
+      "mediaType": "image/png",
+      "pages": [
+        {
+          "blank": false,
+          "height": 96,
+          "lines": [
+            {
+              "bbox": [
+                24,
+                20,
+                102,
+                32
+              ],
+              "confidence": 0.99,
+              "text": "CORNER MARKET"
+            },
+            {
+              "bbox": [
+                24,
+                44,
+                132,
+                56
+              ],
+              "confidence": 0.98,
+              "text": "RECEIPT 2026-01-15"
+            },
+            {
+              "bbox": [
+                24,
+                68,
+                90,
+                80
+              ],
+              "confidence": 0.97,
+              "text": "COFFEE 4.50"
+            },
+            {
+              "bbox": [
+                24,
+                92,
+                84,
+                104
+              ],
+              "confidence": 0.96,
+              "text": "BREAD 3.25"
+            },
+            {
+              "bbox": [
+                24,
+                116,
+                84,
+                128
+              ],
+              "confidence": 0.98,
+              "text": "TOTAL 7.75"
+            }
+          ],
+          "meanConfidence": 0.976,
+          "rotation": 0,
+          "width": 160
+        }
+      ]
+    },
+    "afca6ae8b1515b4711a08bdb504534fa98c21713c2e38bf61af64e35c2815d12": {
+      "kind": "image",
+      "mediaType": "image/png",
+      "pages": [
+        {
+          "blank": false,
+          "height": 96,
+          "lines": [
+            {
+              "bbox": [
+                24,
+                20,
+                84,
+                32
+              ],
+              "confidence": 0.42,
+              "text": "FAINT SCAN"
+            },
+            {
+              "bbox": [
+                24,
+                44,
+                84,
+                56
+              ],
+              "confidence": 0.42,
+              "text": "TOTAL 3.00"
+            }
+          ],
+          "meanConfidence": 0.42,
+          "rotation": 0,
+          "width": 160
+        }
+      ]
+    },
+    "c0ad6d2ad178089b08de43f483501f4ab16988b4e3c8322689226b02159658f1": {
+      "kind": "scanned_pdf",
+      "mediaType": "application/pdf",
+      "pages": [
+        {
+          "blank": false,
+          "height": 792,
+          "lines": [
+            {
+              "bbox": [
+                24,
+                20,
+                108,
+                32
+              ],
+              "confidence": 0.98,
+              "text": "Dear resident,"
+            },
+            {
+              "bbox": [
+                24,
+                44,
+                162,
+                56
+              ],
+              "confidence": 0.97,
+              "text": "Your document is ready."
+            },
+            {
+              "bbox": [
+                24,
+                68,
+                120,
+                80
+              ],
+              "confidence": 0.96,
+              "text": "Page one of two."
+            }
+          ],
+          "meanConfidence": 0.97,
+          "rotation": 0,
+          "width": 612
+        },
+        {
+          "blank": false,
+          "height": 792,
+          "lines": [
+            {
+              "bbox": [
+                24,
+                20,
+                168,
+                32
+              ],
+              "confidence": 0.97,
+              "text": "Please bring this letter"
+            },
+            {
+              "bbox": [
+                24,
+                44,
+                144,
+                56
+              ],
+              "confidence": 0.96,
+              "text": "to the service desk."
+            },
+            {
+              "bbox": [
+                24,
+                68,
+                120,
+                80
+              ],
+              "confidence": 0.95,
+              "text": "Page two of two."
+            }
+          ],
+          "meanConfidence": 0.96,
+          "rotation": 0,
+          "width": 612
+        }
+      ]
+    }
+  },
+  "schemaVersion": 1
+}

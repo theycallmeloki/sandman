@@ -1,0 +1,5 @@
+INVOICE 2026-001
+Item Quantity Amount
+Widget A 2 19.50
+Widget B 1 7.25
+TOTAL 26.75
