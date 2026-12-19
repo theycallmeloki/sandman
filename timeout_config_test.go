@@ -72,6 +72,13 @@ func TestTotalTimeoutArmsWholeJobDeadline(t *testing.T) {
 		job.Timeout.Configured != "60ms" || !strings.HasPrefix(job.Timeout.Reason, "job_timeout:") {
 		t.Fatalf("total-timeout job = state=%s timedOut=%t timeout=%+v reason=%q", job.State, job.TimedOut, job.Timeout, job.Reason)
 	}
+	// Terminal job.json is persisted before the orchestrator unwinds and
+	// finishes background settlement; wait for cleanup before TempDir
+	// removal (observed as a macOS CI unlinkat race).
+	waitForJobCleanup(t, d, "total timeout job cleanup", func() bool {
+		return d.countRunningJobs() == 0
+	})
+	waitTerminalDeliveries(t, d)
 }
 
 func TestPipelineAPITimeoutValidationError(t *testing.T) {
