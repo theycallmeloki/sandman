@@ -107,6 +107,9 @@ func TestHistoricalExecutionIsolatesEgressDownstreamStatsHealthAndDedup(t *testi
 	// snapshotting health; otherwise a normal pending→terminal transition
 	// can look like a historical mutation.
 	waitTerminalDeliveries(t, d)
+	waitForJobCleanup(t, d, "live job cleanup did not finish before isolation snapshot", func() bool {
+		return d.countRunningJobs() == 0
+	})
 	liveMasterHead := st.HeadCommit(p.Name, "master")
 	liveDedupPath := d.dedupPath(p.Name)
 	liveDedupBefore, err := os.ReadFile(liveDedupPath)

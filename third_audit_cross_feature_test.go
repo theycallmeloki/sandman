@@ -83,6 +83,12 @@ func TestThirdAuditB1CrossFeatureReplayPipelineUpdate(t *testing.T) {
 		}
 	}
 
+	// The update job's terminal record is persisted before settlement's
+	// deferred cleanup and best-effort dedup write; wait for the job
+	// goroutine to finish before snapshotting the live dedup table.
+	waitForJobCleanup(t, d, "v3 job cleanup did not finish before live dedup snapshot", func() bool {
+		return d.countRunningJobs() == 0
+	})
 	liveHead := st.HeadCommit(p.Name, "master")
 	liveDedupPath := d.dedupPath(p.Name)
 	liveDedupBefore, err := os.ReadFile(liveDedupPath)
@@ -173,6 +179,9 @@ func TestThirdAuditB8CrossFeatureReplayDedupPreservesHistoricalOutputs(t *testin
 	if got, err := st.GetFile(v2Job.OutputCommit, "a.txt"); err != nil || string(got) != "V2A" {
 		t.Fatalf("v2 output a.txt = %q, %v; want V2A", got, err)
 	}
+	waitForJobCleanup(t, d, "v2 job cleanup did not finish before live dedup snapshot", func() bool {
+		return d.countRunningJobs() == 0
+	})
 	liveDedupBefore, err := os.ReadFile(d.dedupPath(p.Name))
 	if err != nil {
 		t.Fatalf("read live dedup: %v", err)
@@ -257,6 +266,9 @@ func TestThirdAuditB2CrossFeatureBackfillEgressIsolation(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(egressDir, "sentinel.txt"), []byte("keep-me"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	waitForJobCleanup(t, d, "live job cleanup did not finish before dedup snapshot", func() bool {
+		return d.countRunningJobs() == 0
+	})
 	egressBefore := histReadDirSnapshot(t, egressDir)
 	liveHead := st.HeadCommit(p.Name, "master")
 	liveDedupBefore, err := os.ReadFile(d.dedupPath(p.Name))
