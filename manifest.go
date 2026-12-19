@@ -69,6 +69,10 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 	}
 	policy := manifestSideEffectPolicy(rec)
 	m.SideEffects = &policy
+	if rec.Timeout != nil {
+		timeout := *rec.Timeout
+		m.Timeout = &timeout
+	}
 	if rec.ExecutionIdentity != nil {
 		id := *rec.ExecutionIdentity
 		m.ExecutionIdentity = &id

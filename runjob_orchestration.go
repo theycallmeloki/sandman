@@ -111,6 +111,14 @@ type jobDeadline interface {
 	Arm(pl pipelineRec, rj *runningJob) func()
 }
 
+// jobQuotaAdmission evaluates resource quotas before a job runs. It returns
+// a release function once admitted (nil when unenforced), the structured
+// decision to persist on the job, or an error (quota refusal or cancelled
+// queue wait).
+type jobQuotaAdmission interface {
+	Acquire(pl pipelineRec, rec *jobRec, rj *runningJob) (func(), *client.JobQuotaDecision, error)
+}
+
 // jobOutputHandler owns the job's output revision assembly: opening the
 // output commit, merging datum contributions into the staging directory,
 // checking output-repository presence, and recognizing a missing output
@@ -184,6 +192,7 @@ type jobOrchestrator struct {
 	dispatch    jobWorkerDispatcher
 	deadline    jobDeadline
 	quality     jobQualityEvaluator
+	quota       jobQuotaAdmission
 }
 
 func (d *daemon) newJobOrchestrator() *jobOrchestrator {
@@ -196,8 +205,9 @@ func (d *daemon) newJobOrchestrator() *jobOrchestrator {
 		environment: daemonJobEnvironmentProvisioner{d: d},
 		outputs:     daemonJobOutputHandler{d: d},
 		dispatch:    daemonJobWorkerDispatcher{d: d},
-		deadline:    daemonJobDeadline{},
+		deadline:    daemonJobDeadline{d: d},
 		quality:     daemonJobQualityEvaluator{d: d},
+		quota:       daemonJobQuota{d: d},
 	}
 }
 
@@ -285,6 +295,34 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 		// Without a durable request record the job cannot run or be
 		// recovered; persistJob already made the failure observable.
 		return
+	}
+
+	// Resource quota admission: fleet/project/pipeline limits are evaluated
+	// after the queued record is durable and before the per-pipeline gate,
+	// so a queued/refused decision is observable and a refusal settles with
+	// a structured reason. A cancel while waiting in queue mode settles the
+	// job killed without running. Propagated-failure stages never execute
+	// and are not admitted against quotas.
+	if propagated == "" {
+		qrelease, qdecision, qerr := o.quota.Acquire(pl, rec, rj)
+		if qdecision != nil {
+			rec.Quota = qdecision
+		}
+		if qerr != nil {
+			if errors.Is(qerr, errQuotaWaitCancelled) {
+				if _, err := os.Stat(filepath.Join(dir, "job.json")); err == nil {
+					if err := settlement.Kill("cancelled while queued"); err != nil {
+						return
+					}
+				}
+				return
+			}
+			_ = settlement.Fail(qerr.Error(), "quota admission")
+			return
+		}
+		if qrelease != nil {
+			defer qrelease()
+		}
 	}
 
 	// Per-pipeline serialization: one job at a time, in spawn order — the
@@ -488,6 +526,24 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 		}
 	}
 
+	// Deterministic deadline settlement: when the whole-job timer expired,
+	// timeout evidence and state=killed take precedence over a late datum
+	// success/failure. The killed output is all-or-nothing empty and the
+	// defers release the placement lease, quota reservation, gate, and live
+	// running handle.
+	settleTimeout := func() bool {
+		if !rj.timedOut.Load() {
+			return false
+		}
+		rec.TimedOut = true
+		rec.Timeout = rj.timeoutEvidence()
+		settlement.ExecutionFailure(outCommit, true, "", nil)
+		return true
+	}
+	if settleTimeout() {
+		return
+	}
+
 	if failedAny {
 		// Partial-output preservation: a failed job still uploads the
 		// successful datums' outputs — the wave's completed work is a real
@@ -582,6 +638,9 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// commit is published but before downstream is notified, so a
 	// post-publication failure still publishes its provenance and reaches
 	// every downstream stage as a failure.
+	if settleTimeout() {
+		return
+	}
 	settlement.SuccessOutput(outCommit, rj.cancelled.Load())
 	if qualityDeclared && rec.State == stateSuccess && !historical && !rec.Manual &&
 		policy.AllowsPipelineStateMutations() && rec.Quality != nil {
@@ -1096,27 +1155,36 @@ func (w daemonJobWorkerDispatcher) ApplyImageDigest(rec *jobRec, jx *jobExec) {
 	w.d.applyImageDigest(rec, jx)
 }
 
-// daemonJobDeadline implements the whole-job timeout boundary.
-type daemonJobDeadline struct{}
+// daemonJobDeadline implements the whole-job timeout boundary. Expiration
+// records structured timeout evidence, closes cancelCh (cancelling remote
+// worker HTTP calls and local waits), and kills registered containers via
+// the configured runner.
+type daemonJobDeadline struct{ d *daemon }
 
-func (daemonJobDeadline) Arm(pl pipelineRec, rj *runningJob) func() {
+func (j daemonJobDeadline) Arm(pl pipelineRec, rj *runningJob) func() {
 	tr := pl.Pipeline.Transform
 	if tr == nil || tr.JobTimeout == "" {
 		return nil
 	}
 	dur, err := time.ParseDuration(tr.JobTimeout)
-	if err != nil {
+	if err != nil || dur <= 0 {
 		return nil
 	}
+	deadlineAt := time.Now().UTC().Add(dur).Format(time.RFC3339Nano)
+	rj.setDeadline(tr.JobTimeout, deadlineAt)
 	jobTimer := time.AfterFunc(dur, func() {
 		select {
 		case <-rj.done:
 			return
 		default:
 		}
-		rj.cancelled.Store(true)
+		rj.markTimedOut("coordinator")
 		for _, n := range rj.containerNames() {
-			exec.Command("docker", "kill", n).Run()
+			if j.d != nil && j.d.runner != nil {
+				_ = j.d.runner.Kill(n)
+			} else {
+				_ = exec.Command("docker", "kill", n).Run()
+			}
 		}
 	})
 	return func() { jobTimer.Stop() }

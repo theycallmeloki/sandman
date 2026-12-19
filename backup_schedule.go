@@ -851,6 +851,18 @@ func (d *daemon) completeBackupScheduleRun(run client.BackupScheduleRun, success
 	failures := st.ConsecutiveFailures
 	s.stateMu.Unlock()
 
+	evType := "backup.success"
+	if !success {
+		evType = "backup.failure"
+	}
+	_, _ = d.emitNotificationEvent(client.NotificationEvent{
+		ID: "backup:" + run.StartedAt + ":" + run.Status, Type: evType, State: run.Status, Reason: run.Error,
+		Fields: map[string]string{
+			"trigger": run.Trigger, "artifact": run.Artifact, "verification": run.Verification,
+			"failureCode": run.FailureCode, "consecutiveFailures": strconv.Itoa(failures),
+		},
+	})
+
 	if run.Trigger != backupRunTriggerManual {
 		d.recordBackupScheduleAudit(run, finished)
 	}

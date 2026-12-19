@@ -292,6 +292,7 @@ func cmdDaemon(args []string) {
 	d.runStartupRecovery()
 	d.startJobRetention() // terminal job scratch is not authoritative; bound it
 	d.startBackupScheduler()
+	d.startNotificationDispatcher()
 
 	if !*noMDNS {
 		server, err := advertiseMDNS(*name, *port, "daemon", "")

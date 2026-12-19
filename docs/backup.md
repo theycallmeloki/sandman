@@ -183,3 +183,31 @@ Deletion uses single-file removal inside `backups/` only (no recursive
 delete) and the just-produced artifact is explicitly protected. Retention
 failures are logged and never turn a successfully verified backup into a
 failed run.
+
+## Restore drill
+
+`restore-drill` verifies an archive and test-restores it into an isolated
+directory without reading or modifying live daemon state:
+
+```sh
+sandman backup restore-drill backups/sandman-backup-20261218-120000.tar.gz [--json]
+sandman backup restore-drill archive.tar.gz --target /var/tmp/restore-check --json
+sandman backup restore-drill archive.tar.gz --keep
+```
+
+The drill performs the same manifest/state-inventory/checksum verification as
+`backup verify`, then safely extracts regular files into a fresh empty target
+(rejecting absolute paths, traversal segments, links/devices, and unsupported
+tar entry types). It refuses a non-empty `--target` so an operator cannot
+accidentally restore over live state. After extraction it validates critical
+JSON records (`metadata/*.json`, job records, backup config/state) and reports
+entry/byte counts, restored file count, record-check counts, invalid record
+paths (relative archive paths only, never contents), duration, and status.
+
+The default extraction directory is a temporary directory removed after a
+successful or failed drill unless `--keep` is set. An explicit `--target` is
+preserved on success and cleaned of partial extraction output on failure; it
+must not exist or must be empty. `--skip-record-check` skips only the JSON
+record validation, never archive verification. On failure the CLI emits the
+standard structured error envelope and exits nonzero; `--json` success emits
+the schema-version-1 drill result document.

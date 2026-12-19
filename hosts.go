@@ -50,6 +50,16 @@ type execHost struct {
 	// inline base64 JSON file bytes. Older workers omit it and keep
 	// receiving inline Data so the wire contract stays compatible.
 	StreamInputs bool `json:"streamInputs,omitempty"`
+	// Capability/version negotiation evidence. Legacy workers omit
+	// version/protocol/capabilities and remain supported with an explicit
+	// warning; unsupported protocol/major versions are refused at
+	// registration before any host state is mutated.
+	Version              string   `json:"version,omitempty"`
+	Protocol             int      `json:"protocol,omitempty"`
+	Capabilities         []string `json:"capabilities,omitempty"`
+	LegacyProtocol       bool     `json:"legacyProtocol,omitempty"`
+	CompatibilityWarning string   `json:"compatibilityWarning,omitempty"`
+	Compatible           bool     `json:"compatible"`
 	// Placement metadata is optional and additive. Workers that advertise
 	// none stay eligible under the placement-policy-v1 compatibility rules:
 	// unknown dimensions are omitted from load ratios and clearly reported
@@ -185,9 +195,26 @@ func (r *hostRegistry) register(name, addr string, labels []string, gpus []GpuIn
 // additive streaming-input capability. A heartbeat refresh preserves cache
 // and placement metadata reported through separate paths.
 func (r *hostRegistry) registerWithCapabilities(name, addr string, labels []string, gpus []GpuInfo, streamInputs bool) execHost {
+	caps := []string{}
+	if streamInputs {
+		caps = append(caps, CapabilityStreamInputs)
+	}
+	return r.registerWithNegotiation(name, addr, labels, gpus, streamInputs, "", CurrentWorkerProtocol, caps, false, "", true)
+}
+
+// registerWithNegotiation upserts a host registration with the negotiated
+// protocol/version/capabilities evidence.
+func (r *hostRegistry) registerWithNegotiation(name, addr string, labels []string, gpus []GpuInfo, streamInputs bool, version string, protocol int, caps []string, legacy bool, warning string, compatible bool) execHost {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	h := &execHost{Name: name, Addr: addr, Labels: labels, Gpus: gpus, StreamInputs: streamInputs, Seen: r.clock().UTC().Format(time.RFC3339Nano)}
+	caps = normalizeCapabilities(caps)
+	streamInputs = streamInputs || hasCapability(caps, CapabilityStreamInputs)
+	h := &execHost{
+		Name: name, Addr: addr, Labels: labels, Gpus: gpus, StreamInputs: streamInputs,
+		Seen:    r.clock().UTC().Format(time.RFC3339Nano),
+		Version: version, Protocol: protocol, Capabilities: append([]string{}, caps...),
+		LegacyProtocol: legacy, CompatibilityWarning: warning, Compatible: compatible,
+	}
 	// A heartbeat refresh must not erase cache or placement metadata that
 	// arrives through separate report paths: they are independent of the
 	// heartbeat and must survive it.

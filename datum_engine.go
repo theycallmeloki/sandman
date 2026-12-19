@@ -1227,6 +1227,7 @@ func (d *daemon) runRemoteAttempt(jx *jobExec, dt datum, index, attempt int, sta
 		Env:              append(append([]string{}, jx.env...), jx.extraEnv...),
 		Volumes:          vols,
 		DatumTimeout:     tr.DatumTimeout,
+		DeadlineAt:       jx.rj.deadlineAtTime(),
 		AcceptReturnCode: tr.AcceptReturnCode,
 		User:             tr.User,
 		Workdir:          tr.Workdir,
@@ -1289,11 +1290,21 @@ func (d *daemon) runRemoteAttempt(jx *jobExec, dt datum, index, attempt int, sta
 		res, err = d.execOnHost(ctx, jx.host, req)
 	}
 	if err != nil {
+		if jx.rj.timedOut.Load() || jx.rj.cancelled.Load() {
+			return stateFailed, reasonJobCancelled, nil
+		}
 		// the host is unreachable or the attempt could not be produced:
 		// an environment problem, not a user-code failure — the pipeline
 		// surfaces the crash. Historical executions isolate live health.
 		d.markPipelineCrashedForExec(jx, "execution host "+jx.host.Name+": "+err.Error())
 		return stateFailed, "execution host: " + err.Error(), nil
+	}
+	if res.JobDeadlineExpired {
+		jx.rj.markTimedOut("worker")
+		return stateFailed, reasonJobCancelled, nil
+	}
+	if jx.rj.timedOut.Load() {
+		return stateFailed, reasonJobCancelled, nil
 	}
 	code, errCode, tail, timedOut, outputs := res.PrimaryCode, res.ErrCode, res.Tail, res.TimedOut, res.Outputs
 	// The worker resolved the immutable digest of the image it executed;

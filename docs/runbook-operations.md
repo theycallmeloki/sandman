@@ -152,6 +152,18 @@ successful verify prints the archive path,
 manifest format/version, entry count, total bytes, and creation time.
 Verification never overlays live state.
 
+Restore drill (safe, non-destructive automation):
+
+1. Run `sandman backup restore-drill <archive> --json` and require `status:
+   success`, `stateInventoryOk: true`, and an empty `invalidRecords` list.
+   This verifies and restores into an isolated temporary directory and
+   validates critical records without touching live state.
+2. For a retained scheduled archive, use
+   `sandman backup restore-drill <state>/backups/<artifact> --json` on the
+   daemon host (or copy the archive off-host and run the drill there).
+3. If the drill fails, do not restore; inspect the archive and failure
+   diagnostics, then take/verify a fresh backup.
+
 Restore procedure:
 
 1. Run `sandman backup verify <archive>` and require exit `0`.

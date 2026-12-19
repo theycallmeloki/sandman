@@ -60,6 +60,7 @@ type execRequest struct {
 	MemoryReservation string       `json:"memoryReservation,omitempty"`
 	CPU               float64      `json:"cpu,omitempty"`
 	DatumTimeout      string       `json:"datumTimeout,omitempty"`
+	DeadlineAt        string       `json:"deadlineAt,omitempty"`
 	AcceptReturnCode  int          `json:"acceptReturnCode,omitempty"`
 	User              string       `json:"user,omitempty"`
 	Workdir           string       `json:"workdir,omitempty"`
@@ -130,12 +131,13 @@ type shipFile struct {
 // the produced output files. Error carries a scan/host failure when the
 // attempt could not be produced at all.
 type execResult struct {
-	PrimaryCode int        `json:"primaryCode"`
-	ErrCode     int        `json:"errCode,omitempty"`
-	Tail        string     `json:"tail,omitempty"`
-	TimedOut    bool       `json:"timedOut,omitempty"`
-	Outputs     []shipFile `json:"outputs,omitempty"`
-	Error       string     `json:"error,omitempty"`
+	PrimaryCode        int        `json:"primaryCode"`
+	ErrCode            int        `json:"errCode,omitempty"`
+	Tail               string     `json:"tail,omitempty"`
+	TimedOut           bool       `json:"timedOut,omitempty"`
+	JobDeadlineExpired bool       `json:"jobDeadlineExpired,omitempty"`
+	Outputs            []shipFile `json:"outputs,omitempty"`
+	Error              string     `json:"error,omitempty"`
 	// Log is the attempt's combined output, so the control plane can write
 	// the job's log for work that ran here: a placed datum's output exists
 	// only in this process, and without it `sandman logs` was empty for
@@ -514,7 +516,10 @@ func detectGPUs(filter []string) []GpuInfo {
 // host registry. The shared worker token, when set, travels in
 // X-Sandman-Worker-Token alongside any HTTP Basic Auth credentials.
 func registerHost(control, name, addr string, labels []string, gpus []GpuInfo, auth authConfig, workerToken string) error {
-	body, err := json.Marshal(map[string]any{"name": name, "addr": addr, "labels": labels, "gpus": gpus, "streamInputs": true})
+	body, err := json.Marshal(map[string]any{
+		"name": name, "addr": addr, "labels": labels, "gpus": gpus, "streamInputs": true,
+		"version": Version, "protocol": CurrentWorkerProtocol, "capabilities": workerCapabilities(),
+	})
 	if err != nil {
 		return err
 	}
@@ -686,12 +691,17 @@ func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *
 	}
 	cname := req.Cname
 	var timedOut atomic.Bool
+	var jobDeadlineExpired atomic.Bool
+	killAttemptContainers := func() {
+		_ = exec.Command("docker", "kill", cname).Run()
+		_ = exec.Command("docker", "kill", cname+"-err").Run()
+	}
 	var timeoutTimer *time.Timer
 	if req.DatumTimeout != "" {
 		if dur, err := time.ParseDuration(req.DatumTimeout); err == nil {
 			timeoutTimer = time.AfterFunc(dur, func() {
 				timedOut.Store(true)
-				exec.Command("docker", "kill", cname).Run()
+				killAttemptContainers()
 			})
 		}
 	}
@@ -701,6 +711,36 @@ func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *
 	if timeoutTimer != nil {
 		defer timeoutTimer.Stop()
 	}
+	// Whole-job deadline propagated by the coordinator: enforce it locally
+	// even if the control plane's cancellation is delayed, and report a
+	// distinct jobDeadlineExpired flag so the coordinator settles timeout
+	// evidence deterministically.
+	if req.DeadlineAt != "" {
+		if at, err := time.Parse(time.RFC3339Nano, req.DeadlineAt); err == nil {
+			remaining := time.Until(at)
+			if remaining <= 0 {
+				return execResult{TimedOut: true, JobDeadlineExpired: true, Error: "job deadline exceeded"}
+			}
+			deadlineTimer := time.AfterFunc(remaining, func() {
+				timedOut.Store(true)
+				jobDeadlineExpired.Store(true)
+				killAttemptContainers()
+			})
+			defer deadlineTimer.Stop()
+		}
+	}
+	// A cancelled/closed request context kills the attempt's containers so
+	// an abandoned or timed-out coordinator request cannot leave work
+	// running on the worker.
+	watchStop := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			killAttemptContainers()
+		case <-watchStop:
+		}
+	}()
+	defer close(watchStop)
 	// the attempt's combined output is captured alongside the runner's own
 	// tail buffer: the tail is what a failure reason quotes, the capture is
 	// what the control plane writes into the job's log
@@ -767,17 +807,17 @@ func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *
 			outputs = append(outputs, shipFile{Path: rel, Data: data})
 			return nil
 		}); err != nil {
-			return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), ImageDigest: imageDigest, Error: "scan output: " + err.Error(), Log: shippedLog(logBuf.String())}
+			return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Error: "scan output: " + err.Error(), Log: shippedLog(logBuf.String())}
 		}
 		if len(tail) > 2000 {
 			tail = tail[len(tail)-2000:]
 		}
-		return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), ImageDigest: imageDigest, Outputs: outputs, Log: shippedLog(logBuf.String())}
+		return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Outputs: outputs, Log: shippedLog(logBuf.String())}
 	}
 	if len(tail) > 2000 {
 		tail = tail[len(tail)-2000:]
 	}
-	return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), ImageDigest: imageDigest, Log: shippedLog(logBuf.String())}
+	return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Log: shippedLog(logBuf.String())}
 }
 
 // execOnHost pushes one datum attempt to a worker and decodes the result.

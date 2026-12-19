@@ -144,6 +144,9 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerWorkerDrainRoutes(mux)
 	mux.HandleFunc("GET /api/v1/metrics", hErr(d.metricsH))
 	mux.HandleFunc("GET /api/v1/version", d.instrument("version.get", hErr(d.versionH)))
+	d.registerCapabilityRoutes(mux)
+	d.registerQuotaRoutes(mux)
+	d.registerNotificationRoutes(mux)
 	mux.HandleFunc("GET /api/v1/dag", d.instrument("dag.get", hErr(d.dagH)))
 	mux.HandleFunc("GET /api/v1/backup", d.instrument("backup", hErr(d.backupH)))
 	d.registerBackupScheduleRoutes(mux)
@@ -269,6 +272,8 @@ func hErr(h handler) http.HandlerFunc {
 			switch {
 			case errors.Is(err, errNotFound) || errors.Is(err, store.ErrNotFound):
 				code = http.StatusNotFound
+			case errors.Is(err, errIncompatibleProtocol):
+				code = http.StatusUpgradeRequired
 			case errors.Is(err, store.ErrCommitNotFinished):
 				// The target commit is still open: it cannot become a
 				// branch head until finalization makes it immutable.
@@ -1042,6 +1047,9 @@ func (d *daemon) registerHostH(w http.ResponseWriter, r *http.Request) error {
 		Labels       []string  `json:"labels"`
 		Gpus         []GpuInfo `json:"gpus"`
 		StreamInputs bool      `json:"streamInputs,omitempty"`
+		Version      string    `json:"version,omitempty"`
+		Protocol     int       `json:"protocol,omitempty"`
+		Capabilities []string  `json:"capabilities,omitempty"`
 	}
 	if err := decodeBody(r, &body); err != nil {
 		return fmt.Errorf("invalid request body")
@@ -1049,7 +1057,12 @@ func (d *daemon) registerHostH(w http.ResponseWriter, r *http.Request) error {
 	if body.Name == "" || body.Addr == "" {
 		return fmt.Errorf("host registration needs a name and an address")
 	}
-	h := d.hosts.registerWithCapabilities(body.Name, body.Addr, body.Labels, body.Gpus, body.StreamInputs)
+	legacy, warning, err := negotiateWorker(body.Version, body.Protocol, body.Capabilities)
+	if err != nil {
+		return err
+	}
+	h := d.hosts.registerWithNegotiation(body.Name, body.Addr, body.Labels, body.Gpus, body.StreamInputs,
+		body.Version, body.Protocol, body.Capabilities, legacy, warning, true)
 	writeJSON(w, h)
 	return nil
 }

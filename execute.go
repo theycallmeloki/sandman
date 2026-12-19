@@ -36,6 +36,12 @@ func (a jobRecordAdapter) StatsCommit() string         { return a.rec.StatsCommi
 func (a jobRecordAdapter) SetStatsCommit(id string)    { a.rec.StatsCommit = id }
 func (a jobRecordAdapter) Manual() bool                { return a.rec.Manual }
 func (a jobRecordAdapter) InputCommits() []string      { return a.rec.InputCommits }
+func (a jobRecordAdapter) KilledReason() string {
+	if a.rec.TimedOut && a.rec.Timeout != nil {
+		return a.rec.Timeout.Reason
+	}
+	return ""
+}
 
 // jobRecorder records terminal job transitions through persistJob (the
 // worker/lifecycle authoritative-write wrapper).

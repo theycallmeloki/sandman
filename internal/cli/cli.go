@@ -398,6 +398,9 @@ func dataPlaneCommands() []*cobra.Command {
 		newTransactionCmd(),
 		newBackupCmd(),
 		newBackupScheduleCmd(),
+		newCapabilitiesCmd(),
+		newQuotasCmd(),
+		newNotificationsCmd(),
 		newResetCmd(),
 		newBackfillCmd(),
 		newDatasetDiffCmd(),
@@ -465,7 +468,7 @@ func newBackupCmd() *cobra.Command {
 			fmt.Println("restore: stop the daemon, extract the archive into the state dir, start the daemon")
 		},
 	}
-	cmd.AddCommand(verifyCmd)
+	cmd.AddCommand(verifyCmd, newBackupRestoreDrillCmd())
 	return cmd
 }
 

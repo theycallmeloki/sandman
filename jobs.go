@@ -153,6 +153,13 @@ type jobRec struct {
 	// optional for legacy records; load validates a present plan and hash.
 	ExecutionPlan     *execution.Plan `json:"executionPlan,omitempty"`
 	ExecutionPlanHash string          `json:"executionPlanHash,omitempty"`
+	// Quota is the structured admission decision recorded when resource
+	// quotas are evaluated (admitted/queued/refused with diagnostics).
+	Quota *client.JobQuotaDecision `json:"quota,omitempty"`
+	// TimedOut/Timeout carry structured whole-job deadline expiration
+	// evidence; terminal state is killed and Reason names the deadline.
+	TimedOut bool               `json:"timedOut,omitempty"`
+	Timeout  *client.JobTimeout `json:"timeout,omitempty"`
 	// Quality is the job's terminal quality-gate outcome when the pipeline
 	// version declares a quality block. It is compact summary evidence; the
 	// full structured report is persisted alongside as quality.json.
@@ -231,8 +238,28 @@ func (rec *jobRec) job() client.Job {
 		Failed:            rec.Failed,
 		Skipped:           rec.Skipped,
 		ExecutionPlanHash: planHash,
+		TimedOut:          rec.TimedOut,
+		Timeout:           cloneJobTimeout(rec.Timeout),
+		Quota:             cloneJobQuotaDecision(rec.Quota),
 		Quality:           cloneJobQuality(rec.Quality),
 	}
+}
+
+func cloneJobTimeout(in *client.JobTimeout) *client.JobTimeout {
+	if in == nil {
+		return nil
+	}
+	cp := *in
+	return &cp
+}
+
+func cloneJobQuotaDecision(in *client.JobQuotaDecision) *client.JobQuotaDecision {
+	if in == nil {
+		return nil
+	}
+	cp := *in
+	cp.Diagnostics = append([]client.QuotaDiagnostic(nil), in.Diagnostics...)
+	return &cp
 }
 
 func (d *daemon) saveJob(rec *jobRec) (err error) {
@@ -334,6 +361,7 @@ func (d *daemon) persistJob(rec *jobRec, stage string) error {
 		d.recordPersistenceFailure(rec.Pipeline, wrapped.Error())
 		return wrapped
 	}
+	d.emitJobTerminalNotification(rec)
 	return nil
 }
 
@@ -1252,6 +1280,76 @@ type runningJob struct {
 
 	containersMu sync.Mutex
 	containers   map[string]struct{}
+
+	// Whole-job deadline state: set when the orchestrator arms JobTimeout;
+	// expiration records structured timeout evidence and signals cancelCh so
+	// both local containers and remote worker HTTP calls are cancelled.
+	deadlineMu sync.Mutex
+	deadlineAt string
+	timeout    *client.JobTimeout
+	timedOut   atomic.Bool
+}
+
+func (rj *runningJob) setDeadline(configured, deadlineAt string) {
+	rj.deadlineMu.Lock()
+	rj.deadlineAt = deadlineAt
+	rj.timeout = &client.JobTimeout{
+		SchemaVersion: client.JobTimeoutSchemaVersion,
+		Configured:    configured,
+		DeadlineAt:    deadlineAt,
+	}
+	rj.deadlineMu.Unlock()
+}
+
+func (rj *runningJob) deadlineAtTime() string {
+	rj.deadlineMu.Lock()
+	defer rj.deadlineMu.Unlock()
+	return rj.deadlineAt
+}
+
+// markTimedOut records deterministic timeout evidence and cancels the job.
+// It is idempotent and safe to call from the coordinator timer and from a
+// worker-reported deadline expiration.
+func (rj *runningJob) markTimedOut(cancelledBy string) *client.JobTimeout {
+	rj.timedOut.Store(true)
+	if cancelledBy == "" {
+		cancelledBy = "coordinator"
+	}
+	rj.deadlineMu.Lock()
+	if rj.timeout == nil {
+		rj.timeout = &client.JobTimeout{SchemaVersion: client.JobTimeoutSchemaVersion}
+	}
+	t := rj.timeout
+	if t.ExpiredAt == "" {
+		t.ExpiredAt = now()
+	}
+	if t.CancelledBy == "" {
+		t.CancelledBy = cancelledBy
+	}
+	if t.Reason == "" {
+		if t.Configured != "" {
+			t.Reason = fmt.Sprintf("job_timeout: execution deadline exceeded after %s (expired %s)", t.Configured, t.ExpiredAt)
+		} else {
+			t.Reason = fmt.Sprintf("job_timeout: execution deadline exceeded at %s", t.ExpiredAt)
+		}
+	}
+	cp := *t
+	rj.deadlineMu.Unlock()
+	rj.cancelled.Store(true)
+	if rj.cancelCh != nil {
+		rj.cancelOnce.Do(func() { close(rj.cancelCh) })
+	}
+	return &cp
+}
+
+func (rj *runningJob) timeoutEvidence() *client.JobTimeout {
+	rj.deadlineMu.Lock()
+	defer rj.deadlineMu.Unlock()
+	if rj.timeout == nil {
+		return nil
+	}
+	cp := *rj.timeout
+	return &cp
 }
 
 func (rj *runningJob) registerContainer(name string) {

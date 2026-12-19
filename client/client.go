@@ -448,11 +448,17 @@ type GpuInfo struct {
 // HostInfo is one registered execution host as the control plane sees it:
 // name, exec endpoint, placement labels, advertised GPUs, last heartbeat.
 type HostInfo struct {
-	Name   string    `json:"name"`
-	Addr   string    `json:"addr"`
-	Labels []string  `json:"labels,omitempty"`
-	Gpus   []GpuInfo `json:"gpus,omitempty"`
-	Seen   string    `json:"seen"`
+	Name                 string    `json:"name"`
+	Addr                 string    `json:"addr"`
+	Labels               []string  `json:"labels,omitempty"`
+	Gpus                 []GpuInfo `json:"gpus,omitempty"`
+	Seen                 string    `json:"seen"`
+	Version              string    `json:"version,omitempty"`
+	Protocol             int       `json:"protocol,omitempty"`
+	Capabilities         []string  `json:"capabilities,omitempty"`
+	LegacyProtocol       bool      `json:"legacyProtocol,omitempty"`
+	CompatibilityWarning string    `json:"compatibilityWarning,omitempty"`
+	Compatible           bool      `json:"compatible"`
 }
 
 // Hosts lists the execution hosts currently registered with the control
@@ -834,6 +840,7 @@ type WorkerStatus struct {
 
 type Pipeline struct {
 	Name        string       `json:"name"`
+	Project     string       `json:"project,omitempty"`
 	Description string       `json:"description,omitempty"`
 	Transform   *Transform   `json:"transform"`
 	Input       *Input       `json:"input"`
@@ -1318,6 +1325,14 @@ type Job struct {
 	// done/running/queued/failed counts and the mean process time of the
 	// finished datums — the dashboard's progress bar and ETA inputs.
 	Progress *JobProgress `json:"progress,omitempty"`
+	// TimedOut and Timeout expose structured whole-job deadline evidence
+	// when the job's configured JobTimeout expired.
+	TimedOut bool        `json:"timedOut,omitempty"`
+	Timeout  *JobTimeout `json:"timeout,omitempty"`
+	// Quota is the structured quota admission decision (admitted, queued,
+	// or refused with diagnostics) recorded for the job when quotas are
+	// evaluated.
+	Quota *JobQuotaDecision `json:"quota,omitempty"`
 	// Quality is the job's terminal quality-gate outcome for pipelines that
 	// declare a quality block. The job state stays "failure" for a failed
 	// gate; Quality distinguishes a plain rejection from a quarantined or

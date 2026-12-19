@@ -125,6 +125,15 @@ type runtimeState struct {
 	publicationDeliveries publication.ClaimSet
 	// deliveryStore is the durable delivery journal under the state dir.
 	deliveryStore *publication.Store
+	// quotaInitMu lazily initializes quotaMgr; quotaMgr owns durable quota
+	// config, active reservations, and waiting admission state.
+	quotaInitMu sync.Mutex
+	quotaMgr    *quotaManager
+	// notifyInitMu lazily initializes notifyMgr and guards the dispatcher
+	// lifecycle; notifyMgr owns durable notification config/delivery state.
+	notifyInitMu  sync.Mutex
+	notifyMgr     *notificationManager
+	notifyStarted bool
 	// publicationFault is the publication crash-injection seam (nil in
 	// production).
 	publicationFault func(step string, cm client.Commit) error

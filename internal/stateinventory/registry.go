@@ -28,30 +28,32 @@ const RegistrySchemaVersion = 1
 // Top-level state root names. Lifecycle code imports these constants so a
 // renamed root is a compile-time change.
 const (
-	RootRepos        = "repos"
-	RootTags         = "tags"
-	RootJobs         = "jobs"
-	RootPipelines    = "pipelines"
-	RootDedup        = "dedup"
-	RootLogs         = "logs"
-	RootSpout        = "spout"
-	RootTriggers     = "triggers"
-	RootTransactions = "transactions"
-	RootDeliveries   = "deliveries"
-	RootPromotions   = "promotions"
-	RootJournal      = "journal"
-	RootAudit        = "audit"
-	RootRecovery     = "recovery"
-	RootHealth       = "health"
-	RootArtifacts    = "artifacts"
-	RootBackfills    = "backfills"
-	RootMetadata     = "metadata"
-	RootBackups      = "backups"
-	RootReplayDedup  = "replay-dedup"
-	RootIndexes      = "indexes"
-	RootSecrets      = "secrets"
-	RootRegistry     = "registry"
-	RootPeers        = "peers"
+	RootRepos         = "repos"
+	RootTags          = "tags"
+	RootJobs          = "jobs"
+	RootPipelines     = "pipelines"
+	RootDedup         = "dedup"
+	RootLogs          = "logs"
+	RootSpout         = "spout"
+	RootTriggers      = "triggers"
+	RootTransactions  = "transactions"
+	RootDeliveries    = "deliveries"
+	RootPromotions    = "promotions"
+	RootJournal       = "journal"
+	RootAudit         = "audit"
+	RootRecovery      = "recovery"
+	RootHealth        = "health"
+	RootArtifacts     = "artifacts"
+	RootBackfills     = "backfills"
+	RootMetadata      = "metadata"
+	RootBackups       = "backups"
+	RootQuotas        = "quotas"
+	RootNotifications = "notifications"
+	RootReplayDedup   = "replay-dedup"
+	RootIndexes       = "indexes"
+	RootSecrets       = "secrets"
+	RootRegistry      = "registry"
+	RootPeers         = "peers"
 )
 
 // Kind distinguishes directory roots from single-file state.
@@ -707,6 +709,65 @@ func all() []Entry {
 			},
 			SchemaVersion: 1,
 			Upgrade:       "v1 schedule config/run-state JSON; additive fields preserve older records; scheduled archives are standard sandman-backup v1 tar.gz archives",
+		},
+		{
+			Name:      RootQuotas,
+			Kind:      KindDirectory,
+			Owner:     "quotas.go",
+			Authority: Authoritative,
+			Description: "Resource quota configuration (config.json) and durable active reservation " +
+				"accounting (state.json) for fleet/project/pipeline CPU, memory, disk, concurrency, and GPU limits.",
+			Backup: BackupPolicy{Included: true, Capture: CaptureDirectory},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Quota config and active reservations restore together; stale reservations whose jobs are terminal or missing are reconciled on load, and active reservations continue to count toward limits.",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "Quota config is operator-managed; accounting state is bounded by active jobs and rewritten on admission/release; never age-pruned.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"config.json parses and validates schemaVersion, admission modes, non-negative limits, scope names, and override priorities",
+				"state.json parses; reservations for terminal or missing jobs are removed on load",
+				"active reservations are released on every job terminal path and on queue cancellation",
+			},
+			Diagnostics: []string{
+				"sandman quotas status", "GET /api/v1/quotas/status", "GET /api/v1/quotas", "sandman doctor",
+			},
+			SchemaVersion: 1,
+			Upgrade:       "v1 quota config/state JSON; additive fields preserve older records; unknown newer schemaVersion is refused",
+		},
+		{
+			Name:      RootNotifications,
+			Kind:      KindDirectory,
+			Owner:     "notifications.go",
+			Authority: Authoritative,
+			Description: "Durable notification integration configuration (config.json) and delivery outbox " +
+				"state (state.json) for webhook, chat, and email targets. Secret values are referenced by " +
+				"name only and never persisted; event fields and errors are redacted.",
+			Backup: BackupPolicy{Included: true, Capture: CaptureDirectory},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Integration config and pending/delivered/dead delivery records restore and resume retries using persisted next-attempt times; secret references must resolve in the operator secret store.",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "Delivery state is bounded by retaining the newest 2000 records and pruning oldest delivered/dead entries; config is operator-managed and never age-pruned.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"config.json parses and validates schemaVersion, bounded attempts/delays, integration ids/types, filters, templates, URLs, and email fields",
+				"state.json parses; pending deliveries resume retries with persisted attempt counts and next-attempt times",
+				"secret values are never stored in config/state or surfaced in status errors; sensitive event fields and values are redacted",
+			},
+			Diagnostics: []string{
+				"sandman notifications status", "GET /api/v1/notifications/status", "POST /api/v1/notifications/test", "sandman doctor",
+			},
+			SchemaVersion: 1,
+			Upgrade:       "v1 notification config/state JSON; additive fields preserve older records; newer unknown state schemaVersion is refused",
 		},
 		{
 			Name:        RootReplayDedup,

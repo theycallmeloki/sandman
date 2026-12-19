@@ -224,6 +224,11 @@ func (s *Settlement) ExecutionFailure(open client.Commit, killed bool, reason st
 	state, why := StateFailure, reason
 	if killed {
 		state, why = StateKilled, ReasonCancelled
+		if kr, ok := s.Rec.(interface{ KilledReason() string }); ok {
+			if r := kr.KilledReason(); r != "" {
+				why = r
+			}
+		}
 	}
 	// the terminal state is durable before the output commit finishes, so
 	// the downstream trigger observes the failure

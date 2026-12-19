@@ -156,6 +156,9 @@ type ReproducibilityManifest struct {
 	// digest, execution config hash).
 	SideEffects       *SideEffectPolicy  `json:"sideEffects,omitempty"`
 	ExecutionIdentity *ExecutionIdentity `json:"executionIdentity,omitempty"`
+	// Timeout is the structured whole-job deadline evidence for a job that
+	// expired under its configured JobTimeout.
+	Timeout *JobTimeout `json:"timeout,omitempty"`
 	// ExecutionPlanHash is the deterministic content identity hash of the
 	// immutable execution plan the job was created from. PlanComparison is
 	// the intended-plan versus observed-manifest comparison computed when
