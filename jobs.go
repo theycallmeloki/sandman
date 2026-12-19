@@ -2357,6 +2357,7 @@ func (d *daemon) loadPipeline(name string) (*pipelineRec, error) {
 	if err := json.Unmarshal(b, &rec); err != nil {
 		return nil, err
 	}
+	rec.Usage = d.loadPipelineUsage(name)
 	return &rec, nil
 }
 

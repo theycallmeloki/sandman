@@ -1,6 +1,10 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"time"
 
@@ -203,23 +207,81 @@ func clonePipelineUsage(in *client.PipelineUsage) *client.PipelineUsage {
 	return &cp
 }
 
+func (d *daemon) pipelineUsagePath(name string) string {
+	return filepath.Join(d.state, "pipelines", "usage", name+".json")
+}
+
+func (d *daemon) loadPipelineUsage(name string) *client.PipelineUsage {
+	if d == nil || name == "" {
+		return nil
+	}
+	b, err := os.ReadFile(d.pipelineUsagePath(name))
+	if err != nil {
+		return nil
+	}
+	var pu client.PipelineUsage
+	if err := json.Unmarshal(b, &pu); err != nil || pu.SchemaVersion != client.UsageSchemaVersion || pu.Jobs < 0 {
+		return nil
+	}
+	return &pu
+}
+
+func (d *daemon) savePipelineUsage(name string, pu *client.PipelineUsage) error {
+	if d == nil || name == "" || pu == nil {
+		return nil
+	}
+	path := d.pipelineUsagePath(name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("create pipeline usage dir: %w", err)
+	}
+	body, err := json.Marshal(pu)
+	if err != nil {
+		return fmt.Errorf("marshal pipeline usage: %w", err)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return fmt.Errorf("create pipeline usage temp: %w", err)
+	}
+	tmpName := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+	}
+	if _, err := tmp.Write(body); err != nil {
+		cleanup()
+		return fmt.Errorf("write pipeline usage: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		cleanup()
+		return fmt.Errorf("sync pipeline usage: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("close pipeline usage: %w", err)
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("replace pipeline usage: %w", err)
+	}
+	return nil
+}
+
 // accumulatePipelineUsage adds one terminal live job's usage to the
-// pipeline's cumulative attribution. Historical/replay/backfill jobs never
-// call this path.
+// pipeline's cumulative attribution stored separately from the pipeline
+// head record. Historical/replay/backfill jobs never call this path.
 func (d *daemon) accumulatePipelineUsage(name string, u *client.JobUsage) error {
 	if d == nil || name == "" || u == nil {
 		return nil
 	}
 	d.runtime().pipelineRecMu.Lock()
 	defer d.runtime().pipelineRecMu.Unlock()
-	rec, err := d.loadPipeline(name)
-	if err != nil {
+	if _, err := os.Stat(d.pipelinePath(name)); err != nil {
 		return nil
 	}
-	if rec.Usage == nil {
-		rec.Usage = &client.PipelineUsage{SchemaVersion: client.UsageSchemaVersion}
+	pu := d.loadPipelineUsage(name)
+	if pu == nil {
+		pu = &client.PipelineUsage{SchemaVersion: client.UsageSchemaVersion}
 	}
-	pu := rec.Usage
 	pu.Jobs++
 	pu.ExecutionSeconds += u.ExecutionSeconds
 	pu.WallSeconds += u.WallSeconds
@@ -240,5 +302,5 @@ func (d *daemon) accumulatePipelineUsage(name string, u *client.JobUsage) error 
 	}
 	pu.GPUSeconds += u.GPU.Seconds
 	pu.LastUsage = cloneJobUsage(u)
-	return d.persistPipeline(rec, "usage attribution")
+	return d.savePipelineUsage(name, pu)
 }

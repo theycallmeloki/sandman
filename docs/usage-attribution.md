@@ -106,8 +106,10 @@ record and survives restart.
 
 - Job usage is computed once when the terminal job record is first persisted
   and stored inline on `jobs/<id>/job.json`; subsequent saves preserve it.
-- Pipeline usage is updated in the same terminal job persistence path under
-  the pipeline record lock.
+- Pipeline usage is stored separately at `pipelines/usage/<pipeline>.json`
+  (fsync + atomic unique-temp rename) so terminal job settlement never
+  rewrites or races the pipeline head record; updates and restarts preserve
+  the cumulative file, and pipeline deletion removes it.
 - Usage documents contain IDs, counts, byte sizes, durations, labels, and
   digests only; no file contents, environment values, secrets, or host
   addresses.

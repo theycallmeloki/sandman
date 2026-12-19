@@ -47,8 +47,10 @@ type pipelineRec struct {
 	// pipeline (passed/failed/quarantined/quarantine_failed), exposed in
 	// status/doctor without changing the pipeline's scheduling state.
 	LastQuality *client.JobQuality `json:"lastQuality,omitempty"`
-	// Usage is cumulative attribution over terminal live jobs.
-	Usage *client.PipelineUsage `json:"usage,omitempty"`
+	// Usage is cumulative attribution over terminal live jobs. It is
+	// persisted separately at pipelines/usage/<name>.json so terminal job
+	// settlement never rewrites the pipeline head record.
+	Usage *client.PipelineUsage `json:"-"`
 }
 
 var shIdent = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -1630,6 +1632,7 @@ func (d *daemon) deletePipeline(name string, force, keepRepo bool) error {
 	os.Remove(d.pipelinePath(name))
 	d.pipelineSubs().Remove(name)
 	os.Remove(d.dedupPath(name))
+	os.Remove(d.pipelineUsagePath(name))
 	os.RemoveAll(filepath.Join(d.state, "pipelines", "versions", name))
 	if !keepRepo {
 		if _, err := os.Stat(d.store.RepoDir(name)); err == nil {
