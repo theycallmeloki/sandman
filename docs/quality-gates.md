@@ -92,6 +92,7 @@ empty `quality: {}` is rejected.
 | `requiredPaths` | list of strings | empty | At most 256 entries. Each entry is a relative output path or glob pattern; see [Path and glob validation](#path-and-glob-validation). Duplicate entries fail with `duplicate_name` at `.requiredPaths[j]`. |
 | `checks` | list of check definitions | empty | At most 64 checks; see [Checks](#checks). |
 | `quarantine` | mapping | omitted (equivalent to defaults when present) | See [Quarantine policy](#quarantine-policy). |
+| `partialOutput` | mapping | omitted (resolves to `retain` when a quality block is present) | See [Partial-output publication policy](#partial-output-publication-policy). |
 
 `minFiles`/`minDatums` only constrain counts when non-zero. `maxFailureRatio`
 uses the ratio of failed datums to total datums; `0` means any failed datum
@@ -188,6 +189,62 @@ the same rules but reject glob metacharacters (`*`, `?`, `[`, `]`).
 
 An empty `quarantine: {}` block is valid and selects the defaults above.
 
+## Partial-output publication policy
+
+When some datums fail but the declared quality contract passes, `partialOutput`
+selects what happens to the partial revision. Pipelines with a quality block
+are conservative by default so a partial failure never silently advances the
+authoritative normal output branch.
+
+| Field | Type | Default | Limits and validation |
+| --- | --- | --- | --- |
+| `onFailure` | string | `retain` | One of `publish`, `retain`, or `quarantine`; other values fail with `invalid_quality` at `.partialOutput.onFailure`. |
+| `publish` | — | — | Explicitly opts into historical partial-output publication on the pipeline's normal output branch. |
+| `retain` | — | default | Retains the partial revision as a managed, finished, unpublished commit (`lifecycle: retained`); the production branch head does not move. |
+| `quarantine` | — | — | Copies the partial staged output to the resolved quarantine destination (`repository`/`branch`/`pathPrefix`) as a non-notifying quarantine commit; the original managed output commit is abandoned and the production branch does not move. |
+
+`partialOutput` applies only after the quality gate has run and passed; a
+failed quality gate always suppresses production publication regardless of
+this setting. Pipelines with no `quality` block keep the historical
+partial-output publication behavior. Precedence: quality failure > explicit
+partial policy > execution failure; whole-job deadline/cancellation takes
+deterministic precedence over both.
+
+```yaml
+quality:
+  maxFailureRatio: 0.05
+  partialOutput:
+    onFailure: publish   # explicit opt-in; default is retain
+```
+
+## Result outcome dimensions and versioning
+
+Every terminal job record and inspected job carries an additive `outcome`
+document (`schemaVersion: 1`) with three independent dimensions:
+
+| Dimension | Values | Meaning |
+| --- | --- | --- |
+| `execution` | `success`, `partial_failure`, `failure`, `cancelled` | What the datum execution achieved. `partial_failure` means failed datums plus at least one successful/recovered/skipped datum. Killed/skipped map to `cancelled`. |
+| `dataQuality` | `passed`, `rejected`, `unavailable`, `skipped` | What the declared quality contract concluded. `skipped` means no quality block was declared; `unavailable` covers missing/failed evidence and a quality evaluation interrupted by job timeout/cancellation. |
+| `publication` | `published`, `quarantined`, `retained`, `suppressed` | What happened to the managed output commit. |
+
+Optional outcome evidence fields are `partialOutputPolicy`,
+`publicationReason`, `outputCommitLifecycle` (`finished`, `abandoned`,
+`retained`, `discarded`), and `quarantine` (destination commit/evidence).
+The dimensions never overwrite each other: for example a passing partial
+quality gate on a failed execution is
+`execution=partial_failure, dataQuality=passed, publication=retained` by
+default, and a rejected quality gate is
+`execution=failure, dataQuality=rejected, publication=quarantined` (or
+`suppressed` when quarantine is disabled/fails).
+
+**Migration/versioning:** the field is additive (`omitempty`) on `job.json`,
+the reproducibility manifest, and the job wire contract. Legacy records
+without `outcome` decode unchanged; readers derive the same three dimensions
+from the durable terminal state, quality summary, and output commit without
+mutating the legacy record. New terminal writes always persist
+`schemaVersion: 1`; unknown future versions remain readable as raw JSON.
+
 ## Runtime enforcement
 
 After a job's datums finish, merge its staged output, and before terminal
@@ -200,8 +257,9 @@ failed datums/partial output are evaluated before settlement/publication too
 [Partial failure and execution-vs-quality-vs-publication policy](#partial-failure-and-execution-vs-quality-vs-publication-policy)).
 
 A failed gate never publishes or replaces the pipeline's production output:
-the opened output commit stays unpublished, the branch head does not move, and
-no downstream pipeline is notified. The job settles in the existing terminal
+the opened managed output commit is abandoned (terminal and unpublished, never
+left open), the branch head does not move, and no downstream pipeline is
+notified. The job settles in the existing terminal
 `failure` state with a quality-specific reason and quality evidence. Bounded
 failed check evidence, the effective policy, and the quarantine destination
 are included in the quality report.
@@ -296,18 +354,46 @@ failed quality gate never publishes production output):
 | --- | --- | --- | --- | --- |
 | All datums succeed | No quality block | Normal output published | `success` | Production head advances to output revision; no quality report. |
 | All datums succeed | Quality passes | Normal output published | `success` | Production head advances; `quality.json` passed; pipeline `lastQuality` recorded. |
-| All datums succeed | Quality fails (any policy) | Suppressed: opened output commit stays unfinished, no downstream trigger | `failure` (quality reason) | Production head unchanged; quarantine commit written only per quarantine policy; report/job quality evidence persisted; pipeline `lastQuality` recorded. |
-| Datum failure(s), ratio within `maxFailureRatio` and other checks pass | Quality passes | Partial output published (successful/recovered/skipped datum contributions only; failed datums contribute nothing) | `failure` (datum failure reason) | Production head advances to the partial revision; `quality.json` passed with observed failed ratio; downstream observes the failed job; pipeline `lastQuality` recorded. |
-| Datum failure(s), ratio exceeds `maxFailureRatio` or any check fails | Quality fails | Suppressed: partial output is not published; quarantine policy copies the partial staged output when enabled; opened output commit stays unfinished | `failure` (quality + execution reason) | Production head unchanged; quarantine branch head moves to the quarantine commit per policy; `quality.json` failed with real failed ratio; downstream not triggered; pipeline `lastQuality` recorded. |
+| All datums succeed | Quality fails (any policy) | Suppressed or quarantined: the opened managed output commit is abandoned (`lifecycle: abandoned`), no downstream trigger | `failure` (quality reason) | Production head unchanged; quarantine commit written only per quarantine policy; report/job quality evidence persisted; pipeline `lastQuality` recorded. |
+| Datum failure(s), ratio within `maxFailureRatio` and other checks pass | Quality passes | Default `partialOutput: retain`: partial revision kept as a managed finished commit outside the branch. Explicit `publish`: partial output published. Explicit `quarantine`: copied to quarantine, production suppressed. | `failure` (datum failure reason) | Default/`quarantine`: production head unchanged; `quality.json` passed with observed failed ratio; downstream not triggered. `publish`: production head advances to the partial revision and downstream observes the failed job. Pipeline `lastQuality` recorded. |
+| Datum failure(s), ratio exceeds `maxFailureRatio` or any check fails | Quality fails | Suppressed: partial output is not published; quarantine policy copies the partial staged output when enabled; managed output commit is abandoned | `failure` (quality + execution reason) | Production head unchanged; quarantine branch head moves to the quarantine commit per policy; `quality.json` failed with real failed ratio; downstream not triggered; pipeline `lastQuality` recorded. |
 | Datum failure(s) | No quality block | Historical partial-output preservation: partial output published when staged output exists, else empty finish | `failure` | Production head advances to partial/empty revision; no quality report. |
-| Datum failure(s), quality declared | Evaluation error / report persistence failure | Fail closed: no partial/empty production publication | `failure` (quality evaluation reason) | Production head unchanged; quality summary `unavailable`; report unavailable as recorded. |
-| Cancelled/killed datums, deadline timeout | Not evaluated (timeout precedence) | All-or-nothing empty output, no downstream wave for killed | `killed` | Production head gets empty terminal revision per killed/timeout rules; no partial output. |
+| Datum failure(s), quality declared | Evaluation error / report persistence failure | Fail closed: partial output not published; managed output commit abandoned | `failure` (quality evaluation reason) | Production head unchanged; quality summary `unavailable`; report unavailable as recorded; `outcome.dataQuality=unavailable`. |
+| Cancelled/killed datums, deadline timeout | Timeout/cancellation takes deterministic precedence over quality | Killed all-or-nothing empty output, no downstream wave; quarantine is not written for an interrupted evaluation | `killed` | Production head gets empty terminal revision per killed/timeout rules; no partial output; timeout evidence recorded. |
 | Upstream propagated failure | Not evaluated | Empty output revision for DAG continuity | `failure` | Separate propagated-failure path; no quality evaluation. |
 
 Partial-output publication **policy** (whether a quality-gated partial failure
-may advance the normal branch and any conservative retain/quarantine default)
-is layered on this evaluation: the gate above always runs first, and a failed
-gate suppresses production publication regardless of partial-output settings.
+may advance the normal branch) is layered on this evaluation: the gate always
+runs first, a failed gate suppresses production publication regardless of
+partial-output settings, and quality-gated partial failures default to
+`retain` rather than silently advancing the normal branch.
+
+### Managed output commit disposition
+
+Every job that opens an output revision records it as a managed commit
+(`managedJobId`, `managedPipeline`). A quality rejection or other terminal
+non-publication path transitions that revision to an explicit terminal
+lifecycle instead of leaving an open commit on the production branch:
+
+- `abandoned` — the revision was rejected/suppressed/quarantined. It is marked
+  `finished: true`, no branch head advances, writes/finish/rebase are refused,
+  and the record plus blobs remain as non-destructive evidence.
+- `retained` — partial output preserved by policy without advancing a branch.
+  Staged output is uploaded into the managed commit before `finished: true`;
+  the branch head does not move.
+- `discarded` — non-destructive cleanup acknowledgement applied to an
+  `abandoned` commit: the lifecycle changes to `discarded` while the record,
+  operations, and blobs remain intact for evidence. No payload is deleted.
+- Ordinary finished/open commits omit `lifecycle` and keep the legacy
+  `finished`/`started` model. Abandoned/retained/discarded managed commits are
+  excluded from orphan-failure classification and remain protected under
+  retention safety rules.
+
+Startup recovery (`markStaleJobsFailed`) reconciles the crash window between a
+durable terminal rejection and commit disposal: terminal jobs whose durable
+outcome says `suppressed`, `quarantined`, or `retained` with a still-open
+managed commit are abandoned (or uploaded+retained) idempotently. Published
+and user commits are never touched.
 
 ### Diagnostic surfaces
 
@@ -317,9 +403,11 @@ gate suppresses production publication regardless of partial-output settings.
   quarantine write failure. `quality` carries `state` (`passed`, `failed`,
   `quarantined`, `quarantine_failed`, `unavailable`), `passed`, `quarantined`,
   `policy`, `reason`, `failedChecks`, `quarantine` evidence, and sidecar
-  availability. Job inspection also attaches the full `qualityReport` when the
-  sidecar is readable; the same report is available at
-  `GET /api/v1/jobs/{id}/quality`.
+  availability. `outcome` separates `execution`, `dataQuality`, and
+  `publication`; managed output commits expose `lifecycle`,
+  `lifecycleReason`, and `managedJobId` on commit inspection. Job inspection
+  also attaches the full `qualityReport` when the sidecar is readable; the
+  same report is available at `GET /api/v1/jobs/{id}/quality`.
 - **Pipeline JSON** (`GET /api/v1/pipelines`, pipeline inspection): live
   quality outcomes are reflected in `lastQuality` without changing the
   pipeline's scheduling state.
@@ -380,3 +468,4 @@ These constants are exported by `sandman/internal/project`:
 | `QualityDefaultSchemaPattern` | `*` |
 | `QualityDefaultQuarantineEnabled` | `true` |
 | `QualityDefaultQuarantinePathPrefix` | `.quarantine` |
+| `QualityDefaultPartialOutput` | `retain` |

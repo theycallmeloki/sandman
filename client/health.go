@@ -165,6 +165,14 @@ type HealthReport struct {
 	OrphanedCommitReportAt *string     `json:"orphanedCommitReportAt"`
 	StaleOpenCommits       int         `json:"staleOpenCommits"`
 	OldestOpenCommit       *OpenCommit `json:"oldestOpenCommit"`
+	// Managed commit lifecycle diagnostics are non-destructive counts of
+	// job-managed output commits. Abandoned/retained/discarded records remain
+	// readable evidence and are never deleted by these diagnostics.
+	ManagedCommits     int `json:"managedCommits,omitempty"`
+	OpenManagedCommits int `json:"openManagedCommits,omitempty"`
+	AbandonedCommits   int `json:"abandonedCommits,omitempty"`
+	RetainedCommits    int `json:"retainedCommits,omitempty"`
+	DiscardedCommits   int `json:"discardedCommits,omitempty"`
 
 	UnavailableWorkers             int     `json:"unavailableWorkers"`
 	DrainedHosts                   int     `json:"drainedHosts,omitempty"`

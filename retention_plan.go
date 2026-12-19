@@ -266,5 +266,18 @@ func (d *daemon) gcPlan(now time.Time) (client.GCPlan, error) {
 	if err != nil {
 		return plan, fmt.Errorf("gc plan: %w", err)
 	}
+	if d.store != nil {
+		managed := d.store.ManagedCommitSummary()
+		plan.ManagedCommits = managed.Total
+		plan.OpenManagedCommits = managed.Open
+		plan.AbandonedCommits = managed.Abandoned
+		plan.RetainedCommits = managed.Retained
+		plan.DiscardedCommits = managed.Discarded
+		if managed.Abandoned > 0 {
+			plan.Notes = append(plan.Notes, fmt.Sprintf(
+				"%d abandoned managed output commit(s) are retained non-destructively and protected by commit-record reachability",
+				managed.Abandoned))
+		}
+	}
 	return plan, nil
 }

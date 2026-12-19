@@ -92,6 +92,42 @@ func runCommand(ctx context.Context, ev Evaluation, spec CheckSpec) CheckResult 
 		}
 		timeout = d
 	}
+	// A custom check may never outlive the job's remaining deadline: when
+	// the shared execution context carries a sooner deadline, the check
+	// timeout is bounded by that remaining budget and the evidence records
+	// both the configured and effective timeout.
+	effectiveTimeout := timeout
+	deadlineBound := false
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			res.Limit = map[string]any{
+				"expectedExitCode":  expectedExitCodeValue(spec),
+				"timeout":           timeout.String(),
+				"effectiveTimeout":  "0s",
+				"boundedByDeadline": true,
+			}
+			res.Timeout = true
+			res.Observed = map[string]any{"timedOut": true, "jobDeadline": true}
+			fail("check cancelled at job deadline (no remaining time)")
+			return finish()
+		}
+		if remaining < effectiveTimeout {
+			effectiveTimeout = remaining
+			deadlineBound = true
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			res.Timeout = true
+			res.Observed = map[string]any{"timedOut": true, "jobDeadline": true}
+			fail("check cancelled at job deadline")
+		} else {
+			res.Observed = map[string]any{"canceled": true}
+			fail("check cancelled")
+		}
+		return finish()
+	}
 	expected := project.QualityDefaultExpectedExitCode
 	if spec.ExpectedExitCode != nil {
 		expected = *spec.ExpectedExitCode
@@ -99,6 +135,10 @@ func runCommand(ctx context.Context, ev Evaluation, spec CheckSpec) CheckResult 
 	res.Limit = map[string]any{
 		"expectedExitCode": expected,
 		"timeout":          timeout.String(),
+	}
+	if deadlineBound {
+		res.Limit["effectiveTimeout"] = effectiveTimeout.Round(time.Millisecond).String()
+		res.Limit["boundedByDeadline"] = true
 	}
 
 	redSecrets := append([]string(nil), ev.RedactSecrets...)
@@ -147,7 +187,7 @@ func runCommand(ctx context.Context, ev Evaluation, spec CheckSpec) CheckResult 
 	}
 	env = append(env, ev.ExtraEnv...)
 
-	cctx, cancel := context.WithTimeout(ctx, timeout)
+	cctx, cancel := context.WithTimeout(ctx, effectiveTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, spec.Command[0], spec.Command[1:]...)
 	cmd.Dir = workOut
@@ -171,8 +211,15 @@ func runCommand(ctx context.Context, ev Evaluation, spec CheckSpec) CheckResult 
 	cmd.Stderr = out
 
 	runErr := cmd.Run()
-	timedOut := cctx.Err() == context.DeadlineExceeded
-	parentCanceled := ctx.Err() != nil && cctx.Err() == context.Canceled
+	cctxErr := cctx.Err()
+	parentDeadline := errors.Is(ctx.Err(), context.DeadlineExceeded)
+	if !parentDeadline && ctx.Err() != nil {
+		if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+			parentDeadline = true
+		}
+	}
+	parentCanceled := ctx.Err() != nil && !parentDeadline
+	timedOut := cctxErr == context.DeadlineExceeded && !parentDeadline
 
 	res.Logs = red.text(out.String())
 	res.LogsTruncated = out.Truncated()
@@ -181,6 +228,13 @@ func runCommand(ctx context.Context, ev Evaluation, spec CheckSpec) CheckResult 
 	}
 
 	switch {
+	case parentDeadline:
+		// The shared job deadline expired (possibly before the custom
+		// check's own timeout): report the deadline-bound cancellation,
+		// never as a standalone check timeout.
+		res.Timeout = true
+		res.Observed = map[string]any{"timedOut": true, "jobDeadline": true}
+		fail(fmt.Sprintf("check cancelled at job deadline after %s", effectiveTimeout.Round(time.Millisecond)))
 	case timedOut:
 		res.Timeout = true
 		res.Observed = map[string]any{"timedOut": true}
@@ -241,6 +295,13 @@ func runCommand(ctx context.Context, ev Evaluation, spec CheckSpec) CheckResult 
 // copyOutputTree copies regular files from src into dst so a custom check can
 // inspect outputs without modifying the staged job output. Non-regular
 // entries (symlinks, devices) are ignored, matching Snapshot's policy.
+func expectedExitCodeValue(spec CheckSpec) int {
+	if spec.ExpectedExitCode != nil {
+		return *spec.ExpectedExitCode
+	}
+	return project.QualityDefaultExpectedExitCode
+}
+
 func copyOutputTree(src, dst string) error {
 	info, err := os.Stat(src)
 	if err != nil {

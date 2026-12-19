@@ -285,6 +285,15 @@ type CommitRec struct {
 	// output commit records its input commits and their own provenance.
 	// Inspect exposes it so epochs and subvenance are observable.
 	Provenance []string `json:"provenance,omitempty"`
+	// Managed lifecycle fields are additive and only set for job-managed
+	// output commits. Lifecycle is "abandoned", "retained", or "discarded"
+	// for terminal non-published revisions; those records are Finished so
+	// they are never open-commit leaks and never advance a branch head.
+	Lifecycle       string `json:"lifecycle,omitempty"`
+	LifecycleReason string `json:"lifecycleReason,omitempty"`
+	LifecycleAt     string `json:"lifecycleAt,omitempty"`
+	ManagedJobID    string `json:"managedJobId,omitempty"`
+	ManagedPipeline string `json:"managedPipeline,omitempty"`
 	// Files/Deleted are the legacy supersede-model fields, decoded only
 	// for records written before the append model (loadCommit converts
 	// them to ops; new records never set them).
@@ -442,7 +451,7 @@ func (s *Store) TarDirFiltered(tw *tar.Writer, dir, prefix string, skip func(rel
 func (s *Store) TarDirFilteredWithHashes(tw *tar.Writer, dir, prefix string, skip func(rel string, isDir bool) bool, record func(path string, size int64, sha string) error) error {
 	info, err := os.Stat(dir)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return err
@@ -453,6 +462,14 @@ func (s *Store) TarDirFilteredWithHashes(tw *tar.Writer, dir, prefix string, ski
 	prev := ""
 	return filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
 		if err != nil {
+			// Unlocked roots are captured while writers and retention may
+			// rename or remove entries after the parent listing was read.
+			// A vanished entry is omitted from the snapshot; the capture
+			// of the archive metadata stays internally consistent because
+			// every emitted file was read successfully.
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
 			return err
 		}
 		if fi.IsDir() && p == dir {
@@ -473,53 +490,75 @@ func (s *Store) TarDirFilteredWithHashes(tw *tar.Writer, dir, prefix string, ski
 			return nil
 		}
 		defer func() { prev = p }()
-		hdr := &tar.Header{
-			Name:    prefix + "/" + rel,
-			Mode:    int64(fi.Mode().Perm()),
-			ModTime: fi.ModTime(),
-		}
 		if fi.IsDir() {
-			hdr.Typeflag = tar.TypeDir
-			hdr.Name += "/"
-		} else {
-			hdr.Typeflag = tar.TypeReg
-			hdr.Size = fi.Size()
+			hdr := &tar.Header{
+				Name:     prefix + "/" + rel + "/",
+				Mode:     int64(fi.Mode().Perm()),
+				ModTime:  fi.ModTime(),
+				Typeflag: tar.TypeDir,
+			}
+			if err := tw.WriteHeader(hdr); err != nil {
+				return fmt.Errorf("backup %s (after %s): %w", p, prev, err)
+			}
+			return nil
 		}
-		if err := tw.WriteHeader(hdr); err != nil {
-			return fmt.Errorf("backup %s (after %s): %w", p, prev, err)
+		// Open the regular file before writing its tar header so a file
+		// renamed or unlinked after the parent listing can be omitted
+		// cleanly instead of emitting a size-bearing header with no
+		// payload. Once open, an unlink/rename of the path does not affect
+		// the descriptor.
+		f, err := os.Open(p)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
 		}
-		if fi.IsDir() {
+		opened, err := f.Stat()
+		if err != nil {
+			_ = f.Close()
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if opened.IsDir() {
+			_ = f.Close()
+			return nil
+		}
+		if strings.HasSuffix(opened.Name(), ".tmp") {
+			_ = f.Close()
 			return nil
 		}
 		// Copy exactly the stat'd size: the daemon-owned dirs are not
 		// under the store lock, and a transform writing into a job's out
 		// dir can change a file between stat and copy. A grown file is
 		// snapshotted at its stat-time prefix (consistent point-in-time
-		// semantics); a shrunk file (truncate+rewrite) is retried once —
-		// atomic tmp+rename writers make the retry stable.
-		size := fi.Size()
-		name := hdr.Name
-		for attempt := 0; ; attempt++ {
-			f, err := os.Open(p)
-			if err != nil {
-				return err
-			}
-			h := sha256.New()
-			_, err = io.CopyN(io.MultiWriter(tw, h), f, size)
-			f.Close()
-			if err == nil {
-				if record != nil {
-					if err := record(name, size, hex.EncodeToString(h.Sum(nil))); err != nil {
-						return err
-					}
-				}
-				return nil
-			}
-			if err == io.EOF && attempt == 0 {
-				continue
-			}
+		// semantics).
+		size := opened.Size()
+		hdr := &tar.Header{
+			Name:     prefix + "/" + rel,
+			Mode:     int64(opened.Mode().Perm()),
+			ModTime:  opened.ModTime(),
+			Typeflag: tar.TypeReg,
+			Size:     size,
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			_ = f.Close()
 			return fmt.Errorf("backup %s (after %s): %w", p, prev, err)
 		}
+		h := sha256.New()
+		_, copyErr := io.CopyN(io.MultiWriter(tw, h), f, size)
+		_ = f.Close()
+		if copyErr != nil {
+			return fmt.Errorf("backup %s (after %s): %w", p, prev, copyErr)
+		}
+		if record != nil {
+			if err := record(hdr.Name, size, hex.EncodeToString(h.Sum(nil))); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
@@ -1071,6 +1110,18 @@ func IsCommitID(s string) bool {
 // does not exist (pipeline output repos are born this way). The parent is
 // the branch's finished head at start time.
 func (s *Store) StartCommit(repo, branch, description string) (client.Commit, error) {
+	return s.startCommit(repo, branch, description, "", "")
+}
+
+// StartManagedCommit opens a job-managed output commit. The commit records
+// its owning job/pipeline so terminal non-publication paths and startup
+// recovery can abandon or retain it explicitly without touching user
+// commits.
+func (s *Store) StartManagedCommit(repo, branch, description, jobID, pipeline string) (client.Commit, error) {
+	return s.startCommit(repo, branch, description, jobID, pipeline)
+}
+
+func (s *Store) startCommit(repo, branch, description, jobID, pipeline string) (client.Commit, error) {
 	if !ValidName(repo) {
 		return client.Commit{}, fmt.Errorf("invalid repo name %q", repo)
 	}
@@ -1083,18 +1134,184 @@ func (s *Store) StartCommit(repo, branch, description string) (client.Commit, er
 		return client.Commit{}, err
 	}
 	rec := &CommitRec{
-		ID:          newCommitID(),
-		Repo:        repo,
-		Branch:      branch,
-		Description: description,
-		ParentID:    s.HeadCommit(repo, branch),
-		Started:     true,
-		CreatedAt:   Now(),
+		ID:              newCommitID(),
+		Repo:            repo,
+		Branch:          branch,
+		Description:     description,
+		ParentID:        s.HeadCommit(repo, branch),
+		Started:         true,
+		CreatedAt:       Now(),
+		ManagedJobID:    jobID,
+		ManagedPipeline: pipeline,
 	}
 	if err := s.saveCommitCached(rec); err != nil {
 		return client.Commit{}, err
 	}
 	return rec.Commit(), nil
+}
+
+// AbandonManagedCommit transitions an open job-managed output commit to the
+// terminal "abandoned" lifecycle state: the record is marked finished so it
+// is no longer an open commit, no branch head is advanced, and the record
+// and its blobs remain readable as non-destructive evidence. It is
+// idempotent for an already-abandoned commit.
+func (s *Store) AbandonManagedCommit(commitID, reason string) (client.Commit, error) {
+	return s.transitionManagedCommit(commitID, client.CommitLifecycleAbandoned, reason)
+}
+
+// RetainManagedCommit transitions an open job-managed output commit to the
+// terminal "retained" lifecycle state: the revision is preserved (its staged
+// output must already have been written into it) without advancing any
+// branch head. It is idempotent for an already-retained commit.
+func (s *Store) RetainManagedCommit(commitID, reason string) (client.Commit, error) {
+	return s.transitionManagedCommit(commitID, client.CommitLifecycleRetained, reason)
+}
+
+// DiscardAbandonedCommit records the non-destructive cleanup acknowledgement
+// for an abandoned managed commit: the record, operations, and blobs remain
+// intact as evidence, and the lifecycle state becomes "discarded" so it is
+// no longer reported as merely abandoned. Only abandoned (or already
+// discarded) commits may be discarded.
+func (s *Store) DiscardAbandonedCommit(commitID, reason string) (client.Commit, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, err := s.loadCommitForWrite(commitID)
+	if err != nil {
+		return client.Commit{}, notFound("commit %q not found", commitID)
+	}
+	if rec.Lifecycle == client.CommitLifecycleDiscarded {
+		return rec.Commit(), nil
+	}
+	if rec.Lifecycle != client.CommitLifecycleAbandoned {
+		return client.Commit{}, fmt.Errorf("commit %q is %s, not abandoned", commitID, managedLifecycleLabel(rec))
+	}
+	next := *rec
+	next.Lifecycle = client.CommitLifecycleDiscarded
+	next.LifecycleReason = reason
+	next.LifecycleAt = Now()
+	if err := s.saveCommitCached(&next); err != nil {
+		return client.Commit{}, err
+	}
+	return next.Commit(), nil
+}
+
+func (s *Store) transitionManagedCommit(commitID, target, reason string) (client.Commit, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, err := s.loadCommitForWrite(commitID)
+	if err != nil {
+		return client.Commit{}, notFound("commit %q not found", commitID)
+	}
+	if rec.Lifecycle == target {
+		return rec.Commit(), nil
+	}
+	if rec.Lifecycle != "" && rec.Lifecycle != client.CommitLifecycleOpen {
+		return client.Commit{}, fmt.Errorf("commit %q lifecycle is %s, cannot transition to %s", commitID, rec.Lifecycle, target)
+	}
+	if !rec.Started || rec.Finished {
+		return client.Commit{}, fmt.Errorf("commit %q is not an open managed commit", commitID)
+	}
+	if target != client.CommitLifecycleAbandoned && target != client.CommitLifecycleRetained {
+		return client.Commit{}, fmt.Errorf("invalid managed lifecycle target %q", target)
+	}
+	next := *rec
+	next.Lifecycle = target
+	next.LifecycleReason = reason
+	next.LifecycleAt = Now()
+	// The terminal managed state is also a finished record: it is never an
+	// open commit, writes/finish/rebase are refused, and branch refs stay
+	// untouched (finishCommitLocked is not called).
+	next.Finished = true
+	if err := s.saveCommitCached(&next); err != nil {
+		return client.Commit{}, err
+	}
+	return next.Commit(), nil
+}
+
+func managedLifecycleLabel(rec *CommitRec) string {
+	if rec.Lifecycle != "" {
+		return rec.Lifecycle
+	}
+	if rec.Finished {
+		return client.CommitLifecycleFinished
+	}
+	return client.CommitLifecycleOpen
+}
+
+// ManagedCommitSummary summarizes job-managed commit lifecycle states for
+// non-destructive diagnostics.
+type ManagedCommitSummary struct {
+	Total     int            `json:"total"`
+	Open      int            `json:"open"`
+	Abandoned int            `json:"abandoned"`
+	Retained  int            `json:"retained"`
+	Discarded int            `json:"discarded"`
+	Reasons   map[string]int `json:"reasons,omitempty"`
+}
+
+// ManagedCommitSummary scans all durable commit records and counts managed
+// output commit lifecycle states and abandonment/retention reasons. It is
+// read-only and never mutates commit history.
+func (s *Store) ManagedCommitSummary() ManagedCommitSummary {
+	return s.managedCommitSummary("")
+}
+
+// ManagedCommitSummaryForRepo is the read-only managed-commit lifecycle
+// summary scoped to one repository, used by promotion diagnostics.
+func (s *Store) ManagedCommitSummaryForRepo(repo string) ManagedCommitSummary {
+	return s.managedCommitSummary(repo)
+}
+
+func (s *Store) managedCommitSummary(repo string) ManagedCommitSummary {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	sum := ManagedCommitSummary{Reasons: map[string]int{}}
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return sum
+	}
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		if repo != "" && e.Name() != repo {
+			continue
+		}
+		commits, err := os.ReadDir(filepath.Join(s.RepoDir(e.Name()), "commits"))
+		if err != nil {
+			continue
+		}
+		for _, ce := range commits {
+			if ce.IsDir() || !strings.HasSuffix(ce.Name(), ".json") {
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(s.RepoDir(e.Name()), "commits", ce.Name()))
+			if err != nil {
+				continue
+			}
+			var rec CommitRec
+			if err := json.Unmarshal(b, &rec); err != nil || rec.ManagedJobID == "" {
+				continue
+			}
+			sum.Total++
+			switch rec.Lifecycle {
+			case client.CommitLifecycleAbandoned:
+				sum.Abandoned++
+			case client.CommitLifecycleRetained:
+				sum.Retained++
+			case client.CommitLifecycleDiscarded:
+				sum.Discarded++
+			default:
+				if !rec.Finished {
+					sum.Open++
+				}
+			}
+			if rec.LifecycleReason != "" {
+				sum.Reasons[rec.LifecycleReason]++
+			}
+		}
+	}
+	return sum
 }
 
 // putFile writes one file into an open commit as an append: a
@@ -1763,16 +1980,21 @@ func (s *Store) LoadCommitByID(commitID string) (*CommitRec, error) {
 
 func (rec *CommitRec) Commit() client.Commit {
 	return client.Commit{
-		ID:          rec.ID,
-		Repo:        rec.Repo,
-		Branch:      rec.Branch,
-		Description: rec.Description,
-		Started:     rec.Started,
-		CreatedAt:   rec.CreatedAt,
-		Finished:    rec.Finished,
-		Empty:       rec.Empty,
-		ParentID:    rec.ParentID,
-		Provenance:  rec.Provenance,
+		ID:              rec.ID,
+		Repo:            rec.Repo,
+		Branch:          rec.Branch,
+		Description:     rec.Description,
+		Started:         rec.Started,
+		CreatedAt:       rec.CreatedAt,
+		Finished:        rec.Finished,
+		Empty:           rec.Empty,
+		ParentID:        rec.ParentID,
+		Provenance:      rec.Provenance,
+		Lifecycle:       rec.Lifecycle,
+		LifecycleReason: rec.LifecycleReason,
+		LifecycleAt:     rec.LifecycleAt,
+		ManagedJobID:    rec.ManagedJobID,
+		ManagedPipeline: rec.ManagedPipeline,
 	}
 }
 
@@ -2399,6 +2621,11 @@ func (s *Store) OrphanFinishedCommits() []OrphanCommit {
 			}
 			rec, err := s.LoadCommit(repo, id)
 			if err != nil || !rec.Finished {
+				continue
+			}
+			// Terminal managed non-publication states are intentional
+			// dispositions, not orphaned publication failures.
+			if client.IsTerminalManagedLifecycle(rec.Lifecycle) {
 				continue
 			}
 			out = append(out, OrphanCommit{Repo: repo, ID: rec.ID, Branch: rec.Branch, ParentID: rec.ParentID})

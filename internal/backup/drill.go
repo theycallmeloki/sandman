@@ -13,6 +13,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"sandman/client"
+	"sandman/internal/consistency"
 )
 
 // DrillSchemaVersion is the schema version of the restore-drill result
@@ -32,33 +35,38 @@ type DrillOptions struct {
 	Keep bool
 	// SkipRecordCheck disables JSON validation of critical restored records.
 	SkipRecordCheck bool
+	// Deep runs the semantic consistency graph verifier on the extracted
+	// isolated archive root after extraction and record validation.
+	Deep bool
 	// Now is an optional clock for deterministic tests.
 	Now func() time.Time
 }
 
 // DrillResult is the structured restore-drill outcome.
 type DrillResult struct {
-	SchemaVersion      int             `json:"schemaVersion"`
-	Status             string          `json:"status"`
-	Archive            string          `json:"archive"`
-	Target             string          `json:"target,omitempty"`
-	Kept               bool            `json:"kept"`
-	ManifestFormat     string          `json:"manifestFormat"`
-	ManifestVersion    int             `json:"manifestVersion"`
-	CreatedAt          string          `json:"createdAt,omitempty"`
-	FileCount          int             `json:"fileCount"`
-	TotalBytes         int64           `json:"totalBytes"`
-	RestoredFiles      int             `json:"restoredFiles"`
-	RecordsChecked     int             `json:"recordsChecked"`
-	InvalidRecords     []string        `json:"invalidRecords,omitempty"`
-	StateInventoryOK   bool            `json:"stateInventoryOk"`
-	SemanticChecked    bool            `json:"semanticChecked"`
-	SemanticAllowances int             `json:"semanticAllowances,omitempty"`
-	SemanticIssues     []SemanticIssue `json:"semanticIssues,omitempty"`
-	RecordCheckSkipped bool            `json:"recordCheckSkipped,omitempty"`
-	DurationMs         int64           `json:"durationMs"`
-	ErrorCode          string          `json:"errorCode,omitempty"`
-	Error              string          `json:"error,omitempty"`
+	SchemaVersion      int                     `json:"schemaVersion"`
+	Status             string                  `json:"status"`
+	Archive            string                  `json:"archive"`
+	Target             string                  `json:"target,omitempty"`
+	Kept               bool                    `json:"kept"`
+	ManifestFormat     string                  `json:"manifestFormat"`
+	ManifestVersion    int                     `json:"manifestVersion"`
+	CreatedAt          string                  `json:"createdAt,omitempty"`
+	FileCount          int                     `json:"fileCount"`
+	TotalBytes         int64                   `json:"totalBytes"`
+	RestoredFiles      int                     `json:"restoredFiles"`
+	RecordsChecked     int                     `json:"recordsChecked"`
+	InvalidRecords     []string                `json:"invalidRecords,omitempty"`
+	StateInventoryOK   bool                    `json:"stateInventoryOk"`
+	SemanticChecked    bool                    `json:"semanticChecked"`
+	SemanticAllowances int                     `json:"semanticAllowances,omitempty"`
+	SemanticIssues     []SemanticIssue         `json:"semanticIssues,omitempty"`
+	RecordCheckSkipped bool                    `json:"recordCheckSkipped,omitempty"`
+	DeepRequested      bool                    `json:"deepRequested,omitempty"`
+	DeepCheck          *client.DeepCheckReport `json:"deepCheck,omitempty"`
+	DurationMs         int64                   `json:"durationMs"`
+	ErrorCode          string                  `json:"errorCode,omitempty"`
+	Error              string                  `json:"error,omitempty"`
 }
 
 // RunDrill verifies an archive, extracts it into an isolated directory, and
@@ -186,6 +194,23 @@ func RunDrill(opts DrillOptions) (*DrillResult, error) {
 		}
 	} else {
 		res.RecordCheckSkipped = true
+	}
+	if opts.Deep {
+		res.DeepRequested = true
+		rep, derr := consistency.Run(consistency.Options{StateDir: target, Now: now})
+		if derr != nil {
+			cleanup()
+			return fail("consistency_failed", fmt.Errorf("deep consistency check failed: %w", derr))
+		}
+		res.DeepCheck = &rep
+		if rep.Status != "passed" || !rep.Complete {
+			cleanup()
+			msg := fmt.Sprintf("deep consistency check failed: %d violation(s)", rep.Summary.Violations)
+			res.ErrorCode = "consistency_failed"
+			res.Error = msg
+			res.DurationMs = now().Sub(started).Milliseconds()
+			return res, errors.New(msg)
+		}
 	}
 	if !explicitTarget && !opts.Keep {
 		_ = os.RemoveAll(target)

@@ -159,6 +159,9 @@ type ReproducibilityManifest struct {
 	// QualityContract is the expected quality contract bound to this job's
 	// execution identity (required, policy hash, report hash, outcome).
 	QualityContract *QualityContract `json:"qualityContract,omitempty"`
+	// Outcome separates the job's execution, data-quality, and publication
+	// dimensions (additive; omitted on legacy manifests).
+	Outcome *JobOutcome `json:"outcome,omitempty"`
 	// Timeout is the structured whole-job deadline evidence for a job that
 	// expired under its configured JobTimeout.
 	Timeout *JobTimeout `json:"timeout,omitempty"`

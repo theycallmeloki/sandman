@@ -452,6 +452,46 @@ commit-record save and the ref advance) is likewise unreachable from branch
 history; reconciliation drops its delivery because the commit is not on the
 branch.
 
+### Managed output commit disposition and retention
+
+A job-managed output commit (`managedJobId`, `managedPipeline`) is never
+left open when its job settles on a terminal non-publication path:
+
+- Quality rejection (success or partial failure), malformed/unavailable
+  quality evidence, and other terminal non-publication paths transition the
+  managed open commit to `lifecycle: abandoned`. The record is
+  `finished: true`, writes/finish/rebase are refused, no branch head
+  advances, and the commit is not an orphan-failure candidate.
+- A quality-gated partial failure whose quality contract passes defaults to
+  `partialOutput: retain`: staged output is uploaded into the managed commit
+  and the record transitions to `lifecycle: retained` (`finished: true`)
+  without moving any branch head. Explicit `publish` opts into normal-branch
+  publication; explicit `quarantine` copies to quarantine and abandons the
+  original managed commit.
+- `discarded` is the non-destructive cleanup acknowledgement for an
+  `abandoned` managed commit. Cleanup never deletes commit records, ops, or
+  blobs: the lifecycle field changes while evidence stays readable. Ordinary
+  user/API commits are never managed and are never abandoned or discarded.
+- Retention safety treats abandoned/retained/discarded commit records as
+  durable evidence roots (their blobs are not reclaimed), and orphan
+  classification skips them because they are intentional terminal
+  dispositions, not failed publication attempts.
+- Crash recovery is idempotent: `markStaleJobsFailed` reconciles terminal
+  jobs whose durable `outcome.publication` is `suppressed`, `quarantined`,
+  or `retained` and whose managed commit is still open, abandoning or
+  uploading+retaining it before serving new work. A duplicate recovery pass
+  is a no-op.
+- Diagnostics expose the lifecycle on commit inspection (`lifecycle`,
+  `lifecycleReason`, `managedJobId`) and the publication dimension/lifecycle
+  on job inspection (`outcome.publication`, `outcome.outputCommitLifecycle`);
+  `Store.ManagedCommitSummary` / `ManagedCommitSummaryForRepo` provide
+  read-only open/abandoned/retained/discarded counts and reason counts for
+  check, doctor, GC, and destination-scoped promotion diagnostics.
+  Tests: `TestRejectedQualityJobAbandonsManagedOutputCommit`,
+  `TestStartupRecoveryAbandonsTerminalRejectedOpenCommit`,
+  `TestManagedCommitRetainedPartialRecoveryUploadsStagedOutput`, and
+  `TestManagedCommitDiscardCleanupIsNonDestructive`.
+
 Backup and restore completeness (A3/A3.1) is part of the recovery contract:
 
 - A backup is a tar.gz stream ending in a versioned manifest (`format:

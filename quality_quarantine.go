@@ -6,6 +6,7 @@ package main
 // between the internal quality report and the client wire models.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -211,9 +212,15 @@ func validateQuarantineTarget(pl pipelineRec, dest effectiveQualityQuarantine) e
 // suppresses downstream notification and never touches the pipeline's
 // production output branch. A failed write leaves no finished quarantine
 // revision and returns the error; the caller rejects the job.
-func (d *daemon) writeQuarantineCommit(pl pipelineRec, rec *jobRec, outDir string, dest effectiveQualityQuarantine) (client.Commit, error) {
+func (d *daemon) writeQuarantineCommit(ctx context.Context, pl pipelineRec, rec *jobRec, outDir string, dest effectiveQualityQuarantine) (client.Commit, error) {
 	if d == nil || d.store == nil {
 		return client.Commit{}, errors.New("quarantine store unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return client.Commit{}, fmt.Errorf("quarantine cancelled: %w", err)
 	}
 	if err := validateQuarantineTarget(pl, dest); err != nil {
 		return client.Commit{}, err
@@ -236,7 +243,13 @@ func (d *daemon) writeQuarantineCommit(pl pipelineRec, rec *jobRec, outDir strin
 		Linear:      true,
 		LockRepo:    true,
 		Write: func(commitID string) error {
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("quarantine cancelled: %w", err)
+			}
 			return store.WalkFiles(outDir, nil, func(rel string, data []byte) error {
+				if err := ctx.Err(); err != nil {
+					return fmt.Errorf("quarantine cancelled: %w", err)
+				}
 				dst := prefix + "/" + rel
 				if err := d.store.OverwriteFile(commitID, dst, data); err != nil {
 					return fmt.Errorf("write %s: %w", dst, err)
@@ -249,6 +262,30 @@ func (d *daemon) writeQuarantineCommit(pl pipelineRec, rec *jobRec, outDir strin
 		return cm, err
 	}
 	return cm, nil
+}
+
+// quarantinePartialOutput copies a partial failure's staged output to the
+// quality block's resolved quarantine destination under the explicit
+// partialOutput quarantine policy, independent of the gate-failure
+// quarantine onFailure mode. It returns the durable commit and the
+// normalized wire evidence; no production branch is touched.
+func (d *daemon) quarantinePartialOutput(ctx context.Context, pl pipelineRec, rec *jobRec, outDir string) (client.Commit, *client.QualityQuarantineEvidence, error) {
+	q, err := decodePipelineQuality(pl.Pipeline.Quality)
+	if err != nil {
+		return client.Commit{}, nil, err
+	}
+	plan := resolveQualityQuarantine(q, pl, rec)
+	plan.Enabled = true
+	plan.Policy = project.QualityOnFailureQuarantine
+	ev := qualityQuarantineEvidence(plan.evidence())
+	ev.Attempted = true
+	cm, err := d.writeQuarantineCommit(ctx, pl, rec, outDir, plan)
+	if err != nil {
+		ev.Error = err.Error()
+		return client.Commit{}, ev, err
+	}
+	ev.Commit = cm.ID
+	return cm, ev, nil
 }
 
 // qualityJobSummary converts a structured quality report to the compact wire

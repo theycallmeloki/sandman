@@ -80,6 +80,7 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 	if apiErr != nil {
 		return client.PromotionPlan{}, apiErr
 	}
+	managedCommits := d.promotionManagedCommitDiagnostics(destRepo)
 	provenance, apiErr := d.promotionProvenance(src.Rec)
 	if apiErr != nil {
 		return client.PromotionPlan{}, apiErr
@@ -112,6 +113,9 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 	if len(openCommits) > 0 {
 		warnings = append(warnings, fmt.Sprintf("destination branch has %d open commit(s): %s; finishing them after expansion requires rebase",
 			len(openCommits), strings.Join(openCommits, ", ")))
+	}
+	if w := promotionManagedCommitWarning(destRepo, managedCommits); w != "" {
+		warnings = append(warnings, w)
 	}
 	blocking = promotionNormalizeBlocking(blocking)
 	warnings = promotionNormalizeStrings(warnings)
@@ -166,6 +170,7 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 		Validation:              validation,
 		Downstream:              downstream,
 		DownstreamSummary:       summary,
+		ManagedCommits:          managedCommits,
 		Delivery:                delivery,
 	}
 	planHash, err := promotion.PlanHash(plan)

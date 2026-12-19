@@ -193,7 +193,14 @@ type GCPlan struct {
 	ScratchCandidates       []GCScratchCandidate `json:"scratchCandidates"`
 	Reachability            GCReachability       `json:"reachability"`
 	ActiveJobs              int                  `json:"activeJobs"`
-	Notes                   []string             `json:"notes,omitempty"`
+	// Managed commit lifecycle diagnostics. These records are protected by
+	// commit-record reachability and are never candidates for deletion.
+	ManagedCommits     int      `json:"managedCommits,omitempty"`
+	OpenManagedCommits int      `json:"openManagedCommits,omitempty"`
+	AbandonedCommits   int      `json:"abandonedCommits,omitempty"`
+	RetainedCommits    int      `json:"retainedCommits,omitempty"`
+	DiscardedCommits   int      `json:"discardedCommits,omitempty"`
+	Notes              []string `json:"notes,omitempty"`
 }
 
 func (c *Client) GCPlan() (GCPlan, error) {

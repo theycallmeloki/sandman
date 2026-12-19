@@ -189,6 +189,14 @@ func (d *daemon) healthReport(now time.Time) (client.HealthReport, error) {
 	if err != nil {
 		return rep, err
 	}
+	if d.store != nil {
+		managedCommits := d.store.ManagedCommitSummary()
+		rep.ManagedCommits = managedCommits.Total
+		rep.OpenManagedCommits = managedCommits.Open
+		rep.AbandonedCommits = managedCommits.Abandoned
+		rep.RetainedCommits = managedCommits.Retained
+		rep.DiscardedCommits = managedCommits.Discarded
+	}
 	rep.ReclaimableStorage = d.reclaimableStorage(referenced)
 	d.collectHostHealth(now, &rep)
 	if err := d.collectPipelineHealth(&rep); err != nil {
@@ -751,6 +759,10 @@ func classifyHealth(rep *client.HealthReport, now time.Time) {
 	if rep.StaleOpenCommits > 0 {
 		add("critical", "stale_open_commits",
 			fmt.Sprintf("%d open commit(s) older than %s", rep.StaleOpenCommits, staleOpenCommitAge))
+	}
+	if rep.AbandonedCommits > 0 {
+		add("warning", "abandoned_commits",
+			fmt.Sprintf("%d abandoned managed output commit(s) retained non-destructively; inspect with sandman check/doctor/gc", rep.AbandonedCommits))
 	}
 	if status := workerLeaseStatus(rep); status == client.AlertStatusCritical {
 		add("critical", "unavailable_workers",

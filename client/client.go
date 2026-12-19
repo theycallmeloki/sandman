@@ -308,6 +308,24 @@ type Commit struct {
 	Finished  bool   `json:"finished"`
 	Empty     bool   `json:"empty,omitempty"`
 	ParentID  string `json:"parentId,omitempty"`
+	// Lifecycle is the explicit managed-commit disposition for job-managed
+	// output commits: "abandoned" (terminal non-publication rejected the
+	// revision), "retained" (terminal non-publication preserved it without
+	// advancing the branch), or "discarded" (an abandoned managed commit
+	// acknowledged by non-destructive cleanup). Ordinary finished/open
+	// commits omit it and remain governed by Finished/Started.
+	Lifecycle string `json:"lifecycle,omitempty"`
+	// LifecycleReason is the bounded explanation recorded with a terminal
+	// managed lifecycle transition (for example the quality rejection or
+	// policy that abandoned/retained the commit).
+	LifecycleReason string `json:"lifecycleReason,omitempty"`
+	// LifecycleAt is when the terminal managed lifecycle transition was
+	// recorded (UTC RFC3339Nano).
+	LifecycleAt string `json:"lifecycleAt,omitempty"`
+	// ManagedJobID/ManagedPipeline identify the job-managed output commit
+	// owner for recovery and diagnostics. Ordinary commits omit them.
+	ManagedJobID    string `json:"managedJobId,omitempty"`
+	ManagedPipeline string `json:"managedPipeline,omitempty"`
 	// Provenance is the revision's derivation: the source commits it
 	// consumes, transitively (a spout commit records its pipeline's
 	// specification commit — its provenance epoch; a job's output records
@@ -315,6 +333,26 @@ type Commit struct {
 	// derive from this one, recorded only by InspectCommit.
 	Provenance []string `json:"provenance,omitempty"`
 	Subvenants []string `json:"subvenants,omitempty"`
+}
+
+// Managed commit lifecycle states. Empty (omitted) is the legacy
+// open/finished model; terminal managed states are explicit.
+const (
+	CommitLifecycleOpen      = "open"
+	CommitLifecycleFinished  = "finished"
+	CommitLifecycleAbandoned = "abandoned"
+	CommitLifecycleRetained  = "retained"
+	CommitLifecycleDiscarded = "discarded"
+)
+
+// IsTerminalManagedLifecycle reports whether a commit lifecycle value is a
+// terminal non-publishing managed state.
+func IsTerminalManagedLifecycle(lifecycle string) bool {
+	switch lifecycle {
+	case CommitLifecycleAbandoned, CommitLifecycleRetained, CommitLifecycleDiscarded:
+		return true
+	}
+	return false
 }
 
 func (c *Client) StartCommit(repo, branch, description string) (Commit, error) {
@@ -1347,6 +1385,79 @@ type Job struct {
 	// readable. Missing/corrupt sidecars leave it absent and set
 	// Quality.ReportError instead.
 	QualityReport *QualityReport `json:"qualityReport,omitempty"`
+	// Outcome models the independent execution, data-quality, and
+	// publication dimensions of the terminal job result. It is additive:
+	// legacy records without it decode as nil and readers derive the same
+	// dimensions from state/quality/output fields (see docs/quality-gates.md).
+	Outcome *JobOutcome `json:"outcome,omitempty"`
+}
+
+// Job outcome schema version. Version 1 is the only outcome schema written
+// or accepted by this package's helpers.
+const JobOutcomeSchemaVersion = 1
+
+// Explicit execution dimensions of a job result.
+const (
+	ExecutionOutcomeSuccess        = "success"
+	ExecutionOutcomePartialFailure = "partial_failure"
+	ExecutionOutcomeFailure        = "failure"
+	ExecutionOutcomeCancelled      = "cancelled"
+)
+
+// Explicit data-quality dimensions of a job result.
+const (
+	DataQualityOutcomePassed      = "passed"
+	DataQualityOutcomeRejected    = "rejected"
+	DataQualityOutcomeUnavailable = "unavailable"
+	DataQualityOutcomeSkipped     = "skipped"
+)
+
+// Explicit publication dimensions of a job result.
+const (
+	PublicationOutcomePublished   = "published"
+	PublicationOutcomeQuarantined = "quarantined"
+	PublicationOutcomeRetained    = "retained"
+	PublicationOutcomeSuppressed  = "suppressed"
+)
+
+// Partial-output publication policy values.
+const (
+	PartialOutputPolicyPublish    = "publish"
+	PartialOutputPolicyRetain     = "retain"
+	PartialOutputPolicyQuarantine = "quarantine"
+)
+
+// JobOutcome separates the three independent result dimensions of a job:
+// what execution did, what data quality concluded, and what publication did
+// with the managed output commit. A failed quality gate can therefore be
+// rejected+quarantined (or suppressed), a partial execution can be
+// partial_failure+passed+retained, and a cancelled execution can be
+// cancelled+skipped+published (empty) without any dimension overwriting
+// another.
+type JobOutcome struct {
+	SchemaVersion int `json:"schemaVersion"`
+	// Execution is success | partial_failure | failure | cancelled.
+	Execution string `json:"execution"`
+	// DataQuality is passed | rejected | unavailable | skipped. "skipped"
+	// means the pipeline version declared no quality contract.
+	DataQuality string `json:"dataQuality"`
+	// Publication is published | quarantined | retained | suppressed.
+	Publication string `json:"publication"`
+	// PartialOutputPolicy is the resolved policy applied to partial datum
+	// failures when a quality block is declared: publish | retain |
+	// quarantine. Empty when no quality block was declared.
+	PartialOutputPolicy string `json:"partialOutputPolicy,omitempty"`
+	// PublicationReason is the bounded reason for the publication
+	// disposition (policy, quality rejection, timeout, early failure).
+	PublicationReason string `json:"publicationReason,omitempty"`
+	// OutputCommitLifecycle mirrors the managed output commit's terminal
+	// lifecycle when one was recorded: abandoned | retained | discarded |
+	// finished. Empty when no output commit was opened.
+	OutputCommitLifecycle string `json:"outputCommitLifecycle,omitempty"`
+	// Quarantine carries the durable quarantine destination/commit when the
+	// publication disposition is quarantined (quality-gate failure or the
+	// partial-output quarantine policy).
+	Quarantine *QualityQuarantineEvidence `json:"quarantine,omitempty"`
 }
 
 // Quality gate outcome states. A failed quality gate never marks a job

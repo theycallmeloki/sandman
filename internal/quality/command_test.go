@@ -114,6 +114,74 @@ func TestCustomCheckTimeout(t *testing.T) {
 	}
 }
 
+// TestCustomCheckTimeoutBoundedByJobDeadline pins C7-2: a custom check with
+// a long configured timeout is cancelled at the shared job deadline and the
+// evidence identifies the deadline-bound cancellation.
+func TestCustomCheckTimeoutBoundedByJobDeadline(t *testing.T) {
+	requireShell(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Millisecond)
+	defer cancel()
+	outDir := t.TempDir()
+	start := time.Now()
+	rep := Evaluate(ctx, Evaluation{
+		JobID: "job-deadline", Pipeline: "train", OutDir: outDir,
+		Quality: &project.Quality{Checks: []project.QualityCheck{{
+			Name:    "slow-fail",
+			Command: []string{"sh", "-c", "sleep 5; exit 1"},
+			Timeout: "10s",
+		}}},
+	})
+	elapsed := time.Since(start)
+	c := onlyCheck(t, rep)
+	if rep.Passed || c.Status != StatusFailed || !c.Timeout {
+		t.Fatalf("deadline-bounded check evidence = %+v", c)
+	}
+	if c.Observed["timedOut"] != true || c.Observed["jobDeadline"] != true {
+		t.Fatalf("deadline observation = %+v reason=%q", c.Observed, c.Reason)
+	}
+	if c.Limit["boundedByDeadline"] != true || c.Limit["timeout"] != "10s" || c.Limit["effectiveTimeout"] == nil {
+		t.Fatalf("deadline-bounded limits = %+v", c.Limit)
+	}
+	if !strings.Contains(c.Reason, "job deadline") {
+		t.Fatalf("reason = %q, want job deadline evidence", c.Reason)
+	}
+	if elapsed > 3*time.Second {
+		t.Fatalf("check outlived job deadline: elapsed %s", elapsed)
+	}
+}
+
+// TestCustomCheckCancellationPropagates pins C7-1 cancellation propagation
+// into a running custom check command.
+func TestCustomCheckCancellationPropagates(t *testing.T) {
+	requireShell(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	outDir := t.TempDir()
+	go func() {
+		time.Sleep(120 * time.Millisecond)
+		cancel()
+	}()
+	start := time.Now()
+	rep := Evaluate(ctx, Evaluation{
+		JobID: "job-cancel", Pipeline: "train", OutDir: outDir,
+		Quality: &project.Quality{Checks: []project.QualityCheck{{
+			Name:    "slow",
+			Command: []string{"sh", "-c", "sleep 5"},
+			Timeout: "10s",
+		}}},
+	})
+	elapsed := time.Since(start)
+	c := onlyCheck(t, rep)
+	if rep.Passed || c.Status != StatusFailed || c.Timeout {
+		t.Fatalf("cancelled check evidence = %+v", c)
+	}
+	if c.Observed["canceled"] != true || !strings.Contains(c.Reason, "cancelled") {
+		t.Fatalf("cancelled observation = %+v reason=%q", c.Observed, c.Reason)
+	}
+	if elapsed > 3*time.Second {
+		t.Fatalf("check outlived cancellation: elapsed %s", elapsed)
+	}
+}
+
 func TestCustomCheckCrashSignalAndStartFailure(t *testing.T) {
 	rep := evalCommand(t, project.QualityCheck{
 		Name:    "signal-crash",

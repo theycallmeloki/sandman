@@ -351,8 +351,16 @@ func printPromotionPlan(w io.Writer, p client.PromotionPlan) {
 		_, _ = fmt.Fprintln(w)
 	}
 
-	fmt.Fprintf(w, "downstream: direct=%d downstream=%d willTrigger=%d estimatedJobs=%d\n",
+	if mc := p.ManagedCommits; mc != nil {
+		fmt.Fprintf(w, "managed commits: total=%d open=%d abandoned=%d retained=%d discarded=%d (non-destructive)\n",
+			mc.Total, mc.Open, mc.Abandoned, mc.Retained, mc.Discarded)
+	}
+	fmt.Fprintf(w, "downstream: direct=%d downstream=%d willTrigger=%d estimatedJobs=%d",
 		p.DownstreamSummary.Direct, p.DownstreamSummary.Downstream, p.DownstreamSummary.WillTrigger, p.DownstreamSummary.EstimatedJobs)
+	if p.DownstreamSummary.Inconsistent > 0 {
+		fmt.Fprintf(w, " inconsistent=%d", p.DownstreamSummary.Inconsistent)
+	}
+	_, _ = fmt.Fprintln(w)
 	for _, e := range p.Downstream {
 		fmt.Fprintf(w, "  %s hop=%d pipeline=%s repo=%s@%s state=%s stopped=%t willTrigger=%t estimatedJobs=%d",
 			e.Role, e.Hop, e.Pipeline, e.Repo, e.Branch, e.State, e.Stopped, e.WillTrigger, e.EstimatedJobs)
@@ -363,6 +371,9 @@ func printPromotionPlan(w io.Writer, p client.PromotionPlan) {
 			fmt.Fprintf(w, " reason=%s", e.Reason)
 		}
 		_, _ = fmt.Fprintln(w)
+		if e.Inconsistent {
+			fmt.Fprintf(w, "    inconsistent: currentOutput=%s %s\n", e.CurrentOutputRevision, e.InconsistentReason)
+		}
 	}
 
 	fmt.Fprintf(w, "delivery: key=%s existing=%t state=%s notify=%t action=%s",
@@ -791,6 +802,9 @@ func printPromotionRecord(w io.Writer, rec client.PromotionRecord) {
 			fmt.Fprintf(w, " reason=%s", e.Reason)
 		}
 		_, _ = fmt.Fprintln(w)
+		if e.Inconsistent {
+			fmt.Fprintf(w, "    inconsistent: currentOutput=%s %s\n", e.CurrentOutputRevision, e.InconsistentReason)
+		}
 	}
 	fmt.Fprintf(w, "delivery: key=%s existing=%t state=%s notify=%t action=%s",
 		rec.Delivery.Key, rec.Delivery.Existing, rec.Delivery.ExistingState, rec.Delivery.Notify, rec.Delivery.Action)

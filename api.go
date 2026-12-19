@@ -155,6 +155,7 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerBackupScheduleRoutes(mux)
 	mux.HandleFunc("POST /api/v1/gc", d.instrument("gc", hErr(d.collectGarbageH)))
 	mux.HandleFunc("POST /api/v1/check", d.instrument("check", hErr(d.checkH)))
+	d.registerCheckDeepRoutes(mux)
 	mux.HandleFunc("GET /api/v1/health", d.instrument("health.get", hErr(d.healthH)))
 	d.registerDatasetRoutes(mux)
 	d.registerTraceRoutes(mux)

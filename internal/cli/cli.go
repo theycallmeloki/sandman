@@ -901,6 +901,7 @@ var (
 
 func newCheckCmd() *cobra.Command {
 	var jsonMode bool
+	var deepFlags checkDeepFlags
 	cmd := &cobra.Command{
 		Use:           "check",
 		Short:         "consistency check (fsck analog) and recovery health indicators",
@@ -908,6 +909,13 @@ func newCheckCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Run: func(c *cobra.Command, _ []string) {
+			if !validateCheckDeepFlags(c, jsonMode, deepFlags) {
+				return
+			}
+			if deepFlags.deep {
+				runCheckDeepCommand(c, deepFlags, jsonMode)
+				return
+			}
 			cl := cliClient()
 			if err := cl.Check(); err != nil {
 				abortProductErr(c, "check", err, "", jsonMode)
@@ -930,6 +938,10 @@ func newCheckCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&jsonMode, "json", false, "emit the health indicators as stable JSON")
+	cmd.Flags().BoolVar(&deepFlags.deep, "deep", false, "run the full read-only logical graph consistency check")
+	cmd.Flags().StringVar(&deepFlags.repo, "repo", "", "deep check scope: repository name (requires --deep)")
+	cmd.Flags().StringVar(&deepFlags.job, "job", "", "deep check scope: job id (requires --deep)")
+	cmd.Flags().BoolVar(&deepFlags.verifyBlobs, "verify-blobs", false, "stream and verify referenced blob content digests (requires --deep)")
 	productFlagErrors(cmd, &jsonMode)
 	return cmd
 }

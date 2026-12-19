@@ -53,6 +53,15 @@ const (
 	QualityOnFailureFail       = "fail"
 )
 
+// Partial-output publication policies.
+const (
+	QualityPartialOutputPublish    = "publish"
+	QualityPartialOutputRetain     = "retain"
+	QualityPartialOutputQuarantine = "quarantine"
+
+	QualityDefaultPartialOutput = QualityPartialOutputRetain
+)
+
 var (
 	qualityCheckNameRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
 	qualitySchemeRE    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
@@ -84,7 +93,23 @@ func isQualityBuiltin(name string) bool {
 
 func qualityHasContent(q *Quality) bool {
 	return q.MinFiles != nil || q.MinDatums != nil || q.MaxFailureRatio != nil ||
-		len(q.RequiredPaths) > 0 || len(q.Checks) > 0 || q.Quarantine != nil
+		len(q.RequiredPaths) > 0 || len(q.Checks) > 0 || q.Quarantine != nil ||
+		q.PartialOutput != nil
+}
+
+// ResolvePartialOutputPolicy returns the effective partial-output
+// publication policy for a declared quality block. A nil quality block means
+// no quality gate was declared (legacy partial publication behavior is
+// outside this policy). A declared quality block with no explicit policy
+// resolves conservatively to "retain".
+func ResolvePartialOutputPolicy(q *Quality) string {
+	if q == nil {
+		return ""
+	}
+	if q.PartialOutput != nil && q.PartialOutput.OnFailure != "" {
+		return q.PartialOutput.OnFailure
+	}
+	return QualityDefaultPartialOutput
 }
 
 // validateQuality checks the pipeline's optional quality block. It runs
@@ -97,7 +122,7 @@ func validateQuality(pl *Pipeline, path string, repos map[string]bool, c *collec
 	}
 	if !qualityHasContent(q) {
 		c.add("invalid_quality", path, 0,
-			fmt.Sprintf("pipeline %q quality block must declare at least one expectation (minFiles, minDatums, maxFailureRatio, requiredPaths, checks, or quarantine)", pl.Name))
+			fmt.Sprintf("pipeline %q quality block must declare at least one expectation (minFiles, minDatums, maxFailureRatio, requiredPaths, checks, quarantine, or partialOutput)", pl.Name))
 		return
 	}
 
@@ -139,6 +164,19 @@ func validateQuality(pl *Pipeline, path string, repos map[string]bool, c *collec
 
 	if q.Quarantine != nil {
 		validateQualityQuarantine(q.Quarantine, pl.Name, path+".quarantine", repos, c)
+	}
+	if q.PartialOutput != nil {
+		validateQualityPartialOutput(q.PartialOutput, path+".partialOutput", c)
+	}
+}
+
+func validateQualityPartialOutput(p *QualityPartialOutput, path string, c *collector) {
+	switch p.OnFailure {
+	case "", QualityPartialOutputPublish, QualityPartialOutputRetain, QualityPartialOutputQuarantine:
+	default:
+		c.add("invalid_quality", path+".onFailure", 0,
+			fmt.Sprintf("partialOutput onFailure %q is unsupported; use %q, %q, or %q (omitted defaults to %q)",
+				p.OnFailure, QualityPartialOutputPublish, QualityPartialOutputRetain, QualityPartialOutputQuarantine, QualityDefaultPartialOutput))
 	}
 }
 

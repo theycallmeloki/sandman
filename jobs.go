@@ -7,6 +7,7 @@ package main
 // each file under ~1300 lines and map-pable.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -173,6 +174,9 @@ type jobRec struct {
 	// outcome, and identity fields). Persisting it on the job record keeps
 	// expected evidence knowable even if the report sidecar is lost.
 	QualityContract *quality.Contract `json:"qualityContract,omitempty"`
+	// Outcome separates the job's execution, data-quality, and publication
+	// dimensions (schemaVersion 1; additive for legacy records).
+	Outcome *client.JobOutcome `json:"outcome,omitempty"`
 	// PlacementDecision is the immutable placement snapshot used at dispatch
 	// (placement-policy-v1). It records the chosen host, every candidate's
 	// scores/factors, rejected hosts and constraints, overrides, freshness,
@@ -223,7 +227,174 @@ func (d *daemon) jobDir(id string) string {
 	return filepath.Join(d.state, "jobs", id)
 }
 
+func cloneJobOutcome(in *client.JobOutcome) *client.JobOutcome {
+	if in == nil {
+		return nil
+	}
+	cp := *in
+	if in.Quarantine != nil {
+		q := *in.Quarantine
+		cp.Quarantine = &q
+	}
+	return &cp
+}
+
+// executionOutcome maps the durable terminal state and datum counters to
+// the explicit execution dimension.
+func executionOutcome(rec *jobRec) string {
+	if rec == nil {
+		return client.ExecutionOutcomeFailure
+	}
+	switch rec.State {
+	case stateSuccess:
+		return client.ExecutionOutcomeSuccess
+	case stateKilled, stateSkipped:
+		return client.ExecutionOutcomeCancelled
+	case stateFailure:
+		succ := rec.Processed + rec.Recovered + rec.Skipped
+		if succ == 0 && len(rec.DatumStates) > 0 {
+			for _, st := range rec.DatumStates {
+				switch st {
+				case stateSuccess, stateRecovered, stateSkipped:
+					succ++
+				}
+			}
+		}
+		if rec.Failed > 0 && succ > 0 {
+			return client.ExecutionOutcomePartialFailure
+		}
+		return client.ExecutionOutcomeFailure
+	}
+	return client.ExecutionOutcomeFailure
+}
+
+// dataQualityOutcome maps quality evidence to the explicit data-quality
+// dimension. A timeout/cancellation that interrupts an unsuccessful quality
+// evaluation is unavailable evidence, never a data-quality rejection.
+func dataQualityOutcome(rec *jobRec) string {
+	if rec == nil || rec.Quality == nil {
+		return client.DataQualityOutcomeSkipped
+	}
+	switch rec.Quality.State {
+	case client.QualityStatePassed:
+		return client.DataQualityOutcomePassed
+	case client.QualityStateUnavailable:
+		return client.DataQualityOutcomeUnavailable
+	case client.QualityStateFailed, client.QualityStateQuarantined, client.QualityStateQuarantineFailed:
+		if rec.State == stateKilled || rec.TimedOut || (rec.Outcome != nil && rec.Outcome.DataQuality == client.DataQualityOutcomeUnavailable) {
+			return client.DataQualityOutcomeUnavailable
+		}
+		return client.DataQualityOutcomeRejected
+	default:
+		if rec.Quality.Passed {
+			return client.DataQualityOutcomePassed
+		}
+		return client.DataQualityOutcomeRejected
+	}
+}
+
+func publicationOutcomeDefault(rec *jobRec) string {
+	if rec == nil {
+		return client.PublicationOutcomeSuppressed
+	}
+	if rec.Quality != nil && rec.Quality.Quarantined && !rec.Quality.Passed {
+		return client.PublicationOutcomeQuarantined
+	}
+	if rec.Outcome != nil {
+		switch rec.Outcome.OutputCommitLifecycle {
+		case client.CommitLifecycleRetained:
+			return client.PublicationOutcomeRetained
+		case client.CommitLifecycleAbandoned, client.CommitLifecycleDiscarded:
+			return client.PublicationOutcomeSuppressed
+		}
+	}
+	if rec.OutputCommit == "" {
+		return client.PublicationOutcomeSuppressed
+	}
+	switch rec.State {
+	case stateSuccess, stateFailure, stateKilled:
+		return client.PublicationOutcomePublished
+	}
+	return client.PublicationOutcomeSuppressed
+}
+
+// finalizeJobOutcome refreshes the independent dimensions on a terminal job
+// record before persistence. Explicit publication evidence recorded by the
+// orchestrator is preserved; execution and data-quality dimensions always
+// reflect the authoritative terminal state/evidence.
+func finalizeJobOutcome(rec *jobRec) {
+	if rec == nil || !terminalJobState(rec.State) {
+		return
+	}
+	if rec.Outcome == nil {
+		rec.Outcome = &client.JobOutcome{}
+	}
+	o := rec.Outcome
+	o.SchemaVersion = client.JobOutcomeSchemaVersion
+	o.Execution = executionOutcome(rec)
+	o.DataQuality = dataQualityOutcome(rec)
+	if o.Publication == "" {
+		o.Publication = publicationOutcomeDefault(rec)
+	}
+	// A legacy/default suppressed outcome that later gains a published
+	// output commit (the propagated-failure path records terminal failure
+	// before opening/linking the empty output revision) is re-derived.
+	if o.Publication == client.PublicationOutcomeSuppressed && o.PublicationReason == "" &&
+		rec.OutputCommit != "" && (rec.Quality == nil || rec.Quality.Passed) {
+		o.Publication = publicationOutcomeDefault(rec)
+	}
+	if o.OutputCommitLifecycle == "" {
+		switch o.Publication {
+		case client.PublicationOutcomeRetained:
+			o.OutputCommitLifecycle = client.CommitLifecycleRetained
+		case client.PublicationOutcomeQuarantined, client.PublicationOutcomeSuppressed:
+			if rec.OutputCommit != "" {
+				o.OutputCommitLifecycle = client.CommitLifecycleAbandoned
+			}
+		case client.PublicationOutcomePublished:
+			if rec.OutputCommit != "" {
+				o.OutputCommitLifecycle = client.CommitLifecycleFinished
+			}
+		}
+	}
+}
+
+// setJobPublicationOutcome records the orchestrator's explicit publication
+// disposition before the terminal state is persisted, so the durable outcome
+// and the crash-recovery pass agree on the managed commit disposition.
+func setJobPublicationOutcome(rec *jobRec, publication, policy, reason string) {
+	if rec == nil {
+		return
+	}
+	if rec.Outcome == nil {
+		rec.Outcome = &client.JobOutcome{}
+	}
+	rec.Outcome.Publication = publication
+	rec.Outcome.PublicationReason = reason
+	if policy != "" {
+		rec.Outcome.PartialOutputPolicy = policy
+	}
+	switch publication {
+	case client.PublicationOutcomeRetained:
+		rec.Outcome.OutputCommitLifecycle = client.CommitLifecycleRetained
+	case client.PublicationOutcomeQuarantined, client.PublicationOutcomeSuppressed:
+		if rec.OutputCommit != "" {
+			rec.Outcome.OutputCommitLifecycle = client.CommitLifecycleAbandoned
+		}
+	case client.PublicationOutcomePublished:
+		if rec.OutputCommit != "" {
+			rec.Outcome.OutputCommitLifecycle = client.CommitLifecycleFinished
+		}
+	}
+}
+
 func (rec *jobRec) job() client.Job {
+	// Legacy records without a durable outcome derive the same independent
+	// dimensions on read without mutating the persisted record.
+	cp := *rec
+	if cp.Outcome == nil && terminalJobState(cp.State) {
+		finalizeJobOutcome(&cp)
+	}
 	planHash := rec.ExecutionPlanHash
 	if planHash == "" && rec.ExecutionPlan != nil {
 		planHash = rec.ExecutionPlan.IdentityHash()
@@ -253,6 +424,7 @@ func (rec *jobRec) job() client.Job {
 		DiskPressure:      cloneDiskPressureDecision(rec.DiskPressure),
 		Quality:           cloneJobQuality(rec.Quality),
 		QualityContract:   promotionQualityContract(rec.QualityContract),
+		Outcome:           cloneJobOutcome(cp.Outcome),
 	}
 }
 
@@ -318,11 +490,14 @@ func (d *daemon) saveJob(rec *jobRec) (err error) {
 			}
 		}
 	}
-	// Every terminal job carries an immutable reproducibility manifest,
-	// assigned once and preserved across retries/restarts by subsequent
-	// saves.
-	if terminalJobState(rec.State) && rec.Manifest == nil {
-		rec.Manifest = d.buildJobManifest(rec)
+	// Every terminal job carries the explicit three-dimensional outcome
+	// and an immutable reproducibility manifest, assigned once and
+	// preserved across retries/restarts by subsequent saves.
+	if terminalJobState(rec.State) {
+		finalizeJobOutcome(rec)
+		if rec.Manifest == nil {
+			rec.Manifest = d.buildJobManifest(rec)
+		}
 	}
 	b, err := json.Marshal(rec)
 	if err != nil {
@@ -631,6 +806,62 @@ func (d *daemon) markStaleJobsFailed() {
 					}
 				}
 			}
+		}
+	}
+	// Terminal non-publication jobs interrupted between durable terminal
+	// record and managed-commit disposal are recovered after restart.
+	d.reconcileManagedOutputCommits()
+}
+
+// reconcileManagedOutputCommits performs the idempotent startup recovery
+// for terminal jobs whose managed output commit was left open. Only jobs
+// whose durable outcome says the revision must not publish (suppressed,
+// quarantined, or retained) are touched: suppressed/quarantined commits are
+// abandoned; retained partial output is uploaded from any surviving staged
+// directory and marked retained. Published/normal paths and user commits are
+// never modified.
+func (d *daemon) reconcileManagedOutputCommits() {
+	if d == nil || d.store == nil || d.state == "" {
+		return
+	}
+	for _, j := range d.mustListJobs() {
+		if !terminalJobState(j.State) || j.OutputCommit == "" {
+			continue
+		}
+		rec, err := d.loadJobRec(j.ID)
+		if err != nil {
+			continue
+		}
+		pub := ""
+		if rec.Outcome != nil {
+			pub = rec.Outcome.Publication
+		}
+		if pub == "" && rec.Quality != nil && !rec.Quality.Passed {
+			pub = client.PublicationOutcomeSuppressed
+		}
+		switch pub {
+		case client.PublicationOutcomeSuppressed, client.PublicationOutcomeQuarantined, client.PublicationOutcomeRetained:
+		default:
+			continue
+		}
+		cm, err := d.store.LoadCommitByID(rec.OutputCommit)
+		if err != nil || cm == nil || cm.Finished || client.IsTerminalManagedLifecycle(cm.Lifecycle) {
+			continue
+		}
+		if pub == client.PublicationOutcomeRetained {
+			outDir := filepath.Join(d.jobDir(rec.ID), "out")
+			if info, statErr := os.Stat(outDir); statErr == nil && info.IsDir() {
+				if err := d.store.AddFilesFromDir(cm.ID, outDir); err != nil {
+					log.Printf("job %s: recover retained output upload: %v", rec.ID, err)
+				}
+			}
+			if _, err := d.store.RetainManagedCommit(cm.ID, fmt.Sprintf("recovered retained partial output for job %s (%s)", rec.ID, pub)); err != nil && !client.IsTerminalManagedLifecycle(cm.Lifecycle) {
+				log.Printf("job %s: recover retained output commit %s: %v", rec.ID, cm.ID, err)
+			}
+			continue
+		}
+		if _, err := d.store.AbandonManagedCommit(cm.ID, fmt.Sprintf("recovered %s output commit for terminal job %s", pub, rec.ID)); err != nil && !client.IsTerminalManagedLifecycle(cm.Lifecycle) {
+			log.Printf("job %s: recover abandon output commit %s: %v", rec.ID, cm.ID, err)
 		}
 	}
 }
@@ -1307,6 +1538,15 @@ type runningJob struct {
 	deadlineAt string
 	timeout    *client.JobTimeout
 	timedOut   atomic.Bool
+
+	// Shared execution context: cancelled when the job is cancelled or its
+	// whole-job deadline fires, and carrying the deadline itself so quality,
+	// quarantine, egress, and settlement inherit the same cancellation.
+	ctxMu      sync.Mutex
+	baseCtx    context.Context
+	baseCancel context.CancelFunc
+	ctx        context.Context
+	ctxCancel  context.CancelFunc
 }
 
 func (rj *runningJob) setDeadline(configured, deadlineAt string) {
@@ -1318,6 +1558,50 @@ func (rj *runningJob) setDeadline(configured, deadlineAt string) {
 		DeadlineAt:    deadlineAt,
 	}
 	rj.deadlineMu.Unlock()
+	rj.ctxMu.Lock()
+	if rj.ctxCancel != nil {
+		rj.ctxCancel()
+		rj.ctxCancel = nil
+	}
+	base := rj.baseCtx
+	if base == nil {
+		base = context.Background()
+	}
+	if at, err := time.Parse(time.RFC3339Nano, deadlineAt); err == nil {
+		ctx, cancel := context.WithDeadline(base, at)
+		rj.ctx = ctx
+		rj.ctxCancel = cancel
+	}
+	rj.ctxMu.Unlock()
+}
+
+// context returns the shared cancellation/deadline context for the job.
+// Before the deadline is armed it is the cancellable base context.
+func (rj *runningJob) context() context.Context {
+	rj.ctxMu.Lock()
+	defer rj.ctxMu.Unlock()
+	if rj.ctx != nil {
+		return rj.ctx
+	}
+	if rj.baseCtx != nil {
+		return rj.baseCtx
+	}
+	return context.Background()
+}
+
+// cancelContext cancels the shared context when the job is cancelled or
+// timed out.
+func (rj *runningJob) cancelContext() {
+	rj.ctxMu.Lock()
+	if rj.ctxCancel != nil {
+		rj.ctxCancel()
+		rj.ctxCancel = nil
+	}
+	if rj.baseCancel != nil {
+		rj.baseCancel()
+		rj.baseCancel = nil
+	}
+	rj.ctxMu.Unlock()
 }
 
 func (rj *runningJob) deadlineAtTime() string {
@@ -1355,10 +1639,18 @@ func (rj *runningJob) markTimedOut(cancelledBy string) *client.JobTimeout {
 	cp := *t
 	rj.deadlineMu.Unlock()
 	rj.cancelled.Store(true)
-	if rj.cancelCh != nil {
-		rj.cancelOnce.Do(func() { close(rj.cancelCh) })
-	}
+	rj.signalCancelled()
 	return &cp
+}
+
+// signalCancelled closes cancelCh once and cancels the shared context.
+func (rj *runningJob) signalCancelled() {
+	if rj.cancelCh != nil {
+		rj.cancelOnce.Do(func() {
+			close(rj.cancelCh)
+			rj.cancelContext()
+		})
+	}
 }
 
 func (rj *runningJob) timeoutEvidence() *client.JobTimeout {
@@ -1401,7 +1693,9 @@ func (rj *runningJob) containerNames() []string {
 // arriving in that window finds it, and waitJobSettled/countRunningJobs
 // see the job.
 func (d *daemon) registerRunning(id, pipeline string) *runningJob {
-	rj := &runningJob{pipeline: pipeline, cancelCh: make(chan struct{}), done: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	rj := &runningJob{pipeline: pipeline, cancelCh: make(chan struct{}), done: make(chan struct{}),
+		baseCtx: ctx, baseCancel: cancel, ctx: ctx}
 	d.jobsMu.Lock()
 	d.running[id] = rj
 	d.jobsMu.Unlock()
@@ -1815,7 +2109,7 @@ func (d *daemon) cancelJobNoWait(id string) (*runningJob, error) {
 		return nil, nil // already terminal
 	}
 	rj.cancelled.Store(true)
-	rj.cancelOnce.Do(func() { close(rj.cancelCh) })
+	rj.signalCancelled()
 	if !rj.started.Load() {
 		// the job is queued behind the pipeline's gate: it has no work to
 		// kill, and it will settle as killed when it reaches the slot's

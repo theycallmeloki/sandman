@@ -63,6 +63,8 @@ func renderCheckReport(rep client.HealthReport) {
 	fmt.Printf("interrupted transactions: %d\n", rep.InterruptedTransactions)
 	fmt.Printf("orphaned commits: %d\n", rep.OrphanedCommits)
 	fmt.Printf("stale open commits: %d\n", rep.StaleOpenCommits)
+	fmt.Printf("managed commits: %d total, %d open, %d abandoned, %d retained, %d discarded (non-destructive)\n",
+		rep.ManagedCommits, rep.OpenManagedCommits, rep.AbandonedCommits, rep.RetainedCommits, rep.DiscardedCommits)
 	if oc := rep.OldestOpenCommit; oc != nil {
 		fmt.Printf("  oldest stale open commit: %s@%s:%s (%s ago)\n", oc.Repo, oc.Branch, oc.CommitID, ageLabel(oc.AgeSeconds))
 	}
@@ -112,6 +114,8 @@ func renderDoctorReport(rep client.HealthReport) {
 	if oc := rep.OldestOpenCommit; oc != nil {
 		fmt.Printf("  oldest open commit: %s@%s:%s (%s ago)\n", oc.Repo, oc.Branch, oc.CommitID, ageLabel(oc.AgeSeconds))
 	}
+	fmt.Printf("managed     %d commit(s): %d open, %d abandoned, %d retained, %d discarded (non-destructive)\n",
+		rep.ManagedCommits, rep.OpenManagedCommits, rep.AbandonedCommits, rep.RetainedCommits, rep.DiscardedCommits)
 	fmt.Printf("workers     %d unavailable\n", rep.UnavailableWorkers)
 	fmt.Printf("metadata    %d failed write(s)", rep.FailedMetadataWrites)
 	if ts := rep.LastMetadataWriteFailureAt; ts != nil {

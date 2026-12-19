@@ -20,6 +20,7 @@ func newBackupRestoreDrillCmd() *cobra.Command {
 		target string
 		keep   bool
 		skip   bool
+		deep   bool
 	)
 	cmd := &cobra.Command{
 		Use:   "restore-drill <archive>",
@@ -40,8 +41,19 @@ empty and is preserved. Live daemon state is never read or modified.`,
 					TargetDir:       target,
 					Keep:            keep,
 					SkipRecordCheck: skip,
+					Deep:            deep,
 				})
 				if err != nil {
+					if deep && res != nil && res.ErrorCode == "consistency_failed" && res.DeepCheck != nil {
+						if asJSON {
+							if werr := writeVersionedJSON(cmd.OutOrStdout(), backup.DrillSchemaVersion, res); werr != nil {
+								return werr
+							}
+						} else {
+							renderBackupRestoreDrill(cmd.OutOrStdout(), res)
+						}
+						return failProduct(cmd, asJSON, ErrorCodeConsistency, 1, 0, err, true)
+					}
 					return fmt.Errorf("backup restore-drill: %w", err)
 				}
 				if asJSON {
@@ -55,6 +67,7 @@ empty and is preserved. Live daemon state is never read or modified.`,
 	cmd.Flags().StringVar(&target, "target", "", "isolated destination directory (must be empty; preserved)")
 	cmd.Flags().BoolVar(&keep, "keep", false, "keep the default temporary extraction directory")
 	cmd.Flags().BoolVar(&skip, "skip-record-check", false, "skip JSON validation of critical restored records")
+	cmd.Flags().BoolVar(&deep, "deep", false, "run deep semantic consistency checks on the restored archive")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON restore-drill result")
 	productFlagErrors(cmd, &asJSON)
 	return cmd
@@ -75,6 +88,21 @@ func renderBackupRestoreDrill(w io.Writer, res *backup.DrillResult) {
 	}
 	if len(res.InvalidRecords) > 0 {
 		_, _ = fmt.Fprintf(w, "  invalid records: %s\n", strings.Join(res.InvalidRecords, ", "))
+	}
+	if res.DeepRequested {
+		if res.DeepCheck != nil {
+			_, _ = fmt.Fprintf(w, "  deep check: status=%s complete=%t truncated=%t violations=%d warnings=%d allowed=%d\n",
+				res.DeepCheck.Status, res.DeepCheck.Complete, res.DeepCheck.Truncated,
+				res.DeepCheck.Summary.Violations, res.DeepCheck.Summary.Warnings, res.DeepCheck.Summary.Allowed)
+			if !res.DeepCheck.Complete {
+				_, _ = fmt.Fprintf(w, "  deep check incomplete: scan bounds truncated the report\n")
+			}
+			for _, fd := range res.DeepCheck.Findings {
+				_, _ = fmt.Fprintf(w, "  [%s] %s %s: %s\n", fd.Severity, fd.Code, fd.Subject, fd.Message)
+			}
+		} else {
+			_, _ = fmt.Fprintf(w, "  deep check: requested (no report)\n")
+		}
 	}
 	_, _ = fmt.Fprintf(w, "  status: %s durationMs=%d\n", res.Status, res.DurationMs)
 }

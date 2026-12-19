@@ -1,0 +1,31 @@
+{
+  "format": "sandman-release-fixture",
+  "version": 1,
+  "tag": "v0.3.31",
+  "versionNumber": "0.3.31",
+  "commit": "2388e68c99336a4b741ef76215e51356ab7c6f00",
+  "releaseUrl": "https://github.com/theycallmeloki/sandman/releases/tag/v0.3.31",
+  "provenance": "Checksums pinned from the published sandman-<os>-<arch>.sha256 assets of the GitHub release (verified by downloading sandman-linux-amd64 and running sha256sum -c). The release workflow builds each asset with -ldflags \"-X main.Version=${GITHUB_REF_NAME#v}\" and writes the matching .sha256 next to it.",
+  "assets": {
+    "linux-amd64": {
+      "asset": "sandman-linux-amd64",
+      "checksumAsset": "sandman-linux-amd64.sha256",
+      "sha256": "c0d7d56fdd3de3aa1f051c996d0b71e5e9a1b1b8172f5a567edda02717d09ad5"
+    },
+    "linux-arm64": {
+      "asset": "sandman-linux-arm64",
+      "checksumAsset": "sandman-linux-arm64.sha256",
+      "sha256": "148c75b7e9e351f8ec5b9dbea8698d82d5972804a22e52fc02baa890224f8125"
+    },
+    "darwin-amd64": {
+      "asset": "sandman-darwin-amd64",
+      "checksumAsset": "sandman-darwin-amd64.sha256",
+      "sha256": "441343fdc3689ab1febd412cbca26f3ac76aa8da42f30bc572ba376c892e212b"
+    },
+    "darwin-arm64": {
+      "asset": "sandman-darwin-arm64",
+      "checksumAsset": "sandman-darwin-arm64.sha256",
+      "sha256": "9595c13a557b18949725ff6ee3f07bf9d084da32258ed26b4495756480a7c796"
+    }
+  }
+}

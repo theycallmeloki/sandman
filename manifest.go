@@ -93,6 +93,9 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 	if rec.QualityContract != nil {
 		m.QualityContract = promotionQualityContract(rec.QualityContract)
 	}
+	if rec.Outcome != nil {
+		m.Outcome = cloneJobOutcome(rec.Outcome)
+	}
 
 	// Explicit per-input bindings. Versioned records already carry them;
 	// legacy records are reconstructed through the documented compatibility

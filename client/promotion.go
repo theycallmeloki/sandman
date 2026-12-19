@@ -253,6 +253,14 @@ type PromotionDownstreamEntry struct {
 	Reason        string   `json:"reason,omitempty"`
 	InputKeys     []string `json:"inputKeys"`
 	EstimatedJobs int      `json:"estimatedJobs"`
+	// CurrentOutputRevision is the affected pipeline's current output branch
+	// head for rollback plans (empty when no output materialization exists).
+	CurrentOutputRevision string `json:"currentOutputRevision,omitempty"`
+	// Inconsistent reports that rollback restores the destination branch
+	// without recomputing this downstream dataset, whose current output was
+	// derived from the revision being removed.
+	Inconsistent       bool   `json:"inconsistent,omitempty"`
+	InconsistentReason string `json:"inconsistentReason,omitempty"`
 }
 
 // PromotionDownstreamSummary totals the affected pipeline set and estimate.
@@ -261,6 +269,7 @@ type PromotionDownstreamSummary struct {
 	Downstream    int `json:"downstream"`
 	WillTrigger   int `json:"willTrigger"`
 	EstimatedJobs int `json:"estimatedJobs"`
+	Inconsistent  int `json:"inconsistent,omitempty"`
 }
 
 // PromotionDelivery previews the durable delivery action without mutating it.
@@ -273,30 +282,42 @@ type PromotionDelivery struct {
 	Reason        string `json:"reason,omitempty"`
 }
 
+// PromotionManagedCommitDiagnostics is the destination-repository-scoped,
+// non-destructive summary of job-managed output commit lifecycles surfaced
+// in promotion plans.
+type PromotionManagedCommitDiagnostics struct {
+	Total     int `json:"total"`
+	Open      int `json:"open"`
+	Abandoned int `json:"abandoned"`
+	Retained  int `json:"retained"`
+	Discarded int `json:"discarded"`
+}
+
 // PromotionPlan is the deterministic, read-only promotion plan document.
 type PromotionPlan struct {
-	SchemaVersion           int                        `json:"schemaVersion"`
-	DryRun                  bool                       `json:"dryRun"`
-	Action                  string                     `json:"action"`
-	PlanHash                string                     `json:"planHash"`
-	ValidationPolicy        string                     `json:"validationPolicy"`
-	AllowEmpty              bool                       `json:"allowEmpty"`
-	Source                  PromotionRevision          `json:"source"`
-	Destination             PromotionDestination       `json:"destination"`
-	ExpectedDestinationHead string                     `json:"expectedDestinationHead"`
-	ResultRevision          string                     `json:"resultRevision"`
-	RollbackRevision        *string                    `json:"rollbackRevision"`
-	RollbackOf              string                     `json:"rollbackOf,omitempty"`
-	NoChanges               bool                       `json:"noChanges"`
-	Applyable               bool                       `json:"applyable"`
-	Blocking                []PromotionBlocking        `json:"blocking"`
-	Warnings                []string                   `json:"warnings"`
-	Diff                    PromotionDiff              `json:"diff"`
-	Provenance              PromotionProvenance        `json:"provenance"`
-	Validation              PromotionValidation        `json:"validation"`
-	Downstream              []PromotionDownstreamEntry `json:"downstream"`
-	DownstreamSummary       PromotionDownstreamSummary `json:"downstreamSummary"`
-	Delivery                PromotionDelivery          `json:"delivery"`
+	SchemaVersion           int                                `json:"schemaVersion"`
+	DryRun                  bool                               `json:"dryRun"`
+	Action                  string                             `json:"action"`
+	PlanHash                string                             `json:"planHash"`
+	ValidationPolicy        string                             `json:"validationPolicy"`
+	AllowEmpty              bool                               `json:"allowEmpty"`
+	Source                  PromotionRevision                  `json:"source"`
+	Destination             PromotionDestination               `json:"destination"`
+	ExpectedDestinationHead string                             `json:"expectedDestinationHead"`
+	ResultRevision          string                             `json:"resultRevision"`
+	RollbackRevision        *string                            `json:"rollbackRevision"`
+	RollbackOf              string                             `json:"rollbackOf,omitempty"`
+	NoChanges               bool                               `json:"noChanges"`
+	Applyable               bool                               `json:"applyable"`
+	Blocking                []PromotionBlocking                `json:"blocking"`
+	Warnings                []string                           `json:"warnings"`
+	Diff                    PromotionDiff                      `json:"diff"`
+	Provenance              PromotionProvenance                `json:"provenance"`
+	Validation              PromotionValidation                `json:"validation"`
+	Downstream              []PromotionDownstreamEntry         `json:"downstream"`
+	DownstreamSummary       PromotionDownstreamSummary         `json:"downstreamSummary"`
+	ManagedCommits          *PromotionManagedCommitDiagnostics `json:"managedCommits,omitempty"`
+	Delivery                PromotionDelivery                  `json:"delivery"`
 }
 
 // PromotionError is a structured promotion API refusal. It unwraps to the

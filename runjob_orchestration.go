@@ -12,6 +12,7 @@ package main
 // state and no daemon global leaking into an extracted package.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -25,6 +26,7 @@ import (
 	"sandman/client"
 	"sandman/internal/execution"
 	"sandman/internal/jobs"
+	"sandman/internal/project"
 	"sandman/internal/quality"
 	"sandman/internal/store"
 )
@@ -132,11 +134,14 @@ type jobDiskPressureGate interface {
 // checking output-repository presence, and recognizing a missing output
 // repository error.
 type jobOutputHandler interface {
-	StartOutputCommit(pl pipelineRec) (client.Commit, error)
+	StartOutputCommit(pl pipelineRec, rec *jobRec) (client.Commit, error)
 	IsRepoMissing(err error) bool
 	Merge(jx *jobExec, datums []datum, skipped map[string]bool) error
 	HasStagedOutput(outDir string) bool
 	OutputRepoPresent(pl pipelineRec) error
+	RetainOutputCommit(open client.Commit, outDir, reason string) error
+	AbandonOutputCommit(open client.Commit, reason string) error
+	QuarantinePartialOutput(ctx context.Context, pl pipelineRec, rec *jobRec, outDir string) (client.Commit, *client.QualityQuarantineEvidence, error)
 }
 
 // jobSettlement is the job's terminal-state collaborator. The production
@@ -146,6 +151,8 @@ type jobOutputHandler interface {
 type jobSettlement interface {
 	Fail(reason, stage string) error
 	Kill(stage string) error
+	Killed(reason, stage string) error
+	SetExecutionContext(ctx context.Context, deadline func() (bool, string))
 	ConfigureOutput(dedup map[string]datumState, datums []datum)
 	PropagatedFailure(reason string, killed bool)
 	ZeroDatumSuccess() error
@@ -284,6 +291,111 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 		// logged the failure and recorded it on the pipeline when possible,
 		// so a false result reports that the terminal record is not durable.
 		return settlement.Fail(reason, "terminal failure") == nil
+	}
+
+	// deadlineExpired reports whole-job deadline expiration and stamps the
+	// deterministic timeout evidence on the job record once. A context
+	// deadline observed before the coordinator timer callback also marks
+	// the handle timed out so evidence and state agree.
+	deadlineExpired := func() (bool, string) {
+		if rj == nil {
+			return false, ""
+		}
+		if !rj.timedOut.Load() && errors.Is(rj.context().Err(), context.DeadlineExceeded) {
+			rj.markTimedOut("coordinator")
+		}
+		if !rj.timedOut.Load() {
+			return false, ""
+		}
+		if !rec.TimedOut {
+			if o.daemon != nil {
+				o.daemon.runtime().deadlineExpiredTotal.Add(1)
+			}
+			rec.TimedOut = true
+			rec.Timeout = rj.timeoutEvidence()
+		} else if rec.Timeout == nil {
+			rec.Timeout = rj.timeoutEvidence()
+		}
+		why := ""
+		if rec.Timeout != nil {
+			why = rec.Timeout.Reason
+		}
+		if why == "" {
+			why = "job_timeout: execution deadline exceeded"
+		}
+		return true, why
+	}
+	settlement.SetExecutionContext(rj.context(), deadlineExpired)
+
+	cancelled := func() bool {
+		return rj != nil && rj.cancelled.Load() && !rj.timedOut.Load()
+	}
+
+	abandonOutput := func(open client.Commit, reason string) {
+		if open.ID == "" {
+			return
+		}
+		if err := o.outputs.AbandonOutputCommit(open, reason); err != nil {
+			log.Printf("job %s (%s): abandon managed output commit %s: %v", id, pl.Pipeline.Name, open.ID, err)
+		}
+	}
+
+	recordQuality := func() {
+		if rec.Quality == nil || historical || rec.Manual || !policy.AllowsPipelineStateMutations() {
+			return
+		}
+		o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
+	}
+
+	setQualityRejectionOutcome := func() {
+		pub := client.PublicationOutcomeSuppressed
+		if rec.Quality != nil && rec.Quality.Quarantined {
+			pub = client.PublicationOutcomeQuarantined
+		}
+		setJobPublicationOutcome(rec, pub, "", "quality gate failed")
+		if pub == client.PublicationOutcomeQuarantined && rec.Quality != nil && rec.Quality.Quarantine != nil {
+			cp := *rec.Quality.Quarantine
+			rec.Outcome.Quarantine = &cp
+		}
+	}
+
+	// settleTimeoutWithOutput applies deterministic timeout precedence over
+	// quality/egress/settlement outcomes once an output commit is open:
+	// terminal state is killed, timeout evidence is durable, and the killed
+	// output publishes the all-or-nothing empty revision.
+	settleTimeoutWithOutput := func(open client.Commit) bool {
+		expired, why := deadlineExpired()
+		if !expired {
+			return false
+		}
+		setJobPublicationOutcome(rec, client.PublicationOutcomePublished, "", why)
+		settlement.ExecutionFailure(open, true, "", nil)
+		return true
+	}
+	settleTimeoutNoOutput := func() bool {
+		expired, why := deadlineExpired()
+		if !expired {
+			return false
+		}
+		setJobPublicationOutcome(rec, client.PublicationOutcomeSuppressed, "", why)
+		_ = settlement.Killed(why, "timeout")
+		return true
+	}
+	settleCancelledWithOutput := func(open client.Commit) bool {
+		if !cancelled() {
+			return false
+		}
+		setJobPublicationOutcome(rec, client.PublicationOutcomePublished, "", "job cancelled")
+		settlement.ExecutionFailure(open, true, "", nil)
+		return true
+	}
+	settleCancelledNoOutput := func() bool {
+		if !cancelled() {
+			return false
+		}
+		setJobPublicationOutcome(rec, client.PublicationOutcomeSuppressed, "", "job cancelled")
+		_ = settlement.Kill("cancelled")
+		return true
 	}
 	if planErr != nil {
 		// A plan that cannot be reconciled with the dispatched pipeline
@@ -427,6 +539,14 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 		return
 	}
 
+	// The shared whole-job deadline starts before output preparation so the
+	// same cancellation/deadline context reaches transform dispatch, output
+	// merge, quality evaluation, quarantine, egress, and settlement.
+	if stopDeadline := o.deadline.Arm(pl, rj); stopDeadline != nil {
+		defer stopDeadline()
+	}
+	settlement.SetExecutionContext(rj.context(), deadlineExpired)
+
 	// A job whose inputs enumerate no datums never opens an output commit
 	// (an empty wave must not propagate through the DAG), but a declared
 	// quality contract still governs whether the empty result is acceptable:
@@ -437,9 +557,18 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// (legitimate empty, unresolved pairing, configured-empty allowance, or
 	// violation) is classified and persisted with the job.
 	if len(inputs.Datums) == 0 {
+		if settleTimeoutNoOutput() || settleCancelledNoOutput() {
+			return
+		}
 		var gate qualityGateResult
 		if o.quality != nil {
-			gate = evaluateJobQualityGate(o.quality, pl, rec, outDir)
+			gate = evaluateJobQualityGate(rj.context(), o.quality, pl, rec, outDir)
+		}
+		// Deterministic timeout/cancellation precedence: an interrupted
+		// zero-datum quality evaluation settles killed with timeout
+		// evidence, never as a quality rejection.
+		if settleTimeoutNoOutput() || settleCancelledNoOutput() {
+			return
 		}
 		outcome := classifyZeroDatumOutcome(pl, rec, inputs, gate.Report, gate.Declared, gate.Err)
 		if err := saveZeroDatumOutcome(dir, outcome); err != nil {
@@ -450,26 +579,26 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 			if rec.Quality != nil {
 				rec.Quality.Reason = reason
 			}
-			if err := settlement.Fail(reason, "quality failure"); err == nil &&
-				!historical && !rec.Manual && policy.AllowsPipelineStateMutations() && rec.Quality != nil {
-				o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
+			setQualityRejectionOutcome()
+			if err := settlement.Fail(reason, "quality failure"); err == nil {
+				recordQuality()
 			}
 			return
 		}
 		if gate.Declared && rec.Quality != nil {
 			rec.Quality.Reason = outcome.Description()
 		}
+		setJobPublicationOutcome(rec, client.PublicationOutcomeSuppressed, "", "zero-datum job opened no output revision")
 		if err := settlement.ZeroDatumSuccess(); err != nil {
 			return
 		}
-		if gate.Declared && rec.State == stateSuccess && !historical && !rec.Manual &&
-			policy.AllowsPipelineStateMutations() && rec.Quality != nil {
-			o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
+		if gate.Declared && rec.State == stateSuccess {
+			recordQuality()
 		}
 		return
 	}
 
-	outCommit, err := o.outputs.StartOutputCommit(pl)
+	outCommit, err := o.outputs.StartOutputCommit(pl, rec)
 	if err != nil {
 		fail("start output commit: " + err.Error())
 		if o.outputs.IsRepoMissing(err) && policy.AllowsPipelineStateMutations() {
@@ -523,16 +652,10 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// job settles
 	o.lifecycle.SetJobExec(id, jx)
 
-	// Whole-job deadline: at the boundary the job is cancelled and its
-	// active containers killed; it settles as killed, never as a plain
-	// failure. A job that already settled is unaffected (its containers are
-	// unregistered by then). The timer is stopped when the job settles: the
-	// late-fire guard would no-op on done, but a pending timer would
-	// otherwise hold the closure (and its rj references) live until the
-	// deadline.
-	if stopDeadline := o.deadline.Arm(pl, rj); stopDeadline != nil {
-		defer stopDeadline()
-	}
+	// Whole-job deadline: the timer was armed before output preparation, so
+	// at the boundary the job is cancelled, its active containers killed,
+	// and it settles as killed with deterministic timeout evidence, never as
+	// a plain failure. The timer is stopped when the job settles.
 	failedAny := o.dispatch.Dispatch(jx, plan.Todo)
 	// The datums have run (or were skipped), so the image is local and its
 	// immutable digest is observable. A remote worker reported the digest
@@ -584,45 +707,30 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// success/failure. The killed output is all-or-nothing empty and the
 	// defers release the placement lease, quota reservation, gate, and live
 	// running handle.
-	settleTimeout := func() bool {
-		if !rj.timedOut.Load() {
-			return false
-		}
-		if !rec.TimedOut {
-			o.daemon.runtime().deadlineExpiredTotal.Add(1)
-		}
-		rec.TimedOut = true
-		rec.Timeout = rj.timeoutEvidence()
-		settlement.ExecutionFailure(outCommit, true, "", nil)
-		return true
-	}
-	if settleTimeout() {
+	if settleTimeoutWithOutput(outCommit) {
 		return
 	}
 
 	if failedAny {
-		// Partial-output preservation: a failed job still uploads the
-		// successful datums' outputs — the wave's completed work is a real
-		// revision, not discarded with the failure. The job stays failed
-		// (downstream propagates the failure), but the successful outputs
-		// remain readable and re-runnable. mergeOutputs includes
-		// successful/recovered/skipped datums' files and omits failed
-		// datums' contributions. A killed job's output stays all-or-nothing
-		// empty: stopping a pipeline is not a processing event.
+		// Partial-output handling: the declared quality contract is evaluated
+		// against the merged partial output and the real failed-datum ratio
+		// before any terminal disposition. A failed gate quarantines the
+		// partial output only per the effective quarantine policy and
+		// suppresses production publication. When the gate passes on a
+		// pipeline with a quality block, the configured partialOutput policy
+		// decides: "retain" (the conservative default) keeps the revision as
+		// a managed unpublished commit without moving the production branch;
+		// "quarantine" copies it to the quarantine destination and suppresses
+		// production; "publish" explicitly opts into historical normal-branch
+		// partial publication. A pipeline with no quality block preserves the
+		// historical partial-output publication behavior.
 		//
-		// The declared quality contract is evaluated BEFORE publication of
-		// the partial output: maxFailureRatio sees the real failed datum
-		// proportions, file/path/command checks see the merged partial
-		// output, and a failed gate quarantines the partial output (per the
-		// effective policy) and suppresses production publication entirely
-		// (the terminal failure is recorded, the opened output commit stays
-		// unpublished, and the branch head does not move). When the gate
-		// passes (or no quality contract is declared), internal/jobs owns
-		// the durable failure-before-publish ordering and the partial
-		// revision is published on the failure path as before.
-		killed := rj.cancelled.Load()
-		if killed {
-			settlement.ExecutionFailure(outCommit, true, "", nil)
+		// A killed job's output stays all-or-nothing empty: stopping a
+		// pipeline is not a processing event.
+		if settleTimeoutWithOutput(outCommit) {
+			return
+		}
+		if settleCancelledWithOutput(outCommit) {
 			return
 		}
 		reason := failedDatumReason(plan.Table, inputs.Datums)
@@ -632,25 +740,94 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 		} else {
 			merged = o.outputs.HasStagedOutput(outDir)
 		}
+		if settleTimeoutWithOutput(outCommit) {
+			return
+		}
+		if settleCancelledWithOutput(outCommit) {
+			return
+		}
 		var gate qualityGateResult
 		if o.quality != nil {
-			gate = evaluateJobQualityGate(o.quality, pl, rec, outDir)
+			gate = evaluateJobQualityGate(rj.context(), o.quality, pl, rec, outDir)
+		}
+		// Deadline/cancellation takes precedence over a quality failure
+		// observed while the deadline expired or the job was cancelled.
+		if settleTimeoutWithOutput(outCommit) {
+			return
+		}
+		if settleCancelledWithOutput(outCommit) {
+			return
 		}
 		if gate.Failed {
 			combined := gate.Reason + "; execution: " + reason
 			if len(combined) > maxQualityReasonLength {
 				combined = combined[:maxQualityReasonLength]
 			}
-			if err := settlement.Fail(combined, "quality failure"); err == nil &&
-				!historical && !rec.Manual && policy.AllowsPipelineStateMutations() && rec.Quality != nil {
-				o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
+			setQualityRejectionOutcome()
+			if err := settlement.Fail(combined, "quality failure"); err == nil {
+				recordQuality()
+			}
+			abandonOutput(outCommit, "quality gate rejected partial output: "+combined)
+			return
+		}
+		if gate.Declared {
+			q, qerr := decodePipelineQuality(pl.Pipeline.Quality)
+			partialPolicy := project.QualityDefaultPartialOutput
+			if qerr == nil && q != nil {
+				partialPolicy = project.ResolvePartialOutputPolicy(q)
+			}
+			switch partialPolicy {
+			case project.QualityPartialOutputPublish:
+				setJobPublicationOutcome(rec, client.PublicationOutcomePublished, partialPolicy, "partial output published by explicit policy")
+				settlement.ExecutionFailure(outCommit, false, reason, func() bool { return merged })
+				recordQuality()
+			case project.QualityPartialOutputQuarantine:
+				_, qev, qerr := o.outputs.QuarantinePartialOutput(rj.context(), pl, rec, outDir)
+				if qerr != nil {
+					combined := reason + "; partial output quarantine failed: " + qerr.Error()
+					if len(combined) > maxQualityReasonLength {
+						combined = combined[:maxQualityReasonLength]
+					}
+					setJobPublicationOutcome(rec, client.PublicationOutcomeSuppressed, partialPolicy, "partial output quarantine failed")
+					if err := settlement.Fail(combined, "partial output quarantine failure"); err != nil {
+						log.Printf("job %s (%s): persist partial quarantine failure: %v", id, pl.Pipeline.Name, err)
+					} else {
+						recordQuality()
+					}
+					abandonOutput(outCommit, "partial output quarantine failed: "+qerr.Error())
+					return
+				}
+				setJobPublicationOutcome(rec, client.PublicationOutcomeQuarantined, partialPolicy, "partial output quarantined by policy")
+				if rec.Outcome != nil {
+					rec.Outcome.Quarantine = qev
+				}
+				outReason := reason + "; partial output quarantined by policy"
+				if qev != nil && qev.Commit != "" {
+					outReason += " (quarantine commit " + qev.Commit + ")"
+				}
+				if err := settlement.Fail(outReason, "partial output quarantined"); err != nil {
+					log.Printf("job %s (%s): persist partial quarantine outcome: %v", id, pl.Pipeline.Name, err)
+				} else {
+					recordQuality()
+				}
+				abandonOutput(outCommit, "partial output quarantined by policy: "+reason)
+			default:
+				partialPolicy = project.QualityPartialOutputRetain
+				setJobPublicationOutcome(rec, client.PublicationOutcomeRetained, partialPolicy, "partial output retained by policy")
+				if err := settlement.Fail(reason+"; partial output retained by policy (not published)", "partial output retained"); err != nil {
+					log.Printf("job %s (%s): persist retained partial outcome: %v", id, pl.Pipeline.Name, err)
+				} else {
+					recordQuality()
+				}
+				if err := o.outputs.RetainOutputCommit(outCommit, outDir, "partial output retained by policy: "+reason); err != nil {
+					log.Printf("job %s (%s): retain partial output commit %s: %v", id, pl.Pipeline.Name, outCommit.ID, err)
+				}
 			}
 			return
 		}
 		settlement.ExecutionFailure(outCommit, false, reason, func() bool { return merged })
-		if gate.Declared && !historical && !rec.Manual &&
-			policy.AllowsPipelineStateMutations() && rec.Quality != nil {
-			o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
+		if gate.Declared {
+			recordQuality()
 		}
 		return
 	}
@@ -658,7 +835,13 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// Merge every datum's contribution into the output directory — a
 	// processed datum's fresh files, a skipped datum's carried files.
 	if err := o.outputs.Merge(jx, inputs.Datums, plan.Skipped); err != nil {
+		if settleTimeoutWithOutput(outCommit) || settleCancelledWithOutput(outCommit) {
+			return
+		}
 		settlement.MergeFailure(outCommit, "merge output: "+err.Error())
+		return
+	}
+	if settleTimeoutWithOutput(outCommit) || settleCancelledWithOutput(outCommit) {
 		return
 	}
 
@@ -682,12 +865,21 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// notifies downstream. A nil/empty quality declaration is a no-op.
 	var qgate qualityGateResult
 	if o.quality != nil {
-		qgate = evaluateJobQualityGate(o.quality, pl, rec, outDir)
+		qgate = evaluateJobQualityGate(rj.context(), o.quality, pl, rec, outDir)
+		// Deterministic timeout/cancellation precedence over a quality
+		// failure or quarantine observed at the deadline boundary.
+		if settleTimeoutWithOutput(outCommit) {
+			return
+		}
+		if settleCancelledWithOutput(outCommit) {
+			return
+		}
 		if qgate.Failed {
-			if err := settlement.Fail(qgate.Reason, "quality failure"); err == nil &&
-				!historical && !rec.Manual && policy.AllowsPipelineStateMutations() && rec.Quality != nil {
-				o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
+			setQualityRejectionOutcome()
+			if err := settlement.Fail(qgate.Reason, "quality failure"); err == nil {
+				recordQuality()
 			}
+			abandonOutput(outCommit, "quality gate rejected output: "+qgate.Reason)
 			return
 		}
 	}
@@ -697,13 +889,15 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// commit is published but before downstream is notified, so a
 	// post-publication failure still publishes its provenance and reaches
 	// every downstream stage as a failure.
-	if settleTimeout() {
+	if settleTimeoutWithOutput(outCommit) {
+		return
+	}
+	if settleCancelledWithOutput(outCommit) {
 		return
 	}
 	settlement.SuccessOutput(outCommit, rj.cancelled.Load())
-	if qualityDeclared && rec.State == stateSuccess && !historical && !rec.Manual &&
-		policy.AllowsPipelineStateMutations() && rec.Quality != nil {
-		o.lifecycle.RecordQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
+	if qualityDeclared && rec.State == stateSuccess {
+		recordQuality()
 	}
 
 	// The output commit is a real revision of the output repo: its
@@ -732,12 +926,21 @@ type qualityGateResult struct {
 // staged output and persists the report, recording the compact summary on rec.
 // A nil evaluator or an undeclared quality block is a no-op. Evaluation never
 // publishes production output; callers settle failure/success explicitly.
-func evaluateJobQualityGate(ev jobQualityEvaluator, pl pipelineRec, rec *jobRec, outDir string) qualityGateResult {
+func evaluateJobQualityGate(ctx context.Context, ev jobQualityEvaluator, pl pipelineRec, rec *jobRec, outDir string) qualityGateResult {
 	var res qualityGateResult
 	if ev == nil {
 		return res
 	}
-	report, qerr := ev.EvaluateJobQuality(pl, rec, outDir)
+	var report quality.Report
+	var qerr error
+	if cev, ok := ev.(contextJobQualityEvaluator); ok {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		report, qerr = cev.EvaluateJobQualityContext(ctx, pl, rec, outDir)
+	} else {
+		report, qerr = ev.EvaluateJobQuality(pl, rec, outDir)
+	}
 	res.Report = report
 	res.Declared = report.SchemaVersion != 0
 	if qerr != nil {
@@ -1319,11 +1522,18 @@ func (j daemonJobDeadline) Arm(pl pipelineRec, rj *runningJob) func() {
 // datum-output merge.
 type daemonJobOutputHandler struct{ d *daemon }
 
-func (h daemonJobOutputHandler) StartOutputCommit(pl pipelineRec) (client.Commit, error) {
+func (h daemonJobOutputHandler) StartOutputCommit(pl pipelineRec, rec *jobRec) (client.Commit, error) {
+	if h.d == nil || h.d.store == nil {
+		return client.Commit{}, errors.New("output store unavailable")
+	}
+	jobID := ""
+	if rec != nil {
+		jobID = rec.ID
+	}
 	// The job's container output is captured into the log store as it is
 	// produced. A capture failure degrades to no logs, never to a broken
 	// job: execution is the control plane's job, logs are the meta plane's.
-	return h.d.store.StartCommit(pl.Pipeline.Name, outputBranch(pl), "")
+	return h.d.store.StartManagedCommit(pl.Pipeline.Name, outputBranch(pl), "", jobID, pl.Pipeline.Name)
 }
 func (h daemonJobOutputHandler) IsRepoMissing(err error) bool {
 	return errors.Is(err, errNotFound) || errors.Is(err, store.ErrNotFound)
@@ -1335,6 +1545,36 @@ func (h daemonJobOutputHandler) HasStagedOutput(outDir string) bool {
 	entries, err := os.ReadDir(outDir)
 	return err == nil && len(entries) > 0
 }
+func (h daemonJobOutputHandler) RetainOutputCommit(open client.Commit, outDir, reason string) error {
+	if open.ID == "" || h.d == nil || h.d.store == nil {
+		return nil
+	}
+	if strings.TrimSpace(outDir) != "" {
+		if info, err := os.Stat(outDir); err == nil && info.IsDir() {
+			if err := h.d.store.AddFilesFromDir(open.ID, outDir); err != nil {
+				return err
+			}
+		}
+	}
+	_, err := h.d.store.RetainManagedCommit(open.ID, reason)
+	return err
+}
+
+func (h daemonJobOutputHandler) AbandonOutputCommit(open client.Commit, reason string) error {
+	if open.ID == "" || h.d == nil || h.d.store == nil {
+		return nil
+	}
+	_, err := h.d.store.AbandonManagedCommit(open.ID, reason)
+	return err
+}
+
+func (h daemonJobOutputHandler) QuarantinePartialOutput(ctx context.Context, pl pipelineRec, rec *jobRec, outDir string) (client.Commit, *client.QualityQuarantineEvidence, error) {
+	if h.d == nil {
+		return client.Commit{}, nil, errors.New("daemon unavailable")
+	}
+	return h.d.quarantinePartialOutput(ctx, pl, rec, outDir)
+}
+
 func (h daemonJobOutputHandler) OutputRepoPresent(pl pipelineRec) error {
 	_, err := os.Stat(h.d.store.RepoDir(pl.Pipeline.Name))
 	return err
@@ -1374,6 +1614,14 @@ func (s *daemonJobSettlement) Fail(reason, stage string) error {
 func (s *daemonJobSettlement) Kill(stage string) error {
 	return s.Recorder.Kill(stage)
 }
+func (s *daemonJobSettlement) Killed(reason, stage string) error {
+	return s.Recorder.Settle(jobs.StateKilled, reason, stage)
+}
+func (s *daemonJobSettlement) SetExecutionContext(ctx context.Context, deadline func() (bool, string)) {
+	st := s.Settlement
+	st.Context = ctx
+	st.Deadline = deadline
+}
 func (s *daemonJobSettlement) ConfigureOutput(dedup map[string]datumState, datums []datum) {
 	st := s.Settlement
 	policy := effectiveSideEffectPolicyForJob(s.rec)
@@ -1394,6 +1642,15 @@ func (s *daemonJobSettlement) ConfigureOutput(dedup map[string]datumState, datum
 		return s.d.writeStatsCommit(s.pl, dedup, datums, s.d.provenanceFor(s.rec.InputCommits))
 	}
 	st.Hooks.Egress = func(fin client.Commit) error { return s.d.runEgress(s.pl, fin, policy) }
+	st.Hooks.EgressContext = func(ctx context.Context, fin client.Commit) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := s.d.runEgress(s.pl, fin, policy); err != nil {
+			return err
+		}
+		return ctx.Err()
+	}
 	st.Hooks.SaveDedup = func(stage string) {
 		s.d.saveDedupForJob(s.rec, s.pl.Pipeline.Name, dedup, stage)
 	}

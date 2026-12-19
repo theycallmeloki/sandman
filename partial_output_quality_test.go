@@ -92,8 +92,9 @@ func TestPartialFailureQualityEvaluationBeforePublication(t *testing.T) {
 			t.Fatalf("maxFailureRatio check evidence = %+v", check)
 		}
 		// Branch heads: production never advanced to the partial output, the
-		// opened output commit stayed unfinished, and the successful datum's
-		// partial output landed only in quarantine under the configured prefix.
+		// opened managed output commit was abandoned (terminal, not open, not
+		// on the branch), and the successful datum's partial output landed
+		// only in quarantine under the configured prefix.
 		if got := st.HeadCommit(p.Name, "master"); got != "" {
 			t.Fatalf("production output branch advanced to %q on rejected partial output", got)
 		}
@@ -101,8 +102,16 @@ func TestPartialFailureQualityEvaluationBeforePublication(t *testing.T) {
 		if err != nil {
 			t.Fatalf("load opened output commit %q: %v", job.OutputCommit, err)
 		}
-		if open.Finished {
-			t.Fatalf("rejected partial output commit %s was finished", job.OutputCommit)
+		if !open.Finished || open.Lifecycle != client.CommitLifecycleAbandoned ||
+			open.ManagedJobID != job.ID || open.LifecycleReason == "" || open.LifecycleAt == "" {
+			t.Fatalf("rejected partial output commit lifecycle = %+v", open)
+		}
+		if job.Outcome == nil || job.Outcome.Publication != client.PublicationOutcomeQuarantined ||
+			job.Outcome.DataQuality != client.DataQualityOutcomeRejected ||
+			job.Outcome.Execution != client.ExecutionOutcomePartialFailure ||
+			job.Outcome.Quarantine == nil || job.Outcome.Quarantine.Commit != q.Commit ||
+			job.Outcome.OutputCommitLifecycle != client.CommitLifecycleAbandoned {
+			t.Fatalf("rejected partial outcome = %+v", job.Outcome)
 		}
 		if got := st.HeadCommit("quarantine", qbranch); got != q.Commit {
 			t.Fatalf("quarantine branch head = %q, want %q", got, q.Commit)
@@ -118,7 +127,7 @@ func TestPartialFailureQualityEvaluationBeforePublication(t *testing.T) {
 		}
 	})
 
-	t.Run("maxFailureRatio allowance evaluates partial job and publishes partial output", func(t *testing.T) {
+	t.Run("default conservative policy retains passing partial output without advancing production", func(t *testing.T) {
 		d, st, _ := ibNewDaemon(t)
 		if err := st.CreateRepo("src"); err != nil {
 			t.Fatal(err)
@@ -142,6 +151,13 @@ func TestPartialFailureQualityEvaluationBeforePublication(t *testing.T) {
 			job.Quality.State != client.QualityStatePassed || job.Quality.Quarantined {
 			t.Fatalf("partial allowed quality summary = %+v", job.Quality)
 		}
+		if job.Outcome == nil || job.Outcome.Execution != client.ExecutionOutcomePartialFailure ||
+			job.Outcome.DataQuality != client.DataQualityOutcomePassed ||
+			job.Outcome.Publication != client.PublicationOutcomeRetained ||
+			job.Outcome.PartialOutputPolicy != client.PartialOutputPolicyRetain ||
+			job.Outcome.OutputCommitLifecycle != client.CommitLifecycleRetained {
+			t.Fatalf("default retained partial outcome = %+v", job.Outcome)
+		}
 		rep, err := quality.LoadReport(d.jobDir(job.ID))
 		if err != nil {
 			t.Fatalf("load allowed partial quality report: %v", err)
@@ -154,30 +170,108 @@ func TestPartialFailureQualityEvaluationBeforePublication(t *testing.T) {
 			check.Observed["failedDatums"] != float64(1) || check.Observed["failureRatio"] != 0.5 {
 			t.Fatalf("allowed maxFailureRatio check = %+v", check)
 		}
-		// The execution failure still publishes the partial output; quality
-		// passed under the declared ratio rather than blocking it.
-		if got := st.HeadCommit(p.Name, "master"); got != job.OutputCommit || got == "" {
-			t.Fatalf("production output head = %q, want partial output commit %q", got, job.OutputCommit)
+		// Conservative default: production stays untouched; the partial
+		// revision is retained as a finished managed commit outside the branch.
+		if got := st.HeadCommit(p.Name, "master"); got != "" {
+			t.Fatalf("production output head advanced to %q on retained partial output", got)
 		}
 		open, err := st.LoadCommitByID(job.OutputCommit)
 		if err != nil {
-			t.Fatalf("load partial output commit %q: %v", job.OutputCommit, err)
+			t.Fatalf("load retained partial output commit %q: %v", job.OutputCommit, err)
 		}
-		if !open.Finished {
-			t.Fatalf("allowed partial output commit %s is unfinished", job.OutputCommit)
+		if !open.Finished || open.Lifecycle != client.CommitLifecycleRetained ||
+			open.ManagedJobID != job.ID || open.LifecycleReason == "" {
+			t.Fatalf("retained partial output commit lifecycle = %+v", open)
 		}
 		if got, err := st.GetFile(job.OutputCommit, "result.txt"); err != nil || string(got) != "good" {
-			t.Fatalf("published partial output = %q, %v", got, err)
+			t.Fatalf("retained partial output = %q, %v", got, err)
 		}
 		if _, err := os.Stat(st.RepoDir("quarantine")); !os.IsNotExist(err) {
-			t.Fatalf("quarantine repo created for allowed partial output: %v", err)
+			t.Fatalf("quarantine repo created for retained partial output: %v", err)
 		}
 		plRec, err := d.loadPipeline(p.Name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if plRec.LastQuality == nil || plRec.LastQuality.State != client.QualityStatePassed || !plRec.LastQuality.Passed {
-			t.Fatalf("pipeline lastQuality after allowed partial = %+v", plRec.LastQuality)
+			t.Fatalf("pipeline lastQuality after retained partial = %+v", plRec.LastQuality)
+		}
+	})
+
+	t.Run("explicit publish policy advances production with partial output", func(t *testing.T) {
+		d, st, _ := ibNewDaemon(t)
+		if err := st.CreateRepo("src"); err != nil {
+			t.Fatal(err)
+		}
+		c1 := ibCommit(t, st, "src", "master", map[string]string{"good.txt": "good", "bad.txt": "bad"})
+		p := partialQualityPipeline("partial-publish", `{"maxFailureRatio":0.5,"partialOutput":{"onFailure":"publish"}}`)
+		rpSavePipeline(t, d, p, 1)
+		job := qualityWaitJob(t, d, p.Name, c1, nil)
+		waitTerminalDeliveries(t, d)
+		if job.State != stateFailure {
+			t.Fatalf("explicit publish partial job state = %q (%s), want failure", job.State, job.Reason)
+		}
+		if job.Outcome == nil || job.Outcome.Publication != client.PublicationOutcomePublished ||
+			job.Outcome.PartialOutputPolicy != client.PartialOutputPolicyPublish ||
+			job.Outcome.Execution != client.ExecutionOutcomePartialFailure ||
+			job.Outcome.DataQuality != client.DataQualityOutcomePassed {
+			t.Fatalf("explicit publish partial outcome = %+v", job.Outcome)
+		}
+		if got := st.HeadCommit(p.Name, "master"); got != job.OutputCommit || got == "" {
+			t.Fatalf("explicit publish production head = %q, want %q", got, job.OutputCommit)
+		}
+		open, err := st.LoadCommitByID(job.OutputCommit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !open.Finished || open.Lifecycle != "" {
+			t.Fatalf("published partial commit lifecycle = %+v", open)
+		}
+		if got, err := st.GetFile(job.OutputCommit, "result.txt"); err != nil || string(got) != "good" {
+			t.Fatalf("published partial output = %q, %v", got, err)
+		}
+	})
+
+	t.Run("explicit quarantine policy copies partial output and suppresses production", func(t *testing.T) {
+		d, st, _ := ibNewDaemon(t)
+		if err := st.CreateRepo("src"); err != nil {
+			t.Fatal(err)
+		}
+		c1 := ibCommit(t, st, "src", "master", map[string]string{"good.txt": "good", "bad.txt": "bad"})
+		p := partialQualityPipeline("partial-quarantine", `{
+			"maxFailureRatio":0.5,
+			"partialOutput":{"onFailure":"quarantine"},
+			"quarantine":{"repository":"quarantine","branch":"q-partial","pathPrefix":".quarantine"}
+		}`)
+		rpSavePipeline(t, d, p, 1)
+		job := qualityWaitJob(t, d, p.Name, c1, nil)
+		waitTerminalDeliveries(t, d)
+		if job.State != stateFailure {
+			t.Fatalf("partial quarantine job state = %q (%s), want failure", job.State, job.Reason)
+		}
+		if job.Outcome == nil || job.Outcome.Publication != client.PublicationOutcomeQuarantined ||
+			job.Outcome.PartialOutputPolicy != client.PartialOutputPolicyQuarantine ||
+			job.Outcome.Quarantine == nil || job.Outcome.Quarantine.Commit == "" ||
+			job.Outcome.Execution != client.ExecutionOutcomePartialFailure ||
+			job.Outcome.DataQuality != client.DataQualityOutcomePassed {
+			t.Fatalf("partial quarantine outcome = %+v", job.Outcome)
+		}
+		if got := st.HeadCommit(p.Name, "master"); got != "" {
+			t.Fatalf("production output branch advanced to %q on quarantined partial output", got)
+		}
+		open, err := st.LoadCommitByID(job.OutputCommit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !open.Finished || open.Lifecycle != client.CommitLifecycleAbandoned {
+			t.Fatalf("quarantined partial output commit lifecycle = %+v", open)
+		}
+		qcommit := job.Outcome.Quarantine.Commit
+		if got := st.HeadCommit("quarantine", "q-partial"); got != qcommit {
+			t.Fatalf("partial quarantine head = %q, want %q", got, qcommit)
+		}
+		if got, err := st.GetFile(qcommit, ".quarantine/result.txt"); err != nil || string(got) != "good" {
+			t.Fatalf("quarantined partial output = %q, %v", got, err)
 		}
 	})
 
@@ -203,6 +297,11 @@ func TestPartialFailureQualityEvaluationBeforePublication(t *testing.T) {
 		}
 		if got := st.HeadCommit(p.Name, "master"); got != job.OutputCommit || got == "" {
 			t.Fatalf("no-quality partial production head = %q, want %q", got, job.OutputCommit)
+		}
+		if job.Outcome == nil || job.Outcome.Execution != client.ExecutionOutcomePartialFailure ||
+			job.Outcome.DataQuality != client.DataQualityOutcomeSkipped ||
+			job.Outcome.Publication != client.PublicationOutcomePublished {
+			t.Fatalf("no-quality partial outcome = %+v", job.Outcome)
 		}
 		if got, err := st.GetFile(job.OutputCommit, "result.txt"); err != nil || string(got) != "good" {
 			t.Fatalf("no-quality partial output = %q, %v", got, err)

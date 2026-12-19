@@ -9,6 +9,7 @@ package main
 // wiring.
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -133,12 +134,12 @@ type stubOutputs struct {
 	merges   int
 }
 
-func (s *stubOutputs) StartOutputCommit(pl pipelineRec) (client.Commit, error) {
+func (s *stubOutputs) StartOutputCommit(pl pipelineRec, rec *jobRec) (client.Commit, error) {
 	s.starts++
 	if s.startErr != nil {
 		return client.Commit{}, s.startErr
 	}
-	return s.daemonJobOutputHandler.StartOutputCommit(pl)
+	return s.daemonJobOutputHandler.StartOutputCommit(pl, rec)
 }
 
 func (s *stubOutputs) Merge(jx *jobExec, datums []datum, skipped map[string]bool) error {
@@ -189,6 +190,11 @@ func (s *recordingSettlement) Kill(stage string) error {
 	s.kills = append(s.kills, stage)
 	return s.killErr
 }
+func (s *recordingSettlement) Killed(reason, stage string) error {
+	s.kills = append(s.kills, reason)
+	return s.killErr
+}
+func (s *recordingSettlement) SetExecutionContext(context.Context, func() (bool, string)) {}
 func (s *recordingSettlement) ConfigureOutput(map[string]datumState, []datum) {
 	s.configured++
 }

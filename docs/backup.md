@@ -198,9 +198,10 @@ directory without reading or modifying live daemon state:
 
 ```sh
 sandman backup restore-drill backups/sandman-backup-20261218-120000.tar.gz [--json]
-sandman backup restore-drill archive.tar.gz --target /var/tmp/restore-check --json
-sandman backup restore-drill archive.tar.gz --keep
-```
+ sandman backup restore-drill archive.tar.gz --target /var/tmp/restore-check --json
+ sandman backup restore-drill archive.tar.gz --keep
+ sandman backup restore-drill archive.tar.gz --deep --json
+ ```
 
 The drill performs the same manifest/state-inventory/checksum verification as
 `backup verify`, then safely extracts regular files into a fresh empty target
@@ -218,8 +219,15 @@ must not exist or must be empty. `--skip-record-check` skips only the JSON
 record validation, never archive verification. On failure the CLI emits the
 standard structured error envelope and exits nonzero; `--json` success emits
 the schema-version-1 drill result document. Drill results also report
-`semanticChecked`, `semanticAllowances`, and on failure `semanticIssues`
-(codes, archive-relative paths, and references — never contents).
+ `semanticChecked`, `semanticAllowances`, and on failure `semanticIssues`
+ (codes, archive-relative paths, and references — never contents).
+
+`--deep` additionally runs the bounded logical consistency verifier from
+[deep-check.md](deep-check.md) against the restored state; it adds
+`deepCheck` (and `deepRequested`) to the drill result and fails with the
+structured `consistency_failed` error on any logical finding. `--deep`
+combines with `--skip-record-check`; archive checksum and semantic checks
+still run.
 
 ## Consistent backup snapshots
 

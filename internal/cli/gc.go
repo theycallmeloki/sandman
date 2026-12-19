@@ -80,6 +80,8 @@ func renderGCPlan(w io.Writer, p client.GCPlan) {
 	if p.ActiveJobs > 0 {
 		_, _ = fmt.Fprintf(w, "  active jobs: %d (blob collection deferred)\n", p.ActiveJobs)
 	}
+	_, _ = fmt.Fprintf(w, "  managed commits: total=%d open=%d abandoned=%d retained=%d discarded=%d (protected non-destructively)\n",
+		p.ManagedCommits, p.OpenManagedCommits, p.AbandonedCommits, p.RetainedCommits, p.DiscardedCommits)
 	for _, n := range p.Notes {
 		_, _ = fmt.Fprintf(w, "  note: %s\n", n)
 	}

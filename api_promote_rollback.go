@@ -110,6 +110,7 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 	if apiErr != nil {
 		return client.PromotionPlan{}, apiErr
 	}
+	managedCommits := d.promotionManagedCommitDiagnostics(destRepo)
 	provenance, apiErr := d.promotionProvenance(targetRec)
 	if apiErr != nil {
 		return client.PromotionPlan{}, apiErr
@@ -135,6 +136,9 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 		warnings = append(warnings, fmt.Sprintf("destination branch has %d open commit(s): %s; finishing them after rollback requires rebase",
 			len(openCommits), strings.Join(openCommits, ", ")))
 	}
+	if w := promotionManagedCommitWarning(destRepo, managedCommits); w != "" {
+		warnings = append(warnings, w)
+	}
 	blocking = promotionNormalizeBlocking(blocking)
 	warnings = promotionNormalizeStrings(warnings)
 
@@ -148,6 +152,7 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 	if apiErr != nil {
 		return client.PromotionPlan{}, apiErr
 	}
+	d.annotateRollbackDownstreamImpact(destRepo, destBranch, headID, targetRec.ID, downstream, &summary)
 
 	plan := client.PromotionPlan{
 		SchemaVersion:    promotion.SchemaVersion,
@@ -185,6 +190,7 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 		Validation:              validation,
 		Downstream:              downstream,
 		DownstreamSummary:       summary,
+		ManagedCommits:          managedCommits,
 		Delivery:                delivery,
 	}
 	planHash, err := promotion.PlanHash(plan)

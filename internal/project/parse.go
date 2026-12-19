@@ -357,6 +357,9 @@ func builtProjectSchema() *schema {
 			"branch":     str(),
 			"pathPrefix": str(),
 		}, false),
+		"partialOutput": obj(map[string]*schema{
+			"onFailure": str(),
+		}, false),
 	}, false)
 
 	pipelineSchema := obj(map[string]*schema{

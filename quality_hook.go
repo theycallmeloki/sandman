@@ -36,9 +36,21 @@ type jobQualityEvaluator interface {
 	EvaluateJobQuality(pl pipelineRec, rec *jobRec, outDir string) (quality.Report, error)
 }
 
+// contextJobQualityEvaluator is implemented by production evaluators so the
+// orchestrator's shared cancellation/deadline context reaches quality checks
+// and quarantine writes. Test/direct callers of EvaluateJobQuality keep the
+// background-context compatibility path.
+type contextJobQualityEvaluator interface {
+	EvaluateJobQualityContext(ctx context.Context, pl pipelineRec, rec *jobRec, outDir string) (quality.Report, error)
+}
+
 type daemonJobQualityEvaluator struct{ d *daemon }
 
 func (e daemonJobQualityEvaluator) EvaluateJobQuality(pl pipelineRec, rec *jobRec, outDir string) (quality.Report, error) {
+	return e.EvaluateJobQualityContext(context.Background(), pl, rec, outDir)
+}
+
+func (e daemonJobQualityEvaluator) EvaluateJobQualityContext(ctx context.Context, pl pipelineRec, rec *jobRec, outDir string) (quality.Report, error) {
 	q, err := decodePipelineQuality(pl.Pipeline.Quality)
 	if err != nil {
 		return quality.Report{}, err
@@ -46,7 +58,10 @@ func (e daemonJobQualityEvaluator) EvaluateJobQuality(pl pipelineRec, rec *jobRe
 	if q == nil {
 		return quality.Report{}, nil
 	}
-	return e.d.evaluateJobQuality(context.Background(), pl, rec, outDir, q)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return e.d.evaluateJobQuality(ctx, pl, rec, outDir, q)
 }
 
 func decodePipelineQuality(raw json.RawMessage) (*project.Quality, error) {
@@ -168,9 +183,13 @@ func (d *daemon) evaluateJobQuality(ctx context.Context, pl pipelineRec, rec *jo
 
 	plan := resolveQualityQuarantine(q, pl, rec)
 	evidence := plan.evidence()
-	if !report.Passed && plan.Enabled && plan.Policy == project.QualityOnFailureQuarantine {
+	// Quarantine preserves a rejected quality output only when the
+	// evaluation actually concluded. A deadline/cancellation that
+	// interrupted the gate takes deterministic timeout precedence and never
+	// writes a quarantine commit for a killed job.
+	if !report.Passed && ctx.Err() == nil && plan.Enabled && plan.Policy == project.QualityOnFailureQuarantine {
 		evidence.Attempted = true
-		cm, qerr := d.writeQuarantineCommit(pl, rec, outDir, plan)
+		cm, qerr := d.writeQuarantineCommit(ctx, pl, rec, outDir, plan)
 		if qerr != nil {
 			evidence.Error = qerr.Error()
 		} else {

@@ -14,6 +14,35 @@ Deadlines are enforced by the coordinator and the worker:
   containers on expiration or request-context cancellation, returning a
   distinct `jobDeadlineExpired` flag when the worker observed the deadline.
 
+## Shared execution context
+
+The coordinator owns one shared cancellation/deadline context per job
+(`runningJob.context()`), derived from the armed whole-job deadline and
+cancelled when the deadline fires or the job is cancelled. The deadline is
+armed before output preparation and the same context reaches every phase:
+
+- transform dispatch (remote requests carry `deadlineAt`; the local/remote
+  attempt context is cancelled when the shared context closes);
+- output preparation (commit open and staged-output merge);
+- quality evaluation, including custom check commands;
+- quarantine writes (a cancelled/deadline-expired evaluation skips the
+  quarantine write and any in-progress copy aborts);
+- egress (`file://` materialization checks the shared context before
+  starting and after finishing; a timeout observed during egress settles
+  killed);
+- settlement (statistics, egress, success record, and dedup save all check
+  the shared context and deadline before recording a non-killed outcome).
+
+Custom quality-check timeouts are bounded by the remaining job deadline:
+when the job context has less time left than the check's configured
+`timeout`, the effective timeout is the remaining job budget and the check
+evidence records `limit.timeout` (configured), `limit.effectiveTimeout`, and
+`limit.boundedByDeadline: true`; an expiry caused by the shared job deadline
+records `observed.timedOut: true` and `observed.jobDeadline: true` with a
+check reason naming the job deadline. A check's own timeout still records
+`timedOut: true` without `jobDeadline`. Explicit cancellation records
+`observed.canceled: true`.
+
 ## Deterministic settlement
 
 A job whose deadline expired settles deterministically as `state: "killed"`
@@ -27,9 +56,29 @@ is recorded on the job and copied into its immutable reproducibility manifest:
   (expired <timestamp>)`
 
 Timeout settlement takes precedence over a late datum success/failure once
-the deadline fires. All exit paths release resources through orchestrator
-defers: placement leases/devices, quota reservations, the per-pipeline gate,
-and the live running handle; the timer is stopped when execution returns.
+the deadline fires, and over quality, quarantine, egress, and settlement
+outcomes:
+
+- A deadline that expires during a quality check interrupts the check through
+  the shared context. The job settles `killed` with timeout evidence; the
+  job `reason` is `job_timeout: ...`, never a quality-gate failure, and the
+  interrupted evaluation does not write a quarantine commit. The durable
+  quality report still records the interrupted check's timeout evidence.
+- A deadline observed before or during output publication publishes the
+  killed all-or-nothing empty revision; a deadline observed during
+  statistics/egress/settlement records `state: "killed"` with timeout
+  evidence before a late success or egress failure.
+- A deadline during an explicit partial-output policy (`retain`/`quarantine`)
+  takes precedence before the partial disposition commits; no partial
+  publication, retention, or quarantine is performed.
+- Outcome dimensions after a timeout are `execution: "cancelled"` and, when
+  a quality evaluation was interrupted, `dataQuality: "unavailable"`; a
+  killed timeout output that publishes the empty terminal revision records
+  `publication: "published"` (or `suppressed` when no output commit exists).
+
+All exit paths release resources through orchestrator defers: placement
+leases/devices, quota reservations, the per-pipeline gate, and the live
+running handle; the timer is stopped when execution returns.
 
 ## Restart behavior
 
@@ -43,3 +92,15 @@ worker timeout, worker expired-deadline flag, and restart persistence:
 `TestJobDeadlineTimeoutSettlesKilledWithStructuredEvidenceAndReleasesResources`,
 `TestJobDeadlineReleasedPlacementLeaseAfterRemoteWorkerTimeout`,
 `TestWorkerExpiredJobDeadlineRequestReportsStructuredTimeoutFlag`.
+`deadline_quality_regression_test.go` covers the C7 fixture (200ms deadline
+with a slow failing quality check: elapsed bound, `timedOut: true`, timeout
+evidence precedence, interrupted quality report, no quarantine write) and
+cancel-during-quality propagation:
+`TestDeadlineDuringSlowFailingQualityCheckSettlesTimeout`,
+`TestCancelDuringSlowQualityCheckPropagatesSettlement`.
+`internal/quality` tests cover custom-check deadline bounding and
+cancellation (`TestCustomCheckTimeoutBoundedByJobDeadline`,
+`TestCustomCheckCancellationPropagates`); `internal/jobs` tests cover
+settlement/egress deadline precedence
+(`TestSettlementDeadlinePrecedenceOverEgressFailure`,
+`TestSettlementDeadlineBeforePublicationPublishesEmptyKilledRevision`).

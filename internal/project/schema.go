@@ -184,6 +184,20 @@ type Quality struct {
 	RequiredPaths   []string           `yaml:"requiredPaths,omitempty" json:"requiredPaths,omitempty"`
 	Checks          []QualityCheck     `yaml:"checks,omitempty" json:"checks,omitempty"`
 	Quarantine      *QualityQuarantine `yaml:"quarantine,omitempty" json:"quarantine,omitempty"`
+	// PartialOutput controls publication of a partial output when some
+	// datums failed but the declared quality contract passed. Pipelines with
+	// an explicit quality block default conservatively to "retain": the
+	// partial revision is retained as a managed unpublished commit and the
+	// production output branch does not advance. "publish" explicitly opts
+	// into historical partial-output publication on the normal branch;
+	// "quarantine" copies the partial output to the quarantine destination.
+	PartialOutput *QualityPartialOutput `yaml:"partialOutput,omitempty" json:"partialOutput,omitempty"`
+}
+
+// QualityPartialOutput declares the partial-output publication policy.
+// OnFailure defaults to "retain" when a quality block is declared.
+type QualityPartialOutput struct {
+	OnFailure string `yaml:"onFailure,omitempty" json:"onFailure,omitempty"`
 }
 
 // QualityCheck declares one named quality check. A check is either a

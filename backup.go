@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,20 +30,24 @@ type backupEntry = backup.Entry
 type backupManifest = backup.Manifest
 
 // backupH streams the entire control-plane state as a tar.gz: first the
-// metadata roots (jobs, pipelines, deliveries, transactions, journal,
-// backfills, promotions, ...), whose records are atomically replaced
+// metadata roots in reverse-reference order (promotions, deliveries,
+// backfills, ..., then jobs/pipelines), whose records are atomically replaced
 // (tmp+rename), then the store's repos/tags tree under the store write lock.
 // Restore: stop the daemon, extract the archive into the state dir, start
 // the daemon.
 //
 // Capture order is the consistency barrier (reference-before-target): a
-// writer persists the immutable commit record (or starts the commit) before
-// the job/pipeline/delivery/backfill metadata that names its commit id, and
-// the repos/tags tree is captured last under the store write lock. Any
-// metadata record observed in the archive therefore has its commit and CAS
-// objects present in the same archive; commits finishing after the metadata
-// barrier appear in the later repo capture as harmless extra/open revisions.
-// See internal/backup/snapshot.go for the full consistency model.
+// writer persists the target of a reference before the metadata record that
+// names it, and each referencing root is captured before the root that owns
+// its targets. Promotions are captured before deliveries, deliveries and
+// backfills before jobs, and jobs/pipelines before the store-locked
+// repos/tags tree. Any metadata record observed in the archive therefore has
+// its referenced jobs, deliveries, commits, and CAS objects present in the
+// same archive; records written after their root was captured are simply
+// absent from the older metadata view (never observed with a missing
+// target). Multi-file mutable roots such as backfill generations are
+// captured under their mutation lock, and hidden staging generations are
+// excluded. See internal/backup/snapshot.go for the full consistency model.
 //
 // The archive ends with a versioned manifest.json recording the
 // authoritative state inventory, exclusions, snapshot metadata and a SHA-256
@@ -78,12 +84,17 @@ func (d *daemon) writeBackupArchive(w io.Writer) error {
 		entries = append(entries, backupEntry{Path: path, Size: size, SHA256: sha})
 		return nil
 	}
-	// Capture roots in reference-before-target order: every metadata root
-	// first, then the store-locked repos/tags tree once under the store write
-	// lock. The lock is held only for the store tree, not the whole archive.
+	// Capture roots in reference-before-target order: dependent metadata
+	// roots first, then the store-locked repos/tags tree once under the
+	// store write lock. The lock is held only for the store tree, not the
+	// whole archive; multi-file mutable roots take their own mutation lock
+	// for the duration of their walk.
 	roots, snapshotInfo := backup.CapturePlan(stateinventory.BackupEntries())
 	storeCaptured := false
 	for _, root := range roots {
+		if hooks := d.backupCaptureHooks(); hooks.beforeRoot != nil {
+			hooks.beforeRoot(root.Name)
+		}
 		switch root.Backup.Capture {
 		case stateinventory.CaptureStoreLocked:
 			if storeCaptured {
@@ -98,10 +109,33 @@ func (d *daemon) writeBackupArchive(w io.Writer) error {
 			}
 		case stateinventory.CaptureJobsFiltered, stateinventory.CaptureDirectory:
 			rootName := root.Name
-			skip := func(rel string, _ bool) bool {
-				return stateinventory.ExcludedFromBackup(rootName, rel)
+			skip := func(rel string, isDir bool) bool {
+				if stateinventory.ExcludedFromBackup(rootName, rel) {
+					return true
+				}
+				// Backfill generations are staged in hidden
+				// ".<id>.staging-<gen>" directories before an atomic
+				// rename. They are scratch, never authoritative state, and
+				// may disappear at any point in SaveRecord.
+				return isDir && isHiddenBackupStagingDir(rel)
 			}
-			if err := d.store.TarDirFilteredWithHashes(tw, filepath.Join(d.state, rootName), rootName, skip, record); err != nil {
+			capture := func() error {
+				return d.store.TarDirFilteredWithHashes(tw, filepath.Join(d.state, rootName), rootName, skip, record)
+			}
+			var err error
+			if rootName == stateinventory.RootBackfills {
+				// Backfill generations/progress are multi-file mutable
+				// records; every writer holds backfillStateMu across the
+				// staging rename, manifest commit, and old-generation
+				// cleanup. Capturing under the same lock prevents walking
+				// a half-transitioned generation set.
+				backfillStateMu.Lock()
+				err = capture()
+				backfillStateMu.Unlock()
+			} else {
+				err = capture()
+			}
+			if err != nil {
 				return err
 			}
 		}
@@ -156,6 +190,8 @@ func verifyBackupArchive(r io.Reader) error {
 // backupCaptureHooks is the deterministic test seam around the metadata
 // barrier and store capture. Production leaves it unset.
 type backupCaptureHooks struct {
+	// beforeRoot runs before a named backup root is captured.
+	beforeRoot func(root string)
 	// beforeStore runs after every metadata root has been captured and
 	// before the store-locked repos/tags tree is captured.
 	beforeStore func()
@@ -172,6 +208,15 @@ func (d *daemon) backupCaptureHooks() backupCaptureHooks {
 		return h.(backupCaptureHooks)
 	}
 	return backupCaptureHooks{}
+}
+
+// isHiddenBackupStagingDir reports whether rel names a hidden staging
+// generation directory (for example "backfills/.bf-1.staging-000002").
+// These scratch directories are written before an atomic rename and may be
+// removed or renamed concurrently, so a capture must never include them.
+func isHiddenBackupStagingDir(rel string) bool {
+	base := path.Base(filepath.ToSlash(rel))
+	return strings.HasPrefix(base, ".") && strings.Contains(base, ".staging-")
 }
 
 // skipJobSecretMounts reports whether a path under the jobs tree is a

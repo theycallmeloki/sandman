@@ -380,6 +380,22 @@ and size-trigger inputs watching the destination branch are listed with
 `willTrigger: false` and a reason. No-op plans and revisions already
 `delivered` on the destination branch make every entry `willTrigger: false`.
 
+For rollback plans, downstream impact also identifies materialized datasets
+that will become inconsistent with the restored destination head. Each entry
+carries `currentOutputRevision` when the affected pipeline has an output branch
+head, and entries whose current output commit provenance derives transitively
+from the revision being removed set `inconsistent: true` with an
+`inconsistentReason`; `downstreamSummary.inconsistent` counts them. Rollback
+does not recompute or restore those outputs, so operators must recompute or
+restore them explicitly. Datasets with no current output head, or whose
+current output does not derive from the removed revision, are not flagged.
+
+When the destination repository has job-managed output commits, plans also
+carry destination-scoped `managedCommits` lifecycle counts (`total`, `open`,
+`abandoned`, `retained`, `discarded`) and an `abandoned` count above zero adds
+a non-blocking warning. Abandoned commits are retained non-destructively and
+never advance a branch; diagnostics do not mutate them.
+
 `delivery` previews the durable delivery key
 `(repo, destination branch, result revision)` without mutating the journal:
 `create`, `promote`, `resume`, `already_delivered`, or `none` (no-op). Plan

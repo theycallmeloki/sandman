@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"context"
 	"errors"
 
 	"sandman/client"
@@ -11,9 +12,12 @@ import (
 // per-job statistics and egress completion, best-effort dedup persistence,
 // and downstream/statistics notification. Nil hooks are skipped.
 type SettlementHooks struct {
-	Provenance    func(inputs []string) []string
-	WriteStats    func() string
-	Egress        func(commit client.Commit) error
+	Provenance func(inputs []string) []string
+	WriteStats func() string
+	Egress     func(commit client.Commit) error
+	// EgressContext, when set, takes precedence over Egress so the shared
+	// job cancellation/deadline context reaches the egress phase.
+	EgressContext func(ctx context.Context, commit client.Commit) error
 	SaveDedup     func(stage string)
 	InspectCommit func(commitID string) (client.Commit, error)
 	NotifyCommit  func(commit client.Commit)
@@ -39,6 +43,50 @@ type Settlement struct {
 	// Policy is the effective side-effect policy of the job. Nil preserves
 	// the historical live default for callers that do not set a policy.
 	Policy *client.SideEffectPolicy
+	// Context is the job's shared cancellation/deadline context. Nil is
+	// treated as context.Background by context-aware hooks.
+	Context context.Context
+	// Deadline, when set, reports whole-job deadline expiration and its
+	// deterministic terminal reason. It takes precedence over a late
+	// quality/egress/settlement outcome.
+	Deadline func() (bool, string)
+}
+
+func (s *Settlement) context() context.Context {
+	if s.Context == nil {
+		return context.Background()
+	}
+	return s.Context
+}
+
+// killRequested reports whether the shared job deadline or cancellation
+// requires a deterministic killed settlement before a normal outcome.
+func (s *Settlement) killRequested() (bool, string) {
+	if s.Deadline != nil {
+		if expired, why := s.Deadline(); expired {
+			if why == "" {
+				why = "job deadline exceeded"
+			}
+			return true, why
+		}
+	}
+	if err := s.context().Err(); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return true, "job deadline exceeded"
+		}
+		return true, ReasonCancelled
+	}
+	return false, ""
+}
+
+func (s *Settlement) settleKilled(why, stage string) bool {
+	if why == "" {
+		why = ReasonCancelled
+	}
+	if err := s.Recorder.Settle(StateKilled, why, stage); err != nil && !errors.Is(err, ErrAlreadyTerminal) {
+		s.logf("job %s: %s persistence: %v", s.Rec.JobID(), stage, err)
+	}
+	return true
 }
 
 // policyErr validates the settlement policy against this settlement's
@@ -224,10 +272,10 @@ func (s *Settlement) ExecutionFailure(open client.Commit, killed bool, reason st
 	state, why := StateFailure, reason
 	if killed {
 		state, why = StateKilled, ReasonCancelled
-		if kr, ok := s.Rec.(interface{ KilledReason() string }); ok {
-			if r := kr.KilledReason(); r != "" {
-				why = r
-			}
+		if kr, ok := s.Rec.(interface{ KilledReason() string }); ok && kr.KilledReason() != "" {
+			why = kr.KilledReason()
+		} else if expired, deadWhy := s.deadlineReason(); expired {
+			why = deadWhy
 		}
 	}
 	// the terminal state is durable before the output commit finishes, so
@@ -259,6 +307,21 @@ func (s *Settlement) ExecutionFailure(open client.Commit, killed bool, reason st
 	}
 }
 
+func (s *Settlement) deadlineReason() (bool, string) {
+	if s.Deadline != nil {
+		if expired, why := s.Deadline(); expired {
+			if why == "" {
+				why = "job deadline exceeded"
+			}
+			return true, why
+		}
+	}
+	if errors.Is(s.context().Err(), context.DeadlineExceeded) {
+		return true, "job deadline exceeded"
+	}
+	return false, ""
+}
+
 // SuccessOutput publishes a successful job's output through the terminal
 // publication path. The after-publish work (statistics, egress, terminal
 // success recording, dedup) runs after the revision is durable and before
@@ -268,6 +331,14 @@ func (s *Settlement) SuccessOutput(open client.Commit, killed bool) {
 		return
 	}
 	if s.rejectPolicyMismatch() {
+		return
+	}
+	// A deadline or cancellation observed before publication turns the
+	// revision into the killed all-or-nothing empty revision instead of
+	// publishing staged output.
+	if expired, why := s.killRequested(); expired {
+		_ = why
+		s.ExecutionFailure(open, true, "", nil)
 		return
 	}
 	s.publish(open, false, killed, s.CompleteSuccess)
@@ -288,13 +359,37 @@ func (s *Settlement) CompleteSuccess(fin client.Commit, pubErr error) {
 		_ = s.Recorder.Fail("upload output: "+pubErr.Error(), "terminal failure")
 		return
 	}
+	// Deadline/cancellation precedence applies throughout settlement: a
+	// timeout during statistics, egress, or before the success record wins
+	// deterministically over a late success or egress failure.
+	if expired, why := s.killRequested(); expired {
+		s.settleKilled(why, "terminal failure")
+		s.saveDedupBestEffort("cancelled settlement")
+		return
+	}
 	if s.statsEnabled() && s.Hooks.WriteStats != nil {
 		if statsID := s.Hooks.WriteStats(); statsID != "" {
 			s.Rec.SetStatsCommit(statsID)
 		}
 	}
-	if s.egressEnabled() && s.Hooks.Egress != nil {
-		if err := s.Hooks.Egress(fin); err != nil {
+	if expired, why := s.killRequested(); expired {
+		s.settleKilled(why, "terminal failure")
+		s.saveDedupBestEffort("cancelled settlement")
+		return
+	}
+	if s.egressEnabled() && (s.Hooks.EgressContext != nil || s.Hooks.Egress != nil) {
+		var err error
+		if s.Hooks.EgressContext != nil {
+			err = s.Hooks.EgressContext(s.context(), fin)
+		} else {
+			err = s.Hooks.Egress(fin)
+		}
+		if err != nil {
+			if expired, why := s.killRequested(); expired {
+				s.settleKilled(why, "terminal failure")
+				s.saveDedupBestEffort("cancelled settlement")
+				return
+			}
 			if perr := s.Recorder.Fail("egress: "+err.Error(), "egress failure"); perr != nil && !errors.Is(perr, ErrAlreadyTerminal) {
 				// persistJob logged and recorded the pipeline failure;
 				// downstream notification observes the pipeline state.
@@ -303,6 +398,11 @@ func (s *Settlement) CompleteSuccess(fin client.Commit, pubErr error) {
 			s.saveDedupBestEffort("egress failure")
 			return
 		}
+	}
+	if expired, why := s.killRequested(); expired {
+		s.settleKilled(why, "terminal failure")
+		s.saveDedupBestEffort("cancelled settlement")
+		return
 	}
 	if perr := s.Recorder.Succeed("terminal success"); perr != nil && !errors.Is(perr, ErrAlreadyTerminal) {
 		// persistJob logged and recorded the pipeline failure; the

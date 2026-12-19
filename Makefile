@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-race test-benchmark-history benchmark-budgets benchmark-smoke check-lifecycle-docs-policy rollout-rollback-drill release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history benchmark-budgets benchmark-smoke check-lifecycle-docs-policy rollout-rollback-drill release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -99,6 +99,18 @@ test-compatibility:
 	@echo "==> compatibility matrix tests"
 	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .
 
+# test-compatibility-binary: offline self-test for the released-binary
+# compatibility harness (docs/compatibility-binary-matrix.md). Network-free
+# stub releases exercise download verification, lifecycle, and result JSON.
+test-compatibility-binary:
+	@echo "==> released-binary compatibility harness self-test"
+	scripts/compat-matrix-test.sh
+
+# test-compatibility-releases: network-dependent matrix over pinned actual
+# GitHub release assets (v0.3.30/v0.3.31). Not part of deterministic gates.
+test-compatibility-releases:
+	scripts/compat-matrix.sh --results compat-matrix-results.json
+
 # test-benchmark-history: deterministic fixture tests for the benchmark
 # baseline history/regression tool (docs/benchmark-history.md).
 test-benchmark-history:
@@ -165,7 +177,7 @@ check-lifecycle-docs-policy:
 # It does not run the full benchmark or conformance suites; use
 # `make benchmark-smoke` for the bounded smoke profile and CI/nightly for the
 # docker-backed conformance shards.
-release-qualify: check-lifecycle-docs-policy test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-benchmark-history benchmark-budgets
+release-qualify: check-lifecycle-docs-policy test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-benchmark-history benchmark-budgets
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and

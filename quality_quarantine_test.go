@@ -122,7 +122,8 @@ func TestQualityGateFailureQuarantinesOutputAndBlocksProduction(t *testing.T) {
 		t.Fatalf("job quarantine evidence = %+v", job.Quality.Quarantine)
 	}
 	// Production output was never published/replaced: the branch head did
-	// not move and the opened output commit is still unfinished.
+	// not move and the managed output commit is explicitly abandoned
+	// (finished terminal record, not an open commit, not on the branch).
 	if got := st.HeadCommit(p.Name, "master"); got != "" {
 		t.Fatalf("production output branch advanced to %q", got)
 	}
@@ -130,8 +131,15 @@ func TestQualityGateFailureQuarantinesOutputAndBlocksProduction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load output commit %q: %v", job.OutputCommit, err)
 	}
-	if open.Finished {
-		t.Fatalf("production output commit %s was finished on quality failure", job.OutputCommit)
+	if !open.Finished || open.Lifecycle != client.CommitLifecycleAbandoned || open.ManagedJobID != job.ID ||
+		open.LifecycleReason == "" || open.LifecycleAt == "" {
+		t.Fatalf("rejected output commit lifecycle = %+v", open)
+	}
+	if job.Outcome == nil || job.Outcome.Execution != client.ExecutionOutcomeFailure ||
+		job.Outcome.DataQuality != client.DataQualityOutcomeRejected ||
+		job.Outcome.Publication != client.PublicationOutcomeQuarantined ||
+		job.Outcome.OutputCommitLifecycle != client.CommitLifecycleAbandoned {
+		t.Fatalf("quality failure outcome = %+v", job.Outcome)
 	}
 	// Quarantine commit landed on its configured destination with prefix.
 	qcommit := job.Quality.Quarantine.Commit

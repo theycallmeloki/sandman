@@ -177,6 +177,54 @@ func TestQualityOmittedIsBackwardCompatible(t *testing.T) {
 	}
 }
 
+func TestQualityPartialOutputPolicyConfigAndDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		block    string
+		want     string
+		explicit bool
+	}{
+		{name: "default conservative retain", block: "    quality:\n      maxFailureRatio: 0.5\n", want: QualityPartialOutputRetain},
+		{name: "explicit publish", block: "    quality:\n      maxFailureRatio: 0.5\n      partialOutput:\n        onFailure: publish\n", want: QualityPartialOutputPublish, explicit: true},
+		{name: "explicit retain", block: "    quality:\n      maxFailureRatio: 0.5\n      partialOutput:\n        onFailure: retain\n", want: QualityPartialOutputRetain, explicit: true},
+		{name: "explicit quarantine", block: "    quality:\n      maxFailureRatio: 0.5\n      partialOutput:\n        onFailure: quarantine\n", want: QualityPartialOutputQuarantine, explicit: true},
+		{name: "empty partial block defaults retain", block: "    quality:\n      maxFailureRatio: 0.5\n      partialOutput: {}\n", want: QualityPartialOutputRetain},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			proj, rep := Parse("sandman.yaml", []byte(withQuality(t, tc.block)))
+			if !rep.Valid {
+				t.Fatalf("valid partialOutput block rejected: %+v", rep.Diagnostics)
+			}
+			q := proj.Pipelines[0].Quality
+			if q == nil {
+				t.Fatal("quality block not decoded")
+			}
+			if got := ResolvePartialOutputPolicy(q); got != tc.want {
+				t.Fatalf("ResolvePartialOutputPolicy = %q, want %q", got, tc.want)
+			}
+			if tc.explicit && (q.PartialOutput == nil || q.PartialOutput.OnFailure != tc.want) {
+				t.Fatalf("partialOutput not decoded: %+v", q.PartialOutput)
+			}
+		})
+	}
+	if got := ResolvePartialOutputPolicy(nil); got != "" {
+		t.Fatalf("ResolvePartialOutputPolicy(nil) = %q, want empty (no quality gate)", got)
+	}
+	_, rep := Parse("sandman.yaml", []byte(withQuality(t, "    quality:\n      maxFailureRatio: 0.5\n      partialOutput:\n        onFailure: bogus\n")))
+	if rep.Valid {
+		t.Fatal("invalid partialOutput policy accepted")
+	}
+	found := false
+	for _, d := range rep.Diagnostics {
+		if d.Code == "invalid_quality" && d.Path == "pipelines[0].quality.partialOutput.onFailure" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("invalid partialOutput diagnostics = %+v", rep.Diagnostics)
+	}
+}
+
 func TestQualityInvalidDiagnostics(t *testing.T) {
 	cases := []struct {
 		name    string
