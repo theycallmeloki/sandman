@@ -345,15 +345,21 @@ func traceTransformFrom(tr *client.Transform) *client.ManifestTransform {
 		return nil
 	}
 	mt := &client.ManifestTransform{
-		Hash:             transformHash(tr),
-		Image:            tr.Image,
-		Cmd:              append([]string{}, tr.Cmd...),
-		Workdir:          tr.Workdir,
-		User:             tr.User,
-		AcceptReturnCode: tr.AcceptReturnCode,
-		DatumTries:       tr.DatumTries,
-		DatumTimeout:     tr.DatumTimeout,
-		JobTimeout:       tr.JobTimeout,
+		Hash:               transformHash(tr),
+		Image:              tr.Image,
+		Cmd:                append([]string{}, tr.Cmd...),
+		Workdir:            tr.Workdir,
+		User:               tr.User,
+		AcceptReturnCode:   tr.AcceptReturnCode,
+		DatumTries:         tr.DatumTries,
+		DatumTimeout:       tr.DatumTimeout,
+		JobTimeout:         tr.JobTimeout,
+		QueueTimeout:       tr.QueueTimeout,
+		PlacementTimeout:   tr.PlacementTimeout,
+		PreparationTimeout: tr.PreparationTimeout,
+		EvaluationTimeout:  tr.EvaluationTimeout,
+		PublicationTimeout: tr.PublicationTimeout,
+		TotalTimeout:       tr.TotalTimeout,
 	}
 	envSet := map[string]bool{}
 	for k := range tr.Env {

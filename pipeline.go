@@ -314,6 +314,9 @@ func validatePipelineSpec(p client.Pipeline) error {
 		if _, err := parseCustomization(p.Transform); err != nil {
 			return err
 		}
+		if err := client.ValidateTransformTimeouts(p.Transform); err != nil {
+			return err
+		}
 	}
 	if err := validatePipelineRequires(p); err != nil {
 		return err

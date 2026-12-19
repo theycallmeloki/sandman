@@ -43,18 +43,24 @@ type ManifestRuntime struct {
 // manifest. Environment variables are recorded by name only; values are
 // never included. Secret bindings are recorded by secret name only.
 type ManifestTransform struct {
-	Hash             string   `json:"hash,omitempty"`
-	Image            string   `json:"image,omitempty"`
-	Cmd              []string `json:"cmd,omitempty"`
-	Workdir          string   `json:"workdir,omitempty"`
-	User             string   `json:"user,omitempty"`
-	AcceptReturnCode int      `json:"acceptReturnCode,omitempty"`
-	DatumTries       int      `json:"datumTries,omitempty"`
-	DatumTimeout     string   `json:"datumTimeout,omitempty"`
-	JobTimeout       string   `json:"jobTimeout,omitempty"`
-	EnvNames         []string `json:"envNames,omitempty"`
-	SecretNames      []string `json:"secretNames,omitempty"`
-	SecretEnvNames   []string `json:"secretEnvNames,omitempty"`
+	Hash               string   `json:"hash,omitempty"`
+	Image              string   `json:"image,omitempty"`
+	Cmd                []string `json:"cmd,omitempty"`
+	Workdir            string   `json:"workdir,omitempty"`
+	User               string   `json:"user,omitempty"`
+	AcceptReturnCode   int      `json:"acceptReturnCode,omitempty"`
+	DatumTries         int      `json:"datumTries,omitempty"`
+	DatumTimeout       string   `json:"datumTimeout,omitempty"`
+	JobTimeout         string   `json:"jobTimeout,omitempty"`
+	QueueTimeout       string   `json:"queueTimeout,omitempty"`
+	PlacementTimeout   string   `json:"placementTimeout,omitempty"`
+	PreparationTimeout string   `json:"preparationTimeout,omitempty"`
+	EvaluationTimeout  string   `json:"evaluationTimeout,omitempty"`
+	PublicationTimeout string   `json:"publicationTimeout,omitempty"`
+	TotalTimeout       string   `json:"totalTimeout,omitempty"`
+	EnvNames           []string `json:"envNames,omitempty"`
+	SecretNames        []string `json:"secretNames,omitempty"`
+	SecretEnvNames     []string `json:"secretEnvNames,omitempty"`
 }
 
 // ManifestDatumSummary summarizes the job's datum outcomes and retry

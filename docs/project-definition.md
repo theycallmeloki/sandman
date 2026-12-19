@@ -124,6 +124,14 @@ reference is resolved when the project is turned into pipeline specs.
 
 ## `resources`
 
+Pipeline transforms may also declare positive Go-duration timeout controls:
+`datumTimeout`, `jobTimeout` (execution deadline), `queueTimeout`,
+`placementTimeout`, `preparationTimeout`, `evaluationTimeout`,
+`publicationTimeout`, and `totalTimeout`. Configured phase/`jobTimeout`
+durations must not exceed `totalTimeout`; unset phases default to
+`totalTimeout` then `jobTimeout`; unset `totalTimeout` defaults to
+`jobTimeout`. See [deadlines.md](deadlines.md).
+
 Resource profiles declare execution-environment requests and hard limits.
 At least one request or limit field is required.
 

@@ -241,39 +241,45 @@ type QualityQuarantine struct {
 // to declared Secret names, and Quality declares optional output-quality
 // expectations.
 type Pipeline struct {
-	Name             string            `yaml:"name"`
-	Description      string            `yaml:"description,omitempty"`
-	Image            string            `yaml:"image"`
-	Cmd              []string          `yaml:"cmd,omitempty"`
-	Stdin            []string          `yaml:"stdin,omitempty"`
-	ErrCmd           []string          `yaml:"errCmd,omitempty"`
-	ErrStdin         []string          `yaml:"errStdin,omitempty"`
-	Env              map[string]string `yaml:"env,omitempty"`
-	User             string            `yaml:"user,omitempty"`
-	Workdir          string            `yaml:"workdir,omitempty"`
-	AcceptReturnCode int               `yaml:"acceptReturnCode,omitempty"`
-	DatumTries       int               `yaml:"datumTries,omitempty"`
-	DatumTimeout     string            `yaml:"datumTimeout,omitempty"`
-	JobTimeout       string            `yaml:"jobTimeout,omitempty"`
-	PodSpec          string            `yaml:"podSpec,omitempty"`
-	PodPatch         string            `yaml:"podPatch,omitempty"`
-	Input            string            `yaml:"input,omitempty"`
-	Parallelism      *Parallelism      `yaml:"parallelism,omitempty"`
-	ChunkSpec        *ChunkSpec        `yaml:"chunkSpec,omitempty"`
-	MaxQueueSize     int               `yaml:"maxQueueSize,omitempty"`
-	Autoscaling      bool              `yaml:"autoscaling,omitempty"`
-	Standby          bool              `yaml:"standby,omitempty"`
-	OutputBranch     string            `yaml:"outputBranch,omitempty"`
-	Reprocess        bool              `yaml:"reprocess,omitempty"`
-	EnableStats      bool              `yaml:"enableStats,omitempty"`
-	Placement        string            `yaml:"placement,omitempty"`
-	Resources        string            `yaml:"resources,omitempty"`
-	Secrets          []SecretBinding   `yaml:"secrets,omitempty"`
-	Spout            *Spout            `yaml:"spout,omitempty"`
-	Service          *Service          `yaml:"service,omitempty"`
-	Egress           *Egress           `yaml:"egress,omitempty"`
-	Requires         *Requires         `yaml:"requires,omitempty"`
-	Quality          *Quality          `yaml:"quality,omitempty" json:"quality,omitempty"`
+	Name               string            `yaml:"name"`
+	Description        string            `yaml:"description,omitempty"`
+	Image              string            `yaml:"image"`
+	Cmd                []string          `yaml:"cmd,omitempty"`
+	Stdin              []string          `yaml:"stdin,omitempty"`
+	ErrCmd             []string          `yaml:"errCmd,omitempty"`
+	ErrStdin           []string          `yaml:"errStdin,omitempty"`
+	Env                map[string]string `yaml:"env,omitempty"`
+	User               string            `yaml:"user,omitempty"`
+	Workdir            string            `yaml:"workdir,omitempty"`
+	AcceptReturnCode   int               `yaml:"acceptReturnCode,omitempty"`
+	DatumTries         int               `yaml:"datumTries,omitempty"`
+	DatumTimeout       string            `yaml:"datumTimeout,omitempty"`
+	JobTimeout         string            `yaml:"jobTimeout,omitempty"`
+	QueueTimeout       string            `yaml:"queueTimeout,omitempty"`
+	PlacementTimeout   string            `yaml:"placementTimeout,omitempty"`
+	PreparationTimeout string            `yaml:"preparationTimeout,omitempty"`
+	EvaluationTimeout  string            `yaml:"evaluationTimeout,omitempty"`
+	PublicationTimeout string            `yaml:"publicationTimeout,omitempty"`
+	TotalTimeout       string            `yaml:"totalTimeout,omitempty"`
+	PodSpec            string            `yaml:"podSpec,omitempty"`
+	PodPatch           string            `yaml:"podPatch,omitempty"`
+	Input              string            `yaml:"input,omitempty"`
+	Parallelism        *Parallelism      `yaml:"parallelism,omitempty"`
+	ChunkSpec          *ChunkSpec        `yaml:"chunkSpec,omitempty"`
+	MaxQueueSize       int               `yaml:"maxQueueSize,omitempty"`
+	Autoscaling        bool              `yaml:"autoscaling,omitempty"`
+	Standby            bool              `yaml:"standby,omitempty"`
+	OutputBranch       string            `yaml:"outputBranch,omitempty"`
+	Reprocess          bool              `yaml:"reprocess,omitempty"`
+	EnableStats        bool              `yaml:"enableStats,omitempty"`
+	Placement          string            `yaml:"placement,omitempty"`
+	Resources          string            `yaml:"resources,omitempty"`
+	Secrets            []SecretBinding   `yaml:"secrets,omitempty"`
+	Spout              *Spout            `yaml:"spout,omitempty"`
+	Service            *Service          `yaml:"service,omitempty"`
+	Egress             *Egress           `yaml:"egress,omitempty"`
+	Requires           *Requires         `yaml:"requires,omitempty"`
+	Quality            *Quality          `yaml:"quality,omitempty" json:"quality,omitempty"`
 }
 
 // Diagnostic is one deterministic, bounded validation finding.

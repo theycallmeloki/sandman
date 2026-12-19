@@ -226,12 +226,19 @@ func validateSemantics(p *Project, c *collector) {
 			}
 		}
 
+		durs := map[string]time.Duration{}
 		for _, tc := range []struct {
 			field string
 			value string
 		}{
 			{"datumTimeout", pl.DatumTimeout},
 			{"jobTimeout", pl.JobTimeout},
+			{"queueTimeout", pl.QueueTimeout},
+			{"placementTimeout", pl.PlacementTimeout},
+			{"preparationTimeout", pl.PreparationTimeout},
+			{"evaluationTimeout", pl.EvaluationTimeout},
+			{"publicationTimeout", pl.PublicationTimeout},
+			{"totalTimeout", pl.TotalTimeout},
 		} {
 			if tc.value == "" {
 				continue
@@ -240,6 +247,16 @@ func validateSemantics(p *Project, c *collector) {
 			if err != nil || d <= 0 {
 				c.add("invalid_pipeline", path+"."+tc.field, 0,
 					fmt.Sprintf("pipeline %q %s %q is not a positive duration (examples: 30s, 5m)", pl.Name, tc.field, tc.value))
+				continue
+			}
+			durs[tc.field] = d
+		}
+		if total, ok := durs["totalTimeout"]; ok {
+			for _, field := range []string{"jobTimeout", "queueTimeout", "placementTimeout", "preparationTimeout", "evaluationTimeout", "publicationTimeout"} {
+				if d, set := durs[field]; set && d > total {
+					c.add("invalid_pipeline", path+"."+field, 0,
+						fmt.Sprintf("pipeline %q %s exceeds totalTimeout %q", pl.Name, field, pl.TotalTimeout))
+				}
 			}
 		}
 

@@ -154,15 +154,21 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 	// (names only), and secret bindings are recorded by name only.
 	if tr := rec.Transform; tr != nil {
 		m.Transform = client.ManifestTransform{
-			Hash:             transformHash(tr),
-			Image:            tr.Image,
-			Cmd:              append([]string(nil), tr.Cmd...),
-			Workdir:          tr.Workdir,
-			User:             tr.User,
-			AcceptReturnCode: tr.AcceptReturnCode,
-			DatumTries:       tr.DatumTries,
-			DatumTimeout:     tr.DatumTimeout,
-			JobTimeout:       tr.JobTimeout,
+			Hash:               transformHash(tr),
+			Image:              tr.Image,
+			Cmd:                append([]string(nil), tr.Cmd...),
+			Workdir:            tr.Workdir,
+			User:               tr.User,
+			AcceptReturnCode:   tr.AcceptReturnCode,
+			DatumTries:         tr.DatumTries,
+			DatumTimeout:       tr.DatumTimeout,
+			JobTimeout:         tr.JobTimeout,
+			QueueTimeout:       tr.QueueTimeout,
+			PlacementTimeout:   tr.PlacementTimeout,
+			PreparationTimeout: tr.PreparationTimeout,
+			EvaluationTimeout:  tr.EvaluationTimeout,
+			PublicationTimeout: tr.PublicationTimeout,
+			TotalTimeout:       tr.TotalTimeout,
 		}
 		envSet := map[string]bool{}
 		for k := range tr.Env {

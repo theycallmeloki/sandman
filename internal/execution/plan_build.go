@@ -203,15 +203,21 @@ func redactPlanTransform(tr *client.Transform) (PlanTransform, error) {
 	}
 	sum := sha256.Sum256(raw)
 	out := PlanTransform{
-		Hash:             hex.EncodeToString(sum[:]),
-		Image:            tr.Image,
-		Cmd:              append([]string(nil), tr.Cmd...),
-		Workdir:          tr.Workdir,
-		User:             tr.User,
-		AcceptReturnCode: tr.AcceptReturnCode,
-		DatumTries:       tr.DatumTries,
-		DatumTimeout:     tr.DatumTimeout,
-		JobTimeout:       tr.JobTimeout,
+		Hash:               hex.EncodeToString(sum[:]),
+		Image:              tr.Image,
+		Cmd:                append([]string(nil), tr.Cmd...),
+		Workdir:            tr.Workdir,
+		User:               tr.User,
+		AcceptReturnCode:   tr.AcceptReturnCode,
+		DatumTries:         tr.DatumTries,
+		DatumTimeout:       tr.DatumTimeout,
+		JobTimeout:         tr.JobTimeout,
+		QueueTimeout:       tr.QueueTimeout,
+		PlacementTimeout:   tr.PlacementTimeout,
+		PreparationTimeout: tr.PreparationTimeout,
+		EvaluationTimeout:  tr.EvaluationTimeout,
+		PublicationTimeout: tr.PublicationTimeout,
+		TotalTimeout:       tr.TotalTimeout,
 	}
 	envNames := make([]string, 0, len(tr.Env))
 	for k := range tr.Env {

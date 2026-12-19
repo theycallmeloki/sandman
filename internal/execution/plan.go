@@ -135,18 +135,24 @@ type PlanResources struct {
 // are omitted. Hash is the deterministic digest of the complete transform
 // (the same identity component recorded by manifests).
 type PlanTransform struct {
-	Hash             string   `json:"hash"`
-	Image            string   `json:"image,omitempty"`
-	Cmd              []string `json:"cmd,omitempty"`
-	Workdir          string   `json:"workdir,omitempty"`
-	User             string   `json:"user,omitempty"`
-	AcceptReturnCode int      `json:"acceptReturnCode,omitempty"`
-	DatumTries       int      `json:"datumTries,omitempty"`
-	DatumTimeout     string   `json:"datumTimeout,omitempty"`
-	JobTimeout       string   `json:"jobTimeout,omitempty"`
-	EnvNames         []string `json:"envNames,omitempty"`
-	SecretNames      []string `json:"secretNames,omitempty"`
-	SecretEnvNames   []string `json:"secretEnvNames,omitempty"`
+	Hash               string   `json:"hash"`
+	Image              string   `json:"image,omitempty"`
+	Cmd                []string `json:"cmd,omitempty"`
+	Workdir            string   `json:"workdir,omitempty"`
+	User               string   `json:"user,omitempty"`
+	AcceptReturnCode   int      `json:"acceptReturnCode,omitempty"`
+	DatumTries         int      `json:"datumTries,omitempty"`
+	DatumTimeout       string   `json:"datumTimeout,omitempty"`
+	JobTimeout         string   `json:"jobTimeout,omitempty"`
+	QueueTimeout       string   `json:"queueTimeout,omitempty"`
+	PlacementTimeout   string   `json:"placementTimeout,omitempty"`
+	PreparationTimeout string   `json:"preparationTimeout,omitempty"`
+	EvaluationTimeout  string   `json:"evaluationTimeout,omitempty"`
+	PublicationTimeout string   `json:"publicationTimeout,omitempty"`
+	TotalTimeout       string   `json:"totalTimeout,omitempty"`
+	EnvNames           []string `json:"envNames,omitempty"`
+	SecretNames        []string `json:"secretNames,omitempty"`
+	SecretEnvNames     []string `json:"secretEnvNames,omitempty"`
 }
 
 // Plan is the immutable schema-version-1 description of intended work.

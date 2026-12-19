@@ -1,7 +1,20 @@
 # Execution deadlines
 
 Pipelines may declare a whole-job execution deadline through
-`transform.jobTimeout` (a positive Go duration, for example `"30m"`).
+`transform.jobTimeout` (a positive Go duration, for example `"30m"`), or
+phase/total controls (`queueTimeout`, `placementTimeout`,
+`preparationTimeout`, `evaluationTimeout`, `publicationTimeout`,
+`totalTimeout`) validated on pipeline creation/project validation and
+carried through execution plans/manifests:
+- All configured durations must be positive Go durations.
+- Explicit phase values and `jobTimeout` must not exceed `totalTimeout` when
+  `totalTimeout` is set.
+- Defaults: each phase uses its explicit value, else `totalTimeout` when set,
+  else `jobTimeout`; `totalTimeout` defaults to `jobTimeout` when unset.
+- `totalTimeout` (when set, else `jobTimeout`) arms the whole-job execution
+  deadline and structured `job_timeout:` evidence; `jobTimeout` alone retains
+  the historical behavior.
+
 Deadlines are enforced by the coordinator and the worker:
 
 - The coordinator arms a timer when the job's execution context is built

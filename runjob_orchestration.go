@@ -1491,15 +1491,16 @@ type daemonJobDeadline struct{ d *daemon }
 
 func (j daemonJobDeadline) Arm(pl pipelineRec, rj *runningJob) func() {
 	tr := pl.Pipeline.Transform
-	if tr == nil || tr.JobTimeout == "" {
+	configured := tr.EffectiveTotalTimeout()
+	if tr == nil || configured == "" {
 		return nil
 	}
-	dur, err := time.ParseDuration(tr.JobTimeout)
+	dur, err := time.ParseDuration(configured)
 	if err != nil || dur <= 0 {
 		return nil
 	}
 	deadlineAt := time.Now().UTC().Add(dur).Format(time.RFC3339Nano)
-	rj.setDeadline(tr.JobTimeout, deadlineAt)
+	rj.setDeadline(configured, deadlineAt)
 	jobTimer := time.AfterFunc(dur, func() {
 		select {
 		case <-rj.done:

@@ -679,18 +679,24 @@ func (c *Client) ListFileHistory(commitID, p string, limit int) ([]FileInfo, err
 // datum is recovered, not failed. DatumTimeout and JobTimeout bound a
 // datum's and a whole job's execution.
 type Transform struct {
-	Image            string            `json:"image,omitempty"`
-	Cmd              []string          `json:"cmd,omitempty"`
-	Stdin            []string          `json:"stdin,omitempty"`
-	ErrCmd           []string          `json:"errCmd,omitempty"`
-	ErrStdin         []string          `json:"errStdin,omitempty"`
-	Env              map[string]string `json:"env,omitempty"`
-	User             string            `json:"user,omitempty"`
-	Workdir          string            `json:"workdir,omitempty"`
-	AcceptReturnCode int               `json:"acceptReturnCode,omitempty"`
-	DatumTries       int               `json:"datumTries,omitempty"`
-	DatumTimeout     string            `json:"datumTimeout,omitempty"`
-	JobTimeout       string            `json:"jobTimeout,omitempty"`
+	Image              string            `json:"image,omitempty"`
+	Cmd                []string          `json:"cmd,omitempty"`
+	Stdin              []string          `json:"stdin,omitempty"`
+	ErrCmd             []string          `json:"errCmd,omitempty"`
+	ErrStdin           []string          `json:"errStdin,omitempty"`
+	Env                map[string]string `json:"env,omitempty"`
+	User               string            `json:"user,omitempty"`
+	Workdir            string            `json:"workdir,omitempty"`
+	AcceptReturnCode   int               `json:"acceptReturnCode,omitempty"`
+	DatumTries         int               `json:"datumTries,omitempty"`
+	DatumTimeout       string            `json:"datumTimeout,omitempty"`
+	JobTimeout         string            `json:"jobTimeout,omitempty"`
+	QueueTimeout       string            `json:"queueTimeout,omitempty"`
+	PlacementTimeout   string            `json:"placementTimeout,omitempty"`
+	PreparationTimeout string            `json:"preparationTimeout,omitempty"`
+	EvaluationTimeout  string            `json:"evaluationTimeout,omitempty"`
+	PublicationTimeout string            `json:"publicationTimeout,omitempty"`
+	TotalTimeout       string            `json:"totalTimeout,omitempty"`
 	// PodSpec is a full execution-environment customization document: a
 	// JSON object {"env": {...}, "volumes": {...}, "workdir": ...}
 	// applied to every execution participant. PodPatch is a JSON

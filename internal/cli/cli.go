@@ -1528,30 +1528,42 @@ func isTerminalJob(state string) bool {
 // "build from flags", -f (or stdin) means "use this spec".
 
 var (
-	pipelineImage       string
-	pipelineCmd         string
-	pipelineSh          string
-	pipelineInput       string
-	pipelineGlob        string
-	pipelineCron        string
-	pipelinePlacement   string
-	pipelineDescription string
-	pipelineParallelism int
-	pipelineGPU         int
-	pipelineCPU         float64
-	pipelineMemory      string
-	pipelineStandby     bool
-	pipelineAutoscaling bool
-	pipelineReprocess   bool
-	pipelineEnableStats bool
-	pipelineEnv         []string
-	pipelineSecrets     []string
+	pipelineImage              string
+	pipelineCmd                string
+	pipelineSh                 string
+	pipelineQueueTimeout       string
+	pipelinePlacementTimeout   string
+	pipelinePreparationTimeout string
+	pipelineEvaluationTimeout  string
+	pipelinePublicationTimeout string
+	pipelineTotalTimeout       string
+	pipelineInput              string
+	pipelineGlob               string
+	pipelineCron               string
+	pipelinePlacement          string
+	pipelineDescription        string
+	pipelineParallelism        int
+	pipelineGPU                int
+	pipelineCPU                float64
+	pipelineMemory             string
+	pipelineStandby            bool
+	pipelineAutoscaling        bool
+	pipelineReprocess          bool
+	pipelineEnableStats        bool
+	pipelineEnv                []string
+	pipelineSecrets            []string
 )
 
 func addPipelineBuilderFlags(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.StringVar(&pipelineImage, "image", "", "transform image (e.g. nvidia/cuda:12.4.1-base-ubuntu22.04)")
 	f.StringVar(&pipelineCmd, "cmd", "", "transform command, whitespace-split into argv (exec form)")
+	f.StringVar(&pipelineQueueTimeout, "queue-timeout", "", "queue phase timeout (positive Go duration)")
+	f.StringVar(&pipelinePlacementTimeout, "placement-timeout", "", "placement phase timeout (positive Go duration)")
+	f.StringVar(&pipelinePreparationTimeout, "preparation-timeout", "", "preparation phase timeout (positive Go duration)")
+	f.StringVar(&pipelineEvaluationTimeout, "evaluation-timeout", "", "quality evaluation phase timeout (positive Go duration)")
+	f.StringVar(&pipelinePublicationTimeout, "publication-timeout", "", "publication phase timeout (positive Go duration)")
+	f.StringVar(&pipelineTotalTimeout, "total-timeout", "", "total job timeout (positive Go duration)")
 	f.StringVar(&pipelineSh, "sh", "", "transform shell script — runs as sh -c '<script>' (use for $in/$OUT, redirects)")
 	f.StringVar(&pipelineInput, "input", "", "input repo[@branch] (e.g. in@master)")
 	f.StringVar(&pipelineGlob, "glob", "", "input file glob (default: all files)")
@@ -1597,7 +1609,15 @@ func buildPipelineFromFlags(name string) (client.Pipeline, error) {
 	if pipelineImage == "" && pipelineCmd == "" && pipelineSh == "" {
 		return p, fmt.Errorf("a transform needs --image (or use -f spec.json)")
 	}
-	p.Transform = &client.Transform{Image: pipelineImage}
+	p.Transform = &client.Transform{
+		Image:              pipelineImage,
+		QueueTimeout:       pipelineQueueTimeout,
+		PlacementTimeout:   pipelinePlacementTimeout,
+		PreparationTimeout: pipelinePreparationTimeout,
+		EvaluationTimeout:  pipelineEvaluationTimeout,
+		PublicationTimeout: pipelinePublicationTimeout,
+		TotalTimeout:       pipelineTotalTimeout,
+	}
 	switch {
 	case pipelineSh != "":
 		// the whole script is one argv element: sh -c '<script>'

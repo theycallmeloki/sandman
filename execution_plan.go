@@ -397,6 +397,12 @@ func compareExecutionPlanToManifest(plan *execution.Plan, m *client.Reproducibil
 	add("transform.datumTries", strconv.Itoa(pt.DatumTries), strconv.Itoa(mt.DatumTries))
 	add("transform.datumTimeout", pt.DatumTimeout, mt.DatumTimeout)
 	add("transform.jobTimeout", pt.JobTimeout, mt.JobTimeout)
+	add("transform.queueTimeout", pt.QueueTimeout, mt.QueueTimeout)
+	add("transform.placementTimeout", pt.PlacementTimeout, mt.PlacementTimeout)
+	add("transform.preparationTimeout", pt.PreparationTimeout, mt.PreparationTimeout)
+	add("transform.evaluationTimeout", pt.EvaluationTimeout, mt.EvaluationTimeout)
+	add("transform.publicationTimeout", pt.PublicationTimeout, mt.PublicationTimeout)
+	add("transform.totalTimeout", pt.TotalTimeout, mt.TotalTimeout)
 	add("transform.secretNames", stringListValue(pt.SecretNames), stringListValue(mt.SecretNames))
 	add("transform.secretEnvNames", stringListValue(pt.SecretEnvNames), stringListValue(mt.SecretEnvNames))
 
