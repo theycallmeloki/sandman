@@ -202,7 +202,7 @@ kubectl "${kubectl_args[@]}" -n sandman rollout status deployment/sandman-worker
 
 worker_pod_states() {
   kubectl "${kubectl_args[@]}" -n sandman get pods -l app=sandman-worker \
-    -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{" "}{.status.phase}{" "}{.spec.containers[0].image}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}'
+    -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.spec.nodeName}{"|"}{.status.phase}{"|"}{.spec.containers[0].image}{"|"}{.status.conditions[?(@.type=="Ready")].status}{"|"}{.metadata.deletionTimestamp}{"\n"}{end}'
 }
 
 wait_for_pod_ready() {
@@ -210,8 +210,8 @@ wait_for_pod_ready() {
   while :; do
     local states
     states=$(worker_pod_states 2>/dev/null || true)
-    if printf '%s\n' "$states" | awk -v pod="$want_pod" -v img="$want_image" \
-      '$1 == pod && $3 == "Running" && $4 == img && $5 == "True" { found=1 } END { exit !found }'; then
+    if printf '%s\n' "$states" | awk -F'|' -v pod="$want_pod" -v img="$want_image" \
+      '$1 == pod && $3 == "Running" && $4 == img && $5 == "True" && $6 == "" { found=1 } END { exit !found }'; then
       return 0
     fi
     if [ "$SECONDS" -ge "$deadline" ]; then
@@ -231,8 +231,16 @@ pod_count=$(grep -c . "$pods_file" || true)
 # Roll pods one at a time. Each iteration drains the worker's Sandman host,
 # waits for zero in-flight jobs/leases, deletes only that pod, waits for the
 # recreated pod to be Running/Ready on the new image, then undrains the host.
-while read -r pod node _phase _image _ready; do
+while IFS='|' read -r pod node phase _image _ready deleting; do
   [ -n "$pod" ] || continue
+  if [ -n "${deleting:-}" ]; then
+    echo "rollout-worker: skipping terminating pod $pod ($node)"
+    continue
+  fi
+  if [ "$phase" != "Running" ]; then
+    echo "rollout-worker: skipping non-running pod $pod ($node phase=$phase)"
+    continue
+  fi
   [ -n "$node" ] || fail "pod $pod has no nodeName; cannot map to a Sandman worker host"
   echo "rollout-worker: rolling $pod (node $node)"
   if [ "$do_drain" -eq 1 ]; then

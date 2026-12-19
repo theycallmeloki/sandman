@@ -19,8 +19,9 @@ version=0.3.28
 image="test/sandman:worker-v${version}"
 
 cat > "$work/state/pods" <<EOF
-sandman-worker-node-a node-a Running old/sandman:worker-v0.3.27 True
-sandman-worker-node-b node-b Running old/sandman:worker-v0.3.27 True
+sandman-worker-node-a|node-a|Running|old/sandman:worker-v0.3.27|True|
+sandman-worker-node-b|node-b|Running|old/sandman:worker-v0.3.27|True|
+sandman-worker-node-c|node-c|Pending|old/sandman:worker-v0.3.27||2026-12-18T00:00:00Z
 EOF
 
 cat > "$work/bin/docker" <<'EOF'
@@ -57,7 +58,7 @@ case "$args" in
   *"delete pod"*)
     pod=$(printf '%s\n' "$args" | sed -nE 's/.*delete pod ([^ ]+).*/\1/p')
     pin=$(sed -nE "s/.*const workerImage = '([^']*)'.*/\1/p" deploy/k8s/hook-configmap.yaml | head -1)
-    awk -v p="$pod" -v img="$pin" 'BEGIN{OFS=" "} $1==p{$0=p" "$2" Running "img" True"} {print}' "$SMOKE_STATE/pods" > "$SMOKE_STATE/pods.tmp"
+    awk -v p="$pod" -v img="$pin" 'BEGIN{FS=OFS="|"} $1==p{$0=p"|"$2"|Running|"img"|True|"} {print}' "$SMOKE_STATE/pods" > "$SMOKE_STATE/pods.tmp"
     mv "$SMOKE_STATE/pods.tmp" "$SMOKE_STATE/pods"
     ;;
   *) exit 0 ;;
