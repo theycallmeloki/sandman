@@ -108,27 +108,32 @@ These items are not completed/qualified and must not be reported as passed:
      cgroup limit, container cgroup peak readback, and an actual streaming
      transform container. Do not cite the scaled result as a 50 GiB pass.
    - Full 1M ext4 re-measurement after optimization passes was not run.
-2. **Staged rollout/rollback drill (`sandman-9j9.5.12`): test-environment
-   drill executed; live cluster drill remains deferred.** The deterministic
-   test-environment drill in
+2. **Staged rollout/rollback drill (`sandman-9j9.5.12`): test-environment and
+   live-cluster drills executed; `talos-koo` node recovery remains deferred.**
+   The deterministic test-environment drill in
    [`scripts/rollout-rollback-drill.sh`](../scripts/rollout-rollback-drill.sh)
    ran the real `scripts/rollout-worker.sh` against a stub
    Kubernetes/docker/sandman environment from a mixed worker fleet
    (`worker-v0.3.27`/`worker-v0.3.28`, staged `0.3.29` pin), verified serial
    drain/delete/undrain ordering and final fleet version verification, then
-   rolled back to `worker-v0.3.28` and verified pins and fleet state. Observed
-   output and timings are in
-   [rollout-rollback-drill.md](rollout-rollback-drill.md); the mixed-version
-   compatibility probe (`TestCompatibilityMatrixMixedWorkerDaemonWireContracts`)
-   passed. This is stub-environment evidence only, not live cluster
-   qualification. The live cluster drill of daemon/worker mixed-version
-   rollout and rollback has not been performed: the `talos-koo` node is
-   **NotReady** in the test environment, so a live cluster rollout cannot be
-   qualified there. Earlier cluster recovery notes (`sandman-pod`) also
-   recorded Talos node degradation with residual NotReady/SchedulingDisabled
-   nodes and explicitly required operator decision before uncordon/reboot.
-   Do not uncordon, reboot, or delete pods to force this drill without the
-   operator decision.
+   rolled back to `worker-v0.3.28` and verified pins and fleet state; recorded
+   in [rollout-rollback-drill.md](rollout-rollback-drill.md). The live-cluster
+   drill then ran on 2026-12-19 against the three active Ready Kubernetes
+   workers (`talos-5oi-fsg`, `talos-e03-w4r`, `talos-of4-m85`): rolled
+   `v0.3.29 -> v0.3.28` (189,990 ms) with mixed legacy/current compatibility
+   verified, then `v0.3.28 -> v0.3.29` (302,166 ms) with all 5 hosts reporting
+   `0.3.29` and neither drain, lease, nor in-flight jobs left; ArgoCD
+   auto-sync was paused and restored, pins matched `HEAD`, and final state was
+   Synced/Healthy at `aa077bf`. Commands, timings, compatibility evidence, and
+   findings/fixes are in
+   [rollout-rollback-live-drill.md](rollout-rollback-live-drill.md).
+   The `talos-koo-1jr` node remains **NotReady/SchedulingDisabled** and its
+   worker pod `0/2 Pending/Terminating` was skipped; koo-node qualification
+   remains deferred pending operator-approved recovery. Earlier cluster
+   recovery notes (`sandman-pod`) recorded Talos node degradation with residual
+   NotReady/SchedulingDisabled nodes and explicitly required operator decision
+   before uncordon/reboot. Do not uncordon, reboot, or delete pods to force
+   this node recovery without the operator decision.
    - Completed deterministic evidence also includes stub-command rollout
      smoke `scripts/rolling-upgrade-smoke.sh` (documented output
      `rolling-upgrade-smoke: OK`) and the k8s hook unit test
@@ -138,11 +143,12 @@ These items are not completed/qualified and must not be reported as passed:
      [worker-draining.md](worker-draining.md).
 3. **Post-implementation recheck (`sandman-9j9.5.11`) executed.**
    The deterministic M9 recheck results (qualification gates, smoke
-   benchmark, rollout/rollback drill, targeted race, vet/lint, release-check
-   pin mode, secret scan, and document links) are recorded in
-   [third-audit-verification.md](third-audit-verification.md). This archive
-   remains an evidence map; it does not substitute for a fresh full-suite,
-   full-benchmark, or live-cluster recheck.
+   benchmark, stub and live-cluster rollout/rollback drills, targeted race,
+   vet/lint, release-check pin mode, secret scan, and document links) are
+   recorded in [third-audit-verification.md](third-audit-verification.md) and
+   [rollout-rollback-live-drill.md](rollout-rollback-live-drill.md). This
+   archive remains an evidence map; it does not substitute for a fresh
+   full-suite or full-benchmark recheck.
 4. **Historical input policy deferrals.** Backfill supports `original` and
    `explicit`; reserved values `current` and `as-of` are rejected as not yet
    implemented ([backfill.md](backfill.md)). Cross-repository promotion is

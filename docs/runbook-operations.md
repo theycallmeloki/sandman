@@ -389,11 +389,12 @@ scripts/rollout-worker.sh <version> --yes --skip-push   # or build/push
 bash scripts/rolling-upgrade-smoke.sh                  # stub-command smoke proof
 ```
 
-Rolling upgrades validate both release pins, apply the hook, then drain,
-delete one pod, wait Ready/new image, and undrain per worker before final
-version verification. See [worker-draining.md](worker-draining.md),
-[rolling-upgrades.md](rolling-upgrades.md), and the executed
-[rollout/rollback drill report](rollout-rollback-drill.md).
+Rolling upgrades validate both release pins, apply the hook, wait for the hook
+to serve the target pin, then drain, delete one pod, wait Ready/new image, and
+undrain per worker before final version verification. See
+[worker-draining.md](worker-draining.md), [rolling-upgrades.md](rolling-upgrades.md),
+the [stub drill report](rollout-rollback-drill.md), and the
+[live-cluster drill report](rollout-rollback-live-drill.md).
 
 ### Graceful shutdown
 

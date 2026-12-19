@@ -11,7 +11,7 @@
 #
 # Usage: scripts/rollout-worker.sh <version> --yes [--registry REG] [--context KUBE_CONTEXT]
 #        [--skip-push] [--drain-timeout 5m] [--drain-policy wait|cancel]
-#        [--wait-timeout 5m] [--no-drain] [--no-verify]
+#        [--wait-timeout 10m] [--no-drain] [--no-verify]
 set -euo pipefail
 
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,7 +32,7 @@ usage: scripts/rollout-worker.sh <version> --yes [options]
   --context NAME        kubectl context (default: current context)
   --drain-timeout DUR   drain timeout recorded on each host (default: 5m)
   --drain-policy P      wait|cancel on drain timeout (default: wait)
-  --wait-timeout DUR    maximum wait for drain + each pod Ready (default: 5m)
+  --wait-timeout DUR    maximum wait for drain + hook pin + each pod Ready (default: 10m)
   --no-drain            skip host drain/undrain (not recommended during jobs)
   --no-verify           skip final host-status/nodes verification
   SANDMAN_WORKER_REGISTRY  same as --registry when the flag is absent
@@ -61,9 +61,9 @@ assume_yes=0
 skip_push=0
 registry=
 kube_context=
-drain_timeout="5m"
-drain_policy="wait"
-wait_timeout="5m"
+ drain_timeout="5m"
+ drain_policy="wait"
+ wait_timeout="10m"
 do_drain=1
 do_verify=1
 while [ "$#" -gt 0 ]; do
@@ -196,9 +196,29 @@ fi
 echo "rollout-worker: applying deploy/k8s"
 kubectl "${kubectl_args[@]}" apply -k deploy/k8s
 
-echo "rollout-worker: restarting the hook to load the new pin"
-kubectl "${kubectl_args[@]}" -n sandman rollout restart deployment/sandman-worker-hook
-kubectl "${kubectl_args[@]}" -n sandman rollout status deployment/sandman-worker-hook --timeout=300s
+ echo "rollout-worker: restarting the hook to load the new pin"
+ kubectl "${kubectl_args[@]}" -n sandman rollout restart deployment/sandman-worker-hook
+ kubectl "${kubectl_args[@]}" -n sandman rollout status deployment/sandman-worker-hook --timeout=300s
+
+# A freshly restarted hook pod can briefly mount a stale ConfigMap copy; if we
+# delete worker pods before the hook actually serves the new pin, the
+# DecoratorController recreates them with the previous image and the rollout
+# stalls until the mount converges. Wait for the mounted file in the running
+# hook pod to contain the target image before touching any worker pod.
+echo "rollout-worker: waiting for hook deployment to serve $image"
+hook_marker="const workerImage = '${image}'"
+hook_deadline=$((SECONDS + $(duration_seconds "$wait_timeout")))
+while :; do
+  if kubectl "${kubectl_args[@]}" -n sandman exec deployment/sandman-worker-hook -- \
+    node -e 'const fs=require("fs"); const want=process.argv[1]; const body=fs.readFileSync("/node/hooks/sync.js","utf8"); process.exit(body.includes(want)?0:1);' \
+    "$hook_marker" >/dev/null 2>&1; then
+    break
+  fi
+  if [ "$SECONDS" -ge "$hook_deadline" ]; then
+    fail "timed out waiting for hook deployment to serve $image (stale ConfigMap mount?)"
+  fi
+  sleep "$poll_interval"
+done
 
 worker_pod_states() {
   kubectl "${kubectl_args[@]}" -n sandman get pods -l app=sandman-worker \
@@ -223,7 +243,8 @@ wait_for_pod_ready() {
 
 echo "rollout-worker: listing worker pods"
 pods_file=$(mktemp)
-trap 'rm -f "$pods_file"' EXIT
+rolled_nodes_file=$(mktemp)
+trap 'rm -f "$pods_file" "$rolled_nodes_file"' EXIT
 worker_pod_states > "$pods_file" || fail "could not list worker pods"
 pod_count=$(grep -c . "$pods_file" || true)
 [ "$pod_count" -gt 0 ] || fail "no worker pods found (label app=sandman-worker)"
@@ -242,6 +263,7 @@ while IFS='|' read -r pod node phase _image _ready deleting; do
     continue
   fi
   [ -n "$node" ] || fail "pod $pod has no nodeName; cannot map to a Sandman worker host"
+  printf '%s\n' "$node" >> "$rolled_nodes_file"
   echo "rollout-worker: rolling $pod (node $node)"
   if [ "$do_drain" -eq 1 ]; then
     echo "rollout-worker: draining host $node"
@@ -262,6 +284,8 @@ while IFS='|' read -r pod node phase _image _ready deleting; do
   fi
 done < "$pods_file"
 
+[ -s "$rolled_nodes_file" ] || fail "no running worker pods were rolled"
+
 echo "rollout-worker: worker pods"
 kubectl "${kubectl_args[@]}" -n sandman get pods -l app=sandman-worker
 
@@ -269,8 +293,38 @@ if [ "$do_verify" -eq 1 ]; then
   echo "rollout-worker: verifying host status and fleet versions"
   "$sandman_bin" host status --json >/dev/null || fail "host status verification failed"
   nodes_json=$("$sandman_bin" nodes --json) || fail "nodes verification failed"
-  printf '%s' "$nodes_json" | grep -Eq "\"version\"[[:space:]]*:[[:space:]]*\"$version\"" \
-    || fail "fleet verification failed: no worker reports version $version"
+  # Verify each rolled worker host by name. Current workers advertise their
+  # version; pre-capability releases (for example worker-v0.3.28) register as
+  # legacy protocol peers and omit version, so accept those only when the host
+  # is compatible and explicitly marked legacyProtocol for the target pod image
+  # already verified above.
+  nodes_flat=$(printf '%s' "$nodes_json" | tr -d '\n' | awk '{gsub(/[}][[:space:]]*,[[:space:]]*[{]/, "}\n{"); print}')
+  verify_deadline=$((SECONDS + $(duration_seconds "$wait_timeout")))
+  while IFS= read -r node; do
+    [ -n "$node" ] || continue
+    node_line=""
+    while :; do
+      node_line=$(printf '%s\n' "$nodes_flat" | grep -E "\"name\"[[:space:]]*:[[:space:]]*\"${node}\"" | head -1 || true)
+      [ -n "$node_line" ] && break
+      if [ "$SECONDS" -ge "$verify_deadline" ]; then
+        break
+      fi
+      sleep "$poll_interval"
+    done
+    [ -n "$node_line" ] || fail "fleet verification failed: rolled worker $node is not registered"
+    printf '%s' "$node_line" | grep -Eq '"compatible"[[:space:]]*:[[:space:]]*true' \
+      || fail "fleet verification failed: rolled worker $node is registered but not compatible"
+    got_version=$(printf '%s' "$node_line" | sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p')
+    if [ -n "$got_version" ]; then
+      [ "$got_version" = "$version" ] \
+        || fail "fleet verification failed: worker $node reports version $got_version, want $version"
+      echo "rollout-worker: verified $node on version $got_version"
+    else
+      printf '%s' "$node_line" | grep -Eq '"legacyProtocol"[[:space:]]*:[[:space:]]*true' \
+        || fail "fleet verification failed: worker $node reports no version and is not a legacy registration"
+      echo "rollout-worker: verified $node as legacy worker (no advertised version; pod image $image)"
+    fi
+  done < "$rolled_nodes_file"
 fi
 
 cat <<EOF

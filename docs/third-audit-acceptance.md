@@ -48,7 +48,7 @@ release change ticket, not in this repository.
 | Deployment recovery | `platform-on-call` + project owner | Confirm idempotent retry/discovery; confirm no repository deletion on ambiguous outcome | `sandman apply --json` retry output, deployment/transaction outcome |
 | Backup and restore | `data-on-call` + `storage-on-call` | Verify archive and restore drill; confirm off-host copy and secrets restore plan | `backup verify` output, `backup restore-drill --json`, schedule status |
 | Promotion and quality gates | Data owner + pipeline owner | Approve validation policy (`require` or explicit `advisory`) and quarantine policy | Promotion plan/apply/inspect JSON, quality report/evidence, job/pipeline inspect |
-| Draining and rolling upgrades | `fleet-on-call` + `platform-on-call` | Approve drain policy/timeout and rollout/rollback window | `host status/drain` JSON, rollout logs; test-environment drill is PASS ([rollout-rollback-drill.md](rollout-rollback-drill.md)); live cluster drill is DEFERRED while `talos-koo` is NotReady (see below) |
+| Draining and rolling upgrades | `fleet-on-call` + `platform-on-call` | Approve drain policy/timeout and rollout/rollback window | `host status/drain` JSON, rollout logs; test-environment drill and live-cluster drill on three active workers are PASS ([rollout-rollback-drill.md](rollout-rollback-drill.md), [rollout-rollback-live-drill.md](rollout-rollback-live-drill.md)); `talos-koo` node remains NotReady and excluded |
 | Capacity, quotas, disk pressure, notifications, deadlines, shutdown | `storage-on-call` + `platform-on-call` | Approve thresholds, admission modes, notification integrations, shutdown policy | `capacity report`, `quotas status`, `disk-pressure status`, `notifications status`, `shutdown-status` JSON |
 | Security deferral conditions | Security reviewer/owner | Confirm the seven deferral conditions still hold or record a gap before production data | Review against [sandman-threat-model.md](security/sandman-threat-model.md) |
 
@@ -436,12 +436,15 @@ Expected results / acceptance evidence:
    v0.3.29 and back to v0.3.28, verifying serial drain/delete/undrain ordering,
    pin rewrites, final fleet verification, and the mixed-version compatibility
    probe; recorded in [rollout-rollback-drill.md](rollout-rollback-drill.md).
- - Live `scripts/rollout-worker.sh <version> --yes` and
-  `bash deploy/k8s/test/smoke.sh` require a capable cluster. **DEFERRED for
-  this acceptance cycle:** the test-environment `talos-koo` node is NotReady;
-  do not mark the live rollout drill PASS. Mark DEFERRED with the blocker
-  reference in [third-audit-archive.md](third-audit-archive.md); do not
-  uncordon/reboot/delete pods without operator decision.
+ - Live-cluster rollout/rollback drill executed 2026-12-19 on the three active
+   Ready workers (`talos-5oi-fsg`, `talos-e03-w4r`, `talos-of4-m85`): rollback
+   to `worker-v0.3.28` produced a mixed legacy/current fleet (all compatible),
+   then roll-forward to `worker-v0.3.29` restored 5/5 hosts at `0.3.29` with
+   zero drains/leases/in-flight jobs; ArgoCD syncPolicy was paused and restored.
+   Report: [rollout-rollback-live-drill.md](rollout-rollback-live-drill.md).
+ - `bash deploy/k8s/test/smoke.sh` and any live work on the `talos-koo-1jr`
+   node remain **DEFERRED** while that node is NotReady/SchedulingDisabled;
+   do not uncordon/reboot/delete pods without operator decision.
 - Graceful daemon shutdown rejects new mutations with 503, drains/cancels
   in-flight jobs per `-shutdown-policy`/`-shutdown-timeout`, releases
   leases/quota/gates, and exposes `shutdown-status` (`running`/`draining`/
@@ -601,7 +604,7 @@ These must be recorded as DEFERRED (not PASS) in the acceptance record:
 
 | Item | Status / handling | Reference |
 | --- | --- | --- |
-| Live cluster staged rollout and rollback drill (`sandman-9j9.5.12`) | **DEFERRED for live cluster**: test-environment stub drill is PASS ([rollout-rollback-drill.md](rollout-rollback-drill.md)); `talos-koo` node NotReady blocks live cluster qualification, and stub evidence is PASS-eligible only for its scope | [third-audit-archive.md](third-audit-archive.md) explicit deferrals |
+| `talos-koo-1jr` node recovery and worker qualification (`sandman-9j9.5.12` remaining scope) | **DEFERRED**: live-cluster drill PASS on three active K8s workers ([rollout-rollback-live-drill.md](rollout-rollback-live-drill.md)); `talos-koo` node is NotReady/SchedulingDisabled and its pod `0/2 Pending/Terminating` was excluded | [third-audit-archive.md](third-audit-archive.md) explicit deferrals |
 | Full 50 GiB / 8 GiB worker streaming qualification | **DEFERRED/unrun**: only scaled 1 GiB materialization evidence exists; must not be reported as a 50 GiB pass | [streaming-transfer.md](streaming-transfer.md), [third-audit-verification.md](third-audit-verification.md) benchmark limitations |
 | Full-scale benchmark re-baseline / 1M `RetentionSweep` / 1M ext4 post-optimization | **DEFERRED/unmeasured** as itemized; recorded near-full ext4 single-sample baselines and 100k/500k overrides only | [benchmark-baselines.md](benchmark-baselines.md), [third-audit-archive.md](third-audit-archive.md) |
 | `BenchmarkResolveView100kHistory` | Not in tree; nightly emits notice (`sandman-wcb.9.3`) | [benchmark-baselines.md](benchmark-baselines.md), `.github/workflows/nightly.yml` |
@@ -643,5 +646,5 @@ third-audit contracts. Canonical procedures and alert mappings:
 | Capacity / quotas / disk pressure / notifications / deadlines | | | |
 | Migration / upgrade / recovery | | | |
 | Security deferral conditions | | | |
-| Deferred items acknowledged (unrun full/50 GiB benchmarks, live-cluster rollout/rollback drill blocked by `talos-koo` NotReady) | | | |
+| Deferred items acknowledged (unrun full/50 GiB benchmarks, `talos-koo` node recovery/worker qualification) | | | |
 | Overall release acceptance | | | Release owner |

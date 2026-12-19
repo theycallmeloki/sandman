@@ -37,7 +37,13 @@ case "$1 $2" in
   "host drain") echo '{"action":"drain","host":{"name":"node"}}' ;;
   "host undrain") echo '{"action":"undrain","host":{"name":"node"}}' ;;
   "host status") echo '{"schemaVersion":1,"hosts":[]}' ;;
-  "nodes --json") printf '[{"name":"node-a","version":"%s"},{"name":"node-b","version":"%s"}]\n' "$SMOKE_VERSION" "$SMOKE_VERSION" ;;
+  "nodes --json")
+    if [ "${SMOKE_LEGACY:-0}" = "1" ]; then
+      printf '[{"name":"node-a","legacyProtocol":true,"compatible":true},{"name":"node-b","legacyProtocol":true,"compatible":true}]\n'
+    else
+      printf '[{"name":"node-a","version":"%s","compatible":true},{"name":"node-b","version":"%s","compatible":true}]\n' "$SMOKE_VERSION" "$SMOKE_VERSION"
+    fi
+    ;;
   *) echo '{}' ;;
 esac
 EOF
@@ -88,9 +94,10 @@ drain_b=$(line "sandman host drain node-b")
 delete_b=$(line "kubectl -n sandman delete pod sandman-worker-node-b --wait=false")
 undrain_b=$(line "sandman host undrain node-b")
 nodes=$(line "sandman nodes --json")
-[ -n "$drain_a" ] && [ -n "$delete_a" ] && [ -n "$undrain_a" ] && [ -n "$drain_b" ] && [ -n "$delete_b" ] && [ -n "$undrain_b" ] && [ -n "$nodes" ] \
+hook_wait=$(line "kubectl -n sandman exec deployment/sandman-worker-hook")
+[ -n "$drain_a" ] && [ -n "$delete_a" ] && [ -n "$undrain_a" ] && [ -n "$drain_b" ] && [ -n "$delete_b" ] && [ -n "$undrain_b" ] && [ -n "$nodes" ] && [ -n "$hook_wait" ] \
   || { echo "rolling-upgrade-smoke: missing expected rollout commands"; cat "$ROLLOUT_LOG"; exit 1; }
-[ "$drain_a" -lt "$delete_a" ] && [ "$delete_a" -lt "$undrain_a" ] && [ "$undrain_a" -lt "$drain_b" ] && [ "$drain_b" -lt "$delete_b" ] && [ "$delete_b" -lt "$undrain_b" ] && [ "$undrain_b" -lt "$nodes" ] \
+[ "$hook_wait" -lt "$drain_a" ] && [ "$drain_a" -lt "$delete_a" ] && [ "$delete_a" -lt "$undrain_a" ] && [ "$undrain_a" -lt "$drain_b" ] && [ "$drain_b" -lt "$delete_b" ] && [ "$delete_b" -lt "$undrain_b" ] && [ "$undrain_b" -lt "$nodes" ] \
   || { echo "rolling-upgrade-smoke: rolling order violated"; cat "$ROLLOUT_LOG"; exit 1; }
 grep -qF "draining host node-a" "$work/state/output.log" \
   && grep -qF "sandman-worker-node-a ready on ${image}" "$work/state/output.log" \
@@ -107,4 +114,18 @@ fi
 grep -qF "release pin mismatch" "$work/state/mismatch.log" \
   || { echo "rolling-upgrade-smoke: pin mismatch error missing"; cat "$work/state/mismatch.log"; exit 1; }
 
-echo "rolling-upgrade-smoke: OK (drain -> upgrade -> ready -> undrain -> verify for 2 workers; pin checks passed)"
+# Roll back to a pre-capability (legacy protocol) worker release: the daemon
+# reports no version for legacy hosts, so verification must accept compatible
+# legacyProtocol registrations for the rolled pods.
+cp "$repo_root/deploy/k8s/hook-configmap.yaml" "$work/deploy/k8s/hook-configmap.yaml"
+cp "$repo_root/deploy/k8s/test/sync.test.js" "$work/deploy/k8s/test/sync.test.js"
+: > "$ROLLOUT_LOG"
+(cd "$work" && SMOKE_LEGACY=1 scripts/rollout-worker.sh 0.3.27 --yes --skip-push --registry test \
+  --drain-timeout 1m --wait-timeout 1m) > "$work/state/legacy.log" 2>&1 \
+  || { echo "rolling-upgrade-smoke: legacy rollback failed"; cat "$work/state/legacy.log"; exit 1; }
+grep -qF "verified node-a as legacy worker" "$work/state/legacy.log" \
+  && grep -qF "verified node-b as legacy worker" "$work/state/legacy.log" \
+  && grep -qF "const workerImage = 'test/sandman:worker-v0.3.27'" "$work/deploy/k8s/hook-configmap.yaml" \
+  || { echo "rolling-upgrade-smoke: legacy verification evidence missing"; cat "$work/state/legacy.log"; exit 1; }
+
+echo "rolling-upgrade-smoke: OK (drain -> upgrade -> ready -> undrain -> verify for 2 workers; legacy rollback and pin checks passed)"

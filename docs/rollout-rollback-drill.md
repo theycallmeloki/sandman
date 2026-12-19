@@ -85,22 +85,24 @@ pass/fail/unsupported outcomes; see [compatibility.md](compatibility.md).
 
 ## Follow-ups and limitations
 
-1. **Stub environment, not a real non-production cluster.** The drill proves
-   orchestration, pin rewriting, serial drain/delete/undrain ordering, final
-   version verification, and scripted rollback behavior. It does not measure
-   real Kubernetes scheduling, pod readiness latency, hook restart time, or
-   real drain convergence. Run the same script on a disposable real cluster
-   before relying on rollback timing under production load.
+1. **Stub environment, separate from the live-cluster drill.** This drill
+   proves orchestration, pin rewriting, serial drain/delete/undrain ordering,
+   final version verification, and scripted rollback behavior without touching
+   a cluster. It does not measure real Kubernetes scheduling, pod readiness
+   latency, hook ConfigMap convergence, or real drain convergence. The separate
+   live-cluster drill on the active K8s workers is recorded in
+   [rollout-rollback-live-drill.md](rollout-rollback-live-drill.md).
 2. **Daemon downgrade boundary.** Worker rollback to the prior image is not a
    daemon/state downgrade. Never downgrade the daemon across a state migration
    boundary without restoring a pre-upgrade backup; see
    [compatibility.md](compatibility.md) and
    [upgrade-recovery.md](upgrade-recovery.md).
-3. **Real `v0.3.29` fleet context.** Production active K8s workers
-   (`talos-5oi-fsg`, `talos-e03-w4r`, `talos-of4-m85`) were upgraded to
-   `worker-v0.3.29` during the release rollout; `talos-koo-1jr` remained
-   `0/2 Pending` because its node was NotReady. That production rollout was not
-   reversed as part of this drill.
+3. **Real `v0.3.29` fleet context.** The stub drill did not touch production.
+   A separate live-cluster drill later rolled the three active K8s workers
+   (`talos-5oi-fsg`, `talos-e03-w4r`, `talos-of4-m85`) back to `worker-v0.3.28`
+   and forward to `worker-v0.3.29`; `talos-koo-1jr` remained `0/2 Pending`
+   because its node is NotReady. See
+   [rollout-rollback-live-drill.md](rollout-rollback-live-drill.md).
 4. **Pin commit discipline.** `rollout-worker.sh` intentionally leaves the two
    pin files modified for review/commit; the drill copies the tree, so no
    repository pin was changed.

@@ -84,17 +84,27 @@ SANDMAN_BENCH_QUALIFY_METRICS=/path/to/full-metrics.jsonl \
 
 # Rolling-upgrade stub proof and k8s hook unit test (no cluster required)
 scripts/rolling-upgrade-smoke.sh
+scripts/rollout-rollback-drill.sh
 node --test deploy/k8s/test/sync.test.js
+
+# Live-cluster rollback/roll-forward drill (maintenance window; pause ArgoCD
+# automated sync/selfHeal while git main still pins the newer image)
+scripts/rollout-worker.sh 0.3.28 --yes --skip-push
+scripts/rollout-worker.sh 0.3.29 --yes --skip-push
 ```
 
 `make test-lifecycle`, the smoke benchmark step, `make test-third-audit`, and
 `make release-qualify` are bounded/in-process or tmpfs-based; they are not a
-substitute for the full benchmark suite, docker conformance suite, or a live
-cluster drill. The deterministic gate wiring is documented in
+substitute for the full benchmark suite or docker conformance suite. The
+deterministic gate wiring is documented in
 [`release-qualification.md`](release-qualification.md). The test-environment
 staged rollout/rollback drill was executed against stub infrastructure and is
-recorded in [`rollout-rollback-drill.md`](rollout-rollback-drill.md); the live
-cluster drill remains deferred (see
+recorded in [`rollout-rollback-drill.md`](rollout-rollback-drill.md); the
+live-cluster drill was executed on 2026-12-19 against the three active
+Kubernetes workers (mixed v0.3.28/current v0.3.29 fleet, then roll-forward to
+v0.3.29) and is recorded in
+[`rollout-rollback-live-drill.md`](rollout-rollback-live-drill.md).
+`talos-koo-1jr` remains NotReady and excluded (see
 [`third-audit-archive.md`](third-audit-archive.md)).
 
 ## Finding resolution evidence (`B1`-`B10`)
@@ -318,6 +328,7 @@ commands below were run locally with `SANDMAN_ADDR`/`SANDMAN_AUTH_*` unset and
 | Integrated qualification gates | `make release-qualify` | PASS (lifecycle/state docs policy, third-audit fixtures/cross-feature, lifecycle 32 seeds, JSON contracts, architecture boundary, compatibility matrix, benchmark-history self-test, budget config validation) |
 | Bounded smoke benchmark | `make benchmark-smoke` | PASS (`checks=305 passed=305 warnings=0 failures=0`) |
 | Test-environment rollout/rollback drill | `make rollout-rollback-drill` | PASS (`upgrade elapsed_ms=223`, `rollback elapsed_ms=216`, compatibility probe passed) |
+| Live-cluster rollout/rollback drill | `scripts/rollout-worker.sh 0.3.28 --yes --skip-push` then `... 0.3.29 ...` with ArgoCD auto-sync paused and restored | PASS on three active K8s workers: rollback 189,990 ms, roll-forward 302,166 ms; mixed legacy v0.3.28 + current v0.3.29 fleet compatible; final 5 hosts v0.3.29; `talos-koo-1jr` NotReady excluded |
 | Targeted race detector | `go test -race -count=1 -timeout 90s -run '^(TestThirdAuditFixture\|TestCompatibilityMatrix\|TestStateOwnershipOperatorDocLinks)' .` | PASS (`ok sandman`) |
 | Static checks | `go vet ./...`; `golangci-lint run ./...` | PASS (`0 issues`) |
 | Release qualification pin/version mode | `scripts/release-check.sh 0.3.29 --no-build` | PASS (pin, lifecycle docs static gates, deterministic gates, budget config validation) |
@@ -331,21 +342,28 @@ specific destination-head content while running two single-pipeline items at
 scheduling order, so the test now uses `MaxConcurrency: 1` (stress run 30x
 passed). The dedicated gated-runner test retains concurrent bound coverage.
 
-Limitations remaining after recheck: the live Kubernetes cluster
-rollout/rollback drill is still deferred because `talos-koo` is NotReady; full
-benchmark re-baselines and the 50 GiB streaming qualification remain unrun;
-the rollout/rollback drill environment is stub-based (real orchestration script
-plus deterministic stubs), not a disposable real cluster. See
-[rollout-rollback-drill.md](rollout-rollback-drill.md) and
+The live-cluster rollout/rollback drill was subsequently executed on the three
+active Kubernetes workers; `talos-koo-1jr` remains NotReady/SchedulingDisabled
+and is excluded from live-cluster qualification pending operator-approved node
+recovery. Limitations remaining: koo node recovery/worker qualification; daemon
+in-place downgrade across migration boundaries remains unsupported (restore a
+pre-upgrade backup); full benchmark re-baselines and the 50 GiB streaming
+qualification remain unrun. The live drill reported stale-hook-pin timing and
+legacy-registration findings and the corresponding script fixes in
+[rollout-rollback-live-drill.md](rollout-rollback-live-drill.md); the stub
+drill remains documented in
+[rollout-rollback-drill.md](rollout-rollback-drill.md). See also
 [third-audit-archive.md](third-audit-archive.md).
 
 ## Explicit limitations and caveats
 
 1. **Evidence index, not a production certification.** This document maps
    repository tests, recorded measurements, and contracts. It does not claim
-   a fresh full-suite run, a live acceptance run, or a live cluster rollout.
-   The staged rollout/rollback drill was executed only against deterministic
-   stub infrastructure; the live cluster drill remains deferred (see
+   a fresh full-suite run or a live acceptance run. The test-environment drill
+   used deterministic stub infrastructure; the separate live-cluster rollout
+   drill was executed on the three active K8s workers (see
+   [rollout-rollback-live-drill.md](rollout-rollback-live-drill.md)), while
+   `talos-koo-1jr` remains NotReady and excluded (see
    [third-audit-archive.md](third-audit-archive.md) and
    [rollout-rollback-drill.md](rollout-rollback-drill.md)).
 2. **Transform external writes are not sandboxed.** Historical side-effect
