@@ -1013,6 +1013,13 @@ func TestThirdAuditCrossFeatureGCManifestsEvidenceRetention(t *testing.T) {
 	if orig.State != stateSuccess {
 		t.Fatalf("job = %s (%s), want success", orig.State, orig.Reason)
 	}
+	// Terminal job.json is persisted before settlement's deferred cleanup
+	// unregisters the running handle. An active handle makes Apply skip blob
+	// GC (and correctly protects scratch), so wait for cleanup before
+	// asserting that the unreferenced object is collected.
+	waitForJobCleanup(t, d, "original job cleanup before GC retention test", func() bool {
+		return d.countRunningJobs() == 0
+	})
 	if orig.Manifest == nil || orig.Manifest.ID == "" || len(orig.Manifest.DatumResults) == 0 {
 		t.Fatalf("job manifest missing datum evidence: %+v", orig.Manifest)
 	}
