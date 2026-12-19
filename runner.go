@@ -96,6 +96,9 @@ type RunResult struct {
 	// Code is the exit code (0 = success). User-code failures report a
 	// non-zero code with ProvisioningErr nil.
 	Code int
+	// CPUSeconds is measured user+system CPU time when the backend can
+	// observe it (process backend); nil is explicit unknown.
+	CPUSeconds *float64
 	// Tail is the last 2KB of combined output, for failure reporting.
 	Tail string
 	// ProvisioningErr reports an environment failure — the command never
@@ -618,6 +621,10 @@ func (r *processRunner) Run(spec JobSpec) RunResult {
 	res.Tail = buf.String()
 	if len(res.Tail) > 2000 {
 		res.Tail = res.Tail[len(res.Tail)-2000:]
+	}
+	if cmd.ProcessState != nil {
+		cpu := (cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()).Seconds()
+		res.CPUSeconds = &cpu
 	}
 	return res
 }

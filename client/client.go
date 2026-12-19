@@ -1048,6 +1048,9 @@ type PipelineInfo struct {
 	// quarantine_failed). It is absent for pipelines without quality gates
 	// and is never mutated by historical/replay/backfill executions.
 	LastQuality *JobQuality `json:"lastQuality,omitempty"`
+	// Usage is the cumulative attribution of terminal live jobs for this
+	// pipeline (historical/replay/backfill executions are excluded).
+	Usage *PipelineUsage `json:"usage,omitempty"`
 	// JobCounts maps every job state to the number of that pipeline's
 	// jobs currently in that state, derived live from the job records
 	// and keyed strictly by state — a successful job increments only the
@@ -1331,6 +1334,9 @@ type Job struct {
 	// Phases reports measured waiting/placement/preparation/evaluation/
 	// publication phase durations derived from durable phase timestamps.
 	Phases *JobPhases `json:"phases,omitempty"`
+	// Usage is the durable per-job resource/usage attribution with measured/
+	// derived provenance (absent for legacy records).
+	Usage *JobUsage `json:"usage,omitempty"`
 	// Image is the transform image reference (tag) the job declared.
 	// Empty means the execution backend's default image.
 	Image string `json:"image,omitempty"`

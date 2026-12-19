@@ -333,9 +333,9 @@ func datumSpec(tr *client.Transform, nodeName, cname string, env []string, mount
 // The daemon's own executor never allocates GPUs: GPU work is placed on
 // registered execution hosts, so a service run requesting GPUs without
 // an allocation fails provisioning explicitly rather than degrading.
-func (d *daemon) runSpec(tr *client.Transform, nodeName, cname string, env []string, mounts []string, outDir string, capture io.Writer, argv, stdin []string) (int, string) {
+func (d *daemon) runSpec(tr *client.Transform, nodeName, cname string, env []string, mounts []string, outDir string, capture io.Writer, argv, stdin []string) (int, string, *float64) {
 	res := d.runner.Run(datumSpec(tr, nodeName, cname, env, mounts, outDir, capture, argv, stdin, nil))
-	return res.Code, res.Tail
+	return res.Code, res.Tail, res.CPUSeconds
 }
 
 // applyImageDigest records the immutable digest the execution resolved for
@@ -368,11 +368,11 @@ func (d *daemon) applyImageDigest(rec *jobRec, jx *jobExec) {
 // the control plane allocated for this attempt (empty = no GPU). The
 // resolved image digest travels back with the result so the control plane
 // can record what the worker executed.
-func runDatumContainer(tr *client.Transform, nodeName, cname string, env []string, mounts []string, outDir string, capture io.Writer, argv, stdin []string, gpus []int) (int, string, string) {
+func runDatumContainer(tr *client.Transform, nodeName, cname string, env []string, mounts []string, outDir string, capture io.Writer, argv, stdin []string, gpus []int) (int, string, string, *float64) {
 	spec := datumSpec(tr, nodeName, cname, env, mounts, outDir, capture, argv, stdin, gpus)
 	spec.ResolveImageDigest = true // the worker's reply is the only evidence channel
 	res := containerRunner{}.Run(spec)
-	return res.Code, res.Tail, res.ImageDigest
+	return res.Code, res.Tail, res.ImageDigest, res.CPUSeconds
 }
 
 // shQuote single-quotes s for /bin/sh (busybox included).

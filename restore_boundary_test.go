@@ -557,7 +557,19 @@ func captureRestoreSnapshot(t *testing.T, h crashHarness) restoreSnapshot {
 		if err != nil {
 			t.Fatal(err)
 		}
-		snap.Pipelines[e.Name()] = string(b)
+		// Usage attribution contains measured wall/CPU durations that differ
+		// between independent daemon executions after restore; compare the
+		// deterministic pipeline state/config, not those measured samples.
+		var pipeDoc map[string]any
+		if err := json.Unmarshal(b, &pipeDoc); err != nil {
+			t.Fatal(err)
+		}
+		delete(pipeDoc, "usage")
+		norm, err := json.Marshal(pipeDoc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap.Pipelines[e.Name()] = string(norm)
 	}
 
 	return snap

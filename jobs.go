@@ -174,6 +174,9 @@ type jobRec struct {
 	// evidence; terminal state is killed and Reason names the deadline.
 	TimedOut bool               `json:"timedOut,omitempty"`
 	Timeout  *client.JobTimeout `json:"timeout,omitempty"`
+	// Usage is the durable per-job usage attribution computed once at
+	// terminal settlement.
+	Usage *client.JobUsage `json:"usage,omitempty"`
 	// Quality is the job's terminal quality-gate outcome when the pipeline
 	// version declares a quality block. It is compact summary evidence; the
 	// full structured report is persisted alongside as quality.json.
@@ -430,6 +433,7 @@ func (rec *jobRec) job() client.Job {
 		ExecutionPlanHash: planHash,
 		TimedOut:          rec.TimedOut,
 		Timeout:           cloneJobTimeout(rec.Timeout),
+		Usage:             cloneJobUsage(rec.Usage),
 		Quota:             cloneJobQuotaDecision(rec.Quota),
 		DiskPressure:      cloneDiskPressureDecision(rec.DiskPressure),
 		Quality:           cloneJobQuality(rec.Quality),
@@ -507,6 +511,14 @@ func (d *daemon) saveJob(rec *jobRec) (err error) {
 		finalizeJobOutcome(rec)
 		if rec.Manifest == nil {
 			rec.Manifest = d.buildJobManifest(rec)
+		}
+		if rec.Usage == nil {
+			rec.Usage = computeJobUsage(rec)
+			if rec.Usage != nil && !jobIsHistoricalRec(rec) {
+				if err := d.accumulatePipelineUsage(rec.Pipeline, rec.Usage); err != nil {
+					log.Printf("job %s: accumulate pipeline usage: %v", rec.ID, err)
+				}
+			}
 		}
 	}
 	b, err := json.Marshal(rec)

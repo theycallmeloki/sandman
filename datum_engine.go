@@ -206,8 +206,12 @@ type datumState struct {
 	Started     string    `json:"started,omitempty"`
 	Finished    string    `json:"finished,omitempty"`
 	ProcessTime float64   `json:"processTime,omitempty"` // seconds
-	Worker      int       `json:"worker,omitempty"`
-	Reason      string    `json:"reason,omitempty"`
+	// CPUSeconds is measured user+system CPU time for the datum's final
+	// attempt when the execution backend reported it; nil is explicit
+	// unknown (for example container backends without CPU accounting).
+	CPUSeconds *float64 `json:"cpuSeconds,omitempty"`
+	Worker     int      `json:"worker,omitempty"`
+	Reason     string   `json:"reason,omitempty"`
 	// TransformHash identifies the transform that produced this record's
 	// output: a skipped datum's carried files are re-run-equivalent (and
 	// may concatenate with fresh output only under the same
@@ -562,6 +566,9 @@ type jobExec struct {
 	workersMu sync.Mutex
 	workers   []workerStatus
 
+	cpuMu    sync.Mutex
+	datumCPU map[string]float64
+
 	// restart requests: a datum id requested to abort and re-run
 	restartMu sync.Mutex
 	restart   map[string]bool
@@ -581,6 +588,34 @@ type jobExec struct {
 	sideEffects    *client.SideEffectPolicy
 	identity       client.ExecutionIdentity
 	dedupNamespace string
+}
+
+// noteDatumCPU records measured CPU seconds for one datum attempt.
+func (jx *jobExec) noteDatumCPU(id string, cpu *float64) {
+	if jx == nil || id == "" || cpu == nil {
+		return
+	}
+	jx.cpuMu.Lock()
+	if jx.datumCPU == nil {
+		jx.datumCPU = map[string]float64{}
+	}
+	jx.datumCPU[id] = *cpu
+	jx.cpuMu.Unlock()
+}
+
+// datumCPUValue returns the recorded CPU seconds for one datum, or nil
+// when no backend measurement was available.
+func (jx *jobExec) datumCPUValue(id string) *float64 {
+	if jx == nil {
+		return nil
+	}
+	jx.cpuMu.Lock()
+	defer jx.cpuMu.Unlock()
+	v, ok := jx.datumCPU[id]
+	if !ok {
+		return nil
+	}
+	return &v
 }
 
 // dedupTableNamespace returns the isolated historical cache namespace for
@@ -909,6 +944,7 @@ func (d *daemon) execDatum(jx *jobExec, dt datum, worker, index int) (requeue bo
 			break // all tries exhausted: finalize as failed below
 		}
 		outcome, reason, files := d.runDatumAttempt(jx, dt, index, attempt, started, worker)
+		rec.CPUSeconds = jx.datumCPUValue(dt.ID)
 		if outcome == stateSuccess || outcome == stateRecovered {
 			// the datum's output files are already content-addressed blobs
 			// (storeOutput): the record's references stay readable for
@@ -933,6 +969,7 @@ func (d *daemon) execDatum(jx *jobExec, dt datum, worker, index int) (requeue bo
 	rec.setExecutionIdentity(jx.identity)
 	rec.Finished = now()
 	rec.ProcessTime = time.Since(started).Seconds()
+	rec.CPUSeconds = jx.datumCPUValue(dt.ID)
 	jx.setDatum(dt.ID, rec)
 	// a provisioning failure (the image cannot be obtained at all) is an
 	// environment problem, not a user-code failure: the pipeline enters
@@ -1098,7 +1135,7 @@ func (d *daemon) runDatumAttempt(jx *jobExec, dt datum, index, attempt int, star
 		defer timeoutTimer.Stop()
 	}
 
-	run := func(cname string, argv, stdin []string) (int, string) {
+	run := func(cname string, argv, stdin []string) (int, string, *float64) {
 		if len(argv) == 0 && len(stdin) == 0 {
 			// default entry point: copy every side's files to OUT
 			code := 0
@@ -1108,7 +1145,7 @@ func (d *daemon) runDatumAttempt(jx *jobExec, dt datum, index, attempt int, star
 					code = c
 				}
 			}
-			return code, ""
+			return code, "", nil
 		}
 		jx.noteImageExecution()
 		return d.runSpec(jx.pl.Pipeline.Transform, d.name, cname, env, mounts, outDir, capture, argv, stdin)
@@ -1116,14 +1153,16 @@ func (d *daemon) runDatumAttempt(jx *jobExec, dt datum, index, attempt int, star
 
 	var code int
 	var tail string
+	var cpu *float64
 	if len(tr.Cmd) == 0 && len(tr.Stdin) == 0 {
-		code, tail = run(cname, nil, nil) // default entry point: copy every side
+		code, tail, cpu = run(cname, nil, nil) // default entry point: copy every side
 	} else {
-		code, tail = run(cname, tr.Cmd, tr.Stdin)
+		code, tail, cpu = run(cname, tr.Cmd, tr.Stdin)
 	}
 	if capture != nil {
 		capture.Close()
 	}
+	jx.noteDatumCPU(dt.ID, cpu)
 	accepted := tr.AcceptReturnCode != 0 && code == tr.AcceptReturnCode
 	if code == 0 || accepted {
 		files, err := d.storeOutput(outDir, link)
@@ -1138,8 +1177,17 @@ func (d *daemon) runDatumAttempt(jx *jobExec, dt datum, index, attempt int, star
 	if len(tr.ErrCmd) > 0 || len(tr.ErrStdin) > 0 {
 		ecname := cname + "-err"
 		jx.registerContainer(ecname)
-		ecode, etail := d.runSpec(jx.pl.Pipeline.Transform, d.name, ecname, env, mounts, outDir, capture, tr.ErrCmd, tr.ErrStdin)
+		ecode, etail, ecpu := d.runSpec(jx.pl.Pipeline.Transform, d.name, ecname, env, mounts, outDir, capture, tr.ErrCmd, tr.ErrStdin)
 		jx.unregisterContainer(ecname)
+		if ecpu != nil {
+			if cpu == nil {
+				cpu = ecpu
+			} else {
+				sum := *cpu + *ecpu
+				cpu = &sum
+			}
+			jx.noteDatumCPU(dt.ID, cpu)
+		}
 		if ecode == 0 {
 			files, err := d.storeOutput(outDir, link)
 			if err != nil {
@@ -1307,6 +1355,7 @@ func (d *daemon) runRemoteAttempt(jx *jobExec, dt datum, index, attempt int, sta
 		return stateFailed, reasonJobCancelled, nil
 	}
 	code, errCode, tail, timedOut, outputs := res.PrimaryCode, res.ErrCode, res.Tail, res.TimedOut, res.Outputs
+	jx.noteDatumCPU(dt.ID, res.CPUSeconds)
 	// The worker resolved the immutable digest of the image it executed;
 	// the job record carries it as worker-observed evidence. An empty
 	// report (old worker, local-only image) stays unknown.

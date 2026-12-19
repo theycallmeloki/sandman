@@ -47,6 +47,8 @@ type pipelineRec struct {
 	// pipeline (passed/failed/quarantined/quarantine_failed), exposed in
 	// status/doctor without changing the pipeline's scheduling state.
 	LastQuality *client.JobQuality `json:"lastQuality,omitempty"`
+	// Usage is cumulative attribution over terminal live jobs.
+	Usage *client.PipelineUsage `json:"usage,omitempty"`
 }
 
 var shIdent = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -1553,6 +1555,7 @@ func (rec *pipelineRec) info() client.PipelineInfo {
 		Requires:     rec.Pipeline.Requires,
 		Quality:      rec.Pipeline.Quality,
 		LastQuality:  cloneJobQuality(rec.LastQuality),
+		Usage:        clonePipelineUsage(rec.Usage),
 	}
 }
 

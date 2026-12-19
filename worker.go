@@ -153,6 +153,9 @@ type execResult struct {
 	// from its input cache (missing, expired, or corrupted). The control
 	// plane re-ships the bytes and retries; no container was started.
 	MissingInputs []string `json:"missingInputs,omitempty"`
+	// CPUSeconds is measured user+system CPU time when the execution
+	// backend reported it; omitted/nil is explicit unknown.
+	CPUSeconds *float64 `json:"cpuSeconds,omitempty"`
 }
 
 // maxShippedLog bounds the output returned with a result: a runaway
@@ -759,7 +762,7 @@ func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *
 	if live != nil {
 		capture = io.MultiWriter(&logBuf, live)
 	}
-	run := func(cname string, argv, stdin []string) (int, string, string) {
+	run := func(cname string, argv, stdin []string) (int, string, string, *float64) {
 		if len(argv) == 0 && len(stdin) == 0 {
 			// default entry point: copy every side's files to OUT
 			code := 0
@@ -768,11 +771,11 @@ func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *
 					code = c
 				}
 			}
-			return code, "", ""
+			return code, "", "", nil
 		}
 		return runDatumContainer(tr, nodeName, cname, env, mounts, outDir, capture, argv, stdin, req.Gpus)
 	}
-	primaryCode, tail, imageDigest := run(cname, req.Cmd, req.Stdin)
+	primaryCode, tail, imageDigest, cpu := run(cname, req.Cmd, req.Stdin)
 	// without an error-handling command a nonzero primary exit fails the
 	// datum (matching the local path): errCode carries the primary code
 	// unless an ErrCmd runs and recovers the datum. Defaulting
@@ -780,10 +783,18 @@ func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *
 	// success/recovered datum.
 	errCode := primaryCode
 	if primaryCode != 0 && (len(req.ErrCmd) > 0 || len(req.ErrStdin) > 0) {
-		ec, et, edigest := run(cname+"-err", req.ErrCmd, req.ErrStdin)
+		ec, et, edigest, ecpu := run(cname+"-err", req.ErrCmd, req.ErrStdin)
 		errCode, tail = ec, tail+et
 		if imageDigest == "" {
 			imageDigest = edigest
+		}
+		if ecpu != nil {
+			if cpu == nil {
+				cpu = ecpu
+			} else {
+				sum := *cpu + *ecpu
+				cpu = &sum
+			}
 		}
 	}
 	accepted := req.AcceptReturnCode != 0 && primaryCode == req.AcceptReturnCode
@@ -817,17 +828,17 @@ func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *
 			outputs = append(outputs, shipFile{Path: rel, Data: data})
 			return nil
 		}); err != nil {
-			return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Error: "scan output: " + err.Error(), Log: shippedLog(logBuf.String())}
+			return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Error: "scan output: " + err.Error(), Log: shippedLog(logBuf.String()), CPUSeconds: cpu}
 		}
 		if len(tail) > 2000 {
 			tail = tail[len(tail)-2000:]
 		}
-		return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Outputs: outputs, Log: shippedLog(logBuf.String())}
+		return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Outputs: outputs, Log: shippedLog(logBuf.String()), CPUSeconds: cpu}
 	}
 	if len(tail) > 2000 {
 		tail = tail[len(tail)-2000:]
 	}
-	return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Log: shippedLog(logBuf.String())}
+	return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Log: shippedLog(logBuf.String()), CPUSeconds: cpu}
 }
 
 // execOnHost pushes one datum attempt to a worker and decodes the result.
