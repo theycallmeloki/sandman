@@ -75,6 +75,15 @@ type jobRec struct {
 	Started          string `json:"started,omitempty"`
 	ExecutionStarted string `json:"executionStarted,omitempty"`
 	Finished         string `json:"finished,omitempty"`
+	// Phase timestamps are measured boundaries (never swapped for
+	// durations): Job/Explain project them into JobPhases on read.
+	PlacementStarted    string `json:"placementStarted,omitempty"`
+	PlacementFinished   string `json:"placementFinished,omitempty"`
+	PreparationStarted  string `json:"preparationStarted,omitempty"`
+	PreparationFinished string `json:"preparationFinished,omitempty"`
+	EvaluationStarted   string `json:"evaluationStarted,omitempty"`
+	EvaluationFinished  string `json:"evaluationFinished,omitempty"`
+	PublicationStarted  string `json:"publicationStarted,omitempty"`
 	// Image is the transform image reference; ImageDigest is the
 	// immutable digest the execution backend resolved for it. A nil
 	// digest is serialized as JSON null (explicit unknown), so a reader
@@ -409,6 +418,7 @@ func (rec *jobRec) job() client.Job {
 		Started:           rec.Started,
 		ExecutionStarted:  rec.ExecutionStarted,
 		Finished:          rec.Finished,
+		Phases:            jobPhasesFromRec(rec),
 		Image:             rec.Image,
 		ImageDigest:       rec.ImageDigest,
 		Version:           rec.Version,
@@ -1638,6 +1648,48 @@ func (rj *runningJob) markTimedOut(cancelledBy string) *client.JobTimeout {
 	}
 	cp := *t
 	rj.deadlineMu.Unlock()
+	rj.cancelled.Store(true)
+	rj.signalCancelled()
+	return &cp
+}
+
+// markPhaseTimedOut records deterministic phase timeout evidence and cancels
+// the job. If a whole-job deadline already expired first, that evidence is
+// preserved. It is idempotent and safe to call from a coordinator timer.
+func (rj *runningJob) markPhaseTimedOut(phase, configured, deadlineAt string) *client.JobTimeout {
+	if phase == "" {
+		return rj.markTimedOut("coordinator")
+	}
+	rj.deadlineMu.Lock()
+	if rj.timeout == nil {
+		rj.timeout = &client.JobTimeout{SchemaVersion: client.JobTimeoutSchemaVersion}
+	}
+	t := rj.timeout
+	if t.ExpiredAt == "" {
+		t.Phase = phase
+		if t.Configured == "" {
+			t.Configured = configured
+		}
+		if deadlineAt != "" {
+			t.DeadlineAt = deadlineAt
+		}
+		t.ExpiredAt = now()
+		if t.CancelledBy == "" {
+			t.CancelledBy = "coordinator"
+		}
+		cfg := configured
+		if cfg == "" {
+			cfg = t.Configured
+		}
+		if cfg != "" {
+			t.Reason = fmt.Sprintf("phase_timeout:%s: phase exceeded %s (expired %s)", phase, cfg, t.ExpiredAt)
+		} else {
+			t.Reason = fmt.Sprintf("phase_timeout:%s: phase exceeded at %s", phase, t.ExpiredAt)
+		}
+	}
+	cp := *t
+	rj.deadlineMu.Unlock()
+	rj.timedOut.Store(true)
 	rj.cancelled.Store(true)
 	rj.signalCancelled()
 	return &cp

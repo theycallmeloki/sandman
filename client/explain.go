@@ -91,6 +91,7 @@ type ExplainJob struct {
 	Started             string                `json:"started"`
 	ExecutionStarted    string                `json:"executionStarted"`
 	Finished            string                `json:"finished"`
+	Phases              *JobPhases            `json:"phases,omitempty"`
 	QueueAgeSeconds     float64               `json:"queueAgeSeconds"`
 	RunDurationSeconds  float64               `json:"runDurationSeconds"`
 	InputBindingVersion int                   `json:"inputBindingVersion"`

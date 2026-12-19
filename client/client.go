@@ -1328,6 +1328,9 @@ type Job struct {
 	// the real execution duration; without ExecutionStarted it is only
 	// wall-clock elapsed since queue entry.
 	Finished string `json:"finished,omitempty"`
+	// Phases reports measured waiting/placement/preparation/evaluation/
+	// publication phase durations derived from durable phase timestamps.
+	Phases *JobPhases `json:"phases,omitempty"`
 	// Image is the transform image reference (tag) the job declared.
 	// Empty means the execution backend's default image.
 	Image string `json:"image,omitempty"`

@@ -9,11 +9,55 @@ carried through execution plans/manifests:
 - All configured durations must be positive Go durations.
 - Explicit phase values and `jobTimeout` must not exceed `totalTimeout` when
   `totalTimeout` is set.
-- Defaults: each phase uses its explicit value, else `totalTimeout` when set,
-  else `jobTimeout`; `totalTimeout` defaults to `jobTimeout` when unset.
+- Defaults for the effective timeout view: each phase uses its explicit
+  value, else `totalTimeout` when set, else `jobTimeout`; `totalTimeout`
+  defaults to `jobTimeout` when unset. Runtime per-phase timers arm only for
+  explicitly configured phase fields so a job configured solely with
+  `jobTimeout`/`totalTimeout` keeps whole-job `job_timeout:` evidence.
 - `totalTimeout` (when set, else `jobTimeout`) arms the whole-job execution
   deadline and structured `job_timeout:` evidence; `jobTimeout` alone retains
   the historical behavior.
+- Explicit phase controls arm per-phase coordinator watchdogs over the shared
+  job cancellation context and kill registered local containers on expiry:
+  `queueTimeout` bounds the waiting phase (quota admission + pipeline gate),
+  `placementTimeout` bounds placement, `preparationTimeout` bounds input
+  preparation through environment provisioning, worker execution, and output
+  merge, `evaluationTimeout` bounds quality evaluation, and
+  `publicationTimeout` bounds publication/egress/settlement. Expiry records
+  timeout evidence with `phase: "waiting"|"placement"|"preparation"|
+  "evaluation"|"publication"` and reason
+  `phase_timeout:<phase>: phase exceeded <duration> (expired <timestamp>)`;
+  terminal settlement is `killed` with the same deterministic precedence as
+  whole-job deadlines.
+
+## Phase duration reporting
+
+Job and explain APIs expose measured `phases` durations (seconds, derived
+from durable phase boundary timestamps persisted on the job record; never a
+read-time wall clock):
+
+- `waitingSeconds` — queue entry (`started`) until execution start (quota
+  admission + pipeline gate wait); for a job killed while queued, until
+  `finished`.
+- `placementSeconds` — execution start until placement completes.
+- `preparationSeconds` — placement completion through preparation, worker
+  execution, and output merge (or until the next phase/terminal boundary).
+- `evaluationSeconds` — quality-gate evaluation window.
+- `publicationSeconds` — publication, egress, and settlement window through
+  the terminal `finished` timestamp.
+- `totalSeconds` — `started` to `finished`.
+- `timedOutPhase` — the expired phase name when timeout evidence has
+  `timeout.phase` (absent for whole-job deadlines).
+
+Phases not reached are zero/omitted; legacy records without phase timestamps
+omit `phases`. `TestJobPhaseDurationsReportedInJobAndExplain`,
+`TestPreparationTimeoutEnforcedWithPhaseEvidence`,
+`TestWaitingPhaseTimeoutEnforcedWhileQueued`, and
+`TestEvaluationTimeoutEnforced` cover reporting and enforcement.
+
+All exit paths release resources through orchestrator defers: placement
+leases/devices, quota reservations, the per-pipeline gate, and the live
+running handle; the timer is stopped when execution returns.
 
 Deadlines are enforced by the coordinator and the worker:
 

@@ -840,6 +840,7 @@ func (d *daemon) explainJob(id string) (client.ExplainJob, error) {
 		Started:             rec.Started,
 		ExecutionStarted:    rec.ExecutionStarted,
 		Finished:            rec.Finished,
+		Phases:              jobPhasesFromRec(rec),
 		QueueAgeSeconds:     explainQueueAge(rec, nowT),
 		RunDurationSeconds:  explainRunDuration(rec, nowT),
 		InputBindingVersion: rec.InputBindingVersion,
