@@ -162,8 +162,15 @@ func TestDeleteJobFinalizesOutput(t *testing.T) {
 	_ = cm
 
 	job := waitJobFor(t, pipe, 30*time.Second)
-	if job.State != "running" {
-		t.Fatalf("job state = %s, want running", job.State)
+	// The first durable record is queued; wait for the executor to claim the
+	// slot and record running before deleting the job.
+	pollFor(t, "job running", 30*time.Second, func() bool {
+		j, err := c.InspectJob(job.ID)
+		return err == nil && j.State == "running"
+	})
+	job, err := c.InspectJob(job.ID)
+	if err != nil {
+		t.Fatalf("inspect running job: %v", err)
 	}
 	// the output revision is recorded a moment after the job appears (the
 	// first record is written before the output commit opens)
@@ -171,7 +178,7 @@ func TestDeleteJobFinalizesOutput(t *testing.T) {
 		j, err := c.InspectJob(job.ID)
 		return err == nil && j.OutputCommit != ""
 	})
-	job, err := c.InspectJob(job.ID)
+	job, err = c.InspectJob(job.ID)
 	if err != nil {
 		t.Fatalf("inspect job: %v", err)
 	}
