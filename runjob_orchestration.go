@@ -1587,12 +1587,28 @@ type daemonJobSettlementFactory struct{ d *daemon }
 
 func (f daemonJobSettlementFactory) New(pl pipelineRec, rec *jobRec, outDir string) jobSettlement {
 	settlement := f.d.jobSettlement(rec, pl, outDir)
+	recordQualityAllowed := false
 	if policy, err := resolveJobSideEffectPolicy(rec, pl); err == nil {
 		p := policy
 		settlement.Policy = &p
+		historical := jobIsHistoricalRec(rec) || policy.Historical
+		recordQualityAllowed = !historical && !rec.Manual && policy.AllowsPipelineStateMutations()
 	} else {
 		p := effectiveSideEffectPolicyForJob(rec)
 		settlement.Policy = &p
+	}
+	// Pipeline lastQuality is a summary of the job's durable terminal
+	// outcome. Persist it before the terminal job record becomes visible so
+	// readers polling a terminal job never observe a missing/stale summary.
+	origPersist := settlement.Recorder.Persist
+	if origPersist != nil {
+		settlement.Recorder.Persist = func(stage string) error {
+			terminal := rec.State == stateSuccess || rec.State == stateFailure || rec.State == stateKilled
+			if terminal && recordQualityAllowed && rec.Quality != nil {
+				f.d.recordPipelineQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
+			}
+			return origPersist(stage)
+		}
 	}
 	return &daemonJobSettlement{
 		Settlement: settlement,
