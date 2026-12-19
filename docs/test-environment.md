@@ -78,6 +78,12 @@ feature contract.
 - **Conformance timeout expectation:** timeout conformance asserts the M8
   structured `job_timeout:` reason and timeout evidence instead of the legacy
   plain cancellation text.
+- **Backfill concurrency/head ordering:** a single pipeline's backfill items
+  are serialized by the pipeline gate, but when `maxConcurrency > 1` the
+  concurrently spawned items can reach that gate in scheduling order. Tests
+  asserting a specific destination-branch head content for one pipeline use
+  `MaxConcurrency: 1`; concurrency-bound coverage stays in the dedicated
+  gated-runner test.
 
 ## Commands
 

@@ -324,6 +324,13 @@ commands below were run locally with `SANDMAN_ADDR`/`SANDMAN_AUTH_*` unset and
 | Public secret scan | `scripts/secret-scan.sh --tree` | PASS (`no leaks found`) |
 | M9 document relative links | link check over all new M9 docs | PASS (0 broken links) |
 
+A follow-up CI-exposed flake was fixed after the initial recheck:
+`TestBackfillExecuteRevisionsDestinationProvenanceAndIsolation` asserted a
+specific destination-head content while running two single-pipeline items at
+`MaxConcurrency: 2`; concurrent spawns can enter the per-pipeline gate in
+scheduling order, so the test now uses `MaxConcurrency: 1` (stress run 30x
+passed). The dedicated gated-runner test retains concurrent bound coverage.
+
 Limitations remaining after recheck: the live Kubernetes cluster
 rollout/rollback drill is still deferred because `talos-koo` is NotReady; full
 benchmark re-baselines and the 50 GiB streaming qualification remain unrun;

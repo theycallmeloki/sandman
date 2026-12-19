@@ -168,12 +168,16 @@ func TestBackfillExecuteRevisionsDestinationProvenanceAndIsolation(t *testing.T)
 	})
 
 	c := bfServer(t, d)
+	// One pipeline's items are serialized by the pipeline gate, but with
+	// concurrency > 1 the gate entry order between concurrently spawned
+	// items is scheduling-dependent; use concurrency 1 so this test's
+	// destination-head content assertion is deterministic.
 	rec, err := c.CreateBackfill(client.BackfillRequest{
 		Repo:              "src",
 		Branches:          []string{"master"},
 		From:              c2.ID,
 		To:                c3.ID,
-		MaxConcurrency:    2,
+		MaxConcurrency:    1,
 		DestinationBranch: "backfill",
 		FailurePolicy:     "continue",
 	})
