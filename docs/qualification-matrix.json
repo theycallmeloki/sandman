@@ -1,0 +1,2764 @@
+{
+  "definitions": {
+    "evidenceGaps": "Gaps and unearned levels are reported verbatim from the registry and summary; they are never filled in by inference.",
+    "implemented": "A registry feature is implemented when at least one executable evidence record (kind test, benchmark, script, gate, or ci) is recorded; documentation-only entries are documented-only and are not counted as implemented.",
+    "operatorQualified": "qualifiedLevel is L5 or higher (clean-environment operator qualified).",
+    "overclaimGuards": "Generation fails if registry validation fails, if an achieved level lacks the minimum machine-checkable evidence kind, if required L5/L6 baseline/gate evidence is absent, or if evidence exceeds observedLevel.",
+    "qualifiedLevel": "The highest cumulative L1-L6 level recorded as observedLevel in the registry whose required evidence is present. The generator never promotes a feature above observedLevel.",
+    "releaseQualified": "qualifiedLevel is L6 (release-gate qualified)."
+  },
+  "features": [
+    {
+      "area": "data-plane",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/workflows.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/json-contracts.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/state-ownership.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestConcurrentCommitsDoNotSilentlyLoseChanges$' ./internal/store",
+            "kind": "test",
+            "name": "TestConcurrentCommitsDoNotSilentlyLoseChanges",
+            "path": "internal/store/concurrency_regression_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestCheckpointMatchesResolvedView$' ./internal/store",
+            "kind": "test",
+            "name": "TestCheckpointMatchesResolvedView",
+            "path": "internal/store/checkpoint_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPutExplicitCommitFlow$' ./internal/cli",
+            "kind": "test",
+            "name": "TestPutExplicitCommitFlow",
+            "path": "internal/cli/cli_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestCLIPutStreamsDigestAndProgress$' ./internal/cli",
+            "kind": "test",
+            "name": "TestCLIPutStreamsDigestAndProgress",
+            "path": "internal/cli/stream_put_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestLargeFilesPassThroughByteForByte$' ./conformance",
+            "kind": "test",
+            "name": "TestLargeFilesPassThroughByteForByte",
+            "path": "conformance/dataplane_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestThousandsOfFilesInOneCommit$' ./conformance",
+            "kind": "test",
+            "name": "TestThousandsOfFilesInOneCommit",
+            "path": "conformance/dataplane_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestMidCommitVisibility$' ./conformance",
+            "kind": "test",
+            "name": "TestMidCommitVisibility",
+            "path": "conformance/file_semantics_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestTagsListAndRetrieve$' ./conformance",
+            "kind": "test",
+            "name": "TestTagsListAndRetrieve",
+            "path": "conformance/dataplane2_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestBranchInspectListDelete$' ./conformance",
+            "kind": "test",
+            "name": "TestBranchInspectListDelete",
+            "path": "conformance/branch_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "go test -count=1 -run '^TestCheckpointCorruptionFallsBack$' ./internal/store",
+            "kind": "test",
+            "name": "TestCheckpointCorruptionFallsBack",
+            "path": "internal/store/checkpoint_test.go"
+          },
+          {
+            "command": "go test . ./internal/store -run '^$' -bench '^BenchmarkOpenCommitWrites$' -benchtime=1x",
+            "kind": "test",
+            "name": "BenchmarkOpenCommitWrites",
+            "path": "internal/store/write_bench_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPublicationCrashAfterHeadDeliversOnce$' .",
+            "kind": "test",
+            "name": "TestPublicationCrashAfterHeadDeliversOnce",
+            "path": "publication_durability_p1_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPublicationCrashBeforeHeadLeavesNothing$' .",
+            "kind": "test",
+            "name": "TestPublicationCrashBeforeHeadLeavesNothing",
+            "path": "publication_durability_p1_test.go"
+          }
+        ]
+      },
+      "id": "content-store",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "test": 13
+        },
+        "executableEvidenceCount": 13,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Content-addressed repos, commits, branches, tags, and file transfer",
+      "qualification": {
+        "evidenceByKind": {
+          "doc": 3,
+          "test": 13
+        },
+        "evidenceCountTotal": 16,
+        "evidenceCounts": {
+          "L1": 3,
+          "L2": 4,
+          "L3": 5,
+          "L4": 4,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L5: no recorded clean-environment operator-experience baseline for large upload/get/export workflows.",
+          "L6: content-store evidence is in CI/release gates, but no feature-level release signoff or recorded release-qualification output is committed."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Immutable commit content store, CAS blobs, branch/tag refs, and cp-like put/get/file streaming over the HTTP API and CLI."
+    },
+    {
+      "area": "execution",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/workflows.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/deadlines.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/lifecycle-models.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestPipelineCreateFlags$' ./internal/cli",
+            "kind": "test",
+            "name": "TestPipelineCreateFlags",
+            "path": "internal/cli/cli_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPipelineCreateFlagValidation$' ./internal/cli",
+            "kind": "test",
+            "name": "TestPipelineCreateFlagValidation",
+            "path": "internal/cli/cli_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestQualityValidParsed$' ./internal/project",
+            "kind": "test",
+            "name": "TestQualityValidParsed",
+            "path": "internal/project/quality_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestParallelPipelineProducesAllPerDatumOutputs$' ./conformance",
+            "kind": "test",
+            "name": "TestParallelPipelineProducesAllPerDatumOutputs",
+            "path": "conformance/datum_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestDatumTries$' ./conformance",
+            "kind": "test",
+            "name": "TestDatumTries",
+            "path": "conformance/datum_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestDatumTimeoutControl$' ./conformance",
+            "kind": "test",
+            "name": "TestDatumTimeoutControl",
+            "path": "conformance/errors_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestFailedJobPreservesSuccessfulOutputs$' ./conformance",
+            "kind": "test",
+            "name": "TestFailedJobPreservesSuccessfulOutputs",
+            "path": "conformance/datum_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestFailurePropagationReachesAllDownstreamStages$' ./conformance",
+            "kind": "test",
+            "name": "TestFailurePropagationReachesAllDownstreamStages",
+            "path": "conformance/dag_failure_regression_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestMidFlightJobRecordedFailedOnRestart$' ./conformance",
+            "kind": "test",
+            "name": "TestMidFlightJobRecordedFailedOnRestart",
+            "path": "conformance/lifecycle_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "make test-lifecycle",
+            "kind": "gate",
+            "path": "docs/lifecycle-models.md"
+          },
+          {
+            "command": "go test -count=1 -run '^TestJobTimeout$' ./conformance",
+            "kind": "test",
+            "name": "TestJobTimeout",
+            "path": "conformance/errors_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestCancelRunningJob$' ./conformance",
+            "kind": "test",
+            "name": "TestCancelRunningJob",
+            "path": "conformance/jobs_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestStopJob$' ./conformance",
+            "kind": "test",
+            "name": "TestStopJob",
+            "path": "conformance/jobs_test.go"
+          }
+        ]
+      },
+      "id": "pipeline-execution-datums",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "gate": 1,
+          "test": 12
+        },
+        "executableEvidenceCount": 13,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Pipeline execution, datum engine, retries, timeouts, and DAG failure propagation",
+      "qualification": {
+        "evidenceByKind": {
+          "doc": 3,
+          "gate": 1,
+          "test": 12
+        },
+        "evidenceCountTotal": 16,
+        "evidenceCounts": {
+          "L1": 3,
+          "L2": 3,
+          "L3": 6,
+          "L4": 4,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L5: no recorded clean-environment operator baseline for real container execution (the baseline script uses the process backend for determinism).",
+          "L6: no committed feature-level release qualification signoff beyond the shared lifecycle/CI gates."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Pipeline definitions, per-datum scheduling, parallelism, dedup, retries, deadlines, cancellation, and downstream failure propagation."
+    },
+    {
+      "area": "quality",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/quality-gates.md"
+          },
+          {
+            "kind": "schema",
+            "path": "docs/quality-gates.schema.json"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestQualityInvalidDiagnostics$' ./internal/project",
+            "kind": "test",
+            "name": "TestQualityInvalidDiagnostics",
+            "path": "internal/project/quality_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestQualityOmittedIsBackwardCompatible$' ./internal/project",
+            "kind": "test",
+            "name": "TestQualityOmittedIsBackwardCompatible",
+            "path": "internal/project/quality_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestQualityPartialOutputPolicyConfigAndDefaults$' ./internal/project",
+            "kind": "test",
+            "name": "TestQualityPartialOutputPolicyConfigAndDefaults",
+            "path": "internal/project/quality_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestQualityGateFailureQuarantinesOutputAndBlocksProduction$' .",
+            "kind": "test",
+            "name": "TestQualityGateFailureQuarantinesOutputAndBlocksProduction",
+            "path": "quality_quarantine_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestRejectedQualityJobAbandonsManagedOutputCommit$' .",
+            "kind": "test",
+            "name": "TestRejectedQualityJobAbandonsManagedOutputCommit",
+            "path": "commit_lifecycle_abandoned_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestJobOutcomeIndependentDimensions$' .",
+            "kind": "test",
+            "name": "TestJobOutcomeIndependentDimensions",
+            "path": "outcome_dimensions_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPartialFailureQualityEvaluationBeforePublication$' .",
+            "kind": "test",
+            "name": "TestPartialFailureQualityEvaluationBeforePublication",
+            "path": "partial_output_quality_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "go test -count=1 -run '^TestQualityGateCustomCheckFailurePreservesPreviousProduction$' .",
+            "kind": "test",
+            "name": "TestQualityGateCustomCheckFailurePreservesPreviousProduction",
+            "path": "quality_quarantine_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestQualityQuarantineWriteFailureFailsClosed$' .",
+            "kind": "test",
+            "name": "TestQualityQuarantineWriteFailureFailsClosed",
+            "path": "quality_quarantine_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestDeadlineDuringSlowFailingQualityCheckSettlesTimeout$' .",
+            "kind": "test",
+            "name": "TestDeadlineDuringSlowFailingQualityCheckSettlesTimeout",
+            "path": "deadline_quality_regression_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestCancelDuringSlowQualityCheckPropagatesSettlement$' .",
+            "kind": "test",
+            "name": "TestCancelDuringSlowQualityCheckPropagatesSettlement",
+            "path": "deadline_quality_regression_test.go"
+          }
+        ]
+      },
+      "id": "quality-gates-outcomes",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "test": 11
+        },
+        "executableEvidenceCount": 11,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Pipeline quality gates, quarantine, partial output, and outcome dimensions",
+      "qualification": {
+        "evidenceByKind": {
+          "doc": 1,
+          "schema": 1,
+          "test": 11
+        },
+        "evidenceCountTotal": 13,
+        "evidenceCounts": {
+          "L1": 2,
+          "L2": 3,
+          "L3": 4,
+          "L4": 4,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L5: no recorded clean-environment operator baseline for inspecting quality failures/quarantine destinations.",
+          "L6: shared JSON/deadline gates exist, but no feature-specific release signoff record is committed."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Declarative quality blocks, built-in/custom checks, quarantine and partial-output policy, and independent execution/data-quality/publication outcome dimensions."
+    },
+    {
+      "area": "historical-execution",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/reproduce-replay.md"
+          },
+          {
+            "kind": "adr",
+            "path": "docs/adr/0001-input-binding-late-binding-replay.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/job-compare.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestJobCompareAttemptsAndTiming$' ./internal/cli",
+            "kind": "test",
+            "name": "TestJobCompareAttemptsAndTiming",
+            "path": "internal/cli/job_compare_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestJSONContractReproReplayShapes$' ./internal/cli",
+            "kind": "test",
+            "name": "TestJSONContractReproReplayShapes",
+            "path": "internal/cli/json_contracts_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestJobReproduceCLIStdoutAndAtomicExport$' ./internal/cli",
+            "kind": "test",
+            "name": "TestJobReproduceCLIStdoutAndAtomicExport",
+            "path": "internal/cli/job_repro_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestThirdAuditB1CrossFeatureReplayPipelineUpdate$' .",
+            "kind": "test",
+            "name": "TestThirdAuditB1CrossFeatureReplayPipelineUpdate",
+            "path": "third_audit_cross_feature_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestReplayFullVersionedRegressionV1V2V3$' .",
+            "kind": "test",
+            "name": "TestReplayFullVersionedRegressionV1V2V3",
+            "path": "replay_historical_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestJobReplayCLIStatusAndSummary$' ./internal/cli",
+            "kind": "test",
+            "name": "TestJobReplayCLIStatusAndSummary",
+            "path": "internal/cli/job_repro_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "make test-third-audit",
+            "kind": "test",
+            "name": "TestThirdAuditFixtureB1ReplayVersionCacheIsolatesLiveDedupAndVersions",
+            "path": "third_audit_fixtures_test.go"
+          },
+          {
+            "command": "make test-third-audit",
+            "kind": "test",
+            "name": "TestThirdAuditFixtureB8FailedOnlyReplayCarriesOnlyOriginalImmutableOutputs",
+            "path": "third_audit_fixtures_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestReplayFailedOnlyCrossVersionPreservesOriginalSuccessesAfterReload$' .",
+            "kind": "test",
+            "name": "TestReplayFailedOnlyCrossVersionPreservesOriginalSuccessesAfterReload",
+            "path": "replay_historical_test.go"
+          }
+        ]
+      },
+      "id": "replay-reproduce",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "test": 9
+        },
+        "executableEvidenceCount": 9,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Job replay, reproduce/export, manifests, and immutable per-datum evidence",
+      "qualification": {
+        "evidenceByKind": {
+          "adr": 1,
+          "doc": 2,
+          "test": 9
+        },
+        "evidenceCountTotal": 12,
+        "evidenceCounts": {
+          "L1": 3,
+          "L2": 3,
+          "L3": 3,
+          "L4": 3,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L5: no recorded operator-experience baseline for replay/reproduce/export diagnosis.",
+          "L6: third-audit fixture gate is wired into release-qualify/CI, but no feature-level release signoff record is committed."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Version-pinned historical replay, failed-only replay from immutable datum results, reproducibility manifests/export, and before/after job compare."
+    },
+    {
+      "area": "historical-execution",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/backfill.md"
+          },
+          {
+            "kind": "adr",
+            "path": "docs/adr/0002-immutable-execution-plan.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestBackfillPlanCLIDryRunJSONAndHuman$' ./internal/cli",
+            "kind": "test",
+            "name": "TestBackfillPlanCLIDryRunJSONAndHuman",
+            "path": "internal/cli/backfill_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestBackfillCLIExecuteStatusCancel$' ./internal/cli",
+            "kind": "test",
+            "name": "TestBackfillCLIExecuteStatusCancel",
+            "path": "internal/cli/backfill_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPlanOriginalMultiInputReconstructsCompleteBindingsAndFrozenPlan$' ./internal/backfill",
+            "kind": "test",
+            "name": "TestPlanOriginalMultiInputReconstructsCompleteBindingsAndFrozenPlan",
+            "path": "internal/backfill/bindings_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestBackfillMultiInputOriginalCrossProcessesExpectedDatums$' .",
+            "kind": "test",
+            "name": "TestBackfillMultiInputOriginalCrossProcessesExpectedDatums",
+            "path": "backfill_b4_b6_b7_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestBackfillFreezesCompleteExecutionPlanAtAcceptance$' .",
+            "kind": "test",
+            "name": "TestBackfillFreezesCompleteExecutionPlanAtAcceptance",
+            "path": "backfill_b4_b6_b7_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestThirdAuditB4CrossFeatureBackfillCrossJoinInputResolution$' .",
+            "kind": "test",
+            "name": "TestThirdAuditB4CrossFeatureBackfillCrossJoinInputResolution",
+            "path": "third_audit_cross_feature_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "make test-third-audit",
+            "kind": "test",
+            "name": "TestThirdAuditFixtureB9BackfillMetadataStaysBoundedInChunkedLayout",
+            "path": "third_audit_fixtures_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestBackfillCancellingDispatchingWithoutDurableJobConvergesAcrossRestarts$' .",
+            "kind": "test",
+            "name": "TestBackfillCancellingDispatchingWithoutDurableJobConvergesAcrossRestarts",
+            "path": "backfill_b4_b6_b7_test.go"
+          },
+          {
+            "caveat": "Measured 100k item sample and 3-update lifecycle sample on tmpfs; full 100k lifecycle is extrapolated, not measured.",
+            "command": "go test . -run '^$' -bench '^BenchmarkBackfillScaling$' -benchtime=1x -count=3",
+            "doc": "docs/benchmarks.md",
+            "kind": "benchmark",
+            "name": "BenchmarkBackfillScaling",
+            "path": "backfill_scaling_bench_test.go"
+          }
+        ]
+      },
+      "id": "backfill",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "benchmark": 1,
+          "test": 8
+        },
+        "executableEvidenceCount": 9,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Selective historical backfill, frozen execution plans, and chunked metadata",
+      "qualification": {
+        "evidenceByKind": {
+          "adr": 1,
+          "benchmark": 1,
+          "doc": 1,
+          "test": 8
+        },
+        "evidenceCountTotal": 11,
+        "evidenceCounts": {
+          "L1": 2,
+          "L2": 3,
+          "L3": 3,
+          "L4": 3,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L4 scale caveat: full 100k lifecycle on ext4 is extrapolated from a 3-update sample, not measured end to end.",
+          "L5: no recorded clean-environment operator baseline for backfill plan/cancel/status workflows.",
+          "L6: no feature-level release signoff record for backfill qualification."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Read-only planning, frozen execution plan/version, cancellation convergence, dense input bindings, chunked metadata, and isolated historical side effects."
+    },
+    {
+      "area": "data-lifecycle",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/promotion.md"
+          },
+          {
+            "kind": "adr",
+            "path": "docs/adr/0004-dataset-promotion.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestPromotePlanCLIJSONAndHuman$' ./internal/cli",
+            "kind": "test",
+            "name": "TestPromotePlanCLIJSONAndHuman",
+            "path": "internal/cli/promote_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPromoteApplyCLIJSONHumanAndGeneratedKey$' ./internal/cli",
+            "kind": "test",
+            "name": "TestPromoteApplyCLIJSONHumanAndGeneratedKey",
+            "path": "internal/cli/promote_apply_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPromotePlanDeterministicReadOnly$' .",
+            "kind": "test",
+            "name": "TestPromotePlanDeterministicReadOnly",
+            "path": "api_promote_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestPromoteApplyCASAdvancesOnceAndAudits$' .",
+            "kind": "test",
+            "name": "TestPromoteApplyCASAdvancesOnceAndAudits",
+            "path": "api_promote_apply_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPromoteRollbackRestoresPriorRevisionOnce$' .",
+            "kind": "test",
+            "name": "TestPromoteRollbackRestoresPriorRevisionOnce",
+            "path": "api_promote_rollback_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestThirdAuditCrossFeaturePromotionDelivery$' .",
+            "kind": "test",
+            "name": "TestThirdAuditCrossFeaturePromotionDelivery",
+            "path": "third_audit_cross_feature_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "go test -count=1 -run '^TestPromoteApplyLostResponseRecoveryAndSubscriptions$' .",
+            "kind": "test",
+            "name": "TestPromoteApplyLostResponseRecoveryAndSubscriptions",
+            "path": "api_promote_apply_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPromoteApplyTwoKeysRaceOneWins$' .",
+            "kind": "test",
+            "name": "TestPromoteApplyTwoKeysRaceOneWins",
+            "path": "api_promote_apply_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPromoteRollbackLostResponseRecoveryAndNoop$' .",
+            "kind": "test",
+            "name": "TestPromoteRollbackLostResponseRecoveryAndNoop",
+            "path": "api_promote_rollback_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPromoteApplyStaleHeadAndValidationGate$' .",
+            "kind": "test",
+            "name": "TestPromoteApplyStaleHeadAndValidationGate",
+            "path": "api_promote_apply_test.go"
+          }
+        ]
+      },
+      "id": "dataset-promotion",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "test": 10
+        },
+        "executableEvidenceCount": 10,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Guarded dataset promotion and rollback with audit manifests",
+      "qualification": {
+        "evidenceByKind": {
+          "adr": 1,
+          "doc": 1,
+          "test": 10
+        },
+        "evidenceCountTotal": 12,
+        "evidenceCounts": {
+          "L1": 2,
+          "L2": 3,
+          "L3": 3,
+          "L4": 4,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L5: the operator-experience baseline includes a deterministic promotion scenario, but its first clean-environment measurement has not been recorded/committed.",
+          "L6: promotion tests are in the correctness suite, but no feature-level release qualification signoff is recorded."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Read-only promotion planning, atomic same-repository branch CAS, idempotent audit manifests, downstream delivery exactly once, rollback, and producer validation eligibility."
+    },
+    {
+      "area": "developer-experience",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/quickstart.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/local-workflows.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/project-definition.md"
+          },
+          {
+            "kind": "adr",
+            "path": "docs/adr/0003-project-workflow-ux.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestInitJSONReportIdempotentAndConflict$' ./internal/cli",
+            "kind": "test",
+            "name": "TestInitJSONReportIdempotentAndConflict",
+            "path": "internal/cli/init_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestDevOnceProcessRunnerBootstrapAndClean$' ./internal/cli",
+            "kind": "test",
+            "name": "TestDevOnceProcessRunnerBootstrapAndClean",
+            "path": "internal/cli/dev_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestDevAllTemplateScriptsProcessRunner$' ./internal/cli",
+            "kind": "test",
+            "name": "TestDevAllTemplateScriptsProcessRunner",
+            "path": "internal/cli/dev_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestProjectContextPlanApplySelectionAndStableJSON$' ./internal/cli",
+            "kind": "test",
+            "name": "TestProjectContextPlanApplySelectionAndStableJSON",
+            "path": "internal/cli/project_context_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestWorkflowE2EEmptyDirToDistributedPipeline$' ./internal/cli",
+            "kind": "test",
+            "name": "TestWorkflowE2EEmptyDirToDistributedPipeline",
+            "path": "internal/cli/workflow_e2e_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestProjectStatusCLIEndToEnd$' ./internal/cli",
+            "kind": "test",
+            "name": "TestProjectStatusCLIEndToEnd",
+            "path": "internal/cli/project_status_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "go test -count=1 -run '^TestDevPreflightErrorsStartNoChildren$' ./internal/cli",
+            "kind": "test",
+            "name": "TestDevPreflightErrorsStartNoChildren",
+            "path": "internal/cli/dev_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestDevStaleLockRecoveredAndUnverifiedLockRefused$' ./internal/cli",
+            "kind": "test",
+            "name": "TestDevStaleLockRecoveredAndUnverifiedLockRefused",
+            "path": "internal/cli/dev_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestApplyCLILostFinishResponseRetryDiscoversDeployment$' ./internal/cli",
+            "kind": "test",
+            "name": "TestApplyCLILostFinishResponseRetryDiscoversDeployment",
+            "path": "internal/cli/plan_apply_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestApplyDeploymentRejectsKeyReuseForDifferentRequest$' ./internal/project",
+            "kind": "test",
+            "name": "TestApplyDeploymentRejectsKeyReuseForDifferentRequest",
+            "path": "internal/project/deploy_test.go"
+          },
+          {
+            "command": "scripts/operator-experience-baseline.sh",
+            "kind": "script",
+            "note": "Measures time_to_first_run in an isolated sandbox; first recorded baseline capture is pending.",
+            "path": "scripts/operator-experience-baseline.sh"
+          }
+        ]
+      },
+      "id": "local-project-workflows",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "script": 1,
+          "test": 10
+        },
+        "executableEvidenceCount": 11,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Project init, validate, dev, contexts, plan/apply/status quickstart",
+      "qualification": {
+        "evidenceByKind": {
+          "adr": 1,
+          "doc": 3,
+          "script": 1,
+          "test": 10
+        },
+        "evidenceCountTotal": 15,
+        "evidenceCounts": {
+          "L1": 4,
+          "L2": 4,
+          "L3": 2,
+          "L4": 5,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L5: TestWorkflowE2EEmptyDirToDistributedPipeline asserts the 600s quickstart ceiling and logs phase durations, but no clean-environment baseline metrics have been recorded/committed; the full Docker/container quickstart remains manual/stopwatch.",
+          "L6: no feature-level release qualification signoff for the operator quickstart record is committed."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Offline templates/init, local dev isolated control plane/worker, project definition validation, contexts, plan/apply/status, and the empty-directory-to-distributed quickstart."
+    },
+    {
+      "area": "operations",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/backup.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/runbook-operations.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/state-ownership.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestBackupManifestIncludesRecoveryState$' .",
+            "kind": "test",
+            "name": "TestBackupManifestIncludesRecoveryState",
+            "path": "backup_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestBackupExcludesSecrets$' .",
+            "kind": "test",
+            "name": "TestBackupExcludesSecrets",
+            "path": "backup_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestBackupVerifyCommand$' ./internal/cli",
+            "kind": "test",
+            "name": "TestBackupVerifyCommand",
+            "path": "internal/cli/backup_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestScheduledBackupArtifactPassesRestoreDrillAndVerify$' .",
+            "kind": "test",
+            "name": "TestScheduledBackupArtifactPassesRestoreDrillAndVerify",
+            "path": "backup_restore_drill_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestBackupRestoreRoundTrip$' ./conformance",
+            "kind": "test",
+            "name": "TestBackupRestoreRoundTrip",
+            "path": "conformance/backup_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestThirdAuditB5CrossFeatureBackfillBackupRestoreProgress$' .",
+            "kind": "test",
+            "name": "TestThirdAuditB5CrossFeatureBackfillBackupRestoreProgress",
+            "path": "third_audit_cross_feature_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestScheduledBackupArtifactPassesRestoreDrillAndVerify$' .",
+            "kind": "test",
+            "name": "TestScheduledBackupArtifactPassesRestoreDrillAndVerify",
+            "path": "backup_restore_drill_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "go test -count=1 -run '^TestBackupRestorePublicationCrashBoundariesConverge$' .",
+            "kind": "test",
+            "name": "TestBackupRestorePublicationCrashBoundariesConverge",
+            "path": "restore_boundary_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestBackupConcurrentWritesRestoreProperty$' .",
+            "kind": "test",
+            "name": "TestBackupConcurrentWritesRestoreProperty",
+            "path": "backup_properties_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestBackupCaptureReferenceSkewFaultsAreRefused$' .",
+            "kind": "test",
+            "name": "TestBackupCaptureReferenceSkewFaultsAreRefused",
+            "path": "backup_properties_test.go"
+          },
+          {
+            "caveat": "Smoke baseline measured; full profile requires ext4 qualification runner.",
+            "command": "scripts/benchmarks.sh --mode smoke --bench '^BenchmarkBackupWithCAS$'",
+            "doc": "docs/benchmarks.md",
+            "kind": "benchmark",
+            "name": "BenchmarkBackupWithCAS",
+            "path": "recovery_bench_test.go"
+          }
+        ]
+      },
+      "id": "backup-restore",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "benchmark": 1,
+          "test": 10
+        },
+        "executableEvidenceCount": 11,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Backup archives, verification, restore drill, schedules, and secret exclusion",
+      "qualification": {
+        "evidenceByKind": {
+          "benchmark": 1,
+          "doc": 3,
+          "test": 10
+        },
+        "evidenceCountTotal": 14,
+        "evidenceCounts": {
+          "L1": 3,
+          "L2": 4,
+          "L3": 3,
+          "L4": 4,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L5: the operator baseline restore scenario (backup/verify/isolated restore-drill) is implemented but no baseline capture is recorded; the manual stop/extract/start live restore and off-host copy remain stopwatch procedures.",
+          "L6: no feature-level release qualification signoff is committed."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "State-inventory-driven tar.gz backups with manifests/checksums, read-only verification, isolated restore drill, scheduled backups, and excluded secrets/caches."
+    },
+    {
+      "area": "operations",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/storage-retention.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/disk-pressure.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/capacity-planning.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/runbook-alerts.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestGCCLIDryRunAndConfirmation$' ./internal/cli",
+            "kind": "test",
+            "name": "TestGCCLIDryRunAndConfirmation",
+            "path": "internal/cli/gc_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestJSONContractStorageShapes$' ./internal/cli",
+            "kind": "test",
+            "name": "TestJSONContractStorageShapes",
+            "path": "internal/cli/json_contracts_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestRetentionApplyPreservesLineageManifestReplayAndArtifactEvidence$' .",
+            "kind": "test",
+            "name": "TestRetentionApplyPreservesLineageManifestReplayAndArtifactEvidence",
+            "path": "retention_evidence_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestGCPlanDryRunReachabilityAndNoSideEffects$' .",
+            "kind": "test",
+            "name": "TestGCPlanDryRunReachabilityAndNoSideEffects",
+            "path": "gc_plan_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestDeliveryCompactionRetentionAndSafety$' .",
+            "kind": "test",
+            "name": "TestDeliveryCompactionRetentionAndSafety",
+            "path": "delivery_retention_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestDiskPressureHysteresisPauseSafeReclaimFaultAndRecovery$' .",
+            "kind": "test",
+            "name": "TestDiskPressureHysteresisPauseSafeReclaimFaultAndRecovery",
+            "path": "diskpressure_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "go test -count=1 -run '^TestGCPlanAndSafeCollectionProtectManifestEvidence$' .",
+            "kind": "test",
+            "name": "TestGCPlanAndSafeCollectionProtectManifestEvidence",
+            "path": "retention_evidence_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestUnreadableJobEvidenceReportsExplicitGapAndBlocksGC$' .",
+            "kind": "test",
+            "name": "TestUnreadableJobEvidenceReportsExplicitGapAndBlocksGC",
+            "path": "retention_evidence_test.go"
+          },
+          {
+            "caveat": "Smoke and 100k tmpfs override measured; full 1M terminal-directory target remains unrun.",
+            "command": "scripts/benchmarks.sh --mode smoke --bench '^BenchmarkRetentionSweep$'",
+            "doc": "docs/benchmarks.md",
+            "kind": "benchmark",
+            "name": "BenchmarkRetentionSweep",
+            "path": "recovery_bench_test.go"
+          }
+        ]
+      },
+      "id": "retention-gc-storage",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "benchmark": 1,
+          "test": 8
+        },
+        "executableEvidenceCount": 9,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Storage accounting, retention, GC plans, disk pressure, and capacity",
+      "qualification": {
+        "evidenceByKind": {
+          "benchmark": 1,
+          "doc": 4,
+          "test": 8
+        },
+        "evidenceCountTotal": 13,
+        "evidenceCounts": {
+          "L1": 4,
+          "L2": 3,
+          "L3": 3,
+          "L4": 3,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L4 scale caveat: full 1,000,000-directory RetentionSweep is unrun (host inode/time budget); do not present smoke/100k as the full baseline.",
+          "L5: no recorded operator baseline for retention/GC plan and disk-pressure diagnosis.",
+          "L6: no feature-level release qualification signoff is committed."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Storage ownership/accounting, read-only retention/GC plans, protected safe collection, delivery compaction, disk-pressure admission control, and capacity reporting."
+    },
+    {
+      "area": "correctness",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/recovery-indexes.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/correctness-invariants.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/lifecycle-models.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/migrations.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestBranchRetargetJournalRecoveryIdempotent$' .",
+            "kind": "test",
+            "name": "TestBranchRetargetJournalRecoveryIdempotent",
+            "path": "branch_integrity_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestStartupRecoveryAbandonsTerminalRejectedOpenCommit$' .",
+            "kind": "test",
+            "name": "TestStartupRecoveryAbandonsTerminalRejectedOpenCommit",
+            "path": "commit_lifecycle_abandoned_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestBackupRestoreBackfillRecords$' .",
+            "kind": "test",
+            "name": "TestBackupRestoreBackfillRecords",
+            "path": "backup_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestMidFlightJobRecordedFailedOnRestart$' ./conformance",
+            "kind": "test",
+            "name": "TestMidFlightJobRecordedFailedOnRestart",
+            "path": "conformance/lifecycle_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestRestartKeepsDataAndPipelines$' ./conformance",
+            "kind": "test",
+            "name": "TestRestartKeepsDataAndPipelines",
+            "path": "conformance/lifecycle_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestBackupRestoreTransactionCrashBoundariesConverge$' .",
+            "kind": "test",
+            "name": "TestBackupRestoreTransactionCrashBoundariesConverge",
+            "path": "restore_boundary_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "go test -count=1 -run '^TestTransactionCrashApplyRecoversExactlyOnce$' .",
+            "kind": "test",
+            "name": "TestTransactionCrashApplyRecoversExactlyOnce",
+            "path": "crash_harness_p1_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPublicationCrashHarnessStopsAtEveryBoundary$' .",
+            "kind": "test",
+            "name": "TestPublicationCrashHarnessStopsAtEveryBoundary",
+            "path": "crash_harness_p1_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestP2PublicationJournalCrashBeforeIntent$' .",
+            "kind": "test",
+            "name": "TestP2PublicationJournalCrashBeforeIntent",
+            "path": "recovery_journal_p2_test.go"
+          },
+          {
+            "command": "make test-lifecycle",
+            "kind": "gate",
+            "path": "docs/lifecycle-models.md"
+          }
+        ]
+      },
+      "id": "recovery-transactions",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "gate": 1,
+          "test": 9
+        },
+        "executableEvidenceCount": 10,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Crash recovery, publication/transaction journals, and interrupted operations",
+      "qualification": {
+        "evidenceByKind": {
+          "doc": 4,
+          "gate": 1,
+          "test": 9
+        },
+        "evidenceCountTotal": 14,
+        "evidenceCounts": {
+          "L1": 4,
+          "L2": 3,
+          "L3": 3,
+          "L4": 4,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L5: no clean-environment operator baseline for daemon crash/restart or interrupted transaction recovery (the baseline script only measures stale-head commit recovery).",
+          "L6: lifecycle/crash evidence is gated in CI/release-qualify, but no feature-level release signoff is recorded."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Startup recovery, transaction idempotency/recovery, publication journals, branch retarget recovery, and deterministic lifecycle models."
+    },
+    {
+      "area": "correctness",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/compatibility.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/compatibility-binary-matrix.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/upgrade-recovery.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/migrations.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestMigrationFixtureProvenanceAndDirectories$' .",
+            "kind": "test",
+            "name": "TestMigrationFixtureProvenanceAndDirectories",
+            "path": "metadata_migrations_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPreviousReleaseStateFixturesLoadAndMigrate$' .",
+            "kind": "test",
+            "name": "TestPreviousReleaseStateFixturesLoadAndMigrate",
+            "path": "metadata_migrations_test.go"
+          },
+          {
+            "command": "scripts/compat-matrix-test.sh",
+            "kind": "script",
+            "path": "scripts/compat-matrix-test.sh"
+          }
+        ],
+        "L3": [
+          {
+            "command": "make test-compatibility",
+            "kind": "test",
+            "name": "TestCompatibilityMatrixOldCLIHTTPEndpointsAndBodiesAcceptedByCurrentDaemon",
+            "path": "compatibility_matrix_test.go"
+          },
+          {
+            "command": "make test-compatibility",
+            "kind": "test",
+            "name": "TestCompatibilityMatrixMixedWorkerDaemonWireContracts",
+            "path": "compatibility_matrix_test.go"
+          },
+          {
+            "command": "make test-compatibility",
+            "kind": "test",
+            "name": "TestCompatibilityMatrixExpectedOutcomes",
+            "path": "compatibility_matrix_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "go test -count=1 -run '^TestSyntheticLegacyRecordsMigratePreservingFields$' .",
+            "kind": "test",
+            "name": "TestSyntheticLegacyRecordsMigratePreservingFields",
+            "path": "metadata_migrations_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPreviousReleaseBackupFixturesHaveExplicitLimitations$' .",
+            "kind": "test",
+            "name": "TestPreviousReleaseBackupFixturesHaveExplicitLimitations",
+            "path": "metadata_migrations_test.go"
+          },
+          {
+            "command": "make test-compatibility-releases",
+            "kind": "script",
+            "note": "Network-dependent pinned-release matrix is opt-in/unrun by default; offline stub harness self-test is deterministic.",
+            "path": "scripts/compat-matrix.sh"
+          }
+        ]
+      },
+      "id": "compatibility-migrations",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "script": 2,
+          "test": 7
+        },
+        "executableEvidenceCount": 9,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Mixed-version compatibility, metadata migrations, and upgrade recovery",
+      "qualification": {
+        "evidenceByKind": {
+          "doc": 4,
+          "script": 2,
+          "test": 7
+        },
+        "evidenceCountTotal": 13,
+        "evidenceCounts": {
+          "L1": 4,
+          "L2": 3,
+          "L3": 3,
+          "L4": 3,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L4 unrun item: the network-dependent released-binary matrix (make test-compatibility-releases) is opt-in and has no recorded run in default qualification.",
+          "L5: no recorded clean-environment operator upgrade/rollback baseline; live upgrade drill notes one NotReady node excluded.",
+          "L6: compatibility matrix is release-gated, but no feature-level release signoff is recorded."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Mixed old/new CLI/daemon/worker protocol contract matrix, previous-release state fixtures, ordered idempotent migrations, and pre-upgrade backup recovery."
+    },
+    {
+      "area": "operations",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/runbook-operations.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/runbook-alerts.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/metrics.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/deep-check.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/trace.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/artifacts-cli.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestDoctorUnavailableAndSecretRedaction$' ./internal/cli",
+            "kind": "test",
+            "name": "TestDoctorUnavailableAndSecretRedaction",
+            "path": "internal/cli/doctor_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestExplainCLIJSONAndHuman$' ./internal/cli",
+            "kind": "test",
+            "name": "TestExplainCLIJSONAndHuman",
+            "path": "internal/cli/explain_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestCheckDeepCLIContract$' ./internal/cli",
+            "kind": "test",
+            "name": "TestCheckDeepCLIContract",
+            "path": "internal/cli/check_deep_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestJobCompareAttemptsAndTiming$' ./internal/cli",
+            "kind": "test",
+            "name": "TestJobCompareAttemptsAndTiming",
+            "path": "internal/cli/job_compare_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestHealthEndpointAndCheckCompatibility$' .",
+            "kind": "test",
+            "name": "TestHealthEndpointAndCheckCompatibility",
+            "path": "health_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestMetricsOperationalAlertsGaugesAndNoSecretLeak$' .",
+            "kind": "test",
+            "name": "TestMetricsOperationalAlertsGaugesAndNoSecretLeak",
+            "path": "alerts_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestDatasetTraceMultiDatumEvidenceAndDeterminism$' .",
+            "kind": "test",
+            "name": "TestDatasetTraceMultiDatumEvidenceAndDeterminism",
+            "path": "api_trace_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestMetricsEndpoint$' ./conformance",
+            "kind": "test",
+            "name": "TestMetricsEndpoint",
+            "path": "conformance/metrics_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "go test -count=1 -run '^TestDeepCheckAPIContractAndReadOnly$' .",
+            "kind": "test",
+            "name": "TestDeepCheckAPIContractAndReadOnly",
+            "path": "deep_check_api_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestRunDrillDeepValid$' ./internal/backup",
+            "kind": "test",
+            "name": "TestRunDrillDeepValid",
+            "path": "internal/backup/drill_deep_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestAlertCatalogRunbookAndHealthyEmpty$' .",
+            "kind": "test",
+            "name": "TestAlertCatalogRunbookAndHealthyEmpty",
+            "path": "alerts_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestDatasetTraceMissingArtifactAndMissingManifest$' .",
+            "kind": "test",
+            "name": "TestDatasetTraceMissingArtifactAndMissingManifest",
+            "path": "api_trace_test.go"
+          }
+        ]
+      },
+      "id": "observability-diagnostics",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "test": 12
+        },
+        "executableEvidenceCount": 12,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Health/doctor, explain, metrics/alerts, deep check, trace, artifacts, logs, job compare",
+      "qualification": {
+        "evidenceByKind": {
+          "doc": 6,
+          "test": 12
+        },
+        "evidenceCountTotal": 18,
+        "evidenceCounts": {
+          "L1": 6,
+          "L2": 4,
+          "L3": 4,
+          "L4": 4,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L5: queue diagnosis and failed datum identification have deterministic baseline scenarios in scripts/operator-experience-baseline.sh, but no baseline capture is recorded; interactive dashboard/web UI inspection remains manual/stopwatch.",
+          "L6: no feature-level release qualification signoff for operator diagnostics is recorded."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Operator diagnostics and observability surfaces, bounded JSON contracts, alert runbook mapping, semantic deep consistency check, dataset trace, artifacts/fetch, logs, and job comparison."
+    },
+    {
+      "area": "fleet",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/worker-placement.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/worker-draining.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/rolling-upgrades.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/capabilities.md"
+          },
+          {
+            "kind": "adr",
+            "path": "docs/adr/0006-worker-placement-scoring.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestPlacementScoreExample1HeterogeneousFleet$' .",
+            "kind": "test",
+            "name": "TestPlacementScoreExample1HeterogeneousFleet",
+            "path": "placement_score_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestWorkerDrainAPIStatusAndActions$' .",
+            "kind": "test",
+            "name": "TestWorkerDrainAPIStatusAndActions",
+            "path": "api_worker_drain_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestHostDrainCLIStatusJSONAndHuman$' ./internal/cli",
+            "kind": "test",
+            "name": "TestHostDrainCLIStatusJSONAndHuman",
+            "path": "internal/cli/host_drain_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestCapabilitiesEndpointAdvertisesProtocolAndFeatures$' .",
+            "kind": "test",
+            "name": "TestCapabilitiesEndpointAdvertisesProtocolAndFeatures",
+            "path": "capabilities_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestPlacementLabels$' ./conformance",
+            "kind": "test",
+            "name": "TestPlacementLabels",
+            "path": "conformance/container_test.go"
+          },
+          {
+            "command": "make test-compatibility",
+            "kind": "test",
+            "name": "TestCompatibilityMatrixMixedWorkerDaemonWireContracts",
+            "path": "compatibility_matrix_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestThirdAuditCrossFeatureCacheRevisionIdentity$' .",
+            "kind": "test",
+            "name": "TestThirdAuditCrossFeatureCacheRevisionIdentity",
+            "path": "third_audit_cross_feature_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "go test -count=1 -run '^TestWorkerDrainPersistsAcrossRestart$' .",
+            "kind": "test",
+            "name": "TestWorkerDrainPersistsAcrossRestart",
+            "path": "worker_drain_lifecycle_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestWorkerDrainTimeoutCancelPolicy$' .",
+            "kind": "test",
+            "name": "TestWorkerDrainTimeoutCancelPolicy",
+            "path": "worker_drain_lifecycle_test.go"
+          },
+          {
+            "command": "scripts/rolling-upgrade-smoke.sh",
+            "kind": "script",
+            "path": "scripts/rolling-upgrade-smoke.sh"
+          },
+          {
+            "command": "scripts/rollout-rollback-drill.sh",
+            "kind": "script",
+            "path": "scripts/rollout-rollback-drill.sh"
+          },
+          {
+            "kind": "doc",
+            "note": "Stub drill measured; live-cluster drill recorded with talos-koo-1jr excluded.",
+            "path": "docs/rollout-rollback-drill.md"
+          }
+        ]
+      },
+      "id": "worker-fleet-placement-draining",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "script": 2,
+          "test": 9
+        },
+        "executableEvidenceCount": 11,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Worker placement, draining, capability negotiation, and rolling fleet upgrades",
+      "qualification": {
+        "evidenceByKind": {
+          "adr": 1,
+          "doc": 5,
+          "script": 2,
+          "test": 9
+        },
+        "evidenceCountTotal": 17,
+        "evidenceCounts": {
+          "L1": 5,
+          "L2": 4,
+          "L3": 3,
+          "L4": 5,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L4 unrun item: talos-koo-1jr node recovery/worker qualification remains deferred; the live-cluster drill does not cover it.",
+          "L5: no clean-environment fleet operator baseline (drain/upgrade timing) is recorded; live Kubernetes scheduling/drain latency is manual/stopwatch.",
+          "L6: no feature-level release qualification signoff is committed."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Placement labels/constraints/scoring, worker cache/streaming, drain/undrain with persisted marks, capability/protocol negotiation, and staged rolling upgrade/rollback scripts."
+    },
+    {
+      "area": "ingestion",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/watch.md"
+          },
+          {
+            "kind": "adr",
+            "path": "docs/adr/0008-source-connectors.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/workflows.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestSyncBatchesDeterministicRevisionsAndJournal$' ./internal/watch",
+            "kind": "test",
+            "name": "TestSyncBatchesDeterministicRevisionsAndJournal",
+            "path": "internal/watch/watch_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestCorruptJournalDetectedAndRebuiltConverges$' ./internal/watch",
+            "kind": "test",
+            "name": "TestCorruptJournalDetectedAndRebuiltConverges",
+            "path": "internal/watch/watch_hardening_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestWatchLargeFileStreamsBoundedMemory$' ./internal/watch",
+            "kind": "test",
+            "name": "TestWatchLargeFileStreamsBoundedMemory",
+            "path": "internal/watch/watch_stream_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestGitPushCommitsAndTriggers$' ./conformance",
+            "kind": "test",
+            "name": "TestGitPushCommitsAndTriggers",
+            "path": "conformance/git_input_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestGitDeltaAppliesEditAndTriggers$' ./conformance",
+            "kind": "test",
+            "name": "TestGitDeltaAppliesEditAndTriggers",
+            "path": "conformance/git_delta_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestThirdAuditWatchSimultaneousWritersConverge$' ./internal/watch",
+            "kind": "test",
+            "name": "TestThirdAuditWatchSimultaneousWritersConverge",
+            "path": "internal/watch/third_audit_writers_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "go test -count=1 -run '^TestDaemonRestartMidBatchRecoversWithoutPartialRevision$' ./internal/watch",
+            "kind": "test",
+            "name": "TestDaemonRestartMidBatchRecoversWithoutPartialRevision",
+            "path": "internal/watch/watch_hardening_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestWatchStreamPartialUploadFailureCleansUpAndRecovers$' ./internal/watch",
+            "kind": "test",
+            "name": "TestWatchStreamPartialUploadFailureCleansUpAndRecovers",
+            "path": "internal/watch/watch_stream_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestGitDeltaStaleBaseFailsThenRecovers$' ./conformance",
+            "kind": "test",
+            "name": "TestGitDeltaStaleBaseFailsThenRecovers",
+            "path": "conformance/git_delta_test.go"
+          }
+        ]
+      },
+      "id": "watch-git-sources",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "test": 9
+        },
+        "executableEvidenceCount": 9,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Filesystem watch, git source connectors, and durable watch journals",
+      "qualification": {
+        "evidenceByKind": {
+          "adr": 1,
+          "doc": 2,
+          "test": 9
+        },
+        "evidenceCountTotal": 12,
+        "evidenceCounts": {
+          "L1": 3,
+          "L2": 3,
+          "L3": 3,
+          "L4": 3,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L5: no recorded clean-environment operator baseline for watch/git ingestion setup and recovery.",
+          "L6: no feature-level release qualification signoff is committed."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Durable debounced filesystem watch with restart/recovery journal, git clone/push/delta bindings, and bounded-memory streaming uploads."
+    },
+    {
+      "area": "execution",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/streaming-transfer.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/workflows.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestStageBlobDigestSizeAndBounds$' ./internal/store",
+            "kind": "test",
+            "name": "TestStageBlobDigestSizeAndBounds",
+            "path": "internal/store/stream_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestCLIPutStreamsDigestAndProgress$' ./internal/cli",
+            "kind": "test",
+            "name": "TestCLIPutStreamsDigestAndProgress",
+            "path": "internal/cli/stream_put_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestServiceLocalContainerReachable$' ./conformance",
+            "kind": "test",
+            "name": "TestServiceLocalContainerReachable",
+            "path": "conformance/container_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestSpoutPipelines$' ./conformance",
+            "kind": "test",
+            "name": "TestSpoutPipelines",
+            "path": "conformance/container_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestSpoutEpochsAndMarker$' ./conformance",
+            "kind": "test",
+            "name": "TestSpoutEpochsAndMarker",
+            "path": "conformance/container_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestServicePipeline$' ./conformance",
+            "kind": "test",
+            "name": "TestServicePipeline",
+            "path": "conformance/service_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestLargeFilesPassThroughByteForByte$' ./conformance",
+            "kind": "test",
+            "name": "TestLargeFilesPassThroughByteForByte",
+            "path": "conformance/dataplane_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "caveat": "Scaled 512 MiB/1 GiB materialization measured; full 50 GiB / 8 GiB cgroup qualification has not run.",
+            "command": "go test . -run '^$' -bench '^BenchmarkStreamingWorkerMaterialization$' -benchtime=1x",
+            "doc": "docs/streaming-transfer.md",
+            "kind": "benchmark",
+            "name": "BenchmarkStreamingWorkerMaterialization",
+            "path": "streaming_transfer_bench_test.go"
+          },
+          {
+            "caveat": "Recorded 10 GiB legacy JSON/base64 loopback transfer; not a 50 GiB streaming qualification.",
+            "command": "scripts/benchmarks.sh --mode full --bench '^BenchmarkWorkerInputTransfer$'",
+            "doc": "docs/streaming-transfer.md",
+            "kind": "benchmark",
+            "name": "BenchmarkWorkerInputTransfer",
+            "path": "large_scale_bench_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestWatchLargeFileStreamsBoundedMemory$' ./internal/watch",
+            "kind": "test",
+            "name": "TestWatchLargeFileStreamsBoundedMemory",
+            "path": "internal/watch/watch_stream_test.go"
+          }
+        ]
+      },
+      "id": "streaming-transfer-service-spout",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "benchmark": 2,
+          "test": 8
+        },
+        "executableEvidenceCount": 10,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Streaming transfer, service pipelines, and spout pipelines",
+      "qualification": {
+        "evidenceByKind": {
+          "benchmark": 2,
+          "doc": 2,
+          "test": 8
+        },
+        "evidenceCountTotal": 12,
+        "evidenceCounts": {
+          "L1": 2,
+          "L2": 3,
+          "L3": 4,
+          "L4": 3,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L4 unrun item: full 50 GiB file / 8 GiB cgroup streaming qualification has not been run; only scaled materialization and 10 GiB legacy transfer baselines exist.",
+          "L5: no recorded clean-environment operator baseline for real container streaming/service/spout workflows.",
+          "L6: no feature-level release qualification signoff is committed."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Streaming blob upload/worker materialization, service pipelines, and spout long-running pipelines with epochs/markers."
+    },
+    {
+      "area": "sdk",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/sdk.md"
+          },
+          {
+            "kind": "adr",
+            "path": "docs/adr/0005-python-sdk.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "cd sdk/python && PYTHONPATH=src:. python3 -m unittest discover -s tests -t . -p 'test_*.py'",
+            "kind": "test",
+            "name": "CommitTransactionTests",
+            "path": "sdk/python/tests/unit/test_client_fake_server.py"
+          },
+          {
+            "command": "cd sdk/python && PYTHONPATH=src:. python3 -m unittest discover -s tests -t . -p 'test_*.py'",
+            "kind": "test",
+            "name": "LargeStreamingTests",
+            "path": "sdk/python/tests/unit/test_streaming_fake_server.py"
+          },
+          {
+            "kind": "ci",
+            "path": ".github/workflows/sdk.yml",
+            "step": "SDK unit tests, build wheel/sdist, install wheel smoke test (SANDMAN_TEST_INTEGRATION=0)"
+          }
+        ]
+      },
+      "id": "python-sdk",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "ci": 1,
+          "test": 2
+        },
+        "executableEvidenceCount": 3,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Python SDK (sync/async client, typed models, streaming, errors)",
+      "qualification": {
+        "evidenceByKind": {
+          "adr": 1,
+          "ci": 1,
+          "doc": 1,
+          "test": 2
+        },
+        "evidenceCountTotal": 5,
+        "evidenceCounts": {
+          "L1": 2,
+          "L2": 3,
+          "L3": 0,
+          "L4": 0,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L3: real-daemon integration tests under sdk/python/tests/integration are opt-in and not wired into the default SDK CI gate; no recorded integration pass is committed.",
+          "L4: no fault/scale/benchmark qualification for SDK streaming or concurrency.",
+          "L5: no clean-environment operator baseline for SDK install/first-call workflow.",
+          "L6: no feature-level release qualification signoff."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": false,
+          "L4": false,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2"
+        ],
+        "nextLevel": "L3",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L2",
+      "summary": "Typed sync and async HTTP client, streaming file helpers, replay/backfill/promotion/quality namespaces, redacted typed errors, and packaging artifacts."
+    },
+    {
+      "area": "security",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/security/public-private-boundary.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/security/sandman-threat-model.md"
+          },
+          {
+            "anchor": "Security posture",
+            "kind": "doc",
+            "path": "README.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestBasicAuthMiddleware$' .",
+            "kind": "test",
+            "name": "TestBasicAuthMiddleware",
+            "path": "auth_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestAPIHandlerAuthCoverage$' .",
+            "kind": "test",
+            "name": "TestAPIHandlerAuthCoverage",
+            "path": "auth_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestSecretStoreModes$' .",
+            "kind": "test",
+            "name": "TestSecretStoreModes",
+            "path": "secretfs_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestJSONErrorsNeverLeakSentinelSecrets$' ./internal/cli",
+            "kind": "test",
+            "name": "TestJSONErrorsNeverLeakSentinelSecrets",
+            "path": "internal/cli/json_contracts_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestBasicAuthGate$' ./conformance",
+            "kind": "test",
+            "name": "TestBasicAuthGate",
+            "path": "conformance/auth_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestSecretBindingSurvivesRestart$' ./conformance",
+            "kind": "test",
+            "name": "TestSecretBindingSurvivesRestart",
+            "path": "conformance/secrets_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestAuditRecordsRejectedAuth$' .",
+            "kind": "test",
+            "name": "TestAuditRecordsRejectedAuth",
+            "path": "audit_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestMetricsOperationalAlertsGaugesAndNoSecretLeak$' .",
+            "kind": "test",
+            "name": "TestMetricsOperationalAlertsGaugesAndNoSecretLeak",
+            "path": "alerts_test.go"
+          }
+        ]
+      },
+      "id": "auth-security-secrets",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "test": 8
+        },
+        "executableEvidenceCount": 8,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Optional HTTP Basic Auth, worker token, secret handling, audit trail, and redaction",
+      "qualification": {
+        "evidenceByKind": {
+          "doc": 3,
+          "test": 8
+        },
+        "evidenceCountTotal": 11,
+        "evidenceCounts": {
+          "L1": 3,
+          "L2": 4,
+          "L3": 4,
+          "L4": 0,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L4: no independent security audit, fuzz/crash harness, or recorded adversarial qualification for auth/secret surfaces.",
+          "L5: no clean-environment operator security/secret bootstrap baseline or rotation drill recorded.",
+          "L6: no feature-level release security signoff recorded."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": false,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3"
+        ],
+        "nextLevel": "L4",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L3",
+      "summary": "Optional HTTP Basic login, worker admission control, protected-value storage modes, mount isolation, audit trail, and redaction in JSON/errors/metrics."
+    },
+    {
+      "area": "operations",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/quotas.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/notifications.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestQuotasCLIStatusSetAndErrors$' ./internal/cli",
+            "kind": "test",
+            "name": "TestQuotasCLIStatusSetAndErrors",
+            "path": "internal/cli/quotas_notifications_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestNotificationsCLIStatusSetTestAndErrors$' ./internal/cli",
+            "kind": "test",
+            "name": "TestNotificationsCLIStatusSetTestAndErrors",
+            "path": "internal/cli/quotas_notifications_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestQuotaConfigValidationAPIAndPersistence$' .",
+            "kind": "test",
+            "name": "TestQuotaConfigValidationAPIAndPersistence",
+            "path": "quotas_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestNotificationConfigValidationFilteringAndDeduplication$' .",
+            "kind": "test",
+            "name": "TestNotificationConfigValidationFilteringAndDeduplication",
+            "path": "notifications_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestQuotaOrchestratorRefusalSettlesStructuredJobFailure$' .",
+            "kind": "test",
+            "name": "TestQuotaOrchestratorRefusalSettlesStructuredJobFailure",
+            "path": "quotas_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestNotificationEmailTemplateAndFailureRedaction$' .",
+            "kind": "test",
+            "name": "TestNotificationEmailTemplateAndFailureRedaction",
+            "path": "notifications_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestQuotaAdmissionRefusalQueueOverridesAndRestartAccounting$' .",
+            "kind": "test",
+            "name": "TestQuotaAdmissionRefusalQueueOverridesAndRestartAccounting",
+            "path": "quotas_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "go test -count=1 -run '^TestQuotaConcurrentAdmissionsWithoutLeaks$' .",
+            "kind": "test",
+            "name": "TestQuotaConcurrentAdmissionsWithoutLeaks",
+            "path": "quotas_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestNotificationRetriesRestartRedactionAndBoundedDead$' .",
+            "kind": "test",
+            "name": "TestNotificationRetriesRestartRedactionAndBoundedDead",
+            "path": "notifications_test.go"
+          }
+        ]
+      },
+      "id": "quotas-notifications",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "test": 9
+        },
+        "executableEvidenceCount": 9,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Quota admission and notification delivery",
+      "qualification": {
+        "evidenceByKind": {
+          "doc": 2,
+          "test": 9
+        },
+        "evidenceCountTotal": 11,
+        "evidenceCounts": {
+          "L1": 2,
+          "L2": 4,
+          "L3": 3,
+          "L4": 2,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L5: no recorded clean-environment operator baseline for quota refusal diagnosis or notification retry/dead-letter handling with real external endpoints.",
+          "L6: no feature-level release qualification signoff recorded."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Declarative quota configs/admission refusals/queue overrides and notification config, filtering, bounded retries, redaction, and delivery."
+    },
+    {
+      "area": "integration",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/context-packs.md"
+          },
+          {
+            "anchor": "Context packs",
+            "kind": "doc",
+            "path": "README.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestMCPHandshake$' .",
+            "kind": "test",
+            "name": "TestMCPHandshake",
+            "path": "mcp_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestMCPToolsList$' .",
+            "kind": "test",
+            "name": "TestMCPToolsList",
+            "path": "mcp_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestContextCoverageJSON$' ./internal/cli",
+            "kind": "test",
+            "name": "TestContextCoverageJSON",
+            "path": "internal/cli/context_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestContextValidateRejectsMissingPackFiles$' ./internal/cli",
+            "kind": "test",
+            "name": "TestContextValidateRejectsMissingPackFiles",
+            "path": "internal/cli/context_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestMCPToolsCall_RealResources$' .",
+            "kind": "test",
+            "name": "TestMCPToolsCall_RealResources",
+            "path": "mcp_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestMCPConcurrentSessions$' .",
+            "kind": "test",
+            "name": "TestMCPConcurrentSessions",
+            "path": "mcp_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestSharedPortRouting$' .",
+            "kind": "test",
+            "name": "TestSharedPortRouting",
+            "path": "mcp_test.go"
+          }
+        ]
+      },
+      "id": "mcp-context-packs",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "test": 7
+        },
+        "executableEvidenceCount": 7,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "MCP endpoint and validated context packs",
+      "qualification": {
+        "evidenceByKind": {
+          "doc": 2,
+          "test": 7
+        },
+        "evidenceCountTotal": 9,
+        "evidenceCounts": {
+          "L1": 2,
+          "L2": 4,
+          "L3": 3,
+          "L4": 0,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L4: no fault/scale qualification for MCP sessions or context-pack edge cases.",
+          "L5: no recorded clean-environment operator baseline for MCP/context-pack workflows.",
+          "L6: no feature-level release qualification signoff recorded."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": false,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3"
+        ],
+        "nextLevel": "L4",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L3",
+      "summary": "Shared-port MCP JSON-RPC server, tool catalog over repos/pipelines/jobs/context, and read-only declarative context-pack validation/coverage/trace."
+    },
+    {
+      "area": "data-plane",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/dataset-analysis.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/dataset-analysis-contracts.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "go test -count=1 -run '^TestDatasetCLIJSONAndHuman$' ./internal/cli",
+            "kind": "test",
+            "name": "TestDatasetCLIJSONAndHuman",
+            "path": "internal/cli/dataset_analysis_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestDatasetContractsGoldenHumanAndJSON$' ./internal/cli",
+            "kind": "test",
+            "name": "TestDatasetContractsGoldenHumanAndJSON",
+            "path": "internal/cli/dataset_contracts_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestDatasetDiffRevisionsRenamesAndPagination$' .",
+            "kind": "test",
+            "name": "TestDatasetDiffRevisionsRenamesAndPagination",
+            "path": "api_dataset_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "command": "go test -count=1 -run '^TestDatasetLineageMultiStageAndMissingEvidence$' .",
+            "kind": "test",
+            "name": "TestDatasetLineageMultiStageAndMissingEvidence",
+            "path": "api_dataset_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestDatasetImpactFanOutStoppedAndBranches$' .",
+            "kind": "test",
+            "name": "TestDatasetImpactFanOutStoppedAndBranches",
+            "path": "api_dataset_test.go"
+          }
+        ]
+      },
+      "id": "dataset-analysis",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "test": 5
+        },
+        "executableEvidenceCount": 5,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Dataset diff, lineage, and impact analysis",
+      "qualification": {
+        "evidenceByKind": {
+          "doc": 2,
+          "test": 5
+        },
+        "evidenceCountTotal": 7,
+        "evidenceCounts": {
+          "L1": 2,
+          "L2": 3,
+          "L3": 2,
+          "L4": 0,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L4: no fault/scale/deep-consistency qualification for dataset analysis.",
+          "L5: no recorded clean-environment operator baseline for dataset diff/lineage/impact workflows.",
+          "L6: no feature-level release qualification signoff recorded."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": false,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3"
+        ],
+        "nextLevel": "L4",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L3",
+      "summary": "Read-only dataset diff, lineage, and blast-radius impact APIs/CLI with stable JSON contracts and bounded query mapping."
+    }
+  ],
+  "kind": "sandman-qualification-matrix",
+  "limitations": [
+    "The matrix is derived mechanically from the qualification registry; it does not execute tests, benchmarks, clean-environment baselines, or release gates.",
+    "Implemented means executable evidence is registered, not that every capability or edge case is complete.",
+    "Qualification levels are capped by the registry observedLevel; L5/L6 evidence is never inferred from cleaner documentation or lower-level tests.",
+    "Regenerate with scripts/qualification-matrix.sh --write and verify with scripts/qualification-matrix.sh --check."
+  ],
+  "schemaVersion": 1,
+  "source": {
+    "levelDefinitions": [
+      {
+        "id": "L1",
+        "name": "Documented contract",
+        "summary": "Authoritative documentation defines the user-visible contract, limits, and failure behavior."
+      },
+      {
+        "id": "L2",
+        "name": "Deterministic component verified",
+        "summary": "Bounded deterministic unit or in-process tests exercise the component and are wired into a Make target or CI step."
+      },
+      {
+        "id": "L3",
+        "name": "Integrated boundary verified",
+        "summary": "Black-box conformance, CLI/API JSON contract, or end-to-end tests exercise real daemon/CLI/store/HTTP boundaries."
+      },
+      {
+        "id": "L4",
+        "name": "Deep or boundary verified",
+        "summary": "Semantic/deep consistency checks, crash/fault/boundary tests, or recorded scale benchmark baselines verify behavior beyond the happy path."
+      },
+      {
+        "id": "L5",
+        "name": "Clean-environment operator qualified",
+        "summary": "The documented operator workflow is executed in an isolated clean environment with a recorded measured baseline and documented limitations."
+      },
+      {
+        "id": "L6",
+        "name": "Release-gate qualified",
+        "summary": "Feature evidence is enforced by release-qualification gates and a release review/checklist records a passing qualification result."
+      }
+    ],
+    "registry": "docs/qualification-registry.json",
+    "registryDigestSha256": "d99d03975b260d2276aa8167b236bf379a641d6a8b9b09e614a8e160935ee2a6",
+    "registryKind": "sandman-qualification-registry",
+    "registrySchemaVersion": 1
+  },
+  "summary": {
+    "areas": {
+      "correctness": 2,
+      "data-lifecycle": 1,
+      "data-plane": 2,
+      "developer-experience": 1,
+      "execution": 2,
+      "fleet": 1,
+      "historical-execution": 2,
+      "ingestion": 1,
+      "integration": 1,
+      "operations": 4,
+      "quality": 1,
+      "sdk": 1,
+      "security": 1
+    },
+    "documentedOnly": 0,
+    "evidenceByKind": {
+      "adr": 7,
+      "benchmark": 5,
+      "ci": 1,
+      "doc": 54,
+      "gate": 2,
+      "schema": 1,
+      "script": 5,
+      "test": 176
+    },
+    "evidenceRecords": 251,
+    "features": 20,
+    "highestObservedLevel": "L4",
+    "implemented": 20,
+    "operatorQualified": 0,
+    "qualifiedAtLeast": {
+      "L1": 20,
+      "L2": 20,
+      "L3": 19,
+      "L4": 16,
+      "L5": 0,
+      "L6": 0
+    },
+    "qualifiedByLevel": {
+      "L1": 0,
+      "L2": 1,
+      "L3": 3,
+      "L4": 16,
+      "L5": 0,
+      "L6": 0
+    },
+    "releaseQualified": 0,
+    "unearnedLevels": [
+      "L5",
+      "L6"
+    ]
+  }
+}

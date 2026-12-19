@@ -44,6 +44,15 @@ scripts/compat-matrix.sh --prepare-only --results /tmp/compat-prepare.json
 
 # Offline deterministic self-test (fake release assets, no external network).
 scripts/compat-matrix-test.sh
+
+# Make targets: deterministic offline self-test and opt-in real matrix.
+make test-compatibility-binary
+make test-compatibility-releases
+
+# Pass extra matrix flags through the opt-in target and choose the report path.
+make test-compatibility-releases \
+  COMPAT_MATRIX_RESULTS=/tmp/compat-results.json \
+  COMPAT_MATRIX_ARGS="--active-job-image alpine:3.21 --keep-work"
 ```
 
 Requirements: Bash 4+, `curl`, `awk`, `sed`, `grep`, `tr`, `wc`, and either
@@ -72,6 +81,42 @@ Flags:
 | `--prepare-only` | Download, verify, record asset lifecycle, and exit before starting daemons. |
 | `--startup-timeout SECONDS` | Daemon readiness timeout (default 20). |
 | `--active-job-image IMAGE` | Local Docker image used by active-job cases (default `alpine:latest`). |
+
+## Gates and CI wiring
+
+The harness has two deliberately separate lanes:
+
+| Lane | Command | Wiring | Failure semantics |
+| --- | --- | --- | --- |
+| Deterministic offline self-test | `make test-compatibility-binary` (`scripts/compat-matrix-test.sh`) | Part of `make release-qualify`; invoked by `scripts/release-check.sh`; `.github/workflows/go.yml` job `correctness` step `Released-binary compatibility harness self-test` | Non-zero exit fails the gate/step. `release-check.sh` prints `release-check: gate: released-binary compatibility harness self-test` and fails with `release-check: gate failed: released-binary compatibility harness self-test`. |
+| Real released-binary matrix (network + Docker) | `make test-compatibility-releases` / `scripts/compat-matrix.sh` | Explicit opt-in locally; `.github/workflows/compatibility-releases.yml` job `released-binary-matrix` on weekly schedule and `workflow_dispatch` (inputs `previous`, `current`, `active_job_image`) | Not a pull-request or push check and not required for branch protection. Docker/image preflight failure, lifecycle failure, any case mismatch, or strict result validation failure fails the job; no retries or `continue-on-error`. |
+
+The opt-in workflow job:
+
+- runs on `ubuntu-latest` with `--platform linux-amd64`, default tags
+  `v0.3.30`/`v0.3.31`, and default pinned active-job image `alpine:3.21`
+  (override via dispatch input; the script default remains `alpine:latest`);
+- preflights `docker info`, pulls/inspects the active-job image, and fails
+  explicitly if Docker or the image is unavailable instead of letting the
+  active-job cases silently record `unsupported`;
+- runs `scripts/compat-matrix.sh --results compat-matrix-results.json
+  --work-dir compat-matrix-work`;
+- validates that result format is `sandman-binary-compatibility-results`,
+  `status` is `pass`, `summary.mismatches` is `0`, and
+  `activeJobsAvailable` is `true`;
+- writes a compact summary to the GitHub step summary and uploads
+  `compat-matrix-results.json` plus `compat-matrix-work/` (daemon/worker logs,
+  state dirs, per-case outputs) as artifact
+  `released-binary-compatibility-<run_id>-<run_attempt>` with 30-day
+  retention, on both success and failure (`if: always()`);
+- has a 30-minute job timeout with 10/20/5-minute step timeouts for preflight,
+  matrix execution, and result validation.
+
+`make release-qualify` and `scripts/release-check.sh` never download release
+assets or run the network/Docker matrix. They run the offline self-test,
+which uses fake `file://` release assets and a stub `docker` and exercises
+the same lifecycle, cases, active-job paths, metrics, and result schema
+deterministically.
 
 ## Lifecycle and isolation
 
@@ -161,6 +206,34 @@ Outcome categories follow [compatibility.md](compatibility.md):
 `pass` when the precondition holds and `unsupported` otherwise; the result
 records which path ran via `activeJobsAvailable` and the case's precondition
 step.
+
+## Observed outcomes
+
+The checked-in observation
+`testdata/compatibility/binary-matrix-observed-v0.3.30-v0.3.31.json` records
+the last observed run against the pinned `v0.3.30`/`v0.3.31` assets on
+`linux-amd64` with Docker `alpine:latest` available. It records provenance,
+the pinned asset sha256 values, `activeJobImage`,
+`activeJobsAvailable: true`, the summary (43 cases: 33 pass, 8 expected-fail,
+2 unsupported, 0 mismatches), per-case outcomes, and single-host timing
+metrics (observations, not thresholds). Two unsupported cases are inherent to
+this pair: `prev-cli-override-flags-unavailable` and
+`cur-cli-absent-capabilities-endpoint-prev-daemon`. Active-job cases are
+expected to execute (`pass`) in release evidence; if `activeJobsAvailable` is
+false, they are recorded `unsupported` and are not compatibility passes.
+
+CI runner artifacts from `compatibility-releases.yml` use the same result
+schema (`compat-matrix-results.json`) plus the retained `compat-matrix-work/`
+logs and state. To record a new release pair:
+
+1. Add `testdata/compatibility/release-<tag>.json` fixtures for both tags with
+   the published `.sha256` values for the platform(s) being covered.
+2. Run `scripts/compat-matrix.sh --previous <prev> --current <cur>` locally or
+   dispatch `Released-binary compatibility` with the tag inputs; confirm
+   `status: pass`, `summary.mismatches: 0`, and `activeJobsAvailable: true`.
+3. Record a refreshed observation JSON with `observedAt`, provenance, pinned
+   asset digests, summary, outcomes, and metrics; keep timings labeled as
+   observations.
 
 ## Matrix cases
 
@@ -301,26 +374,23 @@ backup are tested against the actual previous binary:
   documented in [state-ownership.md](state-ownership.md) and
   [backup.md](backup.md). Backup verify/drill checks the archive contract;
   operator secret recreation after restore remains manual by design.
-- **Network and CI.** Network access happens only when `scripts/compat-matrix.sh`
-  runs. The offline self-test (`scripts/compat-matrix-test.sh`) uses `file://`
-  fake release assets and verifies lifecycle, cache, tamper rejection,
-  isolated daemons/workers, all matrix outcome paths, metrics, and result
-  schema. It never downloads real releases.
-- **Custom release tags.** The harness requires `release-<tag>.json` fixtures
-  for custom tags. For a new release pair, add the fixture from the published
-  `.sha256` assets and pass `--previous`/`--current`.
-- **Makefile.** This harness is intentionally not wired into `Makefile` or
-  `.github/workflows` by default because the real matrix downloads release
-  assets and executes binaries. Suggested targets (not applied here):
-
-```make
-compat-matrix: ## run released-binary matrix (network + optional Docker)
-	scripts/compat-matrix.sh --results compatibility-results.json
-
-compat-matrix-test: ## offline deterministic self-test
-	scripts/compat-matrix-test.sh
-```
-
-  A network-enabled release-qualification job should invoke
-  `scripts/compat-matrix.sh` explicitly, archive its result JSON, and keep
-  `scripts/compat-matrix-test.sh` in the deterministic CI lane.
+- **Network and CI boundaries.** Network access happens only when
+  `scripts/compat-matrix.sh` runs. The offline self-test
+  (`scripts/compat-matrix-test.sh`) uses `file://` fake release assets and
+  verifies lifecycle, cache, tamper rejection, isolated daemons/workers, all
+  matrix outcome paths, metrics, and result schema; it never downloads real
+  releases and runs in the deterministic release qualification gates and CI
+  `correctness` job. The real network/Docker matrix is opt-in via
+  `make test-compatibility-releases` and the scheduled/manual
+  `compatibility-releases.yml` workflow; it is intentionally not a
+  pull-request requirement.
+- **Custom release tags.** The harness and the opt-in workflow require
+  `release-<tag>.json` fixtures for custom tags. For a new release pair, add
+  the fixture from the published `.sha256` assets and pass
+  `--previous`/`--current`.
+- **Opt-in matrix limitation.** The opt-in workflow defaults to
+  `--active-job-image alpine:3.21` (pinned to avoid silent base-image drift),
+  while the checked-in observation used `alpine:latest`; pass
+  `active_job_image: alpine:latest` to reproduce that exact local image. The
+  workflow runs on `linux-amd64`; other platforms remain available through
+  `--platform` locally when a matching release fixture and host exist.

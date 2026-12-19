@@ -1,0 +1,140 @@
+# Scheduled and manually dispatched released-binary compatibility matrix.
+#
+# The deterministic offline harness self-test runs on every push/PR in the
+# `correctness` job of go.yml. This workflow is the opt-in counterpart: it
+# downloads the pinned GitHub release assets, executes the actual previous and
+# current binaries, and runs the Docker-backed active-job cases. It is never a
+# pull_request check and should not be added to branch protection.
+#
+# Failure semantics: there are no retries and no continue-on-error. A Docker/
+# image preflight failure, a harness mismatch/lifecycle failure, or a strict
+# result validation failure (active-job cases not executed) fails the job
+# visibly. Results and the retained work directory are uploaded on success and
+# failure with 30-day retention.
+
+name: Released-binary compatibility
+
+on:
+  schedule:
+    # Weekly Monday 04:23 UTC, off the hour to avoid scheduler contention.
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      previous:
+        description: "Previous release tag (must have a pinned fixture)"
+        required: false
+        default: "v0.3.30"
+        type: string
+      current:
+        description: "Current release tag (must have a pinned fixture)"
+        required: false
+        default: "v0.3.31"
+        type: string
+      active_job_image:
+        description: "Local Docker image for active-job compatibility cases"
+        required: false
+        default: "alpine:3.21"
+        type: string
+
+concurrency:
+  group: compatibility-releases-${{ github.ref }}-${{ inputs.previous || 'default' }}-${{ inputs.current || 'default' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  released-binary-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPAT_PREVIOUS: ${{ inputs.previous || 'v0.3.30' }}
+      COMPAT_CURRENT: ${{ inputs.current || 'v0.3.31' }}
+      COMPAT_ACTIVE_JOB_IMAGE: ${{ inputs.active_job_image || 'alpine:3.21' }}
+      COMPAT_RESULTS: compat-matrix-results.json
+      COMPAT_WORK_DIR: compat-matrix-work
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Preflight Docker active-job image
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          if ! command -v docker >/dev/null 2>&1; then
+            echo "::error title=Docker CLI unavailable::the released-binary matrix active-job cases require Docker"
+            exit 1
+          fi
+          if ! docker info >/dev/null 2>&1; then
+            echo "::error title=Docker daemon unavailable::active-job cases would record unsupported instead of executing"
+            exit 1
+          fi
+          docker pull "$COMPAT_ACTIVE_JOB_IMAGE"
+          docker image inspect "$COMPAT_ACTIVE_JOB_IMAGE" >/dev/null
+
+      - name: Run released-binary compatibility matrix
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          if [ -e "$COMPAT_WORK_DIR" ] && [ -n "$(ls -A "$COMPAT_WORK_DIR" 2>/dev/null || true)" ]; then
+            echo "::error title=Work directory not empty::$COMPAT_WORK_DIR must be new or empty"
+            exit 1
+          fi
+          scripts/compat-matrix.sh \
+            --previous "$COMPAT_PREVIOUS" \
+            --current "$COMPAT_CURRENT" \
+            --platform linux-amd64 \
+            --active-job-image "$COMPAT_ACTIVE_JOB_IMAGE" \
+            --results "$COMPAT_RESULTS" \
+            --work-dir "$COMPAT_WORK_DIR"
+
+      - name: Validate matrix result (strict active-job execution)
+        timeout-minutes: 5
+        run: |
+          python3 - "$COMPAT_RESULTS" <<'PY'
+          import json
+          import os
+          import sys
+
+          path = sys.argv[1]
+          with open(path, encoding="utf-8") as fh:
+              result = json.load(fh)
+          summary = result.get("summary", {})
+          if result.get("format") != "sandman-binary-compatibility-results":
+              raise SystemExit(f"unexpected result format: {result.get('format')!r}")
+          if result.get("status") != "pass" or summary.get("mismatches") != 0:
+              raise SystemExit(
+                  f"matrix did not pass: status={result.get('status')!r} summary={summary}"
+              )
+          if not result.get("activeJobsAvailable"):
+              raise SystemExit(
+                  "active-job cases were not executed: "
+                  f"{result.get('activeJobsUnavailableReason', 'unknown reason')}"
+              )
+          report = (
+              "### Released-binary compatibility matrix\n\n"
+              f"- status: `{result.get('status')}`\n"
+              f"- previous/current: `{result.get('previous')}` -> `{result.get('current')}`\n"
+              f"- platform: `{result.get('platform')}`\n"
+              f"- active-job image: `{result.get('activeJobImage')}` (available: `{result.get('activeJobsAvailable')}`)\n"
+              f"- summary: total={summary.get('total')}, pass={summary.get('pass')}, "
+              f"expected-fail={summary.get('fail')}, unsupported={summary.get('unsupported')}, "
+              f"matched={summary.get('matched')}, mismatches={summary.get('mismatches')}\n"
+          )
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write(report)
+          print(report)
+          PY
+
+      - name: Upload compatibility matrix report and work artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: released-binary-compatibility-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            compat-matrix-results.json
+            compat-matrix-work
+          if-no-files-found: warn
+          retention-days: 30

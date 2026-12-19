@@ -1,6 +1,11 @@
 # Dataset page APIs and views
 
-Status: design contract (schema version 1); implementation tracked separately.
+Status: schema version 1 design contract. Implemented read-only endpoints:
+`/overview`, `/files`, `/changed-files`, `/quality`, and `/consumers`
+(`api_dataset_pages.go`, `client/dataset_pages.go`). The `/file`, `/history`,
+and contract/evaluation page endpoints remain follow-up work; contract
+bindings/evaluations are emitted as explicit empty arrays until dataset
+contract storage lands.
 Related: [`dataset-analysis.md`](dataset-analysis.md),
 [`dataset-analysis-contracts.md`](dataset-analysis-contracts.md),
 [`promotion.md`](promotion.md),

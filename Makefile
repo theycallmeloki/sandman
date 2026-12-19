@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history benchmark-budgets benchmark-smoke check-lifecycle-docs-policy check-qualification-registry operator-experience-baseline rollout-rollback-drill release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history benchmark-budgets benchmark-smoke check-lifecycle-docs-policy check-qualification-registry check-qualification-matrix qualification-matrix-test operator-experience-baseline qualify-clean-env-test rollout-rollback-drill release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -102,14 +102,23 @@ test-compatibility:
 # test-compatibility-binary: offline self-test for the released-binary
 # compatibility harness (docs/compatibility-binary-matrix.md). Network-free
 # stub releases exercise download verification, lifecycle, and result JSON.
+# This is the bounded deterministic gate wired into release-qualify,
+# scripts/release-check.sh, and the CI correctness job.
 test-compatibility-binary:
 	@echo "==> released-binary compatibility harness self-test"
 	scripts/compat-matrix-test.sh
 
 # test-compatibility-releases: network-dependent matrix over pinned actual
-# GitHub release assets (v0.3.30/v0.3.31). Not part of deterministic gates.
+# GitHub release assets (v0.3.30/v0.3.31) plus optional Docker active-job
+# cases. Explicitly opt-in (not a deterministic PR gate); schedule or dispatch
+# .github/workflows/compatibility-releases.yml to run it in CI. Override
+# COMPAT_MATRIX_RESULTS to change the report path and COMPAT_MATRIX_ARGS to
+# pass flags such as --active-job-image, --keep-work, or --work-dir.
+COMPAT_MATRIX_RESULTS ?= compat-matrix-results.json
+COMPAT_MATRIX_ARGS ?=
 test-compatibility-releases:
-	scripts/compat-matrix.sh --results compat-matrix-results.json
+	@echo "==> released-binary compatibility matrix (network + optional Docker; opt-in)"
+	scripts/compat-matrix.sh --results "$(COMPAT_MATRIX_RESULTS)" $(COMPAT_MATRIX_ARGS)
 
 # test-benchmark-history: deterministic fixture tests for the benchmark
 # baseline history/regression tool (docs/benchmark-history.md).
@@ -127,6 +136,20 @@ check-qualification-registry:
 # (docs/operator-experience-metrics.md); not a per-PR timing gate.
 operator-experience-baseline:
 	scripts/operator-experience-baseline.sh
+
+# check-qualification-matrix: verify generated qualification matrix JSON/docs
+# (docs/qualification-matrix.md) are reproducible and not stale.
+check-qualification-matrix:
+	@echo "==> qualification matrix checks"
+	scripts/qualification-matrix.sh --check
+
+# qualification-matrix-test: generator failure/staleness fixture tests.
+qualification-matrix-test:
+	scripts/qualification-matrix-test.sh
+
+# qualify-clean-env-test: isolated clean-environment qualification runner tests.
+qualify-clean-env-test:
+	scripts/qualify-clean-env-test.sh
 
 # test-race: bounded race-detector run for one shard of packages. CI invokes
 # this target from a matrix (.github/workflows/go.yml) so no runner carries
@@ -183,12 +206,15 @@ check-lifecycle-docs-policy:
 # release-qualify: run the bounded deterministic release qualification gates
 # locally (the same gates wired into CI and scripts/release-check.sh):
 # lifecycle docs policy, third-audit, lifecycle, JSON contracts, architecture
-# boundaries, compatibility matrix, benchmark history tool tests, and benchmark
-# budget config validation.
-# It does not run the full benchmark or conformance suites; use
-# `make benchmark-smoke` for the bounded smoke profile and CI/nightly for the
+# boundaries, compatibility matrix tests, released-binary compatibility
+# harness self-test, benchmark history tool tests, qualification registry, and
+# benchmark budget config validation.
+# It does not run the full benchmark, conformance, or opt-in network/Docker
+# released-binary matrix; use `make benchmark-smoke` for the bounded smoke
+# profile, `make test-compatibility-releases` or the compatibility-releases
+# workflow for the real released-binary matrix, and CI/nightly for the
 # docker-backed conformance shards.
-release-qualify: check-lifecycle-docs-policy test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-benchmark-history check-qualification-registry benchmark-budgets
+release-qualify: check-lifecycle-docs-policy test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-benchmark-history check-qualification-registry check-qualification-matrix benchmark-budgets
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and

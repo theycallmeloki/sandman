@@ -153,6 +153,16 @@ jobs:
       - name: Compatibility matrix
         run: make test-compatibility
 
+      # Released-binary compatibility harness self-test
+      # (docs/compatibility-binary-matrix.md). Deterministic and network-free:
+      # fake release assets and stub binaries exercise download verification,
+      # lifecycle, and every matrix outcome path. The real network/Docker
+      # released-binary matrix is opt-in in compatibility-releases.yml, not a
+      # PR requirement.
+      - name: Released-binary compatibility harness self-test
+        timeout-minutes: 10
+        run: make test-compatibility-binary
+
       # Benchmark budget config validation (smoke + full, non-flaky) and the
       # bounded smoke benchmark profile (docs/benchmarks.md). Full/10 GiB
       # qualification stays opt-in with scripts/check-benchmark-budgets or
