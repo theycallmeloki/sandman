@@ -159,6 +159,7 @@ func (d *daemon) apiHandler() http.Handler {
 	mux.HandleFunc("GET /api/v1/health", d.instrument("health.get", hErr(d.healthH)))
 	d.registerDatasetRoutes(mux)
 	d.registerDatasetPageRoutes(mux)
+	d.registerDatasetPreviewRoutes(mux)
 	d.registerTraceRoutes(mux)
 	d.registerPromotionRoutes(mux)
 	d.registerExplainRoutes(mux)

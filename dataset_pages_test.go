@@ -13,6 +13,7 @@ import (
 func datasetPagesHandler(d *daemon) http.Handler {
 	mux := http.NewServeMux()
 	d.registerDatasetPageRoutes(mux)
+	d.registerDatasetPreviewRoutes(mux)
 	return mux
 }
 
