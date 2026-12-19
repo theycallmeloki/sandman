@@ -626,6 +626,9 @@ func promotionRecordFromPlan(plan client.PromotionPlan, req client.PromotionAppl
 	}
 	rec.RollbackOf = plan.RollbackOf
 	rec.DownstreamPolicy = plan.DownstreamPolicy
+	if plan.DownstreamConsistency != nil {
+		rec.DownstreamConsistency = append([]client.PromotionDownstreamConsistency{}, plan.DownstreamConsistency...)
+	}
 	normalizePromotionRecordArrays(&rec)
 	return rec
 }

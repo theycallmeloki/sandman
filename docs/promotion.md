@@ -202,7 +202,7 @@ The response is a `PromotionPlan`:
 | Diff | `diff.baseRevision`, `headRevision`, `baseBytes`, `headBytes`, `deltaBytes`, `counts.{added,modified,deleted}`, `totalChanges`, `truncated`, `files[]` (`path`, `change`, optional `baseHash`/`newHash`, `baseSize`, `newSize`, `deltaBytes`) |
 | Provenance | `provenance.sourceCommit`, `recordedProvenance[]`, `producerJobs[]` (`jobId`, `pipeline`, `pipelineVersion`, optional `specCommit`, `executionPlanHash`, `executionIdentityKey`, `manifestId`, `manifestAvailable`, `state`, `outputCommit`, optional `image`, `imageDigest`, `inputBindings[]`, `inputCommits[]`, optional `finished`, `datums.{total,processed,recovered,failed,skipped}`, `partialOutput`, `eligible`, `blockingReasons[]`, `qualityState`, optional `qualityContract`), `complete`, `unavailable[]` (`item`, `id`, `pipeline`, `reason`) |
 | Validation | `validation.policy`, `outcome`, `revision`, `checks[]` (`id`, `kind`, `pipeline`, `required`, `status`, `reason`, `evidence`), `overridden`, optional `override.{actor,reason,applied,overriddenChecks}` |
-| Impact | `downstream[]` (`pipeline`, `role`, `hop`, `repo`, `branch`, `state`, `stopped`, `willTrigger`, optional `reason`, `inputKeys[]`, `estimatedJobs`, optional rollback `currentOutputRevision`/`inconsistent`/`inconsistentReason`/`downstreamOutcome`/`restoreTargetRevision`/`recomputeJobId`), `downstreamSummary.{direct,downstream,willTrigger,estimatedJobs,inconsistent,recompute,restore}` |
+| Impact | `downstream[]` (`pipeline`, `role`, `hop`, `repo`, `branch`, `state`, `stopped`, `willTrigger`, optional `reason`, `inputKeys[]`, `estimatedJobs`, optional rollback `currentOutputRevision`/`inconsistent`/`inconsistentReason`/`downstreamOutcome`/`restoreTargetRevision`/`recomputeJobId`), `downstreamSummary.{direct,downstream,willTrigger,estimatedJobs,inconsistent,recompute,restore}`, optional `downstreamConsistency[]` (`pipeline`, `outputBranch`, optional `revision`/`destinationRevision`, `consistent`, optional `reason`) |
 | Delivery preview | `delivery.{key,existing,existingState,notify,action,reason}` |
 
 Arrays are always emitted as arrays (`[]`), never `null`, except explicitly
@@ -429,11 +429,17 @@ deterministic `downstreamOutcome` (`none`, `recompute`, or `restore`), and
   `result.downstreamTriggered` and records each `recomputeJobId`; it never
   rewrites downstream branch heads or creates a destination delivery record.
 - `restore` selects `downstreamOutcome: "restore"` for inconsistent entries.
-  For each entry, planning walks the downstream output branch's parent history
-  from the current head and selects the nearest finished prior revision whose
-  transitive provenance derives from the restored destination revision and
-  not from the removed revision, verifying its content-addressed evidence.
-  The target is reported as `restoreTargetRevision`. Apply restores each
+  Promotion plans and records capture durable per-promotion
+  `downstreamConsistency[]` evidence (`pipeline`, `outputBranch`, observed
+  `revision`, `destinationRevision`, `consistent`, `reason`): for each
+  affected downstream pipeline, the output revision present at promotion time
+  is recorded as consistent when its transitive provenance derives from the
+  destination's prior head and not from the promoted source revision.
+  Planning uses the selected promotion record's recorded consistent revision
+  and verifies its content-addressed evidence; legacy promotion records
+  without the field retain the verified output-branch ancestry walk. Missing,
+  mismatched, or unreadable recorded evidence is refused as below. The target
+  is reported as `restoreTargetRevision`. Apply restores each
   downstream output branch from `currentOutputRevision` to
   `restoreTargetRevision` with a compare-and-swap after the destination CAS,
   sets `result.downstreamRestored`, and does not create deliveries, notify
@@ -444,7 +450,8 @@ evidence/targets are missing: the plan/apply returns HTTP 409
 `rollback_restore_unavailable` with `reason: "restore_target_missing"` when no
 prior finished output derived from the restored revision exists, or
 `reason: "restore_evidence_unavailable"` when the candidate target's
-ancestry/view/blob evidence cannot be read. `details[]` lists the structured
+ancestry/view/blob evidence cannot be read (including missing, mismatched, or
+corrupt recorded `downstreamConsistency` evidence). `details[]` lists the structured
 restore gaps (`item`, `id`, `pipeline`, `reason`). No audit record is reserved
 and the destination and downstream heads remain unchanged. `restore` never
 recomputes or notifies, `recompute` never moves downstream branch heads, and

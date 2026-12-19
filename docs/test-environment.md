@@ -85,6 +85,35 @@ feature contract.
   `MaxConcurrency: 1`; concurrency-bound coverage stays in the dedicated
   gated-runner test.
 
+ ## Restricted network environments
+
+Some audit/CI sandboxes disallow opening TCP listeners even on loopback. The
+bounded suites separate two classes so coverage is not weakened:
+
+- **In-memory/local harnesses (no listener):** HTTP handlers can be exercised
+  with `httptest.NewRecorder`/in-process muxes, storage and recovery checks
+  use temporary state directories, and pure derivation/validation code takes
+  direct inputs. `TestRestrictedEnvironmentHandlersWithoutTCPListeners`
+  exercises health/version/dataset-page/promotion-plan handlers and the deep
+  consistency scanner through these seams with no `net.Listen` call.
+- **Listener-dependent coverage (requires loopback):** in-process daemon/API
+  and worker/socket tests bind ephemeral `127.0.0.1` ports; conformance
+  service/worker tests and the compatibility matrix require ephemeral
+  loopback listeners (and in some cases Docker). These remain authoritative
+  and are not replaced by mocks.
+
+Run the deterministic no-listener subset with:
+
+```sh
+go test -count=1 -run 'TestRestrictedEnvironment' .
+```
+
+For a stronger OS-level check in environments that support user namespaces,
+run listener-dependent tests under a network namespace only when the test
+itself allocates loopback sockets as documented; do not silently skip socket
+tests in normal CI. Document any restricted-environment exclusions in the
+PR/release note instead of weakening assertions.
+
 ## Commands
 
 ```sh

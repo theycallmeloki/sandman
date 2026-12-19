@@ -191,11 +191,22 @@ never included in model JSON output.
 
 ## Tests and examples
 
-From the repository root:
+ From the repository root:
+
+ ```sh
+ cd sdk/python
+ PYTHONPATH=src:. python3 -m unittest discover -s tests -t . -p 'test_*.py'
+ ```
+
+The base SDK has no runtime dependencies; the tests are stdlib `unittest` and
+also run under `pytest` (installed in the SDK CI job via `pip install
+pytest`, or locally with `python3 -m pip install pytest`). Run both forms in a
+qualification environment:
 
 ```sh
 cd sdk/python
-PYTHONPATH=src:. python3 -m unittest discover -s tests -t . -p 'test_*.py'
+python3 -m pytest -q
+python3 -m unittest discover -s tests -t . -p 'test_*.py'
 ```
 
 Opt-in real-daemon integration tests:

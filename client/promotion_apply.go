@@ -66,32 +66,33 @@ type PromotionRecordError struct {
 // (also returned by apply, inspect, by-key, and list). Replayed is a
 // response-only marker and is never persisted.
 type PromotionRecord struct {
-	SchemaVersion           int                        `json:"schemaVersion"`
-	ID                      string                     `json:"id"`
-	Action                  string                     `json:"action"`
-	Status                  string                     `json:"status"`
-	IdempotencyKey          string                     `json:"idempotencyKey"`
-	RequestHash             string                     `json:"requestHash"`
-	PlanHash                string                     `json:"planHash"`
-	Source                  PromotionRevision          `json:"source"`
-	Destination             PromotionRecordDestination `json:"destination"`
-	ExpectedDestinationHead string                     `json:"expectedDestinationHead"`
-	ResultRevision          string                     `json:"resultRevision"`
-	RollbackRevision        *string                    `json:"rollbackRevision"`
-	RollbackOf              string                     `json:"rollbackOf,omitempty"`
-	NoChanges               bool                       `json:"noChanges"`
-	Diff                    PromotionDiff              `json:"diff"`
-	Provenance              PromotionProvenance        `json:"provenance"`
-	Validation              PromotionValidation        `json:"validation"`
-	DownstreamPolicy        string                     `json:"downstreamPolicy,omitempty"`
-	Downstream              []PromotionDownstreamEntry `json:"downstream"`
-	Delivery                PromotionDelivery          `json:"delivery"`
-	Result                  PromotionRecordResult      `json:"result"`
-	Error                   *PromotionRecordError      `json:"error"`
-	CreatedAt               string                     `json:"createdAt"`
-	AppliedAt               string                     `json:"appliedAt,omitempty"`
-	CompletedAt             string                     `json:"completedAt,omitempty"`
-	Replayed                bool                       `json:"replayed,omitempty"`
+	SchemaVersion           int                              `json:"schemaVersion"`
+	ID                      string                           `json:"id"`
+	Action                  string                           `json:"action"`
+	Status                  string                           `json:"status"`
+	IdempotencyKey          string                           `json:"idempotencyKey"`
+	RequestHash             string                           `json:"requestHash"`
+	PlanHash                string                           `json:"planHash"`
+	Source                  PromotionRevision                `json:"source"`
+	Destination             PromotionRecordDestination       `json:"destination"`
+	ExpectedDestinationHead string                           `json:"expectedDestinationHead"`
+	ResultRevision          string                           `json:"resultRevision"`
+	RollbackRevision        *string                          `json:"rollbackRevision"`
+	RollbackOf              string                           `json:"rollbackOf,omitempty"`
+	NoChanges               bool                             `json:"noChanges"`
+	Diff                    PromotionDiff                    `json:"diff"`
+	Provenance              PromotionProvenance              `json:"provenance"`
+	Validation              PromotionValidation              `json:"validation"`
+	DownstreamPolicy        string                           `json:"downstreamPolicy,omitempty"`
+	Downstream              []PromotionDownstreamEntry       `json:"downstream"`
+	DownstreamConsistency   []PromotionDownstreamConsistency `json:"downstreamConsistency,omitempty"`
+	Delivery                PromotionDelivery                `json:"delivery"`
+	Result                  PromotionRecordResult            `json:"result"`
+	Error                   *PromotionRecordError            `json:"error"`
+	CreatedAt               string                           `json:"createdAt"`
+	AppliedAt               string                           `json:"appliedAt,omitempty"`
+	CompletedAt             string                           `json:"completedAt,omitempty"`
+	Replayed                bool                             `json:"replayed,omitempty"`
 }
 
 // PromotionList is the GET /api/v1/promotions response document.

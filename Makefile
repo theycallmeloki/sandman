@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history benchmark-budgets benchmark-smoke check-lifecycle-docs-policy check-qualification-registry check-qualification-matrix qualification-matrix-test operator-experience-baseline qualify-clean-env-test rollout-rollback-drill release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history benchmark-budgets benchmark-smoke check-lifecycle-docs-policy check-qualification-registry check-qualification-matrix qualification-matrix-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -150,6 +150,11 @@ qualification-matrix-test:
 # qualify-clean-env-test: isolated clean-environment qualification runner tests.
 qualify-clean-env-test:
 	scripts/qualify-clean-env-test.sh
+
+# operator-qualify-clean-env: opt-in clean-environment operator qualification
+# measurement (scheduled CI workflow / release evidence, not a PR timing gate).
+operator-qualify-clean-env:
+	scripts/qualify-clean-env.sh
 
 # test-race: bounded race-detector run for one shard of packages. CI invokes
 # this target from a matrix (.github/workflows/go.yml) so no runner carries

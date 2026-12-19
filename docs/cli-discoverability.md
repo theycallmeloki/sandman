@@ -1,0 +1,68 @@
+# CLI discoverability and help audit
+
+This audit reviews the `sandman` command surface against common operator
+workflows and documents high-friction paths and conservative improvements.
+Command names, flags, JSON output, and exit codes are compatibility contracts;
+changes here avoid breaking existing scripts.
+
+## Command inventory
+
+| Workflow | Primary commands | Supporting docs |
+| --- | --- | --- |
+| First run | `init`, `validate`, `dev`, `status` | [quickstart.md](quickstart.md), [local-workflows.md](local-workflows.md) |
+| Data and commits | `repo`, `commit`, `branch`, `file`, `put`, `get`, `cat`, `ls` | [README](../README.md), [persistence-classification.md](persistence-classification.md) |
+| Pipelines and execution | `pipeline`, `job`, `ps`, `datum`, `logs`, `dag`, `flush`, `explain` | [runbook-operations.md](runbook-operations.md) |
+| Historical work | `job replay`, `job reproduce`, `backfill`, `project` | [reproduce-replay.md](reproduce-replay.md), [backfill.md](backfill.md), [project-definition.md](project-definition.md) |
+| Quality and promotion | `promote plan/apply/rollback/inspect/list`, `check --deep` | [promotion.md](promotion.md), [quality-gates.md](quality-gates.md), [deep-check.md](deep-check.md) |
+| Dataset analysis | `diff`, `lineage`, `impact`, `trace`, `dataset` page APIs | [dataset-analysis.md](dataset-analysis.md), [dataset-page-api.md](dataset-page-api.md) |
+| Operations | `doctor`, `check`, `storage`, `retention`, `gc`, `backup`, `host`, `quotas`, `notifications`, `disk-pressure`, `capacity`, `shutdown-status`, `capabilities` | [runbook-operations.md](runbook-operations.md), [release-qualification.md](release-qualification.md) |
+| Fleet and workers | `nodes`, `stats`, `worker`, `daemon`, `attach`, `detach` | [worker-draining.md](worker-draining.md), [worker-placement.md](worker-placement.md), [rolling-upgrades.md](rolling-upgrades.md) |
+| Context/MCP | `context`, `mcp` | [context-packs.md](context-packs.md), [mcp.md](mcp.md) |
+| SDK | Python `sdk/python` | [sdk.md](sdk.md) |
+
+## Findings
+
+1. **The command surface is broad but workflow-oriented.** The audit found no
+   dead top-level commands requiring removal; `ps` is a documented alias of
+   `job list` and `status` is the one-glance entry point. Removing or renaming
+   commands would break operator scripts, so discoverability improvements
+   should stay additive.
+2. **New features are easy to miss from top-level help.** Deep consistency
+   checking (`check --deep`), rollback downstream policies
+   (`promote rollback --downstream`), source/connector designs, qualification
+   gates, and dataset page APIs are documented in feature docs and command
+   help but not all are discoverable from the root command list.
+3. **Diagnosis flow requires knowing `doctor` vs `check`.** `doctor` gives the
+   aggregate health report with automation exit status; `check` reports
+   persistence/recovery findings and supports `--deep` logical verification.
+   Operators can confuse the two without a pointer in help/docs.
+4. **JSON envelope behavior is consistent.** Commands with `--json` emit the
+   documented schema and structured error envelope; `job reproduce` and
+   `project validate` intentionally differ because their stdout is already a
+   JSON document. Keep documenting these exceptions near the commands.
+5. **Long command names are grouped well enough.** `backup restore-drill`,
+   `disk-pressure`, and `shutdown-status` are verbose but unambiguous;
+   aliases would add surface area without clear benefit.
+
+## Actions taken
+
+- Added this inventory and workflow-to-doc map so operators can navigate from
+  workflow need to command and reference.
+- Documented new commands/options in their feature docs and JSON contracts:
+  `promote rollback --downstream`, `check --deep`, `backup restore-drill
+  --deep`, dataset page APIs, qualification registry/matrix commands, and
+  released-binary compatibility targets.
+- Kept help text and command names backward-compatible; no flags or output
+  shapes were removed. For discoverability improvements that add text only,
+  prefer adding cross-links to existing `Short`/`Long` text and docs rather
+  than introducing duplicate commands.
+- Recommended follow-up for UI/CLI: surface workflow-oriented help sections
+  (`data`, `operate`, `qualify`) on the docs site while keeping `sandman
+  --help` stable for scripts that parse command lists.
+
+## Verification
+
+- Audited top-level and subcommand help against `docs/json-contracts.md` and
+  the feature docs above.
+- No CLI behavior or output contract changed in this audit; existing JSON
+  contract, command, and help tests remain green.

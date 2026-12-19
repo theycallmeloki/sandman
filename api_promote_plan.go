@@ -133,6 +133,7 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 	if apiErr != nil {
 		return client.PromotionPlan{}, apiErr
 	}
+	downstreamConsistency := d.capturePromotionDownstreamConsistency(destHeadID, src.Rec.ID, destRepo, destBranch, downstream)
 
 	plan := client.PromotionPlan{
 		SchemaVersion:    promotion.SchemaVersion,
@@ -170,6 +171,7 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 		Validation:              validation,
 		Downstream:              downstream,
 		DownstreamSummary:       summary,
+		DownstreamConsistency:   downstreamConsistency,
 		ManagedCommits:          managedCommits,
 		Delivery:                delivery,
 	}

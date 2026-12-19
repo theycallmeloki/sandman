@@ -166,7 +166,7 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 		return client.PromotionPlan{}, apiErr
 	}
 	d.annotateRollbackDownstreamImpact(destRepo, destBranch, headID, targetRec.ID, downstream, &summary)
-	if apiErr := d.applyRollbackDownstreamPolicyToPlan(destRepo, destBranch, headID, targetRec.ID, downstreamPolicy, downstream, &summary); apiErr != nil {
+	if apiErr := d.applyRollbackDownstreamPolicyToPlan(destRepo, destBranch, headID, targetRec.ID, downstreamPolicy, selected, downstream, &summary); apiErr != nil {
 		return client.PromotionPlan{}, apiErr
 	}
 
@@ -434,7 +434,7 @@ func (d *daemon) applyNewRollbackLocked(req client.PromotionApplyRequest, destRe
 // recompute marks inconsistent datasets for recomputation; restore resolves
 // and verifies a prior consistent output revision for each inconsistent
 // dataset and refuses explicitly when evidence/targets are missing.
-func (d *daemon) applyRollbackDownstreamPolicyToPlan(destRepo, destBranch, removedHead, restoredHead, policy string, entries []client.PromotionDownstreamEntry, summary *client.PromotionDownstreamSummary) *promotionAPIError {
+func (d *daemon) applyRollbackDownstreamPolicyToPlan(destRepo, destBranch, removedHead, restoredHead, policy string, selected client.PromotionRecord, entries []client.PromotionDownstreamEntry, summary *client.PromotionDownstreamSummary) *promotionAPIError {
 	var restoreGaps []client.PromotionGap
 	for i := range entries {
 		e := &entries[i]
@@ -501,7 +501,45 @@ func (d *daemon) applyRollbackDownstreamPolicyToPlan(destRepo, destBranch, remov
 			if outBranch == "" {
 				outBranch = store.DefaultBranch
 			}
-			target, gaps := d.rollbackRestoreTarget(e.Pipeline, outBranch, e.CurrentOutputRevision, removedHead, restoredHead)
+			var target string
+			var gaps []client.PromotionGap
+			if selected.DownstreamConsistency != nil {
+				// New records carry durable per-promotion evidence; restore
+				// selects the recorded consistent revision and refuses
+				// missing, mismatched, or unreadable evidence.
+				ev, ok := findPromotionDownstreamConsistency(selected.DownstreamConsistency, e.Pipeline)
+				switch {
+				case !ok:
+					gaps = []client.PromotionGap{{
+						Item: "restore_evidence", ID: e.Pipeline, Pipeline: e.Pipeline,
+						Reason: fmt.Sprintf("promotion %s has no downstream consistency evidence for pipeline %s", selected.ID, e.Pipeline),
+					}}
+				case ev.OutputBranch != outBranch:
+					gaps = []client.PromotionGap{{
+						Item: "restore_evidence", ID: e.Pipeline, Pipeline: e.Pipeline,
+						Reason: fmt.Sprintf("recorded consistency evidence targets branch %q, current pipeline output branch is %q", ev.OutputBranch, outBranch),
+					}}
+				case !ev.Consistent || ev.Revision == "":
+					reason := ev.Reason
+					if reason == "" {
+						reason = "promotion record has no consistent prior downstream revision"
+					}
+					gaps = []client.PromotionGap{{
+						Item: "restore_target", ID: e.Pipeline, Pipeline: e.Pipeline, Reason: reason,
+					}}
+				case ev.DestinationRevision != "" && ev.DestinationRevision != restoredHead:
+					gaps = []client.PromotionGap{{
+						Item: "restore_evidence", ID: ev.Revision, Pipeline: e.Pipeline,
+						Reason: fmt.Sprintf("recorded consistency evidence targets destination revision %s, not restored revision %s", ev.DestinationRevision, restoredHead),
+					}}
+				default:
+					target, gaps = d.verifyRecordedRestoreTarget(e.Pipeline, outBranch, ev.Revision, removedHead, restoredHead)
+				}
+			} else {
+				// Legacy promotion records predating consistency evidence keep
+				// the verified ancestry walk.
+				target, gaps = d.rollbackRestoreTarget(e.Pipeline, outBranch, e.CurrentOutputRevision, removedHead, restoredHead)
+			}
 			if len(gaps) > 0 {
 				restoreGaps = append(restoreGaps, gaps...)
 				continue

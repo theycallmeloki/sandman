@@ -192,6 +192,27 @@ wiring for the parent release-qualification work:
   run `scripts/qualification-matrix.sh --write` so the matrix and docs stay
   current, and verify with `--check`.
 
+ ## CI/nightly workflow
+
+`.github/workflows/operator-qualification.yml` (job `qualify`) runs
+`scripts/qualify-clean-env.sh` weekly (Mondays 04:43 UTC) and on
+`workflow_dispatch` with an optional `samples` input. It builds a temporary
+binary from the checked-out commit, runs the isolated baseline in private
+sandboxes, and uploads `qualification-results/operator-clean-env.json` as an
+artifact named `clean-env-operator-qualification-<run_id>-<run_attempt>` for
+30 days.
+
+The job hard-fails on structural/integrity validation: schemaVersion 1,
+isolated measurement, at least one sample, all samples valid, expected metric
+set and commands, exact 15-command total, and non-promotion claims
+(`l5OperatorQualified: false`, `l6ReleaseQualified: false`). Timing values are
+published in the GitHub step summary per metric (median/max) and are not hard
+failures because runner load varies; a median metric above 30000 ms emits an
+explicit warning and summary note for review. This workflow is observation and
+evidence publication, not a per-PR timing gate and not automatic L5 promotion.
+Locally, `make operator-qualify-clean-env` runs the same measurement, while
+`make qualify-clean-env-test` runs the deterministic offline/generator tests.
+
 ## Related documents
 
 - [`operator-experience-metrics.md`](operator-experience-metrics.md): metric definitions, baseline script, and manual stopwatch table.

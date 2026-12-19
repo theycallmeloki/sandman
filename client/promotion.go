@@ -284,6 +284,21 @@ type PromotionDownstreamSummary struct {
 	Restore       int `json:"restore,omitempty"`
 }
 
+// PromotionDownstreamConsistency is durable per-promotion evidence about a
+// downstream dataset's output revision at promotion time. A consistent entry
+// records the downstream output revision verified to derive from the
+// destination's prior head and not from the promoted source revision; rollback
+// restore policy can select that recorded revision instead of guessing from
+// branch ancestry.
+type PromotionDownstreamConsistency struct {
+	Pipeline            string `json:"pipeline"`
+	OutputBranch        string `json:"outputBranch"`
+	Revision            string `json:"revision,omitempty"`
+	DestinationRevision string `json:"destinationRevision,omitempty"`
+	Consistent          bool   `json:"consistent"`
+	Reason              string `json:"reason,omitempty"`
+}
+
 // PromotionDelivery previews the durable delivery action without mutating it.
 type PromotionDelivery struct {
 	Key           string `json:"key"`
@@ -329,6 +344,7 @@ type PromotionPlan struct {
 	Validation              PromotionValidation                `json:"validation"`
 	Downstream              []PromotionDownstreamEntry         `json:"downstream"`
 	DownstreamSummary       PromotionDownstreamSummary         `json:"downstreamSummary"`
+	DownstreamConsistency   []PromotionDownstreamConsistency   `json:"downstreamConsistency,omitempty"`
 	ManagedCommits          *PromotionManagedCommitDiagnostics `json:"managedCommits,omitempty"`
 	Delivery                PromotionDelivery                  `json:"delivery"`
 }

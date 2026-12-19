@@ -1,0 +1,161 @@
+# Revision assessment and production eligibility
+
+This document explains the immutable revision-assessment model defined by
+[ADR 0009](adr/0009-revision-assessment.md) and its normative JSON Schema
+[revision-assessment.schema.json](revision-assessment.schema.json). The model
+gives terminal job output one durable, addressable eligibility decision instead
+of requiring every consumer to reconstruct eligibility from job, manifest,
+quality, policy, and commit artifacts.
+
+> Implementation status: design contract complete; durable assessment
+> persistence, promotion integration, and deep-check validation are tracked by
+> the M10 revision-assessment tasks. Until persistent assessments exist,
+> promotion plan producer checks remain the authoritative projection of the
+> same rules.
+
+## What an assessment answers
+
+An assessment is written once per terminal producing job. It records:
+
+1. **Subject identity** — repository, pipeline/version/spec commit, job id,
+   output commit/branch, execution-plan hash, execution-identity key, manifest
+   id, image digest, and optional input-binding/replay/backfill identity.
+2. **Execution and datum outcome** — terminal state/outcome/reason, timestamps,
+   timeout flag, zero-datum category, and total/processed/recovered/failed/
+   skipped/retried datum counts plus `partialOutput`.
+3. **Evidence anchors** — frozen input bindings/commits, commit provenance,
+   artifact manifest reference, quality declaration/contract/report/mirror
+   state, and digests for manifest, quality report/contract, execution plan,
+   pipeline version, commit, and artifact manifest.
+4. **Policy snapshot** — whether valid evidence is required (always `true`),
+   historical/replay isolation, quality requirement/policy hash,
+   partial-output policy, quarantine policy, and side effects.
+5. **Publication result** — outcome, managed output-commit lifecycle, reason,
+   and quarantine evidence.
+6. **Decision** — `classification`, explicit `productionEligible`, sorted
+   structured `reasons[]` (`code`, `blocking`, `message`), and warnings.
+
+Arrays are always JSON arrays, never `null`; only explicitly nullable fields
+such as `imageDigest` and absent digest anchors are `null`. The document never
+contains environment/secret values, file contents, SQL rows, or unbounded logs.
+
+## Classification precedence
+
+The first matching rule wins. Later rules never overwrite an earlier evidence
+failure.
+
+| Order | Classification | Predicate (summary) | `productionEligible` |
+| --- | --- | --- | --- |
+| 1 | `unverified` | Required evidence missing/unreadable, identity/digest mismatch, tampered quality evidence, unavailable required plan/version, unsupported schema/rules | `false` |
+| 2 | `quality_rejected` | Verified quality failure (`failed`, `quarantined`, `quarantine_failed`) | `false` |
+| 3 | `execution_failed` | Terminal state not `success` or `partialOutput` true | `false` |
+| 4 | `no_output` | Terminal success with no output commit (including accepted empty/zero-datum jobs) | `false` (not a revision) |
+| 5 | `not_published` | Output commit was suppressed, retained, quarantined, abandoned, discarded, unfinished, or absent from the output repo | `false` |
+| 6 | `production_ready` | Success, no partial output, complete verified evidence, quality passed or `absent_policy`, output commit published and finished, no blocking reasons | `true` |
+
+`productionEligible` is true **iff** classification is `production_ready` and
+no blocking reason exists. Every non-ready classification carries at least one
+blocking reason; warnings never make a ready revision ineligible.
+
+### Stable reason codes
+
+Blocking codes include `manifest_missing`, `execution_plan_missing`,
+`pipeline_version_unavailable`, `quality_evidence_unavailable`,
+`quality_evidence_wrong_revision`, `quality_evidence_mismatched_hash`,
+`evidence_digest_mismatch`, `subject_mismatch`,
+`assessment_schema_unsupported`, `quality_rejected`, `producer_failed`,
+`producer_killed`, `producer_skipped`, `partial_output`, `not_published`,
+`output_commit_unfinished`, `output_commit_unpublished`, `no_output_commit`,
+and `zero_datum_empty`. Non-blocking warnings include
+`quality_policy_absent` and `empty_output_commit`. Reason codes are stable and
+deduplicated/sorted by `(code, message)`; existing promotion blocking codes are
+accepted projections so API/CLI consumers do not regress.
+
+## Policy evaluation
+
+- **Quality required or declared:** missing, wrong-revision, mismatched-hash,
+  or tampered quality evidence classifies `unverified`, never eligible.
+- **Quality failing:** verified failure classifies `quality_rejected`, even if
+  the job otherwise succeeded.
+- **Partial output:** with a quality block, the configured `partialOutput`
+  policy (`retain` default, `quarantine`, or explicit `publish`) controls the
+  publication outcome. `retain` and `quarantine` are `not_published` (and
+  partial output is `execution_failed` precedence); only explicit `publish`
+  with complete evidence can reach `production_ready`.
+- **Cancellation/deadline:** timeout and cancellation take deterministic
+  precedence over quality/egress/settlement; killed jobs are
+  `execution_failed`, reason `producer_killed`.
+- **Historical isolation:** replay/backfill executions never mutate live
+  pipeline/dedup/publication state; their assessments record the historical
+  policy and are evaluated without reading live mutable state.
+- **External/manual commits:** commits not produced by a job have no job
+  assessment; revision views report `external`, `productionEligible: false`,
+  reason `external_unassessed`. Existing explicit promotion validation and
+  `allowEmpty` policy still govern them.
+
+## Examples
+
+Production-ready producer (abridged):
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "ra-2f0d...",
+  "assessmentHash": "9b1c...",
+  "rulesVersion": 1,
+  "assessedAt": "2026-12-19T08:00:00Z",
+  "subject": {
+    "repo": "data", "pipeline": "train", "pipelineVersion": 2,
+    "specCommit": "abcd...", "jobId": "job-1", "outputCommit": "c2...",
+    "outputBranch": "master", "executionPlanHash": "plan-hash", "manifestId": "manifest-1"
+  },
+  "execution": {"state": "success", "outcome": "success", "timedOut": false},
+  "datums": {"total": 2, "processed": 2, "failed": 0, "partialOutput": false},
+  "quality": {"declared": true, "required": true, "evidenceState": "verified", "state": "passed", "passed": true},
+  "publicationPolicy": {"requireValidEvidence": true, "partialOutputPolicy": "retain"},
+  "publication": {"outcome": "published", "outputCommitLifecycle": "finished"},
+  "evidence": {"complete": true, "gaps": []},
+  "classification": "production_ready",
+  "productionEligible": true,
+  "reasons": [],
+  "warnings": []
+}
+```
+
+Quality-rejected producer (abridged):
+
+```json
+{
+  "schemaVersion": 1,
+  "classification": "quality_rejected",
+  "productionEligible": false,
+  "publication": {"outcome": "suppressed", "outputCommitLifecycle": "abandoned"},
+  "reasons": [
+    {"code": "quality_rejected", "blocking": true, "message": "quality gate failed"}
+  ]
+}
+```
+
+## Relationship to existing surfaces
+
+- **Promotion:** plans currently re-derive producer eligibility in
+  `producerJobs[]` (`eligible`, `blockingReasons[]`, `qualityState`,
+  `qualityContract`). When assessments are persisted, promotion and revision
+  views consume `classification`/`productionEligible`/`reasons` plus
+  assessment hash evidence, while keeping existing refusal codes compatible.
+- **Quality gates:** quality reports/contracts remain authoritative evidence;
+  the assessment stores their digests/classification rather than duplicating
+  full check output. Quarantine/retention rules are unchanged.
+- **Backfill/replay:** historical jobs receive assessments under the same
+  rules, isolated from live pipeline state; backfill plans retain their frozen
+  execution policy.
+- **Status/audit/UI:** status and revision pages expose aggregate revision
+  assessment by combining sorted producer assessments (most severe precedence
+  first), with explicit gaps when evidence was deleted or unavailable.
+- **Deep consistency check:** verifies assessment hash/identity, classification
+  consistency with reasons, and evidence anchors; historical deletion after a
+  documented allowance is reported as an allowance, never as permission to
+  mutate the assessment.
+
+See [ADR 0009](adr/0009-revision-assessment.md) for storage layout, migration,
+compatibility, and enforcement details.

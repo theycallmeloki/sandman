@@ -44,7 +44,18 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Run SDK unit tests
+      - name: Install SDK test dependencies
+        timeout-minutes: 5
+        run: |
+          timeout 5m python -m pip install --upgrade pytest
+
+      - name: Run SDK unit tests (pytest)
+        timeout-minutes: 10
+        working-directory: sdk/python
+        run: |
+          timeout 10m python -m pytest -q
+
+      - name: Run SDK unit tests (stdlib unittest)
         timeout-minutes: 10
         working-directory: sdk/python
         run: |

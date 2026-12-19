@@ -247,20 +247,37 @@ func TestPromoteRollbackDownstreamRecomputeSchedulesDeterministically(t *testing
 
 func TestPromoteRollbackDownstreamRestoreRevertsDerivedDatasets(t *testing.T) {
 	d, h, base, source := promotionApplyFixture(t, quality.StatusPassed, true)
-	promoted := promotionTestPromote(t, h, "data@production", base.ID, "promote-before-restore")
 
+	// Prior consistent downstream outputs exist before promotion; their
+	// revisions are captured as durable per-promotion consistency evidence.
 	serveBase := promotionTestCommit(t, d, "serve", "master", promotionCommitOpts{
 		Writes:     map[string]string{"served.txt": "base"},
 		Provenance: []string{base.ID},
-	})
-	serveCurrent := promotionTestCommit(t, d, "serve", "master", promotionCommitOpts{
-		Writes:     map[string]string{"served.txt": "source"},
-		Provenance: []string{source.ID},
 	})
 	promotionRollbackDownstreamPipeline(t, d, "report", "serve", "master")
 	reportBase := promotionTestCommit(t, d, "report", "master", promotionCommitOpts{
 		Writes:     map[string]string{"report.txt": "base"},
 		Provenance: []string{serveBase.ID},
+	})
+	promoted := promotionTestPromote(t, h, "data@production", base.ID, "promote-before-restore")
+	evByName := map[string]client.PromotionDownstreamConsistency{}
+	for _, ev := range promoted.DownstreamConsistency {
+		evByName[ev.Pipeline] = ev
+	}
+	if e := evByName["serve"]; !e.Consistent || e.Revision != serveBase.ID || e.DestinationRevision != base.ID || e.OutputBranch != "master" {
+		t.Fatalf("promoted serve consistency evidence = %+v", e)
+	}
+	if e := evByName["report"]; !e.Consistent || e.Revision != reportBase.ID || e.DestinationRevision != base.ID || e.OutputBranch != "master" {
+		t.Fatalf("promoted report consistency evidence = %+v", e)
+	}
+	persisted, ok, err := d.loadPromotionRecord(promoted.ID)
+	if err != nil || !ok || len(persisted.DownstreamConsistency) != 2 {
+		t.Fatalf("persisted consistency evidence = ok=%t err=%v record=%+v", ok, err, persisted.DownstreamConsistency)
+	}
+
+	serveCurrent := promotionTestCommit(t, d, "serve", "master", promotionCommitOpts{
+		Writes:     map[string]string{"served.txt": "source"},
+		Provenance: []string{source.ID},
 	})
 	reportCurrent := promotionTestCommit(t, d, "report", "master", promotionCommitOpts{
 		Writes:     map[string]string{"report.txt": "source"},
@@ -367,12 +384,12 @@ func TestPromoteRollbackDownstreamRestoreRefusesMissingEvidence(t *testing.T) {
 
 	// Missing restore evidence: the selected prior target's blob is gone.
 	dEv, hEv, baseEv, sourceEv := promotionApplyFixture(t, quality.StatusPassed, true)
-	promotedEv := promotionTestPromote(t, hEv, "data@production", baseEv.ID, "promote-before-restore-evidence")
 	content := "unique-restore-target-content"
 	target := promotionTestCommit(t, dEv, "serve", "master", promotionCommitOpts{
 		Writes:     map[string]string{"served.txt": content},
 		Provenance: []string{baseEv.ID},
 	})
+	promotedEv := promotionTestPromote(t, hEv, "data@production", baseEv.ID, "promote-before-restore-evidence")
 	promotionTestCommit(t, dEv, "serve", "master", promotionCommitOpts{
 		Writes:     map[string]string{"served.txt": "source"},
 		Provenance: []string{sourceEv.ID},
@@ -402,5 +419,55 @@ func TestPromoteRollbackDownstreamRestoreRefusesMissingEvidence(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dEv.state, "promotions", promotion.PromotionID(evKey)+".json")); !os.IsNotExist(err) {
 		t.Fatalf("restore evidence refusal created an audit record: %v", err)
+	}
+}
+
+func TestPromoteRollbackRestoreRefusesCorruptOrMissingConsistencyEvidence(t *testing.T) {
+	d, h, base, source := promotionApplyFixture(t, quality.StatusPassed, true)
+	serveBase := promotionTestCommit(t, d, "serve", "master", promotionCommitOpts{
+		Writes:     map[string]string{"served.txt": "base"},
+		Provenance: []string{base.ID},
+	})
+	promoted := promotionTestPromote(t, h, "data@production", base.ID, "promote-before-corrupt-evidence")
+	promotionTestCommit(t, d, "serve", "master", promotionCommitOpts{
+		Writes:     map[string]string{"served.txt": "source"},
+		Provenance: []string{source.ID},
+	})
+
+	// Mismatched destination revision in persisted evidence is refused.
+	rec, ok, err := d.loadPromotionRecord(promoted.ID)
+	if err != nil || !ok || len(rec.DownstreamConsistency) != 1 {
+		t.Fatalf("load promotion evidence = ok=%t err=%v rec=%+v", ok, err, rec.DownstreamConsistency)
+	}
+	bad := rec
+	bad.DownstreamConsistency = append([]client.PromotionDownstreamConsistency{}, rec.DownstreamConsistency...)
+	bad.DownstreamConsistency[0].DestinationRevision = source.ID
+	if err := d.savePromotionRecord(&bad); err != nil {
+		t.Fatalf("save corrupt evidence: %v", err)
+	}
+	code, raw := promotionTestPostPlan(t, h, promotionRollbackPlanRequestWithPolicy("data@production", promoted.ID, promotion.DownstreamRestore))
+	body := promotionTestDecodeErr(t, raw)
+	if code != http.StatusConflict || body.Code != "rollback_restore_unavailable" ||
+		body.Reason != "restore_evidence_unavailable" || len(body.Details) == 0 || body.Details[0].Item != "restore_evidence" {
+		t.Fatalf("mismatched evidence plan status=%d body=%s", code, raw)
+	}
+
+	// Missing pipeline evidence entry is refused; restore never guesses.
+	missing := rec
+	missing.DownstreamConsistency = []client.PromotionDownstreamConsistency{{
+		Pipeline: "unrelated", OutputBranch: "master", Revision: serveBase.ID,
+		DestinationRevision: base.ID, Consistent: true,
+	}}
+	if err := d.savePromotionRecord(&missing); err != nil {
+		t.Fatalf("save missing evidence: %v", err)
+	}
+	code, raw = promotionTestPostPlan(t, h, promotionRollbackPlanRequestWithPolicy("data@production", promoted.ID, promotion.DownstreamRestore))
+	body = promotionTestDecodeErr(t, raw)
+	if code != http.StatusConflict || body.Code != "rollback_restore_unavailable" ||
+		body.Reason != "restore_evidence_unavailable" || len(body.Details) == 0 || body.Details[0].Item != "restore_evidence" {
+		t.Fatalf("missing evidence plan status=%d body=%s", code, raw)
+	}
+	if head, _ := d.store.BranchHead("serve", "master"); head == serveBase.ID {
+		t.Fatalf("evidence refusal mutated downstream head to %q", head)
 	}
 }

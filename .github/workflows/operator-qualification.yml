@@ -1,0 +1,102 @@
+# Scheduled clean-environment operator qualification.
+#
+# Measures the documented operator workflows in isolated sandboxes and
+# publishes observed timings/command counts. It is a qualification/nightly
+# observation job, not a per-PR timing gate; structural validation (metric
+# set, verified outcomes, exact command counts) is hard, while timing values
+# are reported with a documented soft review threshold.
+name: Clean-environment operator qualification
+
+on:
+  schedule:
+    # 04:43 UTC Mondays: after the daily nightly except off-hour stampedes.
+    - cron: "43 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: "Independent isolated samples to collect"
+        required: false
+        default: "1"
+
+concurrency:
+  group: operator-qualification-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run clean-environment operator qualification
+        timeout-minutes: 20
+        env:
+          SAMPLES: ${{ inputs.samples || '1' }}
+        run: |
+          set -euo pipefail
+          case "$SAMPLES" in
+            ''|*[!0-9]*|0) echo "invalid samples: $SAMPLES" >&2; exit 2 ;;
+          esac
+          mkdir -p qualification-results
+          scripts/qualify-clean-env.sh --samples "$SAMPLES" \
+            --output qualification-results/operator-clean-env.json
+
+      - name: Validate metrics and publish summary
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          report=qualification-results/operator-clean-env.json
+          jq -e '
+            .schemaVersion == 1 and
+            .kind == "sandman-clean-environment-qualification" and
+            .measurement.isolated == true and
+            .measurement.sampleCount >= 1 and
+            .summary.allSamplesValid == true and
+            .summary.metricSetMatchesExpected == true and
+            .summary.commandCountsMatchExpected == true and
+            .summary.allVerificationsPassed == true and
+            .summary.commandCounts.total == 15 and
+            .claims.qualificationLevelChanged == false and
+            .claims.l5OperatorQualified == false and
+            .claims.l6ReleaseQualified == false
+          ' "$report" >/dev/null
+          {
+            echo "## Clean-environment operator qualification"
+            echo
+            echo "- binary: \`$(jq -r '.binaryVersion' "$report")\`"
+            echo "- samples: $(jq -r '.measurement.sampleCount' "$report")"
+            echo "- commands per sample: $(jq -r '.summary.commandCounts.total' "$report") (structural threshold)"
+            echo "- commit: \`${GITHUB_SHA}\`"
+            echo "- report artifact: \`clean-env-operator-qualification-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}\`"
+            echo
+            echo "| Metric | Commands | Median ms | Max ms | Verified |"
+            echo "| --- | ---: | ---: | ---: | --- |"
+            jq -r '.summary.metrics[] | "| \(.name) | \(.commandCount) | \(.wallMs.median) | \(.wallMs.max) | \(.verified) |"' "$report"
+            echo
+            echo "Timing thresholds: no hard per-PR timing failure (runner noise);"
+            echo "timings above the 30000 ms review threshold are flagged below."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if jq -e '[.summary.metrics[].wallMs.median] | any(. > 30000)' "$report" >/dev/null; then
+            echo "::warning::operator qualification median metric exceeded 30000 ms review threshold"
+            echo "**Timing warning:** one or more median metric timings exceeded 30000 ms; inspect the report and runner environment." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload qualification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clean-env-operator-qualification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: qualification-results/
+          retention-days: 30
+          if-no-files-found: warn

@@ -487,6 +487,7 @@ left open when its job settles on a terminal non-publication path:
   `Store.ManagedCommitSummary` / `ManagedCommitSummaryForRepo` provide
   read-only open/abandoned/retained/discarded counts and reason counts for
   check, doctor, GC, and destination-scoped promotion diagnostics.
+
   Tests: `TestRejectedQualityJobAbandonsManagedOutputCommit`,
   `TestStartupRecoveryAbandonsTerminalRejectedOpenCommit`,
   `TestManagedCommitRetainedPartialRecoveryUploadsStagedOutput`, and
@@ -1016,3 +1017,19 @@ and runs `go test -run '^$' -bench '^BenchmarkResolveView100kHistory$'
 step emits a GitHub notice rather than running a fake test. If the
 benchmark lands under a different name or package, update the workflow and
 this section in the same change.
+
+## Revision assessment and production eligibility
+
+The immutable revision-assessment model ([ADR 0009](adr/0009-revision-assessment.md),
+[model guide](revision-assessment.md), [JSON Schema](revision-assessment.schema.json))
+defines one durable decision per terminal producing job: frozen subject and
+evidence anchors, policy snapshot, publication outcome, closed
+`classification`, explicit `productionEligible`, and sorted blocking/warning
+`reasons[]`. Classification precedence is `unverified` → `quality_rejected` →
+`execution_failed` → `no_output` → `not_published` → `production_ready`;
+`productionEligible` is true only for `production_ready` with no blocking
+reason. External/manual commits remain `external`/ineligible until explicit
+validation/`allowEmpty` policy allows promotion. Historical replay/backfill
+assessments are isolated from live pipeline/dedup state. Example JSON and the
+promotion/quality/backfill relationship are in
+[revision-assessment.md](revision-assessment.md).
