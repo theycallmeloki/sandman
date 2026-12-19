@@ -69,9 +69,6 @@ limitations, see [rollout-rollback-drill.md](rollout-rollback-drill.md) (run
 with `scripts/rollout-rollback-drill.sh` or
 `make rollout-rollback-drill`).
 
-For the executed live-cluster rollback/roll-forward evidence and findings,
-see [rollout-rollback-live-drill.md](rollout-rollback-live-drill.md).
-
 1. If the fault is in a newly upgraded worker, drain its host first with
    `sandman host drain <node> --timeout 5m --cancel-policy wait --wait`.
 2. If ArgoCD automated sync/selfHeal tracks a git revision still pinned to

@@ -124,9 +124,7 @@ These items are not completed/qualified and must not be reported as passed:
    verified, then `v0.3.28 -> v0.3.29` (302,166 ms) with all 5 hosts reporting
    `0.3.29` and neither drain, lease, nor in-flight jobs left; ArgoCD
    auto-sync was paused and restored, pins matched `HEAD`, and final state was
-   Synced/Healthy at `aa077bf`. Commands, timings, compatibility evidence, and
-   findings/fixes are in
-   [rollout-rollback-live-drill.md](rollout-rollback-live-drill.md).
+   Synced/Healthy at `aa077bf`.
    The `talos-koo-1jr` node remains **NotReady/SchedulingDisabled** and its
    worker pod `0/2 Pending/Terminating` was skipped; koo-node qualification
    remains deferred pending operator-approved recovery. Earlier cluster
@@ -145,8 +143,7 @@ These items are not completed/qualified and must not be reported as passed:
    The deterministic M9 recheck results (qualification gates, smoke
    benchmark, stub and live-cluster rollout/rollback drills, targeted race,
    vet/lint, release-check pin mode, secret scan, and document links) are
-   recorded in [third-audit-verification.md](third-audit-verification.md) and
-   [rollout-rollback-live-drill.md](rollout-rollback-live-drill.md). This
+   recorded in [third-audit-verification.md](third-audit-verification.md). This
    archive remains an evidence map; it does not substitute for a fresh
    full-suite or full-benchmark recheck.
 4. **Historical input policy deferrals.** Backfill supports `original` and

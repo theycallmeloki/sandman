@@ -102,9 +102,7 @@ staged rollout/rollback drill was executed against stub infrastructure and is
 recorded in [`rollout-rollback-drill.md`](rollout-rollback-drill.md); the
 live-cluster drill was executed on 2026-12-19 against the three active
 Kubernetes workers (mixed v0.3.28/current v0.3.29 fleet, then roll-forward to
-v0.3.29) and is recorded in
-[`rollout-rollback-live-drill.md`](rollout-rollback-live-drill.md).
-`talos-koo-1jr` remains NotReady and excluded (see
+v0.3.29). `talos-koo-1jr` remains NotReady and excluded (see
 [`third-audit-archive.md`](third-audit-archive.md)).
 
 ## Finding resolution evidence (`B1`-`B10`)
@@ -349,9 +347,8 @@ recovery. Limitations remaining: koo node recovery/worker qualification; daemon
 in-place downgrade across migration boundaries remains unsupported (restore a
 pre-upgrade backup); full benchmark re-baselines and the 50 GiB streaming
 qualification remain unrun. The live drill reported stale-hook-pin timing and
-legacy-registration findings and the corresponding script fixes in
-[rollout-rollback-live-drill.md](rollout-rollback-live-drill.md); the stub
-drill remains documented in
+legacy-registration findings and prompted the corresponding rollout-script
+fixes; the stub drill remains documented in
 [rollout-rollback-drill.md](rollout-rollback-drill.md). See also
 [third-audit-archive.md](third-audit-archive.md).
 
@@ -361,8 +358,7 @@ drill remains documented in
    repository tests, recorded measurements, and contracts. It does not claim
    a fresh full-suite run or a live acceptance run. The test-environment drill
    used deterministic stub infrastructure; the separate live-cluster rollout
-   drill was executed on the three active K8s workers (see
-   [rollout-rollback-live-drill.md](rollout-rollback-live-drill.md)), while
+   drill was executed on the three active K8s workers, while
    `talos-koo-1jr` remains NotReady and excluded (see
    [third-audit-archive.md](third-audit-archive.md) and
    [rollout-rollback-drill.md](rollout-rollback-drill.md)).

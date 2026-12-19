@@ -393,8 +393,7 @@ Rolling upgrades validate both release pins, apply the hook, wait for the hook
 to serve the target pin, then drain, delete one pod, wait Ready/new image, and
 undrain per worker before final version verification. See
 [worker-draining.md](worker-draining.md), [rolling-upgrades.md](rolling-upgrades.md),
-the [stub drill report](rollout-rollback-drill.md), and the
-[live-cluster drill report](rollout-rollback-live-drill.md).
+and the [stub drill report](rollout-rollback-drill.md).
 
 ### Graceful shutdown
 
