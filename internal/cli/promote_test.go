@@ -67,6 +67,9 @@ func promotionCLIPlan(applyable bool) client.PromotionPlan {
 				}},
 				InputCommits: []string{"2222333344445555"},
 				Finished:     "2026-12-16T12:00:00Z",
+				Eligible:     true,
+				AssessmentID: "ra-producer-0001", AssessmentHash: "assessment-hash-0001",
+				AssessmentOrigin: "persisted", Classification: "production_ready", ProductionEligible: true,
 			}},
 			Complete:    true,
 			Unavailable: []client.PromotionGap{},
@@ -252,6 +255,25 @@ func TestPromotePlanCLIJSONAndHuman(t *testing.T) {
 		decoded.RollbackRevision == nil || *decoded.RollbackRevision != "aaaabbbbccccdddd" {
 		t.Fatalf("decoded plan = %+v", decoded)
 	}
+	pj := decoded.Provenance.ProducerJobs[0]
+	if pj.AssessmentID != "ra-producer-0001" || pj.AssessmentHash != "assessment-hash-0001" ||
+		pj.AssessmentOrigin != "persisted" || pj.Classification != "production_ready" || !pj.ProductionEligible {
+		t.Fatalf("decoded producer assessment = %+v", pj)
+	}
+	var provRaw map[string]any
+	if err := json.Unmarshal(raw["provenance"], &provRaw); err != nil {
+		t.Fatalf("promote plan provenance JSON: %v", err)
+	}
+	producersRaw, ok := provRaw["producerJobs"].([]any)
+	if !ok || len(producersRaw) != 1 {
+		t.Fatalf("provenance producerJobs JSON = %v", provRaw["producerJobs"])
+	}
+	prodDoc := producersRaw[0].(map[string]any)
+	if prodDoc["assessmentId"] != "ra-producer-0001" || prodDoc["assessmentHash"] != "assessment-hash-0001" ||
+		prodDoc["assessmentOrigin"] != "persisted" || prodDoc["classification"] != "production_ready" ||
+		prodDoc["productionEligible"] != true {
+		t.Fatalf("producer assessment JSON = %v", prodDoc)
+	}
 
 	// Human output renders the same plan values.
 	human, errOut, err := runJSONContractCommand(t, newPromotePlanCmd(),
@@ -270,6 +292,7 @@ func TestPromotePlanCLIJSONAndHuman(t *testing.T) {
 		"/labels.csv", "/train.csv",
 		"provenance: sourceCommit=1111222233334444 complete=true producers=1 gaps=0",
 		"producer job node-job-0001 pipeline=train", "manifest-example",
+		"assessmentOrigin=persisted assessmentId=ra-producer-0001 assessmentHash=assessment-hash-0001 classification=production_ready productionEligible=true",
 		"validation: policy=require outcome=passed", "[passed] quality requiredPaths",
 		"downstream: direct=1 downstream=1 willTrigger=2 estimatedJobs=2",
 		"direct hop=0 pipeline=serve", "downstream hop=1 pipeline=report", "delivery: key=example-delivery-key", "action=create",

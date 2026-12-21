@@ -106,6 +106,11 @@ func TestPromotionEligibilityConsumesPersistedAssessment(t *testing.T) {
 	if pj.Eligible || !promotionTestContains(pj.BlockingReasons, "producer_failed") {
 		t.Fatalf("producer eligibility from assessment = %+v", pj)
 	}
+	if pj.AssessmentID != assessmentRec.ID || pj.AssessmentHash != assessmentRec.AssessmentHash ||
+		pj.AssessmentOrigin != promotionAssessmentPersisted ||
+		pj.Classification != assessment.ClassificationExecutionFailed || pj.ProductionEligible {
+		t.Fatalf("producer assessment fields from persisted assessment = %+v", pj)
+	}
 	foundProducerCheck := false
 	for _, c := range plan.Validation.Checks {
 		if c.ID == "producer:"+job.ID && c.Kind == "producer" && c.Required && c.Status == promotion.OutcomeFailed &&
@@ -183,6 +188,11 @@ func TestPromotionAssessmentFailClosed(t *testing.T) {
 		if pj.Eligible || !promotionTestContains(pj.BlockingReasons, "assessment_unavailable") {
 			t.Fatalf("bad assessment producer = %+v", pj)
 		}
+		if pj.AssessmentOrigin != client.AssessmentOriginAbsent ||
+			pj.Classification != assessment.ClassificationUnverified ||
+			pj.ProductionEligible || pj.AssessmentID != "" || pj.AssessmentHash != "" {
+			t.Fatalf("bad assessment producer assessment fields = %+v", pj)
+		}
 	})
 
 	t.Run("assessment subject mismatch blocks", func(t *testing.T) {
@@ -212,6 +222,91 @@ func TestPromotionAssessmentFailClosed(t *testing.T) {
 		pj := plan.Provenance.ProducerJobs[0]
 		if pj.Eligible || !promotionTestContains(pj.BlockingReasons, "assessment_subject_mismatch") {
 			t.Fatalf("mismatched assessment producer = %+v", pj)
+		}
+		if pj.AssessmentOrigin != client.AssessmentOriginAbsent ||
+			pj.Classification != assessment.ClassificationUnverified ||
+			pj.ProductionEligible {
+			t.Fatalf("mismatched assessment producer assessment fields = %+v", pj)
+		}
+	})
+}
+
+func TestPromotionPlanProducerAssessmentFieldsJSONShape(t *testing.T) {
+	t.Run("persisted", func(t *testing.T) {
+		d, h, _, source := promotionEligibilityFixture(t)
+		job := promotionTestJobRec("job-assess-fields-persisted", "train", source.ID, "manifest-persisted-fields", nil)
+		promotionTestWriteJob(t, d, job)
+		a := promotionTestPersistAssessment(t, d, job, stateSuccess)
+		job.AssessmentID, job.AssessmentHash = a.ID, a.AssessmentHash
+		promotionTestWriteJob(t, d, job)
+
+		code, raw := promotionTestPostPlan(t, h, client.PromotionPlanRequest{Source: "data@staging", Destination: "data@production"})
+		if code != http.StatusOK {
+			t.Fatalf("plan status=%d body=%s", code, raw)
+		}
+		plan := promotionTestDecodePlan(t, raw)
+		pj := plan.Provenance.ProducerJobs[0]
+		if pj.AssessmentOrigin != client.AssessmentOriginPersisted ||
+			pj.AssessmentID != a.ID || pj.AssessmentHash != a.AssessmentHash ||
+			pj.Classification != assessment.ClassificationProductionReady || !pj.ProductionEligible {
+			t.Fatalf("persisted producer assessment fields = %+v", pj)
+		}
+		doc := promotionTestReportMap(t, plan)
+		prov := doc["provenance"].(map[string]any)
+		jobDoc := prov["producerJobs"].([]any)[0].(map[string]any)
+		if jobDoc["assessmentOrigin"] != client.AssessmentOriginPersisted ||
+			jobDoc["assessmentId"] != a.ID || jobDoc["assessmentHash"] != a.AssessmentHash ||
+			jobDoc["classification"] != assessment.ClassificationProductionReady ||
+			jobDoc["productionEligible"] != true {
+			t.Fatalf("persisted producer assessment JSON = %v", jobDoc)
+		}
+	})
+
+	t.Run("legacy_derived", func(t *testing.T) {
+		d, h, _, source := promotionEligibilityFixture(t)
+		job := promotionTestJobRec("job-assess-fields-legacy", "train", source.ID, "manifest-legacy-fields", nil)
+		promotionTestWriteJob(t, d, job)
+
+		code, raw := promotionTestPostPlan(t, h, client.PromotionPlanRequest{Source: "data@staging", Destination: "data@production"})
+		if code != http.StatusOK {
+			t.Fatalf("plan status=%d body=%s", code, raw)
+		}
+		plan := promotionTestDecodePlan(t, raw)
+		pj := plan.Provenance.ProducerJobs[0]
+		if pj.AssessmentOrigin != client.AssessmentOriginLegacyDerived ||
+			pj.AssessmentID != "" || pj.AssessmentHash != "" ||
+			pj.Classification != assessment.ClassificationProductionReady || !pj.ProductionEligible {
+			t.Fatalf("legacy producer assessment fields = %+v", pj)
+		}
+	})
+
+	t.Run("non_terminal_omits_assessment", func(t *testing.T) {
+		d, h, _, source := promotionEligibilityFixture(t)
+		job := promotionTestJobRec("job-assess-fields-running", "train", source.ID, "manifest-running-fields", nil)
+		job.State = stateRunning
+		job.Finished = ""
+		promotionTestWriteJob(t, d, job)
+
+		code, raw := promotionTestPostPlan(t, h, client.PromotionPlanRequest{Source: "data@staging", Destination: "data@production"})
+		if code != http.StatusOK {
+			t.Fatalf("plan status=%d body=%s", code, raw)
+		}
+		plan := promotionTestDecodePlan(t, raw)
+		pj := plan.Provenance.ProducerJobs[0]
+		if pj.AssessmentOrigin != "" || pj.AssessmentID != "" || pj.AssessmentHash != "" ||
+			pj.Classification != "" || pj.ProductionEligible {
+			t.Fatalf("running producer assessment fields = %+v", pj)
+		}
+		doc := promotionTestReportMap(t, plan)
+		prov := doc["provenance"].(map[string]any)
+		jobDoc := prov["producerJobs"].([]any)[0].(map[string]any)
+		for _, key := range []string{"assessmentOrigin", "assessmentId", "assessmentHash", "classification"} {
+			if _, ok := jobDoc[key]; ok {
+				t.Fatalf("running producer JSON unexpectedly has %s: %v", key, jobDoc)
+			}
+		}
+		if jobDoc["productionEligible"] != false {
+			t.Fatalf("running producer productionEligible = %v", jobDoc["productionEligible"])
 		}
 	})
 }

@@ -1422,6 +1422,10 @@ type Job struct {
 	// assessment persisted under <state>/assessments/<jobId>.json.
 	AssessmentID   string `json:"assessmentId,omitempty"`
 	AssessmentHash string `json:"assessmentHash,omitempty"`
+	// Assessment is the compact terminal revision-assessment summary,
+	// populated on job inspection (persisted or read-only legacy-derived).
+	// Non-terminal jobs and lightweight listings omit it.
+	Assessment *AssessmentSummary `json:"assessment,omitempty"`
 }
 
 // Job outcome schema version. Version 1 is the only outcome schema written

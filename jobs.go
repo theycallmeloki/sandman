@@ -757,6 +757,9 @@ func (d *daemon) inspectJob(id string) (client.Job, error) {
 		// quality report evidence: attach the durable sidecar or expose its
 		// missing/corrupt state explicitly (never as a passed report).
 		d.attachJobQuality(&info, rec)
+		// terminal revision-assessment summary (persisted or read-only
+		// legacy-derived); non-terminal jobs omit it.
+		info.Assessment = d.assessmentSummaryForJobRec(rec)
 	}
 	return info, nil
 }

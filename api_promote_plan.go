@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"sandman/client"
+	"sandman/internal/assessment"
 	"sandman/internal/promotion"
 	"sandman/internal/quality"
 	"sandman/internal/store"
@@ -1048,6 +1049,9 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 			if assessmentLoadReason != "" {
 				eligible = false
 				addReason(assessmentLoadReason)
+				pj.AssessmentOrigin = client.AssessmentOriginAbsent
+				pj.Classification = assessment.ClassificationUnverified
+				pj.ProductionEligible = false
 			} else if producerAssessment == nil {
 				producerAssessment = legacyPromotionAssessment(pj, qualityState, summaryState)
 				assessmentSource = promotionAssessmentLegacy
@@ -1057,6 +1061,13 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 				assessmentStatus = eval.Status
 				if !eval.Eligible {
 					eligible = false
+				}
+				pj.AssessmentOrigin = assessmentSource
+				pj.Classification = producerAssessment.Classification
+				pj.ProductionEligible = producerAssessment.ProductionEligible
+				if assessmentSource == promotionAssessmentPersisted {
+					pj.AssessmentID = producerAssessment.ID
+					pj.AssessmentHash = producerAssessment.AssessmentHash
 				}
 				for _, reason := range eval.BlockingReasons {
 					addReason(reason)

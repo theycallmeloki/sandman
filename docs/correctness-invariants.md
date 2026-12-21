@@ -1340,7 +1340,12 @@ reason. External/manual commits remain `external`/ineligible until explicit
 validation/`allowEmpty` policy allows promotion. Historical replay/backfill
 assessments are isolated from live pipeline/dedup state. Example JSON and the
 promotion/quality/backfill relationship are in
-[revision-assessment.md](revision-assessment.md).
+[revision-assessment.md](revision-assessment.md). Job inspection, explain
+job/commit, and promotion plan producer evidence expose a bounded
+`assessment` summary (`client.AssessmentSummary`) to operators and the SDK;
+the CLI renders the same values in `sandman job inspect`, `sandman explain
+job|commit`, and `sandman promote plan`, including explicit absence,
+legacy-derived, unreadable/mismatched, external, and multi-producer cases.
 
 Enforced by: `TestFourthAuditRevisionAssessmentSuccessPersistedAndImmutable`,
 `TestFourthAuditRevisionAssessmentPartialFailure`,
@@ -1353,5 +1358,14 @@ Enforced by: `TestFourthAuditRevisionAssessmentSuccessPersistedAndImmutable`,
 `TestFourthAuditRevisionAssessmentSealDecodeAndTamperDetection`,
 `TestFourthAuditRevisionAssessmentClassificationPrecedenceAndReasonSorting`
 (`internal/assessment/assessment_test.go`), all selected by
-`make test-fourth-audit`. Promotion/deep-check integration remains pending
+`make test-fourth-audit`; operator/SDK exposure is enforced by
+`TestRevisionAssessmentInspectExplainPersisted`,
+`TestRevisionAssessmentInspectExplainLegacyAbsenceAndUnavailable`,
+`TestRevisionAssessmentExplainCommitExternalAndAggregate`
+(`assessment_surfaces_test.go`),
+`TestPromotionPlanProducerAssessmentFieldsJSONShape`
+(`promotion_policy_matrix_test.go`),
+`TestRevisionAssessmentSummaryJSONShape` (`client/assessment_test.go`), and
+`TestJobInspectRevisionAssessmentCLI`, `TestRevisionAssessmentCLIRedaction`
+(`internal/cli/assessment_test.go`). Deep-check validation remains pending
 and is listed in [fourth-audit-verification.md](fourth-audit-verification.md#explicit-limitations-and-deferred-items).

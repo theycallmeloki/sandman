@@ -300,11 +300,21 @@ Plan/apply APIs expose the producer's `state`, datum counts, `partialOutput`,
 `eligible`, `blockingReasons`, `qualityState`, and expected `qualityContract`
 in `provenance.producerJobs[]`. These fields are projections of the revision
 assessment decision, and existing C1/C2/C5 refusal codes are preserved.
-`running`/`queued` producers have no terminal assessment yet and remain
-`unavailable`. Blocking entries carry `checkIds`, `reasons`,
-and `producerJobId` when they come from a single producer check. A failed or
-partial producer revision never becomes applyable by default; recovery
-requires the explicit audited override below.
+Additive assessment evidence on each producer job carries `assessmentOrigin`
+(`persisted` or `legacy_derived`), `assessmentId` / `assessmentHash` for the
+persisted immutable record, `classification`, and `productionEligible`.
+Unreadable/tampered persisted assessments fail closed with
+`assessmentOrigin: "absent"` and `classification: "unverified"`.
+`classification`/`productionEligible` mirror the assessment decision while
+`eligible`/`blockingReasons` remain the final promotion projection (including
+destination policy and other checks). `running`/`queued` producers have no
+terminal assessment yet and remain `unavailable`, omitting the
+origin/classification/id/hash fields. Blocking entries carry `checkIds`,
+`reasons`, and `producerJobId` when they come from a single producer check.
+A failed or partial producer revision never becomes applyable by default;
+recovery requires the explicit audited override below. The `sandman promote
+plan` human output and `--json` document render the same producer assessment
+fields (see `docs/json-contracts.md`).
 
 #### Exceptional override (default off)
 
