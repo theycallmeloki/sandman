@@ -185,6 +185,15 @@ null. `primaryKey` and `partitionBy` names must exist in `fields`. Duplicate
 field names at any nesting level are validation errors. `allowExtraFields`
 defaults to `false`, so an undeclared column produces a schema drift finding;
 setting it `true` permits extra fields while still type-checking declared ones.
+`schema.uniqueKeys[]` declares named or anonymous composite unique constraints
+over declared fields; duplicate non-null tuples are reported as
+`schema_key_violation`. `schema.foreignKeys[]` declares self-referential
+referential integrity (`fields[]` paired positionally with `references[]`);
+referenced fields must form the primary key, a `uniqueKeys` entry, or fields
+with `constraints.unique=true`, and local/referenced field types must be
+compatible. Every non-null local tuple must match a referenced tuple across the
+evaluated records, otherwise `schema_reference_violation` is reported. Null or
+absent components do not participate in unique/foreign-key matching.
 
 Format/type compatibility is checked by the format parser: for example a CSV
 column may parse as `int64`/`decimal`/`date` according to its declared type;
@@ -228,16 +237,25 @@ format option changes, order changes) and classifies each change using
 | Reorder fields (`allowReorderFields`) | allowed for named/columnar formats; breaking for positional CSV/TSV | same as backward |
 | Format option change (`allowFormatOptionChange`: delimiter/encoding/compression/header/quote/escape) | breaking | breaking |
 | Add/remove field with `allowExtraFields: true` on baseline | compatible when old schema tolerates extras | compatible when old schema tolerates extras |
+| Primary key / unique key / foreign key added | breaking (`allowConstraintTighten=false`) | allowed (`allowConstraintTighten=true`) |
+| Primary key / unique key / foreign key removed | allowed (`allowConstraintRelax=true`) | breaking (`allowConstraintRelax=false`) |
+| Primary key / unique key / foreign key changed between two non-empty forms | breaking | breaking |
 
 `full` applies both directional tests to every change: only a change allowed
 by both directions is compatible (in practice non-semantic reorder/description
 changes); `none` reports no compatibility findings. Explicit
-`compatibility.rules` booleans override the mode defaults per rule.
-Breaking changes are always recorded as compatibility findings; `onViolation:
-"fail"` (default) sets the check to failed, and `"warn"` downgrades them to
-warning severity, which quality integration may still escalate when
-compatibility is a required check. `allowExtraFields` is part of schema
-conformance, so adding a field to a new contract is judged against the
+`compatibility.rules` booleans override the mode defaults per rule; setting
+`allowRemoveField` applies to both optional and required removals, while
+leaving it unset follows the mode defaults (forward allows removing only
+optional fields; removing a required field is breaking in every mode). Enum,
+pattern, and format constraint changes distinguish relaxation (dropping a
+constraint or widening an enum) from tightening (adding a constraint or
+shrinking an enum), and incompatible constraint changes are classified as
+both. Breaking changes are always recorded as compatibility findings;
+`onViolation: "fail"` (default) sets the check to failed, and `"warn"`
+downgrades them to warning severity, which quality integration may still
+escalate when compatibility is a required check. `allowExtraFields` is part of
+schema conformance, so adding a field to a new contract is judged against the
 baseline's `allowExtraFields` in addition to the rule table.
 
 Compatibility is evaluated against contract versions, independently of drift
@@ -311,7 +329,7 @@ evidence. Codes are stable and documented by the implementation; examples:
   `format_parse_error`, `format_unreadable`;
 - `schema_missing_field`, `schema_unexpected_field`, `schema_type_mismatch`,
   `schema_null_violation`, `schema_constraint_violation`,
-  `schema_key_violation`;
+  `schema_key_violation`, `schema_reference_violation`;
 - `compatibility_breaking`, `compatibility_baseline_missing`,
   `compatibility_format_changed`;
 - `expectation_failed`, `expectation_freshness_failed`,

@@ -163,6 +163,68 @@
           "items": { "$ref": "#/$defs/fieldName" },
           "description": "Fields declared as partition keys; names must exist in fields."
         },
+        "uniqueKeys": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["fields"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "description": "Optional stable unique-key name used in findings."
+              },
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "uniqueItems": true,
+                "items": { "$ref": "#/$defs/fieldName" },
+                "description": "Ordered declared fields forming a composite unique key. Records with any null component do not participate in uniqueness."
+              }
+            }
+          },
+          "description": "Composite unique key constraints checked across all evaluated records."
+        },
+        "foreignKeys": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["fields", "references"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "description": "Optional stable foreign-key name used in findings."
+              },
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "uniqueItems": true,
+                "items": { "$ref": "#/$defs/fieldName" },
+                "description": "Local declared fields holding the reference values."
+              },
+              "references": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "uniqueItems": true,
+                "items": { "$ref": "#/$defs/fieldName" },
+                "description": "Referenced declared fields; must form a primaryKey, uniqueKeys entry, or individually unique fields, and pair positionally with fields."
+              }
+            }
+          },
+          "description": "Self-referential foreign keys checked within the evaluated dataset: every non-null local key tuple must match a referenced tuple."
+        },
         "allowExtraFields": {
           "type": "boolean",
           "default": false,

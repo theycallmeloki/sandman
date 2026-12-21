@@ -143,12 +143,30 @@ type ContractField struct {
 	Constraints *ContractConstraints `json:"constraints,omitempty"`
 }
 
+// ContractUniqueKey declares a composite uniqueness constraint over one or
+// more declared fields. A nil/absent name uses the joined field names.
+type ContractUniqueKey struct {
+	Name   string   `json:"name,omitempty"`
+	Fields []string `json:"fields"`
+}
+
+// ContractForeignKey declares a referential integrity constraint from local
+// fields to referenced fields declared in the same schema. The referenced
+// fields must form a primary key, a unique key, or individually unique fields.
+type ContractForeignKey struct {
+	Name       string   `json:"name,omitempty"`
+	Fields     []string `json:"fields"`
+	References []string `json:"references"`
+}
+
 // ContractSchema declares the column/field schema.
 type ContractSchema struct {
-	Fields           []ContractField `json:"fields"`
-	PrimaryKey       []string        `json:"primaryKey,omitempty"`
-	PartitionBy      []string        `json:"partitionBy,omitempty"`
-	AllowExtraFields *bool           `json:"allowExtraFields,omitempty"`
+	Fields           []ContractField      `json:"fields"`
+	PrimaryKey       []string             `json:"primaryKey,omitempty"`
+	PartitionBy      []string             `json:"partitionBy,omitempty"`
+	UniqueKeys       []ContractUniqueKey  `json:"uniqueKeys,omitempty"`
+	ForeignKeys      []ContractForeignKey `json:"foreignKeys,omitempty"`
+	AllowExtraFields *bool                `json:"allowExtraFields,omitempty"`
 }
 
 // ContractCompatibilityRules overrides mode defaults per change class.
