@@ -135,6 +135,36 @@ func (h *workflowHarness) waitJobID(id string) client.Job {
 	return client.Job{}
 }
 
+// waitJobSettled waits until the job has left the daemon's running registry,
+// which happens after any post-terminal work such as output-commit
+// abandonment or publication delivery completes.
+func (h *workflowHarness) waitJobSettled(id string) {
+	h.t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		h.d.jobsMu.Lock()
+		_, active := h.d.running[id]
+		h.d.jobsMu.Unlock()
+		if !active {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	h.failf("job %s did not finish post-terminal settlement", id)
+}
+
+// awaitFault waits for an injected-fault callback to observe its step. Tests
+// must not clear a fault before this signal, because publication and job
+// settlement run asynchronously relative to durable terminal job records.
+func (h *workflowHarness) awaitFault(faulted <-chan struct{}, what string) {
+	h.t.Helper()
+	select {
+	case <-faulted:
+	case <-time.After(20 * time.Second):
+		h.failf("%s boundary fault did not fire", what)
+	}
+}
+
 func (h *workflowHarness) waitPipelineJob(pipeline, inputCommit string) client.Job {
 	h.t.Helper()
 	deadline := time.Now().Add(20 * time.Second)

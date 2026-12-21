@@ -210,6 +210,7 @@ func (h *workflowHarness) expectRetainedRevision(exp workflowRevisionExpectation
 
 func (h *workflowHarness) expectRejectedRevision(job client.Job) {
 	h.t.Helper()
+	h.waitJobSettled(job.ID)
 	h.require(job.State == stateFailure, "rejected job %s state=%q, want failure", job.ID, job.State)
 	h.require(job.OutputCommit != "", "rejected job %s has no output commit for provenance check", job.ID)
 	h.require(job.Quality != nil && job.Quality.State == client.QualityStateFailed &&

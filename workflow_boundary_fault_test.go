@@ -162,13 +162,19 @@ func TestWorkflowInvariantBoundaryFaults(t *testing.T) {
 		h := newWorkflowHarness(t)
 		h.setupWorkflow()
 		h.at("ingest")
+		faulted := make(chan struct{}, 1)
 		h.d.runtime().publicationFault = func(step string, cm client.Commit) error {
 			if step == publicationBeforeSubscriberJob+":ingest" && cm.Repo == "raw" {
+				select {
+				case faulted <- struct{}{}:
+				default:
+				}
 				return errWorkflowBoundaryFault
 			}
 			return nil
 		}
 		raw := h.commit("raw", "master", "sample.txt", "v1\n", "ingest v1")
+		h.awaitFault(faulted, "ingest")
 		h.d.runtime().publicationFault = nil
 		h.require(h.branchHead("raw", "master") == raw.ID,
 			"raw head after boundary fault=%s, want %s", h.branchHead("raw", "master"), raw.ID)
@@ -208,8 +214,13 @@ func TestWorkflowInvariantBoundaryFaults(t *testing.T) {
 		h := newWorkflowHarness(t)
 		h.setupWorkflow()
 		h.at("train")
+		faulted := make(chan struct{}, 1)
 		h.d.runtime().publicationFault = func(step string, cm client.Commit) error {
 			if step == publicationBeforeSubscriberJob+":validate" && cm.Repo == "train" {
+				select {
+				case faulted <- struct{}{}:
+				default:
+				}
 				return errWorkflowBoundaryFault
 			}
 			return nil
@@ -218,7 +229,9 @@ func TestWorkflowInvariantBoundaryFaults(t *testing.T) {
 		ingestJob := h.waitPipelineJob("ingest", raw.ID)
 		h.expectQuality(ingestJob, "minFiles", "requiredPaths")
 		trainJob := h.waitPipelineJob("train", ingestJob.OutputCommit)
+		h.awaitFault(faulted, "train")
 		h.d.runtime().publicationFault = nil
+		h.waitJobSettled(trainJob.ID)
 		h.expectQuality(trainJob, "minFiles", "requiredPaths")
 		h.require(trainJob.OutputCommit != "", "train job %s has no output commit", trainJob.ID)
 		h.require(h.readFile(trainJob.OutputCommit, "model.txt") == "model=v1\n",
@@ -250,8 +263,13 @@ func TestWorkflowInvariantBoundaryFaults(t *testing.T) {
 		h := newWorkflowHarness(t)
 		h.setupWorkflow()
 		h.at("validate")
+		faulted := make(chan struct{}, 1)
 		h.d.runtime().publicationFault = func(step string, cm client.Commit) error {
 			if step == publicationAfterDelivery && cm.Repo == "validate" {
+				select {
+				case faulted <- struct{}{}:
+				default:
+				}
 				return errWorkflowBoundaryFault
 			}
 			return nil
@@ -262,7 +280,9 @@ func TestWorkflowInvariantBoundaryFaults(t *testing.T) {
 		trainJob := h.waitPipelineJob("train", ingestJob.OutputCommit)
 		h.expectQuality(trainJob, "minFiles", "requiredPaths")
 		validateJob := h.waitPipelineJob("validate", trainJob.OutputCommit)
+		h.awaitFault(faulted, "validate")
 		h.d.runtime().publicationFault = nil
+		h.waitJobSettled(validateJob.ID)
 		h.expectQuality(validateJob, "minFiles", "requiredPaths")
 		h.assertChainOutputs(raw, ingestJob, trainJob, validateJob, "v1")
 		rec := h.requireDeliveryUnresolved("validate", "candidate", validateJob.OutputCommit)
