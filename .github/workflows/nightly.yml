@@ -5,9 +5,10 @@
 # it runs the full root/client/internal test set (concurrency, rapid
 # commits, triggers, failure propagation, transactions, crash/restart and
 # durability regressions), a race-detector pass over the same correctness
-# surface, the bounded M11 deep-check/property/compatibility/benchmark
-# qualification gates, the complete conformance suite on a docker-capable
-# runner, and the 100k-history benchmark once it exists.
+# surface, the bounded M10 fourth-audit/revision-assessment/promotion
+# qualification gate, the bounded M11 deep-check/property/compatibility/
+# benchmark qualification gates, the complete conformance suite on a
+# docker-capable runner, and the 100k-history benchmark once it exists.
 #
 # There is deliberately no retry and no continue-on-error anywhere here:
 # a nightly regression must fail the run visibly, with the step name saying
@@ -67,6 +68,28 @@ jobs:
         timeout-minutes: 35
         run: |
           go test -race -count=1 -timeout 30m . ./internal/store/ ./internal/cli/
+
+  m10-qualification:
+    # Bounded deterministic M10 qualification gate (the same target set as
+    # CI correctness and release-qualify): permanent fourth-audit C1-C8 and
+    # revision-assessment fixtures plus revision-assessment promotion,
+    # destination-policy, and operator/SDK surface fixtures. Every step has
+    # its own timeout and there are no retries or continue-on-error.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: M10 correctness, revision-assessment, and promotion qualification
+        timeout-minutes: 15
+        run: make qualify-m10
 
   m11-qualification:
     # Bounded deterministic M11 qualification gates (the same target set as

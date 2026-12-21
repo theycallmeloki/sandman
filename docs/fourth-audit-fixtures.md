@@ -1,6 +1,7 @@
-# Fourth-audit reproduction fixtures (C1-C8 and revision assessment)
+# Fourth-audit reproduction fixtures (C1-C8, revision assessment, and M10 surfaces)
 
-This document maps the fourth-audit correctness findings **C1-C8** to fixed
+This document maps the fourth-audit correctness findings **C1-C8** and the
+M10 revision-assessment/promotion/operator surface contracts to fixed
 invariant, permanent regression fixtures, and the deterministic
 in-process tests that carry the finding in `go test` output. The broader
 evidence index (C1-C12, milestones M10-M14, benchmarks, compatibility, and
@@ -17,31 +18,47 @@ ordinary Go tests in the root and focused packages (`internal/quality`,
 `internal/jobs`, `internal/assessment`). Every fixture name carries the
 `TestFourthAudit` prefix with its finding (`C1`-`C8`) or
 `RevisionAssessment`, so `make test-fourth-audit` selects the dedicated
-suite and a failure names the finding and invariant test. They do not require
+suite and a failure names the finding and invariant test. The M10
+promotion/destination-policy and operator/SDK assessment summary fixtures
+(`TestRevisionAssessment*`, promotion/assessment tests) are selected by
+`make test-revision-assessment-surfaces`, and `make qualify-m10` aggregates
+both bounded suites. They do not require
 Docker, Kubernetes, network access, or external services. `-count=1` defeats
 the test cache, so a cached pass cannot hide a regression.
 
 ## Commands
 
 ```sh
+# Shared M10 qualification gate (aggregate; runs both suites below)
+make qualify-m10
+
+# C1-C8 and revision-assessment permanent fixtures
 make test-fourth-audit
 # equivalent direct invocation (bounded, deterministic, in-process):
 CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestFourthAudit' \
   . ./internal/quality ./internal/jobs ./internal/assessment
+
+# Revision-assessment promotion/destination-policy and operator/SDK surfaces
+make test-revision-assessment-surfaces
+CGO_ENABLED=0 go test -count=1 -timeout 5m \
+  -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$' \
+  . ./internal/promotion ./internal/cli ./client
 
 # Broader existing suites covering the same contracts
 CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestBackup' .
 CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestQuality|^TestZeroDatum' .
 ```
 
-The same `make test-fourth-audit` target runs as the **Fourth-audit C1-C8 and
-revision-assessment suite** step in the `correctness` job of
-`.github/workflows/go.yml` on every push and pull request, and in
-`make release-qualify` and `scripts/release-check.sh`. It has no retry or
-`continue-on-error`; a failure names the finding (`C1`-`C8`) or revision
-assessment invariant test. The suite is in-process (local process runner and
-package seams), bounded to a 5-minute timeout, and currently runs in seconds
-locally.
+`make qualify-m10` is the shared bounded M10 gate. It runs as the **M10
+correctness, revision-assessment, and promotion qualification** step in the
+`correctness` job of `.github/workflows/go.yml` on every push and pull
+request, in the nightly `m10-qualification` job, in the release workflow's
+`m10-qualification` job (which the `release` job depends on), in
+`make release-qualify`, and in `scripts/release-check.sh`. It has no retry or
+`continue-on-error`; a failure names the finding (`C1`-`C8`),
+revision-assessment invariant, or surface/policy contract test. Both suites
+are in-process (local process runner and package seams), bounded to a
+5-minute timeout each, and currently run in seconds locally.
 
 Saved output from the targeted fixture commands run for this index is in
 [`fourth-audit-verification.md`](fourth-audit-verification.md#command-results).
@@ -74,6 +91,18 @@ target under the `TestFourthAuditRevisionAssessment...` prefix:
 | Every classification and listed policy scenario pins `productionEligible`, exact blocking reasons, and warnings in the pure classifier and the promotion projection. | `TestFourthAuditRevisionAssessmentClassificationMatrix` | `internal/assessment/classification_matrix_test.go` |
 | Success, failed partial, killed, rejected, missing quality, quarantined, manual dataset/run, and historical replay policies classify deterministically end to end and agree with persisted summaries and promotion eligibility. | `TestFourthAuditRevisionAssessmentClassificationMatrixCrossFeature` | `revision_assessment_matrix_test.go` |
 
+## M10 revision-assessment promotion and operator surfaces
+
+These fixtures are selected by `make test-revision-assessment-surfaces` (and
+therefore `make qualify-m10`):
+
+| Invariant | Permanent fixture test(s) | File |
+| --- | --- | --- |
+| Promotion eligibility consumes sealed persisted assessments, fails closed on unavailable/tampered/subject-mismatched records, derives legacy assessments for unassessed terminal jobs, re-verifies quality report-hash anchors, and exposes additive producer fields in the plan JSON. | `TestPromotionEligibilityConsumesPersistedAssessment`, `TestPromotionAssessmentFailClosed`, `TestPromotionPlanProducerAssessmentFieldsJSONShape`, `TestPromotionPersistedAssessmentQualityAnchorTamper` | `promotion_policy_matrix_test.go` |
+| Pure destination environment policy resolves defaults/floors, `allowEmpty`, `requireContracts`, and override authorization; HTTP plan/apply enforce `promotion_override_not_allowed` and record policy source/override evidence. | `TestDestinationPromotionPolicyMatrix`, `TestPromotionAssessmentEligibilityMatrix` | `internal/promotion/policy_test.go`; `TestPromotionDestinationPolicyMatrix` in `promotion_policy_matrix_test.go` |
+| Job inspect, explain job, and explain commit expose bounded persisted/legacy/absent/external/aggregate assessment summaries without silently substituting a derived decision for a referenced missing/corrupt/mismatched record. | `TestRevisionAssessmentInspectExplainPersisted`, `TestRevisionAssessmentInspectExplainLegacyAbsenceAndUnavailable`, `TestRevisionAssessmentExplainCommitExternalAndAggregate` | `assessment_surfaces_test.go` |
+| CLI and Go SDK render the additive assessment summary JSON shape, human absence line, and redact credential-shaped sentinel values in assessment reasons/messages. | `TestJobInspectRevisionAssessmentCLI`, `TestRevisionAssessmentCLIRedaction`, `TestRevisionAssessmentSummaryJSONShape` | `internal/cli/assessment_test.go`, `client/assessment_test.go` |
+
 ## Boundaries
 
 - These fixtures exercise production seams in-process with the process runner
@@ -89,10 +118,9 @@ target under the `TestFourthAuditRevisionAssessment...` prefix:
   semantic verification covers authoritative reference consistency, not backup
   media corruption (covered by separate checksum/verify tests).
 - Revision-assessment persistence/classification is covered above, and
-  promotion eligibility consumption plus destination-policy/override
-  matrices are covered by `promotion_policy_matrix_test.go` and
-  `internal/promotion/policy_test.go`; C9's deep-check integration remains
-  pending. Design-contract findings
-  C9-C12 have no C1-C8 reproduction fixtures; their evidence status and
-  explicit limitations are recorded in
+  promotion eligibility consumption, destination-policy/override matrices,
+  and operator/SDK assessment summaries are covered in the M10 surface
+  section and `make qualify-m10`; C9's deep-check validation remains pending.
+  Design-contract findings C11-C12 have no C1-C8 reproduction fixtures; their
+  evidence status and explicit limitations are recorded in
   [`fourth-audit-verification.md`](fourth-audit-verification.md).

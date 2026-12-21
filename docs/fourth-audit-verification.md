@@ -19,16 +19,19 @@ guarantee/design-only boundaries are stated in
 - **Reviewed diff:** `807038a..c1bcd8b` (40 commits, 580 files changed).
   Provenance, scope limits, and deferrals are in
   [`fourth-audit-archive.md`](fourth-audit-archive.md).
-- **Evidence baseline tree:** current tree at `f12f804`
-  (`chore(release): pin worker-v0.3.42`). Third-audit evidence through
-  v0.3.29 remains in [`third-audit-verification.md`](third-audit-verification.md).
+- **Evidence baseline tree:** current tree at `b5ebb5a` (includes the M10
+  revision-assessment promotion/operator surfaces and later evidence).
+  Third-audit evidence through v0.3.29 remains in
+  [`third-audit-verification.md`](third-audit-verification.md).
 - **Audit date for this index:** 2026-12-21.
-- **Implementation milestones:** `M10` correctness fixes (`C1`-`C8`) plus the
-  revision-assessment design contract (`C9`); `M11` deep consistency check
-  (`C10`) plus the reverse-provenance design contract (`C11`); `M12`
-  adoption/integration design contracts (`C12`); `M13` qualification/operator/
-  benchmark/compatibility evidence tooling; `M14` this evidence index and the
-  `C1`-`C8` fixture map.
+- **Implementation milestones:** `M10` correctness fixes (`C1`-`C8`) plus
+  revision-assessment persistence/classification, promotion
+  eligibility/destination-policy consumption, and operator/SDK assessment
+  surfaces (`C9`, with deep-check validation pending); `M11` deep consistency
+  check (`C10`) plus the reverse-provenance design contract (`C11`); `M12`
+  adoption/integration design contracts (`C12`); `M13`
+  qualification/operator/benchmark/compatibility evidence tooling; `M14` this
+  evidence index and the `C1`-`C8` fixture map.
 
 Evidence labels used below:
 
@@ -43,7 +46,7 @@ Evidence labels used below:
 
 | Milestone | Scope | Primary evidence |
 | --- | --- | --- |
-| M10 | Correctness fixes C1-C8 (promotion producer eligibility, quality evidence durability, backup consistency, zero-datum quality, outcome dimensions/partial quality, upload completion durability, deadline precedence, managed commit abandonment) and revision-assessment design contract C9 | [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), [promotion.md](promotion.md), [backup.md](backup.md), [quality-gates.md](quality-gates.md), [streaming-transfer.md](streaming-transfer.md), [deadlines.md](deadlines.md), [revision-assessment.md](revision-assessment.md), [ADR 0009](adr/0009-revision-assessment.md) |
+| M10 | Correctness fixes C1-C8 (promotion producer eligibility, quality evidence durability, backup consistency, zero-datum quality, outcome dimensions/partial quality, upload completion durability, deadline precedence, managed commit abandonment) plus revision-assessment persistence/classification, promotion eligibility/destination-policy consumption, and operator/SDK assessment surfaces C9 (deep-check validation of assessments pending); bounded gate `make qualify-m10` | [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), [promotion.md](promotion.md), [backup.md](backup.md), [quality-gates.md](quality-gates.md), [streaming-transfer.md](streaming-transfer.md), [deadlines.md](deadlines.md), [revision-assessment.md](revision-assessment.md), [ADR 0009](adr/0009-revision-assessment.md), [release-qualification.md](release-qualification.md) |
 | M11 | Deep semantic consistency check C10 and reverse-provenance index design contract C11 | [deep-check.md](deep-check.md), [ADR 0007](adr/0007-deep-consistency-check.md), `internal/consistency`, [ADR 0010](adr/0010-reverse-provenance-index.md) |
 | M12 | Adoption/integration design contracts C12: source connectors/cloud connectors, dataset contracts, event bus, workspace environments | [ADR 0008](adr/0008-source-connectors.md), [cloud-connector-abstraction.md](cloud-connector-abstraction.md), [ADR 0011](adr/0011-dataset-contracts.md), [adr 0012](adr/0012-event-bus.md), [ADR 0013](adr/0013-workspace-environments.md), schema files under `docs/` |
 | M13 | Qualification, operator-experience, benchmark-history, released-binary compatibility, and sustained-workload evidence tooling | [qualification-levels.md](qualification-levels.md), [operator-experience-metrics.md](operator-experience-metrics.md), [clean-environment-qualification.md](clean-environment-qualification.md), [benchmark-history.md](benchmark-history.md), [compatibility-binary-matrix.md](compatibility-binary-matrix.md), [sustained-workload.md](sustained-workload.md) |
@@ -52,10 +55,13 @@ Evidence labels used below:
 ## Verification commands at a glance
 
 ```sh
-# C1-C8 and revision-assessment permanent fixtures (dedicated suite)
-make test-fourth-audit
+# M10 qualification gate (C1-C8/revision-assessment fixtures + promotion/operator surfaces)
+make qualify-m10
 CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestFourthAudit' \
   . ./internal/quality ./internal/jobs ./internal/assessment
+CGO_ENABLED=0 go test -count=1 -timeout 5m \
+  -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$' \
+  . ./internal/promotion ./internal/cli ./client
 
 # C10 deep consistency check fixtures (dedicated M11 qualification target)
 make test-deep-check
@@ -90,11 +96,15 @@ The repository's bounded lifecycle/state documentation policy gate validates
 required docs, relative links in the fixed policy documents, and policy
 anchors; CI and `scripts/release-qualify` additionally run the Go sync guards.
 `make` targets are documented in [`release-qualification.md`](release-qualification.md).
-The M11 deep-check, backup-property, compatibility, and benchmark gates are
-wired into `make qualify-m11`, `make release-qualify`,
-`scripts/release-check.sh`, CI `correctness`, the nightly `m11-qualification`
-job, and the release workflow's `m11-qualification` job; any failure exits
-non-zero with the failing gate/test name.
+The M10 gate is wired into `make qualify-m10`, `make release-qualify`,
+`scripts/release-check.sh`, CI `correctness`, the nightly
+`m10-qualification` job, and the release workflow's `m10-qualification` job
+(a dependency of release publishing). The M11 deep-check, backup-property,
+compatibility, and benchmark gates are wired into `make qualify-m11`,
+`make release-qualify`, `scripts/release-check.sh`, CI `correctness`, the
+nightly `m11-qualification` job, and the release workflow's
+`m11-qualification` job; any failure exits non-zero with the failing
+gate/test name.
 
 ## Finding resolution evidence (C1-C12)
 
@@ -111,7 +121,7 @@ Permanent `C1`-`C8` fixture details, invariants, and boundaries are in
 | C6 | **Resolved (M10).** Resumable upload completion is driven by a durable commit operation id; session acknowledgement is reconciled from the commit authority across `never-applied`/`prepared`/`applied`/`unacknowledged` states and crash/persistence-failure windows without duplicate ops or appended bytes. | **test (verified):** `TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture`, `TestFourthAuditC6UploadCompletionReconciliationOutcomes`, `TestFourthAuditC6UploadCompletionCrashWindowsAndCommitFinish` (`upload_completion_test.go`). | [streaming-transfer.md](streaming-transfer.md#resumable-upload-sessions) |
 | C7 | **Resolved (M10).** Whole-job deadline/cancellation takes deterministic precedence over slow/late quality, quarantine, egress, and settlement outcomes; timeout evidence is persisted, resources released, and partial output/quarantine not written after expiry; custom quality check timeout/cancel propagates. | **test (verified):** `TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout`, `TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement` (`deadline_quality_regression_test.go`); `TestFourthAuditC7CustomCheckTimeoutBoundedByJobDeadline`, `TestFourthAuditC7CustomCheckCancellationPropagates` (`internal/quality/command_test.go`); `TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure`, `TestFourthAuditC7SettlementDeadlineBeforePublicationPublishesEmptyKilledRevision` (`internal/jobs/settlement_deadline_test.go`). | [deadlines.md](deadlines.md#deterministic-settlement) |
 | C8 | **Resolved (M10).** Terminal non-publication dispositions of managed output commits are explicit (`abandoned`/`retained`/`discarded`), never left open; startup recovery converges the crash window; diagnostics/GC/retention/promotion respect managed-commit lifecycle safety. | **test (verified):** `TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit`, `TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit`, `TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput`, `TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive` (`commit_lifecycle_abandoned_test.go`), `TestFourthAuditC8ManagedCommitDiagnosticsAcrossHealthGCAndPromotion` (`managed_commit_diagnostics_test.go`). | [quality-gates.md](quality-gates.md#managed-output-commit-disposition), [correctness-invariants.md](correctness-invariants.md) |
-| C9 | **Persistence, classification, and promotion consumption implemented; deep-check and operator query pending.** Immutable per-terminal-job revision assessment is persisted write-once under `<state>/assessments/<jobId>.json` before the terminal job record that anchors `assessmentId`/`assessmentHash`; classification precedence, stable reasons, schema/rules versioning, tamper detection, and state-inventory/migration registration are implemented. Promotion plan/apply routes producer eligibility through persisted or legacy-derived assessments and destination-policy resolution with audited override policy evidence (`promotion_policy_matrix_test.go`, `internal/promotion/policy_test.go`); deep check does not yet validate assessments. | **test (verified):** `TestFourthAuditRevisionAssessmentSuccessPersistedAndImmutable`, `TestFourthAuditRevisionAssessmentPartialFailure`, `TestFourthAuditRevisionAssessmentExecutionFailure`, `TestFourthAuditRevisionAssessmentQualityRejected`, `TestFourthAuditRevisionAssessmentMissingEvidence`, `TestFourthAuditRevisionAssessmentQualitySuccessProductionReady`, `TestFourthAuditRevisionAssessmentZeroDatumNoOutput` (`revision_assessment_test.go`); `TestFourthAuditRevisionAssessmentSealDecodeAndTamperDetection`, `TestFourthAuditRevisionAssessmentClassificationPrecedenceAndReasonSorting` (`internal/assessment/assessment_test.go`); dedicated `make test-fourth-audit` target. | [revision-assessment.md](revision-assessment.md), [revision-assessment.schema.json](revision-assessment.schema.json), [ADR 0009](adr/0009-revision-assessment.md), [correctness-invariants.md](correctness-invariants.md#revision-assessment-and-production-eligibility) |
+| C9 | **Persistence, classification, promotion consumption, and operator/SDK surfaces implemented; deep-check validation pending.** Immutable per-terminal-job revision assessment is persisted write-once under `<state>/assessments/<jobId>.json` before the terminal job record that anchors `assessmentId`/`assessmentHash`; classification precedence, stable reasons, schema/rules versioning, tamper detection, and state-inventory/migration registration are implemented. Promotion plan/apply routes producer eligibility through persisted or legacy-derived assessments (fail-closed on unreadable/tampered/subject-mismatched records) and destination-policy resolution with audited override policy evidence. Job inspect, explain job/commit, promotion plan, CLI, and Go SDK expose the bounded additive assessment summary with redaction. Deep check does not yet validate assessments. | **test (verified):** `TestFourthAuditRevisionAssessmentSuccessPersistedAndImmutable`, `TestFourthAuditRevisionAssessmentPartialFailure`, `TestFourthAuditRevisionAssessmentExecutionFailure`, `TestFourthAuditRevisionAssessmentQualityRejected`, `TestFourthAuditRevisionAssessmentMissingEvidence`, `TestFourthAuditRevisionAssessmentQualitySuccessProductionReady`, `TestFourthAuditRevisionAssessmentZeroDatumNoOutput` (`revision_assessment_test.go`); `TestFourthAuditRevisionAssessmentSealDecodeAndTamperDetection`, `TestFourthAuditRevisionAssessmentClassificationPrecedenceAndReasonSorting` (`internal/assessment/assessment_test.go`); `TestFourthAuditRevisionAssessmentClassificationMatrix` (`internal/assessment/classification_matrix_test.go`); `TestFourthAuditRevisionAssessmentClassificationMatrixCrossFeature` (`revision_assessment_matrix_test.go`); promotion consumption `TestPromotionEligibilityConsumesPersistedAssessment`, `TestPromotionAssessmentFailClosed`, `TestPromotionPlanProducerAssessmentFieldsJSONShape`, `TestPromotionDestinationPolicyMatrix`, `TestPromotionPersistedAssessmentQualityAnchorTamper` (`promotion_policy_matrix_test.go`), `TestDestinationPromotionPolicyMatrix`, `TestPromotionAssessmentEligibilityMatrix` (`internal/promotion/policy_test.go`); operator/SDK surfaces `TestRevisionAssessmentInspectExplainPersisted`, `TestRevisionAssessmentInspectExplainLegacyAbsenceAndUnavailable`, `TestRevisionAssessmentExplainCommitExternalAndAggregate` (`assessment_surfaces_test.go`), `TestRevisionAssessmentSummaryJSONShape` (`client/assessment_test.go`), `TestJobInspectRevisionAssessmentCLI`, `TestRevisionAssessmentCLIRedaction` (`internal/cli/assessment_test.go`); all selected by `make qualify-m10`. | [revision-assessment.md](revision-assessment.md), [ADR 0009](adr/0009-revision-assessment.md), [promotion.md](promotion.md#producer-execution-eligibility-c1), [fourth-audit-fixtures.md](fourth-audit-fixtures.md#m10-revision-assessment-promotion-and-operator-surfaces) |
 | C10 | **Implemented (M11).** Strictly read-only deep semantic graph checker over durable state; stable finding codes/severities/allowances, deterministic report ordering/bounds, API `POST /api/v1/check/deep`, Go client `CheckDeep`, CLI `check --deep`, and `backup restore-drill --deep`; metadata-only by default with opt-in `--verify-blobs`. | **test (verified):** `TestPerCheckViolations`, `TestDefaultDoesNotHashAndVerifyBlobsDoes`, `TestAllowancesAndInFlight`, `TestScopesAndErrors`, `TestExplicitJobDeletionAndBackupAllowances`, `TestBoundsAndDeterminism` (`internal/consistency/checks_test.go`); `TestDeepCheckAPIContractAndReadOnly` (`deep_check_api_test.go`); `TestCheckDeepCLIContract` (`internal/cli/check_deep_test.go`); `TestRunDrillDeepValid`, `TestRunDrillDeepViolationAndSkipRecordCheck` (`internal/backup/drill_deep_test.go`). | [deep-check.md](deep-check.md), [ADR 0007](adr/0007-deep-consistency-check.md) |
 | C11 | **Design contract only (M11); implementation pending `sandman-77t`.** Durable checksummed reverse-provenance index projection, self-healing rebuild/backfill, and query contracts are specified; no index package, route, or runtime tests in this tree. Current lineage/impact/trace use existing output index/load paths. | **design:** [ADR 0010](adr/0010-reverse-provenance-index.md). No executable provenance-index tests exist yet; see limitations. | [ADR 0010](adr/0010-reverse-provenance-index.md), [trace.md](trace.md), [dataset-analysis.md](dataset-analysis.md) |
 | C12 | **Event bus runtime implemented (`sandman-ebj`); connectors, dataset contracts, and workspaces remain design-only.** Durable event emission plus cursor reads/replay, SSE stream, durable subscriptions, webhook retry/dedup/dead-letter, Python/Go client iterators, and state-inventory registration are implemented. Source connector framework/cloud abstraction, versioned dataset contracts/drift, and workspace/environment RBAC remain ADRs/schemas only. | **test (verified):** `TestEventsAPIReadReplayCursorAuthAndRegistry`, `TestEventsCursorExpiredRetentionMetadata`, `TestEventsSSEStreamBacklogLiveAndReconnect`, `TestEventSubscriptionLifecycleAckReplayAndAudit`, `TestWebhookDeliveryRetryDedupOrderedDeadAndRestart` (`event_subscriptions_integration_test.go`), `TestCursor*`/`TestReadPage*` (`internal/events/cursor_test.go`), and Python SDK `tests/unit/test_events_sdk.py`. | [ADR 0012](adr/0012-event-bus.md), [events.md](events.md), [event-bus.schema.json](event-bus.schema.json); design-only: [ADR 0008](adr/0008-source-connectors.md), [cloud-connector-abstraction.md](cloud-connector-abstraction.md), [ADR 0011](adr/0011-dataset-contracts.md), [ADR 0013](adr/0013-workspace-environments.md) |
@@ -124,7 +134,9 @@ no `make`, and the M11 targets below were run with `make` in this worktree):
 
 | Command | Result |
 | --- | --- |
-| Fourth-audit C1-C8 and revision-assessment suite (`make test-fourth-audit` / equivalent direct command above) | **PASS** |
+| M10 qualification gate (`make qualify-m10`) | **PASS**: both component suites passed (`16.7s` wall) |
+| Fourth-audit C1-C8 and revision-assessment suite (`make test-fourth-audit` / equivalent direct command above) | **PASS**: root `1.421s`, `internal/quality` `0.308s`, `internal/jobs` `0.003s`, `internal/assessment` `0.006s` |
+| M10 revision-assessment promotion/operator surface fixtures (`make test-revision-assessment-surfaces` / equivalent direct command above) | **PASS**: root `0.127s`, `internal/promotion` `0.004s`, `internal/cli` `3.808s`, `client` `0.005s` |
 | M11 deep-check fixtures (`make test-deep-check` / equivalent direct commands above) | **PASS** |
 | `internal/consistency` C10 suite command | **PASS** |
 | `TestDeepCheckAPIContractAndReadOnly` | **PASS** |
@@ -132,8 +144,8 @@ no `make`, and the M11 targets below were run with `make` in this worktree):
 | `internal/backup` deep-drill commands | **PASS** |
 | M11 backup property and fault-injection fixtures (`make test-backup-properties`) | **PASS** |
 | M11 bounded benchmark profile (`make benchmark-m11`) | **PASS** |
-| `scripts/check-qualification-registry.sh` | **PASS**: `21 features (L1=0, L2=1, L3=2, L4=13, L5=5, L6=0)` |
-| `scripts/qualification-matrix.sh --check` | **PASS**: generated JSON/Markdown up to date (`21 features`, `implemented=21`, `operatorQualified=5`, `releaseQualified=0`) |
+| `scripts/check-qualification-registry.sh` | **PASS**: `22 features (L1=0, L2=1, L3=2, L4=14, L5=5, L6=0)` with the M10 fixture/gate evidence linked |
+| `scripts/qualification-matrix.sh --check` | **PASS**: generated JSON/Markdown up to date (`22 features`, `implemented=22`, `operatorQualified=5`, `releaseQualified=0`) |
 | `scripts/benchmark-history-test.sh` | Pending/see below |
 | `scripts/compat-matrix-test.sh` | **PASS**: offline full matrix/cache/tamper self-test (`5m43.508s`) |
 | `scripts/rolling-upgrade-smoke.sh`; `scripts/rollout-rollback-drill.sh` | **PASS**: smoke `rolling-upgrade-smoke: OK` (`713ms` wall); drill `rollout-rollback-drill: OK` (upgrade `246ms`, rollback `254ms`, compatibility probe `passed`, `9590ms` wall including probe) |
@@ -145,7 +157,7 @@ no `make`, and the M11 targets below were run with `make` in this worktree):
 | `scripts/qualify-clean-env-test.sh` | **PASS**: offline stub fixtures plus real isolated integration sample (`qualify-clean-env-test: OK`, `41.2s` wall) |
 | `scripts/qualification-matrix-test.sh` | **PASS**: `qualification-matrix-test: OK` |
 | `scripts/check-lifecycle-docs-policy.sh` | **PASS**: static link/anchor checks plus state-ownership/lifecycle Go guards (`lifecycle-docs-policy: OK`) |
-| `CGO_ENABLED=0 go test -count=1 -timeout 10m . ./internal/... ./cli/... ./client/...` | **PASS**: all listed packages `ok` (`70.2s` wall; root `38.2s`, `internal/cli` `15.2s`, `cli` `21.0s`, `client` `0.3s`) |
+| `CGO_ENABLED=0 go test -count=1 -timeout 10m . ./internal/... ./cli/... ./client/...` | **PASS**: all 33 packages `ok` (`89.6s` wall; root `38.8s`, `internal/cli` `19.1s`, `internal/promotion` `0.006s`, `internal/assessment` `0.005s`) |
 
 Race, container-backed conformance, Docker, and live-cluster suites were not
 re-run for this documentation pass; their established wiring and third-audit
@@ -228,16 +240,19 @@ full re-baseline. Recorded evidence and limits therefore remain:
   upload `operationId`/completion session fields, and C8 managed-commit
   `lifecycle`/`managedJobId` are additive schemaVersion-1 fields; legacy
   records remain readable and unknown fields are ignored per compatibility
-  rules. Deep-check report and restore-drill deep fields are additive
-  (`schemaVersion: 1`).
+  rules. C9 assessments persist under `<state>/assessments/<jobId>.json` with
+  additive job-record `assessmentId`/`assessmentHash` anchors; legacy terminal
+  jobs derive a read-only assessment on read. Deep-check report and
+  restore-drill deep fields are additive (`schemaVersion: 1`).
 - **Limitations:** no retained old-release binaries are executed in the
   deterministic contract matrix (it pins extracted wire/record contracts);
   the released-binary observed pair is v0.3.30/v0.3.31, not current
-  v0.3.42; and C9-C12 features have no released-binary compatibility evidence
-  because they are design-only/partially unimplemented (C9 assessment
-  persistence is additive schemaVersion-1 state with no released-binary
-  observation). Newer record schema versions are refused or reported
-  explicitly rather than silently accepted.
+  v0.3.42; C9 assessment persistence/promotion/operator surfaces have no
+  released-binary observation (persisted assessments are additive
+  schemaVersion-1 state and legacy jobs derive on read), and C10-C12
+  features have no released-binary compatibility evidence because they are
+  newer, partially implemented, or design-only. Newer record schema versions
+  are refused or reported explicitly rather than silently accepted.
 
 ## Qualification and operator evidence (M13)
 
@@ -245,15 +260,16 @@ full re-baseline. Recorded evidence and limits therefore remain:
   covers the fourth-audit workflows (C1/C2 promotion eligibility and quality
   evidence, C3/C10 backup consistency and deep consistency check, C4/C5/C8
   quality outcomes and managed commits, C6 resumable upload completion, C7
-  deadline precedence, C9 persistence plus C9/C11/C12 deferred integration)
+  deadline precedence, C9 persistence/promotion/operator surfaces with
+  deep-check validation deferred, and C11/C12 deferred/design-only contracts)
   and indexes the canonical runbooks. It is an operator procedure, not a
-  live-run pass; C9 integration and C11/C12 remain explicitly
-  DEFERRED/design-only.
+  live-run pass; C9 deep-check validation and C11/C12 remain explicitly
+  deferred/design-only.
 - **Feature qualification registry/matrix:** [qualification-levels.md](qualification-levels.md),
   [qualification-registry.json](qualification-registry.json),
   [qualification-matrix.md](qualification-matrix.md). Checks:
-  `scripts/check-qualification-registry.sh` (verified PASS: 21 features;
-  L2=1, L3=2, L4=13, L5=5, L6=0) and `scripts/qualification-matrix.sh --check`
+  `scripts/check-qualification-registry.sh` (verified PASS: 22 features;
+  L2=1, L3=2, L4=14, L5=5, L6=0) and `scripts/qualification-matrix.sh --check`
   (verified PASS: JSON/Markdown up to date). The registry records **L5=5**
   for the workflows covered by the checked-in clean-environment artifact
   (`dataset-promotion`, `local-project-workflows`, `backup-restore`,
@@ -314,14 +330,17 @@ full re-baseline. Recorded evidence and limits therefore remain:
 
 ## Explicit limitations and deferred items
 
-1. **C9 deep-check and operator query integration remain pending.** Durable immutable
+1. **C9 deep-check validation remains pending.** Durable immutable
    revision-assessment persistence, classification, state-inventory/migration
-   wiring, deterministic fixtures, and promotion eligibility consumption exist
-   (`internal/assessment`, `revision_assessment.go`, `revision_assessment_test.go`,
-   `internal/assessment/assessment_test.go`, `promotion_assessment.go`,
-   `promotion_policy_matrix_test.go`, and `internal/promotion/policy_test.go`).
-   Deep check does not yet validate assessments, and aggregate revision/operator
-   query surfaces remain documented contracts; do not claim those integrations as verified.
+   wiring, deterministic fixtures, promotion eligibility/destination-policy
+   consumption, and operator/SDK assessment summaries exist
+   (`internal/assessment`, `revision_assessment.go`,
+   `revision_assessment_test.go`, `internal/assessment/assessment_test.go`,
+   `promotion_assessment.go`, `promotion_policy_matrix_test.go`,
+   `internal/promotion/policy_test.go`, `assessment_surfaces_test.go`,
+   `internal/cli/assessment_test.go`, `client/assessment_test.go`), all
+   selected by `make qualify-m10`. Deep check does not yet validate
+   assessments; do not claim that integration as verified.
 2. **C11 reverse provenance index is design-only.** No durable
    `provenance.jsonl` projection, rebuild/backfill path, or query API exists
    in this tree (pending `sandman-77t`); lineage/impact/trace use existing

@@ -20,6 +20,7 @@ or opt-in release-review jobs, documented in
 | Lifecycle/state docs policy | `make check-lifecycle-docs-policy` | `scripts/check-lifecycle-docs-policy.sh` (static doc/link checks plus targeted Go sync guards) | `lifecycle-docs-policy: FAIL: ...` naming the missing doc/link/anchor or failing guard |
 | Third-audit cross-feature and B1-B8 fixtures | `make test-third-audit` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache` | failing `TestThirdAudit...` name names the finding/interaction |
 | Fourth-audit C1-C8 and revision-assessment fixtures | `make test-fourth-audit` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestFourthAudit' . ./internal/quality ./internal/jobs ./internal/assessment` | failing `TestFourthAuditC1...`-`TestFourthAuditC8...` or `TestFourthAuditRevisionAssessment...` name names the finding/invariant |
+| M10 qualification (C1-C8/revision-assessment plus promotion/operator surfaces) | `make qualify-m10` | aggregate target: `make test-fourth-audit` plus bounded `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$' . ./internal/promotion ./internal/cli ./client` (assessment promotion/destination-policy and inspect/explain/promote-plan CLI/SDK surfaces; [fourth-audit-fixtures.md](fourth-audit-fixtures.md#m10-revision-assessment-promotion-and-operator-surfaces)) | failing `TestFourthAuditC1...`-`C8...`, `TestFourthAuditRevisionAssessment...`, `TestRevisionAssessment...`, `TestPromotion*Assessment*`, `TestPromotionDestinationPolicyMatrix`, or `TestDestinationPromotionPolicyMatrix` name names the M10 finding/invariant/surface |
 | M11 deep-check consistency fixtures | `make test-deep-check` | bounded tests in `./internal/consistency` (`TestPerCheckViolations`, `TestDefaultDoesNotHashAndVerifyBlobsDoes`, `TestAllowancesAndInFlight`, `TestScopesAndErrors`, `TestExplicitJobDeletionAndBackupAllowances`, `TestBoundsAndDeterminism`), `TestDeepCheckAPIContractAndReadOnly` in `.`, `TestCheckDeepCLIContract` in `./internal/cli`, and `TestRunDrillDeepValid`/`TestRunDrillDeepViolationAndSkipRecordCheck` in `./internal/backup`, each `-count=1 -timeout 5m` | failing `TestPerCheck...`/`TestDeepCheck...`/`TestCheckDeep...`/`TestRunDrillDeep...` name names the finding/contract |
 | M11 backup property and fault-injection fixtures | `make test-backup-properties` | bounded tests in `.` (`TestBackupConcurrentWritesRestoreProperty`, capture barrier/all-roots/backfill/archive/reverse-reference/restored-daemon properties, and `TestPersistenceFault*`) plus `TestSemanticVerifier*`/`TestCapturePlanOrdersDependentsBeforeTargets` in `./internal/backup`, each `-count=1 -timeout 5m` | failing property/fault test name names the concurrent backup, restore, or boundary invariant |
 | Deterministic lifecycle models | `make test-lifecycle` | bounded seeded campaigns in `./internal/lifecycle` (`seeds=1..32`, max-steps `64`, 30s per-campaign ceiling, 5m timeout by default) | failing seed/iteration, trace, and 1-minimal shrunk trace |
@@ -68,8 +69,9 @@ Release qualification and operator docs distinguish four evidence layers:
    and fourth-audit C1-C12/M10-M14
    evidence in [`fourth-audit-verification.md`](fourth-audit-verification.md)
    and [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), with the
+   bounded M10 fixture/promotion/surface gate `make qualify-m10`, the
    fourth-audit operator acceptance checklist and runbook index in
-   [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), with fourth-audit
+   [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), and fourth-audit
    scope, provenance, and explicit deferrals in
    [`fourth-audit-archive.md`](fourth-audit-archive.md).
 
@@ -89,14 +91,19 @@ Release qualification also gates the declared feature qualification levels:
  instead of silently re-labeling features.
 
  `make release-qualify` runs the deterministic gate set:
-lifecycle/state docs policy, third-audit, fourth-audit, M11 deep-check
+lifecycle/state docs policy, third-audit, M10 qualification
+(`make qualify-m10`), M11 deep-check
 fixtures, M11 backup property/fault-injection fixtures, lifecycle,
 long-chain workflow invariants, JSON
 contracts, architecture boundaries, compatibility matrix, released-binary
 compatibility harness self-test, M11 bounded benchmark profile, reference
 document-intelligence workflow, benchmark history tool tests, qualification
 registry/matrix checks, and smoke/full/M11 benchmark budget config validation.
-`make qualify-m11` is the shared bounded M11 subset (deep-check, backup
+`make qualify-m10` is the shared bounded M10 gate (permanent C1-C8 and
+revision-assessment fixtures plus promotion/destination-policy and
+operator/SDK assessment surface fixtures) used by CI correctness, nightly,
+release publishing, release-qualify, and release-check. `make qualify-m11` is
+the shared bounded M11 subset (deep-check, backup
 properties, compatibility matrix, released-binary compatibility self-test,
 and M11 benchmark profile) used by CI, nightly, and release publishing. It
 excludes `benchmark-smoke` because timing-based smoke budgets
@@ -108,7 +115,10 @@ conformance.
 Makefile edit. `make test-fourth-audit` similarly uses the unanchored
 `^TestFourthAudit` prefix across the root, `internal/quality`, `internal/jobs`,
 and `internal/assessment`, so new C1-C8 or revision-assessment fixtures are
-picked up without a Makefile edit.
+picked up without a Makefile edit. `make test-revision-assessment-surfaces`
+is an explicit bounded regex over the assessment promotion/destination-policy
+and inspect/explain/CLI/SDK tests; `make qualify-m10` aggregates both
+existing targets without duplicating their definitions.
 
 ## Release-check command
 
@@ -163,7 +173,9 @@ docs check only.
 - `build`: formatting, `go vet`, golangci-lint, metacontroller hook test,
   `make check-lifecycle-docs-policy`, build, root unit tests.
 - `correctness`: store/root/transactions correctness regressions,
-  `make test-third-audit`, `make test-fourth-audit`, `make test-deep-check`,
+  `make test-third-audit`, `make qualify-m10` (which runs
+  `make test-fourth-audit` and `make test-revision-assessment-surfaces`),
+  `make test-deep-check`,
   `make test-backup-properties`, `make test-lifecycle`,
   `make test-workflow-invariants`, `make test-json-contracts`,
   `make test-architecture`,
@@ -176,16 +188,19 @@ docs check only.
 All steps use `-count=1` in the bounded target commands, have a job or step
 timeout, and use no retries or `continue-on-error`.
 
-`.github/workflows/nightly.yml` runs the same bounded M11 target set in a
-dedicated `m11-qualification` job (`make test-deep-check`,
+`.github/workflows/nightly.yml` runs the bounded M10 gate in a dedicated
+`m10-qualification` job (`make qualify-m10`), the same bounded M11 target set
+in a dedicated `m11-qualification` job (`make test-deep-check`,
 `make test-backup-properties`, `make test-compatibility`,
 `make test-compatibility-binary`, `make benchmark-m11`), plus the
 long-chain workflow invariant harness (`make test-workflow-invariants`), with
-per-step timeouts, alongside the existing full stress/race/conformance/100k
-jobs. `.github/workflows/release.yml` runs `make qualify-m11` and
-`make test-workflow-invariants` in a dedicated `m11-qualification` job that
-the `release` job depends on, so an M11 fixture, workflow invariant, or
-budget regression blocks publishing a release.
+step timeouts, alongside the existing full stress/race/conformance/100k
+jobs. `.github/workflows/release.yml` runs `make qualify-m10` in a dedicated
+`m10-qualification` job, and `make qualify-m11` and
+`make test-workflow-invariants` in a dedicated `m11-qualification` job; the
+`release` job depends on both, so an M10 correctness/revision-assessment/
+promotion-surface regression, M11 fixture, workflow invariant, or budget
+regression blocks publishing a release.
 
  `.github/workflows/sdk.yml` keeps the Python SDK path bounded and
 deterministic: superseded runs are canceled, unit tests/build/install smoke
@@ -292,10 +307,14 @@ Latency expectations:
 ## Changing a gate
 
 - Keep new bounded tests under the existing prefixes (`TestThirdAudit...`,
-  `TestFourthAudit...`, `TestJSONContract...`/`...JSONContract`,
-  `TestArchitectureBoundary...`, `TestCompatibilityMatrix...`) or add them
-  to the explicit M11 regexes in `test-deep-check`/`test-backup-properties`
-  so the Make targets pick them up without scanning the full suite.
+  `TestFourthAudit...`, `TestRevisionAssessment...`, `TestJSONContract...`/
+  `...JSONContract`, `TestArchitectureBoundary...`,
+  `TestCompatibilityMatrix...`) or add them
+  to the explicit M10/M11 regexes in
+  `test-revision-assessment-surfaces`/`test-deep-check`/
+  `test-backup-properties` so the Make targets pick them up without scanning
+  the full suite. `make qualify-m10` remains an aggregate of existing targets;
+  do not copy their commands into a new target.
 - Any new race shard must list only existing packages (verify with
   `go list`) and keep an explicit `RACE_TIMEOUT`, step timeout, and job
   timeout.

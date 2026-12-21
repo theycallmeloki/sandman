@@ -43,6 +43,28 @@ jobs:
       - name: Qualification matrix freshness
         run: make check-qualification-matrix
 
+  m10-qualification:
+    # Bounded M10 qualification gates block release publishing: permanent
+    # fourth-audit C1-C8 fixtures plus revision-assessment promotion,
+    # destination-policy, and operator/SDK surface fixtures
+    # (docs/fourth-audit-fixtures.md). No retries or continue-on-error; a
+    # failing gate stops the release job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: M10 correctness, revision-assessment, and promotion qualification
+        timeout-minutes: 15
+        run: make qualify-m10
+
   m11-qualification:
     # Bounded M11 qualification gates block release publishing: deep-check
     # fixtures, backup property/fault-injection fixtures, contract and
@@ -70,7 +92,7 @@ jobs:
         run: make test-workflow-invariants
 
   release:
-    needs: [hygiene, m11-qualification]
+    needs: [hygiene, m10-qualification, m11-qualification]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

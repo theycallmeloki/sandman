@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-third-audit test-fourth-audit test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-m11 check-lifecycle-docs-policy check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-m11 release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-third-audit test-fourth-audit test-revision-assessment-surfaces test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-m11 check-lifecycle-docs-policy check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-m10 qualify-m11 release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -67,9 +67,17 @@ test-third-audit:
 # the revision-assessment suite (docs/fourth-audit-fixtures.md). Bounded,
 # deterministic, in-process; a failure names the finding (TestFourthAuditC1..
 # C8...) or assessment invariant. The same target runs in CI's correctness
-# job and release-qualify/release-check.
+# job and release-qualify/release-check (also via qualify-m10).
 test-fourth-audit:
 	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestFourthAudit' . ./internal/quality ./internal/jobs ./internal/assessment
+
+# test-revision-assessment-surfaces: bounded M10 revision-assessment
+# promotion eligibility, destination-policy, and operator/SDK surface
+# fixtures (docs/fourth-audit-fixtures.md, docs/revision-assessment.md).
+# Deterministic, in-process, no Docker/network; failures name the assessment
+# or promotion contract test.
+test-revision-assessment-surfaces:
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$$' . ./internal/promotion ./internal/cli ./client
 
 # test-deep-check: M11 deep semantic consistency fixtures (docs/deep-check.md,
 # docs/fourth-audit-verification.md C10). Bounded, deterministic, in-process
@@ -298,6 +306,13 @@ check-lifecycle-docs-policy:
 	@echo "==> lifecycle/state docs policy"
 	scripts/check-lifecycle-docs-policy.sh
 
+# qualify-m10: bounded M10 qualification gate set shared by CI, nightly,
+# release-qualify, and release-check: the permanent C1-C8/revision-assessment
+# fixture suite plus the revision-assessment promotion/operator/SDK surface
+# fixtures. Aggregate target, not a duplicate test definition.
+qualify-m10: test-fourth-audit test-revision-assessment-surfaces
+	@echo "qualify-m10: fourth-audit, revision-assessment, and promotion surface gates passed"
+
 # qualify-m11: bounded M11 qualification gate set shared by CI, nightly,
 # release-qualify, and release-check: deep-check consistency fixtures, backup
 # property/fault-injection fixtures, mixed-version compatibility contract
@@ -309,7 +324,8 @@ qualify-m11: test-deep-check test-backup-properties test-compatibility test-comp
 
 # release-qualify: run the bounded deterministic release qualification gates
 # locally (the same gates wired into CI and scripts/release-check.sh):
-# lifecycle docs policy, third-audit, fourth-audit, M11 deep-check fixtures,
+# lifecycle docs policy, third-audit, M10 qualification (fourth-audit and
+# revision-assessment surfaces), M11 deep-check fixtures,
 # M11 backup property/fault-injection fixtures, lifecycle, long-chain workflow
 # invariants, JSON contracts,
 # architecture boundaries, M11 compatibility matrix tests, released-binary
@@ -322,7 +338,7 @@ qualify-m11: test-deep-check test-backup-properties test-compatibility test-comp
 # profile, `make test-compatibility-releases` or the compatibility-releases
 # workflow for the real released-binary matrix, and CI/nightly for the
 # docker-backed conformance shards.
-release-qualify: check-lifecycle-docs-policy test-third-audit test-fourth-audit test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-architecture test-compatibility test-compatibility-binary benchmark-m11 test-reference-document-intelligence test-benchmark-history check-qualification-registry check-qualification-matrix benchmark-budgets
+release-qualify: check-lifecycle-docs-policy test-third-audit qualify-m10 test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-architecture test-compatibility test-compatibility-binary benchmark-m11 test-reference-document-intelligence test-benchmark-history check-qualification-registry check-qualification-matrix benchmark-budgets
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and

@@ -20,6 +20,13 @@ quality, policy, and commit artifacts.
 > `sandman explain job|commit`), and promotion plan producer evidence
 > (`provenance.producerJobs[]`, `sandman promote plan`). Deep-check validation
 > remains tracked by the revision-assessment tasks.
+>
+> Permanent C9 revision-assessment, promotion/destination-policy, and
+> operator/SDK surface fixtures and commands are mapped in
+> [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md) and selected by
+> `make qualify-m10`; evidence/results and the remaining deep-check
+> validation gap are in
+> [`fourth-audit-verification.md`](fourth-audit-verification.md).
 
 ## What an assessment answers
 
@@ -240,10 +247,11 @@ bounded and redacted like the rest of the JSON contracts.
 - **Status/audit/UI:** status and revision pages expose aggregate revision
   assessment by combining sorted producer assessments (most severe precedence
   first), with explicit gaps when evidence was deleted or unavailable.
-- **Deep consistency check:** verifies assessment hash/identity, classification
-  consistency with reasons, and evidence anchors; historical deletion after a
-  documented allowance is reported as an allowance, never as permission to
-  mutate the assessment.
+- **Deep consistency check:** assessment hash/identity, classification
+  consistency with reasons, and evidence-anchor validation are pending (deep
+  check does not yet validate assessments); historical deletion of
+  authoritative evidence in the meantime follows the documented deep-check
+  allowances and is never permission to mutate an assessment.
 
 See [ADR 0009](adr/0009-revision-assessment.md) for storage layout, migration,
 compatibility, and enforcement details.
