@@ -6,6 +6,7 @@
 #   scripts/benchmarks.sh [--mode smoke|full] [--focused]
 #                         [--bench REGEX] [--metrics FILE]
 #                         [--thresholds FILE] [--strict-thresholds]
+#                         [--transfer-faults]
 #
 # Modes:
 #   smoke  CI/developer defaults: bounded fixtures, seconds to run (default)
@@ -18,6 +19,12 @@
 #
 # Focused mode runs only the concurrent publication benchmark at smoke scale
 # unless --mode full is also given.
+#
+# --transfer-faults runs the bounded deterministic transfer qualification
+# fault/cancellation/backpressure/fairness/cache/disk-pressure scenarios
+# (TestTransferQualification*) instead of the benchmark suite. It requires no
+# Docker, network, or large filesystem and cannot be combined with --focused,
+# --bench, --metrics, --thresholds, or --strict-thresholds.
 #
 # --metrics FILE appends each reported benchmark as one JSON line for
 # structured baseline capture (same as SANDMAN_BENCH_METRICS_FILE). FILE is
@@ -45,7 +52,7 @@ fi
 export GOTOOLCHAIN
 
 usage() {
-  sed -n '2,35p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,42p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
 }
 
 mode="${SANDMAN_BENCH_MODE:-smoke}"
@@ -54,6 +61,7 @@ bench_regex=""
 metrics="${SANDMAN_BENCH_METRICS_FILE:-}"
 thresholds="${SANDMAN_BENCH_THRESHOLDS:-}"
 strict=0
+transfer_faults=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -71,6 +79,7 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { echo "benchmarks: --thresholds needs a file" >&2; exit 2; }
       thresholds="$2"; shift 2 ;;
     --strict-thresholds) strict=1; shift ;;
+    --transfer-faults) transfer_faults=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "benchmarks: unknown argument: $1 (try --help)" >&2; exit 2 ;;
   esac
@@ -80,6 +89,16 @@ case "$mode" in
   smoke|full) ;;
   *) echo "benchmarks: invalid mode '$mode' (want smoke or full)" >&2; exit 2 ;;
 esac
+
+if [ "$transfer_faults" -eq 1 ]; then
+  if [ "$focused" -eq 1 ] || [ -n "$bench_regex" ] || [ -n "$metrics" ] || [ -n "$thresholds" ] || [ "$strict" -eq 1 ]; then
+    echo "benchmarks: --transfer-faults cannot be combined with --focused, --bench, --metrics, --thresholds, or --strict-thresholds" >&2
+    exit 2
+  fi
+  echo "==> transfer fault qualification scenarios (bounded deterministic; mode=$mode)" >&2
+  CGO_ENABLED=0 go test . -run '^TestTransferQualification' -count=1 -timeout 5m -v
+  exit $?
+fi
 
 if [ -n "$bench_regex" ]; then
   regex="$bench_regex"

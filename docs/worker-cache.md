@@ -119,6 +119,13 @@ cache reports are not heartbeats: liveness still comes only from
   corruption falls back to a normal full shipment.
 - Cached data is rebuildable derived state: deleting the cache directory is
   always safe and costs only re-transfer on the next run.
+- `TestTransferQualificationCacheReclamation` (`transfer_qualification_fault_test.go`)
+  covers deterministic LRU eviction during worker streaming materialization,
+  `cacheRef` miss + full reship after eviction, stale `.tmp-*` reclamation on
+  reopen, and a cache-directory write fault that remains non-fatal to input
+  materialization. Run it with
+  `CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualificationCacheReclamation$' .`
+  or `scripts/benchmarks.sh --transfer-faults`.
 - No secrets or host paths are stored in cache reports or metrics; cached
   objects are created with owner-only permissions (`0600` files, `0700`
   directories) under the operator-chosen cache directory.

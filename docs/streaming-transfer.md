@@ -538,3 +538,42 @@ this result must not be presented as a 50 GiB pass; a full qualification run
 still requires the cgroup-enforced 8 GiB worker, 50 GiB fixture on real local
 filesystem, container cgroup peak memory readback, and an actual streaming
 transform as specified in the workload section.
+
+## Failure, cancellation, and backpressure qualification (sandman-846)
+
+The bounded deterministic scenarios in `transfer_qualification_fault_test.go`
+exercise the production streaming upload/download routes, worker streaming
+materialization, and worker cache against adverse conditions without Docker,
+a WAN, or large fixtures:
+
+- `TestTransferQualificationWorkerInterruption` drains a worker during an
+  in-flight streamed input download and also interrupts a download mid-part,
+  verifying `503 worker_draining` for new work, no partial destination/temp/
+  cache residue, and exact retry materialization/cache population.
+- `TestTransferQualificationSlowNetwork` throttles `client.StreamUpload` with
+  `MaxBytesPerSecond` and holds progress mid-body while fast upload/read
+  operations complete, then verifies staging cleanup, monotonic progress, and
+  exact digest/size round-trip.
+- `TestTransferQualificationBackpressure` gates an upload request body and a
+  download response writer, verifying <=64 KiB read/write chunks, no
+  whole-object buffering, concurrent progress, and exact resume.
+- `TestTransferQualificationFairness` stalls one upload while concurrent
+  uploads/downloads complete on the same daemon/commit and verifies no lost
+  commit ops or starvation.
+- `TestTransferQualificationCancellation` cancels a single-request upload, a
+  resumable chunk mid-body, and a download, verifying staging cleanup,
+  part/offset rollback, exact retry/resume, and no state damage.
+- `TestTransferQualificationCacheReclamation` covers deterministic LRU cache
+  eviction, `cacheRef` miss + full reship, stale temp cleanup on reopen, and a
+  non-fatal cache write fault during materialization.
+- `TestTransferQualificationDiskPressureRecovery` verifies safe reclaim of old
+  scratch and unreferenced CAS blobs while preserving committed transfer
+  state and active upload staging, critical admission pause, reclaim-fault
+  recording/recovery, and a post-recovery streaming store transfer.
+
+Run them with `scripts/benchmarks.sh --transfer-faults` or
+`CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .`.
+Observed bounded results, commands, and caveats are recorded in
+[`benchmarks.md`](benchmarks.md#transfer-failure-cancellation-backpressure-fairness-and-recovery-scenarios).
+These are loopback/in-process fault shims, not a substitute for the opt-in
+100 GiB / 1M-file benchmarks or a real WAN/disk-full soak qualification.
