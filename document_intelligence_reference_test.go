@@ -925,14 +925,14 @@ func TestReferenceDocumentIntelligenceQualityQuarantinePromotionRollbackServing(
 	if len(planV2.Blocking) != 0 {
 		t.Fatalf("promotion plan v2 blocking = %+v", planV2.Blocking)
 	}
-	promoteKey := "di-promote-v2-key"
+	promoteID := "di-promote-v2-id"
 	promoteRec, err := c.ApplyPromotion(client.PromotionApplyRequest{
 		Action:                  "promote",
 		Source:                  "search-index@candidate",
 		Destination:             "search-index@production",
 		ExpectedDestinationHead: indexV1,
 		ValidationPolicy:        "require",
-		IdempotencyKey:          promoteKey,
+		IdempotencyKey:          promoteID,
 	})
 	if err != nil {
 		t.Fatalf("promotion apply v2: %v", err)
@@ -950,7 +950,7 @@ func TestReferenceDocumentIntelligenceQualityQuarantinePromotionRollbackServing(
 	if head, err := c.InspectBranch("search-index", "production"); err != nil || head.Head != indexV2 {
 		t.Fatalf("production head after promote = %+v err=%v, want %s", head, err, indexV2)
 	}
-	byKey, err := c.GetPromotionByKey(promoteKey)
+	byKey, err := c.GetPromotionByKey(promoteID)
 	if err != nil || byKey.ID != promoteRec.ID || byKey.Status != "completed" {
 		t.Fatalf("promotion by key = %+v err=%v", byKey, err)
 	}
