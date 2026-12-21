@@ -13,9 +13,9 @@
 #
 # Release qualification gates: pin/version checks are followed by bounded,
 # deterministic gates (lifecycle/state docs policy, third-audit cross-feature,
-# lifecycle models, JSON contracts, architecture boundaries, compatibility
-# matrix, released-binary compatibility harness self-test, and benchmark budget
-# config validation). The network/Docker released-binary matrix
+# fourth-audit C1-C8/revision-assessment, lifecycle models, JSON contracts,
+# architecture boundaries, compatibility matrix, released-binary compatibility
+# harness self-test, and benchmark budget config validation). The network/Docker released-binary matrix
 # (make test-compatibility-releases / the compatibility-releases workflow) is
 # opt-in and is not run here. `--no-build` skips only the
 # temp binary build/version check; the gates still run when Go is available,
@@ -141,6 +141,7 @@ if command -v go >/dev/null 2>&1; then
     || fail "gate failed: lifecycle/state docs policy"
 
   run_make_gate "third-audit cross-feature suite" test-third-audit
+  run_make_gate "fourth-audit C1-C8 and revision-assessment suite" test-fourth-audit
   run_make_gate "lifecycle model properties" test-lifecycle
   run_make_gate "JSON output contracts" test-json-contracts
   run_make_gate "architecture boundary tests" test-architecture

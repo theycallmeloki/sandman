@@ -38,12 +38,12 @@ func assertZeroDatumOutcome(t *testing.T, d *daemon, jobID string, want zeroDatu
 	return outcome
 }
 
-// TestZeroDatumQualityFixtures covers the four zero-datum outcomes:
+// TestFourthAuditC4ZeroDatumQualityFixtures covers the four zero-datum outcomes:
 // legitimate empty without quality requirements, a declared minDatums/minFiles
 // violation, a configured-empty allowance that passes, and an unresolved
 // multi-input pairing side. It asserts quality execution/evidence, job state,
 // and the durable outcome sidecar for every case.
-func TestZeroDatumQualityFixtures(t *testing.T) {
+func TestFourthAuditC4ZeroDatumQualityFixtures(t *testing.T) {
 	t.Run("empty glob with no quality keeps existing success with no output", func(t *testing.T) {
 		d, st, _ := ibNewDaemon(t)
 		if err := st.CreateRepo("src"); err != nil {

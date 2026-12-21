@@ -488,10 +488,10 @@ left open when its job settles on a terminal non-publication path:
   read-only open/abandoned/retained/discarded counts and reason counts for
   check, doctor, GC, and destination-scoped promotion diagnostics.
 
-  Tests: `TestRejectedQualityJobAbandonsManagedOutputCommit`,
-  `TestStartupRecoveryAbandonsTerminalRejectedOpenCommit`,
-  `TestManagedCommitRetainedPartialRecoveryUploadsStagedOutput`, and
-  `TestManagedCommitDiscardCleanupIsNonDestructive`.
+  Tests: `TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit`,
+  `TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit`,
+  `TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput`, and
+  `TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive`.
 
 Backup and restore completeness (A3/A3.1) is part of the recovery contract:
 
@@ -968,7 +968,8 @@ with a failure naming the finding/invariant test; the M7 promote-command
 boundary is recorded in [promotion.md](promotion.md) and the verification
 index.
 
-The fourth-audit C1-C8 permanent reproduction fixtures are mapped in
+The fourth-audit C1-C8 permanent reproduction fixtures and immutable
+revision-assessment fixtures are mapped in
 [`docs/fourth-audit-fixtures.md`](fourth-audit-fixtures.md); the
 C1-C12/M10-M14 evidence index, commands/results, benchmark and compatibility
 coverage, and explicit design-only/deferred limitations are in
@@ -976,8 +977,13 @@ coverage, and explicit design-only/deferred limitations are in
 fourth-audit operator acceptance checklist and runbook index are in
 [`docs/fourth-audit-acceptance.md`](fourth-audit-acceptance.md); audit scope,
 provenance, and explicit deferrals are in
-[`docs/fourth-audit-archive.md`](fourth-audit-archive.md). Section 11
-states the fourth-audit runtime guarantees and the design-only boundaries.
+[`docs/fourth-audit-archive.md`](fourth-audit-archive.md).
+The `correctness` job runs the dedicated target via `make test-fourth-audit`
+(`go test -count=1 -timeout 5m -run '^TestFourthAudit' . ./internal/quality ./internal/jobs ./internal/assessment`),
+with failures naming the finding (`C1`-`C8`) or revision-assessment
+invariant; it also runs in `make release-qualify` and
+`scripts/release-check.sh`. Section 11 states the fourth-audit runtime
+guarantees and the design-only boundaries.
 
 Persistence write classification and the authoritative-write AST guard are
 documented in `docs/persistence-classification.md`; the guard
@@ -1032,8 +1038,10 @@ this section in the same change.
 ## 11. Fourth-audit guarantees (C1-C12)
 
 Findings C1-C8 and the deep consistency check C10 are executable runtime
-contracts; C9, C11, and C12 are design-only contracts and are not runtime
-guarantees in this tree. Permanent C1-C8 fixtures and deterministic commands
+contracts; C9 durable assessment persistence/classification is implemented
+with promotion/deep-check integration still pending, and C11/C12 are
+design-only contracts without runtime guarantees in this tree. Permanent
+C1-C8 and revision-assessment fixtures and deterministic commands
 are mapped in [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md). The
 complete evidence index, verified command results, benchmark/compatibility
 coverage, and explicit design-only/deferred limitations are in
@@ -1075,13 +1083,13 @@ Not promised: an override is an audited exceptional recovery path, not a
 general bypass of plan/head/CAS pins; missing or tampered evidence is never
 silently treated as passed; promotion does not auto-replan or auto-rollback.
 
-Enforced by: `TestPromotionC1FailedProducerFixtureBlockedByDefault`,
-`TestPromotionC1ProducerEligibilityStateMatrix`,
-`TestPromotionC1AuditedOverride`,
-`TestPromotionC2QualityContractPersistedAndPlanEvidence`,
-`TestPromotionC2EvidenceFailureTaxonomyAndApply`,
-`TestPromotionC2RetainedQualityEvidenceSurvivesRetentionAndGC`, and
-`TestPromotionC2RetainedQualityEvidenceBlocksWhenJobRecordMissing`
+Enforced by: `TestFourthAuditC1PromotionFailedProducerFixtureBlockedByDefault`,
+`TestFourthAuditC1PromotionProducerEligibilityStateMatrix`,
+`TestFourthAuditC1PromotionAuditedOverride`,
+`TestFourthAuditC2PromotionQualityContractPersistedAndPlanEvidence`,
+`TestFourthAuditC2PromotionEvidenceFailureTaxonomyAndApply`,
+`TestFourthAuditC2PromotionRetainedQualityEvidenceSurvivesRetentionAndGC`, and
+`TestFourthAuditC2PromotionRetainedQualityEvidenceBlocksWhenJobRecordMissing`
 (`promotion_eligibility_evidence_test.go`). Detailed contracts are in
 [promotion.md](promotion.md) and [quality-gates.md](quality-gates.md).
 
@@ -1105,10 +1113,10 @@ Not promised: semantic verification proves authoritative reference
 consistency, not media corruption (checksum/verify covers corruption) and not
 absence of every cross-root concurrent mutation.
 
-Enforced by: `TestBackupC3DanglingJobOutputFixture`,
-`TestBackupC3ConcurrentJobFinishIsConsistent`,
-`TestBackupCaptureReferenceSkewFaultsAreRefused`, and
-`TestBackupScheduleVerifiesSemanticInconsistency`. Contract:
+Enforced by: `TestFourthAuditC3BackupDanglingJobOutputFixture`,
+`TestFourthAuditC3BackupConcurrentJobFinishIsConsistent`,
+`TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused`, and
+`TestFourthAuditC3BackupScheduleVerifiesSemanticInconsistency`. Contract:
 [backup.md](backup.md).
 
 ### 11.3 Zero-datum quality outcomes (C4)
@@ -1126,7 +1134,7 @@ zero-datum `success` with no output commit.
 Not promised: an unresolved input pairing is not classed as legitimate empty
 data; quality evaluation is not skipped for zero-datum or partial jobs.
 
-Enforced by: `TestZeroDatumQualityFixtures`
+Enforced by: `TestFourthAuditC4ZeroDatumQualityFixtures`
 (`zero_datum_quality_test.go`). Contract: [quality-gates.md](quality-gates.md).
 
 ### 11.4 Outcome dimensions and partial-failure publication (C5)
@@ -1148,9 +1156,9 @@ and deadline-expired jobs keep all-or-nothing empty output.
 Not promised: dimensions are not a license to publish failed or rejected
 partial output; a failed quality gate never reaches production.
 
-Enforced by: `TestJobOutcomeIndependentDimensions`,
-`TestLegacyJobOutcomeDerivedOnRead`, `TestJobOutcomeManifestAndWireContract`,
-and `TestPartialFailureQualityEvaluationBeforePublication`. Contract:
+Enforced by: `TestFourthAuditC5JobOutcomeIndependentDimensions`,
+`TestFourthAuditC5LegacyJobOutcomeDerivedOnRead`, `TestFourthAuditC5JobOutcomeManifestAndWireContract`,
+and `TestFourthAuditC5PartialFailureQualityEvaluationBeforePublication`. Contract:
 [quality-gates.md](quality-gates.md).
 
 ### 11.5 Resumable upload completion durability (C6)
@@ -1173,9 +1181,9 @@ Not promised: upload-session recovery is for daemon crash/persistence
 windows, not arbitrary network chunk corruption (offset/digest validation
 still applies); temp session metadata/parts are not backup state.
 
-Enforced by: `TestResumableUploadCompletionPersistenceFailureFixture`,
-`TestUploadCompletionReconciliationOutcomes`, and
-`TestUploadCompletionCrashWindowsAndCommitFinish`
+Enforced by: `TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture`,
+`TestFourthAuditC6UploadCompletionReconciliationOutcomes`, and
+`TestFourthAuditC6UploadCompletionCrashWindowsAndCommitFinish`
 (`upload_completion_test.go`). Contract:
 [streaming-transfer.md](streaming-transfer.md).
 
@@ -1198,12 +1206,12 @@ Not promised: a timeout does not retroactively stop external side effects of
 a transform; late quality/egress/settlement results never override the killed
 precedence.
 
-Enforced by: `TestDeadlineDuringSlowFailingQualityCheckSettlesTimeout`,
-`TestCancelDuringSlowQualityCheckPropagatesSettlement`,
-`TestCustomCheckTimeoutBoundedByJobDeadline`,
-`TestCustomCheckCancellationPropagates`,
-`TestSettlementDeadlinePrecedenceOverEgressFailure`, and
-`TestSettlementDeadlineBeforePublicationPublishesEmptyKilledRevision`.
+Enforced by: `TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout`,
+`TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement`,
+`TestFourthAuditC7CustomCheckTimeoutBoundedByJobDeadline`,
+`TestFourthAuditC7CustomCheckCancellationPropagates`,
+`TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure`, and
+`TestFourthAuditC7SettlementDeadlineBeforePublicationPublishesEmptyKilledRevision`.
 Contract: [deadlines.md](deadlines.md).
 
 ### 11.7 Managed output commit disposition (C8)
@@ -1233,11 +1241,11 @@ Not promised: discard deletes no payload; abandoned/retained commits are not
 visible production heads; startup recovery does not guess for jobs with no
 durable terminal disposition.
 
-Enforced by: `TestRejectedQualityJobAbandonsManagedOutputCommit`,
-`TestStartupRecoveryAbandonsTerminalRejectedOpenCommit`,
-`TestManagedCommitRetainedPartialRecoveryUploadsStagedOutput`,
-`TestManagedCommitDiscardCleanupIsNonDestructive`, and
-`TestManagedCommitDiagnosticsAcrossHealthGCAndPromotion`. Contract:
+Enforced by: `TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit`,
+`TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit`,
+`TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput`,
+`TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive`, and
+`TestFourthAuditC8ManagedCommitDiagnosticsAcrossHealthGCAndPromotion`. Contract:
 [quality-gates.md](quality-gates.md).
 
 ### 11.8 Deep semantic consistency check (C10)
@@ -1281,11 +1289,15 @@ must mark them DEFERRED/design-only rather than PASS:
 
 - **C9 revision assessment and production eligibility** — immutable
   per-terminal-job assessment model, classification precedence, reason codes,
-  and schema in [revision-assessment.md](revision-assessment.md),
+  schema, and durable write-once persistence under
+  `<state>/assessments/<jobId>.json` (job-record `assessmentId`/
+  `assessmentHash` anchors) in [revision-assessment.md](revision-assessment.md),
   [revision-assessment.schema.json](revision-assessment.schema.json), and
-  [ADR 0009](adr/0009-revision-assessment.md). No durable assessment
-  persistence, runtime API, or executable assessment tests exist yet;
-  promotion C1/C2 checks remain the authoritative runtime projection.
+  [ADR 0009](adr/0009-revision-assessment.md). Classification and persistence
+  are pinned by `TestFourthAuditRevisionAssessment...` fixtures in
+  `make test-fourth-audit`; promotion/query consumption and deep-check
+  validation remain pending, so promotion C1/C2 checks remain the
+  authoritative promotion projection.
 - **C11 reverse-provenance index** — durable checksummed projection,
   rebuild/backfill, and query contract in
   [ADR 0010](adr/0010-reverse-provenance-index.md). No `provenance.jsonl`
@@ -1319,3 +1331,17 @@ validation/`allowEmpty` policy allows promotion. Historical replay/backfill
 assessments are isolated from live pipeline/dedup state. Example JSON and the
 promotion/quality/backfill relationship are in
 [revision-assessment.md](revision-assessment.md).
+
+Enforced by: `TestFourthAuditRevisionAssessmentSuccessPersistedAndImmutable`,
+`TestFourthAuditRevisionAssessmentPartialFailure`,
+`TestFourthAuditRevisionAssessmentExecutionFailure`,
+`TestFourthAuditRevisionAssessmentQualityRejected`,
+`TestFourthAuditRevisionAssessmentMissingEvidence`,
+`TestFourthAuditRevisionAssessmentQualitySuccessProductionReady`,
+`TestFourthAuditRevisionAssessmentZeroDatumNoOutput`
+(`revision_assessment_test.go`), and
+`TestFourthAuditRevisionAssessmentSealDecodeAndTamperDetection`,
+`TestFourthAuditRevisionAssessmentClassificationPrecedenceAndReasonSorting`
+(`internal/assessment/assessment_test.go`), all selected by
+`make test-fourth-audit`. Promotion/deep-check integration remains pending
+and is listed in [fourth-audit-verification.md](fourth-audit-verification.md#explicit-limitations-and-deferred-items).

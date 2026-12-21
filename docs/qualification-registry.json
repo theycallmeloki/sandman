@@ -151,15 +151,15 @@
         ],
         "L3": [
           {"kind": "test", "path": "quality_quarantine_test.go", "name": "TestQualityGateFailureQuarantinesOutputAndBlocksProduction", "command": "go test -count=1 -run '^TestQualityGateFailureQuarantinesOutputAndBlocksProduction$' ."},
-          {"kind": "test", "path": "commit_lifecycle_abandoned_test.go", "name": "TestRejectedQualityJobAbandonsManagedOutputCommit", "command": "go test -count=1 -run '^TestRejectedQualityJobAbandonsManagedOutputCommit$' ."},
-          {"kind": "test", "path": "outcome_dimensions_test.go", "name": "TestJobOutcomeIndependentDimensions", "command": "go test -count=1 -run '^TestJobOutcomeIndependentDimensions$' ."},
-          {"kind": "test", "path": "partial_output_quality_test.go", "name": "TestPartialFailureQualityEvaluationBeforePublication", "command": "go test -count=1 -run '^TestPartialFailureQualityEvaluationBeforePublication$' ."}
+          {"kind": "test", "path": "commit_lifecycle_abandoned_test.go", "name": "TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit", "command": "go test -count=1 -run '^TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit$' ."},
+          {"kind": "test", "path": "outcome_dimensions_test.go", "name": "TestFourthAuditC5JobOutcomeIndependentDimensions", "command": "go test -count=1 -run '^TestFourthAuditC5JobOutcomeIndependentDimensions$' ."},
+          {"kind": "test", "path": "partial_output_quality_test.go", "name": "TestFourthAuditC5PartialFailureQualityEvaluationBeforePublication", "command": "go test -count=1 -run '^TestFourthAuditC5PartialFailureQualityEvaluationBeforePublication$' ."}
         ],
         "L4": [
           {"kind": "test", "path": "quality_quarantine_test.go", "name": "TestQualityGateCustomCheckFailurePreservesPreviousProduction", "command": "go test -count=1 -run '^TestQualityGateCustomCheckFailurePreservesPreviousProduction$' ."},
           {"kind": "test", "path": "quality_quarantine_test.go", "name": "TestQualityQuarantineWriteFailureFailsClosed", "command": "go test -count=1 -run '^TestQualityQuarantineWriteFailureFailsClosed$' ."},
-          {"kind": "test", "path": "deadline_quality_regression_test.go", "name": "TestDeadlineDuringSlowFailingQualityCheckSettlesTimeout", "command": "go test -count=1 -run '^TestDeadlineDuringSlowFailingQualityCheckSettlesTimeout$' ."},
-          {"kind": "test", "path": "deadline_quality_regression_test.go", "name": "TestCancelDuringSlowQualityCheckPropagatesSettlement", "command": "go test -count=1 -run '^TestCancelDuringSlowQualityCheckPropagatesSettlement$' ."},
+          {"kind": "test", "path": "deadline_quality_regression_test.go", "name": "TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout", "command": "go test -count=1 -run '^TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout$' ."},
+          {"kind": "test", "path": "deadline_quality_regression_test.go", "name": "TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement", "command": "go test -count=1 -run '^TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement$' ."},
           {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign quality check passed (qualityCheckMs=90; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."}
         ]
       },
@@ -330,7 +330,7 @@
         "L4": [
           {"kind": "test", "path": "restore_boundary_test.go", "name": "TestBackupRestorePublicationCrashBoundariesConverge", "command": "go test -count=1 -run '^TestBackupRestorePublicationCrashBoundariesConverge$' ."},
           {"kind": "test", "path": "backup_properties_test.go", "name": "TestBackupConcurrentWritesRestoreProperty", "command": "go test -count=1 -run '^TestBackupConcurrentWritesRestoreProperty$' ."},
-          {"kind": "test", "path": "backup_properties_test.go", "name": "TestBackupCaptureReferenceSkewFaultsAreRefused", "command": "go test -count=1 -run '^TestBackupCaptureReferenceSkewFaultsAreRefused$' ."},
+          {"kind": "test", "path": "backup_properties_test.go", "name": "TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused", "command": "go test -count=1 -run '^TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused$' ."},
           {"kind": "benchmark", "path": "recovery_bench_test.go", "name": "BenchmarkBackupWithCAS", "doc": "docs/benchmarks.md", "command": "scripts/benchmarks.sh --mode smoke --bench '^BenchmarkBackupWithCAS$'", "caveat": "Smoke baseline measured; full profile requires ext4 qualification runner."},
           {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign backup/verify passed (backupMs=278; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."}
         ]
@@ -391,7 +391,7 @@
         ],
         "L2": [
           {"kind": "test", "path": "branch_integrity_test.go", "name": "TestBranchRetargetJournalRecoveryIdempotent", "command": "go test -count=1 -run '^TestBranchRetargetJournalRecoveryIdempotent$' ."},
-          {"kind": "test", "path": "commit_lifecycle_abandoned_test.go", "name": "TestStartupRecoveryAbandonsTerminalRejectedOpenCommit", "command": "go test -count=1 -run '^TestStartupRecoveryAbandonsTerminalRejectedOpenCommit$' ."},
+          {"kind": "test", "path": "commit_lifecycle_abandoned_test.go", "name": "TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit", "command": "go test -count=1 -run '^TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit$' ."},
           {"kind": "test", "path": "backup_test.go", "name": "TestBackupRestoreBackfillRecords", "command": "go test -count=1 -run '^TestBackupRestoreBackfillRecords$' ."}
         ],
         "L3": [

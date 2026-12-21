@@ -18,6 +18,7 @@ or opt-in release-review jobs, documented in
 |---|---|---|---|
 | Lifecycle/state docs policy | `make check-lifecycle-docs-policy` | `scripts/check-lifecycle-docs-policy.sh` (static doc/link checks plus targeted Go sync guards) | `lifecycle-docs-policy: FAIL: ...` naming the missing doc/link/anchor or failing guard |
 | Third-audit cross-feature and B1-B8 fixtures | `make test-third-audit` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache` | failing `TestThirdAudit...` name names the finding/interaction |
+| Fourth-audit C1-C8 and revision-assessment fixtures | `make test-fourth-audit` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestFourthAudit' . ./internal/quality ./internal/jobs ./internal/assessment` | failing `TestFourthAuditC1...`-`TestFourthAuditC8...` or `TestFourthAuditRevisionAssessment...` name names the finding/invariant |
 | Deterministic lifecycle models | `make test-lifecycle` | bounded seeded campaigns in `./internal/lifecycle` (`seeds=1..32`, max-steps `64`, 30s per-campaign ceiling, 5m timeout by default) | failing seed/iteration, trace, and 1-minimal shrunk trace |
 | JSON output contracts | `make test-json-contracts` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run 'JSONContract' . ./client ./internal/cli ./internal/project` | failing contract test name and package |
 | Architecture boundaries | `make test-architecture` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestArchitectureBoundary' .` | forbidden import / mutable package state / forbidden source offender |
@@ -77,15 +78,19 @@ Release qualification also gates the declared feature qualification levels:
  instead of silently re-labeling features.
 
  `make release-qualify` runs the deterministic gate set:
-lifecycle/state docs policy, third-audit, lifecycle, JSON contracts,
-architecture boundaries, compatibility matrix, benchmark history tool tests,
-and benchmark budget config validation. It excludes `benchmark-smoke` because timing-based smoke budgets
+lifecycle/state docs policy, third-audit, fourth-audit, lifecycle, JSON
+contracts, architecture boundaries, compatibility matrix, benchmark history
+tool tests, and benchmark budget config validation. It excludes
+`benchmark-smoke` because timing-based smoke budgets
 belong in the dedicated CI/smoke gate, and excludes full benchmarks and
 conformance.
 
 `make test-third-audit` uses the unanchored `^TestThirdAudit` prefix, so new
 `TestThirdAuditFixture...` tests are picked up automatically without a
-Makefile edit.
+Makefile edit. `make test-fourth-audit` similarly uses the unanchored
+`^TestFourthAudit` prefix across the root, `internal/quality`, `internal/jobs`,
+and `internal/assessment`, so new C1-C8 or revision-assessment fixtures are
+picked up without a Makefile edit.
 
 ## Release-check command
 
@@ -140,10 +145,10 @@ docs check only.
 - `build`: formatting, `go vet`, golangci-lint, metacontroller hook test,
   `make check-lifecycle-docs-policy`, build, root unit tests.
 - `correctness`: store/root/transactions correctness regressions,
-  `make test-third-audit`, `make test-lifecycle`, `make test-json-contracts`,
-  `make test-architecture`, `make test-compatibility`,
-  `make benchmark-budgets`, `make benchmark-smoke`, and the bounded
-  process-backend conformance subset.
+  `make test-third-audit`, `make test-fourth-audit`, `make test-lifecycle`,
+  `make test-json-contracts`, `make test-architecture`,
+  `make test-compatibility`, `make benchmark-budgets`, `make benchmark-smoke`,
+  and the bounded process-backend conformance subset.
 - `race`: the sharded race matrix described below.
 - `test` shards, `arm64`, and `macos`: existing conformance/platform coverage.
 
@@ -244,9 +249,9 @@ Latency expectations:
 ## Changing a gate
 
 - Keep new bounded tests under the existing prefixes (`TestThirdAudit...`,
-  `TestJSONContract...`/`...JSONContract`, `TestArchitectureBoundary...`,
-  `TestCompatibilityMatrix...`) so the Make targets pick them up without
-  scanning the full suite.
+  `TestFourthAudit...`, `TestJSONContract...`/`...JSONContract`,
+  `TestArchitectureBoundary...`, `TestCompatibilityMatrix...`) so the Make
+  targets pick them up without scanning the full suite.
 - Any new race shard must list only existing packages (verify with
   `go list`) and keep an explicit `RACE_TIMEOUT`, step timeout, and job
   timeout.
