@@ -13,18 +13,19 @@
 #
 # Release qualification gates: pin/version checks are followed by bounded,
 # deterministic gates (lifecycle/state docs policy, third-audit cross-feature,
-# fourth-audit C1-C8/revision-assessment, lifecycle models, JSON contracts,
+# fourth-audit C1-C8/revision-assessment, M11 deep-check fixtures, M11 backup
+# property/fault-injection fixtures, lifecycle models, JSON contracts,
 # architecture boundaries, compatibility matrix, released-binary compatibility
-# harness self-test, reference document-intelligence workflow, and benchmark
-# budget config validation). The reference workflow requires python3. The
-# network/Docker released-binary matrix
-# (make test-compatibility-releases / the compatibility-releases workflow) is
-# opt-in and is not run here. `--no-build` skips only the
-# temp binary build/version check; the gates still run when Go is available,
-# and when no toolchain is present the static docs check runs and the pin-only
-# check remains available. No full benchmark or docker conformance suite runs
-# here; set SANDMAN_RELEASE_QUALIFY_BENCHMARK_SMOKE=1 to opt into the bounded
-# smoke benchmark profile.
+# harness self-test, M11 bounded benchmark profile, reference
+# document-intelligence workflow, and smoke/full/M11 benchmark budget config
+# validation). The reference workflow requires python3. The network/Docker
+# released-binary matrix (make test-compatibility-releases / the
+# compatibility-releases workflow) is opt-in and is not run here. `--no-build`
+# skips only the temp binary build/version check; the gates still run when Go
+# is available, and when no toolchain is present the static docs check runs
+# and the pin-only check remains available. No full benchmark or docker
+# conformance suite runs here; set SANDMAN_RELEASE_QUALIFY_BENCHMARK_SMOKE=1 to
+# opt into the bounded smoke benchmark profile.
 #
 # Benchmark budget qualification: every run validates the machine-readable
 # smoke/full budget configs (structure, invariants, comparisons). Routine runs
@@ -136,6 +137,7 @@ printf 'release-check: pin matches %s\n' "$expected"
 budget_checker="./scripts/check-benchmark-budgets"
 smoke_budget="./scripts/benchmark-budgets/smoke.yaml"
 full_budget="./scripts/benchmark-budgets/full.yaml"
+m11_budget="./scripts/benchmark-budgets/m11.yaml"
 
 if command -v go >/dev/null 2>&1; then
   printf 'release-check: gate: lifecycle/state docs policy\n' >&2
@@ -144,11 +146,14 @@ if command -v go >/dev/null 2>&1; then
 
   run_make_gate "third-audit cross-feature suite" test-third-audit
   run_make_gate "fourth-audit C1-C8 and revision-assessment suite" test-fourth-audit
+  run_make_gate "M11 deep-check consistency fixtures" test-deep-check
+  run_make_gate "M11 backup property and fault-injection fixtures" test-backup-properties
   run_make_gate "lifecycle model properties" test-lifecycle
   run_make_gate "JSON output contracts" test-json-contracts
   run_make_gate "architecture boundary tests" test-architecture
   run_make_gate "compatibility matrix" test-compatibility
   run_make_gate "released-binary compatibility harness self-test" test-compatibility-binary
+  run_make_gate "M11 bounded benchmark profile" benchmark-m11
   run_make_gate "reference document-intelligence workflow" test-reference-document-intelligence
   run_make_gate "qualification registry declarations" check-qualification-registry
   run_make_gate "qualification matrix freshness" check-qualification-matrix
@@ -156,7 +161,7 @@ if command -v go >/dev/null 2>&1; then
   # Benchmark budgets: validate config structure on every release check. This
   # is non-flaky and needs no benchmark run; captured full metrics are opt-in.
   "$budget_checker" --validate-config \
-    --config "$smoke_budget" --config "$full_budget" \
+    --config "$smoke_budget" --config "$full_budget" --config "$m11_budget" \
     || fail "benchmark budget config validation failed"
 
   if [ "${SANDMAN_RELEASE_QUALIFY_BENCHMARK_SMOKE:-0}" = "1" ]; then

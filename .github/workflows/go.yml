@@ -102,7 +102,7 @@ jobs:
     # (`correctness`): branch protection must list it as a required status
     # check alongside the existing jobs.
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -143,6 +143,22 @@ jobs:
       - name: Fourth-audit C1-C8 and revision-assessment suite
         run: make test-fourth-audit
 
+      # Permanent M11 deep-check consistency fixtures (docs/deep-check.md):
+      # engine findings/allowances/bounds, API contract/read-only, CLI
+      # contract, and restore-drill --deep. Bounded and in-process; a failure
+      # names the finding/contract test.
+      - name: Deep-check consistency fixtures
+        timeout-minutes: 10
+        run: make test-deep-check
+
+      # M11 concurrent backup/write/restore property and fault-injection
+      # fixtures plus restored-daemon validation (docs/backup.md). Bounded,
+      # deterministic, and in-process/seeded; a failure names the property or
+      # fault test.
+      - name: Backup property and fault-injection fixtures
+        timeout-minutes: 10
+        run: make test-backup-properties
+
       # Deterministic seeded lifecycle models, property campaigns, and
       # composed scenarios (docs/lifecycle-models.md). Bounded seeds/steps;
       # failures report the failing seed/iteration, trace, and minimized trace.
@@ -172,11 +188,21 @@ jobs:
         timeout-minutes: 10
         run: make test-compatibility-binary
 
+      # M11 bounded benchmark profile (docs/benchmarks.md): four bounded
+      # smoke fixtures (large-object/small-file transfer and indexed recovery)
+      # evaluated against scripts/benchmark-budgets/m11.yaml under a wall-clock
+      # timeout, plus the deterministic TestTransferQualification* fault
+      # scenarios. Hard fixture/invariant failures block; soft timing warnings
+      # do not fail the PR gate.
+      - name: M11 bounded benchmark profile
+        timeout-minutes: 10
+        run: make benchmark-m11
+
       # Benchmark budget config validation (smoke + full, non-flaky) and the
       # bounded smoke benchmark profile (docs/benchmarks.md). Full/10 GiB
       # qualification stays opt-in with scripts/check-benchmark-budgets or
       # release-check's SANDMAN_BENCH_QUALIFY_METRICS hook.
-      - name: Benchmark budget configs (smoke and full)
+      - name: Benchmark budget configs (smoke, full, and M11)
         run: make benchmark-budgets
 
       - name: Benchmark history tool tests

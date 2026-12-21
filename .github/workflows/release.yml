@@ -43,8 +43,30 @@ jobs:
       - name: Qualification matrix freshness
         run: make check-qualification-matrix
 
+  m11-qualification:
+    # Bounded M11 qualification gates block release publishing: deep-check
+    # fixtures, backup property/fault-injection fixtures, contract and
+    # released-binary compatibility harnesses, and the bounded M11
+    # benchmark/budget/transfer-fault profile. No retries or
+    # continue-on-error; a failing gate stops the release job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: M11 deep-check, property, compatibility, and benchmark gates
+        timeout-minutes: 25
+        run: make qualify-m11
+
   release:
-    needs: hygiene
+    needs: [hygiene, m11-qualification]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

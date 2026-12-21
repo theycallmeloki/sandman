@@ -57,12 +57,22 @@ make test-fourth-audit
 CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestFourthAudit' \
   . ./internal/quality ./internal/jobs ./internal/assessment
 
-# C10 deep consistency check (engine, API, CLI, restore drill)
+# C10 deep consistency check fixtures (dedicated M11 qualification target)
+make test-deep-check
 CGO_ENABLED=0 go test -count=1 -timeout 5m ./internal/consistency \
   -run '^(TestPerCheckViolations|TestDefaultDoesNotHashAndVerifyBlobsDoes|TestAllowancesAndInFlight|TestScopesAndErrors|TestExplicitJobDeletionAndBackupAllowances|TestBoundsAndDeterminism)$'
 CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestDeepCheckAPIContractAndReadOnly$' .
 CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestCheckDeepCLIContract$' ./internal/cli
 CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^(TestRunDrillDeepValid|TestRunDrillDeepViolationAndSkipRecordCheck)$' ./internal/backup
+
+# M11 concurrent backup/restore property and fault-injection fixtures
+make test-backup-properties
+
+# M11 bounded benchmark profile (transfer/indexed smoke + budget + transfer faults)
+make benchmark-m11
+
+# Shared M11 qualification gate set
+make qualify-m11
 
 # M13 deterministic qualification/tooling checks
 scripts/check-qualification-registry.sh
@@ -79,9 +89,12 @@ scripts/check-lifecycle-docs-policy.sh --static-only
 The repository's bounded lifecycle/state documentation policy gate validates
 required docs, relative links in the fixed policy documents, and policy
 anchors; CI and `scripts/release-qualify` additionally run the Go sync guards.
-`make` targets are documented in [`release-qualification.md`](release-qualification.md);
-this worker image has no `make` binary, so the commands above were invoked
-directly.
+`make` targets are documented in [`release-qualification.md`](release-qualification.md).
+The M11 deep-check, backup-property, compatibility, and benchmark gates are
+wired into `make qualify-m11`, `make release-qualify`,
+`scripts/release-check.sh`, CI `correctness`, the nightly `m11-qualification`
+job, and the release workflow's `m11-qualification` job; any failure exits
+non-zero with the failing gate/test name.
 
 ## Finding resolution evidence (C1-C12)
 
@@ -105,16 +118,20 @@ Permanent `C1`-`C8` fixture details, invariants, and boundaries are in
 
 ## Command results
 
-Observed for this index on 2026-12-21 in the worktree (Go 1.26.5,
-`CGO_ENABLED=0`; `make` unavailable, scripts invoked directly):
+Observed for this index on 2026-12-21 in the worktree (Go 1.26.5 via
+`GOTOOLCHAIN=go1.26.5` for scripts, `CGO_ENABLED=0`; the earlier docs pass had
+no `make`, and the M11 targets below were run with `make` in this worktree):
 
 | Command | Result |
 | --- | --- |
 | Fourth-audit C1-C8 and revision-assessment suite (`make test-fourth-audit` / equivalent direct command above) | **PASS** |
+| M11 deep-check fixtures (`make test-deep-check` / equivalent direct commands above) | **PASS** |
 | `internal/consistency` C10 suite command | **PASS** |
 | `TestDeepCheckAPIContractAndReadOnly` | **PASS** |
 | `TestCheckDeepCLIContract` | **PASS** |
 | `internal/backup` deep-drill commands | **PASS** |
+| M11 backup property and fault-injection fixtures (`make test-backup-properties`) | **PASS** |
+| M11 bounded benchmark profile (`make benchmark-m11`) | **PASS** |
 | `scripts/check-qualification-registry.sh` | **PASS**: `20 features (L1=0, L2=1, L3=2, L4=17, L5=0, L6=0)` |
 | `scripts/qualification-matrix.sh --check` | **PASS**: generated JSON/Markdown up to date (`20 features`, `implemented=20`) |
 | `scripts/benchmark-history-test.sh` | Pending/see below |
@@ -139,11 +156,12 @@ Canonical benchmark records remain:
   release-over-release history/comparison/report tooling; checked-in entries
   are the v0.3.25 (`73b557c`) captures, with no v0.3.29/current release
   capture.
-- `scripts/benchmark-budgets/{smoke,full}.yaml` and
+- `scripts/benchmark-budgets/{smoke,full,m11}.yaml` and
   `scripts/check-benchmark-budgets`; `scripts/benchmarks.sh`.
-- Full qualification metrics remain opt-in via
-  `SANDMAN_BENCH_QUALIFY_METRICS`; CI runs smoke benchmarks/budget config
-  validation only.
+- M11 bounded smoke transfer/indexed fixtures and transfer fault scenarios
+  run via `make benchmark-m11` and evaluate `m11.yaml`; full qualification
+  metrics remain opt-in via `SANDMAN_BENCH_QUALIFY_METRICS`, while CI runs
+  the bounded smoke/M11 benchmark gates and budget config validation only.
 
 Fourth-audit changes did not introduce new full-scale benchmark captures.
 Recorded evidence and limits therefore remain:

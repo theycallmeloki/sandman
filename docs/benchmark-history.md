@@ -7,7 +7,7 @@ and comparison tool for M9 item `.5.8`. It complements:
   metrics schema, and absolute regression budgets/qualification.
 - [`benchmark-baselines.md`](benchmark-baselines.md): the original measured
   M6 baselines, capture environment, commands, and per-scenario caveats.
-- `scripts/benchmark-budgets/{smoke,full}.yaml` and
+- `scripts/benchmark-budgets/{smoke,full,m11}.yaml` and
   `scripts/check-benchmark-budgets`: absolute policy gates and invariants.
 - `scripts/benchmark-history.sh`: record, compare, and report baseline history
   with provenance and explicit percentage tolerances.

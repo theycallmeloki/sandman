@@ -524,10 +524,14 @@ evidence. The first machine-readable budget configs derived from them are:
   clean runner (hard invariants/bounds and generous median performance
   ceilings, tighter soft early-warning budgets, plus soft backfill growth
   comparisons).
+- `scripts/benchmark-budgets/m11.yaml` — bounded M11 qualification profile for
+  the four M11 transfer/indexed smoke fixtures (hard structural/resource
+  invariants, soft timing ceilings); run with `make benchmark-m11`.
 - `scripts/check-benchmark-budgets` (`scripts/benchmarkbudgets/`) — consumes
   this JSONL schema, reports scenario/metric/observed/limit, exits nonzero on
   hard violations, and can validate configs without running benchmarks.
-- `scripts/release-check.sh` validates both configs on every release check and
+- `scripts/release-check.sh` validates the smoke, full, and M11 configs on
+  every release check, runs the bounded `make benchmark-m11` profile, and
   optionally evaluates captured full JSONL metrics via
   `SANDMAN_BENCH_QUALIFY_METRICS` (routine release-check never runs the
   10 GiB/full suite).

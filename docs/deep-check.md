@@ -212,3 +212,33 @@ they are listed explicitly and never make a failed report pass.
   extracted archive and is fully deterministic.
 - Unsupported newer record schema versions are violations; breaking changes
   to the report contract increment `DeepCheckSchemaVersion`.
+
+## Qualification and CI wiring
+
+The bounded M11 deep-check fixture set is a qualification gate:
+
+```sh
+make test-deep-check
+```
+
+The target runs, with `-count=1` and a 5-minute per-package timeout, the
+engine fixtures in `./internal/consistency` (`TestPerCheckViolations`,
+`TestDefaultDoesNotHashAndVerifyBlobsDoes`, `TestAllowancesAndInFlight`,
+`TestScopesAndErrors`, `TestExplicitJobDeletionAndBackupAllowances`,
+`TestBoundsAndDeterminism`), the API contract/read-only fixture
+`TestDeepCheckAPIContractAndReadOnly`, the CLI contract
+`TestCheckDeepCLIContract`, and the restore-drill fixtures
+`TestRunDrillDeepValid`/`TestRunDrillDeepViolationAndSkipRecordCheck`.
+It is wired into:
+
+- `make qualify-m11`, `make release-qualify`, and `scripts/release-check.sh`
+  (labeled `release-check: gate: M11 deep-check consistency fixtures`, with a
+  non-zero exit and `gate failed:` label on regression);
+- the `correctness` job of `.github/workflows/go.yml` on every push/PR;
+- the `m11-qualification` job of `.github/workflows/nightly.yml`;
+- the `m11-qualification` job of `.github/workflows/release.yml` that the
+  `release` job depends on.
+
+The gate is in-process and deterministic; no Docker, network, or external
+service is required. A failure names the failing engine/API/CLI/drill test so
+the finding or contract is visible without re-running manually.
