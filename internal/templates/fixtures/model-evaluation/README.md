@@ -7,6 +7,7 @@ Starter project generated from the `model-evaluation` template.
 - `sandman.yaml`: project definition with one pipeline, `evaluate`.
 - `data/evaluation.csv`: deterministic expected-versus-predicted label sample.
 - `.sandman/contexts.yaml`: local `dev` context (no secrets).
+- `.sandman/workspace.yaml`: local `dev` workspace/environment binding.
 
 ## Pipeline
 

@@ -58,7 +58,7 @@ func TestAllTemplatesValidatePlanAndManifest(t *testing.T) {
 			if !isSorted(paths) {
 				t.Fatalf("report files not sorted: %v", paths)
 			}
-			wantPaths := []string{".gitignore", ".sandman/contexts.yaml", ".sandman/template.json", "README.md", samples[tmpl], "sandman.yaml"}
+			wantPaths := []string{".gitignore", ".sandman/contexts.yaml", ".sandman/template.json", ".sandman/workspace.yaml", "README.md", samples[tmpl], "sandman.yaml"}
 			if strings.Join(paths, ",") != strings.Join(wantPaths, ",") {
 				t.Fatalf("paths = %v, want %v", paths, wantPaths)
 			}
@@ -88,8 +88,15 @@ func TestAllTemplatesValidatePlanAndManifest(t *testing.T) {
 			if _, hasSelf := m.Files[".sandman/template.json"]; hasSelf {
 				t.Fatal("manifest must not checksum itself")
 			}
-			if len(m.Files) != 5 {
-				t.Fatalf("manifest files = %d, want 5", len(m.Files))
+			if len(m.Files) != 6 {
+				t.Fatalf("manifest files = %d, want 6", len(m.Files))
+			}
+			bindings, err := project.LoadWorkspaceBindingsFile(filepath.Join(dir, ".sandman", "workspace.yaml"))
+			if err != nil {
+				t.Fatalf("load workspace bindings: %v", err)
+			}
+			if bindings.Workspace != tmpl+"-demo" || len(bindings.Environments) != 1 || bindings.Environments["dev"].Context != "dev" {
+				t.Fatalf("workspace bindings = %+v", bindings)
 			}
 			for rel, f := range m.Files {
 				data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))

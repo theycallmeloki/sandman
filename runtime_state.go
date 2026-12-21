@@ -134,6 +134,14 @@ type runtimeState struct {
 	// workspaceMu serializes workspace definition/ownership updates and
 	// reads against the workspaces/ state root.
 	workspaceMu sync.Mutex
+	// workspaceEpoch advances on every workspace mutation under workspaceMu
+	// so read-only integration helpers (quotas, retention, health, promotion)
+	// can reuse a decoded snapshot without rereading files per job.
+	workspaceEpoch uint64
+	// workspaceReadMu guards the read-only workspace snapshot cache.
+	workspaceReadMu    sync.Mutex
+	workspaceReadEpoch uint64
+	workspaceReadState *workspaceState
 	// notifyInitMu lazily initializes notifyMgr and guards the dispatcher
 	// lifecycle; notifyMgr owns durable notification config/delivery state.
 	notifyInitMu  sync.Mutex

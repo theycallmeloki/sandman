@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"time"
 
 	"sandman/client"
 )
@@ -17,6 +18,7 @@ func (d *daemon) registerWorkspaceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/workspaces/{name}", d.instrument("workspaces.delete", hErr(d.deleteWorkspaceH)))
 	mux.HandleFunc("POST /api/v1/workspaces/{name}/adopt", d.instrument("workspaces.adopt", hErr(d.adoptWorkspaceH)))
 	mux.HandleFunc("GET /api/v1/workspaces/{name}/environments/{environment}", d.instrument("workspaces.environment", hErr(d.inspectWorkspaceEnvironmentH)))
+	mux.HandleFunc("GET /api/v1/workspaces/{name}/environments/{environment}/health", d.instrument("workspaces.environment.health", hErr(d.workspaceEnvironmentHealthH)))
 }
 
 func (d *daemon) listWorkspacesH(w http.ResponseWriter, r *http.Request) error {
@@ -114,6 +116,15 @@ func (d *daemon) inspectWorkspaceEnvironmentH(w http.ResponseWriter, r *http.Req
 		return err
 	}
 	writeJSON(w, detail)
+	return nil
+}
+
+func (d *daemon) workspaceEnvironmentHealthH(w http.ResponseWriter, r *http.Request) error {
+	rep, err := d.workspaceEnvironmentHealth(r.PathValue("name"), r.PathValue("environment"), time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	writeJSON(w, rep)
 	return nil
 }
 

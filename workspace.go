@@ -588,6 +588,7 @@ func (d *daemon) putWorkspace(def client.Workspace) (client.WorkspaceDetail, err
 	}
 	st.records[def.Name] = rec
 	st.ownership = work
+	rt.workspaceEpoch++
 	detail := d.workspaceDetail(st, rec)
 	detail.Changed = true
 	return detail, nil
@@ -628,6 +629,7 @@ func (d *daemon) deleteWorkspace(name string, detach bool) error {
 	}
 	delete(st.records, name)
 	st.ownership = work
+	rt.workspaceEpoch++
 	return nil
 }
 
@@ -900,6 +902,7 @@ func (d *daemon) adoptWorkspaceResources(name string, req client.WorkspaceAdoptR
 		}
 		st.records[name] = rec
 		st.ownership = work
+		rt.workspaceEpoch++
 	}
 	detail := d.workspaceDetail(st, rec)
 	detail.Changed = changed

@@ -95,6 +95,28 @@ The JSON result contains `schemaVersion` (`1`), `applied`, `categories`, `totalR
 failure reports errors and `applied=false`; rerunning is safe. Review
 `sandman retention plan` first and do not run destructive GC without a plan.
 
+## Workspace environment retention defaults
+
+When a pipeline/repository is owned by an explicit workspace environment, the
+environment's `retention` declaration tightens the matching categories beneath
+the daemon's configured ceiling:
+
+- `jobScratch`, `jobViews`, `logs`, and `terminalDeliveries` (or
+  `events.deliveryRetention`) overlay the daemon policy for jobs of owned
+  pipelines, logs of those jobs, and delivery records of owned repositories.
+  The tighter duration is used for both `sandman retention plan` selection and
+  `sandman retention apply` execution.
+- Environment values can only tighten an enabled daemon policy; `0` disables
+  the category for that owner when the daemon ceiling is enabled, and a value
+  longer than the daemon ceiling is bounded to the ceiling. Daemons with a
+  category disabled (`0`) remain disabled; an environment cannot enable it.
+- Legacy/unowned resources resolve to implicit `default/default` and keep the
+  daemon-wide policy unchanged. Explicit `--older-than`/`--job-retention`
+  operator sweeps retain their explicit duration semantics. Protections for
+  active jobs, open commits, pending/retryable deliveries, commit evidence,
+  contract definitions/bindings, promotion audit, and event log floors are
+  unchanged.
+
 ## Configuration
 
 - Job scratch: daemon flags `-job-retention` (default `168h`) and

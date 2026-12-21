@@ -138,6 +138,7 @@ contexts file contains no secrets. `init` never creates or deletes
   .sandman/
     template.json            # machine manifest (role, sha256, sample mapping)
     contexts.yaml            # seeded context declarations (dev only)
+    workspace.yaml           # seeded workspace/environment bindings (dev only)
 ```
 
 File roles:
@@ -145,7 +146,7 @@ File roles:
 - **managed**: `sandman.yaml`, `README.md`, `.gitignore`. A missing managed
   file is restored. A managed file whose bytes differ from the manifest
   checksum is a conflict. `--force` replaces modified managed files.
-- **seeded**: `data/**`, `.sandman/contexts.yaml`. Created if absent and
+- **seeded**: `data/**`, `.sandman/contexts.yaml`, `.sandman/workspace.yaml`. Created if absent and
   otherwise never written, moved, or deleted by `init`, including under
   `--force`. A modified seeded file is reported as `kept`, not a conflict.
 
@@ -164,7 +165,8 @@ the manifest itself records:
     "README.md": { "role": "managed", "sha256": "<hex>" },
     ".gitignore": { "role": "managed", "sha256": "<hex>" },
     "data/orders.csv": { "role": "seeded", "sha256": "<hex>" },
-    ".sandman/contexts.yaml": { "role": "seeded", "sha256": "<hex>" }
+    ".sandman/contexts.yaml": { "role": "seeded", "sha256": "<hex>" },
+    ".sandman/workspace.yaml": { "role": "seeded", "sha256": "<hex>" }
   },
   "sampleData": [
     { "repo": "raw", "branch": "master", "dir": "data" }
@@ -190,6 +192,26 @@ contexts:
   #   authUser: sandman
   #   authPasswordEnv: SANDMAN_PROD_PASSWORD
 ```
+
+The seeded `.sandman/workspace.yaml` maps the local `dev` environment to the
+`dev` context and names the project as its workspace:
+
+```yaml
+apiVersion: sandman.workspace-bindings/v1
+kind: WorkspaceBindings
+workspace: python-etl-demo
+environments:
+  dev:
+    context: dev
+```
+
+Bindings are a strict, secret-free map from logical environments to context
+names. They never contain addresses, credentials, or endpoint configuration;
+contexts remain authoritative for endpoints and auth. Unknown fields, duplicate
+keys/environments, unsafe names, and credential-looking fields are rejected.
+`init` seeds `.sandman/workspace.yaml` as a seeded file: rerunning `init` keeps
+manual edits, and `--force` never overwrites or deletes it. Existing v1 projects
+without a bindings file remain valid and can be migrated explicitly.
 
 ### Project naming
 
@@ -235,6 +257,7 @@ timestamps), including when conflicts occur:
     { "path": ".gitignore", "action": "created" },
     { "path": ".sandman/contexts.yaml", "action": "created" },
     { "path": ".sandman/template.json", "action": "created" },
+    { "path": ".sandman/workspace.yaml", "action": "created" },
     { "path": "README.md", "action": "created" },
     { "path": "data/orders.csv", "action": "created" },
     { "path": "sandman.yaml", "action": "created" }
@@ -597,14 +620,14 @@ project-local, secret-free file. They are independent of `sandman context`
 context packs. The commands are:
 
 ```sh
-sandman plan   <file> --context <name> [--contexts-file <path>] [--json]
-sandman apply  <file> --context <name> [--contexts-file <path>] [--json]
+sandman plan   <file> [--context <name>] [--environment <name>] [--contexts-file <path>] [--json]
+sandman apply  <file> [--context <name>] [--environment <name>] [--contexts-file <path>] [--json]
                [--idempotency-key <key>]
-sandman status <project> --context <name> [--contexts-file <path>] [--json]
+sandman status <project> [--context <name>] [--environment <name>] [--contexts-file <path>] [--json]
 ```
 
 `--contexts-file` defaults to `.sandman/contexts.yaml` beside the project
-file and requires `--context`. There is no user-global context file; nothing
+file and requires `--context` or `--environment`. There is no user-global context file; nothing
 is written to `$HOME` or system directories. Context files are read-only to
 all commands, including `dev`. The positional argument to `plan`, `apply`, and
 `status` here is the project definition file (`sandman.yaml`); `sandman
@@ -666,10 +689,28 @@ locally before contacting a daemon. No partial client is created.
   address, expected project, and auth. `SANDMAN_ADDR` and `SANDMAN_AUTH_*` are
   ignored, except that a password variable explicitly named by the context's
   `authPasswordEnv` is read by that name.
+- With `--environment <name>`, the environment is resolved through
+  `.sandman/workspace.yaml` beside the project file. Its bound `context` name
+  selects the context (address, expected project, and auth) and the additive
+  context summary records `workspace`, `environment`, and
+  `environmentSource: "explicit"`. Apply sends the workspace/environment with
+  the deployment transaction; the control plane validates the environment,
+  refuses a deployment project not bound to the environment
+  (`workspace_project_binding_mismatch`), and assigns created repositories and
+  applied pipelines to that owner. Without bindings, `--environment` fails with
+  `not_found` before any daemon request.
+- `--context <name>` still works without bindings. When bindings exist and map
+  that context to an environment, the additive context summary records the
+  binding with `environmentSource: "binding"`; the context still selects the
+  endpoint/auth.
+- Supplying both `--context` and `--environment` requires them to resolve to
+  the same bound context. A conflict fails with
+  `conflicting_environment_selection` (`usage_error`, exit `2`) before any
+  daemon request.
 - Combining `--context` with any explicit address/auth flag (`--addr`,
   `--auth-user`, `--auth-password`, `--auth-password-file`, leading or after
   the verb) is a `usage_error` (exit `2`). Context and flags must not be
-  mixed. `--contexts-file` without `--context` is also a `usage_error`.
+  mixed. `--contexts-file` without `--context` or `--environment` is also a `usage_error`.
 - Error ordering is deterministic: (1) flag/usage validation; (2) project
   file parse/validate; (3) contexts file parse and name lookup; (4) context
   project assertion and auth-source resolution; (5) network/API. An invalid
@@ -710,7 +751,33 @@ add an optional top-level `context` object at their existing schema version
 `authSource` is `env`, `file`, or `none`. No username, password, token, env
 variable value, or file content is ever emitted. Human output adds one line
 `context: <name> (<address>)` to the existing plan/apply/status headings;
-without `--context`, human output and JSON are unchanged.
+without `--context` or `--environment`, human output and JSON are unchanged.
+When a workspace/environment was selected, the context object additionally
+carries additive `workspace`, `environment`, and `environmentSource`
+(`explicit` or `binding`) fields, and the human context line appends
+`workspace=<name> environment=<name>`. No credentials or endpoint values from
+bindings are ever emitted.
+
+### Migrating contexts to workspace bindings
+
+`sandman workspace migrate-contexts [<sandman.yaml>] [--dry-run] [--json]`
+reads the contexts file and generates `.sandman/workspace.yaml` without ever
+rewriting `.sandman/contexts.yaml`. Standard/context names map to environments
+of the same name; `--environment-map old=new` renames a mapping. The workspace
+name defaults to the project name or `--workspace <name>`.
+
+- Dry-run is explicit: pass `--dry-run` to print the plan without writing.
+  Normal runs write the bindings atomically; rerunning identical content is
+  idempotent and reports `action: "unchanged"`.
+- Existing bindings for a different workspace or different content are refused
+  unless `--force` is passed; conflicting mappings, duplicate target
+  environments, or context project mismatches fail with diagnostics and write
+  nothing.
+- `--apply` additionally validates and applies a workspace definition with the
+  mapped environments (empty ownership) to each bound context's control plane
+  using the context's resolved address/auth. Without `--apply` no daemon is
+  contacted. JSON output is schema version 1 with the bindings, environment
+  map, action, and any conflict diagnostics.
 
 Context error mapping:
 
@@ -731,9 +798,9 @@ These commands are documented fully in
 
 ```sh
 sandman validate sandman.yaml [--json]
-sandman plan     sandman.yaml [--context <name>] [--json]
-sandman apply    sandman.yaml [--context <name>] [--idempotency-key <key>] [--json]
-sandman status   sandman.yaml [--context <name>] [--json]
+sandman plan     sandman.yaml [--context <name>] [--environment <name>] [--json]
+sandman apply    sandman.yaml [--context <name>] [--environment <name>] [--idempotency-key <key>] [--json]
+sandman status   sandman.yaml [--context <name>] [--environment <name>] [--json]
 ```
 
 - `validate` is local and offline.
@@ -1007,9 +1074,11 @@ inside the generated project directory.
 | `sandman init [template] [directory]` | scaffold one of six templates offline | `--name`, `--force`, `--json`, `--non-interactive` |
 | `sandman validate <file>` | validate `sandman.yaml` offline | `--json` |
 | `sandman dev [sandman.yaml]` | isolated local control plane, worker, apply, sample bootstrap, pipeline, watch | `--port`, `--worker-port`, `--once`, `--clean`, `--timeout`, `--runner`, `--json` |
-| `sandman plan <file>` | read-only plan against live state | `--context`, `--contexts-file`, `--json` |
-| `sandman apply <file>` | transactional apply of repos/pipelines | `--context`, `--contexts-file`, `--idempotency-key`, `--json` |
-| `sandman status <project>` | project status, drift, health, recent failures | `--context`, `--contexts-file`, `--json` |
+| `sandman plan <file>` | read-only plan against live state | `--context`, `--environment`, `--contexts-file`, `--json` |
+| `sandman apply <file>` | transactional apply of repos/pipelines | `--context`, `--environment`, `--contexts-file`, `--idempotency-key`, `--json` |
+| `sandman status <project>` | project status, drift, health, recent failures | `--context`, `--environment`, `--contexts-file`, `--json` |
+| `sandman workspace migrate-contexts [<sandman.yaml>]` | generate `.sandman/workspace.yaml` bindings from contexts without rewriting contexts | `--dry-run`, `--force`, `--workspace`, `--environment-map`, `--contexts-file`, `--bindings-file`, `--apply`, `--json` |
+| `sandman workspace health <workspace> <environment>` | derived read-only health for one environment (filtered pipelines, queue, deliveries, quota, storage, alerts) | `--json` |
 | `sandman daemon` | control plane (default port 4242, all interfaces, mDNS) | `-state`, `-port`, `-name`, `-runner`, `-bind`, `-no-mdns`, `-auth-user`, `-auth-password`, `-auth-password-file` |
 | `sandman worker` | execution host | `-control`, `-name`, `-port`, `-advertise`, `-label`, `-gpu`, `-auth-user`, `-auth-password`, `-auth-password-file` |
 | `sandman put <src>... <repo@branch:path>` | upload data, one commit per transfer | `--addr`, `--auth-*`, `--append`, `--sha256`, `--resumable` |

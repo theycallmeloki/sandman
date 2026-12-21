@@ -211,6 +211,12 @@ func sameDeploymentRequest(a, b DeploymentRequest) bool {
 	if a.RequestHash != "" && b.RequestHash != "" && a.RequestHash != b.RequestHash {
 		return false
 	}
+	if a.Workspace != "" && b.Workspace != "" && a.Workspace != b.Workspace {
+		return false
+	}
+	if a.Environment != "" && b.Environment != "" && a.Environment != b.Environment {
+		return false
+	}
 	if len(a.Repos) > 0 || len(b.Repos) > 0 {
 		if !sameStringSet(a.Repos, b.Repos) {
 			return false
@@ -241,6 +247,8 @@ func (m *Manager) StartWithRequest(req DeploymentRequest) (*Outcome, bool, error
 				IdempotencyKey: existing.IdempotencyKey,
 				RequestHash:    existing.RequestHash,
 				Project:        existing.Project,
+				Workspace:      existing.Workspace,
+				Environment:    existing.Environment,
 				Repos:          existing.Repos,
 			}, req) {
 				return nil, false, fmt.Errorf("idempotency key %q was already used for a different deployment request", req.IdempotencyKey)
@@ -271,6 +279,8 @@ func (m *Manager) StartWithRequest(req DeploymentRequest) (*Outcome, bool, error
 		IdempotencyKey: req.IdempotencyKey,
 		RequestHash:    req.RequestHash,
 		Project:        req.Project,
+		Workspace:      req.Workspace,
+		Environment:    req.Environment,
 		Status:         OutcomeStatusOpen,
 		Repos:          append([]string(nil), req.Repos...),
 	}

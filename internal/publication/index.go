@@ -507,8 +507,22 @@ type CompactionReport struct {
 // leaves either the full record or the compact acknowledgement (or both, with
 // Load preferring the live record) and a retry is idempotent.
 func (s *Store) CompactTerminal(cutoff time.Time) (CompactionReport, error) {
-	var rep CompactionReport
 	if cutoff.IsZero() {
+		return CompactionReport{}, errors.New("terminal compaction requires a retention cutoff")
+	}
+	return s.CompactTerminalPolicy(func(_ Record, _ string) (time.Time, bool) {
+		return cutoff, true
+	})
+}
+
+// CompactTerminalPolicy compacts delivered/suppressed records selected by a
+// per-record cutoff resolver. The resolver returns (cutoff, true) when the
+// record is eligible for age-based compaction under that cutoff; false keeps
+// the record regardless of age. Every safety rule of CompactTerminal still
+// applies.
+func (s *Store) CompactTerminalPolicy(cutoffFor func(rec Record, path string) (time.Time, bool)) (CompactionReport, error) {
+	var rep CompactionReport
+	if cutoffFor == nil {
 		return rep, errors.New("terminal compaction requires a retention cutoff")
 	}
 	entries, err := os.ReadDir(s.Dir)
@@ -543,8 +557,9 @@ func (s *Store) CompactTerminal(cutoff time.Time) (CompactionReport, error) {
 			unlock()
 			continue
 		}
+		cutoff, eligible := cutoffFor(rec, path)
 		ts, ok := recordRetentionTime(rec, path)
-		if !ok || !ts.Before(cutoff) {
+		if !eligible || cutoff.IsZero() || !ok || !ts.Before(cutoff) {
 			rep.Retained++
 			unlock()
 			continue

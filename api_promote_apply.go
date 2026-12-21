@@ -281,7 +281,9 @@ func decodePromotionApplyRequest(r *http.Request) (client.PromotionApplyRequest,
 	if err != nil {
 		return req, nil, promotionErr(http.StatusBadRequest, "invalid_validation_policy", "%s", err.Error())
 	}
-	req.ValidationPolicy = policy
+	if strings.TrimSpace(req.ValidationPolicy) != "" {
+		req.ValidationPolicy = policy
+	}
 	downstreamPolicy, derr := promotion.NormalizeDownstreamPolicy(req.DownstreamPolicy)
 	if derr != nil {
 		return req, nil, promotionErr(http.StatusBadRequest, "invalid_downstream_policy", "%s", derr.Error())
@@ -320,6 +322,20 @@ func (d *daemon) applyPromotionRequest(req client.PromotionApplyRequest, overrid
 	destRef, err := promotion.ParseDestinationRef(req.Destination)
 	if err != nil {
 		return client.PromotionRecord{}, promotionErr(http.StatusBadRequest, "invalid_destination_ref", "%s", err.Error())
+	}
+	policyRepo := destRef.Repo
+	if policyRepo == "" {
+		policyRepo = srcRef.Repo
+	}
+	if policyRepo != "" {
+		effectivePolicy, effectiveAllowEmpty, policyErr := d.resolvePromotionEnvironmentPolicy(policyRepo, req.ValidationPolicy, req.AllowEmpty, normOverride != nil)
+		if policyErr != nil {
+			return client.PromotionRecord{}, policyErr
+		}
+		req.ValidationPolicy = effectivePolicy
+		req.AllowEmpty = effectiveAllowEmpty
+	} else if req.ValidationPolicy == "" {
+		req.ValidationPolicy = promotion.PolicyRequire
 	}
 	canonicalSource := srcRef.Ref
 	if srcRef.Repo != "" {

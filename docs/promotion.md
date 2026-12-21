@@ -471,6 +471,37 @@ never advance a branch; diagnostics do not mutate them.
 `create`, `promote`, `resume`, `already_delivered`, or `none` (no-op). Plan
 never consumes a delivery.
 
+### Workspace environment promotion policy
+
+When the destination repository is owned by an explicit workspace environment,
+the environment's `policies.promotion` declaration is enforced server-side
+during both plan and apply (including rollback apply):
+
+- `validationPolicy` supplies the default when the request omits a policy and
+  acts as a floor: a request can tighten `advisory` to `require`, but cannot
+  weaken an environment `require` policy to `advisory`. The effective policy is
+  recorded in `PromotionPlan.validationPolicy` and the request identity hash.
+- `allowEmpty: true` lets an empty source/target revision proceed without an
+  explicit request `allowEmpty`; the effective value is recorded in the plan.
+- An explicit audited `override` is refused with
+  `promotion_override_not_allowed` (HTTP 403) when the destination environment
+  declares a `require` policy (or `requireContracts`) with `allowOverride:
+  false`. `allowOverride: true` permits the existing audited override flow.
+- `policies.branches.protectedBranches` rejects direct branch retarget/delete
+  (`protected_branch`, HTTP 409) unless `allowDirectPushes: true` is declared.
+  Guarded promotion apply and rollback use their own compare-and-swap path and
+  remain allowed.
+- `requireContracts` is surfaced in the environment policy summary; contract
+  evidence continues to participate through the existing validation/provenance
+  checks and override rules.
+
+Repositories/environments without an explicit workspace owner resolve to the
+implicit `default/default` scope and keep the legacy request-only policy
+behavior unchanged. Environment health (`GET
+/api/v1/workspaces/{name}/environments/{environment}/health`) reports failed
+promotion/validation conditions through the environment's alert view using its
+`health.owner`/`health.runbook` metadata.
+
 ## Errors
 
 Errors use the existing `{"error": ...}` response shape with an additive

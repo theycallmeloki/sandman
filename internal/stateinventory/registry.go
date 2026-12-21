@@ -982,7 +982,7 @@ func all() []Entry {
 			Kind:        KindDirectory,
 			Owner:       "workspace.go, api_workspaces.go, internal/workspace",
 			Authority:   Authoritative,
-			Description: "Workspace and environment definitions (workspaces/<name>.json, immutable-versioned) and the exclusive repository/pipeline/deployment ownership index (workspaces/ownership.json). Policies, config, quotas, retention, attribution, and health scope live inside each environment declaration.",
+			Description: "Workspace and environment definitions (workspaces/<name>.json, immutable-versioned) and the exclusive repository/pipeline/deployment ownership index (workspaces/ownership.json). Policies, config, quotas, retention, attribution, and health scope live inside each environment declaration and are consumed by promotion policy enforcement, quota admission/accounting, per-owner retention defaults, and derived environment health. Project apply deployments targeting an explicit workspace/environment assign their created repositories and pipelines to that owner.",
 			Backup:      BackupPolicy{Included: true, Capture: CaptureDirectory},
 			Restore: RestorePolicy{
 				Behavior: RestoreExtract,
@@ -1001,7 +1001,9 @@ func all() []Entry {
 			},
 			Diagnostics: []string{
 				"sandman workspace list", "sandman workspace show <name>",
-				"GET /api/v1/workspaces", "GET /api/v1/workspaces/{name}", "sandman doctor",
+				"sandman workspace health <workspace> <environment>",
+				"GET /api/v1/workspaces", "GET /api/v1/workspaces/{name}",
+				"GET /api/v1/workspaces/{name}/environments/{environment}/health", "sandman doctor",
 			},
 			SchemaVersion: 1,
 			Upgrade:       "v1 workspace definitions and ownership index; additive fields preserve older records; newer unknown schemaVersion is refused",

@@ -7,6 +7,7 @@ Starter project generated from the `python-etl` template.
 - `sandman.yaml`: project definition with one pipeline, `transform`.
 - `data/orders.csv`: deterministic sample CSV input.
 - `.sandman/contexts.yaml`: local `dev` context (no secrets).
+- `.sandman/workspace.yaml`: local `dev` workspace/environment binding.
 
 ## Pipeline
 

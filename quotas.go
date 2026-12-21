@@ -56,6 +56,8 @@ type quotaReservation struct {
 	JobID       string `json:"jobId"`
 	Pipeline    string `json:"pipeline"`
 	Project     string `json:"project,omitempty"`
+	Workspace   string `json:"workspace,omitempty"`
+	Environment string `json:"environment,omitempty"`
 	CPUMillis   int64  `json:"cpuMillis,omitempty"`
 	MemoryBytes int64  `json:"memoryBytes,omitempty"`
 	DiskBytes   int64  `json:"diskBytes,omitempty"`
@@ -69,10 +71,23 @@ type quotaStateFile struct {
 }
 
 type quotaWaiter struct {
-	JobID    string
-	Pipeline string
-	Project  string
-	Reason   string
+	JobID       string
+	Pipeline    string
+	Project     string
+	Workspace   string
+	Environment string
+	Reason      string
+}
+
+// quotaEnvironmentScope carries the workspace/environment quota declaration
+// resolved for one pipeline admission or status evaluation.
+type quotaEnvironmentScope struct {
+	Workspace        string
+	Environment      string
+	Enabled          bool
+	DefaultAdmission string
+	Limits           *client.QuotaLimits
+	Overrides        []client.QuotaOverride
 }
 
 type quotaManager struct {
@@ -135,6 +150,12 @@ func (d *daemon) quotaManager() (*quotaManager, error) {
 				res.JobID = id
 			}
 			if d.quotaReservationJobActive(res.JobID) {
+				if res.Workspace == "" {
+					if owner, _, err := d.resolvePipelineOwner(res.Pipeline); err == nil && owner.Workspace != "" {
+						res.Workspace = owner.Workspace
+						res.Environment = owner.Environment
+					}
+				}
 				m.active[res.JobID] = res
 			}
 		}
@@ -255,6 +276,17 @@ func validateQuotaScopeName(kind, name string) error {
 	return nil
 }
 
+func validateQuotaEnvironmentName(name string) error {
+	parts := strings.Split(name, "/")
+	if len(parts) != 2 {
+		return fmt.Errorf("environment name %q must be workspace/environment", name)
+	}
+	if err := validateQuotaScopeName("workspace", parts[0]); err != nil {
+		return err
+	}
+	return validateQuotaScopeName("environment", parts[1])
+}
+
 func validateQuotaConfig(cfg *client.QuotaConfig) error {
 	if cfg.SchemaVersion == 0 {
 		cfg.SchemaVersion = client.QuotaSchemaVersion
@@ -289,6 +321,22 @@ func validateQuotaConfig(cfg *client.QuotaConfig) error {
 			return err
 		}
 	}
+	for name, l := range cfg.Workspaces {
+		if err := validateQuotaScopeName("workspace", name); err != nil {
+			return err
+		}
+		if err := validateQuotaLimits("workspaces."+name, l); err != nil {
+			return err
+		}
+	}
+	for name, l := range cfg.Environments {
+		if err := validateQuotaEnvironmentName(name); err != nil {
+			return err
+		}
+		if err := validateQuotaLimits("environments."+name, l); err != nil {
+			return err
+		}
+	}
 	for i, o := range cfg.Overrides {
 		label := fmt.Sprintf("overrides[%d]", i)
 		switch o.Scope {
@@ -296,12 +344,16 @@ func validateQuotaConfig(cfg *client.QuotaConfig) error {
 			if o.Name != "" {
 				return fmt.Errorf("%s: fleet override must not set name", label)
 			}
-		case "project", "pipeline":
+		case "project", "pipeline", "workspace":
 			if err := validateQuotaScopeName(o.Scope, o.Name); err != nil {
 				return fmt.Errorf("%s: %w", label, err)
 			}
+		case "environment":
+			if err := validateQuotaEnvironmentName(o.Name); err != nil {
+				return fmt.Errorf("%s: %w", label, err)
+			}
 		default:
-			return fmt.Errorf("%s.scope: must be fleet, project, or pipeline", label)
+			return fmt.Errorf("%s.scope: must be fleet, workspace, environment, project, or pipeline", label)
 		}
 		if o.Priority < 0 {
 			return fmt.Errorf("%s.priority: must be non-negative", label)
@@ -316,8 +368,12 @@ func validateQuotaConfig(cfg *client.QuotaConfig) error {
 func quotaScopeRank(scope string) int {
 	switch scope {
 	case "pipeline":
-		return 3
+		return 5
 	case "project":
+		return 4
+	case "environment":
+		return 3
+	case "workspace":
 		return 2
 	case "fleet":
 		return 1
@@ -331,11 +387,45 @@ func quotaScopeRank(scope string) int {
 // specific scope; overrides of one scope replace that scope's limits, with
 // zero dimensions unlimited).
 func (m *quotaManager) effectiveLimitsLocked(scope, name string) (client.QuotaLimits, bool) {
+	return m.effectiveLimitsForLocked(scope, name, nil)
+}
+
+func quotaLimitsFromWorkspace(l client.WorkspaceQuotaLimits) client.QuotaLimits {
+	return client.QuotaLimits{
+		CPUMillis: l.CPUMillis, MemoryBytes: l.MemoryBytes, DiskBytes: l.DiskBytes,
+		Concurrency: l.Concurrency, GPUs: l.GPUs, Admission: l.Admission,
+	}
+}
+
+func quotaOverridesFromWorkspace(overrides []client.WorkspaceQuotaOverride) []client.QuotaOverride {
+	out := make([]client.QuotaOverride, 0, len(overrides))
+	for _, o := range overrides {
+		out = append(out, client.QuotaOverride{
+			Scope: o.Scope, Name: o.Name, Priority: o.Priority,
+			Limits: quotaLimitsFromWorkspace(o.Limits), Reason: o.Reason,
+		})
+	}
+	return out
+}
+
+func (m *quotaManager) effectiveLimitsForLocked(scope, name string, envScope *quotaEnvironmentScope) (client.QuotaLimits, bool) {
 	var limits client.QuotaLimits
 	exists := false
 	switch scope {
 	case "fleet":
 		limits, exists = m.cfg.Fleet, true
+	case "workspace":
+		if l, ok := m.cfg.Workspaces[name]; ok {
+			limits, exists = l, true
+		}
+	case "environment":
+		if l, ok := m.cfg.Environments[name]; ok {
+			limits, exists = l, true
+		}
+		if envScope != nil && envScope.Enabled && envScope.Limits != nil &&
+			envScope.Workspace+"/"+envScope.Environment == name {
+			limits, exists = *envScope.Limits, true
+		}
 	case "project":
 		if l, ok := m.cfg.Projects[name]; ok {
 			limits, exists = l, true
@@ -347,17 +437,29 @@ func (m *quotaManager) effectiveLimitsLocked(scope, name string) (client.QuotaLi
 	}
 	bestPriority := -1
 	bestRank := -1
-	for _, o := range m.cfg.Overrides {
+	bestEnv := false
+	consider := func(o client.QuotaOverride, fromEnv bool) {
 		if o.Scope != scope {
-			continue
+			return
 		}
 		if scope != "fleet" && o.Name != name {
-			continue
+			return
 		}
 		rank := quotaScopeRank(o.Scope)
-		if o.Priority > bestPriority || (o.Priority == bestPriority && rank > bestRank) {
+		better := o.Priority > bestPriority ||
+			(o.Priority == bestPriority && rank > bestRank) ||
+			(o.Priority == bestPriority && rank == bestRank && fromEnv && !bestEnv)
+		if better {
 			limits, exists = o.Limits, true
-			bestPriority, bestRank = o.Priority, rank
+			bestPriority, bestRank, bestEnv = o.Priority, rank, fromEnv
+		}
+	}
+	for _, o := range m.cfg.Overrides {
+		consider(o, false)
+	}
+	if envScope != nil && envScope.Enabled {
+		for _, o := range envScope.Overrides {
+			consider(o, true)
 		}
 	}
 	return limits, exists
@@ -406,25 +508,57 @@ func quotaUsageAdd(u *client.QuotaUsage, cpuMillis, memoryBytes, diskBytes int64
 }
 
 func quotaUsageForActive(active map[string]quotaReservation, pipeline, project string, fleet bool) client.QuotaUsage {
-	var u client.QuotaUsage
-	for _, res := range active {
+	return quotaUsageForActiveFiltered(active, func(res quotaReservation) bool {
 		switch {
 		case fleet:
-			// all active jobs
+			return true
 		case pipeline != "":
-			if res.Pipeline != pipeline {
-				continue
-			}
+			return res.Pipeline == pipeline
 		case project != "":
-			if res.Project != project {
-				continue
-			}
+			return res.Project == project
 		default:
+			return false
+		}
+	})
+}
+
+func quotaUsageForActiveFiltered(active map[string]quotaReservation, keep func(quotaReservation) bool) client.QuotaUsage {
+	var u client.QuotaUsage
+	for _, res := range active {
+		if keep != nil && !keep(res) {
 			continue
 		}
 		quotaUsageAdd(&u, res.CPUMillis, res.MemoryBytes, res.DiskBytes, res.GPUs)
 	}
 	return u
+}
+
+// quotaEnvironmentScopeForPipeline resolves the workspace/environment quota
+// declaration for a pipeline's owner. Only an explicitly enabled environment
+// quota declaration contributes limits/overrides.
+func (d *daemon) quotaEnvironmentScopeForPipeline(pipeline string) quotaEnvironmentScope {
+	owner, env, ok, err := d.workspaceEnvironmentForPipeline(pipeline)
+	scope := quotaEnvironmentScope{Workspace: owner.Workspace, Environment: owner.Environment}
+	if err != nil || !ok || env.Quotas == nil {
+		return scope
+	}
+	q := env.Quotas
+	if q.Enabled != nil && !*q.Enabled {
+		return scope
+	}
+	scope.Enabled = true
+	scope.DefaultAdmission = q.DefaultAdmission
+	if q.Limits != nil {
+		limits := quotaLimitsFromWorkspace(*q.Limits)
+		scope.Limits = &limits
+	}
+	scope.Overrides = quotaOverridesFromWorkspace(q.Overrides)
+	for i := range scope.Overrides {
+		if scope.Overrides[i].Scope == "environment" && scope.Workspace != "" {
+			scope.Overrides[i].Name = scope.Workspace + "/" + scope.Overrides[i].Name
+		}
+	}
+	return scope
 }
 
 func quotaAdmissionForLimits(l client.QuotaLimits, fallback string) string {
@@ -458,23 +592,51 @@ func quotaDiagnosticsForLimits(scope, name string, limits client.QuotaLimits, us
 }
 
 func (m *quotaManager) checkLocked(pipeline, project string, add quotaRequest) ([]client.QuotaDiagnostic, string) {
+	owner := defaultWorkspaceOwner()
+	return m.checkLockedFor(pipeline, project, add, owner, nil)
+}
+
+func (m *quotaManager) checkLockedFor(pipeline, project string, add quotaRequest, owner client.WorkspaceOwner, envScope *quotaEnvironmentScope) ([]client.QuotaDiagnostic, string) {
 	var diags []client.QuotaDiagnostic
+	fallback := m.cfg.DefaultAdmission
+	if envScope != nil && envScope.Enabled && envScope.DefaultAdmission != "" {
+		fallback = envScope.DefaultAdmission
+	}
 	// Fleet
-	if limits, ok := m.effectiveLimitsLocked("fleet", ""); ok {
-		usage := quotaUsageForActive(m.active, "", "", true)
+	if limits, ok := m.effectiveLimitsForLocked("fleet", "", envScope); ok {
+		usage := quotaUsageForActiveFiltered(m.active, nil)
 		diags = append(diags, quotaDiagnosticsForLimits("fleet", "", limits, usage, add, m.cfg.DefaultAdmission)...)
+	}
+	// Workspace
+	if owner.Workspace != "" {
+		if limits, ok := m.effectiveLimitsForLocked("workspace", owner.Workspace, envScope); ok {
+			usage := quotaUsageForActiveFiltered(m.active, func(res quotaReservation) bool {
+				return res.Workspace == owner.Workspace
+			})
+			diags = append(diags, quotaDiagnosticsForLimits("workspace", owner.Workspace, limits, usage, add, fallback)...)
+		}
+	}
+	// Environment
+	if owner.Workspace != "" && owner.Environment != "" {
+		envKey := owner.Workspace + "/" + owner.Environment
+		if limits, ok := m.effectiveLimitsForLocked("environment", envKey, envScope); ok {
+			usage := quotaUsageForActiveFiltered(m.active, func(res quotaReservation) bool {
+				return res.Workspace == owner.Workspace && res.Environment == owner.Environment
+			})
+			diags = append(diags, quotaDiagnosticsForLimits("environment", envKey, limits, usage, add, fallback)...)
+		}
 	}
 	// Project
 	if project != "" {
-		if limits, ok := m.effectiveLimitsLocked("project", project); ok {
+		if limits, ok := m.effectiveLimitsForLocked("project", project, envScope); ok {
 			usage := quotaUsageForActive(m.active, "", project, false)
-			diags = append(diags, quotaDiagnosticsForLimits("project", project, limits, usage, add, m.cfg.DefaultAdmission)...)
+			diags = append(diags, quotaDiagnosticsForLimits("project", project, limits, usage, add, fallback)...)
 		}
 	}
 	// Pipeline
-	if limits, ok := m.effectiveLimitsLocked("pipeline", pipeline); ok {
+	if limits, ok := m.effectiveLimitsForLocked("pipeline", pipeline, envScope); ok {
 		usage := quotaUsageForActive(m.active, pipeline, "", false)
-		diags = append(diags, quotaDiagnosticsForLimits("pipeline", pipeline, limits, usage, add, m.cfg.DefaultAdmission)...)
+		diags = append(diags, quotaDiagnosticsForLimits("pipeline", pipeline, limits, usage, add, fallback)...)
 	}
 	action := ""
 	for _, d := range diags {
@@ -499,7 +661,12 @@ func (d *daemon) acquireQuota(pl pipelineRec, rec *jobRec, rj *runningJob) (func
 		return nil, nil, err
 	}
 	req := quotaRequestForPipeline(pl)
-	decision := &client.JobQuotaDecision{SchemaVersion: client.QuotaSchemaVersion, Status: "admitted"}
+	envScope := d.quotaEnvironmentScopeForPipeline(pl.Pipeline.Name)
+	owner := client.WorkspaceOwner{Workspace: envScope.Workspace, Environment: envScope.Environment}
+	decision := &client.JobQuotaDecision{
+		SchemaVersion: client.QuotaSchemaVersion, Status: "admitted",
+		Workspace: owner.Workspace, Environment: owner.Environment,
+	}
 	m.mu.Lock()
 	if !m.cfg.Enabled {
 		m.mu.Unlock()
@@ -508,11 +675,12 @@ func (d *daemon) acquireQuota(pl pipelineRec, rec *jobRec, rj *runningJob) (func
 	}
 	decision.Enforced = true
 	for {
-		diags, action := m.checkLocked(pl.Pipeline.Name, pl.Pipeline.Project, req)
+		diags, action := m.checkLockedFor(pl.Pipeline.Name, pl.Pipeline.Project, req, owner, &envScope)
 		if len(diags) == 0 {
 			delete(m.waiters, rec.ID)
 			res := quotaReservation{
 				JobID: rec.ID, Pipeline: pl.Pipeline.Name, Project: pl.Pipeline.Project,
+				Workspace: owner.Workspace, Environment: owner.Environment,
 				CPUMillis: req.CPUMillis, MemoryBytes: req.MemoryBytes, DiskBytes: req.DiskBytes,
 				GPUs: req.GPUs, StartedAt: m.clock().UTC().Format(time.RFC3339Nano),
 			}
@@ -548,14 +716,17 @@ func (d *daemon) acquireQuota(pl pipelineRec, rec *jobRec, rj *runningJob) (func
 			_, _ = d.emitNotificationEvent(client.NotificationEvent{
 				ID: "quota:" + rec.ID, Type: "quota.refused", Pipeline: pl.Pipeline.Name, JobID: rec.ID,
 				State: "refused", Reason: decision.Reason,
-				Fields: map[string]string{"project": pl.Pipeline.Project},
+				Fields: map[string]string{"project": pl.Pipeline.Project, "workspace": owner.Workspace, "environment": owner.Environment},
 			})
 			return nil, decision, &quotaExceededError{Decision: decision}
 		}
 		// Queue mode: wait for capacity release/config change or cancellation.
 		waitCh := m.waitCh
 		reason := quotaDecisionReason(diags)
-		m.waiters[rec.ID] = quotaWaiter{JobID: rec.ID, Pipeline: pl.Pipeline.Name, Project: pl.Pipeline.Project, Reason: reason}
+		m.waiters[rec.ID] = quotaWaiter{
+			JobID: rec.ID, Pipeline: pl.Pipeline.Name, Project: pl.Pipeline.Project,
+			Workspace: owner.Workspace, Environment: owner.Environment, Reason: reason,
+		}
 		decision.Status = "queued"
 		decision.Diagnostics = diags
 		decision.Reason = reason
@@ -616,20 +787,25 @@ func (d *daemon) quotaStatus() (client.QuotaStatus, error) {
 	if err != nil {
 		return client.QuotaStatus{}, err
 	}
+	wsSnapshot, _ := d.workspaceSnapshot()
 	now := m.clock().UTC().Format(time.RFC3339Nano)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	st := client.QuotaStatus{
-		SchemaVersion:    client.QuotaSchemaVersion,
-		GeneratedAt:      now,
-		Enabled:          m.cfg.Enabled,
-		DefaultAdmission: m.cfg.DefaultAdmission,
-		Config:           cloneQuotaConfig(m.cfg),
-		ProjectUsage:     map[string]client.QuotaUsage{},
-		PipelineUsage:    map[string]client.QuotaUsage{},
-		ActiveJobs:       []client.QuotaActiveJob{},
-		WaitingJobs:      []client.QuotaWaitingJob{},
-		Diagnostics:      []client.QuotaDiagnostic{},
+		SchemaVersion:     client.QuotaSchemaVersion,
+		GeneratedAt:       now,
+		Enabled:           m.cfg.Enabled,
+		DefaultAdmission:  m.cfg.DefaultAdmission,
+		Config:            cloneQuotaConfig(m.cfg),
+		ProjectUsage:      map[string]client.QuotaUsage{},
+		PipelineUsage:     map[string]client.QuotaUsage{},
+		WorkspaceUsage:    map[string]client.QuotaUsage{},
+		EnvironmentUsage:  map[string]client.QuotaUsage{},
+		WorkspaceLimits:   map[string]client.QuotaLimits{},
+		EnvironmentLimits: map[string]client.QuotaLimits{},
+		ActiveJobs:        []client.QuotaActiveJob{},
+		WaitingJobs:       []client.QuotaWaitingJob{},
+		Diagnostics:       []client.QuotaDiagnostic{},
 	}
 	for _, res := range m.active {
 		quotaUsageAdd(&st.FleetUsage, res.CPUMillis, res.MemoryBytes, res.DiskBytes, res.GPUs)
@@ -641,8 +817,20 @@ func (d *daemon) quotaStatus() (client.QuotaStatus, error) {
 			quotaUsageAdd(&qu, res.CPUMillis, res.MemoryBytes, res.DiskBytes, res.GPUs)
 			st.ProjectUsage[res.Project] = qu
 		}
+		if res.Workspace != "" {
+			wu := st.WorkspaceUsage[res.Workspace]
+			quotaUsageAdd(&wu, res.CPUMillis, res.MemoryBytes, res.DiskBytes, res.GPUs)
+			st.WorkspaceUsage[res.Workspace] = wu
+			if res.Environment != "" {
+				key := res.Workspace + "/" + res.Environment
+				eu := st.EnvironmentUsage[key]
+				quotaUsageAdd(&eu, res.CPUMillis, res.MemoryBytes, res.DiskBytes, res.GPUs)
+				st.EnvironmentUsage[key] = eu
+			}
+		}
 		st.ActiveJobs = append(st.ActiveJobs, client.QuotaActiveJob{
 			JobID: res.JobID, Pipeline: res.Pipeline, Project: res.Project,
+			Workspace: res.Workspace, Environment: res.Environment,
 			CPUMillis: res.CPUMillis, MemoryBytes: res.MemoryBytes, DiskBytes: res.DiskBytes,
 			GPUs: res.GPUs, StartedAt: res.StartedAt,
 		})
@@ -655,47 +843,220 @@ func (d *daemon) quotaStatus() (client.QuotaStatus, error) {
 	})
 	for _, w := range m.waiters {
 		st.WaitingJobs = append(st.WaitingJobs, client.QuotaWaitingJob{
-			JobID: w.JobID, Pipeline: w.Pipeline, Project: w.Project, Reason: w.Reason,
+			JobID: w.JobID, Pipeline: w.Pipeline, Project: w.Project,
+			Workspace: w.Workspace, Environment: w.Environment, Reason: w.Reason,
 		})
 	}
 	sort.Slice(st.WaitingJobs, func(i, j int) bool { return st.WaitingJobs[i].JobID < st.WaitingJobs[j].JobID })
+	for name := range m.cfg.Workspaces {
+		if limits, ok := m.effectiveLimitsForLocked("workspace", name, nil); ok {
+			st.WorkspaceLimits[name] = limits
+		}
+	}
+	for name := range m.cfg.Environments {
+		if limits, ok := m.effectiveLimitsForLocked("environment", name, nil); ok {
+			st.EnvironmentLimits[name] = limits
+		}
+	}
+	if wsSnapshot != nil {
+		for _, wsName := range wsSnapshot.names() {
+			rec, ok := wsSnapshot.record(wsName)
+			if !ok {
+				continue
+			}
+			envNames := make([]string, 0, len(rec.Definition.Environments))
+			for envName := range rec.Definition.Environments {
+				envNames = append(envNames, envName)
+			}
+			sort.Strings(envNames)
+			for _, envName := range envNames {
+				env := rec.Definition.Environments[envName]
+				if env.Quotas == nil || (env.Quotas.Enabled != nil && !*env.Quotas.Enabled) {
+					continue
+				}
+				scope := quotaEnvironmentScope{Workspace: wsName, Environment: envName, Enabled: true}
+				if env.Quotas.Limits != nil {
+					limits := quotaLimitsFromWorkspace(*env.Quotas.Limits)
+					scope.Limits = &limits
+				}
+				scope.Overrides = quotaOverridesFromWorkspace(env.Quotas.Overrides)
+				for i := range scope.Overrides {
+					if scope.Overrides[i].Scope == "environment" {
+						scope.Overrides[i].Name = wsName + "/" + scope.Overrides[i].Name
+					}
+				}
+				envKey := wsName + "/" + envName
+				if limits, ok := m.effectiveLimitsForLocked("environment", envKey, &scope); ok {
+					st.EnvironmentLimits[envKey] = limits
+				}
+				for _, o := range scope.Overrides {
+					if o.Scope == "workspace" {
+						if limits, ok := m.effectiveLimitsForLocked("workspace", o.Name, &scope); ok {
+							st.WorkspaceLimits[o.Name] = limits
+						}
+					}
+				}
+			}
+		}
+	}
+	if len(st.WorkspaceLimits) == 0 {
+		st.WorkspaceLimits = nil
+	}
+	if len(st.EnvironmentLimits) == 0 {
+		st.EnvironmentLimits = nil
+	}
 	if m.cfg.Enabled {
 		var diags []client.QuotaDiagnostic
+		seen := map[string]bool{}
+		appendScope := func(scopeName, name string, limits client.QuotaLimits, usage client.QuotaUsage, fallback string, requireUsage bool) {
+			key := scopeName + "\x00" + name
+			if seen[key] {
+				return
+			}
+			if requireUsage {
+				used := false
+				switch scopeName {
+				case "project":
+					_, used = st.ProjectUsage[name]
+				case "pipeline":
+					_, used = st.PipelineUsage[name]
+				case "workspace":
+					_, used = st.WorkspaceUsage[name]
+				case "environment":
+					_, used = st.EnvironmentUsage[name]
+				}
+				if !used {
+					return
+				}
+			}
+			seen[key] = true
+			diags = append(diags, quotaDiagnosticsForLimits(scopeName, name, limits, usage, quotaRequest{}, fallback)...)
+		}
 		if limits, ok := m.effectiveLimitsLocked("fleet", ""); ok {
-			diags = append(diags, quotaDiagnosticsForLimits("fleet", "", limits, quotaUsageForActive(m.active, "", "", true), quotaRequest{}, m.cfg.DefaultAdmission)...)
+			appendScope("fleet", "", limits, quotaUsageForActive(m.active, "", "", true), m.cfg.DefaultAdmission, false)
 		}
 		for name := range m.cfg.Projects {
-			if limits, ok := m.effectiveLimitsLocked("project", name); ok {
-				diags = append(diags, quotaDiagnosticsForLimits("project", name, limits, quotaUsageForActive(m.active, "", name, false), quotaRequest{}, m.cfg.DefaultAdmission)...)
+			if limits, ok := m.effectiveLimitsForLocked("project", name, nil); ok {
+				appendScope("project", name, limits, quotaUsageForActive(m.active, "", name, false), m.cfg.DefaultAdmission, false)
 			}
 		}
 		for name := range m.cfg.Pipelines {
-			if limits, ok := m.effectiveLimitsLocked("pipeline", name); ok {
-				diags = append(diags, quotaDiagnosticsForLimits("pipeline", name, limits, quotaUsageForActive(m.active, name, "", false), quotaRequest{}, m.cfg.DefaultAdmission)...)
+			if limits, ok := m.effectiveLimitsForLocked("pipeline", name, nil); ok {
+				appendScope("pipeline", name, limits, quotaUsageForActive(m.active, name, "", false), m.cfg.DefaultAdmission, false)
+			}
+		}
+		for name := range m.cfg.Workspaces {
+			if limits, ok := m.effectiveLimitsForLocked("workspace", name, nil); ok {
+				usage := quotaUsageForActiveFiltered(m.active, func(res quotaReservation) bool { return res.Workspace == name })
+				appendScope("workspace", name, limits, usage, m.cfg.DefaultAdmission, false)
+			}
+		}
+		for name := range m.cfg.Environments {
+			if limits, ok := m.effectiveLimitsForLocked("environment", name, nil); ok {
+				usage := quotaUsageForActiveFiltered(m.active, func(res quotaReservation) bool {
+					return res.Workspace+"/"+res.Environment == name
+				})
+				appendScope("environment", name, limits, usage, m.cfg.DefaultAdmission, false)
 			}
 		}
 		// Overrides can introduce scopes with no base map entry; report those
 		// too when the scope has active usage.
 		for _, o := range m.cfg.Overrides {
-			ok := true
-			switch o.Scope {
-			case "project":
-				_, ok = st.ProjectUsage[o.Name]
-			case "pipeline":
-				_, ok = st.PipelineUsage[o.Name]
+			limits, exists := m.effectiveLimitsLocked(o.Scope, o.Name)
+			if !exists {
+				continue
 			}
-			if ok {
-				if limits, exists := m.effectiveLimitsLocked(o.Scope, o.Name); exists {
-					var usage client.QuotaUsage
-					switch o.Scope {
-					case "fleet":
-						usage = st.FleetUsage
-					case "project":
-						usage = st.ProjectUsage[o.Name]
-					case "pipeline":
-						usage = st.PipelineUsage[o.Name]
+			var usage client.QuotaUsage
+			switch o.Scope {
+			case "fleet":
+				usage = st.FleetUsage
+			case "project":
+				usage = st.ProjectUsage[o.Name]
+			case "pipeline":
+				usage = st.PipelineUsage[o.Name]
+			case "workspace":
+				usage = st.WorkspaceUsage[o.Name]
+			case "environment":
+				usage = st.EnvironmentUsage[o.Name]
+			}
+			appendScope(o.Scope, o.Name, limits, usage, m.cfg.DefaultAdmission, true)
+		}
+		// Environment declarations contribute effective scopes even when the
+		// daemon config has no explicit map entry.
+		if wsSnapshot != nil {
+			for _, wsName := range wsSnapshot.names() {
+				rec, ok := wsSnapshot.record(wsName)
+				if !ok {
+					continue
+				}
+				envNames := make([]string, 0, len(rec.Definition.Environments))
+				for envName := range rec.Definition.Environments {
+					envNames = append(envNames, envName)
+				}
+				sort.Strings(envNames)
+				for _, envName := range envNames {
+					env := rec.Definition.Environments[envName]
+					if env.Quotas == nil || (env.Quotas.Enabled != nil && !*env.Quotas.Enabled) {
+						continue
 					}
-					diags = append(diags, quotaDiagnosticsForLimits(o.Scope, o.Name, limits, usage, quotaRequest{}, m.cfg.DefaultAdmission)...)
+					scope := quotaEnvironmentScope{
+						Workspace: wsName, Environment: envName, Enabled: true,
+						DefaultAdmission: env.Quotas.DefaultAdmission,
+					}
+					if env.Quotas.Limits != nil {
+						limits := quotaLimitsFromWorkspace(*env.Quotas.Limits)
+						scope.Limits = &limits
+					}
+					scope.Overrides = quotaOverridesFromWorkspace(env.Quotas.Overrides)
+					for i := range scope.Overrides {
+						if scope.Overrides[i].Scope == "environment" {
+							scope.Overrides[i].Name = wsName + "/" + scope.Overrides[i].Name
+						}
+					}
+					fallback := scope.DefaultAdmission
+					if fallback == "" {
+						fallback = m.cfg.DefaultAdmission
+					}
+					envKey := wsName + "/" + envName
+					checkScope := func(scopeName, name string, usage client.QuotaUsage, requireUsage bool) {
+						if seen[scopeName+"\x00"+name] {
+							return
+						}
+						if limits, exists := m.effectiveLimitsForLocked(scopeName, name, &scope); exists {
+							if requireUsage {
+								used := false
+								switch scopeName {
+								case "project":
+									_, used = st.ProjectUsage[name]
+								case "pipeline":
+									_, used = st.PipelineUsage[name]
+								case "workspace":
+									_, used = st.WorkspaceUsage[name]
+								case "environment":
+									_, used = st.EnvironmentUsage[name]
+								}
+								if !used {
+									return
+								}
+							}
+							seen[scopeName+"\x00"+name] = true
+							diags = append(diags, quotaDiagnosticsForLimits(scopeName, name, limits, usage, quotaRequest{}, fallback)...)
+						}
+					}
+					checkScope("environment", envKey, st.EnvironmentUsage[envKey], false)
+					checkScope("workspace", wsName, st.WorkspaceUsage[wsName], false)
+					for _, o := range scope.Overrides {
+						switch o.Scope {
+						case "environment":
+							checkScope("environment", o.Name, st.EnvironmentUsage[o.Name], true)
+						case "workspace":
+							checkScope("workspace", o.Name, st.WorkspaceUsage[o.Name], true)
+						case "project":
+							checkScope("project", o.Name, st.ProjectUsage[o.Name], true)
+						case "pipeline":
+							checkScope("pipeline", o.Name, st.PipelineUsage[o.Name], true)
+						}
+					}
 				}
 			}
 		}
@@ -719,6 +1080,18 @@ func cloneQuotaConfig(in client.QuotaConfig) client.QuotaConfig {
 		out.Pipelines = make(map[string]client.QuotaLimits, len(in.Pipelines))
 		for k, v := range in.Pipelines {
 			out.Pipelines[k] = v
+		}
+	}
+	if in.Workspaces != nil {
+		out.Workspaces = make(map[string]client.QuotaLimits, len(in.Workspaces))
+		for k, v := range in.Workspaces {
+			out.Workspaces[k] = v
+		}
+	}
+	if in.Environments != nil {
+		out.Environments = make(map[string]client.QuotaLimits, len(in.Environments))
+		for k, v := range in.Environments {
+			out.Environments[k] = v
 		}
 	}
 	out.Overrides = append([]client.QuotaOverride(nil), in.Overrides...)

@@ -4,12 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 	"sandman/client"
+	"sandman/internal/project"
 	wsmodel "sandman/internal/workspace"
 )
 
@@ -30,6 +32,8 @@ func newWorkspaceCmd() *cobra.Command {
 		newWorkspaceDeleteCmd(),
 		newWorkspaceAdoptCmd(),
 		newWorkspaceOwnerCmd(),
+		newWorkspaceMigrateContextsCmd(),
+		newWorkspaceHealthCmd(),
 	)
 	return cmd
 }
@@ -473,6 +477,262 @@ func newWorkspaceOwnerCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON ownership record")
 	productFlagErrors(cmd, &asJSON)
 	return cmd
+}
+
+func newWorkspaceHealthCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:           "health <workspace> <environment>",
+		Short:         "show derived read-only health for one workspace environment",
+		Args:          jsonArgs(&asJSON, cobra.ExactArgs(2)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProduct(cmd, asJSON, func() error {
+				rep, err := cliClient().GetWorkspaceEnvironmentHealth(args[0], args[1])
+				if err != nil {
+					return fmt.Errorf("workspace health: %w", err)
+				}
+				if asJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), WorkspaceSchemaVersion, rep)
+				}
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "workspace %s/%s: %s (enabled=%t)\n", rep.Workspace, rep.Environment, rep.Status, rep.Enabled)
+				if rep.Owner != "" {
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  owner: %s\n", rep.Owner)
+				}
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  pipelines: total=%d running=%d failed=%d crashed=%d failing=%s\n",
+					rep.Pipelines.Total, rep.Pipelines.Running, rep.Pipelines.Failed, rep.Pipelines.Crashed, strings.Join(rep.Pipelines.Failing, ","))
+				age := int64(0)
+				if rep.Queue.OldestAgeSeconds != nil {
+					age = *rep.Queue.OldestAgeSeconds
+				}
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  queue: queued=%d oldestAgeSeconds=%d\n", rep.Queue.Queued, age)
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  deliveries: pending=%d quotaActive=%d quotaWaiting=%d\n",
+					rep.PendingDeliveries, rep.QuotaActiveJobs, rep.QuotaWaitingJobs)
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  alerts: %d, issues: %d\n", len(rep.Alerts), len(rep.Issues))
+				for _, a := range rep.Alerts {
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "    %s %s: %s\n", a.Code, a.Status, a.Reason)
+				}
+				return nil
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON environment health report")
+	productFlagErrors(cmd, &asJSON)
+	return cmd
+}
+
+// contextMigrationReport is the stable JSON document emitted by
+// `sandman workspace migrate-contexts`.
+type contextMigrationReport struct {
+	SchemaVersion int                           `json:"schemaVersion"`
+	DryRun        bool                          `json:"dryRun"`
+	Action        string                        `json:"action"`
+	Changed       bool                          `json:"changed"`
+	Workspace     string                        `json:"workspace"`
+	Project       string                        `json:"project,omitempty"`
+	ContextsFile  string                        `json:"contextsFile"`
+	BindingsFile  string                        `json:"bindingsFile"`
+	Contexts      []string                      `json:"contexts"`
+	Environments  map[string]string             `json:"environments"`
+	Bindings      *project.WorkspaceBindings    `json:"bindings"`
+	Applied       []contextMigrationApplyResult `json:"applied,omitempty"`
+}
+
+type contextMigrationApplyResult struct {
+	Context     string `json:"context"`
+	Environment string `json:"environment"`
+	Workspace   string `json:"workspace"`
+	Version     int    `json:"version,omitempty"`
+	Idempotent  bool   `json:"idempotent,omitempty"`
+}
+
+func newWorkspaceMigrateContextsCmd() *cobra.Command {
+	var (
+		asJSON        bool
+		contextsFile  string
+		bindingsFile  string
+		workspace     string
+		envMaps       []string
+		force         bool
+		dryRun        bool
+		applyToServer bool
+	)
+	cmd := &cobra.Command{
+		Use:           "migrate-contexts [<sandman.yaml>]",
+		Short:         "generate .sandman/workspace.yaml bindings from .sandman/contexts.yaml",
+		Args:          jsonArgs(&asJSON, cobra.MaximumNArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProduct(cmd, asJSON, func() error {
+				projectFile := "sandman.yaml"
+				if len(args) == 1 {
+					projectFile = args[0]
+				}
+				projectName := ""
+				if p, rep := project.ParseFile(projectFile); rep.Valid && p != nil {
+					projectName = p.Name
+				} else if _, statErr := os.Stat(projectFile); statErr == nil {
+					return fmt.Errorf("workspace migrate-contexts: project file %s is invalid", projectFile)
+				}
+				wsName := workspace
+				if wsName == "" {
+					wsName = projectName
+				}
+				if wsName == "" {
+					return fmt.Errorf("workspace migrate-contexts: pass --workspace or provide a valid project file")
+				}
+				if contextsFile == "" {
+					contextsFile = project.DefaultContextsPath(projectFile)
+				}
+				if bindingsFile == "" {
+					bindingsFile = project.DefaultWorkspaceBindingsPath(projectFile)
+				}
+				envMap := map[string]string{}
+				for _, raw := range envMaps {
+					old, newName, ok := strings.Cut(raw, "=")
+					if !ok || old == "" || newName == "" {
+						return fmt.Errorf("workspace migrate-contexts: --environment-map must be old=new, got %q", raw)
+					}
+					envMap[old] = newName
+				}
+				doc, err := project.LoadContextsFile(contextsFile)
+				if err != nil {
+					return fmt.Errorf("workspace migrate-contexts: %w", err)
+				}
+				bindings, conflicts, err := project.BuildWorkspaceBindings(doc, wsName, projectName, envMap)
+				if err != nil {
+					if len(conflicts) > 0 {
+						return fmt.Errorf("workspace migrate-contexts: %w", err)
+					}
+					return fmt.Errorf("workspace migrate-contexts: %w", err)
+				}
+				action := "create"
+				changed := true
+				existingBytes, readErr := os.ReadFile(bindingsFile)
+				if readErr == nil {
+					existing, perr := project.ParseWorkspaceBindings(bindingsFile, existingBytes)
+					if perr != nil {
+						return fmt.Errorf("workspace migrate-contexts: %w", perr)
+					}
+					desiredBytes, _ := project.WorkspaceBindingsYAML(*bindings)
+					if string(existingBytes) == string(desiredBytes) {
+						action = "unchanged"
+						changed = false
+					} else {
+						if existing.Workspace != bindings.Workspace && !force {
+							return fmt.Errorf("workspace migrate-contexts: %s already binds workspace %q; pass --force to replace it with %q", bindingsFile, existing.Workspace, bindings.Workspace)
+						}
+						if !force {
+							return fmt.Errorf("workspace migrate-contexts: %s already exists with different bindings; pass --force to update", bindingsFile)
+						}
+						action = "update"
+					}
+				} else if !errors.Is(readErr, os.ErrNotExist) {
+					return fmt.Errorf("workspace migrate-contexts: read %s: %w", bindingsFile, readErr)
+				}
+				rep := contextMigrationReport{
+					SchemaVersion: WorkspaceSchemaVersion,
+					DryRun:        dryRun,
+					Action:        action,
+					Changed:       changed && !dryRun,
+					Workspace:     bindings.Workspace,
+					Project:       projectName,
+					ContextsFile:  contextsFile,
+					BindingsFile:  bindingsFile,
+					Contexts:      doc.ContextNames(),
+					Environments:  map[string]string{},
+					Bindings:      bindings,
+				}
+				for _, envName := range bindings.EnvironmentNames() {
+					rep.Environments[envName] = bindings.Environments[envName].Context
+				}
+				if !dryRun && changed {
+					if err := project.WriteWorkspaceBindingsFile(bindingsFile, *bindings); err != nil {
+						return fmt.Errorf("workspace migrate-contexts: %w", err)
+					}
+				}
+				if applyToServer && !dryRun {
+					applied, err := applyWorkspaceBindingsToContexts(contextsFile, projectName, *bindings)
+					if err != nil {
+						return fmt.Errorf("workspace migrate-contexts: %w", err)
+					}
+					rep.Applied = applied
+				}
+				if asJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), WorkspaceSchemaVersion, rep)
+				}
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "migrate-contexts: workspace %s (%s, dryRun=%t)\n", bindings.Workspace, action, dryRun)
+				for _, envName := range bindings.EnvironmentNames() {
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  %s -> context %s\n", envName, bindings.Environments[envName].Context)
+				}
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  contexts file: %s (unchanged)\n", contextsFile)
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  bindings file: %s\n", bindingsFile)
+				return nil
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON migration plan/result")
+	cmd.Flags().StringVar(&contextsFile, "contexts-file", "", "path to contexts file (default .sandman/contexts.yaml beside the project file)")
+	cmd.Flags().StringVar(&bindingsFile, "bindings-file", "", "path to workspace bindings file (default .sandman/workspace.yaml)")
+	cmd.Flags().StringVar(&workspace, "workspace", "", "workspace name (default project name)")
+	cmd.Flags().StringArrayVar(&envMaps, "environment-map", nil, "map a context name to a different environment (old=new, repeatable)")
+	cmd.Flags().BoolVar(&force, "force", false, "replace an existing bindings file with different bindings")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the migration plan without writing files or applying to daemons")
+	cmd.Flags().BoolVar(&applyToServer, "apply", false, "create/update the workspace definition on each bound control plane")
+	productFlagErrors(cmd, &asJSON)
+	return cmd
+}
+
+func applyWorkspaceBindingsToContexts(contextsFile, projectName string, bindings project.WorkspaceBindings) ([]contextMigrationApplyResult, error) {
+	def := client.Workspace{
+		APIVersion:   client.WorkspaceAPIVersion,
+		Kind:         client.WorkspaceKind,
+		Name:         bindings.Workspace,
+		Environments: map[string]client.WorkspaceEnvironment{},
+	}
+	envNames := bindings.EnvironmentNames()
+	for _, envName := range envNames {
+		kind := "custom"
+		switch envName {
+		case "dev":
+			kind = "development"
+		case "staging":
+			kind = "staging"
+		case "prod":
+			kind = "production"
+		}
+		def.Environments[envName] = client.WorkspaceEnvironment{Kind: kind}
+	}
+	if _, ok := def.Environments["dev"]; ok {
+		def.DefaultEnvironment = "dev"
+	} else if len(envNames) > 0 {
+		def.DefaultEnvironment = envNames[0]
+	}
+	var results []contextMigrationApplyResult
+	for _, envName := range envNames {
+		ctxName := bindings.Environments[envName].Context
+		resolved, err := project.ResolveContext(contextsFile, ctxName, projectName)
+		if err != nil {
+			return results, err
+		}
+		var c *client.Client
+		if resolved.AuthConfigured {
+			c = client.New(resolved.Address, client.WithBasicAuth(resolved.AuthUser, resolved.AuthPassword))
+		} else {
+			c = client.New(resolved.Address)
+		}
+		detail, err := c.PutWorkspace(def)
+		if err != nil {
+			return results, err
+		}
+		results = append(results, contextMigrationApplyResult{
+			Context: ctxName, Environment: envName, Workspace: detail.Name,
+			Version: detail.Version, Idempotent: detail.Idempotent,
+		})
+	}
+	return results, nil
 }
 
 func sortedEnvironmentNames(def client.Workspace) []string {

@@ -29,6 +29,10 @@ func jobFinished(stateDir string, j client.Job) time.Time {
 // Entries are walked in the job source's deterministic id order; limit/after
 // bound one page and return the next cursor. mu optionally serializes sweeps.
 func PruneJobDirs(stateDir string, jobs JobSource, now time.Time, olderThan time.Duration, dryRun bool, dirs []string, limit int, after string, mu *sync.Mutex) (int, string, error) {
+	return pruneJobDirsWithPolicy(stateDir, jobs, now, olderThan, dryRun, dirs, limit, after, mu, nil)
+}
+
+func pruneJobDirsWithPolicy(stateDir string, jobs JobSource, now time.Time, olderThan time.Duration, dryRun bool, dirs []string, limit int, after string, mu *sync.Mutex, policyFor func(client.Job) Policy) (int, string, error) {
 	if olderThan <= 0 {
 		return 0, "", fmt.Errorf("job retention must be a positive duration")
 	}
@@ -87,11 +91,26 @@ func PruneJobDirs(stateDir string, jobs JobSource, now time.Time, olderThan time
 			if finished.IsZero() {
 				finished = info.ModTime()
 			}
-			if finished.IsZero() || now.Sub(finished) < olderThan {
+			if finished.IsZero() {
 				continue
 			}
+			eligibleDirs := make([]string, 0, len(dirs))
+			if policyFor == nil {
+				if now.Sub(finished) < olderThan {
+					continue
+				}
+				eligibleDirs = append(eligibleDirs, dirs...)
+			} else {
+				pol := policyFor(j)
+				for _, sub := range dirs {
+					ret := subdirRetention(sub, pol.JobScratch, pol.JobViews)
+					if ret > 0 && now.Sub(finished) >= ret {
+						eligibleDirs = append(eligibleDirs, sub)
+					}
+				}
+			}
 			present := false
-			for _, sub := range dirs {
+			for _, sub := range eligibleDirs {
 				if pathExists(filepath.Join(jobsRoot(stateDir), j.ID, sub)) {
 					present = true
 					break
@@ -104,7 +123,7 @@ func PruneJobDirs(stateDir string, jobs JobSource, now time.Time, olderThan time
 				pruned++
 				continue
 			}
-			for _, sub := range dirs {
+			for _, sub := range eligibleDirs {
 				path := filepath.Join(jobsRoot(stateDir), j.ID, sub)
 				if !pathExists(path) {
 					continue
@@ -129,8 +148,12 @@ func PruneJobDirs(stateDir string, jobs JobSource, now time.Time, olderThan time
 // would remove without touching state. Active/live/non-terminal jobs are
 // counted as protected; recent/missing jobs are retained.
 func PlanJobScratch(stateDir string, jobs JobSource, now time.Time, jobRetention, viewRetention time.Duration) (client.RetentionCategory, error) {
+	return planJobScratchWithPolicy(stateDir, jobs, now, Policy{JobScratch: jobRetention, JobViews: viewRetention}, nil)
+}
+
+func planJobScratchWithPolicy(stateDir string, jobs JobSource, now time.Time, base Policy, policyFor func(client.Job) Policy) (client.RetentionCategory, error) {
 	cat := client.RetentionCategory{Name: stateinventory.RetentionCategory(stateinventory.RetentionScratch)}
-	if jobRetention <= 0 && viewRetention <= 0 {
+	if policyFor == nil && base.JobScratch <= 0 && base.JobViews <= 0 {
 		cat.Detail = "job scratch retention disabled"
 		return cat, nil
 	}
@@ -159,10 +182,14 @@ func PlanJobScratch(stateDir string, jobs JobSource, now time.Time, jobRetention
 				cat.Retained++
 				continue
 			}
+			pol := base
+			if policyFor != nil {
+				pol = policyFor(j)
+			}
 			eligible := false
 			var bytes int64
 			for _, sub := range ScratchDirs() {
-				ret := subdirRetention(sub, jobRetention, viewRetention)
+				ret := subdirRetention(sub, pol.JobScratch, pol.JobViews)
 				if ret <= 0 || now.Sub(finished) < ret {
 					continue
 				}

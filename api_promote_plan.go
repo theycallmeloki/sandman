@@ -48,6 +48,12 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 		return client.PromotionPlan{}, promotionErr(422, "promotion_cross_repo_unsupported",
 			"source commit %s belongs to repo %q; destination is repo %q", src.Rec.ID, src.Rec.Repo, destRepo)
 	}
+	effectivePolicy, effectiveAllowEmpty, policyErr := d.resolvePromotionEnvironmentPolicy(destRepo, req.ValidationPolicy, req.AllowEmpty, req.Override != nil)
+	if policyErr != nil {
+		return client.PromotionPlan{}, policyErr
+	}
+	req.ValidationPolicy = effectivePolicy
+	req.AllowEmpty = effectiveAllowEmpty
 
 	// Content-addressed evidence: source ancestry and view blobs, then the
 	// destination base view blobs needed for the diff.

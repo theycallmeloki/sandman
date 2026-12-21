@@ -29,15 +29,19 @@ func DeliveryRecordTime(rec publication.Record, path string) time.Time {
 // remove without touching state. Pending/delivering records and terminal
 // records with retryable subscribers are protected regardless of age.
 func PlanDeliveries(store DeliveryStore, now time.Time, retention time.Duration) (client.RetentionCategory, error) {
+	return planDeliveriesWithPolicy(store, now, Policy{Deliveries: retention}, nil)
+}
+
+func planDeliveriesWithPolicy(store DeliveryStore, now time.Time, base Policy, policyFor func(publication.Record) Policy) (client.RetentionCategory, error) {
 	cat := client.RetentionCategory{Name: stateinventory.RetentionCategory(stateinventory.RetentionDeliveryCompaction)}
-	if retention <= 0 {
+	if policyFor == nil && base.Deliveries <= 0 {
 		cat.Detail = "delivery retention disabled"
 		return cat, nil
 	}
 	if store == nil {
 		return cat, errors.New("delivery retention: no delivery store")
 	}
-	cutoff := now.Add(-retention)
+	baseCutoff := now.Add(-base.Deliveries)
 	for _, rec := range store.All() {
 		if DeliveryCompactionProtected(rec) {
 			cat.Protected++
@@ -47,6 +51,15 @@ func PlanDeliveries(store DeliveryStore, now time.Time, retention time.Duration)
 		info, err := os.Stat(path)
 		if err != nil {
 			continue // already compacted / absent live record
+		}
+		cutoff := baseCutoff
+		if policyFor != nil {
+			pol := policyFor(rec)
+			if pol.Deliveries <= 0 {
+				cat.Retained++
+				continue
+			}
+			cutoff = now.Add(-pol.Deliveries)
 		}
 		if DeliveryRecordTime(rec, path).Before(cutoff) {
 			cat.Remove++

@@ -318,6 +318,9 @@ func (d *daemon) startTransactionH(w http.ResponseWriter, r *http.Request) error
 			return fmt.Errorf("invalid repo name %q", repo)
 		}
 	}
+	if err := d.validateDeploymentWorkspaceScope(req); err != nil {
+		return err
+	}
 	out, _, err := d.startDeployment(req)
 	if err != nil {
 		return err
@@ -352,6 +355,11 @@ func (d *daemon) finishTransactionH(w http.ResponseWriter, r *http.Request) erro
 	}
 	if out.Status == "" {
 		out.Status = client.DeploymentStatusFinished
+	}
+	if out.Status == client.DeploymentStatusFinished {
+		if err := d.assignDeploymentOwnership(out); err != nil {
+			return err
+		}
 	}
 	writeJSON(w, out)
 	return nil

@@ -67,9 +67,10 @@ func (d *daemon) retentionPolicy() retention.Policy {
 // and execution; the daemon only supplies views and per-daemon locks.
 func (d *daemon) retentionEngine() *retention.Engine {
 	s := d.ops()
-	return &retention.Engine{
+	base := d.retentionPolicy()
+	eng := &retention.Engine{
 		StateDir:          d.state,
-		Policy:            d.retentionPolicy(),
+		Policy:            base,
 		Jobs:              daemonJobSource{d: d},
 		Deliveries:        d.runtime().deliveryStore,
 		ActiveJobs:        d.activeJobCount,
@@ -80,6 +81,16 @@ func (d *daemon) retentionEngine() *retention.Engine {
 		SweepMu:           &s.sweepMu,
 		Logf:              log.Printf,
 	}
+	// Environment declarations only tighten an already-enabled daemon
+	// ceiling. Legacy explicit older-than calls with base retention disabled
+	// keep their exact base behavior.
+	if base.JobScratch > 0 || base.JobViews > 0 || base.Logs > 0 {
+		eng.JobPolicy = d.retentionPolicyForJob
+	}
+	if base.Deliveries > 0 {
+		eng.DeliveryPolicy = d.retentionPolicyForDelivery
+	}
+	return eng
 }
 
 func (d *daemon) blobGCGuard() error {

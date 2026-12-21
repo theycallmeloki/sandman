@@ -39,7 +39,11 @@ func LogJobID(name string) (string, bool) {
 // id-sorted pages bounded by limit (0 = all), with after as the pagination
 // cursor. dryRun selects without deleting.
 func PruneLogs(stateDir string, jobs JobSource, now time.Time, olderThan time.Duration, dryRun bool, limit int, after string) (int, string, error) {
-	if olderThan <= 0 {
+	return pruneLogsWithPolicy(stateDir, jobs, now, olderThan, dryRun, limit, after, Policy{}, nil)
+}
+
+func pruneLogsWithPolicy(stateDir string, jobs JobSource, now time.Time, olderThan time.Duration, dryRun bool, limit int, after string, base Policy, policyFor func(client.Job) Policy) (int, string, error) {
+	if olderThan <= 0 && policyFor == nil {
 		return 0, "", fmt.Errorf("log retention must be a positive duration")
 	}
 	if limit < 0 {
@@ -90,7 +94,7 @@ func PruneLogs(stateDir string, jobs JobSource, now time.Time, olderThan time.Du
 	if err := jobs.Prepare(); err != nil {
 		return 0, "", err
 	}
-	cutoff := now.Add(-olderThan)
+	baseCutoff := now.Add(-olderThan)
 	pruned := 0
 	var errs []error
 	next := ""
@@ -122,6 +126,17 @@ func PruneLogs(stateDir string, jobs JobSource, now time.Time, olderThan time.Du
 				newest = finished
 			}
 		}
+		cutoff := baseCutoff
+		if policyFor != nil {
+			pol := base
+			if known {
+				pol = policyFor(job)
+			}
+			if pol.Logs <= 0 {
+				continue
+			}
+			cutoff = now.Add(-pol.Logs)
+		}
 		if newest.IsZero() || !newest.Before(cutoff) {
 			continue
 		}
@@ -148,8 +163,12 @@ func PruneLogs(stateDir string, jobs JobSource, now time.Time, olderThan time.Du
 // Live jobs and non-terminal persisted jobs are protected; orphaned log
 // files with no job record are eligible once past the cutoff.
 func PlanLogs(stateDir string, jobs JobSource, now time.Time, retention time.Duration) (client.RetentionCategory, error) {
+	return planLogsWithPolicy(stateDir, jobs, now, Policy{Logs: retention}, nil)
+}
+
+func planLogsWithPolicy(stateDir string, jobs JobSource, now time.Time, base Policy, policyFor func(client.Job) Policy) (client.RetentionCategory, error) {
 	cat := client.RetentionCategory{Name: stateinventory.RetentionCategory(stateinventory.RetentionLogs)}
-	if retention <= 0 {
+	if policyFor == nil && base.Logs <= 0 {
 		cat.Detail = "log retention disabled"
 		return cat, nil
 	}
@@ -166,7 +185,7 @@ func PlanLogs(stateDir string, jobs JobSource, now time.Time, retention time.Dur
 		}
 		return cat, err
 	}
-	cutoff := now.Add(-retention)
+	baseCutoff := now.Add(-base.Logs)
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
@@ -196,6 +215,18 @@ func PlanLogs(stateDir string, jobs JobSource, now time.Time, retention time.Dur
 			if finished := parseTime(job.Finished); finished.After(newest) {
 				newest = finished
 			}
+		}
+		cutoff := baseCutoff
+		if policyFor != nil {
+			pol := base
+			if known {
+				pol = policyFor(job)
+			}
+			if pol.Logs <= 0 {
+				cat.Retained++
+				continue
+			}
+			cutoff = now.Add(-pol.Logs)
 		}
 		if newest.Before(cutoff) {
 			cat.Remove++
