@@ -52,18 +52,19 @@ func NewService(stateDir string, lookup SecretLookup) *Service {
 		activeDone:   map[string]chan struct{}{},
 		now:          time.Now,
 	}
-	// The built-in S3 adapter is registered by default so a connector service
-	// created directly (tests, embedded use) can run S3 connectors without
-	// extra wiring; RegisterAdapter may replace it.
+	// The built-in S3 and PostgreSQL adapters are registered by default so a
+	// connector service created directly (tests, embedded use) can run those
+	// source types without extra wiring; RegisterAdapter may replace them.
 	s.adapters["s3"] = NewS3Adapter(s.repo, s.store)
+	s.adapters["postgres"] = NewPostgresAdapter(s.repo, s.store)
 	// Reconcile durable journals left by a previous process before any status
 	// or admission observes a stale active run.
 	_ = s.Recover()
 	return s
 }
 
-// SetRepositoryStore replaces the repository store used by the built-in S3
-// adapter and recovery with the daemon's shared store instance.
+// SetRepositoryStore replaces the repository store used by the built-in
+// source adapters and recovery with the daemon's shared store instance.
 func (s *Service) SetRepositoryStore(repo *repostore.Store) {
 	if repo == nil {
 		return
@@ -73,6 +74,9 @@ func (s *Service) SetRepositoryStore(repo *repostore.Store) {
 	s.repo = repo
 	if _, ok := s.adapters["s3"]; ok {
 		s.adapters["s3"] = NewS3Adapter(repo, s.store)
+	}
+	if _, ok := s.adapters["postgres"]; ok {
+		s.adapters["postgres"] = NewPostgresAdapter(repo, s.store)
 	}
 }
 
@@ -961,10 +965,30 @@ func (s *Service) execute(ctx context.Context, rec *connectorRecord, run client.
 	// adapter hand-off is no longer needed.
 	_ = clearPendingSyncResult(s.store, run.Connector, run.RunID)
 	s.wakeScheduler()
-	if notify := s.notifier(); notify != nil && result.TargetCommit != "" && result.BranchHeadAfter != "" {
-		notify(rec.Definition.Target.Repository, rec.Definition.Target.Branch, result.TargetCommit)
+	if notify := s.notifier(); notify != nil && result.BranchHeadAfter != "" {
+		notified := map[string]bool{}
+		ids := append([]string(nil), result.TargetCommits...)
+		if result.TargetCommit != "" && !targetCommitListContains(ids, result.TargetCommit) {
+			ids = append(ids, result.TargetCommit)
+		}
+		for _, id := range ids {
+			if id == "" || notified[id] {
+				continue
+			}
+			notified[id] = true
+			notify(rec.Definition.Target.Repository, rec.Definition.Target.Branch, id)
+		}
 	}
 	return run, nil
+}
+
+func targetCommitListContains(values []string, want string) bool {
+	for _, v := range values {
+		if v == want {
+			return true
+		}
+	}
+	return false
 }
 
 func isSafeDigest(s string) bool {

@@ -760,7 +760,8 @@ func (c *fakePGConn) handleSimple(payload []byte) error {
 			return err
 		}
 		return c.sendReady(0)
-	case strings.HasPrefix(upper, "BEGIN TRANSACTION READ ONLY"):
+	case strings.HasPrefix(upper, "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"),
+		strings.HasPrefix(upper, "BEGIN TRANSACTION READ ONLY"):
 		c.txStatus = 'T'
 		if err := c.sendCommandComplete("BEGIN"); err != nil {
 			return err

@@ -71,6 +71,7 @@ type SyncRequest struct {
 type SyncResult struct {
 	Counts                  client.ConnectorRunCounts
 	TargetCommit            string
+	TargetCommits           []string
 	BranchHeadBefore        string
 	BranchHeadAfter         string
 	SourceCheckpoint        map[string]string
