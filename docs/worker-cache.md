@@ -1,5 +1,9 @@
  # Worker input caching and scheduler affinity
 
+See [`ADR 0014`](adr/0014-transfer-and-locality-decision.md) for the
+transfer/locality architecture decision comparing locality scheduling,
+shared read-only object storage, and worker-to-worker transfer.
+
 Worker cache ownership and lifecycle (local worker state, rebuildable
 authority, no daemon backup, eviction retention, reset, GC eligibility,
 consistency, diagnostics, and schema contract) are declared separately in the
