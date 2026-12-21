@@ -2295,6 +2295,36 @@ func (c *PostgresClient) ensureReadOnlyTxLocked(ctx context.Context) error {
 	return nil
 }
 
+// BeginSnapshotReadOnly replaces the connection's read-only transaction with
+// a REPEATABLE READ read-only transaction so a multi-statement extraction
+// observes one consistent snapshot. The caller must not rely on a prior
+// snapshot's state after this call.
+func (c *PostgresClient) BeginSnapshotReadOnly(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.requireConnectedLocked(); err != nil {
+		return err
+	}
+	if c.txActive || c.txAborted {
+		if _, err := c.simpleQueryLocked(ctx, "ROLLBACK"); err != nil {
+			return err
+		}
+	}
+	if _, err := c.simpleQueryLocked(ctx, "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"); err != nil {
+		return err
+	}
+	if !c.txActive {
+		return &PostgresError{Code: "source_inconsistent", Message: "PostgreSQL did not start a snapshot read-only transaction", Retryable: false}
+	}
+	if _, err := c.simpleQueryLocked(ctx, "SET LOCAL TIME ZONE 'UTC'"); err != nil {
+		return err
+	}
+	if !c.txActive {
+		return &PostgresError{Code: "source_inconsistent", Message: "PostgreSQL snapshot read-only transaction was not preserved", Retryable: false}
+	}
+	return nil
+}
+
 // Query executes one validated read-only SELECT/WITH statement inside the
 // read-only transaction, binding typed parameters through the extended query
 // protocol and returning canonical typed rows. Limits exceeding MaxRows or

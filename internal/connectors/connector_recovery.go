@@ -15,7 +15,8 @@ import (
 // Recover reconciles durable connector journals left by a previous daemon
 // process (or an earlier failed attempt):
 //
-//   - a pending finished commit recorded by the S3 adapter is applied to the
+//   - a pending finished commit recorded by a source adapter (S3, PostgreSQL)
+//     is applied to the
 //     connector checkpoint and its run is marked succeeded, exactly once;
 //   - a pending result whose commit did not finish or whose target branch no
 //     longer points at it is discarded and the run settles failed without
