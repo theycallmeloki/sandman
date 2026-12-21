@@ -94,7 +94,7 @@ the report is critical). Command output on stdout is still emitted before a
 
 | Command | JSON flag | Document and `schemaVersion` |
 |---|---|---|
-| `explain pipeline\|job\|commit\|worker <ref>` | `--json` | `ExplainPipeline`, `ExplainJob`, `ExplainCommit`, `ExplainWorker` plus `schemaVersion: 1` (`ExplainSchemaVersion`). Fields are documented in [runbook-operations.md](runbook-operations.md). |
+| `explain pipeline\|job\|commit\|worker <ref>` | `--json` | `ExplainPipeline`, `ExplainJob`, `ExplainCommit`, `ExplainWorker` plus `schemaVersion: 1` (`ExplainSchemaVersion`). `ExplainJob` and `ExplainCommit` additively include the revision-assessment summary (`assessment`) for terminal/produced revisions and omit it for non-terminal jobs; commit assessments aggregate producer decisions conservatively or report `external`/`external_unassessed`. Fields are documented in [runbook-operations.md](runbook-operations.md) and [revision-assessment.md](revision-assessment.md). |
 | `doctor` | `--json` | `client.HealthReport` (`schemaVersion: 1`, `client.HealthSchemaVersion`). `--fail-on-critical` prints the report then emits the `critical` envelope on stderr and exits `2`. |
 | `check` | `--json` | The same `HealthReport` as `doctor --json`. Additive managed-commit lifecycle counts (`managedCommits`, `openManagedCommits`, `abandonedCommits`, `retainedCommits`, `discardedCommits`) and the `abandoned_commits` warning surface rejected outputs. `check --deep [--repo|--job] [--verify-blobs] --json` emits `client.DeepCheckReport` (`schemaVersion: 1`) documented in [deep-check.md](deep-check.md); logical findings use the `consistency_failed` envelope and exit `1`. |
 | `storage` | `--json` | `client.StorageReport` plus `schemaVersion: 1` (`StorageSchemaVersion`). Fields in [storage-retention.md](storage-retention.md). |
@@ -126,7 +126,7 @@ the report is critical). Command output on stdout is still emitted before a
 | `contract validate` / `apply` (alias `create`) / `list` / `inspect` / `status` / `bind` / `bindings` / `unbind` / `check` (alias `drift`) | `--json` | `client.ContractValidationReport` / `client.ContractRecord` / `client.ContractList` / `client.ContractStatus` / `client.ContractBinding` / `client.ContractBindingList` / `client.ContractReport` (all `schemaVersion: 1`, `client.ContractSchemaVersion`). Strict local validation never contacts the daemon; apply assigns immutable versions idempotently by canonical hash; status includes versions, selector bindings, pipeline `quality.contract` associations, and recent evaluation records; check returns the deterministic drift report. See [ADR 0011](adr/0011-dataset-contracts.md) and [dataset-contract.schema.json](dataset-contract.schema.json). |
 | `capacity report` | `--json` | `client.CapacityReport` (`schemaVersion: 1`, `client.CapacitySchemaVersion`): deterministic usage/queue/disk/cache/GPU/workers/quota snapshot, forecasts with explicit unknown trends, sorted warnings, and explicit missing metrics. See [capacity-planning.md](capacity-planning.md). |
 | `shutdown-status` | `--json` | `client.ShutdownStatus` (`schemaVersion: 1`, `client.ShutdownSchemaVersion`): running/draining/stopped state, policy/timeout, accepting-work flag, in-flight jobs, timestamps. See [shutdown.md](shutdown.md). |
-| Job records (`job inspect`, explain, manifests) | `--json` | Additive `timedOut`/`timeout` (structured deadline evidence), `quota` (admission decision), and `diskPressure` (paused admission decision) fields; manifests carry `timeout` when expired. See [deadlines.md](deadlines.md). |
+| Job records (`job inspect`, explain, manifests) | `--json` | `job inspect --json` emits the `client.Job` record. Additive `timedOut`/`timeout` (structured deadline evidence), `quota` (admission decision), and `diskPressure` (paused admission decision) fields; manifests carry `timeout` when expired. See [deadlines.md](deadlines.md). Terminal job inspection adds `assessmentId`, `assessmentHash`, and the bounded `assessment` summary (`available`, `origin`, `persisted`, optional `id`/`assessmentHash`, `rulesVersion`, `classification`, `productionEligible`, `reasons[]`, `warnings[]`); non-terminal jobs omit `assessment`. See [revision-assessment.md](revision-assessment.md). |
 | Health report lifecycle fields | `--json` | `HealthReport` additively includes `diskPressureState`, `admissionsPaused`, `quotaEnabled`, `quotaActiveJobs`, `quotaWaitingJobs`, `notificationsEnabled`, `notificationPending`, `notificationDelivered`, `notificationDead`, `backupScheduleEnabled`, `backupScheduleFailures`, `backupScheduleArtifacts`, `drainedHosts` (when non-zero), `shutdownState`, and managed-commit lifecycle counts (`managedCommits`, `openManagedCommits`, `abandonedCommits`, `retainedCommits`, `discardedCommits`); alerts include `disk_pressure_admissions_paused`, `quota_waiting`, `notification_delivery_failing`, `backup_schedule_failing`, `daemon_shutdown`, and `abandoned_commits`. GC plans include the same managed-commit counts plus a non-destructive retention note when abandoned commits exist. See [metrics.md](metrics.md), [runbook-alerts.md](runbook-alerts.md), and [quality-gates.md](quality-gates.md). |
 | `diff <repo@v1> <repo@v2>` | `--json` | `client.DatasetDiff` plus `schemaVersion: 1` (`client.DatasetAnalysisSchemaVersion`): resolved revisions, `renameDetection: "none"` (renames are delete+add), summary counts/bytes, and a bounded page of changes (`total`, `limit`, `offset`, `hasMore`, optional `nextOffset`). See [dataset-analysis.md](dataset-analysis.md) and [dataset-analysis-contracts.md](dataset-analysis-contracts.md). |
 | `lineage <repo@rev>` | `--json` | `client.DatasetLineage` plus `schemaVersion: 1` (`client.DatasetAnalysisSchemaVersion`): root-first commit nodes with files/hashes, producing job/pipeline version/worker, input bindings, immutable manifest and datum results, plus explicit `gaps[]`, `complete`, and `truncated`. See [dataset-analysis.md](dataset-analysis.md) and [dataset-analysis-contracts.md](dataset-analysis-contracts.md). |
@@ -206,6 +206,35 @@ one-line confirmation on stdout with:
 are `usage_error` with exit `2`; missing/unavailable artifacts, digest or
 size mismatches, and write failures are `operation_failed` or the classified
 API code with exit `1`, and no partial target file is left behind.
+
+### Revision-assessment summary fields
+
+`client.Job` (job inspection), `client.ExplainJob`, and `client.ExplainCommit`
+expose the additive `assessment` object (`client.AssessmentSummary`) and
+promotion `provenance.producerJobs[]` exposes flat `assessmentOrigin`,
+`assessmentId`, `assessmentHash`, `classification`, and `productionEligible`
+fields. The summary is bounded and never embeds the full assessment document
+or secret/environment values:
+
+| Field | Meaning |
+| --- | --- |
+| `available` | Whether an assessment decision was loaded or derived (`false` for explicit unavailable/external views). |
+| `origin` | `persisted`, `legacy_derived`, `absent`, or `external`. |
+| `persisted` | True only when the immutable persisted assessment record was loaded and matched the producer job. |
+| `id`, `assessmentHash` | Persisted record identity; omitted for derived, absent, external, and multi-producer aggregate views. |
+| `rulesVersion` | Assessment rule-set version. |
+| `classification` | Closed classification (`production_ready`, `quality_rejected`, `execution_failed`, `not_published`, `unverified`, `no_output`, or `external`). |
+| `productionEligible` | Whether the revision is production eligible under assessment rules. |
+| `reasons[]` | Arrays of `{code, blocking, message}`; always an array (`[]`), never `null`. |
+| `warnings[]` | Arrays of `{code, message}`; always an array (`[]`), never `null`. |
+
+Missing/unreadable/tampered/subject-mismatched persisted assessments surface
+`available:false`, `origin:"absent"`, `classification:"unverified"`, and an
+explicit `assessment_unavailable` or `assessment_subject_mismatch` reason.
+Non-terminal jobs omit `assessment`. The CLI renders the same values in
+`sandman job inspect`, `sandman explain job|commit`, and `sandman promote
+plan` human output and `--json`; summary JSON passes through the shared
+configured-credential redaction.
 
 ### Optional fields and versioning notes
 

@@ -14,8 +14,12 @@ quality, policy, and commit artifacts.
 > bound) and derives a read-only legacy assessment from the same classifier
 > rules for unassessed terminal records; destination environment policy and
 > explicit override authorization are resolved separately and recorded in the
-> plan/audit manifest. Deep-check validation remains tracked by the
-> revision-assessment tasks.
+> plan/audit manifest. Operator/SDK surfaces expose the additive assessment
+> summary through job inspection (`GET /api/v1/jobs/{id}`, `sandman job
+> inspect`), explain job/commit (`GET /api/v1/explain/{job,commit}/{id}`,
+> `sandman explain job|commit`), and promotion plan producer evidence
+> (`provenance.producerJobs[]`, `sandman promote plan`). Deep-check validation
+> remains tracked by the revision-assessment tasks.
 
 ## What an assessment answers
 
@@ -140,6 +144,77 @@ Quality-rejected producer (abridged):
 }
 ```
 
+## Inspection, explain, and promotion summaries
+
+Job inspection, explain, and promotion plan producer evidence expose an
+additive, bounded **assessment summary** rather than embedding the full
+assessment document:
+
+```json
+{
+  "assessment": {
+    "available": true,
+    "origin": "persisted",
+    "persisted": true,
+    "id": "ra-2f0d...",
+    "assessmentHash": "9b1c...",
+    "rulesVersion": 1,
+    "classification": "production_ready",
+    "productionEligible": true,
+    "reasons": [],
+    "warnings": [
+      {"code": "quality_policy_absent", "message": "no quality policy was declared; quality evidence is not required"}
+    ]
+  }
+}
+```
+
+Summary fields:
+
+| Field | Meaning |
+| --- | --- |
+| `available` | Whether an assessment decision could be loaded or derived. |
+| `origin` | `persisted`, `legacy_derived`, `absent` (missing/unreadable/untrustworthy), or `external` (no producing job). |
+| `persisted` | True only when the immutable persisted record was loaded and subject-bound. |
+| `id`, `assessmentHash` | Persisted record identity; omitted for derived/absent/external views. |
+| `rulesVersion` | Assessment rule-set version used by the decision. |
+| `classification`, `productionEligible` | Closed classification and eligibility decision. |
+| `reasons[]` | Structured `{code, blocking, message}` reasons; always an array. |
+| `warnings[]` | Non-blocking `{code, message}` observations; always an array. |
+
+Absence and failure behavior:
+
+- **Non-terminal jobs:** no assessment exists yet; `assessment` is omitted on
+  job inspection and `explain job`.
+- **Terminal legacy jobs:** a read-only assessment is derived with
+  `origin: "legacy_derived"`, `persisted: false`, and no `id`/`assessmentHash`.
+- **Missing, unreadable, tampered, or subject-mismatched persisted record:**
+  the summary reports `available: false`, `origin: "absent"`,
+  `classification: "unverified"`, `productionEligible: false`, and an
+  explicit `assessment_unavailable` or `assessment_subject_mismatch` reason;
+  it never silently substitutes a derived decision for a referenced record.
+- **External/manual revisions:** `explain commit` reports
+  `origin: "external"`, `classification: "external"`,
+  `productionEligible: false`, and reason `external_unassessed`.
+- **Multiple producers:** `explain commit` aggregates conservatively using
+  the classification precedence above; `id`/`assessmentHash` are omitted
+  because no single persisted record describes the revision.
+
+Promotion plan `provenance.producerJobs[]` additionally exposes flat additive
+fields `assessmentOrigin`, `assessmentId`, `assessmentHash`,
+`classification`, and `productionEligible`. `classification` and
+`productionEligible` mirror the assessment decision; they are not replaced
+by destination-policy or explicit-override decisions, and the existing
+`eligible`/`blockingReasons` fields remain the final promotion projection.
+Running/queued producers have no terminal assessment yet and omit the
+origin/classification/id/hash fields.
+
+The CLI renders the same summary in human output (`sandman job inspect`,
+`sandman explain job|commit`, `sandman promote plan`) and in `--json`
+documents; `sandman job inspect <id> --json` emits the additive job record
+with `assessmentId`, `assessmentHash`, and `assessment`. Summary output is
+bounded and redacted like the rest of the JSON contracts.
+
 ## Relationship to existing surfaces
 
 - **Promotion:** plan producer eligibility (`producerJobs[]` `eligible`,
@@ -148,9 +223,11 @@ Quality-rejected producer (abridged):
   closed when unreadable, tampered, or subject-mismatched; terminal records
   without one receive a read-only legacy-derived assessment using the same
   classifier. Existing C1/C2/C5 refusal codes and quality evidence checks are
-  preserved. Destination environment policy is resolved by the pure policy
-  resolver, which supplies defaults/floors, `allowEmpty`, and override
-  authorization; an explicit override records `policyAllowed` and
+  preserved. Producer evidence additively carries `assessmentOrigin`,
+  `assessmentId`, `assessmentHash`, `classification`, and
+  `productionEligible`; destination environment policy is resolved by the
+  pure policy resolver, which supplies defaults/floors, `allowEmpty`, and
+  override authorization; an explicit override records `policyAllowed` and
   `policySource` alongside actor/reason in the plan and audit manifest.
   Quality evidence report-hash anchors are re-verified against the persisted
   assessment so post-assessment tampering still blocks.

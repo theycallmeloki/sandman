@@ -286,14 +286,19 @@ sandman explain worker <name> [--json]
   available workers, queued jobs/oldest age, and explicit waiting reasons.
 - **job:** immutable input bindings, pipeline version, image/digest, selected
   worker, queue age, blockers, attempts/retries, failure reason, terminal
-  outcome, and bounded log tail. Distinguishes queued, running, failed,
+  outcome, bounded log tail, and the additive revision-assessment summary
+  (origin, persisted id/hash, classification, `productionEligible`,
+  structured reasons/warnings). Distinguishes queued, running, failed,
   succeeded, and blocked jobs.
 - **commit:** repo, branches, parent, bounded file-change summary,
   open/finished state, publication/delivery/subscriber status (including the
-  per-subscriber ledger and retry metadata), downstream jobs, provenance, and
-  orphaned/stale warnings. Use it first when a commit is stuck. Explain reads
-  authoritative job/commit/delivery records, not replay indexes; see
-  [reproduce-replay.md](reproduce-replay.md) for manifest and replay identity.
+  per-subscriber ledger and retry metadata), downstream jobs, provenance,
+  the additive revision-assessment summary (conservative aggregate over
+  producer jobs, or `external`/`external_unassessed` for an unproduced
+  commit), and orphaned/stale warnings. Use it first when a commit is stuck.
+  Explain reads authoritative job/commit/delivery records, not replay
+  indexes; see [reproduce-replay.md](reproduce-replay.md) for manifest and
+  replay identity.
 - **worker:** heartbeat/version, labels, capacity including GPU devices,
   running/queued jobs, recent failures, and unschedulable reasons. Use it to
   distinguish an unavailable worker from a placement mismatch.

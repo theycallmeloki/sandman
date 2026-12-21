@@ -856,6 +856,7 @@ func (d *daemon) explainJob(id string) (client.ExplainJob, error) {
 		DatumResults:        d.explainJobDatumResults(rec),
 		PlacementDecision:   rec.PlacementDecision,
 		Logs:                d.explainLogTail(rec.ID),
+		Assessment:          d.assessmentSummaryForJobRec(rec),
 	}
 	if out.InputCommits == nil {
 		out.InputCommits = []string{}
@@ -1213,6 +1214,7 @@ func (d *daemon) explainCommit(id string) (client.ExplainCommit, error) {
 
 	jobRecs, scanTrunc := d.scanJobRecsBounded()
 	out.ScanTruncated = scanTrunc
+	out.Assessment = d.explainCommitAssessment(cm.ID, jobRecs)
 	downstreamCount := 0
 	for _, jr := range jobRecs {
 		if jr.OutputCommit == cm.ID && (out.ProducerJob == "" || jr.ID < out.ProducerJob) {

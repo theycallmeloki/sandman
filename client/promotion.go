@@ -185,6 +185,17 @@ type PromotionProducerJob struct {
 	BlockingReasons      []string                  `json:"blockingReasons"`
 	QualityState         string                    `json:"qualityState,omitempty"`
 	QualityContract      *PromotionQualityContract `json:"qualityContract,omitempty"`
+	// Revision-assessment decision evidence. assessmentId/assessmentHash
+	// identify the immutable persisted record (present only for persisted
+	// origin); legacy-derived terminal producers report
+	// assessmentOrigin:"legacy_derived". classification and productionEligible
+	// mirror the assessment decision even when destination policy or another
+	// check independently blocks promotion.
+	AssessmentID       string `json:"assessmentId,omitempty"`
+	AssessmentHash     string `json:"assessmentHash,omitempty"`
+	AssessmentOrigin   string `json:"assessmentOrigin,omitempty"`
+	Classification     string `json:"classification,omitempty"`
+	ProductionEligible bool   `json:"productionEligible"`
 }
 
 // PromotionProvenance describes how the source revision was produced.

@@ -217,6 +217,73 @@ func explainDigest(d *string) string {
 	return *d
 }
 
+// assessmentSummaryText renders one revision-assessment summary line shared
+// by explain and job inspection. It is intentionally bounded: identity,
+// classification, eligibility, and reason/warning codes only.
+func assessmentSummaryText(s *client.AssessmentSummary) string {
+	if s == nil {
+		return "not available (job is not terminal)"
+	}
+	out := fmt.Sprintf("origin=%s persisted=%t available=%t rulesVersion=%d",
+		s.Origin, s.Persisted, s.Available, s.RulesVersion)
+	if s.ID != "" {
+		out += " id=" + s.ID
+	}
+	if s.AssessmentHash != "" {
+		out += " hash=" + s.AssessmentHash
+	}
+	if s.Classification != "" {
+		out += " classification=" + s.Classification
+	}
+	out += fmt.Sprintf(" productionEligible=%t", s.ProductionEligible)
+	return out
+}
+
+func assessmentReasonsText(reasons []client.AssessmentReason) string {
+	parts := make([]string, 0, len(reasons))
+	for _, reason := range reasons {
+		part := reason.Code
+		if reason.Message != "" {
+			part += ": " + reason.Message
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, "; ")
+}
+
+func assessmentWarningsText(warnings []client.AssessmentWarning) string {
+	parts := make([]string, 0, len(warnings))
+	for _, warning := range warnings {
+		part := warning.Code
+		if warning.Message != "" {
+			part += ": " + warning.Message
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, "; ")
+}
+
+func printExplainAssessment(w io.Writer, s *client.AssessmentSummary) {
+	if s == nil {
+		return
+	}
+	fmt.Fprintf(w, "  assessment: %s\n", assessmentSummaryText(s))
+	for _, reason := range s.Reasons {
+		line := fmt.Sprintf("    - reason %s blocking=%t", reason.Code, reason.Blocking)
+		if reason.Message != "" {
+			line += ": " + reason.Message
+		}
+		explainPrintln(w, line)
+	}
+	for _, warning := range s.Warnings {
+		line := fmt.Sprintf("    - warning %s", warning.Code)
+		if warning.Message != "" {
+			line += ": " + warning.Message
+		}
+		explainPrintln(w, line)
+	}
+}
+
 func printExplainJob(w io.Writer, r client.ExplainJob) {
 	fmt.Fprintf(w, "job %s\n", r.ID)
 	fmt.Fprintf(w, "  pipeline: %s version=%d (%s)\n", r.Pipeline, r.PipelineVersion, r.PipelineVersionRef)
@@ -224,6 +291,7 @@ func printExplainJob(w io.Writer, r client.ExplainJob) {
 	if r.Reason != "" {
 		fmt.Fprintf(w, "  reason: %s\n", r.Reason)
 	}
+	printExplainAssessment(w, r.Assessment)
 	fmt.Fprintf(w, "  image: %q digest=%s\n", r.Image, explainDigest(r.ImageDigest))
 	if r.ExecutionPlan != nil {
 		fmt.Fprintf(w, "  execution plan: hash=%s mode=%s outputBranch=%s cachePolicy=%s transformHash=%s\n",
@@ -345,6 +413,7 @@ func printExplainCommit(w io.Writer, r client.ExplainCommit) {
 	} else {
 		fmt.Fprintf(w, "  state: finished\n")
 	}
+	printExplainAssessment(w, r.Assessment)
 	fmt.Fprintf(w, "  created: %s (age %.3fs)\n", r.CreatedAt, r.AgeSeconds)
 	if r.Description != "" {
 		fmt.Fprintf(w, "  description: %s\n", r.Description)

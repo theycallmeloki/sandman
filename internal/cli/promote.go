@@ -327,8 +327,21 @@ func printPromotionPlan(w io.Writer, p client.PromotionPlan) {
 		if j.ImageDigest != nil {
 			digest = *j.ImageDigest
 		}
-		fmt.Fprintf(w, "  producer job %s pipeline=%s version=%d state=%s output=%s manifest=%s available=%t planHash=%s image=%s digest=%s\n",
+		fmt.Fprintf(w, "  producer job %s pipeline=%s version=%d state=%s output=%s manifest=%s available=%t planHash=%s image=%s digest=%s",
 			j.JobID, j.Pipeline, j.PipelineVersion, j.State, j.OutputCommit, j.ManifestID, j.ManifestAvailable, j.ExecutionPlanHash, j.Image, digest)
+		if j.AssessmentOrigin != "" {
+			fmt.Fprintf(w, " assessmentOrigin=%s", j.AssessmentOrigin)
+		}
+		if j.AssessmentID != "" {
+			fmt.Fprintf(w, " assessmentId=%s", j.AssessmentID)
+		}
+		if j.AssessmentHash != "" {
+			fmt.Fprintf(w, " assessmentHash=%s", j.AssessmentHash)
+		}
+		if j.Classification != "" {
+			fmt.Fprintf(w, " classification=%s", j.Classification)
+		}
+		fmt.Fprintf(w, " productionEligible=%t\n", j.ProductionEligible)
 		for _, b := range j.InputBindings {
 			fmt.Fprintf(w, "    binding key=%s repo=%s@%s commit=%s path=%v\n", b.Key, b.Repo, b.Branch, b.Commit, b.Path)
 		}

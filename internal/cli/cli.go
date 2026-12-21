@@ -989,45 +989,64 @@ func newJobCmd() *cobra.Command {
 	prune.Flags().Duration("older-than", 168*time.Hour, "minimum age of terminal job scratch to prune")
 	prune.Flags().Bool("dry-run", false, "report what would be pruned without deleting")
 	cmd.AddCommand(prune)
-	cmd.AddCommand(
-		&cobra.Command{
-			Use:  "inspect <id>",
-			Args: cobra.ExactArgs(1),
-			Run: func(_ *cobra.Command, args []string) {
-				j, err := cliClient().InspectJob(args[0])
-				if err != nil {
-					dieErr("job inspect", err, "")
-				}
-				executionStarted := j.ExecutionStarted
-				if executionStarted == "" {
-					executionStarted = "unknown"
-				}
-				imageDigest := "unknown"
-				if j.ImageDigest != nil {
-					imageDigest = *j.ImageDigest
-				}
-				rows := [][2]string{
-					{"id", j.ID},
-					{"pipeline", j.Pipeline},
-					{"state", j.State},
-					{"reason", j.Reason},
-					{"started", j.Started},
-					{"executionStarted", executionStarted},
-					{"finished", j.Finished},
-					{"image", j.Image},
-					{"imageDigest", imageDigest},
-					{"outputCommit", j.OutputCommit},
-					{"processed", fmt.Sprintf("%d", j.Processed)},
-					{"recovered", fmt.Sprintf("%d", j.Recovered)},
-					{"failed", fmt.Sprintf("%d", j.Failed)},
-					{"skipped", fmt.Sprintf("%d", j.Skipped)},
-				}
-				if j.StatsCommit != "" {
-					rows = append(rows, [2]string{"statsCommit", j.StatsCommit})
-				}
-				detail(rows...)
-			},
+	inspect := &cobra.Command{
+		Use:  "inspect <id>",
+		Args: cobra.ExactArgs(1),
+		Run: func(_ *cobra.Command, args []string) {
+			j, err := cliClient().InspectJob(args[0])
+			if err != nil {
+				dieErr("job inspect", err, "")
+			}
+			if jsonOut {
+				emitJSON(j)
+				return
+			}
+			executionStarted := j.ExecutionStarted
+			if executionStarted == "" {
+				executionStarted = "unknown"
+			}
+			imageDigest := "unknown"
+			if j.ImageDigest != nil {
+				imageDigest = *j.ImageDigest
+			}
+			rows := [][2]string{
+				{"id", j.ID},
+				{"pipeline", j.Pipeline},
+				{"state", j.State},
+				{"reason", j.Reason},
+				{"started", j.Started},
+				{"executionStarted", executionStarted},
+				{"finished", j.Finished},
+				{"image", j.Image},
+				{"imageDigest", imageDigest},
+				{"outputCommit", j.OutputCommit},
+				{"processed", fmt.Sprintf("%d", j.Processed)},
+				{"recovered", fmt.Sprintf("%d", j.Recovered)},
+				{"failed", fmt.Sprintf("%d", j.Failed)},
+				{"skipped", fmt.Sprintf("%d", j.Skipped)},
+			}
+			if j.StatsCommit != "" {
+				rows = append(rows, [2]string{"statsCommit", j.StatsCommit})
+			}
+			if j.AssessmentID != "" {
+				rows = append(rows, [2]string{"assessmentId", j.AssessmentID})
+			}
+			if j.AssessmentHash != "" {
+				rows = append(rows, [2]string{"assessmentHash", j.AssessmentHash})
+			}
+			rows = append(rows, [2]string{"assessment", assessmentSummaryText(j.Assessment)})
+			if j.Assessment != nil && len(j.Assessment.Reasons) > 0 {
+				rows = append(rows, [2]string{"assessmentReasons", assessmentReasonsText(j.Assessment.Reasons)})
+			}
+			if j.Assessment != nil && len(j.Assessment.Warnings) > 0 {
+				rows = append(rows, [2]string{"assessmentWarnings", assessmentWarningsText(j.Assessment.Warnings)})
+			}
+			detail(rows...)
 		},
+	}
+	inspect.Flags().BoolVar(&jsonOut, "json", false, "emit JSON instead of key/value output")
+	cmd.AddCommand(
+		inspect,
 		&cobra.Command{
 			Use:  "delete <id>",
 			Args: cobra.ExactArgs(1),

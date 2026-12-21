@@ -40,6 +40,13 @@ func explainTestServer(t *testing.T) *httptest.Server {
 		ID: "j1", Pipeline: "demo", PipelineVersion: 2, PipelineVersionRef: "pipeline:demo@2",
 		State: "queued", Outcome: "blocked", Reason: "blocked", Image: "alpine",
 		ImageDigest: nil, Worker: "", WorkerKnown: false, GPUs: []int{},
+		Assessment: &client.AssessmentSummary{
+			Available: true, Origin: client.AssessmentOriginPersisted, Persisted: true,
+			ID: "ra-job-j1", AssessmentHash: "hash-j1", RulesVersion: 1,
+			Classification: "production_ready", ProductionEligible: true,
+			Reasons:  []client.AssessmentReason{},
+			Warnings: []client.AssessmentWarning{{Code: "quality_policy_absent", Message: "no quality policy was declared"}},
+		},
 		Started: "2026-12-15T10:00:00Z", QueueAgeSeconds: 12.5, RunDurationSeconds: 0,
 		InputBindingVersion: 1,
 		InputBindings: []client.ExplainInputBinding{{
@@ -71,6 +78,12 @@ func explainTestServer(t *testing.T) *httptest.Server {
 	commit := client.ExplainCommit{
 		ID: "c1", Repo: "in", Branch: "master", Branches: []string{},
 		Parent: "p0", ParentExists: true, Open: false, Finished: true, AgeSeconds: 5,
+		Assessment: &client.AssessmentSummary{
+			Available: true, Origin: client.AssessmentOriginPersisted, Persisted: true,
+			ID: "ra-commit-c1", AssessmentHash: "hash-c1", RulesVersion: 1,
+			Classification: "production_ready", ProductionEligible: true,
+			Reasons: []client.AssessmentReason{}, Warnings: []client.AssessmentWarning{},
+		},
 		Changes: client.ExplainCommitChanges{
 			Total: 1, Added: 1, Files: []client.ExplainFileChange{{Path: "a.txt", Change: "added", Size: 3}},
 		},
@@ -166,13 +179,13 @@ func TestExplainCLIJSONAndHuman(t *testing.T) {
 			"job",
 			[]string{"job", "j1"},
 			"inputBindings",
-			[]string{"job j1", "outcome=blocked", "input bindings", "missing finished revision", "datum results: 1", "out.txt hash=blob-a size=3", "links:"},
+			[]string{"job j1", "outcome=blocked", "assessment: origin=persisted persisted=true available=true rulesVersion=1 id=ra-job-j1 hash=hash-j1 classification=production_ready productionEligible=true", "warning quality_policy_absent", "input bindings", "missing finished revision", "datum results: 1", "out.txt hash=blob-a size=3", "links:"},
 		},
 		{
 			"commit",
 			[]string{"commit", "c1"},
 			"publication",
-			[]string{"commit c1", "orphaned: true", "publication: status=stuck", "subscriber failure", "downstream jobs: 1"},
+			[]string{"commit c1", "assessment: origin=persisted persisted=true available=true rulesVersion=1 id=ra-commit-c1 hash=hash-c1 classification=production_ready productionEligible=true", "orphaned: true", "publication: status=stuck", "subscriber failure", "downstream jobs: 1"},
 		},
 		{
 			"worker",
