@@ -271,8 +271,35 @@ require user-supplied code:
   ranges `{min?, max?}`; zero is a valid bound; `min > max` is a validation
   error.
 - `maxNullRatio`: global maximum fraction of null values in `[0,1]`.
-- `fieldExpectations`: per-field `maxNullRatio`, `unique`, numeric
-  `minimum`/`maximum`, `allowedValues`, and `maxDistinctValues`.
+- `maxRowReduction`: maximum relative row count reduction against the
+  evaluation baseline revision in `[0,1]`:
+  `(baselineRows - currentRows) / baselineRows`. A missing, empty, or
+  truncated baseline is explicit `expectation_unavailable` evidence, never a
+  silent pass.
+- `maxDuplicateRatio`: maximum fraction of duplicate rows in `[0,1]`. Rows
+  are compared by a deterministic canonical tuple of all present field values
+  (coerced values where schema validation succeeded).
+- `fieldExpectations`: per-field `maxNullRatio`, `maxDuplicateRatio`,
+  `unique`, numeric `minimum`/`maximum`, `allowedValues`, and
+  `maxDistinctValues`. Field duplicate ratio is repeated non-null values over
+  non-null values.
+- `distribution`: bounded deterministic distribution and category change
+  expectations against the baseline revision: `sampleSize` (default `10000`),
+  optional `numericFields`/`categoricalFields`, `maxNullRatioDelta`,
+  `maxDistinctRatioDelta`, `maxMeanShiftRatio`, `maxPSI`,
+  `maxAddedCategories`, `maxRemovedCategories`, and
+  `maxCategoryShareDelta`. Samples use the sorted-path prefix up to
+  `sampleSize`; truncated distinct/category tracking is reported as
+  `expectation_unavailable`.
+- `embedding`: `{field, dimensionality?, minDimensionality?,
+  maxDimensionality?}` for one declared vector field. Values are JSON arrays
+  or numeric/JSON-array strings; malformed non-null values fail and all-null
+  or missing vectors are `expectation_unavailable`.
+- `modelEvaluation`: `{expectedField, predictedField, minAccuracy?,
+  minPrecision?, minRecall?, minF1?, maxRegression?}`. Computes deterministic
+  accuracy and macro precision/recall/F1 over non-empty expected/predicted
+  label pairs. `maxRegression` bounds metric drops against the baseline
+  revision and requires readable baseline evidence.
 - `freshness`: `{field, maxAge, relativeTo, maxFutureSkew?}`. `relativeTo`
   defaults to `commitTime` (deterministic across replay); `evaluationTime`
   uses the recorded request time and is explicitly reflected in the report
@@ -333,7 +360,8 @@ evidence. Codes are stable and documented by the implementation; examples:
 - `compatibility_breaking`, `compatibility_baseline_missing`,
   `compatibility_format_changed`;
 - `expectation_failed`, `expectation_freshness_failed`,
-  `expectation_unavailable`;
+  `expectation_unavailable`; expectation failures carry the metric, threshold,
+  observed value, baseline commit, and bounded sample size in evidence;
 - `drift_schema_added_field`, `drift_schema_removed_field`,
   `drift_schema_type_changed`, `drift_row_count_changed`,
   `drift_null_ratio_changed`, `drift_distinct_ratio_changed`,
@@ -498,7 +526,8 @@ Workspace/environment scoping and RBAC follow ADR 0013.
 - Contract apply idempotency/immutability/version assignment/reference
   resolution; binding conflicts, resolution precedence, and audit.
 - Format/schema conformance across csv/tsv/json/jsonl/parquet/arrow/text/
-  image/binary fixtures, including absent-vs-null, nested types, decimal/
+   image/binary fixtures, including absent-vs-null, nested types, decimal/
+@@
   timestamp, and unreadable/truncated gaps.
 - Compatibility matrix for every change class under backward/forward/full/none
   and explicit rule overrides; baseline missing/version-pinned cases.

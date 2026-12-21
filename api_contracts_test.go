@@ -491,3 +491,106 @@ func TestContractEvaluateWithExplicitContractAndBaseline(t *testing.T) {
 		t.Fatalf("bad baseline code = %q", ec)
 	}
 }
+
+const apiExpectationContract = `{
+  "apiVersion": "sandman.contracts/v1",
+  "kind": "DatasetContract",
+  "name": "quality-expectations",
+  "format": {"type": "jsonl"},
+  "schema": {
+    "fields": [
+      {"name": "id", "type": "int64"},
+      {"name": "label", "type": "string"},
+      {"name": "prediction", "type": "string"},
+      {"name": "vec", "type": {"type": "list", "element": "float64"}}
+    ]
+  },
+  "compatibility": {"mode": "none"},
+  "expectations": {
+    "maxNullRatio": 0.0,
+    "maxDuplicateRatio": 0.0,
+    "fieldExpectations": {"label": {"maxDuplicateRatio": 0.5}},
+    "embedding": {"field": "vec", "dimensionality": 2},
+    "modelEvaluation": {
+      "expectedField": "label",
+      "predictedField": "prediction",
+      "minAccuracy": 0.9
+    }
+  }
+}`
+
+func TestContractQualityHookNewExpectationThresholdsAndDiagnostics(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	rec := ctApplyContract(t, d, apiExpectationContract)
+	pl := pipelineRec{
+		Pipeline: client.Pipeline{
+			Name:    "quality-expectation-producer",
+			Quality: json.RawMessage(`{"contract":"quality-expectations"}`),
+		},
+		Version: 1,
+	}
+	passOut := ctStagedOutput(t, map[string]string{
+		"data.jsonl": `{"id":1,"label":"cat","prediction":"cat","vec":[1,2]}
+{"id":2,"label":"dog","prediction":"dog","vec":[3,4]}
+`,
+	})
+	passRec := &jobRec{ID: "expect-job-pass", Pipeline: pl.Pipeline.Name, State: stateRunning, Version: 1}
+	passReport, err := (daemonJobQualityEvaluator{d: d}).EvaluateJobQuality(pl, passRec, passOut)
+	if err != nil {
+		t.Fatalf("evaluate quality pass: %v", err)
+	}
+	if !passReport.Passed || passReport.DatasetContract == nil || passReport.DatasetContract.Outcome != "pass" ||
+		passReport.DatasetContract.Version != rec.Version || passReport.DatasetContract.Hash != rec.Hash {
+		t.Fatalf("passing expectation report = %+v datasetContract=%+v", passReport, passReport.DatasetContract)
+	}
+
+	failOut := ctStagedOutput(t, map[string]string{
+		"data.jsonl": `{"id":1,"label":"cat","prediction":"dog","vec":[1,2,3]}
+{"id":1,"label":"cat","prediction":"dog","vec":[1,2,3]}
+`,
+	})
+	failRec := &jobRec{ID: "expect-job-fail", Pipeline: pl.Pipeline.Name, State: stateRunning, Version: 1}
+	failReport, err := (daemonJobQualityEvaluator{d: d}).EvaluateJobQuality(pl, failRec, failOut)
+	if err != nil {
+		t.Fatalf("evaluate quality fail: %v", err)
+	}
+	if failReport.Passed || failReport.DatasetContract == nil || failReport.DatasetContract.Outcome != "fail" ||
+		failReport.DatasetContract.Findings == 0 || failReport.DatasetContract.EvaluationID == "" {
+		t.Fatalf("failing expectation report = %+v datasetContract=%+v", failReport, failReport.DatasetContract)
+	}
+	expectCheck := quality.CheckResult{}
+	foundCheck := false
+	for _, c := range failReport.Checks {
+		if c.Kind == "contract" && c.ContractCheck == "expectations" {
+			expectCheck = c
+			foundCheck = true
+		}
+	}
+	if !foundCheck || expectCheck.Status != quality.StatusFailed || expectCheck.Passed {
+		t.Fatalf("expectations contract check = %+v checks=%+v", expectCheck, failReport.Checks)
+	}
+	stored, err := d.contractStore().LoadEvaluation(failReport.DatasetContract.EvaluationID)
+	if err != nil {
+		t.Fatalf("load stored evaluation: %v", err)
+	}
+	wantSubjects := map[string]bool{"maxDuplicateRatio": false, "vec": false, "modelEvaluation.accuracy": false}
+	for _, f := range stored.Report.Findings {
+		if f.Code != "expectation_failed" || f.Kind != "expectation" {
+			continue
+		}
+		if _, ok := wantSubjects[f.Subject]; ok {
+			wantSubjects[f.Subject] = true
+			if f.Evidence == nil {
+				t.Fatalf("expectation finding missing evidence: %+v", f)
+			}
+		}
+	}
+	for subject, ok := range wantSubjects {
+		if !ok {
+			t.Fatalf("stored expectation findings missing %s: %+v", subject, stored.Report.Findings)
+		}
+	}
+	if len(stored.Report.Metrics) == 0 {
+		t.Fatalf("stored expectation report missing metrics: %+v", stored.Report)
+	}
+}
