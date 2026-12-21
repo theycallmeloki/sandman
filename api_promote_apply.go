@@ -28,6 +28,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -48,7 +49,35 @@ const (
 
 // ---- HTTP handlers ----
 
+// promotionRequestSameOrigin rejects browser-initiated cross-origin apply
+// requests. Non-browser clients (CLI/SDK) send neither Origin nor
+// Sec-Fetch-Site and remain allowed; same-origin browser requests carry a
+// matching Origin/Host. This is CSRF protection layered on top of Basic Auth.
+func promotionRequestSameOrigin(r *http.Request) bool {
+	if site := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); site != "" {
+		if site != "same-origin" && site != "none" {
+			return false
+		}
+	}
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+	if origin == "null" {
+		return false
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return strings.EqualFold(u.Host, r.Host)
+}
+
 func (d *daemon) promotionApplyH(w http.ResponseWriter, r *http.Request) {
+	if !promotionRequestSameOrigin(r) {
+		writePromotionError(w, promotionErr(http.StatusForbidden, "forbidden", "cross-origin promotion apply is not allowed"))
+		return
+	}
 	req, override, apiErr := decodePromotionApplyRequest(r)
 	if apiErr != nil {
 		writePromotionError(w, apiErr)

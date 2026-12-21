@@ -1,11 +1,13 @@
 # Dataset page APIs and views
 
-Status: schema version 1 design contract. Implemented read-only endpoints:
-`/overview`, `/files`, `/changed-files`, `/quality`, `/consumers`
+Status: schema version 1 contract, implemented. Read-only endpoints:
+`/overview`, `/files`, `/changed-files`, `/quality`, `/consumers`, `/history`
 (`api_dataset_pages.go`, `client/dataset_pages.go`) and bounded `/file`
 preview/metadata for text, Markdown, CSV/TSV, JSON/JSONL, images, PDF,
 Parquet, and manifests (`api_dataset_preview.go`, `client/dataset_preview.go`).
-The `/history` page endpoint remains follow-up work. Dataset contract
+The routed `web/views/Dataset.js` page implements the Browse, Preview, Compare,
+Lineage, Quality, History, Consumers, Promote, and Rollback tabs with hash
+query state (`web/dataset.js`). Dataset contract
 storage is implemented (`internal/contracts`, `api_contracts.go`): `/quality`
 and `/overview` expose the revision's effective selector bindings and stored
 contract/drift evaluation records, and full drift reports are retrieved from
@@ -587,18 +589,20 @@ must use the existing contracts in [`promotion.md`](promotion.md) and
 
 ### Dashboard write-mode boundary
 
-The embedded dashboard is currently GET-only (`web/shared.js` states the API
-client is GET-only; footer text says writes go through the CLI). Adding the
-Promote/Rollback apply controls is an explicit design choice for
-implementation: the page API contract supports both. If write mode is enabled,
-browser mutations must be limited to the existing `POST /api/v1/promotions`
-endpoint with JSON bodies, same-origin validation (`Origin`/`Sec-Fetch-Site`
-or equivalent server check), explicit confirmation, idempotency key reuse,
-RBAC enforcement, and CSRF protection when credential auth is configured. If
-write mode is not enabled, the tabs stay plan/read-only and show copyable CLI
-commands. The promotion plan endpoint is read-only despite using POST and may
-be called from the read-only page only for preview; no other mutation may be
-triggered by navigation or polling.
+The embedded dashboard keeps all ordinary writes in the CLI, but enables the
+guarded Promote/Rollback browser actions on the dataset page. Browser
+mutations are limited to the existing `POST /api/v1/promotions` endpoint with
+JSON bodies: `web/shared.js` exposes only the narrow `promotionPost` helper
+(path must start with `/promotions`), the page requires explicit confirmation
+and reuses one 32-hex idempotency key per reviewed plan, and
+`api_promote_apply.go` rejects cross-origin browser applies (`Origin` host
+mismatch or `Sec-Fetch-Site` other than `same-origin`/`none`) with 403
+`forbidden` while leaving non-browser CLI/SDK requests allowed. HTTP Basic Auth
+continues to gate the dashboard, API, and promotion mutations; when auth is
+disabled the trusted-LAN compatibility mode applies. Apply controls disable
+themselves on 401 and always show the equivalent copyable CLI command. The
+promotion plan endpoint is read-only despite using POST and may be called from
+the page for preview; no other mutation is triggered by navigation or polling.
 
 ## Data sources and derivation
 

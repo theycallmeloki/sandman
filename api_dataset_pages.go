@@ -49,6 +49,10 @@ const (
 
 	datasetConsumersDefaultJobsLimit = 100
 	datasetConsumersMaxJobsLimit     = 1000
+
+	datasetHistoryDefaultLimit = 50
+	datasetHistoryMaxLimit     = 200
+	datasetHistoryMaxAncestors = 10000
 )
 
 // registerDatasetPageRoutes wires the read-only dataset page endpoints. The
@@ -59,6 +63,7 @@ func (d *daemon) registerDatasetPageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/datasets/changed-files", d.instrument("datasets.changedFiles", hErr(d.datasetChangedFilesH)))
 	mux.HandleFunc("GET /api/v1/datasets/quality", d.instrument("datasets.quality", hErr(d.datasetQualityH)))
 	mux.HandleFunc("GET /api/v1/datasets/consumers", d.instrument("datasets.consumers", hErr(d.datasetConsumersH)))
+	mux.HandleFunc("GET /api/v1/datasets/history", d.instrument("datasets.history", hErr(d.datasetHistoryH)))
 }
 
 func datasetPageNormalizeGaps(gaps []client.DatasetGap) []client.DatasetGap {
@@ -901,4 +906,120 @@ func (d *daemon) datasetConsumersH(w http.ResponseWriter, r *http.Request) error
 	}
 	writeJSON(w, out)
 	return nil
+}
+
+// ---- history ----
+
+func (d *daemon) datasetHistoryH(w http.ResponseWriter, r *http.Request) error {
+	q := r.URL.Query()
+	repo := strings.TrimSpace(q.Get("repo"))
+	ref := strings.TrimSpace(q.Get("ref"))
+	if repo == "" || ref == "" {
+		return fmt.Errorf("repo and ref are required")
+	}
+	limit, err := datasetQueryLimit(q, "limit", datasetHistoryDefaultLimit, datasetHistoryMaxLimit)
+	if err != nil {
+		return err
+	}
+	offset, err := datasetQueryOffset(q, "offset")
+	if err != nil {
+		return err
+	}
+	out, err := d.datasetHistory(repo, ref, limit, offset)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, out)
+	return nil
+}
+
+// datasetHistory walks the resolved commit's parent chain newest-first with a
+// cycle guard and a hard ancestor cap. The page is bounded; total is explicit
+// null when the full chain could not be counted within the cap.
+func (d *daemon) datasetHistory(repo, ref string, limit, offset int) (client.DatasetHistory, error) {
+	resolved, err := d.resolveDatasetRevision(repo, ref)
+	if err != nil {
+		return client.DatasetHistory{}, err
+	}
+	all := make([]client.DatasetHistoryCommit, 0)
+	seen := map[string]bool{}
+	var gaps []client.DatasetGap
+	truncated := false
+	totalKnown := true
+	cur := resolved.Rec
+	for cur != nil {
+		if seen[cur.ID] {
+			gaps = append(gaps, client.DatasetGap{
+				Code: "history_cycle", Subject: cur.ID,
+				Message: fmt.Sprintf("commit parent chain contains a cycle at %s", cur.ID),
+			})
+			truncated = true
+			totalKnown = false
+			break
+		}
+		if len(all) >= datasetHistoryMaxAncestors {
+			gaps = append(gaps, client.DatasetGap{
+				Code: "history_truncated", Subject: resolved.Ref.Commit,
+				Message: fmt.Sprintf("commit parent chain stopped after %d commits", datasetHistoryMaxAncestors),
+			})
+			truncated = true
+			totalKnown = false
+			break
+		}
+		seen[cur.ID] = true
+		all = append(all, datasetOverviewCommitFrom(cur))
+		if cur.ParentID == "" {
+			break
+		}
+		if seen[cur.ParentID] {
+			gaps = append(gaps, client.DatasetGap{
+				Code: "history_cycle", Subject: cur.ParentID,
+				Message: fmt.Sprintf("commit parent chain contains a cycle at %s", cur.ParentID),
+			})
+			truncated = true
+			totalKnown = false
+			break
+		}
+		parent, perr := d.store.LoadCommit(resolved.Ref.Repo, cur.ParentID)
+		if perr != nil {
+			code := "history_unavailable"
+			msg := fmt.Sprintf("parent commit %q could not be read", cur.ParentID)
+			if errors.Is(perr, store.ErrNotFound) || os.IsNotExist(perr) {
+				code = "missing_revision"
+				msg = fmt.Sprintf("parent commit %q is not present in repo %q", cur.ParentID, resolved.Ref.Repo)
+			}
+			gaps = append(gaps, client.DatasetGap{Code: code, Subject: cur.ParentID, Message: msg})
+			truncated = true
+			totalKnown = false
+			break
+		}
+		cur = parent
+	}
+	page := []client.DatasetHistoryCommit{}
+	if offset < len(all) {
+		end := offset + limit
+		if end > len(all) {
+			end = len(all)
+		}
+		page = append(page, all[offset:end]...)
+	}
+	out := client.DatasetHistory{
+		SchemaVersion: client.DatasetPageSchemaVersion,
+		Repo:          resolved.Ref.Repo,
+		Branch:        datasetEffectiveBranch(resolved.Ref.Branch),
+		Head:          resolved.Ref.Commit,
+		Commits:       page,
+		Limit:         limit,
+		Offset:        offset,
+		Truncated:     truncated,
+		Gaps:          datasetPageNormalizeGaps(gaps),
+	}
+	if totalKnown {
+		total := len(all)
+		out.Total = &total
+	}
+	if offset+len(page) < len(all) || (truncated && len(page) > 0 && offset+len(page) >= len(all)) {
+		out.HasMore = true
+	}
+	return out, nil
 }

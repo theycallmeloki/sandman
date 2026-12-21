@@ -4,19 +4,54 @@
 // time (views/Overview.js crashed with "inputSummary is not a function"
 // when the first real datum rendered).
 //
-// The API client is GET-only by construction: the dashboard is read-only.
+// The dashboard is read-only except for guarded promotion plan/apply calls.
+// `api` is GET-only by construction; `promotionPost` is the sole mutation
+// helper and rejects any path outside /promotions.
 
 export async function api(path) {
   const r = await fetch("/api/v1" + path, { headers: { Accept: "application/json" } });
   if (!r.ok) {
     let msg = String(r.status);
+    let data = null;
     try {
-      const j = await r.json();
-      if (j && j.error) msg = j.error;
+      data = await r.json();
+      if (data && (data.error || data.code)) msg = data.error || data.code;
     } catch {}
-    throw new Error(msg);
+    const err = new Error(msg);
+    err.status = r.status;
+    err.code = (data && data.code) || "";
+    err.detail = data || null;
+    throw err;
   }
   return r.json();
+}
+
+// promotionPost is the narrowly scoped POST helper for /promotions/plan
+// (read-only preview) and /promotions (guarded apply/rollback). It keeps the
+// promotion error envelope (code, status, blocking, current/expected heads)
+// on the thrown Error so the page can render refusals and recover by key.
+export async function promotionPost(path, body) {
+  if (!String(path || "").startsWith("/promotions")) {
+    throw new Error("only promotion endpoints may be posted from the dashboard");
+  }
+  const r = await fetch("/api/v1" + path, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
+  let data = null;
+  try {
+    data = await r.json();
+  } catch {}
+  if (!r.ok) {
+    const msg = (data && (data.error || data.code)) || String(r.status);
+    const err = new Error(msg);
+    err.status = r.status;
+    err.code = (data && data.code) || "";
+    err.detail = data || null;
+    throw err;
+  }
+  return data;
 }
 
 export function shortID(id) {

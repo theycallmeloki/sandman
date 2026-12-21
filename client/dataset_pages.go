@@ -397,3 +397,51 @@ func (c *Client) DatasetConsumers(q DatasetConsumersQuery) (DatasetConsumers, er
 	err := c.do("GET", "/api/v1/datasets/consumers?"+v.Encode(), nil, &out)
 	return out, err
 }
+
+// ---- history ----
+
+// DatasetHistoryCommit mirrors the bounded commit metadata emitted on the
+// history timeline (the same fields as the overview commit header).
+type DatasetHistoryCommit = DatasetOverviewCommit
+
+// DatasetHistory is the paginated commit parent-chain document for
+// GET /api/v1/datasets/history. Total is explicit JSON null when the chain
+// could not be counted within the traversal bounds.
+type DatasetHistory struct {
+	SchemaVersion int                    `json:"schemaVersion"`
+	Repo          string                 `json:"repo"`
+	Branch        string                 `json:"branch,omitempty"`
+	Head          string                 `json:"head"`
+	Commits       []DatasetHistoryCommit `json:"commits"`
+	Total         *int                   `json:"total"`
+	Limit         int                    `json:"limit"`
+	Offset        int                    `json:"offset"`
+	HasMore       bool                   `json:"hasMore"`
+	Truncated     bool                   `json:"truncated"`
+	Gaps          []DatasetGap           `json:"gaps"`
+}
+
+// DatasetHistoryQuery selects the revision and page for
+// GET /api/v1/datasets/history.
+type DatasetHistoryQuery struct {
+	Repo   string
+	Ref    string
+	Limit  int
+	Offset int
+}
+
+// DatasetHistory requests GET /api/v1/datasets/history.
+func (c *Client) DatasetHistory(q DatasetHistoryQuery) (DatasetHistory, error) {
+	v := url.Values{}
+	v.Set("repo", q.Repo)
+	v.Set("ref", q.Ref)
+	if q.Limit > 0 {
+		v.Set("limit", strconv.Itoa(q.Limit))
+	}
+	if q.Offset > 0 {
+		v.Set("offset", strconv.Itoa(q.Offset))
+	}
+	var out DatasetHistory
+	err := c.do("GET", "/api/v1/datasets/history?"+v.Encode(), nil, &out)
+	return out, err
+}

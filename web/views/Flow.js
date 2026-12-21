@@ -186,7 +186,8 @@ export default {
       <div class="chain" v-if="pipelines.length">
         <div class="chain-col" v-if="layout.sources.length">
           <div class="chain-col-head">sources</div>
-          <span v-for="s in layout.sources" :key="s.repo" class="pill">{{ s.repo }}</span>
+          <a v-for="s in layout.sources" :key="s.repo" class="pill link"
+             :href="'#/datasets/' + encodeURIComponent(s.repo) + '/' + encodeURIComponent(s.branch || 'master') + '/browse'">{{ s.repo }}<template v-if="s.branch && s.branch !== 'master'">@{{ s.branch }}</template></a>
         </div>
         <template v-for="(col, i) in pipelineCols" :key="'col' + col.map((p) => p.name).join('+')">
           <div class="chain-arrow" :class="{ live: colLive(i + 1) }">▶</div>
