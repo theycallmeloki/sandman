@@ -1221,7 +1221,10 @@ organized around questions, not resource types:
   `#/datasets/<repo>/<ref>/<tab>` for Browse, Preview, Compare, Lineage,
   Quality, History, Consumers, Promote, and Rollback. Tabs/deep links keep
   file paths, base/compare refs, and pagination in the hash query; the page
-  loads bounded dataset page APIs and links into pipelines/jobs. Promote and
+  loads bounded dataset page APIs and links into pipelines/jobs. Profiling is
+  available through `GET /api/v1/datasets/profile` and the client SDKs; usage
+  and bounds are in [docs/dataset-exploration.md](docs/dataset-exploration.md).
+  Promote and
   Rollback render the full read-only plan (blocking, warnings, diff,
   validation, provenance, downstream, delivery) and allow a confirmed,
   idempotency-keyed apply through the guarded `POST /api/v1/promotions`
@@ -1328,9 +1331,11 @@ Data-plane CLI verbs default to the local daemon
   `docs/job-compare.md` and `docs/backfill.md` document comparison and
   historical backfill; `docs/workflows.md` collects copy-pasteable
   end-to-end examples for manifests, replay, artifacts, projects, watch,
-  and backfill; `docs/json-contracts.md` defines the shared JSON output
-  conventions, schema versions, error envelopes, exit codes, and redaction
-  rules; `docs/workspace-model.md` documents workspace/environment
+   and backfill; `docs/json-contracts.md` defines the shared JSON output
+   conventions, schema versions, error envelopes, exit codes, and redaction
+   rules; `docs/dataset-exploration.md` documents dataset page usage, preview
+   and profiling bounds, promotion/rollback actions, and accessibility
+   behavior; `docs/workspace-model.md` documents workspace/environment
   declarations, ownership, project bindings, and the deferred identity/RBAC/
   multi-tenancy boundary.
 - **Explain and recovery**: `sandman explain pipeline|job|commit|worker

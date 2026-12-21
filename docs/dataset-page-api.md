@@ -13,7 +13,8 @@ and `/overview` expose the revision's effective selector bindings and stored
 contract/drift evaluation records, and full drift reports are retrieved from
 `GET /api/v1/contracts/evaluations/{evaluationId}`. Bounded dataset profiling is available at
 `GET /api/v1/datasets/profile` ([dataset-profiling.md](dataset-profiling.md)).
-Related: [`dataset-analysis.md`](dataset-analysis.md),
+Related: [`dataset-exploration.md`](dataset-exploration.md),
+[`dataset-analysis.md`](dataset-analysis.md),
 [`dataset-analysis-contracts.md`](dataset-analysis-contracts.md),
 [`promotion.md`](promotion.md),
 [`adr/0004-dataset-promotion.md`](adr/0004-dataset-promotion.md),

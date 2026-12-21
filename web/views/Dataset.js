@@ -987,7 +987,7 @@ export default {
         <b>{{ repo }}@{{ ref }}</b>
       </div>
 
-      <form class="ds-toolbar" @submit.prevent="goRevision">
+      <form class="ds-toolbar" aria-label="dataset revision" @submit.prevent="goRevision">
         <input class="ds-input" v-model="revisionRepo" placeholder="repo" aria-label="repository">
         <span class="muted">@</span>
         <input class="ds-input" v-model="revisionRef" placeholder="ref" aria-label="revision">
@@ -1036,7 +1036,7 @@ export default {
           <div v-if="tab === 'browse'">
             <EvaSection title="Browse files">
               <template #actions>
-                <form class="ds-toolbar" @submit.prevent="applyBrowse(0)">
+                <form class="ds-toolbar" aria-label="browse files filter" @submit.prevent="applyBrowse(0)">
                   <input class="ds-input" v-model="prefix" placeholder="literal prefix" aria-label="prefix">
                   <select class="filter" v-model="sort" aria-label="sort order">
                     <option value="path">sort: path</option>
@@ -1071,7 +1071,7 @@ export default {
           <div v-if="tab === 'preview'">
             <EvaSection title="File preview">
               <template #actions>
-                <form class="ds-toolbar" @submit.prevent="openPreviewPath">
+                <form class="ds-toolbar" aria-label="preview file" @submit.prevent="openPreviewPath">
                   <input class="ds-input" v-model="previewPath" placeholder="file path" aria-label="file path">
                   <EvaButton size="sm" tone="amber" type="submit">preview</EvaButton>
                 </form>
@@ -1102,7 +1102,7 @@ export default {
                   <div v-if="file.preview.kind === 'text'" class="logs">{{ file.preview.text }}</div>
                   <pre v-else-if="file.preview.kind === 'json'" class="json">{{ previewJson() }}</pre>
                   <div v-else-if="file.preview.kind === 'table'" class="ds-table-wrap">
-                    <table v-if="previewRows().length">
+                    <table v-if="previewRows().length" :aria-label="'preview rows for ' + file.path">
                       <thead><tr><th v-for="col in previewColumns" :key="col.key">{{ col.label }}</th></tr></thead>
                       <tbody>
                         <tr v-for="row in previewRows()" :key="row.idx">
@@ -1128,7 +1128,7 @@ export default {
           <div v-if="tab === 'compare'">
             <EvaSection title="Compare revisions">
               <template #actions>
-                <form class="ds-toolbar" @submit.prevent="applyCompare">
+                <form class="ds-toolbar" aria-label="compare revisions" @submit.prevent="applyCompare">
                   <input class="ds-input" v-model="compareFrom" placeholder="from ref (blank = parent)" aria-label="from revision">
                   <span class="muted">→</span>
                   <input class="ds-input" v-model="compareTo" :placeholder="'to ref (' + (overview.revision.commit || ref) + ')'" aria-label="to revision">
@@ -1344,7 +1344,7 @@ export default {
                   <span class="k">current promotion</span><span>{{ overview.promotion.latestRecordId || "none" }}<span v-if="overview.promotion.activePromotionId"> · active {{ overview.promotion.activePromotionId }}</span></span>
                 </div>
               </EvaCard>
-              <form class="ds-form" @submit.prevent="previewPromote">
+              <form class="ds-form" aria-label="promote options" @submit.prevent="previewPromote">
                 <label>destination <input class="ds-input" v-model="promoteDest" placeholder="repo@branch" aria-label="destination"></label>
                 <label>validation policy
                   <select class="filter" v-model="promotePolicy" aria-label="validation policy">
@@ -1429,7 +1429,7 @@ export default {
                   <span class="k">rollback available</span><span>{{ overview.promotion.rollbackAvailable }}</span>
                 </div>
               </EvaCard>
-              <form class="ds-form" @submit.prevent="previewRollback">
+              <form class="ds-form" aria-label="rollback options" @submit.prevent="previewRollback">
                 <label>destination <input class="ds-input" v-model="rollbackDest" placeholder="repo@branch" aria-label="rollback destination"></label>
                 <label>promotion id <input class="ds-input" v-model="rollbackPromoId" placeholder="optional promo- id" aria-label="promotion id"></label>
                 <label>validation policy

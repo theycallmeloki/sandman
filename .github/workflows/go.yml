@@ -67,6 +67,9 @@ jobs:
       - name: Test metacontroller worker hook
         run: node --test deploy/k8s/test/sync.test.js
 
+      - name: Test dashboard helpers and dataset accessibility
+        run: make test-web
+
       - name: Lifecycle and state documentation policy
         # Deterministic required-doc/link checks plus targeted state-ownership
         # and lifecycle model alignment guards; no full-suite scan.
