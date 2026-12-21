@@ -1,0 +1,260 @@
+# Fourth-audit verification and evidence index
+
+This document is the fourth-audit verification and evidence index. It maps
+findings `C1`-`C12` and milestones `M10`-`M14` to reproducible tests/commands,
+benchmark evidence, compatibility coverage, design/runbook references, and
+explicit limitations. The permanent `C1`-`C8` reproduction fixture map is in
+[`fourth-audit-fixtures.md`](fourth-audit-fixtures.md).
+
+## Provenance and evidence classes
+
+- **Evidence baseline tree:** current tree at `f12f804`
+  (`chore(release): pin worker-v0.3.42`). Third-audit evidence through
+  v0.3.29 remains in [`third-audit-verification.md`](third-audit-verification.md).
+- **Audit date for this index:** 2026-12-21.
+- **Implementation milestones:** `M10` correctness fixes (`C1`-`C8`) plus the
+  revision-assessment design contract (`C9`); `M11` deep consistency check
+  (`C10`) plus the reverse-provenance design contract (`C11`); `M12`
+  adoption/integration design contracts (`C12`); `M13` qualification/operator/
+  benchmark/compatibility evidence tooling; `M14` this evidence index and the
+  `C1`-`C8` fixture map.
+
+Evidence labels used below:
+
+| Label | Meaning |
+| --- | --- |
+| **test** | Deterministic executable test/fixture exists in the tree. Where marked verified, the named command was run for this index and passed. |
+| **design** | Normative design contract/schema exists; implementation is not present in this tree. Not a runtime pass. |
+| **measured** | Measurement/observation artifact recorded in repository docs/JSONL with stated environment and caveats; not re-run during this documentation pass unless marked verified. |
+| **deferred** | Not run or not qualified; recorded as an explicit limitation rather than a pass. |
+
+## Milestone map (M10-M14)
+
+| Milestone | Scope | Primary evidence |
+| --- | --- | --- |
+| M10 | Correctness fixes C1-C8 (promotion producer eligibility, quality evidence durability, backup consistency, zero-datum quality, outcome dimensions/partial quality, upload completion durability, deadline precedence, managed commit abandonment) and revision-assessment design contract C9 | [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), [promotion.md](promotion.md), [backup.md](backup.md), [quality-gates.md](quality-gates.md), [streaming-transfer.md](streaming-transfer.md), [deadlines.md](deadlines.md), [revision-assessment.md](revision-assessment.md), [ADR 0009](adr/0009-revision-assessment.md) |
+| M11 | Deep semantic consistency check C10 and reverse-provenance index design contract C11 | [deep-check.md](deep-check.md), [ADR 0007](adr/0007-deep-consistency-check.md), `internal/consistency`, [ADR 0010](adr/0010-reverse-provenance-index.md) |
+| M12 | Adoption/integration design contracts C12: source connectors/cloud connectors, dataset contracts, event bus, workspace environments | [ADR 0008](adr/0008-source-connectors.md), [cloud-connector-abstraction.md](cloud-connector-abstraction.md), [ADR 0011](adr/0011-dataset-contracts.md), [adr 0012](adr/0012-event-bus.md), [ADR 0013](adr/0013-workspace-environments.md), schema files under `docs/` |
+| M13 | Qualification, operator-experience, benchmark-history, released-binary compatibility, and sustained-workload evidence tooling | [qualification-levels.md](qualification-levels.md), [operator-experience-metrics.md](operator-experience-metrics.md), [clean-environment-qualification.md](clean-environment-qualification.md), [benchmark-history.md](benchmark-history.md), [compatibility-binary-matrix.md](compatibility-binary-matrix.md), [sustained-workload.md](sustained-workload.md) |
+| M14 | Fourth-audit verification/evidence index and permanent C1-C8 fixture map (this change) | This document, [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), [correctness-invariants.md](correctness-invariants.md#10-enforcement-and-ci) |
+
+## Verification commands at a glance
+
+```sh
+# C1-C8 permanent reproduction fixtures (root package)
+CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^(TestPromotionC1|TestPromotionC2|TestBackupC3|TestBackupCaptureReferenceSkewFaultsAreRefused|TestZeroDatumQualityFixtures|TestJobOutcomeIndependentDimensions|TestLegacyJobOutcomeDerivedOnRead|TestJobOutcomeManifestAndWireContract|TestPartialFailureQualityEvaluationBeforePublication|TestResumableUploadCompletionPersistenceFailureFixture|TestUploadCompletionReconciliationOutcomes|TestUploadCompletionCrashWindowsAndCommitFinish|TestDeadlineDuringSlowFailingQualityCheckSettlesTimeout|TestCancelDuringSlowQualityCheckPropagatesSettlement|TestRejectedQualityJobAbandonsManagedOutputCommit|TestStartupRecoveryAbandonsTerminalRejectedOpenCommit|TestManagedCommitRetainedPartialRecoveryUploadsStagedOutput|TestManagedCommitDiscardCleanupIsNonDestructive|TestManagedCommitDiagnosticsAcrossHealthGCAndPromotion)' .
+
+# C7 package-local fixtures
+CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^(TestCustomCheckTimeoutBoundedByJobDeadline|TestCustomCheckCancellationPropagates)$' ./internal/quality
+CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^(TestSettlementDeadlinePrecedenceOverEgressFailure|TestSettlementDeadlineBeforePublicationPublishesEmptyKilledRevision)$' ./internal/jobs
+
+# C10 deep consistency check (engine, API, CLI, restore drill)
+CGO_ENABLED=0 go test -count=1 -timeout 5m ./internal/consistency \
+  -run '^(TestPerCheckViolations|TestDefaultDoesNotHashAndVerifyBlobsDoes|TestAllowancesAndInFlight|TestScopesAndErrors|TestExplicitJobDeletionAndBackupAllowances|TestBoundsAndDeterminism)$'
+CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestDeepCheckAPIContractAndReadOnly$' .
+CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestCheckDeepCLIContract$' ./internal/cli
+CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^(TestRunDrillDeepValid|TestRunDrillDeepViolationAndSkipRecordCheck)$' ./internal/backup
+
+# M13 deterministic qualification/tooling checks
+scripts/check-qualification-registry.sh
+scripts/qualification-matrix.sh --check
+scripts/benchmark-history-test.sh
+scripts/compat-matrix-test.sh
+scripts/qualify-clean-env-test.sh
+scripts/sustained-workload-test.sh
+
+# Shared bounded gates (see release-qualification.md; `make` equivalent)
+scripts/check-lifecycle-docs-policy.sh --static-only
+```
+
+The repository's bounded lifecycle/state documentation policy gate validates
+required docs, relative links in the fixed policy documents, and policy
+anchors; CI and `scripts/release-qualify` additionally run the Go sync guards.
+`make` targets are documented in [`release-qualification.md`](release-qualification.md);
+this worker image has no `make` binary, so the commands above were invoked
+directly.
+
+## Finding resolution evidence (C1-C12)
+
+Permanent `C1`-`C8` fixture details, invariants, and boundaries are in
+[`fourth-audit-fixtures.md`](fourth-audit-fixtures.md).
+
+| Finding | Behavior / status | Executable evidence | Design / runbook |
+| --- | --- | --- | --- |
+| C1 | **Resolved (M10).** Promotion planning enforces producer execution eligibility; failed/partial/killed/skipped/quality-rejected producers and missing/invalid evidence block under `require`; explicit bounded audited override is request/plan pinned and persisted; default remains strict. | **test (verified):** `TestPromotionC1FailedProducerFixtureBlockedByDefault`, `TestPromotionC1ProducerEligibilityStateMatrix`, `TestPromotionC1AuditedOverride` (`promotion_eligibility_evidence_test.go`). | [promotion.md](promotion.md#producer-execution-eligibility-c1), [ADR 0009](adr/0009-revision-assessment.md) |
+| C2 | **Resolved (M10).** Quality contract bound to execution/revision identity, persisted in job record + embedded report + protected mirror; six quality evidence states classified; missing/wrong/tampered evidence blocks promotion under `require` and survives retention/GC and job-record deletion. | **test (verified):** `TestPromotionC2QualityContractPersistedAndPlanEvidence`, `TestPromotionC2EvidenceFailureTaxonomyAndApply`, `TestPromotionC2RetainedQualityEvidenceSurvivesRetentionAndGC`, `TestPromotionC2RetainedQualityEvidenceBlocksWhenJobRecordMissing` (`promotion_eligibility_evidence_test.go`); broader `TestQuality*` suite. | [promotion.md](promotion.md#quality-evidence-contract-and-durability-c2), [quality-gates.md](quality-gates.md) |
+| C3 | **Resolved (M10).** Backup snapshots are semantically consistent: dangling job output/ref skew is detected by semantic verification and refused by scheduled backup; concurrent finish/capture skew is prevented by the store write lock/metadata barrier. | **test (verified):** `TestBackupC3DanglingJobOutputFixture`, `TestBackupC3ConcurrentJobFinishIsConsistent` (`backup_consistency_c3_test.go`), `TestBackupCaptureReferenceSkewFaultsAreRefused` (`backup_properties_test.go`), `TestBackupScheduleVerifiesSemanticInconsistency`; broader `TestBackup*` suite. | [backup.md](backup.md#consistent-backup-snapshots), [backup.md](backup.md#semantic-verification) |
+| C4 | **Resolved (M10).** Zero-datum jobs classify `legitimate_empty` / `unresolved_pairing` / `configured_empty` / `violating` in `zero_datum.json`; declared quality contracts are evaluated before success settlement and rejection fails without opening/publishing output. | **test (verified):** `TestZeroDatumQualityFixtures` (`zero_datum_quality_test.go`). | [quality-gates.md](quality-gates.md#zero-datum-quality-outcomes) |
+| C5 | **Resolved (M10).** Execution, data quality, and publication outcome dimensions are independent and additive; partial-failure output is merged and quality-evaluated against the real failure ratio before publication; default partial policy `retain`, explicit `publish`/`quarantine`, failed gate suppresses production. | **test (verified):** `TestJobOutcomeIndependentDimensions`, `TestLegacyJobOutcomeDerivedOnRead`, `TestJobOutcomeManifestAndWireContract` (`outcome_dimensions_test.go`), `TestPartialFailureQualityEvaluationBeforePublication` (`partial_output_quality_test.go`). | [quality-gates.md](quality-gates.md#result-outcome-dimensions-and-versioning), [quality-gates.md](quality-gates.md#partial-failure-and-execution-vs-quality-vs-publication-policy) |
+| C6 | **Resolved (M10).** Resumable upload completion is driven by a durable commit operation id; session acknowledgement is reconciled from the commit authority across `never-applied`/`prepared`/`applied`/`unacknowledged` states and crash/persistence-failure windows without duplicate ops or appended bytes. | **test (verified):** `TestResumableUploadCompletionPersistenceFailureFixture`, `TestUploadCompletionReconciliationOutcomes`, `TestUploadCompletionCrashWindowsAndCommitFinish` (`upload_completion_test.go`). | [streaming-transfer.md](streaming-transfer.md#resumable-upload-sessions) |
+| C7 | **Resolved (M10).** Whole-job deadline/cancellation takes deterministic precedence over slow/late quality, quarantine, egress, and settlement outcomes; timeout evidence is persisted, resources released, and partial output/quarantine not written after expiry; custom quality check timeout/cancel propagates. | **test (verified):** `TestDeadlineDuringSlowFailingQualityCheckSettlesTimeout`, `TestCancelDuringSlowQualityCheckPropagatesSettlement` (`deadline_quality_regression_test.go`); `TestCustomCheckTimeoutBoundedByJobDeadline`, `TestCustomCheckCancellationPropagates` (`internal/quality/command_test.go`); `TestSettlementDeadlinePrecedenceOverEgressFailure`, `TestSettlementDeadlineBeforePublicationPublishesEmptyKilledRevision` (`internal/jobs/settlement_deadline_test.go`). | [deadlines.md](deadlines.md#deterministic-settlement) |
+| C8 | **Resolved (M10).** Terminal non-publication dispositions of managed output commits are explicit (`abandoned`/`retained`/`discarded`), never left open; startup recovery converges the crash window; diagnostics/GC/retention/promotion respect managed-commit lifecycle safety. | **test (verified):** `TestRejectedQualityJobAbandonsManagedOutputCommit`, `TestStartupRecoveryAbandonsTerminalRejectedOpenCommit`, `TestManagedCommitRetainedPartialRecoveryUploadsStagedOutput`, `TestManagedCommitDiscardCleanupIsNonDestructive` (`commit_lifecycle_abandoned_test.go`), `TestManagedCommitDiagnosticsAcrossHealthGCAndPromotion` (`managed_commit_diagnostics_test.go`). | [quality-gates.md](quality-gates.md#managed-output-commit-disposition), [correctness-invariants.md](correctness-invariants.md) |
+| C9 | **Design contract only (M10); implementation pending `sandman-8o5`.** Immutable per-terminal-job revision assessment and production-eligibility decision, schema/rules/reason codes documented; no durable assessment persistence or runtime API/tests in this tree. Promotion continues to project the same rules through C1/C2 checks. | **design:** [revision-assessment.md](revision-assessment.md), [revision-assessment.schema.json](revision-assessment.schema.json), [ADR 0009](adr/0009-revision-assessment.md). No executable assessment tests exist yet; see limitations. | [ADR 0009](adr/0009-revision-assessment.md), [correctness-invariants.md](correctness-invariants.md#revision-assessment-and-production-eligibility) |
+| C10 | **Implemented (M11).** Strictly read-only deep semantic graph checker over durable state; stable finding codes/severities/allowances, deterministic report ordering/bounds, API `POST /api/v1/check/deep`, Go client `CheckDeep`, CLI `check --deep`, and `backup restore-drill --deep`; metadata-only by default with opt-in `--verify-blobs`. | **test (verified):** `TestPerCheckViolations`, `TestDefaultDoesNotHashAndVerifyBlobsDoes`, `TestAllowancesAndInFlight`, `TestScopesAndErrors`, `TestExplicitJobDeletionAndBackupAllowances`, `TestBoundsAndDeterminism` (`internal/consistency/checks_test.go`); `TestDeepCheckAPIContractAndReadOnly` (`deep_check_api_test.go`); `TestCheckDeepCLIContract` (`internal/cli/check_deep_test.go`); `TestRunDrillDeepValid`, `TestRunDrillDeepViolationAndSkipRecordCheck` (`internal/backup/drill_deep_test.go`). | [deep-check.md](deep-check.md), [ADR 0007](adr/0007-deep-consistency-check.md) |
+| C11 | **Design contract only (M11); implementation pending `sandman-77t`.** Durable checksummed reverse-provenance index projection, self-healing rebuild/backfill, and query contracts are specified; no index package, route, or runtime tests in this tree. Current lineage/impact/trace use existing output index/load paths. | **design:** [ADR 0010](adr/0010-reverse-provenance-index.md). No executable provenance-index tests exist yet; see limitations. | [ADR 0010](adr/0010-reverse-provenance-index.md), [trace.md](trace.md), [dataset-analysis.md](dataset-analysis.md) |
+| C12 | **Design contracts only (M12); implementation not scheduled.** Source connector framework (S3/PostgreSQL plus extension points) and cloud connector abstraction; versioned dataset contracts/drift; durable structured event bus; explicit workspace/environment model. Schemas and invariants are specified; no runtime packages/routes/tests exist for these features. | **design:** [ADR 0008](adr/0008-source-connectors.md), [cloud-connector-abstraction.md](cloud-connector-abstraction.md), [ADR 0011](adr/0011-dataset-contracts.md), [dataset-contract.schema.json](dataset-contract.schema.json), [dataset-drift.schema.json](dataset-drift.schema.json), [ADR 0012](adr/0012-event-bus.md), [event-bus.schema.json](event-bus.schema.json), [ADR 0013](adr/0013-workspace-environments.md), [workspace.schema.json](workspace.schema.json). Existing `watch`/git-source tests remain the current connector implementation. | Linked ADRs and schemas above |
+
+## Command results
+
+Observed for this index on 2026-12-21 in the worktree (Go 1.26.5,
+`CGO_ENABLED=0`; `make` unavailable, scripts invoked directly):
+
+| Command | Result |
+| --- | --- |
+| Targeted C1-C8 root fixture command (see above) | **PASS** |
+| `internal/quality` C7 fixture command | **PASS** |
+| `internal/jobs` C7 fixture command | **PASS** |
+| `internal/consistency` C10 suite command | **PASS** |
+| `TestDeepCheckAPIContractAndReadOnly` | **PASS** |
+| `TestCheckDeepCLIContract` | **PASS** |
+| `internal/backup` deep-drill commands | **PASS** |
+| `scripts/check-qualification-registry.sh` | **PASS**: `20 features (L1=0, L2=1, L3=3, L4=16, L5=0, L6=0)` |
+| `scripts/qualification-matrix.sh --check` | **PASS**: generated JSON/Markdown up to date (`20 features`, `implemented=20`) |
+| `scripts/benchmark-history-test.sh` | Pending/see below |
+| `scripts/compat-matrix-test.sh` | Pending/see below |
+| `scripts/check-lifecycle-docs-policy.sh --static-only` | Run after final documentation edit (dispatcher also runs it) |
+| `scripts/qualify-clean-env-test.sh`, `scripts/sustained-workload-test.sh` | Not run for this docs pass; deterministic self-tests documented in their docs |
+
+Full `go test . ./internal/...`, race, conformance, Docker, and live-cluster
+suites were not re-run for this documentation pass; their established wiring
+and third-audit evidence remain in [release-qualification.md](release-qualification.md)
+and [test-environment.md](test-environment.md).
+
+## Benchmark evidence and limitations
+
+Canonical benchmark records remain:
+
+- [`benchmark-baselines.md`](benchmark-baselines.md): M6 large-scale measured
+  single-sample baselines with raw JSONL under `testdata/benchmarks/`.
+- [`benchmarks.md`](benchmarks.md): benchmark matrix, B9 backfill scaling,
+  large-scale scenarios, optimization passes, and budget policy.
+- [`benchmark-history.md`](benchmark-history.md): provenance-bearing
+  release-over-release history/comparison/report tooling; checked-in entries
+  are the v0.3.25 (`73b557c`) captures, with no v0.3.29/current release
+  capture.
+- `scripts/benchmark-budgets/{smoke,full}.yaml` and
+  `scripts/check-benchmark-budgets`; `scripts/benchmarks.sh`.
+- Full qualification metrics remain opt-in via
+  `SANDMAN_BENCH_QUALIFY_METRICS`; CI runs smoke benchmarks/budget config
+  validation only.
+
+Fourth-audit changes did not introduce new full-scale benchmark captures.
+Recorded evidence and limits therefore remain:
+
+- **Measured baselines are single-sample and environment-limited:** the M6
+  full captures ran on near-full ext4 (~11-12 GiB free), which distorts
+  storage-bound scenarios; the 1M `PublicationRecovery` run emitted verified
+  metrics but had no final PASS line before wrapper-timeout cleanup. Do not
+  cite these as clean-runner qualification.
+- **Unrun full targets remain deferred:** 1M `RetentionSweep` (only 100k
+  tmpfs override measured), full `TriggerRecovery` sizes (optional/advisory),
+  full 1M ext4 post-optimization re-measurement, `BenchmarkResolveView100kHistory`
+  (not in tree; nightly emits a notice until `sandman-wcb.9.3`), and the full
+  50 GiB file / 8 GiB cgroup streaming qualification (only scaled 1 GiB
+  materialization evidence exists; see [streaming-transfer.md](streaming-transfer.md)).
+- **No clean-runner full re-baseline:** full-profile budgets remain initial
+  generous ceilings derived from the caveated captures; re-baseline before
+  tightening tolerances.
+- **History tool covers existing captures only:** `scripts/benchmark-history-test.sh`
+  deterministically tests record/compare/report and tamper rejection; it does
+  not produce new measurements. Checked-in history is v0.3.25 only.
+
+## Compatibility evidence and limitations
+
+- **Contract-fixture compatibility matrix:** `make test-compatibility`
+  (`CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .`)
+  plus `testdata/compatibility/expected-outcomes.json` and
+  reconstructed migration fixtures in `testdata/migrations/`. Covers old/new
+  CLI/daemon/worker wire and state compatibility; see [compatibility.md](compatibility.md).
+- **Released-binary harness:** offline deterministic self-test
+  `make test-compatibility-binary` (`scripts/compat-matrix-test.sh`) is wired
+  into CI correctness and `release-qualify`; the real network/Docker matrix
+  (`scripts/compat-matrix.sh` / `make test-compatibility-releases`) is opt-in
+  and scheduled in `.github/workflows/compatibility-releases.yml`.
+- **Observed released-binary run:** `testdata/compatibility/binary-matrix-observed-v0.3.30-v0.3.31.json`
+  records 43 cases: 33 pass, 8 expected-fail, 2 unsupported, 0 mismatches
+  against actual v0.3.30/v0.3.31 assets on linux-amd64; timings are single-host
+  observations, not thresholds. Active-job cases require local Docker and the
+  configured alpine image; missing prerequisites record `unsupported` rather
+  than a fabricated pass.
+- **Additive fourth-audit record fields:** C2 quality contract/mirror, C5
+  outcome dimensions (additive/`omitempty` with legacy derivation on read), C6
+  upload `operationId`/completion session fields, and C8 managed-commit
+  `lifecycle`/`managedJobId` are additive schemaVersion-1 fields; legacy
+  records remain readable and unknown fields are ignored per compatibility
+  rules. Deep-check report and restore-drill deep fields are additive
+  (`schemaVersion: 1`).
+- **Limitations:** no retained old-release binaries are executed in the
+  deterministic contract matrix (it pins extracted wire/record contracts);
+  the released-binary observed pair is v0.3.30/v0.3.31, not current
+  v0.3.42; and C9-C12 features have no released-binary compatibility evidence
+  because they are design-only/partially unimplemented. Newer record schema
+  versions are refused or reported explicitly rather than silently accepted.
+
+## Qualification and operator evidence (M13)
+
+- **Feature qualification registry/matrix:** [qualification-levels.md](qualification-levels.md),
+  [qualification-registry.json](qualification-registry.json),
+  [qualification-matrix.md](qualification-matrix.md). Checks:
+  `scripts/check-qualification-registry.sh` (verified PASS: 20 features;
+  L2=1, L3=3, L4=16, L5=0, L6=0) and `scripts/qualification-matrix.sh --check`
+  (verified PASS: JSON/Markdown up to date). The registry still records
+  **L5=0 and L6=0** — no feature is claimed operator- or release-qualified.
+- **Operator experience and clean environment:** [operator-experience-metrics.md](operator-experience-metrics.md)
+  and [clean-environment-qualification.md](clean-environment-qualification.md)
+  define the six-workflow/15-command baseline and `scripts/qualify-clean-env.sh`.
+  These are opt-in measurement procedures, not per-PR timing gates; no clean
+  environment qualification JSON result is checked in, so L5 remains unearned.
+- **Sustained workload:** [sustained-workload.md](sustained-workload.md) and
+  `scripts/sustained-workload.sh` provide a resumable multi-day campaign plus
+  `scripts/sustained-workload-test.sh` smoke test. The multi-day campaign has
+  **not** been executed; only the bounded smoke test is documented.
+- **Document-intelligence reference:** [reference-document-intelligence.md](reference-document-intelligence.md)
+  and `scripts/document-intelligence-reference-test.sh` cover the reference
+  project/CI qualification; this is reference-project evidence, not a new
+  runtime connector/contract feature.
+
+## Explicit limitations and deferred items
+
+1. **C9 revision assessment is design-only.** No `internal/assessment`
+   package, persistence, promotion/query integration, legacy derivation, or
+   state-inventory/migration wiring exists in this tree (pending
+   `sandman-8o5`). Do not report assessment runtime behavior or deep-check
+   validation of assessments as verified; promotion C1/C2 remain the
+   authoritative runtime rules.
+2. **C11 reverse provenance index is design-only.** No durable
+   `provenance.jsonl` projection, rebuild/backfill path, or query API exists
+   in this tree (pending `sandman-77t`); lineage/impact/trace use existing
+   index/load paths.
+3. **C12 adoption/integration contracts are design-only.** Source connectors
+   (including cloud connector abstraction), dataset contracts/drift, event
+   bus, and workspace/environment model have ADRs and schemas only — no
+   connector runtime, contract evaluator/bindings, event log/subscription
+   runtime, or workspace state/RBAC implementation, and therefore no runtime
+   tests/commands/compatibility evidence. They must not be claimed as
+   implemented features.
+4. **Deep check C10 limits:** metadata-only by default (`--verify-blobs` is
+   opt-in and bounded); never reads/compares secret values; does not
+   re-execute quality checks/transforms, probe images, recompute promotions,
+   or require historical promotion head equality; triggers, notifications,
+   quotas, backfills, transactions, and worker caches are outside the core v1
+   node/edge set; live scans are best-effort relative to concurrent mutations
+   (immutable extracted archives are deterministic); hitting deterministic
+   scan bounds marks the report incomplete/failed rather than clean.
+5. **Benchmark limits:** no clean-runner full re-baseline; unrun 1M
+   `RetentionSweep`, full `TriggerRecovery`, full 50 GiB / 8 GiB streaming
+   qualification, post-optimization 1M ext4 re-measurement, and missing
+   `BenchmarkResolveView100kHistory`; history captures stop at v0.3.25; M6
+   baselines are single-sample on near-full ext4 with the publication-recovery
+   cleanup caveat.
+6. **Compatibility limits:** deterministic matrix pins extracted contracts
+   (no old binaries); released-binary observed evidence is v0.3.30/v0.3.31 on
+   linux-amd64; real network/Docker matrix is opt-in; unsupported old-daemon
+   endpoints/features fail explicitly (no silent fallback).
+7. **Qualification limits:** L5 clean-environment and L6 release-gate
+   qualification are unearned for every registered feature; clean-environment
+   and operator-experience baselines are opt-in single-sample measurements
+   with manual/stopwatch steps excluded; sustained multi-day workload unrun.
+8. **C6 crash windows** are injected at documented persistence/commit
+   failpoints in-process, not arbitrary process kills; C7 uses a 200 ms
+   deadline with jitter-tolerant bounds.
