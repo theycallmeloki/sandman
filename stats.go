@@ -90,7 +90,12 @@ func fleet(state string, browseNow bool) []fleetNode {
 			if len(fields) > 6 {
 				ver = fields[6] // version column added later: old files omit it
 			}
-			if _, ok := seen[fields[0]]; !ok || src == "mdns" {
+			// Static (attach) wins over every learned row, here as
+			// in the daemon registry: the registry file may carry a
+			// gossip/mDNS address that is unreachable from this
+			// host (e.g. a home LAN IP seen from a remote VM),
+			// while the peers file pins the reachable one.
+			if cur, ok := seen[fields[0]]; !ok || src == "static" || (src == "mdns" && cur.Source != "static") {
 				seen[fields[0]] = fleetNode{fields[0], fields[1], docker, src, role, ver}
 			}
 		}
@@ -118,7 +123,9 @@ func fleet(state string, browseNow bool) []fleetNode {
 			if ver == "" {
 				ver = "-"
 			}
-			seen[e.Instance] = fleetNode{e.Instance, addr, textValue(e.Text, "docker"), "mdns", role, ver}
+			if cur, ok := seen[e.Instance]; !ok || cur.Source != "static" {
+				seen[e.Instance] = fleetNode{e.Instance, addr, textValue(e.Text, "docker"), "mdns", role, ver}
+			}
 		}
 	}
 	// A node's own registry excludes itself (a peer list is for peers), so
@@ -145,7 +152,7 @@ func probeLocalDaemon(port int) (name, docker, version string) {
 	conn.SetDeadline(time.Now().Add(500 * time.Millisecond))
 	r := bufio.NewReader(conn)
 	w := bufio.NewWriter(conn)
-	if writeLine(w, "HELLO", ProtoVersion) != nil {
+	if writeHello(w) != nil {
 		return "", "", ""
 	}
 	ok, err := readLine(r)
@@ -171,7 +178,8 @@ func probeLocalDaemon(port int) (name, docker, version string) {
 // per maxAge. The dashboard polls on a ~2s ticker and a browse per frame
 // would block up to 2.5s, so long-lived consumers share a cache;
 // one-shot commands are short-lived processes and always browse fresh.
-// The browse merges over the registry file (mdns rows win), so live nodes
+// The browse merges over the registry file (mdns rows win, static rows
+// win over both), so live nodes
 // and versions are always visible — the file alone goes stale when the
 // daemon moves (observed: after a host became a worker, its frozen
 // registry file hid the host itself from the dashboard and showed the
@@ -222,7 +230,7 @@ func queryNodeStats(n fleetNode, timeout time.Duration) nodeStats {
 	r := bufio.NewReader(conn)
 	w := bufio.NewWriter(conn)
 
-	if err := writeLine(w, "HELLO", ProtoVersion); err != nil {
+	if err := writeHello(w); err != nil {
 		ns.Error = err.Error()
 		return ns
 	}

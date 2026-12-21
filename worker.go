@@ -349,7 +349,8 @@ func cmdWorker(args []string) {
 			}
 			go guard(func() {
 				routeConn(c, apiConns, textBackend{
-					nodeName: *name,
+					nodeName:  *name,
+					peerToken: peerTokenFromEnv(),
 					handleNodes: func(w *bufio.Writer) {
 						// a worker has no peer registry; an empty reply
 						// ends the daemon's registry-gossip dial cleanly

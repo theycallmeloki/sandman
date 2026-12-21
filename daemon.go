@@ -272,12 +272,15 @@ func cmdDaemon(args []string) {
 	// touch it; directly constructed daemons (tests, helpers) use the same
 	// accessor lazily.
 	d.runtime()
-	d.text = textBackend{nodeName: *name, handleNodes: d.handleNodes, handleStats: d.handleStats, handleRun: d.handleRun}
+	d.text = textBackend{nodeName: *name, peerToken: peerTokenFromEnv(), handleNodes: d.handleNodes, handleStats: d.handleStats, handleRun: d.handleRun}
 	if auth.enabled() {
 		log.Printf("sandmand: HTTP Basic Auth enabled for the API, MCP, and dashboard")
 	}
 	if d.workerToken != "" {
 		log.Printf("sandmand: worker token required for host registration and worker exec")
+	}
+	if d.text.peerToken != "" {
+		log.Printf("sandmand: peer token required for the text protocol (NODES/STATS/RUN)")
 	}
 	d.store.SetOnFinish(func() { d.stateChanged.signal() })
 	if *runner == "process" {
@@ -436,7 +439,7 @@ func (d *daemon) syncOnce() {
 	conn.SetDeadline(time.Now().Add(3 * time.Second))
 	r := bufio.NewReader(conn)
 	w := bufio.NewWriter(conn)
-	if writeLine(w, "HELLO", ProtoVersion) != nil {
+	if writeHello(w) != nil {
 		return
 	}
 	if ok, err := readLine(r); err != nil || len(ok) == 0 || ok[0] != "OK" {

@@ -61,8 +61,12 @@ Three deliberate omissions change how you operate:
 - **Optional auth on the wire.** Off by default (trusted-LAN): *the
   firewall is the auth*. Set `-auth-user` plus `-auth-password` /
   `$SANDMAN_AUTH_PASSWORD` to gate the HTTP API, MCP, and dashboard with
-  HTTP Basic Auth, and `SANDMAN_WORKER_TOKEN` to gate worker join and
-  `/exec`. See [Security posture](#security-posture).
+  HTTP Basic Auth, `SANDMAN_WORKER_TOKEN` to gate worker join and
+  `/exec`, and `SANDMAN_PEER_TOKEN` to gate the text protocol
+  (`RUN` included) when a node is reachable beyond the LAN — see
+  [docs/remote-attach.md](docs/remote-attach.md) for attaching a
+  remote host over a ZeroTier/NetBird overlay. See
+  [Security posture](#security-posture).
 
 ## Design principles
 
@@ -389,7 +393,10 @@ on the lab fleet, upgrade the **worker** (and use the new CLI); the daemon
 may stay at v0.2.53.
 
 Cross-subnet nodes (no multicast): `sandman attach wan-node 10.0.0.9:4242`
-adds a static peer; `detach` removes it.
+adds a static peer; `detach` removes it. The pinned address wins over
+gossip/mDNS, so a remote host can attach a daemon's overlay address
+without the LAN address overwriting it — full recipe in
+[docs/remote-attach.md](docs/remote-attach.md).
 
 ### Adding an execution worker
 
@@ -1568,8 +1575,11 @@ it reachable off-host.
   covers the rest
 - Trusted-LAN by default: HTTP Basic Auth is optional and covers the HTTP
   API/MCP/dashboard plus worker registration when configured; the text
-  protocol is unauthenticated and worker `/exec` is unauthenticated unless
-  `SANDMAN_WORKER_TOKEN` is set on both ends (see [Security posture](#security-posture))
+  protocol is unauthenticated unless `SANDMAN_PEER_TOKEN` is set on
+  daemons, workers, and clients, and worker `/exec` is unauthenticated
+  unless `SANDMAN_WORKER_TOKEN` is set on both ends (see
+  [Security posture](#security-posture) and
+  [docs/remote-attach.md](docs/remote-attach.md))
 - No automatic cluster scheduler: pipelines process commits in order, one
   job at a time per pipeline; parallelism and autoscaling are per-pipeline.
   Historical backfill is explicit (`sandman backfill plan|execute|status|cancel`;

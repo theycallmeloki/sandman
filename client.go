@@ -68,11 +68,14 @@ func clientRun(node, state, image string, env, argv []string) {
 	r := bufio.NewReader(conn)
 	w := bufio.NewWriter(conn)
 
-	if err := writeLine(w, "HELLO", ProtoVersion); err != nil {
+	if err := writeHello(w); err != nil {
 		die("connect: "+err.Error(), 1)
 	}
 	ok, err := readLine(r)
 	if err != nil || len(ok) == 0 || ok[0] != "OK" {
+		if len(ok) > 1 && ok[0] == "ERR" && ok[1] == "unauthorized" {
+			die("unauthorized: node requires SANDMAN_PEER_TOKEN (set the same value in this client's environment)", 1)
+		}
 		die("handshake failed", 1)
 	}
 

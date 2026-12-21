@@ -70,6 +70,15 @@ func (r *registry) loadStatic() error {
 		if len(f) > 2 {
 			p.Docker = f[2]
 		}
+		// The peers file pins name+addr (operator intent); metadata
+		// learned over the wire (docker/role/version) survives the
+		// re-read instead of being blanked every tick.
+		if old, ok := r.peers[p.Name]; ok {
+			if p.Docker == "" || p.Docker == "-" {
+				p.Docker = old.Docker
+			}
+			p.Role, p.Version, p.LastSeen = old.Role, old.Version, old.LastSeen
+		}
 		r.peers[p.Name] = p
 	}
 	for k, p := range r.peers {
@@ -150,6 +159,21 @@ func (r *registry) mergeSync(name, addr, docker, role, version string) {
 	}
 	if role == "" {
 		role = "daemon"
+	}
+	// Static wins: attach is operator intent. Gossip carries the
+	// address the peer's LAN knows it by, which is unreachable from
+	// a remote/overlay client that attached the overlay address —
+	// overwriting it would poison exactly the view attach exists to
+	// fix. Refresh metadata and liveness, never the pinned addr.
+	if old, ok := r.peers[name]; ok && old.Source == "static" {
+		if docker != "" && docker != "-" {
+			old.Docker = docker
+		}
+		old.Role, old.LastSeen = role, time.Now()
+		if version != "" && version != "-" {
+			old.Version = version
+		}
+		return
 	}
 	r.peers[name] = &peer{Name: name, Addr: addr, Docker: docker, Role: role, Source: "sync", Version: version, LastSeen: time.Now()}
 }

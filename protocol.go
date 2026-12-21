@@ -22,7 +22,11 @@ const (
 // the divergence (a worker's NODES is empty, it has no peer registry, and
 // it cannot RUN).
 type textBackend struct {
-	nodeName    string
+	nodeName string
+	// peerToken, when non-empty, gates the handshake: the client's
+	// HELLO must carry a matching token= field (see peertoken.go).
+	// Empty preserves the trusted-LAN default.
+	peerToken   string
 	handleNodes func(w *bufio.Writer)
 	handleStats func(w *bufio.Writer)
 	handleRun   func(r *bufio.Reader, w *bufio.Writer) // nil = not supported
@@ -39,6 +43,13 @@ func (be textBackend) serve(c net.Conn, r *bufio.Reader) {
 
 	tok, err := readLine(r)
 	if err != nil || len(tok) == 0 || tok[0] != "HELLO" {
+		return
+	}
+	if !helloTokenOK(tok, be.peerToken) {
+		// Uniform refusal, no hint about the expected value. RUN is
+		// code execution; NODES/STATS leak the fleet map, so the
+		// whole protocol sits behind the token, not just RUN.
+		_ = writeLine(w, "ERR", "unauthorized")
 		return
 	}
 	if err := writeLine(w, "OK", "node="+be.nodeName, "docker="+dockerVersion(), "version="+Version); err != nil {
