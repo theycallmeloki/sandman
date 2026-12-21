@@ -122,6 +122,7 @@ func (d *daemon) rebuildProvenanceIndex() (provenance.RebuildReport, error) {
 }
 
 func (d *daemon) rebuildProvenanceIndexLocked() (provenance.RebuildReport, error) {
+	d.runtime().provenanceRebuilds.Add(1)
 	ps := d.provIndex()
 	return ps.idx.Rebuild(func() ([]provenance.Entry, error) {
 		return d.projectAllProvenanceEntries()
@@ -171,7 +172,7 @@ func (d *daemon) projectAllProvenanceEntries() ([]provenance.Entry, error) {
 					rec.ID = e.Name()
 				}
 				if rec.OutputCommit != "" {
-					addCandidate(rec.Pipeline, rec.OutputCommit, rec.ID)
+					addCandidate(d.provenanceOutputRepo(rec.Pipeline, rec.OutputCommit), rec.OutputCommit, rec.ID)
 				}
 				continue
 			}
@@ -188,7 +189,7 @@ func (d *daemon) projectAllProvenanceEntries() ([]provenance.Entry, error) {
 				if id == "" {
 					id = e.Name()
 				}
-				addCandidate(minimal.Pipeline, minimal.OutputCommit, id)
+				addCandidate(d.provenanceOutputRepo(minimal.Pipeline, minimal.OutputCommit), minimal.OutputCommit, id)
 			}
 		}
 	} else if !os.IsNotExist(err) {
@@ -215,8 +216,31 @@ func (d *daemon) projectAllProvenanceEntries() ([]provenance.Entry, error) {
 				if repo == "" {
 					repo = a.Subject.Pipeline
 				}
-				addCandidate(repo, a.Subject.OutputCommit, a.Subject.JobID)
+				addCandidate(d.provenanceOutputRepo(repo, a.Subject.OutputCommit), a.Subject.OutputCommit, a.Subject.JobID)
 			}
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	// Retained protected quality evidence can outlive its job record. Include
+	// its output commit as a rebuild candidate so projections expose an
+	// explicit missing-producer gap instead of silently treating the revision
+	// as external; point lookups keep costs bounded to the target revision.
+	protectedRoot := filepath.Join(d.state, "jobs", quality.ProtectedReportDir)
+	if entries, err := os.ReadDir(protectedRoot); err == nil {
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+				continue
+			}
+			jobID := strings.TrimSuffix(e.Name(), ".json")
+			if jobID == "" {
+				continue
+			}
+			rep, rerr := quality.LoadProtectedReport(d.state, jobID)
+			if rerr != nil || rep.Contract == nil || rep.Contract.OutputCommit == "" {
+				continue
+			}
+			addCandidate(d.provenanceOutputRepo(rep.Contract.Pipeline, rep.Contract.OutputCommit), rep.Contract.OutputCommit, jobID)
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
@@ -251,6 +275,7 @@ func (d *daemon) observeProvenanceForJob(rec *jobRec, prevOut string) {
 	if repo == "" && rec.Manifest != nil {
 		repo = rec.Manifest.Pipeline
 	}
+	repo = d.provenanceOutputRepo(repo, rec.OutputCommit)
 	if repo == "" {
 		return
 	}
@@ -273,6 +298,7 @@ func (d *daemon) observeProvenanceJobDeleted(rec *jobRec) {
 	if repo == "" && rec.Manifest != nil {
 		repo = rec.Manifest.Pipeline
 	}
+	repo = d.provenanceOutputRepo(repo, rec.OutputCommit)
 	if repo == "" {
 		return
 	}
@@ -400,7 +426,7 @@ func (d *daemon) jobIndexOutputIDs(commit string) []string {
 	if d == nil || commit == "" {
 		return nil
 	}
-	if err := d.ensureJobIndex(); err != nil {
+	if err := d.loadJobIndexReadOnly(); err != nil {
 		return nil
 	}
 	s := d.ops()
@@ -414,6 +440,56 @@ func (d *daemon) jobIndexOutputIDs(commit string) []string {
 	out := append([]string(nil), src...)
 	sort.Strings(out)
 	return out
+}
+
+// loadJobIndexReadOnly loads a valid durable job index when it is not already
+// in memory. It never scans job records or rewrites the derived file, so
+// provenance verification and read-only promotion planning stay off the
+// historical job-scan and write paths. A missing or corrupt file simply stays
+// unavailable to this lookup; callers reconcile through rebuild/hooks.
+func (d *daemon) loadJobIndexReadOnly() error {
+	s := d.ops()
+	idx := &s.idx
+	idx.mu.RLock()
+	if idx.loaded && idx.sig == indexSig(d.jobIndexPath()) {
+		idx.mu.RUnlock()
+		return nil
+	}
+	idx.mu.RUnlock()
+	path := d.jobIndexPath()
+	entries, err := loadJobIndexFile(path)
+	if err != nil {
+		return err
+	}
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	if idx.loaded && idx.sig == indexSig(path) {
+		return nil
+	}
+	idx.replace(entries)
+	idx.loaded = true
+	idx.sig = indexSig(path)
+	return nil
+}
+
+// provenanceOutputRepo resolves the authoritative repository holding a job's
+// output commit. Production pipelines own a same-named output repository, so
+// the pipeline hint is authoritative when the commit is stored there; legacy or
+// imported records whose commit lives elsewhere still resolve to the commit's
+// actual repository instead of vanishing from the index key.
+func (d *daemon) provenanceOutputRepo(hintRepo, commit string) string {
+	if d == nil || d.store == nil || commit == "" {
+		return hintRepo
+	}
+	if hintRepo != "" {
+		if rec, err := d.store.LoadCommit(hintRepo, commit); err == nil && rec != nil {
+			return hintRepo
+		}
+	}
+	if rec, err := d.store.LoadCommitByID(commit); err == nil && rec != nil && rec.Repo != "" {
+		return rec.Repo
+	}
+	return hintRepo
 }
 
 func provenanceCommitLifecycle(rec *store.CommitRec) string {
@@ -647,6 +723,40 @@ func cloneJobForProjection(rec jobRec) jobRec {
 	return cp
 }
 
+// provenanceProtectedQualityContract returns the retained protected quality
+// contract when it belongs to this job id and output commit.
+func (d *daemon) provenanceProtectedQualityContract(jobID, commit string) (quality.Contract, bool) {
+	if d == nil || strings.TrimSpace(d.state) == "" || jobID == "" || commit == "" {
+		return quality.Contract{}, false
+	}
+	rep, err := quality.LoadProtectedReport(d.state, jobID)
+	if err != nil || rep.Contract == nil || rep.Contract.OutputCommit != commit {
+		return quality.Contract{}, false
+	}
+	return *rep.Contract, true
+}
+
+// provenanceEntryProducerHints returns previously indexed producer job ids so
+// stale-entry repair re-projects the same bounded producer set instead of
+// dropping a now-missing record before its retained evidence can be checked.
+func provenanceEntryProducerHints(e provenance.Entry) map[string]bool {
+	out := map[string]bool{}
+	for _, p := range e.Producers {
+		if p.Kind == "job" && p.JobID != "" {
+			out[p.JobID] = true
+		}
+	}
+	for _, g := range e.Gaps {
+		if g.Code == provenance.GapMissingProducerJob && g.Subject != "" {
+			out[g.Subject] = true
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func (d *daemon) projectProvenanceProducer(repo, commit, jobID, managedJobID string, commitDigest *string) (*provenance.Producer, *provenance.ProducerDigest, []provenance.Gap) {
 	base := provenance.Producer{
 		Kind:              "job",
@@ -662,21 +772,34 @@ func (d *daemon) projectProvenanceProducer(repo, commit, jobID, managedJobID str
 	jobPath := filepath.Join(d.jobDir(jobID), "job.json")
 	raw, err := os.ReadFile(jobPath)
 	if err != nil {
-		if jobID != managedJobID {
+		if errors.Is(err, os.ErrNotExist) {
+			if jobID == managedJobID {
+				// An explicit job deletion removes the producer; the commit's
+				// managedJobId link remains authoritative history, so surface an
+				// explicit missing_producer_job gap rather than inventing a
+				// producer record.
+				return nil, nil, []provenance.Gap{{
+					Code:    provenance.GapMissingProducerJob,
+					Subject: jobID,
+					Message: "producing job record is missing",
+				}}
+			}
+			if _, ok := d.provenanceProtectedQualityContract(jobID, commit); ok {
+				// Retained protected quality evidence remains authoritative
+				// even when the job history record is gone; keep the producer
+				// membership gap explicit for promotion synthesis.
+				return nil, nil, []provenance.Gap{{
+					Code:    provenance.GapMissingProducerJob,
+					Subject: jobID,
+					Message: "producing job record is missing; retained quality evidence exists",
+				}}
+			}
 			// Stale output-index entry for a job that no longer names this
-			// commit or whose record was deleted.
+			// commit or whose record was deleted with no retained evidence.
 			return nil, nil, nil
 		}
-		if errors.Is(err, os.ErrNotExist) {
-			// An explicit job deletion removes the producer; the commit's
-			// managedJobId link remains authoritative history, so surface an
-			// explicit missing_producer_job gap rather than inventing a
-			// producer record.
-			return nil, nil, []provenance.Gap{{
-				Code:    provenance.GapMissingProducerJob,
-				Subject: jobID,
-				Message: "producing job record is missing",
-			}}
+		if jobID != managedJobID {
+			return nil, nil, nil
 		}
 		base.State = "unavailable"
 		base.Gaps = append(base.Gaps, provenance.Gap{Code: provenance.GapJobRecordUnreadable, Subject: "job", Message: "producing job record is unreadable: " + err.Error()})
@@ -1196,7 +1319,11 @@ func (d *daemon) LookupProvenance(ctx context.Context, repo, commit string, opts
 		}
 	}
 	if !found || !d.verifyProvenanceEntry(e) {
-		fresh, present, perr := d.projectProvenanceEntry(repo, commit, nil)
+		var hints map[string]bool
+		if found {
+			hints = provenanceEntryProducerHints(e)
+		}
+		fresh, present, perr := d.projectProvenanceEntry(repo, commit, hints)
 		if perr != nil {
 			return provenance.RevisionProvenance{}, internal("provenance projection: %v", perr)
 		}
@@ -1213,6 +1340,52 @@ func (d *daemon) LookupProvenance(ctx context.Context, repo, commit string, opts
 		e = fresh
 	}
 	return provenance.EntryToRevision(e), nil
+}
+
+// lookupProvenanceReadOnly resolves one revision for read-only planning
+// surfaces. It loads/uses the durable index (rebuilding only when the file is
+// missing, corrupt, or wrong-version, matching the backfill contract), verifies
+// the entry against bounded authoritative evidence, and re-projects a stale or
+// missing target key in memory. Unlike LookupProvenance it never persists a
+// self-repair update, so promotion plans remain strictly read-only while still
+// returning fresh evidence.
+func (d *daemon) lookupProvenanceReadOnly(repo, commit string) (provenance.RevisionProvenance, error) {
+	if !provenance.ValidRepo(repo) {
+		return provenance.RevisionProvenance{}, fmt.Errorf("invalid repository name %q", repo)
+	}
+	if !provenance.ValidCommit(commit) {
+		return provenance.RevisionProvenance{}, fmt.Errorf("invalid commit id %q", commit)
+	}
+	if d == nil || d.store == nil {
+		return provenance.RevisionProvenance{}, internal("commit store is unavailable")
+	}
+	ps := d.provIndex()
+	if err := ps.idx.EnsureLoaded(); err != nil {
+		if rerr := d.ensureProvenanceIndex(); rerr != nil {
+			return provenance.RevisionProvenance{}, internal("provenance index rebuild: %v", rerr)
+		}
+	}
+	e, found, err := ps.idx.Get(repo, commit)
+	if err != nil {
+		// The file changed or became corrupt after loading; reuse the
+		// self-healing lookup path, which rebuilds the derived index.
+		return d.LookupProvenance(context.Background(), repo, commit, provenance.LookupOptions{})
+	}
+	if found && d.verifyProvenanceEntry(e) {
+		return provenance.EntryToRevision(e), nil
+	}
+	var hints map[string]bool
+	if found {
+		hints = provenanceEntryProducerHints(e)
+	}
+	fresh, present, perr := d.projectProvenanceEntry(repo, commit, hints)
+	if perr != nil {
+		return provenance.RevisionProvenance{}, internal("provenance projection: %v", perr)
+	}
+	if !present {
+		return provenance.RevisionProvenance{}, notFound("commit %s not found in repository %q", commit, repo)
+	}
+	return provenance.EntryToRevision(fresh), nil
 }
 
 // BatchLookupProvenance resolves revisions in requested order.

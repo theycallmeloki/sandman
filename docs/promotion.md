@@ -227,7 +227,17 @@ sorted by `jobId` then `pipeline`, with their frozen input bindings, input
 commits, manifest evidence, execution plan hash, execution identity key,
 recorded timestamps, datum outcome counts (`datums`), `partialOutput`, and
 execution eligibility (`eligible`, `blockingReasons[]`, `qualityState`,
-optional `qualityContract`) — see § Producer execution eligibility. A
+optional `qualityContract`) — see § Producer execution eligibility. Producer
+membership is resolved through the durable reverse provenance index
+(`<state>/indexes/provenance.jsonl`) for the selected revision, not by
+scanning historical job directories: plans verify the indexed entry against
+bounded authoritative evidence anchors and re-project a stale or missing
+target key in memory, while corrupt/missing/wrong-version indexes rebuild
+deterministically (a failed rebuild is an explicit `internal_error`). Derived
+index state is not mutated by read-only plan, rollback, or dataset-quality
+reads. Retained protected quality evidence whose job record is gone is still
+surfaced from the bounded producer candidate set as a `job_record` gap plus a
+blocked synthesized producer entry. A
 revision with no producing job (an externally uploaded/manual commit) has
 `producerJobs: []` and is not itself a gap; manually authored datasets use the
 explicit request validation policy and are otherwise skipped. A missing
