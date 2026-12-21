@@ -260,10 +260,11 @@ Two delivery modes share the same durable log:
 2. **Push (`delivery.mode: "webhook"`)**: the daemon claims events matching
    the subscription filter, posts JSON batches to `delivery.url` with
    `Content-Type: application/json`, optional `Authorization: Bearer
-   <resolved secretRef>` (resolved at attempt time, never persisted), and
-   idempotency headers/fields. A 2xx response acknowledges the batch; success
-   advances the subscription's ack cursor only after the delivery state is
-   durably recorded.
+   <resolved secretRef>` (resolved at attempt time, never persisted), optional
+   `X-Sandman-Signature: sha256=<HMAC-SHA256(secret, raw body)>` for payload
+   integrity/authenticity, and idempotency headers/fields. A 2xx response
+   acknowledges the batch; success advances the subscription's ack cursor only
+   after the delivery state is durably recorded.
 3. **Notifications adapter (`delivery.mode: "notification"`)**: the existing
    notifications subsystem consumes matching events through an internal
    subscription/adapter and retains its chat/email/template formatting and
@@ -287,8 +288,11 @@ Two delivery modes share the same durable log:
   for that subscription until it succeeds or is dead-lettered, preventing
   reordering. `ordering: "unordered"` with `maxParallelism` > 1 may deliver
   out of order but still guarantees each event at-least-once and no event is
-  skipped; it is opt-in. Different subscriptions are independent. Stateless
-  pull consumers observe strict global `seq` order per page.
+  skipped; it is opt-in. The v1 dispatcher still performs HTTP attempts
+  serially, so unordered mode removes head-of-line blocking rather than
+  executing parallel requests; `maxParallelism` is validated and reserved.
+  Different subscriptions are independent. Stateless pull consumers observe
+  strict global `seq` order per page.
 - **Filtering:** subscriptions store a filter hash and only claim matching
   events; skipped events are still recorded as skipped/not-applicable for
   cursor advancement (`state: "skipped"` or no delivery record plus advancing
@@ -305,8 +309,9 @@ Two delivery modes share the same durable log:
   Retryable outcomes: network errors/timeouts, HTTP 408, 429 (respect bounded
   `Retry-After`), 5xx. Non-retryable 4xx (including 400/401/403/404/409/422)
   transition to `dead` immediately unless explicitly configured in
-  `retryOnStatus` (v1 permits only 408/429/5xx in that list; other 4xx are
-  terminal to avoid tight loops). Redirects are not followed for webhook
+  `retryOnStatus` (v1 permits only 408/429/5xx in that list, and those are
+  always retried anyway; other 4xx are terminal to avoid tight loops).
+  Redirects are not followed for webhook
   delivery. `nextAttemptAt` is persisted and survives restart; a dead
   delivery retains structured, redacted diagnostics and can be manually
   retried/replayed by an operator with audit. Failure to deliver emits

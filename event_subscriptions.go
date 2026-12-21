@@ -441,7 +441,7 @@ func newEventSubscriptionID(name string) string {
 func uniqueSubscriptionID(m *eventSubscriptionManager, base string) string {
 	id := base
 	for i := 2; ; i++ {
-		if _, exists := m.subs[id]; !exists {
+		if _, exists := m.subs[id]; !exists && !subscriptionHasDeliveries(m, id) {
 			return id
 		}
 		// Keep total length within the schema's 64-char suffix bound.
@@ -452,6 +452,18 @@ func uniqueSubscriptionID(m *eventSubscriptionManager, base string) string {
 		}
 		id = trim + suffix
 	}
+}
+
+// subscriptionHasDeliveries reports whether retained delivery history belongs
+// to id. Deleted subscriptions keep their history, so recreating a same-named
+// subscription must not inherit the old delivery/dedup state under the same id.
+func subscriptionHasDeliveries(m *eventSubscriptionManager, id string) bool {
+	for _, del := range m.deliveries {
+		if del.SubscriptionID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *daemon) eventSubscriptionResponse(rec *eventSubscriptionRecord, m *eventSubscriptionManager) client.EventSubscription {
@@ -626,8 +638,8 @@ func (d *daemon) resolveEventFromCursor(from, cursor string) (string, error) {
 		return events.EncodeCursor(meta, seq, ""), nil
 	}
 	if strings.HasPrefix(from, "seq:") {
-		var n int64
-		if _, serr := fmt.Sscan(strings.TrimPrefix(from, "seq:"), &n); serr != nil || n < 0 {
+		n, serr := strconv.ParseInt(strings.TrimPrefix(from, "seq:"), 10, 64)
+		if serr != nil || n < 0 {
 			return "", fmt.Errorf("%w: invalid from %q", events.ErrInvalidCursor, from)
 		}
 		if len(all) > 0 && n < oldest-1 {
@@ -774,6 +786,12 @@ func (d *daemon) updateEventSubscription(id string, sub client.EventSubscription
 	if err != nil || m == nil {
 		return client.EventSubscription{}, err
 	}
+	var logMeta events.Meta
+	if l, lerr := d.eventLog(); lerr == nil && l != nil {
+		if meta, merr := l.Meta(); merr == nil {
+			logMeta = meta
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec := m.subs[id]
@@ -798,6 +816,8 @@ func (d *daemon) updateEventSubscription(id string, sub client.EventSubscription
 	if err := normalizeEventSubscription(&sub, rec, preserve); err != nil {
 		return client.EventSubscription{}, err
 	}
+	oldFilterHash := events.FilterHash(rec.Filter, rec.Workspace, rec.Environment)
+	newFilterHash := events.FilterHash(sub.Filter, sub.Workspace, sub.Environment)
 	rp := rec.RetentionProtect
 	if sub.RetentionProtect != nil {
 		rp = *sub.RetentionProtect
@@ -811,6 +831,14 @@ func (d *daemon) updateEventSubscription(id string, sub client.EventSubscription
 	rec.Delivery = sub.Delivery
 	rec.Retry = sub.Retry
 	rec.RetentionProtect = rp
+	// Rebind the cursor to the updated filter/scope while preserving its
+	// position; otherwise a cursor minted under the old filter would be
+	// rejected by reads/acks using the new configuration.
+	if oldFilterHash != newFilterHash && rec.AcknowledgedCursor != "" && logMeta.LogID != "" {
+		if claims, derr := events.DecodeCursor(rec.AcknowledgedCursor, logMeta); derr == nil {
+			rec.AcknowledgedCursor = events.EncodeCursor(logMeta, claims.Seq, newFilterHash)
+		}
+	}
 	rec.UpdatedAt = m.clock().Format(time.RFC3339Nano)
 	rec.State = "active"
 	rec.Reason = ""
@@ -1059,9 +1087,19 @@ func (d *daemon) replayEventSubscription(id string, req client.EventReplayReques
 	}
 	// An explicit replay reset re-delivers matching events after the target
 	// cursor at-least-once with the same deterministic idempotency keys so
-	// receivers can deduplicate.
+	// receivers can deduplicate. Records for events that no longer match the
+	// subscription filter are left untouched instead of becoming pending
+	// deliveries the dispatcher would skip forever.
+	byID := make(map[string]events.Envelope, len(all))
+	for _, ev := range all {
+		byID[ev.ID] = ev
+	}
 	for _, del := range m.deliveries {
 		if del.SubscriptionID != id || del.Seq <= targetSeq {
+			continue
+		}
+		ev, ok := byID[del.EventID]
+		if !ok || !events.EventFilterMatches(rec.Filter, rec.Workspace, rec.Environment, ev) {
 			continue
 		}
 		if del.State == "delivered" || del.State == "dead" || del.State == "skipped" {
@@ -1099,9 +1137,7 @@ func (d *daemon) listEventDeliveries(id string, limit int) (client.EventDelivery
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.subs[id] == nil {
-		return client.EventDeliveryList{}, errNotFound
-	}
+	exists := m.subs[id] != nil
 	recs := make([]*eventDeliveryRecord, 0)
 	counts := client.EventDeliveryCounts{}
 	for _, del := range m.deliveries {
@@ -1121,6 +1157,9 @@ func (d *daemon) listEventDeliveries(id string, limit int) (client.EventDelivery
 		case "skipped":
 			counts.Skipped++
 		}
+	}
+	if !exists && len(recs) == 0 {
+		return client.EventDeliveryList{}, errNotFound
 	}
 	sort.Slice(recs, func(i, j int) bool {
 		if recs[i].Seq != recs[j].Seq {

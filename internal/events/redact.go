@@ -7,7 +7,7 @@ import (
 )
 
 var (
-	sensitiveParamRE = regexp.MustCompile(`(?i)\b(token|secret|password|passwd|authorization|api[_-]?key|credential|cookie|x-api-key)\s*[:=]\s*("[^"]*"|[^\s,&;"']+)`)
+	sensitiveParamRE = regexp.MustCompile(`(?i)([a-z0-9_.-]*(?:token|secret|password|passwd|passphrase|authorization|api[_-]?key|credential|cookie|private[_-]?key|signing[_-]?key))\s*[:=]\s*("[^"]*"|[^\s,&;"']+)`)
 	bearerRE         = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+`)
 	userinfoRE       = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^/@\s]+)@`)
 )
@@ -21,8 +21,9 @@ func sensitiveKey(key string) bool {
 		return true
 	}
 	for _, marker := range []string{
-		"secret", "token", "password", "passwd", "authorization",
-		"credential", "api_key", "apikey", "cookie", "private_key",
+		"secret", "token", "password", "passwd", "passphrase", "authorization",
+		"credential", "api_key", "apikey", "cookie", "private_key", "privatekey",
+		"signing_key", "signingkey",
 	} {
 		if strings.Contains(k, marker) {
 			return true
