@@ -281,6 +281,18 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 		// defer covers every terminal path (success, failure, killed)
 		defer o.lifecycle.StandbySettle(pl.Pipeline.Name)
 	}
+	// Every terminal path must leave an immutable assessment linked on the
+	// job record, including early settlement failures and interrupted
+	// propagated-failure paths.
+	defer func() {
+		if o.daemon == nil || !terminalJobState(rec.State) || rec.AssessmentID != "" {
+			return
+		}
+		rec.assessmentDeferred = false
+		if err := o.daemon.saveJob(rec); err != nil {
+			log.Printf("job %s: revision assessment finalization: %v", rec.ID, err)
+		}
+	}()
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		log.Printf("job %s (%s): create output directory: %v", id, pl.Pipeline.Name, err)
 		return
