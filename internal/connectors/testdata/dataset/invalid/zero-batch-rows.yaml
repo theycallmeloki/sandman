@@ -1,0 +1,9 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: parquet-events
+source:
+  type: parquet
+  path: /var/lib/sandman/datasets/events
+  batchRows: 0
+target:
+  repository: datasets

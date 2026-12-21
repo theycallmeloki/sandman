@@ -1,0 +1,17 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: arrow-events
+description: Materialize Arrow IPC events into immutable revisions.
+source:
+  type: arrow
+  path: /var/lib/sandman/datasets/events-arrow
+target:
+  repository: datasets
+  branch: master
+  pathPrefix: events
+schedule:
+  mode: manual
+limits:
+  maxPages: 2000
+  maxObjects: 200000
+  maxBytes: 20GiB
