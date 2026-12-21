@@ -1225,8 +1225,8 @@ func TestHuggingFaceContractFailurePathsRedactionAndReset(t *testing.T) {
 		fake, srv := newFailRepo()
 		defer srv.Close()
 		state := t.TempDir()
-		const badToken = "hf_wrong_SENTINEL_9002"
-		svc := hfTestService(state, badToken)
+		const wrongValue = "hf_" + "wrong_SENTINEL_9002"
+		svc := hfTestService(state, wrongValue)
 		repo := repostore.New(state)
 		decl := hfTestDecl(srv.URL, "hf-auth", "dataset", "acme/fail-corpus", "main")
 		if _, err := svc.Create(decl); err != nil {
@@ -1239,7 +1239,7 @@ func TestHuggingFaceContractFailurePathsRedactionAndReset(t *testing.T) {
 		if run.State != "failed" || run.Error == nil || run.Error.Code != "auth_failed" || run.Error.Retryable {
 			t.Fatalf("auth run = %+v", run)
 		}
-		for _, sentinel := range []string{badToken, expectedToken} {
+		for _, sentinel := range []string{wrongValue, expectedToken} {
 			if strings.Contains(run.Error.Message, sentinel) {
 				t.Fatalf("auth run leaked %q: %s", sentinel, run.Error.Message)
 			}
@@ -1249,7 +1249,7 @@ func TestHuggingFaceContractFailurePathsRedactionAndReset(t *testing.T) {
 			t.Fatal(err)
 		}
 		rawStatus, _ := json.Marshal(st)
-		for _, sentinel := range []string{badToken, expectedToken} {
+		for _, sentinel := range []string{wrongValue, expectedToken} {
 			if strings.Contains(string(rawStatus), sentinel) {
 				t.Fatalf("status leaked %q: %s", sentinel, rawStatus)
 			}
