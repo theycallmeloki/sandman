@@ -1541,6 +1541,21 @@ type QualityReport struct {
 	Checks          []QualityCheckResult       `json:"checks"`
 	Quarantine      *QualityQuarantineEvidence `json:"quarantine,omitempty"`
 	QualityContract *QualityContract           `json:"qualityContract,omitempty"`
+	DatasetContract *QualityDatasetContract    `json:"datasetContract,omitempty"`
+}
+
+// QualityDatasetContract is the additive dataset-contract evidence embedded
+// in a quality report (ADR 0011).
+type QualityDatasetContract struct {
+	Name          string `json:"name"`
+	Version       int    `json:"version"`
+	Hash          string `json:"hash"`
+	BindingSource string `json:"bindingSource,omitempty"`
+	Enforcement   string `json:"enforcement,omitempty"`
+	Outcome       string `json:"outcome"`
+	EvaluationID  string `json:"evaluationId,omitempty"`
+	ReportPath    string `json:"reportPath,omitempty"`
+	Findings      int    `json:"findings,omitempty"`
 }
 
 // QualityCheckResult is one built-in or custom check's report evidence.
@@ -1548,6 +1563,8 @@ type QualityCheckResult struct {
 	Name          string           `json:"name"`
 	Type          string           `json:"type"`
 	Builtin       string           `json:"builtin,omitempty"`
+	Kind          string           `json:"kind,omitempty"`
+	ContractCheck string           `json:"contractCheck,omitempty"`
 	Status        string           `json:"status"`
 	Passed        bool             `json:"passed"`
 	Observed      map[string]any   `json:"observed,omitempty"`

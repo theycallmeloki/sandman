@@ -57,7 +57,7 @@ func objectField(t *testing.T, body, field string) any {
 func TestBuiltinRegistryCoversFamiliesWithOrderedPaths(t *testing.T) {
 	r := BuiltinRegistry()
 	want := []string{
-		"artifacts", "assessments", "audit", "backfills", "connectors", "dedup", "deliveries", "health",
+		"artifacts", "assessments", "audit", "backfills", "connectors", "contracts", "dedup", "deliveries", "health",
 		"indexes", "jobs", "journal", "logs", "peers", "pipelines", "recovery",
 		"registry", "replay-dedup", "secrets", "spout", "store", "transactions",
 		"triggers", "workspaces",
@@ -378,6 +378,9 @@ func seedFamilyFixture(t *testing.T, state, family string) map[string]string {
 		files["backfills/bf-legacy.json"] = `{"schemaVersion":1,"id":"bf-legacy","state":"running","repo":"src","items":[],"warnings":[]}`
 	case "connectors":
 		files["connectors/demo/definition.json"] = `{"schemaVersion":1,"version":1,"name":"demo"}`
+	case "contracts":
+		files["contracts/index.json"] = `{"schemaVersion":1,"contracts":{"demo":{"currentVersion":1,"currentHash":"` + strings.Repeat("a", 64) + `"}}}`
+		files["contracts/demo/versions/1.json"] = `{"schemaVersion":1,"name":"demo","version":1,"hash":"` + strings.Repeat("a", 64) + `"}`
 	case "dedup":
 		files["dedup/web.json"] = `{"entries":{}}`
 	case "deliveries":

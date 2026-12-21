@@ -355,12 +355,15 @@ func qualityClientReport(rep quality.Report) client.QualityReport {
 		Checks:          make([]client.QualityCheckResult, 0, len(rep.Checks)),
 		Quarantine:      qualityQuarantineEvidence(rep.Quarantine),
 		QualityContract: promotionQualityContract(rep.Contract),
+		DatasetContract: qualityDatasetContractClient(rep.DatasetContract),
 	}
 	for _, c := range rep.Checks {
 		cc := client.QualityCheckResult{
 			Name:          c.Name,
 			Type:          c.Type,
 			Builtin:       c.Builtin,
+			Kind:          c.Kind,
+			ContractCheck: c.ContractCheck,
 			Status:        c.Status,
 			Passed:        c.Passed,
 			Observed:      c.Observed,

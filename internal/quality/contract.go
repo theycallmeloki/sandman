@@ -54,18 +54,19 @@ const ProtectedReportDir = ".quality-evidence"
 // contract to the job, pipeline version/spec, output revision, execution plan
 // and execution identity.
 type Contract struct {
-	SchemaVersion        int    `json:"schemaVersion"`
-	Required             bool   `json:"required"`
-	PolicyHash           string `json:"policyHash,omitempty"`
-	ReportHash           string `json:"reportHash,omitempty"`
-	Outcome              string `json:"outcome"`
-	JobID                string `json:"jobId,omitempty"`
-	Pipeline             string `json:"pipeline,omitempty"`
-	PipelineVersion      int    `json:"pipelineVersion,omitempty"`
-	SpecCommit           string `json:"specCommit,omitempty"`
-	OutputCommit         string `json:"outputCommit,omitempty"`
-	ExecutionPlanHash    string `json:"executionPlanHash,omitempty"`
-	ExecutionIdentityKey string `json:"executionIdentityKey,omitempty"`
+	SchemaVersion        int                      `json:"schemaVersion"`
+	Required             bool                     `json:"required"`
+	PolicyHash           string                   `json:"policyHash,omitempty"`
+	ReportHash           string                   `json:"reportHash,omitempty"`
+	Outcome              string                   `json:"outcome"`
+	JobID                string                   `json:"jobId,omitempty"`
+	Pipeline             string                   `json:"pipeline,omitempty"`
+	PipelineVersion      int                      `json:"pipelineVersion,omitempty"`
+	SpecCommit           string                   `json:"specCommit,omitempty"`
+	OutputCommit         string                   `json:"outputCommit,omitempty"`
+	ExecutionPlanHash    string                   `json:"executionPlanHash,omitempty"`
+	ExecutionIdentityKey string                   `json:"executionIdentityKey,omitempty"`
+	DatasetContract      *DatasetContractEvidence `json:"datasetContract,omitempty"`
 }
 
 // PolicyHash returns the deterministic SHA-256 of the canonical JSON of a

@@ -57,6 +57,7 @@ const (
 	RootRegistry      = "registry"
 	RootPeers         = "peers"
 	RootConnectors    = "connectors"
+	RootContracts     = "contracts"
 	RootWorkspaces    = "workspaces"
 )
 
@@ -863,6 +864,35 @@ func all() []Entry {
 			Upgrade:       "v1 connector definition/version/checkpoint/run JSON documents; newer unknown schemaVersion values are refused rather than rewritten",
 		},
 		{
+			Name:        RootContracts,
+			Kind:        KindDirectory,
+			Owner:       "internal/contracts and api_contracts.go",
+			Authority:   Authoritative,
+			Description: "Versioned dataset contract control-plane state: contract index, immutable per-name versions, exclusive selector bindings, and derived contract/drift evaluation records (contracts/index.json, contracts/<name>/versions/<n>.json, contracts/bindings/<id>.json, contracts/evaluations/<evaluationKey>.json).",
+			Backup:      BackupPolicy{Included: true, Capture: CaptureDirectory},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Contract versions and selector bindings restore together; evaluation records are derived evidence and may be rebuilt by re-evaluation without mutating repositories or refs.",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "Contract definitions, versions, and bindings are authoritative and never age-pruned; evaluation records are immutable derived evidence keyed by evaluationKey and remain until explicit deletion.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"index.json parses with schemaVersion 1 and every current version has a matching immutable versions/<n>.json archive",
+				"binding records parse with schemaVersion 1 and exclusive selector bindings do not conflict",
+				"evaluation records are keyed by a 64-hex evaluationKey and parse as schemaVersion 1 drift reports",
+			},
+			Diagnostics: []string{
+				"sandman contract list", "sandman contract status <name>",
+				"GET /api/v1/contracts", "GET /api/v1/contracts/status/{name}", "sandman check", "sandman doctor",
+			},
+			SchemaVersion: 1,
+			Upgrade:       "v1 contract records, bindings, and evaluation reports; additive fields preserve older records; newer unknown schemaVersion values are refused",
+		},
+		{
 			Name:        RootReplayDedup,
 			Kind:        KindDirectory,
 			Owner:       "historical_policy.go",
@@ -1283,6 +1313,7 @@ func RequiredDaemonRoots() []string {
 		RootAudit, RootRecovery, RootHealth, RootArtifacts, RootBackfills,
 		RootMetadata, RootBackups, RootReplayDedup, RootIndexes, RootSecrets, RootRegistry, RootPeers,
 		RootConnectors,
+		RootContracts,
 		RootWorkspaces,
 	}
 }

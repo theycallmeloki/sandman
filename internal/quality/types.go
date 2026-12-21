@@ -128,6 +128,24 @@ type Report struct {
 	// execution identity. It records the policy/report hashes and outcome so
 	// promotion can detect missing, tampered, or mismatched evidence.
 	Contract *Contract `json:"qualityContract,omitempty"`
+	// DatasetContract is the resolved dataset contract identity and evaluation
+	// outcome for a pipeline that declared quality.contract (ADR 0011).
+	DatasetContract *DatasetContractEvidence `json:"datasetContract,omitempty"`
+}
+
+// DatasetContractEvidence is the bounded dataset contract evidence embedded in
+// a quality report and quality contract. It binds the report to the exact
+// resolved contract identity and stored evaluation record.
+type DatasetContractEvidence struct {
+	Name          string `json:"name"`
+	Version       int    `json:"version"`
+	Hash          string `json:"hash"`
+	BindingSource string `json:"bindingSource,omitempty"`
+	Enforcement   string `json:"enforcement,omitempty"`
+	Outcome       string `json:"outcome"`
+	EvaluationID  string `json:"evaluationId,omitempty"`
+	ReportPath    string `json:"reportPath,omitempty"`
+	Findings      int    `json:"findings,omitempty"`
 }
 
 // QuarantineEvidence records the effective quarantine policy for one quality
@@ -154,17 +172,19 @@ type QuarantineEvidence struct {
 // schema errors, artifact/log capture metadata). Logs and artifacts are
 // already redacted.
 type CheckResult struct {
-	Name       string         `json:"name"`
-	Type       string         `json:"type"`
-	Builtin    string         `json:"builtin,omitempty"`
-	Status     string         `json:"status"`
-	Passed     bool           `json:"passed"`
-	Observed   map[string]any `json:"observed,omitempty"`
-	Limit      map[string]any `json:"limit,omitempty"`
-	Details    map[string]any `json:"details,omitempty"`
-	Reason     string         `json:"reason,omitempty"`
-	Duration   string         `json:"duration"`
-	DurationMs float64        `json:"durationMs"`
+	Name          string         `json:"name"`
+	Type          string         `json:"type"`
+	Builtin       string         `json:"builtin,omitempty"`
+	Kind          string         `json:"kind,omitempty"`
+	ContractCheck string         `json:"contractCheck,omitempty"`
+	Status        string         `json:"status"`
+	Passed        bool           `json:"passed"`
+	Observed      map[string]any `json:"observed,omitempty"`
+	Limit         map[string]any `json:"limit,omitempty"`
+	Details       map[string]any `json:"details,omitempty"`
+	Reason        string         `json:"reason,omitempty"`
+	Duration      string         `json:"duration"`
+	DurationMs    float64        `json:"durationMs"`
 
 	// Command execution evidence (custom checks only).
 	ExitCode      *int      `json:"exitCode,omitempty"`

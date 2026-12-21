@@ -180,6 +180,11 @@ func qualityFiles(files []client.FileInfo) []quality.File {
 func (d *daemon) evaluateJobQuality(ctx context.Context, pl pipelineRec, rec *jobRec, outDir string, q *project.Quality) (quality.Report, error) {
 	ev := d.jobQualityEvaluation(pl, rec, outDir, q)
 	report := quality.Evaluate(ctx, ev)
+	if q != nil && q.Contract != "" {
+		if err := d.attachJobDatasetContract(ctx, pl, rec, outDir, q, &report); err != nil {
+			return report, err
+		}
+	}
 
 	plan := resolveQualityQuarantine(q, pl, rec)
 	evidence := plan.evidence()
@@ -256,6 +261,9 @@ func buildQualityContract(pl pipelineRec, rec *jobRec, report *quality.Report, q
 		Required:      q != nil,
 		PolicyHash:    policyHash,
 		Pipeline:      pl.Pipeline.Name,
+	}
+	if report.DatasetContract != nil {
+		c.DatasetContract = report.DatasetContract
 	}
 	if rec != nil {
 		c.JobID = rec.ID

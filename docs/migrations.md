@@ -64,6 +64,7 @@ exist.
 | `audit` | 1 | `0→1` baseline: append-only JSONL; format read-compatible since v0.3.9. |
 | `backfills` | 2 | `0→1` baseline: legacy schema-version-1 records (v0.3.21) are readable without frozen execution plans; `1→2`: set `schemaVersion: 2`, default `inputPolicy: "original"`, append the documented legacy reconstruction warning once, preserve all other raw fields. Items without reconstructable bindings fail explicitly at dispatch. |
 | `dedup` | 1 | `0→1` baseline: rebuildable skip memory; torn/invalid content fails open. |
+| `contracts` | 1 | `0→1` baseline: versioned dataset contract definitions, immutable versions, selector bindings, and evaluation records under `contracts/`; schemaVersion 1; newer unknown versions are refused. |
 | `deliveries` | 1 | `0→1` baseline: delivery journal records read-compatible; `.index` is derived. |
 | `health` | 1 | `0→1` baseline: durable counters under `health/state.json`; missing/corrupt state resets safely. |
 | `indexes` | 1 | `0→1` baseline: rebuildable job index (`sandman.job.index v1`); mismatch rebuilds. |

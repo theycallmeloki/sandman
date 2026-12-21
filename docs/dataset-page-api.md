@@ -5,9 +5,11 @@ Status: schema version 1 design contract. Implemented read-only endpoints:
 (`api_dataset_pages.go`, `client/dataset_pages.go`) and bounded `/file`
 preview/metadata for text, Markdown, CSV/TSV, JSON/JSONL, images, PDF,
 Parquet, and manifests (`api_dataset_preview.go`, `client/dataset_preview.go`).
-The `/history` and contract/evaluation page endpoints remain follow-up work;
-contract bindings/evaluations are emitted as explicit empty arrays until
-dataset contract storage lands. Bounded dataset profiling is available at
+The `/history` page endpoint remains follow-up work. Dataset contract
+storage is implemented (`internal/contracts`, `api_contracts.go`): `/quality`
+and `/overview` expose the revision's effective selector bindings and stored
+contract/drift evaluation records, and full drift reports are retrieved from
+`GET /api/v1/contracts/evaluations/{evaluationId}`. Bounded dataset profiling is available at
 `GET /api/v1/datasets/profile` ([dataset-profiling.md](dataset-profiling.md)).
 Related: [`dataset-analysis.md`](dataset-analysis.md),
 [`dataset-analysis-contracts.md`](dataset-analysis-contracts.md),

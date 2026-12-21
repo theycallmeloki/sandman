@@ -143,18 +143,19 @@ type PromotionDatumCounts struct {
 // PromotionQualityContract is the expected quality contract bound to a
 // producer execution/revision identity as projected into promotion plans.
 type PromotionQualityContract struct {
-	SchemaVersion        int    `json:"schemaVersion,omitempty"`
-	Required             bool   `json:"required"`
-	PolicyHash           string `json:"policyHash,omitempty"`
-	ReportHash           string `json:"reportHash,omitempty"`
-	Outcome              string `json:"outcome"`
-	JobID                string `json:"jobId,omitempty"`
-	Pipeline             string `json:"pipeline,omitempty"`
-	PipelineVersion      int    `json:"pipelineVersion,omitempty"`
-	SpecCommit           string `json:"specCommit,omitempty"`
-	OutputCommit         string `json:"outputCommit,omitempty"`
-	ExecutionPlanHash    string `json:"executionPlanHash,omitempty"`
-	ExecutionIdentityKey string `json:"executionIdentityKey,omitempty"`
+	SchemaVersion        int                     `json:"schemaVersion,omitempty"`
+	Required             bool                    `json:"required"`
+	PolicyHash           string                  `json:"policyHash,omitempty"`
+	ReportHash           string                  `json:"reportHash,omitempty"`
+	Outcome              string                  `json:"outcome"`
+	JobID                string                  `json:"jobId,omitempty"`
+	Pipeline             string                  `json:"pipeline,omitempty"`
+	PipelineVersion      int                     `json:"pipelineVersion,omitempty"`
+	SpecCommit           string                  `json:"specCommit,omitempty"`
+	OutputCommit         string                  `json:"outputCommit,omitempty"`
+	ExecutionPlanHash    string                  `json:"executionPlanHash,omitempty"`
+	ExecutionIdentityKey string                  `json:"executionIdentityKey,omitempty"`
+	DatasetContract      *QualityDatasetContract `json:"datasetContract,omitempty"`
 }
 
 // QualityContract is the shared wire name for the persisted quality contract.

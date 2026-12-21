@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"sandman/client"
+	"sandman/internal/contracts"
 	"sandman/internal/promotion"
 	"sandman/internal/quality"
 	"sandman/internal/store"
@@ -745,11 +746,68 @@ func (d *daemon) datasetQualityForResolved(resolved datasetResolvedRevision, job
 			Message: fmt.Sprintf("producer jobs truncated at %d of %d", jobsLimit, totalProducers),
 		})
 	}
-	// ADR 0011 contract definitions/bindings/evaluations are not yet part of
-	// the control plane. They are emitted as explicit empty arrays rather than
-	// synthesized pass evidence; the evaluation bound is validated for
-	// forward compatibility.
-	_ = evaluationsLimit
+	// ADR 0011 contract bindings and stored evaluation records for this
+	// revision. Missing evaluation evidence is explicit; nothing is
+	// synthesized as a passing evaluation.
+	if store := d.contractStore(); store != nil {
+		branch := datasetEffectiveBranch(resolved.Ref.Branch)
+		if bindings, berr := store.BindingsFor(resolved.Ref.Repo, branch, ""); berr == nil {
+			for _, b := range bindings {
+				ref := client.DatasetContractRef{}
+				if b.Resolved != nil {
+					ref = client.DatasetContractRef{Name: b.Resolved.Name, Version: b.Resolved.Version, Hash: b.Resolved.Hash}
+				} else if bn, bv, bh, perr := contracts.ParseContractRef(b.Contract); perr == nil {
+					if rec, rerr := store.Resolve(b.Contract); rerr == nil {
+						ref = client.DatasetContractRef{Name: rec.Name, Version: rec.Version, Hash: rec.Hash}
+					} else {
+						ref = client.DatasetContractRef{Name: bn, Version: bv, Hash: bh}
+					}
+				}
+				out.ContractBindings = append(out.ContractBindings, client.DatasetQualityContractBinding{
+					Contract: ref, PathGlob: b.Selector.PathGlob,
+					Enforcement: b.Enforcement, BindingSource: "binding", Baseline: b.BaselineRef,
+				})
+			}
+		}
+		if evals, eerr := store.ListEvaluations(); eerr == nil {
+			for _, ev := range evals {
+				if ev.Revision.Repo != resolved.Ref.Repo || ev.Revision.Commit != resolved.Ref.Commit {
+					continue
+				}
+				if len(out.ContractEvaluations) >= evaluationsLimit {
+					out.Truncated = true
+					break
+				}
+				var counts client.DatasetQualityFindingCounts
+				for _, f := range ev.Report.Findings {
+					switch f.Severity {
+					case "breaking":
+						counts.Breaking++
+					case "warning":
+						counts.Warning++
+					case "info":
+						counts.Info++
+					}
+				}
+				var baseline *client.DatasetQualityBaseline
+				if ev.Baseline != nil {
+					baseline = &client.DatasetQualityBaseline{Kind: ev.Baseline.Kind, Revision: ev.Baseline.Revision}
+				}
+				out.ContractEvaluations = append(out.ContractEvaluations, client.DatasetQualityContractEvaluation{
+					EvaluationID: ev.EvaluationID,
+					Contract:     client.DatasetContractRef{Name: ev.Contract.Name, Version: ev.Contract.Version, Hash: ev.Contract.Hash},
+					PathGlob:     ev.PathGlob,
+					Outcome:      ev.Outcome,
+					Baseline:     baseline,
+					EvaluatedAt:  ev.EvaluatedAt,
+					Findings:     counts,
+					Complete:     ev.Report.Complete,
+					Truncated:    ev.Report.Truncated,
+					ReportHash:   ev.ReportHash,
+				})
+			}
+		}
+	}
 	out.Gaps = datasetPageNormalizeGaps(gaps)
 	out.Outcome = datasetQualityOutcome(out.ProducerJobs, out.ContractEvaluations, out.Gaps, out.Truncated)
 	out.Complete = len(out.Gaps) == 0 && !out.Truncated
