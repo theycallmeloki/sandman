@@ -526,8 +526,9 @@ evidence. The first machine-readable budget configs derived from them are:
   comparisons).
 - `scripts/benchmark-budgets/m11.yaml` — bounded M11 qualification profile for
   the M11 transfer/indexed smoke fixtures plus the bounded audit C9
-  `BenchmarkIndexQuery` workloads (hard structural/resource/index invariants,
-  soft timing ceilings); run with `make benchmark-m11`. The C9 index/query
+  `BenchmarkIndexQuery` and `BenchmarkFourthAuditOps` workloads (hard
+  structural/resource/index invariants, soft timing ceilings); run with
+  `make benchmark-m11`. The C9 index/query
   measured smoke/full results, raw `testdata/benchmarks/index-query-*.jsonl`
   artifacts, and limits/caveats are recorded in
   [`benchmarks.md`](benchmarks.md#indexquery-benchmark-fixtures-audit-c9-proposed-workloads)
@@ -856,3 +857,75 @@ smaller follow-up.
   `internal/publication/index_stream_test.go`,
   `worker_exec_json_test.go`; benchmark entry point
   `BenchmarkOpenCommitWrites` in `internal/store/write_bench_test.go`.
+
+## Fourth-audit operation baselines (2026-12-21, sandman-hb7y)
+
+Bounded smoke and audited full-size measurements for
+`BenchmarkFourthAuditOps` (provenance indexes, deep check, connectors, events,
+dataset explorer, usage queries).
+
+- **Date:** 2026-12-21.
+- **Repository:** worktree at base HEAD `b5ebb5a` plus the uncommitted
+  benchmark/budget/documentation changes for `sandman-hb7y`.
+- **Host/toolchain:** `miladyos-r42`, Linux `7.3.0-1004-oem`, x86_64; AMD
+  Ryzen Threadripper PRO 5955WX (32 logical CPUs); 436 GiB RAM; Go
+  `go1.26.5` (`GOTOOLCHAIN=go1.26.5`, `$HOME/.local/bin` first on `PATH`).
+- **Filesystem:** `/tmp` tmpfs (219 GiB). The repository ext4 filesystem was
+  100% full (~3.5 GiB free) during capture, so all fixtures (including the
+  audited full sizes) ran on tmpfs; this is a material caveat and not a
+  clean-runner release baseline.
+- **Method:** one Go benchmark process per mode, `-benchtime=1x -count=1`;
+  single-sample values. Fixtures are deterministic and bounded. Commands:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+export GOTOOLCHAIN=go1.26.5
+
+SANDMAN_BENCH_MODE=smoke \
+SANDMAN_BENCH_METRICS_FILE=testdata/benchmarks/fourth-audit-ops-smoke-b5ebb5a.jsonl \
+  go test . -run '^$' -bench '^BenchmarkFourthAuditOps$' \
+  -benchtime=1x -count=1 -timeout 3m
+
+SANDMAN_BENCH_MODE=full \
+SANDMAN_BENCH_METRICS_FILE=testdata/benchmarks/fourth-audit-ops-full-b5ebb5a.jsonl \
+  go test . -run '^$' -bench '^BenchmarkFourthAuditOps$' \
+  -benchtime=1x -count=1 -timeout 8m
+```
+
+### Raw artifacts
+
+| File | Records | Contents |
+|---|---:|---|
+| `testdata/benchmarks/fourth-audit-ops-smoke-b5ebb5a.jsonl` | 6 | Smoke sizes: 200 revisions, 100 deep-check jobs, 25 connectors, 500 events, 100 dataset files, 200 usage jobs |
+| `testdata/benchmarks/fourth-audit-ops-full-b5ebb5a.jsonl` | 6 | Audited full sizes: 10k revisions, 2k deep-check jobs, 500 connectors, 10k events, 1k dataset files, 5k usage jobs |
+
+### Measured vs estimated
+
+Both smoke and audited full target sizes were measured; no full-size timing is
+extrapolated. The only estimated field is `cost_usd`, derived from measured
+wall time and the documented reference rate `SANDMAN_BENCH_COST_PER_HOUR=0.50`
+(not a provider quote). Measured summary (detailed per-sub-benchmark tables and
+caveats are in [`benchmarks.md`](benchmarks.md#fourth-audit-operation-benchmarks-m14)):
+
+| Sub-benchmark | Mode | Fixture | Measured `op_ms` | Measured latency p95 ms | Measured `peak_rss_mb` | Measured `op_alloc_mb` | Estimated `cost_usd` |
+|---|---|---|---:|---:|---:|---:|---:|
+| `provenance_indexes` | smoke | 200 revisions, 10 requests | 1.501 | 0.354 | 42.19 | 0.177 | 0.0000002 |
+| `provenance_indexes` | full | 10,000 revisions, 20 requests | 1.470 | 0.151 | 133.59 | 0.340 | 0.0000002 |
+| `deep_check` | smoke | 100 jobs, 3 requests | 30.824 | 10.227 | 43.27 | 8.088 | 0.0000043 |
+| `deep_check` | full | 2,000 jobs, 3 requests | 1,711.962 | 571.091 | 149.79 | 983.859 | 0.0002378 |
+| `connectors` | smoke | 25 connectors, 12 requests | 8.908 | 2.901 | 43.33 | 1.568 | 0.0000012 |
+| `connectors` | full | 500 connectors, 20 requests | 115.568 | 25.409 | 144.31 | 24.153 | 0.0000161 |
+| `events` | smoke | 500 events, 20 requests | 13.181 | 2.806 | 46.98 | 7.128 | 0.0000018 |
+| `events` | full | 10,000 events, 20 requests | 35.345 | 6.735 | 183.77 | 50.718 | 0.0000049 |
+| `dataset_explorer` | smoke | 100 files, 21 requests | 32.369 | 11.020 | 46.27 | 6.104 | 0.0000045 |
+| `dataset_explorer` | full | 1,000 files, 21 requests | 224.522 | 72.916 | 178.83 | 43.527 | 0.0000312 |
+| `usage_queries` | smoke | 200 jobs, 6 requests | 90.953 | 30.601 | 47.59 | 13.852 | 0.0000126 |
+| `usage_queries` | full | 5,000 jobs, 6 requests | 913.498 | 305.759 | 178.83 | 173.663 | 0.0001269 |
+
+Budget rules for all six workloads were added to
+`scripts/benchmark-budgets/{smoke,full,m11}.yaml` using these measured
+single-sample baselines with smoke soft tolerances (500%), full soft
+tolerances (100%; 200% for the sub-millisecond provenance lookup), generous
+hard wall/allocation/RSS envelopes, and hard fixture-count/invariant checks.
+`scripts/check-benchmark-budgets --validate-config` validates all three
+configs; re-baseline on the release runner before tightening.

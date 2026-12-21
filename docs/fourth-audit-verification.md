@@ -184,11 +184,19 @@ Canonical benchmark records remain:
   `testdata/benchmarks/index-query-{smoke,full}-cd3f1a2.jsonl`, measured
   results/limits/caveats and budget-profile rules in
   [`benchmarks.md`](benchmarks.md#indexquery-benchmark-fixtures-audit-c9-proposed-workloads).
+- Fourth-audit operation workloads: `BenchmarkFourthAuditOps` (provenance
+  indexes, deep check, connectors, events, dataset explorer, usage queries)
+  with bounded smoke/full fixtures, measured single-sample results and
+  smoke/full budget rules in
+  [`benchmarks.md`](benchmarks.md#fourth-audit-operation-benchmarks-m14) and
+  [`benchmark-baselines.md`](benchmark-baselines.md#fourth-audit-operation-baselines-2026-12-21-sandman-hb7y);
+  raw artifacts under
+  `testdata/benchmarks/fourth-audit-ops-{smoke,full}-b5ebb5a.jsonl`.
 - M11 bounded smoke transfer/indexed fixtures, the bounded `BenchmarkIndexQuery`
-  workloads, and transfer fault scenarios run via `make benchmark-m11` and
-  evaluate `m11.yaml`; full qualification metrics remain opt-in via
-  `SANDMAN_BENCH_QUALIFY_METRICS`, while CI runs the bounded smoke/M11
-  benchmark gates and budget config validation only.
+  and `BenchmarkFourthAuditOps` workloads, and transfer fault scenarios run
+  via `make benchmark-m11` and evaluate `m11.yaml`; full qualification metrics
+  remain opt-in via `SANDMAN_BENCH_QUALIFY_METRICS`, while CI runs the bounded
+  smoke/M11 benchmark gates and budget config validation only.
 
 Fourth-audit C9 index/query changes added bounded smoke and full-size
 single-sample captures on `/tmp` tmpfs in this worktree, not a clean-runner

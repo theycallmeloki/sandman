@@ -494,6 +494,12 @@ func TestRealBudgetConfigsValidateAndCoverAuditedScenarios(t *testing.T) {
 		"BenchmarkIndexQuery/dag",
 		"BenchmarkIndexQuery/consumers",
 		"BenchmarkIndexQuery/compare",
+		"BenchmarkFourthAuditOps/provenance_indexes",
+		"BenchmarkFourthAuditOps/deep_check",
+		"BenchmarkFourthAuditOps/connectors",
+		"BenchmarkFourthAuditOps/events",
+		"BenchmarkFourthAuditOps/dataset_explorer",
+		"BenchmarkFourthAuditOps/usage_queries",
 	} {
 		if !smokeRequired[name] {
 			t.Errorf("smoke config missing required benchmark %s", name)
@@ -530,6 +536,12 @@ func TestRealBudgetConfigsValidateAndCoverAuditedScenarios(t *testing.T) {
 		"BenchmarkIndexQuery/dag",
 		"BenchmarkIndexQuery/consumers",
 		"BenchmarkIndexQuery/compare",
+		"BenchmarkFourthAuditOps/provenance_indexes",
+		"BenchmarkFourthAuditOps/deep_check",
+		"BenchmarkFourthAuditOps/connectors",
+		"BenchmarkFourthAuditOps/events",
+		"BenchmarkFourthAuditOps/dataset_explorer",
+		"BenchmarkFourthAuditOps/usage_queries",
 	} {
 		if !fullRequired[name] {
 			t.Errorf("full config missing required benchmark %s", name)
@@ -547,6 +559,12 @@ func TestRealBudgetConfigsValidateAndCoverAuditedScenarios(t *testing.T) {
 		"BenchmarkIndexQuery/dag",
 		"BenchmarkIndexQuery/consumers",
 		"BenchmarkIndexQuery/compare",
+		"BenchmarkFourthAuditOps/provenance_indexes",
+		"BenchmarkFourthAuditOps/deep_check",
+		"BenchmarkFourthAuditOps/connectors",
+		"BenchmarkFourthAuditOps/events",
+		"BenchmarkFourthAuditOps/dataset_explorer",
+		"BenchmarkFourthAuditOps/usage_queries",
 	} {
 		if !m11Required[name] {
 			t.Errorf("m11 config missing required benchmark %s", name)

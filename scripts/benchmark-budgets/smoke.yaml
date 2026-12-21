@@ -5,7 +5,9 @@
 # regressions without gating on noisy one-shot timings. Values come from the
 # 2026-12-17 smoke baseline in testdata/benchmarks/smoke-73b557c.jsonl (except
 # BackfillScaling, which uses the post-chunked-layout smoke-size medians in
-# docs/benchmarks.md because that JSONL predates the chunked harness).
+# docs/benchmarks.md because that JSONL predates the chunked harness), the
+# 2026-12-21 index/query capture, and the 2026-12-21 fourth-audit operation
+# capture testdata/benchmarks/fourth-audit-ops-smoke-b5ebb5a.jsonl.
 schemaVersion: 1
 profile: smoke
 title: Sandman smoke benchmark budgets
@@ -582,3 +584,149 @@ rules:
       - {metric: op_alloc_mb, op: lte, baseline: 17.910, tolerance_pct: 500, severity: soft}
       - {metric: op_alloc_mb, op: lte, value: 256, severity: hard}
       - {metric: latency_p95_ms, op: lte, baseline: 13.005617, tolerance_pct: 500, severity: soft}
+
+  # --- Fourth-audit operational workloads (bounded smoke sizes) ----------------
+  - benchmark: BenchmarkFourthAuditOps/provenance_indexes
+    description: "Provenance index status plus point lookup over 200 generated revisions; no rebuilds or historical scans."
+    checks:
+      - {metric: revisions, op: eq, value: 200, severity: hard}
+      - {metric: provenance_entries, op: eq, value: 200, severity: hard}
+      - {metric: provenance_bytes, op: gte, value: 1, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 5, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 2, severity: hard}
+      - {metric: requests, op: eq, value: 10, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: provenance_rebuilds, op: eq, value: 0, severity: hard}
+      - {metric: historical_jobs_scans, op: eq, value: 0, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_p95_ms, op: gte_metric, other_metric: latency_p50_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, baseline: 230.83, tolerance_pct: 343, severity: hard}
+      - {metric: provenance_build_ms, op: lte, baseline: 55.860245, tolerance_pct: 500, severity: soft}
+      - {metric: provenance_build_ms, op: lte, value: 60000, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 1.501402, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 30000, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 0.176544, tolerance_pct: 500, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 64, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 0.354080, tolerance_pct: 500, severity: soft}
+
+  - benchmark: BenchmarkFourthAuditOps/deep_check
+    description: "Deep semantic consistency check over 100 generated jobs/commits and one pipeline; read-only passed report."
+    checks:
+      - {metric: deep_jobs, op: eq, value: 100, severity: hard}
+      - {metric: deep_commits, op: eq, value: 101, severity: hard}
+      - {metric: deep_pipelines, op: eq, value: 1, severity: hard}
+      - {metric: deep_checks_run, op: gte, value: 1, severity: hard}
+      - {metric: deep_files_read, op: gte, value: 200, severity: hard}
+      - {metric: deep_nodes, op: gte, value: 300, severity: hard}
+      - {metric: deep_edges, op: gte, value: 600, severity: hard}
+      - {metric: violations, op: eq, value: 0, severity: hard}
+      - {metric: complete, op: eq, value: 1, severity: hard}
+      - {metric: truncated, op: eq, value: 0, severity: hard}
+      - {metric: status_passed, op: eq, value: 1, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 3, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 1, severity: hard}
+      - {metric: requests, op: eq, value: 3, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: peak_rss_mb, op: lte, baseline: 230.83, tolerance_pct: 343, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 30.824349, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 30000, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 8.087975, tolerance_pct: 500, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 512, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 10.226558, tolerance_pct: 500, severity: soft}
+
+  - benchmark: BenchmarkFourthAuditOps/connectors
+    description: "Connector control-plane list/inspect/status/run-history over 25 generated connectors."
+    checks:
+      - {metric: connectors, op: eq, value: 25, severity: hard}
+      - {metric: run_history, op: eq, value: 32, severity: hard}
+      - {metric: runs_returned, op: eq, value: 20, severity: hard}
+      - {metric: secret_warnings, op: eq, value: 0, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 3, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 4, severity: hard}
+      - {metric: requests, op: eq, value: 12, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_p95_ms, op: gte_metric, other_metric: latency_p50_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, baseline: 230.83, tolerance_pct: 343, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 8.907981, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 30000, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 1.568390, tolerance_pct: 500, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 256, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 2.900851, tolerance_pct: 500, severity: soft}
+
+  - benchmark: BenchmarkFourthAuditOps/events
+    description: "Durable event log bounded pages, filtered page, log diagnostics, and type registry over 500 generated events."
+    checks:
+      - {metric: events, op: eq, value: 500, severity: hard}
+      - {metric: head_seq, op: eq_metric, other_metric: events, severity: hard}
+      - {metric: page_limit, op: eq, value: 100, severity: hard}
+      - {metric: page_events, op: eq, value: 100, severity: hard}
+      - {metric: filtered_page_events, op: eq_metric, other_metric: page_events, severity: hard}
+      - {metric: segment_count, op: eq, value: 1, severity: hard}
+      - {metric: subscription_count, op: eq, value: 0, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 5, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 4, severity: hard}
+      - {metric: requests, op: eq, value: 20, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_p95_ms, op: gte_metric, other_metric: latency_p50_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, baseline: 230.83, tolerance_pct: 343, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 13.181032, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 30000, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 7.128220, tolerance_pct: 500, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 256, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 2.805719, tolerance_pct: 500, severity: soft}
+
+  - benchmark: BenchmarkFourthAuditOps/dataset_explorer
+    description: "Dataset explorer overview/files/changed-files/preview/profile/history/quality over 100 generated files."
+    checks:
+      - {metric: dataset_files, op: eq, value: 100, severity: hard}
+      - {metric: modified_files, op: eq, value: 10, severity: hard}
+      - {metric: files_page, op: eq, value: 100, severity: hard}
+      - {metric: changed_page, op: eq, value: 10, severity: hard}
+      - {metric: profile_max_files, op: eq, value: 10, severity: hard}
+      - {metric: profile_files_profiled, op: eq_metric, other_metric: profile_max_files, severity: hard}
+      - {metric: profile_schema_changes, op: eq_metric, other_metric: modified_files, severity: hard}
+      - {metric: profile_truncated, op: eq, value: 1, severity: hard}
+      - {metric: preview_rows, op: eq, value: 5, severity: hard}
+      - {metric: preview_truncated, op: eq, value: 1, severity: hard}
+      - {metric: history_commits, op: eq, value: 2, severity: hard}
+      - {metric: producer_jobs, op: eq, value: 1, severity: hard}
+      - {metric: quality_outcome_passed, op: eq, value: 1, severity: hard}
+      - {metric: page_queries, op: eq, value: 7, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 3, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 7, severity: hard}
+      - {metric: requests, op: eq, value: 21, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_p95_ms, op: gte_metric, other_metric: latency_p50_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, baseline: 230.83, tolerance_pct: 343, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 32.368922, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 30000, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 6.104378, tolerance_pct: 500, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 512, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 11.020460, tolerance_pct: 500, severity: soft}
+
+  - benchmark: BenchmarkFourthAuditOps/usage_queries
+    description: "Usage report over 200 generated terminal jobs and 8 pipelines, plus a filtered pipeline report."
+    checks:
+      - {metric: usage_jobs, op: eq, value: 200, severity: hard}
+      - {metric: usage_pipelines, op: eq, value: 8, severity: hard}
+      - {metric: missing_usage, op: eq, value: 20, severity: hard}
+      - {metric: jobs_returned, op: eq, value: 200, severity: hard}
+      - {metric: truncated, op: eq, value: 0, severity: hard}
+      - {metric: filtered_jobs, op: eq, value: 25, severity: hard}
+      - {metric: filtered_missing, op: eq, value: 5, severity: hard}
+      - {metric: filtered_pipelines, op: eq, value: 1, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 3, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 2, severity: hard}
+      - {metric: requests, op: eq, value: 6, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_p95_ms, op: gte_metric, other_metric: latency_p50_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, baseline: 230.83, tolerance_pct: 343, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 90.953333, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 30000, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 13.851898, tolerance_pct: 500, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 512, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 30.601442, tolerance_pct: 500, severity: soft}

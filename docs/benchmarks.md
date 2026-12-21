@@ -877,8 +877,9 @@ The checks cover all requested metrics:
 The separate bounded M11 profile (`scripts/benchmark-budgets/m11.yaml`,
 `make benchmark-m11`) targets the M11 smoke fixtures
 (`BenchmarkLargeObjectTransfer`, `BenchmarkSmallFileTransfer`,
-`BenchmarkPublicationRecoveryIndexed`, `BenchmarkRepositoryStartupIndexed`)
-plus the bounded audit C9 `BenchmarkIndexQuery` workloads, gates fixture
+`BenchmarkPublicationRecoveryIndexed`, `BenchmarkRepositoryStartupIndexed`),
+the bounded audit C9 `BenchmarkIndexQuery` workloads, and the bounded
+fourth-audit `BenchmarkFourthAuditOps` workloads, gates fixture
 counts/verified bytes/residue/cleanup/resource/index invariants hard, and
 keeps single-sample timing ceilings soft with generous hard envelopes. It is
 wired into `make qualify-m11`, `make release-qualify`,
@@ -933,7 +934,7 @@ smoke CI hook should run `scripts/benchmarks.sh --mode smoke --metrics ...`
 followed by `scripts/check-benchmark-budgets --config
 scripts/benchmark-budgets/smoke.yaml --metrics ...`; the M11 gate
 (`make benchmark-m11`) captures the M11 smoke fixtures (including bounded
-`BenchmarkIndexQuery` workloads), evaluates
+`BenchmarkIndexQuery` and `BenchmarkFourthAuditOps` workloads), evaluates
 `scripts/benchmark-budgets/m11.yaml`, and runs
 `scripts/benchmarks.sh --transfer-faults`. Full qualification stays in a
 scheduled/release job with the full config and its captured JSONL files.
@@ -1083,6 +1084,131 @@ Caveats and limits:
 - DAG and consumers measure the bounded steady-state index paths with no
   rebuilds or historical job scans; cold index builds remain covered by their
   own startup/recovery fixtures.
+
+## Fourth-audit operation benchmarks (M14)
+
+`BenchmarkFourthAuditOps` adds deterministic bounded fixtures and budget
+profiles for the fourth-audit operations: provenance index status/lookups,
+deep semantic consistency check, source connector control plane, durable event
+log reads, dataset explorer pages/preview/profile, and usage reports. Like the
+other root benchmarks it is only executed with `-bench` and uses
+`-benchtime=1x`; fixtures are generated deterministically under `b.TempDir()`
+(or `SANDMAN_BENCH_TMPDIR`) and never run during a normal `go test .`.
+
+| Sub-benchmark | Smoke default | Audited full size (cap) | Knob | Measured path and hard invariants |
+|---|---|---|---|---|
+| `BenchmarkFourthAuditOps/provenance_indexes` | 200 revisions | 10,000 revisions | `FOURTH_PROVENANCE_REVISIONS` | Builds the reverse provenance index once (`provenance_build_ms`, excluded from `op_ms`), then per sample calls `GET /api/v1/provenance/status` and a point lookup via `GET /api/v1/repos/bench-rev/commits/{commit}/provenance`. Verifies loaded/valid status, `provenance_entries == revisions`, `provenance_rebuilds == 0`, `historical_jobs_scans == 0`, and the expected producer job. |
+| `BenchmarkFourthAuditOps/deep_check` | 100 jobs | 2,000 jobs | `FOURTH_DEEP_JOBS` | Generates a clean pipeline/spec/version/commit/job graph and posts `{}` to `POST /api/v1/check/deep`. Verifies the response is a complete, untruncated, passed read-only report with zero violations and the expected job/commit/pipeline counts. |
+| `BenchmarkFourthAuditOps/connectors` | 25 connectors | 500 connectors | `FOURTH_CONNECTORS` | Creates valid parquet connectors (no network/secrets) plus 32 bounded run records, then per sample calls list, inspect, status, and run history (`limit=20`). Verifies counts, source/target metadata, idle status without warnings, and bounded run history. |
+| `BenchmarkFourthAuditOps/events` | 500 events | 10,000 events | `FOURTH_EVENTS` | Writes one durable event segment and opens the real daemon event log/subscription manager. Per sample reads `GET /api/v1/events` (bounded limit 100), the same page filtered by `types=job.failure`, `GET /api/v1/events/log`, and `GET /api/v1/events/types`. Verifies head sequence, page size/hasMore, retention floor, log segment/count, and registry. |
+| `BenchmarkFourthAuditOps/dataset_explorer` | 100 files | 1,000 files | `FOURTH_EXPLORER_FILES` | Generates a base/head commit pair (10 modified CSV files with a schema change), a passing producer job/quality report, pipeline/version/spec evidence, and warms derived indexes. Per sample queries overview, files, changed-files, file preview, profile, history, and quality through the real HTTP handlers. Verifies file/change/page counts, bounded preview rows, bounded profile truncation/schema changes, history, passing quality, and zero job scans/rebuilds. |
+| `BenchmarkFourthAuditOps/usage_queries` | 200 jobs | 5,000 jobs | `FOURTH_USAGE_JOBS` | Generates terminal jobs across 8 pipelines with persisted usage documents (every 10th job missing usage) and pipeline usage files, then queries `GET /api/v1/usage` and `GET /api/v1/usage?pipeline=usage-pipe-00`. Verifies counts, missing-usage counts, bounded `jobs_returned` (1,000 cap), truncation, filtered pipeline row/live usage. |
+
+All knobs are bounded both ways (positive and at or below the audited target);
+invalid values fail before fixture generation. Sample counts are fixed per
+profile (smoke/full: provenance 5/10, deep check 3/3, connectors 3/5, events
+5/5, dataset explorer 3/3, usage 3/3) and recorded in `samples_per_op`,
+`queries_per_sample`, `requests`, and `total_requests`. Timing is not asserted
+inside `go test`; budget configs gate fixture counts/invariants and resource
+bounds hard, with timing ceilings soft (smoke/M11) or measured-baseline soft
+plus generous hard envelopes (full).
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+export GOTOOLCHAIN=go1.26.5
+
+# Bounded smoke run of the six fourth-audit workloads:
+SANDMAN_BENCH_MODE=smoke \
+SANDMAN_BENCH_METRICS_FILE=testdata/benchmarks/fourth-audit-ops-smoke-b5ebb5a.jsonl \
+  go test . -run '^$' -bench '^BenchmarkFourthAuditOps$' -benchtime=1x -count=1 -timeout 3m
+
+# Audited full-size run (10k revisions, 2k deep-check jobs, 500 connectors,
+# 10k events, 1k explorer files, 5k usage jobs):
+SANDMAN_BENCH_MODE=full \
+SANDMAN_BENCH_METRICS_FILE=testdata/benchmarks/fourth-audit-ops-full-b5ebb5a.jsonl \
+  go test . -run '^$' -bench '^BenchmarkFourthAuditOps$' -benchtime=1x -count=1 -timeout 8m
+
+# Focused wrapper / bounded M11 qualification gate (includes these workloads):
+scripts/benchmarks.sh --mode smoke --bench '^BenchmarkFourthAuditOps$'
+make benchmark-m11
+```
+
+### Budget profiles and resource limits
+
+Rules for all six sub-benchmarks are present in all three profiles:
+
+- `scripts/benchmark-budgets/smoke.yaml`: smoke sizes; hard fixture counts,
+  zero-scan/zero-rebuild/passed-report/page invariants, hard `peak_rss_mb`
+  (combined-process bound) and `op_alloc_mb`/wall envelopes; soft `op_ms`,
+  latency, allocation, and provenance-build baselines from the 2026-12-21
+  smoke capture.
+- `scripts/benchmark-budgets/full.yaml`: audited sizes; same hard invariants
+  and measured-baseline soft ceilings with generous hard envelopes
+  (`peak_rss_mb <= 512`, deep check `op_alloc_mb <= 4096`, wall envelopes
+  30-120 s).
+- `scripts/benchmark-budgets/m11.yaml` and `make benchmark-m11`: bounded smoke
+  profile covering the M11 fixtures, `BenchmarkIndexQuery`, and
+  `BenchmarkFourthAuditOps`.
+
+### Recorded measured results (2026-12-21)
+
+Captured in the worktree on Linux `7.3.0-1004-oem` x86_64, host
+`miladyos-r42`, AMD Ryzen Threadripper PRO 5955WX (32 logical CPUs), 436 GiB
+RAM, Go `go1.26.5`, `/tmp` tmpfs (the repository ext4 filesystem was 100% full
+with ~3.5 GiB free, so full-mode fixtures were captured from the worktree on
+`/tmp`, not the release ext4 runner). Base HEAD `b5ebb5a` plus the uncommitted
+fourth-audit benchmark/budget/doc changes; one benchmark process per mode,
+`-benchtime=1x -count=1`, single-sample observations. Raw JSONL artifacts:
+`testdata/benchmarks/fourth-audit-ops-smoke-b5ebb5a.jsonl` (6 records) and
+`testdata/benchmarks/fourth-audit-ops-full-b5ebb5a.jsonl` (6 records). Both
+smoke and audited full target sizes were measured; no full-size values are
+extrapolated. `cost_usd` remains an estimate derived from measured wall time ×
+the reference `SANDMAN_BENCH_COST_PER_HOUR=0.50` rate (not a provider quote).
+
+Smoke (`SANDMAN_BENCH_MODE=smoke`, 0.40 s total):
+
+| Sub-benchmark | Fixture | `op_ms` | latency p50 / p95 ms | `peak_rss_mb` | `op_alloc_mb` | `cpu_ms` | setup ms | Other |
+|---|---|---:|---|---:|---:|---:|---:|---|
+| `provenance_indexes` | 200 revisions, 10 requests | 1.501 | 0.245 / 0.354 | 42.19 | 0.177 | 1.69 | 5.26 | build 55.86 ms; index 727,206 B; rebuilds=0 |
+| `deep_check` | 100 jobs, 3 requests | 30.824 | 10.227 / 10.227 | 43.27 | 8.088 | 41.42 | 3.05 | 54 checks; 306 nodes / 603 edges; 204 files; violations=0; warnings=101 |
+| `connectors` | 25 connectors, 12 requests | 8.908 | 2.901 / 2.901 | 43.33 | 1.568 | 13.69 | 9.71 | 32 run records; runs returned 20 |
+| `events` | 500 events, 20 requests | 13.181 | 2.574 / 2.806 | 46.98 | 7.128 | 23.23 | 2.55 | page 100; head_seq=500; 1 segment |
+| `dataset_explorer` | 100 files, 21 requests | 32.369 | 11.020 / 11.020 | 46.27 | 6.104 | 42.25 | 3.18 | 10 changed; profile profiled 10, schema changes 10, truncated; preview rows 5 |
+| `usage_queries` | 200 jobs / 8 pipelines, 6 requests | 90.953 | 30.601 / 30.601 | 47.59 | 13.852 | 105.71 | 3.15 | missing 20; jobs returned 200; filtered jobs 25/missing 5 |
+
+Full (`SANDMAN_BENCH_MODE=full`, 8.49 s total):
+
+| Sub-benchmark | Fixture | `op_ms` | latency p50 / p95 ms | `peak_rss_mb` | `op_alloc_mb` | `cpu_ms` | setup ms | Other |
+|---|---|---:|---|---:|---:|---:|---:|---|
+| `provenance_indexes` | 10,000 revisions, 20 requests | 1.470 | 0.129 / 0.151 | 133.59 | 0.340 | 2.57 | 182.30 | build 2,291.8 ms; index 36,357,463 B; rebuilds=0 |
+| `deep_check` | 2,000 jobs, 3 requests | 1,711.962 | 571.091 / 571.091 | 149.79 | 983.859 | 3,063.21 | 36.12 | 54 checks; 6,006 nodes / 12,003 edges; 4,004 files; violations=0; warnings=2,001 |
+| `connectors` | 500 connectors, 20 requests | 115.568 | 21.976 / 25.409 | 144.31 | 24.153 | 115.54 | 183.73 | 32 run records; runs returned 20 |
+| `events` | 10,000 events, 20 requests | 35.345 | 6.567 / 6.735 | 183.77 | 50.718 | 120.64 | 39.86 | page 100; head_seq=10000; 1 segment |
+| `dataset_explorer` | 1,000 files, 21 requests | 224.522 | 72.916 / 72.916 | 178.83 | 43.527 | 282.18 | 18.42 | 10 changed; profile profiled 10, schema changes 10, truncated; preview rows 5 |
+| `usage_queries` | 5,000 jobs / 8 pipelines, 6 requests | 913.498 | 305.759 / 305.759 | 178.83 | 173.663 | 1,159.97 | 48.78 | missing 500; jobs returned 1,000/truncated; filtered jobs 625/missing 125 |
+
+Caveats and limits:
+
+- Single-sample `/tmp` tmpfs observations on one host, not a clean-runner
+  release baseline; `peak_rss_mb` is process-wide `VmHWM` shared across the six
+  sub-benchmarks in one process (so later rows can inherit an earlier high
+  water mark). Re-capture on the release runner before tightening full budgets.
+- Deep check intentionally has warnings for this legacy-shaped fixture
+  (100/2,000 `job.bindings_legacy` warnings plus the absent backup schedule
+  observation) while reporting `status=passed`, `violations=0`, `complete=true`;
+  the Go benchmark and budget invariants gate those fields, not warnings=0.
+- Connector fixtures use local parquet declarations only (no network/secret
+  resolution) and stop the scheduler before timing. Event fixtures write one
+  deterministic segment directly; no append/SSE/subscription workload is
+  measured. Dataset explorer warms its derived indexes and measures the
+  bounded pages/preview/profile (the profile deliberately truncates at its
+  `maxFiles`/schema-comparison bounds). Usage reports use a fixed unfiltered and
+  pipeline-filtered query, with the 1,000-row report cap exercised at full
+  size.
+- `deep_check` allocates ~984 MB cumulatively at 2,000 jobs (cumulative
+  allocation delta, not live heap) and takes ~1.7 s per request in the combined
+  full run; the full profile keeps a 4,096 MB allocation envelope and 120 s
+  wall envelope.
 
 ## Transfer qualification fixtures (100 GiB object / 1M small files)
 
