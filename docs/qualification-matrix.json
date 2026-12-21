@@ -2161,6 +2161,80 @@
             "path": "large_scale_bench_test.go"
           },
           {
+            "caveat": "Bounded tmpfs/loopback smoke only; full 100 GiB qualification is opt-in and unrun (preflight requires non-tmpfs filesystem and free space/inodes).",
+            "command": "scripts/benchmarks.sh --mode smoke --bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer)$'",
+            "doc": "docs/benchmarks.md",
+            "kind": "benchmark",
+            "name": "BenchmarkLargeObjectTransfer",
+            "note": "Bounded 64 MiB smoke measured 2026-12-21: op_ms=125.7, peak_rss_mb=25.6, metadata 9 files/2133 B, staging residue 0 (docs/qualification-evidence.md E14).",
+            "path": "transfer_qualification_bench_test.go"
+          },
+          {
+            "caveat": "Bounded tmpfs/loopback smoke only; full 1,000,000-file qualification is opt-in and unrun (requires non-tmpfs filesystem and >=1,262,096 free inodes).",
+            "command": "scripts/benchmarks.sh --mode smoke --bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer)$'",
+            "doc": "docs/benchmarks.md",
+            "kind": "benchmark",
+            "name": "BenchmarkSmallFileTransfer",
+            "note": "Bounded 1,000-file smoke measured 2026-12-21: op_ms=473.8, 2,110.8 files/s, metadata 361.5 B/file, staging residue 0 (docs/qualification-evidence.md E14).",
+            "path": "transfer_qualification_bench_test.go"
+          },
+          {
+            "caveat": "In-process/loopback deterministic fault shim, not a real WAN or container crash.",
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .",
+            "kind": "test",
+            "name": "TestTransferQualificationWorkerInterruption",
+            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).",
+            "path": "transfer_qualification_fault_test.go"
+          },
+          {
+            "caveat": "Rate-limited loopback upload shim, not packet loss/DNS/TCP resets or a multi-host WAN.",
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .",
+            "kind": "test",
+            "name": "TestTransferQualificationSlowNetwork",
+            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).",
+            "path": "transfer_qualification_fault_test.go"
+          },
+          {
+            "caveat": "Gated in-process/loopback request/response shim with <=64 KiB chunk assertions.",
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .",
+            "kind": "test",
+            "name": "TestTransferQualificationBackpressure",
+            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).",
+            "path": "transfer_qualification_fault_test.go"
+          },
+          {
+            "caveat": "Small loopback concurrency fixture; not a multi-host load qualification.",
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .",
+            "kind": "test",
+            "name": "TestTransferQualificationFairness",
+            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).",
+            "path": "transfer_qualification_fault_test.go"
+          },
+          {
+            "caveat": "Context-cancellation shim over loopback HTTP, not a real network interruption.",
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .",
+            "kind": "test",
+            "name": "TestTransferQualificationCancellation",
+            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).",
+            "path": "transfer_qualification_fault_test.go"
+          },
+          {
+            "caveat": "Deterministic clock and UnavailableDir cache fault shim; not a real disk failure.",
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .",
+            "kind": "test",
+            "name": "TestTransferQualificationCacheReclamation",
+            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).",
+            "path": "transfer_qualification_fault_test.go"
+          },
+          {
+            "caveat": "Injected storageHealthFn/reclaim fault shim; real ENOSPC on a full volume remains unrun.",
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .",
+            "kind": "test",
+            "name": "TestTransferQualificationDiskPressureRecovery",
+            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).",
+            "path": "transfer_qualification_fault_test.go"
+          },
+          {
             "command": "go test -count=1 -run '^TestWatchLargeFileStreamsBoundedMemory$' ./internal/watch",
             "kind": "test",
             "name": "TestWatchLargeFileStreamsBoundedMemory",
@@ -2172,31 +2246,31 @@
       "implementation": {
         "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
         "executableEvidenceByKind": {
-          "benchmark": 2,
-          "test": 8
+          "benchmark": 4,
+          "test": 15
         },
-        "executableEvidenceCount": 10,
+        "executableEvidenceCount": 19,
         "status": "implemented"
       },
       "implemented": true,
       "name": "Streaming transfer, service pipelines, and spout pipelines",
       "qualification": {
         "evidenceByKind": {
-          "benchmark": 2,
+          "benchmark": 4,
           "doc": 2,
-          "test": 8
+          "test": 15
         },
-        "evidenceCountTotal": 12,
+        "evidenceCountTotal": 21,
         "evidenceCounts": {
           "L1": 2,
           "L2": 3,
           "L3": 4,
-          "L4": 3,
+          "L4": 12,
           "L5": 0,
           "L6": 0
         },
         "gaps": [
-          "L4 unrun item: full 50 GiB file / 8 GiB cgroup streaming qualification has not been run; only scaled materialization and 10 GiB legacy transfer baselines exist.",
+          "L4 unrun item: full 50 GiB file / 8 GiB cgroup streaming qualification has not been run; bounded transfer smoke/fault scenarios and scaled materialization are recorded, but full 100 GiB / 1M-file transfer qualification is also unrun.",
           "L5: no recorded clean-environment operator baseline for real container streaming/service/spout workflows.",
           "L6: no feature-level release qualification signoff is committed."
         ],
@@ -2853,7 +2927,7 @@
       }
     ],
     "registry": "docs/qualification-registry.json",
-    "registryDigestSha256": "841948d365967df90d7ee06ad78195c725c26e54b5adf98eda2f12bbf042b782",
+    "registryDigestSha256": "5e873f6e6cd8cb7da4d3fd0607fc66318a00555e5ffb88f74af5ffa86e68fe2f",
     "registryKind": "sandman-qualification-registry",
     "registrySchemaVersion": 1
   },
@@ -2876,15 +2950,15 @@
     "documentedOnly": 0,
     "evidenceByKind": {
       "adr": 7,
-      "benchmark": 5,
+      "benchmark": 7,
       "ci": 1,
       "doc": 55,
       "gate": 2,
       "schema": 1,
       "script": 12,
-      "test": 182
+      "test": 189
     },
-    "evidenceRecords": 265,
+    "evidenceRecords": 274,
     "features": 20,
     "highestObservedLevel": "L4",
     "implemented": 20,

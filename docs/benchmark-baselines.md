@@ -11,6 +11,12 @@ Raw structured metrics are checked in under `testdata/benchmarks/` as JSONL
 one measurement session and can be re-read with `jq`; the commands below
 reproduce it. Values in this document are taken directly from those files.
 
+Bounded transfer qualification smoke measurements (not full-scale M6
+baselines) and their unrun 100 GiB / 1M-file limits are recorded in
+[`benchmarks.md`](benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files);
+full transfer qualification artifacts should be added here only after a
+qualified-runner capture.
+
 ## Provenance and capture environment
 
 - **Date:** 2026-12-17 (UTC `recordedAt` in the JSONL spans

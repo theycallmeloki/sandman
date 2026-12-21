@@ -27,6 +27,7 @@ materialization:
 | Recorded scenario | What it shows | Why it is not a 50 GiB result |
 |---|---|---|
 | `BenchmarkWorkerInputTransfer` (10 GiB, 16 files, 64 MiB chunks) | 106,068.84 ms wall, 96.54 MiB/s, 1,030.31 MB process peak RSS, ~14.32 GB write syscalls (~1.33× payload base64/JSON), 0 disk writes | Different workload (multi-file, loopback JSON, no container execution, no streaming materialization) and its peak RSS is itself the reason this target exists |
+| `BenchmarkLargeObjectTransfer` / `BenchmarkSmallFileTransfer` smoke (64 MiB / 1,000 × 256 B) and `TestTransferQualification*` fault scenarios | Bounded store/client streaming route: 64 MiB upload+download in 125.7 ms with 25.6 MiB process peak RSS; 1,000-file upload in 473.8 ms with 361.5 metadata bytes/file; deterministic fault/cancel/backpressure/cache/disk-pressure shims pass in 0.353 s | Bounded tmpfs/loopback smoke and in-process fault shims; no 50 GiB/100 GiB file, 1M-file, container, cgroup memory limit, or worker materialization under transform; see [`benchmarks.md`](benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files) |
 
 The full 50 GiB result must come from `sandman-9j9.3.33` and be recorded with
 host, filesystem, toolchain, fixture digest, and raw JSONL provenance. Until
@@ -490,12 +491,15 @@ rule must never require the 50 GiB record in smoke).
 ## Relationship to existing benchmark budgets
 
 The existing `WorkerInputTransfer` benchmark remains the record for the old
-JSON/base64 loopback transfer path and its 10 GiB baseline. This design does
-not modify `docs/benchmarks.md`, `docs/benchmark-baselines.md`, or the budget
-configs in this task; follow-up implementation should add the new scenario
-to the smoke/full metric schema, keep the full 50 GiB record opt-in and
-outside unit CI, and record the first full measurement in the baselines
-document with provenance rather than reusing these targets.
+JSON/base64 loopback transfer path and its 10 GiB baseline. The bounded
+transfer qualification fixtures and fault scenarios are implemented in
+`transfer_qualification_bench_test.go` and
+`transfer_qualification_fault_test.go`; measured bounded results, unrun
+full-scale limits, and follow-up architecture choices are recorded in
+[`benchmarks.md`](benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files)
+and [`qualification-evidence.md`](qualification-evidence.md). The full 50 GiB /
+8 GiB cgroup worker-streaming qualification remains opt-in and unrun; record
+its first full measurement with provenance rather than reusing these targets.
 
 ## Scaled worker materialization measurement (`.3.33`)
 

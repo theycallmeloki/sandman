@@ -9,10 +9,11 @@ unsupported operations, and missing evidence. It never contacts Kubernetes,
 ArgoCD, production hosts, or external networks.
 
 > **Execution status:** the multi-day campaign was **not** executed as part of
-> this change. Only the bounded smoke test described below was run locally
-> (fresh one-cycle campaign, resume to two cycles, duration-bound stop, error
-> paths, and temporary-state cleanup). Treat a multi-day run as an operator
-> qualification activity on a dedicated host.
+> this change. Only bounded smoke runs were executed locally (fresh one-cycle
+> campaign and resume to two cycles, both measured below; plus the deterministic
+> self-test covering duration-bound stop, error paths, and temporary-state
+> cleanup). Treat a multi-day run as an operator qualification activity on a
+> dedicated host.
 
 ## Requirements and binary selection
 
@@ -282,6 +283,76 @@ Not measured / not claimed:
 - Operator human time, off-host backup copies, restore drills, and manual
   promotion/rollback procedures.
 
+## Bounded measured smoke results (2026-12-21)
+
+Provenance for the bounded measurement recorded here:
+
+| Field | Value |
+| --- | --- |
+| Date | 2026-12-21 (UTC) |
+| Repository revision | `e9b85f399f6c514eae0f0c45095cf317675c0f8f` |
+| Host | `miladyos-r42`, Linux `7.3.0-1004-oem` x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM |
+| Filesystem | `/tmp` tmpfs, 219 GiB, 1,048,576 inodes; campaign state and temporary binary under `/tmp` |
+| Toolchain | Go `1.26.5` via `GOTOOLCHAIN=go1.26.5`; Python 3.14.4; Bash |
+| Binary | Temporary `CGO_ENABLED=0 go build -trimpath` binary (`sandman 0.0.1` build identity) |
+| Backend | `-runner process`, loopback-only isolated daemon; explicit temporary `--state-dir` |
+
+Commands:
+
+```sh
+GOTOOLCHAIN=go1.26.5 CGO_ENABLED=0 go build -trimpath -o "$tmp/sandman" .
+SANDMAN_BIN="$tmp/sandman" scripts/sustained-workload.sh \
+  --state-dir "$tmp/state" --cycles 1 --interval 0s \
+  --report "$tmp/report-one.json"
+SANDMAN_BIN="$tmp/sandman" scripts/sustained-workload.sh \
+  --state-dir "$tmp/state" --resume --cycles 2 --interval 0s \
+  --report "$tmp/report-two.json"
+GOTOOLCHAIN=go1.26.5 scripts/sustained-workload-test.sh
+```
+
+Observed results (one wall-clock sample per cycle, milliseconds):
+
+| Measurement | Fresh one-cycle run | Resumed run to `--cycles 2` |
+| --- | --- | --- |
+| Campaign status / stop reason | `completed` / `cycle_target_reached` | `completed` / `cycle_target_reached` |
+| Summary | `passed`, `allChecksPassed=true`, `cyclesCompleted=1`, `cyclesFailed=0` | `passed`, `allChecksPassed=true`, `cyclesCompleted=2`, `cyclesFailed=0` |
+| Cycle records | cycle 1 attempt 1 `succeeded`, `totalMs=689` | cycle 1 unchanged; cycle 2 attempt 1 `succeeded`, `totalMs=695` |
+| `sourceRepoCommitMs` | 127 | 128 (cycle 2) |
+| `pipelineJobMs` | 328 | 329 (cycle 2) |
+| `qualityCheckMs` | 10 | 10 (cycle 2) |
+| `daemonRestartMs` | 132 | 131 (cycle 2) |
+| `retentionMs` | 21 | 23 (cycle 2) |
+| `backupMs` | 26 | 29 (cycle 2) |
+| `promotionMs` | 45 | 45 (cycle 2) |
+| Check statuses | `jobs`, `quality`, `daemonRestarts`, `retention`, `backups`, `promotion` all `passed` | all six checks `passed` for both cycles |
+| `runs[]` | run 1 `resumed=false`, `cyclesExecuted=1`, `cyclesSkipped=0` | run 2 `resumed=true`, `cyclesExecuted=1`, `cyclesSkipped=1`; completed cycles `2/2` target |
+
+`scripts/sustained-workload-test.sh` also passed (`sustained-workload-test:
+OK`), covering the fresh one-cycle campaign, resume without duplicating cycle
+1, `--duration 0s` bounded stop, default temporary-state cleanup, missing
+binary/checkpoint validation errors, and invalid duration/zero-cycle errors.
+
+Measured vs unrun:
+
+- **Measured here:** two short loopback/process-backend cycles (~0.7 s each),
+  resume/reskip semantics, all six durable control-plane check groups, and the
+  deterministic script self-test.
+- **Not run:** the 72-hour / 288-cycle or any multi-day campaign, real interval
+  sleeps, host CPU/RSS/disk growth over a long campaign, container/cluster
+  backends, multi-host fleets, operator human time, off-host backup copies, and
+  restore drills. No multi-day throughput, soak, or release-qualification
+  result is claimed.
+
+Caveats:
+
+- The two-cycle run is a single sample on an idle development host with
+  `--interval 0s`; step timings are observations, not thresholds or a
+  statistical distribution.
+- The process backend and loopback listeners exclude container placement,
+  image pulls, network latency, and multi-node failure behavior.
+- An explicit `--state-dir` grows with every cycle (repositories, pipeline
+  state, and backup archives); cleanup was manual after measurement.
+
 ## Prerequisites, limits, and non-claims
 
 - Use a dedicated `--state-dir`. Each successful cycle creates new
@@ -299,6 +370,39 @@ Not measured / not claimed:
 - A passing bounded smoke campaign is smoke evidence only. It is not a
   multi-day campaign result and does not establish release or production
   qualification.
+
+## Follow-up architecture choices (not implemented here)
+
+These are candidate directions for future multi-day qualification work; none
+changes the current harness contract or turns the bounded smoke run into a
+multi-day result.
+
+- **Keep orchestration external and resumable.** The harness stays
+  non-daemonizing with atomic checkpoint/report files and cumulative
+  `startedAt` duration bounds. A multi-day campaign should run under an
+  operator process supervisor, with periodic copies of the checkpoint/report
+  and log rotation for the growing state directory. Exercise supervisor
+  restarts and graceful signals on a dedicated host before claiming soak
+  evidence.
+- **Plan for linear state growth.** Each successful cycle adds repositories,
+  pipelines, and a backup archive under `--state-dir`. If multi-day campaigns
+  become routine, add an explicit opt-in compaction/export mode or document a
+  measured footprint from a longer bounded run; do not delete completed cycle
+  evidence by default because it backs resume and the report.
+- **Separate control-plane soak from environment qualification.** Keep this
+  harness focused on durable control-plane cycles with the process runner and
+  loopback network. Container images, placement, host resource pressure,
+  network faults, and fleet behavior belong in separate qualification
+  harnesses rather than weakening or overloading these six checks.
+- **Export trend data without new smoke thresholds.** Add an optional
+  benchmark-history-compatible JSONL export and per-cycle host CPU/memory/disk
+  observations if multi-day trend analysis is needed; re-baseline thresholds
+  only from recorded dedicated-host campaigns, never from this two-cycle
+  sample.
+- **Preserve strict evidence semantics.** Keep `passed` limited to observed
+  evidence and continue reporting `unsupported`, `missing_evidence`, and
+  `not_run` separately. New checks should add structured evidence rather than
+  inferring success from human-readable CLI output.
 
 ## Smoke test
 

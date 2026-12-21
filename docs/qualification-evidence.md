@@ -43,25 +43,47 @@ and generated matrix are updated with it.
 | E11 | `compatibility-migrations` | Recorded executed released-binary matrix over actual pinned assets | `scripts/compat-matrix.sh --results <json>` (recorded observation, not re-run in this worker) | **RECORDED PASS** in `testdata/compatibility/binary-matrix-observed-v0.3.30-v0.3.31.json` (`2026-12-19T08:38:29Z`, `linux-amd64`): 43 cases, 33 pass, 8 expected-fail, 2 unsupported, 0 mismatches; `activeJobsAvailable=true` with Docker `alpine:latest` | Observation is for the pinned `v0.3.30`/`v0.3.31` pair, not the current `v0.3.42` tree; single-host timing values are observations, not thresholds; not re-run in this worker because there is no Docker daemon or downloaded release assets. |
 | E12 | `compatibility-migrations` | Offline released-binary harness self-test (fake `file://` release assets and stub binaries through the real `scripts/compat-matrix.sh`) | `scripts/compat-matrix-test.sh` | **PASS** (5m43.508s): `compat-matrix-test: OK (full matrix lifecycle/results, cache, tamper rejection)` | Deterministic offline self-test only; it validates download/checksum/cache/tamper lifecycle and all matrix outcome paths with stub binaries, not real Go release artifacts. |
 
+## Sustained and transfer qualification measurements (2026-12-21, revision e9b85f3)
+
+These bounded measurements extend E4 with a resumed two-cycle campaign and
+record the merged transfer qualification smoke/fault harnesses. They are
+single-host process/loopback observations and do not change any observed level
+in `qualification-registry.json`.
+
+| Field | Value |
+| --- | --- |
+| Collection date | 2026-12-21 (UTC) |
+| Repository revision | `e9b85f399f6c514eae0f0c45095cf317675c0f8f` |
+| Host | `miladyos-r42`, Linux `7.3.0-1004-oem` x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM |
+| Filesystem | `/tmp` tmpfs, 219 GiB, 1,048,576 inodes |
+| Toolchain | Go `1.26.5` via `GOTOOLCHAIN=go1.26.5`; Python 3.14.4; Bash |
+| Binary | Temporary `CGO_ENABLED=0 go build -trimpath` binary (`sandman 0.0.1` build identity) |
+| Backend | `-runner process`, loopback-only isolated daemon; in-process loopback HTTP tests; temporary state directories |
+
+| ID | Feature(s) | Boundary exercised | Command | Observed result | Limitations |
+|---|---|---|---|---|---|
+| E13 | `pipeline-execution-datums`, `quality-gates-outcomes`, `dataset-promotion`, `backup-restore`, `retention-gc-storage`, `recovery-transactions` | Real CLI binary against an isolated daemon; fresh cycle plus resumed cycle 2 | `SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/state --cycles 1 --interval 0s --report <tmp>/report-one.json`, then `--resume --cycles 2 --interval 0s --report <tmp>/report-two.json`; `scripts/sustained-workload-test.sh` | **PASS**: cycle 1 `totalMs=689` (`sourceRepoCommitMs=127`, `pipelineJobMs=328`, `qualityCheckMs=10`, `daemonRestartMs=132`, `retentionMs=21`, `backupMs=26`, `promotionMs=45`); resume `runs[1]` skipped 1/executed 1, cycle 2 `totalMs=695` (128/329/10/131/23/29/45); all six checks passed both cycles; self-test `sustained-workload-test: OK` | Two short process-backend loopback cycles with `--interval 0s` on one host; one sample per cycle; not a 72-hour or multi-day soak. Measurements, caveats, and follow-up architecture choices are in [`sustained-workload.md`](sustained-workload.md#bounded-measured-smoke-results-2026-12-21). |
+| E14 | `streaming-transfer-service-spout`, `content-store` | Production HTTP streaming upload/download routes and store; bounded transfer fault shims | `GOTOOLCHAIN=go1.26.5 SANDMAN_BENCH_METRICS_FILE=<jsonl> go test . -run '^$' -bench '^Benchmark(LargeObjectTransfer\|SmallFileTransfer)$' -benchtime=1x -count=1 -benchmem`; `CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m -v .` | **PASS**: 64 MiB object `op_ms=125.7` (upload 75.9, download 46.1), `peak_rss_mb=25.6`/delta 4.9, metadata 9 files/2,133 B, residue 0; 1,000×256 B files `op_ms=473.8` (upload 440.3, latency p50/p95 0.416/0.662 ms, 2,110.8 files/s), metadata 45 files/361,519 B (361.5 B/file), residue 0; all `TestTransferQualification*` passed in `0.353s` | Single tmpfs/loopback sample; full 100 GiB object and 1M-file preflight refused on tmpfs/inode limits and remain unrun; full 50 GiB / 8 GiB cgroup worker qualification unrun; fault shims are in-process, not WAN/real ENOSPC. Measurements, caveats, and follow-up architecture choices are in [`benchmarks.md`](benchmarks.md#unrun-full-scale-qualification-and-follow-up-architecture-choices). |
+
 ## Feature coverage summary
 
 | Feature | Real daemon/CLI/multi-machine or mixed-version entries | Notes |
 | --- | --- | --- |
 | `content-store` | E1, E2 (shared daemon/CLI boundary) | Existing store/benchmark L4 evidence unchanged. |
-| `pipeline-execution-datums` | E1, E2, E3, E4 | Process-backend execution; container execution remains unrun. |
-| `quality-gates-outcomes` | E4 | Quality evidence checked on the real daemon/CLI cycle. |
+| `pipeline-execution-datums` | E1, E2, E3, E4, E13 | Process-backend execution; container execution remains unrun. |
+| `quality-gates-outcomes` | E4, E13 | Quality evidence checked on the real daemon/CLI cycles. |
 | `replay-reproduce` | None new in this pass | Existing deterministic replay fixtures remain; no dedicated real-daemon replay CLI run was collected here. |
 | `backfill` | None new in this pass | Existing backfill fixtures and scale caveat remain. |
-| `dataset-promotion` | E3, E4 | Real CLI promotion plan/apply/inspect and idempotency/rollback remain covered by existing L4 tests. |
+| `dataset-promotion` | E3, E4, E13 | Real CLI promotion plan/apply/inspect and idempotency/rollback remain covered by existing L4 tests. |
 | `local-project-workflows` | E1, E3 | "Distributed" run is loopback/multi-process, not a second host. |
-| `backup-restore` | E2, E3, E4 | Isolated restore-drill and backup/verify only; live restore/off-host copy remain manual/stopwatch. |
-| `retention-gc-storage` | E4 | Retention plan/apply only; full 1M sweep unrun. |
-| `recovery-transactions` | E2, E3, E4 | Daemon restart and stale-head recovery observed; crash/fault injection remains covered by existing in-process fixtures. |
+| `backup-restore` | E2, E3, E4, E13 | Isolated restore-drill and backup/verify only; live restore/off-host copy remain manual/stopwatch. |
+| `retention-gc-storage` | E4, E13 | Retention plan/apply only; full 1M sweep unrun. |
+| `recovery-transactions` | E2, E3, E4, E13 | Daemon restart and stale-head recovery observed; crash/fault injection remains covered by existing in-process fixtures. |
 | `compatibility-migrations` | E9, E10, E11, E12 | Real released-binary run is the recorded v0.3.30/v0.3.31 observation, not re-run here; offline self-test passed. |
 | `observability-diagnostics` | E2, E3, E5 | Dashboard/web UI inspection remains manual/stopwatch. |
 | `worker-fleet-placement-draining` | E5, E9, E10 | Stub-cluster rollout/rollback, token-boundary probe, and loopback control plane; no live cluster. |
 | `watch-git-sources` | E2 | Process-backend daemon; git clone/push over loopback. |
-| `streaming-transfer-service-spout` | None new in this pass | Existing streaming/conformance/benchmark evidence remains; full 50 GiB / 8 GiB cgroup qualification unrun. |
+| `streaming-transfer-service-spout` | E14 | Bounded transfer smoke (64 MiB / 1,000 files) and fault/cancellation/cache/disk-pressure shims pass; full 100 GiB / 1M-file and full 50 GiB / 8 GiB cgroup qualification remain unrun. |
 | `python-sdk` | E8 | Opt-in real-daemon pass recorded; default CI gate wiring and L4 evidence still missing. |
 | `auth-security-secrets` | E2 | Real-daemon auth/secret restart behavior; no independent adversarial/fuzz audit recorded. |
 | `quotas-notifications` | None new in this pass | Existing quota/notification fixtures remain; external SMTP/webhook endpoints unrun. |
@@ -86,9 +108,13 @@ and generated matrix are updated with it.
    measurement, not a committed multi-sample operator baseline; manual
    stopwatch procedures and unrun environments remain explicit gaps.
 5. **No full-suite/race/live-cluster claim.** Targeted CLI/conformance,
-   mixed-version, rollout/rollback, and one-cycle workload runs do not replace
-   the full conformance/race suites, full benchmarks, multi-day sustained
-   campaign, or live-cluster drills (including the deferred `talos-koo-1jr`
-   node).
-6. **Timings are observations.** Wall-clock values in E3/E4/E10 are
+   mixed-version, rollout/rollback, two-cycle workload, and transfer
+   smoke/fault runs do not replace the full conformance/race suites, full
+   benchmarks (including full 100 GiB / 1M-file transfer and 50 GiB / 8 GiB
+   cgroup worker-streaming qualification), the multi-day sustained campaign,
+   or live-cluster drills (including the deferred `talos-koo-1jr` node).
+6. **Timings are observations.** Wall-clock values in E3/E4/E10/E13/E14 are
    single-host observations from this run and are not pass/fail thresholds.
+
+E13 and E14 are bounded measurements only; they do not change any feature's
+`observedLevel` in [`qualification-registry.json`](qualification-registry.json).
