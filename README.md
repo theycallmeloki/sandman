@@ -609,6 +609,10 @@ sandman ls [in@master[:path]]                  # repos, or files in a repo
 sandman cat in@master:data.csv                 # files to stdout
 sandman watch ./data in@master:data            # mirror a local dir as immutable commits (docs/watch.md)
 sandman validate sandman.yaml                  # validate a declarative project file (docs/project-definition.md)
+sandman contract validate -f orders.json        # strict local dataset contract validation (docs/dataset-contracts.md)
+sandman contract apply -f orders.json           # immutable version assignment for a dataset contract
+sandman contract bind --contract orders --repo data --path '/*.csv'
+sandman contract check data@master --json       # deterministic contract/drift report and evidence
 sandman plan sandman.yaml                      # dry-run project create/update/secret/drift plan
 sandman apply sandman.yaml                     # apply a validated project in one transaction
 sandman job reproduce <id> --export manifest.json   # export a replay manifest (docs/reproduce-replay.md)
@@ -1337,7 +1341,9 @@ Data-plane CLI verbs default to the local daemon
    conventions, schema versions, error envelopes, exit codes, and redaction
    rules; `docs/dataset-exploration.md` documents dataset page usage, preview
    and profiling bounds, promotion/rollback actions, and accessibility
-   behavior; `docs/workspace-model.md` documents workspace/environment
+   behavior; `docs/dataset-contracts.md` documents versioned dataset contracts,
+   compatibility, expectations, drift reports, quality integration, and the
+   checked-in contract/drift fixtures; `docs/workspace-model.md` documents workspace/environment
   declarations, ownership, project bindings, and the deferred identity/RBAC/
   multi-tenancy boundary.
 - **Explain and recovery**: `sandman explain pipeline|job|commit|worker

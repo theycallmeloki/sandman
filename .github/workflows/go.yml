@@ -178,6 +178,13 @@ jobs:
       - name: JSON output contracts
         run: make test-json-contracts
 
+      # Permanent dataset contract/drift fixtures (docs/dataset-contracts.md,
+      # testdata/contracts/expected-outcomes.json): strict parse, conformance,
+      # compatibility, drift, missing-baseline evidence, and fixture API
+      # boundary. Bounded and in-process.
+      - name: Dataset contract and drift fixtures
+        run: make test-contracts
+
       # Dependency-light package boundaries and no mutable package state.
       - name: Architecture boundary tests
         run: make test-architecture

@@ -1,0 +1,18 @@
+{
+  "apiVersion": "sandman.contracts/v1",
+  "kind": "DatasetContract",
+  "name": "orders",
+  "name": "other",
+  "format": {
+    "type": "csv"
+  },
+  "schema": {
+    "fields": [
+      {"name": "id", "type": "int64"}
+    ]
+  },
+  "compatibility": {
+    "mode": "backward"
+  },
+  "expectations": {}
+}

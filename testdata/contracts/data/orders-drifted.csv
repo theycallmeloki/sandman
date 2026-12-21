@@ -1,0 +1,5 @@
+id,name,score,region
+1,alpha,10,us
+2,alpha,,us
+3,,,us
+4,alpha,300,us

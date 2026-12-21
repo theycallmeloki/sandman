@@ -4026,8 +4026,13 @@ func computePSI(base, cur map[string]float64, categorical bool) float64 {
 		keys[k] = true
 	}
 	const eps = 1e-6
-	var psi float64
+	orderedKeys := make([]string, 0, len(keys))
 	for k := range keys {
+		orderedKeys = append(orderedKeys, k)
+	}
+	sort.Strings(orderedKeys)
+	var psi float64
+	for _, k := range orderedKeys {
 		b := base[k]
 		c := cur[k]
 		if categorical {

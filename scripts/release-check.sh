@@ -153,6 +153,7 @@ if command -v go >/dev/null 2>&1; then
   run_make_gate "lifecycle model properties" test-lifecycle
   run_make_gate "long-chain workflow invariant harness" test-workflow-invariants
   run_make_gate "JSON output contracts" test-json-contracts
+  run_make_gate "dataset contract and drift fixtures" test-contracts
   run_make_gate "architecture boundary tests" test-architecture
   run_make_gate "compatibility matrix" test-compatibility
   run_make_gate "released-binary compatibility harness self-test" test-compatibility-binary

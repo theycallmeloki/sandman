@@ -902,6 +902,41 @@
         "L5: no recorded clean-environment operator baseline for S3/MinIO connector setup, secret rotation, versioned/unversioned runs, reset, and recovery workflows.",
         "L6: no feature-level release qualification signoff recorded."
       ]
+    },
+    {
+      "id": "dataset-contracts",
+      "name": "Versioned dataset contracts, compatibility, expectations, and drift",
+      "area": "data-quality",
+      "observedLevel": "L3",
+      "summary": "Immutable versioned DatasetContract documents with strict parsing and canonical hashes, selector bindings, deterministic conformance/compatibility/expectation/drift evaluation, quality-gate evidence integration, checked-in permanent fixtures, and API/CLI boundary coverage.",
+      "evidence": {
+        "L1": [
+          {"kind": "doc", "path": "docs/dataset-contracts.md"},
+          {"kind": "adr", "path": "docs/adr/0011-dataset-contracts.md"},
+          {"kind": "schema", "path": "docs/dataset-contract.schema.json"},
+          {"kind": "schema", "path": "docs/dataset-drift.schema.json"},
+          {"kind": "fixture", "path": "testdata/contracts/expected-outcomes.json"}
+        ],
+        "L2": [
+          {"kind": "test", "path": "internal/contracts/contract_fixtures_test.go", "name": "TestDatasetContractFixtureCorpus", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestDatasetContractFixtureCorpus$' ./internal/contracts"},
+          {"kind": "test", "path": "internal/contracts/contract_fixtures_test.go", "name": "TestDatasetContractFixtureDeterminism", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestDatasetContractFixtureDeterminism$' ./internal/contracts"},
+          {"kind": "test", "path": "internal/contracts/contracts_test.go", "name": "TestParseStrictValidationAndCanonicalHash", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestParseStrictValidationAndCanonicalHash$' ./internal/contracts"},
+          {"kind": "test", "path": "internal/contracts/contracts_test.go", "name": "TestEvaluateCompatibilityModesAndBaseline", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestEvaluateCompatibilityModesAndBaseline$' ./internal/contracts"},
+          {"kind": "test", "path": "internal/contracts/contracts_test.go", "name": "TestEvaluateDriftAndBindingResolutionData", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestEvaluateDriftAndBindingResolutionData$' ./internal/contracts"}
+        ],
+        "L3": [
+          {"kind": "test", "path": "dataset_contract_fixtures_test.go", "name": "TestDatasetContractFixtureAPIEndToEnd", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestDatasetContractFixtureAPIEndToEnd$' .", "note": "Fixture-driven in-process daemon HTTP API: immutable versions, binding, revision commits, explicit-baseline drift report, idempotent evaluation records, unchanged branch head.", "caveat": "In-process HTTP handlers with checked-in CSV fixtures; no external daemon/process or fault injection."},
+          {"kind": "test", "path": "api_contracts_test.go", "name": "TestContractAPICRUDVersionsBindingsStatusAndEvaluation", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestContractAPICRUDVersionsBindingsStatusAndEvaluation$' .", "caveat": "In-process HTTP handlers; bounded fixtures."},
+          {"kind": "test", "path": "api_contracts_test.go", "name": "TestContractQualityHookPassFailAdvisoryAndEvidence", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestContractQualityHookPassFailAdvisoryAndEvidence$' .", "caveat": "In-process quality-hook evaluation on staged output; bounded fixtures."},
+          {"kind": "test", "path": "internal/cli/contracts_test.go", "name": "TestContractValidateCLILocalStrictReport", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestContractValidateCLILocalStrictReport$' ./internal/cli"},
+          {"kind": "test", "path": "internal/cli/contracts_test.go", "name": "TestContractCLIApplyListInspectStatusCheckAndBindings", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestContractCLIApplyListInspectStatusCheckAndBindings$' ./internal/cli", "caveat": "Real CLI command construction against an httptest fake control plane; no real daemon process."}
+        ]
+      },
+      "gaps": [
+        "L4: no fault-injection, crash/restart, scale, or deep-consistency qualification for contract evaluation, and no recorded contract-evaluator benchmark baseline; bounded truncation/limits are covered by deterministic unit/fixture tests only.",
+        "L5: no recorded clean-environment operator baseline for contract validate/apply/bind/check/drift workflows.",
+        "L6: no feature-level release qualification signoff recorded."
+      ]
     }
   ]
 }
