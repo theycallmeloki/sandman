@@ -190,6 +190,7 @@ func (d *daemon) buildUsageReport(now time.Time, rawSince, pipeline string) (cli
 		acc.row.Labels = usageAggregateLabels(acc.row.Totals)
 		rep.Pipelines = append(rep.Pipelines, acc.row)
 	}
+	d.redactUsageReport(&rep)
 	return rep, nil
 }
 

@@ -399,3 +399,176 @@ func newUsageReportDaemon(t *testing.T) *daemon {
 	d, _, _ := ibNewDaemon(t)
 	return d
 }
+
+func TestUsageReportRedactsSensitiveMetadata(t *testing.T) {
+	d := newUsageReportDaemon(t)
+	d.auth = authConfig{User: "ops", Password: "s3cr3t-auth-pass"}
+	d.workerToken = "worker-token-sentinel-42"
+	now := time.Date(2026, 12, 19, 12, 30, 0, 0, time.UTC)
+
+	cpu := 2.0
+	u := usageTestDoc(&cpu, 0, 0, false)
+	u.Provenance.Notes = []string{"note password=notesecret-100"}
+	u.Hardware.Worker = "https://ops:urlpass-101@worker.example:9595"
+	u.Hardware.WorkerKind = "kind-token=kindpw"
+	u.Hardware.WorkerLabels = []string{
+		"gpu",
+		"token=labelsecret-300",
+		"prefix-s3cr3t-auth-pass-suffix",
+		"worker-token-sentinel-42",
+	}
+	u.Hardware.Image = "registry.example/team/img?password=imgsecret-400"
+	u.Rate = &client.UsageRate{Currency: "USD", CPUSecond: 0.01, Source: "rate-token=ratesecret-500"}
+
+	const jobID = "job-password=idsecret-600"
+	const pipeName = "pipeline-token=pipesecret-700"
+	writeUsageTestJob(t, d, jobRec{
+		ID: jobID, Pipeline: pipeName, State: stateSuccess, Version: 1,
+		Started:  "2026-12-19T10:00:00Z",
+		Finished: "2026-12-19T10:01:00Z",
+		Usage:    u,
+	})
+	if err := d.savePipelineUsage(pipeName, &client.PipelineUsage{
+		SchemaVersion: client.UsageSchemaVersion, Jobs: 1,
+		CPUSeconds: 2, CPUKnownJobs: 1, LastUsage: u,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := d.buildUsageReport(now, "", pipeName)
+	if err != nil {
+		t.Fatalf("buildUsageReport: %v", err)
+	}
+	// Filtering uses the stored pipeline name before redaction, and counts and
+	// measured totals are unaffected by redacting free-text metadata.
+	if rep.JobsCount != 1 || rep.JobsReturned != 1 || rep.Totals.UsageJobs != 1 ||
+		rep.Totals.CPUSeconds != 2 || rep.Totals.CPUKnownJobs != 1 {
+		t.Fatalf("counts/totals = %+v", rep)
+	}
+	if rep.Filters.Pipeline != "pipeline-token=[REDACTED]" {
+		t.Fatalf("filtered pipeline echo = %q", rep.Filters.Pipeline)
+	}
+	job := rep.Jobs[0]
+	if job.ID != "job-password=[REDACTED]" || job.Pipeline != "pipeline-token=[REDACTED]" {
+		t.Fatalf("job identity = %+v", job)
+	}
+	hu := job.Usage.Hardware
+	if hu.Worker != "https://[REDACTED]@worker.example:9595" ||
+		hu.WorkerKind != "kind-token=[REDACTED]" ||
+		hu.Image != "registry.example/team/img?password=[REDACTED]" ||
+		len(hu.WorkerLabels) != 4 || hu.WorkerLabels[0] != "gpu" ||
+		hu.WorkerLabels[1] != "token=[REDACTED]" ||
+		hu.WorkerLabels[2] != "prefix-[REDACTED]-suffix" ||
+		hu.WorkerLabels[3] != "[REDACTED]" {
+		t.Fatalf("redacted hardware = %+v", hu)
+	}
+	if job.Usage.Rate == nil || job.Usage.Rate.Source != "rate-token=[REDACTED]" {
+		t.Fatalf("redacted rate = %+v", job.Usage.Rate)
+	}
+	if len(job.Usage.Provenance.Notes) != 1 || job.Usage.Provenance.Notes[0] != "note password=[REDACTED]" {
+		t.Fatalf("redacted notes = %+v", job.Usage.Provenance.Notes)
+	}
+	p := rep.Pipelines[0]
+	if p.Pipeline != "pipeline-token=[REDACTED]" || p.LiveUsage == nil || p.LiveUsage.LastUsage == nil {
+		t.Fatalf("redacted pipeline = %+v", p)
+	}
+	if p.LiveUsage.LastUsage.Hardware.Image != "registry.example/team/img?password=[REDACTED]" {
+		t.Fatalf("redacted live usage = %+v", p.LiveUsage.LastUsage.Hardware)
+	}
+
+	raw, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sentinel := range []string{
+		"notesecret-100", "urlpass-101", "kindpw", "labelsecret-300",
+		"imgsecret-400", "ratesecret-500", "idsecret-600", "pipesecret-700",
+		"s3cr3t-auth-pass", "worker-token-sentinel-42",
+	} {
+		if strings.Contains(string(raw), sentinel) {
+			t.Fatalf("usage report leaked %q: %s", sentinel, raw)
+		}
+	}
+	if !strings.Contains(string(raw), "[REDACTED]") {
+		t.Fatalf("usage report did not mark redaction: %s", raw)
+	}
+
+	// Reporting does not rewrite the durable job or pipeline usage documents.
+	storedJob, err := d.loadJobRec(jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if storedJob.Usage.Hardware.Worker != "https://ops:urlpass-101@worker.example:9595" ||
+		storedJob.Usage.Hardware.WorkerLabels[1] != "token=labelsecret-300" {
+		t.Fatalf("stored job usage was mutated: %+v", storedJob.Usage.Hardware)
+	}
+	if storedPipe := d.loadPipelineUsage(pipeName); storedPipe == nil || storedPipe.LastUsage == nil ||
+		storedPipe.LastUsage.Hardware.Image != "registry.example/team/img?password=imgsecret-400" {
+		t.Fatalf("stored pipeline usage was mutated: %+v", storedPipe)
+	}
+
+	// The HTTP endpoint returns the same redacted document.
+	mux := http.NewServeMux()
+	d.registerUsageRoutes(mux)
+	rec := httptest.NewRecorder()
+	d.auditHTTP(mux).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/usage", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("usage redaction endpoint = %d %s", rec.Code, rec.Body.String())
+	}
+	for _, sentinel := range []string{"urlpass-101", "labelsecret-300", "idsecret-600", "s3cr3t-auth-pass"} {
+		if strings.Contains(rec.Body.String(), sentinel) {
+			t.Fatalf("usage endpoint leaked %q: %s", sentinel, rec.Body.String())
+		}
+	}
+	if !strings.Contains(rec.Body.String(), "[REDACTED]") {
+		t.Fatalf("usage endpoint did not redact: %s", rec.Body.String())
+	}
+}
+
+func TestUsageReportCombinedFiltersAndUnknownGPU(t *testing.T) {
+	d := newUsageReportDaemon(t)
+	now := time.Date(2026, 12, 19, 12, 30, 0, 0, time.UTC)
+
+	// GPU was requested but not measured: the label is explicit unknown, never
+	// an allocated-wall zero or a fabricated measured value.
+	u := usageTestDoc(nil, 1, 0, false)
+	u.CPU.Source = "unavailable"
+	writeUsageTestJob(t, d, jobRec{
+		ID: "old", Pipeline: "p1", State: stateSuccess, Version: 1,
+		Started:  "2026-12-19T07:59:00Z",
+		Finished: "2026-12-19T08:00:00Z",
+		Usage:    usageTestDoc(new(9.0), 0, 0, false),
+	})
+	writeUsageTestJob(t, d, jobRec{
+		ID: "new", Pipeline: "p1", State: stateSuccess, Version: 1,
+		Started:  "2026-12-19T10:59:00Z",
+		Finished: "2026-12-19T11:00:00Z",
+		Usage:    u,
+	})
+	writeUsageTestJob(t, d, jobRec{
+		ID: "other", Pipeline: "p2", State: stateSuccess, Version: 1,
+		Started:  "2026-12-19T11:29:00Z",
+		Finished: "2026-12-19T11:30:00Z",
+		Usage:    usageTestDoc(new(4.0), 0, 0, false),
+	})
+
+	rep, err := d.buildUsageReport(now, "2h", "p1")
+	if err != nil {
+		t.Fatalf("buildUsageReport: %v", err)
+	}
+	if rep.Filters.SinceKind != "duration" || rep.Filters.EffectiveSince != "2026-12-19T10:30:00Z" ||
+		rep.Filters.Pipeline != "p1" || rep.JobsCount != 1 || len(rep.Jobs) != 1 ||
+		rep.Jobs[0].ID != "new" || len(rep.Pipelines) != 1 {
+		t.Fatalf("combined filter report = %+v", rep)
+	}
+	if rep.Totals.UsageJobs != 1 || rep.Totals.CPUKnownJobs != 0 || rep.Totals.CPUUnknownJobs != 1 ||
+		rep.Totals.GPUSeconds != 0 || rep.Totals.GPUAllocatedJobs != 0 ||
+		rep.Totals.GPURequestPerDatumMax != 1 || rep.Totals.GPUDevicesMax != 1 {
+		t.Fatalf("unknown gpu totals = %+v", rep.Totals)
+	}
+	if rep.Labels.CPU != "unknown" || rep.Labels.GPU != "unknown" ||
+		rep.Jobs[0].Labels.GPU != "unknown" || rep.Pipelines[0].Labels.GPU != "unknown" {
+		t.Fatalf("unknown labels = report:%+v job:%+v pipeline:%+v",
+			rep.Labels, rep.Jobs[0].Labels, rep.Pipelines[0].Labels)
+	}
+}

@@ -284,7 +284,7 @@ func (d *daemon) buildCostEstimate(now time.Time, target client.CostTarget, in c
 			summary.EstimatedItems = 1
 			summary.Complete = true
 		}
-		return client.CostEstimateReport{
+		rep := client.CostEstimateReport{
 			SchemaVersion: client.CostSchemaVersion,
 			GeneratedAt:   now.Format(time.RFC3339Nano),
 			Target:        target,
@@ -294,7 +294,9 @@ func (d *daemon) buildCostEstimate(now time.Time, target client.CostTarget, in c
 			Summary:       summary,
 			Items:         []client.CostEstimateItem{item},
 			Notes:         costEstimateNotes(),
-		}, nil
+		}
+		d.redactCostEstimateReport(&rep)
+		return rep, nil
 	case client.CostTargetBackfill:
 		if strings.TrimSpace(target.ID) == "" {
 			return client.CostEstimateReport{}, fmt.Errorf("invalid cost target %q: expected job:<id> or backfill:<id>", target.String())
@@ -303,7 +305,12 @@ func (d *daemon) buildCostEstimate(now time.Time, target client.CostTarget, in c
 		if err != nil {
 			return client.CostEstimateReport{}, err
 		}
-		return d.buildBackfillCostEstimate(now, target, assumptions, rec), nil
+		rep, err := d.buildBackfillCostEstimate(now, target, assumptions, rec)
+		if err != nil {
+			return client.CostEstimateReport{}, err
+		}
+		d.redactCostEstimateReport(&rep)
+		return rep, nil
 	default:
 		return client.CostEstimateReport{}, fmt.Errorf("invalid cost target %q: expected job:<id> or backfill:<id>", target.String())
 	}
@@ -339,7 +346,7 @@ func (a *costLineAccumulator) line(basis string) client.CostLine {
 	return costAvailableLine(a.amount, basis)
 }
 
-func (d *daemon) buildBackfillCostEstimate(now time.Time, target client.CostTarget, assumptions client.CostAssumptions, rec client.BackfillRecord) client.CostEstimateReport {
+func (d *daemon) buildBackfillCostEstimate(now time.Time, target client.CostTarget, assumptions client.CostAssumptions, rec client.BackfillRecord) (client.CostEstimateReport, error) {
 	rep := client.CostEstimateReport{
 		SchemaVersion: client.CostSchemaVersion,
 		GeneratedAt:   now.UTC().Format(time.RFC3339Nano),
@@ -371,7 +378,7 @@ func (d *daemon) buildBackfillCostEstimate(now time.Time, target client.CostTarg
 			job, err := d.loadJobRec(bi.JobID)
 			if err != nil {
 				if !errors.Is(err, os.ErrNotExist) {
-					return client.CostEstimateReport{}
+					return client.CostEstimateReport{}, fmt.Errorf("cost estimate: load job %q for backfill %q: %w", bi.JobID, target.ID, err)
 				}
 				summary.MissingUsageItems++
 				item = costItemFromJobUsage(assumptions, meta, nil, costJobRecordMissingReason)
@@ -418,7 +425,7 @@ func (d *daemon) buildBackfillCostEstimate(now time.Time, target client.CostTarg
 	}
 	rep.Summary = summary
 	rep.ItemsReturned = len(rep.Items)
-	return rep
+	return rep, nil
 }
 
 func costLineDelta(left, right client.CostLine) client.CostDelta {
@@ -446,7 +453,7 @@ func (d *daemon) buildCostCompare(now time.Time, left, right client.CostTarget, 
 		return client.CostCompareReport{}, err
 	}
 	l, r := leftRep.Summary.Estimate, rightRep.Summary.Estimate
-	return client.CostCompareReport{
+	rep := client.CostCompareReport{
 		SchemaVersion: client.CostSchemaVersion,
 		GeneratedAt:   now.Format(time.RFC3339Nano),
 		Assumptions:   leftRep.Assumptions,
@@ -460,5 +467,7 @@ func (d *daemon) buildCostCompare(now time.Time, left, right client.CostTarget, 
 			Electricity: costLineDelta(l.Electricity, r.Electricity),
 			Storage:     costLineDelta(l.Storage, r.Storage),
 		},
-	}, nil
+	}
+	d.redactCostCompareReport(&rep)
+	return rep, nil
 }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"strconv"
@@ -53,7 +54,9 @@ cost estimates derived from measured usage and recorded assumptions.`,
 				if asJSON {
 					return writeVersionedJSON(cmd.OutOrStdout(), rep.SchemaVersion, rep)
 				}
-				renderUsageReport(cmd.OutOrStdout(), rep)
+				var buf bytes.Buffer
+				renderUsageReport(&buf, rep)
+				_, _ = io.WriteString(cmd.OutOrStdout(), redactText(buf.String()))
 				return nil
 			})
 		},

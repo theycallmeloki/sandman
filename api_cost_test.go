@@ -3,10 +3,13 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -470,5 +473,273 @@ func TestCostAPIEndpointsAndValidation(t *testing.T) {
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("%s status = %d %s", path, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestCostReportsRedactSensitiveMetadata(t *testing.T) {
+	d := newCostTestFixture(t)
+	d.auth = authConfig{User: "ops", Password: "s3cr3t-auth-pass"}
+	d.workerToken = "worker-token-sentinel-42"
+	now := time.Date(2026, 12, 19, 12, 30, 0, 0, time.UTC)
+
+	bf := client.BackfillRecord{
+		SchemaVersion: client.BackfillSchemaVersion, ID: "b2", State: client.BackfillStateSucceeded,
+		Repo: "src", Branches: []string{"master"}, MaxConcurrency: 1,
+		DestinationBranch: "backfill", FailurePolicy: "continue", InputPolicy: "original",
+		CreatedAt: "2026-12-19T10:00:00Z", StartedAt: "2026-12-19T10:00:00Z", FinishedAt: "2026-12-19T11:00:00Z",
+		Items: []client.BackfillItem{
+			{
+				Pipeline: "pipeline-token=pipesecret-700", Revision: "rev-password=revsecret-800",
+				Branch: "https://deploy:branchpass-801@git.example/repo", DestinationBranch: "backfill",
+				State: client.BackfillItemSuccess, JobID: "j1", Provenance: []string{},
+			},
+			{
+				Pipeline: "p-s3cr3t-auth-pass", Revision: "rev", Branch: "branch-worker-token-sentinel-42",
+				DestinationBranch: "backfill", State: client.BackfillItemPending, Provenance: []string{},
+			},
+			{
+				Pipeline: "p2", Revision: "r2", Branch: "main", DestinationBranch: "backfill",
+				State: client.BackfillItemFailure, JobID: "missing-password=jobsecret-900", Provenance: []string{},
+			},
+		},
+		Warnings: []string{},
+	}
+	if err := d.saveBackfill(&bf); err != nil {
+		t.Fatal(err)
+	}
+	currency := "EUR-token=cursecret-1000"
+	in := costConfiguredInput()
+	in.Currency = &currency
+	target := client.CostTarget{Kind: client.CostTargetBackfill, ID: "b2"}
+
+	rep, err := d.buildCostEstimate(now, target, in)
+	if err != nil {
+		t.Fatalf("buildCostEstimate: %v", err)
+	}
+	if rep.ItemsCount != 3 || rep.ItemsReturned != 3 || len(rep.Items) != 3 {
+		t.Fatalf("items = %+v", rep)
+	}
+	if rep.Assumptions.Currency != "EUR-token=[REDACTED]" ||
+		rep.Assumptions.Source != client.CostAssumptionSourceConfigured {
+		t.Fatalf("assumptions = %+v", rep.Assumptions)
+	}
+	it0, it1, it2 := rep.Items[0], rep.Items[1], rep.Items[2]
+	if it0.Pipeline != "pipeline-token=[REDACTED]" || it0.Revision != "rev-password=[REDACTED]" ||
+		it0.Branch != "https://[REDACTED]@git.example/repo" || it0.ID != "j1" {
+		t.Fatalf("item0 redaction = %+v", it0)
+	}
+	if it1.Pipeline != "p-[REDACTED]" || it1.Branch != "branch-[REDACTED]" || it1.MissingReason != costItemNotExecutedReason {
+		t.Fatalf("item1 redaction = %+v", it1)
+	}
+	if it2.ID != "missing-password=[REDACTED]" || it2.JobID != "missing-password=[REDACTED]" ||
+		it2.MissingReason != costJobRecordMissingReason {
+		t.Fatalf("item2 redaction = %+v", it2)
+	}
+	// Redaction does not alter measured usage or the estimate arithmetic.
+	wantJ1CPU := 100.0 / 3600 * 0.36
+	if it0.MeasuredUsage.CPUSeconds != 100 || !it0.Estimate.Total.Available ||
+		!costApprox(it0.Estimate.CPUCompute.Amount, wantJ1CPU) {
+		t.Fatalf("item0 numbers = %+v", it0)
+	}
+
+	raw, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sentinel := range []string{
+		"pipesecret-700", "revsecret-800", "branchpass-801", "jobsecret-900",
+		"cursecret-1000", "s3cr3t-auth-pass", "worker-token-sentinel-42",
+	} {
+		if strings.Contains(string(raw), sentinel) {
+			t.Fatalf("cost report leaked %q: %s", sentinel, raw)
+		}
+	}
+	if !strings.Contains(string(raw), "[REDACTED]") {
+		t.Fatalf("cost report did not mark redaction: %s", raw)
+	}
+
+	// Stored backfill record is not rewritten by report rendering.
+	stored, err := d.inspectBackfill("b2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Items[0].Pipeline != "pipeline-token=pipesecret-700" ||
+		stored.Items[0].Branch != "https://deploy:branchpass-801@git.example/repo" {
+		t.Fatalf("stored backfill mutated: %+v", stored.Items[0])
+	}
+
+	// Compare reports inherit redaction on both sides and shared currency.
+	cmp, err := d.buildCostCompare(now,
+		client.CostTarget{Kind: client.CostTargetJob, ID: "j1"}, target, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmp.Assumptions.Currency != "EUR-token=[REDACTED]" ||
+		cmp.Comparison.Currency != "EUR-token=[REDACTED]" ||
+		cmp.Right.Items[0].Pipeline != "pipeline-token=[REDACTED]" ||
+		cmp.Right.Items[0].Branch != "https://[REDACTED]@git.example/repo" {
+		t.Fatalf("compare redaction = %+v", cmp)
+	}
+	rawCmp, _ := json.Marshal(cmp)
+	if strings.Contains(string(rawCmp), "pipesecret-700") || strings.Contains(string(rawCmp), "cursecret-1000") {
+		t.Fatalf("compare leaked sentinel: %s", rawCmp)
+	}
+
+	// The HTTP endpoint returns the same redacted estimate.
+	mux := http.NewServeMux()
+	d.registerCostRoutes(mux)
+	h := d.auditHTTP(mux)
+	q := url.Values{}
+	q.Set("target", "backfill:b2")
+	q.Set("currency", currency)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/cost/estimate?"+q.Encode(), nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cost redaction endpoint = %d %s", rec.Code, rec.Body.String())
+	}
+	for _, sentinel := range []string{"pipesecret-700", "revsecret-800", "branchpass-801", "cursecret-1000"} {
+		if strings.Contains(rec.Body.String(), sentinel) {
+			t.Fatalf("cost endpoint leaked %q: %s", sentinel, rec.Body.String())
+		}
+	}
+	if !strings.Contains(rec.Body.String(), "[REDACTED]") {
+		t.Fatalf("cost endpoint did not redact: %s", rec.Body.String())
+	}
+}
+
+func TestEstimateUsageCostUnitsAndUnknownGPU(t *testing.T) {
+	a, err := client.ResolveCostAssumptions(client.CostAssumptionsInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := &client.JobUsage{
+		CPU: client.UsageCPU{Seconds: new(3600.0), Measured: true},
+		GPU: client.UsageGPU{
+			GPURequestPerDatum: 1, Devices: 1, Seconds: 3600, Measured: true,
+		},
+		ExecutionSeconds:        3600,
+		IncrementalStorageBytes: 1_000_000_000,
+	}
+	b := estimateUsageCost(u, a)
+	wantCPU := 0.10     // 3600 s = 1 CPU-hour at the 0.10/h default
+	wantGPU := 0.50     // 3600 allocated s = 1 GPU-hour at the 0.50/h default
+	wantElec := 0.05625 // (50+25+300)*3600/3_600_000 kWh * 0.15/kWh
+	wantStorage := 0.02 // 1e9 bytes = 1 GB-month at 0.02
+	if !b.CPUCompute.Available || !costApprox(b.CPUCompute.Amount, wantCPU) {
+		t.Fatalf("cpu compute = %+v, want %v", b.CPUCompute, wantCPU)
+	}
+	if !b.GPUCompute.Available || !costApprox(b.GPUCompute.Amount, wantGPU) ||
+		b.GPUCompute.Basis != "allocated_gpu_wall_seconds" {
+		t.Fatalf("gpu compute = %+v, want %v", b.GPUCompute, wantGPU)
+	}
+	if !b.Electricity.Available || !costApprox(b.Electricity.Amount, wantElec) {
+		t.Fatalf("electricity = %+v, want %v", b.Electricity, wantElec)
+	}
+	if !b.Storage.Available || !costApprox(b.Storage.Amount, wantStorage) ||
+		b.Storage.Basis != "measured_incremental_storage_bytes" {
+		t.Fatalf("storage = %+v, want %v", b.Storage, wantStorage)
+	}
+	if !b.Total.Available || !costApprox(b.Total.Amount, wantCPU+wantGPU+wantElec+wantStorage) {
+		t.Fatalf("total = %+v", b.Total)
+	}
+
+	// Allocated GPU seconds exist but are unmeasured: GPU compute, electricity,
+	// and total are explicitly unavailable; measured CPU/storage remain visible.
+	uUnknownGPU := *u
+	uUnknownGPU.GPU = client.UsageGPU{GPURequestPerDatum: 1, Devices: 1, Measured: false}
+	bu := estimateUsageCost(&uUnknownGPU, a)
+	if !bu.CPUCompute.Available || bu.GPUCompute.Available ||
+		bu.GPUCompute.Reason != "gpu_seconds_unavailable" ||
+		bu.Electricity.Available || bu.Electricity.Reason != "gpu_seconds_unavailable" ||
+		!bu.Storage.Available || bu.Total.Available || bu.Total.Reason != "incomplete_estimate" {
+		t.Fatalf("unknown gpu breakdown = %+v", bu)
+	}
+	mu := measuredUsageFromJob(&uUnknownGPU)
+	if mu.UsageJobs != 1 || mu.CPUKnownJobs != 1 || mu.CPUSeconds != 3600 ||
+		mu.GPUAllocatedJobs != 0 || mu.GPUSeconds != 0 {
+		t.Fatalf("unknown gpu measured usage = %+v", mu)
+	}
+
+	// Both CPU and GPU unknown make electricity unavailable with the combined
+	// reason; CPU compute is unavailable too.
+	uBothUnknown := uUnknownGPU
+	uBothUnknown.CPU = client.UsageCPU{Measured: false}
+	bb := estimateUsageCost(&uBothUnknown, a)
+	if bb.CPUCompute.Available || bb.Electricity.Available ||
+		bb.Electricity.Reason != "cpu_and_gpu_seconds_unavailable" ||
+		!bb.Storage.Available || bb.Total.Available {
+		t.Fatalf("both unknown breakdown = %+v", bb)
+	}
+}
+
+func TestCostBackfillEstimateBoundedItemsAndBlank(t *testing.T) {
+	d := newUsageReportDaemon(t)
+	now := time.Date(2026, 12, 19, 12, 30, 0, 0, time.UTC)
+
+	// An empty backfill estimate reports an explicit unavailable total, never a
+	// fabricated zero or complete estimate.
+	blank := client.BackfillRecord{
+		SchemaVersion: client.BackfillSchemaVersion, ID: "empty", State: client.BackfillStateSucceeded,
+		Repo: "src", Branches: []string{"master"}, MaxConcurrency: 1,
+		DestinationBranch: "backfill", FailurePolicy: "continue", InputPolicy: "original",
+		CreatedAt: "2026-12-19T10:00:00Z", Items: []client.BackfillItem{}, Warnings: []string{},
+	}
+	if err := d.saveBackfill(&blank); err != nil {
+		t.Fatal(err)
+	}
+	emptyRep, err := d.buildCostEstimate(now, client.CostTarget{Kind: client.CostTargetBackfill, ID: "empty"}, client.CostAssumptionsInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if emptyRep.ItemsCount != 0 || emptyRep.ItemsReturned != 0 || emptyRep.Items == nil ||
+		len(emptyRep.Items) != 0 || emptyRep.Truncated || emptyRep.Summary.Complete ||
+		emptyRep.Summary.Estimate.Total.Available ||
+		emptyRep.Summary.Estimate.Total.Reason != "no_items" {
+		t.Fatalf("empty backfill report = %+v", emptyRep)
+	}
+
+	// The per-item row list is bounded; summary counts still cover every item.
+	total := costReportMaxItems + 2
+	items := make([]client.BackfillItem, 0, total)
+	for i := range total {
+		items = append(items, client.BackfillItem{
+			Pipeline: "p", Revision: fmt.Sprintf("r-%04d", i), Branch: "master",
+			DestinationBranch: "backfill", State: client.BackfillItemPending, Provenance: []string{},
+		})
+	}
+	bounded := client.BackfillRecord{
+		SchemaVersion: client.BackfillSchemaVersion, ID: "bounded", State: client.BackfillStatePending,
+		Repo: "src", Branches: []string{"master"}, MaxConcurrency: 1,
+		DestinationBranch: "backfill", FailurePolicy: "continue", InputPolicy: "original",
+		CreatedAt: "2026-12-19T10:00:00Z", Items: items, Warnings: []string{},
+	}
+	if err := d.saveBackfill(&bounded); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := d.buildCostEstimate(now, client.CostTarget{Kind: client.CostTargetBackfill, ID: "bounded"}, client.CostAssumptionsInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.ItemsCount != total || rep.ItemsReturned != costReportMaxItems ||
+		len(rep.Items) != costReportMaxItems || !rep.Truncated ||
+		rep.Summary.NotExecutedItems != total || rep.Summary.Complete {
+		t.Fatalf("bounded backfill report = count:%d returned:%d len:%d truncated:%t summary:%+v",
+			rep.ItemsCount, rep.ItemsReturned, len(rep.Items), rep.Truncated, rep.Summary)
+	}
+	if rep.Items[0].Revision != "r-0000" || rep.Items[costReportMaxItems-1].Revision != fmt.Sprintf("r-%04d", costReportMaxItems-1) {
+		t.Fatalf("bounded item ordering = first %q last %q",
+			rep.Items[0].Revision, rep.Items[costReportMaxItems-1].Revision)
+	}
+}
+
+func TestCostBackfillEstimatePropagatesJobRecordError(t *testing.T) {
+	d := newCostTestFixture(t)
+	now := time.Date(2026, 12, 19, 12, 30, 0, 0, time.UTC)
+	if err := os.WriteFile(filepath.Join(d.jobDir("j1"), "job.json"), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := d.buildCostEstimate(now, client.CostTarget{Kind: client.CostTargetBackfill, ID: "b1"}, costConfiguredInput())
+	if err == nil || !strings.Contains(err.Error(), "j1") {
+		t.Fatalf("corrupt job record error = %v", err)
 	}
 }

@@ -188,3 +188,49 @@ func TestUsageCLIJSONTextFiltersAndValidation(t *testing.T) {
 		t.Fatalf("human validation out=%q err=%v exit=%d", out, err, ExitCode(err))
 	}
 }
+
+func TestUsageCLIRedactsEchoedCredentials(t *testing.T) {
+	const sentinel = "cli-usage-sentinel-9f3a"
+	const pattern = "plainsecret-777"
+	oldAddr, oldUser, oldPass := addr, authUser, authPass
+	defer func() {
+		SetAddr(oldAddr)
+		SetAuth(oldUser, oldPass)
+	}()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/usage" {
+			http.NotFound(w, r)
+			return
+		}
+		rep := usageCLIReport()
+		rep.Filters.Since = "token=" + pattern
+		rep.Jobs[0].ID = "job-" + sentinel
+		rep.Jobs[0].Pipeline = "pipeline-token=" + pattern + "-" + sentinel
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(rep)
+	}))
+	defer srv.Close()
+	SetAddr(strings.TrimPrefix(srv.URL, "http://"))
+	SetAuth("user", sentinel)
+
+	out, errOut, err := runJSONContractCommand(t, newUsageCmd(), "--json")
+	if err != nil || errOut != "" {
+		t.Fatalf("usage --json err=%v stderr=%s", err, errOut)
+	}
+	if strings.Contains(out, sentinel) || !strings.Contains(out, "[REDACTED]") {
+		t.Fatalf("usage JSON redaction = %s", out)
+	}
+	decodeJSONObject(t, "usage redaction", out)
+
+	human, errOut, err := runJSONContractCommand(t, newUsageCmd())
+	if err != nil || errOut != "" {
+		t.Fatalf("usage human err=%v stderr=%s", err, errOut)
+	}
+	if strings.Contains(human, sentinel) || strings.Contains(human, pattern) {
+		t.Fatalf("usage human leaked credential:\n%s", human)
+	}
+	if !strings.Contains(human, "[REDACTED]") {
+		t.Fatalf("usage human did not redact:\n%s", human)
+	}
+}

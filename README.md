@@ -333,6 +333,9 @@ separate server and no second port to remember.
 sandman daemon                # run the node side (TCP :4242, mDNS)
 sandman nodes                 # list registered hosts (asks the daemon; --local for mDNS)
 sandman status                # one glance: daemon version, hosts, pipelines, jobs
+sandman usage [--since <ref|dur>] [--pipeline <name>] [--json]   # measured usage report
+sandman cost estimate --job <id>|--backfill <id> [--json]        # cost estimate from usage + assumptions
+sandman cost compare <job:left> <job:right> [--json]             # right-minus-left cost deltas
 sandman check [--json]        # fsck + recovery health indicators
 sandman doctor [--json] [--fail-on-critical]   # aggregate operational report
 sandman explain pipeline|job|commit|worker <ref> [--json]   # bounded diagnostics

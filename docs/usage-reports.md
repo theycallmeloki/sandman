@@ -58,7 +58,9 @@ Top-level fields:
 | `jobs` | Per-job rows, sorted deterministically. |
 | `truncated` | True when job or missing-usage rows were omitted by the response bound. |
 
-`totals` fields (all durations in seconds, byte fields in bytes):
+`totals` fields (JSON durations are decimal seconds and byte fields are exact
+bytes; the text CLI renders them with explicit `s` and `B` suffixes, not
+milliseconds/MiB):
 
 `usageJobs`, `measuredJobs`, `executionSeconds`, `wallSeconds`,
 `processSeconds`, `cpuSeconds` (measured CPU seconds only),
@@ -131,6 +133,23 @@ CPU displays as `unknown` when unmeasured rather than `0s`; GPU displays as
 `gpuAllocated=0.000000s` only when labelled `not_requested` and as `unknown`
 when the allocation cannot be derived.
 
+## Redaction
+
+Report rendering redacts free-text metadata fields before returning or
+printing them: job/pipeline IDs, pipeline names, states, timestamps, missing
+reasons, hardware identity/labels/image/image digest, provenance notes/rate
+metadata, and the filter echo. Values matching configured daemon credentials
+(HTTP Basic Auth password and encoded Basic Auth token, worker token) or
+credential-shaped content (`token=`, `password=`, `secret=`, `api_key=`,
+`Authorization`, `Bearer`/`Basic` tokens, and URL `user:pass@` userinfo) are
+replaced with `[REDACTED]`. Numeric totals/labels and measured usage values
+are never altered by redaction; filtering and aggregation are computed on
+the stored values before redaction. Redaction is display-only and never
+rewrites the durable job or pipeline usage documents. CLI human output also
+redacts configured CLI credentials and credential-shaped assignments; CLI
+JSON redacts configured CLI credentials. Reports never contain logs, datum
+payloads, file contents, environment values, or secret-store values.
+
 ## Limits and out of scope
 
 - The report carries no logs, datum payloads, or file contents; only bounded
@@ -146,4 +165,6 @@ when the allocation cannot be derived.
   `GET /api/v1/cost/estimate` / `GET /api/v1/cost/compare`) for cost
   estimates that combine measured usage with recorded, configurable
   electricity/hardware assumptions; those reports keep measured usage
-  separate from estimates and echo the effective assumptions.
+  separate from estimates and echo the effective assumptions. See
+  [cost-estimates.md](cost-estimates.md) for their formulas, units,
+  defaults, limits, and redaction.
