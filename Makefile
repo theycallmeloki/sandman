@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit test-fourth-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history benchmark-budgets benchmark-smoke check-lifecycle-docs-policy check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit test-fourth-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke check-lifecycle-docs-policy check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -134,6 +134,23 @@ test-benchmark-history:
 	@echo "==> benchmark history tool tests"
 	scripts/benchmark-history-test.sh
 
+# test-reference-document-intelligence: bounded deterministic end-to-end
+# exercise of the examples/document-intelligence reference project
+# (docs/document-ingestion-reference.md). Builds a fresh CLI binary into a
+# temp directory so an installed sandman cannot mask the checkout, then runs
+# scripts/document-intelligence-reference-test.sh (pinned fixtures/goldens,
+# ingest/extract/normalize/chunk/embed/search-index/search-api checks, daemon
+# placement plan, and process-backend stage chain). Wired into
+# .github/workflows/reference-document-intelligence.yml, release-qualify, and
+# scripts/release-check.sh. Requires python3.
+test-reference-document-intelligence:
+	@set -e; \
+	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/sandman-reference-doc-intelligence.XXXXXX") || exit 1; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	echo "==> reference document-intelligence workflow"; \
+	CGO_ENABLED=0 $(GO) build -trimpath -o "$$tmp/sandman" . || exit 1; \
+	SANDMAN_BIN="$$tmp/sandman" scripts/document-intelligence-reference-test.sh
+
 # check-qualification-registry: validate the machine-readable L1-L6 feature
 # registry (docs/qualification-levels.md) without overclaiming evidence.
 check-qualification-registry:
@@ -224,14 +241,15 @@ check-lifecycle-docs-policy:
 # locally (the same gates wired into CI and scripts/release-check.sh):
 # lifecycle docs policy, third-audit, fourth-audit, lifecycle, JSON contracts,
 # architecture boundaries, compatibility matrix tests, released-binary
-# compatibility harness self-test, benchmark history tool tests, qualification
-# registry, and benchmark budget config validation.
+# compatibility harness self-test, reference document-intelligence workflow,
+# benchmark history tool tests, qualification registry, and benchmark budget
+# config validation.
 # It does not run the full benchmark, conformance, or opt-in network/Docker
 # released-binary matrix; use `make benchmark-smoke` for the bounded smoke
 # profile, `make test-compatibility-releases` or the compatibility-releases
 # workflow for the real released-binary matrix, and CI/nightly for the
 # docker-backed conformance shards.
-release-qualify: check-lifecycle-docs-policy test-third-audit test-fourth-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-benchmark-history check-qualification-registry check-qualification-matrix benchmark-budgets
+release-qualify: check-lifecycle-docs-policy test-third-audit test-fourth-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-reference-document-intelligence test-benchmark-history check-qualification-registry check-qualification-matrix benchmark-budgets
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and

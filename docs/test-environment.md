@@ -10,6 +10,10 @@ feature contract.
 - Go toolchain matching `go.mod` (`GOTOOLCHAIN` is pinned in CI and release
   instructions).
 - Node 18+ for `make test-k8s` (`deploy/k8s/test/sync.test.js`).
+- Python 3 (`python3`) for `make test-reference-document-intelligence`
+  (`examples/document-intelligence` stage scripts and
+  `scripts/document-intelligence-reference-test.sh` use only the standard
+  library, and fail with a named diagnostic when `python3` is absent).
 - Docker daemon for the container-backed conformance subset and the smoke
   benchmarks. Tests that require Docker call `dockerAvailable()` and skip with
   an explicit message when it is absent; they never silently pass.
@@ -122,6 +126,9 @@ PR/release note instead of weakening assertions.
 make test-third-audit
 make test-fourth-audit
 make test-lifecycle
+
+# deterministic document-intelligence reference workflow
+make test-reference-document-intelligence
 
 # compatibility matrix (after M9 wiring)
 go test -count=1 -run '^TestCompatibilityMatrix' .

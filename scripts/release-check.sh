@@ -15,7 +15,9 @@
 # deterministic gates (lifecycle/state docs policy, third-audit cross-feature,
 # fourth-audit C1-C8/revision-assessment, lifecycle models, JSON contracts,
 # architecture boundaries, compatibility matrix, released-binary compatibility
-# harness self-test, and benchmark budget config validation). The network/Docker released-binary matrix
+# harness self-test, reference document-intelligence workflow, and benchmark
+# budget config validation). The reference workflow requires python3. The
+# network/Docker released-binary matrix
 # (make test-compatibility-releases / the compatibility-releases workflow) is
 # opt-in and is not run here. `--no-build` skips only the
 # temp binary build/version check; the gates still run when Go is available,
@@ -147,6 +149,7 @@ if command -v go >/dev/null 2>&1; then
   run_make_gate "architecture boundary tests" test-architecture
   run_make_gate "compatibility matrix" test-compatibility
   run_make_gate "released-binary compatibility harness self-test" test-compatibility-binary
+  run_make_gate "reference document-intelligence workflow" test-reference-document-intelligence
   run_make_gate "qualification registry declarations" check-qualification-registry
   run_make_gate "qualification matrix freshness" check-qualification-matrix
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deterministic bounded validation/execution for the document-intelligence
-# reference project (bead sandman-6au).
+# reference project (beads sandman-6au, sandman-gtz, sandman-p7y, sandman-6do).
 #
 # Runs:
 #   1. fixture + expected-output checksum verification;
@@ -15,11 +15,22 @@
 #   7. sandbox daemon process-backend execution of the CPU extract pipeline
 #      using a test-only overlay that removes `placement: cpu` (the process
 #      backend only executes unplaced work), comparing the published
-#      extract@candidate tree byte-for-byte with the committed goldens.
+#      extract@candidate tree byte-for-byte with the committed goldens;
+#   8. normalize/chunk/embed project validation, deterministic local goldens,
+#      quality contracts, overlap, embedding cache, model v1/v2 switch, and
+#      fail-closed model artifact verification;
+#   9. sandbox daemon stage chain normalize -> chunk -> embed (CPU overlay),
+#      dedup skip counts, and model v2 pipeline update;
+#  10. search-index v1/v2 goldens/contracts, fail-closed mixed model versions,
+#      and live search-api serving, error paths, bad-index rejection, reload.
 #
 # No network, Docker, Kubernetes, or real GPU is required. Temp state is
-# cleaned up on exit. Set SANDMAN_BIN to override the CLI binary.
+# cleaned up on exit. Set SANDMAN_BIN to override the CLI binary. Wired into
+# CI/release qualification through `make test-reference-document-intelligence`.
 set -euo pipefail
+
+# Never write __pycache__ into the checked-out fixture/script tree.
+export PYTHONDONTWRITEBYTECODE=1
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT="$ROOT/examples/document-intelligence"
@@ -55,7 +66,7 @@ fi
 CLEAN_ENV=(env -u SANDMAN_ADDR -u SANDMAN_AUTH_USER -u SANDMAN_AUTH_PASSWORD \
   -u SANDMAN_AUTH_PASSWORD_FILE -u SANDMAN_WORKER_TOKEN -u SANDMAN_STATE \
   -u SANDMAN_UPDATE_PATH -u SANDMAN_UPDATE_REEXEC -u SANDMAN_DEV_DIR -u SANDMAN_DEV_SESSION)
-DET_ENV=(env PYTHONHASHSEED=0 TZ=UTC LC_ALL=C.UTF-8 LANG=C.UTF-8)
+DET_ENV=(env PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 TZ=UTC LC_ALL=C.UTF-8 LANG=C.UTF-8)
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/sandman-doc-ref-test.XXXXXX")"
 # The process backend translates container-style /tmp paths in command args
@@ -142,7 +153,8 @@ start_daemon() {
   local addr="127.0.0.1:$port"
   local i
   for i in $(seq 1 200); do
-    if sandman_cli "$addr" version >/dev/null 2>&1; then
+    if sandman_cli "$addr" version 2>/dev/null \
+      | awk '/^daemon: / && !/not reachable/ {ok=1} END {exit !ok}'; then
       DAEMON_ADDR="$addr"
       return 0
     fi
@@ -643,7 +655,7 @@ doc = {
 out = tmp / "chunk-sync-out"
 proc = subprocess.run(
     [sys.executable, str(scripts / "chunk.py"), "--input", str(root), "--out", str(out)],
-    env={"PATH": "/usr/bin:/bin", "PYTHONHASHSEED": "0", "TZ": "UTC", "LC_ALL": "C.UTF-8", "LANG": "C.UTF-8"},
+    env={"PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONHASHSEED": "0", "TZ": "UTC", "LC_ALL": "C.UTF-8", "LANG": "C.UTF-8"},
     capture_output=True,
     text=True,
 )
