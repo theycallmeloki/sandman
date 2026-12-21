@@ -2501,6 +2501,25 @@ func (s *Store) ResolveViewByID(commitID string) (map[string]ViewEntry, error) {
 
 // ---- file access ----
 
+// ResolveViewAt resolves a commit record the caller already loaded, without
+// a commit-id to repository lookup. It is the indexed query path's bounded
+// file-view resolver when the repository is already known.
+func (s *Store) ResolveViewAt(rec *CommitRec) map[string]ViewEntry {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.ResolveView(rec)
+}
+
+// ListFilesAt lists a commit record the caller already loaded. It has the
+// same contents and error behavior as ListFiles without the commit-id
+// repository scan.
+func (s *Store) ListFilesAt(rec *CommitRec) ([]client.FileInfo, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	view := s.ResolveView(rec)
+	return listViewFiles(s, view)
+}
+
 // ListFiles returns the complete set of files in a commit's resolved view:
 // a single commit may hold thousands of files, and every path written before
 // finishing appears exactly once in the listing, with no loss or
@@ -2512,6 +2531,10 @@ func (s *Store) ListFiles(commitID string) ([]client.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	return listViewFiles(s, view)
+}
+
+func listViewFiles(s *Store, view map[string]ViewEntry) ([]client.FileInfo, error) {
 	out := make([]client.FileInfo, 0, len(view))
 	for p, f := range view {
 		h, err := f.Hash(s)

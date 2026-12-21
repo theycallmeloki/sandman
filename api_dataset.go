@@ -105,6 +105,17 @@ func (d *daemon) datasetImpactH(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// loadCommitWithHint loads a commit record using a known repository first,
+// falling back to the commit-id lookup only when the hint is absent or stale.
+func (d *daemon) loadCommitWithHint(repoHint, commitID string) (*store.CommitRec, error) {
+	if repoHint != "" {
+		if rec, err := d.store.LoadCommit(repoHint, commitID); err == nil {
+			return rec, nil
+		}
+	}
+	return d.store.LoadCommitByID(commitID)
+}
+
 func datasetQueryInt(values url.Values, key string, def int) (int, error) {
 	raw := strings.TrimSpace(values.Get(key))
 	if raw == "" {
@@ -244,11 +255,11 @@ func (d *daemon) datasetDiff(fromRepo, fromRef, toRepo, toRef string, limit, off
 	if err != nil {
 		return client.DatasetDiff{}, err
 	}
-	fromFiles, err := d.store.ListFiles(from.Ref.Commit)
+	fromFiles, err := d.store.ListFilesAt(from.Rec)
 	if err != nil {
 		return client.DatasetDiff{}, err
 	}
-	toFiles, err := d.store.ListFiles(to.Ref.Commit)
+	toFiles, err := d.store.ListFilesAt(to.Rec)
 	if err != nil {
 		return client.DatasetDiff{}, err
 	}
@@ -336,6 +347,7 @@ func (d *daemon) datasetDiff(fromRepo, fromRef, toRepo, toRef string, limit, off
 
 type lineageQueueItem struct {
 	commitID  string
+	repoHint  string
 	depth     int
 	requested bool
 }
@@ -345,6 +357,65 @@ type lineageJobLookup struct {
 	scanned  bool
 	byOutput map[string]*jobRec
 	corrupt  map[string]lineageCorruptProducer
+}
+
+// indexedProducerIDs returns deterministic candidate producer job ids from
+// the in-memory output index and the durable job index's output bucket,
+// without scanning historical job records.
+func (l *lineageJobLookup) indexedProducerIDs(commitID string) []string {
+	if commitID == "" {
+		return nil
+	}
+	seen := map[string]bool{}
+	add := func(id string) {
+		if id != "" {
+			seen[id] = true
+		}
+	}
+	if l.d.store != nil {
+		for _, id := range l.d.outputJobs().IDs(commitID) {
+			add(id)
+		}
+	}
+	if err := l.d.loadJobIndexReadOnly(); err == nil {
+		for _, id := range l.d.ops().idx.outputProducerIDsSorted(commitID) {
+			add(id)
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for id := range seen {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (l *lineageJobLookup) rememberCorrupt(commitID string, cp lineageCorruptProducer) {
+	if commitID == "" || cp.ID == "" {
+		return
+	}
+	if l.corrupt == nil {
+		l.corrupt = map[string]lineageCorruptProducer{}
+	}
+	if cur, ok := l.corrupt[commitID]; !ok || cp.ID < cur.ID {
+		l.corrupt[commitID] = cp
+	}
+}
+
+// jobIndexMayMissOutOfBandRecord reports whether the job directory has
+// changed since the durable job index was written (legacy raw fixtures or
+// out-of-band records). A missing durable index is treated as stale so the
+// caller's explicit fallback can populate it.
+func (d *daemon) jobIndexMayMissOutOfBandRecord() bool {
+	idxInfo, err := os.Stat(d.jobIndexPath())
+	if err != nil {
+		return true
+	}
+	jobsInfo, err := os.Stat(filepath.Join(d.state, "jobs"))
+	if err != nil {
+		return false
+	}
+	return jobsInfo.ModTime().After(idxInfo.ModTime())
 }
 
 func (l *lineageJobLookup) scan() {
@@ -385,30 +456,40 @@ func (l *lineageJobLookup) scan() {
 	}
 }
 
-// producer resolves the deterministic producing job for an output commit:
-// the output index first (smallest job id wins), with a one-time sorted
-// directory scan fallback for daemons/files whose index was not built.
-func (l *lineageJobLookup) producer(commitID string) (*jobRec, bool) {
+// producer resolves the deterministic producing job for an output commit
+// from the output/job indexes (smallest job id wins). Only when an index
+// miss occurs for a derived commit and the job directory is newer than the
+// durable index does it run the explicit sorted-directory fallback scan.
+func (l *lineageJobLookup) producer(commitID string, derived bool) (*jobRec, bool) {
 	if commitID == "" {
 		return nil, false
 	}
 	var indexedCorrupt *lineageCorruptProducer
-	if id, ok := l.d.outputJobs().Smallest(commitID); ok {
+	for _, id := range l.indexedProducerIDs(commitID) {
 		if rec, err := l.d.loadJobRec(id); err == nil {
-			return rec, true
-		} else if _, statErr := os.Stat(filepath.Join(l.d.jobDir(id), "job.json")); statErr == nil {
-			// The output index named this job for the commit, but its
-			// record on disk cannot be decoded. Keep the hint even when
-			// the raw file is not even valid JSON.
-			indexedCorrupt = &lineageCorruptProducer{ID: id}
+			if rec.OutputCommit == "" || rec.OutputCommit == commitID {
+				return rec, true
+			}
+			continue
+		}
+		if _, statErr := os.Stat(filepath.Join(l.d.jobDir(id), "job.json")); statErr == nil {
+			if indexedCorrupt == nil || id < indexedCorrupt.ID {
+				indexedCorrupt = &lineageCorruptProducer{ID: id}
+			}
 		}
 	}
-	l.scan()
-	if rec, ok := l.byOutput[commitID]; ok {
-		return rec, true
+	if derived && l.d.jobIndexMayMissOutOfBandRecord() {
+		l.scan()
+		if rec, ok := l.byOutput[commitID]; ok {
+			return rec, true
+		}
+		if _, ok := l.corrupt[commitID]; !ok && indexedCorrupt != nil {
+			l.rememberCorrupt(commitID, *indexedCorrupt)
+		}
+		return nil, false
 	}
-	if _, ok := l.corrupt[commitID]; !ok && indexedCorrupt != nil {
-		l.corrupt[commitID] = *indexedCorrupt
+	if indexedCorrupt != nil {
+		l.rememberCorrupt(commitID, *indexedCorrupt)
 	}
 	return nil, false
 }
@@ -416,13 +497,19 @@ func (l *lineageJobLookup) producer(commitID string) (*jobRec, bool) {
 // corruptProducer reports a job record that exists for commitID but could
 // not be decoded, so callers emit an explicit gap instead of treating the
 // commit as source input or silently dropping the derivation.
-func (l *lineageJobLookup) corruptProducer(commitID string) (lineageCorruptProducer, bool) {
+func (l *lineageJobLookup) corruptProducer(commitID string, derived bool) (lineageCorruptProducer, bool) {
 	if commitID == "" {
 		return lineageCorruptProducer{}, false
 	}
-	l.scan()
-	cp, ok := l.corrupt[commitID]
-	return cp, ok
+	if cp, ok := l.corrupt[commitID]; ok {
+		return cp, true
+	}
+	if derived && l.d.jobIndexMayMissOutOfBandRecord() {
+		l.scan()
+		cp, ok := l.corrupt[commitID]
+		return cp, ok
+	}
+	return lineageCorruptProducer{}, false
 }
 
 func lineageManifestInputs(bindings []inputBinding) []client.ManifestInput {
@@ -575,7 +662,7 @@ func (d *daemon) datasetLineage(repo, ref string, filesLimit int) (client.Datase
 		out.Gaps = append(out.Gaps, client.LineageGap{Code: code, Subject: subject, Message: message})
 	}
 	enqueued := map[string]bool{resolved.Ref.Commit: true}
-	queue := []lineageQueueItem{{commitID: resolved.Ref.Commit, depth: 0, requested: true}}
+	queue := []lineageQueueItem{{commitID: resolved.Ref.Commit, repoHint: resolved.Ref.Repo, depth: 0, requested: true}}
 	lookup := &lineageJobLookup{d: d}
 	truncated := false
 	for len(queue) > 0 {
@@ -586,7 +673,7 @@ func (d *daemon) datasetLineage(repo, ref string, filesLimit int) (client.Datase
 			addGap("lineage_truncated", "", fmt.Sprintf("lineage traversal stopped after %d commit nodes", datasetMaxLineageNodes))
 			break
 		}
-		rec, lerr := d.store.LoadCommitByID(item.commitID)
+		rec, lerr := d.loadCommitWithHint(item.repoHint, item.commitID)
 		if lerr != nil {
 			addGap("missing_input_commit", item.commitID, fmt.Sprintf("commit %s is referenced in lineage but is not present in the store", item.commitID))
 			continue
@@ -611,7 +698,7 @@ func (d *daemon) datasetLineage(repo, ref string, filesLimit int) (client.Datase
 		if !cm.Finished {
 			addGap("commit_not_finished", cm.ID, fmt.Sprintf("commit %s is not finished", cm.ID))
 		}
-		if files, ferr := d.store.ListFiles(cm.ID); ferr != nil {
+		if files, ferr := d.store.ListFilesAt(rec); ferr != nil {
 			addGap("missing_files", cm.ID, fmt.Sprintf("commit %s file evidence could not be resolved: %v", cm.ID, ferr))
 		} else {
 			node.FileCount = len(files)
@@ -622,7 +709,8 @@ func (d *daemon) datasetLineage(repo, ref string, filesLimit int) (client.Datase
 				node.Files = append([]client.FileInfo{}, files...)
 			}
 		}
-		prec, ok := lookup.producer(cm.ID)
+		derived := len(cm.Provenance) > 0 || cm.ManagedJobID != ""
+		prec, ok := lookup.producer(cm.ID, derived)
 		if ok && prec != nil {
 			job := lineageJobFromRec(prec)
 			if prec.Manifest == nil {
@@ -639,7 +727,7 @@ func (d *daemon) datasetLineage(repo, ref string, filesLimit int) (client.Datase
 			for _, b := range binds {
 				present := false
 				if b.Commit != "" {
-					if _, err := d.store.LoadCommitByID(b.Commit); err == nil {
+					if _, err := d.loadCommitWithHint(b.Repo, b.Commit); err == nil {
 						present = true
 					} else {
 						addGap("missing_input_commit", b.Commit, fmt.Sprintf("job %s input %s references commit %s which is not in the store", prec.ID, b.Key, b.Commit))
@@ -655,7 +743,7 @@ func (d *daemon) datasetLineage(repo, ref string, filesLimit int) (client.Datase
 				})
 				if b.Commit != "" && !enqueued[b.Commit] {
 					enqueued[b.Commit] = true
-					queue = append(queue, lineageQueueItem{commitID: b.Commit, depth: item.depth + 1})
+					queue = append(queue, lineageQueueItem{commitID: b.Commit, repoHint: b.Repo, depth: item.depth + 1})
 				}
 			}
 			if len(binds) == 0 && len(prec.InputCommits) > 0 {
@@ -678,7 +766,7 @@ func (d *daemon) datasetLineage(repo, ref string, filesLimit int) (client.Datase
 				}
 			}
 			node.ProducerJob = &job
-		} else if cp, corrupt := lookup.corruptProducer(cm.ID); corrupt {
+		} else if cp, corrupt := lookup.corruptProducer(cm.ID, derived); corrupt {
 			addGap("unreadable_producer_job", cp.ID, fmt.Sprintf("producing job record %s for commit %s is unreadable", cp.ID, cm.ID))
 		} else if len(cm.Provenance) > 0 {
 			addGap("missing_producer_job", cm.ID, fmt.Sprintf("derived commit %s has provenance but no producing job record was found", cm.ID))
@@ -767,12 +855,7 @@ func (d *daemon) datasetImpact(repo, ref string, jobsLimit int) (client.DatasetI
 	if err != nil {
 		return client.DatasetImpact{}, err
 	}
-	pipelines, err := d.listPipelinesFiltered(nil, "", true)
-	if err != nil {
-		return client.DatasetImpact{}, err
-	}
-	allJobs, err := d.listJobs()
-	if err != nil {
+	if err := d.ensurePipelineInputIndex(); err != nil {
 		return client.DatasetImpact{}, err
 	}
 	out := client.DatasetImpact{
@@ -785,22 +868,22 @@ func (d *daemon) datasetImpact(repo, ref string, jobsLimit int) (client.DatasetI
 	if !resolved.Rec.Finished {
 		out.Warnings = append(out.Warnings, fmt.Sprintf("revision commit %s is not finished", resolved.Ref.Commit))
 	}
-	infos := map[string]client.PipelineInfo{}
-	leavesByPipeline := map[string][]impactPipelineLeaf{}
-	names := make([]string, 0, len(pipelines))
-	for _, pi := range pipelines {
-		if pi.Spout != nil {
-			continue
-		}
-		if pi.Input == nil {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("pipeline %q has no stored input definition and was skipped", pi.Name))
-			continue
-		}
-		infos[pi.Name] = pi
-		leavesByPipeline[pi.Name] = impactLeaves(pi.Input)
-		names = append(names, pi.Name)
+	for _, name := range d.pipelineInputs().incompleteNames() {
+		out.Warnings = append(out.Warnings, fmt.Sprintf("pipeline %q has no stored input definition and was skipped", name))
 	}
-	sort.Strings(names)
+	infos := map[string]*pipelineRec{}
+	loadInfo := func(name string) *pipelineRec {
+		if rec, ok := infos[name]; ok {
+			return rec
+		}
+		rec, err := d.loadPipeline(name)
+		if err != nil {
+			infos[name] = nil
+			return nil
+		}
+		infos[name] = rec
+		return rec
+	}
 
 	type impactEntry struct {
 		name      string
@@ -875,15 +958,25 @@ func (d *daemon) datasetImpact(repo, ref string, jobsLimit int) (client.DatasetI
 				outSet[b] = struct{}{}
 			}
 		}
-		if pi.Stopped || pi.State == stateFailure || pi.State == stateCrashed {
+		if pi != nil && (pi.Stopped || pi.State == stateFailure || pi.State == stateCrashed) {
 			outSet[name] = struct{}{}
 		}
 		return outSet
 	}
-	// Direct consumers of the resolved (repo, branch).
-	for _, name := range names {
-		for _, leaf := range leavesByPipeline[name] {
-			if leaf.repo == resolved.Ref.Repo && leaf.branch == resolved.Ref.Branch {
+	pipelineInputs := d.pipelineInputs()
+	// Direct consumers of the resolved (repo, branch), from the bounded
+	// pipeline-input dependency index.
+	if pls := pipelineInputs.lookup(resolved.Ref.Repo, resolved.Ref.Branch); len(pls) > 0 {
+		names := make([]string, 0, len(pls))
+		for name := range pls {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if loadInfo(name) == nil {
+				continue
+			}
+			for _, leaf := range pls[name] {
 				addAffected(name, "direct", 0, resolved.Ref.Repo, leaf)
 			}
 		}
@@ -894,19 +987,28 @@ func (d *daemon) datasetImpact(repo, ref string, jobsLimit int) (client.DatasetI
 		upstream := queue[idx]
 		upEntry := entries[upstream]
 		upInfo := infos[upstream]
-		outBranch := upInfo.OutputBranch
+		if upInfo == nil {
+			continue
+		}
+		outBranch := upInfo.Pipeline.OutputBranch
 		if outBranch == "" {
 			outBranch = store.DefaultBranch
 		}
 		blockers := blockedFor(upstream)
+		pls := pipelineInputs.lookup(upstream, outBranch)
+		if len(pls) == 0 {
+			continue
+		}
+		names := make([]string, 0, len(pls))
+		for name := range pls {
+			names = append(names, name)
+		}
+		sort.Strings(names)
 		for _, name := range names {
-			if name == upstream {
+			if name == upstream || loadInfo(name) == nil {
 				continue
 			}
-			for _, leaf := range leavesByPipeline[name] {
-				if leaf.repo != upstream || leaf.branch != outBranch {
-					continue
-				}
+			for _, leaf := range pls[name] {
 				addAffected(name, "downstream", upEntry.hop+1, upstream, leaf)
 				if e := entries[name]; e != nil {
 					for b := range blockers {
@@ -924,6 +1026,16 @@ func (d *daemon) datasetImpact(repo, ref string, jobsLimit int) (client.DatasetI
 	for _, e := range entries {
 		entryList = append(entryList, e)
 	}
+	inputJobsByPipeline := map[string][]client.Job{}
+	if resolved.Ref.Commit != "" {
+		page, qerr := d.queryJobs(jobQuery{InputCommits: []string{resolved.Ref.Commit}, Limit: 0})
+		if qerr != nil {
+			return client.DatasetImpact{}, qerr
+		}
+		for _, j := range page.Jobs {
+			inputJobsByPipeline[j.Pipeline] = append(inputJobsByPipeline[j.Pipeline], j)
+		}
+	}
 	sort.Slice(entryList, func(i, j int) bool {
 		if entryList[i].hop != entryList[j].hop {
 			return entryList[i].hop < entryList[j].hop
@@ -933,7 +1045,10 @@ func (d *daemon) datasetImpact(repo, ref string, jobsLimit int) (client.DatasetI
 	branchSet := map[string]struct{}{}
 	for _, e := range entryList {
 		pi := infos[e.name]
-		outBranch := pi.OutputBranch
+		if pi == nil {
+			continue
+		}
+		outBranch := pi.Pipeline.OutputBranch
 		if outBranch == "" {
 			outBranch = store.DefaultBranch
 		}
@@ -958,14 +1073,30 @@ func (d *daemon) datasetImpact(repo, ref string, jobsLimit int) (client.DatasetI
 			}
 			return fmt.Sprint(bindings[i].Path) < fmt.Sprint(bindings[j].Path)
 		})
+		activePage, qerr := d.queryJobs(jobQuery{
+			Pipeline: e.name,
+			States:   []string{stateQueued, stateRunning},
+			Limit:    0,
+		})
+		if qerr != nil {
+			return client.DatasetImpact{}, qerr
+		}
 		var matchedJobs []client.Job
-		for _, j := range allJobs {
-			if j.Pipeline != e.name {
-				continue
+		seenJobs := map[string]bool{}
+		addJob := func(j client.Job) {
+			if j.Pipeline != e.name || seenJobs[j.ID] {
+				return
 			}
 			if j.State == stateQueued || j.State == stateRunning || containsString(j.InputCommits, resolved.Ref.Commit) {
+				seenJobs[j.ID] = true
 				matchedJobs = append(matchedJobs, j)
 			}
+		}
+		for _, j := range activePage.Jobs {
+			addJob(j)
+		}
+		for _, j := range inputJobsByPipeline[e.name] {
+			addJob(j)
 		}
 		sort.Slice(matchedJobs, func(i, j int) bool {
 			if matchedJobs[i].Started != matchedJobs[j].Started {

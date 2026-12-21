@@ -148,6 +148,9 @@ func (d *daemon) runStartupRecovery() {
 		ReconcileTransactions: d.reconcileTransactions,
 		RebuildIndexes: func() {
 			d.rebuildPipelineSubscriberIndex()
+			if err := d.rebuildPipelineInputIndex(); err != nil {
+				log.Printf("sandman: pipeline input index rebuild: %v", err)
+			}
 			d.loadProvenanceIndexAtStartup()
 		},
 		RestoreBackground: func() {

@@ -1311,6 +1311,7 @@ func (d *daemon) savePipeline(rec *pipelineRec) error {
 	// commit can look for its consumers: create/update replace the
 	// pipeline's subscription set, stop removes it, start restores it.
 	d.observePipelineSubscriptions(rec)
+	d.observePipelineInputs(rec)
 	// a pipeline state change can settle an empty flush (consumers
 	// settled): wake the blocking waits
 	d.stateChanged.signal()
@@ -1633,6 +1634,7 @@ func (d *daemon) deletePipeline(name string, force, keepRepo bool) error {
 	}
 	os.Remove(d.pipelinePath(name))
 	d.pipelineSubs().Remove(name)
+	d.pipelineInputs().remove(name)
 	os.Remove(d.dedupPath(name))
 	os.Remove(d.pipelineUsagePath(name))
 	os.RemoveAll(filepath.Join(d.state, "pipelines", "versions", name))
