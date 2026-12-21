@@ -513,7 +513,12 @@ func (v *validator) validateFormat(pathName string, raw any) {
 	}
 }
 
-var schemaAllowed = []string{"fields", "primaryKey", "partitionBy", "allowExtraFields"}
+var schemaAllowed = []string{"fields", "primaryKey", "partitionBy", "uniqueKeys", "foreignKeys", "allowExtraFields"}
+
+type schemaFieldMeta struct {
+	rawType any
+	unique  bool
+}
 
 func (v *validator) validateSchema(pathName string, raw any) *client.ContractSchema {
 	obj, ok := v.object(pathName, raw, schemaAllowed, []string{"fields"})
@@ -521,6 +526,7 @@ func (v *validator) validateSchema(pathName string, raw any) *client.ContractSch
 		return nil
 	}
 	fieldNames := map[string]bool{}
+	fieldMeta := map[string]schemaFieldMeta{}
 	if fieldsRaw, ok := obj["fields"]; ok {
 		arr, ok := fieldsRaw.([]any)
 		if !ok {
@@ -542,10 +548,20 @@ func (v *validator) validateSchema(pathName string, raw any) *client.ContractSch
 					}
 					seen[name] = true
 					fieldNames[name] = true
+					if fm, ok := f.(map[string]any); ok {
+						meta := schemaFieldMeta{rawType: fm["type"]}
+						if c, ok := fm["constraints"].(map[string]any); ok {
+							if u, ok := c["unique"].(bool); ok {
+								meta.unique = u
+							}
+						}
+						fieldMeta[name] = meta
+					}
 				}
 			}
 		}
 	}
+	var primaryKey []string
 	for _, key := range []string{"primaryKey", "partitionBy"} {
 		if _, ok := obj[key]; ok {
 			names, _ := v.stringArray(obj, pathName, key, 16, true, func(p, s string) bool {
@@ -559,11 +575,179 @@ func (v *validator) validateSchema(pathName string, raw any) *client.ContractSch
 				}
 				return true
 			})
-			_ = names
+			if key == "primaryKey" {
+				primaryKey = names
+			}
 		}
 	}
+	uniqueKeySets := v.validateUniqueKeys(pathName, obj, fieldNames)
+	v.validateForeignKeys(pathName, obj, fieldNames, fieldMeta, primaryKey, uniqueKeySets)
 	v.boolField(obj, pathName, "allowExtraFields")
 	return &client.ContractSchema{}
+}
+
+func (v *validator) validateUniqueKeys(pathName string, obj map[string]any, fieldNames map[string]bool) [][]string {
+	rawKeys, ok := obj["uniqueKeys"]
+	if !ok {
+		return nil
+	}
+	arr, ok := rawKeys.([]any)
+	if !ok {
+		v.add("invalid_type", joinPath(pathName, "uniqueKeys"), "must be an array")
+		return nil
+	}
+	if len(arr) > 64 {
+		v.add("invalid_value", joinPath(pathName, "uniqueKeys"), fmt.Sprintf("declares %d unique keys; the limit is 64", len(arr)))
+	}
+	var sets [][]string
+	names := map[string]bool{}
+	sigs := map[string]bool{}
+	for i, rawKey := range arr {
+		kp := fmt.Sprintf("%s.uniqueKeys[%d]", pathName, i)
+		keyObj, ok := v.object(kp, rawKey, []string{"name", "fields"}, []string{"fields"})
+		if !ok {
+			continue
+		}
+		if name, ok := v.stringField(keyObj, kp, "name", false); ok {
+			if len(name) < 1 || len(name) > 128 || !safeNameRE.MatchString(name) {
+				v.add("invalid_value", kp+".name", "unique key name must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+			} else if names[name] {
+				v.add("duplicate_name", kp+".name", fmt.Sprintf("duplicate unique key name %q", name))
+			}
+			names[name] = true
+		}
+		fields, _ := v.stringArray(keyObj, kp, "fields", 16, true, func(p, s string) bool {
+			if !validFieldName(s) {
+				v.add("invalid_value", p, "invalid field name")
+				return false
+			}
+			if !fieldNames[s] {
+				v.add("invalid_value", p, fmt.Sprintf("uniqueKeys references undeclared field %q", s))
+				return false
+			}
+			return true
+		})
+		if len(fields) == 0 {
+			v.add("invalid_value", kp+".fields", "unique key must reference at least one field")
+			continue
+		}
+		sig := strings.Join(sortedStrings(fields), "\x1f")
+		if sigs[sig] {
+			v.add("duplicate_name", kp+".fields", fmt.Sprintf("duplicate unique key over fields %s", strings.Join(fields, ",")))
+		}
+		sigs[sig] = true
+		sets = append(sets, fields)
+	}
+	return sets
+}
+
+func (v *validator) validateForeignKeys(pathName string, obj map[string]any, fieldNames map[string]bool, meta map[string]schemaFieldMeta, primaryKey []string, uniqueKeySets [][]string) {
+	rawFKs, ok := obj["foreignKeys"]
+	if !ok {
+		return
+	}
+	arr, ok := rawFKs.([]any)
+	if !ok {
+		v.add("invalid_type", joinPath(pathName, "foreignKeys"), "must be an array")
+		return
+	}
+	if len(arr) > 64 {
+		v.add("invalid_value", joinPath(pathName, "foreignKeys"), fmt.Sprintf("declares %d foreign keys; the limit is 64", len(arr)))
+	}
+	names := map[string]bool{}
+	for i, rawFK := range arr {
+		fp := fmt.Sprintf("%s.foreignKeys[%d]", pathName, i)
+		fk, ok := v.object(fp, rawFK, []string{"name", "fields", "references"}, []string{"fields", "references"})
+		if !ok {
+			continue
+		}
+		if name, ok := v.stringField(fk, fp, "name", false); ok {
+			if len(name) < 1 || len(name) > 128 || !safeNameRE.MatchString(name) {
+				v.add("invalid_value", fp+".name", "foreign key name must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+			} else if names[name] {
+				v.add("duplicate_name", fp+".name", fmt.Sprintf("duplicate foreign key name %q", name))
+			}
+			names[name] = true
+		}
+		checkFields := func(key string) []string {
+			fields, _ := v.stringArray(fk, fp, key, 16, true, func(p, s string) bool {
+				if !validFieldName(s) {
+					v.add("invalid_value", p, "invalid field name")
+					return false
+				}
+				if !fieldNames[s] {
+					v.add("invalid_value", p, fmt.Sprintf("foreignKeys %s references undeclared field %q", key, s))
+					return false
+				}
+				return true
+			})
+			if len(fields) == 0 {
+				v.add("invalid_value", fp+"."+key, "foreign key must reference at least one field")
+			}
+			return fields
+		}
+		local := checkFields("fields")
+		refs := checkFields("references")
+		if len(local) > 0 && len(refs) > 0 {
+			if len(local) != len(refs) {
+				v.add("invalid_value", fp+".references", fmt.Sprintf("foreign key declares %d local fields and %d referenced fields; they must match", len(local), len(refs)))
+			} else {
+				for j := range local {
+					if !schemaFieldTypesCompatible(meta[local[j]].rawType, meta[refs[j]].rawType) {
+						v.add("invalid_value", fp+".references",
+							fmt.Sprintf("referenced field %q type is not compatible with local field %q", refs[j], local[j]))
+					}
+				}
+				if !schemaUniqueTarget(refs, primaryKey, uniqueKeySets, meta) {
+					v.add("invalid_value", fp+".references", "foreign key references must form a primaryKey, uniqueKeys entry, or fields with constraints.unique=true")
+				}
+			}
+		}
+	}
+}
+
+func sortedStrings(in []string) []string {
+	out := append([]string(nil), in...)
+	sort.Strings(out)
+	return out
+}
+
+func schemaUniqueTarget(refs, primaryKey []string, uniqueKeySets [][]string, meta map[string]schemaFieldMeta) bool {
+	key := strings.Join(sortedStrings(refs), "\x1f")
+	if len(primaryKey) > 0 && key == strings.Join(sortedStrings(primaryKey), "\x1f") {
+		return true
+	}
+	for _, uk := range uniqueKeySets {
+		if key == strings.Join(sortedStrings(uk), "\x1f") {
+			return true
+		}
+	}
+	for _, r := range refs {
+		if !meta[r].unique {
+			return false
+		}
+	}
+	return len(refs) > 0
+}
+
+func schemaFieldTypesCompatible(a, b any) bool {
+	ca, cb := schemaFieldTypeClass(a), schemaFieldTypeClass(b)
+	return ca != "" && ca == cb
+}
+
+func schemaFieldTypeClass(raw any) string {
+	name := ""
+	switch t := raw.(type) {
+	case string:
+		name = t
+	case map[string]any:
+		name, _ = t["type"].(string)
+	}
+	switch name {
+	case "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float32", "float64", "decimal":
+		return "numeric"
+	}
+	return name
 }
 
 func validFieldName(s string) bool {

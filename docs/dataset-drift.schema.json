@@ -120,7 +120,7 @@
         "code": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{1,63}$",
-          "description": "Stable finding code such as schema_missing_field, schema_type_mismatch, schema_unexpected_field, format_parse_error, compatibility_breaking, expectation_failed, drift_schema_changed, drift_distribution_shift, drift_baseline_unavailable."
+          "description": "Stable finding code such as schema_missing_field, schema_type_mismatch, schema_unexpected_field, schema_key_violation, schema_reference_violation, format_parse_error, compatibility_breaking, expectation_failed, drift_schema_changed, drift_distribution_shift, drift_baseline_unavailable."
         },
         "kind": { "type": "string", "enum": ["format", "schema", "compatibility", "expectation", "drift"] },
         "severity": { "type": "string", "enum": ["info", "warning", "breaking"] },

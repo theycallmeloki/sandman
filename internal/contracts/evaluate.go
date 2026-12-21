@@ -973,6 +973,10 @@ func (e *evaluator) validateSchemaRecords(schema *client.ContractSchema, records
 			uniqueSeen[f.Name] = map[string]bool{}
 		}
 	}
+	uniqueKeySeen := make([]map[string]bool, len(schema.UniqueKeys))
+	for i := range uniqueKeySeen {
+		uniqueKeySeen[i] = map[string]bool{}
+	}
 	pkSeen := map[string]bool{}
 	for _, rec := range records {
 		// Missing, present, and extra fields.
@@ -1060,6 +1064,86 @@ func (e *evaluator) validateSchemaRecords(schema *client.ContractSchema, records
 						"primary key values must be unique across records", schema.PrimaryKey, key, nil)
 				}
 				pkSeen[key] = true
+			}
+		}
+		for i, uk := range schema.UniqueKeys {
+			key, vals, ok := recordCompositeKey(&rec, uk.Fields, true)
+			if !ok {
+				continue
+			}
+			if uniqueKeySeen[i][key] {
+				label := uniqueKeyLabel(uk)
+				fields := strings.Join(uk.Fields, ",")
+				display := make([]string, len(vals))
+				for j, v := range vals {
+					display[j] = scalarString(v)
+				}
+				e.addFinding("schema_key_violation", "schema", "breaking", label, fields, rec.File,
+					fmt.Sprintf("unique key %s over fields [%s] is violated by duplicate values [%s]", label, fields, strings.Join(display, ",")), uk.Fields, vals, nil)
+			}
+			uniqueKeySeen[i][key] = true
+		}
+	}
+	e.validateForeignKeyRecords(schema, records)
+}
+
+// recordCompositeKey extracts a normalized key for names from one record.
+// It skips records where any component is missing or null (SQL-like unique and
+// foreign-key semantics: nulls do not participate). When fallbackRaw is true,
+// an uncoerced raw value is used so schema conformance errors do not hide key
+// duplicates.
+func recordCompositeKey(rec *rawRecord, names []string, fallbackRaw bool) (string, []any, bool) {
+	if len(names) == 0 {
+		return "", nil, false
+	}
+	parts := make([]string, 0, len(names))
+	vals := make([]any, 0, len(names))
+	for _, name := range names {
+		v, ok := rec.Coerced[name]
+		if !ok && fallbackRaw {
+			if rawVal, present := rec.Raw[name]; present && rawVal != nil {
+				v, ok = rawVal, true
+			}
+		}
+		if !ok || v == nil {
+			return "", nil, false
+		}
+		parts = append(parts, valueKey(v))
+		vals = append(vals, v)
+	}
+	return strings.Join(parts, "\x1f"), vals, true
+}
+
+// validateForeignKeyRecords checks referential integrity between local
+// foreign-key fields and referenced fields within the evaluated dataset.
+func (e *evaluator) validateForeignKeyRecords(schema *client.ContractSchema, records []rawRecord) {
+	if len(schema.ForeignKeys) == 0 {
+		return
+	}
+	for _, fk := range schema.ForeignKeys {
+		targets := map[string]bool{}
+		for i := range records {
+			if key, _, ok := recordCompositeKey(&records[i], fk.References, false); ok {
+				targets[key] = true
+			}
+		}
+		label := foreignKeyLabel(fk)
+		fields := strings.Join(fk.Fields, ",")
+		refs := strings.Join(fk.References, ",")
+		for i := range records {
+			key, vals, ok := recordCompositeKey(&records[i], fk.Fields, false)
+			if !ok {
+				continue
+			}
+			if !targets[key] {
+				display := make([]string, len(vals))
+				for j, v := range vals {
+					display[j] = scalarString(v)
+				}
+				e.addFinding("schema_reference_violation", "schema", "breaking", label, fields, records[i].File,
+					fmt.Sprintf("foreign key %s values [%s] in fields [%s] have no matching values in referenced fields [%s]",
+						label, strings.Join(display, ","), fields, refs),
+					fk.References, vals, nil)
 			}
 		}
 	}
@@ -1862,7 +1946,8 @@ func schemaFieldIndex(schema *client.ContractSchema, name string) int {
 type compatRules struct {
 	addOptional        bool
 	addRequired        bool
-	removeField        bool
+	removeOptional     bool
+	removeRequired     bool
 	typeWiden          bool
 	typeNarrow         bool
 	requiredToNullable bool
@@ -1877,7 +1962,8 @@ func reservedCompatRules(mode string, positional bool) compatRules {
 	switch mode {
 	case "backward":
 		return compatRules{
-			addOptional: true, addRequired: false, removeField: false,
+			addOptional: true, addRequired: false,
+			removeOptional: false, removeRequired: false,
 			typeWiden: true, typeNarrow: false,
 			requiredToNullable: true, nullableToRequired: false,
 			constraintRelax: true, constraintTighten: false,
@@ -1885,7 +1971,8 @@ func reservedCompatRules(mode string, positional bool) compatRules {
 		}
 	case "forward":
 		return compatRules{
-			addOptional: false, addRequired: false, removeField: true,
+			addOptional: false, addRequired: false,
+			removeOptional: true, removeRequired: false,
 			typeWiden: false, typeNarrow: true,
 			requiredToNullable: false, nullableToRequired: true,
 			constraintRelax: false, constraintTighten: true,
@@ -1897,7 +1984,8 @@ func reservedCompatRules(mode string, positional bool) compatRules {
 		return compatRules{
 			addOptional:        b.addOptional && f.addOptional,
 			addRequired:        b.addRequired && f.addRequired,
-			removeField:        b.removeField && f.removeField,
+			removeOptional:     b.removeOptional && f.removeOptional,
+			removeRequired:     b.removeRequired && f.removeRequired,
 			typeWiden:          b.typeWiden && f.typeWiden,
 			typeNarrow:         b.typeNarrow && f.typeNarrow,
 			requiredToNullable: b.requiredToNullable && f.requiredToNullable,
@@ -1922,7 +2010,8 @@ func applyCompatOverrides(r compatRules, o *client.ContractCompatibilityRules) c
 	}
 	set(o.AllowAddOptionalField, &r.addOptional)
 	set(o.AllowAddRequiredField, &r.addRequired)
-	set(o.AllowRemoveField, &r.removeField)
+	set(o.AllowRemoveField, &r.removeOptional)
+	set(o.AllowRemoveField, &r.removeRequired)
 	set(o.AllowTypeWiden, &r.typeWiden)
 	set(o.AllowTypeNarrow, &r.typeNarrow)
 	set(o.AllowRequiredToNullable, &r.requiredToNullable)
@@ -2045,11 +2134,91 @@ func (e *evaluator) evaluateCompatibility(doc *client.DatasetContract) string {
 		if _, ok := curFields[bf.Name]; ok {
 			continue
 		}
-		allowed := rules.removeField || baseAllowExtra
+		allowed := rules.removeOptional
+		presence := "optional"
+		if bf.EffectiveRequired() {
+			allowed = rules.removeRequired
+			presence = "required"
+		}
+		allowed = allowed || baseAllowExtra
 		if !allowed {
 			emit("compatibility_breaking", bf.Name,
-				fmt.Sprintf("field %q was removed and is not allowed by %s compatibility", bf.Name, doc.Compatibility.Mode),
+				fmt.Sprintf("field %q was removed and is not allowed by %s compatibility (%s field removal is breaking)", bf.Name, doc.Compatibility.Mode, presence),
 				bf.Name, nil)
+		}
+	}
+	// Primary key, unique key, and foreign key structural changes.
+	if !stringSetsEqual(base.Schema.PrimaryKey, doc.Schema.PrimaryKey) {
+		msg := fmt.Sprintf("primary key changed from %v to %v and is not allowed by %s compatibility", base.Schema.PrimaryKey, doc.Schema.PrimaryKey, doc.Compatibility.Mode)
+		allowed := true
+		switch {
+		case len(base.Schema.PrimaryKey) == 0:
+			msg = fmt.Sprintf("primary key %v was added and is not allowed by %s compatibility", doc.Schema.PrimaryKey, doc.Compatibility.Mode)
+			allowed = rules.constraintTighten
+		case len(doc.Schema.PrimaryKey) == 0:
+			msg = fmt.Sprintf("primary key %v was removed and is not allowed by %s compatibility", base.Schema.PrimaryKey, doc.Compatibility.Mode)
+			allowed = rules.constraintRelax
+		default:
+			allowed = rules.constraintTighten && rules.constraintRelax
+		}
+		if !allowed {
+			emit("compatibility_breaking", "primaryKey", msg, base.Schema.PrimaryKey, doc.Schema.PrimaryKey)
+		}
+	}
+	baseUnique := map[string]string{}
+	for _, uk := range base.Schema.UniqueKeys {
+		baseUnique[uniqueKeySignature(uk)] = uniqueKeyLabel(uk)
+	}
+	curUnique := map[string]string{}
+	for _, uk := range doc.Schema.UniqueKeys {
+		curUnique[uniqueKeySignature(uk)] = uniqueKeyLabel(uk)
+	}
+	for sig, label := range curUnique {
+		if _, ok := baseUnique[sig]; ok {
+			continue
+		}
+		if !rules.constraintTighten {
+			emit("compatibility_breaking", label,
+				fmt.Sprintf("unique key %s was added and is not allowed by %s compatibility", label, doc.Compatibility.Mode),
+				nil, label)
+		}
+	}
+	for sig, label := range baseUnique {
+		if _, ok := curUnique[sig]; ok {
+			continue
+		}
+		if !rules.constraintRelax {
+			emit("compatibility_breaking", label,
+				fmt.Sprintf("unique key %s was removed or changed and is not allowed by %s compatibility", label, doc.Compatibility.Mode),
+				label, nil)
+		}
+	}
+	baseFKs := map[string]string{}
+	for _, fk := range base.Schema.ForeignKeys {
+		baseFKs[foreignKeySignature(fk)] = foreignKeyLabel(fk)
+	}
+	curFKs := map[string]string{}
+	for _, fk := range doc.Schema.ForeignKeys {
+		curFKs[foreignKeySignature(fk)] = foreignKeyLabel(fk)
+	}
+	for sig, label := range curFKs {
+		if _, ok := baseFKs[sig]; ok {
+			continue
+		}
+		if !rules.constraintTighten {
+			emit("compatibility_breaking", label,
+				fmt.Sprintf("foreign key %s was added and is not allowed by %s compatibility", label, doc.Compatibility.Mode),
+				nil, label)
+		}
+	}
+	for sig, label := range baseFKs {
+		if _, ok := curFKs[sig]; ok {
+			continue
+		}
+		if !rules.constraintRelax {
+			emit("compatibility_breaking", label,
+				fmt.Sprintf("foreign key %s was removed or changed and is not allowed by %s compatibility", label, doc.Compatibility.Mode),
+				label, nil)
 		}
 	}
 	// Reorder detection.
@@ -2070,6 +2239,45 @@ func (e *evaluator) evaluateCompatibility(doc *client.DatasetContract) string {
 			"field order changed and is not allowed by compatibility policy", baseOrder, curOrder)
 	}
 	return ""
+}
+
+// stringSetsEqual compares two field-name lists ignoring order.
+func stringSetsEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	as := append([]string(nil), a...)
+	bs := append([]string(nil), b...)
+	sort.Strings(as)
+	sort.Strings(bs)
+	for i := range as {
+		if as[i] != bs[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func uniqueKeyLabel(k client.ContractUniqueKey) string {
+	if k.Name != "" {
+		return k.Name
+	}
+	return "(" + strings.Join(k.Fields, ",") + ")"
+}
+
+func uniqueKeySignature(k client.ContractUniqueKey) string {
+	return strings.Join(k.Fields, "\x1f")
+}
+
+func foreignKeyLabel(k client.ContractForeignKey) string {
+	if k.Name != "" {
+		return k.Name
+	}
+	return "(" + strings.Join(k.Fields, ",") + "->" + strings.Join(k.References, ",") + ")"
+}
+
+func foreignKeySignature(k client.ContractForeignKey) string {
+	return strings.Join(k.Fields, "\x1f") + "->" + strings.Join(k.References, "\x1f")
 }
 
 func formatOptionsDiffer(a, b client.ContractFormat) bool {
@@ -2270,13 +2478,18 @@ func compareConstraints(a, b *client.ContractConstraints) (relax, tighten bool) 
 		b = &client.ContractConstraints{}
 	}
 	if !enumSetsEqual(a.Enum, b.Enum) {
-		if isSubset(b.Enum, a.Enum) {
-			relax = true
-		}
-		if isSubset(a.Enum, b.Enum) {
+		switch {
+		case len(a.Enum) == 0:
+			// An absent enum is unconstrained; introducing one tightens.
 			tighten = true
-		}
-		if !relax && !tighten {
+		case len(b.Enum) == 0:
+			// Dropping an enum relaxes to unconstrained.
+			relax = true
+		case isSubset(a.Enum, b.Enum):
+			relax = true
+		case isSubset(b.Enum, a.Enum):
+			tighten = true
+		default:
 			relax, tighten = true, true
 		}
 	}
@@ -2312,8 +2525,25 @@ func compareConstraints(a, b *client.ContractConstraints) (relax, tighten bool) 
 			tighten = true
 		}
 	}
-	if a.Pattern != b.Pattern || a.Format != b.Format {
-		tighten = true
+	if a.Pattern != b.Pattern {
+		switch {
+		case a.Pattern == "":
+			tighten = true
+		case b.Pattern == "":
+			relax = true
+		default:
+			relax, tighten = true, true
+		}
+	}
+	if a.Format != b.Format {
+		switch {
+		case a.Format == "":
+			tighten = true
+		case b.Format == "":
+			relax = true
+		default:
+			relax, tighten = true, true
+		}
 	}
 	if !boolPtrEqual(a.Unique, b.Unique) {
 		if a.Unique != nil && *a.Unique && !ptrBool(b.Unique) {
