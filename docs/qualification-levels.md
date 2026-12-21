@@ -24,6 +24,9 @@ Related documents:
 - [`third-audit-verification.md`](third-audit-verification.md) and
   [`correctness-invariants.md`](correctness-invariants.md): existing audit
   evidence and invariant contracts cited by the registry.
+- [`qualification-evidence.md`](qualification-evidence.md): collected real
+  daemon/CLI, isolated operator, multi-process fleet, and mixed-version
+  compatibility evidence with commands, observed results, and limitations.
 
 ## Level definitions
 
@@ -90,17 +93,17 @@ file.
 Observed levels as of this registry revision (`sandman-we0f`):
 
 - **20 features** registered.
-- **L4: 16** features with documented contracts, deterministic tests,
+- **L4: 17** features with documented contracts, deterministic tests,
   integrated boundaries, and deep/fault/scale evidence.
-- **L3: 3** features (`auth-security-secrets`, `mcp-context-packs`,
-  `dataset-analysis`).
+- **L3: 2** features (`auth-security-secrets`, `dataset-analysis`).
 - **L2: 1** feature (`python-sdk`; real-daemon integration tests are opt-in
   and not wired into the default SDK gate).
 - **L5: 0** features and **L6: 0** features. This is intentional: the
-  operator-experience baseline tooling and procedure are now defined, but no
-  clean-environment baseline capture or feature-level release signoff record
-  has been committed yet. The gaps arrays name the missing level-5 and
-  level-6 evidence per feature.
+  operator-experience baseline tooling and procedure are defined and a single
+  isolated sample is recorded in [`qualification-evidence.md`](qualification-evidence.md),
+  but no multi-sample clean-environment qualification artifact or feature-level
+  release signoff record has been committed yet. The gaps arrays name the
+  missing level-5 and level-6 evidence per feature.
 
 | Feature id | Observed | Key remaining gap(s) |
 |---|---|---|
@@ -109,20 +112,20 @@ Observed levels as of this registry revision (`sandman-we0f`):
 | `quality-gates-outcomes` | L4 | L5 quality/quarantine operator baseline; L6 signoff. |
 | `replay-reproduce` | L4 | L5 replay/reproduce operator baseline; L6 signoff. |
 | `backfill` | L4 | 100k full lifecycle is extrapolated; L5 backfill operator baseline; L6 signoff. |
-| `dataset-promotion` | L4 | L5 baseline capture pending for the new promotion scenario; L6 signoff. |
-| `local-project-workflows` | L4 | L5 measured quickstart/baseline record not committed (600s ceiling test exists); L6 signoff. |
-| `backup-restore` | L4 | L5 restore baseline capture pending; manual live restore/off-host copy; L6 signoff. |
+| `dataset-promotion` | L4 | Single-sample baseline recorded (E3/E4); multi-sample artifact pending; L6 signoff. |
+| `local-project-workflows` | L4 | Single-sample baseline recorded (E3); multi-sample artifact and full Docker quickstart manual; L6 signoff. |
+| `backup-restore` | L4 | Single-sample baselines recorded (E3/E4); multi-sample artifact, live restore/off-host copy manual; L6 signoff. |
 | `retention-gc-storage` | L4 | Full 1M `RetentionSweep` unrun; L5 retention/GC baseline; L6 signoff. |
-| `recovery-transactions` | L4 | L5 crash/restart operator baseline; L6 signoff. |
-| `compatibility-migrations` | L4 | Network released-binary matrix opt-in/unrun; L5 upgrade/rollback baseline; L6 signoff. |
-| `observability-diagnostics` | L4 | L5 queue/failed-datum baseline capture pending; dashboard is manual; L6 signoff. |
+| `recovery-transactions` | L4 | Single-sample restart/recovery recorded (E3/E4); operator baseline artifact/manual crash drill; L6 signoff. |
+| `compatibility-migrations` | L4 | Recorded v0.3.30/v0.3.31 observed run not current; L5 upgrade/rollback baseline; L6 signoff. |
+| `observability-diagnostics` | L4 | Single-sample queue/failed-datum baseline recorded (E3); dashboard is manual; L6 signoff. |
 | `worker-fleet-placement-draining` | L4 | `talos-koo-1jr` live node qualification deferred; L5 fleet baseline; L6 signoff. |
 | `watch-git-sources` | L4 | L5 ingestion operator baseline; L6 signoff. |
 | `streaming-transfer-service-spout` | L4 | Full 50 GiB / 8 GiB cgroup streaming qualification unrun; L5 baseline; L6 signoff. |
-| `python-sdk` | L2 | L3 real-daemon integration tests are opt-in; L4-L6 gaps. |
+| `python-sdk` | L2 | L3 real-daemon integration pass recorded (E8) but suite remains opt-in/not in default CI gate; L4-L6 gaps. |
 | `auth-security-secrets` | L3 | L4 independent audit/fuzz/adversarial qualification; L5-L6 gaps. |
 | `quotas-notifications` | L4 | L5 real-endpoint quota/notification operator baseline; L6 signoff. |
-| `mcp-context-packs` | L3 | L4 fault/scale qualification; L5-L6 gaps. |
+| `mcp-context-packs` | L4 | L5 clean-environment operator baseline; L6 signoff. |
 | `dataset-analysis` | L3 | L4 fault/scale/deep qualification; L5-L6 gaps. |
 
 ## Validation and suggested wiring
