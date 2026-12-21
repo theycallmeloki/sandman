@@ -82,6 +82,7 @@ func BuiltinRegistry() *Registry {
 	r.MustRegister(baseline("contracts", "versioned dataset contract definitions, immutable versions, selector bindings, and evaluation records under contracts/; schemaVersion 1"))
 	r.MustRegister(baseline("dedup", "per-pipeline dedup tables under dedup/; rebuildable skip memory"))
 	r.MustRegister(baseline("deliveries", "publication delivery journal under deliveries/; records are read-compatible"))
+	r.MustRegister(baseline("events", "durable structured event log under events/; schemaVersion 1 envelope segments, log metadata, and rebuildable dedupe index"))
 	r.MustRegister(baseline("health", "daemon durability counters under health/state.json; missing state is normal"))
 	r.MustRegister(Descriptor{
 		Family:         "jobs",

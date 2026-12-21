@@ -1310,8 +1310,8 @@ func compatAssertOldBackupCurrentVerify(t *testing.T, release string) {
 		t.Fatalf("current verify accepted %s archive with incomplete inventory", release)
 	}
 	if !strings.Contains(err.Error(), "missing state root") ||
-		(!strings.Contains(err.Error(), `"backfills"`) && !strings.Contains(err.Error(), `"promotions"`)) {
-		t.Fatalf("current verify %s error = %v, want missing state root (backfills or promotions)", release, err)
+		(!strings.Contains(err.Error(), `"events"`) && !strings.Contains(err.Error(), `"backfills"`) && !strings.Contains(err.Error(), `"promotions"`)) {
+		t.Fatalf("current verify %s error = %v, want missing state root (events, backfills, or promotions)", release, err)
 	}
 }
 

@@ -132,6 +132,7 @@ func (d *daemon) saveManifestLocked(m *backfill.Manifest) error {
 		d.recordMetadataWriteFailure()
 		return fmt.Errorf("write backfill manifest %s: %w", m.ID, err)
 	}
+	d.emitBackfillManifestEvent(m)
 	return nil
 }
 

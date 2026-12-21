@@ -58,11 +58,11 @@ import (
 	"time"
 
 	"sandman/client"
-	"sandman/internal/publication"
-	"sandman/internal/scheduler"
-
 	"sandman/internal/connectors"
 	"sandman/internal/contracts"
+	"sandman/internal/events"
+	"sandman/internal/publication"
+	"sandman/internal/scheduler"
 )
 
 // runtimeState is the daemon-scoped mutable runtime state. See the file
@@ -154,6 +154,9 @@ type runtimeState struct {
 	// contractInitMu lazily initializes the dataset contract control-plane store.
 	contractInitMu sync.Mutex
 	contractStore  *contracts.Store
+	// eventInitMu lazily initializes the durable event log under stateinventory.RootEvents.
+	eventInitMu sync.Mutex
+	eventLog    *events.Log
 	// Graceful shutdown state: shuttingDown gates new work immediately;
 	// shutdownState/policy/timeout/started/finished back the status API.
 	shuttingDown       atomic.Bool

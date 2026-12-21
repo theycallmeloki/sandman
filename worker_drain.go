@@ -567,6 +567,9 @@ func (d *daemon) drainWorkerHost(name string, req client.WorkerDrainRequest) (cl
 			client.WorkerDrainCodeStatusUnavailable, name, "worker drain status unavailable")
 	}
 	res.Host = hostStatus
+	if changed && state != nil {
+		d.emitWorkerDrainedEvent(state, hostStatus, now.UTC())
+	}
 	return res, nil
 }
 
@@ -580,7 +583,7 @@ func (d *daemon) undrainWorkerHost(name string) (client.WorkerDrainResult, *work
 		return client.WorkerDrainResult{}, newWorkerDrainAPIError(http.StatusInternalServerError,
 			client.WorkerDrainCodeStatusUnavailable, name, "host registry unavailable")
 	}
-	_, _, changed, err := d.hosts.mutateWorkerDrain(name, func(prev *workerDrainState, existed bool) (*workerDrainState, bool, error) {
+	prevState, _, changed, err := d.hosts.mutateWorkerDrain(name, func(prev *workerDrainState, existed bool) (*workerDrainState, bool, error) {
 		if !existed {
 			return nil, false, nil
 		}
@@ -609,6 +612,9 @@ func (d *daemon) undrainWorkerHost(name string) (client.WorkerDrainResult, *work
 		res.Host = hostStatus
 	} else {
 		res.Host = emptyWorkerDrainHostStatus(name)
+	}
+	if changed {
+		d.emitWorkerUndrainedEvent(name, prevState, res.Host, d.hosts.clock().UTC())
 	}
 	return res, nil
 }

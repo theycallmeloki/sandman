@@ -1123,10 +1123,12 @@ func (d *daemon) writeSpecCommitWith(name string, spec client.Pipeline, version 
 		os.Remove(d.store.CommitPath("spec", cm.ID))
 		return "", err
 	}
-	if _, err := d.store.FinishCommit(cm.ID, "", false); err != nil {
+	fin, err := d.store.FinishCommit(cm.ID, "", false)
+	if err != nil {
 		os.Remove(d.store.CommitPath("spec", cm.ID))
 		return "", err
 	}
+	d.emitCommitFinishedEvent(fin)
 	return cm.ID, nil
 }
 
