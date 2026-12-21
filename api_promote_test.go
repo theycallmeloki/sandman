@@ -172,6 +172,9 @@ func promotionTestWriteJob(t *testing.T, d *daemon, rec *jobRec) {
 	if err := os.WriteFile(filepath.Join(dir, "job.json"), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	prevOutput := d.outputJobs().Commit(rec.ID)
+	d.observeOutputJob(rec)
+	d.observeProvenanceForJob(rec, prevOutput)
 }
 
 func promotionTestJobRec(id, pipeline, outputCommit, manifestID string, provenance []string) *jobRec {

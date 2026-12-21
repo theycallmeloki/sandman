@@ -20,6 +20,7 @@ import (
 	"sandman/client"
 	"sandman/internal/assessment"
 	"sandman/internal/promotion"
+	"sandman/internal/provenance"
 	"sandman/internal/quality"
 	"sandman/internal/store"
 )
@@ -563,18 +564,40 @@ func (d *daemon) promotionProvenance(sourceRec *store.CommitRec) (client.Promoti
 		}
 	}
 
-	jobsDir := filepath.Join(d.state, "jobs")
-	entries, err := os.ReadDir(jobsDir)
-	if err != nil && !os.IsNotExist(err) {
-		return prov, promotionErr(500, "internal_error", "list job records: %v", err)
+	// Producer membership comes from the reverse provenance index for the
+	// selected revision (verified and re-projected for this key when stale),
+	// never from a scan of historical job directories.
+	rev, lerr := d.lookupProvenanceReadOnly(sourceRec.Repo, sourceRec.ID)
+	if lerr != nil {
+		return prov, promotionErr(500, "internal_error", "resolve revision provenance: %v", lerr)
 	}
-	seenProducerJobs := map[string]bool{}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
+	candidateSet := map[string]bool{}
+	for _, p := range rev.Producers {
+		if p.Kind == "job" && p.JobID != "" {
+			candidateSet[p.JobID] = true
 		}
-		dirID := e.Name()
-		b, err := os.ReadFile(filepath.Join(jobsDir, dirID, "job.json"))
+	}
+	for _, g := range rev.Gaps {
+		if g.Code == provenance.GapMissingProducerJob && g.Subject != "" {
+			candidateSet[g.Subject] = true
+		}
+	}
+	if rev.CommitRecord.ManagedJobID != "" {
+		candidateSet[rev.CommitRecord.ManagedJobID] = true
+	}
+	if sourceRec.ManagedJobID != "" {
+		candidateSet[sourceRec.ManagedJobID] = true
+	}
+	candidates := make([]string, 0, len(candidateSet))
+	for id := range candidateSet {
+		if id != "" {
+			candidates = append(candidates, id)
+		}
+	}
+	sort.Strings(candidates)
+	seenProducerJobs := map[string]bool{}
+	for _, dirID := range candidates {
+		b, err := os.ReadFile(filepath.Join(d.jobDir(dirID), "job.json"))
 		if err != nil {
 			continue
 		}
@@ -689,40 +712,35 @@ func (d *daemon) promotionProvenance(sourceRec *store.CommitRec) (client.Promoti
 	// Retained protected quality evidence can outlive a removed job record.
 	// Never let that turn into "no producer / skipped": synthesize a blocked
 	// producer entry and provenance gap so required evidence loss is explicit.
-	if entries, err := os.ReadDir(filepath.Join(jobsDir, quality.ProtectedReportDir)); err == nil {
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-				continue
-			}
-			jobID := strings.TrimSuffix(e.Name(), ".json")
-			if jobID == "" || seenProducerJobs[jobID] {
-				continue
-			}
-			rep, rerr := quality.LoadProtectedReport(d.state, jobID)
-			if rerr != nil || rep.Contract == nil || rep.Contract.OutputCommit != sourceRec.ID {
-				continue
-			}
-			c := rep.Contract
-			addGap("job_record", jobID, c.Pipeline, "producing job record is unavailable; retained quality evidence exists")
-			prov.ProducerJobs = append(prov.ProducerJobs, client.PromotionProducerJob{
-				JobID:                jobID,
-				Pipeline:             c.Pipeline,
-				PipelineVersion:      c.PipelineVersion,
-				SpecCommit:           c.SpecCommit,
-				ExecutionPlanHash:    c.ExecutionPlanHash,
-				ExecutionIdentityKey: c.ExecutionIdentityKey,
-				ManifestID:           "",
-				ManifestAvailable:    false,
-				State:                "missing",
-				OutputCommit:         sourceRec.ID,
-				InputBindings:        []client.PromotionInputBinding{},
-				InputCommits:         []string{},
-				Eligible:             false,
-				BlockingReasons:      []string{"manifest_missing", "producer_state_missing"},
-				QualityState:         c.Outcome,
-				QualityContract:      promotionQualityContract(c),
-			})
+	// Candidates are bounded to the indexed producer set for this revision.
+	for _, jobID := range candidates {
+		if jobID == "" || seenProducerJobs[jobID] {
+			continue
 		}
+		rep, rerr := quality.LoadProtectedReport(d.state, jobID)
+		if rerr != nil || rep.Contract == nil || rep.Contract.OutputCommit != sourceRec.ID {
+			continue
+		}
+		c := rep.Contract
+		addGap("job_record", jobID, c.Pipeline, "producing job record is unavailable; retained quality evidence exists")
+		prov.ProducerJobs = append(prov.ProducerJobs, client.PromotionProducerJob{
+			JobID:                jobID,
+			Pipeline:             c.Pipeline,
+			PipelineVersion:      c.PipelineVersion,
+			SpecCommit:           c.SpecCommit,
+			ExecutionPlanHash:    c.ExecutionPlanHash,
+			ExecutionIdentityKey: c.ExecutionIdentityKey,
+			ManifestID:           "",
+			ManifestAvailable:    false,
+			State:                "missing",
+			OutputCommit:         sourceRec.ID,
+			InputBindings:        []client.PromotionInputBinding{},
+			InputCommits:         []string{},
+			Eligible:             false,
+			BlockingReasons:      []string{"manifest_missing", "producer_state_missing"},
+			QualityState:         c.Outcome,
+			QualityContract:      promotionQualityContract(c),
+		})
 	}
 	sort.Slice(prov.ProducerJobs, func(i, j int) bool {
 		if prov.ProducerJobs[i].JobID != prov.ProducerJobs[j].JobID {

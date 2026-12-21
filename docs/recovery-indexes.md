@@ -275,7 +275,15 @@ The same bounded-cost integration applies to the other operator surfaces:
   `TestProvenanceIndexWritesOnTerminalPublicationAndQualityChanges`,
   `TestProvenanceIndexRestartRebuildAndLegacyBackfill`,
   `TestProvenanceIndexCorruptionRecovery`, and
-  `TestProvenanceLookupRepairsStaleEvidenceAndTracksDeletion`.
+  `TestProvenanceLookupRepairsStaleEvidenceAndTracksDeletion`. Promotion
+  plan/rollback and dataset-quality producer lookup resolves membership from
+  this index for the selected revision (verified/re-projected in memory for
+  read-only reads) instead of scanning historical job directories; see
+  `TestPromotionPlanProvenanceUsesIndexWithoutHistoricalJobScan`,
+  `TestPromotionProvenanceIndexedMatchesReconstruction`,
+  `TestPromotionProvenanceVerifiesFreshnessAndRepairsCorruptIndex`, and
+  `TestPromotionProvenanceIndexUnavailableReturnsExplicitError`
+  (`promotion_provenance_index_test.go`).
 - Backups capture the derived indexes/checkpoints and compacted tombstones
   recursively with the authoritative roots; verification and restore never
   use an index as authority for identity, replay, or delivery recovery.

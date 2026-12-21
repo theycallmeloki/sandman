@@ -72,6 +72,10 @@ type runtimeState struct {
 	// provenance lookups must stay off this path; tests assert it does not
 	// move while a trigger runs.
 	jobHistoryListings atomic.Int64
+	// provenanceRebuilds counts deterministic reverse provenance index
+	// rebuilds (the only path that enumerates historical job records for
+	// provenance). Promotion queries must stay at zero on the indexed path.
+	provenanceRebuilds atomic.Int64
 
 	// outputJobs maps a produced output commit to the ids of the jobs that
 	// named it (a projection of the durable job records).
