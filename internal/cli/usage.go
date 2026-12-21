@@ -33,7 +33,9 @@ measured values from derived allocation values and explicit unknowns: CPU is
 measured or unknown, GPU is allocated_wall (derived from the persisted GPU
 request and measured execution window, not kernel utilization),
 not_requested, or unknown, energy is unknown, and rate is configured or
-unconfigured. Energy and cost/rate estimation are out of scope here.`,
+unconfigured. Energy and cost/rate estimation are out of scope for this
+usage report; use 'sandman cost estimate' or 'sandman cost compare' for
+cost estimates derived from measured usage and recorded assumptions.`,
 		Args:          jsonArgs(&asJSON, cobra.NoArgs),
 		SilenceUsage:  true,
 		SilenceErrors: true,
