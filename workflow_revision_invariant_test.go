@@ -396,7 +396,7 @@ func TestWorkflowInvariantRetainedRevisionsAndProvenance(t *testing.T) {
 		h.require(chk.Required && chk.Status == promotion.OutcomePassed,
 			"promotion validation check %s = required:%t status:%s reason:%s", chk.ID, chk.Required, chk.Status, chk.Reason)
 	}
-	promoteKey := "xfa2-promote-v2"
+	promoteID := "xfa2-promote-v2"
 	promoteReq := client.PromotionApplyRequest{
 		Action:                  promotion.ActionPromote,
 		Source:                  "validate@candidate",
@@ -405,7 +405,7 @@ func TestWorkflowInvariantRetainedRevisionsAndProvenance(t *testing.T) {
 		ExpectedSourceCommit:    second.validateOut,
 		ExpectedPlanHash:        plan.PlanHash,
 		ValidationPolicy:        promotion.PolicyRequire,
-		IdempotencyKey:          promoteKey,
+		IdempotencyKey:          promoteID,
 	}
 	promoted, err := h.c.ApplyPromotion(promoteReq)
 	h.noErr(err, "promotion apply v2")
