@@ -165,6 +165,13 @@ jobs:
       - name: Lifecycle model properties (deterministic seeds)
         run: make test-lifecycle
 
+      # Bounded deterministic long-chain workflow invariant harness
+      # (docs/workflow-invariants.md): ingest -> train -> validate -> promote
+      # -> backfill -> replay -> backup -> restore -> rollback -> GC ->
+      # replay again through the real daemon HTTP API and store.
+      - name: Workflow invariant long-chain harness
+        run: make test-workflow-invariants
+
       # JSON output/error-envelope contracts (docs/json-contracts.md).
       - name: JSON output contracts
         run: make test-json-contracts

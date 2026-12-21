@@ -65,6 +65,10 @@ jobs:
         timeout-minutes: 25
         run: make qualify-m11
 
+      - name: Long-chain workflow invariant harness
+        timeout-minutes: 10
+        run: make test-workflow-invariants
+
   release:
     needs: [hygiene, m11-qualification]
     runs-on: ubuntu-latest
