@@ -1316,7 +1316,9 @@ Data-plane CLI verbs default to the local daemon
   end-to-end examples for manifests, replay, artifacts, projects, watch,
   and backfill; `docs/json-contracts.md` defines the shared JSON output
   conventions, schema versions, error envelopes, exit codes, and redaction
-  rules.
+  rules; `docs/workspace-model.md` documents workspace/environment
+  declarations, ownership, project bindings, and the deferred identity/RBAC/
+  multi-tenancy boundary.
 - **Explain and recovery**: `sandman explain pipeline|job|commit|worker
   <ref> [--json]` and `GET /api/v1/explain/{pipeline,job,commit,worker}/...`
   expose bounded readiness, placement, provenance, delivery, and conflict
@@ -1393,7 +1395,10 @@ installed, and prints the final fleet view.
 ## Security posture
 
 Trusted-LAN by default: **the firewall is the auth**. Turn on HTTP Basic
-Auth to gate the HTTP surface. The daemon is the only thing that touches
+Auth to gate the HTTP surface. Workspaces and environments are an ownership
+and configuration model, not per-user RBAC or tenant isolation; see
+[docs/workspace-model.md](docs/workspace-model.md) for the model and the
+deferred identity/RBAC/multi-tenancy boundary. The daemon is the only thing that touches
 the docker socket; clients speak the text protocol and never see it. A raw
 docker socket is root-equivalent, so treat this fabric accordingly: private
 networks, or an L2 segment you control.

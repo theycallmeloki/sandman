@@ -11,7 +11,9 @@ JSON contract in  [storage-retention.md](storage-retention.md) and
   per-root ownership, backup, restore, retention, reset, GC, consistency,
   diagnostics, and upgrade contract in
   [state-ownership.md](state-ownership.md), the metadata schema registry and
-  migration procedure in [migrations.md](migrations.md), the cross-release
+  migration procedure in [migrations.md](migrations.md), the workspace/
+  environment ownership model and identity/RBAC/multi-tenancy boundary in
+  [workspace-model.md](workspace-model.md), the cross-release
   compatibility matrix in [compatibility.md](compatibility.md), and the
   reproduce/replay ADR in
   [adr/0001-input-binding-late-binding-replay.md](adr/0001-input-binding-late-binding-replay.md).
@@ -344,6 +346,51 @@ sandman backup restore-drill <state>/backups/<artifact> --json
 isolated empty/temporary directory (never live state), validates critical JSON
 records, and emits a structured error envelope on failure. See
 [backup.md](backup.md).
+
+### Workspaces, environments, and ownership
+
+The workspace/environment declaration schema, ownership index, adoption and
+deletion rules, project bindings, and environment-scoped promotion, quota,
+retention, and health behavior are documented in
+[workspace-model.md](workspace-model.md). Everyday commands:
+
+```sh
+sandman workspace validate workspace.yaml --json   # offline strict validation
+sandman workspace plan workspace.yaml             # read-only diff
+sandman workspace apply workspace.yaml            # idempotent, versioned
+sandman workspace list --json                      # versions and ownership counts
+sandman workspace show ml-platform --json          # definition + owned resources
+sandman workspace owner pipeline transform         # explicit or implicit owner
+sandman workspace health ml-platform prod --json   # derived environment health
+sandman workspace adopt ml-platform --environment prod \
+  --repo raw --from-workspace default --from-environment default
+sandman workspace delete ml-platform --detach      # release ownership; never deletes data
+```
+
+Operational rules:
+
+- Ownership is exclusive across explicit environments. Resources without an
+  explicit owner resolve to the implicit `default/default` scope; the implicit
+  `default` workspace cannot be deleted. Resolve ownership with
+  `sandman workspace owner` before moving or deleting resources.
+- `adopt` and `delete --detach` change ownership metadata only: they never move
+  repository data, commits, or branches. `delete` refuses non-empty workspaces
+  unless `--detach` is passed, and deletion never removes data implicitly.
+- Workspace definitions and `.sandman/workspace.yaml` bindings have no
+  endpoint/auth fields and must not carry addresses or credentials; contexts
+  remain authoritative for address/auth.
+  Keep `workspaces/` in backups (declared in
+  [state-ownership.md](state-ownership.md)) and do not hand-edit
+  `workspaces/ownership.json`.
+- Health output filters to owned resources and excludes other environments'
+  resources/secrets/host paths, but that filtering is not an authorization
+  boundary. **Identity, RBAC, per-workspace authorization, scoped service
+  tokens, and multi-tenancy remain deferred** (ADR 0013 §6 design contract
+  only): the daemon still has one optional global HTTP Basic Auth credential,
+  an optional shared worker token, and trusted-LAN default-off behavior. Do
+  not operate workspaces as tenant isolation or expose them to untrusted
+  callers; verify the
+  [threat-model](security/sandman-threat-model.md) deferral conditions.
 
 ### Quotas
 
