@@ -4,7 +4,11 @@ This document is the fourth-audit verification and evidence index. It maps
 findings `C1`-`C12` and milestones `M10`-`M14` to reproducible tests/commands,
 benchmark evidence, compatibility coverage, design/runbook references, and
 explicit limitations. The permanent `C1`-`C8` reproduction fixture map is in
-[`fourth-audit-fixtures.md`](fourth-audit-fixtures.md).
+[`fourth-audit-fixtures.md`](fourth-audit-fixtures.md). The operator
+acceptance checklist and runbook index for these workflows are in
+[`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), and the runtime
+guarantee/design-only boundaries are stated in
+[`correctness-invariants.md`](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12).
 
 ## Provenance and evidence classes
 
@@ -36,7 +40,7 @@ Evidence labels used below:
 | M11 | Deep semantic consistency check C10 and reverse-provenance index design contract C11 | [deep-check.md](deep-check.md), [ADR 0007](adr/0007-deep-consistency-check.md), `internal/consistency`, [ADR 0010](adr/0010-reverse-provenance-index.md) |
 | M12 | Adoption/integration design contracts C12: source connectors/cloud connectors, dataset contracts, event bus, workspace environments | [ADR 0008](adr/0008-source-connectors.md), [cloud-connector-abstraction.md](cloud-connector-abstraction.md), [ADR 0011](adr/0011-dataset-contracts.md), [adr 0012](adr/0012-event-bus.md), [ADR 0013](adr/0013-workspace-environments.md), schema files under `docs/` |
 | M13 | Qualification, operator-experience, benchmark-history, released-binary compatibility, and sustained-workload evidence tooling | [qualification-levels.md](qualification-levels.md), [operator-experience-metrics.md](operator-experience-metrics.md), [clean-environment-qualification.md](clean-environment-qualification.md), [benchmark-history.md](benchmark-history.md), [compatibility-binary-matrix.md](compatibility-binary-matrix.md), [sustained-workload.md](sustained-workload.md) |
-| M14 | Fourth-audit verification/evidence index and permanent C1-C8 fixture map (this change) | This document, [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), [correctness-invariants.md](correctness-invariants.md#10-enforcement-and-ci) |
+| M14 | Fourth-audit verification/evidence index, permanent C1-C8 fixture map, operator acceptance checklist/runbook index, and correctness invariants (this change) | This document, [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), [correctness-invariants.md](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12), [correctness-invariants.md](correctness-invariants.md#10-enforcement-and-ci) |
 
 ## Verification commands at a glance
 
@@ -193,6 +197,13 @@ Recorded evidence and limits therefore remain:
 
 ## Qualification and operator evidence (M13)
 
+- **Fourth-audit operator acceptance:** [fourth-audit-acceptance.md](fourth-audit-acceptance.md)
+  covers the fourth-audit workflows (C1/C2 promotion eligibility and quality
+  evidence, C3/C10 backup consistency and deep consistency check, C4/C5/C8
+  quality outcomes and managed commits, C6 resumable upload completion, C7
+  deadline precedence, C9/C11/C12 design-only deferrals) and indexes the
+  canonical runbooks. It is an operator procedure, not a live-run pass;
+  C9/C11/C12 remain explicitly DEFERRED/design-only.
 - **Feature qualification registry/matrix:** [qualification-levels.md](qualification-levels.md),
   [qualification-registry.json](qualification-registry.json),
   [qualification-matrix.md](qualification-matrix.md). Checks:

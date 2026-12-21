@@ -7,7 +7,9 @@ promotion, quality gates, worker draining and rolling upgrades, capacity and
 long-running installation controls. Evidence mapping is in
 [`third-audit-verification.md`](third-audit-verification.md); scope,
 provenance, and explicit deferrals are in
-[`third-audit-archive.md`](third-audit-archive.md).
+[`third-audit-archive.md`](third-audit-archive.md). Fourth-audit (`C1`-`C12`)
+workflows, runbook index, and design-only deferrals are covered by the
+follow-on [fourth-audit operator acceptance checklist](fourth-audit-acceptance.md).
 
 ## How to use this checklist
 
