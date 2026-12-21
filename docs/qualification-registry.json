@@ -750,6 +750,44 @@
         "L5: no recorded clean-environment operator baseline for dataset diff/lineage/impact workflows.",
         "L6: no feature-level release qualification signoff recorded."
       ]
+    },
+    {
+      "id": "source-connectors-postgres",
+      "name": "PostgreSQL source connector (configuration, checkpoints, extraction, recovery)",
+      "area": "ingestion",
+      "observedLevel": "L4",
+      "summary": "Read-only PostgreSQL extraction connector with strict declaration/secret references, TLS/read-only session safety, schema/query mapping, typed cursor/full checkpoints, deterministic sharded NDJSON materialization, restart/recovery, and classified failure modes against an in-process fake pgwire server.",
+      "evidence": {
+        "L1": [
+          {"kind": "doc", "path": "docs/postgres-connector.md"},
+          {"kind": "doc", "path": "docs/adr/0008-source-connectors.md"},
+          {"kind": "doc", "path": "docs/json-contracts.md"}
+        ],
+        "L2": [
+          {"kind": "test", "path": "internal/connectors/postgres_contract_test.go", "name": "TestPostgresContractFixturesConfigurationSecretsAndQueryMapping", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresContractFixturesConfigurationSecretsAndQueryMapping$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/postgres_contract_test.go", "name": "TestPostgresContractFixtureFailureDiagnostics", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresContractFixtureFailureDiagnostics$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/postgres_contract_test.go", "name": "TestPostgresContractFixtureCheckpointsAndSchemaCompatibility", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresContractFixtureCheckpointsAndSchemaCompatibility$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/postgres_client_test.go", "name": "TestPostgresConfigValidationConnectionStringAndEndpointSafety", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresConfigValidationConnectionStringAndEndpointSafety$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/postgres_client_test.go", "name": "TestPostgresCredentialsViaSecretReferencesAndRedaction", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresCredentialsViaSecretReferencesAndRedaction$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/postgres_client_test.go", "name": "TestPostgresQuerySchemaAndTypedValues", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresQuerySchemaAndTypedValues$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/postgres_checkpoint_test.go", "name": "TestPostgresCheckpointCodecAndValidation", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresCheckpointCodecAndValidation$' ./internal/connectors"}
+        ],
+        "L3": [
+          {"kind": "test", "path": "connectors_postgres_integration_test.go", "name": "TestConnectorPostgresAPIExtractionIncrementalAndRestart", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestConnectorPostgresAPIExtractionIncrementalAndRestart$' .", "caveat": "In-process daemon over loopback HTTP with an in-process fake pgwire server; no real PostgreSQL instance."},
+          {"kind": "test", "path": "connectors_postgres_integration_test.go", "name": "TestConnectorPostgresAPIFailureModesAndResetRecovery", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestConnectorPostgresAPIFailureModesAndResetRecovery$' .", "caveat": "In-process daemon over loopback HTTP with an in-process fake pgwire server; no real PostgreSQL instance."}
+        ],
+        "L4": [
+          {"kind": "test", "path": "internal/connectors/postgres_adapter_test.go", "name": "TestPostgresAdapterCursorIncrementalRestartAndIdempotency", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresAdapterCursorIncrementalRestartAndIdempotency$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/postgres_adapter_test.go", "name": "TestPostgresAdapterCursorMidRunFailureRecoveryAndOverlap", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresAdapterCursorMidRunFailureRecoveryAndOverlap$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/postgres_adapter_test.go", "name": "TestPostgresAdapterFullSnapshotAddUpdateDeleteRestartAndSchemaChange", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresAdapterFullSnapshotAddUpdateDeleteRestartAndSchemaChange$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/postgres_adapter_test.go", "name": "TestPostgresAdapterBoundsAndTargetHeadConflict", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresAdapterBoundsAndTargetHeadConflict$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/postgres_client_test.go", "name": "TestPostgresFailureClassificationRecoveryAndRedaction", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresFailureClassificationRecoveryAndRedaction$' ./internal/connectors"}
+        ]
+      },
+      "gaps": [
+        "L5: no recorded clean-environment operator baseline for PostgreSQL connector setup, secret rotation, reset, and recovery workflows.",
+        "L6: no feature-level release qualification signoff recorded."
+      ]
     }
   ]
 }

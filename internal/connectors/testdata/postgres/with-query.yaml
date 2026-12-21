@@ -1,0 +1,23 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: published-postgres
+source:
+  type: postgres
+  host: db.internal
+  database: analytics
+  sslMode: verify-full
+  caCertSecretRef: pg-ca
+  username: reporter
+  password:
+    secretRef: pg-password
+  extraction:
+    mode: cursor
+    query: "WITH published AS (SELECT id, updated_at, title, body FROM documents WHERE state = 'published') SELECT id, updated_at, title, body FROM published"
+    orderBy: [updated_at, id]
+    primaryKey: [id]
+    overlap: 0s
+    outputFormat: ndjson
+target:
+  repository: documents-raw
+  branch: master
+  manifestPath: .sandman/postgres-manifest.json

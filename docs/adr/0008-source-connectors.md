@@ -376,6 +376,10 @@ any successful run resets it.
 
 #### PostgreSQL
 
+Operator contract: [postgres-connector.md](../postgres-connector.md). Checked-in
+declaration fixtures and contract tests live under
+`internal/connectors/testdata/postgres` and `postgres_contract_test.go`.
+
 - Connection uses the configured TLS mode (`verify-full` recommended;
   `disable` loopback-only in v1), bounded connect/statement timeouts, and a
   read-only transaction (`BEGIN TRANSACTION READ ONLY`).

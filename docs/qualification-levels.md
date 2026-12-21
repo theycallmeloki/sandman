@@ -92,8 +92,8 @@ file.
 
 Observed levels as of this registry revision (`sandman-we0f`):
 
-- **20 features** registered.
-- **L4: 17** features with documented contracts, deterministic tests,
+- **21 features** registered.
+- **L4: 18** features with documented contracts, deterministic tests,
   integrated boundaries, and deep/fault/scale evidence.
 - **L3: 2** features (`auth-security-secrets`, `dataset-analysis`).
 - **L2: 1** feature (`python-sdk`; real-daemon integration tests are opt-in
@@ -127,6 +127,7 @@ Observed levels as of this registry revision (`sandman-we0f`):
 | `quotas-notifications` | L4 | L5 real-endpoint quota/notification operator baseline; L6 signoff. |
 | `mcp-context-packs` | L4 | L5 clean-environment operator baseline; L6 signoff. |
 | `dataset-analysis` | L3 | L4 fault/scale/deep qualification; L5-L6 gaps. |
+| `source-connectors-postgres` | L4 | L5 clean-environment operator baseline; L6 release signoff. |
 
 ## Validation and suggested wiring
 

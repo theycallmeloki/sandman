@@ -1,0 +1,19 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: multi-statement
+source:
+  type: postgres
+  host: db.internal
+  database: analytics
+  sslMode: verify-full
+  username: reporter
+  password:
+    secretRef: pg-password
+  extraction:
+    mode: cursor
+    query: "SELECT id FROM documents; DROP TABLE documents"
+    orderBy: [id]
+    primaryKey: [id]
+target:
+  repository: documents-raw
+  branch: master
