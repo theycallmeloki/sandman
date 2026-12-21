@@ -17,10 +17,20 @@ quarantine, branch promotion and rollback, durable historical backfill, and a
 live search HTTP service. Every stage has reproducible expected outputs and
 continuous CI checks that fail on regression.
 
+Operator walkthrough: see
+[reference-document-intelligence-runbook.md](reference-document-intelligence-runbook.md)
+for the end-to-end ingestion-to-serving/recovery runbook, and
+[`examples/document-intelligence/`](../examples/document-intelligence/README.md)
+for the checked-in fixture, project, script, and golden layout.
+
 ## 1. Repository layout and project decomposition
 
-Reference project assets live under `reference/document-intelligence/` in this
-repository:
+The checked-in reference assets live under
+[`examples/document-intelligence/`](../examples/document-intelligence/README.md);
+the tree below is the design-target decomposition, with the exact checked-in
+layout documented in that README and the
+[operator runbook](reference-document-intelligence-runbook.md). The logical
+layout is:
 
 ```text
 reference/document-intelligence/
@@ -754,7 +764,9 @@ Required lanes and checks:
 | `sandman-gtz` | `normalize`, `chunk`, `embed` projects/scripts/model registry/pinned model artifacts/GPU placement/CPU CI overlay; deterministic normalization/chunking/vectors; dedup/cache-hit and model v1/v2 switching tests. | Exact golden normalized/chunk outputs and IDs; model v1 dim 64/v2 dim 96 exact CPU oracle/vector tolerance on GPU; repeated run cache hit; model switch produces new outputs without v1 reuse; GPU placement explains. |
 | `sandman-p7y` | `search-index` and `search-api` projects/services; quality checks/quarantine config; promotion C1 evidence checks; rollback; serving API endpoints and reload; backfill driver and model-version backfill scenario. | Quality reject/quarantine prevents promotion; index golden/counts; promotion plan/apply/rollback with audit and serving reload; search golden queries/errors; staged backfill over raw history succeeds and final index promotable/rollbackable. |
 | `sandman-6do` | `tools/verify_goldens.py`, `ci/expected-outcomes.json`, CI workflow/make target, CPU/GPU lanes, failure drills, MinIO lane, artifact reporting. | CI runs reference workflow and fails on any injected regression (golden, quality, rollback, restart, duplicate commit, placement, secret leak, determinism); bounded runtime/timeouts; required GPU qualification lane. |
-| `sandman-828` | Operator runbook/README referring to this spec: bootstrap, workers/labels, images/models, live flow, backfill, rollback, quarantine cleanup, CI run and troubleshooting. | Documented commands reproduce the golden workflow on a clean deployment with required workers. |
+| `sandman-828` | Operator runbook/README referring to this spec: bootstrap, workers/labels, images/models, live flow, backfill, rollback, quarantine cleanup, CI run and troubleshooting ([operator runbook](reference-document-intelligence-runbook.md), [asset README](../examples/document-intelligence/README.md)). | Documented commands reproduce the golden workflow on a clean deployment with required workers. |
+
+---
 
 ## 11. Non-goals and limits
 
