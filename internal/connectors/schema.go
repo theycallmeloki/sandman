@@ -52,11 +52,11 @@ const (
 )
 
 // supportedSourceTypes is the stable list of compiled-in source types.
-const supportedSourceTypes = "s3, postgres, parquet, arrow, huggingface"
+const supportedSourceTypes = "s3, postgres, parquet, arrow, huggingface, http"
 
 func isSupportedSourceType(typ string) bool {
 	switch typ {
-	case "s3", "postgres", "parquet", "arrow", "huggingface":
+	case "s3", "postgres", "parquet", "arrow", "huggingface", "http":
 		return true
 	}
 	return false
@@ -293,6 +293,7 @@ const (
 	kindInt
 	kindSize
 	kindAny
+	kindStringMap
 	kindSecretRef
 	kindCredentials
 )
@@ -392,6 +393,61 @@ func huggingFaceSourceSchema() *fieldSchema {
 	})
 }
 
+func httpAuthSchema() *fieldSchema {
+	return mapSchema(map[string]*fieldSchema{
+		"type":     scalar(kindString),
+		"header":   scalar(kindString),
+		"username": scalar(kindString),
+		"token":    secretRefSchema(),
+		"password": secretRefSchema(),
+	})
+}
+
+func httpPaginationSchema() *fieldSchema {
+	return mapSchema(map[string]*fieldSchema{
+		"mode":        scalar(kindString),
+		"pageParam":   scalar(kindString),
+		"cursorParam": scalar(kindString),
+		"sizeParam":   scalar(kindString),
+		"pageSize":    scalar(kindInt),
+		"startPage":   scalar(kindInt),
+		"nextPath":    scalar(kindString),
+	})
+}
+
+func httpMappingSchema() *fieldSchema {
+	return mapSchema(map[string]*fieldSchema{
+		"itemsPath":   scalar(kindString),
+		"idPath":      scalar(kindString),
+		"deletedPath": scalar(kindString),
+		"fields":      &fieldSchema{kind: kindStringMap},
+	})
+}
+
+func httpIncrementalSchema() *fieldSchema {
+	return mapSchema(map[string]*fieldSchema{
+		"cursorPath":    scalar(kindString),
+		"cursorParam":   scalar(kindString),
+		"initialCursor": scalar(kindString),
+	})
+}
+
+func httpSourceSchema() *fieldSchema {
+	return mapSchema(map[string]*fieldSchema{
+		"type":              scalar(kindString),
+		"url":               scalar(kindString),
+		"method":            scalar(kindString),
+		"headers":           &fieldSchema{kind: kindStringMap},
+		"allowInsecureHttp": scalar(kindBool),
+		"auth":              httpAuthSchema(),
+		"pagination":        httpPaginationSchema(),
+		"mapping":           httpMappingSchema(),
+		"incremental":       httpIncrementalSchema(),
+		"requestTimeout":    scalar(kindString),
+		"maxResponseBytes":  scalar(kindSize),
+	})
+}
+
 func targetSchema() *fieldSchema {
 	return mapSchema(map[string]*fieldSchema{
 		"repository":   scalar(kindString),
@@ -474,6 +530,8 @@ func walkRoot(root *yaml.Node, sourceType string, sourceState int, c *diagCollec
 					walkSchema(vn, postgresSourceSchema(), "source", c)
 				case "huggingface":
 					walkSchema(vn, huggingFaceSourceSchema(), "source", c)
+				case "http":
+					walkSchema(vn, httpSourceSchema(), "source", c)
 				default:
 					walkSchema(vn, datasetSourceSchema(), "source", c)
 				}
@@ -595,6 +653,27 @@ func walkSchema(n *yaml.Node, s *fieldSchema, path string, c *diagCollector) {
 				continue
 			}
 			walkSchema(vn, fs, child, c)
+		}
+	case kindStringMap:
+		if n.Kind != yaml.MappingNode {
+			c.add(DiagInvalidType, path, n.Line, fmt.Sprintf("expected a mapping of strings, got %s", describeNode(n)))
+			return
+		}
+		seen := map[string]int{}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			kn, vn := deref(n.Content[i]), deref(n.Content[i+1])
+			if kn.Kind != yaml.ScalarNode {
+				c.add(DiagInvalidType, path, kn.Line, "mapping keys must be strings")
+				continue
+			}
+			key := kn.Value
+			child := path + "." + key
+			if first, dup := seen[key]; dup {
+				c.add(DiagDuplicateField, child, kn.Line, fmt.Sprintf("field %q is declared more than once (first declared at line %d)", key, first))
+				continue
+			}
+			seen[key] = kn.Line
+			walkSchema(vn, scalar(kindString), child, c)
 		}
 	case kindList:
 		if n.Kind != yaml.SequenceNode {
@@ -786,6 +865,9 @@ func convertSizeFields(raw map[string]any) *sizeFieldError {
 				return err
 			}
 		}
+		if err := convertSizeAt(source, "maxResponseBytes", "source.maxResponseBytes"); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -892,6 +974,8 @@ func validateSemantics(d *client.Connector, raw map[string]any, c *diagCollector
 		validateDataset(&d.Source, sourceRaw, c)
 	case "huggingface":
 		validateHuggingFace(&d.Source, sourceRaw, c)
+	case "http":
+		validateHTTP(&d.Source, sourceRaw, c)
 	default:
 		c.add(DiagUnsupportedSource, "source.type", 1, fmt.Sprintf("unsupported source type %q; supported types: %s", d.Source.Type, supportedSourceTypes))
 	}
@@ -1260,6 +1344,249 @@ func validateHuggingFace(s *client.ConnectorSource, raw map[string]any, c *diagC
 		c.add(DiagInvalidValue, "source.maxObjectBytes", 1, fmt.Sprintf("maxObjectBytes must be positive and at most %d", int64(HardMaxBytes)))
 	}
 	validateSecretRef(s.Token, "source.token", false, c)
+}
+
+func validateHTTP(s *client.ConnectorSource, raw map[string]any, c *diagCollector) {
+	if s.URL == "" {
+		c.add(DiagInvalidConnector, "source.url", 1, "source.url is required")
+	} else if code, msg := validateHTTPURL(s.URL, s.AllowInsecureHTTP); code != "" {
+		c.add(code, "source.url", 1, msg)
+	}
+	if s.Method == "" {
+		if hasField(raw, "method") {
+			c.add(DiagInvalidValue, "source.method", 1, "method must be GET or POST")
+		} else {
+			s.Method = "GET"
+		}
+	}
+	if s.Method != "GET" && s.Method != "POST" {
+		c.add(DiagInvalidValue, "source.method", 1, fmt.Sprintf("invalid HTTP method %q; allowed: GET, POST", s.Method))
+	}
+	if len(s.Headers) > maxHTTPHeaderCount {
+		c.add(DiagInvalidValue, "source.headers", 1, fmt.Sprintf("at most %d headers are allowed, got %d", maxHTTPHeaderCount, len(s.Headers)))
+	}
+	if len(s.Headers) > 0 {
+		for _, name := range sortedStringKeys(s.Headers) {
+			value := s.Headers[name]
+			if code, msg := validateHTTPStaticHeader(name, value); code != "" {
+				c.add(code, "source.headers."+name, 1, msg)
+			}
+		}
+	}
+	if s.RequestTimeout == "" {
+		if hasField(raw, "requestTimeout") {
+			c.add(DiagInvalidValue, "source.requestTimeout", 1, "requestTimeout must be a positive duration at most 24h")
+		} else {
+			s.RequestTimeout = "30s"
+		}
+	}
+	if d, err := time.ParseDuration(s.RequestTimeout); err != nil || d <= 0 || d > maxRunTimeout {
+		c.add(DiagInvalidValue, "source.requestTimeout", 1, fmt.Sprintf("requestTimeout %q must be positive and at most 24h", s.RequestTimeout))
+	}
+	if s.MaxResponseBytes == 0 {
+		if hasField(raw, "maxResponseBytes") {
+			c.add(DiagInvalidValue, "source.maxResponseBytes", 1, "maxResponseBytes must be positive")
+		} else {
+			s.MaxResponseBytes = defaultHTTPMaxResponseBytes
+		}
+	}
+	if s.MaxResponseBytes < 0 || s.MaxResponseBytes > HardMaxBytes {
+		c.add(DiagInvalidValue, "source.maxResponseBytes", 1, fmt.Sprintf("maxResponseBytes must be positive and at most %d", int64(HardMaxBytes)))
+	}
+	validateHTTPAuth(s.Auth, c)
+	validateHTTPPagination(s.Pagination, c)
+	validateHTTPMapping(s.Mapping, c)
+	validateHTTPIncremental(s.Incremental, s.Pagination, c)
+}
+
+func sortedStringKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func validateHTTPAuth(a *client.ConnectorHTTPAuth, c *diagCollector) {
+	if a == nil {
+		return
+	}
+	if a.Type == "" {
+		c.add(DiagInvalidConnector, "source.auth.type", 1, "auth.type is required when auth is declared (bearer, basic, header, or none)")
+		return
+	}
+	switch a.Type {
+	case "none":
+		if a.Header != "" || a.Username != "" || a.Token != nil || a.Password != nil {
+			c.add(DiagInvalidValue, "source.auth.type", 1, "auth.type=none must not declare auth header, username, token, or password")
+		}
+	case "bearer":
+		validateSecretRef(a.Token, "source.auth.token", true, c)
+		if a.Header != "" {
+			c.add(DiagInvalidValue, "source.auth.header", 1, "auth.header is only valid for auth.type=header")
+		}
+		if a.Username != "" {
+			c.add(DiagInvalidValue, "source.auth.username", 1, "auth.username is only valid for auth.type=basic")
+		}
+		if a.Password != nil {
+			c.add(DiagInvalidValue, "source.auth.password", 1, "auth.password is only valid for auth.type=basic")
+		}
+	case "basic":
+		if a.Username == "" {
+			c.add(DiagInvalidConnector, "source.auth.username", 1, "auth.username is required for auth.type=basic")
+		} else if len(a.Username) > 256 || strings.ContainsAny(a.Username, "\r\n\x00") {
+			c.add(DiagInvalidValue, "source.auth.username", 1, "auth.username must be at most 256 characters without control characters")
+		}
+		validateSecretRef(a.Password, "source.auth.password", true, c)
+		if a.Header != "" {
+			c.add(DiagInvalidValue, "source.auth.header", 1, "auth.header is only valid for auth.type=header")
+		}
+		if a.Token != nil {
+			c.add(DiagInvalidValue, "source.auth.token", 1, "auth.token is only valid for auth.type=bearer or header")
+		}
+	case "header":
+		if code, msg := validateHTTPAuthHeaderName(a.Header); code != "" {
+			c.add(code, "source.auth.header", 1, msg)
+		}
+		validateSecretRef(a.Token, "source.auth.token", true, c)
+		if a.Username != "" {
+			c.add(DiagInvalidValue, "source.auth.username", 1, "auth.username is only valid for auth.type=basic")
+		}
+		if a.Password != nil {
+			c.add(DiagInvalidValue, "source.auth.password", 1, "auth.password is only valid for auth.type=basic")
+		}
+	default:
+		c.add(DiagInvalidValue, "source.auth.type", 1, fmt.Sprintf("invalid auth.type %q; allowed: bearer, basic, header, none", a.Type))
+	}
+}
+
+func validateHTTPParamName(name, path string, c *diagCollector) {
+	if code, msg := validateHTTPQueryParamName(name); code != "" {
+		c.add(code, path, 1, msg)
+	}
+}
+
+func validateHTTPPagination(p *client.ConnectorHTTPPagination, c *diagCollector) {
+	if p == nil {
+		return
+	}
+	if p.Mode == "" {
+		p.Mode = "none"
+	}
+	switch p.Mode {
+	case "none", "page", "cursor", "link":
+	default:
+		c.add(DiagInvalidValue, "source.pagination.mode", 1, fmt.Sprintf("invalid pagination mode %q; allowed: none, page, cursor, link", p.Mode))
+	}
+	if p.PageParam == "" {
+		p.PageParam = "page"
+	} else {
+		validateHTTPParamName(p.PageParam, "source.pagination.pageParam", c)
+	}
+	if p.CursorParam == "" {
+		p.CursorParam = "cursor"
+	} else {
+		validateHTTPParamName(p.CursorParam, "source.pagination.cursorParam", c)
+	}
+	if p.SizeParam != "" {
+		validateHTTPParamName(p.SizeParam, "source.pagination.sizeParam", c)
+	}
+	if p.PageSize == 0 {
+		p.PageSize = 100
+	}
+	if p.PageSize < 1 || p.PageSize > HardMaxObjects {
+		c.add(DiagInvalidValue, "source.pagination.pageSize", 1, fmt.Sprintf("pageSize must be between 1 and %d", HardMaxObjects))
+	}
+	if p.StartPage == 0 {
+		p.StartPage = 1
+	}
+	if p.StartPage < 1 || p.StartPage > HardMaxPages {
+		c.add(DiagInvalidValue, "source.pagination.startPage", 1, fmt.Sprintf("startPage must be between 1 and %d", HardMaxPages))
+	}
+	if p.NextPath != "" {
+		if err := validateJSONPath(p.NextPath); err != nil {
+			c.add(DiagInvalidValue, "source.pagination.nextPath", 1, err.Error())
+		}
+	}
+	switch p.Mode {
+	case "cursor":
+		if p.NextPath == "" {
+			c.add(DiagInvalidConnector, "source.pagination.nextPath", 1, "pagination mode cursor requires nextPath")
+		}
+	case "page":
+		if p.SizeParam == "" {
+			p.SizeParam = "limit"
+		}
+	}
+}
+
+func validateHTTPMapping(m *client.ConnectorHTTPMapping, c *diagCollector) {
+	if m == nil {
+		return
+	}
+	if m.ItemsPath != "" {
+		if err := validateJSONPath(m.ItemsPath); err != nil {
+			c.add(DiagInvalidValue, "source.mapping.itemsPath", 1, err.Error())
+		}
+	}
+	if m.IDPath == "" {
+		m.IDPath = "id"
+	} else if err := validateJSONPath(m.IDPath); err != nil {
+		c.add(DiagInvalidValue, "source.mapping.idPath", 1, err.Error())
+	}
+	if m.DeletedPath != "" {
+		if err := validateJSONPath(m.DeletedPath); err != nil {
+			c.add(DiagInvalidValue, "source.mapping.deletedPath", 1, err.Error())
+		}
+	}
+	if len(m.Fields) > 64 {
+		c.add(DiagInvalidValue, "source.mapping.fields", 1, fmt.Sprintf("at most 64 mapped fields are allowed, got %d", len(m.Fields)))
+	}
+	for _, field := range sortedStringKeys(m.Fields) {
+		path := "source.mapping.fields." + field
+		if code, msg := validateHTTPMappedFieldName(field); code != "" {
+			c.add(code, path, 1, msg)
+			continue
+		}
+		if err := validateJSONPath(m.Fields[field]); err != nil {
+			c.add(DiagInvalidValue, path, 1, err.Error())
+		}
+	}
+}
+
+func validateHTTPIncremental(in *client.ConnectorHTTPIncremental, p *client.ConnectorHTTPPagination, c *diagCollector) {
+	if in == nil {
+		return
+	}
+	if in.CursorPath == "" {
+		if in.CursorParam != "" || in.InitialCursor != "" {
+			c.add(DiagInvalidConnector, "source.incremental.cursorPath", 1, "incremental.cursorPath is required when cursorParam or initialCursor is set")
+		}
+		return
+	}
+	if err := validateJSONPath(in.CursorPath); err != nil {
+		c.add(DiagInvalidValue, "source.incremental.cursorPath", 1, err.Error())
+	}
+	if in.CursorParam == "" {
+		in.CursorParam = "since"
+	} else {
+		validateHTTPParamName(in.CursorParam, "source.incremental.cursorParam", c)
+	}
+	if len(in.InitialCursor) > 512 || strings.ContainsAny(in.InitialCursor, "\r\n\x00") {
+		c.add(DiagInvalidValue, "source.incremental.initialCursor", 1, "initialCursor must be at most 512 characters without control characters")
+	}
+	if p != nil && in.CursorParam != "" {
+		switch {
+		case p.Mode == "cursor" && p.CursorParam == in.CursorParam:
+			c.add(DiagInvalidValue, "source.incremental.cursorParam", 1, "incremental.cursorParam must differ from pagination.cursorParam")
+		case p.Mode == "page" && p.PageParam == in.CursorParam:
+			c.add(DiagInvalidValue, "source.incremental.cursorParam", 1, "incremental.cursorParam must differ from pagination.pageParam")
+		}
+		if p.SizeParam != "" && p.SizeParam == in.CursorParam {
+			c.add(DiagInvalidValue, "source.incremental.cursorParam", 1, "incremental.cursorParam must differ from pagination.sizeParam")
+		}
+	}
 }
 
 func validatePatterns(patterns []string, path string, c *diagCollector) {

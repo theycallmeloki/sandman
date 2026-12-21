@@ -20,7 +20,7 @@ type SecretLookup func(name string) (map[string]string, error)
 type CredentialRef struct {
 	Field      string
 	SecretName string
-	Kind       string // s3-access-key-id | s3-secret-access-key | s3-session-token | postgres-password | postgres-ca-cert | huggingface-token
+	Kind       string // s3-access-key-id | s3-secret-access-key | s3-session-token | postgres-password | postgres-ca-cert | huggingface-token | http-token | http-password
 }
 
 // Credentials holds values resolved for one attempt only. Values are never
@@ -32,6 +32,8 @@ type Credentials struct {
 	PostgresPassword  string
 	PostgresCACert    string
 	HuggingFaceToken  string
+	HTTPToken         string
+	HTTPPassword      string
 
 	values []string
 }
@@ -64,6 +66,15 @@ func RequiredSecretRefs(decl client.Connector) []CredentialRef {
 		}
 	case "huggingface":
 		add("source.token", decl.Source.Token, "huggingface-token")
+	case "http":
+		if a := decl.Source.Auth; a != nil {
+			switch a.Type {
+			case "bearer", "header":
+				add("source.auth.token", a.Token, "http-token")
+			case "basic":
+				add("source.auth.password", a.Password, "http-password")
+			}
+		}
 	}
 	return refs
 }
@@ -96,6 +107,10 @@ func preferredSecretKeys(kind string) []string {
 		return []string{"caCert", "ca_cert", "certificate", "cert", "pem", "value", "content"}
 	case "huggingface-token":
 		return []string{"token", "hf_token", "hfToken", "accessToken", "access_token", "value", "secret"}
+	case "http-token":
+		return []string{"token", "apiKey", "api_key", "accessToken", "access_token", "bearerToken", "bearer_token", "key", "value", "secret"}
+	case "http-password":
+		return []string{"password", "passwd", "value", "secret", "token"}
 	}
 	return nil
 }
@@ -104,7 +119,7 @@ func usableSecretValue(kind, value string) bool {
 	if strings.TrimSpace(value) == "" {
 		return false
 	}
-	if kind == "huggingface-token" && strings.ContainsAny(value, "\r\n\x00") {
+	if (kind == "huggingface-token" || kind == "http-token" || kind == "http-password") && strings.ContainsAny(value, "\r\n\x00") {
 		return false
 	}
 	return true
@@ -218,6 +233,10 @@ func ResolveSecrets(decl client.Connector, lookup SecretLookup) (Credentials, []
 			creds.PostgresCACert = value
 		case "huggingface-token":
 			creds.HuggingFaceToken = value
+		case "http-token":
+			creds.HTTPToken = value
+		case "http-password":
+			creds.HTTPPassword = value
 		}
 	}
 	return creds, statuses, nil

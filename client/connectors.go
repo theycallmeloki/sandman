@@ -35,6 +35,44 @@ type ConnectorS3Credentials struct {
 	SessionToken    *ConnectorSecretRef `json:"sessionToken,omitempty"`
 }
 
+// ConnectorHTTPAuth configures secret-referenced HTTP API authentication.
+// Inline credential values are rejected at the schema layer.
+type ConnectorHTTPAuth struct {
+	Type     string              `json:"type,omitempty"` // bearer | basic | header | none
+	Header   string              `json:"header,omitempty"`
+	Username string              `json:"username,omitempty"`
+	Token    *ConnectorSecretRef `json:"token,omitempty"`
+	Password *ConnectorSecretRef `json:"password,omitempty"`
+}
+
+// ConnectorHTTPPagination configures bounded HTTP API pagination.
+type ConnectorHTTPPagination struct {
+	Mode        string `json:"mode,omitempty"` // none | page | cursor | link
+	PageParam   string `json:"pageParam,omitempty"`
+	CursorParam string `json:"cursorParam,omitempty"`
+	SizeParam   string `json:"sizeParam,omitempty"`
+	PageSize    int    `json:"pageSize,omitempty"`
+	StartPage   int    `json:"startPage,omitempty"`
+	NextPath    string `json:"nextPath,omitempty"`
+}
+
+// ConnectorHTTPMapping selects records and maps source fields from a JSON
+// API response. Paths use a bounded dot/bracket JSON path subset.
+type ConnectorHTTPMapping struct {
+	ItemsPath   string            `json:"itemsPath,omitempty"`
+	IDPath      string            `json:"idPath,omitempty"`
+	DeletedPath string            `json:"deletedPath,omitempty"`
+	Fields      map[string]string `json:"fields,omitempty"`
+}
+
+// ConnectorHTTPIncremental configures incremental polling with a durable
+// high-water cursor sent as a query parameter on subsequent polls.
+type ConnectorHTTPIncremental struct {
+	CursorPath    string `json:"cursorPath,omitempty"`
+	CursorParam   string `json:"cursorParam,omitempty"`
+	InitialCursor string `json:"initialCursor,omitempty"`
+}
+
 // ConnectorPostgresExtraction describes a bounded read-only extraction.
 type ConnectorPostgresExtraction struct {
 	Mode              string   `json:"mode,omitempty"`
@@ -84,6 +122,18 @@ type ConnectorSource struct {
 	Username        string                       `json:"username,omitempty"`
 	Password        *ConnectorSecretRef          `json:"password,omitempty"`
 	Extraction      *ConnectorPostgresExtraction `json:"extraction,omitempty"`
+
+	// HTTP API polling source. Headers are static non-secret request headers;
+	// credentials live only in secret-referenced Auth fields.
+	URL              string                    `json:"url,omitempty"`
+	Method           string                    `json:"method,omitempty"`
+	Headers          map[string]string         `json:"headers,omitempty"`
+	Auth             *ConnectorHTTPAuth        `json:"auth,omitempty"`
+	Pagination       *ConnectorHTTPPagination  `json:"pagination,omitempty"`
+	Mapping          *ConnectorHTTPMapping     `json:"mapping,omitempty"`
+	Incremental      *ConnectorHTTPIncremental `json:"incremental,omitempty"`
+	RequestTimeout   string                    `json:"requestTimeout,omitempty"`
+	MaxResponseBytes int64                     `json:"maxResponseBytes,omitempty"`
 
 	// Hugging Face Hub datasets/models. Endpoint, Prefix, Include, Exclude,
 	// MaxObjectBytes, and AllowInsecureHTTP are shared with S3; Token names

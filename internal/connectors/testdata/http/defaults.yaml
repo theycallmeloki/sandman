@@ -1,0 +1,10 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: minimal-http
+description: Minimal HTTP declaration exercising documented schema defaults.
+source:
+  type: http
+  url: https://api.example.com/items
+target:
+  repository: raw
+  branch: main

@@ -1,0 +1,50 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: http-events
+description: Incrementally poll an HTTP events API with page pagination.
+source:
+  type: http
+  url: https://events.internal.example/api/events
+  method: POST
+  headers:
+    X-Region: eu-west
+  auth:
+    type: header
+    header: X-Api-Key
+    token:
+      secretRef: events-api-key
+  pagination:
+    mode: page
+    pageParam: page
+    sizeParam: per_page
+    pageSize: 2
+    startPage: 1
+  mapping:
+    itemsPath: results
+    idPath: event_id
+    deletedPath: is_deleted
+    fields:
+      event: event_id
+      updated: updated_at
+  incremental:
+    cursorPath: updated_at
+    cursorParam: since
+    initialCursor: "100"
+target:
+  repository: events-raw
+  branch: main
+  pathPrefix: events
+  manifestPath: .sandman/http-manifest.json
+schedule:
+  mode: cron
+  cron: "*/5 * * * *"
+policy:
+  timeout: 10m
+  retry:
+    maxAttempts: 2
+    initialBackoff: 250ms
+    maxBackoff: 10s
+limits:
+  maxPages: 50
+  maxObjects: 1000
+  maxBytes: 16MiB

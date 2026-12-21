@@ -1,0 +1,14 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: bad-http
+source:
+  type: http
+  url: https://api.example.com/items
+  auth:
+    type: header
+    header: Authorization
+    token:
+      secretRef: http-token
+target:
+  repository: raw
+  branch: main
