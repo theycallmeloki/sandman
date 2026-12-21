@@ -3,6 +3,7 @@ package client
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -90,11 +91,18 @@ func TestResolveCostAssumptions(t *testing.T) {
 	neg := -0.1
 	empty := " "
 	badCurrency := "US D"
+	nan := math.NaN()
+	inf := math.Inf(1)
+	ninf := math.Inf(-1)
 	for _, tc := range []struct {
 		name string
 		in   CostAssumptionsInput
 	}{
 		{"negative", CostAssumptionsInput{CPUHour: &neg}},
+		{"negative base watts", CostAssumptionsInput{BaseWatts: &neg}},
+		{"NaN", CostAssumptionsInput{GPUHour: &nan}},
+		{"positive infinity", CostAssumptionsInput{WattsPerCPU: &inf}},
+		{"negative infinity", CostAssumptionsInput{ElectricityPerKWh: &ninf}},
 		{"empty currency", CostAssumptionsInput{Currency: &empty}},
 		{"whitespace currency", CostAssumptionsInput{Currency: &badCurrency}},
 	} {

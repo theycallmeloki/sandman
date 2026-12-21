@@ -112,7 +112,11 @@ record and survives restart.
   the cumulative file, and pipeline deletion removes it.
 - Usage documents contain IDs, counts, byte sizes, durations, labels, and
   digests only; no file contents, environment values, secrets, or host
-  addresses.
+  addresses. Usage/cost report rendering additionally redacts configured
+  daemon credentials and credential-shaped free-text metadata to
+  `[REDACTED]` without mutating stored documents; see
+  [usage-reports.md](usage-reports.md#redaction) and
+  [cost-estimates.md](cost-estimates.md#redaction).
 
 ## Tests
 

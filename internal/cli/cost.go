@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"strings"
@@ -122,7 +123,9 @@ unavailable rather than zero.`,
 				if asJSON {
 					return writeVersionedJSON(cmd.OutOrStdout(), rep.SchemaVersion, rep)
 				}
-				renderCostEstimateReport(cmd.OutOrStdout(), rep)
+				var buf bytes.Buffer
+				renderCostEstimateReport(&buf, rep)
+				_, _ = io.WriteString(cmd.OutOrStdout(), redactText(buf.String()))
 				return nil
 			})
 		},
@@ -175,7 +178,9 @@ zero.`,
 				if asJSON {
 					return writeVersionedJSON(cmd.OutOrStdout(), rep.SchemaVersion, rep)
 				}
-				renderCostCompareReport(cmd.OutOrStdout(), rep)
+				var buf bytes.Buffer
+				renderCostCompareReport(&buf, rep)
+				_, _ = io.WriteString(cmd.OutOrStdout(), redactText(buf.String()))
 				return nil
 			})
 		},

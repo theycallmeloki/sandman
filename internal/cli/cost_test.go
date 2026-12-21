@@ -262,3 +262,64 @@ func TestCostCLIJSONTextFiltersAndValidation(t *testing.T) {
 		t.Fatalf("human validation out=%q err=%v exit=%d", out, err, ExitCode(err))
 	}
 }
+
+func TestCostCLIRedactsEchoedCredentials(t *testing.T) {
+	const sentinel = "cli-cost-sentinel-8e2b"
+	const pattern = "plainsecret-888"
+	oldAddr, oldUser, oldPass := addr, authUser, authPass
+	defer func() {
+		SetAddr(oldAddr)
+		SetAuth(oldUser, oldPass)
+	}()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/cost/estimate":
+			rep := costCLIEstimateReport()
+			rep.Items[0].Pipeline = "pipeline-token=" + pattern + "-" + sentinel
+			rep.Items[0].Branch = "https://user:" + sentinel + "@git.example/repo"
+			rep.Items[0].Revision = "rev-" + sentinel
+			_ = json.NewEncoder(w).Encode(rep)
+		case "/api/v1/cost/compare":
+			rep := costCLICompareReport()
+			rep.Right.Target.ID = "backfill-" + sentinel
+			rep.Right.Items[0].Pipeline = "pipeline-token=" + pattern + "-" + sentinel
+			_ = json.NewEncoder(w).Encode(rep)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	SetAddr(strings.TrimPrefix(srv.URL, "http://"))
+	SetAuth("user", sentinel)
+
+	for _, args := range [][]string{
+		{"estimate", "--json", "--job", "j1"},
+		{"compare", "--json", "job:j1", "backfill:b1"},
+	} {
+		out, errOut, err := runJSONContractCommand(t, newCostCmd(), args...)
+		if err != nil || errOut != "" {
+			t.Fatalf("%v err=%v stderr=%s", args, err, errOut)
+		}
+		if strings.Contains(out, sentinel) || !strings.Contains(out, "[REDACTED]") {
+			t.Fatalf("%v JSON redaction = %s", args, out)
+		}
+		decodeJSONObject(t, "cost redaction", out)
+	}
+	for _, args := range [][]string{
+		{"estimate", "--job", "j1"},
+		{"compare", "job:j1", "backfill:b1"},
+	} {
+		human, errOut, err := runJSONContractCommand(t, newCostCmd(), args...)
+		if err != nil || errOut != "" {
+			t.Fatalf("%v err=%v stderr=%s", args, err, errOut)
+		}
+		if strings.Contains(human, sentinel) || strings.Contains(human, pattern) {
+			t.Fatalf("%v human leaked credential:\n%s", args, human)
+		}
+		if !strings.Contains(human, "[REDACTED]") {
+			t.Fatalf("%v human did not redact:\n%s", args, human)
+		}
+	}
+}
