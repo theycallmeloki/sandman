@@ -132,6 +132,60 @@ Changing only the secret value under the same secret name requires no
 checkpoint reset; changing the secret reference name changes source identity
 and requires `sandman connector reset-checkpoint <name> --confirm`.
 
+Store and rotate values out of band, for example:
+
+```sh
+sandman secret create http-api-token - <<'EOF'
+{"token": "<api-token-value>"}
+EOF
+sandman secret create http-password - <<'EOF'
+{"password": "<api-password-value>"}
+EOF
+```
+
+The preferred key is used when present; a secret with multiple unrelated keys
+fails closed as `credentials_unavailable` instead of guessing. Re-running
+`sandman secret create <name> ...` with the same name rotates the value without
+changing the declaration or source identity; the next attempt resolves the new
+value, while an in-flight attempt keeps the value it already resolved. Changing
+the `secretRef` name requires a checkpoint reset before the declaration update
+as described above.
+
+Authentication blocks for the supported types:
+
+```yaml
+# Bearer token.
+auth:
+  type: bearer
+  token:
+    secretRef: http-api-token
+
+# Basic auth: username is non-secret; password comes from the secret store.
+auth:
+  type: basic
+  username: api-user
+  password:
+    secretRef: http-password
+
+# API-key header auth (Authorization, Cookie, Host, and framing headers are
+# reserved and rejected as auth.header).
+auth:
+  type: header
+  header: X-Api-Key
+  token:
+    secretRef: orders-api-key
+
+# Explicitly unauthenticated API (equivalent to omitting auth).
+auth:
+  type: none
+```
+
+`connector status` reports each referenced secret by name, field, and outcome
+(`resolved`, `secret_missing`, or `credentials_unavailable`) and emits warnings
+for unresolvable secrets and for `allowInsecureHttp: true`. A blocked connector
+makes no source requests; runs fail closed with `secret_missing` or
+`credentials_unavailable` before contacting the API.
+
 ### Pagination
 
 | Field | Default | Contract |
@@ -149,6 +203,41 @@ stay on the configured origin and approved scheme, must not carry userinfo or
 fragments, and must advance (a repeated/non-advancing cursor or link fails
 `source_inconsistent`). Every page request counts toward `limits.maxPages`.
 Pagination progress is checkpointed; see [Resumable pagination](#resumable-pagination).
+
+Pagination examples:
+
+```yaml
+# Page-number pagination: starts at startPage, sends pageParam and sizeParam,
+# and stops when a returned page is shorter than pageSize (a full page requests
+# the next page). sizeParam defaults to limit in page mode.
+pagination:
+  mode: page
+  pageParam: page
+  startPage: 1
+  sizeParam: per_page
+  pageSize: 100
+
+# Cursor pagination: nextPath locates the opaque next token in the response
+# body; an empty/missing token ends the scan.
+pagination:
+  mode: cursor
+  cursorParam: page_token
+  sizeParam: limit
+  pageSize: 100
+  nextPath: meta.next_token
+
+# Link pagination: nextPath is optional. Without it, the connector follows the
+# standard Link response header rel="next" (relative or same-origin absolute).
+pagination:
+  mode: link
+  sizeParam: per_page
+  pageSize: 100
+```
+
+An example link response header is `Link:
+<https://api.example.com/v1/orders?page=2>; rel="next"`. Relative links
+resolve against the current page URL; a link that changes origin/scheme,
+includes userinfo or a fragment, or does not advance fails `source_inconsistent`.
 
 ### Mapping and materialization
 
@@ -226,6 +315,25 @@ unknown record is ignored.
   and discards resumable pagination scratch. `maxResponseBytes` separately
   bounds each response. All limits are positive and bounded by the hard daemon
   caps (`1,000,000` pages/objects, `100GiB`).
+
+Retry and rate-limit tuning example:
+
+```yaml
+policy:
+  timeout: 5m
+  retry:
+    maxAttempts: 4
+    initialBackoff: 200ms
+    maxBackoff: 30s
+```
+
+Each page request has its own `maxAttempts` budget bounded by the overall
+`policy.timeout`. Retry delays grow exponentially from `initialBackoff`,
+capped at `maxBackoff`; `Retry-After` on `429`/`503` (delta seconds or an HTTP
+date) overrides the computed delay when larger, but never raises `maxBackoff`
+or the run timeout. Malformed or past `Retry-After` values fall back to the
+computed backoff. `401`/`403`, `400`/`404`/`405`/`422`, and other
+non-retryable failures fail immediately without consuming further attempts.
 
 ## Conditional requests and durable checkpoints
 
@@ -370,6 +478,33 @@ prefer cursor/link pagination with incremental `cursorPath` so each poll only
 returns changed records. `schedule.interval` controls polling cadence; the
 connector stays serialized per name and will not overlap runs.
 
+### Secret rotation and warnings
+
+- To rotate a credential without changing source identity, recreate the
+  secret under the same name with the new JSON value and run again. No
+  checkpoint reset is needed; the checkpoint metadata stays valid and the next
+  attempt resolves the new value.
+- Changing the declared `secretRef` name changes source identity. With an
+  existing checkpoint, `connector update` is refused with `needs_reset`; run
+  `sandman connector reset-checkpoint <name> --confirm` before updating to
+  start a fresh baseline.
+- `connector status` warnings flag `allowInsecureHttp: true` and any secret
+  that is not resolvable. A `blocked` connector never contacts the API; fix
+  the secret or declaration before running.
+
+### Troubleshooting quick reference
+
+| Symptom | Likely cause | Action |
+|---|---|---|
+| `blocked` with `secret_missing` or `credentials_unavailable` | Referenced secret absent, empty/whitespace, ambiguous keys, or control characters in the value. | Store a usable value under a preferred key (see [Authentication](#authentication)); check `connector status --json`. No API request is made. |
+| `auth_failed` (`401`/`403`), no retries | Wrong token/password/header, expired credential, or missing API permission. | Rotate the secret under the same name or fix `auth`; auth failures are never retried. |
+| `rate_limited` or repeated `5xx`/timeouts | API throttling or transient outage; `Retry-After` larger than `maxBackoff`, or backoff too small. | Inspect delays, raise `policy.retry.maxAttempts`/`maxBackoff` within `policy.timeout`, widen `schedule.interval`, and verify `requestTimeout`. |
+| `bounds_exceeded` | A page/response or cumulative `maxPages`/`maxObjects`/`maxBytes` bound tripped. | Use incremental `cursorPath` with cursor/link pagination, narrow `mapping.fields` or the API query, or raise `limits` within hard caps. Failed scans publish nothing and clear pagination scratch. |
+| `source_inconsistent` on pagination | Repeated or non-advancing cursor, cross-origin/malformed next link, or changed JSON shape. | Verify `nextPath`, `Link` headers, and that the API advances tokens; inspect malformed/trailing JSON behavior. |
+| `needs_reset` / `checkpoint_incompatible` | Source configuration, target layout, secret ref name, or manifest changed/corrupted. | Roll back the change or intentionally run `sandman connector reset-checkpoint <name> --confirm` for a fresh baseline. |
+| `target_head_changed` | Another writer moved the target branch. | Reconcile the external commit; there is no force overwrite. |
+| Status warning `allowInsecureHttp` | Plaintext HTTP permitted for loopback only. | Use `https://` outside local development; check status warnings after declaration changes. |
+
 ## Verification and limitations
 
 Deterministic tests use in-process `httptest` fake HTTP servers (no real
@@ -394,6 +529,15 @@ network, DNS, credentials, or sleeps):
   `TestHTTPContractLimitsTargetConflictsIdempotencyAndReset`.
 - Link pagination, JSON array-index paths, cross-origin next-link refusal, and
   cumulative `maxBytes`: `TestHTTPContractLinkPaginationJSONPathAndMaxBytes`.
+- Auth/secret lifecycle, key aliases, fail-closed secret outcomes and status
+  warnings, secret rotation/reset, and declaration control-character/URL
+  diagnostics: `TestHTTPContractAuthSecretLifecycleAndWarnings`.
+- Cursor/page/none modes, repeated cursor, page `startPage`/size stop threshold,
+  `Link` header pagination, resumable and corrupt page scratch, and multi-page
+  `maxObjects`: `TestHTTPContractPaginationModesBoundsAndScratch`.
+- Backoff cap, `Retry-After` HTTP-date, `408`/non-retryable status handling,
+  per-request timeout, POST incremental pagination, and RFC 3339 instant cursor
+  comparison: `TestHTTPContractRetriesBackoffRetryAfterAndIncremental`.
 
 Run them with:
 
