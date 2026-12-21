@@ -87,6 +87,20 @@ Procedures:
   trigger ledgers (`triggers/`) are authoritative for acknowledgement and
   replay protection. Leave them in place; inspect health/recovery logs rather
   than deleting state. See [recovery-indexes.md](recovery-indexes.md).
+- **Deep semantic consistency check (fourth-audit C10):** run
+  `sandman check --deep [--repo <repo>|--job <job-id>] [--verify-blobs] --json`
+  (or `sandman backup restore-drill <archive> --deep --json`) for a strictly
+  read-only graph verification of authoritative state and references. Exit
+  codes are `0` passed, `1` failed/incomplete, `2` usage; a report with
+  `truncated: true` or `complete: false` is never clean. Follow the finding's
+  remediation code in [deep-check.md](deep-check.md), restore damaged
+  authoritative records/blobs from a verified backup or supported recovery/
+  replay workflow, then rerun the same scope and require
+  `status: "passed"`, `complete: true`, `truncated: false`. Deep check never
+  repairs state; do not delete records or run GC/retention to silence a
+  finding. It is metadata-only by default, never reads secret values, and its
+  v1 scope excludes triggers, notifications, quotas, backfills, transactions,
+  and worker caches.
 
 ## Worker draining and maintenance
 
@@ -441,7 +455,27 @@ alerts.
   `retention plan` and verifying a recent backup.
 - Use `backup verify` before any restore; verification does not modify live
   state. A restore is an offline procedure into a stopped daemon's state
-  directory, not a live overlay.
+  directory, not a live overlay. Run `backup restore-drill --deep` before
+  relying on an archive or upgrading across a migration boundary; semantic
+  verification and deep check refuse dangling references rather than accepting
+  a merely checksum-valid archive.
+- Leave managed output commits and protected quality evidence in place:
+  `abandoned`, `retained`, and `discarded` managed commits
+  (`managedJobId`) are non-destructive evidence protected under
+  retention/GC and excluded from orphan-failure alerts. Missing, wrong-revision,
+  or tampered quality evidence (`jobs/.quality-evidence/` mirror, embedded
+  report, job contract) must not be "fixed" by deleting job records or running
+  GC; restore from backup or remediate through supported workflows. Promotion
+  overrides (`--override-actor`/`--override-reason`) are exceptional, audited,
+  request/plan-hash-pinned, and never a substitute for required evidence.
+- Resumable upload sessions are keyed by a durable completion operation id in
+  the commit operation; after a lost complete response or persistence `500`,
+  inspect the same session (`completionState`/`completionOpId`) and retry
+  `POST .../complete` rather than creating a new session or re-uploading
+  chunks ([streaming-transfer.md](streaming-transfer.md)). Deadline/cancel
+  `killed` settlements with timeout evidence take deterministic precedence and
+  must not be retried as quality/partial-output publications
+  ([deadlines.md](deadlines.md)).
 - Keep secrets out of command lines/logs; backups exclude the secret store and
   per-job secret mounts, and the health/explain/storage/retention surfaces
   redact secret values and host paths. Restore secrets separately after a
@@ -478,3 +512,21 @@ Operator acceptance steps and runbook coverage are in
 is in [third-audit-verification.md](third-audit-verification.md). The archived
 audit scope/provenance and deferrals are in
 [third-audit-archive.md](third-audit-archive.md).
+
+### Fourth-audit acceptance and evidence
+
+Fourth-audit operator acceptance steps and runbook coverage (C1/C2 promotion
+eligibility and durable quality evidence, C3 backup consistency, C4/C5/C8
+quality outcomes and managed commit disposition, C6 resumable upload completion
+recovery, C7 deadline precedence, C10 deep consistency check, and C9/C11/C12
+design-only deferrals) are in
+[fourth-audit-acceptance.md](fourth-audit-acceptance.md). Runtime guarantees
+are stated in
+[correctness-invariants.md](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12);
+C1-C8 permanent fixtures are mapped in
+[fourth-audit-fixtures.md](fourth-audit-fixtures.md); the complete evidence
+index, verified commands/results, benchmark/compatibility coverage, and
+explicit limitations are in
+[fourth-audit-verification.md](fourth-audit-verification.md). C9, C11, and C12
+are design contracts only and must be recorded DEFERRED/design-only, not
+runtime PASS.

@@ -4,7 +4,11 @@ This document maps the fourth-audit correctness findings **C1-C8** to fixed
 invariant, permanent regression fixtures, and the deterministic
 in-process tests that carry the finding in `go test` output. The broader
 evidence index (C1-C12, milestones M10-M14, benchmarks, compatibility, and
-limitations) is in [`fourth-audit-verification.md`](fourth-audit-verification.md).
+limitations) is in [`fourth-audit-verification.md`](fourth-audit-verification.md);
+the operator acceptance checklist and runbook index are in
+[`fourth-audit-acceptance.md`](fourth-audit-acceptance.md); runtime
+guarantee boundaries are in
+[`correctness-invariants.md`](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12).
 
 The C1-C8 fixtures are ordinary Go tests in the root and focused packages
 (`internal/quality`, `internal/jobs`). They do not require Docker,

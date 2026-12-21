@@ -972,7 +972,10 @@ The fourth-audit C1-C8 permanent reproduction fixtures are mapped in
 [`docs/fourth-audit-fixtures.md`](fourth-audit-fixtures.md); the
 C1-C12/M10-M14 evidence index, commands/results, benchmark and compatibility
 coverage, and explicit design-only/deferred limitations are in
-[`docs/fourth-audit-verification.md`](fourth-audit-verification.md).
+[`docs/fourth-audit-verification.md`](fourth-audit-verification.md); the
+fourth-audit operator acceptance checklist and runbook index are in
+[`docs/fourth-audit-acceptance.md`](fourth-audit-acceptance.md). Section 11
+states the fourth-audit runtime guarantees and the design-only boundaries.
 
 Persistence write classification and the authoritative-write AST guard are
 documented in `docs/persistence-classification.md`; the guard
@@ -1023,6 +1026,279 @@ and runs `go test -run '^$' -bench '^BenchmarkResolveView100kHistory$'
 step emits a GitHub notice rather than running a fake test. If the
 benchmark lands under a different name or package, update the workflow and
 this section in the same change.
+
+## 11. Fourth-audit guarantees (C1-C12)
+
+Findings C1-C8 and the deep consistency check C10 are executable runtime
+contracts; C9, C11, and C12 are design-only contracts and are not runtime
+guarantees in this tree. Permanent C1-C8 fixtures and deterministic commands
+are mapped in [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md). The
+complete evidence index, verified command results, benchmark/compatibility
+coverage, and explicit design-only/deferred limitations are in
+[`fourth-audit-verification.md`](fourth-audit-verification.md). The operator
+acceptance checklist and runbook index are in
+[`fourth-audit-acceptance.md`](fourth-audit-acceptance.md).
+
+### 11.1 Promotion producer eligibility and quality evidence (C1/C2)
+
+- Promotion planning enforces execution eligibility for every producer job
+  contributing to the source revision. A producer is eligible only when its
+  job state is `success`, its manifest/evidence is readable, and its recorded
+  quality evidence is valid. Under the default `require` policy, failed,
+  killed, skipped, running, queued, partial/quality-rejected producers and
+  missing/wrong/tampered evidence block with structured
+  `kind: "producer"`, `id: "producer:<jobId>"` checks and blocking reasons;
+  `advisory` records `validation.overridden: true` with the evidence.
+- An explicit `override: {actor, reason}` (CLI
+  `--override-actor`/`--override-reason`) may permit recovery from
+  validation/eligibility blocking. Both fields are required, bounded, and
+  control-character free; invalid input is refused as `invalid_override`
+  (HTTP 400) before any audit reservation or branch mutation. The override is
+  part of the request hash and recomputed plan hash, and is persisted in the
+  promotion audit manifest before the branch CAS; omitting it keeps the
+  default strict behavior. It never overrides non-overridable blockers such as
+  `source_empty`.
+- A declared quality contract is bound to the producing execution/revision
+  identity and persisted in the job record, the embedded quality report, and
+  an independent protected mirror under `jobs/.quality-evidence/` that is not
+  a blob or in the job scratch/view subtrees. Promotion distinguishes
+  `absent_policy`, `passed`, `failed`, `unavailable`, `wrong_revision`, and
+  `mismatched_hash`; missing, wrong-revision, or tampered evidence blocks
+  under `require`. Protected evidence survives retention, GC, scratch
+  removal, and deletion of the job record.
+
+Not promised: an override is an audited exceptional recovery path, not a
+general bypass of plan/head/CAS pins; missing or tampered evidence is never
+silently treated as passed; promotion does not auto-replan or auto-rollback.
+
+Enforced by: `TestPromotionC1FailedProducerFixtureBlockedByDefault`,
+`TestPromotionC1ProducerEligibilityStateMatrix`,
+`TestPromotionC1AuditedOverride`,
+`TestPromotionC2QualityContractPersistedAndPlanEvidence`,
+`TestPromotionC2EvidenceFailureTaxonomyAndApply`,
+`TestPromotionC2RetainedQualityEvidenceSurvivesRetentionAndGC`, and
+`TestPromotionC2RetainedQualityEvidenceBlocksWhenJobRecordMissing`
+(`promotion_eligibility_evidence_test.go`). Detailed contracts are in
+[promotion.md](promotion.md) and [quality-gates.md](quality-gates.md).
+
+### 11.2 Backup consistency and semantic verification (C3)
+
+Backups are captured with a reference-before-target ordered barrier
+(`snapshot.model = ordered-capture-v1`): metadata roots first, then the
+store-locked repos/tags tree once under the store write lock. A finished job
+record in an archive therefore has its output commit, input commits, parent
+chain, refs, and referenced CAS blobs in the same archive; commits landing
+after the metadata barrier appear only as benign extra/open revisions.
+`backup verify`, `backup restore-drill`, and scheduled backup verification all
+run the semantic reference verifier after manifest/inventory/SHA-256 checks
+and refuse dangling job, repository, pipeline, delivery, transaction,
+backfill, promotion, or quarantine references with structured issues naming
+archive-relative paths/references, never file contents. The scheduled path
+verifies the landed temp archive before atomic rename and does not publish an
+unverified archive.
+
+Not promised: semantic verification proves authoritative reference
+consistency, not media corruption (checksum/verify covers corruption) and not
+absence of every cross-root concurrent mutation.
+
+Enforced by: `TestBackupC3DanglingJobOutputFixture`,
+`TestBackupC3ConcurrentJobFinishIsConsistent`,
+`TestBackupCaptureReferenceSkewFaultsAreRefused`, and
+`TestBackupScheduleVerifiesSemanticInconsistency`. Contract:
+[backup.md](backup.md).
+
+### 11.3 Zero-datum quality outcomes (C4)
+
+A job whose resolved inputs enumerate no datums never opens an output commit.
+Every zero-datum job records its classification in
+`<state>/jobs/<jobID>/zero_datum.json`: `legitimate_empty`,
+`unresolved_pairing`, `configured_empty`, or `violating`. A declared quality
+block is evaluated against the empty dataset before success settlement; a
+rejecting or failing-closed evaluation settles `failure` with the
+distinguishable quality reason and never publishes an output commit or moves
+the production branch. Pipelines without a quality block keep the historical
+zero-datum `success` with no output commit.
+
+Not promised: an unresolved input pairing is not classed as legitimate empty
+data; quality evaluation is not skipped for zero-datum or partial jobs.
+
+Enforced by: `TestZeroDatumQualityFixtures`
+(`zero_datum_quality_test.go`). Contract: [quality-gates.md](quality-gates.md).
+
+### 11.4 Outcome dimensions and partial-failure publication (C5)
+
+Every terminal job record and inspected job exposes an additive
+`schemaVersion: 1` `outcome` with independent `execution`, `dataQuality`, and
+`publication` dimensions that never overwrite each other. Legacy records
+without `outcome` are derived on read without mutation; new terminal writes
+persist the document. When some datums fail, successful datums' partial
+output is merged and a declared quality contract is evaluated against the
+real failed-datum ratio and partial output before terminal publication.
+Quality-gated partial failures default to `partialOutput: retain`; explicit
+`publish` advances the production branch only after the gate passes, and
+`quarantine` copies to quarantine while suppressing production. A failed gate
+suppresses production regardless of partial-output policy, and fail-closed
+evaluation/report-persistence errors abandon the managed commit. Cancelled
+and deadline-expired jobs keep all-or-nothing empty output.
+
+Not promised: dimensions are not a license to publish failed or rejected
+partial output; a failed quality gate never reaches production.
+
+Enforced by: `TestJobOutcomeIndependentDimensions`,
+`TestLegacyJobOutcomeDerivedOnRead`, `TestJobOutcomeManifestAndWireContract`,
+and `TestPartialFailureQualityEvaluationBeforePublication`. Contract:
+[quality-gates.md](quality-gates.md).
+
+### 11.5 Resumable upload completion durability (C6)
+
+Each resumable upload session has a durable completion operation id
+(`completionOpId`, `upl-<32 hex>`). Completion persists a prepared intent
+before moving staged bytes into the CAS or appending the commit record, and
+the commit operation records the same id as `operationId`; that commit
+operation is the authority for whether completion applied, while session
+metadata is the acknowledgement copied from it. Reconciliation classifies a
+completion as `never-applied`, `prepared`, `applied`, or `unacknowledged` and
+retries/status reconcile idempotently across restart, lost responses, crash
+after CAS move/before commit save, and commit save/before session
+acknowledgement. Repeated complete never appends a second commit op or bytes.
+Verification mismatches fail `400` without committing and remove staged
+files; after a persistence `500` callers inspect the same session and retry
+`POST .../complete` instead of creating a new session.
+
+Not promised: upload-session recovery is for daemon crash/persistence
+windows, not arbitrary network chunk corruption (offset/digest validation
+still applies); temp session metadata/parts are not backup state.
+
+Enforced by: `TestResumableUploadCompletionPersistenceFailureFixture`,
+`TestUploadCompletionReconciliationOutcomes`, and
+`TestUploadCompletionCrashWindowsAndCommitFinish`
+(`upload_completion_test.go`). Contract:
+[streaming-transfer.md](streaming-transfer.md).
+
+### 11.6 Deadline and cancellation precedence (C7)
+
+One shared execution context per job carries the armed whole-job deadline and
+cancellation to transform dispatch, output preparation, quality evaluation
+(including custom check commands), quarantine writes, egress, and settlement.
+An expired deadline or cancellation settles deterministically as
+`state: "killed"` with all-or-nothing empty output, no downstream wave, no
+partial output, and no quarantine write, and persists structured timeout
+evidence (`timedOut: true`, `timeout.{configured, deadlineAt, expiredAt,
+reason, cancelledBy}`) on the job and immutable manifest before output
+publication. Custom quality-check timeouts are bounded by the remaining job
+deadline and record configured/effective timeout and deadline attribution.
+All exit paths release placement leases/devices, quota reservations, the
+pipeline gate, and running handles. Timeout evidence survives restart.
+
+Not promised: a timeout does not retroactively stop external side effects of
+a transform; late quality/egress/settlement results never override the killed
+precedence.
+
+Enforced by: `TestDeadlineDuringSlowFailingQualityCheckSettlesTimeout`,
+`TestCancelDuringSlowQualityCheckPropagatesSettlement`,
+`TestCustomCheckTimeoutBoundedByJobDeadline`,
+`TestCustomCheckCancellationPropagates`,
+`TestSettlementDeadlinePrecedenceOverEgressFailure`, and
+`TestSettlementDeadlineBeforePublicationPublishesEmptyKilledRevision`.
+Contract: [deadlines.md](deadlines.md).
+
+### 11.7 Managed output commit disposition (C8)
+
+Every job that opens an output revision records it as a managed commit
+(`managedJobId`, `managedPipeline`). A terminal non-publication path
+transitions that revision to an explicit terminal lifecycle instead of
+leaving an open commit:
+
+- `abandoned` — rejected/suppressed/quarantined revision is marked finished
+  with no branch head advance; writes, finish, and rebase are refused; record
+  and blobs remain as non-destructive evidence.
+- `retained` — policy-preserved partial output uploads staged bytes into the
+  managed commit before `finished: true`; the branch head does not move.
+- `discarded` — non-destructive cleanup acknowledgement changing lifecycle
+  only; record, operations, and blobs remain intact.
+
+Startup recovery reconciles the crash window between a durable terminal
+rejection and commit disposal: terminal jobs with suppressed, quarantined, or
+retained outcome and a still-open managed commit are abandoned (or
+uploaded+retained) idempotently; published and user commits are never
+touched. Managed abandoned/retained/discarded commits are excluded from
+orphan-failure classification and protected under retention/GC, health, and
+promotion diagnostics.
+
+Not promised: discard deletes no payload; abandoned/retained commits are not
+visible production heads; startup recovery does not guess for jobs with no
+durable terminal disposition.
+
+Enforced by: `TestRejectedQualityJobAbandonsManagedOutputCommit`,
+`TestStartupRecoveryAbandonsTerminalRejectedOpenCommit`,
+`TestManagedCommitRetainedPartialRecoveryUploadsStagedOutput`,
+`TestManagedCommitDiscardCleanupIsNonDestructive`, and
+`TestManagedCommitDiagnosticsAcrossHealthGCAndPromotion`. Contract:
+[quality-gates.md](quality-gates.md).
+
+### 11.8 Deep semantic consistency check (C10)
+
+Deep check is a strictly read-only semantic graph verifier over durable state:
+API `POST /api/v1/check/deep`, Go client `CheckDeep`, CLI
+`sandman check --deep [--repo <repo>|--job <job-id>] [--verify-blobs] [--json]`,
+and `sandman backup restore-drill <archive> --deep`. It reports stable finding
+codes/severities (`violation`, `warning`, `allowed`), sorted deterministic
+findings and checks, explicit legitimate retention/deletion allowances,
+remediation codes, and scan bounds; hitting any bound or finding cap marks the
+report `truncated: true`, `complete: false`, and `status: "failed"` rather
+than clean. CLI exit codes are `0` passed, `1` failed (violations, incomplete
+scan, or runtime/API failure), and `2` usage errors; `--repo`/`--job` are
+mutually exclusive and unknown targets return `not_found`. Metadata-only by
+default; blob content digests are checked only with bounded opt-in
+`--verify-blobs`. Restore-drill deep checks run against the immutable
+extracted target, never live state; `--skip-record-check` skips only critical
+JSON precheck and never deep checks. Deep check never mutates state, reads or
+compares secret values, re-executes quality checks/transforms, probes images,
+recomputes promotions, or requires a historical promotion head to equal the
+current head; triggers, notifications, quotas, backfills, transactions, and
+worker caches are outside the core v1 node/edge set. Live scans are
+best-effort relative to concurrent mutations.
+
+Not promised: a truncated or failed scan is never clean; deep check is
+diagnostic only and does not repair state.
+
+Enforced by: `TestPerCheckViolations`,
+`TestDefaultDoesNotHashAndVerifyBlobsDoes`, `TestAllowancesAndInFlight`,
+`TestScopesAndErrors`, `TestExplicitJobDeletionAndBackupAllowances`,
+`TestBoundsAndDeterminism`, `TestDeepCheckAPIContractAndReadOnly`,
+`TestCheckDeepCLIContract`, `TestRunDrillDeepValid`, and
+`TestRunDrillDeepViolationAndSkipRecordCheck`. Contract:
+[deep-check.md](deep-check.md), [ADR 0007](adr/0007-deep-consistency-check.md).
+
+### 11.9 Design-only contracts (C9, C11, C12)
+
+These are normative design contracts only in this tree; acceptance records
+must mark them DEFERRED/design-only rather than PASS:
+
+- **C9 revision assessment and production eligibility** — immutable
+  per-terminal-job assessment model, classification precedence, reason codes,
+  and schema in [revision-assessment.md](revision-assessment.md),
+  [revision-assessment.schema.json](revision-assessment.schema.json), and
+  [ADR 0009](adr/0009-revision-assessment.md). No durable assessment
+  persistence, runtime API, or executable assessment tests exist yet;
+  promotion C1/C2 checks remain the authoritative runtime projection.
+- **C11 reverse-provenance index** — durable checksummed projection,
+  rebuild/backfill, and query contract in
+  [ADR 0010](adr/0010-reverse-provenance-index.md). No `provenance.jsonl`
+  projection, index package, route, or runtime tests exist; lineage/impact/
+  trace use existing index/load paths ([trace.md](trace.md),
+  [dataset-analysis.md](dataset-analysis.md)).
+- **C12 adoption/integration contracts** — source connector framework and
+  cloud connector abstraction ([ADR 0008](adr/0008-source-connectors.md),
+  [cloud-connector-abstraction.md](cloud-connector-abstraction.md)),
+  dataset contracts/drift ([ADR 0011](adr/0011-dataset-contracts.md),
+  [dataset-contract.schema.json](dataset-contract.schema.json),
+  [dataset-drift.schema.json](dataset-drift.schema.json)), event bus
+  ([ADR 0012](adr/0012-event-bus.md), [event-bus.schema.json](event-bus.schema.json)),
+  and workspace/environment model
+  ([ADR 0013](adr/0013-workspace-environments.md)). ADRs and schemas only;
+  no connector runtime, contract evaluator/bindings, event log/subscription
+  runtime, or workspace state/RBAC implementation or tests exist.
 
 ## Revision assessment and production eligibility
 

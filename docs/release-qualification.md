@@ -52,7 +52,9 @@ Release qualification and operator docs distinguish four evidence layers:
    deep verification in [`deep-check.md`](deep-check.md), third-audit
    acceptance trails in the third-audit docs, and fourth-audit C1-C12/M10-M14
    evidence in [`fourth-audit-verification.md`](fourth-audit-verification.md)
-   and [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md).
+   and [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), with the
+   fourth-audit operator acceptance checklist and runbook index in
+   [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md).
 
 Operator runbooks (`runbook-operations.md`, `rollback-runbook.md`,
 `rolling-upgrades.md`, `backup.md`) link to these evidence references so an
