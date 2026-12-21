@@ -1,0 +1,16 @@
+{
+  "charCount": 55,
+  "documentId": "unicode-notice",
+  "normalizer": {
+    "name": "normalize-v1",
+    "version": "1"
+  },
+  "pageCount": 1,
+  "pageOffsets": [
+    0
+  ],
+  "schemaVersion": 1,
+  "sourceSha256": "fb1ff4ce0c267a8be6712716021aa560ec189a8dd3033a5ecc884457307156ed",
+  "textSha256": "5b2443d06d2a54ca12b18cc3eb2571c41f6f988caa84396858cf9cfc6f40105c",
+  "warnings": []
+}

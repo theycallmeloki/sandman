@@ -1,0 +1,17 @@
+{
+  "charCount": 187,
+  "documentId": "digital-report",
+  "normalizer": {
+    "name": "normalize-v1",
+    "version": "1"
+  },
+  "pageCount": 2,
+  "pageOffsets": [
+    0,
+    76
+  ],
+  "schemaVersion": 1,
+  "sourceSha256": "bcbb35733e58401192f847207dc35eb0ebb04cda9a8cad08f546dbef4088f35f",
+  "textSha256": "0f1ad0dfc05efafd8e5ece6c37f428252405a8088db27fcd42ca0bf7f34a88b0",
+  "warnings": []
+}

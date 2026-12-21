@@ -1,0 +1,23 @@
+{
+  "documentId": "scanned-letter",
+  "inputCharCount": 119,
+  "normalizer": {
+    "name": "normalize-v1",
+    "version": "1"
+  },
+  "operations": {
+    "blank_line_collapses": 0,
+    "control_chars": 0,
+    "dashes": 0,
+    "hyphenation_joins": 0,
+    "ligatures": 0,
+    "line_endings": 0,
+    "page_joins": 1,
+    "quotations": 0,
+    "soft_hyphens": 0,
+    "unicode_nfc": 0,
+    "whitespace_runs": 0
+  },
+  "outputCharCount": 119,
+  "schemaVersion": 1
+}

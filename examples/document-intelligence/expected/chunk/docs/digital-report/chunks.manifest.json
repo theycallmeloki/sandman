@@ -1,0 +1,9 @@
+{
+  "chunkCount": 1,
+  "chunksSha256": "6aa8a798a9bd7acd71d0cbe56dfc4afd2fdc0938c1f02aa2cf7e7a11f712b5e1",
+  "documentId": "digital-report",
+  "firstChunkId": "69352ea0344a8fd354c7d7467d22a4af621cc8d0a482ba9ad43219cc365d3cac",
+  "lastChunkId": "69352ea0344a8fd354c7d7467d22a4af621cc8d0a482ba9ad43219cc365d3cac",
+  "sourceSha256": "bcbb35733e58401192f847207dc35eb0ebb04cda9a8cad08f546dbef4088f35f",
+  "totalTokens": 30
+}

@@ -1,0 +1,9 @@
+{
+  "chunkCount": 1,
+  "chunksSha256": "4ca877fbdd41b4f26264d7ad9e171325f248ddbd381974a69b55716d089b11bd",
+  "documentId": "scanned-receipt",
+  "firstChunkId": "5e4e8d9b97fcd44a7eaa327f135bf0b86f0ee62f42398452d73845c8b6dcb0a0",
+  "lastChunkId": "5e4e8d9b97fcd44a7eaa327f135bf0b86f0ee62f42398452d73845c8b6dcb0a0",
+  "sourceSha256": "52f7b666cf38ca284fbc67373c1701a80a79fc3fd73151f1ef7b2364a871c380",
+  "totalTokens": 20
+}

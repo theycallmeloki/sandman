@@ -1,0 +1,7 @@
+Quarterly Operations Report
+Prepared for the regional review
+Region: North
+
+Summary
+Digital text extraction kept both pages in reading order.
+Invoice totals and table rows remain ordered.

@@ -1,0 +1,17 @@
+{
+  "charCount": 119,
+  "documentId": "scanned-letter",
+  "normalizer": {
+    "name": "normalize-v1",
+    "version": "1"
+  },
+  "pageCount": 2,
+  "pageOffsets": [
+    0,
+    57
+  ],
+  "schemaVersion": 1,
+  "sourceSha256": "c0ad6d2ad178089b08de43f483501f4ab16988b4e3c8322689226b02159658f1",
+  "textSha256": "04fb397ee6377df75697047da0c45db16fe0cc99e08936e714b1ff20aa57c3c1",
+  "warnings": []
+}

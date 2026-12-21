@@ -1,8 +1,9 @@
 # Document ingestion, OCR/extraction reference (CPU/GPU placement)
 
 This page documents the deterministic document-intelligence reference
-components for PDF/image ingestion and extraction added for bead
-`sandman-6au`, aligned with the broader contract in
+components for PDF/image ingestion and extraction (bead `sandman-6au`) plus
+normalization, chunking, and CPU-reference/GPU-placed embeddings with model
+versions (bead `sandman-gtz`), aligned with the broader contract in
 [reference-document-intelligence.md](reference-document-intelligence.md) and
 the project schema in [project-definition.md](project-definition.md).
 
@@ -10,7 +11,9 @@ All new assets live under `examples/document-intelligence/` plus the bounded
 test script `scripts/document-intelligence-reference-test.sh`. The reference
 is offline: it needs no Docker, network, Kubernetes, external OCR service, or
 real GPU. The committed OCR path is an explicit **fixture decoder stub**, not
-a production OCR engine (see [Limitations](#limitations)).
+a production OCR engine; the tiny `mini-embed` models are deterministic
+reference oracles, not production embedding-quality claims (see
+[Limitations](#limitations)).
 
 ## Architecture and data flow
 
@@ -228,6 +231,78 @@ and a GPU host with NVIDIA runtime):
    a deployment-side sanity check (the pipeline's quality block runs the same
    contract automatically).
 
+## Normalization, chunking, and embeddings (bead `sandman-gtz`)
+
+The reference stages continue the data flow after extraction:
+
+```text
+extract@master:/docs/*
+    |  scripts/normalize.py (normalize-v1, CPU) --> normalize@candidate
+    |  scripts/chunk.py (chunker-v1, CPU)       --> chunk@candidate
+    |  scripts/embed.py (mini-embed, GPU)       --> embed@candidate
+    `-- quality failures --> quarantine@quarantine/out(.quarantine/...)
+```
+
+Stage projects live under `projects/normalize/sandman.yaml`,
+`projects/chunk/sandman.yaml`, and `projects/embed/sandman.yaml`. Each is a
+separate declarative project because a pipeline's output repository is named
+after the pipeline and must not collide with a declared upstream repository.
+The production embed project declares `placement: gpu`, resources `gpu-embed`
+(`requests.gpu: 1`, 4 CPU/8G/8G; limits 8 CPU/16G), `EMBED_MODEL:
+mini-embed-v1`, and `EMBED_DEVICE: gpu`. `ci/cpu-overlay/sandman.yaml` is the
+test-only CPU CI overlay using the same scripts/model artifacts/quality
+contract with `placement: cpu` and no GPU request; production never falls
+back to CPU.
+
+- **Normalize** (`scripts/normalize.py`, `normalize-v1`): reads
+  `extract.json` + `pages/<NNNN>.txt` from `$extractions`, applies Unicode NFC,
+  ligature/quote/dash mapping, soft-hyphen removal, line-break hyphenation
+  joining, LF normalization, control-character removal, horizontal whitespace
+  collapse/trim, and blank-line collapse; joins pages with `\n\n` and retains
+  `pageOffsets`. Writes `normalized.json`, `text.txt`, and
+  `normalize.diff.json`. `scripts/check_normalize.py` validates the
+  `normalize-contract` (NFC, LF, no residues/control chars, offsets/slices,
+  text hash, non-empty valid documents).
+- **Chunk** (`scripts/chunk.py`, `chunker-v1`): reads `normalized.json` +
+  `text.txt` from `$normalized` and splits on a deterministic Unicode
+  words/numbers/punctuation token regex into overlapping chunks (`CHUNK_TOKENS`
+  500, `CHUNK_OVERLAP` 50, `CHUNK_MIN_TOKENS` 20), preserving exact
+  character offsets, deterministic `chunkId`s, per-chunk content hashes, and
+  `chunks.manifest.json`. `scripts/check_chunk.py` validates the
+  `chunk-contract` (ordinals, IDs/hashes, token limits, exact overlap,
+  coverage, tail merge, unique IDs).
+- **Embed** (`scripts/embed.py`, `embed-v1`): reads `chunks.jsonl` from
+  `$chunks`, verifies the selected model's pinned artifact SHA-256 values
+  fail-closed, tokenizes with the pinned tokenizer/preprocessing version,
+  runs deterministic fixed-layout inference, L2-normalizes (zero stays zero),
+  and quantizes to 6 decimals (round-half-even). Writes `embeddings.jsonl`
+  with model metadata, `vector` (dim 64 for `mini-embed-v1`, dim 96 for
+  `mini-embed-v2`), `vectorSha256`, and `norm`, plus
+  `embeddings.manifest.json` (`cacheKeyVersion: "embed-v1"`).
+  `scripts/check_embed.py` validates the `embed-contract` (uniform model
+  metadata, dimensions, finiteness, normalized norms, hashes, unique chunk
+  IDs). Model registry and pinned artifacts live under `models/` with
+  `models/SHA256SUMS`; `scripts/make_models.py` reproduces them
+  deterministically.
+- **Caching and model switch**: the optional embedding cache key includes
+  `(model.name, model.revision, weightsSha256, tokenizerSha256,
+  preprocessingVersion, chunkerVersion, chunkId)`. Tests assert 6 misses then
+  6 hits for a repeated v1 run, 6 misses for v2 in the same cache directory,
+  and distinct v1/v2 model metadata, dimensions, and vector hashes. Through
+  the sandbox daemon, a repeated run reports `skipped: 6`, `processed: 0` and
+  leaves the published tree unchanged; switching the pipeline to
+  `EMBED_MODEL: mini-embed-v2` with `reprocess: true` bumps the pipeline
+  version, reprocesses all six datums, and publishes the dim-96 golden tree.
+- **Goldens and checks**: expected outputs live in `expected/normalize/`,
+  `expected/chunk/`, `expected/embed-v1/`, and `expected/embed-v2/`;
+  `expected/outcomes.json` records outcomes, chunk counts, model metadata,
+  tree digests, and placement intent; `expected/SHA256SUMS` pins every
+  expected artifact. The bounded test script validates project definitions,
+  local deterministic reruns byte-for-byte, quality checks, a synthetic
+  1100-token overlap/coverage case, cache hits/namespace isolation,
+  artifact-tamper failure, GPU placement explains, dedup skip counts, and the
+  v1→v2 pipeline switch.
+
 ## Limitations
 
 - **OCR is a deterministic fixture stub.** `extract.py` does not perform
@@ -249,12 +324,21 @@ and a GPU host with NVIDIA runtime):
   local/process demonstration; a real deployment must pin immutable image
   digests and include `/opt/ref` assets and a real OCR backend. The project
   does not build or push container images.
-- **Only ingestion + extraction are implemented in this slice.** The broader
-  document-intelligence reference stages (`normalize`, `chunk`, GPU
-  embedding, `search-index`, `search-api`) and the S3/MinIO connector,
-  backfill, promotion/rollback, and failure drills are tracked by the other
-  beads in [reference-document-intelligence.md](reference-document-intelligence.md)
+- **Only ingestion, extraction, normalization, chunking, and embeddings are
+  implemented in this slice.** The remaining reference stages
+  (`search-index`, `search-api`), the S3/MinIO connector, backfill,
+  promotion/rollback, and failure drills are tracked by the other beads in
+  [reference-document-intelligence.md](reference-document-intelligence.md)
   and are not claimed here.
+- **Embeddings are deterministic reference oracles.** `mini-embed` v1/v2
+  artifacts are tiny stdlib-generated pinned weights/tokenizers for
+  reproducible integration tests; they are not production semantic-quality
+  embedding models and make no accuracy claims. The GPU production project's
+  declaration, `requests.gpu: 1`, and unplaceable reason are validated by the
+  sandbox placement check; actual CUDA kernel execution and cross-device
+  tolerance measurements are not performed by
+  `scripts/document-intelligence-reference-test.sh` (the CPU overlay runs the
+  exact reference oracle).
 - **No GPU execution in the test.** The GPU pipeline's declaration and
   placement plan are validated by the no-worker sandbox check; actual GPU
   execution and container resource enforcement are not exercised by

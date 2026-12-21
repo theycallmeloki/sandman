@@ -1,0 +1,17 @@
+{
+  "cacheKeyVersion": "embed-v1",
+  "chunkCount": 1,
+  "dim": 96,
+  "documentId": "scanned-receipt",
+  "embeddingCount": 1,
+  "embeddingsSha256": "64f3be3234a523c27f8ee929a1d25f1582ab2d764b1b56b54b670c5e03cd5ecf",
+  "model": {
+    "dim": 96,
+    "name": "mini-embed-v2",
+    "preprocessingVersion": "preprocess-v1",
+    "revision": "v2",
+    "tokenizerSha256": "6545ba15d97cbb6f87ae89bf6d25f0cdc4557a19a9360be1397f417aab074c99",
+    "weightsSha256": "f82052e0aa8cce7e329e739b107c48deb803594155222944cbc5bfa07ded09f8"
+  },
+  "sourceSha256": "52f7b666cf38ca284fbc67373c1701a80a79fc3fd73151f1ef7b2364a871c380"
+}

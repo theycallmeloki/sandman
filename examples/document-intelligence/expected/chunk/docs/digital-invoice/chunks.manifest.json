@@ -1,0 +1,9 @@
+{
+  "chunkCount": 1,
+  "chunksSha256": "23bc15f1ae62bcd0afcabcf145370369375453ca44d901f40e33b1d83cf12262",
+  "documentId": "digital-invoice",
+  "firstChunkId": "a5bb9672d3235794a2ce21015ca370827f7ccdc0bdc1c11f12c78446428cb1fe",
+  "lastChunkId": "a5bb9672d3235794a2ce21015ca370827f7ccdc0bdc1c11f12c78446428cb1fe",
+  "sourceSha256": "4b0b99866254dd110bfd196984691493b1da781af87f50fd4d14a041410cb48f",
+  "totalTokens": 23
+}

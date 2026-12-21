@@ -1,0 +1,9 @@
+{
+  "chunkCount": 1,
+  "chunksSha256": "bc3fbc2adedc403bdf282a762ff740d6790684f5f779220b72ae21465e543872",
+  "documentId": "rotated-ticket",
+  "firstChunkId": "896d5401bcf4339b4691f21f40abd7b458f1dc74c9ccda0bc1ebec9d5966d96e",
+  "lastChunkId": "896d5401bcf4339b4691f21f40abd7b458f1dc74c9ccda0bc1ebec9d5966d96e",
+  "sourceSha256": "0ebe3818558822ead85459bb3dc93caaba3ea14387a3ec1744702dc871daedb0",
+  "totalTokens": 6
+}

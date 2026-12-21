@@ -1,0 +1,17 @@
+{
+  "cacheKeyVersion": "embed-v1",
+  "chunkCount": 1,
+  "dim": 64,
+  "documentId": "scanned-letter",
+  "embeddingCount": 1,
+  "embeddingsSha256": "12b99ec0f9aaf8a5730c72c40bfc1c73d723c68b7a19cec21db79c16e0f0caf5",
+  "model": {
+    "dim": 64,
+    "name": "mini-embed-v1",
+    "preprocessingVersion": "preprocess-v1",
+    "revision": "v1",
+    "tokenizerSha256": "6035559dfa24c0d832f819234cb8dd18015b54bf5aae8b1fb6b47f850bb1f394",
+    "weightsSha256": "d0c12fcfcd7a9093970aacc71b7e6c08f2d227e332e71a0884eebc715450c62f"
+  },
+  "sourceSha256": "c0ad6d2ad178089b08de43f483501f4ab16988b4e3c8322689226b02159658f1"
+}

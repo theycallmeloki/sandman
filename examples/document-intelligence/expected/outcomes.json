@@ -1,4 +1,63 @@
 {
+  "chunk": {
+    "chunkCounts": {
+      "digital-invoice": 1,
+      "digital-report": 1,
+      "rotated-ticket": 1,
+      "scanned-letter": 1,
+      "scanned-receipt": 1,
+      "unicode-notice": 1
+    },
+    "chunker": {
+      "name": "chunker-v1",
+      "overlap": 50,
+      "tokenLimit": 500
+    },
+    "outcomes": {
+      "datums": [
+        {
+          "documentId": "digital-invoice",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "digital-report",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "rotated-ticket",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "scanned-letter",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "scanned-receipt",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "unicode-notice",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        }
+      ],
+      "runner": "deterministic-project-local",
+      "schemaVersion": 1
+    },
+    "snapshot": "raw-2",
+    "treeSha256": "04d842b81e82e815aca65dbaafd590341fab3bc2d44d189756c3a5f15d3652f0"
+  },
   "degraded": {
     "outcomes": {
       "datums": [
@@ -66,6 +125,80 @@
       "reason": "mean_confidence_below_min"
     },
     "snapshot": "degraded"
+  },
+  "embed": {
+    "cacheKeyVersion": "embed-v1",
+    "models": {
+      "mini-embed-v1": {
+        "dim": 64,
+        "model": {
+          "dim": 64,
+          "name": "mini-embed-v1",
+          "preprocessingVersion": "preprocess-v1",
+          "revision": "v1",
+          "tokenizerSha256": "6035559dfa24c0d832f819234cb8dd18015b54bf5aae8b1fb6b47f850bb1f394",
+          "weightsSha256": "d0c12fcfcd7a9093970aacc71b7e6c08f2d227e332e71a0884eebc715450c62f"
+        },
+        "totalEmbeddings": 6,
+        "treeSha256": "c44eeceb12763ab2468ed94053652ecdacc9bd73e2e5ed371769149e3b6844ff"
+      },
+      "mini-embed-v2": {
+        "dim": 96,
+        "model": {
+          "dim": 96,
+          "name": "mini-embed-v2",
+          "preprocessingVersion": "preprocess-v1",
+          "revision": "v2",
+          "tokenizerSha256": "6545ba15d97cbb6f87ae89bf6d25f0cdc4557a19a9360be1397f417aab074c99",
+          "weightsSha256": "f82052e0aa8cce7e329e739b107c48deb803594155222944cbc5bfa07ded09f8"
+        },
+        "totalEmbeddings": 6,
+        "treeSha256": "0ffe05ed18c4f163f3a063cd509a6bf256c243f4074979fccff2eb2079bc7182"
+      }
+    },
+    "outcomes": {
+      "datums": [
+        {
+          "documentId": "digital-invoice",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "digital-report",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "rotated-ticket",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "scanned-letter",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "scanned-receipt",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "unicode-notice",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        }
+      ],
+      "runner": "deterministic-project-local",
+      "schemaVersion": 1
+    },
+    "snapshot": "raw-2"
   },
   "extract": {
     "outcomes": {
@@ -189,6 +322,56 @@
       "treeSha256": "b6049d495d972ac0adf99f9fa84225c6575cbbc3ce87698e5d19c75e8285f648"
     }
   },
+  "normalize": {
+    "normalizer": {
+      "name": "normalize-v1",
+      "version": "1"
+    },
+    "outcomes": {
+      "datums": [
+        {
+          "documentId": "digital-invoice",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "digital-report",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "rotated-ticket",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "scanned-letter",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "scanned-receipt",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        },
+        {
+          "documentId": "unicode-notice",
+          "exitCode": 0,
+          "outcome": "success",
+          "reason": ""
+        }
+      ],
+      "runner": "deterministic-project-local",
+      "schemaVersion": 1
+    },
+    "snapshot": "raw-2",
+    "treeSha256": "b8fbae65f48413b1ea54bedad93965193822e071f7183ca7705b360d459174e4"
+  },
   "ocrEngine": "fixture-ocr-stub-v1",
   "placement": {
     "cpu": {
@@ -211,6 +394,37 @@
         "memory": "8G"
       },
       "resources": "gpu-ocr"
+    },
+    "normalize": {
+      "pipeline": "normalize",
+      "placement": "cpu",
+      "requests": {
+        "cpu": 1,
+        "disk": "2G",
+        "memory": "1G"
+      },
+      "resources": "cpu-small"
+    },
+    "chunk": {
+      "pipeline": "chunk",
+      "placement": "cpu",
+      "requests": {
+        "cpu": 1,
+        "disk": "2G",
+        "memory": "1G"
+      },
+      "resources": "cpu-small"
+    },
+    "embed_v1": {
+      "pipeline": "embed",
+      "placement": "gpu",
+      "requests": {
+        "cpu": 4,
+        "disk": "8G",
+        "gpu": 1,
+        "memory": "8G"
+      },
+      "resources": "gpu-embed"
     }
   },
   "reference": "document-intelligence-fixture-stub",

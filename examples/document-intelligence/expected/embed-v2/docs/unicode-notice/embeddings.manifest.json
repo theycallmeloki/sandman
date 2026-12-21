@@ -1,0 +1,17 @@
+{
+  "cacheKeyVersion": "embed-v1",
+  "chunkCount": 1,
+  "dim": 96,
+  "documentId": "unicode-notice",
+  "embeddingCount": 1,
+  "embeddingsSha256": "33d012d5786e508e6af5760bc9e2897a8bf461a3f944cc41f6f19b4f71f7e460",
+  "model": {
+    "dim": 96,
+    "name": "mini-embed-v2",
+    "preprocessingVersion": "preprocess-v1",
+    "revision": "v2",
+    "tokenizerSha256": "6545ba15d97cbb6f87ae89bf6d25f0cdc4557a19a9360be1397f417aab074c99",
+    "weightsSha256": "f82052e0aa8cce7e329e739b107c48deb803594155222944cbc5bfa07ded09f8"
+  },
+  "sourceSha256": "fb1ff4ce0c267a8be6712716021aa560ec189a8dd3033a5ecc884457307156ed"
+}
