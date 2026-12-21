@@ -53,11 +53,19 @@ type ConnectorPostgresExtraction struct {
 type ConnectorSource struct {
 	Type string `json:"type"`
 
+	// Parquet/Arrow dataset files. Path names one file or a directory tree;
+	// Include/Exclude filter relative path components.
+	Path      string `json:"path,omitempty"`
+	Format    string `json:"format,omitempty"` // parquet | arrow | auto
+	BatchRows int    `json:"batchRows,omitempty"`
+
 	// S3-compatible object storage.
-	Endpoint          string                  `json:"endpoint,omitempty"`
-	Region            string                  `json:"region,omitempty"`
-	Bucket            string                  `json:"bucket,omitempty"`
-	Prefix            string                  `json:"prefix,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+	Region   string `json:"region,omitempty"`
+	Bucket   string `json:"bucket,omitempty"`
+	Prefix   string `json:"prefix,omitempty"`
+	// Include/Exclude are path-component globs shared by S3 object keys and
+	// dataset relative file paths.
 	Include           []string                `json:"include,omitempty"`
 	Exclude           []string                `json:"exclude,omitempty"`
 	PathStyle         bool                    `json:"pathStyle,omitempty"`
