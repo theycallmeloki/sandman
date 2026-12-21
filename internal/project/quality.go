@@ -5,6 +5,7 @@ import (
 	"math"
 	pathpkg "path"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -66,6 +67,7 @@ var (
 	qualityCheckNameRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
 	qualitySchemeRE    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 	qualityExtensionRE = regexp.MustCompile(`^\.[A-Za-z0-9][A-Za-z0-9._+-]*$`)
+	qualityContractRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(@([0-9]+|[0-9a-f]{64}))?$`)
 )
 
 func qualityBuiltinNames() []string {
@@ -93,8 +95,8 @@ func isQualityBuiltin(name string) bool {
 
 func qualityHasContent(q *Quality) bool {
 	return q.MinFiles != nil || q.MinDatums != nil || q.MaxFailureRatio != nil ||
-		len(q.RequiredPaths) > 0 || len(q.Checks) > 0 || q.Quarantine != nil ||
-		q.PartialOutput != nil
+		len(q.RequiredPaths) > 0 || len(q.Checks) > 0 || q.Contract != "" ||
+		q.Quarantine != nil || q.PartialOutput != nil
 }
 
 // ResolvePartialOutputPolicy returns the effective partial-output
@@ -122,11 +124,29 @@ func validateQuality(pl *Pipeline, path string, repos map[string]bool, c *collec
 	}
 	if !qualityHasContent(q) {
 		c.add("invalid_quality", path, 0,
-			fmt.Sprintf("pipeline %q quality block must declare at least one expectation (minFiles, minDatums, maxFailureRatio, requiredPaths, checks, quarantine, or partialOutput)", pl.Name))
+			fmt.Sprintf("pipeline %q quality block must declare at least one expectation (minFiles, minDatums, maxFailureRatio, requiredPaths, checks, contract, quarantine, or partialOutput)", pl.Name))
 		return
 	}
 
 	usedBuiltins := map[string]string{}
+
+	if q.Contract != "" {
+		invalid := !qualityContractRE.MatchString(q.Contract) || strings.Contains(q.Contract, "..")
+		if !invalid {
+			if at := strings.IndexByte(q.Contract, '@'); at >= 0 {
+				spec := q.Contract[at+1:]
+				if len(spec) != 64 {
+					if v, err := strconv.Atoi(spec); err != nil || v < 1 {
+						invalid = true
+					}
+				}
+			}
+		}
+		if invalid {
+			c.add("invalid_quality", path+".contract", 0,
+				fmt.Sprintf("invalid dataset contract reference %q: use name, name@version, or name@<64-hex hash>", q.Contract))
+		}
+	}
 
 	if q.MinFiles != nil {
 		usedBuiltins[QualityBuiltinMinFiles] = path + ".minFiles"

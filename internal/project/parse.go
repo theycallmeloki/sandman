@@ -349,6 +349,7 @@ func builtProjectSchema() *schema {
 		"minDatums":       integer(),
 		"maxFailureRatio": number(),
 		"requiredPaths":   listOfStrings(),
+		"contract":        str(),
 		"checks":          list(qualityCheckSchema),
 		"quarantine": obj(map[string]*schema{
 			"enabled":    boolean(),

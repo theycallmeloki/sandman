@@ -5,7 +5,8 @@ their human output. This page is the shared contract for `explain`, `doctor`,
 `check`, `storage` and `retention`, `job reproduce` and `job replay`,
 `artifacts` and `fetch`, the declarative project commands (`validate`,
 `plan`, `apply`, `status`), `backfill`, promotion (`promote plan|apply|rollback|inspect|list`),
-dataset analysis (`diff`, `lineage`, `impact`), and file-level provenance (`trace`).
+dataset analysis (`diff`, `lineage`, `impact`), file-level provenance (`trace`),
+and versioned dataset contracts (`contract`).
 
 ## Shared rules
 
@@ -116,6 +117,7 @@ the report is critical). Command output on stdout is still emitted before a
 | `notifications status` / `set` / `test` | `--json` | `client.NotificationStatus` (`schemaVersion: 1`, `client.NotificationSchemaVersion`): config (secret references only), pending/delivered/dead counts, and redacted delivery records (attempts, max attempts, next attempt, last status/error). See [notifications.md](notifications.md). |
 | `connector validate` / `create` / `update` / `list` / `inspect` / `status` / `run` / `runs` / `pause` / `resume` / `reset-checkpoint` / `delete` | `--json` | `client.ConnectorReport` / `client.ConnectorInfo` / `client.ConnectorList` / `client.ConnectorStatus` / `client.ConnectorRun` / `client.ConnectorRunList` (all `schemaVersion: 1`, `client.ConnectorSchemaVersion`) with secret references only and redacted secret resolution outcomes; see [ADR 0008](adr/0008-source-connectors.md). |
 | `disk-pressure status` / `set` / `reclaim` | `--json` | `client.DiskPressureStatus` (`schemaVersion: 1`, `client.DiskPressureSchemaVersion`): config, storage, state/pause flag, last reclaim/failures, alerts. See [disk-pressure.md](disk-pressure.md). |
+| `contract validate` / `apply` (alias `create`) / `list` / `inspect` / `status` / `bind` / `bindings` / `unbind` / `check` (alias `drift`) | `--json` | `client.ContractValidationReport` / `client.ContractRecord` / `client.ContractList` / `client.ContractStatus` / `client.ContractBinding` / `client.ContractBindingList` / `client.ContractReport` (all `schemaVersion: 1`, `client.ContractSchemaVersion`). Strict local validation never contacts the daemon; apply assigns immutable versions idempotently by canonical hash; status includes versions, selector bindings, pipeline `quality.contract` associations, and recent evaluation records; check returns the deterministic drift report. See [ADR 0011](adr/0011-dataset-contracts.md) and [dataset-contract.schema.json](dataset-contract.schema.json). |
 | `capacity report` | `--json` | `client.CapacityReport` (`schemaVersion: 1`, `client.CapacitySchemaVersion`): deterministic usage/queue/disk/cache/GPU/workers/quota snapshot, forecasts with explicit unknown trends, sorted warnings, and explicit missing metrics. See [capacity-planning.md](capacity-planning.md). |
 | `shutdown-status` | `--json` | `client.ShutdownStatus` (`schemaVersion: 1`, `client.ShutdownSchemaVersion`): running/draining/stopped state, policy/timeout, accepting-work flag, in-flight jobs, timestamps. See [shutdown.md](shutdown.md). |
 | Job records (`job inspect`, explain, manifests) | `--json` | Additive `timedOut`/`timeout` (structured deadline evidence), `quota` (admission decision), and `diskPressure` (paused admission decision) fields; manifests carry `timeout` when expired. See [deadlines.md](deadlines.md). |

@@ -1192,6 +1192,19 @@ func promotionQualityContract(c *quality.Contract) *client.PromotionQualityContr
 		OutputCommit:         c.OutputCommit,
 		ExecutionPlanHash:    c.ExecutionPlanHash,
 		ExecutionIdentityKey: c.ExecutionIdentityKey,
+		DatasetContract:      qualityDatasetContractClient(c.DatasetContract),
+	}
+}
+
+func qualityDatasetContractClient(ev *quality.DatasetContractEvidence) *client.QualityDatasetContract {
+	if ev == nil {
+		return nil
+	}
+	return &client.QualityDatasetContract{
+		Name: ev.Name, Version: ev.Version, Hash: ev.Hash,
+		BindingSource: ev.BindingSource, Enforcement: ev.Enforcement,
+		Outcome: ev.Outcome, EvaluationID: ev.EvaluationID,
+		ReportPath: ev.ReportPath, Findings: ev.Findings,
 	}
 }
 

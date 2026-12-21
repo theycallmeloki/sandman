@@ -402,6 +402,7 @@ func dataPlaneCommands() []*cobra.Command {
 		newQuotasCmd(),
 		newNotificationsCmd(),
 		newConnectorCmd(),
+		newContractCmd(),
 		newWorkspaceCmd(),
 		newShutdownStatusCmd(),
 		newDiskPressureCmd(),

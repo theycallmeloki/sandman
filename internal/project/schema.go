@@ -183,6 +183,7 @@ type Quality struct {
 	MaxFailureRatio *float64           `yaml:"maxFailureRatio,omitempty" json:"maxFailureRatio,omitempty"`
 	RequiredPaths   []string           `yaml:"requiredPaths,omitempty" json:"requiredPaths,omitempty"`
 	Checks          []QualityCheck     `yaml:"checks,omitempty" json:"checks,omitempty"`
+	Contract        string             `yaml:"contract,omitempty" json:"contract,omitempty"`
 	Quarantine      *QualityQuarantine `yaml:"quarantine,omitempty" json:"quarantine,omitempty"`
 	// PartialOutput controls publication of a partial output when some
 	// datums failed but the declared quality contract passed. Pipelines with
