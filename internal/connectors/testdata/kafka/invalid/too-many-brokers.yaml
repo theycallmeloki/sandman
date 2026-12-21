@@ -1,0 +1,46 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: bad-kafka
+source:
+  type: kafka
+  brokers:
+    - kafka-00.internal.example:9093
+    - kafka-01.internal.example:9093
+    - kafka-02.internal.example:9093
+    - kafka-03.internal.example:9093
+    - kafka-04.internal.example:9093
+    - kafka-05.internal.example:9093
+    - kafka-06.internal.example:9093
+    - kafka-07.internal.example:9093
+    - kafka-08.internal.example:9093
+    - kafka-09.internal.example:9093
+    - kafka-10.internal.example:9093
+    - kafka-11.internal.example:9093
+    - kafka-12.internal.example:9093
+    - kafka-13.internal.example:9093
+    - kafka-14.internal.example:9093
+    - kafka-15.internal.example:9093
+    - kafka-16.internal.example:9093
+    - kafka-17.internal.example:9093
+    - kafka-18.internal.example:9093
+    - kafka-19.internal.example:9093
+    - kafka-20.internal.example:9093
+    - kafka-21.internal.example:9093
+    - kafka-22.internal.example:9093
+    - kafka-23.internal.example:9093
+    - kafka-24.internal.example:9093
+    - kafka-25.internal.example:9093
+    - kafka-26.internal.example:9093
+    - kafka-27.internal.example:9093
+    - kafka-28.internal.example:9093
+    - kafka-29.internal.example:9093
+    - kafka-30.internal.example:9093
+    - kafka-31.internal.example:9093
+    - kafka-32.internal.example:9093
+  topic: events
+  consumerGroup: sandman
+  security:
+    protocol: SSL
+target:
+  repository: raw
+  branch: main

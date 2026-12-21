@@ -1,0 +1,14 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: bad-kafka
+source:
+  type: kafka
+  brokers: [localhost:9092]
+  topic: events
+  consumerGroup: sandman
+schedule:
+  mode: cron
+  cron: "not a cron expression"
+target:
+  repository: raw
+  branch: main

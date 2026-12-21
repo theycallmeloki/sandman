@@ -1,0 +1,18 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: bad-kafka
+source:
+  type: kafka
+  brokers: [localhost:9092]
+  topic: events
+  consumerGroup: sandman
+  security:
+    protocol: SASL_PLAINTEXT
+    sasl:
+      mechanism: PLAIN
+      username: ""
+      password:
+        secretRef: kafka-sasl-password
+target:
+  repository: raw
+  branch: main
