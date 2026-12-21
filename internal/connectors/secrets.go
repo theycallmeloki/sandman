@@ -100,6 +100,16 @@ func preferredSecretKeys(kind string) []string {
 	return nil
 }
 
+func usableSecretValue(kind, value string) bool {
+	if strings.TrimSpace(value) == "" {
+		return false
+	}
+	if kind == "huggingface-token" && strings.ContainsAny(value, "\r\n\x00") {
+		return false
+	}
+	return true
+}
+
 func extractSecretValue(kind string, data map[string]string) (string, bool) {
 	if len(data) == 0 {
 		return "", false
@@ -107,7 +117,7 @@ func extractSecretValue(kind string, data map[string]string) (string, bool) {
 	seen := map[string]bool{}
 	for _, key := range preferredSecretKeys(kind) {
 		seen[key] = true
-		if v := data[key]; strings.TrimSpace(v) != "" {
+		if v := data[key]; usableSecretValue(kind, v) {
 			return v, true
 		}
 	}
@@ -121,7 +131,7 @@ func extractSecretValue(kind string, data map[string]string) (string, bool) {
 	// Only fall back to an unlisted key when it is the sole usable value;
 	// multiple unrelated keys are ambiguous rather than guessed.
 	if len(keys) == 1 {
-		if v := data[keys[0]]; strings.TrimSpace(v) != "" {
+		if v := data[keys[0]]; usableSecretValue(kind, v) {
 			return v, true
 		}
 	}
