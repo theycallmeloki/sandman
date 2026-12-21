@@ -393,11 +393,24 @@
           "maximum": 1,
           "description": "Global maximum fraction of null values across all nullable/declared fields."
         },
+        "maxRowReduction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Maximum allowed relative row count reduction against the evaluation baseline revision: (baselineRows - currentRows) / baselineRows."
+        },
+        "maxDuplicateRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Maximum allowed fraction of duplicate rows (rows with an identical canonical value tuple to an earlier row)."
+        },
         "fieldExpectations": {
           "type": "object",
           "maxProperties": 2048,
           "additionalProperties": { "$ref": "#/$defs/fieldExpectation" }
         },
+        "distribution": { "$ref": "#/$defs/distributionExpectation" },
         "freshness": {
           "type": "object",
           "additionalProperties": false,
@@ -410,8 +423,67 @@
           },
           "description": "Freshness bound for a timestamp/date field. relativeTo=commitTime is deterministic across replays; evaluationTime is bounded by the recorded request/evaluation timestamp."
         },
+        "embedding": { "$ref": "#/$defs/embeddingExpectation" },
+        "modelEvaluation": { "$ref": "#/$defs/modelEvaluationExpectation" },
         "drift": { "$ref": "#/$defs/driftPolicy" }
       }
+    },
+    "distributionExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "sampleSize": { "type": "integer", "minimum": 1, "maximum": 1000000, "default": 10000 },
+        "maxNullRatioDelta": { "type": "number", "minimum": 0, "maximum": 1 },
+        "maxDistinctRatioDelta": { "type": "number", "minimum": 0, "maximum": 1 },
+        "maxMeanShiftRatio": { "type": "number", "minimum": 0 },
+        "maxPSI": { "type": "number", "minimum": 0 },
+        "maxAddedCategories": { "type": "integer", "minimum": 0 },
+        "maxRemovedCategories": { "type": "integer", "minimum": 0 },
+        "maxCategoryShareDelta": { "type": "number", "minimum": 0, "maximum": 1 },
+        "numericFields": { "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "$ref": "#/$defs/fieldName" } },
+        "categoricalFields": { "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "$ref": "#/$defs/fieldName" } }
+      },
+      "description": "Bounded deterministic distribution and category change expectations against the evaluation baseline revision. Samples use the sorted-path prefix up to sampleSize."
+    },
+    "embeddingExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field"],
+      "properties": {
+        "field": { "$ref": "#/$defs/fieldName" },
+        "dimensionality": { "type": "integer", "minimum": 1, "maximum": 65536 },
+        "minDimensionality": { "type": "integer", "minimum": 1, "maximum": 65536 },
+        "maxDimensionality": { "type": "integer", "minimum": 1, "maximum": 65536 }
+      },
+      "anyOf": [
+        { "required": ["dimensionality"] },
+        { "required": ["minDimensionality"] },
+        { "required": ["maxDimensionality"] }
+      ],
+      "description": "Embedding vector dimensionality bounds for one declared field. Values may be JSON arrays or numeric/JSON-array strings."
+    },
+    "modelEvaluationExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expectedField", "predictedField"],
+      "properties": {
+        "expectedField": { "$ref": "#/$defs/fieldName" },
+        "predictedField": { "$ref": "#/$defs/fieldName" },
+        "minAccuracy": { "type": "number", "minimum": 0, "maximum": 1 },
+        "minPrecision": { "type": "number", "minimum": 0, "maximum": 1 },
+        "minRecall": { "type": "number", "minimum": 0, "maximum": 1 },
+        "minF1": { "type": "number", "minimum": 0, "maximum": 1 },
+        "maxRegression": { "type": "number", "minimum": 0, "maximum": 1 }
+      },
+      "anyOf": [
+        { "required": ["minAccuracy"] },
+        { "required": ["minPrecision"] },
+        { "required": ["minRecall"] },
+        { "required": ["minF1"] },
+        { "required": ["maxRegression"] }
+      ],
+      "description": "Classification metric floors and optional baseline regression bound computed deterministically from expected and predicted labels."
     },
     "intRange": {
       "type": "object",
@@ -427,6 +499,7 @@
       "additionalProperties": false,
       "properties": {
         "maxNullRatio": { "type": "number", "minimum": 0, "maximum": 1 },
+        "maxDuplicateRatio": { "type": "number", "minimum": 0, "maximum": 1 },
         "unique": { "type": "boolean" },
         "minimum": { "type": "number" },
         "maximum": { "type": "number" },

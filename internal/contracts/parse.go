@@ -1000,7 +1000,7 @@ func (v *validator) validateCompatibility(pathName string, raw any) {
 	}
 }
 
-var expectationsAllowed = []string{"fileCount", "recordCount", "bytes", "fileSizeBytes", "maxNullRatio", "fieldExpectations", "freshness", "drift"}
+var expectationsAllowed = []string{"fileCount", "recordCount", "bytes", "fileSizeBytes", "maxNullRatio", "maxRowReduction", "maxDuplicateRatio", "fieldExpectations", "distribution", "freshness", "embedding", "modelEvaluation", "drift"}
 
 func (v *validator) validateExpectations(pathName string, raw any, root map[string]any) {
 	obj, ok := v.object(pathName, raw, expectationsAllowed, nil)
@@ -1012,8 +1012,10 @@ func (v *validator) validateExpectations(pathName string, raw any, root map[stri
 			v.validateIntRange(pathName+"."+key, r)
 		}
 	}
-	if r, ok := v.numField(obj, pathName, "maxNullRatio"); ok && (r < 0 || r > 1) {
-		v.add("invalid_value", pathName+".maxNullRatio", "must be between 0 and 1")
+	for _, key := range []string{"maxNullRatio", "maxRowReduction", "maxDuplicateRatio"} {
+		if r, ok := v.numField(obj, pathName, key); ok && (r < 0 || r > 1) {
+			v.add("invalid_value", pathName+"."+key, "must be between 0 and 1")
+		}
 	}
 	fieldNames := map[string]bool{}
 	if schemaObj, ok := root["schema"].(map[string]any); ok {
@@ -1050,6 +1052,15 @@ func (v *validator) validateExpectations(pathName string, raw any, root map[stri
 				v.validateFieldExpectation(kp, fe[k])
 			}
 		}
+	}
+	if rawD, ok := obj["distribution"]; ok {
+		v.validateDistributionExpectation(pathName+".distribution", rawD, fieldNames)
+	}
+	if rawE, ok := obj["embedding"]; ok {
+		v.validateEmbeddingExpectation(pathName+".embedding", rawE, fieldNames)
+	}
+	if rawM, ok := obj["modelEvaluation"]; ok {
+		v.validateModelEvaluationExpectation(pathName+".modelEvaluation", rawM, fieldNames)
 	}
 	if rawF, ok := obj["freshness"]; ok {
 		if f, ok := v.object(pathName+".freshness", rawF, []string{"field", "maxAge", "relativeTo", "maxFutureSkew"}, []string{"maxAge"}); ok {
@@ -1101,15 +1112,17 @@ func (v *validator) validateIntRange(pathName string, raw any) {
 	}
 }
 
-var fieldExpectationAllowed = []string{"maxNullRatio", "unique", "minimum", "maximum", "allowedValues", "maxDistinctValues"}
+var fieldExpectationAllowed = []string{"maxNullRatio", "maxDuplicateRatio", "unique", "minimum", "maximum", "allowedValues", "maxDistinctValues"}
 
 func (v *validator) validateFieldExpectation(pathName string, raw any) {
 	obj, ok := v.object(pathName, raw, fieldExpectationAllowed, nil)
 	if !ok {
 		return
 	}
-	if r, ok := v.numField(obj, pathName, "maxNullRatio"); ok && (r < 0 || r > 1) {
-		v.add("invalid_value", pathName+".maxNullRatio", "must be between 0 and 1")
+	for _, key := range []string{"maxNullRatio", "maxDuplicateRatio"} {
+		if r, ok := v.numField(obj, pathName, key); ok && (r < 0 || r > 1) {
+			v.add("invalid_value", pathName+"."+key, "must be between 0 and 1")
+		}
 	}
 	v.boolField(obj, pathName, "unique")
 	min, minOK := v.numField(obj, pathName, "minimum")
@@ -1136,6 +1149,153 @@ func (v *validator) validateFieldExpectation(pathName string, raw any) {
 	}
 	if n, ok := v.intField(obj, pathName, "maxDistinctValues"); ok && n < 0 {
 		v.add("invalid_value", pathName+".maxDistinctValues", "must be non-negative")
+	}
+}
+
+var distributionExpectationAllowed = []string{
+	"enabled", "sampleSize", "maxNullRatioDelta", "maxDistinctRatioDelta",
+	"maxMeanShiftRatio", "maxPSI", "maxAddedCategories", "maxRemovedCategories",
+	"maxCategoryShareDelta", "numericFields", "categoricalFields",
+}
+
+func (v *validator) validateDistributionExpectation(pathName string, raw any, fieldNames map[string]bool) {
+	obj, ok := v.object(pathName, raw, distributionExpectationAllowed, nil)
+	if !ok {
+		return
+	}
+	v.boolField(obj, pathName, "enabled")
+	if n, ok := v.intField(obj, pathName, "sampleSize"); ok && (n < 1 || n > 1000000) {
+		v.add("invalid_value", pathName+".sampleSize", "must be between 1 and 1000000")
+	}
+	for _, key := range []string{"maxNullRatioDelta", "maxDistinctRatioDelta", "maxCategoryShareDelta"} {
+		if f, ok := v.numField(obj, pathName, key); ok && (f < 0 || f > 1) {
+			v.add("invalid_value", pathName+"."+key, "must be between 0 and 1")
+		}
+	}
+	for _, key := range []string{"maxMeanShiftRatio", "maxPSI"} {
+		if f, ok := v.numField(obj, pathName, key); ok && f < 0 {
+			v.add("invalid_value", pathName+"."+key, "must be non-negative")
+		}
+	}
+	for _, key := range []string{"maxAddedCategories", "maxRemovedCategories"} {
+		if n, ok := v.intField(obj, pathName, key); ok && n < 0 {
+			v.add("invalid_value", pathName+"."+key, "must be non-negative")
+		}
+	}
+	for _, key := range []string{"numericFields", "categoricalFields"} {
+		if _, ok := obj[key]; ok {
+			v.stringArray(obj, pathName, key, 64, true, func(p, s string) bool {
+				if !validFieldName(s) {
+					v.add("invalid_value", p, "invalid field name")
+					return false
+				}
+				if len(fieldNames) > 0 && !fieldNames[s] {
+					v.add("invalid_value", p, fmt.Sprintf("%s references undeclared field %q", key, s))
+					return false
+				}
+				return true
+			})
+		}
+	}
+}
+
+var embeddingExpectationAllowed = []string{"field", "dimensionality", "minDimensionality", "maxDimensionality"}
+
+func (v *validator) validateEmbeddingExpectation(pathName string, raw any, fieldNames map[string]bool) {
+	obj, ok := v.object(pathName, raw, embeddingExpectationAllowed, []string{"field"})
+	if !ok {
+		return
+	}
+	if field, ok := v.stringField(obj, pathName, "field", true); ok {
+		if !validFieldName(field) {
+			v.add("invalid_value", pathName+".field", "invalid field name")
+		} else if len(fieldNames) > 0 && !fieldNames[field] {
+			v.add("invalid_value", pathName+".field", fmt.Sprintf("embedding references undeclared field %q", field))
+		}
+	}
+	var exact, minDim, maxDim int64
+	var hasExact, hasMin, hasMax bool
+	if n, ok := v.intField(obj, pathName, "dimensionality"); ok {
+		hasExact = true
+		exact = n
+		if n < 1 || n > 65536 {
+			v.add("invalid_value", pathName+".dimensionality", "must be between 1 and 65536")
+		}
+	}
+	if n, ok := v.intField(obj, pathName, "minDimensionality"); ok {
+		hasMin = true
+		minDim = n
+		if n < 1 || n > 65536 {
+			v.add("invalid_value", pathName+".minDimensionality", "must be between 1 and 65536")
+		}
+	}
+	if n, ok := v.intField(obj, pathName, "maxDimensionality"); ok {
+		hasMax = true
+		maxDim = n
+		if n < 1 || n > 65536 {
+			v.add("invalid_value", pathName+".maxDimensionality", "must be between 1 and 65536")
+		}
+	}
+	if !hasExact && !hasMin && !hasMax {
+		v.add("invalid_value", pathName+".dimensionality", "embedding must declare dimensionality, minDimensionality, or maxDimensionality")
+	}
+	if hasMin && hasMax && minDim > maxDim {
+		v.add("invalid_value", pathName+".minDimensionality", "minDimensionality must not exceed maxDimensionality")
+	}
+	if hasExact && hasMin && exact < minDim {
+		v.add("invalid_value", pathName+".dimensionality", "dimensionality must not be below minDimensionality")
+	}
+	if hasExact && hasMax && exact > maxDim {
+		v.add("invalid_value", pathName+".dimensionality", "dimensionality must not exceed maxDimensionality")
+	}
+}
+
+var modelEvaluationAllowed = []string{"expectedField", "predictedField", "minAccuracy", "minPrecision", "minRecall", "minF1", "maxRegression"}
+
+func (v *validator) validateModelEvaluationExpectation(pathName string, raw any, fieldNames map[string]bool) {
+	obj, ok := v.object(pathName, raw, modelEvaluationAllowed, []string{"expectedField", "predictedField"})
+	if !ok {
+		return
+	}
+	var expectedField, predictedField string
+	var hasExpected, hasPredicted bool
+	if s, ok := v.stringField(obj, pathName, "expectedField", true); ok {
+		hasExpected = true
+		expectedField = s
+		if !validFieldName(s) {
+			v.add("invalid_value", pathName+".expectedField", "invalid field name")
+		} else if len(fieldNames) > 0 && !fieldNames[s] {
+			v.add("invalid_value", pathName+".expectedField", fmt.Sprintf("modelEvaluation references undeclared field %q", s))
+		}
+	}
+	if s, ok := v.stringField(obj, pathName, "predictedField", true); ok {
+		hasPredicted = true
+		predictedField = s
+		if !validFieldName(s) {
+			v.add("invalid_value", pathName+".predictedField", "invalid field name")
+		} else if len(fieldNames) > 0 && !fieldNames[s] {
+			v.add("invalid_value", pathName+".predictedField", fmt.Sprintf("modelEvaluation references undeclared field %q", s))
+		}
+	}
+	if hasExpected && hasPredicted && expectedField == predictedField {
+		v.add("invalid_value", pathName+".predictedField", "predictedField must differ from expectedField")
+	}
+	for _, key := range []string{"minAccuracy", "minPrecision", "minRecall", "minF1"} {
+		if f, ok := v.numField(obj, pathName, key); ok && (f < 0 || f > 1) {
+			v.add("invalid_value", pathName+"."+key, "must be between 0 and 1")
+		}
+	}
+	if f, ok := v.numField(obj, pathName, "maxRegression"); ok && (f < 0 || f > 1) {
+		v.add("invalid_value", pathName+".maxRegression", "must be between 0 and 1")
+	}
+	thresholdSet := false
+	for _, key := range []string{"minAccuracy", "minPrecision", "minRecall", "minF1", "maxRegression"} {
+		if _, exists := obj[key]; exists {
+			thresholdSet = true
+		}
+	}
+	if !thresholdSet {
+		v.add("invalid_value", pathName, "modelEvaluation must declare at least one threshold or maxRegression")
 	}
 }
 

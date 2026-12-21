@@ -201,11 +201,49 @@ type ContractIntRange struct {
 // ContractFieldExpectation declares bounded per-field expectations.
 type ContractFieldExpectation struct {
 	MaxNullRatio      *float64 `json:"maxNullRatio,omitempty"`
+	MaxDuplicateRatio *float64 `json:"maxDuplicateRatio,omitempty"`
 	Unique            *bool    `json:"unique,omitempty"`
 	Minimum           *float64 `json:"minimum,omitempty"`
 	Maximum           *float64 `json:"maximum,omitempty"`
 	AllowedValues     []any    `json:"allowedValues,omitempty"`
 	MaxDistinctValues *int     `json:"maxDistinctValues,omitempty"`
+}
+
+// ContractDistributionExpectation declares bounded distribution and category
+// change expectations against a baseline revision.
+type ContractDistributionExpectation struct {
+	Enabled               *bool    `json:"enabled,omitempty"`
+	SampleSize            *int     `json:"sampleSize,omitempty"`
+	MaxNullRatioDelta     *float64 `json:"maxNullRatioDelta,omitempty"`
+	MaxDistinctRatioDelta *float64 `json:"maxDistinctRatioDelta,omitempty"`
+	MaxMeanShiftRatio     *float64 `json:"maxMeanShiftRatio,omitempty"`
+	MaxPSI                *float64 `json:"maxPSI,omitempty"`
+	MaxAddedCategories    *int     `json:"maxAddedCategories,omitempty"`
+	MaxRemovedCategories  *int     `json:"maxRemovedCategories,omitempty"`
+	MaxCategoryShareDelta *float64 `json:"maxCategoryShareDelta,omitempty"`
+	NumericFields         []string `json:"numericFields,omitempty"`
+	CategoricalFields     []string `json:"categoricalFields,omitempty"`
+}
+
+// ContractEmbeddingExpectation declares vector dimensionality bounds for one
+// embedding field.
+type ContractEmbeddingExpectation struct {
+	Field             string `json:"field"`
+	Dimensionality    *int   `json:"dimensionality,omitempty"`
+	MinDimensionality *int   `json:"minDimensionality,omitempty"`
+	MaxDimensionality *int   `json:"maxDimensionality,omitempty"`
+}
+
+// ContractModelEvaluationExpectation declares classification metric floors and
+// optional baseline regression bounds for expected-versus-predicted fields.
+type ContractModelEvaluationExpectation struct {
+	ExpectedField  string   `json:"expectedField"`
+	PredictedField string   `json:"predictedField"`
+	MinAccuracy    *float64 `json:"minAccuracy,omitempty"`
+	MinPrecision   *float64 `json:"minPrecision,omitempty"`
+	MinRecall      *float64 `json:"minRecall,omitempty"`
+	MinF1          *float64 `json:"minF1,omitempty"`
+	MaxRegression  *float64 `json:"maxRegression,omitempty"`
 }
 
 // ContractFreshness declares a timestamp freshness expectation.
@@ -253,8 +291,13 @@ type ContractExpectations struct {
 	Bytes             *ContractIntRange                   `json:"bytes,omitempty"`
 	FileSizeBytes     *ContractIntRange                   `json:"fileSizeBytes,omitempty"`
 	MaxNullRatio      *float64                            `json:"maxNullRatio,omitempty"`
+	MaxRowReduction   *float64                            `json:"maxRowReduction,omitempty"`
+	MaxDuplicateRatio *float64                            `json:"maxDuplicateRatio,omitempty"`
 	FieldExpectations map[string]ContractFieldExpectation `json:"fieldExpectations,omitempty"`
+	Distribution      *ContractDistributionExpectation    `json:"distribution,omitempty"`
 	Freshness         *ContractFreshness                  `json:"freshness,omitempty"`
+	Embedding         *ContractEmbeddingExpectation       `json:"embedding,omitempty"`
+	ModelEvaluation   *ContractModelEvaluationExpectation `json:"modelEvaluation,omitempty"`
 	Drift             *ContractDriftPolicy                `json:"drift,omitempty"`
 }
 
