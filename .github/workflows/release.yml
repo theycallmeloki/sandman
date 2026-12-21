@@ -70,11 +70,12 @@ jobs:
     # block release publishing: deep-check fixtures, backup property/
     # fault-injection fixtures, the long-chain/boundary-fault/retained-
     # revision workflow invariant suites, contract and released-binary
-    # compatibility harnesses, and the bounded M11 benchmark/budget/
-    # transfer-fault profile. No retries or continue-on-error; a failing
-    # gate stops publishing because `release` needs this job.
+    # compatibility harnesses, the bounded M11 benchmark/budget/transfer-fault
+    # profile, and the benchmark history tool self-test. No retries or
+    # continue-on-error; a failing gate stops publishing because `release`
+    # needs this job.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -92,6 +93,10 @@ jobs:
       - name: Workflow invariant harness (long-chain, boundary faults, retained revisions)
         timeout-minutes: 10
         run: make test-workflow-invariants
+
+      - name: Benchmark history tool tests
+        timeout-minutes: 10
+        run: make test-benchmark-history
 
   release:
     needs: [hygiene, m10-qualification, m11-qualification]

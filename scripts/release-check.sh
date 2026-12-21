@@ -16,10 +16,11 @@
 # M10 qualification (fourth-audit C1-C8/revision-assessment fixtures plus
 # revision-assessment promotion/operator surfaces), M11 deep-check fixtures,
 # M11 backup property/fault-injection fixtures, lifecycle models, long-chain
-# workflow invariants, JSON contracts,
+# workflow invariants, JSON contracts, dataset contract and drift fixtures,
 # architecture boundaries, compatibility matrix, released-binary compatibility
 # harness self-test, M11 bounded benchmark profile, reference
-# document-intelligence workflow, and smoke/full/M11 benchmark budget config
+# document-intelligence workflow, benchmark history tool tests, qualification
+# registry/matrix freshness checks, and smoke/full/M11 benchmark budget config
 # validation). The reference workflow requires python3. The network/Docker
 # released-binary matrix (make test-compatibility-releases / the
 # compatibility-releases workflow) is opt-in and is not run here. `--no-build`
@@ -146,6 +147,10 @@ if command -v go >/dev/null 2>&1; then
   ./scripts/check-lifecycle-docs-policy.sh \
     || fail "gate failed: lifecycle/state docs policy"
 
+  # M10 enters through its aggregate target; M11 component gates are invoked
+  # individually here (rather than through qualify-m11) so each regression
+  # reports its own release-check gate label. `make release-qualify` runs the
+  # same M10/M11 set through qualify-m10/qualify-m11 without duplicating runs.
   run_make_gate "third-audit cross-feature suite" test-third-audit
   run_make_gate "M10 correctness, revision-assessment, and promotion surface suite" qualify-m10
   run_make_gate "M11 deep-check consistency fixtures" test-deep-check
@@ -158,6 +163,7 @@ if command -v go >/dev/null 2>&1; then
   run_make_gate "compatibility matrix" test-compatibility
   run_make_gate "released-binary compatibility harness self-test" test-compatibility-binary
   run_make_gate "M11 bounded benchmark profile" benchmark-m11
+  run_make_gate "benchmark history tool tests" test-benchmark-history
   run_make_gate "reference document-intelligence workflow" test-reference-document-intelligence
   run_make_gate "qualification registry declarations" check-qualification-registry
   run_make_gate "qualification matrix freshness" check-qualification-matrix

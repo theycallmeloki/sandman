@@ -97,25 +97,27 @@ scripts/check-lifecycle-docs-policy.sh --static-only
 
 The repository's bounded lifecycle/state documentation policy gate validates
 required docs, relative links in the fixed policy documents, and policy
-anchors; CI and `scripts/release-qualify` additionally run the Go sync guards.
+anchors; CI and `make release-qualify` additionally run the Go sync guards.
 `make` targets are documented in [`release-qualification.md`](release-qualification.md).
-The M10 gate is wired into `make qualify-m10`, `make release-qualify`,
-`scripts/release-check.sh`, CI `correctness`, the nightly
-`m10-qualification` job, and the release workflow's `m10-qualification` job
-(a dependency of release publishing). The M11 deep-check, backup-property,
-compatibility, and benchmark gates are wired into `make qualify-m11`,
-`make release-qualify`, `scripts/release-check.sh`, CI `correctness`, the
-nightly `m11-qualification` job, and the release workflow's
+The M10 gate is wired into `make qualify-m10`, `make release-qualify` (which
+depends on `make qualify-m10`), `scripts/release-check.sh`, CI `correctness`,
+the nightly `m10-qualification` job, and the release workflow's
+`m10-qualification` job (a dependency of release publishing). The M11
+deep-check, backup-property, compatibility, and benchmark gates are wired into
+`make qualify-m11`, `make release-qualify` (which depends on
+`make qualify-m11`), `scripts/release-check.sh` (per-gate labels), CI
+`correctness`, the nightly `m11-qualification` job, and the release workflow's
 `m11-qualification` job; any failure exits non-zero with the failing
 gate/test name. The bounded workflow invariant harness
 (`make test-workflow-invariants`: `TestWorkflowInvariantLongChain`,
 `TestWorkflowInvariantBoundaryFaults`, and
-`TestWorkflowInvariantRetainedRevisionsAndProvenance`) is wired into
+`TestWorkflowInvariantRetainedRevisionsAndProvenance`) and benchmark history
+tool self-test (`make test-benchmark-history`) are wired into
 `make release-qualify`, `scripts/release-check.sh`, CI `correctness`, the
 nightly `m11-qualification` job, and the release workflow's
 `m11-qualification` job (a dependency of release publishing); any failure
-exits non-zero naming the failing stage/invariant or retained-revision/
-provenance assertion ([workflow-invariants.md](workflow-invariants.md)).
+exits non-zero naming the failing stage/invariant or history assertion
+([workflow-invariants.md](workflow-invariants.md)).
 
 ## Finding resolution evidence (C1-C12)
 
@@ -156,9 +158,9 @@ no `make`, and the M11 targets below were run with `make` in this worktree):
 | M11 backup property and fault-injection fixtures (`make test-backup-properties`) | **PASS** |
 | M11 bounded benchmark profile (`make benchmark-m11`) | **PASS** |
 | Long-chain workflow invariants, boundary faults, and retained-revision provenance (`make test-workflow-invariants`) | **PASS**: `ok sandman` (`2.215s`) |
-| `scripts/check-qualification-registry.sh` | **PASS**: `22 features (L1=0, L2=1, L3=2, L4=14, L5=5, L6=0)` with the M10 fixture/gate evidence linked |
-| `scripts/qualification-matrix.sh --check` | **PASS**: generated JSON/Markdown up to date (`22 features`, `implemented=22`, `operatorQualified=5`, `releaseQualified=0`) |
-| `scripts/benchmark-history-test.sh` | Pending/see below |
+| `scripts/check-qualification-registry.sh` | **PASS**: `23 features (L1=0, L2=1, L3=3, L4=14, L5=5, L6=0)` with the M10 fixture/gate evidence linked |
+| `scripts/qualification-matrix.sh --check` | **PASS**: generated JSON/Markdown up to date (`23 features`, `implemented=23`, `operatorQualified=5`, `releaseQualified=0`) |
+| `scripts/benchmark-history-test.sh` | **PASS**: deterministic fixture/self-test suite (`benchmark-history-test: PASS`, including Go budget-config integration when Go is available) |
 | `scripts/compat-matrix-test.sh` | **PASS**: offline full matrix/cache/tamper self-test (`5m43.508s`) |
 | `scripts/rolling-upgrade-smoke.sh`; `scripts/rollout-rollback-drill.sh` | **PASS**: smoke `rolling-upgrade-smoke: OK` (`713ms` wall); drill `rollout-rollback-drill: OK` (upgrade `246ms`, rollback `254ms`, compatibility probe `passed`, `9590ms` wall including probe) |
 | `scripts/sustained-workload.sh` bounded 3-cycle campaign; `scripts/sustained-workload-test.sh` | **PASS**: fresh 2-cycle + resume-to-3 campaign `summary=passed`, 3/3 cycles succeeded, all six checks passed (`totalMs=805/816/845`); self-test `sustained-workload-test: OK` (`5.36s` wall) |
@@ -288,8 +290,8 @@ full re-baseline. Recorded evidence and limits therefore remain:
 - **Feature qualification registry/matrix:** [qualification-levels.md](qualification-levels.md),
   [qualification-registry.json](qualification-registry.json),
   [qualification-matrix.md](qualification-matrix.md). Checks:
-  `scripts/check-qualification-registry.sh` (verified PASS: 22 features;
-  L2=1, L3=2, L4=14, L5=5, L6=0) and `scripts/qualification-matrix.sh --check`
+  `scripts/check-qualification-registry.sh` (verified PASS: 23 features;
+  L2=1, L3=3, L4=14, L5=5, L6=0) and `scripts/qualification-matrix.sh --check`
   (verified PASS: JSON/Markdown up to date). The registry records **L5=5**
   for the workflows covered by the checked-in clean-environment artifact
   (`dataset-promotion`, `local-project-workflows`, `backup-restore`,

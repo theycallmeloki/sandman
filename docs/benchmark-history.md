@@ -407,6 +407,14 @@ scripts/benchmark-history.sh report \
 
 ## Release qualification and CI usage notes
 
+- **Deterministic tool self-test:** `make test-benchmark-history`
+  (`scripts/benchmark-history-test.sh`) exercises record/compare/report,
+  provenance/tamper rejection, and budget integration without running the
+  benchmark suite. It is wired into `make release-qualify`,
+  `scripts/release-check.sh` (gate label `benchmark history tool tests`), CI
+  `correctness`, and the nightly and release `m11-qualification` jobs; a
+  regression fails the gate with a non-zero exit. It does not replace the
+  opt-in full-metrics comparison below.
 - **Smoke CI:** after `scripts/benchmarks.sh --mode smoke --metrics FILE`,
   run `scripts/benchmark-history.sh compare --current FILE --baseline latest
   --config scripts/benchmark-budgets/smoke.yaml`. This combines absolute
