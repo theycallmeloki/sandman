@@ -7,6 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"sandman/client"
+	wsmodel "sandman/internal/workspace"
 )
 
 // BuiltinRegistry returns a fresh registry describing every persisted
@@ -102,6 +105,19 @@ func BuiltinRegistry() *Registry {
 	r.MustRegister(baseline("spout", "spout marker working state under spout/"))
 	r.MustRegister(baseline("store", "repository commit/ref/object/tag state under repos/ and tags/; legacy supersede fields are read-converted by internal/store"))
 	r.MustRegister(baseline("transactions", "staged transaction operations, finish journals, and deployment outcomes under transactions/"))
+	r.MustRegister(Descriptor{
+		Family:         "workspaces",
+		CurrentVersion: 1,
+		Description:    "workspace definitions and the exclusive resource ownership index under workspaces/",
+		Migrations: []Migration{{
+			From:        0,
+			To:          1,
+			Name:        "workspaces-v1",
+			Description: "create the implicit default/default workspace and ownership index; existing repositories and pipelines are owned by default/default; existing workspace records are preserved",
+			Reversible:  true,
+			Apply:       migrateWorkspacesV1,
+		}},
+	})
 	r.MustRegister(Descriptor{
 		Family:         "triggers",
 		CurrentVersion: 2,
@@ -534,6 +550,119 @@ func mutateTriggerLedger(ctx *Context, ledgerPath, ledgerRel, seenPath, seenRel 
 		if err := ctx.Checkpoint("after-remove:" + seenRel); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// migrateWorkspacesV1 creates the implicit default/default workspace record
+// and the exclusive ownership index. Existing workspace definitions and
+// ownership entries are preserved; legacy repositories and pipelines are
+// recorded under default/default so readers can resolve ownership explicitly.
+func migrateWorkspacesV1(ctx *Context) error {
+	root := filepath.Join(ctx.StateDir, wsmodel.DirName)
+	defaultPath := filepath.Join(root, client.DefaultWorkspaceName+".json")
+	if raw, err := os.ReadFile(defaultPath); err == nil {
+		var rec struct {
+			SchemaVersion int `json:"schemaVersion"`
+		}
+		if jerr := json.Unmarshal(raw, &rec); jerr != nil {
+			return fmt.Errorf("%w: workspaces/default.json: %v", ErrCorruptRegistry, jerr)
+		}
+		if rec.SchemaVersion > client.WorkspaceSchemaVersion {
+			return fmt.Errorf("%w: workspaces/default.json schemaVersion %d (supported %d)",
+				ErrNewerVersion, rec.SchemaVersion, client.WorkspaceSchemaVersion)
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("workspaces migration: read default workspace: %w", err)
+	} else {
+		def := wsmodel.Normalize(wsmodel.DefaultDefinition())
+		now := nowTimestamp()
+		rec := wsmodel.Record{
+			SchemaVersion: client.WorkspaceSchemaVersion,
+			Version:       1,
+			ContentHash:   wsmodel.CanonicalHash(def),
+			CreatedAt:     now,
+			UpdatedAt:     now,
+			Definition:    def,
+		}
+		body, err := json.MarshalIndent(rec, "", "  ")
+		if err != nil {
+			return fmt.Errorf("workspaces migration: encode default workspace: %w", err)
+		}
+		body = append(body, '\n')
+		if err := ctx.Checkpoint("before-write:workspaces/default.json"); err != nil {
+			return err
+		}
+		if err := writeFileAtomic(defaultPath, body, 0o600); err != nil {
+			return fmt.Errorf("workspaces migration: write default workspace: %w", err)
+		}
+		if err := ctx.Checkpoint("after-write:workspaces/default.json"); err != nil {
+			return err
+		}
+	}
+
+	ownershipPath := filepath.Join(root, wsmodel.OwnershipFileName)
+	if raw, err := os.ReadFile(ownershipPath); err == nil {
+		var own struct {
+			SchemaVersion int `json:"schemaVersion"`
+		}
+		if jerr := json.Unmarshal(raw, &own); jerr != nil {
+			return fmt.Errorf("%w: workspaces/ownership.json: %v", ErrCorruptRegistry, jerr)
+		}
+		if own.SchemaVersion > client.WorkspaceSchemaVersion {
+			return fmt.Errorf("%w: workspaces/ownership.json schemaVersion %d (supported %d)",
+				ErrNewerVersion, own.SchemaVersion, client.WorkspaceSchemaVersion)
+		}
+		return nil
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("workspaces migration: read ownership index: %w", err)
+	}
+
+	owner := client.WorkspaceOwner{
+		Workspace:   client.DefaultWorkspaceName,
+		Environment: client.DefaultEnvironmentName,
+	}
+	own := client.WorkspaceOwnership{
+		SchemaVersion: client.WorkspaceSchemaVersion,
+		Repos:         map[string]client.WorkspaceOwner{},
+		Pipelines:     map[string]client.WorkspaceOwner{},
+		Deployments:   map[string]client.WorkspaceOwner{},
+	}
+	if entries, err := os.ReadDir(filepath.Join(ctx.StateDir, "repos")); err == nil {
+		for _, entry := range entries {
+			name := entry.Name()
+			if !entry.IsDir() || name == "" || name == "." || name == ".." || name == "spec" || strings.HasPrefix(name, ".") {
+				continue
+			}
+			own.Repos[name] = owner
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("workspaces migration: scan repositories: %w", err)
+	}
+	if entries, err := os.ReadDir(filepath.Join(ctx.StateDir, "pipelines")); err == nil {
+		for _, entry := range entries {
+			name := entry.Name()
+			if entry.IsDir() || !strings.HasSuffix(name, ".json") || strings.HasPrefix(name, ".") {
+				continue
+			}
+			own.Pipelines[strings.TrimSuffix(name, ".json")] = owner
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("workspaces migration: scan pipelines: %w", err)
+	}
+	body, err := json.MarshalIndent(own, "", "  ")
+	if err != nil {
+		return fmt.Errorf("workspaces migration: encode ownership index: %w", err)
+	}
+	body = append(body, '\n')
+	if err := ctx.Checkpoint("before-write:workspaces/ownership.json"); err != nil {
+		return err
+	}
+	if err := writeFileAtomic(ownershipPath, body, 0o600); err != nil {
+		return fmt.Errorf("workspaces migration: write ownership index: %w", err)
+	}
+	if err := ctx.Checkpoint("after-write:workspaces/ownership.json"); err != nil {
+		return err
 	}
 	return nil
 }

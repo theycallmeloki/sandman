@@ -55,6 +55,7 @@ const (
 	RootSecrets       = "secrets"
 	RootRegistry      = "registry"
 	RootPeers         = "peers"
+	RootWorkspaces    = "workspaces"
 )
 
 // Kind distinguishes directory roots from single-file state.
@@ -915,6 +916,35 @@ func all() []Entry {
 			Upgrade:       "plain-text snapshot header; rewritten on startup",
 		},
 		{
+			Name:        RootWorkspaces,
+			Kind:        KindDirectory,
+			Owner:       "workspace.go, api_workspaces.go, internal/workspace",
+			Authority:   Authoritative,
+			Description: "Workspace and environment definitions (workspaces/<name>.json, immutable-versioned) and the exclusive repository/pipeline/deployment ownership index (workspaces/ownership.json). Policies, config, quotas, retention, attribution, and health scope live inside each environment declaration.",
+			Backup:      BackupPolicy{Included: true, Capture: CaptureDirectory},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Workspace definitions and the ownership index restore together; legacy resources with no explicit owner continue to resolve to the implicit default/default workspace.",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "Workspace definitions and ownership are operator-managed and retained; no age pruning.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"workspace definition files parse strictly and match their declared names",
+				"ownership index entries name existing workspaces/environments with exclusive repository/pipeline/deployment owners",
+				"implicit default/default resolves for legacy unowned resources",
+			},
+			Diagnostics: []string{
+				"sandman workspace list", "sandman workspace show <name>",
+				"GET /api/v1/workspaces", "GET /api/v1/workspaces/{name}", "sandman doctor",
+			},
+			SchemaVersion: 1,
+			Upgrade:       "v1 workspace definitions and ownership index; additive fields preserve older records; newer unknown schemaVersion is refused",
+		},
+		{
 			Name:        RootPeers,
 			Kind:        KindFile,
 			Owner:       "registry.go",
@@ -1190,6 +1220,7 @@ func RequiredDaemonRoots() []string {
 		RootSpout, RootTriggers, RootTransactions, RootDeliveries, RootPromotions, RootJournal,
 		RootAudit, RootRecovery, RootHealth, RootArtifacts, RootBackfills,
 		RootMetadata, RootBackups, RootReplayDedup, RootIndexes, RootSecrets, RootRegistry, RootPeers,
+		RootWorkspaces,
 	}
 }
 

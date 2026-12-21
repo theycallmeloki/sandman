@@ -79,6 +79,7 @@ exist.
 | `store` | 1 | `0→1` baseline: repository commit/ref/object/tag layout; legacy `files`/`deleted` supersede fields are converted on read by `internal/store`. |
 | `transactions` | 1 | `0→1` baseline: staged operations, finish journals, and deployment outcomes read-compatible across v0.3.9-v0.3.21. |
 | `triggers` | 2 | `0→1` baseline: legacy bare-count/version-less ledger compatibility; `1→2`: materialize `version: 2`, normalize/deduplicate debits and processed entries, merge and remove legacy `.seen.json` replay-guard sidecars. Ledger write precedes sidecar removal; retry deduplicates. |
+| `workspaces` | 1 | `0→1`: create the implicit `default` workspace and ownership index, assigning existing repositories and pipelines to `default/default`; existing workspace records and ownership entries are preserved, and newer schema versions are refused. |
 
 All built-in migrations are marked `Reversible: true` in the descriptor (`Step`
 reports this in diagnostics). Reversible describes whether the rewritten state
