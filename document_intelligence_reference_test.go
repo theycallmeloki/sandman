@@ -148,6 +148,35 @@ func diStageExampleRoot(t *testing.T) string {
 	return link
 }
 
+func diCopyTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, info.Mode().Perm())
+	})
+	if err != nil {
+		t.Fatalf("copy tree %s -> %s: %v", src, dst, err)
+	}
+}
+
 func diReadTree(t *testing.T, root string) map[string][]byte {
 	t.Helper()
 	out := map[string][]byte{}
@@ -733,12 +762,12 @@ func TestReferenceDocumentIntelligenceQualityQuarantinePromotionRollbackServing(
 			Image: "python:3.12-slim",
 			Cmd:   []string{python, filepath.Join(execRoot, "scripts", "search_api.py")},
 			Env: map[string]string{
-				"PYTHONHASHSEED":        "0",
-				"TZ":                    "UTC",
-				"LC_ALL":                "C.UTF-8",
-				"LANG":                  "C.UTF-8",
-				"INDEX_DIR":             "/sandman/in/index",
-				"EMBED_MODEL_REGISTRY":  filepath.Join(execRoot, "models", "embedding-models.json"),
+				"PYTHONHASHSEED":           "0",
+				"TZ":                       "UTC",
+				"LC_ALL":                   "C.UTF-8",
+				"LANG":                     "C.UTF-8",
+				"INDEX_DIR":                "/sandman/in/index",
+				"EMBED_MODEL_REGISTRY":     filepath.Join(execRoot, "models", "embedding-models.json"),
 				"INDEX_RELOAD_INTERVAL_MS": "50",
 			},
 		},
@@ -1215,4 +1244,97 @@ func diReadFileString(path string) string {
 		return ""
 	}
 	return string(bytes.TrimSpace(data))
+}
+
+// TestReferenceDocumentIntelligenceScriptFailsOnGoldenRegression proves the
+// bounded shell workflow is a regression gate, not only a happy-path smoke
+// test: with a mutated golden whose checksum manifest is updated to match,
+// the script must still fail at the exact golden tree comparison.
+func TestReferenceDocumentIntelligenceScriptFailsOnGoldenRegression(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash is required for the document-intelligence reference script")
+	}
+	if _, err := exec.LookPath("sha256sum"); err != nil {
+		t.Skip("sha256sum is required for the document-intelligence reference script")
+	}
+	_ = diPython(t)
+	root := t.TempDir()
+	scriptDir := filepath.Join(root, "scripts")
+	if err := os.MkdirAll(scriptDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	scriptData, err := os.ReadFile("scripts/document-intelligence-reference-test.sh")
+	if err != nil {
+		t.Fatalf("read reference script: %v", err)
+	}
+	scriptPath := filepath.Join(scriptDir, "document-intelligence-reference-test.sh")
+	if err := os.WriteFile(scriptPath, scriptData, 0o755); err != nil {
+		t.Fatalf("write reference script copy: %v", err)
+	}
+	projectCopy := filepath.Join(root, "examples", "document-intelligence")
+	diCopyTree(t, diExamplePath(t), projectCopy)
+
+	golden := filepath.Join(projectCopy, "expected", "extract", "docs", "digital-report", "extract.json")
+	original, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("read golden: %v", err)
+	}
+	mutated := append(append([]byte{}, original...), '\n')
+	if err := os.WriteFile(golden, mutated, 0o644); err != nil {
+		t.Fatalf("mutate golden: %v", err)
+	}
+	sumsPath := filepath.Join(projectCopy, "expected", "SHA256SUMS")
+	sumsData, err := os.ReadFile(sumsPath)
+	if err != nil {
+		t.Fatalf("read expected SHA256SUMS: %v", err)
+	}
+	sum := fmt.Sprintf("%x", sha256.Sum256(mutated))
+	entry := "expected/extract/docs/digital-report/extract.json"
+	lines := strings.Split(string(sumsData), "\n")
+	updated := false
+	for i, line := range lines {
+		if strings.HasSuffix(line, "  "+entry) {
+			lines[i] = sum + "  " + entry
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		t.Fatalf("expected SHA256SUMS missing entry for %s", entry)
+	}
+	if err := os.WriteFile(sumsPath, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+		t.Fatalf("update expected SHA256SUMS: %v", err)
+	}
+
+	// The regression must be caught at the golden diff, after validation
+	// succeeds; a minimal validate-only fake keeps the check independent of a
+	// freshly built daemon binary.
+	fakeCLI := filepath.Join(root, "fake-sandman")
+	fakeScript := `#!/bin/sh
+for arg in "$@"; do
+  if [ "$arg" = "--json" ]; then
+    printf '%s\n' '{"valid":true,"project":"document-intelligence-reference","summary":{"pipelines":3,"resources":3}}'
+    exit 0
+  fi
+done
+printf 'valid\n'
+`
+	if err := os.WriteFile(fakeCLI, []byte(fakeScript), 0o755); err != nil {
+		t.Fatalf("write fake sandman CLI: %v", err)
+	}
+	cmd := exec.Command("bash", scriptPath)
+	cmd.Env = append(os.Environ(),
+		"SANDMAN_BIN="+fakeCLI,
+		"PYTHONHASHSEED=0",
+		"TZ=UTC",
+		"LC_ALL=C.UTF-8",
+		"LANG=C.UTF-8",
+	)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("reference script passed with a mutated golden:\n%s", out)
+	}
+	if !strings.Contains(string(out), "local extract output differs from expected/extract") {
+		t.Fatalf("reference script failed for an unexpected reason: %v\n%s", err, out)
+	}
 }

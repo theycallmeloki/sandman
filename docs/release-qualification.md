@@ -23,6 +23,7 @@ or opt-in release-review jobs, documented in
 | JSON output contracts | `make test-json-contracts` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run 'JSONContract' . ./client ./internal/cli ./internal/project` | failing contract test name and package |
 | Architecture boundaries | `make test-architecture` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestArchitectureBoundary' .` | forbidden import / mutable package state / forbidden source offender |
 | Mixed-version compatibility matrix | `make test-compatibility` | `go test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .` (old/new CLI/daemon/worker wire contracts, state/backup fixtures, expected outcomes in `testdata/compatibility/expected-outcomes.json`) | failing matrix or compatibility contract test name |
+| Reference document-intelligence workflow | `make test-reference-document-intelligence` | builds a fresh temporary CLI binary and runs `scripts/document-intelligence-reference-test.sh` (pinned fixtures/goldens, ingest/extract/normalize/chunk/embed/search-index/search-api, placement plan, and process-backend stage chain; requires `python3`) | `document-intelligence-reference-test: FAIL: ...` naming the failing stage/check |
 | Benchmark history tool | `make test-benchmark-history` | `scripts/benchmark-history-test.sh` deterministic fixture tests for baseline recording, provenance, tolerance comparisons, and actionable failures (`docs/benchmark-history.md`) | failing history-tool self-test assertion |
 | Benchmark budget config validation | `make benchmark-budgets` | `scripts/check-benchmark-budgets --validate-config --config scripts/benchmark-budgets/smoke.yaml --config scripts/benchmark-budgets/full.yaml` | config file and invalid definition / invariant / comparison |
 | Smoke benchmark profile | `make benchmark-smoke` | validates configs, runs `scripts/benchmarks.sh --mode smoke` under a 10m wall-clock timeout with a temporary metrics file, then evaluates `scripts/benchmark-budgets/smoke.yaml` | invariant, hard bound, or budget checker result |
@@ -79,8 +80,9 @@ Release qualification also gates the declared feature qualification levels:
 
  `make release-qualify` runs the deterministic gate set:
 lifecycle/state docs policy, third-audit, fourth-audit, lifecycle, JSON
-contracts, architecture boundaries, compatibility matrix, benchmark history
-tool tests, and benchmark budget config validation. It excludes
+contracts, architecture boundaries, compatibility matrix, released-binary
+compatibility harness self-test, reference document-intelligence workflow,
+benchmark history tool tests, and benchmark budget config validation. It excludes
 `benchmark-smoke` because timing-based smoke budgets
 belong in the dedicated CI/smoke gate, and excludes full benchmarks and
 conformance.
@@ -155,11 +157,22 @@ docs check only.
 All steps use `-count=1` in the bounded target commands, have a job or step
 timeout, and use no retries or `continue-on-error`.
 
-`.github/workflows/sdk.yml` keeps the Python SDK path bounded and
+ `.github/workflows/sdk.yml` keeps the Python SDK path bounded and
 deterministic: superseded runs are canceled, unit tests/build/install smoke
 steps have per-step timeouts plus `timeout` wrappers, `PYTHONHASHSEED=0` and
 `TZ=UTC` are pinned, and offline unit CI keeps `SANDMAN_TEST_INTEGRATION=0`
 so opt-in real-daemon integration tests do not run implicitly.
+
+`.github/workflows/reference-document-intelligence.yml` runs the document-
+intelligence reference workflow (`make test-reference-document-intelligence`)
+on every push to `main`, pull request, and manual dispatch. It pins Go from
+`go.mod` and Python 3.12, fixes locale/hash seed, has job/step timeouts, uses
+no retries or `continue-on-error`, and uploads the workflow log as a failure
+artifact. Regression in any pinned fixture/golden digest, deterministic stage
+output, quality contract, placement plan, or search-serving check fails the
+job. The workflow requires only a standard Linux runner (no Docker, network,
+Kubernetes, or GPU); the root Go promotion/rollback/serving fixture remains
+covered by the Go workflow's root test step.
 
 ## Lifecycle/state documentation policy
 

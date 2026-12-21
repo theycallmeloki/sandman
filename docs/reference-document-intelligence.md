@@ -676,6 +676,26 @@ CI runs the reference as a bounded, deterministic integration workflow
 release qualification. It never skips required stages silently; missing
 required runtime capability fails with a named diagnostic.
 
+Implemented wiring in this tree: the checked-in reference assets live under
+`examples/document-intelligence/`. The workflow runs on push to `main`, pull
+requests, and manual dispatch, pins Go from `go.mod` and Python 3.12, and
+executes `scripts/document-intelligence-reference-test.sh` via the Make target
+(a fresh CLI binary is built into a temporary directory). That script covers
+the committed CPU/golden lane: fixture/golden checksums, `sandman validate`,
+deterministic ingest/extract/normalize/chunk/embed/search-index trees,
+quality contracts and degraded failures, placement-plan checks for declared
+CPU/GPU placement (with no GPU execution fabricated), the process-backend
+CPU stage chain, embedding cache/model v1-v2 switch, and live `search-api`
+serving/error/reload checks. The root Go fixture
+`TestReferenceDocumentIntelligence...` covers quality quarantine,
+promotion/rollback, and search-api reload/serving and runs in the Go
+workflow's root test step. The target is also part of `make release-qualify`
+and `scripts/release-check.sh`; any golden, determinism, quality, placement,
+or serving regression fails with the failing check named. GPU execution,
+MinIO, and container-image lanes requiring hardware or services absent from
+the standard runner are not claimed by this workflow; the GPU placement
+declaration is validated but no GPU work is executed.
+
 Environment controls: `PYTHONHASHSEED=0`, `TZ=UTC`,
 `LC_ALL=C.UTF-8`, fixed seeds/thread counts, no network during transforms,
 pinned base/model/image digests, temporary daemon state/prefix per test,

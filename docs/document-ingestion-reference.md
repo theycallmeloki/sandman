@@ -143,6 +143,10 @@ check_extract: FAILED with 1 error(s)
 ## Running the reference test
 
 ```sh
+# builds a fresh CLI binary from this checkout, then runs the workflow
+make test-reference-document-intelligence
+
+# or run the shell script directly against an existing binary:
 export PATH="$HOME/.local/bin:$PATH"
 bash scripts/document-intelligence-reference-test.sh
 ```
@@ -150,9 +154,12 @@ bash scripts/document-intelligence-reference-test.sh
 Environment: `SANDMAN_BIN` may point at a specific CLI binary; otherwise
 `sandman` is resolved from `PATH` (falling back to `./sandman` or
 `$HOME/.local/bin/sandman`). `SANDMAN_ADDR`, `SANDMAN_AUTH_*`, and
-`SANDMAN_STATE` from the caller are stripped for sandbox commands.
+`SANDMAN_STATE` from the caller are stripped for sandbox commands. The Make
+target builds into a temporary directory and passes `SANDMAN_BIN`, so a
+system-installed binary cannot mask the checkout. Python 3 is required; a
+missing runtime or CLI fails with a named diagnostic.
 
-The script runs in ~25 seconds and performs bounded, real checks:
+The script performs bounded, real checks:
 
 1. `sha256sum -c` for `fixtures/SHA256SUMS` and `expected/SHA256SUMS`.
 2. `sandman validate` (human and `--json`) on the committed project, plus
@@ -198,6 +205,26 @@ described in the `sandman-p7y` section above.
 
 All daemon state, logs, and temporary trees are under a `mktemp` directory
 outside the repository and cleaned up by an `EXIT` trap.
+
+### Continuous CI
+
+`.github/workflows/reference-document-intelligence.yml` runs
+`make test-reference-document-intelligence` on every push to `main`, every
+pull request, and manual `workflow_dispatch`. It pins Go from `go.mod` and
+Python 3.12, sets `PYTHONHASHSEED=0`, `TZ=UTC`, and `LC_ALL=C.UTF-8`, bounds
+the job/step with timeouts, and never retries or uses `continue-on-error`.
+Every step above is a required assertion: a fixture or golden digest mismatch,
+non-deterministic output, quality-contract failure, placement mismatch, or
+search-serving mismatch fails the workflow, and the workflow log is uploaded
+as a failure artifact.
+
+The same target is part of `make release-qualify` and
+`scripts/release-check.sh`. The root Go fixture
+`go test -run '^TestReferenceDocumentIntelligence' -count=1 .` (promotion,
+rollback, quarantine, and search-api reload/serving) is already run by the Go
+workflow's root test step. The CI workflow runs the deterministic CPU/oracle
+lane and validates the GPU placement/resource declaration and unplaceable plan
+without fabricating GPU execution (see [Limitations](#limitations)).
 
 ### Limit of the process-backend execution
 

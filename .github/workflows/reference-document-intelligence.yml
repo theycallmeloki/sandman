@@ -1,0 +1,86 @@
+# Continuous CI for the document-intelligence reference project
+# (bead sandman-6do; assets under examples/document-intelligence).
+#
+# Runs the bounded deterministic reference workflow on every push to main,
+# every pull request, and manual dispatch: pinned fixtures and expected
+# golden outputs, sandman validate, deterministic ingest/extract/normalize/
+# chunk/embed/search-index trees, placement-plan checks, the process-backend
+# stage chain, and the live search-api serving checks. No Docker, Kubernetes,
+# GPU, or network access is required; the test script builds nothing itself
+# (the Make target builds a fresh CLI binary from this checkout) and reports a
+# named diagnostic when python3 or the CLI is missing.
+#
+# Failure semantics: there are no retries and no continue-on-error. Any
+# fixture/golden digest mismatch, non-deterministic output, quality-contract
+# regression, placement mismatch, or search-serving mismatch fails the step
+# visibly with the failing workflow stage named. The job/step/test timeouts
+# keep a hang from burning the runner. The failure log is uploaded as an
+# artifact for diagnosis.
+
+name: Reference document intelligence
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+concurrency:
+  group: reference-document-intelligence-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Transform/tree digests and ordering are locale/hash-seed sensitive.
+  PYTHONHASHSEED: "0"
+  TZ: UTC
+  LC_ALL: C.UTF-8
+  LANG: C.UTF-8
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify required runtimes
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! command -v python3 >/dev/null 2>&1; then
+            echo "::error title=Python 3 missing::python3 is required for the document-intelligence reference workflow" >&2
+            exit 1
+          fi
+          python3 --version
+          go version
+
+      - name: Run reference document-intelligence workflow
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          make test-reference-document-intelligence 2>&1 | tee reference-document-intelligence.log
+
+      - name: Upload reference workflow failure log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reference-document-intelligence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reference-document-intelligence.log
+          retention-days: 30
+          if-no-files-found: warn
