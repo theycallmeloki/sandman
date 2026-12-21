@@ -52,11 +52,11 @@ const (
 )
 
 // supportedSourceTypes is the stable list of compiled-in source types.
-const supportedSourceTypes = "s3, postgres, parquet, arrow, huggingface, http"
+const supportedSourceTypes = "s3, postgres, parquet, arrow, huggingface, http, kafka"
 
 func isSupportedSourceType(typ string) bool {
 	switch typ {
-	case "s3", "postgres", "parquet", "arrow", "huggingface", "http":
+	case "s3", "postgres", "parquet", "arrow", "huggingface", "http", "kafka":
 		return true
 	}
 	return false
@@ -448,6 +448,58 @@ func httpSourceSchema() *fieldSchema {
 	})
 }
 
+func kafkaSASLSchema() *fieldSchema {
+	return mapSchema(map[string]*fieldSchema{
+		"mechanism": scalar(kindString),
+		"username":  scalar(kindString),
+		"password":  secretRefSchema(),
+	})
+}
+
+func kafkaTLSSchema() *fieldSchema {
+	return mapSchema(map[string]*fieldSchema{
+		"caCertSecretRef":     scalar(kindString),
+		"clientCertSecretRef": scalar(kindString),
+		"clientKeySecretRef":  scalar(kindString),
+		"serverName":          scalar(kindString),
+	})
+}
+
+func kafkaSecuritySchema() *fieldSchema {
+	return mapSchema(map[string]*fieldSchema{
+		"protocol": scalar(kindString),
+		"sasl":     kafkaSASLSchema(),
+		"tls":      kafkaTLSSchema(),
+	})
+}
+
+func kafkaMappingSchema() *fieldSchema {
+	return mapSchema(map[string]*fieldSchema{
+		"format": scalar(kindString),
+		"fields": &fieldSchema{kind: kindStringMap},
+	})
+}
+
+func kafkaSourceSchema() *fieldSchema {
+	return mapSchema(map[string]*fieldSchema{
+		"type":                  scalar(kindString),
+		"brokers":               listSchema(scalar(kindString)),
+		"topic":                 scalar(kindString),
+		"consumerGroup":         scalar(kindString),
+		"initialOffset":         scalar(kindString),
+		"offsetMode":            scalar(kindString),
+		"groupSessionTimeout":   scalar(kindString),
+		"groupRebalanceTimeout": scalar(kindString),
+		"requestTimeout":        scalar(kindString),
+		"pollTimeout":           scalar(kindString),
+		"maxRecordsPerBatch":    scalar(kindInt),
+		"maxBytesPerBatch":      scalar(kindSize),
+		"onMalformed":           scalar(kindString),
+		"security":              kafkaSecuritySchema(),
+		"mapping":               kafkaMappingSchema(),
+	})
+}
+
 func targetSchema() *fieldSchema {
 	return mapSchema(map[string]*fieldSchema{
 		"repository":   scalar(kindString),
@@ -532,6 +584,8 @@ func walkRoot(root *yaml.Node, sourceType string, sourceState int, c *diagCollec
 					walkSchema(vn, huggingFaceSourceSchema(), "source", c)
 				case "http":
 					walkSchema(vn, httpSourceSchema(), "source", c)
+				case "kafka":
+					walkSchema(vn, kafkaSourceSchema(), "source", c)
 				default:
 					walkSchema(vn, datasetSourceSchema(), "source", c)
 				}
@@ -860,6 +914,9 @@ func convertSizeFields(raw map[string]any) *sizeFieldError {
 		if err := convertSizeAt(source, "maxObjectBytes", "source.maxObjectBytes"); err != nil {
 			return err
 		}
+		if err := convertSizeAt(source, "maxBytesPerBatch", "source.maxBytesPerBatch"); err != nil {
+			return err
+		}
 		if ext, ok := source["extraction"].(map[string]any); ok {
 			if err := convertSizeAt(ext, "maxBytesPerCommit", "source.extraction.maxBytesPerCommit"); err != nil {
 				return err
@@ -976,6 +1033,8 @@ func validateSemantics(d *client.Connector, raw map[string]any, c *diagCollector
 		validateHuggingFace(&d.Source, sourceRaw, c)
 	case "http":
 		validateHTTP(&d.Source, sourceRaw, c)
+	case "kafka":
+		validateKafka(&d.Source, sourceRaw, c)
 	default:
 		c.add(DiagUnsupportedSource, "source.type", 1, fmt.Sprintf("unsupported source type %q; supported types: %s", d.Source.Type, supportedSourceTypes))
 	}

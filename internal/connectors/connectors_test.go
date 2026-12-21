@@ -153,7 +153,7 @@ func TestParseStrictSchemaAndValidationErrors(t *testing.T) {
 		{"duplicate key", strings.Replace(s3Declaration, "  bucket: raw-documents", "  bucket: raw-documents\n  bucket: other", 1), DiagDuplicateField, "source.bucket"},
 		{"inline credential", strings.Replace(s3Declaration, "    accessKeyId:\n      secretRef: minio-access-key", "    accessKeyId: literal-value", 1), DiagSecretValue, "source.credentials.accessKeyId"},
 		{"inline password", strings.Replace(postgresDeclaration, "  password:\n    secretRef: pg-password", "  password: literal-secret", 1), DiagSecretValue, "source.password"},
-		{"unsupported source", strings.Replace(s3Declaration, "  type: s3", "  type: kafka", 1), DiagUnsupportedSource, "source.type"},
+		{"unsupported source", strings.Replace(s3Declaration, "  type: s3", "  type: sftp", 1), DiagUnsupportedSource, "source.type"},
 		{"wrong scalar type", strings.Replace(s3Declaration, "  pathStyle: true", "  pathStyle: notabool", 1), DiagInvalidType, "source.pathStyle"},
 		{"wrong field for source", strings.Replace(s3Declaration, "  endpoint: https://minio.internal:9000", "  host: db.internal", 1), DiagUnknownField, "source.host"},
 		{"bad interval", strings.Replace(s3Declaration, "  interval: 5m", "  interval: 5s", 1), DiagInvalidValue, "schedule.interval"},

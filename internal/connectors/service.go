@@ -63,6 +63,7 @@ func NewService(stateDir string, lookup SecretLookup) *Service {
 	s.adapters["arrow"] = NewArrowAdapter(s.repo, s.store)
 	s.adapters["huggingface"] = NewHuggingFaceAdapter(s.repo, s.store)
 	s.adapters["http"] = NewHTTPAdapter(s.repo, s.store)
+	s.adapters["kafka"] = NewKafkaAdapter(s.repo, s.store)
 	// Reconcile durable journals left by a previous process before any status
 	// or admission observes a stale active run.
 	_ = s.Recover()
@@ -95,6 +96,9 @@ func (s *Service) SetRepositoryStore(repo *repostore.Store) {
 	}
 	if _, ok := s.adapters["http"]; ok {
 		s.adapters["http"] = NewHTTPAdapter(repo, s.store)
+	}
+	if _, ok := s.adapters["kafka"]; ok {
+		s.adapters["kafka"] = NewKafkaAdapter(repo, s.store)
 	}
 }
 
@@ -619,6 +623,15 @@ func (s *Service) statusLocked(name string) (client.ConnectorStatus, error) {
 	}
 	if rec.Definition.Source.Type == "http" && rec.Definition.Source.AllowInsecureHTTP {
 		st.Warnings = append(st.Warnings, "HTTP source permits plaintext HTTP for loopback endpoints (allowInsecureHttp: true)")
+	}
+	if rec.Definition.Source.Type == "kafka" {
+		protocol := "PLAINTEXT"
+		if sec := rec.Definition.Source.Security; sec != nil && sec.Protocol != "" {
+			protocol = sec.Protocol
+		}
+		if protocol == "PLAINTEXT" || protocol == "SASL_PLAINTEXT" {
+			st.Warnings = append(st.Warnings, fmt.Sprintf("Kafka source uses plaintext transport (security.protocol: %s); use SSL or SASL_SSL outside local development", protocol))
+		}
 	}
 	if len(st.Warnings) == 0 {
 		st.Warnings = nil
