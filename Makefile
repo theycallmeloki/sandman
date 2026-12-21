@@ -125,13 +125,14 @@ test-lifecycle:
 # (docs/workflow-invariants.md). One in-process chain through the real daemon
 # HTTP API and store: ingest -> train -> validate -> promote -> backfill ->
 # replay -> backup -> restore -> rollback -> GC -> replay again, with
-# assertions and stage-labelled failures at every stage, plus the bounded
-# intermediate-boundary fault-injection matrix (ingest through GC). Wired
-# into release-qualify, scripts/release-check.sh, CI correctness, nightly,
-# and the release qualification job.
+# assertions and stage-labelled failures at every stage, the bounded
+# intermediate-boundary fault-injection matrix (ingest through GC), and the
+# retained-revision/provenance/restore invariant companion. Wired into
+# release-qualify, scripts/release-check.sh, CI correctness, nightly, and the
+# release qualification job.
 test-workflow-invariants:
-	@echo "==> long-chain workflow invariant harness and boundary fault matrix"
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestWorkflowInvariant(LongChain|BoundaryFaults)$$' .
+	@echo "==> long-chain workflow invariant harness, retained-revision provenance, and boundary fault matrix"
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestWorkflowInvariant(LongChain|BoundaryFaults|RetainedRevisionsAndProvenance)$$' .
 
 # test-json-contracts: stable JSON output/error-envelope contracts
 # (docs/json-contracts.md). The unanchored regex picks up both

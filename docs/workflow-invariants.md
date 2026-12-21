@@ -10,6 +10,11 @@ matrix: it injects one deterministic failure at each intermediate boundary
 (ingest, train, validate, promote, backfill, backup, restore, rollback, GC)
 and verifies recovery/reconciliation, idempotent retry/restart, and
 invariant preservation with the same stage-labelled failures.
+`TestWorkflowInvariantRetainedRevisionsAndProvenance`
+(`workflow_revision_invariant_test.go`) asserts retained-revision
+readability, complete reverse provenance and quality evidence, no rejected
+auto-promotion, replay equivalence, attribution, and non-duplicated restored
+operations across retention and backup/restore.
 
 ```text
 ingest -> train -> validate -> promote -> backfill -> replay
@@ -29,6 +34,8 @@ CGO_ENABLED=0 go test -count=1 -timeout 5m \
   -run '^TestWorkflowInvariantLongChain$' .
 CGO_ENABLED=0 go test -count=1 -timeout 5m \
   -run '^TestWorkflowInvariantBoundaryFaults$' .
+CGO_ENABLED=0 go test -count=1 -timeout 5m \
+  -run '^TestWorkflowInvariantRetainedRevisionsAndProvenance$' .
 ```
 
 The same target is wired into `make release-qualify`,
@@ -59,6 +66,23 @@ external service is used.
 | Rollback | A rollback plan and apply restore `validate@production` from the promoted v2 to v1. | Plan is dry-run, applyable, names the promotion and rollback revision; apply completes as a rollback of the promotion, moves production v2->v1, leaves candidate/backfill/replay branches intact; same-key retry is replayed without another branch move; production serves v1 bytes. |
 | GC | An unreferenced orphan blob is planted in the restored state; GC plan is inspected, ID dry-run verified, then garbage collection is applied through the API. | Plan is read-only (whole state tree unchanged), reports exactly the orphan unreferenced candidate, and does not delete it; apply deletes the orphan, preserves reachable blobs/branches/jobs/quality evidence, leaves no further blob candidates, serves all revisions, and passes the metadata `check`. |
 | Replay again | After restore, rollback, and GC, the v2 validate job is replayed in full mode on the restored daemon. | New replay job succeeds with pinned digest, manifest lineage, byte-identical validation output, and quality evidence; replay branch head equals the new output while production stays rolled back to v1 and candidate/replay branches are unchanged. |
+
+## Retained revision, provenance, and restore invariants
+
+`TestWorkflowInvariantRetainedRevisionsAndProvenance` reuses the same
+in-process daemon/client fixture and adds a bounded retention and
+backup/restore pass over retained revisions and a deliberately
+quality-rejected output branch:
+
+| Area | Invariants asserted |
+| --- | --- |
+| Rejected output branch | A quality-rejected job on a production output branch settles `failure` with a failed `requiredPaths` check, abandons its managed output commit, leaves the production branch at its prior head, creates no promotion record, and produces a quality-rejected, non-eligible provenance entry; planning and applying an explicit promotion of the rejected revision are refused without moving the branch. |
+| Retained revisions | After retention prunes job scratch/logs and collects an unreferenced orphan blob, every retained raw/live/backfill/replay revision remains readable with byte-exact file sets and unchanged branch heads; protected quality evidence remains present and GC reports no remaining blob candidates. |
+| Provenance and quality evidence | Every retained produced revision resolves through the reverse provenance index with `complete` true, no gaps, one matching producer job, frozen input bindings/commit provenance, manifest/pipeline-version/execution-plan evidence digests, and an assessment bound to a passing quality contract; external source revisions stay explicit external non-eligible entries. |
+| No rejected auto-promotion | Rejected revisions and their promotion attempts never advance production or create applied promotion/delivery state; a rejected promotion record remains rejected after restore. |
+| Replay equivalence | Replaying the v2 train job yields a distinct output commit with byte-identical files, matching plan comparison, matching frozen input bindings and manifest intent/datum counts (modulo the pinned image reference), and identical quality-check outcomes; repeated replay requests deduplicate to the same job. |
+| Restore and no duplicate operations | A deep restore drill and freshly started daemon preserve branch heads, retained revision bytes, provenance, quality evidence, promotion/backfill/replay records, and the exact job set. Same-key promotion retry on the restored daemon replays the stored record without moving a branch, adding a delivery, job, or promotion record; repeated replay deduplicates without adding jobs; completed backfill items are not re-dispatched. |
+| Attribution | Per-job usage documents measure timing/transfer/storage with explicit CPU measurement or unavailable state, live pipeline usage counts only live jobs (historical replay/backfill excluded), the usage report reconciles live/historical flags and totals, storage attribution reconciles to storage totals, and all of these survive retention and restore. |
 
 ## Intermediate boundary fault matrix
 
