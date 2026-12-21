@@ -1,0 +1,11 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: metadata-endpoint
+source:
+  type: huggingface
+  endpoint: https://169.254.169.254
+  repoType: dataset
+  repoId: acme/corpus
+target:
+  repository: raw
+  branch: main

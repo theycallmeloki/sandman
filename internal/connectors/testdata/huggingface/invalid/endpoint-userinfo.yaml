@@ -1,0 +1,11 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: embedded-credentials
+source:
+  type: huggingface
+  endpoint: https://user:dummy-userinfo-secret@hf-mirror.internal
+  repoType: dataset
+  repoId: acme/corpus
+target:
+  repository: raw
+  branch: main

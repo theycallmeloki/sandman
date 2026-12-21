@@ -16,7 +16,8 @@ import (
 // process (or an earlier failed attempt):
 //
 //   - a pending finished commit recorded by a source adapter (S3, PostgreSQL,
-//     Parquet/Arrow dataset) is applied to the connector checkpoint and its
+//     Parquet/Arrow dataset, Hugging Face) is applied to the connector
+//     checkpoint and its
 //     run is marked succeeded, exactly once;
 //   - a pending result whose commit did not finish or whose target branch no
 //     longer points at it is discarded and the run settles failed without

@@ -84,6 +84,14 @@ type ConnectorSource struct {
 	Username        string                       `json:"username,omitempty"`
 	Password        *ConnectorSecretRef          `json:"password,omitempty"`
 	Extraction      *ConnectorPostgresExtraction `json:"extraction,omitempty"`
+
+	// Hugging Face Hub datasets/models. Endpoint, Prefix, Include, Exclude,
+	// MaxObjectBytes, and AllowInsecureHTTP are shared with S3; Token names
+	// an optional secret reference and is never an inline value.
+	RepoType string              `json:"repoType,omitempty"` // dataset | model
+	RepoID   string              `json:"repoId,omitempty"`
+	Revision string              `json:"revision,omitempty"`
+	Token    *ConnectorSecretRef `json:"token,omitempty"`
 }
 
 // ConnectorTarget is the single repository branch and tree prefix a connector

@@ -1,0 +1,11 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: plaintext-remote
+source:
+  type: huggingface
+  endpoint: http://hf-mirror.internal
+  repoType: dataset
+  repoId: acme/corpus
+target:
+  repository: raw
+  branch: main

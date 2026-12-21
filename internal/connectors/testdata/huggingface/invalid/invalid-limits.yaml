@@ -1,0 +1,12 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: invalid-limits
+source:
+  type: huggingface
+  repoType: dataset
+  repoId: acme/corpus
+target:
+  repository: raw
+  branch: main
+limits:
+  maxObjects: 2000000
