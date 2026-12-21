@@ -50,7 +50,7 @@ Evidence labels used below:
 | M11 | Deep semantic consistency check C10 and reverse-provenance index design contract C11 | [deep-check.md](deep-check.md), [ADR 0007](adr/0007-deep-consistency-check.md), `internal/consistency`, [ADR 0010](adr/0010-reverse-provenance-index.md) |
 | M12 | Adoption/integration design contracts C12: source connectors/cloud connectors, dataset contracts, event bus, workspace environments | [ADR 0008](adr/0008-source-connectors.md), [cloud-connector-abstraction.md](cloud-connector-abstraction.md), [ADR 0011](adr/0011-dataset-contracts.md), [adr 0012](adr/0012-event-bus.md), [ADR 0013](adr/0013-workspace-environments.md), schema files under `docs/` |
 | M13 | Qualification, operator-experience, benchmark-history, released-binary compatibility, and sustained-workload evidence tooling | [qualification-levels.md](qualification-levels.md), [operator-experience-metrics.md](operator-experience-metrics.md), [clean-environment-qualification.md](clean-environment-qualification.md), [benchmark-history.md](benchmark-history.md), [compatibility-binary-matrix.md](compatibility-binary-matrix.md), [sustained-workload.md](sustained-workload.md) |
-| M14 | Fourth-audit verification/evidence index, permanent C1-C8 fixture map, operator acceptance checklist/runbook index, correctness invariants, and L3/L4 real daemon/CLI plus multi-machine/mixed-version qualification evidence (this change) | This document, [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), [`qualification-evidence.md`](qualification-evidence.md), [correctness-invariants.md](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12), [correctness-invariants.md](correctness-invariants.md#10-enforcement-and-ci) |
+| M14 | Fourth-audit verification/evidence index, permanent C1-C8 fixture map, operator acceptance checklist/runbook index, correctness invariants, long-chain workflow invariant harness (`make test-workflow-invariants`), and L3/L4 real daemon/CLI plus multi-machine/mixed-version qualification evidence (this change) | This document, [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), [`qualification-evidence.md`](qualification-evidence.md), [`workflow-invariants.md`](workflow-invariants.md), [correctness-invariants.md](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12), [correctness-invariants.md](correctness-invariants.md#10-enforcement-and-ci) |
 
 ## Verification commands at a glance
 
@@ -76,6 +76,9 @@ make test-backup-properties
 
 # M11 bounded benchmark profile (transfer/indexed smoke + budget + transfer faults)
 make benchmark-m11
+
+# Long-chain workflow invariants, boundary faults, and retained-revision provenance
+make test-workflow-invariants
 
 # Shared M11 qualification gate set
 make qualify-m11
@@ -104,7 +107,15 @@ compatibility, and benchmark gates are wired into `make qualify-m11`,
 `make release-qualify`, `scripts/release-check.sh`, CI `correctness`, the
 nightly `m11-qualification` job, and the release workflow's
 `m11-qualification` job; any failure exits non-zero with the failing
-gate/test name.
+gate/test name. The bounded workflow invariant harness
+(`make test-workflow-invariants`: `TestWorkflowInvariantLongChain`,
+`TestWorkflowInvariantBoundaryFaults`, and
+`TestWorkflowInvariantRetainedRevisionsAndProvenance`) is wired into
+`make release-qualify`, `scripts/release-check.sh`, CI `correctness`, the
+nightly `m11-qualification` job, and the release workflow's
+`m11-qualification` job (a dependency of release publishing); any failure
+exits non-zero naming the failing stage/invariant or retained-revision/
+provenance assertion ([workflow-invariants.md](workflow-invariants.md)).
 
 ## Finding resolution evidence (C1-C12)
 
@@ -144,6 +155,7 @@ no `make`, and the M11 targets below were run with `make` in this worktree):
 | `internal/backup` deep-drill commands | **PASS** |
 | M11 backup property and fault-injection fixtures (`make test-backup-properties`) | **PASS** |
 | M11 bounded benchmark profile (`make benchmark-m11`) | **PASS** |
+| Long-chain workflow invariants, boundary faults, and retained-revision provenance (`make test-workflow-invariants`) | **PASS**: `ok sandman` (`2.215s`) |
 | `scripts/check-qualification-registry.sh` | **PASS**: `22 features (L1=0, L2=1, L3=2, L4=14, L5=5, L6=0)` with the M10 fixture/gate evidence linked |
 | `scripts/qualification-matrix.sh --check` | **PASS**: generated JSON/Markdown up to date (`22 features`, `implemented=22`, `operatorQualified=5`, `releaseQualified=0`) |
 | `scripts/benchmark-history-test.sh` | Pending/see below |

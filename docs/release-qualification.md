@@ -24,7 +24,7 @@ or opt-in release-review jobs, documented in
 | M11 deep-check consistency fixtures | `make test-deep-check` | bounded tests in `./internal/consistency` (`TestPerCheckViolations`, `TestDefaultDoesNotHashAndVerifyBlobsDoes`, `TestAllowancesAndInFlight`, `TestScopesAndErrors`, `TestExplicitJobDeletionAndBackupAllowances`, `TestBoundsAndDeterminism`), `TestDeepCheckAPIContractAndReadOnly` in `.`, `TestCheckDeepCLIContract` in `./internal/cli`, and `TestRunDrillDeepValid`/`TestRunDrillDeepViolationAndSkipRecordCheck` in `./internal/backup`, each `-count=1 -timeout 5m` | failing `TestPerCheck...`/`TestDeepCheck...`/`TestCheckDeep...`/`TestRunDrillDeep...` name names the finding/contract |
 | M11 backup property and fault-injection fixtures | `make test-backup-properties` | bounded tests in `.` (`TestBackupConcurrentWritesRestoreProperty`, capture barrier/all-roots/backfill/archive/reverse-reference/restored-daemon properties, and `TestPersistenceFault*`) plus `TestSemanticVerifier*`/`TestCapturePlanOrdersDependentsBeforeTargets` in `./internal/backup`, each `-count=1 -timeout 5m` | failing property/fault test name names the concurrent backup, restore, or boundary invariant |
 | Deterministic lifecycle models | `make test-lifecycle` | bounded seeded campaigns in `./internal/lifecycle` (`seeds=1..32`, max-steps `64`, 30s per-campaign ceiling, 5m timeout by default) | failing seed/iteration, trace, and 1-minimal shrunk trace |
-| Long-chain workflow invariants and boundary faults | `make test-workflow-invariants` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestWorkflowInvariant(LongChain\|BoundaryFaults)$' .` (one deterministic in-process chain: ingest -> train -> validate -> promote -> backfill -> replay -> backup -> restore -> rollback -> GC -> replay again, plus bounded fault injection at each intermediate boundary with recovery/idempotency checks; [workflow-invariants.md](workflow-invariants.md)) | `workflow invariant stage "<stage>": ...` naming the failing stage and invariant |
+| Long-chain workflow invariants, boundary faults, and retained-revision provenance | `make test-workflow-invariants` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestWorkflowInvariant(LongChain\|BoundaryFaults\|RetainedRevisionsAndProvenance)$' .` (one deterministic in-process chain: ingest -> train -> validate -> promote -> backfill -> replay -> backup -> restore -> rollback -> GC -> replay again; bounded fault injection at each intermediate boundary with recovery/idempotency checks; and retained-revision readability, complete reverse provenance/quality evidence, rejected-revision non-promotion, replay equivalence, and restore without duplicate operations; [workflow-invariants.md](workflow-invariants.md)) | `workflow invariant stage "<stage>": ...` naming the failing stage and invariant, or the failing retained-revision/provenance assertion |
 | JSON output contracts | `make test-json-contracts` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run 'JSONContract' . ./client ./internal/cli ./internal/project` | failing contract test name and package |
 | Dataset contract and drift fixtures | `make test-contracts` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestDatasetContractFixture' . ./internal/contracts` (`testdata/contracts/expected-outcomes.json`, [dataset-contracts.md](dataset-contracts.md)) | failing `TestDatasetContractFixture...` name names the parse/conformance/compatibility/drift/API case |
 | Architecture boundaries | `make test-architecture` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestArchitectureBoundary' .` | forbidden import / mutable package state / forbidden source offender |
@@ -106,10 +106,11 @@ operator/SDK assessment surface fixtures) used by CI correctness, nightly,
 release publishing, release-qualify, and release-check. `make qualify-m11` is
 the shared bounded M11 subset (deep-check, backup
 properties, compatibility matrix, released-binary compatibility self-test,
-and M11 benchmark profile) used by CI, nightly, and release publishing. It
-excludes `benchmark-smoke` because timing-based smoke budgets
-belong in the dedicated CI/smoke gate, and excludes full benchmarks and
-conformance.
+and M11 benchmark profile) invoked directly by release publishing; CI
+correctness and nightly run the same individual targets plus the workflow
+invariant step. It excludes `benchmark-smoke` because timing-based smoke
+budgets belong in the dedicated CI/smoke gate, and excludes full benchmarks
+and conformance.
 
 `make test-third-audit` uses the unanchored `^TestThirdAudit` prefix, so new
 `TestThirdAuditFixture...` tests are picked up automatically without a
@@ -190,16 +191,17 @@ All steps use `-count=1` in the bounded target commands, have a job or step
 timeout, and use no retries or `continue-on-error`.
 
 `.github/workflows/nightly.yml` runs the bounded M10 gate in a dedicated
-`m10-qualification` job (`make qualify-m10`), the same bounded M11 target set
-in a dedicated `m11-qualification` job (`make test-deep-check`,
-`make test-backup-properties`, `make test-compatibility`,
-`make test-compatibility-binary`, `make benchmark-m11`), plus the
-long-chain workflow invariant harness (`make test-workflow-invariants`), with
-step timeouts, alongside the existing full stress/race/conformance/100k
-jobs. `.github/workflows/release.yml` runs `make qualify-m10` in a dedicated
-`m10-qualification` job, and `make qualify-m11` and
-`make test-workflow-invariants` in a dedicated `m11-qualification` job; the
-`release` job depends on both, so an M10 correctness/revision-assessment/
+`m10-qualification` job (`make qualify-m10`), and the same bounded M11 target
+set plus the workflow invariant harness in a dedicated `m11-qualification`
+job (`make test-deep-check`, `make test-backup-properties`,
+`make test-workflow-invariants`, `make test-compatibility`,
+`make test-compatibility-binary`, `make benchmark-m11`), with per-step
+timeouts, alongside the existing full stress/race/conformance/100k jobs.
+`.github/workflows/release.yml` runs `make qualify-m10` in a dedicated
+`m10-qualification` job, and `make qualify-m11` plus a separate
+`make test-workflow-invariants` step in a dedicated `m11-qualification` job
+(10-minute step timeout; the harness is not duplicated inside `qualify-m11`);
+the `release` job depends on both, so an M10 correctness/revision-assessment/
 promotion-surface regression, M11 fixture, workflow invariant, or budget
 regression blocks publishing a release.
 
@@ -311,11 +313,11 @@ Latency expectations:
   `TestFourthAudit...`, `TestRevisionAssessment...`, `TestJSONContract...`/
   `...JSONContract`, `TestArchitectureBoundary...`,
   `TestCompatibilityMatrix...`) or add them
-  to the explicit M10/M11 regexes in
+  to the explicit M10/M11/qualification regexes in
   `test-revision-assessment-surfaces`/`test-deep-check`/
-  `test-backup-properties` so the Make targets pick them up without scanning
-  the full suite. `make qualify-m10` remains an aggregate of existing targets;
-  do not copy their commands into a new target.
+  `test-backup-properties`/`test-workflow-invariants` so the Make targets pick
+  them up without scanning the full suite. `make qualify-m10` remains an
+  aggregate of existing targets; do not copy their commands into a new target.
 - Any new race shard must list only existing packages (verify with
   `go list`) and keep an explicit `RACE_TIMEOUT`, step timeout, and job
   timeout.

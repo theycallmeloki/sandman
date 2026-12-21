@@ -967,6 +967,14 @@ The same targets run in the CI `correctness` job, the nightly
 `m11-qualification` job (a dependency of release publishing). See
 [`release-qualification.md`](release-qualification.md).
 
+The bounded long-chain workflow invariant harness (`make test-workflow-invariants`:
+`TestWorkflowInvariantLongChain`, `TestWorkflowInvariantBoundaryFaults`, and
+`TestWorkflowInvariantRetainedRevisionsAndProvenance`) runs in the same CI
+`correctness` job, nightly `m11-qualification` job, `make release-qualify`,
+`scripts/release-check.sh`, and release workflow's `m11-qualification` job;
+failures name the failing stage/invariant or retained-revision/provenance
+assertion. See [`workflow-invariants.md`](workflow-invariants.md).
+
 The third-audit M5 cross-feature matrix (12 historical-execution
 interactions) and consolidated permanent `B1`–`B8` reproduction fixtures are
 documented in [`docs/third-audit-regressions.md`](third-audit-regressions.md).

@@ -167,11 +167,15 @@ jobs:
       - name: Lifecycle model properties (deterministic seeds)
         run: make test-lifecycle
 
-      # Bounded deterministic long-chain workflow invariant harness
-      # (docs/workflow-invariants.md): ingest -> train -> validate -> promote
-      # -> backfill -> replay -> backup -> restore -> rollback -> GC ->
-      # replay again through the real daemon HTTP API and store.
-      - name: Workflow invariant long-chain harness
+      # Bounded deterministic workflow invariant harness
+      # (docs/workflow-invariants.md): the long-chain chain (ingest -> train
+      # -> validate -> promote -> backfill -> replay -> backup -> restore ->
+      # rollback -> GC -> replay again), the intermediate-boundary fault
+      # matrix, and retained-revision/provenance/restore invariants, all
+      # through the real daemon HTTP API and store. A failure names the stage
+      # or invariant; the target's 5m go test timeout bounds the step.
+      - name: Workflow invariant harness (long-chain, boundary faults, retained revisions)
+        timeout-minutes: 10
         run: make test-workflow-invariants
 
       # JSON output/error-envelope contracts (docs/json-contracts.md).

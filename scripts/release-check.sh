@@ -151,7 +151,7 @@ if command -v go >/dev/null 2>&1; then
   run_make_gate "M11 deep-check consistency fixtures" test-deep-check
   run_make_gate "M11 backup property and fault-injection fixtures" test-backup-properties
   run_make_gate "lifecycle model properties" test-lifecycle
-  run_make_gate "long-chain workflow invariant harness" test-workflow-invariants
+  run_make_gate "workflow invariant harness (long-chain, boundary faults, retained revisions)" test-workflow-invariants
   run_make_gate "JSON output contracts" test-json-contracts
   run_make_gate "dataset contract and drift fixtures" test-contracts
   run_make_gate "architecture boundary tests" test-architecture
