@@ -1,0 +1,20 @@
+{
+  "builderVersion": "search-index-v1",
+  "chunkCount": 6,
+  "documentCount": 6,
+  "documentsSha256": "ae122862fe6cfcd08abd948f21ccbada4b46331a09a1f137247f6702e8daaf73",
+  "indexCommit": "3434343434343434",
+  "indexDigest": "12e09da5efcbb95c74d11c9e5106879305c7bb36bd98f7fbeabb465fe8130ea8",
+  "indexFormat": "reference-index-v1",
+  "model": {
+    "dim": 96,
+    "name": "mini-embed-v2",
+    "preprocessingVersion": "preprocess-v1",
+    "revision": "v2",
+    "tokenizerSha256": "6545ba15d97cbb6f87ae89bf6d25f0cdc4557a19a9360be1397f417aab074c99",
+    "weightsSha256": "f82052e0aa8cce7e329e739b107c48deb803594155222944cbc5bfa07ded09f8"
+  },
+  "schemaVersion": 1,
+  "sourceEmbedCommit": "3333333333333333",
+  "vectorsSha256": "f47499a924dcb7a378a34a38993e371dd5f9ec9dcc772f95802fd50fd70a8787"
+}

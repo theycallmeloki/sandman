@@ -1067,4 +1067,299 @@ diff -r "$tmp/stage-embed-v2-out" "$EXPECTED/embed-v2" >/dev/null \
 stop_daemon
 pass "sandbox stage chain succeeds, repeated embed run reports skipped=6/processed=0, and model v2 switch publishes dim-96 goldens without v1 reuse"
 
+# ---------------------------------------------------------------------------
+# 10. Search index goldens/contract, fail-closed mixed model versions, and
+#     live search serving API (status/search/documents/manifest/metrics,
+#     error paths, atomic bad-index rejection, and reload from v1 to v2).
+# ---------------------------------------------------------------------------
+for stage in index serve; do
+  "${CLEAN_ENV[@]}" "$SANDMAN_BIN" validate "$PROJECT/projects/$stage/sandman.yaml" --json \
+    >"$tmp/validate-$stage.json" || fail "sandman validate failed for $stage project"
+done
+python3 - "$tmp/validate-index.json" "$tmp/validate-serve.json" "$PROJECT" <<'PY'
+import json, pathlib, sys
+for path, name in ((sys.argv[1], "index"), (sys.argv[2], "serve")):
+    report = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    if not report.get("valid") or report.get("summary", {}).get("pipelines") != 1:
+        raise SystemExit(f"{name}: validate report invalid: {report!r}")
+project = pathlib.Path(sys.argv[3])
+index_yaml = (project / "projects/index/sandman.yaml").read_text(encoding="utf-8")
+for needle in (
+    "name: search-index",
+    "placement: cpu",
+    "search_index.py",
+    "check_index.py",
+    "manifest-schema",
+    "index-contract",
+    "minRetainedRatio: 0.5",
+    "onFailure: quarantine",
+    "branch: quarantine/out",
+    "pathPrefix: .quarantine",
+    "glob: \"/docs\"",
+    "name: embeddings",
+    "name: chunks",
+    "name: normalized",
+):
+    if needle not in index_yaml:
+        raise SystemExit(f"index project missing declaration {needle!r}")
+serve_yaml = (project / "projects/serve/sandman.yaml").read_text(encoding="utf-8")
+for needle in (
+    "name: search-api",
+    "placement: serve",
+    "search_api.py",
+    "internalPort: 8080",
+    "externalPort: 18080",
+    "INDEX_DIR: /sandman/in/index",
+    "EMBED_MODEL_REGISTRY: /opt/ref/models/embedding-models.json",
+    "resources: serve-small",
+    "branch: production",
+    "glob: \"/\"",
+):
+    if needle not in serve_yaml:
+        raise SystemExit(f"serve project missing declaration {needle!r}")
+PY
+pass "index and serve projects validate with declared CPU/serve placement, quality gates, and quarantine"
+
+for model in v1 v2; do
+  if [ "$model" = "v1" ]; then
+    src_commit=1111111111111111
+    idx_commit=1212121212121212
+  else
+    src_commit=3333333333333333
+    idx_commit=3434343434343434
+  fi
+  "${DET_ENV[@]}" python3 "$SCRIPTS/run_local.py" index \
+    --input "$EXPECTED/embed-$model" --chunks "$EXPECTED/chunk" --normalized "$EXPECTED/normalize" \
+    --out "$tmp/index-$model" \
+    --source-embed-commit "$src_commit" --index-commit "$idx_commit" \
+    || fail "local search-index $model run failed"
+done
+diff -r "$tmp/index-v1" "$EXPECTED/index-v1" >/dev/null \
+  || fail "local search-index v1 output differs from expected/index-v1"
+diff -r "$tmp/index-v2" "$EXPECTED/index-v2" >/dev/null \
+  || fail "local search-index v2 output differs from expected/index-v2"
+"${DET_ENV[@]}" python3 "$SCRIPTS/run_local.py" index \
+  --input "$EXPECTED/embed-v1" --chunks "$EXPECTED/chunk" --normalized "$EXPECTED/normalize" \
+  --out "$tmp/index-v1-repeat" \
+  --source-embed-commit 1111111111111111 --index-commit 1212121212121212 \
+  || fail "local search-index v1 repeat run failed"
+diff -r "$tmp/index-v1" "$tmp/index-v1-repeat" >/dev/null \
+  || fail "local search-index output is not byte-identical across runs"
+for model in v1 v2; do
+  "${DET_ENV[@]}" python3 "$SCRIPTS/check_index.py" \
+    --root "$EXPECTED/index-$model" --input "$EXPECTED/embed-$model" \
+    --chunks "$EXPECTED/chunk" --normalized "$EXPECTED/normalize" \
+    >"$tmp/check-index-$model.out" \
+    || fail "index-contract check failed for $model: $(cat "$tmp/check-index-$model.out")"
+done
+python3 - "$EXPECTED/outcomes.json" "$EXPECTED" <<'PY'
+import json, pathlib, sys
+expected = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+expected_root = pathlib.Path(sys.argv[2])
+for model_dir, model_name in (("index-v1", "mini-embed-v1"), ("index-v2", "mini-embed-v2")):
+    manifest = json.loads((expected_root / model_dir / "index/manifest.json").read_text(encoding="utf-8"))
+    want = expected["index"]["models"][model_name]
+    if manifest["model"] != want["model"]:
+        raise SystemExit(f"{model_name}: manifest model differs from expected outcomes")
+    if manifest["indexDigest"] != want["indexDigest"] or manifest["documentsSha256"] != want["documentsSha256"] or manifest["vectorsSha256"] != want["vectorsSha256"]:
+        raise SystemExit(f"{model_name}: manifest hashes differ from expected outcomes")
+    if manifest["documentCount"] != 6 or manifest["chunkCount"] != 6:
+        raise SystemExit(f"{model_name}: manifest counts wrong: {manifest!r}")
+if expected["index"]["models"]["mini-embed-v1"]["dim"] != 64 or expected["index"]["models"]["mini-embed-v2"]["dim"] != 96:
+    raise SystemExit("model dims must be v1=64 and v2=96")
+PY
+pass "search-index v1/v2 are deterministic, byte-identical to goldens, and pass index-contract"
+
+# Mixed model versions across documents fail closed before any index output.
+"${DET_ENV[@]}" python3 - "$EXPECTED" "$tmp/mixed-embed" <<'PY'
+import pathlib, shutil, sys
+src = pathlib.Path(sys.argv[1])
+dst = pathlib.Path(sys.argv[2])
+shutil.copytree(src / "embed-v1", dst)
+for name in ("embeddings.jsonl", "embeddings.manifest.json"):
+    shutil.copy2(src / "embed-v2/docs/digital-report" / name, dst / "docs/digital-report" / name)
+PY
+set +e
+"${DET_ENV[@]}" embeddings="$tmp/mixed-embed" chunks="$EXPECTED/chunk" normalized="$EXPECTED/normalize" \
+  OUTPUT_COMMIT=aaaaaaaaaaaaaaaa \
+  python3 "$SCRIPTS/search_index.py" --out "$tmp/mixed-index" \
+  >"$tmp/mixed-index.out" 2>"$tmp/mixed-index.err"
+mixed_rc=$?
+set -e
+[ "$mixed_rc" -eq 2 ] || fail "mixed model search-index exit=$mixed_rc, want 2"
+grep -Fq "reason=mixed_model_versions" "$tmp/mixed-index.err" \
+  || fail "mixed model search-index did not report mixed_model_versions"
+[ ! -e "$tmp/mixed-index/index" ] || fail "mixed model search-index wrote partial output"
+pass "mixed model versions fail closed with no partial index"
+
+"${DET_ENV[@]}" python3 - "$PROJECT" "$EXPECTED" "$tmp" "$SCRIPTS" <<'PY'
+import json, os, pathlib, shutil, socket, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+
+project = pathlib.Path(sys.argv[1])
+expected = pathlib.Path(sys.argv[2])
+tmp = pathlib.Path(sys.argv[3])
+scripts = pathlib.Path(sys.argv[4])
+golden = json.loads((expected / "search/queries.json").read_text(encoding="utf-8"))
+root = tmp / "search-api-root"
+index_dir = root / "index"
+index_dir.mkdir(parents=True, exist_ok=True)
+shutil.copytree(expected / "index-v1/index", index_dir, dirs_exist_ok=True)
+
+sock = socket.socket()
+sock.bind(("127.0.0.1", 0))
+port = sock.getsockname()[1]
+sock.close()
+base = f"http://127.0.0.1:{port}"
+log_path = tmp / "search-api-server.log"
+log_file = open(log_path, "wb")
+proc = subprocess.Popen(
+    [
+        sys.executable, str(scripts / "search_api.py"),
+        "--index-dir", str(root),
+        "--registry", str(project / "models/embedding-models.json"),
+        "--host", "127.0.0.1",
+        "--port", str(port),
+        "--reload-interval-ms", "30",
+    ],
+    stdout=log_file,
+    stderr=log_file,
+    env={**os.environ, "PYTHONHASHSEED": "0", "TZ": "UTC", "LC_ALL": "C.UTF-8", "LANG": "C.UTF-8"},
+)
+
+def get(path):
+    try:
+        with urllib.request.urlopen(base + path, timeout=5) as resp:
+            raw = resp.read()
+            return resp.status, json.loads(raw.decode("utf-8")) if raw else None
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        try:
+            body = json.loads(raw.decode("utf-8")) if raw else None
+        except Exception:
+            body = raw.decode("utf-8", "replace")
+        return exc.code, body
+
+def wait(desc, fn, timeout=15.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            if fn():
+                return
+        except Exception:
+            pass
+        time.sleep(0.03)
+    raise SystemExit(f"search-api: timed out waiting for {desc}; log={log_path.read_text(errors='replace')}")
+
+def copy_index(model_dir):
+    src = expected / model_dir / "index"
+    files = {p.name: p.read_bytes() for p in src.iterdir() if p.is_file()}
+    for name in sorted(files):
+        if name == "manifest.json":
+            continue
+        target = index_dir / name
+        tmp_path = target.with_suffix(target.suffix + ".tmp")
+        tmp_path.write_bytes(files[name])
+        os.replace(tmp_path, target)
+    tmp_path = index_dir / "manifest.json.tmp"
+    tmp_path.write_bytes(files["manifest.json"])
+    os.replace(tmp_path, index_dir / "manifest.json")
+
+def check_queries(model_name, index_commit, model_version):
+    for item in golden["queries"]:
+        params = urllib.parse.urlencode({"q": item["query"], "k": golden["topK"], "minScore": golden["minScore"]})
+        code, body = get("/v1/search?" + params)
+        if code != 200:
+            raise SystemExit(f"search {item['fixture']}: status {code} {body!r}")
+        if body.get("schemaVersion") != 1 or body.get("indexCommit") != index_commit or body.get("modelVersion") != model_version:
+            raise SystemExit(f"search {item['fixture']}: envelope wrong: {body!r}")
+        results = body.get("results") or []
+        want = item["expected"][model_name]
+        if len(results) != len(want):
+            raise SystemExit(f"search {item['fixture']}: results count {len(results)} != {len(want)}: {results!r}")
+        for i, w in enumerate(want):
+            got = results[i]
+            if got.get("documentId") != w["documentId"] or got.get("chunkId") != w["chunkId"] or got.get("ordinal") != w["ordinal"]:
+                raise SystemExit(f"search {item['fixture']}: result {i} {got!r} != {w!r}")
+            if abs(got.get("score", 0.0) - w["score"]) > golden["scoreTolerance"]:
+                raise SystemExit(f"search {item['fixture']}: result {i} score {got.get('score')} != {w['score']}")
+            if not got.get("textPreview") or len(got["textPreview"]) > 256 or not got.get("sourcePath"):
+                raise SystemExit(f"search {item['fixture']}: result {i} missing preview/sourcePath: {got!r}")
+        if not results or results[0]["documentId"] != item["fixture"]:
+            raise SystemExit(f"search {item['fixture']}: top result {results[:1]!r}")
+
+try:
+    wait("healthz ok for v1", lambda: (lambda r: r[0] == 200 and r[1].get("status") == "ok")(get("/healthz")))
+    code, status = get("/v1/status")
+    if code != 200 or status.get("indexCommit") != golden["models"]["mini-embed-v1"]["indexCommit"]:
+        raise SystemExit(f"status v1 wrong: {code} {status!r}")
+    if status.get("model") != {"name": "mini-embed-v1", "revision": "v1", "dim": 64} or status.get("state") != "ready":
+        raise SystemExit(f"status v1 model/state wrong: {status!r}")
+    if status.get("documentCount") != 6 or status.get("chunkCount") != 6 or not status.get("indexDigest"):
+        raise SystemExit(f"status v1 counts wrong: {status!r}")
+    code, manifest = get("/v1/index/manifest")
+    if code != 200 or manifest.get("indexCommit") != status["indexCommit"] or manifest.get("indexDigest") != status["indexDigest"]:
+        raise SystemExit(f"manifest route wrong: {code} {manifest!r}")
+    check_queries("mini-embed-v1", status["indexCommit"], golden["models"]["mini-embed-v1"]["modelVersion"])
+    for item in golden["queries"]:
+        code, doc = get("/v1/documents/" + urllib.parse.quote(item["fixture"]))
+        if code != 200 or doc.get("documentId") != item["fixture"] or doc.get("chunkCount") != len(doc.get("chunks", [])) or not doc["chunks"]:
+            raise SystemExit(f"document {item['fixture']} wrong: {code} {doc!r}")
+        chunk_ids = {c["chunkId"] for c in doc["chunks"]}
+        if not any(w["chunkId"] in chunk_ids for w in item["expected"]["mini-embed-v1"]):
+            raise SystemExit(f"document {item['fixture']} missing expected chunk")
+    code, err = get("/v1/documents/unknown-doc")
+    if code != 404 or err.get("code") != "document_not_found" or err.get("schemaVersion") != 1:
+        raise SystemExit(f"unknown document wrong: {code} {err!r}")
+    bad_queries = [
+        "",
+        "q=",
+        "q=" + ("x" * 1025),
+        "q=hello&k=0",
+        "q=hello&k=51",
+        "q=hello&k=abc",
+        "q=hello&minScore=-1",
+        "q=hello&minScore=2",
+        "q=hello&minScore=nan",
+    ]
+    for qs in bad_queries:
+        code, err = get("/v1/search" + (("?" + qs) if qs else ""))
+        if code != 400 or err.get("code") != "invalid_query" or err.get("schemaVersion") != 1:
+            raise SystemExit(f"invalid query {qs!r} wrong: {code} {err!r}")
+    code, metrics = get("/metrics")
+    if code != 200 or metrics.get("schemaVersion") != 1 or not metrics.get("index", {}).get("loaded"):
+        raise SystemExit(f"metrics wrong: {code} {metrics!r}")
+    if golden["queries"][0]["query"] in json.dumps(metrics) or "Quarterly Operations Report" in json.dumps(metrics):
+        raise SystemExit(f"metrics leaked query/document content: {metrics!r}")
+
+    bad_manifest = index_dir / "manifest.json.tmp"
+    bad_manifest.write_text('{"schemaVersion": 1}\n', encoding="utf-8")
+    os.replace(bad_manifest, index_dir / "manifest.json")
+    wait("healthz degraded on bad index", lambda: (lambda r: r[0] == 503 and r[1].get("status") == "degraded" and r[1].get("code") == "index_invalid")(get("/healthz")))
+    code, status = get("/v1/status")
+    if code != 200 or status.get("state") != "degraded" or status.get("code") != "index_invalid" or status.get("indexCommit") != golden["models"]["mini-embed-v1"]["indexCommit"]:
+        raise SystemExit(f"degraded status wrong: {code} {status!r}")
+    check_queries("mini-embed-v1", status["indexCommit"], golden["models"]["mini-embed-v1"]["modelVersion"])
+
+    copy_index("index-v2")
+    wait("healthz ok for v2", lambda: (lambda r: r[0] == 200 and r[1].get("status") == "ok")(get("/healthz")))
+    code, status = get("/v1/status")
+    if code != 200 or status.get("indexCommit") != golden["models"]["mini-embed-v2"]["indexCommit"] or status.get("state") != "ready":
+        raise SystemExit(f"status v2 wrong: {code} {status!r}")
+    if status.get("model") != {"name": "mini-embed-v2", "revision": "v2", "dim": 96}:
+        raise SystemExit(f"status v2 model wrong: {status!r}")
+    check_queries("mini-embed-v2", status["indexCommit"], golden["models"]["mini-embed-v2"]["modelVersion"])
+    code, metrics = get("/metrics")
+    if code != 200 or metrics.get("index", {}).get("generation", 0) < 2 or metrics.get("errors", {}).get("total", 0) < 1:
+        raise SystemExit(f"metrics after reload wrong: {code} {metrics!r}")
+finally:
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=5)
+    log_file.close()
+PY
+pass "search-api serves golden v1/v2 queries, rejects invalid queries/paths, keeps serving on bad index, and reloads v1->v2 atomically"
+
 pass "OK"
