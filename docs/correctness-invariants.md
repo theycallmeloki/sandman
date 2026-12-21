@@ -974,7 +974,9 @@ C1-C12/M10-M14 evidence index, commands/results, benchmark and compatibility
 coverage, and explicit design-only/deferred limitations are in
 [`docs/fourth-audit-verification.md`](fourth-audit-verification.md); the
 fourth-audit operator acceptance checklist and runbook index are in
-[`docs/fourth-audit-acceptance.md`](fourth-audit-acceptance.md). Section 11
+[`docs/fourth-audit-acceptance.md`](fourth-audit-acceptance.md); audit scope,
+provenance, and explicit deferrals are in
+[`docs/fourth-audit-archive.md`](fourth-audit-archive.md). Section 11
 states the fourth-audit runtime guarantees and the design-only boundaries.
 
 Persistence write classification and the authoritative-write AST guard are
@@ -1037,7 +1039,9 @@ complete evidence index, verified command results, benchmark/compatibility
 coverage, and explicit design-only/deferred limitations are in
 [`fourth-audit-verification.md`](fourth-audit-verification.md). The operator
 acceptance checklist and runbook index are in
-[`fourth-audit-acceptance.md`](fourth-audit-acceptance.md).
+[`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), and audit scope,
+provenance, and explicit deferrals are in
+[`fourth-audit-archive.md`](fourth-audit-archive.md).
 
 ### 11.1 Promotion producer eligibility and quality evidence (C1/C2)
 

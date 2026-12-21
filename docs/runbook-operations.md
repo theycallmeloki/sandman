@@ -527,6 +527,8 @@ C1-C8 permanent fixtures are mapped in
 [fourth-audit-fixtures.md](fourth-audit-fixtures.md); the complete evidence
 index, verified commands/results, benchmark/compatibility coverage, and
 explicit limitations are in
-[fourth-audit-verification.md](fourth-audit-verification.md). C9, C11, and C12
+[fourth-audit-verification.md](fourth-audit-verification.md). The archived
+audit scope/provenance and explicit deferrals are in
+[fourth-audit-archive.md](fourth-audit-archive.md). C9, C11, and C12
 are design contracts only and must be recorded DEFERRED/design-only, not
 runtime PASS.
