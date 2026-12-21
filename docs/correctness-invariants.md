@@ -1357,7 +1357,11 @@ Enforced by: `TestFourthAuditRevisionAssessmentSuccessPersistedAndImmutable`,
 (`revision_assessment_test.go`), and
 `TestFourthAuditRevisionAssessmentSealDecodeAndTamperDetection`,
 `TestFourthAuditRevisionAssessmentClassificationPrecedenceAndReasonSorting`
-(`internal/assessment/assessment_test.go`), all selected by
+(`internal/assessment/assessment_test.go`),
+`TestFourthAuditRevisionAssessmentClassificationMatrix`
+(`internal/assessment/classification_matrix_test.go`),
+`TestFourthAuditRevisionAssessmentClassificationMatrixCrossFeature`
+(`revision_assessment_matrix_test.go`), all selected by
 `make test-fourth-audit`; operator/SDK exposure is enforced by
 `TestRevisionAssessmentInspectExplainPersisted`,
 `TestRevisionAssessmentInspectExplainLegacyAbsenceAndUnavailable`,
