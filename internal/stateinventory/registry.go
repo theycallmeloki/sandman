@@ -482,9 +482,9 @@ func all() []Entry {
 		{
 			Name:        RootEvents,
 			Kind:        KindDirectory,
-			Owner:       "events.go and internal/events",
+			Owner:       "events.go, api_events.go, event_subscriptions.go, event_delivery.go, and internal/events",
 			Authority:   Authoritative,
-			Description: "Durable structured event log: meta.json (logId, epoch, formatVersion, headSeq), append-only canonical envelope segments (segments/<n>.jsonl), and the rebuildable deterministic-ID dedupe index (dedupe/index.json).",
+			Description: "Durable structured event log and subscription runtime: meta.json (logId, epoch, formatVersion, headSeq), append-only canonical envelope segments (segments/<n>.jsonl), rebuildable deterministic-ID dedupe index (dedupe/index.json), persisted event subscriptions (subscriptions/<id>.json), and per-event delivery records (deliveries/<id>.json).",
 			Backup:      BackupPolicy{Included: true, Capture: CaptureDirectory},
 			Restore: RestorePolicy{
 				Behavior: RestoreExtract,
@@ -500,10 +500,12 @@ func all() []Entry {
 				"meta.json parses with schemaVersion 1, logId, epoch >= 1, and headSeq matching the highest segment sequence",
 				"segments contain valid canonical event envelopes with unique deterministic ids and strictly increasing seq",
 				"dedupe/index.json is derived and rebuildable from segments without losing events",
+				"subscriptions/<id>.json parse with schemaVersion 1, server-owned ids, and monotonic acknowledged cursors",
+				"deliveries/<id>.json parse with schemaVersion 1 and valid subscription/event/state references",
 			},
-			Diagnostics:   []string{"sandman check", "sandman doctor", "sandman backup", "sandman storage"},
+			Diagnostics:   []string{"sandman check", "sandman doctor", "sandman backup", "sandman storage", "GET /api/v1/events/log"},
 			SchemaVersion: 1,
-			Upgrade:       "v1 envelope schemaVersion 1; append-only JSONL segments; torn active-tail records truncate to the last complete record; corrupt complete records are an integrity failure",
+			Upgrade:       "v1 envelope schemaVersion 1; append-only JSONL segments; torn active-tail records truncate to the last complete record; corrupt complete records are an integrity failure; subscriptions/ and deliveries/ are additive v1 state",
 		},
 		{
 			Name:        RootPromotions,

@@ -157,6 +157,11 @@ type runtimeState struct {
 	// eventInitMu lazily initializes the durable event log under stateinventory.RootEvents.
 	eventInitMu sync.Mutex
 	eventLog    *events.Log
+	// eventSubInitMu lazily initializes event subscriptions/delivery state and
+	// guards the webhook dispatcher lifecycle.
+	eventSubInitMu  sync.Mutex
+	eventSubMgr     *eventSubscriptionManager
+	eventSubStarted bool
 	// Graceful shutdown state: shuttingDown gates new work immediately;
 	// shutdownState/policy/timeout/started/finished back the status API.
 	shuttingDown       atomic.Bool

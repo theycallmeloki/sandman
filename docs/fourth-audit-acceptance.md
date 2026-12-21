@@ -536,11 +536,11 @@ recorded `DEFERRED` / design-only, never PASS:
   rebuild/backfill, and query contract documented; no `provenance.jsonl`
   projection, index package, route, or runtime tests exist. Existing
   lineage/impact/trace use current index/load paths.
-- **C12 adoption/integration contracts:** source/cloud connectors, versioned
-  dataset contracts/drift, event bus, and workspace/environment model have
-  ADRs and schemas only; no connector runtime, contract evaluator/bindings,
-  event log/subscription runtime, or workspace state/RBAC implementation or
-  tests exist.
+- **C12 adoption/integration contracts:** the durable event bus runtime is
+  implemented and tested (emission, cursor reads/replay, SSE, durable
+  subscriptions, webhook retry/dedup/dead-letter, Python/Go client
+  iterators); source/cloud connectors, versioned dataset contracts/drift,
+  and workspace/environment state/RBAC remain ADRs and schemas only.
 
 Runbook update: do not advertise or operate these as implemented features;
 review ADRs/schemas for design acceptance and keep runtime acceptance gaps
@@ -554,7 +554,7 @@ These must be recorded as DEFERRED (not PASS) in the acceptance record:
 | --- | --- | --- |
 | C9 revision assessment persistence/tests and remaining promotion/deep-check integration | **PERSISTENCE IMPLEMENTED / INTEGRATION DEFERRED**: write-once assessment persistence and `TestFourthAuditRevisionAssessment...` fixtures run in `make test-fourth-audit`; no operator query command, promotion consumption, or deep-check validation yet | [fourth-audit-verification.md](fourth-audit-verification.md), [revision-assessment.md](revision-assessment.md), [ADR 0009](adr/0009-revision-assessment.md) |
 | C11 reverse-provenance index runtime | **DEFERRED/design-only**: no projection/rebuild/query implementation in this tree | [fourth-audit-verification.md](fourth-audit-verification.md), [ADR 0010](adr/0010-reverse-provenance-index.md) |
-| C12 adoption/integration runtime (connectors, dataset contracts, event bus, workspaces) | **DEFERRED/design-only**: ADRs/schemas only, no runtime packages/routes/tests | [fourth-audit-verification.md](fourth-audit-verification.md), ADR 0008/0011/0012/0013 |
+| C12 adoption/integration runtime (connectors, dataset contracts, workspaces) | **EVENT BUS IMPLEMENTED / REST DEFERRED**: event emission, cursor replay, SSE, durable subscriptions, webhook retry/dedup/dead-letter, and Python/Go iterators are implemented and tested; connectors, dataset contracts, and workspace state/RBAC remain design-only | [fourth-audit-verification.md](fourth-audit-verification.md), [events.md](events.md), ADR 0008/0011/0012/0013 |
 | Deep check v1 limits | **LIMITED**: metadata-only by default; opt-in bounded `--verify-blobs`; no secrets inspection, transform/quality re-execution, image probing, or promotion recomputation; excludes triggers/notifications/quotas/backfills/transactions/worker caches; truncated/incomplete is failed | [deep-check.md](deep-check.md), [fourth-audit-verification.md](fourth-audit-verification.md) |
 | C6 crash windows and C7 timing fixtures | **LIMITED**: C6 injects documented persistence/commit failpoints in-process, not arbitrary process kills; C7 uses a 200 ms deadline with jitter-tolerant bounds | [fourth-audit-fixtures.md](fourth-audit-fixtures.md) |
 | Full-scale benchmark/streaming qualification, clean-environment L5, release-gate L6 | **DEFERRED/unearned**: no clean-runner full re-baseline; unrun 1M `RetentionSweep`, full 50 GiB/8 GiB streaming, post-optimization 1M ext4, missing `BenchmarkResolveView100kHistory`; L5/L6 unearned for all features; sustained multi-day workload unrun | [fourth-audit-verification.md](fourth-audit-verification.md), [benchmark-baselines.md](benchmark-baselines.md), [qualification-levels.md](qualification-levels.md), [sustained-workload.md](sustained-workload.md) |

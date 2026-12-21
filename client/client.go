@@ -56,9 +56,11 @@ import (
 // Error is a non-2xx API response carrying the server's message and the
 // stable machine-readable code when the server supplies one.
 type Error struct {
-	Status  int
-	Code    string
-	Message string
+	Status                int
+	Code                  string
+	Message               string
+	OldestAvailableSeq    int64
+	OldestAvailableCursor string
 }
 
 func (e *Error) Error() string {
@@ -144,15 +146,23 @@ func (c *Client) do(method, p string, in, out any) error {
 // supplies them.
 func decodeError(status int, body []byte) error {
 	var e struct {
-		Error    string `json:"error"`
-		Code     string `json:"code"`
-		Repo     string `json:"repo"`
-		Branch   string `json:"branch"`
-		Expected string `json:"expected"`
-		Actual   string `json:"actual"`
+		Error                 string `json:"error"`
+		Code                  string `json:"code"`
+		Repo                  string `json:"repo"`
+		Branch                string `json:"branch"`
+		Expected              string `json:"expected"`
+		Actual                string `json:"actual"`
+		OldestAvailableSeq    int64  `json:"oldestAvailableSeq"`
+		OldestAvailableCursor string `json:"oldestAvailableCursor"`
 	}
 	if json.Unmarshal(body, &e) == nil && e.Error != "" {
-		base := &Error{Status: status, Code: e.Code, Message: e.Error}
+		base := &Error{
+			Status:                status,
+			Code:                  e.Code,
+			Message:               e.Error,
+			OldestAvailableSeq:    e.OldestAvailableSeq,
+			OldestAvailableCursor: e.OldestAvailableCursor,
+		}
 		if status == http.StatusConflict {
 			return &ConflictError{
 				Status:   status,

@@ -120,12 +120,13 @@ These items are not completed/qualified and must not be reported as passed:
    or query API exists in this tree; existing lineage/impact/trace use
    current index/load paths. See
    [ADR 0010](adr/0010-reverse-provenance-index.md).
-3. **`C12` adoption/integration contracts are design-only.** Source
-   connectors (including cloud connector abstraction), dataset
-   contracts/drift, event bus, and workspace/environment model have ADRs and
-   schemas only; no connector runtime, contract evaluator/bindings, event
-   log/subscription runtime, or workspace state/RBAC implementation exists,
-   and therefore no runtime tests/commands/compatibility evidence. See
+3. **`C12` adoption/integration contracts are partially implemented.** The
+   durable event bus runtime is implemented and tested (emission, cursor
+   reads/replay, SSE, durable subscriptions, webhook retry/dedup/dead-letter,
+   Python/Go iterators). Source connectors (including cloud connector
+   abstraction), dataset contracts/drift, and workspace/environment model
+   remain ADRs and schemas only; no connector runtime, contract
+   evaluator/bindings, or workspace state/RBAC implementation exists. See
    [ADR 0008](adr/0008-source-connectors.md),
    [cloud-connector-abstraction.md](cloud-connector-abstraction.md),
    [ADR 0011](adr/0011-dataset-contracts.md),

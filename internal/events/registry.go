@@ -37,7 +37,7 @@ var subjectKinds = map[string]bool{
 	"job": true, "promotion": true, "quality": true, "contract": true,
 	"dataset": true, "connector": true, "backfill": true, "backup": true,
 	"quota": true, "notification": true, "workspace": true, "environment": true,
-	"node": true, "worker": true,
+	"node": true, "worker": true, "event": true,
 }
 
 var actorKinds = map[string]bool{

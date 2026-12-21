@@ -18,6 +18,7 @@ BACKFILL_RECORD_SCHEMA_VERSION = 2
 BACKFILL_PLAN_SCHEMA_VERSION = 2
 PROMOTION_SCHEMA_VERSION = 1
 QUALITY_REPORT_SCHEMA_VERSION = 1
+EVENT_SCHEMA_VERSION = 1
 
 SUPPORTED_SCHEMA_VERSIONS: dict[str, tuple[int, ...]] = {
     "error_envelope": (1,),
@@ -30,6 +31,12 @@ SUPPORTED_SCHEMA_VERSIONS: dict[str, tuple[int, ...]] = {
     "backfill_plan": (2,),
     "quality_report": (1,),
     "promotion": (1,),
+    "event_envelope": (1,),
+    "event_page": (1,),
+    "event_subscription": (1,),
+    "event_delivery": (1,),
+    "event_log": (1,),
+    "event_types": (1,),
 }
 
 MAX_SUPPORTED_SCHEMA_VERSIONS: dict[str, int] = {

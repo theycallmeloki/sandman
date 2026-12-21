@@ -1312,9 +1312,11 @@ must mark them DEFERRED/design-only rather than PASS:
   [dataset-drift.schema.json](dataset-drift.schema.json)), event bus
   ([ADR 0012](adr/0012-event-bus.md), [event-bus.schema.json](event-bus.schema.json)),
   and workspace/environment model
-  ([ADR 0013](adr/0013-workspace-environments.md)). ADRs and schemas only;
-  no connector runtime, contract evaluator/bindings, event log/subscription
-  runtime, or workspace state/RBAC implementation or tests exist.
+  ([ADR 0013](adr/0013-workspace-environments.md)). The durable event bus
+  runtime is implemented (emission, cursor reads/replay, SSE, durable
+  subscriptions, webhook retry/dedup/dead-letter, Python/Go client
+  iterators; [events.md](events.md)); source/cloud connectors, dataset
+  contract evaluator/bindings, and workspace state/RBAC remain design-only.
 
 ## Revision assessment and production eligibility
 

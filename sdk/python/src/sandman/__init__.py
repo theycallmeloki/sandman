@@ -2,6 +2,7 @@
 
 from ._version import __version__
 from .api.commits import CommitTransaction
+from .api.events import EventsAPI
 from .api.repos import RepoHandle
 from .async_client import AsyncSandman
 from .auth import BasicAuth
@@ -125,6 +126,26 @@ from .models.quality import (
     QualityReport,
     QualityState,
 )
+from .models.events import (
+    EventActor,
+    EventDelivery,
+    EventDeliveryConfig,
+    EventDeliveryCounts,
+    EventDeliveryList,
+    EventEnvelope,
+    EventFilter,
+    EventLink,
+    EventLogInfo,
+    EventPage,
+    EventRetention,
+    EventRetentionPolicy,
+    EventRetryPolicy,
+    EventSubject,
+    EventSubscription,
+    EventSubscriptionList,
+    EventTypeDescriptor,
+    EventTypeRegistry,
+)
 
 __all__ = [
     "APIError",
@@ -155,6 +176,25 @@ __all__ = [
     "DatumInfo",
     "DatumPage",
     "Egress",
+    "EventActor",
+    "EventDelivery",
+    "EventDeliveryConfig",
+    "EventDeliveryCounts",
+    "EventDeliveryList",
+    "EventEnvelope",
+    "EventFilter",
+    "EventLink",
+    "EventLogInfo",
+    "EventPage",
+    "EventRetention",
+    "EventRetentionPolicy",
+    "EventRetryPolicy",
+    "EventSubject",
+    "EventSubscription",
+    "EventSubscriptionList",
+    "EventTypeDescriptor",
+    "EventTypeRegistry",
+    "EventsAPI",
     "FileFetch",
     "FileInfo",
     "FileReader",

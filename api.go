@@ -147,6 +147,7 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerCapabilityRoutes(mux)
 	d.registerQuotaRoutes(mux)
 	d.registerNotificationRoutes(mux)
+	d.registerEventRoutes(mux)
 	d.registerShutdownRoutes(mux)
 	d.registerDiskPressureRoutes(mux)
 	d.registerCapacityRoutes(mux)

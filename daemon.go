@@ -301,6 +301,7 @@ func cmdDaemon(args []string) {
 	d.startJobRetention() // terminal job scratch is not authoritative; bound it
 	d.startBackupScheduler()
 	d.startNotificationDispatcher()
+	d.startEventDispatcher()
 	d.startDiskPressureMonitor()
 
 	if !*noMDNS {
