@@ -1,0 +1,9 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: missing-repo
+source:
+  type: huggingface
+  repoType: model
+target:
+  repository: raw
+  branch: main

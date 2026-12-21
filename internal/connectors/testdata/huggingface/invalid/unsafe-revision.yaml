@@ -1,0 +1,11 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: unsafe-revision
+source:
+  type: huggingface
+  repoType: dataset
+  repoId: acme/corpus
+  revision: ../main
+target:
+  repository: raw
+  branch: main

@@ -1,0 +1,11 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: minimal-hf
+description: Minimal Hugging Face declaration exercising documented schema defaults.
+source:
+  type: huggingface
+  repoType: dataset
+  repoId: minimal/dataset
+target:
+  repository: raw
+  branch: main

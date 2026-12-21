@@ -1,0 +1,10 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: invalid-repo-type
+source:
+  type: huggingface
+  repoType: space
+  repoId: acme/corpus
+target:
+  repository: raw
+  branch: main

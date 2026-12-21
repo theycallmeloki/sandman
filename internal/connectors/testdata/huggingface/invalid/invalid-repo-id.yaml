@@ -1,0 +1,10 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: invalid-repo-id
+source:
+  type: huggingface
+  repoType: dataset
+  repoId: acme/../evil
+target:
+  repository: raw
+  branch: main

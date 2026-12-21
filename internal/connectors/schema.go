@@ -52,11 +52,11 @@ const (
 )
 
 // supportedSourceTypes is the stable list of compiled-in source types.
-const supportedSourceTypes = "s3, postgres, parquet, arrow"
+const supportedSourceTypes = "s3, postgres, parquet, arrow, huggingface"
 
 func isSupportedSourceType(typ string) bool {
 	switch typ {
-	case "s3", "postgres", "parquet", "arrow":
+	case "s3", "postgres", "parquet", "arrow", "huggingface":
 		return true
 	}
 	return false
@@ -376,6 +376,22 @@ func postgresSourceSchema() *fieldSchema {
 	})
 }
 
+func huggingFaceSourceSchema() *fieldSchema {
+	return mapSchema(map[string]*fieldSchema{
+		"type":              scalar(kindString),
+		"endpoint":          scalar(kindString),
+		"repoType":          scalar(kindString),
+		"repoId":            scalar(kindString),
+		"revision":          scalar(kindString),
+		"prefix":            scalar(kindString),
+		"include":           listSchema(scalar(kindString)),
+		"exclude":           listSchema(scalar(kindString)),
+		"maxObjectBytes":    scalar(kindSize),
+		"allowInsecureHttp": scalar(kindBool),
+		"token":             secretRefSchema(),
+	})
+}
+
 func targetSchema() *fieldSchema {
 	return mapSchema(map[string]*fieldSchema{
 		"repository":   scalar(kindString),
@@ -456,6 +472,8 @@ func walkRoot(root *yaml.Node, sourceType string, sourceState int, c *diagCollec
 					walkSchema(vn, s3SourceSchema(), "source", c)
 				case "postgres":
 					walkSchema(vn, postgresSourceSchema(), "source", c)
+				case "huggingface":
+					walkSchema(vn, huggingFaceSourceSchema(), "source", c)
 				default:
 					walkSchema(vn, datasetSourceSchema(), "source", c)
 				}
@@ -872,6 +890,8 @@ func validateSemantics(d *client.Connector, raw map[string]any, c *diagCollector
 		validatePostgres(&d.Source, sourceRaw, c)
 	case "parquet", "arrow":
 		validateDataset(&d.Source, sourceRaw, c)
+	case "huggingface":
+		validateHuggingFace(&d.Source, sourceRaw, c)
 	default:
 		c.add(DiagUnsupportedSource, "source.type", 1, fmt.Sprintf("unsupported source type %q; supported types: %s", d.Source.Type, supportedSourceTypes))
 	}
@@ -1118,6 +1138,128 @@ func validateS3(s *client.ConnectorSource, raw map[string]any, c *diagCollector)
 		validateSecretRef(s.Credentials.SecretAccessKey, "source.credentials.secretAccessKey", true, c)
 		validateSecretRef(s.Credentials.SessionToken, "source.credentials.sessionToken", false, c)
 	}
+}
+
+var (
+	hfRepoComponentRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]$|^[A-Za-z0-9]$`)
+	hfRevisionCompRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	hfCommitSHA1RE    = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
+)
+
+func validateHuggingFaceRepoID(id string) error {
+	if id == "" {
+		return fmt.Errorf("source.repoId is required")
+	}
+	if len(id) > 256 {
+		return fmt.Errorf("repoId is longer than 256 characters")
+	}
+	if strings.ContainsAny(id, " \t\r\n\\\x00") || strings.Contains(id, "://") || strings.HasPrefix(id, "/") || strings.HasSuffix(id, "/") {
+		return fmt.Errorf("invalid repoId %q", id)
+	}
+	parts := strings.Split(id, "/")
+	if len(parts) < 1 || len(parts) > 2 {
+		return fmt.Errorf("repoId %q must be <name> or <namespace>/<name>", id)
+	}
+	for _, part := range parts {
+		if len(part) > 128 || strings.Contains(part, "..") || !hfRepoComponentRE.MatchString(part) {
+			return fmt.Errorf("invalid repoId %q", id)
+		}
+	}
+	return nil
+}
+
+func validateHuggingFaceRevision(rev string) error {
+	if rev == "" {
+		return fmt.Errorf("revision is required")
+	}
+	if len(rev) > 256 {
+		return fmt.Errorf("revision is longer than 256 characters")
+	}
+	if strings.ContainsAny(rev, " \t\r\n\\\x00?#%@:~^*[]") || strings.Contains(rev, "..") || strings.Contains(rev, "//") {
+		return fmt.Errorf("invalid revision %q", rev)
+	}
+	if strings.HasPrefix(rev, "/") || strings.HasSuffix(rev, "/") || strings.HasPrefix(rev, ".") {
+		return fmt.Errorf("invalid revision %q", rev)
+	}
+	for _, part := range strings.Split(rev, "/") {
+		if part == "" || part == "." || part == ".." || len(part) > 128 || !hfRevisionCompRE.MatchString(part) {
+			return fmt.Errorf("invalid revision %q", rev)
+		}
+	}
+	return nil
+}
+
+func validateHuggingFace(s *client.ConnectorSource, raw map[string]any, c *diagCollector) {
+	if s.Endpoint != "" {
+		if len(s.Endpoint) > maxPathLength {
+			c.add(DiagInvalidValue, "source.endpoint", 1, "endpoint is longer than the allowed limit")
+		}
+		u, err := url.Parse(s.Endpoint)
+		if err != nil || u.Host == "" {
+			c.add(DiagInvalidValue, "source.endpoint", 1, fmt.Sprintf("invalid Hugging Face endpoint %q", s.Endpoint))
+		} else {
+			if u.User != nil {
+				c.add(DiagSecretValue, "source.endpoint", 1, "Hugging Face endpoint must not embed credentials in URL userinfo; use secret references")
+			}
+			if u.RawQuery != "" || u.Fragment != "" {
+				c.add(DiagInvalidValue, "source.endpoint", 1, "Hugging Face endpoint must not include a query string or fragment")
+			}
+			host := u.Hostname()
+			if isForbiddenHost(host) {
+				c.add(DiagInvalidValue, "source.endpoint", 1, fmt.Sprintf("Hugging Face endpoint host %q is a link-local/cloud metadata address and is refused", host))
+			}
+			switch u.Scheme {
+			case "https":
+			case "http":
+				if !s.AllowInsecureHTTP {
+					c.add(DiagInvalidValue, "source.endpoint", 1, "plaintext http Hugging Face endpoint requires allowInsecureHttp: true")
+				} else if !isLoopbackHost(host) && host != "localhost" {
+					c.add(DiagInvalidValue, "source.endpoint", 1, "allowInsecureHttp permits plaintext HTTP only for loopback endpoints")
+				}
+			default:
+				c.add(DiagInvalidValue, "source.endpoint", 1, "Hugging Face endpoint must use https:// (or explicit loopback http with allowInsecureHttp: true)")
+			}
+		}
+	}
+	if s.RepoType == "" {
+		c.add(DiagInvalidConnector, "source.repoType", 1, "source.repoType is required (dataset or model)")
+	} else if s.RepoType != "dataset" && s.RepoType != "model" {
+		c.add(DiagInvalidValue, "source.repoType", 1, fmt.Sprintf("invalid repoType %q; allowed: dataset, model", s.RepoType))
+	}
+	if err := validateHuggingFaceRepoID(s.RepoID); err != nil {
+		code := DiagInvalidConnector
+		if s.RepoID != "" {
+			code = DiagInvalidValue
+		}
+		c.add(code, "source.repoId", 1, err.Error())
+	}
+	if s.Revision == "" {
+		if hasField(raw, "revision") {
+			c.add(DiagInvalidValue, "source.revision", 1, "revision must be a non-empty branch, tag, or commit SHA")
+		} else {
+			s.Revision = "main"
+		}
+	} else if err := validateHuggingFaceRevision(s.Revision); err != nil {
+		c.add(DiagInvalidValue, "source.revision", 1, err.Error())
+	}
+	if s.Prefix != "" {
+		if err := validateRelativePrefix(s.Prefix, true); err != nil {
+			c.add(DiagInvalidValue, "source.prefix", 1, err.Error())
+		}
+	}
+	validatePatterns(s.Include, "source.include", c)
+	validatePatterns(s.Exclude, "source.exclude", c)
+	if s.MaxObjectBytes == 0 {
+		if hasField(raw, "maxObjectBytes") {
+			c.add(DiagInvalidValue, "source.maxObjectBytes", 1, "maxObjectBytes must be positive")
+		} else {
+			s.MaxObjectBytes = 256 << 20
+		}
+	}
+	if s.MaxObjectBytes < 0 || s.MaxObjectBytes > HardMaxBytes {
+		c.add(DiagInvalidValue, "source.maxObjectBytes", 1, fmt.Sprintf("maxObjectBytes must be positive and at most %d", int64(HardMaxBytes)))
+	}
+	validateSecretRef(s.Token, "source.token", false, c)
 }
 
 func validatePatterns(patterns []string, path string, c *diagCollector) {

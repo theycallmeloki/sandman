@@ -1,0 +1,35 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: hf-dataset-v1
+description: Pin a Hugging Face dataset release tag into immutable revisions.
+source:
+  type: huggingface
+  endpoint: https://hf-mirror.internal
+  repoType: dataset
+  repoId: acme/sentiment-corpus
+  revision: v1.2.0
+  prefix: data
+  include: ["*.parquet", "*.jsonl"]
+  exclude: ["*.tmp"]
+  maxObjectBytes: 64MiB
+  token:
+    secretRef: hf-token
+target:
+  repository: datasets-raw
+  branch: main
+  pathPrefix: hf
+schedule:
+  mode: interval
+  interval: 10m
+  jitter: 15s
+policy:
+  timeout: 15m
+  retry:
+    maxAttempts: 3
+    initialBackoff: 1s
+    maxBackoff: 1m
+  pauseAfterConsecutiveFailures: 4
+limits:
+  maxPages: 500
+  maxObjects: 50000
+  maxBytes: 8GiB

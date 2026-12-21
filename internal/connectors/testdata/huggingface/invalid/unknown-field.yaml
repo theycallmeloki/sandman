@@ -1,0 +1,12 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: unknown-field
+source:
+  type: huggingface
+  repoType: dataset
+  repoId: acme/corpus
+  extraction:
+    mode: cursor
+target:
+  repository: raw
+  branch: main

@@ -20,7 +20,7 @@ type SecretLookup func(name string) (map[string]string, error)
 type CredentialRef struct {
 	Field      string
 	SecretName string
-	Kind       string // s3-access-key-id | s3-secret-access-key | s3-session-token | postgres-password | postgres-ca-cert
+	Kind       string // s3-access-key-id | s3-secret-access-key | s3-session-token | postgres-password | postgres-ca-cert | huggingface-token
 }
 
 // Credentials holds values resolved for one attempt only. Values are never
@@ -31,6 +31,7 @@ type Credentials struct {
 	S3SessionToken    string
 	PostgresPassword  string
 	PostgresCACert    string
+	HuggingFaceToken  string
 
 	values []string
 }
@@ -61,6 +62,8 @@ func RequiredSecretRefs(decl client.Connector) []CredentialRef {
 		if decl.Source.CACertSecretRef != "" {
 			refs = append(refs, CredentialRef{Field: "source.caCertSecretRef", SecretName: decl.Source.CACertSecretRef, Kind: "postgres-ca-cert"})
 		}
+	case "huggingface":
+		add("source.token", decl.Source.Token, "huggingface-token")
 	}
 	return refs
 }
@@ -91,6 +94,8 @@ func preferredSecretKeys(kind string) []string {
 		return []string{"password", "passwd", "value", "secret", "token"}
 	case "postgres-ca-cert":
 		return []string{"caCert", "ca_cert", "certificate", "cert", "pem", "value", "content"}
+	case "huggingface-token":
+		return []string{"token", "hf_token", "hfToken", "accessToken", "access_token", "value", "secret"}
 	}
 	return nil
 }
@@ -201,6 +206,8 @@ func ResolveSecrets(decl client.Connector, lookup SecretLookup) (Credentials, []
 			creds.PostgresPassword = value
 		case "postgres-ca-cert":
 			creds.PostgresCACert = value
+		case "huggingface-token":
+			creds.HuggingFaceToken = value
 		}
 	}
 	return creds, statuses, nil

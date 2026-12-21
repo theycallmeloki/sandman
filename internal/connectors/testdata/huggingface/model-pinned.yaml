@@ -1,0 +1,29 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: hf-model-pinned
+description: Mirror a Hugging Face model pinned to an immutable commit SHA.
+source:
+  type: huggingface
+  repoType: model
+  repoId: acme/tiny-model
+  revision: 0123456789abcdef0123456789abcdef01234567
+  include: ["*.safetensors", "*.json"]
+target:
+  repository: models-raw
+  branch: snapshot
+  pathPrefix: models
+  manifestPath: .sandman/hf-manifest.json
+schedule:
+  mode: cron
+  cron: "0 3 * * *"
+  timezone: UTC
+policy:
+  timeout: 20m
+  retry:
+    maxAttempts: 2
+    initialBackoff: 500ms
+    maxBackoff: 30s
+limits:
+  maxPages: 200
+  maxObjects: 20000
+  maxBytes: 4GiB
