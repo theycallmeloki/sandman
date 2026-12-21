@@ -99,6 +99,7 @@ class AsyncSandman:
         self._closed = False
         self.repos = _AsyncProxy(self._sync.repos)
         self.commits = _AsyncProxy(self._sync.commits)
+        self.events = _AsyncProxy(self._sync.events)
         self.jobs = _AsyncProxy(self._sync.jobs)
         self.pipelines = _AsyncProxy(self._sync.pipelines)
         self.backfills = _AsyncProxy(self._sync.backfills)

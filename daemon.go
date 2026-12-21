@@ -302,6 +302,7 @@ func cmdDaemon(args []string) {
 	d.startBackupScheduler()
 	d.startConnectorScheduler()
 	d.startNotificationDispatcher()
+	d.startEventDispatcher()
 	d.startDiskPressureMonitor()
 
 	if !*noMDNS {

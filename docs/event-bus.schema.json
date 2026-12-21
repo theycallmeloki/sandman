@@ -91,7 +91,7 @@
           "enum": [
             "commit", "branch", "tag", "repo", "pipeline", "job", "promotion",
             "quality", "contract", "dataset", "connector", "backfill", "backup",
-            "quota", "notification", "workspace", "environment", "node", "worker"
+            "quota", "notification", "workspace", "environment", "node", "worker", "event"
           ]
         },
         "id": { "type": "string", "minLength": 1, "maxLength": 256 },
@@ -179,7 +179,8 @@
         "events": { "type": "array", "items": { "$ref": "#" } },
         "nextCursor": { "$ref": "#/$defs/cursor" },
         "hasMore": { "type": "boolean" },
-        "retention": { "$ref": "#/$defs/retentionState" }
+        "retention": { "$ref": "#/$defs/retentionState" },
+        "truncatedReplay": { "type": "boolean", "description": "Present when from=beginning started at oldestSeq because earlier events were pruned." }
       }
     },
     "retentionPolicy": {
@@ -228,7 +229,7 @@
               "items": { "type": "string", "maxLength": 128, "pattern": "^(\\*|[a-z][a-z0-9]*(\\.[a-z0-9_]+)*(\\.[*])?|\\*\\.[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*)$" },
               "description": "Exact types or prefix wildcards (prefix.* or *). Empty matches all types."
             },
-            "subjects": { "type": "array", "maxItems": 32, "uniqueItems": true, "items": { "type": "string", "enum": ["commit", "branch", "tag", "repo", "pipeline", "job", "promotion", "quality", "contract", "dataset", "connector", "backfill", "backup", "quota", "notification", "workspace", "environment"] } },
+            "subjects": { "type": "array", "maxItems": 32, "uniqueItems": true, "items": { "type": "string", "enum": ["commit", "branch", "tag", "repo", "pipeline", "job", "promotion", "quality", "contract", "dataset", "connector", "backfill", "backup", "quota", "notification", "workspace", "environment", "event"] } },
             "repos": { "type": "array", "maxItems": 128, "uniqueItems": true, "items": { "type": "string", "maxLength": 128 } },
             "pipelines": { "type": "array", "maxItems": 128, "uniqueItems": true, "items": { "type": "string", "maxLength": 128 } }
           }
@@ -259,6 +260,21 @@
         },
         "retentionProtect": { "type": "boolean", "description": "Whether the subscription's ack cursor participates in the log retention protection floor; default true." },
         "acknowledgedCursor": { "$ref": "#/$defs/cursor" },
+        "state": { "type": "string", "enum": ["active", "expired", "deleted"], "description": "Subscription lifecycle state; expired subscriptions report cursor_expired/retention_exceeded with retention metadata instead of silently resetting to head." },
+        "reason": { "type": "string", "maxLength": 1024, "description": "Bounded reason for an expired/deleted subscription state." },
+        "deliveryCounts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pending": { "type": "integer", "minimum": 0 },
+            "delivering": { "type": "integer", "minimum": 0 },
+            "delivered": { "type": "integer", "minimum": 0 },
+            "dead": { "type": "integer", "minimum": 0 },
+            "skipped": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "oldestAvailableSeq": { "type": "integer", "minimum": 1, "description": "Retained floor for an expired subscription." },
+        "oldestAvailableCursor": { "$ref": "#/$defs/cursor" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       }

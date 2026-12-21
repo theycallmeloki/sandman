@@ -8,6 +8,7 @@ from typing import Any, Callable, Mapping
 from ._version import __version__
 from .api.backfills import BackfillsAPI
 from .api.commits import CommitsAPI
+from .api.events import EventsAPI
 from .api.jobs import JobsAPI
 from .api.pipelines import PipelinesAPI
 from .api.promotions import PromotionsAPI
@@ -54,6 +55,7 @@ class Sandman:
         self._transport = HttpTransport(self._config, http_transport=http_transport)
         self.repos = ReposAPI(self)
         self.commits = CommitsAPI(self)
+        self.events = EventsAPI(self)
         self.jobs = JobsAPI(self)
         self.pipelines = PipelinesAPI(self)
         self.backfills = BackfillsAPI(self)

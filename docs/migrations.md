@@ -66,7 +66,7 @@ exist.
 | `dedup` | 1 | `0→1` baseline: rebuildable skip memory; torn/invalid content fails open. |
 | `contracts` | 1 | `0→1` baseline: versioned dataset contract definitions, immutable versions, selector bindings, and evaluation records under `contracts/`; schemaVersion 1; newer unknown versions are refused. |
 | `deliveries` | 1 | `0→1` baseline: delivery journal records read-compatible; `.index` is derived. |
-| `events` | 1 | `0→1` baseline: durable structured event log under `events/` (`schemaVersion: 1` envelope segments, `meta.json` log identity, rebuildable dedupe index); missing log initializes and torn active tails truncate. |
+| `events` | 1 | `0→1` baseline: durable structured event log under `events/` (`schemaVersion: 1` envelope segments, `meta.json` log identity, rebuildable dedupe index, additive `subscriptions/` and `deliveries/` subscription runtime records); missing log initializes and torn active tails truncate; newer record schema versions are refused. |
 | `health` | 1 | `0→1` baseline: durable counters under `health/state.json`; missing/corrupt state resets safely. |
 | `indexes` | 1 | `0→1` baseline: rebuildable job index (`sandman.job.index v1`); mismatch rebuilds. |
 | `jobs` | 1 | `0→1`: materialize `schemaVersion: 1` on embedded job manifests that predate the field; job/manifest fields preserved. Records without a manifest are untouched. Newer embedded manifest schemaVersion is refused. |

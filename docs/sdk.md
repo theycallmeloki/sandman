@@ -40,7 +40,7 @@ with Sandman("127.0.0.1:4242") as client:
 ```
 
 The facade exposes typed namespaces: `repos`, `commits`, `jobs`, `pipelines`,
-`backfills`, `promotions`, `quality`, and `system`.
+`backfills`, `promotions`, `quality`, `events`, and `system`.
 
 ### Repositories, commits, and streaming
 
@@ -134,6 +134,48 @@ persisted audit record on success or refusal. Stale preconditions map to
 `ConflictError`; failed/unavailable quality validation maps to
 `QualityGateError` when the server reports validation rejection; absent
 promotion endpoints map to `UnsupportedFeatureError`.
+
+### Durable events, cursors, and subscriptions
+
+```python
+from sandman import EventDeliveryConfig, EventFilter, EventSubscription, Sandman
+
+with Sandman("127.0.0.1:4242") as client:
+    page = client.events.list(from_="beginning", types=["job.*"], limit=100)
+    for event in page.events:
+        print(event.seq, event.type, event.id)
+
+    # Resume from an opaque cursor; on_checkpoint lets the app persist it.
+    for event in client.events.subscribe(
+        from_="beginning",
+        types=["job.*"],
+        on_checkpoint=save_cursor,
+    ):
+        handle(event)
+
+    # Live tail over SSE with Last-Event-ID reconnection.
+    for event in client.events.stream(
+        from_="beginning", types=["job.*"], reconnect=True
+    ):
+        handle(event)
+
+    sub = client.events.create_subscription(
+        EventSubscription(
+            name="jobs-watch",
+            filter=EventFilter(types=("job.failure",)),
+            delivery=EventDeliveryConfig(mode="pull"),
+            from_="beginning",
+        ),
+        idempotency_key="jobs-watch-v1",
+    )
+    client.events.ack_subscription(sub.id, page.next_cursor)
+```
+
+`list`/`iter`/`subscribe` wrap the durable cursor API; `stream` consumes
+`/api/v1/events/stream` SSE frames. Subscription CRUD, ack, audited replay
+reset, delivery history, and manual dead-letter retry are exposed on
+`client.events` (and through `AsyncSandman.events`). See
+[`events.md`](events.md) for the full wire contract.
 
 ## Async client
 

@@ -596,6 +596,16 @@ def error_from_http(
             ),
             details=payload or None,
         )
+    if status == 410:
+        code = "cursor_expired"
+        if isinstance(payload, dict) and isinstance(payload.get("code"), str):
+            code = payload["code"]
+        return APIError(
+            message,
+            code=code,
+            status=410,
+            details=payload or None,
+        )
     if status == 429:
         return RateLimitError(
             message,

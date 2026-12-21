@@ -79,6 +79,10 @@ Stable error codes:
 | `unauthorized` | Control plane returned 401 or 403. | `1` |
 | `daemon_unreachable` | Control plane connection failed (refused, reset, timeout, DNS, EOF). | `1` |
 | `operation_failed` | A command-level failure such as a failed replay, failed backfill, failed retention apply, or artifact verification failure. | `1` |
+| `cursor_expired` | Durable event cursor precedes retained history (HTTP 410); additive error fields `oldestAvailableSeq` and `oldestAvailableCursor` identify the retained floor. | `1` |
+| `invalid_cursor` | Durable event cursor is malformed, from another log, or bound to a different filter (HTTP 400). | `1` |
+| `cursor_epoch_mismatch` | Durable event cursor came from a different log epoch after reset/restore (HTTP 409). | `1` |
+| `idempotency_conflict` | Same idempotency key reused with a different request body (HTTP 409). | `1` |
 | `critical` | `doctor --fail-on-critical` found a critical health report. | `2` |
 
 Exit code summary: `0` success, `1` runtime/API/validation failure, `2`
