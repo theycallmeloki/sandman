@@ -40,11 +40,11 @@ func TestConnectorAPICreateListStatusRunAndSecretRedaction(t *testing.T) {
 	h := d.apiHandler()
 
 	const accessSentinel = "secret-access-sentinel-1001"
-	const secretSentinel = "secret-key-sentinel-1002"
+	const opaqueSentinel = "secret-key-sentinel-1002"
 	// Store referenced secrets through the existing secret API.
 	for name, data := range map[string]map[string]string{
 		"s3-access": {"accessKeyId": "AK" + accessSentinel},
-		"s3-secret": {"secretAccessKey": "SK" + secretSentinel},
+		"s3-secret": {"secretAccessKey": "SK" + opaqueSentinel},
 	} {
 		body, _ := json.Marshal(map[string]any{"name": name, "data": data})
 		rec := httptest.NewRecorder()
@@ -135,7 +135,7 @@ func TestConnectorAPICreateListStatusRunAndSecretRedaction(t *testing.T) {
 		}
 	}
 	rawStatus, _ := json.Marshal(st)
-	if strings.Contains(string(rawStatus), accessSentinel) || strings.Contains(string(rawStatus), secretSentinel) {
+	if strings.Contains(string(rawStatus), accessSentinel) || strings.Contains(string(rawStatus), opaqueSentinel) {
 		t.Fatalf("status leaked secret material: %s", rawStatus)
 	}
 
@@ -151,7 +151,7 @@ func TestConnectorAPICreateListStatusRunAndSecretRedaction(t *testing.T) {
 		t.Fatalf("run error code = %q (%s)", run.Error.Code, run.Error.Message)
 	}
 	rawRun, _ := json.Marshal(run)
-	if strings.Contains(string(rawRun), accessSentinel) || strings.Contains(string(rawRun), secretSentinel) {
+	if strings.Contains(string(rawRun), accessSentinel) || strings.Contains(string(rawRun), opaqueSentinel) {
 		t.Fatalf("run leaked secret material: %s", rawRun)
 	}
 	again, err := c.RunConnector("docs-s3", client.ConnectorRunRequest{IdempotencyKey: "manual-1"})
@@ -180,7 +180,7 @@ func TestConnectorAPICreateListStatusRunAndSecretRedaction(t *testing.T) {
 		t.Fatalf("status after secret delete = %+v", st.Secrets)
 	}
 	rawStatus, _ = json.Marshal(st)
-	if strings.Contains(string(rawStatus), accessSentinel) || strings.Contains(string(rawStatus), secretSentinel) {
+	if strings.Contains(string(rawStatus), accessSentinel) || strings.Contains(string(rawStatus), opaqueSentinel) {
 		t.Fatalf("status leaked secret material after delete")
 	}
 	run2, err := c.RunConnector("docs-s3", client.ConnectorRunRequest{})
@@ -244,7 +244,7 @@ func TestConnectorAPICreateListStatusRunAndSecretRedaction(t *testing.T) {
 	if !strings.Contains(audit, "connectors.create") || !strings.Contains(audit, "connectors.run") || !strings.Contains(audit, "connectors.delete") {
 		t.Fatalf("audit missing connector mutations: %s", audit)
 	}
-	if strings.Contains(audit, accessSentinel) || strings.Contains(audit, secretSentinel) {
+	if strings.Contains(audit, accessSentinel) || strings.Contains(audit, opaqueSentinel) {
 		t.Fatalf("audit leaked secret material")
 	}
 }

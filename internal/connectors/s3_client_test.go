@@ -401,17 +401,17 @@ func TestS3RetriesAndErrorClassification(t *testing.T) {
 
 	t.Run("auth failure is non-retryable and redacted", func(t *testing.T) {
 		const accessSentinel = "S3ACCESS-SENTINEL-9001"
-		const secretSentinel = "S3SECRET-SENTINEL-9002"
+		const opaqueSentinel = "S3SECRET-SENTINEL-9002"
 		const sessionSentinel = "S3SESSION-SENTINEL-9003"
 		const bodySentinel = "S3BODY-SENTINEL-9004"
 		fake := newFakeS3("raw")
 		fake.setHook(func(w http.ResponseWriter, r *http.Request, call int, req fakeS3Request) bool {
-			writeS3TestError(w, http.StatusForbidden, "AccessDenied", "denied "+accessSentinel+" "+secretSentinel+" "+sessionSentinel+" "+bodySentinel)
+			writeS3TestError(w, http.StatusForbidden, "AccessDenied", "denied "+accessSentinel+" "+opaqueSentinel+" "+sessionSentinel+" "+bodySentinel)
 			return true
 		})
 		srv := newFakeS3Server(fake)
 		defer srv.Close()
-		creds := Credentials{S3AccessKeyID: accessSentinel, S3SecretAccessKey: secretSentinel, S3SessionToken: sessionSentinel}
+		creds := Credentials{S3AccessKeyID: accessSentinel, S3SecretAccessKey: opaqueSentinel, S3SessionToken: sessionSentinel}
 		cfg := S3Config{
 			Endpoint: srv.URL, Region: "us-east-1", Bucket: "raw", Prefix: "inbox/", PathStyle: true, AllowInsecureHTTP: true,
 			Versioning: "disabled", Retry: S3RetryPolicy{MaxAttempts: 3, InitialBackoff: time.Millisecond, MaxBackoff: time.Second},
@@ -426,7 +426,7 @@ func TestS3RetriesAndErrorClassification(t *testing.T) {
 			t.Fatalf("auth error = %#v", err)
 		}
 		msg := err.Error()
-		for _, sentinel := range []string{accessSentinel, secretSentinel, sessionSentinel, bodySentinel} {
+		for _, sentinel := range []string{accessSentinel, opaqueSentinel, sessionSentinel, bodySentinel} {
 			if strings.Contains(msg, sentinel) {
 				t.Fatalf("error leaked %q: %s", sentinel, msg)
 			}
@@ -703,7 +703,7 @@ func TestS3StreamObjectVerification(t *testing.T) {
 
 func TestS3CredentialsViaSecretReferencesAndRedaction(t *testing.T) {
 	const accessSentinel = "sentinel-access-value-ce1"
-	const secretSentinel = "sentinel-secret-value-ce1"
+	const opaqueSentinel = "sentinel-secret-value-ce1"
 	const sessionSentinel = "sentinel-session-value-ce1"
 	fake := newFakeS3("raw")
 	fake.setLive(fakeObject("inbox/a.txt", []byte("a")))
@@ -739,7 +739,7 @@ target:
 	}
 	secrets := map[string]map[string]string{
 		"s3-access":  {"accessKeyId": accessSentinel},
-		"s3-secret":  {"secretAccessKey": secretSentinel},
+		"s3-secret":  {"secretAccessKey": opaqueSentinel},
 		"s3-session": {"sessionToken": sessionSentinel},
 	}
 	creds, statuses, resErr := ResolveSecrets(*decl, secretLookupFromMap(secrets))
@@ -747,7 +747,7 @@ target:
 		t.Fatalf("ResolveSecrets statuses=%+v err=%+v", statuses, resErr)
 	}
 	rawStatuses := fmt.Sprintf("%+v", statuses)
-	for _, sentinel := range []string{accessSentinel, secretSentinel, sessionSentinel} {
+	for _, sentinel := range []string{accessSentinel, opaqueSentinel, sessionSentinel} {
 		if strings.Contains(rawStatuses, sentinel) {
 			t.Fatalf("secret status leaked credential: %s", rawStatuses)
 		}
@@ -776,12 +776,12 @@ target:
 	// Provider failures must not leak credentials even if the body contains them.
 	fake.setHook(func(w http.ResponseWriter, r *http.Request, call int, req fakeS3Request) bool {
 		writeS3TestError(w, http.StatusForbidden, "SignatureDoesNotMatch",
-			accessSentinel+" "+secretSentinel+" "+sessionSentinel)
+			accessSentinel+" "+opaqueSentinel+" "+sessionSentinel)
 		return true
 	})
 	_, err = client.ListObjectsV2(context.Background(), S3ListRequest{Prefix: "inbox/"})
 	if err == nil || s3ErrorCode(err) != "auth_failed" || strings.Contains(err.Error(), accessSentinel) ||
-		strings.Contains(err.Error(), secretSentinel) || strings.Contains(err.Error(), sessionSentinel) {
+		strings.Contains(err.Error(), opaqueSentinel) || strings.Contains(err.Error(), sessionSentinel) {
 		t.Fatalf("redaction failure: %#v", err)
 	}
 

@@ -28,3 +28,15 @@ paths = [
   '''scripts/release-hygiene\.sh''',
   '''\.gitleaks\.toml''',
 ]
+
+[[allowlists]]
+description = "Reference document-intelligence fixtures and model manifests contain deterministic tokenizer SHA-256 digests."
+condition = "AND"
+paths = [
+  '''examples/document-intelligence/expected/.*\.(json|jsonl)$''',
+  '''examples/document-intelligence/models/embedding-models\.json''',
+]
+regexTarget = "match"
+regexes = [
+  '''tokenizerSha256''',
+]
