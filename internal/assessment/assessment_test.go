@@ -42,7 +42,7 @@ func hasReasonCode(reasons []Reason, code string) bool {
 	return false
 }
 
-func TestSealDecodeAndTamperDetection(t *testing.T) {
+func TestFourthAuditRevisionAssessmentSealDecodeAndTamperDetection(t *testing.T) {
 	a := readyDoc()
 	Classify(&a)
 	if a.Classification != ClassificationProductionReady || !a.ProductionEligible {
@@ -123,7 +123,7 @@ func TestSealDecodeAndTamperDetection(t *testing.T) {
 	})
 }
 
-func TestClassificationPrecedenceAndReasonSorting(t *testing.T) {
+func TestFourthAuditRevisionAssessmentClassificationPrecedenceAndReasonSorting(t *testing.T) {
 	tests := []struct {
 		name       string
 		mutate     func(*Assessment)

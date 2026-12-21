@@ -28,9 +28,10 @@ feature contract.
 - Service tests allocate the external service port with `freePort()` rather
   than hard-coding a port, so parallel runs cannot collide on the control-plane
   relay listener.
-- Tests invoked by `make test-third-audit`, `make test-lifecycle`, and the
-  bounded race shards must not depend on a listening port being free across
-  process boundaries; they use in-process fakes or ephemeral listeners.
+- Tests invoked by `make test-third-audit`, `make test-fourth-audit`,
+  `make test-lifecycle`, and the bounded race shards must not depend on a
+  listening port being free across process boundaries; they use in-process
+  fakes or ephemeral listeners.
 
 ## Environment isolation
 
@@ -117,8 +118,9 @@ PR/release note instead of weakening assertions.
 ## Commands
 
 ```sh
-# bounded third-audit and lifecycle suites
+# bounded third-audit, fourth-audit, and lifecycle suites
 make test-third-audit
+make test-fourth-audit
 make test-lifecycle
 
 # compatibility matrix (after M9 wiring)

@@ -983,7 +983,7 @@ func TestBackupCaptureBarrierConcurrentWritesStayConsistent(t *testing.T) {
 	}
 }
 
-func TestBackupCaptureReferenceSkewFaultsAreRefused(t *testing.T) {
+func TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused(t *testing.T) {
 	state := t.TempDir()
 	w := propSeedCaptureWorld(t, state, "cap-skew")
 	baseline := propBackupVerified(t, w.d)

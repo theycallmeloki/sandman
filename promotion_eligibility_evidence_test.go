@@ -83,7 +83,7 @@ func promotionTestSetPartialFailedProducer(t *testing.T, d *daemon, sourceCommit
 	return rec
 }
 
-func TestPromotionC1FailedProducerFixtureBlockedByDefault(t *testing.T) {
+func TestFourthAuditC1PromotionFailedProducerFixtureBlockedByDefault(t *testing.T) {
 	d, h, base, source := promotionEligibilityFixture(t)
 	job := promotionTestSetPartialFailedProducer(t, d, source.ID, "job-partial")
 
@@ -161,7 +161,7 @@ func TestPromotionC1FailedProducerFixtureBlockedByDefault(t *testing.T) {
 	}
 }
 
-func TestPromotionC1ProducerEligibilityStateMatrix(t *testing.T) {
+func TestFourthAuditC1PromotionProducerEligibilityStateMatrix(t *testing.T) {
 	type tc struct {
 		name         string
 		setup        func(t *testing.T, d *daemon, sourceCommit, jobID string) *jobRec
@@ -316,7 +316,7 @@ func TestPromotionC1ProducerEligibilityStateMatrix(t *testing.T) {
 	}
 }
 
-func TestPromotionC1AuditedOverride(t *testing.T) {
+func TestFourthAuditC1PromotionAuditedOverride(t *testing.T) {
 	d, h, base, source := promotionEligibilityFixture(t)
 	job := promotionTestSetPartialFailedProducer(t, d, source.ID, "job-override")
 
@@ -494,7 +494,7 @@ func promotionTestQualityEvidenceJob(t *testing.T, d *daemon, id, pipeline, sour
 	return rec, report
 }
 
-func TestPromotionC2QualityContractPersistedAndPlanEvidence(t *testing.T) {
+func TestFourthAuditC2PromotionQualityContractPersistedAndPlanEvidence(t *testing.T) {
 	d, h, base, source := promotionEligibilityFixture(t)
 	rec, _ := promotionTestQualityEvidenceJob(t, d, "job-qpass", "train", source.ID, true)
 
@@ -600,7 +600,7 @@ func TestPromotionC2QualityContractPersistedAndPlanEvidence(t *testing.T) {
 	_ = baseHook
 }
 
-func TestPromotionC2EvidenceFailureTaxonomyAndApply(t *testing.T) {
+func TestFourthAuditC2PromotionEvidenceFailureTaxonomyAndApply(t *testing.T) {
 	mutateCases := []struct {
 		name       string
 		mutate     func(t *testing.T, d *daemon, rec *jobRec, rep quality.Report)
@@ -752,7 +752,7 @@ func TestPromotionC2EvidenceFailureTaxonomyAndApply(t *testing.T) {
 	}
 }
 
-func TestPromotionC2RetainedQualityEvidenceSurvivesRetentionAndGC(t *testing.T) {
+func TestFourthAuditC2PromotionRetainedQualityEvidenceSurvivesRetentionAndGC(t *testing.T) {
 	d, h, base, source := promotionEligibilityFixture(t)
 	rec, _ := promotionTestQualityEvidenceJob(t, d, "job-retained", "train", source.ID, true)
 	// Age the job and create disposable scratch so retention selects it.
@@ -814,7 +814,7 @@ func TestPromotionC2RetainedQualityEvidenceSurvivesRetentionAndGC(t *testing.T) 
 	_ = base
 }
 
-func TestPromotionC2RetainedQualityEvidenceBlocksWhenJobRecordMissing(t *testing.T) {
+func TestFourthAuditC2PromotionRetainedQualityEvidenceBlocksWhenJobRecordMissing(t *testing.T) {
 	d, h, _, source := promotionEligibilityFixture(t)
 	rec, _ := promotionTestQualityEvidenceJob(t, d, "job-history-gone", "train", source.ID, true)
 	// Simulate ordinary job history removal of the record directory while

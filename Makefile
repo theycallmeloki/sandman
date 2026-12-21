@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history benchmark-budgets benchmark-smoke check-lifecycle-docs-policy check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s smoke-k8s test-third-audit test-fourth-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history benchmark-budgets benchmark-smoke check-lifecycle-docs-policy check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -57,6 +57,14 @@ test-k8s:
 # correctness job.
 test-third-audit:
 	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache
+
+# test-fourth-audit: permanent fourth-audit C1-C8 reproduction fixtures and
+# the revision-assessment suite (docs/fourth-audit-fixtures.md). Bounded,
+# deterministic, in-process; a failure names the finding (TestFourthAuditC1..
+# C8...) or assessment invariant. The same target runs in CI's correctness
+# job and release-qualify/release-check.
+test-fourth-audit:
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestFourthAudit' . ./internal/quality ./internal/jobs ./internal/assessment
 
 # test-lifecycle: deterministic seeded lifecycle property/failure campaigns and
 # curated scenarios (docs/lifecycle-models.md). The default CI profile runs
@@ -214,16 +222,16 @@ check-lifecycle-docs-policy:
 
 # release-qualify: run the bounded deterministic release qualification gates
 # locally (the same gates wired into CI and scripts/release-check.sh):
-# lifecycle docs policy, third-audit, lifecycle, JSON contracts, architecture
-# boundaries, compatibility matrix tests, released-binary compatibility
-# harness self-test, benchmark history tool tests, qualification registry, and
-# benchmark budget config validation.
+# lifecycle docs policy, third-audit, fourth-audit, lifecycle, JSON contracts,
+# architecture boundaries, compatibility matrix tests, released-binary
+# compatibility harness self-test, benchmark history tool tests, qualification
+# registry, and benchmark budget config validation.
 # It does not run the full benchmark, conformance, or opt-in network/Docker
 # released-binary matrix; use `make benchmark-smoke` for the bounded smoke
 # profile, `make test-compatibility-releases` or the compatibility-releases
 # workflow for the real released-binary matrix, and CI/nightly for the
 # docker-backed conformance shards.
-release-qualify: check-lifecycle-docs-policy test-third-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-benchmark-history check-qualification-registry check-qualification-matrix benchmark-budgets
+release-qualify: check-lifecycle-docs-policy test-third-audit test-fourth-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-benchmark-history check-qualification-registry check-qualification-matrix benchmark-budgets
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and

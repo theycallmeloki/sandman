@@ -8,8 +8,10 @@ evidence (`C1`/`C2`), consistent backups and semantic verification (`C3`),
 zero-datum quality (`C4`), outcome dimensions and partial-failure publication
 (`C5`), resumable upload completion recovery (`C6`), deadline/cancellation
 precedence (`C7`), managed output commit disposition (`C8`), and the deep
-semantic consistency check (`C10`). Design-only contracts (`C9`/`C11`/`C12`)
-are recorded as deferred, never as a runtime pass.
+semantic consistency check (`C10`). Revision-assessment persistence (`C9`)
+is deterministic-tested via `make test-fourth-audit`, while `C9` promotion/
+deep-check integration and design-only contracts (`C11`/`C12`) are recorded
+as deferred, never as a runtime pass.
 
 Normative runtime contracts are in
 [`correctness-invariants.md`](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12).
@@ -65,7 +67,7 @@ release change ticket, not in this repository.
 | Resumable upload completion recovery (C6) | `platform-on-call` + storage owner | Confirm sessions are inspected/retried, not recreated; no duplicate commit ops | Upload status/complete JSON, `commit inspect` op list, content readback |
 | Deadline and cancellation precedence (C7) | `platform-on-call` + pipeline owner | Approve `jobTimeout`/custom-check timeouts and release of resources | `job inspect --json` timeout evidence, `explain job --json`, health/doctor |
 | Deep semantic consistency check (C10) | `platform-on-call` + storage owner | Review findings/remediation codes and preserve authoritative state | `check --deep --json`, scoped repo/job outputs, `restore-drill --deep` |
-| Design-only contracts (C9/C11/C12) | Release owner + architecture owner | Confirm recorded as DEFERRED/design-only with no runtime/operator PASS | [revision-assessment.md](revision-assessment.md), ADR 0008-0013, schema review |
+| Deferred contracts (C9 integration, C11/C12) | Release owner + architecture owner | Confirm recorded as DEFERRED/design-only with no runtime/operator PASS | [revision-assessment.md](revision-assessment.md), ADR 0008-0013, schema review |
 | Security and secret-handling boundaries | Security reviewer/owner | Confirm deep check, backups, and upload/handoff surfaces never emit secrets | Review against [sandman-threat-model.md](security/sandman-threat-model.md) |
 
 Approval record in the release ticket should state, for each role: role,
@@ -159,13 +161,13 @@ Expected results / acceptance evidence:
   deletion of the job scratch/record; promotion planning still blocks when
   required evidence is unavailable.
 
-Automated evidence: `TestPromotionC1FailedProducerFixtureBlockedByDefault`,
-`TestPromotionC1ProducerEligibilityStateMatrix`,
-`TestPromotionC1AuditedOverride`,
-`TestPromotionC2QualityContractPersistedAndPlanEvidence`,
-`TestPromotionC2EvidenceFailureTaxonomyAndApply`,
-`TestPromotionC2RetainedQualityEvidenceSurvivesRetentionAndGC`,
-`TestPromotionC2RetainedQualityEvidenceBlocksWhenJobRecordMissing`.
+Automated evidence: `TestFourthAuditC1PromotionFailedProducerFixtureBlockedByDefault`,
+`TestFourthAuditC1PromotionProducerEligibilityStateMatrix`,
+`TestFourthAuditC1PromotionAuditedOverride`,
+`TestFourthAuditC2PromotionQualityContractPersistedAndPlanEvidence`,
+`TestFourthAuditC2PromotionEvidenceFailureTaxonomyAndApply`,
+`TestFourthAuditC2PromotionRetainedQualityEvidenceSurvivesRetentionAndGC`,
+`TestFourthAuditC2PromotionRetainedQualityEvidenceBlocksWhenJobRecordMissing`.
 
 Runbook update: never hand-edit promotion/promotion evidence to bypass a
 blocker; inspect the structured producer/quality checks and remediate the
@@ -220,10 +222,10 @@ Expected results / acceptance evidence:
   by `sandman check --json`, `doctor --json`, and `check --deep --json`;
   excluded secrets/peers are recreated separately from the operator store.
 
-Automated evidence: `TestBackupC3DanglingJobOutputFixture`,
-`TestBackupC3ConcurrentJobFinishIsConsistent`,
-`TestBackupCaptureReferenceSkewFaultsAreRefused`,
-`TestBackupScheduleVerifiesSemanticInconsistency`,
+Automated evidence: `TestFourthAuditC3BackupDanglingJobOutputFixture`,
+`TestFourthAuditC3BackupConcurrentJobFinishIsConsistent`,
+`TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused`,
+`TestFourthAuditC3BackupScheduleVerifiesSemanticInconsistency`,
 `TestRunDrillDeepValid`, `TestRunDrillDeepViolationAndSkipRecordCheck`.
 
 Runbook update: keep verified backups off-host and run `restore-drill --deep`
@@ -287,15 +289,15 @@ Expected results / acceptance evidence:
   failures and remain protected under `retention plan`/`gc --dry-run`; review
   plan output and never run destructive GC/retention to remove evidence.
 
-Automated evidence: `TestZeroDatumQualityFixtures`,
-`TestJobOutcomeIndependentDimensions`, `TestLegacyJobOutcomeDerivedOnRead`,
-`TestJobOutcomeManifestAndWireContract`,
-`TestPartialFailureQualityEvaluationBeforePublication`,
-`TestRejectedQualityJobAbandonsManagedOutputCommit`,
-`TestStartupRecoveryAbandonsTerminalRejectedOpenCommit`,
-`TestManagedCommitRetainedPartialRecoveryUploadsStagedOutput`,
-`TestManagedCommitDiscardCleanupIsNonDestructive`,
-`TestManagedCommitDiagnosticsAcrossHealthGCAndPromotion`.
+Automated evidence: `TestFourthAuditC4ZeroDatumQualityFixtures`,
+`TestFourthAuditC5JobOutcomeIndependentDimensions`, `TestFourthAuditC5LegacyJobOutcomeDerivedOnRead`,
+`TestFourthAuditC5JobOutcomeManifestAndWireContract`,
+`TestFourthAuditC5PartialFailureQualityEvaluationBeforePublication`,
+`TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit`,
+`TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit`,
+`TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput`,
+`TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive`,
+`TestFourthAuditC8ManagedCommitDiagnosticsAcrossHealthGCAndPromotion`.
 
 Runbook update: inspect `outcome`, `quality`, `zero_datum.json`, and commit
 lifecycle instead of inferring success from job state alone. Do not expect a
@@ -340,9 +342,9 @@ Expected results / acceptance evidence:
   SHA-256. Temporary session metadata/parts under `.tmp-uploads/` are not
   backup state.
 
-Automated evidence: `TestResumableUploadCompletionPersistenceFailureFixture`,
-`TestUploadCompletionReconciliationOutcomes`,
-`TestUploadCompletionCrashWindowsAndCommitFinish`
+Automated evidence: `TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture`,
+`TestFourthAuditC6UploadCompletionReconciliationOutcomes`,
+`TestFourthAuditC6UploadCompletionCrashWindowsAndCommitFinish`
 (`upload_completion_test.go`).
 
 Runbook update: never delete an upload session or append/rewrite a commit to
@@ -387,12 +389,12 @@ Expected results / acceptance evidence:
   existed) and triggers no downstream wave.
 
 Automated evidence:
-`TestDeadlineDuringSlowFailingQualityCheckSettlesTimeout`,
-`TestCancelDuringSlowQualityCheckPropagatesSettlement`,
-`TestCustomCheckTimeoutBoundedByJobDeadline`,
-`TestCustomCheckCancellationPropagates`,
-`TestSettlementDeadlinePrecedenceOverEgressFailure`,
-`TestSettlementDeadlineBeforePublicationPublishesEmptyKilledRevision`.
+`TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout`,
+`TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement`,
+`TestFourthAuditC7CustomCheckTimeoutBoundedByJobDeadline`,
+`TestFourthAuditC7CustomCheckCancellationPropagates`,
+`TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure`,
+`TestFourthAuditC7SettlementDeadlineBeforePublicationPublishesEmptyKilledRevision`.
 
 Runbook update: treat `killed`/`timedOut` as deadline precedence, not a
 quality failure or partial success; inspect job/manifest timeout evidence and
@@ -489,9 +491,10 @@ Expected results / acceptance evidence:
   compatibility rules; unsupported newer record schema versions are refused or
   reported explicitly as violations, not silently accepted.
 - Released-binary compatibility evidence is the observed v0.3.30/v0.3.31
-  linux-amd64 pair plus the deterministic contract matrix; C9-C12 design-only
-  contracts have no released-binary compatibility evidence. Do not claim a
-  newer-pair or design-only runtime pass from this checklist.
+  linux-amd64 pair plus the deterministic contract matrix; C9 assessment
+  persistence has no released-binary observation and C9 integration/C11-C12
+  design contracts have no released-binary compatibility evidence. Do not
+  claim a newer-pair or design-only runtime pass from this checklist.
 
 Automated evidence: `go test -count=1 ./internal/migrations`,
 `TestCompatibilityMatrix*`, `TestPreviousReleaseStateFixturesLoadAndMigrate`,
@@ -504,7 +507,7 @@ dir, recreate excluded secrets/peers, and rerun check/doctor/deep check.
 Rollback across a migration boundary requires the verified pre-upgrade archive
 and previous binary.
 
-## 8. Design-only contracts: C9, C11, C12
+## 8. Deferred and design-only contracts: C9, C11, C12
 
 Runbook/design links: [revision-assessment.md](revision-assessment.md),
 [revision-assessment.schema.json](revision-assessment.schema.json),
@@ -519,14 +522,16 @@ Runbook/design links: [revision-assessment.md](revision-assessment.md),
 [event-bus.schema.json](event-bus.schema.json),
 [ADR 0013](adr/0013-workspace-environments.md).
 
-These are normative design contracts only in this tree. There is no runtime
-command to exercise and they must be recorded `DEFERRED` / design-only, never
-PASS:
+These contracts have no operator runtime command to exercise and must be
+recorded `DEFERRED` / design-only, never PASS:
 
 - **C9 revision assessment:** immutable per-terminal-job assessment model,
-  classification precedence, reason codes, and schema documented; no durable
-  assessment persistence, runtime API/tests, or deep-check validation exists.
-  Promotion C1/C2 checks remain the authoritative runtime projection.
+  classification precedence, reason codes, schema, and durable write-once
+  persistence under `<state>/assessments/<jobId>.json` are implemented and
+  pinned by `TestFourthAuditRevisionAssessment...` fixtures in
+  `make test-fourth-audit`; promotion/query integration and deep-check
+  validation remain pending, and promotion C1/C2 checks remain the
+  authoritative promotion projection.
 - **C11 reverse-provenance index:** durable checksummed projection,
   rebuild/backfill, and query contract documented; no `provenance.jsonl`
   projection, index package, route, or runtime tests exist. Existing
@@ -547,7 +552,7 @@ These must be recorded as DEFERRED (not PASS) in the acceptance record:
 
 | Item | Status / handling | Reference |
 | --- | --- | --- |
-| C9 revision assessment runtime/persistence/deep-check integration | **DEFERRED/design-only**: schema and rules documented; no runtime assessment tests exist | [fourth-audit-verification.md](fourth-audit-verification.md), [revision-assessment.md](revision-assessment.md), [ADR 0009](adr/0009-revision-assessment.md) |
+| C9 revision assessment persistence/tests and remaining promotion/deep-check integration | **PERSISTENCE IMPLEMENTED / INTEGRATION DEFERRED**: write-once assessment persistence and `TestFourthAuditRevisionAssessment...` fixtures run in `make test-fourth-audit`; no operator query command, promotion consumption, or deep-check validation yet | [fourth-audit-verification.md](fourth-audit-verification.md), [revision-assessment.md](revision-assessment.md), [ADR 0009](adr/0009-revision-assessment.md) |
 | C11 reverse-provenance index runtime | **DEFERRED/design-only**: no projection/rebuild/query implementation in this tree | [fourth-audit-verification.md](fourth-audit-verification.md), [ADR 0010](adr/0010-reverse-provenance-index.md) |
 | C12 adoption/integration runtime (connectors, dataset contracts, event bus, workspaces) | **DEFERRED/design-only**: ADRs/schemas only, no runtime packages/routes/tests | [fourth-audit-verification.md](fourth-audit-verification.md), ADR 0008/0011/0012/0013 |
 | Deep check v1 limits | **LIMITED**: metadata-only by default; opt-in bounded `--verify-blobs`; no secrets inspection, transform/quality re-execution, image probing, or promotion recomputation; excludes triggers/notifications/quotas/backfills/transactions/worker caches; truncated/incomplete is failed | [deep-check.md](deep-check.md), [fourth-audit-verification.md](fourth-audit-verification.md) |

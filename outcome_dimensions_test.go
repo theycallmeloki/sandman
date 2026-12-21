@@ -10,10 +10,10 @@ import (
 	"sandman/client"
 )
 
-// TestJobOutcomeIndependentDimensions pins C5-1: execution, data quality,
+// TestFourthAuditC5JobOutcomeIndependentDimensions pins C5-1: execution, data quality,
 // and publication are independent dimensions in the result model and JSON
 // contract, and no dimension overwrites another.
-func TestJobOutcomeIndependentDimensions(t *testing.T) {
+func TestFourthAuditC5JobOutcomeIndependentDimensions(t *testing.T) {
 	cases := []struct {
 		name string
 		rec  jobRec
@@ -98,10 +98,10 @@ func TestJobOutcomeIndependentDimensions(t *testing.T) {
 	}
 }
 
-// TestLegacyJobOutcomeDerivedOnRead pins the additive migration/versioning
+// TestFourthAuditC5LegacyJobOutcomeDerivedOnRead pins the additive migration/versioning
 // rule: legacy durable records without an outcome decode unchanged and
 // readers derive the same dimensions without mutating the persisted record.
-func TestLegacyJobOutcomeDerivedOnRead(t *testing.T) {
+func TestFourthAuditC5LegacyJobOutcomeDerivedOnRead(t *testing.T) {
 	d, _, _ := ibNewDaemon(t)
 	dir := d.jobDir("legacy-job")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -140,9 +140,9 @@ func TestLegacyJobOutcomeDerivedOnRead(t *testing.T) {
 	}
 }
 
-// TestJobOutcomeManifestAndWireContract pins that the outcome is part of the
+// TestFourthAuditC5JobOutcomeManifestAndWireContract pins that the outcome is part of the
 // durable job record, reproducibility manifest, and inspected job JSON.
-func TestJobOutcomeManifestAndWireContract(t *testing.T) {
+func TestFourthAuditC5JobOutcomeManifestAndWireContract(t *testing.T) {
 	d, _, _ := ibNewDaemon(t)
 	rec := &jobRec{
 		ID: "outcome-job", Pipeline: "outcome-pipe", State: stateFailure,

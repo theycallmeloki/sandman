@@ -116,7 +116,7 @@ func uploadCompletionOps(t *testing.T, st *store.Store, commitID string) int {
 	return len(rec.Ops)
 }
 
-func TestResumableUploadCompletionPersistenceFailureFixture(t *testing.T) {
+func TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture(t *testing.T) {
 	state := t.TempDir()
 	_, h, st := uploadCompletionDaemon(t, state)
 	cm := uploadTestCommit(t, st)
@@ -220,7 +220,7 @@ func TestResumableUploadCompletionPersistenceFailureFixture(t *testing.T) {
 	}
 }
 
-func TestUploadCompletionReconciliationOutcomes(t *testing.T) {
+func TestFourthAuditC6UploadCompletionReconciliationOutcomes(t *testing.T) {
 	payload := []byte("reconciliation-payload")
 
 	t.Run("never-applied", func(t *testing.T) {
@@ -378,7 +378,7 @@ func TestUploadCompletionReconciliationOutcomes(t *testing.T) {
 	})
 }
 
-func TestUploadCompletionCrashWindowsAndCommitFinish(t *testing.T) {
+func TestFourthAuditC6UploadCompletionCrashWindowsAndCommitFinish(t *testing.T) {
 	payload := []byte("crash-window-payload")
 
 	cases := []struct {

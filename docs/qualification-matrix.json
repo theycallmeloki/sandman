@@ -379,21 +379,21 @@
             "path": "quality_quarantine_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestRejectedQualityJobAbandonsManagedOutputCommit$' .",
+            "command": "go test -count=1 -run '^TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit$' .",
             "kind": "test",
-            "name": "TestRejectedQualityJobAbandonsManagedOutputCommit",
+            "name": "TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit",
             "path": "commit_lifecycle_abandoned_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestJobOutcomeIndependentDimensions$' .",
+            "command": "go test -count=1 -run '^TestFourthAuditC5JobOutcomeIndependentDimensions$' .",
             "kind": "test",
-            "name": "TestJobOutcomeIndependentDimensions",
+            "name": "TestFourthAuditC5JobOutcomeIndependentDimensions",
             "path": "outcome_dimensions_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestPartialFailureQualityEvaluationBeforePublication$' .",
+            "command": "go test -count=1 -run '^TestFourthAuditC5PartialFailureQualityEvaluationBeforePublication$' .",
             "kind": "test",
-            "name": "TestPartialFailureQualityEvaluationBeforePublication",
+            "name": "TestFourthAuditC5PartialFailureQualityEvaluationBeforePublication",
             "path": "partial_output_quality_test.go"
           }
         ],
@@ -411,15 +411,15 @@
             "path": "quality_quarantine_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestDeadlineDuringSlowFailingQualityCheckSettlesTimeout$' .",
+            "command": "go test -count=1 -run '^TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout$' .",
             "kind": "test",
-            "name": "TestDeadlineDuringSlowFailingQualityCheckSettlesTimeout",
+            "name": "TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout",
             "path": "deadline_quality_regression_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestCancelDuringSlowQualityCheckPropagatesSettlement$' .",
+            "command": "go test -count=1 -run '^TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement$' .",
             "kind": "test",
-            "name": "TestCancelDuringSlowQualityCheckPropagatesSettlement",
+            "name": "TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement",
             "path": "deadline_quality_regression_test.go"
           },
           {
@@ -1112,9 +1112,9 @@
             "path": "backup_properties_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestBackupCaptureReferenceSkewFaultsAreRefused$' .",
+            "command": "go test -count=1 -run '^TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused$' .",
             "kind": "test",
-            "name": "TestBackupCaptureReferenceSkewFaultsAreRefused",
+            "name": "TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused",
             "path": "backup_properties_test.go"
           },
           {
@@ -1363,9 +1363,9 @@
             "path": "branch_integrity_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestStartupRecoveryAbandonsTerminalRejectedOpenCommit$' .",
+            "command": "go test -count=1 -run '^TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit$' .",
             "kind": "test",
-            "name": "TestStartupRecoveryAbandonsTerminalRejectedOpenCommit",
+            "name": "TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit",
             "path": "commit_lifecycle_abandoned_test.go"
           },
           {
@@ -2853,7 +2853,7 @@
       }
     ],
     "registry": "docs/qualification-registry.json",
-    "registryDigestSha256": "64f0b6a1c842f6fbfc00d0d3764f50a227ef99c4b1f7faf49b440b20e3287b4c",
+    "registryDigestSha256": "841948d365967df90d7ee06ad78195c725c26e54b5adf98eda2f12bbf042b782",
     "registryKind": "sandman-qualification-registry",
     "registrySchemaVersion": 1
   },

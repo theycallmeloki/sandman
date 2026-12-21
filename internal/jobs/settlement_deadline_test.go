@@ -8,10 +8,10 @@ import (
 	"sandman/client"
 )
 
-// TestSettlementDeadlinePrecedenceOverEgressFailure pins C7-3: a whole-job
+// TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure pins C7-3: a whole-job
 // deadline that expires during egress settles killed with timeout evidence
 // before a late egress failure or success outcome.
-func TestSettlementDeadlinePrecedenceOverEgressFailure(t *testing.T) {
+func TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure(t *testing.T) {
 	rec := &memRecord{id: "job-deadline-settle", pipeline: "p", state: "running"}
 	plog := &persistLog{}
 	store := &fakeStore{}
@@ -46,10 +46,10 @@ func TestSettlementDeadlinePrecedenceOverEgressFailure(t *testing.T) {
 	}
 }
 
-// TestSettlementDeadlineBeforePublicationPublishesEmptyKilledRevision pins
+// TestFourthAuditC7SettlementDeadlineBeforePublicationPublishesEmptyKilledRevision pins
 // that a deadline observed before publication turns the output into the
 // killed all-or-nothing empty revision.
-func TestSettlementDeadlineBeforePublicationPublishesEmptyKilledRevision(t *testing.T) {
+func TestFourthAuditC7SettlementDeadlineBeforePublicationPublishesEmptyKilledRevision(t *testing.T) {
 	rec := &memRecord{id: "job-deadline-pre", pipeline: "p", state: "running"}
 	plog := &persistLog{}
 	store := &fakeStore{}
