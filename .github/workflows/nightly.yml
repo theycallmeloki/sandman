@@ -98,12 +98,13 @@ jobs:
     # release-qualify): deep-check fixtures, concurrent backup/restore
     # property and fault-injection fixtures, the long-chain/boundary-fault/
     # retained-revision workflow invariant suites, compatibility contract
-    # matrix, released-binary compatibility harness self-test, and the
-    # bounded M11 smoke benchmark/budget/transfer-fault profile. Every step
-    # has its own timeout and there are no retries or continue-on-error:
-    # a regression fails the nightly run with the failing gate/test name.
+    # matrix, released-binary compatibility harness self-test, the bounded M11
+    # smoke benchmark/budget/transfer-fault profile, and the benchmark history
+    # tool self-test. Every step has its own timeout and there are no retries
+    # or continue-on-error: a regression fails the nightly run with the
+    # failing gate/test name.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -137,6 +138,10 @@ jobs:
       - name: M11 bounded benchmark profile
         timeout-minutes: 10
         run: make benchmark-m11
+
+      - name: Benchmark history tool tests
+        timeout-minutes: 10
+        run: make test-benchmark-history
 
   conformance:
     # Full behavior contract on a docker-capable runner. GitHub's

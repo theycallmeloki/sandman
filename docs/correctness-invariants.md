@@ -962,10 +962,10 @@ fourth-audit operation smoke benchmarks
 `TestTransferQualification*` fault scenarios. `make qualify-m11` groups those
 with the compatibility matrix and released-binary compatibility self-test.
 The same targets run in the CI `correctness` job, the nightly
-`m11-qualification` job, `make release-qualify`, `scripts/release-check.sh`
-(with per-gate failure labels), and the release workflow's
-`m11-qualification` job (a dependency of release publishing). See
-[`release-qualification.md`](release-qualification.md).
+`m11-qualification` job, `make release-qualify` (via the `make qualify-m11`
+aggregate), `scripts/release-check.sh` (with per-gate failure labels), and
+the release workflow's `m11-qualification` job (a dependency of release
+publishing). See [`release-qualification.md`](release-qualification.md).
 
 The bounded long-chain workflow invariant harness (`make test-workflow-invariants`:
 `TestWorkflowInvariantLongChain`, `TestWorkflowInvariantBoundaryFaults`, and

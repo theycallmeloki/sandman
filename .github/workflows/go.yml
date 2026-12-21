@@ -228,6 +228,16 @@ jobs:
       - name: Benchmark history tool tests
         run: make test-benchmark-history
 
+      # Declared feature-qualification evidence and generated matrix freshness
+      # (docs/qualification-levels.md, docs/qualification-matrix.md). Static,
+      # offline, and bounded; stale declarations or generated artifacts fail
+      # the gate before release hygiene or publishing can rely on them.
+      - name: Qualification registry declarations
+        run: make check-qualification-registry
+
+      - name: Qualification matrix freshness
+        run: make check-qualification-matrix
+
       - name: Benchmark budgets (smoke)
         run: make benchmark-smoke
 

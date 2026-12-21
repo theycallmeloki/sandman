@@ -54,7 +54,8 @@ correctness, revision-assessment, and promotion qualification** step in the
 `correctness` job of `.github/workflows/go.yml` on every push and pull
 request, in the nightly `m10-qualification` job, in the release workflow's
 `m10-qualification` job (which the `release` job depends on), in
-`make release-qualify`, and in `scripts/release-check.sh`. It has no retry or
+`make release-qualify` (as a direct dependency, so the C1-C8 and surface
+fixtures run once), and in `scripts/release-check.sh`. It has no retry or
 `continue-on-error`; a failure names the finding (`C1`-`C8`),
 revision-assessment invariant, or surface/policy contract test. Both suites
 are in-process (local process runner and package seams), bounded to a

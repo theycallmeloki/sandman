@@ -882,7 +882,7 @@ the bounded audit C9 `BenchmarkIndexQuery` workloads, and the bounded
 fourth-audit `BenchmarkFourthAuditOps` workloads, gates fixture
 counts/verified bytes/residue/cleanup/resource/index invariants hard, and
 keeps single-sample timing ceilings soft with generous hard envelopes. It is
-wired into `make qualify-m11`, `make release-qualify`,
+wired into `make qualify-m11`, `make release-qualify` (via `make qualify-m11`),
 `scripts/release-check.sh`, CI `correctness`, nightly, and release
 publication; heavy 100 GiB / 1M-file and full-scale runs remain opt-in.
 

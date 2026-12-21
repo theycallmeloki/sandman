@@ -326,32 +326,38 @@ check-lifecycle-docs-policy:
 qualify-m10: test-fourth-audit test-revision-assessment-surfaces
 	@echo "qualify-m10: fourth-audit, revision-assessment, and promotion surface gates passed"
 
-# qualify-m11: bounded M11 qualification gate set shared by CI, nightly,
-# release-qualify, and release-check: deep-check consistency fixtures, backup
+# qualify-m11: bounded M11 qualification gate set shared by release-qualify
+# and release publishing: deep-check consistency fixtures, backup
 # property/fault-injection fixtures, mixed-version compatibility contract
 # matrix, released-binary compatibility harness self-test, and the bounded M11
-# benchmark profile. Failures propagate as a non-zero exit with the failing
-# target/test name; there are no retries or continue-on-error.
+# benchmark profile (which validates the smoke/full/M11 budget configs). CI
+# correctness, nightly, and scripts/release-check.sh run the same underlying
+# targets individually so each gate keeps its own failure label. Failures
+# propagate as a non-zero exit with the failing target/test name; there are no
+# retries or continue-on-error.
 qualify-m11: test-deep-check test-backup-properties test-compatibility test-compatibility-binary benchmark-m11
 	@echo "qualify-m11: deep-check, property, compatibility, and benchmark gates passed"
 
 # release-qualify: run the bounded deterministic release qualification gates
 # locally (the same gates wired into CI and scripts/release-check.sh):
-# lifecycle docs policy, third-audit, M10 qualification (fourth-audit and
-# revision-assessment surfaces), M11 deep-check fixtures,
-# M11 backup property/fault-injection fixtures, lifecycle, long-chain workflow
-# invariants, JSON contracts, dataset contract/drift fixtures,
-# architecture boundaries, M11 compatibility matrix tests, released-binary
-# compatibility harness self-test, M11 bounded benchmark profile, reference
+# lifecycle docs policy, third-audit, M10 qualification (fourth-audit C1-C8
+# and revision-assessment fixtures plus revision-assessment surfaces via
+# qualify-m10), M11 qualification (deep-check, backup property/fault-injection
+# fixtures, compatibility matrix, released-binary compatibility harness
+# self-test, and M11 bounded benchmark profile/budget validation via
+# qualify-m11), lifecycle, long-chain workflow invariants, JSON contracts,
+# dataset contract/drift fixtures, architecture boundaries, reference
 # document-intelligence workflow, benchmark history tool tests, qualification
-# registry, qualification matrix freshness, and benchmark budget config
-# validation.
+# registry declarations, and qualification matrix freshness. M10 and M11 enter
+# through their aggregate targets so their component suites run once; the
+# workflow invariant harness stays explicit because qualify-m11 does not
+# include it, and benchmark-budgets is reached through benchmark-m11.
 # It does not run the full benchmark, conformance, or opt-in network/Docker
 # released-binary matrix; use `make benchmark-smoke` for the full bounded smoke
 # profile, `make test-compatibility-releases` or the compatibility-releases
 # workflow for the real released-binary matrix, and CI/nightly for the
 # docker-backed conformance shards.
-release-qualify: check-lifecycle-docs-policy test-third-audit qualify-m10 test-contracts test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-architecture test-compatibility test-compatibility-binary benchmark-m11 test-reference-document-intelligence test-benchmark-history check-qualification-registry check-qualification-matrix benchmark-budgets
+release-qualify: check-lifecycle-docs-policy test-third-audit qualify-m10 qualify-m11 test-contracts test-lifecycle test-workflow-invariants test-json-contracts test-architecture test-reference-document-intelligence test-benchmark-history check-qualification-registry check-qualification-matrix
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and
