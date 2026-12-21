@@ -4,7 +4,12 @@
 deterministic in-process qualification fixture that exercises the production
 daemon HTTP API, store, publication/delivery path, quality gates, promotion,
 backfill, replay, backup/restore, rollback, and GC as one continuous workflow
-chain:
+chain. `TestWorkflowInvariantBoundaryFaults`
+(`workflow_boundary_fault_test.go`) is its companion bounded fault-injection
+matrix: it injects one deterministic failure at each intermediate boundary
+(ingest, train, validate, promote, backfill, backup, restore, rollback, GC)
+and verifies recovery/reconciliation, idempotent retry/restart, and
+invariant preservation with the same stage-labelled failures.
 
 ```text
 ingest -> train -> validate -> promote -> backfill -> replay
@@ -19,9 +24,11 @@ qualification set. A failure names the stage (`workflow invariant stage
 
 ```sh
 make test-workflow-invariants
-# equivalent direct invocation (bounded, deterministic, in-process):
+# equivalent direct invocations (bounded, deterministic, in-process):
 CGO_ENABLED=0 go test -count=1 -timeout 5m \
   -run '^TestWorkflowInvariantLongChain$' .
+CGO_ENABLED=0 go test -count=1 -timeout 5m \
+  -run '^TestWorkflowInvariantBoundaryFaults$' .
 ```
 
 The same target is wired into `make release-qualify`,
@@ -53,15 +60,34 @@ external service is used.
 | GC | An unreferenced orphan blob is planted in the restored state; GC plan is inspected, ID dry-run verified, then garbage collection is applied through the API. | Plan is read-only (whole state tree unchanged), reports exactly the orphan unreferenced candidate, and does not delete it; apply deletes the orphan, preserves reachable blobs/branches/jobs/quality evidence, leaves no further blob candidates, serves all revisions, and passes the metadata `check`. |
 | Replay again | After restore, rollback, and GC, the v2 validate job is replayed in full mode on the restored daemon. | New replay job succeeds with pinned digest, manifest lineage, byte-identical validation output, and quality evidence; replay branch head equals the new output while production stays rolled back to v1 and candidate/replay branches are unchanged. |
 
+## Intermediate boundary fault matrix
+
+`TestWorkflowInvariantBoundaryFaults` injects a bounded failure at each
+intermediate workflow boundary, then asserts that durable state converges
+without violating the chain invariants. Every subtest uses the same
+`workflow invariant stage "<stage>": ...` failure label.
+
+| Stage | Injected fault | Recovery/retry checks | Invariants preserved |
+| --- | --- | --- | --- |
+| Ingest | `publicationFault` fails the raw-to-ingest subscriber job save on commit finish. | The raw delivery stays unresolved with a failed subscriber and no ingest job; restart reconciliation creates exactly one ingest job, and the chain runs train/validate once. Repeated reconciliation is idempotent. | Raw head is the finished commit; ingest/train/validate outputs, quality reports/contracts, branch heads, and byte-exact files match the fault-free chain. |
+| Train | `publicationFault` fails the train-to-validate subscriber job save on train output publication. | Train succeeds and is durable while the validate delivery is unresolved; restart creates exactly one validate job; repeated reconciliation does not duplicate work. | Train output commit, quality evidence, candidate head, and downstream validation output/head are preserved. |
+| Validate | `publicationFault` stops validate output delivery after downstream notification. | The validate job and output stay durable with the delivery left mid-flight; restart reconciliation completes the delivery once; repeated reconciliation creates no jobs. | All three jobs/outputs/quality reports and branch heads are unchanged; raw/ingest/train deliveries remain delivered. |
+| Promote | `promotionFault` stops promotion apply at the after-CAS boundary (destination branch already moved, durable record still open). | Restart reconciliation finalizes the completed promotion and delivery once; same-key retry is a replayed idempotent response; no second record or branch move. | Production moves v1->v2 exactly once; candidate and raw heads unchanged; rollback revision, producer eligibility evidence, delivery key, and byte-exact promoted files preserved. |
+| Backfill | `backfillFault` stops the accepted backfill coordinator before dispatch. | The durable record keeps two pending items and creates no jobs; restart resumes both items with frozen backfill plans; repeated resume/restart reuses item/job identities and creates no duplicates. | Destination commit provenance, output bytes, job plans, source/candidate heads, and item progress invariants hold. |
+| Backup | A faulting stream writer returns ENOSPC partway through the backup response. | The truncated stream fails archive verification; retry through the HTTP client produces a verified archive whose manifest covers jobs, pipelines, and refs. | Branch heads, jobs, output bytes, and metadata check stay intact across the failed backup. |
+| Restore | A truncated archive is rejected before target creation, and an unavailable target path is rejected as `invalid_target`. | Both failures leave live state byte-identical and create no target; a retry into a fresh target passes the deep restore drill and starts a fresh daemon. | Restored branch heads, job/quality records, output bytes, and deep check bind to the pre-fault state. |
+| Rollback | `promotionFault` stops rollback apply at the after-CAS boundary (production already rolled back, durable record still open). | Restart reconciliation finalizes the completed rollback; same-key retry is replayed with no new branch move, audit record, or delivery. | Production returns to v1 exactly once; candidate/raw heads, promoted delivery, rollback revision, and v1 bytes are preserved. |
+| GC | An unreadable durable job record makes lineage evidence unavailable. | GC plan reports unknown reclaimability read-only with no candidates; collect refuses and deletes nothing; after repair retry collects only the orphan blob; repeated GC is idempotent. | Reachable blobs, branch heads, jobs, quality evidence, and output reads stay intact; metadata check passes. |
+
 ## Boundaries
 
 - The harness uses the process execution backend and in-process daemon
   handlers over loopback HTTP; it does not run containers, a real worker
   fleet, Kubernetes, or external services.
 - It exercises bounded state (two data revisions, two backfill items, small
-  files) to stay fast and deterministic in PR CI. Scale, crash-injection,
-  and long-duration behavior remain covered by their dedicated gates
-  (`docs/deep-check.md`, `docs/backup.md`, `docs/benchmarks.md`,
+  files) to stay fast and deterministic in PR CI. Scale, process-crash
+  boundaries, and long-duration behavior remain covered by their dedicated
+  gates (`docs/deep-check.md`, `docs/backup.md`, `docs/benchmarks.md`,
   `docs/sustained-workload.md`, `docs/lifecycle-models.md`).
 - Determinism refers to stage order, inputs, transform commands, and
   asserted content/lineage relationships; generated job IDs and timestamps

@@ -442,6 +442,28 @@ func (d *daemon) handleExistingPromotionLocked(existing client.PromotionRecord, 
 	}
 }
 
+// Promotion/rollback crash-injection boundaries used by the workflow
+// boundary fault harness. The seam is nil in production.
+const (
+	promotionFaultAfterIntent  = "after-intent"
+	promotionFaultAfterCAS     = "after-cas"
+	promotionFaultAfterApplied = "after-applied"
+)
+
+func (d *daemon) promotionInjectedFault(step string, rec *client.PromotionRecord) *promotionAPIError {
+	f := d.runtime().promotionFault
+	if f == nil {
+		return nil
+	}
+	if err := f(step, *rec); err != nil {
+		pe := promotionErr(http.StatusInternalServerError, "persistence_failed", "injected promotion fault at %s: %v", step, err)
+		pe.promotionID = rec.ID
+		pe.idempotencyKey = rec.IdempotencyKey
+		return pe
+	}
+	return nil
+}
+
 func (d *daemon) applyNewPromotionLocked(req client.PromotionApplyRequest, srcRef promotion.SourceRef, destRef promotion.DestinationRef, requestHash, promoID string, override *client.PromotionOverrideRequest) (client.PromotionRecord, *promotionAPIError) {
 	plan, apiErr := d.buildPromotionPlan(client.PromotionPlanRequest{
 		Action:           promotion.ActionPromote,
@@ -535,6 +557,9 @@ func (d *daemon) applyNewPromotionLocked(req client.PromotionApplyRequest, srcRe
 	if err := d.savePromotionRecord(&rec); err != nil {
 		return client.PromotionRecord{}, promotionErr(http.StatusInternalServerError, "persistence_failed", "persist promotion intent: %v", err)
 	}
+	if apiErr := d.promotionInjectedFault(promotionFaultAfterIntent, &rec); apiErr != nil {
+		return client.PromotionRecord{}, apiErr
+	}
 
 	// 7. Branch CAS under the store write lock.
 	if _, err := d.store.RetargetBranchExpected(rec.Destination.Repo, rec.Destination.Branch, rec.ResultRevision, rec.ExpectedDestinationHead); err != nil {
@@ -564,6 +589,10 @@ func (d *daemon) applyNewPromotionLocked(req client.PromotionApplyRequest, srcRe
 		return client.PromotionRecord{}, pe
 	}
 
+	if apiErr := d.promotionInjectedFault(promotionFaultAfterCAS, &rec); apiErr != nil {
+		return client.PromotionRecord{}, apiErr
+	}
+
 	// 8. Record that the CAS succeeded before touching delivery.
 	rec.Status = promotion.StatusApplied
 	rec.AppliedAt = store.Now()
@@ -584,6 +613,9 @@ func (d *daemon) applyNewPromotionLocked(req client.PromotionApplyRequest, srcRe
 		pe.promotionID = rec.ID
 		pe.idempotencyKey = rec.IdempotencyKey
 		return client.PromotionRecord{}, pe
+	}
+	if apiErr := d.promotionInjectedFault(promotionFaultAfterApplied, &rec); apiErr != nil {
+		return client.PromotionRecord{}, apiErr
 	}
 
 	// 9-10. Ensure the durable delivery once and finalize completed.
