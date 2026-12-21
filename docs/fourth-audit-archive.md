@@ -220,6 +220,7 @@ These items are not completed/qualified and must not be reported as passed:
 
 - [Fourth-audit verification and evidence index](fourth-audit-verification.md)
 - [Fourth-audit operator acceptance checklist and runbook index](fourth-audit-acceptance.md)
+- [Fourth-audit post-implementation recheck](fourth-audit-recheck.md)
 - [Fourth-audit permanent fixtures](fourth-audit-fixtures.md)
 - [Correctness invariants](correctness-invariants.md)
 - [Third-audit archive](third-audit-archive.md),

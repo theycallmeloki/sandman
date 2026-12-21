@@ -8,9 +8,11 @@ explicit limitations. The permanent `C1`-`C8` reproduction fixture map is in
 acceptance checklist and runbook index for these workflows are in
 [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), audit scope,
 provenance, and explicit deferrals are recorded in
-[`fourth-audit-archive.md`](fourth-audit-archive.md), and the runtime
+[`fourth-audit-archive.md`](fourth-audit-archive.md), the runtime
 guarantee/design-only boundaries are stated in
-[`correctness-invariants.md`](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12).
+[`correctness-invariants.md`](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12),
+and the bounded post-implementation gate recheck on `377101e` is recorded in
+[`fourth-audit-recheck.md`](fourth-audit-recheck.md).
 
 ## Provenance and evidence classes
 
@@ -176,7 +178,10 @@ no `make`, and the M11 targets below were run with `make` in this worktree):
 Race, container-backed conformance, Docker, and live-cluster suites were not
 re-run for this documentation pass; their established wiring and third-audit
 evidence remain in [release-qualification.md](release-qualification.md) and
-[test-environment.md](test-environment.md).
+[test-environment.md](test-environment.md). The independent
+post-implementation recheck on `377101e` (2026-12-21), including observed
+bounded gate results, security/hygiene checks, and current unrun limitations,
+is recorded in [`fourth-audit-recheck.md`](fourth-audit-recheck.md).
 
 ## Benchmark evidence and limitations
 
