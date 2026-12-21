@@ -132,17 +132,25 @@ no `make`, and the M11 targets below were run with `make` in this worktree):
 | `internal/backup` deep-drill commands | **PASS** |
 | M11 backup property and fault-injection fixtures (`make test-backup-properties`) | **PASS** |
 | M11 bounded benchmark profile (`make benchmark-m11`) | **PASS** |
-| `scripts/check-qualification-registry.sh` | **PASS**: `20 features (L1=0, L2=1, L3=2, L4=17, L5=0, L6=0)` |
-| `scripts/qualification-matrix.sh --check` | **PASS**: generated JSON/Markdown up to date (`20 features`, `implemented=20`) |
+| `scripts/check-qualification-registry.sh` | **PASS**: `21 features (L1=0, L2=1, L3=2, L4=13, L5=5, L6=0)` |
+| `scripts/qualification-matrix.sh --check` | **PASS**: generated JSON/Markdown up to date (`21 features`, `implemented=21`, `operatorQualified=5`, `releaseQualified=0`) |
 | `scripts/benchmark-history-test.sh` | Pending/see below |
 | `scripts/compat-matrix-test.sh` | **PASS**: offline full matrix/cache/tamper self-test (`5m43.508s`) |
-| `scripts/check-lifecycle-docs-policy.sh --static-only` | Run after final documentation edit (dispatcher also runs it) |
-| `scripts/qualify-clean-env-test.sh`, `scripts/sustained-workload-test.sh` | Not run for this docs pass; deterministic self-tests documented in their docs |
+| `scripts/rolling-upgrade-smoke.sh`; `scripts/rollout-rollback-drill.sh` | **PASS**: smoke `rolling-upgrade-smoke: OK` (`713ms` wall); drill `rollout-rollback-drill: OK` (upgrade `246ms`, rollback `254ms`, compatibility probe `passed`, `9590ms` wall including probe) |
+| `scripts/sustained-workload.sh` bounded 3-cycle campaign; `scripts/sustained-workload-test.sh` | **PASS**: fresh 2-cycle + resume-to-3 campaign `summary=passed`, 3/3 cycles succeeded, all six checks passed (`totalMs=805/816/845`); self-test `sustained-workload-test: OK` (`5.36s` wall) |
+| `scripts/qualify-clean-env.sh --bin <sandman> --samples 3 --output testdata/qualification/clean-env-2026-12-21-cd3f1a2.json` | **PASS**: 3 isolated samples, 6/6 metrics verified, 15/15 operator commands; artifact checked in (`worktreeDirty=false`) |
+| Bounded real-binary backup/restore disaster-recovery drill (E19) | **PASS**: `status=success`, state inventory OK, 34/34 files restored, deep check passed; offline extract `3ms`, daemon ready `189ms`, validation `703ms` |
+| `internal/migrations` suite + metadata migration fixture subset; `TestCompatibilityMatrix` | **PASS**: `ok sandman/internal/migrations 0.747s`; metadata subset `ok sandman 0.150s`; compatibility matrix `ok sandman 0.434s` |
+| `internal/backup` deep-drill tests; backup/restore startup tests | **PASS**: `ok sandman/internal/backup 0.046s`; `ok sandman 0.158s` |
+| `scripts/qualify-clean-env-test.sh` | **PASS**: offline stub fixtures plus real isolated integration sample (`qualify-clean-env-test: OK`, `41.2s` wall) |
+| `scripts/qualification-matrix-test.sh` | **PASS**: `qualification-matrix-test: OK` |
+| `scripts/check-lifecycle-docs-policy.sh` | **PASS**: static link/anchor checks plus state-ownership/lifecycle Go guards (`lifecycle-docs-policy: OK`) |
+| `CGO_ENABLED=0 go test -count=1 -timeout 10m . ./internal/... ./cli/... ./client/...` | **PASS**: all listed packages `ok` (`70.2s` wall; root `38.2s`, `internal/cli` `15.2s`, `cli` `21.0s`, `client` `0.3s`) |
 
-Full `go test . ./internal/...`, race, conformance, Docker, and live-cluster
-suites were not re-run for this documentation pass; their established wiring
-and third-audit evidence remain in [release-qualification.md](release-qualification.md)
-and [test-environment.md](test-environment.md).
+Race, container-backed conformance, Docker, and live-cluster suites were not
+re-run for this documentation pass; their established wiring and third-audit
+evidence remain in [release-qualification.md](release-qualification.md) and
+[test-environment.md](test-environment.md).
 
 ## Benchmark evidence and limitations
 
@@ -231,10 +239,14 @@ Recorded evidence and limits therefore remain:
 - **Feature qualification registry/matrix:** [qualification-levels.md](qualification-levels.md),
   [qualification-registry.json](qualification-registry.json),
   [qualification-matrix.md](qualification-matrix.md). Checks:
-  `scripts/check-qualification-registry.sh` (verified PASS: 20 features;
-  L2=1, L3=2, L4=17, L5=0, L6=0) and `scripts/qualification-matrix.sh --check`
-  (verified PASS: JSON/Markdown up to date). The registry still records
-  **L5=0 and L6=0** — no feature is claimed operator- or release-qualified.
+  `scripts/check-qualification-registry.sh` (verified PASS: 21 features;
+  L2=1, L3=2, L4=13, L5=5, L6=0) and `scripts/qualification-matrix.sh --check`
+  (verified PASS: JSON/Markdown up to date). The registry records **L5=5**
+  for the workflows covered by the checked-in clean-environment artifact
+  (`dataset-promotion`, `local-project-workflows`, `backup-restore`,
+  `recovery-transactions`, `observability-diagnostics`) and **L6=0** — no
+  feature is claimed release-qualified without a recorded release
+  review/checklist signoff.
 - **Real daemon/CLI and multi-machine/mixed-version evidence:**
   [qualification-evidence.md](qualification-evidence.md) records the
   2026-12-21 evidence collection with commands, results, and limitations:
@@ -246,22 +258,42 @@ Recorded evidence and limits therefore remain:
   explicit limitations. A later bounded measurement on revision `e9b85f3`
   records a resumed two-cycle sustained campaign (E13) and transfer smoke plus
   fault scenarios (E14) in [qualification-evidence.md](qualification-evidence.md);
-  full transfer scales and multi-day campaigns remain unrun. This pass promotes
+  full transfer scales and multi-day campaigns remain unrun. A current-tree
+  (`cd3f1a2`) bounded pass records E15-E19: a three-cycle sustained campaign,
+  refreshed stub rollout/rollback drills, migration interruption/compatibility
+  tests, a checked-in three-sample clean-environment baseline, and a real-binary
+  backup/verify/deep-drill/offline-restore/restart DR drill; see
+  [qualification-evidence.md](qualification-evidence.md). This pass promotes
   `mcp-context-packs` to L4 using the malformed-frame/disconnect/concurrency/SSE
   boundary tests; `python-sdk` remains L2 because the real-daemon integration
   suite is still opt-in and not wired into the default CI gate.
 - **Operator experience and clean environment:** [operator-experience-metrics.md](operator-experience-metrics.md)
   and [clean-environment-qualification.md](clean-environment-qualification.md)
   define the six-workflow/15-command baseline and `scripts/qualify-clean-env.sh`.
-  These are opt-in measurement procedures, not per-PR timing gates; no clean
-  environment qualification JSON result is checked in, so L5 remains unearned.
+  These are opt-in measurement procedures, not per-PR timing gates. A
+  three-sample isolated capture is checked in at
+  [`testdata/qualification/clean-env-2026-12-21-cd3f1a2.json`](../testdata/qualification/clean-env-2026-12-21-cd3f1a2.json)
+  (E18: 15/15 commands, 6/6 metrics verified, `worktreeDirty=false`), so L5 is
+  recorded for the covered workflows with explicit manual/stopwatch limitations;
+  L6 remains unearned because no feature-level release review/checklist signoff
+  is recorded.
 - **Sustained workload:** [sustained-workload.md](sustained-workload.md) and
   `scripts/sustained-workload.sh` provide a resumable multi-day campaign plus
-  `scripts/sustained-workload-test.sh` smoke test. Bounded one- and two-cycle
-  measurements and follow-up architecture choices are recorded in
+  `scripts/sustained-workload-test.sh` smoke test. Bounded one-, two-, and
+  three-cycle measurements and follow-up architecture choices are recorded in
   [sustained-workload.md](sustained-workload.md#bounded-measured-smoke-results-2026-12-21)
-  and [qualification-evidence.md](qualification-evidence.md) (E13); the
+  and [qualification-evidence.md](qualification-evidence.md) (E13/E15); the
   multi-day campaign has **not** been executed.
+- **Upgrade/rollback, migration recovery, and disaster recovery:**
+  [rolling-upgrades.md](rolling-upgrades.md),
+  [rollout-rollback-drill.md](rollout-rollback-drill.md),
+  [upgrade-recovery.md](upgrade-recovery.md), [backup.md](backup.md), and
+  [qualification-evidence.md](qualification-evidence.md) (E16-E19) record
+  refreshed stub-fleet rolling upgrade/rollback timings (upgrade `246ms`,
+  rollback `254ms`), migration interruption/refusal/compatibility tests, and a
+  bounded real-binary backup/verify/deep-drill/offline-restore/restart DR drill
+  with observed timings. Live-cluster scheduling, off-host archive copy,
+  retained-old-binary execution, and multi-day soak remain unrun/manual.
 - **Document-intelligence reference:** [reference-document-intelligence.md](reference-document-intelligence.md)
   and `scripts/document-intelligence-reference-test.sh` cover the reference
   project/CI qualification; this is reference-project evidence, not a new
@@ -309,10 +341,15 @@ Recorded evidence and limits therefore remain:
    (no old binaries); released-binary observed evidence is v0.3.30/v0.3.31 on
    linux-amd64; real network/Docker matrix is opt-in; unsupported old-daemon
    endpoints/features fail explicitly (no silent fallback).
-7. **Qualification limits:** L5 clean-environment and L6 release-gate
-   qualification are unearned for every registered feature; clean-environment
-   and operator-experience baselines are opt-in single-sample measurements
-   with manual/stopwatch steps excluded; sustained multi-day workload unrun.
+7. **Qualification limits:** L5 clean-environment qualification is recorded
+   only for the five features whose workflows are covered by the checked-in
+   three-sample artifact (E18), with explicit manual/stopwatch limitations
+   (Docker quickstart, dashboard, live restore/off-host copy, live crash/restart,
+   promotion rollback, multi-day soak); L6 release-gate qualification is
+   unearned for every feature because no feature-level release
+   review/checklist signoff is recorded. Bounded upgrade/rollback, migration,
+   DR, and three-cycle sustained evidence (E15-E19) is recorded, but the
+   multi-day sustained campaign and live-cluster drills remain unrun.
 8. **C6 crash windows** are injected at documented persistence/commit
    failpoints in-process, not arbitrary process kills; C7 uses a 200 ms
    deadline with jitter-tolerant bounds.

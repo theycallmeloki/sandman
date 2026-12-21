@@ -47,7 +47,11 @@ Release qualification and operator docs distinguish four evidence layers:
    generated implemented-vs-qualified matrix in
    [`qualification-matrix.md`](qualification-matrix.md) / `.json`. Levels are
    cumulative evidence claims, not marketing; `L5` clean-environment operator
-   qualification and `L6` release-gate signoff are currently unearned.
+   qualification is recorded only for the workflows covered by the checked-in
+   three-sample artifact
+   (`testdata/qualification/clean-env-2026-12-21-cd3f1a2.json`), and `L6`
+   release-gate signoff remains unearned for every feature until a
+   feature-level release review/checklist result is recorded.
 3. **Operator workflow evidence** — [`operator-experience-metrics.md`](operator-experience-metrics.md),
    the isolated baseline script, and [`clean-environment-qualification.md`](clean-environment-qualification.md)
    (`scripts/qualify-clean-env.sh`, scheduled `operator-qualification.yml`)

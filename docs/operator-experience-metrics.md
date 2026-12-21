@@ -226,9 +226,15 @@ the raw JSON files with provenance (binary revision/version, host, OS,
 filesystem, Go/Python versions, and whether `--bin` or a temporary build was
 used), following the provenance style in
 [`benchmark-history.md`](benchmark-history.md) and
-[`benchmarks.md`](benchmarks.md). No baseline capture has been committed yet;
-the registry therefore records L5 as unearned for every feature until a
-capture is recorded.
+[`benchmarks.md`](benchmarks.md). A three-sample isolated capture is checked
+in at
+[`testdata/qualification/clean-env-2026-12-21-cd3f1a2.json`](../testdata/qualification/clean-env-2026-12-21-cd3f1a2.json)
+with commit/worktree/binary/host/toolchain provenance and 15/15 operator
+commands verified (summarized in
+[`qualification-evidence.md`](qualification-evidence.md) E18). The registry
+records L5 only for the workflows covered by that capture and their documented
+runbook/stopwatch coverage; L6 remains unearned for every feature until a
+feature-level release review/checklist signoff is recorded.
 
 ## Manual and stopwatch metrics
 
@@ -244,7 +250,10 @@ review procedure and are explicitly excluded from the JSON result:
 | Second distributed control plane and remote worker | Requires a second daemon/worker process and real network timing. | Follow the quickstart distributed steps in a clean temp environment; record phase times for context setup, plan/apply, remote job, logs/status checks. |
 | Dashboard/web UI diagnosis | Browser rendering, layout reading, and visual attention time. | Perform the documented queue/failed-datum scenarios through the dashboard with a stopwatch; compare against the JSON CLI baseline. |
 | Live fleet drain and rolling upgrade | Real Kubernetes scheduling, pod readiness, hook ConfigMap convergence, and drain waits dominate. | Use `scripts/rollout-rollback-drill.sh` for deterministic scripted drill evidence; record a separate maintenance-window stopwatch run on the live fleet, including excluded nodes. |
-| Live restore (stop/extract/start/check) and off-host copy | Requires a real state directory and off-host transfer throughput. | Use `backup restore-drill` for deterministic safety evidence; for a real restore, record backup transfer time, extraction time, startup/check time, and any secret re-attachment on a non-production restored copy. |
+| Live restore (stop/extract/start/check) and off-host copy | Requires a real state directory and off-host transfer throughput. | Use `backup restore-drill` for deterministic safety evidence; for a real restore, record backup transfer time, extraction time, startup/check time, and any secret re-attachment on a non-production restored copy. The bounded same-host offline extract/startup/validation drill is recorded as E19 in [`qualification-evidence.md`](qualification-evidence.md); off-host transfer remains manual. |
+| Live crash/restart recovery | Arbitrary process crashes, failed-state preservation, and real-state verification are operator-timed; deterministic crash fixtures cover boundaries in-process. | On a non-production state copy, interrupt the daemon mid-workload, preserve diagnostics, restart (or restore via `upgrade-recovery.md`), and stopwatch recovery before `check --json`, `check --deep --json`, and `doctor --json`. |
+| Promotion rollback and downstream recompute/restore | Depends on production-sized branches, downstream evidence, and worker capacity; rollback semantics are covered by deterministic tests. | On a non-production repo copy, follow [`rollback-runbook.md`](rollback-runbook.md): `promote rollback --dry-run`, apply with reviewed pins, and stopwatch plan/apply verification of destination/downstream heads and audit output. |
+| Multi-day sustained workload soak | Requires dedicated wall-clock time and host resource observation; bounded cycles cover harness semantics only. | Run `scripts/sustained-workload.sh` with `--cycles`, `--interval`, and `--duration` under a supervisor on a dedicated host; record revision/host, per-cycle timings, resource growth, failures, and resume runs. |
 | External notifications/quota refusal under real load | Depends on external SMTP/webhook latency and real admission traffic. | Stopwatch a controlled test endpoint run; automated tests cover retry/redaction/quota semantics. |
 | First-time install/build | Host toolchain and package-manager caching dominate. | Record build and install duration separately on a clean host; do not fold into time-to-first-run. |
 

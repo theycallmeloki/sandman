@@ -551,6 +551,9 @@ Release and operator qualification evidence is layered:
 - Operator workflow metrics and clean-environment qualification:
   [`operator-experience-metrics.md`](operator-experience-metrics.md),
   [`clean-environment-qualification.md`](clean-environment-qualification.md).
+- Recorded daemon/CLI, sustained-workload, upgrade/rollback, and disaster-
+  recovery evidence with timings/caveats:
+  [`qualification-evidence.md`](qualification-evidence.md).
 - Released-binary compatibility evidence:
   [`compatibility-binary-matrix.md`](compatibility-binary-matrix.md).
 - Logical consistency verification: [`deep-check.md`](deep-check.md).

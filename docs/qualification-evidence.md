@@ -65,23 +65,50 @@ in `qualification-registry.json`.
 | E13 | `pipeline-execution-datums`, `quality-gates-outcomes`, `dataset-promotion`, `backup-restore`, `retention-gc-storage`, `recovery-transactions` | Real CLI binary against an isolated daemon; fresh cycle plus resumed cycle 2 | `SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/state --cycles 1 --interval 0s --report <tmp>/report-one.json`, then `--resume --cycles 2 --interval 0s --report <tmp>/report-two.json`; `scripts/sustained-workload-test.sh` | **PASS**: cycle 1 `totalMs=689` (`sourceRepoCommitMs=127`, `pipelineJobMs=328`, `qualityCheckMs=10`, `daemonRestartMs=132`, `retentionMs=21`, `backupMs=26`, `promotionMs=45`); resume `runs[1]` skipped 1/executed 1, cycle 2 `totalMs=695` (128/329/10/131/23/29/45); all six checks passed both cycles; self-test `sustained-workload-test: OK` | Two short process-backend loopback cycles with `--interval 0s` on one host; one sample per cycle; not a 72-hour or multi-day soak. Measurements, caveats, and follow-up architecture choices are in [`sustained-workload.md`](sustained-workload.md#bounded-measured-smoke-results-2026-12-21). |
 | E14 | `streaming-transfer-service-spout`, `content-store` | Production HTTP streaming upload/download routes and store; bounded transfer fault shims | `GOTOOLCHAIN=go1.26.5 SANDMAN_BENCH_METRICS_FILE=<jsonl> go test . -run '^$' -bench '^Benchmark(LargeObjectTransfer\|SmallFileTransfer)$' -benchtime=1x -count=1 -benchmem`; `CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m -v .` | **PASS**: 64 MiB object `op_ms=125.7` (upload 75.9, download 46.1), `peak_rss_mb=25.6`/delta 4.9, metadata 9 files/2,133 B, residue 0; 1,000×256 B files `op_ms=473.8` (upload 440.3, latency p50/p95 0.416/0.662 ms, 2,110.8 files/s), metadata 45 files/361,519 B (361.5 B/file), residue 0; all `TestTransferQualification*` passed in `0.353s` | Single tmpfs/loopback sample; full 100 GiB object and 1M-file preflight refused on tmpfs/inode limits and remain unrun; full 50 GiB / 8 GiB cgroup worker qualification unrun; fault shims are in-process, not WAN/real ENOSPC. Measurements, caveats, and follow-up architecture choices are in [`benchmarks.md`](benchmarks.md#unrun-full-scale-qualification-and-follow-up-architecture-choices). |
 
+## Sustained, upgrade/rollback, and disaster-recovery qualification evidence (2026-12-21, revision cd3f1a2)
+
+This bounded pass records sustained-workload, rolling-upgrade/rollback,
+migration-recovery, clean-environment operator-baseline, and real-binary
+backup/restore disaster-recovery measurements on the current tree. It also
+checks the L5/L6 evidence boundaries; L5 is recorded only for workflows whose
+clean-environment baseline artifact is checked in, and L6 remains unearned
+(no release review/checklist signoff).
+
+| Field | Value |
+| --- | --- |
+| Collection date | 2026-12-21 (UTC) |
+| Repository revision | `cd3f1a22437f0c849d3c9b9e6d15465dc4b45cd3` |
+| Host | `miladyos-r42`, Linux `7.3.0-1004-oem` x86_64; 32 logical CPUs; 436 GiB RAM |
+| Filesystem | `/tmp` tmpfs, 219 GiB, 1,048,576 inodes |
+| Toolchain | Go `1.26.5` via `GOTOOLCHAIN=go1.26.5`; Python 3.14.4; GNU Bash 5.3.9; `make` available |
+| Binary | Temporary `CGO_ENABLED=0 go build -trimpath` binary (`sandman 0.0.1`, sha256 `b3809a3a71417f7021f51ff72dd865eaf2b124b3775e465dc4dcc338396e10a5`) |
+| Backend | `-runner process`, loopback-only isolated daemon; temporary state/HOME/TMPDIR; deterministic stub rollout tools |
+
+| ID | Feature(s) | Boundary exercised | Command | Observed result | Limitations |
+|---|---|---|---|---|---|
+| E15 | `pipeline-execution-datums`, `quality-gates-outcomes`, `dataset-promotion`, `backup-restore`, `retention-gc-storage`, `recovery-transactions` | Real CLI binary against one isolated daemon; fresh two-cycle campaign then resume to three cycles | `SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json`, then the same with `--resume --cycles 3` and `--report <tmp>/sw-report-three.json`; `GOTOOLCHAIN=go1.26.5 scripts/sustained-workload-test.sh` | **PASS**: campaign `sw-1f08ed06c4ee4ce2` `completed`/`cycle_target_reached`; summary `passed`, `allChecksPassed=true`, 3/3 cycles succeeded, 0 failed; cycle `totalMs`/step ms: c1 `805` (165/352/12/163/27/30/55), c2 `816` (168/355/13/162/31/35/53), c3 `845` (178/361/12/162/32/42/59) for `sourceRepoCommitMs`/`pipelineJobMs`/`qualityCheckMs`/`daemonRestartMs`/`retentionMs`/`backupMs`/`promotionMs`; runs `runs[0]` executed 2/skipped 0, `runs[1]` executed 1/skipped 2; all six checks passed for all cycles. `sustained-workload-test.sh` passed (`sustained-workload-test: OK`, 5.4s wall). | Bounded three-cycle process-backend campaign on one host with `--interval 0s`; no multi-day soak, interval sleeps, host growth measurement, container/cluster, or multi-host fleet. State dir grew and was removed after measurement. |
+| E16 | `worker-fleet-placement-draining`, `compatibility-migrations` | Real `scripts/rollout-worker.sh` against deterministic stub kubectl/docker/sandman fleet; mixed v0.3.27/v0.3.28 -> v0.3.29 -> rollback v0.3.28; mixed-version wire contract probe | `scripts/rolling-upgrade-smoke.sh`; `scripts/rollout-rollback-drill.sh`; `CGO_ENABLED=0 GOTOOLCHAIN=go1.26.5 go test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .` | **PASS**: `rolling-upgrade-smoke: OK` (713ms wall; 2 workers drain -> upgrade -> ready -> undrain -> verify, legacy rollback and pin mismatch rejection); `rollout-rollback-drill: OK` (9590ms wall including probe; upgrade `elapsed_ms=246`, rollback `elapsed_ms=254`, serial action order + fleet verification + pins passed, compatibility probe `passed`); compatibility matrix `ok sandman 0.434s` (wall 55.8s including first-use Go module/toolchain download). | Stub kubectl/docker/sandman environment, immediate stub waits; timings measure script orchestration, not Kubernetes scheduling, image pulls, drain convergence, or hook ConfigMap propagation. No live cluster/second host; `talos-koo-1jr` remains deferred. Compatibility probe pins wire contracts and does not execute retained old binaries. |
+| E17 | `compatibility-migrations`, `recovery-transactions` | Ordered idempotent metadata migrations, interrupted-migration recovery, newer/unsupported state refusal, and previous-release fixture compatibility | `CGO_ENABLED=0 GOTOOLCHAIN=go1.26.5 go test -count=1 -timeout 5m ./internal/migrations`; `CGO_ENABLED=0 GOTOOLCHAIN=go1.26.5 go test -count=1 -timeout 5m -run '^(TestMigrationFixtureProvenanceAndDirectories\|TestPreviousReleaseStateFixturesLoadAndMigrate\|TestSyntheticLegacyRecordsMigratePreservingFields\|TestPreviousReleaseBackupFixturesHaveExplicitLimitations\|TestCurrentBackupPreservesMetadataRegistryAndLegacyVerifier)$' .` | **PASS**: `ok sandman/internal/migrations 0.747s` (includes `TestInterruptedMigrationRecoveryForEveryFamily`, `TestNewerAndUnsupportedStateRefused`, `TestBackfillMigrationCrashMidFamilyIsResumable`, `TestTriggerMigrationCrashBetweenLedgerAndSidecar`, `TestStaleJournalAfterRegistryCommitIsClearedWithoutRerun`, `TestCorruptJournalIsClearedAndCannotSkipMigration`); `ok sandman 0.150s` (metadata migration fixture compatibility). | In-process deterministic tests over reconstructed fixtures from tagged release sources (`testdata/migrations/`), not live old-release state or retained old binaries; no live daemon binary downgrade drill. Package test times shown; overall wall included first-use toolchain/module setup. |
+| E18 | `local-project-workflows`, `observability-diagnostics`, `dataset-promotion`, `backup-restore`, `recovery-transactions` | Isolated clean-environment operator workflows (fresh private sandbox, sanitized env, loopback process backend) | `scripts/qualify-clean-env.sh --bin <sandman> --samples 3 --captured-at 2026-12-21T16:10:00Z --output testdata/qualification/clean-env-2026-12-21-cd3f1a2.json` | **PASS**: 3 independent samples; 6/6 metrics verified and 15/15 operator commands; per-metric median wall ms (sample list): `time_to_first_run` 278 (271/279/278), `queue_diagnosis` 32 (35/32/32), `failed_datum_identification` 32 (31/32/32), `recovery` 35 (35/33/38), `promotion` 76 (76/73/77), `restore` 85 (85/85/85); 5.1s wall for all samples; artifact provenance `repository.commit=cd3f1a22…`, `worktreeDirty=false`, binary sha256 matches E15/E19; report claims remain `l5OperatorQualified=false`/`l6ReleaseQualified=false` (runner does not auto-promote). | Single host, process-backend loopback sandbox, sandbox-sized state; setup/polling/teardown excluded; timings are samples, not thresholds. Manual/stopwatch areas remain explicit: full Docker quickstart, dashboard/web UI, interactive init, live fleet drain/upgrade, live restore/off-host copy, extended promotion/rollback/backfill workflows, external notifications/quota load, first-time install, and human discovery/reading time. |
+| E19 | `backup-restore`, `recovery-transactions` | Real CLI/daemon disaster-recovery drill: create repo/pipeline/job state, backup/verify/deep restore-drill, stop daemon, extract verified archive into an empty restored state dir, start daemon on restored state, validate | Sequence: `sandman backup <archive>`, `sandman backup verify <archive>`, `sandman backup restore-drill <archive> --deep --json`, stop daemon, `tar -xzf <archive> -C <empty-dir>`, start daemon on restored dir, `check --json`, `check --deep --json`, `doctor --json`, `branch inspect`, `cat`, `job list --json`; plus `go test -count=1 -run '^TestRunDrillDeepValid$\|^TestRunDrillDeepViolationAndSkipRecordCheck$' ./internal/backup` and `go test -count=1 -run '^TestScheduledBackupArtifactPassesRestoreDrillAndVerify$\|^TestBackupRestoreDaemonStartupReconcileServeReplay$' .` | **PASS**: archive `sandman-backup v1`, 34 entries/23,590 B; `backup_ms=106`, `verify_ms=99`, `restore_drill_deep_ms=111` (`durationMs=10`, deep 1ms), `offline_extract_ms=3`, `daemon_ready_ms=189`, `validate_ms=703`; drill `status=success`, `stateInventoryOk=true`, `restoredFiles=34=fileCount`, `recordsChecked=2`, no invalid records, `semanticChecked=true`, `deepCheck.status=passed`, `complete=true`, `truncated=false`, 54 checks, 0 violations, 1 warning (`backup.config`: scheduled-backup observation state absent/recreated on scheduled runs); restored daemon `check`/`doctor` healthy, `check --deep` passed; input branch head/readback and output job (`success`, same `outputCommit` as output-branch head) preserved. Targeted tests passed (`ok sandman/internal/backup 0.046s`, `ok sandman 0.158s`). | Same-host loopback/process backend and small synthetic state; manual extraction target was local (no off-host transfer, DNS/network restore, secrets re-attachment, or production-sized dataset). Does not replace periodic off-host backup copies or a live-restore stopwatch run; backup/daemon state not run with Docker/cluster. |
+
 ## Feature coverage summary
 
 | Feature | Real daemon/CLI/multi-machine or mixed-version entries | Notes |
 | --- | --- | --- |
 | `content-store` | E1, E2 (shared daemon/CLI boundary) | Existing store/benchmark L4 evidence unchanged. |
-| `pipeline-execution-datums` | E1, E2, E3, E4, E13 | Process-backend execution; container execution remains unrun. |
-| `quality-gates-outcomes` | E4, E13 | Quality evidence checked on the real daemon/CLI cycles. |
+| `pipeline-execution-datums` | E1, E2, E3, E4, E13, E15 | Process-backend execution; container execution remains unrun. |
+| `quality-gates-outcomes` | E4, E13, E15 | Quality evidence checked on the real daemon/CLI cycles. |
 | `replay-reproduce` | None new in this pass | Existing deterministic replay fixtures remain; no dedicated real-daemon replay CLI run was collected here. |
 | `backfill` | None new in this pass | Existing backfill fixtures and scale caveat remain. |
-| `dataset-promotion` | E3, E4, E13 | Real CLI promotion plan/apply/inspect and idempotency/rollback remain covered by existing L4 tests. |
-| `local-project-workflows` | E1, E3 | "Distributed" run is loopback/multi-process, not a second host. |
-| `backup-restore` | E2, E3, E4, E13 | Isolated restore-drill and backup/verify only; live restore/off-host copy remain manual/stopwatch. |
-| `retention-gc-storage` | E4, E13 | Retention plan/apply only; full 1M sweep unrun. |
-| `recovery-transactions` | E2, E3, E4, E13 | Daemon restart and stale-head recovery observed; crash/fault injection remains covered by existing in-process fixtures. |
-| `compatibility-migrations` | E9, E10, E11, E12 | Real released-binary run is the recorded v0.3.30/v0.3.31 observation, not re-run here; offline self-test passed. |
-| `observability-diagnostics` | E2, E3, E5 | Dashboard/web UI inspection remains manual/stopwatch. |
-| `worker-fleet-placement-draining` | E5, E9, E10 | Stub-cluster rollout/rollback, token-boundary probe, and loopback control plane; no live cluster. |
+| `dataset-promotion` | E3, E4, E13, E15, E18 | Real CLI promotion plan/apply/inspect; clean-env 3-sample promotion baseline and sustained workload promotion pass; rollback runbook/stopwatch limitation remains explicit. |
+| `local-project-workflows` | E1, E3, E18 | Clean-env 3-sample time-to-first-run baseline; "distributed" run is loopback/multi-process, not a second host; Docker quickstart manual/stopwatch. |
+| `backup-restore` | E2, E3, E4, E13, E15, E18, E19 | Clean-env restore baseline plus bounded real-binary backup/verify/deep-drill/offline-restore/restart DR drill; live restore/off-host copy remain manual/stopwatch. |
+| `retention-gc-storage` | E4, E13, E15 | Retention plan/apply only; full 1M sweep unrun. |
+| `recovery-transactions` | E2, E3, E4, E13, E15, E17, E18, E19 | Daemon restart, stale-head recovery, migration interruption recovery, and restored-daemon startup observed; crash/fault injection remains covered by existing in-process fixtures and manual stopwatch. |
+| `compatibility-migrations` | E9, E10, E11, E12, E16, E17 | Real released-binary run is the recorded v0.3.30/v0.3.31 observation, not re-run here; offline self-test, migration recovery tests, and stub rollout/rollback drill passed. |
+| `observability-diagnostics` | E2, E3, E5, E18 | Clean-env 3-sample queue/failed-datum diagnosis baseline; dashboard/web UI inspection remains manual/stopwatch. |
+| `worker-fleet-placement-draining` | E5, E9, E10, E16 | Stub-cluster rollout/rollback refreshed on current tree, token-boundary probe, and loopback control plane; no live cluster; `talos-koo-1jr` remains deferred. |
 | `watch-git-sources` | E2 | Process-backend daemon; git clone/push over loopback. |
 | `streaming-transfer-service-spout` | E14 | Bounded transfer smoke (64 MiB / 1,000 files) and fault/cancellation/cache/disk-pressure shims pass; full 100 GiB / 1M-file and full 50 GiB / 8 GiB cgroup qualification remain unrun. |
 | `python-sdk` | E8 | Opt-in real-daemon pass recorded; default CI gate wiring and L4 evidence still missing. |
@@ -104,17 +131,29 @@ in `qualification-registry.json`.
    `scripts/compat-matrix.sh` run requires pinned release assets and Docker;
    this pass cites the checked-in `v0.3.30`/`v0.3.31` observation. The offline
    harness self-test (E12) passed as the bounded deterministic gate.
-4. **No L5/L6 claims.** The clean-environment sample is a single isolated
-   measurement, not a committed multi-sample operator baseline; manual
-   stopwatch procedures and unrun environments remain explicit gaps.
+4. **L5 is bounded to recorded workflows; L6 remains unearned.** The checked-in
+   three-sample clean-environment artifact
+   (`testdata/qualification/clean-env-2026-12-21-cd3f1a2.json`, E18) records
+   verified operator workflows for local project first-run, queue/failed-datum
+   diagnostics, stale-head recovery, promotion, and backup/verify/restore-drill,
+   so `qualification-registry.json` records L5 for those covered features
+   (with explicit manual/stopwatch limitations). L6 is unearned for every
+   feature because no feature-level release review/checklist signoff is
+   recorded. Full Docker quickstart, dashboard, live fleet drain/upgrade, live
+   restore/off-host copy, multi-day soak, and external endpoints remain
+   unrun/manual.
 5. **No full-suite/race/live-cluster claim.** Targeted CLI/conformance,
-   mixed-version, rollout/rollback, two-cycle workload, and transfer
-   smoke/fault runs do not replace the full conformance/race suites, full
-   benchmarks (including full 100 GiB / 1M-file transfer and 50 GiB / 8 GiB
-   cgroup worker-streaming qualification), the multi-day sustained campaign,
-   or live-cluster drills (including the deferred `talos-koo-1jr` node).
-6. **Timings are observations.** Wall-clock values in E3/E4/E10/E13/E14 are
-   single-host observations from this run and are not pass/fail thresholds.
+   mixed-version, rollout/rollback, three-cycle workload, migration-recovery,
+   clean-env, backup/restore DR, and transfer smoke/fault runs do not replace
+   the full conformance/race suites, full benchmarks (including full 100 GiB /
+   1M-file transfer and 50 GiB / 8 GiB cgroup worker-streaming qualification),
+   the multi-day sustained campaign, or live-cluster drills (including the
+   deferred `talos-koo-1jr` node).
+6. **Timings are observations.** Wall-clock values in
+   E3/E4/E10/E13/E14/E15/E16/E17/E18/E19 are single-host observations from
+   these runs and are not pass/fail thresholds.
 
-E13 and E14 are bounded measurements only; they do not change any feature's
-`observedLevel` in [`qualification-registry.json`](qualification-registry.json).
+E13-E19 are bounded measurements; E18 is the checked-in clean-environment
+baseline artifact used for the recorded L5 entries in
+[`qualification-registry.json`](qualification-registry.json). No feature is
+promoted to L6.

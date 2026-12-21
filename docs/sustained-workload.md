@@ -353,6 +353,33 @@ Caveats:
 - An explicit `--state-dir` grows with every cycle (repositories, pipeline
   state, and backup archives); cleanup was manual after measurement.
 
+### Follow-up three-cycle measurement (2026-12-21, revision cd3f1a2)
+
+A second bounded run on the current tree repeated the fresh-2-cycle then
+resume-to-3-cycle sequence with a temporary `CGO_ENABLED=0 go build -trimpath`
+binary (`sandman 0.0.1`, sha256
+`b3809a3a71417f7021f51ff72dd865eaf2b124b3775e465dc4dcc338396e10a5`) on the
+same host/tmpfs environment (`miladyos-r42`, Go `1.26.5`, 32 logical CPUs).
+Commands were the same as above with `--cycles 2` first and `--resume
+--cycles 3` second; reports were written under `/tmp/sandman-wyl-evidence/`.
+
+| Measurement | Run 1 (fresh 2 cycles) | Run 2 (`--resume --cycles 3`) |
+| --- | --- | --- |
+| Campaign | `sw-1f08ed06c4ee4ce2` `completed` / `cycle_target_reached` | same campaign `completed` / `cycle_target_reached` |
+| Summary | `passed`, `allChecksPassed=true`, `cyclesCompleted=2`, `cyclesFailed=0` | `passed`, `allChecksPassed=true`, `cyclesCompleted=3`, `cyclesFailed=0` |
+| Runs | `resumed=false`, executed 2, skipped 0 | `resumed=true`, executed 1, skipped 2 |
+| Cycle totals | c1 `805ms`, c2 `816ms` | new c3 `845ms`; c1/c2 unchanged |
+| c3 steps | — | `sourceRepoCommitMs=178`, `pipelineJobMs=361`, `qualityCheckMs=12`, `daemonRestartMs=162`, `retentionMs=32`, `backupMs=42`, `promotionMs=59` |
+| Checks | all six `passed` for both cycles | all six `passed` for all three cycles; `failures/unsupported/missingEvidence/notRun` empty |
+| Wall time | 1.93s | 1.13s |
+
+This remains bounded smoke/soak-lite evidence only: `--interval 0s`, one host,
+process backend, small loopback sandbox, and a state directory removed after
+measurement. The 72-hour/288-cycle campaign, host resource growth, container
+or cluster backends, and off-host/restore drills remain unrun as documented
+above; see [`qualification-evidence.md`](qualification-evidence.md) E15 for the
+coupled qualification record.
+
 ## Prerequisites, limits, and non-claims
 
 - Use a dedicated `--state-dir`. Each successful cycle creates new
