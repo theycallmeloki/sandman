@@ -17,7 +17,9 @@ Permanent `C1`-`C8` fixtures are mapped in
 [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md); the complete evidence
 index, verified commands/results, benchmark and compatibility coverage, and
 explicit design-only/deferred limitations are in
-[`fourth-audit-verification.md`](fourth-audit-verification.md).
+[`fourth-audit-verification.md`](fourth-audit-verification.md). Audit scope,
+provenance, and explicit deferrals are recorded in
+[`fourth-audit-archive.md`](fourth-audit-archive.md).
 
 ## How to use this checklist
 

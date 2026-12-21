@@ -1,0 +1,227 @@
+# Fourth-audit archive: scope, provenance, and deferred decisions
+
+This document is the M14 fourth-audit archive record for the fourth
+architecture and product audit. It fixes the audit provenance, the findings
+reviewed, the scope limits, and the decisions that remain explicitly deferred.
+It is an index and decision record, not an implementation walkthrough;
+resolution evidence is in
+[`fourth-audit-verification.md`](fourth-audit-verification.md), permanent
+`C1`-`C8` fixtures are mapped in
+[`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), operator acceptance is
+in [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), and runtime
+guarantee boundaries are in
+[`correctness-invariants.md`](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12).
+
+## Audit provenance
+
+| Field | Record |
+| --- | --- |
+| Audit | Sandman fourth architecture and product audit |
+| Reviewed commit | `c1bcd8b` (`chore(release): pin worker-v0.3.30 and remove standalone live drill report`) |
+| Comparison base | `807038a` (`chore(release): pin worker-v0.3.21`) |
+| Reviewed diff | `807038a..c1bcd8b` (40 commits, 580 files changed): the M5-M9 remediation and releases v0.3.22-v0.3.30 landed after the third-audit reviewed commit |
+| Theme | Correctness of promotion producer eligibility and durable quality evidence, backup consistency, zero-datum/outcome/partial-publication/managed-commit lifecycle, resumable upload completion durability, deadline precedence, and deep semantic consistency; plus adoption/integration design contracts and qualification/operator evidence |
+| Findings | `C1`-`C8` runtime correctness findings, `C10` deep consistency check, and design-only contracts `C9`/`C11`/`C12` |
+| Implementation milestones | M10 correctness fixes (`0d350f9`, `ad938df`, `9c9845e`, `8114a6f`) and `C9` design contract; M11 deep consistency `C10` (`ad938df`, `ce59b30`, `1604696`) and `C11` design contract; M12 adoption/integration design contracts `C12` (`ad938df`, `a9d4be5`, `421316d`, `9c9845e`, `007fcd4`, `db6f1c6`); M13 qualification/operator/benchmark/compatibility evidence tooling (`a9d4be5`, `421316d`, `9c9845e`, `b1ad6f8`, `db6f1c6`); M14 evidence and documentation (`39a8b2d`, `ad5cf65`, `349eb68`, and this archive) |
+| Evidence baseline | `main` at `f12f804` (`chore(release): pin worker-v0.3.42`), with M14 evidence at `349eb68`; this archive is recorded on top of `349eb68` |
+| Audit date | 2026-12-21 |
+| Fixture provenance | `testdata/migrations/provenance.json` (reconstructed from tagged release sources, not live operator state), `testdata/compatibility/release-v0.3.30.json`, and the observed `v0.3.30`/`v0.3.31` binary-matrix record under `testdata/compatibility/` |
+
+Commit references above identify the recorded milestones; the authoritative
+resolution test/command/benchmark/contract map remains
+[`fourth-audit-verification.md`](fourth-audit-verification.md). The prior audit
+is recorded in [`third-audit-archive.md`](third-audit-archive.md).
+
+## Audit findings (`C1`-`C12`)
+
+The findings drove focused implementation tracks M10-M14; `C1`-`C8` and `C10`
+are addressed by tests and documented runtime contracts, `C9`/`C11`/`C12`
+remain design-only contracts, and limits are recorded in the verification
+index.
+
+| Finding | Defect class | Disposition |
+| --- | --- | --- |
+| C1 | Promotion planning did not enforce producer execution eligibility | Resolved in M10: producer state/evidence eligibility enforced under `require`, with explicit bounded audited override pinned in request/plan/audit. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
+| C2 | Declared quality evidence was not bound to execution/revision identity or durable under retention/GC | Resolved in M10: contract persisted in job record/report/protected mirror, evidence-state taxonomy classified, missing/tampered evidence blocks promotion and survives retention/GC and job-record deletion. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
+| C3 | Backup snapshots could contain dangling job output/reference skew | Resolved in M10: semantic verification refuses dangling references, scheduled backup verifies before publish, store lock/metadata barrier prevents concurrent finish/capture skew. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
+| C4 | Zero-datum jobs could silently succeed without classification or quality evaluation | Resolved in M10: explicit `zero_datum.json` categories and pre-settlement quality evaluation that rejects without opening/publishing output. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
+| C5 | Execution, quality, and publication outcomes were conflated and partial output was not quality-gated | Resolved in M10: independent outcome dimensions, legacy derivation on read, partial-output merge and quality evaluation before publication with default `retain` and explicit `publish`/`quarantine`. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
+| C6 | Resumable upload completion could leave stale session acknowledgement or duplicate commit work after persistence failure | Resolved in M10: durable completion operation id drives idempotent reconciliation across `never-applied`/`prepared`/`applied`/`unacknowledged` states with exactly one commit op. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
+| C7 | Whole-job deadline/cancellation could be overtaken by slow quality, egress, quarantine, or settlement work | Resolved in M10: deterministic deadline/cancellation precedence, persisted timeout evidence, resource release, and bounded custom-check timeout propagation. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
+| C8 | Terminal non-publication paths could leave managed output commits open | Resolved in M10: explicit `abandoned`/`retained`/`discarded` dispositions, startup reconciliation, and lifecycle-safe diagnostics/GC/retention/promotion. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
+| C9 | No immutable per-terminal-job revision assessment and production-eligibility decision contract | Design contract only in M10 (pending `sandman-8o5`); schema/rules documented, no durable assessment persistence/runtime API/tests. Promotion projects the same rules through C1/C2. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
+| C10 | No strictly read-only deep semantic consistency check over durable state | Implemented in M11: engine/API/CLI and `restore-drill --deep`, deterministic findings/bounds/allowances, metadata-only by default with opt-in bounded blob verification. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
+| C11 | No durable checksummed reverse-provenance index projection/query contract | Design contract only in M11 (pending `sandman-77t`); no projection/rebuild/query implementation in this tree. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
+| C12 | No adoption/integration contracts for connectors, dataset contracts, event bus, or workspaces | Design contracts only in M12 (implementation not scheduled); ADRs/schemas specify source/cloud connectors, dataset contracts/drift, event bus, and workspace/environment model with no runtime packages/routes/tests. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
+
+## Scope limits
+
+Included in the fourth-audit implementation and M10-M14 verification:
+
+- Promotion producer eligibility, audited override, and durable quality
+  evidence (`C1`/`C2`); backup consistency and semantic verification (`C3`);
+  zero-datum quality (`C4`); outcome dimensions and partial-failure
+  publication (`C5`); resumable upload completion recovery (`C6`);
+  deadline/cancellation precedence (`C7`); managed output commit disposition
+  (`C8`); and the deep semantic consistency check (`C10`).
+- Design-only contracts for revision assessment (`C9`), reverse-provenance
+  index (`C11`), and adoption/integration (`C12`) recorded as deferred, never
+  as runtime passes.
+- M13 qualification/operator/benchmark/compatibility tooling and M14
+  verification/evidence index, permanent `C1`-`C8` fixture map, operator
+  acceptance checklist/runbook index, correctness invariants, and the
+  real-daemon/CLI plus multi-machine/mixed-version qualification evidence
+  collection.
+- Additive schemaVersion-1 record fields for quality evidence, outcome
+  dimensions, upload completion, and managed-commit lifecycle, with legacy
+  records readable and unknown fields ignored per compatibility rules.
+
+Outside this archive and not claimed as complete here:
+
+- Full identity, RBAC, and multi-tenancy. This remains deferred under the
+  seven conditions in
+  [security/sandman-threat-model.md](security/sandman-threat-model.md).
+- Sandboxing of user-transform external writes; Sandman isolates only its
+  managed side effects ([reproduce-replay.md](reproduce-replay.md)).
+- Cross-daemon coordination, distributed transactions, or cross-repository
+  promotion in promotion schema v1 ([promotion.md](promotion.md)).
+- Executable compatibility with retained old-release binaries; compatibility
+  evidence is the deterministic contract matrix and the recorded
+  `v0.3.30`/`v0.3.31` observation
+  ([compatibility.md](compatibility.md),
+  [compatibility-binary-matrix.md](compatibility-binary-matrix.md)).
+- Live cluster hardware remediation or uncordon/reboot decisions; operator
+  node decisions are outside this repository.
+- Post-`c1bcd8b` features in the evidence baseline that are not part of the
+  `C1`-`C12` findings (phase/total timeout controls, optional broker adapter
+  spike, usage attribution/reports, sustained-workload harness, and the
+  document-intelligence reference); they are documented in their own files
+  and qualification evidence, not as fourth-audit finding resolutions.
+
+## Explicit deferrals and blockers
+
+These items are not completed/qualified and must not be reported as passed:
+
+1. **`C9` revision assessment is design-only (pending `sandman-8o5`).** No
+   `internal/assessment` package, durable persistence, runtime API/tests,
+   legacy derivation, or deep-check validation/migration wiring exists in
+   this tree. Promotion `C1`/`C2` checks remain the authoritative runtime
+   rules. See [revision-assessment.md](revision-assessment.md),
+   [ADR 0009](adr/0009-revision-assessment.md), and
+   [fourth-audit-verification.md](fourth-audit-verification.md#explicit-limitations-and-deferred-items).
+2. **`C11` reverse-provenance index is design-only (pending `sandman-77t`).**
+   No durable `provenance.jsonl` projection, self-healing rebuild/backfill,
+   or query API exists in this tree; existing lineage/impact/trace use
+   current index/load paths. See
+   [ADR 0010](adr/0010-reverse-provenance-index.md).
+3. **`C12` adoption/integration contracts are design-only.** Source
+   connectors (including cloud connector abstraction), dataset
+   contracts/drift, event bus, and workspace/environment model have ADRs and
+   schemas only; no connector runtime, contract evaluator/bindings, event
+   log/subscription runtime, or workspace state/RBAC implementation exists,
+   and therefore no runtime tests/commands/compatibility evidence. See
+   [ADR 0008](adr/0008-source-connectors.md),
+   [cloud-connector-abstraction.md](cloud-connector-abstraction.md),
+   [ADR 0011](adr/0011-dataset-contracts.md),
+   [ADR 0012](adr/0012-event-bus.md), and
+   [ADR 0013](adr/0013-workspace-environments.md).
+4. **Deep check `C10` limits.** Metadata-only by default (`--verify-blobs` is
+   opt-in and bounded); never reads or compares secret values; does not
+   re-execute quality checks/transforms, probe images, recompute promotions,
+   or require historical promotion head equality; triggers, notifications,
+   quotas, backfills, transactions, and worker caches are outside the core
+   v1 node/edge set; live scans are best-effort relative to concurrent
+   mutations; hitting deterministic scan bounds marks the report
+   incomplete/failed rather than clean. See [deep-check.md](deep-check.md)
+   and [ADR 0007](adr/0007-deep-consistency-check.md).
+5. **Fixture boundaries for `C6`/`C7`.** `C6` crash windows are injected at
+   documented persistence/commit failpoints in-process, not arbitrary process
+   kills; `C7` uses a 200 ms deadline with jitter-tolerant bounds. See
+   [fourth-audit-fixtures.md](fourth-audit-fixtures.md#boundaries).
+6. **Full-scale and streaming benchmarks remain unrun or limited.**
+   `RetentionSweep` at 1,000,000 terminal directories is unmeasured (only the
+   100,000-directory tmpfs override is measured); there is no clean-runner
+   full re-baseline; full `TriggerRecovery` sizes remain optional/advisory;
+   post-optimization 1M ext4 re-measurement was not run;
+   `BenchmarkResolveView100kHistory` is not in the tree
+   (`sandman-wcb.9.3`); the full 50 GiB file / 8 GiB cgroup streaming
+   qualification has not run (only scaled 1 GiB materialization evidence
+   exists); checked-in benchmark history stops at `v0.3.25`; M6 baselines
+   are single-sample on near-full ext4 with the publication-recovery
+   cleanup caveat. See [benchmark-baselines.md](benchmark-baselines.md),
+   [benchmark-history.md](benchmark-history.md),
+   [streaming-transfer.md](streaming-transfer.md), and
+   [fourth-audit-verification.md](fourth-audit-verification.md#benchmark-evidence-and-limitations).
+7. **Compatibility limits.** The deterministic contract matrix pins
+   extracted wire/record contracts and does not execute old-release binaries;
+   released-binary observed evidence is the `v0.3.30`/`v0.3.31` linux-amd64
+   pair, not current `v0.3.42`; the real network/Docker matrix is opt-in;
+   unsupported old-daemon endpoints/features fail explicitly with no silent
+   fallback; `C9`-`C12` features have no released-binary or runtime
+   compatibility evidence. See [compatibility.md](compatibility.md) and
+   [fourth-audit-verification.md](fourth-audit-verification.md#compatibility-evidence-and-limitations).
+8. **Qualification limits.** `L5` clean-environment and `L6` release-gate
+   qualification are unearned for every registered feature; the
+   clean-environment and operator-experience baselines are opt-in
+   single-sample measurements with manual/stopwatch steps excluded; the
+   sustained multi-day workload campaign has not been executed (only the
+   bounded smoke test is documented); `python-sdk` remains `L2` because the
+   real-daemon integration suite is opt-in and not wired into the default CI
+   gate. See [qualification-levels.md](qualification-levels.md),
+   [clean-environment-qualification.md](clean-environment-qualification.md),
+   [operator-experience-metrics.md](operator-experience-metrics.md),
+   and [sustained-workload.md](sustained-workload.md).
+9. **Real-environment evidence limits.** The 2026-12-21 qualification
+   evidence collection used a single host, loopback listeners, temporary
+   state, and process-backend execution; Docker daemon, live Kubernetes
+   cluster, second physical host, and GitHub release asset download were
+   unavailable. Rollout/rollback evidence is deterministic stub-cluster
+   execution; the released-binary `v0.3.30`/`v0.3.31` observation was recorded
+   elsewhere and not re-run. The third-audit `talos-koo-1jr` node remains
+   `NotReady`/`SchedulingDisabled` and its recovery/worker qualification stays
+   deferred pending operator decision; do not uncordon, reboot, or delete
+   pods to force it. The document-intelligence reference is reference-project
+   evidence, not a new runtime connector/contract feature. See
+   [qualification-evidence.md](qualification-evidence.md),
+   [rollout-rollback-drill.md](rollout-rollback-drill.md),
+   [reference-document-intelligence.md](reference-document-intelligence.md),
+   and [third-audit-archive.md](third-audit-archive.md).
+10. **Third-audit deferrals remain in force.** Historical input policy
+    accepts `original` and `explicit` only (`current` and `as-of` are rejected
+    as not implemented; [backfill.md](backfill.md)); cross-repository
+    promotion is unsupported in schema version 1; failed-only replay of
+    legacy records without durable per-datum evidence reports datums as
+    unreplayable rather than guessing; `v0.3.9` backups are unversioned and
+    rejected, and `v0.3.18`/`v0.3.21` backup manifests fail newer state
+    inventory verification while remaining extractable through startup
+    migration ([compatibility.md](compatibility.md)); full identity/RBAC/
+    tenancy and transform external-write sandboxing remain deferred; and the
+    not-part-of-audit items in
+    [`third-audit-archive.md#explicit-deferrals-and-blockers`](third-audit-archive.md#explicit-deferrals-and-blockers)
+    remain out of scope.
+
+## Related records
+
+- [Fourth-audit verification and evidence index](fourth-audit-verification.md)
+- [Fourth-audit operator acceptance checklist and runbook index](fourth-audit-acceptance.md)
+- [Fourth-audit permanent fixtures](fourth-audit-fixtures.md)
+- [Correctness invariants](correctness-invariants.md)
+- [Third-audit archive](third-audit-archive.md),
+  [verification index](third-audit-verification.md), and
+  [operator acceptance checklist](third-audit-acceptance.md)
+- [Qualification evidence](qualification-evidence.md),
+  [release qualification gates](release-qualification.md), and
+  [test environment](test-environment.md)
+- [Compatibility matrix](compatibility.md),
+  [released-binary matrix](compatibility-binary-matrix.md), and
+  [migrations](migrations.md)
+- [Deep consistency check](deep-check.md) and
+  [ADR 0007](adr/0007-deep-consistency-check.md)
+- [Benchmark baselines](benchmark-baselines.md),
+  [benchmarks](benchmarks.md), and
+  [benchmark history](benchmark-history.md)
+- [State ownership](state-ownership.md), [backup](backup.md), and
+  [recovery indexes](recovery-indexes.md)
+- [Runbook operations](runbook-operations.md),
+  [runbook alerts](runbook-alerts.md), and
+  [threat model](security/sandman-threat-model.md)

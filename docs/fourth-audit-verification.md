@@ -6,12 +6,19 @@ benchmark evidence, compatibility coverage, design/runbook references, and
 explicit limitations. The permanent `C1`-`C8` reproduction fixture map is in
 [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md). The operator
 acceptance checklist and runbook index for these workflows are in
-[`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), and the runtime
+[`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), audit scope,
+provenance, and explicit deferrals are recorded in
+[`fourth-audit-archive.md`](fourth-audit-archive.md), and the runtime
 guarantee/design-only boundaries are stated in
 [`correctness-invariants.md`](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12).
 
 ## Provenance and evidence classes
 
+- **Reviewed commit:** `c1bcd8b` (`chore(release): pin worker-v0.3.30 and remove standalone live drill report`).
+- **Comparison base:** `807038a` (`chore(release): pin worker-v0.3.21`).
+- **Reviewed diff:** `807038a..c1bcd8b` (40 commits, 580 files changed).
+  Provenance, scope limits, and deferrals are in
+  [`fourth-audit-archive.md`](fourth-audit-archive.md).
 - **Evidence baseline tree:** current tree at `f12f804`
   (`chore(release): pin worker-v0.3.42`). Third-audit evidence through
   v0.3.29 remains in [`third-audit-verification.md`](third-audit-verification.md).

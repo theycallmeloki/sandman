@@ -57,7 +57,9 @@ Release qualification and operator docs distinguish four evidence layers:
    evidence in [`fourth-audit-verification.md`](fourth-audit-verification.md)
    and [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), with the
    fourth-audit operator acceptance checklist and runbook index in
-   [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md).
+   [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), with fourth-audit
+   scope, provenance, and explicit deferrals in
+   [`fourth-audit-archive.md`](fourth-audit-archive.md).
 
 Operator runbooks (`runbook-operations.md`, `rollback-runbook.md`,
 `rolling-upgrades.md`, `backup.md`) link to these evidence references so an
