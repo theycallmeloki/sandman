@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/promotion"
 	"sandman/internal/publication"
 	"sandman/internal/retention"
 	"sandman/internal/store"
@@ -351,20 +352,12 @@ func sortedBoolSet(set map[string]bool) []string {
 
 // ---- Promotion environment policy ----
 
-type promotionEnvironmentPolicy struct {
-	Present          bool
-	ValidationPolicy string
-	AllowEmpty       bool
-	AllowOverride    bool
-	RequireContracts bool
-}
-
-func promotionPolicyForEnvironment(env client.WorkspaceEnvironment) promotionEnvironmentPolicy {
+func promotionPolicyForEnvironment(env client.WorkspaceEnvironment) promotion.DestinationPolicy {
 	if env.Policies == nil || env.Policies.Promotion == nil {
-		return promotionEnvironmentPolicy{}
+		return promotion.DestinationPolicy{}
 	}
 	p := env.Policies.Promotion
-	return promotionEnvironmentPolicy{
+	return promotion.DestinationPolicy{
 		Present:          true,
 		ValidationPolicy: p.ValidationPolicy,
 		AllowEmpty:       p.AllowEmpty,
@@ -373,25 +366,10 @@ func promotionPolicyForEnvironment(env client.WorkspaceEnvironment) promotionEnv
 	}
 }
 
-// effectivePromotionValidationPolicy combines an environment policy with a
-// request-level policy. The environment policy is the default; a request may
-// be stricter (require) but cannot silently weaken a require policy.
-func effectivePromotionValidationPolicy(envPolicy, requested string) string {
-	if requested == "" {
-		requested = envPolicy
-	} else if envPolicy == "require" && requested == "advisory" {
-		requested = "require"
-	}
-	if requested == "" {
-		return "require"
-	}
-	return requested
-}
-
 // promotionEnvironmentForRepo resolves the destination environment policy and
 // environment name for a repository. Default/unowned repositories carry no
 // workspace policy.
-func (d *daemon) promotionEnvironmentForRepo(repo string) (owner client.WorkspaceOwner, env client.WorkspaceEnvironment, policy promotionEnvironmentPolicy, err error) {
+func (d *daemon) promotionEnvironmentForRepo(repo string) (owner client.WorkspaceOwner, env client.WorkspaceEnvironment, policy promotion.DestinationPolicy, err error) {
 	owner, env, ok, err := d.workspaceEnvironmentForRepo(repo)
 	if err != nil {
 		return owner, env, policy, err
@@ -425,23 +403,28 @@ func (d *daemon) protectedBranchForRepo(repo, branch string) (bool, error) {
 }
 
 // resolvePromotionEnvironmentPolicy applies the destination environment's
-// promotion policy to a request. The environment policy supplies defaults and
-// a floor (a require policy cannot be weakened to advisory); an explicit
-// override is refused when the environment policy does not allow overrides.
-func (d *daemon) resolvePromotionEnvironmentPolicy(repo, requestedPolicy string, allowEmpty, hasOverride bool) (string, bool, *promotionAPIError) {
+// promotion policy to a request through the pure promotion policy resolver.
+// The environment policy supplies defaults and a floor (a require policy
+// cannot be weakened to advisory); an explicit override is refused when the
+// environment policy requires validation and does not allow overrides.
+func (d *daemon) resolvePromotionEnvironmentPolicy(repo, requestedPolicy string, allowEmpty, hasOverride bool) (promotion.PolicyResolution, *promotionAPIError) {
 	_, _, policy, err := d.promotionEnvironmentForRepo(repo)
 	if err != nil {
-		return "", false, promotionErr(500, "internal_error", "resolve workspace environment policy: %v", err)
+		return promotion.PolicyResolution{}, promotionErr(500, "internal_error", "resolve workspace environment policy: %v", err)
 	}
-	if !policy.Present {
-		return effectivePromotionValidationPolicy("", requestedPolicy), allowEmpty, nil
+	res, perr := promotion.ResolveDestinationPolicy(policy, requestedPolicy, allowEmpty, hasOverride)
+	if perr != nil {
+		switch perr.Code {
+		case "promotion_override_not_allowed":
+			return promotion.PolicyResolution{}, promotionErr(403, perr.Code,
+				"workspace environment policy for repository %q requires validation and does not allow overrides", repo)
+		case "invalid_validation_policy":
+			return promotion.PolicyResolution{}, promotionErr(400, perr.Code, "%s", perr.Message)
+		default:
+			return promotion.PolicyResolution{}, promotionErr(400, perr.Code, "%s", perr.Message)
+		}
 	}
-	if hasOverride && !policy.AllowOverride && (policy.ValidationPolicy == "" || policy.ValidationPolicy == "require" || policy.RequireContracts) {
-		return "", false, promotionErr(403, "promotion_override_not_allowed",
-			"workspace environment policy for repository %q requires validation and does not allow overrides", repo)
-	}
-	effective := effectivePromotionValidationPolicy(policy.ValidationPolicy, requestedPolicy)
-	return effective, allowEmpty || policy.AllowEmpty, nil
+	return res, nil
 }
 
 // ---- Retention environment defaults ----

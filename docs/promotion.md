@@ -201,7 +201,7 @@ The response is a `PromotionPlan`:
 | Outcome | `applyable`, `blocking[]` (`code`, `message`, optional `checkIds`, optional `reasons[]`/`producerJobId`), `warnings[]` |
 | Diff | `diff.baseRevision`, `headRevision`, `baseBytes`, `headBytes`, `deltaBytes`, `counts.{added,modified,deleted}`, `totalChanges`, `truncated`, `files[]` (`path`, `change`, optional `baseHash`/`newHash`, `baseSize`, `newSize`, `deltaBytes`) |
 | Provenance | `provenance.sourceCommit`, `recordedProvenance[]`, `producerJobs[]` (`jobId`, `pipeline`, `pipelineVersion`, optional `specCommit`, `executionPlanHash`, `executionIdentityKey`, `manifestId`, `manifestAvailable`, `state`, `outputCommit`, optional `image`, `imageDigest`, `inputBindings[]`, `inputCommits[]`, optional `finished`, `datums.{total,processed,recovered,failed,skipped}`, `partialOutput`, `eligible`, `blockingReasons[]`, `qualityState`, optional `qualityContract`), `complete`, `unavailable[]` (`item`, `id`, `pipeline`, `reason`) |
-| Validation | `validation.policy`, `outcome`, `revision`, `checks[]` (`id`, `kind`, `pipeline`, `required`, `status`, `reason`, `evidence`), `overridden`, optional `override.{actor,reason,applied,overriddenChecks}` |
+| Validation | `validation.policy`, `outcome`, `revision`, `checks[]` (`id`, `kind`, `pipeline`, `required`, `status`, `reason`, `evidence`), `overridden`, optional `override.{actor,reason,applied,overriddenChecks,policyAllowed,policySource}` |
 | Impact | `downstream[]` (`pipeline`, `role`, `hop`, `repo`, `branch`, `state`, `stopped`, `willTrigger`, optional `reason`, `inputKeys[]`, `estimatedJobs`, optional rollback `currentOutputRevision`/`inconsistent`/`inconsistentReason`/`downstreamOutcome`/`restoreTargetRevision`/`recomputeJobId`), `downstreamSummary.{direct,downstream,willTrigger,estimatedJobs,inconsistent,recompute,restore}`, optional `downstreamConsistency[]` (`pipeline`, `outputBranch`, optional `revision`/`destinationRevision`, `consistent`, optional `reason`) |
 | Delivery preview | `delivery.{key,existing,existingState,notify,action,reason}` |
 
@@ -266,7 +266,16 @@ warning; finishing them after the branch moves requires rebase.
 ### Producer execution eligibility (C1)
 
 Promotion planning enforces execution eligibility for every producer job that
-contributed to the source revision. A producer is eligible only when its job
+contributed to the source revision. Eligibility is routed through the
+immutable revision assessment: a persisted `<state>/assessments/<jobId>.json`
+assessment is strictly decoded, subject-bound to the producer job/output
+revision, and authoritative (unreadable, invalid, or subject-mismatched
+assessments fail closed as `assessment_unavailable` /
+`assessment_subject_mismatch`); terminal records without a persisted
+assessment receive a read-only legacy-derived assessment using the same
+classifier rules. Quality report-hash anchors recorded by a persisted
+assessment are re-verified so post-assessment evidence tampering still
+blocks. A producer is eligible only when its job
 state is `success`, its manifest/evidence is readable, and its recorded
 quality evidence is valid. Under the default `require` policy the following
 states are blocked and add required validation checks (`kind: "producer"`,
@@ -289,7 +298,10 @@ states are blocked and add required validation checks (`kind: "producer"`,
 
 Plan/apply APIs expose the producer's `state`, datum counts, `partialOutput`,
 `eligible`, `blockingReasons`, `qualityState`, and expected `qualityContract`
-in `provenance.producerJobs[]`. Blocking entries carry `checkIds`, `reasons`,
+in `provenance.producerJobs[]`. These fields are projections of the revision
+assessment decision, and existing C1/C2/C5 refusal codes are preserved.
+`running`/`queued` producers have no terminal assessment yet and remain
+`unavailable`. Blocking entries carry `checkIds`, `reasons`,
 and `producerJobId` when they come from a single producer check. A failed or
 partial producer revision never becomes applyable by default; recovery
 requires the explicit audited override below.
@@ -304,12 +316,21 @@ free, and trimmed. Omitting `override` keeps the default strict behavior.
 An invalid override is refused with `invalid_override` (400) before any audit
 record reservation or branch mutation.
 
+Destination environment policy is evaluated by the pure
+`promotion.ResolveDestinationPolicy` resolver: the environment policy supplies
+the default and `require` floor, `allowEmpty`, `requireContracts`, and the
+override authorization decision. A destination policy that requires validation
+with `allowOverride: false` refuses an explicit override with
+`promotion_override_not_allowed` (HTTP 403) before audit reservation.
+
 When the effective validation/eligibility outcome is `failed` or
 `unavailable`, a valid override makes the plan applyable (for non-overridable
 blockers such as `source_empty`, use `allowEmpty`), sets
 `validation.overridden: true`, records
-`validation.override.{actor,reason,applied,overriddenChecks}`, and adds a
-warning naming the actor/reason. The original validation outcome, checks, and
+`validation.override.{actor,reason,applied,overriddenChecks,policyAllowed,policySource}`,
+where `policySource` is `destination_environment` for an explicit workspace
+environment policy or `destination_default` for the legacy request-only scope,
+and adds a warning naming the actor/reason. The original validation outcome, checks, and
 producer ineligibility evidence remain in the plan/audit manifest; apply
 persists the same `validation.override` object in
 `<state>/promotions/<promotionId>.json` before the branch CAS, so no branch
@@ -481,12 +502,18 @@ during both plan and apply (including rollback apply):
   acts as a floor: a request can tighten `advisory` to `require`, but cannot
   weaken an environment `require` policy to `advisory`. The effective policy is
   recorded in `PromotionPlan.validationPolicy` and the request identity hash.
+  Resolution is performed by the pure destination-policy resolver and covered
+  by the allowed/blocked/override matrix tests in
+  `internal/promotion/policy_test.go` and
+  `promotion_policy_matrix_test.go`.
 - `allowEmpty: true` lets an empty source/target revision proceed without an
   explicit request `allowEmpty`; the effective value is recorded in the plan.
 - An explicit audited `override` is refused with
   `promotion_override_not_allowed` (HTTP 403) when the destination environment
   declares a `require` policy (or `requireContracts`) with `allowOverride:
-  false`. `allowOverride: true` permits the existing audited override flow.
+  false`. `allowOverride: true` permits the existing audited override flow;
+  allowed overrides record `validation.override.policyAllowed: true` and
+  `validation.override.policySource` in the plan and durable audit manifest.
 - `policies.branches.protectedBranches` rejects direct branch retarget/delete
   (`protected_branch`, HTTP 409) unless `allowDirectPushes: true` is declared.
   Guarded promotion apply and rollback use their own compare-and-swap path and

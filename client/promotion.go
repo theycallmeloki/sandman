@@ -240,6 +240,11 @@ type PromotionOverrideEvidence struct {
 	Reason           string   `json:"reason"`
 	Applied          bool     `json:"applied"`
 	OverriddenChecks []string `json:"overriddenChecks,omitempty"`
+	// PolicyAllowed records the destination-policy authorization decision for
+	// the explicit override; PolicySource names the effective policy source
+	// (destination_environment or destination_default). Both are additive audit evidence.
+	PolicyAllowed bool   `json:"policyAllowed,omitempty"`
+	PolicySource  string `json:"policySource,omitempty"`
 }
 
 // PromotionDownstreamEntry is one directly or transitively affected pipeline.

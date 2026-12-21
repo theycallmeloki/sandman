@@ -7,13 +7,15 @@ gives terminal job output one durable, addressable eligibility decision instead
 of requiring every consumer to reconstruct eligibility from job, manifest,
 quality, policy, and commit artifacts.
 
-> Implementation status: design contract complete. Durable immutable
-> assessment persistence is implemented for terminal job settlement under
-> `<state>/assessments/<jobId>.json` with job-record `assessmentId` /
-> `assessmentHash` anchors. Promotion integration and deep-check validation
-> remain tracked by the M10 revision-assessment tasks; until those land,
-> promotion plan producer checks remain the authoritative projection of the
-> same rules for unassessed legacy records.
+> Implementation status: durable immutable assessment persistence is
+> implemented for terminal job settlement under `<state>/assessments/<jobId>.json`
+> with job-record `assessmentId` / `assessmentHash` anchors. Promotion
+> eligibility consumes persisted assessments (strictly decoded and subject
+> bound) and derives a read-only legacy assessment from the same classifier
+> rules for unassessed terminal records; destination environment policy and
+> explicit override authorization are resolved separately and recorded in the
+> plan/audit manifest. Deep-check validation remains tracked by the
+> revision-assessment tasks.
 
 ## What an assessment answers
 
@@ -140,11 +142,18 @@ Quality-rejected producer (abridged):
 
 ## Relationship to existing surfaces
 
-- **Promotion:** plans currently re-derive producer eligibility in
-  `producerJobs[]` (`eligible`, `blockingReasons[]`, `qualityState`,
-  `qualityContract`). When assessments are persisted, promotion and revision
-  views consume `classification`/`productionEligible`/`reasons` plus
-  assessment hash evidence, while keeping existing refusal codes compatible.
+- **Promotion:** plan producer eligibility (`producerJobs[]` `eligible`,
+  `blockingReasons[]`, `qualityState`, `qualityContract`) is routed through
+  the revision assessment. Persisted assessments are authoritative and fail
+  closed when unreadable, tampered, or subject-mismatched; terminal records
+  without one receive a read-only legacy-derived assessment using the same
+  classifier. Existing C1/C2/C5 refusal codes and quality evidence checks are
+  preserved. Destination environment policy is resolved by the pure policy
+  resolver, which supplies defaults/floors, `allowEmpty`, and override
+  authorization; an explicit override records `policyAllowed` and
+  `policySource` alongside actor/reason in the plan and audit manifest.
+  Quality evidence report-hash anchors are re-verified against the persisted
+  assessment so post-assessment tampering still blocks.
 - **Quality gates:** quality reports/contracts remain authoritative evidence;
   the assessment stores their digests/classification rather than duplicating
   full check output. Quarantine/retention rules are unchanged.

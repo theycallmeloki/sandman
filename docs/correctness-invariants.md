@@ -1038,9 +1038,10 @@ this section in the same change.
 ## 11. Fourth-audit guarantees (C1-C12)
 
 Findings C1-C8 and the deep consistency check C10 are executable runtime
-contracts; C9 durable assessment persistence/classification is implemented
-with promotion/deep-check integration still pending, and C11/C12 are
-design-only contracts without runtime guarantees in this tree. Permanent
+contracts; C9 durable assessment persistence/classification and promotion
+eligibility consumption are implemented with deep-check validation still
+pending, and C11/C12 are design-only contracts without runtime guarantees in
+this tree. Permanent
 C1-C8 and revision-assessment fixtures and deterministic commands
 are mapped in [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md). The
 complete evidence index, verified command results, benchmark/compatibility
@@ -1295,9 +1296,10 @@ must mark them DEFERRED/design-only rather than PASS:
   [revision-assessment.schema.json](revision-assessment.schema.json), and
   [ADR 0009](adr/0009-revision-assessment.md). Classification and persistence
   are pinned by `TestFourthAuditRevisionAssessment...` fixtures in
-  `make test-fourth-audit`; promotion/query consumption and deep-check
-  validation remain pending, so promotion C1/C2 checks remain the
-  authoritative promotion projection.
+  `make test-fourth-audit`; promotion eligibility consumes persisted and
+  legacy-derived assessments through `promotion_policy_matrix_test.go` and
+  the destination-policy matrix in `internal/promotion/policy_test.go`.
+  Operator query consumption and deep-check validation remain pending.
 - **C11 reverse-provenance index** — durable checksummed projection,
   rebuild/backfill, and query contract in
   [ADR 0010](adr/0010-reverse-provenance-index.md). No `provenance.jsonl`
