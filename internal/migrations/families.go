@@ -50,6 +50,7 @@ func BuiltinRegistry() *Registry {
 			Apply:       migrateArtifactsV1,
 		}},
 	})
+	r.MustRegister(baseline("assessments", "immutable per-job revision assessments under assessments/<jobId>.json; records are created only by new terminal settlements and never rewritten"))
 	r.MustRegister(baseline("audit", "append-only mutation audit JSONL; format is read-compatible across v0.3.9-v0.3.23"))
 	r.MustRegister(Descriptor{
 		Family:         "backfills",

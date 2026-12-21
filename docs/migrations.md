@@ -60,6 +60,7 @@ exist.
 | Family | Current | Migration behavior |
 | --- | --- | --- |
 | `artifacts` | 1 | `0→1`: materialize `schemaVersion: 1` on `artifacts/<job>/manifest.json` records missing it; all other fields preserved. A newer manifest schemaVersion is refused (wrapped `ErrNewerVersion`). |
+| `assessments` | 1 | `0→1` baseline: immutable per-job revision assessments under `assessments/<jobId>.json`; records are created only by new terminal settlements and never rewritten. Unknown newer record `schemaVersion`/`rulesVersion` is refused and classified `unverified`. |
 | `audit` | 1 | `0→1` baseline: append-only JSONL; format read-compatible since v0.3.9. |
 | `backfills` | 2 | `0→1` baseline: legacy schema-version-1 records (v0.3.21) are readable without frozen execution plans; `1→2`: set `schemaVersion: 2`, default `inputPolicy: "original"`, append the documented legacy reconstruction warning once, preserve all other raw fields. Items without reconstructable bindings fail explicitly at dispatch. |
 | `dedup` | 1 | `0→1` baseline: rebuildable skip memory; torn/invalid content fails open. |

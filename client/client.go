@@ -1405,6 +1405,10 @@ type Job struct {
 	// legacy records without it decode as nil and readers derive the same
 	// dimensions from state/quality/output fields (see docs/quality-gates.md).
 	Outcome *JobOutcome `json:"outcome,omitempty"`
+	// AssessmentID and AssessmentHash anchor the immutable terminal revision
+	// assessment persisted under <state>/assessments/<jobId>.json.
+	AssessmentID   string `json:"assessmentId,omitempty"`
+	AssessmentHash string `json:"assessmentHash,omitempty"`
 }
 
 // Job outcome schema version. Version 1 is the only outcome schema written

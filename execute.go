@@ -31,11 +31,23 @@ func (a jobRecordAdapter) SetReason(reason string)     { a.rec.Reason = reason }
 func (a jobRecordAdapter) Finished() string            { return a.rec.Finished }
 func (a jobRecordAdapter) SetFinished(finished string) { a.rec.Finished = finished }
 func (a jobRecordAdapter) OutputCommit() string        { return a.rec.OutputCommit }
-func (a jobRecordAdapter) SetOutputCommit(id string)   { a.rec.OutputCommit = id }
-func (a jobRecordAdapter) StatsCommit() string         { return a.rec.StatsCommit }
-func (a jobRecordAdapter) SetStatsCommit(id string)    { a.rec.StatsCommit = id }
-func (a jobRecordAdapter) Manual() bool                { return a.rec.Manual }
-func (a jobRecordAdapter) InputCommits() []string      { return a.rec.InputCommits }
+func (a jobRecordAdapter) SetOutputCommit(id string) {
+	a.rec.OutputCommit = id
+	// The propagated-failure path records terminal failure first and links
+	// its empty output revision second; the immutable assessment is fixed
+	// once that output commit identity is present.
+	a.rec.assessmentDeferred = false
+}
+
+func (a jobRecordAdapter) DeferAssessment() {
+	if !terminalJobState(a.rec.State) {
+		a.rec.assessmentDeferred = true
+	}
+}
+func (a jobRecordAdapter) StatsCommit() string      { return a.rec.StatsCommit }
+func (a jobRecordAdapter) SetStatsCommit(id string) { a.rec.StatsCommit = id }
+func (a jobRecordAdapter) Manual() bool             { return a.rec.Manual }
+func (a jobRecordAdapter) InputCommits() []string   { return a.rec.InputCommits }
 func (a jobRecordAdapter) KilledReason() string {
 	if a.rec.TimedOut && a.rec.Timeout != nil {
 		return a.rec.Timeout.Reason

@@ -210,6 +210,12 @@ func (s *Settlement) PropagatedFailure(reason string, killed bool) {
 	if s.rejectPolicyMismatch() {
 		return
 	}
+	// A caller that persists immutable assessments defers fixing the
+	// assessment until the empty output commit is linked on the terminal
+	// failure record.
+	if deferrer, ok := s.Rec.(interface{ DeferAssessment() }); ok {
+		deferrer.DeferAssessment()
+	}
 	if err := s.Recorder.Fail(reason, "propagated terminal failure"); err != nil {
 		// terminal state must be durable before the output commit finishes;
 		// do not publish without it.

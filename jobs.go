@@ -189,6 +189,16 @@ type jobRec struct {
 	// Outcome separates the job's execution, data-quality, and publication
 	// dimensions (schemaVersion 1; additive for legacy records).
 	Outcome *client.JobOutcome `json:"outcome,omitempty"`
+	// AssessmentID and AssessmentHash anchor the job's immutable revision
+	// assessment under <state>/assessments/<jobId>.json. They are written once
+	// at terminal settlement with the assessment record and never rewritten.
+	AssessmentID   string `json:"assessmentId,omitempty"`
+	AssessmentHash string `json:"assessmentHash,omitempty"`
+
+	// assessmentDeferred is a builder-only flag used while a settlement path
+	// is about to link evidence (the propagated-failure output commit) before
+	// the immutable assessment is fixed. It is never serialized.
+	assessmentDeferred bool
 	// PlacementDecision is the immutable placement snapshot used at dispatch
 	// (placement-policy-v1). It records the chosen host, every candidate's
 	// scores/factors, rejected hosts and constraints, overrides, freshness,
@@ -439,6 +449,8 @@ func (rec *jobRec) job() client.Job {
 		Quality:           cloneJobQuality(rec.Quality),
 		QualityContract:   promotionQualityContract(rec.QualityContract),
 		Outcome:           cloneJobOutcome(cp.Outcome),
+		AssessmentID:      rec.AssessmentID,
+		AssessmentHash:    rec.AssessmentHash,
 	}
 }
 
@@ -519,6 +531,19 @@ func (d *daemon) saveJob(rec *jobRec) (err error) {
 					log.Printf("job %s: accumulate pipeline usage: %v", rec.ID, err)
 				}
 			}
+		}
+		// Capture declared artifacts before fixing the immutable assessment so
+		// its artifact-manifest digest anchors the durable manifest.
+		if len(rec.ArtifactDeclarations) > 0 {
+			if _, aerr := d.ensureJobArtifacts(rec); aerr != nil {
+				log.Printf("job %s: capture artifacts: %v", rec.ID, aerr)
+			}
+		}
+		// The immutable revision assessment is persisted before the terminal
+		// job record naming it becomes visible. A persistence/conflict error
+		// fails the save closed.
+		if err := d.ensureRevisionAssessment(rec); err != nil {
+			return err
 		}
 	}
 	b, err := json.Marshal(rec)

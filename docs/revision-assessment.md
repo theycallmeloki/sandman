@@ -7,11 +7,13 @@ gives terminal job output one durable, addressable eligibility decision instead
 of requiring every consumer to reconstruct eligibility from job, manifest,
 quality, policy, and commit artifacts.
 
-> Implementation status: design contract complete; durable assessment
-> persistence, promotion integration, and deep-check validation are tracked by
-> the M10 revision-assessment tasks. Until persistent assessments exist,
+> Implementation status: design contract complete. Durable immutable
+> assessment persistence is implemented for terminal job settlement under
+> `<state>/assessments/<jobId>.json` with job-record `assessmentId` /
+> `assessmentHash` anchors. Promotion integration and deep-check validation
+> remain tracked by the M10 revision-assessment tasks; until those land,
 > promotion plan producer checks remain the authoritative projection of the
-> same rules.
+> same rules for unassessed legacy records.
 
 ## What an assessment answers
 

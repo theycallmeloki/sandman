@@ -39,6 +39,7 @@ const (
 	RootTransactions  = "transactions"
 	RootDeliveries    = "deliveries"
 	RootPromotions    = "promotions"
+	RootAssessments   = "assessments"
 	RootJournal       = "journal"
 	RootAudit         = "audit"
 	RootRecovery      = "recovery"
@@ -498,6 +499,32 @@ func all() []Entry {
 			Diagnostics:   []string{"sandman promote inspect", "sandman promote list", "sandman check", "sandman doctor"},
 			SchemaVersion: 1,
 			Upgrade:       "v1 promotion plan/record document schema; additive fields preserve older records",
+		},
+		{
+			Name:        RootAssessments,
+			Kind:        KindDirectory,
+			Owner:       "revision_assessment.go and internal/assessment",
+			Authority:   Authoritative,
+			Description: "Immutable revision assessment documents (<jobId>.json) fixed once at terminal settlement with deterministic id/hash, producer/datum/quality evidence anchors, policy snapshot, classification, productionEligible, and structured reasons.",
+			Backup:      BackupPolicy{Included: true, Capture: CaptureDirectory},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Assessment records restore with their deterministic job-keyed ids; existing records stay immutable and referenced evidence loss is an explicit consistency allowance rather than a mutation trigger.",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "Revision assessments are immutable audit evidence like promotion records and protected quality evidence; they are never age-pruned, compacted, or GC'd.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"assessment records parse as schemaVersion 1 documents with verified assessmentHash and deterministic id",
+				"terminal job assessmentId/assessmentHash anchors resolve to matching immutable assessment records",
+				"assessment classification and productionEligible agree with structured reasons and evidence digests",
+			},
+			Diagnostics:   []string{"sandman check", "sandman doctor", "sandman promote inspect", "sandman storage"},
+			SchemaVersion: 1,
+			Upgrade:       "v1 immutable revision assessment schema; write-once records are never rewritten; unknown newer schema/rules versions are refused as unverified",
 		},
 		{
 			Name:        RootJournal,
@@ -1187,7 +1214,7 @@ func GCEligibleRoots(eligible string) []string {
 func RequiredDaemonRoots() []string {
 	return []string{
 		RootRepos, RootTags, RootJobs, RootPipelines, RootDedup, RootLogs,
-		RootSpout, RootTriggers, RootTransactions, RootDeliveries, RootPromotions, RootJournal,
+		RootSpout, RootTriggers, RootTransactions, RootDeliveries, RootPromotions, RootAssessments, RootJournal,
 		RootAudit, RootRecovery, RootHealth, RootArtifacts, RootBackfills,
 		RootMetadata, RootBackups, RootReplayDedup, RootIndexes, RootSecrets, RootRegistry, RootPeers,
 	}

@@ -57,7 +57,7 @@ func objectField(t *testing.T, body, field string) any {
 func TestBuiltinRegistryCoversFamiliesWithOrderedPaths(t *testing.T) {
 	r := BuiltinRegistry()
 	want := []string{
-		"artifacts", "audit", "backfills", "dedup", "deliveries", "health",
+		"artifacts", "assessments", "audit", "backfills", "dedup", "deliveries", "health",
 		"indexes", "jobs", "journal", "logs", "peers", "pipelines", "recovery",
 		"registry", "replay-dedup", "secrets", "spout", "store", "transactions",
 		"triggers",
@@ -370,6 +370,8 @@ func seedFamilyFixture(t *testing.T, state, family string) map[string]string {
 	switch family {
 	case "artifacts":
 		files["artifacts/job-a/manifest.json"] = `{"jobId":"job-a","artifacts":[]}`
+	case "assessments":
+		files["assessments/job-a.json"] = `{"schemaVersion":1,"id":"ra-00000000000000000000000000000000","rulesVersion":1}`
 	case "audit":
 		files["audit/audit.jsonl"] = `{"time":"2025-01-01T00:00:00Z","method":"POST","path":"/api/v1/repos","status":200}` + "\n"
 	case "backfills":
