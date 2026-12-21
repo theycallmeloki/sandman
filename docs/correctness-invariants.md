@@ -956,7 +956,8 @@ qualification set: `make test-deep-check` runs the consistency engine, API,
 CLI, and restore-drill `--deep` fixtures; `make test-backup-properties` runs
 the concurrent backup/write/restore properties, boundary fault-injection
 fixtures, restored-daemon validation, and semantic verifier properties;
-`make benchmark-m11` runs the bounded transfer/indexed smoke benchmarks
+`make benchmark-m11` runs the bounded transfer/indexed/index-query and
+fourth-audit operation smoke benchmarks
 (`scripts/benchmark-budgets/m11.yaml`), and the deterministic
 `TestTransferQualification*` fault scenarios. `make qualify-m11` groups those
 with the compatibility matrix and released-binary compatibility self-test.
