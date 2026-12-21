@@ -35,6 +35,10 @@ import (
 
 const backfillSchemaVersion = client.BackfillSchemaVersion
 
+// backfillFaultBeforeDispatch is the coordinator crash-injection boundary
+// used by workflow boundary fault tests (the seam is nil in production).
+const backfillFaultBeforeDispatch = "before-dispatch"
+
 // backfillStateMu serializes record load/update/save cycles and protects
 // the coordinator registry. The critical sections are short and never hold
 // the lock while a job runs or while waiting.
@@ -425,6 +429,12 @@ func (d *daemon) runBackfill(id string) {
 		if err != nil {
 			log.Printf("backfill %s: reload: %v", id, err)
 			return
+		}
+		if f := d.runtime().backfillFault; f != nil {
+			if ferr := f(backfillFaultBeforeDispatch); ferr != nil {
+				log.Printf("backfill %s: injected fault before dispatch: %v", id, ferr)
+				return
+			}
 		}
 
 		if m.CancelRequested || m.State == client.BackfillStateCancelling {

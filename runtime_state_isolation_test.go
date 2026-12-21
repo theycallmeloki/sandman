@@ -35,11 +35,19 @@ func TestTwoDaemonsRuntimeStateIsolated(t *testing.T) {
 	// Fault seams: arming one daemon must not arm its sibling.
 	a.runtime().publicationFault = func(string, client.Commit) error { return errIsolationInjected }
 	a.runtime().transactionFault = func(string) error { return errIsolationInjected }
+	a.runtime().promotionFault = func(string, client.PromotionRecord) error { return errIsolationInjected }
+	a.runtime().backfillFault = func(string) error { return errIsolationInjected }
 	if b.runtime().publicationFault != nil {
 		t.Fatal("publication fault seam leaked to the sibling daemon")
 	}
 	if b.runtime().transactionFault != nil {
 		t.Fatal("transaction fault seam leaked to the sibling daemon")
+	}
+	if b.runtime().promotionFault != nil {
+		t.Fatal("promotion fault seam leaked to the sibling daemon")
+	}
+	if b.runtime().backfillFault != nil {
+		t.Fatal("backfill fault seam leaked to the sibling daemon")
 	}
 
 	// Delivery claims: the same key may be held by each daemon, and each

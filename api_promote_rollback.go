@@ -382,6 +382,9 @@ func (d *daemon) applyNewRollbackLocked(req client.PromotionApplyRequest, destRe
 	if err := d.savePromotionRecord(&rec); err != nil {
 		return client.PromotionRecord{}, promotionErr(http.StatusInternalServerError, "persistence_failed", "persist rollback intent: %v", err)
 	}
+	if apiErr := d.promotionInjectedFault(promotionFaultAfterIntent, &rec); apiErr != nil {
+		return client.PromotionRecord{}, apiErr
+	}
 
 	// 7. Branch CAS under the store write lock.
 	if _, err := d.store.RetargetBranchExpected(rec.Destination.Repo, rec.Destination.Branch, rec.ResultRevision, rec.ExpectedDestinationHead); err != nil {
@@ -411,6 +414,10 @@ func (d *daemon) applyNewRollbackLocked(req client.PromotionApplyRequest, destRe
 		return client.PromotionRecord{}, pe
 	}
 
+	if apiErr := d.promotionInjectedFault(promotionFaultAfterCAS, &rec); apiErr != nil {
+		return client.PromotionRecord{}, apiErr
+	}
+
 	// 8. Record that the CAS succeeded before finalizing the audit record.
 	rec.Status = promotion.StatusApplied
 	rec.AppliedAt = store.Now()
@@ -429,6 +436,9 @@ func (d *daemon) applyNewRollbackLocked(req client.PromotionApplyRequest, destRe
 		pe.promotionID = rec.ID
 		pe.idempotencyKey = rec.IdempotencyKey
 		return client.PromotionRecord{}, pe
+	}
+	if apiErr := d.promotionInjectedFault(promotionFaultAfterApplied, &rec); apiErr != nil {
+		return client.PromotionRecord{}, apiErr
 	}
 
 	// 9. Apply the selected downstream policy, then finalize the audit record.

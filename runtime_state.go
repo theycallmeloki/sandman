@@ -118,6 +118,14 @@ type runtimeState struct {
 	// transactionFault is the transaction crash-injection seam (nil in
 	// production).
 	transactionFault func(step string) error
+	// promotionFault is the promotion/rollback crash-injection seam (nil in
+	// production). It stops an apply after the durable intent or branch CAS
+	// so tests can verify restart reconciliation and idempotent retry.
+	promotionFault func(step string, rec client.PromotionRecord) error
+	// backfillFault is the backfill coordinator crash-injection seam (nil in
+	// production). Returning an error stops the coordinator before dispatch
+	// so tests can verify restart resume without duplicate work.
+	backfillFault func(step string) error
 	// branchRetargetMu serializes the daemon-side branch retarget lifecycle
 	// (journal, atomic head move, trigger, journal completion). The store
 	// write mutex still serializes the head move against finalization.
