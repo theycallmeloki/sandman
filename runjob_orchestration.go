@@ -1401,7 +1401,8 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 		// Unconstrained jobs keep local execution; record the local_default
 		// decision so explain can show the same snapshot the dispatcher used.
 		if rec != nil {
-			dec := p.d.hosts.placementLocalDecision(request)
+			policy, _ := p.d.placementPolicyContext(time.Now())
+			dec := p.d.hosts.placementLocalDecisionWith(request, policy)
 			p.recordPlacementDecision(rec, dec, true)
 		}
 		return jobPlacement{}
@@ -1429,7 +1430,8 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 			request.InputFiles = p.d.placementInputFiles(pl, rec)
 			inputsComputed = true
 		}
-		h, gpus, lease, dec, ok := p.d.hosts.pickAndReserveScored(request)
+		policy, history := p.d.placementPolicyContext(time.Now())
+		h, gpus, lease, dec, ok := p.d.hosts.pickAndReserveScoredWith(request, policy, history)
 		if ok {
 			hostName := h.Name
 			rec.Worker = hostName

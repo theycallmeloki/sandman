@@ -194,7 +194,12 @@ type runtimeState struct {
 	diskPressureMgr       *diskPressureManager
 	diskPressureStarted   bool
 	diskPressureReclaimFn func(time.Time) (client.RetentionApplyResult, error)
-	deadlineExpiredTotal  atomic.Int64
+	// Capacity history manager lifecycle and the sample serialization seam.
+	capacityInitMu       sync.Mutex
+	capacityMgr          *capacityManager
+	capacityStarted      bool
+	capacitySampleHook   func()
+	deadlineExpiredTotal atomic.Int64
 	// publicationFault is the publication crash-injection seam (nil in
 	// production).
 	publicationFault func(step string, cm client.Commit) error

@@ -10,6 +10,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"net/http"
 	"sort"
 	"time"
 
@@ -35,6 +36,7 @@ type CapacitySnapshot struct {
 	Cache                 client.CapacityCache
 	GPU                   client.CapacityGPU
 	Workers               client.CapacityWorkers
+	Diagnosis             CapacityDiagnosisInput
 }
 
 func quotaSaturationForecast(resource, metric string, current, limit int64, unit string) client.CapacityForecast {
@@ -87,14 +89,22 @@ func capacityQuotaForecasts(quota client.QuotaStatus) ([]client.CapacityForecast
 		}
 	}
 	if quota.Enabled || quota.Config.Enabled {
-		add("quota.fleet", quota.Config.Fleet, quota.FleetUsage)
+		fleetLimits := quota.Config.Fleet
+		if l, ok := effectiveCapacityQuotaLimits(quota, "fleet", ""); ok {
+			fleetLimits = l
+		}
+		add("quota.fleet", fleetLimits, quota.FleetUsage)
 		projectNames := make([]string, 0, len(quota.Config.Projects))
 		for name := range quota.Config.Projects {
 			projectNames = append(projectNames, name)
 		}
 		sort.Strings(projectNames)
 		for _, name := range projectNames {
-			add("quota.project/"+name, quota.Config.Projects[name], quota.ProjectUsage[name])
+			limits := quota.Config.Projects[name]
+			if l, ok := effectiveCapacityQuotaLimits(quota, "project", name); ok {
+				limits = l
+			}
+			add("quota.project/"+name, limits, quota.ProjectUsage[name])
 		}
 		pipelineNames := make([]string, 0, len(quota.Config.Pipelines))
 		for name := range quota.Config.Pipelines {
@@ -102,7 +112,11 @@ func capacityQuotaForecasts(quota client.QuotaStatus) ([]client.CapacityForecast
 		}
 		sort.Strings(pipelineNames)
 		for _, name := range pipelineNames {
-			add("quota.pipeline/"+name, quota.Config.Pipelines[name], quota.PipelineUsage[name])
+			limits := quota.Config.Pipelines[name]
+			if l, ok := effectiveCapacityQuotaLimits(quota, "pipeline", name); ok {
+				limits = l
+			}
+			add("quota.pipeline/"+name, limits, quota.PipelineUsage[name])
 		}
 	}
 	return out, warnings
@@ -110,7 +124,7 @@ func capacityQuotaForecasts(quota client.QuotaStatus) ([]client.CapacityForecast
 
 // BuildCapacityReport deterministically builds the capacity report from a
 // snapshot and clock value.
-func BuildCapacityReport(snap CapacitySnapshot, now time.Time) client.CapacityReport {
+func buildCapacityReportBase(snap CapacitySnapshot, now time.Time) client.CapacityReport {
 	rep := client.CapacityReport{
 		SchemaVersion: client.CapacitySchemaVersion,
 		GeneratedAt:   now.UTC().Format(time.RFC3339Nano),
@@ -390,6 +404,7 @@ func (d *daemon) capacitySnapshot(now time.Time) (CapacitySnapshot, error) {
 		snap.Cache.Known = cacheKnown
 		snap.GPU.Free = snap.GPU.Total - snap.GPU.Busy
 	}
+	snap.Diagnosis = d.capacityDiagnosisSnapshot(now)
 	return snap, nil
 }
 
@@ -398,5 +413,9 @@ func (d *daemon) capacityReport(now time.Time) (client.CapacityReport, error) {
 	if err != nil {
 		return client.CapacityReport{}, err
 	}
-	return BuildCapacityReport(snap, now), nil
+	hist, err := d.capacityHistoryInput(now)
+	if err != nil {
+		return client.CapacityReport{}, &apiStatusError{status: http.StatusInternalServerError, code: "capacity_config_invalid", msg: err.Error()}
+	}
+	return BuildCapacityReportWithHistory(snap, hist, now), nil
 }

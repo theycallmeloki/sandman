@@ -424,16 +424,30 @@ admissions with job `diskPressure` evidence; hysteresis resumes only at/below
 `resumePercent`. Reclaim uses safe retention/GC and never deletes protected
 state. See [disk-pressure.md](disk-pressure.md).
 
-### Capacity report
+### Capacity report, history, and diagnosis
 
 ```sh
-sandman capacity report --json
-sandman capacity report                 # human summary
+sandman capacity report --json          # current snapshot + projections + diagnosis
+sandman capacity report                 # human summary (unknown/stale/truncated/policy labels)
+sandman capacity config --json          # effective history/forecast/scheduling config
+sandman capacity set --file capacity.json --json   # strict full config write
+sandman capacity sample --json          # manual sample (requires history.enabled=true)
+sandman capacity history --json         # bounded history query (--since/--until/--scope/--limit)
+sandman capacity history --scope pipeline/web --since 1h --json
 ```
 
 Deterministic snapshot report with `usage`, `queue`, `disk`, `cache`, `gpu`,
 `workers`, `quota`, `forecasts`, `warnings`, and explicit `missing` entries
-(including `trend.history` when no historical samples exist). See
+(including `trend.history` when no historical samples exist), plus additive
+history status, forecast projections (`estimate: "estimated"` from
+`measurement: "measured"` samples, or explicit `unknown`), and bounded
+diagnosis findings with measured evidence, missing items, advisory actions,
+and truncation. History is opt-in, bounded, disabled by default, and lives
+under the declared `capacity/` state root; backups/restore/reset/GC follow
+[state-ownership.md](state-ownership.md). Predictive
+`placement-policy-v2` is an explicit opt-in via `capacity set`; v1 remains
+the default and stored decisions stay explainable via
+`sandman explain placement <job-id>`. See
 [capacity-planning.md](capacity-planning.md).
 
 ### Notifications

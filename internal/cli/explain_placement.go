@@ -150,6 +150,30 @@ func printExplainPlacementFactors(w io.Writer, f *client.PlacementFactors) {
 		f.Health.Points, f.Health.Weight, f.Health.State, f.Health.Rank, f.Health.Stale, f.Health.ReportedAt)
 	fmt.Fprintf(w, "    affinity: points=%d/%d satisfied=%d total=%d ratio=%.4f\n",
 		f.Affinity.Points, f.Affinity.Weight, f.Affinity.Satisfied, f.Affinity.Total, f.Affinity.Ratio)
+	if p := f.PredictedHeadroom; p != nil {
+		fmt.Fprintf(w, "    predictedHeadroom: status=%s points=%d/%d estimateSource=%s currentSource=%s predictionMode=%s reason=%s samples=%d windowSeconds=%.0f horizonSeconds=%.0f effectiveHorizonSeconds=%.3f predicted=%s basisPoints=%d currentBasisPoints=%d\n",
+			p.Status, p.Points, p.Weight, p.EstimateSource, p.CurrentSource, p.PredictionMode, p.Reason,
+			p.SamplesUsed, p.WindowSeconds, p.HorizonSeconds, p.EffectiveHorizonSeconds,
+			p.PredictedUtilization, p.PredictedUtilizationBasisPoints, p.CurrentUtilizationBasisPoints)
+		if len(p.UnknownMetrics) > 0 {
+			fmt.Fprintf(w, "      unknown metrics: %s\n", explainList(p.UnknownMetrics))
+		}
+		if len(p.Dimensions) > 0 {
+			for _, dim := range []string{"cpu", "memory", "disk", "gpu", "slots"} {
+				d, ok := p.Dimensions[dim]
+				if !ok {
+					continue
+				}
+				if !d.Known {
+					fmt.Fprintf(w, "      predicted dim %s: unknown reason=%s\n", dim, d.Reason)
+					continue
+				}
+				fmt.Fprintf(w, "      predicted dim %s: currentBasisPoints=%d predictedBasisPoints=%d slope=%s exact=%s samples=%d estimate=%s negativeSlopeNotApplied=%t\n",
+					dim, d.CurrentUtilizationBasisPoints, d.PredictedUtilizationBasisPoints,
+					d.SlopePerUnitSeconds, d.SlopeExact, d.Samples, d.Estimate, d.NegativeSlopeNotApplied)
+			}
+		}
+	}
 	for _, term := range f.Affinity.Terms {
 		fmt.Fprintf(w, "      term %s:%s satisfied=%t\n", term.Kind, term.Target, term.Satisfied)
 	}
@@ -169,9 +193,13 @@ func printExplainJobPlacement(w io.Writer, r client.ExplainJobPlacement) {
 	}
 	fmt.Fprintf(w, "  mode: %s policy=%s schemaVersion=%d\n", d.Mode, d.ScoringPolicyVersion, d.SchemaVersion)
 	fmt.Fprintf(w, "  evaluated at: %s\n", d.EvaluatedAt)
-	fmt.Fprintf(w, "  weights: load=%d cache=%d transfer=%d queue=%d history=%d health=%d affinity=%d\n",
+	weightLine := fmt.Sprintf("  weights: load=%d cache=%d transfer=%d queue=%d history=%d health=%d affinity=%d",
 		d.Weights.Load, d.Weights.Cache, d.Weights.Transfer, d.Weights.Queue,
 		d.Weights.History, d.Weights.Health, d.Weights.Affinity)
+	if d.Weights.PredictedHeadroom > 0 {
+		weightLine += fmt.Sprintf(" predictedHeadroom=%d", d.Weights.PredictedHeadroom)
+	}
+	explainPrintln(w, weightLine)
 	fmt.Fprintf(w, "  constraints: labels=%s gpuRequest=%d cpuRequestMillis=%d memoryRequestBytes=%d diskRequestBytes=%d requireCapacity=%t unknown=%s\n",
 		explainList(d.Constraints.RequiredLabels), d.Constraints.GPURequest, d.Constraints.CPURequestMillis,
 		d.Constraints.MemoryRequestBytes, d.Constraints.DiskRequestBytes, d.Constraints.RequireCapacity,

@@ -74,4 +74,63 @@ func (d *daemon) emitLifecycleMetrics(w io.Writer) {
 	fmt.Fprintf(w, "# HELP sandman_shutdown_inflight_jobs In-flight jobs observed during shutdown status collection.\n# TYPE sandman_shutdown_inflight_jobs gauge\nsandman_shutdown_inflight_jobs %d\n", shutdown.InFlightJobs)
 	fmt.Fprintf(w, "# HELP sandman_shutdown_accepting_work Whether the daemon accepts new mutating work (1=yes).\n# TYPE sandman_shutdown_accepting_work gauge\nsandman_shutdown_accepting_work %d\n", accepting)
 	fmt.Fprintf(w, "# HELP sandman_job_deadline_expired_total Whole-job deadline expiration settlements.\n# TYPE sandman_job_deadline_expired_total counter\nsandman_job_deadline_expired_total %d\n", d.runtime().deadlineExpiredTotal.Load())
+	d.emitCapacityMetrics(w, now)
+}
+
+func (d *daemon) emitCapacityMetrics(w io.Writer, now time.Time) {
+	enabled := 0
+	known := 0
+	lastSuccess := float64(0)
+	age := int64(0)
+	samples := int64(0)
+	dropped := int64(0)
+	bytes := int64(0)
+	unknownForecasts := 0
+	diagnosisFindings := 0
+	if m, err := d.capacityManager(); err == nil {
+		m.mu.Lock()
+		cfg := cloneCapacityConfig(m.cfg)
+		st := m.state
+		dir := m.segmentsDir()
+		m.mu.Unlock()
+		if cfg.History.Enabled {
+			enabled = 1
+		}
+		samples = st.SamplesTotal
+		dropped = st.DroppedSamples
+		if t, ok := parseHealthTime(st.LastSuccessAt); ok {
+			lastSuccess = float64(t.Unix())
+		}
+		if segs, err := listCapacitySegments(dir); err == nil {
+			for _, s := range segs {
+				bytes += s.size
+			}
+		}
+	}
+	if rep, err := d.capacityReport(now); err == nil {
+		if rep.History.Known {
+			known = 1
+		}
+		for _, f := range rep.Forecasts {
+			if f.Status == "unknown" {
+				unknownForecasts++
+			}
+		}
+		diagnosisFindings = len(rep.Diagnosis.Findings)
+		if lastSuccess > 0 && known == 1 {
+			age = now.Unix() - int64(lastSuccess)
+			if age < 0 {
+				age = 0
+			}
+		}
+	}
+	fmt.Fprintf(w, "# HELP sandman_capacity_history_enabled Whether capacity history collection is configured enabled (1=enabled).\n# TYPE sandman_capacity_history_enabled gauge\nsandman_capacity_history_enabled %d\n", enabled)
+	fmt.Fprintf(w, "# HELP sandman_capacity_history_known Whether at least one valid capacity sample exists within freshness (1=known).\n# TYPE sandman_capacity_history_known gauge\nsandman_capacity_history_known %d\n", known)
+	fmt.Fprintf(w, "# HELP sandman_capacity_history_last_success_timestamp_seconds Unix timestamp of the last successful capacity sample (0 when none).\n# TYPE sandman_capacity_history_last_success_timestamp_seconds gauge\nsandman_capacity_history_last_success_timestamp_seconds %g\n", lastSuccess)
+	fmt.Fprintf(w, "# HELP sandman_capacity_history_age_seconds Age of the last successful capacity sample in seconds (0 when none/unknown).\n# TYPE sandman_capacity_history_age_seconds gauge\nsandman_capacity_history_age_seconds %d\n", age)
+	fmt.Fprintf(w, "# HELP sandman_capacity_history_samples_total Successfully appended capacity history samples.\n# TYPE sandman_capacity_history_samples_total counter\nsandman_capacity_history_samples_total %d\n", samples)
+	fmt.Fprintf(w, "# HELP sandman_capacity_history_dropped_total Failed/rejected/dropped capacity sample attempts.\n# TYPE sandman_capacity_history_dropped_total counter\nsandman_capacity_history_dropped_total %d\n", dropped)
+	fmt.Fprintf(w, "# HELP sandman_capacity_history_bytes Bytes occupied by bounded capacity history segments.\n# TYPE sandman_capacity_history_bytes gauge\nsandman_capacity_history_bytes %d\n", bytes)
+	fmt.Fprintf(w, "# HELP sandman_capacity_forecast_unknown Number of forecasts currently unknown in the latest deterministic report.\n# TYPE sandman_capacity_forecast_unknown gauge\nsandman_capacity_forecast_unknown %d\n", unknownForecasts)
+	fmt.Fprintf(w, "# HELP sandman_capacity_diagnosis_findings Count of current bounded capacity diagnosis findings.\n# TYPE sandman_capacity_diagnosis_findings gauge\nsandman_capacity_diagnosis_findings %d\n", diagnosisFindings)
 }

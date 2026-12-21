@@ -14,13 +14,14 @@ import (
 
 // PlacementWeights is the versioned scoring weight table.
 type PlacementWeights struct {
-	Load     int `json:"load"`
-	Cache    int `json:"cache"`
-	Transfer int `json:"transfer"`
-	Queue    int `json:"queue"`
-	History  int `json:"history"`
-	Health   int `json:"health"`
-	Affinity int `json:"affinity"`
+	Load              int `json:"load"`
+	Cache             int `json:"cache"`
+	Transfer          int `json:"transfer"`
+	Queue             int `json:"queue"`
+	History           int `json:"history"`
+	Health            int `json:"health"`
+	Affinity          int `json:"affinity"`
+	PredictedHeadroom int `json:"predictedHeadroom,omitempty"`
 }
 
 // PlacementLoadDimension records one known or unknown utilization ratio.
@@ -119,14 +120,56 @@ type PlacementAffinityFactor struct {
 	Weight    int                           `json:"weight"`
 }
 
+// PlacementPredictionDimension is one per-host dimension of the
+// placement-policy-v2 predictive headroom factor. Slopes are over measured
+// history ratios; the predicted ratio is explicitly an estimate.
+type PlacementPredictionDimension struct {
+	Known                           bool   `json:"known"`
+	CurrentUtilizationBasisPoints   int    `json:"currentUtilizationBasisPoints,omitempty"`
+	SlopePerUnitSeconds             string `json:"slopePerUnitSeconds,omitempty"`
+	SlopeExact                      string `json:"slopeExact,omitempty"`
+	NegativeSlopeNotApplied         bool   `json:"negativeSlopeNotApplied,omitempty"`
+	PredictedUtilizationBasisPoints int    `json:"predictedUtilizationBasisPoints,omitempty"`
+	Samples                         int    `json:"samples,omitempty"`
+	Estimate                        string `json:"estimate,omitempty"`
+	Reason                          string `json:"reason,omitempty"`
+}
+
+// PlacementPredictionFactor is the placement-policy-v2 predicted-headroom
+// factor: a bounded projected reservation utilization over fresh contiguous
+// per-host history. Unknown/stale/insufficient history receives zero points
+// (advisory) or a deterministic strict rejection.
+type PlacementPredictionFactor struct {
+	Status                          string                                  `json:"status"` // known | unknown
+	Reason                          string                                  `json:"reason,omitempty"`
+	EstimateSource                  string                                  `json:"estimateSource,omitempty"`
+	CurrentSource                   string                                  `json:"currentSource,omitempty"`
+	PredictionMode                  string                                  `json:"predictionMode,omitempty"`
+	WindowSeconds                   float64                                 `json:"windowSeconds,omitempty"`
+	HorizonSeconds                  float64                                 `json:"horizonSeconds,omitempty"`
+	EffectiveHorizonSeconds         float64                                 `json:"effectiveHorizonSeconds,omitempty"`
+	SamplesUsed                     int                                     `json:"samplesUsed"`
+	FirstSampleAt                   string                                  `json:"firstSampleAt,omitempty"`
+	LastSampleAt                    string                                  `json:"lastSampleAt,omitempty"`
+	LatestSampleAgeSeconds          *float64                                `json:"latestSampleAgeSeconds,omitempty"`
+	PredictedUtilization            string                                  `json:"predictedUtilization,omitempty"`
+	PredictedUtilizationBasisPoints int                                     `json:"predictedUtilizationBasisPoints"`
+	CurrentUtilizationBasisPoints   int                                     `json:"currentUtilizationBasisPoints,omitempty"`
+	Dimensions                      map[string]PlacementPredictionDimension `json:"dimensions,omitempty"`
+	UnknownMetrics                  []string                                `json:"unknownMetrics,omitempty"`
+	Points                          int                                     `json:"points"`
+	Weight                          int                                     `json:"weight"`
+}
+
 type PlacementFactors struct {
-	Load     PlacementLoadFactor     `json:"load"`
-	Cache    PlacementCacheFactor    `json:"cache"`
-	Transfer PlacementTransferFactor `json:"transfer"`
-	Queue    PlacementQueueFactor    `json:"queue"`
-	History  PlacementHistoryFactor  `json:"history"`
-	Health   PlacementHealthFactor   `json:"health"`
-	Affinity PlacementAffinityFactor `json:"affinity"`
+	Load              PlacementLoadFactor        `json:"load"`
+	Cache             PlacementCacheFactor       `json:"cache"`
+	Transfer          PlacementTransferFactor    `json:"transfer"`
+	Queue             PlacementQueueFactor       `json:"queue"`
+	History           PlacementHistoryFactor     `json:"history"`
+	Health            PlacementHealthFactor      `json:"health"`
+	Affinity          PlacementAffinityFactor    `json:"affinity"`
+	PredictedHeadroom *PlacementPredictionFactor `json:"predictedHeadroom,omitempty"`
 }
 
 type PlacementConstraintResult struct {
@@ -202,17 +245,19 @@ type PlacementAffinityTerm struct {
 }
 
 type PlacementTieBreakValues struct {
-	CachePoints       int    `json:"cachePoints"`
-	CachedBytes       int64  `json:"cachedBytes"`
-	TransferSeconds   string `json:"transferSeconds"`
-	LoadRatio         string `json:"loadRatio"`
-	QueueDelayMicros  int64  `json:"queueDelayMicros"`
-	HistoryMicros     int64  `json:"historyMicros"`
-	HealthRank        int    `json:"healthRank"`
-	AffinitySatisfied int    `json:"affinitySatisfied"`
-	AffinityTotal     int    `json:"affinityTotal"`
-	FreeGPUs          int    `json:"freeGpus"`
-	Host              string `json:"host"`
+	CachePoints                     int    `json:"cachePoints"`
+	CachedBytes                     int64  `json:"cachedBytes"`
+	TransferSeconds                 string `json:"transferSeconds"`
+	LoadRatio                       string `json:"loadRatio"`
+	QueueDelayMicros                int64  `json:"queueDelayMicros"`
+	HistoryMicros                   int64  `json:"historyMicros"`
+	HealthRank                      int    `json:"healthRank"`
+	AffinitySatisfied               int    `json:"affinitySatisfied"`
+	AffinityTotal                   int    `json:"affinityTotal"`
+	FreeGPUs                        int    `json:"freeGpus"`
+	PredictedUtilizationBasisPoints int    `json:"predictedUtilizationBasisPoints,omitempty"`
+	PredictionStatus                string `json:"predictionStatus,omitempty"`
+	Host                            string `json:"host"`
 }
 
 type PlacementTieBreak struct {

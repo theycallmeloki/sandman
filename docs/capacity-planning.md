@@ -5,6 +5,15 @@ of the daemon, worker fleet, queue, storage, cache, and quotas. It is
 available at `GET /api/v1/capacity` (alias `GET /api/v1/capacity/report`) and
 through `sandman capacity report [--json]`.
 
+The bounded, opt-in capacity management slice lives in one control plane
+under the declared `<state>/capacity/` state root (see
+[state-ownership.md](state-ownership.md)): strict schema-version-1 config
+(`capacity/config.json`), bounded append-only history segments
+(`capacity/history/segments/<sequence>.jsonl`), and collector status
+(`capacity/state.json`). History is observability evidence only; it never
+reserves capacity, gates admission, changes quotas, or alters placement
+safety.
+
 ## Contract
 
 The schema-version-1 JSON document (`client.CapacityReport`) contains:
@@ -33,13 +42,123 @@ The schema-version-1 JSON document (`client.CapacityReport`) contains:
   `storage.capacity`, `storage.reclaimable`, `queue.age`, `cache.stats`,
   `gpu.inventory`, `worker.availability`, `quota.enforcement`, and always
   `trend.history` without history). Missing metrics are never fabricated as
-  healthy zeros.
+  healthy zeros. Additive history codes include `trend.history.disabled`,
+  `trend.history.stale`, `trend.history.insufficient`, `trend.history.gaps`,
+  `trend.history.current_unknown`, `capacity.history.storage`,
+  `capacity.history.truncated`, and `quota.scope_unknown`.
+- `forecastPolicyVersion`: `capacity-forecast-v1`.
+- `projectedStatus`: additive worst projected warning/critical summary; it
+  never changes overall snapshot `status` or `warnings`.
+- `history`: additive bounded status (`configured`, `enabled`, `status` =
+  `disabled|unknown|stale|insufficient|gaps|known`, `known`, `samples`,
+  `totalSamples`, `window`, `sampleInterval`, `gaps`, `truncated`, `missing`,
+  `lastSampleAt`/`lastSampleAgeSeconds`, optional `retentionWarning`).
+- forecast `currentSource` (`measured|unknown`) and `projection`: deterministic
+  bounded linear projection (`policyVersion`, `status`, `estimate` =
+  `estimated|unknown`, `source`, `samplesUsed`, `windowSeconds`,
+  `horizonSeconds`, `slopePerUnitSeconds`, `direction` =
+  `rising|falling|flat`, `projectedValue`, optional `etaSeconds`,
+  `thresholdCrossing`, `limitChangedDuringWindow`, `limitations`). Unknown
+  projection reasons map to the explicit trend strings `unknown: history
+  disabled`, `unknown: no historical samples`, `unknown: insufficient
+  historical samples`, `unknown: stale historical samples`, `unknown:
+  non-contiguous historical samples`, and `unknown: current observation
+  unavailable`. Projections never interpolate, zero-fill, reuse stale data,
+  or subtract negative slopes to assume capacity will be freed; falling trends
+  never clear an existing current warning/critical.
+- `diagnosis`: bounded read-only `findings[]` (stable `code`, `severity`,
+  `scope`, measured `evidence`, explicit `missing[]`, optional age/affected
+  names/truncation, stable `advisoryActions[]`, `source: "measured"`),
+  sorted and capped at 100 with explicit `truncated`. Healthy status requires
+  required current inputs (storage, queue, worker availability); missing
+  inputs make diagnosis `unknown`, never `ok`.
 
 ## Determinism and thresholds
 
 `BuildCapacityReport(snapshot, now)` is a pure function: identical snapshots
 and timestamp produce byte-identical JSON (`TestBuildCapacityReportDeterministicAndExplicitMissing`).
-Threshold rules:
+## History collection and config
+
+`sandman capacity config [--json]`, `GET/PUT /api/v1/capacity/config`, and
+`sandman capacity set --file <file> [--json]` expose a strict full document
+(unknown fields, trailing data, invalid durations/ranges, and invalid
+policy/mode combinations are rejected with no partial write):
+
+```json
+{
+  "schemaVersion": 1,
+  "history": {
+    "enabled": false,
+    "sampleInterval": "1m",
+    "maxAge": "168h",
+    "maxBytes": 67108864,
+    "segmentBytes": 1048576,
+    "maxScopes": 256,
+    "maxHosts": 256
+  },
+  "forecast": {"window": "1h", "horizon": "1h", "minSamples": 3},
+  "scheduling": {
+    "policyVersion": "placement-policy-v1",
+    "predictionMode": "advisory"
+  }
+}
+```
+
+History is disabled by default. Bounds: `sampleInterval` 10s..1h, `maxAge`
+1h..720h, `maxBytes` 1 MiB..1 GiB, `segmentBytes` 64 KiB..16 MiB,
+`maxScopes`/`maxHosts` 1..1000, forecast `window`/`horizon` 5m..24h,
+`minSamples` 3..60. `placement-policy-v2` requires `history.enabled: true`;
+`predictionMode: "strict"` requires v2. History segments are schemaVersion-1
+JSONL samples with `measurement: "measured"`, `collectedAt`, `trigger`
+(`scheduled|manual`), missing/truncated flags, bounded aggregate observations,
+per-host rows up to `maxHosts`, and configured quota-scope rows up to
+`maxScopes` (overflow sets `truncated`). Samples never contain worker
+addresses, host paths, digest lists, logs, payloads, or secrets.
+
+- When enabled, the scheduled sampler captures one frozen snapshot per
+  `sampleInterval`; the first sample is one interval after enablement and
+  restarts do not backfill missed intervals (gaps stay explicit).
+- `POST /api/v1/capacity/history/sample` / `sandman capacity sample [--json]`
+  captures a serialized manual sample only when enabled; a concurrent manual
+  request returns 409 `capacity_history_sample_in_progress`, and a disabled
+  config returns `capacity_history_disabled`.
+- `GET /api/v1/capacity/history` / `sandman capacity history --since --
+  --until --scope --limit --json` returns bounded ascending points (default
+  500, max 5000, `truncated` explicit), `gaps[]`, `missing[]`, and filter
+  echo. `since`/`until` accept RFC3339 or a non-negative Go duration relative
+  to now; `scope` accepts `fleet`, `workspace/<name>`,
+  `environment/<ws>/<env>`, `project/<name>`, `pipeline/<name>`, or
+  `host/<name>`. Filtering is ownership-based, not authorization.
+- Segments rotate at `segmentBytes`, prune oldest-first by `maxAge`/`maxBytes`,
+  and always preserve config, state, and the newest segment. A torn final
+  line is ignored/truncated with an explicit gap diagnostic and corrupt
+  complete lines are excluded; newer unknown schema versions are refused.
+- Config/state/segments follow the declared state lifecycle: included in
+  backups, extracted on restore (accepting a torn final line), wiped by reset,
+  never collected by GC, and storage-accounted by the registry root.
+
+## Predictive placement policy v2
+
+`placement-policy-v1` remains the default and unchanged. Opt in with
+`scheduling.policyVersion: "placement-policy-v2"` (and `history.enabled:
+true`). v2 keeps total weight 1000 and splits current load 250 into current
+load 200 plus a new predicted-headroom factor 50 derived from fresh
+contiguous per-host reservation history over `forecast.window` with at least
+`forecast.minSamples`. The projected ratio is
+`clamp(current_ratio_after_request + max(0, slope) * effective_horizon, 0, 1)`;
+negative slopes are reported but never subtracted, and unknown/stale/
+insufficient/gapped history gets zero points and explicit `unknownMetrics`
+(advisory) or a deterministic `prediction_unknown`/`prediction_stale`
+rejection with no fallback (strict mode). Hard constraints, drain/admin
+rejection, labels, GPU fit, known capacity, pins, quotas, and disk-pressure
+pauses always dominate. Stored `placementDecision` snapshots carry
+`scoringPolicyVersion: placement-policy-v2` and additive prediction evidence
+(`status`, `estimateSource`, `currentSource`, slopes, samples, freshness,
+effective horizon, points, unknown metrics); `sandman explain placement`
+renders the stored snapshot without re-scoring. See
+[worker-placement.md](worker-placement.md).
+
+## Determinism and thresholds
 
 - Storage: warning/critical at the disk-pressure config thresholds (defaults
   85%/92% used), plus warning/critical when disk-pressure state is
@@ -53,6 +172,10 @@ Threshold rules:
 
 Missing metrics required for overall confidence (`storage.capacity`,
 `queue.age`, `worker.availability`) produce `status: "unknown"` unless a
-warning/critical forecast is already present. `sandman capacity report`
-prints the same fields in human-readable form and `--json` emits the stable
-versioned document.
+warning/critical forecast is already present. An additive inode forecast
+(`storage/usedInodePercent`) is emitted when inode observations exist, and
+configured workspace/environment quota forecasts are additive to fleet/
+project/pipeline entries. `sandman capacity report` prints the same fields
+in human-readable form (history status, measured-vs-estimated labels,
+projection policy/status/direction/limitations, diagnosis findings/evidence/
+missing/truncation) and `--json` emits the stable versioned document.

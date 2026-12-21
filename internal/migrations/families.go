@@ -78,6 +78,7 @@ func BuiltinRegistry() *Registry {
 			},
 		},
 	})
+	r.MustRegister(baseline("capacity", "opt-in bounded capacity observability state under capacity/: strict schemaVersion 1 config, append-only history segments, and collector status; advisory only and never admission/placement authority"))
 	r.MustRegister(baseline("connectors", "source connector definitions, versions, checkpoints, manifests, and run journals under connectors/; schemaVersion 1"))
 	r.MustRegister(baseline("contracts", "versioned dataset contract definitions, immutable versions, selector bindings, and evaluation records under contracts/; schemaVersion 1"))
 	r.MustRegister(baseline("dedup", "per-pipeline dedup tables under dedup/; rebuildable skip memory"))
