@@ -48,12 +48,12 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 		return client.PromotionPlan{}, promotionErr(422, "promotion_cross_repo_unsupported",
 			"source commit %s belongs to repo %q; destination is repo %q", src.Rec.ID, src.Rec.Repo, destRepo)
 	}
-	effectivePolicy, effectiveAllowEmpty, policyErr := d.resolvePromotionEnvironmentPolicy(destRepo, req.ValidationPolicy, req.AllowEmpty, req.Override != nil)
+	policyRes, policyErr := d.resolvePromotionEnvironmentPolicy(destRepo, req.ValidationPolicy, req.AllowEmpty, req.Override != nil)
 	if policyErr != nil {
 		return client.PromotionPlan{}, policyErr
 	}
-	req.ValidationPolicy = effectivePolicy
-	req.AllowEmpty = effectiveAllowEmpty
+	req.ValidationPolicy = policyRes.ValidationPolicy
+	req.AllowEmpty = policyRes.AllowEmpty
 
 	// Content-addressed evidence: source ancestry and view blobs, then the
 	// destination base view blobs needed for the diff.
@@ -96,6 +96,7 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 	if overrideErr != nil {
 		return client.PromotionPlan{}, promotionErr(400, "invalid_override", "%s", overrideErr.Error())
 	}
+	promotion.AnnotateOverridePolicy(&validation, req.Override != nil, policyRes.PolicySource)
 
 	noChanges := src.Rec.ID == destHeadID
 	rollbackRevision := (*string)(nil)
@@ -766,9 +767,15 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 		summaryState := pj.QualityState
 		qualityChecked := false
 		qualityState := ""
+		currentReportHash := ""
+		reportHashAvailable := false
+		blockingCheckAdded := len(prov.Unavailable) > 0
 
 		addQualityCheck := func(id string, status string, reason string, ev client.PromotionEvidence) {
 			qualityChecked = true
+			if status != promotion.OutcomePassed {
+				blockingCheckAdded = true
+			}
 			if ev.JobID == "" {
 				ev.JobID = pj.JobID
 			}
@@ -808,6 +815,10 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 				client.PromotionEvidence{State: promotion.OutcomeUnavailable})
 		default:
 			actualReportHash, hashErr := quality.ReportHash(report)
+			if hashErr == nil {
+				currentReportHash = actualReportHash
+				reportHashAvailable = true
+			}
 			rc := report.Contract
 			expectedContract := pj.QualityContract
 
@@ -1016,10 +1027,11 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 			}
 		}
 
-		// Producer execution eligibility (C1): only a successful producer
-		// with valid evidence is eligible. Failed/killed/skipped producers,
-		// partial output revisions, running/queued producers, quality
-		// rejections, and missing evidence are blocked under require.
+		// Producer execution eligibility (C1/C2/C5) is routed through the
+		// immutable revision assessment: persisted assessments are authoritative,
+		// legacy terminal records receive a read-only derived assessment, and
+		// running/queued producers remain unavailable because they are not
+		// terminal and have no assessment yet.
 		reasons := []string{}
 		eligible := true
 		addReason := func(reason string) {
@@ -1029,6 +1041,45 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 				}
 			}
 			reasons = append(reasons, reason)
+		}
+		assessmentStatus := promotion.OutcomeUnavailable
+		if promotionAssessmentStateSupported(pj.State) {
+			producerAssessment, assessmentSource, assessmentLoadReason := d.loadPromotionProducerAssessment(pj)
+			if assessmentLoadReason != "" {
+				eligible = false
+				addReason(assessmentLoadReason)
+			} else if producerAssessment == nil {
+				producerAssessment = legacyPromotionAssessment(pj, qualityState, summaryState)
+				assessmentSource = promotionAssessmentLegacy
+			}
+			if producerAssessment != nil {
+				eval := promotion.EvaluateAssessment(producerAssessment)
+				assessmentStatus = eval.Status
+				if !eval.Eligible {
+					eligible = false
+				}
+				for _, reason := range eval.BlockingReasons {
+					addReason(reason)
+				}
+				// A persisted assessment anchors the evidence it evaluated. If
+				// the durable quality report was replaced or removed after the
+				// assessment was sealed, fail closed rather than trusting the
+				// stale eligibility decision.
+				if assessmentSource == promotionAssessmentPersisted &&
+					producerAssessment.Quality.ReportHash != nil && *producerAssessment.Quality.ReportHash != "" {
+					switch {
+					case !reportHashAvailable:
+						eligible = false
+						addReason("quality_evidence_unavailable")
+					case currentReportHash != *producerAssessment.Quality.ReportHash:
+						eligible = false
+						addReason("quality_evidence_mismatched_hash")
+						if qualityState == "" || qualityState == quality.OutcomePassed || qualityState == quality.OutcomeAbsentPolicy {
+							qualityState = quality.OutcomeMismatchedHash
+						}
+					}
+				}
+			}
 		}
 		if pj.State != stateSuccess {
 			eligible = false
@@ -1069,6 +1120,9 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 			if summaryState == "" {
 				detail += "; quality evidence absent"
 			}
+			if len(reasons) > 0 {
+				detail += "; assessment reasons: " + strings.Join(reasons, ", ")
+			}
 			checks = append(checks, client.PromotionCheck{
 				ID:       "producer:" + pj.JobID,
 				Kind:     "producer",
@@ -1084,6 +1138,7 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 					QualityState: qualityState,
 				},
 			})
+			blockingCheckAdded = true
 		}
 		if qualityState == quality.OutcomeFailed ||
 			summaryState == client.QualityStateFailed || summaryState == client.QualityStateQuarantined || summaryState == client.QualityStateQuarantineFailed {
@@ -1110,6 +1165,34 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 		if !pj.ManifestAvailable {
 			eligible = false
 			addReason("manifest_missing")
+		}
+		if !eligible && !blockingCheckAdded {
+			status := assessmentStatus
+			if status == "" || status == promotion.OutcomePassed {
+				status = promotion.OutcomeUnavailable
+			}
+			detail := "producer ineligible under revision assessment"
+			if len(reasons) > 0 {
+				detail += ": " + strings.Join(reasons, ", ")
+			}
+			if pj.State == stateSuccess && assessmentStatus == promotion.OutcomeFailed {
+				status = promotion.OutcomeFailed
+			}
+			checks = append(checks, client.PromotionCheck{
+				ID:       "producer:" + pj.JobID,
+				Kind:     "producer",
+				Pipeline: pj.Pipeline,
+				Required: true,
+				Status:   status,
+				Reason:   promotionBoundReason(detail),
+				Evidence: client.PromotionEvidence{
+					JobID:        pj.JobID,
+					OutputCommit: pj.OutputCommit,
+					ManifestID:   pj.ManifestID,
+					State:        pj.State,
+					QualityState: qualityState,
+				},
+			})
 		}
 		pj.QualityState = qualityState
 		pj.Eligible = eligible

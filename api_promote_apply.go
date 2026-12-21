@@ -357,12 +357,12 @@ func (d *daemon) applyPromotionRequest(req client.PromotionApplyRequest, overrid
 		policyRepo = srcRef.Repo
 	}
 	if policyRepo != "" {
-		effectivePolicy, effectiveAllowEmpty, policyErr := d.resolvePromotionEnvironmentPolicy(policyRepo, req.ValidationPolicy, req.AllowEmpty, normOverride != nil)
+		policyRes, policyErr := d.resolvePromotionEnvironmentPolicy(policyRepo, req.ValidationPolicy, req.AllowEmpty, normOverride != nil)
 		if policyErr != nil {
 			return client.PromotionRecord{}, policyErr
 		}
-		req.ValidationPolicy = effectivePolicy
-		req.AllowEmpty = effectiveAllowEmpty
+		req.ValidationPolicy = policyRes.ValidationPolicy
+		req.AllowEmpty = policyRes.AllowEmpty
 	} else if req.ValidationPolicy == "" {
 		req.ValidationPolicy = promotion.PolicyRequire
 	}

@@ -86,8 +86,11 @@ target under the `TestFourthAuditRevisionAssessment...` prefix:
 - C1/C2 evidence fixtures create real daemon state and HTTP handlers; C3
   semantic verification covers authoritative reference consistency, not backup
   media corruption (covered by separate checksum/verify tests).
-- Revision-assessment persistence/classification is covered above; C9's
-  promotion/deep-check integration remains pending. Design-contract findings
+- Revision-assessment persistence/classification is covered above, and
+  promotion eligibility consumption plus destination-policy/override
+  matrices are covered by `promotion_policy_matrix_test.go` and
+  `internal/promotion/policy_test.go`; C9's deep-check integration remains
+  pending. Design-contract findings
   C9-C12 have no C1-C8 reproduction fixtures; their evidence status and
   explicit limitations are recorded in
   [`fourth-audit-verification.md`](fourth-audit-verification.md).

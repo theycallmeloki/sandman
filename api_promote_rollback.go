@@ -61,12 +61,12 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 	if apiErr != nil {
 		return client.PromotionPlan{}, apiErr
 	}
-	effectivePolicy, effectiveAllowEmpty, envPolicyErr := d.resolvePromotionEnvironmentPolicy(destRepo, req.ValidationPolicy, req.AllowEmpty, false)
+	policyRes, envPolicyErr := d.resolvePromotionEnvironmentPolicy(destRepo, req.ValidationPolicy, req.AllowEmpty, false)
 	if envPolicyErr != nil {
 		return client.PromotionPlan{}, envPolicyErr
 	}
-	req.ValidationPolicy = effectivePolicy
-	req.AllowEmpty = effectiveAllowEmpty
+	req.ValidationPolicy = policyRes.ValidationPolicy
+	req.AllowEmpty = policyRes.AllowEmpty
 
 	records, err := d.allPromotionRecords()
 	if err != nil {
@@ -241,12 +241,12 @@ func (d *daemon) applyRollbackPromotion(req client.PromotionApplyRequest) (clien
 		return client.PromotionRecord{}, promotionErr(http.StatusBadRequest, "invalid_downstream_policy", "%s", policyErr.Error())
 	}
 	req.DownstreamPolicy = downstreamPolicy
-	effectivePolicy, effectiveAllowEmpty, envPolicyErr := d.resolvePromotionEnvironmentPolicy(destRef.Repo, req.ValidationPolicy, req.AllowEmpty, false)
+	policyRes, envPolicyErr := d.resolvePromotionEnvironmentPolicy(destRef.Repo, req.ValidationPolicy, req.AllowEmpty, false)
 	if envPolicyErr != nil {
 		return client.PromotionRecord{}, envPolicyErr
 	}
-	req.ValidationPolicy = effectivePolicy
-	req.AllowEmpty = effectiveAllowEmpty
+	req.ValidationPolicy = policyRes.ValidationPolicy
+	req.AllowEmpty = policyRes.AllowEmpty
 	canonicalDestination := destRef.Repo + "@" + destRef.Branch
 	identityPolicy := ""
 	if downstreamPolicy != promotion.DownstreamNone {

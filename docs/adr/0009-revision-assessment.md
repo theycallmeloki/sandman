@@ -493,7 +493,9 @@ The implementation bead fixes exact route/client naming; the contract is:
   - promotion/rollback require/advisory/override parity tests consuming
     persisted and legacy-derived assessments, preserving existing promotion
     error codes and audit evidence (`promotion_eligibility_evidence_test.go`
-    C1/C2 fixtures extend to assert the same verdicts as the assessment);
+    C1/C2 fixtures, `promotion_policy_matrix_test.go`, and
+    `internal/promotion/policy_test.go` cover the destination-policy and
+    assessment eligibility matrices and override audit paths);
   - state inventory backup/restore/reset/GC, migration newer-version refusal,
     redaction sentinel tests (no secret/env values in assessments, API JSON,
     reasons, or logs), and deep-check consistency validation of assessment
