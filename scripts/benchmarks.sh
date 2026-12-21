@@ -13,6 +13,8 @@
 #          deliveries/retention dirs, 10k backfill items, 32/64/128
 #          publishers, 10 GiB worker input transfer, 100k ingestion files,
 #          100 dashboard clients, backup under sustained write load
+#          (the 100 GiB / 1M-file transfer qualification fixtures are opt-in
+#          via --bench and are not auto-selected in full mode)
 #
 # Focused mode runs only the concurrent publication benchmark at smoke scale
 # unless --mode full is also given.
@@ -43,7 +45,7 @@ fi
 export GOTOOLCHAIN
 
 usage() {
-  sed -n '2,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,35p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
 }
 
 mode="${SANDMAN_BENCH_MODE:-smoke}"
@@ -83,6 +85,8 @@ if [ -n "$bench_regex" ]; then
   regex="$bench_regex"
 elif [ "$focused" -eq 1 ]; then
   regex='^BenchmarkConcurrentPublication$'
+elif [ "$mode" = "smoke" ]; then
+  regex='^Benchmark(ColdDaemonStartup|HistoricalJobLookup|PublicationRecovery|BackfillPlanning|BackfillScaling|RepositoryStartup|TriggerRecovery|BackupWithCAS|BackupUnderLoad|RetentionSweep|ConcurrentPublication|ConcurrentPublicationScale|WorkerInputTransfer|DirectoryIngestion|DashboardQueries|LargeObjectTransfer|SmallFileTransfer)$'
 else
   regex='^Benchmark(ColdDaemonStartup|HistoricalJobLookup|PublicationRecovery|BackfillPlanning|BackfillScaling|RepositoryStartup|TriggerRecovery|BackupWithCAS|BackupUnderLoad|RetentionSweep|ConcurrentPublication|ConcurrentPublicationScale|WorkerInputTransfer|DirectoryIngestion|DashboardQueries)$'
 fi
