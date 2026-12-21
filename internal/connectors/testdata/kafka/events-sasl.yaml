@@ -1,0 +1,59 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: kafka-orders
+description: Consume order events from Kafka/Redpanda with SCRAM and TLS.
+source:
+  type: kafka
+  brokers:
+    - kafka-1.internal.example:9093
+    - kafka-2.internal.example:9093
+  topic: orders.events
+  consumerGroup: sandman-orders
+  initialOffset: earliest
+  offsetMode: checkpoint
+  groupSessionTimeout: 15s
+  groupRebalanceTimeout: 45s
+  requestTimeout: 12s
+  pollTimeout: 3s
+  maxRecordsPerBatch: 50
+  maxBytesPerBatch: 2MiB
+  onMalformed: fail
+  security:
+    protocol: SASL_SSL
+    sasl:
+      mechanism: SCRAM-SHA-512
+      username: sandman-consumer
+      password:
+        secretRef: kafka-sasl-password
+    tls:
+      caCertSecretRef: kafka-ca
+      clientCertSecretRef: kafka-client-cert
+      clientKeySecretRef: kafka-client-key
+      serverName: kafka.internal.example
+  mapping:
+    format: json
+    fields:
+      event_id: value.id
+      offset: offset
+      partition: partition
+      headers: headers
+      raw_key: key
+target:
+  repository: orders-raw
+  branch: main
+  pathPrefix: kafka
+schedule:
+  mode: interval
+  interval: 1m
+  jitter: 5s
+policy:
+  timeout: 5m
+  retry:
+    maxAttempts: 3
+    initialBackoff: 100ms
+    maxBackoff: 5s
+  pauseAfterConsecutiveFailures: 3
+limits:
+  maxPages: 100
+  maxObjects: 5000
+  maxBytes: 64MiB

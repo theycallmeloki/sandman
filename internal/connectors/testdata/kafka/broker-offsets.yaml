@@ -1,0 +1,29 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: kafka-audit
+description: Redpanda topic using broker committed offsets and raw record values.
+source:
+  type: kafka
+  brokers:
+    - redpanda.internal.example
+  topic: audit.events
+  consumerGroup: sandman-audit
+  initialOffset: latest
+  offsetMode: broker
+  maxRecordsPerBatch: 10
+  maxBytesPerBatch: 64KiB
+  onMalformed: skip
+  security:
+    protocol: SSL
+    tls:
+      caCertSecretRef: kafka-ca
+  mapping:
+    format: base64
+    fields:
+      offset: offset
+      b64: value
+target:
+  repository: audit-raw
+  branch: main
+  pathPrefix: kafka
+  manifestPath: .sandman/kafka-manifest.json

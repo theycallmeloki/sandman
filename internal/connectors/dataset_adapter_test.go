@@ -90,7 +90,7 @@ func TestParseDatasetDeclarationsAndStrictValidation(t *testing.T) {
 		{"wrong scalar type", strings.Replace(datasetParquetDeclaration, "  batchRows: 512", "  batchRows: many", 1), DiagInvalidType, "source.batchRows"},
 		{"field from another source", strings.Replace(datasetParquetDeclaration, "  format: parquet", "  bucket: raw", 1), DiagUnknownField, "source.bucket"},
 		{"bad include pattern", strings.Replace(datasetParquetDeclaration, `  include: ["*.parquet"]`, `  include: ["nested/*.parquet"]`, 1), DiagInvalidValue, "source.include[0]"},
-		{"unsupported source", strings.Replace(datasetParquetDeclaration, "  type: parquet", "  type: kafka", 1), DiagUnsupportedSource, "source.type"},
+		{"unsupported source", strings.Replace(datasetParquetDeclaration, "  type: parquet", "  type: sftp", 1), DiagUnsupportedSource, "source.type"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

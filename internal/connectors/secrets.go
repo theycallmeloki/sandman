@@ -20,20 +20,24 @@ type SecretLookup func(name string) (map[string]string, error)
 type CredentialRef struct {
 	Field      string
 	SecretName string
-	Kind       string // s3-access-key-id | s3-secret-access-key | s3-session-token | postgres-password | postgres-ca-cert | huggingface-token | http-token | http-password
+	Kind       string // s3-access-key-id | s3-secret-access-key | s3-session-token | postgres-password | postgres-ca-cert | huggingface-token | http-token | http-password | kafka-sasl-password | kafka-tls-ca-cert | kafka-tls-client-cert | kafka-tls-client-key
 }
 
 // Credentials holds values resolved for one attempt only. Values are never
 // serialized, logged, or included in status/run records.
 type Credentials struct {
-	S3AccessKeyID     string
-	S3SecretAccessKey string
-	S3SessionToken    string
-	PostgresPassword  string
-	PostgresCACert    string
-	HuggingFaceToken  string
-	HTTPToken         string
-	HTTPPassword      string
+	S3AccessKeyID      string
+	S3SecretAccessKey  string
+	S3SessionToken     string
+	PostgresPassword   string
+	PostgresCACert     string
+	HuggingFaceToken   string
+	HTTPToken          string
+	HTTPPassword       string
+	KafkaSASLPassword  string
+	KafkaTLSCACert     string
+	KafkaTLSClientCert string
+	KafkaTLSClientKey  string
 
 	values []string
 }
@@ -75,6 +79,23 @@ func RequiredSecretRefs(decl client.Connector) []CredentialRef {
 				add("source.auth.password", a.Password, "http-password")
 			}
 		}
+	case "kafka":
+		if sec := decl.Source.Security; sec != nil {
+			if sec.SASL != nil {
+				add("source.security.sasl.password", sec.SASL.Password, "kafka-sasl-password")
+			}
+			if sec.TLS != nil {
+				if sec.TLS.CACertSecretRef != "" {
+					refs = append(refs, CredentialRef{Field: "source.security.tls.caCertSecretRef", SecretName: sec.TLS.CACertSecretRef, Kind: "kafka-tls-ca-cert"})
+				}
+				if sec.TLS.ClientCertSecretRef != "" {
+					refs = append(refs, CredentialRef{Field: "source.security.tls.clientCertSecretRef", SecretName: sec.TLS.ClientCertSecretRef, Kind: "kafka-tls-client-cert"})
+				}
+				if sec.TLS.ClientKeySecretRef != "" {
+					refs = append(refs, CredentialRef{Field: "source.security.tls.clientKeySecretRef", SecretName: sec.TLS.ClientKeySecretRef, Kind: "kafka-tls-client-key"})
+				}
+			}
+		}
 	}
 	return refs
 }
@@ -111,6 +132,14 @@ func preferredSecretKeys(kind string) []string {
 		return []string{"token", "apiKey", "api_key", "accessToken", "access_token", "bearerToken", "bearer_token", "key", "value", "secret"}
 	case "http-password":
 		return []string{"password", "passwd", "value", "secret", "token"}
+	case "kafka-sasl-password":
+		return []string{"password", "passwd", "saslPassword", "sasl_password", "secret", "value"}
+	case "kafka-tls-ca-cert":
+		return []string{"caCert", "ca_cert", "certificate", "cert", "pem", "value", "content"}
+	case "kafka-tls-client-cert":
+		return []string{"clientCert", "client_cert", "certificate", "cert", "pem", "value", "content"}
+	case "kafka-tls-client-key":
+		return []string{"clientKey", "client_key", "privateKey", "private_key", "key", "pem", "value", "content"}
 	}
 	return nil
 }
@@ -237,6 +266,14 @@ func ResolveSecrets(decl client.Connector, lookup SecretLookup) (Credentials, []
 			creds.HTTPToken = value
 		case "http-password":
 			creds.HTTPPassword = value
+		case "kafka-sasl-password":
+			creds.KafkaSASLPassword = value
+		case "kafka-tls-ca-cert":
+			creds.KafkaTLSCACert = value
+		case "kafka-tls-client-cert":
+			creds.KafkaTLSClientCert = value
+		case "kafka-tls-client-key":
+			creds.KafkaTLSClientKey = value
 		}
 	}
 	return creds, statuses, nil

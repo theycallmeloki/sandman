@@ -57,12 +57,38 @@ type ConnectorHTTPPagination struct {
 }
 
 // ConnectorHTTPMapping selects records and maps source fields from a JSON
-// API response. Paths use a bounded dot/bracket JSON path subset.
+// API response. Paths use a bounded dot/bracket JSON path subset. Kafka
+// record mapping uses Format and Fields (over the canonical record envelope).
 type ConnectorHTTPMapping struct {
 	ItemsPath   string            `json:"itemsPath,omitempty"`
 	IDPath      string            `json:"idPath,omitempty"`
 	DeletedPath string            `json:"deletedPath,omitempty"`
+	Format      string            `json:"format,omitempty"`
 	Fields      map[string]string `json:"fields,omitempty"`
+}
+
+// ConnectorKafkaSASL configures secret-referenced SASL authentication.
+// Username is non-secret; Password must reference a daemon secret.
+type ConnectorKafkaSASL struct {
+	Mechanism string              `json:"mechanism,omitempty"` // PLAIN | SCRAM-SHA-256 | SCRAM-SHA-512
+	Username  string              `json:"username,omitempty"`
+	Password  *ConnectorSecretRef `json:"password,omitempty"`
+}
+
+// ConnectorKafkaTLS configures optional Kafka TLS verification and client
+// certificates. CA/client cert/key fields are daemon secret names.
+type ConnectorKafkaTLS struct {
+	CACertSecretRef     string `json:"caCertSecretRef,omitempty"`
+	ClientCertSecretRef string `json:"clientCertSecretRef,omitempty"`
+	ClientKeySecretRef  string `json:"clientKeySecretRef,omitempty"`
+	ServerName          string `json:"serverName,omitempty"`
+}
+
+// ConnectorKafkaSecurity configures Kafka transport security.
+type ConnectorKafkaSecurity struct {
+	Protocol string              `json:"protocol,omitempty"` // PLAINTEXT | SSL | SASL_PLAINTEXT | SASL_SSL
+	SASL     *ConnectorKafkaSASL `json:"sasl,omitempty"`
+	TLS      *ConnectorKafkaTLS  `json:"tls,omitempty"`
 }
 
 // ConnectorHTTPIncremental configures incremental polling with a durable
@@ -134,6 +160,23 @@ type ConnectorSource struct {
 	Incremental      *ConnectorHTTPIncremental `json:"incremental,omitempty"`
 	RequestTimeout   string                    `json:"requestTimeout,omitempty"`
 	MaxResponseBytes int64                     `json:"maxResponseBytes,omitempty"`
+
+	// Kafka/Redpanda event ingestion. Brokers is a bounded bootstrap list,
+	// Topic is consumed from every assigned partition, and ConsumerGroup names
+	// the consumer group. Security carries secret-referenced SASL/TLS
+	// settings; Mapping shares Format/Fields with record materialization.
+	Brokers               []string                `json:"brokers,omitempty"`
+	Topic                 string                  `json:"topic,omitempty"`
+	ConsumerGroup         string                  `json:"consumerGroup,omitempty"`
+	InitialOffset         string                  `json:"initialOffset,omitempty"` // earliest | latest
+	OffsetMode            string                  `json:"offsetMode,omitempty"`    // checkpoint | broker
+	GroupSessionTimeout   string                  `json:"groupSessionTimeout,omitempty"`
+	GroupRebalanceTimeout string                  `json:"groupRebalanceTimeout,omitempty"`
+	PollTimeout           string                  `json:"pollTimeout,omitempty"`
+	MaxRecordsPerBatch    int                     `json:"maxRecordsPerBatch,omitempty"`
+	MaxBytesPerBatch      int64                   `json:"maxBytesPerBatch,omitempty"`
+	OnMalformed           string                  `json:"onMalformed,omitempty"` // fail | skip
+	Security              *ConnectorKafkaSecurity `json:"security,omitempty"`
 
 	// Hugging Face Hub datasets/models. Endpoint, Prefix, Include, Exclude,
 	// MaxObjectBytes, and AllowInsecureHTTP are shared with S3; Token names

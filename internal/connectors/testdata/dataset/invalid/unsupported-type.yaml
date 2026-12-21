@@ -2,7 +2,7 @@ apiVersion: sandman.connectors/v1
 kind: Connector
 name: kafka-events
 source:
-  type: kafka
+  type: sftp
   path: /var/lib/sandman/datasets/events
 target:
   repository: datasets
