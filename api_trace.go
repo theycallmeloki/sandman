@@ -133,10 +133,7 @@ func (d *daemon) datasetTrace(repo, ref, rawPath string, logsLimit, versionsLimi
 		out.Gaps = append(out.Gaps, client.TraceGap{Code: code, Subject: subject, Message: message})
 	}
 
-	view, err := d.store.ResolveViewByID(resolved.Rec.ID)
-	if err != nil {
-		return client.DatasetTrace{}, internal("resolve commit %s view: %v", resolved.Rec.ID, err)
-	}
+	view := d.store.ResolveViewAt(resolved.Rec)
 	entry, ok := view[path]
 	if !ok {
 		return client.DatasetTrace{}, notFound("path %q not found in %s@%s (commit %s)", path, repo, ref, resolved.Rec.ID)
@@ -154,7 +151,8 @@ func (d *daemon) datasetTrace(repo, ref, rawPath string, logsLimit, versionsLimi
 	}
 
 	lookup := &lineageJobLookup{d: d}
-	prec, hasJob := lookup.producer(resolved.Rec.ID)
+	derived := len(resolved.Rec.Provenance) > 0 || resolved.Rec.ManagedJobID != ""
+	prec, hasJob := lookup.producer(resolved.Rec.ID, derived)
 	if hasJob && prec != nil {
 		out.Origin = "pipeline"
 		job := lineageJobFromRec(prec)
@@ -243,7 +241,7 @@ func (d *daemon) datasetTrace(repo, ref, rawPath string, logsLimit, versionsLimi
 		}
 		out.Logs = d.traceLogs(prec, logsLimit, addGap)
 	} else {
-		if cp, corrupt := lookup.corruptProducer(resolved.Rec.ID); corrupt {
+		if cp, corrupt := lookup.corruptProducer(resolved.Rec.ID, derived); corrupt {
 			addGap("unreadable_producer_job", cp.ID, fmt.Sprintf("producing job record %s for commit %s is unreadable", cp.ID, resolved.Rec.ID))
 		} else if len(resolved.Rec.Provenance) > 0 {
 			addGap("missing_producer_job", resolved.Rec.ID, fmt.Sprintf("derived commit %s has provenance but no producing job record was found", resolved.Rec.ID))
@@ -287,14 +285,15 @@ func (d *daemon) traceInputForBinding(b client.ManifestInput, addGap func(code, 
 	if b.Commit == "" {
 		return in
 	}
-	if _, err := d.store.LoadCommitByID(b.Commit); err != nil {
+	inputRec, err := d.loadCommitWithHint(b.Repo, b.Commit)
+	if err != nil {
 		addGap("missing_input_commit", b.Commit, fmt.Sprintf("input %s references commit %s which is not in the store", b.Key, b.Commit))
 		return in
 	}
 	in.Present = true
-	files, err := d.store.ListFiles(b.Commit)
-	if err != nil {
-		addGap("missing_artifact", b.Commit, fmt.Sprintf("input commit %s file evidence could not be resolved: %v", b.Commit, err))
+	files, ferr := d.store.ListFilesAt(inputRec)
+	if ferr != nil {
+		addGap("missing_artifact", b.Commit, fmt.Sprintf("input commit %s file evidence could not be resolved: %v", b.Commit, ferr))
 		return in
 	}
 	in.FileCount = len(files)
@@ -516,7 +515,7 @@ func (d *daemon) traceEarlierVersions(resolved datasetResolvedRevision, path, ta
 		}
 		walked++
 		seen[id] = true
-		view := d.store.ResolveView(rec)
+		view := d.store.ResolveViewAt(rec)
 		if entry, ok := view[path]; ok {
 			h, herr := entry.Hash(d.store)
 			if herr != nil {

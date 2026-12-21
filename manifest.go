@@ -453,8 +453,11 @@ func firstNonEmpty(values ...string) string {
 
 // resolveJobRec resolves a job reference — a job ID or the output commit
 // it produced — to the durable job record. Job IDs are validated before
-// being used as a directory name; output commits are matched by scanning
-// durable records, never a branch head.
+// being used as a directory name. Output commits resolve from the output
+// index and the durable job index's output bucket; only when no durable
+// index exists (or the job directory changed after the index was written)
+// does the explicit sorted-directory fallback scan run. A branch head is
+// never consulted.
 func (d *daemon) resolveJobRec(ref string) (*jobRec, error) {
 	if ref == "" {
 		return nil, notFound("job not found: specify a Job or an OutputCommit")
@@ -462,6 +465,23 @@ func (d *daemon) resolveJobRec(ref string) (*jobRec, error) {
 	if storeValidJobID(ref) {
 		if rec, err := d.loadJobRec(ref); err == nil {
 			return rec, nil
+		}
+	}
+	if rec, ok := d.resolveOutputIndexedJob(ref); ok {
+		return rec, nil
+	}
+	if err := d.loadJobIndexReadOnly(); err == nil {
+		for _, id := range d.ops().idx.outputProducerIDsSorted(ref) {
+			rec, lerr := d.loadJobRec(id)
+			if lerr != nil {
+				continue
+			}
+			if rec.OutputCommit == "" || rec.OutputCommit == ref {
+				return rec, nil
+			}
+		}
+		if !d.jobIndexMayMissOutOfBandRecord() {
+			return nil, notFound("job %q not found: specify a Job or an OutputCommit", ref)
 		}
 	}
 	entries, err := os.ReadDir(filepath.Join(d.state, "jobs"))
@@ -485,6 +505,24 @@ func (d *daemon) resolveJobRec(ref string) (*jobRec, error) {
 		}
 	}
 	return nil, notFound("job %q not found: specify a Job or an OutputCommit", ref)
+}
+
+// resolveOutputIndexedJob resolves an output commit from the in-memory
+// output index without scanning job history.
+func (d *daemon) resolveOutputIndexedJob(commitID string) (*jobRec, bool) {
+	if commitID == "" {
+		return nil, false
+	}
+	for _, id := range d.outputJobs().IDs(commitID) {
+		rec, err := d.loadJobRec(id)
+		if err != nil {
+			continue
+		}
+		if rec.OutputCommit == "" || rec.OutputCommit == commitID {
+			return rec, true
+		}
+	}
+	return nil, false
 }
 
 // storeValidJobID matches the store's safe-name rule for a job directory

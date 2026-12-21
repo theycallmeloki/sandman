@@ -93,9 +93,15 @@ type jobIndex struct {
 	// Secondary lookup buckets avoid scanning the whole index for the
 	// common history/list filters. Members remain the same projection as
 	// entries; bucket order is cached lazily and invalidated on mutation.
-	byOutput   map[string][]string
-	byPipeline map[string]*jobBucket
-	byState    map[string]*jobBucket
+	// byInput is the prerequisite posting list (input commit -> consuming
+	// jobs) used by impact and the input-commit listing filter;
+	// byPipelineActive holds queued/running jobs per pipeline so impact's
+	// affected-job query stays bounded even with deep historical pipelines.
+	byOutput         map[string][]string
+	byPipeline       map[string]*jobBucket
+	byPipelineActive map[string]*jobBucket
+	byState          map[string]*jobBucket
+	byInput          map[string]*jobBucket
 }
 
 // jobBucket is one secondary-index posting list. ids is the authority for
@@ -129,7 +135,9 @@ func (idx *jobIndex) replace(entries map[string]client.Job) {
 	idx.idDirty = true
 	idx.byOutput = map[string][]string{}
 	idx.byPipeline = map[string]*jobBucket{}
+	idx.byPipelineActive = map[string]*jobBucket{}
 	idx.byState = map[string]*jobBucket{}
+	idx.byInput = map[string]*jobBucket{}
 	for _, j := range entries {
 		idx.addToBucketsLocked(j)
 	}
@@ -145,6 +153,12 @@ func (idx *jobIndex) addToBucketsLocked(j client.Job) {
 	if idx.byState == nil {
 		idx.byState = map[string]*jobBucket{}
 	}
+	if idx.byPipelineActive == nil {
+		idx.byPipelineActive = map[string]*jobBucket{}
+	}
+	if idx.byInput == nil {
+		idx.byInput = map[string]*jobBucket{}
+	}
 	if j.OutputCommit != "" && j.ID != "" {
 		out := idx.byOutput[j.OutputCommit]
 		found := false
@@ -159,7 +173,17 @@ func (idx *jobIndex) addToBucketsLocked(j client.Job) {
 		}
 	}
 	bucketAdd(idx.byPipeline, j.Pipeline, j.ID, j.Version, true)
+	if jobStateIsActive(j.State) {
+		bucketAdd(idx.byPipelineActive, j.Pipeline, j.ID, 0, false)
+	}
 	bucketAdd(idx.byState, j.State, j.ID, 0, false)
+	for _, input := range j.InputCommits {
+		bucketAdd(idx.byInput, input, j.ID, 0, false)
+	}
+}
+
+func jobStateIsActive(state string) bool {
+	return state == stateQueued || state == stateRunning
 }
 
 func (idx *jobIndex) removeFromBucketsLocked(j client.Job) {
@@ -179,7 +203,18 @@ func (idx *jobIndex) removeFromBucketsLocked(j client.Job) {
 		}
 	}
 	bucketRemove(idx.byPipeline, j.Pipeline, j.ID, j.Version, true)
+	if jobStateIsActive(j.State) {
+		bucketRemove(idx.byPipelineActive, j.Pipeline, j.ID, 0, false)
+	}
 	bucketRemove(idx.byState, j.State, j.ID, 0, false)
+	inputSeen := map[string]bool{}
+	for _, input := range j.InputCommits {
+		if input == "" || inputSeen[input] {
+			continue
+		}
+		inputSeen[input] = true
+		bucketRemove(idx.byInput, input, j.ID, 0, false)
+	}
 }
 
 func bucketAdd(m map[string]*jobBucket, key, id string, version int, trackVersions bool) {
@@ -375,6 +410,125 @@ func (idx *jobIndex) pipelineBucketSnapshot(pipeline string, floor int, useFloor
 		}
 	}
 	return ids, total, total == len(ids)
+}
+
+// outputProducerIDsSorted returns every indexed job id that names commit as
+// its output, sorted ascending so producer selection is deterministic.
+func (idx *jobIndex) outputProducerIDsSorted(commit string) []string {
+	if commit == "" {
+		return nil
+	}
+	idx.mu.RLock()
+	src := idx.byOutput[commit]
+	if len(src) == 0 {
+		idx.mu.RUnlock()
+		return nil
+	}
+	out := append([]string(nil), src...)
+	idx.mu.RUnlock()
+	sort.Strings(out)
+	return out
+}
+
+// candidateSnapshot returns a posting-list snapshot that is a superset of
+// every job matching q, or bounded=false when no secondary bucket applies.
+// It chooses the smallest applicable bucket among output, pipeline, active
+// pipeline, state, and input-commit posting lists so filtered queries stay
+// proportional to the selective dimension instead of scanning the whole
+// index. A missing required bucket proves there are no matches and returns
+// an empty snapshot with bounded=true.
+func (idx *jobIndex) candidateSnapshot(q jobQuery) ([]string, bool) {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+
+	type candidate struct {
+		bucket  *jobBucket
+		output  []string
+		commit  string
+		members int
+	}
+	var candidates []candidate
+
+	// Each filter below contributes at least one required superset bucket or
+	// output slice. Missing keys mean the filter cannot match any job.
+	if q.OutputCommit != "" {
+		ids := idx.byOutput[q.OutputCommit]
+		if len(ids) == 0 {
+			return nil, true
+		}
+		candidates = append(candidates, candidate{output: ids, commit: q.OutputCommit, members: len(ids)})
+	}
+	statesActiveOnly := len(q.States) > 0
+	for _, st := range q.States {
+		if !jobStateIsActive(st) {
+			statesActiveOnly = false
+			break
+		}
+	}
+	if q.Pipeline != "" {
+		if statesActiveOnly {
+			b := idx.byPipelineActive[q.Pipeline]
+			if b == nil || len(b.ids) == 0 {
+				return nil, true
+			}
+			candidates = append(candidates, candidate{bucket: b, members: len(b.ids)})
+		} else {
+			b := idx.byPipeline[q.Pipeline]
+			if b == nil || len(b.ids) == 0 {
+				return nil, true
+			}
+			candidates = append(candidates, candidate{bucket: b, members: len(b.ids)})
+		}
+	}
+	if len(q.States) == 1 && q.States[0] != "" {
+		b := idx.byState[q.States[0]]
+		if b == nil || len(b.ids) == 0 {
+			return nil, true
+		}
+		candidates = append(candidates, candidate{bucket: b, members: len(b.ids)})
+	}
+	if len(q.InputCommits) > 0 {
+		seen := map[string]bool{}
+		for _, input := range q.InputCommits {
+			if input == "" || seen[input] {
+				continue
+			}
+			seen[input] = true
+			b := idx.byInput[input]
+			if b == nil || len(b.ids) == 0 {
+				return nil, true
+			}
+			candidates = append(candidates, candidate{bucket: b, members: len(b.ids)})
+		}
+	}
+	if len(candidates) == 0 {
+		return nil, false
+	}
+	best := candidates[0]
+	for _, c := range candidates[1:] {
+		if c.members < best.members {
+			best = c
+		}
+	}
+	if best.bucket != nil {
+		return idx.buildBucketSortedLocked(best.bucket), true
+	}
+	if len(best.output) <= 1 {
+		return best.output, true
+	}
+	sorted := append([]string(nil), best.output...)
+	sort.Slice(sorted, func(i, j int) bool {
+		a, aok := idx.entries[sorted[i]]
+		b, bok := idx.entries[sorted[j]]
+		if aok && bok {
+			return jobOrderLess(a, b)
+		}
+		if aok != bok {
+			return aok
+		}
+		return sorted[i] < sorted[j]
+	})
+	return sorted, true
 }
 
 // listingIDs returns the global listing-order snapshot without taking the

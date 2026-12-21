@@ -284,6 +284,18 @@ The same bounded-cost integration applies to the other operator surfaces:
   `TestPromotionProvenanceVerifiesFreshnessAndRepairsCorruptIndex`, and
   `TestPromotionProvenanceIndexUnavailableReturnsExplicitError`
   (`promotion_provenance_index_test.go`).
+- Dataset query surfaces use the same bounded indexes: trace and lineage
+  resolve producers from the output-commit/job index (with an explicit
+  sorted-directory fallback only when the durable index is missing or the
+  job directory changed), impact resolves pipeline consumers from the
+  in-memory pipeline-input dependency index and affected jobs from the job
+  index's pipeline-active and input-commit posting lists, and job compare /
+  manifest references resolve output commits from the output/job index. See
+  `TestDatasetLineageTraceUseIndexesWithoutHistoricalJobScan`,
+  `TestDatasetImpactUsesPrerequisiteIndexesAndMatchesReconstruction`,
+  `TestJobCompareResolveUsesIndexesWithoutHistoricalJobScan`, and
+  `TestJobIndexInputAndActiveBucketsMatchFilteredScan`
+  (`query_index_optimization_test.go`).
 - Backups capture the derived indexes/checkpoints and compacted tombstones
   recursively with the authoritative roots; verification and restore never
   use an index as authority for identity, replay, or delivery recovery.

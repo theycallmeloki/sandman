@@ -119,9 +119,14 @@ sandman lineage stage2@release --json --files-limit 50
 
 The command resolves the requested revision, loads its immutable commit
 record and resolved file view (path, size, SHA-256 hash), finds the
-producing job in the output-commit index (smallest job id wins when
-duplicate records exist, with a sorted job-directory scan fallback), and
-then walks each input binding's commit breadth-first. When a commit
+producing job in the in-memory output-commit index and durable job index
+(smallest job id wins when duplicate records exist), and then walks each
+input binding's commit breadth-first using the binding's repository hint.
+Steady-state queries do not scan historical job records or repository
+directories. An explicit sorted job-directory fallback runs only when the
+index misses a derived commit and the job directory changed after the
+durable job index was written (or no durable index exists), preserving
+legacy/out-of-band record discovery. When a commit
 has no producing job input evidence (for example a missing producer job, or
 an input-less spout job), its recorded commit `provenance` ids are used as
 the fallback input evidence so backtracking still follows immutable source
@@ -228,6 +233,13 @@ same graph/binding model as the fabric DAG:
   revision commit. Jobs are sorted by start time then id; `jobCount` is
   the full match count and `jobs` is bounded by `--jobs-limit` (default
   100, server cap 1000) with `jobsTruncated`.
+
+Impact queries use the bounded pipeline-input dependency index (a projection
+of the authoritative pipeline records rebuilt at startup or lazily when
+missing, including stopped pipelines and incomplete-record notices) and the
+job index's pipeline/active and input-commit posting lists. They do not list
+and decode every pipeline record or scan historical job records on the
+steady-state path.
 
 Spout pipelines declare no input and are not repo-consumers; incomplete
 pipeline records without an input definition are skipped with a warning.

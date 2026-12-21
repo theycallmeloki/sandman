@@ -412,7 +412,12 @@ func (d *daemon) queryJobsIndex(q jobQuery, cursor jobCursorKey, versions map[st
 	}
 
 	matcher := newJobQueryMatcher(&q, versions)
-	ids := idx.listingIDs()
+	var ids []string
+	if candidate, bounded := idx.candidateSnapshot(q); bounded {
+		ids = candidate
+	} else {
+		ids = idx.listingIDs()
+	}
 	if q.Limit > 0 {
 		page.Jobs = make([]client.Job, 0, q.Limit)
 	}
@@ -476,7 +481,12 @@ func (d *daemon) queryJobsIndexOnly(q jobQuery, cursor jobCursorKey, versions ma
 	}
 	s := d.ops()
 	idx := &s.idx
-	ids := idx.listingIDs()
+	var ids []string
+	if candidate, bounded := idx.candidateSnapshot(q); bounded {
+		ids = candidate
+	} else {
+		ids = idx.listingIDs()
+	}
 	matcher := newJobQueryMatcher(&q, versions)
 	page := jobPage{Limit: q.Limit, Offset: q.Offset, Jobs: []client.Job{}}
 	idx.mu.RLock()

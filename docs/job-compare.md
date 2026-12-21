@@ -4,7 +4,11 @@
 reproducibility manifests and lineage. It is read-only: the command fetches
 both manifests through the existing manifest API and never mutates a job,
 manifest, or server state. Either argument may be a job id or the output
-commit id that resolves to its producing job.
+commit id that resolves to its producing job. Output commits resolve from the
+output-commit index and the durable job index (with an explicit sorted
+job-directory fallback only when no valid index exists or the job directory
+changed after it), so comparison requests do not scan historical job records
+on the steady-state path.
 
 ```sh
 sandman job compare <job-a> <job-b>

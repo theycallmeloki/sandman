@@ -20,6 +20,14 @@ revision to the immutable evidence that produced it:
 
 The command is read-only (a single GET request): it never creates commits,
 branches, or jobs, never mutates manifests, and never triggers retention.
+Producer resolution uses the in-memory output-commit index and the durable
+job index; a derived commit without an indexed producer checks the job
+directory only when it changed after the durable index (explicit
+legacy/out-of-band fallback), while source commits never trigger a
+historical job-directory scan. Input and target file views resolve from
+already-loaded commit records with the binding's repository hint, and the
+bounded earlier-version walk reads only the resolved repository's parent
+chain (hard cap 10,000 commits).
 
 ## Syntax
 

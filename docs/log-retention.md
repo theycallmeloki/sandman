@@ -92,6 +92,14 @@ index at `<state>/indexes/jobs.jsonl` instead of scanning every
 - Authority: job records remain authoritative. A full listing reloads the
   page's records for transform/input snapshots; a page validates that each
   indexed job still has a parseable record and removes ghosts lazily.
+- Secondary posting lists: output commit, pipeline (with version counts),
+  pipeline-active (`queued`/`running`), state, and input commit (the
+  prerequisite list consumed by impact queries) select the smallest
+  applicable bucket for filtered listings instead of scanning the whole
+  index. Trace/lineage producer lookup and comparison output-commit
+  resolution use the output/job indexes with an explicit sorted-directory
+  fallback only when the durable index is missing or the job directory
+  changed after it.
 - Listing limits: `GET /api/v1/jobs` and `/api/v1/jobs/query` accept
   `limit` (default 1000, max 10000), `offset`, and `cursor` (keyset cursor
   from `nextCursor`). The legacy route returns the JSON array and reports

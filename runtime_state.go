@@ -86,6 +86,12 @@ type runtimeState struct {
 	// pipelineSubs maps a (repo, branch) pair to the pipelines subscribing
 	// to it (a projection of the durable pipeline records).
 	pipelineSubs scheduler.SubscriberIndex
+	// pipelineInputs maps a (repo, branch) pair to every pipeline consuming
+	// it (including stopped pipelines) for bounded dataset impact queries.
+	pipelineInputs impactPipelineIndex
+	// pipelineInputRebuilds counts deterministic pipeline-input index
+	// rebuilds (the only path that lists pipeline records for impact).
+	pipelineInputRebuilds atomic.Int64
 
 	// triggerMu serializes the duplicate check and the job record's
 	// creation in notifyCommitBody.
