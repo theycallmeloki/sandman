@@ -8,7 +8,9 @@
   verification, transfer fallback), [`benchmarks.md`](../benchmarks.md)
   (benchmark metrics conventions), [`runbook-operations.md`](../runbook-operations.md)
   (explain output), `hosts.go` (`pickAndReserveFor`),
-  `cache_affinity_test.go`, `explain.go`
+  `cache_affinity_test.go`, `explain.go`, and
+  [`ADR 0014`](0014-transfer-and-locality-decision.md) (transfer and
+  locality architecture spike decision)
 
 ## Context
 

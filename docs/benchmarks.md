@@ -1183,7 +1183,9 @@ before writing payload as designed:
   default `/tmp` tmpfs inode ceiling (1,048,576) is below the small-file full
   requirement even though it has ample bytes.
 
-Follow-up architecture choices (not implemented in this change):
+Follow-up architecture choices (not implemented in this change; transfer
+versus locality tradeoffs and decision gates are recorded in
+[ADR 0014](adr/0014-transfer-and-locality-decision.md)):
 
 - **Dedicated qualification runner and filesystem.** Run full fixtures on a
   local ext4/NVMe host with recorded free bytes/inodes, `SANDMAN_BENCH_TMPDIR`,

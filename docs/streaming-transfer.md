@@ -8,7 +8,9 @@
 - Related: [`benchmarks.md`](benchmarks.md),
   [`benchmark-baselines.md`](benchmark-baselines.md),
   [`worker-cache.md`](worker-cache.md),
-  [`artifacts-cli.md`](artifacts-cli.md)
+  [`artifacts-cli.md`](artifacts-cli.md), and
+  [`ADR 0014`](adr/0014-transfer-and-locality-decision.md) (transfer and
+  locality architecture spike decision)
 
 ## Status and non-claims
 

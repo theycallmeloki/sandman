@@ -2,7 +2,9 @@
 
 Sandman places a job on a registered worker deterministically under
 `placement-policy-v1` (see
-[ADR 0006](adr/0006-worker-placement-scoring.md)). Hard constraints and
+[ADR 0006](adr/0006-worker-placement-scoring.md)). For the comparison with
+shared read-only object storage and worker-to-worker transfer, see
+[ADR 0014](adr/0014-transfer-and-locality-decision.md). Hard constraints and
 explicit overrides are applied first; eligible workers then receive an
 integer score in `[0, 1000]`. Unconstrained jobs (no placement label, no GPU
 request, no explicit host pin) keep local execution on the control-plane
