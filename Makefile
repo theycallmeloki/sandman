@@ -128,8 +128,8 @@ test-lifecycle:
 # assertions and stage-labelled failures at every stage, the bounded
 # intermediate-boundary fault-injection matrix (ingest through GC), and the
 # retained-revision/provenance/restore invariant companion. Wired into
-# release-qualify, scripts/release-check.sh, CI correctness, nightly, and the
-# release qualification job.
+# release-qualify, scripts/release-check.sh, CI correctness, and the nightly
+# and release m11-qualification jobs.
 test-workflow-invariants:
 	@echo "==> long-chain workflow invariant harness, retained-revision provenance, and boundary fault matrix"
 	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestWorkflowInvariant(LongChain|BoundaryFaults|RetainedRevisionsAndProvenance)$$' .
