@@ -47,6 +47,12 @@ type Store struct {
 	// onFinish, when set, is called after every commit finish — the
 	// daemon's state-change broadcast for the blocking waits.
 	onFinish func()
+	// onCommitEvent, when set, is called after durable commit lifecycle
+	// changes with the store lock released: "finish" (managed commits),
+	// "lifecycle" (abandoned/retained/discarded), or "delete_repo". It is a
+	// best-effort observer (the provenance index) and never runs under mu.
+	eventMu       sync.RWMutex
+	onCommitEvent func(kind, repo, commitID string)
 	// finishFault, when non-nil, is the crash-injection seam at the
 	// finalization boundary: tests stop after the finished record is saved
 	// (before the head moves) or after the head advanced. Production
@@ -315,6 +321,23 @@ func New(stateDir string) *Store {
 // SetOnFinish installs the callback invoked after every commit finish
 // (the daemon's state-change broadcast for the blocking waits).
 func (s *Store) SetOnFinish(fn func()) { s.onFinish = fn }
+
+// SetOnCommitEvent installs the durable commit lifecycle observer. The
+// callback always runs after the store write lock is released.
+func (s *Store) SetOnCommitEvent(fn func(kind, repo, commitID string)) {
+	s.eventMu.Lock()
+	s.onCommitEvent = fn
+	s.eventMu.Unlock()
+}
+
+func (s *Store) notifyCommitEvent(kind, repo, commitID string) {
+	s.eventMu.RLock()
+	fn := s.onCommitEvent
+	s.eventMu.RUnlock()
+	if fn != nil {
+		fn(kind, repo, commitID)
+	}
+}
 
 // SetFinishFault installs the finalization crash-injection hook. It is a
 // test seam: production never sets it, and a nil hook is a no-op.
@@ -771,7 +794,7 @@ func (s *Store) CreateRepo(name string) error {
 // deletion attempt through the public repository API is rejected with an
 // error, it is never listed as a user repo, it is recreated empty on daemon
 // start and reset, and its commits remain durable references.
-func (s *Store) DeleteRepo(name string, force bool) error {
+func (s *Store) DeleteRepo(name string, force bool) (err error) {
 	if !ValidName(name) {
 		return fmt.Errorf("invalid repo name %q", name)
 	}
@@ -781,7 +804,13 @@ func (s *Store) DeleteRepo(name string, force bool) error {
 		return fmt.Errorf("the spec repo cannot be deleted")
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	deleted := false
+	defer func() {
+		s.mu.Unlock()
+		if deleted {
+			s.notifyCommitEvent("delete_repo", name, "")
+		}
+	}()
 	if _, err := os.Stat(s.RepoDir(name)); err != nil {
 		return notFound("repo %q not found", name)
 	}
@@ -796,6 +825,7 @@ func (s *Store) DeleteRepo(name string, force bool) error {
 		return err
 	}
 	s.dropCheckpoints(name)
+	deleted = true
 	return nil
 }
 
@@ -1172,9 +1202,16 @@ func (s *Store) RetainManagedCommit(commitID, reason string) (client.Commit, err
 // intact as evidence, and the lifecycle state becomes "discarded" so it is
 // no longer reported as merely abandoned. Only abandoned (or already
 // discarded) commits may be discarded.
-func (s *Store) DiscardAbandonedCommit(commitID, reason string) (client.Commit, error) {
+func (s *Store) DiscardAbandonedCommit(commitID, reason string) (cm client.Commit, err error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	changed := false
+	var repo string
+	defer func() {
+		s.mu.Unlock()
+		if changed {
+			s.notifyCommitEvent("lifecycle", repo, commitID)
+		}
+	}()
 	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return client.Commit{}, notFound("commit %q not found", commitID)
@@ -1192,12 +1229,21 @@ func (s *Store) DiscardAbandonedCommit(commitID, reason string) (client.Commit, 
 	if err := s.saveCommitCached(&next); err != nil {
 		return client.Commit{}, err
 	}
+	repo = next.Repo
+	changed = true
 	return next.Commit(), nil
 }
 
-func (s *Store) transitionManagedCommit(commitID, target, reason string) (client.Commit, error) {
+func (s *Store) transitionManagedCommit(commitID, target, reason string) (cm client.Commit, err error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	changed := false
+	var repo string
+	defer func() {
+		s.mu.Unlock()
+		if changed {
+			s.notifyCommitEvent("lifecycle", repo, commitID)
+		}
+	}()
 	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return client.Commit{}, notFound("commit %q not found", commitID)
@@ -1225,6 +1271,8 @@ func (s *Store) transitionManagedCommit(commitID, target, reason string) (client
 	if err := s.saveCommitCached(&next); err != nil {
 		return client.Commit{}, err
 	}
+	repo = next.Repo
+	changed = true
 	return next.Commit(), nil
 }
 
@@ -1798,9 +1846,16 @@ func (s *Store) FinishCommit(commitID, description string, empty bool) (client.C
 // and no separate post-finish write that a crash or a store error can
 // lose. The onFinish callback runs after both the record and the ref are
 // durable, so every observer of the finish sees the provenance too.
-func (s *Store) FinishCommitWithProvenance(commitID, description string, empty bool, provenance []string) (client.Commit, error) {
+func (s *Store) FinishCommitWithProvenance(commitID, description string, empty bool, provenance []string) (fin client.Commit, err error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var notify bool
+	var repo, id string
+	defer func() {
+		s.mu.Unlock()
+		if notify {
+			s.notifyCommitEvent("finish", repo, id)
+		}
+	}()
 	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return client.Commit{}, notFound("commit %q not found", commitID)
@@ -1812,7 +1867,13 @@ func (s *Store) FinishCommitWithProvenance(commitID, description string, empty b
 		return client.Commit{}, fmt.Errorf("commit %q already finished", commitID)
 	}
 	next := *rec
-	return s.finishCommitLocked(&next, description, empty, provenance)
+	fin, err = s.finishCommitLocked(&next, description, empty, provenance)
+	if err == nil && (next.ManagedJobID != "" || next.ManagedPipeline != "") {
+		notify = true
+		repo = next.Repo
+		id = next.ID
+	}
+	return fin, err
 }
 
 // finishCommitLocked closes an open commit and advances its branch head.

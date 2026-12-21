@@ -1,6 +1,6 @@
 # ADR 0010: Durable reverse provenance index
 
-- Status: Accepted (design contract; implementation pending under `sandman-77t`)
+- Status: Accepted (derived projection writes, deterministic rebuild/backfill, corruption recovery, and format migration via lazy rebuild implemented under `sandman-g9o`; consumer/query integration remains additive)
 - Date: 2026-12-19
 - Bead: `sandman-v3d` (M11 reverse provenance index)
 - Related:

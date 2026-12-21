@@ -571,9 +571,17 @@ func (d *daemon) saveJob(rec *jobRec) (err error) {
 	// key, a terminal record releases it, and a produced output commit is
 	// resolvable without rescanning job history. Every state write funnels
 	// here, so the trigger's duplicate guard never rescans job history.
+	prevOutput := d.outputJobs().Commit(rec.ID)
 	d.observeActiveJob(rec)
 	d.observeOutputJob(rec)
 	d.observeJobIndex(rec)
+	// Keep the reverse provenance index fresh after the durable job record
+	// (and any assessment/quality/artifact evidence it references) is
+	// written. Non-terminal saves that did not move the output link skip the
+	// projection to keep datum saves off the evidence path.
+	if terminalJobState(rec.State) || rec.OutputCommit != prevOutput {
+		d.observeProvenanceForJob(rec, prevOutput)
+	}
 	// Emit the durable lifecycle event only after the job record write is
 	// durable; duplicate state saves collapse onto the same deterministic
 	// event identity.
@@ -2275,6 +2283,7 @@ func (d *daemon) deleteJob(id string) error {
 	if err := d.cancelJob(id); err != nil {
 		return err
 	}
+	rec, _ := d.loadJobRec(id)
 	d.removeJobLogs(id)
 	err := os.RemoveAll(d.jobDir(id))
 	d.deleteJobArtifacts(id)
@@ -2285,6 +2294,7 @@ func (d *daemon) deleteJob(id string) error {
 	// job must neither suppress a later wave nor resolve a producer.
 	d.activeJobs().Remove(id)
 	d.outputJobs().Remove(id)
+	d.observeProvenanceJobDeleted(rec)
 	return err
 }
 
@@ -2373,6 +2383,7 @@ func (d *daemon) reset() error {
 	d.outputJobs().Clear()
 	d.pipelineSubs().Clear()
 	d.clearJobIndex()
+	d.clearProvenanceIndex()
 	// the spec repository is internal and recreated empty
 	return d.store.CreateRepo("spec")
 }
@@ -2569,6 +2580,7 @@ func (d *daemon) deleteCommit(ref string) error {
 		}
 	}
 	waitJobsSettled(rjs, cancelSettleBudget)
+	var removedJobKeys [][2]string
 	for _, j := range d.mustListJobs() {
 		hit := false
 		for _, ic := range j.InputCommits {
@@ -2579,6 +2591,9 @@ func (d *daemon) deleteCommit(ref string) error {
 		}
 		if !hit {
 			continue
+		}
+		if j.OutputCommit != "" && j.Pipeline != "" {
+			removedJobKeys = append(removedJobKeys, [2]string{j.Pipeline, j.OutputCommit})
 		}
 		os.RemoveAll(d.jobDir(j.ID))
 		d.deleteJobArtifacts(j.ID)
@@ -2663,8 +2678,10 @@ func (d *daemon) deleteCommit(ref string) error {
 	// authoritative graph rewrites: collect failures and report them rather
 	// than leaving a silently half-repaired history.
 	var repairErrs []error
+	var removedCommitKeys [][2]string
 	for _, cm := range d.allCommitRecs() {
 		if deleted[cm.ID] {
+			removedCommitKeys = append(removedCommitKeys, [2]string{cm.Repo, cm.ID})
 			if err := os.Remove(d.store.CommitPath(cm.Repo, cm.ID)); err != nil && !os.IsNotExist(err) {
 				repairErrs = append(repairErrs, fmt.Errorf("remove commit record %s: %w", cm.ID, err))
 			}
@@ -2685,6 +2702,15 @@ func (d *daemon) deleteCommit(ref string) error {
 		} else if err := d.store.SetHead(fx.repo, fx.branch, fx.newHead); err != nil {
 			repairErrs = append(repairErrs, fmt.Errorf("repair head %s/%s: %w", fx.repo, fx.branch, err))
 		}
+	}
+	for _, k := range removedJobKeys {
+		d.observeProvenanceKey(k[0], k[1])
+	}
+	for _, k := range removedCommitKeys {
+		d.observeProvenanceKey(k[0], k[1])
+	}
+	for _, pf := range pfixes {
+		d.observeProvenanceKey(pf.cm.Repo, pf.cm.ID)
 	}
 	return errors.Join(repairErrs...)
 }

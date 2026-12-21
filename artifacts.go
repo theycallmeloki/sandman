@@ -320,6 +320,9 @@ func (d *daemon) captureJobArtifactsLocked(rec *jobRec, existing *client.JobArti
 		log.Printf("job %s: save artifact manifest: %v", rec.ID, err)
 		return nil, internal("save artifact manifest for job %s failed", rec.ID)
 	}
+	if rec.OutputCommit != "" {
+		d.observeProvenanceKey(rec.Pipeline, rec.OutputCommit)
+	}
 	return m, nil
 }
 

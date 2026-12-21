@@ -146,7 +146,10 @@ func (d *daemon) runStartupRecovery() {
 	d.reconcilePromotionRecords()
 	d.recoveryCoordinator().RunStartup(recovery.StartupHooks{
 		ReconcileTransactions: d.reconcileTransactions,
-		RebuildIndexes:        d.rebuildPipelineSubscriberIndex,
+		RebuildIndexes: func() {
+			d.rebuildPipelineSubscriberIndex()
+			d.loadProvenanceIndexAtStartup()
+		},
 		RestoreBackground: func() {
 			d.respawnBackgroundJobs()
 			d.resumeBackfills()

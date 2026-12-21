@@ -1298,12 +1298,18 @@ must mark them DEFERRED/design-only rather than PASS:
   `make test-fourth-audit`; promotion/query consumption and deep-check
   validation remain pending, so promotion C1/C2 checks remain the
   authoritative promotion projection.
-- **C11 reverse-provenance index** — durable checksummed projection,
-  rebuild/backfill, and query contract in
-  [ADR 0010](adr/0010-reverse-provenance-index.md). No `provenance.jsonl`
-  projection, index package, route, or runtime tests exist; lineage/impact/
-  trace use existing index/load paths ([trace.md](trace.md),
-  [dataset-analysis.md](dataset-analysis.md)).
+- **C11 reverse-provenance index** — durable checksummed projection at
+  `<state>/indexes/provenance.jsonl`, deterministic rebuild/backfill,
+  corruption/restart recovery, and minimal query surface (`GET
+  /api/v1/repos/{repo}/commits/{commit}/provenance`, `GET
+  /api/v1/provenance/status`, `POST /api/v1/provenance/rebuild`) in
+  [ADR 0010](adr/0010-reverse-provenance-index.md), `internal/provenance`, and
+  `provenance_index.go`, pinned by `TestProvenanceIndex*` and
+  `internal/provenance` codec/atomic-rebuild tests. Existing lineage/impact/
+  trace endpoints keep their current contracts and source producer lookup
+  from the existing index/load paths ([trace.md](trace.md),
+  [dataset-analysis.md](dataset-analysis.md)); consumer integration of the
+  provenance lookup remains additive.
 - **C12 adoption/integration contracts** — source connector framework and
   cloud connector abstraction ([ADR 0008](adr/0008-source-connectors.md),
   [cloud-connector-abstraction.md](cloud-connector-abstraction.md)),

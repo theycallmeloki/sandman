@@ -951,33 +951,36 @@ func all() []Entry {
 			Upgrade:       "v1 cache JSON; torn or unknown content fails open",
 		},
 		{
-			Name:        RootIndexes,
-			Kind:        KindDirectory,
-			Owner:       "job_index.go",
-			Authority:   Rebuildable,
-			Description: "Rebuildable projections, currently the durable job index (jobs.jsonl) with a versioned checksummed header.",
+			Name:      RootIndexes,
+			Kind:      KindDirectory,
+			Owner:     "job_index.go and provenance_index.go",
+			Authority: Rebuildable,
+			Description: "Rebuildable projections: the durable job index (jobs.jsonl, header sandman.job.index v1) " +
+				"and the durable reverse provenance index (provenance.jsonl, header sandman.provenance.index v1 with " +
+				"projectionVersion 1 and classifierRulesVersion 1), both with versioned checksummed line envelopes.",
 			Backup: BackupPolicy{
 				Included:       false,
 				Capture:        CaptureNone,
-				ExcludedReason: "Derived index rebuilt from authoritative job records on startup/query; excluded from backups.",
+				ExcludedReason: "Derived indexes rebuilt from authoritative job, commit, assessment, quality, artifact, and pipeline-version records; excluded from backups.",
 			},
 			Restore: RestorePolicy{
 				Behavior: RestoreRebuild,
-				Detail:   "Rebuilt from restored jobs/*/job.json records on first index access.",
+				Detail:   "Rebuilt from restored authoritative records on first index access; a missing/corrupt/wrong-version file is never treated as authority.",
 			},
 			Retention: RetentionPolicy{
 				Mode:        RetentionRebuildable,
-				Description: "Not age-pruned; invalidated and rebuilt when corrupt or stale.",
+				Description: "Not age-pruned; invalidated and rebuilt when corrupt, stale, or missing.",
 			},
 			Reset: ResetPolicy{Behavior: ResetWipe},
 			GC:    GCPolicy{Protected: true},
 			ConsistencyChecks: []string{
-				"job index header and line checksums are verified and torn or corrupt indexes trigger rebuild",
-				"the index is a projection of authoritative job records",
+				"job and provenance index headers and line checksums are verified and torn or corrupt indexes trigger rebuild",
+				"both indexes are projections of authoritative records and never authoritative evidence",
+				"reverse provenance entries are verified against bounded authoritative evidence digests and repaired when stale",
 			},
-			Diagnostics:   []string{"sandman check", "sandman doctor", "sandman metrics"},
+			Diagnostics:   []string{"sandman check", "sandman doctor", "sandman metrics", "GET /api/v1/provenance/status"},
 			SchemaVersion: 1,
-			Upgrade:       "header format sandman.job.index v1; version mismatch rebuilds from job records",
+			Upgrade:       "job index header sandman.job.index v1; provenance index header sandman.provenance.index v1 with projectionVersion/classifierRulesVersion; missing, corrupt, or version-mismatched files rebuild deterministically from authoritative records",
 		},
 		{
 			Name:        RootSecrets,
