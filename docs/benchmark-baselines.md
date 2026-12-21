@@ -525,8 +525,14 @@ evidence. The first machine-readable budget configs derived from them are:
   ceilings, tighter soft early-warning budgets, plus soft backfill growth
   comparisons).
 - `scripts/benchmark-budgets/m11.yaml` — bounded M11 qualification profile for
-  the four M11 transfer/indexed smoke fixtures (hard structural/resource
-  invariants, soft timing ceilings); run with `make benchmark-m11`.
+  the M11 transfer/indexed smoke fixtures plus the bounded audit C9
+  `BenchmarkIndexQuery` workloads (hard structural/resource/index invariants,
+  soft timing ceilings); run with `make benchmark-m11`. The C9 index/query
+  measured smoke/full results, raw `testdata/benchmarks/index-query-*.jsonl`
+  artifacts, and limits/caveats are recorded in
+  [`benchmarks.md`](benchmarks.md#indexquery-benchmark-fixtures-audit-c9-proposed-workloads)
+  and are preserved as separate evidence rather than rewriting the M6 tables
+  above.
 - `scripts/check-benchmark-budgets` (`scripts/benchmarkbudgets/`) — consumes
   this JSONL schema, reports scenario/metric/observed/limit, exits nonzero on
   hard violations, and can validate configs without running benchmarks.

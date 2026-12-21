@@ -22,7 +22,8 @@ runner:
   minFreeInodes: 100000
   notes:
     - "The transfer fixtures include their own storage preflight; smoke sizes (64 MiB object, 1,000 x 256 B files) are bounded and tmpfs-safe."
-    - "Run via `make benchmark-m11` or `scripts/benchmarks.sh --mode smoke --bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed)$'`."
+    - "The index/query fixtures cover bounded smoke sizes (2,000 jobs, 200 revisions, 20 DAG stages, 50 consumers, 1,000 compare entries); the audited full sizes are opt-in."
+    - "Run via `make benchmark-m11` or `scripts/benchmarks.sh --mode smoke --bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed|IndexQuery)$'`."
   caveats:
     - "Single-sample timing values are noisy; soft budgets only warn. Hard envelopes catch hangs and pathological regressions."
     - "These smoke fixtures are not a substitute for the opt-in 100 GiB / 1M-file transfer or full-scale index qualification runs."
@@ -102,3 +103,80 @@ rules:
       - {metric: cleanup_ms, op: lte, baseline: 55.838, tolerance_pct: 500, severity: soft}
       - {metric: op_ms, op: lte, baseline: 607.489, tolerance_pct: 500, severity: soft}
       - {metric: op_ms, op: lte, value: 30000, severity: hard}
+
+  # --- Index/query audit C9 workloads (bounded smoke sizes) -----------------
+  - benchmark: BenchmarkIndexQuery/jobs
+    checks:
+      - {metric: jobs, op: eq, value: 2000, severity: hard}
+      - {metric: success_jobs, op: eq, value: 1000, severity: hard}
+      - {metric: historical_jobs_scans, op: eq, value: 0, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 20, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 3, severity: hard}
+      - {metric: requests, op: eq, value: 60, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 1024, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 44.756192, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 30000, severity: hard}
+
+  - benchmark: BenchmarkIndexQuery/revisions
+    checks:
+      - {metric: revisions, op: eq, value: 200, severity: hard}
+      - {metric: provenance_entries, op: eq, value: 200, severity: hard}
+      - {metric: provenance_rebuilds, op: eq, value: 0, severity: hard}
+      - {metric: historical_jobs_scans, op: eq, value: 0, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 20, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 1, severity: hard}
+      - {metric: requests, op: eq, value: 20, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 1024, severity: hard}
+      - {metric: provenance_build_ms, op: lte, baseline: 51.778, tolerance_pct: 500, severity: soft}
+      - {metric: provenance_build_ms, op: lte, value: 60000, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 2.342926, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 30000, severity: hard}
+
+  - benchmark: BenchmarkIndexQuery/dag
+    checks:
+      - {metric: stages, op: eq, value: 20, severity: hard}
+      - {metric: lineage_nodes, op: eq, value: 21, severity: hard}
+      - {metric: affected_pipelines, op: eq, value: 20, severity: hard}
+      - {metric: lineage_gaps, op: eq, value: 0, severity: hard}
+      - {metric: lineage_truncated, op: eq, value: 0, severity: hard}
+      - {metric: pipeline_index_rebuilds, op: eq, value: 0, severity: hard}
+      - {metric: historical_jobs_scans, op: eq, value: 0, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 10, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 2, severity: hard}
+      - {metric: requests, op: eq, value: 20, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 1024, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 32.935798, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 30000, severity: hard}
+
+  - benchmark: BenchmarkIndexQuery/consumers
+    checks:
+      - {metric: consumers, op: eq, value: 50, severity: hard}
+      - {metric: affected_pipelines, op: eq, value: 50, severity: hard}
+      - {metric: summary_direct, op: eq, value: 50, severity: hard}
+      - {metric: summary_downstream, op: eq, value: 0, severity: hard}
+      - {metric: warnings, op: eq, value: 0, severity: hard}
+      - {metric: pipeline_index_rebuilds, op: eq, value: 0, severity: hard}
+      - {metric: historical_jobs_scans, op: eq, value: 0, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 10, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 1, severity: hard}
+      - {metric: requests, op: eq, value: 10, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 1024, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 20.655962, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 30000, severity: hard}
+
+  - benchmark: BenchmarkIndexQuery/compare
+    checks:
+      - {metric: compare_entries, op: eq, value: 1000, severity: hard}
+      - {metric: page_changes, op: eq, value: 100, severity: hard}
+      - {metric: page_limit, op: eq, value: 100, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 10, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 1, severity: hard}
+      - {metric: requests, op: eq, value: 10, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 1024, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 113.935922, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 60000, severity: hard}

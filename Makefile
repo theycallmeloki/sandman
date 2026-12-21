@@ -252,12 +252,12 @@ benchmark-smoke: benchmark-budgets
 	fi; \
 	scripts/check-benchmark-budgets --config scripts/benchmark-budgets/smoke.yaml --metrics "$$metrics"
 
-# benchmark-m11: bounded M11 benchmark qualification profile. Runs the four
-# M11 smoke fixtures (transfer large-object/small-file and indexed recovery)
-# under a wall-clock timeout, evaluates them against
-# scripts/benchmark-budgets/m11.yaml (hard invariants/bounds block; soft
-# timing budgets warn), then runs the bounded deterministic transfer fault
-# scenarios (TestTransferQualification*) with their own 5m test timeout.
+# benchmark-m11: bounded M11 benchmark qualification profile. Runs the M11
+# smoke fixtures (transfer large-object/small-file, indexed recovery, and the
+# audit C9 index/query workloads) under a wall-clock timeout, evaluates them
+# against scripts/benchmark-budgets/m11.yaml (hard invariants/bounds block;
+# soft timing budgets warn), then runs the bounded deterministic transfer
+# fault scenarios (TestTransferQualification*) with their own 5m test timeout.
 # Heavy 100 GiB / 1M-file and full-scale runs remain explicit opt-in work.
 M11_BENCH_TIMEOUT ?= 5m
 benchmark-m11: benchmark-budgets
@@ -268,7 +268,7 @@ benchmark-m11: benchmark-budgets
 	run_bounded() { if [ -n "$$timeout_cmd" ]; then "$$timeout_cmd" $(M11_BENCH_TIMEOUT) "$$@"; else "$$@"; fi; }; \
 	echo "==> M11 bounded benchmark profile (timeout=$(M11_BENCH_TIMEOUT), metrics=$$metrics)"; \
 	run_bounded scripts/benchmarks.sh --mode smoke --metrics "$$metrics" \
-		--bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed)$$'; \
+		--bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed|IndexQuery)$$'; \
 	scripts/check-benchmark-budgets --config scripts/benchmark-budgets/m11.yaml --metrics "$$metrics"; \
 	echo "==> M11 transfer fault qualification scenarios"; \
 	run_bounded scripts/benchmarks.sh --transfer-faults

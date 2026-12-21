@@ -489,6 +489,11 @@ func TestRealBudgetConfigsValidateAndCoverAuditedScenarios(t *testing.T) {
 		"BenchmarkConcurrentPublication",
 		"BenchmarkConcurrentPublicationScale/publishers=32",
 		"BenchmarkRetentionSweep",
+		"BenchmarkIndexQuery/jobs",
+		"BenchmarkIndexQuery/revisions",
+		"BenchmarkIndexQuery/dag",
+		"BenchmarkIndexQuery/consumers",
+		"BenchmarkIndexQuery/compare",
 	} {
 		if !smokeRequired[name] {
 			t.Errorf("smoke config missing required benchmark %s", name)
@@ -520,6 +525,11 @@ func TestRealBudgetConfigsValidateAndCoverAuditedScenarios(t *testing.T) {
 		"BenchmarkBackupUnderLoad",
 		"BenchmarkColdDaemonStartup",
 		"BenchmarkBackupWithCAS",
+		"BenchmarkIndexQuery/jobs",
+		"BenchmarkIndexQuery/revisions",
+		"BenchmarkIndexQuery/dag",
+		"BenchmarkIndexQuery/consumers",
+		"BenchmarkIndexQuery/compare",
 	} {
 		if !fullRequired[name] {
 			t.Errorf("full config missing required benchmark %s", name)
@@ -532,6 +542,11 @@ func TestRealBudgetConfigsValidateAndCoverAuditedScenarios(t *testing.T) {
 		"BenchmarkRepositoryStartupIndexed",
 		"BenchmarkLargeObjectTransfer",
 		"BenchmarkSmallFileTransfer",
+		"BenchmarkIndexQuery/jobs",
+		"BenchmarkIndexQuery/revisions",
+		"BenchmarkIndexQuery/dag",
+		"BenchmarkIndexQuery/consumers",
+		"BenchmarkIndexQuery/compare",
 	} {
 		if !m11Required[name] {
 			t.Errorf("m11 config missing required benchmark %s", name)

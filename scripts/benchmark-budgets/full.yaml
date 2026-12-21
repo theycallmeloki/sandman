@@ -493,6 +493,113 @@ rules:
       - {metric: terminal_jobs, op: gte, value: 1, severity: hard}
       - {metric: pruned_jobs, op: eq_metric, other_metric: terminal_jobs, severity: hard}
 
+
+  # --- Index/query audit C9 workloads (audited full sizes) -------------------
+  - benchmark: BenchmarkIndexQuery/jobs
+    description: "Job index pages over 100,000 generated jobs; no historical job-directory scans."
+    checks:
+      - {metric: jobs, op: eq, value: 100000, severity: hard}
+      - {metric: success_jobs, op: eq, value: 50000, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 50, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 3, severity: hard}
+      - {metric: requests, op: eq, value: 150, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: historical_jobs_scans, op: eq, value: 0, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_p95_ms, op: gte_metric, other_metric: latency_p50_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 1536, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 557.502785, tolerance_pct: 100, severity: soft}
+      - {metric: op_ms, op: lte, value: 30000, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 44.766, tolerance_pct: 100, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 512, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 12.996696, tolerance_pct: 100, severity: soft}
+
+  - benchmark: BenchmarkIndexQuery/revisions
+    description: "Provenance index build and lookups over 10,000 generated revisions; no query-time rebuilds or job scans."
+    checks:
+      - {metric: revisions, op: eq, value: 10000, severity: hard}
+      - {metric: provenance_entries, op: eq, value: 10000, severity: hard}
+      - {metric: provenance_bytes, op: gte, value: 1, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 50, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 1, severity: hard}
+      - {metric: requests, op: eq, value: 50, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: provenance_rebuilds, op: eq, value: 0, severity: hard}
+      - {metric: historical_jobs_scans, op: eq, value: 0, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_p95_ms, op: gte_metric, other_metric: latency_p50_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 1536, severity: hard}
+      - {metric: provenance_build_ms, op: lte, baseline: 2095.94209, tolerance_pct: 100, severity: soft}
+      - {metric: provenance_build_ms, op: lte, value: 120000, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 4.716123, tolerance_pct: 200, severity: soft}
+      - {metric: op_ms, op: lte, value: 30000, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 1.044, tolerance_pct: 200, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 128, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 0.112233, tolerance_pct: 200, severity: soft}
+
+  - benchmark: BenchmarkIndexQuery/dag
+    description: "Dataset lineage plus impact over a 100-stage pipeline DAG; index-only steady state."
+    checks:
+      - {metric: stages, op: eq, value: 100, severity: hard}
+      - {metric: lineage_nodes, op: eq, value: 101, severity: hard}
+      - {metric: affected_pipelines, op: eq, value: 100, severity: hard}
+      - {metric: lineage_gaps, op: eq, value: 0, severity: hard}
+      - {metric: lineage_truncated, op: eq, value: 0, severity: hard}
+      - {metric: pipeline_index_rebuilds, op: eq, value: 0, severity: hard}
+      - {metric: historical_jobs_scans, op: eq, value: 0, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 20, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 2, severity: hard}
+      - {metric: requests, op: eq, value: 40, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_p95_ms, op: gte_metric, other_metric: latency_p50_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 1536, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 556.61159, tolerance_pct: 100, severity: soft}
+      - {metric: op_ms, op: lte, value: 60000, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 45.871, tolerance_pct: 100, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 512, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 39.893595, tolerance_pct: 100, severity: soft}
+
+  - benchmark: BenchmarkIndexQuery/consumers
+    description: "Dataset consumers/impact direct fan-out over 1,000 consuming pipelines; index-only steady state."
+    checks:
+      - {metric: consumers, op: eq, value: 1000, severity: hard}
+      - {metric: affected_pipelines, op: eq, value: 1000, severity: hard}
+      - {metric: summary_direct, op: eq, value: 1000, severity: hard}
+      - {metric: summary_downstream, op: eq, value: 0, severity: hard}
+      - {metric: warnings, op: eq, value: 0, severity: hard}
+      - {metric: pipeline_index_rebuilds, op: eq, value: 0, severity: hard}
+      - {metric: historical_jobs_scans, op: eq, value: 0, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 20, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 1, severity: hard}
+      - {metric: requests, op: eq, value: 20, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: latency_p99_ms, op: gte_metric, other_metric: latency_p95_ms, severity: hard}
+      - {metric: latency_p95_ms, op: gte_metric, other_metric: latency_p50_ms, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 1536, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 909.573699, tolerance_pct: 100, severity: soft}
+      - {metric: op_ms, op: lte, value: 60000, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 191.816, tolerance_pct: 100, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 1024, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 52.461739, tolerance_pct: 100, severity: soft}
+
+  - benchmark: BenchmarkIndexQuery/compare
+    description: "Dataset diff compare over 1,000,000 added entries with a bounded 100-path page validation."
+    checks:
+      - {metric: compare_entries, op: eq, value: 1000000, severity: hard}
+      - {metric: page_changes, op: eq, value: 100, severity: hard}
+      - {metric: page_limit, op: eq, value: 100, severity: hard}
+      - {metric: samples_per_op, op: eq, value: 1, severity: hard}
+      - {metric: queries_per_sample, op: eq, value: 1, severity: hard}
+      - {metric: requests, op: eq, value: 1, severity: hard}
+      - {metric: total_requests, op: eq_metric, other_metric: requests, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 3072, severity: hard, description: "measured 858.9 MB in the combined full run"}
+      - {metric: op_ms, op: lte, baseline: 11092.926253, tolerance_pct: 100, severity: soft}
+      - {metric: op_ms, op: lte, value: 300000, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 1875.951, tolerance_pct: 100, severity: soft}
+      - {metric: op_alloc_mb, op: lte, value: 4096, severity: hard}
+      - {metric: latency_p95_ms, op: lte, baseline: 11092.925563, tolerance_pct: 100, severity: soft}
+
 comparisons:
   - id: backfill-update-scaling
     description: "Chunked 100k single-item update time must not grow linearly relative to 1k (historical legacy ratio was ~400x; ~0.9x measured)."
