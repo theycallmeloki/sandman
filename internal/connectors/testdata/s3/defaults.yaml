@@ -1,0 +1,16 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: minimal-s3
+description: Minimal AWS S3 declaration exercising documented schema defaults.
+source:
+  type: s3
+  bucket: minimal-bucket
+  prefix: objects/
+  credentials:
+    accessKeyId:
+      secretRef: minimal-access-key
+    secretAccessKey:
+      secretRef: minimal-secret-key
+target:
+  repository: raw
+  branch: main

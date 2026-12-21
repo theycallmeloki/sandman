@@ -17,14 +17,18 @@ import (
 
 	"sandman/client"
 	"sandman/internal/connectors"
+	repostore "sandman/internal/store"
 )
 
 // rootFakeS3 is a minimal unversioned S3-compatible server for daemon-level
 // connector integration tests (ListObjectsV2 + object GET).
 type rootFakeS3 struct {
-	mu     sync.Mutex
-	bucket string
-	objs   map[string][]byte
+	mu          sync.Mutex
+	bucket      string
+	objs        map[string][]byte
+	failStatus  int
+	failCode    string
+	failMessage string
 }
 
 func newRootFakeS3(bucket string) *rootFakeS3 {
@@ -41,6 +45,22 @@ func (f *rootFakeS3) del(key string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.objs, key)
+}
+
+func (f *rootFakeS3) setFailure(status int, code string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failStatus = status
+	f.failCode = code
+	f.failMessage = "injected S3 failure"
+}
+
+func (f *rootFakeS3) clearFailure() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failStatus = 0
+	f.failCode = ""
+	f.failMessage = ""
 }
 
 func rootETag(data []byte) string {
@@ -66,6 +86,15 @@ type rootListObject struct {
 }
 
 func (f *rootFakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	failStatus, failCode, failMessage := f.failStatus, f.failCode, f.failMessage
+	f.mu.Unlock()
+	if failStatus != 0 {
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(failStatus)
+		fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>%s</Code><Message>%s</Message></Error>`, failCode, failMessage)
+		return
+	}
 	q := r.URL.Query()
 	if q.Has("versioning") {
 		w.Header().Set("Content-Type", "application/xml")
@@ -253,5 +282,197 @@ func TestConnectorS3APIIngestionIncrementalAndRestart(t *testing.T) {
 	}
 	if a, err := c2.GetFile(run4.TargetCommit, "data/a.txt"); err != nil || string(a) != "alpha-v3" {
 		t.Fatalf("post-restart a = %q err=%v", a, err)
+	}
+}
+
+func TestConnectorS3APIFailureModesAndResetRecovery(t *testing.T) {
+	state := t.TempDir()
+	fake := newRootFakeS3("raw")
+	fake.put("inbox/a.txt", []byte("alpha"))
+	fakeSrv := httptest.NewServer(fake)
+	defer fakeSrv.Close()
+
+	d := newQuotaTestDaemon(state)
+	h := d.apiHandler()
+	srv := httptest.NewServer(h)
+	c := client.New(strings.TrimPrefix(srv.URL, "http://"))
+	defer func() {
+		d.stopConnectorScheduler()
+		srv.Close()
+	}()
+
+	decl := client.Connector{
+		APIVersion: client.ConnectorAPIVersion,
+		Kind:       client.ConnectorKind,
+		Name:       "api-s3-fail",
+		Source: client.ConnectorSource{
+			Type:              "s3",
+			Endpoint:          fakeSrv.URL,
+			Region:            "us-east-1",
+			Bucket:            "raw",
+			Prefix:            "inbox/",
+			PathStyle:         true,
+			AllowInsecureHTTP: true,
+			Versioning:        "disabled",
+			OnDelete:          "delete",
+			Credentials: &client.ConnectorS3Credentials{
+				AccessKeyID:     &client.ConnectorSecretRef{SecretRef: "s3-access"},
+				SecretAccessKey: &client.ConnectorSecretRef{SecretRef: "s3-secret"},
+			},
+		},
+		Target:   client.ConnectorTarget{Repository: "docs", Branch: "master", PathPrefix: "data"},
+		Schedule: &client.ConnectorSchedule{Mode: "manual"},
+		Policy: &client.ConnectorPolicy{
+			Timeout: "10s",
+			Retry:   client.ConnectorRetryPolicy{MaxAttempts: 1, InitialBackoff: "1ms", MaxBackoff: "10ms"},
+		},
+		Limits: &client.ConnectorLimits{MaxPages: 100, MaxObjects: 100, MaxBytes: 4 << 20},
+	}
+	if _, err := c.CreateConnector(decl); err != nil {
+		t.Fatalf("create connector: %v", err)
+	}
+
+	// Missing referenced secrets fail closed before any source request or
+	// commit, and status reports names/outcomes only.
+	st, err := c.ConnectorStatus("api-s3-fail")
+	if err != nil || st.State != "blocked" || st.BlockedReason == nil || st.BlockedReason.Code != "secret_missing" {
+		t.Fatalf("status without secrets = %+v err=%v", st, err)
+	}
+	if len(st.Secrets) != 2 || st.Secrets[0].Name != "s3-access" || st.Secrets[0].Resolved ||
+		st.Secrets[0].Outcome != "secret_missing" || st.Secrets[1].Name != "s3-secret" ||
+		st.Secrets[1].Resolved || st.Secrets[1].Outcome != "secret_missing" {
+		t.Fatalf("secret statuses = %+v", st.Secrets)
+	}
+	runMissing, err := c.RunConnector("api-s3-fail", client.ConnectorRunRequest{})
+	if err != nil {
+		t.Fatalf("run without secrets error: %v", err)
+	}
+	if runMissing.State != "failed" || runMissing.Error == nil || runMissing.Error.Code != "secret_missing" || runMissing.TargetCommit != "" {
+		t.Fatalf("run without secrets = %+v", runMissing)
+	}
+	if st, err := c.ConnectorStatus("api-s3-fail"); err != nil || st.Checkpoint.CommittedHead != "" {
+		t.Fatalf("secret failure advanced checkpoint: %+v err=%v", st, err)
+	}
+
+	// Creating the referenced secrets unblocks the run and publishes the
+	// initial immutable revision.
+	if err := c.CreateSecret("s3-access", map[string]string{"accessKeyId": "dummy-api-s3-access"}); err != nil {
+		t.Fatalf("create access secret: %v", err)
+	}
+	if err := c.CreateSecret("s3-secret", map[string]string{"secretAccessKey": "dummy-api-s3-secret"}); err != nil {
+		t.Fatalf("create secret secret: %v", err)
+	}
+	run1, err := c.RunConnector("api-s3-fail", client.ConnectorRunRequest{})
+	if err != nil || run1.State != "succeeded" || run1.TargetCommit == "" || run1.Counts.Added != 1 {
+		t.Fatalf("run after secrets = %+v err=%v", run1, err)
+	}
+	head1 := run1.TargetCommit
+
+	// Provider authentication failures are classified as non-retryable
+	// auth_failed and leave the checkpoint and branch head unchanged.
+	fake.setFailure(http.StatusForbidden, "AccessDenied")
+	runAuth, err := c.RunConnector("api-s3-fail", client.ConnectorRunRequest{})
+	if err != nil {
+		t.Fatalf("auth failure run error: %v", err)
+	}
+	if runAuth.State != "failed" || runAuth.Error == nil || runAuth.Error.Code != "auth_failed" ||
+		runAuth.Error.Retryable || runAuth.TargetCommit != "" {
+		t.Fatalf("auth failure run = %+v", runAuth)
+	}
+	st, err = c.ConnectorStatus("api-s3-fail")
+	if err != nil || st.Checkpoint.CommittedHead != head1 {
+		t.Fatalf("auth failure moved checkpoint: %+v err=%v", st, err)
+	}
+	fake.clearFailure()
+
+	// Exceeding a configured listing bound fails with bounds_exceeded, commits
+	// nothing, and leaves the checkpoint at the prior head.
+	fake.put("inbox/b.txt", []byte("beta"))
+	small := decl
+	small.Limits = &client.ConnectorLimits{MaxPages: 100, MaxObjects: 1, MaxBytes: 4 << 20}
+	if _, err := c.UpdateConnector("api-s3-fail", small, ""); err != nil {
+		t.Fatalf("update small limits: %v", err)
+	}
+	runBounds, err := c.RunConnector("api-s3-fail", client.ConnectorRunRequest{})
+	if err != nil {
+		t.Fatalf("bounds run error: %v", err)
+	}
+	if runBounds.State != "failed" || runBounds.Error == nil || runBounds.Error.Code != "bounds_exceeded" ||
+		runBounds.Error.Retryable || runBounds.TargetCommit != "" {
+		t.Fatalf("bounds run = %+v", runBounds)
+	}
+	if st, err := c.ConnectorStatus("api-s3-fail"); err != nil || st.Checkpoint.CommittedHead != head1 {
+		t.Fatalf("bounds failure moved checkpoint: %+v err=%v", st, err)
+	}
+	large := decl
+	large.Limits = &client.ConnectorLimits{MaxPages: 100, MaxObjects: 100, MaxBytes: 4 << 20}
+	if _, err := c.UpdateConnector("api-s3-fail", large, ""); err != nil {
+		t.Fatalf("update large limits: %v", err)
+	}
+	run2, err := c.RunConnector("api-s3-fail", client.ConnectorRunRequest{})
+	if err != nil || run2.State != "succeeded" || run2.TargetCommit == "" ||
+		run2.Counts.Added != 1 || run2.Counts.Unchanged != 1 {
+		t.Fatalf("run after limit raise = %+v err=%v", run2, err)
+	}
+	head2 := run2.TargetCommit
+
+	// An external writer moving the target branch yields target_head_changed
+	// without forcing publication or advancing the checkpoint.
+	repo := repostore.New(state)
+	ext, err := repo.StartCommit("docs", "master", "external")
+	if err != nil {
+		t.Fatalf("start external commit: %v", err)
+	}
+	if err := repo.PutFile(ext.ID, "external.txt", []byte("external")); err != nil {
+		t.Fatalf("write external file: %v", err)
+	}
+	extFin, err := repo.FinishCommit(ext.ID, "external", false)
+	if err != nil {
+		t.Fatalf("finish external commit: %v", err)
+	}
+	fake.put("inbox/c.txt", []byte("gamma"))
+	runConflict, err := c.RunConnector("api-s3-fail", client.ConnectorRunRequest{})
+	if err != nil {
+		t.Fatalf("conflict run error: %v", err)
+	}
+	if runConflict.State != "failed" || runConflict.Error == nil ||
+		runConflict.Error.Code != "target_head_changed" || runConflict.Error.Retryable {
+		t.Fatalf("conflict run = %+v", runConflict)
+	}
+	st, err = c.ConnectorStatus("api-s3-fail")
+	if err != nil || st.Checkpoint.CommittedHead != head2 {
+		t.Fatalf("conflict moved checkpoint: %+v err=%v", st, err)
+	}
+	if head, err := repo.BranchHead("docs", "master"); err != nil || head != extFin.ID {
+		t.Fatalf("external branch head = %q want %q err=%v", head, extFin.ID, err)
+	}
+
+	// reset-checkpoint requires explicit confirmation, then clears the
+	// checkpoint so the next run publishes a fresh baseline on top of the
+	// current branch head while preserving pre-existing branch content.
+	if _, err := c.ResetConnectorCheckpoint("api-s3-fail", false); err == nil {
+		t.Fatal("reset-checkpoint succeeded without confirmation")
+	}
+	st, err = c.ResetConnectorCheckpoint("api-s3-fail", true)
+	if err != nil || st.Checkpoint.CommittedHead != "" || st.Checkpoint.CommittedManifestDigest != "" {
+		t.Fatalf("reset checkpoint = %+v err=%v", st, err)
+	}
+	runReset, err := c.RunConnector("api-s3-fail", client.ConnectorRunRequest{})
+	if err != nil || runReset.State != "succeeded" || runReset.TargetCommit == "" ||
+		runReset.BranchHeadBefore != extFin.ID || runReset.Counts.Added != 3 {
+		t.Fatalf("post-reset run = %+v err=%v", runReset, err)
+	}
+	if _, err := c.GetFile(runReset.TargetCommit, "external.txt"); err != nil {
+		t.Fatalf("post-reset revision lost pre-existing branch file: %v", err)
+	}
+	for _, tc := range []struct{ path, want string }{
+		{"data/a.txt", "alpha"},
+		{"data/b.txt", "beta"},
+		{"data/c.txt", "gamma"},
+	} {
+		got, err := c.GetFile(runReset.TargetCommit, tc.path)
+		if err != nil || string(got) != tc.want {
+			t.Fatalf("post-reset file %s = %q err=%v, want %q", tc.path, got, err, tc.want)
+		}
 	}
 }

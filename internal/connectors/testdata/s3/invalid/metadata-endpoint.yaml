@@ -1,0 +1,16 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: metadata-endpoint
+source:
+  type: s3
+  endpoint: https://169.254.169.254
+  bucket: raw-documents
+  prefix: inbox/
+  credentials:
+    accessKeyId:
+      secretRef: minio-access-key
+    secretAccessKey:
+      secretRef: minio-secret-key
+target:
+  repository: documents-raw
+  branch: master

@@ -3043,6 +3043,196 @@
       },
       "qualifiedLevel": "L4",
       "summary": "Read-only PostgreSQL extraction connector with strict declaration/secret references, TLS/read-only session safety, schema/query mapping, typed cursor/full checkpoints, deterministic sharded NDJSON materialization, restart/recovery, and classified failure modes against an in-process fake pgwire server."
+    },
+    {
+      "area": "ingestion",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/s3-connector.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/adr/0008-source-connectors.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/json-contracts.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3ContractFixturesConfigurationSecretsPrefixesSchedulesAndLimits$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3ContractFixturesConfigurationSecretsPrefixesSchedulesAndLimits",
+            "path": "internal/connectors/s3_contract_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3ContractFixtureFailureDiagnostics$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3ContractFixtureFailureDiagnostics",
+            "path": "internal/connectors/s3_contract_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3ContractFixtureCheckpointManifestPrefixesAndLimits$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3ContractFixtureCheckpointManifestPrefixesAndLimits",
+            "path": "internal/connectors/s3_contract_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3SignV4KnownAWSVector$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3SignV4KnownAWSVector",
+            "path": "internal/connectors/s3_client_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3ConfigValidationAndEndpointSafety$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3ConfigValidationAndEndpointSafety",
+            "path": "internal/connectors/s3_client_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3CredentialsViaSecretReferencesAndRedaction$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3CredentialsViaSecretReferencesAndRedaction",
+            "path": "internal/connectors/s3_client_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3CheckpointCodecAndValidation$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3CheckpointCodecAndValidation",
+            "path": "internal/connectors/s3_checkpoint_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3ScannerUnversionedListingFiltersPaginationAndDeterminism$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3ScannerUnversionedListingFiltersPaginationAndDeterminism",
+            "path": "internal/connectors/s3_checkpoint_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "caveat": "In-process daemon over loopback HTTP with an in-process fake S3 HTTP server; no real S3 or MinIO service.",
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestConnectorS3APIIngestionIncrementalAndRestart$' .",
+            "kind": "test",
+            "name": "TestConnectorS3APIIngestionIncrementalAndRestart",
+            "path": "connectors_s3_integration_test.go"
+          },
+          {
+            "caveat": "In-process daemon over loopback HTTP with an in-process fake S3 HTTP server; no real S3 or MinIO service.",
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestConnectorS3APIFailureModesAndResetRecovery$' .",
+            "kind": "test",
+            "name": "TestConnectorS3APIFailureModesAndResetRecovery",
+            "path": "connectors_s3_integration_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3RetriesAndErrorClassification$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3RetriesAndErrorClassification",
+            "path": "internal/connectors/s3_client_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3AdapterCreateUpdateDeleteRevisionsAndRestart$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3AdapterCreateUpdateDeleteRevisionsAndRestart",
+            "path": "internal/connectors/s3_adapter_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3AdapterVersionedIncrementalChanges$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3AdapterVersionedIncrementalChanges",
+            "path": "internal/connectors/s3_adapter_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3AdapterRetainDeletesAndNoReprocessing$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3AdapterRetainDeletesAndNoReprocessing",
+            "path": "internal/connectors/s3_adapter_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3AdapterTargetHeadChangeRefusesPublish$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3AdapterTargetHeadChangeRefusesPublish",
+            "path": "internal/connectors/s3_adapter_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3AdapterRecoversFinishedCommitJournalAcrossRestart$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3AdapterRecoversFinishedCommitJournalAcrossRestart",
+            "path": "internal/connectors/s3_adapter_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3AdapterInterruptsStaleRunAndCorruptManifestNeedsReset$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3AdapterInterruptsStaleRunAndCorruptManifestNeedsReset",
+            "path": "internal/connectors/s3_adapter_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3ScannerResumeAfterFailureAndCheckpointPersistence$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3ScannerResumeAfterFailureAndCheckpointPersistence",
+            "path": "internal/connectors/s3_checkpoint_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3ScannerBoundsAndPathValidationErrors$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestS3ScannerBoundsAndPathValidationErrors",
+            "path": "internal/connectors/s3_checkpoint_test.go"
+          }
+        ]
+      },
+      "id": "source-connectors-s3",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "test": 19
+        },
+        "executableEvidenceCount": 19,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "S3/MinIO source connector (bucket config, checkpoints, extraction, recovery)",
+      "qualification": {
+        "evidenceByKind": {
+          "doc": 3,
+          "test": 19
+        },
+        "evidenceCountTotal": 22,
+        "evidenceCounts": {
+          "L1": 3,
+          "L2": 8,
+          "L3": 2,
+          "L4": 9,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L5: no recorded clean-environment operator baseline for S3/MinIO connector setup, secret rotation, versioned/unversioned runs, reset, and recovery workflows.",
+          "L6: no feature-level release qualification signoff recorded."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "S3-compatible and MinIO object source connector with strict declaration/secret references, endpoint/prefix/pattern safety, SigV4 path-style and virtual-hosted transport, bounded resumable listing with versioned/unversioned snapshot handling, deterministic manifests, explicit delete/retain semantics, restart/recovery, and classified failure modes against an in-process fake S3 HTTP server."
     }
   ],
   "kind": "sandman-qualification-matrix",
@@ -3087,7 +3277,7 @@
       }
     ],
     "registry": "docs/qualification-registry.json",
-    "registryDigestSha256": "fdfe4f1d3028e5ad27ddb9f21071da160bf63c004c852383c2ed5311ea884978",
+    "registryDigestSha256": "ced5e795e6cbc5966999d2938206855fc13c8d8e8b11a70513eb9b6ccce18485",
     "registryKind": "sandman-qualification-registry",
     "registrySchemaVersion": 1
   },
@@ -3100,7 +3290,7 @@
       "execution": 2,
       "fleet": 1,
       "historical-execution": 2,
-      "ingestion": 2,
+      "ingestion": 3,
       "integration": 1,
       "operations": 4,
       "quality": 1,
@@ -3112,22 +3302,22 @@
       "adr": 7,
       "benchmark": 7,
       "ci": 1,
-      "doc": 58,
+      "doc": 61,
       "gate": 2,
       "schema": 1,
       "script": 12,
-      "test": 203
+      "test": 222
     },
-    "evidenceRecords": 291,
-    "features": 21,
+    "evidenceRecords": 313,
+    "features": 22,
     "highestObservedLevel": "L4",
-    "implemented": 21,
+    "implemented": 22,
     "operatorQualified": 0,
     "qualifiedAtLeast": {
-      "L1": 21,
-      "L2": 21,
-      "L3": 20,
-      "L4": 18,
+      "L1": 22,
+      "L2": 22,
+      "L3": 21,
+      "L4": 19,
       "L5": 0,
       "L6": 0
     },
@@ -3135,7 +3325,7 @@
       "L1": 0,
       "L2": 1,
       "L3": 2,
-      "L4": 18,
+      "L4": 19,
       "L5": 0,
       "L6": 0
     },
