@@ -35,15 +35,33 @@ type ConnectorS3Credentials struct {
 	SessionToken    *ConnectorSecretRef `json:"sessionToken,omitempty"`
 }
 
-// ConnectorHTTPAuth configures secret-referenced HTTP API authentication.
-// Inline credential values are rejected at the schema layer.
-type ConnectorHTTPAuth struct {
+// ConnectorSourceAuth configures secret-referenced source authentication.
+// HTTP API sources use Type/Header/Username/Token/Password. Cloud object-store
+// sources use Mode plus provider-specific non-secret identifiers and secret
+// references (credentials/clientSecret/sas/sharedKey). Inline credential
+// values are rejected at the schema layer; each source type validates only
+// its own subset of fields.
+type ConnectorSourceAuth struct {
+	// HTTP API authentication.
 	Type     string              `json:"type,omitempty"` // bearer | basic | header | none
 	Header   string              `json:"header,omitempty"`
 	Username string              `json:"username,omitempty"`
 	Token    *ConnectorSecretRef `json:"token,omitempty"`
 	Password *ConnectorSecretRef `json:"password,omitempty"`
+
+	// Cloud object storage authentication.
+	Mode         string              `json:"mode,omitempty"`         // provider-specific credential mode
+	Credentials  *ConnectorSecretRef `json:"credentials,omitempty"`  // service-account JSON / single secret
+	TenantID     string              `json:"tenantId,omitempty"`     // Azure Entra tenant id (non-secret)
+	ClientID     string              `json:"clientId,omitempty"`     // Azure Entra client id (non-secret)
+	ClientSecret *ConnectorSecretRef `json:"clientSecret,omitempty"` // Azure Entra client secret
+	SAS          *ConnectorSecretRef `json:"sas,omitempty"`          // Azure SAS token
+	SharedKey    *ConnectorSecretRef `json:"sharedKey,omitempty"`    // Azure storage-account shared key
 }
+
+// ConnectorHTTPAuth is retained as an alias for existing callers; the shared
+// auth struct carries the HTTP API fields unchanged.
+type ConnectorHTTPAuth = ConnectorSourceAuth
 
 // ConnectorHTTPPagination configures bounded HTTP API pagination.
 type ConnectorHTTPPagination struct {
@@ -123,11 +141,16 @@ type ConnectorSource struct {
 	Format    string `json:"format,omitempty"` // parquet | arrow | auto
 	BatchRows int    `json:"batchRows,omitempty"`
 
-	// S3-compatible object storage.
-	Endpoint string `json:"endpoint,omitempty"`
-	Region   string `json:"region,omitempty"`
-	Bucket   string `json:"bucket,omitempty"`
-	Prefix   string `json:"prefix,omitempty"`
+	// S3-compatible and cloud object storage. Project (GCS), Account/Container
+	// (Azure Blob), and Auth are provider-specific and rejected for types that
+	// do not use them.
+	Project   string `json:"project,omitempty"`
+	Account   string `json:"account,omitempty"`
+	Container string `json:"container,omitempty"`
+	Endpoint  string `json:"endpoint,omitempty"`
+	Region    string `json:"region,omitempty"`
+	Bucket    string `json:"bucket,omitempty"`
+	Prefix    string `json:"prefix,omitempty"`
 	// Include/Exclude are path-component globs shared by S3 object keys and
 	// dataset relative file paths.
 	Include           []string                `json:"include,omitempty"`
@@ -154,7 +177,7 @@ type ConnectorSource struct {
 	URL              string                    `json:"url,omitempty"`
 	Method           string                    `json:"method,omitempty"`
 	Headers          map[string]string         `json:"headers,omitempty"`
-	Auth             *ConnectorHTTPAuth        `json:"auth,omitempty"`
+	Auth             *ConnectorSourceAuth      `json:"auth,omitempty"`
 	Pagination       *ConnectorHTTPPagination  `json:"pagination,omitempty"`
 	Mapping          *ConnectorHTTPMapping     `json:"mapping,omitempty"`
 	Incremental      *ConnectorHTTPIncremental `json:"incremental,omitempty"`

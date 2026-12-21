@@ -1,0 +1,16 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: azure-versioned
+source:
+  type: azure_blob
+  account: analyticsprod
+  container: raw-documents
+  prefix: inbox/
+  versioning: required
+  auth:
+    mode: sas
+    sas:
+      secretRef: azure-sas-read
+target:
+  repository: documents-raw
+  branch: master

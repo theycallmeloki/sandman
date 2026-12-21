@@ -1,0 +1,15 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: gcs-hmac
+source:
+  type: gcs
+  project: analytics-prod
+  bucket: raw-documents
+  prefix: inbox/
+  auth:
+    mode: hmac
+    credentials:
+      secretRef: gcs-reader-key
+target:
+  repository: documents-raw
+  branch: master

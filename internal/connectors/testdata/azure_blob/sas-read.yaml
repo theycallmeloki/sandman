@@ -1,0 +1,36 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: azure-documents
+description: Mirror document blobs from Azure Blob Storage with a read/list SAS.
+source:
+  type: azure_blob
+  account: analyticsprod
+  container: raw-documents
+  prefix: inbox/
+  include: ["*.pdf", "*.json"]
+  exclude: ["*.tmp"]
+  versioning: auto
+  onDelete: delete
+  maxObjectBytes: 268435456
+  auth:
+    mode: sas
+    sas:
+      secretRef: azure-sas-read
+target:
+  repository: documents-raw
+  branch: master
+  pathPrefix: docs
+schedule:
+  mode: interval
+  interval: 5m
+  jitter: 10s
+policy:
+  timeout: 30m
+  retry:
+    maxAttempts: 3
+    initialBackoff: 1s
+    maxBackoff: 1m
+limits:
+  maxPages: 10000
+  maxObjects: 100000
+  maxBytes: 10GiB

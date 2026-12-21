@@ -20,7 +20,7 @@ type SecretLookup func(name string) (map[string]string, error)
 type CredentialRef struct {
 	Field      string
 	SecretName string
-	Kind       string // s3-access-key-id | s3-secret-access-key | s3-session-token | postgres-password | postgres-ca-cert | huggingface-token | http-token | http-password | kafka-sasl-password | kafka-tls-ca-cert | kafka-tls-client-cert | kafka-tls-client-key
+	Kind       string // s3-access-key-id | ... | gcs-service-account | azure-sas | azure-shared-key | azure-client-secret
 }
 
 // Credentials holds values resolved for one attempt only. Values are never
@@ -39,12 +39,21 @@ type Credentials struct {
 	KafkaTLSClientCert string
 	KafkaTLSClientKey  string
 
+	GCSServiceAccountJSON string
+	AzureSAS              string
+	AzureSharedKey        string
+	AzureClientSecret     string
+
 	values []string
 }
 
 var (
 	urlUserinfoRE = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)([^/@\s]+)@`)
 	credentialRE  = regexp.MustCompile(`(?i)\b(password|passwd|token|secret|secret[_-]?access[_-]?key|access[_-]?key[_-]?id|session[_-]?token|api[_-]?key|authorization|connection[_-]?string)\b(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s&"',;]+)`)
+	// queryCredentialRE redacts signed-URL/SAS query parameters and bearer
+	// tokens that may appear in diagnostic text.
+	queryCredentialRE = regexp.MustCompile(`(?i)([?&](?:sig|signature|sas|se|sp|st|skoid|sktid|skt|ske|sks|sr|sv|spr|token|key|access_token)=)[^&\s"']+`)
+	bearerRE          = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+`)
 )
 
 // RequiredSecretRefs lists every secret reference in a declaration in stable
@@ -77,6 +86,21 @@ func RequiredSecretRefs(decl client.Connector) []CredentialRef {
 				add("source.auth.token", a.Token, "http-token")
 			case "basic":
 				add("source.auth.password", a.Password, "http-password")
+			}
+		}
+	case "gcs":
+		if a := decl.Source.Auth; a != nil && a.Mode == "serviceAccount" {
+			add("source.auth.credentials", a.Credentials, "gcs-service-account")
+		}
+	case "azure_blob":
+		if a := decl.Source.Auth; a != nil {
+			switch a.Mode {
+			case "sas":
+				add("source.auth.sas", a.SAS, "azure-sas")
+			case "sharedKey":
+				add("source.auth.sharedKey", a.SharedKey, "azure-shared-key")
+			case "entraServicePrincipal":
+				add("source.auth.clientSecret", a.ClientSecret, "azure-client-secret")
 			}
 		}
 	case "kafka":
@@ -140,6 +164,14 @@ func preferredSecretKeys(kind string) []string {
 		return []string{"clientCert", "client_cert", "certificate", "cert", "pem", "value", "content"}
 	case "kafka-tls-client-key":
 		return []string{"clientKey", "client_key", "privateKey", "private_key", "key", "pem", "value", "content"}
+	case "gcs-service-account":
+		return []string{"serviceAccount", "service_account", "credentials", "json", "value"}
+	case "azure-sas":
+		return []string{"sas", "sasToken", "sas_token", "token", "value", "secret"}
+	case "azure-shared-key":
+		return []string{"accountKey", "account_key", "sharedKey", "shared_key", "key", "value", "secret"}
+	case "azure-client-secret":
+		return []string{"clientSecret", "client_secret", "password", "secret", "value"}
 	}
 	return nil
 }
@@ -148,8 +180,11 @@ func usableSecretValue(kind, value string) bool {
 	if strings.TrimSpace(value) == "" {
 		return false
 	}
-	if (kind == "huggingface-token" || kind == "http-token" || kind == "http-password") && strings.ContainsAny(value, "\r\n\x00") {
-		return false
+	switch kind {
+	case "huggingface-token", "http-token", "http-password", "azure-sas", "azure-shared-key", "azure-client-secret":
+		if strings.ContainsAny(value, "\r\n\x00") {
+			return false
+		}
 	}
 	return true
 }
@@ -274,6 +309,14 @@ func ResolveSecrets(decl client.Connector, lookup SecretLookup) (Credentials, []
 			creds.KafkaTLSClientCert = value
 		case "kafka-tls-client-key":
 			creds.KafkaTLSClientKey = value
+		case "gcs-service-account":
+			creds.GCSServiceAccountJSON = value
+		case "azure-sas":
+			creds.AzureSAS = value
+		case "azure-shared-key":
+			creds.AzureSharedKey = value
+		case "azure-client-secret":
+			creds.AzureClientSecret = value
 		}
 	}
 	return creds, statuses, nil
@@ -291,7 +334,9 @@ func (c Credentials) Redact(message string) string {
 		out = strings.ReplaceAll(out, v, "[REDACTED]")
 	}
 	out = urlUserinfoRE.ReplaceAllString(out, "$1[REDACTED]@")
+	out = bearerRE.ReplaceAllString(out, "$1 [REDACTED]")
 	out = credentialRE.ReplaceAllString(out, "$1$2[REDACTED]")
+	out = queryCredentialRE.ReplaceAllString(out, "$1[REDACTED]")
 	return out
 }
 
@@ -300,6 +345,8 @@ func (c Credentials) Redact(message string) string {
 // validation error echoing a URL).
 func RedactText(message string) string {
 	out := urlUserinfoRE.ReplaceAllString(message, "$1[REDACTED]@")
+	out = bearerRE.ReplaceAllString(out, "$1 [REDACTED]")
 	out = credentialRE.ReplaceAllString(out, "$1$2[REDACTED]")
+	out = queryCredentialRE.ReplaceAllString(out, "$1[REDACTED]")
 	return out
 }

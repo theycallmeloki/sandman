@@ -1,0 +1,16 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: azure-metadata
+source:
+  type: azure_blob
+  endpoint: https://169.254.169.254
+  account: analyticsprod
+  container: raw-documents
+  prefix: inbox/
+  auth:
+    mode: sas
+    sas:
+      secretRef: azure-sas-read
+target:
+  repository: documents-raw
+  branch: master

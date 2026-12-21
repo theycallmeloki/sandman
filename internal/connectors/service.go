@@ -52,12 +52,13 @@ func NewService(stateDir string, lookup SecretLookup) *Service {
 		activeDone:   map[string]chan struct{}{},
 		now:          time.Now,
 	}
-	// The built-in S3, PostgreSQL, Parquet/Arrow dataset, Hugging Face, and
-	// HTTP API adapters are
-	// registered by default so a connector service created directly (tests,
-	// embedded use) can run those source types without extra wiring;
-	// RegisterAdapter may replace them.
+	// The built-in S3, GCS, Azure Blob, PostgreSQL, Parquet/Arrow dataset,
+	// Hugging Face, HTTP API, and Kafka adapters are registered by default so
+	// a connector service created directly (tests, embedded use) can run those
+	// source types without extra wiring; RegisterAdapter may replace them.
 	s.adapters["s3"] = NewS3Adapter(s.repo, s.store)
+	s.adapters["gcs"] = NewObjectStoreAdapter(s.repo, s.store, NewGCSDriver())
+	s.adapters["azure_blob"] = NewObjectStoreAdapter(s.repo, s.store, NewAzureBlobDriver())
 	s.adapters["postgres"] = NewPostgresAdapter(s.repo, s.store)
 	s.adapters["parquet"] = NewParquetAdapter(s.repo, s.store)
 	s.adapters["arrow"] = NewArrowAdapter(s.repo, s.store)
@@ -81,6 +82,12 @@ func (s *Service) SetRepositoryStore(repo *repostore.Store) {
 	s.repo = repo
 	if _, ok := s.adapters["s3"]; ok {
 		s.adapters["s3"] = NewS3Adapter(repo, s.store)
+	}
+	if _, ok := s.adapters["gcs"]; ok {
+		s.adapters["gcs"] = NewObjectStoreAdapter(repo, s.store, NewGCSDriver())
+	}
+	if _, ok := s.adapters["azure_blob"]; ok {
+		s.adapters["azure_blob"] = NewObjectStoreAdapter(repo, s.store, NewAzureBlobDriver())
 	}
 	if _, ok := s.adapters["postgres"]; ok {
 		s.adapters["postgres"] = NewPostgresAdapter(repo, s.store)
@@ -617,6 +624,12 @@ func (s *Service) statusLocked(name string) (client.ConnectorStatus, error) {
 	}
 	if rec.Definition.Source.Type == "s3" && rec.Definition.Source.AllowInsecureHTTP {
 		st.Warnings = append(st.Warnings, "S3 source permits plaintext HTTP for loopback endpoints (allowInsecureHttp: true)")
+	}
+	if rec.Definition.Source.Type == "gcs" && rec.Definition.Source.AllowInsecureHTTP {
+		st.Warnings = append(st.Warnings, "GCS source permits plaintext HTTP for loopback endpoints (allowInsecureHttp: true)")
+	}
+	if rec.Definition.Source.Type == "azure_blob" && rec.Definition.Source.AllowInsecureHTTP {
+		st.Warnings = append(st.Warnings, "Azure Blob source permits plaintext HTTP for loopback endpoints (allowInsecureHttp: true)")
 	}
 	if rec.Definition.Source.Type == "huggingface" && rec.Definition.Source.AllowInsecureHTTP {
 		st.Warnings = append(st.Warnings, "Hugging Face source permits plaintext HTTP for loopback endpoints (allowInsecureHttp: true)")

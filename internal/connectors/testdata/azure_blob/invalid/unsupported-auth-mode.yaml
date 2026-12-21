@@ -1,0 +1,13 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: azure-workload
+source:
+  type: azure_blob
+  account: analyticsprod
+  container: raw-documents
+  prefix: inbox/
+  auth:
+    mode: workloadIdentity
+target:
+  repository: documents-raw
+  branch: master

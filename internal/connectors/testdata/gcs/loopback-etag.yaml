@@ -1,0 +1,35 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: gcs-local
+description: Loopback GCS-compatible test endpoint using ETag change detection.
+source:
+  type: gcs
+  endpoint: http://127.0.0.1:4443
+  project: local-test
+  bucket: local-documents
+  prefix: uploads/
+  include: ["*.txt"]
+  versioning: disabled
+  onDelete: retain
+  maxObjectBytes: 64MiB
+  allowInsecureHttp: true
+  auth:
+    mode: serviceAccount
+    credentials:
+      secretRef: gcs-local-key
+target:
+  repository: local-documents
+  branch: master
+  pathPrefix: files
+schedule:
+  mode: manual
+policy:
+  timeout: 5m
+  retry:
+    maxAttempts: 2
+    initialBackoff: 500ms
+    maxBackoff: 30s
+limits:
+  maxPages: 100
+  maxObjects: 1000
+  maxBytes: 1MiB
