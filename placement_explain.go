@@ -120,6 +120,11 @@ func validatePlacementExplainDecision(dec *PlacementDecision) string {
 	if strings.TrimSpace(dec.ScoringPolicyVersion) == "" {
 		return "missing scoringPolicyVersion"
 	}
+	switch dec.ScoringPolicyVersion {
+	case PlacementPolicyVersionV1, PlacementPolicyVersionV2:
+	default:
+		return fmt.Sprintf("unknown scoringPolicyVersion %q", dec.ScoringPolicyVersion)
+	}
 	switch dec.Mode {
 	case "local_default":
 		if dec.Chosen != nil {

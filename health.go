@@ -241,6 +241,19 @@ func (d *daemon) healthReport(now time.Time) (client.HealthReport, error) {
 		rep.BackupScheduleArtifacts = len(bst.Artifacts)
 	}
 	rep.ShutdownState = d.shutdownStatus().State
+	if ch := d.capacityHealthDiagnostics(now); ch.Status != "unknown" || ch.Enabled || ch.LastSampleAt != "" {
+		rep.CapacityHistoryEnabled = ch.Enabled
+		rep.CapacityHistoryStatus = ch.Status
+		if ch.LastSampleAt != "" {
+			v := ch.LastSampleAt
+			rep.CapacityHistoryLastSampleAt = &v
+		}
+		rep.CapacityHistoryAgeSeconds = ch.AgeSeconds
+		rep.CapacityHistorySamplesTotal = ch.SamplesTotal
+		rep.CapacityHistoryDroppedTotal = ch.DroppedTotal
+		rep.CapacityHistoryTruncated = ch.Truncated
+		rep.CapacityHistoryLastErrorCode = ch.LastErrorCode
+	}
 	d.collectQueueHealth(now, &rep)
 	classifyHealth(&rep, now)
 	return rep, nil

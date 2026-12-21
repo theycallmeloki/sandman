@@ -57,7 +57,7 @@ func objectField(t *testing.T, body, field string) any {
 func TestBuiltinRegistryCoversFamiliesWithOrderedPaths(t *testing.T) {
 	r := BuiltinRegistry()
 	want := []string{
-		"artifacts", "assessments", "audit", "backfills", "connectors", "contracts", "dedup", "deliveries", "events", "health",
+		"artifacts", "assessments", "audit", "backfills", "capacity", "connectors", "contracts", "dedup", "deliveries", "events", "health",
 		"indexes", "jobs", "journal", "logs", "peers", "pipelines", "recovery",
 		"registry", "replay-dedup", "secrets", "spout", "store", "transactions",
 		"triggers", "workspaces",
@@ -376,6 +376,9 @@ func seedFamilyFixture(t *testing.T, state, family string) map[string]string {
 		files["audit/audit.jsonl"] = `{"time":"2025-01-01T00:00:00Z","method":"POST","path":"/api/v1/repos","status":200}` + "\n"
 	case "backfills":
 		files["backfills/bf-legacy.json"] = `{"schemaVersion":1,"id":"bf-legacy","state":"running","repo":"src","items":[],"warnings":[]}`
+	case "capacity":
+		files["capacity/config.json"] = `{"schemaVersion":1,"history":{"enabled":false,"sampleInterval":"1m","maxAge":"168h","maxBytes":67108864,"segmentBytes":1048576,"maxScopes":256,"maxHosts":256},"forecast":{"window":"1h","horizon":"1h","minSamples":3},"scheduling":{"policyVersion":"placement-policy-v1","predictionMode":"advisory"}}`
+		files["capacity/state.json"] = `{"schemaVersion":1}`
 	case "connectors":
 		files["connectors/demo/definition.json"] = `{"schemaVersion":1,"version":1,"name":"demo"}`
 	case "contracts":

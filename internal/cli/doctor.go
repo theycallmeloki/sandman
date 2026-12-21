@@ -131,6 +131,21 @@ func renderDoctorReport(rep client.HealthReport) {
 		}
 		fmt.Println()
 	}
+	if rep.CapacityHistoryStatus != "" {
+		fmt.Printf("capacity-history status=%s enabled=%t samples=%d dropped=%d truncated=%t",
+			rep.CapacityHistoryStatus, rep.CapacityHistoryEnabled,
+			rep.CapacityHistorySamplesTotal, rep.CapacityHistoryDroppedTotal, rep.CapacityHistoryTruncated)
+		if rep.CapacityHistoryLastSampleAt != nil {
+			fmt.Printf(" lastSampleAt=%s", *rep.CapacityHistoryLastSampleAt)
+		}
+		if rep.CapacityHistoryAgeSeconds != nil {
+			fmt.Printf(" age=%s", time.Duration(*rep.CapacityHistoryAgeSeconds)*time.Second)
+		}
+		if rep.CapacityHistoryLastErrorCode != "" {
+			fmt.Printf(" lastErrorCode=%s", rep.CapacityHistoryLastErrorCode)
+		}
+		fmt.Println()
+	}
 	fmt.Printf("storage     reclaimable %s", reclaimableLabel(rep.ReclaimableStorage))
 	if rep.Storage.Known {
 		fmt.Printf("; filesystem %.1f%% used (%s free of %s)",

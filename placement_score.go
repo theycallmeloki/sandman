@@ -34,17 +34,27 @@ import (
 
 const (
 	PlacementPolicyVersionV1 = "placement-policy-v1"
+	PlacementPolicyVersionV2 = "placement-policy-v2"
 	PlacementSchemaVersionV1 = 1
 )
 
 const (
-	placementWeightLoad     = 250
-	placementWeightCache    = 250
-	placementWeightTransfer = 150
-	placementWeightQueue    = 150
-	placementWeightHistory  = 100
-	placementWeightHealth   = 50
-	placementWeightAffinity = 50
+	placementWeightLoad       = 250
+	placementWeightLoadV2     = 200
+	placementWeightPrediction = 50
+	placementWeightCache      = 250
+	placementWeightTransfer   = 150
+	placementWeightQueue      = 150
+	placementWeightHistory    = 100
+	placementWeightHealth     = 50
+	placementWeightAffinity   = 50
+)
+
+const (
+	placementDefaultForecastWindow   = time.Hour
+	placementDefaultForecastHorizon  = time.Hour
+	placementDefaultForecastMin      = 3
+	placementDefaultForecastInterval = time.Minute
 )
 
 const (
@@ -69,6 +79,7 @@ const (
 	placementDecidedByHealth       = "tie_break_health"
 	placementDecidedByAffinity     = "tie_break_affinity"
 	placementDecidedByFreeGPUs     = "tie_break_free_gpus"
+	placementDecidedByPrediction   = "tie_break_predicted_headroom"
 	placementDecidedByHostName     = "tie_break_host_name"
 	placementDecidedByUnplaceable  = "unplaceable"
 	placementDecidedByLocalDefault = "local_default"
@@ -112,6 +123,12 @@ type PlacementPolicy struct {
 	HistoryWindow                time.Duration
 	HistoryMaxSamples            int
 	HistoryMinSamples            int
+	// Predictive placement (placement-policy-v2) inputs. v1 ignores them.
+	PredictionMode         string
+	ForecastWindow         time.Duration
+	ForecastHorizon        time.Duration
+	ForecastMinSamples     int
+	ForecastSampleInterval time.Duration
 }
 
 // PlacementPolicyForTTL builds placement-policy-v1 with freshness windows
@@ -138,7 +155,70 @@ func PlacementPolicyForTTL(heartbeatTTL time.Duration) PlacementPolicy {
 		HistoryWindow:                placementHistoryWindow,
 		HistoryMaxSamples:            placementHistoryMaxSamples,
 		HistoryMinSamples:            placementHistoryMinSamples,
+		PredictionMode:               client.CapacityPredictionAdvisory,
+		ForecastWindow:               placementDefaultForecastWindow,
+		ForecastHorizon:              placementDefaultForecastHorizon,
+		ForecastMinSamples:           placementDefaultForecastMin,
+		ForecastSampleInterval:       placementDefaultForecastInterval,
 	}
+}
+
+// PlacementHistorySample is one frozen per-host capacity history observation
+// passed to the pure placement evaluator. Hosts are matched by name; no
+// addresses, paths, or digests are included.
+type PlacementHistorySample struct {
+	At    time.Time
+	Hosts []PlacementHostSample
+}
+
+type PlacementHostSample struct {
+	Name          string
+	CPUKnown      bool
+	CPURatioBP    int
+	MemoryKnown   bool
+	MemoryRatioBP int
+	DiskKnown     bool
+	DiskRatioBP   int
+	GPUKnown      bool
+	GPURatioBP    int
+	SlotsKnown    bool
+	SlotsRatioBP  int
+}
+
+// PlacementPolicyForCapacity builds the placement policy selected by the
+// capacity config. With v1 (or empty config) it returns the unchanged
+// placement-policy-v1 policy.
+func PlacementPolicyForCapacity(heartbeatTTL time.Duration, cfg client.CapacityConfig) PlacementPolicy {
+	p := PlacementPolicyForTTL(heartbeatTTL)
+	if cfg.Scheduling.PolicyVersion == client.CapacitySchedulingV2 {
+		p.Version = PlacementPolicyVersionV2
+		p.Weights = PlacementWeights{
+			Load: placementWeightLoadV2, Cache: placementWeightCache,
+			Transfer: placementWeightTransfer, Queue: placementWeightQueue,
+			History: placementWeightHistory, Health: placementWeightHealth,
+			Affinity: placementWeightAffinity, PredictedHeadroom: placementWeightPrediction,
+		}
+		p.PredictionMode = cfg.Scheduling.PredictionMode
+		if p.PredictionMode == "" {
+			p.PredictionMode = client.CapacityPredictionAdvisory
+		}
+	} else {
+		p.Version = PlacementPolicyVersionV1
+		p.PredictionMode = client.CapacityPredictionAdvisory
+	}
+	if d, err := time.ParseDuration(cfg.Forecast.Window); err == nil && d > 0 {
+		p.ForecastWindow = d
+	}
+	if d, err := time.ParseDuration(cfg.Forecast.Horizon); err == nil && d > 0 {
+		p.ForecastHorizon = d
+	}
+	if cfg.Forecast.MinSamples > 0 {
+		p.ForecastMinSamples = cfg.Forecast.MinSamples
+	}
+	if d, err := time.ParseDuration(cfg.History.SampleInterval); err == nil && d > 0 {
+		p.ForecastSampleInterval = d
+	}
+	return p
 }
 
 // PlacementInputFile is one resolved input file digest and byte size. Only
@@ -184,6 +264,9 @@ type PlacementRequest struct {
 	RequireLabels   []string `json:"requireLabels,omitempty"`
 	AvoidHosts      []string `json:"avoidHosts,omitempty"`
 	RequireCapacity bool     `json:"requireCapacity,omitempty"`
+	// CapacityHistory is the frozen per-host history slice used by the
+	// opt-in placement-policy-v2 prediction factor. Never persisted.
+	CapacityHistory []PlacementHistorySample `json:"-"`
 }
 
 // PlacementHost is the immutable per-host decision snapshot. It is a pure
@@ -880,11 +963,15 @@ func uniquePlacementStrings(in []string) []string {
 
 func buildPlacementLoadFactor(a *placementHostAnalysis, req PlacementRequest, policy PlacementPolicy) (PlacementLoadFactor, placementFraction) {
 	h := a.host
+	loadWeight := policy.Weights.Load
+	if loadWeight <= 0 {
+		loadWeight = placementWeightLoad
+	}
 	f := PlacementLoadFactor{
 		Dimensions:  map[string]PlacementLoadDimension{},
 		InFlight:    maxInt(h.InFlight, 0),
 		MaxInFlight: h.MaxInFlight,
-		Weight:      placementWeightLoad,
+		Weight:      loadWeight,
 	}
 	type ratioEntry struct {
 		name string
@@ -953,7 +1040,7 @@ func buildPlacementLoadFactor(a *placementHostAnalysis, req PlacementRequest, po
 		u := placementFraction{num: int64(inFlight), den: int64(inFlight + 1)}
 		f.Utilization = u.String()
 		f.UtilizationBasisPoints = u.basisPoints()
-		f.Points = placementRoundHalfUp(u.den-u.num, placementWeightLoad, u.den)
+		f.Points = placementRoundHalfUp(u.den-u.num, int64(loadWeight), u.den)
 		f.UnknownMetrics = uniquePlacementStrings(unknown)
 		return f, u
 	}
@@ -973,7 +1060,7 @@ func buildPlacementLoadFactor(a *placementHostAnalysis, req PlacementRequest, po
 	if u.num >= u.den {
 		f.Points = 0
 	} else {
-		f.Points = placementRoundHalfUp(u.den-u.num, placementWeightLoad, u.den)
+		f.Points = placementRoundHalfUp(u.den-u.num, int64(loadWeight), u.den)
 	}
 	f.UnknownMetrics = uniquePlacementStrings(unknown)
 	return f, u
@@ -1230,6 +1317,331 @@ func buildPlacementAffinityFactor(h PlacementHost, terms []PlacementAffinityTerm
 	return f, placementFraction{num: int64(satisfied), den: int64(f.Total)}, satisfied, f.Total
 }
 
+// ---- placement-policy-v2 predictive headroom ----
+
+func selectPlacementHistoryWindow(samples []PlacementHistorySample, at time.Time, window time.Duration, minSamples int, interval time.Duration) ([]PlacementHistorySample, string) {
+	if len(samples) == 0 {
+		return nil, "no_history_samples"
+	}
+	if window <= 0 {
+		window = placementDefaultForecastWindow
+	}
+	if interval <= 0 {
+		interval = placementDefaultForecastInterval
+	}
+	if minSamples <= 0 {
+		minSamples = placementDefaultForecastMin
+	}
+	sorted := append([]PlacementHistorySample(nil), samples...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].At.Before(sorted[j].At) })
+	eligible := make([]PlacementHistorySample, 0, len(sorted))
+	for _, s := range sorted {
+		if s.At.After(at) {
+			continue
+		}
+		eligible = append(eligible, s)
+	}
+	if len(eligible) == 0 {
+		return nil, "insufficient_history"
+	}
+	maxGap := 2 * interval
+	latest := eligible[len(eligible)-1].At
+	if at.Sub(latest) > maxGap {
+		return nil, "stale_history"
+	}
+	windowStart := at.Add(-window)
+	start := len(eligible) - 1
+	gapSeen := false
+	prev := latest
+	for i := len(eligible) - 2; i >= 0; i-- {
+		if eligible[i].At.Before(windowStart) {
+			break
+		}
+		if prev.Sub(eligible[i].At) > maxGap {
+			gapSeen = true
+			break
+		}
+		start = i
+		prev = eligible[i].At
+	}
+	for i := start - 1; i >= 0; i-- {
+		if eligible[i].At.Before(windowStart) {
+			break
+		}
+		if eligible[i+1].At.Sub(eligible[i].At) > maxGap {
+			gapSeen = true
+			break
+		}
+	}
+	suffix := eligible[start:]
+	if len(suffix) < minSamples {
+		if gapSeen {
+			return suffix, "non_contiguous_history"
+		}
+		return suffix, "insufficient_history"
+	}
+	return suffix, ""
+}
+
+func placementHistorySlopeBP(points []capacitySeriesPoint) *big.Rat {
+	if len(points) < 2 {
+		return new(big.Rat)
+	}
+	first := points[0].At
+	n := int64(len(points))
+	sx := new(big.Rat)
+	sy := new(big.Rat)
+	sxy := new(big.Rat)
+	sxx := new(big.Rat)
+	for _, p := range points {
+		x := new(big.Rat).SetFrac64(p.At.Sub(first).Nanoseconds(), int64(time.Second))
+		y := new(big.Rat).SetInt64(p.Value)
+		sx.Add(sx, x)
+		sy.Add(sy, y)
+		sxy.Add(sxy, new(big.Rat).Mul(x, y))
+		sxx.Add(sxx, new(big.Rat).Mul(x, x))
+	}
+	num := new(big.Rat).Sub(new(big.Rat).Mul(big.NewRat(n, 1), sxy), new(big.Rat).Mul(sx, sy))
+	den := new(big.Rat).Sub(new(big.Rat).Mul(big.NewRat(n, 1), sxx), new(big.Rat).Mul(sx, sx))
+	if den.Sign() == 0 {
+		return new(big.Rat)
+	}
+	return new(big.Rat).Quo(num, den)
+}
+
+func placementHostSampleForDimension(row PlacementHostSample, dim string) (int, bool) {
+	switch dim {
+	case "cpu":
+		return row.CPURatioBP, row.CPUKnown
+	case "memory":
+		return row.MemoryRatioBP, row.MemoryKnown
+	case "disk":
+		return row.DiskRatioBP, row.DiskKnown
+	case "gpu":
+		return row.GPURatioBP, row.GPUKnown
+	case "slots":
+		return row.SlotsRatioBP, row.SlotsKnown
+	default:
+		return 0, false
+	}
+}
+
+func findPlacementHostSample(sample PlacementHistorySample, host string) (PlacementHostSample, bool) {
+	for _, h := range sample.Hosts {
+		if h.Name == host {
+			return h, true
+		}
+	}
+	return PlacementHostSample{}, false
+}
+
+// buildPlacementPredictionFactor computes the v2 predicted-headroom factor
+// from fresh contiguous per-host history. It never subtracts negative slopes,
+// never substitutes zero utilization for unknown history, and never uses a
+// stale sample as current. Unknown returns points=0.
+func buildPlacementPredictionFactor(h PlacementHost, a *placementHostAnalysis, load PlacementLoadFactor, req PlacementRequest, historyMicros int64, at time.Time, policy PlacementPolicy) (*client.PlacementPredictionFactor, *big.Rat, string, string) {
+	weight := policy.Weights.PredictedHeadroom
+	if weight <= 0 {
+		weight = placementWeightPrediction
+	}
+	mode := policy.PredictionMode
+	if mode == "" {
+		mode = client.CapacityPredictionAdvisory
+	}
+	interval := policy.ForecastSampleInterval
+	if interval <= 0 {
+		interval = placementDefaultForecastInterval
+	}
+	window := policy.ForecastWindow
+	if window <= 0 {
+		window = placementDefaultForecastWindow
+	}
+	horizon := policy.ForecastHorizon
+	if horizon <= 0 {
+		horizon = placementDefaultForecastHorizon
+	}
+	minSamples := policy.ForecastMinSamples
+	if minSamples <= 0 {
+		minSamples = placementDefaultForecastMin
+	}
+	effectiveHorizon := horizon.Seconds()
+	if estimated := float64(historyMicros) / 1e6; estimated > 0 && estimated < effectiveHorizon {
+		effectiveHorizon = estimated
+	}
+	factor := &client.PlacementPredictionFactor{
+		Status:                  "unknown",
+		EstimateSource:          "estimated_linear_trend_v1",
+		CurrentSource:           client.CapacityMeasurementMeasured,
+		PredictionMode:          mode,
+		WindowSeconds:           window.Seconds(),
+		HorizonSeconds:          horizon.Seconds(),
+		EffectiveHorizonSeconds: effectiveHorizon,
+		Weight:                  weight,
+		Points:                  0,
+		UnknownMetrics:          []string{},
+	}
+	// Consider only dimensions whose current value is known (after request).
+	order := []string{"cpu", "memory", "disk", "gpu", "slots"}
+	considered := make([]string, 0, len(order))
+	for _, dim := range order {
+		if d, ok := load.Dimensions[dim]; ok && d.Known {
+			considered = append(considered, dim)
+		}
+	}
+	factor.Dimensions = map[string]client.PlacementPredictionDimension{}
+	windowSamples, winReason := selectPlacementHistoryWindow(req.CapacityHistory, at, window, minSamples, interval)
+	latestAge := func() *float64 {
+		if len(req.CapacityHistory) == 0 {
+			return nil
+		}
+		latest := time.Time{}
+		for _, s := range req.CapacityHistory {
+			if s.At.After(at) {
+				continue
+			}
+			if latest.IsZero() || s.At.After(latest) {
+				latest = s.At
+			}
+		}
+		if latest.IsZero() {
+			return nil
+		}
+		v := at.Sub(latest).Seconds()
+		if v < 0 {
+			v = 0
+		}
+		return &v
+	}()
+	factor.LatestSampleAgeSeconds = latestAge
+	reason := winReason
+	if len(considered) == 0 {
+		reason = "no_known_dimensions"
+	}
+	if winReason == "" && len(windowSamples) > 0 {
+		factor.SamplesUsed = len(windowSamples)
+		factor.FirstSampleAt = windowSamples[0].At.UTC().Format(time.RFC3339Nano)
+		factor.LastSampleAt = windowSamples[len(windowSamples)-1].At.UTC().Format(time.RFC3339Nano)
+	} else if len(windowSamples) > 0 {
+		factor.SamplesUsed = len(windowSamples)
+		factor.FirstSampleAt = windowSamples[0].At.UTC().Format(time.RFC3339Nano)
+		factor.LastSampleAt = windowSamples[len(windowSamples)-1].At.UTC().Format(time.RFC3339Nano)
+	}
+	if reason != "" || len(considered) == 0 {
+		for _, dim := range order {
+			if _, ok := load.Dimensions[dim]; !ok {
+				continue
+			}
+			reasonDim := reason
+			if reasonDim == "" {
+				reasonDim = "no_history"
+			}
+			factor.Dimensions[dim] = client.PlacementPredictionDimension{Known: false, Reason: reasonDim, Estimate: "unknown"}
+			factor.UnknownMetrics = append(factor.UnknownMetrics, dim)
+		}
+		factor.Reason = reason
+		if factor.Reason == "" {
+			factor.Reason = "unknown"
+		}
+		rejectCode := "prediction_unknown"
+		if reason == "stale_history" {
+			rejectCode = "prediction_stale"
+		}
+		return factor, nil, "unknown", rejectCode
+	}
+	knownDims := 0
+	maxCurrentBP := 0
+	maxPredictedBP := 0
+	var maxPredictedRat *big.Rat
+	for _, dim := range considered {
+		cur := load.Dimensions[dim]
+		if cur.RatioBasisPoints > maxCurrentBP {
+			maxCurrentBP = cur.RatioBasisPoints
+		}
+		points := make([]capacitySeriesPoint, 0, len(windowSamples))
+		missingMetric := false
+		for _, s := range windowSamples {
+			row, ok := findPlacementHostSample(s, h.Name)
+			if !ok {
+				missingMetric = true
+				break
+			}
+			val, known := placementHostSampleForDimension(row, dim)
+			if !known {
+				missingMetric = true
+				break
+			}
+			points = append(points, capacitySeriesPoint{At: s.At, Value: int64(val)})
+		}
+		if missingMetric || len(points) < minSamples {
+			factor.Dimensions[dim] = client.PlacementPredictionDimension{Known: false, Reason: "missing_history_metric", Estimate: "unknown", Samples: len(points)}
+			factor.UnknownMetrics = append(factor.UnknownMetrics, dim)
+			continue
+		}
+		slopeBP := placementHistorySlopeBP(points)
+		positive := new(big.Rat)
+		neg := slopeBP.Sign() < 0
+		if slopeBP.Sign() > 0 {
+			positive.Set(slopeBP)
+		}
+		effRat := new(big.Rat).SetFloat64(effectiveHorizon)
+		predRat := new(big.Rat).Add(new(big.Rat).SetInt64(int64(cur.RatioBasisPoints)), new(big.Rat).Mul(positive, effRat))
+		min := new(big.Rat)
+		max := big.NewRat(10000, 1)
+		if predRat.Cmp(min) < 0 {
+			predRat.Set(min)
+		}
+		if predRat.Cmp(max) > 0 {
+			predRat.Set(max)
+		}
+		predBP := int(capacityRatRoundHalfUp(predRat))
+		if predBP < 0 {
+			predBP = 0
+		}
+		if predBP > 10000 {
+			predBP = 10000
+		}
+		slopeDisplay := new(big.Rat).Quo(slopeBP, big.NewRat(10000, 1))
+		slopeFloat, _ := slopeDisplay.Float64()
+		factor.Dimensions[dim] = client.PlacementPredictionDimension{
+			Known:                           true,
+			CurrentUtilizationBasisPoints:   cur.RatioBasisPoints,
+			SlopePerUnitSeconds:             fmt.Sprintf("%g", slopeFloat),
+			SlopeExact:                      slopeDisplay.RatString(),
+			NegativeSlopeNotApplied:         neg,
+			PredictedUtilizationBasisPoints: predBP,
+			Samples:                         len(points),
+			Estimate:                        client.CapacityEstimateEstimated,
+		}
+		knownDims++
+		if predBP > maxPredictedBP {
+			maxPredictedBP = predBP
+		}
+		// Compare exact rational predicted utilization across dimensions
+		// (internal units are basis points; divide by 10000 for the ratio).
+		ratio := new(big.Rat).Quo(predRat, big.NewRat(10000, 1))
+		if maxPredictedRat == nil || ratio.Cmp(maxPredictedRat) > 0 {
+			maxPredictedRat = ratio
+		}
+	}
+	factor.UnknownMetrics = uniquePlacementStrings(factor.UnknownMetrics)
+	sort.Strings(factor.UnknownMetrics)
+	factor.CurrentUtilizationBasisPoints = maxCurrentBP
+	if knownDims == 0 {
+		factor.Status = "unknown"
+		factor.Reason = "missing_history_metric"
+		return factor, nil, "unknown", "prediction_unknown"
+	}
+	factor.Status = "known"
+	factor.Reason = ""
+	factor.PredictedUtilizationBasisPoints = maxPredictedBP
+	factor.PredictedUtilization = fmt.Sprintf("%d/10000", maxPredictedBP)
+	factor.Points = placementRoundHalfUp(int64(10000-maxPredictedBP), int64(weight), 10000)
+	if maxPredictedRat == nil {
+		maxPredictedRat = new(big.Rat).SetFrac64(int64(maxPredictedBP), 10000)
+	}
+	return factor, maxPredictedRat, "known", ""
+}
+
 // ---- evaluation ----
 
 type placementEval struct {
@@ -1249,6 +1661,9 @@ type placementEval struct {
 	affinitySatisfied int
 	affinityTotal     int
 	freeGPUs          int
+	prediction        *big.Rat
+	predictedBP       int
+	predictionStatus  string
 	rank              int
 	decidedBy         string
 	selected          bool
@@ -1301,6 +1716,12 @@ func placementCandidateConstraints(a *placementHostAnalysis, n *placementNormali
 func placementCandidateFromEval(e *placementEval) PlacementCandidate {
 	total := e.totalScore
 	factors := e.factors
+	unknownMetrics := append([]string(nil), e.factors.Load.UnknownMetrics...)
+	if e.factors.PredictedHeadroom != nil {
+		unknownMetrics = append(unknownMetrics, e.factors.PredictedHeadroom.UnknownMetrics...)
+	}
+	unknownMetrics = uniquePlacementStrings(unknownMetrics)
+	sort.Strings(unknownMetrics)
 	c := PlacementCandidate{
 		Name:             e.analysis.host.Name,
 		Eligible:         true,
@@ -1309,13 +1730,13 @@ func placementCandidateFromEval(e *placementEval) PlacementCandidate {
 		Rank:             e.rank,
 		DecidedBy:        e.decidedBy,
 		OverriddenBy:     e.overriddenBy,
-		UnknownMetrics:   append([]string(nil), e.factors.Load.UnknownMetrics...),
+		UnknownMetrics:   unknownMetrics,
 		Factors:          &factors,
 		Constraints:      e.constraints,
 		MetricsFreshness: e.freshness,
 		ConstraintStatus: "pass",
 	}
-	if len(e.factors.Load.UnknownMetrics) > 0 {
+	if len(unknownMetrics) > 0 {
 		c.ConstraintStatus = "unknown"
 	}
 	return c
@@ -1352,6 +1773,18 @@ func placementCompareOrder(a, b *placementEval, req PlacementRequest) (better bo
 	if req.GPURequest > 0 && a.freeGPUs != b.freeGPUs {
 		return a.freeGPUs > b.freeGPUs, placementDecidedByFreeGPUs
 	}
+	if a.prediction != nil || b.prediction != nil {
+		switch {
+		case a.prediction != nil && b.prediction == nil:
+			return true, placementDecidedByPrediction
+		case a.prediction == nil && b.prediction != nil:
+			return false, placementDecidedByPrediction
+		default:
+			if c := a.prediction.Cmp(b.prediction); c != 0 {
+				return c < 0, placementDecidedByPrediction
+			}
+		}
+	}
 	if a.analysis.host.Name != b.analysis.host.Name {
 		return a.analysis.host.Name < b.analysis.host.Name, placementDecidedByHostName
 	}
@@ -1360,17 +1793,19 @@ func placementCompareOrder(a, b *placementEval, req PlacementRequest) (better bo
 
 func placementTieBreakValues(e *placementEval) *PlacementTieBreakValues {
 	return &PlacementTieBreakValues{
-		CachePoints:       e.cachePoints,
-		CachedBytes:       e.cachedBytes,
-		TransferSeconds:   e.transfer.String(),
-		LoadRatio:         e.load.String(),
-		QueueDelayMicros:  e.queueMicros,
-		HistoryMicros:     e.durationMicros,
-		HealthRank:        e.healthRank,
-		AffinitySatisfied: e.affinitySatisfied,
-		AffinityTotal:     e.affinityTotal,
-		FreeGPUs:          e.freeGPUs,
-		Host:              e.analysis.host.Name,
+		CachePoints:                     e.cachePoints,
+		CachedBytes:                     e.cachedBytes,
+		TransferSeconds:                 e.transfer.String(),
+		LoadRatio:                       e.load.String(),
+		QueueDelayMicros:                e.queueMicros,
+		HistoryMicros:                   e.durationMicros,
+		HealthRank:                      e.healthRank,
+		AffinitySatisfied:               e.affinitySatisfied,
+		AffinityTotal:                   e.affinityTotal,
+		FreeGPUs:                        e.freeGPUs,
+		PredictedUtilizationBasisPoints: e.predictedBP,
+		PredictionStatus:                e.predictionStatus,
+		Host:                            e.analysis.host.Name,
 	}
 }
 
@@ -1403,8 +1838,32 @@ func placementPolicyNormalize(p PlacementPolicy) PlacementPolicy {
 			p.HeartbeatTTL = defaults.HeartbeatTTL
 		}
 	}
-	if p.Weights.Load+p.Weights.Cache+p.Weights.Transfer+p.Weights.Queue+p.Weights.History+p.Weights.Health+p.Weights.Affinity == 0 {
-		p.Weights = defaults.Weights
+	if p.Weights.Load+p.Weights.Cache+p.Weights.Transfer+p.Weights.Queue+p.Weights.History+p.Weights.Health+p.Weights.Affinity+p.Weights.PredictedHeadroom == 0 {
+		if p.Version == PlacementPolicyVersionV2 {
+			p.Weights = PlacementWeights{
+				Load: placementWeightLoadV2, Cache: placementWeightCache,
+				Transfer: placementWeightTransfer, Queue: placementWeightQueue,
+				History: placementWeightHistory, Health: placementWeightHealth,
+				Affinity: placementWeightAffinity, PredictedHeadroom: placementWeightPrediction,
+			}
+		} else {
+			p.Weights = defaults.Weights
+		}
+	}
+	if p.PredictionMode == "" {
+		p.PredictionMode = client.CapacityPredictionAdvisory
+	}
+	if p.ForecastWindow <= 0 {
+		p.ForecastWindow = defaults.ForecastWindow
+	}
+	if p.ForecastHorizon <= 0 {
+		p.ForecastHorizon = defaults.ForecastHorizon
+	}
+	if p.ForecastMinSamples <= 0 {
+		p.ForecastMinSamples = defaults.ForecastMinSamples
+	}
+	if p.ForecastSampleInterval <= 0 {
+		p.ForecastSampleInterval = defaults.ForecastSampleInterval
 	}
 	if p.MetricsTTL <= 0 {
 		p.MetricsTTL = defaults.MetricsTTL
@@ -1469,6 +1928,7 @@ func EvaluatePlacement(hosts []PlacementHost, req PlacementRequest, at time.Time
 	sort.Slice(sortedHosts, func(i, j int) bool { return sortedHosts[i].Name < sortedHosts[j].Name })
 
 	var adminOverrides []PlacementOverride
+	strictReason := ""
 	rejectedByName := map[string]PlacementRejectedCandidate{}
 	analyses := map[string]*placementHostAnalysis{}
 	evalByName := map[string]*placementEval{}
@@ -1499,6 +1959,24 @@ func EvaluatePlacement(hosts []PlacementHost, req PlacementRequest, at time.Time
 
 		historyMicros, historySource, historySamples := placementHistoryFor(h.Name, n.req.History, at, policy)
 		loadFactor, loadFrac := buildPlacementLoadFactor(&a, n.req, policy)
+		var predFactor *client.PlacementPredictionFactor
+		var predRatio *big.Rat
+		predStatus := ""
+		if policy.Version == PlacementPolicyVersionV2 {
+			var rejectCode string
+			predFactor, predRatio, predStatus, rejectCode = buildPlacementPredictionFactor(h, &a, loadFactor, n.req, historyMicros, at, policy)
+			if policy.PredictionMode == client.CapacityPredictionStrict && predStatus != "known" {
+				name := rejectCode
+				if name == "" {
+					name = "prediction_unknown"
+				}
+				if strictReason == "" {
+					strictReason = fmt.Sprintf("no eligible execution host with known capacity prediction (%s: %s)", name, predFactor.Reason)
+				}
+				rejectedByName[h.Name] = placementRejectedFromFailures(h.Name, []placementFailure{{Name: name, Detail: predFactor.Reason}})
+				continue
+			}
+		}
 		cacheFactor := buildPlacementCacheFactor(&a, n.inputs, n.inputBytes, policy)
 		transferFactor, transferFrac := buildPlacementTransferFactor(&a, &n, cacheFactor.CachedBytes, policy)
 		queueFactor, queueMicros := buildPlacementQueueFactor(&a, n.req, historyMicros, historySource, policy)
@@ -1526,15 +2004,21 @@ func EvaluatePlacement(hosts []PlacementHost, req PlacementRequest, at time.Time
 			affinitySatisfied: satisfied,
 			affinityTotal:     total,
 			freeGPUs:          a.freeGPUs,
+			prediction:        predRatio,
+			predictionStatus:  predStatus,
 			factors: PlacementFactors{
-				Load:     loadFactor,
-				Cache:    cacheFactor,
-				Transfer: transferFactor,
-				Queue:    queueFactor,
-				History:  historyFactor,
-				Health:   healthFactor,
-				Affinity: affinityFactor,
+				Load:              loadFactor,
+				Cache:             cacheFactor,
+				Transfer:          transferFactor,
+				Queue:             queueFactor,
+				History:           historyFactor,
+				Health:            healthFactor,
+				Affinity:          affinityFactor,
+				PredictedHeadroom: predFactor,
 			},
+		}
+		if predFactor != nil {
+			e.predictedBP = predFactor.PredictedUtilizationBasisPoints
 		}
 		evalByName[h.Name] = e
 		evals = append(evals, e)
@@ -1580,6 +2064,9 @@ func EvaluatePlacement(hosts []PlacementHost, req PlacementRequest, at time.Time
 			e.factors.History.Points = historyPoints
 			e.totalScore = e.factors.Load.Points + e.factors.Cache.Points + e.factors.Transfer.Points +
 				e.factors.Queue.Points + e.factors.History.Points + e.factors.Health.Points + e.factors.Affinity.Points
+			if e.factors.PredictedHeadroom != nil {
+				e.totalScore += e.factors.PredictedHeadroom.Points
+			}
 		}
 	}
 
@@ -1645,7 +2132,11 @@ func EvaluatePlacement(hosts []PlacementHost, req PlacementRequest, at time.Time
 	var tieBreak PlacementTieBreak
 	if pin == "" {
 		if len(evals) == 0 {
-			waitingReason = placementWaitingReason(n.req, n.requiredLabels)
+			if strictReason != "" {
+				waitingReason = strictReason
+			} else {
+				waitingReason = placementWaitingReason(n.req, n.requiredLabels)
+			}
 		} else {
 			sort.SliceStable(evals, func(i, j int) bool {
 				better, _ := placementCompareOrder(evals[i], evals[j], n.req)
@@ -1863,23 +2354,46 @@ func (r *hostRegistry) placementLocalDecision(req PlacementRequest) PlacementDec
 // placementDecision returns the pure decision for the current registry
 // snapshot without reserving anything (the stable input for explain).
 func (r *hostRegistry) placementDecision(req PlacementRequest) (PlacementDecision, time.Time) {
+	return r.placementDecisionWith(req, PlacementPolicyForTTL(r.ttl), nil)
+}
+
+func (r *hostRegistry) placementDecisionWith(req PlacementRequest, policy PlacementPolicy, history []PlacementHistorySample) (PlacementDecision, time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	at := r.clock()
 	hosts := r.placementHostsLocked()
-	dec := EvaluatePlacement(hosts, req, at, PlacementPolicyForTTL(r.ttl))
+	if len(history) > 0 {
+		req.CapacityHistory = history
+	}
+	dec := EvaluatePlacement(hosts, req, at, policy)
 	return dec, at
+}
+
+func (r *hostRegistry) placementLocalDecisionWith(req PlacementRequest, policy PlacementPolicy) PlacementDecision {
+	if r == nil {
+		return EvaluatePlacement(nil, req, time.Now(), policy)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return EvaluatePlacement(nil, req, r.clock(), policy)
 }
 
 // pickAndReserveScored evaluates the placement policy and, on a winner,
 // reserves concrete GPU indices plus the job's resource/attempt lease. A
 // pinned ineligible host or exhausted candidate set reserves nothing.
 func (r *hostRegistry) pickAndReserveScored(req PlacementRequest) (execHost, []int, *placementLease, PlacementDecision, bool) {
+	return r.pickAndReserveScoredWith(req, PlacementPolicyForTTL(r.ttl), nil)
+}
+
+func (r *hostRegistry) pickAndReserveScoredWith(req PlacementRequest, policy PlacementPolicy, history []PlacementHistorySample) (execHost, []int, *placementLease, PlacementDecision, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	at := r.clock()
 	hosts := r.placementHostsLocked()
-	dec := EvaluatePlacement(hosts, req, at, PlacementPolicyForTTL(r.ttl))
+	if len(history) > 0 {
+		req.CapacityHistory = history
+	}
+	dec := EvaluatePlacement(hosts, req, at, policy)
 	if dec.Chosen == nil {
 		return execHost{}, nil, nil, dec, false
 	}

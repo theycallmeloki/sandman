@@ -304,6 +304,10 @@ func cmdDaemon(args []string) {
 	d.startNotificationDispatcher()
 	d.startEventDispatcher()
 	d.startDiskPressureMonitor()
+	if _, err := d.capacityManager(); err != nil {
+		log.Fatalf("sandmand: capacity config: %v", err)
+	}
+	d.startCapacityMonitor()
 
 	if !*noMDNS {
 		server, err := advertiseMDNS(*name, *port, "daemon", "")

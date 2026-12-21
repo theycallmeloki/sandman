@@ -149,6 +149,29 @@ candidate rankings, rejected hosts with reasons, freshness, tie-break, and
 `waitingReason`. The renderer formats stored fields and never recomputes
 scores.
 
+## Opt-in predictive placement policy v2
+
+`placement-policy-v1` remains the default with unchanged weights, scoring,
+tie-breaks, and persisted goldens. Operators may opt into
+`placement-policy-v2` through the capacity config
+(`scheduling.policyVersion`, `scheduling.predictionMode`,
+`history.enabled: true`); v2 keeps total weight 1000 by splitting current
+load 250 into current load 200 plus predicted headroom 50. Predicted headroom
+is a conservative deterministic projection of per-host reserved utilization
+from fresh contiguous history samples (`current_after_request +
+max(0, slope) * effective_horizon`, clamped); negative slopes are reported
+but never subtracted. Unknown/stale/insufficient/gapped history receives zero
+points with explicit `unknownMetrics` in advisory mode, or deterministic
+`prediction_unknown`/`prediction_stale` rejection with no fallback in strict
+mode. Hard constraints, drain/disable, labels, GPU fit, known capacity, pins,
+quotas, and disk-pressure pauses run first and are unchanged. Stored
+placement decisions carry `scoringPolicyVersion: placement-policy-v2` and
+additive factor evidence (`status`, `estimateSource: "estimated_linear_trend_v1"`,
+`currentSource: "measured"`, per-dimension slopes, samples, freshness,
+horizon, predicted ratio/points, unknown metrics); explain renders the
+stored snapshot verbatim. Rollback to v1 via config affects future decisions
+only and stored decisions remain readable.
+
 ## Administrative drain
 
 Operators can stop new placement on a host without interrupting in-flight

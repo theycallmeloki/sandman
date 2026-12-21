@@ -57,6 +57,15 @@ by their `# HELP` lines in `metrics_ops.go` and the alert runbook at
 | `sandman_shutdown_inflight_jobs` | In-flight jobs observed in shutdown status. |
 | `sandman_shutdown_accepting_work` | `1` when mutating work is accepted. |
 | `sandman_job_deadline_expired_total` | Whole-job deadline expiration settlements (counter). |
+| `sandman_capacity_history_enabled` | `1` when capacity history collection is configured enabled. |
+| `sandman_capacity_history_known` | `1` when at least one valid capacity sample exists within freshness. |
+| `sandman_capacity_history_last_success_timestamp_seconds` | Unix timestamp of the last successful capacity sample; `0` when none. |
+| `sandman_capacity_history_age_seconds` | Age of the last successful sample; `0` when none/unknown. |
+| `sandman_capacity_history_samples_total` | Successfully appended samples (counter). |
+| `sandman_capacity_history_dropped_total` | Failed/rejected/dropped sample attempts (counter). |
+| `sandman_capacity_history_bytes` | Bytes occupied by bounded history segments. |
+| `sandman_capacity_forecast_unknown` | Number of forecasts currently unknown in the latest deterministic report. |
+| `sandman_capacity_diagnosis_findings` | Count of current bounded diagnosis findings. |
 
 Lifecycle alert codes `disk_pressure_admissions_paused`, `quota_waiting`,
 `notification_delivery_failing`, `backup_schedule_failing`, and

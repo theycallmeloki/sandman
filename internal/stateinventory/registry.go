@@ -52,6 +52,7 @@ const (
 	RootQuotas        = "quotas"
 	RootNotifications = "notifications"
 	RootDiskPressure  = "diskpressure"
+	RootCapacity      = "capacity"
 	RootReplayDedup   = "replay-dedup"
 	RootIndexes       = "indexes"
 	RootSecrets       = "secrets"
@@ -859,6 +860,42 @@ func all() []Entry {
 			Upgrade:       "v1 disk-pressure config/state JSON; additive fields preserve older records; newer unknown state schemaVersion is refused",
 		},
 		{
+			Name:      RootCapacity,
+			Kind:      KindDirectory,
+			Owner:     "capacity_history.go and api_capacity.go",
+			Authority: Authoritative,
+			Description: "Opt-in capacity observability state: strict schema-version-1 collection/forecast/scheduling " +
+				"config (config.json), bounded append-only history segments (history/segments/<sequence>.jsonl), " +
+				"and small collector status (state.json). Advisory observability only; never admission or placement authority.",
+			Backup: BackupPolicy{
+				Included:     true,
+				Capture:      CaptureDirectory,
+				ExcludePaths: []string{".tmp-*", "*.tmp"},
+			},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Config, bounded history segments, and collector status restore together; a torn final JSONL line is ignored/truncated as an explicit gap and corrupt complete records are excluded rather than repaired into values.",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "History segments are pruned only by the capacity manager's configured maxAge/maxBytes bounds (oldest first, newest segment and config/state always preserved); the generic retention/GC engine never prunes this root.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"config.json parses with schemaVersion 1 and validates history/forecast/scheduling bounds and combinations",
+				"history segments are schemaVersion 1 JSONL records; torn final lines are ignored with an explicit gap and corrupt complete records are excluded",
+				"state.json parses as bounded collector status; corrupt status resets to empty with an explicit diagnostic",
+				"newer unknown config/record schema versions are refused rather than treated as defaults",
+			},
+			Diagnostics: []string{
+				"sandman capacity report", "sandman capacity history", "sandman capacity config",
+				"GET /api/v1/capacity", "GET /api/v1/capacity/history", "GET /api/v1/capacity/config", "sandman doctor",
+			},
+			SchemaVersion: 1,
+			Upgrade:       "v1 capacity config/state/segment schema; additive fields preserve older records; newer unknown schema versions are refused and downgrade across the migration boundary requires restoring the verified pre-upgrade backup",
+		},
+		{
 			Name:        RootConnectors,
 			Kind:        KindDirectory,
 			Owner:       "internal/connectors and api_connectors.go",
@@ -1347,6 +1384,7 @@ func RequiredDaemonRoots() []string {
 		RootAudit, RootRecovery, RootHealth, RootArtifacts, RootBackfills,
 		RootMetadata, RootBackups, RootReplayDedup, RootIndexes, RootSecrets, RootRegistry, RootPeers,
 		RootConnectors,
+		RootCapacity,
 		RootContracts,
 		RootWorkspaces,
 	}
