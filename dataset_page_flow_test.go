@@ -256,6 +256,7 @@ func TestDatasetPageAccessControlsAndCrossOriginGuard(t *testing.T) {
 		"/api/v1/datasets/overview?repo=data&ref=" + source.ID,
 		"/api/v1/datasets/files?repo=data&ref=" + source.ID,
 		"/api/v1/datasets/file?repo=data&ref=" + source.ID + "&path=a.txt",
+		"/api/v1/datasets/profile?repo=data&ref=" + source.ID,
 		"/api/v1/datasets/changed-files?repo=data&ref=" + source.ID,
 		"/api/v1/datasets/quality?repo=data&ref=" + source.ID,
 		"/api/v1/datasets/consumers?repo=data&ref=" + source.ID,

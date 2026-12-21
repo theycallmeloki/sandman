@@ -78,5 +78,6 @@ it remains complete even when tabular sampling hits a budget.
   are persisted. Callers that need durable profile records can store the JSON
   separately under their own retention policy.
 
-Related: [dataset-page-api.md](dataset-page-api.md),
+Related: [dataset-exploration.md](dataset-exploration.md),
+[dataset-page-api.md](dataset-page-api.md),
 [dataset-analysis.md](dataset-analysis.md), [json-contracts.md](json-contracts.md).
