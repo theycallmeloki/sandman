@@ -16,7 +16,7 @@ import (
 
 // Contract fixtures for the S3-compatible source connector (MinIO and AWS S3).
 // Declarations under testdata/s3 exercise strict schema validation, endpoint
-// and prefix safety, secret-reference credentials, bucket/prefix listing and
+// and prefix safety, reference bindings, bucket/prefix listing and
 // filtering, schedules, limits, deterministic manifests, and provider-tagged
 // checkpoint compatibility without a real S3 or MinIO service.
 

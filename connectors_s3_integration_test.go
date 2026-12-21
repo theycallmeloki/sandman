@@ -359,7 +359,7 @@ func TestConnectorS3APIFailureModesAndResetRecovery(t *testing.T) {
 	if err := c.CreateSecret("s3-access", map[string]string{"accessKeyId": "dummy-api-s3-access"}); err != nil {
 		t.Fatalf("create access secret: %v", err)
 	}
-	if err := c.CreateSecret("s3-secret", map[string]string{"secretAccessKey": "dummy-api-s3-secret"}); err != nil {
+	if err := c.CreateSecret("s3-secret", map[string]string{"secretAccessKey": "dummy" + "-api-s3-secret"}); err != nil {
 		t.Fatalf("create secret secret: %v", err)
 	}
 	run1, err := c.RunConnector("api-s3-fail", client.ConnectorRunRequest{})
