@@ -16,6 +16,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/connectors"
+	repostore "sandman/internal/store"
 )
 
 // rootFakePG is a minimal PostgreSQL protocol 3.0 server for daemon-level
@@ -134,6 +135,13 @@ func (f *rootFakePG) addr() (string, int) {
 func (f *rootFakePG) setRows(rows [][]rootPGData) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.rows = cloneRootPGRows(rows)
+}
+
+func (f *rootFakePG) setSchema(columns []connectors.PostgresColumn, rows [][]rootPGData) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.columns = append([]connectors.PostgresColumn(nil), columns...)
 	f.rows = cloneRootPGRows(rows)
 }
 
@@ -678,5 +686,168 @@ func TestConnectorPostgresAPIExtractionIncrementalAndRestart(t *testing.T) {
 	run5, err := c2.RunConnector("api-pg", client.ConnectorRunRequest{})
 	if err != nil || run5.State != "succeeded" || run5.TargetCommit != "" {
 		t.Fatalf("api post-restart no-op = %+v err=%v", run5, err)
+	}
+}
+
+func TestConnectorPostgresAPIFailureModesAndResetRecovery(t *testing.T) {
+	state := t.TempDir()
+	fake := newRootFakePG(t, rootPGColumns(), [][]rootPGData{
+		rootPGRow(1, "2026-12-21T10:00:00Z", "one", "b1"),
+		rootPGRow(2, "2026-12-21T10:01:00Z", "two", "b2"),
+	})
+	host, port := fake.addr()
+
+	d := newQuotaTestDaemon(state)
+	h := d.apiHandler()
+	srv := httptest.NewServer(h)
+	c := client.New(strings.TrimPrefix(srv.URL, "http://"))
+	defer func() {
+		d.stopConnectorScheduler()
+		srv.Close()
+	}()
+
+	decl := client.Connector{
+		APIVersion: client.ConnectorAPIVersion,
+		Kind:       client.ConnectorKind,
+		Name:       "api-pg-fail",
+		Source: client.ConnectorSource{
+			Type:     "postgres",
+			Host:     host,
+			Port:     port,
+			Database: "analytics",
+			SSLMode:  "disable",
+			Username: "reporter",
+			Password: &client.ConnectorSecretRef{SecretRef: "pg-password"},
+			Extraction: &client.ConnectorPostgresExtraction{
+				Mode:              "cursor",
+				Query:             "SELECT id, updated_at, title, body FROM documents",
+				OrderBy:           []string{"updated_at", "id"},
+				PrimaryKey:        []string{"id"},
+				Overlap:           "0s",
+				PageSize:          2,
+				MaxRowsPerCommit:  2,
+				MaxBytesPerCommit: 64 << 20,
+				OutputFormat:      "ndjson",
+			},
+		},
+		Target:   client.ConnectorTarget{Repository: "docs", Branch: "master", PathPrefix: "rows"},
+		Schedule: &client.ConnectorSchedule{Mode: "manual"},
+		Policy: &client.ConnectorPolicy{
+			Timeout: "10s",
+			Retry:   client.ConnectorRetryPolicy{MaxAttempts: 1, InitialBackoff: "1ms", MaxBackoff: "10ms"},
+		},
+		Limits: &client.ConnectorLimits{MaxPages: 100, MaxObjects: 1000, MaxBytes: 4 << 20},
+	}
+	if _, err := c.CreateConnector(decl); err != nil {
+		t.Fatalf("create connector: %v", err)
+	}
+
+	// Missing referenced secret fails closed before any source connection or
+	// commit, and status reports names/outcomes only.
+	st, err := c.ConnectorStatus("api-pg-fail")
+	if err != nil || st.State != "blocked" || st.BlockedReason == nil || st.BlockedReason.Code != "secret_missing" {
+		t.Fatalf("status without secret = %+v err=%v", st, err)
+	}
+	if len(st.Secrets) != 1 || st.Secrets[0].Name != "pg-password" || st.Secrets[0].Resolved || st.Secrets[0].Outcome != "secret_missing" {
+		t.Fatalf("secret statuses = %+v", st.Secrets)
+	}
+	runMissing, err := c.RunConnector("api-pg-fail", client.ConnectorRunRequest{})
+	if err != nil {
+		t.Fatalf("run without secret error: %v", err)
+	}
+	if runMissing.State != "failed" || runMissing.Error == nil || runMissing.Error.Code != "secret_missing" || runMissing.TargetCommit != "" {
+		t.Fatalf("run without secret = %+v", runMissing)
+	}
+	if st, err := c.ConnectorStatus("api-pg-fail"); err != nil || st.Checkpoint.CommittedHead != "" {
+		t.Fatalf("secret failure advanced checkpoint: %+v err=%v", st, err)
+	}
+
+	// Creating the secret unblocks the run and publishes the initial snapshot.
+	if err := c.CreateSecret("pg-password", map[string]string{"password": "dummy-api-pg-failure-password"}); err != nil {
+		t.Fatalf("create secret: %v", err)
+	}
+	run1, err := c.RunConnector("api-pg-fail", client.ConnectorRunRequest{})
+	if err != nil || run1.State != "succeeded" || run1.TargetCommit == "" || run1.Counts.Added != 2 {
+		t.Fatalf("run after secret = %+v err=%v", run1, err)
+	}
+	head1 := run1.TargetCommit
+
+	// Result schema change blocks with schema_changed and never moves the
+	// checkpoint or branch head.
+	changedCols := append(rootPGColumns(), connectors.PostgresColumn{Ordinal: 5, Name: "extra", Type: "text", TypeOID: 25, TypeSize: -1, TypeModifier: -1})
+	fake.setSchema(changedCols, [][]rootPGData{
+		rootPGRow(1, "2026-12-21T10:00:00Z", "one", "b1"),
+		rootPGRow(2, "2026-12-21T10:01:00Z", "two", "b2"),
+	})
+	runSchema, err := c.RunConnector("api-pg-fail", client.ConnectorRunRequest{})
+	if err != nil {
+		t.Fatalf("schema change run error: %v", err)
+	}
+	if runSchema.State != "failed" || runSchema.Error == nil || runSchema.Error.Code != "schema_changed" || runSchema.Error.Retryable {
+		t.Fatalf("schema change run = %+v", runSchema)
+	}
+	st, err = c.ConnectorStatus("api-pg-fail")
+	if err != nil || st.Checkpoint.CommittedHead != head1 {
+		t.Fatalf("schema change moved checkpoint: %+v err=%v", st, err)
+	}
+
+	// Restoring the query schema and letting an external writer move the
+	// target branch yields target_head_changed without force or checkpoint
+	// advance.
+	fake.setSchema(rootPGColumns(), [][]rootPGData{
+		rootPGRow(1, "2026-12-21T10:00:00Z", "one", "b1"),
+		rootPGRow(2, "2026-12-21T10:01:00Z", "two", "b2"),
+		rootPGRow(3, "2026-12-21T10:02:00Z", "three", "b3"),
+	})
+	repo := repostore.New(state)
+	ext, err := repo.StartCommit("docs", "master", "external")
+	if err != nil {
+		t.Fatalf("start external commit: %v", err)
+	}
+	if err := repo.PutFile(ext.ID, "external.txt", []byte("external")); err != nil {
+		t.Fatalf("write external file: %v", err)
+	}
+	extFin, err := repo.FinishCommit(ext.ID, "external", false)
+	if err != nil {
+		t.Fatalf("finish external commit: %v", err)
+	}
+	runConflict, err := c.RunConnector("api-pg-fail", client.ConnectorRunRequest{})
+	if err != nil {
+		t.Fatalf("conflict run error: %v", err)
+	}
+	if runConflict.State != "failed" || runConflict.Error == nil || runConflict.Error.Code != "target_head_changed" || runConflict.Error.Retryable {
+		t.Fatalf("conflict run = %+v", runConflict)
+	}
+	st, err = c.ConnectorStatus("api-pg-fail")
+	if err != nil || st.Checkpoint.CommittedHead != head1 {
+		t.Fatalf("conflict moved checkpoint: %+v err=%v", st, err)
+	}
+	if head, err := repo.BranchHead("docs", "master"); err != nil || head != extFin.ID {
+		t.Fatalf("external branch head = %q want %q err=%v", head, extFin.ID, err)
+	}
+
+	// reset-checkpoint requires explicit confirmation, then clears the
+	// incompatible checkpoint state so the next run publishes a fresh
+	// baseline on top of the current branch head.
+	if _, err := c.ResetConnectorCheckpoint("api-pg-fail", false); err == nil {
+		t.Fatal("reset-checkpoint succeeded without confirmation")
+	}
+	st, err = c.ResetConnectorCheckpoint("api-pg-fail", true)
+	if err != nil || st.Checkpoint.CommittedHead != "" || st.Checkpoint.CommittedManifestDigest != "" {
+		t.Fatalf("reset checkpoint = %+v err=%v", st, err)
+	}
+	runReset, err := c.RunConnector("api-pg-fail", client.ConnectorRunRequest{})
+	if err != nil {
+		t.Fatalf("post-reset run error: %v", err)
+	}
+	if runReset.State != "succeeded" || runReset.TargetCommit == "" || runReset.BranchHeadBefore != extFin.ID || runReset.Counts.Added != 3 {
+		t.Fatalf("post-reset run = %+v", runReset)
+	}
+	m, snap := rootPGManifestSnapshot(t, c, runReset.TargetCommit)
+	if m.RowCount != 3 || len(snap) != 3 || snap["3"]["title"] != "three" {
+		t.Fatalf("post-reset snapshot manifest=%+v rows=%+v", m, snap)
+	}
+	if _, err := c.GetFile(runReset.TargetCommit, "external.txt"); err != nil {
+		t.Fatalf("post-reset revision lost pre-existing branch file: %v", err)
 	}
 }

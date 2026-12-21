@@ -1,0 +1,43 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: documents-postgres
+description: Incrementally mirror document rows from PostgreSQL into documents-raw.
+source:
+  type: postgres
+  host: db.internal
+  port: 5432
+  database: analytics
+  sslMode: verify-full
+  caCertSecretRef: pg-ca
+  username: reporter
+  password:
+    secretRef: pg-password
+  extraction:
+    mode: cursor
+    query: "SELECT id, updated_at, title, body FROM documents"
+    orderBy: [updated_at, id]
+    primaryKey: [id]
+    overlap: 5m
+    pageSize: 1000
+    maxRowsPerCommit: 10000
+    maxBytesPerCommit: 64MiB
+    outputFormat: ndjson
+target:
+  repository: documents-raw
+  branch: master
+  pathPrefix: rows
+schedule:
+  mode: interval
+  interval: 5m
+  jitter: 10s
+policy:
+  timeout: 10m
+  retry:
+    maxAttempts: 3
+    initialBackoff: 1s
+    maxBackoff: 1m
+  pauseAfterConsecutiveFailures: 5
+limits:
+  maxPages: 10000
+  maxObjects: 100000
+  maxBytes: 10GiB

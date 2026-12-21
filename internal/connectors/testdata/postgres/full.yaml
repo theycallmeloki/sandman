@@ -1,0 +1,38 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: documents-postgres-full
+description: Snapshot document rows with add, update, and delete detection.
+source:
+  type: postgres
+  host: db.internal
+  port: 5432
+  database: analytics
+  sslMode: require
+  username: reporter
+  password:
+    secretRef: pg-password
+  extraction:
+    mode: full
+    query: "SELECT id, updated_at, title, body FROM documents"
+    orderBy: [updated_at, id]
+    primaryKey: [id]
+    pageSize: 500
+    maxRowsPerCommit: 5000
+    maxBytesPerCommit: 32MiB
+    outputFormat: ndjson
+target:
+  repository: documents-raw
+  branch: snapshot
+  pathPrefix: rows
+schedule:
+  mode: manual
+policy:
+  timeout: 5m
+  retry:
+    maxAttempts: 2
+    initialBackoff: 500ms
+    maxBackoff: 30s
+limits:
+  maxPages: 5000
+  maxObjects: 50000
+  maxBytes: 5GiB

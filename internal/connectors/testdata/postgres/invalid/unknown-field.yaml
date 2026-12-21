@@ -1,0 +1,20 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: unknown-field
+source:
+  type: postgres
+  host: db.internal
+  database: analytics
+  sslMode: verify-full
+  username: reporter
+  password:
+    secretRef: pg-password
+  extraction:
+    mode: cursor
+    query: "SELECT id, updated_at, title, body FROM documents"
+    orderBy: [updated_at, id]
+    primaryKey: [id]
+    sql: "SELECT * FROM documents"
+target:
+  repository: documents-raw
+  branch: master

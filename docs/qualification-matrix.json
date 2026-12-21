@@ -2883,6 +2883,166 @@
       },
       "qualifiedLevel": "L3",
       "summary": "Read-only dataset diff, lineage, and blast-radius impact APIs/CLI with stable JSON contracts and bounded query mapping."
+    },
+    {
+      "area": "ingestion",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/postgres-connector.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/adr/0008-source-connectors.md"
+          },
+          {
+            "kind": "doc",
+            "path": "docs/json-contracts.md"
+          }
+        ],
+        "L2": [
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresContractFixturesConfigurationSecretsAndQueryMapping$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestPostgresContractFixturesConfigurationSecretsAndQueryMapping",
+            "path": "internal/connectors/postgres_contract_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresContractFixtureFailureDiagnostics$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestPostgresContractFixtureFailureDiagnostics",
+            "path": "internal/connectors/postgres_contract_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresContractFixtureCheckpointsAndSchemaCompatibility$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestPostgresContractFixtureCheckpointsAndSchemaCompatibility",
+            "path": "internal/connectors/postgres_contract_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresConfigValidationConnectionStringAndEndpointSafety$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestPostgresConfigValidationConnectionStringAndEndpointSafety",
+            "path": "internal/connectors/postgres_client_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresCredentialsViaSecretReferencesAndRedaction$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestPostgresCredentialsViaSecretReferencesAndRedaction",
+            "path": "internal/connectors/postgres_client_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresQuerySchemaAndTypedValues$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestPostgresQuerySchemaAndTypedValues",
+            "path": "internal/connectors/postgres_client_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresCheckpointCodecAndValidation$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestPostgresCheckpointCodecAndValidation",
+            "path": "internal/connectors/postgres_checkpoint_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "caveat": "In-process daemon over loopback HTTP with an in-process fake pgwire server; no real PostgreSQL instance.",
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestConnectorPostgresAPIExtractionIncrementalAndRestart$' .",
+            "kind": "test",
+            "name": "TestConnectorPostgresAPIExtractionIncrementalAndRestart",
+            "path": "connectors_postgres_integration_test.go"
+          },
+          {
+            "caveat": "In-process daemon over loopback HTTP with an in-process fake pgwire server; no real PostgreSQL instance.",
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestConnectorPostgresAPIFailureModesAndResetRecovery$' .",
+            "kind": "test",
+            "name": "TestConnectorPostgresAPIFailureModesAndResetRecovery",
+            "path": "connectors_postgres_integration_test.go"
+          }
+        ],
+        "L4": [
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresAdapterCursorIncrementalRestartAndIdempotency$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestPostgresAdapterCursorIncrementalRestartAndIdempotency",
+            "path": "internal/connectors/postgres_adapter_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresAdapterCursorMidRunFailureRecoveryAndOverlap$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestPostgresAdapterCursorMidRunFailureRecoveryAndOverlap",
+            "path": "internal/connectors/postgres_adapter_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresAdapterFullSnapshotAddUpdateDeleteRestartAndSchemaChange$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestPostgresAdapterFullSnapshotAddUpdateDeleteRestartAndSchemaChange",
+            "path": "internal/connectors/postgres_adapter_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresAdapterBoundsAndTargetHeadConflict$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestPostgresAdapterBoundsAndTargetHeadConflict",
+            "path": "internal/connectors/postgres_adapter_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestPostgresFailureClassificationRecoveryAndRedaction$' ./internal/connectors",
+            "kind": "test",
+            "name": "TestPostgresFailureClassificationRecoveryAndRedaction",
+            "path": "internal/connectors/postgres_client_test.go"
+          }
+        ]
+      },
+      "id": "source-connectors-postgres",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "test": 14
+        },
+        "executableEvidenceCount": 14,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "PostgreSQL source connector (configuration, checkpoints, extraction, recovery)",
+      "qualification": {
+        "evidenceByKind": {
+          "doc": 3,
+          "test": 14
+        },
+        "evidenceCountTotal": 17,
+        "evidenceCounts": {
+          "L1": 3,
+          "L2": 7,
+          "L3": 2,
+          "L4": 5,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L5: no recorded clean-environment operator baseline for PostgreSQL connector setup, secret rotation, reset, and recovery workflows.",
+          "L6: no feature-level release qualification signoff recorded."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": true,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "nextLevel": "L5",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L4",
+      "summary": "Read-only PostgreSQL extraction connector with strict declaration/secret references, TLS/read-only session safety, schema/query mapping, typed cursor/full checkpoints, deterministic sharded NDJSON materialization, restart/recovery, and classified failure modes against an in-process fake pgwire server."
     }
   ],
   "kind": "sandman-qualification-matrix",
@@ -2927,7 +3087,7 @@
       }
     ],
     "registry": "docs/qualification-registry.json",
-    "registryDigestSha256": "5e873f6e6cd8cb7da4d3fd0607fc66318a00555e5ffb88f74af5ffa86e68fe2f",
+    "registryDigestSha256": "fdfe4f1d3028e5ad27ddb9f21071da160bf63c004c852383c2ed5311ea884978",
     "registryKind": "sandman-qualification-registry",
     "registrySchemaVersion": 1
   },
@@ -2940,7 +3100,7 @@
       "execution": 2,
       "fleet": 1,
       "historical-execution": 2,
-      "ingestion": 1,
+      "ingestion": 2,
       "integration": 1,
       "operations": 4,
       "quality": 1,
@@ -2952,22 +3112,22 @@
       "adr": 7,
       "benchmark": 7,
       "ci": 1,
-      "doc": 55,
+      "doc": 58,
       "gate": 2,
       "schema": 1,
       "script": 12,
-      "test": 189
+      "test": 203
     },
-    "evidenceRecords": 274,
-    "features": 20,
+    "evidenceRecords": 291,
+    "features": 21,
     "highestObservedLevel": "L4",
-    "implemented": 20,
+    "implemented": 21,
     "operatorQualified": 0,
     "qualifiedAtLeast": {
-      "L1": 20,
-      "L2": 20,
-      "L3": 19,
-      "L4": 17,
+      "L1": 21,
+      "L2": 21,
+      "L3": 20,
+      "L4": 18,
       "L5": 0,
       "L6": 0
     },
@@ -2975,7 +3135,7 @@
       "L1": 0,
       "L2": 1,
       "L3": 2,
-      "L4": 17,
+      "L4": 18,
       "L5": 0,
       "L6": 0
     },
