@@ -459,6 +459,13 @@ func (c *Client) StreamEvents(ctx context.Context, opts EventListOptions) (*Even
 func (s *EventStream) open(ctx context.Context) error {
 	opts := s.opts
 	opts.Cursor = s.cursor
+	if s.lastID != "" {
+		// Last-Event-ID is the authoritative resume point after events were
+		// received; a stale initial cursor/from query would take precedence
+		// on the server and replay already delivered events.
+		opts.Cursor = ""
+		opts.From = ""
+	}
 	q := opts.query()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.client.base+"/api/v1/events/stream", nil)
 	if err != nil {
@@ -525,6 +532,12 @@ func (s *EventStream) Next(ctx context.Context) (Event, error) {
 		}
 		if err != nil {
 			s.Close()
+			if s.reconnect && ctx.Err() == nil && !strings.Contains(err.Error(), "invalid event JSON") {
+				s.closed = false
+				s.resp = nil
+				s.reader = nil
+				continue
+			}
 			return Event{}, err
 		}
 		if ev.ID == "" {
@@ -593,7 +606,7 @@ func (s *EventStream) readEvent() (Event, string, error) {
 			if frame.data != nil {
 				var ev Event
 				if jerr := json.Unmarshal([]byte(strings.Join(frame.data, "\n")), &ev); jerr != nil {
-					return Event{}, "", jerr
+					return Event{}, "", fmt.Errorf("events stream: invalid event JSON: %w", jerr)
 				}
 				return ev, frame.id, nil
 			}

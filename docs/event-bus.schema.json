@@ -244,7 +244,7 @@
             "secretRef": { "type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" },
             "timeout": { "$ref": "#/$defs/duration" },
             "ordering": { "type": "string", "enum": ["ordered", "unordered"], "default": "ordered" },
-            "maxParallelism": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Only valid with ordering=unordered; default 1." },
+            "maxParallelism": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Only valid with ordering=unordered; default 1. Validated and reserved: the v1 dispatcher serializes HTTP attempts, but unordered subscriptions do not block later events behind a retrying event." },
             "batchSize": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 100 }
           }
         },
@@ -255,7 +255,7 @@
             "maxAttempts": { "type": "integer", "minimum": 1, "maximum": 20, "default": 8 },
             "initialBackoff": { "$ref": "#/$defs/duration" },
             "maxBackoff": { "$ref": "#/$defs/duration" },
-            "retryOnStatus": { "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "type": "string", "pattern": "^(5[0-9][0-9]|408|429)$" }, "description": "HTTP statuses always retried; other 4xx are dead-lettered unless explicitly listed." }
+            "retryOnStatus": { "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "type": "string", "pattern": "^(5[0-9][0-9]|408|429)$" }, "description": "Explicit 408/429/5xx entries (all always retried); other 4xx and 3xx are terminal and cannot be made retryable in v1." }
           }
         },
         "retentionProtect": { "type": "boolean", "description": "Whether the subscription's ack cursor participates in the log retention protection floor; default true." },
@@ -290,7 +290,7 @@
         "seq": { "type": "integer", "minimum": 1 },
         "attempt": { "type": "integer", "minimum": 1, "maximum": 20 },
         "state": { "type": "string", "enum": ["pending", "delivering", "delivered", "dead", "skipped"] },
-        "idempotencyKey": { "type": "string", "maxLength": 128, "description": "Delivery idempotency key sent to receivers; deterministic per subscription and event." },
+        "idempotencyKey": { "type": "string", "maxLength": 128, "description": "Per-event deterministic delivery key (<subscriptionId>:<eventId>); single-event webhook requests send it as Idempotency-Key, while multi-event batches send a deterministic batch range key and keep this per-event key in history." },
         "nextAttemptAt": { "type": "string", "format": "date-time" },
         "leaseOwner": { "type": "string", "maxLength": 256 },
         "leaseExpiresAt": { "type": "string", "format": "date-time" },

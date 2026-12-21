@@ -7,6 +7,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -129,6 +132,9 @@ func (d *daemon) sendEventWebhook(sub *eventSubscriptionRecord, batch eventWebho
 	req.Header.Set("User-Agent", "sandman-events/1")
 	if secret != "" {
 		req.Header.Set("Authorization", "Bearer "+secret)
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write(body)
+		req.Header.Set("X-Sandman-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	}
 	req.Header.Set("Idempotency-Key", idempotencyKey)
 	req.Header.Set("X-Sandman-Subscription-Id", sub.ID)
@@ -354,10 +360,20 @@ func (d *daemon) dispatchForSubscription(m *eventSubscriptionManager, id string,
 			fallthrough
 		case "pending":
 			if processed {
+				if sub.Delivery.Ordering == "unordered" {
+					continue
+				}
 				goto sendBatch
 			}
 			if nextAt != "" {
 				if t, terr := time.Parse(time.RFC3339Nano, nextAt); terr == nil && t.After(now) {
+					if sub.Delivery.Ordering == "unordered" {
+						// Unordered subscriptions do not block later events
+						// behind a retrying event; the pending record is
+						// retried once due, including via the retry pass if
+						// the cursor advances past it.
+						continue
+					}
 					goto sendBatch
 				}
 			}
