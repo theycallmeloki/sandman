@@ -52,11 +52,14 @@ func NewService(stateDir string, lookup SecretLookup) *Service {
 		activeDone:   map[string]chan struct{}{},
 		now:          time.Now,
 	}
-	// The built-in S3 and PostgreSQL adapters are registered by default so a
-	// connector service created directly (tests, embedded use) can run those
-	// source types without extra wiring; RegisterAdapter may replace them.
+	// The built-in S3, PostgreSQL, and Parquet/Arrow dataset adapters are
+	// registered by default so a connector service created directly (tests,
+	// embedded use) can run those source types without extra wiring;
+	// RegisterAdapter may replace them.
 	s.adapters["s3"] = NewS3Adapter(s.repo, s.store)
 	s.adapters["postgres"] = NewPostgresAdapter(s.repo, s.store)
+	s.adapters["parquet"] = NewParquetAdapter(s.repo, s.store)
+	s.adapters["arrow"] = NewArrowAdapter(s.repo, s.store)
 	// Reconcile durable journals left by a previous process before any status
 	// or admission observes a stale active run.
 	_ = s.Recover()
@@ -77,6 +80,12 @@ func (s *Service) SetRepositoryStore(repo *repostore.Store) {
 	}
 	if _, ok := s.adapters["postgres"]; ok {
 		s.adapters["postgres"] = NewPostgresAdapter(repo, s.store)
+	}
+	if _, ok := s.adapters["parquet"]; ok {
+		s.adapters["parquet"] = NewParquetAdapter(repo, s.store)
+	}
+	if _, ok := s.adapters["arrow"]; ok {
+		s.adapters["arrow"] = NewArrowAdapter(repo, s.store)
 	}
 }
 

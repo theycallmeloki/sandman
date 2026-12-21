@@ -47,7 +47,20 @@ const (
 	maxSchedulePeriod = 30 * 24 * time.Hour
 	maxRunTimeout     = 24 * time.Hour
 	maxOverlap        = 24 * time.Hour
+
+	maxSourcePathLength = 4096
 )
+
+// supportedSourceTypes is the stable list of compiled-in source types.
+const supportedSourceTypes = "s3, postgres, parquet, arrow"
+
+func isSupportedSourceType(typ string) bool {
+	switch typ {
+	case "s3", "postgres", "parquet", "arrow":
+		return true
+	}
+	return false
+}
 
 // Diagnostic codes mirror the project-definition validation vocabulary where
 // it applies (secret_value) plus the connector error codes.
@@ -143,8 +156,8 @@ func Parse(fileName string, data []byte) (*client.Connector, *client.ConnectorRe
 	if sourceType == "" {
 		c.add(DiagInvalidConnector, "source.type", findKeyLine(root, "source"), "source.type is required")
 		sourceState = rootSkipSource
-	} else if sourceType != "s3" && sourceType != "postgres" {
-		c.add(DiagUnsupportedSource, "source.type", findKeyLine(root, "source"), fmt.Sprintf("unsupported source type %q; supported types: s3, postgres", sourceType))
+	} else if !isSupportedSourceType(sourceType) {
+		c.add(DiagUnsupportedSource, "source.type", findKeyLine(root, "source"), fmt.Sprintf("unsupported source type %q; supported types: %s", sourceType, supportedSourceTypes))
 		sourceState = rootSkipSource
 	}
 
@@ -324,6 +337,17 @@ func s3SourceSchema() *fieldSchema {
 	})
 }
 
+func datasetSourceSchema() *fieldSchema {
+	return mapSchema(map[string]*fieldSchema{
+		"type":      scalar(kindString),
+		"path":      scalar(kindString),
+		"format":    scalar(kindString),
+		"batchRows": scalar(kindInt),
+		"include":   listSchema(scalar(kindString)),
+		"exclude":   listSchema(scalar(kindString)),
+	})
+}
+
 func postgresExtractionSchema() *fieldSchema {
 	return mapSchema(map[string]*fieldSchema{
 		"mode":              scalar(kindString),
@@ -427,10 +451,13 @@ func walkRoot(root *yaml.Node, sourceType string, sourceState int, c *diagCollec
 			case rootSkipSource:
 				// invalid/unknown source type already diagnosed
 			case rootSource:
-				if sourceType == "s3" {
+				switch sourceType {
+				case "s3":
 					walkSchema(vn, s3SourceSchema(), "source", c)
-				} else {
+				case "postgres":
 					walkSchema(vn, postgresSourceSchema(), "source", c)
+				default:
+					walkSchema(vn, datasetSourceSchema(), "source", c)
 				}
 			}
 		case "target":
@@ -843,8 +870,10 @@ func validateSemantics(d *client.Connector, raw map[string]any, c *diagCollector
 		validateS3(&d.Source, sourceRaw, c)
 	case "postgres":
 		validatePostgres(&d.Source, sourceRaw, c)
+	case "parquet", "arrow":
+		validateDataset(&d.Source, sourceRaw, c)
 	default:
-		c.add(DiagUnsupportedSource, "source.type", 1, fmt.Sprintf("unsupported source type %q; supported types: s3, postgres", d.Source.Type))
+		c.add(DiagUnsupportedSource, "source.type", 1, fmt.Sprintf("unsupported source type %q; supported types: %s", d.Source.Type, supportedSourceTypes))
 	}
 
 	// target
@@ -1109,6 +1138,40 @@ func validatePatterns(patterns []string, path string, c *diagCollector) {
 			c.add(DiagInvalidValue, pp, 1, fmt.Sprintf("invalid path glob %q: %v", p, err))
 		}
 	}
+}
+
+func validateDataset(s *client.ConnectorSource, raw map[string]any, c *diagCollector) {
+	if s.Path == "" {
+		c.add(DiagInvalidConnector, "source.path", 1, "source.path is required")
+	} else if len(s.Path) > maxSourcePathLength || strings.ContainsAny(s.Path, "\x00\r\n") || strings.Contains(s.Path, "://") {
+		c.add(DiagInvalidValue, "source.path", 1, fmt.Sprintf("invalid dataset path %q: use a local file or directory path without URL schemes or control characters", s.Path))
+	}
+	if s.Format == "" {
+		if hasField(raw, "format") {
+			c.add(DiagInvalidValue, "source.format", 1, "format must be one of auto, parquet, arrow")
+		} else if s.Type == "arrow" {
+			s.Format = "arrow"
+		} else {
+			s.Format = "parquet"
+		}
+	}
+	switch s.Format {
+	case "auto", "parquet", "arrow":
+	default:
+		c.add(DiagInvalidValue, "source.format", 1, fmt.Sprintf("invalid dataset format %q; allowed: auto, parquet, arrow", s.Format))
+	}
+	if s.BatchRows == 0 {
+		if hasField(raw, "batchRows") {
+			c.add(DiagInvalidValue, "source.batchRows", 1, "batchRows must be positive")
+		} else {
+			s.BatchRows = 1024
+		}
+	}
+	if s.BatchRows < 1 || s.BatchRows > HardMaxObjects {
+		c.add(DiagInvalidValue, "source.batchRows", 1, fmt.Sprintf("batchRows must be between 1 and %d", HardMaxObjects))
+	}
+	validatePatterns(s.Include, "source.include", c)
+	validatePatterns(s.Exclude, "source.exclude", c)
 }
 
 func validatePostgres(s *client.ConnectorSource, raw map[string]any, c *diagCollector) {
