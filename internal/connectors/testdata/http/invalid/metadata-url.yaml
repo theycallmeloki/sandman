@@ -1,0 +1,9 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: bad-http
+source:
+  type: http
+  url: https://169.254.169.254/latest/meta-data
+target:
+  repository: raw
+  branch: main

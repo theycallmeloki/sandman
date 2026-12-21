@@ -52,8 +52,8 @@ func NewService(stateDir string, lookup SecretLookup) *Service {
 		activeDone:   map[string]chan struct{}{},
 		now:          time.Now,
 	}
-	// The built-in S3, PostgreSQL, Parquet/Arrow dataset, and Hugging Face
-	// adapters are
+	// The built-in S3, PostgreSQL, Parquet/Arrow dataset, Hugging Face, and
+	// HTTP API adapters are
 	// registered by default so a connector service created directly (tests,
 	// embedded use) can run those source types without extra wiring;
 	// RegisterAdapter may replace them.
@@ -62,6 +62,7 @@ func NewService(stateDir string, lookup SecretLookup) *Service {
 	s.adapters["parquet"] = NewParquetAdapter(s.repo, s.store)
 	s.adapters["arrow"] = NewArrowAdapter(s.repo, s.store)
 	s.adapters["huggingface"] = NewHuggingFaceAdapter(s.repo, s.store)
+	s.adapters["http"] = NewHTTPAdapter(s.repo, s.store)
 	// Reconcile durable journals left by a previous process before any status
 	// or admission observes a stale active run.
 	_ = s.Recover()
@@ -91,6 +92,9 @@ func (s *Service) SetRepositoryStore(repo *repostore.Store) {
 	}
 	if _, ok := s.adapters["huggingface"]; ok {
 		s.adapters["huggingface"] = NewHuggingFaceAdapter(repo, s.store)
+	}
+	if _, ok := s.adapters["http"]; ok {
+		s.adapters["http"] = NewHTTPAdapter(repo, s.store)
 	}
 }
 
@@ -612,6 +616,9 @@ func (s *Service) statusLocked(name string) (client.ConnectorStatus, error) {
 	}
 	if rec.Definition.Source.Type == "huggingface" && rec.Definition.Source.AllowInsecureHTTP {
 		st.Warnings = append(st.Warnings, "Hugging Face source permits plaintext HTTP for loopback endpoints (allowInsecureHttp: true)")
+	}
+	if rec.Definition.Source.Type == "http" && rec.Definition.Source.AllowInsecureHTTP {
+		st.Warnings = append(st.Warnings, "HTTP source permits plaintext HTTP for loopback endpoints (allowInsecureHttp: true)")
 	}
 	if len(st.Warnings) == 0 {
 		st.Warnings = nil

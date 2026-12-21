@@ -1,0 +1,11 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: bad-http
+source:
+  type: http
+  url: https://api.example.com/items
+  pagination:
+    mode: cursor
+target:
+  repository: raw
+  branch: main

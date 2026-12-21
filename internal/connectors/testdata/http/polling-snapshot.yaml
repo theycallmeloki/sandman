@@ -1,0 +1,54 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: http-orders
+description: Poll an HTTP orders API into immutable revisions.
+source:
+  type: http
+  url: https://api.example.com/v1/orders
+  method: GET
+  headers:
+    Accept: application/json
+    X-Tenant: acme
+  auth:
+    type: bearer
+    token:
+      secretRef: http-api-token
+  pagination:
+    mode: cursor
+    cursorParam: page_token
+    sizeParam: limit
+    pageSize: 50
+    nextPath: meta.nextToken
+  mapping:
+    itemsPath: data.items
+    idPath: id
+    deletedPath: deleted
+    fields:
+      order_id: id
+      updated_at: updated_at
+      amount: payload.amount
+  incremental:
+    cursorPath: updated_at
+    cursorParam: updated_since
+    initialCursor: "2026-01-01T00:00:00Z"
+  requestTimeout: 10s
+  maxResponseBytes: 16MiB
+target:
+  repository: orders-raw
+  branch: main
+  pathPrefix: http
+schedule:
+  mode: interval
+  interval: 5m
+  jitter: 10s
+policy:
+  timeout: 5m
+  retry:
+    maxAttempts: 3
+    initialBackoff: 100ms
+    maxBackoff: 5s
+  pauseAfterConsecutiveFailures: 3
+limits:
+  maxPages: 100
+  maxObjects: 5000
+  maxBytes: 64MiB
