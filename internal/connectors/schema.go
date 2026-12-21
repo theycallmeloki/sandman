@@ -52,11 +52,11 @@ const (
 )
 
 // supportedSourceTypes is the stable list of compiled-in source types.
-const supportedSourceTypes = "s3, postgres, parquet, arrow, huggingface, http, kafka"
+const supportedSourceTypes = "s3, gcs, azure_blob, postgres, parquet, arrow, huggingface, http, kafka"
 
 func isSupportedSourceType(typ string) bool {
 	switch typ {
-	case "s3", "postgres", "parquet", "arrow", "huggingface", "http", "kafka":
+	case "s3", "gcs", "azure_blob", "postgres", "parquet", "arrow", "huggingface", "http", "kafka":
 		return true
 	}
 	return false
@@ -578,6 +578,10 @@ func walkRoot(root *yaml.Node, sourceType string, sourceState int, c *diagCollec
 				switch sourceType {
 				case "s3":
 					walkSchema(vn, s3SourceSchema(), "source", c)
+				case "gcs":
+					walkSchema(vn, gcsSourceSchema(), "source", c)
+				case "azure_blob":
+					walkSchema(vn, azureBlobSourceSchema(), "source", c)
 				case "postgres":
 					walkSchema(vn, postgresSourceSchema(), "source", c)
 				case "huggingface":
@@ -1025,6 +1029,10 @@ func validateSemantics(d *client.Connector, raw map[string]any, c *diagCollector
 		// already reported
 	case "s3":
 		validateS3(&d.Source, sourceRaw, c)
+	case "gcs":
+		validateGCS(&d.Source, sourceRaw, c)
+	case "azure_blob":
+		validateAzureBlob(&d.Source, sourceRaw, c)
 	case "postgres":
 		validatePostgres(&d.Source, sourceRaw, c)
 	case "parquet", "arrow":

@@ -1,8 +1,14 @@
 # Cloud object storage connector abstraction
 
-- Status: Design note (proposal; no implementation in this document)
+- Status: Design note; native GCS (`source.type: gcs`) and Azure Blob
+  (`source.type: azure_blob`) bindings on the shared object-store adapter are
+  implemented — see
+  [cloud-object-storage-connectors.md](cloud-object-storage-connectors.md) for
+  operator configuration, compatibility, limits, failures, and migration
+  notes.
 - Date: 2026-12-19
-- Bead: `sandman-e1z` (M12 cloud connectors extension design)
+- Bead: `sandman-e1z` (M12 cloud connectors extension design); implementation
+  bead `sandman-hca`
 - Parent: `sandman-v99` (M12 adoption and integration)
 - Related:
   [`adr/0008-source-connectors.md`](adr/0008-source-connectors.md) (connector

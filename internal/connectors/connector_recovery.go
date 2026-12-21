@@ -15,10 +15,10 @@ import (
 // Recover reconciles durable connector journals left by a previous daemon
 // process (or an earlier failed attempt):
 //
-//   - a pending finished commit recorded by a source adapter (S3, PostgreSQL,
-//     Parquet/Arrow dataset, Hugging Face, HTTP API) is applied to the connector
-//     checkpoint and its
-//     run is marked succeeded, exactly once;
+//   - a pending finished commit recorded by a source adapter (S3, GCS, Azure
+//     Blob, PostgreSQL, Parquet/Arrow dataset, Hugging Face, HTTP API, Kafka)
+//     is applied to the connector checkpoint and its run is marked succeeded,
+//     exactly once;
 //   - a pending result whose commit did not finish or whose target branch no
 //     longer points at it is discarded and the run settles failed without
 //     advancing the checkpoint;

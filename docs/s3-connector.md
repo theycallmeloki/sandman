@@ -371,6 +371,9 @@ quirks are outside v1; versioned buckets pin `VersionId` for immutable reads,
 but bucket-side permissions, versioning configuration, lifecycle/retention
 policy, and network/TLS termination remain the operator's responsibility.
 Static secret-reference credentials are the only v1 auth mechanism (no AWS
-workload identity or ambient instance-metadata credentials). This connector is
-qualified at the deterministic/integration boundary and has no recorded
-clean-environment operator baseline or release signoff (L5/L6).
+workload identity or ambient instance-metadata credentials). Native GCS and
+Azure Blob bindings, shared object-store compatibility notes, and S3
+interoperability/migration caveats are documented in
+[cloud-object-storage-connectors.md](cloud-object-storage-connectors.md). This
+connector is qualified at the deterministic/integration boundary and has no
+recorded clean-environment operator baseline or release signoff (L5/L6).

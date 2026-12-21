@@ -1,0 +1,16 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: gcs-metadata
+source:
+  type: gcs
+  endpoint: https://169.254.169.254
+  project: analytics-prod
+  bucket: raw-documents
+  prefix: inbox/
+  auth:
+    mode: serviceAccount
+    credentials:
+      secretRef: gcs-reader-key
+target:
+  repository: documents-raw
+  branch: master
