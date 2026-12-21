@@ -1,0 +1,164 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  DATASET_ROUTE_RE,
+  datasetHref,
+  datasetRouteProps,
+  datasetTab,
+  datasetFileHref,
+  parseDatasetQuery,
+  encodeDatasetQuery,
+  newIdempotencyKey,
+  promotionPlanPayload,
+  promotionApplyPayload,
+  promotionCliCommand,
+} from "../dataset.js";
+import { api, promotionPost } from "../shared.js";
+
+test("dataset hash routes round-trip repo, encoded ref, tab, and query state", () => {
+  const href = datasetHref("data", "feature/one", "preview", { path: "dir/a b.csv", rev: "0123456789abcdef" });
+  const m = DATASET_ROUTE_RE.exec(href);
+  assert.ok(m, "route regex must match built href: " + href);
+  const props = datasetRouteProps(m);
+  assert.equal(props.repo, "data");
+  assert.equal(props.ref, "feature/one");
+  assert.equal(props.tab, "preview");
+  assert.deepEqual(parseDatasetQuery(props.qs), { path: "dir/a b.csv", rev: "0123456789abcdef" });
+});
+
+test("dataset routes default unknown tabs to browse and preserve deep-link path query", () => {
+  const m = DATASET_ROUTE_RE.exec("#/datasets/data/master/not-a-tab");
+  assert.equal(datasetRouteProps(m).tab, "browse");
+  assert.equal(datasetTab("quality"), "quality");
+  assert.equal(datasetTab("bogus"), "browse");
+  const file = datasetFileHref("data", "master", "nested/orders.csv", "abcdef0123456789");
+  assert.equal(parseDatasetQuery(DATASET_ROUTE_RE.exec(file)[4]).path, "nested/orders.csv");
+  assert.equal(encodeDatasetQuery({ path: "a b", rev: "", offset: 0 }), "path=a%20b&offset=0");
+});
+
+test("promotion plan payload omits defaults and includes reviewed explicit options", () => {
+  assert.deepEqual(
+    promotionPlanPayload({ action: "promote", source: "data@abc", destination: "data@master", validationPolicy: "", maxDiffFiles: "" }),
+    { action: "promote", source: "data@abc", destination: "data@master" },
+  );
+  assert.deepEqual(
+    promotionPlanPayload({
+      action: "promote", source: "data@abc", destination: "data@master",
+      validationPolicy: "advisory", allowEmpty: true, maxDiffFiles: "25",
+      override: { actor: " alice ", reason: " incident " },
+    }),
+    {
+      action: "promote", source: "data@abc", destination: "data@master",
+      validationPolicy: "advisory", allowEmpty: true, maxDiffFiles: 25,
+      override: { actor: "alice", reason: "incident" },
+    },
+  );
+  assert.deepEqual(
+    promotionPlanPayload({ action: "rollback", destination: "data@master", promotionId: "promo-1", downstreamPolicy: "recompute" }),
+    { action: "rollback", destination: "data@master", promotionId: "promo-1", downstreamPolicy: "recompute" },
+  );
+});
+
+test("promotion apply payload pins reviewed plan fields and reuses the key", () => {
+  const plan = {
+    action: "promote",
+    planHash: "a".repeat(64),
+    expectedDestinationHead: "1111222233334444",
+    resultRevision: "5555666677778888",
+    validationPolicy: "require",
+    allowEmpty: true,
+    source: { repo: "data", ref: "candidate", commit: "5555666677778888" },
+    destination: { ref: "data@master", repo: "data", branch: "master" },
+  };
+  const body = promotionApplyPayload(plan, "k".repeat(32), {
+    source: "data@5555666677778888",
+    override: { actor: "alice", reason: "" },
+  });
+  assert.equal(body.action, "promote");
+  assert.equal(body.source, "data@5555666677778888");
+  assert.equal(body.expectedDestinationHead, "1111222233334444");
+  assert.equal(body.expectedSourceCommit, "5555666677778888");
+  assert.equal(body.expectedPlanHash, "a".repeat(64));
+  assert.equal(body.validationPolicy, "require");
+  assert.equal(body.allowEmpty, true);
+  assert.equal(body.idempotencyKey, "k".repeat(32));
+  assert.deepEqual(body.override, { actor: "alice", reason: "" });
+
+  const rollbackBody = promotionApplyPayload({ ...plan, action: "rollback", downstreamPolicy: "restore" }, "r".repeat(32), {
+    promotionId: "promo-xyz",
+  });
+  assert.equal(rollbackBody.action, "rollback");
+  assert.equal(rollbackBody.source, undefined);
+  assert.equal(rollbackBody.expectedSourceCommit, undefined);
+  assert.equal(rollbackBody.promotionId, "promo-xyz");
+  assert.equal(rollbackBody.downstreamPolicy, "restore");
+  assert.equal(rollbackBody.idempotencyKey, "r".repeat(32));
+});
+
+test("idempotency keys are 32 hex and unique; CLI fallback names the pins", () => {
+  const a = newIdempotencyKey();
+  const b = newIdempotencyKey();
+  assert.match(a, /^[0-9a-f]{32}$/);
+  assert.match(b, /^[0-9a-f]{32}$/);
+  assert.notEqual(a, b);
+
+  const plan = {
+    action: "promote", planHash: "b".repeat(64), expectedDestinationHead: "1111222233334444",
+    validationPolicy: "require", allowEmpty: false,
+    source: { commit: "5555666677778888" }, destination: { ref: "data@master" },
+  };
+  const cmd = promotionCliCommand(plan, "key123", { source: "data@5555666677778888" });
+  assert.match(cmd, /^sandman promote apply data@5555666677778888 --to data@master --expect-source 5555666677778888 --expect-head 1111222233334444 --expect-plan b{64} --validation-policy require --idempotency-key key123$/);
+
+  const rb = promotionCliCommand(
+    { ...plan, action: "rollback", destination: { ref: "data@master" } },
+    "rk",
+    { promotionId: "promo-1" },
+  );
+  assert.match(rb, /^sandman promote rollback data@master --promotion promo-1 --expect-head 1111222233334444/);
+  assert.match(rb, /--idempotency-key rk$/);
+});
+
+test("dashboard POST helper is restricted to promotion endpoints and surfaces refusal fields", async () => {
+  await assert.rejects(() => promotionPost("/jobs/prune", {}), /only promotion endpoints/);
+
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init });
+    if (url === "/api/v1/promotions") {
+      return new Response(JSON.stringify({
+        error: "cross-origin promotion apply is not allowed",
+        code: "forbidden",
+        blocking: [{ code: "stale_head", message: "head moved" }],
+      }), { status: 403, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+
+  const ok = await promotionPost("/promotions/plan", { action: "promote" });
+  assert.deepEqual(ok, { ok: true });
+  assert.equal(calls[0].url, "/api/v1/promotions/plan");
+  assert.equal(calls[0].init.method, "POST");
+  assert.equal(calls[0].init.headers["Content-Type"], "application/json");
+
+  await assert.rejects(
+    () => promotionPost("/promotions", { action: "promote", idempotencyKey: "k" }),
+    (err) => {
+      assert.equal(err.status, 403);
+      assert.equal(err.code, "forbidden");
+      assert.match(err.message, /cross-origin/);
+      assert.equal(err.detail.blocking[0].code, "stale_head");
+      return true;
+    },
+  );
+
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: "unauthorized", code: "unauthorized" }), {
+    status: 401,
+    headers: { "Content-Type": "application/json" },
+  });
+  await assert.rejects(() => api("/datasets/overview?repo=data&ref=master"), (err) => {
+    assert.equal(err.status, 401);
+    assert.equal(err.code, "unauthorized");
+    return true;
+  });
+});

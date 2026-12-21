@@ -169,6 +169,8 @@ func TestAPIHandlerAuthCoverage(t *testing.T) {
 		"/mcp/sse",
 		"/",
 		"/ui/app.js",
+		"/ui/dataset.js",
+		"/ui/views/Dataset.js",
 		"/nope",
 	}
 	for _, p := range unauthPaths {
@@ -199,6 +201,9 @@ func TestAPIHandlerAuthCoverage(t *testing.T) {
 	}
 	if rec := authorized("GET", "/ui/app.js"); rec.Code != http.StatusOK {
 		t.Fatalf("authorized asset: status %d", rec.Code)
+	}
+	if rec := authorized("GET", "/ui/views/Dataset.js"); rec.Code != http.StatusOK {
+		t.Fatalf("authorized dataset asset: status %d", rec.Code)
 	}
 	// MCP reached its handler; missing sessionId is its own 400.
 	if rec := authorized("POST", "/mcp/messages"); rec.Code != http.StatusBadRequest {

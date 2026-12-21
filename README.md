@@ -1217,16 +1217,27 @@ organized around questions, not resource types:
   live progress.
 - **Fleet**: what runs where? Execution hosts with heartbeat freshness,
   service pipelines, and the build.
+- **Dataset**: a routed revision workflow page at
+  `#/datasets/<repo>/<ref>/<tab>` for Browse, Preview, Compare, Lineage,
+  Quality, History, Consumers, Promote, and Rollback. Tabs/deep links keep
+  file paths, base/compare refs, and pagination in the hash query; the page
+  loads bounded dataset page APIs and links into pipelines/jobs. Promote and
+  Rollback render the full read-only plan (blocking, warnings, diff,
+  validation, provenance, downstream, delivery) and allow a confirmed,
+  idempotency-keyed apply through the guarded `POST /api/v1/promotions`
+  endpoint, with a copyable CLI fallback and same-origin/CSRF + Basic Auth
+  enforcement.
 
 Drill from pipeline → job → datum with per-job logs and live auto-refresh
-while jobs run. A persistent header pulse and an attention badge follow you
-across views. The dashboard is served on the same port as the API (`GET /`
-serves the page, `/ui/*` its assets; the API's `/api/v1/...` routes and the
-uniform JSON 404 for unknown paths are untouched), and it is deliberately
-read-only: every write goes through the CLI (`sandman pipeline start`,
-`run`, `update`, …), and the UI never mutates state. No build step: the
-dashboard is plain Vue 3 loaded from a CDN at runtime (ESM import map);
-only the page and its assets are embedded.
+while jobs run, and follow pipeline/source links into the dataset page. A
+persistent header pulse and an attention badge follow you across views. The
+dashboard is served on the same port as the API (`GET /` serves the page,
+`/ui/*` its assets; the API's `/api/v1/...` routes and the uniform JSON 404
+for unknown paths are untouched). All ordinary writes still go through the
+CLI (`sandman pipeline start`, `run`, `update`, …); the sole browser mutation
+is the guarded, confirmed promotion/rollback apply on the dataset page. No
+build step: the dashboard is plain Vue 3 loaded from a CDN at runtime (ESM
+import map); only the page and its assets are embedded.
 
 ---
 

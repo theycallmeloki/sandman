@@ -40,7 +40,9 @@ func TestWebUIDashboard(t *testing.T) {
 	for _, p := range []string{
 		"/ui/app.js",
 		"/ui/shared.js",
+		"/ui/dataset.js",
 		"/ui/style.css",
+		"/ui/views/Dataset.js",
 		"/ui/views/Flow.js",
 		"/ui/views/DAG.js",
 		"/ui/views/Attention.js",

@@ -71,7 +71,7 @@ export default {
     live() { return this.p && !this.p.stopped; },
   },
   template: `
-    <div class="breadcrumb"><a href="#/flow">flow</a> / {{ name }}</div>
+    <div class="breadcrumb"><a href="#/flow">flow</a> / {{ name }}<template v-if="p"> / <a :href="'#/datasets/' + encodeURIComponent(p.name) + '/' + encodeURIComponent(p.outputBranch || 'master') + '/browse'">dataset</a></template></div>
     <EvaAlert v-if="err" tone="critical" title="pipeline">{{ err }}</EvaAlert>
     <template v-if="p">
       <EvaSection>
