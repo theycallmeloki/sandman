@@ -341,6 +341,12 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 	}
 	defer ln.Close()
 	go proxyListener(ln, internal)
+	// Poll the watched branch head as well as waiting for state-change
+	// signals: branch moves that are not commit finishes (promotion,
+	// rollback, control-plane retarget) must refresh the materialized
+	// service input view without restarting the process.
+	headPoll := time.NewTicker(200 * time.Millisecond)
+	defer headPoll.Stop()
 
 	for {
 		// grab-then-check: register the wait channel BEFORE reading the
@@ -363,6 +369,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 		}
 		select {
 		case <-ch:
+		case <-headPoll.C:
 		case <-rj.cancelCh:
 			stop()
 			if err := d.jobRecorder(rec).Kill("cancelled"); err != nil {

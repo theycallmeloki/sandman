@@ -396,9 +396,12 @@ the same preprocessing matches the pipeline embedding within tolerance.
 ### 3.5 `search-index` — CPU deterministic index build (bead `sandman-p7y`)
 
 Project `docs-index`, pipeline `search-index`, image `doc-tools`, placement
-`cpu`, resources `cpu-small`, input `embeddings` = `embed@master:/docs`
-(one directory datum for the whole dataset), output branch `candidate`,
-`jobTimeout: 30m`.
+`cpu`, resources `cpu-small`, input dataset = cross-join of the dataset-wide
+`/docs` views `embed@master:/docs`, `chunk@master:/docs`, and
+`normalize@master:/docs` (one directory datum for the whole dataset; each
+upstream stage owns only its output files, so the index stage joins the three
+named sides `embeddings`, `chunks`, and `normalized`), output branch
+`candidate`, `jobTimeout: 30m`.
 
 Behavior: read all `docs/*/embeddings.jsonl`, `docs/*/embeddings.manifest.json`,
 `docs/*/chunks.jsonl`, and `docs/*/normalized.json`; verify one model
@@ -408,8 +411,8 @@ unique chunk IDs, counts match; sort documents/chunks deterministically by
 
 | File | Content |
 |---|---|
-| `index/manifest.json` | `schemaVersion: 1`, `indexFormat: "reference-index-v1"`, `model: {name, revision, dim, preprocessingVersion, weightsSha256, tokenizerSha256}`, `documentCount`, `chunkCount`, `documentsSha256`, `vectorsSha256`, `sourceEmbedCommit` (from the input binding env `embeddings_COMMIT`), `indexCommit` (from the job env `OUTPUT_COMMIT` so the manifest identifies its own published revision), `builderVersion`. |
-| `index/documents.jsonl` | One record per document/chunk metadata (no vector): `documentId`, `ordinal`, `chunkId`, `text` (exact chunk text for serving previews/search), `startOffset`, `endOffset`, `sourcePath`, `contentSha256`. Sorted. |
+| `index/manifest.json` | `schemaVersion: 1`, `indexFormat: "reference-index-v1"`, `model: {name, revision, dim, preprocessingVersion, weightsSha256, tokenizerSha256}`, `documentCount`, `chunkCount`, `documentsSha256`, `vectorsSha256`, `indexDigest` (SHA-256 tree digest over sorted `documents.jsonl`/`vectors.jsonl` byte lines), `sourceEmbedCommit` (from the input binding env `embeddings_COMMIT`), `indexCommit` (from the job env `OUTPUT_COMMIT` so the manifest identifies its own published revision), `builderVersion`. |
+| `index/documents.jsonl` | One record per document/chunk metadata (no vector): `documentId`, `ordinal`, `chunkId`, `text` (exact chunk text for serving previews/search), `startOffset`, `endOffset`, `sourcePath` (canonical `docs/<documentId>` document path), `contentSha256`. Sorted. |
 | `index/vectors.jsonl` | One record per chunk: `chunkId`, `documentId`, `ordinal`, `vector[]`, `norm`. Sorted by `(documentId, ordinal)`. |
 | `index/schema.json` | JSON Schema for the manifest record, used by the built-in schema check. |
 
@@ -417,12 +420,13 @@ Quality block: `minFiles: 1`, `requiredPaths: ["index/manifest.json",
 "index/documents.jsonl", "index/vectors.jsonl", "index/schema.json"]`,
 `minDatums: 1`, `maxFailureRatio: 0`, built-in `schema` check
 (`schemaPath: "index/schema.json"`, `pattern: "index/manifest.json"`), custom check
-`index-contract` (`python /opt/ref/checks/index.py`: counts reconcile with
-docs/vectors, IDs unique, finite/normalized vectors, model uniform, sorted
-order, manifest hashes match, every source document present, chunk text
-matches content hash, `documentCount >= 1`, `previousOutput` built-in with
-minimum retained ratio 0.5 to catch catastrophic shrink), `quarantine` per
-common policy.
+`index-contract` (`python /opt/ref/check_index.py --root .`: counts
+reconcile with docs/vectors, IDs unique, finite/normalized vectors, model
+uniform, sorted order, manifest hashes match, every source document present
+when optional `--input`/`--chunks`/`--normalized` views are supplied, chunk
+text matches content hash, `documentCount >= 1`, `previousOutput` built-in
+with minimum retained ratio 0.5 to catch catastrophic shrink), `quarantine`
+per common policy.
 
 Expected outputs: golden index files for each fixture snapshot/model
 version; counts equal sum of document chunk counts; model v1/v2 manifests
@@ -460,7 +464,7 @@ HTTP API (JSON `schemaVersion: 1`, stable field names, UTF-8; errors use
 |---|---|
 | `GET /healthz` | 200 `{status:"ok"}` when a valid index is loaded (`status:"degraded"`/503 with `code` when not); no secrets. |
 | `GET /v1/status` | `schemaVersion`, `indexCommit` (manifest `indexCommit`, the published `search-index` commit), `sourceEmbedCommit`, `model` (name/revision/dim), `documentCount`, `chunkCount`, `indexDigest` (from manifest), `loadedAt` runtime timestamp, `state`. |
-| `GET /v1/search?q=<text>&k=<1..50>&minScore=<0..1>` | 400 `invalid_query` for empty/too-long (>1024 chars) query or invalid `k`/`minScore`; returns `{schemaVersion, query, k, modelVersion, indexCommit, results:[{chunkId, documentId, ordinal, score, textPreview, sourcePath}]}` sorted by score desc then chunkId; `textPreview` bounded (≤256 chars) from indexed chunk text; deterministic for same index/model/query. |
+| `GET /v1/search?q=<text>&k=<1..50>&minScore=<0..1>` | 400 `invalid_query` for empty/too-long (>1024 chars) query or invalid `k`/`minScore`; returns `{schemaVersion, query, k, modelVersion, indexCommit, results:[{chunkId, documentId, ordinal, score, textPreview, sourcePath}]}` where `modelVersion` is `<name>@<revision>`, sorted by score desc then chunkId; `textPreview` bounded (≤256 chars) from indexed chunk text; deterministic for same index/model/query. |
 | `GET /v1/documents/{documentId}` | Document metadata + ordered chunk records (no vectors by default); 404 `document_not_found` for unknown IDs; deterministic. |
 | `GET /v1/index/manifest` | The loaded index manifest JSON (read-only). |
 | `GET /metrics` | Bounded counters: requests, errors, loaded index generation, search latency histogram; no query text or document content in labels. |

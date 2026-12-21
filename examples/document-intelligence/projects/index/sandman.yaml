@@ -1,0 +1,106 @@
+apiVersion: sandman/v1
+kind: Project
+name: docs-index
+description: CPU deterministic search-index build (reference-index-v1) reference stage.
+
+repos:
+  - name: embed
+    description: Upstream embedding stage output snapshots.
+  - name: chunk
+    description: Upstream chunk stage output snapshots.
+  - name: normalize
+    description: Upstream normalize stage output snapshots.
+  - name: quarantine
+    description: Failed quality-gate outputs retained as evidence.
+
+images:
+  - name: doc-tools
+    image: python:3.12-slim
+
+inputs:
+  - name: embeddings
+    repo: embed
+    branch: master
+    glob: "/docs"
+  - name: chunks
+    repo: chunk
+    branch: master
+    glob: "/docs"
+  - name: normalized
+    repo: normalize
+    branch: master
+    glob: "/docs"
+  - name: dataset
+    cross:
+      - name: embeddings
+        repo: embed
+        branch: master
+        glob: "/docs"
+      - name: chunks
+        repo: chunk
+        branch: master
+        glob: "/docs"
+      - name: normalized
+        repo: normalize
+        branch: master
+        glob: "/docs"
+
+resources:
+  - name: cpu-small
+    requests:
+      cpu: 1
+      memory: 1G
+      disk: 2G
+    limits:
+      cpu: 2
+      memory: 2G
+
+pipelines:
+  - name: search-index
+    description: Deterministic reference-index-v1 build over the whole embedding dataset.
+    image: doc-tools
+    input: dataset
+    cmd:
+      - python3
+      - /opt/ref/search_index.py
+    env:
+      PYTHONHASHSEED: "0"
+      TZ: UTC
+      LC_ALL: C.UTF-8
+      LANG: C.UTF-8
+    resources: cpu-small
+    placement: cpu
+    outputBranch: candidate
+    datumTries: 1
+    datumTimeout: 5m
+    jobTimeout: 30m
+    quality:
+      minFiles: 1
+      minDatums: 1
+      maxFailureRatio: 0
+      requiredPaths:
+        - "index/manifest.json"
+        - "index/documents.jsonl"
+        - "index/vectors.jsonl"
+        - "index/schema.json"
+      checks:
+        - name: manifest-schema
+          builtin: schema
+          schemaPath: "index/schema.json"
+          pattern: "index/manifest.json"
+        - name: index-contract
+          command:
+            - python3
+            - /opt/ref/check_index.py
+            - --root
+            - .
+          timeout: 2m
+        - name: previous-output
+          builtin: previousOutput
+          minRetainedRatio: 0.5
+      quarantine:
+        enabled: true
+        onFailure: quarantine
+        repository: quarantine
+        branch: quarantine/out
+        pathPrefix: .quarantine

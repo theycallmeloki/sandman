@@ -204,6 +204,62 @@ def run_embed(args: argparse.Namespace) -> int:
     )
 
 
+def run_index(args: argparse.Namespace) -> int:
+    input_root = pathlib.Path(args.input).resolve()
+    out_root = pathlib.Path(args.out).resolve()
+    if out_root.exists():
+        shutil.rmtree(out_root)
+    out_root.mkdir(parents=True, exist_ok=True)
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("SANDMAN_")
+    }
+    env.update(
+        {
+            "OUT": str(out_root),
+            "embeddings": str(input_root),
+            "PYTHONHASHSEED": "0",
+            "TZ": "UTC",
+            "LC_ALL": "C.UTF-8",
+            "LANG": "C.UTF-8",
+        }
+    )
+    if args.source_embed_commit:
+        env["embeddings_COMMIT"] = args.source_embed_commit
+    if args.index_commit:
+        env["OUTPUT_COMMIT"] = args.index_commit
+    cmd = [sys.executable, str(pathlib.Path(args.script).resolve())]
+    if args.chunks:
+        cmd.extend(["--chunks-dir", str(pathlib.Path(args.chunks).resolve())])
+    if args.normalized:
+        cmd.extend(["--normalized-dir", str(pathlib.Path(args.normalized).resolve())])
+    proc = subprocess.run(
+        cmd,
+        cwd=str(out_root),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=args.timeout,
+    )
+    if proc.returncode != 0:
+        if proc.stdout:
+            sys.stdout.write(proc.stdout)
+        if proc.stderr:
+            sys.stderr.write(proc.stderr)
+        return proc.returncode
+    index_dir = out_root / "index"
+    for required in ("manifest.json", "documents.jsonl", "vectors.jsonl", "schema.json"):
+        if not (index_dir / required).is_file():
+            print(
+                f"run_local: ERROR: index output missing {required}",
+                file=sys.stderr,
+            )
+            return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="deterministic local reference runner")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -244,6 +300,17 @@ def main(argv: list[str] | None = None) -> int:
     embed.add_argument("--outcomes", default=None, help="write deterministic outcomes JSON here")
     embed.add_argument("--timeout", type=float, default=30.0)
     embed.set_defaults(func=run_embed)
+
+    index = sub.add_parser("index", help="run the search-index transform over a whole embedding tree")
+    index.add_argument("--input", required=True, help="embedding output tree containing docs/")
+    index.add_argument("--chunks", default=None, help="chunk output tree containing docs/ (default: --input)")
+    index.add_argument("--normalized", default=None, help="normalized output tree containing docs/ (default: --input)")
+    index.add_argument("--out", required=True, help="output tree root")
+    index.add_argument("--script", default=str(ROOT / "scripts" / "search_index.py"))
+    index.add_argument("--source-embed-commit", default=None, help="deterministic embeddings_COMMIT value")
+    index.add_argument("--index-commit", default=None, help="deterministic OUTPUT_COMMIT value")
+    index.add_argument("--timeout", type=float, default=30.0)
+    index.set_defaults(func=run_index)
 
     args = parser.parse_args(argv)
     return args.func(args)

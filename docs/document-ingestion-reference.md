@@ -1,9 +1,11 @@
 # Document ingestion, OCR/extraction reference (CPU/GPU placement)
 
 This page documents the deterministic document-intelligence reference
-components for PDF/image ingestion and extraction (bead `sandman-6au`) plus
+components for PDF/image ingestion and extraction (bead `sandman-6au`),
 normalization, chunking, and CPU-reference/GPU-placed embeddings with model
-versions (bead `sandman-gtz`), aligned with the broader contract in
+versions (bead `sandman-gtz`), and search indexing, quality/quarantine,
+promotion/rollback, and live search serving (bead `sandman-p7y`), aligned
+with the broader contract in
 [reference-document-intelligence.md](reference-document-intelligence.md) and
 the project schema in [project-definition.md](project-definition.md).
 
@@ -150,7 +152,7 @@ Environment: `SANDMAN_BIN` may point at a specific CLI binary; otherwise
 `$HOME/.local/bin/sandman`). `SANDMAN_ADDR`, `SANDMAN_AUTH_*`, and
 `SANDMAN_STATE` from the caller are stripped for sandbox commands.
 
-The script runs in ~5 seconds and performs bounded, real checks:
+The script runs in ~25 seconds and performs bounded, real checks:
 
 1. `sha256sum -c` for `fixtures/SHA256SUMS` and `expected/SHA256SUMS`.
 2. `sandman validate` (human and `--json`) on the committed project, plus
@@ -178,6 +180,21 @@ The script runs in ~5 seconds and performs bounded, real checks:
    `raw-2`, waits for the CPU `extract` job to succeed with quality `passed`
    and 6 processed datums, fetches `extract@candidate`, and asserts the
    published tree equals `expected/extract` byte-for-byte.
+8. Validates the normalize/chunk/embed/CPU-overlay projects, runs local
+   normalize/chunk/embed transforms byte-identically against goldens,
+   checks contracts and a synthetic overlap case, verifies the embedding
+   cache and model v1/v2 switch, and runs the sandbox daemon stage chain
+   (including dedup skip counts and the v1→v2 pipeline update).
+9. Validates the index/serve projects, runs local `search-index` v1/v2
+   byte-identically against `expected/index-v1`/`expected/index-v2` with
+   `check_index.py`, asserts mixed model versions fail closed with no
+   partial output, and runs the live `search-api` service directly over
+   golden queries, documents/status/manifest/metrics routes, 400/404 error
+   paths, atomic bad-index rejection, and v1→v2 reload.
+
+The full daemon promotion/rollback/serving fixture lives in the root Go
+tests (`go test -run '^TestReferenceDocumentIntelligence' -count=1 .`), as
+described in the `sandman-p7y` section above.
 
 All daemon state, logs, and temporary trees are under a `mktemp` directory
 outside the repository and cleaned up by an `EXIT` trap.
@@ -303,6 +320,123 @@ back to CPU.
   artifact-tamper failure, GPU placement explains, dedup skip counts, and the
   v1→v2 pipeline switch.
 
+## Search index, quality/quarantine, promotion/rollback, and serving (bead `sandman-p7y`)
+
+The reference stages continue after embeddings with a deterministic index
+build and a long-lived search HTTP service:
+
+```text
+embed@master:/docs + chunk@master:/docs + normalize@master:/docs
+    |  scripts/search_index.py (reference-index-v1, CPU) --> search-index@candidate
+    |  quality: manifest-schema + index-contract + previous-output
+    `-- quality failure --> quarantine@quarantine-out(.quarantine/index/...)
+                                                              |
+                  promotion CAS / rollback (audit manifest) --+--> search-index@production
+                                                                       |
+                                                     scripts/search_api.py (service, HTTP)
+```
+
+Stage project `projects/index/sandman.yaml` (`docs-index`, pipeline
+`search-index`, placement `cpu`, resources `cpu-small`, output branch
+`candidate`, `jobTimeout: 30m`) cross-joins the dataset-wide `/docs` inputs
+of `embed`, `chunk`, and `normalize` (each stage repository contains only its
+own output files, so the index stage joins the three upstream snapshots as
+named sides `embeddings`, `chunks`, and `normalized`). It writes
+`index/manifest.json` (`schemaVersion: 1`, `indexFormat: "reference-index-v1"`,
+model name/revision/dim/preprocessingVersion/weightsSha256/tokenizerSha256,
+counts, `documentsSha256`, `vectorsSha256`, `indexDigest`, `sourceEmbedCommit`
+from `embeddings_COMMIT`, `indexCommit` from `OUTPUT_COMMIT`,
+`builderVersion: "search-index-v1"`), sorted `index/documents.jsonl`
+(documentId, ordinal, chunkId, text, startOffset, endOffset, sourcePath,
+contentSha256), sorted `index/vectors.jsonl` (chunkId, documentId, ordinal,
+vector, norm), and `index/schema.json` (manifest JSON Schema for the built-in
+schema check). `sourcePath` is the canonical document path
+`docs/<documentId>`; `indexDigest` is the SHA-256 tree digest over sorted
+`(documents.jsonl, vectors.jsonl)` name/size/hash lines. Missing or corrupt
+inputs, document-set mismatches, duplicate chunk IDs, count/ordinal
+mismatches, non-finite vectors, and mixed model versions across documents
+fail closed (exit 2 with `ERROR reason=... document=...`) without writing a
+partial index.
+
+Quality block: `minFiles: 1`, `minDatums: 1`, `maxFailureRatio: 0`,
+`requiredPaths` for all four index files, built-in `manifest-schema` (`schema`
+with `schemaPath: "index/schema.json"`, `pattern: "index/manifest.json"`),
+custom command `index-contract` (`scripts/check_index.py --root .`), and
+built-in `previous-output` (`minRetainedRatio: 0.5`). `check_index.py`
+verifies manifest/schema/counts/hashes, sorted order and unique IDs, finite
+L2-normalized 6-decimal vectors, matching norms, chunk text content hashes,
+and (with optional `--input`, `--chunks`, `--normalized`) that every input
+document/chunk/model matches the index. Quarantine is enabled with
+`onFailure: quarantine`, repository `quarantine`, branch `quarantine/out`
+(store branch `quarantine-out`), and path prefix `.quarantine`; a failed gate
+writes the rejected output under `.quarantine/index/...`, never moves
+`search-index@candidate`, and is refused by promotion.
+
+Stage project `projects/serve/sandman.yaml` (`docs-serve`, pipeline
+`search-api`, image `search-api`, placement `serve`, resources `serve-small`,
+parallelism 1, service ports internal `8080` / external `18080`, input `index`
+= `search-index@production:/`) runs `scripts/search_api.py` as a long-lived
+service. It validates `index/manifest.json`, `index/documents.jsonl`, and
+`index/vectors.jsonl` (format, counts, hashes, model metadata, finite
+normalized vectors, content hashes), loads the pinned model artifacts from
+`models/embedding-models.json` (same tokenizer/preprocessing/normalized
+cosine inference as the embed stage), and swaps indexes atomically on reload
+when the materialized `search-index@production` view changes (promotion or
+rollback, no process restart). A partial/invalid reload is rejected while the
+last valid index keeps serving and `/healthz`/`/v1/status` report
+`degraded` plus `code`/`error`.
+
+The serving API uses JSON `schemaVersion: 1` and the uniform error shape
+`{"error": "...", "code": "...", "schemaVersion": 1}`:
+
+| Route | Behavior |
+|---|---|
+| `GET /healthz` | 200 `{"schemaVersion":1,"status":"ok"}` when healthy; 503 `status:"degraded"` with `code`/`error` when no valid index is loaded or the latest reload failed. |
+| `GET /v1/status` | `indexCommit`, `sourceEmbedCommit`, `model` (`name`/`revision`/`dim`), `documentCount`, `chunkCount`, `indexDigest`, runtime `loadedAt`, `state` (`ready` or `degraded`; degraded status includes `code`/`error` and still serves the last valid index). |
+| `GET /v1/search?q=...&k=1..50&minScore=0..1` | 400 `invalid_query` for empty or >1024-char query or invalid `k`/`minScore`; `modelVersion` is `<name>@<revision>`; results carry `chunkId`, `documentId`, `ordinal`, `score` (cosine rounded to 6 decimals), `textPreview` (≤256 chars), and `sourcePath`, sorted by score desc then `chunkId`, scores below `minScore` omitted. |
+| `GET /v1/documents/{documentId}` | Document metadata and ordered chunks (no vectors); 404 `document_not_found` for unknown IDs. |
+| `GET /v1/index/manifest` | The loaded manifest JSON (read-only). |
+| `GET /metrics` | Bounded JSON counters: request/error totals by route/code, loaded index generation/load errors, and search latency buckets; no query text or document content. |
+
+`scripts/run_local.py index --input <embed-tree> --chunks <chunk-tree>
+--normalized <normalize-tree> --out <dir> [--source-embed-commit <16hex>
+--index-commit <16hex>]` runs the index transform locally with deterministic
+commit placeholders for the goldens (`expected/index-v1` uses source
+`1111111111111111` / index `1212121212121212`; `expected/index-v2` uses
+`3333333333333333` / `3434343434343434`). `expected/search/queries.json`
+pins six golden fixture queries with top-3 document/chunk IDs and rounded
+scores (tolerance `1e-4`) for both model versions; `expected/outcomes.json`
+adds `index`, `search`, and placement metadata for `search-index` (cpu,
+`cpu-small`) and `search-api` (serve, `serve-small`, ports 8080/18080).
+
+End-to-end behavior is exercised by
+`go test -run '^TestReferenceDocumentIntelligence' -count=1 .` in the
+repository root:
+
+- `TestReferenceDocumentIntelligenceQualityQuarantinePromotionRollbackServing`
+  drives the real daemon API over the committed `raw-2` reference dataset:
+  successful v1 index build with passed quality evidence, quarantined reject
+  of a corrupted embedding (failed `index-contract`, `.quarantine/index/...`
+  commit, candidate unchanged, promotion refused with `validation_failed`),
+  healthy v2 build, stale expected-head conflict, promotion plan/apply with
+  C1/C2 producer validation and audit chain, live `search-api` service
+  serving v1/v2 golden queries and endpoints, rollback plan/apply restoring
+  v1, and no-restart serving reload after both promotion and rollback.
+- `TestReferenceDocumentIntelligenceSearchAPIReloadAndValidation` runs
+  `search_api.py` directly against an absent index (degraded 503), loads v1,
+  rejects a malformed manifest atomically while continuing to serve the last
+  valid index with a degraded health/status error, then swaps in a valid v2
+  index and verifies golden queries, error paths, documents/manifest routes,
+  and bounded metrics.
+
+The bounded shell fixture `scripts/document-intelligence-reference-test.sh`
+additionally validates the committed `index` and `serve` projects, compares
+local `search-index` v1/v2 output byte-for-byte with
+`expected/index-v1`/`expected/index-v2`, runs `check_index.py`, verifies
+mixed model versions fail closed with no partial output, and exercises the
+live search API (golden queries, 400/404 paths, bad-index rejection, v1→v2
+reload).
+
 ## Limitations
 
 - **OCR is a deterministic fixture stub.** `extract.py` does not perform
@@ -324,12 +458,16 @@ back to CPU.
   local/process demonstration; a real deployment must pin immutable image
   digests and include `/opt/ref` assets and a real OCR backend. The project
   does not build or push container images.
-- **Only ingestion, extraction, normalization, chunking, and embeddings are
-  implemented in this slice.** The remaining reference stages
-  (`search-index`, `search-api`), the S3/MinIO connector, backfill,
-  promotion/rollback, and failure drills are tracked by the other beads in
+- **Scope of this reference slice.** The deterministic stages through
+  `search-index` and the live `search-api` service, along with their quality,
+  quarantine, promotion/rollback, and serving fixtures, are implemented in
+  this slice. The S3/MinIO connector and failure-drill lanes remain tracked
+  by the other beads in
   [reference-document-intelligence.md](reference-document-intelligence.md)
-  and are not claimed here.
+  and are not claimed here. Promotion/rollback behavior is the real Sandman
+  promotion/rollback implementation exercised through the reference workflow
+  (the reference service is a stdlib exact-cosine reference, not a
+  production vector database or multi-tenant authorization layer).
 - **Embeddings are deterministic reference oracles.** `mini-embed` v1/v2
   artifacts are tiny stdlib-generated pinned weights/tokenizers for
   reproducible integration tests; they are not production semantic-quality

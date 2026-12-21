@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "builderVersion": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "chunkCount": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "documentCount": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "documentsSha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "indexCommit": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "indexDigest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "indexFormat": {
+      "const": "reference-index-v1"
+    },
+    "model": {
+      "additionalProperties": false,
+      "properties": {
+        "dim": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "preprocessingVersion": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "revision": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "tokenizerSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "weightsSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "revision",
+        "dim",
+        "preprocessingVersion",
+        "weightsSha256",
+        "tokenizerSha256"
+      ],
+      "type": "object"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "sourceEmbedCommit": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "vectorsSha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "indexFormat",
+    "model",
+    "documentCount",
+    "chunkCount",
+    "documentsSha256",
+    "vectorsSha256",
+    "indexDigest",
+    "sourceEmbedCommit",
+    "indexCommit",
+    "builderVersion"
+  ],
+  "title": "Reference document-intelligence search index manifest",
+  "type": "object"
+}

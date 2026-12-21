@@ -1,0 +1,51 @@
+apiVersion: sandman/v1
+kind: Project
+name: docs-serve
+description: Live search serving API over the promoted search-index@production dataset.
+
+repos:
+  - name: search-index
+    description: Upstream search index snapshots; production is served by search-api.
+
+images:
+  - name: search-api
+    image: python:3.12-slim
+
+inputs:
+  - name: index
+    repo: search-index
+    branch: production
+    glob: "/"
+
+resources:
+  - name: serve-small
+    requests:
+      cpu: 1
+      memory: 1G
+      disk: 2G
+    limits:
+      cpu: 2
+      memory: 2G
+
+pipelines:
+  - name: search-api
+    description: Long-lived exact-cosine search HTTP service over search-index@production.
+    image: search-api
+    input: index
+    cmd:
+      - python3
+      - /opt/ref/search_api.py
+    env:
+      PYTHONHASHSEED: "0"
+      TZ: UTC
+      LC_ALL: C.UTF-8
+      LANG: C.UTF-8
+      INDEX_DIR: /sandman/in/index
+      EMBED_MODEL_REGISTRY: /opt/ref/models/embedding-models.json
+    resources: serve-small
+    placement: serve
+    parallelism:
+      constant: 1
+    service:
+      internalPort: 8080
+      externalPort: 18080

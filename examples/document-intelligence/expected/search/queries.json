@@ -1,0 +1,291 @@
+{
+  "corpusSnapshot": "raw-2",
+  "minScore": 0.0,
+  "models": {
+    "mini-embed-v1": {
+      "indexCommit": "1212121212121212",
+      "indexDir": "expected/index-v1",
+      "modelVersion": "mini-embed-v1@v1"
+    },
+    "mini-embed-v2": {
+      "indexCommit": "3434343434343434",
+      "indexDir": "expected/index-v2",
+      "modelVersion": "mini-embed-v2@v2"
+    }
+  },
+  "queries": [
+    {
+      "expected": {
+        "mini-embed-v1": [
+          {
+            "chunkId": "a5bb9672d3235794a2ce21015ca370827f7ccdc0bdc1c11f12c78446428cb1fe",
+            "documentId": "digital-invoice",
+            "ordinal": 0,
+            "score": 0.838607
+          },
+          {
+            "chunkId": "567db377e58336cb8b31e5a99e9eaf5b9e047eea4f2e9ffbdba51059e77edbb0",
+            "documentId": "scanned-letter",
+            "ordinal": 0,
+            "score": 0.552655
+          },
+          {
+            "chunkId": "69352ea0344a8fd354c7d7467d22a4af621cc8d0a482ba9ad43219cc365d3cac",
+            "documentId": "digital-report",
+            "ordinal": 0,
+            "score": 0.416546
+          }
+        ],
+        "mini-embed-v2": [
+          {
+            "chunkId": "a5bb9672d3235794a2ce21015ca370827f7ccdc0bdc1c11f12c78446428cb1fe",
+            "documentId": "digital-invoice",
+            "ordinal": 0,
+            "score": 0.771973
+          },
+          {
+            "chunkId": "567db377e58336cb8b31e5a99e9eaf5b9e047eea4f2e9ffbdba51059e77edbb0",
+            "documentId": "scanned-letter",
+            "ordinal": 0,
+            "score": 0.549535
+          },
+          {
+            "chunkId": "5e4e8d9b97fcd44a7eaa327f135bf0b86f0ee62f42398452d73845c8b6dcb0a0",
+            "documentId": "scanned-receipt",
+            "ordinal": 0,
+            "score": 0.263798
+          }
+        ]
+      },
+      "fixture": "digital-invoice",
+      "query": "Widget A 2 19.50 Widget B 1 7.25"
+    },
+    {
+      "expected": {
+        "mini-embed-v1": [
+          {
+            "chunkId": "69352ea0344a8fd354c7d7467d22a4af621cc8d0a482ba9ad43219cc365d3cac",
+            "documentId": "digital-report",
+            "ordinal": 0,
+            "score": 0.630476
+          },
+          {
+            "chunkId": "b73d0afb2642720c024a26348d3c35f73aa2ad69cab44263a513172f06af5954",
+            "documentId": "unicode-notice",
+            "ordinal": 0,
+            "score": 0.395706
+          },
+          {
+            "chunkId": "a5bb9672d3235794a2ce21015ca370827f7ccdc0bdc1c11f12c78446428cb1fe",
+            "documentId": "digital-invoice",
+            "ordinal": 0,
+            "score": 0.062447
+          }
+        ],
+        "mini-embed-v2": [
+          {
+            "chunkId": "69352ea0344a8fd354c7d7467d22a4af621cc8d0a482ba9ad43219cc365d3cac",
+            "documentId": "digital-report",
+            "ordinal": 0,
+            "score": 0.559957
+          },
+          {
+            "chunkId": "b73d0afb2642720c024a26348d3c35f73aa2ad69cab44263a513172f06af5954",
+            "documentId": "unicode-notice",
+            "ordinal": 0,
+            "score": 0.338128
+          }
+        ]
+      },
+      "fixture": "digital-report",
+      "query": "Quarterly Operations Report Prepared for the regional review"
+    },
+    {
+      "expected": {
+        "mini-embed-v1": [
+          {
+            "chunkId": "896d5401bcf4339b4691f21f40abd7b458f1dc74c9ccda0bc1ebec9d5966d96e",
+            "documentId": "rotated-ticket",
+            "ordinal": 0,
+            "score": 0.999999
+          },
+          {
+            "chunkId": "5e4e8d9b97fcd44a7eaa327f135bf0b86f0ee62f42398452d73845c8b6dcb0a0",
+            "documentId": "scanned-receipt",
+            "ordinal": 0,
+            "score": 0.255242
+          },
+          {
+            "chunkId": "567db377e58336cb8b31e5a99e9eaf5b9e047eea4f2e9ffbdba51059e77edbb0",
+            "documentId": "scanned-letter",
+            "ordinal": 0,
+            "score": 0.126641
+          }
+        ],
+        "mini-embed-v2": [
+          {
+            "chunkId": "896d5401bcf4339b4691f21f40abd7b458f1dc74c9ccda0bc1ebec9d5966d96e",
+            "documentId": "rotated-ticket",
+            "ordinal": 0,
+            "score": 1.0
+          },
+          {
+            "chunkId": "5e4e8d9b97fcd44a7eaa327f135bf0b86f0ee62f42398452d73845c8b6dcb0a0",
+            "documentId": "scanned-receipt",
+            "ordinal": 0,
+            "score": 0.26052
+          },
+          {
+            "chunkId": "69352ea0344a8fd354c7d7467d22a4af621cc8d0a482ba9ad43219cc365d3cac",
+            "documentId": "digital-report",
+            "ordinal": 0,
+            "score": 0.212587
+          }
+        ]
+      },
+      "fixture": "rotated-ticket",
+      "query": "BOARDING PASS SEAT 14A GATE B7"
+    },
+    {
+      "expected": {
+        "mini-embed-v1": [
+          {
+            "chunkId": "567db377e58336cb8b31e5a99e9eaf5b9e047eea4f2e9ffbdba51059e77edbb0",
+            "documentId": "scanned-letter",
+            "ordinal": 0,
+            "score": 0.825183
+          },
+          {
+            "chunkId": "a5bb9672d3235794a2ce21015ca370827f7ccdc0bdc1c11f12c78446428cb1fe",
+            "documentId": "digital-invoice",
+            "ordinal": 0,
+            "score": 0.644695
+          },
+          {
+            "chunkId": "69352ea0344a8fd354c7d7467d22a4af621cc8d0a482ba9ad43219cc365d3cac",
+            "documentId": "digital-report",
+            "ordinal": 0,
+            "score": 0.355485
+          }
+        ],
+        "mini-embed-v2": [
+          {
+            "chunkId": "567db377e58336cb8b31e5a99e9eaf5b9e047eea4f2e9ffbdba51059e77edbb0",
+            "documentId": "scanned-letter",
+            "ordinal": 0,
+            "score": 0.840041
+          },
+          {
+            "chunkId": "a5bb9672d3235794a2ce21015ca370827f7ccdc0bdc1c11f12c78446428cb1fe",
+            "documentId": "digital-invoice",
+            "ordinal": 0,
+            "score": 0.478535
+          },
+          {
+            "chunkId": "69352ea0344a8fd354c7d7467d22a4af621cc8d0a482ba9ad43219cc365d3cac",
+            "documentId": "digital-report",
+            "ordinal": 0,
+            "score": 0.372176
+          }
+        ]
+      },
+      "fixture": "scanned-letter",
+      "query": "Your document is ready. Page one of two."
+    },
+    {
+      "expected": {
+        "mini-embed-v1": [
+          {
+            "chunkId": "5e4e8d9b97fcd44a7eaa327f135bf0b86f0ee62f42398452d73845c8b6dcb0a0",
+            "documentId": "scanned-receipt",
+            "ordinal": 0,
+            "score": 0.684374
+          },
+          {
+            "chunkId": "567db377e58336cb8b31e5a99e9eaf5b9e047eea4f2e9ffbdba51059e77edbb0",
+            "documentId": "scanned-letter",
+            "ordinal": 0,
+            "score": 0.45392
+          },
+          {
+            "chunkId": "a5bb9672d3235794a2ce21015ca370827f7ccdc0bdc1c11f12c78446428cb1fe",
+            "documentId": "digital-invoice",
+            "ordinal": 0,
+            "score": 0.442905
+          }
+        ],
+        "mini-embed-v2": [
+          {
+            "chunkId": "5e4e8d9b97fcd44a7eaa327f135bf0b86f0ee62f42398452d73845c8b6dcb0a0",
+            "documentId": "scanned-receipt",
+            "ordinal": 0,
+            "score": 0.719568
+          },
+          {
+            "chunkId": "567db377e58336cb8b31e5a99e9eaf5b9e047eea4f2e9ffbdba51059e77edbb0",
+            "documentId": "scanned-letter",
+            "ordinal": 0,
+            "score": 0.528044
+          },
+          {
+            "chunkId": "a5bb9672d3235794a2ce21015ca370827f7ccdc0bdc1c11f12c78446428cb1fe",
+            "documentId": "digital-invoice",
+            "ordinal": 0,
+            "score": 0.482135
+          }
+        ]
+      },
+      "fixture": "scanned-receipt",
+      "query": "4.50 BREAD 3.25 TOTAL 7.75"
+    },
+    {
+      "expected": {
+        "mini-embed-v1": [
+          {
+            "chunkId": "b73d0afb2642720c024a26348d3c35f73aa2ad69cab44263a513172f06af5954",
+            "documentId": "unicode-notice",
+            "ordinal": 0,
+            "score": 0.763189
+          },
+          {
+            "chunkId": "a5bb9672d3235794a2ce21015ca370827f7ccdc0bdc1c11f12c78446428cb1fe",
+            "documentId": "digital-invoice",
+            "ordinal": 0,
+            "score": 0.104273
+          },
+          {
+            "chunkId": "567db377e58336cb8b31e5a99e9eaf5b9e047eea4f2e9ffbdba51059e77edbb0",
+            "documentId": "scanned-letter",
+            "ordinal": 0,
+            "score": 0.082471
+          }
+        ],
+        "mini-embed-v2": [
+          {
+            "chunkId": "b73d0afb2642720c024a26348d3c35f73aa2ad69cab44263a513172f06af5954",
+            "documentId": "unicode-notice",
+            "ordinal": 0,
+            "score": 0.623074
+          },
+          {
+            "chunkId": "69352ea0344a8fd354c7d7467d22a4af621cc8d0a482ba9ad43219cc365d3cac",
+            "documentId": "digital-report",
+            "ordinal": 0,
+            "score": 0.115485
+          },
+          {
+            "chunkId": "567db377e58336cb8b31e5a99e9eaf5b9e047eea4f2e9ffbdba51059e77edbb0",
+            "documentId": "scanned-letter",
+            "ordinal": 0,
+            "score": 0.068407
+          }
+        ]
+      },
+      "fixture": "unicode-notice",
+      "query": "Unicode notice: Café and résumé"
+    }
+  ],
+  "schemaVersion": 1,
+  "scoreTolerance": 0.0001,
+  "topK": 3
+}
