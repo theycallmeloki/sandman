@@ -941,6 +941,175 @@ General caveats:
 - Do not copy thresholds from smoke evidence; record full baselines on the
   release runner first.
 
+## Transfer qualification fixtures (100 GiB object / 1M small files)
+
+These fixtures exercise the production HTTP streaming transfer path at two
+qualification workloads:
+
+- `BenchmarkLargeObjectTransfer`: one generated large object uploaded with
+  `client.StreamUpload` into an open commit via
+  `PUT /api/v1/commits/{id}/files/{path}` (bounded staging + atomic CAS
+  rename), commit finish, then streamed back through
+  `GET /api/v1/commits/{id}/files/{path}` while SHA-256 and exact byte count
+  are verified end to end.
+- `BenchmarkSmallFileTransfer`: a generated tree of small files uploaded
+  through the same production HTTP route into the real store, with per-file
+  latency, object count, commit/delivery metadata, and cleanup measured
+  (`client.CreateRepo`/`StartCommit`/`StreamUpload`/`FinishCommit`,
+  `client.GetFile` spot checks).
+
+Both are one-shot (`-benchtime=1x`) and opt-in under Go's `-bench` flag;
+`go test .` never runs or creates them. No fixture payload is stored in the
+repository or materialized as a 100 GiB source file: content is generated
+deterministically from the file/block index while streaming, and process
+memory stays bounded independently of object size.
+
+### Sizes, knobs, and commands
+
+| Knob | Smoke default | Full qualification target | Meaning |
+|---|---:|---:|---|
+| `SANDMAN_BENCH_LARGE_OBJECT_BYTES` | 64 MiB (`67108864`) | 100 GiB (`107374182400`) | Single-object payload bytes |
+| `SANDMAN_BENCH_SMALL_FILES` | 1,000 | 1,000,000 | Small files transferred |
+| `SANDMAN_BENCH_SMALL_FILE_BYTES` | 256 | 256 | Bytes per small file |
+| `SANDMAN_BENCH_SMALL_FILE_COMMIT_FILES` | 100 | 1,000 | Files per batch/repository revision |
+| `SANDMAN_BENCH_ALLOW_TMPFS` | unset | unset | Set `1` to override the non-tmpfs requirement for large fixtures (not recommended) |
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+export GOTOOLCHAIN=go1.26.5
+
+# Bounded smoke validation (also part of the default smoke suite):
+scripts/benchmarks.sh --mode smoke \
+  --bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer)$'
+
+# 100 GiB large-object qualification (opt-in; heavy; needs >= 105% of payload
+# free on a local non-tmpfs filesystem and a host/time budget for 100 GiB I/O):
+SANDMAN_BENCH_MODE=full \
+SANDMAN_BENCH_TMPDIR=/path/to/large/local/filesystem \
+  scripts/benchmarks.sh --mode full \
+  --bench '^BenchmarkLargeObjectTransfer$' \
+  --metrics /tmp/sandman-large-object-full.jsonl
+
+# 1M small-file qualification (opt-in; needs ~5 GiB free and >= 1.25M free
+# inodes; tmpfs usually has too few inodes, so point SANDMAN_BENCH_TMPDIR at
+# ext4/NVMe or another qualified filesystem):
+SANDMAN_BENCH_MODE=full \
+SANDMAN_BENCH_TMPDIR=/path/to/large/local/filesystem \
+  scripts/benchmarks.sh --mode full \
+  --bench '^BenchmarkSmallFileTransfer$' \
+  --metrics /tmp/sandman-small-files-full.jsonl
+```
+
+The full-mode defaults are deliberately **not** part of the default full
+benchmark regex: `scripts/benchmarks.sh --mode full` keeps its existing
+100k/1M-delivery/10 GiB catalog unless one of these fixtures is selected
+explicitly with `--bench` (or run directly with `go test . -run '^$' -bench
+'^BenchmarkLargeObjectTransfer$' -benchtime=1x`). Smoke mode includes the
+bounded 64 MiB / 1,000-file validation.
+
+### Environment prerequisites
+
+- **Large object (full):** 100 GiB = 107,374,182,400 bytes. The benchmark
+  preflights free space as payload + 5% + 256 MiB (113,011,326,976 bytes for
+  the full target) and requires a local non-tmpfs filesystem for runs at or
+  above 1 GiB (`SANDMAN_BENCH_TMPDIR` selects the filesystem; `b.TempDir()`
+  otherwise). No large RAM is required: client and server stream with fixed
+  64 KiB/1 MiB buffers. A tmpfs run must be explicitly opted into with
+  `SANDMAN_BENCH_ALLOW_TMPFS=1`.
+- **Small files (full):** 1,000,000 files × 256 B = 256,000,000 payload bytes
+  in 1,000 repository revisions of 1,000 files. Preflight requires roughly
+  one filesystem block per object plus metadata/margin (4,880,531,456 bytes
+  and 1,262,096 inodes for the full target on a 4 KiB-block filesystem) and
+  requires non-tmpfs for runs with >= 100,000 files unless
+  `SANDMAN_BENCH_ALLOW_TMPFS=1`. `/tmp` tmpfs commonly caps inodes near 1M, so
+  use `SANDMAN_BENCH_TMPDIR` on ext4/NVMe.
+- **Common:** Linux for `/proc` peak-RSS/CPU/I/O metrics (`peak_rss_mb` is
+  process `VmHWM`; `peak_rss_delta_mb` is the change from before to after the
+  measured operation; non-Linux hosts omit procfs counters rather than
+  fabricating them), Go `go1.26.5`, and no external network/Docker/Kubernetes.
+  Run one fixture per process (or selected with `--bench`) when an isolated
+  RSS peak is needed.
+
+Preflight failures happen before any payload is written and report the
+required vs available bytes/inodes and the `SANDMAN_BENCH_TMPDIR` hint. The
+benchmarks are one-shot and refuse to run without `-benchtime=1x` so an
+accidental default `-benchtime` loop cannot create multi-terabyte traffic.
+
+### Metrics, cleanup, and caveats
+
+Reported metrics (in addition to the standard harness fields and the JSONL
+schema in "Structured metrics output"):
+
+- **Peak memory:** `peak_rss_mb` (process `VmHWM`),
+  `peak_rss_delta_mb` (minus the pre-operation high-water mark), `heap_mb`,
+  `op_alloc_mb`.
+- **Transfer time:** `op_ms`/`wall_ms`; for the large object `upload_ms`,
+  `download_ms`, `transfer_ms`, `start_ms`, `finish_ms`,
+  `upload_throughput_mb_s`, `download_throughput_mb_s`,
+  `throughput_mb_s`, and `verified_bytes`; for small files `upload_ms`,
+  `admin_ms`, `throughput_mb_s`, `files_per_second`, and per-file
+  `upload_latency_{p50,p95,p99,max}_ms`.
+- **Metadata overhead:** `metadata_files`/`metadata_bytes`/`metadata_mb`
+  (all non-CAS files under the state tree: commit records, refs/default
+  markers, checkpoints, publication deliveries, operation journals),
+  `object_files`/`object_bytes` (CAS payload objects), plus
+  `metadata_bytes_per_file` (or `metadata_bytes_per_object` for the large
+  object), `metadata_ratio_pct`, `total_state_files`, and
+  `total_state_bytes`. `staging_residue_files`/`staging_residue_bytes` must be
+  0 after a successful transfer; a non-zero residue fails the benchmark.
+- **Cleanup:** each iteration removes its generated state tree while the timer
+  is stopped and reports `cleanup_ms` and verified `cleanup_remaining_bytes`
+  (0). `SANDMAN_BENCH_TMPDIR`/`b.TempDir()` cleanup is also registered as a
+  fallback for failed runs.
+
+Observed bounded smoke validation (2026-12-21, single sample; AMD Ryzen
+Threadripper PRO 5955WX, 32 logical CPUs, Linux 7.3.0-1004-oem, Go 1.26.5,
+`/tmp` tmpfs; command:
+`SANDMAN_BENCH_METRICS_FILE=/tmp/transfer-smoke.jsonl go test . -run '^$' -bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer)$' -benchtime=1x -count=1`):
+
+| Metric | Large object smoke (64 MiB) | Small files smoke (1,000 × 256 B) |
+|---|---:|---:|
+| `op_ms` | 115.5 | 502.2 |
+| `upload_ms` / `download_ms` | 74.2 / 37.9 | 469.5 upload + 30.1 admin |
+| `peak_rss_mb` / `peak_rss_delta_mb` | 22.2 / 4.0 | 25.1 / 2.3 |
+| `op_alloc_mb` | 1.54 | 99.3 |
+| `object_files` / `object_bytes` | 1 / 67,108,864 | 1,000 / 256,000 |
+| `metadata_files` / `metadata_bytes` | 6 / 1,367 | 42 / 355,113 |
+| `metadata_bytes_per_file` (or `_per_object`) | 1,367 | 355.1 |
+| `metadata_ratio_pct` | 0.0020 | 138.7 |
+| `cleanup_ms` / `staging_residue_files` | 8.85 / 0 | 47.7 / 0 |
+
+This smoke table is a single tmpfs sample for fixture validation and must not
+be cited as a 100 GiB or 1M-file result. The full-size fixtures are opt-in and
+their provenance must record host, Linux version, Go toolchain, base commit,
+filesystem type/free bytes/inodes, `SANDMAN_BENCH_TMPDIR`, and exact knobs
+alongside the JSONL artifact; the deterministic fixture definition is fully
+captured by `payload_bytes`/`files`/`batches` in the metrics.
+
+Caveats and limits:
+
+- **Generated streamed source.** The large-object source is generated on the
+  fly, not read from a physical file, so local source-disk read throughput is
+  excluded while loopback HTTP, server staging, CAS persistence, commit
+  metadata, and streaming download are measured. On tmpfs `disk_write_bytes`
+  is 0; use `write_syscall_bytes`/`read_syscall_bytes` and a real filesystem
+  for storage-bound qualification.
+- **Client download cap.** The benchmark download uses a raw streaming HTTP
+  GET against the production file route because `client.FetchFileTo` retains
+  a 1 GiB client-side response cap (`maxFetchBytes`); this is a documented
+  caveat of the current streaming client surface, not hidden by the fixture.
+- **Small-file batching.** Each batch of `SANDMAN_BENCH_SMALL_FILE_COMMIT_FILES`
+  files is written into its own repository/revision to keep the 1M-file fixture
+  tractable and avoid cross-revision view/checkpoint amplification. The
+  single-revision "all 1M files in one commit" CLI path has an O(N²) open-commit
+  JSON rewrite per file and is not exercised by the full default; treat that
+  case as a separate metadata-scaling risk, not as covered by this fixture.
+- **In-process loopback and single sample.** The daemon and client run in one
+  process over loopback HTTP; there is no NIC/network latency and `peak_rss_mb`
+  is process-wide (`VmHWM`), so run each fixture in isolation for an isolated
+  peak. Full-sized runs are expensive; record page-cache state and free space,
+  and do not compare tmpfs smoke numbers directly to full ext4/NVMe runs.
+
 ## Risks and follow-up notes
 
 - **Trigger recovery is superlinear in unresolved records.** The scaling
