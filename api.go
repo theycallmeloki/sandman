@@ -151,6 +151,7 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerDiskPressureRoutes(mux)
 	d.registerCapacityRoutes(mux)
 	d.registerUsageRoutes(mux)
+	d.registerConnectorRoutes(mux)
 	mux.HandleFunc("GET /api/v1/dag", d.instrument("dag.get", hErr(d.dagH)))
 	mux.HandleFunc("GET /api/v1/backup", d.instrument("backup", hErr(d.backupH)))
 	d.registerBackupScheduleRoutes(mux)
@@ -289,6 +290,9 @@ func hErr(h handler) http.HandlerFunc {
 				code = http.StatusConflict
 			case errors.Is(err, errInternal):
 				code = http.StatusInternalServerError
+			}
+			if sc, ok := connectorStatusError(err); ok {
+				code = sc
 			}
 			writeErr(w, code, err.Error())
 		}
