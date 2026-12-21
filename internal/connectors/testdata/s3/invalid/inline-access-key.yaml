@@ -1,0 +1,15 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: inline-secret
+source:
+  type: s3
+  endpoint: https://minio.internal:9000
+  bucket: raw-documents
+  prefix: inbox/
+  credentials:
+    accessKeyId: dummy-inline-access-sentinel
+    secretAccessKey:
+      secretRef: minio-secret-key
+target:
+  repository: documents-raw
+  branch: master

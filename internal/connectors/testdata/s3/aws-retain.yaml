@@ -1,0 +1,39 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: reports-aws
+description: Snapshot report objects from AWS S3 with deletions retained.
+source:
+  type: s3
+  region: eu-west-1
+  bucket: reports-prod
+  prefix: reports/2026/
+  include: ["*.json", "*.csv"]
+  exclude: ["*.part"]
+  versioning: auto
+  onDelete: retain
+  maxObjectBytes: 128MiB
+  credentials:
+    accessKeyId:
+      secretRef: aws-access-key
+    secretAccessKey:
+      secretRef: aws-secret-key
+target:
+  repository: reports-raw
+  branch: snapshot
+  pathPrefix: data
+  manifestPath: .sandman/s3-manifest.json
+schedule:
+  mode: cron
+  cron: "15 2 * * *"
+  timezone: UTC
+  jitter: 30s
+policy:
+  timeout: 30m
+  retry:
+    maxAttempts: 2
+    initialBackoff: 500ms
+    maxBackoff: 30s
+limits:
+  maxPages: 5000
+  maxObjects: 50000
+  maxBytes: 5GiB

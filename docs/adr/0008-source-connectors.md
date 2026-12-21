@@ -332,6 +332,10 @@ any successful run resets it.
 
 #### S3-compatible/MinIO
 
+Operator contract: [s3-connector.md](../s3-connector.md). Checked-in
+declaration fixtures and contract tests live under
+`internal/connectors/testdata/s3` and `s3_contract_test.go`.
+
 - A sync enumerates the configured bucket/prefix with bounded pagination
   (ListObjectsV2/ListObjectVersions continuation tokens; at most
   `limits.maxPages` pages, `maxObjects` keys, `maxBytes` bytes). Directory

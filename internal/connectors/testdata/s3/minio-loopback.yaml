@@ -1,0 +1,31 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: local-minio
+description: Local loopback MinIO development connector with plaintext HTTP opt-in.
+source:
+  type: s3
+  endpoint: http://127.0.0.1:9000
+  region: us-east-1
+  bucket: local-uploads
+  prefix: uploads/
+  include: ["*.txt"]
+  pathStyle: true
+  allowInsecureHttp: true
+  versioning: disabled
+  credentials:
+    accessKeyId:
+      secretRef: local-access-key
+    secretAccessKey:
+      secretRef: local-secret-key
+target:
+  repository: uploads-raw
+  branch: master
+  pathPrefix: files
+schedule:
+  mode: manual
+policy:
+  timeout: 5m
+limits:
+  maxPages: 100
+  maxObjects: 1000
+  maxBytes: 1MiB

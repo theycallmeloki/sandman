@@ -788,6 +788,49 @@
         "L5: no recorded clean-environment operator baseline for PostgreSQL connector setup, secret rotation, reset, and recovery workflows.",
         "L6: no feature-level release qualification signoff recorded."
       ]
+    },
+    {
+      "id": "source-connectors-s3",
+      "name": "S3/MinIO source connector (bucket config, checkpoints, extraction, recovery)",
+      "area": "ingestion",
+      "observedLevel": "L4",
+      "summary": "S3-compatible and MinIO object source connector with strict declaration/secret references, endpoint/prefix/pattern safety, SigV4 path-style and virtual-hosted transport, bounded resumable listing with versioned/unversioned snapshot handling, deterministic manifests, explicit delete/retain semantics, restart/recovery, and classified failure modes against an in-process fake S3 HTTP server.",
+      "evidence": {
+        "L1": [
+          {"kind": "doc", "path": "docs/s3-connector.md"},
+          {"kind": "doc", "path": "docs/adr/0008-source-connectors.md"},
+          {"kind": "doc", "path": "docs/json-contracts.md"}
+        ],
+        "L2": [
+          {"kind": "test", "path": "internal/connectors/s3_contract_test.go", "name": "TestS3ContractFixturesConfigurationSecretsPrefixesSchedulesAndLimits", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3ContractFixturesConfigurationSecretsPrefixesSchedulesAndLimits$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/s3_contract_test.go", "name": "TestS3ContractFixtureFailureDiagnostics", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3ContractFixtureFailureDiagnostics$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/s3_contract_test.go", "name": "TestS3ContractFixtureCheckpointManifestPrefixesAndLimits", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3ContractFixtureCheckpointManifestPrefixesAndLimits$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/s3_client_test.go", "name": "TestS3SignV4KnownAWSVector", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3SignV4KnownAWSVector$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/s3_client_test.go", "name": "TestS3ConfigValidationAndEndpointSafety", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3ConfigValidationAndEndpointSafety$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/s3_client_test.go", "name": "TestS3CredentialsViaSecretReferencesAndRedaction", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3CredentialsViaSecretReferencesAndRedaction$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/s3_checkpoint_test.go", "name": "TestS3CheckpointCodecAndValidation", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3CheckpointCodecAndValidation$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/s3_checkpoint_test.go", "name": "TestS3ScannerUnversionedListingFiltersPaginationAndDeterminism", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3ScannerUnversionedListingFiltersPaginationAndDeterminism$' ./internal/connectors"}
+        ],
+        "L3": [
+          {"kind": "test", "path": "connectors_s3_integration_test.go", "name": "TestConnectorS3APIIngestionIncrementalAndRestart", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestConnectorS3APIIngestionIncrementalAndRestart$' .", "caveat": "In-process daemon over loopback HTTP with an in-process fake S3 HTTP server; no real S3 or MinIO service."},
+          {"kind": "test", "path": "connectors_s3_integration_test.go", "name": "TestConnectorS3APIFailureModesAndResetRecovery", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestConnectorS3APIFailureModesAndResetRecovery$' .", "caveat": "In-process daemon over loopback HTTP with an in-process fake S3 HTTP server; no real S3 or MinIO service."}
+        ],
+        "L4": [
+          {"kind": "test", "path": "internal/connectors/s3_client_test.go", "name": "TestS3RetriesAndErrorClassification", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3RetriesAndErrorClassification$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/s3_adapter_test.go", "name": "TestS3AdapterCreateUpdateDeleteRevisionsAndRestart", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3AdapterCreateUpdateDeleteRevisionsAndRestart$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/s3_adapter_test.go", "name": "TestS3AdapterVersionedIncrementalChanges", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3AdapterVersionedIncrementalChanges$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/s3_adapter_test.go", "name": "TestS3AdapterRetainDeletesAndNoReprocessing", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3AdapterRetainDeletesAndNoReprocessing$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/s3_adapter_test.go", "name": "TestS3AdapterTargetHeadChangeRefusesPublish", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3AdapterTargetHeadChangeRefusesPublish$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/s3_adapter_test.go", "name": "TestS3AdapterRecoversFinishedCommitJournalAcrossRestart", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3AdapterRecoversFinishedCommitJournalAcrossRestart$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/s3_adapter_test.go", "name": "TestS3AdapterInterruptsStaleRunAndCorruptManifestNeedsReset", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3AdapterInterruptsStaleRunAndCorruptManifestNeedsReset$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/s3_checkpoint_test.go", "name": "TestS3ScannerResumeAfterFailureAndCheckpointPersistence", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3ScannerResumeAfterFailureAndCheckpointPersistence$' ./internal/connectors"},
+          {"kind": "test", "path": "internal/connectors/s3_checkpoint_test.go", "name": "TestS3ScannerBoundsAndPathValidationErrors", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestS3ScannerBoundsAndPathValidationErrors$' ./internal/connectors"}
+        ]
+      },
+      "gaps": [
+        "L5: no recorded clean-environment operator baseline for S3/MinIO connector setup, secret rotation, versioned/unversioned runs, reset, and recovery workflows.",
+        "L6: no feature-level release qualification signoff recorded."
+      ]
     }
   ]
 }
