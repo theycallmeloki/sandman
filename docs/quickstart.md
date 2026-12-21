@@ -58,7 +58,7 @@ sandman validate sandman.yaml
 ```
 
 `init` is completely offline: it never contacts a daemon, pulls an image,
-or touches the network. It writes six files using staged temporary files and
+or touches the network. It writes seven files using staged temporary files and
 rename, with the manifest written last.
 
 Example output (paths vary; this is illustrative, not a golden fixture):
@@ -68,6 +68,7 @@ Initialized python-etl project python-etl-demo in /home/you/python-etl-demo
   created   .gitignore
   created   .sandman/contexts.yaml
   created   .sandman/template.json
+  created   .sandman/workspace.yaml
   created   README.md
   created   data/orders.csv
   created   sandman.yaml
@@ -102,12 +103,13 @@ python-etl-demo/
   .sandman/
     template.json              # machine manifest: roles, sha256, sample mapping
     contexts.yaml              # seeded dev context; prod example is commented
+    workspace.yaml             # seeded dev workspace/environment binding
 ```
 
 - **Managed** files (`sandman.yaml`, `README.md`, `.gitignore`) are generated
   content. A missing managed file is restored; a modified managed file is a
   conflict unless `--force` is given.
-- **Seeded** files (`data/**`, `.sandman/contexts.yaml`) are created only if
+- **Seeded** files (`data/**`, `.sandman/contexts.yaml`, `.sandman/workspace.yaml`) are created only if
   absent and are never overwritten, moved, or deleted by `init`, even with
   `--force`. Modified seeded files are reported as `kept`.
 - Unmanaged paths that differ from generated content are conflicts and are
@@ -142,6 +144,7 @@ for the full field list):
     { "path": ".gitignore", "action": "created" },
     { "path": ".sandman/contexts.yaml", "action": "created" },
     { "path": ".sandman/template.json", "action": "created" },
+    { "path": ".sandman/workspace.yaml", "action": "created" },
     { "path": "README.md", "action": "created" },
     { "path": "data/orders.csv", "action": "created" },
     { "path": "sandman.yaml", "action": "created" }
@@ -386,6 +389,15 @@ the single source of address, expected project, and auth, and `SANDMAN_ADDR`
 and `SANDMAN_AUTH_*` are ignored except for a password variable explicitly
 named by the context.
 
+The seeded `.sandman/workspace.yaml` binds the logical `dev` environment to
+the `dev` context for the project's workspace. Use `--environment <name>` to
+select an environment through those bindings (or `--context <name>` for the
+legacy flow). To add environments to an existing project's bindings without
+rewriting `.sandman/contexts.yaml`, run
+`sandman workspace migrate-contexts sandman.yaml --dry-run --json` and then
+rerun without `--dry-run`; see [local-workflows.md](local-workflows.md) for
+the binding schema, `--environment-map`, and conflict rules.
+
 Example `plan --context prod` human output for the fresh `python-etl` project
 (address and transaction IDs vary; illustrative):
 
@@ -452,8 +464,11 @@ ever emitted:
 ```
 
 `authSource` is `env`, `file`, or `none`; `authConfigured` is `true` when
-auth is configured. Without `--context`, plan/apply/status output is
-unchanged and the `context` object and human `context:` line are omitted.
+auth is configured. When a workspace binding selected the environment, the
+context object also carries additive `workspace`, `environment`, and
+`environmentSource` fields. Without `--context` or `--environment`,
+plan/apply/status output is unchanged and the `context` object and human
+`context:` line are omitted.
 
 ## 5. Run a distributed control plane and worker
 

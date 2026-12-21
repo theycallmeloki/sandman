@@ -21,8 +21,10 @@ import (
 const (
 	contextFlagName       = "context"
 	contextsFileFlagName  = "contexts-file"
+	environmentFlagName   = "environment"
 	contextsFileFlagUsage = "path to contexts file (default .sandman/contexts.yaml beside the project file)"
 	contextFlagUsage      = "named deployment context from .sandman/contexts.yaml"
+	environmentFlagUsage  = "logical environment from .sandman/workspace.yaml bindings"
 )
 
 var contextAddrAuthFlagNames = []string{"addr", "auth-user", "auth-password", "auth-password-file"}
@@ -37,6 +39,7 @@ func attachProjectContextFlags(cmd *cobra.Command) {
 	}
 	cmd.Flags().String(contextFlagName, "", contextFlagUsage)
 	cmd.Flags().String(contextsFileFlagName, "", contextsFileFlagUsage)
+	cmd.Flags().String(environmentFlagName, "", environmentFlagUsage)
 
 	// Validate --context flag usage before the root pre-run resolves
 	// --addr/--auth-* flags, so a conflicting or malformed context flag is
@@ -69,6 +72,8 @@ type projectContextOptions struct {
 	ContextsFile    string
 	ContextsFileSet bool
 	Selected        bool
+	Environment     string
+	EnvironmentSet  bool
 }
 
 func projectContextOptionsFor(cmd *cobra.Command) projectContextOptions {
@@ -84,6 +89,10 @@ func projectContextOptionsFor(cmd *cobra.Command) projectContextOptions {
 		opts.ContextsFileSet = true
 		opts.ContextsFile = f.Value.String()
 	}
+	if f := cmd.Flags().Lookup(environmentFlagName); f != nil && f.Changed {
+		opts.EnvironmentSet = true
+		opts.Environment = f.Value.String()
+	}
 	return opts
 }
 
@@ -96,11 +105,15 @@ func validateProjectContextOptions(cmd *cobra.Command, jsonMode bool) (projectCo
 		return opts, failProduct(cmd, jsonMode, ErrorCodeUsage, 2, 0,
 			fmt.Errorf("--context requires a non-empty context name"), false)
 	}
-	if !opts.Selected && opts.ContextsFileSet {
+	if opts.EnvironmentSet && strings.TrimSpace(opts.Environment) == "" {
 		return opts, failProduct(cmd, jsonMode, ErrorCodeUsage, 2, 0,
-			fmt.Errorf("--contexts-file requires --context"), false)
+			fmt.Errorf("--environment requires a non-empty environment name"), false)
 	}
-	if opts.Selected {
+	if !opts.Selected && !opts.EnvironmentSet && opts.ContextsFileSet {
+		return opts, failProduct(cmd, jsonMode, ErrorCodeUsage, 2, 0,
+			fmt.Errorf("--contexts-file requires --context or --environment"), false)
+	}
+	if opts.Selected || opts.EnvironmentSet {
 		if err := contextAddrAuthConflict(cmd); err != nil {
 			return opts, failProduct(cmd, jsonMode, ErrorCodeUsage, 2, 0, err, false)
 		}
@@ -182,14 +195,60 @@ func leadingExplicitFlagInArgs(args []string, name string) bool {
 // missing file or unknown name -> not_found; malformed file, bad entry,
 // literal secret, missing auth source, or project mismatch -> validation_failed.
 func projectClientForContext(cmd *cobra.Command, projectFile, projectName string, opts projectContextOptions, jsonMode bool) (*client.Client, *project.ContextSummary, error) {
-	if !opts.Selected {
+	if !opts.Selected && !opts.EnvironmentSet {
 		return cliClient(), nil, nil
+	}
+	bindingsPath := project.DefaultWorkspaceBindingsPath(projectFile)
+	var bindings *project.WorkspaceBindings
+	if opts.Selected || opts.EnvironmentSet {
+		b, err := project.LoadWorkspaceBindingsFile(bindingsPath)
+		switch {
+		case err == nil:
+			bindings = b
+		case errors.Is(err, project.ErrBindingsFileNotFound):
+			if opts.EnvironmentSet {
+				return nil, nil, failProduct(cmd, jsonMode, ErrorCodeNotFound, 1, 0, err, false)
+			}
+		default:
+			return nil, nil, failProduct(cmd, jsonMode, ErrorCodeValidation, 1, 0, err, false)
+		}
+	}
+	contextName := opts.Name
+	workspaceName := ""
+	environmentName := ""
+	environmentSource := ""
+	if opts.EnvironmentSet {
+		if bindings == nil {
+			return nil, nil, failProduct(cmd, jsonMode, ErrorCodeNotFound, 1, 0,
+				fmt.Errorf("%w: %s", project.ErrBindingsFileNotFound, bindingsPath), false)
+		}
+		boundContext, ok := bindings.EnvironmentBinding(opts.Environment)
+		if !ok {
+			return nil, nil, failProduct(cmd, jsonMode, ErrorCodeNotFound, 1, 0,
+				fmt.Errorf("environment %q not found in workspace bindings %s (available: %s)",
+					opts.Environment, bindingsPath, strings.Join(bindings.EnvironmentNames(), ", ")), false)
+		}
+		if opts.Selected && opts.Name != boundContext {
+			return nil, nil, failProduct(cmd, jsonMode, ErrorCodeUsage, 2, 0,
+				fmt.Errorf("conflicting_environment_selection: --context %q and --environment %q resolves to context %q",
+					opts.Name, opts.Environment, boundContext), false)
+		}
+		contextName = boundContext
+		workspaceName = bindings.Workspace
+		environmentName = opts.Environment
+		environmentSource = "explicit"
+	} else if opts.Selected && bindings != nil {
+		if envName, ok := bindings.ContextBinding(contextName); ok {
+			workspaceName = bindings.Workspace
+			environmentName = envName
+			environmentSource = "binding"
+		}
 	}
 	contextsPath := opts.ContextsFile
 	if contextsPath == "" {
 		contextsPath = project.DefaultContextsPath(projectFile)
 	}
-	resolved, err := project.ResolveContext(contextsPath, opts.Name, projectName)
+	resolved, err := project.ResolveContext(contextsPath, contextName, projectName)
 	if err != nil {
 		code := ErrorCodeValidation
 		if errors.Is(err, project.ErrContextsFileNotFound) || errors.Is(err, project.ErrContextNotFound) {
@@ -204,6 +263,9 @@ func projectClientForContext(cmd *cobra.Command, projectFile, projectName string
 		c = client.New(resolved.Address)
 	}
 	summary := resolved.Summary()
+	summary.Workspace = workspaceName
+	summary.Environment = environmentName
+	summary.EnvironmentSource = environmentSource
 	return c, &summary, nil
 }
 
@@ -211,5 +273,9 @@ func renderContextLine(w io.Writer, summary *project.ContextSummary) {
 	if summary == nil {
 		return
 	}
-	_, _ = fmt.Fprintf(w, "context: %s (%s)\n", summary.Name, summary.Address)
+	line := fmt.Sprintf("context: %s (%s)", summary.Name, summary.Address)
+	if summary.Workspace != "" && summary.Environment != "" {
+		line += fmt.Sprintf(" workspace=%s environment=%s", summary.Workspace, summary.Environment)
+	}
+	_, _ = fmt.Fprintln(w, line)
 }

@@ -7,6 +7,7 @@ Starter project generated from the `repository-analysis` template.
 - `sandman.yaml`: project definition with one pipeline, `analyze`.
 - `data/repository.json`: deterministic sample repository snapshot.
 - `.sandman/contexts.yaml`: local `dev` context (no secrets).
+- `.sandman/workspace.yaml`: local `dev` workspace/environment binding.
 
 ## Pipeline
 

@@ -74,7 +74,7 @@ func generateIdempotencyKey() (string, error) {
 // It hashes the full desired pipeline set and the project's declared
 // repositories, not the live-derived NewRepos set: a retry after a
 // successful apply sees NewRepos empty while it is still the same request.
-func deploymentRequestHash(p *Project, specs []client.Pipeline) string {
+func deploymentRequestHash(p *Project, specs []client.Pipeline, opts ApplyOptions) string {
 	sortedSpecs := make([]client.Pipeline, len(specs))
 	for i, spec := range specs {
 		sortedSpecs[i] = normalizePipelineSpec(spec)
@@ -86,10 +86,12 @@ func deploymentRequestHash(p *Project, specs []client.Pipeline) string {
 	}
 	sort.Strings(repos)
 	payload := struct {
-		Project string            `json:"project"`
-		Specs   []client.Pipeline `json:"specs"`
-		Repos   []string          `json:"repos"`
-	}{Project: p.Name, Specs: sortedSpecs, Repos: repos}
+		Project     string            `json:"project"`
+		Specs       []client.Pipeline `json:"specs"`
+		Repos       []string          `json:"repos"`
+		Workspace   string            `json:"workspace,omitempty"`
+		Environment string            `json:"environment,omitempty"`
+	}{Project: p.Name, Specs: sortedSpecs, Repos: repos, Workspace: opts.Workspace, Environment: opts.Environment}
 	sum := sha256.Sum256([]byte(canonicalJSON(payload)))
 	return hex.EncodeToString(sum[:])
 }
@@ -196,7 +198,7 @@ func applyPlanDeployment(c deploymentApplyClient, p *Project, plan *Plan, opts A
 			return nil, fmt.Errorf("apply: %w", err)
 		}
 	}
-	requestHash := deploymentRequestHash(p, specs)
+	requestHash := deploymentRequestHash(p, specs, opts)
 
 	// A retry with an explicit idempotency key discovers a terminal outcome
 	// before any live-state drift/secret checks: the deployment already
@@ -260,6 +262,8 @@ func applyPlanDeployment(c deploymentApplyClient, p *Project, plan *Plan, opts A
 		RequestHash:    requestHash,
 		Project:        p.Name,
 		Repos:          newRepos,
+		Workspace:      opts.Workspace,
+		Environment:    opts.Environment,
 	})
 	if err != nil {
 		if client.IsDefiniteRejection(err) {

@@ -65,6 +65,10 @@ type ApplyResult struct {
 // when empty, a fresh key is generated for the mutation attempt.
 type ApplyOptions struct {
 	IdempotencyKey string
+	// Workspace and Environment optionally bind deployed resources to a
+	// workspace environment selected through project bindings or --environment.
+	Workspace   string
+	Environment string
 }
 
 // ApplyLive computes a fresh plan and applies it.

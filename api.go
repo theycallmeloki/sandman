@@ -477,6 +477,10 @@ func (d *daemon) inspectBranchH(w http.ResponseWriter, r *http.Request) error {
 
 // deleteBranchH removes the branch ref (the default branch is protected).
 func (d *daemon) deleteBranchH(w http.ResponseWriter, r *http.Request) error {
+	if protected, err := d.protectedBranchForRepo(r.PathValue("name"), r.PathValue("branch")); err == nil && protected {
+		return workspaceStatusErr(409, "protected_branch",
+			"branch %q in repository %q is protected by its workspace environment policy", r.PathValue("branch"), r.PathValue("name"))
+	}
 	if err := d.store.DeleteBranch(r.PathValue("name"), r.PathValue("branch")); err != nil {
 		return err
 	}
@@ -491,6 +495,10 @@ func (d *daemon) deleteBranchH(w http.ResponseWriter, r *http.Request) error {
 func (d *daemon) createBranch(repo, branch, head string) error {
 	if branch == "" {
 		return fmt.Errorf("branch must specify a name")
+	}
+	if protected, err := d.protectedBranchForRepo(repo, branch); err == nil && protected {
+		return workspaceStatusErr(409, "protected_branch",
+			"branch %q in repository %q is protected by its workspace environment policy", branch, repo)
 	}
 	// Serialize the branch-mutation lifecycle (journal, atomic head move,
 	// trigger, journal completion) so two retargets of one branch cannot

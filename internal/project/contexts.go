@@ -145,6 +145,11 @@ type ContextSummary struct {
 	Project        string `json:"project"`
 	AuthConfigured bool   `json:"authConfigured"`
 	AuthSource     string `json:"authSource"`
+	// Workspace, Environment, and EnvironmentSource are additive when a
+	// workspace binding selected or annotated the context.
+	Workspace         string `json:"workspace,omitempty"`
+	Environment       string `json:"environment,omitempty"`
+	EnvironmentSource string `json:"environmentSource,omitempty"`
 }
 
 // ResolvedContext is a selected context with its auth source resolved at use

@@ -7,6 +7,7 @@ Starter project generated from the `document-ocr` template.
 - `sandman.yaml`: project definition with one pipeline, `ocr`.
 - `data/receipt.pgm`: deterministic P2 ASCII PGM sample document.
 - `.sandman/contexts.yaml`: local `dev` context (no secrets).
+- `.sandman/workspace.yaml`: local `dev` workspace/environment binding.
 
 ## Pipeline
 

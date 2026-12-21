@@ -309,3 +309,53 @@ func (c *Client) GetWorkspaceResourceOwner(kind, name string) (WorkspaceOwnershi
 	err := c.do("GET", "/api/v1/ownership/"+url.PathEscape(kind)+"/"+url.PathEscape(name), nil, &out)
 	return out, err
 }
+
+// WorkspaceHealthScope lists the owned resources included in an environment
+// health view. Names are sorted deterministically.
+type WorkspaceHealthScope struct {
+	Workspace    string   `json:"workspace"`
+	Environment  string   `json:"environment"`
+	Repositories []string `json:"repositories"`
+	Pipelines    []string `json:"pipelines"`
+	Deployments  []string `json:"deployments"`
+}
+
+// WorkspaceEnvironmentHealth is the derived read-only health report for one
+// workspace environment. It reuses the daemon health component shapes but
+// filters pipelines, queue, deliveries, quotas, and alerts to resources owned
+// by the environment. Unknown capacity remains explicitly unknown.
+type WorkspaceEnvironmentHealth struct {
+	SchemaVersion             int                  `json:"schemaVersion"`
+	Workspace                 string               `json:"workspace"`
+	Environment               string               `json:"environment"`
+	Kind                      string               `json:"kind,omitempty"`
+	Enabled                   bool                 `json:"enabled"`
+	Owner                     string               `json:"owner,omitempty"`
+	Runbook                   string               `json:"runbook,omitempty"`
+	GeneratedAt               string               `json:"generatedAt"`
+	Status                    string               `json:"status"`
+	Scope                     WorkspaceHealthScope `json:"scope"`
+	Pipelines                 PipelinesHealth      `json:"pipelines"`
+	Queue                     QueueHealth          `json:"queue"`
+	PendingDeliveries         int                  `json:"pendingDeliveries"`
+	PendingCommitDeliveries   int                  `json:"pendingCommitDeliveries"`
+	PendingTriggerDeliveries  int                  `json:"pendingTriggerDeliveries"`
+	OldestUndeliveredRevision *UndeliveredRevision `json:"oldestUndeliveredRevision"`
+	QuotaEnabled              bool                 `json:"quotaEnabled"`
+	QuotaActiveJobs           int                  `json:"quotaActiveJobs"`
+	QuotaWaitingJobs          int                  `json:"quotaWaitingJobs"`
+	Storage                   StorageHealth        `json:"storage"`
+	DiskPressureState         string               `json:"diskPressureState,omitempty"`
+	AdmissionsPaused          bool                 `json:"admissionsPaused,omitempty"`
+	Alerts                    []HealthAlert        `json:"alerts"`
+	Issues                    []HealthIssue        `json:"issues"`
+	PolicyWarnings            []string             `json:"policyWarnings,omitempty"`
+}
+
+// GetWorkspaceEnvironmentHealth fetches the derived read-only health view for
+// one workspace environment.
+func (c *Client) GetWorkspaceEnvironmentHealth(name, environment string) (WorkspaceEnvironmentHealth, error) {
+	var out WorkspaceEnvironmentHealth
+	err := c.do("GET", "/api/v1/workspaces/"+url.PathEscape(name)+"/environments/"+url.PathEscape(environment)+"/health", nil, &out)
+	return out, err
+}

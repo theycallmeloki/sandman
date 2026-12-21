@@ -7,6 +7,7 @@ Starter project generated from the `image-processing` template.
 - `sandman.yaml`: project definition with one pipeline, `process`.
 - `data/sample.ppm`: deterministic P3 ASCII PPM sample image.
 - `.sandman/contexts.yaml`: local `dev` context (no secrets).
+- `.sandman/workspace.yaml`: local `dev` workspace/environment binding.
 
 ## Pipeline
 

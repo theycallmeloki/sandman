@@ -54,6 +54,38 @@ A job's resource request uses pipeline `resourceRequests` (falling back to
 `resourceRequests.gpu` times parallelism constant, default 1) and always
 counts as one concurrency unit.
 
+## Workspace and environment scopes
+
+Workspace declarations integrate additively with quota configuration and
+admission:
+
+- Config may declare additive `workspaces` limits keyed by workspace name and
+  `environments` limits keyed by `workspace/environment`. `overrides` accept
+  the additional `workspace` (name = workspace) and `environment` (name =
+  `workspace/environment`) scopes. Unknown/unsafe scope names and malformed
+  environment keys are rejected by `PUT /api/v1/quotas`.
+- An environment's `quotas` declaration (`enabled` defaults true when
+  declared, `defaultAdmission`, `limits`, and `overrides`) is merged into
+  admission evaluation for pipelines owned by that environment. A declared
+  `limits` block defines the environment scope; overrides may target
+  `workspace`, `environment`, `project`, or `pipeline` names within that
+  environment. `enabled: false` disables the declaration. Environment
+  overrides win priority ties against daemon-global overrides.
+- Effective admission evaluates fleet → workspace → environment → project →
+  pipeline scopes; each configured scope must have capacity. `admission` is
+  resolved from the scope limit, then the environment declaration's
+  `defaultAdmission`, then the daemon default. Refusal diagnostics carry
+  `scope` (`workspace` or `environment`), `name` (`workspace` or
+  `workspace/environment`), dimension, limit, usage, requested amount, and
+  effective admission mode.
+- Reservations persist their resolved `workspace` and `environment` owner and
+  `JobQuotaDecision` records the same owner. `GET /api/v1/quotas/status` adds
+  additive `workspaceUsage` and `environmentUsage` maps plus additive
+  `workspaceLimits` and `environmentLimits` effective-limit maps and
+  `workspace`/`environment` fields on active and waiting jobs; existing
+  fleet/project/pipeline fields remain unchanged. Unowned legacy resources
+  resolve to the implicit `default/default` scope.
+
 ## Admission and accounting
 
 Admission runs centrally after the queued job record is durable and before
@@ -75,7 +107,7 @@ the per-pipeline execution gate; propagated-failure stages are not admitted.
 Active reservations are persisted to `quotas/state.json`. On daemon restart
 the manager reloads them and drops any reservation whose job record is
 missing or terminal; reservations for queued/running jobs continue to count.
-`GET /api/v1/quotas/status` reports config, fleet/project/pipeline active
+`GET /api/v1/quotas/status` reports config, fleet/workspace/environment/project/pipeline active
 usage, active jobs, waiting jobs, and JSON diagnostics for any over-limit
 active usage. Admission and accounting tests are in `quotas_test.go`
 (`TestQuotaConfigValidationAPIAndPersistence`,

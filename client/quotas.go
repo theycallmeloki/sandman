@@ -38,7 +38,11 @@ type QuotaConfig struct {
 	Fleet            QuotaLimits            `json:"fleet"`
 	Projects         map[string]QuotaLimits `json:"projects,omitempty"`
 	Pipelines        map[string]QuotaLimits `json:"pipelines,omitempty"`
-	Overrides        []QuotaOverride        `json:"overrides,omitempty"`
+	// Workspaces and Environments are additive scopes keyed by workspace
+	// name and "workspace/environment" respectively.
+	Workspaces   map[string]QuotaLimits `json:"workspaces,omitempty"`
+	Environments map[string]QuotaLimits `json:"environments,omitempty"`
+	Overrides    []QuotaOverride        `json:"overrides,omitempty"`
 }
 
 // QuotaUsage is aggregated active usage for a scope.
@@ -55,6 +59,8 @@ type QuotaActiveJob struct {
 	JobID       string `json:"jobId"`
 	Pipeline    string `json:"pipeline"`
 	Project     string `json:"project,omitempty"`
+	Workspace   string `json:"workspace,omitempty"`
+	Environment string `json:"environment,omitempty"`
 	CPUMillis   int64  `json:"cpuMillis,omitempty"`
 	MemoryBytes int64  `json:"memoryBytes,omitempty"`
 	DiskBytes   int64  `json:"diskBytes,omitempty"`
@@ -64,21 +70,24 @@ type QuotaActiveJob struct {
 
 // QuotaWaitingJob is one job waiting on queue-mode admission.
 type QuotaWaitingJob struct {
-	JobID    string `json:"jobId"`
-	Pipeline string `json:"pipeline"`
-	Project  string `json:"project,omitempty"`
-	Reason   string `json:"reason,omitempty"`
+	JobID       string `json:"jobId"`
+	Pipeline    string `json:"pipeline"`
+	Project     string `json:"project,omitempty"`
+	Workspace   string `json:"workspace,omitempty"`
+	Environment string `json:"environment,omitempty"`
+	Reason      string `json:"reason,omitempty"`
 }
 
 // QuotaDiagnostic reports an exceeded scope or admission failure.
 type QuotaDiagnostic struct {
-	Scope     string `json:"scope"` // fleet | project | pipeline
+	Scope     string `json:"scope"` // fleet | workspace | environment | project | pipeline
 	Name      string `json:"name,omitempty"`
 	Dimension string `json:"dimension"` // cpuMillis | memoryBytes | diskBytes | concurrency | gpus
 	Limit     int64  `json:"limit"`
 	Usage     int64  `json:"usage"`
 	Requested int64  `json:"requested,omitempty"`
 	Admission string `json:"admission,omitempty"`
+	Reason    string `json:"reason,omitempty"`
 	Message   string `json:"message,omitempty"`
 }
 
@@ -88,6 +97,8 @@ type JobQuotaDecision struct {
 	SchemaVersion int               `json:"schemaVersion"`
 	Status        string            `json:"status"`
 	Enforced      bool              `json:"enforced"`
+	Workspace     string            `json:"workspace,omitempty"`
+	Environment   string            `json:"environment,omitempty"`
 	Reason        string            `json:"reason,omitempty"`
 	Diagnostics   []QuotaDiagnostic `json:"diagnostics,omitempty"`
 }
@@ -95,17 +106,21 @@ type JobQuotaDecision struct {
 // QuotaStatus is returned by GET/PUT /api/v1/quotas and
 // GET /api/v1/quotas/status.
 type QuotaStatus struct {
-	SchemaVersion    int                   `json:"schemaVersion"`
-	GeneratedAt      string                `json:"generatedAt"`
-	Enabled          bool                  `json:"enabled"`
-	DefaultAdmission string                `json:"defaultAdmission"`
-	Config           QuotaConfig           `json:"config"`
-	FleetUsage       QuotaUsage            `json:"fleetUsage"`
-	ProjectUsage     map[string]QuotaUsage `json:"projectUsage,omitempty"`
-	PipelineUsage    map[string]QuotaUsage `json:"pipelineUsage,omitempty"`
-	ActiveJobs       []QuotaActiveJob      `json:"activeJobs"`
-	WaitingJobs      []QuotaWaitingJob     `json:"waitingJobs"`
-	Diagnostics      []QuotaDiagnostic     `json:"diagnostics"`
+	SchemaVersion     int                    `json:"schemaVersion"`
+	GeneratedAt       string                 `json:"generatedAt"`
+	Enabled           bool                   `json:"enabled"`
+	DefaultAdmission  string                 `json:"defaultAdmission"`
+	Config            QuotaConfig            `json:"config"`
+	FleetUsage        QuotaUsage             `json:"fleetUsage"`
+	ProjectUsage      map[string]QuotaUsage  `json:"projectUsage,omitempty"`
+	PipelineUsage     map[string]QuotaUsage  `json:"pipelineUsage,omitempty"`
+	WorkspaceUsage    map[string]QuotaUsage  `json:"workspaceUsage,omitempty"`
+	EnvironmentUsage  map[string]QuotaUsage  `json:"environmentUsage,omitempty"`
+	WorkspaceLimits   map[string]QuotaLimits `json:"workspaceLimits,omitempty"`
+	EnvironmentLimits map[string]QuotaLimits `json:"environmentLimits,omitempty"`
+	ActiveJobs        []QuotaActiveJob       `json:"activeJobs"`
+	WaitingJobs       []QuotaWaitingJob      `json:"waitingJobs"`
+	Diagnostics       []QuotaDiagnostic      `json:"diagnostics"`
 }
 
 // Quotas fetches current quota config, accounting, and diagnostics.

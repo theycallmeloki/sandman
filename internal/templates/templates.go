@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 
+	projectpkg "sandman/internal/project"
 	"sandman/internal/store"
 )
 
@@ -33,12 +34,13 @@ var TemplateNames = []string{
 }
 
 const (
-	TemplateVersion = 1
-	ManifestSchema  = 1
-	RoleManaged     = "managed"
-	RoleSeeded      = "seeded"
-	manifestPath    = ".sandman/template.json"
-	contextsPath    = ".sandman/contexts.yaml"
+	TemplateVersion       = 1
+	ManifestSchema        = 1
+	RoleManaged           = "managed"
+	RoleSeeded            = "seeded"
+	manifestPath          = ".sandman/template.json"
+	contextsPath          = ".sandman/contexts.yaml"
+	workspaceBindingsPath = ".sandman/workspace.yaml"
 )
 
 //go:embed all:fixtures
@@ -197,6 +199,18 @@ func Build(template, project string) (*Scaffold, error) {
 
 	out.Files[contextsPath] = []byte(contextsYAML(project))
 	out.Roles[contextsPath] = RoleSeeded
+
+	bindingsBytes, err := projectpkg.WorkspaceBindingsYAML(projectpkg.WorkspaceBindings{
+		APIVersion:   projectpkg.WorkspaceBindingsAPIVersion,
+		Kind:         projectpkg.WorkspaceBindingsKind,
+		Workspace:    project,
+		Environments: map[string]projectpkg.WorkspaceBinding{"dev": {Context: "dev"}},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("render workspace bindings: %w", err)
+	}
+	out.Files[workspaceBindingsPath] = bindingsBytes
+	out.Roles[workspaceBindingsPath] = RoleSeeded
 
 	// Deterministic sample file ordering and manifest content.
 	sampleDirs := []string{"data"}

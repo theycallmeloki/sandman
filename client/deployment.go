@@ -41,6 +41,10 @@ type DeploymentRequest struct {
 	RequestHash    string   `json:"requestHash,omitempty"`
 	Project        string   `json:"project,omitempty"`
 	Repos          []string `json:"repos,omitempty"`
+	// Workspace and Environment optionally bind the deployment's created
+	// repositories and pipelines to an explicit workspace environment.
+	Workspace   string `json:"workspace,omitempty"`
+	Environment string `json:"environment,omitempty"`
 }
 
 // DeploymentOp is one applied operation in a deployment outcome.
@@ -60,6 +64,8 @@ type DeploymentOutcome struct {
 	IdempotencyKey string         `json:"idempotencyKey,omitempty"`
 	RequestHash    string         `json:"requestHash,omitempty"`
 	Project        string         `json:"project,omitempty"`
+	Workspace      string         `json:"workspace,omitempty"`
+	Environment    string         `json:"environment,omitempty"`
 	Status         string         `json:"status"`
 	Repos          []string       `json:"repos,omitempty"`
 	CreatedRepos   []string       `json:"createdRepos,omitempty"`

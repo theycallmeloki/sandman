@@ -51,7 +51,12 @@ func newApplyCmd() *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("apply: %w", err)
 				}
-				res, err := project.ApplyPlanWithOptions(c, p, pl, project.ApplyOptions{IdempotencyKey: idempotencyKey})
+				applyOpts := project.ApplyOptions{IdempotencyKey: idempotencyKey}
+				if ctxSummary != nil {
+					applyOpts.Workspace = ctxSummary.Workspace
+					applyOpts.Environment = ctxSummary.Environment
+				}
+				res, err := project.ApplyPlanWithOptions(c, p, pl, applyOpts)
 				if err != nil {
 					return fmt.Errorf("apply: %w", err)
 				}

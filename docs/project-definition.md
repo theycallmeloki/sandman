@@ -418,3 +418,45 @@ carries arrays for `repos`,
 `transactions.open`, and `transactions.interrupted`. Human output is
 rendered from the same report object, naming the same status, versions,
 drift, health, failure hints, and transaction state.
+
+## Workspace and environment bindings
+
+Project commands integrate with the control-plane workspace model (ADR 0013)
+through an additive, secret-free project file `.sandman/workspace.yaml`
+(`apiVersion: sandman.workspace-bindings/v1`, `kind: WorkspaceBindings`).
+`init` seeds it alongside `.sandman/contexts.yaml` with the project's `dev`
+environment bound to the `dev` context. Existing v1 projects without the file
+remain valid; `sandman workspace migrate-contexts` generates it from an
+existing contexts file.
+
+- `--environment <name>` on `plan`, `apply`, and `status` resolves the
+  environment through `.sandman/workspace.yaml` to its bound context. The
+  context still owns the address/endpoint and auth; bindings never contain
+  credentials. `--context` continues to work and gains additive
+  workspace/environment summary metadata when a binding maps that context.
+- Supplying both `--context` and `--environment` requires them to resolve to
+  the same bound environment/context; otherwise the command fails with
+  `conflicting_environment_selection` (`usage_error`, exit `2`) before any
+  daemon request.
+- The additive context summary (`context` in plan/apply/status JSON) gains
+  `workspace`, `environment`, and `environmentSource` (`explicit` or
+  `binding`) fields when applicable.
+- Applying with a selected environment sends the workspace/environment with
+  the deployment request. The control plane verifies the environment exists,
+  rejects an environment with deployment bindings that do not reference the
+  project (`workspace_project_binding_mismatch`, 409), and assigns created
+  repositories and applied pipelines to that environment's exclusive
+  ownership. Repositories or pipelines owned by another explicit environment
+  conflict (`resource_owned_by_other_environment`, 409).
+- Environment declarations then participate in feature behavior: promotion
+  policies gate promotion planning/apply, environment quotas join quota
+  admission and accounting, environment retention declarations tighten the
+  matching jobs/logs/deliveries, and environment health is readable through
+  `GET /api/v1/workspaces/{name}/environments/{environment}/health` and
+  `sandman workspace health <workspace> <environment>`. Unowned legacy
+  resources continue to resolve to the implicit `default/default`
+  workspace/environment.
+See [local-workflows.md](local-workflows.md)
+for the binding file schema and migration commands, and
+[quotas.md](quotas.md), [storage-retention.md](storage-retention.md),
+[promotion.md](promotion.md) for the environment-scoped feature rules.

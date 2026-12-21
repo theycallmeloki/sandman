@@ -115,6 +115,16 @@ func renderQuotaStatus(w io.Writer, st client.QuotaStatus) {
 		_, _ = fmt.Fprintf(w, "  pipeline %s: cpuMillis=%d memoryBytes=%d diskBytes=%d concurrency=%d gpus=%d\n",
 			name, u.CPUMillis, u.MemoryBytes, u.DiskBytes, u.Concurrency, u.GPUs)
 	}
+	for _, name := range sortedQuotaUsageKeys(st.WorkspaceUsage) {
+		u := st.WorkspaceUsage[name]
+		_, _ = fmt.Fprintf(w, "  workspace %s: cpuMillis=%d memoryBytes=%d diskBytes=%d concurrency=%d gpus=%d\n",
+			name, u.CPUMillis, u.MemoryBytes, u.DiskBytes, u.Concurrency, u.GPUs)
+	}
+	for _, name := range sortedQuotaUsageKeys(st.EnvironmentUsage) {
+		u := st.EnvironmentUsage[name]
+		_, _ = fmt.Fprintf(w, "  environment %s: cpuMillis=%d memoryBytes=%d diskBytes=%d concurrency=%d gpus=%d\n",
+			name, u.CPUMillis, u.MemoryBytes, u.DiskBytes, u.Concurrency, u.GPUs)
+	}
 	_, _ = fmt.Fprintf(w, "  active jobs: %d, waiting jobs: %d, diagnostics: %d\n",
 		len(st.ActiveJobs), len(st.WaitingJobs), len(st.Diagnostics))
 	for _, d := range st.Diagnostics {

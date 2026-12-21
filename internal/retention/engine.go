@@ -33,6 +33,26 @@ type Engine struct {
 	RetentionMu *sync.Mutex
 	SweepMu     *sync.Mutex
 	Logf        func(format string, args ...any)
+
+	// JobPolicy and DeliveryPolicy optionally resolve a per-resource policy
+	// (for example workspace/environment retention declarations). Nil keeps
+	// the daemon-wide Policy unchanged.
+	JobPolicy      func(job client.Job) Policy
+	DeliveryPolicy func(rec publication.Record) Policy
+}
+
+func (e *Engine) policyForJob(job client.Job) Policy {
+	if e.JobPolicy != nil {
+		return e.JobPolicy(job)
+	}
+	return e.Policy
+}
+
+func (e *Engine) policyForDelivery(rec publication.Record) Policy {
+	if e.DeliveryPolicy != nil {
+		return e.DeliveryPolicy(rec)
+	}
+	return e.Policy
 }
 
 func (e *Engine) activeJobCount() int {
@@ -64,15 +84,27 @@ func (e *Engine) Plan(now time.Time) (client.RetentionPlan, error) {
 		PendingDeliveries: e.pendingDeliveryCount(),
 	}
 
-	jobs, err := PlanJobScratch(e.StateDir, e.Jobs, now, e.Policy.JobScratch, e.Policy.JobViews)
+	scratchPolicy := e.JobPolicy
+	if e.Policy.JobScratch <= 0 && e.Policy.JobViews <= 0 {
+		scratchPolicy = nil
+	}
+	logPolicy := e.JobPolicy
+	if e.Policy.Logs <= 0 {
+		logPolicy = nil
+	}
+	deliveryPolicy := e.DeliveryPolicy
+	if e.Policy.Deliveries <= 0 {
+		deliveryPolicy = nil
+	}
+	jobs, err := planJobScratchWithPolicy(e.StateDir, e.Jobs, now, e.Policy, scratchPolicy)
 	if err != nil {
 		return plan, fmt.Errorf("retention plan: job scratch: %w", err)
 	}
-	logs, err := PlanLogs(e.StateDir, e.Jobs, now, e.Policy.Logs)
+	logs, err := planLogsWithPolicy(e.StateDir, e.Jobs, now, e.Policy, logPolicy)
 	if err != nil {
 		return plan, fmt.Errorf("retention plan: logs: %w", err)
 	}
-	deliveries, err := PlanDeliveries(e.Deliveries, now, e.Policy.Deliveries)
+	deliveries, err := planDeliveriesWithPolicy(e.Deliveries, now, e.Policy, deliveryPolicy)
 	if err != nil {
 		return plan, fmt.Errorf("retention plan: deliveries: %w", err)
 	}
@@ -104,7 +136,25 @@ func (e *Engine) Plan(now time.Time) (client.RetentionPlan, error) {
 // PruneJobDirs runs one job scratch/view retention sweep under the engine's
 // configured state and serialization lock.
 func (e *Engine) PruneJobDirs(now time.Time, olderThan time.Duration, dryRun bool, dirs []string, limit int, after string) (int, string, error) {
-	return PruneJobDirs(e.StateDir, e.Jobs, now, olderThan, dryRun, dirs, limit, after, e.RetentionMu)
+	policyFor := e.JobPolicy
+	if policyFor != nil && olderThan != e.Policy.JobScratch && olderThan != e.Policy.JobViews &&
+		(e.Policy.JobScratch > 0 || e.Policy.JobViews > 0) {
+		// An explicit sweep duration is an operator override; keep its
+		// exact legacy semantics.
+		policyFor = nil
+	}
+	if policyFor != nil {
+		baseFor := policyFor
+		policyFor = func(j client.Job) Policy {
+			pol := baseFor(j)
+			if pol.JobScratch <= 0 && pol.JobViews <= 0 {
+				pol.JobScratch = olderThan
+				pol.JobViews = olderThan
+			}
+			return pol
+		}
+	}
+	return pruneJobDirsWithPolicy(e.StateDir, e.Jobs, now, olderThan, dryRun, dirs, limit, after, e.RetentionMu, policyFor)
 }
 
 // PruneLogs runs one log retention sweep under the engine's sweep lock.
@@ -113,7 +163,21 @@ func (e *Engine) PruneLogs(now time.Time, olderThan time.Duration, dryRun bool, 
 		e.SweepMu.Lock()
 		defer e.SweepMu.Unlock()
 	}
-	return PruneLogs(e.StateDir, e.Jobs, now, olderThan, dryRun, limit, after)
+	policyFor := e.JobPolicy
+	if policyFor != nil && e.Policy.Logs > 0 && olderThan != e.Policy.Logs {
+		policyFor = nil
+	}
+	if policyFor != nil {
+		baseFor := policyFor
+		policyFor = func(j client.Job) Policy {
+			pol := baseFor(j)
+			if pol.Logs <= 0 {
+				pol.Logs = olderThan
+			}
+			return pol
+		}
+	}
+	return pruneLogsWithPolicy(e.StateDir, e.Jobs, now, olderThan, dryRun, limit, after, e.Policy, policyFor)
 }
 
 // CompactDeliveries compacts terminal delivery history before cutoff.
@@ -157,9 +221,27 @@ func (e *Engine) Apply(confirm bool, now time.Time) (client.RetentionApplyResult
 			errs = append(errs, fmt.Errorf("logs: %w", err))
 		}
 	}
-	if e.Policy.Deliveries > 0 && stateinventory.HasRetentionMode(stateinventory.RetentionDeliveryCompaction) {
-		if _, err := e.CompactDeliveries(now.Add(-e.Policy.Deliveries)); err != nil {
-			errs = append(errs, fmt.Errorf("terminal deliveries: %w", err))
+	if stateinventory.HasRetentionMode(stateinventory.RetentionDeliveryCompaction) {
+		var cerr error
+		if e.DeliveryPolicy != nil {
+			if pc, ok := e.Deliveries.(interface {
+				CompactTerminalPolicy(func(rec publication.Record, path string) (time.Time, bool)) (publication.CompactionReport, error)
+			}); ok {
+				_, cerr = pc.CompactTerminalPolicy(func(rec publication.Record, _ string) (time.Time, bool) {
+					pol := e.policyForDelivery(rec)
+					if pol.Deliveries <= 0 {
+						return time.Time{}, false
+					}
+					return now.Add(-pol.Deliveries), true
+				})
+			} else if e.Policy.Deliveries > 0 {
+				_, cerr = e.CompactDeliveries(now.Add(-e.Policy.Deliveries))
+			}
+		} else if e.Policy.Deliveries > 0 {
+			_, cerr = e.CompactDeliveries(now.Add(-e.Policy.Deliveries))
+		}
+		if cerr != nil {
+			errs = append(errs, fmt.Errorf("terminal deliveries: %w", cerr))
 		}
 	}
 	if ActiveJobsBlockBlobGC(plan.ActiveJobs) {

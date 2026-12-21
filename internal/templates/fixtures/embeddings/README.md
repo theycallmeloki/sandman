@@ -7,6 +7,7 @@ Starter project generated from the `embeddings` template.
 - `sandman.yaml`: project definition with one pipeline, `embed`.
 - `data/corpus.jsonl`: deterministic sample corpus.
 - `.sandman/contexts.yaml`: local `dev` context (no secrets).
+- `.sandman/workspace.yaml`: local `dev` workspace/environment binding.
 
 ## Pipeline
 
