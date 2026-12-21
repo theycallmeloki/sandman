@@ -96,6 +96,10 @@ jobs:
         timeout-minutes: 10
         run: make test-backup-properties
 
+      - name: Long-chain workflow invariant harness
+        timeout-minutes: 10
+        run: make test-workflow-invariants
+
       - name: Mixed-version compatibility matrix
         timeout-minutes: 10
         run: make test-compatibility

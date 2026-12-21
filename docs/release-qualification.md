@@ -23,6 +23,7 @@ or opt-in release-review jobs, documented in
 | M11 deep-check consistency fixtures | `make test-deep-check` | bounded tests in `./internal/consistency` (`TestPerCheckViolations`, `TestDefaultDoesNotHashAndVerifyBlobsDoes`, `TestAllowancesAndInFlight`, `TestScopesAndErrors`, `TestExplicitJobDeletionAndBackupAllowances`, `TestBoundsAndDeterminism`), `TestDeepCheckAPIContractAndReadOnly` in `.`, `TestCheckDeepCLIContract` in `./internal/cli`, and `TestRunDrillDeepValid`/`TestRunDrillDeepViolationAndSkipRecordCheck` in `./internal/backup`, each `-count=1 -timeout 5m` | failing `TestPerCheck...`/`TestDeepCheck...`/`TestCheckDeep...`/`TestRunDrillDeep...` name names the finding/contract |
 | M11 backup property and fault-injection fixtures | `make test-backup-properties` | bounded tests in `.` (`TestBackupConcurrentWritesRestoreProperty`, capture barrier/all-roots/backfill/archive/reverse-reference/restored-daemon properties, and `TestPersistenceFault*`) plus `TestSemanticVerifier*`/`TestCapturePlanOrdersDependentsBeforeTargets` in `./internal/backup`, each `-count=1 -timeout 5m` | failing property/fault test name names the concurrent backup, restore, or boundary invariant |
 | Deterministic lifecycle models | `make test-lifecycle` | bounded seeded campaigns in `./internal/lifecycle` (`seeds=1..32`, max-steps `64`, 30s per-campaign ceiling, 5m timeout by default) | failing seed/iteration, trace, and 1-minimal shrunk trace |
+| Long-chain workflow invariants | `make test-workflow-invariants` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestWorkflowInvariantLongChain$' .` (one deterministic in-process chain: ingest -> train -> validate -> promote -> backfill -> replay -> backup -> restore -> rollback -> GC -> replay again; [workflow-invariants.md](workflow-invariants.md)) | `workflow invariant stage "<stage>": ...` naming the failing stage and invariant |
 | JSON output contracts | `make test-json-contracts` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run 'JSONContract' . ./client ./internal/cli ./internal/project` | failing contract test name and package |
 | Architecture boundaries | `make test-architecture` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestArchitectureBoundary' .` | forbidden import / mutable package state / forbidden source offender |
 | Mixed-version compatibility matrix | `make test-compatibility` | `go test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .` (old/new CLI/daemon/worker wire contracts, state/backup fixtures, expected outcomes in `testdata/compatibility/expected-outcomes.json`) | failing matrix or compatibility contract test name |
@@ -85,7 +86,8 @@ Release qualification also gates the declared feature qualification levels:
 
  `make release-qualify` runs the deterministic gate set:
 lifecycle/state docs policy, third-audit, fourth-audit, M11 deep-check
-fixtures, M11 backup property/fault-injection fixtures, lifecycle, JSON
+fixtures, M11 backup property/fault-injection fixtures, lifecycle,
+long-chain workflow invariants, JSON
 contracts, architecture boundaries, compatibility matrix, released-binary
 compatibility harness self-test, M11 bounded benchmark profile, reference
 document-intelligence workflow, benchmark history tool tests, qualification
@@ -159,7 +161,8 @@ docs check only.
 - `correctness`: store/root/transactions correctness regressions,
   `make test-third-audit`, `make test-fourth-audit`, `make test-deep-check`,
   `make test-backup-properties`, `make test-lifecycle`,
-  `make test-json-contracts`, `make test-architecture`,
+  `make test-workflow-invariants`, `make test-json-contracts`,
+  `make test-architecture`,
   `make test-compatibility`, `make test-compatibility-binary`,
   `make benchmark-m11`, `make benchmark-budgets`, `make benchmark-smoke`,
   and the bounded process-backend conformance subset.
@@ -172,11 +175,13 @@ timeout, and use no retries or `continue-on-error`.
 `.github/workflows/nightly.yml` runs the same bounded M11 target set in a
 dedicated `m11-qualification` job (`make test-deep-check`,
 `make test-backup-properties`, `make test-compatibility`,
-`make test-compatibility-binary`, `make benchmark-m11`) with per-step
-timeouts, alongside the existing full stress/race/conformance/100k jobs.
-`.github/workflows/release.yml` runs `make qualify-m11` in a dedicated
-`m11-qualification` job that the `release` job depends on, so an M11 fixture
-or budget regression blocks publishing a release.
+`make test-compatibility-binary`, `make benchmark-m11`), plus the
+long-chain workflow invariant harness (`make test-workflow-invariants`), with
+per-step timeouts, alongside the existing full stress/race/conformance/100k
+jobs. `.github/workflows/release.yml` runs `make qualify-m11` and
+`make test-workflow-invariants` in a dedicated `m11-qualification` job that
+the `release` job depends on, so an M11 fixture, workflow invariant, or
+budget regression blocks publishing a release.
 
  `.github/workflows/sdk.yml` keeps the Python SDK path bounded and
 deterministic: superseded runs are canceled, unit tests/build/install smoke

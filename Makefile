@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-third-audit test-fourth-audit test-deep-check test-backup-properties test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-m11 check-lifecycle-docs-policy check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-m11 release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-third-audit test-fourth-audit test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-m11 check-lifecycle-docs-policy check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-m11 release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -112,6 +112,17 @@ test-lifecycle:
 	SANDMAN_LIFECYCLE_MAX_STEPS="$(LIFECYCLE_MAX_STEPS)" \
 	SANDMAN_LIFECYCLE_MAX_SECONDS="$(LIFECYCLE_MAX_SECONDS)" \
 	$(GO) test -count=1 -timeout $(LIFECYCLE_TIMEOUT) ./internal/lifecycle
+
+# test-workflow-invariants: bounded deterministic long-chain workflow harness
+# (docs/workflow-invariants.md). One in-process chain through the real daemon
+# HTTP API and store: ingest -> train -> validate -> promote -> backfill ->
+# replay -> backup -> restore -> rollback -> GC -> replay again, with
+# assertions and stage-labelled failures at every stage. Wired into
+# release-qualify, scripts/release-check.sh, CI correctness, nightly, and the
+# release qualification job.
+test-workflow-invariants:
+	@echo "==> long-chain workflow invariant harness"
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestWorkflowInvariantLongChain$$' .
 
 # test-json-contracts: stable JSON output/error-envelope contracts
 # (docs/json-contracts.md). The unanchored regex picks up both
@@ -299,7 +310,8 @@ qualify-m11: test-deep-check test-backup-properties test-compatibility test-comp
 # release-qualify: run the bounded deterministic release qualification gates
 # locally (the same gates wired into CI and scripts/release-check.sh):
 # lifecycle docs policy, third-audit, fourth-audit, M11 deep-check fixtures,
-# M11 backup property/fault-injection fixtures, lifecycle, JSON contracts,
+# M11 backup property/fault-injection fixtures, lifecycle, long-chain workflow
+# invariants, JSON contracts,
 # architecture boundaries, M11 compatibility matrix tests, released-binary
 # compatibility harness self-test, M11 bounded benchmark profile, reference
 # document-intelligence workflow, benchmark history tool tests, qualification
@@ -310,7 +322,7 @@ qualify-m11: test-deep-check test-backup-properties test-compatibility test-comp
 # profile, `make test-compatibility-releases` or the compatibility-releases
 # workflow for the real released-binary matrix, and CI/nightly for the
 # docker-backed conformance shards.
-release-qualify: check-lifecycle-docs-policy test-third-audit test-fourth-audit test-deep-check test-backup-properties test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary benchmark-m11 test-reference-document-intelligence test-benchmark-history check-qualification-registry check-qualification-matrix benchmark-budgets
+release-qualify: check-lifecycle-docs-policy test-third-audit test-fourth-audit test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-architecture test-compatibility test-compatibility-binary benchmark-m11 test-reference-document-intelligence test-benchmark-history check-qualification-registry check-qualification-matrix benchmark-budgets
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and
