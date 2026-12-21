@@ -68,7 +68,7 @@ exist.
 | `deliveries` | 1 | `0→1` baseline: delivery journal records read-compatible; `.index` is derived. |
 | `events` | 1 | `0→1` baseline: durable structured event log under `events/` (`schemaVersion: 1` envelope segments, `meta.json` log identity, rebuildable dedupe index, additive `subscriptions/` and `deliveries/` subscription runtime records); missing log initializes and torn active tails truncate; newer record schema versions are refused. |
 | `health` | 1 | `0→1` baseline: durable counters under `health/state.json`; missing/corrupt state resets safely. |
-| `indexes` | 1 | `0→1` baseline: rebuildable job index (`sandman.job.index v1`); mismatch rebuilds. |
+| `indexes` | 1 | `0→1` baseline: rebuildable job index (`sandman.job.index v1`) and reverse provenance index (`sandman.provenance.index v1`, `projectionVersion` 1, `classifierRulesVersion` 1). Missing, corrupt, or version-mismatched derived files rebuild deterministically from authoritative records; no authoritative record rewrite or version bump is required, and legacy pre-index state backfills lazily on first lookup/observer. |
 | `jobs` | 1 | `0→1`: materialize `schemaVersion: 1` on embedded job manifests that predate the field; job/manifest fields preserved. Records without a manifest are untouched. Newer embedded manifest schemaVersion is refused. |
 | `journal` | 1 | `0→1` baseline: operation-journal hints only; unknown fields ignored and terminals verified against durable state. |
 | `logs` | 1 | `0→1` baseline: append-only JSONL telemetry, additive field rules. |

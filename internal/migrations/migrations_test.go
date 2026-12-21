@@ -391,6 +391,7 @@ func seedFamilyFixture(t *testing.T, state, family string) map[string]string {
 		files["health/state.json"] = `{"lastSuccessfulBackup":"2025-01-01T00:00:00Z"}`
 	case "indexes":
 		files["indexes/jobs.jsonl"] = "sandman.job.index v1\n"
+		files["indexes/provenance.jsonl"] = `{"format":"sandman.provenance.index","version":1,"projectionVersion":1,"classifierRulesVersion":1}` + "\n"
 	case "jobs":
 		files["jobs/job-a/job.json"] = `{"id":"job-a","pipeline":"web","state":"success","manifest":{"id":"m1","schemaVersion":0,"state":"success"}}`
 	case "journal":
@@ -852,5 +853,53 @@ func TestRegistrySchemaVersionsStable(t *testing.T) {
 	versions["jobs"] = 99
 	if BuiltinRegistry().CurrentVersion("jobs") != 1 {
 		t.Fatal("SchemaVersions returned shared mutable state")
+	}
+}
+
+// TestIndexesDerivedProjectionStaysBaselineAndBackfillsLazily pins ADR 0010
+// §7: derived index files need no authoritative metadata migration step. A
+// pre-index state directory with jobs/repos/pipelines and no
+// indexes/provenance.jsonl applies cleanly, leaves every authoritative record
+// byte-for-byte unchanged, and does not create the derived projection file;
+// the daemon rebuilds/backfills it lazily from authoritative records.
+func TestIndexesDerivedProjectionStaysBaselineAndBackfillsLazily(t *testing.T) {
+	r := BuiltinRegistry()
+	if v := r.CurrentVersion("indexes"); v != 1 {
+		t.Fatalf("indexes family current version = %d, want 1 (derived index has no authoritative migration step)", v)
+	}
+	state := t.TempDir()
+	files := map[string]string{
+		"jobs/job-a/job.json":                      `{"id":"job-a","pipeline":"web","state":"success","outputCommit":"c0000000000000002","manifest":{"id":"m1","schemaVersion":1,"state":"success"}}`,
+		"pipelines/web.json":                       `{"pipeline":{"name":"web","transform":{"image":"alpine"}},"state":"running","version":1}`,
+		"repos/web/commits/c0000000000000002.json": `{"id":"c0000000000000002","repo":"web","branch":"master","started":true,"finished":true,"empty":false}`,
+	}
+	for rel, body := range files {
+		writeTestFile(t, state, rel, body)
+	}
+	if _, err := Apply(state, Options{}); err != nil {
+		t.Fatalf("Apply pre-index legacy state: %v", err)
+	}
+	after := snapshotTree(t, state)
+	if _, err := os.Stat(filepath.Join(state, "indexes", "provenance.jsonl")); !os.IsNotExist(err) {
+		t.Fatalf("migration pass created derived provenance index (err=%v)", err)
+	}
+	for rel, want := range files {
+		if got := readTestFile(t, state, rel); got != want {
+			t.Fatalf("authoritative record %s rewritten: got %s want %s", rel, got, want)
+		}
+	}
+	res, err := Apply(state, Options{})
+	if err != nil || !res.NoOp {
+		t.Fatalf("replayed Apply = %+v err=%v, want clean no-op", res, err)
+	}
+	// The only state added is the metadata registry; authoritative records
+	// remain identical.
+	for rel, blob := range snapshotTree(t, state) {
+		if strings.HasPrefix(rel, RegistryDirName+"/") {
+			continue
+		}
+		if after[rel] != blob {
+			t.Fatalf("replayed Apply changed %s", rel)
+		}
 	}
 }

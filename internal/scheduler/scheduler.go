@@ -147,6 +147,35 @@ func (idx *OutputIndex) Smallest(commit string) (string, bool) {
 	return best, best != ""
 }
 
+// IDs returns the sorted job ids that name commit as their output.
+func (idx *OutputIndex) IDs(commit string) []string {
+	if commit == "" {
+		return nil
+	}
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+	ids := idx.byOutput[commit]
+	if len(ids) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(ids))
+	for id := range ids {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Commit returns the output commit currently associated with job id.
+func (idx *OutputIndex) Commit(id string) string {
+	if id == "" {
+		return ""
+	}
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+	return idx.byJob[id]
+}
+
 // Rebuild replaces the index with the durable records' output links.
 func (idx *OutputIndex) Rebuild(jobs []client.Job) {
 	byOutput := map[string]map[string]struct{}{}

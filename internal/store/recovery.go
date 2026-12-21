@@ -160,9 +160,16 @@ func (s *Store) RebaseCommit(commitID string, req client.RebaseRequest) (client.
 // head under the same store lock. Unresolved conflicts leave both the
 // commit record and branch ref unchanged and return *RebaseConflictError.
 // The commit id and its write operations are preserved.
-func (s *Store) FinishRecoverCommit(commitID string, req client.RecoverRequest, provenance []string) (client.Commit, client.CommitDiff, error) {
+func (s *Store) FinishRecoverCommit(commitID string, req client.RecoverRequest, provenance []string) (fin client.Commit, diff client.CommitDiff, err error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var notify bool
+	var repo, id string
+	defer func() {
+		s.mu.Unlock()
+		if notify {
+			s.notifyCommitEvent("finish", repo, id)
+		}
+	}()
 	rec, err := s.loadCommitForWrite(commitID)
 	if err != nil {
 		return client.Commit{}, client.CommitDiff{}, notFound("commit %q not found", commitID)
@@ -183,7 +190,7 @@ func (s *Store) FinishRecoverCommit(commitID string, req client.RecoverRequest, 
 		return client.Commit{}, client.CommitDiff{}, fmt.Errorf("branch %q has no head; cannot recover commit %q onto an empty branch (retarget the branch or recreate the commit)",
 			rec.Branch, rec.ID)
 	}
-	diff, err := s.computeCommitDiffLocked(rec, rec.Branch, rec.Branch, targetHead)
+	diff, err = s.computeCommitDiffLocked(rec, rec.Branch, rec.Branch, targetHead)
 	if err != nil {
 		return client.Commit{}, client.CommitDiff{}, err
 	}
@@ -197,9 +204,14 @@ func (s *Store) FinishRecoverCommit(commitID string, req client.RecoverRequest, 
 	if rec.ParentID != targetHead {
 		next.ParentID = targetHead
 	}
-	fin, err := s.finishCommitLocked(&next, req.Description, req.Empty, provenance)
+	fin, err = s.finishCommitLocked(&next, req.Description, req.Empty, provenance)
 	if err != nil {
 		return client.Commit{}, diff, err
+	}
+	if next.ManagedJobID != "" || next.ManagedPipeline != "" {
+		notify = true
+		repo = next.Repo
+		id = next.ID
 	}
 	return fin, diff, nil
 }

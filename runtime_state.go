@@ -238,6 +238,9 @@ func (d *daemon) runtime() *runtimeState {
 	d.rtOnce.Do(func() {
 		d.rt.init()
 		d.rt.deliveryStore = publication.NewStore(filepath.Join(d.state, "deliveries"))
+		if d.store != nil {
+			d.store.SetOnCommitEvent(d.observeProvenanceCommitEvent)
+		}
 	})
 	return &d.rt
 }

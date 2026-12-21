@@ -100,7 +100,7 @@ func BuiltinRegistry() *Registry {
 	r.MustRegister(baseline("journal", "multi-step operation journal under journal/; hints only"))
 	r.MustRegister(baseline("logs", "per-job log JSONL under logs/; append-only telemetry"))
 	r.MustRegister(baseline("pipelines", "pipeline records and archived versions under pipelines/; v0.3.9+ JSON is read-compatible"))
-	r.MustRegister(baseline("indexes", "rebuildable job index under indexes/; header format sandman.job.index v1, version mismatch rebuilds from job records"))
+	r.MustRegister(baseline("indexes", "rebuildable derived projections under indexes/: job index jobs.jsonl (sandman.job.index v1) and reverse provenance index provenance.jsonl (sandman.provenance.index v1, projectionVersion 1, classifierRulesVersion 1); missing, corrupt, or version-mismatched files rebuild deterministically from authoritative records, so no authoritative record rewrite or version bump is required"))
 	r.MustRegister(baseline("peers", "static peer list file; whitespace-separated peer lines, operator-managed"))
 	r.MustRegister(baseline("recovery", "orphan report/checkpoint under recovery/; rebuildable diagnostics"))
 	r.MustRegister(baseline("registry", "rebuildable plain-text peer registry snapshot"))

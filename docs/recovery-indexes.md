@@ -254,6 +254,28 @@ The same bounded-cost integration applies to the other operator surfaces:
   [log-retention.md](log-retention.md) and `TestJobIndexRebuildOnMissingAndCorrupt`,
   `TestJobIndexWriteFailureKeepsAuthoritativeRecord`, and
   `TestMetricsCountsUseIndexWithoutScanningJobs` (`job_index_query_test.go`).
+- The durable reverse provenance index (`<state>/indexes/provenance.jsonl`,
+  `sandman.provenance.index v1` with `projectionVersion` and
+  `classifierRulesVersion`) projects every producing job, commit record,
+  assessment, quality evidence, artifact manifest, and pipeline-version
+  reference keyed by `(repo, commit)`. Authoritative writes update it
+  best-effort after the durable job/quality/artifact/commit event; index
+  failures invalidate the derived file and never fail authoritative writes.
+  Missing, torn, checksum-corrupt, wrong-format/version, or externally
+  modified files are rebuilt deterministically from authoritative records,
+  and point lookups verify bounded evidence digests and re-project stale
+  entries (including explicit gaps for missing/unreadable evidence). The
+  query surface is `GET /api/v1/repos/{repo}/commits/{commit}/provenance`,
+  `GET /api/v1/provenance/status`, and `POST /api/v1/provenance/rebuild`
+  (full rebuild; derived maintenance only). Legacy/pre-index state needs no
+  authoritative migration: the `indexes` metadata family stays at baseline
+  and the projection backfills on first lookup or observer. See
+  [ADR 0010](adr/0010-reverse-provenance-index.md),
+  `internal/provenance`, `provenance_index.go`, and
+  `TestProvenanceIndexWritesOnTerminalPublicationAndQualityChanges`,
+  `TestProvenanceIndexRestartRebuildAndLegacyBackfill`,
+  `TestProvenanceIndexCorruptionRecovery`, and
+  `TestProvenanceLookupRepairsStaleEvidenceAndTracksDeletion`.
 - Backups capture the derived indexes/checkpoints and compacted tombstones
   recursively with the authoritative roots; verification and restore never
   use an index as authority for identity, replay, or delivery recovery.
