@@ -60,7 +60,7 @@ func TestBuiltinRegistryCoversFamiliesWithOrderedPaths(t *testing.T) {
 		"artifacts", "audit", "backfills", "connectors", "dedup", "deliveries", "health",
 		"indexes", "jobs", "journal", "logs", "peers", "pipelines", "recovery",
 		"registry", "replay-dedup", "secrets", "spout", "store", "transactions",
-		"triggers",
+		"triggers", "workspaces",
 	}
 	if got := mustFamilies(t, r); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("families = %v, want %v", got, want)
@@ -414,6 +414,9 @@ func seedFamilyFixture(t *testing.T, state, family string) map[string]string {
 	case "triggers":
 		files["triggers/web-0.json"] = `{"accum":1024}`
 		files["triggers/web-0.seen.json"] = `["c0000000000000001"]`
+	case "workspaces":
+		files["workspaces/default.json"] = `{"schemaVersion":1,"version":1,"contentHash":"","createdAt":"2025-01-01T00:00:00Z","updatedAt":"2025-01-01T00:00:00Z","definition":{"apiVersion":"sandman.workspaces/v1","kind":"Workspace","name":"default","defaultEnvironment":"default","environments":{"default":{"kind":"custom"}}}}`
+		files["workspaces/ownership.json"] = `{"schemaVersion":1,"repos":{},"pipelines":{},"deployments":{}}`
 	default:
 		t.Fatalf("no fixture seeding for family %q", family)
 	}

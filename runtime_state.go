@@ -131,6 +131,9 @@ type runtimeState struct {
 	// config, active reservations, and waiting admission state.
 	quotaInitMu sync.Mutex
 	quotaMgr    *quotaManager
+	// workspaceMu serializes workspace definition/ownership updates and
+	// reads against the workspaces/ state root.
+	workspaceMu sync.Mutex
 	// notifyInitMu lazily initializes notifyMgr and guards the dispatcher
 	// lifecycle; notifyMgr owns durable notification config/delivery state.
 	notifyInitMu  sync.Mutex

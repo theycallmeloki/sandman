@@ -153,6 +153,7 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerUsageRoutes(mux)
 	d.registerCostRoutes(mux)
 	d.registerConnectorRoutes(mux)
+	d.registerWorkspaceRoutes(mux)
 	mux.HandleFunc("GET /api/v1/dag", d.instrument("dag.get", hErr(d.dagH)))
 	mux.HandleFunc("GET /api/v1/backup", d.instrument("backup", hErr(d.backupH)))
 	d.registerBackupScheduleRoutes(mux)
@@ -277,6 +278,11 @@ func hErr(h handler) http.HandlerFunc {
 			var stale *store.StaleHeadError
 			if errors.As(err, &stale) {
 				writeStaleHeadErr(w, stale)
+				return
+			}
+			var statusErr *apiStatusError
+			if errors.As(err, &statusErr) {
+				writeErrCode(w, statusErr.status, statusErr.code, statusErr.msg)
 				return
 			}
 			code := http.StatusBadRequest

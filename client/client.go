@@ -53,9 +53,11 @@ import (
 	"time"
 )
 
-// Error is a non-2xx API response carrying the server's message.
+// Error is a non-2xx API response carrying the server's message and the
+// stable machine-readable code when the server supplies one.
 type Error struct {
 	Status  int
+	Code    string
 	Message string
 }
 
@@ -143,13 +145,14 @@ func (c *Client) do(method, p string, in, out any) error {
 func decodeError(status int, body []byte) error {
 	var e struct {
 		Error    string `json:"error"`
+		Code     string `json:"code"`
 		Repo     string `json:"repo"`
 		Branch   string `json:"branch"`
 		Expected string `json:"expected"`
 		Actual   string `json:"actual"`
 	}
 	if json.Unmarshal(body, &e) == nil && e.Error != "" {
-		base := &Error{Status: status, Message: e.Error}
+		base := &Error{Status: status, Code: e.Code, Message: e.Error}
 		if status == http.StatusConflict {
 			return &ConflictError{
 				Status:   status,
