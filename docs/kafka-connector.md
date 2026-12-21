@@ -24,12 +24,27 @@ are exercised by `TestKafkaContract*` and are the canonical examples:
   manifest path, and omitted default broker port.
 - [`defaults.yaml`](../internal/connectors/testdata/kafka/defaults.yaml) —
   minimal loopback declaration exercising documented schema defaults.
+- [`sasl-plaintext-loopback.yaml`](../internal/connectors/testdata/kafka/sasl-plaintext-loopback.yaml)
+  — loopback-only `SASL_PLAINTEXT`/`PLAIN` placeholder declaration with a
+  secret-referenced password and `text` mapping for local development.
+- [`sasl-ssl-system-roots.yaml`](../internal/connectors/testdata/kafka/sasl-ssl-system-roots.yaml)
+  — remote `SASL_SSL`/`SCRAM-SHA-256` declaration using system TLS roots and a
+  secret-referenced password.
+- [`bounded-batches.yaml`](../internal/connectors/testdata/kafka/bounded-batches.yaml)
+  — tight `maxRecordsPerBatch`/`maxBytesPerBatch` and run limits, skip
+  handling, retry policy, and UTC cron schedule.
+- [`checkpoint-v1.json`](../internal/connectors/testdata/kafka/checkpoint-v1.json)
+  — golden durable checkpoint wire format (provider tag, schema version,
+  config fingerprint, next offsets, manifest digest, counts, skipped records).
 - [`invalid/`](../internal/connectors/testdata/kafka/invalid) — rejected
-  declarations used by contract tests (inline SASL password and TLS
-  certificate, missing brokers/topic/group, URL-scheme/metadata/duplicate
-  brokers, remote plaintext transport, invalid offsets/protocol/timeouts,
-  mismatched TLS client certificate/key, invalid batch/mapping/limits/schedule,
-  manifest collision, unknown/cross-source fields).
+  declarations used by contract tests (inline SASL password/TLS
+  certificate/private key, missing brokers/topic/group, URL-scheme/metadata/
+  path/port/whitespace/embedded-credential/duplicate brokers, more than 32
+  brokers, remote plaintext transport, invalid topic/group/offsets/protocol/
+  timeouts, missing SASL block, SASL/TLS on plaintext, invalid SASL mechanism/
+  username, mismatched or invalid TLS secret names/client certificate/key pairs,
+  invalid TLS server name, invalid batch/mapping/limits/schedule/policy/retry,
+  unsafe manifest path, manifest collision, unknown/cross-source fields).
 
 ## Minimal declaration
 
@@ -107,6 +122,17 @@ protocols:
 | `caCertSecretRef` | no | Secret name containing a PEM CA bundle. If omitted, system roots are used. |
 | `clientCertSecretRef`, `clientKeySecretRef` | no | Secret names containing a PEM client certificate and private key for mutual TLS. They must be set together. |
 | `serverName` | no | SNI/verification hostname override without a scheme or port. Defaults to each broker host. |
+
+ #### Security placeholders in checked-in fixtures
+
+Every checked-in declaration and documentation example uses **placeholder
+secret references only** (`{"secretRef": "<secret-name>"}`) and never stores a
+literal SASL password, TLS private key, or certificate. Fixtures name the
+daemon secrets they expect (`kafka-sasl-password`, `kafka-ca`,
+`kafka-client-cert`, `kafka-client-key`, and per-fixture alternatives); those
+secrets must be created out of band before a real run. Inline credential
+shapes are rejected by declaration validation with `secret_value`, and
+diagnostics never echo the rejected value.
 
 Secret key resolution:
 
@@ -449,7 +475,56 @@ serialized per connector and never overlap.
 | `bounds_exceeded` | Backlog exceeds run `maxPages`/`maxObjects`/`maxBytes`, or a record/batch exceeds `maxBytesPerBatch`. | Raise limits within hard caps, raise `maxBytesPerBatch`, or narrow consumption; committed earlier batches are durable and re-run resumes. |
 | `needs_reset` / `checkpoint_incompatible` | Manifest missing/corrupt, source config/secret ref changed, or committed coordinate bytes differ. | Roll back the change or intentionally reset the checkpoint for a fresh baseline. |
 | `target_head_changed` | Another writer moved the target branch. | Reconcile the external commit; there is no force overwrite. |
-| Status warning plaintext transport | `PLAINTEXT`/`SASL_PLAINTEXT` on loopback brokers. | Use `SSL` or `SASL_SSL` outside local development. |
+ | Status warning plaintext transport | `PLAINTEXT`/`SASL_PLAINTEXT` on loopback brokers. | Use `SSL` or `SASL_SSL` outside local development. |
+ 
+ ## Operations and limitations
+
+Operational rules of thumb:
+
+- **Provision secrets before enabling schedules.** `connector validate`
+  checks declaration structure only; `connector status --json` reports
+  missing/unusable secrets as `blocked`/`needs_reset` before any broker
+  connection. Use separate secret names per environment and rotate by
+  recreating the same secret name.
+- **Prefer small bounded batches.** `maxRecordsPerBatch` and
+  `maxBytesPerBatch` bound revision size, broker fetch size, and the amount of
+  work replayed after a failure. A backlog may publish several immutable
+  revisions in one run; each batch advances the checkpoint only after its
+  revision is durable.
+- **Size run limits above the expected backlog.** `limits.maxPages`,
+  `limits.maxObjects`, and `limits.maxBytes` fail `bounds_exceeded` without
+  committing the in-flight batch. Earlier committed batches stay durable and
+  the next run resumes from their checkpoint after limits are raised.
+- **Treat broker offset commits as best effort.** Sandman checkpoints are
+  authoritative. If a broker offset commit fails after a durable batch, the
+  run fails with the classified broker error; the next committed batch
+  resumes from the Sandman checkpoint and re-syncs broker offsets.
+- **Avoid overlapping consumers on the same group for determinism.** Other
+  group members may hold partitions; Sandman consumes only assigned partitions
+  and retains revoked partition offsets until reassignment.
+- **Plan for retention and compaction.** The connector resumes from
+  checkpointed offsets; if topic retention has deleted those offsets, the
+  broker reports an out-of-range condition and the run fails rather than
+  silently replaying or skipping. Use `onMalformed: skip` only for explicit
+  poison-record handling and monitor `skippedRecords`.
+- **Reset only intentionally.** A changed source configuration or `secretRef`
+  name changes source identity; `connector update` requires
+  `reset-checkpoint --confirm` first. Resetting starts a fresh baseline and
+  never rewrites prior immutable revisions.
+
+Known limitations:
+
+- No Kafka schema-registry decoding, custom serializers, or header-based
+  routing in v1; `mapping` operates only on the canonical record envelope.
+- No transactions or `read_committed` isolation; records are consumed with
+  `read_uncommitted`.
+- Record batches must be uncompressed or gzip; snappy/lz4/zstd fail
+  `source_inconsistent` with a codec diagnostic.
+- The connector ingests into an append-only cumulative manifest and does not
+  infer Kafka retention/compaction deletions; use topic policies and
+  target-side processing for deletion semantics.
+- The built-in wire client implements only the consumer subset described
+  below and is not a general Kafka admin/producer client.
 
 ## Verification and limitations
 
@@ -457,6 +532,24 @@ Deterministic tests use the in-process fake Kafka consumer/broker
 (`kafka_fake_test.go`), a deterministic wire record-batch parser/SCRAM helper
 suite, and no real network, DNS, credentials, or sleeps:
 
+- Checked-in fixture directories, valid config derivation, and invalid
+  declaration coverage: `TestKafkaFixturesDirectoryCoverage`.
+- Security placeholder fixtures (SASL/TLS secret references only, missing
+  secret fail-closed status/warnings without broker contact):
+  `TestKafkaFixturesSecurityPlaceholders`.
+- Bounded batch/limit fixture behavior: per-batch durable commits, `maxObjects`
+  failure and resume, and materialized `maxBytesPerBatch` splitting:
+  `TestKafkaFixturesBoundedBatchesAndLimits`.
+- Durable checkpoint golden fixture (`checkpoint-v1.json`), checkpoint
+  encode/decode fail-closed cases, config-fingerprint validation, and
+  deterministic manifest canonicalization/validation:
+  `TestKafkaFixturesCheckpointAndManifestCodecs`.
+- Fixture-driven broker-offset compaction-gap resume and stale broker offset
+  protection, rebalance failure after a committed batch, and broker offset
+  commit failure re-sync: `TestKafkaFixturesOffsetsRestartRebalanceAndErrors`.
+- New invalid-fixture diagnostics (broker/topic/group/security/SASL/TLS/policy/
+  limits/schedule/mapping/manifest boundaries) and secret-value non-echo:
+  `TestKafkaFixturesInvalidDiagnostics`.
 - Fixture/config/secret/identity/defaults and invalid-fixture diagnostics:
   `TestKafkaContractFixturesConfigurationSecretsAndDiagnostics`.
 - Bounded batch consumption, per-batch commits/checkpoints, deterministic
@@ -485,9 +578,16 @@ suite, and no real network, DNS, credentials, or sleeps:
 
 Run them with:
 
-```sh
-CGO_ENABLED=0 go test -count=1 -run '^TestKafka' ./internal/connectors
-```
+ ```sh
+ CGO_ENABLED=0 go test -count=1 -run '^TestKafka' ./internal/connectors
+ scripts/check-lifecycle-docs-policy.sh
+ scripts/secret-scan.sh
+ ```
+ 
+Fixture repositories, brokers, and secret names are placeholders; tests inject
+the in-process fake and never require a live Kafka/Redpanda broker or real
+credentials. The secret scan checks the repository (including fixtures) for
+credential-shaped values.
 
 Limitations: the built-in wire client implements the consumer subset used by
 this adapter (group join/sync/heartbeat/leave, metadata, list/fetch/commit

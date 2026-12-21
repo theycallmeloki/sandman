@@ -1,0 +1,35 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: kafka-bounded
+description: Bounded Kafka batches with tight run limits, retry policy, and a UTC cron schedule.
+source:
+  type: kafka
+  brokers: [localhost:9092]
+  topic: events
+  consumerGroup: sandman-bounded
+  initialOffset: earliest
+  offsetMode: checkpoint
+  maxRecordsPerBatch: 2
+  maxBytesPerBatch: 1KiB
+  onMalformed: skip
+  mapping:
+    format: json
+target:
+  repository: kafka-raw
+  branch: main
+  pathPrefix: kafka
+schedule:
+  mode: cron
+  cron: "*/5 * * * *"
+  jitter: 20s
+policy:
+  timeout: 1m
+  retry:
+    maxAttempts: 2
+    initialBackoff: 10ms
+    maxBackoff: 50ms
+  pauseAfterConsecutiveFailures: 2
+limits:
+  maxPages: 4
+  maxObjects: 4
+  maxBytes: 8KiB

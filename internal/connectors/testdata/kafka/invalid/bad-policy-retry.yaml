@@ -1,0 +1,16 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: bad-kafka
+source:
+  type: kafka
+  brokers: [localhost:9092]
+  topic: events
+  consumerGroup: sandman
+policy:
+  retry:
+    maxAttempts: 2
+    initialBackoff: 10s
+    maxBackoff: 5s
+target:
+  repository: raw
+  branch: main

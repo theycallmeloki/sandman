@@ -1,0 +1,10 @@
+{
+  "provider": "kafka",
+  "schemaVersion": "1",
+  "configFingerprint": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "offsets": "{\"0\":12,\"2\":3}",
+  "committedManifestDigest": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+  "itemCount": "2",
+  "totalBytes": "257",
+  "skippedRecords": "1"
+}

@@ -1,0 +1,13 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: bad-kafka
+source:
+  type: kafka
+  brokers: [kafka.internal.example:9093]
+  topic: events
+  consumerGroup: sandman
+  security:
+    protocol: SASL_SSL
+target:
+  repository: raw
+  branch: main

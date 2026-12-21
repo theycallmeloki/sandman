@@ -1,0 +1,11 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: bad-kafka
+source:
+  type: kafka
+  brokers: [localhost:9092]
+  topic: "."
+  consumerGroup: sandman
+target:
+  repository: raw
+  branch: main

@@ -1,0 +1,23 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: kafka-cloud-scram256
+description: Remote TLS Kafka using system roots and a SCRAM-SHA-256 secret reference.
+source:
+  type: kafka
+  brokers:
+    - kafka.internal.example:9093
+  topic: cloud.events
+  consumerGroup: sandman-cloud
+  initialOffset: earliest
+  offsetMode: checkpoint
+  security:
+    protocol: SASL_SSL
+    sasl:
+      mechanism: SCRAM-SHA-256
+      username: sandman-cloud
+      password:
+        secretRef: kafka-cloud-sasl-password
+target:
+  repository: cloud-raw
+  branch: main
+  pathPrefix: cloud

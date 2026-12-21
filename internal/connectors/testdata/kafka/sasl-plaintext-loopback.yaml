@@ -1,0 +1,23 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: kafka-local-sasl
+description: Loopback Kafka with SASL PLAIN over plaintext transport for local development.
+source:
+  type: kafka
+  brokers: [localhost:9092]
+  topic: local.events
+  consumerGroup: sandman-local
+  initialOffset: latest
+  offsetMode: checkpoint
+  security:
+    protocol: SASL_PLAINTEXT
+    sasl:
+      mechanism: PLAIN
+      username: sandman-local
+      password:
+        secretRef: kafka-local-sasl-password
+  mapping:
+    format: text
+target:
+  repository: local-raw
+  branch: main

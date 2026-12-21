@@ -1,0 +1,78 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: bad-kafka
+source:
+  type: kafka
+  brokers: [localhost:9092]
+  topic: events
+  consumerGroup: sandman
+  mapping:
+    fields:
+      f00: offset
+      f01: offset
+      f02: offset
+      f03: offset
+      f04: offset
+      f05: offset
+      f06: offset
+      f07: offset
+      f08: offset
+      f09: offset
+      f10: offset
+      f11: offset
+      f12: offset
+      f13: offset
+      f14: offset
+      f15: offset
+      f16: offset
+      f17: offset
+      f18: offset
+      f19: offset
+      f20: offset
+      f21: offset
+      f22: offset
+      f23: offset
+      f24: offset
+      f25: offset
+      f26: offset
+      f27: offset
+      f28: offset
+      f29: offset
+      f30: offset
+      f31: offset
+      f32: offset
+      f33: offset
+      f34: offset
+      f35: offset
+      f36: offset
+      f37: offset
+      f38: offset
+      f39: offset
+      f40: offset
+      f41: offset
+      f42: offset
+      f43: offset
+      f44: offset
+      f45: offset
+      f46: offset
+      f47: offset
+      f48: offset
+      f49: offset
+      f50: offset
+      f51: offset
+      f52: offset
+      f53: offset
+      f54: offset
+      f55: offset
+      f56: offset
+      f57: offset
+      f58: offset
+      f59: offset
+      f60: offset
+      f61: offset
+      f62: offset
+      f63: offset
+      f64: offset
+target:
+  repository: raw
+  branch: main
