@@ -1,0 +1,28 @@
+{
+  "apiVersion": "sandman.contracts/v1",
+  "kind": "DatasetContract",
+  "name": "orders",
+  "description": "Orders dataset contract fixture (v2, breaking required field addition).",
+  "format": {
+    "type": "csv"
+  },
+  "schema": {
+    "fields": [
+      {"name": "id", "type": "int64"},
+      {"name": "name", "type": "string"},
+      {"name": "score", "type": "float64", "required": false, "nullable": true},
+      {"name": "region", "type": "string"}
+    ],
+    "primaryKey": ["id"]
+  },
+  "compatibility": {
+    "mode": "backward"
+  },
+  "expectations": {
+    "recordCount": {"min": 1, "max": 100},
+    "maxNullRatio": 0.25,
+    "fieldExpectations": {
+      "id": {"unique": true}
+    }
+  }
+}

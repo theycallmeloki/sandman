@@ -1,0 +1,186 @@
+{
+  "format": "sandman-dataset-contract-fixtures",
+  "version": 1,
+  "documentation": "docs/dataset-contracts.md",
+  "contractSchema": "docs/dataset-contract.schema.json",
+  "driftSchema": "docs/dataset-drift.schema.json",
+  "note": "Permanent checked-in fixtures for strict parsing, conformance, compatibility, expectations, and revision drift. Every case is executed by TestDatasetContractFixtureCorpus and TestDatasetContractFixtureDeterminism in internal/contracts and by the fixture API boundary test in the root package.",
+  "cases": [
+    {
+      "id": "parse-valid-orders-v1",
+      "kind": "parse",
+      "document": "orders-v1.json",
+      "valid": true,
+      "contractName": "orders",
+      "hash": "15a9867ec8a214fd641f9acefd9f633869b8c63aac23607f7c2aa2df569e72f5"
+    },
+    {
+      "id": "parse-valid-orders-v2-compatible",
+      "kind": "parse",
+      "document": "orders-v2-compatible.json",
+      "valid": true,
+      "contractName": "orders",
+      "hash": "4c94cdcc5a5b8556549559da606281da33ad7172fdb374a88cd185874f825c31"
+    },
+    {
+      "id": "parse-valid-orders-v2-breaking",
+      "kind": "parse",
+      "document": "orders-v2-breaking.json",
+      "valid": true,
+      "contractName": "orders",
+      "hash": "9507929ce27a76d473f3f06fd23eb42cc87030bd2c94b53a245d2315b34a76c4"
+    },
+    {
+      "id": "parse-valid-orders-drift",
+      "kind": "parse",
+      "document": "orders-drift.json",
+      "valid": true,
+      "contractName": "orders",
+      "hash": "0fabea0990fe3a197de4eb3b1ac75ee9999e77aee2bf9a9b538c0300786d5be8"
+    },
+    {
+      "id": "parse-invalid-unknown-field",
+      "kind": "parse",
+      "document": "orders-invalid-unknown-field.json",
+      "valid": false,
+      "diagnosticCodes": ["unknown_field"]
+    },
+    {
+      "id": "parse-invalid-duplicate-key",
+      "kind": "parse",
+      "document": "orders-invalid-duplicate-key.json",
+      "valid": false,
+      "diagnosticCodes": ["duplicate_key"]
+    },
+    {
+      "id": "conformance-pass-orders-v1",
+      "kind": "evaluate",
+      "contract": "orders-v1.json",
+      "pathGlob": "/*.csv",
+      "files": ["data/orders-baseline.csv"],
+      "outcome": "pass",
+      "complete": true,
+      "truncated": false,
+      "checkStatuses": {
+        "format": "passed",
+        "schema": "passed",
+        "compatibility": "passed",
+        "expectations": "passed",
+        "drift": "skipped"
+      },
+      "findingCodes": [],
+      "gapCodes": []
+    },
+    {
+      "id": "conformance-fail-orders-v1",
+      "kind": "evaluate",
+      "contract": "orders-v1.json",
+      "pathGlob": "/*.csv",
+      "files": ["data/orders-violations.csv"],
+      "outcome": "fail",
+      "complete": true,
+      "truncated": false,
+      "checkStatuses": {
+        "format": "passed",
+        "schema": "failed",
+        "compatibility": "passed",
+        "expectations": "failed",
+        "drift": "skipped"
+      },
+      "findingCodes": [
+        "expectation_failed",
+        "schema_key_violation",
+        "schema_null_violation",
+        "schema_type_mismatch",
+        "schema_unexpected_field"
+      ],
+      "gapCodes": []
+    },
+    {
+      "id": "compatibility-backward-compatible",
+      "kind": "evaluate",
+      "contract": "orders-v2-compatible.json",
+      "baselineContract": "orders-v1.json",
+      "pathGlob": "/*.csv",
+      "files": ["data/orders-compatible.csv"],
+      "outcome": "pass",
+      "complete": true,
+      "truncated": false,
+      "checkStatuses": {
+        "format": "passed",
+        "schema": "passed",
+        "compatibility": "passed",
+        "expectations": "passed",
+        "drift": "skipped"
+      },
+      "findingCodes": [],
+      "gapCodes": []
+    },
+    {
+      "id": "compatibility-backward-breaking",
+      "kind": "evaluate",
+      "contract": "orders-v2-breaking.json",
+      "baselineContract": "orders-v1.json",
+      "pathGlob": "/*.csv",
+      "files": ["data/orders-compatible.csv"],
+      "outcome": "fail",
+      "complete": true,
+      "truncated": false,
+      "checkStatuses": {
+        "format": "passed",
+        "schema": "passed",
+        "compatibility": "failed",
+        "expectations": "passed",
+        "drift": "skipped"
+      },
+      "findingCodes": ["compatibility_breaking"],
+      "findingSubjects": ["region"],
+      "gapCodes": []
+    },
+    {
+      "id": "drift-schema-and-distribution",
+      "kind": "evaluate",
+      "contract": "orders-drift.json",
+      "pathGlob": "/*.csv",
+      "files": ["data/orders-drifted.csv"],
+      "baselineFiles": ["data/orders-drift-baseline.csv"],
+      "outcome": "warn",
+      "complete": true,
+      "truncated": false,
+      "checkStatuses": {
+        "format": "passed",
+        "schema": "passed",
+        "compatibility": "skipped",
+        "expectations": "passed",
+        "drift": "warning"
+      },
+      "findingCodes": [
+        "drift_distinct_ratio_changed",
+        "drift_distribution_shift",
+        "drift_mean_shift",
+        "drift_null_ratio_changed",
+        "drift_schema_added_field"
+      ],
+      "gapCodes": []
+    },
+    {
+      "id": "drift-missing-baseline",
+      "kind": "evaluate",
+      "contract": "orders-drift.json",
+      "pathGlob": "/*.csv",
+      "files": ["data/orders-drifted.csv"],
+      "outcome": "warn",
+      "complete": false,
+      "truncated": false,
+      "checkStatuses": {
+        "format": "passed",
+        "schema": "passed",
+        "compatibility": "skipped",
+        "expectations": "passed",
+        "drift": "warning"
+      },
+      "findingCodes": ["drift_baseline_unavailable"],
+      "gapCodes": ["baseline_unavailable"]
+    }
+  ]
+}

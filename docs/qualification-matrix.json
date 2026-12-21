@@ -3502,6 +3502,154 @@
       },
       "qualifiedLevel": "L4",
       "summary": "S3-compatible and MinIO object source connector with strict declaration/secret references, endpoint/prefix/pattern safety, SigV4 path-style and virtual-hosted transport, bounded resumable listing with versioned/unversioned snapshot handling, deterministic manifests, explicit delete/retain semantics, restart/recovery, and classified failure modes against an in-process fake S3 HTTP server."
+    },
+    {
+      "area": "data-quality",
+      "evidence": {
+        "L1": [
+          {
+            "kind": "doc",
+            "path": "docs/dataset-contracts.md"
+          },
+          {
+            "kind": "adr",
+            "path": "docs/adr/0011-dataset-contracts.md"
+          },
+          {
+            "kind": "schema",
+            "path": "docs/dataset-contract.schema.json"
+          },
+          {
+            "kind": "schema",
+            "path": "docs/dataset-drift.schema.json"
+          },
+          {
+            "kind": "fixture",
+            "path": "testdata/contracts/expected-outcomes.json"
+          }
+        ],
+        "L2": [
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestDatasetContractFixtureCorpus$' ./internal/contracts",
+            "kind": "test",
+            "name": "TestDatasetContractFixtureCorpus",
+            "path": "internal/contracts/contract_fixtures_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestDatasetContractFixtureDeterminism$' ./internal/contracts",
+            "kind": "test",
+            "name": "TestDatasetContractFixtureDeterminism",
+            "path": "internal/contracts/contract_fixtures_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestParseStrictValidationAndCanonicalHash$' ./internal/contracts",
+            "kind": "test",
+            "name": "TestParseStrictValidationAndCanonicalHash",
+            "path": "internal/contracts/contracts_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestEvaluateCompatibilityModesAndBaseline$' ./internal/contracts",
+            "kind": "test",
+            "name": "TestEvaluateCompatibilityModesAndBaseline",
+            "path": "internal/contracts/contracts_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestEvaluateDriftAndBindingResolutionData$' ./internal/contracts",
+            "kind": "test",
+            "name": "TestEvaluateDriftAndBindingResolutionData",
+            "path": "internal/contracts/contracts_test.go"
+          }
+        ],
+        "L3": [
+          {
+            "caveat": "In-process HTTP handlers with checked-in CSV fixtures; no external daemon/process or fault injection.",
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestDatasetContractFixtureAPIEndToEnd$' .",
+            "kind": "test",
+            "name": "TestDatasetContractFixtureAPIEndToEnd",
+            "note": "Fixture-driven in-process daemon HTTP API: immutable versions, binding, revision commits, explicit-baseline drift report, idempotent evaluation records, unchanged branch head.",
+            "path": "dataset_contract_fixtures_test.go"
+          },
+          {
+            "caveat": "In-process HTTP handlers; bounded fixtures.",
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestContractAPICRUDVersionsBindingsStatusAndEvaluation$' .",
+            "kind": "test",
+            "name": "TestContractAPICRUDVersionsBindingsStatusAndEvaluation",
+            "path": "api_contracts_test.go"
+          },
+          {
+            "caveat": "In-process quality-hook evaluation on staged output; bounded fixtures.",
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestContractQualityHookPassFailAdvisoryAndEvidence$' .",
+            "kind": "test",
+            "name": "TestContractQualityHookPassFailAdvisoryAndEvidence",
+            "path": "api_contracts_test.go"
+          },
+          {
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestContractValidateCLILocalStrictReport$' ./internal/cli",
+            "kind": "test",
+            "name": "TestContractValidateCLILocalStrictReport",
+            "path": "internal/cli/contracts_test.go"
+          },
+          {
+            "caveat": "Real CLI command construction against an httptest fake control plane; no real daemon process.",
+            "command": "CGO_ENABLED=0 go test -count=1 -run '^TestContractCLIApplyListInspectStatusCheckAndBindings$' ./internal/cli",
+            "kind": "test",
+            "name": "TestContractCLIApplyListInspectStatusCheckAndBindings",
+            "path": "internal/cli/contracts_test.go"
+          }
+        ]
+      },
+      "id": "dataset-contracts",
+      "implementation": {
+        "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
+        "executableEvidenceByKind": {
+          "test": 10
+        },
+        "executableEvidenceCount": 10,
+        "status": "implemented"
+      },
+      "implemented": true,
+      "name": "Versioned dataset contracts, compatibility, expectations, and drift",
+      "qualification": {
+        "evidenceByKind": {
+          "adr": 1,
+          "doc": 1,
+          "fixture": 1,
+          "schema": 2,
+          "test": 10
+        },
+        "evidenceCountTotal": 15,
+        "evidenceCounts": {
+          "L1": 5,
+          "L2": 5,
+          "L3": 5,
+          "L4": 0,
+          "L5": 0,
+          "L6": 0
+        },
+        "gaps": [
+          "L4: no fault-injection, crash/restart, scale, or deep-consistency qualification for contract evaluation, and no recorded contract-evaluator benchmark baseline; bounded truncation/limits are covered by deterministic unit/fixture tests only.",
+          "L5: no recorded clean-environment operator baseline for contract validate/apply/bind/check/drift workflows.",
+          "L6: no feature-level release qualification signoff recorded."
+        ],
+        "levelStatus": {
+          "L1": true,
+          "L2": true,
+          "L3": true,
+          "L4": false,
+          "L5": false,
+          "L6": false
+        },
+        "levelsAchieved": [
+          "L1",
+          "L2",
+          "L3"
+        ],
+        "nextLevel": "L4",
+        "operatorQualified": false,
+        "releaseQualified": false
+      },
+      "qualifiedLevel": "L3",
+      "summary": "Immutable versioned DatasetContract documents with strict parsing and canonical hashes, selector bindings, deterministic conformance/compatibility/expectation/drift evaluation, quality-gate evidence integration, checked-in permanent fixtures, and API/CLI boundary coverage."
     }
   ],
   "kind": "sandman-qualification-matrix",
@@ -3546,7 +3694,7 @@
       }
     ],
     "registry": "docs/qualification-registry.json",
-    "registryDigestSha256": "690cdc5d98858c7c3521362f773688707bef4ee8d9745d5d46395b00600ed9f8",
+    "registryDigestSha256": "3434c364880960a9529ea261a43b012483b8bf3129fd6b30ffc101726006d8bf",
     "registryKind": "sandman-qualification-registry",
     "registrySchemaVersion": 1
   },
@@ -3555,6 +3703,7 @@
       "correctness": 2,
       "data-lifecycle": 1,
       "data-plane": 2,
+      "data-quality": 1,
       "developer-experience": 1,
       "execution": 2,
       "fleet": 1,
@@ -3568,25 +3717,26 @@
     },
     "documentedOnly": 0,
     "evidenceByKind": {
-      "adr": 7,
+      "adr": 8,
       "baseline": 5,
       "benchmark": 7,
       "ci": 1,
-      "doc": 75,
+      "doc": 76,
+      "fixture": 1,
       "gate": 2,
-      "schema": 1,
+      "schema": 3,
       "script": 25,
-      "test": 228
+      "test": 238
     },
-    "evidenceRecords": 351,
-    "features": 22,
+    "evidenceRecords": 366,
+    "features": 23,
     "highestObservedLevel": "L5",
-    "implemented": 22,
+    "implemented": 23,
     "operatorQualified": 5,
     "qualifiedAtLeast": {
-      "L1": 22,
-      "L2": 22,
-      "L3": 21,
+      "L1": 23,
+      "L2": 23,
+      "L3": 22,
       "L4": 19,
       "L5": 5,
       "L6": 0
@@ -3594,7 +3744,7 @@
     "qualifiedByLevel": {
       "L1": 0,
       "L2": 1,
-      "L3": 2,
+      "L3": 3,
       "L4": 14,
       "L5": 5,
       "L6": 0

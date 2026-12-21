@@ -93,7 +93,7 @@ file.
 Observed levels as of this registry revision (`sandman-we0f`, updated with the
 2026-12-21 bounded sustained/upgrade/rollback/DR evidence pass):
 
-- **22 features** registered.
+- **23 features** registered.
 - **L5: 5** features (`dataset-promotion`, `local-project-workflows`,
   `backup-restore`, `recovery-transactions`, `observability-diagnostics`)
   whose documented operator workflows are measured in the checked-in
@@ -103,7 +103,7 @@ Observed levels as of this registry revision (`sandman-we0f`, updated with the
   limitations in [`operator-experience-metrics.md`](operator-experience-metrics.md).
 - **L4: 14** features with documented contracts, deterministic tests,
   integrated boundaries, and deep/fault/scale evidence.
-- **L3: 2** features (`auth-security-secrets`, `dataset-analysis`).
+- **L3: 3** features (`auth-security-secrets`, `dataset-analysis`, `dataset-contracts`).
 - **L2: 1** feature (`python-sdk`; real-daemon integration tests are opt-in
   and not wired into the default SDK gate).
 - **L6: 0** features. No feature-level release review/checklist signoff record
@@ -135,6 +135,7 @@ Observed levels as of this registry revision (`sandman-we0f`, updated with the
 | `quotas-notifications` | L4 | L5 real-endpoint quota/notification operator baseline; L6 signoff. |
 | `mcp-context-packs` | L4 | L5 clean-environment operator baseline; L6 signoff. |
 | `dataset-analysis` | L3 | L4 fault/scale/deep qualification; L5-L6 gaps. |
+| `dataset-contracts` | L3 | L4 fault/scale/deep or benchmark qualification; L5 clean-environment operator baseline; L6 release signoff. |
 | `source-connectors-postgres` | L4 | L5 clean-environment operator baseline; L6 release signoff. |
 | `source-connectors-s3` | L4 | L5 clean-environment operator baseline; L6 release signoff. |
 

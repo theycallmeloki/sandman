@@ -1,0 +1,42 @@
+{
+  "apiVersion": "sandman.contracts/v1",
+  "kind": "DatasetContract",
+  "name": "orders",
+  "description": "Orders dataset drift fixture contract (schema and distribution drift).",
+  "format": {
+    "type": "csv"
+  },
+  "schema": {
+    "fields": [
+      {"name": "id", "type": "int64"},
+      {"name": "name", "type": "string", "nullable": true},
+      {"name": "score", "type": "float64", "required": false, "nullable": true}
+    ],
+    "primaryKey": ["id"],
+    "allowExtraFields": true
+  },
+  "compatibility": {
+    "mode": "none"
+  },
+  "expectations": {
+    "recordCount": {"min": 1, "max": 100},
+    "drift": {
+      "enabled": true,
+      "baseline": "previous-revision",
+      "schema": {
+        "enabled": true,
+        "maxSeverity": "warning"
+      },
+      "distribution": {
+        "enabled": true,
+        "sampleSize": 1000,
+        "maxNullRatioDelta": 0.1,
+        "maxDistinctRatioDelta": 0.2,
+        "maxMeanShiftRatio": 0.5,
+        "maxPSI": 0.25,
+        "numericFields": ["score"],
+        "categoricalFields": ["name"]
+      }
+    }
+  }
+}

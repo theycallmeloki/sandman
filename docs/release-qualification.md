@@ -25,6 +25,7 @@ or opt-in release-review jobs, documented in
 | Deterministic lifecycle models | `make test-lifecycle` | bounded seeded campaigns in `./internal/lifecycle` (`seeds=1..32`, max-steps `64`, 30s per-campaign ceiling, 5m timeout by default) | failing seed/iteration, trace, and 1-minimal shrunk trace |
 | Long-chain workflow invariants | `make test-workflow-invariants` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestWorkflowInvariantLongChain$' .` (one deterministic in-process chain: ingest -> train -> validate -> promote -> backfill -> replay -> backup -> restore -> rollback -> GC -> replay again; [workflow-invariants.md](workflow-invariants.md)) | `workflow invariant stage "<stage>": ...` naming the failing stage and invariant |
 | JSON output contracts | `make test-json-contracts` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run 'JSONContract' . ./client ./internal/cli ./internal/project` | failing contract test name and package |
+| Dataset contract and drift fixtures | `make test-contracts` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestDatasetContractFixture' . ./internal/contracts` (`testdata/contracts/expected-outcomes.json`, [dataset-contracts.md](dataset-contracts.md)) | failing `TestDatasetContractFixture...` name names the parse/conformance/compatibility/drift/API case |
 | Architecture boundaries | `make test-architecture` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestArchitectureBoundary' .` | forbidden import / mutable package state / forbidden source offender |
 | Mixed-version compatibility matrix | `make test-compatibility` | `go test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .` (old/new CLI/daemon/worker wire contracts, state/backup fixtures, expected outcomes in `testdata/compatibility/expected-outcomes.json`) | failing matrix or compatibility contract test name |
 | Released-binary compatibility harness self-test | `make test-compatibility-binary` | `scripts/compat-matrix-test.sh` offline deterministic self-test (fake release assets and stub binaries exercise download verification, lifecycle, active-job cases, and result JSON; no network/Docker) | failing harness self-test assertion and explicit case/lifecycle result |
@@ -92,7 +93,7 @@ Release qualification also gates the declared feature qualification levels:
 lifecycle/state docs policy, third-audit, fourth-audit, M11 deep-check
 fixtures, M11 backup property/fault-injection fixtures, lifecycle,
 long-chain workflow invariants, JSON
-contracts, architecture boundaries, compatibility matrix, released-binary
+contracts, dataset contract/drift fixtures, architecture boundaries, compatibility matrix, released-binary
 compatibility harness self-test, M11 bounded benchmark profile, reference
 document-intelligence workflow, benchmark history tool tests, qualification
 registry/matrix checks, and smoke/full/M11 benchmark budget config validation.
@@ -166,7 +167,7 @@ docs check only.
   `make test-third-audit`, `make test-fourth-audit`, `make test-deep-check`,
   `make test-backup-properties`, `make test-lifecycle`,
   `make test-workflow-invariants`, `make test-json-contracts`,
-  `make test-architecture`,
+  `make test-contracts`, `make test-architecture`,
   `make test-compatibility`, `make test-compatibility-binary`,
   `make benchmark-m11`, `make benchmark-budgets`, `make benchmark-smoke`,
   and the bounded process-backend conformance subset.
