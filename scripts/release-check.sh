@@ -13,9 +13,10 @@
 #
 # Release qualification gates: pin/version checks are followed by bounded,
 # deterministic gates (lifecycle/state docs policy, third-audit cross-feature,
-# fourth-audit C1-C8/revision-assessment, M11 deep-check fixtures, M11 backup
-# property/fault-injection fixtures, lifecycle models, long-chain workflow
-# invariants, JSON contracts,
+# M10 qualification (fourth-audit C1-C8/revision-assessment fixtures plus
+# revision-assessment promotion/operator surfaces), M11 deep-check fixtures,
+# M11 backup property/fault-injection fixtures, lifecycle models, long-chain
+# workflow invariants, JSON contracts,
 # architecture boundaries, compatibility matrix, released-binary compatibility
 # harness self-test, M11 bounded benchmark profile, reference
 # document-intelligence workflow, and smoke/full/M11 benchmark budget config
@@ -146,7 +147,7 @@ if command -v go >/dev/null 2>&1; then
     || fail "gate failed: lifecycle/state docs policy"
 
   run_make_gate "third-audit cross-feature suite" test-third-audit
-  run_make_gate "fourth-audit C1-C8 and revision-assessment suite" test-fourth-audit
+  run_make_gate "M10 correctness, revision-assessment, and promotion surface suite" qualify-m10
   run_make_gate "M11 deep-check consistency fixtures" test-deep-check
   run_make_gate "M11 backup property and fault-injection fixtures" test-backup-properties
   run_make_gate "lifecycle model properties" test-lifecycle

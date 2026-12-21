@@ -8,17 +8,18 @@ evidence (`C1`/`C2`), consistent backups and semantic verification (`C3`),
 zero-datum quality (`C4`), outcome dimensions and partial-failure publication
 (`C5`), resumable upload completion recovery (`C6`), deadline/cancellation
 precedence (`C7`), managed output commit disposition (`C8`), and the deep
-semantic consistency check (`C10`). Revision-assessment persistence (`C9`)
-is deterministic-tested via `make test-fourth-audit`, while `C9` promotion/
-deep-check integration and design-only contracts (`C11`/`C12`) are recorded
-as deferred, never as a runtime pass.
+semantic consistency check (`C10`). Revision-assessment persistence,
+classification, promotion eligibility/destination-policy consumption, and
+operator/SDK assessment summaries (`C9`) are deterministic-tested via
+`make qualify-m10`; `C9` deep-check validation and the remaining design-only
+contracts (`C11`/`C12`) are recorded as deferred, never as a runtime pass.
 
 Normative runtime contracts are in
 [`correctness-invariants.md`](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12).
-Permanent `C1`-`C8` fixtures are mapped in
-[`fourth-audit-fixtures.md`](fourth-audit-fixtures.md); the complete evidence
-index, verified commands/results, benchmark and compatibility coverage, and
-explicit design-only/deferred limitations are in
+Permanent `C1`-`C8`, revision-assessment, and M10 surface fixtures are mapped
+in [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md); the complete
+evidence index, verified commands/results, benchmark and compatibility
+coverage, and explicit deferred limitations are in
 [`fourth-audit-verification.md`](fourth-audit-verification.md). Audit scope,
 provenance, and explicit deferrals are recorded in
 [`fourth-audit-archive.md`](fourth-audit-archive.md).
@@ -67,7 +68,7 @@ release change ticket, not in this repository.
 | Resumable upload completion recovery (C6) | `platform-on-call` + storage owner | Confirm sessions are inspected/retried, not recreated; no duplicate commit ops | Upload status/complete JSON, `commit inspect` op list, content readback |
 | Deadline and cancellation precedence (C7) | `platform-on-call` + pipeline owner | Approve `jobTimeout`/custom-check timeouts and release of resources | `job inspect --json` timeout evidence, `explain job --json`, health/doctor |
 | Deep semantic consistency check (C10) | `platform-on-call` + storage owner | Review findings/remediation codes and preserve authoritative state | `check --deep --json`, scoped repo/job outputs, `restore-drill --deep` |
-| Deferred contracts (C9 integration, C11/C12) | Release owner + architecture owner | Confirm recorded as DEFERRED/design-only with no runtime/operator PASS | [revision-assessment.md](revision-assessment.md), ADR 0008-0013, schema review |
+| Deferred contracts (C9 deep-check validation, C11/C12) | Release owner + architecture owner | Confirm C9 persistence/promotion/operator surfaces are verified by `make qualify-m10`, and confirm only deferred deep-check/C11/C12 items are recorded DEFERRED/design-only with no unwarranted runtime/operator PASS | [revision-assessment.md](revision-assessment.md), ADR 0008-0013, schema review |
 | Security and secret-handling boundaries | Security reviewer/owner | Confirm deep check, backups, and upload/handoff surfaces never emit secrets | Review against [sandman-threat-model.md](security/sandman-threat-model.md) |
 
 Approval record in the release ticket should state, for each role: role,
@@ -492,9 +493,11 @@ Expected results / acceptance evidence:
   reported explicitly as violations, not silently accepted.
 - Released-binary compatibility evidence is the observed v0.3.30/v0.3.31
   linux-amd64 pair plus the deterministic contract matrix; C9 assessment
-  persistence has no released-binary observation and C9 integration/C11-C12
-  design contracts have no released-binary compatibility evidence. Do not
-  claim a newer-pair or design-only runtime pass from this checklist.
+  persistence/promotion/operator surfaces have no released-binary observation
+  (persisted assessments are additive schemaVersion-1 state and legacy jobs
+  derive on read), and C9 deep-check validation/C11-C12 contracts have no
+  released-binary compatibility evidence. Do not claim a newer-pair or
+  design-only runtime pass from this checklist.
 
 Automated evidence: `go test -count=1 ./internal/migrations`,
 `TestCompatibilityMatrix*`, `TestPreviousReleaseStateFixturesLoadAndMigrate`,
@@ -507,7 +510,7 @@ dir, recreate excluded secrets/peers, and rerun check/doctor/deep check.
 Rollback across a migration boundary requires the verified pre-upgrade archive
 and previous binary.
 
-## 8. Deferred and design-only contracts: C9, C11, C12
+## 8. Deferred and partially implemented contracts: C9, C11, C12
 
 Runbook/design links: [revision-assessment.md](revision-assessment.md),
 [revision-assessment.schema.json](revision-assessment.schema.json),
@@ -522,16 +525,17 @@ Runbook/design links: [revision-assessment.md](revision-assessment.md),
 [event-bus.schema.json](event-bus.schema.json),
 [ADR 0013](adr/0013-workspace-environments.md).
 
-These contracts have no operator runtime command to exercise and must be
-recorded `DEFERRED` / design-only, never PASS:
+The following integrations/contracts must be recorded `DEFERRED` (or their
+narrower partial status), never PASS:
 
 - **C9 revision assessment:** immutable per-terminal-job assessment model,
-  classification precedence, reason codes, schema, and durable write-once
-  persistence under `<state>/assessments/<jobId>.json` are implemented and
-  pinned by `TestFourthAuditRevisionAssessment...` fixtures in
-  `make test-fourth-audit`; promotion/query integration and deep-check
-  validation remain pending, and promotion C1/C2 checks remain the
-  authoritative promotion projection.
+  classification precedence, reason codes, schema, durable write-once
+  persistence under `<state>/assessments/<jobId>.json`, assessment-driven
+  promotion eligibility/destination policy, and operator/SDK summaries
+  (`sandman job inspect`, `sandman explain job|commit`, `sandman promote
+  plan`) are implemented and pinned by `make qualify-m10`; deep-check
+  validation of assessments remains pending, and promotion C1/C2 refusal codes
+  remain the final promotion projection.
 - **C11 reverse-provenance index:** durable checksummed projection,
   rebuild/backfill, and query contract documented; no `provenance.jsonl`
   projection, index package, route, or runtime tests exist. Existing
@@ -552,7 +556,7 @@ These must be recorded as DEFERRED (not PASS) in the acceptance record:
 
 | Item | Status / handling | Reference |
 | --- | --- | --- |
-| C9 revision assessment persistence/tests and remaining deep-check/query integration | **PERSISTENCE AND PROMOTION CONSUMPTION IMPLEMENTED / DEEP-CHECK AND QUERY DEFERRED**: write-once assessment persistence, `TestFourthAuditRevisionAssessment...` fixtures, assessment-driven promotion eligibility, destination-policy resolution, and audited override policy evidence are implemented; no operator query command or deep-check validation yet | [fourth-audit-verification.md](fourth-audit-verification.md), [revision-assessment.md](revision-assessment.md), [ADR 0009](adr/0009-revision-assessment.md) |
+| C9 revision assessment persistence, promotion, and operator/SDK summaries | **IMPLEMENTED / DEEP-CHECK VALIDATION DEFERRED**: write-once assessment persistence, `TestFourthAuditRevisionAssessment...` fixtures, assessment-driven promotion eligibility, destination-policy resolution, audited override policy evidence, and inspect/explain/promote-plan CLI/SDK assessment summaries are implemented and selected by `make qualify-m10`; deep check does not yet validate assessment hash/identity/classification consistency | [fourth-audit-verification.md](fourth-audit-verification.md), [revision-assessment.md](revision-assessment.md), [ADR 0009](adr/0009-revision-assessment.md) |
 | C11 reverse-provenance index runtime | **DEFERRED/design-only**: no projection/rebuild/query implementation in this tree | [fourth-audit-verification.md](fourth-audit-verification.md), [ADR 0010](adr/0010-reverse-provenance-index.md) |
 | C12 adoption/integration runtime (connectors, dataset contracts, workspaces) | **EVENT BUS IMPLEMENTED / REST DEFERRED**: event emission, cursor replay, SSE, durable subscriptions, webhook retry/dedup/dead-letter, and Python/Go iterators are implemented and tested; connectors, dataset contracts, and workspace state/RBAC remain design-only | [fourth-audit-verification.md](fourth-audit-verification.md), [events.md](events.md), ADR 0008/0011/0012/0013 |
 | Deep check v1 limits | **LIMITED**: metadata-only by default; opt-in bounded `--verify-blobs`; no secrets inspection, transform/quality re-execution, image probing, or promotion recomputation; excludes triggers/notifications/quotas/backfills/transactions/worker caches; truncated/incomplete is failed | [deep-check.md](deep-check.md), [fourth-audit-verification.md](fourth-audit-verification.md) |
@@ -574,7 +578,7 @@ Fourth-audit workflows and their canonical procedures/contracts:
 | Deep semantic consistency check and remediation (C10) | [deep-check.md](deep-check.md), [ADR 0007](adr/0007-deep-consistency-check.md), [runbook-operations.md](runbook-operations.md), [backup.md](backup.md) | `sandman check --deep [--repo|--job] [--verify-blobs] --json`, `backup restore-drill --deep --json` |
 | Health, doctor, recovery indexes, stale-head recovery, explain | [runbook-operations.md](runbook-operations.md), [runbook-alerts.md](runbook-alerts.md), [recovery-indexes.md](recovery-indexes.md) | `sandman check`, `doctor`, `explain ...`, health/metrics endpoints |
 | Upgrade, migration, compatibility, rollback | [upgrade-recovery.md](upgrade-recovery.md), [migrations.md](migrations.md), [compatibility.md](compatibility.md), [compatibility-binary-matrix.md](compatibility-binary-matrix.md) | pre-upgrade backup/verify/`restore-drill --deep`; post-upgrade `check`/`doctor`/`check --deep` |
-| Design-only contracts (C9/C11/C12) | [revision-assessment.md](revision-assessment.md), [ADR 0009](adr/0009-revision-assessment.md), [ADR 0010](adr/0010-reverse-provenance-index.md), [ADR 0008](adr/0008-source-connectors.md), [cloud-connector-abstraction.md](cloud-connector-abstraction.md), [ADR 0011](adr/0011-dataset-contracts.md), [ADR 0012](adr/0012-event-bus.md), [ADR 0013](adr/0013-workspace-environments.md) | design/schema review only; no runtime commands |
+| Revision assessment and deferred contracts (C9 deep-check validation, C11/C12) | [revision-assessment.md](revision-assessment.md), [ADR 0009](adr/0009-revision-assessment.md), [ADR 0010](adr/0010-reverse-provenance-index.md), [ADR 0008](adr/0008-source-connectors.md), [cloud-connector-abstraction.md](cloud-connector-abstraction.md), [ADR 0011](adr/0011-dataset-contracts.md), [ADR 0012](adr/0012-event-bus.md), [ADR 0013](adr/0013-workspace-environments.md) | C9: `sandman job inspect`, `sandman explain job|commit`, `sandman promote plan`, `make qualify-m10`; deep-check validation and C11/C12 remaining work: design/schema review only |
 | Qualification and release evidence | [release-qualification.md](release-qualification.md), [fourth-audit-verification.md](fourth-audit-verification.md), [fourth-audit-fixtures.md](fourth-audit-fixtures.md), [qualification-levels.md](qualification-levels.md) | `scripts/check-lifecycle-docs-policy.sh --static-only`, `scripts/check-qualification-registry.sh`, `scripts/qualification-matrix.sh --check`, `scripts/release-check.sh` |
 | Third-audit acceptance baseline (replay, backfill, project apply, promotion rollback, draining, capacity, migration) | [third-audit-acceptance.md](third-audit-acceptance.md) | `sandman job replay/reproduce`, `backfill`, `apply --idempotency-key`, `host drain`, `backup`, `upgrade` |
 
@@ -590,6 +594,6 @@ Fourth-audit workflows and their canonical procedures/contracts:
 | Deadline/cancellation precedence (C7) | | | |
 | Deep semantic consistency check and remediation (C10) | | | |
 | Upgrade/compatibility/additive record fields | | | |
-| Design-only contracts acknowledged deferred (C9/C11/C12) | | | |
+| Deferred contracts acknowledged (C9 deep-check validation, C11/C12) | | | |
 | Deferred items acknowledged (deep-check limits, unrun benchmarks/streaming, L6 unearned and L5 manual/unrun limits, third-audit `talos-koo`) | | | |
 | Overall fourth-audit release acceptance | | | Release owner |

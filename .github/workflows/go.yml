@@ -137,11 +137,13 @@ jobs:
       - name: Third-audit reproductions and cross-feature suite
         run: make test-third-audit
 
-      # Permanent fourth-audit C1-C8 reproduction fixtures and the immutable
-      # revision-assessment suite (docs/fourth-audit-fixtures.md). Bounded and
-      # in-process; a failure names the finding (C1-C8 or revision assessment).
-      - name: Fourth-audit C1-C8 and revision-assessment suite
-        run: make test-fourth-audit
+      # M10 qualification gate (docs/release-qualification.md): permanent
+      # fourth-audit C1-C8 fixtures, the immutable revision-assessment suite,
+      # and the revision-assessment promotion/operator/SDK surface fixtures
+      # (docs/fourth-audit-fixtures.md). Bounded and in-process; a failure
+      # names the finding (C1-C8), assessment invariant, or surface contract.
+      - name: M10 correctness, revision-assessment, and promotion qualification
+        run: make qualify-m10
 
       # Permanent M11 deep-check consistency fixtures (docs/deep-check.md):
       # engine findings/allowances/bounds, API contract/read-only, CLI

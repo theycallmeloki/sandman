@@ -288,6 +288,24 @@
             "kind": "script",
             "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign jobs check passed each cycle (pipelineJobMs=352/355/361; docs/qualification-evidence.md E15).",
             "path": "scripts/sustained-workload.sh"
+          },
+          {
+            "command": "go test -count=1 -run '^TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout$' .",
+            "kind": "test",
+            "name": "TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout",
+            "path": "deadline_quality_regression_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure$' ./internal/jobs",
+            "kind": "test",
+            "name": "TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure",
+            "path": "internal/jobs/settlement_deadline_test.go"
+          },
+          {
+            "command": "make qualify-m10",
+            "kind": "gate",
+            "note": "Bounded M10 qualification gate (fourth-audit C1-C8/revision-assessment fixtures plus promotion/operator surfaces) wired into CI correctness, nightly m10-qualification, release m10-qualification, release-qualify, and release-check.",
+            "path": "docs/fourth-audit-fixtures.md"
           }
         ]
       },
@@ -295,11 +313,11 @@
       "implementation": {
         "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
         "executableEvidenceByKind": {
-          "gate": 1,
+          "gate": 2,
           "script": 2,
-          "test": 13
+          "test": 15
         },
-        "executableEvidenceCount": 16,
+        "executableEvidenceCount": 19,
         "status": "implemented"
       },
       "implemented": true,
@@ -307,16 +325,16 @@
       "qualification": {
         "evidenceByKind": {
           "doc": 3,
-          "gate": 1,
+          "gate": 2,
           "script": 2,
-          "test": 13
+          "test": 15
         },
-        "evidenceCountTotal": 19,
+        "evidenceCountTotal": 22,
         "evidenceCounts": {
           "L1": 3,
           "L2": 3,
           "L3": 7,
-          "L4": 6,
+          "L4": 9,
           "L5": 0,
           "L6": 0
         },
@@ -442,6 +460,30 @@
             "kind": "script",
             "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign quality check passed each cycle (qualityCheckMs=12/13/12; docs/qualification-evidence.md E15).",
             "path": "scripts/sustained-workload.sh"
+          },
+          {
+            "command": "go test -count=1 -run '^TestFourthAuditC4ZeroDatumQualityFixtures$' .",
+            "kind": "test",
+            "name": "TestFourthAuditC4ZeroDatumQualityFixtures",
+            "path": "zero_datum_quality_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestFourthAuditC5JobOutcomeManifestAndWireContract$' .",
+            "kind": "test",
+            "name": "TestFourthAuditC5JobOutcomeManifestAndWireContract",
+            "path": "outcome_dimensions_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestFourthAuditC8ManagedCommitDiagnosticsAcrossHealthGCAndPromotion$' .",
+            "kind": "test",
+            "name": "TestFourthAuditC8ManagedCommitDiagnosticsAcrossHealthGCAndPromotion",
+            "path": "managed_commit_diagnostics_test.go"
+          },
+          {
+            "command": "make qualify-m10",
+            "kind": "gate",
+            "note": "Bounded M10 qualification gate covers zero-datum, outcome-dimension, managed-commit, and deadline-precedence fixtures.",
+            "path": "docs/fourth-audit-fixtures.md"
           }
         ]
       },
@@ -449,10 +491,11 @@
       "implementation": {
         "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
         "executableEvidenceByKind": {
+          "gate": 1,
           "script": 2,
-          "test": 11
+          "test": 14
         },
-        "executableEvidenceCount": 13,
+        "executableEvidenceCount": 17,
         "status": "implemented"
       },
       "implemented": true,
@@ -460,16 +503,17 @@
       "qualification": {
         "evidenceByKind": {
           "doc": 1,
+          "gate": 1,
           "schema": 1,
           "script": 2,
-          "test": 11
+          "test": 14
         },
-        "evidenceCountTotal": 15,
+        "evidenceCountTotal": 19,
         "evidenceCounts": {
           "L1": 2,
           "L2": 3,
           "L3": 4,
-          "L4": 6,
+          "L4": 10,
           "L5": 0,
           "L6": 0
         },
@@ -766,6 +810,10 @@
             "path": "docs/promotion.md"
           },
           {
+            "kind": "doc",
+            "path": "docs/revision-assessment.md"
+          },
+          {
             "kind": "adr",
             "path": "docs/adr/0004-dataset-promotion.md"
           }
@@ -848,6 +896,30 @@
             "kind": "script",
             "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign promotion plan/apply/inspect passed each cycle (promotionMs=55/53/59; docs/qualification-evidence.md E15).",
             "path": "scripts/sustained-workload.sh"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPromotionEligibilityConsumesPersistedAssessment$' .",
+            "kind": "test",
+            "name": "TestPromotionEligibilityConsumesPersistedAssessment",
+            "path": "promotion_policy_matrix_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPromotionDestinationPolicyMatrix$' .",
+            "kind": "test",
+            "name": "TestPromotionDestinationPolicyMatrix",
+            "path": "promotion_policy_matrix_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestPromotionAssessmentEligibilityMatrix$' ./internal/promotion",
+            "kind": "test",
+            "name": "TestPromotionAssessmentEligibilityMatrix",
+            "path": "internal/promotion/policy_test.go"
+          },
+          {
+            "command": "make qualify-m10",
+            "kind": "gate",
+            "note": "Bounded M10 qualification gate covers producer eligibility, durable quality evidence, revision-assessment promotion consumption, destination policy, and audited override fixtures.",
+            "path": "docs/fourth-audit-fixtures.md"
           }
         ],
         "L5": [
@@ -882,10 +954,11 @@
         "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
         "executableEvidenceByKind": {
           "baseline": 1,
+          "gate": 1,
           "script": 3,
-          "test": 10
+          "test": 13
         },
-        "executableEvidenceCount": 14,
+        "executableEvidenceCount": 18,
         "status": "implemented"
       },
       "implemented": true,
@@ -894,16 +967,17 @@
         "evidenceByKind": {
           "adr": 1,
           "baseline": 1,
-          "doc": 3,
+          "doc": 4,
+          "gate": 1,
           "script": 3,
-          "test": 10
+          "test": 13
         },
-        "evidenceCountTotal": 18,
+        "evidenceCountTotal": 23,
         "evidenceCounts": {
-          "L1": 2,
+          "L1": 3,
           "L2": 3,
           "L3": 3,
-          "L4": 6,
+          "L4": 10,
           "L5": 4,
           "L6": 0
         },
@@ -1202,6 +1276,24 @@
             "path": "backup_properties_test.go"
           },
           {
+            "command": "go test -count=1 -run '^TestFourthAuditC3BackupDanglingJobOutputFixture$' .",
+            "kind": "test",
+            "name": "TestFourthAuditC3BackupDanglingJobOutputFixture",
+            "path": "backup_consistency_c3_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestFourthAuditC3BackupConcurrentJobFinishIsConsistent$' .",
+            "kind": "test",
+            "name": "TestFourthAuditC3BackupConcurrentJobFinishIsConsistent",
+            "path": "backup_consistency_c3_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestFourthAuditC3BackupScheduleVerifiesSemanticInconsistency$' .",
+            "kind": "test",
+            "name": "TestFourthAuditC3BackupScheduleVerifiesSemanticInconsistency",
+            "path": "backup_consistency_c3_test.go"
+          },
+          {
             "caveat": "Smoke baseline measured; full profile requires ext4 qualification runner.",
             "command": "scripts/benchmarks.sh --mode smoke --bench '^BenchmarkBackupWithCAS$'",
             "doc": "docs/benchmarks.md",
@@ -1230,6 +1322,12 @@
             "name": "TestBackupRestoreDaemonStartupReconcileServeReplay",
             "note": "Observed PASS 2026-12-21 in the bounded backup/restore startup test (docs/qualification-evidence.md E19).",
             "path": "backup_properties_test.go"
+          },
+          {
+            "command": "make qualify-m10",
+            "kind": "gate",
+            "note": "Bounded M10 qualification gate covers backup semantic-consistency and concurrent finish/capture fixtures.",
+            "path": "docs/fourth-audit-fixtures.md"
           }
         ],
         "L5": [
@@ -1278,10 +1376,11 @@
         "executableEvidenceByKind": {
           "baseline": 1,
           "benchmark": 1,
+          "gate": 1,
           "script": 3,
-          "test": 12
+          "test": 15
         },
-        "executableEvidenceCount": 17,
+        "executableEvidenceCount": 21,
         "status": "implemented"
       },
       "implemented": true,
@@ -1291,15 +1390,16 @@
           "baseline": 1,
           "benchmark": 1,
           "doc": 6,
+          "gate": 1,
           "script": 3,
-          "test": 12
+          "test": 15
         },
-        "evidenceCountTotal": 23,
+        "evidenceCountTotal": 27,
         "evidenceCounts": {
           "L1": 3,
           "L2": 4,
           "L3": 3,
-          "L4": 7,
+          "L4": 11,
           "L5": 6,
           "L6": 0
         },
@@ -1600,6 +1700,24 @@
             "name": "TestBackupRestoreDaemonStartupReconcileServeReplay",
             "note": "Observed PASS 2026-12-21 in the bounded backup/restore startup test (docs/qualification-evidence.md E19).",
             "path": "backup_properties_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput$' .",
+            "kind": "test",
+            "name": "TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput",
+            "path": "commit_lifecycle_abandoned_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive$' .",
+            "kind": "test",
+            "name": "TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive",
+            "path": "commit_lifecycle_abandoned_test.go"
+          },
+          {
+            "command": "make qualify-m10",
+            "kind": "gate",
+            "note": "Bounded M10 qualification gate covers managed output-commit startup recovery and non-destructive lifecycle fixtures.",
+            "path": "docs/fourth-audit-fixtures.md"
           }
         ],
         "L5": [
@@ -1646,11 +1764,11 @@
         "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
         "executableEvidenceByKind": {
           "baseline": 1,
-          "gate": 1,
+          "gate": 2,
           "script": 4,
-          "test": 11
+          "test": 13
         },
-        "executableEvidenceCount": 17,
+        "executableEvidenceCount": 20,
         "status": "implemented"
       },
       "implemented": true,
@@ -1659,16 +1777,16 @@
         "evidenceByKind": {
           "baseline": 1,
           "doc": 7,
-          "gate": 1,
+          "gate": 2,
           "script": 4,
-          "test": 11
+          "test": 13
         },
-        "evidenceCountTotal": 24,
+        "evidenceCountTotal": 27,
         "evidenceCounts": {
           "L1": 4,
           "L2": 3,
           "L3": 3,
-          "L4": 8,
+          "L4": 11,
           "L5": 6,
           "L6": 0
         },
@@ -2508,6 +2626,30 @@
             "kind": "test",
             "name": "TestWatchLargeFileStreamsBoundedMemory",
             "path": "internal/watch/watch_stream_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture$' .",
+            "kind": "test",
+            "name": "TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture",
+            "path": "upload_completion_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestFourthAuditC6UploadCompletionReconciliationOutcomes$' .",
+            "kind": "test",
+            "name": "TestFourthAuditC6UploadCompletionReconciliationOutcomes",
+            "path": "upload_completion_test.go"
+          },
+          {
+            "command": "go test -count=1 -run '^TestFourthAuditC6UploadCompletionCrashWindowsAndCommitFinish$' .",
+            "kind": "test",
+            "name": "TestFourthAuditC6UploadCompletionCrashWindowsAndCommitFinish",
+            "path": "upload_completion_test.go"
+          },
+          {
+            "command": "make qualify-m10",
+            "kind": "gate",
+            "note": "Bounded M10 qualification gate covers resumable upload completion persistence/reconciliation/crash-window fixtures.",
+            "path": "docs/fourth-audit-fixtures.md"
           }
         ]
       },
@@ -2516,9 +2658,10 @@
         "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
         "executableEvidenceByKind": {
           "benchmark": 4,
-          "test": 15
+          "gate": 1,
+          "test": 18
         },
-        "executableEvidenceCount": 19,
+        "executableEvidenceCount": 23,
         "status": "implemented"
       },
       "implemented": true,
@@ -2527,14 +2670,15 @@
         "evidenceByKind": {
           "benchmark": 4,
           "doc": 2,
-          "test": 15
+          "gate": 1,
+          "test": 18
         },
-        "evidenceCountTotal": 21,
+        "evidenceCountTotal": 25,
         "evidenceCounts": {
           "L1": 2,
           "L2": 3,
           "L3": 4,
-          "L4": 12,
+          "L4": 16,
           "L5": 0,
           "L6": 0
         },
@@ -3546,7 +3690,7 @@
       }
     ],
     "registry": "docs/qualification-registry.json",
-    "registryDigestSha256": "690cdc5d98858c7c3521362f773688707bef4ee8d9745d5d46395b00600ed9f8",
+    "registryDigestSha256": "7b972a826b01858b0b62cb2a902a8ae2af5d244828c6fb4eea0b07f70f46e542",
     "registryKind": "sandman-qualification-registry",
     "registrySchemaVersion": 1
   },
@@ -3572,13 +3716,13 @@
       "baseline": 5,
       "benchmark": 7,
       "ci": 1,
-      "doc": 75,
-      "gate": 2,
+      "doc": 76,
+      "gate": 8,
       "schema": 1,
       "script": 25,
-      "test": 228
+      "test": 244
     },
-    "evidenceRecords": 351,
+    "evidenceRecords": 374,
     "features": 22,
     "highestObservedLevel": "L5",
     "implemented": 22,
