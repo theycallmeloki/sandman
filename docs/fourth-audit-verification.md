@@ -225,10 +225,13 @@ Recorded evidence and limits therefore remain:
   integration, MCP fault/concurrency tests, mixed-version contract matrix,
   rollout/rollback drills, and the recorded v0.3.30/v0.3.31 released-binary
   observation. Docker, live-cluster, second-host, and network asset runs remain
-  explicit limitations. This pass promotes `mcp-context-packs` to L4 using the
-  malformed-frame/disconnect/concurrency/SSE boundary tests; `python-sdk`
-  remains L2 because the real-daemon integration suite is still opt-in and not
-  wired into the default CI gate.
+  explicit limitations. A later bounded measurement on revision `e9b85f3`
+  records a resumed two-cycle sustained campaign (E13) and transfer smoke plus
+  fault scenarios (E14) in [qualification-evidence.md](qualification-evidence.md);
+  full transfer scales and multi-day campaigns remain unrun. This pass promotes
+  `mcp-context-packs` to L4 using the malformed-frame/disconnect/concurrency/SSE
+  boundary tests; `python-sdk` remains L2 because the real-daemon integration
+  suite is still opt-in and not wired into the default CI gate.
 - **Operator experience and clean environment:** [operator-experience-metrics.md](operator-experience-metrics.md)
   and [clean-environment-qualification.md](clean-environment-qualification.md)
   define the six-workflow/15-command baseline and `scripts/qualify-clean-env.sh`.
@@ -236,8 +239,11 @@ Recorded evidence and limits therefore remain:
   environment qualification JSON result is checked in, so L5 remains unearned.
 - **Sustained workload:** [sustained-workload.md](sustained-workload.md) and
   `scripts/sustained-workload.sh` provide a resumable multi-day campaign plus
-  `scripts/sustained-workload-test.sh` smoke test. The multi-day campaign has
-  **not** been executed; only the bounded smoke test is documented.
+  `scripts/sustained-workload-test.sh` smoke test. Bounded one- and two-cycle
+  measurements and follow-up architecture choices are recorded in
+  [sustained-workload.md](sustained-workload.md#bounded-measured-smoke-results-2026-12-21)
+  and [qualification-evidence.md](qualification-evidence.md) (E13); the
+  multi-day campaign has **not** been executed.
 - **Document-intelligence reference:** [reference-document-intelligence.md](reference-document-intelligence.md)
   and `scripts/document-intelligence-reference-test.sh` cover the reference
   project/CI qualification; this is reference-project evidence, not a new
@@ -275,10 +281,12 @@ Recorded evidence and limits therefore remain:
    scan bounds marks the report incomplete/failed rather than clean.
 5. **Benchmark limits:** no clean-runner full re-baseline; unrun 1M
    `RetentionSweep`, full `TriggerRecovery`, full 50 GiB / 8 GiB streaming
-   qualification, post-optimization 1M ext4 re-measurement, and missing
+   qualification, full 100 GiB / 1M-file transfer qualification,
+   post-optimization 1M ext4 re-measurement, and missing
    `BenchmarkResolveView100kHistory`; history captures stop at v0.3.25; M6
    baselines are single-sample on near-full ext4 with the publication-recovery
-   cleanup caveat.
+   cleanup caveat. Bounded transfer smoke/fault measurements (E14) are recorded
+   in [benchmarks.md](benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files).
 6. **Compatibility limits:** deterministic matrix pins extracted contracts
    (no old binaries); released-binary observed evidence is v0.3.30/v0.3.31 on
    linux-amd64; real network/Docker matrix is opt-in; unsupported old-daemon

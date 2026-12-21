@@ -1066,29 +1066,44 @@ schema in "Structured metrics output"):
   (0). `SANDMAN_BENCH_TMPDIR`/`b.TempDir()` cleanup is also registered as a
   fallback for failed runs.
 
-Observed bounded smoke validation (2026-12-21, single sample; AMD Ryzen
-Threadripper PRO 5955WX, 32 logical CPUs, Linux 7.3.0-1004-oem, Go 1.26.5,
-`/tmp` tmpfs; command:
-`SANDMAN_BENCH_METRICS_FILE=/tmp/transfer-smoke.jsonl go test . -run '^$' -bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer)$' -benchtime=1x -count=1`):
+Observed bounded smoke validation (2026-12-21, single sample, repository
+revision `e9b85f399f6c514eae0f0c45095cf317675c0f8f`; AMD Ryzen Threadripper
+PRO 5955WX 16-Cores / 32 logical CPUs, 436 GiB RAM, Linux `7.3.0-1004-oem`
+x86_64, Go `1.26.5` via `GOTOOLCHAIN=go1.26.5`, `/tmp` tmpfs 219 GiB with
+1,048,576 inodes):
+
+```sh
+GOTOOLCHAIN=go1.26.5 \
+SANDMAN_BENCH_METRICS_FILE=/tmp/transfer-smoke.jsonl \
+  go test . -run '^$' \
+  -bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer)$' \
+  -benchtime=1x -count=1 -benchmem
+```
 
 | Metric | Large object smoke (64 MiB) | Small files smoke (1,000 × 256 B) |
 |---|---:|---:|
-| `op_ms` | 115.5 | 502.2 |
-| `upload_ms` / `download_ms` | 74.2 / 37.9 | 469.5 upload + 30.1 admin |
-| `peak_rss_mb` / `peak_rss_delta_mb` | 22.2 / 4.0 | 25.1 / 2.3 |
-| `op_alloc_mb` | 1.54 | 99.3 |
+| `op_ms` | 125.7 | 473.8 |
+| `upload_ms` / `download_ms` | 75.9 / 46.1 | 440.3 upload + 30.9 admin |
+| `upload_throughput_mb_s` / `download_throughput_mb_s` | 843.5 / 1,388.5 | — |
+| `throughput_mb_s` / `files_per_second` | 509.3 / — | 0.515 / 2,110.8 |
+| `upload_latency_p50/p95/p99/max_ms` | — | 0.416 / 0.662 / 0.842 / 1.275 |
+| `peak_rss_mb` / `peak_rss_delta_mb` | 25.6 / 4.9 | 27.5 / 3.2 |
+| `op_alloc_mb` / `heap_mb` | 1.68 / 3.03 | 100.49 / 3.09 |
 | `object_files` / `object_bytes` | 1 / 67,108,864 | 1,000 / 256,000 |
-| `metadata_files` / `metadata_bytes` | 6 / 1,367 | 42 / 355,113 |
-| `metadata_bytes_per_file` (or `_per_object`) | 1,367 | 355.1 |
-| `metadata_ratio_pct` | 0.0020 | 138.7 |
-| `cleanup_ms` / `staging_residue_files` | 8.85 / 0 | 47.7 / 0 |
+| `metadata_files` / `metadata_bytes` | 9 / 2,133 | 45 / 361,519 |
+| `metadata_bytes_per_file` (or `_per_object`) | 2,133 | 361.5 |
+| `metadata_ratio_pct` | 0.00318 | 141.22 |
+| `cleanup_ms` / `staging_residue_files` | 10.8 / 0 | 46.7 / 0 |
+| `verified_bytes` | 67,108,864 | 4,864 across 19 samples |
 
-This smoke table is a single tmpfs sample for fixture validation and must not
-be cited as a 100 GiB or 1M-file result. The full-size fixtures are opt-in and
-their provenance must record host, Linux version, Go toolchain, base commit,
-filesystem type/free bytes/inodes, `SANDMAN_BENCH_TMPDIR`, and exact knobs
-alongside the JSONL artifact; the deterministic fixture definition is fully
-captured by `payload_bytes`/`files`/`batches` in the metrics.
+Both runs reported `disk_write_bytes=0` (tmpfs), `setup_ms` 1.28/1.25, no
+staging residue, and cleanup remaining bytes 0. This smoke table is a single
+tmpfs sample for fixture validation and must not be cited as a 100 GiB or
+1M-file result. The full-size fixtures are opt-in and their provenance must
+record host, Linux version, Go toolchain, base commit, filesystem type/free
+bytes/inodes, `SANDMAN_BENCH_TMPDIR`, and exact knobs alongside the JSONL
+artifact; the deterministic fixture definition is fully captured by
+`payload_bytes`/`files`/`batches` in the metrics.
 
 Caveats and limits:
 
@@ -1113,6 +1128,58 @@ Caveats and limits:
   is process-wide (`VmHWM`), so run each fixture in isolation for an isolated
   peak. Full-sized runs are expensive; record page-cache state and free space,
   and do not compare tmpfs smoke numbers directly to full ext4/NVMe runs.
+
+### Unrun full-scale qualification and follow-up architecture choices
+
+**Measured:** only the bounded 64 MiB large-object and 1,000-file smoke
+fixtures plus the deterministic fault scenarios below. **Not run:** the full
+100 GiB `BenchmarkLargeObjectTransfer` (107,374,182,400 bytes) and 1,000,000
+file `BenchmarkSmallFileTransfer` qualification runs; the full 50 GiB / 8 GiB
+cgroup worker-streaming qualification in
+[`streaming-transfer.md`](streaming-transfer.md); and real WAN, packet-loss,
+TCP-reset, or host disk-full runs. No full-scale throughput, RSS, storage
+overhead, or cleanup numbers are claimed here.
+
+On the 2026-12-21 measurement host, full-mode preflight was probed and failed
+before writing payload as designed:
+
+- Large object (100 GiB) preflight: `/tmp` tmpfs had 231,921,180,672 free
+  bytes and 1,037,169 free inodes; it requires a non-tmpfs filesystem with at
+  least 113,011,326,976 free bytes and 1,024 free inodes.
+- Small files (1,000,000 files) preflight: `/tmp` tmpfs had 231,919,300,608
+  free bytes and 1,037,066 free inodes; it requires a non-tmpfs filesystem
+  with at least 4,880,531,456 free bytes and 1,262,096 free inodes. The
+  default `/tmp` tmpfs inode ceiling (1,048,576) is below the small-file full
+  requirement even though it has ample bytes.
+
+Follow-up architecture choices (not implemented in this change):
+
+- **Dedicated qualification runner and filesystem.** Run full fixtures on a
+  local ext4/NVMe host with recorded free bytes/inodes, `SANDMAN_BENCH_TMPDIR`,
+  page-cache state, and exact knobs; keep the non-tmpfs preflight and do not
+  qualify full runs through `SANDMAN_BENCH_ALLOW_TMPFS=1`.
+- **Optional source-backed large object.** The generated source streams
+  deterministically without a checked-in payload but excludes source-device
+  reads. If storage-bound qualification is needed, add an opt-in generated
+  disk-backed source with its own setup timing and manifest digest, keeping
+  setup excluded from `op_ms` and provenance recorded.
+- **Client streaming sink before 100 GiB client claims.** The benchmark
+  download uses a raw HTTP GET because `client.FetchFileTo` currently caps
+  client-side responses at 1 GiB (`maxFetchBytes`). Add or raise the streaming
+  client sink and qualify it separately before claiming client-level 100 GiB
+  qualification.
+- **Keep batching and metadata-scaling separate.** Batches of
+  `SANDMAN_BENCH_SMALL_FILE_COMMIT_FILES` per repository/revision are what make
+  the 1M-file fixture tractable; qualify the single-revision open-commit JSON
+  rewrite path with a separate metadata-scaling benchmark rather than folding
+  it into this fixture.
+- **Keep fault scopes distinct.** Loopback/in-process fault shims are the
+  bounded CI evidence; real ENOSPC/disk-full, multi-host WAN faults, and
+  enforced-cgroup container memory should be separate opt-in qualification
+  harnesses with their own provenance, not default-test shims.
+- **Record full artifacts before budgets.** After the full runs, check in the
+  JSONL artifacts and provenance under `testdata/benchmarks/` and record
+  baselines/history; do not derive budgets from tmpfs smoke numbers.
 
 ### Transfer failure, cancellation, backpressure, fairness, and recovery scenarios
 
@@ -1145,18 +1212,19 @@ CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m -v 
 CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualificationCancellation$' -v .
 ```
 
-Observed bounded run (2026-12-21; AMD Ryzen Threadripper PRO 5955WX 16-Cores,
-Linux 7.3.0-1004-oem x86_64, Go 1.26.5 via `GOTOOLCHAIN=go1.26.5`, one
-sample; command `scripts/benchmarks.sh --transfer-faults`): all
-`TestTransferQualification*` tests passed in `0.356s` wall (`ok sandman
-0.356s`). Selected observed test results from that run:
+Observed bounded run (2026-12-21, revision `e9b85f3`; AMD Ryzen Threadripper
+PRO 5955WX 16-Cores, Linux 7.3.0-1004-oem x86_64, Go 1.26.5 via
+`GOTOOLCHAIN=go1.26.5`, one sample; equivalent direct command
+`CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m -v .`):
+all `TestTransferQualification*` tests passed in `0.353s` wall (`ok sandman
+0.353s`). Selected observed test results from that run:
 
 - worker drain: `in-flight bytes=65536 output_bytes=65536 cache_entries=1 new_work_status=503`
 - worker interruption: `destination_residue=0 cache_temp_residue=0 retry_bytes=65536 cache_entries=1`
-- slow network: `payload_bytes=24576 rate_bytes_s=98304 elapsed=251ms fast_ops=1ms`
-- backpressure: upload `staged_bytes=32768 max_read_buffer=65536`, download `max_write_chunk=65536 writes=9` for `payload_bytes=524288`
-- fairness: `fast_uploads=12 fast_downloads=4 fast_elapsed=6ms commit_ops=14`
-- cancellation: `staging_residue=0 commit_ops_before_retry=0 retry_bytes=131072`; chunk rollback `rolled_back_offset=8192`; download post-cancel `524288` bytes
+- slow network: `payload_bytes=24576 rate_bytes_s=98304 elapsed=251ms fast_ops=1ms staged_during_stall=4044 progress_samples=5234`
+- backpressure: upload `staged_bytes=32768 max_read_buffer=65536 payload_bytes=262144 handlers_blocked=1`, download `max_write_chunk=65536 writes=9 payload_bytes=524288 handlers_blocked=1`
+- fairness: `fast_uploads=12 fast_downloads=4 fast_elapsed=4ms commit_ops=14`
+- cancellation: `staging_residue=0 commit_ops_before_retry=0 retry_bytes=131072`; chunk rollback `rolled_back_offset=8192 chunks=1 resumed_bytes=24576 commit_ops=1`; download cancellation `prefix_bytes=1024 post_cancel_bytes=524288 state_residue=0`
 - cache reclamation: `entries=3 bytes=98304 evictions=1 evicted_bytes=32768 reshipped=true stale_temps_reclaimed=1 cache_fault_nonfatal=true`
 - disk-pressure recovery: `warning_removed=2 warning_bytes=16414 streaming_failures=1 recovery_state=normal post_recovery_transfer_bytes=16384`
 
