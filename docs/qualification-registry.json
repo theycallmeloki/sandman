@@ -125,7 +125,8 @@
           {"kind": "test", "path": "conformance/errors_test.go", "name": "TestJobTimeout", "command": "go test -count=1 -run '^TestJobTimeout$' ./conformance"},
           {"kind": "test", "path": "conformance/jobs_test.go", "name": "TestCancelRunningJob", "command": "go test -count=1 -run '^TestCancelRunningJob$' ./conformance"},
           {"kind": "test", "path": "conformance/jobs_test.go", "name": "TestStopJob", "command": "go test -count=1 -run '^TestStopJob$' ./conformance"},
-          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign succeeded; jobs/quality/daemonRestarts/retention/backups/promotion passed (totalMs=4371; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."}
+          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign succeeded; jobs/quality/daemonRestarts/retention/backups/promotion passed (totalMs=4371; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."},
+          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign jobs check passed each cycle (pipelineJobMs=352/355/361; docs/qualification-evidence.md E15).", "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun."}
         ]
       },
       "gaps": [
@@ -160,7 +161,8 @@
           {"kind": "test", "path": "quality_quarantine_test.go", "name": "TestQualityQuarantineWriteFailureFailsClosed", "command": "go test -count=1 -run '^TestQualityQuarantineWriteFailureFailsClosed$' ."},
           {"kind": "test", "path": "deadline_quality_regression_test.go", "name": "TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout", "command": "go test -count=1 -run '^TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout$' ."},
           {"kind": "test", "path": "deadline_quality_regression_test.go", "name": "TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement", "command": "go test -count=1 -run '^TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement$' ."},
-          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign quality check passed (qualityCheckMs=90; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."}
+          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign quality check passed (qualityCheckMs=90; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."},
+          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign quality check passed each cycle (qualityCheckMs=12/13/12; docs/qualification-evidence.md E15).", "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun."}
         ]
       },
       "gaps": [
@@ -238,7 +240,7 @@
       "id": "dataset-promotion",
       "name": "Guarded dataset promotion and rollback with audit manifests",
       "area": "data-lifecycle",
-      "observedLevel": "L4",
+      "observedLevel": "L5",
       "summary": "Read-only promotion planning, atomic same-repository branch CAS, idempotent audit manifests, downstream delivery exactly once, rollback, and producer validation eligibility.",
       "evidence": {
         "L1": [
@@ -260,19 +262,26 @@
           {"kind": "test", "path": "api_promote_apply_test.go", "name": "TestPromoteApplyTwoKeysRaceOneWins", "command": "go test -count=1 -run '^TestPromoteApplyTwoKeysRaceOneWins$' ."},
           {"kind": "test", "path": "api_promote_rollback_test.go", "name": "TestPromoteRollbackLostResponseRecoveryAndNoop", "command": "go test -count=1 -run '^TestPromoteRollbackLostResponseRecoveryAndNoop$' ."},
           {"kind": "test", "path": "api_promote_apply_test.go", "name": "TestPromoteApplyStaleHeadAndValidationGate", "command": "go test -count=1 -run '^TestPromoteApplyStaleHeadAndValidationGate$' ."},
-          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign promotion plan/apply/inspect passed (promotionMs=556; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."}
+          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign promotion plan/apply/inspect passed (promotionMs=556; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."},
+          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign promotion plan/apply/inspect passed each cycle (promotionMs=55/53/59; docs/qualification-evidence.md E15).", "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun."}
+        ],
+        "L5": [
+          {"kind": "script", "path": "scripts/qualify-clean-env.sh", "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 3 --captured-at 2026-12-21T16:10:00Z --output testdata/qualification/clean-env-2026-12-21-cd3f1a2.json", "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; promotion metric median 76ms (samples 76/73/77) with completed/branchMoved/destination-head verification (docs/qualification-evidence.md E18).", "caveat": "Single-host process-backend loopback sandbox, sandbox-sized state; setup/polling/teardown excluded; manual/stopwatch rollback and extended promotion workflows remain explicit limitations."},
+          {"kind": "baseline", "path": "testdata/qualification/clean-env-2026-12-21-cd3f1a2.json", "doc": "docs/clean-environment-qualification.md", "note": "Checked-in schemaVersion 1 measurement artifact with commit/worktree/binary/host/toolchain provenance; claims l5OperatorQualified=false/l6ReleaseQualified=false (runner does not promote).", "caveat": "Timings are three-sample observations on one host, not thresholds; artifact covers the baseline promotion workflow only."},
+          {"kind": "doc", "path": "docs/rollback-runbook.md", "note": "Rollback procedure, downstream none/recompute/restore policies, verification, and failure handling."},
+          {"kind": "doc", "path": "docs/operator-experience-metrics.md", "note": "Explicit manual/stopwatch procedure for promotion rollback/downstream recompute and multi-day sustained workload."}
         ]
       },
       "gaps": [
-        "L5: single-sample isolated promotion baselines are recorded in docs/qualification-evidence.md (E3/E4), but no multi-sample clean-environment qualification artifact is committed.",
-        "L6: promotion tests are in the correctness suite, but no feature-level release qualification signoff is recorded."
+        "L5 manual-only limitation: promotion rollback/downstream recompute and blocked/override extended workflows remain manual/stopwatch (docs/operator-experience-metrics.md).",
+        "L6: no feature-level release qualification signoff is recorded."
       ]
     },
     {
       "id": "local-project-workflows",
       "name": "Project init, validate, dev, contexts, plan/apply/status quickstart",
       "area": "developer-experience",
-      "observedLevel": "L4",
+      "observedLevel": "L5",
       "summary": "Offline templates/init, local dev isolated control plane/worker, project definition validation, contexts, plan/apply/status, and the empty-directory-to-distributed quickstart.",
       "evidence": {
         "L1": [
@@ -297,10 +306,17 @@
           {"kind": "test", "path": "internal/cli/plan_apply_test.go", "name": "TestApplyCLILostFinishResponseRetryDiscoversDeployment", "command": "go test -count=1 -run '^TestApplyCLILostFinishResponseRetryDiscoversDeployment$' ./internal/cli"},
           {"kind": "test", "path": "internal/project/deploy_test.go", "name": "TestApplyDeploymentRejectsKeyReuseForDifferentRequest", "command": "go test -count=1 -run '^TestApplyDeploymentRejectsKeyReuseForDifferentRequest$' ./internal/project"},
           {"kind": "script", "path": "scripts/operator-experience-baseline.sh", "command": "scripts/operator-experience-baseline.sh", "note": "Observed PASS 2026-12-21 via scripts/qualify-clean-env.sh --samples 1: 6/6 metrics and 15/15 operator commands verified (time_to_first_run=4653ms, queue=244ms, failed_datum=122ms, recovery=205ms, promotion=565ms, restore=404ms; docs/qualification-evidence.md E3).", "caveat": "Single isolated loopback process-backend sample; setup/polling/teardown excluded; manual stopwatch areas and unrun environments remain gaps."}
+        ],
+        "L5": [
+          {"kind": "script", "path": "scripts/qualify-clean-env.sh", "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 3 --captured-at 2026-12-21T16:10:00Z --output testdata/qualification/clean-env-2026-12-21-cd3f1a2.json", "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; time_to_first_run median 278ms (samples 271/279/278) with init/validate/local-dev success and cleanup verified (docs/qualification-evidence.md E18).", "caveat": "Single-host process-backend loopback sandbox; setup/polling/teardown excluded; full Docker quickstart and distributed remote worker remain manual/stopwatch."},
+          {"kind": "baseline", "path": "testdata/qualification/clean-env-2026-12-21-cd3f1a2.json", "doc": "docs/clean-environment-qualification.md", "note": "Checked-in schemaVersion 1 measurement artifact with commit/worktree/binary/host/toolchain provenance; claims l5OperatorQualified=false/l6ReleaseQualified=false (runner does not promote).", "caveat": "Timings are three-sample observations on one host, not thresholds; artifact substitutes process backend for Docker."},
+          {"kind": "doc", "path": "docs/quickstart.md", "note": "Operator quickstart/init/validate/dev and distributed workflow."},
+          {"kind": "doc", "path": "docs/local-workflows.md", "note": "Local project workflow and dev-mode runbook."},
+          {"kind": "doc", "path": "docs/operator-experience-metrics.md", "note": "Explicit manual/stopwatch procedures for full Docker quickstart, interactive init prompt, distributed remote worker, and first-time install/build."}
         ]
       },
       "gaps": [
-        "L5: one isolated single-sample baseline is recorded in docs/qualification-evidence.md (E3), but no multi-sample qualification artifact is committed; the full Docker/container quickstart remains manual/stopwatch.",
+        "L5 manual-only limitation: full Docker/container quickstart, interactive init prompt, second distributed control plane/remote worker, and first-time install/build remain manual/stopwatch (docs/operator-experience-metrics.md).",
         "L6: no feature-level release qualification signoff for the operator quickstart record is committed."
       ]
     },
@@ -308,7 +324,7 @@
       "id": "backup-restore",
       "name": "Backup archives, verification, restore drill, schedules, and secret exclusion",
       "area": "operations",
-      "observedLevel": "L4",
+      "observedLevel": "L5",
       "summary": "State-inventory-driven tar.gz backups with manifests/checksums, read-only verification, isolated restore drill, scheduled backups, and excluded secrets/caches.",
       "evidence": {
         "L1": [
@@ -332,11 +348,21 @@
           {"kind": "test", "path": "backup_properties_test.go", "name": "TestBackupConcurrentWritesRestoreProperty", "command": "go test -count=1 -run '^TestBackupConcurrentWritesRestoreProperty$' ."},
           {"kind": "test", "path": "backup_properties_test.go", "name": "TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused", "command": "go test -count=1 -run '^TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused$' ."},
           {"kind": "benchmark", "path": "recovery_bench_test.go", "name": "BenchmarkBackupWithCAS", "doc": "docs/benchmarks.md", "command": "scripts/benchmarks.sh --mode smoke --bench '^BenchmarkBackupWithCAS$'", "caveat": "Smoke baseline measured; full profile requires ext4 qualification runner."},
-          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign backup/verify passed (backupMs=278; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."}
+          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign backup/verify passed (backupMs=278; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."},
+          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign backup/verify passed each cycle (backupMs=30/35/42; docs/qualification-evidence.md E15).", "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun."},
+          {"kind": "test", "path": "backup_properties_test.go", "name": "TestBackupRestoreDaemonStartupReconcileServeReplay", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestBackupRestoreDaemonStartupReconcileServeReplay$' .", "note": "Observed PASS 2026-12-21 in the bounded backup/restore startup test (docs/qualification-evidence.md E19).", "caveat": "In-process deterministic fixture; no off-host transfer or live fleet."}
+        ],
+        "L5": [
+          {"kind": "script", "path": "scripts/qualify-clean-env.sh", "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 3 --captured-at 2026-12-21T16:10:00Z --output testdata/qualification/clean-env-2026-12-21-cd3f1a2.json", "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; restore metric median 85ms (samples 85/85/85) with backup created, verify_ok, restore_drill success, stateInventoryOk true and 0 invalid records (docs/qualification-evidence.md E18).", "caveat": "Single-host process-backend loopback sandbox, sandbox-sized state; setup/polling/teardown excluded; live restore and off-host copy remain manual/stopwatch."},
+          {"kind": "baseline", "path": "testdata/qualification/clean-env-2026-12-21-cd3f1a2.json", "doc": "docs/clean-environment-qualification.md", "note": "Checked-in schemaVersion 1 measurement artifact with commit/worktree/binary/host/toolchain provenance; claims l5OperatorQualified=false/l6ReleaseQualified=false (runner does not promote).", "caveat": "Timings are three-sample observations on one host, not thresholds; artifact covers small sandbox state only."},
+          {"kind": "doc", "path": "docs/backup.md", "note": "Backup, verification, semantic verification, restore drill, and restore procedure."},
+          {"kind": "doc", "path": "docs/upgrade-recovery.md", "note": "Mandatory pre-upgrade backup and restore rollback procedure across migration boundaries."},
+          {"kind": "doc", "path": "docs/operator-experience-metrics.md", "note": "Explicit manual/stopwatch procedures for live restore (stop/extract/start/check) and off-host archive copy."},
+          {"kind": "test", "path": "backup_restore_drill_test.go", "name": "TestScheduledBackupArtifactPassesRestoreDrillAndVerify", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestScheduledBackupArtifactPassesRestoreDrillAndVerify$' .", "note": "Observed PASS 2026-12-21 in the restore-drill verification tests (docs/qualification-evidence.md E19).", "caveat": "In-process test fixture; scheduled/corrupt archive paths, not live restore."}
         ]
       },
       "gaps": [
-        "L5: single-sample isolated backup/verify/restore-drill baselines are recorded in docs/qualification-evidence.md (E3/E4), but no multi-sample qualification artifact is committed; the manual stop/extract/start live restore and off-host copy remain stopwatch procedures.",
+        "L5 manual-only limitation: live stop/extract/start restore, off-host archive copy, and production-sized backup timing remain manual/stopwatch (docs/operator-experience-metrics.md).",
         "L6: no feature-level release qualification signoff is committed."
       ]
     },
@@ -367,7 +393,8 @@
           {"kind": "test", "path": "retention_evidence_test.go", "name": "TestGCPlanAndSafeCollectionProtectManifestEvidence", "command": "go test -count=1 -run '^TestGCPlanAndSafeCollectionProtectManifestEvidence$' ."},
           {"kind": "test", "path": "retention_evidence_test.go", "name": "TestUnreadableJobEvidenceReportsExplicitGapAndBlocksGC", "command": "go test -count=1 -run '^TestUnreadableJobEvidenceReportsExplicitGapAndBlocksGC$' ."},
           {"kind": "benchmark", "path": "recovery_bench_test.go", "name": "BenchmarkRetentionSweep", "doc": "docs/benchmarks.md", "command": "scripts/benchmarks.sh --mode smoke --bench '^BenchmarkRetentionSweep$'", "caveat": "Smoke and 100k tmpfs override measured; full 1M terminal-directory target remains unrun."},
-          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign retention plan/apply passed (retentionMs=266; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."}
+          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign retention plan/apply passed (retentionMs=266; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."},
+          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign retention plan/apply passed each cycle (retentionMs=27/31/32; docs/qualification-evidence.md E15).", "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun."}
         ]
       },
       "gaps": [
@@ -380,7 +407,7 @@
       "id": "recovery-transactions",
       "name": "Crash recovery, publication/transaction journals, and interrupted operations",
       "area": "correctness",
-      "observedLevel": "L4",
+      "observedLevel": "L5",
       "summary": "Startup recovery, transaction idempotency/recovery, publication journals, branch retarget recovery, and deterministic lifecycle models.",
       "evidence": {
         "L1": [
@@ -404,11 +431,22 @@
           {"kind": "test", "path": "crash_harness_p1_test.go", "name": "TestPublicationCrashHarnessStopsAtEveryBoundary", "command": "go test -count=1 -run '^TestPublicationCrashHarnessStopsAtEveryBoundary$' ."},
           {"kind": "test", "path": "recovery_journal_p2_test.go", "name": "TestP2PublicationJournalCrashBeforeIntent", "command": "go test -count=1 -run '^TestP2PublicationJournalCrashBeforeIntent$' ."},
           {"kind": "gate", "path": "docs/lifecycle-models.md", "command": "make test-lifecycle"},
-          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign daemon restart passed with output/state preserved (daemonRestartMs=1103; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."}
+          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign daemon restart passed with output/state preserved (daemonRestartMs=1103; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."},
+          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign daemon restart preserved state/output each cycle (daemonRestartMs=163/162/162; docs/qualification-evidence.md E15).", "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun."},
+          {"kind": "test", "path": "internal/migrations/migrations_test.go", "name": "TestInterruptedMigrationRecoveryForEveryFamily", "command": "CGO_ENABLED=0 go test -count=1 ./internal/migrations", "note": "Observed PASS 2026-12-21 (ok sandman/internal/migrations 0.747s; docs/qualification-evidence.md E17).", "caveat": "In-process deterministic migration fixture; no live old-binary downgrade."},
+          {"kind": "test", "path": "backup_properties_test.go", "name": "TestBackupRestoreDaemonStartupReconcileServeReplay", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestBackupRestoreDaemonStartupReconcileServeReplay$' .", "note": "Observed PASS 2026-12-21 in the bounded backup/restore startup test (docs/qualification-evidence.md E19).", "caveat": "In-process deterministic fixture; no off-host transfer or live fleet."}
+        ],
+        "L5": [
+          {"kind": "script", "path": "scripts/qualify-clean-env.sh", "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 3 --captured-at 2026-12-21T16:10:00Z --output testdata/qualification/clean-env-2026-12-21-cd3f1a2.json", "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; recovery metric median 35ms (samples 35/33/38) with stale-head refusal, rebased=true, finished commit preserving id and branch head verified (docs/qualification-evidence.md E18).", "caveat": "Single-host process-backend loopback sandbox; setup/polling/teardown excluded; full live crash/restart recovery remains manual/in-process."},
+          {"kind": "baseline", "path": "testdata/qualification/clean-env-2026-12-21-cd3f1a2.json", "doc": "docs/clean-environment-qualification.md", "note": "Checked-in schemaVersion 1 measurement artifact with commit/worktree/binary/host/toolchain provenance; claims l5OperatorQualified=false/l6ReleaseQualified=false (runner does not promote).", "caveat": "Timings are three-sample observations on one host, not thresholds; artifact covers stale-head recovery workflow only."},
+          {"kind": "doc", "path": "docs/recovery-indexes.md", "note": "Recovery index, journal, and reconciliation contracts."},
+          {"kind": "doc", "path": "docs/upgrade-recovery.md", "note": "Interrupted-migration diagnostics, recovery, validation, and restore rollback procedure."},
+          {"kind": "doc", "path": "docs/operator-experience-metrics.md", "note": "Explicit manual/stopwatch procedure for live crash/restart recovery and multi-day sustained workload."},
+          {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json", "note": "Observed PASS 2026-12-21: three-cycle bounded campaign daemon-restart check passed each cycle (docs/qualification-evidence.md E15).", "caveat": "Bounded three-cycle process-backend campaign on one host; multi-day campaign unrun."}
         ]
       },
       "gaps": [
-        "L5: single-sample isolated stale-head recovery and daemon-restart measurements are recorded in docs/qualification-evidence.md (E3/E4), but no clean-environment operator baseline artifact is committed; full crash/restart recovery remains stopwatch/in-process.",
+        "L5 manual-only limitation: full live crash/restart recovery, live restore, and multi-day soak remain manual/stopwatch (docs/operator-experience-metrics.md).",
         "L6: lifecycle/crash evidence is gated in CI/release-qualify, but no feature-level release signoff is recorded."
       ]
     },
@@ -438,12 +476,15 @@
         "L4": [
           {"kind": "test", "path": "metadata_migrations_test.go", "name": "TestSyntheticLegacyRecordsMigratePreservingFields", "command": "go test -count=1 -run '^TestSyntheticLegacyRecordsMigratePreservingFields$' ."},
           {"kind": "test", "path": "metadata_migrations_test.go", "name": "TestPreviousReleaseBackupFixturesHaveExplicitLimitations", "command": "go test -count=1 -run '^TestPreviousReleaseBackupFixturesHaveExplicitLimitations$' ."},
-          {"kind": "script", "path": "scripts/compat-matrix.sh", "command": "make test-compatibility-releases", "note": "Network-dependent pinned-release matrix is opt-in; recorded observation testdata/compatibility/binary-matrix-observed-v0.3.30-v0.3.31.json (2026-12-19, linux-amd64: 43 cases, 33 pass, 8 expected-fail, 2 unsupported, 0 mismatches; docs/qualification-evidence.md E11). Offline stub self-test is deterministic.", "caveat": "Recorded observation is v0.3.30/v0.3.31, not current v0.3.42; not re-run in the worker because Docker/release assets were unavailable."}
+          {"kind": "script", "path": "scripts/compat-matrix.sh", "command": "make test-compatibility-releases", "note": "Network-dependent pinned-release matrix is opt-in; recorded observation testdata/compatibility/binary-matrix-observed-v0.3.30-v0.3.31.json (2026-12-19, linux-amd64: 43 cases, 33 pass, 8 expected-fail, 2 unsupported, 0 mismatches; docs/qualification-evidence.md E11). Offline stub self-test is deterministic.", "caveat": "Recorded observation is v0.3.30/v0.3.31, not current v0.3.42; not re-run in the worker because Docker/release assets were unavailable."},
+          {"kind": "test", "path": "internal/migrations/migrations_test.go", "name": "TestInterruptedMigrationRecoveryForEveryFamily", "command": "CGO_ENABLED=0 go test -count=1 ./internal/migrations", "note": "Observed PASS 2026-12-21 (ok sandman/internal/migrations 0.747s; docs/qualification-evidence.md E17).", "caveat": "In-process deterministic migration fixtures; no retained old binaries or live daemon downgrade."},
+          {"kind": "test", "path": "metadata_migrations_test.go", "name": "TestCurrentBackupPreservesMetadataRegistryAndLegacyVerifier", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestCurrentBackupPreservesMetadataRegistryAndLegacyVerifier$' .", "note": "Observed PASS 2026-12-21 in the metadata fixture compatibility subset (ok sandman 0.150s; docs/qualification-evidence.md E17).", "caveat": "Reconstructed fixtures from tagged release sources; no live old-release state."},
+          {"kind": "script", "path": "scripts/rollout-rollback-drill.sh", "command": "scripts/rollout-rollback-drill.sh", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: stub-fleet upgrade/rollback orchestration and mixed-version wire probe passed (upgrade=246ms, rollback=254ms, wall=9590ms; docs/qualification-evidence.md E16).", "caveat": "Stub kubectl/docker/sandman environment; not a live cluster or retained old binary."}
         ]
       },
       "gaps": [
         "L4 unrun item: the network-dependent released-binary matrix (make test-compatibility-releases) is opt-in; the recorded v0.3.30/v0.3.31 observation is not a current-release run and no default-current pair qualification is recorded.",
-        "L5: no recorded clean-environment operator upgrade/rollback baseline; live upgrade drill notes one NotReady node excluded.",
+        "L5: no recorded clean-environment operator upgrade/rollback baseline; bounded stub rollout/rollback drill (E16), migration recovery tests (E17), and backup/restore DR drill (E19) pass, but the live upgrade drill notes one NotReady node excluded and the clean-env baseline only times stale-head recovery.",
         "L6: compatibility matrix is release-gated, but no feature-level release signoff is recorded."
       ]
     },
@@ -451,7 +492,7 @@
       "id": "observability-diagnostics",
       "name": "Health/doctor, explain, metrics/alerts, deep check, trace, artifacts, logs, job compare",
       "area": "operations",
-      "observedLevel": "L4",
+      "observedLevel": "L5",
       "summary": "Operator diagnostics and observability surfaces, bounded JSON contracts, alert runbook mapping, semantic deep consistency check, dataset trace, artifacts/fetch, logs, and job comparison.",
       "evidence": {
         "L1": [
@@ -480,10 +521,17 @@
           {"kind": "test", "path": "alerts_test.go", "name": "TestAlertCatalogRunbookAndHealthyEmpty", "command": "go test -count=1 -run '^TestAlertCatalogRunbookAndHealthyEmpty$' ."},
           {"kind": "test", "path": "api_trace_test.go", "name": "TestDatasetTraceMissingArtifactAndMissingManifest", "command": "go test -count=1 -run '^TestDatasetTraceMissingArtifactAndMissingManifest$' ."},
           {"kind": "script", "path": "scripts/qualify-clean-env.sh", "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 1 --captured-at 2026-12-21T00:00:00Z --output <file>", "note": "Observed PASS 2026-12-21: queue_diagnosis and failed_datum_identification CLI workflows verified in the isolated sample (queue=244ms, failed_datum=122ms; docs/qualification-evidence.md E3).", "caveat": "Single loopback process-backend sample; interactive dashboard/web UI remains manual/stopwatch."}
+        ],
+        "L5": [
+          {"kind": "script", "path": "scripts/qualify-clean-env.sh", "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 3 --captured-at 2026-12-21T16:10:00Z --output testdata/qualification/clean-env-2026-12-21-cd3f1a2.json", "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; queue_diagnosis median 32ms (samples 35/32/32) with queued/running/blocker verified and failed_datum_identification median 32ms (samples 31/32/32) with 1 failed datum and c.txt identified (docs/qualification-evidence.md E18).", "caveat": "Single-host process-backend loopback sandbox; setup/polling/teardown excluded; interactive dashboard/web UI and human reading time remain manual/stopwatch."},
+          {"kind": "baseline", "path": "testdata/qualification/clean-env-2026-12-21-cd3f1a2.json", "doc": "docs/clean-environment-qualification.md", "note": "Checked-in schemaVersion 1 measurement artifact with commit/worktree/binary/host/toolchain provenance; claims l5OperatorQualified=false/l6ReleaseQualified=false (runner does not promote).", "caveat": "Timings are three-sample observations on one host, not thresholds; artifact covers CLI diagnosis workflows only."},
+          {"kind": "doc", "path": "docs/runbook-operations.md", "note": "Operator diagnosis, recovery, backup/restore, and upgrade/rollback runbook index."},
+          {"kind": "doc", "path": "docs/runbook-alerts.md", "note": "Alert catalog and runbook mapping for operator diagnostics."},
+          {"kind": "doc", "path": "docs/operator-experience-metrics.md", "note": "Explicit manual/stopwatch procedures for dashboard/web UI diagnosis and human discovery/reading time."}
         ]
       },
       "gaps": [
-        "L5: queue diagnosis and failed datum identification have one recorded isolated sample in docs/qualification-evidence.md (E3), but no multi-sample operator baseline artifact is committed; interactive dashboard/web UI inspection remains manual/stopwatch.",
+        "L5 manual-only limitation: interactive dashboard/web UI inspection and human discovery/reading time remain manual/stopwatch (docs/operator-experience-metrics.md).",
         "L6: no feature-level release qualification signoff for operator diagnostics is recorded."
       ]
     },
@@ -515,14 +563,14 @@
         "L4": [
           {"kind": "test", "path": "worker_drain_lifecycle_test.go", "name": "TestWorkerDrainPersistsAcrossRestart", "command": "go test -count=1 -run '^TestWorkerDrainPersistsAcrossRestart$' ."},
           {"kind": "test", "path": "worker_drain_lifecycle_test.go", "name": "TestWorkerDrainTimeoutCancelPolicy", "command": "go test -count=1 -run '^TestWorkerDrainTimeoutCancelPolicy$' ."},
-          {"kind": "script", "path": "scripts/rolling-upgrade-smoke.sh", "command": "scripts/rolling-upgrade-smoke.sh", "note": "Observed PASS 2026-12-21: drain -> upgrade -> ready -> undrain -> verify for 2 workers plus legacy rollback and pin checks (docs/qualification-evidence.md E10).", "caveat": "Stub kubectl/docker/sandman commands; real rollout-worker.sh; not a live cluster."},
-          {"kind": "script", "path": "scripts/rollout-rollback-drill.sh", "command": "scripts/rollout-rollback-drill.sh", "note": "Observed PASS 2026-12-21: mixed v0.3.27/v0.3.28 fleet -> v0.3.29 -> rollback v0.3.28; upgrade=4505ms, rollback=4996ms, compatibility probe passed (docs/qualification-evidence.md E10).", "caveat": "Stub cluster/CLI environment; live Kubernetes scheduling/drain latency and talos-koo-1jr remain unrun/manual."},
+          {"kind": "script", "path": "scripts/rolling-upgrade-smoke.sh", "command": "scripts/rolling-upgrade-smoke.sh", "note": "Observed PASS 2026-12-21 on revision cd3f1a2 (713ms wall): drain -> upgrade -> ready -> undrain -> verify for 2 workers plus legacy rollback and pin mismatch checks (docs/qualification-evidence.md E16; earlier E10 run also passed).", "caveat": "Stub kubectl/docker/sandman commands; real rollout-worker.sh; not a live cluster."},
+          {"kind": "script", "path": "scripts/rollout-rollback-drill.sh", "command": "scripts/rollout-rollback-drill.sh", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: mixed v0.3.27/v0.3.28 fleet -> v0.3.29 -> rollback v0.3.28; upgrade=246ms, rollback=254ms, wall=9590ms including probe, compatibility probe passed (docs/qualification-evidence.md E16; earlier E10 run also passed).", "caveat": "Stub cluster/CLI environment; live Kubernetes scheduling/drain latency and talos-koo-1jr remain unrun/manual."},
           {"kind": "doc", "path": "docs/rollout-rollback-drill.md", "note": "Stub drill measured; live-cluster drill recorded with talos-koo-1jr excluded."}
         ]
       },
       "gaps": [
         "L4 unrun item: talos-koo-1jr node recovery/worker qualification remains deferred; the live-cluster drill does not cover it.",
-        "L5: no clean-environment fleet operator baseline (drain/upgrade timing) is recorded; live Kubernetes scheduling/drain latency is manual/stopwatch.",
+        "L5: no clean-environment fleet operator baseline for live drain/upgrade timing is recorded; bounded stub rollout/rollback drill passes (E16) but live Kubernetes scheduling/drain latency remains manual/stopwatch.",
         "L6: no feature-level release qualification signoff is committed."
       ]
     },

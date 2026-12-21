@@ -167,9 +167,20 @@ The report's `limitations` section is authoritative and explicit. In summary:
   auth/secret security qualification, and extended promotion/backfill
   workflows beyond the timed baseline scenario.
 
-No baseline capture is committed by this task, and no feature is promoted to
-L5 or L6. `docs/qualification-matrix.json` continues to show L5/L6 counts of
-zero and the registry gaps name the missing feature-specific evidence.
+A three-sample isolated capture is checked in at
+[`testdata/qualification/clean-env-2026-12-21-cd3f1a2.json`](../testdata/qualification/clean-env-2026-12-21-cd3f1a2.json)
+(2026-12-21, revision `cd3f1a22…`, `worktreeDirty=false`, binary sha256
+`b3809a3a…`, 15/15 operator commands, 6/6 metrics verified; summarized in
+[`qualification-evidence.md`](qualification-evidence.md) E18). The runner
+itself still does not promote anything and reports
+`l5OperatorQualified=false`/`l6ReleaseQualified=false`; the registry records
+L5 for the features whose workflows, runbook/stopwatch coverage, and
+limitations are satisfied by that capture (local project first-run,
+queue/failed-datum diagnostics, stale-head recovery, promotion, and
+backup/verify/restore-drill), while L6 remains unearned for every feature
+because no feature-level release review/checklist signoff is recorded.
+`docs/qualification-matrix.json` reflects those recorded levels and the
+remaining gaps.
 
 ## Suggested integration
 

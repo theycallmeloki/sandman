@@ -1,0 +1,713 @@
+{
+  "binaryVersion": "0.0.1",
+  "claims": {
+    "l5OperatorQualified": false,
+    "l6ReleaseQualified": false,
+    "note": "This report records clean-environment measurement evidence only. It does not promote any feature in docs/qualification-registry.json to L5 or L6; manual stopwatch steps and unrun environments remain listed under limitations and in the registry gaps.",
+    "qualificationLevelChanged": false
+  },
+  "expected": {
+    "commandCounts": {
+      "byMetric": {
+        "failed_datum_identification": 2,
+        "promotion": 3,
+        "queue_diagnosis": 2,
+        "recovery": 2,
+        "restore": 3,
+        "time_to_first_run": 3
+      },
+      "total": 15
+    },
+    "metricNames": [
+      "time_to_first_run",
+      "queue_diagnosis",
+      "failed_datum_identification",
+      "recovery",
+      "promotion",
+      "restore"
+    ]
+  },
+  "kind": "sandman-clean-environment-qualification",
+  "limitations": {
+    "automated": [
+      "Timings are one wall-clock sample on the current host, not a distribution; use repeated runs for trends.",
+      "The local run uses the process execution backend and a template with placement removed so Docker/container variability cannot affect determinism; the container/Docker quickstart is measured by TestWorkflowE2EEmptyDirToDistributedPipeline and the manual procedure.",
+      "Queue diagnosis uses an artificial 30-second sleeping job to hold a queue slot; only the diagnosis commands are measured.",
+      "First-time human discovery, human reading time, interactive prompts, live-fleet/cluster operations, real container startup, off-host backup copy, and the manual live restore procedure are stopwatch/manual metrics and are not measured by this script.",
+      "Each sample is one wall-clock measurement in a fresh private sandbox; repeated samples are independent observations, not a statistical guarantee.",
+      "The runner validates structure, expected metric names, verified outcomes, and fixed command counts; it does not assert timing thresholds.",
+      "Setup, polling, and teardown are excluded from operator command counts; command templates use placeholders for runtime IDs."
+    ],
+    "manual": [
+      {
+        "area": "human_discovery_and_reading",
+        "procedure": "Record screen/task start-to-comprehension time and command count in a separate manual run; note the operator and prior familiarity.",
+        "reason": "Depends on operator familiarity and terminal/dashboard interaction; not reproducible."
+      },
+      {
+        "area": "full_docker_container_quickstart",
+        "procedure": "Use TestWorkflowE2EEmptyDirToDistributedPipeline as the deterministic offline harness (fake docker shim, 600s ceiling, per-phase log) and a separate real-Docker stopwatch run with the image pre-pulled and network disabled.",
+        "reason": "Container startup, image cache, and Docker daemon behavior are environment-dependent."
+      },
+      {
+        "area": "interactive_init_prompt",
+        "procedure": "Exercise the prompt manually with a stopwatch; automated tests cover prompt behavior and exit codes.",
+        "reason": "PTY interaction and human selection time."
+      },
+      {
+        "area": "second_distributed_control_plane_and_remote_worker",
+        "procedure": "Follow the quickstart distributed steps in a clean temp environment; record phase times for context setup, plan/apply, remote job, logs/status checks.",
+        "reason": "Requires a second daemon/worker process and real network timing."
+      },
+      {
+        "area": "dashboard_web_ui_diagnosis",
+        "procedure": "Perform the documented queue/failed-datum scenarios through the dashboard with a stopwatch; compare against the JSON CLI baseline.",
+        "reason": "Browser rendering, layout reading, and visual attention time."
+      },
+      {
+        "area": "live_fleet_drain_and_rolling_upgrade",
+        "procedure": "Use scripts/rollout-rollback-drill.sh for deterministic scripted drill evidence; record a separate maintenance-window stopwatch run on the live fleet, including excluded nodes.",
+        "reason": "Real Kubernetes scheduling, pod readiness, hook ConfigMap convergence, and drain waits dominate."
+      },
+      {
+        "area": "live_restore_and_off_host_copy",
+        "procedure": "Use backup restore-drill for deterministic safety evidence; for a real restore, record backup transfer time, extraction time, startup/check time, and any secret re-attachment on a non-production restored copy.",
+        "reason": "Requires a real state directory and off-host transfer throughput."
+      },
+      {
+        "area": "external_notifications_and_quota_refusal_under_real_load",
+        "procedure": "Stopwatch a controlled test endpoint run; automated tests cover retry/redaction/quota semantics.",
+        "reason": "Depends on external SMTP/webhook latency and real admission traffic."
+      },
+      {
+        "area": "first_time_install_and_build",
+        "procedure": "Record build and install duration separately on a clean host; do not fold into time-to-first-run.",
+        "reason": "Host toolchain and package-manager caching dominate."
+      }
+    ],
+    "unrun": [
+      {
+        "area": "full_docker_container_quickstart",
+        "reason": "The deterministic baseline substitutes the process backend and removes placement: cpu so Docker/image variability cannot affect reproducibility."
+      },
+      {
+        "area": "second_distributed_control_plane_and_remote_worker",
+        "reason": "Only the local single-daemon process-backend workflows are measured."
+      },
+      {
+        "area": "live_kubernetes_fleet_drain_and_rolling_upgrade",
+        "reason": "No live cluster or fleet is contacted; scripted rollout/rollback drills are separate evidence."
+      },
+      {
+        "area": "live_restore_and_off_host_archive_copy",
+        "reason": "Only the isolated backup/verify/restore-drill sequence is measured; the archives are sandbox-sized and never replace live state."
+      },
+      {
+        "area": "external_smtp_webhook_notifications_and_real_quota_load",
+        "reason": "No external network endpoints or admission load are exercised."
+      },
+      {
+        "area": "real_container_streaming_service_and_spout_workflows",
+        "reason": "Container streaming/service/spout workflows and the full 50 GiB / 8 GiB cgroup streaming qualification remain unrun here."
+      },
+      {
+        "area": "sdk_install_and_first_call",
+        "reason": "The Python SDK install/first-call workflow is not part of this Go CLI baseline."
+      },
+      {
+        "area": "independent_auth_and_secret_security_qualification",
+        "reason": "No independent security audit, fuzz harness, or secret rotation drill is executed by this runner."
+      },
+      {
+        "area": "integrated_promotion_and_backfill_extended_workflows",
+        "reason": "Only the documented baseline promotion scenario is timed; blocked validation, override, rollback, and backfill plan/cancel/status workflows are not timed."
+      }
+    ]
+  },
+  "measurement": {
+    "clock": "single wall-clock sample in milliseconds; not a statistical distribution",
+    "commandCount": "operator CLI invocations in the measured path; setup, polling, and teardown are excluded",
+    "environment": "sanitized (env -i; temporary HOME/TMPDIR/state; no live daemon or fleet data)",
+    "isolated": true,
+    "mdns": "disabled",
+    "network": "loopback-only",
+    "runner": "process",
+    "sampleCount": 3,
+    "samplesAreIndependentSandboxes": true
+  },
+  "provenance": {
+    "baselineScript": "scripts/operator-experience-baseline.sh",
+    "binary": {
+      "buildCommand": null,
+      "origin": "provided",
+      "path": "/tmp/sandman-wyl-evidence/sandman",
+      "sha256": "b3809a3a71417f7021f51ff72dd865eaf2b124b3775e465dc4dcc338396e10a5"
+    },
+    "capturedAt": "2026-12-21T16:10:00Z",
+    "generator": "scripts/qualify-clean-env.sh",
+    "host": {
+      "arch": "x86_64",
+      "hostname": "miladyos-r42",
+      "kernel": "7.3.0-1004-oem",
+      "os": "Linux"
+    },
+    "repository": {
+      "commit": "cd3f1a22437f0c849d3c9b9e6d15465dc4b45cd3",
+      "worktreeDirty": false
+    },
+    "toolchain": {
+      "bash": "GNU bash, version 5.3.9(1)-release (x86_64-pc-linux-gnu)",
+      "go": "go version go1.26.5 linux/amd64",
+      "gotoolchain": "go1.26.5",
+      "python": "Python 3.14.4"
+    }
+  },
+  "samples": [
+    {
+      "binaryVersion": "0.0.1",
+      "commandCounts": {
+        "by_metric": {
+          "failed_datum_identification": 2,
+          "promotion": 3,
+          "queue_diagnosis": 2,
+          "recovery": 2,
+          "restore": 3,
+          "time_to_first_run": 3
+        },
+        "total": 15
+      },
+      "metrics": [
+        {
+          "command_count": 3,
+          "commands": [
+            "init python-etl python-etl-demo",
+            "validate sandman.yaml",
+            "dev --once --runner process --port 0 --json"
+          ],
+          "name": "time_to_first_run",
+          "verified": {
+            "components": {
+              "local_dev_once": {
+                "command_count": 1,
+                "wall_ms": 241
+              },
+              "offline_init_validate": {
+                "command_count": 2,
+                "wall_ms": 30
+              }
+            },
+            "init_validate_ok": true,
+            "local_dev_cleanup_ok": true,
+            "local_dev_job_status": "success"
+          },
+          "wall_ms": 271
+        },
+        {
+          "command_count": 2,
+          "commands": [
+            "job list --state queued --json",
+            "explain pipeline qpipe --json"
+          ],
+          "name": "queue_diagnosis",
+          "verified": {
+            "blocker_reported": true,
+            "queued_job_count": 1,
+            "queued_job_identified": true,
+            "running_job_identified": true
+          },
+          "wall_ms": 35
+        },
+        {
+          "command_count": 2,
+          "commands": [
+            "job list --state failure --json",
+            "datum list <failed-job-id> --json"
+          ],
+          "name": "failed_datum_identification",
+          "verified": {
+            "failed_datums": 1,
+            "failed_input": "c.txt",
+            "failed_job_identified": true
+          },
+          "wall_ms": 31
+        },
+        {
+          "command_count": 2,
+          "commands": [
+            "commit finish <open-commit-id>",
+            "commit recover <open-commit-id> --expect <moved-head> --json"
+          ],
+          "name": "recovery",
+          "verified": {
+            "branch_head_is_recovered_commit": true,
+            "rebased": true,
+            "recovered": true,
+            "stale_head_detected": true
+          },
+          "wall_ms": 35
+        },
+        {
+          "command_count": 3,
+          "commands": [
+            "promote plan promo@staging --to promo@production --json",
+            "promote apply promo@staging --to promo@production --expect-head <destination-head> --expect-plan <plan-hash> --idempotency-key operator-baseline-promotion --json",
+            "branch inspect promo production"
+          ],
+          "name": "promotion",
+          "verified": {
+            "branch_moved": true,
+            "destination_head_verified": true,
+            "status": "completed"
+          },
+          "wall_ms": 76
+        },
+        {
+          "command_count": 3,
+          "commands": [
+            "backup <archive>",
+            "backup verify <archive>",
+            "backup restore-drill <archive> --json"
+          ],
+          "name": "restore",
+          "verified": {
+            "backup_created": true,
+            "invalid_records": 0,
+            "restore_drill_status": "success",
+            "state_inventory_ok": true,
+            "verify_ok": true
+          },
+          "wall_ms": 85
+        }
+      ],
+      "metricsWallMsTotal": 533,
+      "sample": 1
+    },
+    {
+      "binaryVersion": "0.0.1",
+      "commandCounts": {
+        "by_metric": {
+          "failed_datum_identification": 2,
+          "promotion": 3,
+          "queue_diagnosis": 2,
+          "recovery": 2,
+          "restore": 3,
+          "time_to_first_run": 3
+        },
+        "total": 15
+      },
+      "metrics": [
+        {
+          "command_count": 3,
+          "commands": [
+            "init python-etl python-etl-demo",
+            "validate sandman.yaml",
+            "dev --once --runner process --port 0 --json"
+          ],
+          "name": "time_to_first_run",
+          "verified": {
+            "components": {
+              "local_dev_once": {
+                "command_count": 1,
+                "wall_ms": 245
+              },
+              "offline_init_validate": {
+                "command_count": 2,
+                "wall_ms": 34
+              }
+            },
+            "init_validate_ok": true,
+            "local_dev_cleanup_ok": true,
+            "local_dev_job_status": "success"
+          },
+          "wall_ms": 279
+        },
+        {
+          "command_count": 2,
+          "commands": [
+            "job list --state queued --json",
+            "explain pipeline qpipe --json"
+          ],
+          "name": "queue_diagnosis",
+          "verified": {
+            "blocker_reported": true,
+            "queued_job_count": 1,
+            "queued_job_identified": true,
+            "running_job_identified": true
+          },
+          "wall_ms": 32
+        },
+        {
+          "command_count": 2,
+          "commands": [
+            "job list --state failure --json",
+            "datum list <failed-job-id> --json"
+          ],
+          "name": "failed_datum_identification",
+          "verified": {
+            "failed_datums": 1,
+            "failed_input": "c.txt",
+            "failed_job_identified": true
+          },
+          "wall_ms": 32
+        },
+        {
+          "command_count": 2,
+          "commands": [
+            "commit finish <open-commit-id>",
+            "commit recover <open-commit-id> --expect <moved-head> --json"
+          ],
+          "name": "recovery",
+          "verified": {
+            "branch_head_is_recovered_commit": true,
+            "rebased": true,
+            "recovered": true,
+            "stale_head_detected": true
+          },
+          "wall_ms": 33
+        },
+        {
+          "command_count": 3,
+          "commands": [
+            "promote plan promo@staging --to promo@production --json",
+            "promote apply promo@staging --to promo@production --expect-head <destination-head> --expect-plan <plan-hash> --idempotency-key operator-baseline-promotion --json",
+            "branch inspect promo production"
+          ],
+          "name": "promotion",
+          "verified": {
+            "branch_moved": true,
+            "destination_head_verified": true,
+            "status": "completed"
+          },
+          "wall_ms": 73
+        },
+        {
+          "command_count": 3,
+          "commands": [
+            "backup <archive>",
+            "backup verify <archive>",
+            "backup restore-drill <archive> --json"
+          ],
+          "name": "restore",
+          "verified": {
+            "backup_created": true,
+            "invalid_records": 0,
+            "restore_drill_status": "success",
+            "state_inventory_ok": true,
+            "verify_ok": true
+          },
+          "wall_ms": 85
+        }
+      ],
+      "metricsWallMsTotal": 534,
+      "sample": 2
+    },
+    {
+      "binaryVersion": "0.0.1",
+      "commandCounts": {
+        "by_metric": {
+          "failed_datum_identification": 2,
+          "promotion": 3,
+          "queue_diagnosis": 2,
+          "recovery": 2,
+          "restore": 3,
+          "time_to_first_run": 3
+        },
+        "total": 15
+      },
+      "metrics": [
+        {
+          "command_count": 3,
+          "commands": [
+            "init python-etl python-etl-demo",
+            "validate sandman.yaml",
+            "dev --once --runner process --port 0 --json"
+          ],
+          "name": "time_to_first_run",
+          "verified": {
+            "components": {
+              "local_dev_once": {
+                "command_count": 1,
+                "wall_ms": 245
+              },
+              "offline_init_validate": {
+                "command_count": 2,
+                "wall_ms": 33
+              }
+            },
+            "init_validate_ok": true,
+            "local_dev_cleanup_ok": true,
+            "local_dev_job_status": "success"
+          },
+          "wall_ms": 278
+        },
+        {
+          "command_count": 2,
+          "commands": [
+            "job list --state queued --json",
+            "explain pipeline qpipe --json"
+          ],
+          "name": "queue_diagnosis",
+          "verified": {
+            "blocker_reported": true,
+            "queued_job_count": 1,
+            "queued_job_identified": true,
+            "running_job_identified": true
+          },
+          "wall_ms": 32
+        },
+        {
+          "command_count": 2,
+          "commands": [
+            "job list --state failure --json",
+            "datum list <failed-job-id> --json"
+          ],
+          "name": "failed_datum_identification",
+          "verified": {
+            "failed_datums": 1,
+            "failed_input": "c.txt",
+            "failed_job_identified": true
+          },
+          "wall_ms": 32
+        },
+        {
+          "command_count": 2,
+          "commands": [
+            "commit finish <open-commit-id>",
+            "commit recover <open-commit-id> --expect <moved-head> --json"
+          ],
+          "name": "recovery",
+          "verified": {
+            "branch_head_is_recovered_commit": true,
+            "rebased": true,
+            "recovered": true,
+            "stale_head_detected": true
+          },
+          "wall_ms": 38
+        },
+        {
+          "command_count": 3,
+          "commands": [
+            "promote plan promo@staging --to promo@production --json",
+            "promote apply promo@staging --to promo@production --expect-head <destination-head> --expect-plan <plan-hash> --idempotency-key operator-baseline-promotion --json",
+            "branch inspect promo production"
+          ],
+          "name": "promotion",
+          "verified": {
+            "branch_moved": true,
+            "destination_head_verified": true,
+            "status": "completed"
+          },
+          "wall_ms": 77
+        },
+        {
+          "command_count": 3,
+          "commands": [
+            "backup <archive>",
+            "backup verify <archive>",
+            "backup restore-drill <archive> --json"
+          ],
+          "name": "restore",
+          "verified": {
+            "backup_created": true,
+            "invalid_records": 0,
+            "restore_drill_status": "success",
+            "state_inventory_ok": true,
+            "verify_ok": true
+          },
+          "wall_ms": 85
+        }
+      ],
+      "metricsWallMsTotal": 542,
+      "sample": 3
+    }
+  ],
+  "schemaVersion": 1,
+  "source": {
+    "baselineKind": "operator-experience-baseline",
+    "baselineSchemaVersion": 1,
+    "baselineScript": "scripts/operator-experience-baseline.sh",
+    "metricsDocument": "docs/operator-experience-metrics.md",
+    "qualificationDocument": "docs/clean-environment-qualification.md"
+  },
+  "summary": {
+    "allSamplesValid": true,
+    "allVerificationsPassed": true,
+    "commandCounts": {
+      "byMetric": {
+        "failed_datum_identification": 2,
+        "promotion": 3,
+        "queue_diagnosis": 2,
+        "recovery": 2,
+        "restore": 3,
+        "time_to_first_run": 3
+      },
+      "total": 15
+    },
+    "commandCountsMatchExpected": true,
+    "metricSetMatchesExpected": true,
+    "metrics": [
+      {
+        "commandCount": 3,
+        "commands": [
+          "init python-etl python-etl-demo",
+          "validate sandman.yaml",
+          "dev --once --runner process --port 0 --json"
+        ],
+        "name": "time_to_first_run",
+        "verification": {
+          "components": {
+            "local_dev_once": {
+              "command_count": 1,
+              "wall_ms": 241
+            },
+            "offline_init_validate": {
+              "command_count": 2,
+              "wall_ms": 30
+            }
+          },
+          "init_validate_ok": true,
+          "local_dev_cleanup_ok": true,
+          "local_dev_job_status": "success"
+        },
+        "verified": true,
+        "wallMs": {
+          "max": 279,
+          "median": 278,
+          "min": 271,
+          "samples": [
+            271,
+            279,
+            278
+          ]
+        }
+      },
+      {
+        "commandCount": 2,
+        "commands": [
+          "job list --state queued --json",
+          "explain pipeline qpipe --json"
+        ],
+        "name": "queue_diagnosis",
+        "verification": {
+          "blocker_reported": true,
+          "queued_job_count": 1,
+          "queued_job_identified": true,
+          "running_job_identified": true
+        },
+        "verified": true,
+        "wallMs": {
+          "max": 35,
+          "median": 32,
+          "min": 32,
+          "samples": [
+            35,
+            32,
+            32
+          ]
+        }
+      },
+      {
+        "commandCount": 2,
+        "commands": [
+          "job list --state failure --json",
+          "datum list <failed-job-id> --json"
+        ],
+        "name": "failed_datum_identification",
+        "verification": {
+          "failed_datums": 1,
+          "failed_input": "c.txt",
+          "failed_job_identified": true
+        },
+        "verified": true,
+        "wallMs": {
+          "max": 32,
+          "median": 32,
+          "min": 31,
+          "samples": [
+            31,
+            32,
+            32
+          ]
+        }
+      },
+      {
+        "commandCount": 2,
+        "commands": [
+          "commit finish <open-commit-id>",
+          "commit recover <open-commit-id> --expect <moved-head> --json"
+        ],
+        "name": "recovery",
+        "verification": {
+          "branch_head_is_recovered_commit": true,
+          "rebased": true,
+          "recovered": true,
+          "stale_head_detected": true
+        },
+        "verified": true,
+        "wallMs": {
+          "max": 38,
+          "median": 35,
+          "min": 33,
+          "samples": [
+            35,
+            33,
+            38
+          ]
+        }
+      },
+      {
+        "commandCount": 3,
+        "commands": [
+          "promote plan promo@staging --to promo@production --json",
+          "promote apply promo@staging --to promo@production --expect-head <destination-head> --expect-plan <plan-hash> --idempotency-key operator-baseline-promotion --json",
+          "branch inspect promo production"
+        ],
+        "name": "promotion",
+        "verification": {
+          "branch_moved": true,
+          "destination_head_verified": true,
+          "status": "completed"
+        },
+        "verified": true,
+        "wallMs": {
+          "max": 77,
+          "median": 76,
+          "min": 73,
+          "samples": [
+            76,
+            73,
+            77
+          ]
+        }
+      },
+      {
+        "commandCount": 3,
+        "commands": [
+          "backup <archive>",
+          "backup verify <archive>",
+          "backup restore-drill <archive> --json"
+        ],
+        "name": "restore",
+        "verification": {
+          "backup_created": true,
+          "invalid_records": 0,
+          "restore_drill_status": "success",
+          "state_inventory_ok": true,
+          "verify_ok": true
+        },
+        "verified": true,
+        "wallMs": {
+          "max": 85,
+          "median": 85,
+          "min": 85,
+          "samples": [
+            85,
+            85,
+            85
+          ]
+        }
+      }
+    ],
+    "sampleCount": 3
+  }
+}

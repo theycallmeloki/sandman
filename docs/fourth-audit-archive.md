@@ -169,17 +169,21 @@ These items are not completed/qualified and must not be reported as passed:
    `C9` assessment persistence has no released-binary observation. See
    [compatibility.md](compatibility.md) and
    [fourth-audit-verification.md](fourth-audit-verification.md#compatibility-evidence-and-limitations).
-8. **Qualification limits.** `L5` clean-environment and `L6` release-gate
-   qualification are unearned for every registered feature; the
-   clean-environment and operator-experience baselines are opt-in
-   single-sample measurements with manual/stopwatch steps excluded; the
-   sustained multi-day workload campaign has not been executed (only the
-   bounded smoke test is documented); `python-sdk` remains `L2` because the
-   real-daemon integration suite is opt-in and not wired into the default CI
-   gate. See [qualification-levels.md](qualification-levels.md),
+8. **Qualification limits.** `L6` release-gate qualification is unearned for
+   every registered feature because no feature-level release
+   review/checklist signoff is recorded. `L5` clean-environment qualification
+   is recorded only for the five workflows covered by the checked-in
+   three-sample capture
+   (`testdata/qualification/clean-env-2026-12-21-cd3f1a2.json`, E18), with
+   explicit manual/stopwatch limits; the multi-day sustained workload campaign
+   has not been executed (only bounded three-cycle smoke/soak-lite runs are
+   documented, E15); `python-sdk` remains `L2` because the real-daemon
+   integration suite is opt-in and not wired into the default CI gate. See
+   [qualification-levels.md](qualification-levels.md),
    [clean-environment-qualification.md](clean-environment-qualification.md),
    [operator-experience-metrics.md](operator-experience-metrics.md),
-   and [sustained-workload.md](sustained-workload.md).
+   [qualification-evidence.md](qualification-evidence.md), and
+   [sustained-workload.md](sustained-workload.md).
 9. **Real-environment evidence limits.** The 2026-12-21 qualification
    evidence collection used a single host, loopback listeners, temporary
    state, and process-backend execution; Docker daemon, live Kubernetes

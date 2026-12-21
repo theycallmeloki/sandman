@@ -79,7 +79,7 @@ Each feature entry contains:
 | `area` | Broad ownership area (`data-plane`, `execution`, `operations`, etc.). |
 | `observedLevel` | Highest fully satisfied level (`L1`-`L6`). |
 | `summary` | Short description of the qualified scope. |
-| `evidence` | Object keyed by level (`L1` through `observedLevel`), each a non-empty list of evidence records. Each record has `kind` and `path` (plus `name`/`command`/`note`/`caveat`/`doc` as applicable). Kinds currently used: `doc`, `schema`, `adr`, `test`, `benchmark`, `script`, `gate`, `ci`. |
+| `evidence` | Object keyed by level (`L1` through `observedLevel`), each a non-empty list of evidence records. Each record has `kind` and `path` (plus `name`/`command`/`note`/`caveat`/`doc` as applicable). Kinds currently used: `doc`, `schema`, `adr`, `test`, `benchmark`, `script`, `gate`, `ci`, `baseline`. |
 | `gaps` | Explicit list of missing evidence, unrun scenarios, or manual-only limitations for the next levels. |
 
 The validator (`scripts/check-qualification-registry.sh`) enforces the shape,
@@ -90,20 +90,28 @@ file.
 
 ## Current observed matrix
 
-Observed levels as of this registry revision (`sandman-we0f`):
+Observed levels as of this registry revision (`sandman-we0f`, updated with the
+2026-12-21 bounded sustained/upgrade/rollback/DR evidence pass):
 
 - **22 features** registered.
-- **L4: 19** features with documented contracts, deterministic tests,
+- **L5: 5** features (`dataset-promotion`, `local-project-workflows`,
+  `backup-restore`, `recovery-transactions`, `observability-diagnostics`)
+  whose documented operator workflows are measured in the checked-in
+  three-sample clean-environment artifact
+  [`testdata/qualification/clean-env-2026-12-21-cd3f1a2.json`](../testdata/qualification/clean-env-2026-12-21-cd3f1a2.json)
+  (E18) with runbook/rollback/restore coverage and explicit manual/stopwatch
+  limitations in [`operator-experience-metrics.md`](operator-experience-metrics.md).
+- **L4: 14** features with documented contracts, deterministic tests,
   integrated boundaries, and deep/fault/scale evidence.
 - **L3: 2** features (`auth-security-secrets`, `dataset-analysis`).
 - **L2: 1** feature (`python-sdk`; real-daemon integration tests are opt-in
   and not wired into the default SDK gate).
-- **L5: 0** features and **L6: 0** features. This is intentional: the
-  operator-experience baseline tooling and procedure are defined and a single
-  isolated sample is recorded in [`qualification-evidence.md`](qualification-evidence.md),
-  but no multi-sample clean-environment qualification artifact or feature-level
-  release signoff record has been committed yet. The gaps arrays name the
-  missing level-5 and level-6 evidence per feature.
+- **L6: 0** features. No feature-level release review/checklist signoff record
+  is committed yet, so release-gate qualification remains unearned. Bounded
+  upgrade/rollback, migration-recovery, DR, and sustained-workload evidence for
+  the remaining L5 gaps is recorded in
+  [`qualification-evidence.md`](qualification-evidence.md) (E15-E19); the gaps
+  arrays name each feature's remaining missing/manual/unrun evidence.
 
 | Feature id | Observed | Key remaining gap(s) |
 |---|---|---|
@@ -112,14 +120,14 @@ Observed levels as of this registry revision (`sandman-we0f`):
 | `quality-gates-outcomes` | L4 | L5 quality/quarantine operator baseline; L6 signoff. |
 | `replay-reproduce` | L4 | L5 replay/reproduce operator baseline; L6 signoff. |
 | `backfill` | L4 | 100k full lifecycle is extrapolated; L5 backfill operator baseline; L6 signoff. |
-| `dataset-promotion` | L4 | Single-sample baseline recorded (E3/E4); multi-sample artifact pending; L6 signoff. |
-| `local-project-workflows` | L4 | Single-sample baseline recorded (E3); multi-sample artifact and full Docker quickstart manual; L6 signoff. |
-| `backup-restore` | L4 | Single-sample baselines recorded (E3/E4); multi-sample artifact, live restore/off-host copy manual; L6 signoff. |
+| `dataset-promotion` | L5 | Multi-sample clean-env promotion baseline E18 recorded; rollback/downstream extended workflows manual/stopwatch; L6 signoff. |
+| `local-project-workflows` | L5 | Multi-sample clean-env first-run baseline E18 recorded; full Docker quickstart/remote worker manual/stopwatch; L6 signoff. |
+| `backup-restore` | L5 | Multi-sample clean-env restore baseline E18 + bounded backup/verify/deep-drill/offline-restore/restart DR drill E19; live restore/off-host copy manual; L6 signoff. |
 | `retention-gc-storage` | L4 | Full 1M `RetentionSweep` unrun; L5 retention/GC baseline; L6 signoff. |
-| `recovery-transactions` | L4 | Single-sample restart/recovery recorded (E3/E4); operator baseline artifact/manual crash drill; L6 signoff. |
-| `compatibility-migrations` | L4 | Recorded v0.3.30/v0.3.31 observed run not current; L5 upgrade/rollback baseline; L6 signoff. |
-| `observability-diagnostics` | L4 | Single-sample queue/failed-datum baseline recorded (E3); dashboard is manual; L6 signoff. |
-| `worker-fleet-placement-draining` | L4 | `talos-koo-1jr` live node qualification deferred; L5 fleet baseline; L6 signoff. |
+| `recovery-transactions` | L5 | Multi-sample clean-env stale-head recovery E18 + restart/migration/DR evidence E15/E17/E19; full live crash/restart manual; L6 signoff. |
+| `compatibility-migrations` | L4 | Recorded v0.3.30/v0.3.31 observed run not current; stub rollout/rollback E16 + migration recovery tests E17 + DR E19 pass but no clean-env upgrade/rollback baseline; L6 signoff. |
+| `observability-diagnostics` | L5 | Multi-sample clean-env queue/failed-datum baseline E18 recorded; dashboard/web UI manual/stopwatch; L6 signoff. |
+| `worker-fleet-placement-draining` | L4 | `talos-koo-1jr` live node qualification deferred; stub rollout/rollback E16 passes but no live/clean-env fleet baseline; L6 signoff. |
 | `watch-git-sources` | L4 | L5 ingestion operator baseline; L6 signoff. |
 | `streaming-transfer-service-spout` | L4 | Full 50 GiB / 8 GiB cgroup streaming qualification unrun; L5 baseline; L6 signoff. |
 | `python-sdk` | L2 | L3 real-daemon integration pass recorded (E8) but suite remains opt-in/not in default CI gate; L4-L6 gaps. |
