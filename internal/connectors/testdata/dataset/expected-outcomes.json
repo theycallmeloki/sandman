@@ -1,0 +1,143 @@
+{
+  "format": "sandman-dataset-connector-fixtures",
+  "version": 1,
+  "documentation": "docs/dataset-connector.md",
+  "note": "Permanent checked-in Parquet and Arrow IPC fixtures for the dataset source connector. TestDatasetContractFixture* in internal/connectors pins the file digests, schema fingerprints, canonical NDJSON materialization, limits, and malformed/unsupported input behavior.",
+  "fixtures": [
+    {
+      "id": "nested",
+      "rowCount": 4,
+      "schemaFingerprint": "04cf28a3080d8f9207e4ab343874821a865b4aa0de5efa59177b1fb32ddde43c",
+      "expectedOutput": "nested.expected.ndjson",
+      "schema": {
+        "fields": [
+          {"name": "id", "type": "int64", "nullable": false},
+          {"name": "name", "type": "string", "nullable": true},
+          {"name": "active", "type": "bool", "nullable": false},
+          {"name": "score", "type": "float64", "nullable": true},
+          {
+            "name": "tags",
+            "type": "list",
+            "nullable": true,
+            "children": [{"name": "item", "type": "string", "nullable": true}]
+          },
+          {
+            "name": "meta",
+            "type": "struct",
+            "nullable": true,
+            "children": [
+              {"name": "source", "type": "string", "nullable": false},
+              {"name": "count", "type": "int32", "nullable": true}
+            ]
+          },
+          {
+            "name": "attrs",
+            "type": "map",
+            "nullable": true,
+            "children": [
+              {"name": "key", "type": "string", "nullable": false},
+              {"name": "value", "type": "int64", "nullable": true}
+            ]
+          }
+        ]
+      },
+      "files": [
+        {
+          "path": "nested.parquet",
+          "format": "parquet",
+          "sha256": "b22f5f4ee0456d9d7f60b980e1e1fd6778da5771eadc1dbfe99991156d6a9b41",
+          "size": 2919,
+          "rowGroups": 1,
+          "recordBatches": 0
+        },
+        {
+          "path": "nested.arrow",
+          "format": "arrow",
+          "sha256": "a06dfd51d5cd655e0fd6bd172423b01422c5f3b53d85582e8e37f1ce67f2caf0",
+          "size": 2610,
+          "rowGroups": 0,
+          "recordBatches": 1
+        }
+      ]
+    },
+    {
+      "id": "types",
+      "rowCount": 3,
+      "schemaFingerprint": "6f9d7552248b7385ba91ea9e59fefb3976785d2e9cb26ea2604be7fffc9b3fbf",
+      "expectedOutput": "types.expected.ndjson",
+      "schema": {
+        "fields": [
+          {"name": "id", "type": "int64", "nullable": false},
+          {"name": "flag", "type": "bool", "nullable": false},
+          {"name": "i32", "type": "int32", "nullable": true},
+          {"name": "u64", "type": "uint64", "nullable": true},
+          {"name": "f32", "type": "float32", "nullable": true},
+          {"name": "f64", "type": "float64", "nullable": true},
+          {"name": "text", "type": "string", "nullable": true},
+          {"name": "blob", "type": "binary", "nullable": true},
+          {"name": "fixed", "type": "binary", "nullable": true, "byteWidth": 2},
+          {"name": "day", "type": "date32", "nullable": true},
+          {"name": "clock", "type": "time64", "nullable": true, "timeUnit": "us"},
+          {"name": "stamp", "type": "timestamp", "nullable": true, "timeUnit": "ms", "timezone": "UTC"},
+          {"name": "amount", "type": "decimal128", "nullable": true, "precision": 10, "scale": 2}
+        ]
+      },
+      "files": [
+        {
+          "path": "types.parquet",
+          "format": "parquet",
+          "sha256": "785fe0a195d804c6244019b8ec9366a8dda60bca14a13fbd06a5b0e90180c8d0",
+          "size": 3496,
+          "rowGroups": 1,
+          "recordBatches": 0
+        },
+        {
+          "path": "types.arrow",
+          "format": "arrow",
+          "sha256": "117cc1cbe727a545e745538af3bfe32296631c98a1f7d5dba2ac6ac2b19e437e",
+          "size": 2682,
+          "rowGroups": 0,
+          "recordBatches": 1
+        }
+      ]
+    }
+  ],
+  "malformed": [
+    {
+      "id": "not-a-dataset",
+      "path": "malformed/not-a-dataset.bin",
+      "sha256": "2979808e1486eae30fb4b3a58a77c709d5df6bb3b91bcb080746c3f60b1e73d6",
+      "size": 45,
+      "detectError": "source_inconsistent",
+      "inspectError": "source_inconsistent",
+      "materializeError": "source_inconsistent"
+    },
+    {
+      "id": "truncated-parquet",
+      "path": "malformed/truncated.parquet",
+      "sha256": "0958feeb3279fccbbe26fa6c2b92cd8c544b957d7a43838faeb77b7530bba9db",
+      "size": 8,
+      "detectFormat": "parquet",
+      "inspectError": "source_inconsistent",
+      "materializeError": "source_inconsistent"
+    },
+    {
+      "id": "truncated-arrow",
+      "path": "malformed/truncated.arrow",
+      "sha256": "79f6d107761f8eae9f0c824342ab5c9058b4d54851a7fa75db85cc6e5f353afc",
+      "size": 12,
+      "detectFormat": "arrow",
+      "inspectError": "source_inconsistent",
+      "materializeError": "source_inconsistent"
+    },
+    {
+      "id": "unsupported-run-end-arrow",
+      "path": "malformed/unsupported-run-end.arrow",
+      "sha256": "b7ffee153dc8dcb5e47a651e55d4d109c1488e7619fa9d43f37e75fe1412e21f",
+      "size": 978,
+      "detectFormat": "arrow",
+      "schemaFingerprint": "23bd2831ca120f2db4986e7e04330b91ab20402feb8d90cce51cbfed5530729d",
+      "materializeError": "source_inconsistent"
+    }
+  ]
+}

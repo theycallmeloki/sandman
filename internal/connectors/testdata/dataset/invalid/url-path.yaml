@@ -1,0 +1,8 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: parquet-events
+source:
+  type: parquet
+  path: s3://raw-datasets/events
+target:
+  repository: datasets

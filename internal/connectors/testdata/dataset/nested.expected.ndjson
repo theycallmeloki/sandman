@@ -1,0 +1,4 @@
+{"active":true,"attrs":{"a":1,"b":2},"id":1,"meta":{"count":1,"source":"src-1"},"name":"alpha","score":0.5,"tags":["t1","common"]}
+{"active":false,"attrs":null,"id":2,"meta":{"count":null,"source":"src-2"},"name":null,"score":null,"tags":null}
+{"active":true,"attrs":{},"id":3,"meta":null,"name":"gamma","score":1.5,"tags":[]}
+{"active":false,"attrs":{"z":26},"id":4,"meta":{"count":4,"source":"src-4"},"name":"quote\"line\né","score":-2.25,"tags":["x"]}
