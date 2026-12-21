@@ -65,6 +65,7 @@ exist.
 | `backfills` | 2 | `0→1` baseline: legacy schema-version-1 records (v0.3.21) are readable without frozen execution plans; `1→2`: set `schemaVersion: 2`, default `inputPolicy: "original"`, append the documented legacy reconstruction warning once, preserve all other raw fields. Items without reconstructable bindings fail explicitly at dispatch. |
 | `dedup` | 1 | `0→1` baseline: rebuildable skip memory; torn/invalid content fails open. |
 | `deliveries` | 1 | `0→1` baseline: delivery journal records read-compatible; `.index` is derived. |
+| `events` | 1 | `0→1` baseline: durable structured event log under `events/` (`schemaVersion: 1` envelope segments, `meta.json` log identity, rebuildable dedupe index); missing log initializes and torn active tails truncate. |
 | `health` | 1 | `0→1` baseline: durable counters under `health/state.json`; missing/corrupt state resets safely. |
 | `indexes` | 1 | `0→1` baseline: rebuildable job index (`sandman.job.index v1`); mismatch rebuilds. |
 | `jobs` | 1 | `0→1`: materialize `schemaVersion: 1` on embedded job manifests that predate the field; job/manifest fields preserved. Records without a manifest are untouched. Newer embedded manifest schemaVersion is refused. |

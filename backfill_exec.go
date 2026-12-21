@@ -356,6 +356,7 @@ func (d *daemon) startBackfill(req client.BackfillRequest) (client.BackfillRecor
 	if err != nil {
 		return client.BackfillRecord{}, err
 	}
+	d.emitBackfillCreatedEvent(rec)
 	snapshot := *rec
 	snapshot.Items = append([]client.BackfillItem(nil), rec.Items...)
 	snapshot.Progress.RunningJobs = append([]string(nil), rec.Progress.RunningJobs...)

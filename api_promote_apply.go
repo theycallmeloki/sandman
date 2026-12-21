@@ -1053,7 +1053,11 @@ func (d *daemon) savePromotionRecord(rec *client.PromotionRecord) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, d.promotionRecordPath(rec.ID))
+	if err := os.Rename(tmp, d.promotionRecordPath(rec.ID)); err != nil {
+		return err
+	}
+	d.emitPromotionEvent(rec)
+	return nil
 }
 
 func (d *daemon) loadPromotionRecord(id string) (client.PromotionRecord, bool, error) {

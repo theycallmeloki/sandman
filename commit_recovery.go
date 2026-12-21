@@ -115,12 +115,14 @@ func (d *daemon) recoverCommit(commitID string, req client.RecoverRequest) (clie
 			if fin.ID == "" {
 				fin = stored.Commit()
 			}
+			d.emitCommitFinishedEvent(fin)
 			return client.RecoverResult{Commit: fin, Diff: diff}, err
 		}
 		_ = d.removeCommitDelivery(key)
 		d.completePublicationOperation(rec.ID)
 		return client.RecoverResult{Commit: rec.Commit(), Diff: diff}, err
 	}
+	d.emitCommitFinishedEvent(fin)
 	d.markOperationStep(opKindPublication, rec.ID, opStepPublished)
 	if f := rt.publicationFault; f != nil {
 		if ferr := f(publicationAfterHead, fin); ferr != nil {

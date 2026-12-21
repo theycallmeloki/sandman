@@ -65,10 +65,16 @@ type backupManifest = backup.Manifest
 func (d *daemon) backupH(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Content-Disposition", `attachment; filename="sandman-backup.tar.gz"`)
+	started := time.Now().UTC()
 	if err := d.writeBackupArchive(w); err != nil {
+		d.emitBackupEvent(backupRunStatusFailed, started.Format(time.RFC3339Nano), "",
+			err.Error(), backupRunTriggerManual, "", "write_failed", time.Since(started).Milliseconds())
 		return err
 	}
-	d.recordBackupSuccess(time.Now().UTC().Format(time.RFC3339Nano))
+	finished := time.Now().UTC()
+	d.recordBackupSuccess(finished.Format(time.RFC3339Nano))
+	d.emitBackupEvent(backupRunStatusSuccess, started.Format(time.RFC3339Nano), "",
+		"", backupRunTriggerManual, "", "", finished.Sub(started).Milliseconds())
 	return nil
 }
 

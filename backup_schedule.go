@@ -862,6 +862,8 @@ func (d *daemon) completeBackupScheduleRun(run client.BackupScheduleRun, success
 			"failureCode": run.FailureCode, "consecutiveFailures": strconv.Itoa(failures),
 		},
 	})
+	d.emitBackupEvent(run.Status, run.StartedAt, run.Artifact, run.Error, run.Trigger,
+		run.Verification, run.FailureCode, run.DurationMS)
 
 	if run.Trigger != backupRunTriggerManual {
 		d.recordBackupScheduleAudit(run, finished)

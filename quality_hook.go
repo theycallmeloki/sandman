@@ -238,6 +238,7 @@ func (d *daemon) evaluateJobQuality(ctx context.Context, pl pipelineRec, rec *jo
 	}
 	rec.Quality = qualityJobSummary(report)
 	rec.Quality.ReportAvailable = true
+	d.emitQualityEvaluatedEvent(pl, rec, report)
 	return report, nil
 }
 

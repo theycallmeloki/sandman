@@ -574,6 +574,10 @@ func (d *daemon) saveJob(rec *jobRec) (err error) {
 	d.observeActiveJob(rec)
 	d.observeOutputJob(rec)
 	d.observeJobIndex(rec)
+	// Emit the durable lifecycle event only after the job record write is
+	// durable; duplicate state saves collapse onto the same deterministic
+	// event identity.
+	d.emitJobLifecycleEvent(rec)
 	// every job-record change can advance a flush (a new job, a datum
 	// state, a terminal transition): wake the blocking waits
 	d.stateChanged.signal()

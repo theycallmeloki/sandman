@@ -1081,8 +1081,12 @@ func (d *daemon) registerHostH(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	wasRegistered := d.hosts != nil && d.hosts.isRegistered(body.Name)
 	h := d.hosts.registerWithNegotiation(body.Name, body.Addr, body.Labels, body.Gpus, body.StreamInputs,
 		body.Version, body.Protocol, body.Capabilities, legacy, warning, true)
+	if !wasRegistered {
+		d.emitWorkerRegisteredEvent(h, eventTimeOrNow(h.Seen))
+	}
 	writeJSON(w, h)
 	return nil
 }
@@ -1093,7 +1097,12 @@ func (d *daemon) listHostsH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) deleteHostH(w http.ResponseWriter, r *http.Request) error {
-	d.hosts.drop(r.PathValue("name"))
+	name := r.PathValue("name")
+	wasRegistered := d.hosts != nil && d.hosts.isRegistered(name)
+	d.hosts.drop(name)
+	if wasRegistered {
+		d.emitWorkerDeregisteredEvent(name, time.Now().UTC())
+	}
 	writeJSON(w, map[string]string{"ok": "true"})
 	return nil
 }

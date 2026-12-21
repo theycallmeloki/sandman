@@ -1,6 +1,9 @@
 # ADR 0012: Durable structured event bus with IDs, cursors, replay, retry, and delivery guarantees
 
-- Status: Proposed (design contract; implementation not yet scheduled)
+- Status: Accepted (design contract; durable event emission at commit, job,
+  quality, promotion, backfill, worker, and backup lifecycle boundaries
+  implemented by `sandman-29x`; read/subscription/webhook runtime remains
+  tracked separately)
 - Date: 2026-12-19
 - Bead: `sandman-jyr` (parent `sandman-v99`, M12)
 - Related: [`0004-dataset-promotion.md`](0004-dataset-promotion.md),
@@ -157,6 +160,7 @@ redacted):
 | `connector.sync.completed` / `connector.sync.failed` | connector | `connector`, `status`, `commit?`, `reason?` | Connector sync record |
 | `backfill.created` / `backfill.started` / `backfill.completed` / `backfill.failed` / `backfill.cancelled` | backfill | `backfillId`, `status`, counts, `reason?` | Backfill record transition |
 | `backup.success` / `backup.failure` | backup | `status`, `startedAt`, `artifact?`, `reason?` | Backup run record |
+| `worker.registered` / `worker.drained` / `worker.undrained` / `worker.deregistered` | worker | `worker`, `status`, `labels?`, `cancelPolicy?`, `reason?`, counts | Host registry/drain transition |
 | `quota.refused` | quota | `jobId?`, `pipeline?`, `scope`, `dimension`, `limit`, `usage`, `admission` | Quota admission refusal/queue decision |
 | `disk_pressure.paused` / `disk_pressure.resumed` | node | `state`, `reason`, thresholds summary | Disk-pressure state transition |
 | `notification.test` | notification | `eventType`, `reason?` | Explicit test enqueue |

@@ -369,6 +369,7 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 			if fin.ID == "" {
 				fin = stored.Commit()
 			}
+			d.emitCommitFinishedEvent(fin)
 			if p.AfterPublish != nil {
 				p.AfterPublish(fin, err)
 			}
@@ -384,6 +385,7 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 		}
 		return client.Commit{}, err
 	}
+	d.emitCommitFinishedEvent(fin)
 	d.markOperationStep(opKindPublication, cm.ID, opStepPublished)
 	if f := d.runtime().publicationFault; f != nil {
 		if ferr := f(publicationAfterHead, fin); ferr != nil {

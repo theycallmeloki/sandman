@@ -38,6 +38,7 @@ const (
 	RootTriggers      = "triggers"
 	RootTransactions  = "transactions"
 	RootDeliveries    = "deliveries"
+	RootEvents        = "events"
 	RootPromotions    = "promotions"
 	RootAssessments   = "assessments"
 	RootJournal       = "journal"
@@ -476,6 +477,32 @@ func all() []Entry {
 			Diagnostics:   []string{"sandman doctor", "sandman explain commit", "sandman retention plan"},
 			SchemaVersion: 1,
 			Upgrade:       "v1 delivery journal; .index is derived with its own version and rebuilt on mismatch",
+		},
+		{
+			Name:        RootEvents,
+			Kind:        KindDirectory,
+			Owner:       "events.go and internal/events",
+			Authority:   Authoritative,
+			Description: "Durable structured event log: meta.json (logId, epoch, formatVersion, headSeq), append-only canonical envelope segments (segments/<n>.jsonl), and the rebuildable deterministic-ID dedupe index (dedupe/index.json).",
+			Backup:      BackupPolicy{Included: true, Capture: CaptureDirectory},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Event log identity, segments, and dedupe index restore together; segments and recorded sequences are preserved and stale derived dedupe entries rebuild from segments.",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "Event segments are durable observability history; bounded retention/compaction policy is declared by the event-bus contract and is never applied destructively by generic sweeps yet.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"meta.json parses with schemaVersion 1, logId, epoch >= 1, and headSeq matching the highest segment sequence",
+				"segments contain valid canonical event envelopes with unique deterministic ids and strictly increasing seq",
+				"dedupe/index.json is derived and rebuildable from segments without losing events",
+			},
+			Diagnostics:   []string{"sandman check", "sandman doctor", "sandman backup", "sandman storage"},
+			SchemaVersion: 1,
+			Upgrade:       "v1 envelope schemaVersion 1; append-only JSONL segments; torn active-tail records truncate to the last complete record; corrupt complete records are an integrity failure",
 		},
 		{
 			Name:        RootPromotions,
@@ -1279,7 +1306,7 @@ func GCEligibleRoots(eligible string) []string {
 func RequiredDaemonRoots() []string {
 	return []string{
 		RootRepos, RootTags, RootJobs, RootPipelines, RootDedup, RootLogs,
-		RootSpout, RootTriggers, RootTransactions, RootDeliveries, RootPromotions, RootAssessments, RootJournal,
+		RootSpout, RootTriggers, RootTransactions, RootDeliveries, RootEvents, RootPromotions, RootAssessments, RootJournal,
 		RootAudit, RootRecovery, RootHealth, RootArtifacts, RootBackfills,
 		RootMetadata, RootBackups, RootReplayDedup, RootIndexes, RootSecrets, RootRegistry, RootPeers,
 		RootConnectors,

@@ -58,10 +58,10 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/connectors"
+	"sandman/internal/events"
 	"sandman/internal/publication"
 	"sandman/internal/scheduler"
-
-	"sandman/internal/connectors"
 )
 
 // runtimeState is the daemon-scoped mutable runtime state. See the file
@@ -142,6 +142,9 @@ type runtimeState struct {
 	// connectorInitMu lazily initializes the source connector control plane.
 	connectorInitMu sync.Mutex
 	connectorSvc    *connectors.Service
+	// eventInitMu lazily initializes the durable event log under stateinventory.RootEvents.
+	eventInitMu sync.Mutex
+	eventLog    *events.Log
 	// Graceful shutdown state: shuttingDown gates new work immediately;
 	// shutdownState/policy/timeout/started/finished back the status API.
 	shuttingDown       atomic.Bool
