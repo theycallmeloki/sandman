@@ -90,9 +90,12 @@ func TestConnectorAPICreateListStatusRunAndSecretRedaction(t *testing.T) {
 		Kind:       client.ConnectorKind,
 		Name:       "docs-s3",
 		Source: client.ConnectorSource{
-			Type:   "s3",
-			Bucket: "raw",
-			Prefix: "inbox/",
+			Type:              "s3",
+			Endpoint:          "http://127.0.0.1:1",
+			PathStyle:         true,
+			AllowInsecureHTTP: true,
+			Bucket:            "raw",
+			Prefix:            "inbox/",
 			Credentials: &client.ConnectorS3Credentials{
 				AccessKeyID:     &client.ConnectorSecretRef{SecretRef: "s3-access"},
 				SecretAccessKey: &client.ConnectorSecretRef{SecretRef: "s3-secret"},
@@ -147,7 +150,7 @@ func TestConnectorAPICreateListStatusRunAndSecretRedaction(t *testing.T) {
 	if run.SchemaVersion != 1 || run.Connector != "docs-s3" || run.State != "failed" || run.Error == nil {
 		t.Fatalf("run = %+v", run)
 	}
-	if run.Error.Code != "adapter_unavailable" {
+	if run.Error.Code != "source_unreachable" {
 		t.Fatalf("run error code = %q (%s)", run.Error.Code, run.Error.Message)
 	}
 	rawRun, _ := json.Marshal(run)
@@ -167,7 +170,7 @@ func TestConnectorAPICreateListStatusRunAndSecretRedaction(t *testing.T) {
 		t.Fatalf("run record = %+v err=%v", oneRun, err)
 	}
 	st, _ = c.ConnectorStatus("docs-s3")
-	if st.State != "error" || st.LastError == nil || st.LastError.Code != "adapter_unavailable" || st.LastFailureRunID != run.RunID {
+	if st.State != "error" || st.LastError == nil || st.LastError.Code != "source_unreachable" || st.LastFailureRunID != run.RunID {
 		t.Fatalf("status after failed run = %+v", st)
 	}
 
