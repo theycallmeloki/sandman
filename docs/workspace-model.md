@@ -282,7 +282,11 @@ envelope with stable codes such as `invalid_workspace`,
 ## Identity, RBAC, and multi-tenancy boundary
 
 **The workspace/environment model is an ownership and configuration scope, not
-an authorization or tenant-isolation boundary.** In the current tree:
+an authorization or tenant-isolation boundary.** The consolidated M13
+identity, approval, storage, replication, federation, and capacity boundary
+record is [m13-boundaries.md](m13-boundaries.md) (see its
+[identity and access](m13-boundaries.md#identity-and-access) section). In the
+current tree:
 
 - **Authentication is all-or-nothing.** The daemon has one optional global
   HTTP Basic Auth credential covering the HTTP API, MCP, dashboard, and

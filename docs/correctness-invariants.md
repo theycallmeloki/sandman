@@ -555,6 +555,9 @@ repository beyond the documented recreate-and-update path.
 
 ## 8. Intentionally not promised
 
+Deployment identity, approval, storage, replication, federation, and capacity
+boundaries are consolidated in [m13-boundaries.md](m13-boundaries.md).
+
 The following are explicitly outside the contract, so tests must not pin
 them and callers must not rely on them:
 

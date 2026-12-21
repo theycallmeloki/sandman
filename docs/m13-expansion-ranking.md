@@ -13,6 +13,8 @@ deferral already recorded in
 [fourth-audit-archive.md](fourth-audit-archive.md#explicit-deferrals-and-blockers),
 the [transfer/locality ADR](adr/0014-transfer-and-locality-decision.md), or the
 [threat model](security/sandman-threat-model.md#the-seven-deferral-conditions-2026-11-24-memo).
+The consolidated implemented-versus-deferred boundary summary for these bets
+is [m13-boundaries.md](m13-boundaries.md).
 
 ## Decision summary
 
