@@ -140,5 +140,10 @@ when the allocation cannot be derived.
 - Build is a scan over daemon job records via the job index; it does not
   mutate live pipeline usage or compute new usage documents.
 - Energy measurement, hardware kernel GPU utilization, monetary rates, and
-  cost estimation are out of scope. `rate` metadata is reported only when
-  already configured on a usage document.
+  cost estimation are out of scope for this report. `rate` metadata is
+  reported only when already configured on a usage document. Use
+  `sandman cost estimate` / `sandman cost compare` (and
+  `GET /api/v1/cost/estimate` / `GET /api/v1/cost/compare`) for cost
+  estimates that combine measured usage with recorded, configurable
+  electricity/hardware assumptions; those reports keep measured usage
+  separate from estimates and echo the effective assumptions.
