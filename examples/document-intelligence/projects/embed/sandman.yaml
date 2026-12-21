@@ -1,0 +1,77 @@
+apiVersion: sandman/v1
+kind: Project
+name: docs-embed
+description: GPU-placed deterministic embeddings and model-version reference stage.
+
+repos:
+  - name: chunk
+    description: Upstream chunk stage output snapshots.
+  - name: quarantine
+    description: Failed quality-gate outputs retained as evidence.
+
+images:
+  - name: embed-gpu
+    image: python:3.12-slim
+
+inputs:
+  - name: chunks
+    repo: chunk
+    branch: master
+    glob: "/docs/*"
+
+resources:
+  - name: gpu-embed
+    requests:
+      cpu: 4
+      memory: 8G
+      disk: 8G
+      gpu: 1
+    limits:
+      cpu: 8
+      memory: 16G
+
+pipelines:
+  - name: embed
+    description: Deterministic mini-embed inference with pinned artifacts.
+    image: embed-gpu
+    input: chunks
+    cmd:
+      - python3
+      - /opt/ref/embed.py
+    env:
+      PYTHONHASHSEED: "0"
+      TZ: UTC
+      LC_ALL: C.UTF-8
+      LANG: C.UTF-8
+      EMBED_MODEL: mini-embed-v1
+      EMBED_DEVICE: gpu
+      EMBED_MODEL_REGISTRY: /opt/ref/models/embedding-models.json
+    resources: gpu-embed
+    placement: gpu
+    outputBranch: candidate
+    datumTries: 1
+    datumTimeout: 10m
+    jobTimeout: 60m
+    quality:
+      minFiles: 1
+      minDatums: 1
+      maxFailureRatio: 0
+      requiredPaths:
+        - "docs/*/embeddings.jsonl"
+        - "docs/*/embeddings.manifest.json"
+      checks:
+        - name: embed-contract
+          command:
+            - python3
+            - /opt/ref/check_embed.py
+            - --root
+            - .
+            - --registry
+            - /opt/ref/models/embedding-models.json
+          timeout: 1m
+      quarantine:
+        enabled: true
+        onFailure: quarantine
+        repository: quarantine
+        branch: quarantine/out
+        pathPrefix: .quarantine

@@ -1,0 +1,17 @@
+{
+  "cacheKeyVersion": "embed-v1",
+  "chunkCount": 1,
+  "dim": 96,
+  "documentId": "rotated-ticket",
+  "embeddingCount": 1,
+  "embeddingsSha256": "37918fcc76514ffa8358df745fa05fe4afb8ad4cad6527fcf5f8587f8f2e8d8a",
+  "model": {
+    "dim": 96,
+    "name": "mini-embed-v2",
+    "preprocessingVersion": "preprocess-v1",
+    "revision": "v2",
+    "tokenizerSha256": "6545ba15d97cbb6f87ae89bf6d25f0cdc4557a19a9360be1397f417aab074c99",
+    "weightsSha256": "f82052e0aa8cce7e329e739b107c48deb803594155222944cbc5bfa07ded09f8"
+  },
+  "sourceSha256": "0ebe3818558822ead85459bb3dc93caaba3ea14387a3ec1744702dc871daedb0"
+}

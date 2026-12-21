@@ -1,0 +1,10 @@
+{
+  "lowercase": true,
+  "maxTokens": 128,
+  "model": "mini-embed-v1",
+  "name": "regex-tokenizer-v1",
+  "pattern": "\\w+|[^\\w\\s]",
+  "revision": "v1",
+  "schemaVersion": 1,
+  "unicodeNormalization": "NFC"
+}

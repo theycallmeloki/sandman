@@ -1,0 +1,71 @@
+apiVersion: sandman/v1
+kind: Project
+name: docs-normalize
+description: CPU deterministic text normalization (normalize-v1) reference stage.
+
+repos:
+  - name: extract
+    description: Upstream extraction stage output snapshots.
+  - name: quarantine
+    description: Failed quality-gate outputs retained as evidence.
+
+images:
+  - name: doc-tools
+    image: python:3.12-slim
+
+inputs:
+  - name: extractions
+    repo: extract
+    branch: master
+    glob: "/docs/*"
+
+resources:
+  - name: cpu-small
+    requests:
+      cpu: 1
+      memory: 1G
+      disk: 2G
+    limits:
+      cpu: 2
+      memory: 2G
+
+pipelines:
+  - name: normalize
+    description: Deterministic normalize-v1 text normalization.
+    image: doc-tools
+    input: extractions
+    cmd:
+      - python3
+      - /opt/ref/normalize.py
+    env:
+      PYTHONHASHSEED: "0"
+      TZ: UTC
+      LC_ALL: C.UTF-8
+      LANG: C.UTF-8
+    resources: cpu-small
+    placement: cpu
+    outputBranch: candidate
+    datumTries: 1
+    datumTimeout: 1m
+    jobTimeout: 10m
+    quality:
+      minFiles: 1
+      minDatums: 1
+      maxFailureRatio: 0
+      requiredPaths:
+        - "docs/*/normalized.json"
+        - "docs/*/text.txt"
+      checks:
+        - name: normalize-contract
+          command:
+            - python3
+            - /opt/ref/check_normalize.py
+            - --root
+            - .
+          timeout: 1m
+      quarantine:
+        enabled: true
+        onFailure: quarantine
+        repository: quarantine
+        branch: quarantine/out
+        pathPrefix: .quarantine

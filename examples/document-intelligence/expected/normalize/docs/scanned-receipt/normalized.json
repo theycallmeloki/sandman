@@ -1,0 +1,16 @@
+{
+  "charCount": 66,
+  "documentId": "scanned-receipt",
+  "normalizer": {
+    "name": "normalize-v1",
+    "version": "1"
+  },
+  "pageCount": 1,
+  "pageOffsets": [
+    0
+  ],
+  "schemaVersion": 1,
+  "sourceSha256": "52f7b666cf38ca284fbc67373c1701a80a79fc3fd73151f1ef7b2364a871c380",
+  "textSha256": "c897eb5bac0541dccada4c7b52d6133c5f28c9fbd1a1ff52f91938cd39bfb992",
+  "warnings": []
+}

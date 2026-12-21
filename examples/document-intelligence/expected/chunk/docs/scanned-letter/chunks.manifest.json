@@ -1,0 +1,9 @@
+{
+  "chunkCount": 1,
+  "chunksSha256": "7998ca877d6f00d3599208f52c2ce1d06c18d8e3696b33f561b89e93ef23db06",
+  "documentId": "scanned-letter",
+  "firstChunkId": "567db377e58336cb8b31e5a99e9eaf5b9e047eea4f2e9ffbdba51059e77edbb0",
+  "lastChunkId": "567db377e58336cb8b31e5a99e9eaf5b9e047eea4f2e9ffbdba51059e77edbb0",
+  "sourceSha256": "c0ad6d2ad178089b08de43f483501f4ab16988b4e3c8322689226b02159658f1",
+  "totalTokens": 27
+}

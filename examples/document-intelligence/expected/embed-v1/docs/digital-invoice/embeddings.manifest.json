@@ -1,0 +1,17 @@
+{
+  "cacheKeyVersion": "embed-v1",
+  "chunkCount": 1,
+  "dim": 64,
+  "documentId": "digital-invoice",
+  "embeddingCount": 1,
+  "embeddingsSha256": "a5be289cd87aded7517ceec633a6537a475ec2239381af30d5a5c3d3f78de2f2",
+  "model": {
+    "dim": 64,
+    "name": "mini-embed-v1",
+    "preprocessingVersion": "preprocess-v1",
+    "revision": "v1",
+    "tokenizerSha256": "6035559dfa24c0d832f819234cb8dd18015b54bf5aae8b1fb6b47f850bb1f394",
+    "weightsSha256": "d0c12fcfcd7a9093970aacc71b7e6c08f2d227e332e71a0884eebc715450c62f"
+  },
+  "sourceSha256": "4b0b99866254dd110bfd196984691493b1da781af87f50fd4d14a041410cb48f"
+}

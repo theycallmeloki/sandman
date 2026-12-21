@@ -1,0 +1,23 @@
+{
+  "documentId": "unicode-notice",
+  "inputCharCount": 59,
+  "normalizer": {
+    "name": "normalize-v1",
+    "version": "1"
+  },
+  "operations": {
+    "blank_line_collapses": 0,
+    "control_chars": 0,
+    "dashes": 1,
+    "hyphenation_joins": 0,
+    "ligatures": 0,
+    "line_endings": 0,
+    "page_joins": 0,
+    "quotations": 2,
+    "soft_hyphens": 0,
+    "unicode_nfc": 40,
+    "whitespace_runs": 0
+  },
+  "outputCharCount": 55,
+  "schemaVersion": 1
+}

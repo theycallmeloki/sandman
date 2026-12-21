@@ -1,0 +1,17 @@
+{
+  "cacheKeyVersion": "embed-v1",
+  "chunkCount": 1,
+  "dim": 96,
+  "documentId": "digital-report",
+  "embeddingCount": 1,
+  "embeddingsSha256": "82c842b6b4f0aa3ba2a1fec2768506aff97e34ce879a638c8dbe5a15360c80a2",
+  "model": {
+    "dim": 96,
+    "name": "mini-embed-v2",
+    "preprocessingVersion": "preprocess-v1",
+    "revision": "v2",
+    "tokenizerSha256": "6545ba15d97cbb6f87ae89bf6d25f0cdc4557a19a9360be1397f417aab074c99",
+    "weightsSha256": "f82052e0aa8cce7e329e739b107c48deb803594155222944cbc5bfa07ded09f8"
+  },
+  "sourceSha256": "bcbb35733e58401192f847207dc35eb0ebb04cda9a8cad08f546dbef4088f35f"
+}

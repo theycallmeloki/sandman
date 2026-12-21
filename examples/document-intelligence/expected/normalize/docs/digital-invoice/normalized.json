@@ -1,0 +1,16 @@
+{
+  "charCount": 82,
+  "documentId": "digital-invoice",
+  "normalizer": {
+    "name": "normalize-v1",
+    "version": "1"
+  },
+  "pageCount": 1,
+  "pageOffsets": [
+    0
+  ],
+  "schemaVersion": 1,
+  "sourceSha256": "4b0b99866254dd110bfd196984691493b1da781af87f50fd4d14a041410cb48f",
+  "textSha256": "ca4a261bac39973e2d33a55f20f7fffdbb594dc89c4b3b7f5fef700c46969eaa",
+  "warnings": []
+}
