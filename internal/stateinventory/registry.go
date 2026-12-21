@@ -55,6 +55,7 @@ const (
 	RootSecrets       = "secrets"
 	RootRegistry      = "registry"
 	RootPeers         = "peers"
+	RootConnectors    = "connectors"
 )
 
 // Kind distinguishes directory roots from single-file state.
@@ -800,6 +801,40 @@ func all() []Entry {
 			Upgrade:       "v1 disk-pressure config/state JSON; additive fields preserve older records; newer unknown state schemaVersion is refused",
 		},
 		{
+			Name:        RootConnectors,
+			Kind:        KindDirectory,
+			Owner:       "internal/connectors and api_connectors.go",
+			Authority:   Authoritative,
+			Description: "Source connector control-plane state: per-connector definition, immutable version archives, checkpoint/manifest references, bounded run journals, reset history, and transient lease/staging scratch (connectors/<name>/...). Secret material is referenced by name only and never stored here.",
+			Backup: BackupPolicy{
+				Included:     true,
+				Capture:      CaptureDirectory,
+				ExcludePaths: []string{"*/staging", "*/lease.json"},
+			},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Definitions, versions, checkpoints, manifests, and run history restore together; transient leases/staging are omitted, and referenced secrets must be recreated or verified in the secret store before syncs run (status reports missing secrets).",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "Definitions, immutable version archives, checkpoints, committed manifests, and reset history are authoritative and never age-pruned; terminal run history is bounded to the newest 200 runs by the connector run journal while active runs are protected.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"definition.json parses with schemaVersion 1 and immutable versions/<n>.json archives exist for the current version",
+				"checkpoint.json parses with schemaVersion 1 and refuses unknown newer versions",
+				"run journals parse as schemaVersion 1 documents; active runs, checkpoint, and manifests are never pruned by history compaction",
+				"secret values never appear in definitions, versions, checkpoints, run records, status, or errors",
+			},
+			Diagnostics: []string{
+				"sandman connector list", "sandman connector inspect", "sandman connector status",
+				"GET /api/v1/connectors", "sandman check", "sandman doctor", "sandman storage",
+			},
+			SchemaVersion: 1,
+			Upgrade:       "v1 connector definition/version/checkpoint/run JSON documents; newer unknown schemaVersion values are refused rather than rewritten",
+		},
+		{
 			Name:        RootReplayDedup,
 			Kind:        KindDirectory,
 			Owner:       "historical_policy.go",
@@ -1190,6 +1225,7 @@ func RequiredDaemonRoots() []string {
 		RootSpout, RootTriggers, RootTransactions, RootDeliveries, RootPromotions, RootJournal,
 		RootAudit, RootRecovery, RootHealth, RootArtifacts, RootBackfills,
 		RootMetadata, RootBackups, RootReplayDedup, RootIndexes, RootSecrets, RootRegistry, RootPeers,
+		RootConnectors,
 	}
 }
 
