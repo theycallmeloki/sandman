@@ -3,7 +3,10 @@
 This runbook covers everyday operator workflows for health, backup/restore,
 storage, retention, and garbage-collection planning, stale-head conflicts,
 recovery indexes, and explain diagnostics. It complements the alert-to-action
-mapping in [runbook-alerts.md](runbook-alerts.md), the Prometheus
+mapping in [runbook-alerts.md](runbook-alerts.md), the end-to-end
+document-intelligence reference application walkthrough in
+[reference-document-intelligence-runbook.md](reference-document-intelligence-runbook.md),
+the Prometheus
 recovery/delivery gauges in [metrics.md](metrics.md), the storage/retention
 JSON contract in  [storage-retention.md](storage-retention.md) and
  [json-contracts.md](json-contracts.md), the bounded

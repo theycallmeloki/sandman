@@ -1326,7 +1326,9 @@ Data-plane CLI verbs default to the local daemon
 - **Operations runbooks and metrics**: `docs/runbook-operations.md` covers
   doctor/check, backup verify/restore, storage/retention dry-runs, stale-head
   recovery, and explain workflows; `docs/runbook-alerts.md` maps every alert
-  to an action; `docs/metrics.md` documents Prometheus recovery/delivery
+  to an action; `docs/reference-document-intelligence-runbook.md` is the
+  end-to-end operator walkthrough for the checked-in document-intelligence
+  reference application under `examples/document-intelligence/`; `docs/metrics.md` documents Prometheus recovery/delivery
   gauges; `docs/recovery-indexes.md` documents A10 indexes and compaction;
   `docs/job-compare.md` and `docs/backfill.md` document comparison and
   historical backfill; `docs/workflows.md` collects copy-pasteable

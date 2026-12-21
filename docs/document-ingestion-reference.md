@@ -10,7 +10,13 @@ with the broader contract in
 the project schema in [project-definition.md](project-definition.md).
 
 All new assets live under `examples/document-intelligence/` plus the bounded
-test script `scripts/document-intelligence-reference-test.sh`. The reference
+test script `scripts/document-intelligence-reference-test.sh`. The
+end-to-end operator walkthrough (ingestion through serving, promotion/
+rollback, monitoring, limits, and cleanup) is
+[reference-document-intelligence-runbook.md](reference-document-intelligence-runbook.md);
+the checked-in asset overview is
+[`examples/document-intelligence/README.md`](../examples/document-intelligence/README.md).
+The reference
 is offline: it needs no Docker, network, Kubernetes, external OCR service, or
 real GPU. The committed OCR path is an explicit **fixture decoder stub**, not
 a production OCR engine; the tiny `mini-embed` models are deterministic
