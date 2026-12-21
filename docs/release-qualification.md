@@ -49,8 +49,10 @@ Release qualification and operator docs distinguish four evidence layers:
    include declared feature-level changes from
    `scripts/qualification-release-notes.sh`; released-binary compatibility
    evidence lives in [`compatibility-binary-matrix.md`](compatibility-binary-matrix.md),
-   deep verification in [`deep-check.md`](deep-check.md), and third/fourth-audit
-   acceptance trails in the third-audit docs and Beads evidence.
+   deep verification in [`deep-check.md`](deep-check.md), third-audit
+   acceptance trails in the third-audit docs, and fourth-audit C1-C12/M10-M14
+   evidence in [`fourth-audit-verification.md`](fourth-audit-verification.md)
+   and [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md).
 
 Operator runbooks (`runbook-operations.md`, `rollback-runbook.md`,
 `rolling-upgrades.md`, `backup.md`) link to these evidence references so an

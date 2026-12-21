@@ -968,6 +968,12 @@ with a failure naming the finding/invariant test; the M7 promote-command
 boundary is recorded in [promotion.md](promotion.md) and the verification
 index.
 
+The fourth-audit C1-C8 permanent reproduction fixtures are mapped in
+[`docs/fourth-audit-fixtures.md`](fourth-audit-fixtures.md); the
+C1-C12/M10-M14 evidence index, commands/results, benchmark and compatibility
+coverage, and explicit design-only/deferred limitations are in
+[`docs/fourth-audit-verification.md`](fourth-audit-verification.md).
+
 Persistence write classification and the authoritative-write AST guard are
 documented in `docs/persistence-classification.md`; the guard
 (`TestPersistenceAuthoritativeWriteGuard`) runs in the root unit-test step
