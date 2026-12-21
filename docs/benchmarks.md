@@ -982,6 +982,10 @@ export GOTOOLCHAIN=go1.26.5
 scripts/benchmarks.sh --mode smoke \
   --bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer)$'
 
+# Bounded deterministic failure/cancellation/backpressure/fairness/cache/
+# disk-pressure scenarios (fault injection; no Docker or external disk):
+scripts/benchmarks.sh --transfer-faults
+
 # 100 GiB large-object qualification (opt-in; heavy; needs >= 105% of payload
 # free on a local non-tmpfs filesystem and a host/time budget for 100 GiB I/O):
 SANDMAN_BENCH_MODE=full \
@@ -1109,6 +1113,73 @@ Caveats and limits:
   is process-wide (`VmHWM`), so run each fixture in isolation for an isolated
   peak. Full-sized runs are expensive; record page-cache state and free space,
   and do not compare tmpfs smoke numbers directly to full ext4/NVMe runs.
+
+### Transfer failure, cancellation, backpressure, fairness, and recovery scenarios
+
+The bounded scenarios in `transfer_qualification_fault_test.go` extend the
+transfer qualification fixtures to failure and adverse conditions. They run
+in the default `go test .` suite and through the benchmark script; they do not
+replace the opt-in 100 GiB / 1M-file size benchmarks or a real WAN / real
+disk-full qualification.
+
+| Scenario | Fault injection | Observed result (asserted by the test) |
+|---|---|---|
+| Worker interruption (graceful drain) | A streaming worker `/exec` download is held mid-part; the worker drain mark starts before release. | In-flight transfer stays tracked (`inFlight=1`), new work is rejected `503` with `worker_draining`, then the original request completes with exact bytes and one verified cache entry. |
+| Worker interruption (abrupt) | The input download context is canceled after a partial part is written. | Materialization returns a context error, leaves no destination/temp/cache residue, and a retry materializes and caches the exact content. |
+| Slow network | A production `StreamUpload` is throttled with `MaxBytesPerSecond` and its progress callback holds the body mid-stream. | Fast upload/read operations complete while the slow transfer is staged; progress is monotonic, exact bytes/SHA-256 round-trip, and staging is empty when done. |
+| Backpressure | A gated request body blocks the streaming upload source; a gated response writer blocks the streaming download sink after the first chunk. | Handlers stay blocked without buffering the whole object; upload reads stay <=64 KiB, download writes stay <=64 KiB, partial staging exists only while in flight, and release resumes exact content. |
+| Fairness | One 192 KiB upload is held blocked while 12 uploads and 4 downloads run concurrently on the same daemon/commit. | All fast transfers complete while the stalled upload remains blocked; after release the stalled upload completes, all contents verify, and the commit has all 14 operations (no lost updates/starvation). |
+| Cancellation | (a) HTTP upload context canceled after a partial body; (b) resumable chunk returns `context.Canceled` mid-body; (c) download context canceled after a 1 KiB prefix. | (a) staging is removed, no commit op is written, and retry succeeds; (b) offset/part roll back to the prior chunk, resume completes with one op; (c) the post-cancel full download remains exact. |
+| Cache reclamation | Deterministic clock advances on a 96 KiB cache holding three 32 KiB objects; reopen with a stale `.tmp-*`; cache `objects/` made unavailable during materialization. | LRU payload is evicted (`entries=3`, `bytes=98304`, `evictions=1`, `evicted_bytes=32768`), evicted `cacheRef` reports missing and full reshipping restores it, stale temp is removed on reopen, and a cache write fault never fails worker materialization or corrupts scratch. |
+| Disk-pressure recovery | Real committed state, old job scratch, unreferenced CAS blob, and active upload staging are evaluated at warning/critical thresholds; a reclaim failure is injected; storage recovers below resume. | Warning reclaim deletes old scratch + 1 unreferenced blob while preserving committed/referenced data, job record, and active staging; critical pauses admission with structured evidence; the fault increments failures without deleting protected state; recovery returns `normal`, resumes admission, and a fresh streaming store transfer succeeds. |
+
+Commands and prerequisites:
+
+```sh
+# Bounded deterministic scenarios (default toolchain/no Docker/no network):
+scripts/benchmarks.sh --transfer-faults
+# Equivalent direct command:
+CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m -v .
+
+# Focused single scenario, e.g. cancellation:
+CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualificationCancellation$' -v .
+```
+
+Observed bounded run (2026-12-21; AMD Ryzen Threadripper PRO 5955WX 16-Cores,
+Linux 7.3.0-1004-oem x86_64, Go 1.26.5 via `GOTOOLCHAIN=go1.26.5`, one
+sample; command `scripts/benchmarks.sh --transfer-faults`): all
+`TestTransferQualification*` tests passed in `0.356s` wall (`ok sandman
+0.356s`). Selected observed test results from that run:
+
+- worker drain: `in-flight bytes=65536 output_bytes=65536 cache_entries=1 new_work_status=503`
+- worker interruption: `destination_residue=0 cache_temp_residue=0 retry_bytes=65536 cache_entries=1`
+- slow network: `payload_bytes=24576 rate_bytes_s=98304 elapsed=251ms fast_ops=1ms`
+- backpressure: upload `staged_bytes=32768 max_read_buffer=65536`, download `max_write_chunk=65536 writes=9` for `payload_bytes=524288`
+- fairness: `fast_uploads=12 fast_downloads=4 fast_elapsed=6ms commit_ops=14`
+- cancellation: `staging_residue=0 commit_ops_before_retry=0 retry_bytes=131072`; chunk rollback `rolled_back_offset=8192`; download post-cancel `524288` bytes
+- cache reclamation: `entries=3 bytes=98304 evictions=1 evicted_bytes=32768 reshipped=true stale_temps_reclaimed=1 cache_fault_nonfatal=true`
+- disk-pressure recovery: `warning_removed=2 warning_bytes=16414 streaming_failures=1 recovery_state=normal post_recovery_transfer_bytes=16384`
+
+Caveats and limits:
+
+- **Bounded in-process/loopback faults.** Slow-network, backpressure, drain,
+  and cancellation scenarios use deterministic gates, rate limiting, and
+  context cancellation over loopback HTTP; they do not simulate packet loss,
+  DNS failure, TCP resets, or a multi-host WAN. Those remain manual/soak
+  qualification work.
+- **Filesystem faults are unprivileged shims.** The cache write fault uses
+  the existing fault harness (`UnavailableDir`) and disk-pressure capacity is
+  injected via `storageHealthFn`; real ENOSPC on a full volume is not created
+  by the default test. The retention/GC deletion path itself runs against
+  real state directories and verifies protected transfer state survives.
+- **Scenario scale.** Payloads are 8-512 KiB and cache limits are tens of
+  KiB so the whole set is bounded to a few seconds and suitable for default
+  CI. The opt-in full-size transfer benchmarks remain the source for
+  100 GiB / 1M-file throughput, RSS, and storage-overhead measurements and
+  require the filesystem/host provenance listed in the section above.
+- **No production behavior changes.** These scenarios pin the existing
+  streaming, worker, cache, and disk-pressure contracts; they are
+  qualification evidence, not a new runtime tuning or threshold claim.
 
 ## Risks and follow-up notes
 

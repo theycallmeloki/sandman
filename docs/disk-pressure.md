@@ -82,4 +82,12 @@ Tests (`diskpressure_test.go`) cover config validation/persistence, threshold
 and min-free detection, hysteresis, critical admission pause with structured
 job evidence, real safe cleanup preserving protected job/repository state,
 reclaim fault recording, recovery/admission resume, health fields/alert, and
-manual reclaim.
+manual reclaim. `TestTransferQualificationDiskPressureRecovery` in
+`transfer_qualification_fault_test.go` extends this over real transfer state:
+warning reclaim removes old job scratch and an unreferenced CAS blob while
+preserving committed/referenced data, a job record, and active upload
+staging; critical pressure pauses admission; an injected reclaim failure is
+recorded without deleting protected state; recovery resumes admission and a
+fresh streaming store write succeeds. Run it with
+`CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualificationDiskPressureRecovery$' .`
+or `scripts/benchmarks.sh --transfer-faults`.
