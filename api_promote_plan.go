@@ -1280,17 +1280,20 @@ func promotionDatumCounts(rec *jobRec) client.PromotionDatumCounts {
 }
 
 func promotionProducerPartialOutput(rec *jobRec) bool {
-	if rec.OutputCommit == "" {
+	if rec == nil || rec.OutputCommit == "" {
 		return false
 	}
-	if rec.State != stateFailure && rec.State != stateKilled {
+	// Killed/abandoned outputs are all-or-nothing empty, and a terminal
+	// failure without any failed datum (for example a quality rejection of a
+	// fully processed revision) is not partial datum output.
+	if rec.State != stateFailure {
 		return false
 	}
 	counts := promotionDatumCounts(rec)
 	if counts.Processed+counts.Recovered == 0 {
 		return false
 	}
-	return counts.Failed > 0 || rec.State == stateFailure
+	return counts.Failed > 0
 }
 
 func promotionQualityContract(c *quality.Contract) *client.PromotionQualityContract {

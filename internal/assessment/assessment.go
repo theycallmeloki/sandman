@@ -222,7 +222,10 @@ func Classify(a *Assessment) {
 	}
 	if a.Execution.Outcome != "" && a.Execution.Outcome != OutcomeSuccess {
 		executionFailed = true
-		if !a.Datums.PartialOutput {
+		// A state-specific failure (failure/killed/skipped) already records
+		// its own producer reason; the generic outcome reason is only needed
+		// when the terminal state itself claimed success.
+		if !a.Datums.PartialOutput && a.Execution.State == ExecutionSuccess {
 			addBlockingOnce(ReasonProducerFailed, "execution outcome is not success")
 		}
 	}
