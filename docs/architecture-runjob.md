@@ -4,6 +4,9 @@ This document describes how one job is coordinated after dispatch and where
 each responsibility lives. The goal is a small, ordered orchestration flow in
 `execute.go` / `runjob_orchestration.go` with named collaborators, one owner
 per piece of state, and no daemon globals leaking into extracted packages.
+Deployment, identity, storage, replication, federation, and capacity trust
+boundaries outside this orchestration boundary are consolidated in
+[m13-boundaries.md](m13-boundaries.md).
 
 ## Flow
 
