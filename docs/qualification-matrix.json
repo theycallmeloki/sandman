@@ -81,6 +81,14 @@
             "kind": "test",
             "name": "TestBranchInspectListDelete",
             "path": "conformance/branch_test.go"
+          },
+          {
+            "caveat": "Loopback single host with test docker shim/process runner; not a real container or second machine.",
+            "command": "go test -count=1 -run '^TestWorkflowE2EEmptyDirToDistributedPipeline$' ./internal/cli",
+            "kind": "test",
+            "name": "TestWorkflowE2EEmptyDirToDistributedPipeline",
+            "note": "Observed PASS 2026-12-21 in the real-binary CLI/daemon workflow run (docs/qualification-evidence.md E1).",
+            "path": "internal/cli/workflow_e2e_test.go"
           }
         ],
         "L4": [
@@ -114,9 +122,9 @@
       "implementation": {
         "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
         "executableEvidenceByKind": {
-          "test": 13
+          "test": 14
         },
-        "executableEvidenceCount": 13,
+        "executableEvidenceCount": 14,
         "status": "implemented"
       },
       "implemented": true,
@@ -124,13 +132,13 @@
       "qualification": {
         "evidenceByKind": {
           "doc": 3,
-          "test": 13
+          "test": 14
         },
-        "evidenceCountTotal": 16,
+        "evidenceCountTotal": 17,
         "evidenceCounts": {
           "L1": 3,
           "L2": 4,
-          "L3": 5,
+          "L3": 6,
           "L4": 4,
           "L5": 0,
           "L6": 0
@@ -233,6 +241,14 @@
             "kind": "test",
             "name": "TestMidFlightJobRecordedFailedOnRestart",
             "path": "conformance/lifecycle_test.go"
+          },
+          {
+            "caveat": "Loopback single host with test docker shim/process runner; not a real container or second machine.",
+            "command": "go test -count=1 -run '^TestWorkflowE2EEmptyDirToDistributedPipeline$' ./internal/cli",
+            "kind": "test",
+            "name": "TestWorkflowE2EEmptyDirToDistributedPipeline",
+            "note": "Observed PASS 2026-12-21 in the real-binary CLI/daemon workflow run (docs/qualification-evidence.md E1).",
+            "path": "internal/cli/workflow_e2e_test.go"
           }
         ],
         "L4": [
@@ -258,6 +274,13 @@
             "kind": "test",
             "name": "TestStopJob",
             "path": "conformance/jobs_test.go"
+          },
+          {
+            "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign.",
+            "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json",
+            "kind": "script",
+            "note": "Observed PASS 2026-12-21: one-cycle campaign succeeded; jobs/quality/daemonRestarts/retention/backups/promotion passed (totalMs=4371; docs/qualification-evidence.md E4).",
+            "path": "scripts/sustained-workload.sh"
           }
         ]
       },
@@ -266,9 +289,10 @@
         "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
         "executableEvidenceByKind": {
           "gate": 1,
-          "test": 12
+          "script": 1,
+          "test": 13
         },
-        "executableEvidenceCount": 13,
+        "executableEvidenceCount": 15,
         "status": "implemented"
       },
       "implemented": true,
@@ -277,14 +301,15 @@
         "evidenceByKind": {
           "doc": 3,
           "gate": 1,
-          "test": 12
+          "script": 1,
+          "test": 13
         },
-        "evidenceCountTotal": 16,
+        "evidenceCountTotal": 18,
         "evidenceCounts": {
           "L1": 3,
           "L2": 3,
-          "L3": 6,
-          "L4": 4,
+          "L3": 7,
+          "L4": 5,
           "L5": 0,
           "L6": 0
         },
@@ -396,6 +421,13 @@
             "kind": "test",
             "name": "TestCancelDuringSlowQualityCheckPropagatesSettlement",
             "path": "deadline_quality_regression_test.go"
+          },
+          {
+            "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign.",
+            "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json",
+            "kind": "script",
+            "note": "Observed PASS 2026-12-21: one-cycle campaign quality check passed (qualityCheckMs=90; docs/qualification-evidence.md E4).",
+            "path": "scripts/sustained-workload.sh"
           }
         ]
       },
@@ -403,9 +435,10 @@
       "implementation": {
         "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
         "executableEvidenceByKind": {
+          "script": 1,
           "test": 11
         },
-        "executableEvidenceCount": 11,
+        "executableEvidenceCount": 12,
         "status": "implemented"
       },
       "implemented": true,
@@ -414,14 +447,15 @@
         "evidenceByKind": {
           "doc": 1,
           "schema": 1,
+          "script": 1,
           "test": 11
         },
-        "evidenceCountTotal": 13,
+        "evidenceCountTotal": 14,
         "evidenceCounts": {
           "L1": 2,
           "L2": 3,
           "L3": 4,
-          "L4": 4,
+          "L4": 5,
           "L5": 0,
           "L6": 0
         },
@@ -786,6 +820,13 @@
             "kind": "test",
             "name": "TestPromoteApplyStaleHeadAndValidationGate",
             "path": "api_promote_apply_test.go"
+          },
+          {
+            "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign.",
+            "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json",
+            "kind": "script",
+            "note": "Observed PASS 2026-12-21: one-cycle campaign promotion plan/apply/inspect passed (promotionMs=556; docs/qualification-evidence.md E4).",
+            "path": "scripts/sustained-workload.sh"
           }
         ]
       },
@@ -793,9 +834,10 @@
       "implementation": {
         "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
         "executableEvidenceByKind": {
+          "script": 1,
           "test": 10
         },
-        "executableEvidenceCount": 10,
+        "executableEvidenceCount": 11,
         "status": "implemented"
       },
       "implemented": true,
@@ -804,19 +846,20 @@
         "evidenceByKind": {
           "adr": 1,
           "doc": 1,
+          "script": 1,
           "test": 10
         },
-        "evidenceCountTotal": 12,
+        "evidenceCountTotal": 13,
         "evidenceCounts": {
           "L1": 2,
           "L2": 3,
           "L3": 3,
-          "L4": 4,
+          "L4": 5,
           "L5": 0,
           "L6": 0
         },
         "gaps": [
-          "L5: the operator-experience baseline includes a deterministic promotion scenario, but its first clean-environment measurement has not been recorded/committed.",
+          "L5: single-sample isolated promotion baselines are recorded in docs/qualification-evidence.md (E3/E4), but no multi-sample clean-environment qualification artifact is committed.",
           "L6: promotion tests are in the correctness suite, but no feature-level release qualification signoff is recorded."
         ],
         "levelStatus": {
@@ -889,9 +932,11 @@
         ],
         "L3": [
           {
+            "caveat": "Loopback single host, test docker shim/process runner; not a second physical machine or real container image.",
             "command": "go test -count=1 -run '^TestWorkflowE2EEmptyDirToDistributedPipeline$' ./internal/cli",
             "kind": "test",
             "name": "TestWorkflowE2EEmptyDirToDistributedPipeline",
+            "note": "Observed PASS 2026-12-21 with the real CLI binary, local dev daemon, and second loopback control plane + worker (docs/qualification-evidence.md E1/E3).",
             "path": "internal/cli/workflow_e2e_test.go"
           },
           {
@@ -927,9 +972,10 @@
             "path": "internal/project/deploy_test.go"
           },
           {
+            "caveat": "Single isolated loopback process-backend sample; setup/polling/teardown excluded; manual stopwatch areas and unrun environments remain gaps.",
             "command": "scripts/operator-experience-baseline.sh",
             "kind": "script",
-            "note": "Measures time_to_first_run in an isolated sandbox; first recorded baseline capture is pending.",
+            "note": "Observed PASS 2026-12-21 via scripts/qualify-clean-env.sh --samples 1: 6/6 metrics and 15/15 operator commands verified (time_to_first_run=4653ms, queue=244ms, failed_datum=122ms, recovery=205ms, promotion=565ms, restore=404ms; docs/qualification-evidence.md E3).",
             "path": "scripts/operator-experience-baseline.sh"
           }
         ]
@@ -963,7 +1009,7 @@
           "L6": 0
         },
         "gaps": [
-          "L5: TestWorkflowE2EEmptyDirToDistributedPipeline asserts the 600s quickstart ceiling and logs phase durations, but no clean-environment baseline metrics have been recorded/committed; the full Docker/container quickstart remains manual/stopwatch.",
+          "L5: one isolated single-sample baseline is recorded in docs/qualification-evidence.md (E3), but no multi-sample qualification artifact is committed; the full Docker/container quickstart remains manual/stopwatch.",
           "L6: no feature-level release qualification signoff for the operator quickstart record is committed."
         ],
         "levelStatus": {
@@ -1032,9 +1078,11 @@
         ],
         "L3": [
           {
+            "caveat": "Process backend on loopback; no live restore/off-host copy.",
             "command": "go test -count=1 -run '^TestBackupRestoreRoundTrip$' ./conformance",
             "kind": "test",
             "name": "TestBackupRestoreRoundTrip",
+            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).",
             "path": "conformance/backup_test.go"
           },
           {
@@ -1076,6 +1124,13 @@
             "kind": "benchmark",
             "name": "BenchmarkBackupWithCAS",
             "path": "recovery_bench_test.go"
+          },
+          {
+            "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign.",
+            "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json",
+            "kind": "script",
+            "note": "Observed PASS 2026-12-21: one-cycle campaign backup/verify passed (backupMs=278; docs/qualification-evidence.md E4).",
+            "path": "scripts/sustained-workload.sh"
           }
         ]
       },
@@ -1084,9 +1139,10 @@
         "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
         "executableEvidenceByKind": {
           "benchmark": 1,
+          "script": 1,
           "test": 10
         },
-        "executableEvidenceCount": 11,
+        "executableEvidenceCount": 12,
         "status": "implemented"
       },
       "implemented": true,
@@ -1095,19 +1151,20 @@
         "evidenceByKind": {
           "benchmark": 1,
           "doc": 3,
+          "script": 1,
           "test": 10
         },
-        "evidenceCountTotal": 14,
+        "evidenceCountTotal": 15,
         "evidenceCounts": {
           "L1": 3,
           "L2": 4,
           "L3": 3,
-          "L4": 4,
+          "L4": 5,
           "L5": 0,
           "L6": 0
         },
         "gaps": [
-          "L5: the operator baseline restore scenario (backup/verify/isolated restore-drill) is implemented but no baseline capture is recorded; the manual stop/extract/start live restore and off-host copy remain stopwatch procedures.",
+          "L5: single-sample isolated backup/verify/restore-drill baselines are recorded in docs/qualification-evidence.md (E3/E4), but no multi-sample qualification artifact is committed; the manual stop/extract/start live restore and off-host copy remain stopwatch procedures.",
           "L6: no feature-level release qualification signoff is committed."
         ],
         "levelStatus": {
@@ -1212,6 +1269,13 @@
             "kind": "benchmark",
             "name": "BenchmarkRetentionSweep",
             "path": "recovery_bench_test.go"
+          },
+          {
+            "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign.",
+            "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json",
+            "kind": "script",
+            "note": "Observed PASS 2026-12-21: one-cycle campaign retention plan/apply passed (retentionMs=266; docs/qualification-evidence.md E4).",
+            "path": "scripts/sustained-workload.sh"
           }
         ]
       },
@@ -1220,9 +1284,10 @@
         "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
         "executableEvidenceByKind": {
           "benchmark": 1,
+          "script": 1,
           "test": 8
         },
-        "executableEvidenceCount": 9,
+        "executableEvidenceCount": 10,
         "status": "implemented"
       },
       "implemented": true,
@@ -1231,14 +1296,15 @@
         "evidenceByKind": {
           "benchmark": 1,
           "doc": 4,
+          "script": 1,
           "test": 8
         },
-        "evidenceCountTotal": 13,
+        "evidenceCountTotal": 14,
         "evidenceCounts": {
           "L1": 4,
           "L2": 3,
           "L3": 3,
-          "L4": 3,
+          "L4": 4,
           "L5": 0,
           "L6": 0
         },
@@ -1311,15 +1377,19 @@
         ],
         "L3": [
           {
+            "caveat": "Process backend on one loopback host; no live fleet crash drill.",
             "command": "go test -count=1 -run '^TestMidFlightJobRecordedFailedOnRestart$' ./conformance",
             "kind": "test",
             "name": "TestMidFlightJobRecordedFailedOnRestart",
+            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).",
             "path": "conformance/lifecycle_test.go"
           },
           {
+            "caveat": "Process backend on one loopback host; no live fleet crash drill.",
             "command": "go test -count=1 -run '^TestRestartKeepsDataAndPipelines$' ./conformance",
             "kind": "test",
             "name": "TestRestartKeepsDataAndPipelines",
+            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).",
             "path": "conformance/lifecycle_test.go"
           },
           {
@@ -1352,6 +1422,13 @@
             "command": "make test-lifecycle",
             "kind": "gate",
             "path": "docs/lifecycle-models.md"
+          },
+          {
+            "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign.",
+            "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json",
+            "kind": "script",
+            "note": "Observed PASS 2026-12-21: one-cycle campaign daemon restart passed with output/state preserved (daemonRestartMs=1103; docs/qualification-evidence.md E4).",
+            "path": "scripts/sustained-workload.sh"
           }
         ]
       },
@@ -1360,9 +1437,10 @@
         "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
         "executableEvidenceByKind": {
           "gate": 1,
+          "script": 1,
           "test": 9
         },
-        "executableEvidenceCount": 10,
+        "executableEvidenceCount": 11,
         "status": "implemented"
       },
       "implemented": true,
@@ -1371,19 +1449,20 @@
         "evidenceByKind": {
           "doc": 4,
           "gate": 1,
+          "script": 1,
           "test": 9
         },
-        "evidenceCountTotal": 14,
+        "evidenceCountTotal": 15,
         "evidenceCounts": {
           "L1": 4,
           "L2": 3,
           "L3": 3,
-          "L4": 4,
+          "L4": 5,
           "L5": 0,
           "L6": 0
         },
         "gaps": [
-          "L5: no clean-environment operator baseline for daemon crash/restart or interrupted transaction recovery (the baseline script only measures stale-head commit recovery).",
+          "L5: single-sample isolated stale-head recovery and daemon-restart measurements are recorded in docs/qualification-evidence.md (E3/E4), but no clean-environment operator baseline artifact is committed; full crash/restart recovery remains stopwatch/in-process.",
           "L6: lifecycle/crash evidence is gated in CI/release-qualify, but no feature-level release signoff is recorded."
         ],
         "levelStatus": {
@@ -1442,8 +1521,10 @@
             "path": "metadata_migrations_test.go"
           },
           {
+            "caveat": "Offline self-test uses file:// fake release assets and stub binaries; does not download real releases.",
             "command": "scripts/compat-matrix-test.sh",
             "kind": "script",
+            "note": "Observed PASS 2026-12-21: full matrix lifecycle/results, cache lifecycle, and tampered asset rejection validated (5m43.508s; docs/qualification-evidence.md E12).",
             "path": "scripts/compat-matrix-test.sh"
           }
         ],
@@ -1461,9 +1542,11 @@
             "path": "compatibility_matrix_test.go"
           },
           {
-            "command": "make test-compatibility",
+            "caveat": "Contract fixtures pin extracted wire/record shapes; this command does not spawn retained old binaries.",
+            "command": "go test -count=1 -run '^TestCompatibilityMatrix' .",
             "kind": "test",
             "name": "TestCompatibilityMatrixExpectedOutcomes",
+            "note": "Observed PASS 2026-12-21: full compatibility contract matrix passed in 6.015s (docs/qualification-evidence.md E9).",
             "path": "compatibility_matrix_test.go"
           }
         ],
@@ -1481,9 +1564,10 @@
             "path": "metadata_migrations_test.go"
           },
           {
+            "caveat": "Recorded observation is v0.3.30/v0.3.31, not current v0.3.42; not re-run in the worker because Docker/release assets were unavailable.",
             "command": "make test-compatibility-releases",
             "kind": "script",
-            "note": "Network-dependent pinned-release matrix is opt-in/unrun by default; offline stub harness self-test is deterministic.",
+            "note": "Network-dependent pinned-release matrix is opt-in; recorded observation testdata/compatibility/binary-matrix-observed-v0.3.30-v0.3.31.json (2026-12-19, linux-amd64: 43 cases, 33 pass, 8 expected-fail, 2 unsupported, 0 mismatches; docs/qualification-evidence.md E11). Offline stub self-test is deterministic.",
             "path": "scripts/compat-matrix.sh"
           }
         ]
@@ -1516,7 +1600,7 @@
           "L6": 0
         },
         "gaps": [
-          "L4 unrun item: the network-dependent released-binary matrix (make test-compatibility-releases) is opt-in and has no recorded run in default qualification.",
+          "L4 unrun item: the network-dependent released-binary matrix (make test-compatibility-releases) is opt-in; the recorded v0.3.30/v0.3.31 observation is not a current-release run and no default-current pair qualification is recorded.",
           "L5: no recorded clean-environment operator upgrade/rollback baseline; live upgrade drill notes one NotReady node excluded.",
           "L6: compatibility matrix is release-gated, but no feature-level release signoff is recorded."
         ],
@@ -1616,9 +1700,11 @@
             "path": "api_trace_test.go"
           },
           {
+            "caveat": "Process backend on loopback; dashboard/web UI not exercised.",
             "command": "go test -count=1 -run '^TestMetricsEndpoint$' ./conformance",
             "kind": "test",
             "name": "TestMetricsEndpoint",
+            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).",
             "path": "conformance/metrics_test.go"
           }
         ],
@@ -1646,6 +1732,13 @@
             "kind": "test",
             "name": "TestDatasetTraceMissingArtifactAndMissingManifest",
             "path": "api_trace_test.go"
+          },
+          {
+            "caveat": "Single loopback process-backend sample; interactive dashboard/web UI remains manual/stopwatch.",
+            "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 1 --captured-at 2026-12-21T00:00:00Z --output <file>",
+            "kind": "script",
+            "note": "Observed PASS 2026-12-21: queue_diagnosis and failed_datum_identification CLI workflows verified in the isolated sample (queue=244ms, failed_datum=122ms; docs/qualification-evidence.md E3).",
+            "path": "scripts/qualify-clean-env.sh"
           }
         ]
       },
@@ -1653,9 +1746,10 @@
       "implementation": {
         "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
         "executableEvidenceByKind": {
+          "script": 1,
           "test": 12
         },
-        "executableEvidenceCount": 12,
+        "executableEvidenceCount": 13,
         "status": "implemented"
       },
       "implemented": true,
@@ -1663,19 +1757,20 @@
       "qualification": {
         "evidenceByKind": {
           "doc": 6,
+          "script": 1,
           "test": 12
         },
-        "evidenceCountTotal": 18,
+        "evidenceCountTotal": 19,
         "evidenceCounts": {
           "L1": 6,
           "L2": 4,
           "L3": 4,
-          "L4": 4,
+          "L4": 5,
           "L5": 0,
           "L6": 0
         },
         "gaps": [
-          "L5: queue diagnosis and failed datum identification have deterministic baseline scenarios in scripts/operator-experience-baseline.sh, but no baseline capture is recorded; interactive dashboard/web UI inspection remains manual/stopwatch.",
+          "L5: queue diagnosis and failed datum identification have one recorded isolated sample in docs/qualification-evidence.md (E3), but no multi-sample operator baseline artifact is committed; interactive dashboard/web UI inspection remains manual/stopwatch.",
           "L6: no feature-level release qualification signoff for operator diagnostics is recorded."
         ],
         "levelStatus": {
@@ -1784,13 +1879,17 @@
             "path": "worker_drain_lifecycle_test.go"
           },
           {
+            "caveat": "Stub kubectl/docker/sandman commands; real rollout-worker.sh; not a live cluster.",
             "command": "scripts/rolling-upgrade-smoke.sh",
             "kind": "script",
+            "note": "Observed PASS 2026-12-21: drain -> upgrade -> ready -> undrain -> verify for 2 workers plus legacy rollback and pin checks (docs/qualification-evidence.md E10).",
             "path": "scripts/rolling-upgrade-smoke.sh"
           },
           {
+            "caveat": "Stub cluster/CLI environment; live Kubernetes scheduling/drain latency and talos-koo-1jr remain unrun/manual.",
             "command": "scripts/rollout-rollback-drill.sh",
             "kind": "script",
+            "note": "Observed PASS 2026-12-21: mixed v0.3.27/v0.3.28 fleet -> v0.3.29 -> rollback v0.3.28; upgrade=4505ms, rollback=4996ms, compatibility probe passed (docs/qualification-evidence.md E10).",
             "path": "scripts/rollout-rollback-drill.sh"
           },
           {
@@ -1893,9 +1992,11 @@
         ],
         "L3": [
           {
+            "caveat": "Process backend on loopback; no remote host or real git server.",
             "command": "go test -count=1 -run '^TestGitPushCommitsAndTriggers$' ./conformance",
             "kind": "test",
             "name": "TestGitPushCommitsAndTriggers",
+            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).",
             "path": "conformance/git_input_test.go"
           },
           {
@@ -2150,6 +2251,11 @@
             "kind": "ci",
             "path": ".github/workflows/sdk.yml",
             "step": "SDK unit tests, build wheel/sdist, install wheel smoke test (SANDMAN_TEST_INTEGRATION=0)"
+          },
+          {
+            "kind": "doc",
+            "note": "Records an observed opt-in real-daemon integration pass on 2026-12-21 (6 tests, OK; E8); this is supporting evidence only and does not raise observedLevel without default CI/gate wiring.",
+            "path": "docs/qualification-evidence.md"
           }
         ]
       },
@@ -2169,20 +2275,20 @@
         "evidenceByKind": {
           "adr": 1,
           "ci": 1,
-          "doc": 1,
+          "doc": 2,
           "test": 2
         },
-        "evidenceCountTotal": 5,
+        "evidenceCountTotal": 6,
         "evidenceCounts": {
           "L1": 2,
-          "L2": 3,
+          "L2": 4,
           "L3": 0,
           "L4": 0,
           "L5": 0,
           "L6": 0
         },
         "gaps": [
-          "L3: real-daemon integration tests under sdk/python/tests/integration are opt-in and not wired into the default SDK CI gate; no recorded integration pass is committed.",
+          "L3: real-daemon integration tests under sdk/python/tests/integration passed on 2026-12-21 against a built daemon binary (6 tests, OK; docs/qualification-evidence.md E8), but the suite remains opt-in and is not wired into the default SDK CI gate; L3 completion still requires that bounded gate wiring.",
           "L4: no fault/scale/benchmark qualification for SDK streaming or concurrency.",
           "L5: no clean-environment operator baseline for SDK install/first-call workflow.",
           "L6: no feature-level release qualification signoff."
@@ -2252,15 +2358,19 @@
         ],
         "L3": [
           {
+            "caveat": "Process backend on loopback; no independent adversarial/fuzz audit.",
             "command": "go test -count=1 -run '^TestBasicAuthGate$' ./conformance",
             "kind": "test",
             "name": "TestBasicAuthGate",
+            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).",
             "path": "conformance/auth_test.go"
           },
           {
+            "caveat": "Process backend on loopback; no independent adversarial/fuzz audit.",
             "command": "go test -count=1 -run '^TestSecretBindingSurvivesRestart$' ./conformance",
             "kind": "test",
             "name": "TestSecretBindingSurvivesRestart",
+            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).",
             "path": "conformance/secrets_test.go"
           },
           {
@@ -2499,9 +2609,11 @@
             "path": "mcp_test.go"
           },
           {
+            "caveat": "In-process daemon over real loopback TCP/SSE; five concurrent sessions, not a load/scale qualification.",
             "command": "go test -count=1 -run '^TestMCPConcurrentSessions$' .",
             "kind": "test",
             "name": "TestMCPConcurrentSessions",
+            "note": "Observed PASS 2026-12-21 in the MCP daemon boundary run (docs/qualification-evidence.md E7).",
             "path": "mcp_test.go"
           },
           {
@@ -2510,15 +2622,49 @@
             "name": "TestSharedPortRouting",
             "path": "mcp_test.go"
           }
+        ],
+        "L4": [
+          {
+            "caveat": "In-process daemon over real loopback TCP/SSE; not a separate daemon process or scale test.",
+            "command": "go test -count=1 -run '^TestMCPMalformedFrame$' .",
+            "kind": "test",
+            "name": "TestMCPMalformedFrame",
+            "note": "Observed PASS 2026-12-21: malformed frame rejected with JSON-RPC parse error, stream survives, next request succeeds (docs/qualification-evidence.md E7).",
+            "path": "mcp_test.go"
+          },
+          {
+            "caveat": "In-process daemon over real loopback TCP/SSE; not a separate daemon process or scale test.",
+            "command": "go test -count=1 -run '^TestMCPSessionDisconnect_Cleanup$' .",
+            "kind": "test",
+            "name": "TestMCPSessionDisconnect_Cleanup",
+            "note": "Observed PASS 2026-12-21: disconnect cleans up the session and expired session POST returns 404 (docs/qualification-evidence.md E7).",
+            "path": "mcp_test.go"
+          },
+          {
+            "caveat": "In-process daemon over real loopback TCP/SSE; not a separate daemon process or scale test.",
+            "command": "go test -count=1 -run '^TestMCPErrors_Actionable$' .",
+            "kind": "test",
+            "name": "TestMCPErrors_Actionable",
+            "note": "Observed PASS 2026-12-21: unknown tool/bad arguments/unknown repo/unknown job produce distinct actionable errors (docs/qualification-evidence.md E7).",
+            "path": "mcp_test.go"
+          },
+          {
+            "caveat": "In-process daemon over real loopback TCP/SSE; not a separate daemon process or scale test.",
+            "command": "go test -count=1 -run '^TestMCPSSE_HeldOpen$' .",
+            "kind": "test",
+            "name": "TestMCPSSE_HeldOpen",
+            "note": "Observed PASS 2026-12-21: SSE stream stays open across repeated calls (docs/qualification-evidence.md E7).",
+            "path": "mcp_test.go"
+          }
         ]
       },
       "id": "mcp-context-packs",
       "implementation": {
         "basis": "At least one executable evidence record (test, benchmark, script, gate, or ci) is recorded.",
         "executableEvidenceByKind": {
-          "test": 7
+          "test": 11
         },
-        "executableEvidenceCount": 7,
+        "executableEvidenceCount": 11,
         "status": "implemented"
       },
       "implemented": true,
@@ -2526,19 +2672,18 @@
       "qualification": {
         "evidenceByKind": {
           "doc": 2,
-          "test": 7
+          "test": 11
         },
-        "evidenceCountTotal": 9,
+        "evidenceCountTotal": 13,
         "evidenceCounts": {
           "L1": 2,
           "L2": 4,
           "L3": 3,
-          "L4": 0,
+          "L4": 4,
           "L5": 0,
           "L6": 0
         },
         "gaps": [
-          "L4: no fault/scale qualification for MCP sessions or context-pack edge cases.",
           "L5: no recorded clean-environment operator baseline for MCP/context-pack workflows.",
           "L6: no feature-level release qualification signoff recorded."
         ],
@@ -2546,20 +2691,21 @@
           "L1": true,
           "L2": true,
           "L3": true,
-          "L4": false,
+          "L4": true,
           "L5": false,
           "L6": false
         },
         "levelsAchieved": [
           "L1",
           "L2",
-          "L3"
+          "L3",
+          "L4"
         ],
-        "nextLevel": "L4",
+        "nextLevel": "L5",
         "operatorQualified": false,
         "releaseQualified": false
       },
-      "qualifiedLevel": "L3",
+      "qualifiedLevel": "L4",
       "summary": "Shared-port MCP JSON-RPC server, tool catalog over repos/pipelines/jobs/context, and read-only declarative context-pack validation/coverage/trace."
     },
     {
@@ -2597,15 +2743,19 @@
         ],
         "L3": [
           {
+            "caveat": "In-process API handlers and fake-daemon CLI tests; no fault/scale/deep-consistency qualification.",
             "command": "go test -count=1 -run '^TestDatasetLineageMultiStageAndMissingEvidence$' .",
             "kind": "test",
             "name": "TestDatasetLineageMultiStageAndMissingEvidence",
+            "note": "Observed PASS 2026-12-21 in the dataset API/contract subset (docs/qualification-evidence.md E6); real CLI JSON/envelope contracts also passed in E5.",
             "path": "api_dataset_test.go"
           },
           {
+            "caveat": "In-process API handlers and bounded fixtures; no fault/scale/deep-consistency qualification.",
             "command": "go test -count=1 -run '^TestDatasetImpactFanOutStoppedAndBranches$' .",
             "kind": "test",
             "name": "TestDatasetImpactFanOutStoppedAndBranches",
+            "note": "Observed PASS 2026-12-21 in the dataset API/contract subset (docs/qualification-evidence.md E6).",
             "path": "api_dataset_test.go"
           }
         ]
@@ -2636,7 +2786,7 @@
           "L6": 0
         },
         "gaps": [
-          "L4: no fault/scale/deep-consistency qualification for dataset analysis.",
+          "L4: contract-shape bounds/error and CLI envelope checks pass (docs/qualification-evidence.md E5/E6), but no fault/scale/deep-consistency qualification is recorded.",
           "L5: no recorded clean-environment operator baseline for dataset diff/lineage/impact workflows.",
           "L6: no feature-level release qualification signoff recorded."
         ],
@@ -2703,7 +2853,7 @@
       }
     ],
     "registry": "docs/qualification-registry.json",
-    "registryDigestSha256": "d99d03975b260d2276aa8167b236bf379a641d6a8b9b09e614a8e160935ee2a6",
+    "registryDigestSha256": "64f0b6a1c842f6fbfc00d0d3764f50a227ef99c4b1f7faf49b440b20e3287b4c",
     "registryKind": "sandman-qualification-registry",
     "registrySchemaVersion": 1
   },
@@ -2728,13 +2878,13 @@
       "adr": 7,
       "benchmark": 5,
       "ci": 1,
-      "doc": 54,
+      "doc": 55,
       "gate": 2,
       "schema": 1,
-      "script": 5,
-      "test": 176
+      "script": 12,
+      "test": 182
     },
-    "evidenceRecords": 251,
+    "evidenceRecords": 265,
     "features": 20,
     "highestObservedLevel": "L4",
     "implemented": 20,
@@ -2743,15 +2893,15 @@
       "L1": 20,
       "L2": 20,
       "L3": 19,
-      "L4": 16,
+      "L4": 17,
       "L5": 0,
       "L6": 0
     },
     "qualifiedByLevel": {
       "L1": 0,
       "L2": 1,
-      "L3": 3,
-      "L4": 16,
+      "L3": 2,
+      "L4": 17,
       "L5": 0,
       "L6": 0
     },

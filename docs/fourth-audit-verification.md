@@ -40,7 +40,7 @@ Evidence labels used below:
 | M11 | Deep semantic consistency check C10 and reverse-provenance index design contract C11 | [deep-check.md](deep-check.md), [ADR 0007](adr/0007-deep-consistency-check.md), `internal/consistency`, [ADR 0010](adr/0010-reverse-provenance-index.md) |
 | M12 | Adoption/integration design contracts C12: source connectors/cloud connectors, dataset contracts, event bus, workspace environments | [ADR 0008](adr/0008-source-connectors.md), [cloud-connector-abstraction.md](cloud-connector-abstraction.md), [ADR 0011](adr/0011-dataset-contracts.md), [adr 0012](adr/0012-event-bus.md), [ADR 0013](adr/0013-workspace-environments.md), schema files under `docs/` |
 | M13 | Qualification, operator-experience, benchmark-history, released-binary compatibility, and sustained-workload evidence tooling | [qualification-levels.md](qualification-levels.md), [operator-experience-metrics.md](operator-experience-metrics.md), [clean-environment-qualification.md](clean-environment-qualification.md), [benchmark-history.md](benchmark-history.md), [compatibility-binary-matrix.md](compatibility-binary-matrix.md), [sustained-workload.md](sustained-workload.md) |
-| M14 | Fourth-audit verification/evidence index, permanent C1-C8 fixture map, operator acceptance checklist/runbook index, and correctness invariants (this change) | This document, [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), [correctness-invariants.md](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12), [correctness-invariants.md](correctness-invariants.md#10-enforcement-and-ci) |
+| M14 | Fourth-audit verification/evidence index, permanent C1-C8 fixture map, operator acceptance checklist/runbook index, correctness invariants, and L3/L4 real daemon/CLI plus multi-machine/mixed-version qualification evidence (this change) | This document, [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), [`qualification-evidence.md`](qualification-evidence.md), [correctness-invariants.md](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12), [correctness-invariants.md](correctness-invariants.md#10-enforcement-and-ci) |
 
 ## Verification commands at a glance
 
@@ -112,10 +112,10 @@ Observed for this index on 2026-12-21 in the worktree (Go 1.26.5,
 | `TestDeepCheckAPIContractAndReadOnly` | **PASS** |
 | `TestCheckDeepCLIContract` | **PASS** |
 | `internal/backup` deep-drill commands | **PASS** |
-| `scripts/check-qualification-registry.sh` | **PASS**: `20 features (L1=0, L2=1, L3=3, L4=16, L5=0, L6=0)` |
+| `scripts/check-qualification-registry.sh` | **PASS**: `20 features (L1=0, L2=1, L3=2, L4=17, L5=0, L6=0)` |
 | `scripts/qualification-matrix.sh --check` | **PASS**: generated JSON/Markdown up to date (`20 features`, `implemented=20`) |
 | `scripts/benchmark-history-test.sh` | Pending/see below |
-| `scripts/compat-matrix-test.sh` | Pending/see below |
+| `scripts/compat-matrix-test.sh` | **PASS**: offline full matrix/cache/tamper self-test (`5m43.508s`) |
 | `scripts/check-lifecycle-docs-policy.sh --static-only` | Run after final documentation edit (dispatcher also runs it) |
 | `scripts/qualify-clean-env-test.sh`, `scripts/sustained-workload-test.sh` | Not run for this docs pass; deterministic self-tests documented in their docs |
 
@@ -208,9 +208,21 @@ Recorded evidence and limits therefore remain:
   [qualification-registry.json](qualification-registry.json),
   [qualification-matrix.md](qualification-matrix.md). Checks:
   `scripts/check-qualification-registry.sh` (verified PASS: 20 features;
-  L2=1, L3=3, L4=16, L5=0, L6=0) and `scripts/qualification-matrix.sh --check`
+  L2=1, L3=2, L4=17, L5=0, L6=0) and `scripts/qualification-matrix.sh --check`
   (verified PASS: JSON/Markdown up to date). The registry still records
   **L5=0 and L6=0** — no feature is claimed operator- or release-qualified.
+- **Real daemon/CLI and multi-machine/mixed-version evidence:**
+  [qualification-evidence.md](qualification-evidence.md) records the
+  2026-12-21 evidence collection with commands, results, and limitations:
+  real CLI/daemon workflow E2E, loopback conformance subset, isolated clean-env
+  operator sample, one-cycle sustained workload, Python SDK real-daemon
+  integration, MCP fault/concurrency tests, mixed-version contract matrix,
+  rollout/rollback drills, and the recorded v0.3.30/v0.3.31 released-binary
+  observation. Docker, live-cluster, second-host, and network asset runs remain
+  explicit limitations. This pass promotes `mcp-context-packs` to L4 using the
+  malformed-frame/disconnect/concurrency/SSE boundary tests; `python-sdk`
+  remains L2 because the real-daemon integration suite is still opt-in and not
+  wired into the default CI gate.
 - **Operator experience and clean environment:** [operator-experience-metrics.md](operator-experience-metrics.md)
   and [clean-environment-qualification.md](clean-environment-qualification.md)
   define the six-workflow/15-command baseline and `scripts/qualify-clean-env.sh`.

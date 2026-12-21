@@ -50,7 +50,10 @@ Release qualification and operator docs distinguish four evidence layers:
    `scripts/qualification-release-notes.sh`; released-binary compatibility
    evidence lives in [`compatibility-binary-matrix.md`](compatibility-binary-matrix.md),
    deep verification in [`deep-check.md`](deep-check.md), third-audit
-   acceptance trails in the third-audit docs, and fourth-audit C1-C12/M10-M14
+   acceptance trails in the third-audit docs, real daemon/CLI and
+   multi-machine/mixed-version evidence entries with commands/results/
+   limitations in [`qualification-evidence.md`](qualification-evidence.md),
+   and fourth-audit C1-C12/M10-M14
    evidence in [`fourth-audit-verification.md`](fourth-audit-verification.md)
    and [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), with the
    fourth-audit operator acceptance checklist and runbook index in
