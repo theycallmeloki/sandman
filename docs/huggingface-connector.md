@@ -105,6 +105,18 @@ runs`, and `connector inspect` expose only redacted state and secret outcomes.
   `10GiB`; values must be positive and at most the hard daemon caps
   (`1,000,000` pages/objects, `100GiB`). Exceeding a limit fails with
   `bounds_exceeded` before publishing and discards listing scratch.
+  `maxObjectBytes` is checked against tree metadata, response
+  `Content-Length`, and streamed bytes for each file.
+- Tune limits by narrowing `prefix`/`include`/`exclude` first, then raising the
+  bounded limit within the hard caps. `maxPages` counts tree listing pages,
+  `maxObjects` counts selected files, and `maxBytes` covers both selected file
+  sizes and staged changed bytes, so choose `maxBytes` at least as large as
+  the changed working set you expect to sync. Because `limits.maxBytes` also
+  bounds the retained staging cache, a very small value causes healthy files
+  to be evicted and re-downloaded on later runs.
+- A limit failure is all-or-nothing for the sync: no commit is published, the
+  committed checkpoint is unchanged, listing scratch is discarded, and only
+  previously verified cache blobs remain for reuse.
 - `schedule` supports `manual` (default), `interval` (`1m..30d`), and `cron` in
   UTC (`@every <duration>` at least `1m`, or five UTC cron fields) with
   optional `jitter` bounded by `min(interval, 60s)`. Runs serialize per
@@ -113,18 +125,60 @@ runs`, and `connector inspect` expose only redacted state and secret outcomes.
 ## Secret references and redaction
 
 Only secret names appear in declarations, definitions, status, run records,
-checkpoint metadata, manifests, logs, and errors. A token is sent only as an
-`Authorization: Bearer <token>` header on API/file requests; it never appears
-in URLs, manifests, checkpoints, status, run records, or errors. Resolved
-token values plus URL userinfo and common credential-assignment shapes are
-redacted. `connector status` reports the token reference by name, field, and
-outcome (`resolved`, `secret_missing`, or `credentials_unavailable`) and marks
-the connector blocked until it resolves. Missing/empty secrets fail closed
-before any source request. Rotating a value under the same secret name takes
-effect on the next attempt; changing the referenced secret *name* changes both
-`specHash` and `sourceIdentityHash` and requires
+checkpoint metadata, manifests, logs, and errors.
+
+- `source.token` resolves from a secret key named `token` (also `hf_token`,
+  `hfToken`, `accessToken`, `access_token`, `value`, or `secret`). A single
+  unlisted key is used only when it is the sole usable value; multiple
+  unrelated keys are ambiguous and fail as `credentials_unavailable`.
+- Whitespace-only values, missing secrets, and token values containing CR, LF,
+  or NUL control characters fail closed as `credentials_unavailable` (or
+  `secret_missing`) during secret resolution, before any source request.
+- A public repository needs no token; omit `source.token`. Private or gated
+  repositories can use a read-capable token where the Hub allows direct
+  repository access; interactive gated/SSO approval flows are outside v1 (see
+  Limitations).
+
+Create the referenced token out of band, for example:
+
+```sh
+sandman secret create hf-token - <<'EOF'
+{"token": "<your-hugging-face-token>"}
+EOF
+```
+
+A token is sent only as an `Authorization: Bearer <token>` header on API and
+file requests; it never appears in URLs, manifests, checkpoints, status, run
+records, or errors. Cross-origin resolve redirects (for example Hub LFS/CDN
+redirects) drop the authorization header, and cross-origin API metadata
+redirects are refused. Resolved token values plus URL userinfo and common
+credential-assignment shapes are redacted from transport errors and stored
+errors; Hub error response bodies are discarded and never surfaced.
+
+`connector status` reports the token reference by name, field, and outcome
+(`resolved`, `secret_missing`, or `credentials_unavailable`) and marks the
+connector blocked while a secret cannot resolve. The token value is never
+returned. Rotating a value under the same secret name takes effect on the next
+attempt (an in-flight attempt uses the value resolved for that attempt) without
+changing `specHash` or `sourceIdentityHash`; changing the referenced secret
+*name* changes both hashes and requires
 `sandman connector reset-checkpoint <name> --confirm` while a checkpoint
-exists. Secrets remain excluded from backup/restore.
+exists. Secrets remain excluded from backup/restore and must be recreated or
+verified after a restore; runs fail closed until then.
+
+### Authentication troubleshooting
+
+- `auth_failed` (`401`/`403`, non-retryable): verify the referenced secret
+  resolves to one unambiguous token, that the token is not expired or revoked,
+  and that it has read access to the repository. A token-less request to a
+  private repository also returns `auth_failed`. The connector does not burn
+  retry attempts on authentication failures.
+- `secret_missing` / `credentials_unavailable`: verify the secret name in
+  `source.token.secretRef`, replace empty/ambiguous/control-character values,
+  then check `sandman connector status <name> --json` for the per-secret
+  outcome. No Hub request is made while resolution fails.
+- Token rollover under the same secret name does not require resetting the
+  checkpoint; a new secret name does, because it changes source identity.
 
 ## Revision pinning, listing, and materialization
 
@@ -180,6 +234,33 @@ revision reusing identical LFS content avoids re-downloading. Every cache hit
 is re-hashed through a fresh staged blob before use; corrupt or size-mismatched
 entries are discarded and treated as misses, and oldest blobs are pruned to
 the configured `limits.maxBytes` cache bound.
+
+### Cache operation and sizing
+
+- **Location and lifecycle:** `connectors/<name>/staging/hf-cache/blobs/<sha256>`
+  holds verified bytes and `.../keys/<hash>` maps a resolved revision plus
+  repository path to a digest. The cache is transient: it is ignored by
+  backup/restore, pruned after each sync attempt, and removed by
+  `sandman connector reset-checkpoint <name> --confirm` along with listing
+  scratch and the checkpoint. Produced commits are never removed.
+- **Reuse:** unchanged files are reused from the committed manifest without a
+  download. New or changed files reuse verified cached bytes through the
+  revision/path key or, for LFS files, the advertised LFS SHA-256 even at a new
+  path or revision.
+- **Bounds:** after each sync (success or failure) the oldest blobs by mtime
+  are evicted until the blob total is at most `limits.maxBytes`, and key entries
+  pointing at evicted digests are removed. There is no separate cache-size
+  setting; this bound shares `limits.maxBytes` with the sync byte limit.
+- **Verification:** unverified bytes are never cached or committed. A download
+  whose size or advertised LFS SHA-256 differs from the pinned tree metadata
+  fails retryable `source_changed`; every cache read is re-hashed into a fresh
+  staged blob, and corrupt, malformed-key, or size-mismatched entries are
+  deleted and treated as cache misses.
+- **Manual recovery:** if cache disk usage is suspect while the connector is
+  idle, deleting `connectors/<name>/staging/hf-cache` is safe because the next
+  run re-downloads and re-verifies content. Prefer
+  `sandman connector reset-checkpoint <name> --confirm` when a checkpoint
+  reset is also intended, since it records reset history.
 
 The shared control plane stores the durable connector checkpoint; the
 provider-specific payload in `sourceCheckpoint` is a flat string map:
@@ -237,9 +318,9 @@ failures can auto-pause the connector per
 | Code | Retryable | Typical cause and operator action |
 |---|---|---|
 | `invalid_connector`, `unsupported_source_type`, `secret_value`, `unknown_field`, `invalid_value`, `invalid_type`, `duplicate_field`, `syntax` | no | Declaration failed strict validation (inline token, unsafe endpoint/revision/repoId/prefix, bad schedule/limits, manifest collision). Fix the declaration; diagnostics name the field and line without echoing rejected secret values. |
-| `secret_missing`, `credentials_unavailable` | no until fixed | Referenced token secret absent/empty/ambiguous or contains control characters. Create/verify the secret; status reports names/outcomes and blocks the connector. |
-| `auth_failed` | no | `401`/`403` from the Hub (invalid/expired/insufficient token or private repository). Verify the token and repository access. |
-| `rate_limited` | yes | `429`; retries with bounded backoff within the run timeout. |
+| `secret_missing`, `credentials_unavailable` | no until fixed | Referenced token secret absent/empty/ambiguous or contains control characters. Create/verify the secret; status reports names/outcomes and blocks the connector before any request. |
+| `auth_failed` | no | `401`/`403` from the Hub (invalid/expired/insufficient token or private repository without a token). Verify the token and repository access; auth failures are not retried. |
+| `rate_limited` | yes | `429`; retries with bounded exponential backoff within `policy.retry` and the run timeout. `Retry-After` headers do not raise the configured backoff or timeout bounds. |
 | `source_timeout`, `source_unreachable` | yes (redirect refusal non-retryable) | Transport failure, `408`, `5xx`, timeout, dropped stream, or refused cross-origin API redirect. Check network/TLS/endpoint/mirror and retry. |
 | `source_changed` | yes (bounded retry) | File disappeared or `Content-Length`/size/LFS digest differed from the pinned tree metadata. Retry; persistent mismatch means the Hub served inconsistent content. |
 | `source_inconsistent` | yes | Malformed JSON, missing/invalid commit SHA or size, unsupported tree entry type, duplicate paths, non-advancing/cross-origin pagination link, or invalid manifest/listing metadata. Retry; inspect mirror/provider behavior if persistent. |
@@ -257,13 +338,20 @@ Deterministic tests use an in-process fake Hugging Face Hub HTTP server (no
 real Hub, DNS, credentials, or network access):
 
 - Fixture/config/revision-pinning/secret/checkpoint/listing/resume/limits
-  contracts and invalid fixture diagnostics:
+  contracts, auth token resolution/headers/rotation/redaction, cache
+  verification/eviction/reset reuse, rate/error classification and backoff,
+  pending-journal/restart recovery, and invalid fixture diagnostics:
   `CGO_ENABLED=0 go test -count=1 -run '^TestHuggingFaceContract' ./internal/connectors`
   (`TestHuggingFaceContractFixturesConfigurationSecretsAndRevisionPinning`,
   `TestHuggingFaceContractFixtureFailureDiagnostics`,
   `TestHuggingFaceContractRevisionPinningListingResumeCheckpointsAndLimits`,
   `TestHuggingFaceContractCacheResumeAndIncrementalRestart`,
-  `TestHuggingFaceContractFailurePathsRedactionAndReset`).
+  `TestHuggingFaceContractFailurePathsRedactionAndReset`,
+  `TestHuggingFaceContractAuthSecretResolutionAndRedaction`,
+  `TestHuggingFaceContractAuthTokenHeadersRotationAndServiceRedaction`,
+  `TestHuggingFaceContractCacheVerificationReuseAndReset`,
+  `TestHuggingFaceContractRateAndErrorBehavior`,
+  `TestHuggingFaceContractCheckpointRecoveryAndPendingJournal`).
 - Client protocol (revision resolution, tree pagination, resolve streaming,
   retry/error classification, redaction, redirects, configuration safety):
   `CGO_ENABLED=0 go test -count=1 -run '^TestHuggingFaceClient' ./internal/connectors`.
@@ -274,7 +362,8 @@ Git/ref-listing endpoints, repository gating/access requests, dataset
 viewer/parquet conversion APIs, gated/private repo SSO flows, Xet/sharded
 storage protocols, and provider-specific rate-limit headers are outside v1;
 the connector mirrors exact files exposed by the tree/resolve subset. Cache is
-transient staging state (never backed up), tokens are only static
-secret-reference bearer values (no ambient/OAuth flows), and this connector is
-qualified at the deterministic/integration boundary with no recorded
-clean-environment operator baseline or release signoff (L5/L6).
+transient best-effort staging state (never backed up; safe to discard while
+idle), tokens are only static secret-reference bearer values (no ambient/OAuth
+flows), and this connector is qualified at the deterministic/integration
+boundary with no recorded clean-environment operator baseline or release
+signoff (L5/L6).
