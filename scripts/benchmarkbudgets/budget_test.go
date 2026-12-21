@@ -464,8 +464,12 @@ func TestRealBudgetConfigsValidateAndCoverAuditedScenarios(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load full config: %v", err)
 	}
-	if smoke.Profile != "smoke" || full.Profile != "full" {
-		t.Fatalf("profiles = %q/%q", smoke.Profile, full.Profile)
+	m11, err := LoadConfig(filepath.Join("..", "benchmark-budgets", "m11.yaml"))
+	if err != nil {
+		t.Fatalf("load m11 config: %v", err)
+	}
+	if smoke.Profile != "smoke" || full.Profile != "full" || m11.Profile != "smoke" {
+		t.Fatalf("profiles = %q/%q/%q", smoke.Profile, full.Profile, m11.Profile)
 	}
 
 	smokeRequired := requiredBenchmarks(smoke)
@@ -522,6 +526,18 @@ func TestRealBudgetConfigsValidateAndCoverAuditedScenarios(t *testing.T) {
 		}
 	}
 
+	m11Required := requiredBenchmarks(m11)
+	for _, name := range []string{
+		"BenchmarkPublicationRecoveryIndexed",
+		"BenchmarkRepositoryStartupIndexed",
+		"BenchmarkLargeObjectTransfer",
+		"BenchmarkSmallFileTransfer",
+	} {
+		if !m11Required[name] {
+			t.Errorf("m11 config missing required benchmark %s", name)
+		}
+	}
+
 	// Unbaselined/known-slow retention and trigger full rules must be optional.
 	for _, name := range []string{
 		"BenchmarkRetentionSweep",
@@ -532,7 +548,7 @@ func TestRealBudgetConfigsValidateAndCoverAuditedScenarios(t *testing.T) {
 		}
 	}
 
-	for _, cfg := range []*Config{smoke, full} {
+	for _, cfg := range []*Config{smoke, full, m11} {
 		var hardInvariants, softBudgets, hardBudgets int
 		for _, rule := range cfg.Rules {
 			for _, chk := range rule.Checks {

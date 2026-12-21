@@ -1,0 +1,104 @@
+# M11 bounded benchmark budgets — qualification gate for the M11 fixture set.
+#
+# The M11 benchmark gate captures four bounded smoke fixtures: the transfer
+# qualification large-object/small-file fixtures and the indexed recovery
+# benchmarks. Correctness, fixture-size, residue, and resource invariants are
+# hard; single-sample timing ceilings are soft (warnings) with generous hard
+# envelopes so a hang still fails. Full 100 GiB / 1M-file and full-scale index
+# runs remain explicit opt-in measurements (docs/benchmarks.md).
+schemaVersion: 1
+profile: smoke
+title: Sandman M11 bounded benchmark budgets
+description: >-
+  Bounded smoke-profile CI and release qualification gate for M11 transfer and
+  indexed-recovery benchmark fixtures. Structural invariants are hard; timing
+  budgets are soft with hard wall/memory envelopes.
+runner:
+  os: linux
+  arch: amd64 or arm64
+  goToolchain: go1.26.5
+  filesystem: tmpfs (/tmp via b.TempDir()); smoke fixtures are bounded
+  minFreeGiB: 1
+  minFreeInodes: 100000
+  notes:
+    - "The transfer fixtures include their own storage preflight; smoke sizes (64 MiB object, 1,000 x 256 B files) are bounded and tmpfs-safe."
+    - "Run via `make benchmark-m11` or `scripts/benchmarks.sh --mode smoke --bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed)$'`."
+  caveats:
+    - "Single-sample timing values are noisy; soft budgets only warn. Hard envelopes catch hangs and pathological regressions."
+    - "These smoke fixtures are not a substitute for the opt-in 100 GiB / 1M-file transfer or full-scale index qualification runs."
+policy:
+  defaultAggregation: median
+  recommendedSamples: 1
+  softViolations: warn
+  failOnMissingRequired: true
+  guidance:
+    - "Gate on fixture counts, verified bytes, residue cleanup, and generous hard envelopes."
+    - "Inspect soft timing warnings on CI noise; do not tighten baselines from one sample."
+
+rules:
+  # --- Indexed recovery: 5,000 completed + 10 pending deliveries ------------
+  - benchmark: BenchmarkPublicationRecoveryIndexed
+    checks:
+      - {metric: completed_deliveries, op: eq, value: 5000, severity: hard}
+      - {metric: pending_deliveries, op: eq, value: 10, severity: hard}
+      - {metric: resolved_deliveries, op: eq_metric, other_metric: pending_deliveries, severity: hard}
+      - {metric: indexed_keys, op: eq_metric, other_metric: pending_deliveries, severity: hard}
+      - {metric: journal_files, op: eq, value: 5010, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 1024, severity: hard}
+      - {metric: op_alloc_mb, op: lte, baseline: 0.367, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, baseline: 5.811, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 1000, severity: hard}
+
+  # --- Indexed recovery: warm ref checkpoint, 100 repos x 20 commits --------
+  - benchmark: BenchmarkRepositoryStartupIndexed
+    checks:
+      - {metric: repositories, op: eq, value: 100, severity: hard}
+      - {metric: commits, op: eq, value: 2000, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 1024, severity: hard}
+      - {metric: op_ms, op: lte, baseline: 2.705, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 1000, severity: hard}
+
+  # --- Large-object transfer: 64 MiB smoke fixture ---------------------------
+  - benchmark: BenchmarkLargeObjectTransfer
+    checks:
+      - {metric: transfer_bytes, op: eq, value: 67108864, severity: hard}
+      - {metric: object_bytes, op: eq_metric, other_metric: transfer_bytes, severity: hard}
+      - {metric: object_files, op: eq, value: 1, severity: hard}
+      - {metric: verified_bytes, op: eq_metric, other_metric: transfer_bytes, severity: hard}
+      - {metric: metadata_files, op: gte, value: 1, severity: hard}
+      - {metric: metadata_bytes, op: gte, value: 1, severity: hard}
+      - {metric: staging_residue_files, op: eq, value: 0, severity: hard}
+      - {metric: staging_residue_bytes, op: eq, value: 0, severity: hard}
+      - {metric: cleanup_remaining_bytes, op: eq, value: 0, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 1024, severity: hard}
+      - {metric: peak_rss_delta_mb, op: lte, value: 256, severity: hard}
+      - {metric: cleanup_ms, op: lte, baseline: 9.982, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, baseline: 116.734, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 10000, severity: hard}
+
+  # --- Small-file transfer: 1,000 x 256 B smoke fixture ----------------------
+  - benchmark: BenchmarkSmallFileTransfer
+    checks:
+      - {metric: files, op: eq, value: 1000, severity: hard}
+      - {metric: small_file_bytes, op: eq, value: 256, severity: hard}
+      - {metric: payload_bytes, op: eq, value: 256000, severity: hard}
+      - {metric: batches, op: eq, value: 10, severity: hard}
+      - {metric: repositories, op: eq_metric, other_metric: batches, severity: hard}
+      - {metric: commits, op: eq_metric, other_metric: batches, severity: hard}
+      - {metric: object_files, op: eq_metric, other_metric: files, severity: hard}
+      - {metric: object_bytes, op: eq_metric, other_metric: payload_bytes, severity: hard}
+      - {metric: verified_samples, op: gte, value: 1, severity: hard}
+      - {metric: verified_bytes, op: gte, value: 1, severity: hard}
+      - {metric: metadata_files, op: gte, value: 1, severity: hard}
+      - {metric: metadata_bytes, op: gte, value: 1, severity: hard}
+      - {metric: upload_latency_p99_ms, op: gte_metric, other_metric: upload_latency_p95_ms, severity: hard}
+      - {metric: upload_latency_p95_ms, op: gte_metric, other_metric: upload_latency_p50_ms, severity: hard}
+      - {metric: upload_latency_max_ms, op: gte_metric, other_metric: upload_latency_p99_ms, severity: hard}
+      - {metric: staging_residue_files, op: eq, value: 0, severity: hard}
+      - {metric: staging_residue_bytes, op: eq, value: 0, severity: hard}
+      - {metric: cleanup_remaining_bytes, op: eq, value: 0, severity: hard}
+      - {metric: peak_rss_mb, op: lte, value: 1024, severity: hard}
+      - {metric: peak_rss_delta_mb, op: lte, value: 256, severity: hard}
+      - {metric: cleanup_ms, op: lte, baseline: 55.838, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, baseline: 607.489, tolerance_pct: 500, severity: soft}
+      - {metric: op_ms, op: lte, value: 30000, severity: hard}

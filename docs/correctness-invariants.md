@@ -951,6 +951,21 @@ The fast gate in `.github/workflows/go.yml` runs the correctness regressions,
 the sharded conformance suite, the race detector, and the platform jobs on
 every push and pull request. It has no retries or `continue-on-error`.
 
+M11 deep-check and backup consistency fixtures are part of the bounded
+qualification set: `make test-deep-check` runs the consistency engine, API,
+CLI, and restore-drill `--deep` fixtures; `make test-backup-properties` runs
+the concurrent backup/write/restore properties, boundary fault-injection
+fixtures, restored-daemon validation, and semantic verifier properties;
+`make benchmark-m11` runs the bounded transfer/indexed smoke benchmarks
+(`scripts/benchmark-budgets/m11.yaml`), and the deterministic
+`TestTransferQualification*` fault scenarios. `make qualify-m11` groups those
+with the compatibility matrix and released-binary compatibility self-test.
+The same targets run in the CI `correctness` job, the nightly
+`m11-qualification` job, `make release-qualify`, `scripts/release-check.sh`
+(with per-gate failure labels), and the release workflow's
+`m11-qualification` job (a dependency of release publishing). See
+[`release-qualification.md`](release-qualification.md).
+
 The third-audit M5 cross-feature matrix (12 historical-execution
 interactions) and consolidated permanent `B1`–`B8` reproduction fixtures are
 documented in [`docs/third-audit-regressions.md`](third-audit-regressions.md).

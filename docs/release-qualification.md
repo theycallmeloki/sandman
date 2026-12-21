@@ -2,7 +2,8 @@
 
 This document defines the bounded, deterministic gates that must pass before
 a sandman release is qualified, and how those gates are wired into the
-`Makefile`, `.github/workflows/go.yml`, `.github/workflows/sdk.yml`, and
+`Makefile`, `.github/workflows/go.yml`, `.github/workflows/nightly.yml`,
+`.github/workflows/sdk.yml`, `.github/workflows/release.yml`, and
 `scripts/release-check.sh`.
 
 The gates are deliberately fast and non-flaky. They never run the full
@@ -19,14 +20,18 @@ or opt-in release-review jobs, documented in
 | Lifecycle/state docs policy | `make check-lifecycle-docs-policy` | `scripts/check-lifecycle-docs-policy.sh` (static doc/link checks plus targeted Go sync guards) | `lifecycle-docs-policy: FAIL: ...` naming the missing doc/link/anchor or failing guard |
 | Third-audit cross-feature and B1-B8 fixtures | `make test-third-audit` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache` | failing `TestThirdAudit...` name names the finding/interaction |
 | Fourth-audit C1-C8 and revision-assessment fixtures | `make test-fourth-audit` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestFourthAudit' . ./internal/quality ./internal/jobs ./internal/assessment` | failing `TestFourthAuditC1...`-`TestFourthAuditC8...` or `TestFourthAuditRevisionAssessment...` name names the finding/invariant |
+| M11 deep-check consistency fixtures | `make test-deep-check` | bounded tests in `./internal/consistency` (`TestPerCheckViolations`, `TestDefaultDoesNotHashAndVerifyBlobsDoes`, `TestAllowancesAndInFlight`, `TestScopesAndErrors`, `TestExplicitJobDeletionAndBackupAllowances`, `TestBoundsAndDeterminism`), `TestDeepCheckAPIContractAndReadOnly` in `.`, `TestCheckDeepCLIContract` in `./internal/cli`, and `TestRunDrillDeepValid`/`TestRunDrillDeepViolationAndSkipRecordCheck` in `./internal/backup`, each `-count=1 -timeout 5m` | failing `TestPerCheck...`/`TestDeepCheck...`/`TestCheckDeep...`/`TestRunDrillDeep...` name names the finding/contract |
+| M11 backup property and fault-injection fixtures | `make test-backup-properties` | bounded tests in `.` (`TestBackupConcurrentWritesRestoreProperty`, capture barrier/all-roots/backfill/archive/reverse-reference/restored-daemon properties, and `TestPersistenceFault*`) plus `TestSemanticVerifier*`/`TestCapturePlanOrdersDependentsBeforeTargets` in `./internal/backup`, each `-count=1 -timeout 5m` | failing property/fault test name names the concurrent backup, restore, or boundary invariant |
 | Deterministic lifecycle models | `make test-lifecycle` | bounded seeded campaigns in `./internal/lifecycle` (`seeds=1..32`, max-steps `64`, 30s per-campaign ceiling, 5m timeout by default) | failing seed/iteration, trace, and 1-minimal shrunk trace |
 | JSON output contracts | `make test-json-contracts` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run 'JSONContract' . ./client ./internal/cli ./internal/project` | failing contract test name and package |
 | Architecture boundaries | `make test-architecture` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestArchitectureBoundary' .` | forbidden import / mutable package state / forbidden source offender |
 | Mixed-version compatibility matrix | `make test-compatibility` | `go test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .` (old/new CLI/daemon/worker wire contracts, state/backup fixtures, expected outcomes in `testdata/compatibility/expected-outcomes.json`) | failing matrix or compatibility contract test name |
+| Released-binary compatibility harness self-test | `make test-compatibility-binary` | `scripts/compat-matrix-test.sh` offline deterministic self-test (fake release assets and stub binaries exercise download verification, lifecycle, active-job cases, and result JSON; no network/Docker) | failing harness self-test assertion and explicit case/lifecycle result |
 | Reference document-intelligence workflow | `make test-reference-document-intelligence` | builds a fresh temporary CLI binary and runs `scripts/document-intelligence-reference-test.sh` (pinned fixtures/goldens, ingest/extract/normalize/chunk/embed/search-index/search-api, placement plan, and process-backend stage chain; requires `python3`) | `document-intelligence-reference-test: FAIL: ...` naming the failing stage/check |
 | Benchmark history tool | `make test-benchmark-history` | `scripts/benchmark-history-test.sh` deterministic fixture tests for baseline recording, provenance, tolerance comparisons, and actionable failures (`docs/benchmark-history.md`) | failing history-tool self-test assertion |
-| Benchmark budget config validation | `make benchmark-budgets` | `scripts/check-benchmark-budgets --validate-config --config scripts/benchmark-budgets/smoke.yaml --config scripts/benchmark-budgets/full.yaml` | config file and invalid definition / invariant / comparison |
+| Benchmark budget config validation | `make benchmark-budgets` | `scripts/check-benchmark-budgets --validate-config --config scripts/benchmark-budgets/smoke.yaml --config scripts/benchmark-budgets/full.yaml --config scripts/benchmark-budgets/m11.yaml` | config file and invalid definition / invariant / comparison |
 | Smoke benchmark profile | `make benchmark-smoke` | validates configs, runs `scripts/benchmarks.sh --mode smoke` under a 10m wall-clock timeout with a temporary metrics file, then evaluates `scripts/benchmark-budgets/smoke.yaml` | invariant, hard bound, or budget checker result |
+| M11 bounded benchmark profile | `make benchmark-m11` | validates configs, runs the bounded smoke M11 fixtures (`BenchmarkLargeObjectTransfer`, `BenchmarkSmallFileTransfer`, `BenchmarkPublicationRecoveryIndexed`, `BenchmarkRepositoryStartupIndexed`) under a 5m wall-clock timeout, evaluates `scripts/benchmark-budgets/m11.yaml` (hard invariants/bounds fail; soft timing budgets warn), then runs `scripts/benchmarks.sh --transfer-faults` (bounded `TestTransferQualification*` fault scenarios) | failing benchmark name/metric, budget checker hard violation, or `TestTransferQualification...` name |
 
  ### Qualification and evidence levels in release and operator docs
 
@@ -79,11 +84,16 @@ Release qualification also gates the declared feature qualification levels:
  instead of silently re-labeling features.
 
  `make release-qualify` runs the deterministic gate set:
-lifecycle/state docs policy, third-audit, fourth-audit, lifecycle, JSON
+lifecycle/state docs policy, third-audit, fourth-audit, M11 deep-check
+fixtures, M11 backup property/fault-injection fixtures, lifecycle, JSON
 contracts, architecture boundaries, compatibility matrix, released-binary
-compatibility harness self-test, reference document-intelligence workflow,
-benchmark history tool tests, and benchmark budget config validation. It excludes
-`benchmark-smoke` because timing-based smoke budgets
+compatibility harness self-test, M11 bounded benchmark profile, reference
+document-intelligence workflow, benchmark history tool tests, qualification
+registry/matrix checks, and smoke/full/M11 benchmark budget config validation.
+`make qualify-m11` is the shared bounded M11 subset (deep-check, backup
+properties, compatibility matrix, released-binary compatibility self-test,
+and M11 benchmark profile) used by CI, nightly, and release publishing. It
+excludes `benchmark-smoke` because timing-based smoke budgets
 belong in the dedicated CI/smoke gate, and excludes full benchmarks and
 conformance.
 
@@ -147,15 +157,26 @@ docs check only.
 - `build`: formatting, `go vet`, golangci-lint, metacontroller hook test,
   `make check-lifecycle-docs-policy`, build, root unit tests.
 - `correctness`: store/root/transactions correctness regressions,
-  `make test-third-audit`, `make test-fourth-audit`, `make test-lifecycle`,
+  `make test-third-audit`, `make test-fourth-audit`, `make test-deep-check`,
+  `make test-backup-properties`, `make test-lifecycle`,
   `make test-json-contracts`, `make test-architecture`,
-  `make test-compatibility`, `make benchmark-budgets`, `make benchmark-smoke`,
+  `make test-compatibility`, `make test-compatibility-binary`,
+  `make benchmark-m11`, `make benchmark-budgets`, `make benchmark-smoke`,
   and the bounded process-backend conformance subset.
 - `race`: the sharded race matrix described below.
 - `test` shards, `arm64`, and `macos`: existing conformance/platform coverage.
 
 All steps use `-count=1` in the bounded target commands, have a job or step
 timeout, and use no retries or `continue-on-error`.
+
+`.github/workflows/nightly.yml` runs the same bounded M11 target set in a
+dedicated `m11-qualification` job (`make test-deep-check`,
+`make test-backup-properties`, `make test-compatibility`,
+`make test-compatibility-binary`, `make benchmark-m11`) with per-step
+timeouts, alongside the existing full stress/race/conformance/100k jobs.
+`.github/workflows/release.yml` runs `make qualify-m11` in a dedicated
+`m11-qualification` job that the `release` job depends on, so an M11 fixture
+or budget regression blocks publishing a release.
 
  `.github/workflows/sdk.yml` keeps the Python SDK path bounded and
 deterministic: superseded runs are canceled, unit tests/build/install smoke
@@ -263,8 +284,9 @@ Latency expectations:
 
 - Keep new bounded tests under the existing prefixes (`TestThirdAudit...`,
   `TestFourthAudit...`, `TestJSONContract...`/`...JSONContract`,
-  `TestArchitectureBoundary...`, `TestCompatibilityMatrix...`) so the Make
-  targets pick them up without scanning the full suite.
+  `TestArchitectureBoundary...`, `TestCompatibilityMatrix...`) or add them
+  to the explicit M11 regexes in `test-deep-check`/`test-backup-properties`
+  so the Make targets pick them up without scanning the full suite.
 - Any new race shard must list only existing packages (verify with
   `go list`) and keep an explicit `RACE_TIMEOUT`, step timeout, and job
   timeout.

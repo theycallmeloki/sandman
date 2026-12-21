@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-third-audit test-fourth-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke check-lifecycle-docs-policy check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-third-audit test-fourth-audit test-deep-check test-backup-properties test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-m11 check-lifecycle-docs-policy check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-m11 release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -70,6 +70,28 @@ test-third-audit:
 # job and release-qualify/release-check.
 test-fourth-audit:
 	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestFourthAudit' . ./internal/quality ./internal/jobs ./internal/assessment
+
+# test-deep-check: M11 deep semantic consistency fixtures (docs/deep-check.md,
+# docs/fourth-audit-verification.md C10). Bounded, deterministic, in-process
+# checks over the consistency engine, API route, CLI contract, and restore
+# drill --deep. A failure names the finding/contract test; wired into
+# release-qualify, scripts/release-check.sh, CI correctness, and nightly.
+test-deep-check:
+	@echo "==> deep-check consistency fixtures"
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^(TestPerCheckViolations|TestDefaultDoesNotHashAndVerifyBlobsDoes|TestAllowancesAndInFlight|TestScopesAndErrors|TestExplicitJobDeletionAndBackupAllowances|TestBoundsAndDeterminism)$$' ./internal/consistency
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestDeepCheckAPIContractAndReadOnly$$' .
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestCheckDeepCLIContract$$' ./internal/cli
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^(TestRunDrillDeepValid|TestRunDrillDeepViolationAndSkipRecordCheck)$$' ./internal/backup
+
+# test-backup-properties: M11 concurrent backup/write/restore property and
+# fault-injection fixtures plus restored-daemon validation (docs/backup.md,
+# docs/fourth-audit-verification.md). Bounded and deterministic; a failure
+# names the property/fault test. Wired into release-qualify,
+# scripts/release-check.sh, CI correctness, and nightly.
+test-backup-properties:
+	@echo "==> backup property and fault-injection fixtures"
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^(TestBackupConcurrentWritesRestoreProperty|TestBackupCaptureBarrierConcurrentWritesStayConsistent|TestBackupCaptureAllRootsDetectMissingOrCorruptEntries|TestBackupBackfillCaptureLockAndStagingHygiene|TestBackupArchiveWalkToleratesVanishedEntries|TestBackupConcurrentBackfillRewriteStaysConsistent|TestBackupReverseReferenceOrderPreventsJobDeliverySkew|TestBackupRestoreDaemonStartupReconcileServeReplay|TestPersistenceFault[A-Za-z0-9_]*)$$' .
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^(TestSemanticVerifier.*|TestCapturePlanOrdersDependentsBeforeTargets)$$' ./internal/backup
 
 # test-lifecycle: deterministic seeded lifecycle property/failure campaigns and
 # curated scenarios (docs/lifecycle-models.md). The default CI profile runs
@@ -202,13 +224,15 @@ test-race:
 	@CGO_ENABLED=1 $(GO) list $(RACE_PACKAGES) >/dev/null || { echo "test-race: unknown package in RACE_PACKAGES=$(RACE_PACKAGES)" >&2; exit 2; }
 	CGO_ENABLED=1 $(GO) test -race -count=1 -timeout $(RACE_TIMEOUT) $(RACE_PACKAGES)
 
-# benchmark-budgets: validate the smoke and full benchmark budget configs.
-# CI runs the bounded smoke benchmark suite via `make benchmark-smoke`; full
-# qualification metrics are evaluated with `SANDMAN_BENCH_QUALIFY_METRICS`.
+# benchmark-budgets: validate the smoke, full, and M11 benchmark budget configs.
+# CI runs the bounded smoke benchmark suite via `make benchmark-smoke`, and the
+# bounded M11 fixture/profile via `make benchmark-m11`; full qualification
+# metrics are evaluated with `SANDMAN_BENCH_QUALIFY_METRICS`.
 benchmark-budgets:
 	scripts/check-benchmark-budgets --validate-config \
 		--config scripts/benchmark-budgets/smoke.yaml \
-		--config scripts/benchmark-budgets/full.yaml
+		--config scripts/benchmark-budgets/full.yaml \
+		--config scripts/benchmark-budgets/m11.yaml
 
 # benchmark-smoke: validate the budget configs, capture bounded smoke metrics,
 # and evaluate them against the smoke profile. Wrapped in a wall-clock timeout
@@ -228,6 +252,27 @@ benchmark-smoke: benchmark-budgets
 	fi; \
 	scripts/check-benchmark-budgets --config scripts/benchmark-budgets/smoke.yaml --metrics "$$metrics"
 
+# benchmark-m11: bounded M11 benchmark qualification profile. Runs the four
+# M11 smoke fixtures (transfer large-object/small-file and indexed recovery)
+# under a wall-clock timeout, evaluates them against
+# scripts/benchmark-budgets/m11.yaml (hard invariants/bounds block; soft
+# timing budgets warn), then runs the bounded deterministic transfer fault
+# scenarios (TestTransferQualification*) with their own 5m test timeout.
+# Heavy 100 GiB / 1M-file and full-scale runs remain explicit opt-in work.
+M11_BENCH_TIMEOUT ?= 5m
+benchmark-m11: benchmark-budgets
+	@set -e; \
+	metrics=$$(mktemp "$${TMPDIR:-/tmp}/sandman-m11-bench.XXXXXX") || exit 1; \
+	trap 'rm -f "$$metrics"' EXIT; \
+	timeout_cmd=$$(command -v timeout || command -v gtimeout || true); \
+	run_bounded() { if [ -n "$$timeout_cmd" ]; then "$$timeout_cmd" $(M11_BENCH_TIMEOUT) "$$@"; else "$$@"; fi; }; \
+	echo "==> M11 bounded benchmark profile (timeout=$(M11_BENCH_TIMEOUT), metrics=$$metrics)"; \
+	run_bounded scripts/benchmarks.sh --mode smoke --metrics "$$metrics" \
+		--bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed)$$'; \
+	scripts/check-benchmark-budgets --config scripts/benchmark-budgets/m11.yaml --metrics "$$metrics"; \
+	echo "==> M11 transfer fault qualification scenarios"; \
+	run_bounded scripts/benchmarks.sh --transfer-faults
+
 # rollout-rollback-drill: stub-environment staged rollout + rollback exercise
 # using the real rollout-worker.sh (docs/rollout-rollback-drill.md).
 rollout-rollback-drill:
@@ -242,19 +287,30 @@ check-lifecycle-docs-policy:
 	@echo "==> lifecycle/state docs policy"
 	scripts/check-lifecycle-docs-policy.sh
 
+# qualify-m11: bounded M11 qualification gate set shared by CI, nightly,
+# release-qualify, and release-check: deep-check consistency fixtures, backup
+# property/fault-injection fixtures, mixed-version compatibility contract
+# matrix, released-binary compatibility harness self-test, and the bounded M11
+# benchmark profile. Failures propagate as a non-zero exit with the failing
+# target/test name; there are no retries or continue-on-error.
+qualify-m11: test-deep-check test-backup-properties test-compatibility test-compatibility-binary benchmark-m11
+	@echo "qualify-m11: deep-check, property, compatibility, and benchmark gates passed"
+
 # release-qualify: run the bounded deterministic release qualification gates
 # locally (the same gates wired into CI and scripts/release-check.sh):
-# lifecycle docs policy, third-audit, fourth-audit, lifecycle, JSON contracts,
-# architecture boundaries, compatibility matrix tests, released-binary
-# compatibility harness self-test, reference document-intelligence workflow,
-# benchmark history tool tests, qualification registry, and benchmark budget
-# config validation.
+# lifecycle docs policy, third-audit, fourth-audit, M11 deep-check fixtures,
+# M11 backup property/fault-injection fixtures, lifecycle, JSON contracts,
+# architecture boundaries, M11 compatibility matrix tests, released-binary
+# compatibility harness self-test, M11 bounded benchmark profile, reference
+# document-intelligence workflow, benchmark history tool tests, qualification
+# registry, qualification matrix freshness, and benchmark budget config
+# validation.
 # It does not run the full benchmark, conformance, or opt-in network/Docker
-# released-binary matrix; use `make benchmark-smoke` for the bounded smoke
+# released-binary matrix; use `make benchmark-smoke` for the full bounded smoke
 # profile, `make test-compatibility-releases` or the compatibility-releases
 # workflow for the real released-binary matrix, and CI/nightly for the
 # docker-backed conformance shards.
-release-qualify: check-lifecycle-docs-policy test-third-audit test-fourth-audit test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary test-reference-document-intelligence test-benchmark-history check-qualification-registry check-qualification-matrix benchmark-budgets
+release-qualify: check-lifecycle-docs-policy test-third-audit test-fourth-audit test-deep-check test-backup-properties test-lifecycle test-json-contracts test-architecture test-compatibility test-compatibility-binary benchmark-m11 test-reference-document-intelligence test-benchmark-history check-qualification-registry check-qualification-matrix benchmark-budgets
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and

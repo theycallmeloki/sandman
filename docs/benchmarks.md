@@ -751,9 +751,10 @@ remains unrun; its 100k override is labeled separately.
 
 ### Regression budgets and release qualification (sandman-9j9.2.33)
 
-Machine-readable budgets live in `scripts/benchmark-budgets/smoke.yaml` and
-`scripts/benchmark-budgets/full.yaml` (YAML; JSON is accepted because YAML is
-a superset). Both are evaluated by `scripts/check-benchmark-budgets` (a thin
+Machine-readable budgets live in `scripts/benchmark-budgets/smoke.yaml`,
+`scripts/benchmark-budgets/full.yaml`, and
+`scripts/benchmark-budgets/m11.yaml` (YAML; JSON is accepted because YAML is
+a superset). All are evaluated by `scripts/check-benchmark-budgets` (a thin
 wrapper around `go run ./scripts/benchmarkbudgets`), which consumes the JSONL
 metrics schema documented above.
 
@@ -764,13 +765,28 @@ export GOTOOLCHAIN=go1.26.5
 # Structure check only (non-flaky; no benchmark run; used by release-check):
 scripts/check-benchmark-budgets --validate-config \
   --config scripts/benchmark-budgets/smoke.yaml \
-  --config scripts/benchmark-budgets/full.yaml
+  --config scripts/benchmark-budgets/full.yaml \
+  --config scripts/benchmark-budgets/m11.yaml
 
 # Smoke CI gate: capture the bounded ~2-8 s suite and evaluate smoke budgets:
 scripts/benchmarks.sh --mode smoke --metrics /tmp/sandman-smoke.jsonl
 scripts/check-benchmark-budgets \
   --config scripts/benchmark-budgets/smoke.yaml \
   --metrics /tmp/sandman-smoke.jsonl
+
+# M11 bounded benchmark qualification gate (CI, nightly, release-qualify,
+# release-check): four transfer/indexed smoke fixtures, their budget config,
+# and the deterministic transfer fault scenarios. The make target wraps the
+# benchmark capture in a 5m wall-clock timeout and removes the metrics file.
+make benchmark-m11
+# Equivalent direct commands:
+SANDMAN_BENCH_MODE=smoke SANDMAN_BENCH_METRICS_FILE=/tmp/sandman-m11.jsonl \
+  go test . -run '^$' \
+  -bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed)$' \
+  -benchtime=1x -count=1 -timeout 5m
+scripts/check-benchmark-budgets --config scripts/benchmark-budgets/m11.yaml \
+  --metrics /tmp/sandman-m11.jsonl
+scripts/benchmarks.sh --transfer-faults
 
 # Full release qualification (opt-in, heavy; never run by routine
 # release-check): capture full JSONL files and evaluate the full profile.
@@ -857,6 +873,16 @@ The checks cover all requested metrics:
 | Unbaselined | None for default smoke sizes (BackfillScaling uses post-chunked smoke medians). | `RetentionSweep` 1M is invariants-only/optional (not yet measured); TriggerRecovery 1000/10000 optional invariants only (known superlinear scan); BackfillScaling 100/1k/10k not required (100k required). |
 | Host caveats | CI runner may be slower/noisier; smoke peak RSS is process-wide. | Needs Linux, ext4 >=15% free with >5M inodes for 1M fixtures; near-full ext4 capture distorted cold startup/recovery; re-baseline on an idle runner. |
 
+The separate bounded M11 profile (`scripts/benchmark-budgets/m11.yaml`,
+`make benchmark-m11`) targets the four M11 smoke fixtures
+(`BenchmarkLargeObjectTransfer`, `BenchmarkSmallFileTransfer`,
+`BenchmarkPublicationRecoveryIndexed`, `BenchmarkRepositoryStartupIndexed`),
+gates fixture counts/verified bytes/residue/cleanup/resource invariants hard,
+and keeps single-sample timing ceilings soft with generous hard envelopes. It
+is wired into `make qualify-m11`, `make release-qualify`,
+`scripts/release-check.sh`, CI `correctness`, nightly, and release
+publication; heavy 100 GiB / 1M-file and full-scale runs remain opt-in.
+
 #### Capture, evaluation, and budget update process
 
 1. **Capture** on the approved runner after an approved optimization or runner
@@ -876,9 +902,9 @@ The checks cover all requested metrics:
    `docs/benchmark-baselines.md` (append new provenance/date rather than
    overwriting), and keep the change with its baseline JSONL.
 4. **Validate and record**: run `scripts/check-benchmark-budgets
-   --validate-config --config smoke.yaml --config full.yaml`, evaluate the new
-   JSONL, then run the smoke gate. Commit config, baselines, and docs together
-   with the runner fingerprint.
+   --validate-config --config smoke.yaml --config full.yaml --config m11.yaml`,
+   evaluate the new JSONL, then run the smoke and M11 gates. Commit config,
+   baselines, and docs together with the runner fingerprint.
 5. **Re-baseline triggers**: new hardware/CI runner class, filesystem free-space
    class change, Go/toolchain upgrade, or an approved optimization that
    intentionally changes a baseline (e.g. backfill metadata layout or the M6
@@ -889,9 +915,11 @@ The checks cover all requested metrics:
 
 #### Release-check and CI wiring
 
-`scripts/release-check.sh` validates both budget configs on every run
-(non-flaky, no benchmark execution). Routine release-check never runs the
-10 GiB/full suite. When full metrics have been captured, opt in with:
+`scripts/release-check.sh` validates the smoke, full, and M11 budget configs
+on every run (non-flaky, no benchmark execution), and runs the bounded
+`make benchmark-m11` profile as a labeled qualification gate. Routine
+release-check never runs the 10 GiB/full suite. When full metrics have been
+captured, opt in with:
 
 ```sh
 SANDMAN_BENCH_QUALIFY_METRICS=/tmp/full-1.jsonl,/tmp/full-2.jsonl \
@@ -901,8 +929,11 @@ SANDMAN_BENCH_QUALIFY_METRICS=/tmp/full-1.jsonl,/tmp/full-2.jsonl \
 Optional `SANDMAN_BENCH_QUALIFY_FAIL_SOFT=1` also fails on soft warnings. The
 smoke CI hook should run `scripts/benchmarks.sh --mode smoke --metrics ...`
 followed by `scripts/check-benchmark-budgets --config
-scripts/benchmark-budgets/smoke.yaml --metrics ...`; full qualification stays
-in a scheduled/release job with the full config and its captured JSONL files.
+scripts/benchmark-budgets/smoke.yaml --metrics ...`; the M11 gate
+(`make benchmark-m11`) captures the four M11 smoke fixtures, evaluates
+`scripts/benchmark-budgets/m11.yaml`, and runs
+`scripts/benchmarks.sh --transfer-faults`. Full qualification stays in a
+scheduled/release job with the full config and its captured JSONL files.
 
 ### Full-scale runtime estimates and caveats (not measured here)
 

@@ -141,7 +141,7 @@ Options:
   --profile NAME           Profile/mode filter (default: uniform mode of the
                            current metrics; mixed modes require --profile)
   --config FILE            Existing budget config (scripts/benchmark-budgets/
-                           {smoke,full}.yaml or custom); repeatable. Evaluated
+                           {smoke,full,m11}.yaml or custom); repeatable. Evaluated
                            with scripts/check-benchmark-budgets against the
                            current metrics.
   --fail-soft              Pass --fail-soft to the budget checker (soft budget

@@ -5,8 +5,9 @@
 # it runs the full root/client/internal test set (concurrency, rapid
 # commits, triggers, failure propagation, transactions, crash/restart and
 # durability regressions), a race-detector pass over the same correctness
-# surface, the complete conformance suite on a docker-capable runner, and
-# the 100k-history benchmark once it exists.
+# surface, the bounded M11 deep-check/property/compatibility/benchmark
+# qualification gates, the complete conformance suite on a docker-capable
+# runner, and the 100k-history benchmark once it exists.
 #
 # There is deliberately no retry and no continue-on-error anywhere here:
 # a nightly regression must fail the run visibly, with the step name saying
@@ -66,6 +67,46 @@ jobs:
         timeout-minutes: 35
         run: |
           go test -race -count=1 -timeout 30m . ./internal/store/ ./internal/cli/
+
+  m11-qualification:
+    # Bounded deterministic M11 qualification gates (the same target set as
+    # CI correctness and release-qualify): deep-check fixtures, concurrent
+    # backup/restore property and fault-injection fixtures, compatibility
+    # contract matrix, released-binary compatibility harness self-test, and
+    # the bounded M11 smoke benchmark/budget/transfer-fault profile. Every
+    # step has its own timeout and there are no retries or continue-on-error:
+    # a regression fails the nightly run with the failing gate/test name.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Deep-check consistency fixtures
+        timeout-minutes: 10
+        run: make test-deep-check
+
+      - name: Backup property and fault-injection fixtures
+        timeout-minutes: 10
+        run: make test-backup-properties
+
+      - name: Mixed-version compatibility matrix
+        timeout-minutes: 10
+        run: make test-compatibility
+
+      - name: Released-binary compatibility harness self-test
+        timeout-minutes: 15
+        run: make test-compatibility-binary
+
+      - name: M11 bounded benchmark profile
+        timeout-minutes: 10
+        run: make benchmark-m11
 
   conformance:
     # Full behavior contract on a docker-capable runner. GitHub's
