@@ -70,9 +70,11 @@ Release qualification and operator docs distinguish four evidence layers:
    limitations in [`qualification-evidence.md`](qualification-evidence.md),
    and fourth-audit C1-C12/M10-M14
    evidence in [`fourth-audit-verification.md`](fourth-audit-verification.md)
-   and [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), with the
-   bounded M10 fixture/promotion/surface gate `make qualify-m10`, the
-   fourth-audit operator acceptance checklist and runbook index in
+   and [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), the bounded
+   post-implementation gate recheck in
+   [`fourth-audit-recheck.md`](fourth-audit-recheck.md), with the bounded M10
+   fixture/promotion/surface gate `make qualify-m10`, the fourth-audit
+   operator acceptance checklist and runbook index in
    [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), and fourth-audit
    scope, provenance, and explicit deferrals in
    [`fourth-audit-archive.md`](fourth-audit-archive.md).

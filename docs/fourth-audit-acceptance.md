@@ -20,7 +20,9 @@ Permanent `C1`-`C8`, revision-assessment, and M10 surface fixtures are mapped
 in [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md); the complete
 evidence index, verified commands/results, benchmark and compatibility
 coverage, and explicit deferred limitations are in
-[`fourth-audit-verification.md`](fourth-audit-verification.md). Audit scope,
+[`fourth-audit-verification.md`](fourth-audit-verification.md); the bounded
+post-implementation gate recheck and its unrun limits are in
+[`fourth-audit-recheck.md`](fourth-audit-recheck.md). Audit scope,
 provenance, and explicit deferrals are recorded in
 [`fourth-audit-archive.md`](fourth-audit-archive.md).
 
@@ -563,6 +565,12 @@ These must be recorded as DEFERRED (not PASS) in the acceptance record:
 | C6 crash windows and C7 timing fixtures | **LIMITED**: C6 injects documented persistence/commit failpoints in-process, not arbitrary process kills; C7 uses a 200 ms deadline with jitter-tolerant bounds | [fourth-audit-fixtures.md](fourth-audit-fixtures.md) |
 | Full-scale benchmark/streaming qualification, clean-environment L5, release-gate L6 | **PARTIAL / DEFERRED**: bounded three-cycle sustained (E15), stub rollout/rollback (E16), migration recovery (E17), three-sample clean-env baseline (E18, artifact checked in), real-binary backup/restore DR (E19), and single-sample `/tmp` tmpfs C9 index/query smoke/full fixture captures (100k jobs, 10k revisions, 100-stage DAG, 1,000 consumers, 1M compare entries) are recorded in [benchmarks.md](benchmarks.md#indexquery-benchmark-fixtures-audit-c9-proposed-workloads); L5 is recorded for the five covered workflows, L6 remains unearned for all features (no release review/checklist signoff), the sustained multi-day workload is unrun, and no clean-runner full re-baseline exists (unrun 1M `RetentionSweep`, full 50 GiB/8 GiB streaming, full 100 GiB/1M-file transfer, post-optimization 1M ext4, missing `BenchmarkResolveView100kHistory`) | [fourth-audit-verification.md](fourth-audit-verification.md), [benchmark-baselines.md](benchmark-baselines.md), [benchmarks.md](benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files), [benchmarks.md](benchmarks.md#indexquery-benchmark-fixtures-audit-c9-proposed-workloads), [qualification-evidence.md](qualification-evidence.md), [qualification-levels.md](qualification-levels.md), [sustained-workload.md](sustained-workload.md) |
 | Third-audit `talos-koo-1jr` node recovery/worker qualification and full 50 GiB streaming | **DEFERRED**: unchanged from third audit; do not report as PASS | [third-audit-acceptance.md](third-audit-acceptance.md), [third-audit-archive.md](third-audit-archive.md) |
+
+The independent post-implementation recheck (`sandman-jdrp`) was completed on
+2026-12-21 on revision `377101e`; observed bounded gate results, security
+checks, and remaining limitations are recorded in
+[fourth-audit-recheck.md](fourth-audit-recheck.md). The final operator
+sign-off below remains to be completed.
 
 ## Runbook update index
 
