@@ -300,6 +300,7 @@ func cmdDaemon(args []string) {
 	d.runStartupRecovery()
 	d.startJobRetention() // terminal job scratch is not authoritative; bound it
 	d.startBackupScheduler()
+	d.startConnectorScheduler()
 	d.startNotificationDispatcher()
 	d.startDiskPressureMonitor()
 
@@ -387,6 +388,7 @@ func cmdDaemon(args []string) {
 			log.Printf("sandmand: shutdown timeout with %d job(s) still settling", n)
 		}
 		d.stopBackupScheduler()
+		d.stopConnectorScheduler()
 		drainCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := apiSrv.Shutdown(drainCtx); err != nil {

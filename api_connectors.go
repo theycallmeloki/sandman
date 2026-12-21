@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"sandman/client"
 	"sandman/internal/connectors"
@@ -24,15 +25,46 @@ func (d *daemon) connectorService() *connectors.Service {
 	rt.connectorInitMu.Lock()
 	defer rt.connectorInitMu.Unlock()
 	if rt.connectorSvc == nil {
-		rt.connectorSvc = connectors.NewService(d.state, func(name string) (map[string]string, error) {
+		svc := connectors.NewService(d.state, func(name string) (map[string]string, error) {
 			rec, err := d.loadSecret(name)
 			if err != nil {
 				return nil, err
 			}
 			return rec.Data, nil
 		})
+		svc.SetRepositoryStore(d.store)
+		svc.SetCommitNotifier(func(repo, branch, commitID string) {
+			cm, err := d.store.InspectCommit(commitID)
+			if err != nil {
+				return
+			}
+			if cm.Branch == "" {
+				cm.Branch = branch
+			}
+			d.notifyCommit(cm)
+		})
+		svc.StartScheduler(time.Second)
+		rt.connectorSvc = svc
 	}
 	return rt.connectorSvc
+}
+
+// startConnectorScheduler initializes the connector control plane (adapter,
+// startup recovery, and schedule loop) at daemon boot.
+func (d *daemon) startConnectorScheduler() {
+	d.connectorService()
+}
+
+// stopConnectorScheduler stops the connector schedule loop during graceful
+// shutdown.
+func (d *daemon) stopConnectorScheduler() {
+	rt := d.runtime()
+	rt.connectorInitMu.Lock()
+	svc := rt.connectorSvc
+	rt.connectorInitMu.Unlock()
+	if svc != nil {
+		svc.StopScheduler()
+	}
 }
 
 func (d *daemon) registerConnectorRoutes(mux *http.ServeMux) {

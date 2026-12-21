@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"sandman/client"
+	repostore "sandman/internal/store"
 )
 
 // Service is the source connector control plane: definition lifecycle,
@@ -24,6 +25,7 @@ import (
 type Service struct {
 	mu       sync.Mutex
 	store    *Store
+	repo     *repostore.Store
 	lookup   SecretLookup
 	adapters map[string]Adapter
 
@@ -31,13 +33,18 @@ type Service struct {
 	activeRunID  map[string]string
 	activeDone   map[string]chan struct{}
 
+	commitNotifier func(repo, branch, commitID string)
+
+	scheduler connectorScheduler
+
 	now func() time.Time
 }
 
 // NewService creates the connector control plane rooted under stateDir.
 func NewService(stateDir string, lookup SecretLookup) *Service {
-	return &Service{
+	s := &Service{
 		store:        NewStore(stateDir),
+		repo:         repostore.New(stateDir),
 		lookup:       lookup,
 		adapters:     map[string]Adapter{},
 		activeCancel: map[string]context.CancelFunc{},
@@ -45,6 +52,43 @@ func NewService(stateDir string, lookup SecretLookup) *Service {
 		activeDone:   map[string]chan struct{}{},
 		now:          time.Now,
 	}
+	// The built-in S3 adapter is registered by default so a connector service
+	// created directly (tests, embedded use) can run S3 connectors without
+	// extra wiring; RegisterAdapter may replace it.
+	s.adapters["s3"] = NewS3Adapter(s.repo, s.store)
+	// Reconcile durable journals left by a previous process before any status
+	// or admission observes a stale active run.
+	_ = s.Recover()
+	return s
+}
+
+// SetRepositoryStore replaces the repository store used by the built-in S3
+// adapter and recovery with the daemon's shared store instance.
+func (s *Service) SetRepositoryStore(repo *repostore.Store) {
+	if repo == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.repo = repo
+	if _, ok := s.adapters["s3"]; ok {
+		s.adapters["s3"] = NewS3Adapter(repo, s.store)
+	}
+}
+
+// SetCommitNotifier installs the daemon callback invoked after a connector
+// commit is durable and its checkpoint has been persisted. The daemon uses it
+// to publish the ordinary downstream delivery for the connector revision.
+func (s *Service) SetCommitNotifier(fn func(repo, branch, commitID string)) {
+	s.mu.Lock()
+	s.commitNotifier = fn
+	s.mu.Unlock()
+}
+
+func (s *Service) notifier() func(repo, branch, commitID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.commitNotifier
 }
 
 // Store returns the underlying durable store (for tests/diagnostics).
@@ -145,6 +189,7 @@ func (s *Service) Create(decl client.Connector) (client.ConnectorInfo, error) {
 	if err := s.store.saveRecord(rec); err != nil {
 		return client.ConnectorInfo{}, err
 	}
+	s.wakeScheduler()
 	return recordInfo(rec), nil
 }
 
@@ -218,6 +263,7 @@ func (s *Service) Update(name string, decl client.Connector, idempotencyKey stri
 	if err := s.store.saveRecord(rec); err != nil {
 		return client.ConnectorInfo{}, err
 	}
+	s.wakeScheduler()
 	return recordInfo(rec), nil
 }
 
@@ -282,6 +328,7 @@ func (s *Service) Pause(name string) (client.ConnectorInfo, error) {
 	if err := s.store.saveRecord(rec); err != nil {
 		return client.ConnectorInfo{}, err
 	}
+	s.wakeScheduler()
 	return recordInfo(rec), nil
 }
 
@@ -300,9 +347,13 @@ func (s *Service) Resume(name string) (client.ConnectorInfo, error) {
 		rec.BlockedReason = nil
 	}
 	rec.UpdatedAt = s.stamp()
+	if rec.Definition.Schedule != nil && rec.Definition.Schedule.Mode != "manual" && rec.Definition.Schedule.Mode != "" {
+		rec.NextRunAt = s.nextRunAtLocked(rec.Definition, rec.UpdatedAt)
+	}
 	if err := s.store.saveRecord(rec); err != nil {
 		return client.ConnectorInfo{}, err
 	}
+	s.wakeScheduler()
 	return recordInfo(rec), nil
 }
 
@@ -321,7 +372,9 @@ func (s *Service) Delete(name string) error {
 		return &Error{Code: "connector_busy", Message: fmt.Sprintf("connector %q has an active sync run %q", name, active.RunID), Status: 409}
 	}
 	s.store.clearLease(name, "")
-	return os.RemoveAll(s.store.connDir(name))
+	err := os.RemoveAll(s.store.connDir(name))
+	s.wakeScheduler()
+	return err
 }
 
 // ResetCheckpoint records the previous checkpoint digest and clears the
@@ -597,6 +650,10 @@ func checkpointValueType(v string) string {
 // the registered source adapter. Missing secrets fail closed before any
 // adapter call. Same idempotencyKey + same request returns the existing run.
 func (s *Service) Run(ctx context.Context, name string, req client.ConnectorRunRequest) (client.ConnectorRun, error) {
+	return s.runWithTrigger(ctx, name, req, "manual", "")
+}
+
+func (s *Service) runWithTrigger(ctx context.Context, name string, req client.ConnectorRunRequest, trigger, idempotencyKey string) (client.ConnectorRun, error) {
 	var reqTimeout time.Duration
 	if strings.TrimSpace(req.Timeout) != "" {
 		d, err := time.ParseDuration(req.Timeout)
@@ -611,7 +668,10 @@ func (s *Service) Run(ctx context.Context, name string, req client.ConnectorRunR
 		s.mu.Unlock()
 		return client.ConnectorRun{}, err
 	}
-	trigger := "manual"
+	if idempotencyKey == "" {
+		idempotencyKey = req.IdempotencyKey
+	}
+	req.IdempotencyKey = idempotencyKey
 	requestHash := sha256Hex(rec.SpecHash + "|" + rec.SourceIdentityHash + "|" + trigger)
 	if key := req.IdempotencyKey; key != "" {
 		runs, err := s.store.listRuns(name)
@@ -823,9 +883,6 @@ func (s *Service) execute(ctx context.Context, rec *connectorRecord, run client.
 		}
 		return s.settleFailure(rec, run, creds, runErr, false)
 	}
-	if cerr := ctx.Err(); cerr != nil {
-		return s.settleContext(rec, run, creds, cerr)
-	}
 
 	run.Counts = result.Counts
 	run.TargetCommit = result.TargetCommit
@@ -883,8 +940,9 @@ func (s *Service) execute(ctx context.Context, rec *connectorRecord, run client.
 		fresh.LastError = nil
 		fresh.ConsecutiveFailures = 0
 		fresh.UpdatedAt = run.FinishedAt
-		fresh.LastSlot = run.FinishedAt
-		fresh.NextRunAt = s.nextRunAtLocked(fresh.Definition, run.FinishedAt)
+		if fresh.Definition.Schedule != nil && fresh.NextRunAt == "" {
+			fresh.NextRunAt = s.nextRunAtLocked(fresh.Definition, run.FinishedAt)
+		}
 		if fresh.AutoPaused {
 			fresh.AutoPaused = false
 			fresh.Paused = false
@@ -899,6 +957,13 @@ func (s *Service) execute(ctx context.Context, rec *connectorRecord, run client.
 		}
 	}
 	s.mu.Unlock()
+	// The checkpoint now durably records this finished commit; the pending
+	// adapter hand-off is no longer needed.
+	_ = clearPendingSyncResult(s.store, run.Connector, run.RunID)
+	s.wakeScheduler()
+	if notify := s.notifier(); notify != nil && result.TargetCommit != "" && result.BranchHeadAfter != "" {
+		notify(rec.Definition.Target.Repository, rec.Definition.Target.Branch, result.TargetCommit)
+	}
 	return run, nil
 }
 
@@ -971,6 +1036,9 @@ func (s *Service) settleFailure(rec *connectorRecord, run client.ConnectorRun, c
 		fresh.UpdatedAt = now
 		if runErr != nil {
 			fresh.LastError = &client.ConnectorReason{Code: runErr.Code, Message: runErr.Message}
+			if runErr.Code == "checkpoint_incompatible" {
+				fresh.NeedsReset = true
+			}
 		}
 		if !cancelled {
 			fresh.ConsecutiveFailures++
