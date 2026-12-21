@@ -158,19 +158,32 @@ Canonical benchmark records remain:
   capture.
 - `scripts/benchmark-budgets/{smoke,full,m11}.yaml` and
   `scripts/check-benchmark-budgets`; `scripts/benchmarks.sh`.
-- M11 bounded smoke transfer/indexed fixtures and transfer fault scenarios
-  run via `make benchmark-m11` and evaluate `m11.yaml`; full qualification
-  metrics remain opt-in via `SANDMAN_BENCH_QUALIFY_METRICS`, while CI runs
-  the bounded smoke/M11 benchmark gates and budget config validation only.
+- Audit C9 index/query workloads: `BenchmarkIndexQuery` (100k jobs, 10k
+  revisions, 100-stage DAG, 1,000 consumers, 1M compare entries) with raw
+  smoke/full JSONL artifacts under
+  `testdata/benchmarks/index-query-{smoke,full}-cd3f1a2.jsonl`, measured
+  results/limits/caveats and budget-profile rules in
+  [`benchmarks.md`](benchmarks.md#indexquery-benchmark-fixtures-audit-c9-proposed-workloads).
+- M11 bounded smoke transfer/indexed fixtures, the bounded `BenchmarkIndexQuery`
+  workloads, and transfer fault scenarios run via `make benchmark-m11` and
+  evaluate `m11.yaml`; full qualification metrics remain opt-in via
+  `SANDMAN_BENCH_QUALIFY_METRICS`, while CI runs the bounded smoke/M11
+  benchmark gates and budget config validation only.
 
-Fourth-audit changes did not introduce new full-scale benchmark captures.
-Recorded evidence and limits therefore remain:
+Fourth-audit C9 index/query changes added bounded smoke and full-size
+single-sample captures on `/tmp` tmpfs in this worktree, not a clean-runner
+full re-baseline. Recorded evidence and limits therefore remain:
 
-- **Measured baselines are single-sample and environment-limited:** the M6
-  full captures ran on near-full ext4 (~11-12 GiB free), which distorts
-  storage-bound scenarios; the 1M `PublicationRecovery` run emitted verified
-  metrics but had no final PASS line before wrapper-timeout cleanup. Do not
-  cite these as clean-runner qualification.
+ - **Measured baselines are single-sample and environment-limited:** the M6
+   full captures ran on near-full ext4 (~11-12 GiB free), which distorts
+   storage-bound scenarios; the 1M `PublicationRecovery` run emitted verified
+   metrics but had no final PASS line before wrapper-timeout cleanup. The C9
+   index/query full captures (100k jobs, 10k revisions, 100-stage DAG, 1,000
+   consumers, 1M compare entries) are single-sample `/tmp` tmpfs worktree
+   measurements: full compare took ~11.1 s, ~859 MB process peak RSS, and
+   ~1.88 GB cumulative allocation; they verify zero query-time rebuilds/scans
+   and exact counts but are not clean-runner qualification. Do not cite these
+   as clean-runner qualification.
 - **Unrun full targets remain deferred:** 1M `RetentionSweep` (only 100k
   tmpfs override measured), full `TriggerRecovery` sizes (optional/advisory),
   full 1M ext4 post-optimization re-measurement, `BenchmarkResolveView100kHistory`
@@ -297,14 +310,17 @@ Recorded evidence and limits therefore remain:
    node/edge set; live scans are best-effort relative to concurrent mutations
    (immutable extracted archives are deterministic); hitting deterministic
    scan bounds marks the report incomplete/failed rather than clean.
-5. **Benchmark limits:** no clean-runner full re-baseline; unrun 1M
+ 5. **Benchmark limits:** no clean-runner full re-baseline; unrun 1M
    `RetentionSweep`, full `TriggerRecovery`, full 50 GiB / 8 GiB streaming
    qualification, full 100 GiB / 1M-file transfer qualification,
    post-optimization 1M ext4 re-measurement, and missing
    `BenchmarkResolveView100kHistory`; history captures stop at v0.3.25; M6
    baselines are single-sample on near-full ext4 with the publication-recovery
    cleanup caveat. Bounded transfer smoke/fault measurements (E14) are recorded
-   in [benchmarks.md](benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files).
+   in [benchmarks.md](benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files);
+   C9 index/query smoke/full fixtures and measured results/limits are recorded
+   in [benchmarks.md](benchmarks.md#indexquery-benchmark-fixtures-audit-c9-proposed-workloads)
+   (single-sample `/tmp` tmpfs captures, not clean-runner qualification).
 6. **Compatibility limits:** deterministic matrix pins extracted contracts
    (no old binaries); released-binary observed evidence is v0.3.30/v0.3.31 on
    linux-amd64; real network/Docker matrix is opt-in; unsupported old-daemon

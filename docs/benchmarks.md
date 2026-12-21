@@ -775,14 +775,15 @@ scripts/check-benchmark-budgets \
   --metrics /tmp/sandman-smoke.jsonl
 
 # M11 bounded benchmark qualification gate (CI, nightly, release-qualify,
-# release-check): four transfer/indexed smoke fixtures, their budget config,
-# and the deterministic transfer fault scenarios. The make target wraps the
-# benchmark capture in a 5m wall-clock timeout and removes the metrics file.
+# release-check): transfer/indexed smoke fixtures plus the bounded audit C9
+# index/query fixtures, their budget config, and the deterministic transfer
+# fault scenarios. The make target wraps the benchmark capture in a 5m
+# wall-clock timeout and removes the metrics file.
 make benchmark-m11
 # Equivalent direct commands:
 SANDMAN_BENCH_MODE=smoke SANDMAN_BENCH_METRICS_FILE=/tmp/sandman-m11.jsonl \
   go test . -run '^$' \
-  -bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed)$' \
+  -bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed|IndexQuery)$' \
   -benchtime=1x -count=1 -timeout 5m
 scripts/check-benchmark-budgets --config scripts/benchmark-budgets/m11.yaml \
   --metrics /tmp/sandman-m11.jsonl
@@ -868,18 +869,19 @@ The checks cover all requested metrics:
 |---|---|---|
 | Purpose | Per-PR/developer CI gate | Release qualification / scheduled runner |
 | Run | `scripts/benchmarks.sh --mode smoke` (~2-8 s, bounded fixtures, `/tmp`) | `scripts/benchmarks.sh --mode full` (heavy: 1M deliveries/retention, 10 GiB transfer, 100k files; run selected scenarios or the full catalog on a clean runner) |
-| Required records | All default smoke records: HistoricalJobLookup (5), PublicationRecovery, BackfillPlanning, BackfillScaling (6 sub-benchmarks × 100/1k/10k), RepositoryStartup, TriggerRecovery (0/10/100), BackupWithCAS, BackupUnderLoad, RetentionSweep (1k), ConcurrentPublication, ConcurrentPublicationScale/32, WorkerInputTransfer, DirectoryIngestion, DashboardQueries, ColdDaemonStartup | Audited 10 scenarios (HistoricalJobLookup 5 sub-benchmarks, PublicationRecovery 1M, BackfillPlanning 100k, BackfillScaling 100k + scaling references, RepositoryStartup 100k, ConcurrentPublicationScale 32/64/128, WorkerInputTransfer 10 GiB, DirectoryIngestion 100k, DashboardQueries 100 clients, BackupUnderLoad 20k) plus ColdDaemonStartup 100k and BackupWithCAS 20k. TriggerRecovery full sizes, base `ConcurrentPublication` full mode, and RetentionSweep 1M are optional (`required: false`) rules. |
+| Required records | All default smoke records: HistoricalJobLookup (5), PublicationRecovery, BackfillPlanning, BackfillScaling (6 sub-benchmarks × 100/1k/10k), RepositoryStartup, TriggerRecovery (0/10/100), BackupWithCAS, BackupUnderLoad, RetentionSweep (1k), ConcurrentPublication, ConcurrentPublicationScale/32, WorkerInputTransfer, DirectoryIngestion, DashboardQueries, IndexQuery (5 C9 index/query workloads), ColdDaemonStartup | Audited 10 scenarios (HistoricalJobLookup 5 sub-benchmarks, PublicationRecovery 1M, BackfillPlanning 100k, BackfillScaling 100k + scaling references, RepositoryStartup 100k, ConcurrentPublicationScale 32/64/128, WorkerInputTransfer 10 GiB, DirectoryIngestion 100k, DashboardQueries 100 clients, BackupUnderLoad 20k), IndexQuery at the audited C9 sizes (100k jobs, 10k revisions, 100-stage DAG, 1,000 consumers, 1M compare entries), plus ColdDaemonStartup 100k and BackupWithCAS 20k. TriggerRecovery full sizes, base `ConcurrentPublication` full mode, and RetentionSweep 1M are optional (`required: false`) rules. |
 | Gate style | Hard invariants + hard memory/disk bounds + hard hang envelopes; soft performance budgets warn (single-sample timing noise). | Hard invariants/bounds + hard generous median performance ceilings; soft tighter budgets warn. |
 | Unbaselined | None for default smoke sizes (BackfillScaling uses post-chunked smoke medians). | `RetentionSweep` 1M is invariants-only/optional (not yet measured); TriggerRecovery 1000/10000 optional invariants only (known superlinear scan); BackfillScaling 100/1k/10k not required (100k required). |
 | Host caveats | CI runner may be slower/noisier; smoke peak RSS is process-wide. | Needs Linux, ext4 >=15% free with >5M inodes for 1M fixtures; near-full ext4 capture distorted cold startup/recovery; re-baseline on an idle runner. |
 
 The separate bounded M11 profile (`scripts/benchmark-budgets/m11.yaml`,
-`make benchmark-m11`) targets the four M11 smoke fixtures
+`make benchmark-m11`) targets the M11 smoke fixtures
 (`BenchmarkLargeObjectTransfer`, `BenchmarkSmallFileTransfer`,
-`BenchmarkPublicationRecoveryIndexed`, `BenchmarkRepositoryStartupIndexed`),
-gates fixture counts/verified bytes/residue/cleanup/resource invariants hard,
-and keeps single-sample timing ceilings soft with generous hard envelopes. It
-is wired into `make qualify-m11`, `make release-qualify`,
+`BenchmarkPublicationRecoveryIndexed`, `BenchmarkRepositoryStartupIndexed`)
+plus the bounded audit C9 `BenchmarkIndexQuery` workloads, gates fixture
+counts/verified bytes/residue/cleanup/resource/index invariants hard, and
+keeps single-sample timing ceilings soft with generous hard envelopes. It is
+wired into `make qualify-m11`, `make release-qualify`,
 `scripts/release-check.sh`, CI `correctness`, nightly, and release
 publication; heavy 100 GiB / 1M-file and full-scale runs remain opt-in.
 
@@ -930,7 +932,8 @@ Optional `SANDMAN_BENCH_QUALIFY_FAIL_SOFT=1` also fails on soft warnings. The
 smoke CI hook should run `scripts/benchmarks.sh --mode smoke --metrics ...`
 followed by `scripts/check-benchmark-budgets --config
 scripts/benchmark-budgets/smoke.yaml --metrics ...`; the M11 gate
-(`make benchmark-m11`) captures the four M11 smoke fixtures, evaluates
+(`make benchmark-m11`) captures the M11 smoke fixtures (including bounded
+`BenchmarkIndexQuery` workloads), evaluates
 `scripts/benchmark-budgets/m11.yaml`, and runs
 `scripts/benchmarks.sh --transfer-faults`. Full qualification stays in a
 scheduled/release job with the full config and its captured JSONL files.
@@ -971,6 +974,115 @@ General caveats:
   are excluded are stated per scenario in the matrix.
 - Do not copy thresholds from smoke evidence; record full baselines on the
   release runner first.
+
+## Index/query benchmark fixtures (audit C9 proposed workloads)
+
+`BenchmarkIndexQuery` adds deterministic bounded fixtures for the audit C9
+proposed index/query workloads. Like the other root benchmarks it never runs
+during a normal `go test .`; invoke it with `-bench` (and `-benchtime=1x`, as
+`scripts/benchmarks.sh` does). Each sub-benchmark drives the real HTTP handler
+and verifies result counts plus steady-state index invariants: zero
+historical job-directory scans, zero query-time derived-index rebuilds, exact
+lineage/consumer/page bounds, and explicit gap/truncation counts.
+
+| Sub-benchmark | Smoke size | Full size (audited target + hard fixture cap) | Knob | Measured path and hard invariants |
+|---|---|---|---|---|
+| `BenchmarkIndexQuery/jobs` | 2,000 jobs | 100,000 jobs | `INDEX_JOBS` | Three bounded pages per sample: pipeline+state success page, input-commit posting-list page, and exact output-commit page through `GET /api/v1/jobs/query`. Verifies exact totals/pages, `historical_jobs_scans == 0`, `success_jobs == (jobs+1)/2`. |
+| `BenchmarkIndexQuery/revisions` | 200 revisions | 10,000 revisions | `INDEX_REVISIONS` | Generates revision commit+job records, deterministically builds the reverse provenance index once (reported as `provenance_build_ms`, excluded from `op_ms`), then performs point lookups via `GET /api/v1/repos/bench-rev/commits/{commit}/provenance`. Verifies `provenance_entries == revisions`, `provenance_rebuilds == 0` during lookup, `historical_jobs_scans == 0`, and each entry resolves its producing job. |
+| `BenchmarkIndexQuery/dag` | 20 stages | 100 stages | `INDEX_DAG_STAGES` | Generates a chain of pipelines/commits/jobs and queries both `GET /api/v1/datasets/lineage` (from the head) and `GET /api/v1/datasets/impact` (from the source). Verifies `lineage_nodes == stages+1`, `affected_pipelines == stages`, zero lineage gaps/truncation, `pipeline_index_rebuilds == 0`, `historical_jobs_scans == 0`. |
+| `BenchmarkIndexQuery/consumers` | 50 consumers | 1,000 consumers | `INDEX_CONSUMERS` | Generates direct consumer pipelines and queries `GET /api/v1/datasets/consumers` with a bounded jobs limit. Verifies `affected_pipelines == consumers`, `summary_direct == consumers`, `summary_downstream == 0`, zero warnings, `pipeline_index_rebuilds == 0`, `historical_jobs_scans == 0`. |
+| `BenchmarkIndexQuery/compare` | 1,000 entries | 1,000,000 entries | `INDEX_COMPARE_ENTRIES` | Writes two revisions directly (one 1-byte shared blob, base empty, head with N write ops) and queries `GET /api/v1/datasets/diff` with `limit=100`. Verifies `compare_entries == total == summary.totalChanges`, exact bounded page (`page_changes == min(100, entries)`), `hasMore`, and the first changed path/hash/size. |
+
+Fixture sizes are bounded both ways: a zero/negative or above-target override
+fails before generating files. Default smoke sizes keep the smoke suite fast;
+the full sizes are explicit opt-in (`SANDMAN_BENCH_MODE=full` or a per-knob
+override up to the target). Sample counts are fixed per profile (smoke:
+20/20/10/10/10; full: 50/50/20/20/1) and recorded in `samples_per_op`,
+`queries_per_sample`, `requests`, and `total_requests`; timing is not asserted
+in Go tests, and budget configs keep invariants/memory/disk hard while timing
+budgets are soft.
+
+Commands:
+
+```sh
+# Bounded smoke run of the five workloads:
+scripts/benchmarks.sh --mode smoke --metrics /tmp/index-smoke.jsonl \
+  --bench '^BenchmarkIndexQuery$'
+scripts/check-benchmark-budgets --config scripts/benchmark-budgets/smoke.yaml \
+  --metrics /tmp/index-smoke.jsonl   # full smoke profile needs the whole smoke suite
+
+# Audited full-size run (100k jobs, 10k revisions, 100-stage DAG, 1,000 consumers, 1M compare entries):
+SANDMAN_BENCH_MODE=full \
+  go test . -run '^$' -bench '^BenchmarkIndexQuery$' -benchtime=1x -count=1 \
+  -timeout 10m
+
+# M11 bounded qualification gate now includes the smoke index/query fixtures:
+make benchmark-m11
+```
+
+### Budget profiles and resource limits
+
+Rules for all five sub-benchmarks are present in all three profiles:
+
+- `scripts/benchmark-budgets/smoke.yaml`: smoke sizes; hard counts/zero-scan/
+  zero-rebuild/page invariants, hard `peak_rss_mb`/`op_alloc_mb` bounds and
+  hard hang envelopes; soft `op_ms`/latency/alloc baselines.
+- `scripts/benchmark-budgets/full.yaml`: audited sizes; same hard invariants
+  and measured-baseline soft ceilings with generous hard envelopes
+  (`compare` `op_ms <= 300000`, `op_alloc_mb <= 4096`,
+  `peak_rss_mb <= 3072`; other workloads `op_ms <= 30000-60000`,
+  `peak_rss_mb <= 1536`).
+- `scripts/benchmark-budgets/m11.yaml` and `make benchmark-m11`: bounded smoke
+  profile covering the M11 fixtures plus `BenchmarkIndexQuery`.
+
+### Recorded measured results (2026-12-21)
+
+Captured in the worktree on Linux `7.3.0-1004-oem` x86_64, AMD Ryzen
+Threadripper PRO 5955WX (32 logical CPUs), Go `go1.26.5`, `/tmp` tmpfs, one
+benchmark process per mode, `-benchtime=1x -count=1`. Raw JSONL artifacts:
+`testdata/benchmarks/index-query-smoke-cd3f1a2.jsonl` and
+`testdata/benchmarks/index-query-full-cd3f1a2.jsonl`. These are single-sample
+fixture measurements, not a clean-runner release baseline.
+
+Smoke (`SANDMAN_BENCH_MODE=smoke`, 0.6 s total):
+
+| Sub-benchmark | Fixture | `op_ms` | latency p50 / p95 / p99 ms | `peak_rss_mb` | `op_alloc_mb` | Other |
+|---|---|---:|---|---:|---:|---|
+| `jobs` | 2,000 jobs, 60 queries | 44.76 | 2.276 / 2.792 / 2.792 | 40.46 | 12.28 | setup 24.06 ms; `historical_jobs_scans=0` |
+| `revisions` | 200 revisions, 20 lookups | 2.343 | 0.105 / 0.178 / 0.178 | 43.18 | 0.438 | build 51.78 ms; index 727,206 B |
+| `dag` | 20 stages, 20 queries | 32.936 | 3.234 / 3.473 / 3.473 | 43.56 | 5.286 | 21 lineage nodes; 20 affected pipelines |
+| `consumers` | 50 consumers, 10 queries | 20.656 | 1.946 / 2.170 / 2.170 | 45.84 | 4.727 | direct=50, downstream=0 |
+| `compare` | 1,000 entries, 10 queries | 113.936 | 11.037 / 13.006 / 13.006 | 45.71 | 17.91 | page=100; 1,344,111 read syscall B |
+
+Full (`SANDMAN_BENCH_MODE=full`, 29.8 s total):
+
+| Sub-benchmark | Fixture | `op_ms` | latency p50 / p95 / p99 ms | `peak_rss_mb` | `op_alloc_mb` | Other |
+|---|---|---:|---|---:|---:|---|
+| `jobs` | 100,000 jobs, 150 queries | 557.50 | 10.730 / 12.997 / 13.758 | 206.74 | 44.77 | setup 959.5 ms; 19.93 MB fixture; `historical_jobs_scans=0` |
+| `revisions` | 10,000 revisions, 50 lookups | 4.716 | 0.093 / 0.112 / 0.114 | 310.32 | 1.044 | build 2,095.9 ms; index 36,357,463 B; rebuilds=0 |
+| `dag` | 100 stages, 40 queries | 556.61 | 25.132 / 39.894 / 39.894 | 305.11 | 45.87 | 101 lineage nodes; 100 affected pipelines |
+| `consumers` | 1,000 consumers, 20 queries | 909.57 | 45.010 / 52.462 / 52.462 | 309.19 | 191.82 | direct=1,000, downstream=0 |
+| `compare` | 1,000,000 entries, 1 query | 11,092.93 | 11,092.93 / 11,092.93 / 11,092.93 | 858.87 | 1,875.95 | setup 558.7 ms; 114.44 MB fixture; page=100; 134,001,671 read syscall B |
+
+Caveats and limits:
+
+- Single-sample full `compare` (one query) makes its p50/p95/p99 identical by
+  construction; smoke samples are small (10-20) so p99 is near max. Treat
+  timing ceilings as regression signals, not quality-of-service percentiles.
+- `peak_rss_mb` is process-wide `VmHWM`; the full values carry over between
+  sub-benchmarks in the combined run. Full `compare` peaked at ~859 MB and
+  allocated ~1.876 GB cumulatively while building the 1M-entry view and
+  hashing every path (134M read syscall bytes, ~114 MB fixture on tmpfs).
+- The full run writes 100k job files (~20 MB) and a ~36 MB provenance index
+  (2.1 s build, excluded from lookup `op_ms`), and the 1M-entry compare fixture
+  is ~114 MB. These sizes are why the 1M compare workload and the full suite
+  stay opt-in and why full `compare` has a 3072 MB RSS / 300 s envelope.
+- The full numbers were captured on `/tmp` tmpfs in this worktree, not on the
+  release-qualification ext4 runner; re-capture on that runner before
+  tightening bounds. No timing assertion exists in `go test`.
+- DAG and consumers measure the bounded steady-state index paths with no
+  rebuilds or historical job scans; cold index builds remain covered by their
+  own startup/recovery fixtures.
 
 ## Transfer qualification fixtures (100 GiB object / 1M small files)
 
