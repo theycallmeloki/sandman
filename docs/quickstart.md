@@ -8,9 +8,12 @@ implemented by the current CLI: `init`, `validate`, `dev`, `plan`, `apply`,
 
 For the full lifecycle reference (templates, dev isolation, contexts, watch
 reload, cleanup, and JSON shapes), see
-[local-workflows.md](local-workflows.md). For the project file schema and
-command semantics see [project-definition.md](project-definition.md), and for
-shared JSON conventions see [json-contracts.md](json-contracts.md).
+[local-workflows.md](local-workflows.md). For the workspace/environment
+declaration, ownership model, and the identity/RBAC/multi-tenancy deferral
+boundary see [workspace-model.md](workspace-model.md). For the project file
+schema and command semantics see
+[project-definition.md](project-definition.md), and for shared JSON
+conventions see [json-contracts.md](json-contracts.md).
 Dataset promotion (`sandman promote`, a same-repository branch pointer move)
 is a separate workflow documented in [promotion.md](promotion.md); deploying
 `sandman.yaml` to another control plane is `sandman apply --context <name>`.
@@ -396,7 +399,11 @@ legacy flow). To add environments to an existing project's bindings without
 rewriting `.sandman/contexts.yaml`, run
 `sandman workspace migrate-contexts sandman.yaml --dry-run --json` and then
 rerun without `--dry-run`; see [local-workflows.md](local-workflows.md) for
-the binding schema, `--environment-map`, and conflict rules.
+the binding schema, `--environment-map`, and conflict rules, and
+[workspace-model.md](workspace-model.md) for how the selected environment
+owns applied resources. Workspace ownership is a scoping/ownership model,
+not per-user RBAC or tenant isolation; that deferral is documented in
+[workspace-model.md](workspace-model.md#identity-rbac-and-multi-tenancy-boundary).
 
 Example `plan --context prod` human output for the fresh `python-etl` project
 (address and transaction IDs vary; illustrative):

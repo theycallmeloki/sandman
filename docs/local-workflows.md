@@ -207,7 +207,9 @@ environments:
 
 Bindings are a strict, secret-free map from logical environments to context
 names. They never contain addresses, credentials, or endpoint configuration;
-contexts remain authoritative for endpoints and auth. Unknown fields, duplicate
+contexts remain authoritative for endpoints and auth. The workspace model,
+ownership rules, and identity/RBAC/multi-tenancy boundary are documented in
+[workspace-model.md](workspace-model.md). Unknown fields, duplicate
 keys/environments, unsafe names, and credential-looking fields are rejected.
 `init` seeds `.sandman/workspace.yaml` as a seeded file: rerunning `init` keeps
 manual edits, and `--force` never overwrites or deletes it. Existing v1 projects

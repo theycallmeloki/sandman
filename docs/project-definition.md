@@ -421,9 +421,15 @@ drift, health, failure hints, and transaction state.
 
 ## Workspace and environment bindings
 
-Project commands integrate with the control-plane workspace model (ADR 0013)
-through an additive, secret-free project file `.sandman/workspace.yaml`
-(`apiVersion: sandman.workspace-bindings/v1`, `kind: WorkspaceBindings`).
+Project commands integrate with the control-plane workspace model (ADR 0013).
+The workspace/environment declaration schema, ownership model, implicit
+`default/default` scope, adoption/deletion rules, and the identity/RBAC and
+multi-tenancy boundary are documented in
+[workspace-model.md](workspace-model.md); project bindings integrate with
+that model through an additive, secret-free project file
+`.sandman/workspace.yaml` (`apiVersion: sandman.workspace-bindings/v1`,
+`kind: WorkspaceBindings`).
+
 `init` seeds it alongside `.sandman/contexts.yaml` with the project's `dev`
 environment bound to the `dev` context. Existing v1 projects without the file
 remain valid; `sandman workspace migrate-contexts` generates it from an
@@ -456,7 +462,8 @@ existing contexts file.
   `sandman workspace health <workspace> <environment>`. Unowned legacy
   resources continue to resolve to the implicit `default/default`
   workspace/environment.
-See [local-workflows.md](local-workflows.md)
-for the binding file schema and migration commands, and
+See [workspace-model.md](workspace-model.md) for the workspace ownership and
+identity/RBAC boundary, [local-workflows.md](local-workflows.md) for the
+binding file schema and migration commands, and
 [quotas.md](quotas.md), [storage-retention.md](storage-retention.md),
 [promotion.md](promotion.md) for the environment-scoped feature rules.

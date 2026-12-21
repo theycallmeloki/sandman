@@ -9,7 +9,9 @@ untrusted network.
 Companion operations material: `deploy/ops/README.md` (service user,
 rollback, firewall runbook) and `deploy/ops/sandman-fabric-firewall.sh`
 (host nftables rule). Kubernetes limits are documented in
-`deploy/k8s/README.md`.
+`deploy/k8s/README.md`. The workspace/environment ownership model is a
+scoping model only and does not change this trust boundary; see
+[../workspace-model.md](../workspace-model.md#identity-rbac-and-multi-tenancy-boundary).
 
 ## Scope and trust boundaries
 
