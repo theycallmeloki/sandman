@@ -193,6 +193,10 @@ connector.
 | --- | --- | --- |
 | [Architecture](architecture/architecture.md) | Current | Control plane, worker fleet, state, and request flow overview. |
 | [runJob orchestration boundary](architecture/architecture-runjob.md) | Current | How one job is coordinated after dispatch and where responsibilities stop. |
+| [Execution lifecycle](architecture/execution-lifecycle.md) | Stable | Job creation, frozen execution plans and bindings, settlement, cancellation, and historical modes. |
+| [Provenance and reproducibility evidence](architecture/provenance.md) | Stable | Commit provenance, plans/manifests, per-datum evidence, reverse index, producer dispositions, and traceability. |
+| [Durability, crash consistency, and recovery](architecture/durability.md) | Stable | Atomic state, journals, migrations, backups, uploads, delivery durability, and derived recovery state. |
+| [Compatibility and mixed-version interoperation](architecture/compatibility.md) | Stable | Additive wire/record evolution, schema refusal, backups/rollback, rolling upgrades, and compatibility evidence. |
 | [Correctness invariants](architecture/correctness-invariants.md) | Current (policy-protected) | Behavioral contracts across daemon, client, CLI, storage, and lifecycle. |
 | [Lifecycle state-machine models](architecture/lifecycle-models.md) | Current (policy-protected) | Reusable lifecycle model definitions, state machines, and properties. |
 | [Persistence write classification](architecture/persistence-classification.md) | Historical / audit inventory | Inventory of on-disk persistence calls and write classifications. |
