@@ -759,11 +759,21 @@ func recoveryPreservedSummary(rec *jobRec, counts client.RecoveryCounts, output 
 	return preserved
 }
 
+// recoveryRetrySafetyNote is the fixed bounded caveat attached to the
+// failed-only replay suggestion. It names the deterministic preflight
+// conditions that can still refuse replay instead of implying retry always
+// succeeds or retries this job in place.
+const recoveryRetrySafetyNote = "replay preflight may refuse with unreplayable items if recorded inputs, pipeline version, image digest, carried outputs, or the recorded remote worker are unavailable"
+
+// recoverySafeCommandIdentifier reports whether s can appear unquoted in a
+// copyable shell command hint: short, printable-ASCII, and free of shell
+// metacharacters. Identifiers outside this set are shell-quoted by
+// recoveryCommandIdentifier when they are still valid identifier values.
 func recoverySafeCommandIdentifier(s string) bool {
 	if s == "" || len(s) > 256 {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		c := s[i]
 		switch {
 		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
@@ -775,42 +785,128 @@ func recoverySafeCommandIdentifier(s string) bool {
 	return true
 }
 
-func recoverySuggestedActions(rec *jobRec, counts client.RecoveryCounts, output client.RecoveryOutput, preserved client.RecoveryPreserved) []client.RecoveryAction {
+// recoveryValidCommandIdentifier applies the store safe-name boundary plus
+// printable/bounded constraints. Path separators, leading dots, control
+// characters, and over-long values are never embedded (even quoted) in a
+// command hint; the action is omitted instead.
+func recoveryValidCommandIdentifier(s string) bool {
+	if s == "" || len(s) > 256 || s == "." || s == ".." || s[0] == '.' {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if c == '/' || c == '\\' || c < 0x20 || c == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// recoveryShellQuote quotes s for POSIX shells using single quotes, escaping
+// embedded single quotes as '\”. Safe identifiers are returned unchanged.
+func recoveryShellQuote(s string) string {
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	b.WriteByte('\'')
+	for i := range len(s) {
+		if s[i] == '\'' {
+			b.WriteString(`'\''`)
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	b.WriteByte('\'')
+	return b.String()
+}
+
+// recoveryCommandIdentifier returns the shell-safe command token for s and
+// whether s may be addressed at all.
+func recoveryCommandIdentifier(s string) (string, bool) {
+	if !recoveryValidCommandIdentifier(s) {
+		return "", false
+	}
+	if recoverySafeCommandIdentifier(s) {
+		return s, true
+	}
+	return recoveryShellQuote(s), true
+}
+
+// recoveryRecordedFailedDatum reports whether at least one datum is durably
+// recorded failed. Failed-only replay selects datums from DatumStates, so
+// legacy counter-only records (no recorded failed datum) cannot be retried
+// in place by that command and must not present a replay suggestion as if
+// they could.
+func recoveryRecordedFailedDatum(rec *jobRec) bool {
+	if rec == nil {
+		return false
+	}
+	for id, state := range rec.DatumStates {
+		if id == "" {
+			continue
+		}
+		if state == stateFailure || state == stateFailed {
+			return true
+		}
+	}
+	return false
+}
+
+// recoveryRetryActionAllowed encodes the deterministic safety conditions for
+// offering failed-only replay: a positive failed count, at least one
+// replay-selectable failed datum, and a failure category that is not a
+// propagated upstream failure (which never executed locally).
+func recoveryRetryActionAllowed(rec *jobRec, category string, counts client.RecoveryCounts) bool {
+	if rec == nil || counts.Failed <= 0 {
+		return false
+	}
+	if category == client.RecoveryCategoryUpstreamFailure {
+		return false
+	}
+	return recoveryRecordedFailedDatum(rec)
+}
+
+func recoverySuggestedActions(rec *jobRec, category string, counts client.RecoveryCounts, output client.RecoveryOutput, preserved client.RecoveryPreserved) []client.RecoveryAction {
 	actions := []client.RecoveryAction{}
-	jobOK := rec != nil && recoverySafeCommandIdentifier(rec.ID)
+	jobID, jobOK := "", false
+	if rec != nil {
+		jobID, jobOK = recoveryCommandIdentifier(rec.ID)
+	}
 	if jobOK {
 		actions = append(actions, client.RecoveryAction{
 			Kind:    client.RecoveryActionInspectInputs,
 			Label:   "Inspect inputs and job evidence",
-			Command: "sandman explain job " + rec.ID,
+			Command: "sandman explain job " + jobID,
 		})
 	}
 	if jobOK && preserved.LogsAvailable {
 		actions = append(actions, client.RecoveryAction{
 			Kind:    client.RecoveryActionInspectLogs,
 			Label:   "Inspect logs",
-			Command: "sandman logs " + rec.ID,
+			Command: "sandman logs " + jobID,
 		})
 	}
 	if jobOK && counts.Failed > 0 {
 		actions = append(actions, client.RecoveryAction{
 			Kind:    client.RecoveryActionInspectFailedDatums,
 			Label:   "Inspect failed datums",
-			Command: "sandman datum list " + rec.ID,
+			Command: "sandman datum list " + jobID,
 		})
 	}
-	if output.Partial && output.Commit != "" && recoverySafeCommandIdentifier(output.Commit) {
-		actions = append(actions, client.RecoveryAction{
-			Kind:    client.RecoveryActionInspectPartialOutput,
-			Label:   "Inspect partial output",
-			Command: "sandman explain commit " + output.Commit,
-		})
+	if output.Partial && output.Commit != "" {
+		if commitID, ok := recoveryCommandIdentifier(output.Commit); ok {
+			actions = append(actions, client.RecoveryAction{
+				Kind:    client.RecoveryActionInspectPartialOutput,
+				Label:   "Inspect partial output",
+				Command: "sandman explain commit " + commitID,
+			})
+		}
 	}
-	if jobOK && counts.Failed > 0 {
+	if jobOK && recoveryRetryActionAllowed(rec, category, counts) {
 		actions = append(actions, client.RecoveryAction{
-			Kind:    client.RecoveryActionRetryFailed,
-			Label:   "Retry failed datums with a failed-only replay",
-			Command: "sandman job replay " + rec.ID + " --failed-only",
+			Kind:       client.RecoveryActionRetryFailed,
+			Label:      "Retry failed datums with a failed-only replay",
+			Command:    "sandman job replay " + jobID + " --failed-only",
+			SafetyNote: recoveryRetrySafetyNote,
 		})
 	}
 	return actions
@@ -848,7 +944,7 @@ func buildRecoverySummary(ev recoveryEvidence) *client.RecoverySummary {
 		Output:           output,
 		Promotion:        promotion,
 		Preserved:        preserved,
-		SuggestedActions: recoverySuggestedActions(rec, counts, output, preserved),
+		SuggestedActions: recoverySuggestedActions(rec, category, counts, output, preserved),
 	}
 	return out
 }

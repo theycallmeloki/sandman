@@ -149,7 +149,7 @@ func TestRecoverySummaryPartialDatumFailureRetainedOutput(t *testing.T) {
 		{Kind: client.RecoveryActionInspectLogs, Label: "Inspect logs", Command: "sandman logs job-1"},
 		{Kind: client.RecoveryActionInspectFailedDatums, Label: "Inspect failed datums", Command: "sandman datum list job-1"},
 		{Kind: client.RecoveryActionInspectPartialOutput, Label: "Inspect partial output", Command: "sandman explain commit out-1"},
-		{Kind: client.RecoveryActionRetryFailed, Label: "Retry failed datums with a failed-only replay", Command: "sandman job replay job-1 --failed-only"},
+		{Kind: client.RecoveryActionRetryFailed, Label: "Retry failed datums with a failed-only replay", Command: "sandman job replay job-1 --failed-only", SafetyNote: recoveryRetrySafetyNote},
 	}
 	if !reflect.DeepEqual(got.SuggestedActions, wantActions) {
 		t.Fatalf("actions = %+v", got.SuggestedActions)
@@ -533,6 +533,241 @@ func TestRecoverySummaryUnsafeIdentifiersOmitActions(t *testing.T) {
 	}
 }
 
+func TestRecoverySummaryActionSafetyConditionsAndOrdering(t *testing.T) {
+	partialEvidence := func(rec *jobRec) recoveryEvidence {
+		assessment := recoveryTestAssessment("execution_failed", false,
+			client.AssessmentReason{Code: "producer_failed", Blocking: true, Message: "producer failed"},
+		)
+		disp := recoveryTestDisposition(client.DispositionCompletenessPartial, "partial_output", "partial output", "partial_output", "producer_failed")
+		commit := &client.Commit{ID: "out-1", Repo: "train", Branch: "master", Finished: true, Lifecycle: client.CommitLifecycleRetained}
+		return recoveryEvidence{rec: rec, assessment: assessment, disposition: disp, commit: commit, logsAvailable: true}
+	}
+	basePartial := func() *jobRec {
+		return &jobRec{
+			ID: "job-1", Pipeline: "train", Version: 2, State: stateFailure,
+			Reason: "datum d2 failed: exit 1", OutputCommit: "out-1",
+			DatumIDs: []string{"d1", "d2"}, DatumStates: map[string]string{"d1": stateSuccess, "d2": stateFailure},
+			Processed: 1, Failed: 1,
+			Outcome: &client.JobOutcome{SchemaVersion: 1, Execution: "partial_failure", DataQuality: "passed",
+				Publication: client.PublicationOutcomeRetained, OutputCommitLifecycle: client.CommitLifecycleRetained,
+				PartialOutputPolicy: "retain", PublicationReason: "partial output retained by policy"},
+		}
+	}
+
+	t.Run("ordering and retry safety note", func(t *testing.T) {
+		got := recoveryTestSummary(t, partialEvidence(basePartial()))
+		wantKinds := []string{
+			client.RecoveryActionInspectInputs,
+			client.RecoveryActionInspectLogs,
+			client.RecoveryActionInspectFailedDatums,
+			client.RecoveryActionInspectPartialOutput,
+			client.RecoveryActionRetryFailed,
+		}
+		if kinds := recoveryActionKinds(got.SuggestedActions); !reflect.DeepEqual(kinds, wantKinds) {
+			t.Fatalf("actions order = %v, want %v", kinds, wantKinds)
+		}
+		for i, action := range got.SuggestedActions {
+			if action.Kind == client.RecoveryActionRetryFailed {
+				if action.SafetyNote != recoveryRetrySafetyNote {
+					t.Fatalf("retry safety note = %q", action.SafetyNote)
+				}
+			} else if action.SafetyNote != "" {
+				t.Fatalf("action %d unexpectedly has safety note %q", i, action.SafetyNote)
+			}
+		}
+		// Determinism includes safety notes.
+		a, _ := json.Marshal(got)
+		b, _ := json.Marshal(buildRecoverySummary(partialEvidence(basePartial())))
+		if string(a) != string(b) {
+			t.Fatalf("summary JSON not deterministic:\n%s\n%s", a, b)
+		}
+	})
+
+	t.Run("legacy counter-only record does not offer retry", func(t *testing.T) {
+		rec := &jobRec{ID: "job-legacy-counters", Pipeline: "train", State: stateFailure,
+			Reason: "datum failed: exit 1", OutputCommit: "out-1", Failed: 1}
+		got := recoveryTestSummary(t, recoveryEvidence{rec: rec, commit: &client.Commit{ID: "out-1", Repo: "train", Branch: "master", Finished: true, Lifecycle: client.CommitLifecycleFinished}})
+		kinds := recoveryActionKinds(got.SuggestedActions)
+		if !containsString(kinds, client.RecoveryActionInspectFailedDatums) {
+			t.Fatalf("legacy failed count missing inspect_failed_datums: %v", kinds)
+		}
+		if containsString(kinds, client.RecoveryActionRetryFailed) {
+			t.Fatalf("legacy counter-only record offered retry: %+v", got.SuggestedActions)
+		}
+	})
+
+	t.Run("datum result failure without datum state does not offer retry", func(t *testing.T) {
+		rec := &jobRec{ID: "job-result-only", Pipeline: "train", State: stateFailure,
+			Reason: "datum failed: exit 1", OutputCommit: "out-1",
+			DatumIDs: []string{"d1"}, DatumResults: map[string]datumState{"d1": {Outcome: stateFailure}}, Failed: 1}
+		got := recoveryTestSummary(t, recoveryEvidence{rec: rec, commit: &client.Commit{ID: "out-1", Repo: "train", Branch: "master", Finished: true, Lifecycle: client.CommitLifecycleFinished}})
+		if containsString(recoveryActionKinds(got.SuggestedActions), client.RecoveryActionRetryFailed) {
+			t.Fatalf("unselectable datum result offered retry: %+v", got.SuggestedActions)
+		}
+	})
+
+	t.Run("upstream propagation never offers retry", func(t *testing.T) {
+		rec := &jobRec{ID: "job-up-synthetic", Pipeline: "train", State: stateFailure,
+			Reason: "upstream job prev failed: datum x failed: exit 1", OutputCommit: "out-up",
+			DatumIDs: []string{"d1"}, DatumStates: map[string]string{"d1": stateFailure}, Failed: 1}
+		assessment := recoveryTestAssessment("execution_failed", false,
+			client.AssessmentReason{Code: "producer_failed", Blocking: true, Message: rec.Reason})
+		commit := &client.Commit{ID: "out-up", Repo: "train", Branch: "master", Finished: true, Lifecycle: client.CommitLifecycleFinished}
+		got := recoveryTestSummary(t, recoveryEvidence{rec: rec, assessment: assessment, commit: commit})
+		kinds := recoveryActionKinds(got.SuggestedActions)
+		if containsString(kinds, client.RecoveryActionRetryFailed) {
+			t.Fatalf("upstream failure offered retry: %+v", got.SuggestedActions)
+		}
+		if !containsString(kinds, client.RecoveryActionInspectInputs) {
+			t.Fatalf("upstream failure missing inspection action: %v", kinds)
+		}
+	})
+
+	t.Run("killed and quality rejection without failed datums offer no retry", func(t *testing.T) {
+		killed := &jobRec{ID: "job-killed", Pipeline: "train", State: stateKilled, Reason: "job cancelled",
+			OutputCommit: "out-k", DatumIDs: []string{"d1", "d2"}, DatumStates: map[string]string{"d1": stateSuccess, "d2": stateRunning}}
+		commit := &client.Commit{ID: "out-k", Repo: "train", Branch: "master", Finished: true, Empty: true, Lifecycle: client.CommitLifecycleFinished}
+		kgot := recoveryTestSummary(t, recoveryEvidence{rec: killed, assessment: recoveryTestAssessment("execution_failed", false,
+			client.AssessmentReason{Code: "producer_killed", Blocking: true, Message: killed.Reason}), commit: commit})
+		if containsString(recoveryActionKinds(kgot.SuggestedActions), client.RecoveryActionRetryFailed) {
+			t.Fatalf("killed job offered retry: %+v", kgot.SuggestedActions)
+		}
+		quality := &jobRec{ID: "job-quality", Pipeline: "train", State: stateFailure, Reason: "quality gate failed",
+			OutputCommit: "out-q", DatumIDs: []string{"d1"}, DatumStates: map[string]string{"d1": stateSuccess}, Processed: 1,
+			Quality: &client.JobQuality{State: client.QualityStateFailed, Passed: false}}
+		qcommit := &client.Commit{ID: "out-q", Repo: "train", Branch: "master", Finished: true, Lifecycle: client.CommitLifecycleAbandoned}
+		qgot := recoveryTestSummary(t, recoveryEvidence{rec: quality, commit: qcommit})
+		qkinds := recoveryActionKinds(qgot.SuggestedActions)
+		if containsString(qkinds, client.RecoveryActionRetryFailed) || containsString(qkinds, client.RecoveryActionInspectFailedDatums) {
+			t.Fatalf("quality rejection without failed datums offered retry/datum actions: %v", qkinds)
+		}
+	})
+
+	t.Run("missing logs and non-partial output omit their actions", func(t *testing.T) {
+		rec := basePartial()
+		rec.Outcome = &client.JobOutcome{SchemaVersion: 1, Execution: "partial_failure", DataQuality: "passed",
+			Publication: client.PublicationOutcomePublished, OutputCommitLifecycle: client.CommitLifecycleFinished}
+		ev := partialEvidence(rec)
+		ev.logsAvailable = false
+		commit := &client.Commit{ID: "out-1", Repo: "train", Branch: "master", Finished: true, Lifecycle: client.CommitLifecycleFinished}
+		// Publish partial output (still partial) but drop logs.
+		ev.commit = commit
+		got := recoveryTestSummary(t, ev)
+		kinds := recoveryActionKinds(got.SuggestedActions)
+		if containsString(kinds, client.RecoveryActionInspectLogs) {
+			t.Fatalf("missing logs offered inspect_logs: %v", kinds)
+		}
+		// Complete output with a failed job cannot be partial; no partial action.
+		rec.Processed, rec.Failed = 2, 0
+		rec.DatumStates = map[string]string{"d1": stateSuccess, "d2": stateSuccess}
+		complete := recoveryTestSummary(t, recoveryEvidence{rec: rec, commit: commit})
+		if containsString(recoveryActionKinds(complete.SuggestedActions), client.RecoveryActionInspectPartialOutput) {
+			t.Fatalf("non-partial output offered partial action: %+v", complete.SuggestedActions)
+		}
+	})
+}
+
+func TestRecoverySummaryActionIdentifierQuoting(t *testing.T) {
+	t.Run("valid shell-unsafe identifiers are single-quoted", func(t *testing.T) {
+		jobID := `job '1"; touch pwned`
+		commitID := `out '1; echo pwned`
+		rec := &jobRec{
+			ID: jobID, Pipeline: "train", Version: 2, State: stateFailure,
+			Reason: "datum d2 failed: exit 1", OutputCommit: commitID,
+			DatumIDs: []string{"d1", "d2"}, DatumStates: map[string]string{"d1": stateSuccess, "d2": stateFailure},
+			Processed: 1, Failed: 1,
+			Outcome: &client.JobOutcome{SchemaVersion: 1, Execution: "partial_failure", DataQuality: "passed",
+				Publication: client.PublicationOutcomeRetained, OutputCommitLifecycle: client.CommitLifecycleRetained,
+				PartialOutputPolicy: "retain"},
+		}
+		assessment := recoveryTestAssessment("execution_failed", false,
+			client.AssessmentReason{Code: "producer_failed", Blocking: true, Message: rec.Reason})
+		disp := recoveryTestDisposition(client.DispositionCompletenessPartial, "partial_output", "partial output", "partial_output", "producer_failed")
+		commit := &client.Commit{ID: commitID, Repo: "train", Branch: "master", Finished: true, Lifecycle: client.CommitLifecycleRetained}
+		got := recoveryTestSummary(t, recoveryEvidence{rec: rec, assessment: assessment, disposition: disp, commit: commit, logsAvailable: true})
+		wantJob := `'job '\''1"; touch pwned'`
+		wantCommit := `'out '\''1; echo pwned'`
+		want := []client.RecoveryAction{
+			{Kind: client.RecoveryActionInspectInputs, Label: "Inspect inputs and job evidence", Command: "sandman explain job " + wantJob},
+			{Kind: client.RecoveryActionInspectLogs, Label: "Inspect logs", Command: "sandman logs " + wantJob},
+			{Kind: client.RecoveryActionInspectFailedDatums, Label: "Inspect failed datums", Command: "sandman datum list " + wantJob},
+			{Kind: client.RecoveryActionInspectPartialOutput, Label: "Inspect partial output", Command: "sandman explain commit " + wantCommit},
+			{Kind: client.RecoveryActionRetryFailed, Label: "Retry failed datums with a failed-only replay", Command: "sandman job replay " + wantJob + " --failed-only", SafetyNote: recoveryRetrySafetyNote},
+		}
+		if !reflect.DeepEqual(got.SuggestedActions, want) {
+			t.Fatalf("quoted actions = %+v, want %+v", got.SuggestedActions, want)
+		}
+		if got.JobID != jobID || got.Output.Commit != commitID {
+			t.Fatalf("summary identifiers not preserved verbatim: %+v", got)
+		}
+	})
+
+	t.Run("invalid identifiers omit only affected actions", func(t *testing.T) {
+		baseRec := func(id, commitID string) *jobRec {
+			return &jobRec{
+				ID: id, Pipeline: "train", Version: 2, State: stateFailure,
+				Reason: "datum d2 failed: exit 1", OutputCommit: commitID,
+				DatumIDs: []string{"d1", "d2"}, DatumStates: map[string]string{"d1": stateSuccess, "d2": stateFailure},
+				Processed: 1, Failed: 1,
+				Outcome: &client.JobOutcome{SchemaVersion: 1, Execution: "partial_failure", DataQuality: "passed",
+					Publication: client.PublicationOutcomeRetained, OutputCommitLifecycle: client.CommitLifecycleRetained,
+					PartialOutputPolicy: "retain"},
+			}
+		}
+		assessment := recoveryTestAssessment("execution_failed", false,
+			client.AssessmentReason{Code: "producer_failed", Blocking: true, Message: "producer failed"})
+		disp := recoveryTestDisposition(client.DispositionCompletenessPartial, "partial_output", "partial output", "partial_output", "producer_failed")
+		commit := func(id string) *client.Commit {
+			return &client.Commit{ID: id, Repo: "train", Branch: "master", Finished: true, Lifecycle: client.CommitLifecycleRetained}
+		}
+		for _, badJob := range []string{"../job", "job/1", "job\\1", "job\n1", ".hidden", "", strings.Repeat("j", 257)} {
+			rec := baseRec(badJob, "out-ok")
+			got := recoveryTestSummary(t, recoveryEvidence{rec: rec, assessment: assessment, disposition: disp, commit: commit("out-ok"), logsAvailable: true})
+			kinds := recoveryActionKinds(got.SuggestedActions)
+			if !reflect.DeepEqual(kinds, []string{client.RecoveryActionInspectPartialOutput}) {
+				t.Fatalf("job id %q actions = %v, want only partial output", badJob, kinds)
+			}
+		}
+		for _, badCommit := range []string{"../out", "out/1", "out\n1", ".out", strings.Repeat("o", 257)} {
+			rec := baseRec("job-ok", badCommit)
+			got := recoveryTestSummary(t, recoveryEvidence{rec: rec, assessment: assessment, disposition: disp, commit: commit(badCommit), logsAvailable: true})
+			kinds := recoveryActionKinds(got.SuggestedActions)
+			want := []string{
+				client.RecoveryActionInspectInputs,
+				client.RecoveryActionInspectLogs,
+				client.RecoveryActionInspectFailedDatums,
+				client.RecoveryActionRetryFailed,
+			}
+			if !reflect.DeepEqual(kinds, want) {
+				t.Fatalf("commit id %q actions = %v, want %v", badCommit, kinds, want)
+			}
+		}
+	})
+
+	t.Run("commands and safety notes never include secret material", func(t *testing.T) {
+		const sentinel = "sentinel-recovery-command-secret-42"
+		rec := &jobRec{
+			ID: "job-ok", Pipeline: "train", Version: 2, State: stateFailure,
+			Reason: "datum d2 failed: token=" + sentinel, OutputCommit: "out-ok",
+			DatumIDs: []string{"d1", "d2"}, DatumStates: map[string]string{"d1": stateSuccess, "d2": stateFailure},
+			Processed: 1, Failed: 1,
+			Outcome: &client.JobOutcome{SchemaVersion: 1, Execution: "partial_failure", DataQuality: "passed",
+				Publication: client.PublicationOutcomeRetained, OutputCommitLifecycle: client.CommitLifecycleRetained,
+				PartialOutputPolicy: "retain"},
+		}
+		got := recoveryTestSummary(t, recoveryEvidence{rec: rec, commit: &client.Commit{ID: "out-ok", Repo: "train", Finished: true, Lifecycle: client.CommitLifecycleRetained}, logsAvailable: true})
+		raw, _ := json.Marshal(got.SuggestedActions)
+		if strings.Contains(string(raw), sentinel) {
+			t.Fatalf("secret sentinel leaked into recovery actions: %s", raw)
+		}
+		for _, action := range got.SuggestedActions {
+			if strings.Contains(action.Command, sentinel) || strings.Contains(action.SafetyNote, sentinel) {
+				t.Fatalf("secret sentinel leaked into action %+v", action)
+			}
+		}
+	})
+}
+
 // API/client surface coverage: recovery is present on failed/killed job
 // inspection and explain with identical values, omitted for healthy/other
 // terminal states, and never breaks existing fields.
@@ -608,8 +843,12 @@ func TestRecoverySummaryAPISurfaces(t *testing.T) {
 		t.Fatalf("recovery actions empty: %v", jobRecovery)
 	}
 	last := actions[len(actions)-1].(map[string]any)
-	if last["kind"] != client.RecoveryActionRetryFailed {
+	if last["kind"] != client.RecoveryActionRetryFailed || last["command"] != "sandman job replay "+jobID+" --failed-only" ||
+		last["safetyNote"] != recoveryRetrySafetyNote {
 		t.Fatalf("last action = %v", last)
+	}
+	if actions[0].(map[string]any)["command"] != "sandman explain job "+jobID {
+		t.Fatalf("first action = %v", actions[0])
 	}
 	var decodedJob client.Job
 	raw := mustMarshalInspect(t, jobDoc)

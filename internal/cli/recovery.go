@@ -126,6 +126,9 @@ func printRecoverySummary(w io.Writer, r *client.RecoverySummary) {
 		if action.Kind == client.RecoveryActionRetryFailed {
 			explainPrintln(w, redactText("      warning: creates a new job on a replay branch; does not retry this job in place"))
 		}
+		if action.SafetyNote != "" {
+			explainPrintln(w, redactText("      note: "+action.SafetyNote))
+		}
 	}
 }
 

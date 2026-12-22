@@ -34,7 +34,8 @@ func TestRecoverySummaryJSONShape(t *testing.T) {
 		},
 		SuggestedActions: []RecoveryAction{{
 			Kind: RecoveryActionRetryFailed, Label: "Retry failed datums with a failed-only replay",
-			Command: "sandman job replay job-1 --failed-only",
+			Command:    "sandman job replay job-1 --failed-only",
+			SafetyNote: "replay preflight may refuse with unreplayable items",
 		}},
 	}
 	for name, v := range map[string]any{
@@ -94,7 +95,8 @@ func TestRecoverySummaryJSONShape(t *testing.T) {
 			t.Fatalf("%s suggestedActions = %v", name, rec["suggestedActions"])
 		}
 		action := actions[0].(map[string]any)
-		if action["kind"] != "retry_failed" || action["command"] != "sandman job replay job-1 --failed-only" {
+		if action["kind"] != "retry_failed" || action["command"] != "sandman job replay job-1 --failed-only" ||
+			action["safetyNote"] != "replay preflight may refuse with unreplayable items" {
 			t.Fatalf("%s action = %v", name, action)
 		}
 	}
@@ -139,5 +141,22 @@ func TestRecoverySummaryBackwardCompatibleOmissionAndDecode(t *testing.T) {
 		roundTrip.Recovery.Output.State != RecoveryOutputNone ||
 		!reflect.DeepEqual(roundTrip.Recovery.Promotion.Reasons, []RecoveryReason{}) {
 		t.Fatalf("round-trip recovery = %+v", roundTrip.Recovery)
+	}
+	// An action without a safetyNote omits the additive field (old daemons and
+	// non-retry actions remain wire-compatible).
+	noNote := mustJSON(t, RecoveryAction{Kind: RecoveryActionInspectLogs, Label: "Inspect logs", Command: "sandman logs j1"})
+	var actionDoc map[string]any
+	if err := json.Unmarshal(noNote, &actionDoc); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := actionDoc["safetyNote"]; ok {
+		t.Fatalf("empty safetyNote was not omitted: %s", noNote)
+	}
+	var oldAction RecoveryAction
+	if err := json.Unmarshal([]byte(`{"kind":"retry_failed","label":"Retry","command":"sandman job replay j1 --failed-only"}`), &oldAction); err != nil {
+		t.Fatalf("legacy action decode: %v", err)
+	}
+	if oldAction.SafetyNote != "" || oldAction.Kind != RecoveryActionRetryFailed {
+		t.Fatalf("legacy action = %+v", oldAction)
 	}
 }

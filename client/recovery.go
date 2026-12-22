@@ -151,8 +151,12 @@ type RecoveryQuarantine struct {
 }
 
 // RecoveryAction is one advisory, deterministic inspection/recovery hint.
+// SafetyNote is an optional bounded fixed caveat (for example, the replay
+// preflight conditions that can still refuse a failed-only retry); it is
+// never free-form reason text or secret material.
 type RecoveryAction struct {
-	Kind    string `json:"kind"`
-	Label   string `json:"label"`
-	Command string `json:"command"`
+	Kind       string `json:"kind"`
+	Label      string `json:"label"`
+	Command    string `json:"command"`
+	SafetyNote string `json:"safetyNote,omitempty"`
 }
