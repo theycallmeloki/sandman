@@ -171,13 +171,15 @@ The generated [qualification matrix](docs/contributing/qualification-matrix.md) 
 per-feature maturity and evidence levels; supported releases and mixed-version
 behavior are defined by [upgrade compatibility](docs/operations/upgrade-compatibility.md)
 and the [compatibility support policy](docs/contributing/compatibility-support-policy.md).
-The full capability index is in [Documentation](#documentation).
+Capability pages and their status labels are indexed in the
+[documentation home](docs/README.md) and listed under [Documentation](#documentation).
 
 | Label | Current scope |
 | --- | --- |
 | **Stable** | Content-addressed [data plane](docs/reference/data-plane.md), [pipelines and DAGs](docs/guides/pipelines.md), [projects](docs/guides/project-definition.md), daemon/worker fleet, [observing](docs/guides/observing.md), [backfill](docs/guides/backfill.md)/[promotion](docs/guides/promotion.md), [operations and backup](docs/operations/operations.md), [CLI](docs/reference/cli-reference.md)/API/[SDK](docs/guides/sdk.md), and the seven source [connector](docs/connectors/README.md) guides. |
 | **Preview** | Opt-in bounded `rbac`/session/OIDC slice, [dataset replication](docs/guides/dataset-replication.md), [shared object-store](docs/operations/shared-object-storage.md) filesystem mirror, [capacity planning](docs/operations/capacity-planning.md), [disk pressure](docs/operations/disk-pressure.md), and [revision assessment](docs/guides/revision-assessment.md). |
-| **Experimental / Design** | [Broker adapter](docs/architecture/broker-adapter.md) and [federation prototype](docs/architecture/federated-execution-prototype.md) are Experimental. [Approvals](docs/architecture/deployment-approvals-and-risk-gates.md), [replication trust](docs/architecture/dataset-replication-and-trust.md), [shared-object transfer](docs/architecture/shared-object-storage-and-transfer.md), and [identity/RBAC](docs/adr/0015-project-scoped-identity-and-access.md) are Design records with the bounded slices above. |
+| **Experimental** | [Broker adapter](docs/architecture/broker-adapter.md) and [federation prototype](docs/architecture/federated-execution-prototype.md) are Experimental. |
+| **Design** | [Approvals](docs/architecture/deployment-approvals-and-risk-gates.md), [replication trust](docs/architecture/dataset-replication-and-trust.md), [shared-object transfer](docs/architecture/shared-object-storage-and-transfer.md), [producer dispositions](docs/architecture/producer-disposition-design.md), and [identity/RBAC](docs/adr/0015-project-scoped-identity-and-access.md) are Design records; see [Feature boundaries](docs/architecture/feature-boundaries.md) for the bounded implemented slices. |
 
 **Key limitations**
 
@@ -203,9 +205,10 @@ are in [examples/](examples/). By reader intent:
 1. **Start locally:** [Quickstart](docs/getting-started/quickstart.md), [Local workflows](docs/getting-started/local-workflows.md), [Progression guide](docs/getting-started/progression-guide.md).
 2. **Run and inspect:** [Workflows](docs/guides/workflows.md), [Project definition](docs/guides/project-definition.md), [Pipelines](docs/guides/pipelines.md), [Observing](docs/guides/observing.md), [Trace](docs/guides/trace.md), [Reproduce and replay](docs/guides/reproduce-replay.md), [Artifacts CLI](docs/guides/artifacts-cli.md).
 3. **Add machines:** [Installation](docs/getting-started/installation.md), [Worker placement](docs/operations/worker-placement.md), [Rolling upgrades](docs/operations/rolling-upgrades.md).
-4. **Operate and promote:** [Operations](docs/operations/operations.md), [State ownership](docs/operations/state-ownership.md), [Backup](docs/operations/backup.md), [Operations runbook](docs/operations/runbook-operations.md), [Promotion](docs/guides/promotion.md), [Producer dispositions](docs/architecture/producer-disposition-design.md), [Backfill](docs/guides/backfill.md), [Watch](docs/guides/watch.md).
+4. **Operate and promote:** [Operations](docs/operations/operations.md), [State ownership](docs/operations/state-ownership.md), [Backup](docs/operations/backup.md), [Operations runbook](docs/operations/runbook-operations.md), [Promotion](docs/guides/promotion.md), [Backfill](docs/guides/backfill.md), [Watch](docs/guides/watch.md).
 5. **Reference:** [Data plane](docs/reference/data-plane.md), [CLI reference](docs/reference/cli-reference.md), [Correctness invariants](docs/architecture/correctness-invariants.md), [Context packs](docs/guides/context-packs.md), [SDK](docs/guides/sdk.md), [Connectors](docs/connectors/README.md), [ADRs](docs/adr/).
-6. **Security:** [Threat model](docs/concepts/sandman-threat-model.md), [Authentication](docs/operations/authentication.md), [Public/private boundary](docs/contributing/public-private-boundary.md), [Feature boundaries](docs/architecture/feature-boundaries.md).
+6. **Design records:** [Approvals and risk gates](docs/architecture/deployment-approvals-and-risk-gates.md), [dataset replication and trust](docs/architecture/dataset-replication-and-trust.md), [shared object storage and transfer](docs/architecture/shared-object-storage-and-transfer.md), [producer dispositions](docs/architecture/producer-disposition-design.md), [federation and remote trust](docs/architecture/federated-execution-and-remote-trust.md), [capacity management and scheduling](docs/architecture/capacity-management-and-scheduling.md).
+7. **Security:** [Threat model](docs/concepts/sandman-threat-model.md), [Authentication](docs/operations/authentication.md), [Public/private boundary](docs/contributing/public-private-boundary.md), [Feature boundaries](docs/architecture/feature-boundaries.md).
 
 ## Contributing
 
@@ -223,11 +226,11 @@ one control plane per LAN. The daemon owns the Docker socket, so reaching the
 daemon or a worker is effectively equivalent to running containers as a
 privileged user on that host. HTTP Basic Auth and the bounded opt-in `rbac` slice gate parts of the
 HTTP surface, and optional `SANDMAN_WORKER_TOKEN` (a shared plaintext secret)
-gates worker registration and `/exec`, but the text job protocol is outside
-HTTP auth, there is no daemon TLS, no per-worker identity/mTLS, no complete
-route authorization, and no physical tenant isolation. Workspaces and
-environments scope ownership and configuration, not tenancy. Keep ports 4242
-and worker exec ports private.
+gates worker registration, cache/object routes, and `/exec` (worker `/service`
+has no token check), but the text job protocol is outside HTTP auth, there is
+no daemon TLS, no per-worker identity/mTLS, no complete route authorization,
+and no physical tenant isolation. Workspaces and environments scope ownership
+and configuration, not tenancy. Keep ports 4242 and worker exec ports private.
 
 Secrets live in the control plane's secret store, never in `sandman.yaml`;
 backups omit secret material. See the [threat model](docs/concepts/sandman-threat-model.md),

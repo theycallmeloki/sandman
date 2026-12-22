@@ -1,10 +1,11 @@
 # Naming and engineering-archive policy
 
-Status: active. Applies to every tracked file in this repository: product and
-operator documentation, ADRs, code and comments, tests, benchmarks, fixtures,
-schemas and testdata, the `Makefile`, CI workflows, and scripts. It governs the
-working tree and new changes; published git history, tags, and release assets
-are not rewritten to satisfy it.
+Status: Stable — active policy. Applies to every tracked file in this
+repository: product and operator documentation, ADRs, code and comments,
+tests, benchmarks, fixtures, schemas and testdata, the `Makefile`, CI
+workflows, and scripts. It governs the working tree and new changes;
+published git history, tags, and release assets are not rewritten to satisfy
+it.
 
 This policy defines the boundary between **current product surfaces**, which
 name behavior, and the **engineering archive**, which preserves development

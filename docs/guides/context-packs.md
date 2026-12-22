@@ -1,10 +1,11 @@
 # Context packs
 
-Status: v2 (Phase B). A context pack is a small, versioned description of
-what a class of subject means, what evidence is required for it, and what
-would settle each missing piece. Sandman evaluates a pack against a subject
-record and reports coverage, gaps, and the next actions. It is deterministic,
-offline, and has no database or model dependency.
+Status: Stable — current v2 context-pack contract. A context pack is a small,
+versioned description of what a class of subject means, what evidence is
+required for it, and what would settle each missing piece. Sandman evaluates a
+pack against a subject record and reports coverage, gaps, and the next
+actions. It is deterministic, offline, and has no database or model
+dependency.
 
 The public repository owns the mechanism, the schema, and the evaluator.
 Domain content — a deployment's terms, requirements, thresholds, and settling
@@ -41,7 +42,7 @@ context/
   terms.json           vocabulary
   relations.json       typed links between subject types
   requirements.json    what a subject type must satisfy
-  claims/*.json        optional evidence-bound certifications (Phase B)
+  claims/*.json        optional evidence-bound certifications
   subjects/<id>.json   optional subject records for MCP coverage_get
 ```
 
