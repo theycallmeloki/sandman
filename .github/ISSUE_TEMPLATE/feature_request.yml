@@ -1,0 +1,102 @@
+name: Feature request
+description: Propose a user-visible capability or behavior change, including the problem, workaround, compatibility, trust, and scope implications.
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Focus on the user problem and expected behavior rather than a specific implementation.
+        Keep this request public: do not include credentials, tokens, private keys, private hostnames or endpoints, customer data, or private roadmap details. See the [public/private boundary](https://github.com/theycallmeloki/sandman/blob/main/docs/security/public-private-boundary.md).
+
+        Sandman targets one team on a trusted private LAN with one control plane per LAN. Relevant background: [product positioning](https://github.com/theycallmeloki/sandman/blob/main/docs/product-positioning.md), [feature boundaries](https://github.com/theycallmeloki/sandman/blob/main/docs/feature-boundaries.md), [expansion priorities](https://github.com/theycallmeloki/sandman/blob/main/docs/expansion-priorities.md), and the [threat model](https://github.com/theycallmeloki/sandman/blob/main/docs/security/sandman-threat-model.md).
+
+  - type: textarea
+    id: problem-workload
+    attributes:
+      label: User problem and workload
+      description: What are you trying to do, for whom, and at what scale? Describe the workload shape (data volume, pipeline stages, machines/workers, CPU/GPU) and what fails or is missing today.
+      placeholder: |
+        Example: I run a weekly ingestion pipeline over ~50 GB of CSV files on three CPU workers, and...
+    validations:
+      required: true
+
+  - type: textarea
+    id: current-workaround
+    attributes:
+      label: Current workaround
+      description: How do you handle this today (commands, scripts, other tools, manual steps)? What does it cost you or where does it break down? If there is no workaround, say so.
+      placeholder: |
+        Example: A shell script calls `sandman put` and `sandman run`, then parses logs because...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed-behavior
+    attributes:
+      label: Proposed behavior
+      description: Describe the user-visible outcome — expected CLI/API/dashboard behavior, error or edge cases, and how someone would know it worked. Keep implementation choices open.
+      placeholder: |
+        Example: `sandman pipeline show` should report X; when a worker is missing it should fail with Y...
+    validations:
+      required: true
+
+  - type: textarea
+    id: compatibility-migration
+    attributes:
+      label: Compatibility and migration implications
+      description: Does this change CLI, API, project config, state, provenance, or defaults? Note breaking changes, opt-in defaults, migration/rollback, and existing state; write "No compatibility impact" if none.
+      placeholder: |
+        Example: Existing `sandman.yaml` files keep working; the new field is optional and defaults to...
+    validations:
+      required: true
+
+  - type: textarea
+    id: security-trust
+    attributes:
+      label: Security and trust implications
+      description: Which trust boundaries, auth modes, secrets, listeners/ports, container privileges, egress, or isolation guarantees change? Say "None identified" if none. Never paste secrets or private endpoints.
+      placeholder: |
+        Example: Adds no new listener; relies on the existing RBAC boundary for... Residual risk:...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: scope-alignment
+    attributes:
+      label: Scope and deferred-bets alignment
+      description: How does this relate to the current scope and the deferred bets recorded in the feature boundaries, expansion priorities, and threat model?
+      options:
+        - Fits current product scope and trust boundary
+        - Extends an existing bounded or opt-in slice
+        - Would activate or expand a deferred bet or deferral condition
+        - Unsure — needs maintainer triage
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope-details
+    attributes:
+      label: Scope and deferred-bets details
+      description: Name the relevant doc section or boundary. Could a bounded slice deliver the value without expanding the trust boundary or reopening a deferral? Link related issues/ADRs.
+      placeholder: |
+        Example: Relates to docs/feature-boundaries.md#capacity-management; a bounded slice would...
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: What other approaches, existing features, or ecosystem tools did you consider, and why are they not sufficient?
+      placeholder: |
+        Example: Using cron plus `sandman run` works until... A separate scheduler would add...
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: public-safety
+    attributes:
+      label: Public issue checklist
+      options:
+        - label: I have removed credentials, tokens, private keys, private endpoints/topology, customer data, and other private material from this request.
+          required: true
