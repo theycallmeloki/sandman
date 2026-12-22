@@ -33,6 +33,9 @@ func TestQuickstartLocalFirstOnce(t *testing.T) {
 	t.Setenv("PATH", fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", home)
 	t.Setenv("SANDMAN_STATE", hostState)
+	// Any accidental real docker invocation must fail instead of touching the
+	// operator's live Docker daemon; the shim above ignores DOCKER_HOST.
+	t.Setenv("DOCKER_HOST", "unix://"+filepath.Join(t.TempDir(), "no-real-docker.sock"))
 	env := cleanSandmanEnv("SANDMAN_STATE=" + hostState)
 
 	out, errOut, code := workflowRunCLI(t, root, env, "init", "python-etl", "demo")
@@ -143,5 +146,70 @@ func TestQuickstartLocalFirstOnce(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("dev --once human output missing %q:\n%s", want, out)
 		}
+	}
+}
+
+// TestQuickstartDockerUnavailableOffline covers the Docker gating documented
+// in docs/quickstart.md through the real CLI binary and no docker executable:
+// init and validate complete offline without touching host state, while a
+// placed pipeline's dev --once fails in preflight with an actionable
+// prerequisite error, starts no children, and leaves no dev directory behind.
+func TestQuickstartDockerUnavailableOffline(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hostState := filepath.Join(t.TempDir(), "host-state")
+	// An empty PATH guarantees docker is unavailable to the binary.
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("HOME", home)
+	t.Setenv("SANDMAN_STATE", hostState)
+	env := cleanSandmanEnv("SANDMAN_STATE=" + hostState)
+
+	out, errOut, code := workflowRunCLI(t, root, env, "init", "python-etl", "demo")
+	if code != 0 || errOut != "" {
+		t.Fatalf("init without docker exit=%d stderr=%q\nstdout=%s", code, errOut, out)
+	}
+	projectDir := filepath.Join(root, "demo")
+	out, errOut, code = workflowRunCLI(t, projectDir, env, "validate", "sandman.yaml")
+	if code != 0 || errOut != "" {
+		t.Fatalf("validate without docker exit=%d stderr=%q\nstdout=%s", code, errOut, out)
+	}
+	if !strings.Contains(out, "ok: sandman.yaml") {
+		t.Fatalf("validate output missing ok line:\n%s", out)
+	}
+
+	out, errOut, code = workflowRunCLI(t, projectDir, env, "dev", "--once", "--port", "0", "--json")
+	if code != 1 || out != "" {
+		t.Fatalf("dev without docker exit=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+	var envelope jsonErrorEnvelope
+	if err := json.Unmarshal([]byte(errOut), &envelope); err != nil {
+		t.Fatalf("dev without docker stderr envelope: %v\n%s", err, errOut)
+	}
+	if envelope.Error.Code != ErrorCodeOperation || envelope.Error.ExitCode != 1 {
+		t.Fatalf("dev without docker envelope = %+v", envelope.Error)
+	}
+	for _, want := range []string{
+		"prerequisite failed",
+		"docker CLI not found on PATH",
+		"placement labels=cpu",
+		"images=python:3.12-slim",
+	} {
+		if !strings.Contains(envelope.Error.Message, want) {
+			t.Fatalf("dev without docker message missing %q: %+v", want, envelope.Error)
+		}
+	}
+	for _, path := range []string{
+		filepath.Join(projectDir, ".sandman", "dev"),
+		hostState,
+	} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("Docker-unavailable dev touched %s: %v", path, err)
+		}
+	}
+	if entries, _ := os.ReadDir(home); len(entries) != 0 {
+		t.Fatalf("dev without docker wrote into HOME: %v", entries)
 	}
 }

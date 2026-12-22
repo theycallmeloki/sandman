@@ -7,16 +7,26 @@ release gates, and release cutting.
 ## Build, vet, and test
 
 ```sh
-make build               # static binary
-go vet ./...             # sanity
-go test ./conformance/   # behaviour contract: boots a daemon, drives the API
+make build                     # static binary
+go vet ./...                   # sanity
+make test-local-first-smoke    # offline init -> validate -> dev --once smoke
+go test ./conformance/         # behaviour contract: boots a daemon, drives the API
 ```
 
+`make test-local-first-smoke` is the bounded, deterministic check for the
+documented local-first quickstart: it uses the local `docker` CLI shim and
+isolated `HOME`/state (no real Docker, network, or host-state changes),
+verifies `init`/`validate` and `dev --once`, and covers the
+Docker-unavailable preflight failure. It requires `python3`; the Go test skips
+with an explicit diagnostic if it is missing. See
+[docs/quickstart.md](docs/quickstart.md#verify-the-quickstart-offline).
+
 Focused test targets (see the `Makefile` for the full list, including
-`test-lifecycle`, `test-architecture`, `test-json-contracts`,
-`test-workflow-invariants`, `test-contracts`, `test-compatibility`,
-`test-deep-check`, `test-backup-properties`, and qualification targets) let
-you run the relevant contract without the whole suite.
+`test-local-first-smoke`, `test-lifecycle`, `test-architecture`,
+`test-json-contracts`, `test-workflow-invariants`, `test-contracts`,
+`test-compatibility`, `test-deep-check`, `test-backup-properties`, and
+qualification targets) let you run the relevant contract without the whole
+suite.
 
 ## Behavior contract
 

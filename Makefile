@@ -134,6 +134,20 @@ test-workflow-invariants:
 	@echo "==> long-chain workflow invariant harness, retained-revision provenance, and boundary fault matrix"
 	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestWorkflowInvariant(LongChain|BoundaryFaults|RetainedRevisionsAndProvenance)$$' .
 
+# test-local-first-smoke: bounded offline/deterministic verification of the
+# primary local-first quickstart (docs/quickstart.md): init -> validate ->
+# dev --once. Uses the local docker CLI shim from the internal/cli tests and
+# isolated HOME/state, so it needs no real Docker daemon, network access, or
+# host state; the same target also verifies the documented Docker-unavailable
+# preflight failure (init/validate still pass, dev fails cleanly before
+# starting children). Requires python3 for the embedded template scripts; the
+# Go test skips with an explicit message when python3 is absent. Wired into
+# release-qualify, scripts/release-check.sh, and CI correctness.
+.PHONY: test-local-first-smoke
+test-local-first-smoke:
+	@echo "==> local-first offline smoke (init -> validate -> dev --once)"
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestQuickstart' ./internal/cli
+
 # test-json-contracts: stable JSON output/error-envelope contracts
 # (docs/json-contracts.md). The unanchored regex picks up both
 # TestJSONContract* and Test*JSONContract* names across the root, client, CLI,
@@ -357,7 +371,7 @@ qualify-m11: test-deep-check test-backup-properties test-compatibility test-comp
 # profile, `make test-compatibility-releases` or the compatibility-releases
 # workflow for the real released-binary matrix, and CI/nightly for the
 # docker-backed conformance shards.
-release-qualify: check-lifecycle-docs-policy test-third-audit qualify-m10 qualify-m11 test-contracts test-lifecycle test-workflow-invariants test-json-contracts test-architecture test-reference-document-intelligence test-benchmark-history check-qualification-registry check-qualification-matrix
+release-qualify: check-lifecycle-docs-policy test-third-audit qualify-m10 qualify-m11 test-contracts test-lifecycle test-workflow-invariants test-local-first-smoke test-json-contracts test-architecture test-reference-document-intelligence test-benchmark-history check-qualification-registry check-qualification-matrix
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and

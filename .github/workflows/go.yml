@@ -178,6 +178,15 @@ jobs:
         timeout-minutes: 10
         run: make test-workflow-invariants
 
+      # Bounded offline/deterministic local-first quickstart smoke
+      # (docs/quickstart.md): init/validate offline plus bounded dev --once
+      # through the local docker CLI shim with isolated HOME/state, and the
+      # documented Docker-unavailable preflight failure. No real Docker,
+      # network, or host-state dependency.
+      - name: Local-first quickstart smoke (offline, Docker shim)
+        timeout-minutes: 10
+        run: make test-local-first-smoke
+
       # JSON output/error-envelope contracts (docs/json-contracts.md).
       - name: JSON output contracts
         run: make test-json-contracts
