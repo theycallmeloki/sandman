@@ -2,10 +2,10 @@
 
 Sandman is a single-team control plane and worker fleet for a trusted
 private network, with an isolated local development mode. Each node runs
-the same static binary. One daemon per LAN is the normal shape; workers
-execute containers placed by that daemon. There is no Kubernetes, external
-database, message broker, or external coordinator required for the core
-workflow.
+the same static binary. One daemon per LAN is the normal shape; the daemon's
+local runner and registered workers execute containers placed by its control
+plane. There is no Kubernetes, external database, message broker, or separate
+coordinator service required for the core workflow.
 
 For the user-facing role definitions, see
 [product-positioning.md](product-positioning.md#execution-model-make-these-roles-explicit).
@@ -18,10 +18,10 @@ For concrete sequencing and data structures, see
 | --- | --- | --- |
 | **Direct peer execution** (`sandman run <node>`) | Opens the job protocol to a daemon node and streams an ephemeral container with live stdin/stdout/stderr, signals, and exit code. The shell chooses placement. | Not a queued pipeline job; no repository commit, provenance record, or retry. Cannot target a worker's placement endpoint directly. |
 | **Ad-hoc worker execution** (`sandman run --worker <name>`) | Resolves a registered execution worker through the control plane and calls its `/exec` endpoint with live output. | Not placed by a pipeline; no commit or provenance. |
-| **Embedded control plane** (`sandman daemon`, `sandman dev`) | The single binary contains the daemon, API, embedded read-only dashboard, discovery, and state handling. `dev` starts an isolated loopback control plane and local worker under `.sandman/dev/`. `init` and `validate` are offline. | Not a SaaS control plane or external database; not required for scaffolding or validation. |
+| **Embedded control plane** (`sandman daemon`, `sandman dev`) | The single binary contains the daemon, API, embedded read-only dashboard, discovery, and state handling. `dev` starts an isolated loopback control plane and local worker under `.sandman/dev/`. `init` and `validate` are offline. | Not a SaaS control plane, database, or separate coordinator service; not required for scaffolding or validation. |
 | **Managed pipeline execution** | Pipelines subscribe to input revisions. The daemon creates a job, freezes input bindings, places it on the local runner or a matching registered worker, runs datums in the transform container, commits `OUT`, records provenance and a manifest, and propagates success downstream. | Not an automatic cluster scheduler; no preemption, autoscaling, or cross-pipeline resource broker. Parallelism and resource requests are per pipeline; backfill is explicit. |
 | **Worker participation** | `sandman worker` registers with a control plane, advertises address, placement labels, capabilities, and GPUs, and executes containers for placed jobs and `/exec`. | Not a second daemon and does not serve the job protocol for `sandman run <node>`. Does not schedule the fleet by itself. |
-| **External infrastructure** | Local use needs Linux/macOS, the binary, Docker, and the declared image locally or pullable. Multi-machine use adds network reachability and a private LAN (mDNS on one L2 segment, or `sandman attach`/static `-control`). | No Kubernetes, external database, broker, scheduler daemon, cloud account, object store, or identity provider is required for core workflows. S3, OIDC, and published service ports are optional. |
+| **External infrastructure** | Local use needs Linux/macOS, the binary, Docker, and the declared image locally or pullable. Multi-machine use adds network reachability and a private LAN (mDNS on one L2 segment, or `sandman attach`/static `-control`). | No Kubernetes, external database, message broker, separate scheduler service, cloud account, object store, or identity provider is required for core workflows. S3, OIDC, and published service ports are optional. |
 
 ## Design principles
 

@@ -19,11 +19,12 @@ inspect.
 
 - **Local requirements:** Linux or macOS, Docker, and `python:3.12-slim`
   available locally (or network access to pull it).
-- **Distributed:** run `sandman daemon` on one host and `sandman worker` on
-  machines with CPU or GPU capacity; no Kubernetes, database, broker, or
-  cloud account is required for the core workflow.
-- **Trust:** built for one team on a private LAN. The daemon owns the Docker
-  socket; keep fabric ports private. See [Security](#security).
+- **Distributed:** run one `sandman daemon` control plane on a host and
+  `sandman worker` on machines with CPU or GPU capacity; no Kubernetes,
+  database, broker, or cloud account is required for the core workflow.
+- **Trust:** built for one team on a private LAN with one control plane per
+  LAN. The daemon owns the Docker socket; keep fabric ports private. See
+  [Security](#security).
 
 Next: [Quickstart](docs/quickstart.md) ·
 [Local workflows](docs/local-workflows.md) ·
@@ -47,9 +48,10 @@ updates an install in place. State defaults to `/var/lib/sandman` on Linux and
 overrides); the control plane listens on `:4242`.
 
 Add a worker on a machine with Docker by running `sandman worker -control
-http://<control-plane-host>:4242 -name <node> -advertise <worker-host>:4343
--label cpu` (repeatable `-label`/`-gpu`). Set `SANDMAN_WORKER_TOKEN` on both
-ends whenever `-advertise` exposes `/exec` off-host.
+http://<control-plane-host>:4242 -name <node> -port 4343 -advertise
+<worker-host>:4343 -label cpu` (repeatable `-label`/`-gpu`). Set the same
+`SANDMAN_WORKER_TOKEN` on both ends whenever `-advertise` exposes `/exec`
+off-host.
 
 See [Installation](docs/installation.md) for systemd/launchd, macOS notes,
 GPU prerequisites, ports/firewall guidance, and updates.
@@ -97,14 +99,15 @@ revisions, managed pipeline triggers, and per-output traceability.
 | --- | --- | --- |
 | Shell + `ssh` + `docker run` | Transparent process control on owned machines. | Immutable revisions, pipeline triggers, datums, provenance, and a queryable execution record while keeping the shell-like `run` verb. |
 | Git/DVC-style data versioning | Versioned files and content deduplication. | Executable transforms tied to revisions, container execution on workers, downstream propagation, and traceability. |
-| Airflow/Kubeflow/Kubernetes stacks | Rich orchestration, scheduling, autoscaling, and ecosystem integrations. | A single static binary with no Kubernetes, database, or external coordinator for one team's private machines; jobs are containers and outputs are commits. |
+| Airflow/Kubeflow/Kubernetes stacks | Rich orchestration, scheduling, autoscaling, and ecosystem integrations. | A single static binary with an embedded control plane—no Kubernetes, external database, or separate cluster scheduler—for one team's private machines; jobs are containers and outputs are commits. |
 | Cloud-managed pipelines | Managed infrastructure, scaling, and hosted services. | Data and execution stay on machines the team owns; no cloud account or managed control plane is required for the core workflow. |
 | Notebook or ad-hoc scripts | Fast iteration while developing. | Repeatable execution identity (pipeline version, input commits, image digest, worker), revisioned outputs, comparison, promotion, and backfill. |
 
 The core workflow needs no Kubernetes, external database, message broker,
-scheduler daemon, cloud account, object store, or identity provider; one
-daemon per LAN is the normal shape. S3/object-storage connectors, external
-OIDC, and published service ports are optional integrations. The tradeoff is
+separate scheduler service, cloud account, object store, or identity
+provider; the embedded daemon control plane owns placement, and one daemon
+per LAN is the normal shape. S3/object-storage connectors, external OIDC, and
+published service ports are optional integrations. The tradeoff is
 intentional: Sandman is smaller and more inspectable than a cluster
 orchestrator, and assumes a trusted private network, explicit placement, and
 pipelines described as container transforms. See
@@ -117,39 +120,57 @@ supported workloads.
    snapshot; a branch points at a commit and a tag names one.
 2. **A pipeline is a container transform triggered by a revision.** Inputs are
    repo/branch/glob (or union/cross/join/group/cron/size/git/spout). A job
-   runs the image and command, writes `OUT` as a new commit in the pipeline's
-   output repository, and records what produced it.
-3. **The daemon coordinates and workers execute.** A daemon provides the
-   control plane, API, discovery, and dashboard; a worker registers and runs
-   containers. One daemon per LAN is the normal shape.
+   runs the image and command per datum, writes `OUT` as a new commit in the
+   pipeline's output repository, and records what produced it.
+3. **The daemon coordinates and executes; workers extend it.** Each node runs
+   the same binary. A daemon provides the embedded control plane, API,
+   discovery, and read-only dashboard and can run placed jobs on its local
+   runner; a worker registers with it and runs containers placed by it. One
+   daemon per LAN is the normal shape.
 4. **Everything is files and provenance.** State is plain files, not an
    external database; output commits carry lineage to inputs, pipeline
    versions, execution participants, and image digests.
 
 Execution roles are distinct:
 
-- **Direct peer execution:** `sandman run <node> -- <image> <cmd...>` streams
-  an ephemeral container over the daemon job protocol with live stdio,
-  signals, and exit code. `sandman run --worker <name>` targets a worker's
-  `/exec` endpoint ad hoc. Neither produces a commit or provenance.
-- **Embedded control plane:** one binary contains the daemon, API, read-only
-  dashboard, discovery, and state handling. `sandman daemon` runs it as a
-  service; `sandman dev` starts an isolated loopback control plane and local
-  worker under `.sandman/dev/`; `init` and `validate` are offline.
-- **Managed pipeline execution:** pipelines subscribe to revisions. On a
-  matching commit or trigger, the daemon freezes inputs, places a job on the
-  local runner or a matching worker, runs datums in the container, commits
-  `OUT`, records provenance and a manifest, and propagates downstream.
-  Parallelism/resources are per pipeline; backfill is explicit.
-- **Worker participation:** a worker registers with a control plane,
-  advertises address, labels, capabilities, and GPUs, and executes placed jobs
-  and `/exec`; it has no control-plane duties.
+- **Direct peer execution:** `sandman run <node> -- <image> <cmd...>` opens
+  the daemon job protocol and streams an ephemeral container with live stdio,
+  signals, and exit code (the shell chooses placement); `run --worker <name>`
+  resolves a registered worker via the control plane and calls `/exec` ad hoc.
+  Neither queues a pipeline job or records a commit/provenance; `run <node>`
+  cannot target a worker's placement endpoint.
+- **Embedded control plane:** one binary holds the daemon, API, read-only
+  dashboard, discovery, and state. `sandman daemon` runs it as a service;
+  `sandman dev` starts an isolated loopback control plane and local worker
+  under `.sandman/dev/`; `init` and `validate` are offline. It is not a SaaS
+  control plane, database, or separate coordinator service.
+- **Managed pipeline execution:** on a matching revision or trigger, the daemon
+  freezes input bindings, places a job on its local runner or a matching
+  worker, runs datums in the transform container, commits `OUT`, records
+  provenance and a manifest, and propagates success downstream; failures and
+  retries are recorded. It is not an automatic cluster scheduler: no
+  preemption, autoscaling, or cross-pipeline resource broker; parallelism and
+  resources are per pipeline, and historical backfill is explicit.
+- **Worker participation:** `sandman worker` registers with a control plane,
+  advertises address, labels, capabilities, and GPUs, and runs placed jobs and
+  `/exec` requests. It has no control-plane duties, does not serve the job
+  protocol for `sandman run <node>`, and does not schedule the fleet itself.
+- **External infrastructure:** local use needs Linux or macOS, the binary,
+  Docker, and the declared image available locally or pullable; multi-machine
+  use adds a reachable private LAN (mDNS on one L2 segment, or
+  `attach`/static `-control` for routed hosts). Kubernetes, external databases,
+  message brokers, separate scheduler services, cloud accounts, object stores,
+  and identity providers are not required for the core workflow; S3/object
+  storage, OIDC, and published service ports are optional.
 
 `apply` deploys a project, `promote` moves a same-repository branch pointer,
-and `put` transfers data. The daemon serves the JSON API, dashboard, and job
-protocol on `:4242`; nodes discover over mDNS and converge over TCP. See
-[Architecture](docs/architecture.md), [Pipelines](docs/pipelines.md), and
-[Data plane](docs/data-plane.md).
+and `put` transfers data. The daemon serves the JSON API, dashboard, and
+line-oriented job protocol on `:4242`; worker placement and `/exec` use the
+worker's advertised exec port. Core deployment assumes one control plane per
+LAN on a trusted private network: reaching the daemon or a worker is
+effectively equivalent to running containers as a privileged user on that
+host. See [Architecture](docs/architecture.md), [Pipelines](docs/pipelines.md),
+and [Data plane](docs/data-plane.md).
 
 ## Common use cases
 
@@ -186,13 +207,16 @@ See [Workflows](docs/workflows.md),
 
 **Limitations**
 
-- mDNS is link-local; `attach` covers routed hosts. One daemon per LAN is normal.
+- mDNS is link-local; `attach` covers routed hosts. One daemon per LAN is
+  normal; core workflows assume a single control plane, not multi-control-plane
+  federation.
 - Trusted-LAN defaults: no daemon TLS, no per-worker identity/mTLS, partial
   route authorization in the opt-in `rbac` slice, and the text job protocol is
   outside HTTP Basic Auth. Keep `4242` and worker exec ports private.
-- No automatic cluster scheduler: no preemption, autoscaling, or node
-  provisioning. Placement uses labels, resources, and worker scoring; each
-  pipeline queues one job at a time, and backfill is explicit.
+- The daemon is not an automatic cluster scheduler: no preemption,
+  autoscaling, or node provisioning. Placement uses labels, resources, and
+  worker scoring; each pipeline queues one job at a time, and backfill is
+  explicit.
 - Fabric `run` artifacts stay in node scratch; only explicitly declared job
   artifacts in durable storage are listed/fetched by `sandman artifacts` and
   `fetch`. Pipeline outputs are repo commits retrieved with `get`.
@@ -228,13 +252,16 @@ adding content.
 
 ## Security
 
-Sandman is built for one team on a private network. The daemon owns the
-Docker socket, so reaching the daemon or a worker is effectively equivalent
-to running containers as a privileged user on that host. HTTP Basic Auth and
-bounded opt-in RBAC gate parts of the HTTP surface, and `SANDMAN_WORKER_TOKEN`
-gates worker registration and `/exec`, but there is no daemon TLS, no
-per-worker identity/mTLS, no complete route authorization, and no physical
-tenant isolation. Keep ports 4242 and 9595 private.
+Sandman is built for one team on a private network with one control plane per
+LAN. The daemon owns the Docker socket, so reaching the daemon or a worker is
+effectively equivalent to running containers as a privileged user on that
+host. HTTP Basic Auth and the bounded opt-in `rbac` slice gate parts of the
+HTTP surface, and optional `SANDMAN_WORKER_TOKEN` (a shared plaintext secret)
+gates worker registration and `/exec`, but the text job protocol is outside
+HTTP auth, there is no daemon TLS, no per-worker identity/mTLS, no complete
+route authorization, and no physical tenant isolation. Workspaces and
+environments scope ownership and configuration, not tenancy. Keep ports 4242
+and worker exec ports private.
 
 Secrets live in the control plane's secret store, never in `sandman.yaml`;
 backups omit secret material. See the [threat model](docs/security/sandman-threat-model.md),
