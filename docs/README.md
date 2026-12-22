@@ -148,6 +148,7 @@ source connector.
 | [Cost estimates and comparisons](reference/cost-estimates.md) | Current | Estimating and comparing job or backfill cost from measured usage. |
 | [Pipeline quality gates](reference/quality-gates.md) | Current | `quality` blocks, minimum quality expectations, and expectation enforcement. |
 | [Cross-release compatibility matrix](reference/compatibility.md) | Current | Tested compatibility across releases and product surfaces. |
+| [Capability maturity and support-matrix schema](reference/capability-support-matrix-schema.md) | Design | Proposed schema and validation contract for capability maturity, support scope, recovery, compatibility, evidence, and trust assumptions. |
 | [Dataset analysis and trace JSON contracts](reference/dataset-analysis-contracts.md) | Current | Machine-readable contracts for read-only dataset analysis and trace commands. |
 | [Dataset page APIs and views](reference/dataset-page-api.md) | Current | Read-only dataset page API endpoints, schema version 1, and bounded file views. |
 | [Dataset profiling](reference/dataset-profiling.md) | Current | Compute-on-read profiling of a resolved dataset revision. |
