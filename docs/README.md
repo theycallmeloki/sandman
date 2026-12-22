@@ -268,6 +268,7 @@ requirement.
 | [Test environment and determinism](contributing/test-environment.md) | Current | Environment assumptions and determinism knobs for bounded verification. |
 | [Release qualification gates](contributing/release-qualification.md) | Current | Deterministic gates that must pass before a release. |
 | [Public/private boundary policy](contributing/public-private-boundary.md) | Current (active policy) | Release checklist and rules for what may enter the repository, CI logs, images, and releases. |
+| [Documentation history and archive policy](contributing/documentation-history-policy.md) | Stable (active policy) | Separation of current documentation from historical/archived records, extraction into current guarantees and ADRs, and review/migration rules. |
 | [Evidence and qualification levels](contributing/qualification-levels.md) | Current | Evidence ladder and L1-L6 qualification level definitions. |
 | [Feature qualification matrix](contributing/qualification-matrix.md) | Generated | Matrix mechanically derived from the qualification registry and evidence records. Do not hand-edit. |
 | [Qualification evidence](contributing/qualification-evidence.md) | Historical / evidence | Dated L3/L4 real daemon/CLI and multi-machine/mixed-version evidence records. |
@@ -327,6 +328,11 @@ procedures and approval roles live in
 - When adding a document, add it to the matching section above and label its
   maturity using the legend and the conventions in
   [documentation-conventions.md](documentation-conventions.md).
+- Keep historical investigation, audit, recheck, and planning records in the
+  [engineering archive](audits/archive/README.md) or git history; do not create
+  new numbered audit documents. Follow
+  [documentation-history-policy.md](contributing/documentation-history-policy.md)
+  for extraction, linking, and migration rules.
 - Keep generated files (`state-ownership.md`, `qualification-matrix.md`)
   synchronized from their sources instead of editing them by hand.
 - Run `scripts/check-lifecycle-docs-policy.sh --static-only` after changes that
