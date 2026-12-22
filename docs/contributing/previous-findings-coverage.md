@@ -54,11 +54,11 @@ closed on a zero-match selector.
   classification consistency yet. The limitation is recorded in
   [`correctness-invariants.md`](../architecture/correctness-invariants.md#revision-assessment-and-production-eligibility)
   and [`revision-assessment.md`](../guides/revision-assessment.md).
-- **Assessment CLI selector gap.** `TestJobInspectRevisionAssessmentCLI`
-  (`internal/cli/assessment_test.go`) is retained and runs in the full unit
-  suite, but `make test-revision-assessment-surfaces` does not match its
-  `TestJobInspect...` name. See the selector gaps in
-  [`regression-coverage-map.md`](regression-coverage-map.md#selector-and-coverage-gaps-report-only-tests-unchanged).
+- **Assessment CLI selection.** `TestJobInspectRevisionAssessmentCLI`
+  (`internal/cli/assessment_test.go`) is retained and selected by
+  `make test-revision-assessment-surfaces` after the selector cleanup. See the
+  remaining selector gaps in
+  [`regression-coverage-map.md`](regression-coverage-map.md#remaining-selector-and-coverage-gaps).
 - **Deep-check disposition companion selection.** The disposition deep-check
   tests in `internal/consistency/dispositions_test.go` are retained in the
   full unit suite but are not selected by `make test-deep-check`.
