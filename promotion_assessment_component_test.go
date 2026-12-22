@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -289,6 +290,92 @@ func TestQualityEvidenceUnknownAndOptionalContractParity(t *testing.T) {
 		if !plan.Applyable || !pj.Eligible || pj.QualityState != quality.OutcomeAbsentPolicy ||
 			len(pj.BlockingReasons) != 0 {
 			t.Fatalf("plan producer = %+v plan=%+v", pj, plan.Validation)
+		}
+	})
+}
+
+// TestPromotionAssessmentModelDispositionPrecedenceAndDeletion pins the
+// integrated producer assessment model: durable disposition evidence is part
+// of the central eligibility verdict, failed outcomes outrank unavailable
+// evidence, and deleting a managed producer never turns missing disposition
+// evidence into a passing or skipped result.
+func TestPromotionAssessmentModelDispositionPrecedenceAndDeletion(t *testing.T) {
+	t.Run("failed producer outranks missing disposition", func(t *testing.T) {
+		f := newPromotionDispositionFixture(t)
+		jobID := "job-model-failed-missing-disp"
+		commitID := f.managedCommit(t, jobID, "train", "abandoned")
+		job := f.writeJob(t, jobID, "train", commitID, stateFailure, false)
+		f.writeJobRecord(t, job)
+		plan := dispositionPlan(t, f.h, "data@"+commitID, "data@production")
+		if plan.Applyable || plan.Validation.Outcome != promotion.OutcomeFailed ||
+			len(plan.Blocking) == 0 || plan.Blocking[0].Code != "validation_failed" {
+			t.Fatalf("plan = applyable=%t validation=%+v blocking=%+v",
+				plan.Applyable, plan.Validation, plan.Blocking)
+		}
+		var pj *client.PromotionProducerJob
+		for i := range plan.Provenance.ProducerJobs {
+			if plan.Provenance.ProducerJobs[i].JobID == jobID {
+				pj = &plan.Provenance.ProducerJobs[i]
+			}
+		}
+		if pj == nil || pj.Eligible ||
+			!promotionTestContains(pj.BlockingReasons, "producer_failed") ||
+			!promotionTestContains(pj.BlockingReasons, "producer_disposition_missing") {
+			t.Fatalf("producer = %+v", pj)
+		}
+		check := promotionTestFindCheck(t, plan.Validation.Checks, "producer:"+jobID)
+		if check.Status != promotion.OutcomeFailed ||
+			!strings.Contains(check.Reason, "producer_failed") ||
+			!strings.Contains(check.Reason, "producer_disposition_missing") {
+			t.Fatalf("producer check = %+v", check)
+		}
+	})
+
+	t.Run("deleted producer with missing disposition stays fail-closed", func(t *testing.T) {
+		f := newPromotionDispositionFixture(t)
+		jobID := "job-model-delete-missing-disp"
+		commitID := f.managedCommit(t, jobID, "train", "finished")
+		job := f.writeJob(t, jobID, "train", commitID, stateSuccess, false)
+		f.writeJobRecord(t, job)
+		source := "data@" + commitID
+
+		before := dispositionPlan(t, f.h, source, "data@production")
+		if before.Applyable || before.Validation.Outcome != promotion.OutcomeUnavailable {
+			t.Fatalf("before-deletion plan = %+v", before)
+		}
+		if err := os.RemoveAll(f.d.jobDir(job.ID)); err != nil {
+			t.Fatalf("remove job dir: %v", err)
+		}
+		f.d.removeJobIndex(job.ID)
+		f.d.observeProvenanceJobDeleted(job)
+
+		after := dispositionPlan(t, f.h, source, "data@production")
+		if after.Applyable || after.Validation.Outcome != promotion.OutcomeUnavailable ||
+			len(after.Blocking) == 0 || after.Blocking[0].Code != "validation_unavailable" {
+			t.Fatalf("after-deletion plan = %+v", after)
+		}
+		var pj *client.PromotionProducerJob
+		for i := range after.Provenance.ProducerJobs {
+			if after.Provenance.ProducerJobs[i].JobID == jobID {
+				pj = &after.Provenance.ProducerJobs[i]
+			}
+		}
+		if pj == nil || pj.Eligible || pj.ProducerRecordAvailable {
+			t.Fatalf("after-deletion producer = %+v", pj)
+		}
+		for _, want := range []string{
+			"producer_disposition_missing", "producer_state_missing",
+			"producer_record_deleted", "manifest_missing",
+		} {
+			if !promotionTestContains(pj.BlockingReasons, want) {
+				t.Fatalf("after-deletion producer missing reason %q: %+v", want, pj)
+			}
+		}
+		check := promotionTestFindCheck(t, after.Validation.Checks, "producer:"+jobID)
+		if check.Status != promotion.OutcomeUnavailable ||
+			!strings.Contains(check.Reason, "producer_disposition_missing") ||
+			!strings.Contains(check.Reason, "producer_record_deleted") {
+			t.Fatalf("after-deletion producer check = %+v", check)
 		}
 	})
 }

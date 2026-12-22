@@ -158,6 +158,44 @@ func TestEvaluateDispositionGateMatrix(t *testing.T) {
 			t.Fatalf("result = %+v", res)
 		}
 	})
+	t.Run("unknown completeness fails closed", func(t *testing.T) {
+		rec := testDispositionRecord()
+		rec.Completeness = disposition.CompletenessUnknown
+		rec.Reason = disposition.Reason{Code: "producer_record_deleted"}
+		rec.BlockingReasons = []string{"producer_disposition_unknown"}
+		res := EvaluateDispositionGate(testDispositionGateInput(rec))
+		if !res.Blocked || res.Status != OutcomeUnavailable ||
+			!containsString(res.Reasons, "producer_disposition_unknown") {
+			t.Fatalf("result = %+v", res)
+		}
+	})
+	t.Run("mismatched subject blocks", func(t *testing.T) {
+		rec := testDispositionRecord()
+		rec.OutputCommit = "ffff9999eeee8888"
+		res := EvaluateDispositionGate(testDispositionGateInput(rec))
+		if !res.Blocked || res.Status != OutcomeUnavailable ||
+			!containsString(res.Reasons, "producer_disposition_mismatch") {
+			t.Fatalf("result = %+v", res)
+		}
+	})
+	t.Run("deleted producing job with complete record fails closed", func(t *testing.T) {
+		in := testDispositionGateInput(testDispositionRecord())
+		in.ProducerRecordAvailable = false
+		in.Job = &DispositionGateJob{Present: false}
+		res := EvaluateDispositionGate(in)
+		if !res.Blocked || res.Status != OutcomeUnavailable ||
+			!containsString(res.Reasons, "producer_record_deleted") {
+			t.Fatalf("result = %+v", res)
+		}
+	})
+	t.Run("unknown publication outcome blocks", func(t *testing.T) {
+		rec := testDispositionRecord()
+		rec.Publication.Outcome = "mystery"
+		res := EvaluateDispositionGate(testDispositionGateInput(rec))
+		if !res.Blocked || !containsString(res.Reasons, "producer_disposition_mismatch") {
+			t.Fatalf("result = %+v", res)
+		}
+	})
 }
 
 func containsString(values []string, want string) bool {

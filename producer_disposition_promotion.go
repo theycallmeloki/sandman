@@ -484,12 +484,15 @@ func dispositionIssueProducer(issue promotionDispositionIssue, sourceCommit stri
 	}
 }
 
-// evaluateProducerDisposition adapts durable scan/job/assessment evidence
-// into the authoritative pure promotion disposition gate. The gate itself
-// lives in internal/promotion; this adapter only resolves daemon I/O.
-func (d *daemon) evaluateProducerDisposition(sourceRec *store.CommitRec, scan promotionDispositionScan, pj *client.PromotionProducerJob, jobRec *jobRec, assessmentRec *assessment.Assessment) (blocked bool, status string, reasons []string, detail string) {
+// producerDispositionGateInput adapts durable scan/job/assessment evidence
+// into the structured input of the authoritative pure promotion disposition
+// gate. The gate and its integration into producer eligibility live in
+// internal/promotion; this adapter only resolves daemon I/O. An empty input
+// (never a fail-open complete record) is returned when evidence cannot be
+// scoped to a source commit and producer.
+func (d *daemon) producerDispositionGateInput(sourceRec *store.CommitRec, scan promotionDispositionScan, pj *client.PromotionProducerJob, jobRec *jobRec, assessmentRec *assessment.Assessment) promotion.DispositionGateInput {
 	if pj == nil || sourceRec == nil {
-		return false, "", nil, ""
+		return promotion.DispositionGateInput{}
 	}
 	jobID := pj.JobID
 	issues := scan.issuesForJob(jobID)
@@ -533,6 +536,5 @@ func (d *daemon) evaluateProducerDisposition(sourceRec *store.CommitRec, scan pr
 			ExecutionOutcome:    assessmentRec.Execution.Outcome,
 		}
 	}
-	res := promotion.EvaluateDispositionGate(in)
-	return res.Blocked, res.Status, res.Reasons, res.Detail
+	return in
 }

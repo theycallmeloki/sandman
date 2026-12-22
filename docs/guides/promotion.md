@@ -399,8 +399,115 @@ Enforced by: `TestPromotionManagedDispositionEligibilityMatrix`,
 `TestPromotionManagedDispositionAnchorMismatchAndMultipleProducers`,
 `TestPromotionManualRevisionRemainsPromotable`,
 `TestProducerDeletionCannotBypassPromotionValidation`,
-`TestProducerDispositionPromotionInvariantMatrix`, and
-`TestProducerDispositionPromotionInvariantLegacyBackfill`.
+`TestProducerDispositionPromotionInvariantMatrix`,
+`TestProducerDispositionPromotionInvariantLegacyBackfill`, and
+`TestPromotionAssessmentModelDispositionPrecedenceAndDeletion`.
+
+#### Promotion assessment model (inputs, reasons, precedence)
+
+Producer eligibility is one pure decision in `internal/promotion`:
+`EvaluateProducerEligibility` combines the revision-assessment projection
+(`EvaluateAssessment`), verified quality evidence, manifest availability,
+terminal producer state, and (for managed outputs) the durable producer
+disposition gate (`EvaluateDispositionGate`). The daemon owns read-only I/O
+and hands the component structured evidence; it does not re-derive producer
+eligibility or disposition verdicts.
+
+Inputs:
+
+- **Revision assessment** — persisted
+  `<state>/assessments/<jobId>.json` (strictly decoded, subject-bound, and
+  authoritative) or the read-only promotion legacy derivation. Load failures
+  (`assessment_unavailable` / `assessment_subject_mismatch`) fail closed with
+  `classification: "unverified"`.
+- **Quality evidence** — verified `qualityState` (`passed`, `failed`,
+  `absent_policy`, `unavailable`, `wrong_revision`, `mismatched_hash`),
+  report-hash availability/current hash anchor, and declared contract outcome.
+- **Producer execution evidence** — terminal state, datum counts,
+  `partialOutput`, and manifest availability.
+- **Durable producer disposition** (managed outputs only) — scan issues
+  (missing, unreadable, unsupported, conflict, mismatch), the sealed record's
+  completeness/reasons/publication/quality verdict, surviving job and
+  assessment anchors, durable commit lifecycle/digest, and job-record
+  availability (`producer_record_deleted`). A managed producer with no
+  disposition evidence fails closed in the component as
+  `producer_disposition_missing`, even when a caller omitted the gate.
+- **Unmanaged/manual revisions** require no disposition and remain governed by
+  the existing validation/`allowEmpty`/override policy.
+
+Structured reasons:
+
+- Each blocking reason is `{Code, Source}` internally, where `Source` is one of
+  `assessment`, `disposition`, `producer`, `quality`, or `manifest`.
+- Duplicate codes are deduplicated; each code keeps the most authoritative
+  contributor source in order assessment → disposition → producer → quality →
+  manifest. The plan API projects sorted `blockingReasons[]` strings, and the
+  `producer:<jobId>` check detail carries assessment reasons plus disposition
+  detail.
+- Assessment reasons map to the stable promotion vocabulary
+  (`producer_failed`, `producer_killed`, `producer_skipped`, `partial_output`,
+  `quality_rejected`, `quality_evidence_unavailable`,
+  `quality_evidence_wrong_revision`, `quality_evidence_mismatched_hash`,
+  `manifest_missing`, and classification/evidence codes such as
+  `not_published`). Disposition issues add `producer_disposition_missing`,
+  `producer_disposition_unreadable`,
+  `producer_disposition_schema_unsupported`,
+  `producer_disposition_conflict`, `producer_disposition_mismatch`,
+  `producer_disposition_unknown`, plus `producer_record_deleted` and
+  `producer_state_missing` when the producing job record is gone.
+
+Precedence and fail-closed rules:
+
+1. Assessment classification precedence is
+   `unverified → quality_rejected → execution_failed → no_output →
+   not_published → production_ready`
+   ([revision-assessment.md](revision-assessment.md#classification-precedence)).
+2. Producer `eligible` is a conjunction: the assessment must be
+   production-eligible with no blocking reasons, state must be `success`,
+   quality and manifest evidence must be valid, and the durable disposition
+   gate must not block. `productionEligible` mirrors the assessment decision;
+   `eligible` is the combined promotion projection.
+3. The `producer:<jobId>` check status uses the most severe outcome
+   `failed > unavailable > passed`, independent of contributor order. Proven
+   negative disposition verdicts (failed/partial/abandoned/quality-rejected)
+   and failed assessment classifications are `failed`; missing, unreadable,
+   conflicting, mismatched, unknown, deleted-record, or unavailable evidence
+   is `unavailable`.
+4. Disposition scan/integrity issues take precedence over the recorded verdict
+   (the gate reports the issue codes and blocks). Subject, anchor, or lifecycle
+   mismatch blocks even when completeness is `complete`.
+5. Advisory/override policy changes only `applyable` and override audit state;
+   it never rewrites `eligible`, `productionEligible`, or blocking evidence.
+
+Legacy limitations and producer-deletion invariant:
+
+- Promotion's legacy derivation (`DeriveLegacyAssessment`) is intentionally
+  narrow: it uses only evidence promotion has verified and does not invent gaps
+  for archived pipeline versions or execution plans. A legacy producer can
+  therefore be `production_ready` in promotion while the full legacy
+  derivation used by inspect/explain reports `unverified`
+  (`pipeline_version_unavailable`). This divergence is explicit and tested;
+  persisted assessments remain authoritative.
+- When assessment and disposition both survive, subject, execution-state, or
+  outcome disagreement blocks as `producer_disposition_mismatch`. When the job
+  record or assessment is gone, the commit-keyed disposition plus surviving
+  evidence still governs, and a missing assessment is never grounds for
+  eligibility.
+- **Producer-deletion invariant:** deleting a producing job record, pipeline,
+  or commit; retention/GC; restart; backup/restore; or backfill never improves
+  eligibility and never drops blocking evidence for an existing managed output
+  revision. Output commit bytes, branch heads, and disposition bytes remain
+  unchanged. A deleted job with a `complete` disposition still fails closed
+  (`producer_record_deleted`, `manifest_missing`) because surviving
+  job/manifest evidence is gone; a deleted job with a missing disposition adds
+  `producer_disposition_missing`, `producer_state_missing`, and
+  `producer_record_deleted`. A managed revision is never reclassified as
+  manual/external. See
+  [correctness-invariants.md](../architecture/correctness-invariants.md#producer-disposition-authority-and-retention).
+- A disposition record is immutable authority, not a repair mechanism: the
+  promotion gate translates the recorded verdict and evidence and never
+  rewrites, backfills, or normalizes a disposition. Operator diagnostics and
+  backfill are separate bounded commands.
 
 #### Exceptional override (default off)
 
