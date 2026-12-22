@@ -62,6 +62,12 @@ The permanent reproduction fixture map remains active in the product docs:
 | [README migration map, 2026-12-21](planning/readme-migration-map-2026-12-21.md) | `docs/readme-migration-map.md` | Superseded planning artifact for an earlier README restructure; the planned destination docs now exist. Retained as history only. |
 | [Producer-disposition implementation plan, 2026-12-21](planning/producer-disposition-implementation-plan-2026-12-21.md) | Former test-matrix section 12 and residual section 13 review questions of `docs/producer-disposition-design.md` | Historical test-matrix mapping, work-package coverage map, and residual design-review questions split out of the active design record. The durable design and resolved constraints remain in [`producer-disposition-design.md`](../../architecture/producer-disposition-design.md). |
 
+### Benchmark investigations
+
+| Archived record | Original path | Provenance |
+| --- | --- | --- |
+| [Benchmark optimization investigations, 2026-12-17/18](benchmarks/optimization-investigations-2026-12-18.md) | Temporary optimization-pass sections appended to `docs/contributing/benchmarks.md` | Detailed profile findings, change narratives, tradeoffs, and follow-up notes from the 2026-12-17 index/scan and 2026-12-18 storage/CAS/transfer optimization passes. Sanitized measurements remain in [`benchmark-baselines.md`](../../contributing/benchmark-baselines.md). |
+
 ### Manual end-to-end testing
 
 | Archived record | Original path | Provenance |

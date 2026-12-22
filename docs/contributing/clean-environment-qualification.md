@@ -107,7 +107,7 @@ top-level fields:
 | `kind` | Always `sandman-clean-environment-qualification`. |
 | `binaryVersion` | Version reported by the measured binary. All samples must agree. |
 | `source` | Baseline kind/schema, baseline script path, and links to the metric and qualification docs. |
-| `provenance` | `capturedAt`, generator, baseline script, repository commit and worktree-dirty flag, host (hostname/OS/arch/kernel), toolchain (Go, Python, bash, `GOTOOLCHAIN`), and binary origin/path/sha256/build command. |
+| `provenance` | `capturedAt`, generator, baseline script, repository commit and worktree-dirty flag, host (OS/arch/kernel; hostname field present in generated output but redacted in checked-in evidence), toolchain (Go, Python, bash, `GOTOOLCHAIN`), and binary origin/path/sha256/build command. |
 | `measurement` | Isolation properties inherited from the baseline plus sample count and confirmation that samples ran in independent sandboxes. |
 | `expected` | Expected metric names and command counts (`total: 15`, `byMetric` per workflow). |
 | `samples[]` | One entry per sample with `sample` number, binary version, ordered metrics (wall_ms, command_count, command templates, verified assertions), total metric wall time, and command counts. |
@@ -169,10 +169,10 @@ The report's `limitations` section is authoritative and explicit. In summary:
 
 A three-sample isolated capture is checked in at
 [`testdata/qualification/clean-env-2026-12-21-cd3f1a2.json`](../../testdata/qualification/clean-env-2026-12-21-cd3f1a2.json)
-(2026-12-21, revision `cd3f1a22…`, `worktreeDirty=false`, binary sha256
-`b3809a3a…`, 15/15 operator commands, 6/6 metrics verified; summarized in
-[`qualification-evidence.md`](qualification-evidence.md) E18). The runner
-itself still does not promote anything and reports
+(2026-12-21, revision `cd3f1a22…`, `worktreeDirty=false`, hostname redacted,
+binary sha256 `b3809a3a…`, 15/15 operator commands, 6/6 metrics verified;
+summarized in [`qualification-evidence.md`](qualification-evidence.md) E18).
+The runner itself still does not promote anything and reports
 `l5OperatorQualified=false`/`l6ReleaseQualified=false`; the registry records
 L5 for the features whose workflows, runbook/stopwatch coverage, and
 limitations are satisfied by that capture (local project first-run,
@@ -182,26 +182,23 @@ because no feature-level release review/checklist signoff is recorded.
 `docs/qualification-matrix.json` reflects those recorded levels and the
 remaining gaps.
 
-## Suggested integration
+## Wiring and recording
 
-This task owns new files only and does not edit shared wiring. Suggested
-wiring for the parent release-qualification work:
+Bounded static gates `make check-qualification-matrix`
+(`scripts/qualification-matrix.sh --check`) and
+`scripts/qualification-matrix-test.sh` are wired into `release-qualify`,
+`scripts/release-check.sh`, and CI. `scripts/qualify-clean-env.sh` remains an
+opt-in qualification/measurement command (`make operator-qualify-clean-env`),
+not a per-PR timing gate; timings are samples and should not fail ordinary CI
+on noisy runners. `scripts/qualify-clean-env-test.sh`
+(`make qualify-clean-env-test`) exercises the runner offline with a stub
+baseline and runs one real isolated baseline sample when Go is available.
 
-- Add bounded static gates such as `make check-qualification-matrix`
-  (`scripts/qualification-matrix.sh --check`) and
-  `scripts/qualification-matrix-test.sh` to `release-qualify`,
-  `scripts/release-check.sh`, and the CI `correctness` job.
-- Keep `scripts/qualify-clean-env.sh` as an opt-in qualification/measurement
-  command (for example `make operator-qualify-clean-env`), not a per-PR timing
-  gate; timings are samples and should not fail ordinary CI on noisy runners.
-- Run `scripts/qualify-clean-env-test.sh` in the CI correctness or a dedicated
-  qualification self-test step; it exercises the runner offline with a stub
-  baseline and runs one real isolated baseline sample when Go is available.
-- Record captured qualification JSON with provenance and update feature
-  registry evidence/gaps only after the specific feature workflow and manual
-  limitations are covered. When L5/L6 evidence is added to the registry,
-  run `scripts/qualification-matrix.sh --write` so the matrix and docs stay
-  current, and verify with `--check`.
+Record captured qualification JSON with sanitized provenance and update feature
+registry evidence/gaps only after the specific feature workflow and manual
+limitations are covered. When L5/L6 evidence is added to the registry, run
+`scripts/qualification-matrix.sh --write` so the matrix and docs stay current,
+and verify with `--check`.
 
  ## CI/nightly workflow
 
