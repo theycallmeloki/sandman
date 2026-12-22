@@ -92,6 +92,9 @@ func cmdUpdate(args []string) {
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "usage: sandman update [--check]\n  check GitHub releases and install the latest build over %s\n  --check: report the latest release without installing\n", updateTarget())
 	}
+	if handleLegacyHelp(fs, args) {
+		return
+	}
 	_ = fs.Parse(args)
 
 	rel, err := latestRelease()

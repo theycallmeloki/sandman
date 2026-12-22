@@ -4,11 +4,11 @@ package cli
 //
 // The registry is the single source of truth for the user-facing command
 // surface: user-intention groups, command paths/names and synopses,
-// short/long/example help text, aliases, hidden/availability metadata, and
-// the legacy static usage rendered by main.go. Command constructors own flags
-// and runtime behavior; help metadata is applied from the registry by
-// ApplyCommandMetadata / ApplyRootCommandMetadata so Cobra help and static
-// usage render the same data.
+// short/long/example help text, aliases, hidden/availability metadata.
+// Command constructors own flags and runtime behavior; help metadata is
+// applied from the registry by ApplyCommandMetadata / ApplyRootCommandMetadata
+// so every top-level help surface (Cobra help, -h/--help, no-arg usage) renders
+// the same grouped data.
 //
 // Adding or renaming a command requires a CommandMetadata entry keyed by its
 // canonical path ("repo list", "promote rollback", ...). The registry tests
@@ -94,40 +94,6 @@ func (a CommandAvailability) valid() bool {
 	return a == AvailabilityGA || a == AvailabilityExperimental
 }
 
-// StaticSection identifies the legacy static-usage section a command appears
-// in. The sections preserve main.go's historical layout while static usage is
-// rendered from the registry; new/omitted commands have no Static metadata
-// and do not appear in static usage yet.
-type StaticSection string
-
-const (
-	StaticSectionFleet    StaticSection = "fleet"
-	StaticSectionWorkflow StaticSection = "workflow"
-	StaticSectionData     StaticSection = "data"
-)
-
-var staticSectionOrder = []StaticSection{
-	StaticSectionFleet,
-	StaticSectionWorkflow,
-	StaticSectionData,
-}
-
-func (s StaticSection) valid() bool {
-	return s == StaticSectionFleet || s == StaticSectionWorkflow || s == StaticSectionData
-}
-
-// StaticCommandHelp is the static-usage contribution for a top-level command.
-// Lines are complete rendered lines (including leading indentation) so the
-// historical static usage stays byte-for-byte stable until E3/E4 replace it
-// with grouped rendering from CommandGroup.
-type StaticCommandHelp struct {
-	Section StaticSection
-	// Order is the command's 1-based position within its section.
-	Order int
-	// Lines are complete usage lines emitted in order.
-	Lines []string
-}
-
 // CommandMetadata is the authoritative metadata for one command path.
 type CommandMetadata struct {
 	// Path is the canonical space-separated command path, e.g. "repo list"
@@ -161,8 +127,6 @@ type CommandMetadata struct {
 	// RootOnly marks metadata for commands constructed by main.go's root
 	// command (the legacy flag-parsing verbs) rather than Commands().
 	RootOnly bool
-	// Static is the command's contribution to the legacy static usage text.
-	Static *StaticCommandHelp
 }
 
 // Name returns the command's canonical name (the last path segment).
@@ -187,6 +151,17 @@ func (m CommandMetadata) Synopsis() string {
 		return m.Use
 	}
 	return m.Name()
+}
+
+// DisplayShort returns the description shown in grouped help listings. The
+// Short text is used verbatim for GA commands; experimental commands carry an
+// explicit availability suffix so every help surface advertises the same
+// lifecycle status.
+func (m CommandMetadata) DisplayShort() string {
+	if m.Availability == AvailabilityExperimental && !strings.Contains(m.Short, "(experimental)") {
+		return m.Short + " (experimental)"
+	}
+	return m.Short
 }
 
 // CommandRegistry is the immutable command metadata registry.
@@ -322,9 +297,46 @@ func IsCobraGeneratedCommand(path string) bool {
 	return strings.HasPrefix(path, "completion ")
 }
 
-// ApplyRootCommandMetadata installs the root command's registry metadata.
+// ApplyRootCommandMetadata installs the root command's registry metadata and
+// user-intention groups. Cobra panics when a command carries a GroupID whose
+// group was not added to the root, so groups are installed here before children
+// are attached. The generated help and completion commands are assigned the
+// same group as their registry metadata.
 func ApplyRootCommandMetadata(root *cobra.Command) {
 	applyMetadataToCommand(root, "sandman")
+	for _, g := range DefaultCommandRegistry.groups {
+		if root.ContainsGroup(string(g.ID)) {
+			continue
+		}
+		root.AddGroup(&cobra.Group{ID: string(g.ID), Title: g.Title})
+	}
+	if m, ok := CommandMetadataFor("completion"); ok && m.Group != "" {
+		root.SetHelpCommandGroupID(string(m.Group))
+		root.SetCompletionCommandGroupID(string(m.Group))
+	}
+}
+
+// ApplyGeneratedCommandMetadata initializes Cobra's generated help and
+// completion commands and installs the registry Short description and group on
+// them so grouped Cobra help and the static registry renderer agree. Their
+// generated flags, aliases, and runtime behavior are left untouched.
+func ApplyGeneratedCommandMetadata(root *cobra.Command) {
+	root.InitDefaultHelpCmd()
+	root.InitDefaultCompletionCmd()
+	for _, c := range root.Commands() {
+		name := c.Name()
+		if !IsCobraGeneratedCommand(name) {
+			continue
+		}
+		m, ok := CommandMetadataFor(name)
+		if !ok {
+			continue
+		}
+		c.Short = m.Short
+		if m.Group != "" {
+			c.GroupID = string(m.Group)
+		}
+	}
 }
 
 // ApplyCommandMetadata installs registry metadata on one top-level command
@@ -364,61 +376,79 @@ func applyMetadataToCommand(cmd *cobra.Command, path string) {
 	cmd.Hidden = m.Hidden
 	cmd.Deprecated = m.Deprecated
 	cmd.DisableFlagParsing = m.DisableFlagParsing
-	// GroupID is left unset until grouped Cobra root help is enabled
-	// (E3/E4); Cobra panics on a GroupID whose group was not added.
+	cmd.GroupID = ""
+	if m.Group != "" {
+		cmd.GroupID = string(m.Group)
+	}
 }
 
-// StaticUsage renders the legacy static usage text printed by main.go's -h /
-// --help / no-argument path from the registry's static sections.
+// StaticUsage renders the unified root help text used by main.go for
+// -h/--help, the no-argument usage path, and Cobra's `help` command. Commands
+// are grouped by user intention and described from the authoritative registry
+// so every top-level help surface is byte-for-byte identical.
 func StaticUsage(stateDir string) string {
-	var blocks []string
-	for _, section := range staticSectionOrder {
-		var entries []CommandMetadata
-		for _, m := range DefaultCommandRegistry.commands {
-			if m.Static != nil && m.Static.Section == section {
-				entries = append(entries, m)
+	root := RootCommandMetadata()
+
+	var names []string
+	for _, g := range DefaultCommandRegistry.groups {
+		for _, m := range DefaultCommandRegistry.TopLevelCommands(g.ID) {
+			if m.Hidden {
+				continue
 			}
-		}
-		sort.SliceStable(entries, func(i, j int) bool {
-			if entries[i].Static.Order != entries[j].Static.Order {
-				return entries[i].Static.Order < entries[j].Static.Order
-			}
-			return entries[i].Path < entries[j].Path
-		})
-		var lines []string
-		for _, m := range entries {
-			lines = append(lines, m.Static.Lines...)
-		}
-		if len(lines) > 0 {
-			blocks = append(blocks, strings.Join(lines, "\n"))
+			names = append(names, m.Name())
 		}
 	}
-	root := RootCommandMetadata()
-	return fmt.Sprintf(`%s
+	width := 0
+	for _, name := range names {
+		if len(name) > width {
+			width = len(name)
+		}
+	}
 
-usage: sandman [flags] <verb> [flags]
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n\n", root.Short)
+	b.WriteString("Usage:\n  sandman [command]\n")
+	for _, g := range DefaultCommandRegistry.groups {
+		cmds := DefaultCommandRegistry.TopLevelCommands(g.ID)
+		visible := cmds[:0]
+		for _, m := range cmds {
+			if !m.Hidden {
+				visible = append(visible, m)
+			}
+		}
+		if len(visible) == 0 {
+			continue
+		}
+		sort.SliceStable(visible, func(i, j int) bool {
+			return visible[i].Name() < visible[j].Name()
+		})
+		fmt.Fprintf(&b, "\n%s\n", g.Title)
+		for _, m := range visible {
+			fmt.Fprintf(&b, "  %-*s  %s\n", width, m.Name(), m.DisplayShort())
+		}
+	}
+	fmt.Fprintf(&b, `
+Flags:
+      --addr string                 control-plane address (overrides $SANDMAN_ADDR)
+      --auth-password string        control-plane HTTP Basic Auth password (prefer $SANDMAN_AUTH_PASSWORD or --auth-password-file)
+      --auth-password-file string   read the control-plane HTTP Basic Auth password from a file
+      --auth-token string           control-plane Bearer token (overrides $SANDMAN_AUTH_TOKEN)
+      --auth-token-file string      read the control-plane Bearer token from a file (default $SANDMAN_AUTH_TOKEN_FILE)
+      --auth-user string            control-plane HTTP Basic Auth user (overrides $SANDMAN_AUTH_USER)
+  -h, --help                        help for sandman
 
-global flags:
-  -addr <host:port>   control-plane address (default $SANDMAN_ADDR or 127.0.0.1:4242)
-  -auth-user <user>   HTTP Basic Auth user for the control plane (default $SANDMAN_AUTH_USER)
-  -auth-password <pw> HTTP Basic Auth password (default $SANDMAN_AUTH_PASSWORD;
-                      prefer the env or -auth-password-file to keep it out of argv)
-  -auth-password-file <path>  read the password from a file (default $SANDMAN_AUTH_PASSWORD_FILE)
-  -auth-token <token> control-plane Bearer token for service/session auth (default $SANDMAN_AUTH_TOKEN)
-  -auth-token-file <path> read the Bearer token from a file (default $SANDMAN_AUTH_TOKEN_FILE)
+Verb flags:
+  -state <dir>                      state directory (default %s)
 
-verbs:
-%s
-
-flags (per verb):
-  -state <dir>        state directory (default %s)
-`, root.Short, strings.Join(blocks, "\n\n"), stateDir)
+Use "sandman [command] --help" for more information about a command.
+`, stateDir)
+	return b.String()
 }
 
 // ValidateCommandRegistry checks the default registry's internal consistency
 // and that it covers the supplied top-level command tree (and vice versa).
-// Cobra-generated help/completion commands are exempt; the "completion"
-// metadata entry exists for static help only.
+// Cobra-generated help/completion commands are exempt; their metadata entries
+// describe the generated commands in help.
 func ValidateCommandRegistry(cmds []*cobra.Command) error {
 	return validateRegistryAndTree(DefaultCommandRegistry, cmds, "")
 }
@@ -433,6 +463,11 @@ func ValidateRootCommandRegistry(root *cobra.Command) error {
 		return err
 	}
 	var problems []string
+	for _, g := range DefaultCommandRegistry.groups {
+		if !root.ContainsGroup(string(g.ID)) {
+			problems = append(problems, fmt.Sprintf("root command missing registry group %q (%s)", g.ID, g.Title))
+		}
+	}
 	if rm, ok := DefaultCommandRegistry.Lookup("sandman"); !ok {
 		problems = append(problems, `missing metadata for root command "sandman"`)
 	} else {
@@ -545,6 +580,9 @@ func validateCommandTree(c *cobra.Command, path string, r *CommandRegistry) []st
 	if c.DisableFlagParsing != m.DisableFlagParsing {
 		problems = append(problems, fmt.Sprintf("command %q DisableFlagParsing does not match registry", path))
 	}
+	if c.GroupID != string(m.Group) {
+		problems = append(problems, fmt.Sprintf("command %q GroupID %q does not match registry %q", path, c.GroupID, m.Group))
+	}
 	for _, child := range c.Commands() {
 		childPath := path + " " + child.Name()
 		if IsCobraGeneratedCommand(childPath) {
@@ -608,7 +646,6 @@ func validateRegistry(r *CommandRegistry) error {
 			problems = append(problems, fmt.Sprintf("missing required command group %q", g))
 		}
 	}
-	staticSeen := map[string]bool{}
 	for _, m := range r.commands {
 		if m.Path == "" {
 			problems = append(problems, "command metadata with empty path")
@@ -665,36 +702,6 @@ func validateRegistry(r *CommandRegistry) error {
 				problems = append(problems, fmt.Sprintf("command metadata %q has duplicate alias %q", m.Path, a))
 			}
 			aliasSeen[a] = true
-		}
-		if m.Static != nil {
-			if !topLevel {
-				problems = append(problems, fmt.Sprintf("subcommand %q must not have static help", m.Path))
-			}
-			if m.Path == "sandman" {
-				problems = append(problems, "root command must not have static help lines")
-			}
-			if !m.Static.Section.valid() {
-				problems = append(problems, fmt.Sprintf("command metadata %q has invalid static section %q", m.Path, m.Static.Section))
-			}
-			if m.Static.Order <= 0 {
-				problems = append(problems, fmt.Sprintf("command metadata %q has non-positive static order", m.Path))
-			}
-			if len(m.Static.Lines) == 0 {
-				problems = append(problems, fmt.Sprintf("command metadata %q has empty static lines", m.Path))
-			}
-			key := fmt.Sprintf("%s/%d", m.Static.Section, m.Static.Order)
-			if staticSeen[key] {
-				problems = append(problems, fmt.Sprintf("duplicate static help slot %s on %q", key, m.Path))
-			}
-			staticSeen[key] = true
-			for _, line := range m.Static.Lines {
-				if !strings.HasPrefix(line, "  ") {
-					problems = append(problems, fmt.Sprintf("command metadata %q static line is not indented: %q", m.Path, line))
-				}
-				if strings.TrimSpace(line) == "" {
-					problems = append(problems, fmt.Sprintf("command metadata %q has blank static line", m.Path))
-				}
-			}
 		}
 	}
 	for _, g := range requiredGroups {

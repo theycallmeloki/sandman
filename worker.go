@@ -193,6 +193,9 @@ func cmdWorker(args []string) {
 		fmt.Fprintf(os.Stderr, "sandman worker: cache config: %v\n", cacheFlagErr)
 		os.Exit(2)
 	}
+	if handleLegacyHelp(fs, args) {
+		return
+	}
 	fs.Parse(args)
 	if *shutdownGrace <= 0 {
 		fmt.Fprintln(os.Stderr, "sandman worker: shutdown-grace must be positive")

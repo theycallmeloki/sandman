@@ -267,6 +267,9 @@ func cmdDaemon(args []string) {
 	noMDNS := fs.Bool("no-mdns", false, "disable mDNS advertisement and browsing")
 	shutdownPolicy := fs.String("shutdown-policy", shutdownPolicyCancel, "graceful shutdown policy: cancel (kill in-flight jobs now) or drain (wait up to -shutdown-timeout)")
 	shutdownTimeout := fs.Duration("shutdown-timeout", 15*time.Second, "graceful shutdown drain/cancel wait before closing the API")
+	if handleLegacyHelp(fs, args) {
+		return
+	}
 	fs.Parse(args)
 	if !validShutdownPolicy(*shutdownPolicy) {
 		log.Fatalf("shutdown-policy: must be %q or %q", shutdownPolicyCancel, shutdownPolicyDrain)

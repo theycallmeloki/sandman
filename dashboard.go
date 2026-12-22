@@ -24,6 +24,9 @@ func cmdDashboard(args []string) {
 	fs := flag.NewFlagSet("dashboard", flag.ExitOnError)
 	state := fs.String("state", defaultState(), stateFlagHelp)
 	refresh := fs.Duration("refresh", 2*time.Second, "refresh interval")
+	if handleLegacyHelp(fs, args) {
+		return
+	}
 	fs.Parse(args)
 
 	if !term.IsTerminal(int(os.Stdin.Fd())) {

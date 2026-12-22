@@ -158,19 +158,25 @@ func TestStaticUsageDrivenByRegistry(t *testing.T) {
 	if !strings.Contains(usageText, "default registry-state-dir") {
 		t.Error("static usage missing state dir")
 	}
-	for _, m := range DefaultCommandRegistry.Commands() {
-		if m.Static == nil {
-			continue
+	for _, g := range CommandGroups() {
+		if !strings.Contains(usageText, "\n"+g.Title+"\n") {
+			t.Errorf("static usage missing group heading %q", g.Title)
 		}
-		for _, line := range m.Static.Lines {
-			if !strings.Contains(usageText, line+"\n") {
-				t.Errorf("static usage missing registry line for %q: %q", m.Path, line)
+		for _, m := range DefaultCommandRegistry.TopLevelCommands(g.ID) {
+			if m.Hidden {
+				continue
+			}
+			if !strings.Contains(usageText, m.Name()) {
+				t.Errorf("static usage missing top-level command %q", m.Path)
+			}
+			if !strings.Contains(usageText, m.DisplayShort()) {
+				t.Errorf("static usage missing description for %q: %q", m.Path, m.DisplayShort())
 			}
 		}
 	}
-	// Commands without static metadata stay out of the legacy static surface
-	// until E3/E4 migrate it to grouped help.
-	if strings.Contains(usageText, "\n  init ") {
-		t.Error("static usage unexpectedly includes init without static metadata")
+	for _, m := range DefaultCommandRegistry.Commands() {
+		if m.Availability == AvailabilityExperimental && !strings.Contains(usageText, m.DisplayShort()) {
+			t.Errorf("static usage missing experimental availability for %q", m.Path)
+		}
 	}
 }
