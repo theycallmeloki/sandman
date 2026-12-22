@@ -151,7 +151,7 @@ source connector.
 | [Pipeline quality gates](reference/quality-gates.md) | Current | `quality` blocks, minimum quality expectations, and expectation enforcement. |
 | [Cross-release compatibility matrix](reference/compatibility.md) | Current | Tested compatibility across releases and product surfaces. |
 | [Capability maturity and support-matrix schema](reference/capability-support-matrix-schema.md) | Design | Schema and validation contract for capability maturity, support scope, recovery, compatibility, evidence, and trust assumptions. |
-| [Capability support matrix](reference/capability-support-matrix.md) | Generated | Populated maturity, environments, restrictions, recovery, compatibility, evidence, and trust assumptions for significant capabilities. |
+| [Capability support matrix](reference/capability-support-matrix.md) | Generated | Navigable per-capability maturity, environments, restrictions, recovery, compatibility, evidence, and trust assumptions; summary rows link to each capability entry. |
 | [Dataset analysis and trace JSON contracts](reference/dataset-analysis-contracts.md) | Current | Machine-readable contracts for read-only dataset analysis and trace commands. |
 | [Dataset page APIs and views](reference/dataset-page-api.md) | Current | Read-only dataset page API endpoints, schema version 1, and bounded file views. |
 | [Revision comparison contract](reference/revision-comparison-contracts.md) | Current | Unified read-only revision comparison backend/API/client contract with deterministic evidence, bounds, and gaps. |
@@ -388,8 +388,9 @@ dependencies.
   new numbered audit documents. Follow
   [documentation-history-policy.md](contributing/documentation-history-policy.md)
   for extraction, linking, and migration rules.
-- Keep generated files (`state-ownership.md`, `qualification-matrix.md`)
-  synchronized from their sources instead of editing them by hand.
+- Keep generated files (`state-ownership.md`, `qualification-matrix.md`,
+  `reference/capability-support-matrix.md`) synchronized from their sources
+  instead of editing them by hand.
 - Run `scripts/check-lifecycle-docs-policy.sh --static-only` after changes that
   touch the policy-protected lifecycle/state documents or Markdown links; see
   [link-checking.md](contributing/link-checking.md) for fixing failures.

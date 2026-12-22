@@ -16,18 +16,26 @@ cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT
 
 # Build a fixture repository root that reuses repository files through
-# symlinks while allowing fixture authority documents under docs/.
+# symlinks while allowing fixture authority documents under docs/ and
+# navigation negative cases without touching the repository.
+build_fixture_root() {
+  local dest="$1"
+  mkdir -p "$dest"
+  cp -R "$ROOT/docs" "$dest/docs"
+  for entry in "$ROOT"/*; do
+    base="$(basename "$entry")"
+    [ "$base" = "docs" ] && continue
+    ln -s "$entry" "$dest/$base"
+  done
+  if [ -d "$ROOT/.github" ]; then
+    ln -s "$ROOT/.github" "$dest/.github"
+  fi
+  rm -f "$dest/README.md"
+  cp "$ROOT/README.md" "$dest/README.md"
+}
+
 fixture_root="$tmp/root"
-mkdir -p "$fixture_root"
-cp -R "$ROOT/docs" "$fixture_root/docs"
-for entry in "$ROOT"/*; do
-  base="$(basename "$entry")"
-  [ "$base" = "docs" ] && continue
-  ln -s "$entry" "$fixture_root/$base"
-done
-if [ -d "$ROOT/.github" ]; then
-  ln -s "$ROOT/.github" "$fixture_root/.github"
-fi
+build_fixture_root "$fixture_root"
 
 mkdir -p "$tmp/cases"
 manifest="$tmp/cases/cases.tsv"
@@ -146,6 +154,13 @@ def unknown_feature(d):
 
 
 case("unresolved-qualification-feature", "unknown qualification feature", unknown_feature)
+
+
+def unresolved_related(d):
+    cap(d, "content-store")["links"]["relatedCapabilities"] = ["ghost-capability"]
+
+
+case("unresolved-related-capability", "unresolved related capability", unresolved_related)
 
 
 def unresolved_env_ref(d):
@@ -361,6 +376,103 @@ fi
 if ! "$CHECKER" --repo-root "$fixture_root" --doc "$tmp/written.md" >"$tmp/written-check.out" 2>&1; then
   cat "$tmp/written-check.out" >&2
   fail "written Markdown view failed freshness check"
+fi
+
+# Generated view links every capability from its summary table.
+if ! python3 - "$tmp/written.md" "$ROOT/docs/capability-support-matrix.json" <<'PY'
+import json
+import sys
+
+doc_path, matrix_path = sys.argv[1:3]
+with open(doc_path, encoding="utf-8") as fh:
+    text = fh.read()
+with open(matrix_path, encoding="utf-8") as fh:
+    cap_ids = [cap["id"] for cap in json.load(fh)["capabilities"]]
+summary = text.split("## Capabilities", 1)[0]
+missing = [cap_id for cap_id in cap_ids if f"(`{cap_id}`)](#" not in summary]
+if missing:
+    print("missing summary links for: " + ", ".join(missing), file=sys.stderr)
+    raise SystemExit(1)
+PY
+then
+  fail "generated Markdown view does not link every capability from its summary"
+fi
+
+# Publication navigation checks: README.md and docs/README.md must keep a
+# resolvable Markdown link to the generated capability matrix view.
+nav_missing_readme="$tmp/nav-missing-readme"
+build_fixture_root "$nav_missing_readme"
+python3 - "$nav_missing_readme/README.md" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as fh:
+    text = fh.read()
+text = text.replace(
+    "(docs/reference/capability-support-matrix.md)",
+    "(docs/reference/capabilities.md)",
+)
+with open(path, "w", encoding="utf-8") as fh:
+    fh.write(text)
+PY
+rc=0
+set +e
+"$CHECKER" --repo-root "$nav_missing_readme" >"$tmp/nav-readme.out" 2>&1
+rc=$?
+set -e
+if [ "$rc" -eq 0 ] || ! grep -Fq -- "README.md: must link to the capability support matrix view" "$tmp/nav-readme.out"; then
+  cat "$tmp/nav-readme.out" >&2
+  fail "README.md without a matrix link was not rejected"
+fi
+
+nav_missing_docs="$tmp/nav-missing-docs"
+build_fixture_root "$nav_missing_docs"
+python3 - "$nav_missing_docs/docs/README.md" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as fh:
+    text = fh.read()
+text = text.replace(
+    "(reference/capability-support-matrix.md)",
+    "(reference/capabilities.md)",
+)
+with open(path, "w", encoding="utf-8") as fh:
+    fh.write(text)
+PY
+rc=0
+set +e
+"$CHECKER" --repo-root "$nav_missing_docs" >"$tmp/nav-docs.out" 2>&1
+rc=$?
+set -e
+if [ "$rc" -eq 0 ] || ! grep -Fq -- "docs/README.md: must link to the capability support matrix view" "$tmp/nav-docs.out"; then
+  cat "$tmp/nav-docs.out" >&2
+  fail "docs/README.md without a matrix link was not rejected"
+fi
+
+nav_bad_anchor="$tmp/nav-bad-anchor"
+build_fixture_root "$nav_bad_anchor"
+python3 - "$nav_bad_anchor/README.md" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as fh:
+    text = fh.read()
+text = text.replace(
+    "(docs/reference/capability-support-matrix.md)",
+    "(docs/reference/capability-support-matrix.md#missing-fixture-anchor)",
+)
+with open(path, "w", encoding="utf-8") as fh:
+    fh.write(text)
+PY
+rc=0
+set +e
+"$CHECKER" --repo-root "$nav_bad_anchor" >"$tmp/nav-anchor.out" 2>&1
+rc=$?
+set -e
+if [ "$rc" -eq 0 ] || ! grep -Fq -- "unresolved heading anchor" "$tmp/nav-anchor.out"; then
+  cat "$tmp/nav-anchor.out" >&2
+  fail "README.md matrix link with an unresolved anchor was not rejected"
 fi
 
 if [ "$failures" -ne 0 ]; then
