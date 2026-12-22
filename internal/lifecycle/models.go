@@ -765,9 +765,9 @@ func jobExecutionMachine() Machine {
 			{Name: "job-publish-failure", File: "internal/jobs/record.go", Symbol: "func (r *Recorder) PublishFailure(err error, stage string) error", Description: "Publication failure preserves killed and fails other non-killed jobs idempotently."},
 			{Name: "job-terminal", File: "internal/jobs/record.go", Symbol: "func IsTerminal(state string) bool", Description: "Terminal state vocabulary shared with manifests and backfill reconciliation."},
 			{Name: "job-settlement", File: "internal/jobs/settlement.go", Symbol: "func (s *Settlement) ExecutionFailure(open client.Commit, killed bool, reason string, mergePartial func() bool)", Description: "Terminal failure/killed settlement ordered before output publication."},
-			{Name: "job-cancel", File: "jobs.go", Symbol: "func (d *daemon) cancelJobNoWait(id string) (*runningJob, error)", Description: "Marks running job cancelled and starts kill loop; queued cancel settles at gate."},
-			{Name: "job-restart", File: "jobs.go", Symbol: "func (d *daemon) markStaleJobsFailed()", Description: "Startup repair of queued/running jobs left by a daemon crash."},
-			{Name: "job-panic", File: "jobs.go", Symbol: "func (d *daemon) settlePanicJob(id string)", Description: "Panic guard settles an abandoned running/queued job failed."},
+			{Name: "job-cancel", File: "job_cancel.go", Symbol: "func (d *daemon) cancelJobNoWait(id string) (*runningJob, error)", Description: "Marks running job cancelled and starts kill loop; queued cancel settles at gate."},
+			{Name: "job-restart", File: "job_recovery.go", Symbol: "func (d *daemon) markStaleJobsFailed()", Description: "Startup repair of queued/running jobs left by a daemon crash."},
+			{Name: "job-panic", File: "job_recovery.go", Symbol: "func (d *daemon) settlePanicJob(id string)", Description: "Panic guard settles an abandoned running/queued job failed."},
 		},
 		Properties: []string{
 			PropertyIDModelConsistent,
@@ -1124,7 +1124,7 @@ func historicalExecutionMachine() Machine {
 			{Name: "hist-settle", File: "internal/jobs/settlement.go", Symbol: "func (s *Settlement) CompleteSuccess(fin client.Commit, pubErr error)", Description: "Terminal settlement only runs enabled policy side effects; historical policy disables stats/egress/downstream."},
 			{Name: "hist-dedup", File: "historical_policy.go", Symbol: "func (d *daemon) saveDedupForJob(rec *jobRec, pipeline string, m map[string]datumState, stage string)", Description: "Historical dedup writes the isolated replay-dedup namespace instead of live dedup."},
 			{Name: "hist-replay-carry", File: "replay_carry.go", Symbol: "func replayIdentityForOriginal(orig *jobRec, versionRec pipelineRec, baseTransform *client.Transform, digest string) (client.ExecutionIdentity, error)", Description: "Pinned execution identity for replay and carried outputs."},
-			{Name: "job-restart", File: "jobs.go", Symbol: "func (d *daemon) markStaleJobsFailed()", Description: "Restart failure settlement for non-terminal jobs, historical records do not mutate live pipeline state."},
+			{Name: "job-restart", File: "job_recovery.go", Symbol: "func (d *daemon) markStaleJobsFailed()", Description: "Restart failure settlement for non-terminal jobs, historical records do not mutate live pipeline state."},
 		},
 		Properties: []string{
 			PropertyIDModelConsistent,

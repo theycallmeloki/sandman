@@ -271,6 +271,9 @@ def main():
         fail_usage(f"root is not a directory: {root}")
     rules = load_allowlist(allowlist_path)
     files = discover_files(root)
+    # A tracked file deleted in the working tree (for example a retired source
+    # file whose declarations moved) is no longer an active product surface.
+    files = [rel for rel in files if os.path.isfile(os.path.join(root, rel))]
 
     doc_files = []
     go_files = []

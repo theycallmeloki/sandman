@@ -1,6 +1,6 @@
 package main
 
-// Unit tests for settlePanicJob (jobs.go): a panic in a job goroutine
+// Unit tests for settlePanicJob (job_recovery.go): a panic in a job goroutine
 // must settle the job record failed — the guard alone abandons it with a
 // forever-"running" record, which wedges every later flush and garbage
 // collection (the stuck-job class).

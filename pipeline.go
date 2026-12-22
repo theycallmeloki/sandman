@@ -1332,6 +1332,21 @@ func (d *daemon) persistPipeline(rec *pipelineRec, stage string) error {
 	return nil
 }
 
+// loadPipeline reads a pipeline record from its authoritative JSON file and
+// attaches the separately stored pipeline usage document.
+func (d *daemon) loadPipeline(name string) (*pipelineRec, error) {
+	b, err := os.ReadFile(d.pipelinePath(name))
+	if err != nil {
+		return nil, err
+	}
+	var rec pipelineRec
+	if err := json.Unmarshal(b, &rec); err != nil {
+		return nil, err
+	}
+	rec.Usage = d.loadPipelineUsage(name)
+	return &rec, nil
+}
+
 // subscriberKey identifies one (repo, branch) pair a pipeline consumes. The
 // key and the subscription derivation live in internal/scheduler.
 type subscriberKey = scheduler.SubscriberKey

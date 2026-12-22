@@ -43,10 +43,10 @@ blocking waits only after the rename succeeds.
 
 | Call site | Role | Classification | Handling |
 | --- | --- | --- | --- |
-| `jobs.go` `notifyCommitBody` | trigger dispatch job creation | authoritative | `saveJob` checked; failure marks the subscriber failed with retry time and retains the delivery ledger |
-| `jobs.go` `notifyCommitBody` request-failure job | failed job for a bad execution request | authoritative | checked; error joined into delivery errors |
-| `jobs.go` `markStaleJobsFailed` | restart-mid-job failure record | authoritative | `persistJob` checked; logs and records a durable pipeline failure |
-| `jobs.go` `settlePanicJob` | panic wedge-breaker terminal record | authoritative | `persistJob` checked; logs/records pipeline failure and still attempts output close |
+| `job_trigger.go` `notifyCommitBody` | trigger dispatch job creation | authoritative | `saveJob` checked; failure marks the subscriber failed with retry time and retains the delivery ledger |
+| `job_trigger.go` `notifyCommitBody` request-failure job | failed job for a bad execution request | authoritative | checked; error joined into delivery errors |
+| `job_recovery.go` `markStaleJobsFailed` | restart-mid-job failure record | authoritative | `persistJob` checked; logs and records a durable pipeline failure |
+| `job_recovery.go` `settlePanicJob` | panic wedge-breaker terminal record | authoritative | `persistJob` checked; logs/records pipeline failure and still attempts output close |
 | `pipeline.go` `runPipeline` | manual-run job creation | authoritative | checked `saveJob`; error returned to API caller before dispatch |
 | `pipeline.go` `spawnJob` preflight refusal | failed-context-preflight job record | authoritative | `persistJob` checked; logs/records pipeline failure |
 | `execute.go` `runJob` initial/queued/running/execution-start/datum-set/output-commit records | durable execution request/evidence | authoritative | `persistJob` checked; failure stops the job, records the pipeline failure, and does not execute further work |
@@ -89,7 +89,7 @@ must no longer be swallowed.
 | `execute.go` `publishTerminalOutput` `Prepare` → `store.AddFilesFromDir` | output commit contents | authoritative | checked; upload failure flips `pub.Empty` and returns upload error, producing the all-or-nothing empty failed revision |
 | `execute.go` `publishTerminalOutput` `Prepare` → `store.TombstoneRemoved` | output deletions | authoritative | checked; failure flips `pub.Empty` and returns the upload error, so the job fails and the revision is empty rather than silently stale |
 | `spout.go` `spoutCommit` → `store.OverwriteFile` per changed file | spout cycle revision | authoritative | checked; failure logs and returns `false`, abandoning the open commit so the cycle stays uncommitted and is retried on the next poll |
-| `jobs.go` `deleteCommit` → `store.SaveCommit` / `store.SetHead` / record/ref removal | commit graph/head repair after deletion | authoritative | errors collected and returned with `errors.Join`; not-found removals are idempotent |
+| `commit_admin.go` `deleteCommit` → `store.SaveCommit` / `store.SetHead` / record/ref removal | commit graph/head repair after deletion | authoritative | errors collected and returned with `errors.Join`; not-found removals are idempotent |
 | `pipeline.go` `writeSpecCommitWith` → `store.OverwriteFile` | spec commit definition | authoritative | checked; partial commit removed and error returned |
 | `api.go`, `mcp.go`, `datum_api.go`, `git.go` commit file writes (`OverwriteFile`, `DeleteFile`, `CopyFile`, `CreateRepo`, `DeleteRepo`, `PublishView`) | commit/repo state | authoritative | checked and returned by their handlers/hooks (`trigger.go` `PublishView` returned inside writer callback) |
 
@@ -97,7 +97,7 @@ must no longer be swallowed.
 
 | Helper | Artifact | Classification | Handling |
 | --- | --- | --- | --- |
-| `saveCommitDelivery` (`publication.go`, `internal/publication`) | `<state>/deliveries/<repo>/<branch>/<commit>.json` | authoritative | `publication.go` journals intent before head move and returns errors; post-head ledger/suppression failures log with commit context and leave the delivery pending/delivering for retry; `recovery.go` reconciliation returns/handles errors; `jobs.go` `saveDelivery` closure appends errors so failed subscribers remain retryable |
+| `saveCommitDelivery` (`publication.go`, `internal/publication`) | `<state>/deliveries/<repo>/<branch>/<commit>.json` | authoritative | `publication.go` journals intent before head move and returns errors; post-head ledger/suppression failures log with commit context and leave the delivery pending/delivering for retry; `recovery.go` reconciliation returns/handles errors; `job_trigger.go` `saveDelivery` closure appends errors so failed subscribers remain retryable |
 | `saveOperationJournal` (`recovery.go`) / publication operation journal | `<state>/operations/...` | authoritative crash-recovery hint | all recovery/publication call sites check and return errors |
 | `saveTriggerLedger` / `saveTriggerDelivery` (`trigger.go`) | `<state>/triggers/...` | authoritative trigger accounting/delivery | all call sites check; accounting is not debited and pending delivery is retained on failure |
 | `saveTxJournal` (`transaction.go`) | `<state>/transactions/<id>/journal.json` | authoritative transaction journal | apply loop checks every save; failure rolls back; retry/finish checks journal saves/progress |
