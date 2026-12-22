@@ -13,9 +13,13 @@ and `/overview` expose the revision's effective selector bindings and stored
 contract/drift evaluation records, and full drift reports are retrieved from
 `GET /api/v1/contracts/evaluations/{evaluationId}`. Bounded dataset profiling is available at
 `GET /api/v1/datasets/profile` ([dataset-profiling.md](dataset-profiling.md)).
+Unified base/head revision comparison is available at
+`GET /api/v1/datasets/compare`
+([revision-comparison-contracts.md](revision-comparison-contracts.md)).
 Related: [`dataset-exploration.md`](../guides/dataset-exploration.md),
 [`dataset-analysis.md`](../guides/dataset-analysis.md),
 [`dataset-analysis-contracts.md`](dataset-analysis-contracts.md),
+[`revision-comparison-contracts.md`](revision-comparison-contracts.md),
 [`promotion.md`](../guides/promotion.md),
 [`adr/0004-dataset-promotion.md`](../adr/0004-dataset-promotion.md),
 [`adr/0011-dataset-contracts.md`](../adr/0011-dataset-contracts.md),
@@ -82,6 +86,7 @@ page APIs below add bounded, composable views over the same durable evidence.
 | Preview file | `GET /api/v1/datasets/file` | new (bounded preview) | Resolved view + content-addressed blob reader |
 | Profiling | `GET /api/v1/datasets/profile` | new (bounded profile) | Resolved view metadata + bounded CSV/TSV samples and parent schema comparison; see [dataset-profiling.md](dataset-profiling.md) |
 | Changed files / compare | `GET /api/v1/datasets/changed-files` | new page facade | Existing `/api/v1/datasets/diff` derivation |
+| Unified revision comparison | `GET /api/v1/datasets/compare` | new read-only assembly | Diff, provenance, profile, quality, cost, assessment, promotion, impact; see [revision-comparison-contracts.md](revision-comparison-contracts.md) |
 | Compare two arbitrary revisions | `GET /api/v1/datasets/diff` | existing | Unchanged |
 | Lineage | `GET /api/v1/datasets/lineage` | existing | Unchanged |
 | Trace a file | `GET /api/v1/datasets/trace` | existing | Unchanged |

@@ -64,6 +64,7 @@ func (d *daemon) registerDatasetPageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/datasets/quality", d.instrument("datasets.quality", hErr(d.datasetQualityH)))
 	mux.HandleFunc("GET /api/v1/datasets/consumers", d.instrument("datasets.consumers", hErr(d.datasetConsumersH)))
 	mux.HandleFunc("GET /api/v1/datasets/history", d.instrument("datasets.history", hErr(d.datasetHistoryH)))
+	d.registerRevisionCompareRoutes(mux)
 }
 
 func datasetPageNormalizeGaps(gaps []client.DatasetGap) []client.DatasetGap {
