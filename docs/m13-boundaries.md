@@ -349,8 +349,13 @@ owner, with security reviewer review
   hardware attestation, public-internet multi-tenant federation, and any
   runtime/qualification claim in this ADR
   ([non-goals](m13-federated-execution-design.md#9-explicit-non-goals)).
-- Not implemented: no federation state, enrollment, grants/offers, protocol
-  endpoints, lease/fencing, trust tiers, or federated quotas exist.
+- Not implemented as runtime federation: no daemon federation state root,
+  live protocol endpoints, or qualified remote execution exists. A bounded,
+  opt-in, in-process prototype of selected identity/enrollment, capability,
+  placement/refusal, two-sided quota, fenced lease, and reconciliation
+  scenarios is documented in [federated-execution-prototype.md](federated-execution-prototype.md);
+  it is memory-only, default-off, exposes only a read-only status surface,
+  and does not change this deferral or qualification status.
 
 **Trust boundary and residual risks.** The existing remote path makes the
 secret risk concrete: secret env values are sent in plaintext `execRequest.Env`
