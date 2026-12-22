@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/disposition"
 	"sandman/internal/retention"
 	"sandman/internal/stateinventory"
 )
@@ -114,6 +115,84 @@ func (d *daemon) readJobEvidenceReferences() ([]retention.JobEvidenceRef, int) {
 	return refs, unreadable
 }
 
+// readDispositionEvidenceReferences enumerates durable producer dispositions
+// under dispositions/<outputCommit>/<producer>.json. Every valid record is a
+// protected metadata root and contributes its output commit, frozen input
+// commits, and binding commits as commit roots so their tree blobs survive
+// job deletion and manifest/datum pruning. Any unreadable, corrupt,
+// unsupported, or subject-mismatched disposition record makes reachability
+// incomplete so blob GC defers instead of risking producer evidence.
+func (d *daemon) readDispositionEvidenceReferences() ([]retention.DispositionRef, int) {
+	if d == nil || strings.TrimSpace(d.state) == "" {
+		return nil, 0
+	}
+	root := filepath.Join(d.state, stateinventory.RootDispositions)
+	commits, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, 0
+		}
+		return nil, 1
+	}
+	refs := make([]retention.DispositionRef, 0)
+	unreadable := 0
+	for _, ce := range commits {
+		if !ce.IsDir() || strings.HasPrefix(ce.Name(), ".") {
+			continue
+		}
+		commitID := ce.Name()
+		if !storeValidJobID(commitID) {
+			unreadable++
+			continue
+		}
+		files, err := os.ReadDir(filepath.Join(root, commitID))
+		if err != nil {
+			unreadable++
+			continue
+		}
+		for _, fe := range files {
+			if fe.IsDir() || strings.HasPrefix(fe.Name(), ".") || strings.HasSuffix(fe.Name(), ".tmp") {
+				continue
+			}
+			fileName := fe.Name()
+			if !strings.HasSuffix(fileName, ".json") || !storeValidJobID(fileName) {
+				unreadable++
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(root, commitID, fileName))
+			if err != nil {
+				unreadable++
+				continue
+			}
+			rec, err := disposition.Decode(b)
+			if err != nil {
+				unreadable++
+				continue
+			}
+			if rec.OutputCommit != commitID || rec.FileName() != fileName || !storeValidJobID(rec.Repo) {
+				unreadable++
+				continue
+			}
+			ref := retention.DispositionRef{
+				Repo:         rec.Repo,
+				OutputCommit: rec.OutputCommit,
+				InputCommits: append([]string(nil), rec.Inputs.InputCommits...),
+			}
+			for _, bind := range rec.Inputs.Bindings {
+				if bind.Commit == "" {
+					continue
+				}
+				ref.Bindings = append(ref.Bindings, retention.DispositionBindingRef{
+					Repo:   bind.Repo,
+					Commit: bind.Commit,
+				})
+			}
+			refs = append(refs, ref)
+		}
+	}
+	return refs, unreadable
+}
+
 // collectGarbageSafe is the evidence-preserving blob collection path. The
 // caller's gated GC handler delegates here so the same reference policy as
 // retention apply and gc --dry-run protects commit, branch, tag, journal,
@@ -132,6 +211,9 @@ func (d *daemon) collectGarbageSafe() error {
 	set := retention.BuildReferences(refs)
 	if n := set.JobEvidenceUnavailable(); n > 0 {
 		return fmt.Errorf("refusing blob GC: %d job record(s) unreadable; lineage/manifest evidence may reference additional blobs", n)
+	}
+	if n := set.DispositionUnavailable(); n > 0 {
+		return fmt.Errorf("refusing blob GC: %d disposition record(s) unreadable; producer evidence may reference additional blobs", n)
 	}
 	removed, err := retention.CollectGarbage(d.state, set)
 	if err != nil {

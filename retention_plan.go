@@ -228,6 +228,7 @@ func (d *daemon) retentionReferencesFrom(repoNames []string, commitsByRepo map[s
 		}
 	}
 	in.JobEvidence, in.JobEvidenceUnavailable = d.readJobEvidenceReferences()
+	in.Dispositions, in.DispositionUnavailable = d.readDispositionEvidenceReferences()
 	if d.state != "" {
 		in.ReplicationBlobs = replication.ReferencedBlobSHAs(d.state, time.Now())
 	}

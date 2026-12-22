@@ -1080,6 +1080,7 @@ func (c *checker) loadFull() {
 		c.addNode("tag:" + t.Name)
 	}
 	c.loadBackups()
+	c.loadAllDispositions()
 }
 
 func sortedKeysJobs(m map[string]*jobModel) []string {
@@ -1190,6 +1191,8 @@ func (c *checker) loadRepoScope() error {
 			c.selectPromotion(m)
 		}
 	}
+	// durable producer dispositions for this repo (by record repo or output commit)
+	c.selectDispositionsForRepo(repo)
 	// artifacts orphan warnings for selected jobs only (handled in checks)
 	return nil
 }
@@ -1402,6 +1405,13 @@ func (c *checker) loadJobScope() error {
 			c.selectDeliveryFile(df)
 		}
 	}
+	outputCommits := map[string]bool{}
+	for _, id := range chainIDs {
+		if j := c.jobs[id]; j != nil && j.OutputCommit != "" {
+			outputCommits[j.OutputCommit] = true
+		}
+	}
+	c.selectDispositionsForJobs(c.selectedJobIDs, outputCommits)
 	return nil
 }
 

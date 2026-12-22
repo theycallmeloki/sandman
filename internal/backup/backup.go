@@ -240,7 +240,8 @@ func isSemanticMetaPath(p string) bool {
 		strings.HasPrefix(p, "transactions/"),
 		strings.HasPrefix(p, "journal/"),
 		strings.HasPrefix(p, "backfills/"),
-		strings.HasPrefix(p, "promotions/"):
+		strings.HasPrefix(p, "promotions/"),
+		strings.HasPrefix(p, "dispositions/"):
 		return strings.HasSuffix(p, ".json")
 	}
 	return false

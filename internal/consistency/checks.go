@@ -30,6 +30,7 @@ func (c *checker) runChecks() {
 	c.checkArtifacts()
 	c.checkDeliveries()
 	c.checkPromotions()
+	c.checkDispositions()
 }
 
 func (c *checker) checkSchema() {

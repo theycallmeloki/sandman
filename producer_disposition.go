@@ -90,7 +90,21 @@ func dispositionCommitDir(d *daemon, outputCommit string) string {
 	return filepath.Join(d.dispositionsRoot(), outputCommit)
 }
 
-// dispositionPath returns the immutable record path for one producer.
+func dispositionExpectedFileName(producerKind, producerID string) string {
+	switch producerKind {
+	case disposition.ProducerJob, disposition.ProducerManualRun:
+		return "job-" + producerID + ".json"
+	case disposition.ProducerManualCommit:
+		return "manual.json"
+	default:
+		return ""
+	}
+}
+
+// dispositionPath returns the immutable record path for one producer. Every
+// path segment is validated before construction and the resulting path must
+// remain directly under the registered dispositions root; callers can never
+// select another file or an outside path through a crafted kind/id/filename.
 func (d *daemon) dispositionPath(repo, outputCommit, producerKind, producerID, fileName string) string {
 	if d == nil || strings.TrimSpace(d.state) == "" {
 		return ""
@@ -98,11 +112,59 @@ func (d *daemon) dispositionPath(repo, outputCommit, producerKind, producerID, f
 	if !storeValidJobID(repo) || !storeValidJobID(outputCommit) || !storeValidJobID(producerID) || !storeValidJobID(fileName) {
 		return ""
 	}
+	if expected := dispositionExpectedFileName(producerKind, producerID); expected == "" || expected != fileName {
+		return ""
+	}
 	dir := dispositionCommitDir(d, outputCommit)
 	if dir == "" {
 		return ""
 	}
-	return filepath.Join(dir, fileName)
+	root := d.dispositionsRoot()
+	p := filepath.Join(dir, fileName)
+	rel, err := filepath.Rel(root, p)
+	if err != nil || rel == "." || rel == ".." || filepath.IsAbs(rel) ||
+		strings.HasPrefix(rel, ".."+string(filepath.Separator)) || strings.Count(rel, string(filepath.Separator)) != 1 {
+		return ""
+	}
+	if filepath.Dir(p) != dir {
+		return ""
+	}
+	return p
+}
+
+// rejectSymlinkComponents refuses to read or write a disposition record when
+// the dispositions root, commit directory, or record path is a symlink or has
+// an unexpected non-directory type. The writer never follows a symlink.
+func rejectSymlinkComponents(path string, dirs []string) error {
+	for _, dir := range dirs {
+		info, err := os.Lstat(dir)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("producer disposition path %s is a symlink", dir)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("producer disposition path %s is not a directory", dir)
+		}
+	}
+	if path != "" {
+		info, err := os.Lstat(path)
+		if err == nil {
+			if info.Mode()&os.ModeSymlink != 0 {
+				return fmt.Errorf("producer disposition path %s is a symlink", path)
+			}
+			if info.IsDir() {
+				return fmt.Errorf("producer disposition path %s is a directory", path)
+			}
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 func dispositionFileName(rec *disposition.Record) string {
@@ -114,6 +176,9 @@ func (d *daemon) loadProducerDisposition(repo, outputCommit, producerKind, produ
 	path := d.dispositionPath(repo, outputCommit, producerKind, producerID, fileName)
 	if path == "" {
 		return nil, nil, fmt.Errorf("producer disposition: invalid subject %q/%q", repo, outputCommit)
+	}
+	if err := rejectSymlinkComponents(path, []string{d.dispositionsRoot(), filepath.Dir(path)}); err != nil {
+		return nil, nil, err
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -187,8 +252,14 @@ func (d *daemon) saveProducerDisposition(rec *disposition.Record) ([]byte, error
 		return nil, fmt.Errorf("%w: existing disposition for commit %s is unreadable: %v", errDispositionConflict, rec.OutputCommit, rerr)
 	}
 	dir := filepath.Dir(path)
+	if err := rejectSymlinkComponents("", []string{d.dispositionsRoot(), dir}); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("producer disposition: create directory: %w", err)
+	}
+	if err := rejectSymlinkComponents("", []string{d.dispositionsRoot(), dir}); err != nil {
+		return nil, err
 	}
 	tmp, err := os.CreateTemp(dir, ".tmp-"+filepath.Base(path)+"-*")
 	if err != nil {
@@ -895,43 +966,158 @@ func (d *daemon) persistProducerDispositionForPublication(rec *jobRec, pl pipeli
 // never rewritten; a missing record is derived from the job record when
 // possible, else synthesized as an explicit unknown tombstone.
 func (d *daemon) guardProducerDispositionBeforeDeletion(rec *jobRec) error {
-	if rec == nil || rec.OutputCommit == "" || d == nil || strings.TrimSpace(d.state) == "" {
+	if rec == nil || d == nil || strings.TrimSpace(d.state) == "" {
 		return nil
 	}
-	if terminalJobState(rec.State) {
-		if err := d.ensureProducerDisposition(rec); err == nil {
-			return nil
-		} else {
-			// Preserve an existing sealed record; only synthesize when none
-			// exists (for example a corrupt job record with a valid commit).
-			if _, _, lerr := d.loadJobProducerDisposition(rec.Pipeline, rec.OutputCommit, rec.ID); lerr == nil {
-				return nil
-			} else if !errors.Is(lerr, os.ErrNotExist) {
+	return d.guardProducerDispositionForJobID(rec.ID, rec)
+}
+
+// guardProducerDispositionForJobID protects every managed output commit
+// attributable to a job being deleted, including when the job record is
+// corrupt or missing its outputCommit (the commit record's managedJobId is
+// authoritative history). Failure to persist or verify a disposition aborts
+// the deletion rather than silently dropping producer evidence.
+func (d *daemon) guardProducerDispositionForJobID(id string, rec *jobRec) error {
+	if d == nil || strings.TrimSpace(d.state) == "" || id == "" || !storeValidJobID(id) {
+		return nil
+	}
+	handled := map[string]bool{}
+	if rec != nil && rec.OutputCommit != "" {
+		handled[rec.OutputCommit] = true
+		if err := d.guardProducerDispositionForCommit(rec, rec.OutputCommit); err != nil {
+			return err
+		}
+	}
+	if d.store != nil && (rec == nil || rec.OutputCommit == "") {
+		for _, cm := range d.allCommitRecs() {
+			if cm == nil || cm.ManagedJobID != id || cm.ID == "" || handled[cm.ID] {
+				continue
+			}
+			cp := &jobRec{ID: id}
+			if rec != nil {
+				cj := cloneJobForDisposition(rec)
+				cp = &cj
+			}
+			cp.ID = id
+			cp.OutputCommit = cm.ID
+			if cp.Pipeline == "" {
+				cp.Pipeline = cm.ManagedPipeline
+			}
+			if err := d.guardProducerDispositionForCommit(cp, cm.ID); err != nil {
 				return err
 			}
+			handled[cm.ID] = true
 		}
+	}
+	return nil
+}
+
+func (d *daemon) guardProducerDispositionForCommit(rec *jobRec, outputCommit string) error {
+	if rec == nil || outputCommit == "" || d == nil || strings.TrimSpace(d.state) == "" {
+		return nil
+	}
+	if rec.ID == "" || !storeValidJobID(rec.ID) || !storeValidJobID(outputCommit) {
+		return fmt.Errorf("producer disposition: invalid deletion guard identity %q/%q", rec.ID, outputCommit)
 	}
 	var cm *store.CommitRec
 	if d.store != nil {
-		if loaded, err := d.store.LoadCommitByID(rec.OutputCommit); err == nil {
+		if loaded, err := d.store.LoadCommitByID(outputCommit); err == nil {
 			cm = loaded
 		}
 	}
-	unknown, err := d.synthesizeUnknownDisposition(rec.OutputCommit, rec.ID, rec.Pipeline, cm)
+	repo := rec.Pipeline
+	if cm != nil && cm.Repo != "" {
+		repo = cm.Repo
+	}
+	if !storeValidJobID(repo) {
+		return fmt.Errorf("producer disposition: job %s output commit %s has no valid repository for deletion guard", rec.ID, outputCommit)
+	}
+	// Preserve any existing sealed record, even when the job record itself
+	// cannot be derived or is corrupt.
+	if _, _, lerr := d.loadJobProducerDisposition(repo, outputCommit, rec.ID); lerr == nil {
+		return nil
+	} else if !errors.Is(lerr, os.ErrNotExist) {
+		return lerr
+	}
+	cp := cloneJobForDisposition(rec)
+	cp.OutputCommit = outputCommit
+	if terminalJobState(cp.State) {
+		if err := d.ensureProducerDisposition(&cp); err == nil {
+			if _, _, lerr := d.loadJobProducerDisposition(repo, outputCommit, cp.ID); lerr == nil {
+				return nil
+			}
+		} else {
+			// Re-check for a race with settlement/backfill writing the
+			// immutable record; a corrupt existing record stays fail-closed.
+			if _, _, lerr := d.loadJobProducerDisposition(repo, outputCommit, cp.ID); lerr == nil {
+				return nil
+			} else if !errors.Is(lerr, os.ErrNotExist) {
+				return lerr
+			}
+		}
+	}
+	unknown, err := d.synthesizeUnknownDisposition(outputCommit, cp.ID, repo, cm)
 	if err != nil {
 		return err
-	}
-	// If an existing record already exists for the actual repo, leave it
-	// untouched (the rewrite attempt would conflict).
-	if cm != nil {
-		if _, _, err := d.loadJobProducerDisposition(cm.Repo, rec.OutputCommit, rec.ID); err == nil {
-			return nil
-		}
 	}
 	if _, err := d.saveProducerDisposition(unknown); err != nil {
 		return err
 	}
 	return nil
+}
+
+// deleteDispositionForCommit removes a disposition directory only after an
+// explicit commit deletion has removed the authoritative commit record.
+func (d *daemon) deleteDispositionForCommit(commitID string) {
+	if d == nil || strings.TrimSpace(d.state) == "" || !storeValidJobID(commitID) {
+		return
+	}
+	dir := dispositionCommitDir(d, commitID)
+	if dir == "" {
+		return
+	}
+	_ = os.RemoveAll(dir)
+}
+
+// deleteDispositionsForRepo removes disposition records belonging to an
+// explicitly deleted repository (commits gone). Records for other repos are
+// left untouched; corrupt records are preserved for diagnostics.
+func (d *daemon) deleteDispositionsForRepo(repo string) {
+	if d == nil || strings.TrimSpace(d.state) == "" || !storeValidJobID(repo) {
+		return
+	}
+	root := d.dispositionsRoot()
+	commits, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	for _, ce := range commits {
+		if !ce.IsDir() || strings.HasPrefix(ce.Name(), ".") {
+			continue
+		}
+		dir := filepath.Join(root, ce.Name())
+		files, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, fe := range files {
+			if fe.IsDir() || strings.HasPrefix(fe.Name(), ".") || !strings.HasSuffix(fe.Name(), ".json") {
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(dir, fe.Name()))
+			if err != nil {
+				continue
+			}
+			rec, err := disposition.Decode(b)
+			if err != nil || rec.Repo != repo {
+				continue
+			}
+			_ = os.Remove(filepath.Join(dir, fe.Name()))
+		}
+		if entries, err := os.ReadDir(dir); err == nil && len(entries) == 0 {
+			_ = os.Remove(dir)
+		}
+	}
 }
 
 // synthesizeUnknownDisposition builds a fail-closed tombstone record for a

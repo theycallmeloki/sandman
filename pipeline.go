@@ -1620,6 +1620,16 @@ func (d *daemon) deletePipeline(name string, force, keepRepo bool) error {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
+	// Protect producer dispositions before removing any pipeline job record.
+	for _, j := range d.mustListJobs() {
+		if j.Pipeline != name {
+			continue
+		}
+		rec, _ := d.loadJobRec(j.ID)
+		if err := d.guardProducerDispositionForJobID(j.ID, rec); err != nil {
+			return fmt.Errorf("delete pipeline %q: job %s: persist producer disposition before deletion: %w", name, j.ID, err)
+		}
+	}
 	for _, j := range d.mustListJobs() {
 		if j.Pipeline == name {
 			os.RemoveAll(d.jobDir(j.ID))
@@ -1648,6 +1658,7 @@ func (d *daemon) deletePipeline(name string, force, keepRepo bool) error {
 				return fmt.Errorf("delete pipeline %q: output repo: %w", name, err)
 			}
 		}
+		d.deleteDispositionsForRepo(name)
 		// The pipeline's side repos go with it unless another pipeline
 		// still references them: the git-derived mapped repos (shared
 		// by pipelines bound to the same URL or consumed as a plain
@@ -1663,6 +1674,7 @@ func (d *daemon) deletePipeline(name string, force, keepRepo bool) error {
 					if err := d.store.DeleteRepo(repo, true); err != nil {
 						return fmt.Errorf("delete pipeline %q: git repo %q: %w", name, repo, err)
 					}
+					d.deleteDispositionsForRepo(repo)
 				}
 			}
 			for _, repo := range cronSideRepos(name, rec.Pipeline.Input) {
@@ -1673,6 +1685,7 @@ func (d *daemon) deletePipeline(name string, force, keepRepo bool) error {
 					if err := d.store.DeleteRepo(repo, true); err != nil {
 						return fmt.Errorf("delete pipeline %q: cron repo %q: %w", name, repo, err)
 					}
+					d.deleteDispositionsForRepo(repo)
 				}
 			}
 		}
