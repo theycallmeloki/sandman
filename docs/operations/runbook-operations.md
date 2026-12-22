@@ -133,7 +133,7 @@ Procedures:
    - Contract, lifecycle/retention/backup/backfill guarantees, and explicit
      limitations: [correctness-invariants.md](../architecture/correctness-invariants.md#producer-disposition-authority-and-retention);
      record schema: [producer-disposition-design.md](../architecture/producer-disposition-design.md).
- - **Deep semantic consistency check (C10):** run
+ - **Deep semantic consistency check:** run
    `sandman check --deep [--repo <repo>|--job <job-id>] [--verify-blobs] --json`
   (or `sandman backup restore-drill <archive> --deep --json`) for a strictly
   read-only graph verification of authoritative state and references. Exit
@@ -646,17 +646,19 @@ and deferrals are preserved as frozen historical records in the archived
 
 Runtime guarantees are stated in
 [correctness-invariants.md](../architecture/correctness-invariants.md#12-promotion-and-quality-evidence);
-permanent C1-C8 fixtures are mapped in
+permanent promotion, quality, and recovery fixtures are mapped in
 [promotion-quality-recovery-fixtures.md](../contributing/promotion-quality-recovery-fixtures.md).
 The point-in-time operator acceptance checklist, verification evidence,
-scope/provenance, deferrals, and bounded gate recheck for C1/C2 promotion
-eligibility and durable quality evidence, C3 backup consistency, C4/C5/C8
-quality outcomes and managed commit disposition, C6 resumable upload completion
-recovery, C7 deadline precedence, C10 deep consistency check, and C9/C11/C12
-design-only deferrals are preserved as frozen historical records in the
-archived [acceptance record](../audits/archive/fourth/acceptance.md),
+scope/provenance, deferrals, and bounded gate recheck for promotion eligibility
+and durable quality evidence, backup consistency, quality outcomes and managed
+commit disposition, resumable upload completion recovery, deadline precedence,
+deep consistency check, and the historical design-contract deferrals are
+preserved as frozen historical records in the archived
+[acceptance record](../audits/archive/fourth/acceptance.md),
 [verification record](../audits/archive/fourth/verification-evidence.md),
 [scope and deferrals record](../audits/archive/fourth/scope-and-deferrals.md), and
-[gate recheck](../audits/archive/fourth/recheck-2026-12-21.md). C9, C11, and C12
-are design contracts only and must be recorded DEFERRED/design-only, not
-runtime PASS.
+[gate recheck](../audits/archive/fourth/recheck-2026-12-21.md). Their historical
+finding identifiers were reused with different meanings; see the
+[archive provenance note](../audits/archive/README.md#historical-finding-identifier-provenance).
+Do not use archived identifiers as current status, requirements, or runtime pass
+claims; current guarantees and limitations are in the active docs above.

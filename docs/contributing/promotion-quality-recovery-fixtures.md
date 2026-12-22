@@ -129,6 +129,9 @@ therefore `make qualify-promotion-quality`):
   and operator/SDK assessment summaries are covered in the promotion-quality
   surface section and `make qualify-promotion-quality`; deep-check validation
   of assessments remains pending.
-  Design-contract findings C11-C12 have no C1-C8 reproduction fixtures; their
-  evidence status and explicit limitations are recorded in the archived
-  [verification record](../audits/archive/fourth/verification-evidence.md).
+  The historical design-contract records for the reverse-provenance index and
+  adoption/integration work have no permanent reproduction fixtures here; their
+  archived evidence status and explicit limitations are recorded in the
+  [archived verification record](../audits/archive/fourth/verification-evidence.md).
+  The archived record's reassigned finding identifiers are reconciled in the
+  [archive provenance note](../audits/archive/README.md#historical-finding-identifier-provenance).

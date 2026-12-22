@@ -11,6 +11,9 @@ Archived records are frozen:
 
 - Keep the historical dates, reviewed commit SHAs, worktree paths, audit-round
   labels, finding codes, milestone labels, and bead IDs as evidence.
+- Finding identifiers are preserved as written even where later records reused
+  an identifier for different work; see
+  [Historical finding identifier provenance](#historical-finding-identifier-provenance).
 - Do not update the historical narrative when behavior changes. State current
   behavior and procedures in active behavior-named docs under `docs/` and link
   here only as clearly labeled historical evidence.
@@ -19,6 +22,31 @@ Archived records are frozen:
 - The [public/private boundary policy](../../contributing/public-private-boundary.md)
   applies here too: never add credentials, private endpoints, customer or
   business data, or personal data.
+
+## Historical finding identifier provenance
+
+The original fourth-audit review assigned `C9`-`C12` to historical producer/job
+lookup, downstream rollback, queue and placement deadlines, and actual release
+compatibility testing. Later fourth-era documentation archived here reused the
+same identifiers for a different mixture of revision assessment, deep semantic
+consistency checking, reverse-provenance indexing, and adoption/integration
+contracts:
+
+| Identifier | Original fourth-audit meaning | Later meaning in archived fourth-era records |
+| --- | --- | --- |
+| `C9` | Historical producer/job lookup (historical job scanning) | Immutable revision assessment and production eligibility |
+| `C10` | Downstream rollback | Read-only deep semantic consistency check |
+| `C11` | Queue and placement deadlines | Durable checksummed reverse-provenance index contract |
+| `C12` | Actual release compatibility testing | Adoption/integration contracts (connectors, dataset contracts, event bus, workspaces) |
+
+Some archived benchmark prose also uses `C9` in the original historical
+lookup/index-query sense. These identifiers are frozen historical labels only:
+they are not current guarantees, statuses, or stable cross-reference keys, and
+neither meaning governs current behavior. Archived records remain frozen and
+non-authoritative; do not rewrite them to reconcile the conflict. Current
+guarantees and limitations live in active behavior-named documentation such as
+[`correctness-invariants.md`](../../architecture/correctness-invariants.md) and
+the owning feature guides.
 
 Current documentation starts at the [docs home](../../README.md). Current
 operator procedures live in [`runbook-operations.md`](../../operations/runbook-operations.md),
