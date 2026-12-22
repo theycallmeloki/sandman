@@ -149,6 +149,7 @@ Permanent in-process tests (no Docker, Kubernetes, or network):
   `TestPromotionManualRevisionRemainsPromotable`,
   `TestProducerDeletionCannotBypassPromotionValidation`,
   `TestProducerDispositionPromotionInvariantMatrix`,
+  `TestProducerDispositionPromotionInvariantAcrossLifecycle`,
   `TestProducerDispositionPromotionInvariantLegacyBackfill`,
   plus the existing `TestPromotionProducerEligibility*` suite.
 - Lifecycle protection and diagnostics:

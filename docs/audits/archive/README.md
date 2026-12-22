@@ -141,6 +141,12 @@ Normative or permanent regression maps remain active in the product docs:
 The permanent reproduction fixture map remains active in the product docs:
 [`promotion-quality-recovery-fixtures.md`](../../contributing/promotion-quality-recovery-fixtures.md).
 
+### Producer disposition lifecycle verification
+
+| Archived record | Original path | Provenance |
+| --- | --- | --- |
+| [Producer-deletion promotion invariant lifecycle verification, 2026-12-22](verification/producer-deletion-promotion-invariant-2026-12-22.md) | New dated record | Bounded in-process verification on revision `c5dfe62`, with observed command results for deletion, retention/GC, daemon restart, backup/restore, backfill, docs policy, broad Go packages excluding conformance, and secret scan. |
+
 ### Planning and process records
 
 | Archived record | Original path | Provenance |

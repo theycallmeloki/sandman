@@ -162,6 +162,7 @@ callers and do not delete a test merely because it is cited more than once.
   `TestPromotionManagedDispositionAnchorMismatchAndMultipleProducers`,
   `TestPromotionManualRevisionRemainsPromotable`,
   `TestProducerDispositionPromotionInvariantMatrix`,
+  `TestProducerDispositionPromotionInvariantAcrossLifecycle`,
   `TestProducerDispositionPromotionInvariantLegacyBackfill`.
 - Sections 12 and revision assessment: `TestPromotionEligibilityConsumesPersistedAssessment`,
   `TestPromotionAssessmentFailClosed`,
