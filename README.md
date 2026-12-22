@@ -167,8 +167,11 @@ and the [document-intelligence reference application](examples/document-intellig
 ## Capability maturity and limitations
 
 Canonical labels follow [documentation conventions](docs/documentation-conventions.md).
-The full capability index is in [docs/](docs/README.md), and evidence levels are in
-the generated [qualification matrix](docs/contributing/qualification-matrix.md).
+The generated [qualification matrix](docs/contributing/qualification-matrix.md) records
+per-feature maturity and evidence levels; supported releases and mixed-version
+behavior are defined by [upgrade compatibility](docs/operations/upgrade-compatibility.md)
+and the [compatibility support policy](docs/contributing/compatibility-support-policy.md).
+The full capability index is in [Documentation](#documentation).
 
 | Label | Current scope |
 | --- | --- |
@@ -183,24 +186,26 @@ the generated [qualification matrix](docs/contributing/qualification-matrix.md).
 - **Replication:** Preview one-way, destination-initiated pull only; no multi-writer sync, cross-installation promotion, automatic trust of source assessments, request signing/mTLS, key-rotation chain, or WAN qualification.
 - **Connectors:** source-only mirroring with static secret references, no ambient cloud identity or interactive OAuth/SSO, and provider v1 gaps; S3/PostgreSQL are L4 and no connector has L5/L6 qualification. See [Connectors](docs/connectors/README.md).
 - **GPU execution:** GPUs are counted per worker via `nvidia-smi` (`-gpu` filters schedulable devices) and require a registered execution host; no GPU placement on Apple Silicon, and an unplaced local run requesting GPUs fails. The document-intelligence GPU pipeline is declared and placeable, but deterministic tests do not execute a real GPU.
-- **Moving compatibility:** contract-tested from tagged-release wire/record fixtures, not retained old binaries; restoring with an old binary and in-place downgrades are unsupported or refused; restore a verified pre-upgrade backup to roll back. See [Compatibility](docs/reference/compatibility.md).
+- **Moving compatibility:** contract-tested from tagged-release wire/record fixtures, not retained old binaries; restoring with an old binary and in-place downgrades are unsupported or refused; restore a verified pre-upgrade backup to roll back.
 - **Deployment and scheduling:** link-local mDNS (`attach` for routed hosts), one daemon per LAN, and no multi-control-plane federation, preemption, autoscaling, or node provisioning; placement uses labels, resources, and scoring, and backfill is explicit.
 - **Artifacts and inputs:** direct `run` artifacts stay in node scratch; only declared durable job artifacts are listed/fetched; inputs are file-scoped (repo + glob) with `sandman watch`, cron, and size triggers.
 
-No feature has recorded L6 release qualification; five have L5 clean-environment operator baselines. See [Compatibility](docs/reference/compatibility.md), [Feature boundaries](docs/architecture/feature-boundaries.md), [Qualification matrix](docs/contributing/qualification-matrix.md), and [Workloads that do not fit](docs/concepts/product-positioning.md#workloads-and-deployments-that-do-not-fit).
+No feature has recorded L6 release qualification; five have L5 clean-environment
+operator baselines. See [Compatibility](docs/reference/compatibility.md),
+[Feature boundaries](docs/architecture/feature-boundaries.md), and
+[Workloads that do not fit](docs/concepts/product-positioning.md#workloads-and-deployments-that-do-not-fit).
 
 ## Documentation
 
-Start by reader intent:
+Start with the curated [documentation home](docs/README.md); runnable examples
+are in [examples/](examples/). By reader intent:
 
 1. **Start locally:** [Quickstart](docs/getting-started/quickstart.md), [Local workflows](docs/getting-started/local-workflows.md), [Progression guide](docs/getting-started/progression-guide.md).
 2. **Run and inspect:** [Workflows](docs/guides/workflows.md), [Project definition](docs/guides/project-definition.md), [Pipelines](docs/guides/pipelines.md), [Observing](docs/guides/observing.md), [Trace](docs/guides/trace.md), [Reproduce and replay](docs/guides/reproduce-replay.md), [Artifacts CLI](docs/guides/artifacts-cli.md).
 3. **Add machines:** [Installation](docs/getting-started/installation.md), [Worker placement](docs/operations/worker-placement.md), [Rolling upgrades](docs/operations/rolling-upgrades.md).
 4. **Operate and promote:** [Operations](docs/operations/operations.md), [State ownership](docs/operations/state-ownership.md), [Backup](docs/operations/backup.md), [Operations runbook](docs/operations/runbook-operations.md), [Promotion](docs/guides/promotion.md), [Producer dispositions](docs/architecture/producer-disposition-design.md), [Backfill](docs/guides/backfill.md), [Watch](docs/guides/watch.md).
-5. **Reference:** [Data plane](docs/reference/data-plane.md), [CLI reference](docs/reference/cli-reference.md), [Architecture](docs/architecture/architecture.md), [Correctness invariants](docs/architecture/correctness-invariants.md), [Context packs](docs/guides/context-packs.md), [SDK](docs/guides/sdk.md), [Connectors](docs/connectors/README.md), [ADRs](docs/adr/).
+5. **Reference:** [Data plane](docs/reference/data-plane.md), [CLI reference](docs/reference/cli-reference.md), [Correctness invariants](docs/architecture/correctness-invariants.md), [Context packs](docs/guides/context-packs.md), [SDK](docs/guides/sdk.md), [Connectors](docs/connectors/README.md), [ADRs](docs/adr/).
 6. **Security:** [Threat model](docs/concepts/sandman-threat-model.md), [Authentication](docs/operations/authentication.md), [Public/private boundary](docs/contributing/public-private-boundary.md), [Feature boundaries](docs/architecture/feature-boundaries.md).
-
-The full documentation index is in [docs/README.md](docs/README.md); runnable examples are in [examples/](examples/).
 
 ## Contributing
 
@@ -212,10 +217,11 @@ read [Public/private boundary](docs/contributing/public-private-boundary.md) bef
 
 ## Security
 
-Sandman is built for one team on a private network with one control plane per
-LAN. The daemon owns the Docker socket, so reaching the daemon or a worker is
-effectively equivalent to running containers as a privileged user on that
-host. HTTP Basic Auth and the bounded opt-in `rbac` slice gate parts of the
+See the [security policy](SECURITY.md) for vulnerability reporting, supported
+versions, and scope. Sandman is built for one team on a private network with
+one control plane per LAN. The daemon owns the Docker socket, so reaching the
+daemon or a worker is effectively equivalent to running containers as a
+privileged user on that host. HTTP Basic Auth and the bounded opt-in `rbac` slice gate parts of the
 HTTP surface, and optional `SANDMAN_WORKER_TOKEN` (a shared plaintext secret)
 gates worker registration and `/exec`, but the text job protocol is outside
 HTTP auth, there is no daemon TLS, no per-worker identity/mTLS, no complete
