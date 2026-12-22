@@ -299,6 +299,7 @@ security reporting and the security policy.
 | --- | --- | --- |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Current | Development build/vet/test, conformance contract, test fabric, release cutting, and docs policy. |
 | [Test environment and determinism](contributing/test-environment.md) | Current | Environment assumptions and determinism knobs for bounded verification. |
+| [Package boundaries and root extraction](contributing/package-boundaries.md) | Stable | Allowed import directions, root-package responsibilities, extraction rules, and where new helpers belong. |
 | [Release qualification gates](contributing/release-qualification.md) | Current | Deterministic gates that must pass before a release. |
 | [Public/private boundary policy](contributing/public-private-boundary.md) | Current (active policy) | Release checklist and rules for what may enter the repository, CI logs, images, and releases. |
 | [Documentation maturity and metadata conventions](documentation-conventions.md) | Stable | Canonical maturity labels and inline `Status:` metadata convention for current docs. |

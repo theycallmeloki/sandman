@@ -203,9 +203,14 @@ native Linux runner (Docker Desktop behind a VM, a loaded laptop):
   blanket error-checking exclusions: the existing exclusions are documented
   per-function classes in the config; a call site that can propagate an error
   should do so.
-- **Package boundaries.** `make test-architecture` guards dependency and
-  package-state boundaries (for example no mutable package state and forbidden
-  imports). Keep shared behavior in the package that owns it, and update that
+- **Package boundaries.** `make test-architecture` guards import direction,
+  root extraction, and package-state boundaries: the root `main` package may
+  import `client` and `internal/...`, internal packages stay independent from
+  `main`, `client` is a public leaf package, and dependency-light packages
+  stay free of mutable package-level state. Put new pure helpers in the owning
+  internal package rather than at the root; see
+  [package boundaries and root extraction](docs/contributing/package-boundaries.md).
+  Keep shared behavior in the package that owns it, and update that
   guard only when the intended boundary changes. The daemon job lifecycle is
   split by responsibility across `job_record.go`, `job_store.go`,
   `job_outcome.go`, `job_read.go`, `job_runtime.go`, `job_gate.go`,
@@ -486,6 +491,7 @@ the durable schema decision is
   decision status.
 - [docs/contributing/](docs/contributing/) — contributor procedures and
   policies: [test-environment.md](docs/contributing/test-environment.md),
+  [package-boundaries.md](docs/contributing/package-boundaries.md),
   [link-checking.md](docs/contributing/link-checking.md),
   [public-private-boundary.md](docs/contributing/public-private-boundary.md),
   [documentation-style-and-navigation.md](docs/contributing/documentation-style-and-navigation.md),
