@@ -197,10 +197,10 @@ Start by reader intent:
 2. **Run and inspect:** [Workflows](docs/guides/workflows.md), [Project definition](docs/guides/project-definition.md), [Pipelines](docs/guides/pipelines.md), [Observing](docs/guides/observing.md), [Trace](docs/guides/trace.md), [Reproduce and replay](docs/guides/reproduce-replay.md), [Artifacts CLI](docs/guides/artifacts-cli.md).
 3. **Add machines:** [Installation](docs/getting-started/installation.md), [Worker placement](docs/operations/worker-placement.md), [Rolling upgrades](docs/operations/rolling-upgrades.md).
 4. **Operate and promote:** [Operations](docs/operations/operations.md), [State ownership](docs/operations/state-ownership.md), [Backup](docs/operations/backup.md), [Operations runbook](docs/operations/runbook-operations.md), [Promotion](docs/guides/promotion.md), [Producer dispositions](docs/architecture/producer-disposition-design.md), [Backfill](docs/guides/backfill.md), [Watch](docs/guides/watch.md).
-5. **Reference:** [Data plane](docs/reference/data-plane.md), [CLI reference](docs/reference/cli-reference.md), [Architecture](docs/architecture/architecture.md), [Correctness invariants](docs/architecture/correctness-invariants.md), [Context packs](docs/guides/context-packs.md), [SDK](docs/guides/sdk.md), [Connectors](docs/connectors/cloud-object-storage-connectors.md), [ADRs](docs/adr/).
+5. **Reference:** [Data plane](docs/reference/data-plane.md), [CLI reference](docs/reference/cli-reference.md), [Architecture](docs/architecture/architecture.md), [Correctness invariants](docs/architecture/correctness-invariants.md), [Context packs](docs/guides/context-packs.md), [SDK](docs/guides/sdk.md), [Connectors](docs/connectors/README.md), [ADRs](docs/adr/).
 6. **Security:** [Threat model](docs/concepts/sandman-threat-model.md), [Authentication](docs/operations/authentication.md), [Public/private boundary](docs/contributing/public-private-boundary.md), [Feature boundaries](docs/architecture/feature-boundaries.md).
 
-The full documentation tree is in [docs/](docs/); runnable examples are in [examples/](examples/).
+The full documentation index is in [docs/README.md](docs/README.md); runnable examples are in [examples/](examples/).
 
 ## Contributing
 
