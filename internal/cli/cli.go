@@ -1022,11 +1022,12 @@ func newJobCmd() *cobra.Command {
 	inspect := &cobra.Command{
 		Use:  "inspect <id>",
 		Args: cobra.ExactArgs(1),
-		Run: func(_ *cobra.Command, args []string) {
+		Run: func(cmd *cobra.Command, args []string) {
 			j, err := cliClient().InspectJob(args[0])
 			if err != nil {
 				dieErr("job inspect", err, "")
 			}
+			j.Recovery = supportedRecoverySummary(j.Recovery)
 			if jsonOut {
 				emitJSON(j)
 				return
@@ -1085,6 +1086,7 @@ func newJobCmd() *cobra.Command {
 				rows = append(rows, [2]string{"dispositionIssues", redactText(dispositionIssuesText(j.Disposition.Issues))})
 			}
 			detail(rows...)
+			printRecoverySummary(cmd.OutOrStdout(), j.Recovery)
 		},
 	}
 	inspect.Flags().BoolVar(&jsonOut, "json", false, "emit JSON instead of key/value output")

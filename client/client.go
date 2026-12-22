@@ -1454,6 +1454,10 @@ type Job struct {
 	// populated on terminal job inspection when an output revision exists.
 	// Non-terminal jobs and lightweight listings omit it.
 	Disposition *DispositionSummary `json:"disposition,omitempty"`
+	// Recovery is the additive, read-only recovery summary for terminal
+	// failed/killed jobs. Non-terminal, successful, skipped, legacy-daemon,
+	// and lightweight listing responses omit it.
+	Recovery *RecoverySummary `json:"recovery,omitempty"`
 }
 
 // Job outcome schema version. Version 1 is the only outcome schema written

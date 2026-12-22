@@ -862,6 +862,9 @@ func (d *daemon) explainJob(id string) (client.ExplainJob, error) {
 		out.Disposition = d.dispositionSummaryForJobRec(rec)
 		out.Assessment.Disposition = out.Disposition
 	}
+	if recoverySummaryEligible(rec.State) {
+		out.Recovery = d.recoverySummaryForJobRec(rec, out.Assessment, out.Disposition)
+	}
 	if out.InputCommits == nil {
 		out.InputCommits = []string{}
 	}

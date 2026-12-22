@@ -1,11 +1,13 @@
 # Failed-job recovery summary contract
 
-Status: Design — proposed user-facing projection contract. The recovery
-summary object itself is not implemented yet; every underlying piece of
-durable evidence it projects (job lifecycle, outcome dimensions, datum
-counts and results, managed-commit lifecycle, quality evidence, revision
-assessment, producer disposition, promotion eligibility, failed-only replay,
-logs, and inspection APIs) is implemented and remains authoritative.
+Status: Implemented — user-facing projection contract. The recovery
+summary projects every underlying piece of durable evidence (job lifecycle,
+outcome dimensions, datum counts and results, managed-commit lifecycle,
+quality evidence, revision assessment, producer disposition, promotion
+eligibility, failed-only replay, logs, and inspection APIs), which remains
+authoritative. Categories are derived on read from existing evidence;
+categorySource reports derived/unknown (settlement remains reserved for a
+future durable category field).
 
 This document defines the read-only summary a user should see when a managed
 job fails or is killed, the fields and vocabulary it uses, how each field is
@@ -67,10 +69,10 @@ matters for implementation and compatibility.
 | Promotion plan/apply eligibility, validation outcomes, blocking codes, audited override, destination policy | Implemented | [promotion.md](../guides/promotion.md), promotion API/CLI |
 | Failed-only replay (`--failed-only`) with `replayed`, `skipped`, `unreplayable`, `unreplayableReasons`, linked job, and `replay-<job-id>` branch | Implemented | [reproduce-replay.md](../guides/reproduce-replay.md), `POST /api/v1/jobs/{id}/replay` |
 | Logs, bounded log tails, input bindings, artifacts, and reproduce manifests | Implemented | Logs API/CLI, `explain job`, artifacts CLI, `job reproduce` |
-| `RecoverySummary` wire object (`schemaVersion: 1`) embedded as additive `recovery` on job inspection and `explain job` | **Proposed** | This document |
-| `failure.category` and `failure.categorySource` (plus optional durable settlement category field) | **Proposed** | This document |
-| `counts.remaining`, `output.state`, `promotion.status`, `preserved`, and `suggestedActions` | **Proposed** | This document |
-| Human rendering of the recovery summary in `sandman job inspect` and `sandman explain job` | **Proposed** | This document |
+| `RecoverySummary` wire object (`schemaVersion: 1`) embedded as additive `recovery` on job inspection and `explain job` | Implemented | This document |
+| `failure.category` and `failure.categorySource` (plus optional durable settlement category field) | Implemented (derived categories; settlement field optional) | This document |
+| `counts.remaining`, `output.state`, `promotion.status`, `preserved`, and `suggestedActions` | Implemented | This document |
+| Human rendering of the recovery summary in `sandman job inspect` and `sandman explain job` | Implemented | This document |
 
 Existing fields keep their current names, meanings, and wire behavior. The
 proposed summary is derived from them; it does not introduce a second
@@ -166,7 +168,7 @@ environment values, secret material, or host-private paths.
 | `reason` | string | The job's durable bounded reason, redacted through the same rules as other inspection summaries. |
 | `categorySource` | string | `settlement`, `derived`, or `unknown`: whether the category came from a durable settlement field, legacy derivation, or could not be determined. |
 
-Proposed closed categories:
+Closed failure categories:
 
 | Category | Meaning | Typical evidence |
 | --- | --- | --- |
