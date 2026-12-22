@@ -586,6 +586,36 @@ the partial route inventory (a bounded opt-in `rbac` slice exists;
 
 ## Placement integration and fail-closed behavior
 
+### Implementation layout
+
+The deterministic scorer is split across focused files in the root `sandman`
+package while [`client/placement.go`](../../client/placement.go) remains the
+single persisted/explain wire contract: `placement_model.go` (frozen
+request/host snapshots and hint types), `placement_policy.go` (version
+constants, weights, defaults, policy builders and normalization),
+`placement_math.go` (exact fraction/rounding arithmetic),
+`placement_normalize.go` (deterministic request/label/term/input
+normalization), `placement_host.go` (host analysis and freshness),
+`placement_eligibility.go` (hard constraints and refusal evidence),
+`placement_factors.go` (unknown metrics and load/cache/transfer/history/queue/
+health/affinity factors), `placement_predict.go` (opt-in v2 predicted
+headroom), `locality_cost.go` (opt-in v3 locality resolution, strict refusals,
+and modeled transfer plan), `placement_tiebreak.go` (fixed ordering and
+tie-break values), `placement_explain_refusal.go` (candidate explain and
+stable refusal strings), and `placement_score.go` (`EvaluatePlacement`
+orchestration plus host-registry snapshot/lease and daemon request adapters).
+`placement_explain.go` validates and serves stored decisions without
+re-scoring. Deterministic parity, fail-closed, explain, and tie-break tests
+(`placement_scoring_parity_test.go`,
+`placement_eligibility_resources_test.go`, `placement_layout_parity_test.go`,
+`placement_v2_test.go`, `locality_cost_test.go`,
+`placement_explain_test.go`) and fixed-snapshot microbenchmarks
+(`placement_benchmark_test.go`; see
+[`benchmarks.md`](../contributing/benchmarks.md)) guard the layout; fleet-scale
+placement latency remains unmeasured. See
+[`worker-placement.md`](../operations/worker-placement.md) for the user-facing
+contract and recorded benchmark caveats.
+
 ### Policy versioning
 
 `placement-policy-v1` stays the default and is not edited. All existing hard

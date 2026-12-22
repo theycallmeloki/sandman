@@ -105,6 +105,17 @@ the evidence and security gates below are met.
   constraints, and the persisted decision is rendered by explain
   ([`worker-placement.md`](../operations/worker-placement.md),
   [`adr/0006-worker-placement-scoring.md`](../adr/0006-worker-placement-scoring.md)).
+  The scorer is split across [`placement_policy.go`](../../placement_policy.go),
+  [`placement_host.go`](../../placement_host.go),
+  [`placement_eligibility.go`](../../placement_eligibility.go),
+  [`placement_factors.go`](../../placement_factors.go),
+  [`placement_predict.go`](../../placement_predict.go),
+  [`locality_cost.go`](../../locality_cost.go),
+  [`placement_tiebreak.go`](../../placement_tiebreak.go),
+  [`placement_explain_refusal.go`](../../placement_explain_refusal.go), and
+  [`placement_score.go`](../../placement_score.go); `EvaluatePlacement` is pure
+  over frozen snapshots and [`client/placement.go`](../../client/placement.go)
+  remains the only persisted/explain wire model.
 - **Worker lifecycle and draining.** Drain removes a host from new placement
   before scoring and never interrupts in-flight leases unless a timeout or
   `cancelPolicy: cancel` is selected; drain marks are durable in
@@ -179,10 +190,15 @@ The recorded evidence is bounded and single-host. Per
 - Scaled 1 GiB materialization (`Test`/benchmark evidence in ADR 0014) shows
   bounded memory behavior, but full 50 GiB / 8 GiB cgroup, 100 GiB object,
   and 1M-file runs are unrun; multi-host/WAN measurements do not exist.
-- Cache affinity and placement explain are covered by deterministic tests
-  (`cache_affinity_test.go`, `placement_explain_test.go`), but fleet-scale
-  hit rate, bytes saved, report payload, and hotspot behavior are not
-  measured. The default 1 GiB cache cannot hold a 50 GiB input.
+- Cache affinity, placement parity/fail-closed behavior, and placement explain
+  are covered by deterministic tests (`cache_affinity_test.go`,
+  `placement_explain_test.go`, `placement_scoring_parity_test.go`,
+  `placement_eligibility_resources_test.go`, `placement_layout_parity_test.go`,
+  `placement_v2_test.go`, `locality_cost_test.go`) and fixed-snapshot
+  synthetic microbenchmarks (`placement_benchmark_test.go`; see
+  [`benchmarks.md`](../contributing/benchmarks.md)), but fleet-scale hit rate,
+  bytes saved, report payload, and hotspot behavior are not measured. The
+  default 1 GiB cache cannot hold a 50 GiB input.
 - M13 explicitly **deferred** shared distributed object storage and recorded
   the ADR 0014 activation gates: measured multi-host bottleneck, qualified
   full-scale transfer results, and accepted operational/security review of

@@ -120,8 +120,8 @@ Core decisions:
 
 | Area | Current contract and evidence |
 | --- | --- |
-| Scheduler and placement | Deterministic `placement-policy-v1`: hard constraints and overrides first (drain/disable, liveness, health, labels, GPU count, known capacity fit, required affinity, `avoidHosts`, host pin), then integer scoring on load (250), cached bytes (250), transfer estimate (150), queue delay (150), history (100), health (50), and soft affinity (50). Stale/unknown inputs are explicit. Decisions are persisted on the job and explained from the stored snapshot ([`worker-placement.md`](../operations/worker-placement.md), [`ADR 0006`](../adr/0006-worker-placement-scoring.md)). |
-| Host registry and leases | Registered hosts, GPU indices, and scored placement leases are **in-memory** in `hostRegistry`; the heartbeat TTL is 30 s; leases reserve CPU/memory/disk/GPU/slot and are released once on settlement ([`hosts.go`](../../hosts.go), [`placement_score.go`](../../placement_score.go)). A worker loss fails the attempt and releases the lease; a daemon restart leaves no orphan running job (`TestWorkerLossReleasesLeaseAndRestartHasNoOrphanRunningState`, [`shutdown_test.go`](../../shutdown_test.go)). |
+| Scheduler and placement | Deterministic `placement-policy-v1`: hard constraints and overrides first (drain/disable, liveness, health, labels, GPU count, known capacity fit, required affinity, `avoidHosts`, host pin), then integer scoring on load (250), cached bytes (250), transfer estimate (150), queue delay (150), history (100), health (50), and soft affinity (50). Stale/unknown inputs are explicit. Decisions are persisted on the job and explained from the stored snapshot. Scoring is split across [`placement_model.go`](../../placement_model.go), [`placement_policy.go`](../../placement_policy.go), [`placement_host.go`](../../placement_host.go), [`placement_eligibility.go`](../../placement_eligibility.go), [`placement_factors.go`](../../placement_factors.go), [`placement_predict.go`](../../placement_predict.go), [`locality_cost.go`](../../locality_cost.go), [`placement_tiebreak.go`](../../placement_tiebreak.go), [`placement_explain_refusal.go`](../../placement_explain_refusal.go), and [`placement_score.go`](../../placement_score.go) ([`worker-placement.md`](../operations/worker-placement.md), [`ADR 0006`](../adr/0006-worker-placement-scoring.md)). |
+| Host registry and leases | Registered hosts, GPU indices, and scored placement leases are **in-memory** in `hostRegistry`; the heartbeat TTL is 30 s; leases reserve CPU/memory/disk/GPU/slot and are released once on settlement ([`hosts.go`](../../hosts.go), [`placement_score.go`](../../placement_score.go), [`placement_policy.go`](../../placement_policy.go)). A worker loss fails the attempt and releases the lease; a daemon restart leaves no orphan running job (`TestWorkerLossReleasesLeaseAndRestartHasNoOrphanRunningState`, [`shutdown_test.go`](../../shutdown_test.go)). |
 | Worker capabilities and GPU | Registration negotiates `version`, `protocol`, and additive capability strings. Legacy protocol 0 is accepted with a warning; incompatible protocol/major version is refused with HTTP 426 before registry mutation. Workers advertise `streamInputs`, `inputCache`, `execStream`, `serviceStream`, `hostCacheReport`, and `workerToken`; daemon capabilities add `hostDrain`, `workerDrain`, `backupSchedules`, and `backfillChunking`. Unknown strings are preserved but enable nothing ([`capabilities.md`](../reference/capabilities.md), [`capabilities.go`](../../capabilities.go)). GPU capacity is advertised as concrete device indices; placement allocates exactly the requested indices, never "all GPUs" ([`hosts.go`](../../hosts.go), [`worker-placement.md`](../operations/worker-placement.md)). |
 | Worker draining | Drain marks are durable (`health/worker-drains.json`), exclude a host before scoring/pins, let in-flight leases finish, and support bounded timeout/cancel policies. Undrain restores placement ([`worker-draining.md`](../operations/worker-draining.md)). |
 | Quotas and admission | Durable config/reservations under `quotas/` enforce fleet → workspace → environment → project → pipeline scopes for CPU, memory, disk, concurrency, and GPUs with `refuse` or `queue` admission. Reservations release on every terminal path and reconcile on restart ([`quotas.md`](../operations/quotas.md)). Accounting is single-control-plane. |
@@ -827,7 +827,7 @@ design targets requiring qualification before being claimed.
 
 | Limit | Existing evidence / proposal | Enforcement |
 | --- | --- | --- |
-| Host heartbeat TTL | Existing: 30 s; metrics/cache TTL 2x TTL (60 s) (`placement_score.go`, `worker-placement.md`). | Origin hard-ineligible when stale; stale metrics explicit unknown. |
+| Host heartbeat TTL | Existing: 30 s; metrics/cache TTL 2x TTL (60 s) (`placement_policy.go`, `placement_host.go`, `worker-placement.md`). | Origin hard-ineligible when stale; stale metrics explicit unknown. |
 | Lease TTL/renewal | Proposed: lease TTL 60 s, renew every 15 s, write down otherwise (see §4.3). | Origin and provider expiry; bounded clock skew. |
 | Clock skew allowance | Proposed: 5 s maximum accepted skew; larger difference fails/uncertain. | Both sides validate timestamps/deadlines. |
 | Cancel/expiry grace | Proposed: 30 s, matching existing bounded cancel settle budget (`job_cancel.go`). | Provider kills and releases bounded; origin settles with evidence. |
@@ -1014,7 +1014,12 @@ Primary grounding for this record:
   [`correctness-invariants.md`](correctness-invariants.md).
 - Scheduling, placement, drain, GPU: [`ADR 0006`](../adr/0006-worker-placement-scoring.md),
   [`worker-placement.md`](../operations/worker-placement.md), [`worker-draining.md`](../operations/worker-draining.md),
-  [`placement_score.go`](../../placement_score.go), [`hosts.go`](../../hosts.go).
+  [`placement_model.go`](../../placement_model.go), [`placement_policy.go`](../../placement_policy.go),
+  [`placement_host.go`](../../placement_host.go), [`placement_eligibility.go`](../../placement_eligibility.go),
+  [`placement_factors.go`](../../placement_factors.go), [`placement_predict.go`](../../placement_predict.go),
+  [`locality_cost.go`](../../locality_cost.go), [`placement_tiebreak.go`](../../placement_tiebreak.go),
+  [`placement_explain_refusal.go`](../../placement_explain_refusal.go), [`placement_score.go`](../../placement_score.go),
+  [`hosts.go`](../../hosts.go).
 - Capabilities and wire protocol: [`capabilities.md`](../reference/capabilities.md),
   [`capabilities.go`](../../capabilities.go), [`worker.go`](../../worker.go),
   [`datum_engine.go`](../../datum_engine.go), [`compatibility.md`](../reference/compatibility.md).

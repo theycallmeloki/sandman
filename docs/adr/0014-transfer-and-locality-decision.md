@@ -135,12 +135,18 @@ What is **measured**:
 - 64 MiB large-object and 1,000-file transfer smoke runs show the control
   plane/store path stays bounded in memory; they do not exercise a
   cache-enabled warm hit at fleet scale.
-- Placement scoring and cache affinity have deterministic unit/explain tests
-  (`placement_score_test.go`, `placement_explain_test.go`,
-  `cache_affinity_test.go`): hard constraints and overrides win, stale
-  reports contribute zero cached bytes, cache misses fall back, ties break
-  deterministically, and explain renders the stored decision without
-  rescoring.
+- Placement scoring and cache affinity have deterministic unit/explain/parity
+  tests (`placement_score_test.go`, `placement_scoring_parity_test.go`,
+  `placement_eligibility_resources_test.go`, `placement_layout_parity_test.go`,
+  `placement_v2_test.go`, `locality_cost_test.go`,
+  `placement_explain_test.go`, `cache_affinity_test.go`): hard constraints and
+  overrides win, stale reports contribute zero cached bytes, cache misses fall
+  back, ties break deterministically, and explain renders the stored decision
+  without rescoring. Fixed-snapshot synthetic microbenchmarks
+  (`placement_benchmark_test.go`, documented in
+  [`benchmarks.md`](../contributing/benchmarks.md)) report `ns/op` and
+  allocations for v1/v2/v3 evaluation and registry snapshots; fleet-scale
+  placement latency remains unmeasured.
 
 What is **not measured**:
 
