@@ -1364,8 +1364,348 @@ passes:
   full route authorization, physical tenancy, and qualification remain
   deferred ([m13-boundaries.md](m13-boundaries.md#identity-and-access)).
 
-## Revision assessment and production eligibility
+## Producer disposition authority and retention
 
+Every revision produced by a job-managed output commit has a durable,
+immutable producer disposition under `<state>/dispositions/<outputCommit>/`.
+This is the commit-keyed authority that survives loss of the producing job
+record, provenance index, scratch tree, logs, artifact manifest, or protected
+quality evidence, and that promotion planning and apply consume before any
+branch mutation.
+
+The invariant is:
+
+> **Producer-disposition invariant.** A job-managed output revision's durable
+> producer disposition records the producer's terminal disposition and is
+> written before the terminal job record/output becomes visible. It survives
+> job deletion, retention, GC, restart, backup/restore, and later evidence
+> loss; it is never weakened, rewritten to a more permissive value, or deleted
+> before its output revision/commit record is gone. Promotion eligibility can
+> never improve because execution history was removed.
+
+Corollaries:
+
+1. **Deletion invariance.** Removing a job record, scratch tree, log, artifact
+   manifest, or quality evidence never changes a managed producer from
+   blocked/unknown to eligible and never erases its blocking reason.
+2. **Fail closed on missing evidence.** A managed output commit with a
+   missing, unreadable, unsupported, conflicting, schema-mismatched, or
+   `unknown` disposition is ineligible; its required producer validation check
+   is `failed` or `unavailable`, never `passed` or `skipped`. A managed
+   revision is never reclassified as manual/external because its producer
+   record was deleted.
+3. **Write-once authority.** Once recorded for terminal settlement, the
+   disposition is immutable. Later events are represented by the existing
+   authoritative commit lifecycle and job records, not by rewriting the
+   disposition to look more permissive.
+4. **No content leakage.** Records contain identifiers, bounded reasons,
+   digests, datum counts, and timestamps only — never file contents, logs,
+   secrets, environment values, or credentials.
+
+### Where the invariant applies
+
+- **Managed output commits** — revisions with managed markers
+  (`managedJobId`/`managedPipeline`, or a managed commit lifecycle), produced
+  by pipeline/job execution, including an explicit manual pipeline run
+  (`producer.manualRun: true`). These require a durable disposition for
+  promotion eligibility. Multiple producers of one revision are all
+  enumerated: an output revision is ineligible unless every producer is
+  eligible.
+- **Zero-output jobs** — a job that never opens an output commit (zero-datum
+  success, cancellation/timeout before output, suppressed failure with no
+  revision) has no disposition record; its job record and revision assessment
+  remain the evidence, and promotion still requires explicit `allowEmpty`
+  policy where applicable. A terminal path that opened an output commit
+  (even an empty or propagated one) does have a disposition.
+- **Direct manual/external commits** — revisions with no managed commit
+  markers and no producer evidence have no required disposition and remain
+  manual/external (`external_unassessed`, `ownership: "manual"`,
+  `required: false`); existing explicit validation/`allowEmpty`/override
+  policy governs them. They are never fabricated into managed job failures
+  by backfill or deletion guards.
+
+### Durable authority and record contract
+
+- **Layout and identity:** `<state>/dispositions/<outputCommit>/<producer>.json`
+  (`job-<jobId>.json` for job/manual-run producers, `manual.json` for an
+  explicit manual producer record). The record is output-commit keyed so the
+  planner can find it from the commit record alone, independent of job and
+  provenance indexes. IDs/filenames are path-safe segments; traversal and
+  symlink components are refused, and no write can escape the registered
+  `dispositions` root.
+- **Sealed schema:** schema version 1 only, canonical JSON, deterministic
+  `pd-` ID and `recordHash`, bounded completeness
+  (`complete`/`partial`/`failed`/`abandoned`/`unknown`), ownership
+  (`managed`/`manual`), execution/datum/publication/quality/input-binding and
+  digest evidence. No wall-clock value participates in canonical content.
+  Readers strictly verify schema, ID, subject/path binding, hash, and job
+  anchors before trusting any field.
+- **Write-once persistence:** settlement persists temp + `fsync` + atomic
+  no-clobber link before the terminal job record and managed output
+  lifecycle become visible; the job record carries additive
+  `dispositionId`/`dispositionHash` anchors. An identical rewrite is an
+  idempotent success; differing bytes for the same key are an integrity
+  conflict and are never overwritten. No HTTP/CLI route mutates disposition
+  records; inspection is read-only.
+- **State ownership:** the root is declared authoritative, backup-included,
+  restore-extracted, retention-none, reset-wipe, GC-protected, and
+  schema-versioned in [state-ownership.md](state-ownership.md) and
+  `internal/stateinventory`. `sandman storage` reports its aggregate
+  commit/record counts and bytes without paths, contents, or secrets.
+
+### Promotion plan and apply failure behavior
+
+Promotion planning resolves managed producers from the source commit's
+managed markers, `<state>/dispositions/<sourceCommit>/*.json`, the reverse
+provenance index, surviving job records, and retained protected quality
+evidence; a job directory is not required to know a managed producer exists.
+Apply re-plans server-side from live state and never trusts a client plan.
+
+- A `complete` disposition is necessary, not sufficient: promotion also
+  re-verifies surviving job/manifest/quality/assessment evidence, hashes,
+  subject identity, commit lifecycle, and destination policy. Missing or
+  inconsistent surviving evidence still blocks.
+- Under the default `require` policy, a failed, partial, abandoned,
+  quality-rejected, killed, skipped, or unknown managed producer is
+  ineligible. Plan emits a required `kind: "producer"` check
+  (`producer:<jobId>` or a synthetic `producer:<commit>`), structured
+  `producerJobs[]` fields, blocking reasons (preserved codes such as
+  `producer_failed`, `partial_output`, `quality_rejected`, `not_published`,
+  `producer_killed`, plus additive `producer_disposition_missing`,
+  `producer_disposition_unreadable`, `producer_disposition_schema_unsupported`,
+  `producer_disposition_conflict`, `producer_disposition_mismatch`,
+  `producer_disposition_unknown`, `producer_record_deleted`, and
+  `producer_state_missing`), and `validation.outcome` of `failed` or
+  `unavailable`. Apply refuses with HTTP 422 `validation_failed` /
+  `validation_unavailable`, does not move the destination head, creates no
+  delivery, and persists the rejected audit record. A stale/crafted plan or
+  request pin cannot bypass the current disposition.
+- Disposition-versus-commit lifecycle mismatch (for example a `published`
+  record whose managed commit is abandoned/open, or a non-publishing record
+  whose commit advanced a branch) blocks as
+  `producer_disposition_mismatch`; it is never repaired to eligible and never
+  moves refs.
+- Explicit `advisory` or an audited `override` (`{actor, reason}`) may make a
+  plan applyable only as the existing documented exceptional path: the
+  original failed/unavailable outcome, producer check, and blocking evidence
+  remain in the plan and durable promotion manifest, with
+  `validation.overridden: true` and actor/reason recorded; a destination
+  policy with `allowOverride: false` refuses the override. Deleting history
+  never makes a revision eligible or erases its blocking reasons.
+- Manual/external revisions remain outside managed-producer eligibility and
+  never gain a fabricated managed producer entry; manual pipeline runs are
+  managed for eligibility (`manualRun` is diagnostic, not an exemption), and
+  their downstream propagation remains governed by the existing manual-run
+  rule.
+
+### Deletion, retention, and GC protection
+
+- `deleteJob`, `deleteCommit`, and pipeline deletion materialize and verify
+  the affected producer disposition before removing state; they never
+  delete, rewrite, or truncate an existing disposition. Output commit
+  records, branch heads, file contents, and disposition bytes remain
+  unchanged, and provenance re-projection keeps the producer visible after
+  job deletion. A deletion guard that cannot derive a record writes an
+  explicit fail-closed `unknown` disposition (`source: deletion_guard`)
+  rather than leaving a managed commit producer-less.
+- Retention never prunes, compacts, or rewrites `dispositions` (no age or
+  scratch/log sweep); job scratch/log retention and delivery compaction do
+  not walk the root, and job records are not pruned by scratch retention.
+  Abandoned/retained/discarded managed commit records and their blobs remain
+  durable evidence.
+- Blob GC protects the `dispositions` root and treats `producerDispositions`
+  as a reachability source: each disposition's output commit and frozen input
+  binding/input commits protect their tree blobs even after the job record is
+  gone. If any disposition file or directory entry is unreadable/corrupt,
+  reachability is incomplete: `gc --dry-run` reports `reclaimableKnown:
+  false`, omits blob candidates with a note, and apply/GC refuses blob
+  collection rather than risk deleting producer evidence. See
+  [storage-retention.md](storage-retention.md).
+
+### Restart, recovery, and bounded off-startup backfill
+
+- Settlement ordering makes crash windows fail closed: a crash before the
+  disposition write leaves no terminal job record, and recovery settles both;
+  a crash after the disposition write but before terminal job/commit
+  finalization leaves the disposition authoritative while existing startup
+  reconciliation converges the open managed commit from durable
+  `outcome.publication` (idempotently, never guessing). Duplicate recovery is
+  a no-op. Promotion cross-checks the converged commit lifecycle and blocks on
+  any mismatch.
+- **Backfill is explicitly off the startup path.** Startup does not scan and
+  rewrite the whole repository history. Historical managed output commits
+  lacking dispositions are backfilled in bounded, resumable passes with
+  `sandman dispositions backfill` (`--dry-run`, `--limit N` capped at 1000,
+  default 100, `--all`) or the bounded backfill API; a durable cursor inside
+  the dispositions root resumes interrupted passes. Repeating a completed
+  pass is a no-op.
+- Backfill derives a record with the same classifier as settlement from
+  surviving terminal job, commit lifecycle, assessment, manifest, and quality
+  evidence. Existing valid records are verified and never rewritten; a
+  differing derived record, corrupt record, or unsupported newer
+  schema/format is reported and left fail-closed. When the job record is
+  missing, only provable negative evidence (failed assessment or protected
+  quality report) is used; insufficient evidence writes an explicit
+  `unknown` disposition with `producer_record_deleted`/`evidence_unknown`,
+  never `complete`. Manual/unmanaged commits are skipped and never
+  fabricated. See [migrations.md](migrations.md#disposition-backfill).
+
+### Backup, restore, and reset
+
+- Backups include the `dispositions` root as authoritative metadata; the
+  semantic verifier strictly validates every present disposition schema/seal,
+  subject/path/filename binding, and output/input commit references. A
+  disposition whose producing job record was deleted is an explicit valid
+  allowance (`deleted_job_disposition`); a missing disposition output/input
+  commit is an integrity issue. Restore-drill extraction preserves the
+  sealed disposition bytes exactly; an archive restoring a managed output
+  commit without its disposition does not fabricate one and remains
+  fail-closed (`missing_producer_disposition` violation in deep check,
+  promotion blocked) until backfill or a verified restore supplies evidence.
+  Restoring a pre-disposition archive therefore never makes a managed
+  revision promotable.
+- Full reset (`POST /api/v1/reset?yes=1` / `sandman reset --yes`) wipes the
+  `dispositions` root together with the rest of the state directory; reset
+  aborts on corrupt/unreadable disposition JSON rather than wiping around
+  corruption (removing the corrupt record restores reset). Empty/absent
+  dispositions are normal.
+
+### Migration, unknown, and unverified evidence
+
+- `dispositions` is a registered metadata family at version 1 with a
+  reversible `0→1` baseline that creates no fabricated records. A newer
+  family version is refused by the migration runner (`ErrNewerVersion`);
+  readers treat unknown newer record `schemaVersion`/format as unsupported
+  and fail closed. There is no in-place downgrade or rewrite; recover with a
+  matching binary or a verified pre-upgrade backup. See
+  [migrations.md](migrations.md).
+- Unreadable/corrupt, unsupported-schema, conflicting duplicate producer,
+  path/subject/hash/anchor mismatch, `unknown` completeness, and
+  disposition/lifecycle mismatch are distinct fail-closed states. They never
+  classify as `complete` or eligible and never become manual/external.
+  Explicit `unknown` records preserve uncertainty rather than guessing.
+- Assessment and disposition agreement is verified when both survive: a
+  subject, execution-state, or outcome disagreement blocks
+  (`producer_disposition_mismatch`). When the job/assessment is gone, the
+  commit-keyed disposition plus surviving evidence still drives eligibility;
+  absent evidence remains blocked.
+
+### Diagnostics, remediation, and operator surfaces
+
+`check`, `doctor`, health, `GET /api/v1/provenance/status`, `explain
+commit`, `promote inspect`, `job inspect`, `commit inspect`, and `sandman
+storage` expose bounded, redacted, read-only summaries distinguishing
+`manual` revisions from managed missing/unknown/unverified evidence and
+reporting `producerDispositions` counts, capped samples, and remediation
+codes. `sandman check --deep` reports
+`missing_producer_disposition` (violation), `producer_disposition_unreadable`,
+`producer_disposition_schema_unsupported`, `producer_disposition_conflict`,
+and `producer_disposition_mismatch` (violations), plus
+`producer_disposition_unknown` (warning), without file contents, log bodies,
+secrets, or host paths. Diagnostics are bounded and never repair state.
+
+Remediation is backfill (`sandman dispositions backfill`, bounded/resumable),
+restore of authoritative sealed records from a verified backup, or use of a
+compatible binary for a newer schema — never deleting job records, commits,
+or dispositions to silence a finding. Explicit `unknown` revisions stay
+ineligible until reviewed; promotion uses the existing audited override path
+where policy permits. See [deep-check.md](deep-check.md),
+[runbook-operations.md](runbook-operations.md), and
+[producer-disposition-design.md](producer-disposition-design.md).
+
+### Limitations and explicit non-goals
+
+- A disposition is minimal, bounded authority, not a content/log/artifact
+  archive: it does not store file contents, logs, secrets, environment
+  values, credentials, or re-executable quality results. Those remain
+  separate state roots with their own retention/backup rules.
+- Completeness is not promotion eligibility. The record never overrides a
+  stricter surviving check and never grants promotion by itself; promotion
+  recomputes eligibility, and destination policy/override rules are
+  unchanged.
+- There is no mutation API/CLI for dispositions, no auto-repair, no
+  automatic conflict resolution, and no silent rewrite of corrupt, unknown,
+  legacy-differing, or newer-schema records. Promotion refusal never moves
+  the destination head or creates a delivery.
+- Backfill is operator-triggered and bounded, not synchronous startup work;
+  until it runs (or a verified backup is restored), pre-disposition managed
+  output commits stay fail-closed in diagnostics and promotion. Manually
+  authored revisions are outside managed-producer dispositions and are never
+  backfilled as managed failures.
+- Deleted job manifests/quality evidence are not magically retained. A
+  deleted job whose disposition is `complete` still fails closed by default
+  when required surviving evidence is missing; any exceptional recovery
+  requires the audited override path, never deletion-induced eligibility.
+- Diagnostics are bounded best-effort observations (samples capped,
+  `truncated: true` when elided), not a repair engine; deep check is
+  read-only. Zero-output jobs have no disposition by design, and
+  promotion/backfill still require existing `allowEmpty`/validation policy.
+
+Enforced by: `TestProducerDispositionSuccessPublishesCompleteRecord`,
+`TestProducerDispositionPartialRetainRecordsPartial`,
+`TestProducerDispositionPartialPublishKeepsBlockingReasons`,
+`TestProducerDispositionCompleteFailureRecord`,
+`TestProducerDispositionQualityRejectionRecordsFailed`,
+`TestProducerDispositionAbandonedQuarantinedRecord`,
+`TestProducerDispositionCancelAndKillRecordNegative`,
+`TestProducerDispositionZeroDatumNoRecordWhenNoOutput`,
+`TestProducerDispositionWriteOnceConflictRefused`,
+`TestProducerDispositionSurvivesJobDirRemoval`,
+`TestProducerDispositionRestartRecoveryIdempotent`,
+`TestProducerDispositionStartupRecoverySkipsLegacyClosedOutputs`,
+`TestProducerDispositionRejectNewerSchemaAndMigrationFamily`,
+`TestProducerDispositionUnknownFailsClosed`,
+`TestProducerDispositionBackfillComplete`,
+`TestProducerDispositionBackfillPartial`,
+`TestProducerDispositionBackfillFailed`,
+`TestProducerDispositionBackfillAbandoned`,
+`TestProducerDispositionBackfillMissingProducerWritesUnknown`,
+`TestProducerDispositionBackfillMissingProducerNegativeEvidence`,
+`TestProducerDispositionBackfillManualCommitNotFabricated`,
+`TestProducerDispositionBackfillIdempotentAcrossRestart`,
+`TestProducerDispositionBackfillPartialBatchAndResume`,
+`TestProducerDispositionBackfillDoesNotRewriteValidRecord`,
+`TestProducerDispositionBackfillStartupBoundedAndResponsive`,
+`TestProducerDispositionBackfillHTTPRouteBounded`,
+`TestSealDecodeAndDeterministicIdentity`,
+`TestDecodeRefusesUnsupportedAndMalformedDocuments`,
+`TestPromotionManagedDispositionEligibilityMatrix`,
+`TestPromotionManagedDispositionPlanApplyParity`,
+`TestPromotionManagedDispositionDeletionDoesNotImproveEligibility`,
+`TestPromotionManagedDispositionOverrideAndPolicy`,
+`TestPromotionManagedDispositionAnchorMismatchAndMultipleProducers`,
+`TestPromotionManualRevisionRemainsPromotable`,
+`TestFifthAuditProducerDeletionCannotBypassPromotionValidation`,
+`TestProducerDispositionPromotionInvariantMatrix`,
+`TestProducerDispositionPromotionInvariantLegacyBackfill`,
+`TestA6DispositionDeleteJobGuardPreservesAndMaterializesAuthority`,
+`TestA6RetentionAndGCPreserveDispositionAuthority`,
+`TestA6UnreadableDispositionDefersBlobGCAndReports`,
+`TestA6BackupVerifyRestoreAndMissingDispositionFailClosed`,
+`TestA6ResetWipesDispositionsAndCorruptAborts`,
+`TestA6DispositionPathAndSymlinkDenied`,
+`TestSemanticVerifierValidatesDispositions`,
+`TestProducerDispositionDeleteJobGuardAndStateRoot`,
+`TestProducerDispositionInspectionDeletedJobSurvival`,
+`TestProducerDispositionInspectionIsReadOnly`,
+`TestProducerDispositionInspectionMissingManualAndUnavailable`,
+`TestProducerDispositionInspectionSurfaces`,
+`TestDiagnosticsDistinguishManualFromManagedMissing`,
+`TestHealthDispositionDiagnosticsStatesAndRemediation`,
+`TestHealthDispositionUnverifiedStatesAndConflicts`,
+`TestDiagnosticsBoundedAndRedacted`,
+`TestDiagnosticsSuggestBackfillOrRestoreNotDeletion`,
+`TestDiagnosticsHealthyFixtureNoNoise`,
+`TestDeepCheckAndHealthAgreeOnDispositionStates`,
+`TestStorageReportsDispositionRoot`, and
+`TestStateOwnershipRegistryGuard`. Contract:
+[producer-disposition-design.md](producer-disposition-design.md),
+[promotion.md](promotion.md), [migrations.md](migrations.md),
+[state-ownership.md](state-ownership.md), [storage-retention.md](storage-retention.md),
+[backup.md](backup.md), [deep-check.md](deep-check.md), and
+[runbook-operations.md](runbook-operations.md).
+
+## Revision assessment and production eligibility
 The immutable revision-assessment model ([ADR 0009](adr/0009-revision-assessment.md),
 [model guide](revision-assessment.md), [JSON Schema](revision-assessment.schema.json))
 defines one durable decision per terminal producing job: frozen subject and

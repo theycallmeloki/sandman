@@ -235,6 +235,21 @@ structured `consistency_failed` error on any logical finding. `--deep`
 combines with `--skip-record-check`; archive checksum and semantic checks
 still run.
 
+Producer dispositions under `dispositions/` are restored byte-for-byte as
+sealed authoritative records. A disposition whose producing job record was
+deleted is valid (the job is optional); a present record must pass strict
+schema/id/subject/hash validation and its output/input commit references must
+resolve. Restore never fabricates a disposition: an archive with a managed
+output commit but no disposition restores fail-closed (`--deep` reports
+`missing_producer_disposition`; promotion stays blocked) until bounded
+`sandman dispositions backfill` or a verified restore supplies evidence. A
+newer disposition schema/format or corrupt record is never downgraded or
+rewritten. Full reset wipes the root together with the rest of state and
+aborts on corrupt disposition JSON; per-root ownership, retention, GC, and
+reset rules are in [state-ownership.md](state-ownership.md) and the permanent
+contract in
+[correctness-invariants.md](correctness-invariants.md#producer-disposition-authority-and-retention).
+
 ## Consistent backup snapshots
 
 A backup is captured with a **reference-before-target ordered barrier**
@@ -345,6 +360,12 @@ Checked reference classes:
 - **Promotions** — source/destination heads, `resultRevision`,
   `rollbackRevision`, provenance producer job refs, validation evidence
   output commits, and completed promotion delivery keys resolve.
+- **Producer dispositions** — every `dispositions/<outputCommit>/<producer>.json`
+  record strictly validates its schema/seal, subject/path/filename binding,
+  output commit, and frozen input commit/binding references; a missing
+  producing job is an explicit allowance (`deleted_job_disposition`), while a
+  missing output/input commit is an issue. Restored records are never
+  rewritten or fabricated.
 - **Quarantine** — quality report/job quarantine commit references resolve.
 
 ### Legitimate retention, deletion, and compaction allowances
@@ -367,7 +388,10 @@ The verifier tolerates known legitimate deletions and records each as a
   commit is corruption;
 - failed/killed/skipped backfill progress entries whose job record was
   deleted may retain stale output/job references (`deleted_job_backfill_ref`);
-  success/pending entries and plan items remain strict.
+  success/pending entries and plan items remain strict;
+- a sealed producer disposition may outlive its deleted producing job record
+  (`deleted_job_disposition`); its output/input commit references remain
+  strict and the disposition itself is never dropped or downgraded.
 
 Non-canonical opaque labels in legacy/synthetic fixtures (non-16-hex commit
 references or non-node-hex job ids) are not treated as durable commit/job
@@ -389,6 +413,7 @@ Examples caught by semantic verification and restore-drill:
 | `missing_journal_commit`, `missing_journal_prev_head` | open operation journal target missing | inspect `sandman explain commit`/recovery before restore |
 | `missing_backfill_revision`, `missing_backfill_output_commit`, `missing_backfill_job` | backfill plan/progress ref missing | inspect backfill record; cancel/recreate or re-backup |
 | `missing_promotion_commit`, `missing_promotion_delivery`, `missing_quarantine_commit` | promotion/quarantine evidence dangling | inspect promotion records; re-run backup from healthy state |
+| `invalid_disposition_record`, `disposition_subject_mismatch`, `missing_disposition_output_commit`, `missing_disposition_input_commit` | producer disposition is corrupt/tampered, bound to the wrong subject/path, or references a missing commit | restore the sealed record/commit from verified state, re-backup, and run `sandman check --deep`; never rewrite or downgrade the record |
 
 A semantic failure is never repaired by deleting state or by weakening the
 manifest; take a fresh backup after resolving the underlying condition and

@@ -220,6 +220,41 @@ sandman dispositions backfill --all                # resumable passes until done
   next cursor, and bounded issue details). A non-zero exit reports conflicts
   or errors after the result; re-run after addressing corrupt/newer records.
 
+Backfill is bounded to at most 1000 commit records per pass (default 100) and
+never runs synchronously over repository history at daemon startup; it is an
+explicit post-upgrade/operator step (`--all` repeats resumable passes). It
+creates missing records only: settlement-written and deletion-guard-written
+records are never rewritten, differing derived bytes are reported as a
+conflict, and manual/unmanaged commits retain their external/manual status.
+The migration family baseline also creates no records by itself. A newer
+`dispositions` family version is refused by the migration runner
+(`ErrNewerVersion`); a newer record `schemaVersion`/format is refused as
+unsupported by every reader and remains fail-closed (`unknown`/ineligible),
+never downgraded or reinterpreted. Unknown, unverified, corrupt, conflicting,
+newer-schema, and mismatched evidence all remain non-promotable; explicit
+`unknown` records preserve uncertainty rather than inventing `complete`.
+Recovery is a matching/newer binary, a verified pre-upgrade backup, or
+remediation per [runbook-operations.md](runbook-operations.md) — never
+deleting job records, commits, or disposition files. The permanent
+correctness/retention/backup contract is in
+[correctness-invariants.md](correctness-invariants.md#producer-disposition-authority-and-retention);
+backup/restore/reset and retention/GC behavior are declared in
+[state-ownership.md](state-ownership.md).
+
+Enforced by: `TestProducerDispositionBackfillComplete`,
+`TestProducerDispositionBackfillPartial`, `TestProducerDispositionBackfillFailed`,
+`TestProducerDispositionBackfillAbandoned`,
+`TestProducerDispositionBackfillMissingProducerWritesUnknown`,
+`TestProducerDispositionBackfillMissingProducerNegativeEvidence`,
+`TestProducerDispositionBackfillManualCommitNotFabricated`,
+`TestProducerDispositionBackfillIdempotentAcrossRestart`,
+`TestProducerDispositionBackfillPartialBatchAndResume`,
+`TestProducerDispositionBackfillDoesNotRewriteValidRecord`,
+`TestProducerDispositionBackfillStartupBoundedAndResponsive`,
+`TestProducerDispositionBackfillHTTPRouteBounded`,
+`TestProducerDispositionRejectNewerSchemaAndMigrationFamily`, and
+`TestProducerDispositionUnknownFailsClosed`.
+
 ## Rollback and downgrade constraints
 
 - **Supported rollback:** restore a verified backup taken before the upgrade
