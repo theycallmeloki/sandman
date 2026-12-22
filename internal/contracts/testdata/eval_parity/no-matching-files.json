@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "contract": {
+    "name": "malformed-parity",
+    "version": 1,
+    "hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "revision": {
+    "repo": "parity",
+    "ref": "master",
+    "kind": "branch",
+    "commit": "c111111111111111",
+    "branch": "master"
+  },
+  "pathGlob": "/*.csv",
+  "baseline": null,
+  "evaluatedAt": "2026-01-02T03:04:05Z",
+  "evaluationKey": "__EVALUATION_KEY__",
+  "outcome": "unavailable",
+  "checks": [
+    {
+      "kind": "format",
+      "status": "unavailable",
+      "required": true,
+      "findings": 0,
+      "summary": "format unavailable (findings=0)"
+    },
+    {
+      "kind": "schema",
+      "status": "unavailable",
+      "required": true,
+      "findings": 0,
+      "summary": "schema unavailable (findings=0)"
+    },
+    {
+      "kind": "compatibility",
+      "status": "skipped",
+      "required": true,
+      "findings": 0,
+      "summary": "compatibility skipped (findings=0)"
+    },
+    {
+      "kind": "expectations",
+      "status": "unavailable",
+      "required": true,
+      "findings": 0,
+      "summary": "expectations unavailable (findings=0)"
+    },
+    {
+      "kind": "drift",
+      "status": "skipped",
+      "required": false,
+      "findings": 0,
+      "summary": "drift skipped (findings=0)"
+    }
+  ],
+  "findings": [],
+  "metrics": [],
+  "gaps": [
+    {
+      "code": "no_matching_files",
+      "subject": "/*.csv",
+      "message": "no dataset files match pathGlob \"/*.csv\""
+    }
+  ],
+  "complete": false,
+  "truncated": false
+}

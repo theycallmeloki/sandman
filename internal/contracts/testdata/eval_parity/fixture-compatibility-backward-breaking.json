@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "contract": {
+    "name": "orders",
+    "version": 1,
+    "hash": "9507929ce27a76d473f3f06fd23eb42cc87030bd2c94b53a245d2315b34a76c4"
+  },
+  "revision": {
+    "repo": "orders",
+    "ref": "master",
+    "kind": "branch",
+    "commit": "c111111111111111",
+    "branch": "master"
+  },
+  "pathGlob": "/*.csv",
+  "baseline": {
+    "kind": "contract",
+    "contract": {
+      "name": "orders",
+      "version": 1,
+      "hash": "15a9867ec8a214fd641f9acefd9f633869b8c63aac23607f7c2aa2df569e72f5"
+    }
+  },
+  "evaluatedAt": "2026-02-03T04:05:06Z",
+  "evaluationKey": "__EVALUATION_KEY__",
+  "outcome": "fail",
+  "checks": [
+    {
+      "kind": "format",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "format passed (findings=0)"
+    },
+    {
+      "kind": "schema",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "schema passed (findings=0)"
+    },
+    {
+      "kind": "compatibility",
+      "status": "failed",
+      "required": true,
+      "findings": 1,
+      "summary": "compatibility failed (findings=1)"
+    },
+    {
+      "kind": "expectations",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "expectations passed (findings=0)"
+    },
+    {
+      "kind": "drift",
+      "status": "skipped",
+      "required": false,
+      "findings": 0,
+      "summary": "drift skipped (findings=0)"
+    }
+  ],
+  "findings": [
+    {
+      "code": "compatibility_breaking",
+      "kind": "compatibility",
+      "severity": "breaking",
+      "subject": "region",
+      "field": "region",
+      "message": "field \"region\" was added and is not allowed by backward compatibility",
+      "actual": "region"
+    }
+  ],
+  "metrics": [],
+  "profile": {
+    "files": 1,
+    "records": 4,
+    "bytes": 76,
+    "fields": [
+      {
+        "name": "id",
+        "present": true,
+        "observedType": "int64",
+        "nullRatio": 0,
+        "distinctCount": 4,
+        "minimum": 1,
+        "maximum": 4,
+        "mean": 2.5
+      },
+      {
+        "name": "name",
+        "present": true,
+        "observedType": "string",
+        "nullRatio": 0,
+        "distinctCount": 4
+      },
+      {
+        "name": "score",
+        "present": true,
+        "observedType": "int64",
+        "nullRatio": 0,
+        "distinctCount": 4,
+        "minimum": 10,
+        "maximum": 40,
+        "mean": 25
+      },
+      {
+        "name": "region",
+        "present": true,
+        "observedType": "string",
+        "nullRatio": 0,
+        "distinctCount": 2
+      }
+    ],
+    "truncated": false
+  },
+  "gaps": [],
+  "complete": true,
+  "truncated": false
+}

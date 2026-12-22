@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "contract": {
+    "name": "malformed-parity",
+    "version": 1,
+    "hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "revision": {
+    "repo": "parity",
+    "ref": "master",
+    "kind": "branch",
+    "commit": "c111111111111111",
+    "branch": "master"
+  },
+  "pathGlob": "/*",
+  "baseline": null,
+  "evaluatedAt": "2026-01-02T03:04:05Z",
+  "evaluationKey": "__EVALUATION_KEY__",
+  "outcome": "fail",
+  "checks": [
+    {
+      "kind": "format",
+      "status": "failed",
+      "required": true,
+      "findings": 4,
+      "summary": "format failed (findings=4)"
+    },
+    {
+      "kind": "schema",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "schema passed (findings=0)"
+    },
+    {
+      "kind": "compatibility",
+      "status": "skipped",
+      "required": true,
+      "findings": 0,
+      "summary": "compatibility skipped (findings=0)"
+    },
+    {
+      "kind": "expectations",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "expectations passed (findings=0)"
+    },
+    {
+      "kind": "drift",
+      "status": "skipped",
+      "required": false,
+      "findings": 0,
+      "summary": "drift skipped (findings=0)"
+    }
+  ],
+  "findings": [
+    {
+      "code": "format_dialect_mismatch",
+      "kind": "format",
+      "severity": "breaking",
+      "subject": "c-magic.csv",
+      "path": "c-magic.csv",
+      "message": "file has gzip magic but contract declares compression none",
+      "expected": "none",
+      "actual": "content magic mismatch"
+    },
+    {
+      "code": "format_missing_extensions",
+      "kind": "format",
+      "severity": "breaking",
+      "subject": "d-notes.txt",
+      "path": "d-notes.txt",
+      "message": "file extension \".txt\" is not allowed for format \"csv\"",
+      "expected": ".csv",
+      "actual": ".txt"
+    },
+    {
+      "code": "format_parse_error",
+      "kind": "format",
+      "severity": "breaking",
+      "subject": "a-parse.csv",
+      "path": "a-parse.csv",
+      "message": "parse csv record: record on line 3: wrong number of fields"
+    },
+    {
+      "code": "format_unreadable",
+      "kind": "format",
+      "severity": "breaking",
+      "subject": "b-missing.csv",
+      "path": "b-missing.csv",
+      "message": "file content is unreadable"
+    }
+  ],
+  "metrics": [],
+  "profile": {
+    "files": 1,
+    "records": 1,
+    "bytes": 43,
+    "fields": [
+      {
+        "name": "id",
+        "present": true,
+        "observedType": "int64",
+        "nullRatio": 0,
+        "distinctCount": 1,
+        "minimum": 1,
+        "maximum": 1,
+        "mean": 1
+      },
+      {
+        "name": "name",
+        "present": true,
+        "observedType": "string",
+        "nullRatio": 0,
+        "distinctCount": 1
+      }
+    ],
+    "truncated": false
+  },
+  "gaps": [
+    {
+      "code": "format_unreadable",
+      "subject": "b-missing.csv",
+      "message": "file content is unreadable"
+    }
+  ],
+  "complete": false,
+  "truncated": false
+}
