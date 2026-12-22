@@ -1,12 +1,12 @@
 package main
 
-// Third-audit M5 cross-feature regressions and consolidated B1-B8
+// Historical-execution cross-feature regressions and consolidated B1-B8
 // reproduction fixtures (beads sandman-9j9.1.39 / sandman-9j9.1.40).
 //
 // Every test here is deterministic, runs on the in-process process runner
 // or package seams already used by the surrounding suite, and names both
 // the finding (B1-B8) and the invariant it protects. The matrix in
-// docs/third-audit-regressions.md maps each interaction (including the
+// docs/historical-execution-regressions.md maps each interaction (including the
 // package-local watch/cache tests) to these names.
 //
 // Boundaries:

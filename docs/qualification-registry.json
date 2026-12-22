@@ -129,7 +129,7 @@
           {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign jobs check passed each cycle (pipelineJobMs=352/355/361; docs/qualification-evidence.md E15).", "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun."},
           {"kind": "test", "path": "deadline_quality_regression_test.go", "name": "TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout", "command": "go test -count=1 -run '^TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout$' ."},
           {"kind": "test", "path": "internal/jobs/settlement_deadline_test.go", "name": "TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure", "command": "go test -count=1 -run '^TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure$' ./internal/jobs"},
-          {"kind": "gate", "path": "docs/fourth-audit-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate (fourth-audit C1-C8/revision-assessment fixtures plus promotion/operator surfaces) wired into CI correctness, nightly m10-qualification, release m10-qualification, release-qualify, and release-check."}
+          {"kind": "gate", "path": "docs/promotion-quality-recovery-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate (C1-C8/revision-assessment fixtures plus promotion/operator surfaces) wired into CI correctness, nightly m10-qualification, release m10-qualification, release-qualify, and release-check."}
         ]
       },
       "gaps": [
@@ -169,7 +169,7 @@
           {"kind": "test", "path": "zero_datum_quality_test.go", "name": "TestFourthAuditC4ZeroDatumQualityFixtures", "command": "go test -count=1 -run '^TestFourthAuditC4ZeroDatumQualityFixtures$' ."},
           {"kind": "test", "path": "outcome_dimensions_test.go", "name": "TestFourthAuditC5JobOutcomeManifestAndWireContract", "command": "go test -count=1 -run '^TestFourthAuditC5JobOutcomeManifestAndWireContract$' ."},
           {"kind": "test", "path": "managed_commit_diagnostics_test.go", "name": "TestFourthAuditC8ManagedCommitDiagnosticsAcrossHealthGCAndPromotion", "command": "go test -count=1 -run '^TestFourthAuditC8ManagedCommitDiagnosticsAcrossHealthGCAndPromotion$' ."},
-          {"kind": "gate", "path": "docs/fourth-audit-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate covers zero-datum, outcome-dimension, managed-commit, and deadline-precedence fixtures."}
+          {"kind": "gate", "path": "docs/promotion-quality-recovery-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate covers zero-datum, outcome-dimension, managed-commit, and deadline-precedence fixtures."}
         ]
       },
       "gaps": [
@@ -207,7 +207,7 @@
       },
       "gaps": [
         "L5: no recorded operator-experience baseline for replay/reproduce/export diagnosis.",
-        "L6: third-audit fixture gate is wired into release-qualify/CI, but no feature-level release signoff record is committed."
+        "L6: historical-execution fixture gate is wired into release-qualify/CI, but no feature-level release signoff record is committed."
       ]
     },
     {
@@ -275,7 +275,7 @@
           {"kind": "test", "path": "promotion_policy_matrix_test.go", "name": "TestPromotionEligibilityConsumesPersistedAssessment", "command": "go test -count=1 -run '^TestPromotionEligibilityConsumesPersistedAssessment$' ."},
           {"kind": "test", "path": "promotion_policy_matrix_test.go", "name": "TestPromotionDestinationPolicyMatrix", "command": "go test -count=1 -run '^TestPromotionDestinationPolicyMatrix$' ."},
           {"kind": "test", "path": "internal/promotion/policy_test.go", "name": "TestPromotionAssessmentEligibilityMatrix", "command": "go test -count=1 -run '^TestPromotionAssessmentEligibilityMatrix$' ./internal/promotion"},
-          {"kind": "gate", "path": "docs/fourth-audit-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate covers producer eligibility, durable quality evidence, revision-assessment promotion consumption, destination policy, and audited override fixtures."}
+          {"kind": "gate", "path": "docs/promotion-quality-recovery-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate covers producer eligibility, durable quality evidence, revision-assessment promotion consumption, destination policy, and audited override fixtures."}
         ],
         "L5": [
           {"kind": "script", "path": "scripts/qualify-clean-env.sh", "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 3 --captured-at 2026-12-21T16:10:00Z --output testdata/qualification/clean-env-2026-12-21-cd3f1a2.json", "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; promotion metric median 76ms (samples 76/73/77) with completed/branchMoved/destination-head verification (docs/qualification-evidence.md E18).", "caveat": "Single-host process-backend loopback sandbox, sandbox-sized state; setup/polling/teardown excluded; manual/stopwatch rollback and extended promotion workflows remain explicit limitations."},
@@ -366,7 +366,7 @@
           {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign backup/verify passed (backupMs=278; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."},
           {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign backup/verify passed each cycle (backupMs=30/35/42; docs/qualification-evidence.md E15).", "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun."},
           {"kind": "test", "path": "backup_properties_test.go", "name": "TestBackupRestoreDaemonStartupReconcileServeReplay", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestBackupRestoreDaemonStartupReconcileServeReplay$' .", "note": "Observed PASS 2026-12-21 in the bounded backup/restore startup test (docs/qualification-evidence.md E19).", "caveat": "In-process deterministic fixture; no off-host transfer or live fleet."},
-          {"kind": "gate", "path": "docs/fourth-audit-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate covers backup semantic-consistency and concurrent finish/capture fixtures."}
+          {"kind": "gate", "path": "docs/promotion-quality-recovery-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate covers backup semantic-consistency and concurrent finish/capture fixtures."}
         ],
         "L5": [
           {"kind": "script", "path": "scripts/qualify-clean-env.sh", "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 3 --captured-at 2026-12-21T16:10:00Z --output testdata/qualification/clean-env-2026-12-21-cd3f1a2.json", "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; restore metric median 85ms (samples 85/85/85) with backup created, verify_ok, restore_drill success, stateInventoryOk true and 0 invalid records (docs/qualification-evidence.md E18).", "caveat": "Single-host process-backend loopback sandbox, sandbox-sized state; setup/polling/teardown excluded; live restore and off-host copy remain manual/stopwatch."},
@@ -453,7 +453,7 @@
           {"kind": "test", "path": "backup_properties_test.go", "name": "TestBackupRestoreDaemonStartupReconcileServeReplay", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestBackupRestoreDaemonStartupReconcileServeReplay$' .", "note": "Observed PASS 2026-12-21 in the bounded backup/restore startup test (docs/qualification-evidence.md E19).", "caveat": "In-process deterministic fixture; no off-host transfer or live fleet."},
           {"kind": "test", "path": "commit_lifecycle_abandoned_test.go", "name": "TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput", "command": "go test -count=1 -run '^TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput$' ."},
           {"kind": "test", "path": "commit_lifecycle_abandoned_test.go", "name": "TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive", "command": "go test -count=1 -run '^TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive$' ."},
-          {"kind": "gate", "path": "docs/fourth-audit-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate covers managed output-commit startup recovery and non-destructive lifecycle fixtures."}
+          {"kind": "gate", "path": "docs/promotion-quality-recovery-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate covers managed output-commit startup recovery and non-destructive lifecycle fixtures."}
         ],
         "L5": [
           {"kind": "script", "path": "scripts/qualify-clean-env.sh", "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 3 --captured-at 2026-12-21T16:10:00Z --output testdata/qualification/clean-env-2026-12-21-cd3f1a2.json", "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; recovery metric median 35ms (samples 35/33/38) with stale-head refusal, rebased=true, finished commit preserving id and branch head verified (docs/qualification-evidence.md E18).", "caveat": "Single-host process-backend loopback sandbox; setup/polling/teardown excluded; full live crash/restart recovery remains manual/in-process."},
@@ -664,7 +664,7 @@
           {"kind": "test", "path": "upload_completion_test.go", "name": "TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture", "command": "go test -count=1 -run '^TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture$' ."},
           {"kind": "test", "path": "upload_completion_test.go", "name": "TestFourthAuditC6UploadCompletionReconciliationOutcomes", "command": "go test -count=1 -run '^TestFourthAuditC6UploadCompletionReconciliationOutcomes$' ."},
           {"kind": "test", "path": "upload_completion_test.go", "name": "TestFourthAuditC6UploadCompletionCrashWindowsAndCommitFinish", "command": "go test -count=1 -run '^TestFourthAuditC6UploadCompletionCrashWindowsAndCommitFinish$' ."},
-          {"kind": "gate", "path": "docs/fourth-audit-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate covers resumable upload completion persistence/reconciliation/crash-window fixtures."}
+          {"kind": "gate", "path": "docs/promotion-quality-recovery-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate covers resumable upload completion persistence/reconciliation/crash-window fixtures."}
         ]
       },
       "gaps": [

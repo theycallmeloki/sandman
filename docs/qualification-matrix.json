@@ -304,8 +304,8 @@
           {
             "command": "make qualify-m10",
             "kind": "gate",
-            "note": "Bounded M10 qualification gate (fourth-audit C1-C8/revision-assessment fixtures plus promotion/operator surfaces) wired into CI correctness, nightly m10-qualification, release m10-qualification, release-qualify, and release-check.",
-            "path": "docs/fourth-audit-fixtures.md"
+            "note": "Bounded M10 qualification gate (C1-C8/revision-assessment fixtures plus promotion/operator surfaces) wired into CI correctness, nightly m10-qualification, release m10-qualification, release-qualify, and release-check.",
+            "path": "docs/promotion-quality-recovery-fixtures.md"
           }
         ]
       },
@@ -483,7 +483,7 @@
             "command": "make qualify-m10",
             "kind": "gate",
             "note": "Bounded M10 qualification gate covers zero-datum, outcome-dimension, managed-commit, and deadline-precedence fixtures.",
-            "path": "docs/fourth-audit-fixtures.md"
+            "path": "docs/promotion-quality-recovery-fixtures.md"
           }
         ]
       },
@@ -648,7 +648,7 @@
         },
         "gaps": [
           "L5: no recorded operator-experience baseline for replay/reproduce/export diagnosis.",
-          "L6: third-audit fixture gate is wired into release-qualify/CI, but no feature-level release signoff record is committed."
+          "L6: historical-execution fixture gate is wired into release-qualify/CI, but no feature-level release signoff record is committed."
         ],
         "levelStatus": {
           "L1": true,
@@ -919,7 +919,7 @@
             "command": "make qualify-m10",
             "kind": "gate",
             "note": "Bounded M10 qualification gate covers producer eligibility, durable quality evidence, revision-assessment promotion consumption, destination policy, and audited override fixtures.",
-            "path": "docs/fourth-audit-fixtures.md"
+            "path": "docs/promotion-quality-recovery-fixtures.md"
           }
         ],
         "L5": [
@@ -1327,7 +1327,7 @@
             "command": "make qualify-m10",
             "kind": "gate",
             "note": "Bounded M10 qualification gate covers backup semantic-consistency and concurrent finish/capture fixtures.",
-            "path": "docs/fourth-audit-fixtures.md"
+            "path": "docs/promotion-quality-recovery-fixtures.md"
           }
         ],
         "L5": [
@@ -1717,7 +1717,7 @@
             "command": "make qualify-m10",
             "kind": "gate",
             "note": "Bounded M10 qualification gate covers managed output-commit startup recovery and non-destructive lifecycle fixtures.",
-            "path": "docs/fourth-audit-fixtures.md"
+            "path": "docs/promotion-quality-recovery-fixtures.md"
           }
         ],
         "L5": [
@@ -2649,7 +2649,7 @@
             "command": "make qualify-m10",
             "kind": "gate",
             "note": "Bounded M10 qualification gate covers resumable upload completion persistence/reconciliation/crash-window fixtures.",
-            "path": "docs/fourth-audit-fixtures.md"
+            "path": "docs/promotion-quality-recovery-fixtures.md"
           }
         ]
       },
@@ -3838,7 +3838,7 @@
       }
     ],
     "registry": "docs/qualification-registry.json",
-    "registryDigestSha256": "8a193cfff6d4c026bdc6f6d3e3dce2e7f7f353e1fbc0ce80a0761b25b9721a5c",
+    "registryDigestSha256": "4b4e0d812a981296a2e87b05a8e640a59a8d318d9217325db4347f6e54ac3856",
     "registryKind": "sandman-qualification-registry",
     "registrySchemaVersion": 1
   },

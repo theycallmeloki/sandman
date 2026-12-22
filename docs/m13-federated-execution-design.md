@@ -36,7 +36,7 @@
   [`reference-document-intelligence.md`](reference-document-intelligence.md),
   [`qualification-evidence.md`](qualification-evidence.md),
   [`qualification-matrix.md`](qualification-matrix.md),
-  [`fourth-audit-archive.md`](fourth-audit-archive.md),
+  [`promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md),
   [`../deploy/k8s/README.md`](../deploy/k8s/README.md),
   [`../deploy/k8s/networkpolicy.yaml`](../deploy/k8s/networkpolicy.yaml),
   [`../deploy/ops/README.md`](../deploy/ops/README.md)
@@ -129,7 +129,7 @@ Core decisions:
 | Network posture | `deploy/k8s/networkpolicy.yaml` denies ingress in the `sandman` namespace and allows only TCP 80 to the hook, and explicitly does not cover `hostNetwork: true` privileged worker pods. Worker 9595 is protected only by an init-container nftables rule or host firewall; 4242 is peer-CIDR restricted by host rule ([`../deploy/k8s/README.md`](../deploy/k8s/README.md), [`../deploy/ops/README.md`](../deploy/ops/README.md)). |
 | Persistence, backup, retention | Every top-level state root must be declared in `internal/stateinventory`; backups are single-installation and exclude secrets; restore is manual; retention/GC and reset are registry-driven ([`state-ownership.md`](state-ownership.md), [`backup.md`](backup.md), [`storage-retention.md`](storage-retention.md)). |
 | Correctness boundaries | Locks are in-process daemon locks, not cross-daemon or cross-repo; there is no cross-daemon coordination or cross-repo/cross-daemon atomicity ([`correctness-invariants.md`](correctness-invariants.md)). The event bus explicitly excludes cross-daemon federation/ordering ([`ADR 0012`](adr/0012-event-bus.md)); broker adapters are not a distributed broker. |
-| Reference workload and evidence | The document-intelligence reference uses CPU/GPU/serve placement labels on one control plane and leaves missing GPU workers queued/unplaced rather than falling back; it excludes multi-tenant authz and cross-daemon coordination ([`reference-document-intelligence.md`](reference-document-intelligence.md) sections 5 and 11). Qualification evidence is single-host/loopback/multi-process and stub-cluster; worker fleet is L4, auth is L3 with no independent adversarial audit, L6 is unearned, and the live `talos-koo-1jr` node remains deferred ([`qualification-evidence.md`](qualification-evidence.md), [`qualification-matrix.md`](qualification-matrix.md), [`fourth-audit-archive.md`](fourth-audit-archive.md)). Transfer evidence is bounded smoke/fault/scaled; 100 GiB object, 1M-file, and 50 GiB/8 GiB runs are unrun ([`benchmarks.md`](benchmarks.md), [`streaming-transfer.md`](streaming-transfer.md), [`ADR 0014`](adr/0014-transfer-and-locality-decision.md)). |
+| Reference workload and evidence | The document-intelligence reference uses CPU/GPU/serve placement labels on one control plane and leaves missing GPU workers queued/unplaced rather than falling back; it excludes multi-tenant authz and cross-daemon coordination ([`reference-document-intelligence.md`](reference-document-intelligence.md) sections 5 and 11). Qualification evidence is single-host/loopback/multi-process and stub-cluster; worker fleet is L4, auth is L3 with no independent adversarial audit, L6 is unearned, and the live `talos-koo-1jr` node remains deferred ([`qualification-evidence.md`](qualification-evidence.md), [`qualification-matrix.md`](qualification-matrix.md), [`promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md)). Transfer evidence is bounded smoke/fault/scaled; 100 GiB object, 1M-file, and 50 GiB/8 GiB runs are unrun ([`benchmarks.md`](benchmarks.md), [`streaming-transfer.md`](streaming-transfer.md), [`ADR 0014`](adr/0014-transfer-and-locality-decision.md)). |
 
 ### What is missing for federation
 
@@ -149,7 +149,7 @@ Core decisions:
 - No multi-host/live-cluster qualification or independent security audit
   ([`qualification-evidence.md`](qualification-evidence.md),
   [`qualification-matrix.md`](qualification-matrix.md),
-  [`fourth-audit-archive.md`](fourth-audit-archive.md)).
+  [`promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md)).
 
 ### Assumptions (design-time, not facts)
 
@@ -775,7 +775,7 @@ Design rules for federation:
 - Transforms remain untrusted code. A provider cannot prevent a transform
   from attempting side effects available in its container; the existing
   external-write sandboxing deferral still applies
-  ([`fourth-audit-archive.md`](fourth-audit-archive.md)). Federation policy
+  ([`promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md)). Federation policy
   must account for provider egress and host exposure rather than claiming
   isolation the platform does not provide.
 - mDNS discovery is link-local and not a federation identity or admission
@@ -918,7 +918,7 @@ evidence does not meet these gates: worker fleet is L4, auth is L3, L6 is
 unearned, and the live-cluster/second-host runs remain unrun
 ([`qualification-evidence.md`](qualification-evidence.md),
 [`qualification-matrix.md`](qualification-matrix.md),
-[`fourth-audit-archive.md`](fourth-audit-archive.md)).
+[`promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md)).
 
 ## 9. Explicit non-goals
 
@@ -988,8 +988,8 @@ Primary grounding for this record:
   [`ADR 0012`](adr/0012-event-bus.md) (non-goals).
 - M11/M14 verification and boundaries: [`deep-check.md`](deep-check.md),
   [`ADR 0007`](adr/0007-deep-consistency-check.md),
-  [`fourth-audit-archive.md`](fourth-audit-archive.md) (deferrals, qualification
-  limits), [`fourth-audit-verification.md`](fourth-audit-verification.md),
+  [`promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md) (deferrals, qualification
+  limits), [`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md),
   [`correctness-invariants.md`](correctness-invariants.md).
 - Scheduling, placement, drain, GPU: [`ADR 0006`](adr/0006-worker-placement-scoring.md),
   [`worker-placement.md`](worker-placement.md), [`worker-draining.md`](worker-draining.md),

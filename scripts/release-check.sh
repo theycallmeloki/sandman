@@ -12,8 +12,8 @@
 #   --no-build  skip the go build/version check (no toolchain, e.g. CI).
 #
 # Release qualification gates: pin/version checks are followed by bounded,
-# deterministic gates (lifecycle/state docs policy, third-audit cross-feature,
-# M10 qualification (fourth-audit C1-C8/revision-assessment fixtures plus
+# deterministic gates (lifecycle/state docs policy, historical-execution cross-feature,
+# M10 qualification (promotion/quality/recovery C1-C8/revision-assessment fixtures plus
 # revision-assessment promotion/operator surfaces), M11 deep-check fixtures,
 # M11 backup property/fault-injection fixtures, lifecycle models, long-chain
 # workflow invariants, local-first offline quickstart smoke, JSON contracts,
@@ -152,7 +152,7 @@ if command -v go >/dev/null 2>&1; then
   # individually here (rather than through qualify-m11) so each regression
   # reports its own release-check gate label. `make release-qualify` runs the
   # same M10/M11 set through qualify-m10/qualify-m11 without duplicating runs.
-  run_make_gate "third-audit cross-feature suite" test-third-audit
+  run_make_gate "historical-execution cross-feature suite" test-third-audit
   run_make_gate "M10 correctness, revision-assessment, and promotion surface suite" qualify-m10
   run_make_gate "M11 deep-check consistency fixtures" test-deep-check
   run_make_gate "M11 backup property and fault-injection fixtures" test-backup-properties

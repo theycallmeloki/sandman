@@ -14,7 +14,7 @@
 - Owner roles: `platform-on-call` + `storage-on-call`; workload requirements
   reviewed by data owner + pipeline owner. Approval follows the capacity/quota/
   disk-pressure row in
-  [third-audit-acceptance.md](third-audit-acceptance.md#owners-and-approvals).
+  [historical-execution-acceptance.md](historical-execution-acceptance.md#owners-and-approvals).
 - Related contracts:
   [m13-expansion-ranking.md](m13-expansion-ranking.md),
   [capacity-planning.md](capacity-planning.md),

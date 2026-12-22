@@ -1,25 +1,24 @@
-# Fourth-audit archive: scope, provenance, and deferred decisions
+# Promotion, quality, and recovery scope, provenance, and deferred decisions
 
-This document is the M14 fourth-audit archive record for the fourth
-architecture and product audit. It fixes the audit provenance, the findings
-reviewed, the scope limits, and the decisions that remain explicitly deferred.
-It is an index and decision record, not an implementation walkthrough;
-resolution evidence is in
-[`fourth-audit-verification.md`](fourth-audit-verification.md), permanent
+This document records the scope, provenance, reviewed findings, and
+explicitly deferred decisions for promotion, quality, backup, and recovery
+correctness. It is an index and decision record, not an implementation
+walkthrough; resolution evidence is in
+[`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md), permanent
 `C1`-`C8` fixtures are mapped in
-[`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), operator acceptance is
-in [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), and runtime
+[`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md), operator acceptance is
+in [`promotion-quality-recovery-acceptance.md`](promotion-quality-recovery-acceptance.md), and runtime
 guarantee boundaries are in
-[`correctness-invariants.md`](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12).
+[`correctness-invariants.md`](correctness-invariants.md#11-promotion-quality-backup-and-recovery-guarantees-c1-c12).
 
 ## Audit provenance
 
 | Field | Record |
 | --- | --- |
-| Audit | Sandman fourth architecture and product audit |
+| Record | Sandman promotion, quality, backup, and recovery correctness |
 | Reviewed commit | `c1bcd8b` (`chore(release): pin worker-v0.3.30 and remove standalone live drill report`) |
 | Comparison base | `807038a` (`chore(release): pin worker-v0.3.21`) |
-| Reviewed diff | `807038a..c1bcd8b` (40 commits, 580 files changed): the M5-M9 remediation and releases v0.3.22-v0.3.30 landed after the third-audit reviewed commit |
+| Reviewed diff | `807038a..c1bcd8b` (40 commits, 580 files changed): the M5-M9 remediation and releases v0.3.22-v0.3.30 landed after the historical-execution reviewed commit |
 | Theme | Correctness of promotion producer eligibility and durable quality evidence, backup consistency, zero-datum/outcome/partial-publication/managed-commit lifecycle, resumable upload completion durability, deadline precedence, and deep semantic consistency; plus adoption/integration design contracts and qualification/operator evidence |
 | Findings | `C1`-`C8` runtime correctness findings, `C9` revision assessment (persistence/classification/promotion/operator surfaces implemented; deep-check validation pending), `C10` deep consistency check, and design-only contracts `C11`/`C12` |
 | Implementation milestones | M10 correctness fixes (`0d350f9`, `ad938df`, `9c9845e`, `8114a6f`) with C9 design contract plus durable assessment/revision-assessment promotion/operator implementation (`a75ed07`, `50f625e`, `eb43fae`, `cc18705`); M11 deep consistency `C10` (`ad938df`, `ce59b30`, `1604696`) and `C11` design contract; M12 adoption/integration design contracts `C12` (`ad938df`, `a9d4be5`, `421316d`, `9c9845e`, `007fcd4`, `db6f1c6`); M13 qualification/operator/benchmark/compatibility evidence tooling (`a9d4be5`, `421316d`, `9c9845e`, `b1ad6f8`, `db6f1c6`); M14 evidence and documentation (`39a8b2d`, `ad5cf65`, `349eb68`, and this archive) |
@@ -29,8 +28,8 @@ guarantee boundaries are in
 
 Commit references above identify the recorded milestones; the authoritative
 resolution test/command/benchmark/contract map remains
-[`fourth-audit-verification.md`](fourth-audit-verification.md). The prior audit
-is recorded in [`third-audit-archive.md`](third-audit-archive.md).
+[`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md). The prior audit
+is recorded in [`historical-execution-scope-and-deferrals.md`](historical-execution-scope-and-deferrals.md).
 
 ## Audit findings (`C1`-`C12`)
 
@@ -43,22 +42,22 @@ status; limits are recorded in the verification index.
 
 | Finding | Defect class | Disposition |
 | --- | --- | --- |
-| C1 | Promotion planning did not enforce producer execution eligibility | Resolved in M10: producer state/evidence eligibility enforced under `require`, with explicit bounded audited override pinned in request/plan/audit. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
-| C2 | Declared quality evidence was not bound to execution/revision identity or durable under retention/GC | Resolved in M10: contract persisted in job record/report/protected mirror, evidence-state taxonomy classified, missing/tampered evidence blocks promotion and survives retention/GC and job-record deletion. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
-| C3 | Backup snapshots could contain dangling job output/reference skew | Resolved in M10: semantic verification refuses dangling references, scheduled backup verifies before publish, store lock/metadata barrier prevents concurrent finish/capture skew. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
-| C4 | Zero-datum jobs could silently succeed without classification or quality evaluation | Resolved in M10: explicit `zero_datum.json` categories and pre-settlement quality evaluation that rejects without opening/publishing output. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
-| C5 | Execution, quality, and publication outcomes were conflated and partial output was not quality-gated | Resolved in M10: independent outcome dimensions, legacy derivation on read, partial-output merge and quality evaluation before publication with default `retain` and explicit `publish`/`quarantine`. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
-| C6 | Resumable upload completion could leave stale session acknowledgement or duplicate commit work after persistence failure | Resolved in M10: durable completion operation id drives idempotent reconciliation across `never-applied`/`prepared`/`applied`/`unacknowledged` states with exactly one commit op. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
-| C7 | Whole-job deadline/cancellation could be overtaken by slow quality, egress, quarantine, or settlement work | Resolved in M10: deterministic deadline/cancellation precedence, persisted timeout evidence, resource release, and bounded custom-check timeout propagation. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
-| C8 | Terminal non-publication paths could leave managed output commits open | Resolved in M10: explicit `abandoned`/`retained`/`discarded` dispositions, startup reconciliation, and lifecycle-safe diagnostics/GC/retention/promotion. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
-| C9 | No immutable per-terminal-job revision assessment and production-eligibility decision contract | Implemented in M10 (`a75ed07`, `50f625e`, `eb43fae`, `cc18705`): durable immutable assessment persistence/classification under `<state>/assessments/<jobId>.json` (`internal/assessment`, `revision_assessment.go`), assessment-driven promotion eligibility/destination-policy consumption with audited override evidence, and inspect/explain/promote-plan operator/SDK assessment summaries. Deterministic fixtures are selected by `make qualify-m10`; deep-check validation of assessments remains pending. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
-| C10 | No strictly read-only deep semantic consistency check over durable state | Implemented in M11: engine/API/CLI and `restore-drill --deep`, deterministic findings/bounds/allowances, metadata-only by default with opt-in bounded blob verification. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
-| C11 | No durable checksummed reverse-provenance index projection/query contract | Design contract only in M11 (pending `sandman-77t`); no projection/rebuild/query implementation in this tree. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
-| C12 | No adoption/integration contracts for connectors, dataset contracts, event bus, or workspaces | Design contracts only in M12 (implementation not scheduled); ADRs/schemas specify source/cloud connectors, dataset contracts/drift, event bus, and workspace/environment model with no runtime packages/routes/tests. Evidence in [verification index](fourth-audit-verification.md#finding-resolution-evidence-c1-c12). |
+| C1 | Promotion planning did not enforce producer execution eligibility | Resolved in M10: producer state/evidence eligibility enforced under `require`, with explicit bounded audited override pinned in request/plan/audit. Evidence in [verification index](promotion-quality-recovery-verification.md#promotion-quality-backup-and-recovery-evidence-c1-c12). |
+| C2 | Declared quality evidence was not bound to execution/revision identity or durable under retention/GC | Resolved in M10: contract persisted in job record/report/protected mirror, evidence-state taxonomy classified, missing/tampered evidence blocks promotion and survives retention/GC and job-record deletion. Evidence in [verification index](promotion-quality-recovery-verification.md#promotion-quality-backup-and-recovery-evidence-c1-c12). |
+| C3 | Backup snapshots could contain dangling job output/reference skew | Resolved in M10: semantic verification refuses dangling references, scheduled backup verifies before publish, store lock/metadata barrier prevents concurrent finish/capture skew. Evidence in [verification index](promotion-quality-recovery-verification.md#promotion-quality-backup-and-recovery-evidence-c1-c12). |
+| C4 | Zero-datum jobs could silently succeed without classification or quality evaluation | Resolved in M10: explicit `zero_datum.json` categories and pre-settlement quality evaluation that rejects without opening/publishing output. Evidence in [verification index](promotion-quality-recovery-verification.md#promotion-quality-backup-and-recovery-evidence-c1-c12). |
+| C5 | Execution, quality, and publication outcomes were conflated and partial output was not quality-gated | Resolved in M10: independent outcome dimensions, legacy derivation on read, partial-output merge and quality evaluation before publication with default `retain` and explicit `publish`/`quarantine`. Evidence in [verification index](promotion-quality-recovery-verification.md#promotion-quality-backup-and-recovery-evidence-c1-c12). |
+| C6 | Resumable upload completion could leave stale session acknowledgement or duplicate commit work after persistence failure | Resolved in M10: durable completion operation id drives idempotent reconciliation across `never-applied`/`prepared`/`applied`/`unacknowledged` states with exactly one commit op. Evidence in [verification index](promotion-quality-recovery-verification.md#promotion-quality-backup-and-recovery-evidence-c1-c12). |
+| C7 | Whole-job deadline/cancellation could be overtaken by slow quality, egress, quarantine, or settlement work | Resolved in M10: deterministic deadline/cancellation precedence, persisted timeout evidence, resource release, and bounded custom-check timeout propagation. Evidence in [verification index](promotion-quality-recovery-verification.md#promotion-quality-backup-and-recovery-evidence-c1-c12). |
+| C8 | Terminal non-publication paths could leave managed output commits open | Resolved in M10: explicit `abandoned`/`retained`/`discarded` dispositions, startup reconciliation, and lifecycle-safe diagnostics/GC/retention/promotion. Evidence in [verification index](promotion-quality-recovery-verification.md#promotion-quality-backup-and-recovery-evidence-c1-c12). |
+| C9 | No immutable per-terminal-job revision assessment and production-eligibility decision contract | Implemented in M10 (`a75ed07`, `50f625e`, `eb43fae`, `cc18705`): durable immutable assessment persistence/classification under `<state>/assessments/<jobId>.json` (`internal/assessment`, `revision_assessment.go`), assessment-driven promotion eligibility/destination-policy consumption with audited override evidence, and inspect/explain/promote-plan operator/SDK assessment summaries. Deterministic fixtures are selected by `make qualify-m10`; deep-check validation of assessments remains pending. Evidence in [verification index](promotion-quality-recovery-verification.md#promotion-quality-backup-and-recovery-evidence-c1-c12). |
+| C10 | No strictly read-only deep semantic consistency check over durable state | Implemented in M11: engine/API/CLI and `restore-drill --deep`, deterministic findings/bounds/allowances, metadata-only by default with opt-in bounded blob verification. Evidence in [verification index](promotion-quality-recovery-verification.md#promotion-quality-backup-and-recovery-evidence-c1-c12). |
+| C11 | No durable checksummed reverse-provenance index projection/query contract | Design contract only in M11 (pending `sandman-77t`); no projection/rebuild/query implementation in this tree. Evidence in [verification index](promotion-quality-recovery-verification.md#promotion-quality-backup-and-recovery-evidence-c1-c12). |
+| C12 | No adoption/integration contracts for connectors, dataset contracts, event bus, or workspaces | Design contracts only in M12 (implementation not scheduled); ADRs/schemas specify source/cloud connectors, dataset contracts/drift, event bus, and workspace/environment model with no runtime packages/routes/tests. Evidence in [verification index](promotion-quality-recovery-verification.md#promotion-quality-backup-and-recovery-evidence-c1-c12). |
 
 ## Scope limits
 
-Included in the fourth-audit implementation and M10-M14 verification:
+Included in the promotion, quality, and recovery implementation and verification:
 
 - Promotion producer eligibility, audited override, and durable quality
   evidence (`C1`/`C2`); backup consistency and semantic verification (`C3`);
@@ -100,7 +99,7 @@ Outside this archive and not claimed as complete here:
   `C1`-`C12` findings (phase/total timeout controls, optional broker adapter
   spike, usage attribution/reports, sustained-workload harness, and the
   document-intelligence reference); they are documented in their own files
-  and qualification evidence, not as fourth-audit finding resolutions.
+  and qualification evidence, not as promotion, quality, and recovery finding resolutions.
 
 ## Explicit deferrals and blockers
 
@@ -117,7 +116,7 @@ These items are not completed/qualified and must not be reported as passed:
    remain the final promotion projection. See
    [revision-assessment.md](revision-assessment.md),
    [ADR 0009](adr/0009-revision-assessment.md), and
-   [fourth-audit-verification.md](fourth-audit-verification.md#explicit-limitations-and-deferred-items).
+   [promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md#explicit-limitations-and-deferred-items).
 2. **`C11` reverse-provenance index is design-only (pending `sandman-77t`).**
    No durable `provenance.jsonl` projection, self-healing rebuild/backfill,
    or query API exists in this tree; existing lineage/impact/trace use
@@ -147,7 +146,7 @@ These items are not completed/qualified and must not be reported as passed:
 5. **Fixture boundaries for `C6`/`C7`.** `C6` crash windows are injected at
    documented persistence/commit failpoints in-process, not arbitrary process
    kills; `C7` uses a 200 ms deadline with jitter-tolerant bounds. See
-   [fourth-audit-fixtures.md](fourth-audit-fixtures.md#boundaries).
+   [promotion-quality-recovery-fixtures.md](promotion-quality-recovery-fixtures.md#boundaries).
 6. **Full-scale and streaming benchmarks remain unrun or limited.**
    `RetentionSweep` at 1,000,000 terminal directories is unmeasured (only the
    100,000-directory tmpfs override is measured); there is no clean-runner
@@ -161,7 +160,7 @@ These items are not completed/qualified and must not be reported as passed:
    cleanup caveat. See [benchmark-baselines.md](benchmark-baselines.md),
    [benchmark-history.md](benchmark-history.md),
    [streaming-transfer.md](streaming-transfer.md), and
-   [fourth-audit-verification.md](fourth-audit-verification.md#benchmark-evidence-and-limitations).
+   [promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md#benchmark-evidence-and-limitations).
 7. **Compatibility limits.** The deterministic contract matrix pins
    extracted wire/record contracts and does not execute old-release binaries;
    released-binary observed evidence is the `v0.3.30`/`v0.3.31` linux-amd64
@@ -171,7 +170,7 @@ These items are not completed/qualified and must not be reported as passed:
    integration have no released-binary or runtime compatibility evidence, and
    `C9` assessment persistence has no released-binary observation. See
    [compatibility.md](compatibility.md) and
-   [fourth-audit-verification.md](fourth-audit-verification.md#compatibility-evidence-and-limitations).
+   [promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md#compatibility-evidence-and-limitations).
 8. **Qualification limits.** `L6` release-gate qualification is unearned for
    every registered feature because no feature-level release
    review/checklist signoff is recorded. `L5` clean-environment qualification
@@ -193,7 +192,7 @@ These items are not completed/qualified and must not be reported as passed:
    cluster, second physical host, and GitHub release asset download were
    unavailable. Rollout/rollback evidence is deterministic stub-cluster
    execution; the released-binary `v0.3.30`/`v0.3.31` observation was recorded
-   elsewhere and not re-run. The third-audit `talos-koo-1jr` node remains
+   elsewhere and not re-run. The historical-execution `talos-koo-1jr` node remains
    `NotReady`/`SchedulingDisabled` and its recovery/worker qualification stays
    deferred pending operator decision; do not uncordon, reboot, or delete
    pods to force it. The document-intelligence reference is reference-project
@@ -201,8 +200,8 @@ These items are not completed/qualified and must not be reported as passed:
    [qualification-evidence.md](qualification-evidence.md),
    [rollout-rollback-drill.md](rollout-rollback-drill.md),
    [reference-document-intelligence.md](reference-document-intelligence.md),
-   and [third-audit-archive.md](third-audit-archive.md).
-10. **Third-audit deferrals remain in force.** Historical input policy
+   and [historical-execution-scope-and-deferrals.md](historical-execution-scope-and-deferrals.md).
+10. **Historical-execution deferrals remain in force.** Historical input policy
     accepts `original` and `explicit` only (`current` and `as-of` are rejected
     as not implemented; [backfill.md](backfill.md)); cross-repository
     promotion is unsupported in schema version 1; failed-only replay of
@@ -213,19 +212,19 @@ These items are not completed/qualified and must not be reported as passed:
     migration ([compatibility.md](compatibility.md)); full identity/RBAC/
     tenancy and transform external-write sandboxing remain deferred; and the
     not-part-of-audit items in
-    [`third-audit-archive.md#explicit-deferrals-and-blockers`](third-audit-archive.md#explicit-deferrals-and-blockers)
+    [`historical-execution-scope-and-deferrals.md#explicit-deferrals-and-blockers`](historical-execution-scope-and-deferrals.md#explicit-deferrals-and-blockers)
     remain out of scope.
 
 ## Related records
 
-- [Fourth-audit verification and evidence index](fourth-audit-verification.md)
-- [Fourth-audit operator acceptance checklist and runbook index](fourth-audit-acceptance.md)
-- [Fourth-audit post-implementation recheck](fourth-audit-recheck.md)
-- [Fourth-audit permanent fixtures](fourth-audit-fixtures.md)
+- [Promotion, quality, and recovery verification and evidence index](promotion-quality-recovery-verification.md)
+- [Promotion, quality, and recovery operator acceptance checklist and runbook index](promotion-quality-recovery-acceptance.md)
+- [Promotion, quality, and recovery post-implementation recheck](promotion-quality-recovery-gate-recheck.md)
+- [Promotion, quality, and recovery permanent fixtures](promotion-quality-recovery-fixtures.md)
 - [Correctness invariants](correctness-invariants.md)
-- [Third-audit archive](third-audit-archive.md),
-  [verification index](third-audit-verification.md), and
-  [operator acceptance checklist](third-audit-acceptance.md)
+- [Historical-execution scope and deferrals](historical-execution-scope-and-deferrals.md),
+  [verification index](historical-execution-verification.md), and
+  [operator acceptance checklist](historical-execution-acceptance.md)
 - [Qualification evidence](qualification-evidence.md),
   [release qualification gates](release-qualification.md), and
   [test environment](test-environment.md)

@@ -74,9 +74,9 @@ require_anchor "docs/lifecycle-models.md" "internal/lifecycle"
 # State-ownership generation and sync-test references.
 require_anchor "docs/state-ownership.md" "TestStateOwnershipDocInSync"
 require_anchor "docs/state-ownership.md" "internal/stateinventory"
-# Correctness index links to the lifecycle and third-audit policies.
+# Correctness index links to the lifecycle and historical-execution policies.
 require_anchor "docs/correctness-invariants.md" "lifecycle-models.md"
-require_anchor "docs/correctness-invariants.md" "third-audit-regressions.md"
+require_anchor "docs/correctness-invariants.md" "historical-execution-regressions.md"
 
 # Link guard: only the fixed lifecycle/state documents above are scanned.
 # Fenced code blocks are skipped so shell examples are not mistaken for links.

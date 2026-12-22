@@ -175,7 +175,7 @@ The recorded evidence is bounded and single-host. Per
   read credentials, GC leases, fallback, and any new transport boundary
   ([`m13-expansion-ranking.md`](m13-expansion-ranking.md)). The M14 evidence
   index likewise treats these qualification limits as live, not historical
-  claims ([`fourth-audit-verification.md`](fourth-audit-verification.md)).
+  claims ([`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md)).
 
 ## Goals and non-goals
 

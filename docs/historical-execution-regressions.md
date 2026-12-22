@@ -1,6 +1,6 @@
-# Third-audit M5 regression and cross-feature evidence
+# Historical execution regression and cross-feature evidence
 
-This document is the consolidated index for the **third-audit** M5
+This document is the consolidated index for historical execution correctness
 regressions (beads `sandman-9j9.1.39` and `sandman-9j9.1.40`). It maps
 every required cross-feature interaction and fixed finding `B1`–`B8` to an
 executable, deterministic test, states the invariant each test protects,
@@ -21,7 +21,7 @@ CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/w
 ```
 
 The same `make test-third-audit` target runs as the
-**Third-audit reproductions and cross-feature suite** step in the
+**Historical-execution reproductions and cross-feature suite** step in the
 `correctness` job of `.github/workflows/go.yml` on every push and pull
 request. It has no retry or `continue-on-error`; a regression fails the
 step and names the failing invariant test. The suite is in-process

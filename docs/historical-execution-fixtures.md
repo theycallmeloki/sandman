@@ -1,6 +1,6 @@
-# Third-audit reproduction fixtures (B1-B10)
+# Historical execution reproduction fixtures (B1-B10)
 
-This document maps every third-audit finding **B1-B10** to its fixed
+This document maps every historical execution correctness finding **B1-B10** to its fixed
 invariant, its permanent reproduction fixture in
 `third_audit_fixtures_test.go`, and the deterministic fixture or evidence
 used. The tests are in-process, fast, and deterministic; their names start
@@ -8,7 +8,7 @@ with `TestThirdAuditFixtureB1...` through `TestThirdAuditFixtureB10...` and
 carry the finding and invariant directly in `go test` output.
 
 The M5 cross-feature matrix and specialized deeper coverage for B1-B8 remain
-in [`third-audit-regressions.md`](third-audit-regressions.md) and the
+in [`historical-execution-regressions.md`](historical-execution-regressions.md) and the
 existing regression files listed there. The new fixture file provides one
 compact permanent entry point per finding and closes the previously
 documented B9/B10 fixture gap (bounded backfill metadata scaling and
@@ -23,7 +23,7 @@ make test-third-audit
 # Only the consolidated B1-B10 fixture tests:
 go test -count=1 -run '^TestThirdAuditFixture' .
 
-# Equivalent broader root-package third-audit run:
+# Equivalent broader root-package historical-execution run:
 go test -count=1 -run '^TestThirdAudit' .
 ```
 

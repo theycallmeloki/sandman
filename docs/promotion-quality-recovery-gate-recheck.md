@@ -1,13 +1,13 @@
-# Fourth-audit post-implementation recheck
+# Promotion, quality, and recovery post-implementation recheck
 
-This document records the fourth-audit post-implementation recheck of the
-bounded deterministic gates and evidence for findings `C1`-`C12` and milestones
-`M10`-`M14`. It complements the evidence index in
-[`fourth-audit-verification.md`](fourth-audit-verification.md), the permanent
-fixture map in [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), the
+This document records the post-implementation recheck of the bounded
+deterministic gates and evidence for promotion, quality, backup, and recovery
+correctness findings `C1`-`C12`. It complements the evidence index in
+[`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md), the permanent
+fixture map in [`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md), the
 operator acceptance checklist in
-[`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), and the scope and
-deferrals in [`fourth-audit-archive.md`](fourth-audit-archive.md).
+[`promotion-quality-recovery-acceptance.md`](promotion-quality-recovery-acceptance.md), and the scope and
+deferrals in [`promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md).
 
 This was a bounded recheck on the implementation tree, not a live operator
 acceptance run, Kubernetes/release qualification, full benchmark run, or
@@ -34,7 +34,7 @@ observed outputs from this recheck.
 | Check | Command | Observed result |
 | --- | --- | --- |
 | Lifecycle/state docs policy | `make check-lifecycle-docs-policy` | **PASS**: state-ownership doc sync guard `ok sandman/internal/stateinventory 0.004s`, registry guard `ok sandman 0.461s`, lifecycle alignment guard `ok sandman/internal/lifecycle 0.011s`; `lifecycle-docs-policy: OK` |
-| Third-audit fixtures/cross-feature | `make test-third-audit` | **PASS**: root `0.684s`, `internal/watch` `0.005s`, `internal/cache` `0.004s` (13s wall including build) |
+| Historical-execution fixtures/cross-feature | `make test-third-audit` | **PASS**: root `0.684s`, `internal/watch` `0.005s`, `internal/cache` `0.004s` (13s wall including build) |
 | M10 qualification (C1-C8/revision assessment + surfaces) | `make qualify-m10` | **PASS** (20.1s wall): `test-fourth-audit` root `1.453s`, `internal/quality` `0.307s`, `internal/jobs` `0.003s`, `internal/assessment` `0.005s`; revision-assessment promotion/operator surfaces root `0.123s`, `internal/promotion` `0.004s`, `internal/cli` `4.009s`, `client` `0.004s` |
 | M11 qualification (deep-check, backup properties, compatibility, harness self-test, benchmark/budget) | `make qualify-m11` | **PASS** (59s wall): deep-check `internal/consistency 0.265s`, root `0.024s`, `internal/cli 1.489s`, `internal/backup 0.037s`; backup properties root `1.093s`, `internal/backup 0.159s`; compatibility matrix root `0.223s`; `compat-matrix-test: OK (full matrix lifecycle/results, cache, tamper rejection)`; budget configs `smoke` (49 rules), `full` (43 rules, 2 comparisons), `m11` (15 rules) OK; M11 smoke profile `records=15 ignored=0 checks=233 passed=233 warnings=0 failures=0 skipped=0`; transfer fault scenarios passed (`0.362s`) |
 | Long-chain workflow invariants | `make test-workflow-invariants` | **PASS**: root `2.187s` (also `2.303s` in `release-qualify`) |
@@ -47,7 +47,7 @@ observed outputs from this recheck.
 | Qualification registry | `make check-qualification-registry` | **PASS**: `23 features (L1=0, L2=1, L3=3, L4=14, L5=5, L6=0)` |
 | Qualification matrix freshness | `make check-qualification-matrix` | **PASS**: `docs/qualification-matrix.json` and `docs/qualification-matrix.md` up to date (`implemented=23`) |
 | Qualification tooling fixtures | `make qualification-matrix-test`; `make qualification-release-notes-test`; `make qualify-clean-env-test` | **PASS**: `qualification-matrix-test: OK` (1s wall); `qualification-release-notes-test: OK` (0s wall); `qualify-clean-env-test: OK` with real integration sample (6s wall) |
-| Aggregate deterministic gates | `make release-qualify` | **PASS** (81s wall): lifecycle/state docs policy, third-audit, M10, M11 (deep-check, backup properties, compatibility, released-binary harness self-test, M11 benchmark/budget), dataset contracts, lifecycle, workflow invariants, JSON contracts, architecture, reference document-intelligence, benchmark history, qualification registry/matrix all passed (`release-qualify: deterministic gates passed`) |
+| Aggregate deterministic gates | `make release-qualify` | **PASS** (81s wall): lifecycle/state docs policy, historical-execution, M10, M11 (deep-check, backup properties, compatibility, released-binary harness self-test, M11 benchmark/budget), dataset contracts, lifecycle, workflow invariants, JSON contracts, architecture, reference document-intelligence, benchmark history, qualification registry/matrix all passed (`release-qualify: deterministic gates passed`) |
 | Release-check pin and bounded gates | `scripts/release-check.sh 0.3.47 --no-build` | **PASS** (81s wall): `release-check: pin matches docker.io/ogmiladyloki/sandman:worker-v0.3.47`; all bounded gates and benchmark budget config validation passed; `release-check: OK`; binary version build/check skipped by `--no-build` |
 | Public release hygiene | `scripts/release-hygiene.sh` | **PASS with warning**: no blocking findings in credential-file, private-key, residual-ledger, scanner-workflow, or policy checks; emitted a review warning for 146 tracked lines containing private RFC1918 addresses (reference-deployment defaults allowed) |
 | Public secret scan | `scripts/secret-scan.sh --tree` | **PASS**: pinned gitleaks 8.30.1 scanned the working tree (~17.45 MB) in `1.06s`; `no leaks found`; `secret-scan: clean` |
@@ -65,7 +65,7 @@ are single-host observations, not thresholds.
 - **Kubernetes and live-cluster checks were not run.** `make smoke-k8s`,
   `scripts/rollout-worker.sh`, and live-cluster rollout/rollback drills were
   not executed; no cluster resources were inspected or changed. The
-  third-audit `talos-koo-1jr` node recovery/worker qualification remains
+  historical-execution `talos-koo-1jr` node recovery/worker qualification remains
   deferred pending operator decision.
 - **Network/Docker-dependent released-binary matrix was not run.**
   `make test-compatibility-releases` / `scripts/compat-matrix.sh` requires
@@ -88,7 +88,7 @@ are single-host observations, not thresholds.
   this bounded recheck. Previously recorded full-suite and qualification
   evidence remains prior evidence, not a new observation.
 - **Live operator acceptance was not executed.** The operator checklist and
-  runbook procedures in [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md)
+  runbook procedures in [`promotion-quality-recovery-acceptance.md`](promotion-quality-recovery-acceptance.md)
   were not run against a live daemon/state, and the final sign-off table
   remains uncompleted. This report records deterministic gate evidence only.
 - **Audit deferrals and evidence limits are unchanged.** `C9` durable
@@ -98,8 +98,8 @@ are single-host observations, not thresholds.
   contracts, and workspaces design-only. Deep-check v1 limits, `C6` failpoint /
   `C7` timing fixture boundaries, benchmark single-sample/`/tmp` tmpfs caveats,
   compatibility fixture limits, and `L5`/`L6` qualification limits recorded in
-  [`fourth-audit-verification.md`](fourth-audit-verification.md),
-  [`fourth-audit-archive.md`](fourth-audit-archive.md), and
+  [`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md),
+  [`promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md), and
   [`qualification-evidence.md`](qualification-evidence.md) still apply.
 - **Secret scan scope.** Only the working tree was scanned (`--tree`), not a
   commit range. The scan used the cached pinned gitleaks 8.30.1 binary; the
@@ -107,8 +107,8 @@ are single-host observations, not thresholds.
 
 ## Conclusion
 
-All bounded deterministic fourth-audit gates available in this worktree passed
+All bounded deterministic promotion, quality, and recovery gates available in this worktree passed
 on revision `377101e`, with the limitations above. The recheck is suitable as
-the post-implementation gate evidence for closing the fourth-audit epic; it
+the post-implementation gate evidence for closing the promotion, quality, and recovery verification work; it
 does not constitute operator release sign-off and does not change any deferred
 finding or qualification-level status.

@@ -18,9 +18,9 @@ or opt-in release-review jobs, documented in
 | Gate | Make target | Underlying bounded command | Failure label / evidence |
 |---|---|---|---|
 | Lifecycle/state docs policy | `make check-lifecycle-docs-policy` | `scripts/check-lifecycle-docs-policy.sh` (static doc/link checks plus targeted Go sync guards) | `lifecycle-docs-policy: FAIL: ...` naming the missing doc/link/anchor or failing guard |
-| Third-audit cross-feature and B1-B8 fixtures | `make test-third-audit` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache` | failing `TestThirdAudit...` name names the finding/interaction |
-| Fourth-audit C1-C8 and revision-assessment fixtures | `make test-fourth-audit` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestFourthAudit' . ./internal/quality ./internal/jobs ./internal/assessment` | failing `TestFourthAuditC1...`-`TestFourthAuditC8...` or `TestFourthAuditRevisionAssessment...` name names the finding/invariant |
-| M10 qualification (C1-C8/revision-assessment plus promotion/operator surfaces) | `make qualify-m10` | aggregate target: `make test-fourth-audit` plus bounded `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$' . ./internal/promotion ./internal/cli ./client` (assessment promotion/destination-policy and inspect/explain/promote-plan CLI/SDK surfaces; [fourth-audit-fixtures.md](fourth-audit-fixtures.md#m10-revision-assessment-promotion-and-operator-surfaces)) | failing `TestFourthAuditC1...`-`C8...`, `TestFourthAuditRevisionAssessment...`, `TestRevisionAssessment...`, `TestPromotion*Assessment*`, `TestPromotionDestinationPolicyMatrix`, or `TestDestinationPromotionPolicyMatrix` name names the M10 finding/invariant/surface |
+| Historical-execution cross-feature and B1-B8 fixtures | `make test-third-audit` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache` | failing `TestThirdAudit...` name names the finding/interaction |
+| Promotion, quality, and recovery C1-C8 and revision-assessment fixtures | `make test-fourth-audit` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestFourthAudit' . ./internal/quality ./internal/jobs ./internal/assessment` | failing `TestFourthAuditC1...`-`TestFourthAuditC8...` or `TestFourthAuditRevisionAssessment...` name names the finding/invariant |
+| M10 qualification (C1-C8/revision-assessment plus promotion/operator surfaces) | `make qualify-m10` | aggregate target: `make test-fourth-audit` plus bounded `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$' . ./internal/promotion ./internal/cli ./client` (assessment promotion/destination-policy and inspect/explain/promote-plan CLI/SDK surfaces; [promotion-quality-recovery-fixtures.md](promotion-quality-recovery-fixtures.md#revision-assessment-promotion-and-operator-surfaces)) | failing `TestFourthAuditC1...`-`C8...`, `TestFourthAuditRevisionAssessment...`, `TestRevisionAssessment...`, `TestPromotion*Assessment*`, `TestPromotionDestinationPolicyMatrix`, or `TestDestinationPromotionPolicyMatrix` name names the M10 finding/invariant/surface |
 | M11 qualification (deep-check, backup properties, compatibility, released-binary self-test, M11 benchmark/budget) | `make qualify-m11` | aggregate target: `make test-deep-check test-backup-properties test-compatibility test-compatibility-binary benchmark-m11` (`benchmark-m11` depends on `benchmark-budgets`; `make test-workflow-invariants` runs separately in release qualification and publishing) | failing make target/test name and non-zero exit |
 | M11 deep-check consistency fixtures | `make test-deep-check` | bounded tests in `./internal/consistency` (`TestPerCheckViolations`, `TestDefaultDoesNotHashAndVerifyBlobsDoes`, `TestAllowancesAndInFlight`, `TestScopesAndErrors`, `TestExplicitJobDeletionAndBackupAllowances`, `TestBoundsAndDeterminism`), `TestDeepCheckAPIContractAndReadOnly` in `.`, `TestCheckDeepCLIContract` in `./internal/cli`, and `TestRunDrillDeepValid`/`TestRunDrillDeepViolationAndSkipRecordCheck` in `./internal/backup`, each `-count=1 -timeout 5m` | failing `TestPerCheck...`/`TestDeepCheck...`/`TestCheckDeep...`/`TestRunDrillDeep...` name names the finding/contract |
 | M11 backup property and fault-injection fixtures | `make test-backup-properties` | bounded tests in `.` (`TestBackupConcurrentWritesRestoreProperty`, capture barrier/all-roots/backfill/archive/reverse-reference/restored-daemon properties, and `TestPersistenceFault*`) plus `TestSemanticVerifier*`/`TestCapturePlanOrdersDependentsBeforeTargets` in `./internal/backup`, each `-count=1 -timeout 5m` | failing property/fault test name names the concurrent backup, restore, or boundary invariant |
@@ -65,20 +65,22 @@ Release qualification and operator docs distinguish four evidence layers:
    include declared feature-level changes from
    `scripts/qualification-release-notes.sh`; released-binary compatibility
    evidence lives in [`compatibility-binary-matrix.md`](compatibility-binary-matrix.md),
-   deep verification in [`deep-check.md`](deep-check.md), third-audit
-   acceptance trails in the third-audit docs, real daemon/CLI and
-   multi-machine/mixed-version evidence entries with commands/results/
+   deep verification in [`deep-check.md`](deep-check.md), historical-execution
+   acceptance trails in the
+   [historical-execution acceptance checklist](historical-execution-acceptance.md)
+   and [evidence index](historical-execution-verification.md), real daemon/CLI
+   and multi-machine/mixed-version evidence entries with commands/results/
    limitations in [`qualification-evidence.md`](qualification-evidence.md),
-   and fourth-audit C1-C12/M10-M14
-   evidence in [`fourth-audit-verification.md`](fourth-audit-verification.md)
-   and [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md), the bounded
+   and promotion, quality, and recovery C1-C12 evidence in
+   [`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md)
+   and [`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md), the bounded
    post-implementation gate recheck in
-   [`fourth-audit-recheck.md`](fourth-audit-recheck.md), with the bounded M10
-   fixture/promotion/surface gate `make qualify-m10`, the fourth-audit
-   operator acceptance checklist and runbook index in
-   [`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), and fourth-audit
-   scope, provenance, and explicit deferrals in
-   [`fourth-audit-archive.md`](fourth-audit-archive.md).
+   [`promotion-quality-recovery-gate-recheck.md`](promotion-quality-recovery-gate-recheck.md), with the bounded M10
+   fixture/promotion/surface gate `make qualify-m10`, the promotion, quality,
+   and recovery operator acceptance checklist and runbook index in
+   [`promotion-quality-recovery-acceptance.md`](promotion-quality-recovery-acceptance.md), and scope,
+   provenance, and explicit deferrals in
+   [`promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md).
 
 Operator runbooks (`runbook-operations.md`, `rollback-runbook.md`,
 `rolling-upgrades.md`, `backup.md`) link to these evidence references so an
@@ -97,7 +99,7 @@ Release qualification also gates the declared feature qualification levels:
  instead of silently re-labeling features.
 
  `make release-qualify` runs the deterministic gate set:
-lifecycle/state docs policy, third-audit, M10 qualification
+lifecycle/state docs policy, historical-execution, M10 qualification
 (`make qualify-m10`), M11 qualification (`make qualify-m11`: deep-check
 fixtures, backup property/fault-injection fixtures, compatibility matrix,
 released-binary compatibility harness self-test, and the M11 bounded
@@ -256,7 +258,7 @@ of lifecycle/state documents, so unrelated work cannot break it:
    `internal/lifecycle` in `docs/lifecycle-models.md`; the
    `TestStateOwnershipDocInSync` regeneration/sync command and
    `internal/stateinventory` in `docs/state-ownership.md`; and links to
-   `lifecycle-models.md` and `third-audit-regressions.md` from
+   `lifecycle-models.md` and `historical-execution-regressions.md` from
    `docs/correctness-invariants.md`.
 3. Relative Markdown links in those documents resolve to existing repository
    files (fenced code blocks are skipped; external and anchor-only links are

@@ -23,10 +23,10 @@ quality, policy, and commit artifacts.
 >
 > Permanent C9 revision-assessment, promotion/destination-policy, and
 > operator/SDK surface fixtures and commands are mapped in
-> [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md) and selected by
+> [`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md) and selected by
 > `make qualify-m10`; evidence/results and the remaining deep-check
 > validation gap are in
-> [`fourth-audit-verification.md`](fourth-audit-verification.md).
+> [`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md).
 
 ## What an assessment answers
 

@@ -80,7 +80,7 @@ claim:
   (see [`adr/0008-source-connectors.md`](0008-source-connectors.md),
   [`cloud-connector-abstraction.md`](../cloud-connector-abstraction.md), and
   the explicit deferred list in
-  [`fourth-audit-verification.md`](../fourth-audit-verification.md)).
+  [`promotion-quality-recovery-verification.md`](../promotion-quality-recovery-verification.md)).
 
 All benchmark numbers cited below are single-sample or bounded-fixture
 evidence unless stated otherwise. Where a number is a target or design
