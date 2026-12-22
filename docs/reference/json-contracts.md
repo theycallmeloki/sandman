@@ -1,5 +1,8 @@
 # JSON output and scripting contracts
 
+Status: Stable — current JSON envelope, schema-version, error, exit-code,
+redaction, and per-command document contract.
+
 Sandman's product commands expose stable, machine-readable JSON alongside
 their human output. This page is the shared contract for `explain`, `doctor`,
 `check`, `storage` and `retention`, `job reproduce` and `job replay`,
@@ -7,6 +10,25 @@ their human output. This page is the shared contract for `explain`, `doctor`,
 `plan`, `apply`, `status`), `backfill`, promotion (`promote plan|apply|rollback|inspect|list`),
 dataset analysis (`diff`, `lineage`, `impact`), file-level provenance (`trace`),
 and versioned dataset contracts (`contract`).
+
+Additional bounded capability commands use the same envelope, schema-version,
+redaction, and exit-code rules with contracts in their linked documents:
+identity/sessions/OIDC (`access`, `user`, `service-account`, `token`,
+`session`, `invite`, `provider`) in
+[authentication.md](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional);
+approval/risk-gate requests (`promote approval`) in
+[promotion.md](../guides/promotion.md#bounded-approval-stages-and-risk-gates);
+selected replication (`replication`) in
+[dataset-replication.md](../guides/dataset-replication.md);
+filesystem object-store mirror (`object-store`) in
+[shared-object-storage.md](../operations/shared-object-storage.md);
+federation status (`federation status`) in
+[federated-execution-prototype.md](../architecture/federated-execution-prototype.md);
+and capacity (`capacity report|history|config|set|sample`) in
+[capacity-planning.md](../operations/capacity-planning.md). Their presence
+is bounded/opt-in and does not upgrade qualification levels
+([feature-boundaries.md](../architecture/feature-boundaries.md),
+[qualification-matrix.md](../contributing/qualification-matrix.md)).
 
 ## Shared rules
 

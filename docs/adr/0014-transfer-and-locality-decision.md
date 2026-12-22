@@ -1,7 +1,12 @@
 # ADR 0014: Transfer and locality architecture decision (spike)
 
-- Status: Proposed (spike decision note; no production implementation in
-  `sandman-fsl`)
+- Status: Proposed (spike decision note). Follow-up bounded slices now exist:
+  deterministic locality scheduling/placement policy v1 and opt-in v2/v3,
+  verified worker cache, control-plane streaming/resumable uploads, and an
+  opt-in daemon-written filesystem object-store mirror/migration; shared
+  worker read transports and worker-to-worker transfer remain unimplemented
+  and gated (see
+  [feature-boundaries.md](../architecture/feature-boundaries.md#shared-object-storage-and-worker-transfer)).
 - Date: 2026-12-21
 - Bead: `sandman-fsl`
 - Related: [`streaming-transfer.md`](../contributing/streaming-transfer.md),
@@ -67,20 +72,22 @@ claim:
   completed — see the explicit unrun limits in
   [`benchmarks.md`](../contributing/benchmarks.md) and
   [`streaming-transfer.md`](../contributing/streaming-transfer.md);
-- that shared read-only object storage or worker-to-worker transfer has been
-  prototyped or measured;
+- that a shared read path (worker direct read of shared storage) or
+  worker-to-worker transfer has been prototyped or measured. The opt-in
+  filesystem object-store mirror/migration is daemon-written derived storage
+  only and provides no worker read path
+  ([shared-object-storage.md](../operations/shared-object-storage.md));
 - that the bounded loopback smoke/fault results predict multi-host throughput
   or WAN behavior;
 - that worker caches have a measured hit-rate or bytes-saved benefit at
   large scale (the 64 MiB cache subcase in
   [`streaming-transfer.md`](../contributing/streaming-transfer.md) is a design target,
   not a recorded measurement);
-- that source connectors or cloud object-store adapters are runtime features
-  in this tree — the connector/cloud abstraction is a design contract only
-  (see [`adr/0008-source-connectors.md`](0008-source-connectors.md),
-  [`cloud-connector-abstraction.md`](../connectors/cloud-connector-abstraction.md), and
-  the explicit deferred list in
-  [archived verification record](../audits/archive/fourth/verification-evidence.md)).
+- that source connectors are absent: they are implemented runtime features
+  ([source connectors](../connectors/README.md), ADR 0008, and
+  [ADR 0025](0025-cloud-object-storage-connector-abstraction.md)); this spike
+  does not treat them as a shared-storage transport, and provider-specific
+  real-cloud/workload-identity qualification remains optional/operator-managed.
 
 All benchmark numbers cited below are single-sample or bounded-fixture
 evidence unless stated otherwise. Where a number is a target or design
@@ -164,17 +171,20 @@ What is **not measured**:
   full-file SHA-256/size, and publishes atomically. Older workers keep the
   legacy inline `shipFile.Data` JSON/base64 contract. Workers never share
   daemon state files.
-- Source connectors are a design contract (ADR 0008 / cloud abstraction):
-  adapter code runs compiled-in in the control plane, resolves credentials
-  from secret references, streams verified content into content-addressed
-  staging, and commits through the normal commit/publication path. Any
-  shared storage or peer transfer must not become a connector credential
-  path or expose source credentials to workers/containers.
-- Security baseline is a single-team trusted LAN: optional Basic Auth on the
-  HTTP API, optional shared worker token (`SANDMAN_WORKER_TOKEN`, default
-  off, additive header), no TLS by default, no per-worker identity/mTLS,
-  no RBAC or tenancy, and `/exec` has no authentication unless the shared
-  worker token is configured. Secrets are excluded from backups/logs and
+- Source connectors are implemented compiled-in control-plane adapters
+  (ADR 0008 / ADR 0025; [connector guides](../connectors/README.md)):
+  adapter code resolves credentials from secret references, streams verified
+  content into content-addressed staging, and commits through the normal
+  commit/publication path. Any shared storage or peer transfer must not
+  become a connector credential path or expose source credentials to
+  workers/containers.
+- Security baseline is a single-team trusted LAN with explicit auth modes:
+  optional Basic Auth, an opt-in bounded `rbac`/session/OIDC slice with
+  partial route authorization, an optional shared worker token
+  (`SANDMAN_WORKER_TOKEN`, default off, additive header), no TLS by default,
+  no per-worker identity/mTLS, no complete RBAC or tenancy, and `/exec` has
+  no authentication unless the shared worker token is configured. Secrets are
+  excluded from backups/logs and
   worker cache files are created `0600` under `0700` directories. Any new
   worker-reachable data endpoint or shared-store credential broadens this
   boundary and must be assessed against the

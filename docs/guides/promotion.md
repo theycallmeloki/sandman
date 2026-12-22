@@ -625,6 +625,38 @@ behavior unchanged. Environment health (`GET
 promotion/validation conditions through the environment's alert view using its
 `health.owner`/`health.runbook` metadata.
 
+### Bounded approval stages and risk gates
+
+The destination environment's `policies.promotion` also accepts optional
+`riskGates` and `approvalStages`. Implemented behavior and explicit
+non-claims are recorded in
+[feature-boundaries.md](../architecture/feature-boundaries.md#approvals-and-risk-gates)
+and [deployment-approvals-and-risk-gates.md](../architecture/deployment-approvals-and-risk-gates.md):
+
+- Deterministic fail-closed risk gates evaluate frozen plan evidence with
+  `block`, `require-stage`, or `advisory` actions; missing, mismatched, or
+  unavailable evidence fails with `risk_evidence_unavailable` and never passes
+  silently. Approvals cannot waive hard validation/producer/quality/contract
+  blocks, `allowOverride: false`, expected-head/plan pins, rollback evidence
+  checks, or idempotency.
+- Durable approval requests/decisions live under `<state>/approvals/`
+  (schema version 1) with ordered stages, quorum, expiry, invalidation on
+  policy/evidence/binding change, single-use atomic consumption, idempotent
+  replay, durable `approval.*` events, audit attribution, and the API/CLI
+  `POST/GET /api/v1/promotions/approvals` and
+  `sandman promote approval request|list|show|approve|reject|cancel|revoke`.
+  Environment health summarizes scoped approval counts.
+- Principal-bound stages require an authenticated actor
+  (`approvals_require_identity`, 403) and refuse self-approval and treating a
+  caller-supplied `override.actor` as an approver. The production actor
+  resolver currently maps only the legacy HTTP Basic compatibility principal
+  and is **not wired to RBAC session/service-token principals**; that single
+  principal cannot satisfy distinct requester/approver stages, and complete
+  promotion/approval route permission parity remains partial
+  ([authentication.md](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional)).
+  Do not present this as a production-ready multi-user approval workflow or a
+  qualification-level upgrade.
+
 ## Errors
 
 Errors use the existing `{"error": ...}` response shape with an additive

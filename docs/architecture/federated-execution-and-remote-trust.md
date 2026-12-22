@@ -127,7 +127,7 @@ Core decisions:
 | Quotas and admission | Durable config/reservations under `quotas/` enforce fleet → workspace → environment → project → pipeline scopes for CPU, memory, disk, concurrency, and GPUs with `refuse` or `queue` admission. Reservations release on every terminal path and reconcile on restart ([`quotas.md`](../operations/quotas.md)). Accounting is single-control-plane. |
 | Input transfer and cache | Inputs move worker ← control plane over HTTP streaming `/api/v1/objects/<digest>` with 64 KiB buffers, per-part/full SHA-256 and size verification, atomic publication, and a rebuildable local worker cache (default disabled, 1 GiB default cap). Cache hints and `cacheRef` are advisory with full reship fallback ([`worker-cache.md`](../reference/worker-cache.md), [`streaming-transfer.md`](../contributing/streaming-transfer.md), [`ADR 0014`](../adr/0014-transfer-and-locality-decision.md)). |
 | Remote dispatch and secrets | `runRemoteAttempt` builds `execRequest` with `Env` including pipeline customization and secret env bindings, ships input sides, calls worker `POST /exec`, and records the worker-observed image digest. Secret file mounts stay control-plane-local and are deliberately not shipped. The exec call is bounded by `DatumTimeout` or a 1 hour cap; shipped logs are capped at 16 MiB ([`datum_engine.go`](../../datum_engine.go), [`worker.go`](../../worker.go)). |
-| Security baseline | Single-team trusted LAN. Optional all-or-nothing HTTP Basic Auth; optional shared `SANDMAN_WORKER_TOKEN`; no TLS by default; no per-worker identity/mTLS; no RBAC/tenancy; workspace/environment ownership is a scope, not an authorization boundary; audit has no principal attribution; `/exec` is token-gated at most, over cleartext ([`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md), [`workspace-model.md`](../concepts/workspace-model.md), [`ADR 0013`](../adr/0013-workspace-environments.md)). |
+| Security baseline | Single-team trusted LAN with explicit auth modes: optional HTTP Basic Auth, an opt-in bounded `rbac`/session/OIDC slice with partial route authorization, optional shared `SANDMAN_WORKER_TOKEN`; no TLS by default; no per-worker identity/mTLS; no complete RBAC/tenancy; workspace/environment ownership is a scope, not an authorization boundary; mutation/security audit records actor attribution where wired; `/exec` is token-gated at most, over cleartext ([`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md), [`workspace-model.md`](../concepts/workspace-model.md), [`feature-boundaries.md`](feature-boundaries.md#identity-and-access)). |
 | Network posture | `deploy/k8s/networkpolicy.yaml` denies ingress in the `sandman` namespace and allows only TCP 80 to the hook, and explicitly does not cover `hostNetwork: true` privileged worker pods. Worker 9595 is protected only by an init-container nftables rule or host firewall; 4242 is peer-CIDR restricted by host rule ([`../deploy/k8s/README.md`](../../deploy/k8s/README.md), [`../deploy/ops/README.md`](../../deploy/ops/README.md)). |
 | Persistence, backup, retention | Every top-level state root must be declared in `internal/stateinventory`; backups are single-installation and exclude secrets; restore is manual; retention/GC and reset are registry-driven ([`state-ownership.md`](../operations/state-ownership.md), [`backup.md`](../operations/backup.md), [`storage-retention.md`](../operations/storage-retention.md)). |
 | Correctness boundaries | Locks are in-process daemon locks, not cross-daemon or cross-repo; there is no cross-daemon coordination or cross-repo/cross-daemon atomicity ([`correctness-invariants.md`](correctness-invariants.md)). The event bus explicitly excludes cross-daemon federation/ordering ([`ADR 0012`](../adr/0012-event-bus.md)); broker adapters are not a distributed broker. |
@@ -142,9 +142,14 @@ Core decisions:
   fleet bearer secret, worker `/exec` has no per-caller authorization, and
   there is no TLS ([`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md),
   [`workertoken.go`](../../workertoken.go)).
-- No tenant/principal authorization. Workspace/environment ownership does not
-  isolate data, secrets, jobs, workers, networks, or storage
-  ([`workspace-model.md`](../concepts/workspace-model.md), [`ADR 0013`](../adr/0013-workspace-environments.md)).
+- No complete tenant/principal authorization. The bounded opt-in `rbac` slice
+  covers local principals, scoped role bindings, and partial route
+  authorization, but workspace/environment ownership still does not isolate
+  data, secrets, jobs, workers, networks, or storage; the bounded in-memory
+  federation prototype has fake-peer enrollment/grants only
+  ([`workspace-model.md`](../concepts/workspace-model.md),
+  [`feature-boundaries.md`](feature-boundaries.md#federated-execution),
+  [`federated-execution-prototype.md`](federated-execution-prototype.md)).
 - No multi-installation quota accounting, backup, event delivery, or
   promotion ([`quotas.md`](../operations/quotas.md), [`backup.md`](../operations/backup.md),
   [`ADR 0012`](../adr/0012-event-bus.md), [`expansion-priorities.md`](expansion-priorities.md)).
@@ -177,7 +182,7 @@ Core decisions:
 
 | Boundary | What crosses it | Federation control required |
 | --- | --- | --- |
-| Origin operator/API → origin daemon | Operator/CLI/API control | Existing auth plus principal/scoped authorization when identity/RBAC lands; federation grants are origin-side policy records, not workspace ownership labels. |
+| Origin operator/API → origin daemon | Operator/CLI/API control | Existing auth modes plus the bounded/incomplete `rbac` route authorization; complete principal/scoped authorization is required before production federation. Federation grants are origin-side policy records, not workspace ownership labels. |
 | Origin → provider control/broker | Lease dispatch, reconciliation, quota/status, revocation | Mutual TLS with per-installation and per-worker/principal identity; signed lease envelopes; explicit grant/offer; scoped endpoints. |
 | Origin → worker data plane | Input blobs, outputs, logs, status | Same authenticated channel or a lease-scoped token bound to exact digests and lease; digest/size verification; no broad object-store or API credential. |
 | Worker → origin | Heartbeat, lease acceptance/renewal, results, cache report | Per-worker identity; signed/authenticated requests; stale fences rejected; results untrusted until verified. |
@@ -271,11 +276,13 @@ Rules:
   Missing or expired grant/offer fails closed with a structured reason.
 - Workspace/environment ownership is **not** authorization
   ([`workspace-model.md`](../concepts/workspace-model.md), [`ADR 0013`](../adr/0013-workspace-environments.md)).
-  Federation requires the deferred principal/scoped-token model (or an
+  Federation requires the complete principal/scoped-token model (or an
   explicitly reviewed equivalent) so a job or worker can be tied to a
-  tenant/project and a scoped permission. Either a job's workspace/tenant
-  binding and the grant must both allow the remote target, or placement is
-  refused.
+  tenant/project and a scoped permission; the bounded opt-in `rbac` slice
+  implements local principals/service tokens/role bindings with partial
+  route coverage, not the complete tenant/project enforcement needed here.
+  Either a job's workspace/tenant binding and the grant must both allow the
+  remote target, or placement is refused.
 - No grant implies access to repositories, branches, pipelines, secrets,
   backup, event history, or other jobs. A grant's data-plane authority is
   limited to the exact input digests and lease IDs needed for dispatched work.
@@ -645,8 +652,12 @@ re-enrollment.
   Federation may use existing warm-cache/transfer/load factors to prefer a
   permitted remote worker, but it must not introduce shared read-only object
   storage, worker-to-worker transfer, or cross-installation dataset
-  replication. Those remain deferred under M13 rankings 4 and 5 and the ADR
-  0014 decision gates.
+  replication. Shared read/peer transports and full replication activation
+  remain deferred under M13 rankings 4 and 5 and the ADR 0014 decision gates;
+  the bounded filesystem mirror and selected one-way pull path exist
+  separately and do not approve federation use
+  ([feature-boundaries.md](feature-boundaries.md#shared-object-storage-and-worker-transfer),
+  [feature-boundaries.md](feature-boundaries.md#cross-installation-replication)).
 - If a future federated transport uses a shared store or peer path, it must
   separately satisfy ADR 0014's gates, provide capability negotiation and
   fallback, and update the threat model. This ADR does not pre-approve it.
@@ -956,21 +967,28 @@ unearned, and the live-cluster/second-host runs remain unrun
 
 ## 10. Assumptions and deferred items
 
-- **Assumption:** identity/principal authorization (ADR 0013 §6 / deferred
-  RBAC) will exist before any production federation, because workspace
-  ownership is not an authorization boundary ([`workspace-model.md`](../concepts/workspace-model.md),
-  [`ADR 0013`](../adr/0013-workspace-environments.md)).
+- **Assumption:** complete identity/principal authorization (ADR 0013 §6 /
+  ADR 0015/0016) will exist before any production federation, because
+  workspace ownership is not an authorization boundary and the bounded
+  opt-in `rbac` slice has only partial route coverage
+  ([`workspace-model.md`](../concepts/workspace-model.md),
+  [`feature-boundaries.md`](feature-boundaries.md#identity-and-access)).
 - **Assumption:** TLS/mTLS or an equivalent authenticated transport can be
   deployed on both control and data paths; the current no-TLS/cleartext
   posture is insufficient.
 - **Assumption:** a provider can enforce sandbox/isolation and resource
   limits for the tier it offers; untrusted tiers require stronger isolation
   than the current privileged/hostNetwork worker model.
-- **Deferred:** implementation of federation state, identity, enrollment,
-  grants/offers, protocol endpoints, lease/fencing logic, quota scopes,
-  data-class policy, and secrets delivery.
-- **Deferred:** shared storage/peer transfer, cross-installation replication,
-  and global event federation (separate ADRs/gates).
+- **Deferred:** live federation implementation: durable federation state,
+  enrollment, live grants/offers, protocol endpoints, network listeners,
+  quota scopes, data-class policy, and secret delivery. The bounded
+  in-memory fake-peer prototype is documented in
+  [`federated-execution-prototype.md`](federated-execution-prototype.md) and
+  does not implement these live surfaces.
+- **Deferred:** shared read/peer transfer, full cross-installation
+  replication activation, and global event federation (separate ADRs/gates;
+  the bounded filesystem mirror and selected pull path do not change this
+  deferral).
 - **Deferred:** attestation/confidential-computing integration, billing, and
   public cloud marketplace semantics.
 - **Deferred:** qualification for live multi-host/live-cluster and
@@ -984,8 +1002,9 @@ Primary grounding for this record:
   (deferred federated execution; identity/RBAC prerequisite; shared storage
   and replication deferrals; qualification limits).
 - M12 design contracts: [`ADR 0013`](../adr/0013-workspace-environments.md),
-  [`workspace-model.md`](../concepts/workspace-model.md) (ownership versus authz;
-  identity/RBAC deferred), [`ADR 0008`](../adr/0008-source-connectors.md),
+  [`workspace-model.md`](../concepts/workspace-model.md) (ownership versus
+  authz; full identity/RBAC deferred, bounded opt-in `rbac` with partial route
+  coverage), [`ADR 0008`](../adr/0008-source-connectors.md),
   [`ADR 0011`](../adr/0011-dataset-contracts.md),
   [`ADR 0012`](../adr/0012-event-bus.md) (non-goals).
 - M11/M14 verification and boundaries: [`deep-check.md`](../operations/deep-check.md),

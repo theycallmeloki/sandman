@@ -1,6 +1,6 @@
 # Dataset page APIs and views
 
-Status: schema version 1 contract, implemented. Read-only endpoints:
+Status: Stable — current schema version 1 contract, implemented. Read-only endpoints:
 `/overview`, `/files`, `/changed-files`, `/quality`, `/consumers`, `/history`
 (`api_dataset_pages.go`, `client/dataset_pages.go`) and bounded `/file`
 preview/metadata for text, Markdown, CSV/TSV, JSON/JSONL, images, PDF,
@@ -63,10 +63,15 @@ page APIs below add bounded, composable views over the same durable evidence.
   endpoint), negative/non-integer values are HTTP `400`. Offsets are
   non-negative. Page APIs that traverse history/provenance cap work and report
   `truncated: true` plus a gap rather than scanning unboundedly.
-- **Authorization.** All endpoints enforce workspace/environment read
-  permission on the resolved repository (ADR 0013); cross-workspace access is
-  refused. Promotion apply requires write/promote permission on the
-  destination environment and existing promotion preconditions.
+- **Authentication and authorization boundary.** All endpoints sit behind the
+  daemon's configured authentication mode (`disabled`, `legacy-basic`, or
+  `rbac`; cookie sessions under `rbac` require CSRF and same-origin checks on
+  unsafe methods). Complete per-resource RBAC permission checks for the
+  dataset-page and promotion routes are not yet wired in the bounded route
+  inventory ([feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access)).
+  Workspace/environment records remain ownership and configuration scopes,
+  not a tenant isolation boundary; promotion apply still enforces its
+  existing promotion preconditions and same-origin browser check.
 
 ## Endpoint summary
 
@@ -598,10 +603,15 @@ JSON bodies: `web/shared.js` exposes only the narrow `promotionPost` helper
 and reuses one 32-hex idempotency key per reviewed plan, and
 `api_promote_apply.go` rejects cross-origin browser applies (`Origin` host
 mismatch or `Sec-Fetch-Site` other than `same-origin`/`none`) with 403
-`forbidden` while leaving non-browser CLI/SDK requests allowed. HTTP Basic Auth
-continues to gate the dashboard, API, and promotion mutations; when auth is
-disabled the trusted-LAN compatibility mode applies. Apply controls disable
-themselves on 401 and always show the equivalent copyable CLI command. The
+`forbidden` while leaving non-browser CLI/SDK requests allowed. Daemon
+authentication gates the dashboard, API, and promotion mutations: HTTP Basic
+Auth or the opt-in `rbac` slice (session/cookie Bearer authentication, with
+CSRF/same-origin enforcement for cookie sessions); when auth is disabled the
+trusted-LAN compatibility mode applies. Route-level permission checks are not
+yet wired for these promotion routes, so do not present this as multi-user
+authorization ([authentication.md](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional)).
+Apply controls disable themselves on 401 and always show the equivalent
+copyable CLI command. The
 promotion plan endpoint is read-only despite using POST and may be called from
 the page for preview; no other mutation is triggered by navigation or polling.
 
@@ -619,7 +629,7 @@ the page for preview; no other mutation is triggered by navigation or polling.
 | Lineage / trace | Existing `/datasets/lineage`, `/datasets/trace` services | Unchanged field contracts; node/file/datum/log bounds apply. |
 | History | Commit parent chain (cycle-guarded) | Bounded pagination; promotions fetched from durable promotion records (`promotions/`). |
 | Promote/rollback | Promotion plan/apply services, delivery journal, validation/evidence, impact | Re-plans server-side at apply; expected heads/pins/idempotency; audit persisted under `promotions/`. |
-| Authorization/scope | Workspace ownership index + RBAC (ADR 0013) | Server-side permission checks before any read or mutation; cross-workspace denied. |
+| Authorization/scope | Workspace ownership index; daemon auth modes (Basic or opt-in `rbac` authentication/sessions) | Workspace/environment metadata and ownership are reported as scope data; complete per-resource RBAC permission checks are not yet wired on these routes, so filtering is not an authorization or tenant boundary. |
 
 ## UI layout and view needs
 
@@ -742,7 +752,8 @@ patterns (`web/app.js`):
   content, unreadable blob gap, raw download path.
 - Promotion/rollback page flows exercise plan-only reads, confirmation/pins/
   idempotency key reuse, lost-response by-key recovery, stale-head re-plan,
-  read-only fallback, RBAC/write-mode enforcement, and no mutation from GET.
+  read-only fallback, authentication/CSRF/write-mode behavior consistent with
+  the documented partial route authorization, and no mutation from GET.
 - UI view tests (conformance/web) for routes, tab switching/deep links,
   loading/empty/gap/error states, keyboard tab behavior, and that plan data
   renders blocking/warnings/truncation without hiding evidence.

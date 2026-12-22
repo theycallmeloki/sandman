@@ -1,5 +1,8 @@
 # Worker and daemon capabilities
 
+Status: Stable — current worker/daemon registration protocol, version
+negotiation, and capability advertisement contract.
+
 Sandman negotiates protocol version, build version, and feature capabilities
 at worker registration (`POST /api/v1/hosts`). The daemon advertises its own
 contract at `GET /api/v1/capabilities`, exposed by `sandman capabilities

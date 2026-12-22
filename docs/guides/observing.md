@@ -1,5 +1,8 @@
 # Observing: logs, jobs, metrics, dashboard
 
+Status: Stable — current logs, inspection, metrics, and embedded dashboard
+contract.
+
 This page covers logs, job/datum inspection, reproducibility manifests,
 artifacts, metrics, stats, and the embedded web UI. For replay and compare
 workflows, see [reproduce-replay.md](reproduce-replay.md) and
@@ -141,7 +144,9 @@ organized around questions, not resource types:
   diff, validation, provenance, downstream, delivery) and allow a confirmed,
   idempotency-keyed apply through the guarded `POST /api/v1/promotions`
   endpoint, with a copyable CLI fallback and same-origin/CSRF + Basic Auth
-  enforcement.
+  enforcement. Daemon authentication gates the dashboard and API (Basic Auth
+  or the opt-in `rbac`/session/OIDC slice); the dashboard login UI and
+  complete per-resource RBAC checks for promotion routes remain deferred.
 
 Drill from pipeline → job → datum with per-job logs and live auto-refresh
 while jobs run, and follow pipeline/source links into the dataset page. A

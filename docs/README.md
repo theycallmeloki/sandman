@@ -91,7 +91,7 @@ map to those canonical labels during migration.
 | [Revision assessment](guides/revision-assessment.md) | Current (bounded) | Immutable revision assessment and production eligibility. |
 | [Cross-installation dataset replication](guides/dataset-replication.md) | Bounded / opt-in | Implemented selected path for pulling datasets between installations; full design remains proposed. |
 | [Document ingestion reference](guides/document-ingestion-reference.md) | Current | Deterministic document-intelligence reference with OCR/extraction and CPU/GPU placement. |
-| [Document-intelligence production reference](guides/reference-document-intelligence.md) | Current | Continuously tested production reference project and contract. |
+| [Document-intelligence production reference](guides/reference-document-intelligence.md) | Preview | Bounded CPU/golden reference workflow with checked-in tests; GPU execution, MinIO, and container-image lanes remain unclaimed design targets. |
 
 ### SDK
 
@@ -251,6 +251,15 @@ each record.
 | [ADR 0014](adr/0014-transfer-and-locality-decision.md) | Proposed (spike) | Transfer and locality architecture decision. |
 | [ADR 0015](adr/0015-project-scoped-identity-and-access.md) | Proposed (bounded slice exists) | Project-scoped identity, roles, and access policies. |
 | [ADR 0016](adr/0016-multiuser-sessions-oidc.md) | Proposed (bounded slice exists) | Multi-user sessions, OIDC integration, and isolation boundaries. |
+| [ADR 0017](adr/0017-durable-publication-delivery-and-recovery.md) | Accepted | Durable publication delivery, recovery ledgers, and derived indexes. |
+| [ADR 0018](adr/0018-crash-consistent-metadata-and-recovery.md) | Accepted | Crash-consistent metadata, migrations, backups, and resumable operations. |
+| [ADR 0019](adr/0019-schema-compatibility-and-mixed-version-interoperation.md) | Accepted | Persisted schema compatibility and mixed-version interoperability. |
+| [ADR 0020](adr/0020-historical-execution-isolation-and-side-effect-boundaries.md) | Accepted | Historical execution isolation and managed side-effect boundaries. |
+| [ADR 0021](adr/0021-durable-producer-authority-and-evidence-retention.md) | Accepted | Durable producer authority and evidence retention. |
+| [ADR 0022](adr/0022-quality-gated-outcomes-and-managed-output-disposition.md) | Accepted | Quality-gated outcomes, deadlines, and managed output commit disposition. |
+| [ADR 0023](adr/0023-private-network-trust-and-secret-isolation.md) | Accepted | Private-network trust boundary, optional authentication, and secret isolation. |
+| [ADR 0024](adr/0024-cross-installation-dataset-replication.md) | Accepted (bounded one-way pull path implemented; full activation gated) | Pull-only immutable revision replication between installations. |
+| [ADR 0025](adr/0025-cloud-object-storage-connector-abstraction.md) | Accepted | Cloud object-storage connector driver abstraction. |
 
 ## Security
 

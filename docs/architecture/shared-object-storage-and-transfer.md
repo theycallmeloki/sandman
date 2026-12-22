@@ -1,8 +1,8 @@
 # Shared distributed object storage and worker-to-worker object transfer
 
-Status: Design — architecture design record for shared distributed object storage
-and worker-to-worker object transfer (design only; no runtime, wire, schema,
-configuration, or state changes in this change). The
+Status: Design — architecture design record for shared distributed object
+storage and worker-to-worker object transfer; the shared read/peer transports
+below are not implemented and remain gated. The
 implementation gates in [ADR 0014](../adr/0014-transfer-and-locality-decision.md)
 remain in force; this document defines the bounded architecture to use
 *if and when* those gates are satisfied. A bounded slice implementing only
@@ -139,11 +139,23 @@ the evidence and security gates below are met.
   ([`s3-connector.md`](../connectors/s3-connector.md),
   [`cloud-object-storage-connectors.md`](../connectors/cloud-object-storage-connectors.md)).
   There is no write/put/delete destination interface and no shared input
-  store backend today.
+  store backend in the source-connector abstraction.
+- **Bounded object-store mirror slice (opt-in).** `internal/objectstore`
+  now provides digest-addressed backend interfaces and a daemon-written
+  verified write-once **filesystem** mirror under an operator-supplied root
+  outside daemon state, with resumable migration/verify/rollback via API/CLI
+  and a test-only bounded memory backend. Local CAS remains sole authority;
+  there is no worker direct-read transport, peer listener, capability
+  negotiation, or cloud mirror driver. Implementation, config, limits, and
+  non-claims are in
+  [shared-object-storage.md](../operations/shared-object-storage.md) and
+  [feature-boundaries.md](feature-boundaries.md#shared-object-storage-and-worker-transfer).
 - **Trust baseline.** The deployment is a single-team trusted LAN with
-  optional Basic Auth, optional shared worker token (`SANDMAN_WORKER_TOKEN`,
-  default off), no TLS by default, no per-worker identity/mTLS, and no RBAC
-  or tenancy. The seven deferral conditions in the
+  explicit auth modes: optional Basic Auth, an opt-in bounded
+  `rbac`/session/OIDC slice with partial route authorization, an optional
+  shared worker token (`SANDMAN_WORKER_TOKEN`, default off), no TLS by
+  default, no per-worker identity/mTLS, and no complete RBAC or tenancy. The
+  seven deferral conditions in the
   [threat model](../concepts/sandman-threat-model.md) still govern; any new
   worker-reachable listener or shared-store credential widens this boundary.
 
@@ -771,9 +783,12 @@ declaration. The migration is an additive, capability-negotiated rollout.
   bound reads for normal workloads; non-job raw readers are out of scope
   unless coordinated through the control plane.
 - **Deferred:** per-worker identity/mTLS and access-control policy (required
-  before peer production rollout); per-repo tenant-scoped store
-  authorization; authoritative external storage and its backup/GC/migration
-  story; resumable/range peer transfers and multi-source chunk assembly;
+  before peer production rollout; the bounded opt-in `rbac` slice is not
+  complete per-repo/worker authorization); per-repo tenant-scoped store
+  authorization; a shared read/peer transport, capability negotiation, or
+  live cloud mirror driver (the filesystem backend/migration slice exists);
+  authoritative external storage and its backup/GC/migration story;
+  resumable/range peer transfers and multi-source chunk assembly;
   large-output streaming; encryption-at-rest/key-management design;
   cross-installation replication and federation; autoscaling/capacity
   federation.
@@ -792,7 +807,8 @@ declaration. The migration is an additive, capability-negotiated rollout.
 3. **Authorization scope:** is one read-only credential for all mirrored
    objects acceptable under the trusted single-team model, or is per-repo/
    per-worker scoped access required before any rollout? This depends on the
-   deferred identity/RBAC boundary.
+   bounded opt-in `rbac` slice being extended to complete route/resource
+   authorization and per-worker identity (both still deferred/incomplete).
 4. **GC/read coordination:** is bounded grace plus existing active-job
    protection sufficient for shared-store reads, or are durable read
    leases/markers required? If durable, what state root, backup, restore,

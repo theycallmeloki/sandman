@@ -105,8 +105,9 @@ or complete route authorization is a false-isolation failure mode.
 
 ### Implemented baseline in this tree
 
-The current tree contains a bounded identity/RBAC implementation (despite
-some boundary docs still describing all identity/RBAC work as deferred):
+The current tree contains a bounded identity/RBAC implementation plus the
+bounded OIDC/session/lifecycle slice recorded under "Bounded implementation
+status" below:
 
 - `identity.go` defines the three auth modes (`disabled`, `legacy-basic`,
   `rbac`), constant-time Basic compatibility, built-in roles and permission
@@ -123,9 +124,11 @@ some boundary docs still describing all identity/RBAC work as deferred):
 - `client/identity.go` and `internal/cli/identity.go` provide the wire
   contracts and CLI verbs (`access whoami|list|grant|revoke`, `user`,
   `service-account`, `token`, `session`); `main.go` and `client/client.go`
-  support Bearer tokens and secret-free token env/file flags. The README
-  documents the modes and states that OIDC login and the interactive session
-  UI are deferred ([authentication.md](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional)).
+  support Bearer tokens and secret-free token env/file flags.
+  [authentication.md](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional)
+  documents the modes and the bounded sessions/OIDC slice with its explicit
+  gaps; the dashboard login UI and live external-IdP qualification remain
+  deferred.
 - `identity_access_test.go` covers project-scoped authorization, token
   lifecycle/rotation/revocation, legacy/disabled compatibility, audit
   attribution and redaction, and identity state migration/backup/reset.
@@ -136,28 +139,17 @@ some boundary docs still describing all identity/RBAC work as deferred):
   and creates `identity/principals`, `identity/tokens`, and
   `workspaces/access.json`.
 
-### What this baseline does not implement
+### Remaining gaps after the bounded slice
 
-Evidence from the same files and docs:
+The earlier design-baseline gaps (no OIDC, no cookie session/CSRF, no
+idle/rotation/list/logout-all, no invite/suspend/tombstone lifecycle, and no
+principal audit attribution) were closed in part by the bounded
+implementation recorded below; the current implementation details and exact
+limits are in
+[`authentication.md`](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional)
+and [`feature-boundaries.md`](../architecture/feature-boundaries.md#identity-and-access).
+The gaps that remain are:
 
-- **No OIDC.** There is no provider configuration, discovery/JWKS client,
-  callback/login/logout endpoint, ID-token validation, group mapping, or JIT
-  provisioning in `identity.go`, `api_identity.go`, or the CLI. README says
-  OIDC is deferred.
-- **No cookie browser session or CSRF layer.** Local sessions are returned as
-  opaque `ssn_...` Bearer tokens by `POST /api/v1/auth/sessions`; the HTTP
-  middleware authenticates only from Basic/`Authorization: Bearer` (and the
-  worker header on worker routes). No cookie is parsed, set, or cleared; no
-  session CSRF token exists. The only same-origin check is the promotion
-  apply/approval helper (`api_promote_apply.go`, `api_promote_approvals.go`).
-- **Session lifecycle gaps.** Sessions live in an in-memory map with a fixed
-  12-hour TTL, pruned on issue/auth; there is no idle timeout, rotation,
-  list-sessions, logout-all, or streaming revalidation contract. Password
-  rotation and disable revoke sessions; daemon restart drops them all.
-- **Lifecycle gaps.** Principals have `active`/`disabled` only; there is no
-  invite/redeem flow, suspended state, tombstoned deletion, OIDC identity
-  link object, or self-service password reset. Service-account `DELETE`
-  disables the principal and revokes tokens while retaining the record.
 - **Authorization coverage gap.** `requirePermission`/`allowedForRequest`/
   `canViewWorkspaceForRequest`/`authorizeJob` are wired into a subset of
   handlers (e.g. `api.go`, `api_identity.go`, `api_workspaces.go`,
@@ -167,12 +159,17 @@ Evidence from the same files and docs:
   Authentication still covers the HTTP mux, but authentication alone is not
   resource authorization. This ADR treats route-inventory completion as a
   hard prerequisite for any isolation claim.
-- **Documentation drift.** `feature-boundaries.md`, `workspace-model.md`, and
-  ADR 0015 describe per-principal identity/RBAC, access bindings, and audit
-  attribution as deferred design-only; the code and README now implement a
-  bounded slice. This ADR records the baseline accurately and does not edit
-  those documents; the activation owner must reconcile them in the
-  implementation bead.
+- **External OIDC and browser behavior.** Deterministic in-process
+  fake-provider tests cover RS256/ES256, but no live external-IdP
+  interoperability test, CLI device-authorization/loopback login, embedded
+  dashboard login/CSRF/password UI, back/front-channel OIDC logout, IdP token
+  refresh/management, periodic group sync, explicit post-unlink re-link, or
+  SSE/stream revalidation beyond normal per-request authentication is
+  implemented.
+- **Session durability/distribution.** Sessions are in-memory only and are
+  lost on daemon restart; no durable or distributed session store exists.
+- **Plan/admin gaps.** Pre-shaped invite role grants, explicit account-linking
+  flows, and self-service password reset are not implemented.
 - **No TLS in the daemon.** `auth.go`, README, and the threat model confirm
   plaintext HTTP; credentials, cookies, and payloads are readable on-path
   unless an operator supplies TLS termination externally. The worker token
@@ -970,8 +967,9 @@ Compatibility guarantees:
 
 ## Explicit non-goals
 
-- No implementation, schema change, endpoint, UI change, migration, or
-  qualification change in this bead; this is an ADR.
+- No additional runtime, schema, endpoint, UI, migration, or qualification
+  change beyond the bounded implementation status recorded below; this ADR
+  itself remains the design contract.
 - No daemon-native TLS termination, mTLS, certificate automation, HSTS
   implementation, or trusted reverse-proxy header authentication in v1; TLS
   is a deployment prerequisite for cookie sessions and non-loopback use.
@@ -1208,10 +1206,13 @@ Explicitly deferred / not implemented in this slice:
 
 ## Decision record and owners
 
-- **Decision:** design contract proposed; no implementation is performed or
-  scheduled by this bead. ADR 0015's deferral/activation dependency remains
-  operative until the threat-model trigger is recorded and the activation
-  checklist is satisfied.
+- **Decision:** the full design contract remains proposed, while a bounded
+  opt-in implementation slice is recorded in
+  [Bounded implementation status](#bounded-implementation-status-sandman-5uu)
+  and [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access).
+  ADR 0015's activation dependency remains operative until the threat-model
+  trigger is recorded and the activation checklist is satisfied; do not claim
+  full OIDC/isolation production qualification.
 - **Evidence baseline:** repository worktree at `d2c7d33` plus checked-in
   implementation/tests/docs cited above. No new runtime behavior is claimed.
 - **Activation owners:** security reviewer/owner + release owner +
