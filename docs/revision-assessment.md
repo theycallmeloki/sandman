@@ -188,6 +188,22 @@ Summary fields:
 | `classification`, `productionEligible` | Closed classification and eligibility decision. |
 | `reasons[]` | Structured `{code, blocking, message}` reasons; always an array. |
 | `warnings[]` | Non-blocking `{code, message}` observations; always an array. |
+| `disposition` | Optional additive producer-disposition summary (`client.DispositionSummary`) for the same producer/revision; fields are documented in [json-contracts.md](json-contracts.md#producer-disposition-summary-fields). |
+
+Job inspection and `explain job` attach the read-only producer-disposition
+summary as `disposition` and also as `assessment.disposition`; `explain commit`
+and full `commit inspect`/`GET /api/v1/commits/{id}` expose it as `disposition`
+for the revision (manual revisions report `ownership:"manual"`,
+`required:false`, and no managed-missing error; managed revisions with missing
+or unreadable evidence remain fail-closed with `ownership:"managed"` and the
+explicit `producer_disposition_missing`/scanner reason). When a managed output
+revision's producer job record is deleted, its durable disposition remains
+inspectable and the revision is never reclassified as
+`external`/`external_unassessed`; a still-present persisted assessment is
+shown, otherwise the assessment summary is explicitly unavailable. Inspection
+is read-only and never rewrites, normalizes, or deletes disposition records.
+See [producer-disposition-design.md](producer-disposition-design.md) for the
+durable record contract.
 
 Absence and failure behavior:
 

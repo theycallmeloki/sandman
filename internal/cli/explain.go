@@ -284,6 +284,145 @@ func printExplainAssessment(w io.Writer, s *client.AssessmentSummary) {
 	}
 }
 
+func dispositionDigestList(d client.DispositionDigestSummary) string {
+	names := make([]string, 0, 9)
+	if d.Commit {
+		names = append(names, "commit")
+	}
+	if d.Job {
+		names = append(names, "job")
+	}
+	if d.Manifest {
+		names = append(names, "manifest")
+	}
+	if d.QualityReport {
+		names = append(names, "qualityReport")
+	}
+	if d.ProtectedMirror {
+		names = append(names, "protectedMirror")
+	}
+	if d.Assessment {
+		names = append(names, "assessment")
+	}
+	if d.PipelineVersion {
+		names = append(names, "pipelineVersion")
+	}
+	if d.ArtifactManifest {
+		names = append(names, "artifactManifest")
+	}
+	if d.Bindings {
+		names = append(names, "bindings")
+	}
+	if len(names) == 0 {
+		return "none"
+	}
+	return strings.Join(names, ",")
+}
+
+func dispositionSummaryText(s *client.DispositionSummary) string {
+	if s == nil {
+		return "not available"
+	}
+	out := fmt.Sprintf("origin=%s available=%t persisted=%t required=%t",
+		s.Origin, s.Available, s.Persisted, s.Required)
+	if s.ID != "" {
+		out += " id=" + s.ID
+	}
+	if s.DispositionHash != "" {
+		out += " hash=" + s.DispositionHash
+	}
+	if s.Ownership != "" {
+		out += " ownership=" + s.Ownership
+	}
+	if s.Completeness != "" {
+		out += " completeness=" + s.Completeness
+	}
+	if s.State != "" {
+		out += " state=" + s.State
+	}
+	if s.Outcome != "" {
+		out += " outcome=" + s.Outcome
+	}
+	if s.Source != "" {
+		out += " source=" + s.Source
+	}
+	if s.ProducerJobID != "" {
+		out += " producerJobId=" + s.ProducerJobID
+	}
+	if s.ProducerKind != "" {
+		out += " producerKind=" + s.ProducerKind
+	}
+	if s.Pipeline != "" {
+		out += " pipeline=" + s.Pipeline
+	}
+	if s.PipelineVersion != 0 {
+		out += fmt.Sprintf(" pipelineVersion=%d", s.PipelineVersion)
+	}
+	if s.ManualRun {
+		out += " manualRun=true"
+	}
+	if s.Reason.Code != "" {
+		out += " reason=" + s.Reason.Code
+	}
+	if len(s.BlockingReasons) == 0 {
+		out += " blocking=none"
+	} else {
+		out += " blocking=" + strings.Join(s.BlockingReasons, ",")
+	}
+	if s.PublicationOutcome != "" || s.OutputCommitLifecycle != "" {
+		out += fmt.Sprintf(" publication=%s/%s", s.PublicationOutcome, s.OutputCommitLifecycle)
+	}
+	if s.QualityEvidenceState != "" {
+		out += " quality=" + s.QualityEvidenceState
+	}
+	out += " digests=" + dispositionDigestList(s.Digests)
+	if s.RecordedAt != "" {
+		out += " recordedAt=" + s.RecordedAt
+	}
+	if s.ProducerCount > 1 {
+		out += fmt.Sprintf(" producers=%d", s.ProducerCount)
+	}
+	if len(s.Issues) > 0 {
+		out += fmt.Sprintf(" issues=%d", len(s.Issues))
+	}
+	return out
+}
+
+func dispositionIssuesText(issues []client.DispositionIssue) string {
+	parts := make([]string, 0, len(issues))
+	for _, issue := range issues {
+		part := issue.Code
+		if issue.ProducerJobID != "" {
+			part = issue.ProducerJobID + ":" + part
+		}
+		if issue.Message != "" {
+			part += ": " + issue.Message
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, "; ")
+}
+
+func printExplainDisposition(w io.Writer, s *client.DispositionSummary) {
+	if s == nil {
+		return
+	}
+	fmt.Fprintf(w, "  disposition: %s\n", redactText(dispositionSummaryText(s)))
+	if s.Reason.Message != "" {
+		explainPrintln(w, redactText("    - reason "+s.Reason.Code+": "+s.Reason.Message))
+	}
+	for _, issue := range s.Issues {
+		line := "    - issue " + issue.Code
+		if issue.ProducerJobID != "" {
+			line += " producer=" + issue.ProducerJobID
+		}
+		if issue.Message != "" {
+			line += ": " + issue.Message
+		}
+		explainPrintln(w, redactText(line))
+	}
+}
+
 func printExplainJob(w io.Writer, r client.ExplainJob) {
 	fmt.Fprintf(w, "job %s\n", r.ID)
 	fmt.Fprintf(w, "  pipeline: %s version=%d (%s)\n", r.Pipeline, r.PipelineVersion, r.PipelineVersionRef)
@@ -292,6 +431,7 @@ func printExplainJob(w io.Writer, r client.ExplainJob) {
 		fmt.Fprintf(w, "  reason: %s\n", r.Reason)
 	}
 	printExplainAssessment(w, r.Assessment)
+	printExplainDisposition(w, r.Disposition)
 	fmt.Fprintf(w, "  image: %q digest=%s\n", r.Image, explainDigest(r.ImageDigest))
 	if r.ExecutionPlan != nil {
 		fmt.Fprintf(w, "  execution plan: hash=%s mode=%s outputBranch=%s cachePolicy=%s transformHash=%s\n",
@@ -414,6 +554,7 @@ func printExplainCommit(w io.Writer, r client.ExplainCommit) {
 		fmt.Fprintf(w, "  state: finished\n")
 	}
 	printExplainAssessment(w, r.Assessment)
+	printExplainDisposition(w, r.Disposition)
 	fmt.Fprintf(w, "  created: %s (age %.3fs)\n", r.CreatedAt, r.AgeSeconds)
 	if r.Description != "" {
 		fmt.Fprintf(w, "  description: %s\n", r.Description)

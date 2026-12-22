@@ -361,6 +361,11 @@ type Commit struct {
 	// derive from this one, recorded only by InspectCommit.
 	Provenance []string `json:"provenance,omitempty"`
 	Subvenants []string `json:"subvenants,omitempty"`
+	// Disposition is the compact, additive read-only producer-disposition
+	// summary populated by full commit inspection. It is omitted on
+	// lightweight ?brief=1 inspection and for clients talking to daemons
+	// that predate disposition inspection.
+	Disposition *DispositionSummary `json:"disposition,omitempty"`
 }
 
 // Managed commit lifecycle states. Empty (omitted) is the legacy
@@ -1437,10 +1442,18 @@ type Job struct {
 	// assessment persisted under <state>/assessments/<jobId>.json.
 	AssessmentID   string `json:"assessmentId,omitempty"`
 	AssessmentHash string `json:"assessmentHash,omitempty"`
+	// DispositionID and DispositionHash anchor the immutable producer
+	// disposition persisted under <state>/dispositions/<outputCommit>/job-<id>.json.
+	DispositionID   string `json:"dispositionId,omitempty"`
+	DispositionHash string `json:"dispositionHash,omitempty"`
 	// Assessment is the compact terminal revision-assessment summary,
 	// populated on job inspection (persisted or read-only legacy-derived).
 	// Non-terminal jobs and lightweight listings omit it.
 	Assessment *AssessmentSummary `json:"assessment,omitempty"`
+	// Disposition is the compact read-only producer-disposition summary,
+	// populated on terminal job inspection when an output revision exists.
+	// Non-terminal jobs and lightweight listings omit it.
+	Disposition *DispositionSummary `json:"disposition,omitempty"`
 }
 
 // Job outcome schema version. Version 1 is the only outcome schema written

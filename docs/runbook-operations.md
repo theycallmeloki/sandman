@@ -251,7 +251,7 @@ A stale-head 409 means the branch moved while a commit was open. The error
 names the concrete working commands for that commit and branch.
 
 ```sh
-sandman commit inspect <id>
+sandman commit inspect <id>   # includes the read-only producer-disposition summary
 sandman commit diff <id> --against <branch-or-commit>
 sandman commit diff <id> --against <branch-or-commit> --json
 
@@ -289,16 +289,24 @@ sandman explain worker <name> [--json]
   available workers, queued jobs/oldest age, and explicit waiting reasons.
 - **job:** immutable input bindings, pipeline version, image/digest, selected
   worker, queue age, blockers, attempts/retries, failure reason, terminal
-  outcome, bounded log tail, and the additive revision-assessment summary
+  outcome, bounded log tail, the additive revision-assessment summary
   (origin, persisted id/hash, classification, `productionEligible`,
-  structured reasons/warnings). Distinguishes queued, running, failed,
-  succeeded, and blocked jobs.
+  structured reasons/warnings), and the read-only producer-disposition
+  summary (`origin`, `ownership`, `completeness`, `state`, `reason`,
+  `blockingReasons`, and digest-presence evidence; omitted for non-terminal
+  or zero-output jobs). Distinguishes queued, running, failed, succeeded,
+  and blocked jobs.
 - **commit:** repo, branches, parent, bounded file-change summary,
   open/finished state, publication/delivery/subscriber status (including the
   per-subscriber ledger and retry metadata), downstream jobs, provenance,
   the additive revision-assessment summary (conservative aggregate over
   producer jobs, or `external`/`external_unassessed` for an unproduced
-  commit), and orphaned/stale warnings. Use it first when a commit is stuck.
+  commit), the read-only producer-disposition summary (`managed`/`manual`,
+  `complete`/`partial`/`failed`/`abandoned`/`unknown`, primary reason,
+  blocking codes, and subject/digest presence; durable evidence survives job
+  deletion), and orphaned/stale warnings. Use it first when a commit is stuck.
+  `sandman commit inspect <id>` prints the same disposition summary alongside
+  commit metadata. Inspection never mutates disposition or commit records.
   Explain reads authoritative job/commit/delivery records, not replay
   indexes; see [reproduce-replay.md](reproduce-replay.md) for manifest and
   replay identity.

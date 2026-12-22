@@ -94,7 +94,7 @@ the report is critical). Command output on stdout is still emitted before a
 
 | Command | JSON flag | Document and `schemaVersion` |
 |---|---|---|
-| `explain pipeline\|job\|commit\|worker <ref>` | `--json` | `ExplainPipeline`, `ExplainJob`, `ExplainCommit`, `ExplainWorker` plus `schemaVersion: 1` (`ExplainSchemaVersion`). `ExplainJob` and `ExplainCommit` additively include the revision-assessment summary (`assessment`) for terminal/produced revisions and omit it for non-terminal jobs; commit assessments aggregate producer decisions conservatively or report `external`/`external_unassessed`. Fields are documented in [runbook-operations.md](runbook-operations.md) and [revision-assessment.md](revision-assessment.md). |
+| `explain pipeline\|job\|commit\|worker <ref>` | `--json` | `ExplainPipeline`, `ExplainJob`, `ExplainCommit`, `ExplainWorker` plus `schemaVersion: 1` (`ExplainSchemaVersion`). `ExplainJob` and `ExplainCommit` additively include the revision-assessment summary (`assessment`) for terminal/produced revisions and omit it for non-terminal jobs; commit assessments aggregate producer decisions conservatively or report `external`/`external_unassessed`. `ExplainJob` and `ExplainCommit` also expose the additive read-only producer-disposition summary (`disposition`) when applicable; see [Producer-disposition summary fields](#producer-disposition-summary-fields). Fields are documented in [runbook-operations.md](runbook-operations.md) and [revision-assessment.md](revision-assessment.md). |
 | `doctor` | `--json` | `client.HealthReport` (`schemaVersion: 1`, `client.HealthSchemaVersion`). `--fail-on-critical` prints the report then emits the `critical` envelope on stderr and exits `2`. |
 | `check` | `--json` | The same `HealthReport` as `doctor --json`. Additive managed-commit lifecycle counts (`managedCommits`, `openManagedCommits`, `abandonedCommits`, `retainedCommits`, `discardedCommits`) and the `abandoned_commits` warning surface rejected outputs. `check --deep [--repo|--job] [--verify-blobs] --json` emits `client.DeepCheckReport` (`schemaVersion: 1`) documented in [deep-check.md](deep-check.md); logical findings use the `consistency_failed` envelope and exit `1`. |
 | `storage` | `--json` | `client.StorageReport` plus `schemaVersion: 1` (`StorageSchemaVersion`). Fields in [storage-retention.md](storage-retention.md). |
@@ -127,7 +127,7 @@ the report is critical). Command output on stdout is still emitted before a
 | `capacity report` | `--json` | `client.CapacityReport` (`schemaVersion: 1`, `client.CapacitySchemaVersion`): deterministic usage/queue/disk/cache/GPU/workers/quota snapshot, forecasts with explicit unknown trends and additive `projection`/`currentSource`/`projectedStatus`, `forecastPolicyVersion`, bounded `history` status, sorted warnings, explicit missing metrics, and bounded `diagnosis` findings. See [capacity-planning.md](capacity-planning.md). |
 | `capacity history` / `capacity config` / `capacity set` / `capacity sample` | `--json` | `client.CapacityHistoryResponse`, `client.CapacityConfig`, `client.CapacitySampleResult` (`schemaVersion: 1`): bounded ascending history points/gaps/missing/truncated with filter echo, strict full history/forecast/scheduling config (defaults explicit, invalid bounds/unknown fields/trailing data rejected), and serialized manual sample metadata; structured server codes include `capacity_config_invalid`, `capacity_config_persistence_failed`, `capacity_history_disabled`, `capacity_history_sample_in_progress`, `capacity_history_invalid_filter`, and `capacity_history_incompatible`. History samples are labeled `measurement: "measured"`; projections are `estimate: "estimated"` or `"unknown"`. See [capacity-planning.md](capacity-planning.md). |
 | `shutdown-status` | `--json` | `client.ShutdownStatus` (`schemaVersion: 1`, `client.ShutdownSchemaVersion`): running/draining/stopped state, policy/timeout, accepting-work flag, in-flight jobs, timestamps. See [shutdown.md](shutdown.md). |
-| Job records (`job inspect`, explain, manifests) | `--json` | `job inspect --json` emits the `client.Job` record. Additive `timedOut`/`timeout` (structured deadline evidence), `quota` (admission decision), and `diskPressure` (paused admission decision) fields; manifests carry `timeout` when expired. See [deadlines.md](deadlines.md). Terminal job inspection adds `assessmentId`, `assessmentHash`, and the bounded `assessment` summary (`available`, `origin`, `persisted`, optional `id`/`assessmentHash`, `rulesVersion`, `classification`, `productionEligible`, `reasons[]`, `warnings[]`); non-terminal jobs omit `assessment`. See [revision-assessment.md](revision-assessment.md). |
+| Job records (`job inspect`, explain, manifests) | `--json` | `job inspect --json` emits the `client.Job` record. Additive `timedOut`/`timeout` (structured deadline evidence), `quota` (admission decision), and `diskPressure` (paused admission decision) fields; manifests carry `timeout` when expired. See [deadlines.md](deadlines.md). Terminal job inspection adds `assessmentId`, `assessmentHash`, and the bounded `assessment` summary (`available`, `origin`, `persisted`, optional `id`/`assessmentHash`, `rulesVersion`, `classification`, `productionEligible`, `reasons[]`, `warnings[]`); non-terminal jobs omit `assessment`. Terminal job inspection also adds `dispositionId`, `dispositionHash`, and the bounded read-only `disposition` summary for jobs with an output revision; non-terminal and zero-output jobs omit `disposition`. `commit inspect`/`GET /api/v1/commits/{id}` add the same `disposition` object for full inspection (`?brief=1` omits it along with the subvenant scan). See [revision-assessment.md](revision-assessment.md) and [Producer-disposition summary fields](#producer-disposition-summary-fields). |
 | Health report lifecycle fields | `--json` | `HealthReport` additively includes `diskPressureState`, `admissionsPaused`, `quotaEnabled`, `quotaActiveJobs`, `quotaWaitingJobs`, `notificationsEnabled`, `notificationPending`, `notificationDelivered`, `notificationDead`, `backupScheduleEnabled`, `backupScheduleFailures`, `backupScheduleArtifacts`, `drainedHosts` (when non-zero), `shutdownState`, and managed-commit lifecycle counts (`managedCommits`, `openManagedCommits`, `abandonedCommits`, `retainedCommits`, `discardedCommits`); alerts include `disk_pressure_admissions_paused`, `quota_waiting`, `notification_delivery_failing`, `backup_schedule_failing`, `daemon_shutdown`, and `abandoned_commits`. GC plans include the same managed-commit counts plus a non-destructive retention note when abandoned commits exist. See [metrics.md](metrics.md), [runbook-alerts.md](runbook-alerts.md), and [quality-gates.md](quality-gates.md). |
 | `diff <repo@v1> <repo@v2>` | `--json` | `client.DatasetDiff` plus `schemaVersion: 1` (`client.DatasetAnalysisSchemaVersion`): resolved revisions, `renameDetection: "none"` (renames are delete+add), summary counts/bytes, and a bounded page of changes (`total`, `limit`, `offset`, `hasMore`, optional `nextOffset`). See [dataset-analysis.md](dataset-analysis.md) and [dataset-analysis-contracts.md](dataset-analysis-contracts.md). |
 | `lineage <repo@rev>` | `--json` | `client.DatasetLineage` plus `schemaVersion: 1` (`client.DatasetAnalysisSchemaVersion`): root-first commit nodes with files/hashes, producing job/pipeline version/worker, input bindings, immutable manifest and datum results, plus explicit `gaps[]`, `complete`, and `truncated`. See [dataset-analysis.md](dataset-analysis.md) and [dataset-analysis-contracts.md](dataset-analysis-contracts.md). |
@@ -236,6 +236,46 @@ Non-terminal jobs omit `assessment`. The CLI renders the same values in
 `sandman job inspect`, `sandman explain job|commit`, and `sandman promote
 plan` human output and `--json`; summary JSON passes through the shared
 configured-credential redaction.
+
+### Producer-disposition summary fields
+
+`client.Job` (job inspection), `client.Commit` (full commit inspection),
+`client.ExplainJob`, `client.ExplainCommit`, and `client.AssessmentSummary`
+expose the additive read-only `disposition` object (`client.DispositionSummary`).
+It is also attached as `assessment.disposition` on job/explain assessment views.
+The summary is bounded and never embeds disposition file contents, logs, or
+secret/environment values; inspection never writes, normalizes, or deletes a
+disposition record.
+
+| Field | Meaning |
+| --- | --- |
+| `available` | True only when valid sealed disposition record(s) were loaded without scanner issues. |
+| `origin` | `persisted` (valid sealed record), `missing` (managed output revision has no required record), `unavailable` (records unreadable/unsupported/subject-mismatched/conflicting), or `manual` (revision has no managed producer and no disposition is required). |
+| `persisted` | True when the summary origin is `persisted`; false for missing, unavailable, and manual views. |
+| `required` | True for managed output revisions; false for manual/external revisions. |
+| `id`, `dispositionHash` | Sealed record identity; omitted for missing/unavailable/manual views and multi-producer aggregates. |
+| `repo`, `outputCommit` | Subject revision binding. |
+| `ownership` | `managed` or `manual`. |
+| `completeness` | `complete`, `partial`, `failed`, `abandoned`, or `unknown` (fail-closed for missing/unreadable records and the default for manual revisions). |
+| `state`, `outcome` | Bounded execution state/outcome copied from the sealed record (`unknown`/`missing` for absent or unreadable evidence). |
+| `source` | `settlement`, `backfill`, `deletion_guard`, `manual`, or `missing` (synthetic inspection value). |
+| `producerKind`, `producerJobId`, `pipeline`, `pipelineVersion`, `manualRun` | Bounded producer subject; omitted for manual views and ambiguous multi-producer aggregates. |
+| `reason` | Primary bounded `{code, message}` reason. Missing managed evidence reports `producer_disposition_missing`; manual revisions report `manual_commit`; unreadable/unsupported/conflicting records report the scanner code. |
+| `blockingReasons[]` | Sorted, deduplicated blocking codes; always an array (`[]`), never `null`. |
+| `publicationOutcome`, `outputCommitLifecycle`, `qualityEvidenceState` | Bounded publication/quality classification from the sealed record (omitted for missing/unavailable/manual views). |
+| `digests` | `{present, scheme, commit, job, manifest, qualityReport, protectedMirror, assessment, pipelineVersion, artifactManifest, bindings}` presence booleans; never digest contents. |
+| `recordedAt`, `producerCount`, `issues[]` | Deterministic record timestamp (when durable evidence supplied one), loaded producer count, and bounded `{producerJobId, code, message}` issue sample (capped at 16). |
+
+Missing/rejected evidence stays fail-closed in inspection: a managed output
+commit with no disposition reports `origin:"missing"`, `completeness:"unknown"`,
+`required:true`, and a blocking `producer_disposition_missing` reason; deleted
+producer jobs retain the sealed disposition and report the same classification
+through commit/explain inspection. A direct manual revision with no record
+reports `origin:"manual"`, `ownership:"manual"`, `required:false`, and
+`reason.code:"manual_commit"` rather than a managed-missing error. Multiple
+valid producers aggregate conservatively (most severe `completeness`, unioned
+blocking codes/digest presence, `producerCount`), omitting single-record
+`id`/`dispositionHash`/producer identity.
 
 ### Optional fields and versioning notes
 

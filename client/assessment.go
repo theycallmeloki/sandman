@@ -28,6 +28,11 @@ type AssessmentSummary struct {
 	ProductionEligible bool                `json:"productionEligible"`
 	Reasons            []AssessmentReason  `json:"reasons"`
 	Warnings           []AssessmentWarning `json:"warnings"`
+	// Disposition is the read-only producer-disposition summary attached to
+	// job/explain assessment views. It is additive and omitted when the
+	// producer has no output revision or the summary was authored by an
+	// older daemon.
+	Disposition *DispositionSummary `json:"disposition,omitempty"`
 }
 
 // AssessmentReason is one structured classification reason in the summary.
