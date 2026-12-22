@@ -84,6 +84,19 @@ and the report notes the unreadable record count, `reclaimableKnown`
 becomes `false`, and apply or GC refuses blob collection with an explicit
 error instead of silently discarding provenance.
 
+Durable producer dispositions under `<state>/dispositions/` are authoritative
+provenance evidence and are never age-pruned, compacted, truncated, or
+rewritten by any retention category. Blob reachability includes the
+`producerDispositions` source: each disposition's output commit and frozen
+input binding/input commits protect their tree blobs even after the producing
+job record and manifest are gone. If any disposition file or directory entry
+is unreadable/corrupt, reachability is incomplete — the plan reports
+`remove: 0` with a deferred detail, `reclaimableKnown` becomes `false`, blob
+candidates are omitted with a note, and apply/GC refuses blob collection
+rather than risk deleting producer evidence. Producer-disposition authority,
+deletion invariance, and backfill/restore rules are stated in
+[correctness-invariants.md](correctness-invariants.md#producer-disposition-authority-and-retention).
+
 ## `sandman retention apply --yes`
 
 Applying is separately gated. The CLI refuses without `--yes`; the API
@@ -205,7 +218,7 @@ JSON fields:
 | `estimatedReclaimBytes` / `estimatedReclaimObjects` | Total estimated bytes and candidate count (blobs + scratch trees). |
 | `estimatedBlobBytes` / `estimatedBlobObjects` | Blob candidate subtotal. |
 | `estimatedScratchBytes` / `estimatedScratchObjects` | Scratch candidate subtotal. |
-| `reachability` | Protection sources, each with `roots`, `protectedObjects`, and `protectedBytes`: `branchHeads`, `openCommits`, `recoveryJournals`, `pendingDeliveries`, `commitRecords`, `tags`, `jobEvidence`. `jobEvidence` covers blobs referenced by durable job-record manifests/datum results. A blob reachable from multiple sources is counted in each source but is never a candidate. |
+| `reachability` | Protection sources, each with `roots`, `protectedObjects`, and `protectedBytes`: `branchHeads`, `openCommits`, `recoveryJournals`, `pendingDeliveries`, `commitRecords`, `tags`, `jobEvidence`, `replicationRecords`, `producerDispositions`. `jobEvidence` covers blobs referenced by durable job-record manifests/datum results; `producerDispositions` covers output/input commit roots from durable producer dispositions. A blob reachable from multiple sources is counted in each source but is never a candidate. |
 | `activeJobs` | Running jobs; when non-zero blob collection is deferred on apply. |
 | `notes[]` | Safety/availability notes (for example unreadable object store or unavailable job index). |
 
@@ -213,11 +226,12 @@ Blob reachability is the union of blobs referenced by branch heads (walking
 parent ancestry), open commits, recovery journals (operation journals and
 transaction finish journals), pending deliveries (unresolved commit deliveries
 and pending trigger publications), all commit records (matching real GC's
-existing safety), tags, and durable job-record manifest/datum evidence. Only
-object-store files in none of those sets are listed as candidates. If any
-job record is unreadable, `reclaimableKnown` is `false`, blob candidates are
-omitted with an explicit note, and blob collection is refused until the
-evidence is readable again. Scratch candidates use the same retention cutoffs
-as `sandman retention plan`, read from the bounded job index without
-rebuilding it. Human output prints the same plan; `--json` is the stable
-machine format.
+existing safety), tags, replication records, durable job-record
+manifest/datum evidence, and durable producer dispositions (output commit and
+frozen input commits). Only object-store files in none of those sets are
+listed as candidates. If any job record or disposition record is unreadable,
+`reclaimableKnown` is `false`, blob candidates are omitted with an explicit
+note, and blob collection is refused until the evidence is readable again.
+Scratch candidates use the same retention cutoffs as
+`sandman retention plan`, read from the bounded job index without rebuilding
+it. Human output prints the same plan; `--json` is the stable machine format.

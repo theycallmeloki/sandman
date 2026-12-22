@@ -326,6 +326,78 @@ recovery requires the explicit audited override below. The `sandman promote
 plan` human output and `--json` document render the same producer assessment
 fields (see `docs/json-contracts.md`).
 
+#### Durable producer disposition authority (managed outputs)
+
+Promotion eligibility for every job-managed output revision is anchored by
+its immutable, commit-keyed producer disposition under
+`<state>/dispositions/<sourceCommit>/<producer>.json`, not by the producing
+job directory. Candidate producers are resolved from the source commit's
+managed markers (`managedJobId`/`managedPipeline`), the disposition directory,
+the reverse provenance index, surviving job records, and retained protected
+quality evidence; planning and apply work after the producer job record is
+deleted. A direct manual/external revision with no managed markers requires
+no disposition, stays `external_unassessed` (`ownership: "manual"`,
+`required: false`), and is governed by the existing explicit
+validation/`allowEmpty`/override policy; a manual pipeline run
+(`manualRun: true`) is still managed for eligibility.
+
+Plan and apply enforce the following fail-closed contract (the full permanent
+contract, record schema, lifecycle, and limitations are in
+[correctness-invariants.md](correctness-invariants.md#producer-disposition-authority-and-retention)
+and [producer-disposition-design.md](producer-disposition-design.md)):
+
+- A managed producer needs a valid sealed schema-version-1 disposition.
+  Missing, unreadable/corrupt, unsupported newer schema/format, conflicting
+  duplicate producer records, path/subject/hash/anchor mismatch, mismatch
+  with the durable commit lifecycle or surviving assessment/job anchors, and
+  explicit `unknown` completeness are all ineligible. They add required
+  `kind: "producer"` checks and blocking reasons
+  `producer_disposition_missing`, `producer_disposition_unreadable`,
+  `producer_disposition_schema_unsupported`, `producer_disposition_conflict`,
+  `producer_disposition_mismatch`, `producer_disposition_unknown`,
+  `producer_record_deleted`/`producer_state_missing` as applicable, with
+  validation outcome `unavailable` (or `failed` for proven negative
+  outcomes), never `passed` or `skipped`.
+- `complete`, `partial`, `failed`, and `abandoned` completeness are evaluated
+  with surviving job/manifest/quality/assessment evidence and the actual
+  commit lifecycle; `complete` is necessary but never sufficient. Negative
+  producers retain the existing structured reasons (`producer_failed`,
+  `partial_output`, `quality_rejected`, `not_published`, `producer_killed`,
+  `producer_skipped`) plus disposition evidence. Multiple producers all must
+  be eligible.
+- Under `require`, rejection is HTTP 422 `validation_failed` /
+  `validation_unavailable` with `checkIds` and `producerJobId`; the
+  destination head is unchanged, no delivery/job is created, and the rejected
+  audit record is persisted. Apply re-plans server-side from live state and
+  enforces the same disposition/lifecycle checks, so a stale or crafted
+  client plan, `expectedPlanHash`, or pre-deletion pin cannot bypass them.
+  Deleting the producing job, commit, or pipeline never improves eligibility:
+  blocking reasons after deletion are equal to or a superset of those before.
+- `advisory` and audited `override` preserve the original failed/unavailable
+  outcome, producer check, and blocking reasons in the plan and durable
+  promotion manifest (`validation.overridden: true`, actor/reason, policy
+  decision); they do not turn missing disposition into a passing check.
+  Destination policy `allowOverride: false` still refuses an override
+  (`promotion_override_not_allowed`, 403).
+
+Inspection surfaces (`sandman promote inspect`, `sandman explain commit`,
+`GET /api/v1/commit*`/inspection APIs, `sandman check`/`doctor`, storage,
+and `sandman dispositions backfill`) are read-only and bounded/redacted;
+there is no disposition mutation route. Diagnostics and remediation are in
+[runbook-operations.md](runbook-operations.md#health-check-and-doctor) and
+[deep-check.md](deep-check.md). Backfill/migration semantics are in
+[migrations.md](migrations.md#disposition-backfill).
+
+Enforced by: `TestPromotionManagedDispositionEligibilityMatrix`,
+`TestPromotionManagedDispositionPlanApplyParity`,
+`TestPromotionManagedDispositionDeletionDoesNotImproveEligibility`,
+`TestPromotionManagedDispositionOverrideAndPolicy`,
+`TestPromotionManagedDispositionAnchorMismatchAndMultipleProducers`,
+`TestPromotionManualRevisionRemainsPromotable`,
+`TestFifthAuditProducerDeletionCannotBypassPromotionValidation`,
+`TestProducerDispositionPromotionInvariantMatrix`, and
+`TestProducerDispositionPromotionInvariantLegacyBackfill`.
+
 #### Exceptional override (default off)
 
 An operator may opt in to an exceptional recovery promotion by supplying

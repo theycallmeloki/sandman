@@ -130,6 +130,9 @@ Procedures:
    - Samples are capped (`truncated: true` when elided) and contain only
      stable codes, safe state-relative paths, and redacted reasons — never
      disposition file bodies, logs, secrets, or host paths.
+   - Contract, lifecycle/retention/backup/backfill guarantees, and explicit
+     limitations: [correctness-invariants.md](correctness-invariants.md#producer-disposition-authority-and-retention);
+     record schema: [producer-disposition-design.md](producer-disposition-design.md).
  - **Deep semantic consistency check (fourth-audit C10):** run
    `sandman check --deep [--repo <repo>|--job <job-id>] [--verify-blobs] --json`
   (or `sandman backup restore-drill <archive> --deep --json`) for a strictly

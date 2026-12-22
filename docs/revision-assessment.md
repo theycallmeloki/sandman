@@ -203,7 +203,10 @@ inspectable and the revision is never reclassified as
 shown, otherwise the assessment summary is explicitly unavailable. Inspection
 is read-only and never rewrites, normalizes, or deletes disposition records.
 See [producer-disposition-design.md](producer-disposition-design.md) for the
-durable record contract.
+record schema and
+[correctness-invariants.md](correctness-invariants.md#producer-disposition-authority-and-retention)
+for the permanent guarantees, lifecycle, retention/backup/backfill, and
+limitations.
 
 Absence and failure behavior:
 
@@ -254,6 +257,17 @@ bounded and redacted like the rest of the JSON contracts.
   `policySource` alongside actor/reason in the plan and audit manifest.
   Quality evidence report-hash anchors are re-verified against the persisted
   assessment so post-assessment tampering still blocks.
+- **Producer dispositions:** the assessment is the detailed per-job decision
+  keyed by job ID when the job record survives; the producer disposition is
+  the minimal, immutable, output-commit-keyed baseline that outlives job
+  deletion and drives promotion eligibility fail-closed. Promotion verifies
+  agreement between the two when both survive (subject/state/outcome
+  disagreement blocks); when the job/assessment is gone, the durable
+  disposition plus surviving evidence still governs, and an absent assessment
+  is never a reason to classify a managed revision as eligible or external.
+  Direct manual revisions require no disposition; manual pipeline runs are
+  managed. See
+  [correctness-invariants.md](correctness-invariants.md#producer-disposition-authority-and-retention).
 - **Quality gates:** quality reports/contracts remain authoritative evidence;
   the assessment stores their digests/classification rather than duplicating
   full check output. Quarantine/retention rules are unchanged.

@@ -207,8 +207,8 @@ Start by reader intent:
 1. **Start locally:** [Quickstart](docs/quickstart.md), [Local workflows](docs/local-workflows.md), [Progression guide](docs/progression-guide.md).
 2. **Run and inspect:** [Workflows](docs/workflows.md), [Project definition](docs/project-definition.md), [Pipelines](docs/pipelines.md), [Observing](docs/observing.md), [Trace](docs/trace.md), [Reproduce and replay](docs/reproduce-replay.md), [Artifacts CLI](docs/artifacts-cli.md).
 3. **Add machines:** [Installation](docs/installation.md), [Worker placement](docs/worker-placement.md), [Rolling upgrades](docs/rolling-upgrades.md).
-4. **Operate and promote:** [Operations](docs/operations.md), [State ownership](docs/state-ownership.md), [Backup](docs/backup.md), [Operations runbook](docs/runbook-operations.md), [Promotion](docs/promotion.md), [Backfill](docs/backfill.md), [Watch](docs/watch.md).
-5. **Reference:** [Data plane](docs/data-plane.md), [CLI reference](docs/cli-reference.md), [Architecture](docs/architecture.md), [Context packs](docs/context-packs.md), [SDK](docs/sdk.md), [Connectors](docs/cloud-object-storage-connectors.md), [ADRs](docs/adr/).
+4. **Operate and promote:** [Operations](docs/operations.md), [State ownership](docs/state-ownership.md), [Backup](docs/backup.md), [Operations runbook](docs/runbook-operations.md), [Promotion](docs/promotion.md), [Producer dispositions](docs/producer-disposition-design.md), [Backfill](docs/backfill.md), [Watch](docs/watch.md).
+5. **Reference:** [Data plane](docs/data-plane.md), [CLI reference](docs/cli-reference.md), [Architecture](docs/architecture.md), [Correctness invariants](docs/correctness-invariants.md), [Context packs](docs/context-packs.md), [SDK](docs/sdk.md), [Connectors](docs/cloud-object-storage-connectors.md), [ADRs](docs/adr/).
 6. **Security:** [Threat model](docs/security/sandman-threat-model.md), [Authentication](docs/security/authentication.md), [Public/private boundary](docs/security/public-private-boundary.md), [M13 boundaries](docs/m13-boundaries.md).
 
 The full documentation tree is in [docs/](docs/); runnable examples are in [examples/](examples/).
