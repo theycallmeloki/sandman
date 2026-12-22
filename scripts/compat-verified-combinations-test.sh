@@ -161,10 +161,15 @@ def mutate_active_jobs(doc):
     doc["activeJobsUnavailableReason"] = "docker unavailable"
 
 
+def mutate_active_image(doc):
+    doc["activeJobImage"] = "alpine:3.20"
+
+
 write_variant("results-failed", mutate_status)
 write_variant("results-manual", mutate_manual)
 write_variant("results-bad-window", mutate_window)
 write_variant("results-no-active-jobs", mutate_active_jobs)
+write_variant("results-bad-image", mutate_active_image)
 
 missing = os.path.join(work, "results-missing")
 os.makedirs(missing)
@@ -381,10 +386,42 @@ assert b["previous"] == "v0.3.30" and b["current"] == "v0.3.31"
 assert b["activeJobsAvailable"] is True
 assert r["summary"] == {"required": 6, "present": 6, "passed": 6, "failed": 0, "missing": 0}, r["summary"]
 summary = open(summary_path, encoding="utf-8").read()
-assert "Verified compatibility combinations" in summary
-assert "`pass`" in summary and "`v0.3.63`" in summary
-assert "previous-release-to-current" in summary and "fixed-historical-regression-pair" in summary
-assert "oldest-supported-to-current" in summary and "historical-backup-to-current" in summary
+assert summary.startswith("### Verified compatibility combinations\n\n"), summary
+assert "- status: `pass`" in summary
+assert "- release: `v0.3.63`" in summary
+assert (
+    "- support window: current=`v0.3.63`, previous=`v0.3.62`, "
+    "oldest-supported=`v0.3.61`"
+) in summary
+assert "- platform: `linux-amd64`" in summary
+assert "- active-job image: `alpine:3.21`" in summary
+assert "- policy: `docs/contributing/compatibility-support-policy.md`" in summary
+assert "- run reference: `https://example.invalid/actions/runs/1`" in summary
+assert "| Scenario | Combinations | Status | Summary | Artifact |" in summary
+assert (
+    "| `previous-release-to-current` | current=v0.3.63, previous=v0.3.62 | "
+    "`pass` | total=43, pass=33, expected-fail=8, unsupported=2, mismatches=0 | "
+    "`compat-results/previous-release-to-current.json` |"
+) in summary, summary
+assert (
+    "| `oldest-supported-to-current` | current=v0.3.63, oldestSupported=v0.3.61 | `pass` |"
+) in summary, summary
+assert (
+    "| `current-daemon-previous-worker` | daemon=v0.3.63, worker=v0.3.62 | `pass` |"
+) in summary, summary
+assert (
+    "| `previous-daemon-current-worker` | daemon=v0.3.62, worker=v0.3.63 | `pass` |"
+) in summary, summary
+assert (
+    "| `historical-backup-to-current` | backupReleases=v0.3.62+v0.3.61, "
+    "current=v0.3.63 | `pass` |"
+) in summary, summary
+assert (
+    "| `fixed-historical-regression-pair` | current=v0.3.31, previous=v0.3.30 | "
+    "`pass` | total=43, pass=33, expected-fail=8, unsupported=2, mismatches=0 | "
+    "`compat-results/fixed-historical-regression-pair.json` |"
+) in summary, summary
+assert "Missing required scenarios:" not in summary
 print("compat-verified-combinations-test: report generation/validation/summary validated")
 PY
 
@@ -468,10 +505,45 @@ run_expect no_baseline_required 1 \
     --platform linux-amd64 --active-job-image alpine:3.21 \
     --require-baseline --generated-at 2026-12-22T00:00:00Z \
     --output "$work/report-baseline-required.json" --strict
+run_expect active_job_image_strict 1 \
+  "$report" generate --results-dir "$work/results-bad-image" \
+    --selection "$work/selection.json" --release-tag v0.3.63 \
+    --platform linux-amd64 --active-job-image alpine:3.21 \
+    --require-baseline --generated-at 2026-12-22T00:00:00Z \
+    --output "$work/report-bad-image.json" --strict
+run_expect check_bad_active_job_image 1 \
+  "$report" check-result --scenario previous-release-to-current \
+    --result "$work/results-bad-image/previous-release-to-current.json" \
+    --platform linux-amd64 --active-job-image alpine:3.21
 run_expect check_failed_result 1 \
   "$report" check-result --scenario previous-release-to-current \
     --result "$work/results-failed/previous-release-to-current.json" \
     --platform linux-amd64 --active-job-image alpine:3.21
+run_expect summary_missing_report 0 \
+  "$report" summary --report "$work/report-missing.json"
+run_expect summary_failed_report 0 \
+  "$report" summary --report "$work/report-failed.json"
+run_expect summary_absent_report 1 \
+  "$report" summary --report "$work/does-not-exist-report.json"
+
+python3 - "$work/report.json" "$work/report-inactive.json" <<'PY'
+import json
+import sys
+
+source, dest = sys.argv[1:3]
+report = json.load(open(source, encoding="utf-8"))
+for entry in report["scenarios"]:
+    if entry["scenario"] == "previous-release-to-current":
+        entry["activeJobsAvailable"] = False
+with open(dest, "w", encoding="utf-8") as fh:
+    json.dump(report, fh, indent=2)
+PY
+run_expect validate_inactive_jobs 1 \
+  "$report" validate --report "$work/report-inactive.json" --require-baseline --strict
+grep -Fq "did not execute active-job cases" "$work/validate_inactive_jobs.err" || {
+  echo "compat-verified-combinations-test: FAIL: validate did not reject activeJobsAvailable=false" >&2
+  exit 1
+}
 
 python3 - "$work" <<'PY'
 import json
@@ -509,6 +581,11 @@ r = load("report-no-active-jobs.json")
 entry = {e["scenario"]: e for e in r["scenarios"]}["previous-release-to-current"]
 assert r["status"] == "fail" and "active-job" in entry["error"], entry
 
+r = load("report-bad-image.json")
+entry = {e["scenario"]: e for e in r["scenarios"]}["previous-release-to-current"]
+assert r["status"] == "fail", r
+assert "activeJobImage" in entry["error"] and "alpine:3.20" in entry["error"], entry
+
 r = load("report-invalid.json")
 entry = {e["scenario"]: e for e in r["scenarios"]}["previous-release-to-current"]
 assert r["status"] == "fail" and "invalid JSON" in entry["error"], entry
@@ -528,6 +605,19 @@ r = load("report-baseline-required.json")
 assert r["status"] == "fail"
 assert r["baseline"]["status"] == "missing"
 assert "fixed-historical-regression-pair" in r["missingRequiredScenarios"]
+
+missing_summary = open(os.path.join(work, "summary_missing_report.out"), encoding="utf-8").read()
+assert "- status: `fail`" in missing_summary, missing_summary
+assert "`missing`" in missing_summary, missing_summary
+assert "Missing required scenarios: `oldest-supported-to-current`" in missing_summary, missing_summary
+failed_summary = open(os.path.join(work, "summary_failed_report.out"), encoding="utf-8").read()
+assert "- status: `fail`" in failed_summary, failed_summary
+assert "| `previous-release-to-current` |" in failed_summary, failed_summary
+assert "`fail`" in failed_summary, failed_summary
+absent_summary = open(os.path.join(work, "summary_absent_report.out"), encoding="utf-8").read()
+assert "### Verified compatibility combinations" in absent_summary, absent_summary
+assert "- status: `fail`" in absent_summary, absent_summary
+assert "report not found" in absent_summary, absent_summary
 print("compat-verified-combinations-test: negative report paths validated")
 PY
 
@@ -670,6 +760,17 @@ def check_no_continue_on_error(job_name, job):
         raise AssertionError(f"{job_name}: continue-on-error is forbidden")
 
 
+def find_step(job_name, job, step_name):
+    matches = [
+        step for step in job.get("steps", [])
+        if step.get("name") == step_name
+    ]
+    assert len(matches) == 1, (
+        f"{job_name}: expected one {step_name!r} step, found {len(matches)}"
+    )
+    return matches[0]
+
+
 moving = [
     "previous-release-to-current",
     "oldest-supported-to-current",
@@ -718,6 +819,55 @@ for wf_name in ("release.yml", "nightly.yml"):
         for step in report_job.get("steps", [])
     ), f"{wf_name}: report upload is not always-run"
     assert "actions/download-artifact@v4" in report_text
+    gen_step = find_step(f"{wf_name}:compatibility-report", report_job,
+                         "Generate verified-combinations report")
+    gen_run = gen_step.get("run", "")
+    assert "--output compat-verified-combinations.json" in gen_run
+    assert "--require-baseline" in gen_run
+    assert "--platform \"$COMPAT_PLATFORM\"" in gen_run
+    assert "--active-job-image \"$COMPAT_ACTIVE_JOB_IMAGE\"" in gen_run
+    assert 'compat-verified-combinations.sh generate "${args[@]}"' in gen_run
+    validate_step = find_step(f"{wf_name}:compatibility-report", report_job,
+                             "Validate verified-combinations report")
+    validate_run = validate_step.get("run", "")
+    assert "compat-verified-combinations.sh validate" in validate_run
+    assert "--report compat-verified-combinations.json" in validate_run
+    assert "--require-baseline --strict" in validate_run
+    summary_step = find_step(f"{wf_name}:compatibility-report", report_job,
+                             "Write verified-combinations step summary")
+    summary_run = summary_step.get("run", "")
+    assert "compat-verified-combinations.sh summary" in summary_run
+    assert "--report compat-verified-combinations.json" in summary_run
+    assert '>> "$GITHUB_STEP_SUMMARY"' in summary_run
+    upload_step = find_step(f"{wf_name}:compatibility-report", report_job,
+                            "Upload verified-combinations report and artifacts")
+    upload_with = upload_step.get("with", {})
+    upload_paths = [
+        line.strip()
+        for line in str(upload_with.get("path", "")).splitlines()
+        if line.strip()
+    ]
+    for required_path in (
+        "compat-verified-combinations.json",
+        "compat-download/compat-results",
+        "compat-download/compat-work",
+    ):
+        assert required_path in upload_paths, (wf_name, upload_paths)
+    assert upload_step.get("if") in ("always()", "${{ always() }}")
+    assert upload_with.get("retention-days") == 30
+    assert upload_with.get("if-no-files-found") == "warn"
+    if wf_name == "release.yml":
+        assert upload_with.get("name") == (
+            "release-verified-combinations-${{ github.ref_name }}-"
+            "${{ github.run_id }}-${{ github.run_attempt }}"
+        ), upload_with.get("name")
+        assert "compat-release-base/selection.json" in upload_paths, upload_paths
+    else:
+        assert upload_with.get("name") == (
+            "compatibility-verified-combinations-${{ github.run_id }}-"
+            "${{ github.run_attempt }}"
+        ), upload_with.get("name")
+        assert "compat-release-metadata/selection.json" in upload_paths, upload_paths
     all_text = json.dumps(wf)
     assert "continue-on-error" not in all_text or "continue-on-error\": false" in all_text
     for scenario in all_scenarios:
@@ -735,6 +885,30 @@ assert "compat-release-stage.sh" in json.dumps(release_jobs["compatibility-quali
 assert "compat-release-base" in json.dumps(release_jobs["compatibility-qualification"])
 # Release job publishes the verified-combinations record alongside assets.
 assert "verified-combinations" in json.dumps(release_job)
+download_step = find_step("release.yml:release", release_job,
+                          "Download verified-combinations report")
+assert download_step.get("uses") == "actions/download-artifact@v4"
+assert download_step.get("with", {}).get("name") == (
+    "release-verified-combinations-${{ github.ref_name }}-"
+    "${{ github.run_id }}-${{ github.run_attempt }}"
+)
+assert download_step.get("with", {}).get("path") == "release-report"
+add_assets_step = find_step("release.yml:release", release_job,
+                            "Add verified-combinations report to release assets")
+add_assets_run = add_assets_step.get("run", "")
+assert "[ ! -s release-report/compat-verified-combinations.json ]" in add_assets_run
+assert "cp release-report/compat-verified-combinations.json dist/verified-combinations.json" in add_assets_run
+assert "exit 1" in add_assets_run
+publish_step = find_step("release.yml:release", release_job, "Publish release")
+publish_run = publish_step.get("run", "")
+assert "./scripts/release-notes.sh \"${args[@]}\"" in publish_run
+assert "--verified-combinations release-report/compat-verified-combinations.json" in publish_run
+assert '--current-ref "$GITHUB_REF_NAME"' in publish_run
+assert '--repository "${{ github.repository }}"' in publish_run
+assert "--output /tmp/notes.txt" in publish_run
+assert 'gh release upload "$GITHUB_REF_NAME" dist/* --clobber' in publish_run
+assert 'gh release create "$GITHUB_REF_NAME" dist/*' in publish_run
+assert "--notes-file /tmp/notes.txt" in publish_run
 
 def wf_on(doc):
     if "on" in doc:
@@ -753,6 +927,16 @@ assert "correctness" not in nightly_jobs
 consistency_text = json.dumps(nightly_jobs["consistency-qualification"])
 assert "make test-compatibility-binary" in consistency_text
 assert "15" in consistency_text
+nightly_validate = find_step("nightly.yml:compatibility-report",
+                             nightly_jobs["compatibility-report"],
+                             "Validate verified-combinations report")
+assert "--report compat-verified-combinations.json" in nightly_validate.get("run", "")
+assert "--require-baseline --strict" in nightly_validate.get("run", "")
+nightly_generate = find_step("nightly.yml:compatibility-report",
+                             nightly_jobs["compatibility-report"],
+                             "Generate verified-combinations report")
+assert 'compat-verified-combinations.sh generate "${args[@]}"' in nightly_generate.get("run", "")
+assert "--release-tag \"${{ needs.compatibility-prepare.outputs.release_tag }}\"" in nightly_generate.get("run", "")
 
 opt_in = load("compatibility-releases.yml")
 opt_in_on = wf_on(opt_in)
@@ -766,6 +950,7 @@ assert correctness.get("timeout-minutes") == 30
 corr_text = json.dumps(correctness)
 assert "make test-compatibility" in corr_text
 assert "make test-compatibility-binary" in corr_text
+assert "make test-release-notes" in corr_text
 assert '"timeout-minutes": 10' in corr_text
 assert "Releases-binary" not in corr_text
 assert "network" not in corr_text.lower() or "not" in corr_text.lower()

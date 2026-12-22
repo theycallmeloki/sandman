@@ -36,7 +36,8 @@ authoritative for gate commands, failure labels, and CI/release wiring.
 | Architecture boundaries | `make test-architecture` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestArchitectureBoundary' .` | forbidden import / mutable package state / forbidden source offender |
 | Mixed-version compatibility matrix | `make test-compatibility` | `go test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .` (old/new CLI/daemon/worker wire contracts, state/backup fixtures, expected outcomes in `testdata/compatibility/expected-outcomes.json`) | failing matrix or compatibility contract test name |
 | Released-binary compatibility harness self-test | `make test-compatibility-binary` | `scripts/compat-matrix-test.sh` offline deterministic self-test (fake release assets and stub binaries exercise download verification, lifecycle, active-job cases, and result JSON; no network/Docker; also runs the release-discovery/selection and verified-combinations self-tests) | failing harness/report/staging/workflow-config self-test assertion and explicit case/lifecycle result |
-| Verified-combinations report self-test | `make test-compatibility-report` | `scripts/compat-verified-combinations-test.sh` offline deterministic self-test for `scripts/compat-verified-combinations.sh`, `scripts/compat-release-stage.sh`, and release/nightly workflow configuration using mock release metadata and `file://` assets (no GitHub network or Docker) | failing report generation/validation, staging fail-closed, or workflow wiring assertion |
+| Verified-combinations report self-test | `make test-compatibility-report` | `scripts/compat-verified-combinations-test.sh` offline deterministic self-test for `scripts/compat-verified-combinations.sh`, `scripts/compat-release-stage.sh`, summary/publication shape, and release/nightly workflow configuration using mock release metadata and `file://` assets (no GitHub network or Docker) | failing report generation/validation, failed/missing fail-closed or active-job mismatch, staging fail-closed, summary/publication shape, or workflow wiring assertion |
+| Release note generation and compatibility publication | `make test-release-notes` | `scripts/release-notes-test.sh` offline fixture tests using a temporary git repository and local qualification/verified-combinations JSON fixtures (no network or release side effects): section ordering, classification, SHA/subject/trailer overrides, internal terminology omission/translation, product false-positive preservation, empty-entry omission, compare link retention, and verified-configurations/known-limitations rendering | failing `release-notes-test` classification, override, filtering, fail-closed, or section-rendering assertion |
 | Reference document-intelligence workflow | `make test-reference-document-intelligence` | builds a fresh temporary CLI binary and runs `scripts/document-intelligence-reference-test.sh` (pinned fixtures/goldens, ingest/extract/normalize/chunk/embed/search-index/search-api, placement plan, and process-backend stage chain; requires `python3`) | `document-intelligence-reference-test: FAIL: ...` naming the failing stage/check |
 | Benchmark history tool | `make test-benchmark-history` | `scripts/benchmark-history-test.sh` deterministic fixture tests for baseline recording, provenance, tolerance comparisons, and actionable failures (`docs/contributing/benchmark-history.md`) | failing history-tool self-test assertion |
 | Benchmark budget config validation | `make benchmark-budgets` | `scripts/check-benchmark-budgets --validate-config --config scripts/benchmark-budgets/smoke.yaml --config scripts/benchmark-budgets/full.yaml --config scripts/benchmark-budgets/qualification.yaml` | config file and invalid definition / invariant / comparison |
@@ -366,11 +367,21 @@ Example local generation:
 
 ```sh
 scripts/release-notes.sh --self-check
+make test-release-notes
 scripts/release-notes.sh \
   --previous-ref v0.3.65 --current-ref HEAD \
   --repository owner/repo \
   --verified-combinations release-report/compat-verified-combinations.json
 ```
+
+`make test-release-notes` runs `scripts/release-notes-test.sh` offline against
+a temporary git fixture repository, covering deterministic classification and
+sectioning, explicit/trailer overrides, internal terminology filtering and
+translation (with product false positives preserved), empty-entry omission,
+comparison-link retention, fail-closed input validation, and rendering of the
+verified-combinations and qualification sections. `make release-qualify` and
+`scripts/release-check.sh` include it, and the CI `correctness` job runs the
+same target.
 
 The script never changes the verified-combinations report schema, workflow
 required checks, or the required `correctness` pull-request status check.

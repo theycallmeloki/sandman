@@ -156,7 +156,7 @@ The harness has two deliberately separate lanes:
 | Lane | Command | Wiring | Failure semantics |
 | --- | --- | --- | --- |
 | Deterministic offline self-test | `make test-compatibility-binary` (`scripts/compat-matrix-test.sh`) | Part of `make release-qualify`; invoked by `scripts/release-check.sh`; `.github/workflows/go.yml` job `correctness` step `Released-binary compatibility harness self-test` | Non-zero exit fails the gate/step. `release-check.sh` prints `release-check: gate: released-binary compatibility harness self-test` and fails with `release-check: gate failed: released-binary compatibility harness self-test`. |
-| Verified-combinations report self-test | `make test-compatibility-report` (`scripts/compat-verified-combinations-test.sh`, also called by `scripts/compat-matrix-test.sh`) | Deterministic part of `make test-compatibility-binary` / `make release-qualify` / CI `correctness` | Non-zero exit fails the gate with the failing report, release-staging, or workflow-config assertion; mock metadata and `file://` assets only, no network or Docker. |
+| Verified-combinations report self-test | `make test-compatibility-report` (`scripts/compat-verified-combinations-test.sh`, also called by `scripts/compat-matrix-test.sh`) | Deterministic part of `make test-compatibility-binary` / `make release-qualify` / CI `correctness` | Non-zero exit fails the gate with the failing report, active-job mismatch, failed/missing fail-closed, summary/publication-shape, release-staging, or workflow-config assertion; mock metadata and `file://` assets only, no network or Docker. |
 | Real released-binary matrix (network + Docker) | `make test-compatibility-releases` / `scripts/compat-matrix.sh` | Explicit opt-in locally; `.github/workflows/compatibility-releases.yml` job `released-binary-matrix` on weekly schedule and `workflow_dispatch` (inputs `previous`, `current`, `active_job_image`); required moving scenarios run in `.github/workflows/nightly.yml` `compatibility-qualification` and `.github/workflows/release.yml` `compatibility-qualification` | Not a pull-request or push check and not required for branch protection. Docker/image preflight failure, lifecycle failure, any case mismatch, missing scenario, or strict result validation failure fails the job/report gate; no retries or `continue-on-error`. |
 
 The opt-in workflow job:
@@ -279,9 +279,13 @@ scripts/compat-verified-combinations.sh summary \
 asset base described above; its `--releases-file` and `file://`
 `--source-base-url` inputs make the release path fully testable offline with
 mock metadata and assets. `scripts/compat-verified-combinations-test.sh`
-covers report generation/validation/negative paths, release staging
+covers report generation/validation/negative paths (failed/missing scenarios
+and active-job availability/image mismatches fail closed), summary and
+release/nightly artifact/asset publication shape, release staging
 (fixture/checksum/fail-closed paths), and the release/nightly workflow
-configuration without contacting GitHub or Docker.
+configuration without contacting GitHub or Docker. Section rendering from the
+report into release notes is covered by `scripts/release-notes-test.sh` /
+`make test-release-notes`.
 
 ## Lifecycle and isolation
 

@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-historical-execution test-promotion-quality-recovery test-revision-assessment-surfaces test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-report test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-qualification check-lifecycle-docs-policy check-test-inventory test-test-inventory test-test-selection-guard check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-promotion-quality qualify-consistency release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-historical-execution test-promotion-quality-recovery test-revision-assessment-surfaces test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-report test-release-notes test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-qualification check-lifecycle-docs-policy check-test-inventory test-test-inventory test-test-selection-guard check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-promotion-quality qualify-consistency release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -189,12 +189,24 @@ test-compatibility-binary:
 
 # test-compatibility-report: deterministic offline self-test for the
 # sandman-verified-combinations report generator, release staging helper, and
-# release/nightly compatibility workflow wiring. Uses mock release metadata and
-# file:// assets only; no GitHub network, Docker, or daemon startup. Also run
-# as part of scripts/compat-matrix-test.sh / make test-compatibility-binary.
+# release/nightly compatibility workflow/publication wiring. Covers failed
+# and missing scenarios, active-job availability/image mismatches, summary
+# shape, and asset publication shape using mock release metadata and file://
+# assets only; no GitHub network, Docker, or daemon startup. Also run as part
+# of scripts/compat-matrix-test.sh / make test-compatibility-binary.
 test-compatibility-report:
 	@echo "==> compatibility verified-combinations report self-test"
 	scripts/compat-verified-combinations-test.sh
+
+# test-release-notes: deterministic offline fixture tests for release-note
+# sectioning/classification/overrides/filtering (internal terminology omitted
+# or translated, product false positives preserved, empty entries omitted,
+# compare link kept) and verified-combinations/qualification section rendering
+# (docs/contributing/release-qualification.md). Uses a temporary git fixture
+# repository and local JSON fixtures; no network or release side effects.
+test-release-notes:
+	@echo "==> release-notes generation and compatibility publication tests"
+	scripts/release-notes-test.sh
 
 # test-compatibility-releases: network-dependent matrix over pinned actual
 # GitHub release assets (fixed v0.3.30/v0.3.31 default; moving scenarios via
@@ -408,7 +420,7 @@ qualify-consistency: test-deep-check test-backup-properties test-compatibility t
 # `make test-compatibility-releases` or the compatibility-releases workflow
 # for the real released-binary matrix, and CI/nightly for the docker-backed
 # conformance shards.
-release-qualify: check-lifecycle-docs-policy test-historical-execution qualify-promotion-quality qualify-consistency test-contracts test-lifecycle test-workflow-invariants test-local-first-smoke test-json-contracts test-architecture test-reference-document-intelligence test-benchmark-history check-qualification-registry check-qualification-matrix
+release-qualify: check-lifecycle-docs-policy test-historical-execution qualify-promotion-quality qualify-consistency test-contracts test-lifecycle test-workflow-invariants test-local-first-smoke test-json-contracts test-architecture test-reference-document-intelligence test-benchmark-history test-release-notes check-qualification-registry check-qualification-matrix
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and
