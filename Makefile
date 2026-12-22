@@ -76,7 +76,7 @@ test-promotion-quality-recovery:
 # Deterministic, in-process, no Docker/network; failures name the assessment
 # or promotion contract test.
 test-revision-assessment-surfaces:
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$$' . ./internal/assessment ./internal/promotion ./internal/cli ./client
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestJobInspectRevisionAssessmentCLI|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$$' . ./internal/assessment ./internal/promotion ./internal/cli ./client
 
 # Legacy compatibility aliases (docs/naming-and-archive-policy.md section 6.3):
 # removed after one release once no external scripts or release notes reference

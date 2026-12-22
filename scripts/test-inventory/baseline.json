@@ -96,6 +96,7 @@
         "./internal/assessment::TestRevisionAssessmentClassificationMatrix",
         "./internal/assessment::TestRevisionAssessmentClassificationPrecedenceAndReasonSorting",
         "./internal/assessment::TestRevisionAssessmentSealDecodeAndTamperDetection",
+        "./internal/cli::TestJobInspectRevisionAssessmentCLI",
         "./internal/cli::TestRevisionAssessmentCLIRedaction",
         "./internal/jobs::TestDeadlineCancellationPrecedenceSettlementDeadlineBeforePublicationPublishesEmptyKilledRevision",
         "./internal/jobs::TestDeadlineCancellationPrecedenceSettlementDeadlinePrecedenceOverEgressFailure",

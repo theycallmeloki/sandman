@@ -192,7 +192,7 @@ compat_status="skipped (go unavailable)"
 if command -v go >/dev/null 2>&1; then
   unset SANDMAN_ADDR SANDMAN_AUTH_USER SANDMAN_AUTH_PASSWORD SANDMAN_AUTH_PASSWORD_FILE
   (cd "$repo_root" && CGO_ENABLED=0 GOTOOLCHAIN="${GOTOOLCHAIN:-go1.26.5}" \
-    go test -count=1 -run '^TestCompatibilityMatrixMixedWorkerDaemonWireContracts$' .) > "$work/state/compat.log" 2>&1 \
+    scripts/run-selected-tests go test -count=1 -run '^TestCompatibilityMatrixMixedWorkerDaemonWireContracts$' .) > "$work/state/compat.log" 2>&1 \
     || { echo "rollout-rollback-drill: compatibility probe failed"; cat "$work/state/compat.log"; exit 1; }
   compat_status="passed"
 fi

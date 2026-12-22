@@ -49,7 +49,7 @@ CGO_ENABLED=0 go test -count=1 -timeout 5m \
 # and operator/SDK surfaces
 make test-revision-assessment-surfaces
 CGO_ENABLED=0 go test -count=1 -timeout 5m \
-  -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$' \
+  -run '^(TestRevisionAssessment.*|TestJobInspectRevisionAssessmentCLI|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$' \
   . ./internal/assessment ./internal/promotion ./internal/cli ./client
 
 # Broader existing suites covering the same contracts
@@ -115,12 +115,9 @@ therefore `make qualify-promotion-quality`):
 | Job inspect, explain job, and explain commit expose bounded persisted/legacy/absent/external/aggregate assessment summaries without silently substituting a derived decision for a referenced missing/corrupt/mismatched record. | `TestRevisionAssessmentInspectExplainPersisted`, `TestRevisionAssessmentInspectExplainLegacyAbsenceAndUnavailable`, `TestRevisionAssessmentExplainCommitExternalAndAggregate` | `assessment_surfaces_test.go` |
 | CLI and Go SDK render the additive assessment summary JSON shape, human absence line, and redact credential-shaped sentinel values in assessment reasons/messages. | `TestJobInspectRevisionAssessmentCLI`, `TestRevisionAssessmentCLIRedaction`, `TestRevisionAssessmentSummaryJSONShape` | `internal/cli/assessment_test.go`, `client/assessment_test.go` |
 
-Note: `make test-revision-assessment-surfaces` currently matches
-`TestRevisionAssessment.*` and the listed promotion/destination-policy names;
-`TestJobInspectRevisionAssessmentCLI` does not match that bounded selector and
-runs in the full unit suite until the selector or test-name follow-up lands.
-See the selector-gap notes in
-[`regression-coverage-map.md`](regression-coverage-map.md).
+`make test-revision-assessment-surfaces` matches `TestRevisionAssessment.*`,
+`TestJobInspectRevisionAssessmentCLI`, and the listed promotion/destination-policy
+names, so every fixture in the tables above is selected by that bounded gate.
 
 ## Boundaries
 

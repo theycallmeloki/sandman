@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deterministic bounded validation/execution for the document-intelligence
-# reference project (beads sandman-6au, sandman-gtz, sandman-p7y, sandman-6do).
+# reference project (fixtures under examples/document-intelligence).
 #
 # Runs:
 #   1. fixture + expected-output checksum verification;

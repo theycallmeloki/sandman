@@ -1,5 +1,5 @@
 # Continuous CI for the document-intelligence reference project
-# (bead sandman-6do; assets under examples/document-intelligence).
+# (assets under examples/document-intelligence).
 #
 # Runs the bounded deterministic reference workflow on every push to main,
 # every pull request, and manual dispatch: pinned fixtures and expected
