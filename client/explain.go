@@ -85,6 +85,7 @@ type ExplainJob struct {
 	Reason              string                `json:"reason"`
 	Assessment          *AssessmentSummary    `json:"assessment,omitempty"`
 	Disposition         *DispositionSummary   `json:"disposition,omitempty"`
+	Recovery            *RecoverySummary      `json:"recovery,omitempty"`
 	Image               string                `json:"image"`
 	ImageDigest         *string               `json:"imageDigest"`
 	Worker              string                `json:"worker"`

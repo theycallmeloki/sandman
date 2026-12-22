@@ -125,6 +125,9 @@ func (d *daemon) inspectJob(id string) (client.Job, error) {
 				info.Assessment.Disposition = info.Disposition
 			}
 		}
+		if recoverySummaryEligible(rec.State) {
+			info.Recovery = d.recoverySummaryForJobRec(rec, info.Assessment, info.Disposition)
+		}
 	}
 	return info, nil
 }
