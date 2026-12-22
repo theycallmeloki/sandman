@@ -67,7 +67,7 @@ exist.
 | `dedup` | 1 | `0→1` baseline: rebuildable skip memory; torn/invalid content fails open. |
 | `contracts` | 1 | `0→1` baseline: versioned dataset contract definitions, immutable versions, selector bindings, and evaluation records under `contracts/`; schemaVersion 1; newer unknown versions are refused. |
 | `deliveries` | 1 | `0→1` baseline: delivery journal records read-compatible; `.index` is derived. |
-| `dispositions` | 1 | `0→1` baseline: immutable per-output-commit producer dispositions under `dispositions/<outputCommit>/<producer>.json`; settlement and deletion guards write sealed schemaVersion-1 records once, backfill is idempotent, and unknown newer schema versions are refused fail-closed. |
+| `dispositions` | 1 | `0→1` baseline: immutable per-output-commit producer dispositions under `dispositions/<outputCommit>/<producer>.json`; settlement and deletion guards write sealed schemaVersion-1 records once, backfill is idempotent, and unknown newer schema versions are refused fail-closed. Legacy managed output commits are backfilled off the startup path in bounded, resumable passes with `sandman dispositions backfill` (see [Disposition backfill](#disposition-backfill)). |
 | `events` | 1 | `0→1` baseline: durable structured event log under `events/` (`schemaVersion: 1` envelope segments, `meta.json` log identity, rebuildable dedupe index, additive `subscriptions/` and `deliveries/` subscription runtime records); missing log initializes and torn active tails truncate; newer record schema versions are refused. |
 | `health` | 1 | `0→1` baseline: durable counters under `health/state.json`; missing/corrupt state resets safely. |
 | `identity` | 1 | `0→1`: create `identity/principals/`, `identity/tokens/`, and the default empty `workspaces/access.json` (schemaVersion 1, version 1) when absent; existing principal/token records and access bindings are preserved (missing record `schemaVersion` is materialized as 1), and newer unknown identity/access schema versions are refused rather than downgraded. |
@@ -170,10 +170,55 @@ begins.
    confirm stored versions equal the current registry. A crash mid-upgrade is
    resolved by restarting the same binary; do not delete
    `metadata/migration.json` to "clear" it.
-5. **Do not interpret an unsupported/newer-version startup failure as
+5. **Backfill legacy producer dispositions (optional, bounded).** Historical
+   managed output commits that predate settlement-written dispositions can be
+   backfilled after startup with `sandman dispositions backfill` (or `--all`
+   for repeated bounded passes). The daemon does not scan and rewrite the
+   whole history synchronously at startup. Existing valid records are never
+   rewritten, newer/corrupt records are reported and left fail-closed, manual
+   commits are untouched, and unknown producer evidence is recorded as an
+   explicit fail-closed `unknown` disposition. See
+   [Disposition backfill](#disposition-backfill).
+6. **Do not interpret an unsupported/newer-version startup failure as
    corruption.** It means the state was written by a newer release (or an
    unknown migration path); use a matching/newer binary or restore a
    pre-upgrade backup with an older binary.
+
+## Disposition backfill
+
+`dispositions` is a metadata family with a reversible `0→1` baseline. The
+baseline does not fabricate records; deriving records from existing state is an
+explicit bounded backfill:
+
+```sh
+sandman dispositions backfill --dry-run            # show the bounded batch plan
+sandman dispositions backfill --limit 200          # one bounded pass (default 100)
+sandman dispositions backfill --all                # resumable passes until done
+```
+
+- Each pass inspects at most `--limit` commit records (capped by the daemon),
+  starting after a durable cursor persisted inside the dispositions root while
+  a pass is incomplete. Interrupting a pass and restarting the daemon resumes
+  from that cursor; repeating after completion is a no-op because existing
+  sealed records verify byte-identically.
+- For a managed output commit (`managedJobId`, `managedPipeline`, or managed
+  lifecycle), the daemon derives the record from the surviving terminal job
+  record, commit lifecycle, revision assessment (if persisted), and quality
+  evidence using the same classifier as settlement. If the job record is
+  missing, only provable negative evidence (a failed assessment or protected
+  quality report) is used; anything else records an explicit `unknown`
+  disposition with `producer_record_deleted`/`evidence_unknown` and stays
+  promotion-ineligible.
+- Existing valid records are verified and left untouched. A differing
+  derived record, corrupt record, or unsupported newer `schemaVersion`/format
+  is reported in the result issues and never overwritten. Unmanaged/manual
+  commits with no managed markers are skipped and never given fabricated job
+  dispositions.
+- Progress and bounded issues are printed by the CLI (`--json` returns the
+  stable result document with `scanned`, `managed`, `created`, `existing`,
+  `unknown`, `unmanaged`, `conflicts`, `skipped`, `remaining`, `done`, the
+  next cursor, and bounded issue details). A non-zero exit reports conflicts
+  or errors after the result; re-run after addressing corrupt/newer records.
 
 ## Rollback and downgrade constraints
 

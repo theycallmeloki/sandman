@@ -160,6 +160,21 @@ func Decode(data []byte) (*Record, error) {
 	if err := json.Unmarshal(trimmed, &raw); err != nil {
 		return nil, fmt.Errorf("disposition: decode: %w", err)
 	}
+	// Refuse an unsupported schema/format before required-field checks so a
+	// newer record is always reported as unsupported (fail-closed) rather
+	// than as merely malformed.
+	if rawSV, ok := raw["schemaVersion"]; ok {
+		var sv int
+		if err := json.Unmarshal(rawSV, &sv); err == nil && sv != SchemaVersion {
+			return nil, fmt.Errorf("disposition: unsupported schemaVersion %d (want %d)", sv, SchemaVersion)
+		}
+	}
+	if rawFmt, ok := raw["format"]; ok {
+		var f string
+		if err := json.Unmarshal(rawFmt, &f); err == nil && f != "" && f != Format {
+			return nil, fmt.Errorf("disposition: unsupported format %q", f)
+		}
+	}
 	for _, key := range []string{
 		"schemaVersion", "id", "recordHash", "format", "repo", "outputCommit",
 		"ownership", "producer", "execution", "completeness", "reason",

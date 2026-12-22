@@ -205,6 +205,10 @@ type jobRec struct {
 	// is about to link evidence (the propagated-failure output commit) before
 	// the immutable assessment is fixed. It is never serialized.
 	assessmentDeferred bool
+	// manifestFromDurableOnly is a builder-only flag set by the historical
+	// disposition backfill so synthesized legacy manifests never depend on
+	// live dedup state or the current daemon name. It is never serialized.
+	manifestFromDurableOnly bool
 	// PlacementDecision is the immutable placement snapshot used at dispatch
 	// (placement-policy-v1). It records the chosen host, every candidate's
 	// scores/factors, rejected hosts and constraints, overrides, freshness,

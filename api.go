@@ -114,6 +114,7 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerManifestArtifactRoutes(mux)
 	d.registerReplayRoutes(mux)
 	d.registerBackfillRoutes(mux)
+	d.registerDispositionRoutes(mux)
 	mux.HandleFunc("POST /api/v1/repos", d.instrument("repos.create", hErr(d.createRepoH)))
 	mux.HandleFunc("GET /api/v1/repos", d.instrument("repos.list", hErr(d.listReposH)))
 	mux.HandleFunc("GET /api/v1/repos/{name}", d.instrument("repos.inspect", hErr(d.inspectRepoH)))
