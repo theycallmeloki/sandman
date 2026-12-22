@@ -1460,6 +1460,15 @@ if [ "$PREPARE_ONLY" -eq 1 ]; then
   exit 0
 fi
 
+# Promotion override flags/fields were introduced after the fixed v0.3.30
+# baseline. The transition-refusal cases apply when the previous release lacks
+# them; for moving pairs where both releases already support overrides, those
+# preconditions do not apply and the cases record unsupported (matched).
+PREV_SUPPORTS_PROMOTION_OVERRIDES=0
+if "$PREV_BIN" promote plan --help 2>&1 | grep -Fq -- '--override-actor'; then
+  PREV_SUPPORTS_PROMOTION_OVERRIDES=1
+fi
+
 # ---- start isolated daemons ----------------------------------------------
 
 start_daemon previous "$PREV_TAG" "$PREV_BIN" "$PREV_VERSION"
@@ -1633,18 +1642,22 @@ else
 fi
 
 case_begin "prev-cli-override-flags-unavailable" "sandman-xix" "previous-cli-current-daemon" "$PREV_TAG" "$CURR_TAG/current" "unsupported" "v0.3.31-only promotion override flags are absent from the previous CLI; post-release request shape cannot be invoked by it"
-run_cli_step "$PREV_BIN" "$CURR_ADDR" promote plan --help
-rc_help=$STEP_RC; out_help=$LAST_OUT; err_help=$LAST_ERR
-run_cli_step "$PREV_BIN" "$CURR_ADDR" promote plan legacy-promo@master --to legacy-promo@target --override-actor ops --override-reason reason
-rc_flag=$STEP_RC; out_flag=$LAST_OUT; err_flag=$LAST_ERR
-help_no_override=true
-if combined_contains_fixed "$out_help" "$err_help" "--override-actor" || combined_contains_fixed "$out_help" "$err_help" "--override-reason"; then help_no_override=false; fi
-if [ "$rc_flag" -eq 0 ]; then
-  case_finish "pass" "previous CLI unexpectedly accepted promotion override flags; unsupported precondition did not hold." "false"
-elif [ "$help_no_override" = true ] && combined_contains_fixed "$out_flag" "$err_flag" "unknown flag: --override-actor"; then
-  case_finish "unsupported" "Previous CLI (${PREV_TAG}) has no --override-actor/--override-reason flags and rejects them locally (exit ${rc_flag}); the post-release promotion override cannot be requested by this client." "true"
+if [ "$PREV_SUPPORTS_PROMOTION_OVERRIDES" -eq 1 ]; then
+  case_finish "unsupported" "Previous CLI (${PREV_TAG}) already supports --override-actor/--override-reason; the pre-override transition precondition does not apply to ${PREV_TAG}->${CURR_TAG}." "true"
 else
-  case_finish "fail" "override-flag precondition not verified (help has no flags=${help_no_override}, rc=${rc_flag})." "false"
+  run_cli_step "$PREV_BIN" "$CURR_ADDR" promote plan --help
+  rc_help=$STEP_RC; out_help=$LAST_OUT; err_help=$LAST_ERR
+  run_cli_step "$PREV_BIN" "$CURR_ADDR" promote plan legacy-promo@master --to legacy-promo@target --override-actor ops --override-reason reason
+  rc_flag=$STEP_RC; out_flag=$LAST_OUT; err_flag=$LAST_ERR
+  help_no_override=true
+  if combined_contains_fixed "$out_help" "$err_help" "--override-actor" || combined_contains_fixed "$out_help" "$err_help" "--override-reason"; then help_no_override=false; fi
+  if [ "$rc_flag" -eq 0 ]; then
+    case_finish "pass" "previous CLI unexpectedly accepted promotion override flags; unsupported precondition did not hold." "false"
+  elif [ "$help_no_override" = true ] && combined_contains_fixed "$out_flag" "$err_flag" "unknown flag: --override-actor"; then
+    case_finish "unsupported" "Previous CLI (${PREV_TAG}) has no --override-actor/--override-reason flags and rejects them locally (exit ${rc_flag}); the post-release promotion override cannot be requested by this client." "true"
+  else
+    case_finish "fail" "override-flag precondition not verified (help has no flags=${help_no_override}, rc=${rc_flag})." "false"
+  fi
 fi
 
 # ---- current CLI -> previous daemon (sandman-ajr) ------------------------
@@ -1816,18 +1829,29 @@ else
   case_finish "fail" "current CLI exited ${rc} without the expected missing-job 404 wording." "false"
 fi
 
-case_begin "cur-cli-promotion-override-plan-prev-daemon" "sandman-ajr" "current-cli-previous-daemon" "$CURR_TAG/current" "$PREV_TAG" "fail" "current CLI promotion override plan is explicitly refused by previous daemon (no silent fallback)"
-run_cli_step "$CURR_BIN" "$PREV_ADDR" promote plan promo@master --to promo@target --override-actor ops --override-reason reason
-rc=$STEP_RC; out=$LAST_OUT; err=$LAST_ERR
-if [ "$rc" -eq 0 ]; then
-  case_finish "pass" "previous daemon unexpectedly accepted promotion override plan request." "false"
-elif combined_contains_fixed "$out" "$err" 'unknown field "override"' && combined_contains_fixed "$out" "$err" "promote plan"; then
-  case_finish "fail" "previous daemon explicitly rejected unknown promotion plan field \"override\" (exit ${rc}); current CLI surfaced the error with no fallback." "true"
+override_expected="fail"
+if [ "$PREV_SUPPORTS_PROMOTION_OVERRIDES" -eq 1 ]; then override_expected="unsupported"; fi
+case_begin "cur-cli-promotion-override-plan-prev-daemon" "sandman-ajr" "current-cli-previous-daemon" "$CURR_TAG/current" "$PREV_TAG" "$override_expected" "current CLI promotion override plan is explicitly refused by previous daemon (no silent fallback)"
+if [ "$PREV_SUPPORTS_PROMOTION_OVERRIDES" -eq 1 ]; then
+  case_finish "unsupported" "Previous daemon (${PREV_TAG}) already supports promotion override fields; the unknown-field refusal precondition applies only to older releases." "true"
 else
-  case_finish "fail" "previous daemon exited ${rc} but error did not identify the unsupported override field." "false"
+  run_cli_step "$CURR_BIN" "$PREV_ADDR" promote plan promo@master --to promo@target --override-actor ops --override-reason reason
+  rc=$STEP_RC; out=$LAST_OUT; err=$LAST_ERR
+  if [ "$rc" -eq 0 ]; then
+    case_finish "pass" "previous daemon unexpectedly accepted promotion override plan request." "false"
+  elif combined_contains_fixed "$out" "$err" 'unknown field "override"' && combined_contains_fixed "$out" "$err" "promote plan"; then
+    case_finish "fail" "previous daemon explicitly rejected unknown promotion plan field \"override\" (exit ${rc}); current CLI surfaced the error with no fallback." "true"
+  else
+    case_finish "fail" "previous daemon exited ${rc} but error did not identify the unsupported override field." "false"
+  fi
 fi
 
-case_begin "cur-cli-promotion-override-apply-prev-daemon" "sandman-ajr" "current-cli-previous-daemon" "$CURR_TAG/current" "$PREV_TAG" "fail" "current CLI promotion override apply is explicitly refused by previous daemon before mutation"
+override_expected="fail"
+if [ "$PREV_SUPPORTS_PROMOTION_OVERRIDES" -eq 1 ]; then override_expected="unsupported"; fi
+case_begin "cur-cli-promotion-override-apply-prev-daemon" "sandman-ajr" "current-cli-previous-daemon" "$CURR_TAG/current" "$PREV_TAG" "$override_expected" "current CLI promotion override apply is explicitly refused by previous daemon before mutation"
+if [ "$PREV_SUPPORTS_PROMOTION_OVERRIDES" -eq 1 ]; then
+  case_finish "unsupported" "Previous daemon (${PREV_TAG}) already supports promotion override fields; the unknown-field refusal precondition applies only to older releases." "true"
+else
 override_repo="cur-promo-override"
 setup_ok=1; setup_why=""
 run_cli_step "$CURR_BIN" "$PREV_ADDR" repo create "$override_repo"; rc1=$STEP_RC
@@ -1864,6 +1888,7 @@ else
       case_finish "fail" "previous daemon explicitly rejected unknown promotion apply field \"override\" (exit ${rc}); target branch remained at ${base} (no mutation, no silent fallback)." "true"
     fi
   fi
+fi
 fi
 
 case_begin "cur-cli-absent-capabilities-endpoint-prev-daemon" "sandman-ajr" "current-cli-previous-daemon" "$CURR_TAG/current" "$PREV_TAG" "unsupported" "absent /api/v1/capabilities fallback cannot be executed because v0.3.30 already serves the endpoint"
