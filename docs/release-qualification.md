@@ -38,6 +38,16 @@ or opt-in release-review jobs, documented in
 | Smoke benchmark profile | `make benchmark-smoke` | validates configs, runs `scripts/benchmarks.sh --mode smoke` under a 10m wall-clock timeout with a temporary metrics file, then evaluates `scripts/benchmark-budgets/smoke.yaml` | invariant, hard bound, or budget checker result |
 | M11 bounded benchmark profile | `make benchmark-m11` | validates configs, runs the bounded smoke M11 fixtures (`BenchmarkLargeObjectTransfer`, `BenchmarkSmallFileTransfer`, `BenchmarkPublicationRecoveryIndexed`, `BenchmarkRepositoryStartupIndexed`, `BenchmarkIndexQuery`, `BenchmarkFourthAuditOps`) under a 5m wall-clock timeout, evaluates `scripts/benchmark-budgets/m11.yaml` (hard invariants/bounds fail; soft timing budgets warn), then runs `scripts/benchmarks.sh --transfer-faults` (bounded `TestTransferQualification*` fault scenarios) | failing benchmark name/metric, budget checker hard violation, or `TestTransferQualification...` name |
 
+ Every bounded subset invocation in the gate table and in the CI correctness,
+nightly, and release workflows runs through `scripts/run-selected-tests`
+(both `-run` and `-bench` selectors, including the guarded Go commands in
+`scripts/check-lifecycle-docs-policy.sh` and `scripts/benchmarks.sh`). The
+wrapper lists the selection with `go test -list` first and fails closed with
+`run-selected-tests: FAIL: ... selected zero tests` (or `zero benchmarks`)
+before executing tests when a selector matches nothing, so a renamed or
+mistyped required test group cannot pass as an empty run. The "Underlying
+bounded command" column shows the command whose selection is guarded.
+
  ### Qualification and evidence levels in release and operator docs
 
 Release qualification and operator docs distinguish four evidence layers:

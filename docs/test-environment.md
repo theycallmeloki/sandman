@@ -27,6 +27,27 @@ feature contract.
 - `kubectl` only for the cluster smoke script (`make smoke-k8s`), never for the
   bounded unit/conformance suites.
 
+## Zero-selection test guard
+
+`go test -run PATTERN` exits 0 when `PATTERN` matches no tests, which would let
+a renamed or mistyped required test group pass silently. The bounded subset
+gates route their `go test` invocations (both `-run` and `-bench` selectors)
+through `scripts/run-selected-tests`. It lists the selected tests with
+`go test -list` (no test execution) using the same packages and build-selection
+flags, fails closed before running tests when the selector matches zero
+tests/benchmarks, and otherwise execs the original `go test` command unchanged.
+
+Example failure (exit 1 before any test runs):
+
+```sh
+scripts/run-selected-tests: FAIL: -run '^TestRenamedGroup$' selected zero tests in packages: . ./internal/cli
+```
+
+The guard's hermetic fixture self-tests cover both the zero-selection failure
+and normal pass-through paths via `make test-test-selection-guard`. Selectors
+that intentionally run a whole package without `-run`/`-bench` pass through
+unchanged.
+
 ## Network and port assumptions
 
 - Unit and in-process tests must bind ephemeral loopback ports (`127.0.0.1:0`

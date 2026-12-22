@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-third-audit test-fourth-audit test-revision-assessment-surfaces test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-m11 check-lifecycle-docs-policy check-test-inventory test-test-inventory check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-m10 qualify-m11 release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-third-audit test-fourth-audit test-revision-assessment-surfaces test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-m11 check-lifecycle-docs-policy check-test-inventory test-test-inventory test-test-selection-guard check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-m10 qualify-m11 release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -61,7 +61,7 @@ test-web:
 # and invariant test name on regression. The same target runs in CI's
 # correctness job.
 test-third-audit:
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache
 
 # test-fourth-audit: permanent promotion/quality/recovery C1-C8 reproduction
 # fixtures and the revision-assessment suite (docs/promotion-quality-recovery-fixtures.md). Bounded,
@@ -69,7 +69,7 @@ test-third-audit:
 # C8...) or assessment invariant. The same target runs in CI's correctness
 # job and release-qualify/release-check (also via qualify-m10).
 test-fourth-audit:
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestFourthAudit' . ./internal/quality ./internal/jobs ./internal/assessment
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestFourthAudit' . ./internal/quality ./internal/jobs ./internal/assessment
 
 # test-revision-assessment-surfaces: bounded M10 revision-assessment
 # promotion eligibility, destination-policy, and operator/SDK surface
@@ -77,7 +77,7 @@ test-fourth-audit:
 # Deterministic, in-process, no Docker/network; failures name the assessment
 # or promotion contract test.
 test-revision-assessment-surfaces:
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$$' . ./internal/promotion ./internal/cli ./client
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$$' . ./internal/promotion ./internal/cli ./client
 
 # test-deep-check: M11 deep semantic consistency fixtures (docs/deep-check.md,
 # docs/promotion-quality-recovery-verification.md C10). Bounded, deterministic, in-process
@@ -86,10 +86,10 @@ test-revision-assessment-surfaces:
 # release-qualify, scripts/release-check.sh, CI correctness, and nightly.
 test-deep-check:
 	@echo "==> deep-check consistency fixtures"
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^(TestPerCheckViolations|TestDefaultDoesNotHashAndVerifyBlobsDoes|TestAllowancesAndInFlight|TestScopesAndErrors|TestExplicitJobDeletionAndBackupAllowances|TestBoundsAndDeterminism)$$' ./internal/consistency
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestDeepCheckAPIContractAndReadOnly$$' .
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestCheckDeepCLIContract$$' ./internal/cli
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^(TestRunDrillDeepValid|TestRunDrillDeepViolationAndSkipRecordCheck)$$' ./internal/backup
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestPerCheckViolations|TestDefaultDoesNotHashAndVerifyBlobsDoes|TestAllowancesAndInFlight|TestScopesAndErrors|TestExplicitJobDeletionAndBackupAllowances|TestBoundsAndDeterminism)$$' ./internal/consistency
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestDeepCheckAPIContractAndReadOnly$$' .
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestCheckDeepCLIContract$$' ./internal/cli
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestRunDrillDeepValid|TestRunDrillDeepViolationAndSkipRecordCheck)$$' ./internal/backup
 
 # test-backup-properties: M11 concurrent backup/write/restore property and
 # fault-injection fixtures plus restored-daemon validation (docs/backup.md,
@@ -98,8 +98,8 @@ test-deep-check:
 # scripts/release-check.sh, CI correctness, and nightly.
 test-backup-properties:
 	@echo "==> backup property and fault-injection fixtures"
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^(TestBackupConcurrentWritesRestoreProperty|TestBackupCaptureBarrierConcurrentWritesStayConsistent|TestBackupCaptureAllRootsDetectMissingOrCorruptEntries|TestBackupBackfillCaptureLockAndStagingHygiene|TestBackupArchiveWalkToleratesVanishedEntries|TestBackupConcurrentBackfillRewriteStaysConsistent|TestBackupReverseReferenceOrderPreventsJobDeliverySkew|TestBackupRestoreDaemonStartupReconcileServeReplay|TestPersistenceFault[A-Za-z0-9_]*)$$' .
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^(TestSemanticVerifier.*|TestCapturePlanOrdersDependentsBeforeTargets)$$' ./internal/backup
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestBackupConcurrentWritesRestoreProperty|TestBackupCaptureBarrierConcurrentWritesStayConsistent|TestBackupCaptureAllRootsDetectMissingOrCorruptEntries|TestBackupBackfillCaptureLockAndStagingHygiene|TestBackupArchiveWalkToleratesVanishedEntries|TestBackupConcurrentBackfillRewriteStaysConsistent|TestBackupReverseReferenceOrderPreventsJobDeliverySkew|TestBackupRestoreDaemonStartupReconcileServeReplay|TestPersistenceFault[A-Za-z0-9_]*)$$' .
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestSemanticVerifier.*|TestCapturePlanOrdersDependentsBeforeTargets)$$' ./internal/backup
 
 # test-lifecycle: deterministic seeded lifecycle property/failure campaigns and
 # curated scenarios (docs/lifecycle-models.md). The default CI profile runs
@@ -132,7 +132,7 @@ test-lifecycle:
 # and release m11-qualification jobs.
 test-workflow-invariants:
 	@echo "==> long-chain workflow invariant harness, retained-revision provenance, and boundary fault matrix"
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestWorkflowInvariant(LongChain|BoundaryFaults|RetainedRevisionsAndProvenance)$$' .
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestWorkflowInvariant(LongChain|BoundaryFaults|RetainedRevisionsAndProvenance)$$' .
 
 # test-local-first-smoke: bounded offline/deterministic verification of the
 # primary local-first quickstart (docs/quickstart.md): init -> validate ->
@@ -146,7 +146,7 @@ test-workflow-invariants:
 .PHONY: test-local-first-smoke
 test-local-first-smoke:
 	@echo "==> local-first offline smoke (init -> validate -> dev --once)"
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestQuickstart' ./internal/cli
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestQuickstart' ./internal/cli
 
 # test-json-contracts: stable JSON output/error-envelope contracts
 # (docs/json-contracts.md). The unanchored regex picks up both
@@ -154,7 +154,7 @@ test-local-first-smoke:
 # and project packages.
 test-json-contracts:
 	@echo "==> JSON output contracts"
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run 'JSONContract' . ./client ./internal/cli ./internal/project
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run 'JSONContract' . ./client ./internal/cli ./internal/project
 
 # test-contracts: permanent dataset contract/drift fixtures
 # (docs/dataset-contracts.md, testdata/contracts/expected-outcomes.json).
@@ -164,12 +164,12 @@ test-json-contracts:
 # release-check.
 test-contracts:
 	@echo "==> dataset contract and drift fixtures"
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestDatasetContractFixture' . ./internal/contracts
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestDatasetContractFixture' . ./internal/contracts
 
 # test-architecture: dependency and package-state boundary guard.
 test-architecture:
 	@echo "==> architecture boundary tests"
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestArchitectureBoundary' .
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestArchitectureBoundary' .
 
 # test-compatibility: mixed-version compatibility contract/matrix tests
 # (docs/compatibility.md). TestCompatibilityMatrix* covers the old/new
@@ -177,7 +177,7 @@ test-architecture:
 # pass/fail/unsupported outcomes.
 test-compatibility:
 	@echo "==> compatibility matrix tests"
-	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .
 
 # test-compatibility-binary: offline self-test for the released-binary
 # compatibility harness (docs/compatibility-binary-matrix.md). Network-free
@@ -253,6 +253,14 @@ check-test-inventory:
 test-test-inventory:
 	@echo "==> selected test inventory tool tests"
 	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m ./scripts/testinventory
+
+# test-test-selection-guard: deterministic hermetic self-tests for the
+# zero-selection guard (scripts/run-selected-tests). A fixture module proves
+# selectors matching zero tests/benchmarks fail closed before execution while
+# matching selectors still run go test normally.
+test-test-selection-guard:
+	@echo "==> zero-selection guard tool tests"
+	scripts/run-selected-tests-test.sh
 
 # qualification-matrix-test: generator failure/staleness fixture tests.
 qualification-matrix-test:

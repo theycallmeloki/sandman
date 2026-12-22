@@ -115,19 +115,19 @@ jobs:
 
       - name: Correctness (store concurrency and snapshot publication)
         run: |
-          go test -count=1 -timeout 5m \
+          scripts/run-selected-tests go test -count=1 -timeout 5m \
             -run '^(TestConcurrentCommitsDoNotSilentlyLoseChanges|TestPublishViewAddsReplacesDeletesNested|TestPublishViewReusesBlobParts|TestPublishViewUnchangedViewAddsNoOps|TestCheckpoint[A-Za-z0-9_]*)$' \
             ./internal/store/
 
       - name: Correctness (root trigger, pairing, publication, conflict)
         run: |
-          go test -count=1 -timeout 5m \
+          scripts/run-selected-tests go test -count=1 -timeout 5m \
             -run '^(TestRapidCommitsPairWithTheTriggeringRevision|TestSizeTriggerSnapshotReflectsDeletions|TestSizeTriggerPublishesSnapshotByReference|TestTriggerFireOnceMissingSourceIsObservable|TestTriggerFireOncePublishFailureIsObservable|TestTriggerFireTriggerMissingSourceIsObservable|TestTriggerFireTriggerFailureRetainsLedgerAndRetriesSafely|TestClearTriggerLedgersRemovesReplayGuard|TestClearTriggerLedgersExactOwner|TestActiveJobIndexTracksExactSetAndTerminal|TestActiveJobIndexReleasesDeletedJob|TestActiveJobIndexRebuildsFromDurableRecords|TestTriggerDecisionUsesActiveIndexNotHistory|TestRapidTwoSideTriggersSpawnOneJobPerWave|TestJobRequestSurvivesReloadAndRedispatch|TestTerminalPublication|TestConflictFinishAPIUses409|TestConflictClientTypedError|TestMCPCommitFinishConflict|TestConflictCommitFinishActionable)$' \
             . ./internal/cli/
 
       - name: Correctness (durability, scheduler, transactions)
         run: |
-          go test -count=1 -timeout 5m \
+          scripts/run-selected-tests go test -count=1 -timeout 5m \
             -run '^(TestTriggerDurability|TestPipelineOutputConcurrentFinishesStayLinear|TestGeneralWriterStillConflicts|TestProvenanceFinalizedWithCommit|TestTerminalPublicationProvenanceFinalized|TestPropagationUsesPersistedRequest|TestPublication|TestFinishPublishedCommitIsIdempotent|TestCommitRevisionProducerJournalsDelivery|TestStatsProducerUsesSuppressedDelivery|TestInterruptedDeliverySkipsAlreadySpawnedPipelines|TestPublicationCrash[A-Za-z0-9_]*|TestTransactionCrashApplyRecoversExactlyOnce|TestP2[A-Za-z0-9_]*|TestTransaction(ValidationParity|AcceptedSpecsParity|UpdateParity|RollbackLeavesNoSideEffects|RollbackKeepsExistingSpecCommit|RetryRecoversCrashedApply|StagedPortConflict))$' \
             .
 
@@ -259,12 +259,19 @@ jobs:
       - name: Selected test inventory tool tests
         run: make test-test-inventory
 
+      # Deterministic hermetic self-tests for the zero-selection guard
+      # (scripts/run-selected-tests): fixture module proves selectors matching
+      # zero tests/benchmarks fail closed before execution and matching
+      # selectors still run go test normally.
+      - name: Zero-selection guard tool tests
+        run: make test-test-selection-guard
+
       - name: Benchmark budgets (smoke)
         run: make benchmark-smoke
 
       - name: "Correctness (conformance: rapid pairing, large DAG failure, transactions)"
         run: |
-          go test -count=1 -timeout 10m ./conformance/ \
+          scripts/run-selected-tests go test -count=1 -timeout 10m ./conformance/ \
             -run '^(TestRapidPairingConformance|TestFailurePropagationReachesAllDownstreamStages|TestTransactionAtomicApply|TestTransactionInvalidatedByExternalUpdate|TestTxAbortLeavesNoSpecCommits|TestTxInspectList)$'
 
   test:
@@ -301,7 +308,7 @@ jobs:
           docker pull python:3.12-alpine
 
       - name: Conformance (${{ matrix.shard.name }})
-        run: go test -timeout 45m ./conformance/ -run '${{ matrix.shard.pattern }}'
+        run: scripts/run-selected-tests go test -timeout 45m ./conformance/ -run '${{ matrix.shard.pattern }}'
 
       - name: CLI smoke + root unit tests
         if: matrix.shard.name == 'shard-3'
@@ -386,7 +393,7 @@ jobs:
 
       - name: Conformance (container-facing subset, native arm64)
         run: |
-          go test -timeout 30m ./conformance/ -run 'Test(CrashThenUpdate|ResourceLimitsApplied|UserIdentityAndWorkingDir|SingleInputPipelineCopiesInputFiles)$'
+          scripts/run-selected-tests go test -timeout 30m ./conformance/ -run 'Test(CrashThenUpdate|ResourceLimitsApplied|UserIdentityAndWorkingDir|SingleInputPipelineCopiesInputFiles)$'
 
   macos:
     # darwin/arm64 is a supported platform: `make install` writes a
@@ -453,4 +460,4 @@ jobs:
 
       - name: Conformance (daemon + engine, process backend)
         run: |
-          go test -timeout 30m ./conformance/ -run 'Test(SingleInputPipelineCopiesInputFiles|RunPipeline|RestartKeepsDataAndPipelines|SecretsCRUD|BackupRestoreRoundTrip|ResetRobustness|ListJobsFilteredByStates|PipelineFailureMentionsDatum|CronCadenceSurvivesUpdates|TransactionAtomicApply|BranchInspectListDelete|MetricsEndpoint)$'
+          scripts/run-selected-tests go test -timeout 30m ./conformance/ -run 'Test(SingleInputPipelineCopiesInputFiles|RunPipeline|RestartKeepsDataAndPipelines|SecretsCRUD|BackupRestoreRoundTrip|ResetRobustness|ListJobsFilteredByStates|PipelineFailureMentionsDatum|CronCadenceSurvivesUpdates|TransactionAtomicApply|BranchInspectListDelete|MetricsEndpoint)$'

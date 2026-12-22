@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Run a selected Go test invocation only after proving the selector matches.
+#
+# Usage:
+#   scripts/run-selected-tests <go> test [go test arguments...]
+#
+# `go test -run PATTERN` exits 0 when PATTERN matches zero tests, so a
+# renamed required test group or a typo in a Make/CI selector can silently
+# pass. This wrapper lists the selected tests with `go test -list` (no test
+# execution) and fails closed before running the original command when:
+#   - `-run` matches zero tests (unless it is the `^$` suppression paired
+#     with `-bench`), or
+#   - `-bench` matches zero benchmarks.
+#
+# Without `-run`/`-bench` the original command runs unchanged. Otherwise the
+# guard uses the same package list, build-selection flags, and working
+# directory as the wrapped command, then execs the original `go test` command
+# verbatim so output and exit status are unchanged.
+set -euo pipefail
+
+usage() {
+  sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+}
+
+if [ "$#" -lt 2 ]; then
+  usage
+  exit 2
+fi
+
+go_cmd=$1
+shift
+if [ "$1" != "test" ]; then
+  echo "run-selected-tests: expected the 'test' subcommand after the go command, got: $1" >&2
+  usage
+  exit 2
+fi
+shift
+if [ "$#" -eq 0 ]; then
+  usage
+  exit 2
+fi
+
+orig_args=("$@")
+list_args=()
+packages=()
+run_set=0
+run_pattern=
+bench_set=0
+bench_pattern=
+
+# Strip -run/-bench when building the listing command: -list uses its own
+# pattern argument. Keep every other flag and package argument verbatim so
+# package paths, build tags, and module flags match the wrapped command.
+while [ "$#" -gt 0 ]; do
+  arg=$1
+  case "$arg" in
+    --)
+      shift
+      list_args+=("--")
+      if [ "$#" -gt 0 ]; then
+        list_args+=("$@")
+        packages+=("$@")
+      fi
+      break
+      ;;
+    -run=*|--run=*)
+      run_set=1
+      run_pattern=${arg#*=}
+      ;;
+    -run|--run)
+      [ "$#" -ge 2 ] || { echo "run-selected-tests: $arg requires a value" >&2; exit 2; }
+      run_set=1
+      run_pattern=$2
+      shift
+      ;;
+    -bench=*|--bench=*)
+      bench_set=1
+      bench_pattern=${arg#*=}
+      ;;
+    -bench|--bench)
+      [ "$#" -ge 2 ] || { echo "run-selected-tests: $arg requires a value" >&2; exit 2; }
+      bench_set=1
+      bench_pattern=$2
+      shift
+      ;;
+    # Flags that consume a separate argument value (whether or not this
+    # invocation uses them) must not have that value mistaken for a package.
+    -C|-count|-covermode|-coverpkg|-coverprofile|-cpu|-cpuprofile|-exec|\
+    -gcflags|-ldflags|-asmflags|-gccgoflags|-list|-memprofile|-memprofilerate|\
+    -mod|-modfile|-mutexprofile|-mutexprofilerate|-o|-outputdir|-overlay|-p|\
+    -parallel|-pkgdir|-shuffle|-skip|-tags|-timeout|-toolexec|-trace|-vet|\
+    -benchtime|-blockprofile|-blockprofilerate)
+      [ "$#" -ge 2 ] || { echo "run-selected-tests: $arg requires a value" >&2; exit 2; }
+      list_args+=("$arg" "$2")
+      shift
+      ;;
+    -*)
+      list_args+=("$arg")
+      ;;
+    *)
+      list_args+=("$arg")
+      packages+=("$arg")
+      ;;
+  esac
+  shift
+done
+
+if [ "$run_set" -eq 0 ] && [ "$bench_set" -eq 0 ]; then
+  exec "$go_cmd" test "${orig_args[@]}"
+fi
+
+if [ "${#packages[@]}" -eq 0 ]; then
+  pkgs="."
+else
+  pkgs=$(printf '%s ' "${packages[@]}")
+  pkgs=${pkgs% }
+fi
+
+run_suppresses_tests() {
+  case "$1" in
+    '^$'|'$^') return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+check_selection() {
+  local flag=$1 pattern=$2 kind=$3
+  local list_output rc=0
+  list_output=$("$go_cmd" test -list "$pattern" ${list_args[@]+"${list_args[@]}"} 2>&1) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    printf 'run-selected-tests: FAIL: go test -list failed for %s '\''%s'\'' (packages: %s)\n' \
+      "$flag" "$pattern" "$pkgs" >&2
+    printf '%s\n' "$list_output" >&2
+    exit "$rc"
+  fi
+
+  local count
+  if [ "$kind" = tests ]; then
+    count=$(awk '/^[A-Za-z_][A-Za-z0-9_]*$/ && $0 !~ /^Benchmark/ {n++} END {print n+0}' \
+      <<< "$list_output")
+  else
+    count=$(awk '/^Benchmark[A-Za-z0-9_]*$/ {n++} END {print n+0}' <<< "$list_output")
+  fi
+  if [ "$count" -eq 0 ]; then
+    printf 'run-selected-tests: FAIL: %s '\''%s'\'' selected zero %s in packages: %s\n' \
+      "$flag" "$pattern" "$kind" "$pkgs" >&2
+    printf 'run-selected-tests: required selector matched nothing; fix the selector or test names before rerunning\n' >&2
+    exit 1
+  fi
+}
+
+if [ "$bench_set" -eq 1 ]; then
+  check_selection "-bench" "$bench_pattern" benchmarks
+fi
+if [ "$run_set" -eq 1 ]; then
+  if [ "$bench_set" -eq 1 ] && run_suppresses_tests "$run_pattern"; then
+    :
+  else
+    check_selection "-run" "$run_pattern" tests
+  fi
+fi
+
+exec "$go_cmd" test "${orig_args[@]}"
