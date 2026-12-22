@@ -32,7 +32,7 @@ contract is declared in [state-ownership.md](state-ownership.md).
 
 Data-plane CLI verbs default to the local daemon (`-addr`, or
 `$SANDMAN_ADDR`); a remote control plane is one flag away:
-`sandman -addr 192.168.1.15:4242 pipeline list`.
+`sandman -addr 10.0.0.5:4242 pipeline list`.
 
 ## Backup and restore
 

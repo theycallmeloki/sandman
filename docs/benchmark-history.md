@@ -63,7 +63,7 @@ Provenance recorded for these entries (also preserved per entry in
 - **Capture time/source:** derived from the `recordedAt` timestamps in the
   JSONL records (2026-12-17T10:24Z to 2026-12-17T10:54Z); each `source=` line
   points at the original artifact(s) under `testdata/benchmarks/`.
-- **Host/toolchain:** `miladyos-r42`, Linux `7.3.0-1004-oem` x86_64, AMD
+- **Host/toolchain:** `benchmark-host`, Linux `7.3.0-1004-oem` x86_64, AMD
   Ryzen Threadripper PRO 5955WX (32 logical CPUs), 436 GiB RAM, Go
   `go1.26.5 linux/amd64` (`GOTOOLCHAIN=go1.26.5`).
 - **Smoke caveats:** one-shot `-benchtime=1x -count=1` combined suite in one

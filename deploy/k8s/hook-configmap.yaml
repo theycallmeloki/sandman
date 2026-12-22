@@ -4,7 +4,7 @@
 # node. Node labels prefixed `sandman/` become the worker's placement
 # labels (`-label <key>=<value>`), so:
 #
-#   kubectl label node talos-ga5-yk4 sandman/placement=k8s
+#   kubectl label node worker-1 sandman/placement=k8s
 #
 # makes that node advertise placement label `placement=k8s`; pipelines
 # then place work with `"placement": "placement=k8s"` in their spec.

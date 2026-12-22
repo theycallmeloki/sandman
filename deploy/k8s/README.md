@@ -12,10 +12,10 @@ Secrets out of band (never commit the values):
 
 ```sh
 kubectl -n sandman create secret generic sandman-auth \
-  --from-literal=username=laneone \
+  --from-literal=username=operator \
   --from-literal=password='replace-me'
 kubectl -n monitoring create secret generic sandman-auth \
-  --from-literal=username=laneone \
+  --from-literal=username=operator \
   --from-literal=password='replace-me'
 ```
 

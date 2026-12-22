@@ -127,7 +127,7 @@ Observed levels as of this registry revision (`sandman-we0f`, updated with the
 | `recovery-transactions` | L5 | Multi-sample clean-env stale-head recovery E18 + restart/migration/DR evidence E15/E17/E19; full live crash/restart manual; L6 signoff. |
 | `compatibility-migrations` | L4 | Recorded v0.3.30/v0.3.31 observed run not current; stub rollout/rollback E16 + migration recovery tests E17 + DR E19 pass but no clean-env upgrade/rollback baseline; L6 signoff. |
 | `observability-diagnostics` | L5 | Multi-sample clean-env queue/failed-datum baseline E18 recorded; dashboard/web UI manual/stopwatch; L6 signoff. |
-| `worker-fleet-placement-draining` | L4 | `talos-koo-1jr` live node qualification deferred; stub rollout/rollback E16 passes but no live/clean-env fleet baseline; L6 signoff. |
+| `worker-fleet-placement-draining` | L4 | `worker-1` live node qualification deferred; stub rollout/rollback E16 passes but no live/clean-env fleet baseline; L6 signoff. |
 | `watch-git-sources` | L4 | L5 ingestion operator baseline; L6 signoff. |
 | `streaming-transfer-service-spout` | L4 | Full 50 GiB / 8 GiB cgroup streaming qualification unrun; L5 baseline; L6 signoff. |
 | `python-sdk` | L2 | L3 real-daemon integration pass recorded (E8) but suite remains opt-in/not in default CI gate; L4-L6 gaps. |

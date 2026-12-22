@@ -164,7 +164,7 @@ the measured baseline below.
 
 Host and toolchain:
 
-- Linux `miladyos-r42` 7.3.0-1004-oem, x86_64; AMD Ryzen Threadripper PRO
+- Linux `benchmark-host` 7.3.0-1004-oem, x86_64; AMD Ryzen Threadripper PRO
   5955WX 16-Cores (32 logical CPUs); 436 GiB RAM.
 - Go `go1.26.5 linux/amd64` (`GOTOOLCHAIN=go1.26.5`).
 - Repository HEAD `ef6158b` (A9 locking landed earlier in `c839d06`).
@@ -380,7 +380,7 @@ before/after comparison; the updated harness no longer emits `load_decode`.
 
 Host and toolchain:
 
-- Linux `miladyos-r42` 7.3.0-1004-oem, x86_64; AMD Ryzen Threadripper PRO
+- Linux `benchmark-host` 7.3.0-1004-oem, x86_64; AMD Ryzen Threadripper PRO
   5955WX (32 logical CPUs); 436 GiB RAM.
 - Go `go1.26.5 linux/amd64` (`GOTOOLCHAIN=go1.26.5`), repository base HEAD
   `e5ba3ff`.
@@ -445,7 +445,7 @@ Comparison with the B9 audit expectation:
 
 ### Post-change baseline (chunked layout, measured 2026-12-17)
 
-Host and toolchain: same host as the pre-change baseline above (`miladyos-r42`,
+Host and toolchain: same host as the pre-change baseline above (`benchmark-host`,
 AMD Ryzen Threadripper PRO 5955WX, 436 GiB RAM; Go `go1.26.5 linux/amd64`);
 fixtures on `/tmp` (tmpfs). `-benchtime=1x -count=3`; values below are medians
 of 3 samples, each iteration creating a fresh fixture. One operation per
@@ -1155,7 +1155,7 @@ Rules for all six sub-benchmarks are present in all three profiles:
 ### Operations recorded measured results (2026-12-21)
 
 Captured in the worktree on Linux `7.3.0-1004-oem` x86_64, host
-`miladyos-r42`, AMD Ryzen Threadripper PRO 5955WX (32 logical CPUs), 436 GiB
+`benchmark-host`, AMD Ryzen Threadripper PRO 5955WX (32 logical CPUs), 436 GiB
 RAM, Go `go1.26.5`, `/tmp` tmpfs (the repository ext4 filesystem was 100% full
 with ~3.5 GiB free, so full-mode fixtures were captured from the worktree on
 `/tmp`, not the release ext4 runner). Base HEAD `b5ebb5a` plus the uncommitted
@@ -1555,7 +1555,7 @@ the trigger-recovery risk noted above is addressed by item 2 below.
 ### Method
 
 - **Host/toolchain:** the same host and Go `go1.26.5 linux/amd64` toolchain as
-  the M6 baselines (`miladyos-r42`, Linux `7.3.0-1004-oem`, AMD Ryzen
+  the M6 baselines (`benchmark-host`, Linux `7.3.0-1004-oem`, AMD Ryzen
   Threadripper PRO 5955WX 16-Cores / 32 logical CPUs, 436 GiB RAM).
 - **Filesystem:** the repository ext4 filesystem was still 98% full (~11 GiB
   free), so before/after comparisons ran on `/tmp` tmpfs (219 GiB) using
@@ -1722,7 +1722,7 @@ are unchanged.
 ### Method (sandman-9j9.4.19)
 
 - **Host/toolchain:** the same host and Go `go1.26.5 linux/amd64` toolchain as
-  the M6 baselines (`miladyos-r42`, Linux `7.3.0-1004-oem`, AMD Ryzen
+  the M6 baselines (`benchmark-host`, Linux `7.3.0-1004-oem`, AMD Ryzen
   Threadripper PRO 5955WX 16-Cores / 32 logical CPUs, 436 GiB RAM).
 - **Filesystem:** `/tmp` tmpfs (219 GiB). The repository ext4 filesystem was
   still near full, so the before/after pairs used scaled explicit-size tmpfs

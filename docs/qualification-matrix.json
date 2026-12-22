@@ -2273,7 +2273,7 @@
             "path": "scripts/rolling-upgrade-smoke.sh"
           },
           {
-            "caveat": "Stub cluster/CLI environment; live Kubernetes scheduling/drain latency and talos-koo-1jr remain unrun/manual.",
+            "caveat": "Stub cluster/CLI environment; live Kubernetes scheduling/drain latency and worker-1 qualification remain unrun/manual.",
             "command": "scripts/rollout-rollback-drill.sh",
             "kind": "script",
             "note": "Observed PASS 2026-12-21 on revision cd3f1a2: mixed v0.3.27/v0.3.28 fleet -> v0.3.29 -> rollback v0.3.28; upgrade=246ms, rollback=254ms, wall=9590ms including probe, compatibility probe passed (docs/qualification-evidence.md E16; earlier E10 run also passed).",
@@ -2281,7 +2281,7 @@
           },
           {
             "kind": "doc",
-            "note": "Stub drill measured; live-cluster drill recorded with talos-koo-1jr excluded.",
+            "note": "Stub drill measured; live-cluster drill recorded with worker-1 excluded.",
             "path": "docs/rollout-rollback-drill.md"
           }
         ]
@@ -2315,7 +2315,7 @@
           "L6": 0
         },
         "gaps": [
-          "L4 unrun item: talos-koo-1jr node recovery/worker qualification remains deferred; the live-cluster drill does not cover it.",
+          "L4 unrun item: worker-1 node recovery/worker qualification remains deferred; the live-cluster drill does not cover it.",
           "L5: no clean-environment fleet operator baseline for live drain/upgrade timing is recorded; bounded stub rollout/rollback drill passes (E16) but live Kubernetes scheduling/drain latency remains manual/stopwatch.",
           "L6: no feature-level release qualification signoff is committed."
         ],
@@ -3838,7 +3838,7 @@
       }
     ],
     "registry": "docs/qualification-registry.json",
-    "registryDigestSha256": "14f6245a64c5955c0c85537d2b475db3fe8b5d879c6de79f320ab1c73a085a6c",
+    "registryDigestSha256": "8addf2754356c8035e8c937b8ad7247d9b282cd9465e64ccc2cbca7e4148294d",
     "registryKind": "sandman-qualification-registry",
     "registrySchemaVersion": 1
   },

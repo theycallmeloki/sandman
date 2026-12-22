@@ -743,7 +743,7 @@ These limits constrain every claim in this document and in the M13 designs:
   [qualification-evidence.md](qualification-evidence.md#explicit-limitations)).
   The bounded RBAC/OIDC/session slice does not raise it; live IdP tests and
   adversarial/redaction/rotation qualification remain gaps.
-- `worker-fleet-placement-draining` is **L4**; the live `talos-koo-1jr` node
+- `worker-fleet-placement-draining` is **L4**; the live `worker-1` node
   qualification remains deferred and there is no live-cluster or clean-env
   fleet baseline (stub rollout/rollback only).
 - `streaming-transfer-service-spout` is **L4**; full 50 GiB / 8 GiB cgroup
