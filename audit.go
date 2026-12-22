@@ -40,19 +40,19 @@ const (
 // auditRecord is one JSONL line. Field names are stable: operators and
 // log shippers read them directly.
 type auditRecord struct {
-	Timestamp   string        `json:"timestamp"`
-	Operation   string        `json:"operation"`
-	Method      string        `json:"method"`
-	Path        string        `json:"path"`
-	SourceIP    string        `json:"source_ip"`
-	Status      int           `json:"status"`
-	DurationMS  int64         `json:"duration_ms"`
-	Actor       *auditActor   `json:"actor,omitempty"`
-	Workspace   string        `json:"workspace,omitempty"`
-	Environment string        `json:"environment,omitempty"`
-	Project     string        `json:"project,omitempty"`
-	Decision    string        `json:"decision,omitempty"`
-	Reason      string        `json:"reason,omitempty"`
+	Timestamp   string      `json:"timestamp"`
+	Operation   string      `json:"operation"`
+	Method      string      `json:"method"`
+	Path        string      `json:"path"`
+	SourceIP    string      `json:"source_ip"`
+	Status      int         `json:"status"`
+	DurationMS  int64       `json:"duration_ms"`
+	Actor       *auditActor `json:"actor,omitempty"`
+	Workspace   string      `json:"workspace,omitempty"`
+	Environment string      `json:"environment,omitempty"`
+	Project     string      `json:"project,omitempty"`
+	Decision    string      `json:"decision,omitempty"`
+	Reason      string      `json:"reason,omitempty"`
 }
 
 // auditActor is the value-free principal attribution added to mutation

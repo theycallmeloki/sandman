@@ -14,16 +14,16 @@ func TestFederationCLIStatusJSONAndHuman(t *testing.T) {
 	oldAddr := addr
 	defer func() { addr = oldAddr }()
 	status := client.FederationStatus{
-		SchemaVersion: client.FederationStatusSchemaVersion,
-		Enabled:       true,
-		Mode:          "prototype-in-process",
-		LiveFederation: false,
-		Transport:     "in-process",
-		State:         "memory-only",
-		OptIn:         client.FederationPrototypeEnv,
+		SchemaVersion:          client.FederationStatusSchemaVersion,
+		Enabled:                true,
+		Mode:                   "prototype-in-process",
+		LiveFederation:         false,
+		Transport:              "in-process",
+		State:                  "memory-only",
+		OptIn:                  client.FederationPrototypeEnv,
 		PlacementPolicyVersion: "federation-placement-v1",
-		Protocol:      1,
-		Capabilities:  []string{"federation.v1", "federation.leases"},
+		Protocol:               1,
+		Capabilities:           []string{"federation.v1", "federation.leases"},
 		Limits: client.FederationLimits{
 			LeaseTTL: "1m0s", RenewInterval: "15s", MaxClockSkew: "5s", CancelGrace: "30s",
 			HeartbeatTTL: "30s", CapabilityReportMaxAge: "1m0s", ReconciliationWindow: "5m0s",

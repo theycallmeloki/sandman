@@ -151,9 +151,20 @@ func runHelpSurface(t *testing.T, args ...string) helpSurface {
 	return helpSurface{
 		Args:     append([]string{}, args...),
 		ExitCode: code,
-		Stdout:   outB.String(),
-		Stderr:   errB.String(),
+		Stdout:   helpSurfaceNormalizeHost(outB.String()),
+		Stderr:   helpSurfaceNormalizeHost(errB.String()),
 	}
+}
+
+// helpSurfaceNormalizeHost replaces the local hostname (used as the default
+// advertised instance name) with a stable placeholder so snapshots do not
+// depend on the developer or CI host identity.
+func helpSurfaceNormalizeHost(s string) string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		return s
+	}
+	return strings.ReplaceAll(s, host, "<hostname>")
 }
 
 func helpSurfaceBaselinePath() string {
