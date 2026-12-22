@@ -371,3 +371,253 @@ func TestRecoverySummaryHumanPromotionWording(t *testing.T) {
 		t.Fatalf("none output wording wrong:\n%s", noneOut.String())
 	}
 }
+
+func TestRecoverySummaryCLIFailureClassHumanAndJSONAgreement(t *testing.T) {
+	safetyNote := "replay preflight may refuse with unreplayable items if recorded inputs, pipeline version, image digest, carried outputs, or the recorded remote worker are unavailable"
+	base := func(jobID, state string) *client.RecoverySummary {
+		return &client.RecoverySummary{
+			SchemaVersion: 1, JobID: jobID, Pipeline: "train", PipelineVersion: 2, State: state,
+			Promotion: client.RecoveryPromotion{
+				Status: client.RecoveryPromotionBlocked, Classification: "execution_failed",
+				Policy: "require", Reasons: []client.RecoveryReason{}, Warnings: []client.RecoveryWarning{},
+			},
+			SuggestedActions: []client.RecoveryAction{},
+			Preserved:        client.RecoveryPreserved{LogsAvailable: true},
+		}
+	}
+
+	complete := base("job-complete", "failure")
+	complete.Failure = client.RecoveryFailure{Category: client.RecoveryCategoryPublication, Reason: "egress: egress destination unavailable", CategorySource: client.RecoveryCategorySourceDerived}
+	complete.Counts = client.RecoveryCounts{Total: 2, Processed: 2}
+	complete.Output = client.RecoveryOutput{
+		State: client.RecoveryOutputComplete, Commit: "out-complete", Branch: "master",
+		Lifecycle: client.CommitLifecycleFinished, Publication: client.PublicationOutcomePublished,
+	}
+	complete.Promotion.Reasons = []client.RecoveryReason{{Code: "producer_failed", Blocking: true, Message: "egress: egress destination unavailable"}}
+	complete.Preserved = client.RecoveryPreserved{DatumResults: true, SuccessfulDatums: 2, OutputCommit: "out-complete", OutputLifecycle: client.CommitLifecycleFinished, ManifestID: "man-complete", LogsAvailable: true}
+	complete.SuggestedActions = []client.RecoveryAction{
+		{Kind: client.RecoveryActionInspectInputs, Label: "Inspect inputs and job evidence", Command: "sandman explain job job-complete"},
+		{Kind: client.RecoveryActionInspectLogs, Label: "Inspect logs", Command: "sandman logs job-complete"},
+	}
+
+	killed := base("job-killed", "killed")
+	killed.Failure = client.RecoveryFailure{Category: client.RecoveryCategoryCancelled, Reason: "job cancelled", CategorySource: client.RecoveryCategorySourceDerived}
+	killed.Counts = client.RecoveryCounts{Total: 3, Processed: 1, Failed: 1, Remaining: 1}
+	killed.Output = client.RecoveryOutput{
+		State: client.RecoveryOutputAbandoned, Commit: "out-killed", Branch: "master",
+		Lifecycle: client.CommitLifecycleFinished, Publication: client.PublicationOutcomePublished,
+		Empty: true,
+	}
+	killed.Promotion.Reasons = []client.RecoveryReason{
+		{Code: "producer_cancelled", Blocking: true, Message: "producer execution was cancelled"},
+		{Code: "producer_killed", Blocking: true, Message: "job cancelled"},
+	}
+	killed.Preserved = client.RecoveryPreserved{DatumResults: true, SuccessfulDatums: 1, OutputCommit: "out-killed", OutputLifecycle: client.CommitLifecycleFinished, ManifestID: "man-killed", LogsAvailable: true}
+	killed.SuggestedActions = []client.RecoveryAction{
+		{Kind: client.RecoveryActionInspectInputs, Label: "Inspect inputs and job evidence", Command: "sandman explain job job-killed"},
+		{Kind: client.RecoveryActionInspectLogs, Label: "Inspect logs", Command: "sandman logs job-killed"},
+		{Kind: client.RecoveryActionInspectFailedDatums, Label: "Inspect failed datums", Command: "sandman datum list job-killed"},
+		{Kind: client.RecoveryActionRetryFailed, Label: "Retry failed datums with a failed-only replay", Command: "sandman job replay job-killed --failed-only", SafetyNote: safetyNote},
+	}
+
+	timeout := base("job-timeout", "killed")
+	timeout.Failure = client.RecoveryFailure{Category: client.RecoveryCategoryTimeout, Reason: "job_timeout: execution deadline exceeded", CategorySource: client.RecoveryCategorySourceDerived}
+	timeout.Output = client.RecoveryOutput{State: client.RecoveryOutputNone}
+	timeout.Promotion.Status = client.RecoveryPromotionNotApplicable
+	timeout.Promotion.Reasons = []client.RecoveryReason{
+		{Code: "producer_killed", Blocking: true, Message: "job_timeout: execution deadline exceeded"},
+		{Code: "timeout", Blocking: true, Message: "producer execution exceeded its deadline"},
+	}
+	timeout.Preserved = client.RecoveryPreserved{ManifestID: "man-timeout", LogsAvailable: false}
+	timeout.SuggestedActions = []client.RecoveryAction{
+		{Kind: client.RecoveryActionInspectInputs, Label: "Inspect inputs and job evidence", Command: "sandman explain job job-timeout"},
+	}
+
+	noOutput := base("job-nooutput", "failure")
+	noOutput.Failure = client.RecoveryFailure{Category: client.RecoveryCategoryInputEnvironment, Reason: "context preflight: missing input binding", CategorySource: client.RecoveryCategorySourceDerived}
+	noOutput.Output = client.RecoveryOutput{State: client.RecoveryOutputNone}
+	noOutput.Promotion.Status = client.RecoveryPromotionNotApplicable
+	noOutput.Promotion.Reasons = []client.RecoveryReason{{Code: "producer_failed", Blocking: true, Message: "context preflight: missing input binding"}}
+	noOutput.Preserved = client.RecoveryPreserved{ManifestID: "man-nooutput", LogsAvailable: true}
+	noOutput.SuggestedActions = []client.RecoveryAction{
+		{Kind: client.RecoveryActionInspectInputs, Label: "Inspect inputs and job evidence", Command: "sandman explain job job-nooutput"},
+		{Kind: client.RecoveryActionInspectLogs, Label: "Inspect logs", Command: "sandman logs job-nooutput"},
+	}
+
+	quality := base("job-quality", "failure")
+	quality.Failure = client.RecoveryFailure{Category: client.RecoveryCategoryQualityRejected, Reason: "quality gate failed: row count mismatch", CategorySource: client.RecoveryCategorySourceDerived}
+	quality.Counts = client.RecoveryCounts{Total: 2, Processed: 2}
+	quality.Output = client.RecoveryOutput{
+		State: client.RecoveryOutputAbandoned, Commit: "out-quality", Branch: "master",
+		Lifecycle: client.CommitLifecycleAbandoned, Publication: client.PublicationOutcomeQuarantined,
+	}
+	quality.Promotion.Classification = "quality_rejected"
+	quality.Promotion.Reasons = []client.RecoveryReason{
+		{Code: "not_published", Blocking: true, Message: "output revision was not published"},
+		{Code: "producer_failed", Blocking: true, Message: "quality gate failed: row count mismatch"},
+		{Code: "quality_rejected", Blocking: true, Message: "quality gate failed"},
+	}
+	quality.Preserved = client.RecoveryPreserved{
+		DatumResults: true, SuccessfulDatums: 2, OutputCommit: "out-quality",
+		OutputLifecycle: client.CommitLifecycleAbandoned, ManifestID: "man-quality", LogsAvailable: true,
+		Quarantine: &client.RecoveryQuarantine{
+			Repository: "quarantine", Branch: "quarantine-job-quality", PathPrefix: ".quarantine", Commit: "qc1",
+		},
+	}
+	quality.SuggestedActions = []client.RecoveryAction{
+		{Kind: client.RecoveryActionInspectInputs, Label: "Inspect inputs and job evidence", Command: "sandman explain job job-quality"},
+		{Kind: client.RecoveryActionInspectLogs, Label: "Inspect logs", Command: "sandman logs job-quality"},
+	}
+
+	cases := []struct {
+		name       string
+		summary    *client.RecoverySummary
+		wantLines  []string
+		notContain []string
+	}{
+		{
+			name:    "complete",
+			summary: complete,
+			wantLines: []string{
+				"recovery:",
+				"  failure: publication — egress: egress destination unavailable",
+				"  counts: total=2 processed=2 recovered=0 failed=0 skipped=0 remaining=0",
+				"  output: complete (commit=out-complete lifecycle=finished publication=published)",
+				"  promotion: blocked (producer_failed)",
+				"  preserved: successfulDatums=2 output=out-complete (finished) manifest=man-complete logs=available",
+				"    - Inspect logs: sandman logs job-complete",
+			},
+			notContain: []string{"inspect partial", "Retry failed datums", "warning:", "note:"},
+		},
+		{
+			name:    "killed",
+			summary: killed,
+			wantLines: []string{
+				"  failure: cancelled — job cancelled",
+				"  counts: total=3 processed=1 recovered=0 failed=1 skipped=0 remaining=1",
+				"  output: abandoned (commit=out-killed lifecycle=finished publication=published)",
+				"  promotion: blocked (producer_cancelled, producer_killed)",
+				"  preserved: successfulDatums=1 output=out-killed (finished) manifest=man-killed logs=available",
+				"    - Inspect failed datums: sandman datum list job-killed",
+				"    - Retry failed datums with a failed-only replay: sandman job replay job-killed --failed-only",
+				"      warning: creates a new job on a replay branch; does not retry this job in place",
+				"      note: " + safetyNote,
+			},
+			notContain: []string{"Inspect partial output", "output: partial"},
+		},
+		{
+			name:    "timeout",
+			summary: timeout,
+			wantLines: []string{
+				"  failure: timeout — job_timeout: execution deadline exceeded",
+				"  counts: total=0 processed=0 recovered=0 failed=0 skipped=0 remaining=0",
+				"  output: none",
+				"  promotion: not_applicable (no output revision)",
+				"  preserved: successfulDatums=0 manifest=man-timeout logs=unavailable",
+				"    - Inspect inputs and job evidence: sandman explain job job-timeout",
+			},
+			notContain: []string{"output: complete", "Inspect logs", "Retry failed datums"},
+		},
+		{
+			name:    "no-output",
+			summary: noOutput,
+			wantLines: []string{
+				"  failure: input_or_environment — context preflight: missing input binding",
+				"  output: none",
+				"  promotion: not_applicable (no output revision)",
+				"  preserved: successfulDatums=0 manifest=man-nooutput logs=available",
+				"    - Inspect logs: sandman logs job-nooutput",
+			},
+			notContain: []string{"output: complete", "Retry failed datums"},
+		},
+		{
+			name:    "quality rejection",
+			summary: quality,
+			wantLines: []string{
+				"  failure: quality_rejected — quality gate failed: row count mismatch",
+				"  output: abandoned (commit=out-quality lifecycle=abandoned publication=quarantined)",
+				"  promotion: blocked (not_published, producer_failed, quality_rejected)",
+				"  preserved: successfulDatums=2 output=out-quality (abandoned) quarantine=quarantine@quarantine-job-quality:.quarantine (commit=qc1) manifest=man-quality logs=available",
+			},
+			notContain: []string{"Inspect partial output", "Retry failed datums", "output: partial"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			summary := tc.summary
+			job := recoveryCLIJob(summary)
+			job.ID, job.State, job.Reason = summary.JobID, summary.State, summary.Failure.Reason
+			job.OutputCommit = summary.Output.Commit
+			explain := recoveryCLIExplain(summary)
+			explain.ID, explain.State, explain.Reason = summary.JobID, summary.State, summary.Failure.Reason
+			explain.OutputCommit = summary.Output.Commit
+			if summary.State == "killed" {
+				explain.Outcome = "killed"
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/v1/jobs/" + summary.JobID:
+					_ = json.NewEncoder(w).Encode(job)
+				case "/api/v1/explain/job/" + summary.JobID:
+					_ = json.NewEncoder(w).Encode(explain)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+
+			var jobRecovery, explainRecovery map[string]any
+			for _, tc := range []struct {
+				args []string
+				dest *map[string]any
+			}{
+				{[]string{"job", "inspect", summary.JobID, "--json"}, &jobRecovery},
+				{[]string{"explain", "job", summary.JobID, "--json"}, &explainRecovery},
+			} {
+				out, errOut, code := runAssessmentCLI(t, srv, nil, tc.args...)
+				if code != 0 || errOut != "" {
+					t.Fatalf("%v exit=%d stderr=%q", tc.args, code, errOut)
+				}
+				var doc map[string]any
+				if err := json.Unmarshal([]byte(out), &doc); err != nil {
+					t.Fatalf("%v invalid JSON: %v\n%s", tc.args, err, out)
+				}
+				rec, ok := doc["recovery"].(map[string]any)
+				if !ok {
+					t.Fatalf("%v missing recovery: %v", tc.args, doc)
+				}
+				*tc.dest = rec
+			}
+			if !jsonEqual(jobRecovery, explainRecovery) {
+				t.Fatalf("job/explain recovery mismatch:\n%v\n%v", jobRecovery, explainRecovery)
+			}
+			if jobRecovery["failure"].(map[string]any)["category"] != summary.Failure.Category ||
+				jobRecovery["output"].(map[string]any)["state"] != summary.Output.State ||
+				jobRecovery["promotion"].(map[string]any)["status"] != summary.Promotion.Status {
+				t.Fatalf("recovery JSON does not match expected class: %v", jobRecovery)
+			}
+
+			for _, args := range [][]string{
+				{"job", "inspect", summary.JobID},
+				{"explain", "job", summary.JobID},
+			} {
+				human, errOut, code := runAssessmentCLI(t, srv, nil, args...)
+				if code != 0 || errOut != "" {
+					t.Fatalf("%v exit=%d stderr=%q", args, code, errOut)
+				}
+				for _, want := range tc.wantLines {
+					if !strings.Contains(human, want) {
+						t.Fatalf("%v human missing %q:\n%s", args, want, human)
+					}
+				}
+				for _, forbidden := range tc.notContain {
+					if strings.Contains(human, forbidden) {
+						t.Fatalf("%v human contains forbidden %q:\n%s", args, forbidden, human)
+					}
+				}
+			}
+		})
+	}
+}
