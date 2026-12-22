@@ -11,7 +11,11 @@ benchmark suite (including the 10 GiB transfer scenarios), the docker-backed
 conformance suite, or cluster smoke checks. Those remain separate CI/nightly
 or opt-in release-review jobs, documented in
 [`correctness-invariants.md`](../architecture/correctness-invariants.md) and
-[`benchmarks.md`](benchmarks.md).
+[`benchmarks.md`](benchmarks.md). For the per-contract mapping from
+`correctness-invariants.md` to verifying tests, files, Make targets, and
+qualification gates, see
+[`regression-coverage-map.md`](regression-coverage-map.md); this page remains
+authoritative for gate commands, failure labels, and CI/release wiring.
 
 ## Gate inventory
 

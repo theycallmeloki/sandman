@@ -9,10 +9,12 @@ behavior-named fixture carries its finding and invariant directly in
 
 The cross-feature matrix and specialized deeper coverage remain
 in [`historical-execution-regressions.md`](historical-execution-regressions.md) and the
-existing regression files listed there. The new fixture file provides one
-compact permanent entry point per finding and closes the previously
-documented B9/B10 fixture gap (bounded backfill metadata scaling and
-persistent-state ownership).
+existing regression files listed there. `historical_execution_regression_test.go`
+provides one compact permanent entry point per behavior, including bounded
+backfill metadata scaling and persistent-state ownership alongside the
+earlier fixtures. The canonical invariant-to-test and qualification-gate index
+is [`regression-coverage-map.md`](regression-coverage-map.md); this page
+remains the detailed compact-fixture map.
 
 ## Commands
 
