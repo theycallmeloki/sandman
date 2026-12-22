@@ -199,9 +199,12 @@ owner, with architecture owner review
   miss, entries evict by age/LRU, and workers report only digests/counters
   ([worker-cache.md](worker-cache.md#configuration),
   [cache.go](../internal/cache/cache.go)).
-- Locality scheduling (`placement-policy-v1`) uses cached bytes, transfer
-  estimate, and other bounded factors; stale cache reports credit zero; hints
-  never relax hard constraints ([worker-placement.md](worker-placement.md#decision-phases)).
+- Locality scheduling (`placement-policy-v1`, opt-in `placement-policy-v2`
+  predictive headroom, and opt-in `placement-policy-v3` modeled transfer cost
+  paths) uses cached bytes, transfer estimates, and other bounded factors;
+  stale cache/locality/object-store inputs never earn optimistic credit; hints
+  never relax hard constraints and modeled savings are labeled non-observations
+  ([worker-placement.md](worker-placement.md#opt-in-locality-aware-scheduling-and-transfer-cost-model-v3)).
 - The cloud/object-store connector abstraction is **source-only**:
   `ObjectClient` exposes list/open/close and stages verified bytes into local
   CAS; there is no write/put/delete destination API and no shared input store

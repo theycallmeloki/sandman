@@ -445,10 +445,13 @@ diagnosis findings with measured evidence, missing items, advisory actions,
 and truncation. History is opt-in, bounded, disabled by default, and lives
 under the declared `capacity/` state root; backups/restore/reset/GC follow
 [state-ownership.md](state-ownership.md). Predictive
-`placement-policy-v2` is an explicit opt-in via `capacity set`; v1 remains
-the default and stored decisions stay explainable via
-`sandman explain placement <job-id>`. See
-[capacity-planning.md](capacity-planning.md).
+`placement-policy-v2` and the locality-aware `placement-policy-v3` transfer
+cost model are explicit opt-ins via `capacity set`; v1 remains the default
+and stored decisions stay explainable via
+`sandman explain placement <job-id>`. v3 locality plans are labeled `modeled`
+with a non-observation caveat; see
+[capacity-planning.md](capacity-planning.md) and
+[worker-placement.md](worker-placement.md).
 
 ### Notifications
 

@@ -254,6 +254,24 @@ corrupt, or extra entries.
   leftovers remain derived data for operator cleanup. Restoring a pre-feature
   backup boots with the root absent (disabled, no-op migration).
 
+## Locality cost-model hint (placement-policy-v3)
+
+The placement cost model accepts an optional, fail-closed object-store hint
+(`PlacementObjectStoreHint`) when `placement-policy-v3` is enabled. The hint
+is advisory planning input only: it is not a worker read transport and
+changes no authority, manifest, backup, GC, or verification behavior. A
+shared object-store path is modeled only when the hint is explicitly enabled,
+available, fresh (`measured` within `metricsTTL` or `configured`),
+coverage-known for the input digest, has a known rate no slower than the
+control-plane baseline, and is labeled `modeled` / `observed: false` with an
+explicit non-observation caveat. Unknown coverage/rate, stale hints, disabled
+hints, or the shipped runtime (which reports `worker_direct_read_unsupported`
+because no direct worker read path exists) leave the path unavailable and
+route modeled bytes over `control_plane_stream`. In `locality.mode=strict`,
+stale or unknown hints that claim availability are refused with
+`locality_stale`/`locality_unknown`. See
+[worker-placement.md](worker-placement.md#opt-in-locality-aware-scheduling-and-transfer-cost-model-v3).
+
 ## Failure semantics and limits
 
 | Condition | Detection | Behavior |

@@ -1430,7 +1430,11 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 			request.InputFiles = p.d.placementInputFiles(pl, rec)
 			inputsComputed = true
 		}
-		policy, history := p.d.placementPolicyContext(time.Now())
+		now := time.Now()
+		policy, history := p.d.placementPolicyContext(now)
+		if policy.Version == PlacementPolicyVersionV3 && policy.LocalityEnabled {
+			request.ObjectStore = p.d.placementObjectStoreHint(now)
+		}
 		h, gpus, lease, dec, ok := p.d.hosts.pickAndReserveScoredWith(request, policy, history)
 		if ok {
 			hostName := h.Name

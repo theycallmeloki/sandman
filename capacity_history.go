@@ -190,20 +190,23 @@ func normalizeCapacityConfig(cfg *client.CapacityConfig) (capacityConfigParsed, 
 		return capacityConfigParsed{}, fmt.Errorf("forecast.minSamples must be in [3, 60]")
 	}
 	switch cfg.Scheduling.PolicyVersion {
-	case client.CapacitySchedulingV1, client.CapacitySchedulingV2:
+	case client.CapacitySchedulingV1, client.CapacitySchedulingV2, client.CapacitySchedulingV3:
 	default:
-		return capacityConfigParsed{}, fmt.Errorf("scheduling.policyVersion must be %q or %q", client.CapacitySchedulingV1, client.CapacitySchedulingV2)
+		return capacityConfigParsed{}, fmt.Errorf("scheduling.policyVersion must be %q, %q, or %q", client.CapacitySchedulingV1, client.CapacitySchedulingV2, client.CapacitySchedulingV3)
 	}
 	switch cfg.Scheduling.PredictionMode {
 	case client.CapacityPredictionAdvisory, client.CapacityPredictionStrict:
 	default:
 		return capacityConfigParsed{}, fmt.Errorf("scheduling.predictionMode must be %q or %q", client.CapacityPredictionAdvisory, client.CapacityPredictionStrict)
 	}
-	if cfg.Scheduling.PolicyVersion == client.CapacitySchedulingV1 && cfg.Scheduling.PredictionMode == client.CapacityPredictionStrict {
+	if cfg.Scheduling.PredictionMode == client.CapacityPredictionStrict && cfg.Scheduling.PolicyVersion != client.CapacitySchedulingV2 {
 		return capacityConfigParsed{}, fmt.Errorf("predictionMode %q requires %s", client.CapacityPredictionStrict, client.CapacitySchedulingV2)
 	}
 	if cfg.Scheduling.PolicyVersion == client.CapacitySchedulingV2 && !cfg.History.Enabled {
 		return capacityConfigParsed{}, fmt.Errorf("%s requires history.enabled=true", client.CapacitySchedulingV2)
+	}
+	if err := normalizeCapacityLocalityConfig(&cfg.Scheduling); err != nil {
+		return capacityConfigParsed{}, err
 	}
 	return capacityConfigParsed{
 		SampleInterval: interval, MaxAge: maxAge, MaxBytes: cfg.History.MaxBytes,
@@ -211,6 +214,63 @@ func normalizeCapacityConfig(cfg *client.CapacityConfig) (capacityConfigParsed, 
 		MaxHosts: cfg.History.MaxHosts, ForecastWindow: window, ForecastHorizon: horizon,
 		MinSamples: cfg.Forecast.MinSamples,
 	}, nil
+}
+
+// normalizeCapacityLocalityConfig enforces the opt-in placement-policy-v3
+// locality contract: the locality block is optional/disabled for v1/v2 and
+// required+enabled for v3; hints are bounded and normalized deterministically.
+func normalizeCapacityLocalityConfig(sc *client.CapacitySchedulingConfig) error {
+	loc := sc.Locality
+	if loc == nil {
+		if sc.PolicyVersion == client.CapacitySchedulingV3 {
+			return fmt.Errorf("%s requires scheduling.locality.enabled=true", client.CapacitySchedulingV3)
+		}
+		return nil
+	}
+	loc.Mode = strings.TrimSpace(loc.Mode)
+	if loc.Mode == "" {
+		loc.Mode = client.CapacityLocalityAdvisory
+	}
+	switch loc.Mode {
+	case client.CapacityLocalityAdvisory, client.CapacityLocalityStrict:
+	default:
+		return fmt.Errorf("scheduling.locality.mode must be %q or %q", client.CapacityLocalityAdvisory, client.CapacityLocalityStrict)
+	}
+	loc.PreferredZone = strings.TrimSpace(loc.PreferredZone)
+	if len(loc.PreferredZone) > 128 {
+		return fmt.Errorf("scheduling.locality.preferredZone must be at most 128 characters")
+	}
+	if len(loc.HostZones) > 256 {
+		return fmt.Errorf("scheduling.locality.hostZones must contain at most 256 hosts")
+	}
+	if len(loc.HostZones) > 0 {
+		clean := make(map[string]string, len(loc.HostZones))
+		for host, zone := range loc.HostZones {
+			h := strings.TrimSpace(host)
+			z := strings.TrimSpace(zone)
+			if h == "" || len(h) > 128 {
+				return fmt.Errorf("scheduling.locality.hostZones contains an invalid host name")
+			}
+			if z == "" || len(z) > 128 {
+				return fmt.Errorf("scheduling.locality.hostZones entry %q must name a zone of at most 128 characters", h)
+			}
+			clean[h] = z
+		}
+		loc.HostZones = clean
+	}
+	if !loc.Enabled {
+		if sc.PolicyVersion == client.CapacitySchedulingV3 {
+			return fmt.Errorf("%s requires scheduling.locality.enabled=true", client.CapacitySchedulingV3)
+		}
+		if loc.PreferredZone != "" || len(loc.HostZones) > 0 {
+			return fmt.Errorf("scheduling.locality hints require locality.enabled=true")
+		}
+		return nil
+	}
+	if sc.PolicyVersion != client.CapacitySchedulingV3 {
+		return fmt.Errorf("scheduling.locality.enabled=true requires policyVersion %q", client.CapacitySchedulingV3)
+	}
+	return nil
 }
 
 func decodeStrictCapacityConfig(raw []byte) (client.CapacityConfig, capacityConfigParsed, error) {
@@ -282,6 +342,18 @@ func (d *daemon) capacityManager() (*capacityManager, error) {
 }
 
 func cloneCapacityConfig(cfg client.CapacityConfig) client.CapacityConfig {
+	if cfg.Scheduling.Locality != nil {
+		loc := *cfg.Scheduling.Locality
+		if len(loc.HostZones) > 0 {
+			loc.HostZones = make(map[string]string, len(loc.HostZones))
+			for k, v := range cfg.Scheduling.Locality.HostZones {
+				loc.HostZones[k] = v
+			}
+		} else {
+			loc.HostZones = nil
+		}
+		cfg.Scheduling.Locality = &loc
+	}
 	return cfg
 }
 

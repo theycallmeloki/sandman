@@ -172,6 +172,104 @@ horizon, predicted ratio/points, unknown metrics); explain renders the
 stored snapshot verbatim. Rollback to v1 via config affects future decisions
 only and stored decisions remain readable.
 
+## Opt-in locality-aware scheduling and transfer cost model v3
+
+`placement-policy-v3` is an explicit opt-in via the capacity config
+(`scheduling.policyVersion: "placement-policy-v3"` with
+`scheduling.locality.enabled: true`). Disabled, missing, or v1/v2 configs
+keep the exact existing placement behavior, weights, tie-breaks, and stored
+decision shape; no locality plan field is emitted and no new state root is
+created. v3 keeps the v1 total weight of 1000 and the same factor weights,
+but its transfer factor and explain evidence use a deterministic modeled
+transfer-path plan instead of the single uncached-bytes estimate.
+
+### Config and hints
+
+```json
+{
+  "scheduling": {
+    "policyVersion": "placement-policy-v3",
+    "predictionMode": "advisory",
+    "locality": {
+      "enabled": true,
+      "mode": "advisory",
+      "preferredZone": "zone-a",
+      "hostZones": {"worker-a": "zone-a", "worker-b": "zone-b"}
+    }
+  }
+}
+```
+
+- `locality.enabled` is required for v3 and must be false/absent for v1/v2;
+  `locality.mode` is `advisory` (default) or `strict`.
+- `preferredZone` and `hostZones` are explicit operator locality hints:
+  bounded to 256 host→zone entries, names/zones trimmed and limited to 128
+  characters. They live in the existing `capacity/config.json` root; no new
+  state root or worker protocol is introduced.
+- Deterministic cost inputs also include the frozen host registry snapshot
+  (fresh/stale link rate and cache report), measured vs configured labels,
+  and an optional object-store hint. The shipped daemon reports a configured
+  mirror as unavailable (`worker_direct_read_unsupported`) because no worker
+  direct-read transport exists in this tree; the hint is advisory and
+  fail-closed, never a claim that a path is implemented.
+- Request-level measured hints (`host_zone`/`preferred_zone` with `measured`
+  source and timestamp) are fresh only within `metricsTTL` (60 s default);
+  configured hints are current. Unknown sources, invalid zones, stale
+  measured hints, and malformed inputs are ignored fail-closed.
+
+### Modeled transfer paths and cost reduction
+
+For every eligible candidate, v3 plans at most three bounded paths in fixed
+order:
+
+| Path | Use | Cost/rate evidence |
+|---|---|---|
+| `worker_cache` | Input digests present in a fresh cache-enabled report (the implemented `cacheRef` path). | `TransferBytes=0`, local read, reason `fresh_cache_report`. Stale/disabled reports never count. |
+| `shared_object_store` | Modeled only when an explicit object-store hint is enabled, available, fresh, coverage-known, covers the digest, and its rate is no slower than the control-plane baseline. | Rate/source from the hint (`measured`/`configured`); unavailable otherwise (`disabled`, `worker_direct_read_unsupported`, `coverage_unknown`, `rate_unknown`, `hint_stale`, `slower_than_baseline`, `no_covered_inputs`). |
+| `control_plane_stream` | Authoritative streaming fallback and default transport; always available. | `min(host link, source read)` baseline rate; measured/configured/default labeled; stale host link falls back to the `100 MiB/s` default with `baselineRateStale=true`. |
+
+The plan reports input bytes, baseline bytes/seconds, modeled bytes/seconds,
+modeled bytes saved (network bytes avoided by cache hits), modeled
+control-plane bytes/saved (also includes shared-store reads), exact rational
+seconds, and basis-point reductions. Cache hits reduce both transferred bytes
+and modeled seconds; a shared-store hint reduces control-plane relay bytes and
+modeled time while the worker still reads those bytes from the shared store.
+The plan is advisory scheduling/planning evidence only: it never changes the
+actual data transport, object authority, verification, cache fallback, or
+lease behavior.
+
+### Failed/stale semantics and refusal output
+
+- Advisory mode never fabricates locality: stale cache reports route bytes
+  over the control-plane stream, stale/unknown object-store hints are
+  unavailable, unknown/stale/absent locality hints yield no match, and
+  default/stale rates are explicitly labeled.
+- Strict mode (`locality.mode: "strict"`) fails closed before scoring when a
+  candidate lacks required known locality/cost inputs: missing link rate
+  (`locality_unknown`), stale link/cache/locality/object-store hint
+  (`locality_stale`), unknown locality zone or object-store coverage/rate
+  (`locality_unknown`). Rejections include observed/requested/detail fields
+  and a deterministic `waitingReason`; admin drain/disable, hard constraints,
+  labels, GPU fit, known capacity, and explicit pins still run first, and a
+  pin cannot bypass a strict locality refusal.
+- A fresh locality zone match (configured or measured, equal to the fresh
+  preferred zone) is a deterministic tie-break step
+  (`tie_break_locality`) after the existing score/tie-break factors and
+  before host name. It never relaxes a hard constraint.
+
+### Explain and caveats
+
+Stored v3 decisions add `factors.locality` (and additive transfer modeled
+fields) containing `measurement: "modeled"`, `observed: false`, an explicit
+caveat that numbers are **not** observed transfer measurements, input
+statuses/sources (`workerHint`, `cacheHint`, `objectStoreHint`,
+`localityHint`, baseline rate/source/stale), bounded `paths[]`, byte/time
+baselines and modeled savings, reduction basis points, and `localityMatch`.
+Explain renders the stored snapshot verbatim without re-scoring; digests,
+worker addresses, and host paths are never emitted. Tests prove modeled
+cache/shared-store reduction (`locality_cost_test.go`); no fleet-scale
+observed hit rate or WAN transfer measurement is claimed.
+
 ## Administrative drain
 
 Operators can stop new placement on a host without interrupting in-flight

@@ -16,8 +16,11 @@ const (
 	CapacityForecastPolicyV1     = "capacity-forecast-v1"
 	CapacitySchedulingV1         = "placement-policy-v1"
 	CapacitySchedulingV2         = "placement-policy-v2"
+	CapacitySchedulingV3         = "placement-policy-v3"
 	CapacityPredictionAdvisory   = "advisory"
 	CapacityPredictionStrict     = "strict"
+	CapacityLocalityAdvisory     = "advisory"
+	CapacityLocalityStrict       = "strict"
 	CapacityMeasurementMeasured  = "measured"
 	CapacityEstimateEstimated    = "estimated"
 )
@@ -48,8 +51,21 @@ type CapacityForecastConfig struct {
 }
 
 type CapacitySchedulingConfig struct {
-	PolicyVersion  string `json:"policyVersion"`
-	PredictionMode string `json:"predictionMode"`
+	PolicyVersion  string                  `json:"policyVersion"`
+	PredictionMode string                  `json:"predictionMode"`
+	Locality       *CapacityLocalityConfig `json:"locality,omitempty"`
+}
+
+// CapacityLocalityConfig is the opt-in placement-policy-v3 locality-aware
+// scheduling and transfer cost model configuration. It is nil/disabled by
+// default, preserving placement-policy-v1 and placement-policy-v2 behavior.
+// HostZones and PreferredZone are explicit operator locality hints bounded to
+// 256 host→zone entries; no new worker protocol or state root is required.
+type CapacityLocalityConfig struct {
+	Enabled       bool              `json:"enabled"`
+	Mode          string            `json:"mode,omitempty"`
+	PreferredZone string            `json:"preferredZone,omitempty"`
+	HostZones     map[string]string `json:"hostZones,omitempty"`
 }
 
 // CapacityReport is built deterministically from a point-in-time snapshot;

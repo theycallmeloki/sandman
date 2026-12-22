@@ -248,3 +248,71 @@ func TestExplainPlacementCLIStructuredErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestExplainPlacementCLIV3LocalityPlan(t *testing.T) {
+	rep := placementExplainTestReport()
+	rep.PlacementDecision.ScoringPolicyVersion = "placement-policy-v3"
+	ch := rep.PlacementDecision.Chosen
+	ch.Factors.Transfer.Measurement = "modeled"
+	ch.Factors.Transfer.ModeledTransferBytes = 0
+	ch.Factors.Transfer.ModeledControlPlaneBytes = 0
+	ch.Factors.Transfer.ModeledBytesSaved = 1048576000
+	ch.Factors.Transfer.ModeledSeconds = 0
+	ch.Factors.Transfer.ModeledSecondsExact = "0"
+	ch.Factors.Locality = &client.PlacementLocalityPlan{
+		PolicyVersion: "locality-cost-model-v1", Measurement: "modeled", Observed: false,
+		Caveat: "modeled from declared or measured locality/cache/object-store hints and configured/default rates; not an observed transfer measurement",
+		Inputs: client.PlacementLocalityInputs{
+			WorkerHint: "known", CacheHint: "fresh", ObjectStoreHint: "disabled",
+			LocalityHint: "matched", LocalityZone: "zone-a", LocalitySource: "configured",
+			PreferredZone: "zone-a", BaselineRateBytesPerSec: 209715200, BaselineRateSource: "measured",
+		},
+		Paths: []client.PlacementTransferPath{{
+			Name: "worker_cache", Status: "planned", Reason: "fresh_cache_report",
+			Bytes: 1048576000, TransferBytes: 0, RateSource: "local",
+			EstimatedSeconds: 0, SecondsExact: "0/1", EstimateSource: "modeled",
+		}, {
+			Name: "control_plane_stream", Status: "fallback", Reason: "not_needed",
+			Bytes: 0, TransferBytes: 0, RateBytesPerSec: 209715200, RateSource: "measured",
+			EstimatedSeconds: 0, SecondsExact: "0", EstimateSource: "modeled",
+		}},
+		InputBytes: 1048576000, BaselineBytes: 1048576000, BaselineControlPlaneBytes: 1048576000,
+		ModeledBytes: 0, ModeledControlPlaneBytes: 0, ModeledBytesSaved: 1048576000,
+		ModeledControlPlaneBytesSaved: 1048576000,
+		BaselineSeconds:               5, BaselineSecondsExact: "5",
+		ModeledSeconds: 0, ModeledSecondsExact: "0",
+		ModeledSecondsSaved: 5, ModeledSecondsSavedExact: "5",
+		ModeledBytesReductionBasisPoints: 10000, ModeledTimeReductionBasisPoints: 10000,
+		LocalityMatch: true,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(rep)
+	}))
+	defer srv.Close()
+	SetAddr(strings.TrimPrefix(srv.URL, "http://"))
+	SetAuth("", "")
+	var out, errB bytes.Buffer
+	explainJSON = false
+	cmd := newExplainPlacementCmd()
+	cmd.SetOut(&out)
+	cmd.SetErr(&errB)
+	cmd.SetArgs([]string{"job-1"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("explain v3 human: %v stderr=%s", err, errB.String())
+	}
+	human := out.String()
+	for _, want := range []string{
+		"policy=placement-policy-v3", "modeled: measurement=modeled",
+		"locality: policy=locality-cost-model-v1 measurement=modeled observed=false",
+		"bytesSaved=1048576000", "bytesReductionBasisPoints=10000",
+		"inputs: workerHint=known cacheHint=fresh objectStoreHint=disabled", "localityHint=matched",
+		"path worker_cache: status=planned reason=fresh_cache_report",
+		"path control_plane_stream: status=fallback reason=not_needed",
+		"caveat: modeled from declared or measured",
+	} {
+		if !strings.Contains(human, want) {
+			t.Fatalf("explain v3 human missing %q:\n%s", want, human)
+		}
+	}
+}

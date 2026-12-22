@@ -214,6 +214,12 @@ func renderCapacityConfig(w io.Writer, cfg client.CapacityConfig) {
 		cfg.Forecast.Window, cfg.Forecast.Horizon, cfg.Forecast.MinSamples)
 	_, _ = fmt.Fprintf(w, "  scheduling: policyVersion=%s predictionMode=%s\n",
 		cfg.Scheduling.PolicyVersion, cfg.Scheduling.PredictionMode)
+	if loc := cfg.Scheduling.Locality; loc != nil {
+		_, _ = fmt.Fprintf(w, "  locality: enabled=%t mode=%s preferredZone=%s hostZones=%d\n",
+			loc.Enabled, loc.Mode, loc.PreferredZone, len(loc.HostZones))
+	} else {
+		_, _ = fmt.Fprintf(w, "  locality: enabled=false mode=%s\n", client.CapacityLocalityAdvisory)
+	}
 }
 
 func renderCapacitySampleResult(w io.Writer, res client.CapacitySampleResult) {

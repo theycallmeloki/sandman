@@ -65,6 +65,14 @@ reported.
   ineligible host eligible. With no hints (or no cached hosts) ordering is
   unchanged and deterministic.
 
+- **Locality cost model (opt-in).** `placement-policy-v3`
+  (`scheduling.locality.enabled=true`) models the verified cache path first:
+  a fresh cache report turns matching input bytes into a `worker_cache` path
+  with zero transferred bytes and an explicitly `modeled` (never observed)
+  savings/time estimate; stale reports route over the control-plane stream
+  with no optimistic credit. See
+  [worker-placement.md](worker-placement.md#opt-in-locality-aware-scheduling-and-transfer-cost-model-v3).
+
 ## Metrics
 
 `GET /api/v1/metrics` emits fleet-wide, label-free series aggregated across
