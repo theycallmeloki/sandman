@@ -50,6 +50,9 @@ type Settlement struct {
 	// deterministic terminal reason. It takes precedence over a late
 	// quality/egress/settlement outcome.
 	Deadline func() (bool, string)
+	// BeforePublish seals durable producer evidence after output assembly
+	// and before the revision becomes visible.
+	BeforePublish func(commitID string, empty bool, publishErr error) error
 }
 
 func (s *Settlement) context() context.Context {
@@ -185,15 +188,16 @@ func (s *Settlement) saveDedupBestEffort(stage string) {
 
 func (s *Settlement) output(open client.Commit, empty, killed bool, after func(client.Commit, error)) Output {
 	return Output{
-		Repo:       s.OutputRepo,
-		Branch:     s.OutputBranch,
-		Provenance: s.provenance(),
-		Open:       open,
-		Dir:        s.OutputDir,
-		Empty:      empty,
-		Killed:     killed,
-		Manual:     s.Rec.Manual() || !s.downstreamEnabled(),
-		After:      after,
+		Repo:          s.OutputRepo,
+		Branch:        s.OutputBranch,
+		Provenance:    s.provenance(),
+		Open:          open,
+		Dir:           s.OutputDir,
+		Empty:         empty,
+		Killed:        killed,
+		Manual:        s.Rec.Manual() || !s.downstreamEnabled(),
+		BeforePublish: s.BeforePublish,
+		After:         after,
 	}
 }
 
@@ -346,6 +350,11 @@ func (s *Settlement) SuccessOutput(open client.Commit, killed bool) {
 		_ = why
 		s.ExecutionFailure(open, true, "", nil)
 		return
+	}
+	// Stamp the terminal finished time before the revision becomes visible;
+	// the terminal success record preserves this timestamp.
+	if s.Rec.Finished() == "" && s.Recorder != nil {
+		s.Rec.SetFinished(s.Recorder.now())
 	}
 	s.publish(open, false, killed, s.CompleteSuccess)
 }

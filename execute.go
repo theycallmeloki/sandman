@@ -113,6 +113,9 @@ func (p jobPublisher) Publish(pub *jobs.Publication) (client.Commit, error) {
 			}
 		}
 		cp.Empty = pub.Empty
+		if pub.BeforeFinish != nil {
+			return pub.BeforeFinish(commitID, cp.Empty)
+		}
 		return nil
 	}
 	return p.d.publishCommit(cp)

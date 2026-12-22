@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"sandman/internal/disposition"
 )
 
 // Semantic verification checks the cross-file reference graph of a backup
@@ -63,6 +65,7 @@ type SemanticResult struct {
 	Backfills       int                 `json:"backfills"`
 	Promotions      int                 `json:"promotions"`
 	QualityReports  int                 `json:"qualityReports"`
+	Dispositions    int                 `json:"dispositions"`
 	Allowances      []SemanticAllowance `json:"allowances,omitempty"`
 	AllowanceCounts map[string]int      `json:"allowanceCounts,omitempty"`
 }
@@ -430,6 +433,7 @@ func verifySemanticsWithMode(entries map[string]Entry, meta map[string][]byte, o
 	}
 	c.parseRepositories()
 	c.parseJobs()
+	c.parseDispositions()
 	c.parsePipelines()
 	c.parseDeliveries()
 	c.parseTransactions()
@@ -910,6 +914,55 @@ func (c *semChecker) checkQualityReport(rep *semQualityReport) {
 	c.checkCommitRef("missing_quality_output_commit", rep.path, rep.OutputCommit, "", false, "")
 	if rep.Quarantine != nil {
 		c.checkCommitRef("missing_quarantine_commit", rep.path, rep.Quarantine.Commit, rep.Quarantine.Repository, false, "")
+	}
+}
+
+// parseDispositions validates immutable producer disposition documents and
+// their output-revision references. A disposition whose producing job was
+// deleted is an explicit valid allowance; a missing output commit is an
+// integrity issue.
+func (c *semChecker) parseDispositions() {
+	paths := make([]string, 0)
+	for p := range c.entries {
+		if !strings.HasPrefix(p, "dispositions/") || !strings.HasSuffix(p, ".json") {
+			continue
+		}
+		parts := splitPath(p)
+		if len(parts) != 4 {
+			continue
+		}
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	for _, p := range paths {
+		parts := splitPath(p)
+		b, ok := c.meta[p]
+		if !ok {
+			continue
+		}
+		rec, err := disposition.Decode(b)
+		if err != nil {
+			c.issue("invalid_disposition_record", p, "", fmt.Sprintf("producer disposition is invalid: %v", err))
+			continue
+		}
+		c.res.Dispositions++
+		if rec.OutputCommit != parts[1] {
+			c.issue("disposition_subject_mismatch", p, rec.OutputCommit, fmt.Sprintf("disposition outputCommit %q does not match directory %q", rec.OutputCommit, parts[1]))
+		}
+		expectedFile := rec.FileName()
+		if expectedFile != parts[2] {
+			c.issue("disposition_subject_mismatch", p, parts[2], fmt.Sprintf("disposition producer file %q does not match record filename %q", parts[2], expectedFile))
+		}
+		c.checkCommitRef("missing_disposition_output_commit", p, rec.OutputCommit, rec.Repo, false, "")
+		for _, id := range rec.Inputs.InputCommits {
+			c.checkCommitRef("missing_disposition_input_commit", p, id, "", false, "")
+		}
+		for _, bind := range rec.Inputs.Bindings {
+			c.checkCommitRef("missing_disposition_input_commit", p, bind.Commit, bind.Repo, false, "")
+		}
+		if rec.Producer.JobID != "" && isCanonicalJobID(rec.Producer.JobID) && c.jobs[rec.Producer.JobID] == nil {
+			c.allowance("deleted_job_disposition", p, rec.Producer.JobID, "producer disposition outlives its deleted job record")
+		}
 	}
 }
 
