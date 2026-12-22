@@ -93,7 +93,8 @@ map to those canonical labels during migration.
 | [Cross-installation dataset replication](guides/dataset-replication.md) | Bounded / opt-in | Implemented selected path for pulling datasets between installations; full design remains proposed. |
 | [Document ingestion reference](guides/document-ingestion-reference.md) | Current | Deterministic document-intelligence reference with OCR/extraction and CPU/GPU placement. |
 | [Document-intelligence production reference](guides/reference-document-intelligence.md) | Preview | Bounded CPU/golden reference workflow with checked-in tests; GPU execution, MinIO, and container-image lanes remain unclaimed design targets. |
-| [Local document-intelligence example specification](examples/local-document-intelligence-specification.md) | Design | Proposed single-machine PDF-to-embedding example with deterministic expected results, failure/recovery, optional GPU placement, and rollback. |
+| [Local document-intelligence example specification](examples/local-document-intelligence-specification.md) | Design | Single-machine PDF-to-embedding example with deterministic expected results, failure/recovery, optional GPU placement, and rollback. |
+| [Local document-intelligence example](../examples/local-document-intelligence/README.md) | Current | Reproducible Example A implementation, expected outcomes, failure/quarantine drill, incremental update, promotion, and rollback. |
 
 ### SDK
 
@@ -149,9 +150,11 @@ source connector.
 | [Cost estimates and comparisons](reference/cost-estimates.md) | Current | Estimating and comparing job or backfill cost from measured usage. |
 | [Pipeline quality gates](reference/quality-gates.md) | Current | `quality` blocks, minimum quality expectations, and expectation enforcement. |
 | [Cross-release compatibility matrix](reference/compatibility.md) | Current | Tested compatibility across releases and product surfaces. |
-| [Capability maturity and support-matrix schema](reference/capability-support-matrix-schema.md) | Design | Proposed schema and validation contract for capability maturity, support scope, recovery, compatibility, evidence, and trust assumptions. |
+| [Capability maturity and support-matrix schema](reference/capability-support-matrix-schema.md) | Design | Schema and validation contract for capability maturity, support scope, recovery, compatibility, evidence, and trust assumptions. |
+| [Capability support matrix](reference/capability-support-matrix.md) | Generated | Populated maturity, environments, restrictions, recovery, compatibility, evidence, and trust assumptions for significant capabilities. |
 | [Dataset analysis and trace JSON contracts](reference/dataset-analysis-contracts.md) | Current | Machine-readable contracts for read-only dataset analysis and trace commands. |
 | [Dataset page APIs and views](reference/dataset-page-api.md) | Current | Read-only dataset page API endpoints, schema version 1, and bounded file views. |
+| [Revision comparison contract](reference/revision-comparison-contracts.md) | Current | Unified read-only revision comparison backend/API/client contract with deterministic evidence, bounds, and gaps. |
 | [Dataset profiling](reference/dataset-profiling.md) | Current | Compute-on-read profiling of a resolved dataset revision. |
 | [CLI discoverability audit](reference/cli-discoverability.md) | Historical / evidence | Audit of the command surface against operator discoverability conventions. |
 
@@ -216,6 +219,7 @@ source connector.
 | [Federated execution prototype](architecture/federated-execution-prototype.md) | Bounded / opt-in prototype | Isolated in-process prototype for selected federated execution scenarios. |
 | [Feature boundaries](architecture/feature-boundaries.md) | Current (boundary record) | Current implemented-versus-deferred map for identity, security, replication, federation, and capacity. |
 | [Expansion priorities](architecture/expansion-priorities.md) | Current (decision record) | Evidence-based ranking of expansion bets and deferrals. |
+| [Scope deferrals](architecture/scope-deferrals.md) | Current (decision record) | Deliberate deferrals with rationale, current posture, activation triggers, and review cadence. |
 
 ### Design records outside `docs/adr/`
 
