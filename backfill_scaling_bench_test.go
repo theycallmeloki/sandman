@@ -1,7 +1,6 @@
 package main
 
-// Durable backfill metadata scaling benchmark (sandman-9j9.2.23 / B9,
-// updated for the chunked layout in sandman-9j9.2.24).
+// Durable backfill metadata scaling benchmark for the chunked storage layout.
 //
 // A backfill is stored as a compact manifest (<state>/backfills/<id>.json),
 // immutable plan chunks, and bounded mutable progress chunks. This harness

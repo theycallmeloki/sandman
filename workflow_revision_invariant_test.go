@@ -1,6 +1,6 @@
 package main
 
-// Retained-revision, provenance, and restore invariants (sandman-xfa2).
+// Retained-revision, provenance, and restore invariants.
 //
 // This companion to the long-chain workflow harness asserts the durable
 // properties that must hold across retention and backup/restore:

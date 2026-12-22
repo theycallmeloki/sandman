@@ -1,6 +1,6 @@
 package main
 
-// Backup restore crash-boundary matrix (sandman-q9y.1.6, A3.1).
+// Backup restore crash-boundary matrix.
 //
 // Each test publishes or applies state to a real isolated state directory,
 // crashes at a durable boundary, verifies and backs up the archive, then

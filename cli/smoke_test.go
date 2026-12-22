@@ -442,7 +442,7 @@ func TestCLI_VerbCoverage(t *testing.T) {
 		t.Fatalf("commit inspect r2@master %q: want repo r2", ci2)
 	}
 
-	// 6c2. the canonical explicit-commit flow (F14): commit start + file
+	// 6c2. the canonical explicit-commit flow: commit start + file
 	// put by commit id + commit finish. The put's @ segment must address
 	// the open commit — a commit-id ref used to materialize a phantom
 	// branch of the same name, silently finishing the started commit

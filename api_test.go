@@ -7,7 +7,7 @@ import (
 
 // TestDecodeBodyEmpty pins that a POST with no body decodes as an empty
 // document instead of failing: POST /commits/{id}/finish with no -d is a
-// legitimate "no description" request (G3 from the nanomilady exercise).
+// legitimate "no description" request.
 func TestDecodeBodyEmpty(t *testing.T) {
 	req, err := http.NewRequest("POST", "http://x/api/v1/commits/abc/finish", nil)
 	if err != nil {

@@ -352,7 +352,7 @@ func TestSettlementPropagatedFailureAndPersistenceError(t *testing.T) {
 		t.Fatalf("duplicate propagation ran again: pub=%d starts=%v persist=%v", pub.calls, store.starts, plog.stages)
 	}
 
-	// A1: if the terminal failure cannot be persisted, nothing is published
+	// If the terminal failure cannot be persisted, nothing is published
 	// and the failure is returned to the caller.
 	recErr := &memRecord{id: "job-err", pipeline: "p", state: "running"}
 	plogErr := &persistLog{err: errors.New("disk full")}

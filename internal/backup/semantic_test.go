@@ -10,10 +10,10 @@ import (
 )
 
 const (
-	semC1  = "1111111111111111"
-	semC2  = "2222222222222222"
-	semC3  = "3333333333333333"
-	semSP1 = "4444444444444444"
+	semCommit1     = "1111111111111111"
+	semCommit2     = "2222222222222222"
+	semCommit3     = "3333333333333333"
+	semSpecCommit1 = "4444444444444444"
 )
 
 func semanticSHA(content string) string {
@@ -54,48 +54,48 @@ func semanticValidFiles() map[string]string {
 		semanticObjectPath(dataSHA): "hello",
 		semanticObjectPath(outSHA):  "world",
 		semanticObjectPath(specSHA): "{}",
-		"repos/r/commits/" + semC1 + ".json": semanticCommit(semC1, "r", "", true, nil, []map[string]any{
+		"repos/r/commits/" + semCommit1 + ".json": semanticCommit(semCommit1, "r", "", true, nil, []map[string]any{
 			{"path": "data.txt", "sha": dataSHA, "size": 5},
 		}),
-		"repos/r/commits/" + semC2 + ".json": semanticCommit(semC2, "r", semC1, true, []string{semC1, semSP1}, []map[string]any{
+		"repos/r/commits/" + semCommit2 + ".json": semanticCommit(semCommit2, "r", semCommit1, true, []string{semCommit1, semSpecCommit1}, []map[string]any{
 			{"path": "out.txt", "sha": outSHA, "size": 5},
 		}),
-		"repos/r/refs/master": semC2 + "\n",
+		"repos/r/refs/master": semCommit2 + "\n",
 		"repos/r/default":     "master\n",
-		"repos/spec/commits/" + semSP1 + ".json": semanticCommit(semSP1, "spec", "", true, nil, []map[string]any{
+		"repos/spec/commits/" + semSpecCommit1 + ".json": semanticCommit(semSpecCommit1, "spec", "", true, nil, []map[string]any{
 			{"path": "spec.json", "sha": specSHA, "size": 2},
 		}),
-		"repos/spec/refs/master":      semSP1 + "\n",
+		"repos/spec/refs/master":      semSpecCommit1 + "\n",
 		"repos/spec/default":          "master\n",
-		"pipelines/r.json":            `{"pipeline":{"name":"r"},"state":"running","version":1,"specCommit":"` + semSP1 + `"}`,
-		"pipelines/versions/r/1.json": `{"pipeline":{"name":"r"},"state":"running","version":1,"specCommit":"` + semSP1 + `"}`,
+		"pipelines/r.json":            `{"pipeline":{"name":"r"},"state":"running","version":1,"specCommit":"` + semSpecCommit1 + `"}`,
+		"pipelines/versions/r/1.json": `{"pipeline":{"name":"r"},"state":"running","version":1,"specCommit":"` + semSpecCommit1 + `"}`,
 		"jobs/j1/job.json": `{"id":"j1","pipeline":"r","state":"success",` +
-			`"inputCommits":["` + semC1 + `"],"inputBindings":[{"key":"in","repo":"r","commit":"` + semC1 + `"}],` +
-			`"outputCommit":"` + semC2 + `","specCommit":"` + semSP1 + `",` +
-			`"manifest":{"outputCommit":"` + semC2 + `","inputs":[{"key":"in","repo":"r","commit":"` + semC1 + `"}],` +
-			`"datumResults":[{"outputCommit":"` + semC2 + `","outputFiles":[{"path":"out.txt","hash":"` + outSHA + `"}]}]},` +
-			`"quality":{"quarantine":{"repository":"r","commit":"` + semC2 + `"}}}`,
-		"jobs/j1/quality.json": `{"schemaVersion":1,"jobId":"j1","outputCommit":"` + semC2 + `","passed":true,` +
-			`"checks":[],"quarantine":{"repository":"r","commit":"` + semC2 + `"}}`,
-		"deliveries/k.json": `{"key":"k","commitId":"` + semC2 + `","repo":"r","branch":"master","state":"delivered",` +
+			`"inputCommits":["` + semCommit1 + `"],"inputBindings":[{"key":"in","repo":"r","commit":"` + semCommit1 + `"}],` +
+			`"outputCommit":"` + semCommit2 + `","specCommit":"` + semSpecCommit1 + `",` +
+			`"manifest":{"outputCommit":"` + semCommit2 + `","inputs":[{"key":"in","repo":"r","commit":"` + semCommit1 + `"}],` +
+			`"datumResults":[{"outputCommit":"` + semCommit2 + `","outputFiles":[{"path":"out.txt","hash":"` + outSHA + `"}]}]},` +
+			`"quality":{"quarantine":{"repository":"r","commit":"` + semCommit2 + `"}}}`,
+		"jobs/j1/quality.json": `{"schemaVersion":1,"jobId":"j1","outputCommit":"` + semCommit2 + `","passed":true,` +
+			`"checks":[],"quarantine":{"repository":"r","commit":"` + semCommit2 + `"}}`,
+		"deliveries/k.json": `{"key":"k","commitId":"` + semCommit2 + `","repo":"r","branch":"master","state":"delivered",` +
 			`"subscribers":{"r":{"state":"delivered","jobId":"j1"}}}`,
 		"promotions/p1.json": `{"schemaVersion":1,"id":"p1","action":"promote","status":"completed",` +
-			`"source":{"repo":"r","branch":"master","commit":"` + semC2 + `","parent":"` + semC1 + `"},` +
-			`"destination":{"repo":"r","branch":"master","priorHead":"` + semC1 + `","resultingHead":"` + semC2 + `"},` +
-			`"expectedDestinationHead":"` + semC1 + `","resultRevision":"` + semC2 + `","result":{"fromHead":"` + semC1 + `","toHead":"` + semC2 + `"}}`,
-		"transactions/tx1/0.json":       `{"kind":"create","spec":{"name":"r"},"specCommit":"` + semSP1 + `"}`,
-		"transactions/tx1/journal.json": `{"repos":[{"name":"r"}],"ops":[{"kind":"create","name":"r","specCommit":"` + semSP1 + `"}]}`,
+			`"source":{"repo":"r","branch":"master","commit":"` + semCommit2 + `","parent":"` + semCommit1 + `"},` +
+			`"destination":{"repo":"r","branch":"master","priorHead":"` + semCommit1 + `","resultingHead":"` + semCommit2 + `"},` +
+			`"expectedDestinationHead":"` + semCommit1 + `","resultRevision":"` + semCommit2 + `","result":{"fromHead":"` + semCommit1 + `","toHead":"` + semCommit2 + `"}}`,
+		"transactions/tx1/0.json":       `{"kind":"create","spec":{"name":"r"},"specCommit":"` + semSpecCommit1 + `"}`,
+		"transactions/tx1/journal.json": `{"repos":[{"name":"r"}],"ops":[{"kind":"create","name":"r","specCommit":"` + semSpecCommit1 + `"}]}`,
 		"transactions/outcome-abc.json": `{"id":"tx1","transactionId":"tx1","status":"finished"}`,
-		"journal/publication-op1.json":  `{"id":"op1","kind":"publication","state":"open","commitId":"` + semC2 + `","repo":"r","branch":"master"}`,
+		"journal/publication-op1.json":  `{"id":"op1","kind":"publication","state":"open","commitId":"` + semCommit2 + `","repo":"r","branch":"master"}`,
 		"backfills/b1.json": `{"schemaVersion":2,"storageLayout":"chunked-v1","generation":1,"id":"b1",` +
 			`"state":"running","repo":"r","plan":{"total":1,"chunkSize":256,"chunks":1}}`,
 		"backfills/b1/gen-000001/plan/meta.json": `{"schemaVersion":2,"id":"b1","generation":1,` +
 			`"plan":{"total":1,"chunkSize":256,"chunks":1}}`,
 		"backfills/b1/gen-000001/plan/chunk-000000.json": `{"chunk":0,"items":[{"pipeline":"r",` +
-			`"revision":"` + semC1 + `","branch":"master","state":"pending","specCommit":"` + semSP1 + `",` +
-			`"frozenPipeline":{"name":"r","version":1,"specCommit":"` + semSP1 + `"}}]}`,
+			`"revision":"` + semCommit1 + `","branch":"master","state":"pending","specCommit":"` + semSpecCommit1 + `",` +
+			`"frozenPipeline":{"name":"r","version":1,"specCommit":"` + semSpecCommit1 + `"}}]}`,
 		"backfills/b1/gen-000001/progress/000000.json": `{"chunk":0,"entries":[{"index":0,` +
-			`"state":"success","jobId":"j1","outputCommit":"` + semC2 + `","provenance":["` + semC1 + `"]}]}`,
+			`"state":"success","jobId":"j1","outputCommit":"` + semCommit2 + `","provenance":["` + semCommit1 + `"]}]}`,
 	}
 	return files
 }
@@ -172,14 +172,14 @@ func TestSemanticVerifierDetectsReferenceCorruption(t *testing.T) {
 		{
 			name: "missing output commit",
 			mutate: func(f map[string]string) {
-				delete(f, "repos/r/commits/"+semC2+".json")
+				delete(f, "repos/r/commits/"+semCommit2+".json")
 			},
 			code: "missing_output_commit",
 		},
 		{
 			name: "missing input commit",
 			mutate: func(f map[string]string) {
-				delete(f, "repos/r/commits/"+semC1+".json")
+				delete(f, "repos/r/commits/"+semCommit1+".json")
 			},
 			code: "missing_input_commit",
 		},
@@ -200,28 +200,28 @@ func TestSemanticVerifierDetectsReferenceCorruption(t *testing.T) {
 		{
 			name: "branch head unfinished",
 			mutate: func(f map[string]string) {
-				f["repos/r/commits/"+semC2+".json"] = semanticCommit(semC2, "r", semC1, false, nil, nil)
+				f["repos/r/commits/"+semCommit2+".json"] = semanticCommit(semCommit2, "r", semCommit1, false, nil, nil)
 			},
 			code: "branch_head_unfinished",
 		},
 		{
 			name: "missing parent commit",
 			mutate: func(f map[string]string) {
-				f["repos/r/commits/"+semC2+".json"] = semanticCommit(semC2, "r", "ffffffffffffffff", true, nil, nil)
+				f["repos/r/commits/"+semCommit2+".json"] = semanticCommit(semCommit2, "r", "ffffffffffffffff", true, nil, nil)
 			},
 			code: "missing_parent_commit",
 		},
 		{
 			name: "parent cycle",
 			mutate: func(f map[string]string) {
-				f["repos/r/commits/"+semC1+".json"] = semanticCommit(semC1, "r", semC2, true, nil, nil)
+				f["repos/r/commits/"+semCommit1+".json"] = semanticCommit(semCommit1, "r", semCommit2, true, nil, nil)
 			},
 			code: "parent_cycle",
 		},
 		{
 			name: "missing provenance commit",
 			mutate: func(f map[string]string) {
-				f["repos/r/commits/"+semC2+".json"] = semanticCommit(semC2, "r", semC1, true, []string{"eeeeeeeeeeeeeeee"}, nil)
+				f["repos/r/commits/"+semCommit2+".json"] = semanticCommit(semCommit2, "r", semCommit1, true, []string{"eeeeeeeeeeeeeeee"}, nil)
 			},
 			code: "missing_provenance_commit",
 		},
@@ -256,7 +256,7 @@ func TestSemanticVerifierDetectsReferenceCorruption(t *testing.T) {
 		{
 			name: "active delivery missing job",
 			mutate: func(f map[string]string) {
-				f["deliveries/active.json"] = `{"key":"active","commitId":"` + semC2 + `","repo":"r","state":"delivering","subscribers":{"r":{"state":"pending","jobId":"node-0123456789ab"}}}`
+				f["deliveries/active.json"] = `{"key":"active","commitId":"` + semCommit2 + `","repo":"r","state":"delivering","subscribers":{"r":{"state":"pending","jobId":"node-0123456789ab"}}}`
 			},
 			code: "missing_delivery_job",
 		},
@@ -277,7 +277,7 @@ func TestSemanticVerifierDetectsReferenceCorruption(t *testing.T) {
 		{
 			name: "promotion missing commit in present repo",
 			mutate: func(f map[string]string) {
-				rec := strings.Replace(f["promotions/p1.json"], `"commit":"`+semC2+`"`, `"commit":"ffffffffffffffff"`, 1)
+				rec := strings.Replace(f["promotions/p1.json"], `"commit":"`+semCommit2+`"`, `"commit":"ffffffffffffffff"`, 1)
 				f["promotions/p1.json"] = rec
 			},
 			code: "missing_promotion_commit",
@@ -285,7 +285,7 @@ func TestSemanticVerifierDetectsReferenceCorruption(t *testing.T) {
 		{
 			name: "quarantine missing commit",
 			mutate: func(f map[string]string) {
-				f["jobs/j1/quality.json"] = `{"schemaVersion":1,"jobId":"j1","outputCommit":"` + semC2 + `","passed":false,` +
+				f["jobs/j1/quality.json"] = `{"schemaVersion":1,"jobId":"j1","outputCommit":"` + semCommit2 + `","passed":false,` +
 					`"checks":[],"quarantine":{"repository":"r","commit":"ffffffffffffffff"}}`
 			},
 			code: "missing_quarantine_commit",
@@ -293,15 +293,15 @@ func TestSemanticVerifierDetectsReferenceCorruption(t *testing.T) {
 		{
 			name: "missing backfill job",
 			mutate: func(f map[string]string) {
-				f["backfills/b1/gen-000001/progress/000000.json"] = `{"chunk":0,"entries":[{"index":0,"state":"success","jobId":"node-0123456789ab","outputCommit":"` + semC2 + `"}]}`
+				f["backfills/b1/gen-000001/progress/000000.json"] = `{"chunk":0,"entries":[{"index":0,"state":"success","jobId":"node-0123456789ab","outputCommit":"` + semCommit2 + `"}]}`
 			},
 			code: "missing_backfill_job",
 		},
 		{
 			name: "missing promotion delivery record",
 			mutate: func(f map[string]string) {
-				rec := strings.Replace(f["promotions/p1.json"], `"result":{"fromHead":"`+semC1+`","toHead":"`+semC2+`"}`,
-					`"result":{"fromHead":"`+semC1+`","toHead":"`+semC2+`","deliveryKey":"missing-delivery-key"}`, 1)
+				rec := strings.Replace(f["promotions/p1.json"], `"result":{"fromHead":"`+semCommit1+`","toHead":"`+semCommit2+`"}`,
+					`"result":{"fromHead":"`+semCommit1+`","toHead":"`+semCommit2+`","deliveryKey":"missing-delivery-key"}`, 1)
 				f["promotions/p1.json"] = rec
 			},
 			code: "missing_promotion_delivery",
@@ -323,7 +323,7 @@ func TestSemanticVerifierAllowsLegitimateRetentionAndDeletion(t *testing.T) {
 	delete(files, "repos/r/refs/master")
 	delete(files, "repos/r/default")
 	// Open (unfinished) orphan commit and an unreferenced blob are legitimate.
-	files["repos/r/commits/"+semC3+".json"] = semanticCommit(semC3, "r", semC2, false, nil, nil)
+	files["repos/r/commits/"+semCommit3+".json"] = semanticCommit(semCommit3, "r", semCommit2, false, nil, nil)
 	files[semanticObjectPath(semanticSHA("unreferenced"))] = "unreferenced"
 	// Terminal delivery ack/tombstone may outlive a deleted commit and job.
 	files["deliveries/.compacted/old.json"] = `{"key":"old","commitId":"eeeeeeeeeeeeeeee","repo":"deleted-repo",` +
@@ -335,7 +335,7 @@ func TestSemanticVerifierAllowsLegitimateRetentionAndDeletion(t *testing.T) {
 		`"resultRevision":"eeeeeeeeeeeeee03"}`
 	// A failed backfill item whose job record and output commit were deleted.
 	files["backfills/b1/gen-000001/progress/000000.json"] = `{"chunk":0,"entries":[` +
-		`{"index":0,"state":"success","jobId":"j1","outputCommit":"` + semC2 + `","provenance":["` + semC1 + `"]},` +
+		`{"index":0,"state":"success","jobId":"j1","outputCommit":"` + semCommit2 + `","provenance":["` + semCommit1 + `"]},` +
 		`{"index":1,"state":"failure","jobId":"node-0123456789ab","outputCommit":"ffffffffffffffff"}]}`
 
 	archive := writeDrillArchive(t, files, nil)
@@ -363,7 +363,7 @@ func TestSemanticVerifierRejectsPendingDeliveryAfterCommitDelete(t *testing.T) {
 
 func TestRunDrillReportsSemanticVerificationFailure(t *testing.T) {
 	files := semanticValidFiles()
-	delete(files, "repos/r/commits/"+semC2+".json")
+	delete(files, "repos/r/commits/"+semCommit2+".json")
 	archive := writeDrillArchive(t, files, nil)
 	res, err := RunDrill(DrillOptions{ArchivePath: archive})
 	if err == nil || res.ErrorCode != "verification_failed" {

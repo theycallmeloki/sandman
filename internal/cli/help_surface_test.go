@@ -1,10 +1,10 @@
 package cli
 
-// CLI help surface parity harness (E1/E3).
+// CLI help surface parity harness.
 //
 // This file captures the real binary's help surfaces (stdout, stderr, exit
 // code) and pins current behavior in testdata/help_surface_baseline.json.
-// E3 enforces parity across `sandman --help`, `sandman -h`, and
+// The harness enforces parity across `sandman --help`, `sandman -h`, and
 // `sandman help`: identical grouped commands, descriptions, availability
 // labels, stdout stream, and exit code, all rendered from the command
 // registry. Project/MCP discovery is resolved: neither is a CLI verb, the

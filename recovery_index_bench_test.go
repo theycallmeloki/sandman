@@ -12,7 +12,7 @@ import (
 	"sandman/internal/publication"
 )
 
-// Focused A10 benchmarks (sandman-q9y.1.13): the existing harness benchmarks
+// Focused indexed-recovery benchmarks: the existing harness benchmarks
 // keep their fixtures and behavior unchanged. These exercise the indexed
 // steady state: authoritative completed history still exists on disk, but the
 // derived unresolved index names only the pending deliveries, so recovery

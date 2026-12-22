@@ -223,7 +223,7 @@ func TestHealthUnhealthyIndicators(t *testing.T) {
 	}
 
 	// Secret material that must never appear in the health report.
-	const secretValue = "unique-secret-value-q9y"
+	const secretValue = "unique-secret-value-test"
 	if err := ensureSecretDir(filepath.Join(state, "secrets")); err != nil {
 		t.Fatal(err)
 	}

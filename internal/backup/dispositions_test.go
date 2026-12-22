@@ -61,10 +61,10 @@ func semanticDispositionRecord(t *testing.T, repo, commitID, jobID string, input
 }
 
 func TestSemanticVerifierValidatesDispositions(t *testing.T) {
-	validRecord := semanticDispositionRecord(t, "r", semC2, "j1", []string{semC1},
+	validRecord := semanticDispositionRecord(t, "r", semCommit2, "j1", []string{semCommit1},
 		disposition.CompletenessComplete, disposition.PubPublished, disposition.LifecycleFinished,
 		"producer_complete", []string{})
-	validPath := "dispositions/" + semC2 + "/job-j1.json"
+	validPath := "dispositions/" + semCommit2 + "/job-j1.json"
 
 	files := semanticValidFiles()
 	files[validPath] = validRecord
@@ -93,17 +93,17 @@ func TestSemanticVerifierValidatesDispositions(t *testing.T) {
 
 	t.Run("subject mismatch detected", func(t *testing.T) {
 		files := semanticValidFiles()
-		rec := semanticDispositionRecord(t, "r", semC1, "j1", nil,
+		rec := semanticDispositionRecord(t, "r", semCommit1, "j1", nil,
 			disposition.CompletenessComplete, disposition.PubPublished, disposition.LifecycleFinished,
 			"producer_complete", []string{})
-		files["dispositions/"+semC2+"/job-j1.json"] = rec
+		files["dispositions/"+semCommit2+"/job-j1.json"] = rec
 		archive := writeDrillArchive(t, files, nil)
 		_ = requireSemanticIssue(t, archive, "disposition_subject_mismatch")
 	})
 
 	t.Run("missing output commit detected", func(t *testing.T) {
 		files := semanticValidFiles()
-		delete(files, "repos/r/commits/"+semC2+".json")
+		delete(files, "repos/r/commits/"+semCommit2+".json")
 		files[validPath] = validRecord
 		archive := writeDrillArchive(t, files, nil)
 		_ = requireSemanticIssue(t, archive, "missing_disposition_output_commit")
@@ -113,10 +113,10 @@ func TestSemanticVerifierValidatesDispositions(t *testing.T) {
 		files := semanticValidFiles()
 		delete(files, "jobs/j1/job.json")
 		delete(files, "jobs/j1/quality.json")
-		rec := semanticDispositionRecord(t, "r", semC2, "node-0123456789ab", []string{semC1},
+		rec := semanticDispositionRecord(t, "r", semCommit2, "node-0123456789ab", []string{semCommit1},
 			disposition.CompletenessComplete, disposition.PubPublished, disposition.LifecycleFinished,
 			"producer_complete", []string{})
-		files["dispositions/"+semC2+"/job-node-0123456789ab.json"] = rec
+		files["dispositions/"+semCommit2+"/job-node-0123456789ab.json"] = rec
 		archive := writeDrillArchive(t, files, nil)
 		res, err := verifyArchivePath(t, archive)
 		if err != nil {

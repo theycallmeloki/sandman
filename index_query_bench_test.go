@@ -1,6 +1,6 @@
 package main
 
-// Index and query benchmark fixtures for the audit C9 proposed workloads:
+// Index and query benchmark fixtures for the qualification workloads:
 //
 //   - 100,000 jobs                (job index filtered/input/output pages)
 //   - 10,000 revisions            (durable revision rows + provenance index lookups)
@@ -838,7 +838,7 @@ func benchmarkIndexQueryCompare(b *testing.B) {
 	})
 }
 
-// BenchmarkIndexQuery runs the audit C9 proposed index/query workloads as
+// BenchmarkIndexQuery runs the qualification index/query workloads as
 // bounded sub-benchmarks. Use -benchtime=1x, as with the other one-shot
 // fixtures in scripts/benchmarks.sh.
 func BenchmarkIndexQuery(b *testing.B) {

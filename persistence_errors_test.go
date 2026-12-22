@@ -1,6 +1,6 @@
 package main
 
-// Persistence-failure pins for audit finding 3.1:
+// Persistence-failure pins for authoritative persistence writes:
 //
 //   - saveDedup returns a real error (its callers wrap/log it as the
 //     rebuildable fail-open table it is);

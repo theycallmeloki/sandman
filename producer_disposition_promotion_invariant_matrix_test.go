@@ -18,7 +18,7 @@ import (
 	"sandman/internal/store"
 )
 
-// A7 promotion-invariant matrix. The invariant is that no allowed history
+// Promotion-invariant matrix. The invariant is that no allowed history
 // mutation -- deleting a job, pipeline, or commit; retention/GC; daemon
 // restart; backup+restore; or migration/backfill -- can improve promotion
 // eligibility or drop blocking evidence for a managed output revision that
@@ -26,11 +26,9 @@ import (
 // bytes are compared before and after each mutation, and read-only inspection
 // must agree with the promotion plan.
 //
-// A10 coverage map: this matrix retains prior C1 failed-producer/deletion
-// assertions across failed/partial/abandoned/unknown managed states and the
-// manual/unmanaged control. See the archived planning record
-// docs/audits/archive/planning/producer-disposition-implementation-plan-2026-12-21.md
-// section "A10 C1 and deletion coverage map" for the full assertion-to-test mapping.
+// The matrix retains failed-producer/deletion assertions across
+// failed/partial/abandoned/unknown managed states and the manual/unmanaged
+// control.
 
 type matrixState struct {
 	name         string
@@ -615,7 +613,7 @@ func matrixBackupRestore(t *testing.T, f *matrixFixture) {
 	target := filepath.Join(t.TempDir(), "restore")
 	// The backup verifier checks the semantic reference graph; the synthetic
 	// promotion fixture does not model full job manifest/pipeline archives for
-	// the separate whole-state deep consistency check (covered by A6).
+	// the separate whole-state deep consistency check.
 	drill, err := backup.RunDrill(backup.DrillOptions{ArchivePath: archive, TargetDir: target})
 	if err != nil {
 		status, code := "", ""

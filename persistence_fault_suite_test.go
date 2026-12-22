@@ -1,6 +1,6 @@
 package main
 
-// Persistence-filesystem fault regressions (sandman-q9y.1.16/q9y.1.17):
+// Persistence-filesystem fault regressions:
 //
 //   - unavailable jobs directory leaves the delivery unresolved and
 //     restart/reconciliation creates each downstream job exactly once;

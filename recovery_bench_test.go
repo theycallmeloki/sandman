@@ -1,6 +1,6 @@
 package main
 
-// Operational trust benchmarks (sandman-q9y.2.9): cold daemon startup,
+// Operational trust benchmarks: cold daemon startup,
 // publication recovery, repository history startup, trigger recovery,
 // backup with an active CAS, and job retention.
 //

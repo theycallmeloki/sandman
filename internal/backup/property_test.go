@@ -22,12 +22,12 @@ func TestSemanticVerifierDetectsRandomizedReferenceCorruption(t *testing.T) {
 	}{
 		{
 			name:   "missing output commit",
-			mutate: func(f map[string]string) { delete(f, "repos/r/commits/"+semC2+".json") },
+			mutate: func(f map[string]string) { delete(f, "repos/r/commits/"+semCommit2+".json") },
 			code:   "missing_output_commit",
 		},
 		{
 			name:   "missing input commit",
-			mutate: func(f map[string]string) { delete(f, "repos/r/commits/"+semC1+".json") },
+			mutate: func(f map[string]string) { delete(f, "repos/r/commits/"+semCommit1+".json") },
 			code:   "missing_input_commit",
 		},
 		{
@@ -45,28 +45,28 @@ func TestSemanticVerifierDetectsRandomizedReferenceCorruption(t *testing.T) {
 		{
 			name: "branch head unfinished",
 			mutate: func(f map[string]string) {
-				f["repos/r/commits/"+semC2+".json"] = semanticCommit(semC2, "r", semC1, false, nil, nil)
+				f["repos/r/commits/"+semCommit2+".json"] = semanticCommit(semCommit2, "r", semCommit1, false, nil, nil)
 			},
 			code: "branch_head_unfinished",
 		},
 		{
 			name: "missing parent commit",
 			mutate: func(f map[string]string) {
-				f["repos/r/commits/"+semC2+".json"] = semanticCommit(semC2, "r", "ffffffffffffffff", true, nil, nil)
+				f["repos/r/commits/"+semCommit2+".json"] = semanticCommit(semCommit2, "r", "ffffffffffffffff", true, nil, nil)
 			},
 			code: "missing_parent_commit",
 		},
 		{
 			name: "parent cycle",
 			mutate: func(f map[string]string) {
-				f["repos/r/commits/"+semC1+".json"] = semanticCommit(semC1, "r", semC2, true, nil, nil)
+				f["repos/r/commits/"+semCommit1+".json"] = semanticCommit(semCommit1, "r", semCommit2, true, nil, nil)
 			},
 			code: "parent_cycle",
 		},
 		{
 			name: "missing provenance commit",
 			mutate: func(f map[string]string) {
-				f["repos/r/commits/"+semC2+".json"] = semanticCommit(semC2, "r", semC1, true, []string{"eeeeeeeeeeeeeeee"}, nil)
+				f["repos/r/commits/"+semCommit2+".json"] = semanticCommit(semCommit2, "r", semCommit1, true, []string{"eeeeeeeeeeeeeeee"}, nil)
 			},
 			code: "missing_provenance_commit",
 		},
@@ -108,7 +108,7 @@ func TestSemanticVerifierDetectsRandomizedReferenceCorruption(t *testing.T) {
 		{
 			name: "active delivery missing job",
 			mutate: func(f map[string]string) {
-				f["deliveries/active.json"] = `{"key":"active","commitId":"` + semC2 + `","repo":"r","state":"delivering","subscribers":{"r":{"state":"pending","jobId":"node-0123456789ab"}}}`
+				f["deliveries/active.json"] = `{"key":"active","commitId":"` + semCommit2 + `","repo":"r","state":"delivering","subscribers":{"r":{"state":"pending","jobId":"node-0123456789ab"}}}`
 			},
 			code: "missing_delivery_job",
 		},
@@ -136,14 +136,14 @@ func TestSemanticVerifierDetectsRandomizedReferenceCorruption(t *testing.T) {
 		{
 			name: "backfill progress missing job",
 			mutate: func(f map[string]string) {
-				f["backfills/b1/gen-000001/progress/000000.json"] = `{"chunk":0,"entries":[{"index":0,"state":"success","jobId":"node-0123456789ab","outputCommit":"` + semC2 + `"}]}`
+				f["backfills/b1/gen-000001/progress/000000.json"] = `{"chunk":0,"entries":[{"index":0,"state":"success","jobId":"node-0123456789ab","outputCommit":"` + semCommit2 + `"}]}`
 			},
 			code: "missing_backfill_job",
 		},
 		{
 			name: "promotion missing commit",
 			mutate: func(f map[string]string) {
-				rec := strings.Replace(f["promotions/p1.json"], `"commit":"`+semC2+`"`, `"commit":"ffffffffffffffff"`, 1)
+				rec := strings.Replace(f["promotions/p1.json"], `"commit":"`+semCommit2+`"`, `"commit":"ffffffffffffffff"`, 1)
 				f["promotions/p1.json"] = rec
 			},
 			code: "missing_promotion_commit",
@@ -151,8 +151,8 @@ func TestSemanticVerifierDetectsRandomizedReferenceCorruption(t *testing.T) {
 		{
 			name: "promotion missing delivery record",
 			mutate: func(f map[string]string) {
-				rec := strings.Replace(f["promotions/p1.json"], `"result":{"fromHead":"`+semC1+`","toHead":"`+semC2+`"}`,
-					`"result":{"fromHead":"`+semC1+`","toHead":"`+semC2+`","deliveryKey":"missing-delivery-key"}`, 1)
+				rec := strings.Replace(f["promotions/p1.json"], `"result":{"fromHead":"`+semCommit1+`","toHead":"`+semCommit2+`"}`,
+					`"result":{"fromHead":"`+semCommit1+`","toHead":"`+semCommit2+`","deliveryKey":"missing-delivery-key"}`, 1)
 				f["promotions/p1.json"] = rec
 			},
 			code: "missing_promotion_delivery",
@@ -160,7 +160,7 @@ func TestSemanticVerifierDetectsRandomizedReferenceCorruption(t *testing.T) {
 		{
 			name: "quarantine missing commit",
 			mutate: func(f map[string]string) {
-				f["jobs/j1/quality.json"] = `{"schemaVersion":1,"jobId":"j1","outputCommit":"` + semC2 + `","passed":false,` +
+				f["jobs/j1/quality.json"] = `{"schemaVersion":1,"jobId":"j1","outputCommit":"` + semCommit2 + `","passed":false,` +
 					`"checks":[],"quarantine":{"repository":"r","commit":"ffffffffffffffff"}}`
 			},
 			code: "missing_quarantine_commit",
@@ -195,7 +195,7 @@ func TestSemanticVerifierAcceptsOrderedCaptureExtras(t *testing.T) {
 	for step := range 12 {
 		files := semanticValidFiles()
 		extra := fmt.Sprintf("%016x", rng.Uint64()&0xffffffffffffffff)
-		files["repos/r/commits/"+extra+".json"] = semanticCommit(extra, "r", semC2, step%2 == 0, nil, nil)
+		files["repos/r/commits/"+extra+".json"] = semanticCommit(extra, "r", semCommit2, step%2 == 0, nil, nil)
 		files[semanticObjectPath(semanticSHA(fmt.Sprintf("extra-%d", step)))] = fmt.Sprintf("extra-%d", step)
 		archive := writeDrillArchive(t, files, func(m *Manifest) {
 			m.Snapshot = &SnapshotInfo{

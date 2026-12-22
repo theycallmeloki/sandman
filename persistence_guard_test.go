@@ -1,6 +1,6 @@
 package main
 
-// CI guard for authoritative persistence writes (audit finding 3.1).
+// CI guard for authoritative persistence writes.
 //
 // An authoritative persistence write returns an error. Discarding that error
 // silently loses durable control-plane state: job/pipeline records, commit

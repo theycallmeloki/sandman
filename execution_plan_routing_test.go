@@ -1,6 +1,6 @@
 package main
 
-// Execution-plan routing and verification tests (sandman-9j9.2.4/.2.5).
+// Execution-plan routing and verification tests.
 
 import (
 	"encoding/json"

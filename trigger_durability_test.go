@@ -74,7 +74,7 @@ func seedTriggerPending(t *testing.T, d *daemon, rec triggerDelivery, accum int6
 
 func triggerDeliveryRecord(pipeline string, pos int, repo, source string, threshold int64) triggerDelivery {
 	return triggerDelivery{
-		ID:        "p1-" + pipeline + "-0",
+		ID:        "trigger-" + pipeline + "-0",
 		Pipeline:  pipeline,
 		Position:  pos,
 		InputKey:  triggerBranch(pipeline, pos),

@@ -122,13 +122,13 @@ func TestUploadCompletionPersistenceFailureFixture(t *testing.T) {
 	cm := uploadTestCommit(t, st)
 
 	// Append target: a duplicated retry would change the committed bytes.
-	if err := st.OverwriteFile(cm.ID, "c6.bin", []byte("prefix:")); err != nil {
+	if err := st.OverwriteFile(cm.ID, "upload-append.bin", []byte("prefix:")); err != nil {
 		t.Fatalf("seed append target: %v", err)
 	}
 	payload := []byte("resumable-body-that-must-append-exactly-once")
 	sha := uploadCompletionSHA(payload)
-	id := "c6-persist-failure"
-	created := uploadCompletionCreate(t, h, cm.ID, id, "c6.bin", payload, true)
+	id := "persist-failure-upload"
+	created := uploadCompletionCreate(t, h, cm.ID, id, "upload-append.bin", payload, true)
 	uploadCompletionChunk(t, h, id, payload)
 
 	// Inject the persistence failure: the commit operation and CAS object are applied,
@@ -148,14 +148,14 @@ func TestUploadCompletionPersistenceFailureFixture(t *testing.T) {
 	// Crash state: commit data/op recorded, session metadata still incomplete,
 	// staged part missing (moved into CAS).
 	wantCombined := "prefix:" + string(payload)
-	if got, err := st.GetFile(cm.ID, "c6.bin"); err != nil || string(got) != wantCombined {
+	if got, err := st.GetFile(cm.ID, "upload-append.bin"); err != nil || string(got) != wantCombined {
 		t.Fatalf("committed bytes after fault = %q (%v), want %q", got, err, wantCombined)
 	}
 	op, found, err := st.CommitOperationByID(cm.ID, created.CompletionOpID)
 	if err != nil || !found {
 		t.Fatalf("commit operation %q after fault found=%t err=%v", created.CompletionOpID, found, err)
 	}
-	if op.Path != "c6.bin" || op.SHA != sha || op.Size != uint64(len(payload)) || op.Overwrite || op.OperationID != created.CompletionOpID {
+	if op.Path != "upload-append.bin" || op.SHA != sha || op.Size != uint64(len(payload)) || op.Overwrite || op.OperationID != created.CompletionOpID {
 		t.Fatalf("persisted upload operation = %+v", op)
 	}
 	if ops := uploadCompletionOps(t, st, cm.ID); ops != 2 {
@@ -183,7 +183,7 @@ func TestUploadCompletionPersistenceFailureFixture(t *testing.T) {
 	if rec.Header().Get("X-Content-SHA256") != sha || rec.Header().Get("X-Content-Size") != fmt.Sprint(len(payload)) {
 		t.Fatalf("retry complete headers = %v", rec.Header())
 	}
-	if got, err := st2.GetFile(cm.ID, "c6.bin"); err != nil || string(got) != wantCombined {
+	if got, err := st2.GetFile(cm.ID, "upload-append.bin"); err != nil || string(got) != wantCombined {
 		t.Fatalf("committed bytes after retry = %q (%v), want unchanged %q", got, err, wantCombined)
 	}
 	if ops := uploadCompletionOps(t, st2, cm.ID); ops != 2 {

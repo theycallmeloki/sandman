@@ -34,7 +34,7 @@ func newPublicationTestDaemon(t *testing.T) (*daemon, *store.Store, string) {
 	t.Helper()
 	dir := t.TempDir()
 	st := store.New(filepath.Join(dir, "store"))
-	d := &daemon{state: dir, store: st, name: "p1", running: map[string]*runningJob{}}
+	d := &daemon{state: dir, store: st, name: "publication-test", running: map[string]*runningJob{}}
 	t.Cleanup(func() { waitTerminalDeliveries(t, d) })
 	return d, st, dir
 }

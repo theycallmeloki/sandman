@@ -40,7 +40,8 @@ func histJobCounts(d *daemon) map[string]int {
 }
 
 // TestHistoricalExecutionIsolatesEgressDownstreamStatsHealthAndDedup is the
-// end-to-end B2 regression using the real job settlement/publication path:
+// end-to-end historical backfill egress regression using the real job
+// settlement/publication path:
 // a live pipeline has an output branch, stats branch, egress directory,
 // dedup table, and downstream watchers configured. Historical replay and
 // backfill runs must leave every live-managed side effect byte-identical
