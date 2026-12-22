@@ -454,7 +454,7 @@ new canonical destinations. Existing references found at `b9fa180`:
 
 - [`m13-boundaries.md`](m13-boundaries.md) (lines 35, 85, 165, 176):
   `../README.md#authentication-modes-and-project-scoped-roles-optional`.
-- [`m13-identity-access-design.md`](m13-identity-access-design.md#identity-and-access)
+- [`m13-identity-access-design.md`](m13-identity-access-design.md)
   (line 148): `../README.md#security-posture`.
 - [`m13-multiuser-sessions-oidc-design.md`](m13-multiuser-sessions-oidc-design.md)
   (lines 23, 126, 128, 145, 176):
