@@ -288,7 +288,10 @@ requirement.
 | [Test environment and determinism](contributing/test-environment.md) | Current | Environment assumptions and determinism knobs for bounded verification. |
 | [Release qualification gates](contributing/release-qualification.md) | Current | Deterministic gates that must pass before a release. |
 | [Public/private boundary policy](contributing/public-private-boundary.md) | Current (active policy) | Release checklist and rules for what may enter the repository, CI logs, images, and releases. |
+| [Documentation maturity and metadata conventions](documentation-conventions.md) | Stable | Canonical maturity labels and inline `Status:` metadata convention for current docs. |
+| [Documentation style and navigation guide](contributing/documentation-style-and-navigation.md) | Stable | Directory placement, navigation home, headings and anchors, relative links, generated files, and validation commands. |
 | [Documentation history and archive policy](contributing/documentation-history-policy.md) | Stable (active policy) | Separation of current documentation from historical/archived records, extraction into current guarantees and ADRs, and review/migration rules. |
+| [Naming and engineering-archive policy](naming-and-archive-policy.md) | Current (active policy) | Behavior-based naming, current-versus-archive boundary, migration rules, protected terms, and exceptions. |
 | [Link and anchor checking](contributing/link-checking.md) | Current | Internal Markdown relative-link and heading-anchor checker, scope, fixes, and self-test. |
 | [Closure criteria](contributing/closure-criteria.md) | Current (policy) | Active closure criteria, status, required verification, failure conditions, and remaining dependencies for managed producer deletion/promotion protection and the moving release compatibility matrix. |
 | [Evidence and qualification levels](contributing/qualification-levels.md) | Current | Evidence ladder and L1-L6 qualification level definitions. |
@@ -302,6 +305,19 @@ requirement.
 | [Staged rollout and rollback drill](contributing/rollout-rollback-drill.md) | Historical / evidence | Executed test-environment drill record for staged rollout and rollback. |
 | [Workflow invariant harness](contributing/workflow-invariants.md) | Current (fixture) | Deterministic in-process qualification fixture exercising production workflow paths. |
 | [Streaming transfer benchmark target](contributing/streaming-transfer.md) | Proposed / design target | Design target for 50 GiB file / 8 GiB worker streaming transfer. |
+
+### Regression and fixture maps
+
+These behavior-named maps remain active because they are regression contracts
+or policy anchors, not point-in-time evidence.
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [Regression coverage map](contributing/regression-coverage-map.md) | Stable | Canonical invariant-to-test and qualification-gate index for permanent behavioral contracts. |
+| [Historical-execution fixtures](contributing/historical-execution-fixtures.md) | Current (fixture map) | Reproduction fixtures for historical-execution correctness. |
+| [Historical-execution regressions](contributing/historical-execution-regressions.md) | Current (fixture map; policy anchor) | Consolidated cross-feature regression and fixture evidence; referenced by `correctness-invariants.md`. |
+| [Promotion-quality-recovery fixtures](contributing/promotion-quality-recovery-fixtures.md) | Current (fixture map) | Reproduction fixtures for promotion, quality, recovery, revision assessment, and qualification surfaces. |
+| [Previous-findings regression coverage](contributing/previous-findings-coverage.md) | Stable (coverage map) | Retained regression coverage for previously addressed correctness findings, mapped to permanent invariants, tests, gates, renames, and gaps. |
 
 ### Benchmarks
 
@@ -317,7 +333,7 @@ Audit and planning records are kept for traceability. They are not current
 user documentation; where active policy references one, the reference is
 clearly labeled historical or analysis evidence, never current authority.
 
-### Current and navigation audits
+### Point-in-time repository analyses
 
 | Document | Status | What it covers |
 | --- | --- | --- |
@@ -325,18 +341,6 @@ clearly labeled historical or analysis evidence, never current authority.
 | [Repository terminology inventory](audits/repository-terminology-inventory.md) | Historical / analysis | Inventory and mapping of audit rounds, milestones, bead IDs, and process artifacts. |
 | [Compatibility workflow, harness, and release-job inventory](audits/compatibility-workflow-inventory.md) | Historical / analysis | Point-in-time inventory of compatibility workflows, harnesses, release jobs, and consolidation constraints. |
 | [Test, CI, and release-gate naming inventory](audits/test-ci-naming-inventory.md) | Historical / analysis | Inventory and mapping of audit- and milestone-derived tests, Make targets, CI jobs, and release-gate labels. |
-
-### Permanent regression and fixture maps
-
-These behavior-named maps remain active because they are regression contracts
-or policy anchors, not point-in-time evidence.
-
-| Document | Status | What it covers |
-| --- | --- | --- |
-| [Historical-execution fixtures](contributing/historical-execution-fixtures.md) | Current (fixture map) | Reproduction fixtures for historical-execution correctness. |
-| [Historical-execution regressions](contributing/historical-execution-regressions.md) | Current (fixture map; policy anchor) | Consolidated cross-feature regression and fixture evidence; referenced by `correctness-invariants.md`. |
-| [Promotion-quality-recovery fixtures](contributing/promotion-quality-recovery-fixtures.md) | Current (fixture map) | Reproduction fixtures for promotion, quality, recovery, revision assessment, and qualification surfaces. |
-| [Previous-findings regression coverage](contributing/previous-findings-coverage.md) | Stable (coverage map) | Retained regression coverage for previously addressed correctness findings, mapped to permanent invariants, tests, gates, renames, and gaps. |
 
 ### Engineering archive
 
@@ -372,5 +376,6 @@ dependencies.
   [link-checking.md](contributing/link-checking.md) for fixing failures.
 - Preserve all existing document paths unless all inbound links and external
   code/CI/script references are updated together; see the
-  [docs tree reachability audit](audits/docs-tree-reachability-audit.md) for the
-  migration map.
+  [documentation style and navigation guide](contributing/documentation-style-and-navigation.md)
+  and [naming and engineering-archive policy](naming-and-archive-policy.md) for
+  move and rename rules.
