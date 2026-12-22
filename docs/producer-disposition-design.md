@@ -1200,10 +1200,28 @@ unchanged in deletion/GC/restore scenarios.
 
 Follow-up rows (for completeness; not required by A2 prompt): **A10**
 (`sandman-4c0g.1.10`) maps previous C1 failed-producer/deletion assertions
-into this matrix and keeps original assertions represented; **A11**
-(`sandman-4c0g.1.11`) covers read-only inspection/assessment API/CLI exposure
-of `manual|managed`, `complete|partial|failed|abandoned|unknown`, reason and
-blocking codes, with no mutation endpoint.
+into this matrix and keeps original assertions represented (see
+[A10 C1 and deletion coverage map](#a10-c1-and-deletion-coverage-map));
+**A11** (`sandman-4c0g.1.11`) covers read-only inspection/assessment API/CLI
+exposure of `manual|managed`, `complete|partial|failed|abandoned|unknown`,
+reason and blocking codes, with no mutation endpoint.
+
+### A10 C1 and deletion coverage map
+
+The fourth-audit C1 fixtures (`promotion_eligibility_evidence_test.go`) and
+the fifth-audit/A1 producer-deletion regression
+(`TestFifthAuditProducerDeletionCannotBypassPromotionValidation`) remain in
+the tree; no test was renamed or weakened. The A10 additions retain their
+behavioral assertions in the durable-disposition tests as follows:
+
+| Prior C1/A1 assertion cluster | Durable-disposition coverage (all passing) |
+| --- | --- |
+| Failed/partial producer blocked under `require`; structured `producer:<jobId>` check (`kind`, `required`, `failed`, `producer_failed`, `partial_output`, `quality evidence absent`), blocking `CheckIDs`/`ProducerJobID`/reasons, producer `state`/`partialOutput`/`datums`/`qualityState`/`blockingReasons` and stable JSON field names; apply 422 with blocking reasons, destination head unchanged, no delivery created | `TestPromotionManagedDispositionEligibilityMatrix` (`failed-blocked`, `partial-blocked`); `TestFifthAuditProducerDeletionCannotBypassPromotionValidation` (pre- and post-deletion plan/apply/JSON assertions); durable settlement records in `TestProducerDispositionPartialRetainRecordsPartial` and `TestProducerDispositionCompleteFailureRecord` |
+| Producer eligibility state matrix: success; killed; quality-rejected; running/queued; missing evidence; blocked apply 422/head unchanged | `TestPromotionManagedDispositionEligibilityMatrix` (`complete-success-allowed`, `abandoned-killed-blocked`, `quality-rejected-blocked`, `missing-disposition-job-present`, `legacy-managed-missing-disposition-no-job`, `corrupt-disposition`, `schema-unsupported`, `tampered-hash-mismatch`, `lifecycle-mismatch`, `conflicting-duplicate`, `complete-but-inconsistent-unverified`); terminal settlement/lifecycle records in `TestProducerDispositionSuccessPublishesCompleteRecord`, `TestProducerDispositionQualityRejectionRecordsFailed`, `TestProducerDispositionAbandonedQuarantinedRecord`, `TestProducerDispositionCancelAndKillRecordNegative`. Non-terminal `running`/`queued` reasons remain directly covered by `TestFourthAuditC1PromotionProducerEligibilityStateMatrix`; durable dispositions are written only for terminal jobs, and a managed output without one fails closed as missing/unavailable. |
+| Audited override: invalid actor/reason refused before audit reservation; default blocked; override applyable/audited with actor/reason/overridden checks/warnings; apply without override refused; idempotency conflict; advisory and environment `allowOverride=false` behavior | `TestPromotionManagedDispositionOverrideAndPolicy` (`require-blocks-override-allows-and-audits`, `advisory-overrides-but-retains-blocking-evidence`, `environment-require-forbids-override`) |
+| Partial/abandoned/unknown states and plan/apply parity after evidence corruption/deletion | `TestProducerDispositionPromotionInvariantMatrix` (`partial`, `abandoned`, `unknown` × all mutations); `TestPromotionManagedDispositionPlanApplyParity`; `TestPromotionManagedDispositionAnchorMismatchAndMultipleProducers`; `TestProducerDispositionPromotionInvariantLegacyBackfill`; `TestProducerDispositionBackfillPartial`, `TestProducerDispositionBackfillAbandoned`, `TestProducerDispositionBackfillMissingProducerWritesUnknown`, `TestProducerDispositionUnknownFailsClosed` |
+| Failed producer deletion/bypass: normal `deleteJob`; output commit record/contents/branch unchanged; durable disposition byte-identical; promotion still refused for same/sufficient reasons; apply 422/head unchanged; deleted job record absent | `TestFifthAuditProducerDeletionCannotBypassPromotionValidation` (real pipeline + `deleteJob`); `TestPromotionManagedDispositionDeletionDoesNotImproveEligibility` (partial failed and complete deleted job); `TestProducerDispositionPromotionInvariantMatrix` (`*/delete_job`, `*/delete_pipeline`, `*/delete_commit`); `TestA6DispositionDeleteJobGuardPreservesAndMaterializesAuthority`; `TestProducerDispositionSurvivesJobDirRemoval`; `TestProducerDispositionDeleteJobGuardAndStateRoot` |
+| Manual/unmanaged control: direct manual revision stays promotable and is not fabricated as managed failed producer | `TestPromotionManualRevisionRemainsPromotable`; `TestProducerDispositionPromotionInvariantMatrix` (`manual/*` mutations); `TestProducerDispositionBackfillManualCommitNotFabricated`; `TestProducerDispositionInspectionMissingManualAndUnavailable` |
 
 ## 13. Design review checklist and open decisions
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -12,6 +13,14 @@ import (
 	"sandman/internal/disposition"
 	"sandman/internal/promotion"
 )
+
+// Durable producer disposition promotion coverage (A5-A7), cross-referenced by
+// the A10 C1/deletion coverage map in
+// docs/producer-disposition-design.md. Prior fourth-audit C1 assertions from
+// promotion_eligibility_evidence_test.go are represented here as durable
+// disposition matrix states (failed/partial/quality-rejected/abandoned-killed/
+// unknown/missing/corrupt/schema/tamper/lifecycle/conflict/inconsistent), plus
+// override, deletion/bypass, plan/apply parity, and manual/unmanaged controls.
 
 type promotionDispositionFixture struct {
 	d    *daemon
@@ -414,6 +423,10 @@ func TestPromotionManagedDispositionEligibilityMatrix(t *testing.T) {
 				if len(plan.Blocking) == 0 || plan.Blocking[0].Code != c.wantBlocking {
 					t.Fatalf("blocking=%+v, want code %q", plan.Blocking, c.wantBlocking)
 				}
+				if len(plan.Blocking[0].Reasons) == 0 ||
+					!promotionTestContains(plan.Blocking[0].CheckIDs, "producer:"+jobID) {
+					t.Fatalf("blocking structure = %+v, want producer check and reasons", plan.Blocking)
+				}
 				foundReason := false
 				foundEligible := false
 				for _, pj := range plan.Provenance.ProducerJobs {
@@ -437,9 +450,60 @@ func TestPromotionManagedDispositionEligibilityMatrix(t *testing.T) {
 					}
 					t.Fatalf("plan evidence missing reason %q: %s", c.wantReason, strings.Join(evidence, " | "))
 				}
-				dispositionApplyRefused(t, f.h, source, "data@production", f.base, "apply-"+c.name, c.wantBlocking)
+				// Prior C1 producer check schema and evidence are preserved for
+				// every blocked durable disposition state.
+				wantStatus := promotion.OutcomeUnavailable
+				if c.wantBlocking == "validation_failed" {
+					wantStatus = promotion.OutcomeFailed
+				}
+				check := promotionTestFindCheck(t, plan.Validation.Checks, "producer:"+jobID)
+				if check.Kind != "producer" || !check.Required || check.Status != wantStatus ||
+					!strings.Contains(check.Reason, c.wantReason) || check.Evidence.JobID != jobID {
+					t.Fatalf("producer validation check = %+v, want status %q reason %q", check, wantStatus, c.wantReason)
+				}
+				if c.write == "valid" && disp != nil &&
+					(check.Evidence.DispositionID != disp.ID || check.Evidence.DispositionHash != disp.RecordHash) {
+					t.Fatalf("producer check evidence lost disposition anchors: %+v", check.Evidence)
+				}
+				// Prior C1 JSON contract remains stable.
+				planDoc := promotionTestReportMap(t, plan)
+				provDoc, ok := planDoc["provenance"].(map[string]any)
+				if !ok {
+					t.Fatalf("plan JSON missing provenance: %v", planDoc)
+				}
+				jobsDoc, ok := provDoc["producerJobs"].([]any)
+				if !ok || len(jobsDoc) == 0 {
+					t.Fatalf("plan JSON missing producerJobs: %v", provDoc)
+				}
+				var producerDoc map[string]any
+				for _, entry := range jobsDoc {
+					m, _ := entry.(map[string]any)
+					if m["jobId"] == jobID {
+						producerDoc = m
+						break
+					}
+				}
+				if producerDoc == nil || producerDoc["eligible"] != false {
+					t.Fatalf("plan JSON producer entry = %v, want blocked job %q", jobsDoc, jobID)
+				}
+				if _, ok := producerDoc["blockingReasons"].([]any); !ok {
+					t.Fatalf("plan JSON producer missing blockingReasons: %v", producerDoc)
+				}
+				blockDoc := planDoc["blocking"].([]any)[0].(map[string]any)
+				if _, ok := blockDoc["reasons"].([]any); !ok {
+					t.Fatalf("plan JSON blocking missing reasons: %v", blockDoc)
+				}
+				body := dispositionApplyRefused(t, f.h, source, "data@production", f.base, "apply-"+c.name, c.wantBlocking)
+				if len(body.Blocking) == 0 || body.Blocking[0].Code != c.wantBlocking ||
+					len(body.Blocking[0].Reasons) == 0 ||
+					!promotionTestContains(body.Blocking[0].CheckIDs, "producer:"+jobID) {
+					t.Fatalf("apply error blocking = %+v, want producer check %q", body.Blocking, jobID)
+				}
 				if got := f.d.store.HeadCommit("data", "production"); got != f.base {
 					t.Fatalf("refused apply moved destination head to %q, want %q", got, f.base)
+				}
+				if _, ok := f.d.loadCommitDelivery(publicationKey("data", "production", commitID)); ok {
+					t.Fatal("refused managed disposition promotion created a delivery")
 				}
 			} else {
 				if len(plan.Validation.Checks) != 0 && plan.Validation.Outcome == promotion.OutcomeFailed {
@@ -481,24 +545,57 @@ func TestPromotionManagedDispositionOverrideAndPolicy(t *testing.T) {
 		source := "data@" + commitID
 
 		plan := dispositionPlan(t, f.h, source, "data@production")
-		if plan.Applyable || plan.Validation.Outcome != promotion.OutcomeFailed {
+		if plan.Applyable || plan.Validation.Outcome != promotion.OutcomeFailed || plan.Validation.Override != nil {
 			t.Fatalf("require plan = %+v", plan)
 		}
 		dispositionApplyRefused(t, f.h, source, "data@production", f.base, "override-require-key", "validation_failed")
 
+		// Prior C1 audited override assertions: invalid actor/reason refused at
+		// plan and apply before audit reservation or mutation.
+		for _, overrideBody := range []any{
+			map[string]any{"actor": "release-eng", "reason": "   "},
+			map[string]any{"actor": "", "reason": "emergency recovery"},
+		} {
+			code, raw := promotionTestPostPlanRawJSON(t, f.h, map[string]any{
+				"source": source, "destination": "data@production", "override": overrideBody,
+			})
+			if code != http.StatusBadRequest || promotionTestDecodeErr(t, raw).Code != "invalid_override" {
+				t.Fatalf("invalid override plan status=%d body=%s", code, raw)
+			}
+		}
+		code, raw := promotionTestPostApplyRawJSON(t, f.h, map[string]any{
+			"source": source, "destination": "data@production",
+			"expectedDestinationHead": f.base, "validationPolicy": promotion.PolicyRequire,
+			"idempotencyKey": "override-invalid-key",
+			"override":       map[string]any{"actor": "release-eng"},
+		})
+		if code != http.StatusBadRequest || promotionTestDecodeErr(t, raw).Code != "invalid_override" {
+			t.Fatalf("invalid override apply status=%d body=%s", code, raw)
+		}
+		if _, ok, _ := f.d.loadPromotionRecord(promotion.PromotionID("override-invalid-key")); ok {
+			t.Fatal("invalid override created an audit record")
+		}
+
 		override := &client.PromotionOverrideRequest{Actor: "release-eng", Reason: "audited recovery of failed producer output"}
-		code, raw := promotionTestPostPlan(t, f.h, client.PromotionPlanRequest{
+		code, raw = promotionTestPostPlan(t, f.h, client.PromotionPlanRequest{
 			Source: source, Destination: "data@production", Override: override,
 		})
 		if code != http.StatusOK {
 			t.Fatalf("override plan status=%d body=%s", code, raw)
 		}
 		overridePlan := promotionTestDecodePlan(t, raw)
-		if !overridePlan.Applyable || overridePlan.Validation.Override == nil || !overridePlan.Validation.Override.Applied ||
+		if !overridePlan.Applyable || !overridePlan.Validation.Overridden ||
+			len(overridePlan.Blocking) != 0 || overridePlan.Validation.Outcome != promotion.OutcomeFailed ||
+			overridePlan.Validation.Override == nil || !overridePlan.Validation.Override.Applied ||
+			overridePlan.Validation.Override.Actor != override.Actor ||
+			overridePlan.Validation.Override.Reason != override.Reason ||
+			!promotionTestContains(overridePlan.Validation.Override.OverriddenChecks, "producer:"+jobID) ||
 			overridePlan.Provenance.ProducerJobs[0].Eligible ||
-			!dispositionFindProducerReason(overridePlan.Provenance.ProducerJobs[0], "producer_failed") {
-			t.Fatalf("override plan = applyable=%t validation=%+v producer=%+v",
-				overridePlan.Applyable, overridePlan.Validation, overridePlan.Provenance.ProducerJobs)
+			!dispositionFindProducerReason(overridePlan.Provenance.ProducerJobs[0], "producer_failed") ||
+			!promotionTestContainsSubstring(overridePlan.Warnings, "override applied") ||
+			!promotionTestContainsSubstring(overridePlan.Warnings, override.Actor) {
+			t.Fatalf("override plan = applyable=%t validation=%+v producer=%+v warnings=%v",
+				overridePlan.Applyable, overridePlan.Validation, overridePlan.Provenance.ProducerJobs, overridePlan.Warnings)
 		}
 		code, raw = promotionTestPostApplyRawJSON(t, f.h, map[string]any{
 			"source": source, "destination": "data@production",
@@ -510,17 +607,33 @@ func TestPromotionManagedDispositionOverrideAndPolicy(t *testing.T) {
 			t.Fatalf("override apply status=%d body=%s", code, raw)
 		}
 		rec := promotionTestDecodeRecord(t, raw)
-		if rec.Status != promotion.StatusCompleted || rec.Validation.Override == nil || !rec.Validation.Override.Applied {
+		if rec.Status != promotion.StatusCompleted || !rec.Result.BranchMoved ||
+			rec.Validation.Override == nil || !rec.Validation.Override.Applied ||
+			rec.Validation.Override.Actor != override.Actor || rec.Validation.Override.Reason != override.Reason {
 			t.Fatalf("override record = %+v", rec)
+		}
+		if got := f.d.store.HeadCommit("data", "production"); got != commitID {
+			t.Fatalf("override apply head = %q, want %q", got, commitID)
 		}
 		audit, err := os.ReadFile(filepath.Join(f.d.state, "promotions", rec.ID+".json"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{override.Actor, override.Reason, `"producer_failed"`} {
+		for _, want := range []string{override.Actor, override.Reason, `"producer_failed"`, `"applied": true`} {
 			if !strings.Contains(string(audit), want) {
 				t.Fatalf("audit manifest missing %q:\n%s", want, audit)
 			}
+		}
+		// Reusing the key with a different override is an idempotency conflict,
+		// not a silent replay.
+		code, raw = promotionTestPostApplyRawJSON(t, f.h, map[string]any{
+			"source": source, "destination": "data@production",
+			"expectedDestinationHead": f.base, "validationPolicy": promotion.PolicyRequire,
+			"idempotencyKey": "override-audit-key",
+			"override":       map[string]any{"actor": "other-actor", "reason": "different"},
+		})
+		if code != http.StatusConflict || promotionTestDecodeErr(t, raw).Code != "idempotency_conflict" {
+			t.Fatalf("override replay conflict status=%d body=%s", code, raw)
 		}
 	})
 
@@ -595,6 +708,10 @@ func TestPromotionManagedDispositionOverrideAndPolicy(t *testing.T) {
 }
 
 func TestPromotionManagedDispositionDeletionDoesNotImproveEligibility(t *testing.T) {
+	// A10 deletion/bypass coverage: the prior C1 deletion assertions (output
+	// revision record/content, destination head, plan/apply refusal and
+	// producer failed/partial evidence) are retained alongside durable
+	// disposition identity and job-record-unavailable projection.
 	f := newPromotionDispositionFixture(t)
 	jobID := "job-delete-partial"
 	commitID := f.managedCommit(t, jobID, "train", "retained")
@@ -608,10 +725,26 @@ func TestPromotionManagedDispositionDeletionDoesNotImproveEligibility(t *testing
 	job.DispositionID, job.DispositionHash = disp.ID, disp.RecordHash
 	f.writeJobRecord(t, job)
 	source := "data@" + commitID
+	dispPath := filepath.Join(f.d.dispositionsRoot(), commitID, disp.FileName())
+	dispRawBefore, err := os.ReadFile(dispPath)
+	if err != nil {
+		t.Fatalf("read disposition before deletion: %v", err)
+	}
+	commitPath := f.d.store.CommitPath("data", commitID)
+	commitRawBefore, err := os.ReadFile(commitPath)
+	if err != nil {
+		t.Fatalf("read output commit before deletion: %v", err)
+	}
+	contentBefore, err := f.d.store.GetFile(commitID, "out.txt")
+	if err != nil || string(contentBefore) != "output" {
+		t.Fatalf("output content before deletion = %q, err=%v", contentBefore, err)
+	}
+	headBefore := f.d.store.HeadCommit("data", "staging")
 
 	before := dispositionPlan(t, f.h, source, "data@production")
 	if before.Applyable || before.Validation.Outcome != promotion.OutcomeFailed ||
-		len(before.Blocking) == 0 || before.Blocking[0].Code != "validation_failed" {
+		len(before.Blocking) == 0 || before.Blocking[0].Code != "validation_failed" ||
+		!promotionTestContains(before.Blocking[0].CheckIDs, "producer:"+jobID) {
 		t.Fatalf("before-deletion plan = %+v", before)
 	}
 	if err := f.d.guardProducerDispositionBeforeDeletion(job); err != nil {
@@ -622,6 +755,24 @@ func TestPromotionManagedDispositionDeletionDoesNotImproveEligibility(t *testing
 	}
 	f.d.removeJobIndex(job.ID)
 	f.d.observeProvenanceJobDeleted(job)
+
+	// Output revision bytes, contents, branch head, and disposition bytes are
+	// unchanged by deletion.
+	if got := f.d.store.HeadCommit("data", "staging"); got != headBefore {
+		t.Fatalf("output branch head after deletion = %q, want %q", got, headBefore)
+	}
+	commitRawAfter, err := os.ReadFile(commitPath)
+	if err != nil || !bytes.Equal(commitRawBefore, commitRawAfter) {
+		t.Fatalf("output commit record changed across deletion: %v", err)
+	}
+	contentAfter, err := f.d.store.GetFile(commitID, "out.txt")
+	if err != nil || string(contentAfter) != string(contentBefore) {
+		t.Fatalf("output content after deletion = %q, err=%v, want %q", contentAfter, err, contentBefore)
+	}
+	dispRawAfter, err := os.ReadFile(dispPath)
+	if err != nil || !bytes.Equal(dispRawBefore, dispRawAfter) {
+		t.Fatalf("durable disposition changed across deletion: %v", err)
+	}
 
 	after := dispositionPlan(t, f.h, source, "data@production")
 	if after.Applyable {
@@ -638,16 +789,35 @@ func TestPromotionManagedDispositionDeletionDoesNotImproveEligibility(t *testing
 		if dispositionFindProducerReason(pj, "producer_failed") || dispositionFindProducerReason(pj, "partial_output") {
 			found = true
 		}
-		if pj.DispositionID != disp.ID || pj.ProducerRecordAvailable {
+		if pj.DispositionID != disp.ID || pj.DispositionHash != disp.RecordHash ||
+			pj.DispositionCompleteness != disposition.CompletenessPartial ||
+			pj.ProducerRecordAvailable {
 			t.Fatalf("post-deletion disposition fields = %+v", pj)
 		}
 	}
 	if !found {
 		t.Fatalf("post-deletion producer evidence lost failure reasons: %+v", after.Provenance.ProducerJobs)
 	}
-	dispositionApplyRefused(t, f.h, source, "data@production", f.base, "delete-partial-apply", "validation_failed")
+	if len(after.Blocking) == 0 ||
+		!promotionTestContains(after.Blocking[0].CheckIDs, "producer:"+jobID) ||
+		len(after.Blocking[0].Reasons) == 0 {
+		t.Fatalf("post-deletion blocking = %+v", after.Blocking)
+	}
+	postCheck := promotionTestFindCheck(t, after.Validation.Checks, "producer:"+jobID)
+	if postCheck.Kind != "producer" || !postCheck.Required || postCheck.Status != promotion.OutcomeFailed ||
+		!strings.Contains(postCheck.Reason, "producer_failed") ||
+		!strings.Contains(postCheck.Reason, "partial_output") {
+		t.Fatalf("post-deletion producer check = %+v", postCheck)
+	}
+	body := dispositionApplyRefused(t, f.h, source, "data@production", f.base, "delete-partial-apply", "validation_failed")
+	if len(body.Blocking) == 0 || !promotionTestContains(body.Blocking[0].CheckIDs, "producer:"+jobID) {
+		t.Fatalf("post-deletion apply blocking = %+v", body.Blocking)
+	}
 	if got := f.d.store.HeadCommit("data", "production"); got != f.base {
 		t.Fatalf("post-deletion apply moved destination head to %q", got)
+	}
+	if _, ok := f.d.loadCommitDelivery(publicationKey("data", "production", commitID)); ok {
+		t.Fatal("post-deletion refused promotion created a delivery")
 	}
 
 	// A complete disposition whose producing job is deleted must also fail
