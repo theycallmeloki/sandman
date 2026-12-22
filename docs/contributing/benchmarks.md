@@ -17,12 +17,14 @@ sanitized provenance convention: record dates, commits, toolchain, OS/arch,
 CPU/logical-CPU/RAM profile, filesystem class, and free-space/inode caveats;
 omit hostnames, user names, device paths, and temporary evidence paths.
 
-Benchmarks are Go `Benchmark*` functions in the root `sandman` package, so a
-routine `go test .` never runs them: they only execute when `-bench` is passed.
-All fixtures are generated deterministically from integer indices into a
-temporary directory; no large state is checked in. Machine-readable regression
-budgets/qualification checks live in `scripts/benchmark-budgets/` (see
-"Regression budgets and release qualification" below).
+Benchmarks are Go `Benchmark*` functions in the root `sandman` package, plus
+opt-in package-local microbenchmarks (for example `internal/contracts`, see
+their sections below). A routine `go test ./...` never runs them: they only
+execute when `-bench` is passed. All fixtures are generated deterministically
+from integer indices into a temporary directory; no large state is checked in.
+Machine-readable regression budgets/qualification checks live in
+`scripts/benchmark-budgets/` (see "Regression budgets and release
+qualification" below).
 
 ## Document roles
 
@@ -594,6 +596,52 @@ fleet-scale latency evidence: registry lock hold time, v2 history scanning
 growth with host/dimension/sample counts, and real multi-worker fleet behavior
 remain unmeasured. Treat the values as regression context only; registering a
 placement timing budget later requires the budget update process above,
+including `scripts/benchmark-budgets/*`, `scripts/benchmarkbudgets/budget_test.go`,
+and this document.
+
+## Contract evaluation microbenchmarks
+
+Synthetic deterministic dataset-contract evaluator microbenchmarks live in
+`internal/contracts/evaluate_bench_test.go`. They are not part of the default
+smoke suite and are not registered in `scripts/benchmark-budgets/*` (no
+contract-evaluator timing budget is gated, so CI runs do not depend on noisy
+microsecond/millisecond timings). `BenchmarkEvaluateContractReport` has four
+sub-benchmarks: `csv-conformance` (200 CSV rows with expectations and a unique
+key), `csv-compatibility` (200 CSV rows with an explicit compatible contract
+baseline), `null-jsonl` (200 JSONL rows with nullable columns), and
+`statistical-drift` (80 JSONL rows plus a fixed baseline revision covering
+schema and distribution drift). Each sub-benchmark builds a fixed synthetic
+request once (file contents via closures, fixed evaluation time/revision) and
+measures the full `Evaluate` path: file selection/sorting, parsing, schema
+validation, profiling, expectations/compatibility, drift/PSI when configured,
+report sorting, and key assembly. Fixture outcome and evaluation-key invariants
+are verified before and after timing, no timing threshold is asserted in Go,
+and standard `ns/op`/`B/op`/`allocs/op` are reported via `b.ReportAllocs`.
+
+Command:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+export GOTOOLCHAIN=go1.26.5
+go test ./internal/contracts -run '^$' \
+  -bench '^BenchmarkEvaluateContractReport$' -benchtime=200ms -count=3
+```
+
+Recorded evidence (2026-12-23, x86_64 Linux, AMD Ryzen Threadripper PRO
+5955WX 32 logical CPUs, Go `go1.26.5 linux/amd64`; medians of 3 samples):
+
+| Sub-benchmark | Median ns/op | B/op | allocs/op | Fixture |
+|---|---:|---:|---:|---|
+| `csv-conformance` | 900,084 | 639,818 | 15,856 | 200 CSV rows, pass |
+| `csv-compatibility` | 981,855 | 641,407 | 15,869 | 200 CSV rows, compatible baseline |
+| `null-jsonl` | 16,015 | 24,096 | 83 | 200 JSONL rows, fail |
+| `statistical-drift` | 1,120,763 | 707,960 | 16,402 | 80 JSONL rows + baseline drift, warn |
+
+These are synthetic whole-function measurements for bounded fixtures on one
+process, not scale or qualification evidence: larger record counts, other
+contract shapes, baseline sizes, and real quality-hook/API paths remain
+unmeasured. Treat the values as regression context only; registering a
+contract timing budget later requires the budget update process above,
 including `scripts/benchmark-budgets/*`, `scripts/benchmarkbudgets/budget_test.go`,
 and this document.
 

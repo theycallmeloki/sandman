@@ -934,7 +934,7 @@
         ]
       },
       "gaps": [
-        "L4: no fault-injection, crash/restart, scale, or deep-consistency qualification for contract evaluation, and no recorded contract-evaluator benchmark baseline; bounded truncation/limits are covered by deterministic unit/fixture tests only.",
+        "L4: no fault-injection, crash/restart, scale, or deep-consistency qualification for contract evaluation, and no recorded scale benchmark baseline (opt-in synthetic evaluator microbenchmarks are documented in benchmarks.md); bounded truncation/limits are covered by deterministic unit/fixture tests only.",
         "L5: no recorded clean-environment operator baseline for contract validate/apply/bind/check/drift workflows.",
         "L6: no feature-level release qualification signoff recorded."
       ]
