@@ -41,6 +41,8 @@ func runDevWatch(cmd *cobra.Command, opts DevOptions, r *devRun) error {
 		if _, cerr := r.cleanup(cleanExit); cerr != nil {
 			err = fmt.Errorf("%w; cleanup: %v", err, cerr)
 		}
+		err = fmt.Errorf("%w; logs: daemon=%s worker=%s dev=%s; inspect the logs, fix the cause, then re-run `sandman dev`",
+			err, r.pre.daemonLog, r.pre.workerLog, r.pre.devLog)
 		if opts.JSON {
 			_ = writeDevEvent(cmd, &DevEvent{Event: "error", Message: err.Error()})
 		}

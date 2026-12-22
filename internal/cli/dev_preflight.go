@@ -84,6 +84,9 @@ type devPreflight struct {
 // Test seams for preflight checks.
 var (
 	devDockerCheck = func() error {
+		if _, err := exec.LookPath("docker"); err != nil {
+			return fmt.Errorf("docker CLI not found on PATH: install Docker and ensure the docker command is available: %w", err)
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		out, err := exec.CommandContext(ctx, "docker", "version").CombinedOutput()
@@ -186,7 +189,15 @@ func devPreflightRun(opts DevOptions) (*devPreflight, *devError) {
 	requiresWorker, labels := devWorkerRequirements(p)
 	if requiresWorker {
 		if err := devDockerCheck(); err != nil {
-			return nil, devOpErr(err)
+			reason := "GPU request"
+			if len(labels) > 0 {
+				reason = "placement labels=" + strings.Join(labels, ",")
+			}
+			details := "docker is required for placed pipelines (" + reason + ")"
+			if images := devProjectImageRefs(p); len(images) > 0 {
+				details += "; images=" + strings.Join(images, ",")
+			}
+			return nil, devOpErr(fmt.Errorf("prerequisite failed: %s: %w; start the Docker daemon (`docker version` must succeed), ensure the image(s) are present or pullable, then re-run `sandman dev --once`", details, err))
 		}
 	}
 
@@ -283,6 +294,58 @@ func devWithin(root, p string) bool {
 		return false
 	}
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+func devProjectImageRefs(p *project.Project) []string {
+	if p == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var refs []string
+	for _, img := range p.Images {
+		ref := strings.TrimSpace(img.Ref)
+		if ref == "" || seen[ref] {
+			continue
+		}
+		seen[ref] = true
+		refs = append(refs, ref)
+	}
+	return refs
+}
+
+func devPrimaryOutputBranch(p *project.Project, primary string) string {
+	branch := "master"
+	if p == nil {
+		return branch
+	}
+	for _, pl := range p.Pipelines {
+		if pl.Name == primary && strings.TrimSpace(pl.OutputBranch) != "" {
+			return strings.TrimSpace(pl.OutputBranch)
+		}
+	}
+	return branch
+}
+
+func devPrerequisiteSummary(pre *devPreflight) string {
+	if pre == nil {
+		return ""
+	}
+	var parts []string
+	if pre.requiresWorker {
+		labels := "(none)"
+		if len(pre.workerLabels) > 0 {
+			labels = strings.Join(pre.workerLabels, ",")
+		}
+		parts = append(parts, fmt.Sprintf("docker=ok (required for placed pipeline labels=%s)", labels))
+		parts = append(parts, fmt.Sprintf("worker=%s labels=%s", devWorkerName(pre.project.Name), labels))
+	} else {
+		parts = append(parts, "docker=not required (no placed pipelines)")
+		parts = append(parts, "worker=none")
+	}
+	if images := devProjectImageRefs(pre.project); len(images) > 0 {
+		parts = append(parts, "images="+strings.Join(images, ","))
+	}
+	return strings.Join(parts, "; ")
 }
 
 func projectHasPipeline(p *project.Project, name string) bool {

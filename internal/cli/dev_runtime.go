@@ -111,6 +111,8 @@ func devNewRun(opts DevOptions, pre *devPreflight) (*devRun, *devError) {
 			_ = r.devLog.Close()
 			r.devLog = nil
 		}
+		err = fmt.Errorf("startup failed: %w; logs: daemon=%s worker=%s dev=%s; inspect the logs, fix the cause, then re-run `sandman dev`",
+			err, pre.daemonLog, pre.workerLog, pre.devLog)
 		return nil, devOpErr(err)
 	}
 
