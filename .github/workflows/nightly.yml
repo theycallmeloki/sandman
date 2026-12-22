@@ -143,6 +143,252 @@ jobs:
         timeout-minutes: 10
         run: make test-benchmark-history
 
+
+  compatibility-prepare:
+    # Resolve the moving support window {N, N-1, N-2} once for this nightly run
+    # and share the discovered GitHub release metadata with every scenario job
+    # and the verified-combinations report job. Failures here stop the matrix
+    # fail-closed rather than letting a scenario silently disappear. No retries
+    # or continue-on-error.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      release_tag: ${{ steps.window.outputs.release_tag }}
+    env:
+      COMPAT_PLATFORM: linux-amd64
+      COMPAT_ACTIVE_JOB_IMAGE: alpine:3.21
+    steps:
+      - name: Checkout
+        timeout-minutes: 2
+        uses: actions/checkout@v4
+
+      - name: Resolve published compatibility window
+        id: window
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          mkdir -p compat-release-metadata
+          curl -fsSL --max-time 60 \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${{ github.token }}" \
+            -H "User-Agent: sandman-nightly-compatibility" \
+            "https://api.github.com/repos/theycallmeloki/sandman/releases?per_page=100" \
+            -o compat-release-metadata/releases.json
+          scripts/compat-matrix-select.sh select \
+            --scenario previous-release-to-current \
+            --releases-file compat-release-metadata/releases.json \
+            --platform "$COMPAT_PLATFORM" \
+            > compat-release-metadata/selection.json
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          plan = json.load(open("compat-release-metadata/selection.json", encoding="utf-8"))
+          if plan.get("status") != "selected":
+              raise SystemExit(plan.get("error") or "compatibility window selection blocked")
+          window = plan.get("supportWindow") or {}
+          tag = window.get("current") or plan.get("current") or ""
+          if not tag:
+              raise SystemExit("compatibility selection did not resolve a current release tag")
+          print(f"release_tag={tag}")
+          print(f"previous_tag={window.get('previous', '')}")
+          print(f"oldest_supported_tag={window.get('oldestSupported', '')}")
+          PY
+          cat compat-release-metadata/selection.json
+
+      - name: Upload compatibility window selection
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: compat-release-metadata
+          path: compat-release-metadata/
+          if-no-files-found: warn
+          retention-days: 30
+
+  compatibility-qualification:
+    # Required moving released-binary scenarios for the nightly support window
+    # (docs/contributing/compatibility-support-policy.md sections 3-4): the five
+    # required moving scenarios plus the permanent fixed historical regression
+    # baseline, each on linux-amd64 with Docker active-job cases executed. No
+    # retries or continue-on-error; any mismatch or unavailable Docker/image
+    # precondition fails the scenario job and therefore the report gate.
+    needs: compatibility-prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario:
+          - previous-release-to-current
+          - oldest-supported-to-current
+          - current-daemon-previous-worker
+          - previous-daemon-current-worker
+          - historical-backup-to-current
+          - fixed-historical-regression-pair
+    env:
+      COMPAT_PLATFORM: linux-amd64
+      COMPAT_ACTIVE_JOB_IMAGE: alpine:3.21
+      COMPAT_SCENARIO: ${{ matrix.scenario }}
+    steps:
+      - name: Checkout
+        timeout-minutes: 2
+        uses: actions/checkout@v4
+
+      - name: Download compatibility window metadata
+        timeout-minutes: 3
+        uses: actions/download-artifact@v4
+        with:
+          name: compat-release-metadata
+          path: compat-release-metadata
+
+      - name: Preflight Docker active-job image
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          if ! command -v docker >/dev/null 2>&1; then
+            echo "::error title=Docker CLI unavailable::the released-binary compatibility scenarios require Docker"
+            exit 1
+          fi
+          if ! docker info >/dev/null 2>&1; then
+            echo "::error title=Docker daemon unavailable::active-job compatibility cases would record unsupported instead of executing"
+            exit 1
+          fi
+          docker pull "$COMPAT_ACTIVE_JOB_IMAGE"
+          docker image inspect "$COMPAT_ACTIVE_JOB_IMAGE" >/dev/null
+
+      - name: Run compatibility scenario
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          results="compat-results/${COMPAT_SCENARIO}.json"
+          work="compat-work/${COMPAT_SCENARIO}"
+          if [ -e "$work" ] && [ -n "$(ls -A "$work" 2>/dev/null || true)" ]; then
+            echo "::error title=Work directory not empty::$work must be new or empty"
+            exit 1
+          fi
+          scripts/compat-matrix.sh \
+            --scenario "$COMPAT_SCENARIO" \
+            --releases-file compat-release-metadata/releases.json \
+            --release-fixtures-dir testdata/compatibility \
+            --platform "$COMPAT_PLATFORM" \
+            --active-job-image "$COMPAT_ACTIVE_JOB_IMAGE" \
+            --results "$results" \
+            --work-dir "$work"
+
+      - name: Validate scenario result (strict active-job execution)
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          scripts/compat-verified-combinations.sh check-result \
+            --scenario "$COMPAT_SCENARIO" \
+            --result "compat-results/${COMPAT_SCENARIO}.json" \
+            --platform "$COMPAT_PLATFORM" \
+            --active-job-image "$COMPAT_ACTIVE_JOB_IMAGE"
+
+      - name: Upload scenario result and retained work artifacts
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: compat-result-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            compat-results/${{ matrix.scenario }}.json
+            compat-work/${{ matrix.scenario }}
+          if-no-files-found: warn
+          retention-days: 30
+
+  compatibility-report:
+    # Aggregate every scenario result into the sandman-verified-combinations
+    # report, write the compact step summary, validate strictly (fail-closed on
+    # any missing/failed scenario or baseline), and publish the report plus the
+    # per-scenario results and retained work directories on success and failure.
+    needs: [compatibility-prepare, compatibility-qualification]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      COMPAT_PLATFORM: linux-amd64
+      COMPAT_ACTIVE_JOB_IMAGE: alpine:3.21
+    steps:
+      - name: Checkout
+        timeout-minutes: 2
+        uses: actions/checkout@v4
+
+      - name: Download scenario result artifacts
+        if: always()
+        timeout-minutes: 5
+        uses: actions/download-artifact@v4
+        with:
+          pattern: compat-result-*
+          path: compat-download
+          merge-multiple: true
+
+      - name: Download compatibility window selection
+        if: always()
+        timeout-minutes: 3
+        uses: actions/download-artifact@v4
+        with:
+          name: compat-release-metadata
+          path: compat-release-metadata
+
+      - name: Generate verified-combinations report
+        if: always()
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          args=(
+            --results-dir compat-download/compat-results
+            --platform "$COMPAT_PLATFORM"
+            --active-job-image "$COMPAT_ACTIVE_JOB_IMAGE"
+            --require-baseline
+            --run-reference "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            --generated-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            --output compat-verified-combinations.json
+          )
+          if [ -s compat-release-metadata/selection.json ]; then
+            args+=(--selection compat-release-metadata/selection.json)
+          fi
+          if [ -n "${{ needs.compatibility-prepare.outputs.release_tag }}" ]; then
+            args+=(--release-tag "${{ needs.compatibility-prepare.outputs.release_tag }}")
+          fi
+          scripts/compat-verified-combinations.sh generate "${args[@]}"
+
+      - name: Validate verified-combinations report
+        if: always()
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          scripts/compat-verified-combinations.sh validate \
+            --report compat-verified-combinations.json \
+            --require-baseline --strict
+
+      - name: Write verified-combinations step summary
+        if: always()
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          if [ -s compat-verified-combinations.json ]; then
+            scripts/compat-verified-combinations.sh summary \
+              --report compat-verified-combinations.json >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Verified compatibility combinations" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "- status: \`fail\` (report was not generated)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload verified-combinations report and artifacts
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: compatibility-verified-combinations-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            compat-verified-combinations.json
+            compat-release-metadata/selection.json
+            compat-download/compat-results
+            compat-download/compat-work
+          if-no-files-found: warn
+          retention-days: 30
+
   conformance:
     # Full behavior contract on a docker-capable runner. GitHub's
     # ubuntu-latest image ships a working Docker daemon; the suite's

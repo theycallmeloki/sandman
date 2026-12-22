@@ -154,7 +154,8 @@ The harness has two deliberately separate lanes:
 | Lane | Command | Wiring | Failure semantics |
 | --- | --- | --- | --- |
 | Deterministic offline self-test | `make test-compatibility-binary` (`scripts/compat-matrix-test.sh`) | Part of `make release-qualify`; invoked by `scripts/release-check.sh`; `.github/workflows/go.yml` job `correctness` step `Released-binary compatibility harness self-test` | Non-zero exit fails the gate/step. `release-check.sh` prints `release-check: gate: released-binary compatibility harness self-test` and fails with `release-check: gate failed: released-binary compatibility harness self-test`. |
-| Real released-binary matrix (network + Docker) | `make test-compatibility-releases` / `scripts/compat-matrix.sh` | Explicit opt-in locally; `.github/workflows/compatibility-releases.yml` job `released-binary-matrix` on weekly schedule and `workflow_dispatch` (inputs `previous`, `current`, `active_job_image`) | Not a pull-request or push check and not required for branch protection. Docker/image preflight failure, lifecycle failure, any case mismatch, or strict result validation failure fails the job; no retries or `continue-on-error`. |
+| Verified-combinations report self-test | `make test-compatibility-report` (`scripts/compat-verified-combinations-test.sh`, also called by `scripts/compat-matrix-test.sh`) | Deterministic part of `make test-compatibility-binary` / `make release-qualify` / CI `correctness` | Non-zero exit fails the gate with the failing report, release-staging, or workflow-config assertion; mock metadata and `file://` assets only, no network or Docker. |
+| Real released-binary matrix (network + Docker) | `make test-compatibility-releases` / `scripts/compat-matrix.sh` | Explicit opt-in locally; `.github/workflows/compatibility-releases.yml` job `released-binary-matrix` on weekly schedule and `workflow_dispatch` (inputs `previous`, `current`, `active_job_image`); required moving scenarios run in `.github/workflows/nightly.yml` `compatibility-qualification` and `.github/workflows/release.yml` `compatibility-qualification` | Not a pull-request or push check and not required for branch protection. Docker/image preflight failure, lifecycle failure, any case mismatch, missing scenario, or strict result validation failure fails the job/report gate; no retries or `continue-on-error`. |
 
 The opt-in workflow job:
 
@@ -182,6 +183,103 @@ assets or run the network/Docker matrix. They run the offline self-test,
 which uses fake `file://` release assets and a stub `docker` and exercises
 the same lifecycle, cases, active-job paths, metrics, and result schema
 deterministically.
+
+### Moving scenarios in nightly and release qualification
+
+The support policy's required moving scenarios and the fixed historical
+regression baseline are wired into both `.github/workflows/nightly.yml` and
+`.github/workflows/release.yml` as three jobs:
+
+1. **`compatibility-prepare`** resolves the `{N, N-1, N-2}` support window once
+   and shares it with the scenario and report jobs. In nightly it fetches
+   published GitHub releases metadata and resolves
+   `previous-release-to-current`. In a release it builds the linux-amd64
+   binary for the tag under publication, verifies it against the pinned
+   `testdata/compatibility/release-<tag>.json` fixture, downloads the two
+   preceding published releases' assets/checksums, and stages them with
+   `scripts/compat-release-stage.sh` into a local `file://` release base plus
+   `releases.json` metadata. Missing fixtures, missing predecessors, or
+   checksum mismatches fail closed before any scenario runs.
+2. **`compatibility-qualification`** is a fail-fast-false matrix over
+   `previous-release-to-current`, `oldest-supported-to-current`,
+   `current-daemon-previous-worker`, `previous-daemon-current-worker`,
+   `historical-backup-to-current`, and `fixed-historical-regression-pair`.
+   Each job runs on `linux-amd64` with the pinned active-job image
+   (`alpine:3.21`), preflights `docker info`/pull/inspect so active-job cases
+   must execute, validates its own result strictly with
+   `scripts/compat-verified-combinations.sh check-result`, and uploads its
+   result JSON plus retained work directory with 30-day retention on success
+   and failure. Job/step timeouts are explicit (35-minute job; 10-minute
+   Docker preflight; 20-minute matrix run; 5-minute result validation) and
+   there are no retries or `continue-on-error`.
+3. **`compatibility-report`** aggregates scenario artifacts, generates the
+   `sandman-verified-combinations` report, writes a compact step summary,
+   validates it strictly (any missing or failed moving scenario or fixed
+   baseline makes the report `fail` and fails the job), and uploads the report
+   plus per-scenario results and work directories on every outcome. The
+   nightly report is published as
+   `compatibility-verified-combinations-<run_id>-<run_attempt>`; the release
+   report is published as
+   `release-verified-combinations-<tag>-<run_id>-<run_attempt>`.
+
+Release publication is gated by `compatibility-qualification` and
+`compatibility-report` in the `release` job's `needs`, so a missing scenario,
+failed result, checksum/fixture failure, or Docker precondition failure blocks
+publishing. The release job copies the verified-combinations report into the
+release assets as `verified-combinations.json`. Nightly failures remain
+visible in the nightly run and the same required scenarios are re-run for the
+release window before publication, so an unresolved nightly regression blocks
+release qualification. The pull-request `correctness` job stays deterministic,
+network-free, and bounded (10-minute self-test step); the opt-in
+`compatibility-releases.yml` fixed-pair workflow remains available for
+manual/scheduled diagnosis.
+
+#### Verified-combinations report
+
+`scripts/compat-verified-combinations.sh` (offline, Python 3) provides:
+
+| Subcommand | Purpose |
+| --- | --- |
+| `generate` | Build `sandman-verified-combinations` version `1` from per-scenario result JSON (`--results-dir` or repeated `--result SCENARIO=FILE`), a selection plan (`--selection`) or explicit `--window`, required platform/active-job image, and run reference. Reports missing scenarios explicitly with status `missing`; failed/invalid results get status `fail`; explicit-manual selection is rejected for moving qualification. |
+| `validate` | Fail unless the report is well-formed, overall `status: pass`, contains every required moving scenario with resolved tags matching the recorded support window, and (with `--require-baseline`) a passing fixed baseline. |
+| `check-result` | Strict per-scenario result validation used by each matrix job (status pass, moving/fixed selection mode, support window present for moving scenarios, platform/image match, `activeJobsAvailable: true`, zero mismatches, non-zero matched cases). |
+| `summary` | Render the compact Markdown summary written to `GITHUB_STEP_SUMMARY`. |
+
+Report fields: `format`, `version`, `status`, `generatedAt`, `releaseTag`
+(`release` alias), `supportWindow` (`{current, previous, oldestSupported}`),
+`policy`/`policyReference`
+(`docs/contributing/compatibility-support-policy.md`), `platform`,
+`activeJobImage`, `runReference`, `requiredScenarios`, `scenarios[]`
+(per-scenario resolved `previous`/`current` tags, `roles`, `resolvedTags`,
+`supportWindow`, `platform`, `activeJobImage`, `activeJobsAvailable`,
+`selection`, `summary`, `resultArtifact`, `runReference`, and `error` when
+failed/missing), `baseline` (the pinned `fixed-baseline-v0.3.30-v0.3.31` entry
+when it ran or was required), `missingRequiredScenarios`, and summary counts.
+Validation never fabricates a `pass`: a missing required scenario is listed
+with `status: missing` and makes the report `fail`.
+
+Example offline checks:
+
+```sh
+make test-compatibility-report
+scripts/compat-verified-combinations.sh generate \
+  --results-dir compat-results --selection selection.json \
+  --release-tag v0.3.63 --platform linux-amd64 \
+  --active-job-image alpine:3.21 --require-baseline \
+  --output compat-verified-combinations.json
+scripts/compat-verified-combinations.sh validate \
+  --report compat-verified-combinations.json --require-baseline --strict
+scripts/compat-verified-combinations.sh summary \
+  --report compat-verified-combinations.json
+```
+
+`scripts/compat-release-stage.sh` prepares the release-qualification local
+asset base described above; its `--releases-file` and `file://`
+`--source-base-url` inputs make the release path fully testable offline with
+mock metadata and assets. `scripts/compat-verified-combinations-test.sh`
+covers report generation/validation/negative paths, release staging
+(fixture/checksum/fail-closed paths), and the release/nightly workflow
+configuration without contacting GitHub or Docker.
 
 ## Lifecycle and isolation
 
@@ -479,15 +577,22 @@ the observed fixture and this table when adding a pair.
   [backup.md](../operations/backup.md). Backup verify/drill checks the archive contract;
   operator secret recreation after restore remains manual by design.
 - **Network and CI boundaries.** Network access happens only when
-  `scripts/compat-matrix.sh` runs. The offline self-test
-  (`scripts/compat-matrix-test.sh`) uses `file://` fake release assets and
-  verifies lifecycle, cache, tamper rejection, isolated daemons/workers, all
-  matrix outcome paths, metrics, and result schema; it never downloads real
-  releases and runs in the deterministic release qualification gates and CI
-  `correctness` job. The real network/Docker matrix is opt-in via
-  `make test-compatibility-releases` and the scheduled/manual
-  `compatibility-releases.yml` workflow; it is intentionally not a
-  pull-request requirement.
+  `scripts/compat-matrix.sh` runs in the released-binary lane (nightly/release
+  qualification, `compatibility-releases.yml`, or opt-in local runs) and when
+  `compatibility-prepare`/`compat-release-stage.sh` fetch release metadata or
+  published predecessor assets for qualification. The offline self-test
+  (`scripts/compat-matrix-test.sh`, including
+  `scripts/compat-verified-combinations-test.sh`) uses `file://` fake release
+  assets, mock release metadata/assets, and a stub `docker` and verifies
+  lifecycle, cache, tamper rejection, isolated daemons/workers, matrix outcome
+  paths, metrics, result schema, report generation/validation, staging, and
+  workflow wiring; it never downloads real releases and runs in the
+  deterministic release qualification gates and CI `correctness` job. The
+  real network/Docker moving scenarios run in nightly and release
+  qualification (fail-closed; no retries/`continue-on-error`), and the
+  fixed-pair opt-in run remains available via
+  `make test-compatibility-releases` and `compatibility-releases.yml`; none
+  of these is a pull-request requirement.
 - **Custom release tags.** The harness and the opt-in workflow require
   `release-<tag>.json` fixtures for custom tags. For a new release pair, add
   the fixture from the published `.sha256` assets and pass

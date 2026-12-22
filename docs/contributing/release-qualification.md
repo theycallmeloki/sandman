@@ -35,7 +35,8 @@ authoritative for gate commands, failure labels, and CI/release wiring.
 | Dataset contract and drift fixtures | `make test-contracts` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestDatasetContractFixture' . ./internal/contracts` (`testdata/contracts/expected-outcomes.json`, [dataset-contracts.md](../guides/dataset-contracts.md)) | failing `TestDatasetContractFixture...` name names the parse/conformance/compatibility/drift/API case |
 | Architecture boundaries | `make test-architecture` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestArchitectureBoundary' .` | forbidden import / mutable package state / forbidden source offender |
 | Mixed-version compatibility matrix | `make test-compatibility` | `go test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .` (old/new CLI/daemon/worker wire contracts, state/backup fixtures, expected outcomes in `testdata/compatibility/expected-outcomes.json`) | failing matrix or compatibility contract test name |
-| Released-binary compatibility harness self-test | `make test-compatibility-binary` | `scripts/compat-matrix-test.sh` offline deterministic self-test (fake release assets and stub binaries exercise download verification, lifecycle, active-job cases, and result JSON; no network/Docker) | failing harness self-test assertion and explicit case/lifecycle result |
+| Released-binary compatibility harness self-test | `make test-compatibility-binary` | `scripts/compat-matrix-test.sh` offline deterministic self-test (fake release assets and stub binaries exercise download verification, lifecycle, active-job cases, and result JSON; no network/Docker; also runs the release-discovery/selection and verified-combinations self-tests) | failing harness/report/staging/workflow-config self-test assertion and explicit case/lifecycle result |
+| Verified-combinations report self-test | `make test-compatibility-report` | `scripts/compat-verified-combinations-test.sh` offline deterministic self-test for `scripts/compat-verified-combinations.sh`, `scripts/compat-release-stage.sh`, and release/nightly workflow configuration using mock release metadata and `file://` assets (no GitHub network or Docker) | failing report generation/validation, staging fail-closed, or workflow wiring assertion |
 | Reference document-intelligence workflow | `make test-reference-document-intelligence` | builds a fresh temporary CLI binary and runs `scripts/document-intelligence-reference-test.sh` (pinned fixtures/goldens, ingest/extract/normalize/chunk/embed/search-index/search-api, placement plan, and process-backend stage chain; requires `python3`) | `document-intelligence-reference-test: FAIL: ...` naming the failing stage/check |
 | Benchmark history tool | `make test-benchmark-history` | `scripts/benchmark-history-test.sh` deterministic fixture tests for baseline recording, provenance, tolerance comparisons, and actionable failures (`docs/contributing/benchmark-history.md`) | failing history-tool self-test assertion |
 | Benchmark budget config validation | `make benchmark-budgets` | `scripts/check-benchmark-budgets --validate-config --config scripts/benchmark-budgets/smoke.yaml --config scripts/benchmark-budgets/full.yaml --config scripts/benchmark-budgets/qualification.yaml` | config file and invalid definition / invariant / comparison |
@@ -244,15 +245,37 @@ harness and benchmark history tool self-test in a dedicated
 `make test-compatibility`, `make test-compatibility-binary`,
 `make benchmark-qualification`, `make test-benchmark-history`), with
 per-step timeouts, alongside the existing full stress/race/conformance/100k
-jobs. `.github/workflows/release.yml` runs the qualification registry/matrix
+jobs. It also runs moving compatibility qualification in three dedicated jobs:
+`compatibility-prepare` resolves the published `{N, N-1, N-2}` window once,
+`compatibility-qualification` runs a fail-fast-false matrix over the five
+required moving scenarios plus the fixed historical regression baseline on
+`linux-amd64` with Docker active-job cases executed (35-minute job; 10/20/5
+minute preflight/run/validate steps; no retries or `continue-on-error`), and
+`compatibility-report` generates, strictly validates, summarizes, and uploads
+the `sandman-verified-combinations` report with per-scenario results and
+retained work directories on success and failure. A nightly compatibility
+failure is visible and the same required scenarios must pass for a release
+window before publication.
+
+`.github/workflows/release.yml` runs the qualification registry/matrix
 checks in its `hygiene` job, `make qualify-promotion-quality` in a dedicated
 `promotion-qualification` job, and `make qualify-consistency` plus separate
 `make test-workflow-invariants` and `make test-benchmark-history` steps in a
 dedicated `consistency-qualification` job (10-minute step timeouts; the
-workflow harness is not duplicated inside `qualify-consistency`); the
-`release` job depends on all three, so a promotion/quality/recovery,
-revision-assessment, consistency fixture, workflow invariant, benchmark
-history tool, or budget regression blocks publishing a release.
+workflow harness is not duplicated inside `qualify-consistency`). It adds
+`compatibility-prepare` (builds the linux-amd64 tag asset, verifies it against
+the pinned release fixture, stages the two preceding published assets via
+`scripts/compat-release-stage.sh`), the same six-scenario
+`compatibility-qualification` matrix on `linux-amd64` with Docker active-job
+cases executed, and `compatibility-report` publishing the
+`sandman-verified-combinations` report and per-scenario artifacts. The
+`release` job depends on `compatibility-qualification` and
+`compatibility-report` as well as hygiene, promotion-quality, and
+consistency-qualification, copies the report into the release assets as
+`verified-combinations.json`, and therefore cannot publish on a missing or
+failed scenario, failed asset/fixture verification, unavailable Docker
+precondition, or non-zero exit. Moving qualification never runs in the
+pull-request workflow.
 The `correctness` job ID in `.github/workflows/go.yml` is unchanged and
 remains the required PR status check; the renamed jobs are nightly/release
 workflow jobs, not branch-protection check names.
