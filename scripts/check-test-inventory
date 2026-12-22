@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Check selected-test inventories for renamed Make/CI selectors through go run.
+#
+# Usage:
+#   scripts/check-test-inventory [--check|--update]
+#       [--manifest FILE] [--baseline FILE] [--root DIR] [--go PATH]
+#
+# The tool runs "go test -list" only (no test execution), normalizes legacy
+# test names to behavior names, compares each selector's before/after
+# inventory, and verifies the committed baseline. --update refreshes the
+# baseline after an intentional inventory change.
+set -euo pipefail
+
+cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [ -d "${HOME}/.local/bin" ]; then
+  PATH="${HOME}/.local/bin:${PATH}"
+  export PATH
+fi
+: "${GOTOOLCHAIN:=go1.26.5}"
+export GOTOOLCHAIN
+
+exec go run ./scripts/testinventory "$@"

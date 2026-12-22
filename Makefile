@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-third-audit test-fourth-audit test-revision-assessment-surfaces test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-m11 check-lifecycle-docs-policy check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-m10 qualify-m11 release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-third-audit test-fourth-audit test-revision-assessment-surfaces test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-m11 check-lifecycle-docs-policy check-test-inventory test-test-inventory check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-m10 qualify-m11 release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -239,6 +239,20 @@ operator-experience-baseline:
 check-qualification-matrix:
 	@echo "==> qualification matrix checks"
 	scripts/qualification-matrix.sh --check
+
+# check-test-inventory: verify the selected behavioral test inventory for the
+# renamed Make/CI selector batch (scripts/test-inventory/selectors.json) against
+# the committed baseline. Lists tests with "go test -list" (no test execution);
+# run scripts/check-test-inventory --update for intentional inventory changes.
+check-test-inventory:
+	@echo "==> selected test inventory checks"
+	scripts/check-test-inventory --check
+
+# test-test-inventory: deterministic self-tests for the selected test inventory
+# checker (fixture modules, drift/mismatch/update behavior, no test execution).
+test-test-inventory:
+	@echo "==> selected test inventory tool tests"
+	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m ./scripts/testinventory
 
 # qualification-matrix-test: generator failure/staleness fixture tests.
 qualification-matrix-test:

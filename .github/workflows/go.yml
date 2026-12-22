@@ -247,6 +247,15 @@ jobs:
       - name: Qualification matrix freshness
         run: make check-qualification-matrix
 
+      # Selected behavioral test inventories for the renamed Make/CI selector
+      # batch (scripts/test-inventory): go test -list only, no test execution.
+      # Diffs before/after selector selections and the committed baseline.
+      - name: Selected test inventory baseline
+        run: make check-test-inventory
+
+      - name: Selected test inventory tool tests
+        run: make test-test-inventory
+
       - name: Benchmark budgets (smoke)
         run: make benchmark-smoke
 
