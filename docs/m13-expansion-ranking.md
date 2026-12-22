@@ -16,16 +16,35 @@ the [transfer/locality ADR](adr/0014-transfer-and-locality-decision.md), or the
 The consolidated implemented-versus-deferred boundary summary for these bets
 is [m13-boundaries.md](m13-boundaries.md).
 
+> **Implementation status update (2026-12-22):** since this decision record,
+> bounded slices corresponding to all six bets have landed:
+> (1) opt-in capacity history/forecast/diagnosis under `capacity/` plus
+> `placement-policy-v2`/`v3` ([capacity-planning.md](capacity-planning.md));
+> (2) opt-in `rbac` identity/RBAC with sessions/OIDC/lifecycle/audit and
+> partial route authorization ([m13-boundaries.md](m13-boundaries.md#identity-and-access),
+> [m13-multiuser-sessions-oidc-design.md](m13-multiuser-sessions-oidc-design.md));
+> (3) deterministic risk gates and durable multi-stage approvals with partial
+> actor identity wiring ([m13-boundaries.md](m13-boundaries.md#approvals-and-risk-gates));
+> (4) opt-in filesystem object-store mirror backend/migration only, no
+> worker direct-read or peer transfer ([shared-object-storage.md](shared-object-storage.md));
+> (5) selected one-way pull dataset replication, non-production-qualified
+> ([dataset-replication.md](dataset-replication.md)); and
+> (6) an in-memory in-process federation prototype, no live federation
+> ([federated-execution-prototype.md](federated-execution-prototype.md)).
+> Each remains bounded/opt-in/partial with the deferred full scope unchanged;
+> no bet is fully activated or qualified, and the original dispositions below
+> describe the remaining deferral, not absence of all implementation.
+
 ## Decision summary
 
 | Rank | Bet | Disposition | Primary evidence | Owner roles |
 | ---: | --- | --- | --- | --- |
-| 1 | Advanced capacity management | **Selected (bounded, single-control-plane scope only)** | [capacity-planning.md](capacity-planning.md), [benchmarks.md](benchmarks.md#fourth-audit-operation-benchmarks-m14), [qualification-matrix.md](qualification-matrix.md), [reference-document-intelligence.md](reference-document-intelligence.md#5-resource-placement-and-deployment) | `platform-on-call` + `storage-on-call`; `data owner` + `pipeline owner` for workload requirements |
-| 2 | Identity / project-scoped access | **Deferred** — governed by the seven threat-model conditions; first deferred prerequisite | [workspace-model.md](workspace-model.md#identity-rbac-and-multi-tenancy-boundary), [sandman-threat-model.md](security/sandman-threat-model.md#when-full-rbactenancy-becomes-required), [qualification-matrix.md](qualification-matrix.md) | Security reviewer/owner + `release owner` + architecture owner |
-| 3 | Multi-stage approvals | **Deferred** — existing promotion/quality gates already enforce stage eligibility; principal attribution is unavailable until identity/RBAC | [reference-document-intelligence.md](reference-document-intelligence.md#4-quality-quarantine-promotion-and-rollback), [promotion.md](promotion.md), [fourth-audit-acceptance.md](fourth-audit-acceptance.md#owners-and-approvals) | `release owner` + data owner + pipeline owner |
-| 4 | Shared distributed object storage | **Deferred** — explicit ADR 0014 decision gate; choose locality scheduling first | [adr/0014-transfer-and-locality-decision.md](adr/0014-transfer-and-locality-decision.md), [benchmarks.md](benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files), [qualification-evidence.md](qualification-evidence.md) | `platform-on-call` + `fleet-on-call` + `storage-on-call`; security reviewer |
-| 5 | Cross-installation dataset replication | **Deferred** — promotion, workspaces, backups, event bus, and broker are single-control-plane contracts | [promotion.md](promotion.md), [workspace-model.md](workspace-model.md), [adr/0012-event-bus.md](adr/0012-event-bus.md), [broker-adapter.md](broker-adapter.md) | `release owner` + architecture owner + data owner |
-| 6 | Federated execution | **Deferred** — no cross-daemon coordination or per-worker identity; fleet evidence is loopback/multi-process only | [qualification-evidence.md](qualification-evidence.md), [correctness-invariants.md](correctness-invariants.md), [sandman-threat-model.md](security/sandman-threat-model.md), [adr/0014-transfer-and-locality-decision.md](adr/0014-transfer-and-locality-decision.md) | `platform-on-call` + `fleet-on-call` + security reviewer |
+| 1 | Advanced capacity management | **Selected (bounded, single-control-plane scope only); bounded slice implemented** — history/forecast/diagnosis plus opt-in `placement-policy-v2`/`v3`; autoscaling/federation/external metrics remain deferred | [capacity-planning.md](capacity-planning.md), [benchmarks.md](benchmarks.md#fourth-audit-operation-benchmarks-m14), [qualification-matrix.md](qualification-matrix.md), [reference-document-intelligence.md](reference-document-intelligence.md#5-resource-placement-and-deployment) | `platform-on-call` + `storage-on-call`; `data owner` + `pipeline owner` for workload requirements |
+| 2 | Identity / project-scoped access | **Deferred — governed by the seven threat-model conditions; first deferred prerequisite.** Bounded opt-in `rbac`/session/OIDC slice implemented with partial route authorization; full activation/tenancy/TLS/parity deferred | [workspace-model.md](workspace-model.md#identity-rbac-and-multi-tenancy-boundary), [m13-boundaries.md](m13-boundaries.md#identity-and-access), [sandman-threat-model.md](security/sandman-threat-model.md#when-full-rbactenancy-becomes-required), [qualification-matrix.md](qualification-matrix.md) | Security reviewer/owner + `release owner` + architecture owner |
+| 3 | Multi-stage approvals | **Deferred full production scope — bounded risk gates/durable approvals implemented**; approval actor identity wiring, route parity, and qualification remain deferred | [m13-boundaries.md](m13-boundaries.md#approvals-and-risk-gates), [reference-document-intelligence.md](reference-document-intelligence.md#4-quality-quarantine-promotion-and-rollback), [promotion.md](promotion.md), [fourth-audit-acceptance.md](fourth-audit-acceptance.md#owners-and-approvals) | `release owner` + data owner + pipeline owner |
+| 4 | Shared distributed object storage | **Deferred for shared read/peer transports — explicit ADR 0014 decision gate; choose locality scheduling first.** Opt-in filesystem mirror backend/migration implemented; no worker direct read/peer transfer | [adr/0014-transfer-and-locality-decision.md](adr/0014-transfer-and-locality-decision.md), [shared-object-storage.md](shared-object-storage.md), [benchmarks.md](benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files), [qualification-evidence.md](qualification-evidence.md) | `platform-on-call` + `fleet-on-call` + `storage-on-call`; security reviewer |
+| 5 | Cross-installation dataset replication | **Deferred full activation — selected one-way pull path implemented and non-production-qualified**; key rotation/mTLS/object-bundle/WAN qualification remain deferred | [dataset-replication.md](dataset-replication.md), [promotion.md](promotion.md), [workspace-model.md](workspace-model.md), [adr/0012-event-bus.md](adr/0012-event-bus.md), [broker-adapter.md](broker-adapter.md) | `release owner` + architecture owner + data owner |
+| 6 | Federated execution | **Deferred — no live cross-daemon coordination or per-worker identity; fleet evidence is loopback/multi-process only.** Bounded in-memory in-process prototype only; no live federation | [federated-execution-prototype.md](federated-execution-prototype.md), [qualification-evidence.md](qualification-evidence.md), [correctness-invariants.md](correctness-invariants.md), [sandman-threat-model.md](security/sandman-threat-model.md), [adr/0014-transfer-and-locality-decision.md](adr/0014-transfer-and-locality-decision.md) | `platform-on-call` + `fleet-on-call` + security reviewer |
 
 ## Evidence used for the ranking
 
@@ -59,14 +78,12 @@ shape used to judge expansion value, not a micro-benchmark:
 
 ### M11/M13/M14 workload, operator, benchmark, and qualification evidence
 
-- **Capacity/quota/disk/placement surfaces are implemented and bounded, but
-  capacity history is explicitly absent.** The capacity report is a pure
-  point-in-time function that emits deterministic threshold forecasts and
-  always lists `trend.history` as missing when no history exists; it does not
-  persist historical samples
-  ([capacity-planning.md](capacity-planning.md)). Quotas enforce
-  fleet/workspace/environment/project/pipeline admission, and disk pressure is
-  an opt-in threshold state machine
+- **Capacity/quota/disk/placement surfaces are implemented and bounded; the
+  original evidence baseline had no capacity history, and the bounded
+  history/forecast/diagnosis slice has since been implemented opt-in**
+  ([capacity-planning.md](capacity-planning.md), [m13-boundaries.md](m13-boundaries.md#capacity-management)).
+  Quotas enforce fleet/workspace/environment/project/pipeline admission, and
+  disk pressure is an opt-in threshold state machine
   ([quotas.md](quotas.md), [disk-pressure.md](disk-pressure.md)).
 - **Operator baseline covers six workflows/15 commands, not capacity or
   fleet diagnosis.** The clean-environment L5 evidence is limited to
@@ -181,10 +198,14 @@ project-scoped authorization. Workspace/environment ownership remains what it
 is today: an operational scope and ownership index, not an access-control
 principal or tenant-isolation boundary.
 
-**Evidence:** the workspace model explicitly has all-or-nothing optional
-Basic Auth, a shared worker bearer token, no roles/principals/scoped tokens,
-no 403/404 authorization boundary, no `workspaces/access.json`, and no
-tenant isolation; the full design remains ADR 0013 §6
+**Evidence at decision time (since superseded by a bounded slice):** the
+workspace model had all-or-nothing optional Basic Auth, a shared worker bearer
+token, and no roles/principals/scoped tokens; a bounded opt-in `rbac`
+slice with principals/roles/scoped tokens/`workspaces/access.json`/partial
+route authorization/sessions/OIDC/audit now exists, while complete route
+inventory, TLS, and tenant isolation remain deferred
+([m13-boundaries.md](m13-boundaries.md#identity-and-access)). The full design
+remains ADR 0013 §6
 ([workspace-model.md](workspace-model.md#identity-rbac-and-multi-tenancy-boundary),
 [adr/0013-workspace-environments.md](adr/0013-workspace-environments.md#6-rbac-boundary)).
 The threat model's seven deferral conditions (peer-only ports, narrowed
@@ -233,18 +254,22 @@ audit, bounded audited override, and rollback) already prevents ineligible
 stage promotion; approvals are recorded in the release/operator ticket rather
 than as runtime principal-bound approval objects.
 
-**Evidence:** the reference workload promotes each stage manually with
-same-repository CAS and quality/quarantine refusal, and rollback preserves
-audit; no approval bottleneck is measured
-([reference-document-intelligence.md](reference-document-intelligence.md#4-quality-quarantine-promotion-and-rollback)).
+**Evidence at decision time (since superseded by a bounded slice):** the
+reference workload promotes each stage manually with same-repository CAS and
+quality/quarantine refusal, and rollback preserves audit; no approval
+bottleneck is measured. Deterministic risk gates and durable approval stages
+are now implemented as bounded slices, but approval actor identity wiring,
+route parity, and production qualification remain deferred
+([m13-boundaries.md](m13-boundaries.md#approvals-and-risk-gates),
+[reference-document-intelligence.md](reference-document-intelligence.md#4-quality-quarantine-promotion-and-rollback)).
 The operator acceptance model assigns approval decisions to role owners in
 the release ticket, not an authenticated approver store
 ([fourth-audit-acceptance.md](fourth-audit-acceptance.md#owners-and-approvals)).
 Promotion v1 is same-repository only and cross-repository promotion is
-refused ([promotion.md](promotion.md)). Approver identity cannot be attributed
-without the deferred identity/RBAC boundary, so a multi-stage approval state
-machine would add lifecycle/state complexity without authenticated
-accountability.
+refused ([promotion.md](promotion.md)). Approval actor identity is only
+partially wired to authenticated RBAC principals; full route authorization
+and qualification remain deferred, so unattended multi-user approval still
+cannot claim distinct authenticated accountability.
 
 **Activation trigger:** a product requirement for recorded per-stage approver
 decisions (for example multi-team or regulated promotion governance), or
@@ -274,13 +299,18 @@ inputs. ADR 0014 already chose locality scheduling first and explicitly
 requires measured evidence and security/operational review before a read-only
 shared-object read path.
 
-**Evidence:** ADR 0014 records the decision gate: no implementation until a
-recorded multi-host transfer bottleneck (control-plane CPU/egress/connection
-saturation or repeated cold-read fanout) exists alongside qualified
-full-scale transfer results and review of read credentials, GC read leases,
-and outage fallback; worker-to-worker transfer is also gated on measured
-warm-cache overlap and per-worker identity
+**Evidence:** ADR 0014 records the decision gate for any shared read path:
+no implementation until a recorded multi-host transfer bottleneck
+(control-plane CPU/egress/connection saturation or repeated cold-read fanout)
+exists alongside qualified full-scale transfer results and review of read
+credentials, GC read leases, and outage fallback; worker-to-worker transfer
+is also gated on measured warm-cache overlap and per-worker identity
 ([adr/0014-transfer-and-locality-decision.md](adr/0014-transfer-and-locality-decision.md)).
+An opt-in daemon-written filesystem mirror backend/migration is now
+implemented as a bounded slice, but it is not a shared read path and exposes
+no worker direct-read or peer transport
+([shared-object-storage.md](shared-object-storage.md),
+[m13-boundaries.md](m13-boundaries.md#shared-object-storage-and-worker-transfer)).
 Current measurements are single-host loopback smoke/fault/scaled runs, with
 the 100 GiB object, 1M-file, and 50 GiB/8 GiB cgroup qualifications unrun and
 the default worker cache capped at 1 GiB
@@ -319,9 +349,14 @@ separate Sandman installations. The current model has one authoritative
 control plane per workspace/state; cross-installation replication would add
 a new distributed consistency and trust problem.
 
-**Evidence:** promotion v1 is same-repository branch CAS only and refuses
-cross-repository promotion (`promotion_cross_repo_unsupported`)
-([promotion.md](promotion.md)); workspaces are local to one control plane and
+**Evidence (at decision time for full activation):** promotion v1 is
+same-repository branch CAS only and refuses cross-repository promotion
+(`promotion_cross_repo_unsupported`). A bounded selected one-way pull
+replication path is now implemented and non-production-qualified, with full
+activation, key rotation/mTLS/object-bundle transport, and WAN qualification
+still deferred ([dataset-replication.md](dataset-replication.md),
+[m13-boundaries.md](m13-boundaries.md#cross-installation-replication),
+[promotion.md](promotion.md)); workspaces are local to one control plane and
 the ADR explicitly does not add cross-daemon resource references or
 cross-daemon promotion
 ([adr/0013-workspace-environments.md](adr/0013-workspace-environments.md),
@@ -366,17 +401,20 @@ Today workers attach to one control plane; making execution federate across
 installations requires cross-daemon authority, identity/transport, scheduling,
 and failure semantics that are explicitly outside current contracts.
 
-**Evidence:** correctness invariants state there is no cross-daemon
+**Evidence:** correctness invariants state there is no live cross-daemon
 coordination and no cross-repo/cross-daemon atomicity; locks and recovery are
-single-daemon
-([correctness-invariants.md](correctness-invariants.md)). Qualification
+single-daemon. A bounded in-memory in-process federation prototype now
+exists, but it has no live listener, transport, durable state, or
+qualification ([federated-execution-prototype.md](federated-execution-prototype.md),
+[m13-boundaries.md](m13-boundaries.md#federated-execution),
+[correctness-invariants.md](correctness-invariants.md)). Qualification
 evidence records only multi-process/loopback fleets, stub-cluster
 rollout/rollback, and no second physical host/live cluster; the live
 `talos-koo-1jr` node remains deferred
 ([qualification-evidence.md](qualification-evidence.md),
-[qualification-matrix.md](qualification-matrix.md)). The threat model has no
-per-worker identity/mTLS (optional shared worker bearer token only), no
-authenticated `/exec`, and treats worker/docker socket as a trust boundary
+[qualification-matrix.md)). The threat model has no per-worker identity/mTLS
+(optional shared worker bearer token only), no per-worker authenticated
+`/exec`, and treats worker/docker socket as a trust boundary
 ([sandman-threat-model.md](security/sandman-threat-model.md)); event bus and
 broker explicitly exclude cross-daemon federation/replication
 ([adr/0012-event-bus.md](adr/0012-event-bus.md#9-explicit-non-goals-and-test-matrix),
@@ -408,12 +446,19 @@ supported path; require the prerequisites above before any federation spike.
 ## Explicit deferrals and non-claims
 
 - Only **advanced capacity management** is selected, and only in the bounded
-  single-control-plane history/diagnosis scope above. No implementation is
-  part of this record.
-- **No identity/RBAC/multi-tenancy, project-scoped authorization, shared or
-  distributed object storage, cross-installation dataset replication,
-  federated execution, runtime multi-stage approval workflow, autoscaling,
-  or cross-installation capacity federation** is selected or implied.
+  single-control-plane history/diagnosis scope above. Subsequent bounded
+  slices exist as recorded in
+  [m13-boundaries.md](m13-boundaries.md) (including capacity history/forecast
+  and placement v2/v3); no full next-step bet beyond those bounded scopes is
+  approved by this record.
+- **Full identity/RBAC/multi-tenancy/project-scoped authorization, shared
+  read or distributed object storage, full cross-installation dataset
+  replication activation, live federated execution, production multi-stage
+  approval qualification, autoscaling, or cross-installation capacity
+  federation** is not selected or implied. Bounded implemented slices
+  (partial `rbac`/sessions/OIDC, risk gates/approvals, filesystem mirror,
+  selected pull replication, in-memory federation prototype, capacity
+  history/forecast) do not close those deferrals.
 - This record does not promote any feature's qualification level (L6 remains
   unearned for all features) and does not convert deferred/design-only
   contracts into implemented features.

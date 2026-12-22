@@ -1,9 +1,12 @@
 # Workspaces, environments, ownership, and the identity/RBAC boundary
 
 Status: current implementation contract for the workspace/environment ownership
-model merged from [ADR 0013](adr/0013-workspace-environments.md). The
-identity, RBAC, and multi-tenancy boundary in that ADR is still a **deferred
-design**, not a runtime feature; see
+model merged from [ADR 0013](adr/0013-workspace-environments.md). A bounded,
+opt-in `rbac` identity/session/OIDC slice and partial route authorization are
+implemented (see [m13-boundaries.md](m13-boundaries.md#identity-and-access) and
+[ADR 0016](m13-multiuser-sessions-oidc-design.md)); complete route
+authorization, physical multi-tenancy, daemon TLS, and full qualification
+remain deferred. See
 [Identity, RBAC, and multi-tenancy boundary](#identity-rbac-and-multi-tenancy-boundary).
 
 This document is the single entry point for:
@@ -37,8 +40,8 @@ Related contracts:
 | Project `.sandman/workspace.yaml` bindings and `--environment` selection | **Implemented** — contexts keep endpoints/auth; bindings are secret-free | [local-workflows.md](local-workflows.md), [quickstart.md](quickstart.md) |
 | Environment-scoped promotion policies, branch protection, quotas, retention, health | **Implemented** within the listed feature boundaries | [promotion.md](promotion.md), [quotas.md](quotas.md), [storage-retention.md](storage-retention.md), this document |
 | Declarative environment config, attribution/budget, contracts/quality/jobs policies | **Declared and validated only** — no runtime consumption yet | This document |
-| Per-principal identity, roles, role bindings, scoped service tokens, OIDC/forward-proxy auth | **Deferred design** — ADR 0013 §6 only | [ADR 0013](adr/0013-workspace-environments.md), [threat model](security/sandman-threat-model.md) |
-| Workspace/environment authorization enforcement (403/404 boundary, cross-workspace denial, `workspaces/access.json`, `/access` endpoint) | **Deferred design** — not implemented | This document, [ADR 0013](adr/0013-workspace-environments.md) |
+| Per-principal identity, roles, role bindings, scoped service tokens, local/OIDC sessions, invitations/lifecycle, security audit | **Implemented as a bounded, opt-in `rbac` slice** — local operator principals, token-only service accounts, hashed service tokens, scoped role bindings, in-memory sessions, OIDC authorization-code+PKCE providers, invites/lifecycle/identity links, value-free security audit; **not** full coverage or production qualification | [README](../README.md#authentication-modes-and-project-scoped-roles-optional), [ADR 0015](m13-identity-access-design.md), [ADR 0016](m13-multiuser-sessions-oidc-design.md), [m13-boundaries.md](m13-boundaries.md#identity-and-access) |
+| Workspace/environment authorization enforcement (403/404 boundary, cross-workspace denial, `workspaces/access.json`, `/access` endpoint) | **Partially implemented** — role bindings, access API, and 401/403/404 checks exist on wired routes; complete route inventory and REST/MCP/dashboard/SSE parity remain deferred | [m13-boundaries.md](m13-boundaries.md#identity-and-access), [README](../README.md#authentication-modes-and-project-scoped-roles-optional) |
 | Multi-tenant isolation (data, secrets, jobs, workers, network, storage) | **Deferred design** — not implemented | This document, [threat model](security/sandman-threat-model.md) |
 
 ## Workspace and environment model
@@ -109,7 +112,10 @@ Persisted state lives under `<state>/workspaces/`:
   `version` timestamps, and the normalized definition; identical content is
   idempotent, changed content advances the version;
 - `workspaces/ownership.json` — the exclusive ownership index for
-  repositories, pipelines, and deployments.
+  repositories, pipelines, and deployments;
+- `workspaces/access.json` — scoped role bindings used in opt-in `rbac` mode
+  (principals, tokens, providers, invites, and OIDC links live under
+  `<state>/identity/`; see [m13-boundaries.md](m13-boundaries.md#identity-and-access)).
 
 The `workspaces-v1` migration creates the implicit `default` workspace and
 ownership index so upgraded daemons resolve legacy resources unchanged
@@ -226,7 +232,7 @@ The current runtime consumes environment declarations in these places:
 
 | Feature | Enforcement |
 | --- | --- |
-| **Promotion policies** | Destination repository's owning environment supplies `policies.promotion` defaults and a floor (`require` cannot weaken to `advisory`); `allowEmpty` may permit empty revisions; audited overrides are refused with `promotion_override_not_allowed` (403) unless allowed; `requireContracts` participates in refusals of audited overrides and is returned in the environment declaration. `policies.branches.protectedBranches` rejects direct branch retarget/delete with `protected_branch` (409) unless `allowDirectPushes` is true; guarded promotion apply/rollback remain allowed. See [promotion.md](promotion.md#workspace-environment-promotion-policy). |
+| **Promotion policies** | Destination repository's owning environment supplies `policies.promotion` defaults and a floor (`require` cannot weaken to `advisory`); `allowEmpty` may permit empty revisions; audited overrides are refused with `promotion_override_not_allowed` (403) unless allowed; `requireContracts` participates in refusals of audited overrides and is returned in the environment declaration; optional `approvalStages`/`riskGates` evaluate fail-closed risk gates and durable approvals in the bounded approvals slice. `policies.branches.protectedBranches` rejects direct branch retarget/delete with `protected_branch` (409) unless `allowDirectPushes` is true; guarded promotion apply/rollback remain allowed. See [promotion.md](promotion.md#workspace-environment-promotion-policy) and [m13-boundaries.md](m13-boundaries.md#approvals-and-risk-gates). |
 | **Quotas** | Declared environment `quotas` merge into admission and accounting for pipelines owned by that environment; quota config also supports additive `workspace` and `workspace/environment` scopes and override scopes. Admission evaluates fleet → workspace → environment → project → pipeline, and reservations record resolved workspace/environment ownership. Unowned resources use `default/default`. See [quotas.md](quotas.md#workspace-and-environment-scopes). |
 | **Retention** | A declared environment `retention` bound tightens (never extends past) the daemon's effective retention for jobs owned through their pipeline and deliveries owned through their repository, covering `jobScratch`, `jobViews`, `logs`, `terminalDeliveries`, and `events.deliveryRetention`. Broad evidence protections and event floors are unchanged. See [storage-retention.md](storage-retention.md). |
 | **Health** | `GET /api/v1/workspaces/{name}/environments/{environment}/health` and `sandman workspace health <workspace> <environment>` derive a read-only environment view: owned pipelines, queue, pending deliveries, quota active/waiting jobs, storage/disk-pressure flags, policy warnings, and environment alerts filtered by the environment's `health` owner/runbook/thresholds. It reports unknown/unavailable inputs explicitly and excludes other environments' resources, secrets, and host paths. See [runbook-operations.md](runbook-operations.md#health-check-and-doctor). |
@@ -253,9 +259,13 @@ Control-plane endpoints (strict JSON bodies, uniform error envelope):
 | `GET /api/v1/workspaces/{name}/environments/{environment}` | Environment detail: declaration plus its owned resources. |
 | `GET /api/v1/workspaces/{name}/environments/{environment}/health` | Derived read-only environment health report. |
 | `GET /api/v1/ownership/{kind}/{name}` | Resolve the explicit or implicit owner of one repository, pipeline, or deployment. |
+| `GET /api/v1/workspaces/{name}/access` | Read scoped role bindings for a workspace (opt-in `rbac`; metadata only). |
+| `PUT /api/v1/workspaces/{name}/access` | Replace bounded scoped role bindings for a workspace (opt-in `rbac`; validated; no plaintext credentials). |
 
-There is **no** `/api/v1/workspaces/{name}/access` endpoint in this tree; it is
-an ADR 0013 design-contract endpoint.
+The access endpoints and identity lifecycle APIs are part of the bounded
+`rbac` slice; see [m13-boundaries.md](m13-boundaries.md#identity-and-access)
+and the [README](../README.md#authentication-modes-and-project-scoped-roles-optional)
+for the identity/session/OIDC surface and its explicit coverage gaps.
 
 CLI counterparts (`sandman workspace ...`):
 
@@ -281,52 +291,70 @@ envelope with stable codes such as `invalid_workspace`,
 
 ## Identity, RBAC, and multi-tenancy boundary
 
-**The workspace/environment model is an ownership and configuration scope, not
-an authorization or tenant-isolation boundary.** The consolidated M13
+**The workspace/environment model remains an ownership and configuration
+scope; in opt-in `rbac` mode it also supplies authorization scope on routes
+with coverage, but it is not physical tenant isolation.** The consolidated M13
 identity, approval, storage, replication, federation, and capacity boundary
 record is [m13-boundaries.md](m13-boundaries.md) (see its
 [identity and access](m13-boundaries.md#identity-and-access) section). In the
 current tree:
 
-- **Authentication is all-or-nothing.** The daemon has one optional global
-  HTTP Basic Auth credential covering the HTTP API, MCP, dashboard, and
-  worker registration when configured. A correct credential is the one
-  trusted operator role; there are no users, principals, roles, or scoped
-  permissions. Auth-disabled mode remains the trusted-LAN default. The
-  non-HTTP text protocol is outside HTTP Basic Auth.
+- **Auth modes are explicit and bounded.** `disabled` remains the trusted-LAN
+  default with no authorization; `legacy-basic` keeps one global HTTP Basic
+  credential mapped to the built-in compatibility operator principal
+  (`instance-admin` plus owner on every workspace); opt-in `rbac` enables
+  durable local operator principals (salted PBKDF2 hashes), token-only service
+  accounts, hashed `smn_...` service tokens, scoped roles (`owner`, `admin`,
+  `editor`, `operator`, `viewer`; `instance-admin`, `instance-auditor`),
+  bindings in `workspaces/access.json`, and `identity/` state. Missing/invalid
+  credentials return `401`, visible scopes without permission return `403`,
+  and resources in a workspace the caller cannot view return `404`.
+  Local Bearer sessions and OIDC browser cookie sessions are in-memory (lost
+  on daemon restart); OIDC providers, invites, lifecycle/links, CSRF/origin
+  checks, and value-free `audit/security.jsonl` are implemented as a bounded
+  slice. See the
+  [README](../README.md#authentication-modes-and-project-scoped-roles-optional)
+  and [ADR 0016](m13-multiuser-sessions-oidc-design.md).
+- **Route authorization coverage is partial.** The shared permission
+  chokepoint is wired into identity, workspace, backup, health, and some other
+  handlers, but many route families still authenticate without resource
+  authorization, and REST/MCP/dashboard/SSE parity is incomplete. Partial
+  coverage is a defect that must fail the production activation gate, not a
+  basis for an isolation claim.
 - **The worker token is a shared fleet secret.** Optional
   `SANDMAN_WORKER_TOKEN` gates worker join/heartbeat and direct `/exec` with
   one shared bearer value; it is not per-worker identity, mTLS, or RBAC. Worker
-  execution remains a fleet trust boundary.
-- **No authorization on workspaces.** No route resolves ownership before
-  authorization, checks a role/permission, maps the global credential to an
-  owner role, or enforces the ADR's 401/403/404 boundary. There is no
-  `forbidden` (403) permission error, no cross-workspace denial, no scoped
-  service token, no OIDC/forward-proxy identity, no role-binding store
-  (`workspaces/access.json`), and no access CLI/API. A caller who can reach
-  the API can manage or read any workspace/environment and any resource
-  regardless of declared ownership.
-- **No multi-tenancy.** Workspace ownership labels resources for scoping,
-  policy selection, quota accounting, retention tightening, health filtering,
-  and conflict prevention only. It does not isolate repository data, secrets,
-  jobs, workers, networks, or storage between teams. Quotas, promotion
+  routes never accept operator service/session tokens as a workspace
+  principal, and worker execution remains a fleet trust boundary. The
+  non-HTTP text protocol is outside all HTTP auth modes.
+- **No physical multi-tenancy.** Workspace ownership labels resources for
+  scoping, policy selection, quota accounting, retention tightening, health
+  filtering, and conflict prevention. Authorization, even when wired, is a
+  server-side role check within one daemon; it does not isolate repository
+  data, secrets, jobs, workers, networks, or storage between teams from an
+  authorized operator or privileged transform/worker. Quotas, promotion
   policies, branch protection, and environment health are operational
-  controls, not security boundaries against an untrusted caller; `health`
-  filtering excludes other environments' resources from its response but is
-  not an access control.
-- **Audit attribution is not principal attribution.** The mutation audit log
-  records operation, source IP, status, and duration; it does not attribute
-  actions to a principal/workspace/environment because those principals do not
-  exist.
-- **No TLS.** The fabric is assumed to be on a private network or controlled
-  L2 segment with peer firewalls.
+  controls, not physical boundaries.
+- **Audit attribution is bounded.** Mutation audit records actor/scope/
+  decision fields in `audit/mutations.jsonl`, and `audit/security.jsonl`
+  records authentication/authorization denials and credential/lifecycle
+  events without secrets. Audit is append-only and best-effort; it has no
+  bodies, headers, query strings, or credential material, and host-root
+  tampering is outside its guarantee.
+- **No daemon TLS.** The fabric is assumed to be on a private network or
+  controlled L2 segment with peer firewalls; external TLS termination is the
+  operator's concern. Non-loopback plain-HTTP cookie issuance is refused;
+  credentials, cookies, and payloads are otherwise readable on-path.
 
-The full deferred design (principals, roles, permission matrix, scoped service
-tokens, 401/403/404 semantics, cross-workspace denial, audit actor fields, and
-the `/access` endpoint) remains in
-[ADR 0013 §6](adr/0013-workspace-environments.md#6-rbac-boundary) and is not
-implemented by this model. Do not present or operate workspaces as tenant
-isolations or as protection against untrusted network callers.
+The full production design and remaining gaps (complete route inventory and
+REST/MCP/UI/SSE parity, live IdP tests, CLI OIDC login, daemon TLS/trusted
+proxy/HSTS, dashboard login UI, durable sessions, back-channel logout,
+periodic group sync, per-worker identity/mTLS, and physical tenancy) remain in
+[ADR 0013 §6](adr/0013-workspace-environments.md#6-rbac-boundary),
+[ADR 0015](m13-identity-access-design.md), and
+[ADR 0016](m13-multiuser-sessions-oidc-design.md). Do not present or operate
+workspaces as tenant isolations or as protection against untrusted network
+callers.
 
 The deferral remains governed by the seven conditions and triggers in
 [security/sandman-threat-model.md](security/sandman-threat-model.md). Full

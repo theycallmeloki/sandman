@@ -4,6 +4,11 @@
   No runtime, wire, schema, state, qualification-level, or milestone changes
   are included. Implementation is **deferred and not scheduled** under the
   M13 expansion ranking and the threat-model activation triggers below.
+  A bounded in-memory, in-process fake-peer prototype is documented in
+  [federated-execution-prototype.md](federated-execution-prototype.md); it
+  adds no live federation, durable state, network listener, or qualification
+  and does not change this deferral
+  ([m13-boundaries.md](m13-boundaries.md#federated-execution)).
 - Date: 2026-12-21
 - Bead: `sandman-hzvq`
 - Evidence baseline: repository tree at `7e45a3d`, plus the checked-in

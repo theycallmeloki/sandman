@@ -5,6 +5,12 @@
   [ADR 0013](adr/0013-workspace-environments.md#6-rbac-boundary) and
   [m13-expansion-ranking.md](m13-expansion-ranking.md#2-deferred-identity--project-scoped-access)
   remains active until a threat-model activation trigger is recorded.
+  A bounded opt-in `rbac` implementation slice (local principals, service
+  accounts, hashed tokens, scoped `workspaces/access.json` bindings, in-memory
+  sessions, OIDC/invites/lifecycle via [ADR 0016](m13-multiuser-sessions-oidc-design.md),
+  partial route authorization, and audit attribution) now exists; see
+  [m13-boundaries.md](m13-boundaries.md#identity-and-access). The full design,
+  complete route inventory, TLS, and qualification remain deferred.
 - Date: 2026-12-21
 - Bead: `sandman-bi2` (M13 expansion prerequisite design)
 - Related:

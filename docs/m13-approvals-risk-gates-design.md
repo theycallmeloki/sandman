@@ -1,7 +1,12 @@
 # ADR: Multi-stage deployment approvals and risk gates (M13 design)
 
-Status: **Proposed design decision** (documentation only; no runtime, schema,
-qualification-level, or milestone changes). Date: 2026-12-21. Bead:
+Status: **Proposed design decision**; a bounded implementation slice now
+exists (deterministic risk gates, durable approval requests/decisions/
+consumption under `approvals/`, API/CLI/events/audit, fail-closed
+`approvals_require_identity`). Approval actor identity is only partially wired
+to RBAC principals; see
+[m13-boundaries.md](m13-boundaries.md#approvals-and-risk-gates). No
+qualification-level or milestone change. Date: 2026-12-21. Bead:
 `sandman-xnrx`. Evidence baseline: repository tree at commit `7e45a3d` plus
 the checked-in M11/M12/M14 evidence cited below.
 
