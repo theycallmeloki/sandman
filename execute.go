@@ -3,7 +3,7 @@ package main
 // Job execution: runJob and the execution-backend seam — the
 // containerRunner/processRunner that run one pipeline transform, and the
 // datum execution glue. The rest of the control plane lives in
-// pipeline.go (spec validation + CRUD) and jobs.go (lifecycle).
+// pipeline.go (spec validation + CRUD) and the job_*.go lifecycle files.
 
 import (
 	"fmt"

@@ -830,7 +830,7 @@ design targets requiring qualification before being claimed.
 | Host heartbeat TTL | Existing: 30 s; metrics/cache TTL 2x TTL (60 s) (`placement_score.go`, `worker-placement.md`). | Origin hard-ineligible when stale; stale metrics explicit unknown. |
 | Lease TTL/renewal | Proposed: lease TTL 60 s, renew every 15 s, write down otherwise (see §4.3). | Origin and provider expiry; bounded clock skew. |
 | Clock skew allowance | Proposed: 5 s maximum accepted skew; larger difference fails/uncertain. | Both sides validate timestamps/deadlines. |
-| Cancel/expiry grace | Proposed: 30 s, matching existing bounded cancel settle budget (`jobs.go`). | Provider kills and releases bounded; origin settles with evidence. |
+| Cancel/expiry grace | Proposed: 30 s, matching existing bounded cancel settle budget (`job_cancel.go`). | Provider kills and releases bounded; origin settles with evidence. |
 | Per-attempt resources | Existing: requested CPU/memory/disk/GPU and limits; provider profile adds max per attempt/pool. | Container limits plus provider-side admission/enforcement; oversized request unplaceable/refused. |
 | GPU allocation | Existing local: exact requested device indices, never all GPUs (`hosts.go`). Federated: provider allocates concrete devices at lease acceptance. | Provider exclusivity/isolation; origin enforces requested count/job partition; no unbounded sharing. |
 | Concurrency/in-flight | Existing: host `maxInFlight`/queue signals; provider adds pool/tenant max in-flight and per-grant concurrency. | Two-sided admission; excess queued or refused per policy. |

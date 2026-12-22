@@ -1835,3 +1835,54 @@ func (s *daemonJobSettlement) ConfigureOutput(dedup map[string]datumState, datum
 	st.Hooks.NotifyCommit = s.d.notifyCommit
 	st.Hooks.Logf = log.Printf
 }
+
+// jobEnv builds the job-scoped execution environment: each input side's
+// commit, the output directory, and job identity — OUT, JOB_ID,
+// OUTPUT_COMMIT, and <NAME>_COMMIT for each input's revision. Custom
+// variables declared in the transform's execution configuration join this
+// environment unmodified (reserved names are never shadowed), and each
+// value round-trips exactly, never truncated or defaulted. The input
+// directory variables are per datum (each datum's own staging mount) and
+// are appended by the datum executor.
+func (d *daemon) jobEnv(pl pipelineRec, id, outCommit string, sides []client.Input, heads []client.Commit) []string {
+	env := []string{
+		"OUT=/sandman/out",
+		"JOB_ID=" + id,
+		"OUTPUT_COMMIT=" + outCommit,
+	}
+	for i, s := range sides {
+		if i < len(heads) && heads[i].ID != "" {
+			env = append(env, s.Name+"_COMMIT="+heads[i].ID)
+		}
+	}
+	for k, v := range pl.Pipeline.Transform.Env {
+		if !reservedEnv[k] {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
+}
+
+// failedDatumReason summarizes a job's failed datums for the job reason:
+// when a datum's execution exits nonzero, the job terminates in failure
+// and its recorded reason identifies the datum that failed, attributing
+// the failure to its input unit for diagnosis.
+func failedDatumReason(dedup map[string]datumState, datums []datum) string {
+	var parts []string
+	for _, dt := range datums {
+		st := dedup[dt.ID]
+		if st.Outcome != stateFailed {
+			continue
+		}
+		r := "datum " + dt.ID + " failed"
+		if st.Reason != "" {
+			r += ": " + st.Reason
+		}
+		parts = append(parts, r)
+	}
+	reason := strings.Join(parts, "; ")
+	if len(reason) > 4000 {
+		reason = reason[len(reason)-4000:]
+	}
+	return reason
+}
