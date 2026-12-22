@@ -1,0 +1,338 @@
+# Sandman documentation
+
+This is the curated home for Sandman's documentation. Start with the reader
+journey that matches your goal, then follow links into a topic. The root
+[README](../README.md) is the product overview, and
+[CONTRIBUTING.md](../CONTRIBUTING.md) is the contribution and release
+entrypoint.
+
+## Before you start: trust boundary and warnings
+
+> [!CAUTION]
+> Sandman is designed for **one team on a private network**, with one control
+> plane per LAN. The daemon owns the Docker socket, so reaching the daemon or a
+> worker is effectively equivalent to running containers as a privileged user
+> on that host. There is no daemon TLS, no per-worker identity/mTLS, and no
+> complete route authorization. Keep ports 4242 and worker exec ports private;
+> do not expose them to the internet or an untrusted LAN. Workspaces and
+> environments scope ownership and configuration, not physical tenancy.
+
+- Read the [authentication and trust boundary](security/authentication.md) for
+  HTTP Basic Auth, the opt-in bounded RBAC/OIDC slice, worker tokens, and
+  secrets handling.
+- Read the [threat model and deferral conditions](security/sandman-threat-model.md)
+  for what is deliberately deferred and which conditions must remain true.
+- Read the [workspace model](workspace-model.md) for the ownership and
+  identity/RBAC boundary, and the [M13 boundaries](m13-boundaries.md) for the
+  implemented-versus-deferred status map.
+- Before adding content, files, issues, or release material, read the
+  [public/private boundary policy](security/public-private-boundary.md).
+- `docs/state-ownership.md` is **generated** from `internal/stateinventory` —
+  never edit it by hand. `docs/lifecycle-models.md`,
+  `docs/recovery-indexes.md`, and `docs/correctness-invariants.md` are protected
+  by `scripts/check-lifecycle-docs-policy.sh`; changing their paths or required
+  anchors requires a coordinated policy update.
+- M13 `*-design.md` records are **proposed design records**, not descriptions of
+  current runtime behavior. `docs/m13-boundaries.md` is the current boundary
+  record. Dated benchmark and qualification evidence pages are historical
+  records, not current policy.
+
+## Status legend
+
+| Label | Meaning |
+| --- | --- |
+| **Current** | Implemented behavior, current contract, or current policy; authoritative for its scope. |
+| **Generated** | Derived from code or a registry; edit the source, not this file. |
+| **Proposed / design** | Design contract or proposal; not a claim of current runtime behavior. |
+| **Bounded / opt-in** | Implemented slice with explicit scope and limitations; check the page for gaps. |
+| **Historical / evidence** | Dated audit, qualification, or benchmark evidence kept for traceability. |
+| **Stale / superseded** | Planning artifact with no live contract; retained only for history. |
+
+## Getting started
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [Quickstart](quickstart.md) | Current | The primary first-run path: three commands from an empty directory to init, validate, and run locally. |
+| [Installation and fleet setup](installation.md) | Current | Installing the static binary, daemon/worker setup, and attaching a multi-host fleet. |
+| [Local project workflows](local-workflows.md) | Current | Project scaffolding, init/dev loops, deployment contexts, and the local workflow reference. |
+| [Progression guide](progression-guide.md) | Current | One concrete end-to-end path from a local run to a promoted revision. |
+
+## Guides
+
+### Projects, pipelines, and workflows
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [End-to-end workflows](workflows.md) | Current | Worked recipes across the product: reproducibility, watching, backfill, promotion, replay, compare, and artifacts. |
+| [Declarative project definitions](project-definition.md) | Current | `sandman.yaml` schema, inputs, resources, contexts, and status reports. |
+| [Pipelines in depth](pipelines.md) | Current | Pipeline input specs, container transforms, outputs, and pipeline composition. |
+| [Context packs](context-packs.md) | Current (v2, Phase B) | Versioned context packs describing subjects, required evidence, and downstream expectations. |
+| [Observing](observing.md) | Current | Logs, job/datum inspection, reproducibility manifests, metrics, and the dashboard. |
+| [Reproduce and replay](reproduce-replay.md) | Current | Immutable, redacted reproducibility manifests and deterministic replay. |
+| [Job comparison](job-compare.md) | Current | Read-only comparison of jobs using manifests and lineage. |
+| [Job artifacts CLI and secure fetch](artifacts-cli.md) | Current | Declared output artifacts, secure fetch, and artifact CLI behavior. |
+| [File-level provenance trace](trace.md) | Current | Tracing a revision back through immutable evidence to its source. |
+| [Backfill planning and execution](backfill.md) | Current | Planning selective backfill and downstream impact before execution. |
+
+### Ingestion, data, and promotion
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [Watch: filesystem ingestion](watch.md) | Current | Watching a directory and producing immutable deterministic commits. |
+| [Dataset exploration](dataset-exploration.md) | Current | Browser-based exploration of one dataset revision. |
+| [Dataset analysis](dataset-analysis.md) | Current | Read-only diff, lineage, and impact commands over durable state. |
+| [Dataset contracts and drift](dataset-contracts.md) | Current | Immutable, versioned declarative contracts, compatibility, expectations, and drift. |
+| [Dataset promotion](promotion.md) | Current | Moving a destination branch pointer to a finished revision with plan, apply, rollback, and audit. |
+| [Revision assessment](revision-assessment.md) | Current (bounded) | Immutable revision assessment and production eligibility. |
+| [Cross-installation dataset replication](dataset-replication.md) | Bounded / opt-in | Implemented selected path for pulling datasets between installations; full design remains proposed. |
+| [Document ingestion reference](document-ingestion-reference.md) | Current | Deterministic document-intelligence reference with OCR/extraction and CPU/GPU placement. |
+| [Document-intelligence production reference](reference-document-intelligence.md) | Current | Continuously tested production reference project and contract. |
+
+### SDK
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [Python SDK](sdk.md) | Current | Typed sync and async Python client over the daemon API, auth/config, and typed errors. |
+
+## Concepts
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [Product positioning](product-positioning.md) | Current (positioning brief) | Target users, first-screen intent, and reader journeys for the current implementation. |
+| [Workspace model](workspace-model.md) | Current | Workspaces, environments, ownership, and the identity/RBAC boundary (scoping, not tenancy). |
+| [Sandman threat model](security/sandman-threat-model.md) | Current (working security note) | Threat model, deferral conditions, and bounded-implementation update. |
+
+## Connectors
+
+Source connectors create immutable revisions with durable checkpoints and
+journals. See [ADR 0008](adr/0008-source-connectors.md) for the framework
+contract. Shared object storage is a **storage backend**, not a source
+connector.
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [Cloud object-storage connectors (GCS and Azure Blob)](cloud-object-storage-connectors.md) | Current | Native GCS and Azure Blob source connectors that mirror objects into immutable revisions. |
+| [S3-compatible source connector](s3-connector.md) | Current | Mirroring objects from AWS S3 and MinIO buckets with checkpoints and verification. |
+| [Parquet and Arrow dataset connector](dataset-connector.md) | Current | Local Parquet and Arrow dataset source types. |
+| [HTTP API polling connector](http-connector.md) | Current | Polling a JSON HTTP API with pagination, conditional requests, and high-water cursors. |
+| [Kafka/Redpanda connector](kafka-connector.md) | Current | Consuming events from a Kafka or Redpanda topic with durable per-partition offsets. |
+| [PostgreSQL source connector](postgres-connector.md) | Current | Extracting rows from a read-only SQL query over the PostgreSQL wire protocol. |
+| [Hugging Face connector](huggingface-connector.md) | Current | Mirroring a Hugging Face Hub dataset or model through the Hub HTTP subset. |
+| [Cloud object-storage connector abstraction](cloud-connector-abstraction.md) | Proposed / design note | Shared adapter design behind native GCS and Azure Blob connectors. |
+| [Shared object-store backend and CAS mirror](shared-object-storage.md) | Bounded / opt-in | Opt-in daemon object-store mirror and migration; storage backend, not a source connector. |
+
+## Reference
+
+### CLI, API, and contracts
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [CLI reference](cli-reference.md) | Current | CLI verbs mapped to API operations, flags, addresses, and output behavior. |
+| [JSON output and scripting contracts](json-contracts.md) | Current | Stable machine-readable JSON envelopes, errors, exit codes, and scripting guarantees. |
+| [Worker and daemon capabilities](capabilities.md) | Current | Protocol version, build version, and feature capability negotiation. |
+| [Data plane](data-plane.md) | Current | Files, immutable revisions, repos, commits, and state layout. |
+| [Durable events and streaming](events.md) | Current | Append-only event bus, subscriptions, cursors, replay, retry, and delivery guarantees. |
+| [Notifications](notifications.md) | Current | Durable operational notifications and delivery surfaces. |
+| [Execution deadlines](deadlines.md) | Current | Whole-job execution deadlines declared by pipelines. |
+| [Worker input caching](worker-cache.md) | Current | Local content-addressed worker input cache, scheduler affinity, and ownership. |
+| [Job and pipeline usage attribution](usage-attribution.md) | Current | Immutable `usage` documents on terminal jobs and pipeline usage aggregates. |
+| [Usage reports](usage-reports.md) | Current | Read-only attribution reports across terminal jobs and pipelines. |
+| [Cost estimates and comparisons](cost-estimates.md) | Current | Estimating and comparing job or backfill cost from measured usage. |
+| [Pipeline quality gates](quality-gates.md) | Current | `quality` blocks, minimum quality expectations, and expectation enforcement. |
+| [Cross-release compatibility matrix](compatibility.md) | Current | Tested compatibility across releases and product surfaces. |
+| [Dataset analysis and trace JSON contracts](dataset-analysis-contracts.md) | Current | Machine-readable contracts for read-only dataset analysis and trace commands. |
+| [Dataset page APIs and views](dataset-page-api.md) | Current | Read-only dataset page API endpoints, schema version 1, and bounded file views. |
+| [Dataset profiling](dataset-profiling.md) | Current | Compute-on-read profiling of a resolved dataset revision. |
+| [CLI discoverability audit](cli-discoverability.md) | Historical / evidence | Audit of the command surface against operator discoverability conventions. |
+
+### Schemas, registries, and examples
+
+| Asset | What it is |
+| --- | --- |
+| [`dataset-contract.schema.json`](dataset-contract.schema.json) | JSON schema for declared dataset contracts. |
+| [`dataset-drift.schema.json`](dataset-drift.schema.json) | JSON schema for dataset drift results. |
+| [`event-bus.schema.json`](event-bus.schema.json) | JSON schema for durable event bus records. |
+| [`quality-gates.schema.json`](quality-gates.schema.json) | JSON schema for pipeline quality gate configuration/output. |
+| [`revision-assessment.schema.json`](revision-assessment.schema.json) | JSON schema for revision assessment records. |
+| [`workspace.schema.json`](workspace.schema.json) | JSON schema for workspace/environment configuration. |
+| [`qualification-registry.json`](qualification-registry.json) | Source registry of features and qualification evidence (drives the generated matrix). |
+| [`qualification-matrix.json`](qualification-matrix.json) | Generated machine-readable qualification matrix. |
+| [`examples/sandman.yaml`](examples/sandman.yaml) | Runnable example project definition. |
+| [`assets/readme-demo.svg`](assets/readme-demo.svg) | README demo asset. |
+
+## Operations
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [Operations](operations.md) | Current | Narrative operator view of plain-file state, health, backups, retention, and recovery. |
+| [Recovery and operations runbook](runbook-operations.md) | Current | Everyday operator workflows: health, backup/restore, upgrades, and incident steps. |
+| [Operational alert runbook](runbook-alerts.md) | Current | Interpreting and responding to every `health` alert surfaced by the daemon. |
+| [Operational health metrics](metrics.md) | Current | Daemon, fleet, job, and alert metric series and their compatibility guarantees. |
+| [Scheduled backups, retention, and verification](backup.md) | Current | Scheduling, retaining, and verifying control-plane backups (secret material omitted). |
+| [Persistent state ownership and lifecycle](state-ownership.md) | Generated | Single source of truth for every state root, authority, backup/restore, retention, reset, GC, and consistency contract. Do not hand-edit. |
+| [Storage accounting and retention planning](storage-retention.md) | Current | Where state bytes live, retention ownership, GC eligibility, and reclaim planning. |
+| [Publication recovery indexes](recovery-indexes.md) | Current | Recovery indexes, checkpoints, terminal compaction, and bounded recovery cost. |
+| [Deep semantic consistency checks](deep-check.md) | Current | `sandman check --deep` graph/consistency checking over durable state. |
+| [Upgrade and interrupted-migration recovery](upgrade-recovery.md) | Current | Operator procedure for upgrading a daemon and recovering interrupted migrations. |
+| [Rolling worker upgrades](rolling-upgrades.md) | Current | Upgrade fleet workers with release-pin validation, draining, and readiness checks. |
+| [Metadata schema registry and migrations](migrations.md) | Current | Persisted state schema registry and forward/rollback migration reference. |
+| [Authentication and trust boundary](security/authentication.md) | Current | Current auth modes, worker token, secrets handling, and trust-boundary authority. |
+| [Capacity planning report](capacity-planning.md) | Bounded / opt-in | Resource-pressure projection, capacity history/forecast, and diagnosis. |
+| [Disk-pressure handling](disk-pressure.md) | Bounded / opt-in | Opt-in disk-pressure detection, admission pause, and safe reclaim. |
+| [Resource quotas](quotas.md) | Current | CPU, memory, disk, concurrency, and GPU quota configuration and status. |
+| [Log retention and job index](log-retention.md) | Current | Bounded log queries, log retention, and job/metrics index bounds. |
+| [Worker draining](worker-draining.md) | Current | Removing an execution host from new placement without interrupting running work. |
+| [Worker placement scoring](worker-placement.md) | Current | Deterministic data-aware placement, scoring inputs, and explain output. |
+| [Graceful shutdown](shutdown.md) | Current | Daemon and worker `SIGTERM`/`SIGINT` handling, drain status, and restarts. |
+| [Promotion rollback runbook](rollback-runbook.md) | Current | Emergency rollback of a promotion to the recorded `rollbackRevision`. |
+| [Document-intelligence operator runbook](reference-document-intelligence-runbook.md) | Current | End-to-end operator walkthrough of the document-intelligence reference app. |
+
+## Architecture
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [Architecture](architecture.md) | Current | Control plane, worker fleet, state, and request flow overview. |
+| [runJob orchestration boundary](architecture-runjob.md) | Current | How one job is coordinated after dispatch and where responsibilities stop. |
+| [Correctness invariants](correctness-invariants.md) | Current (policy-protected) | Behavioral contracts across daemon, client, CLI, storage, and lifecycle. |
+| [Lifecycle state-machine models](lifecycle-models.md) | Current (policy-protected) | Reusable lifecycle model definitions, state machines, and properties (M6). |
+| [Persistence write classification](persistence-classification.md) | Historical / audit inventory | Inventory of on-disk persistence calls and write classifications. |
+| [Durable minimal producer disposition](producer-disposition-design.md) | Proposed / design | Design and schema for the durable producer-disposition record and lifecycle. |
+| [Optional message-broker adapter](broker-adapter.md) | Bounded / implementation spike | Adapter boundary and shipped spike for an optional message broker. |
+| [Federated execution prototype](federated-execution-prototype.md) | Bounded / opt-in prototype | Isolated in-process prototype for selected federated execution scenarios. |
+| [M13 boundaries](m13-boundaries.md) | Current (boundary record) | Current implemented-versus-deferred map for identity, security, replication, federation, and capacity. |
+| [M13 expansion ranking](m13-expansion-ranking.md) | Current (decision record) | Evidence-based ranking of M13 expansion bets and deferrals. |
+
+### Design records outside `docs/adr/`
+
+These are design/proposal records, not current behavior. Two body titles claim
+ADR 0015/0016 numbering while living outside `docs/adr/`; treat the numbering
+as proposed until promoted.
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [M13 approvals and risk gates design](m13-approvals-risk-gates-design.md) | Proposed / design (bounded slice exists) | Multi-stage deployment approvals and deterministic risk gates. |
+| [M13 capacity scheduling design](m13-capacity-scheduling-design.md) | Proposed / design (bounded slice exists) | Advanced capacity management and predictive scheduling. |
+| [M13 dataset replication design](m13-dataset-replication-design.md) | Proposed / design (bounded path exists) | Cross-installation dataset replication and trust model. |
+| [M13 federated execution design](m13-federated-execution-design.md) | Proposed / design | Federated workload execution and remote trust/placement policies. |
+| [M13 identity access design (ADR 0015 in title)](m13-identity-access-design.md) | Proposed / design | Project-scoped identity, roles, and access policies. |
+| [M13 multi-user sessions and OIDC design (ADR 0016 in title)](m13-multiuser-sessions-oidc-design.md) | Proposed / design (bounded slice exists) | Multi-user sessions, OIDC integration, and isolation boundaries. |
+| [M13 shared object storage design](m13-shared-object-storage-design.md) | Proposed / design | Shared distributed object storage and worker-to-worker object transfer. |
+
+## ADRs
+
+Architecture decision records under [`adr/`](adr/); statuses are copied from
+each record.
+
+| ADR | Status | Decision |
+| --- | --- | --- |
+| [ADR 0001](adr/0001-input-binding-late-binding-replay.md) | Accepted | Input binding, retarget identity, replay, and manifest preservation. |
+| [ADR 0002](adr/0002-immutable-execution-plan.md) | Accepted | Immutable execution plan and mode defaults. |
+| [ADR 0003](adr/0003-project-workflow-ux.md) | Accepted (design contract) | Project workflow UX for init, dev, and deployment contexts. |
+| [ADR 0004](adr/0004-dataset-promotion.md) | Accepted | Dataset promotion: plan, apply, rollback, and audit. |
+| [ADR 0005](adr/0005-python-sdk.md) | Accepted | Python SDK package, API surface, auth/config, and typed errors. |
+| [ADR 0006](adr/0006-worker-placement-scoring.md) | Proposed | Deterministic data-aware worker placement scoring. |
+| [ADR 0007](adr/0007-deep-consistency-check.md) | Accepted (design contract) | Deep semantic consistency graph checking. |
+| [ADR 0008](adr/0008-source-connectors.md) | Accepted (design contract) | Source connector framework with immutable revisions and durable checkpoints. |
+| [ADR 0009](adr/0009-revision-assessment.md) | Accepted (design contract; implementation pending) | Immutable revision assessment and production eligibility. |
+| [ADR 0010](adr/0010-reverse-provenance-index.md) | Accepted | Durable reverse provenance index. |
+| [ADR 0011](adr/0011-dataset-contracts.md) | Accepted (implemented) | Versioned dataset contracts, compatibility, expectations, and drift detection. |
+| [ADR 0012](adr/0012-event-bus.md) | Accepted | Durable structured event bus with IDs, cursors, replay, retry, and delivery guarantees. |
+| [ADR 0013](adr/0013-workspace-environments.md) | Proposed | Explicit project workspaces and environments (dev/staging/prod). |
+| [ADR 0014](adr/0014-transfer-and-locality-decision.md) | Proposed (spike) | Transfer and locality architecture decision. |
+
+## Security
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [Authentication and trust boundary](security/authentication.md) | Current | Authority for current HTTP Basic Auth, auth modes/RBAC, worker token, and secrets handling. |
+| [Sandman threat model](security/sandman-threat-model.md) | Current (working security note) | Threat model, deferral conditions, bounded-slice update, and residual risk. |
+| [Public/private boundary policy](security/public-private-boundary.md) | Current (active policy) | Active policy and release checklist for public/private content and release material. |
+| [Workspace model](workspace-model.md) | Current | Workspace/environment ownership contract and identity/RBAC boundary. |
+| [M13 boundaries](m13-boundaries.md) | Current | Implemented-versus-deferred status for identity, security, replication, federation, and capacity. |
+| [M13 identity access design](m13-identity-access-design.md) | Proposed / design | Proposed project-scoped identity and access policies (titled ADR 0015). |
+| [M13 multi-user sessions and OIDC design](m13-multiuser-sessions-oidc-design.md) | Proposed / design | Proposed sessions, OIDC integration, and isolation boundaries (titled ADR 0016). |
+| [M13 approvals and risk gates design](m13-approvals-risk-gates-design.md) | Proposed / design | Proposed deployment approvals and risk gates (bounded slice exists). |
+
+## Contributing and assurance
+
+Start with [`CONTRIBUTING.md`](../CONTRIBUTING.md) for development setup, tests,
+the conformance contract, release cutting, and the public/private review
+requirement.
+
+### Policy, tests, and release gates
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [CONTRIBUTING.md](../CONTRIBUTING.md) | Current | Development build/vet/test, conformance contract, test fabric, release cutting, and docs policy. |
+| [Test environment and determinism](test-environment.md) | Current | Environment assumptions and determinism knobs for bounded verification. |
+| [Release qualification gates](release-qualification.md) | Current | Deterministic gates that must pass before a release. |
+| [Public/private boundary policy](security/public-private-boundary.md) | Current (active policy) | Release checklist and rules for what may enter the repository, CI logs, images, and releases. |
+| [Evidence and qualification levels](qualification-levels.md) | Current | Evidence ladder and L1-L6 qualification level definitions. |
+| [Feature qualification matrix](qualification-matrix.md) | Generated | Matrix mechanically derived from the qualification registry and evidence records. Do not hand-edit. |
+| [Qualification evidence](qualification-evidence.md) | Historical / evidence | Dated L3/L4 real daemon/CLI and multi-machine/mixed-version evidence records. |
+| [Clean-environment qualification](clean-environment-qualification.md) | Current (procedure) | Reproducible clean-environment workflow qualification runner and manual limits. |
+| [Operator experience metrics](operator-experience-metrics.md) | Current (procedure) | Operator experience metrics and baseline procedure. |
+| [Sustained workload harness](sustained-workload.md) | Current (harness; campaign not executed) | Multi-day sustained workload qualification harness; execution status is noted on the page. |
+| [Compatibility binary matrix](compatibility-binary-matrix.md) | Current (harness) | Executable released-binary compatibility harness. |
+| [Staged rollout and rollback drill](rollout-rollback-drill.md) | Historical / evidence | Executed test-environment drill record for staged rollout and rollback. |
+| [Workflow invariant harness](workflow-invariants.md) | Current (fixture) | Deterministic in-process qualification fixture exercising production workflow paths. |
+| [Streaming transfer benchmark target](streaming-transfer.md) | Proposed / design target | Design target for 50 GiB file / 8 GiB worker streaming transfer. |
+
+### Benchmarks
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [Operational benchmarks](benchmarks.md) | Current (harness) | Reproducible benchmark harnesses for operational workloads. |
+| [Benchmark baseline history](benchmark-history.md) | Current (history tooling) | Release-over-release benchmark baseline history tooling and workflow. |
+| [Benchmark baselines — M6 audit 7.4](benchmark-baselines.md) | Historical / evidence | Dated initial measured baselines for large-scale workloads. |
+
+## Audits and historical records
+
+Audit and planning records are kept for traceability. They are not current
+user documentation unless a live policy links them.
+
+### Current and navigation audits
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [Docs tree reachability audit](audits/docs-tree-reachability-audit.md) | Historical / analysis (C1) | Docs link graph, duplication/overlap analysis, target structure, and staged migration map. |
+| [Repository terminology inventory](audits/repository-terminology-inventory.md) | Historical / analysis (B1) | Inventory and mapping of audit rounds, milestones, bead IDs, and process artifacts. |
+
+### Third audit (M9, historical)
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [Third-audit verification](third-audit-verification.md) | Historical / evidence | Verification and evidence index for the third audit. |
+| [Third-audit acceptance](third-audit-acceptance.md) | Historical / evidence | Operator acceptance checklist and runbook updates. |
+| [Third-audit archive](third-audit-archive.md) | Historical / evidence | Scope, provenance, and deferred decisions. |
+| [Third-audit fixtures](third-audit-fixtures.md) | Historical / evidence | Reproduction fixtures for findings B1-B10. |
+| [Third-audit regressions](third-audit-regressions.md) | Historical / evidence (policy anchor) | Consolidated M5 regression and cross-feature evidence; referenced by `correctness-invariants.md`. Keep path stable. |
+
+### Fourth audit (M14, current)
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [Fourth-audit verification](fourth-audit-verification.md) | Current audit / evidence | Verification and evidence index for the fourth audit. |
+| [Fourth-audit acceptance](fourth-audit-acceptance.md) | Current audit / evidence | Operator acceptance checklist and runbook index. |
+| [Fourth-audit archive](fourth-audit-archive.md) | Current audit / evidence | Scope, provenance, and deferred decisions. |
+| [Fourth-audit fixtures](fourth-audit-fixtures.md) | Current audit / evidence | Reproduction fixtures for C1-C8, revision assessment, and M10 surfaces. |
+| [Fourth-audit recheck](fourth-audit-recheck.md) | Current audit / evidence | Post-implementation recheck of fourth-audit findings. |
+
+### Stale planning artifacts
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [README migration map](readme-migration-map.md) | Stale / superseded | Planning artifact for an earlier README restructure; superseded by the current README and existing docs. Retained only for history and not a live contract. |
+
+## Documentation maintenance
+
+- When adding a document, add it to the matching section above and use the
+  status legend to make maturity explicit.
+- Keep generated files (`state-ownership.md`, `qualification-matrix.md`)
+  synchronized from their sources instead of editing them by hand.
+- Run `scripts/check-lifecycle-docs-policy.sh --static-only` after changes that
+  touch the policy-protected lifecycle/state documents.
+- Preserve all existing document paths unless all inbound links and external
+  code/CI/script references are updated together; see the
+  [docs tree reachability audit](audits/docs-tree-reachability-audit.md) for the
+  migration map.
