@@ -11,6 +11,9 @@ local-first quickstart and full ten-minute walkthrough is
 
 Related references:
 
+- [progression-guide.md](progression-guide.md): step-by-step progression from
+  a local run through inspection, edit/re-run, lineage and job comparison,
+  adding a worker, and promoting and rolling back a revision.
 - [project-definition.md](project-definition.md): `sandman.yaml` schema,
   `validate`, `plan`, `apply`, `status`, transactions, and idempotency.
 - [json-contracts.md](json-contracts.md): shared JSON output rules, schema

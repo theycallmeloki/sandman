@@ -19,7 +19,10 @@ environment.
 
 For the full lifecycle reference (templates, dev isolation, contexts, watch
 reload, cleanup, and JSON shapes), see
-[local-workflows.md](local-workflows.md). For the workspace/environment
+[local-workflows.md](local-workflows.md). For a step-by-step progression from
+this local run through inspection, modification, lineage comparison, adding a
+worker, and promoting a revision, see
+[progression-guide.md](progression-guide.md). For the workspace/environment
 declaration, ownership model, and the identity/RBAC/multi-tenancy deferral
 boundary see [workspace-model.md](workspace-model.md). For the project file
 schema and command semantics see
@@ -165,6 +168,10 @@ and no phase lines.
   [Run a distributed control plane and
   worker](#5-run-a-distributed-control-plane-and-worker). Sample data is
   local `dev` input only and must be published explicitly with `sandman put`.
+- **Follow the progression.** [progression-guide.md](progression-guide.md)
+  walks a validated path from this first local run through output inspection,
+  edit/re-run, lineage and job comparison, adding a worker, and promoting and
+  rolling back a dataset revision.
 - **Read the reference.** [local-workflows.md](local-workflows.md) covers
   flags, JSON shapes, watch reloads, isolation, and cleanup;
   [project-definition.md](project-definition.md) covers the `sandman.yaml`
