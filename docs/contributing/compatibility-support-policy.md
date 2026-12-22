@@ -89,16 +89,19 @@ mismatch and fails the run.
 
 ### 1.3 Implementation status
 
-The current harness is hardwired to the fixed historical regression pair and
-emits result schema version `1` with a temporary `bead` case field (see
-[naming-and-archive-policy.md](../naming-and-archive-policy.md)). The moving
-scenarios, automatic window resolution, result schema version `2`, and
-verified-combination publication defined below are normative requirements
-for the moving compatibility workflow. Until the implementation records a
-scenario and resolved window in a passing result artifact, the only
-executable released-binary observation remains the fixed historical pair;
-the moving scenarios must not be claimed as qualified on the strength of
-that observation.
+Release discovery and moving-scenario selection are implemented in
+`scripts/compat-matrix-select.sh` and wired into `scripts/compat-matrix.sh`
+through `--scenario`, `--fixed-baseline`, explicit tag overrides, and
+`--print-selection`. Result documents now record `scenario`, `selection`,
+`supportWindow`, and `baseline` additively while still emitting schema version
+`1` with the temporary `bead` case field (see
+[naming-and-archive-policy.md](../naming-and-archive-policy.md)). The default
+invocation and the explicit fixed pair remain the fixed historical regression
+baseline. The result schema version `2` migration, verified-combination
+publication, and required CI wiring of the moving scenarios defined below
+remain normative requirements for the moving compatibility workflow; moving
+scenarios must not be claimed as qualified until a required run records the
+selected scenario/window and executes the required coverage.
 
 ## 2. Supported-version window
 
@@ -169,6 +172,10 @@ individually qualified and must not be cited as tested.
 - Moving-mode selection derives `N`, `N-1`, and `N-2` from published release
   order, requires published assets, checksums, and pinned fixtures for each
   selected tag, and records the resolved tags and window in the result.
+  `scripts/compat-matrix-select.sh select --scenario ...` implements this
+  resolution (and `scripts/compat-matrix-select.sh releases` lists discovered
+  published releases); missing fixtures, asset/checksum metadata, or harness
+  isolation support fails closed with a named limitation.
 - If a required window release lacks assets, a pinned fixture, or harness
   isolation support, the required scenario fails closed with a named
   limitation. The scenario is not silently omitted and no `pass` is

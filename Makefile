@@ -187,20 +187,22 @@ test-compatibility:
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .
 
 # test-compatibility-binary: offline self-test for the released-binary
-# compatibility harness (docs/contributing/compatibility-binary-matrix.md). Network-free
-# stub releases exercise download verification, lifecycle, and result JSON.
-# This is the bounded deterministic gate wired into release-qualify,
-# scripts/release-check.sh, and the CI correctness job.
+# compatibility harness (docs/contributing/compatibility-binary-matrix.md).
+# Network-free stub releases exercise download verification, lifecycle, result
+# JSON, release discovery, and moving-scenario selection. This is the bounded
+# deterministic gate wired into release-qualify, scripts/release-check.sh, and
+# the CI correctness job.
 test-compatibility-binary:
 	@echo "==> released-binary compatibility harness self-test"
 	scripts/compat-matrix-test.sh
 
 # test-compatibility-releases: network-dependent matrix over pinned actual
-# GitHub release assets (v0.3.30/v0.3.31) plus optional Docker active-job
-# cases. Explicitly opt-in (not a deterministic PR gate); schedule or dispatch
+# GitHub release assets (fixed v0.3.30/v0.3.31 default; moving scenarios via
+# --scenario) plus optional Docker active-job cases. Explicitly opt-in (not a
+# deterministic PR gate); schedule or dispatch
 # .github/workflows/compatibility-releases.yml to run it in CI. Override
 # COMPAT_MATRIX_RESULTS to change the report path and COMPAT_MATRIX_ARGS to
-# pass flags such as --active-job-image, --keep-work, or --work-dir.
+# pass flags such as --scenario, --active-job-image, --keep-work, or --work-dir.
 COMPAT_MATRIX_RESULTS ?= compat-matrix-results.json
 COMPAT_MATRIX_ARGS ?=
 test-compatibility-releases:

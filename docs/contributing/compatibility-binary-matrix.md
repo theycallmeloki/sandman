@@ -45,6 +45,21 @@ scripts/compat-matrix.sh --active-job-image alpine:latest
 # Lifecycle/download/verification only (no daemons or cases).
 scripts/compat-matrix.sh --prepare-only --results /tmp/compat-prepare.json
 
+# Discover published releases from GitHub releases metadata (or offline JSON).
+scripts/compat-matrix-select.sh releases
+
+# Resolve a moving scenario selection plan (offline metadata, no downloads).
+scripts/compat-matrix-select.sh select \
+  --scenario previous-release-to-current \
+  --releases-file /tmp/releases.json --platform linux-amd64
+
+# Print the harness selection plan without downloading assets.
+scripts/compat-matrix.sh --scenario oldest-supported-to-current --print-selection
+
+# Run a moving scenario against the discovered current/recent support window.
+# Selected tags need pinned testdata/compatibility/release-<tag>.json fixtures.
+scripts/compat-matrix.sh --scenario previous-release-to-current --platform linux-amd64
+
 # Offline deterministic self-test (fake release assets, no external network).
 scripts/compat-matrix-test.sh
 
@@ -59,9 +74,12 @@ make test-compatibility-releases \
 ```
 
 Requirements: Bash 4+, `curl`, `awk`, `sed`, `grep`, `tr`, `wc`, and either
-`sha256sum` or `shasum`. `python3` or `perl` is used when present to pick a
-free loopback port and parse small JSON diagnostics; there are shell
-fallbacks. `docker` with a local copy of `--active-job-image` is required only
+`sha256sum` or `shasum`. `python3` is required for dynamic release discovery
+and moving-scenario selection (`scripts/compat-matrix-select.sh`); the default
+fixed baseline and legacy explicit tag overrides do not fetch release
+metadata. `python3` or `perl` is used when present to pick a free loopback
+port and parse small JSON diagnostics; there are shell fallbacks. `docker`
+with a local copy of `--active-job-image` is required only
 for the active-job cancellation/retry and rolling-drain cases; when Docker or
 the image is unavailable those cases verify the precondition and record
 `unsupported` with an explicit reason instead of fabricating a pass. The
@@ -73,7 +91,16 @@ Flags:
 
 | Flag | Meaning |
 | --- | --- |
-| `--previous TAG`, `--current TAG` | Release tags (defaults `v0.3.30`, `v0.3.31`). Each tag needs a pinned fixture `release-<tag>.json` in the fixtures directory. |
+| `--scenario NAME` | Select a behavior scenario: `previous-release-to-current`, `oldest-supported-to-current`, `current-daemon-previous-worker`, `previous-daemon-current-worker`, `historical-backup-to-current`, or `fixed-historical-regression-pair`. Moving scenarios resolve the support window through `scripts/compat-matrix-select.sh`. |
+| `--fixed-baseline` | Alias for `--scenario fixed-historical-regression-pair`; the default when no scenario or tag override is supplied. The fixed pair `v0.3.30` -> `v0.3.31` is never retargeted. |
+| `--previous TAG`, `--current TAG` | Release tags (fixed defaults `v0.3.30`, `v0.3.31`). Each selected tag needs a pinned fixture `release-<tag>.json` in the fixtures directory. Explicit overrides label the run `explicit-manual`. |
+| `--oldest-supported TAG` | Explicit oldest-supported (`N-2`) tag override for oldest-supported/backup scenarios. |
+| `--source SOURCE` | Discovery source: `releases`, `tags`, or `metadata`. Defaults to `metadata` with `--releases-file`, otherwise `releases`. |
+| `--releases-file FILE` | Offline GitHub-releases-shaped JSON metadata for deterministic discovery/selection (`-` reads stdin). |
+| `--releases-api-url URL`, `--tags-api-url URL` | Override the GitHub releases/tags metadata URLs (also `COMPAT_RELEASES_API_URL`, `COMPAT_TAGS_API_URL`). |
+| `--minimum-isolation-tag TAG` | Earliest release with harness isolation flags (default `v0.3.30`); older releases fail closed and are not moving-window partners. |
+| `--historical-fixture-tags CSV` | Historical backup fixture releases for `historical-backup-to-current` (default `v0.3.9,v0.3.18,v0.3.21`). |
+| `--print-selection` | Resolve and print the selection plan JSON (`sandman-compat-selection`, version 1), then exit without downloading or starting processes. |
 | `--release-base-url URL` | Download base; assets are fetched from `<base>/<tag>/sandman-<os>-<arch>[.sha256]`. Defaults to `https://github.com/theycallmeloki/sandman/releases/download`. |
 | `--release-fixtures-dir DIR` | Pinned release fixture directory (default `testdata/compatibility`). |
 | `--platform OS-ARCH` | Asset platform (default derived from `uname`, e.g. `linux-amd64`). |
@@ -84,6 +111,26 @@ Flags:
 | `--prepare-only` | Download, verify, record asset lifecycle, and exit before starting daemons. |
 | `--startup-timeout SECONDS` | Daemon readiness timeout (default 20). |
 | `--active-job-image IMAGE` | Local Docker image used by active-job cases (default `alpine:latest`). |
+
+### Discovery and scenario selection
+
+`scripts/compat-matrix-select.sh` (subcommands `select` and `releases`)
+discovers published `v*` releases from GitHub releases/tags metadata or an
+offline JSON file. Drafts, prereleases, and non-version tags are ignored;
+release order uses `published_at`/`created_at` newest-first when present and
+falls back to natural version order. The moving support window is
+`{N, N-1, N-2}`, with `N-2` resolving to the earliest published release when
+fewer than three exist.
+
+Scenario selection is deterministic and fails closed with a named limitation
+when a required release lacks a pinned platform fixture, lacks published
+asset/checksum metadata (releases source), or predates the harness isolation
+flags. The fixed pair is selected only by the default/baseline mode, never by
+moving discovery. Explicit `--previous`/`--current`/`--oldest-supported`
+overrides remain available; runs using them are labeled `explicit-manual`.
+`--scenario` also works directly with the harness, which records the
+scenario, selection mode/source/overrides, resolved support window, and
+baseline in the result document.
 
 ## Gates and CI wiring
 
@@ -165,9 +212,15 @@ deterministically.
 Result JSON format `sandman-binary-compatibility-results` version `1`:
 
 - Top-level: `status`, `generatedAt`, `platform`, `previous`, `current`,
-  `releaseBaseUrl`, `releaseFixturesDir`, `workDir`, `workDirRetained`,
-  `activeJobImage`, `activeJobsAvailable` (and
-  `activeJobsUnavailableReason` when false).
+  `scenario`, `selection` (`mode` = `moving`, `explicit-manual`, or
+  `fixed-baseline`; `source`; explicit `overrides`), `supportWindow`
+  (`{current, previous, oldestSupported}` for moving discovery, otherwise
+  `null`), `baseline` (`fixed-baseline-v0.3.30-v0.3.31` for the fixed
+  historical baseline, otherwise `null`), `releaseBaseUrl`,
+  `releaseFixturesDir`, `workDir`, `workDirRetained`, `activeJobImage`,
+  `activeJobsAvailable` (and `activeJobsUnavailableReason` when false).
+  These selection fields are additive; the format remains schema version `1`
+  with the temporary `bead` case field until the version `2` migration.
 - `status`: `pass` when lifecycle verification succeeded and every case matched
   its expected outcome; otherwise `fail` (harness exits non-zero).
 - `lifecycle.assets[]`: per-release role, tag, asset, URLs, `cacheHit`,
@@ -347,7 +400,7 @@ Versioned compatibility evidence is anchored to release fixtures in
 | Evidence level | Releases / pairs | What is verified | Not claimed |
 | --- | --- | --- | --- |
 | Actual released-binary pair | `v0.3.30` ↔ `v0.3.31` (`linux-amd64`, 43 cases; 33 pass, 8 expected-fail, 2 unsupported depending on Docker availability) | Real downloaded/checksum-verified binaries, isolated daemons/workers, CLI/daemon and worker/daemon negotiation, mixed-version rolling upgrade, previous state/backup migration/restore/execution, current-state rollback/refusal | Arbitrary older releases; other platforms in CI (platform flag supported locally when a fixture/host exists) |
-| Offline deterministic self-test | Stub release pairs generated by `scripts/compat-matrix-test.sh` | Full matrix lifecycle, result schema, cache/reverification, tamper rejection, worker/host/drain/backup paths | Real Go binary behavior (covered by the pair above) |
+| Offline deterministic self-test | Stub release pairs and mocked release metadata generated by `scripts/compat-matrix-test.sh` (`scripts/compat-matrix-select-test.sh` runs first) | Full matrix lifecycle, result schema, cache/reverification, tamper rejection, worker/host/drain/backup paths; release discovery, support-window resolution, six scenario selections, explicit overrides, fail-closed limitations, and selection result fields | Real Go binary behavior (covered by the pair above) |
 | Contract/fixture matrix | Pre-framework `v0.3.9`–`v0.3.21` and protocol/wire contracts | Compatibility contracts in `docs/reference/compatibility.md` and Go fixture tests (`TestCompatibilityMatrix*`) | Starting those old binaries (they predate `-no-mdns`/`-bind` isolation) |
 | Live Kubernetes rollout evidence | Active cluster fleet, `scripts/rollout-worker.sh` / `scripts/rolling-upgrade-smoke.sh` | Drain/delete/ready/undrain ordering, legacy worker compatibility, final host versions | Captured by released-binary harness (Kubernetes rollout is operator-run separate evidence) |
 

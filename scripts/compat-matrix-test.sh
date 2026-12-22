@@ -25,6 +25,10 @@ for tool in curl awk sed grep tr wc; do
   command -v "$tool" >/dev/null 2>&1 || { echo "compat-matrix-test: missing $tool" >&2; exit 1; }
 done
 
+# Fast deterministic release-discovery and scenario-selection self-test runs
+# before the full lifecycle matrix so selection regressions fail immediately.
+"$repo_root/scripts/compat-matrix-select-test.sh"
+
 work=$(mktemp -d "${TMPDIR:-/tmp}/sandman-compat-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 rel="$work/releases"
@@ -1648,6 +1652,10 @@ assert r["format"] == "sandman-binary-compatibility-results", r.get("format")
 assert r["version"] == 1
 assert r["status"] == "pass", r.get("error")
 assert r["previous"] == "v0.3.30" and r["current"] == "v0.3.31"
+assert r["scenario"] == "fixed-historical-regression-pair"
+assert r["selection"]["mode"] == "fixed-baseline"
+assert r["supportWindow"] is None
+assert r["baseline"] == "fixed-baseline-v0.3.30-v0.3.31"
 assert r["platform"] == "linux-amd64"
 assert r["workDirRetained"] is True
 assert r["activeJobImage"] == "alpine:latest"
