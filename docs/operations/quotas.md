@@ -1,5 +1,9 @@
 # Resource quotas
 
+Status: Stable — current quota configuration, admission, reservation, and
+status contract across fleet, workspace, environment, project, and pipeline
+scopes, including GPU counts.
+
 Sandman enforces configurable CPU, memory, disk, concurrency, and GPU limits
 at fleet, project, and pipeline scopes. Quota configuration and active
 reservation accounting are durable under the `quotas/` state root

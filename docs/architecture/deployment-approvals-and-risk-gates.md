@@ -1,10 +1,10 @@
 # Deployment approvals and risk gates
 
-Status: **Proposed design decision**; a bounded implementation slice now
-exists (deterministic risk gates, durable approval requests/decisions/
-consumption under `approvals/`, API/CLI/events/audit, fail-closed
-`approvals_require_identity`). Approval actor identity is only partially wired
-to RBAC principals; see
+Status: Design — design contract for multi-stage deployment approvals and
+deterministic risk gates; a bounded implementation slice exists (deterministic
+risk gates, durable approval requests/decisions/consumption under `approvals/`,
+API/CLI/events/audit, fail-closed `approvals_require_identity`). Approval actor
+identity is only partially wired to RBAC principals; see
 [feature-boundaries.md](feature-boundaries.md#approvals-and-risk-gates). No
 qualification-level or milestone change. Date: 2026-12-21. Bead:
 `sandman-xnrx`. Evidence baseline: repository tree at commit `7e45a3d` plus

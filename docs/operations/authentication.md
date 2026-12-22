@@ -1,5 +1,9 @@
 # Authentication and trust boundary
 
+Status: Stable — current authentication and trust-boundary contract; the opt-in
+`rbac`, session, and OIDC layer is a bounded implementation slice with partial
+route authorization and the explicit gaps documented below.
+
 Sandman is built for a single team on a private network. The daemon owns the
 Docker socket, so reaching the daemon or a worker is effectively equivalent
 to running containers as a privileged user on that host. There is no daemon

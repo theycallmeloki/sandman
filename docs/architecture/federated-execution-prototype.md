@@ -1,5 +1,9 @@
 # Federated execution prototype (bounded, opt-in)
 
+Status: Experimental — isolated in-process fake-peer prototype for selected
+federated execution scenarios; no live federation, durable state, network
+listener, production, or qualification claim.
+
 This document describes the isolated, in-process prototype of selected
 scenarios from [the federated execution design](federated-execution-and-remote-trust.md).
 It is a bounded implementation prototype, not a production federation

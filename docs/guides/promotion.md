@@ -1,5 +1,9 @@
 # Dataset promotion
 
+Status: Stable — current dataset-promotion plan, apply, rollback, and audit
+contract; destination environment policy includes the bounded approvals and
+risk-gate slice documented in the architecture boundary record.
+
 Dataset promotion moves a destination branch pointer to an existing finished
 revision in the same repository. It never creates a new commit or rewrites
 history. The full contract is fixed by

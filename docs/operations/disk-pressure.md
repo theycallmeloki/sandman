@@ -1,5 +1,9 @@
 # Disk-pressure detection, admission pause, and safe reclaim
 
+Status: Preview — opt-in disk-pressure detection, admission pause, and safe
+reclaim, bounded to the single control plane with the explicit test/fault
+coverage below.
+
 Disk-pressure handling is opt-in and configured through durable
 `diskpressure/config.json` and `diskpressure/state.json` (both included in
 backups and declared in the state ownership registry).

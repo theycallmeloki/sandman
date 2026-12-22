@@ -1,5 +1,9 @@
 # Cloud object-storage connectors (GCS and Azure Blob)
 
+Status: Stable — current GCS and Azure Blob source connector operator contract;
+source-only native drivers with secret-reference credentials and the documented
+provider limits; qualification evidence is tracked separately in the registry.
+
 Part of the [source connector documentation](README.md).
 
 Sandman's native cloud object-storage source connectors mirror objects from

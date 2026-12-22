@@ -1,5 +1,9 @@
 # Document-intelligence reference application operator runbook
 
+Status: Stable — current operator walkthrough for the document-intelligence
+reference application; bounded local validation runs on the CPU/process backend
+and does not claim live GPU execution.
+
 This runbook is the end-to-end operator walkthrough for the checked-in
 document-intelligence reference application under
 [`examples/document-intelligence/`](../../examples/document-intelligence/README.md).

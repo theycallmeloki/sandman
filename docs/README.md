@@ -48,6 +48,11 @@ entrypoint.
 | **Historical / evidence** | Dated audit, qualification, or benchmark evidence kept for traceability. |
 | **Stale / superseded** | Planning artifact with no live contract; retained only for history. |
 
+Canonical page metadata follows [documentation-conventions.md](documentation-conventions.md):
+page `Status:` lines use `Stable`, `Preview`, `Experimental`, `Design`,
+`Historical`, or `Generated`, and the legacy labels in these navigation tables
+map to those canonical labels during migration.
+
 ## Getting started
 
 | Document | Status | What it covers |

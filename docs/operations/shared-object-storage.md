@@ -1,5 +1,9 @@
 # Shared object-store backend and CAS mirror migration
 
+Status: Preview — bounded, opt-in daemon-written filesystem object-store mirror
+and CAS migration path; local CAS remains sole authority and worker direct
+read, peer transfer, replication, and cloud drivers remain out of scope.
+
 This document describes the bounded, opt-in object-store backend abstraction
 and the migration path that mirrors the authoritative local content-addressed
 store (CAS) to an operator-provided shared filesystem root. It implements the

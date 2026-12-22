@@ -1,5 +1,9 @@
 # Parquet and Arrow dataset connector
 
+Status: Stable — current local Parquet and Arrow dataset source connector
+operator contract; source-only with durable checkpoints and the documented
+limits; qualification evidence is tracked separately in the registry.
+
 Part of the [source connector documentation](README.md).
 
 The `parquet` and `arrow` connector source types read a local Parquet or

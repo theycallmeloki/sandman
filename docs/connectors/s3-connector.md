@@ -1,5 +1,9 @@
 # S3-compatible source connector (AWS S3 and MinIO)
 
+Status: Stable — current S3/MinIO source connector operator contract;
+source-only sync with secret-reference credentials and durable checkpoints;
+qualification evidence is tracked separately in the registry.
+
 Part of the [source connector documentation](README.md).
 
 The `s3` source connector mirrors objects from an S3-compatible bucket

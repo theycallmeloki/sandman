@@ -1,10 +1,13 @@
 # Optional message-broker adapter contract
 
-Status: implementation spike. The package
+Status: Experimental — implementation spike for the optional message-broker
+adapter contract; it is intentionally optional and is not wired into the
+daemon as a scheduling authority or as a replacement for the event bus,
+notification, or delivery ledgers.
+
+The package
 [`internal/broker`](../../internal/broker) defines the adapter boundary and ships
-a durable file-backed spike. It is intentionally optional and is not wired
-into the daemon as a scheduling authority or as a replacement for the event
-bus / notification / delivery ledgers.
+a durable file-backed spike.
 
 ## Boundary
 

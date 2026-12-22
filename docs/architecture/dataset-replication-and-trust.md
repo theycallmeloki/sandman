@@ -1,12 +1,14 @@
 # Cross-installation dataset replication and trust model
 
-- Status: **Proposed design only** for full replication activation. A bounded
-  selected one-way pull implementation now exists under `replication/` and is
-  documented in [dataset-replication.md](../guides/dataset-replication.md) and
-  [feature-boundaries.md](feature-boundaries.md#cross-installation-replication); it
-  remains non-production-qualified and does not close the deferred full
-  trust/transport/qualification scope. This note defines the contract that an
-  implementation must satisfy once its activation gate is met.
+Status: Design — design contract for full cross-installation dataset
+replication activation and trust only. A bounded selected one-way pull
+implementation exists under `replication/` and is documented in
+[dataset-replication.md](../guides/dataset-replication.md) and
+[feature-boundaries.md](feature-boundaries.md#cross-installation-replication); it
+remains non-production-qualified and does not close the deferred full
+trust/transport/qualification scope. This note defines the contract that an
+implementation must satisfy once its activation gate is met.
+
 - Date: 2026-12-21
 - Bead: `sandman-8t7` (M13 dataset replication design)
 - Owners: `release owner` + architecture owner + `data owner`, with security
