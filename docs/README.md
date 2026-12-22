@@ -93,6 +93,7 @@ map to those canonical labels during migration.
 | [Cross-installation dataset replication](guides/dataset-replication.md) | Bounded / opt-in | Implemented selected path for pulling datasets between installations; full design remains proposed. |
 | [Document ingestion reference](guides/document-ingestion-reference.md) | Current | Deterministic document-intelligence reference with OCR/extraction and CPU/GPU placement. |
 | [Document-intelligence production reference](guides/reference-document-intelligence.md) | Preview | Bounded CPU/golden reference workflow with checked-in tests; GPU execution, MinIO, and container-image lanes remain unclaimed design targets. |
+| [Local document-intelligence example specification](examples/local-document-intelligence-specification.md) | Design | Proposed single-machine PDF-to-embedding example with deterministic expected results, failure/recovery, optional GPU placement, and rollback. |
 
 ### SDK
 
