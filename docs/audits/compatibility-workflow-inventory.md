@@ -7,10 +7,10 @@ report. Worktree: `/tmp/sandman-fifth-i1`, detached at `0883f06`
 (`v0.3.62-12-g0883f06`). Analysis date: 2026-12-22.
 
 Related current documents:
-[compatibility-binary-matrix.md](../compatibility-binary-matrix.md) (executable
-released-binary harness), [compatibility.md](../compatibility.md)
-(contract-fixture matrix), [release-qualification.md](../release-qualification.md)
-(gate wiring), [qualification-evidence.md](../qualification-evidence.md)
+[compatibility-binary-matrix.md](../contributing/compatibility-binary-matrix.md) (executable
+released-binary harness), [compatibility.md](../reference/compatibility.md)
+(contract-fixture matrix), [release-qualification.md](../contributing/release-qualification.md)
+(gate wiring), [qualification-evidence.md](../contributing/qualification-evidence.md)
 (observed evidence E9/E11/E12/E16/E17), and the prior inventories
 [repository-terminology-inventory.md](repository-terminology-inventory.md) and
 [test-ci-naming-inventory.md](test-ci-naming-inventory.md).
@@ -66,7 +66,7 @@ from the detached worktree at `0883f06`; later edits can shift them.
   `caseGroup`/`matrixGroup`.
 - The offline self-test is the long pole of the deterministic gate: recorded
   as 5m43.508s in
-  [qualification-evidence.md](../qualification-evidence.md) E12. Current
+  [qualification-evidence.md](../contributing/qualification-evidence.md) E12. Current
   limits are 10 minutes in `go.yml` `correctness`, 15 minutes in
   `nightly.yml`, and 25 minutes for the aggregate `make qualify-consistency`
   step in `release.yml` (40-minute job). Adding scenarios or slower stub paths
@@ -81,7 +81,7 @@ from the detached worktree at `0883f06`; later edits can shift them.
 | previous | `v0.3.30` | `c1bcd8b9c304fa14b0b6d087e1a546494309d3a7` | `testdata/compatibility/release-v0.3.30.json` |
 | current | `v0.3.31` | `2388e68c99336a4b741ef76215e51356ab7c6f00` | `testdata/compatibility/release-v0.3.31.json` |
 
-Sources: [compatibility-binary-matrix.md](../compatibility-binary-matrix.md)
+Sources: [compatibility-binary-matrix.md](../contributing/compatibility-binary-matrix.md)
 lines 9-19; fixtures include `format: sandman-release-fixture`, `version: 1`,
 `tag`, `versionNumber`, `commit`, `releaseUrl`, and per-platform pinned
 `sha256`/asset/checksumAsset for `linux-amd64`, `linux-arm64`,
@@ -168,7 +168,7 @@ There are **43 cases** grouped by the current `"bead"` field (7 values) with a
 finer `"dimension"` and `from`/`to` release roles. Current counts from the
 script and observed fixture: **33 pass, 8 expected-fail, 2 unsupported, 0
 mismatches** (when Docker/active-job image are available). Case tables are in
-[compatibility-binary-matrix.md](../compatibility-binary-matrix.md) lines
+[compatibility-binary-matrix.md](../contributing/compatibility-binary-matrix.md) lines
 238-336; script sections and case counts:
 
 | Current `"bead"` value | Script section | `dimension` values used | Cases | Scenario behavior |
@@ -280,7 +280,7 @@ with 30-day retention.
 
 The only required PR status check relevant here is the `correctness` job in
 `.github/workflows/go.yml` (documented at
-[release-qualification.md](../release-qualification.md) and the `go.yml`
+[release-qualification.md](../contributing/release-qualification.md) and the `go.yml`
 comments). It runs `make test-compatibility` (no explicit step timeout; job
 30m) and `make test-compatibility-binary` with `timeout-minutes: 10`
 (`go.yml:208-221`). There is no retry or `continue-on-error`. Renaming this job
@@ -308,7 +308,7 @@ The matrix step refuses a non-empty work directory and passes
 `--previous/--current/--platform linux-amd64/--active-job-image/--results/--work-dir`.
 The observed fixture used `alpine:latest`; reproducing it requires dispatching
 with `active_job_image: alpine:latest` (documented limitation in
-[compatibility-binary-matrix.md](../compatibility-binary-matrix.md#explicit-limitations)).
+[compatibility-binary-matrix.md](../contributing/compatibility-binary-matrix.md#explicit-limitations)).
 
 ## 8. Policy, naming, and generated-document constraints
 
@@ -444,9 +444,9 @@ Deliverables and safe touch points:
 
 1. Define required scenario families and pass/fail criteria in a behavior-named
    policy document (likely extending
-   [compatibility-binary-matrix.md](../compatibility-binary-matrix.md) and/or
-   [compatibility.md](../compatibility.md), plus
-   [release-qualification.md](../release-qualification.md) wiring):
+   [compatibility-binary-matrix.md](../contributing/compatibility-binary-matrix.md) and/or
+   [compatibility.md](../reference/compatibility.md), plus
+   [release-qualification.md](../contributing/release-qualification.md) wiring):
    previous release -> current; oldest supported -> current; current daemon +
    previous worker; previous daemon + current worker; historical backup ->
    current; fixed historical regression pair. Specify supported-version window
@@ -528,8 +528,8 @@ Deliverables and safe touch points:
    without internal process language (coordinate with `.14.7`/`.14.8`/`.14.9`).
 4. Keep the real network/Docker matrix off PR/branch protection unless
    explicitly approved; update `docs/release-qualification.md`,
-   [compatibility-binary-matrix.md](../compatibility-binary-matrix.md),
-   [compatibility.md](../compatibility.md), and `CONTRIBUTING.md` /
+   [compatibility-binary-matrix.md](../contributing/compatibility-binary-matrix.md),
+   [compatibility.md](../reference/compatibility.md), and `CONTRIBUTING.md` /
    `.github/PULL_REQUEST_TEMPLATE.md` where commands or CI wiring are named.
 5. Re-run the focused checks listed in section 11 after changes.
 

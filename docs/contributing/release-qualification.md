@@ -283,8 +283,12 @@ of lifecycle/state documents, so unrelated work cannot break it:
    `lifecycle-models.md` and `historical-execution-regressions.md` from
    `docs/architecture/correctness-invariants.md`.
 3. Relative Markdown links in those documents resolve to existing repository
-   files (fenced code blocks are skipped; external and anchor-only links are
-   ignored).
+   files, and the internal link/anchor checker
+   `scripts/check-markdown-links.sh` validates relative links and GitHub heading
+   anchors across `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/`,
+   `deploy/`, and `examples/` (see
+   [link-checking.md](link-checking.md); frozen archive prose is checked for
+   relative file targets only).
 4. Unless `--static-only` is passed, bounded in-process Go guards run:
    - `go test -count=1 -timeout 5m ./internal/stateinventory -run '^TestStateOwnershipDocInSync$'`
      (generated `docs/operations/state-ownership.md` matches `internal/stateinventory`);
