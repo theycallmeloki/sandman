@@ -148,6 +148,32 @@ branch, commit, and the files in the commit. Progress lines go only to
 human output: `--json` still emits a single `DevSummary` document on stdout
 and no phase lines.
 
+### Verify the quickstart offline
+
+Contributors can verify the generated project, its offline validation, the
+bounded `dev --once` path, and the Docker-unavailable boundary without a real
+Docker daemon, network access, or host-state changes:
+
+```sh
+make test-local-first-smoke
+```
+
+The target runs the `internal/cli` quickstart tests with an isolated temporary
+`HOME`/project directory and the test suite's local `docker` CLI shim (which
+executes the embedded template script with `python3`). It covers `init` ->
+`validate` -> `dev --once` for the `python-etl` template, including bootstrap,
+apply, job success, cleanup, and no writes to host state, and it also verifies
+that with `docker` absent from `PATH`, `init`/`validate` still succeed while a
+placed pipeline's `dev --once` exits `1` in preflight with an actionable
+`prerequisite failed` error, starts no children, and leaves `.sandman/dev/`
+absent. The offline smoke deliberately fails rather than touching a real
+Docker daemon (`DOCKER_HOST` points at a nonexistent socket); real container
+execution remains covered by the Docker-gated conformance/cli suites, which
+skip with an explicit message when no Docker runtime is available. If
+`python3` is missing, the Go test skips with a clear diagnostic naming
+`python3`, so install it (the same requirement as
+`make test-reference-document-intelligence`) to run the smoke.
+
 ### Next steps
 
 - **Inspect and edit the project.** The generated layout and managed/seeded

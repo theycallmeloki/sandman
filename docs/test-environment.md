@@ -13,10 +13,17 @@ feature contract.
 - Python 3 (`python3`) for `make test-reference-document-intelligence`
   (`examples/document-intelligence` stage scripts and
   `scripts/document-intelligence-reference-test.sh` use only the standard
-  library, and fail with a named diagnostic when `python3` is absent).
+  library, and fail with a named diagnostic when `python3` is absent) and for
+  `make test-local-first-smoke` (the local docker shim executes the embedded
+  template script with `python3`; the Go test skips with an explicit
+  diagnostic when `python3` is absent).
 - Docker daemon for the container-backed conformance subset and the smoke
   benchmarks. Tests that require Docker call `dockerAvailable()` and skip with
-  an explicit message when it is absent; they never silently pass.
+  an explicit message when it is absent; they never silently pass. The
+  local-first quickstart smoke (`make test-local-first-smoke`) uses a local
+  `docker` CLI shim with isolated `HOME`/state and does not need or touch a
+  real Docker daemon; with real `docker` unavailable, a placed `dev --once`
+  run is verified to fail preflight cleanly with no child processes or state.
 - `kubectl` only for the cluster smoke script (`make smoke-k8s`), never for the
   bounded unit/conformance suites.
 
@@ -129,6 +136,9 @@ make test-lifecycle
 
 # deterministic document-intelligence reference workflow
 make test-reference-document-intelligence
+
+# offline local-first quickstart smoke (fake docker CLI shim; requires python3)
+make test-local-first-smoke
 
 # compatibility matrix (after M9 wiring)
 go test -count=1 -run '^TestCompatibilityMatrix' .
