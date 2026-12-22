@@ -28,8 +28,9 @@ import (
 // producer_disposition_promotion_gate_test.go. The broader invariant matrix
 // (failed/partial/abandoned/unknown/manual x delete_job/delete_pipeline/
 // delete_commit/retention_gc/restart/backup_restore/backfill) is
-// TestProducerDispositionPromotionInvariantMatrix; see
-// docs/producer-disposition-design.md section "A10 C1 and deletion coverage map".
+// TestProducerDispositionPromotionInvariantMatrix; see the archived planning
+// record docs/audits/archive/planning/producer-disposition-implementation-plan-2026-12-21.md
+// section "A10 C1 and deletion coverage map".
 func TestFifthAuditProducerDeletionCannotBypassPromotionValidation(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {

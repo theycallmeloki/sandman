@@ -726,7 +726,7 @@ each need their own design, safety case, and trigger. Per-principal capacity
 authorization depends on completing the identity route inventory. Owners:
 platform-on-call + storage-on-call; data owner + pipeline owner for workload
 requirements; approval per the capacity/quota/disk row in
-[historical-execution-acceptance.md](historical-execution-acceptance.md#owners-and-approvals)
+[operations.md](operations.md#owners-and-approvals)
 ([ranking §1](expansion-priorities.md#1-selected-advanced-capacity-management-bounded-scope)).
 
 ## Qualification and single-host limits
@@ -772,7 +772,7 @@ These limits constrain every claim in this document and in the M13 designs:
   ([sustained-workload.md](sustained-workload.md#prerequisites-limits-and-non-claims)).
 - Benchmark history stops at `v0.3.25`; M6/M14 captures are single-sample on
   near-full ext4 or `/tmp` tmpfs and are not clean-runner release trends
-  ([promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md#explicit-limitations-and-deferred-items),
+  (archived [verification evidence](audits/archive/fourth/verification-evidence.md#explicit-limitations-and-deferred-items),
   [benchmark-history.md](benchmark-history.md)).
 
 ## Explicit non-claims

@@ -26,7 +26,7 @@ quality, policy, and commit artifacts.
 > [`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md) and selected by
 > `make qualify-m10`; evidence/results and the remaining deep-check
 > validation gap are in
-> [`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md).
+> [archived verification record](audits/archive/fourth/verification-evidence.md).
 
 ## What an assessment answers
 

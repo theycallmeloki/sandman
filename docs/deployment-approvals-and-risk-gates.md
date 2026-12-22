@@ -803,7 +803,7 @@ Primary contracts and contracts this design composes with:
 - [security/sandman-threat-model.md](security/sandman-threat-model.md):
   principal risks, mutation-audit limits, seven deferral conditions, and
   triggers requiring full identity/RBAC/tenancy.
-- [promotion-quality-recovery-acceptance.md](promotion-quality-recovery-acceptance.md#owners-and-approvals):
+- [operations.md](operations.md#owners-and-approvals):
   owner/reviewer approval roles (data owner, pipeline owner, release owner,
   security reviewer) and evidence surfaces for promotion/override/quality
   policy decisions.

@@ -80,7 +80,7 @@ test-revision-assessment-surfaces:
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$$' . ./internal/promotion ./internal/cli ./client
 
 # test-deep-check: M11 deep semantic consistency fixtures (docs/deep-check.md,
-# docs/promotion-quality-recovery-verification.md C10). Bounded, deterministic, in-process
+# docs/audits/archive/fourth/verification-evidence.md C10). Bounded, deterministic, in-process
 # checks over the consistency engine, API route, CLI contract, and restore
 # drill --deep. A failure names the finding/contract test; wired into
 # release-qualify, scripts/release-check.sh, CI correctness, and nightly.
@@ -93,7 +93,7 @@ test-deep-check:
 
 # test-backup-properties: M11 concurrent backup/write/restore property and
 # fault-injection fixtures plus restored-daemon validation (docs/backup.md,
-# docs/promotion-quality-recovery-verification.md). Bounded and deterministic; a failure
+# docs/audits/archive/fourth/verification-evidence.md). Bounded and deterministic; a failure
 # names the property/fault test. Wired into release-qualify,
 # scripts/release-check.sh, CI correctness, and nightly.
 test-backup-properties:

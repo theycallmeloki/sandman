@@ -631,31 +631,32 @@ Release and operator qualification evidence is layered:
 Update the registry/matrix and feature docs when evidence changes; do not
 promote levels from a passing local check alone.
 
-### Historical-execution acceptance and evidence
+### Historical-execution audit evidence (archived)
 
-Operator acceptance steps and runbook coverage are in
-[historical-execution-acceptance.md](historical-execution-acceptance.md); resolution evidence
-(B1-B10 fixtures, benchmarks, compatibility matrix, and explicit limitations)
-is in [historical-execution-verification.md](historical-execution-verification.md). The
-scope/provenance and deferrals are in
-[historical-execution-scope-and-deferrals.md](historical-execution-scope-and-deferrals.md).
+Current operator procedures live in this runbook and the active runbooks; approval
+roles are in [operations.md](operations.md#owners-and-approvals). The
+point-in-time acceptance checklist, verification evidence (B1-B10 fixtures,
+benchmarks, compatibility matrix, and explicit limitations), scope/provenance,
+and deferrals are preserved as frozen historical records in the archived
+[acceptance record](audits/archive/third/acceptance.md),
+[verification record](audits/archive/third/verification-evidence.md), and
+[scope and deferrals record](audits/archive/third/scope-and-deferrals.md).
 
-### Promotion, quality, and recovery acceptance and evidence
+### Promotion, quality, and recovery audit evidence (archived)
 
-Promotion, quality, and recovery operator acceptance steps and runbook
-coverage (C1/C2 promotion eligibility and durable quality evidence, C3 backup
-consistency, C4/C5/C8 quality outcomes and managed commit disposition, C6
-resumable upload completion recovery, C7 deadline precedence, C10 deep
-consistency check, and C9/C11/C12 design-only deferrals) are in
-[promotion-quality-recovery-acceptance.md](promotion-quality-recovery-acceptance.md). Runtime guarantees
-are stated in
+Runtime guarantees are stated in
 [correctness-invariants.md](correctness-invariants.md#11-promotion-quality-backup-and-recovery-guarantees-c1-c12);
-C1-C8 permanent fixtures are mapped in
-[promotion-quality-recovery-fixtures.md](promotion-quality-recovery-fixtures.md); the complete evidence
-index, verified commands/results, benchmark/compatibility coverage, and
-explicit limitations are in
-[promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md). The
-scope/provenance and explicit deferrals are in
-[promotion-quality-recovery-scope-and-deferrals.md](promotion-quality-recovery-scope-and-deferrals.md). C9, C11, and C12
+permanent C1-C8 fixtures are mapped in
+[promotion-quality-recovery-fixtures.md](promotion-quality-recovery-fixtures.md).
+The point-in-time operator acceptance checklist, verification evidence,
+scope/provenance, deferrals, and bounded gate recheck for C1/C2 promotion
+eligibility and durable quality evidence, C3 backup consistency, C4/C5/C8
+quality outcomes and managed commit disposition, C6 resumable upload completion
+recovery, C7 deadline precedence, C10 deep consistency check, and C9/C11/C12
+design-only deferrals are preserved as frozen historical records in the
+archived [acceptance record](audits/archive/fourth/acceptance.md),
+[verification record](audits/archive/fourth/verification-evidence.md),
+[scope and deferrals record](audits/archive/fourth/scope-and-deferrals.md), and
+[gate recheck](audits/archive/fourth/recheck-2026-12-21.md). C9, C11, and C12
 are design contracts only and must be recorded DEFERRED/design-only, not
 runtime PASS.

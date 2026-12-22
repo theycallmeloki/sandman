@@ -28,8 +28,9 @@ import (
 //
 // A10 coverage map: this matrix retains prior C1 failed-producer/deletion
 // assertions across failed/partial/abandoned/unknown managed states and the
-// manual/unmanaged control. See docs/producer-disposition-design.md section
-// "A10 C1 and deletion coverage map" for the full assertion-to-test mapping.
+// manual/unmanaged control. See the archived planning record
+// docs/audits/archive/planning/producer-disposition-implementation-plan-2026-12-21.md
+// section "A10 C1 and deletion coverage map" for the full assertion-to-test mapping.
 
 type matrixState struct {
 	name         string
