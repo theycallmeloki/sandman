@@ -188,12 +188,11 @@ skip with an explicit message when no Docker runtime is available. If
   job, and cleanup fields.
 - **Try another template.** `sandman init --help` lists the six offline
   templates; each validates and runs with the same three commands.
-- **Deploy the same definition.** Add a `prod` context and follow
-  [Add a production context and deploy the same
-  definition](#4-add-a-production-context-and-deploy-the-same-definition) and
-  [Run a distributed control plane and
-  worker](#5-run-a-distributed-control-plane-and-worker). Sample data is
-  local `dev` input only and must be published explicitly with `sandman put`.
+- **Run it on another control plane.** When you need a second control plane,
+  a remote worker, mDNS/`attach` discovery, or service units, follow
+  [installation.md](installation.md#deploy-a-project-to-a-distributed-control-plane).
+  Sample data is local `dev` input only and must be published explicitly with
+  `sandman put`.
 - **Follow the progression.** [progression-guide.md](progression-guide.md)
   walks a validated path from this first local run through output inspection,
   edit/re-run, lineage and job comparison, adding a worker, and promoting and
@@ -532,277 +531,21 @@ use the worker container backend), `--timeout D` (`--once` wait, default
 in the `dev` context, `dev` prints a warning that `--context dev` clients must
 use the same address or the context file must be edited.
 
-## Distributed walkthrough (optional)
+## Run on another control plane (optional)
 
-The remainder of this guide applies the same project definition to a second
-control plane with a distributed worker. The end-to-end acceptance test runs
-the commands in this guide from an empty temporary directory through local dev
-execution, a second control plane plus worker, explicit sample data
-publication, remote job completion, artifact and log checks, and clean
-shutdown, and asserts a total of 600 seconds or less. The numbers below are
-**phase targets, not measured guarantees**; real container execution depends
-on the host and image cache.
+The local-first quickstart ends above. When you are ready to deploy the same
+project definition to a second control plane or add a remote worker on a
+trusted private network, see
+[installation.md](installation.md#deploy-a-project-to-a-distributed-control-plane)
+for deployment contexts, daemon/worker setup, mDNS/`attach` or static
+`-control` discovery, `SANDMAN_WORKER_TOKEN`, explicit sample publication with
+`sandman put`, and job verification. Local project and context reference
+details remain in [local-workflows.md](local-workflows.md).
 
-| Phase | Target |
-| --- | --- |
-| `init` + `validate` | <= 15s |
-| `dev --once` (start, bootstrap, apply, first successful job, clean stop) | <= 180s |
-| second control plane + worker start and `prod` context setup | <= 45s |
-| remote `plan` + `apply` | <= 30s |
-| explicit sample publish, remote job success, logs/status/output checks | <= 120s |
-| end-to-end acceptance ceiling | <= 600s |
-
-### 4. Add a production context and deploy the same definition
-
-The seeded `.sandman/contexts.yaml` contains only the local `dev` context and
-a commented `prod` example. Deployment contexts are local, secret-free
-endpoint descriptions; they are unrelated to `sandman context` context packs.
-Add a real `prod` entry before using `--context prod`:
-
-```yaml
-apiVersion: sandman.contexts/v1
-kind: Contexts
-contexts:
-  dev:
-    address: 127.0.0.1:14242
-    project: python-etl-demo
-  prod:
-    address: 10.0.0.5:4242
-    project: python-etl-demo
-    authUser: sandman
-    authPasswordEnv: SANDMAN_PROD_PASSWORD
-```
-
-Use `authPasswordEnv` (a shell identifier whose value is read at use time) or
-`authPasswordFile` (a readable regular file, relative paths resolved against
-the contexts file directory) when the control plane enables HTTP Basic Auth.
-Never put a literal password or token in this file; literal credential fields
-are rejected as invalid configuration. The `project` field, when present,
-must equal the `name` in `sandman.yaml`.
-
-Then run the same read/apply/status commands against that control plane:
-
-```sh
-export SANDMAN_PROD_PASSWORD='...'   # only if prod declares authPasswordEnv
-sandman plan sandman.yaml --context prod
-sandman apply sandman.yaml --context prod
-sandman status sandman.yaml --context prod
-```
-
-`--context <name>` may be combined with `--contexts-file <path>` (default:
-`.sandman/contexts.yaml` beside the project file). It must not be combined
-with `--addr`, `--auth-user`, `--auth-password`, or `--auth-password-file`;
-that is a `usage_error` (exit `2`). With `--context`, the selected context is
-the single source of address, expected project, and auth, and `SANDMAN_ADDR`
-and `SANDMAN_AUTH_*` are ignored except for a password variable explicitly
-named by the context.
-
-The seeded `.sandman/workspace.yaml` binds the logical `dev` environment to
-the `dev` context for the project's workspace. Use `--environment <name>` to
-select an environment through those bindings (or `--context <name>` for the
-legacy flow). To add environments to an existing project's bindings without
-rewriting `.sandman/contexts.yaml`, run
-`sandman workspace migrate-contexts sandman.yaml --dry-run --json` and then
-rerun without `--dry-run`; see [local-workflows.md](local-workflows.md) for
-the binding schema, `--environment-map`, and conflict rules, and
-[workspace-model.md](workspace-model.md) for how the selected environment
-owns applied resources. Workspace ownership is a scoping/ownership model,
-not per-user RBAC or tenant isolation; that deferral is documented in
-[workspace-model.md](workspace-model.md#identity-rbac-and-multi-tenancy-boundary).
-
-Example `plan --context prod` human output for the fresh `python-etl` project
-(address and transaction IDs vary; illustrative):
-
-```text
-plan: python-etl-demo (sandman.yaml)
-context: prod (127.0.0.1:51209)
-new repos: raw
-pipelines:
-  create transform (v1)
-missing secrets: none
-resource requirements:
-  (none)
-affected downstream pipelines: none
-likely reprocessing:
-  transform: new pipeline processes its current input head once created
-```
-
-Example `apply --context prod` human output (first apply, then a no-op rerun):
-
-```text
-applied project python-etl-demo in transaction workflow-prod-daemon-tx-987f6b6debeb
-context: prod (127.0.0.1:51209)
-  created repos: raw
-  created pipelines:
-    transform (v1)
-  updated pipelines:
-    (none)
-
-no changes: project python-etl-demo matches current state
-context: prod (127.0.0.1:51209)
-```
-
-Example JSON plan and context object: `plan --context prod --json` emits the
-existing version 1 plan document plus an additive top-level `context`
-object. No username, password, token, env variable value, or file content is
-ever emitted:
-
-```json
-{
-  "schemaVersion": 1,
-  "project": "python-etl-demo",
-  "file": "sandman.yaml",
-  "noChanges": false,
-  "newRepos": ["raw"],
-  "repoChanges": [{ "name": "raw", "action": "create" }],
-  "pipelines": [{ "name": "transform", "action": "create", "version": 1 }],
-  "missingSecrets": [],
-  "resources": [],
-  "affectedDownstreamPipelines": [],
-  "likelyReprocessing": [
-    {
-      "pipeline": "transform",
-      "reason": "new pipeline processes its current input head once created"
-    }
-  ],
-  "context": {
-    "name": "prod",
-    "address": "127.0.0.1:51209",
-    "project": "python-etl-demo",
-    "authConfigured": false,
-    "authSource": "none"
-  }
-}
-```
-
-`authSource` is `env`, `file`, or `none`; `authConfigured` is `true` when
-auth is configured. When a workspace binding selected the environment, the
-context object also carries additive `workspace`, `environment`, and
-`environmentSource` fields. Without `--context` or `--environment`,
-plan/apply/status output is unchanged and the `context` object and human
-`context:` line are omitted.
-
-### 5. Run a distributed control plane and worker
-
-A distributed control plane is an ordinary `sandman daemon` with a `sandman
-worker` registered to it. The project definition does not change: templates
-carry `placement: cpu`, and a worker started with `-label cpu` satisfies that
-placement wherever it runs.
-
-For a second control plane on the same machine (loopback only, isolated
-state), start the daemon and a worker in separate terminals or background
-jobs:
-
-```sh
-sandman daemon -name prod-daemon -port 14243 \
-  -state /tmp/sandman-prod-state -bind 127.0.0.1 -no-mdns &
-sandman worker -control http://127.0.0.1:14243 -name prod-worker \
-  -port 0 -label cpu &
-```
-
-For a real remote worker on a trusted LAN, the daemon uses its normal
-all-interface bind and mDNS (or a static `-control` URL), and the worker must
-be reachable by the control plane:
-
-```sh
-# on the control-plane host (default port 4242, all interfaces, mDNS on)
-sandman daemon -name control -state /var/lib/sandman
-
-# on the execution host, which needs Docker and python:3.12-slim
-sandman worker -control http://<control-plane-host>:4242 \
-  -name worker-1 -port 4343 -advertise <worker-host>:4343 -label cpu
-```
-
-A worker without `-advertise` binds its exec endpoint on loopback only, so
-placement on a remote host requires `-advertise <host:port>`. `-advertise`
-also binds the endpoint on all interfaces; when the control plane and worker
-are on different hosts, set the same `SANDMAN_WORKER_TOKEN` on both ends to
-gate registration and `/exec`. Repeat `-label` for each placement label the
-worker should bear. Verify registration with `sandman nodes --addr
-<control-plane-host:port>` (name, address, labels) before publishing data.
-
-Configure the `prod` context to point at that control plane, then run the
-plan, apply, and status commands from step 4. Applying creates the declared
-repositories and pipelines atomically and refuses missing declared secrets; it
-never uploads sample data.
-
-#### Publish the sample input explicitly
-
-Sample data is bootstrap input for local `dev` only. Promotion to another
-control plane requires an explicit data transfer, for example `sandman put`
-against the prod address (or `SANDMAN_ADDR`):
-
-```sh
-sandman put data/orders.csv raw@master:orders.csv --addr 127.0.0.1:14243
-```
-
-`put` is not a project command, so it takes `--addr` and `--auth-*` (or the
-corresponding environment variables) rather than `--context`. If the prod
-control plane has HTTP Basic Auth enabled, supply credentials with
-`--auth-user` plus `--auth-password` or `--auth-password-file`.
-
-Example output (commit ID varies; illustrative):
-
-```text
-wrote raw@master:orders.csv (157 B, commit 484f485e182c2285)
-```
-
-The commit triggers the subscribed `transform` pipeline on the prod control
-plane. Wait for it and verify artifacts, logs, and status:
-
-```sh
-sandman status sandman.yaml --context prod
-sandman ps --addr 127.0.0.1:14243
-sandman ls transform@master --addr 127.0.0.1:14243
-sandman get transform@master:summary.json --addr 127.0.0.1:14243
-sandman logs --job <job-id> --addr 127.0.0.1:14243
-```
-
-Example output from a successful distributed run (runtime IDs, timestamps,
-and addresses vary; illustrative):
-
-```text
-$ sandman ls transform@master --addr 127.0.0.1:51209
-PATH          SIZE
-clean.csv     126 B
-summary.json  83 B
-
-$ sandman get transform@master:summary.json --addr 127.0.0.1:51209
-{
-  "inputFiles": 1,
-  "rowsRead": 5,
-  "rowsWritten": 4,
-  "totalAmount": 272.5
-}
-
-$ sandman status sandman.yaml --context prod
-status: in-sync
-project: python-etl-demo (sandman.yaml)
-context: prod (127.0.0.1:51209)
-repos:
-  raw: deployed
-pipelines:
-  transform:
-    deployed: v1; local change: noop (v1)
-    health: state=running ready=true stopped=false queued=0 running=0 failed=0
-    last success: 2026-12-17T12:49:50.52439756Z
-drift: none
-jobs: queued=0 running=0 failed=0
-queued jobs: (none)
-recent failures: (none)
-transactions:
-  open: none
-  interrupted: (none)
-```
-
-The template transforms print nothing, so `sandman logs --job <job-id>` can
-be empty for a successful job; the job record, output commit, and manifest
-prove execution. In dev, `daemon.log`, `worker.log`, and `dev.log` are under
-`.sandman/dev/logs/`.
-
-Running `sandman apply sandman.yaml --context prod --json` again against
-unchanged state is a no-op: `"noChanges": true` with empty created/updated
-lists, no new job, and no new commit.
+Keep the trust boundary in mind: one team on a private network with one
+control plane per LAN; reaching the daemon or a worker is effectively
+equivalent to privileged container execution on that host, and fabric ports
+must stay private.
 
 ## Troubleshooting
 
@@ -815,10 +558,7 @@ lists, no new job, and no new commit.
 | `dev` job fails because the image is missing | The worker container backend needs `python:3.12-slim` for templates (or the configured image). Pre-pull it on the Docker host, or run where the image is available and reachable; the templates do not pull images themselves. The failure summary's `next steps` names the log paths. |
 | `dev` fails: daemon port `127.0.0.1:14242` unavailable | Another process holds the default port. Use `--port 0` (ephemeral) or `--port N`, and update the `dev` context address if `--context dev` clients need to match. `dev` warns when the override differs from the context file. |
 | A second `sandman dev` fails in the same project | The exclusive lock at `.sandman/dev/run/lock` is held by an active session. Stop the first session, or use a separate project directory. A stale lock whose recorded process is dead is recovered automatically; an unverifiable live lock is refused with the pid and manual cleanup step. |
-| `--context prod` says `not_found` for the context or contexts file | Add the `prod` entry to `.sandman/contexts.yaml` (it is commented out by default) or pass `--contexts-file <path>`. Missing contexts file or unknown name exits `1` with `not_found`. |
-| `--context` fails with `validation_failed` | The contexts file is malformed, uses unknown fields or literal credentials, has an invalid `host:port` address, has a bad/missing auth source, or its `project` does not match `sandman.yaml`. Fix the file before any request is sent. |
-| `--context` combined with `--addr` or auth flags exits `2` | `usage_error`: context selection and explicit address/auth flags are mutually exclusive. Remove the flags or drop `--context`. |
-| `apply --context prod` succeeds but no job runs | Input data is not published implicitly. Publish explicitly with `sandman put` against the prod address. Also confirm `sandman nodes` shows a worker with label `cpu` and a reachable address (`-advertise` for remote hosts). |
+| `--context prod` or remote deployment issues | See [installation.md](installation.md#deploy-a-project-to-a-distributed-control-plane) and [local-workflows.md](local-workflows.md#troubleshooting-and-diagnostics). |
 | `status` shows `waiting: missing finished revision` or `branch "master" has no head` | The input branch has no commit yet. Publish the sample input with `sandman put`. Once the job succeeds and the local file matches deployed state, status reports `status: in-sync`. |
 | `plan` or `status` shows `drift` or missing secrets | The deployed state differs from `sandman.yaml`, or a declared secret is missing. Create declared secrets out of band, then `sandman apply`; status is read-only. |
 | A job is failed or queued and health gives a hint | Run the suggested `sandman explain pipeline <name>` or `sandman explain job <id>`, and read `sandman status` waiting reasons, recent failures, and open transactions. |

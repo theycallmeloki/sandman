@@ -119,6 +119,172 @@ sandman worker -name <host> -port <n> -advertise <host:port> \
 See [worker-placement.md](worker-placement.md) for placement labels,
 resource requests, scoring, and `explain`.
 
+## Deploy a project to a distributed control plane
+
+The local-first quickstart runs the project under `dev`. The same project
+definition can run against a second control plane with a worker, either on
+the same machine (loopback test) or on another machine on a trusted private
+network. One control plane per LAN is the normal shape. Reaching the daemon
+or a worker is effectively equivalent to running containers as a privileged
+user on that host; keep `4242` and worker exec ports private.
+
+The end-to-end workflow test runs this sequence from an empty directory
+through local dev, a second control plane plus worker, explicit sample
+publication, remote job completion, and clean shutdown; phase targets are in
+[adr/0003-project-workflow-ux.md](adr/0003-project-workflow-ux.md). Targets
+are not measured guarantees; real container execution depends on the host and
+image cache.
+
+### Add a production context
+
+The seeded `.sandman/contexts.yaml` contains only the local `dev` context and
+a commented `prod` example. Deployment contexts are local, secret-free
+endpoint descriptions; they are unrelated to `sandman context` context packs.
+Add a real `prod` entry before using `--context prod`:
+
+```yaml
+apiVersion: sandman.contexts/v1
+kind: Contexts
+contexts:
+  dev:
+    address: 127.0.0.1:14242
+    project: python-etl-demo
+  prod:
+    address: 10.0.0.5:4242
+    project: python-etl-demo
+    authUser: sandman
+    authPasswordEnv: SANDMAN_PROD_PASSWORD
+```
+
+Use `authPasswordEnv` (a shell identifier whose value is read at use time) or
+`authPasswordFile` (a readable regular file, relative paths resolved against
+the contexts file directory) when the control plane enables HTTP Basic Auth.
+Never put a literal password or token in this file; literal credential fields
+are rejected as invalid configuration. The `project` field, when present,
+must equal the `name` in `sandman.yaml`.
+
+`--context <name>` may be combined with `--contexts-file <path>` (default:
+`.sandman/contexts.yaml` beside the project file). It must not be combined
+with `--addr`, `--auth-user`, `--auth-password`, or `--auth-password-file`;
+that is a `usage_error` (exit `2`). With `--context`, the selected context is
+the single source of address, expected project, and auth, and `SANDMAN_ADDR`
+and `SANDMAN_AUTH_*` are ignored except for a password variable explicitly
+named by the context. Workspace/environment bindings, `--environment`, and
+`--environment-map` are covered in
+[local-workflows.md](local-workflows.md) and
+[workspace-model.md](workspace-model.md).
+
+### Start a control plane and worker
+
+A distributed control plane is an ordinary `sandman daemon` with a `sandman
+worker` registered to it; templates carry `placement: cpu`, so a worker
+started with `-label cpu` satisfies that placement wherever it runs. For a
+second control plane on the same machine (loopback only, isolated state),
+start the daemon and a worker in separate terminals or background jobs:
+
+```sh
+sandman daemon -name prod-daemon -port 14243 \
+  -state /tmp/sandman-prod-state -bind 127.0.0.1 -no-mdns &
+sandman worker -control http://127.0.0.1:14243 -name prod-worker \
+  -port 0 -label cpu &
+```
+
+For a remote worker on a trusted LAN, the daemon uses its normal all-interface
+bind and mDNS (or a static `-control` URL), and the worker must be reachable
+by the control plane:
+
+```sh
+# on the control-plane host (default port 4242, all interfaces, mDNS on)
+sandman daemon -name control -state /var/lib/sandman
+
+# on the execution host, which needs Docker and python:3.12-slim
+sandman worker -control http://<control-plane-host>:4242 \
+  -name worker-1 -port 4343 -advertise <worker-host>:4343 -label cpu
+```
+
+A worker without `-advertise` binds its exec endpoint on loopback only, so
+placement on a remote host requires `-advertise <host:port>`. `-advertise`
+also binds the endpoint on all interfaces; when the control plane and worker
+are on different hosts, set the same `SANDMAN_WORKER_TOKEN` on both ends to
+gate registration and `/exec`. Without it the endpoint is unauthenticated;
+see [authentication.md](security/authentication.md#worker-token-optional-default-off).
+mDNS discovery works on one L2 segment; routed hosts use a static `-control`
+URL or `sandman attach <name> <addr>`. Repeat `-label` for each placement
+label the worker should bear, and verify registration with `sandman nodes
+--addr <control-plane-host:port>` (name, address, labels) before publishing
+data. Service-managed daemon and worker installs use the systemd/launchd
+units in [Build and install the daemon](#build-and-install-the-daemon) and
+[Adding an execution worker](#adding-an-execution-worker) above.
+
+### Plan, apply, and publish sample input
+
+Configure the `prod` context to point at that control plane, then run:
+
+```sh
+sandman plan sandman.yaml --context prod
+sandman apply sandman.yaml --context prod
+sandman status sandman.yaml --context prod
+```
+
+Plan is read-only; apply creates the declared repositories and pipelines
+atomically and refuses missing declared secrets. It never uploads sample data:
+the local sample is bootstrap input for `dev` only, so publishing to another
+control plane is an explicit `sandman put` (not a project command, so it takes
+`--addr` and `--auth-*` or the corresponding environment variables rather than
+`--context`):
+
+```sh
+sandman put data/orders.csv raw@master:orders.csv --addr <prod-address>
+```
+
+If the control plane has HTTP Basic Auth enabled, supply credentials with
+`--auth-user` plus `--auth-password` or `--auth-password-file`. Example output
+(commit ID varies; illustrative):
+
+```text
+wrote raw@master:orders.csv (157 B, commit 484f485e182c2285)
+```
+
+The commit triggers the subscribed `transform` pipeline on the control plane.
+Wait for it and verify artifacts, logs, and status:
+
+```sh
+sandman status sandman.yaml --context prod
+sandman ps --addr <prod-address>
+sandman ls transform@master --addr <prod-address>
+sandman get transform@master:summary.json --addr <prod-address>
+sandman logs --job <job-id> --addr <prod-address>
+```
+
+Example successful result (runtime IDs and addresses vary; illustrative):
+
+```text
+$ sandman ls transform@master --addr 10.0.0.5:4242
+PATH          SIZE
+clean.csv     126 B
+summary.json  83 B
+
+$ sandman get transform@master:summary.json --addr 10.0.0.5:4242
+{
+  "inputFiles": 1,
+  "rowsRead": 5,
+  "rowsWritten": 4,
+  "totalAmount": 272.5
+}
+```
+
+`status --context prod` reports `status: in-sync`, deployed repos/pipelines,
+and no drift. The template transforms print nothing, so `sandman logs --job
+<job-id>` can be empty for a successful job; the job record, output commit,
+and manifest prove execution. A second `sandman apply sandman.yaml --context
+prod --json` against unchanged state is a no-op: `"noChanges": true` with
+empty created/updated lists, no new job, and no new commit.
+
+Stop a loopback control plane cleanly by sending `SIGTERM` to the worker
+first, then the daemon, and waiting for both to exit; both log graceful
+shutdown and deregistration. A service-managed node stops through its unit
+(`systemctl` on Linux, `launchctl` on macOS).
+
 ## macOS (Apple Silicon)
 
 Everything the daemon, worker, CLI, and dashboard do on Linux works on
