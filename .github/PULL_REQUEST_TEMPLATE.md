@@ -62,6 +62,10 @@ Test environment knobs and conventions are in
 
 ## Security and secret handling
 
+Report security vulnerabilities privately under
+[SECURITY.md](../SECURITY.md#reporting-a-vulnerability), not in a public issue
+or pull request.
+
 - [ ] No credentials, key material, tokens, private endpoints/topology,
   customer or business data, or private-repository access were added; the
   change follows the

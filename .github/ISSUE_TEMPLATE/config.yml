@@ -6,3 +6,9 @@ contact_links:
   - name: Security policy
     url: https://github.com/theycallmeloki/sandman/blob/main/SECURITY.md
     about: Supported versions, trust assumptions, scope, and safe disclosure expectations.
+  - name: Contributing guide
+    url: https://github.com/theycallmeloki/sandman/blob/main/CONTRIBUTING.md
+    about: Development setup, tests, issue and pull request workflow, docs policy, and release process.
+  - name: Documentation
+    url: https://github.com/theycallmeloki/sandman/blob/main/docs/README.md
+    about: Curated documentation home for user, operator, reference, and contributor docs.
