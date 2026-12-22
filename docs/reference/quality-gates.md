@@ -1,5 +1,7 @@
 # Pipeline quality expectations (`sandman.yaml`)
 
+Status: Stable — current pipeline quality expectations, evaluation, quarantine, and partial-output policy contract.
+
 A pipeline may declare a `quality` block describing the minimum quality its
 output must meet before it is considered successful. The block is optional:
 a pipeline without `quality` behaves exactly as before, so existing project

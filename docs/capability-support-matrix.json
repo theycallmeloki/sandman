@@ -1,0 +1,2192 @@
+{
+  "schemaVersion": 1,
+  "kind": "sandman-capability-support-matrix",
+  "capabilities": [
+    {
+      "id": "content-store",
+      "name": "Content-addressed repositories, commits, branches, and file transfer",
+      "area": "data-plane",
+      "summary": "Authoritative content-addressed object store, immutable commits, branch and tag refs, file streaming, and state layout on one control plane.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["content-store-concurrency-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["content-store-concurrency-test"]},
+        {"kind": "deployment-shape", "id": "multi-host-fleet", "status": "limited", "conditions": ["The single control plane owns the content-addressed store; workers transfer inputs and outputs over plaintext HTTP on the private network with an optional shared worker token."], "evidenceRefs": ["content-store-concurrency-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "single-control-plane-authority", "summary": "Local content-addressed storage remains the sole authority; external mirrors and cross-installation replication are separate bounded capabilities.", "severity": "caveat", "reference": "docs/operations/shared-object-storage.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Commit publication and ref updates use atomic state writes and recovery journals; interrupted publications converge without exposing partial heads.",
+        "restartBehavior": "Repositories, commits, refs, manifests, and immutable objects reload from the state directory; interrupted writes reconcile on startup.",
+        "recoveryProcedure": "docs/architecture/durability.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "worker-protocol"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Documented repository, commit, ref, file-transfer, and state-layout contracts follow the supported release window and repository migration process; breaking changes require a documented migration path. The content-addressed object layout is not a public plugin format.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Daemon, CLI, and workers communicate on one trusted private control-plane/worker network.", "requiredControls": ["Keep daemon and worker ports on the private network.", "Configure optional HTTP Basic Auth or RBAC and the shared worker token where operator policy requires them."], "residualRisk": "Transport is plaintext HTTP with optional shared credentials; there is no daemon TLS, per-worker identity, or tenant isolation.", "environmentIds": ["linux-amd64", "single-daemon", "multi-host-fleet"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["content-store"],
+        "evidence": [
+          {"id": "content-store-concurrency-test", "kind": "test", "path": "internal/store/concurrency_regression_test.go", "name": "TestConcurrentCommitsDoNotSilentlyLoseChanges", "command": "go test -count=1 -run '^TestConcurrentCommitsDoNotSilentlyLoseChanges$' ./internal/store"},
+          {"id": "content-store-checkpoint-test", "kind": "test", "path": "internal/store/checkpoint_test.go", "name": "TestCheckpointCorruptionFallsBack", "command": "go test -count=1 -run '^TestCheckpointCorruptionFallsBack$' ./internal/store"},
+          {"id": "content-store-doc", "kind": "doc", "path": "docs/reference/data-plane.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/reference/data-plane.md",
+        "contracts": ["docs/reference/json-contracts.md", "docs/operations/state-ownership.md"],
+        "operations": ["docs/operations/storage-retention.md"],
+        "adrs": ["docs/adr/0002-immutable-execution-plan.md"],
+        "relatedCapabilities": ["streaming-transfer-service-spout", "shared-object-storage", "dataset-replication"]
+      }
+    },
+    {
+      "id": "pipeline-execution-datums",
+      "name": "Pipeline execution, datums, retries, timeouts, and DAG failure propagation",
+      "area": "execution",
+      "summary": "Immutable pipeline versions, per-datum execution, parallelism, deduplication, retries, deadlines, cancellation, settlement, and downstream failure propagation.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["pipeline-cli-test", "datum-tries-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["pipeline-cli-test"]},
+        {"kind": "deployment-shape", "id": "multi-host-fleet", "status": "limited", "conditions": ["Container execution requires registered worker hosts and a container runtime; daemon and worker transport is plaintext HTTP on the private network."], "evidenceRefs": ["datum-tries-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "container-runtime-required", "summary": "Container transforms require a working container runtime on the executing host; local process execution is a development path with a narrower contract.", "severity": "caveat", "reference": "docs/guides/pipelines.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Jobs, datum state, and settlement records are persisted; a mid-flight job interrupted by daemon crash is recorded failed on restart rather than resuming an orphaned container.",
+        "restartBehavior": "Durable jobs, pipeline versions, datum results, and terminal outcomes reload; interrupted jobs reconcile against their durable records.",
+        "recoveryProcedure": "docs/architecture/durability.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "worker-protocol", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Documented pipeline, job, datum, deadline, error, and failure-propagation contracts remain additive-compatible within the supported release window; persisted job records follow the metadata migration path.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Operators reach the daemon and workers execute on the private control-plane network.", "requiredControls": ["Keep daemon and worker ports on the private network.", "Use the optional shared worker token and operator authentication where policy requires them."], "residualRisk": "Worker dispatch is plaintext HTTP without per-worker identity; secret environment bindings travel in the worker request while secret file mounts stay control-plane-local.", "environmentIds": ["linux-amd64", "single-daemon", "multi-host-fleet"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["pipeline-execution-datums"],
+        "evidence": [
+          {"id": "pipeline-cli-test", "kind": "test", "path": "internal/cli/cli_test.go", "name": "TestPipelineCreateFlags", "command": "go test -count=1 -run '^TestPipelineCreateFlags$' ./internal/cli"},
+          {"id": "datum-tries-test", "kind": "test", "path": "conformance/datum_test.go", "name": "TestDatumTries", "command": "go test -count=1 -run '^TestDatumTries$' ./conformance"},
+          {"id": "pipeline-execution-doc", "kind": "doc", "path": "docs/architecture/execution-lifecycle.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/architecture/execution-lifecycle.md",
+        "contracts": ["docs/reference/deadlines.md", "docs/reference/json-contracts.md", "docs/architecture/lifecycle-models.md"],
+        "operations": ["docs/operations/worker-draining.md"],
+        "adrs": ["docs/adr/0002-immutable-execution-plan.md"],
+        "relatedCapabilities": ["quality-gates-outcomes", "worker-fleet-placement-draining", "streaming-transfer-service-spout"]
+      }
+    },
+    {
+      "id": "quality-gates-outcomes",
+      "name": "Pipeline quality gates, quarantine, partial output, and outcome dimensions",
+      "area": "quality",
+      "summary": "Declarative pipeline quality expectations, evaluation evidence, quarantine and partial-output policy, and independent execution, data-quality, and publication outcomes.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["quality-parse-test", "quality-quarantine-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["quality-parse-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "fail-closed-evidence", "summary": "Missing, unavailable, or malformed quality evidence fails closed and blocks production promotion rather than passing silently.", "severity": "caveat", "reference": "docs/reference/quality-gates.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Quality results, quarantine state, and outcome dimensions are persisted with terminal job records; interrupted evaluation reconciles from durable job state.",
+        "restartBehavior": "Quality reports, quarantine flags, and job outcome dimensions reload from durable state; unreadable evidence is reported explicitly.",
+        "recoveryProcedure": "docs/architecture/durability.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "The quality-block schema, report shapes, quarantine behavior, and outcome dimensions follow the supported release window; new checks and outcome fields are additive and breaking changes require migration.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Quality evaluation runs inside the pipeline execution boundary on the private daemon/worker network.", "requiredControls": ["Keep daemon and worker ports private.", "Treat custom quality-check commands as privileged workload code."], "residualRisk": "Custom checks execute workload commands with the system's container and worker authority; there is no tenant isolation and worker transport is plaintext.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["quality-gates-outcomes"],
+        "evidence": [
+          {"id": "quality-parse-test", "kind": "test", "path": "internal/project/quality_test.go", "name": "TestQualityInvalidDiagnostics", "command": "go test -count=1 -run '^TestQualityInvalidDiagnostics$' ./internal/project"},
+          {"id": "quality-quarantine-test", "kind": "test", "path": "quality_quarantine_test.go", "name": "TestQualityGateFailureQuarantinesOutputAndBlocksProduction", "command": "go test -count=1 -run '^TestQualityGateFailureQuarantinesOutputAndBlocksProduction$' ."},
+          {"id": "quality-doc", "kind": "doc", "path": "docs/reference/quality-gates.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/reference/quality-gates.md",
+        "contracts": ["docs/quality-gates.schema.json", "docs/reference/json-contracts.md"],
+        "operations": ["docs/guides/promotion.md"],
+        "adrs": ["docs/adr/0022-quality-gated-outcomes-and-managed-output-disposition.md"],
+        "relatedCapabilities": ["dataset-promotion", "dataset-contracts", "pipeline-execution-datums"]
+      }
+    },
+    {
+      "id": "replay-reproduce",
+      "name": "Job replay, reproduce/export, manifests, and immutable per-datum evidence",
+      "area": "historical-execution",
+      "summary": "Immutable redacted reproducibility manifests, reproduce/export, version-pinned replay, failed-only replay, and read-only job comparison.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["replay-cli-test", "replay-version-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["replay-cli-test"]}
+      ],
+      "knownRestrictions": [],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Manifests, execution plans, per-datum results, and replay job records are persisted; interrupted replay jobs reconcile as ordinary durable jobs.",
+        "restartBehavior": "Reproducibility manifests, immutable datum evidence, and replay records reload; version caches are isolated from live deduplication.",
+        "recoveryProcedure": "docs/architecture/durability.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Manifest schema version 1, reproduce/export output, replay mode fields, and compare output follow the supported release window; additive fields are compatible and breaking changes follow metadata migration rules.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Replay and reproduce endpoints are reached through the private daemon HTTP boundary.", "requiredControls": ["Keep the daemon port on the private network.", "Apply operator authentication where required."], "residualRisk": "The daemon has no TLS and replay requests inherit the existing route-authorization boundary; manifests are redacted but not a secret store.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["replay-reproduce"],
+        "evidence": [
+          {"id": "replay-cli-test", "kind": "test", "path": "internal/cli/job_repro_test.go", "name": "TestJobReproduceCLIStdoutAndAtomicExport", "command": "go test -count=1 -run '^TestJobReproduceCLIStdoutAndAtomicExport$' ./internal/cli"},
+          {"id": "replay-version-test", "kind": "test", "path": "historical_execution_regression_test.go", "name": "TestReplayVersionCacheIsolatesLiveDedupAndVersions", "command": "go test -count=1 -run '^TestReplayVersionCacheIsolatesLiveDedupAndVersions$' ."},
+          {"id": "reproduce-doc", "kind": "doc", "path": "docs/guides/reproduce-replay.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/guides/reproduce-replay.md",
+        "contracts": ["docs/guides/job-compare.md", "docs/architecture/provenance.md"],
+        "operations": ["docs/guides/observing.md"],
+        "adrs": ["docs/adr/0001-input-binding-late-binding-replay.md"],
+        "relatedCapabilities": ["backfill", "pipeline-execution-datums", "content-store"]
+      }
+    },
+    {
+      "id": "backfill",
+      "name": "Selective historical backfill with frozen execution plans",
+      "area": "historical-execution",
+      "summary": "Read-only backfill planning, frozen complete execution plans, durable chunked metadata, bounded-concurrency execution, cancellation convergence, and isolated historical side effects.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["backfill-plan-test", "backfill-freeze-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["backfill-plan-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "frozen-plan-scope", "summary": "Backfill freezes the complete execution plan at acceptance; later pipeline updates do not rewrite accepted backfill work, and metadata is stored in chunked layouts.", "severity": "caveat", "reference": "docs/guides/backfill.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Backfill manifests, frozen plan chunks, progress chunks, and job ids are durable; cancelling or interrupting dispatch converges across restarts without duplicate work.",
+        "restartBehavior": "Accepted backfills reload their manifest, plan chunks, progress, and durable job records; interrupted items reconcile by durable job id.",
+        "recoveryProcedure": "docs/architecture/durability.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Backfill request, plan, status, cancellation, and chunked metadata contracts follow the supported release window with required migration for breaking persisted or wire changes.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Backfill planning and execution operate through the private daemon and worker network.", "requiredControls": ["Keep daemon and worker ports private.", "Apply operator authentication and the shared worker token where policy requires them."], "residualRisk": "The daemon and worker transport is plaintext HTTP with optional shared credentials; backfill runs workload transforms with normal worker authority.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["backfill"],
+        "evidence": [
+          {"id": "backfill-plan-test", "kind": "test", "path": "internal/backfill/bindings_test.go", "name": "TestPlanOriginalMultiInputReconstructsCompleteBindingsAndFrozenPlan", "command": "go test -count=1 -run '^TestPlanOriginalMultiInputReconstructsCompleteBindingsAndFrozenPlan$' ./internal/backfill"},
+          {"id": "backfill-freeze-test", "kind": "test", "path": "backfill_historical_execution_test.go", "name": "TestBackfillFreezesCompleteExecutionPlanAtAcceptance", "command": "go test -count=1 -run '^TestBackfillFreezesCompleteExecutionPlanAtAcceptance$' ."},
+          {"id": "backfill-doc", "kind": "doc", "path": "docs/guides/backfill.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/guides/backfill.md",
+        "contracts": ["docs/adr/0002-immutable-execution-plan.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/guides/observing.md"],
+        "adrs": ["docs/adr/0002-immutable-execution-plan.md"],
+        "relatedCapabilities": ["replay-reproduce", "pipeline-execution-datums", "content-store"]
+      }
+    },
+    {
+      "id": "dataset-promotion",
+      "name": "Guarded dataset promotion and rollback",
+      "area": "data-lifecycle",
+      "summary": "Read-only promotion planning and same-repository branch compare-and-swap apply, rollback, idempotency, validation policy, destination environment policy, audit manifests, and downstream delivery.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["promotion-apply-test", "promotion-rollback-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["promotion-apply-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "same-repository-only", "summary": "Promotion and rollback use same-repository branch compare-and-swap only; cross-repository promotion is refused explicitly.", "severity": "blocking", "reference": "docs/guides/promotion.md"},
+        {"id": "destination-policy-required", "summary": "Production destinations require destination policy, validation, quality, and optional approval evidence; missing or stale evidence fails closed.", "severity": "limitation", "reference": "docs/guides/promotion.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Promotion and rollback transitions are journaled with idempotency records; lost responses retry to the recorded outcome and incomplete attempts reconcile without a second branch move.",
+        "restartBehavior": "Promotion audit manifests, idempotency keys, rollback revisions, and destination refs reload; interrupted apply or rollback reconciles against durable journals.",
+        "recoveryProcedure": "docs/guides/promotion.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "events"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Promotion plan, apply, rollback, audit manifest, idempotency, and destination policy contracts follow the supported release window; new policy fields are additive and persisted manifest changes require migration.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Promotion mutations are issued by authenticated operators or automation on the private daemon network.", "requiredControls": ["Keep the daemon port on the private network.", "Configure HTTP Basic Auth or RBAC and destination approval policy where required."], "residualRisk": "The daemon has no TLS and route authorization is partial under RBAC; actor identity for approvals is not fully wired to RBAC principals, and workspace scope is not physical tenancy.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["dataset-promotion"],
+        "evidence": [
+          {"id": "promotion-apply-test", "kind": "test", "path": "api_promote_apply_test.go", "name": "TestPromoteApplyCASAdvancesOnceAndAudits", "command": "go test -count=1 -run '^TestPromoteApplyCASAdvancesOnceAndAudits$' ."},
+          {"id": "promotion-rollback-test", "kind": "test", "path": "api_promote_rollback_test.go", "name": "TestPromoteRollbackRestoresPriorRevisionOnce", "command": "go test -count=1 -run '^TestPromoteRollbackRestoresPriorRevisionOnce$' ."},
+          {"id": "promotion-doc", "kind": "doc", "path": "docs/guides/promotion.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/guides/promotion.md",
+        "contracts": ["docs/adr/0004-dataset-promotion.md", "docs/guides/revision-assessment.md"],
+        "operations": ["docs/operations/rollback-runbook.md", "docs/operations/state-ownership.md"],
+        "adrs": ["docs/adr/0004-dataset-promotion.md"],
+        "relatedCapabilities": ["deployment-approvals", "quality-gates-outcomes", "dataset-contracts"]
+      }
+    },
+    {
+      "id": "local-project-workflows",
+      "name": "Local project scaffolding, contexts, and plan/apply/status workflows",
+      "area": "developer-experience",
+      "summary": "Offline templates and init, local dev isolated control plane and worker, project definition validation, deployment contexts, plan/apply/status, and the empty-directory-to-distributed quickstart.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["init-test", "workflow-e2e-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["init-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "container-quickstart-external", "summary": "Offline init templates and the local process dev runner cover local workflows; a distributed container quickstart requires Docker and a registered worker.", "severity": "caveat", "reference": "docs/getting-started/local-workflows.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Deployment records, contexts, and applied project state are durable; stale dev lock files are recovered or refused when unverified.",
+        "restartBehavior": "Applied deployments, contexts, and project configuration reload; local dev process state is recreated on the next run.",
+        "recoveryProcedure": "docs/getting-started/local-workflows.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["cli", "json-contracts", "config", "persisted-state"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Project definition, init/dev, context, and plan/apply/status contracts follow the supported release window; template and configuration changes remain additive-compatible or provide migration guidance.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Local project commands target a developer daemon or private control plane on the local host or trusted LAN.", "requiredControls": ["Keep daemon ports on the private network.", "Use operator authentication when the daemon is reachable beyond the local host."], "residualRisk": "Local dev exposes the same daemon and worker authority without TLS or tenant isolation; applied project state is shared by one team.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["local-project-workflows"],
+        "evidence": [
+          {"id": "init-test", "kind": "test", "path": "internal/cli/init_test.go", "name": "TestInitJSONReportIdempotentAndConflict", "command": "go test -count=1 -run '^TestInitJSONReportIdempotentAndConflict$' ./internal/cli"},
+          {"id": "workflow-e2e-test", "kind": "test", "path": "internal/cli/workflow_e2e_test.go", "name": "TestWorkflowE2EEmptyDirToDistributedPipeline", "command": "go test -count=1 -run '^TestWorkflowE2EEmptyDirToDistributedPipeline$' ./internal/cli"},
+          {"id": "local-workflows-doc", "kind": "doc", "path": "docs/getting-started/local-workflows.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/getting-started/local-workflows.md",
+        "contracts": ["docs/guides/project-definition.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/getting-started/quickstart.md"],
+        "adrs": ["docs/adr/0003-project-workflow-ux.md"],
+        "relatedCapabilities": ["pipeline-execution-datums", "dataset-promotion"]
+      }
+    },
+    {
+      "id": "backup-restore",
+      "name": "Backup archives, verification, restore drill, and schedules",
+      "area": "operations",
+      "summary": "Control-plane backup archives with recovery-state manifests, secret exclusion, verification, scheduled backups, restore drills, and durable restore semantics.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["backup-secrets-test", "backup-property-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["backup-drill-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "secrets-excluded", "summary": "Backup archives exclude the secret store, job secret mounts, credential values, sessions, and replication private keys; restore requires separate secret provisioning.", "severity": "limitation", "reference": "docs/operations/backup.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Backup archives are verified before publication and restore applies state through crash-consistent boundaries; interrupted restore reconciles through durable transaction journals.",
+        "restartBehavior": "Durable state restores from a verified archive; startup reconciliation validates semantic consistency and replays or discards interrupted operations.",
+        "recoveryProcedure": "docs/operations/backup.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Backup archive format, verification, scheduling, and restore behavior follow the supported release window and upgrade compatibility policy; newer metadata versions refuse downgrade restore rather than silently rewriting state.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Backup scheduling and restore operations stay within the private control-plane boundary and operator-managed archive storage.", "requiredControls": ["Keep daemon ports private.", "Protect archive destination and restore files with operator filesystem permissions.", "Provision secret material separately after restore."], "residualRisk": "Archives contain non-secret state including identity credential hashes and audit state; archive storage access outside the daemon is an operator concern, and restore does not recover secrets.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["backup-restore"],
+        "evidence": [
+          {"id": "backup-secrets-test", "kind": "test", "path": "backup_test.go", "name": "TestBackupExcludesSecrets", "command": "go test -count=1 -run '^TestBackupExcludesSecrets$' ."},
+          {"id": "backup-property-test", "kind": "test", "path": "backup_properties_test.go", "name": "TestBackupRestoreDaemonStartupReconcileServeReplay", "command": "go test -count=1 -run '^TestBackupRestoreDaemonStartupReconcileServeReplay$' ."},
+          {"id": "backup-drill-test", "kind": "test", "path": "backup_restore_drill_test.go", "name": "TestScheduledBackupArtifactPassesRestoreDrillAndVerify", "command": "go test -count=1 -run '^TestScheduledBackupArtifactPassesRestoreDrillAndVerify$' ."},
+          {"id": "backup-doc", "kind": "doc", "path": "docs/operations/backup.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/operations/backup.md",
+        "contracts": ["docs/architecture/durability.md", "docs/operations/upgrade-compatibility.md"],
+        "operations": ["docs/operations/runbook-operations.md", "docs/operations/upgrade-recovery.md", "docs/operations/state-ownership.md"],
+        "adrs": ["docs/adr/0018-crash-consistent-metadata-and-recovery.md"],
+        "relatedCapabilities": ["recovery-transactions", "compatibility-migrations", "retention-gc-storage"]
+      }
+    },
+    {
+      "id": "retention-gc-storage",
+      "name": "Storage accounting, retention planning, and garbage collection",
+      "area": "operations",
+      "summary": "State-root storage accounting, retention ownership, GC planning and safe collection, evidence protection, and storage retention diagnostics.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["gc-plan-test", "retention-gap-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["gc-plan-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "gc-protected-roots", "summary": "Every declared state root outside documented GC-owned categories is GC-protected; unreadable job evidence blocks GC rather than being treated as reclaimable.", "severity": "limitation", "reference": "docs/operations/storage-retention.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Retention and GC operate on durable state through planned, resumable steps; interrupted collection leaves reachable evidence intact and fails closed on unreadable evidence.",
+        "restartBehavior": "Storage accounting and retention plans reload from durable state declarations; derived reachability is rebuilt and GC-protected roots remain protected.",
+        "recoveryProcedure": "docs/operations/storage-retention.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "State-root ownership, GC plan, retention, and storage accounting contracts follow the supported release window; state inventory changes are coordinated with migration and backup compatibility.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Retention and GC commands are issued by operators against the private daemon and its local state filesystem.", "requiredControls": ["Keep daemon ports private.", "Apply operator authentication where required.", "Protect daemon state directory permissions."], "residualRisk": "A daemon or host-root operator can read or delete state outside GC guards; GC never recovers external backups or mirrored objects as authority.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["retention-gc-storage"],
+        "evidence": [
+          {"id": "gc-plan-test", "kind": "test", "path": "gc_plan_test.go", "name": "TestGCPlanDryRunReachabilityAndNoSideEffects", "command": "go test -count=1 -run '^TestGCPlanDryRunReachabilityAndNoSideEffects$' ."},
+          {"id": "retention-gap-test", "kind": "test", "path": "retention_evidence_test.go", "name": "TestUnreadableJobEvidenceReportsExplicitGapAndBlocksGC", "command": "go test -count=1 -run '^TestUnreadableJobEvidenceReportsExplicitGapAndBlocksGC$' ."},
+          {"id": "storage-doc", "kind": "doc", "path": "docs/operations/storage-retention.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/operations/storage-retention.md",
+        "contracts": ["docs/operations/state-ownership.md", "docs/architecture/durability.md"],
+        "operations": ["docs/operations/disk-pressure.md", "docs/operations/capacity-planning.md"],
+        "adrs": ["docs/adr/0017-durable-publication-delivery-and-recovery.md"],
+        "relatedCapabilities": ["backup-restore", "disk-pressure", "capacity-planning"]
+      }
+    },
+    {
+      "id": "recovery-transactions",
+      "name": "Crash recovery, publication journals, and interrupted operations",
+      "area": "correctness",
+      "summary": "Crash-consistent state writes, publication delivery journals, recovery indexes, transaction harnesses, interrupted migration recovery, and restart convergence.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["transaction-crash-test", "restore-boundary-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["transaction-crash-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "managed-boundaries-only", "summary": "Durable recovery converges managed state, journals, and publication boundaries; external side effects outside managed commit and delivery boundaries are not rolled back.", "severity": "limitation", "reference": "docs/operations/recovery-indexes.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Authoritative state writes use atomic rename and durable journals; startup reconciliation applies or discards interrupted intent exactly once with fail-closed verification.",
+        "restartBehavior": "Durable journals, recovery indexes, checkpoints, and interrupted-operation records reload and reconcile on startup; derived indexes rebuild from authority.",
+        "recoveryProcedure": "docs/operations/recovery-indexes.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["persisted-state", "json-contracts", "http-api", "cli"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Journal, recovery-store, checkpoint, and interrupted-operation contracts follow the supported release window; persisted recovery records change only through the metadata migration and compatibility policy.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Recovery runs inside the private daemon state directory and is observed or triggered by authenticated local operators.", "requiredControls": ["Keep daemon ports private.", "Protect daemon state directory permissions.", "Back up state before manual recovery coordination when policy requires it."], "residualRisk": "Recovery assumes a single control-plane state directory; a corrupted host filesystem or host-root actor can bypass daemon checks, and recovery does not undo unmanaged external effects.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["recovery-transactions"],
+        "evidence": [
+          {"id": "transaction-crash-test", "kind": "test", "path": "crash_recovery_harness_test.go", "name": "TestTransactionCrashApplyRecoversExactlyOnce", "command": "go test -count=1 -run '^TestTransactionCrashApplyRecoversExactlyOnce$' ."},
+          {"id": "restore-boundary-test", "kind": "test", "path": "restore_boundary_test.go", "name": "TestBackupRestoreTransactionCrashBoundariesConverge", "command": "go test -count=1 -run '^TestBackupRestoreTransactionCrashBoundariesConverge$' ."},
+          {"id": "recovery-doc", "kind": "doc", "path": "docs/operations/recovery-indexes.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/operations/recovery-indexes.md",
+        "contracts": ["docs/architecture/durability.md", "docs/architecture/lifecycle-models.md", "docs/architecture/correctness-invariants.md"],
+        "operations": ["docs/operations/migrations.md", "docs/operations/upgrade-recovery.md", "docs/operations/state-ownership.md"],
+        "adrs": ["docs/adr/0017-durable-publication-delivery-and-recovery.md", "docs/adr/0018-crash-consistent-metadata-and-recovery.md"],
+        "relatedCapabilities": ["backup-restore", "compatibility-migrations", "content-store"]
+      }
+    },
+    {
+      "id": "compatibility-migrations",
+      "name": "Mixed-version compatibility, metadata migrations, and upgrade recovery",
+      "area": "correctness",
+      "summary": "Additive wire and record evolution, schema-version refusal, metadata family migrations, supported release window, mixed daemon/worker/CLI compatibility, and upgrade recovery.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["compat-wire-test", "migration-fixture-test"]},
+        {"kind": "deployment-shape", "id": "multi-host-fleet", "status": "limited", "conditions": ["Mixed daemon/worker/CLI versions are supported only within the published release window N, N-1, and N-2; linux-amd64 is the required release-qualification platform."], "evidenceRefs": ["compat-wire-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "release-window-limit", "summary": "Releases older than the oldest supported N-2 release are unsupported for rolling upgrades and mixed-version operation; newer persisted schemas are refused rather than silently rewritten.", "severity": "limitation", "reference": "docs/operations/upgrade-compatibility.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Metadata migrations and upgrades run through durable per-family records; interrupted migrations reconcile on startup and forward/rollback decisions fail closed on newer schemas.",
+        "restartBehavior": "Persisted metadata families reload at their recorded schema versions; pending migrations resume or refuse explicitly, and pre-upgrade backups remain the rollback path.",
+        "recoveryProcedure": "docs/operations/upgrade-recovery.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "worker-protocol", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "The current release N, previous N-1, and oldest supported N-2 follow the compatibility support policy with explicit refusal for unsupported combinations; breaking changes require a documented migration path and backup/rollback compatibility.",
+        "exceptions": ["Historical fixture releases retained for contract tests are not part of the moving support window."]
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Mixed-version daemons, workers, and CLIs operate on one trusted private network during rolling upgrades.", "requiredControls": ["Keep daemon and worker ports private.", "Upgrade workers before the daemon under the rolling upgrade procedure.", "Use the shared worker token and operator auth where required."], "residualRisk": "Plaintext HTTP has no TLS or per-worker identity; mixed-version compatibility is contract-tested and platform-qualified on linux-amd64 only, and older or unqualified platform combinations do not inherit evidence.", "environmentIds": ["linux-amd64", "multi-host-fleet"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["compatibility-migrations"],
+        "evidence": [
+          {"id": "compat-wire-test", "kind": "test", "path": "compatibility_matrix_test.go", "name": "TestCompatibilityMatrixMixedWorkerDaemonWireContracts", "command": "go test -count=1 -run '^TestCompatibilityMatrixMixedWorkerDaemonWireContracts$' ."},
+          {"id": "migration-fixture-test", "kind": "test", "path": "metadata_migrations_test.go", "name": "TestPreviousReleaseStateFixturesLoadAndMigrate", "command": "go test -count=1 -run '^TestPreviousReleaseStateFixturesLoadAndMigrate$' ."},
+          {"id": "upgrade-doc", "kind": "doc", "path": "docs/operations/upgrade-compatibility.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/operations/upgrade-compatibility.md",
+        "contracts": ["docs/architecture/compatibility.md", "docs/reference/compatibility.md", "docs/contributing/compatibility-support-policy.md"],
+        "operations": ["docs/operations/migrations.md", "docs/operations/upgrade-recovery.md", "docs/operations/rolling-upgrades.md"],
+        "adrs": ["docs/adr/0019-schema-compatibility-and-mixed-version-interoperation.md"],
+        "relatedCapabilities": ["recovery-transactions", "backup-restore", "worker-fleet-placement-draining"]
+      }
+    },
+    {
+      "id": "observability-diagnostics",
+      "name": "Health, metrics, alerts, deep checks, trace, artifacts, logs, and job comparison",
+      "area": "operations",
+      "summary": "Health and doctor checks, alert catalog and metrics, deep semantic consistency checks, file-level trace, artifact retrieval, bounded logs, and read-only job comparison.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["health-test", "deep-check-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["health-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "best-effort-audit", "summary": "Audit and mutation streams are append-only best-effort and cannot prevent host-root tampering; metrics and logs are bounded derived views over durable state.", "severity": "caveat", "reference": "docs/operations/runbook-operations.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "rebuildable",
+        "crashBehavior": "Diagnostics read durable authoritative state; derived metrics, indexes, and read caches are rebuilt from authority after an interrupted process.",
+        "restartBehavior": "Health, deep-check, trace, and comparison views reload from durable state; derived metrics and log indexes recover from their authoritative stores.",
+        "recoveryProcedure": "docs/operations/runbook-operations.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "metrics", "events"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Documented health, doctor, alert, metric, deep-check, trace, artifact, log, and compare JSON contracts follow the supported release window; metrics are additive and breaking changes require migration or deprecation.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Operators, metrics scrapers, and dashboards reach the daemon on the private network.", "requiredControls": ["Keep the daemon port on the private network.", "Protect metrics and dashboard endpoints with operator authentication when exposure is broader than localhost."], "residualRisk": "The daemon has no TLS; diagnostics may expose operational metadata and job details to any caller that passes the optional auth boundary, without tenant isolation.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["observability-diagnostics"],
+        "evidence": [
+          {"id": "health-test", "kind": "test", "path": "health_test.go", "name": "TestHealthEndpointAndCheckCompatibility", "command": "go test -count=1 -run '^TestHealthEndpointAndCheckCompatibility$' ."},
+          {"id": "deep-check-test", "kind": "test", "path": "deep_check_api_test.go", "name": "TestDeepCheckAPIContractAndReadOnly", "command": "go test -count=1 -run '^TestDeepCheckAPIContractAndReadOnly$' ."},
+          {"id": "runbook-operations-doc", "kind": "doc", "path": "docs/operations/runbook-operations.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/operations/runbook-operations.md",
+        "contracts": ["docs/operations/runbook-alerts.md", "docs/operations/metrics.md", "docs/operations/deep-check.md"],
+        "operations": ["docs/guides/trace.md", "docs/guides/artifacts-cli.md", "docs/guides/observing.md"],
+        "adrs": ["docs/adr/0007-deep-consistency-check.md", "docs/adr/0010-reverse-provenance-index.md"],
+        "relatedCapabilities": ["recovery-transactions", "content-store", "quotas", "notifications-and-webhooks"]
+      }
+    },
+    {
+      "id": "worker-fleet-placement-draining",
+      "name": "Worker placement, draining, capability negotiation, and rolling fleet upgrades",
+      "area": "fleet",
+      "summary": "Deterministic data-aware worker placement and explain, hardware/capability advertisement, worker draining and drain persistence, and rolling worker upgrades.",
+      "maturity": "Stable",
+      "activation": {"mode": "opt-in", "gate": "Register worker processes with -control, labels, capacity, and optional -gpu; attach a static peers file or discovery on the private network."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["placement-score-test", "drain-api-test"]},
+        {"kind": "deployment-shape", "id": "multi-host-fleet", "status": "limited", "conditions": ["Workers attach to one control plane on the private LAN over plaintext HTTP; there is no per-worker identity or mTLS."], "evidenceRefs": ["drain-restart-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "single-control-plane-fleet", "summary": "Workers attach to one control plane with static or discovered peer attachment; autoscaling and multi-cluster scheduling are out of scope.", "severity": "limitation", "reference": "docs/operations/worker-placement.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Worker drain state and placement-affecting records are persisted; live workers re-register and heartbeats refresh, while interrupted jobs settle under job recovery rules.",
+        "restartBehavior": "Drain state persists across daemon restart; worker registry and freshness rebuild from worker registration and heartbeats.",
+        "recoveryProcedure": "docs/operations/worker-draining.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "worker-protocol", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Worker registration, protocol version, capabilities, placement explain, and drain contracts follow the supported release window and mixed-version policy; capability negotiation remains additive.",
+        "exceptions": ["Fleet autoscaling, cluster federation, and live node qualification thresholds are outside this contract."]
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Workers and the control plane share one trusted private LAN; operators use the private daemon surface.", "requiredControls": ["Keep daemon and worker ports on the private network.", "Configure the shared worker token and operator authentication where required."], "residualRisk": "Worker join, cache report, object download, and exec transport are plaintext HTTP with one shared optional token; there is no per-worker identity, TLS, or route-level authorization for worker routes.", "environmentIds": ["linux-amd64", "multi-host-fleet"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["worker-fleet-placement-draining"],
+        "evidence": [
+          {"id": "placement-score-test", "kind": "test", "path": "placement_score_test.go", "name": "TestPlacementScoreExample1HeterogeneousFleet", "command": "go test -count=1 -run '^TestPlacementScoreExample1HeterogeneousFleet$' ."},
+          {"id": "drain-api-test", "kind": "test", "path": "api_worker_drain_test.go", "name": "TestWorkerDrainAPIStatusAndActions", "command": "go test -count=1 -run '^TestWorkerDrainAPIStatusAndActions$' ."},
+          {"id": "drain-restart-test", "kind": "test", "path": "worker_drain_lifecycle_test.go", "name": "TestWorkerDrainPersistsAcrossRestart", "command": "go test -count=1 -run '^TestWorkerDrainPersistsAcrossRestart$' ."},
+          {"id": "placement-doc", "kind": "doc", "path": "docs/operations/worker-placement.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/operations/worker-placement.md",
+        "contracts": ["docs/operations/worker-draining.md", "docs/operations/rolling-upgrades.md", "docs/reference/capabilities.md"],
+        "operations": ["docs/operations/shutdown.md"],
+        "adrs": ["docs/adr/0006-worker-placement-scoring.md"],
+        "relatedCapabilities": ["pipeline-execution-datums", "gpu-placement-and-execution", "placement-locality-and-predictive-hints"]
+      }
+    },
+    {
+      "id": "watch-git-sources",
+      "name": "Filesystem watch and git source ingestion",
+      "area": "ingestion",
+      "summary": "Filesystem watch and git source ingestion producing deterministic immutable revisions with durable watch journals and checkpointed batch recovery.",
+      "maturity": "Stable",
+      "activation": {"mode": "opt-in", "gate": "Run sandman watch or configure a watch/git source declaration with a repository destination."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["watch-sync-test", "watch-restart-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["watch-sync-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "local-source-scope", "summary": "Watch and git source ingestion mirror local filesystem or git inputs into immutable revisions; they do not provide remote source scheduling beyond the connector framework.", "severity": "caveat", "reference": "docs/guides/watch.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Durable watch journals record batch progress; an interrupted batch recovers without publishing a partial revision, and corrupt journals are detected and rebuilt by convergence.",
+        "restartBehavior": "Watch journals and last-synced state reload; in-flight batches resume or rebuild deterministically from the source.",
+        "recoveryProcedure": "docs/guides/watch.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Watch command, deterministic revision mapping, journal, and git source ingestion contracts follow the supported release window with migration for breaking persisted or wire changes.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Watch and git ingestion run on the daemon host with local filesystem and repository access.", "requiredControls": ["Keep the daemon port private.", "Protect watched source paths and repository credentials with operator filesystem permissions."], "residualRisk": "The daemon user can read every watched path; workspace scope is not filesystem isolation, and git source credentials are operator-managed.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["watch-git-sources"],
+        "evidence": [
+          {"id": "watch-sync-test", "kind": "test", "path": "internal/watch/watch_test.go", "name": "TestSyncBatchesDeterministicRevisionsAndJournal", "command": "go test -count=1 -run '^TestSyncBatchesDeterministicRevisionsAndJournal$' ./internal/watch"},
+          {"id": "watch-restart-test", "kind": "test", "path": "internal/watch/watch_hardening_test.go", "name": "TestDaemonRestartMidBatchRecoversWithoutPartialRevision", "command": "go test -count=1 -run '^TestDaemonRestartMidBatchRecoversWithoutPartialRevision$' ./internal/watch"},
+          {"id": "watch-doc", "kind": "doc", "path": "docs/guides/watch.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/guides/watch.md",
+        "contracts": ["docs/adr/0008-source-connectors.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/connectors/README.md"],
+        "adrs": ["docs/adr/0008-source-connectors.md"],
+        "relatedCapabilities": ["content-store", "source-connectors-s3", "source-connector-kafka"]
+      }
+    },
+    {
+      "id": "streaming-transfer-service-spout",
+      "name": "Streaming transfer, service pipelines, and spout pipelines",
+      "area": "execution",
+      "summary": "Bounded-memory streaming file transfer, upload completion reconciliation, service pipelines, and spout pipelines with durable epochs and markers.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["stream-staging-test", "service-pipeline-test"]},
+        {"kind": "deployment-shape", "id": "multi-host-fleet", "status": "limited", "conditions": ["Worker transfer uses verified bounded streaming over plaintext HTTP on the private network; very large transfers are governed by configured upload and retention bounds."], "evidenceRefs": ["spout-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "bounded-transfer-limits", "summary": "Streaming transfer and upload completion are bounded by configured size, concurrency, and retention limits; interrupted uploads reconcile through durable completion records.", "severity": "caveat", "reference": "docs/reference/data-plane.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Staged uploads and upload-completion records are durable; interrupted transfers reconcile without exposing incomplete blobs or commits.",
+        "restartBehavior": "Completed objects and commit refs survive; pending upload completion records reconcile on startup and stale staging is cleaned safely.",
+        "recoveryProcedure": "docs/architecture/durability.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "worker-protocol"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Streaming put/get, upload completion, service pipeline, and spout pipeline contracts follow the supported release window; wire framing and persisted completion records change only through the compatibility and migration policy.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Streaming transfers and service/spout execution run between the private daemon and workers.", "requiredControls": ["Keep daemon and worker ports on the private network.", "Configure the shared worker token and operator auth where required."], "residualRisk": "Transfer and worker protocol are plaintext HTTP with optional shared credentials and no per-worker identity; service endpoints have no token check on the worker service listener.", "environmentIds": ["linux-amd64", "multi-host-fleet"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["streaming-transfer-service-spout"],
+        "evidence": [
+          {"id": "stream-staging-test", "kind": "test", "path": "internal/store/stream_test.go", "name": "TestStageBlobDigestSizeAndBounds", "command": "go test -count=1 -run '^TestStageBlobDigestSizeAndBounds$' ./internal/store"},
+          {"id": "service-pipeline-test", "kind": "test", "path": "conformance/service_test.go", "name": "TestServicePipeline", "command": "go test -count=1 -run '^TestServicePipeline$' ./conformance"},
+          {"id": "spout-test", "kind": "test", "path": "conformance/container_test.go", "name": "TestSpoutPipelines", "command": "go test -count=1 -run '^TestSpoutPipelines$' ./conformance"},
+          {"id": "streaming-doc", "kind": "doc", "path": "docs/reference/data-plane.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/reference/data-plane.md",
+        "contracts": ["docs/guides/pipelines.md", "docs/architecture/durability.md"],
+        "operations": ["docs/operations/storage-retention.md"],
+        "adrs": ["docs/adr/0014-transfer-and-locality-decision.md"],
+        "relatedCapabilities": ["content-store", "pipeline-execution-datums", "shared-object-storage"]
+      }
+    },
+    {
+      "id": "python-sdk",
+      "name": "Python SDK (sync/async client, typed models, streaming, errors)",
+      "area": "sdk",
+      "summary": "Independently versioned typed sync and async Python client over the daemon HTTP JSON API with streaming, typed errors, redaction, and optional DataFrame helpers.",
+      "maturity": "Preview",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["sdk-unit-test", "sdk-ci"]},
+        {"kind": "runtime", "id": "python-3-10-plus", "status": "limited", "conditions": ["Requires Python 3.10 or newer; base package has no runtime dependencies and optional pandas/PyArrow extras are separate installs."], "evidenceRefs": ["sdk-unit-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "independent-versioning", "summary": "The SDK is versioned independently from the daemon and supports the current server API schema versions; features absent on an older daemon raise UnsupportedFeatureError rather than falling back to raw calls.", "severity": "limitation", "reference": "docs/guides/sdk.md"},
+        {"id": "opt-in-integration-tests", "summary": "Real-daemon SDK integration tests are opt-in and are not part of the default SDK test gate; the default gate uses deterministic fake-server unit tests and packaging checks.", "severity": "caveat", "reference": "docs/guides/sdk.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "none",
+        "crashBehavior": "No durable capability state exists; the SDK is a stateless client and cannot recover or replay server-side operations by itself.",
+        "restartBehavior": "No durable capability state exists; no SDK state survives restart, so callers recreate clients and use server-side idempotency keys or persisted event cursors where needed.",
+        "recoveryProcedure": null
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "json-contracts", "sdk"],
+        "supportWindow": "current-release-only",
+        "migrationPath": "documented-when-feasible",
+        "statement": "The SDK is an independently versioned client over the current daemon API schema contracts; additive server fields are tolerated and unknown higher schema versions raise an explicit error. A later SDK release may change the bounded surface with release notes and migration guidance where feasible.",
+        "exceptions": ["Optional pandas and PyArrow extras follow their own dependency versions."]
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "SDK clients connect to a daemon on localhost or the trusted private network.", "requiredControls": ["Keep the daemon port on the private network.", "Configure Basic Auth or an RBAC session/token when the daemon is shared."], "residualRisk": "The SDK uses plaintext HTTP unless the caller supplies its own TLS-terminating proxy; credentials are redacted from errors and reprs but are still sent to the configured daemon.", "environmentIds": ["linux-amd64", "python-3-10-plus"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["python-sdk"],
+        "evidence": [
+          {"id": "sdk-unit-test", "kind": "test", "path": "sdk/python/tests/unit/test_client_fake_server.py", "name": "CommitTransactionTests", "command": "python3 -m unittest -k CommitTransactionTests discover -s sdk/python/tests/unit"},
+          {"id": "sdk-ci", "kind": "ci", "path": ".github/workflows/sdk.yml"},
+          {"id": "sdk-doc", "kind": "doc", "path": "docs/guides/sdk.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/guides/sdk.md",
+        "contracts": ["docs/reference/json-contracts.md"],
+        "operations": ["docs/guides/sdk.md"],
+        "adrs": ["docs/adr/0005-python-sdk.md"],
+        "relatedCapabilities": ["content-store", "durable-events", "dataset-promotion"]
+      }
+    },
+    {
+      "id": "auth-security-secrets",
+      "name": "Optional HTTP Basic Auth, worker token, secrets, and audit redaction",
+      "area": "security",
+      "summary": "Optional HTTP Basic Auth, shared worker token, write-only secret store, secret references, audit streams, and error/log redaction under the private-network trust boundary.",
+      "maturity": "Stable",
+      "activation": {"mode": "opt-in", "gate": "Set SANDMAN_AUTH_USER and SANDMAN_AUTH_PASSWORD(_FILE) or daemon auth flags; optionally set SANDMAN_WORKER_TOKEN for worker routes."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["basic-auth-test", "secret-store-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["basic-auth-test"]},
+        {"kind": "deployment-shape", "id": "multi-host-fleet", "status": "limited", "conditions": ["Worker routes use the optional shared worker token; transport remains plaintext HTTP on the private network."], "evidenceRefs": ["secret-store-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "no-daemon-tls", "summary": "The daemon HTTP surface has no built-in TLS; credentials and payloads are readable on-path unless the operator terminates TLS externally.", "severity": "limitation", "reference": "docs/operations/authentication.md"},
+        {"id": "no-per-worker-identity", "summary": "The worker token is one shared fleet secret, not per-worker identity or mTLS, and worker /service endpoints have no token check.", "severity": "limitation", "reference": "docs/operations/authentication.md"},
+        {"id": "secrets-excluded-from-backup", "summary": "The secret store is global and write-only; values are never returned and are excluded from backups.", "severity": "caveat", "reference": "docs/operations/authentication.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Secret files use restricted permissions and atomic writes; auth configuration and audit records are durable, while the audit stream is best-effort.",
+        "restartBehavior": "Auth settings, secret store contents, and identity metadata reload; secret values remain unreadable through the API and must be re-provisioned after backup restore.",
+        "recoveryProcedure": "docs/operations/authentication.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "config", "worker-protocol"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Documented auth modes, header handling, worker token gates, secret-store behavior, and redaction contracts follow the supported release window; credential and header changes require migration and security review.",
+        "exceptions": ["No external security audit or adversarial qualification is recorded; this matrix states the documented boundary, not a zero-trust guarantee."]
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "The daemon, MCP transport, dashboard, and workers remain on one private network; optional auth and worker tokens are boundary improvements, not internet exposure controls.", "requiredControls": ["Keep ports 4242 and worker exec ports private.", "Configure HTTP Basic Auth, RBAC, or the shared worker token where operator policy requires them.", "Protect secret files with 0700/0600 permissions."], "residualRisk": "No daemon TLS, no per-worker identity or mTLS, no complete route authorization, and no tenant isolation; reaching the daemon or a worker is effectively privileged host access.", "environmentIds": ["linux-amd64", "single-daemon", "multi-host-fleet"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["auth-security-secrets"],
+        "evidence": [
+          {"id": "basic-auth-test", "kind": "test", "path": "auth_test.go", "name": "TestBasicAuthMiddleware", "command": "go test -count=1 -run '^TestBasicAuthMiddleware$' ."},
+          {"id": "secret-store-test", "kind": "test", "path": "secretfs_test.go", "name": "TestSecretStoreModes", "command": "go test -count=1 -run '^TestSecretStoreModes$' ."},
+          {"id": "auth-doc", "kind": "doc", "path": "docs/operations/authentication.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/operations/authentication.md",
+        "contracts": ["docs/concepts/sandman-threat-model.md", "docs/architecture/feature-boundaries.md"],
+        "operations": ["docs/operations/backup.md", "docs/contributing/public-private-boundary.md"],
+        "adrs": ["docs/adr/0023-private-network-trust-and-secret-isolation.md"],
+        "relatedCapabilities": ["identity-rbac-sessions-oidc", "worker-fleet-placement-draining"]
+      }
+    },
+    {
+      "id": "source-connectors-postgres",
+      "name": "PostgreSQL source connector",
+      "area": "ingestion",
+      "summary": "Source-only PostgreSQL wire-protocol connector with secret-reference credentials, checkpoints, incremental extraction, schema mapping, durable runs, and failure recovery.",
+      "maturity": "Stable",
+      "activation": {"mode": "opt-in", "gate": "Declare and enable a sandman.connectors/v1 Connector with source.type postgres and a secret-ref credential."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["postgres-api-test", "postgres-client-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["postgres-client-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "source-only-read-model", "summary": "The connector is source-only and reads a bounded SQL query; it never writes back to PostgreSQL, and remote endpoints require TLS except explicit loopback plaintext.", "severity": "caveat", "reference": "docs/connectors/postgres-connector.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Checkpoints, run journals, and target commit refs are durable; interrupted runs reconcile without advancing a partial revision and support explicit reset recovery.",
+        "restartBehavior": "Connector versions, checkpoints, source cursor state, and run records reload; interrupted runs resume or fail closed from the recorded checkpoint.",
+        "recoveryProcedure": "docs/connectors/postgres-connector.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Connector declarations, checkpoint wire format, run status, and error contracts follow the supported release window; schema-versioned checkpoint and declaration changes require migration.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "The daemon reaches the configured PostgreSQL endpoint from the private network boundary.", "requiredControls": ["Use TLS for remote PostgreSQL endpoints.", "Store database credentials in secret references, not inline declarations."], "residualRisk": "The daemon can reach operator-configured database endpoints; credentials are resolved server-side and redacted, but a compromised daemon host can read secrets and reach allowed networks.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["source-connectors-postgres"],
+        "evidence": [
+          {"id": "postgres-api-test", "kind": "test", "path": "connectors_postgres_integration_test.go", "name": "TestConnectorPostgresAPIExtractionIncrementalAndRestart", "command": "go test -count=1 -run '^TestConnectorPostgresAPIExtractionIncrementalAndRestart$' ."},
+          {"id": "postgres-client-test", "kind": "test", "path": "internal/connectors/postgres_client_test.go", "name": "TestPostgresConfigValidationConnectionStringAndEndpointSafety", "command": "go test -count=1 -run '^TestPostgresConfigValidationConnectionStringAndEndpointSafety$' ./internal/connectors"},
+          {"id": "postgres-doc", "kind": "doc", "path": "docs/connectors/postgres-connector.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/connectors/postgres-connector.md",
+        "contracts": ["docs/adr/0008-source-connectors.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/connectors/README.md"],
+        "adrs": ["docs/adr/0008-source-connectors.md"],
+        "relatedCapabilities": ["content-store", "dataset-contracts"]
+      }
+    },
+    {
+      "id": "source-connectors-s3",
+      "name": "S3-compatible source connector",
+      "area": "ingestion",
+      "summary": "Source-only S3-compatible and MinIO source connector with SigV4, secret references, versioned and unversioned change detection, checkpoints, and durable recovery.",
+      "maturity": "Stable",
+      "activation": {"mode": "opt-in", "gate": "Declare and enable a sandman.connectors/v1 Connector with source.type s3 and a secret-ref credential."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["s3-api-test", "s3-adapter-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["s3-adapter-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "source-only-object-scope", "summary": "The connector is source-only and mirrors configured bucket prefixes; remote endpoints require HTTPS except explicit loopback plaintext, and no live-cloud qualification is recorded.", "severity": "caveat", "reference": "docs/connectors/s3-connector.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Checkpoints, run journals, and finished-commit journals are durable; stale runs and corrupt manifests fail closed and require explicit reset when unrecoverable.",
+        "restartBehavior": "Connector version state, checkpoints, target-head tracking, and journals reload; finished commits reconcile and interrupted runs resume or refuse safely.",
+        "recoveryProcedure": "docs/connectors/s3-connector.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "S3 connector declarations, checkpoint wire format, run status, and error contracts follow the supported release window; schema-versioned changes require migration.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "The daemon reaches the configured S3/MinIO endpoint from the private network boundary.", "requiredControls": ["Use HTTPS for remote S3-compatible endpoints.", "Store access credentials in secret references, not inline declarations."], "residualRisk": "The daemon can reach operator-configured object-store endpoints; a compromised daemon host can read resolved credentials and access allowed buckets.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["source-connectors-s3"],
+        "evidence": [
+          {"id": "s3-api-test", "kind": "test", "path": "connectors_s3_integration_test.go", "name": "TestConnectorS3APIIngestionIncrementalAndRestart", "command": "go test -count=1 -run '^TestConnectorS3APIIngestionIncrementalAndRestart$' ."},
+          {"id": "s3-adapter-test", "kind": "test", "path": "internal/connectors/s3_adapter_test.go", "name": "TestS3AdapterRecoversFinishedCommitJournalAcrossRestart", "command": "go test -count=1 -run '^TestS3AdapterRecoversFinishedCommitJournalAcrossRestart$' ./internal/connectors"},
+          {"id": "s3-doc", "kind": "doc", "path": "docs/connectors/s3-connector.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/connectors/s3-connector.md",
+        "contracts": ["docs/adr/0008-source-connectors.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/connectors/README.md"],
+        "adrs": ["docs/adr/0008-source-connectors.md"],
+        "relatedCapabilities": ["source-connectors-cloud", "content-store", "shared-object-storage"]
+      }
+    },
+    {
+      "id": "source-connector-kafka",
+      "name": "Kafka/Redpanda event ingestion connector",
+      "area": "ingestion",
+      "summary": "Source-only Kafka/Redpanda event connector with direct wire protocol, consumer groups, strict record validation, durable per-partition offsets, bounded batch commits, and checkpoint recovery.",
+      "maturity": "Stable",
+      "activation": {"mode": "opt-in", "gate": "Declare and enable a sandman.connectors/v1 Connector with source.type kafka and a secret-ref credential."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["kafka-contract-test", "kafka-offset-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["kafka-contract-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "source-only-event-scope", "summary": "The connector is source-only and consumes a bounded topic partition set; remote brokers require SASL/TLS, and no live-broker qualification is recorded.", "severity": "caveat", "reference": "docs/connectors/kafka-connector.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Per-partition offsets, checkpoints, run journals, and target commit refs are durable; rebalance and restart reconcile from committed offsets without duplicating materialized records.",
+        "restartBehavior": "Connector declarations, checkpoints, offsets, and run status reload; interrupted runs resume from the last durable checkpoint or fail closed on mismatch.",
+        "recoveryProcedure": "docs/connectors/kafka-connector.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Kafka connector declarations, checkpoint wire format, record mapping, run status, and error contracts follow the supported release window; schema-versioned changes require migration.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "The daemon reaches configured Kafka/Redpanda brokers on the private network boundary.", "requiredControls": ["Use SASL/TLS for remote brokers.", "Store broker credentials and TLS material in secret references."], "residualRisk": "The daemon can reach operator-configured brokers; a compromised daemon host can read secrets and materialize consumed topic data into local repositories.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "kafka-contract-test", "kind": "test", "path": "internal/connectors/kafka_contract_test.go", "name": "TestKafkaContractOffsetsBatchingMaterializationAndRestart", "command": "go test -count=1 -run '^TestKafkaContractOffsetsBatchingMaterializationAndRestart$' ./internal/connectors"},
+          {"id": "kafka-offset-test", "kind": "test", "path": "internal/connectors/kafka_contract_test.go", "name": "TestKafkaContractOffsetModesRebalanceAndCheckpointRecovery", "command": "go test -count=1 -run '^TestKafkaContractOffsetModesRebalanceAndCheckpointRecovery$' ./internal/connectors"},
+          {"id": "kafka-doc", "kind": "doc", "path": "docs/connectors/kafka-connector.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/connectors/kafka-connector.md",
+        "contracts": ["docs/adr/0008-source-connectors.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/connectors/README.md"],
+        "adrs": ["docs/adr/0008-source-connectors.md"],
+        "relatedCapabilities": ["content-store", "durable-events"]
+      }
+    },
+    {
+      "id": "source-connector-huggingface",
+      "name": "Hugging Face Hub source connector",
+      "area": "ingestion",
+      "summary": "Source-only Hugging Face dataset/model mirror pinned to a revision with bounded Hub HTTP framing, pagination, verified streaming, checkpoints, and failure redaction.",
+      "maturity": "Stable",
+      "activation": {"mode": "opt-in", "gate": "Declare and enable a sandman.connectors/v1 Connector with source.type huggingface and a pin revision."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["hf-api-test", "hf-contract-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["hf-contract-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "source-only-revision-pin", "summary": "The connector mirrors a repo pinned to a branch, tag, or commit SHA; remote Hub endpoints require HTTPS, and no live-Hub qualification is recorded.", "severity": "caveat", "reference": "docs/connectors/huggingface-connector.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Checkpoints, staging cache, run journals, and target commit refs are durable; interrupted downloads resume or discard mismatched staging and fail closed on verification errors.",
+        "restartBehavior": "Connector versions, pinned revision state, checkpoints, and cached staging metadata reload; interrupted runs resume from durable checkpoints.",
+        "recoveryProcedure": "docs/connectors/huggingface-connector.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Hugging Face connector declarations, checkpoint wire format, revision pinning, run status, and error contracts follow the supported release window; schema-versioned changes require migration.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "The daemon reaches configured Hugging Face Hub or mirror endpoints from the private network boundary.", "requiredControls": ["Use HTTPS for remote Hub endpoints.", "Store Hub tokens in secret references."], "residualRisk": "The daemon can reach operator-configured endpoints and download repository content; a compromised daemon host can read tokens and materialize public or private repository files.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "hf-api-test", "kind": "test", "path": "connectors_huggingface_integration_test.go", "name": "TestConnectorHuggingFaceAPIIngestionRestartAndRedaction", "command": "go test -count=1 -run '^TestConnectorHuggingFaceAPIIngestionRestartAndRedaction$' ."},
+          {"id": "hf-contract-test", "kind": "test", "path": "internal/connectors/huggingface_contract_test.go", "name": "TestHuggingFaceContractRevisionPinningListingResumeCheckpointsAndLimits", "command": "go test -count=1 -run '^TestHuggingFaceContractRevisionPinningListingResumeCheckpointsAndLimits$' ./internal/connectors"},
+          {"id": "hf-doc", "kind": "doc", "path": "docs/connectors/huggingface-connector.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/connectors/huggingface-connector.md",
+        "contracts": ["docs/adr/0008-source-connectors.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/connectors/README.md"],
+        "adrs": ["docs/adr/0008-source-connectors.md"],
+        "relatedCapabilities": ["content-store", "streaming-transfer-service-spout"]
+      }
+    },
+    {
+      "id": "source-connector-http",
+      "name": "HTTP API polling source connector",
+      "area": "ingestion",
+      "summary": "Source-only JSON HTTP API polling connector with strict schema validation, bounded response framing, pagination, conditional requests, incremental high-water cursors, and durable checkpoints.",
+      "maturity": "Stable",
+      "activation": {"mode": "opt-in", "gate": "Declare and enable a sandman.connectors/v1 Connector with source.type http and a secret-ref credential where required."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["http-contract-test", "http-polling-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["http-contract-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "source-only-http-scope", "summary": "The connector polls a configured JSON HTTP endpoint; remote URLs require HTTPS except explicit loopback plaintext, and no live-service qualification is recorded.", "severity": "caveat", "reference": "docs/connectors/http-connector.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "High-water cursors, checkpoints, run journals, and target commit refs are durable; interrupted polling reconciles without duplicate materialized records.",
+        "restartBehavior": "Connector declarations, cursors, checkpoints, and run status reload; interrupted runs resume from durable checkpoints or fail closed on mismatch.",
+        "recoveryProcedure": "docs/connectors/http-connector.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "HTTP connector declarations, checkpoint wire format, run status, and error contracts follow the supported release window; schema-versioned changes require migration.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "The daemon reaches operator-configured HTTP API endpoints from the private network boundary.", "requiredControls": ["Use HTTPS for remote endpoints.", "Store auth tokens in secret references."], "residualRisk": "The daemon can target arbitrary reachable hosts permitted by its network; a compromised daemon host can read tokens and fetch configured responses.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "http-contract-test", "kind": "test", "path": "internal/connectors/http_contract_test.go", "name": "TestHTTPContractFixturesConfigurationSecretsAndDiagnostics", "command": "go test -count=1 -run '^TestHTTPContractFixturesConfigurationSecretsAndDiagnostics$' ./internal/connectors"},
+          {"id": "http-polling-test", "kind": "test", "path": "internal/connectors/http_contract_test.go", "name": "TestHTTPContractPollingConditionalIncrementalPaginationAndRestart", "command": "go test -count=1 -run '^TestHTTPContractPollingConditionalIncrementalPaginationAndRestart$' ./internal/connectors"},
+          {"id": "http-doc", "kind": "doc", "path": "docs/connectors/http-connector.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/connectors/http-connector.md",
+        "contracts": ["docs/adr/0008-source-connectors.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/connectors/README.md"],
+        "adrs": ["docs/adr/0008-source-connectors.md"],
+        "relatedCapabilities": ["content-store", "dataset-contracts"]
+      }
+    },
+    {
+      "id": "source-connectors-cloud",
+      "name": "Cloud object-storage connectors (GCS and Azure Blob)",
+      "area": "ingestion",
+      "summary": "Source-only native GCS and Azure Blob source drivers behind the shared object-store adapter with provider auth, version/ETag change detection, pagination, checkpoints, and redaction.",
+      "maturity": "Stable",
+      "activation": {"mode": "opt-in", "gate": "Declare and enable a sandman.connectors/v1 Connector with source.type gcs or azure_blob and secret-ref credentials."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["objectstore-contract-test", "gcs-driver-test", "azure-driver-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["objectstore-contract-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "source-only-cloud-providers", "summary": "GCS and Azure Blob connectors are source-only native drivers without provider SDKs or dynamic plugins; remote endpoints require HTTPS and no live-cloud qualification is recorded.", "severity": "caveat", "reference": "docs/connectors/cloud-object-storage-connectors.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Checkpoints, run journals, target commit refs, and manifest state are durable; interrupted runs reconcile and failures fail closed with redacted diagnostics.",
+        "restartBehavior": "Connector declarations, checkpoints, manifest/version state, and run status reload; interrupted runs resume from durable checkpoints.",
+        "recoveryProcedure": "docs/connectors/cloud-object-storage-connectors.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "GCS and Azure Blob connector declarations, checkpoint wire format, shared adapter status, and error contracts follow the supported release window; shared adapter and provider fields remain additive-compatible or migrate through schema versions.",
+        "exceptions": ["The shared cloud connector abstraction design note is not itself a runtime compatibility contract."]
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "The daemon reaches configured GCS or Azure Blob endpoints from the private network boundary.", "requiredControls": ["Use HTTPS for remote provider endpoints.", "Store service-account, SAS, shared-key, or Entra client secrets in secret references."], "residualRisk": "The daemon can reach operator-configured cloud endpoints and read credentials; a compromised daemon host can mirror allowed bucket data into local revisions.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "objectstore-contract-test", "kind": "test", "path": "internal/connectors/objectstore_contract_test.go", "name": "TestObjectStoreContractScannerPagingResumeExpiredBoundsAndPaths", "command": "go test -count=1 -run '^TestObjectStoreContractScannerPagingResumeExpiredBoundsAndPaths$' ./internal/connectors"},
+          {"id": "gcs-driver-test", "kind": "test", "path": "internal/connectors/gcs_driver_test.go", "name": "TestGCSDriverTokenListGenerationAndObjectGet", "command": "go test -count=1 -run '^TestGCSDriverTokenListGenerationAndObjectGet$' ./internal/connectors"},
+          {"id": "azure-driver-test", "kind": "test", "path": "internal/connectors/azure_blob_driver_test.go", "name": "TestAzureBlobDriverSASListETagConditionalGetAndExpiredCursor", "command": "go test -count=1 -run '^TestAzureBlobDriverSASListETagConditionalGetAndExpiredCursor$' ./internal/connectors"},
+          {"id": "cloud-connectors-doc", "kind": "doc", "path": "docs/connectors/cloud-object-storage-connectors.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/connectors/cloud-object-storage-connectors.md",
+        "contracts": ["docs/adr/0008-source-connectors.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/connectors/README.md"],
+        "adrs": ["docs/adr/0025-cloud-object-storage-connector-abstraction.md"],
+        "relatedCapabilities": ["source-connectors-s3", "content-store"]
+      }
+    },
+    {
+      "id": "dataset-connector",
+      "name": "Parquet and Arrow dataset connector",
+      "area": "ingestion",
+      "summary": "Local Parquet and Arrow dataset source types that materialize canonical NDJSON with schema fingerprint, manifest, bounded streaming, and deterministic revisions.",
+      "maturity": "Stable",
+      "activation": {"mode": "opt-in", "gate": "Declare and enable a sandman.connectors/v1 Connector with source.type parquet or arrow and a local path."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["dataset-parquet-test", "dataset-arrow-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["dataset-parquet-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "local-dataset-source", "summary": "Parquet and Arrow connectors read local files or directory trees visible to the daemon; schema changes fail explicitly rather than coercing incompatible columns.", "severity": "caveat", "reference": "docs/connectors/dataset-connector.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Checkpoints, run journals, and target commit refs are durable; interrupted materialization reconciles without publishing partial revisions.",
+        "restartBehavior": "Connector declarations, checkpoints, schema fingerprints, and run status reload; interrupted runs resume from durable checkpoints.",
+        "recoveryProcedure": "docs/connectors/dataset-connector.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Parquet and Arrow connector declarations, canonical materialization, checkpoints, and error contracts follow the supported release window; schema-versioned changes require migration.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Local dataset sources are read by the daemon on its host filesystem within the private control-plane boundary.", "requiredControls": ["Keep the daemon port private.", "Protect source dataset paths with operator filesystem permissions."], "residualRisk": "The daemon user can read every configured local dataset path; workspace scope is not filesystem isolation.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "dataset-parquet-test", "kind": "test", "path": "internal/connectors/dataset_adapter_test.go", "name": "TestDatasetAdapterParquetRevisionLifecycle", "command": "go test -count=1 -run '^TestDatasetAdapterParquetRevisionLifecycle$' ./internal/connectors"},
+          {"id": "dataset-arrow-test", "kind": "test", "path": "internal/connectors/dataset_adapter_test.go", "name": "TestDatasetAdapterArrowRevisionAndFailurePaths", "command": "go test -count=1 -run '^TestDatasetAdapterArrowRevisionAndFailurePaths$' ./internal/connectors"},
+          {"id": "dataset-doc", "kind": "doc", "path": "docs/connectors/dataset-connector.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/connectors/dataset-connector.md",
+        "contracts": ["docs/adr/0008-source-connectors.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/connectors/README.md"],
+        "adrs": ["docs/adr/0008-source-connectors.md"],
+        "relatedCapabilities": ["content-store", "dataset-contracts"]
+      }
+    },
+    {
+      "id": "durable-events",
+      "name": "Durable event bus, subscriptions, cursors, replay, and SSE streaming",
+      "area": "integration",
+      "summary": "Append-only structured event log with opaque cursors, filtering, retained history, SSE tail with reconnect, durable subscriptions, replay, and webhook delivery.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["events-api-test", "events-subscription-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["events-webhook-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "observation-surface", "summary": "Events are an observation surface after authoritative domain writes; a stalled or failing subscriber never blocks jobs, promotion, or publication correctness.", "severity": "caveat", "reference": "docs/reference/events.md"},
+        {"id": "webhook-network-boundary", "summary": "Webhook subscriptions can target operator-configured reachable hosts; plain http:// webhooks send credentials in cleartext and there is no tenant isolation.", "severity": "limitation", "reference": "docs/reference/events.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Event log records, subscription cursors, and delivery state are durable; interrupted deliveries retry with bounded backoff and deduplication without blocking authoritative writes.",
+        "restartBehavior": "Events, cursors, subscriptions, delivery attempts, and dead-letter state reload; SSE clients reconnect from Last-Event-ID and delivery claims resume.",
+        "recoveryProcedure": "docs/reference/events.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "events", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Event envelope schema version 1, cursor semantics, filter fields, subscription status, and webhook delivery contracts follow the supported release window; new event types and fields are additive.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Event readers, SSE clients, and webhook receivers operate across the private daemon network and trusted configured endpoints.", "requiredControls": ["Keep the daemon port on the private network.", "Use HTTPS and webhook secret signatures for remote webhook receivers.", "Treat operator-configured event search and webhooks as privileged outbound network access."], "residualRisk": "Admin-configured webhooks can target arbitrary reachable hosts; plain http:// sends credentials in cleartext; cursor checksum is not authorization; route authorization is partial.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "events-api-test", "kind": "test", "path": "event_subscriptions_integration_test.go", "name": "TestEventsAPIReadReplayCursorAuthAndRegistry", "command": "go test -count=1 -run '^TestEventsAPIReadReplayCursorAuthAndRegistry$' ."},
+          {"id": "events-subscription-test", "kind": "test", "path": "event_subscriptions_integration_test.go", "name": "TestEventSubscriptionLifecycleAckReplayAndAudit", "command": "go test -count=1 -run '^TestEventSubscriptionLifecycleAckReplayAndAudit$' ."},
+          {"id": "events-webhook-test", "kind": "test", "path": "event_delivery_security_test.go", "name": "TestEventWebhookAuthSignatureBatchDedupAndMissingSecret", "command": "go test -count=1 -run '^TestEventWebhookAuthSignatureBatchDedupAndMissingSecret$' ."},
+          {"id": "events-doc", "kind": "doc", "path": "docs/reference/events.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/reference/events.md",
+        "contracts": ["docs/event-bus.schema.json", "docs/reference/json-contracts.md"],
+        "operations": ["docs/operations/state-ownership.md", "docs/operations/runbook-operations.md"],
+        "adrs": ["docs/adr/0012-event-bus.md"],
+        "relatedCapabilities": ["notifications-and-webhooks", "dataset-promotion", "observability-diagnostics"]
+      }
+    },
+    {
+      "id": "quotas",
+      "name": "Resource quotas and admission control",
+      "area": "operations",
+      "summary": "Durable CPU, memory, disk, concurrency, and GPU quota configuration and admission enforcement across fleet, workspace, environment, project, and pipeline scopes.",
+      "maturity": "Stable",
+      "activation": {"mode": "opt-in", "gate": "Configure limits and admission mode in quota configuration for the desired scope."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["quotas-admission-test", "quotas-concurrent-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["quotas-admission-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "admission-refusal-structure", "summary": "Admission refusal is structured and durable; queue overrides, configured limits, and restart accounting follow the quota contract rather than silently oversubscribing.", "severity": "caveat", "reference": "docs/operations/quotas.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Quota configuration and active reservations are durable with job records; startup reconciles reservations against durable jobs without leaking capacity.",
+        "restartBehavior": "Quota config, reservations, and refusal accounting reload; active job reservations reconcile and terminal jobs release capacity.",
+        "recoveryProcedure": "docs/operations/quotas.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Quota configuration, admission mode, reservation, refusal, and status contracts follow the supported release window; dimension additions are additive and persisted changes require migration.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Quota configuration and status are managed through the private daemon API and CLI.", "requiredControls": ["Keep the daemon port private.", "Apply operator authentication and workspace/project scope policy."], "residualRisk": "Quotas are admission accounting, not physical resource isolation; workspace/project scopes are policy scopes and not tenant isolation, and the daemon has no TLS.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["quotas-notifications"],
+        "evidence": [
+          {"id": "quotas-admission-test", "kind": "test", "path": "quotas_test.go", "name": "TestQuotaAdmissionRefusalQueueOverridesAndRestartAccounting", "command": "go test -count=1 -run '^TestQuotaAdmissionRefusalQueueOverridesAndRestartAccounting$' ."},
+          {"id": "quotas-concurrent-test", "kind": "test", "path": "quotas_test.go", "name": "TestQuotaConcurrentAdmissionsWithoutLeaks", "command": "go test -count=1 -run '^TestQuotaConcurrentAdmissionsWithoutLeaks$' ."},
+          {"id": "quotas-doc", "kind": "doc", "path": "docs/operations/quotas.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/operations/quotas.md",
+        "contracts": ["docs/reference/json-contracts.md", "docs/concepts/workspace-model.md"],
+        "operations": ["docs/operations/capacity-planning.md"],
+        "adrs": ["docs/adr/0013-workspace-environments.md"],
+        "relatedCapabilities": ["capacity-planning", "worker-fleet-placement-draining", "notifications-and-webhooks"]
+      }
+    },
+    {
+      "id": "notifications-and-webhooks",
+      "name": "Durable operational notifications and outbound integrations",
+      "area": "operations",
+      "summary": "Durable notification configuration and delivery for webhook, chat, and email integrations with filtering, deduplication, bounded retries, dead-letter state, and redaction.",
+      "maturity": "Stable",
+      "activation": {"mode": "opt-in", "gate": "Configure notification integrations in notifications/config.json and enable the integrations."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["notifications-config-test", "notifications-retry-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["notifications-retry-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "outbound-target-boundary", "summary": "Notification integrations deliver to operator-configured webhook, chat, and SMTP endpoints; plain http:// webhooks send credentials in cleartext and delivery is bounded/best-effort.", "severity": "limitation", "reference": "docs/reference/notifications.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Notification configuration, pending/delivered/dead delivery records, and retry state are durable; interrupted deliveries reconcile and retry with bounded attempts.",
+        "restartBehavior": "Configuration and delivery state reload from notifications/; pending deliveries resume or settle to dead state after bounded retries.",
+        "recoveryProcedure": "docs/reference/notifications.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Notification configuration schema version 1, delivery status, filtering, retry, and redaction contracts follow the supported release window; integration types and fields remain additive or migrate through schema versions.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Notification configuration and delivery run inside the private daemon boundary and target operator-approved external endpoints.", "requiredControls": ["Keep the daemon port private.", "Use HTTPS and secret references for webhook/chat/SMTP credentials.", "Treat outbound notification destinations as privileged network configuration."], "residualRisk": "Operators can target arbitrary reachable hosts; plain http:// webhooks expose credentials in cleartext; the daemon host can read resolved secret values used for delivery.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["quotas-notifications"],
+        "evidence": [
+          {"id": "notifications-config-test", "kind": "test", "path": "notifications_test.go", "name": "TestNotificationConfigValidationFilteringAndDeduplication", "command": "go test -count=1 -run '^TestNotificationConfigValidationFilteringAndDeduplication$' ."},
+          {"id": "notifications-retry-test", "kind": "test", "path": "notifications_test.go", "name": "TestNotificationRetriesRestartRedactionAndBoundedDead", "command": "go test -count=1 -run '^TestNotificationRetriesRestartRedactionAndBoundedDead$' ."},
+          {"id": "notifications-doc", "kind": "doc", "path": "docs/reference/notifications.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/reference/notifications.md",
+        "contracts": ["docs/reference/events.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/operations/state-ownership.md", "docs/operations/runbook-alerts.md"],
+        "adrs": ["docs/adr/0012-event-bus.md"],
+        "relatedCapabilities": ["durable-events", "quotas", "observability-diagnostics"]
+      }
+    },
+    {
+      "id": "mcp-context-packs",
+      "name": "MCP endpoint and validated v2 context packs",
+      "area": "integration",
+      "summary": "MCP transport endpoint over the daemon boundary with tools/resources, session cleanup, bounded error handling, and validated versioned v2 context packs.",
+      "maturity": "Stable",
+      "activation": {"mode": "opt-in", "gate": "Enable the MCP transport on the daemon and choose validated context packs in the client workspace."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["mcp-handshake-test", "mcp-tools-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["mcp-handshake-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "daemon-auth-boundary", "summary": "MCP runs behind the daemon's existing optional auth boundary and shared port; it is not an untrusted-network service and does not add tenant isolation.", "severity": "limitation", "reference": "docs/guides/context-packs.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Context-pack files and validation results are durable files; MCP sessions are transport-scoped and clean up on disconnect rather than persisting partial state.",
+        "restartBehavior": "Context packs reload from repository files and revalidate; MCP sessions must reconnect and re-establish handshake state.",
+        "recoveryProcedure": "docs/guides/context-packs.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "MCP handshake, tool/resource JSON contracts, and v2 context-pack schema follow the supported release window; additive JSON fields are compatible and breaking changes require migration.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "MCP clients and the daemon share the trusted private network and existing daemon auth boundary.", "requiredControls": ["Keep the daemon port on the private network.", "Configure HTTP Basic Auth or RBAC where operator policy requires it."], "residualRisk": "MCP is reachable through the daemon HTTP boundary without TLS or tenant isolation; resources can expose repository and state data to any caller that passes the optional auth boundary.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["mcp-context-packs"],
+        "evidence": [
+          {"id": "mcp-handshake-test", "kind": "test", "path": "mcp_test.go", "name": "TestMCPHandshake", "command": "go test -count=1 -run '^TestMCPHandshake$' ."},
+          {"id": "mcp-tools-test", "kind": "test", "path": "mcp_test.go", "name": "TestMCPToolsCall_RealResources", "command": "go test -count=1 -run '^TestMCPToolsCall_RealResources$' ."},
+          {"id": "context-packs-doc", "kind": "doc", "path": "docs/guides/context-packs.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/guides/context-packs.md",
+        "contracts": ["docs/reference/json-contracts.md"],
+        "operations": ["docs/operations/authentication.md"],
+        "adrs": ["docs/adr/0003-project-workflow-ux.md"],
+        "relatedCapabilities": ["content-store", "dataset-analysis"]
+      }
+    },
+    {
+      "id": "dataset-analysis",
+      "name": "Dataset diff, lineage, and impact analysis",
+      "area": "data-plane",
+      "summary": "Read-only dataset diff, lineage, and impact commands over durable state with pagination, rename detection, missing-evidence reporting, and machine-readable contracts.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["dataset-diff-test", "dataset-lineage-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["dataset-diff-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "read-only-analysis", "summary": "Analysis commands are read-only and report missing lineage evidence explicitly; they never create commits or infer missing provenance.", "severity": "caveat", "reference": "docs/guides/dataset-analysis.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "rebuildable",
+        "crashBehavior": "Analysis has no authoritative state of its own; views and reverse provenance indexes rebuild from durable repository, job, and manifest state.",
+        "restartBehavior": "No analysis state must survive; commands reload durable commits, jobs, and manifests and report explicit gaps when evidence is absent.",
+        "recoveryProcedure": "docs/guides/dataset-analysis.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Dataset diff, lineage, impact, pagination, and error contracts follow the supported release window; additive response fields are compatible and breaking changes require migration.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Analysis clients query the private daemon HTTP API and CLI.", "requiredControls": ["Keep the daemon port on the private network.", "Apply operator authentication where required."], "residualRisk": "Analysis exposes repository and job lineage metadata through the optional daemon auth boundary without TLS or tenant isolation.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["dataset-analysis"],
+        "evidence": [
+          {"id": "dataset-diff-test", "kind": "test", "path": "api_dataset_test.go", "name": "TestDatasetDiffRevisionsRenamesAndPagination", "command": "go test -count=1 -run '^TestDatasetDiffRevisionsRenamesAndPagination$' ."},
+          {"id": "dataset-lineage-test", "kind": "test", "path": "api_dataset_test.go", "name": "TestDatasetLineageMultiStageAndMissingEvidence", "command": "go test -count=1 -run '^TestDatasetLineageMultiStageAndMissingEvidence$' ."},
+          {"id": "dataset-analysis-doc", "kind": "doc", "path": "docs/guides/dataset-analysis.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/guides/dataset-analysis.md",
+        "contracts": ["docs/reference/dataset-analysis-contracts.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/guides/dataset-exploration.md"],
+        "adrs": ["docs/adr/0010-reverse-provenance-index.md"],
+        "relatedCapabilities": ["content-store", "replay-reproduce", "observability-diagnostics"]
+      }
+    },
+    {
+      "id": "dataset-contracts",
+      "name": "Versioned dataset contracts, compatibility, expectations, and drift",
+      "area": "data-quality",
+      "summary": "Immutable versioned declarative dataset contracts with strict validation, canonical hashing, selector bindings, compatibility modes, expectation checks, drift evaluation, and quality-hook evidence.",
+      "maturity": "Stable",
+      "activation": {"mode": "opt-in", "gate": "Create and apply a sandman.contracts/v1 DatasetContract to dataset selectors."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["contracts-parse-test", "contracts-api-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["contracts-api-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "immutable-versioned-contracts", "summary": "Contracts are immutable and versioned; schema or expectation changes create new contract versions, and drift policy is explicit rather than auto-coercing data.", "severity": "caveat", "reference": "docs/guides/dataset-contracts.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Contract documents, versions, bindings, evaluation records, and quality-hook evidence are durable; interrupted evaluation reconciles through durable job and contract state.",
+        "restartBehavior": "Contracts, versions, bindings, and evaluation results reload; canonical hashes revalidate persisted documents.",
+        "recoveryProcedure": "docs/guides/dataset-contracts.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "Dataset contract schema, compatibility modes, expectation diagnostics, drift reports, and API/CLI JSON contracts follow the supported release window; contract schema changes version explicitly.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Contract authors and evaluators use the private daemon API, CLI, and pipeline execution boundary.", "requiredControls": ["Keep the daemon port on the private network.", "Apply operator authentication where required."], "residualRisk": "Contract documents and drift results are exposed through the optional daemon auth boundary without TLS or tenant isolation; contract reads are read-only but reveal dataset schemas.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["dataset-contracts"],
+        "evidence": [
+          {"id": "contracts-parse-test", "kind": "test", "path": "internal/contracts/contracts_test.go", "name": "TestParseStrictValidationAndCanonicalHash", "command": "go test -count=1 -run '^TestParseStrictValidationAndCanonicalHash$' ./internal/contracts"},
+          {"id": "contracts-api-test", "kind": "test", "path": "api_contracts_test.go", "name": "TestContractAPICRUDVersionsBindingsStatusAndEvaluation", "command": "go test -count=1 -run '^TestContractAPICRUDVersionsBindingsStatusAndEvaluation$' ."},
+          {"id": "contracts-doc", "kind": "doc", "path": "docs/guides/dataset-contracts.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/guides/dataset-contracts.md",
+        "contracts": ["docs/dataset-contract.schema.json", "docs/dataset-drift.schema.json", "docs/reference/json-contracts.md"],
+        "operations": ["docs/guides/promotion.md"],
+        "adrs": ["docs/adr/0011-dataset-contracts.md"],
+        "relatedCapabilities": ["quality-gates-outcomes", "dataset-analysis", "dataset-promotion"]
+      }
+    },
+    {
+      "id": "identity-rbac-sessions-oidc",
+      "name": "Project-scoped identity, RBAC, local sessions, and OIDC",
+      "area": "security",
+      "summary": "Bounded opt-in auth.mode=rbac slice with durable local principals and service accounts, hashed service tokens, scoped role bindings, in-memory Bearer/cookie sessions, bounded OIDC authorization-code+PKCE login, invitations, lifecycle, and security audit.",
+      "maturity": "Preview",
+      "activation": {"mode": "opt-in", "gate": "Configure auth.mode=rbac with operator principals, workspace role bindings, and optional provider records for OIDC."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "limited", "conditions": ["Bounded opt-in slice with partial route authorization; private-network deployment only, no daemon TLS or tenant isolation."], "evidenceRefs": ["rbac-test", "oidc-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "limited", "conditions": ["Sessions are daemon-local in-memory state and vanish on restart; durable identity state is one control-plane state directory."], "evidenceRefs": ["token-lifecycle-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "partial-route-authorization", "summary": "Only routes wired to the permission chokepoint enforce resource authorization; many route families authenticate without resource authorization, so rbac is not a claim of complete isolation.", "severity": "blocking", "reference": "docs/operations/authentication.md"},
+        {"id": "in-memory-sessions", "summary": "Local Bearer and OIDC browser cookie sessions are in memory only, expire by bounded absolute/idle timeouts, and are lost on daemon restart; they are never persisted or backed up.", "severity": "limitation", "reference": "docs/operations/authentication.md"},
+        {"id": "no-daemon-tls-or-tenancy", "summary": "There is no daemon TLS, trusted-proxy header auth, complete route authorization, or physical tenant isolation; workspace scope remains policy scope.", "severity": "limitation", "reference": "docs/operations/authentication.md"},
+        {"id": "oidc-external-idp-unqualified", "summary": "OIDC determinism is tested with an in-process fake provider; live external identity-provider interoperability and adversarial security qualification are not recorded.", "severity": "caveat", "reference": "docs/architecture/feature-boundaries.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Durable identity state under identity/ uses atomic writes; local sessions are in memory and lost on crash, while principals, tokens, provider records, invitations, and bindings remain durable.",
+        "restartBehavior": "Principals, hashed tokens, scoped bindings, provider configuration, invitations, and audit records reload; all sessions require re-authentication after restart.",
+        "recoveryProcedure": "docs/operations/authentication.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config", "events"],
+        "supportWindow": "current-release-only",
+        "migrationPath": "documented-when-feasible",
+        "statement": "The bounded rbac, session, token, invitation, and OIDC slice is a real contract in the current release but may evolve as route authorization coverage and identity actor wiring stabilize; breaking changes get release notes and migration guidance where feasible. Deferred full identity and tenancy design carries no compatibility promise.",
+        "exceptions": ["No compatibility promise applies to deferred route-authorization parity, live IdP integration, durable/distributed sessions, or tenant isolation."]
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Operators, browsers, service clients, and OIDC callbacks run on the private network with an optional external TLS-terminating proxy.", "requiredControls": ["Keep the daemon port on the private network.", "Configure auth.mode=rbac and strong operator credentials.", "Terminate TLS in front of cookie sessions for non-loopback traffic.", "Use exact redirect URIs and non-secret provider configuration."], "residualRisk": "There is no daemon TLS, trusted-proxy header auth, complete route authorization, or tenant isolation; partial route coverage can create false isolation, sessions are daemon-local, and a compromised or misconfigured IdP can assert identities.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "rbac-test", "kind": "test", "path": "identity_access_test.go", "name": "TestRBACProjectScopedAuthorizationAcrossProjectsAndServices", "command": "go test -count=1 -run '^TestRBACProjectScopedAuthorizationAcrossProjectsAndServices$' ."},
+          {"id": "token-lifecycle-test", "kind": "test", "path": "identity_access_test.go", "name": "TestTokenLifecycleRevocationRotationAndPrincipalDisable", "command": "go test -count=1 -run '^TestTokenLifecycleRevocationRotationAndPrincipalDisable$' ."},
+          {"id": "oidc-test", "kind": "test", "path": "multiuser_oidc_test.go", "name": "TestOIDCInviteOnlyProvisioningAndAuditRedaction", "command": "go test -count=1 -run '^TestOIDCInviteOnlyProvisioningAndAuditRedaction$' ."},
+          {"id": "identity-auth-doc", "kind": "doc", "path": "docs/operations/authentication.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/operations/authentication.md",
+        "contracts": ["docs/architecture/feature-boundaries.md", "docs/concepts/workspace-model.md"],
+        "operations": ["docs/operations/authentication.md"],
+        "adrs": ["docs/adr/0015-project-scoped-identity-and-access.md", "docs/adr/0016-multiuser-sessions-oidc.md"],
+        "relatedCapabilities": ["auth-security-secrets", "deployment-approvals"]
+      }
+    },
+    {
+      "id": "deployment-approvals",
+      "name": "Deployment approvals and deterministic risk gates",
+      "area": "data-lifecycle",
+      "summary": "Bounded multi-stage promotion approval requests, decisions, quorum/expiry, single-use consumption, deterministic fail-closed risk gates over frozen plan evidence, and approval events.",
+      "maturity": "Preview",
+      "activation": {"mode": "opt-in", "gate": "Configure destination policies.promotion approval stages and risk gates; set approvals_require_identity where an actor is required."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "limited", "conditions": ["Bounded promotion approval slice; production actor resolution currently uses the legacy Basic compatibility principal and is not fully wired to RBAC session/token principals."], "evidenceRefs": ["approval-consume-test", "approval-risk-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "limited", "conditions": ["Approval state is durable under approvals/ in one control-plane state directory; same-repository promotion only."], "evidenceRefs": ["approval-crash-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "partial-actor-identity-resolution", "summary": "Approval actor resolution is not fully wired to RBAC session and service-token principals; the production path resolves the legacy Basic credential to one compatibility principal.", "severity": "limitation", "reference": "docs/architecture/feature-boundaries.md"},
+        {"id": "same-repository-promotion-only", "summary": "Approvals gate same-repository branch compare-and-swap promotion and rollback; cross-repository promotion is refused.", "severity": "limitation", "reference": "docs/guides/promotion.md"},
+        {"id": "self-and-override-guards", "summary": "Self-approval and override-actor approval are rejected by default; quorum, ordering, expiry, invalidation, and single-use consumption are enforced.", "severity": "caveat", "reference": "docs/architecture/deployment-approvals-and-risk-gates.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Approval requests, decisions, consumption records, and risk-gate evidence references are durable; interrupted consumption reconciles idempotently without double promotion.",
+        "restartBehavior": "Approvals state, decisions, expiry/order state, and consumption records reload from approvals/; atomic promotion consumption survives crash and retry.",
+        "recoveryProcedure": "docs/guides/promotion.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "events"],
+        "supportWindow": "current-release-only",
+        "migrationPath": "documented-when-feasible",
+        "statement": "The bounded approval and risk-gate slice is a real contract in the current release but may evolve as actor identity wiring and policy enforcement stabilize; breaking changes get release notes and migration guidance where feasible. Deferred full activation design carries no compatibility promise.",
+        "exceptions": ["Full production approval authorization design and RBAC actor wiring are deferred."]
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Approval requesters and approvers operate on the private daemon network with configured operator authentication.", "requiredControls": ["Keep the daemon port on the private network.", "Configure destination approval policy and distinct requester/approver principals.", "Require an authenticated actor where approvals_require_identity applies."], "residualRisk": "Actor identity is partially wired to legacy Basic compatibility principals; there is no daemon TLS or tenant isolation, and approval decisions rely on the host/daemon state remaining uncompromised.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "approval-consume-test", "kind": "test", "path": "api_promote_approvals_test.go", "name": "TestPromotionApprovalApproveConsumeAudit", "command": "go test -count=1 -run '^TestPromotionApprovalApproveConsumeAudit$' ."},
+          {"id": "approval-risk-test", "kind": "test", "path": "api_promote_approvals_test.go", "name": "TestPromotionRiskGatesFailClosedOverrideAndWorkspaceValidation", "command": "go test -count=1 -run '^TestPromotionRiskGatesFailClosedOverrideAndWorkspaceValidation$' ."},
+          {"id": "approval-crash-test", "kind": "test", "path": "api_promote_approvals_test.go", "name": "TestPromotionApprovalConsumptionSurvivesCrashAndRetry", "command": "go test -count=1 -run '^TestPromotionApprovalConsumptionSurvivesCrashAndRetry$' ."}
+        ]
+      },
+      "links": {
+        "authority": "docs/guides/promotion.md",
+        "contracts": ["docs/architecture/feature-boundaries.md", "docs/architecture/deployment-approvals-and-risk-gates.md"],
+        "operations": ["docs/operations/state-ownership.md", "docs/guides/promotion.md"],
+        "adrs": ["docs/adr/0004-dataset-promotion.md"],
+        "relatedCapabilities": ["dataset-promotion", "identity-rbac-sessions-oidc", "deployment-approvals-design"]
+      }
+    },
+    {
+      "id": "dataset-replication",
+      "name": "Cross-installation dataset replication (bounded selected path)",
+      "area": "data-lifecycle",
+      "summary": "Bounded destination-initiated one-way pull of immutable origin-qualified dataset revisions with pinned peer identity, scoped read-only source grants, signed manifests, incremental resume, verification, materialization, and recovery journals.",
+      "maturity": "Preview",
+      "activation": {"mode": "opt-in", "gate": "Configure a pinned peer installation/key/fingerprint, a scoped read-only source grant secret, and an explicit replication link."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "limited", "conditions": ["Bounded selected pull path only; non-production-qualified and no WAN or split-brain qualification."], "evidenceRefs": ["replication-api-test", "replication-resume-test"]},
+        {"kind": "transport", "id": "pinned-tls-or-loopback-http", "status": "limited", "conditions": ["HTTPS with pinned certificate or system CA verification, or explicit loopback HTTP for local operation; SSRF/redirect/userinfo/path refusals apply."], "evidenceRefs": ["replication-api-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "one-way-pull-only", "summary": "No active-active, multi-writer, bidirectional sync, automatic merge, or cross-installation promotion; materialization is an explicit local operator action.", "severity": "blocking", "reference": "docs/guides/dataset-replication.md"},
+        {"id": "deferred-production-trust", "summary": "Request signing/mTLS, key-rotation overlap chains, revocation propagation, automatic source assessment, and WAN qualification remain deferred.", "severity": "limitation", "reference": "docs/architecture/dataset-replication-and-trust.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Durable replication journals reconcile interrupted apply and materialization idempotently on startup and before syncs; partial staging resumes by byte offset or is discarded on mismatch and verification failures fail closed.",
+        "restartBehavior": "Durable replication state, peers, grants metadata, cursors, journals, and staging progress reload; verified local CAS blobs are reused and source key pins are revalidated.",
+        "recoveryProcedure": "docs/guides/dataset-replication.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "events"],
+        "supportWindow": "current-release-only",
+        "migrationPath": "documented-when-feasible",
+        "statement": "The bounded selected replication path is a real contract in the current release; it may change as replication stabilizes, with release notes and migration guidance where feasible. Deferred full-scope replication and trust design carries no compatibility promise.",
+        "exceptions": ["No compatibility promise applies to deferred bidirectional, multi-writer, key-rotation, or WAN replication features."]
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Replication peers are pinned out of band by installation identity, key id, public key, and fingerprint; source grants are scoped read-only tokens stored as hashes.", "requiredControls": ["Pin peer keys and fingerprints.", "Configure scoped source grants.", "Use pinned TLS verification or explicit loopback HTTP."], "residualRisk": "No mTLS, request signing, key-rotation overlap chains, or revocation propagation; the deployment is not qualified for WAN or untrusted network operation, and destination source endpoints bypass operator session auth only through grant authentication.", "environmentIds": ["linux-amd64", "pinned-tls-or-loopback-http"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "replication-api-test", "kind": "test", "path": "api_replication_test.go", "name": "TestReplicationHTTPAPISourceDestinationEndToEnd", "command": "go test -count=1 -run '^TestReplicationHTTPAPISourceDestinationEndToEnd$' ."},
+          {"id": "replication-resume-test", "kind": "test", "path": "internal/replication/replication_test.go", "name": "TestIncrementalReplicationProvenanceAndIdempotentReplay", "command": "go test -count=1 -run '^TestIncrementalReplicationProvenanceAndIdempotentReplay$' ./internal/replication"},
+          {"id": "replication-trust-test", "kind": "test", "path": "internal/replication/replication_test.go", "name": "TestIdentityConflictSignatureTamperAndTrust", "command": "go test -count=1 -run '^TestIdentityConflictSignatureTamperAndTrust$' ./internal/replication"},
+          {"id": "replication-doc", "kind": "doc", "path": "docs/guides/dataset-replication.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/guides/dataset-replication.md",
+        "contracts": ["docs/architecture/dataset-replication-and-trust.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/architecture/feature-boundaries.md", "docs/operations/state-ownership.md"],
+        "adrs": ["docs/adr/0024-cross-installation-dataset-replication.md"],
+        "relatedCapabilities": ["content-store", "dataset-replication-design", "shared-object-storage"]
+      }
+    },
+    {
+      "id": "shared-object-storage",
+      "name": "Shared object-store backend and CAS mirror migration (bounded filesystem slice)",
+      "area": "data-plane",
+      "summary": "Bounded opt-in daemon-written filesystem object-store mirror of the authoritative local CAS with resumable migration journal, verified atomic no-clobber publish, verify/repair/rollback, and read-only backend view.",
+      "maturity": "Preview",
+      "activation": {"mode": "opt-in", "gate": "Create objectstore/config.json with enabled true and a dedicated filesystem root outside the daemon state directory."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "limited", "conditions": ["Filesystem backend only; local CAS remains sole authority and mirror objects are derived and rebuildable."], "evidenceRefs": ["objectstore-api-test", "objectstore-migration-test"]},
+        {"kind": "storage", "id": "local-filesystem", "status": "limited", "conditions": ["Operator-provided dedicated filesystem root with daemon access; mount credentials and OS access are operator concerns."], "evidenceRefs": ["objectstore-disabled-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "filesystem-backend-only", "summary": "Only the bounded filesystem mirror backend is implemented; cloud/S3/GCS/Azure mirror drivers and worker direct read or peer transfer remain out of scope.", "severity": "limitation", "reference": "docs/operations/shared-object-storage.md"},
+        {"id": "local-cas-sole-authority", "summary": "The mirror is derived state and never imported as authority or backup; local CAS remains the sole authority and restore reconciles the mirror by verification or backfill.", "severity": "limitation", "reference": "docs/operations/shared-object-storage.md"},
+        {"id": "no-worker-direct-read", "summary": "Locality hints for the shared mirror are advisory and fail closed with worker_direct_read_unsupported; workers do not read the mirror directly.", "severity": "caveat", "reference": "docs/architecture/feature-boundaries.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "rebuildable",
+        "crashBehavior": "The mirror is derived state; resumable migration journals reconcile interrupted copies, verification failures fail closed, and corrupt journals refuse recovery rather than importing mirror content.",
+        "restartBehavior": "Config and migration journal reload from objectstore/; the mirror can be lost and rebuilt by verification or idempotent backfill from local CAS.",
+        "recoveryProcedure": "docs/operations/shared-object-storage.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "current-release-only",
+        "migrationPath": "documented-when-feasible",
+        "statement": "The bounded filesystem mirror, migration journal, and verify/repair/rollback slice is a real contract in the current release but may change as shared storage stabilizes; breaking changes get release notes and migration guidance where feasible. Deferred worker transfer and cloud mirror design carries no compatibility promise.",
+        "exceptions": ["Deferred worker-to-worker digest reads, shared read transports, and live cloud mirror drivers have no compatibility promise."]
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "The opt-in mirror is written by the daemon to an operator-supplied filesystem root on the private deployment boundary.", "requiredControls": ["Keep the daemon port private.", "Use a dedicated mirror root outside the daemon state directory with operator-managed filesystem permissions.", "Treat mount credentials and OS access as operator controls."], "residualRisk": "The daemon user can read and write the mirror root; the backend provides no encryption or remote credential isolation, and the mirror is not a backup or authority.", "environmentIds": ["linux-amd64", "local-filesystem"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "objectstore-api-test", "kind": "test", "path": "objectstore_test.go", "name": "TestObjectStoreAPIMigrationBackupGCAndRollback", "command": "go test -count=1 -run '^TestObjectStoreAPIMigrationBackupGCAndRollback$' ."},
+          {"id": "objectstore-disabled-test", "kind": "test", "path": "objectstore_test.go", "name": "TestObjectStoreDisabledMigrationAndValidation", "command": "go test -count=1 -run '^TestObjectStoreDisabledMigrationAndValidation$' ."},
+          {"id": "objectstore-migration-test", "kind": "test", "path": "internal/objectstore/migration_test.go", "name": "TestMigrateResumableIdempotentAndBounded", "command": "go test -count=1 -run '^TestMigrateResumableIdempotentAndBounded$' ./internal/objectstore"},
+          {"id": "shared-storage-doc", "kind": "doc", "path": "docs/operations/shared-object-storage.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/operations/shared-object-storage.md",
+        "contracts": ["docs/architecture/shared-object-storage-and-transfer.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/operations/state-ownership.md", "docs/operations/storage-retention.md", "docs/operations/backup.md"],
+        "adrs": ["docs/adr/0014-transfer-and-locality-decision.md"],
+        "relatedCapabilities": ["content-store", "shared-object-storage-design", "placement-locality-and-predictive-hints"]
+      }
+    },
+    {
+      "id": "federated-execution-prototype",
+      "name": "Federated execution prototype (in-process fake peers)",
+      "area": "execution",
+      "summary": "Isolated in-process fake-peer prototype for selected federated execution scenarios: deterministic identity/enrollment, capability negotiation, placement refusal/explain, two-sided quotas, fenced leases, and result verification with memory-only state.",
+      "maturity": "Experimental",
+      "activation": {"mode": "test-only", "gate": "In-process internal/federation package; daemon exposes only an opt-in read-only federation status endpoint."},
+      "supportedEnvironments": [
+        {"kind": "runtime", "id": "in-process-fake-peer", "status": "limited", "conditions": ["Evaluation only: deterministic fake peers in process; no network listener, live peers, durable state, or production deployment."], "evidenceRefs": ["federation-status-test", "federation-placement-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "no-live-federation", "summary": "Prototype has no network listeners, durable enrollments/grants/leases, or live remote workers; capability and provider declarations are not attestation.", "severity": "blocking", "reference": "docs/architecture/federated-execution-prototype.md"},
+        {"id": "memory-only-state", "summary": "Prototype state is in memory only and is lost on process restart; there is no production recovery procedure.", "severity": "limitation", "reference": "docs/architecture/federated-execution-prototype.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "ephemeral",
+        "crashBehavior": "No durable capability state exists; in-memory prototype state is lost on process crash or exit.",
+        "restartBehavior": "Fake peers, enrollments, grants, leases, and audit state must be recreated; there is no recovery procedure.",
+        "recoveryProcedure": null
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts"],
+        "supportWindow": "none",
+        "migrationPath": "none",
+        "statement": "No compatibility guarantee applies; prototype APIs, flags, scenarios, and state may change or be removed without a deprecation path. Evaluation and development only.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "The only daemon surface is an opt-in read-only status endpoint under the existing private-network daemon boundary.", "requiredControls": ["Keep the daemon port on the private network.", "Apply operator authentication where required."], "residualRisk": "No live federation transport, mTLS, remote peer authentication, secret payload delivery, or durable trust state exists in the prototype.", "environmentIds": ["in-process-fake-peer"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "federation-status-test", "kind": "test", "path": "api_federation_test.go", "name": "TestFederationStatusAPIDefaultOffAndOptIn", "command": "go test -count=1 -run '^TestFederationStatusAPIDefaultOffAndOptIn$' ."},
+          {"id": "federation-placement-test", "kind": "test", "path": "internal/federation/placement_test.go", "name": "TestPlacementAndIdempotencyWithRedactedExplain", "command": "go test -count=1 -run '^TestPlacementAndIdempotencyWithRedactedExplain$' ./internal/federation"},
+          {"id": "federation-enrollment-test", "kind": "test", "path": "internal/federation/enrollment_test.go", "name": "TestEnrollmentTokenLifecycleFailsClosed", "command": "go test -count=1 -run '^TestEnrollmentTokenLifecycleFailsClosed$' ./internal/federation"},
+          {"id": "federation-doc", "kind": "doc", "path": "docs/architecture/federated-execution-prototype.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/architecture/federated-execution-prototype.md",
+        "contracts": ["docs/architecture/federated-execution-and-remote-trust.md", "docs/architecture/feature-boundaries.md"],
+        "operations": ["docs/architecture/feature-boundaries.md"],
+        "adrs": [],
+        "relatedCapabilities": ["federated-execution-design", "worker-fleet-placement-draining", "placement-locality-and-predictive-hints"]
+      }
+    },
+    {
+      "id": "capacity-planning",
+      "name": "Capacity planning report, history, forecast, and diagnosis",
+      "area": "operations",
+      "summary": "Bounded opt-in capacity observability with point-in-time report, history segments, sampling status, deterministic forecast projections, diagnosis, and explicit missing/stale/unknown states.",
+      "maturity": "Preview",
+      "activation": {"mode": "opt-in", "gate": "Configure capacity/config.json history and sampling; the point-in-time report remains read-only and advisory."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "limited", "conditions": ["Single-host/loopback evidence with bounded history segments; report and forecasts are advisory only, not an admission authority."], "evidenceRefs": ["capacity-api-test", "capacity-history-test", "capacity-forecast-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "advisory-only", "summary": "Capacity history and forecasts are observability evidence only; they never reserve capacity, gate admission, change quotas, or alter placement safety.", "severity": "limitation", "reference": "docs/operations/capacity-planning.md"},
+        {"id": "unknown-without-history", "summary": "Forecasts require configured historical samples; without them trend is explicitly unknown and missing observations are listed rather than fabricated as healthy zeros.", "severity": "caveat", "reference": "docs/operations/capacity-planning.md"},
+        {"id": "single-host-evidence", "summary": "The bounded slice has single-host/loopback evidence limits; multi-cluster and autoscaling capacity management remain design targets.", "severity": "limitation", "reference": "docs/architecture/feature-boundaries.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Capacity config, bounded history segments, and collector state are durable; interrupted sampling records gaps and keeps the report usable with explicit missing state.",
+        "restartBehavior": "Config, history segments, and collector status reload; stale or insufficient history is reported explicitly rather than reused as fresh.",
+        "recoveryProcedure": "docs/operations/capacity-planning.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "current-release-only",
+        "migrationPath": "documented-when-feasible",
+        "statement": "The bounded capacity report, history, sampling, forecast, and diagnosis contract is a real contract in the current release but may change as capacity management stabilizes; breaking changes get release notes and migration guidance where feasible. Deferred predictive scheduling and autoscaling design carries no compatibility promise.",
+        "exceptions": ["History files and forecast policy versions are additive/versioned; deferred admission or autoscaling behavior is not promised."]
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Capacity status, history, and diagnosis are accessed by operators through the private daemon API and CLI.", "requiredControls": ["Keep the daemon port on the private network.", "Apply operator authentication where required."], "residualRisk": "Capacity views expose fleet, quota, storage, and worker metadata through the optional daemon auth boundary without TLS or tenant isolation; advisory reports do not enforce capacity actions.", "environmentIds": ["linux-amd64"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "capacity-api-test", "kind": "test", "path": "capacity_test.go", "name": "TestCapacityAPIReportJSONContract", "command": "go test -count=1 -run '^TestCapacityAPIReportJSONContract$' ."},
+          {"id": "capacity-history-test", "kind": "test", "path": "capacity_history_test.go", "name": "TestCapacityHistorySamplingBoundsQueryAndRecovery", "command": "go test -count=1 -run '^TestCapacityHistorySamplingBoundsQueryAndRecovery$' ."},
+          {"id": "capacity-forecast-test", "kind": "test", "path": "capacity_forecast_test.go", "name": "TestCapacityDiagnosisFindingsEvidenceOrderingAndBounds", "command": "go test -count=1 -run '^TestCapacityDiagnosisFindingsEvidenceOrderingAndBounds$' ."},
+          {"id": "capacity-doc", "kind": "doc", "path": "docs/operations/capacity-planning.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/operations/capacity-planning.md",
+        "contracts": ["docs/architecture/feature-boundaries.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/operations/state-ownership.md", "docs/operations/capacity-planning.md"],
+        "adrs": [],
+        "relatedCapabilities": ["capacity-management-design", "placement-locality-and-predictive-hints", "disk-pressure", "quotas"]
+      }
+    },
+    {
+      "id": "disk-pressure",
+      "name": "Disk-pressure detection, admission pause, and safe reclaim",
+      "area": "operations",
+      "summary": "Bounded opt-in disk-pressure state machine with hysteresis, admission pause, safe reclaim, fault handling, persistence, and recovery.",
+      "maturity": "Preview",
+      "activation": {"mode": "opt-in", "gate": "Configure disk-pressure thresholds and detection in daemon disk-pressure configuration."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "limited", "conditions": ["Opt-in bounded disk-pressure handling with safe reclaim only; threshold configuration and persistence are explicit."], "evidenceRefs": ["diskpressure-test", "diskpressure-config-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "opt-in-safe-reclaim", "summary": "Disk-pressure detection and admission pause are opt-in, and reclaim is bounded to safe eligible state; it does not act as a general filesystem cleanup tool.", "severity": "limitation", "reference": "docs/operations/disk-pressure.md"},
+        {"id": "hysteresis-and-explicit-state", "summary": "The state machine uses hysteresis and persists pressure state; recovery and fault behavior fail closed rather than deleting protected state.", "severity": "caveat", "reference": "docs/operations/disk-pressure.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Disk-pressure state and configuration are persisted; interrupted reclaim or fault paths preserve protected state and reconcile on restart.",
+        "restartBehavior": "Configured thresholds and persisted pressure state reload; admission pause state reconciles with current disk observations.",
+        "recoveryProcedure": "docs/operations/disk-pressure.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "persisted-state", "config"],
+        "supportWindow": "current-release-only",
+        "migrationPath": "documented-when-feasible",
+        "statement": "The bounded opt-in disk-pressure detection, admission pause, and safe-reclaim contract is a real contract in the current release but may evolve as storage handling stabilizes; breaking changes get release notes and migration guidance where feasible.",
+        "exceptions": ["Automatic capacity or filesystem cleanup beyond documented safe reclaim is not promised."]
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Disk-pressure configuration and status are managed by operators through the private daemon boundary.", "requiredControls": ["Keep the daemon port on the private network.", "Protect the daemon state directory and reclaimable roots with operator filesystem permissions."], "residualRisk": "The daemon user can delete only documented reclaimable state; a host-root actor can bypass guards, and state reports do not protect against external filesystem corruption.", "environmentIds": ["linux-amd64"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": ["retention-gc-storage"],
+        "evidence": [
+          {"id": "diskpressure-test", "kind": "test", "path": "diskpressure_test.go", "name": "TestDiskPressureHysteresisPauseSafeReclaimFaultAndRecovery", "command": "go test -count=1 -run '^TestDiskPressureHysteresisPauseSafeReclaimFaultAndRecovery$' ."},
+          {"id": "diskpressure-config-test", "kind": "test", "path": "diskpressure_test.go", "name": "TestDiskPressureConfigAPIValidationAndPersistence", "command": "go test -count=1 -run '^TestDiskPressureConfigAPIValidationAndPersistence$' ."},
+          {"id": "diskpressure-doc", "kind": "doc", "path": "docs/operations/disk-pressure.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/operations/disk-pressure.md",
+        "contracts": ["docs/operations/storage-retention.md", "docs/reference/json-contracts.md"],
+        "operations": ["docs/operations/state-ownership.md", "docs/operations/disk-pressure.md"],
+        "adrs": [],
+        "relatedCapabilities": ["retention-gc-storage", "capacity-planning"]
+      }
+    },
+    {
+      "id": "placement-locality-and-predictive-hints",
+      "name": "Predictive headroom and locality-aware placement hints",
+      "area": "fleet",
+      "summary": "Opt-in placement-policy-v2 predictive headroom from capacity history and placement-policy-v3 modeled locality transfer-cost hints with strict refusals and fail-closed object-store hints.",
+      "maturity": "Preview",
+      "activation": {"mode": "opt-in", "gate": "Configure placement-policy-v2 (requires capacity history) or placement-policy-v3 (requires locality hints) in the placement policy configuration."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "limited", "conditions": ["Bounded opt-in policies; v3 locality costs are modeled with observed false, and object-store hints fail closed with worker_direct_read_unsupported."], "evidenceRefs": ["placement-v2-test", "locality-v3-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "predictive-requires-history", "summary": "placement-policy-v2 predictive headroom requires a contiguous capacity history window; unknown, stale, or strict modes fail closed without inventing load or subtracting headroom.", "severity": "limitation", "reference": "docs/operations/worker-placement.md"},
+        {"id": "modeled-locality-not-observed", "summary": "placement-policy-v3 transfer costs are modeled (observed false) and advisory; there is no worker direct read transport, and shared-mirror locality hints fail closed.", "severity": "limitation", "reference": "docs/operations/worker-placement.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "rebuildable",
+        "crashBehavior": "Placement policy decisions are derived from host, capacity, and object-store state; interrupted capacity history sampling records gaps and policies rebuild from durable inputs.",
+        "restartBehavior": "Policy configuration reloads; host inventory and capacity history rebuild from worker heartbeats and durable history, while stale inputs are treated as unknown.",
+        "recoveryProcedure": "docs/operations/worker-placement.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "config"],
+        "supportWindow": "current-release-only",
+        "migrationPath": "documented-when-feasible",
+        "statement": "The bounded opt-in v2 predictive-headroom and v3 locality-cost placement policies are real contracts in the current release but may change as placement evolves; breaking changes get release notes and migration guidance where feasible. Policy v1 remains the stable default contract.",
+        "exceptions": ["Worker-to-worker direct read and peer transfer are not implemented and carry no compatibility promise."]
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Placement policy configuration and explain output are accessed through the private daemon and worker boundary.", "requiredControls": ["Keep the daemon port on the private network.", "Configure capacity history sampling for v2 and locality hints only on trusted storage."], "residualRisk": "Locality and headroom signals are modeled or derived, not proof of data locality or capacity; the daemon has no TLS or per-worker identity, and shared-mirror hints are fail-closed.", "environmentIds": ["linux-amd64"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "placement-v2-test", "kind": "test", "path": "placement_v2_test.go", "name": "TestPlacementPolicyV2PredictiveHeadroomAndLabels", "command": "go test -count=1 -run '^TestPlacementPolicyV2PredictiveHeadroomAndLabels$' ."},
+          {"id": "locality-v3-test", "kind": "test", "path": "locality_cost_test.go", "name": "TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal", "command": "go test -count=1 -run '^TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal$' ."},
+          {"id": "locality-explain-test", "kind": "test", "path": "locality_cost_test.go", "name": "TestExplainPlacementV3LocalityPlanAndRefusal", "command": "go test -count=1 -run '^TestExplainPlacementV3LocalityPlanAndRefusal$' ."},
+          {"id": "locality-placement-doc", "kind": "doc", "path": "docs/operations/worker-placement.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/operations/worker-placement.md",
+        "contracts": ["docs/architecture/feature-boundaries.md", "docs/operations/capacity-planning.md", "docs/architecture/shared-object-storage-and-transfer.md"],
+        "operations": ["docs/operations/worker-placement.md", "docs/operations/shared-object-storage.md"],
+        "adrs": ["docs/adr/0014-transfer-and-locality-decision.md"],
+        "relatedCapabilities": ["worker-fleet-placement-draining", "capacity-planning", "shared-object-storage"]
+      }
+    },
+    {
+      "id": "gpu-placement-and-execution",
+      "name": "GPU placement, exclusive device allocation, and quota accounting",
+      "area": "execution",
+      "summary": "GPU inventory advertisement, hard GPU placement fit, exclusive concrete device allocation (never all devices), pipeline resourceRequests.gpu binding, GPU quota counts, and explain output for NVIDIA-capable workers.",
+      "maturity": "Stable",
+      "activation": {"mode": "opt-in", "gate": "Start a worker with -label gpu and -gpu device selection and declare resourceRequests.gpu on the pipeline transform."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "limited", "conditions": ["Requires NVIDIA-capable worker hosts with registered GPU inventory; local unplaced runs requesting GPUs fail provisioning explicitly, and checked-in tests cover deterministic placement, allocation, and quota behavior rather than live GPU container execution."], "evidenceRefs": ["gpu-allocation-test", "gpu-spread-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "nvidia-worker-required", "summary": "GPU work requires a registered execution host advertising NVIDIA devices; local unplaced runs requesting GPUs fail provisioning rather than silently falling back.", "severity": "blocking", "reference": "docs/getting-started/installation.md"},
+        {"id": "no-live-gpu-hardware-qualification", "summary": "Checked-in evidence covers deterministic GPU fit, exclusive device allocation, placement explain, and quota accounting; live GPU container execution requires NVIDIA runtime hardware and is not exercised by checked-in tests.", "severity": "caveat", "reference": "docs/guides/document-ingestion-reference.md"},
+        {"id": "no-fractional-or-mig-allocation", "summary": "GPUs are allocated as concrete whole device indices; fractional sharing, MIG partitions, or GPU preemption are not part of the worker execution contract.", "severity": "limitation", "reference": "docs/architecture/feature-boundaries.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "rebuildable",
+        "crashBehavior": "Live worker GPU allocation is derived from worker registration and heartbeats; job and quota records are durable, and interrupted GPU jobs settle as failed on restart rather than retaining orphaned device reservations.",
+        "restartBehavior": "Workers re-advertise devices and busy state on re-registration; durable quota reservations reconcile with durable job records, and stale device allocations are cleared.",
+        "recoveryProcedure": "docs/operations/worker-placement.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts", "config", "persisted-state"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "GPU request fields, device inventory/explain JSON, placement refusal reasons, and quota counting contracts follow the supported release window; additive fields are compatible and breaking changes follow the migration policy. Live hardware GPU execution is outside the checked-in test claim.",
+        "exceptions": ["Fractional, MIG, remote GPU federation, and hardware-specific performance claims are excluded."]
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "GPU-capable workers register with one control plane on the private network and receive job payloads over the worker protocol.", "requiredControls": ["Keep daemon and worker ports on the private network.", "Configure the optional shared worker token and operator authentication where required.", "Treat worker hosts and GPU devices as privileged execution infrastructure."], "residualRisk": "Worker transport is plaintext HTTP with optional shared token and no per-worker identity; GPU device visibility and container runtime access carry host-level privileges, and there is no tenant isolation.", "environmentIds": ["linux-amd64"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "gpu-allocation-test", "kind": "test", "path": "hosts_test.go", "name": "TestRegistryGPUAllocationExclusive", "command": "go test -count=1 -run '^TestRegistryGPUAllocationExclusive$' ."},
+          {"id": "gpu-spread-test", "kind": "test", "path": "hosts_test.go", "name": "TestRegistryGPUSpreadsAcrossHosts", "command": "go test -count=1 -run '^TestRegistryGPUSpreadsAcrossHosts$' ."},
+          {"id": "gpu-unplaceable-test", "kind": "test", "path": "conformance/container_test.go", "name": "TestGpuRequestUnplaceableCrashes", "command": "go test -count=1 -run '^TestGpuRequestUnplaceableCrashes$' ./conformance"},
+          {"id": "gpu-doc", "kind": "doc", "path": "docs/getting-started/installation.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/operations/worker-placement.md",
+        "contracts": ["docs/operations/quotas.md", "docs/architecture/feature-boundaries.md"],
+        "operations": ["docs/getting-started/installation.md", "docs/guides/document-ingestion-reference.md"],
+        "adrs": ["docs/adr/0006-worker-placement-scoring.md"],
+        "relatedCapabilities": ["worker-fleet-placement-draining", "quotas", "pipeline-execution-datums", "document-intelligence-reference"]
+      }
+    },
+    {
+      "id": "document-intelligence-reference",
+      "name": "Document-intelligence production reference project",
+      "area": "data-lifecycle",
+      "summary": "Bounded CPU/golden reference workflow over document ingestion, deterministic extraction stub, normalization, chunking, search indexing, quality/quarantine, promotion/rollback, and search serving, with GPU/MinIO/image lanes left unclaimed.",
+      "maturity": "Preview",
+      "activation": {"mode": "opt-in", "gate": "Run the checked-in reference project workflow with the process backend and CPU/golden lane; GPU, MinIO, and pinned container-image lanes are not enabled."},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "limited", "conditions": ["Bounded CPU/golden lane with deterministic fixtures and process-backend stages; GPU execution, MinIO connector lane, and pinned container images are unclaimed design targets not executed by the checked-in workflow."], "evidenceRefs": ["docintel-test", "docintel-script"]}
+      ],
+      "knownRestrictions": [
+        {"id": "cpu-golden-lane-only", "summary": "Checked-in execution covers the CPU/golden lane and deterministic fixture stages; OCR is a fixture decoder stub rather than a real OCR engine.", "severity": "limitation", "reference": "docs/guides/reference-document-intelligence.md"},
+        {"id": "gpu-minio-images-unclaimed", "summary": "GPU execution, the MinIO connector lane, and pinned container-image lanes remain unclaimed design targets and are not executed by the checked-in workflow.", "severity": "limitation", "reference": "docs/guides/reference-document-intelligence.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "Reference workflow revisions, quality results, promotion state, and search artifacts are durable through Sandman state; interrupted pipeline stages settle through normal job recovery.",
+        "restartBehavior": "Project revisions, promotion state, and search API reload from durable state; derived search/index data rebuilds or reloads from the workflow contract.",
+        "recoveryProcedure": "docs/guides/reference-document-intelligence.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["cli", "json-contracts", "config"],
+        "supportWindow": "current-release-only",
+        "migrationPath": "documented-when-feasible",
+        "statement": "The bounded CPU/golden reference workflow is a real contract in the current release but may evolve with the reference project; breaking changes get release notes and migration guidance where feasible. GPU, MinIO, and container-image lanes carry no compatibility promise.",
+        "exceptions": ["Production OCR/GPU/MinIO container-image lanes are excluded from this contract."]
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "The reference workflow runs against a private local daemon and process-backend execution on one host.", "requiredControls": ["Keep the daemon port on the private network.", "Protect fixture and reference-project paths with operator filesystem permissions."], "residualRisk": "The reference harness is a deterministic fixture workflow, not a hardened production deployment; it does not add TLS, tenant isolation, or live GPU/MinIO trust controls.", "environmentIds": ["linux-amd64"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "docintel-test", "kind": "test", "path": "document_intelligence_reference_test.go", "name": "TestReferenceDocumentIntelligenceQualityQuarantinePromotionRollbackServing", "command": "go test -count=1 -run '^TestReferenceDocumentIntelligenceQualityQuarantinePromotionRollbackServing$' ."},
+          {"id": "docintel-script", "kind": "script", "path": "scripts/document-intelligence-reference-test.sh"},
+          {"id": "docintel-doc", "kind": "doc", "path": "docs/guides/reference-document-intelligence.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/guides/reference-document-intelligence.md",
+        "contracts": ["docs/guides/document-ingestion-reference.md", "docs/examples/local-document-intelligence-specification.md"],
+        "operations": ["docs/operations/reference-document-intelligence-runbook.md"],
+        "adrs": [],
+        "relatedCapabilities": ["local-document-intelligence-design", "gpu-placement-and-execution"]
+      }
+    },
+    {
+      "id": "broker-adapter",
+      "name": "Optional message-broker adapter contract (durable file-backed spike)",
+      "area": "integration",
+      "summary": "Experimental adapter boundary with a durable file-backed spike for publish/exchange semantics, leases, ack/nack, dead-letter, cursors, and partition/group filtering; not wired into daemon scheduling, events, or delivery ledgers.",
+      "maturity": "Experimental",
+      "activation": {"mode": "test-only", "gate": "Internal/broker package and adapter contract only; not wired into daemon scheduling, event bus, or delivery ledgers."},
+      "supportedEnvironments": [
+        {"kind": "runtime", "id": "file-backed-spike", "status": "limited", "conditions": ["Evaluation spike using a durable file-backed broker; no network broker transport, daemon integration, or production deployment."], "evidenceRefs": ["broker-publish-test", "broker-recovery-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "not-wired-to-daemon", "summary": "The adapter spike is not a scheduling authority and does not replace the event bus, notification, or delivery ledgers; no network broker transport is implemented.", "severity": "blocking", "reference": "docs/architecture/broker-adapter.md"},
+        {"id": "file-spike-only", "summary": "Only the local file-backed spike exists; it is an evaluation boundary, not a production message broker.", "severity": "limitation", "reference": "docs/architecture/broker-adapter.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "durable",
+        "crashBehavior": "The file-backed spike persists publish records and recovers torn tails; corruption fails closed rather than inventing messages.",
+        "restartBehavior": "File broker state, leases, cursors, and dead-letter records reload; torn-tail recovery converges and corrupt logs refuse startup.",
+        "recoveryProcedure": "docs/architecture/broker-adapter.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["persisted-state", "json-contracts"],
+        "supportWindow": "none",
+        "migrationPath": "none",
+        "statement": "No compatibility guarantee applies; the experimental adapter boundary and file-backed spike format may change or be removed without a deprecation path. Evaluation and development only.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "The experimental file-backed adapter operates only on local files within the private development environment.", "requiredControls": ["Keep broker files within operator-controlled local storage.", "Do not expose the spike as a network service."], "residualRisk": "There is no network broker authentication, transport security, or daemon integration; file access is governed only by host filesystem permissions.", "environmentIds": ["file-backed-spike"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "broker-publish-test", "kind": "test", "path": "internal/broker/broker_test.go", "name": "TestFileBrokerPublishDurableIdempotentAndOrdered", "command": "go test -count=1 -run '^TestFileBrokerPublishDurableIdempotentAndOrdered$' ./internal/broker"},
+          {"id": "broker-recovery-test", "kind": "test", "path": "internal/broker/broker_test.go", "name": "TestFileBrokerTornTailRecoveryAndCorruptionFailClosed", "command": "go test -count=1 -run '^TestFileBrokerTornTailRecoveryAndCorruptionFailClosed$' ./internal/broker"},
+          {"id": "broker-doc", "kind": "doc", "path": "docs/architecture/broker-adapter.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/architecture/broker-adapter.md",
+        "contracts": ["docs/architecture/feature-boundaries.md"],
+        "operations": ["docs/architecture/broker-adapter.md"],
+        "adrs": [],
+        "relatedCapabilities": ["durable-events", "pipeline-execution-datums"]
+      }
+    },
+    {
+      "id": "deployment-approvals-design",
+      "name": "Deployment approvals and risk gates design",
+      "area": "data-lifecycle",
+      "summary": "Design record for multi-stage deployment approvals and deterministic risk gates; the bounded implemented slice has its own Preview entry.",
+      "maturity": "Design",
+      "activation": {"mode": "none", "gate": null},
+      "supportedEnvironments": [],
+      "knownRestrictions": [
+        {"id": "design-only", "summary": "No runtime behavior or compatibility contract follows from this design record; the bounded approval slice is documented separately.", "severity": "limitation", "reference": "docs/architecture/deployment-approvals-and-risk-gates.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "none",
+        "crashBehavior": "Design record only; no durable capability state exists.",
+        "restartBehavior": "Design record only; no durable capability state exists or reloads.",
+        "recoveryProcedure": null
+      },
+      "compatibilityGuarantees": {
+        "surfaces": [],
+        "supportWindow": "none",
+        "migrationPath": "none",
+        "statement": "Design record only; no compatibility guarantee applies to intended future behavior. The implemented bounded slice has its own capability entry.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [],
+      "testCoverage": {"qualificationFeatureRefs": [], "evidence": []},
+      "links": {
+        "authority": "docs/architecture/deployment-approvals-and-risk-gates.md",
+        "contracts": ["docs/architecture/feature-boundaries.md"],
+        "operations": ["docs/guides/promotion.md"],
+        "adrs": [],
+        "relatedCapabilities": ["deployment-approvals", "dataset-promotion"]
+      }
+    },
+    {
+      "id": "capacity-management-design",
+      "name": "Advanced capacity management and predictive scheduling design",
+      "area": "operations",
+      "summary": "Design record for advanced capacity management and predictive scheduling; the bounded opt-in capacity observability slice has its own Preview entry.",
+      "maturity": "Design",
+      "activation": {"mode": "none", "gate": null},
+      "supportedEnvironments": [],
+      "knownRestrictions": [
+        {"id": "design-only", "summary": "No runtime behavior or compatibility contract follows from this design record; the bounded capacity planning slice is documented separately.", "severity": "limitation", "reference": "docs/architecture/capacity-management-and-scheduling.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "none",
+        "crashBehavior": "Design record only; no durable capability state exists.",
+        "restartBehavior": "Design record only; no durable capability state exists or reloads.",
+        "recoveryProcedure": null
+      },
+      "compatibilityGuarantees": {
+        "surfaces": [],
+        "supportWindow": "none",
+        "migrationPath": "none",
+        "statement": "Design record only; no compatibility guarantee applies to intended future behavior. The bounded capacity planning slice has its own capability entry.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [],
+      "testCoverage": {"qualificationFeatureRefs": [], "evidence": []},
+      "links": {
+        "authority": "docs/architecture/capacity-management-and-scheduling.md",
+        "contracts": ["docs/operations/capacity-planning.md", "docs/architecture/feature-boundaries.md"],
+        "operations": ["docs/operations/worker-placement.md"],
+        "adrs": [],
+        "relatedCapabilities": ["capacity-planning", "placement-locality-and-predictive-hints", "disk-pressure"]
+      }
+    },
+    {
+      "id": "dataset-replication-design",
+      "name": "Cross-installation dataset replication and trust design",
+      "area": "data-lifecycle",
+      "summary": "Full design contract for cross-installation dataset replication and trust; the bounded one-way pull slice has its own Preview entry.",
+      "maturity": "Design",
+      "activation": {"mode": "none", "gate": null},
+      "supportedEnvironments": [],
+      "knownRestrictions": [
+        {"id": "design-only", "summary": "No runtime behavior or compatibility contract follows from the deferred full design; the bounded selected pull path is documented separately.", "severity": "limitation", "reference": "docs/architecture/dataset-replication-and-trust.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "none",
+        "crashBehavior": "Design record only; no durable capability state exists.",
+        "restartBehavior": "Design record only; no durable capability state exists or reloads.",
+        "recoveryProcedure": null
+      },
+      "compatibilityGuarantees": {
+        "surfaces": [],
+        "supportWindow": "none",
+        "migrationPath": "none",
+        "statement": "Design record only; no compatibility guarantee applies to deferred replication and trust behavior. The bounded selected pull path has its own capability entry.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [],
+      "testCoverage": {"qualificationFeatureRefs": [], "evidence": []},
+      "links": {
+        "authority": "docs/architecture/dataset-replication-and-trust.md",
+        "contracts": ["docs/guides/dataset-replication.md", "docs/architecture/feature-boundaries.md"],
+        "operations": ["docs/guides/dataset-replication.md"],
+        "adrs": ["docs/adr/0024-cross-installation-dataset-replication.md"],
+        "relatedCapabilities": ["dataset-replication", "content-store"]
+      }
+    },
+    {
+      "id": "federated-execution-design",
+      "name": "Federated execution and remote trust design",
+      "area": "execution",
+      "summary": "Design contract for federated workload execution and remote trust/placement policies; the isolated in-process prototype has its own Experimental entry.",
+      "maturity": "Design",
+      "activation": {"mode": "none", "gate": null},
+      "supportedEnvironments": [],
+      "knownRestrictions": [
+        {"id": "design-only", "summary": "No live federation or compatibility contract follows from this design record; only the isolated in-process prototype is documented separately.", "severity": "limitation", "reference": "docs/architecture/federated-execution-and-remote-trust.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "none",
+        "crashBehavior": "Design record only; no durable capability state exists.",
+        "restartBehavior": "Design record only; no durable capability state exists or reloads.",
+        "recoveryProcedure": null
+      },
+      "compatibilityGuarantees": {
+        "surfaces": [],
+        "supportWindow": "none",
+        "migrationPath": "none",
+        "statement": "Design record only; no compatibility guarantee applies to intended federated execution behavior. The isolated prototype has its own capability entry.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [],
+      "testCoverage": {"qualificationFeatureRefs": [], "evidence": []},
+      "links": {
+        "authority": "docs/architecture/federated-execution-and-remote-trust.md",
+        "contracts": ["docs/architecture/federated-execution-prototype.md", "docs/architecture/feature-boundaries.md"],
+        "operations": ["docs/architecture/feature-boundaries.md"],
+        "adrs": [],
+        "relatedCapabilities": ["federated-execution-prototype", "worker-fleet-placement-draining"]
+      }
+    },
+    {
+      "id": "shared-object-storage-design",
+      "name": "Shared object storage and worker transfer design",
+      "area": "data-plane",
+      "summary": "Design record for shared distributed object storage and worker-to-worker transfer; the bounded filesystem mirror slice has its own Preview entry.",
+      "maturity": "Design",
+      "activation": {"mode": "none", "gate": null},
+      "supportedEnvironments": [],
+      "knownRestrictions": [
+        {"id": "design-only", "summary": "No runtime behavior or compatibility contract follows from this design record; the bounded filesystem mirror is documented separately.", "severity": "limitation", "reference": "docs/architecture/shared-object-storage-and-transfer.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "none",
+        "crashBehavior": "Design record only; no durable capability state exists.",
+        "restartBehavior": "Design record only; no durable capability state exists or reloads.",
+        "recoveryProcedure": null
+      },
+      "compatibilityGuarantees": {
+        "surfaces": [],
+        "supportWindow": "none",
+        "migrationPath": "none",
+        "statement": "Design record only; no compatibility guarantee applies to deferred shared storage or worker transfer behavior. The bounded filesystem mirror has its own capability entry.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [],
+      "testCoverage": {"qualificationFeatureRefs": [], "evidence": []},
+      "links": {
+        "authority": "docs/architecture/shared-object-storage-and-transfer.md",
+        "contracts": ["docs/operations/shared-object-storage.md", "docs/architecture/feature-boundaries.md"],
+        "operations": ["docs/operations/shared-object-storage.md"],
+        "adrs": ["docs/adr/0014-transfer-and-locality-decision.md"],
+        "relatedCapabilities": ["shared-object-storage", "placement-locality-and-predictive-hints"]
+      }
+    },
+    {
+      "id": "producer-disposition-design",
+      "name": "Durable minimal producer disposition design",
+      "area": "correctness",
+      "summary": "Design and schema contract for the durable producer-disposition record and lifecycle; not a runtime support claim.",
+      "maturity": "Design",
+      "activation": {"mode": "none", "gate": null},
+      "supportedEnvironments": [],
+      "knownRestrictions": [
+        {"id": "design-only", "summary": "No runtime behavior or compatibility contract follows from this design record; implementation status is tracked by the authoritative provenance and lifecycle contracts.", "severity": "limitation", "reference": "docs/architecture/producer-disposition-design.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "none",
+        "crashBehavior": "Design record only; no durable capability state exists.",
+        "restartBehavior": "Design record only; no durable capability state exists or reloads.",
+        "recoveryProcedure": null
+      },
+      "compatibilityGuarantees": {
+        "surfaces": [],
+        "supportWindow": "none",
+        "migrationPath": "none",
+        "statement": "Design record only; no compatibility guarantee applies to intended producer-disposition behavior. Current provenance and output disposition contracts have their own capability entries.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [],
+      "testCoverage": {"qualificationFeatureRefs": [], "evidence": []},
+      "links": {
+        "authority": "docs/architecture/producer-disposition-design.md",
+        "contracts": ["docs/architecture/provenance.md", "docs/architecture/feature-boundaries.md"],
+        "operations": ["docs/operations/state-ownership.md"],
+        "adrs": ["docs/adr/0021-durable-producer-authority-and-evidence-retention.md"],
+        "relatedCapabilities": ["content-store", "quality-gates-outcomes"]
+      }
+    },
+    {
+      "id": "cloud-connector-abstraction-design",
+      "name": "Cloud object-storage connector abstraction design",
+      "area": "ingestion",
+      "summary": "Design note for the shared cloud object-store adapter behind native GCS and Azure Blob source connectors; the implemented provider connectors have their own Stable entry.",
+      "maturity": "Design",
+      "activation": {"mode": "none", "gate": null},
+      "supportedEnvironments": [],
+      "knownRestrictions": [
+        {"id": "design-only", "summary": "No runtime behavior or compatibility contract follows from this design note; the native GCS and Azure Blob connectors are documented and supported separately.", "severity": "limitation", "reference": "docs/connectors/cloud-connector-abstraction.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "none",
+        "crashBehavior": "Design record only; no durable capability state exists.",
+        "restartBehavior": "Design record only; no durable capability state exists or reloads.",
+        "recoveryProcedure": null
+      },
+      "compatibilityGuarantees": {
+        "surfaces": [],
+        "supportWindow": "none",
+        "migrationPath": "none",
+        "statement": "Design note only; no compatibility guarantee applies to the adapter boundary itself. The implemented cloud object-storage connectors have their own capability entry.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [],
+      "testCoverage": {"qualificationFeatureRefs": [], "evidence": []},
+      "links": {
+        "authority": "docs/connectors/cloud-connector-abstraction.md",
+        "contracts": ["docs/connectors/cloud-object-storage-connectors.md"],
+        "operations": ["docs/connectors/README.md"],
+        "adrs": ["docs/adr/0025-cloud-object-storage-connector-abstraction.md"],
+        "relatedCapabilities": ["source-connectors-cloud", "source-connectors-s3"]
+      }
+    },
+    {
+      "id": "local-document-intelligence-design",
+      "name": "Local document-intelligence example specification",
+      "area": "data-lifecycle",
+      "summary": "Design specification for a proposed single-machine PDF-to-embedding example with deterministic expected results, failure/recovery, optional GPU placement, and rollback; not a runtime support claim.",
+      "maturity": "Design",
+      "activation": {"mode": "none", "gate": null},
+      "supportedEnvironments": [],
+      "knownRestrictions": [
+        {"id": "design-only", "summary": "No runtime behavior or compatibility contract follows from this example specification; the bounded document-intelligence reference workflow has its own Preview entry.", "severity": "limitation", "reference": "docs/examples/local-document-intelligence-specification.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "none",
+        "crashBehavior": "Design record only; no durable capability state exists.",
+        "restartBehavior": "Design record only; no durable capability state exists or reloads.",
+        "recoveryProcedure": null
+      },
+      "compatibilityGuarantees": {
+        "surfaces": [],
+        "supportWindow": "none",
+        "migrationPath": "none",
+        "statement": "Design record only; no compatibility guarantee applies to the proposed example workflow. The bounded document-intelligence reference workflow has its own capability entry.",
+        "exceptions": []
+      },
+      "trustedNetworkAssumptions": [],
+      "testCoverage": {"qualificationFeatureRefs": [], "evidence": []},
+      "links": {
+        "authority": "docs/examples/local-document-intelligence-specification.md",
+        "contracts": ["docs/guides/document-ingestion-reference.md", "docs/guides/reference-document-intelligence.md"],
+        "operations": ["docs/operations/reference-document-intelligence-runbook.md"],
+        "adrs": [],
+        "relatedCapabilities": ["document-intelligence-reference", "gpu-placement-and-execution"]
+      }
+    }
+  ]
+}

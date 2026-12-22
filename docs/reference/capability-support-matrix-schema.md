@@ -1,23 +1,25 @@
 # Capability maturity and support-matrix schema
 
-Status: Design — proposed schema contract for capability maturity and
-support-matrix entries; no matrix data, validator, or generator is implemented
-in this tree yet.
+Status: Design — schema contract for capability maturity and support-matrix
+entries; implemented by `docs/capability-support-matrix.json`,
+`scripts/check-capability-support-matrix.sh`, and the generated human view
+[capability-support-matrix.md](capability-support-matrix.md).
 
-This document defines the proposed contract for a machine-readable capability
-support matrix. A capability entry records what a user or operator may rely
-on for one capability: its maturity, supported environments, known
-restrictions, recovery semantics, compatibility guarantees, evidence, trusted
-network assumptions, and authoritative links.
+This document defines the contract for a machine-readable capability support
+matrix. A capability entry records what a user or operator may rely on for one
+capability: its maturity, supported environments, known restrictions, recovery
+semantics, compatibility guarantees, evidence, trusted network assumptions, and
+authoritative links.
 
 The matrix is metadata about capabilities; it does not replace the
 authoritative contract documents it links to and does not redefine the
 evidence ladder in
 [qualification-levels.md](../contributing/qualification-levels.md). Every
-field below is **proposed** unless marked `Reused`; the proposed canonical
-source path is `docs/capability-support-matrix.json`, validated by a
-deterministic repository check and possibly rendered into a generated human
-view.
+field below is part of this schema revision unless marked `Reused`; the
+canonical source path is `docs/capability-support-matrix.json`, validated by
+`scripts/check-capability-support-matrix.sh` (`make check-capability-support-matrix`)
+and rendered into the generated human view
+[capability-support-matrix.md](capability-support-matrix.md).
 
 ## Relationship to existing schemes
 
@@ -106,9 +108,9 @@ In particular:
 
 ## Top-level document shape
 
-Proposed canonical source: `docs/capability-support-matrix.json` (not present
-yet). Unknown fields are rejected; adding a field requires a schema revision
-and an update to this document in the same change.
+Canonical source: `docs/capability-support-matrix.json`. Unknown fields are
+rejected; adding a field requires a schema revision and an update to this
+document in the same change.
 
 | Field | Type | Required | Origin | Rules |
 | --- | --- | --- | --- | --- |
@@ -775,6 +777,8 @@ replacing them.
 ## Related documents
 
 - [Sandman documentation home](../README.md)
+- [Capability support matrix source](../capability-support-matrix.json)
+- [Capability support matrix human view](capability-support-matrix.md)
 - [Documentation maturity and metadata conventions](../documentation-conventions.md)
 - [Documentation style and navigation guide](../contributing/documentation-style-and-navigation.md)
 - [Evidence and qualification levels](../contributing/qualification-levels.md)

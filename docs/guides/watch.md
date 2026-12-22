@@ -1,5 +1,7 @@
 # watch: filesystem ingestion as immutable revisions
 
+Status: Stable — current filesystem watch and durable ingestion journal contract.
+
 `sandman watch <directory> <repo@branch:path>` mirrors a local source
 directory into a repository, producing deterministic immutable commits for
 new, modified, and deleted files.

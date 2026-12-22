@@ -1,5 +1,7 @@
 # Reproduce and replay
 
+Status: Stable — current reproducibility manifest, reproduce/export, replay, and job comparison contract.
+
 Sandman records an immutable, redacted reproducibility manifest for every
 terminal job (schema version 1, `client.ManifestSchemaVersion`). Reproduce
 exports that record; replay re-runs a job from it. Reproduce is inspection

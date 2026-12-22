@@ -1,5 +1,7 @@
 # End-to-end workflows
 
+Status: Stable — current end-to-end workflow guide across reproducibility, artifacts, projects, ingestion, promotion, replay, compare, and backfill.
+
 This guide walks through the product workflows around reproducibility,
 artifacts, declarative projects, local directory ingestion, and historical
 backfill. Examples assume a daemon on the default address

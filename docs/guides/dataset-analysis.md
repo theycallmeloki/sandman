@@ -1,5 +1,7 @@
 # Dataset analysis: diff, lineage, and impact
 
+Status: Stable — current read-only dataset diff, lineage, and impact contract.
+
 Three read-only commands answer dataset questions from the durable
 control-plane state:
 

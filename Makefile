@@ -276,6 +276,19 @@ check-qualification-matrix:
 	@echo "==> qualification matrix checks"
 	scripts/qualification-matrix.sh --check
 
+# check-capability-support-matrix: validate the populated capability support
+# matrix (docs/capability-support-matrix.json) against its schema and verify
+# the generated human-readable view is fresh. Static and offline.
+.PHONY: check-capability-support-matrix capability-support-matrix-test
+check-capability-support-matrix:
+	@echo "==> capability support matrix checks"
+	scripts/check-capability-support-matrix.sh
+
+# capability-support-matrix-test: deterministic positive/negative fixture
+# tests for the capability support matrix validator and generator.
+capability-support-matrix-test:
+	scripts/check-capability-support-matrix-test.sh
+
 # check-test-inventory: verify the selected behavioral test inventory for the
 # qualification/CI selector manifest (scripts/test-inventory/selectors.json)
 # against the committed baseline. Lists tests with "go test -list" (no test
@@ -435,7 +448,7 @@ qualify-consistency: test-deep-check test-backup-properties test-compatibility t
 # `make test-compatibility-releases` or the compatibility-releases workflow
 # for the real released-binary matrix, and CI/nightly for the docker-backed
 # conformance shards.
-release-qualify: check-lifecycle-docs-policy test-historical-execution qualify-promotion-quality qualify-consistency test-contracts test-lifecycle test-workflow-invariants test-local-first-smoke test-json-contracts test-architecture test-reference-document-intelligence test-benchmark-history test-release-notes check-qualification-registry check-qualification-matrix
+release-qualify: check-lifecycle-docs-policy test-historical-execution qualify-promotion-quality qualify-consistency test-contracts test-lifecycle test-workflow-invariants test-local-first-smoke test-json-contracts test-architecture test-reference-document-intelligence test-benchmark-history test-release-notes check-qualification-registry check-qualification-matrix check-capability-support-matrix
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and

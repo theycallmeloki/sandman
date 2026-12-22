@@ -1,5 +1,7 @@
 # Durable events, subscriptions, and streaming
 
+Status: Stable — current durable event bus, cursor, replay, SSE, and subscription delivery contract.
+
 Sandman's durable structured event bus (ADR 0012) exposes the append-only
 event log through cursor-based reads, an SSE tail stream, and durable
 webhook/pull subscriptions. Events are emitted after authoritative domain
