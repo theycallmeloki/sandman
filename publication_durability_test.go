@@ -1,16 +1,16 @@
 package main
 
-// P1 publication durability pins:
+// Publication durability pins:
 //
-//   - sandman-wcb.6.2: a finished revision and its downstream delivery are
-//     one durable step. A crash after the head advanced reconciles into
-//     exactly one downstream job; a crash before publication leaves no
-//     finished revision and no event; an interrupted delivery is retried
-//     without double-firing a pipeline.
-//   - sandman-wcb.6.3: the commit API, pipeline output, spout/git/cron
-//     revisions, size-trigger snapshots, and statistics commits all use the
-//     same publication primitive, so every one of them stamps provenance
-//     and journals its delivery before the head moves.
+//   - A finished revision and its downstream delivery are one durable step.
+//     A crash after the head advanced reconciles into exactly one downstream
+//     job; a crash before publication leaves no finished revision and no
+//     event; an interrupted delivery is retried without double-firing a
+//     pipeline.
+//   - The commit API, pipeline output, spout/git/cron revisions, size-trigger
+//     snapshots, and statistics commits all use the same publication
+//     primitive, so every one of them stamps provenance and journals its
+//     delivery before the head moves.
 //
 // The tests inject failures at the publication durability boundaries
 // through publicationFault, the seam the crash harness reuses.
@@ -34,8 +34,8 @@ type publicationFix struct {
 
 func newPublicationFix(t *testing.T, repo string) publicationFix {
 	t.Helper()
-	d, st, _ := newP1Daemon(t)
-	newP1Repo(t, st, repo)
+	d, st, _ := newPublicationTestDaemon(t)
+	newPublicationTestRepo(t, st, repo)
 	down := &pipelineRec{
 		Pipeline: client.Pipeline{
 			Name:      "pub-down",
@@ -92,7 +92,7 @@ func TestPublicationCrashAfterHeadDeliversOnce(t *testing.T) {
 		t.Fatalf("head after injected crash = %q, want the finished revision %q", got, cm.ID)
 	}
 	stored, lerr := f.st.LoadCommitByID(cm.ID)
-	if lerr != nil || !stored.Finished || !containsP1(stored.Provenance, "source-commit") {
+	if lerr != nil || !stored.Finished || !containsEntry(stored.Provenance, "source-commit") {
 		t.Fatalf("finished revision = %+v (err %v), want finished with provenance", stored, lerr)
 	}
 	rec, ok := f.d.loadCommitDelivery(publicationKey("pub-in", "master", cm.ID))
@@ -105,11 +105,11 @@ func TestPublicationCrashAfterHeadDeliversOnce(t *testing.T) {
 
 	f.d.runtime().publicationFault = nil
 	f.d.reconcileCommitDeliveries()
-	job := waitP1Job(t, f.d, "pub-down")
+	job := waitPublicationJob(t, f.d, "pub-down")
 	if job.State != stateFailure {
 		t.Fatalf("downstream job state = %s, want the refused-dispatch failure", job.State)
 	}
-	if !containsP1(job.InputCommits, cm.ID) {
+	if !containsEntry(job.InputCommits, cm.ID) {
 		t.Fatalf("downstream job inputs = %v, want the delivered revision %s", job.InputCommits, cm.ID)
 	}
 
@@ -180,7 +180,7 @@ func TestFinishPublishedCommitIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("finish published commit: %v", err)
 	}
-	waitP1Job(t, f.d, "pub-down")
+	waitPublicationJob(t, f.d, "pub-down")
 
 	if _, err := f.d.finishPublishedCommit(cm.ID, "again", false); err == nil {
 		t.Fatalf("repeated finish was accepted")
@@ -210,14 +210,14 @@ func TestCommitRevisionProducerJournalsDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("head: %v", err)
 	}
-	if !containsP1(cm.Provenance, "spec-commit") {
+	if !containsEntry(cm.Provenance, "spec-commit") {
 		t.Fatalf("published revision provenance = %v, want spec-commit", cm.Provenance)
 	}
 	rec, ok := f.d.loadCommitDelivery(publicationKey("producer-repo", "master", cm.ID))
 	if !ok || rec.State != deliveryDelivered {
 		t.Fatalf("producer delivery = %+v (found %t), want delivered", rec, ok)
 	}
-	waitP1Job(t, f.d, "pub-down")
+	waitPublicationJob(t, f.d, "pub-down")
 }
 
 // TestStatsProducerUsesSuppressedDelivery — a statistics commit is durable
@@ -225,8 +225,8 @@ func TestCommitRevisionProducerJournalsDelivery(t *testing.T) {
 // existing trigger-timing decision later promotes it, and a repeated notify
 // does not double-fire. This is the non-output producer pin.
 func TestStatsProducerUsesSuppressedDelivery(t *testing.T) {
-	d, st, _ := newP1Daemon(t)
-	newP1Repo(t, st, "stats-out")
+	d, st, _ := newPublicationTestDaemon(t)
+	newPublicationTestRepo(t, st, "stats-out")
 	down := &pipelineRec{
 		Pipeline: client.Pipeline{
 			Name:      "stats-down",
@@ -251,7 +251,7 @@ func TestStatsProducerUsesSuppressedDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("inspect stats commit: %v", err)
 	}
-	if !containsP1(cm.Provenance, "job-input") {
+	if !containsEntry(cm.Provenance, "job-input") {
 		t.Fatalf("stats provenance = %v, want job-input", cm.Provenance)
 	}
 	rec, ok := d.loadCommitDelivery(publicationKey("stats-out", "stats", id))
@@ -264,7 +264,7 @@ func TestStatsProducerUsesSuppressedDelivery(t *testing.T) {
 
 	// The producer's success path decides the wave is real.
 	d.notifyCommit(cm)
-	waitP1Job(t, d, "stats-down")
+	waitPublicationJob(t, d, "stats-down")
 	d.notifyCommit(cm)
 	if jobs := d.mustListJobs(); len(jobs) != 1 {
 		t.Fatalf("repeated stats notify spawned %d jobs, want 1: %v", len(jobs), jobs)
@@ -277,7 +277,7 @@ func TestStatsProducerUsesSuppressedDelivery(t *testing.T) {
 // pipeline instead of spawning a duplicate.
 func TestInterruptedDeliverySkipsAlreadySpawnedPipelines(t *testing.T) {
 	f := newPublicationFix(t, "retry-in")
-	cm := commitP1(t, f.st, "retry-in", "master", map[string]string{"f.txt": "x"})
+	cm := commitTestRevision(t, f.st, "retry-in", "master", map[string]string{"f.txt": "x"})
 	key := publicationKey("retry-in", "master", cm.ID)
 	if err := f.d.saveCommitDelivery(commitDelivery{
 		Key: key, CommitID: cm.ID, Repo: "retry-in", Branch: "master",

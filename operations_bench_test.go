@@ -1,6 +1,6 @@
 package main
 
-// Fourth-audit operational benchmarks for the M14 operations:
+// Operational benchmark workloads:
 //
 //   - provenance indexes (status + point lookup after a deterministic build)
 //   - deep semantic consistency check (POST /api/v1/check/deep)
@@ -11,8 +11,8 @@ package main
 //
 // Nothing here runs during a normal `go test .`: every entry point is a
 // Benchmark* function. Smoke defaults are bounded and fast; SANDMAN_BENCH_MODE=full
-// selects the audited target sizes. Each workload can be sized down (never above
-// its documented target) with the SANDMAN_BENCH_FOURTH_* knobs. Fixtures are
+// selects the full target sizes. Each workload can be sized down (never above
+// its documented target) with the SANDMAN_BENCH_OPERATIONS_* knobs. Fixtures are
 // deterministic, generated into b.TempDir() (or SANDMAN_BENCH_TMPDIR), and all
 // assertions verify result counts and bounded-path invariants rather than timing.
 
@@ -38,24 +38,24 @@ import (
 )
 
 const (
-	fourthBenchProvenanceTarget = 10_000
-	fourthBenchDeepJobsTarget   = 2_000
-	fourthBenchConnectorsTarget = 500
-	fourthBenchEventsTarget     = 10_000
-	fourthBenchExplorerTarget   = 1_000
-	fourthBenchUsageJobsTarget  = 5_000
+	operationsBenchProvenanceTarget = 10_000
+	operationsBenchDeepJobsTarget   = 2_000
+	operationsBenchConnectorsTarget = 500
+	operationsBenchEventsTarget     = 10_000
+	operationsBenchExplorerTarget   = 1_000
+	operationsBenchUsageJobsTarget  = 5_000
 
-	fourthBenchConnectorRuns  = 32
-	fourthBenchPageLimit      = 100
-	fourthBenchExplorerLimit  = 100
-	fourthBenchProfileFiles   = 10
-	fourthBenchPreviewRows    = 5
-	fourthBenchChangedLimit   = 50
-	fourthBenchQualityJobs    = 10
-	fourthBenchUsagePipelines = 8
+	operationsBenchConnectorRuns  = 32
+	operationsBenchPageLimit      = 100
+	operationsBenchExplorerLimit  = 100
+	operationsBenchProfileFiles   = 10
+	operationsBenchPreviewRows    = 5
+	operationsBenchChangedLimit   = 50
+	operationsBenchQualityJobs    = 10
+	operationsBenchUsagePipelines = 8
 )
 
-func fourthBenchWriteJSON(path string, v any) (int64, error) {
+func operationsBenchWriteJSON(path string, v any) (int64, error) {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return 0, err
@@ -69,7 +69,7 @@ func fourthBenchWriteJSON(path string, v any) (int64, error) {
 	return int64(len(b)), nil
 }
 
-func fourthBenchPOST(h http.Handler, path, body string, check func(*httptest.ResponseRecorder) error) error {
+func operationsBenchPOST(h http.Handler, path, body string, check func(*httptest.ResponseRecorder) error) error {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -87,12 +87,12 @@ func fourthBenchPOST(h http.Handler, path, body string, check func(*httptest.Res
 
 // ---- provenance indexes ----
 
-func benchmarkFourthAuditProvenance(b *testing.B) {
+func benchmarkOperationsProvenance(b *testing.B) {
 	cfg := newBenchConfig(b)
-	n := idxBenchBoundedSize(b, cfg, "FOURTH_PROVENANCE_REVISIONS", 200, fourthBenchProvenanceTarget, fourthBenchProvenanceTarget)
-	samples := cfg.int(b, "FOURTH_PROVENANCE_SAMPLES", 5, 10)
+	n := idxBenchBoundedSize(b, cfg, "OPERATIONS_PROVENANCE_REVISIONS", 200, operationsBenchProvenanceTarget, operationsBenchProvenanceTarget)
+	samples := cfg.int(b, "OPERATIONS_PROVENANCE_SAMPLES", 5, 10)
 	if samples < 1 {
-		b.Fatal("SANDMAN_BENCH_FOURTH_PROVENANCE_SAMPLES must be positive")
+		b.Fatal("SANDMAN_BENCH_OPERATIONS_PROVENANCE_SAMPLES must be positive")
 	}
 	state := benchTempDir(b)
 	fixture := idxBenchGenerateRevisions(b, state, n)
@@ -175,7 +175,7 @@ func benchmarkFourthAuditProvenance(b *testing.B) {
 
 // ---- deep check ----
 
-func fourthBenchManifest(jobID, pipeline, outputCommit string) *client.ReproducibilityManifest {
+func operationsBenchManifest(jobID, pipeline, outputCommit string) *client.ReproducibilityManifest {
 	m := &client.ReproducibilityManifest{
 		SchemaVersion:   client.ManifestSchemaVersion,
 		JobID:           jobID,
@@ -204,7 +204,7 @@ func fourthBenchManifest(jobID, pipeline, outputCommit string) *client.Reproduci
 	return m
 }
 
-func fourthBenchGenerateDeepState(b *testing.B, state string, jobs int) fixtureStats {
+func operationsBenchGenerateDeepState(b *testing.B, state string, jobs int) fixtureStats {
 	b.Helper()
 	start := time.Now()
 	const pipeline = "bench-deep"
@@ -226,12 +226,12 @@ func fourthBenchGenerateDeepState(b *testing.B, state string, jobs int) fixtureS
 		b.Fatalf("write spec commit: %v", err)
 	}
 	bytesWritten.Add(int64(len(specBody)))
-	if n, err := fourthBenchWriteJSON(filepath.Join(state, "pipelines", pipeline+".json"), pipelineRec); err != nil {
+	if n, err := operationsBenchWriteJSON(filepath.Join(state, "pipelines", pipeline+".json"), pipelineRec); err != nil {
 		b.Fatalf("write pipeline: %v", err)
 	} else {
 		bytesWritten.Add(n)
 	}
-	if n, err := fourthBenchWriteJSON(filepath.Join(state, "pipelines", "versions", pipeline, "1.json"), pipelineRec); err != nil {
+	if n, err := operationsBenchWriteJSON(filepath.Join(state, "pipelines", "versions", pipeline, "1.json"), pipelineRec); err != nil {
 		b.Fatalf("write pipeline version: %v", err)
 	} else {
 		bytesWritten.Add(n)
@@ -258,7 +258,7 @@ func fourthBenchGenerateDeepState(b *testing.B, state string, jobs int) fixtureS
 		if parent != "" {
 			commit["parentId"] = parent
 		}
-		n, err := fourthBenchWriteJSON(filepath.Join(commitsDir, commitID+".json"), commit)
+		n, err := operationsBenchWriteJSON(filepath.Join(commitsDir, commitID+".json"), commit)
 		if err != nil {
 			return err
 		}
@@ -277,11 +277,11 @@ func fourthBenchGenerateDeepState(b *testing.B, state string, jobs int) fixtureS
 			Image:               "alpine",
 			Worker:              "bench-worker",
 			WorkerKind:          "worker",
-			Manifest:            fourthBenchManifest(jobID, pipeline, commitID),
+			Manifest:            operationsBenchManifest(jobID, pipeline, commitID),
 			InputCommits:        []string{},
 			InputBindingVersion: 0,
 		}
-		n, err = fourthBenchWriteJSON(filepath.Join(jobsDir, jobID, "job.json"), &job)
+		n, err = operationsBenchWriteJSON(filepath.Join(jobsDir, jobID, "job.json"), &job)
 		if err != nil {
 			return err
 		}
@@ -304,15 +304,15 @@ func fourthBenchGenerateDeepState(b *testing.B, state string, jobs int) fixtureS
 	}
 }
 
-func benchmarkFourthAuditDeepCheck(b *testing.B) {
+func benchmarkOperationsDeepCheck(b *testing.B) {
 	cfg := newBenchConfig(b)
-	jobs := idxBenchBoundedSize(b, cfg, "FOURTH_DEEP_JOBS", 100, fourthBenchDeepJobsTarget, fourthBenchDeepJobsTarget)
-	samples := cfg.int(b, "FOURTH_DEEP_SAMPLES", 3, 3)
+	jobs := idxBenchBoundedSize(b, cfg, "OPERATIONS_DEEP_JOBS", 100, operationsBenchDeepJobsTarget, operationsBenchDeepJobsTarget)
+	samples := cfg.int(b, "OPERATIONS_DEEP_SAMPLES", 3, 3)
 	if samples < 1 {
-		b.Fatal("SANDMAN_BENCH_FOURTH_DEEP_SAMPLES must be positive")
+		b.Fatal("SANDMAN_BENCH_OPERATIONS_DEEP_SAMPLES must be positive")
 	}
 	state := benchTempDir(b)
-	fixture := fourthBenchGenerateDeepState(b, state, jobs)
+	fixture := operationsBenchGenerateDeepState(b, state, jobs)
 	d := newBenchDaemon(state)
 	handler := d.apiHandler()
 	var lastReport client.DeepCheckReport
@@ -335,7 +335,7 @@ func benchmarkFourthAuditDeepCheck(b *testing.B) {
 			"status_passed":   0,
 		},
 		do: func(sample int) error {
-			return fourthBenchPOST(handler, "/api/v1/check/deep", `{}`, func(rec *httptest.ResponseRecorder) error {
+			return operationsBenchPOST(handler, "/api/v1/check/deep", `{}`, func(rec *httptest.ResponseRecorder) error {
 				var rep client.DeepCheckReport
 				if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil {
 					return fmt.Errorf("decode deep check report: %w", err)
@@ -383,7 +383,7 @@ func boolMetric(v bool) float64 {
 
 // ---- connectors ----
 
-func fourthBenchGenerateConnectors(b *testing.B, state string, n int) (fixtureStats, string) {
+func operationsBenchGenerateConnectors(b *testing.B, state string, n int) (fixtureStats, string) {
 	b.Helper()
 	start := time.Now()
 	d := newBenchDaemon(state)
@@ -422,7 +422,7 @@ func fourthBenchGenerateConnectors(b *testing.B, state string, n int) (fixtureSt
 	if err := os.MkdirAll(runsDir, 0o755); err != nil {
 		b.Fatalf("create connector runs dir: %v", err)
 	}
-	for i := 0; i < fourthBenchConnectorRuns; i++ {
+	for i := 0; i < operationsBenchConnectorRuns; i++ {
 		runID := fmt.Sprintf("run-%08d", i)
 		created := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC).Add(time.Duration(i) * time.Second).Format(time.RFC3339Nano)
 		finished := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC).Add(time.Duration(i)*time.Second + 500*time.Millisecond).Format(time.RFC3339Nano)
@@ -439,28 +439,28 @@ func fourthBenchGenerateConnectors(b *testing.B, state string, n int) (fixtureSt
 			UpdatedAt:         finished,
 			FinishedAt:        finished,
 		}
-		nb, err := fourthBenchWriteJSON(filepath.Join(runsDir, runID+".json"), &run)
+		nb, err := operationsBenchWriteJSON(filepath.Join(runsDir, runID+".json"), &run)
 		if err != nil {
 			b.Fatalf("write connector run %s: %v", runID, err)
 		}
 		bytesWritten.Add(nb)
 	}
 	return fixtureStats{
-		Files: n*2 + fourthBenchConnectorRuns,
+		Files: n*2 + operationsBenchConnectorRuns,
 		Bytes: bytesWritten.Load(),
 		Setup: time.Since(start),
 	}, first
 }
 
-func benchmarkFourthAuditConnectors(b *testing.B) {
+func benchmarkOperationsConnectors(b *testing.B) {
 	cfg := newBenchConfig(b)
-	n := idxBenchBoundedSize(b, cfg, "FOURTH_CONNECTORS", 25, fourthBenchConnectorsTarget, fourthBenchConnectorsTarget)
-	samples := cfg.int(b, "FOURTH_CONNECTORS_SAMPLES", 3, 5)
+	n := idxBenchBoundedSize(b, cfg, "OPERATIONS_CONNECTORS", 25, operationsBenchConnectorsTarget, operationsBenchConnectorsTarget)
+	samples := cfg.int(b, "OPERATIONS_CONNECTORS_SAMPLES", 3, 5)
 	if samples < 1 {
-		b.Fatal("SANDMAN_BENCH_FOURTH_CONNECTORS_SAMPLES must be positive")
+		b.Fatal("SANDMAN_BENCH_OPERATIONS_CONNECTORS_SAMPLES must be positive")
 	}
 	state := benchTempDir(b)
-	fixture, first := fourthBenchGenerateConnectors(b, state, n)
+	fixture, first := operationsBenchGenerateConnectors(b, state, n)
 	d := newBenchDaemon(state)
 	// Re-warm the service after fixture generation (recovery loads the durable
 	// records); stop its scheduler so it cannot interfere with timing.
@@ -475,8 +475,8 @@ func benchmarkFourthAuditConnectors(b *testing.B) {
 	statusPath := "/api/v1/connectors/" + first + "/status"
 	runsPath := "/api/v1/connectors/" + first + "/runs?limit=20"
 	runLimit := 20
-	if fourthBenchConnectorRuns < runLimit {
-		runLimit = fourthBenchConnectorRuns
+	if operationsBenchConnectorRuns < runLimit {
+		runLimit = operationsBenchConnectorRuns
 	}
 
 	runIdxBenchmark(b, idxBenchRun{
@@ -485,7 +485,7 @@ func benchmarkFourthAuditConnectors(b *testing.B) {
 		fixture:          fixture,
 		extra: map[string]float64{
 			"connectors":      float64(n),
-			"run_history":     fourthBenchConnectorRuns,
+			"run_history":     operationsBenchConnectorRuns,
 			"runs_returned":   float64(runLimit),
 			"secret_warnings": 0,
 		},
@@ -542,7 +542,7 @@ func benchmarkFourthAuditConnectors(b *testing.B) {
 
 // ---- events ----
 
-func fourthBenchGenerateEvents(b *testing.B, state string, n int) fixtureStats {
+func operationsBenchGenerateEvents(b *testing.B, state string, n int) fixtureStats {
 	b.Helper()
 	start := time.Now()
 	eventsDir := filepath.Join(state, "events")
@@ -605,15 +605,15 @@ func fourthBenchGenerateEvents(b *testing.B, state string, n int) fixtureStats {
 	}
 }
 
-func benchmarkFourthAuditEvents(b *testing.B) {
+func benchmarkOperationsEvents(b *testing.B) {
 	cfg := newBenchConfig(b)
-	n := idxBenchBoundedSize(b, cfg, "FOURTH_EVENTS", 500, fourthBenchEventsTarget, fourthBenchEventsTarget)
-	samples := cfg.int(b, "FOURTH_EVENTS_SAMPLES", 5, 5)
+	n := idxBenchBoundedSize(b, cfg, "OPERATIONS_EVENTS", 500, operationsBenchEventsTarget, operationsBenchEventsTarget)
+	samples := cfg.int(b, "OPERATIONS_EVENTS_SAMPLES", 5, 5)
 	if samples < 1 {
-		b.Fatal("SANDMAN_BENCH_FOURTH_EVENTS_SAMPLES must be positive")
+		b.Fatal("SANDMAN_BENCH_OPERATIONS_EVENTS_SAMPLES must be positive")
 	}
 	state := benchTempDir(b)
-	fixture := fourthBenchGenerateEvents(b, state, n)
+	fixture := operationsBenchGenerateEvents(b, state, n)
 	d := newBenchDaemon(state)
 	if _, err := d.eventLog(); err != nil {
 		b.Fatalf("open event log: %v", err)
@@ -622,9 +622,9 @@ func benchmarkFourthAuditEvents(b *testing.B) {
 		b.Fatalf("open event subscriptions: %v", err)
 	}
 	handler := d.apiHandler()
-	pagePath := fmt.Sprintf("/api/v1/events?from=beginning&limit=%d", fourthBenchPageLimit)
-	filterPath := fmt.Sprintf("/api/v1/events?from=beginning&limit=%d&types=job.failure", fourthBenchPageLimit)
-	pageEvents := min(fourthBenchPageLimit, n)
+	pagePath := fmt.Sprintf("/api/v1/events?from=beginning&limit=%d", operationsBenchPageLimit)
+	filterPath := fmt.Sprintf("/api/v1/events?from=beginning&limit=%d&types=job.failure", operationsBenchPageLimit)
+	pageEvents := min(operationsBenchPageLimit, n)
 
 	runIdxBenchmark(b, idxBenchRun{
 		samples:          samples,
@@ -632,7 +632,7 @@ func benchmarkFourthAuditEvents(b *testing.B) {
 		fixture:          fixture,
 		extra: map[string]float64{
 			"events":               float64(n),
-			"page_limit":           fourthBenchPageLimit,
+			"page_limit":           operationsBenchPageLimit,
 			"page_events":          float64(pageEvents),
 			"filtered_page_events": float64(pageEvents),
 			"head_seq":             float64(n),
@@ -647,7 +647,7 @@ func benchmarkFourthAuditEvents(b *testing.B) {
 						return fmt.Errorf("decode event page: %w", err)
 					}
 					if p.SchemaVersion != events.SchemaVersion || p.HeadSeq != int64(n) ||
-						len(p.Events) != want || p.HasMore != (n > fourthBenchPageLimit) ||
+						len(p.Events) != want || p.HasMore != (n > operationsBenchPageLimit) ||
 						p.Retention.OldestSeq != 1 || p.NextCursor == "" || p.TruncatedReplay {
 						return fmt.Errorf("event page headSeq=%d events=%d hasMore=%t next=%q",
 							p.HeadSeq, len(p.Events), p.HasMore, p.NextCursor)
@@ -693,7 +693,7 @@ func benchmarkFourthAuditEvents(b *testing.B) {
 
 // ---- dataset explorer ----
 
-func fourthBenchCSV(i int, modified bool) []byte {
+func operationsBenchCSV(i int, modified bool) []byte {
 	var b bytes.Buffer
 	if modified {
 		b.WriteString("id,value,active\n")
@@ -709,7 +709,7 @@ func fourthBenchCSV(i int, modified bool) []byte {
 	return b.Bytes()
 }
 
-func fourthBenchGenerateDatasetExplorer(b *testing.B, state string, files int) (fixtureStats, string, string) {
+func operationsBenchGenerateDatasetExplorer(b *testing.B, state string, files int) (fixtureStats, string, string) {
 	b.Helper()
 	start := time.Now()
 	const repo = "bench-explore"
@@ -726,7 +726,7 @@ func fourthBenchGenerateDatasetExplorer(b *testing.B, state string, files int) (
 	}
 	var bytesWritten atomic.Int64
 	err := runParallel(files, benchWorkers(), func(i int) error {
-		base := fourthBenchCSV(i, false)
+		base := operationsBenchCSV(i, false)
 		sha, err := st.WriteBlob(base)
 		if err != nil {
 			return err
@@ -734,7 +734,7 @@ func fourthBenchGenerateDatasetExplorer(b *testing.B, state string, files int) (
 		blobs[i] = sha
 		baseSizes[i] = uint64(len(base))
 		if modified[i] {
-			head := fourthBenchCSV(i, true)
+			head := operationsBenchCSV(i, true)
 			hsha, herr := st.WriteBlob(head)
 			if herr != nil {
 				return herr
@@ -784,12 +784,12 @@ func fourthBenchGenerateDatasetExplorer(b *testing.B, state string, files int) (
 		"ops": headOps, "provenance": []string{baseID},
 		"managedJobId": "bench-explore-job", "managedPipeline": pipeline,
 	}
-	if n, err := fourthBenchWriteJSON(filepath.Join(commitsDir, baseID+".json"), baseRec); err != nil {
+	if n, err := operationsBenchWriteJSON(filepath.Join(commitsDir, baseID+".json"), baseRec); err != nil {
 		b.Fatalf("write base commit: %v", err)
 	} else {
 		bytesWritten.Add(n)
 	}
-	if n, err := fourthBenchWriteJSON(filepath.Join(commitsDir, headID+".json"), headRec); err != nil {
+	if n, err := operationsBenchWriteJSON(filepath.Join(commitsDir, headID+".json"), headRec); err != nil {
 		b.Fatalf("write head commit: %v", err)
 	} else {
 		bytesWritten.Add(n)
@@ -813,12 +813,12 @@ func fourthBenchGenerateDatasetExplorer(b *testing.B, state string, files int) (
 		Pipeline: client.Pipeline{Name: pipeline, Transform: &client.Transform{Image: "alpine"}},
 		State:    stateRunning, Version: 1, SpecCommit: specCommit,
 	}
-	if n, err := fourthBenchWriteJSON(filepath.Join(state, "pipelines", pipeline+".json"), pl); err != nil {
+	if n, err := operationsBenchWriteJSON(filepath.Join(state, "pipelines", pipeline+".json"), pl); err != nil {
 		b.Fatalf("write dataset pipeline: %v", err)
 	} else {
 		bytesWritten.Add(n)
 	}
-	if n, err := fourthBenchWriteJSON(filepath.Join(state, "pipelines", "versions", pipeline, "1.json"), pl); err != nil {
+	if n, err := operationsBenchWriteJSON(filepath.Join(state, "pipelines", "versions", pipeline, "1.json"), pl); err != nil {
 		b.Fatalf("write dataset pipeline version: %v", err)
 	} else {
 		bytesWritten.Add(n)
@@ -829,13 +829,13 @@ func fourthBenchGenerateDatasetExplorer(b *testing.B, state string, files int) (
 		SpecCommit: specCommit, OutputCommit: headID,
 		Started: "2026-01-01T00:00:00Z", ExecutionStarted: "2026-01-01T00:00:00Z", Finished: "2026-01-01T00:00:01Z",
 		Image: "alpine", Worker: "bench-worker", WorkerKind: "worker",
-		Manifest:     fourthBenchManifest(jobID, pipeline, headID),
+		Manifest:     operationsBenchManifest(jobID, pipeline, headID),
 		InputCommits: []string{},
 		Quality: &client.JobQuality{
 			State: client.QualityStatePassed, Passed: true, ReportAvailable: true,
 		},
 	}
-	if n, err := fourthBenchWriteJSON(filepath.Join(state, "jobs", jobID, "job.json"), &job); err != nil {
+	if n, err := operationsBenchWriteJSON(filepath.Join(state, "jobs", jobID, "job.json"), &job); err != nil {
 		b.Fatalf("write dataset job: %v", err)
 	} else {
 		bytesWritten.Add(n)
@@ -861,15 +861,15 @@ func fourthBenchGenerateDatasetExplorer(b *testing.B, state string, files int) (
 	}, baseID, headID
 }
 
-func benchmarkFourthAuditDatasetExplorer(b *testing.B) {
+func benchmarkOperationsDatasetExplorer(b *testing.B) {
 	cfg := newBenchConfig(b)
-	files := idxBenchBoundedSize(b, cfg, "FOURTH_EXPLORER_FILES", 100, fourthBenchExplorerTarget, fourthBenchExplorerTarget)
-	samples := cfg.int(b, "FOURTH_EXPLORER_SAMPLES", 3, 3)
+	files := idxBenchBoundedSize(b, cfg, "OPERATIONS_EXPLORER_FILES", 100, operationsBenchExplorerTarget, operationsBenchExplorerTarget)
+	samples := cfg.int(b, "OPERATIONS_EXPLORER_SAMPLES", 3, 3)
 	if samples < 1 {
-		b.Fatal("SANDMAN_BENCH_FOURTH_EXPLORER_SAMPLES must be positive")
+		b.Fatal("SANDMAN_BENCH_OPERATIONS_EXPLORER_SAMPLES must be positive")
 	}
 	state := benchTempDir(b)
-	fixture, baseID, headID := fourthBenchGenerateDatasetExplorer(b, state, files)
+	fixture, baseID, headID := operationsBenchGenerateDatasetExplorer(b, state, files)
 	d := newBenchDaemon(state)
 	if err := d.rebuildPipelineInputIndex(); err != nil {
 		b.Fatalf("build pipeline input index: %v", err)
@@ -885,16 +885,16 @@ func benchmarkFourthAuditDatasetExplorer(b *testing.B) {
 	d.runtime().provenanceRebuilds.Store(0)
 	handler := d.apiHandler()
 	modified := min(10, files)
-	pageFiles := min(fourthBenchExplorerLimit, files)
-	changedPage := min(fourthBenchChangedLimit, modified)
+	pageFiles := min(operationsBenchExplorerLimit, files)
+	changedPage := min(operationsBenchChangedLimit, modified)
 	paths := []string{
 		"/api/v1/datasets/overview?repo=bench-explore&ref=master",
-		fmt.Sprintf("/api/v1/datasets/files?repo=bench-explore&ref=master&limit=%d&sort=path", fourthBenchExplorerLimit),
-		fmt.Sprintf("/api/v1/datasets/changed-files?repo=bench-explore&ref=master&limit=%d", fourthBenchChangedLimit),
-		fmt.Sprintf("/api/v1/datasets/file?repo=bench-explore&ref=master&path=table-0000.csv&maxRows=%d&maxBytes=4096", fourthBenchPreviewRows),
-		fmt.Sprintf("/api/v1/datasets/profile?repo=bench-explore&ref=master&maxFiles=%d&maxRows=20&maxBytes=65536", fourthBenchProfileFiles),
+		fmt.Sprintf("/api/v1/datasets/files?repo=bench-explore&ref=master&limit=%d&sort=path", operationsBenchExplorerLimit),
+		fmt.Sprintf("/api/v1/datasets/changed-files?repo=bench-explore&ref=master&limit=%d", operationsBenchChangedLimit),
+		fmt.Sprintf("/api/v1/datasets/file?repo=bench-explore&ref=master&path=table-0000.csv&maxRows=%d&maxBytes=4096", operationsBenchPreviewRows),
+		fmt.Sprintf("/api/v1/datasets/profile?repo=bench-explore&ref=master&maxFiles=%d&maxRows=20&maxBytes=65536", operationsBenchProfileFiles),
 		"/api/v1/datasets/history?repo=bench-explore&ref=master&limit=20",
-		fmt.Sprintf("/api/v1/datasets/quality?repo=bench-explore&ref=master&jobsLimit=%d&evaluationsLimit=%d", fourthBenchQualityJobs, fourthBenchQualityJobs),
+		fmt.Sprintf("/api/v1/datasets/quality?repo=bench-explore&ref=master&jobsLimit=%d&evaluationsLimit=%d", operationsBenchQualityJobs, operationsBenchQualityJobs),
 	}
 	checks := []func(*httptest.ResponseRecorder) error{
 		func(rec *httptest.ResponseRecorder) error {
@@ -941,7 +941,7 @@ func benchmarkFourthAuditDatasetExplorer(b *testing.B) {
 			}
 			if out.Path != "table-0000.csv" || !out.PreviewAvailable || out.Preview == nil ||
 				out.Preview.Kind != "table" || len(out.Preview.Columns) != 3 ||
-				len(out.Preview.Rows) != fourthBenchPreviewRows || !out.Preview.Truncated ||
+				len(out.Preview.Rows) != operationsBenchPreviewRows || !out.Preview.Truncated ||
 				out.Preview.Truncation != "rows" {
 				return fmt.Errorf("preview path=%s available=%t preview=%+v", out.Path, out.PreviewAvailable, out.Preview)
 			}
@@ -953,7 +953,7 @@ func benchmarkFourthAuditDatasetExplorer(b *testing.B) {
 				return fmt.Errorf("decode profile: %w", err)
 			}
 			if out.Revision.Commit != headID || out.Summary.TotalFiles != files ||
-				out.Summary.FilesProfiled != fourthBenchProfileFiles ||
+				out.Summary.FilesProfiled != operationsBenchProfileFiles ||
 				out.Summary.SchemaChanges != modified || !out.Truncated || len(out.Gaps) == 0 {
 				return fmt.Errorf("profile revision=%s files=%d profiled=%d schemaChanges=%d truncated=%t gaps=%d",
 					out.Revision.Commit, out.Summary.TotalFiles, out.Summary.FilesProfiled,
@@ -996,11 +996,11 @@ func benchmarkFourthAuditDatasetExplorer(b *testing.B) {
 			"modified_files":         float64(modified),
 			"files_page":             float64(pageFiles),
 			"changed_page":           float64(changedPage),
-			"profile_max_files":      fourthBenchProfileFiles,
-			"profile_files_profiled": fourthBenchProfileFiles,
+			"profile_max_files":      operationsBenchProfileFiles,
+			"profile_files_profiled": operationsBenchProfileFiles,
 			"profile_schema_changes": float64(modified),
 			"profile_truncated":      1,
-			"preview_rows":           fourthBenchPreviewRows,
+			"preview_rows":           operationsBenchPreviewRows,
 			"preview_truncated":      1,
 			"history_commits":        2,
 			"producer_jobs":          1,
@@ -1032,11 +1032,11 @@ func benchmarkFourthAuditDatasetExplorer(b *testing.B) {
 
 // ---- usage queries ----
 
-func fourthBenchGenerateUsage(b *testing.B, state string, jobs int) (fixtureStats, int) {
+func operationsBenchGenerateUsage(b *testing.B, state string, jobs int) (fixtureStats, int) {
 	b.Helper()
 	start := time.Now()
 	d := newBenchDaemon(state)
-	const pipelines = fourthBenchUsagePipelines
+	const pipelines = operationsBenchUsagePipelines
 	missing := 0
 	missingEvery := 10
 	var bytesWritten atomic.Int64
@@ -1078,7 +1078,7 @@ func fourthBenchGenerateUsage(b *testing.B, state string, jobs int) (fixtureStat
 				Hardware:                client.UsageHardware{Worker: "bench-worker", WorkerLabels: []string{}},
 			}
 		}
-		n, werr := fourthBenchWriteJSON(filepath.Join(state, "jobs", rec.ID, "job.json"), &rec)
+		n, werr := operationsBenchWriteJSON(filepath.Join(state, "jobs", rec.ID, "job.json"), &rec)
 		if werr != nil {
 			return werr
 		}
@@ -1112,27 +1112,27 @@ func fourthBenchGenerateUsage(b *testing.B, state string, jobs int) (fixtureStat
 	}, missing
 }
 
-func benchmarkFourthAuditUsage(b *testing.B) {
+func benchmarkOperationsUsage(b *testing.B) {
 	cfg := newBenchConfig(b)
-	jobs := idxBenchBoundedSize(b, cfg, "FOURTH_USAGE_JOBS", 200, fourthBenchUsageJobsTarget, fourthBenchUsageJobsTarget)
-	samples := cfg.int(b, "FOURTH_USAGE_SAMPLES", 3, 3)
+	jobs := idxBenchBoundedSize(b, cfg, "OPERATIONS_USAGE_JOBS", 200, operationsBenchUsageJobsTarget, operationsBenchUsageJobsTarget)
+	samples := cfg.int(b, "OPERATIONS_USAGE_SAMPLES", 3, 3)
 	if samples < 1 {
-		b.Fatal("SANDMAN_BENCH_FOURTH_USAGE_SAMPLES must be positive")
+		b.Fatal("SANDMAN_BENCH_OPERATIONS_USAGE_SAMPLES must be positive")
 	}
 	state := benchTempDir(b)
-	fixture, missing := fourthBenchGenerateUsage(b, state, jobs)
+	fixture, missing := operationsBenchGenerateUsage(b, state, jobs)
 	d := newBenchDaemon(state)
 	if err := d.ensureJobIndex(); err != nil {
 		b.Fatalf("build job index: %v", err)
 	}
 	handler := d.apiHandler()
 	filterPipeline := "usage-pipe-00"
-	filteredJobs := (jobs + fourthBenchUsagePipelines - 1) / fourthBenchUsagePipelines
+	filteredJobs := (jobs + operationsBenchUsagePipelines - 1) / operationsBenchUsagePipelines
 	// The filtered pipeline has i%pipelines==0, so every 10th job is missing
 	// usage. Count exactly for the metric.
 	filteredMissing := 0
 	for i := 0; i < jobs; i++ {
-		if i%fourthBenchUsagePipelines == 0 && i%10 == 0 {
+		if i%operationsBenchUsagePipelines == 0 && i%10 == 0 {
 			filteredMissing++
 		}
 	}
@@ -1145,7 +1145,7 @@ func benchmarkFourthAuditUsage(b *testing.B) {
 		fixture:          fixture,
 		extra: map[string]float64{
 			"usage_jobs":         float64(jobs),
-			"usage_pipelines":    fourthBenchUsagePipelines,
+			"usage_pipelines":    operationsBenchUsagePipelines,
 			"missing_usage":      float64(missing),
 			"jobs_returned":      float64(jobsReturned),
 			"truncated":          boolMetric(jobs > usageReportMaxJobs),
@@ -1161,7 +1161,7 @@ func benchmarkFourthAuditUsage(b *testing.B) {
 				}
 				if rep.JobsCount != jobs || rep.JobsReturned != jobsReturned ||
 					rep.MissingUsageCount != missing || rep.Truncated != (jobs > usageReportMaxJobs) ||
-					len(rep.Pipelines) != fourthBenchUsagePipelines ||
+					len(rep.Pipelines) != operationsBenchUsagePipelines ||
 					len(rep.Jobs) != jobsReturned || rep.Totals.UsageJobs != jobs-missing {
 					return fmt.Errorf("usage report jobs=%d returned=%d missing=%d pipelines=%d truncated=%t",
 						rep.JobsCount, rep.JobsReturned, rep.MissingUsageCount, len(rep.Pipelines), rep.Truncated)
@@ -1188,14 +1188,14 @@ func benchmarkFourthAuditUsage(b *testing.B) {
 	})
 }
 
-// BenchmarkFourthAuditOps runs the fourth-audit operation workload matrix as
-// bounded sub-benchmarks. Use -benchtime=1x, as with the other one-shot
+// BenchmarkOperationsMatrix runs the operation workload matrix as bounded
+// sub-benchmarks. Use -benchtime=1x, as with the other one-shot
 // fixtures in scripts/benchmarks.sh.
-func BenchmarkFourthAuditOps(b *testing.B) {
-	b.Run("provenance_indexes", benchmarkFourthAuditProvenance)
-	b.Run("deep_check", benchmarkFourthAuditDeepCheck)
-	b.Run("connectors", benchmarkFourthAuditConnectors)
-	b.Run("events", benchmarkFourthAuditEvents)
-	b.Run("dataset_explorer", benchmarkFourthAuditDatasetExplorer)
-	b.Run("usage_queries", benchmarkFourthAuditUsage)
+func BenchmarkOperationsMatrix(b *testing.B) {
+	b.Run("provenance_indexes", benchmarkOperationsProvenance)
+	b.Run("deep_check", benchmarkOperationsDeepCheck)
+	b.Run("connectors", benchmarkOperationsConnectors)
+	b.Run("events", benchmarkOperationsEvents)
+	b.Run("dataset_explorer", benchmarkOperationsDatasetExplorer)
+	b.Run("usage_queries", benchmarkOperationsUsage)
 }

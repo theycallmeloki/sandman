@@ -81,11 +81,11 @@ func TestPublicationUnavailableJobDirLeavesDeliveryUnresolved(t *testing.T) {
 		t.Fatalf("restore jobs directory: %v", err)
 	}
 	f.d.reconcileCommitDeliveries()
-	job := waitP1Job(t, f.d, "pub-down")
+	job := waitPublicationJob(t, f.d, "pub-down")
 	if job.State != stateFailure {
 		t.Fatalf("recovered job state = %s, want the refused-dispatch failure", job.State)
 	}
-	if !containsP1(job.InputCommits, cm.ID) {
+	if !containsEntry(job.InputCommits, cm.ID) {
 		t.Fatalf("recovered job inputs = %v, want the delivered revision %s", job.InputCommits, cm.ID)
 	}
 	rec, ok = f.d.loadCommitDelivery(key)
@@ -141,8 +141,8 @@ func TestPublicationRestoreReconcileCreatesEachJobExactlyOnce(t *testing.T) {
 		t.Fatalf("restore jobs directory: %v", err)
 	}
 	f.d.reconcileCommitDeliveries()
-	waitP1Job(t, f.d, "pub-down")
-	waitP1Job(t, f.d, "pub-down-2")
+	waitPublicationJob(t, f.d, "pub-down")
+	waitPublicationJob(t, f.d, "pub-down-2")
 	if jobs := f.d.mustListJobs(); len(jobs) != 2 {
 		t.Fatalf("recovery created %d jobs, want one per pipeline: %v", len(jobs), jobs)
 	}
@@ -156,7 +156,7 @@ func TestPublicationRestoreReconcileCreatesEachJobExactlyOnce(t *testing.T) {
 		t.Fatalf("repeated reconciliation spawned %d jobs, want still 2: %v", len(jobs), jobs)
 	}
 	for _, j := range f.d.mustListJobs() {
-		if !containsP1(j.InputCommits, cm.ID) {
+		if !containsEntry(j.InputCommits, cm.ID) {
 			t.Fatalf("job %s inputs = %v, want revision %s", j.ID, j.InputCommits, cm.ID)
 		}
 	}
@@ -197,7 +197,7 @@ func TestSubscriberLedgerPartialFailureRetryAndRestart(t *testing.T) {
 	if cm.ID == "" {
 		t.Fatalf("publication did not produce a revision")
 	}
-	waitP1Job(t, f.d, "pub-down")
+	waitPublicationJob(t, f.d, "pub-down")
 	key := publicationKey("pub-in", "master", cm.ID)
 	rec, ok := f.d.loadCommitDelivery(key)
 	if !ok {
@@ -246,7 +246,7 @@ func TestSubscriberLedgerPartialFailureRetryAndRestart(t *testing.T) {
 	}
 
 	restarted.reconcileCommitDeliveries()
-	waitP1Job(t, restarted, "pub-down-2")
+	waitPublicationJob(t, restarted, "pub-down-2")
 	jobs := restarted.mustListJobs()
 	if len(jobs) != 2 {
 		t.Fatalf("retry created %d jobs, want exactly 2: %v", len(jobs), jobs)

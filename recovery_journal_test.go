@@ -1,9 +1,9 @@
 package main
 
-// P2 recovery pins (sandman-wcb.8.1/8.2, sandman-wcb.1.6).
+// Recovery journal pins.
 //
-// The crash harness in crash_harness_p1_test.go covers the publication and
-// transaction apply boundaries. This file pins the two residual windows:
+// The crash harness in crash_recovery_harness_test.go covers the publication
+// and transaction apply boundaries. This file pins the two residual windows:
 //
 //   - a finished commit saved before the branch ref moved is surfaced (and
 //     never collected);
@@ -25,7 +25,7 @@ import (
 	"sandman/internal/store"
 )
 
-func p2Wait(t *testing.T, what string, cond func() bool) {
+func recoveryJournalWait(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
@@ -37,12 +37,12 @@ func p2Wait(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-func p2NoJournal(d *daemon, kind, id string) bool {
+func noRecoveryJournal(d *daemon, kind, id string) bool {
 	rec, err := d.loadOperationJournal(kind, id)
 	return err == nil && rec == nil
 }
 
-func p2RestartPublication(t *testing.T, stateDir string) *daemon {
+func restartPublicationDaemon(t *testing.T, stateDir string) *daemon {
 	t.Helper()
 	return &daemon{
 		state:   stateDir,
@@ -53,14 +53,14 @@ func p2RestartPublication(t *testing.T, stateDir string) *daemon {
 	}
 }
 
-// TestP2OrphanFinishedCommitSurfaced pins the store-finalization residual
+// TestRecoveryJournalOrphanFinishedCommitSurfaced pins the store-finalization residual
 // window: a finished record was saved but the head never moved. Recovery
 // must report it in state/recovery/orphans.json while leaving the revision
 // and its objects intact; the unfulfillable delivery intent is dropped and
 // no downstream job fires.
-func TestP2OrphanFinishedCommitSurfaced(t *testing.T) {
-	d, st, dir := newP1Daemon(t)
-	newP1Repo(t, st, "orphan-src")
+func TestRecoveryJournalOrphanFinishedCommitSurfaced(t *testing.T) {
+	d, st, dir := newPublicationTestDaemon(t)
+	newPublicationTestRepo(t, st, "orphan-src")
 	st.SetFinishFault(func(step string) error {
 		if step == store.FaultAfterSaveCommit {
 			return errCrashInjected
@@ -85,7 +85,7 @@ func TestP2OrphanFinishedCommitSurfaced(t *testing.T) {
 		t.Fatalf("head after save-before-head crash = %q, want none", head)
 	}
 	stored, lerr := st.LoadCommitByID(cm.ID)
-	if lerr != nil || !stored.Finished || !containsP1(stored.Provenance, "orphan-source") {
+	if lerr != nil || !stored.Finished || !containsEntry(stored.Provenance, "orphan-source") {
 		t.Fatalf("finished record = %+v (err %v), want finished with provenance", stored, lerr)
 	}
 	key := publicationKey("orphan-src", "master", cm.ID)
@@ -96,7 +96,7 @@ func TestP2OrphanFinishedCommitSurfaced(t *testing.T) {
 		t.Fatalf("operation journal after crash = %+v (err %v), want open record", rec, jerr)
 	}
 
-	d2 := p2RestartPublication(t, dir)
+	d2 := restartPublicationDaemon(t, dir)
 	d2.reconcileCommitDeliveries()
 	d2.reconcileOperationJournal()
 
@@ -104,13 +104,13 @@ func TestP2OrphanFinishedCommitSurfaced(t *testing.T) {
 		t.Fatalf("recovered head = %q, want none", head)
 	}
 	after, aerr := d2.store.LoadCommitByID(cm.ID)
-	if aerr != nil || !after.Finished || !containsP1(after.Provenance, "orphan-source") {
+	if aerr != nil || !after.Finished || !containsEntry(after.Provenance, "orphan-source") {
 		t.Fatalf("recovery deleted or altered the stranded revision: %+v (err %v)", after, aerr)
 	}
 	if _, ok := d2.loadCommitDelivery(key); ok {
 		t.Fatal("recovery kept an intent that can never be honored")
 	}
-	if !p2NoJournal(d2, opKindPublication, cm.ID) {
+	if !noRecoveryJournal(d2, opKindPublication, cm.ID) {
 		t.Fatal("recovery left the publication operation journal behind")
 	}
 	if jobs := d2.mustListJobs(); len(jobs) != 0 {
@@ -137,7 +137,7 @@ func TestP2OrphanFinishedCommitSurfaced(t *testing.T) {
 	}
 }
 
-func p2CrashAfterHead(t *testing.T, repo string) (publicationFix, client.Commit) {
+func crashPublicationAfterHead(t *testing.T, repo string) (publicationFix, client.Commit) {
 	t.Helper()
 	f := newPublicationFix(t, repo)
 	withPublicationFault(t, f.d, func(step string, cm client.Commit) error {
@@ -172,23 +172,23 @@ func p2CrashAfterHead(t *testing.T, repo string) (publicationFix, client.Commit)
 	return f, cm
 }
 
-// TestP2PublicationJournalResume pins resume from the publication operation
+// TestRecoveryJournalPublicationResume pins resume from the publication operation
 // journal. The delivery record is the durable authority; when it is present
 // it is consumed, and when it is missing it is rebuilt from the verified
 // commit/head state named by the journal. Both paths deliver exactly once
 // and clear the journal.
-func TestP2PublicationJournalResume(t *testing.T) {
+func TestRecoveryJournalPublicationResume(t *testing.T) {
 	t.Run("delivery-present", func(t *testing.T) {
-		f, cm := p2CrashAfterHead(t, "jr-present")
-		d2 := p2RestartPublication(t, f.d.state)
+		f, cm := crashPublicationAfterHead(t, "jr-present")
+		d2 := restartPublicationDaemon(t, f.d.state)
 		d2.reconcileOperationJournal()
 		d2.reconcileCommitDeliveries()
 
-		job := waitP1Job(t, d2, "pub-down")
-		if !containsP1(job.InputCommits, cm.ID) {
+		job := waitPublicationJob(t, d2, "pub-down")
+		if !containsEntry(job.InputCommits, cm.ID) {
 			t.Fatalf("resumed job inputs = %v, want %s", job.InputCommits, cm.ID)
 		}
-		if !p2NoJournal(d2, opKindPublication, cm.ID) {
+		if !noRecoveryJournal(d2, opKindPublication, cm.ID) {
 			t.Fatal("resumed delivery left the operation journal behind")
 		}
 		if rec, ok := d2.loadCommitDelivery(publicationKey("jr-present", "master", cm.ID)); !ok || rec.State != deliveryDelivered {
@@ -202,22 +202,22 @@ func TestP2PublicationJournalResume(t *testing.T) {
 	})
 
 	t.Run("delivery-rebuilt", func(t *testing.T) {
-		f, cm := p2CrashAfterHead(t, "jr-rebuilt")
+		f, cm := crashPublicationAfterHead(t, "jr-rebuilt")
 		key := publicationKey("jr-rebuilt", "master", cm.ID)
 		if err := os.Remove(f.d.deliveryPath(key)); err != nil {
 			t.Fatalf("remove delivery record: %v", err)
 		}
-		d2 := p2RestartPublication(t, f.d.state)
+		d2 := restartPublicationDaemon(t, f.d.state)
 		d2.reconcileOperationJournal() // must rebuild the intent from durable commit state
 
-		job := waitP1Job(t, d2, "pub-down")
-		if !containsP1(job.InputCommits, cm.ID) {
+		job := waitPublicationJob(t, d2, "pub-down")
+		if !containsEntry(job.InputCommits, cm.ID) {
 			t.Fatalf("rebuilt job inputs = %v, want %s", job.InputCommits, cm.ID)
 		}
 		if rec, ok := d2.loadCommitDelivery(key); !ok || rec.State != deliveryDelivered {
 			t.Fatalf("rebuilt delivery = %+v (found %t), want delivered", rec, ok)
 		}
-		if !p2NoJournal(d2, opKindPublication, cm.ID) {
+		if !noRecoveryJournal(d2, opKindPublication, cm.ID) {
 			t.Fatal("rebuilt delivery left the operation journal behind")
 		}
 		d2.reconcileCommitDeliveries()
@@ -228,12 +228,12 @@ func TestP2PublicationJournalResume(t *testing.T) {
 	})
 }
 
-// TestP2PublicationJournalCrashBeforeIntent pins the new journal boundary:
+// TestRecoveryJournalCrashBeforeIntent pins the new journal boundary:
 // a crash after the operation record but before the delivery intent/finish
 // leaves no observable revision or event, and startup clears the hint.
-func TestP2PublicationJournalCrashBeforeIntent(t *testing.T) {
-	d, st, dir := newP1Daemon(t)
-	newP1Repo(t, st, "jr-noop")
+func TestRecoveryJournalCrashBeforeIntent(t *testing.T) {
+	d, st, dir := newPublicationTestDaemon(t)
+	newPublicationTestRepo(t, st, "jr-noop")
 	var seen string
 	d.runtime().publicationFault = func(step string, cm client.Commit) error {
 		if step == publicationAfterJournal {
@@ -270,10 +270,10 @@ func TestP2PublicationJournalCrashBeforeIntent(t *testing.T) {
 		t.Fatalf("open commit after crash = %+v (err %v), want unfinished", stored, lerr)
 	}
 
-	d2 := p2RestartPublication(t, dir)
+	d2 := restartPublicationDaemon(t, dir)
 	d2.reconcileOperationJournal()
 	d2.reconcileCommitDeliveries()
-	if !p2NoJournal(d2, opKindPublication, seen) {
+	if !noRecoveryJournal(d2, opKindPublication, seen) {
 		t.Fatal("startup left the pre-intent operation journal behind")
 	}
 	if _, ok := d2.loadCommitDelivery(publicationKey("jr-noop", "master", seen)); ok {
@@ -289,7 +289,7 @@ func TestP2PublicationJournalCrashBeforeIntent(t *testing.T) {
 
 // ---- transaction post-apply coordinator ----
 
-func p2TxSpec(name string) client.Pipeline {
+func recoveryJournalTxSpec(name string) client.Pipeline {
 	return client.Pipeline{
 		Name:      name,
 		Transform: txParityTransform(),
@@ -298,7 +298,7 @@ func p2TxSpec(name string) client.Pipeline {
 	}
 }
 
-func p2TxCronSpec() client.Pipeline {
+func recoveryJournalTxCronSpec() client.Pipeline {
 	return client.Pipeline{
 		Name:      "tx-cron",
 		Transform: txParityTransform(),
@@ -307,18 +307,18 @@ func p2TxCronSpec() client.Pipeline {
 	}
 }
 
-// p2TxSetup builds an applied-shape transaction with two repo pipelines and
+// recoveryJournalTxSetup builds an applied-shape transaction with two repo pipelines and
 // returns the input head.
-func p2TxSetup(t *testing.T) (*daemon, string, string) {
+func recoveryJournalTxSetup(t *testing.T) (*daemon, string, string) {
 	t.Helper()
 	d := newTxParityDaemon(t)
 	txParityRepo(t, d, "in")
-	head := commitP1(t, d.store, "in", "master", map[string]string{"f.txt": "payload"})
+	head := commitTestRevision(t, d.store, "in", "master", map[string]string{"f.txt": "payload"})
 	tx, err := d.startTransaction()
 	if err != nil {
 		t.Fatalf("start transaction: %v", err)
 	}
-	for _, spec := range []client.Pipeline{p2TxSpec("tx-a"), p2TxSpec("tx-b")} {
+	for _, spec := range []client.Pipeline{recoveryJournalTxSpec("tx-a"), recoveryJournalTxSpec("tx-b")} {
 		if err := d.stageTxOp(tx, spec); err != nil {
 			t.Fatalf("stage %s: %v", spec.Name, err)
 		}
@@ -326,7 +326,7 @@ func p2TxSetup(t *testing.T) (*daemon, string, string) {
 	return d, head.ID, tx
 }
 
-func p2RestartTx(t *testing.T, old *daemon, restartTickers bool) *daemon {
+func restartTransactionDaemon(t *testing.T, old *daemon, restartTickers bool) *daemon {
 	t.Helper()
 	d := &daemon{
 		state:   old.state,
@@ -343,28 +343,28 @@ func p2RestartTx(t *testing.T, old *daemon, restartTickers bool) *daemon {
 	return d
 }
 
-func p2AssertOneHeadJob(t *testing.T, d *daemon, pipeline, input string) {
+func assertOneHeadJob(t *testing.T, d *daemon, pipeline, input string) {
 	t.Helper()
-	job := waitP1Job(t, d, pipeline)
+	job := waitPublicationJob(t, d, pipeline)
 	if job.Version != 1 {
 		t.Fatalf("%s job version = %d, want 1", pipeline, job.Version)
 	}
-	if !containsP1(job.InputCommits, input) {
+	if !containsEntry(job.InputCommits, input) {
 		t.Fatalf("%s job inputs = %v, want %s", pipeline, job.InputCommits, input)
 	}
 }
 
-// TestP2TransactionPostApplyCoordinatorResumes pins both halves of the
+// TestRecoveryJournalTransactionPostApplyResumes pins both halves of the
 // post-apply window: startup (and an explicit finish retry) resumes the
 // coordinator after the transaction directory was removed, re-arms the
 // applied cron schedules, and a crash after coordination does not duplicate
 // the scheduled head jobs.
-func TestP2TransactionPostApplyCoordinatorResumes(t *testing.T) {
+func TestRecoveryJournalTransactionPostApplyResumes(t *testing.T) {
 	t.Run("startup-resume", func(t *testing.T) {
-		d, head, tx := p2TxSetup(t)
+		d, head, tx := recoveryJournalTxSetup(t)
 		// Add a cron pipeline in the same transaction: its ticker dies with
 		// the process and must be re-armed by the resume hook.
-		if err := d.stageTxOp(tx, p2TxCronSpec()); err != nil {
+		if err := d.stageTxOp(tx, recoveryJournalTxCronSpec()); err != nil {
 			t.Fatalf("stage cron pipeline: %v", err)
 		}
 		defer d.stopCronTickers("tx-cron")
@@ -394,11 +394,11 @@ func TestP2TransactionPostApplyCoordinatorResumes(t *testing.T) {
 
 		// Do not call restartCronTickers: the resume path itself must re-arm
 		// the transaction's schedules.
-		d2 := p2RestartTx(t, d, false)
+		d2 := restartTransactionDaemon(t, d, false)
 		d2.reconcileOperationJournal()
 
-		p2AssertOneHeadJob(t, d2, "tx-a", head)
-		p2AssertOneHeadJob(t, d2, "tx-b", head)
+		assertOneHeadJob(t, d2, "tx-a", head)
+		assertOneHeadJob(t, d2, "tx-b", head)
 		d2.cronMu.Lock()
 		_, ticker := d2.cronTickers[cronRepo("tx-cron", "tick")]
 		d2.cronMu.Unlock()
@@ -406,8 +406,8 @@ func TestP2TransactionPostApplyCoordinatorResumes(t *testing.T) {
 			t.Fatal("resume did not re-arm the applied cron schedule")
 		}
 		d2.stopCronTickers("tx-cron")
-		p2Wait(t, "coordinator completion", func() bool {
-			return p2NoJournal(d2, opKindTransaction, tx)
+		recoveryJournalWait(t, "coordinator completion", func() bool {
+			return noRecoveryJournal(d2, opKindTransaction, tx)
 		})
 		if jobs := d2.mustListJobs(); len(jobs) != 2 {
 			t.Fatalf("resumed coordinator produced %d jobs, want 2: %v", len(jobs), jobs)
@@ -421,7 +421,7 @@ func TestP2TransactionPostApplyCoordinatorResumes(t *testing.T) {
 	})
 
 	t.Run("finish-retry-resumes", func(t *testing.T) {
-		d, head, tx := p2TxSetup(t)
+		d, head, tx := recoveryJournalTxSetup(t)
 		d.runtime().transactionFault = func(step string) error {
 			if step == txFaultAfterArtifacts {
 				return errCrashInjected
@@ -436,14 +436,14 @@ func TestP2TransactionPostApplyCoordinatorResumes(t *testing.T) {
 			t.Fatal("crashed finish left the transaction directory")
 		}
 
-		d2 := p2RestartTx(t, d, false)
+		d2 := restartTransactionDaemon(t, d, false)
 		if err := d2.finishTransaction(tx); err != nil {
 			t.Fatalf("retried finish did not resume the applied coordinator: %v", err)
 		}
-		p2AssertOneHeadJob(t, d2, "tx-a", head)
-		p2AssertOneHeadJob(t, d2, "tx-b", head)
-		p2Wait(t, "coordinator completion", func() bool {
-			return p2NoJournal(d2, opKindTransaction, tx)
+		assertOneHeadJob(t, d2, "tx-a", head)
+		assertOneHeadJob(t, d2, "tx-b", head)
+		recoveryJournalWait(t, "coordinator completion", func() bool {
+			return noRecoveryJournal(d2, opKindTransaction, tx)
 		})
 		d2.reconcileOperationJournal()
 		if jobs := d2.mustListJobs(); len(jobs) != 2 {
@@ -452,7 +452,7 @@ func TestP2TransactionPostApplyCoordinatorResumes(t *testing.T) {
 	})
 
 	t.Run("coordinator-completion-crash", func(t *testing.T) {
-		d, head, tx := p2TxSetup(t)
+		d, head, tx := recoveryJournalTxSetup(t)
 		hit := make(chan struct{}, 1)
 		d.runtime().transactionFault = func(step string) error {
 			if step == txFaultAfterCoordinate {
@@ -473,16 +473,16 @@ func TestP2TransactionPostApplyCoordinatorResumes(t *testing.T) {
 			t.Fatal("coordinator never reached the completion crash boundary")
 		}
 		d.runtime().transactionFault = nil
-		p2AssertOneHeadJob(t, d, "tx-a", head)
-		p2AssertOneHeadJob(t, d, "tx-b", head)
+		assertOneHeadJob(t, d, "tx-a", head)
+		assertOneHeadJob(t, d, "tx-b", head)
 		if rec, err := d.loadOperationJournal(opKindTransaction, tx); err != nil || rec == nil {
 			t.Fatalf("journal after coordinator crash = %+v (err %v), want applied record", rec, err)
 		}
 
-		d2 := p2RestartTx(t, d, false)
+		d2 := restartTransactionDaemon(t, d, false)
 		d2.reconcileOperationJournal()
-		p2Wait(t, "coordinator completion", func() bool {
-			return p2NoJournal(d2, opKindTransaction, tx)
+		recoveryJournalWait(t, "coordinator completion", func() bool {
+			return noRecoveryJournal(d2, opKindTransaction, tx)
 		})
 		if jobs := d2.mustListJobs(); len(jobs) != 2 {
 			t.Fatalf("resume after coordination duplicated jobs: %d, want 2: %v", len(jobs), jobs)

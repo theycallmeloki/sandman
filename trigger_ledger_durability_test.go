@@ -12,14 +12,14 @@ import (
 	"sandman/internal/store"
 )
 
-var errQ9yCrash = errors.New("injected trigger crash")
+var errTriggerLedgerCrash = errors.New("injected trigger crash")
 
-func q9yRestart(dir string) (*daemon, *store.Store) {
+func restartTriggerLedger(dir string) (*daemon, *store.Store) {
 	st := store.New(dir)
 	return &daemon{state: dir, store: st, name: "test-restart"}, st
 }
 
-func q9yFailAt(step string, occurrence int) func(string) error {
+func failTriggerAt(step string, occurrence int) func(string) error {
 	count := 0
 	return func(got string) error {
 		if got != step {
@@ -27,19 +27,19 @@ func q9yFailAt(step string, occurrence int) func(string) error {
 		}
 		count++
 		if occurrence <= 0 || count == occurrence {
-			return errQ9yCrash
+			return errTriggerLedgerCrash
 		}
 		return nil
 	}
 }
 
-func q9ySources(t *testing.T, st *store.Store, n int) []client.Commit {
+func triggerSources(t *testing.T, st *store.Store, n int) []client.Commit {
 	t.Helper()
 	out := make([]client.Commit, 0, n)
 	for i := range n {
 		p := fmt.Sprintf("f-%03d.txt", i)
-		cm := p1TrigCommit(t, st, "src", "master", func(id string) {
-			p1TrigWrite(t, st, id, p, "x")
+		cm := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+			writeTriggerTestFile(t, st, id, p, "x")
 		})
 		out = append(out, cm)
 	}
@@ -51,13 +51,13 @@ func q9ySources(t *testing.T, st *store.Store, n int) []client.Commit {
 // replaying the first revision after more than the old 64-entry window must
 // not count it again.
 func TestTriggerLedgerReplayAfterManyRevisions(t *testing.T) {
-	d, st, _ := p1TrigDaemon(t)
+	d, st, _ := newTriggerTestDaemon(t)
 	in := client.Input{Repo: "acc", Branch: "master", Trigger: &client.Trigger{SizeBytes: 100}}
 	var first client.Commit
 	for i := range 65 {
 		p := fmt.Sprintf("r-%03d.txt", i)
-		cm := p1TrigCommit(t, st, "src", "master", func(id string) {
-			p1TrigWrite(t, st, id, p, "x")
+		cm := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+			writeTriggerTestFile(t, st, id, p, "x")
 		})
 		if i == 0 {
 			first = cm
@@ -81,8 +81,8 @@ func TestTriggerLedgerReplayAfterManyRevisions(t *testing.T) {
 		t.Fatalf("accum after replaying first revision = %d, want 65 (not 66)", got)
 	}
 
-	next := p1TrigCommit(t, st, "src", "master", func(id string) {
-		p1TrigWrite(t, st, id, "after.txt", "x")
+	next := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+		writeTriggerTestFile(t, st, id, "after.txt", "x")
 	})
 	if err := d.fireTrigger("pipe", 0, in, next); err != nil {
 		t.Fatalf("fire after replay: %v", err)
@@ -98,8 +98,8 @@ func TestTriggerLedgerReplayAfterManyRevisions(t *testing.T) {
 // delivered exactly once, and replaying an old source revision afterwards
 // adds nothing.
 func TestTriggerLedgerRecoveryBacklogOver64(t *testing.T) {
-	d, st, _ := p1TrigDaemon(t)
-	sources := q9ySources(t, st, 70)
+	d, st, _ := newTriggerTestDaemon(t)
+	sources := triggerSources(t, st, 70)
 	in := client.Input{Repo: "acc", Branch: "master", Trigger: &client.Trigger{SizeBytes: 1}}
 	key := triggerBranch("pipe", 0)
 
@@ -192,19 +192,19 @@ func TestTriggerLedgerFaultAtEveryStep(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			d, st, dir := p1TrigDaemon(t)
-			src := p1TrigCommit(t, st, "src", "master", func(id string) {
-				p1TrigWrite(t, st, id, "data.txt", "01234567890123456789") // 20 bytes = 2 units
+			d, st, dir := newTriggerTestDaemon(t)
+			src := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+				writeTriggerTestFile(t, st, id, "data.txt", "01234567890123456789") // 20 bytes = 2 units
 			})
 			in := client.Input{Repo: "acc", Branch: "master", Trigger: &client.Trigger{SizeBytes: 10}}
-			d.setTriggerFault(q9yFailAt(tc.step, tc.occurrence))
+			d.setTriggerFault(failTriggerAt(tc.step, tc.occurrence))
 			err := d.fireTrigger("pipe", 0, in, src)
 			d.setTriggerFault(nil)
 			if err == nil {
 				t.Fatalf("fireTrigger succeeded across injected boundary %s", tc.step)
 			}
 
-			d2, st2 := q9yRestart(dir)
+			d2, st2 := restartTriggerLedger(dir)
 			t.Cleanup(func() { d2.setTriggerFault(nil) })
 			d2.reconcileTriggerDeliveries()
 			d2.reconcileTriggerDeliveries()
@@ -233,11 +233,11 @@ func TestTriggerLedgerFaultAtEveryStep(t *testing.T) {
 // transition but before delivery. A restart must resume the pending unit
 // without debiting it again.
 func TestTriggerLedgerFaultAfterEnsureDebit(t *testing.T) {
-	d, st, dir := p1TrigDaemon(t)
-	src := p1TrigCommit(t, st, "src", "master", func(id string) {
-		p1TrigWrite(t, st, id, "data.txt", "0123456789")
+	d, st, dir := newTriggerTestDaemon(t)
+	src := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+		writeTriggerTestFile(t, st, id, "data.txt", "0123456789")
 	})
-	rec := p1TrigRec("pipe", 0, "acc", src.ID, 10)
+	rec := triggerDeliveryRecord("pipe", 0, "acc", src.ID, 10)
 	if err := d.saveTriggerDelivery(rec); err != nil {
 		t.Fatalf("save pending: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestTriggerLedgerFaultAfterEnsureDebit(t *testing.T) {
 		t.Fatalf("save ledger: %v", err)
 	}
 
-	d.setTriggerFault(q9yFailAt(triggerStepAfterEnsureDebit, 0))
+	d.setTriggerFault(failTriggerAt(triggerStepAfterEnsureDebit, 0))
 	d.reconcileTriggerDeliveries()
 	d.setTriggerFault(nil)
 
@@ -259,7 +259,7 @@ func TestTriggerLedgerFaultAfterEnsureDebit(t *testing.T) {
 		t.Fatalf("delivery happened across ensure-debit fault: %s", head)
 	}
 
-	d2, st2 := q9yRestart(dir)
+	d2, st2 := restartTriggerLedger(dir)
 	d2.reconcileTriggerDeliveries()
 	if got := len(st2.ChainFromHead("acc", rec.Branch, "")); got != 1 {
 		t.Fatalf("trigger commits after restart = %d, want 1", got)
@@ -284,12 +284,12 @@ func TestTriggerLedgerFaultAfterEnsureDebit(t *testing.T) {
 // restore transition. The unit must return once (not twice), and a restart
 // with a fixed destination must deliver exactly one commit.
 func TestTriggerLedgerFaultAfterRestore(t *testing.T) {
-	d, st, dir := p1TrigDaemon(t)
-	src := p1TrigCommit(t, st, "src", "master", func(id string) {
-		p1TrigWrite(t, st, id, "data.txt", "0123456789")
+	d, st, dir := newTriggerTestDaemon(t)
+	src := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+		writeTriggerTestFile(t, st, id, "data.txt", "0123456789")
 	})
 	bad := client.Input{Repo: "bad/repo", Branch: "master", Trigger: &client.Trigger{SizeBytes: 10}}
-	d.setTriggerFault(q9yFailAt(triggerStepAfterRestoreLedger, 0))
+	d.setTriggerFault(failTriggerAt(triggerStepAfterRestoreLedger, 0))
 	err := d.fireTrigger("pipe", 0, bad, src)
 	d.setTriggerFault(nil)
 	if err == nil {
@@ -305,7 +305,7 @@ func TestTriggerLedgerFaultAfterRestore(t *testing.T) {
 		t.Fatalf("failed delivery published %s", head)
 	}
 
-	d2, st2 := q9yRestart(dir)
+	d2, st2 := restartTriggerLedger(dir)
 	good := bad
 	good.Repo = "acc"
 	if err := d2.fireTrigger("pipe", 0, good, src); err != nil {
@@ -333,15 +333,15 @@ func TestTriggerLedgerFaultAfterRestore(t *testing.T) {
 // and restarting after retry finds nothing to duplicate.
 func TestTriggerRestartBeforeAndAfterRetry(t *testing.T) {
 	t.Run("restart-before-retry", func(t *testing.T) {
-		d, st, dir := p1TrigDaemon(t)
-		src := p1TrigCommit(t, st, "src", "master", func(id string) {
-			p1TrigWrite(t, st, id, "data.txt", "0123456789")
+		d, st, dir := newTriggerTestDaemon(t)
+		src := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+			writeTriggerTestFile(t, st, id, "data.txt", "0123456789")
 		})
 		bad := client.Input{Repo: "bad/repo", Branch: "master", Trigger: &client.Trigger{SizeBytes: 10}}
 		if err := d.fireTrigger("pipe", 0, bad, src); err == nil {
 			t.Fatal("expected failed delivery")
 		}
-		d2, st2 := q9yRestart(dir)
+		d2, st2 := restartTriggerLedger(dir)
 		good := bad
 		good.Repo = "acc"
 		if err := d2.fireTrigger("pipe", 0, good, src); err != nil {
@@ -353,16 +353,16 @@ func TestTriggerRestartBeforeAndAfterRetry(t *testing.T) {
 		if got := d2.loadTriggerAccum("pipe", 0); got != 0 {
 			t.Fatalf("accum = %d, want 0", got)
 		}
-		d3, st3 := q9yRestart(dir)
+		d3, st3 := restartTriggerLedger(dir)
 		d3.reconcileTriggerDeliveries()
 		if got := len(st3.ChainFromHead("acc", triggerBranch("pipe", 0), "")); got != 1 {
 			t.Fatalf("trigger commits after second restart = %d, want 1", got)
 		}
 	})
 	t.Run("restart-after-retry", func(t *testing.T) {
-		d, st, dir := p1TrigDaemon(t)
-		src := p1TrigCommit(t, st, "src", "master", func(id string) {
-			p1TrigWrite(t, st, id, "data.txt", "0123456789")
+		d, st, dir := newTriggerTestDaemon(t)
+		src := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+			writeTriggerTestFile(t, st, id, "data.txt", "0123456789")
 		})
 		in := client.Input{Repo: "bad/repo", Branch: "master", Trigger: &client.Trigger{SizeBytes: 10}}
 		if err := d.fireTrigger("pipe", 0, in, src); err == nil {
@@ -372,7 +372,7 @@ func TestTriggerRestartBeforeAndAfterRetry(t *testing.T) {
 		if err := d.fireTrigger("pipe", 0, in, src); err != nil {
 			t.Fatalf("retry: %v", err)
 		}
-		d2, st2 := q9yRestart(dir)
+		d2, st2 := restartTriggerLedger(dir)
 		d2.reconcileTriggerDeliveries()
 		if got := len(st2.ChainFromHead("acc", triggerBranch("pipe", 0), "")); got != 1 {
 			t.Fatalf("trigger commits after restart = %d, want 1", got)
@@ -390,7 +390,7 @@ func TestTriggerRestartBeforeAndAfterRetry(t *testing.T) {
 // failed ledger rename surface errors and leave accounting unchanged.
 func TestTriggerLedgerWriteFailuresVisible(t *testing.T) {
 	t.Run("failed-rename", func(t *testing.T) {
-		d, _, dir := p1TrigDaemon(t)
+		d, _, dir := newTriggerTestDaemon(t)
 		trig := filepath.Join(dir, "triggers")
 		if err := os.MkdirAll(trig, 0o755); err != nil {
 			t.Fatal(err)
@@ -406,7 +406,7 @@ func TestTriggerLedgerWriteFailuresVisible(t *testing.T) {
 		if err := d.saveTriggerLedger("pipe", 0, triggerLedgerState{Accum: 5}); err == nil {
 			t.Fatal("saveTriggerLedger with a directory at its target returned nil")
 		}
-		rec := p1TrigRec("pipe", 1, "acc", "src", 10)
+		rec := triggerDeliveryRecord("pipe", 1, "acc", "src", 10)
 		pendingPath := d.triggerPendingPath(rec.Pipeline, rec.Position, rec.ID)
 		if err := os.Mkdir(pendingPath, 0o755); err != nil {
 			t.Fatal(err)
@@ -422,9 +422,9 @@ func TestTriggerLedgerWriteFailuresVisible(t *testing.T) {
 		if os.Geteuid() == 0 {
 			t.Skip("root bypasses directory permissions")
 		}
-		d, st, dir := p1TrigDaemon(t)
-		src := p1TrigCommit(t, st, "src", "master", func(id string) {
-			p1TrigWrite(t, st, id, "data.txt", "0123456789")
+		d, st, dir := newTriggerTestDaemon(t)
+		src := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+			writeTriggerTestFile(t, st, id, "data.txt", "0123456789")
 		})
 		trig := filepath.Join(dir, "triggers")
 		if err := os.MkdirAll(trig, 0o755); err != nil {
@@ -458,9 +458,9 @@ func TestTriggerLedgerWriteFailuresVisible(t *testing.T) {
 // bounded `.seen.json` sidecar (which must be merged then removed).
 func TestTriggerLegacyLedgerMigration(t *testing.T) {
 	t.Run("bare-count-and-seen", func(t *testing.T) {
-		d, st, dir := p1TrigDaemon(t)
-		src := p1TrigCommit(t, st, "src", "master", func(id string) {
-			p1TrigWrite(t, st, id, "data.txt", "0123456789")
+		d, st, dir := newTriggerTestDaemon(t)
+		src := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+			writeTriggerTestFile(t, st, id, "data.txt", "0123456789")
 		})
 		trig := filepath.Join(dir, "triggers")
 		if err := os.MkdirAll(trig, 0o755); err != nil {
@@ -513,11 +513,11 @@ func TestTriggerLegacyLedgerMigration(t *testing.T) {
 		}
 	})
 	t.Run("versionless-object", func(t *testing.T) {
-		d, st, dir := p1TrigDaemon(t)
-		src := p1TrigCommit(t, st, "src", "master", func(id string) {
-			p1TrigWrite(t, st, id, "data.txt", "0123456789")
+		d, st, dir := newTriggerTestDaemon(t)
+		src := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+			writeTriggerTestFile(t, st, id, "data.txt", "0123456789")
 		})
-		rec := p1TrigRec("pipe", 0, "acc", src.ID, 10)
+		rec := triggerDeliveryRecord("pipe", 0, "acc", src.ID, 10)
 		if err := d.saveTriggerDelivery(rec); err != nil {
 			t.Fatalf("save pending: %v", err)
 		}
@@ -556,7 +556,7 @@ func TestTriggerLegacyLedgerMigration(t *testing.T) {
 // pending-referenced source ids keep their replay protection. Orphan
 // debit markers are pruned and live ones retained.
 func TestTriggerLedgerCompactionRetainsUnresolved(t *testing.T) {
-	d, _, _ := p1TrigDaemon(t)
+	d, _, _ := newTriggerTestDaemon(t)
 	key := triggerBranch("pipe", 0)
 
 	unresolvedKey := publicationKey("src", "master", "unresolved")

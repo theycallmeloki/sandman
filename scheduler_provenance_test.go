@@ -1,17 +1,17 @@
 package main
 
-// P1 correctness pins for the scheduler's publication boundary:
+// Correctness pins for the scheduler's publication boundary:
 //
-//   - sandman-wcb.2.4: concurrent jobs of one pipeline finish linearly under
-//     the expected-head check (repoLock + Reparent), while a general writer
-//     still gets a stale-head refusal.
-//   - sandman-wcb.6.1: provenance is part of commit finalization, so a
-//     finished commit (and every onFinish observer of it) carries its
-//     derivation; there is no separate post-finish provenance write.
-//   - sandman-wcb.4.4: failure propagation resolves the producing job from
-//     the job's persisted execution request, never from a re-resolved newer
-//     head, and a failure of an older revision never attaches to a request
-//     that consumes a newer one.
+//   - Concurrent jobs of one pipeline finish linearly under the expected-head
+//     check (repoLock + Reparent), while a general writer still gets a
+//     stale-head refusal.
+//   - Provenance is part of commit finalization, so a finished commit (and
+//     every onFinish observer of it) carries its derivation; there is no
+//     separate post-finish provenance write.
+//   - Failure propagation resolves the producing job from the job's persisted
+//     execution request, never from a re-resolved newer head, and a failure
+//     of an older revision never attaches to a request that consumes a newer
+//     one.
 
 import (
 	"errors"
@@ -27,10 +27,10 @@ import (
 	"sandman/internal/store"
 )
 
-// newP1Daemon is the minimal daemon a publication/trigger test needs: a
+// newPublicationTestDaemon is the minimal daemon a publication/trigger test needs: a
 // store, the state directory for job and pipeline records, and an empty
 // live-job registry.
-func newP1Daemon(t *testing.T) (*daemon, *store.Store, string) {
+func newPublicationTestDaemon(t *testing.T) (*daemon, *store.Store, string) {
 	t.Helper()
 	dir := t.TempDir()
 	st := store.New(filepath.Join(dir, "store"))
@@ -39,15 +39,15 @@ func newP1Daemon(t *testing.T) (*daemon, *store.Store, string) {
 	return d, st, dir
 }
 
-func newP1Repo(t *testing.T, st *store.Store, name string) {
+func newPublicationTestRepo(t *testing.T, st *store.Store, name string) {
 	t.Helper()
 	if err := st.CreateRepo(name); err != nil {
 		t.Fatalf("create repo %s: %v", name, err)
 	}
 }
 
-// commitP1 finishes one ordinary (job-less) revision on a branch.
-func commitP1(t *testing.T, st *store.Store, repo, branch string, files map[string]string) client.Commit {
+// commitTestRevision finishes one ordinary (job-less) revision on a branch.
+func commitTestRevision(t *testing.T, st *store.Store, repo, branch string, files map[string]string) client.Commit {
 	t.Helper()
 	cm, err := st.StartCommit(repo, branch, "")
 	if err != nil {
@@ -65,8 +65,8 @@ func commitP1(t *testing.T, st *store.Store, repo, branch string, files map[stri
 	return fin
 }
 
-// waitP1Job waits for the pipeline's only terminal job record.
-func waitP1Job(t *testing.T, d *daemon, pipeline string) client.Job {
+// waitPublicationJob waits for the pipeline's only terminal job record.
+func waitPublicationJob(t *testing.T, d *daemon, pipeline string) client.Job {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
@@ -81,7 +81,7 @@ func waitP1Job(t *testing.T, d *daemon, pipeline string) client.Job {
 	return client.Job{}
 }
 
-func containsP1(list []string, want string) bool {
+func containsEntry(list []string, want string) bool {
 	for _, s := range list {
 		if s == want {
 			return true
@@ -97,12 +97,12 @@ func containsP1(list []string, want string) bool {
 // job), the branch must be one line containing exactly those revisions,
 // and the head view must expose every job's output.
 func TestPipelineOutputConcurrentFinishesStayLinear(t *testing.T) {
-	d, st, dir := newP1Daemon(t)
+	d, st, dir := newPublicationTestDaemon(t)
 	const outRepo = "linear-out"
 	const jobs = 6
-	newP1Repo(t, st, outRepo)
-	newP1Repo(t, st, "linear-in")
-	in := commitP1(t, st, "linear-in", "master", map[string]string{"in.txt": "input\n"})
+	newPublicationTestRepo(t, st, outRepo)
+	newPublicationTestRepo(t, st, "linear-in")
+	in := commitTestRevision(t, st, "linear-in", "master", map[string]string{"in.txt": "input\n"})
 
 	pl := pipelineRec{Pipeline: client.Pipeline{Name: outRepo}, State: stateRunning, Version: 1}
 	// every commit is opened before any finishes — the concurrent-start
@@ -187,7 +187,7 @@ func TestPipelineOutputConcurrentFinishesStayLinear(t *testing.T) {
 		if err != nil {
 			t.Fatalf("load published commit %s: %v", out.ID, err)
 		}
-		if !containsP1(cm.Provenance, in.ID) {
+		if !containsEntry(cm.Provenance, in.ID) {
 			t.Fatalf("published commit %s provenance = %v, want the job input %s", out.ID, cm.Provenance, in.ID)
 		}
 	}
@@ -198,10 +198,10 @@ func TestPipelineOutputConcurrentFinishesStayLinear(t *testing.T) {
 // head, closed directly through the store) still gets the typed stale-head
 // refusal instead of silently orphaning the earlier commit.
 func TestGeneralWriterStillConflicts(t *testing.T) {
-	_, st, _ := newP1Daemon(t)
+	_, st, _ := newPublicationTestDaemon(t)
 	const repo = "linear-general"
-	newP1Repo(t, st, repo)
-	commitP1(t, st, repo, "master", map[string]string{"base.txt": "base\n"})
+	newPublicationTestRepo(t, st, repo)
+	commitTestRevision(t, st, repo, "master", map[string]string{"base.txt": "base\n"})
 
 	a, err := st.StartCommit(repo, "master", "a")
 	if err != nil {
@@ -240,7 +240,7 @@ func TestGeneralWriterStillConflicts(t *testing.T) {
 func TestProvenanceFinalizedWithCommit(t *testing.T) {
 	dir := t.TempDir()
 	st := store.New(filepath.Join(dir, "store"))
-	newP1Repo(t, st, "prov-store")
+	newPublicationTestRepo(t, st, "prov-store")
 	cm, err := st.StartCommit("prov-store", "master", "")
 	if err != nil {
 		t.Fatalf("start commit: %v", err)
@@ -263,13 +263,13 @@ func TestProvenanceFinalizedWithCommit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("finish with provenance: %v", err)
 	}
-	if !fin.Finished || !containsP1(fin.Provenance, want[0]) || !containsP1(fin.Provenance, want[1]) {
+	if !fin.Finished || !containsEntry(fin.Provenance, want[0]) || !containsEntry(fin.Provenance, want[1]) {
 		t.Fatalf("finished commit = %+v, want both provenance entries %v", fin, want)
 	}
 	if finishCalls == 0 {
 		t.Fatal("onFinish never fired")
 	}
-	if !containsP1(seenAtFinish, want[0]) || !containsP1(seenAtFinish, want[1]) {
+	if !containsEntry(seenAtFinish, want[0]) || !containsEntry(seenAtFinish, want[1]) {
 		t.Fatalf("onFinish observed provenance %v, want %v: the finish broadcast must come after provenance is durable",
 			seenAtFinish, want)
 	}
@@ -277,7 +277,7 @@ func TestProvenanceFinalizedWithCommit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload commit: %v", err)
 	}
-	if !stored.Finished || !containsP1(stored.Provenance, want[0]) || !containsP1(stored.Provenance, want[1]) {
+	if !stored.Finished || !containsEntry(stored.Provenance, want[0]) || !containsEntry(stored.Provenance, want[1]) {
 		t.Fatalf("stored commit provenance = %v (finished %t), want %v", stored.Provenance, stored.Finished, want)
 	}
 }
@@ -286,11 +286,11 @@ func TestProvenanceFinalizedWithCommit(t *testing.T) {
 // path hands the job input's derivation to the same finalization that
 // finishes the revision; the observable finished commit carries it.
 func TestTerminalPublicationProvenanceFinalized(t *testing.T) {
-	d, st, dir := newP1Daemon(t)
+	d, st, dir := newPublicationTestDaemon(t)
 	const repo = "prov-out"
-	newP1Repo(t, st, repo)
-	newP1Repo(t, st, "prov-in")
-	in := commitP1(t, st, "prov-in", "master", map[string]string{"in.txt": "input\n"})
+	newPublicationTestRepo(t, st, repo)
+	newPublicationTestRepo(t, st, "prov-in")
+	in := commitTestRevision(t, st, "prov-in", "master", map[string]string{"in.txt": "input\n"})
 	out, err := st.StartCommit(repo, "master", "")
 	if err != nil {
 		t.Fatalf("start output commit: %v", err)
@@ -323,17 +323,17 @@ func TestTerminalPublicationProvenanceFinalized(t *testing.T) {
 	if !fin.Finished {
 		t.Fatalf("published commit %s is not finished", fin.ID)
 	}
-	if !containsP1(fin.Provenance, in.ID) {
+	if !containsEntry(fin.Provenance, in.ID) {
 		t.Fatalf("published commit provenance = %v, want the job input %s", fin.Provenance, in.ID)
 	}
-	if !containsP1(observed, in.ID) {
+	if !containsEntry(observed, in.ID) {
 		t.Fatalf("onFinish observed provenance %v, want the job input %s", observed, in.ID)
 	}
 	stored, err := st.LoadCommitByID(fin.ID)
 	if err != nil {
 		t.Fatalf("reload published commit: %v", err)
 	}
-	if !stored.Finished || !containsP1(stored.Provenance, in.ID) {
+	if !stored.Finished || !containsEntry(stored.Provenance, in.ID) {
 		t.Fatalf("stored published commit provenance = %v (finished %t), want %s",
 			stored.Provenance, stored.Finished, in.ID)
 	}
@@ -345,19 +345,19 @@ func TestTerminalPublicationProvenanceFinalized(t *testing.T) {
 // attach an older failed revision's job to a request that consumes a newer
 // successful one.
 func TestPropagationUsesPersistedRequest(t *testing.T) {
-	d, st, _ := newP1Daemon(t)
-	newP1Repo(t, st, "up")
-	newP1Repo(t, st, "side")
-	newP1Repo(t, st, "q-cross")
+	d, st, _ := newPublicationTestDaemon(t)
+	newPublicationTestRepo(t, st, "up")
+	newPublicationTestRepo(t, st, "side")
+	newPublicationTestRepo(t, st, "q-cross")
 
-	u1 := commitP1(t, st, "up", "master", map[string]string{"u.txt": "u1\n"})
+	u1 := commitTestRevision(t, st, "up", "master", map[string]string{"u.txt": "u1\n"})
 	// u1 was produced by a failed job: the failure record is the authority
 	// for propagation, not the branch head
 	if err := d.saveJob(&jobRec{ID: "up-fail", Pipeline: "up-pipe", State: stateFailure,
 		Reason: "transform exited 1", OutputCommit: u1.ID, Started: now(), Finished: now()}); err != nil {
 		t.Fatalf("save failed producing job: %v", err)
 	}
-	e1 := commitP1(t, st, "side", "master", map[string]string{"e.txt": "e1\n"})
+	e1 := commitTestRevision(t, st, "side", "master", map[string]string{"e.txt": "e1\n"})
 
 	q := &pipelineRec{
 		Pipeline: client.Pipeline{
@@ -382,7 +382,7 @@ func TestPropagationUsesPersistedRequest(t *testing.T) {
 	}
 	d.triggerForCommit(e1cm)
 
-	j := waitP1Job(t, d, "q-cross")
+	j := waitPublicationJob(t, d, "q-cross")
 	if j.State != stateFailure {
 		t.Fatalf("job state = %s (%q), want failure propagated from the request's failed input head", j.State, j.Reason)
 	}
@@ -423,7 +423,7 @@ func TestPropagationUsesPersistedRequest(t *testing.T) {
 		t.Fatalf("propagated output %s is not finished", outID)
 	}
 	for _, want := range []string{u1.ID, e1.ID} {
-		if !containsP1(out.Provenance, want) {
+		if !containsEntry(out.Provenance, want) {
 			t.Fatalf("propagated output provenance = %v, want the request input %s", out.Provenance, want)
 		}
 	}
@@ -431,17 +431,17 @@ func TestPropagationUsesPersistedRequest(t *testing.T) {
 	// Rapid heads: up advances to u2, produced by a successful job. A new
 	// request for the same side commit must pair with u2, and the older
 	// failed u1 must not fail it.
-	u2 := commitP1(t, st, "up", "master", map[string]string{"u2.txt": "u2\n"})
+	u2 := commitTestRevision(t, st, "up", "master", map[string]string{"u2.txt": "u2\n"})
 	if err := d.saveJob(&jobRec{ID: "up-ok", Pipeline: "up-pipe", State: stateSuccess,
 		OutputCommit: u2.ID, Started: now(), Finished: now()}); err != nil {
 		t.Fatalf("save successful producing job: %v", err)
 	}
 	heads := d.pairHeadsForCommit(q.Pipeline.Input, e1cm)
 	req := newJobRec(*q, heads, "probe")
-	if !containsP1(req.InputCommits, u2.ID) {
+	if !containsEntry(req.InputCommits, u2.ID) {
 		t.Fatalf("rapid-head request inputs = %v, want the newer head %s", req.InputCommits, u2.ID)
 	}
-	if containsP1(req.InputCommits, u1.ID) {
+	if containsEntry(req.InputCommits, u1.ID) {
 		t.Fatalf("rapid-head request inputs = %v contain the superseded failed revision %s", req.InputCommits, u1.ID)
 	}
 	if got := d.propagatedFailure(req.InputCommits); got != "" {

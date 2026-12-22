@@ -55,29 +55,28 @@ test-k8s:
 test-web:
 	node --test web/test/*.test.mjs
 
-# test-third-audit: permanent historical-execution B1-B8 reproduction
-# fixtures and the cross-feature matrix (including package-local watch/cache
-# invariants). Bounded, deterministic, in-process; fails with the finding
-# and invariant test name on regression. The same target runs in CI's
-# correctness job.
+# test-third-audit: permanent historical-execution reproduction fixtures and
+# the cross-feature matrix (including package-local watch/cache invariants).
+# Bounded, deterministic, in-process; fails with the behavior test name on
+# regression. The same target runs in CI's correctness job.
 test-third-audit:
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestBackfillBackupRestoreProgressCrossFeature|TestBackfillCancelRestartIdempotentCrossFeature|TestBackfillCrossJoinInputResolutionCrossFeature|TestBackfillEgressIsolationCrossFeature|TestBackfillEgressNeverTouchesLiveDestination|TestBackfillFrozenVersionCrossFeature|TestBackfillMetadataStaysBoundedInChunkedLayout|TestBackfillUsesFrozenVersionAfterUpdateAndRestart|TestBackupPreservesBackfillExecutionProgress|TestCacheRevisionIdentityCrossFeature|TestCancellingBackfillConvergesAcrossRestarts|TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs|TestGCManifestsEvidenceRetentionCrossFeature|TestMultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums|TestProjectApplyLostResponseCrossFeature|TestProjectApplyLostResponseRecoversFinishedOutcome|TestPromotionDeliveryCrossFeature|TestReplayDedupPreservesHistoricalOutputsCrossFeature|TestReplayPipelineUpdateCrossFeature|TestReplayVersionCacheIsolatesLiveDedupAndVersions|TestRetentionReplayCrossFeature|TestRevisionChangeNeverServesStaleBytes|TestStateOwnershipRegistryGovernsBackupExclusionsAndReset|TestWatchSimultaneousWritersConverge)$$' . ./internal/watch ./internal/cache
 
-# test-fourth-audit: permanent promotion/quality/recovery C1-C8 reproduction
-# fixtures and the revision-assessment suite (docs/promotion-quality-recovery-fixtures.md). Bounded,
-# deterministic, in-process; a failure names the finding (TestFourthAuditC1..
-# C8...) or assessment invariant. The same target runs in CI's correctness
-# job and release-qualify/release-check (also via qualify-m10).
+# test-fourth-audit: permanent promotion/quality/recovery reproduction
+# fixtures (docs/promotion-quality-recovery-fixtures.md). Bounded,
+# deterministic, in-process; a failure names the behavior test or assessment
+# invariant. The same target runs in CI's correctness job and
+# release-qualify/release-check (also via qualify-m10).
 test-fourth-audit:
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestFourthAudit' . ./internal/quality ./internal/jobs ./internal/assessment
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestPromotionProducerEligibility|TestPromotionQualityEvidence|TestBackupSemanticConsistency|TestZeroDatumQuality|TestJobOutcome|TestPartialFailureQualityEvaluation|TestUploadCompletion|TestDeadlineCancellationPrecedence|TestManagedOutputCommitLifecycle)' . ./internal/quality ./internal/jobs
 
-# test-revision-assessment-surfaces: bounded M10 revision-assessment
-# promotion eligibility, destination-policy, and operator/SDK surface
-# fixtures (docs/promotion-quality-recovery-fixtures.md, docs/revision-assessment.md).
+# test-revision-assessment-surfaces: bounded revision-assessment promotion
+# eligibility, destination-policy, and operator/SDK surface fixtures
+# (docs/promotion-quality-recovery-fixtures.md, docs/revision-assessment.md).
 # Deterministic, in-process, no Docker/network; failures name the assessment
 # or promotion contract test.
 test-revision-assessment-surfaces:
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$$' . ./internal/promotion ./internal/cli ./client
+	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$$' . ./internal/assessment ./internal/promotion ./internal/cli ./client
 
 # test-deep-check: M11 deep semantic consistency fixtures (docs/deep-check.md,
 # docs/audits/archive/fourth/verification-evidence.md C10). Bounded, deterministic, in-process
@@ -336,7 +335,7 @@ benchmark-m11: benchmark-budgets
 	run_bounded() { if [ -n "$$timeout_cmd" ]; then "$$timeout_cmd" $(M11_BENCH_TIMEOUT) "$$@"; else "$$@"; fi; }; \
 	echo "==> M11 bounded benchmark profile (timeout=$(M11_BENCH_TIMEOUT), metrics=$$metrics)"; \
 	run_bounded scripts/benchmarks.sh --mode smoke --metrics "$$metrics" \
-		--bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed|IndexQuery|FourthAuditOps)$$'; \
+		--bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed|IndexQuery|OperationsMatrix)$$'; \
 	scripts/check-benchmark-budgets --config scripts/benchmark-budgets/m11.yaml --metrics "$$metrics"; \
 	echo "==> M11 transfer fault qualification scenarios"; \
 	run_bounded scripts/benchmarks.sh --transfer-faults

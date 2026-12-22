@@ -983,7 +983,7 @@ func TestBackupCaptureBarrierConcurrentWritesStayConsistent(t *testing.T) {
 	}
 }
 
-func TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused(t *testing.T) {
+func TestBackupSemanticConsistencyCaptureReferenceSkewFaultsAreRefused(t *testing.T) {
 	state := t.TempDir()
 	w := propSeedCaptureWorld(t, state, "cap-skew")
 	baseline := propBackupVerified(t, w.d)
@@ -1674,7 +1674,7 @@ func TestBackupRestoreDaemonStartupReconcileServeReplay(t *testing.T) {
 		t.Fatalf("restored late delivery = %+v (found %t), want delivered", lateRec, ok)
 	}
 	lateJobs := propJobsByPipeline(restored, "serve-late-down")
-	if len(lateJobs) != 1 || lateJobs[0].Delivery != keyLate || !containsP1(lateJobs[0].InputCommits, lateCM.ID) {
+	if len(lateJobs) != 1 || lateJobs[0].Delivery != keyLate || !containsEntry(lateJobs[0].InputCommits, lateCM.ID) {
 		t.Fatalf("restored late jobs = %+v, want exactly one for %s", lateJobs, lateCM.ID)
 	}
 	if _, err := os.Stat(restored.operationJournalPath(opKindPublication, lateCM.ID)); !os.IsNotExist(err) {
@@ -1701,7 +1701,7 @@ func TestBackupRestoreDaemonStartupReconcileServeReplay(t *testing.T) {
 		t.Fatalf("restored promotion delivery = %+v (found %t), want delivered", rec, ok)
 	}
 	promoJobs := propJobsByPipeline(restored, "serve-prod-down")
-	if len(promoJobs) != 1 || promoJobs[0].Delivery != keyPromo || !containsP1(promoJobs[0].InputCommits, next.ID) {
+	if len(promoJobs) != 1 || promoJobs[0].Delivery != keyPromo || !containsEntry(promoJobs[0].InputCommits, next.ID) {
 		t.Fatalf("restored promotion jobs = %+v, want exactly one for %s", promoJobs, next.ID)
 	}
 

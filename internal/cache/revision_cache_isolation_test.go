@@ -6,11 +6,11 @@ import (
 	"testing"
 )
 
-// TestThirdAuditRevisionChangeNeverServesStaleBytes pins the worker-cache
-// side of the M5 cross-feature matrix (worker cache x revision change): a
-// cached or reused input always matches the requested digest, never an
-// earlier revision of the same path/content identity.
-func TestThirdAuditRevisionChangeNeverServesStaleBytes(t *testing.T) {
+// TestRevisionChangeNeverServesStaleBytes pins the worker-cache side of the
+// cross-feature matrix (worker cache x revision change): a cached or reused
+// input always matches the requested digest, never an earlier revision of the
+// same path/content identity.
+func TestRevisionChangeNeverServesStaleBytes(t *testing.T) {
 	dir := t.TempDir()
 	c, err := Open(Config{Dir: dir, MaxBytes: 1 << 20})
 	if err != nil {

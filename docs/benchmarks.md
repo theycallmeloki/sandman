@@ -879,7 +879,7 @@ The separate bounded M11 profile (`scripts/benchmark-budgets/m11.yaml`,
 (`BenchmarkLargeObjectTransfer`, `BenchmarkSmallFileTransfer`,
 `BenchmarkPublicationRecoveryIndexed`, `BenchmarkRepositoryStartupIndexed`),
 the bounded audit C9 `BenchmarkIndexQuery` workloads, and the bounded
-fourth-audit `BenchmarkFourthAuditOps` workloads, gates fixture
+fourth-audit `BenchmarkOperationsMatrix` workloads, gates fixture
 counts/verified bytes/residue/cleanup/resource/index invariants hard, and
 keeps single-sample timing ceilings soft with generous hard envelopes. It is
 wired into `make qualify-m11`, `make release-qualify` (via `make qualify-m11`),
@@ -934,7 +934,7 @@ smoke CI hook should run `scripts/benchmarks.sh --mode smoke --metrics ...`
 followed by `scripts/check-benchmark-budgets --config
 scripts/benchmark-budgets/smoke.yaml --metrics ...`; the M11 gate
 (`make benchmark-m11`) captures the M11 smoke fixtures (including bounded
-`BenchmarkIndexQuery` and `BenchmarkFourthAuditOps` workloads), evaluates
+`BenchmarkIndexQuery` and `BenchmarkOperationsMatrix` workloads), evaluates
 `scripts/benchmark-budgets/m11.yaml`, and runs
 `scripts/benchmarks.sh --transfer-faults`. Full qualification stays in a
 scheduled/release job with the full config and its captured JSONL files.
@@ -1087,7 +1087,7 @@ Caveats and limits:
 
 ## Fourth-audit operation benchmarks (M14)
 
-`BenchmarkFourthAuditOps` adds deterministic bounded fixtures and budget
+`BenchmarkOperationsMatrix` adds deterministic bounded fixtures and budget
 profiles for the fourth-audit operations: provenance index status/lookups,
 deep semantic consistency check, source connector control plane, durable event
 log reads, dataset explorer pages/preview/profile, and usage reports. Like the
@@ -1097,12 +1097,12 @@ other root benchmarks it is only executed with `-bench` and uses
 
 | Sub-benchmark | Smoke default | Audited full size (cap) | Knob | Measured path and hard invariants |
 |---|---|---|---|---|
-| `BenchmarkFourthAuditOps/provenance_indexes` | 200 revisions | 10,000 revisions | `FOURTH_PROVENANCE_REVISIONS` | Builds the reverse provenance index once (`provenance_build_ms`, excluded from `op_ms`), then per sample calls `GET /api/v1/provenance/status` and a point lookup via `GET /api/v1/repos/bench-rev/commits/{commit}/provenance`. Verifies loaded/valid status, `provenance_entries == revisions`, `provenance_rebuilds == 0`, `historical_jobs_scans == 0`, and the expected producer job. |
-| `BenchmarkFourthAuditOps/deep_check` | 100 jobs | 2,000 jobs | `FOURTH_DEEP_JOBS` | Generates a clean pipeline/spec/version/commit/job graph and posts `{}` to `POST /api/v1/check/deep`. Verifies the response is a complete, untruncated, passed read-only report with zero violations and the expected job/commit/pipeline counts. |
-| `BenchmarkFourthAuditOps/connectors` | 25 connectors | 500 connectors | `FOURTH_CONNECTORS` | Creates valid parquet connectors (no network/secrets) plus 32 bounded run records, then per sample calls list, inspect, status, and run history (`limit=20`). Verifies counts, source/target metadata, idle status without warnings, and bounded run history. |
-| `BenchmarkFourthAuditOps/events` | 500 events | 10,000 events | `FOURTH_EVENTS` | Writes one durable event segment and opens the real daemon event log/subscription manager. Per sample reads `GET /api/v1/events` (bounded limit 100), the same page filtered by `types=job.failure`, `GET /api/v1/events/log`, and `GET /api/v1/events/types`. Verifies head sequence, page size/hasMore, retention floor, log segment/count, and registry. |
-| `BenchmarkFourthAuditOps/dataset_explorer` | 100 files | 1,000 files | `FOURTH_EXPLORER_FILES` | Generates a base/head commit pair (10 modified CSV files with a schema change), a passing producer job/quality report, pipeline/version/spec evidence, and warms derived indexes. Per sample queries overview, files, changed-files, file preview, profile, history, and quality through the real HTTP handlers. Verifies file/change/page counts, bounded preview rows, bounded profile truncation/schema changes, history, passing quality, and zero job scans/rebuilds. |
-| `BenchmarkFourthAuditOps/usage_queries` | 200 jobs | 5,000 jobs | `FOURTH_USAGE_JOBS` | Generates terminal jobs across 8 pipelines with persisted usage documents (every 10th job missing usage) and pipeline usage files, then queries `GET /api/v1/usage` and `GET /api/v1/usage?pipeline=usage-pipe-00`. Verifies counts, missing-usage counts, bounded `jobs_returned` (1,000 cap), truncation, filtered pipeline row/live usage. |
+| `BenchmarkOperationsMatrix/provenance_indexes` | 200 revisions | 10,000 revisions | `OPERATIONS_PROVENANCE_REVISIONS` | Builds the reverse provenance index once (`provenance_build_ms`, excluded from `op_ms`), then per sample calls `GET /api/v1/provenance/status` and a point lookup via `GET /api/v1/repos/bench-rev/commits/{commit}/provenance`. Verifies loaded/valid status, `provenance_entries == revisions`, `provenance_rebuilds == 0`, `historical_jobs_scans == 0`, and the expected producer job. |
+| `BenchmarkOperationsMatrix/deep_check` | 100 jobs | 2,000 jobs | `OPERATIONS_DEEP_JOBS` | Generates a clean pipeline/spec/version/commit/job graph and posts `{}` to `POST /api/v1/check/deep`. Verifies the response is a complete, untruncated, passed read-only report with zero violations and the expected job/commit/pipeline counts. |
+| `BenchmarkOperationsMatrix/connectors` | 25 connectors | 500 connectors | `OPERATIONS_CONNECTORS` | Creates valid parquet connectors (no network/secrets) plus 32 bounded run records, then per sample calls list, inspect, status, and run history (`limit=20`). Verifies counts, source/target metadata, idle status without warnings, and bounded run history. |
+| `BenchmarkOperationsMatrix/events` | 500 events | 10,000 events | `OPERATIONS_EVENTS` | Writes one durable event segment and opens the real daemon event log/subscription manager. Per sample reads `GET /api/v1/events` (bounded limit 100), the same page filtered by `types=job.failure`, `GET /api/v1/events/log`, and `GET /api/v1/events/types`. Verifies head sequence, page size/hasMore, retention floor, log segment/count, and registry. |
+| `BenchmarkOperationsMatrix/dataset_explorer` | 100 files | 1,000 files | `OPERATIONS_EXPLORER_FILES` | Generates a base/head commit pair (10 modified CSV files with a schema change), a passing producer job/quality report, pipeline/version/spec evidence, and warms derived indexes. Per sample queries overview, files, changed-files, file preview, profile, history, and quality through the real HTTP handlers. Verifies file/change/page counts, bounded preview rows, bounded profile truncation/schema changes, history, passing quality, and zero job scans/rebuilds. |
+| `BenchmarkOperationsMatrix/usage_queries` | 200 jobs | 5,000 jobs | `OPERATIONS_USAGE_JOBS` | Generates terminal jobs across 8 pipelines with persisted usage documents (every 10th job missing usage) and pipeline usage files, then queries `GET /api/v1/usage` and `GET /api/v1/usage?pipeline=usage-pipe-00`. Verifies counts, missing-usage counts, bounded `jobs_returned` (1,000 cap), truncation, filtered pipeline row/live usage. |
 
 All knobs are bounded both ways (positive and at or below the audited target);
 invalid values fail before fixture generation. Sample counts are fixed per
@@ -1148,7 +1148,7 @@ Rules for all six sub-benchmarks are present in all three profiles:
   30-120 s).
 - `scripts/benchmark-budgets/m11.yaml` and `make benchmark-m11`: bounded smoke
   profile covering the M11 fixtures, `BenchmarkIndexQuery`, and
-  `BenchmarkFourthAuditOps`.
+  `BenchmarkOperationsMatrix`.
 
 ### Fourth-audit recorded measured results (2026-12-21)
 

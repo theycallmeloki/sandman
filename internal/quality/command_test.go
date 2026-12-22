@@ -114,10 +114,10 @@ func TestCustomCheckTimeout(t *testing.T) {
 	}
 }
 
-// TestFourthAuditC7CustomCheckTimeoutBoundedByJobDeadline pins C7-2: a custom check with
+// TestDeadlineCancellationPrecedenceCustomCheckTimeoutBoundedByJobDeadline pins deadline precedence: a custom check with
 // a long configured timeout is cancelled at the shared job deadline and the
 // evidence identifies the deadline-bound cancellation.
-func TestFourthAuditC7CustomCheckTimeoutBoundedByJobDeadline(t *testing.T) {
+func TestDeadlineCancellationPrecedenceCustomCheckTimeoutBoundedByJobDeadline(t *testing.T) {
 	requireShell(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Millisecond)
 	defer cancel()
@@ -150,9 +150,9 @@ func TestFourthAuditC7CustomCheckTimeoutBoundedByJobDeadline(t *testing.T) {
 	}
 }
 
-// TestFourthAuditC7CustomCheckCancellationPropagates pins C7-1 cancellation propagation
+// TestDeadlineCancellationPrecedenceCustomCheckCancellationPropagates pins cancellation propagation
 // into a running custom check command.
-func TestFourthAuditC7CustomCheckCancellationPropagates(t *testing.T) {
+func TestDeadlineCancellationPrecedenceCustomCheckCancellationPropagates(t *testing.T) {
 	requireShell(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	outDir := t.TempDir()

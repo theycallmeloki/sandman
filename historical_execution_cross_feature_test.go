@@ -1,20 +1,20 @@
 package main
 
-// Historical-execution cross-feature regressions and consolidated B1-B8
-// reproduction fixtures (beads sandman-9j9.1.39 / sandman-9j9.1.40).
+// Historical-execution cross-feature regressions and consolidated
+// reproduction fixtures.
 //
 // Every test here is deterministic, runs on the in-process process runner
-// or package seams already used by the surrounding suite, and names both
-// the finding (B1-B8) and the invariant it protects. The matrix in
+// or package seams already used by the surrounding suite, and names the
+// behavior invariant it protects. The matrix in
 // docs/historical-execution-regressions.md maps each interaction (including the
 // package-local watch/cache tests) to these names.
 //
 // Boundaries:
-//   - M7 "promote" command does not exist yet; TestThirdAuditCrossFeaturePromotionDelivery
+//   - The "promote" command does not exist yet; TestPromotionDeliveryCrossFeature
 //     exercises the existing branch-retarget and durable delivery promotion
 //     primitives that the future command will call.
-//   - B9 backfill scaling and B10 persistent-state ownership belong to M6
-//     and are intentionally not duplicated here.
+//   - Backfill metadata scaling and persistent-state ownership are covered
+//     elsewhere and are intentionally not duplicated here.
 
 import (
 	"bytes"
@@ -34,11 +34,11 @@ import (
 	"sandman/internal/store"
 )
 
-// TestThirdAuditB1CrossFeatureReplayPipelineUpdate is combination 1
-// (replay x pipeline update) and the permanent B1 reproduction: replay of
+// TestReplayPipelineUpdateCrossFeature is combination 1
+// (replay x pipeline update) and the permanent replay-pipeline-update reproduction: replay of
 // a historical job stays reproducible at its recorded pipeline version
 // after later versions overwrite the live pipeline record and dedup table.
-func TestThirdAuditB1CrossFeatureReplayPipelineUpdate(t *testing.T) {
+func TestReplayPipelineUpdateCrossFeature(t *testing.T) {
 	d, st, _ := rpNewDaemon(t)
 	if err := st.CreateRepo("in"); err != nil {
 		t.Fatal(err)
@@ -128,13 +128,13 @@ func TestThirdAuditB1CrossFeatureReplayPipelineUpdate(t *testing.T) {
 	}
 }
 
-// TestThirdAuditB8CrossFeatureReplayDedupPreservesHistoricalOutputs is
-// combination 2 (replay x dedup) and the permanent B8 reproduction: current
+// TestReplayDedupPreservesHistoricalOutputsCrossFeature is
+// combination 2 (replay x dedup) and the permanent replay-dedup reproduction: current
 // pipeline outputs cannot replace historical ones. A failed-only replay
 // carries only the original job's immutable success blob and executes only
 // the original failure under the original transform, while live dedup stays
 // untouched.
-func TestThirdAuditB8CrossFeatureReplayDedupPreservesHistoricalOutputs(t *testing.T) {
+func TestReplayDedupPreservesHistoricalOutputsCrossFeature(t *testing.T) {
 	d, st, _ := rpNewDaemon(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -234,11 +234,11 @@ func TestThirdAuditB8CrossFeatureReplayDedupPreservesHistoricalOutputs(t *testin
 	}
 }
 
-// TestThirdAuditB2CrossFeatureBackfillEgressIsolation is combination 3
-// (backfill x egress) and the permanent B2 reproduction: a historical
+// TestBackfillEgressIsolationCrossFeature is combination 3
+// (backfill x egress) and the permanent backfill-egress reproduction: a historical
 // backfill never reads, clears, or writes the live external egress
 // destination.
-func TestThirdAuditB2CrossFeatureBackfillEgressIsolation(t *testing.T) {
+func TestBackfillEgressIsolationCrossFeature(t *testing.T) {
 	d, st, _ := rpNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)
@@ -310,12 +310,12 @@ func TestThirdAuditB2CrossFeatureBackfillEgressIsolation(t *testing.T) {
 	}
 }
 
-// TestThirdAuditB4CrossFeatureBackfillCrossJoinInputResolution is
-// combination 4 (backfill x cross/join) and the permanent B4 reproduction:
+// TestBackfillCrossJoinInputResolutionCrossFeature is
+// combination 4 (backfill x cross/join) and the permanent backfill-cross-join reproduction:
 // every required input side is resolved (processing the expected datum set)
 // or the request is explicitly rejected; an unresolved side never becomes a
 // zero-datum success.
-func TestThirdAuditB4CrossFeatureBackfillCrossJoinInputResolution(t *testing.T) {
+func TestBackfillCrossJoinInputResolutionCrossFeature(t *testing.T) {
 	t.Run("cross original resolves all sides and expected product", func(t *testing.T) {
 		d, st, _ := ibNewDaemon(t)
 		for _, repo := range []string{"src", "side"} {
@@ -430,10 +430,10 @@ func TestThirdAuditB4CrossFeatureBackfillCrossJoinInputResolution(t *testing.T) 
 	})
 }
 
-// TestThirdAuditB5CrossFeatureBackfillBackupRestoreProgress is combination
-// 5 (backfill x backup) and the permanent B5 reproduction: restore retains
+// TestBackfillBackupRestoreProgressCrossFeature is combination
+// 5 (backfill x backup) and the permanent backfill-backup-restore reproduction: restore retains
 // execution progress for active, completed, and cancelled backfills.
-func TestThirdAuditB5CrossFeatureBackfillBackupRestoreProgress(t *testing.T) {
+func TestBackfillBackupRestoreProgressCrossFeature(t *testing.T) {
 	d := maNewDaemon(t)
 	active := client.BackfillRecord{
 		SchemaVersion: client.BackfillSchemaVersion, ID: "ta-bf-active",
@@ -521,11 +521,11 @@ func TestThirdAuditB5CrossFeatureBackfillBackupRestoreProgress(t *testing.T) {
 	}
 }
 
-// TestThirdAuditB6CrossFeatureBackfillCancelRestartIdempotent is
-// combination 6 (backfill x cancellation x restart) and the permanent B6
+// TestBackfillCancelRestartIdempotentCrossFeature is
+// combination 6 (backfill x cancellation x restart) and the permanent
 // reproduction: cancellation always terminates, and repeated restart /
 // reconcile cycles stay terminal and never duplicate work.
-func TestThirdAuditB6CrossFeatureBackfillCancelRestartIdempotent(t *testing.T) {
+func TestBackfillCancelRestartIdempotentCrossFeature(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)
@@ -592,11 +592,11 @@ func TestThirdAuditB6CrossFeatureBackfillCancelRestartIdempotent(t *testing.T) {
 	}
 }
 
-// TestThirdAuditB7CrossFeatureBackfillFrozenVersion is the consolidated
-// B7 reproduction: an accepted backfill runs its frozen pipeline version,
+// TestBackfillFrozenVersionCrossFeature covers frozen execution identity:
+// an accepted backfill runs its frozen pipeline version,
 // spec commit, transform, and bindings even after the pipeline is updated
 // and the daemon restarts before dispatch.
-func TestThirdAuditB7CrossFeatureBackfillFrozenVersion(t *testing.T) {
+func TestBackfillFrozenVersionCrossFeature(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)
@@ -677,14 +677,14 @@ func TestThirdAuditB7CrossFeatureBackfillFrozenVersion(t *testing.T) {
 	}
 }
 
-// TestThirdAuditCrossFeatureRetentionReplay is combination 8 (retention x
+// TestRetentionReplayCrossFeature is combination 8 (retention x
 // replay): retention prunes job scratch but preserves the job record,
 // manifest, and commit-referenced output evidence a replay depends on; the
 // replay then remains reproducible (or would report explicit unreplayable
 // evidence, never fabricate). See also the explicit-unavailability assertion
-// in TestThirdAuditCrossFeatureGCManifestsEvidenceRetention.
-func TestThirdAuditCrossFeatureRetentionReplay(t *testing.T) {
-	d, st := taNewReproDaemon(t)
+// in TestGCManifestsEvidenceRetentionCrossFeature.
+func TestRetentionReplayCrossFeature(t *testing.T) {
+	d, st := newHistoricalReproDaemon(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	if err := st.CreateRepo("in"); err != nil {
@@ -768,12 +768,12 @@ func TestThirdAuditCrossFeatureRetentionReplay(t *testing.T) {
 	}
 }
 
-// TestThirdAuditB3CrossFeatureProjectApplyLostResponse is combination 7
-// (project apply x lost response) and the permanent B3 reproduction: after
+// TestProjectApplyLostResponseCrossFeature is combination 7
+// (project apply x lost response) and the permanent project-apply-lost-response reproduction: after
 // the server finishes a deployment whose response was lost, the deployment
 // stays coherent and a same-key retry discovers the finished outcome without
 // duplicating repositories or pipeline versions.
-func TestThirdAuditB3CrossFeatureProjectApplyLostResponse(t *testing.T) {
+func TestProjectApplyLostResponseCrossFeature(t *testing.T) {
 	d := newTxParityDaemon(t)
 	ts := httptest.NewServer(d.apiHandler())
 	defer ts.Close()
@@ -853,25 +853,25 @@ func TestThirdAuditB3CrossFeatureProjectApplyLostResponse(t *testing.T) {
 	}
 }
 
-// TestThirdAuditCrossFeaturePromotionDelivery is combination 11 (branch
+// TestPromotionDeliveryCrossFeature is combination 11 (branch
 // promotion x downstream delivery): retargeting/promoting a finished
-// revision processes exactly that intended revision once. M7's user-facing
+// revision processes exactly that intended revision once. The user-facing
 // promote command is future work; this test pins the existing branch
 // retarget and durable delivery promotion (suppressed -> notify) primitives
 // it will call.
-func TestThirdAuditCrossFeaturePromotionDelivery(t *testing.T) {
+func TestPromotionDeliveryCrossFeature(t *testing.T) {
 	t.Run("branch retarget processes finished revision once", func(t *testing.T) {
-		d, st, _ := newP1Daemon(t)
+		d, st, _ := newPublicationTestDaemon(t)
 		d.runner = &processRunner{}
-		newP1Repo(t, st, "ta-promo")
-		_ = commitP1(t, st, "ta-promo", "master", map[string]string{"f.txt": "base"})
-		target := commitP1(t, st, "ta-promo", "staging", map[string]string{"f.txt": "target"})
-		taSaveDeliveryWatcher(t, d, "ta-promo-down", "ta-promo", "master")
+		newPublicationTestRepo(t, st, "ta-promo")
+		_ = commitTestRevision(t, st, "ta-promo", "master", map[string]string{"f.txt": "base"})
+		target := commitTestRevision(t, st, "ta-promo", "staging", map[string]string{"f.txt": "target"})
+		saveDeliveryWatcher(t, d, "ta-promo-down", "ta-promo", "master")
 
 		if err := d.createBranch("ta-promo", "master", target.ID); err != nil {
 			t.Fatalf("retarget to finished commit: %v", err)
 		}
-		job := waitP1Job(t, d, "ta-promo-down")
+		job := waitPublicationJob(t, d, "ta-promo-down")
 		if job.State != stateSuccess {
 			t.Fatalf("downstream job = %s (%s), want success", job.State, job.Reason)
 		}
@@ -879,7 +879,7 @@ func TestThirdAuditCrossFeaturePromotionDelivery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !containsP1(jrec.InputCommits, target.ID) {
+		if !containsEntry(jrec.InputCommits, target.ID) {
 			t.Fatalf("downstream job inputs = %v, want intended revision %s", jrec.InputCommits, target.ID)
 		}
 		if got, err := st.GetFile(jrec.OutputCommit, "out.txt"); err != nil || string(got) != "target" {
@@ -906,10 +906,10 @@ func TestThirdAuditCrossFeaturePromotionDelivery(t *testing.T) {
 	})
 
 	t.Run("suppressed delivery promotion processes revision once", func(t *testing.T) {
-		d, st, _ := newP1Daemon(t)
+		d, st, _ := newPublicationTestDaemon(t)
 		d.runner = &processRunner{}
-		newP1Repo(t, st, "ta-promo-src")
-		taSaveDeliveryWatcher(t, d, "ta-promo-sup", "ta-promo-src", "master")
+		newPublicationTestRepo(t, st, "ta-promo-src")
+		saveDeliveryWatcher(t, d, "ta-promo-sup", "ta-promo-src", "master")
 
 		cm, err := d.publishCommit(&commitPublication{
 			Repo:   "ta-promo-src",
@@ -932,7 +932,7 @@ func TestThirdAuditCrossFeaturePromotionDelivery(t *testing.T) {
 		}
 
 		d.notifyCommit(cm)
-		job := waitP1Job(t, d, "ta-promo-sup")
+		job := waitPublicationJob(t, d, "ta-promo-sup")
 		if job.State != stateSuccess {
 			t.Fatalf("promoted downstream job = %s (%s), want success", job.State, job.Reason)
 		}
@@ -940,7 +940,7 @@ func TestThirdAuditCrossFeaturePromotionDelivery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !containsP1(jrec.InputCommits, cm.ID) {
+		if !containsEntry(jrec.InputCommits, cm.ID) {
 			t.Fatalf("promoted job inputs = %v, want %s", jrec.InputCommits, cm.ID)
 		}
 		if got, err := st.GetFile(jrec.OutputCommit, "out.txt"); err != nil || string(got) != "promoted" {
@@ -961,10 +961,10 @@ func TestThirdAuditCrossFeaturePromotionDelivery(t *testing.T) {
 	})
 }
 
-// taNewReproDaemon is a daemon whose store lives at the canonical
+// newHistoricalReproDaemon is a daemon whose store lives at the canonical
 // <state>/repos location (matching production and the retention/GC
 // reference scanner) with an immutable image digest for replay identity.
-func taNewReproDaemon(t *testing.T) (*daemon, *store.Store) {
+func newHistoricalReproDaemon(t *testing.T) (*daemon, *store.Store) {
 	t.Helper()
 	dir := t.TempDir()
 	st := store.New(dir)
@@ -979,10 +979,10 @@ func taNewReproDaemon(t *testing.T) (*daemon, *store.Store) {
 	return d, st
 }
 
-// taSaveDeliveryWatcher installs a running pipeline that copies one input
+// saveDeliveryWatcher installs a running pipeline that copies one input
 // file into its own output, so retarget/promotion tests can assert the
 // intended revision was actually processed.
-func taSaveDeliveryWatcher(t *testing.T, d *daemon, name, repo, branch string) {
+func saveDeliveryWatcher(t *testing.T, d *daemon, name, repo, branch string) {
 	t.Helper()
 	rec := &pipelineRec{
 		Pipeline: client.Pipeline{
@@ -1002,12 +1002,12 @@ func taSaveDeliveryWatcher(t *testing.T, d *daemon, name, repo, branch string) {
 	}
 }
 
-// TestThirdAuditCrossFeatureGCManifestsEvidenceRetention is combination 12
+// TestGCManifestsEvidenceRetentionCrossFeature is combination 12
 // (GC x manifests): referenced execution evidence and manifests survive
 // collection/retention, while unavailable evidence is reported explicitly
 // rather than served stale or silently.
-func TestThirdAuditCrossFeatureGCManifestsEvidenceRetention(t *testing.T) {
-	d, st := taNewReproDaemon(t)
+func TestGCManifestsEvidenceRetentionCrossFeature(t *testing.T) {
+	d, st := newHistoricalReproDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)
 	}
@@ -1148,14 +1148,14 @@ func TestThirdAuditCrossFeatureGCManifestsEvidenceRetention(t *testing.T) {
 	}
 }
 
-// TestThirdAuditCrossFeatureCacheRevisionIdentity is combination 9 (worker
+// TestCacheRevisionIdentityCrossFeature is combination 9 (worker
 // cache x revision change): a cached/reused input always matches the
 // requested digest and execution identity. The package-local content-store
 // invariant is pinned separately by
-// TestThirdAuditRevisionChangeNeverServesStaleBytes (internal/cache), and
+// TestRevisionChangeNeverServesStaleBytes (internal/cache), and
 // the full execution-identity equivalence contract by
 // TestExecutionIdentityCacheEquivalenceKeyContract.
-func TestThirdAuditCrossFeatureCacheRevisionIdentity(t *testing.T) {
+func TestCacheRevisionIdentityCrossFeature(t *testing.T) {
 	payload1 := []byte("revision-one-content")
 	payload2 := []byte("revision-two-content")
 	digest1 := cachepkg.Digest(payload1)

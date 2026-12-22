@@ -57,10 +57,10 @@ func TestPublicationIndexRebuildNoPendingLoss(t *testing.T) {
 				t.Fatalf("corrupt index: %v", err)
 			}
 
-			d2 := p2RestartPublication(t, f.d.state)
+			d2 := restartPublicationDaemon(t, f.d.state)
 			d2.reconcileCommitDeliveries()
-			job := waitP1Job(t, d2, "pub-down")
-			if !containsP1(job.InputCommits, cm.ID) {
+			job := waitPublicationJob(t, d2, "pub-down")
+			if !containsEntry(job.InputCommits, cm.ID) {
 				t.Fatalf("recovered job inputs = %v, want %s", job.InputCommits, cm.ID)
 			}
 			if rec, ok := d2.loadCommitDelivery(key); !ok || rec.State != deliveryDelivered {
@@ -89,7 +89,7 @@ func TestPublicationCompactionPreservesUnresolvedAndIdempotency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("publish first revision: %v", err)
 	}
-	waitP1Job(t, f.d, "pub-down")
+	waitPublicationJob(t, f.d, "pub-down")
 	key := publicationKey("compact-in", "master", cm.ID)
 	rec, ok := f.d.loadCommitDelivery(key)
 	if !ok || rec.State != deliveryDelivered {
@@ -104,8 +104,8 @@ func TestPublicationCompactionPreservesUnresolvedAndIdempotency(t *testing.T) {
 
 	// An old unresolved delivery on an unrelated repo must survive compaction
 	// and still be reconciled.
-	newP1Repo(t, f.st, "compact-pending")
-	pendingCommit := commitP1(t, f.st, "compact-pending", "master", map[string]string{"p.txt": "pending"})
+	newPublicationTestRepo(t, f.st, "compact-pending")
+	pendingCommit := commitTestRevision(t, f.st, "compact-pending", "master", map[string]string{"p.txt": "pending"})
 	pendingKey := publicationKey("compact-pending", "master", pendingCommit.ID)
 	if err := f.d.saveCommitDelivery(commitDelivery{
 		Key:       pendingKey,
@@ -167,7 +167,7 @@ func TestPublicationJournalClearedForTerminalDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("publish revision: %v", err)
 	}
-	waitP1Job(t, f.d, "pub-down")
+	waitPublicationJob(t, f.d, "pub-down")
 	if rec, ok := f.d.loadCommitDelivery(publicationKey("terminal-journal", "master", cm.ID)); !ok || rec.State != deliveryDelivered {
 		t.Fatalf("delivery = %+v (found %t), want delivered", rec, ok)
 	}
@@ -176,9 +176,9 @@ func TestPublicationJournalClearedForTerminalDelivery(t *testing.T) {
 	if err := f.d.beginPublicationOperation(cm, "terminal-journal", "master", true); err != nil {
 		t.Fatalf("recreate publication journal: %v", err)
 	}
-	d2 := p2RestartPublication(t, f.d.state)
+	d2 := restartPublicationDaemon(t, f.d.state)
 	d2.reconcileOperationJournal()
-	if !p2NoJournal(d2, opKindPublication, cm.ID) {
+	if !noRecoveryJournal(d2, opKindPublication, cm.ID) {
 		t.Fatal("terminal delivery did not clear its publication operation journal")
 	}
 	d2.reconcileCommitDeliveries()
@@ -188,10 +188,10 @@ func TestPublicationJournalClearedForTerminalDelivery(t *testing.T) {
 }
 
 func TestOrphanCheckpointRebuildAndIndexedCandidates(t *testing.T) {
-	d, st, _ := newP1Daemon(t)
-	newP1Repo(t, st, "orphan-index")
-	base := commitP1(t, st, "orphan-index", "master", map[string]string{"base.txt": "base"})
-	commitP1(t, st, "orphan-index", "side", map[string]string{"side.txt": "side"})
+	d, st, _ := newPublicationTestDaemon(t)
+	newPublicationTestRepo(t, st, "orphan-index")
+	base := commitTestRevision(t, st, "orphan-index", "master", map[string]string{"base.txt": "base"})
+	commitTestRevision(t, st, "orphan-index", "side", map[string]string{"side.txt": "side"})
 
 	// Baseline checkpoint over reachable history.
 	d.reconcileOrphanCommits()
@@ -232,7 +232,7 @@ func TestOrphanCheckpointRebuildAndIndexedCandidates(t *testing.T) {
 	}
 
 	// A retarget that abandons a newer commit changes the refs and surfaces it.
-	newer := commitP1(t, st, "orphan-index", "master", map[string]string{"newer.txt": "newer"})
+	newer := commitTestRevision(t, st, "orphan-index", "master", map[string]string{"newer.txt": "newer"})
 	d.reconcileOrphanCommits()
 	if _, err := st.RetargetBranch("orphan-index", "master", base.ID); err != nil {
 		t.Fatalf("retarget master back to base: %v", err)

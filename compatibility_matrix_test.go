@@ -1,7 +1,6 @@
 package main
 
-// Cross-release compatibility matrix contract tests (sandman-9j9.2.21 / .22
-// and M9 .5.3 / .5.4).
+// Cross-release compatibility matrix contract tests.
 //
 // The repository has no retained previous-release binaries in this harness, so
 // these tests pin the wire/record contracts extracted from the tagged

@@ -603,8 +603,8 @@ rules:
       - {metric: op_alloc_mb, op: lte, value: 4096, severity: hard}
       - {metric: latency_p95_ms, op: lte, baseline: 11092.925563, tolerance_pct: 100, severity: soft}
 
-  # --- Fourth-audit operational workloads (audited full sizes) -----------------
-  - benchmark: BenchmarkFourthAuditOps/provenance_indexes
+  # --- Operational workloads (full sizes) ---------------------------------------
+  - benchmark: BenchmarkOperationsMatrix/provenance_indexes
     description: "Provenance index status plus point lookup over 10,000 generated revisions; no rebuilds or historical scans."
     checks:
       - {metric: revisions, op: eq, value: 10000, severity: hard}
@@ -627,7 +627,7 @@ rules:
       - {metric: op_alloc_mb, op: lte, value: 128, severity: hard}
       - {metric: latency_p95_ms, op: lte, baseline: 0.150705, tolerance_pct: 100, severity: soft}
 
-  - benchmark: BenchmarkFourthAuditOps/deep_check
+  - benchmark: BenchmarkOperationsMatrix/deep_check
     description: "Deep semantic consistency check over 2,000 generated jobs/commits and one pipeline; read-only passed report."
     checks:
       - {metric: deep_jobs, op: eq, value: 2000, severity: hard}
@@ -652,7 +652,7 @@ rules:
       - {metric: op_alloc_mb, op: lte, value: 4096, severity: hard}
       - {metric: latency_p95_ms, op: lte, baseline: 571.091088, tolerance_pct: 100, severity: soft}
 
-  - benchmark: BenchmarkFourthAuditOps/connectors
+  - benchmark: BenchmarkOperationsMatrix/connectors
     description: "Connector control-plane list/inspect/status/run-history over 500 generated connectors."
     checks:
       - {metric: connectors, op: eq, value: 500, severity: hard}
@@ -672,7 +672,7 @@ rules:
       - {metric: op_alloc_mb, op: lte, value: 512, severity: hard}
       - {metric: latency_p95_ms, op: lte, baseline: 25.409076, tolerance_pct: 100, severity: soft}
 
-  - benchmark: BenchmarkFourthAuditOps/events
+  - benchmark: BenchmarkOperationsMatrix/events
     description: "Durable event log bounded pages, filtered page, log diagnostics, and type registry over 10,000 generated events."
     checks:
       - {metric: events, op: eq, value: 10000, severity: hard}
@@ -695,7 +695,7 @@ rules:
       - {metric: op_alloc_mb, op: lte, value: 512, severity: hard}
       - {metric: latency_p95_ms, op: lte, baseline: 6.734970, tolerance_pct: 100, severity: soft}
 
-  - benchmark: BenchmarkFourthAuditOps/dataset_explorer
+  - benchmark: BenchmarkOperationsMatrix/dataset_explorer
     description: "Dataset explorer overview/files/changed-files/preview/profile/history/quality over 1,000 generated files."
     checks:
       - {metric: dataset_files, op: eq, value: 1000, severity: hard}
@@ -725,7 +725,7 @@ rules:
       - {metric: op_alloc_mb, op: lte, value: 512, severity: hard}
       - {metric: latency_p95_ms, op: lte, baseline: 72.916455, tolerance_pct: 100, severity: soft}
 
-  - benchmark: BenchmarkFourthAuditOps/usage_queries
+  - benchmark: BenchmarkOperationsMatrix/usage_queries
     description: "Usage report over 5,000 generated terminal jobs and 8 pipelines, plus a filtered pipeline report."
     checks:
       - {metric: usage_jobs, op: eq, value: 5000, severity: hard}

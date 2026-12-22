@@ -1,136 +1,10 @@
 {
   "schemaVersion": 1,
   "kind": "sandman-selected-test-inventory-selectors",
-  "renames": {
-    "./internal/assessment::TestFourthAuditRevisionAssessmentClassificationMatrix": "./internal/assessment::TestRevisionAssessmentClassificationMatrix",
-    "./internal/assessment::TestFourthAuditRevisionAssessmentClassificationPrecedenceAndReasonSorting": "./internal/assessment::TestRevisionAssessmentClassificationPrecedenceAndReasonSorting",
-    "./internal/assessment::TestFourthAuditRevisionAssessmentSealDecodeAndTamperDetection": "./internal/assessment::TestRevisionAssessmentSealDecodeAndTamperDetection",
-    "./internal/cache::TestThirdAuditRevisionChangeNeverServesStaleBytes": "./internal/cache::TestRevisionChangeNeverServesStaleBytes",
-    "./internal/jobs::TestFourthAuditC7SettlementDeadlineBeforePublicationPublishesEmptyKilledRevision": "./internal/jobs::TestDeadlineCancellationPrecedenceSettlementDeadlineBeforePublicationPublishesEmptyKilledRevision",
-    "./internal/jobs::TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure": "./internal/jobs::TestDeadlineCancellationPrecedenceSettlementDeadlinePrecedenceOverEgressFailure",
-    "./internal/quality::TestFourthAuditC7CustomCheckCancellationPropagates": "./internal/quality::TestDeadlineCancellationPrecedenceCustomCheckCancellationPropagates",
-    "./internal/quality::TestFourthAuditC7CustomCheckTimeoutBoundedByJobDeadline": "./internal/quality::TestDeadlineCancellationPrecedenceCustomCheckTimeoutBoundedByJobDeadline",
-    "./internal/watch::TestThirdAuditWatchSimultaneousWritersConverge": "./internal/watch::TestWatchSimultaneousWritersConverge",
-    ".::BenchmarkFourthAuditOps": ".::BenchmarkOperationsMatrix",
-    ".::TestFourthAuditC1PromotionAuditedOverride": ".::TestPromotionProducerEligibilityAuditedOverride",
-    ".::TestFourthAuditC1PromotionFailedProducerFixtureBlockedByDefault": ".::TestPromotionProducerEligibilityFailedProducerFixtureBlockedByDefault",
-    ".::TestFourthAuditC1PromotionProducerEligibilityStateMatrix": ".::TestPromotionProducerEligibilityStateMatrix",
-    ".::TestFourthAuditC2PromotionEvidenceFailureTaxonomyAndApply": ".::TestPromotionQualityEvidenceFailureTaxonomyAndApply",
-    ".::TestFourthAuditC2PromotionQualityContractPersistedAndPlanEvidence": ".::TestPromotionQualityEvidenceContractPersistedAndPlanEvidence",
-    ".::TestFourthAuditC2PromotionRetainedQualityEvidenceBlocksWhenJobRecordMissing": ".::TestPromotionQualityEvidenceRetainedBlocksWhenJobRecordMissing",
-    ".::TestFourthAuditC2PromotionRetainedQualityEvidenceSurvivesRetentionAndGC": ".::TestPromotionQualityEvidenceRetainedSurvivesRetentionAndGC",
-    ".::TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused": ".::TestBackupSemanticConsistencyCaptureReferenceSkewFaultsAreRefused",
-    ".::TestFourthAuditC3BackupConcurrentJobFinishIsConsistent": ".::TestBackupSemanticConsistencyConcurrentJobFinishIsConsistent",
-    ".::TestFourthAuditC3BackupDanglingJobOutputFixture": ".::TestBackupSemanticConsistencyDanglingJobOutputFixture",
-    ".::TestFourthAuditC3BackupScheduleVerifiesSemanticInconsistency": ".::TestBackupSemanticConsistencyScheduleVerifiesSemanticInconsistency",
-    ".::TestFourthAuditC4ZeroDatumQualityFixtures": ".::TestZeroDatumQualityFixtures",
-    ".::TestFourthAuditC5JobOutcomeIndependentDimensions": ".::TestJobOutcomeIndependentDimensions",
-    ".::TestFourthAuditC5JobOutcomeManifestAndWireContract": ".::TestJobOutcomeManifestAndWireContract",
-    ".::TestFourthAuditC5LegacyJobOutcomeDerivedOnRead": ".::TestJobOutcomeLegacyDerivedOnRead",
-    ".::TestFourthAuditC5PartialFailureQualityEvaluationBeforePublication": ".::TestPartialFailureQualityEvaluationBeforePublication",
-    ".::TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture": ".::TestUploadCompletionPersistenceFailureFixture",
-    ".::TestFourthAuditC6UploadCompletionCrashWindowsAndCommitFinish": ".::TestUploadCompletionCrashWindowsAndCommitFinish",
-    ".::TestFourthAuditC6UploadCompletionReconciliationOutcomes": ".::TestUploadCompletionReconciliationOutcomes",
-    ".::TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement": ".::TestDeadlineCancellationPrecedenceCancelDuringSlowQualityCheckPropagatesSettlement",
-    ".::TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout": ".::TestDeadlineCancellationPrecedenceDeadlineDuringSlowFailingQualityCheckSettlesTimeout",
-    ".::TestFourthAuditC8ManagedCommitDiagnosticsAcrossHealthGCAndPromotion": ".::TestManagedOutputCommitLifecycleManagedCommitDiagnosticsAcrossHealthGCAndPromotion",
-    ".::TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive": ".::TestManagedOutputCommitLifecycleManagedCommitDiscardCleanupIsNonDestructive",
-    ".::TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput": ".::TestManagedOutputCommitLifecycleManagedCommitRetainedPartialRecoveryUploadsStagedOutput",
-    ".::TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit": ".::TestManagedOutputCommitLifecycleRejectedQualityJobAbandonsManagedOutputCommit",
-    ".::TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit": ".::TestManagedOutputCommitLifecycleStartupRecoveryAbandonsTerminalRejectedOpenCommit",
-    ".::TestFourthAuditRevisionAssessmentClassificationMatrixCrossFeature": ".::TestRevisionAssessmentClassificationMatrixCrossFeature",
-    ".::TestFourthAuditRevisionAssessmentExecutionFailure": ".::TestRevisionAssessmentExecutionFailure",
-    ".::TestFourthAuditRevisionAssessmentMissingEvidence": ".::TestRevisionAssessmentMissingEvidence",
-    ".::TestFourthAuditRevisionAssessmentPartialFailure": ".::TestRevisionAssessmentPartialFailure",
-    ".::TestFourthAuditRevisionAssessmentQualityRejected": ".::TestRevisionAssessmentQualityRejected",
-    ".::TestFourthAuditRevisionAssessmentQualitySuccessProductionReady": ".::TestRevisionAssessmentQualitySuccessProductionReady",
-    ".::TestFourthAuditRevisionAssessmentSuccessPersistedAndImmutable": ".::TestRevisionAssessmentSuccessPersistedAndImmutable",
-    ".::TestFourthAuditRevisionAssessmentZeroDatumNoOutput": ".::TestRevisionAssessmentZeroDatumNoOutput",
-    ".::TestThirdAuditB1CrossFeatureReplayPipelineUpdate": ".::TestReplayPipelineUpdateCrossFeature",
-    ".::TestThirdAuditB2CrossFeatureBackfillEgressIsolation": ".::TestBackfillEgressIsolationCrossFeature",
-    ".::TestThirdAuditB3CrossFeatureProjectApplyLostResponse": ".::TestProjectApplyLostResponseCrossFeature",
-    ".::TestThirdAuditB4CrossFeatureBackfillCrossJoinInputResolution": ".::TestBackfillCrossJoinInputResolutionCrossFeature",
-    ".::TestThirdAuditB5CrossFeatureBackfillBackupRestoreProgress": ".::TestBackfillBackupRestoreProgressCrossFeature",
-    ".::TestThirdAuditB6CrossFeatureBackfillCancelRestartIdempotent": ".::TestBackfillCancelRestartIdempotentCrossFeature",
-    ".::TestThirdAuditB7CrossFeatureBackfillFrozenVersion": ".::TestBackfillFrozenVersionCrossFeature",
-    ".::TestThirdAuditB8CrossFeatureReplayDedupPreservesHistoricalOutputs": ".::TestReplayDedupPreservesHistoricalOutputsCrossFeature",
-    ".::TestThirdAuditCrossFeatureCacheRevisionIdentity": ".::TestCacheRevisionIdentityCrossFeature",
-    ".::TestThirdAuditCrossFeatureGCManifestsEvidenceRetention": ".::TestGCManifestsEvidenceRetentionCrossFeature",
-    ".::TestThirdAuditCrossFeaturePromotionDelivery": ".::TestPromotionDeliveryCrossFeature",
-    ".::TestThirdAuditCrossFeatureRetentionReplay": ".::TestRetentionReplayCrossFeature",
-    ".::TestThirdAuditFixtureB10StateOwnershipRegistryGovernsBackupExclusionsAndReset": ".::TestStateOwnershipRegistryGovernsBackupExclusionsAndReset",
-    ".::TestThirdAuditFixtureB1ReplayVersionCacheIsolatesLiveDedupAndVersions": ".::TestReplayVersionCacheIsolatesLiveDedupAndVersions",
-    ".::TestThirdAuditFixtureB2BackfillEgressNeverTouchesLiveDestination": ".::TestBackfillEgressNeverTouchesLiveDestination",
-    ".::TestThirdAuditFixtureB3ProjectApplyLostResponseRecoversFinishedOutcome": ".::TestProjectApplyLostResponseRecoversFinishedOutcome",
-    ".::TestThirdAuditFixtureB4MultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums": ".::TestMultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums",
-    ".::TestThirdAuditFixtureB5BackupPreservesBackfillExecutionProgress": ".::TestBackupPreservesBackfillExecutionProgress",
-    ".::TestThirdAuditFixtureB6CancellingBackfillConvergesAcrossRestarts": ".::TestCancellingBackfillConvergesAcrossRestarts",
-    ".::TestThirdAuditFixtureB7BackfillUsesFrozenVersionAfterUpdateAndRestart": ".::TestBackfillUsesFrozenVersionAfterUpdateAndRestart",
-    ".::TestThirdAuditFixtureB8FailedOnlyReplayCarriesOnlyOriginalImmutableOutputs": ".::TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs",
-    ".::TestThirdAuditFixtureB9BackfillMetadataStaysBoundedInChunkedLayout": ".::TestBackfillMetadataStaysBoundedInChunkedLayout"
-  },
+  "renames": {},
   "selectors": [
     {
       "id": "consistency-qualification",
-      "before": {
-        "selector": "make qualify-m11 = test-deep-check + test-backup-properties + test-compatibility + test-compatibility-binary + benchmark-m11 (Makefile; nightly/release m11-qualification; scripts/release-check.sh)",
-        "clauses": [
-          {
-            "packages": [
-              "./internal/consistency"
-            ],
-            "run": "^(TestPerCheckViolations|TestDefaultDoesNotHashAndVerifyBlobsDoes|TestAllowancesAndInFlight|TestScopesAndErrors|TestExplicitJobDeletionAndBackupAllowances|TestBoundsAndDeterminism)$"
-          },
-          {
-            "packages": [
-              "."
-            ],
-            "run": "^TestDeepCheckAPIContractAndReadOnly$"
-          },
-          {
-            "packages": [
-              "./internal/cli"
-            ],
-            "run": "^TestCheckDeepCLIContract$"
-          },
-          {
-            "packages": [
-              "./internal/backup"
-            ],
-            "run": "^(TestRunDrillDeepValid|TestRunDrillDeepViolationAndSkipRecordCheck)$"
-          },
-          {
-            "packages": [
-              "."
-            ],
-            "run": "^(TestBackupConcurrentWritesRestoreProperty|TestBackupCaptureBarrierConcurrentWritesStayConsistent|TestBackupCaptureAllRootsDetectMissingOrCorruptEntries|TestBackupBackfillCaptureLockAndStagingHygiene|TestBackupArchiveWalkToleratesVanishedEntries|TestBackupConcurrentBackfillRewriteStaysConsistent|TestBackupReverseReferenceOrderPreventsJobDeliverySkew|TestBackupRestoreDaemonStartupReconcileServeReplay|TestPersistenceFault[A-Za-z0-9_]*)$"
-          },
-          {
-            "packages": [
-              "./internal/backup"
-            ],
-            "run": "^(TestSemanticVerifier.*|TestCapturePlanOrdersDependentsBeforeTargets)$"
-          },
-          {
-            "packages": [
-              "."
-            ],
-            "run": "^TestCompatibilityMatrix"
-          },
-          {
-            "packages": [
-              "."
-            ],
-            "run": "^TestTransferQualification"
-          },
-          {
-            "packages": [
-              "."
-            ],
-            "bench": "^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed|IndexQuery|FourthAuditOps)$"
-          }
-        ]
-      },
       "after": {
         "selector": "make qualify-consistency = test-deep-check + test-backup-properties + test-compatibility + test-compatibility-binary + benchmark-qualification (Makefile; nightly/release consistency-qualification; scripts/release-check.sh)",
         "clauses": [
@@ -193,19 +67,6 @@
     },
     {
       "id": "historical-execution",
-      "before": {
-        "selector": "make test-third-audit (Makefile; .github/workflows/go.yml correctness; scripts/release-check.sh)",
-        "clauses": [
-          {
-            "packages": [
-              ".",
-              "./internal/cache",
-              "./internal/watch"
-            ],
-            "run": "^TestThirdAudit"
-          }
-        ]
-      },
       "after": {
         "selector": "make test-historical-execution (Makefile; .github/workflows/go.yml correctness; scripts/release-check.sh)",
         "clauses": [
@@ -222,29 +83,6 @@
     },
     {
       "id": "promotion-quality",
-      "before": {
-        "selector": "make qualify-m10 = test-fourth-audit + test-revision-assessment-surfaces (Makefile; .github/workflows/go.yml correctness, nightly/release m10-qualification; scripts/release-check.sh)",
-        "clauses": [
-          {
-            "packages": [
-              ".",
-              "./internal/assessment",
-              "./internal/jobs",
-              "./internal/quality"
-            ],
-            "run": "^TestFourthAudit"
-          },
-          {
-            "packages": [
-              ".",
-              "./client",
-              "./internal/cli",
-              "./internal/promotion"
-            ],
-            "run": "^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$"
-          }
-        ]
-      },
       "after": {
         "selector": "make qualify-promotion-quality = test-promotion-quality-recovery + test-revision-assessment-surfaces (Makefile; .github/workflows/go.yml correctness, nightly/release promotion-qualification; scripts/release-check.sh)",
         "clauses": [
@@ -271,23 +109,6 @@
     },
     {
       "id": "qualification-benchmark",
-      "before": {
-        "selector": "make benchmark-m11 (Makefile; .github/workflows/go.yml correctness, nightly m11-qualification; scripts/release-check.sh)",
-        "clauses": [
-          {
-            "packages": [
-              "."
-            ],
-            "run": "^TestTransferQualification"
-          },
-          {
-            "packages": [
-              "."
-            ],
-            "bench": "^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed|IndexQuery|FourthAuditOps)$"
-          }
-        ]
-      },
       "after": {
         "selector": "make benchmark-qualification (Makefile; .github/workflows/go.yml correctness, nightly consistency-qualification; scripts/release-check.sh)",
         "clauses": [

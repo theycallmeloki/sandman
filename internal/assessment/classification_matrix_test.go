@@ -25,7 +25,7 @@ func assessmentMatrixWarningCodes(warnings []Warning) []string {
 	return out
 }
 
-func TestFourthAuditRevisionAssessmentClassificationMatrix(t *testing.T) {
+func TestRevisionAssessmentClassificationMatrix(t *testing.T) {
 	type tc struct {
 		name           string
 		mutate         func(*Assessment)

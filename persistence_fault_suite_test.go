@@ -77,7 +77,7 @@ func TestPersistenceFaultUnavailableJobsDirRecoversAfterRestart(t *testing.T) {
 		t.Fatalf("head after publication = %q, want %q", got, cm.ID)
 	}
 	stored, lerr := f.st.LoadCommitByID(cm.ID)
-	if lerr != nil || !stored.Finished || !containsP1(stored.Provenance, "persist-fault") {
+	if lerr != nil || !stored.Finished || !containsEntry(stored.Provenance, "persist-fault") {
 		t.Fatalf("revision = %+v (err %v), want finished with provenance", stored, lerr)
 	}
 
@@ -117,11 +117,11 @@ func TestPersistenceFaultUnavailableJobsDirRecoversAfterRestart(t *testing.T) {
 	d2.reconcileTransactions()
 	d2.reconcileCommitDeliveries()
 
-	job := waitP1Job(t, d2, "pub-down")
+	job := waitPublicationJob(t, d2, "pub-down")
 	if job.State != stateFailure {
 		t.Fatalf("recovered job state = %s, want refused-dispatch failure", job.State)
 	}
-	if !containsP1(job.InputCommits, cm.ID) {
+	if !containsEntry(job.InputCommits, cm.ID) {
 		t.Fatalf("recovered job inputs = %v, want revision %s", job.InputCommits, cm.ID)
 	}
 	rec, ok = d2.loadCommitDelivery(key)
@@ -276,13 +276,13 @@ func TestPersistenceFaultTransactionStagingWriteAndRename(t *testing.T) {
 func TestPersistenceFaultTriggerLedgerWriteAndRename(t *testing.T) {
 	t.Run("ledger-write-eacces", func(t *testing.T) {
 		requirePermissionFaults(t)
-		d, st, dir := p1TrigDaemon(t)
+		d, st, dir := newTriggerTestDaemon(t)
 		h := newFSFaultHarness(t)
 		in := client.Input{Repo: "acc", Branch: "master", Trigger: &client.Trigger{SizeBytes: 10}}
 		key := triggerBranch("pipe", 0)
 
-		first := p1TrigCommit(t, st, "src", "master", func(id string) {
-			p1TrigWrite(t, st, id, "data.txt", "12345") // 5 bytes
+		first := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+			writeTriggerTestFile(t, st, id, "data.txt", "12345") // 5 bytes
 		})
 		if err := d.fireTrigger("pipe", 0, in, first); err != nil {
 			t.Fatalf("first firing: %v", err)
@@ -296,8 +296,8 @@ func TestPersistenceFaultTriggerLedgerWriteAndRename(t *testing.T) {
 			t.Fatalf("read ledger before fault: %v", err)
 		}
 
-		second := p1TrigCommit(t, st, "src", "master", func(id string) {
-			p1TrigWrite(t, st, id, "data.txt", "12345678901234567890") // 20 bytes total, delta 15
+		second := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+			writeTriggerTestFile(t, st, id, "data.txt", "12345678901234567890") // 20 bytes total, delta 15
 		})
 		restore := h.DenyWrite(filepath.Join(dir, "triggers"))
 		err = d.fireTrigger("pipe", 0, in, second)
@@ -357,19 +357,19 @@ func TestPersistenceFaultTriggerLedgerWriteAndRename(t *testing.T) {
 	})
 
 	t.Run("ledger-rename-blocked", func(t *testing.T) {
-		d, st, dir := p1TrigDaemon(t)
+		d, st, dir := newTriggerTestDaemon(t)
 		h := newFSFaultHarness(t)
 		in := client.Input{Repo: "acc", Branch: "master", Trigger: &client.Trigger{SizeBytes: 10}}
 		key := triggerBranch("pipe", 0)
 
-		first := p1TrigCommit(t, st, "src", "master", func(id string) {
-			p1TrigWrite(t, st, id, "data.txt", "12345")
+		first := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+			writeTriggerTestFile(t, st, id, "data.txt", "12345")
 		})
 		if err := d.fireTrigger("pipe", 0, in, first); err != nil {
 			t.Fatalf("first firing: %v", err)
 		}
-		second := p1TrigCommit(t, st, "src", "master", func(id string) {
-			p1TrigWrite(t, st, id, "data.txt", "12345678901234567890") // delta 15
+		second := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+			writeTriggerTestFile(t, st, id, "data.txt", "12345678901234567890") // delta 15
 		})
 		ledgerPath := d.triggerLedgerPath("pipe", 0)
 		renames := 0
@@ -523,19 +523,19 @@ func TestPersistenceFaultMetadataReadFailure(t *testing.T) {
 	})
 
 	t.Run("trigger-ledger", func(t *testing.T) {
-		d, st, dir := p1TrigDaemon(t)
+		d, st, dir := newTriggerTestDaemon(t)
 		h := newFSFaultHarness(t)
 		in := client.Input{Repo: "acc", Branch: "master", Trigger: &client.Trigger{SizeBytes: 10}}
 		key := triggerBranch("pipe", 0)
 
-		first := p1TrigCommit(t, st, "src", "master", func(id string) {
-			p1TrigWrite(t, st, id, "data.txt", "12345")
+		first := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+			writeTriggerTestFile(t, st, id, "data.txt", "12345")
 		})
 		if err := d.fireTrigger("pipe", 0, in, first); err != nil {
 			t.Fatalf("first firing: %v", err)
 		}
-		second := p1TrigCommit(t, st, "src", "master", func(id string) {
-			p1TrigWrite(t, st, id, "data.txt", "123456789012345") // delta 10
+		second := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+			writeTriggerTestFile(t, st, id, "data.txt", "123456789012345") // delta 10
 		})
 		ledgerPath := d.triggerLedgerPath("pipe", 0)
 		ledgerBefore, err := os.ReadFile(ledgerPath)
@@ -712,11 +712,11 @@ func TestPersistenceFaultBackupInterruptedAndShortWrites(t *testing.T) {
 			// Online recovery after the failed backup still delivers once;
 			// a retry backup succeeds and restored state replays no job.
 			fx.d.reconcileCommitDeliveries()
-			job := waitP1Job(t, fx.d, "pf-backup-down")
+			job := waitPublicationJob(t, fx.d, "pf-backup-down")
 			if job.State != stateFailure {
 				t.Fatalf("online recovered job state = %s, want refused-dispatch failure", job.State)
 			}
-			if !containsP1(job.InputCommits, fx.cm.ID) {
+			if !containsEntry(job.InputCommits, fx.cm.ID) {
 				t.Fatalf("online recovered job inputs = %v, want %s", job.InputCommits, fx.cm.ID)
 			}
 			if rec, ok := fx.d.loadCommitDelivery(fx.key); !ok || rec.State != deliveryDelivered {
@@ -804,8 +804,8 @@ func TestPersistenceFaultBackupMetadataReadFailure(t *testing.T) {
 	}
 	d2.reconcileTransactions()
 	d2.reconcileCommitDeliveries()
-	job := waitP1Job(t, d2, "pf-backup-down")
-	if !containsP1(job.InputCommits, fx.cm.ID) {
+	job := waitPublicationJob(t, d2, "pf-backup-down")
+	if !containsEntry(job.InputCommits, fx.cm.ID) {
 		t.Fatalf("restored job inputs = %v, want %s", job.InputCommits, fx.cm.ID)
 	}
 	if recDelivery, ok := d2.loadCommitDelivery(fx.key); !ok || recDelivery.State != deliveryDelivered {
@@ -870,13 +870,13 @@ func TestPersistenceFaultPartialWriteScratchIgnored(t *testing.T) {
 	})
 
 	t.Run("trigger-ledger", func(t *testing.T) {
-		d, st, dir := p1TrigDaemon(t)
+		d, st, dir := newTriggerTestDaemon(t)
 		h := newFSFaultHarness(t)
 		in := client.Input{Repo: "acc", Branch: "master", Trigger: &client.Trigger{SizeBytes: 10}}
 		key := triggerBranch("pipe", 0)
 
-		first := p1TrigCommit(t, st, "src", "master", func(id string) {
-			p1TrigWrite(t, st, id, "data.txt", "12345")
+		first := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+			writeTriggerTestFile(t, st, id, "data.txt", "12345")
 		})
 		if err := d.fireTrigger("pipe", 0, in, first); err != nil {
 			t.Fatalf("first firing: %v", err)
@@ -889,8 +889,8 @@ func TestPersistenceFaultPartialWriteScratchIgnored(t *testing.T) {
 		if got := d2.loadTriggerAccum("pipe", 0); got != 5 {
 			t.Fatalf("accum with partial ledger tmp = %d, want 5 (complete ledger wins)", got)
 		}
-		second := p1TrigCommit(t, st2, "src", "master", func(id string) {
-			p1TrigWrite(t, st2, id, "data.txt", "123456789012345") // delta 10
+		second := commitTriggerTestRevision(t, st2, "src", "master", func(id string) {
+			writeTriggerTestFile(t, st2, id, "data.txt", "123456789012345") // delta 10
 		})
 		if err := d2.fireTrigger("pipe", 0, in, second); err != nil {
 			t.Fatalf("firing with partial ledger tmp present: %v", err)

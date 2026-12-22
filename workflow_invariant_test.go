@@ -1,6 +1,6 @@
 package main
 
-// Long-chain workflow invariant harness (sandman-jtla, M14 qualification).
+// Long-chain workflow invariant harness.
 //
 // One deterministic in-process chain exercises the production seams end to
 // end against the real daemon HTTP API and store:

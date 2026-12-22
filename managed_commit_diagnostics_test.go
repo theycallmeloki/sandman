@@ -10,7 +10,7 @@ import (
 	"sandman/internal/quality"
 )
 
-func TestFourthAuditC8ManagedCommitDiagnosticsAcrossHealthGCAndPromotion(t *testing.T) {
+func TestManagedOutputCommitLifecycleManagedCommitDiagnosticsAcrossHealthGCAndPromotion(t *testing.T) {
 	d, h, base, _ := promotionApplyFixture(t, quality.StatusPassed, false)
 	mc, err := d.store.StartManagedCommit("data", "master", "rejected output", "job-jmx", "train")
 	if err != nil {

@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// taGatedRemote extends the watch test fake so two simultaneous writers
+// gatedWritersRemote extends the watch test fake so two simultaneous writers
 // both open their commit against the same head before either finishes.
 // The second finish then deterministically hits the stale-head conflict.
-type taGatedRemote struct {
+type gatedWritersRemote struct {
 	*fakeRemote
 	mu         sync.Mutex
 	started    int
@@ -18,7 +18,7 @@ type taGatedRemote struct {
 	once       sync.Once
 }
 
-func (g *taGatedRemote) StartCommit(repo, branch, description string) (string, error) {
+func (g *gatedWritersRemote) StartCommit(repo, branch, description string) (string, error) {
 	id, err := g.fakeRemote.StartCommit(repo, branch, description)
 	if err == nil {
 		g.mu.Lock()
@@ -31,7 +31,7 @@ func (g *taGatedRemote) StartCommit(repo, branch, description string) (string, e
 	return id, err
 }
 
-func (g *taGatedRemote) FinishCommit(commitID, description string) (string, error) {
+func (g *gatedWritersRemote) FinishCommit(commitID, description string) (string, error) {
 	select {
 	case <-g.allStarted:
 	case <-time.After(5 * time.Second):
@@ -40,18 +40,18 @@ func (g *taGatedRemote) FinishCommit(commitID, description string) (string, erro
 	return g.fakeRemote.FinishCommit(commitID, description)
 }
 
-// TestThirdAuditWatchSimultaneousWritersConverge is combination 10 (watch x
+// TestWatchSimultaneousWritersConverge is combination 10 (watch x
 // simultaneous writers): a stale-head conflict abandons only the open commit
 // and never loses either writer's local changes; retrying from the new head
 // merges both revisions and subsequent reconciliations/restarts converge
 // without duplicate commits.
-func TestThirdAuditWatchSimultaneousWritersConverge(t *testing.T) {
+func TestWatchSimultaneousWritersConverge(t *testing.T) {
 	rootA := t.TempDir()
 	rootB := t.TempDir()
 	writeSource(t, rootA, "a.txt", "from-a")
 	writeSource(t, rootB, "b.txt", "from-b")
 
-	remote := &taGatedRemote{fakeRemote: newFakeRemote(), allStarted: make(chan struct{})}
+	remote := &gatedWritersRemote{fakeRemote: newFakeRemote(), allStarted: make(chan struct{})}
 	engA := newTestEngine(t, rootA, remote, nil)
 	engB := newTestEngine(t, rootB, remote, nil)
 

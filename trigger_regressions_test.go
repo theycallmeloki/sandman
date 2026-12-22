@@ -1,6 +1,6 @@
 package main
 
-// Batch B regression tests: union-trigger rejection, sub-second cron tick filenames,
+// Trigger regression tests: union-trigger rejection, sub-second cron tick filenames,
 // and the brief commit inspect.
 
 import (

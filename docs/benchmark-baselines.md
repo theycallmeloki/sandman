@@ -526,7 +526,7 @@ evidence. The first machine-readable budget configs derived from them are:
   comparisons).
 - `scripts/benchmark-budgets/m11.yaml` — bounded M11 qualification profile for
   the M11 transfer/indexed smoke fixtures plus the bounded audit C9
-  `BenchmarkIndexQuery` and `BenchmarkFourthAuditOps` workloads (hard
+  `BenchmarkIndexQuery` and `BenchmarkOperationsMatrix` workloads (hard
   structural/resource/index invariants, soft timing ceilings); run with
   `make benchmark-m11`. The C9 index/query
   measured smoke/full results, raw `testdata/benchmarks/index-query-*.jsonl`
@@ -861,7 +861,7 @@ smaller follow-up.
 ## Fourth-audit operation baselines (2026-12-21, sandman-hb7y)
 
 Bounded smoke and audited full-size measurements for
-`BenchmarkFourthAuditOps` (provenance indexes, deep check, connectors, events,
+`BenchmarkOperationsMatrix` (provenance indexes, deep check, connectors, events,
 dataset explorer, usage queries).
 
 - **Date:** 2026-12-21.
