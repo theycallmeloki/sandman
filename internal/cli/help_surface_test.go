@@ -298,22 +298,44 @@ func helpCommandSections() map[string]bool {
 // grouped root help alike).
 func parseCobraAvailableCommands(helpText string) map[string]string {
 	sections := helpCommandSections()
+	groupTitles := make(map[string]bool, len(CommandGroups()))
+	for _, g := range CommandGroups() {
+		groupTitles[g.Title] = true
+	}
 	commands := map[string]string{}
 	inCommands := false
+	expectGroupSummary := false
+	inExamples := false
 	for _, line := range strings.Split(helpText, "\n") {
 		if sections[line] {
 			inCommands = true
-			continue
-		}
-		if strings.TrimSpace(line) == "" {
-			inCommands = false
+			expectGroupSummary = groupTitles[line]
+			inExamples = false
 			continue
 		}
 		if !inCommands {
 			continue
 		}
+		trimmedLine := strings.TrimSpace(line)
+		if trimmedLine == "" {
+			inExamples = false
+			continue
+		}
 		if !strings.HasPrefix(line, "  ") {
 			inCommands = false
+			expectGroupSummary = false
+			inExamples = false
+			continue
+		}
+		if expectGroupSummary {
+			expectGroupSummary = false
+			continue
+		}
+		if trimmedLine == "Examples:" || trimmedLine == "Example:" {
+			inExamples = true
+			continue
+		}
+		if inExamples || strings.HasPrefix(line, "    ") {
 			continue
 		}
 		trimmed := strings.TrimPrefix(line, "  ")
@@ -338,17 +360,37 @@ func parseGroupedHelpCommands(helpText string) map[string]map[string]string {
 	}
 	groups := map[string]map[string]string{}
 	current := ""
+	expectSummary := false
+	inExamples := false
 	for _, line := range strings.Split(helpText, "\n") {
 		if id, ok := titles[line]; ok {
 			current = id
 			groups[id] = map[string]string{}
+			expectSummary = true
+			inExamples = false
 			continue
 		}
 		if current == "" {
 			continue
 		}
-		if strings.TrimSpace(line) == "" || !strings.HasPrefix(line, "  ") {
+		trimmedLine := strings.TrimSpace(line)
+		if trimmedLine == "" {
+			inExamples = false
+			continue
+		}
+		if !strings.HasPrefix(line, "  ") {
 			current = ""
+			continue
+		}
+		if expectSummary {
+			expectSummary = false
+			continue
+		}
+		if trimmedLine == "Examples:" || trimmedLine == "Example:" {
+			inExamples = true
+			continue
+		}
+		if inExamples || strings.HasPrefix(line, "    ") {
 			continue
 		}
 		trimmed := strings.TrimPrefix(line, "  ")
@@ -359,6 +401,80 @@ func parseGroupedHelpCommands(helpText string) map[string]map[string]string {
 		groups[current][trimmed[:idx]] = strings.TrimSpace(trimmed[idx:])
 	}
 	return groups
+}
+
+// TestCLIHelpGroupSynopsesAndExamples checks the grouped root help renders
+// each group's synopsis and representative examples from the registry.
+func TestCLIHelpGroupSynopsesAndExamples(t *testing.T) {
+	got := runHelpSurface(t, "help")
+	if got.ExitCode != 0 || got.Stderr != "" {
+		t.Fatalf("`sandman help` exit=%d stderr=%q", got.ExitCode, got.Stderr)
+	}
+	for _, g := range CommandGroups() {
+		heading := "\n" + g.Title + "\n  " + g.Summary + "\n"
+		if !strings.Contains(got.Stdout, heading) {
+			t.Errorf("root help missing group synopsis for %q:\n%s", g.ID, heading)
+		}
+		example := "  Examples:\n" + indentHelpLines(strings.TrimRight(g.Example, "\n"), "  ")
+		if !strings.Contains(got.Stdout, example) {
+			t.Errorf("root help missing group example for %q:\n%s", g.ID, example)
+		}
+	}
+}
+
+// TestCLIHelpCommandExamples checks representative non-legacy `help <path>`
+// surfaces and legacy `<verb> --help` surfaces render the registry examples.
+func TestCLIHelpCommandExamples(t *testing.T) {
+	paths := []string{
+		"init", "validate", "dev", "plan", "apply",
+		"job", "job list", "job inspect", "job replay", "logs",
+		"pipeline", "pipeline create", "pipeline run",
+		"diff", "lineage", "impact", "trace",
+		"connector", "connector validate", "connector create", "connector run", "connector runs",
+		"promote", "promote plan", "promote apply", "promote rollback",
+		"backup", "backup verify", "backup restore-drill",
+	}
+	for _, path := range paths {
+		m, ok := CommandMetadataFor(path)
+		if !ok || strings.TrimSpace(m.Example) == "" {
+			t.Errorf("missing example metadata for %q", path)
+			continue
+		}
+		args := append([]string{"help"}, strings.Fields(path)...)
+		got := runHelpSurface(t, args...)
+		if got.ExitCode != 0 || got.Stderr != "" {
+			t.Errorf("`sandman %s` exit=%d stderr=%q", strings.Join(args, " "), got.ExitCode, got.Stderr)
+			continue
+		}
+		want := "Examples:\n" + strings.TrimRight(m.Example, "\n")
+		if !strings.Contains(got.Stdout, want) {
+			t.Errorf("`sandman %s` missing registry examples %q:\n%s", strings.Join(args, " "), want, got.Stdout)
+		}
+	}
+	for _, path := range []string{"daemon", "worker", "nodes"} {
+		m, ok := CommandMetadataFor(path)
+		if !ok || strings.TrimSpace(m.Example) == "" {
+			t.Errorf("missing legacy example metadata for %q", path)
+			continue
+		}
+		want := "Examples:\n" + strings.TrimRight(m.Example, "\n")
+		got := runHelpSurface(t, path, "--help")
+		if got.ExitCode != 0 || got.Stderr != "" {
+			t.Errorf("`sandman %s --help` exit=%d stderr=%q", path, got.ExitCode, got.Stderr)
+			continue
+		}
+		if !strings.Contains(got.Stdout, want) {
+			t.Errorf("`sandman %s --help` missing registry examples %q:\n%s", path, want, got.Stdout)
+		}
+		viaHelp := runHelpSurface(t, "help", path)
+		if viaHelp.ExitCode != 0 || viaHelp.Stderr != "" {
+			t.Errorf("`sandman help %s` exit=%d stderr=%q", path, viaHelp.ExitCode, viaHelp.Stderr)
+			continue
+		}
+		if !strings.Contains(viaHelp.Stdout, want) {
+			t.Errorf("`sandman help %s` missing registry examples %q:\n%s", path, want, viaHelp.Stdout)
+		}
+	}
 }
 
 // TestCLIHelpTopLevelParity proves that `--help`, `-h`, and `help` are
