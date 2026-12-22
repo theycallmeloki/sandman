@@ -1083,7 +1083,7 @@ func all() []Entry {
 		{
 			Name:        RootSecrets,
 			Kind:        KindDirectory,
-			Owner:       "secretfs.go and api.go",
+			Owner:       "internal/store/secretfs.go and api.go",
 			Authority:   Authoritative,
 			Description: "Secret store (<name>.json, 0700 directory / 0600 files) containing plaintext secret values; never archived.",
 			Backup: BackupPolicy{

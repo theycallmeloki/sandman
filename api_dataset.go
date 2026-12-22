@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"sandman/client"
+	"sandman/internal/provenance"
 	"sandman/internal/store"
 )
 
@@ -356,7 +357,7 @@ type lineageJobLookup struct {
 	d        *daemon
 	scanned  bool
 	byOutput map[string]*jobRec
-	corrupt  map[string]lineageCorruptProducer
+	corrupt  map[string]provenance.CorruptProducer
 }
 
 // indexedProducerIDs returns deterministic candidate producer job ids from
@@ -390,12 +391,12 @@ func (l *lineageJobLookup) indexedProducerIDs(commitID string) []string {
 	return out
 }
 
-func (l *lineageJobLookup) rememberCorrupt(commitID string, cp lineageCorruptProducer) {
+func (l *lineageJobLookup) rememberCorrupt(commitID string, cp provenance.CorruptProducer) {
 	if commitID == "" || cp.ID == "" {
 		return
 	}
 	if l.corrupt == nil {
-		l.corrupt = map[string]lineageCorruptProducer{}
+		l.corrupt = map[string]provenance.CorruptProducer{}
 	}
 	if cur, ok := l.corrupt[commitID]; !ok || cp.ID < cur.ID {
 		l.corrupt[commitID] = cp
@@ -424,7 +425,7 @@ func (l *lineageJobLookup) scan() {
 	}
 	l.scanned = true
 	l.byOutput = map[string]*jobRec{}
-	l.corrupt = map[string]lineageCorruptProducer{}
+	l.corrupt = map[string]provenance.CorruptProducer{}
 	entries, err := os.ReadDir(filepath.Join(l.d.state, "jobs"))
 	if err != nil {
 		return
@@ -439,7 +440,7 @@ func (l *lineageJobLookup) scan() {
 	for _, name := range names {
 		rec, err := l.d.loadJobRec(name)
 		if err != nil {
-			if outCommit, cp, ok := readCorruptProducerHint(l.d.jobDir(name), name); ok {
+			if outCommit, cp, ok := provenance.ReadCorruptProducerHint(l.d.jobDir(name), name); ok {
 				if _, exists := l.corrupt[outCommit]; !exists {
 					l.corrupt[outCommit] = cp
 				}
@@ -464,7 +465,7 @@ func (l *lineageJobLookup) producer(commitID string, derived bool) (*jobRec, boo
 	if commitID == "" {
 		return nil, false
 	}
-	var indexedCorrupt *lineageCorruptProducer
+	var indexedCorrupt *provenance.CorruptProducer
 	for _, id := range l.indexedProducerIDs(commitID) {
 		if rec, err := l.d.loadJobRec(id); err == nil {
 			if rec.OutputCommit == "" || rec.OutputCommit == commitID {
@@ -474,7 +475,7 @@ func (l *lineageJobLookup) producer(commitID string, derived bool) (*jobRec, boo
 		}
 		if _, statErr := os.Stat(filepath.Join(l.d.jobDir(id), "job.json")); statErr == nil {
 			if indexedCorrupt == nil || id < indexedCorrupt.ID {
-				indexedCorrupt = &lineageCorruptProducer{ID: id}
+				indexedCorrupt = &provenance.CorruptProducer{ID: id}
 			}
 		}
 	}
@@ -497,9 +498,9 @@ func (l *lineageJobLookup) producer(commitID string, derived bool) (*jobRec, boo
 // corruptProducer reports a job record that exists for commitID but could
 // not be decoded, so callers emit an explicit gap instead of treating the
 // commit as source input or silently dropping the derivation.
-func (l *lineageJobLookup) corruptProducer(commitID string, derived bool) (lineageCorruptProducer, bool) {
+func (l *lineageJobLookup) corruptProducer(commitID string, derived bool) (provenance.CorruptProducer, bool) {
 	if commitID == "" {
-		return lineageCorruptProducer{}, false
+		return provenance.CorruptProducer{}, false
 	}
 	if cp, ok := l.corrupt[commitID]; ok {
 		return cp, true
@@ -509,7 +510,7 @@ func (l *lineageJobLookup) corruptProducer(commitID string, derived bool) (linea
 		cp, ok := l.corrupt[commitID]
 		return cp, ok
 	}
-	return lineageCorruptProducer{}, false
+	return provenance.CorruptProducer{}, false
 }
 
 func lineageManifestInputs(bindings []inputBinding) []client.ManifestInput {

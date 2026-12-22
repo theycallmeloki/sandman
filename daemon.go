@@ -26,6 +26,7 @@ import (
 
 	"github.com/grandcat/zeroconf"
 	"sandman/client"
+	"sandman/internal/cli"
 	"sandman/internal/migrations"
 	"sandman/internal/store"
 )
@@ -254,7 +255,7 @@ func cmdDaemon(args []string) {
 	fs := flag.NewFlagSet("daemon", flag.ExitOnError)
 	port := fs.Int("port", DefaultPort, "TCP listen port")
 	name := fs.String("name", sanitizeName(hostname()), "advertised instance name")
-	state := fs.String("state", defaultState(), stateFlagHelp)
+	state := fs.String("state", cli.DefaultState(), cli.StateFlagHelp)
 	runner := fs.String("runner", "container", "execution backend: container (default) or process")
 	jobRetention := fs.Duration("job-retention", defaultJobRetention, "delete terminal job in/out scratch older than this; 0 disables")
 	jobViewRetention := fs.Duration("job-view-retention", defaultJobViewRetention, "delete terminal job view/datum/tmp scratch older than this; 0 disables")
@@ -299,7 +300,7 @@ func cmdDaemon(args []string) {
 	}
 	// tighten secret material written by an earlier release (0755 dir,
 	// 0644 files); a missing store is normal and never fails startup
-	hardenSecretStore(*state)
+	store.HardenSecretStore(*state)
 	d := &daemon{reg: newRegistry(*state, *name), state: *state, name: *name, store: store.New(*state), hosts: newHostRegistry(30 * time.Second), runner: containerRunner{}, jobRetention: *jobRetention, jobViewRetention: *jobViewRetention, running: map[string]*runningJob{}, auth: auth, workerToken: workerTokenFromEnv(), contextPack: *contextPack}
 	// initialize the daemon-owned runtime state before any goroutine can
 	// touch it; directly constructed daemons (tests, helpers) use the same

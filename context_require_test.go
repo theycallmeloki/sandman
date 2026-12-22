@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/contextpack"
 	"sandman/internal/store"
 )
 
@@ -216,10 +217,10 @@ func TestPipelineRequiresValidation(t *testing.T) {
 			Pack: "ctx@master", Path: "context", Subject: "dataset.example",
 		}}
 	}
-	if err := validatePipelineRequires(valid()); err != nil {
+	if err := contextpack.ValidatePipelineRequires(valid()); err != nil {
 		t.Fatalf("valid requires rejected: %v", err)
 	}
-	if err := validatePipelineRequires(client.Pipeline{}); err != nil {
+	if err := contextpack.ValidatePipelineRequires(client.Pipeline{}); err != nil {
 		t.Fatalf("absent requires rejected: %v", err)
 	}
 
@@ -242,7 +243,7 @@ func TestPipelineRequiresValidation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validatePipelineRequires(client.Pipeline{Requires: tc.r})
+			err := contextpack.ValidatePipelineRequires(client.Pipeline{Requires: tc.r})
 			if err == nil {
 				t.Fatalf("requires %+v accepted, want error containing %q", tc.r, tc.want)
 			}
@@ -254,12 +255,12 @@ func TestPipelineRequiresValidation(t *testing.T) {
 
 	p := valid()
 	p.Spout = &client.Spout{}
-	if err := validatePipelineRequires(p); err == nil || !strings.Contains(err.Error(), "spout") {
+	if err := contextpack.ValidatePipelineRequires(p); err == nil || !strings.Contains(err.Error(), "spout") {
 		t.Fatalf("spout requires: %v, want spout refusal", err)
 	}
 	p = valid()
 	p.Service = &client.Service{InternalPort: 1, ExternalPort: 2}
-	if err := validatePipelineRequires(p); err == nil || !strings.Contains(err.Error(), "service") {
+	if err := contextpack.ValidatePipelineRequires(p); err == nil || !strings.Contains(err.Error(), "service") {
 		t.Fatalf("service requires: %v, want service refusal", err)
 	}
 }

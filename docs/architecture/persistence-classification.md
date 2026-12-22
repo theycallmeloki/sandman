@@ -110,7 +110,7 @@ must no longer be swallowed.
 | Component | Artifact | Classification | Handling |
 | --- | --- | --- | --- |
 | `internal/store` commit/ref/blob/tag writes (`SaveCommit`, `setHeadLocked`, `WriteBlob`, `FinishCommitWithProvenance`, `PutFile`, `DeleteFile`, `TombstoneRemoved`, `PublishView`, tags) | repository history, refs, objects | authoritative | internal errors returned to callers; callers check them |
-| secret creation `createSecretH` → `writeSecretFile` (`api.go`, `secretfs.go`) | `<state>/secrets/<name>.json` | authoritative | checked and returned |
+| secret creation `createSecretH` → `writeSecretFile` (`api.go`, `internal/store/secretfs.go`) | `<state>/secrets/<name>.json` | authoritative | checked and returned |
 | update installer `replaceBinary` (`update.go`) | staged binary then atomic rename | authoritative for self-update | write/rename errors returned; staged temp removed on failure |
 | `kill`/delete cleanup of files (`deletePipeline`, `deleteJob`, `reset`) | metadata cleanup/removal | authoritative removals when part of a delete; scratch cleanup best-effort | note: deletePipeline/reset perform a sequence of removals; absence is tolerated, while `deleteRepo` failures are returned (out of this slice's edit scope) |
 

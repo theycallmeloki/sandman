@@ -215,7 +215,7 @@ and authorization on every request.
   registration names are not identities.
 - The private key is stored under a declared state location with owner-only
   permissions (0600 file, 0700 directory), consistent with the secret-store
-  hygiene pattern ([`secretfs.go`](../../secretfs.go),
+  hygiene pattern ([`secretfs.go`](../../internal/store/secretfs.go),
   [`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md)),
   and is excluded from control-plane backups by default.
 - The installation ID is the namespace prefix for worker and grant IDs, for
@@ -766,7 +766,7 @@ Design rules for federation:
    reason, not served with a weaker secret path.
 5. Secret hygiene remains as today for local state and backups: 0600/0700
    store and mounts, backup exclusion, process environment allowlist, and
-   redaction ([`secretfs.go`](../../secretfs.go), [`backup.md`](../operations/backup.md)).
+   redaction ([`secretfs.go`](../../internal/store/secretfs.go), [`backup.md`](../operations/backup.md)).
 
 ### 6.4 Isolation, network posture, and platform boundaries
 
@@ -1040,7 +1040,7 @@ Primary grounding for this record:
   [`../deploy/k8s/README.md`](../../deploy/k8s/README.md),
   [`../deploy/k8s/networkpolicy.yaml`](../../deploy/k8s/networkpolicy.yaml),
   [`../deploy/ops/README.md`](../../deploy/ops/README.md),
-  [`workertoken.go`](../../workertoken.go), [`secretfs.go`](../../secretfs.go).
+  [`workertoken.go`](../../workertoken.go), [`secretfs.go`](../../internal/store/secretfs.go).
 
 ## 12. Risks and open questions
 

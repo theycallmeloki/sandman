@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"os"
@@ -11,7 +11,7 @@ import (
 // its repos, jobs, and registry until now.
 const linuxStateDir = "/var/lib/sandman"
 
-// defaultState is the state directory a verb uses when -state is not
+// DefaultState is the state directory a verb uses when -state is not
 // given: $SANDMAN_STATE when set, else the per-OS default.
 //
 // Linux keeps /var/lib/sandman. macOS has no /var/lib, and the state
@@ -22,7 +22,7 @@ const linuxStateDir = "/var/lib/sandman"
 // root, so the daemon runs as the logged-in user next to Docker Desktop)
 // and it is inside a Docker Desktop shared path, without which the
 // mounts would silently come up empty.
-func defaultState() string {
+func DefaultState() string {
 	if v := os.Getenv("SANDMAN_STATE"); v != "" {
 		return v
 	}
@@ -37,6 +37,6 @@ func defaultState() string {
 	return linuxStateDir
 }
 
-// stateFlagHelp is the -state flag's usage text: the default is resolved
+// StateFlagHelp is the -state flag's usage text: the default is resolved
 // at runtime, so it cannot be spelled out as one literal.
-const stateFlagHelp = "state directory (default $SANDMAN_STATE, else /var/lib/sandman; macOS: ~/Library/Application Support/sandman)"
+const StateFlagHelp = "state directory (default $SANDMAN_STATE, else /var/lib/sandman; macOS: ~/Library/Application Support/sandman)"
