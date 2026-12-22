@@ -37,39 +37,25 @@ project's declared image available locally or pullable from a registry.
 
 ```sh
 make build     # build ./sandman
-make install   # binary + systemd units (Linux) or launchd agents (macOS)
+make install   # binary + service units (Linux systemd, macOS launchd)
 ```
 
-On Linux, `make install` installs both systemd units; on macOS it writes
-per-user launchd agents with no sudo. `make install-release VERSION=<version>`
-installs a published release without a Go toolchain, and `sandman update`
-updates an install in place. State defaults to `/var/lib/sandman` on Linux and
-`~/Library/Application Support/sandman` on macOS (`-state`/`$SANDMAN_STATE`
-overrides); the control plane listens on `:4242`.
+`make install-release VERSION=<version>` installs a published release
+without a Go toolchain; `sandman update` updates in place. State defaults to
+`/var/lib/sandman` on Linux and `~/Library/Application Support/sandman` on
+macOS; the control plane listens on `:4242`.
 
-Add a worker on a machine with Docker by running `sandman worker -control
-http://<control-plane-host>:4242 -name <node> -port 4343 -advertise
-<worker-host>:4343 -label cpu` (repeatable `-label`/`-gpu`). Set the same
-`SANDMAN_WORKER_TOKEN` on both ends whenever `-advertise` exposes `/exec`
-off-host.
-
-See [Installation](docs/installation.md) for systemd/launchd, macOS notes,
-GPU prerequisites, ports/firewall guidance, and updates.
+See [Installation](docs/installation.md) for adding a worker (including
+`SANDMAN_WORKER_TOKEN` when `/exec` is reachable off-host), systemd/launchd,
+macOS notes, GPU prerequisites, ports/firewall guidance, and updates.
 
 ## Run your first pipeline
 
-```sh
-sandman init python-etl python-etl-demo
-cd python-etl-demo
-sandman validate sandman.yaml
-sandman dev --once
-```
-
-`init` scaffolds one of six offline templates; `validate` checks
-`sandman.yaml` strictly offline and needs no daemon; `dev --once` starts an
-isolated loopback control plane and local `cpu` worker under `.sandman/dev/`,
-publishes the sample input, applies the project, runs `transform` to success,
-and stops both children.
+The four commands above are the complete local-first path: `init` scaffolds
+one of six offline templates, `validate` checks `sandman.yaml` strictly
+offline, and `dev --once` starts an isolated loopback control plane and local
+`cpu` worker under `.sandman/dev/`, publishes the sample input, applies the
+project, runs `transform` to success, and stops both children.
 
 Expected result: exit `0`, a finished `transform` output commit containing
 `clean.csv` and `summary.json` (the `python-etl` sample reports 5 rows read,
@@ -77,17 +63,10 @@ Expected result: exit `0`, a finished `transform` output commit containing
 host needs network access to pull `python:3.12-slim`; `dev` checks `docker
 version` first.
 
-Run `sandman dev` to keep the daemon and worker running and watch
-`sandman.yaml` and `data/`. Inspect while it runs with the banner address:
-
-```sh
-sandman ls transform@master --addr 127.0.0.1:14242
-sandman get transform@master:summary.json --addr 127.0.0.1:14242
-```
-
-Use `sandman dev --clean` to start fresh and `sandman trace
-transform@master:summary.json --addr 127.0.0.1:14242` for lineage. See
-[Quickstart](docs/quickstart.md), [Local workflows](docs/local-workflows.md),
+Run `sandman dev` to keep the control plane and worker running and watch
+`sandman.yaml` and `data/`; use the printed banner address for `sandman ls`,
+`sandman get`, and `sandman trace`. Use `sandman dev --clean` to start fresh.
+See [Quickstart](docs/quickstart.md), [Local workflows](docs/local-workflows.md),
 and [Project definition](docs/project-definition.md).
 
 ## Why Sandman
@@ -110,9 +89,8 @@ per LAN is the normal shape. S3/object-storage connectors, external OIDC, and
 published service ports are optional integrations. The tradeoff is
 intentional: Sandman is smaller and more inspectable than a cluster
 orchestrator, and assumes a trusted private network, explicit placement, and
-pipelines described as container transforms. See
-[Product positioning](docs/product-positioning.md) for target users and
-supported workloads.
+container transforms. See [Product positioning](docs/product-positioning.md)
+for target users and workloads.
 
 ## How it works
 
@@ -139,11 +117,10 @@ Execution roles are distinct:
   resolves a registered worker via the control plane and calls `/exec` ad hoc.
   Neither queues a pipeline job or records a commit/provenance; `run <node>`
   cannot target a worker's placement endpoint.
-- **Embedded control plane:** one binary holds the daemon, API, read-only
-  dashboard, discovery, and state. `sandman daemon` runs it as a service;
-  `sandman dev` starts an isolated loopback control plane and local worker
-  under `.sandman/dev/`; `init` and `validate` are offline. It is not a SaaS
-  control plane, database, or separate coordinator service.
+- **Embedded control plane:** `sandman daemon` runs the control plane as a
+  service; `sandman dev` starts an isolated loopback control plane and local
+  worker under `.sandman/dev/`; `init` and `validate` are offline. It is not a
+  SaaS control plane, database, or separate coordinator service.
 - **Managed pipeline execution:** on a matching revision or trigger, the daemon
   freezes input bindings, places a job on its local runner or a matching
   worker, runs datums in the transform container, commits `OUT`, records
@@ -155,22 +132,20 @@ Execution roles are distinct:
   advertises address, labels, capabilities, and GPUs, and runs placed jobs and
   `/exec` requests. It has no control-plane duties, does not serve the job
   protocol for `sandman run <node>`, and does not schedule the fleet itself.
-- **External infrastructure:** local use needs Linux or macOS, the binary,
-  Docker, and the declared image available locally or pullable; multi-machine
-  use adds a reachable private LAN (mDNS on one L2 segment, or
-  `attach`/static `-control` for routed hosts). Kubernetes, external databases,
-  message brokers, separate scheduler services, cloud accounts, object stores,
-  and identity providers are not required for the core workflow; S3/object
-  storage, OIDC, and published service ports are optional.
+- **External infrastructure:** Linux or macOS, the binary, Docker, and the
+  declared image are required; multi-machine use adds a reachable private LAN
+  (mDNS on one L2 segment, or `attach`/static `-control` for routed hosts).
+  Kubernetes, databases, brokers, cloud accounts, object stores, and identity
+  providers are not required for the core workflow.
 
 `apply` deploys a project, `promote` moves a same-repository branch pointer,
 and `put` transfers data. The daemon serves the JSON API, dashboard, and
 line-oriented job protocol on `:4242`; worker placement and `/exec` use the
-worker's advertised exec port. Core deployment assumes one control plane per
-LAN on a trusted private network: reaching the daemon or a worker is
-effectively equivalent to running containers as a privileged user on that
-host. See [Architecture](docs/architecture.md), [Pipelines](docs/pipelines.md),
-and [Data plane](docs/data-plane.md).
+worker's advertised exec port. Core deployment assumes one control plane on a
+trusted private LAN: reaching the daemon or a worker is effectively
+equivalent to running containers as a privileged user on that host. See
+[Architecture](docs/architecture.md), [Pipelines](docs/pipelines.md), and
+[Data plane](docs/data-plane.md).
 
 ## Common use cases
 
@@ -188,9 +163,8 @@ and [Data plane](docs/data-plane.md).
   full cluster scheduler with preemption/autoscaling/node provisioning,
   managed cloud hosts, or training/serving frameworks themselves.
 
-See [Workflows](docs/workflows.md),
-[Document ingestion](docs/document-ingestion-reference.md), and the
-[document-intelligence reference application](examples/document-intelligence/README.md).
+See [Workflows](docs/workflows.md), [Document ingestion](docs/document-ingestion-reference.md),
+and the [document-intelligence reference application](examples/document-intelligence/README.md).
 
 ## Current capabilities and limitations
 
@@ -231,8 +205,8 @@ See [Workflows](docs/workflows.md),
 
 Start by reader intent:
 
-1. **Start locally:** [Quickstart](docs/quickstart.md), [Local workflows](docs/local-workflows.md).
-2. **Run and inspect:** [Workflows](docs/workflows.md), [Project definition](docs/project-definition.md), [Pipelines](docs/pipelines.md), [Observing](docs/observing.md), [Reproduce and replay](docs/reproduce-replay.md), [Artifacts CLI](docs/artifacts-cli.md).
+1. **Start locally:** [Quickstart](docs/quickstart.md), [Local workflows](docs/local-workflows.md), [Progression guide](docs/progression-guide.md).
+2. **Run and inspect:** [Workflows](docs/workflows.md), [Project definition](docs/project-definition.md), [Pipelines](docs/pipelines.md), [Observing](docs/observing.md), [Trace](docs/trace.md), [Reproduce and replay](docs/reproduce-replay.md), [Artifacts CLI](docs/artifacts-cli.md).
 3. **Add machines:** [Installation](docs/installation.md), [Worker placement](docs/worker-placement.md), [Rolling upgrades](docs/rolling-upgrades.md).
 4. **Operate and promote:** [Operations](docs/operations.md), [State ownership](docs/state-ownership.md), [Backup](docs/backup.md), [Operations runbook](docs/runbook-operations.md), [Promotion](docs/promotion.md), [Backfill](docs/backfill.md), [Watch](docs/watch.md).
 5. **Reference:** [Data plane](docs/data-plane.md), [CLI reference](docs/cli-reference.md), [Architecture](docs/architecture.md), [Context packs](docs/context-packs.md), [SDK](docs/sdk.md), [Connectors](docs/cloud-object-storage-connectors.md), [ADRs](docs/adr/).
@@ -245,10 +219,8 @@ The full documentation tree is in [docs/](docs/); runnable examples are in [exam
 Development build/vet/test, conformance contract, local test fabric, test
 environment knobs, docs policy checks, release cutting, and the public/private
 review requirement are in [CONTRIBUTING.md](CONTRIBUTING.md). The conformance
-suite (`go test ./conformance/`) and Go `client` package define the behavior
-contract; read
-[Public/private boundary](docs/security/public-private-boundary.md) before
-adding content.
+suite (`go test ./conformance/`) and Go `client` package define the behavior contract;
+read [Public/private boundary](docs/security/public-private-boundary.md) before adding content.
 
 ## Security
 

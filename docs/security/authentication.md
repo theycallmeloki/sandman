@@ -252,9 +252,9 @@ feature is default-off:
 **Cleartext caveat.** The token crosses plain HTTP; v1 has no TLS. It
 raises the bar against accidental or opportunistic use and against a
 reachable worker being an open executor, but a network observer can read
-or replay it. Keep 4242/9595 restricted by the fabric firewall. This is
-a shared bearer secret, not per-worker identity, mTLS, or RBAC: any
-holder can join a host or execute work. Per-worker identity/mTLS and
+or replay it. Keep 4242 and worker exec ports restricted by the fabric
+firewall. This is a shared bearer secret, not per-worker identity, mTLS,
+or RBAC: any holder can join a host or execute work. Per-worker identity/mTLS and
 worker-route authorization remain deferred; operator HTTP identity is
 covered by [Authentication modes and project-scoped roles](#authentication-modes-and-project-scoped-roles-optional).
 `sandman run --worker` dials the worker directly, so the CLI host needs

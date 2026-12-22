@@ -47,7 +47,8 @@ joins the fleet without registration. By default the daemon binds TCP
 `:4242` and owns the Docker socket. State lives under `/var/lib/sandman`
 on Linux and `~/Library/Application Support/sandman` on macOS; `-state` or
 `$SANDMAN_STATE` overrides it. Keep `4242` and worker exec ports private to
-the fabric (the default worker exec endpoint is `9595`; `-port` changes it).
+the fabric. The install script uses `4343`; `sandman worker -port` defaults
+to `0` (ephemeral), so pass a fixed port when peers must dial it directly.
 
 ## Verify remote execution
 

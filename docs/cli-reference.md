@@ -46,9 +46,10 @@ request carries zero input sides, output streams live, and the exit code
 is the container's. `--env K=V` (or `-e`, repeatable) sets the container
 environment; the client's own log line masks values whose names look
 secret (`*KEY*`, `*TOKEN*`, `*SECRET*`), though the values still reach the
-container. An unknown name or an unreachable worker fails with an
-explanation; a Ctrl-C cancels the request and the worker kills the
-container.
+container. It is the ad-hoc way to run a command in the exact image and on
+the host a pipeline will use. An unknown name or an unreachable worker
+fails with an explanation; a Ctrl-C cancels the request and the worker
+kills the container.
 
 `sandman nodes` asks the control plane for its registered execution hosts
 (name, address, placement labels, GPUs with allocation state), the same
@@ -94,7 +95,7 @@ sandman contract check data@master --json      # deterministic contract/drift re
 sandman job reproduce <id> --export manifest.json   # export a replay manifest (reproduce-replay.md)
 sandman job replay <id> [--failed-only] [--json] # replay recorded inputs, version, and image
 sandman artifacts <id> [--json]                # list job artifacts and availability
-sandman fetch <id>:/path --output <path> [--json] # fetch a declared job artifact
+sandman fetch <id>:/path --output <path> [--json] # fetch a declared job artifact (pipeline shortcuts supported)
 sandman storage [--json]                       # state accounting and reclaimable storage (storage-retention.md)
 sandman retention plan [--json]                # dry-run retention policy preview
 sandman retention apply --yes [--json]         # gated retention apply (review plan first)

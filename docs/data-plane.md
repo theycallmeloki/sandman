@@ -56,8 +56,8 @@ sees the full accumulated content.
 ## Tags
 
 - **Tags**: durable global names bound to a commit's file content.
-- `PUT/GET/DELETE /api/v1/tags/{name}` / `GET /api/v1/tags`: durable
-  global names bound to file content, listed with their object reference.
+- `PUT/GET/DELETE /api/v1/tags/{name}` / `GET /api/v1/tags`: create, read,
+  delete, and list tags with their object reference.
 
 ## File-level features
 
