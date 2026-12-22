@@ -557,3 +557,132 @@ test("dataset view wires the unified compare endpoint and renders sections in mo
   assert.match(src, /v-for="section in review\.sections"/);
   assert.match(src, /section\.gaps/);
 });
+test("checked-in API comparison fixture maps losslessly through the dashboard model", () => {
+  const raw = readFileSync(path.join(ROOT, "web/test/fixtures/revision-comparison-api.json"), "utf8");
+  const doc = JSON.parse(raw);
+  assert.equal(isUnifiedComparison(doc), true);
+  const model = comparisonModel(doc);
+  assert.equal(model.unified, true);
+  assert.equal(model.legacy, false);
+  assert.equal(model.schemaVersion, 1);
+  assert.equal(model.baseSource, "explicit");
+  assert.equal(model.base.commit, doc.base.commit);
+  assert.equal(model.head.commit, doc.head.commit);
+  assert.equal(model.complete, true);
+  assert.equal(model.truncated, false);
+  assert.deepEqual(model.gaps, []);
+  assert.deepEqual(model.bounds, doc.bounds);
+  assert.deepEqual(model.sections.map((s) => s.key), COMPARISON_SECTION_KEYS);
+  assert.deepEqual(model.sections.map((s) => s.status), [
+    "changed", "changed", "changed", "changed", "changed", "changed", "blocked", "affected",
+  ]);
+  for (const section of model.sections) {
+    assert.equal(section.complete, true);
+    assert.equal(section.truncated, false);
+    assert.equal(section.answer, model.answers[section.key]);
+  }
+
+  assert.equal(model.assessment.head.classification, "execution_failed");
+  assert.equal(model.assessment.head.productionEligible, false);
+
+  const what = model.answers.whatChanged;
+  assert.equal(what.renameDetection, "none");
+  assert.equal(what.summary.added, 1);
+  assert.equal(what.summary.modified, 1);
+  assert.equal(what.summary.totalChanges, 2);
+  assert.equal(what.summary.addedBytes, 4);
+
+  const inputs = model.answers.inputs;
+  assert.equal(inputs.base.producers.length, 1);
+  assert.equal(inputs.head.producers.length, 2);
+  assert.equal(inputs.head.producers[0].sourceCommitments.length, 1);
+  assert.equal(inputs.changes.length, 3);
+  assert.equal(inputs.changes[0].bindingLabel.includes("raw@master"), true);
+  assert.deepEqual(inputs.changedCommits.map((c) => c.change), ["added"]);
+  assert.deepEqual(inputs.missingCommits, []);
+
+  const pipeline = model.answers.pipeline;
+  assert.equal(pipeline.changes.length, 2);
+  assert.equal(pipeline.changes[0].pipeline, "data");
+  assert.deepEqual(pipeline.changes[0].fieldDiffs.map((f) => f.field), [
+    "pipelineVersion", "pipelineVersionRef", "specCommit", "pipelineVersionDigest",
+    "executionPlanHash", "manifestId", "manifestDigest",
+  ]);
+  assert.equal(pipeline.changes[1].change, "added");
+
+  const schema = model.answers.schema;
+  assert.equal(schema.scope, "csv_tsv_only");
+  assert.equal(schema.base.summary.tabularFiles, 1);
+  assert.equal(schema.head.summary.tabularFiles, 2);
+  assert.deepEqual(schema.delta.schemaChanges.map((c) => c.kind), ["added_file", "added_column"]);
+  assert.equal(schema.delta.schemaChanges[1].column, "extra");
+  assert.equal(schema.delta.totalFilesDelta, 1);
+
+  const quality = model.answers.quality;
+  assert.equal(quality.base.outcome, "passed");
+  assert.equal(quality.head.outcome, "failed");
+  assert.equal(quality.delta.outcomeChanged, true);
+  assert.equal(quality.delta.producerChanges.length, 2);
+  assert.equal(quality.delta.producerChanges[0].change, "changed");
+  assert.deepEqual(quality.delta.producerChanges[0].changedFields, ["reportHash"]);
+  assert.equal(quality.delta.producerChanges[0].baseState, "passed");
+  assert.equal(quality.delta.producerChanges[0].headState, "passed");
+  assert.equal(quality.delta.producerChanges[1].change, "added");
+  assert.equal(quality.delta.producerChanges[1].headState, "failed");
+  assert.deepEqual(quality.delta.findingsDelta, { breaking: 0, warning: 0, info: 0 });
+
+  const cost = model.answers.cost;
+  assert.equal(cost.assumptions.currency, "EUR");
+  assert.equal(cost.assumptions.source, "mixed");
+  assert.equal(cost.assumptions.cpuHour, 0.25);
+  assert.equal(cost.base.complete, true);
+  assert.equal(cost.head.complete, true);
+  assert.equal(cost.delta.total.available, true);
+  assert.equal(cost.delta.measuredUsage.available, true);
+  assert.equal(cost.delta.measuredUsage.cpuSeconds, 2);
+  assert.equal(cost.delta.measuredUsage.executionSeconds, 25);
+  assert.deepEqual(cost.head.missingUsageJobs, []);
+  assert.equal(cost.notes.length > 0, true);
+
+  const promo = model.answers.promotion;
+  assert.equal(promo.status, "blocked");
+  assert.equal(promo.headClassification, "execution_failed");
+  assert.equal(promo.headProductionEligible, false);
+  assert.deepEqual(promo.assessmentChanges.map((c) => c.field), [
+    "classification", "productionEligible", "reasons",
+  ]);
+  assert.equal(promo.destination.ref, "data@production");
+  assert.equal(promo.destination.applyable, false);
+  assert.equal(promo.destination.planHash.length, 64);
+  assert.equal(promo.destination.rollbackRevision, doc.base.commit);
+  assert.equal(promo.destination.blocking.length, 1);
+  assert.equal(promo.destination.blocking[0].code, "validation_failed");
+  assert.deepEqual(promo.destination.blocking[0].checkIds, ["requiredPaths"]);
+  assert.deepEqual(promo.destination.blocking[0].reasons, ["quality check failed"]);
+  assert.equal(promo.destination.blocking[0].producerJobId, "job-parity-head-b");
+  assert.equal(promo.destination.validation.outcome, "failed");
+  assert.equal(promo.destination.validation.checks.length, 2);
+
+  const down = model.answers.downstream;
+  assert.equal(down.base.effectiveBranch, "master");
+  assert.equal(down.head.effectiveBranch, "staging");
+  assert.deepEqual(down.head.affectedPipelines.map((p) => p.pipeline), ["consumer-staging"]);
+  assert.deepEqual(down.base.affectedPipelines.map((p) => p.pipeline), ["consumer-master"]);
+  assert.deepEqual(down.delta.pipelinesAdded, ["consumer-staging"]);
+  assert.deepEqual(down.delta.pipelinesRemoved, ["consumer-master"]);
+  assert.equal(down.delta.sameEffectiveBranch, false);
+  assert.equal(down.delta.staticPipelineSetsEqual, false);
+  assert.equal(down.destination.repo, "data");
+  assert.equal(down.destination.branch, "production");
+  assert.equal(down.destination.deliveryAction, "create");
+  assert.equal(down.destination.notify, true);
+});
+
+test("dashboard model over the checked-in API fixture is order-independent", () => {
+  const raw = readFileSync(path.join(ROOT, "web/test/fixtures/revision-comparison-api.json"), "utf8");
+  const doc = JSON.parse(raw);
+  const baseline = comparisonModel(doc);
+  const scrambled = comparisonModel(scrambleEnvelopeArrays(reverseKeys(doc)));
+  assert.deepEqual(scrambled, baseline);
+  assert.equal(JSON.stringify(comparisonModel(doc)), JSON.stringify(baseline));
+});
