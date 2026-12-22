@@ -465,7 +465,7 @@ sandman connector status http-orders --json
 sandman connector runs http-orders --json
 
 # 4. Inspect the materialized records in the target revision.
-sandman inspect <targetCommit>
+sandman ls orders-raw@<targetCommit>
 
 # 5. If a source configuration/checkpoint change requires a fresh baseline:
 sandman connector reset-checkpoint http-orders --confirm

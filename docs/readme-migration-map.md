@@ -312,11 +312,10 @@ summary and link.
     worker draining/caching). Add compact capability bullets with links, and
     point to [`qualification-matrix.md`](qualification-matrix.md) rather
     than implying every bounded slice is fully qualified.
-14. **Missing `docs/mcp.md`**: unrelated to README, but
-    [`cli-discoverability.md`](cli-discoverability.md) links to a missing
-    `mcp.md`. While migrating, point MCP mentions to
-    [`context-packs.md`](context-packs.md) or create the missing page in a
-    separate change; do not copy that broken link into the new README.
+14. **MCP documentation**: MCP is a daemon-served read-only surface, not a
+    CLI verb. [`cli-discoverability.md`](cli-discoverability.md) and the
+    README should point MCP mentions to
+    [`context-packs.md`](context-packs.md) rather than a separate MCP page.
 
 ## Exact target README outline (150-250 lines)
 
