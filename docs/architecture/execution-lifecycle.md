@@ -198,6 +198,24 @@ queued/running/successful replay but creates a new linked attempt after a
 failed or killed replay; missing archived versions, digests, bindings, or
 carried outputs fail explicitly.
 
+## Implementation layout
+
+The root daemon job lifecycle is split by responsibility: durable record and
+outcome projection (`job_record.go`, `job_outcome.go`), persistence and reads
+(`job_store.go`, `job_read.go`, `job_index.go`, `job_query.go`,
+`job_output_index.go`), live runtime/gate/cancellation/retention/completion
+(`job_runtime.go`, `job_gate.go`, `job_cancel.go`, `job_retention.go`,
+`job_completion.go`), trigger/pairing/active provenance (`job_trigger.go`,
+`job_pairing.go`, `job_active_index.go`), and restart/recovery
+(`job_recovery.go`). Non-job administration lives beside it in
+`pipeline_state.go`, `state_admin.go`, and `commit_admin.go`.
+
+Pure lifecycle rules live in `internal/jobs` (terminal vocabulary, outcome,
+timeout evidence, recorder/settlement), `internal/execution` (`input_match.go`
+subscription and pairing), and `internal/scheduler` (`gate.go` FIFO gate and
+active/output/subscriber indexes); durable publication and startup recovery
+remain in `internal/publication` and `internal/recovery`.
+
 ## Enforcing tests
 
 Behavioral contracts are pinned across bounded package, workflow, and
@@ -251,6 +269,15 @@ fixture-map suites:
   `TestTriggerLedgerCompactionRetainsUnresolved`,
   `TestWatchSimultaneousWritersConverge`,
   `TestConflictAbandonsOpenCommitAndRetriesFromNewHead`.
+- Extracted lifecycle boundaries and recovery seams: `job_paths_parity_test.go`
+  (runtime timeout evidence and gate wrapper), `job_pairing_parity_test.go`
+  (input pairing adapters, cross-pairing consistency, provenance expansion),
+  `job_recovery_parity_test.go` (managed-output reconciliation, restart stale
+  repair/indexes, backup-restore job lifecycle), `job_admin_parity_test.go`
+  (pipeline state transitions, metadata corruption/reset, job-store plan and
+  metadata-failure isolation), `internal/jobs/timeout_test.go`,
+  `internal/execution/input_match_test.go`, and
+  `internal/scheduler/gate_test.go`.
 - Orchestration collaborators: `runjob_orchestration_test.go` covers
   input-preparation, placement cancellation, provisioning, output-start,
   merge, repository-deletion, dispatch, and settlement failure seams.

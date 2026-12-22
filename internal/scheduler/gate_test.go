@@ -153,3 +153,26 @@ func TestGateQueuedCancelWhileHolderBusyLeavesNextWaiter(t *testing.T) {
 	}
 	g.Release()
 }
+
+func TestGateQueuedPreCancelledEntrantDeclinesWithoutSlotLoss(t *testing.T) {
+	var g Gate
+	holder := make(chan struct{})
+	if !g.Enter(holder) {
+		t.Fatal("holder refused the free slot")
+	}
+	closed := make(chan struct{})
+	close(closed)
+	for i := range 3 {
+		if g.Enter(closed) {
+			t.Fatalf("pre-cancelled queued entrant %d was handed the held slot", i)
+		}
+	}
+	// The declined entrants must not wedge or consume the queue: releasing
+	// the holder leaves the gate usable by the next live waiter.
+	g.Release()
+	live := make(chan struct{})
+	if !g.Enter(live) {
+		t.Fatal("gate stayed wedged after queued pre-cancelled entrants declined")
+	}
+	g.Release()
+}

@@ -86,3 +86,21 @@ func TestRecordPhaseTimeoutEvidenceAndPrecedence(t *testing.T) {
 		t.Fatalf("job timeout overwrote earlier phase evidence: %+v", phaseThenJob)
 	}
 }
+
+func TestRecordPhaseTimeoutMergesExistingConfiguredEvidence(t *testing.T) {
+	// A phase timeout armed on top of an existing unexpired whole-job
+	// evidence keeps the existing configured duration when the phase call
+	// supplies none, and a later expiration never rewrites that evidence.
+	ev := NewTimeoutEvidence("200ms", "whole-deadline")
+	got := RecordPhaseTimeout(ev, "preparation", "", "", "expired-phase")
+	if got.Phase != "preparation" || got.Configured != "200ms" ||
+		got.DeadlineAt != "whole-deadline" || got.ExpiredAt != "expired-phase" ||
+		got.CancelledBy != "coordinator" ||
+		got.Reason != "phase_timeout:preparation: phase exceeded 200ms (expired expired-phase)" {
+		t.Fatalf("merged phase timeout evidence = %+v", got)
+	}
+	again := RecordPhaseTimeout(ev, "evaluation", "10ms", "other-deadline", "expired-late")
+	if *again != *got {
+		t.Fatalf("second phase timeout changed evidence: got %+v want %+v", *again, *got)
+	}
+}

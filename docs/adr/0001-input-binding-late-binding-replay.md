@@ -82,9 +82,9 @@ This is the single bind point.
 
 This supersedes the old dispatch-time language in
 `docs/architecture/correctness-invariants.md`; the enforcement points are
-`newJobRec`, `validateInputBindings`, `requestBindings`, and
-`requestHeads` in `jobs.go`, and the frozen-binding dispatch in
-`execute.go`.
+`newJobRec`, `requestBindings`, and `requestHeads` in `job_record.go`,
+`validateInputBindings` in `internal/execution`, and the frozen-binding
+dispatch in `execute.go`.
 
 ### 2. No implicit late binding; empty is final for that job
 
