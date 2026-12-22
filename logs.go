@@ -344,14 +344,6 @@ func datumMatch(ds []datumRef, path, raw string) bool {
 	return false
 }
 
-func (d *daemon) loadJobRec(id string) (*jobRec, error) {
-	b, err := os.ReadFile(filepath.Join(d.jobDir(id), "job.json"))
-	if err != nil {
-		return nil, err
-	}
-	return decodeJobRec(b)
-}
-
 type logQueryResult struct {
 	Lines     []string
 	Truncated bool

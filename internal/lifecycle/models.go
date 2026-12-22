@@ -757,7 +757,7 @@ func jobExecutionMachine() Machine {
 			},
 		},
 		Boundaries: []Boundary{
-			{Name: "job-identity", File: "jobs.go", Symbol: "func newJobRec(pl pipelineRec, heads []client.Commit, id string) *jobRec", Description: "Initial queued record and frozen input bindings/identity."},
+			{Name: "job-identity", File: "job_record.go", Symbol: "func newJobRec(pl pipelineRec, heads []client.Commit, id string) *jobRec", Description: "Initial queued record and frozen input bindings/identity."},
 			{Name: "job-start", File: "runjob_orchestration.go", Symbol: "func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propagated string, pre *jobRec, rj *runningJob)", Description: "Queued→running transition under the pipeline gate."},
 			{Name: "job-success", File: "internal/jobs/record.go", Symbol: "func (r *Recorder) Succeed(stage string) error", Description: "Terminal success recording; terminal record idempotent guard."},
 			{Name: "job-fail", File: "internal/jobs/record.go", Symbol: "func (r *Recorder) Fail(reason, stage string) error", Description: "Terminal failure recording."},

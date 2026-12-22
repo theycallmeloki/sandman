@@ -37,7 +37,7 @@ call is wrapped in a named logged best-effort helper.
 
 ### Job records
 
-Helper: `saveJob` (`jobs.go`) writes `<state>/jobs/<id>/job.json` atomically
+Helper: `saveJob` (`job_store.go`) writes `<state>/jobs/<id>/job.json` atomically
 via tmp+rename. It also updates the in-memory active/output indexes and wakes
 blocking waits only after the rename succeeds.
 
@@ -54,7 +54,7 @@ blocking waits only after the rename succeeds.
 | `service.go` `runServiceJob` queued/running/image-digest/cancel/failure/terminal records | service job lifecycle | authoritative | `persistJob` checked; failure stops the service process/listener and records the pipeline failure |
 | `spout.go` `runSpoutJob` queued/running/image-digest/start-failure/terminal records | spout job lifecycle | authoritative | `persistJob` checked; failure kills/removes the container and records the pipeline failure |
 
-`persistJob` (`jobs.go`) is the explicit worker/lifecycle wrapper: a failed
+`persistJob` (`job_store.go`) is the explicit worker/lifecycle wrapper: a failed
 write is logged with job/pipeline/stage context and recorded as a durable
 pipeline `failure` via `recordPersistenceFailure` when the pipeline record is
 writable. Callers that can return an error use `saveJob` directly.
