@@ -74,6 +74,7 @@ map to those canonical labels during migration.
 | [Pipelines in depth](guides/pipelines.md) | Current | Pipeline input specs, container transforms, outputs, and pipeline composition. |
 | [Context packs](guides/context-packs.md) | Current (v2) | Versioned context packs describing subjects, required evidence, and downstream expectations. |
 | [Observing](guides/observing.md) | Current | Logs, job/datum inspection, reproducibility manifests, metrics, and the dashboard. |
+| [Failure recovery](guides/failure-recovery.md) | Current | Read failed-job summaries, investigate failures, inspect partial output, retry failed work safely, and understand promotion blocking. |
 | [Reproduce and replay](guides/reproduce-replay.md) | Current | Immutable, redacted reproducibility manifests and deterministic replay. |
 | [Job comparison](guides/job-compare.md) | Current | Read-only comparison of jobs using manifests and lineage. |
 | [Job artifacts CLI and secure fetch](guides/artifacts-cli.md) | Current | Declared output artifacts, secure fetch, and artifact CLI behavior. |
@@ -191,6 +192,7 @@ source connector.
 | [Upgrade compatibility and verified configurations](operations/upgrade-compatibility.md) | Stable | Supported release window, mixed-version behavior, upgrade recovery compatibility, and published verified-combination reports. |
 | [Metadata schema registry and migrations](operations/migrations.md) | Current | Persisted state schema registry and forward/rollback migration reference. |
 | [Authentication and trust boundary](operations/authentication.md) | Current | Current auth modes, worker token, secrets handling, and trust-boundary authority. |
+| [Recommended deployments and trusted networks](operations/recommended-deployments.md) | Current | Recommended local, trusted-LAN, and bounded-fleet deployments; unqualified targets; required controls and trust assumptions. |
 | [Capacity planning report](operations/capacity-planning.md) | Bounded / opt-in | Resource-pressure projection, capacity history/forecast, and diagnosis. |
 | [Disk-pressure handling](operations/disk-pressure.md) | Bounded / opt-in | Opt-in disk-pressure detection, admission pause, and safe reclaim. |
 | [Resource quotas](operations/quotas.md) | Current | CPU, memory, disk, concurrency, and GPU quota configuration and status. |
@@ -303,6 +305,7 @@ security reporting and the security policy.
 | Document | Status | What it covers |
 | --- | --- | --- |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Current | Development build/vet/test, conformance contract, test fabric, release cutting, and docs policy. |
+| [Product guardrails](contributing/product-guardrails.md) | Current | Consolidation, discoverability, and operability priorities plus review gates for deferred expansion and new process documents. |
 | [Test environment and determinism](contributing/test-environment.md) | Current | Environment assumptions and determinism knobs for bounded verification. |
 | [Package boundaries and root extraction](contributing/package-boundaries.md) | Stable | Allowed import directions, root-package responsibilities, extraction rules, and where new helpers belong. |
 | [Release qualification gates](contributing/release-qualification.md) | Current | Deterministic gates that must pass before a release. |

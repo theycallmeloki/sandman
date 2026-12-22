@@ -158,7 +158,7 @@ destination-specific decision.
 `promotion.classification` and `productionEligible` mirror the revision
 assessment; the summary never flips them. See
 [revision-assessment.md](revision-assessment.md) and
-[promotion.md](promotion.md#producer-execution-eligibility-c1).
+[promotion.md](promotion.md).
 
 ### Preserved work and suggested actions
 
