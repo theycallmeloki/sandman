@@ -892,7 +892,7 @@ SANDMAN_BENCH_METRICS_FILE=testdata/benchmarks/fourth-audit-ops-full-b5ebb5a.jso
   -benchtime=1x -count=1 -timeout 8m
 ```
 
-### Raw artifacts
+### Raw artifacts (fourth-audit)
 
 | File | Records | Contents |
 |---|---:|---|

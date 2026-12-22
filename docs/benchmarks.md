@@ -1133,7 +1133,7 @@ scripts/benchmarks.sh --mode smoke --bench '^BenchmarkFourthAuditOps$'
 make benchmark-m11
 ```
 
-### Budget profiles and resource limits
+### Fourth-audit budget profiles and resource limits
 
 Rules for all six sub-benchmarks are present in all three profiles:
 
@@ -1150,7 +1150,7 @@ Rules for all six sub-benchmarks are present in all three profiles:
   profile covering the M11 fixtures, `BenchmarkIndexQuery`, and
   `BenchmarkFourthAuditOps`.
 
-### Recorded measured results (2026-12-21)
+### Fourth-audit recorded measured results (2026-12-21)
 
 Captured in the worktree on Linux `7.3.0-1004-oem` x86_64, host
 `miladyos-r42`, AMD Ryzen Threadripper PRO 5955WX (32 logical CPUs), 436 GiB
@@ -1717,7 +1717,7 @@ provenance, and caveats are appended in
 wire formats, request/response contracts, and persistence/atomicity ordering
 are unchanged.
 
-### Method
+### Method (sandman-9j9.4.19)
 
 - **Host/toolchain:** the same host and Go `go1.26.5 linux/amd64` toolchain as
   the M6 baselines (`miladyos-r42`, Linux `7.3.0-1004-oem`, AMD Ryzen
@@ -1885,7 +1885,7 @@ legacy-inline scenario. Staging buffers in `internal/store/stream.go` and
 `internal/cache/stream.go` remain bounded at 64 KiB per call; pool reuse there
 is a smaller follow-up.
 
-### Verification for this pass
+### Verification for this pass (sandman-9j9.4.19)
 
 - `go test ./internal/store ./internal/publication -count=1`
 - `go test -race ./internal/store ./internal/publication -count=1`

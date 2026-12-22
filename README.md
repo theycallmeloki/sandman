@@ -76,7 +76,7 @@ revisions, managed pipeline triggers, and per-output traceability.
 | --- | --- | --- |
 | Shell + `ssh` + `docker run` | Transparent process control on owned machines. | Immutable revisions, pipeline triggers, datums, provenance, and a queryable execution record while keeping the shell-like `run` verb. |
 | Git/DVC-style data versioning | Versioned files and content deduplication. | Executable transforms tied to revisions, container execution on workers, downstream propagation, and traceability. |
-| Airflow/Kubeflow/Kubernetes stacks | Rich orchestration, scheduling, autoscaling, and ecosystem integrations. | A single static binary with an embedded control plane—no Kubernetes, external database, or separate cluster scheduler—for one team's private machines; jobs are containers and outputs are commits. |
+| Airflow/Kubeflow/Kubernetes stacks | Rich orchestration, scheduling, autoscaling, and ecosystem integrations. | A single static binary with an embedded control plane (no Kubernetes, external database, or separate cluster scheduler) for one team's private machines; jobs are containers and outputs are commits. |
 | Cloud-managed pipelines | Managed infrastructure, scaling, and hosted services. | Data and execution stay on machines the team owns; no cloud account or managed control plane is required for the core workflow. |
 | Notebook or ad-hoc scripts | Fast iteration while developing. | Repeatable execution identity (pipeline version, input commits, image digest, worker), revisioned outputs, comparison, promotion, and backfill. |
 
@@ -190,7 +190,7 @@ and the [document-intelligence reference application](examples/document-intellig
   autoscaling, or node provisioning. Placement uses labels, resources, and
   worker scoring; each pipeline queues one job at a time, and backfill is
   explicit.
-- Fabric `run` artifacts stay in node scratch; only explicitly declared job
+- Direct `run` artifacts stay in node scratch; only explicitly declared job
   artifacts in durable storage are listed/fetched by `sandman artifacts` and
   `fetch`. Pipeline outputs are repo commits retrieved with `get`.
 - Inputs are file-scoped (repo + glob); the daemon does not watch host
