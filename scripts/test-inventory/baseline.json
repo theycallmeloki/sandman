@@ -129,6 +129,7 @@
         ".::TestPromotionProducerEligibilityStateMatrix",
         ".::TestPromotionQualityEvidenceContractPersistedAndPlanEvidence",
         ".::TestPromotionQualityEvidenceFailureTaxonomyAndApply",
+        ".::TestPromotionQualityEvidenceParitySharedVerifier",
         ".::TestPromotionQualityEvidenceRetainedBlocksWhenJobRecordMissing",
         ".::TestPromotionQualityEvidenceRetainedSurvivesRetentionAndGC",
         ".::TestRevisionAssessmentClassificationMatrixCrossFeature",
