@@ -259,6 +259,23 @@ test-reference-document-intelligence:
 	CGO_ENABLED=0 $(GO) build -trimpath -o "$$tmp/sandman" . || exit 1; \
 	SANDMAN_BIN="$$tmp/sandman" scripts/document-intelligence-reference-test.sh
 
+# test-local-document-intelligence: bounded deterministic end-to-end exercise
+# of examples/local-document-intelligence (offline checks, a disposable
+# loopback process-backend daemon, raw-1 document pipeline with contract
+# check, degraded failure/quarantine drill, raw-3 incremental recovery and
+# promotion, rollback, and optional GPU placement plan). Builds a fresh CLI
+# binary into a temp directory so an installed sandman cannot mask the
+# checkout, then runs scripts/local-document-intelligence-example-test.sh.
+# Requires python3.
+.PHONY: test-local-document-intelligence
+test-local-document-intelligence:
+	@set -e; \
+	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/sandman-local-doc-intel.XXXXXX") || exit 1; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	echo "==> local document-intelligence example"; \
+	CGO_ENABLED=0 $(GO) build -trimpath -o "$$tmp/sandman" . || exit 1; \
+	SANDMAN_BIN="$$tmp/sandman" scripts/local-document-intelligence-example-test.sh
+
 # check-qualification-registry: validate the machine-readable L1-L6 feature
 # registry (docs/contributing/qualification-levels.md) without overclaiming evidence.
 check-qualification-registry:

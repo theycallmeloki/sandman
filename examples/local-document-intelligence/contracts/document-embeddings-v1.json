@@ -1,0 +1,34 @@
+{
+  "apiVersion": "sandman.contracts/v1",
+  "kind": "DatasetContract",
+  "name": "document-embeddings",
+  "description": "Local document-intelligence embedding dataset (mini-embed-v1, 64 dimensions).",
+  "format": {"type": "jsonl"},
+  "schema": {
+    "fields": [
+      {"name": "schemaVersion", "type": "int64"},
+      {"name": "chunkId", "type": "string", "constraints": {"minLength": 1, "maxLength": 64}},
+      {"name": "documentId", "type": "string"},
+      {"name": "ordinal", "type": "int64", "constraints": {"minimum": 0}},
+      {"name": "model", "type": {"type": "struct", "fields": [
+        {"name": "name", "type": "string"},
+        {"name": "revision", "type": "string"},
+        {"name": "dim", "type": "int64"},
+        {"name": "preprocessingVersion", "type": "string"},
+        {"name": "weightsSha256", "type": "string"},
+        {"name": "tokenizerSha256", "type": "string"}
+      ]}},
+      {"name": "vector", "type": {"type": "list", "element": "float64"}},
+      {"name": "vectorSha256", "type": "string"},
+      {"name": "norm", "type": "float64"}
+    ],
+    "primaryKey": ["chunkId"]
+  },
+  "compatibility": {"mode": "backward"},
+  "expectations": {
+    "recordCount": {"min": 1, "max": 1000},
+    "maxNullRatio": 0,
+    "fieldExpectations": {"chunkId": {"unique": true}},
+    "embedding": {"field": "vector", "dimensionality": 64}
+  }
+}

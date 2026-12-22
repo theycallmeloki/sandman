@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "referenceExample": "examples/document-intelligence",
+  "snapshots": {
+    "raw-1": {"documents": ["digital-invoice", "digital-report", "scanned-receipt"], "treeSha256": "46fea2b5a900edd414b7825d5867745f8d136003fcb15f312e07fb4d3d9ccc77"},
+    "raw-3": {"documents": ["digital-report", "rotated-ticket", "scanned-letter", "scanned-receipt", "unicode-notice"], "treeSha256": "b6049d495d972ac0adf99f9fa84225c6575cbbc3ce87698e5d19c75e8285f648"},
+    "degraded": {"documents": ["corrupt-truncated", "digital-invoice", "digital-report", "encrypted", "low-confidence-scan", "rotated-ticket", "scanned-letter", "scanned-receipt", "unicode-notice"], "treeSha256": "6df2a08ab81a9a8c04093349992eb427dfee6fa93e5668e14c36d8b6e63dd76c"}
+  },
+  "stages": {
+    "raw-1": {
+      "extract": "19b3f61ce850f235fa949683346aebc2af6c6f2ef6c3bd055d06d20447507fd0",
+      "normalize": "dd8c016642da59bd585f852fa5775263734444f1ec45b213ae0f0a58daaeeb82",
+      "chunk": "7092f8f3a2d854560b144fb3f1437dd8b4b79ee039ab3ce0dba5c95c928111e4",
+      "embed": "a3556dd27d1b2b311a86db51a254bb25e9b1cacf91bb5d2b62548dff2a80fc7d"
+    },
+    "raw-3": {
+      "extract": "242d743a2ea4bc7504b765b1f7c055ca9c27175fbc2a43453f95f025f1e26d8e",
+      "normalize": "42458191ac4077009d5c03d117eab7e5ea8835bd999dbd0919cb4eec9e28ee7d",
+      "chunk": "0d6bdba29fd58b131c235a9d8135f92b2cd7cd27cf066eb6119b94e349ce4768",
+      "embed": "fc8319dd7f82e3de8ca7ef37fd5001d9ae9dfcf5d3890c6c28055a0dd604096a"
+    }
+  },
+  "degraded": {
+    "successfulDatums": ["digital-invoice", "digital-report", "low-confidence-scan", "rotated-ticket", "scanned-letter", "scanned-receipt", "unicode-notice"],
+    "failedDatums": {"corrupt-truncated": "corrupt_pdf", "encrypted": "encrypted_pdf"},
+    "stagedPayloadTreeSha256": "e4ebb3367c7d5da42918ce9b901eb6916b97cf9ae13dfb6c3fb23935abbddabc",
+    "qualityFailureDocument": "low-confidence-scan",
+    "qualityFailureReason": "mean_confidence_below_min"
+  },
+  "contract": {
+    "name": "document-embeddings",
+    "version": 1,
+    "hash": "37e15d35148db69e1f1cda0df31ac9ad2d73c538546abc2e5984f50a68e558ba",
+    "records": {"raw-1": 3, "raw-3": 5},
+    "embeddingDimensionality": 64
+  }
+}
