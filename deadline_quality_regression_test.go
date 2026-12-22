@@ -12,13 +12,13 @@ import (
 	"sandman/internal/quality"
 )
 
-// TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout is the permanent
-// C7 regression fixture: a 200ms whole-job deadline expires while a slow
+// TestDeadlineCancellationPrecedenceDeadlineDuringSlowFailingQualityCheckSettlesTimeout is the permanent
+// deadline-cancellation regression fixture: a 200ms whole-job deadline expires while a slow
 // failing custom quality check (10s timeout) is running. The job must settle
 // killed with deterministic timeout evidence quickly, taking precedence over
 // the interrupted quality failure, and timeout settlement must not write a
 // quarantine commit.
-func TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout(t *testing.T) {
+func TestDeadlineCancellationPrecedenceDeadlineDuringSlowFailingQualityCheckSettlesTimeout(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)
@@ -108,10 +108,10 @@ func TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout(t *tes
 	}
 }
 
-// TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement pins C7-1 cancellation
+// TestDeadlineCancellationPrecedenceCancelDuringSlowQualityCheckPropagatesSettlement pins cancellation
 // propagation through the quality phase: cancelling a job running a slow
 // check kills the check and settles the job cancelled deterministically.
-func TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement(t *testing.T) {
+func TestDeadlineCancellationPrecedenceCancelDuringSlowQualityCheckPropagatesSettlement(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)

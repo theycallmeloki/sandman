@@ -128,7 +128,7 @@ jobs:
       - name: Correctness (durability, scheduler, transactions)
         run: |
           scripts/run-selected-tests go test -count=1 -timeout 5m \
-            -run '^(TestTriggerDurability|TestPipelineOutputConcurrentFinishesStayLinear|TestGeneralWriterStillConflicts|TestProvenanceFinalizedWithCommit|TestTerminalPublicationProvenanceFinalized|TestPropagationUsesPersistedRequest|TestPublication|TestFinishPublishedCommitIsIdempotent|TestCommitRevisionProducerJournalsDelivery|TestStatsProducerUsesSuppressedDelivery|TestInterruptedDeliverySkipsAlreadySpawnedPipelines|TestPublicationCrash[A-Za-z0-9_]*|TestTransactionCrashApplyRecoversExactlyOnce|TestP2[A-Za-z0-9_]*|TestTransaction(ValidationParity|AcceptedSpecsParity|UpdateParity|RollbackLeavesNoSideEffects|RollbackKeepsExistingSpecCommit|RetryRecoversCrashedApply|StagedPortConflict))$' \
+            -run '^(TestTriggerDurability|TestPipelineOutputConcurrentFinishesStayLinear|TestGeneralWriterStillConflicts|TestProvenanceFinalizedWithCommit|TestTerminalPublicationProvenanceFinalized|TestPropagationUsesPersistedRequest|TestPublication|TestFinishPublishedCommitIsIdempotent|TestCommitRevisionProducerJournalsDelivery|TestStatsProducerUsesSuppressedDelivery|TestInterruptedDeliverySkipsAlreadySpawnedPipelines|TestPublicationCrash[A-Za-z0-9_]*|TestTransactionCrashApplyRecoversExactlyOnce|TestIndexScaling[A-Za-z0-9_]*|TestRecoveryJournal[A-Za-z0-9_]*|TestTransaction(ValidationParity|AcceptedSpecsParity|UpdateParity|RollbackLeavesNoSideEffects|RollbackKeepsExistingSpecCommit|RetryRecoversCrashedApply|StagedPortConflict))$' \
             .
 
       # Permanent historical-execution B1-B8 reproduction fixtures plus the

@@ -72,13 +72,13 @@ func newRestoreHarness(t *testing.T, repo string) crashHarness {
 func setupRestorePreState(t *testing.T, h crashHarness) restoreFixture {
 	t.Helper()
 	repo := h.repo
-	base := commitP1(t, h.st, repo, "master", map[string]string{"base.txt": "base\n"})
+	base := commitTestRevision(t, h.st, repo, "master", map[string]string{"base.txt": "base\n"})
 	if _, err := h.st.RetargetBranch(repo, "feature", base.ID); err != nil {
 		t.Fatalf("create feature branch: %v", err)
 	}
-	feature := commitP1(t, h.st, repo, "feature", map[string]string{"feature.txt": "feature\n"})
+	feature := commitTestRevision(t, h.st, repo, "feature", map[string]string{"feature.txt": "feature\n"})
 
-	orphan := commitP1(t, h.st, repo, "orphan", map[string]string{"orphan.txt": "orphan\n"})
+	orphan := commitTestRevision(t, h.st, repo, "orphan", map[string]string{"orphan.txt": "orphan\n"})
 	if err := h.st.DeleteBranch(repo, "orphan"); err != nil {
 		t.Fatalf("delete orphan branch: %v", err)
 	}
@@ -264,7 +264,7 @@ func checkRestoreConverged(t *testing.T, who string, h crashHarness, tc restoreP
 		if err != nil || !stored.Finished {
 			t.Fatalf("%s: commit = %+v (err %v), want finished", who, stored, err)
 		}
-		if !containsP1(stored.Provenance, "restore-source") {
+		if !containsEntry(stored.Provenance, "restore-source") {
 			t.Fatalf("%s: provenance = %v, want restore-source", who, stored.Provenance)
 		}
 	} else if err != nil || stored.Finished {
@@ -287,8 +287,8 @@ func checkRestoreConverged(t *testing.T, who string, h crashHarness, tc restoreP
 		t.Fatalf("%s: jobs = %d, want %d: %v", who, len(jobs), tc.jobs, jobs)
 	}
 	if tc.jobs > 0 {
-		job := waitP1Job(t, h.d, crashDownstream)
-		if !containsP1(job.InputCommits, seen) {
+		job := waitPublicationJob(t, h.d, crashDownstream)
+		if !containsEntry(job.InputCommits, seen) {
 			t.Fatalf("%s: downstream job inputs = %v, want %s", who, job.InputCommits, seen)
 		}
 	}
@@ -676,8 +676,8 @@ func TestBackupRestorePublicationCrashBoundariesConverge(t *testing.T) {
 				t.Fatalf("restored second reconcile jobs = %d, want %d", len(jobs), tc.jobs)
 			}
 			if tc.jobs > 0 {
-				waitP1Job(t, orig.d, crashDownstream)
-				waitP1Job(t, restored.d, crashDownstream)
+				waitPublicationJob(t, orig.d, crashDownstream)
+				waitPublicationJob(t, restored.d, crashDownstream)
 			}
 			assertRestoreSnapshotsEqual(t,
 				captureRestoreSnapshot(t, orig),

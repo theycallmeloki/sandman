@@ -75,7 +75,7 @@ func bfWaitRecords(d *daemon) []*client.BackfillRecord {
 	return out
 }
 
-// ---- B4: multi-input historical input pairing ----
+// ---- multi-input historical input pairing ----
 
 func TestBackfillMultiInputOriginalCrossProcessesExpectedDatums(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
@@ -319,7 +319,7 @@ func TestBackfillMultiInputOriginalUnionAndNestedInputs(t *testing.T) {
 	})
 }
 
-// ---- B6: cancellation/restart reconciliation progress ----
+// ---- cancellation/restart reconciliation progress ----
 
 func TestBackfillCancellingDispatchingWithoutDurableJobConvergesAcrossRestarts(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
@@ -535,7 +535,7 @@ func TestBackfillNonterminalItemStatesProgressInvariant(t *testing.T) {
 	})
 }
 
-// ---- B7: frozen execution identity, mid-update and restart ----
+// ---- frozen execution identity, mid-update and restart ----
 
 type bfBlockingProcessRunner struct {
 	*processRunner

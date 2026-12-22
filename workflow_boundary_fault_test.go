@@ -1,7 +1,6 @@
 package main
 
-// Intermediate workflow boundary fault-injection harness
-// (sandman-tkoj, M14 fourth-audit fault-injection qualification).
+// Intermediate workflow boundary fault-injection harness.
 //
 // It extends the long-chain workflow invariant harness with bounded,
 // deterministic fault injection at every intermediate workflow boundary:

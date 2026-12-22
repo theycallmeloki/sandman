@@ -24,14 +24,14 @@ func partialQualityPipeline(name, qualityJSON string) client.Pipeline {
 	}
 }
 
-// TestFourthAuditC5PartialFailureQualityEvaluationBeforePublication locks the C5
-// cross-feature fixture: two datums, one succeeds and one fails. A declared
+// TestPartialFailureQualityEvaluationBeforePublication locks the partial
+// failure quality-evaluation fixture: two datums, one succeeds and one fails. A declared
 // quality contract must be evaluated against the merged partial output and the
 // real failed-datum ratio before publication. A rejected gate quarantines the
 // partial output and suppresses the production output branch; a gate allowing
 // the failure ratio records passing evidence and publishes the partial output
 // with the job still failed.
-func TestFourthAuditC5PartialFailureQualityEvaluationBeforePublication(t *testing.T) {
+func TestPartialFailureQualityEvaluationBeforePublication(t *testing.T) {
 	t.Run("maxFailureRatio rejection quarantines partial output and suppresses production", func(t *testing.T) {
 		d, st, _ := ibNewDaemon(t)
 		if err := st.CreateRepo("src"); err != nil {

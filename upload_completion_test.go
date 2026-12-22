@@ -1,15 +1,15 @@
 package main
 
-// Resumable upload completion durability regressions (audit C6):
+// Resumable upload completion durability regressions:
 //
-//   - M10-C6-1/C6-4: permanent fixture for completion metadata persistence
-//     failure (commit op applied, session metadata stale, staged part gone)
-//     that converges on retry without duplicating an append;
-//   - M10-C6-2/C6-3: durable upload-completion operation id connected to the
-//     commit operation and restart reconciliation across never-applied,
-//     prepared, applied, and unacknowledged outcomes;
-//   - M10-C6-5: crash-window fault injection around verify/move/commit/
-//     complete and commit finish.
+//   - permanent fixture for completion metadata persistence failure (commit op
+//     applied, session metadata stale, staged part gone) that converges on
+//     retry without duplicating an append;
+//   - durable upload-completion operation id connected to the commit
+//     operation and restart reconciliation across never-applied, prepared,
+//     applied, and unacknowledged outcomes;
+//   - crash-window fault injection around verify/move/commit/complete and
+//     commit finish.
 
 import (
 	"crypto/sha256"
@@ -116,7 +116,7 @@ func uploadCompletionOps(t *testing.T, st *store.Store, commitID string) int {
 	return len(rec.Ops)
 }
 
-func TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture(t *testing.T) {
+func TestUploadCompletionPersistenceFailureFixture(t *testing.T) {
 	state := t.TempDir()
 	_, h, st := uploadCompletionDaemon(t, state)
 	cm := uploadTestCommit(t, st)
@@ -131,7 +131,7 @@ func TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture(t *test
 	created := uploadCompletionCreate(t, h, cm.ID, id, "c6.bin", payload, true)
 	uploadCompletionChunk(t, h, id, payload)
 
-	// Inject the C6 failure: the commit operation and CAS object are applied,
+	// Inject the persistence failure: the commit operation and CAS object are applied,
 	// then the upload completed-status metadata write fails.
 	uploadCompleteFault = func(step string) error {
 		if step == uploadCompleteFaultComplete {
@@ -220,7 +220,7 @@ func TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture(t *test
 	}
 }
 
-func TestFourthAuditC6UploadCompletionReconciliationOutcomes(t *testing.T) {
+func TestUploadCompletionReconciliationOutcomes(t *testing.T) {
 	payload := []byte("reconciliation-payload")
 
 	t.Run("never-applied", func(t *testing.T) {
@@ -378,7 +378,7 @@ func TestFourthAuditC6UploadCompletionReconciliationOutcomes(t *testing.T) {
 	})
 }
 
-func TestFourthAuditC6UploadCompletionCrashWindowsAndCommitFinish(t *testing.T) {
+func TestUploadCompletionCrashWindowsAndCommitFinish(t *testing.T) {
 	payload := []byte("crash-window-payload")
 
 	cases := []struct {

@@ -455,7 +455,7 @@ func TestRunCLIValidateEvaluateAndExitCodes(t *testing.T) {
 	})
 }
 
-func TestRealBudgetConfigsValidateAndCoverAuditedScenarios(t *testing.T) {
+func TestRealBudgetConfigsValidateAndCoverQualificationScenarios(t *testing.T) {
 	smoke, err := LoadConfig(filepath.Join("..", "benchmark-budgets", "smoke.yaml"))
 	if err != nil {
 		t.Fatalf("load smoke config: %v", err)
@@ -464,12 +464,12 @@ func TestRealBudgetConfigsValidateAndCoverAuditedScenarios(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load full config: %v", err)
 	}
-	m11, err := LoadConfig(filepath.Join("..", "benchmark-budgets", "m11.yaml"))
+	qualification, err := LoadConfig(filepath.Join("..", "benchmark-budgets", "m11.yaml"))
 	if err != nil {
-		t.Fatalf("load m11 config: %v", err)
+		t.Fatalf("load qualification config: %v", err)
 	}
-	if smoke.Profile != "smoke" || full.Profile != "full" || m11.Profile != "smoke" {
-		t.Fatalf("profiles = %q/%q/%q", smoke.Profile, full.Profile, m11.Profile)
+	if smoke.Profile != "smoke" || full.Profile != "full" || qualification.Profile != "smoke" {
+		t.Fatalf("profiles = %q/%q/%q", smoke.Profile, full.Profile, qualification.Profile)
 	}
 
 	smokeRequired := requiredBenchmarks(smoke)
@@ -494,12 +494,12 @@ func TestRealBudgetConfigsValidateAndCoverAuditedScenarios(t *testing.T) {
 		"BenchmarkIndexQuery/dag",
 		"BenchmarkIndexQuery/consumers",
 		"BenchmarkIndexQuery/compare",
-		"BenchmarkFourthAuditOps/provenance_indexes",
-		"BenchmarkFourthAuditOps/deep_check",
-		"BenchmarkFourthAuditOps/connectors",
-		"BenchmarkFourthAuditOps/events",
-		"BenchmarkFourthAuditOps/dataset_explorer",
-		"BenchmarkFourthAuditOps/usage_queries",
+		"BenchmarkOperationsMatrix/provenance_indexes",
+		"BenchmarkOperationsMatrix/deep_check",
+		"BenchmarkOperationsMatrix/connectors",
+		"BenchmarkOperationsMatrix/events",
+		"BenchmarkOperationsMatrix/dataset_explorer",
+		"BenchmarkOperationsMatrix/usage_queries",
 	} {
 		if !smokeRequired[name] {
 			t.Errorf("smoke config missing required benchmark %s", name)
@@ -536,19 +536,19 @@ func TestRealBudgetConfigsValidateAndCoverAuditedScenarios(t *testing.T) {
 		"BenchmarkIndexQuery/dag",
 		"BenchmarkIndexQuery/consumers",
 		"BenchmarkIndexQuery/compare",
-		"BenchmarkFourthAuditOps/provenance_indexes",
-		"BenchmarkFourthAuditOps/deep_check",
-		"BenchmarkFourthAuditOps/connectors",
-		"BenchmarkFourthAuditOps/events",
-		"BenchmarkFourthAuditOps/dataset_explorer",
-		"BenchmarkFourthAuditOps/usage_queries",
+		"BenchmarkOperationsMatrix/provenance_indexes",
+		"BenchmarkOperationsMatrix/deep_check",
+		"BenchmarkOperationsMatrix/connectors",
+		"BenchmarkOperationsMatrix/events",
+		"BenchmarkOperationsMatrix/dataset_explorer",
+		"BenchmarkOperationsMatrix/usage_queries",
 	} {
 		if !fullRequired[name] {
 			t.Errorf("full config missing required benchmark %s", name)
 		}
 	}
 
-	m11Required := requiredBenchmarks(m11)
+	qualificationRequired := requiredBenchmarks(qualification)
 	for _, name := range []string{
 		"BenchmarkPublicationRecoveryIndexed",
 		"BenchmarkRepositoryStartupIndexed",
@@ -559,15 +559,15 @@ func TestRealBudgetConfigsValidateAndCoverAuditedScenarios(t *testing.T) {
 		"BenchmarkIndexQuery/dag",
 		"BenchmarkIndexQuery/consumers",
 		"BenchmarkIndexQuery/compare",
-		"BenchmarkFourthAuditOps/provenance_indexes",
-		"BenchmarkFourthAuditOps/deep_check",
-		"BenchmarkFourthAuditOps/connectors",
-		"BenchmarkFourthAuditOps/events",
-		"BenchmarkFourthAuditOps/dataset_explorer",
-		"BenchmarkFourthAuditOps/usage_queries",
+		"BenchmarkOperationsMatrix/provenance_indexes",
+		"BenchmarkOperationsMatrix/deep_check",
+		"BenchmarkOperationsMatrix/connectors",
+		"BenchmarkOperationsMatrix/events",
+		"BenchmarkOperationsMatrix/dataset_explorer",
+		"BenchmarkOperationsMatrix/usage_queries",
 	} {
-		if !m11Required[name] {
-			t.Errorf("m11 config missing required benchmark %s", name)
+		if !qualificationRequired[name] {
+			t.Errorf("qualification config missing required benchmark %s", name)
 		}
 	}
 
@@ -581,7 +581,7 @@ func TestRealBudgetConfigsValidateAndCoverAuditedScenarios(t *testing.T) {
 		}
 	}
 
-	for _, cfg := range []*Config{smoke, full, m11} {
+	for _, cfg := range []*Config{smoke, full, qualification} {
 		var hardInvariants, softBudgets, hardBudgets int
 		for _, rule := range cfg.Rules {
 			for _, chk := range rule.Checks {

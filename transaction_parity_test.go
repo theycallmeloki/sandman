@@ -1,6 +1,6 @@
 package main
 
-// P1 parity and rollback coverage for transactions:
+// Parity and rollback coverage for transactions:
 //
 //   - one validate-and-plan path is shared by direct create/update,
 //     transaction staging, and finish: the same definition is rejected

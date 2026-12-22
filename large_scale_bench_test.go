@@ -1,6 +1,6 @@
 package main
 
-// Large-scale qualification scenarios (sandman-9j9.2.31 / M6 audit 7.4).
+// Large-scale qualification scenarios.
 //
 // These benchmarks accompany the existing operational scenarios and cover the
 // ten audited large-scale paths:

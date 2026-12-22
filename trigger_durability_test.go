@@ -10,16 +10,16 @@ import (
 	"sandman/internal/store"
 )
 
-// p1TrigDaemon builds a trigger daemon over a fresh state directory.
-func p1TrigDaemon(t *testing.T) (*daemon, *store.Store, string) {
+// newTriggerTestDaemon builds a trigger daemon over a fresh state directory.
+func newTriggerTestDaemon(t *testing.T) (*daemon, *store.Store, string) {
 	t.Helper()
 	dir := t.TempDir()
 	st := store.New(dir)
 	return &daemon{state: dir, store: st, name: "test"}, st, dir
 }
 
-// p1TrigCommit creates and finishes one source revision.
-func p1TrigCommit(t *testing.T, st *store.Store, repo, branch string, write func(id string), deletes ...string) client.Commit {
+// commitTriggerTestRevision creates and finishes one source revision.
+func commitTriggerTestRevision(t *testing.T, st *store.Store, repo, branch string, write func(id string), deletes ...string) client.Commit {
 	t.Helper()
 	cm, err := st.StartCommit(repo, branch, "")
 	if err != nil {
@@ -40,14 +40,14 @@ func p1TrigCommit(t *testing.T, st *store.Store, repo, branch string, write func
 	return fin
 }
 
-func p1TrigWrite(t *testing.T, st *store.Store, id, path, content string) {
+func writeTriggerTestFile(t *testing.T, st *store.Store, id, path, content string) {
 	t.Helper()
 	if err := st.OverwriteFile(id, path, []byte(content)); err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}
 }
 
-func p1TrigRead(t *testing.T, st *store.Store, commit, path string) string {
+func readTriggerTestFile(t *testing.T, st *store.Store, commit, path string) string {
 	t.Helper()
 	b, err := st.GetFile(commit, path)
 	if err != nil {
@@ -56,9 +56,9 @@ func p1TrigRead(t *testing.T, st *store.Store, commit, path string) string {
 	return string(b)
 }
 
-// p1TrigPending writes one pending delivery and the matching ledger state,
+// seedTriggerPending writes one pending delivery and the matching ledger state,
 // simulating a process that died between two durable writes.
-func p1TrigPending(t *testing.T, d *daemon, rec triggerDelivery, accum int64, debited bool) {
+func seedTriggerPending(t *testing.T, d *daemon, rec triggerDelivery, accum int64, debited bool) {
 	t.Helper()
 	if err := d.saveTriggerDelivery(rec); err != nil {
 		t.Fatalf("save pending delivery: %v", err)
@@ -72,7 +72,7 @@ func p1TrigPending(t *testing.T, d *daemon, rec triggerDelivery, accum int64, de
 	}
 }
 
-func p1TrigRec(pipeline string, pos int, repo, source string, threshold int64) triggerDelivery {
+func triggerDeliveryRecord(pipeline string, pos int, repo, source string, threshold int64) triggerDelivery {
 	return triggerDelivery{
 		ID:        "p1-" + pipeline + "-0",
 		Pipeline:  pipeline,
@@ -90,14 +90,14 @@ func p1TrigRec(pipeline string, pos int, repo, source string, threshold int64) t
 // following firing's snapshot reflects deletions, replacements, and
 // nested paths — with no pending records left behind.
 func TestTriggerDurabilityMultipleUnitsAndSnapshotSemantics(t *testing.T) {
-	d, st, _ := p1TrigDaemon(t)
+	d, st, _ := newTriggerTestDaemon(t)
 	in := client.Input{Repo: "acc", Branch: "master", Trigger: &client.Trigger{SizeBytes: 10}}
 	key := triggerBranch("pipe", 0)
 
-	first := p1TrigCommit(t, st, "src", "master", func(id string) {
-		p1TrigWrite(t, st, id, "nested/deep/a.txt", "0123456789")
-		p1TrigWrite(t, st, id, "top.txt", "0123456789")
-		p1TrigWrite(t, st, id, "replace.txt", "abcde")
+	first := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+		writeTriggerTestFile(t, st, id, "nested/deep/a.txt", "0123456789")
+		writeTriggerTestFile(t, st, id, "top.txt", "0123456789")
+		writeTriggerTestFile(t, st, id, "replace.txt", "abcde")
 	})
 	if err := d.fireTrigger("pipe", 0, in, first); err != nil {
 		t.Fatalf("first firing: %v", err)
@@ -121,15 +121,15 @@ func TestTriggerDurabilityMultipleUnitsAndSnapshotSemantics(t *testing.T) {
 		"top.txt":           "0123456789",
 		"replace.txt":       "abcde",
 	} {
-		if got := p1TrigRead(t, st, head.ID, p); got != want {
+		if got := readTriggerTestFile(t, st, head.ID, p); got != want {
 			t.Fatalf("first snapshot %q = %q, want %q", p, got, want)
 		}
 	}
 
 	// top.txt is deleted and replace.txt grows by five bytes, completing
 	// the next threshold unit from the leftover five accumulated bytes.
-	second := p1TrigCommit(t, st, "src", "master", func(id string) {
-		p1TrigWrite(t, st, id, "replace.txt", "abcdefghij")
+	second := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+		writeTriggerTestFile(t, st, id, "replace.txt", "abcdefghij")
 	}, "top.txt")
 	if err := d.fireTrigger("pipe", 0, in, second); err != nil {
 		t.Fatalf("second firing: %v", err)
@@ -145,10 +145,10 @@ func TestTriggerDurabilityMultipleUnitsAndSnapshotSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("accumulation head after second firing: %v", err)
 	}
-	if got := p1TrigRead(t, st, head.ID, "replace.txt"); got != "abcdefghij" {
+	if got := readTriggerTestFile(t, st, head.ID, "replace.txt"); got != "abcdefghij" {
 		t.Fatalf("replacement content = %q, want %q", got, "abcdefghij")
 	}
-	if got := p1TrigRead(t, st, head.ID, "nested/deep/a.txt"); got != "0123456789" {
+	if got := readTriggerTestFile(t, st, head.ID, "nested/deep/a.txt"); got != "0123456789" {
 		t.Fatalf("nested path after replacement = %q, want %q", got, "0123456789")
 	}
 	if _, err := st.GetFile(head.ID, "top.txt"); err == nil {
@@ -164,12 +164,12 @@ func TestTriggerDurabilityMultipleUnitsAndSnapshotSemantics(t *testing.T) {
 // but before the trigger commit was published. Reconciliation must retry
 // the firing exactly once.
 func TestTriggerDurabilityCrashAfterDebitBeforePublish(t *testing.T) {
-	d, st, _ := p1TrigDaemon(t)
-	src := p1TrigCommit(t, st, "src", "master", func(id string) {
-		p1TrigWrite(t, st, id, "data.txt", "0123456789")
+	d, st, _ := newTriggerTestDaemon(t)
+	src := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+		writeTriggerTestFile(t, st, id, "data.txt", "0123456789")
 	})
-	rec := p1TrigRec("pipe", 0, "acc", src.ID, 10)
-	p1TrigPending(t, d, rec, 0, true)
+	rec := triggerDeliveryRecord("pipe", 0, "acc", src.ID, 10)
+	seedTriggerPending(t, d, rec, 0, true)
 
 	d.reconcileTriggerDeliveries()
 
@@ -180,7 +180,7 @@ func TestTriggerDurabilityCrashAfterDebitBeforePublish(t *testing.T) {
 	if head.Description != triggerDeliveryDescription(rec.ID) {
 		t.Fatalf("trigger commit description = %q, want %q", head.Description, triggerDeliveryDescription(rec.ID))
 	}
-	if got := p1TrigRead(t, st, head.ID, "data.txt"); got != "0123456789" {
+	if got := readTriggerTestFile(t, st, head.ID, "data.txt"); got != "0123456789" {
 		t.Fatalf("reconciled snapshot data.txt = %q", got)
 	}
 	if got := len(d.allTriggerDeliveries()); got != 0 {
@@ -202,12 +202,12 @@ func TestTriggerDurabilityCrashAfterDebitBeforePublish(t *testing.T) {
 // the pending record was written but before the ledger debit was stored.
 // Recovery must apply the debit and then deliver, never double-debit.
 func TestTriggerDurabilityCrashBeforeDebitPersisted(t *testing.T) {
-	d, st, _ := p1TrigDaemon(t)
-	src := p1TrigCommit(t, st, "src", "master", func(id string) {
-		p1TrigWrite(t, st, id, "data.txt", "0123456789")
+	d, st, _ := newTriggerTestDaemon(t)
+	src := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+		writeTriggerTestFile(t, st, id, "data.txt", "0123456789")
 	})
-	rec := p1TrigRec("pipe", 0, "acc", src.ID, 10)
-	p1TrigPending(t, d, rec, 10, false)
+	rec := triggerDeliveryRecord("pipe", 0, "acc", src.ID, 10)
+	seedTriggerPending(t, d, rec, 10, false)
 
 	d.reconcileTriggerDeliveries()
 
@@ -228,12 +228,12 @@ func TestTriggerDurabilityCrashBeforeDebitPersisted(t *testing.T) {
 // Reconciliation must recognize the published commit by its recoverable
 // description and mark it delivered without publishing again.
 func TestTriggerDurabilityCrashAfterPublishBeforeMark(t *testing.T) {
-	d, st, _ := p1TrigDaemon(t)
-	src := p1TrigCommit(t, st, "src", "master", func(id string) {
-		p1TrigWrite(t, st, id, "data.txt", "0123456789")
+	d, st, _ := newTriggerTestDaemon(t)
+	src := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+		writeTriggerTestFile(t, st, id, "data.txt", "0123456789")
 	})
-	rec := p1TrigRec("pipe", 0, "acc", src.ID, 10)
-	p1TrigPending(t, d, rec, 0, true)
+	rec := triggerDeliveryRecord("pipe", 0, "acc", src.ID, 10)
+	seedTriggerPending(t, d, rec, 0, true)
 
 	view, err := st.ResolveViewByID(src.ID)
 	if err != nil {
@@ -271,12 +271,12 @@ func TestTriggerDurabilityCrashAfterPublishBeforeMark(t *testing.T) {
 // delivered already and must be cleared without debiting another unit or
 // publishing again.
 func TestTriggerDurabilityPublishedWithPrunedDebitMark(t *testing.T) {
-	d, st, _ := p1TrigDaemon(t)
-	src := p1TrigCommit(t, st, "src", "master", func(id string) {
-		p1TrigWrite(t, st, id, "data.txt", "0123456789")
+	d, st, _ := newTriggerTestDaemon(t)
+	src := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+		writeTriggerTestFile(t, st, id, "data.txt", "0123456789")
 	})
-	rec := p1TrigRec("pipe", 0, "acc", src.ID, 10)
-	p1TrigPending(t, d, rec, 0, false)
+	rec := triggerDeliveryRecord("pipe", 0, "acc", src.ID, 10)
+	seedTriggerPending(t, d, rec, 0, false)
 
 	view, err := st.ResolveViewByID(src.ID)
 	if err != nil {
@@ -314,9 +314,9 @@ func TestTriggerDurabilityPublishedWithPrunedDebitMark(t *testing.T) {
 // keeps the pending record, and a later retry through the same trigger
 // delivers exactly one commit.
 func TestTriggerDurabilityFailedDeliveryRetainsPending(t *testing.T) {
-	d, st, _ := p1TrigDaemon(t)
-	src := p1TrigCommit(t, st, "src", "master", func(id string) {
-		p1TrigWrite(t, st, id, "data.txt", "0123456789")
+	d, st, _ := newTriggerTestDaemon(t)
+	src := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+		writeTriggerTestFile(t, st, id, "data.txt", "0123456789")
 	})
 	in := client.Input{Repo: "bad/repo", Branch: "master", Trigger: &client.Trigger{SizeBytes: 10}}
 
@@ -348,7 +348,7 @@ func TestTriggerDurabilityFailedDeliveryRetainsPending(t *testing.T) {
 	if head.ParentID != "" {
 		t.Fatalf("retry double-fired: head parent = %q", head.ParentID)
 	}
-	if got := p1TrigRead(t, st, head.ID, "data.txt"); got != "0123456789" {
+	if got := readTriggerTestFile(t, st, head.ID, "data.txt"); got != "0123456789" {
 		t.Fatalf("retried snapshot data.txt = %q", got)
 	}
 }
@@ -358,9 +358,9 @@ func TestTriggerDurabilityFailedDeliveryRetainsPending(t *testing.T) {
 // record or ledger, the firing reports an error and leaves no debit or
 // pending record behind.
 func TestTriggerDurabilityWriteFailureDoesNotDebit(t *testing.T) {
-	d, st, dir := p1TrigDaemon(t)
-	src := p1TrigCommit(t, st, "src", "master", func(id string) {
-		p1TrigWrite(t, st, id, "data.txt", "0123456789")
+	d, st, dir := newTriggerTestDaemon(t)
+	src := commitTriggerTestRevision(t, st, "src", "master", func(id string) {
+		writeTriggerTestFile(t, st, id, "data.txt", "0123456789")
 	})
 	// A regular file where the triggers directory belongs makes every
 	// durable write in this path fail.
@@ -384,7 +384,7 @@ func TestTriggerDurabilityWriteFailureDoesNotDebit(t *testing.T) {
 
 	// The pending writer itself must report the failure, not silently
 	// claim a durable record.
-	rec := p1TrigRec("pipe", 0, "acc", src.ID, 10)
+	rec := triggerDeliveryRecord("pipe", 0, "acc", src.ID, 10)
 	if err := d.saveTriggerDelivery(rec); err == nil {
 		t.Fatal("saveTriggerDelivery with an unwritable state directory returned nil")
 	}
@@ -394,7 +394,7 @@ func TestTriggerDurabilityWriteFailureDoesNotDebit(t *testing.T) {
 // pipeline's pending delivery journal goes with its own ledger and never
 // with another pipeline's whose name shares the prefix.
 func TestTriggerDurabilityClearRemovesPending(t *testing.T) {
-	d, _, dir := p1TrigDaemon(t)
+	d, _, dir := newTriggerTestDaemon(t)
 	trig := filepath.Join(dir, "triggers")
 	if err := os.MkdirAll(trig, 0o755); err != nil {
 		t.Fatal(err)

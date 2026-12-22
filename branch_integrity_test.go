@@ -60,9 +60,9 @@ func branchTestSettle(t *testing.T, d *daemon, want int) []client.Job {
 }
 
 func TestBranchRetargetRejectsUnfinishedCommit(t *testing.T) {
-	d, st, _ := newP1Daemon(t)
-	newP1Repo(t, st, "br-open")
-	base := commitP1(t, st, "br-open", "master", map[string]string{"f": "base"})
+	d, st, _ := newPublicationTestDaemon(t)
+	newPublicationTestRepo(t, st, "br-open")
+	base := commitTestRevision(t, st, "br-open", "master", map[string]string{"f": "base"})
 
 	open, err := st.StartCommit("br-open", "draft", "still open")
 	if err != nil {
@@ -101,9 +101,9 @@ func TestBranchRetargetRejectsUnfinishedCommit(t *testing.T) {
 }
 
 func TestOpenCommitMutationLeavesVisibleHeadUnchanged(t *testing.T) {
-	d, st, _ := newP1Daemon(t)
-	newP1Repo(t, st, "br-mut")
-	base := commitP1(t, st, "br-mut", "master", map[string]string{"f": "base"})
+	d, st, _ := newPublicationTestDaemon(t)
+	newPublicationTestRepo(t, st, "br-mut")
+	base := commitTestRevision(t, st, "br-mut", "master", map[string]string{"f": "base"})
 
 	open, err := st.StartCommit("br-mut", "master", "open branch child")
 	if err != nil {
@@ -138,9 +138,9 @@ func TestOpenCommitMutationLeavesVisibleHeadUnchanged(t *testing.T) {
 }
 
 func TestBranchRetargetRaceWithFinalizationLinearizable(t *testing.T) {
-	d, st, _ := newP1Daemon(t)
-	newP1Repo(t, st, "br-race")
-	base := commitP1(t, st, "br-race", "master", map[string]string{"f": "base"})
+	d, st, _ := newPublicationTestDaemon(t)
+	newPublicationTestRepo(t, st, "br-race")
+	base := commitTestRevision(t, st, "br-race", "master", map[string]string{"f": "base"})
 	if err := d.createBranch("br-race", "side", base.ID); err != nil {
 		t.Fatalf("create side branch: %v", err)
 	}
@@ -236,10 +236,10 @@ func TestBranchRetargetRaceWithFinalizationLinearizable(t *testing.T) {
 }
 
 func TestBranchRetargetJournalRecoveryIdempotent(t *testing.T) {
-	d, st, dir := newP1Daemon(t)
-	newP1Repo(t, st, "br-rec")
-	base := commitP1(t, st, "br-rec", "master", map[string]string{"f": "base"})
-	target := commitP1(t, st, "br-rec", "staging", map[string]string{"f": "target"})
+	d, st, dir := newPublicationTestDaemon(t)
+	newPublicationTestRepo(t, st, "br-rec")
+	base := commitTestRevision(t, st, "br-rec", "master", map[string]string{"f": "base"})
+	target := commitTestRevision(t, st, "br-rec", "staging", map[string]string{"f": "target"})
 	branchTestWatcher(t, d, "br-rec-down", "br-rec", "master")
 
 	// Simulate a crash after the journal intent was written but before the
@@ -257,7 +257,7 @@ func TestBranchRetargetJournalRecoveryIdempotent(t *testing.T) {
 	if got := st2.HeadCommit("br-rec", "master"); got != target.ID {
 		t.Fatalf("recovered head = %q, want %q", got, target.ID)
 	}
-	if !p2NoJournal(d2, opKindBranchRetarget, branchRetargetOpID("br-rec", "master")) {
+	if !noRecoveryJournal(d2, opKindBranchRetarget, branchRetargetOpID("br-rec", "master")) {
 		t.Fatal("recovery left the branch retarget journal behind")
 	}
 	jobs := branchTestSettle(t, d2, 1)
@@ -283,7 +283,7 @@ func TestBranchRetargetJournalRecoveryIdempotent(t *testing.T) {
 	// Crash after the head moved but before the delivery/trigger completed:
 	// recovery verifies the finished target, keeps the head, and triggers once.
 	d3, st3 := branchTestDaemon(t, dir, "br-rec-restarted-2")
-	target2 := commitP1(t, st3, "br-rec", "staging2", map[string]string{"f": "target2"})
+	target2 := commitTestRevision(t, st3, "br-rec", "staging2", map[string]string{"f": "target2"})
 	if _, err := st3.RetargetBranch("br-rec", "master", target2.ID); err != nil {
 		t.Fatalf("pre-move retarget: %v", err)
 	}
@@ -302,15 +302,15 @@ func TestBranchRetargetJournalRecoveryIdempotent(t *testing.T) {
 	if len(jobs) != 2 {
 		t.Fatalf("post-move recovery fired %d total jobs, want 2", len(jobs))
 	}
-	if !p2NoJournal(d4, opKindBranchRetarget, branchRetargetOpID("br-rec", "master")) {
+	if !noRecoveryJournal(d4, opKindBranchRetarget, branchRetargetOpID("br-rec", "master")) {
 		t.Fatal("post-move recovery left the branch retarget journal behind")
 	}
 }
 
 func TestBranchRetargetRecoveryRefusesInvalidTarget(t *testing.T) {
-	d, st, dir := newP1Daemon(t)
-	newP1Repo(t, st, "br-bad")
-	base := commitP1(t, st, "br-bad", "master", map[string]string{"f": "base"})
+	d, st, dir := newPublicationTestDaemon(t)
+	newPublicationTestRepo(t, st, "br-bad")
+	base := commitTestRevision(t, st, "br-bad", "master", map[string]string{"f": "base"})
 	open, err := st.StartCommit("br-bad", "draft", "unfinished")
 	if err != nil {
 		t.Fatal(err)
@@ -323,7 +323,7 @@ func TestBranchRetargetRecoveryRefusesInvalidTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Also journal a foreign-repo retarget whose commit belongs to br-bad.
-	newP1Repo(t, st, "br-other")
+	newPublicationTestRepo(t, st, "br-other")
 	foreign := &operationRecord{
 		ID:        branchRetargetOpID("br-other", "master"),
 		Kind:      opKindBranchRetarget,
@@ -350,17 +350,17 @@ func TestBranchRetargetRecoveryRefusesInvalidTarget(t *testing.T) {
 	if _, ok := d2.loadCommitDelivery(publicationKey("br-bad", "master", open.ID)); ok {
 		t.Fatal("unfinished recovery created a delivery for the open commit")
 	}
-	if !p2NoJournal(d2, opKindBranchRetarget, branchRetargetOpID("br-bad", "master")) ||
-		!p2NoJournal(d2, opKindBranchRetarget, branchRetargetOpID("br-other", "master")) {
+	if !noRecoveryJournal(d2, opKindBranchRetarget, branchRetargetOpID("br-bad", "master")) ||
+		!noRecoveryJournal(d2, opKindBranchRetarget, branchRetargetOpID("br-other", "master")) {
 		t.Fatal("invalid retarget journal was not dropped")
 	}
 }
 
 func TestBranchRetargetFinishedTriggersAndIsIdempotent(t *testing.T) {
-	d, st, _ := newP1Daemon(t)
-	newP1Repo(t, st, "br-trig")
-	base := commitP1(t, st, "br-trig", "master", map[string]string{"f": "base"})
-	target := commitP1(t, st, "br-trig", "staging", map[string]string{"f": "target"})
+	d, st, _ := newPublicationTestDaemon(t)
+	newPublicationTestRepo(t, st, "br-trig")
+	base := commitTestRevision(t, st, "br-trig", "master", map[string]string{"f": "base"})
+	target := commitTestRevision(t, st, "br-trig", "staging", map[string]string{"f": "target"})
 	branchTestWatcher(t, d, "br-trig-down", "br-trig", "master")
 
 	if err := d.createBranch("br-trig", "master", target.ID); err != nil {
@@ -376,7 +376,7 @@ func TestBranchRetargetFinishedTriggersAndIsIdempotent(t *testing.T) {
 	if len(jobs[0].InputCommits) == 0 || jobs[0].InputCommits[0] != target.ID {
 		t.Fatalf("triggered job inputs = %v, want target %s", jobs[0].InputCommits, target.ID)
 	}
-	if !p2NoJournal(d, opKindBranchRetarget, branchRetargetOpID("br-trig", "master")) {
+	if !noRecoveryJournal(d, opKindBranchRetarget, branchRetargetOpID("br-trig", "master")) {
 		t.Fatal("completed retarget left its journal behind")
 	}
 

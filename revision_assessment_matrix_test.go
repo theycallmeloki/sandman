@@ -100,7 +100,7 @@ func assertAssessmentMatrixSummary(t *testing.T, d *daemon, rec *jobRec, a *asse
 	}
 }
 
-func TestFourthAuditRevisionAssessmentClassificationMatrixCrossFeature(t *testing.T) {
+func TestRevisionAssessmentClassificationMatrixCrossFeature(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		d, st, _ := ibNewDaemon(t)
 		if err := st.CreateRepo("src"); err != nil {

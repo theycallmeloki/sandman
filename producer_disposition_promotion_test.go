@@ -12,8 +12,8 @@ import (
 	"sandman/internal/quality"
 )
 
-// TestFifthAuditProducerDeletionCannotBypassPromotionValidation reproduces the
-// fifth-audit sequence: a pipeline with no explicit quality policy produces a
+// TestProducerDeletionCannotBypassPromotionValidation reproduces the
+// producer-disposition sequence: a pipeline with no explicit quality policy produces a
 // partial output revision when one datum succeeds and another fails. Promotion
 // of that revision under the default required validation policy is refused
 // because the producing job failed and left only partial output with no quality
@@ -22,8 +22,8 @@ import (
 // durable and promotion must remain refused for the same or a sufficient
 // reason.
 //
-// A10 coverage map: this test keeps the original fifth-audit/A1 failed-producer
-// and deletion/bypass assertions together with durable-disposition evidence
+// Coverage map: this test keeps the original failed-producer and
+// deletion/bypass assertions together with durable-disposition evidence
 // established by TestProducerDispositionPartialRetainRecordsPartial and
 // producer_disposition_promotion_gate_test.go. The broader invariant matrix
 // (failed/partial/abandoned/unknown/manual x delete_job/delete_pipeline/
@@ -31,7 +31,7 @@ import (
 // TestProducerDispositionPromotionInvariantMatrix; see the archived planning
 // record docs/audits/archive/planning/producer-disposition-implementation-plan-2026-12-21.md
 // section "A10 C1 and deletion coverage map".
-func TestFifthAuditProducerDeletionCannotBypassPromotionValidation(t *testing.T) {
+func TestProducerDeletionCannotBypassPromotionValidation(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)

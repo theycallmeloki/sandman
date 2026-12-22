@@ -108,13 +108,13 @@
             "command": "go test -count=1 -run '^TestPublicationCrashAfterHeadDeliversOnce$' .",
             "kind": "test",
             "name": "TestPublicationCrashAfterHeadDeliversOnce",
-            "path": "publication_durability_p1_test.go"
+            "path": "publication_durability_test.go"
           },
           {
             "command": "go test -count=1 -run '^TestPublicationCrashBeforeHeadLeavesNothing$' .",
             "kind": "test",
             "name": "TestPublicationCrashBeforeHeadLeavesNothing",
-            "path": "publication_durability_p1_test.go"
+            "path": "publication_durability_test.go"
           }
         ]
       },
@@ -290,15 +290,15 @@
             "path": "scripts/sustained-workload.sh"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout$' .",
+            "command": "go test -count=1 -run '^TestDeadlineCancellationPrecedenceDeadlineDuringSlowFailingQualityCheckSettlesTimeout$' .",
             "kind": "test",
-            "name": "TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout",
+            "name": "TestDeadlineCancellationPrecedenceDeadlineDuringSlowFailingQualityCheckSettlesTimeout",
             "path": "deadline_quality_regression_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure$' ./internal/jobs",
+            "command": "go test -count=1 -run '^TestDeadlineCancellationPrecedenceSettlementDeadlinePrecedenceOverEgressFailure$' ./internal/jobs",
             "kind": "test",
-            "name": "TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure",
+            "name": "TestDeadlineCancellationPrecedenceSettlementDeadlinePrecedenceOverEgressFailure",
             "path": "internal/jobs/settlement_deadline_test.go"
           },
           {
@@ -404,21 +404,21 @@
             "path": "quality_quarantine_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit$' .",
+            "command": "go test -count=1 -run '^TestManagedOutputCommitLifecycleRejectedQualityJobAbandonsManagedOutputCommit$' .",
             "kind": "test",
-            "name": "TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit",
+            "name": "TestManagedOutputCommitLifecycleRejectedQualityJobAbandonsManagedOutputCommit",
             "path": "commit_lifecycle_abandoned_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC5JobOutcomeIndependentDimensions$' .",
+            "command": "go test -count=1 -run '^TestJobOutcomeIndependentDimensions$' .",
             "kind": "test",
-            "name": "TestFourthAuditC5JobOutcomeIndependentDimensions",
+            "name": "TestJobOutcomeIndependentDimensions",
             "path": "outcome_dimensions_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC5PartialFailureQualityEvaluationBeforePublication$' .",
+            "command": "go test -count=1 -run '^TestPartialFailureQualityEvaluationBeforePublication$' .",
             "kind": "test",
-            "name": "TestFourthAuditC5PartialFailureQualityEvaluationBeforePublication",
+            "name": "TestPartialFailureQualityEvaluationBeforePublication",
             "path": "partial_output_quality_test.go"
           }
         ],
@@ -436,15 +436,15 @@
             "path": "quality_quarantine_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout$' .",
+            "command": "go test -count=1 -run '^TestDeadlineCancellationPrecedenceDeadlineDuringSlowFailingQualityCheckSettlesTimeout$' .",
             "kind": "test",
-            "name": "TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout",
+            "name": "TestDeadlineCancellationPrecedenceDeadlineDuringSlowFailingQualityCheckSettlesTimeout",
             "path": "deadline_quality_regression_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement$' .",
+            "command": "go test -count=1 -run '^TestDeadlineCancellationPrecedenceCancelDuringSlowQualityCheckPropagatesSettlement$' .",
             "kind": "test",
-            "name": "TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement",
+            "name": "TestDeadlineCancellationPrecedenceCancelDuringSlowQualityCheckPropagatesSettlement",
             "path": "deadline_quality_regression_test.go"
           },
           {
@@ -462,21 +462,21 @@
             "path": "scripts/sustained-workload.sh"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC4ZeroDatumQualityFixtures$' .",
+            "command": "go test -count=1 -run '^TestZeroDatumQualityFixtures$' .",
             "kind": "test",
-            "name": "TestFourthAuditC4ZeroDatumQualityFixtures",
+            "name": "TestZeroDatumQualityFixtures",
             "path": "zero_datum_quality_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC5JobOutcomeManifestAndWireContract$' .",
+            "command": "go test -count=1 -run '^TestJobOutcomeManifestAndWireContract$' .",
             "kind": "test",
-            "name": "TestFourthAuditC5JobOutcomeManifestAndWireContract",
+            "name": "TestJobOutcomeManifestAndWireContract",
             "path": "outcome_dimensions_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC8ManagedCommitDiagnosticsAcrossHealthGCAndPromotion$' .",
+            "command": "go test -count=1 -run '^TestManagedOutputCommitLifecycleManagedCommitDiagnosticsAcrossHealthGCAndPromotion$' .",
             "kind": "test",
-            "name": "TestFourthAuditC8ManagedCommitDiagnosticsAcrossHealthGCAndPromotion",
+            "name": "TestManagedOutputCommitLifecycleManagedCommitDiagnosticsAcrossHealthGCAndPromotion",
             "path": "managed_commit_diagnostics_test.go"
           },
           {
@@ -581,10 +581,10 @@
         ],
         "L3": [
           {
-            "command": "go test -count=1 -run '^TestThirdAuditB1CrossFeatureReplayPipelineUpdate$' .",
+            "command": "go test -count=1 -run '^TestReplayPipelineUpdateCrossFeature$' .",
             "kind": "test",
-            "name": "TestThirdAuditB1CrossFeatureReplayPipelineUpdate",
-            "path": "third_audit_cross_feature_test.go"
+            "name": "TestReplayPipelineUpdateCrossFeature",
+            "path": "historical_execution_cross_feature_test.go"
           },
           {
             "command": "go test -count=1 -run '^TestReplayFullVersionedRegressionV1V2V3$' .",
@@ -603,14 +603,14 @@
           {
             "command": "make test-third-audit",
             "kind": "test",
-            "name": "TestThirdAuditFixtureB1ReplayVersionCacheIsolatesLiveDedupAndVersions",
-            "path": "third_audit_fixtures_test.go"
+            "name": "TestReplayVersionCacheIsolatesLiveDedupAndVersions",
+            "path": "historical_execution_regression_test.go"
           },
           {
             "command": "make test-third-audit",
             "kind": "test",
-            "name": "TestThirdAuditFixtureB8FailedOnlyReplayCarriesOnlyOriginalImmutableOutputs",
-            "path": "third_audit_fixtures_test.go"
+            "name": "TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs",
+            "path": "historical_execution_regression_test.go"
           },
           {
             "command": "go test -count=1 -run '^TestReplayFailedOnlyCrossVersionPreservesOriginalSuccessesAfterReload$' .",
@@ -709,33 +709,33 @@
             "command": "go test -count=1 -run '^TestBackfillMultiInputOriginalCrossProcessesExpectedDatums$' .",
             "kind": "test",
             "name": "TestBackfillMultiInputOriginalCrossProcessesExpectedDatums",
-            "path": "backfill_b4_b6_b7_test.go"
+            "path": "backfill_historical_execution_test.go"
           },
           {
             "command": "go test -count=1 -run '^TestBackfillFreezesCompleteExecutionPlanAtAcceptance$' .",
             "kind": "test",
             "name": "TestBackfillFreezesCompleteExecutionPlanAtAcceptance",
-            "path": "backfill_b4_b6_b7_test.go"
+            "path": "backfill_historical_execution_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestThirdAuditB4CrossFeatureBackfillCrossJoinInputResolution$' .",
+            "command": "go test -count=1 -run '^TestBackfillCrossJoinInputResolutionCrossFeature$' .",
             "kind": "test",
-            "name": "TestThirdAuditB4CrossFeatureBackfillCrossJoinInputResolution",
-            "path": "third_audit_cross_feature_test.go"
+            "name": "TestBackfillCrossJoinInputResolutionCrossFeature",
+            "path": "historical_execution_cross_feature_test.go"
           }
         ],
         "L4": [
           {
             "command": "make test-third-audit",
             "kind": "test",
-            "name": "TestThirdAuditFixtureB9BackfillMetadataStaysBoundedInChunkedLayout",
-            "path": "third_audit_fixtures_test.go"
+            "name": "TestBackfillMetadataStaysBoundedInChunkedLayout",
+            "path": "historical_execution_regression_test.go"
           },
           {
             "command": "go test -count=1 -run '^TestBackfillCancellingDispatchingWithoutDurableJobConvergesAcrossRestarts$' .",
             "kind": "test",
             "name": "TestBackfillCancellingDispatchingWithoutDurableJobConvergesAcrossRestarts",
-            "path": "backfill_b4_b6_b7_test.go"
+            "path": "backfill_historical_execution_test.go"
           },
           {
             "caveat": "Measured 100k item sample and 3-update lifecycle sample on tmpfs; full 100k lifecycle is extrapolated, not measured.",
@@ -852,10 +852,10 @@
             "path": "api_promote_rollback_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestThirdAuditCrossFeaturePromotionDelivery$' .",
+            "command": "go test -count=1 -run '^TestPromotionDeliveryCrossFeature$' .",
             "kind": "test",
-            "name": "TestThirdAuditCrossFeaturePromotionDelivery",
-            "path": "third_audit_cross_feature_test.go"
+            "name": "TestPromotionDeliveryCrossFeature",
+            "path": "historical_execution_cross_feature_test.go"
           }
         ],
         "L4": [
@@ -1244,10 +1244,10 @@
             "path": "conformance/backup_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestThirdAuditB5CrossFeatureBackfillBackupRestoreProgress$' .",
+            "command": "go test -count=1 -run '^TestBackfillBackupRestoreProgressCrossFeature$' .",
             "kind": "test",
-            "name": "TestThirdAuditB5CrossFeatureBackfillBackupRestoreProgress",
-            "path": "third_audit_cross_feature_test.go"
+            "name": "TestBackfillBackupRestoreProgressCrossFeature",
+            "path": "historical_execution_cross_feature_test.go"
           },
           {
             "command": "go test -count=1 -run '^TestScheduledBackupArtifactPassesRestoreDrillAndVerify$' .",
@@ -1270,28 +1270,28 @@
             "path": "backup_properties_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused$' .",
+            "command": "go test -count=1 -run '^TestBackupSemanticConsistencyCaptureReferenceSkewFaultsAreRefused$' .",
             "kind": "test",
-            "name": "TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused",
+            "name": "TestBackupSemanticConsistencyCaptureReferenceSkewFaultsAreRefused",
             "path": "backup_properties_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC3BackupDanglingJobOutputFixture$' .",
+            "command": "go test -count=1 -run '^TestBackupSemanticConsistencyDanglingJobOutputFixture$' .",
             "kind": "test",
-            "name": "TestFourthAuditC3BackupDanglingJobOutputFixture",
-            "path": "backup_consistency_c3_test.go"
+            "name": "TestBackupSemanticConsistencyDanglingJobOutputFixture",
+            "path": "backup_consistency_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC3BackupConcurrentJobFinishIsConsistent$' .",
+            "command": "go test -count=1 -run '^TestBackupSemanticConsistencyConcurrentJobFinishIsConsistent$' .",
             "kind": "test",
-            "name": "TestFourthAuditC3BackupConcurrentJobFinishIsConsistent",
-            "path": "backup_consistency_c3_test.go"
+            "name": "TestBackupSemanticConsistencyConcurrentJobFinishIsConsistent",
+            "path": "backup_consistency_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC3BackupScheduleVerifiesSemanticInconsistency$' .",
+            "command": "go test -count=1 -run '^TestBackupSemanticConsistencyScheduleVerifiesSemanticInconsistency$' .",
             "kind": "test",
-            "name": "TestFourthAuditC3BackupScheduleVerifiesSemanticInconsistency",
-            "path": "backup_consistency_c3_test.go"
+            "name": "TestBackupSemanticConsistencyScheduleVerifiesSemanticInconsistency",
+            "path": "backup_consistency_test.go"
           },
           {
             "caveat": "Smoke baseline measured; full profile requires ext4 qualification runner.",
@@ -1611,9 +1611,9 @@
             "path": "branch_integrity_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit$' .",
+            "command": "go test -count=1 -run '^TestManagedOutputCommitLifecycleStartupRecoveryAbandonsTerminalRejectedOpenCommit$' .",
             "kind": "test",
-            "name": "TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit",
+            "name": "TestManagedOutputCommitLifecycleStartupRecoveryAbandonsTerminalRejectedOpenCommit",
             "path": "commit_lifecycle_abandoned_test.go"
           },
           {
@@ -1652,19 +1652,19 @@
             "command": "go test -count=1 -run '^TestTransactionCrashApplyRecoversExactlyOnce$' .",
             "kind": "test",
             "name": "TestTransactionCrashApplyRecoversExactlyOnce",
-            "path": "crash_harness_p1_test.go"
+            "path": "crash_recovery_harness_test.go"
           },
           {
             "command": "go test -count=1 -run '^TestPublicationCrashHarnessStopsAtEveryBoundary$' .",
             "kind": "test",
             "name": "TestPublicationCrashHarnessStopsAtEveryBoundary",
-            "path": "crash_harness_p1_test.go"
+            "path": "crash_recovery_harness_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestP2PublicationJournalCrashBeforeIntent$' .",
+            "command": "go test -count=1 -run '^TestRecoveryJournalCrashBeforeIntent$' .",
             "kind": "test",
-            "name": "TestP2PublicationJournalCrashBeforeIntent",
-            "path": "recovery_journal_p2_test.go"
+            "name": "TestRecoveryJournalCrashBeforeIntent",
+            "path": "recovery_journal_test.go"
           },
           {
             "command": "make test-lifecycle",
@@ -1702,15 +1702,15 @@
             "path": "backup_properties_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput$' .",
+            "command": "go test -count=1 -run '^TestManagedOutputCommitLifecycleManagedCommitRetainedPartialRecoveryUploadsStagedOutput$' .",
             "kind": "test",
-            "name": "TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput",
+            "name": "TestManagedOutputCommitLifecycleManagedCommitRetainedPartialRecoveryUploadsStagedOutput",
             "path": "commit_lifecycle_abandoned_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive$' .",
+            "command": "go test -count=1 -run '^TestManagedOutputCommitLifecycleManagedCommitDiscardCleanupIsNonDestructive$' .",
             "kind": "test",
-            "name": "TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive",
+            "name": "TestManagedOutputCommitLifecycleManagedCommitDiscardCleanupIsNonDestructive",
             "path": "commit_lifecycle_abandoned_test.go"
           },
           {
@@ -2246,10 +2246,10 @@
             "path": "compatibility_matrix_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestThirdAuditCrossFeatureCacheRevisionIdentity$' .",
+            "command": "go test -count=1 -run '^TestCacheRevisionIdentityCrossFeature$' .",
             "kind": "test",
-            "name": "TestThirdAuditCrossFeatureCacheRevisionIdentity",
-            "path": "third_audit_cross_feature_test.go"
+            "name": "TestCacheRevisionIdentityCrossFeature",
+            "path": "historical_execution_cross_feature_test.go"
           }
         ],
         "L4": [
@@ -2393,10 +2393,10 @@
             "path": "conformance/git_delta_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestThirdAuditWatchSimultaneousWritersConverge$' ./internal/watch",
+            "command": "go test -count=1 -run '^TestWatchSimultaneousWritersConverge$' ./internal/watch",
             "kind": "test",
-            "name": "TestThirdAuditWatchSimultaneousWritersConverge",
-            "path": "internal/watch/third_audit_writers_test.go"
+            "name": "TestWatchSimultaneousWritersConverge",
+            "path": "internal/watch/concurrent_writers_test.go"
           }
         ],
         "L4": [
@@ -2628,21 +2628,21 @@
             "path": "internal/watch/watch_stream_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture$' .",
+            "command": "go test -count=1 -run '^TestUploadCompletionPersistenceFailureFixture$' .",
             "kind": "test",
-            "name": "TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture",
+            "name": "TestUploadCompletionPersistenceFailureFixture",
             "path": "upload_completion_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC6UploadCompletionReconciliationOutcomes$' .",
+            "command": "go test -count=1 -run '^TestUploadCompletionReconciliationOutcomes$' .",
             "kind": "test",
-            "name": "TestFourthAuditC6UploadCompletionReconciliationOutcomes",
+            "name": "TestUploadCompletionReconciliationOutcomes",
             "path": "upload_completion_test.go"
           },
           {
-            "command": "go test -count=1 -run '^TestFourthAuditC6UploadCompletionCrashWindowsAndCommitFinish$' .",
+            "command": "go test -count=1 -run '^TestUploadCompletionCrashWindowsAndCommitFinish$' .",
             "kind": "test",
-            "name": "TestFourthAuditC6UploadCompletionCrashWindowsAndCommitFinish",
+            "name": "TestUploadCompletionCrashWindowsAndCommitFinish",
             "path": "upload_completion_test.go"
           },
           {
@@ -3838,7 +3838,7 @@
       }
     ],
     "registry": "docs/qualification-registry.json",
-    "registryDigestSha256": "4b4e0d812a981296a2e87b05a8e640a59a8d318d9217325db4347f6e54ac3856",
+    "registryDigestSha256": "1156ccbcabbfe8ed71d1b4a4a68c03eea04d7871c4f011fb2d29f988f11fdfca",
     "registryKind": "sandman-qualification-registry",
     "registrySchemaVersion": 1
   },

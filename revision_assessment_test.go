@@ -67,7 +67,7 @@ func hasWarningCode(warnings []assessment.Warning, code string) bool {
 	return false
 }
 
-func TestFourthAuditRevisionAssessmentSuccessPersistedAndImmutable(t *testing.T) {
+func TestRevisionAssessmentSuccessPersistedAndImmutable(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)
@@ -186,7 +186,7 @@ func TestFourthAuditRevisionAssessmentSuccessPersistedAndImmutable(t *testing.T)
 	}
 }
 
-func TestFourthAuditRevisionAssessmentPartialFailure(t *testing.T) {
+func TestRevisionAssessmentPartialFailure(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)
@@ -225,7 +225,7 @@ func TestFourthAuditRevisionAssessmentPartialFailure(t *testing.T) {
 	}
 }
 
-func TestFourthAuditRevisionAssessmentExecutionFailure(t *testing.T) {
+func TestRevisionAssessmentExecutionFailure(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)
@@ -255,7 +255,7 @@ func TestFourthAuditRevisionAssessmentExecutionFailure(t *testing.T) {
 	}
 }
 
-func TestFourthAuditRevisionAssessmentQualityRejected(t *testing.T) {
+func TestRevisionAssessmentQualityRejected(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)
@@ -290,7 +290,7 @@ func TestFourthAuditRevisionAssessmentQualityRejected(t *testing.T) {
 	}
 }
 
-func TestFourthAuditRevisionAssessmentMissingEvidence(t *testing.T) {
+func TestRevisionAssessmentMissingEvidence(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)
@@ -400,7 +400,7 @@ func TestFourthAuditRevisionAssessmentMissingEvidence(t *testing.T) {
 	})
 }
 
-func TestFourthAuditRevisionAssessmentQualitySuccessProductionReady(t *testing.T) {
+func TestRevisionAssessmentQualitySuccessProductionReady(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)
@@ -436,7 +436,7 @@ func TestFourthAuditRevisionAssessmentQualitySuccessProductionReady(t *testing.T
 	}
 }
 
-func TestFourthAuditRevisionAssessmentZeroDatumNoOutput(t *testing.T) {
+func TestRevisionAssessmentZeroDatumNoOutput(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)

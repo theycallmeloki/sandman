@@ -23,12 +23,12 @@ func backupBodyForTest(t *testing.T, d *daemon) []byte {
 	return rec.Body.Bytes()
 }
 
-// TestFourthAuditC3BackupDanglingJobOutputFixture is the permanent C3 regression
-// fixture: a finished job record names an output commit that is absent from
+// TestBackupSemanticConsistencyDanglingJobOutputFixture is the permanent
+// semantic-consistency regression fixture: a finished job record names an output commit that is absent from
 // the archive (the exact skew produced when repos are captured before a job
 // finishes and the job record is captured afterwards). The archive manifest
 // and checksums are valid, so only semantic verification can catch it.
-func TestFourthAuditC3BackupDanglingJobOutputFixture(t *testing.T) {
+func TestBackupSemanticConsistencyDanglingJobOutputFixture(t *testing.T) {
 	state := t.TempDir()
 	d := &daemon{state: state, store: store.New(state)}
 	jobDir := filepath.Join(state, stateinventory.RootJobs, "j1")
@@ -50,12 +50,12 @@ func TestFourthAuditC3BackupDanglingJobOutputFixture(t *testing.T) {
 	}
 }
 
-// TestFourthAuditC3BackupConcurrentJobFinishIsConsistent exercises the metadata barrier:
+// TestBackupSemanticConsistencyConcurrentJobFinishIsConsistent exercises the metadata barrier:
 // the job's output commit is open when metadata is captured; the job finishes
 // the output commit and rewrites its job record between the metadata capture
 // and the store (repos/tags) capture. The archive must not contain a job
 // record whose output commit is absent from the repo capture.
-func TestFourthAuditC3BackupConcurrentJobFinishIsConsistent(t *testing.T) {
+func TestBackupSemanticConsistencyConcurrentJobFinishIsConsistent(t *testing.T) {
 	state := t.TempDir()
 	d := &daemon{state: state, store: store.New(state)}
 	if err := d.store.CreateRepo("r"); err != nil {
@@ -163,10 +163,10 @@ func TestFourthAuditC3BackupConcurrentJobFinishIsConsistent(t *testing.T) {
 	}
 }
 
-// TestFourthAuditC3BackupScheduleVerifiesSemanticInconsistency proves the scheduled
+// TestBackupSemanticConsistencyScheduleVerifiesSemanticInconsistency proves the scheduled
 // backup verification path runs semantic checks and fails closed with
 // structured failure reporting.
-func TestFourthAuditC3BackupScheduleVerifiesSemanticInconsistency(t *testing.T) {
+func TestBackupSemanticConsistencyScheduleVerifiesSemanticInconsistency(t *testing.T) {
 	d, state, h := newBackupScheduleTestDaemon(t)
 	jobDir := filepath.Join(state, stateinventory.RootJobs, "bad")
 	if err := os.MkdirAll(jobDir, 0o755); err != nil {

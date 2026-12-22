@@ -634,7 +634,7 @@ func TestBackupRestoreRecoversInterruptedPublication(t *testing.T) {
 	}
 	restored.reconcileTransactions()
 	restored.reconcileCommitDeliveries()
-	job := waitP1Job(t, restored, "backup-down")
+	job := waitPublicationJob(t, restored, "backup-down")
 	if job.State != stateFailure {
 		t.Fatalf("restored job state = %s, want refused-dispatch failure", job.State)
 	}

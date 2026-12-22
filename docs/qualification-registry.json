@@ -85,8 +85,8 @@
         "L4": [
           {"kind": "test", "path": "internal/store/checkpoint_test.go", "name": "TestCheckpointCorruptionFallsBack", "command": "go test -count=1 -run '^TestCheckpointCorruptionFallsBack$' ./internal/store"},
           {"kind": "test", "path": "internal/store/write_bench_test.go", "name": "BenchmarkOpenCommitWrites", "command": "go test . ./internal/store -run '^$' -bench '^BenchmarkOpenCommitWrites$' -benchtime=1x"},
-          {"kind": "test", "path": "publication_durability_p1_test.go", "name": "TestPublicationCrashAfterHeadDeliversOnce", "command": "go test -count=1 -run '^TestPublicationCrashAfterHeadDeliversOnce$' ."},
-          {"kind": "test", "path": "publication_durability_p1_test.go", "name": "TestPublicationCrashBeforeHeadLeavesNothing", "command": "go test -count=1 -run '^TestPublicationCrashBeforeHeadLeavesNothing$' ."}
+          {"kind": "test", "path": "publication_durability_test.go", "name": "TestPublicationCrashAfterHeadDeliversOnce", "command": "go test -count=1 -run '^TestPublicationCrashAfterHeadDeliversOnce$' ."},
+          {"kind": "test", "path": "publication_durability_test.go", "name": "TestPublicationCrashBeforeHeadLeavesNothing", "command": "go test -count=1 -run '^TestPublicationCrashBeforeHeadLeavesNothing$' ."}
         ]
       },
       "gaps": [
@@ -127,8 +127,8 @@
           {"kind": "test", "path": "conformance/jobs_test.go", "name": "TestStopJob", "command": "go test -count=1 -run '^TestStopJob$' ./conformance"},
           {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign succeeded; jobs/quality/daemonRestarts/retention/backups/promotion passed (totalMs=4371; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."},
           {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign jobs check passed each cycle (pipelineJobMs=352/355/361; docs/qualification-evidence.md E15).", "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun."},
-          {"kind": "test", "path": "deadline_quality_regression_test.go", "name": "TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout", "command": "go test -count=1 -run '^TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout$' ."},
-          {"kind": "test", "path": "internal/jobs/settlement_deadline_test.go", "name": "TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure", "command": "go test -count=1 -run '^TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure$' ./internal/jobs"},
+          {"kind": "test", "path": "deadline_quality_regression_test.go", "name": "TestDeadlineCancellationPrecedenceDeadlineDuringSlowFailingQualityCheckSettlesTimeout", "command": "go test -count=1 -run '^TestDeadlineCancellationPrecedenceDeadlineDuringSlowFailingQualityCheckSettlesTimeout$' ."},
+          {"kind": "test", "path": "internal/jobs/settlement_deadline_test.go", "name": "TestDeadlineCancellationPrecedenceSettlementDeadlinePrecedenceOverEgressFailure", "command": "go test -count=1 -run '^TestDeadlineCancellationPrecedenceSettlementDeadlinePrecedenceOverEgressFailure$' ./internal/jobs"},
           {"kind": "gate", "path": "docs/promotion-quality-recovery-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate (C1-C8/revision-assessment fixtures plus promotion/operator surfaces) wired into CI correctness, nightly m10-qualification, release m10-qualification, release-qualify, and release-check."}
         ]
       },
@@ -155,20 +155,20 @@
         ],
         "L3": [
           {"kind": "test", "path": "quality_quarantine_test.go", "name": "TestQualityGateFailureQuarantinesOutputAndBlocksProduction", "command": "go test -count=1 -run '^TestQualityGateFailureQuarantinesOutputAndBlocksProduction$' ."},
-          {"kind": "test", "path": "commit_lifecycle_abandoned_test.go", "name": "TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit", "command": "go test -count=1 -run '^TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit$' ."},
-          {"kind": "test", "path": "outcome_dimensions_test.go", "name": "TestFourthAuditC5JobOutcomeIndependentDimensions", "command": "go test -count=1 -run '^TestFourthAuditC5JobOutcomeIndependentDimensions$' ."},
-          {"kind": "test", "path": "partial_output_quality_test.go", "name": "TestFourthAuditC5PartialFailureQualityEvaluationBeforePublication", "command": "go test -count=1 -run '^TestFourthAuditC5PartialFailureQualityEvaluationBeforePublication$' ."}
+          {"kind": "test", "path": "commit_lifecycle_abandoned_test.go", "name": "TestManagedOutputCommitLifecycleRejectedQualityJobAbandonsManagedOutputCommit", "command": "go test -count=1 -run '^TestManagedOutputCommitLifecycleRejectedQualityJobAbandonsManagedOutputCommit$' ."},
+          {"kind": "test", "path": "outcome_dimensions_test.go", "name": "TestJobOutcomeIndependentDimensions", "command": "go test -count=1 -run '^TestJobOutcomeIndependentDimensions$' ."},
+          {"kind": "test", "path": "partial_output_quality_test.go", "name": "TestPartialFailureQualityEvaluationBeforePublication", "command": "go test -count=1 -run '^TestPartialFailureQualityEvaluationBeforePublication$' ."}
         ],
         "L4": [
           {"kind": "test", "path": "quality_quarantine_test.go", "name": "TestQualityGateCustomCheckFailurePreservesPreviousProduction", "command": "go test -count=1 -run '^TestQualityGateCustomCheckFailurePreservesPreviousProduction$' ."},
           {"kind": "test", "path": "quality_quarantine_test.go", "name": "TestQualityQuarantineWriteFailureFailsClosed", "command": "go test -count=1 -run '^TestQualityQuarantineWriteFailureFailsClosed$' ."},
-          {"kind": "test", "path": "deadline_quality_regression_test.go", "name": "TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout", "command": "go test -count=1 -run '^TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout$' ."},
-          {"kind": "test", "path": "deadline_quality_regression_test.go", "name": "TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement", "command": "go test -count=1 -run '^TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement$' ."},
+          {"kind": "test", "path": "deadline_quality_regression_test.go", "name": "TestDeadlineCancellationPrecedenceDeadlineDuringSlowFailingQualityCheckSettlesTimeout", "command": "go test -count=1 -run '^TestDeadlineCancellationPrecedenceDeadlineDuringSlowFailingQualityCheckSettlesTimeout$' ."},
+          {"kind": "test", "path": "deadline_quality_regression_test.go", "name": "TestDeadlineCancellationPrecedenceCancelDuringSlowQualityCheckPropagatesSettlement", "command": "go test -count=1 -run '^TestDeadlineCancellationPrecedenceCancelDuringSlowQualityCheckPropagatesSettlement$' ."},
           {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign quality check passed (qualityCheckMs=90; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."},
           {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign quality check passed each cycle (qualityCheckMs=12/13/12; docs/qualification-evidence.md E15).", "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun."},
-          {"kind": "test", "path": "zero_datum_quality_test.go", "name": "TestFourthAuditC4ZeroDatumQualityFixtures", "command": "go test -count=1 -run '^TestFourthAuditC4ZeroDatumQualityFixtures$' ."},
-          {"kind": "test", "path": "outcome_dimensions_test.go", "name": "TestFourthAuditC5JobOutcomeManifestAndWireContract", "command": "go test -count=1 -run '^TestFourthAuditC5JobOutcomeManifestAndWireContract$' ."},
-          {"kind": "test", "path": "managed_commit_diagnostics_test.go", "name": "TestFourthAuditC8ManagedCommitDiagnosticsAcrossHealthGCAndPromotion", "command": "go test -count=1 -run '^TestFourthAuditC8ManagedCommitDiagnosticsAcrossHealthGCAndPromotion$' ."},
+          {"kind": "test", "path": "zero_datum_quality_test.go", "name": "TestZeroDatumQualityFixtures", "command": "go test -count=1 -run '^TestZeroDatumQualityFixtures$' ."},
+          {"kind": "test", "path": "outcome_dimensions_test.go", "name": "TestJobOutcomeManifestAndWireContract", "command": "go test -count=1 -run '^TestJobOutcomeManifestAndWireContract$' ."},
+          {"kind": "test", "path": "managed_commit_diagnostics_test.go", "name": "TestManagedOutputCommitLifecycleManagedCommitDiagnosticsAcrossHealthGCAndPromotion", "command": "go test -count=1 -run '^TestManagedOutputCommitLifecycleManagedCommitDiagnosticsAcrossHealthGCAndPromotion$' ."},
           {"kind": "gate", "path": "docs/promotion-quality-recovery-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate covers zero-datum, outcome-dimension, managed-commit, and deadline-precedence fixtures."}
         ]
       },
@@ -195,13 +195,13 @@
           {"kind": "test", "path": "internal/cli/job_repro_test.go", "name": "TestJobReproduceCLIStdoutAndAtomicExport", "command": "go test -count=1 -run '^TestJobReproduceCLIStdoutAndAtomicExport$' ./internal/cli"}
         ],
         "L3": [
-          {"kind": "test", "path": "third_audit_cross_feature_test.go", "name": "TestThirdAuditB1CrossFeatureReplayPipelineUpdate", "command": "go test -count=1 -run '^TestThirdAuditB1CrossFeatureReplayPipelineUpdate$' ."},
+          {"kind": "test", "path": "historical_execution_cross_feature_test.go", "name": "TestReplayPipelineUpdateCrossFeature", "command": "go test -count=1 -run '^TestReplayPipelineUpdateCrossFeature$' ."},
           {"kind": "test", "path": "replay_historical_test.go", "name": "TestReplayFullVersionedRegressionV1V2V3", "command": "go test -count=1 -run '^TestReplayFullVersionedRegressionV1V2V3$' ."},
           {"kind": "test", "path": "internal/cli/job_repro_test.go", "name": "TestJobReplayCLIStatusAndSummary", "command": "go test -count=1 -run '^TestJobReplayCLIStatusAndSummary$' ./internal/cli"}
         ],
         "L4": [
-          {"kind": "test", "path": "third_audit_fixtures_test.go", "name": "TestThirdAuditFixtureB1ReplayVersionCacheIsolatesLiveDedupAndVersions", "command": "make test-third-audit"},
-          {"kind": "test", "path": "third_audit_fixtures_test.go", "name": "TestThirdAuditFixtureB8FailedOnlyReplayCarriesOnlyOriginalImmutableOutputs", "command": "make test-third-audit"},
+          {"kind": "test", "path": "historical_execution_regression_test.go", "name": "TestReplayVersionCacheIsolatesLiveDedupAndVersions", "command": "make test-third-audit"},
+          {"kind": "test", "path": "historical_execution_regression_test.go", "name": "TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs", "command": "make test-third-audit"},
           {"kind": "test", "path": "replay_historical_test.go", "name": "TestReplayFailedOnlyCrossVersionPreservesOriginalSuccessesAfterReload", "command": "go test -count=1 -run '^TestReplayFailedOnlyCrossVersionPreservesOriginalSuccessesAfterReload$' ."}
         ]
       },
@@ -227,13 +227,13 @@
           {"kind": "test", "path": "internal/backfill/bindings_test.go", "name": "TestPlanOriginalMultiInputReconstructsCompleteBindingsAndFrozenPlan", "command": "go test -count=1 -run '^TestPlanOriginalMultiInputReconstructsCompleteBindingsAndFrozenPlan$' ./internal/backfill"}
         ],
         "L3": [
-          {"kind": "test", "path": "backfill_b4_b6_b7_test.go", "name": "TestBackfillMultiInputOriginalCrossProcessesExpectedDatums", "command": "go test -count=1 -run '^TestBackfillMultiInputOriginalCrossProcessesExpectedDatums$' ."},
-          {"kind": "test", "path": "backfill_b4_b6_b7_test.go", "name": "TestBackfillFreezesCompleteExecutionPlanAtAcceptance", "command": "go test -count=1 -run '^TestBackfillFreezesCompleteExecutionPlanAtAcceptance$' ."},
-          {"kind": "test", "path": "third_audit_cross_feature_test.go", "name": "TestThirdAuditB4CrossFeatureBackfillCrossJoinInputResolution", "command": "go test -count=1 -run '^TestThirdAuditB4CrossFeatureBackfillCrossJoinInputResolution$' ."}
+          {"kind": "test", "path": "backfill_historical_execution_test.go", "name": "TestBackfillMultiInputOriginalCrossProcessesExpectedDatums", "command": "go test -count=1 -run '^TestBackfillMultiInputOriginalCrossProcessesExpectedDatums$' ."},
+          {"kind": "test", "path": "backfill_historical_execution_test.go", "name": "TestBackfillFreezesCompleteExecutionPlanAtAcceptance", "command": "go test -count=1 -run '^TestBackfillFreezesCompleteExecutionPlanAtAcceptance$' ."},
+          {"kind": "test", "path": "historical_execution_cross_feature_test.go", "name": "TestBackfillCrossJoinInputResolutionCrossFeature", "command": "go test -count=1 -run '^TestBackfillCrossJoinInputResolutionCrossFeature$' ."}
         ],
         "L4": [
-          {"kind": "test", "path": "third_audit_fixtures_test.go", "name": "TestThirdAuditFixtureB9BackfillMetadataStaysBoundedInChunkedLayout", "command": "make test-third-audit"},
-          {"kind": "test", "path": "backfill_b4_b6_b7_test.go", "name": "TestBackfillCancellingDispatchingWithoutDurableJobConvergesAcrossRestarts", "command": "go test -count=1 -run '^TestBackfillCancellingDispatchingWithoutDurableJobConvergesAcrossRestarts$' ."},
+          {"kind": "test", "path": "historical_execution_regression_test.go", "name": "TestBackfillMetadataStaysBoundedInChunkedLayout", "command": "make test-third-audit"},
+          {"kind": "test", "path": "backfill_historical_execution_test.go", "name": "TestBackfillCancellingDispatchingWithoutDurableJobConvergesAcrossRestarts", "command": "go test -count=1 -run '^TestBackfillCancellingDispatchingWithoutDurableJobConvergesAcrossRestarts$' ."},
           {"kind": "benchmark", "path": "backfill_scaling_bench_test.go", "name": "BenchmarkBackfillScaling", "doc": "docs/benchmarks.md", "command": "go test . -run '^$' -bench '^BenchmarkBackfillScaling$' -benchtime=1x -count=3", "caveat": "Measured 100k item sample and 3-update lifecycle sample on tmpfs; full 100k lifecycle is extrapolated, not measured."}
         ]
       },
@@ -263,7 +263,7 @@
         "L3": [
           {"kind": "test", "path": "api_promote_apply_test.go", "name": "TestPromoteApplyCASAdvancesOnceAndAudits", "command": "go test -count=1 -run '^TestPromoteApplyCASAdvancesOnceAndAudits$' ."},
           {"kind": "test", "path": "api_promote_rollback_test.go", "name": "TestPromoteRollbackRestoresPriorRevisionOnce", "command": "go test -count=1 -run '^TestPromoteRollbackRestoresPriorRevisionOnce$' ."},
-          {"kind": "test", "path": "third_audit_cross_feature_test.go", "name": "TestThirdAuditCrossFeaturePromotionDelivery", "command": "go test -count=1 -run '^TestThirdAuditCrossFeaturePromotionDelivery$' ."}
+          {"kind": "test", "path": "historical_execution_cross_feature_test.go", "name": "TestPromotionDeliveryCrossFeature", "command": "go test -count=1 -run '^TestPromotionDeliveryCrossFeature$' ."}
         ],
         "L4": [
           {"kind": "test", "path": "api_promote_apply_test.go", "name": "TestPromoteApplyLostResponseRecoveryAndSubscriptions", "command": "go test -count=1 -run '^TestPromoteApplyLostResponseRecoveryAndSubscriptions$' ."},
@@ -352,16 +352,16 @@
         ],
         "L3": [
           {"kind": "test", "path": "conformance/backup_test.go", "name": "TestBackupRestoreRoundTrip", "command": "go test -count=1 -run '^TestBackupRestoreRoundTrip$' ./conformance", "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).", "caveat": "Process backend on loopback; no live restore/off-host copy."},
-          {"kind": "test", "path": "third_audit_cross_feature_test.go", "name": "TestThirdAuditB5CrossFeatureBackfillBackupRestoreProgress", "command": "go test -count=1 -run '^TestThirdAuditB5CrossFeatureBackfillBackupRestoreProgress$' ."},
+          {"kind": "test", "path": "historical_execution_cross_feature_test.go", "name": "TestBackfillBackupRestoreProgressCrossFeature", "command": "go test -count=1 -run '^TestBackfillBackupRestoreProgressCrossFeature$' ."},
           {"kind": "test", "path": "backup_restore_drill_test.go", "name": "TestScheduledBackupArtifactPassesRestoreDrillAndVerify", "command": "go test -count=1 -run '^TestScheduledBackupArtifactPassesRestoreDrillAndVerify$' ."}
         ],
         "L4": [
           {"kind": "test", "path": "restore_boundary_test.go", "name": "TestBackupRestorePublicationCrashBoundariesConverge", "command": "go test -count=1 -run '^TestBackupRestorePublicationCrashBoundariesConverge$' ."},
           {"kind": "test", "path": "backup_properties_test.go", "name": "TestBackupConcurrentWritesRestoreProperty", "command": "go test -count=1 -run '^TestBackupConcurrentWritesRestoreProperty$' ."},
-          {"kind": "test", "path": "backup_properties_test.go", "name": "TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused", "command": "go test -count=1 -run '^TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused$' ."},
-          {"kind": "test", "path": "backup_consistency_c3_test.go", "name": "TestFourthAuditC3BackupDanglingJobOutputFixture", "command": "go test -count=1 -run '^TestFourthAuditC3BackupDanglingJobOutputFixture$' ."},
-          {"kind": "test", "path": "backup_consistency_c3_test.go", "name": "TestFourthAuditC3BackupConcurrentJobFinishIsConsistent", "command": "go test -count=1 -run '^TestFourthAuditC3BackupConcurrentJobFinishIsConsistent$' ."},
-          {"kind": "test", "path": "backup_consistency_c3_test.go", "name": "TestFourthAuditC3BackupScheduleVerifiesSemanticInconsistency", "command": "go test -count=1 -run '^TestFourthAuditC3BackupScheduleVerifiesSemanticInconsistency$' ."},
+          {"kind": "test", "path": "backup_properties_test.go", "name": "TestBackupSemanticConsistencyCaptureReferenceSkewFaultsAreRefused", "command": "go test -count=1 -run '^TestBackupSemanticConsistencyCaptureReferenceSkewFaultsAreRefused$' ."},
+          {"kind": "test", "path": "backup_consistency_test.go", "name": "TestBackupSemanticConsistencyDanglingJobOutputFixture", "command": "go test -count=1 -run '^TestBackupSemanticConsistencyDanglingJobOutputFixture$' ."},
+          {"kind": "test", "path": "backup_consistency_test.go", "name": "TestBackupSemanticConsistencyConcurrentJobFinishIsConsistent", "command": "go test -count=1 -run '^TestBackupSemanticConsistencyConcurrentJobFinishIsConsistent$' ."},
+          {"kind": "test", "path": "backup_consistency_test.go", "name": "TestBackupSemanticConsistencyScheduleVerifiesSemanticInconsistency", "command": "go test -count=1 -run '^TestBackupSemanticConsistencyScheduleVerifiesSemanticInconsistency$' ."},
           {"kind": "benchmark", "path": "recovery_bench_test.go", "name": "BenchmarkBackupWithCAS", "doc": "docs/benchmarks.md", "command": "scripts/benchmarks.sh --mode smoke --bench '^BenchmarkBackupWithCAS$'", "caveat": "Smoke baseline measured; full profile requires ext4 qualification runner."},
           {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign backup/verify passed (backupMs=278; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."},
           {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign backup/verify passed each cycle (backupMs=30/35/42; docs/qualification-evidence.md E15).", "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun."},
@@ -434,7 +434,7 @@
         ],
         "L2": [
           {"kind": "test", "path": "branch_integrity_test.go", "name": "TestBranchRetargetJournalRecoveryIdempotent", "command": "go test -count=1 -run '^TestBranchRetargetJournalRecoveryIdempotent$' ."},
-          {"kind": "test", "path": "commit_lifecycle_abandoned_test.go", "name": "TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit", "command": "go test -count=1 -run '^TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit$' ."},
+          {"kind": "test", "path": "commit_lifecycle_abandoned_test.go", "name": "TestManagedOutputCommitLifecycleStartupRecoveryAbandonsTerminalRejectedOpenCommit", "command": "go test -count=1 -run '^TestManagedOutputCommitLifecycleStartupRecoveryAbandonsTerminalRejectedOpenCommit$' ."},
           {"kind": "test", "path": "backup_test.go", "name": "TestBackupRestoreBackfillRecords", "command": "go test -count=1 -run '^TestBackupRestoreBackfillRecords$' ."}
         ],
         "L3": [
@@ -443,16 +443,16 @@
           {"kind": "test", "path": "restore_boundary_test.go", "name": "TestBackupRestoreTransactionCrashBoundariesConverge", "command": "go test -count=1 -run '^TestBackupRestoreTransactionCrashBoundariesConverge$' ."}
         ],
         "L4": [
-          {"kind": "test", "path": "crash_harness_p1_test.go", "name": "TestTransactionCrashApplyRecoversExactlyOnce", "command": "go test -count=1 -run '^TestTransactionCrashApplyRecoversExactlyOnce$' ."},
-          {"kind": "test", "path": "crash_harness_p1_test.go", "name": "TestPublicationCrashHarnessStopsAtEveryBoundary", "command": "go test -count=1 -run '^TestPublicationCrashHarnessStopsAtEveryBoundary$' ."},
-          {"kind": "test", "path": "recovery_journal_p2_test.go", "name": "TestP2PublicationJournalCrashBeforeIntent", "command": "go test -count=1 -run '^TestP2PublicationJournalCrashBeforeIntent$' ."},
+          {"kind": "test", "path": "crash_recovery_harness_test.go", "name": "TestTransactionCrashApplyRecoversExactlyOnce", "command": "go test -count=1 -run '^TestTransactionCrashApplyRecoversExactlyOnce$' ."},
+          {"kind": "test", "path": "crash_recovery_harness_test.go", "name": "TestPublicationCrashHarnessStopsAtEveryBoundary", "command": "go test -count=1 -run '^TestPublicationCrashHarnessStopsAtEveryBoundary$' ."},
+          {"kind": "test", "path": "recovery_journal_test.go", "name": "TestRecoveryJournalCrashBeforeIntent", "command": "go test -count=1 -run '^TestRecoveryJournalCrashBeforeIntent$' ."},
           {"kind": "gate", "path": "docs/lifecycle-models.md", "command": "make test-lifecycle"},
           {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json", "note": "Observed PASS 2026-12-21: one-cycle campaign daemon restart passed with output/state preserved (daemonRestartMs=1103; docs/qualification-evidence.md E4).", "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign."},
           {"kind": "script", "path": "scripts/sustained-workload.sh", "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign daemon restart preserved state/output each cycle (daemonRestartMs=163/162/162; docs/qualification-evidence.md E15).", "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun."},
           {"kind": "test", "path": "internal/migrations/migrations_test.go", "name": "TestInterruptedMigrationRecoveryForEveryFamily", "command": "CGO_ENABLED=0 go test -count=1 ./internal/migrations", "note": "Observed PASS 2026-12-21 (ok sandman/internal/migrations 0.747s; docs/qualification-evidence.md E17).", "caveat": "In-process deterministic migration fixture; no live old-binary downgrade."},
           {"kind": "test", "path": "backup_properties_test.go", "name": "TestBackupRestoreDaemonStartupReconcileServeReplay", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestBackupRestoreDaemonStartupReconcileServeReplay$' .", "note": "Observed PASS 2026-12-21 in the bounded backup/restore startup test (docs/qualification-evidence.md E19).", "caveat": "In-process deterministic fixture; no off-host transfer or live fleet."},
-          {"kind": "test", "path": "commit_lifecycle_abandoned_test.go", "name": "TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput", "command": "go test -count=1 -run '^TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput$' ."},
-          {"kind": "test", "path": "commit_lifecycle_abandoned_test.go", "name": "TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive", "command": "go test -count=1 -run '^TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive$' ."},
+          {"kind": "test", "path": "commit_lifecycle_abandoned_test.go", "name": "TestManagedOutputCommitLifecycleManagedCommitRetainedPartialRecoveryUploadsStagedOutput", "command": "go test -count=1 -run '^TestManagedOutputCommitLifecycleManagedCommitRetainedPartialRecoveryUploadsStagedOutput$' ."},
+          {"kind": "test", "path": "commit_lifecycle_abandoned_test.go", "name": "TestManagedOutputCommitLifecycleManagedCommitDiscardCleanupIsNonDestructive", "command": "go test -count=1 -run '^TestManagedOutputCommitLifecycleManagedCommitDiscardCleanupIsNonDestructive$' ."},
           {"kind": "gate", "path": "docs/promotion-quality-recovery-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate covers managed output-commit startup recovery and non-destructive lifecycle fixtures."}
         ],
         "L5": [
@@ -577,7 +577,7 @@
         "L3": [
           {"kind": "test", "path": "conformance/container_test.go", "name": "TestPlacementLabels", "command": "go test -count=1 -run '^TestPlacementLabels$' ./conformance"},
           {"kind": "test", "path": "compatibility_matrix_test.go", "name": "TestCompatibilityMatrixMixedWorkerDaemonWireContracts", "command": "make test-compatibility"},
-          {"kind": "test", "path": "third_audit_cross_feature_test.go", "name": "TestThirdAuditCrossFeatureCacheRevisionIdentity", "command": "go test -count=1 -run '^TestThirdAuditCrossFeatureCacheRevisionIdentity$' ."}
+          {"kind": "test", "path": "historical_execution_cross_feature_test.go", "name": "TestCacheRevisionIdentityCrossFeature", "command": "go test -count=1 -run '^TestCacheRevisionIdentityCrossFeature$' ."}
         ],
         "L4": [
           {"kind": "test", "path": "worker_drain_lifecycle_test.go", "name": "TestWorkerDrainPersistsAcrossRestart", "command": "go test -count=1 -run '^TestWorkerDrainPersistsAcrossRestart$' ."},
@@ -613,7 +613,7 @@
         "L3": [
           {"kind": "test", "path": "conformance/git_input_test.go", "name": "TestGitPushCommitsAndTriggers", "command": "go test -count=1 -run '^TestGitPushCommitsAndTriggers$' ./conformance", "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).", "caveat": "Process backend on loopback; no remote host or real git server."},
           {"kind": "test", "path": "conformance/git_delta_test.go", "name": "TestGitDeltaAppliesEditAndTriggers", "command": "go test -count=1 -run '^TestGitDeltaAppliesEditAndTriggers$' ./conformance"},
-          {"kind": "test", "path": "internal/watch/third_audit_writers_test.go", "name": "TestThirdAuditWatchSimultaneousWritersConverge", "command": "go test -count=1 -run '^TestThirdAuditWatchSimultaneousWritersConverge$' ./internal/watch"}
+          {"kind": "test", "path": "internal/watch/concurrent_writers_test.go", "name": "TestWatchSimultaneousWritersConverge", "command": "go test -count=1 -run '^TestWatchSimultaneousWritersConverge$' ./internal/watch"}
         ],
         "L4": [
           {"kind": "test", "path": "internal/watch/watch_hardening_test.go", "name": "TestDaemonRestartMidBatchRecoversWithoutPartialRevision", "command": "go test -count=1 -run '^TestDaemonRestartMidBatchRecoversWithoutPartialRevision$' ./internal/watch"},
@@ -661,9 +661,9 @@
           {"kind": "test", "path": "transfer_qualification_fault_test.go", "name": "TestTransferQualificationCacheReclamation", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .", "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).", "caveat": "Deterministic clock and UnavailableDir cache fault shim; not a real disk failure."},
           {"kind": "test", "path": "transfer_qualification_fault_test.go", "name": "TestTransferQualificationDiskPressureRecovery", "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .", "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).", "caveat": "Injected storageHealthFn/reclaim fault shim; real ENOSPC on a full volume remains unrun."},
           {"kind": "test", "path": "internal/watch/watch_stream_test.go", "name": "TestWatchLargeFileStreamsBoundedMemory", "command": "go test -count=1 -run '^TestWatchLargeFileStreamsBoundedMemory$' ./internal/watch"},
-          {"kind": "test", "path": "upload_completion_test.go", "name": "TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture", "command": "go test -count=1 -run '^TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture$' ."},
-          {"kind": "test", "path": "upload_completion_test.go", "name": "TestFourthAuditC6UploadCompletionReconciliationOutcomes", "command": "go test -count=1 -run '^TestFourthAuditC6UploadCompletionReconciliationOutcomes$' ."},
-          {"kind": "test", "path": "upload_completion_test.go", "name": "TestFourthAuditC6UploadCompletionCrashWindowsAndCommitFinish", "command": "go test -count=1 -run '^TestFourthAuditC6UploadCompletionCrashWindowsAndCommitFinish$' ."},
+          {"kind": "test", "path": "upload_completion_test.go", "name": "TestUploadCompletionPersistenceFailureFixture", "command": "go test -count=1 -run '^TestUploadCompletionPersistenceFailureFixture$' ."},
+          {"kind": "test", "path": "upload_completion_test.go", "name": "TestUploadCompletionReconciliationOutcomes", "command": "go test -count=1 -run '^TestUploadCompletionReconciliationOutcomes$' ."},
+          {"kind": "test", "path": "upload_completion_test.go", "name": "TestUploadCompletionCrashWindowsAndCommitFinish", "command": "go test -count=1 -run '^TestUploadCompletionCrashWindowsAndCommitFinish$' ."},
           {"kind": "gate", "path": "docs/promotion-quality-recovery-fixtures.md", "command": "make qualify-m10", "note": "Bounded M10 qualification gate covers resumable upload completion persistence/reconciliation/crash-window fixtures."}
         ]
       },

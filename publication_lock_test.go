@@ -82,7 +82,7 @@ func requireBranchChain(t *testing.T, st *store.Store, repo, branch string, want
 // to finish without waiting for it. On the old daemon-wide open-commit mutex
 // every one of the 32 blocks behind the slow publication.
 func TestPublicationIndependentReposDoNotBlock(t *testing.T) {
-	d, st, _ := newP1Daemon(t)
+	d, st, _ := newPublicationTestDaemon(t)
 	const small = 32
 
 	slowOpen := startLockTestCommit(t, st, "lock-slow", "master")
@@ -166,7 +166,7 @@ func TestPublicationIndependentReposDoNotBlock(t *testing.T) {
 // trigger shape). A blocked publication on one branch must not block a
 // publication on another branch of the same repository.
 func TestPublicationDifferentBranchesConcurrent(t *testing.T) {
-	d, st, _ := newP1Daemon(t)
+	d, st, _ := newPublicationTestDaemon(t)
 	const small = 16
 	const repo = "lock-branches"
 
@@ -240,7 +240,7 @@ func TestPublicationDifferentBranchesConcurrent(t *testing.T) {
 // open commit at once. Exactly one must win; the others must observe the
 // finished revision and leave its delivery record intact.
 func TestPublicationSameCommitRacesSafely(t *testing.T) {
-	d, st, _ := newP1Daemon(t)
+	d, st, _ := newPublicationTestDaemon(t)
 	const publishers = 8
 	for iter := range 4 {
 		repo := fmt.Sprintf("lock-same-commit-%d", iter)
@@ -321,7 +321,7 @@ func TestFinishPublishedCommitConcurrentRacesSafely(t *testing.T) {
 	if successes != 1 {
 		t.Fatalf("%d concurrent finishes succeeded, want exactly 1 (errors %v)", successes, errs)
 	}
-	waitP1Job(t, f.d, "pub-down")
+	waitPublicationJob(t, f.d, "pub-down")
 	if jobs := f.d.mustListJobs(); len(jobs) != 1 {
 		t.Fatalf("concurrent finishes produced %d job(s), want 1: %v", len(jobs), jobs)
 	}
@@ -340,7 +340,7 @@ func TestPublicationSameBranchSerialized(t *testing.T) {
 		{name: "open commits", open: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d, st, _ := newP1Daemon(t)
+			d, st, _ := newPublicationTestDaemon(t)
 			const n = 10
 			const repo = "lock-same-branch"
 			cms := make([]client.Commit, n)
@@ -400,13 +400,13 @@ func TestPublicationSameBranchSerialized(t *testing.T) {
 // open commit on top of the retargeted head, keep the chain linear, and
 // deliver the revision on the destination branch without deadlocking.
 func TestPublicationBranchRetargetInteraction(t *testing.T) {
-	d, st, _ := newP1Daemon(t)
+	d, st, _ := newPublicationTestDaemon(t)
 	const repo = "lock-retarget"
-	base := commitP1(t, st, repo, "master", map[string]string{"base.txt": "base"})
+	base := commitTestRevision(t, st, repo, "master", map[string]string{"base.txt": "base"})
 	if err := d.createBranch(repo, "target", base.ID); err != nil {
 		t.Fatalf("create target branch: %v", err)
 	}
-	alt := commitP1(t, st, repo, "master", map[string]string{"alt.txt": "alt"})
+	alt := commitTestRevision(t, st, repo, "master", map[string]string{"alt.txt": "alt"})
 	open := startLockTestCommit(t, st, repo, "target")
 
 	if _, err := d.publishCommit(&commitPublication{
@@ -449,7 +449,7 @@ func TestPublicationBranchRetargetInteraction(t *testing.T) {
 // synchronous publication on the same repo/branch from AfterPublish must not
 // deadlock.
 func TestPublicationAfterPublishReentersSameBranch(t *testing.T) {
-	d, st, _ := newP1Daemon(t)
+	d, st, _ := newPublicationTestDaemon(t)
 	const repo = "lock-reenter"
 	open := startLockTestCommit(t, st, repo, "master")
 	reenterErr := make(chan error, 1)

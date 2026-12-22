@@ -1,6 +1,6 @@
 package main
 
-// P1 crash/restart harness (sandman-wcb.1.5).
+// Crash/restart harness.
 //
 // Every boundary that separates two durable steps is injected as an abrupt
 // process stop: the operation is performed against a real state directory,
@@ -293,7 +293,7 @@ func TestPublicationCrashHarnessStopsAtEveryBoundary(t *testing.T) {
 				if lerr != nil || !stored.Finished {
 					t.Fatalf("restarted revision = %+v (err %v), want finished", stored, lerr)
 				}
-				if !containsP1(stored.Provenance, "crash-source") {
+				if !containsEntry(stored.Provenance, "crash-source") {
 					t.Fatalf("restarted revision provenance = %v, want crash-source", stored.Provenance)
 				}
 			} else if lerr == nil && stored.Finished {
@@ -308,8 +308,8 @@ func TestPublicationCrashHarnessStopsAtEveryBoundary(t *testing.T) {
 			}
 
 			if tc.jobs > 0 {
-				job := waitP1Job(t, h.d, crashDownstream)
-				if !containsP1(job.InputCommits, seen) {
+				job := waitPublicationJob(t, h.d, crashDownstream)
+				if !containsEntry(job.InputCommits, seen) {
 					t.Fatalf("downstream inputs = %v, want the delivered revision %s", job.InputCommits, seen)
 				}
 			}

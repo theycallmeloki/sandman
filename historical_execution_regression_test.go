@@ -1,14 +1,15 @@
 package main
 
-// Permanent consolidated reproduction fixtures for historical-execution
-// findings B1-B10. Each test is deterministic, fast, and in-process (or uses
-// the existing package seams), and its name carries the finding and invariant.
-// The mapping and evidence are documented in docs/historical-execution-fixtures.md.
+// Permanent consolidated reproduction fixtures for historical execution.
+// Each test is deterministic, fast, and in-process (or uses the existing
+// package seams), and its name carries the behavior invariant. The mapping and
+// evidence are documented in docs/historical-execution-fixtures.md.
 //
-// B1-B8 are also exercised end-to-end by third_audit_cross_feature_test.go
-// and the specialized fixtures it links; this file supplies the compact
-// permanent fixture entry point for every finding and fills the B9/B10 gap
-// (bounded backfill metadata scaling and persistent-state ownership).
+// The cross-feature scenarios are also exercised end-to-end by
+// historical_execution_cross_feature_test.go and the specialized fixtures it
+// links; this file supplies the compact permanent fixture entry point for
+// every behavior and covers bounded backfill metadata scaling and
+// persistent-state ownership.
 
 import (
 	"bytes"
@@ -30,11 +31,11 @@ import (
 	"sandman/internal/store"
 )
 
-// TestThirdAuditFixtureB1ReplayVersionCacheIsolatesLiveDedupAndVersions pins
-// B1: replay cache state is namespaced away from live dedup, survives
+// TestReplayVersionCacheIsolatesLiveDedupAndVersions pins the replay cache
+// isolation invariant: replay cache state is namespaced away from live dedup, survives
 // restart, and its version-aware equivalence key refuses a cache hit from a
 // different pipeline version.
-func TestThirdAuditFixtureB1ReplayVersionCacheIsolatesLiveDedupAndVersions(t *testing.T) {
+func TestReplayVersionCacheIsolatesLiveDedupAndVersions(t *testing.T) {
 	d, _, _ := rpNewDaemon(t)
 	live := map[string]datumState{
 		"d1": {Hash: "input-hash", Outcome: stateSuccess, Files: []fileRef{{Path: "out.txt", Hash: "live-v3"}}},
@@ -122,10 +123,10 @@ func TestThirdAuditFixtureB1ReplayVersionCacheIsolatesLiveDedupAndVersions(t *te
 	}
 }
 
-// TestThirdAuditFixtureB2BackfillEgressNeverTouchesLiveDestination pins B2:
+// TestBackfillEgressNeverTouchesLiveDestination pins egress isolation:
 // an accepted historical backfill carries a disabled-egress historical policy
 // and leaves the configured live egress destination byte-identical.
-func TestThirdAuditFixtureB2BackfillEgressNeverTouchesLiveDestination(t *testing.T) {
+func TestBackfillEgressNeverTouchesLiveDestination(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)
@@ -178,11 +179,11 @@ func TestThirdAuditFixtureB2BackfillEgressNeverTouchesLiveDestination(t *testing
 	}
 }
 
-// TestThirdAuditFixtureB3ProjectApplyLostResponseRecoversFinishedOutcome
-// pins B3: a lost finish response leaves one coherent server-owned
+// TestProjectApplyLostResponseRecoversFinishedOutcome
+// pins lost-response recovery: a lost finish response leaves one coherent server-owned
 // deployment that is discoverable by transaction id and idempotency key,
 // and a same-key retry does not create a second repository or version.
-func TestThirdAuditFixtureB3ProjectApplyLostResponseRecoversFinishedOutcome(t *testing.T) {
+func TestProjectApplyLostResponseRecoversFinishedOutcome(t *testing.T) {
 	d := newTxParityDaemon(t)
 	var dropped atomic.Bool
 	api := d.apiHandler()
@@ -268,11 +269,11 @@ func TestThirdAuditFixtureB3ProjectApplyLostResponseRecoversFinishedOutcome(t *t
 	}
 }
 
-// TestThirdAuditFixtureB4MultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums
-// pins B4: an unresolved multi-input side is rejected explicitly (never a
+// TestMultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums
+// pins multi-input backfill pairing: an unresolved multi-input side is rejected explicitly (never a
 // zero-datum success), while a complete original cross resolution processes
 // the full expected Cartesian product.
-func TestThirdAuditFixtureB4MultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums(t *testing.T) {
+func TestMultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums(t *testing.T) {
 	t.Run("explicit join missing side rejected without record or job", func(t *testing.T) {
 		d, st, _ := ibNewDaemon(t)
 		for _, repo := range []string{"src", "side"} {
@@ -354,10 +355,10 @@ func TestThirdAuditFixtureB4MultiInputBackfillRejectsMissingSideAndProcessesExpe
 	})
 }
 
-// TestThirdAuditFixtureB5BackupPreservesBackfillExecutionProgress pins B5:
+// TestBackupPreservesBackfillExecutionProgress pins backfill backup progress:
 // the backup archive carries the chunked backfill record and restore
 // preserves its state, items, progress, and output evidence.
-func TestThirdAuditFixtureB5BackupPreservesBackfillExecutionProgress(t *testing.T) {
+func TestBackupPreservesBackfillExecutionProgress(t *testing.T) {
 	d := maNewDaemon(t)
 	rec := &client.BackfillRecord{
 		SchemaVersion: client.BackfillSchemaVersion, ID: "ta-fixture-b5",
@@ -435,11 +436,11 @@ func TestThirdAuditFixtureB5BackupPreservesBackfillExecutionProgress(t *testing.
 	}
 }
 
-// TestThirdAuditFixtureB6CancellingBackfillConvergesAcrossRestarts pins B6:
+// TestCancellingBackfillConvergesAcrossRestarts pins cancellation convergence:
 // cancelling with a dispatching item that has no durable job and pending
 // items converges to terminal cancelled with no running/pending work, and
 // repeated restarts remain terminal without creating jobs.
-func TestThirdAuditFixtureB6CancellingBackfillConvergesAcrossRestarts(t *testing.T) {
+func TestCancellingBackfillConvergesAcrossRestarts(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	rec := &client.BackfillRecord{
 		SchemaVersion: client.BackfillSchemaVersion, ID: "ta-fixture-b6",
@@ -501,11 +502,11 @@ func TestThirdAuditFixtureB6CancellingBackfillConvergesAcrossRestarts(t *testing
 	}
 }
 
-// TestThirdAuditFixtureB7BackfillUsesFrozenVersionAfterUpdateAndRestart
-// pins B7: an accepted backfill executes its frozen pipeline version, spec
+// TestBackfillUsesFrozenVersionAfterUpdateAndRestart
+// pins frozen execution identity: an accepted backfill executes its frozen pipeline version, spec
 // commit, image, and transform after the live pipeline is updated and the
 // daemon restarts before dispatch.
-func TestThirdAuditFixtureB7BackfillUsesFrozenVersionAfterUpdateAndRestart(t *testing.T) {
+func TestBackfillUsesFrozenVersionAfterUpdateAndRestart(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)
@@ -591,11 +592,11 @@ func TestThirdAuditFixtureB7BackfillUsesFrozenVersionAfterUpdateAndRestart(t *te
 	}
 }
 
-// TestThirdAuditFixtureB8FailedOnlyReplayCarriesOnlyOriginalImmutableOutputs
-// pins B8: failed-only carry reads the original job's immutable per-datum
+// TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs
+// pins failed-only replay carry: failed-only carry reads the original job's immutable per-datum
 // results (never mutable live dedup), rejects mismatched execution identity,
 // and reports missing original evidence explicitly.
-func TestThirdAuditFixtureB8FailedOnlyReplayCarriesOnlyOriginalImmutableOutputs(t *testing.T) {
+func TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs(t *testing.T) {
 	identity := client.ExecutionIdentity{
 		PipelineVersion:     1,
 		SpecCommit:          "spec-v1",
@@ -659,9 +660,9 @@ func TestThirdAuditFixtureB8FailedOnlyReplayCarriesOnlyOriginalImmutableOutputs(
 	}
 }
 
-// taFixtureBackfillLayout is one synthetic chunked backfill layout plus a
+// backfillFixtureLayout is one synthetic chunked backfill layout plus a
 // snapshot of every file under <state>/backfills.
-type taFixtureBackfillLayout struct {
+type backfillFixtureLayout struct {
 	d             *daemon
 	manifest      *backfill.Manifest
 	meta          *backfill.PlanMeta
@@ -670,7 +671,7 @@ type taFixtureBackfillLayout struct {
 	totalBytes    int64
 }
 
-func taFixtureSnapshotBackfills(t *testing.T, state string) map[string][]byte {
+func snapshotBackfillFixtureFiles(t *testing.T, state string) map[string][]byte {
 	t.Helper()
 	root := filepath.Join(state, "backfills")
 	out := map[string][]byte{}
@@ -698,7 +699,7 @@ func taFixtureSnapshotBackfills(t *testing.T, state string) map[string][]byte {
 	return out
 }
 
-func taFixtureBuildBackfillLayout(t *testing.T, n int) taFixtureBackfillLayout {
+func buildBackfillFixtureLayout(t *testing.T, n int) backfillFixtureLayout {
 	t.Helper()
 	state := t.TempDir()
 	d := &daemon{state: state, name: "ta-fixture-b9"}
@@ -719,27 +720,27 @@ func taFixtureBuildBackfillLayout(t *testing.T, n int) taFixtureBackfillLayout {
 	if err != nil {
 		t.Fatalf("stat seeded manifest (%d items): %v", n, err)
 	}
-	files := taFixtureSnapshotBackfills(t, state)
+	files := snapshotBackfillFixtureFiles(t, state)
 	var total int64
 	for _, b := range files {
 		total += int64(len(b))
 	}
-	return taFixtureBackfillLayout{
+	return backfillFixtureLayout{
 		d: d, manifest: manifest, meta: meta, files: files,
 		manifestBytes: info.Size(), totalBytes: total,
 	}
 }
 
-// TestThirdAuditFixtureB9BackfillMetadataStaysBoundedInChunkedLayout pins
-// B9 with bounded synthetic fixtures: the manifest/plan are item-count
+// TestBackfillMetadataStaysBoundedInChunkedLayout pins
+// bounded chunked backfill metadata with bounded synthetic fixtures: the manifest/plan are item-count
 // independent, a single-item progress update rewrites only the compact
 // manifest and one bounded progress chunk (never plan chunks or the full
 // record), and the updated item round-trips.
-func TestThirdAuditFixtureB9BackfillMetadataStaysBoundedInChunkedLayout(t *testing.T) {
+func TestBackfillMetadataStaysBoundedInChunkedLayout(t *testing.T) {
 	const smallN = 256
 	const largeN = 1024
-	small := taFixtureBuildBackfillLayout(t, smallN)
-	large := taFixtureBuildBackfillLayout(t, largeN)
+	small := buildBackfillFixtureLayout(t, smallN)
+	large := buildBackfillFixtureLayout(t, largeN)
 
 	if small.manifest.Plan.Total != smallN || small.manifest.Plan.ChunkSize != backfill.DefaultPlanChunkSize ||
 		small.manifest.Plan.Chunks != 1 {
@@ -791,7 +792,7 @@ func TestThirdAuditFixtureB9BackfillMetadataStaysBoundedInChunkedLayout(t *testi
 		t.Fatalf("updated manifest counts = %+v active=%d, want success 1 active 1", updated.Counts, updated.ActiveCount())
 	}
 
-	after := taFixtureSnapshotBackfills(t, large.d.state)
+	after := snapshotBackfillFixtureFiles(t, large.d.state)
 	for rel := range large.files {
 		if _, ok := after[rel]; !ok {
 			t.Fatalf("single-item update removed layout file %q", rel)
@@ -844,12 +845,12 @@ func TestThirdAuditFixtureB9BackfillMetadataStaysBoundedInChunkedLayout(t *testi
 	}
 }
 
-// TestThirdAuditFixtureB10StateOwnershipRegistryGovernsBackupExclusionsAndReset
-// pins B10: every persistent state root is declared and validated, backup
+// TestStateOwnershipRegistryGovernsBackupExclusionsAndReset
+// pins state ownership registry enforcement: every persistent state root is declared and validated, backup
 // inventory/exclusions and reset follow the registry, secret and
 // rebuildable-excluded roots stay out of backups, and undeclared state roots
 // are detected.
-func TestThirdAuditFixtureB10StateOwnershipRegistryGovernsBackupExclusionsAndReset(t *testing.T) {
+func TestStateOwnershipRegistryGovernsBackupExclusionsAndReset(t *testing.T) {
 	if err := stateinventory.Validate(); err != nil {
 		t.Fatalf("state ownership registry validation: %v", err)
 	}

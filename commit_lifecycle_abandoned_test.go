@@ -11,13 +11,13 @@ import (
 	"sandman/internal/store"
 )
 
-// TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit is the permanent C8
-// fixture: a quality-rejected job that opened a normal output commit must
+// TestManagedOutputCommitLifecycleRejectedQualityJobAbandonsManagedOutputCommit is the permanent
+// managed-output-commit lifecycle fixture: a quality-rejected job that opened a normal output commit must
 // not leave an open commit on the production branch. Before the fix the
 // managed output commit stayed open (Finished=false); the post-fix
 // disposition is an explicit terminal abandoned lifecycle with no branch
 // advancement.
-func TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit(t *testing.T) {
+func TestManagedOutputCommitLifecycleRejectedQualityJobAbandonsManagedOutputCommit(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
 		t.Fatal(err)
@@ -85,11 +85,11 @@ func newLifecycleRestartDaemon(dir string) *daemon {
 	}
 }
 
-// TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit covers the crash
+// TestManagedOutputCommitLifecycleStartupRecoveryAbandonsTerminalRejectedOpenCommit covers the crash
 // window between durable terminal rejection and the orchestrator's
 // abandonment call: startup recovery abandons the managed commit without
 // losing its record or blobs.
-func TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit(t *testing.T) {
+func TestManagedOutputCommitLifecycleStartupRecoveryAbandonsTerminalRejectedOpenCommit(t *testing.T) {
 	d, st, dir := ibNewDaemon(t)
 	cm, err := st.StartManagedCommit("recover-pipe", "master", "", "job-recover", "recover-pipe")
 	if err != nil {
@@ -145,9 +145,9 @@ func TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit(t *testi
 	}
 }
 
-// TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput covers startup
+// TestManagedOutputCommitLifecycleManagedCommitRetainedPartialRecoveryUploadsStagedOutput covers startup
 // recovery of a terminal retained partial-output commit.
-func TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput(t *testing.T) {
+func TestManagedOutputCommitLifecycleManagedCommitRetainedPartialRecoveryUploadsStagedOutput(t *testing.T) {
 	d, st, dir := ibNewDaemon(t)
 	cm, err := st.StartManagedCommit("retain-pipe", "master", "", "job-retain", "retain-pipe")
 	if err != nil {
@@ -198,10 +198,10 @@ func TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput(t 
 	}
 }
 
-// TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive pins the abandoned ->
+// TestManagedOutputCommitLifecycleManagedCommitDiscardCleanupIsNonDestructive pins the abandoned ->
 // discarded cleanup acknowledgement: records and blobs remain intact for
 // evidence and operations stay non-destructive.
-func TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive(t *testing.T) {
+func TestManagedOutputCommitLifecycleManagedCommitDiscardCleanupIsNonDestructive(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	_ = d
 	cm, err := st.StartManagedCommit("cleanup-pipe", "master", "", "job-cleanup", "cleanup-pipe")
