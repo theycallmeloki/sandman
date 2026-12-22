@@ -98,7 +98,7 @@ if [ "$transfer_faults" -eq 1 ]; then
     exit 2
   fi
   echo "==> transfer fault qualification scenarios (bounded deterministic; mode=$mode)" >&2
-  CGO_ENABLED=0 go test . -run '^TestTransferQualification' -count=1 -timeout 5m -v
+  CGO_ENABLED=0 scripts/run-selected-tests go test . -run '^TestTransferQualification' -count=1 -timeout 5m -v
   exit $?
 fi
 
@@ -143,7 +143,7 @@ if [ "$mode" = "full" ] && [ -z "${SANDMAN_BENCH_TMPDIR:-}" ]; then
 fi
 
 echo "==> mode=$mode regex=$regex${SANDMAN_BENCH_TMPDIR:+ tmpdir=$SANDMAN_BENCH_TMPDIR}${metrics:+ metrics=$metrics}" >&2
-if ! go test . -run '^$' -bench "$regex" -benchtime=1x -count=1 2>&1 | tee "$log"; then
+if ! scripts/run-selected-tests go test . -run '^$' -bench "$regex" -benchtime=1x -count=1 2>&1 | tee "$log"; then
   exit 1
 fi
 
