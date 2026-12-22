@@ -20,15 +20,19 @@ type OutputStore interface {
 // upload/tombstone all-or-nothing) and the primitive owns the durable
 // journal/head/notify order.
 type Publication struct {
-	Repo         string
-	Branch       string
-	Provenance   []string
-	Open         client.Commit
-	Empty        bool
-	Linear       bool
-	LockRepo     bool
-	Notify       bool
-	Prepare      func(commitID string) error
+	Repo       string
+	Branch     string
+	Provenance []string
+	Open       client.Commit
+	Empty      bool
+	Linear     bool
+	LockRepo   bool
+	Notify     bool
+	Prepare    func(commitID string) error
+	// BeforeFinish runs after Prepare (upload/tombstone) and before the
+	// shared publication primitive finishes the revision, so durable
+	// producer evidence can be sealed before the revision is visible.
+	BeforeFinish func(commitID string, empty bool) error
 	AfterPublish func(cm client.Commit, err error)
 }
 
@@ -50,6 +54,9 @@ type Output struct {
 	Empty      bool
 	Killed     bool
 	Manual     bool
+	// BeforePublish runs after Prepare and before the revision becomes
+	// visible, with any upload/tombstone failure observed by Prepare.
+	BeforePublish func(commitID string, empty bool, publishErr error) error
 	// After runs after the revision is durable (and its repo lock released)
 	// but before downstream notification, so post-publication failures
 	// (statistics, egress, terminal recording) are visible to consumers.
@@ -105,6 +112,11 @@ func (c *Completer) Publish(out Output) (client.Commit, error) {
 			uploadErr = err
 		}
 		return nil
+	}
+	if out.BeforePublish != nil {
+		pub.BeforeFinish = func(commitID string, empty bool) error {
+			return out.BeforePublish(commitID, empty, uploadErr)
+		}
 	}
 	pub.AfterPublish = func(fin client.Commit, finishErr error) {
 		if out.After == nil {

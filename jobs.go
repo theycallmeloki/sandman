@@ -194,6 +194,12 @@ type jobRec struct {
 	// at terminal settlement with the assessment record and never rewritten.
 	AssessmentID   string `json:"assessmentId,omitempty"`
 	AssessmentHash string `json:"assessmentHash,omitempty"`
+	// DispositionID and DispositionHash anchor the immutable producer
+	// disposition under <state>/dispositions/<outputCommit>/job-<jobId>.json.
+	// They are written once no later than output revision visibility and are
+	// never rewritten.
+	DispositionID   string `json:"dispositionId,omitempty"`
+	DispositionHash string `json:"dispositionHash,omitempty"`
 
 	// assessmentDeferred is a builder-only flag used while a settlement path
 	// is about to link evidence (the propagated-failure output commit) before
@@ -545,6 +551,11 @@ func (d *daemon) saveJob(rec *jobRec) (err error) {
 		if err := d.ensureRevisionAssessment(rec); err != nil {
 			return err
 		}
+		// The durable producer disposition is fixed before the terminal job
+		// record (and any managed output revision lifecycle) becomes visible.
+		if err := d.ensureProducerDisposition(rec); err != nil {
+			return err
+		}
 	}
 	b, err := json.Marshal(rec)
 	if err != nil {
@@ -893,6 +904,11 @@ func (d *daemon) reconcileManagedOutputCommits() {
 		rec, err := d.loadJobRec(j.ID)
 		if err != nil {
 			continue
+		}
+		// Crash recovery converges any missing terminal disposition without
+		// overwriting an existing sealed record.
+		if err := d.ensureProducerDisposition(rec); err != nil {
+			log.Printf("job %s: recover producer disposition: %v", rec.ID, err)
 		}
 		pub := ""
 		if rec.Outcome != nil {
@@ -2287,6 +2303,9 @@ func (d *daemon) deleteJob(id string) error {
 		return err
 	}
 	rec, _ := d.loadJobRec(id)
+	if err := d.guardProducerDispositionBeforeDeletion(rec); err != nil {
+		return fmt.Errorf("job %s: persist producer disposition before deletion: %w", id, err)
+	}
 	d.removeJobLogs(id)
 	err := os.RemoveAll(d.jobDir(id))
 	d.deleteJobArtifacts(id)
@@ -2324,6 +2343,27 @@ func (d *daemon) checkMetadata() error {
 			p := filepath.Join(jdir, e.Name(), "job.json")
 			if b, err := os.ReadFile(p); err == nil && !json.Valid(b) {
 				return fmt.Errorf("job record %s is not valid JSON", e.Name())
+			}
+		}
+	}
+	dispDir := d.dispositionsRoot()
+	if commits, err := os.ReadDir(dispDir); err == nil {
+		for _, ce := range commits {
+			if !ce.IsDir() {
+				continue
+			}
+			files, err := os.ReadDir(filepath.Join(dispDir, ce.Name()))
+			if err != nil {
+				continue
+			}
+			for _, fe := range files {
+				if fe.IsDir() || !strings.HasSuffix(fe.Name(), ".json") {
+					continue
+				}
+				b, err := os.ReadFile(filepath.Join(dispDir, ce.Name(), fe.Name()))
+				if err == nil && !json.Valid(b) {
+					return fmt.Errorf("producer disposition %s/%s is not valid JSON", ce.Name(), fe.Name())
+				}
 			}
 		}
 	}

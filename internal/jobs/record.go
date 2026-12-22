@@ -95,7 +95,9 @@ func (r *Recorder) Settle(state, reason, stage string) error {
 	}
 	r.Rec.SetState(state)
 	r.Rec.SetReason(reason)
-	r.Rec.SetFinished(r.now())
+	if r.Rec.Finished() == "" {
+		r.Rec.SetFinished(r.now())
+	}
 	return r.persist(stage)
 }
 
@@ -111,7 +113,9 @@ func (r *Recorder) Succeed(stage string) error {
 		return ErrAlreadyTerminal
 	}
 	r.Rec.SetState(StateSuccess)
-	r.Rec.SetFinished(r.now())
+	if r.Rec.Finished() == "" {
+		r.Rec.SetFinished(r.now())
+	}
 	return r.persist(stage)
 }
 
@@ -157,6 +161,8 @@ func (r *Recorder) PublishFailure(err error, stage string) error {
 	} else if !strings.Contains(r.Rec.Reason(), msg) {
 		r.Rec.SetReason(r.Rec.Reason() + "; publish: " + msg)
 	}
-	r.Rec.SetFinished(r.now())
+	if r.Rec.Finished() == "" {
+		r.Rec.SetFinished(r.now())
+	}
 	return r.persist(stage)
 }

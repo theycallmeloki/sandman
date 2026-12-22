@@ -42,6 +42,7 @@ const (
 	RootPromotions    = "promotions"
 	RootApprovals     = "approvals"
 	RootAssessments   = "assessments"
+	RootDispositions  = "dispositions"
 	RootJournal       = "journal"
 	RootAudit         = "audit"
 	RootRecovery      = "recovery"
@@ -588,6 +589,35 @@ func all() []Entry {
 			Diagnostics:   []string{"sandman check", "sandman doctor", "sandman promote inspect", "sandman storage"},
 			SchemaVersion: 1,
 			Upgrade:       "v1 immutable revision assessment schema; write-once records are never rewritten; unknown newer schema/rules versions are refused as unverified",
+		},
+		{
+			Name:        RootDispositions,
+			Kind:        KindDirectory,
+			Owner:       "producer_disposition.go and internal/disposition",
+			Authority:   Authoritative,
+			Description: "Immutable per-output-commit producer dispositions (dispositions/<outputCommit>/<producer>.json): bounded execution, completeness, publication, quality, input-binding and digest evidence that survives job deletion and history pruning.",
+			Backup:      BackupPolicy{Included: true, Capture: CaptureDirectory},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Disposition records restore with their deterministic ids and sealed hashes; missing or corrupt records are reported and remain fail-closed (unknown), never reconstructed as eligible. Job records are optional because dispositions outlive jobs.",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "Authoritative audit/disposition evidence; never age-pruned, compacted or rewritten by retention.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"records parse as schemaVersion 1 with verified deterministic id and recordHash",
+				"record repo/outputCommit match path and referenced commit record",
+				"owned managed output commit has at least one disposition or an explicit diagnostic violation",
+			},
+			Diagnostics: []string{
+				"sandman check", "sandman doctor", "sandman promote inspect",
+				"sandman explain commit", "sandman storage", "GET /api/v1/provenance/status",
+			},
+			SchemaVersion: 1,
+			Upgrade:       "v1 immutable record schema keyed by output commit and producer; unknown newer schema versions are refused fail-closed; backfill is idempotent",
 		},
 		{
 			Name:        RootJournal,
@@ -1513,7 +1543,7 @@ func GCEligibleRoots(eligible string) []string {
 func RequiredDaemonRoots() []string {
 	return []string{
 		RootRepos, RootTags, RootJobs, RootPipelines, RootDedup, RootLogs,
-		RootSpout, RootTriggers, RootTransactions, RootDeliveries, RootEvents, RootPromotions, RootApprovals, RootAssessments, RootJournal,
+		RootSpout, RootTriggers, RootTransactions, RootDeliveries, RootEvents, RootPromotions, RootApprovals, RootAssessments, RootDispositions, RootJournal,
 		RootAudit, RootRecovery, RootHealth, RootArtifacts, RootBackfills,
 		RootMetadata, RootBackups, RootReplayDedup, RootIndexes, RootSecrets, RootRegistry, RootPeers,
 		RootConnectors,

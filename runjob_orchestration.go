@@ -1767,6 +1767,9 @@ func (f daemonJobSettlementFactory) New(pl pipelineRec, rec *jobRec, outDir stri
 			return origPersist(stage)
 		}
 	}
+	settlement.BeforePublish = func(commitID string, empty bool, publishErr error) error {
+		return f.d.persistProducerDispositionForPublication(rec, pl, commitID, empty, publishErr)
+	}
 	return &daemonJobSettlement{
 		Settlement: settlement,
 		d:          f.d,

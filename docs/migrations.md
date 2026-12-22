@@ -67,6 +67,7 @@ exist.
 | `dedup` | 1 | `0→1` baseline: rebuildable skip memory; torn/invalid content fails open. |
 | `contracts` | 1 | `0→1` baseline: versioned dataset contract definitions, immutable versions, selector bindings, and evaluation records under `contracts/`; schemaVersion 1; newer unknown versions are refused. |
 | `deliveries` | 1 | `0→1` baseline: delivery journal records read-compatible; `.index` is derived. |
+| `dispositions` | 1 | `0→1` baseline: immutable per-output-commit producer dispositions under `dispositions/<outputCommit>/<producer>.json`; settlement and deletion guards write sealed schemaVersion-1 records once, backfill is idempotent, and unknown newer schema versions are refused fail-closed. |
 | `events` | 1 | `0→1` baseline: durable structured event log under `events/` (`schemaVersion: 1` envelope segments, `meta.json` log identity, rebuildable dedupe index, additive `subscriptions/` and `deliveries/` subscription runtime records); missing log initializes and torn active tails truncate; newer record schema versions are refused. |
 | `health` | 1 | `0→1` baseline: durable counters under `health/state.json`; missing/corrupt state resets safely. |
 | `identity` | 1 | `0→1`: create `identity/principals/`, `identity/tokens/`, and the default empty `workspaces/access.json` (schemaVersion 1, version 1) when absent; existing principal/token records and access bindings are preserved (missing record `schemaVersion` is materialized as 1), and newer unknown identity/access schema versions are refused rather than downgraded. |
