@@ -346,7 +346,18 @@ are classified deterministically:
 
 Every user-facing string and embedded Markdown block passes through a
 formatting hook in the script before rendering, so wording or terminology
-rules stay separate from classification.
+rules stay separate from classification. The hooks deterministically remove
+development-history terminology defined in
+[`naming-and-archive-policy.md`](../naming-and-archive-policy.md) from commit
+summaries, qualification blocks, verified-configurations summaries, and
+report-derived limitations while preserving technical content, product audit
+semantics, release/API versions, and false-positive product names. Known
+legacy development command aliases are translated to their behavior-named
+equivalents. A commit whose summary contains only internal development
+narration is omitted from the user-facing sections; the rendered body always
+keeps the full compare link so raw history remains available. Filtering covers
+headings, bullets, table cells, and paragraphs without changing section order,
+the report schema, or workflow wiring.
 The script fails closed on an invalid current qualification registry, an
 unreadable or malformed verified-combinations report, or an invalid override.
 
