@@ -1,0 +1,150 @@
+package cli
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+)
+
+func TestCommandRegistryCoversRegisteredCommands(t *testing.T) {
+	if err := ValidateCommandRegistry(Commands()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCommandRegistryGroups(t *testing.T) {
+	groups := CommandGroups()
+	wantIDs := []CommandGroup{
+		GroupGettingStarted,
+		GroupDevelopingPipelines,
+		GroupWorkingWithData,
+		GroupReleasingData,
+		GroupOperatingSandman,
+	}
+	if len(groups) != len(wantIDs) {
+		t.Fatalf("command groups = %d, want %d", len(groups), len(wantIDs))
+	}
+	for i, id := range wantIDs {
+		if groups[i].ID != id {
+			t.Errorf("group[%d] = %q, want %q", i, groups[i].ID, id)
+		}
+		if strings.TrimSpace(groups[i].Title) == "" || strings.TrimSpace(groups[i].Summary) == "" {
+			t.Errorf("group %q missing title/summary: %+v", id, groups[i])
+		}
+		if len(DefaultCommandRegistry.TopLevelCommands(id)) == 0 {
+			t.Errorf("group %q has no top-level commands", id)
+		}
+	}
+	// Every top-level CLI command belongs to exactly one group.
+	for _, m := range DefaultCommandRegistry.Commands() {
+		if m.Path == "sandman" || strings.Contains(m.Path, " ") {
+			continue
+		}
+		if m.Group == "" {
+			t.Errorf("top-level command %q has no group", m.Path)
+		}
+		if _, ok := DefaultCommandRegistry.Group(m.Group); !ok && !IsCobraGeneratedCommand(m.Path) {
+			t.Errorf("top-level command %q has unknown group %q", m.Path, m.Group)
+		}
+	}
+}
+
+func TestCommandRegistryMetadataExamples(t *testing.T) {
+	cases := []struct {
+		path  string
+		group CommandGroup
+	}{
+		{"init", GroupGettingStarted},
+		{"pipeline", GroupDevelopingPipelines},
+		{"repo list", GroupWorkingWithData},
+		{"promote", GroupReleasingData},
+		{"daemon", GroupOperatingSandman},
+		{"completion", GroupOperatingSandman},
+	}
+	for _, tc := range cases {
+		_, ok := CommandMetadataFor(tc.path)
+		if !ok {
+			t.Fatalf("missing metadata for %q", tc.path)
+		}
+		got, ok := DefaultCommandRegistry.GroupForPath(tc.path)
+		if !ok || got != tc.group {
+			t.Errorf("GroupForPath(%q) = %q, %v; want %q", tc.path, got, ok, tc.group)
+		}
+	}
+	// Aliases and availability are registry metadata.
+	artifacts := MustCommandMetadata("artifacts")
+	if len(artifacts.Aliases) != 1 || artifacts.Aliases[0] != "artifact" {
+		t.Errorf("artifacts aliases = %v, want [artifact]", artifacts.Aliases)
+	}
+	if got := MustCommandMetadata("contract apply").Aliases; len(got) != 1 || got[0] != "create" {
+		t.Errorf("contract apply aliases = %v, want [create]", got)
+	}
+	if got := MustCommandMetadata("federation").Availability; got != AvailabilityExperimental {
+		t.Errorf("federation availability = %q, want %q", got, AvailabilityExperimental)
+	}
+	if got := MustCommandMetadata("init").Availability; got != AvailabilityGA {
+		t.Errorf("init availability = %q, want %q", got, AvailabilityGA)
+	}
+}
+
+func TestCommandRegistryValidationRequiresMetadata(t *testing.T) {
+	undocumented := &cobra.Command{Use: "newverb", Short: "not in registry"}
+	undocumented.AddCommand(&cobra.Command{Use: "child", Short: "also missing"})
+	err := ValidateCommandRegistry(append(Commands(), undocumented))
+	if err == nil {
+		t.Fatal("ValidateCommandRegistry accepted command without metadata")
+	}
+	for _, want := range []string{
+		`registered command "newverb" has no registry metadata`,
+		`registered command "newverb child" has no registry metadata`,
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("validation error %q missing %q", err.Error(), want)
+		}
+	}
+}
+
+func TestApplyCommandMetadataIsAuthoritative(t *testing.T) {
+	cmd := &cobra.Command{
+		Use:     "artifacts",
+		Short:   "stale short",
+		Long:    "stale long",
+		Aliases: []string{"stale"},
+	}
+	ApplyCommandMetadata(cmd)
+	if cmd.Short != MustCommandMetadata("artifacts").Short {
+		t.Errorf("Short = %q, want registry value", cmd.Short)
+	}
+	if len(cmd.Aliases) != 1 || cmd.Aliases[0] != "artifact" {
+		t.Errorf("Aliases = %v, want [artifact]", cmd.Aliases)
+	}
+	if cmd.Long != MustCommandMetadata("artifacts").Long {
+		t.Errorf("Long was not reset to registry value")
+	}
+}
+
+func TestStaticUsageDrivenByRegistry(t *testing.T) {
+	usageText := StaticUsage("registry-state-dir")
+	if !strings.Contains(usageText, MustCommandMetadata("sandman").Short) {
+		t.Error("static usage missing root Short from registry")
+	}
+	if !strings.Contains(usageText, "default registry-state-dir") {
+		t.Error("static usage missing state dir")
+	}
+	for _, m := range DefaultCommandRegistry.Commands() {
+		if m.Static == nil {
+			continue
+		}
+		for _, line := range m.Static.Lines {
+			if !strings.Contains(usageText, line+"\n") {
+				t.Errorf("static usage missing registry line for %q: %q", m.Path, line)
+			}
+		}
+	}
+	// Commands without static metadata stay out of the legacy static surface
+	// until E3/E4 migrate it to grouped help.
+	if strings.Contains(usageText, "\n  init ") {
+		t.Error("static usage unexpectedly includes init without static metadata")
+	}
+}

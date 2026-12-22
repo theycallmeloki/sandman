@@ -201,6 +201,7 @@ func Commands() []*cobra.Command {
 		Use: "version",
 		Run: func(*cobra.Command, []string) { PrintVersion() },
 	})
+	ApplyCommandMetadataTree(cmds)
 	return cmds
 }
 

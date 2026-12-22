@@ -70,10 +70,10 @@ func defaultAddr() string {
 func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "sandman",
-		Short:         "sandman — a naive peer-to-peer docker fabric",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
+	cli.ApplyRootCommandMetadata(root)
 	// --addr also works after the verb (`sandman repo list --addr X`);
 	// the leading-position -addr is consumed by the std flag package
 	root.PersistentFlags().StringVar(&rootAddr, "addr", "", "control-plane address (overrides $SANDMAN_ADDR)")
@@ -126,10 +126,10 @@ func newRootCmd() *cobra.Command {
 		{"update", cmdUpdate},
 	} {
 		c := &cobra.Command{
-			Use:                f.use,
-			DisableFlagParsing: true,
-			Run:                func(_ *cobra.Command, args []string) { f.run(args) },
+			Use: f.use,
+			Run: func(_ *cobra.Command, args []string) { f.run(args) },
 		}
+		cli.ApplyCommandMetadata(c)
 		root.AddCommand(c)
 	}
 	root.AddCommand(cli.Commands()...)
@@ -201,65 +201,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintf(os.Stderr, `sandman — a naive peer-to-peer docker fabric
-
-usage: sandman [flags] <verb> [flags]
-
-global flags:
-  -addr <host:port>   control-plane address (default $SANDMAN_ADDR or 127.0.0.1:4242)
-  -auth-user <user>   HTTP Basic Auth user for the control plane (default $SANDMAN_AUTH_USER)
-  -auth-password <pw> HTTP Basic Auth password (default $SANDMAN_AUTH_PASSWORD;
-                      prefer the env or -auth-password-file to keep it out of argv)
-  -auth-password-file <path>  read the password from a file (default $SANDMAN_AUTH_PASSWORD_FILE)
-  -auth-token <token> control-plane Bearer token for service/session auth (default $SANDMAN_AUTH_TOKEN)
-  -auth-token-file <path> read the Bearer token from a file (default $SANDMAN_AUTH_TOKEN_FILE)
-
-verbs:
-  daemon              run the node side (advertises via mDNS, serves jobs)
-  worker              run an execution host (joins the control plane, executes placed work)
-  run <node> -- <image> <cmd...>   stream a job to a node (ssh-like)
-  run --worker <name> [--env K=V] -- <image> <cmd...>
-                      execute ad hoc on an execution host (registry name)
-  nodes               list the fleet (mDNS browse + registry files)
-  stats               poll every node, emit fleet state as JSONL
-  dashboard           live TUI overview: nodes, containers, cpu/mem
-  attach <name> <addr>    remember a static peer (for non-mDNS networks)
-  detach <name>       forget a static peer
-  update [--check]    check GitHub releases and install the latest build
-  version / -version  print binary and daemon versions
-
-  put                 upload files (cp-like: put <src>... <repo@branch:path>)
-  patch               deliver a git checkout's edits as a delta to a git-input repo
-  get                 fetch files (repo@branch:path), -o writes to a file/dir
-  ls                  list repos, or files in a repo
-  cat                 fetch files to stdout
-  ps                  list jobs (alias for job list)
-  status              one-glance view: daemon, hosts, pipelines, jobs
-  dag [--format json|dot] [--pipeline name] [--json]
-                      pipeline/repo graph, or the subgraph around a pipeline
-  context             validate/list/evaluate an evidence-bound context pack
-                      (local, offline; see docs/context-packs.md)
-
-  repo                create/list/inspect/delete repositories
-  commit              start/finish/list/inspect/delete commits
-  branch              create/list branches
-  file                put/get/list/copy/delete files (repo@branch:path)
-  check               consistency check (fsck analog)
-  pipeline            create/update/list/inspect/delete/start/stop/run/run-cron/extract/edit
-  job                 list/inspect/delete/stop jobs
-  datum               list/inspect/restart datums
-  flush commit <repo@branch>   wait for a commit's downstream jobs
-  secret              create/inspect/list/delete secrets
-  tag                 put/get/list tags
-  logs                pipeline/job logs (--follow streams)
-  transaction         start/finish/delete/list/inspect/resume/stop
-  backup [dest]       snapshot the full control-plane state to a tar.gz
-  reset --yes         destroy every repo and pipeline (state to zero)
-  completion bash|zsh|fish    generate shell completion
-
-flags (per verb):
-  -state <dir>        state directory (default %s)
-`, defaultState())
+	fmt.Fprint(os.Stderr, cli.StaticUsage(defaultState()))
 }
 
 type multiFlag []string
