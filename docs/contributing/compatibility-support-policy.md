@@ -435,14 +435,17 @@ A qualification publishes two outputs:
    it ran. Missing required scenarios are listed explicitly with status
    `missing` and make the report status `fail`; they are never omitted.
 
-The release notes render a user-facing compatibility section from the
-verified-combinations report: which current, previous, oldest-supported,
-mixed-worker, and backup restore combinations were verified, on which
-platform, and where the full report/result artifacts can be inspected.
-Report warnings or failures are stated plainly; internal process labels and
-tracker identifiers do not appear. CI also writes a compact human summary to
-the workflow step summary and uploads the result JSON and retained work
-directory with bounded artifact retention on every outcome.
+`scripts/release-notes.sh` renders the user-facing `Verified configurations`
+release-notes section from the verified-combinations report using
+`scripts/compat-verified-combinations.sh summary`: which current, previous,
+oldest-supported, mixed-worker, and backup restore combinations were verified,
+on which platform, and where the full report/result artifacts can be
+inspected. Report warnings or failures are stated plainly in
+`Known limitations` (and `Verified configurations` shows the report status);
+internal process labels and tracker identifiers do not appear. CI also writes
+a compact human summary to the workflow step summary and uploads the result
+JSON and retained work directory with bounded artifact retention on every
+outcome.
 
 ### 5.4 Naming direction
 

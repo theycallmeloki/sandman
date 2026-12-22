@@ -553,8 +553,17 @@ workflow itself.
 
 The release job builds with the tag baked in (`-X main.Version`),
 checksum-ships `sandman-<os>-<arch>` + `.sha256` for linux/amd64,
-linux/arm64, darwin/amd64, and darwin/arm64, and creates the release with a
-changelog of the commits since the previous tag. All four are static
+linux/arm64, darwin/amd64, and darwin/arm64, and creates the release body with
+`scripts/release-notes.sh` in stable user-facing sections (New functionality,
+Correctness fixes, Operational changes, Compatibility/migrations, Known
+limitations, Verified configurations, and Full change history with the compare
+link). Commits are classified deterministically from conventional types,
+compatibility/migration scopes and paths, and fallback rules; use the
+`Release-Note-Category:` commit trailer (or `--override TARGET=CATEGORY`) and
+`Release-Note-Summary:` to correct a classification or wording explicitly.
+The classification rules are documented in
+[docs/contributing/release-qualification.md](docs/contributing/release-qualification.md#release-note-generation).
+All four binaries are static
 (`CGO_ENABLED=0`) and built on one runner; `make install-release` and
 `sandman update` select the asset by `uname -s`/`uname -m` on the target.
 Fork binary-only releases are supported where repository secrets are absent.

@@ -7,7 +7,9 @@
 #
 # No manual build or upload — the workflow builds with the tag baked in
 # (-X main.Version), checksum-ships the binaries, and creates the
-# release with a changelog of the commits since the previous tag.
+# release notes in user-facing sections from the commits since the previous
+# tag, the declared qualification changes, and the verified-combinations
+# report (scripts/release-notes.sh).
 #
 # Releases cover linux/amd64, linux/arm64, darwin/amd64, and
 # darwin/arm64: the Linux pair for the fleet nodes, the darwin pair for
@@ -448,17 +450,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
-          echo "Automated release $GITHUB_REF_NAME." > /tmp/notes.txt
+          args=(
+            --current-ref "$GITHUB_REF_NAME"
+            --repository "${{ github.repository }}"
+            --verified-combinations release-report/compat-verified-combinations.json
+            --output /tmp/notes.txt
+          )
           if [ -n "$prev" ]; then
-            echo "" >> /tmp/notes.txt
-            echo "## Changes since $prev" >> /tmp/notes.txt
-            git log --oneline --no-merges "$prev..HEAD" >> /tmp/notes.txt || true
-            echo "" >> /tmp/notes.txt
-            if ! ./scripts/qualification-release-notes.sh --previous-ref "$prev" >> /tmp/notes.txt; then
-              echo "qualification release notes generation failed" >&2
-              exit 1
-            fi
+            args+=(--previous-ref "$prev")
+          fi
+          if ! ./scripts/release-notes.sh "${args[@]}"; then
+            echo "release notes generation failed" >&2
+            exit 1
           fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             echo "release $GITHUB_REF_NAME exists; uploading assets"

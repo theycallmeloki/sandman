@@ -76,9 +76,12 @@ Release qualification and operator docs distinguish four evidence layers:
    the isolated baseline script, and [`clean-environment-qualification.md`](clean-environment-qualification.md)
    (`scripts/qualify-clean-env.sh`, scheduled `operator-qualification.yml`)
    publish measured timings/command counts and explicit manual/unrun limits.
-4. **Release and compatibility evidence** — per-release release notes now
-   include declared feature-level changes from
-   `scripts/qualification-release-notes.sh`; the compatibility support window,
+4. **Release and compatibility evidence** — per-release release notes are
+   generated in user-facing sections by `scripts/release-notes.sh`, including
+   declared feature-level changes from
+   `scripts/qualification-release-notes.sh` and the verified compatibility
+   configurations from the `sandman-verified-combinations` report; the
+   compatibility support window,
    required moving scenarios, and result/reporting contract are in
    [`compatibility-support-policy.md`](compatibility-support-policy.md);
    released-binary compatibility evidence lives in
@@ -110,10 +113,12 @@ Release qualification also gates the declared feature qualification levels:
  are stale. Both run in `make release-qualify`, `scripts/release-check.sh`,
  CI `correctness`, and the release workflow's `hygiene` job. During release
  publishing,
- `scripts/qualification-release-notes.sh` compares the registry with the
- previous tag and appends declared level changes to the release notes;
- missing/invalid declarations or stale generated docs fail qualification
- instead of silently re-labeling features.
+ `scripts/release-notes.sh` generates the GitHub release body (see
+ [Release note generation](#release-note-generation)); its
+ `Compatibility/migrations` section contains the declared level changes from
+ `scripts/qualification-release-notes.sh`, which compares the registry with
+ the previous tag. Missing/invalid declarations or stale generated docs fail
+ qualification instead of silently re-labeling features.
 
  `make release-qualify` runs the deterministic gate set:
 lifecycle/state docs policy, historical-execution, promotion-quality
@@ -296,6 +301,67 @@ output, quality contract, placement plan, or search-serving check fails the
 job. The workflow requires only a standard Linux runner (no Docker, network,
 Kubernetes, or GPU); the root Go promotion/rollback/serving fixture remains
 covered by the Go workflow's root test step.
+
+## Release note generation
+
+`.github/workflows/release.yml` calls `scripts/release-notes.sh` for the
+`Publish release` step. The script emits deterministic Markdown suitable for a
+GitHub release body with these stable sections, always present in this order:
+
+| Section | Content |
+|---|---|
+| `New functionality` | Feature commits classified as new user-visible capability. |
+| `Correctness fixes` | Bug, security, and correctness fixes. |
+| `Operational changes` | Performance, CI, build, release, deployment, and operational workflow changes. |
+| `Compatibility/migrations` | Breaking changes, compatibility/migration changes, and the declared feature-qualification changes from `scripts/qualification-release-notes.sh`. |
+| `Known limitations` | Commits or trailers classified as known limitations, plus plain statements of any verified-combinations report failure, missing required scenario, or report error. |
+| `Verified configurations` | The compatibility combinations verified for the release, rendered by `scripts/compat-verified-combinations.sh summary` from the verified-combinations report. |
+| `Full change history` | The full compare link (`https://github.com/<owner>/<repo>/compare/<previous>...<current>`). |
+
+Commits between the previous release tag and the current tag (excluding merges)
+are classified deterministically:
+
+1. **Explicit override.** `--override TARGET=CATEGORY` matches one commit by
+   SHA, SHA prefix, or subject; a `Release-Note-Category: <category>` commit
+   trailer overrides one commit directly. Valid categories are
+   `new-functionality`, `correctness-fixes`, `operational-changes`,
+   `compatibility-migrations`, `known-limitations`, and `skip` (omit from the
+   user-facing sections while keeping it in the full change history). Unknown
+   categories, ambiguous overrides, or overrides that match no commit fail
+   closed. `Release-Note-Summary: <text>` overrides the displayed summary.
+2. **Compatibility and breaking changes.** Breaking-change markers (`!` in a
+   conventional type/scope or a `BREAKING CHANGE:` footer), compatibility or
+   migration scopes, and changes touching migration/compatibility paths
+   classify as `compatibility-migrations`.
+3. **Documentation and tests.** Commits whose changed paths are only
+   documentation, testdata, or test files are omitted from the user-facing
+   sections.
+4. **Conventional types.** `feat` classifies as `new-functionality`; `fix`,
+   `security`, and `revert` as `correctness-fixes`; `perf`, `ci`, `build`,
+   `chore`, and `deps` as `operational-changes`; `docs`, `test`, `style`, and
+   `refactor` are omitted.
+5. **Fallback.** Operational paths classify as `operational-changes`; remaining
+   subjects use deterministic `fix`/`add`/`remove` keyword rules and otherwise
+   fall back to `operational-changes`.
+
+Every user-facing string and embedded Markdown block passes through a
+formatting hook in the script before rendering, so wording or terminology
+rules stay separate from classification.
+The script fails closed on an invalid current qualification registry, an
+unreadable or malformed verified-combinations report, or an invalid override.
+
+Example local generation:
+
+```sh
+scripts/release-notes.sh --self-check
+scripts/release-notes.sh \
+  --previous-ref v0.3.65 --current-ref HEAD \
+  --repository owner/repo \
+  --verified-combinations release-report/compat-verified-combinations.json
+```
+
+The script never changes the verified-combinations report schema, workflow
+required checks, or the required `correctness` pull-request status check.
 
 ## Lifecycle/state documentation policy
 
