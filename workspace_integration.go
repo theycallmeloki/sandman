@@ -352,7 +352,7 @@ func sortedBoolSet(set map[string]bool) []string {
 
 // ---- Promotion environment policy ----
 
-func promotionPolicyForEnvironment(env client.WorkspaceEnvironment) promotion.DestinationPolicy {
+func promotionPolicyForEnvironment(owner client.WorkspaceOwner, env client.WorkspaceEnvironment) promotion.DestinationPolicy {
 	if env.Policies == nil || env.Policies.Promotion == nil {
 		return promotion.DestinationPolicy{}
 	}
@@ -363,6 +363,9 @@ func promotionPolicyForEnvironment(env client.WorkspaceEnvironment) promotion.De
 		AllowEmpty:       p.AllowEmpty,
 		AllowOverride:    p.AllowOverride,
 		RequireContracts: p.RequireContracts,
+		Owner:            owner,
+		ApprovalStages:   append([]client.WorkspaceApprovalStage{}, p.ApprovalStages...),
+		RiskGates:        append([]client.WorkspaceRiskGate{}, p.RiskGates...),
 	}
 }
 
@@ -377,7 +380,7 @@ func (d *daemon) promotionEnvironmentForRepo(repo string) (owner client.Workspac
 	if !ok || (owner.Workspace == client.DefaultWorkspaceName && owner.Environment == client.DefaultEnvironmentName) {
 		return owner, env, policy, nil
 	}
-	return owner, env, promotionPolicyForEnvironment(env), nil
+	return owner, env, promotionPolicyForEnvironment(owner, env), nil
 }
 
 // protectedBranchForRepo reports whether branch is declared protected by the
@@ -628,6 +631,11 @@ func (d *daemon) workspaceEnvironmentHealth(wsName, envName string, now time.Tim
 		}
 	}
 	out.PolicyWarnings = environmentPolicyWarnings(env)
+	out.Approvals = d.approvalHealthForEnvironment(wsName, envName, now)
+	if out.Approvals != nil && len(out.Approvals.PolicyWarnings) > 0 {
+		out.PolicyWarnings = append(out.PolicyWarnings, out.Approvals.PolicyWarnings...)
+	}
+	sort.Strings(out.PolicyWarnings)
 	if !enabled {
 		return out, nil
 	}
@@ -912,6 +920,21 @@ func environmentAlerts(wsName, envName, owner, runbook string, rep client.Worksp
 			}
 		}
 		out = append(out, alert)
+	}
+	if rep.Approvals != nil && rep.Approvals.Pending > 0 {
+		reason := fmt.Sprintf("%d pending approval request(s)", rep.Approvals.Pending)
+		if rep.Approvals.OldestPendingAgeSeconds != nil {
+			reason += "; oldest pending " + formattedDuration(*rep.Approvals.OldestPendingAgeSeconds)
+		}
+		out = append(out, client.HealthAlert{
+			Code:     prefix + "approvals_pending",
+			Title:    "Pending approvals",
+			Status:   client.AlertStatusWarning,
+			Severity: client.AlertSeverityWarning,
+			Reason:   reason,
+			Owner:    owner,
+			Runbook:  runbook,
+		})
 	}
 	return out
 }

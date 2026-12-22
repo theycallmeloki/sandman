@@ -31,6 +31,7 @@ func (d *daemon) registerPromotionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/promotions/by-key/{key}", d.instrument("promotions.byKey", d.promotionByKeyH))
 	mux.HandleFunc("GET /api/v1/promotions/{id}", d.instrument("promotions.inspect", d.promotionInspectH))
 	mux.HandleFunc("GET /api/v1/promotions", d.instrument("promotions.list", d.promotionListH))
+	d.registerApprovalRoutes(mux)
 }
 
 // promotionErrorBody is the structured promotion error payload. It keeps the

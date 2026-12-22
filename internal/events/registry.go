@@ -37,11 +37,12 @@ var subjectKinds = map[string]bool{
 	"job": true, "promotion": true, "quality": true, "contract": true,
 	"dataset": true, "connector": true, "backfill": true, "backup": true,
 	"quota": true, "notification": true, "workspace": true, "environment": true,
-	"node": true, "worker": true, "event": true,
+	"node": true, "worker": true, "event": true, "approval": true,
 }
 
 var actorKinds = map[string]bool{
 	"system": true, "operator": true, "worker": true, "connector": true, "schedule": true,
+	"service": true,
 }
 
 // typeSpec describes the required payload fields for a registered v1 type.
@@ -63,6 +64,9 @@ var RegisteredTypes = []string{
 	"contract.applied", "contract.evaluated",
 	"dataset.drift.detected",
 	"promotion.completed", "promotion.rolled_back",
+	"approval.requested", "approval.stage.approved", "approval.stage.rejected",
+	"approval.approved", "approval.rejected", "approval.expired", "approval.invalidated",
+	"approval.revoked", "approval.cancelled", "approval.consumed",
 	"connector.sync.completed", "connector.sync.failed",
 	"backfill.created", "backfill.started", "backfill.completed", "backfill.failed", "backfill.cancelled",
 	"backup.success", "backup.failure",
@@ -102,17 +106,36 @@ var typeSpecs = map[string]typeSpec{
 		subjectKind: "promotion",
 		required:    []string{"promotionId", "destination", "restoredRevision", "priorHead"},
 	},
-	"backfill.created":    {subjectKind: "backfill", required: []string{"backfillId", "status", "counts"}},
-	"backfill.started":    {subjectKind: "backfill", required: []string{"backfillId", "status", "counts"}},
-	"backfill.completed":  {subjectKind: "backfill", required: []string{"backfillId", "status", "counts"}},
-	"backfill.failed":     {subjectKind: "backfill", required: []string{"backfillId", "status", "counts", "reason"}},
-	"backfill.cancelled":  {subjectKind: "backfill", required: []string{"backfillId", "status", "counts"}},
-	"backup.success":      {subjectKind: "backup", required: []string{"status", "startedAt"}},
-	"backup.failure":      {subjectKind: "backup", required: []string{"status", "startedAt", "reason"}},
-	"worker.registered":   {subjectKind: "worker", required: []string{"worker", "status"}},
-	"worker.drained":      {subjectKind: "worker", required: []string{"worker", "status"}},
-	"worker.undrained":    {subjectKind: "worker", required: []string{"worker", "status"}},
-	"worker.deregistered": {subjectKind: "worker", required: []string{"worker", "status"}},
+	"approval.requested": {
+		subjectKind: "approval",
+		required:    []string{"approvalId", "action", "status", "destination"},
+	},
+	"approval.stage.approved": {
+		subjectKind: "approval",
+		required:    []string{"approvalId", "stage", "decision", "status"},
+	},
+	"approval.stage.rejected": {
+		subjectKind: "approval",
+		required:    []string{"approvalId", "stage", "decision", "status"},
+	},
+	"approval.approved":    {subjectKind: "approval", required: []string{"approvalId", "status"}},
+	"approval.rejected":    {subjectKind: "approval", required: []string{"approvalId", "status"}},
+	"approval.expired":     {subjectKind: "approval", required: []string{"approvalId", "status"}},
+	"approval.invalidated": {subjectKind: "approval", required: []string{"approvalId", "status"}},
+	"approval.revoked":     {subjectKind: "approval", required: []string{"approvalId", "status"}},
+	"approval.cancelled":   {subjectKind: "approval", required: []string{"approvalId", "status"}},
+	"approval.consumed":    {subjectKind: "approval", required: []string{"approvalId", "status"}},
+	"backfill.created":     {subjectKind: "backfill", required: []string{"backfillId", "status", "counts"}},
+	"backfill.started":     {subjectKind: "backfill", required: []string{"backfillId", "status", "counts"}},
+	"backfill.completed":   {subjectKind: "backfill", required: []string{"backfillId", "status", "counts"}},
+	"backfill.failed":      {subjectKind: "backfill", required: []string{"backfillId", "status", "counts", "reason"}},
+	"backfill.cancelled":   {subjectKind: "backfill", required: []string{"backfillId", "status", "counts"}},
+	"backup.success":       {subjectKind: "backup", required: []string{"status", "startedAt"}},
+	"backup.failure":       {subjectKind: "backup", required: []string{"status", "startedAt", "reason"}},
+	"worker.registered":    {subjectKind: "worker", required: []string{"worker", "status"}},
+	"worker.drained":       {subjectKind: "worker", required: []string{"worker", "status"}},
+	"worker.undrained":     {subjectKind: "worker", required: []string{"worker", "status"}},
+	"worker.deregistered":  {subjectKind: "worker", required: []string{"worker", "status"}},
 }
 
 // IsRegistered reports whether t is in the closed v1 event type catalog.

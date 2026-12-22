@@ -143,6 +143,10 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 		return client.PromotionPlan{}, apiErr
 	}
 	downstreamConsistency := d.capturePromotionDownstreamConsistency(destHeadID, src.Rec.ID, destRepo, destBranch, downstream)
+	protectedBranch, protErr := d.protectedBranchForRepo(destRepo, destBranch)
+	if protErr != nil {
+		return client.PromotionPlan{}, promotionErr(500, "internal_error", "resolve protected branch policy: %v", protErr)
+	}
 
 	plan := client.PromotionPlan{
 		SchemaVersion:    promotion.SchemaVersion,
@@ -183,6 +187,10 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 		DownstreamConsistency:   downstreamConsistency,
 		ManagedCommits:          managedCommits,
 		Delivery:                delivery,
+		ProtectedBranch:         protectedBranch,
+	}
+	if apiErr := d.evaluatePromotionApprovalPlan(&plan, policyRes); apiErr != nil {
+		return client.PromotionPlan{}, apiErr
 	}
 	planHash, err := promotion.PlanHash(plan)
 	if err != nil {

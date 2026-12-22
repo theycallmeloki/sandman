@@ -24,6 +24,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"sandman/client"
+	"sandman/internal/approvals"
 )
 
 const (
@@ -106,6 +107,18 @@ func Normalize(def client.Workspace) client.Workspace {
 		}
 		if env.Policies != nil && env.Policies.Branches != nil {
 			sort.Strings(env.Policies.Branches.ProtectedBranches)
+		}
+		if env.Policies != nil && env.Policies.Promotion != nil {
+			for i := range env.Policies.Promotion.ApprovalStages {
+				stage := &env.Policies.Promotion.ApprovalStages[i]
+				sort.Strings(stage.Approvers.Permissions)
+				sort.Strings(stage.Approvers.Roles)
+			}
+			for i := range env.Policies.Promotion.RiskGates {
+				gate := &env.Policies.Promotion.RiskGates[i]
+				sortRiskCriteria(gate.When.Any)
+				sortRiskCriteria(gate.When.All)
+			}
 		}
 		if env.Quotas != nil {
 			sort.Slice(env.Quotas.Overrides, func(i, j int) bool {
@@ -463,6 +476,9 @@ func (v *validator) policies(path string, p *client.WorkspacePolicies) {
 		default:
 			v.add("%s.promotion.validationPolicy: unsupported value %q", path, p.Promotion.ValidationPolicy)
 		}
+		for _, problem := range approvals.ValidatePolicyProblems(p.Promotion.ApprovalStages, p.Promotion.RiskGates) {
+			v.add("%s.promotion.%s", path, problem)
+		}
 	}
 	if p.Contracts != nil {
 		switch p.Contracts.Enforcement {
@@ -485,6 +501,14 @@ func (v *validator) policies(path string, p *client.WorkspacePolicies) {
 			}
 			seen[branch] = true
 		}
+	}
+}
+
+func sortRiskCriteria(conds []client.WorkspaceRiskCondition) {
+	for i := range conds {
+		sort.Strings(conds[i].ActionIn)
+		sort.Strings(conds[i].DownstreamPolicyIn)
+		sort.Strings(conds[i].ValidationOutcomeIn)
 	}
 }
 

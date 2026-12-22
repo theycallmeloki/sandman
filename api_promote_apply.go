@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/approvals"
 	"sandman/internal/promotion"
 	"sandman/internal/stateinventory"
 	"sandman/internal/store"
@@ -218,6 +219,8 @@ type promotionApplyRequestJSON struct {
 	AllowEmpty              bool                             `json:"allowEmpty"`
 	IdempotencyKey          string                           `json:"idempotencyKey"`
 	Override                *client.PromotionOverrideRequest `json:"override"`
+	ApprovalID              string                           `json:"approvalId"`
+	ExpectedApprovalHash    string                           `json:"expectedApprovalHash"`
 }
 
 func decodePromotionApplyRequest(r *http.Request) (client.PromotionApplyRequest, *client.PromotionOverrideRequest, *promotionAPIError) {
@@ -257,6 +260,19 @@ func decodePromotionApplyRequest(r *http.Request) (client.PromotionApplyRequest,
 		DownstreamPolicy:        raw.DownstreamPolicy,
 		AllowEmpty:              raw.AllowEmpty,
 		IdempotencyKey:          raw.IdempotencyKey,
+		ApprovalID:              raw.ApprovalID,
+		ExpectedApprovalHash:    raw.ExpectedApprovalHash,
+	}
+	if req.ApprovalID != "" && !approvals.ValidID(req.ApprovalID) {
+		return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "approvalId must be an approval- approval record id")
+	}
+	if req.ExpectedApprovalHash != "" {
+		if !validApprovalHash(req.ExpectedApprovalHash) {
+			return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "expectedApprovalHash must be a 64-hex lowercase SHA-256 hash")
+		}
+		if req.ApprovalID == "" {
+			return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "expectedApprovalHash requires approvalId")
+		}
 	}
 	if req.Action == "" {
 		req.Action = promotion.ActionPromote
@@ -386,6 +402,8 @@ func (d *daemon) applyPromotionRequest(req client.PromotionApplyRequest, overrid
 		ExpectedPlanHash:        req.ExpectedPlanHash,
 		ValidationPolicy:        req.ValidationPolicy,
 		AllowEmpty:              req.AllowEmpty,
+		ApprovalID:              req.ApprovalID,
+		ExpectedApprovalHash:    req.ExpectedApprovalHash,
 	}
 	if normOverride != nil {
 		identity.OverrideActor = normOverride.Actor
@@ -481,6 +499,21 @@ func (d *daemon) applyNewPromotionLocked(req client.PromotionApplyRequest, srcRe
 	}
 	createdAt := store.Now()
 	rec := promotionRecordFromPlan(plan, req, requestHash, promoID, createdAt)
+	var approvalRec client.ApprovalRecord
+	if plan.Approval != nil && plan.Approval.RequiresApproval {
+		if req.ApprovalID == "" {
+			return client.PromotionRecord{}, promotionErr(http.StatusConflict, "approval_required",
+				"destination environment policy requires approval for stages: %s", approvalStageIDList(plan.Approval.RequiredStages))
+		}
+		ar, apiErr := d.approvalForApply(plan, req.ApprovalID, req.ExpectedApprovalHash, false, promoID, requestHash)
+		if apiErr != nil {
+			return client.PromotionRecord{}, apiErr
+		}
+		approvalRec = ar
+		rec.Approval = approvals.Summary(ar)
+	} else if req.ApprovalID != "" {
+		return client.PromotionRecord{}, promotionErr(http.StatusConflict, "approval_not_required", "approval is not required for this plan")
+	}
 
 	// 1. Expected destination head (required CAS precondition).
 	if req.ExpectedDestinationHead != plan.ExpectedDestinationHead {
@@ -559,6 +592,27 @@ func (d *daemon) applyNewPromotionLocked(req client.PromotionApplyRequest, srcRe
 	}
 	if apiErr := d.promotionInjectedFault(promotionFaultAfterIntent, &rec); apiErr != nil {
 		return client.PromotionRecord{}, apiErr
+	}
+	if approvalRec.ID != "" {
+		consumed, apiErr := d.approvalForApply(plan, req.ApprovalID, req.ExpectedApprovalHash, true, promoID, requestHash)
+		if apiErr != nil {
+			rec.Status = promotion.StatusRejected
+			rec.Error = &client.PromotionRecordError{Code: apiErr.code, Message: apiErr.message}
+			rec.Result = client.PromotionRecordResult{FromHead: rec.Destination.PriorHead, ToHead: rec.Destination.PriorHead}
+			rec.Destination.ResultingHead = rec.Destination.PriorHead
+			rec.CompletedAt = store.Now()
+			if serr := d.savePromotionRecord(&rec); serr != nil {
+				return client.PromotionRecord{}, promotionErr(http.StatusInternalServerError, "persistence_failed", "persist approval refusal: %v", serr)
+			}
+			return client.PromotionRecord{}, apiErr
+		}
+		rec.Approval = approvals.Summary(consumed)
+		// Preserve the approved digest pinned by expectedApprovalHash; the
+		// summary status/consumption link records the lifecycle advance.
+		rec.Approval.ApprovalHash = approvalRec.ApprovalHash
+		if err := d.savePromotionRecord(&rec); err != nil {
+			return client.PromotionRecord{}, promotionErr(http.StatusInternalServerError, "persistence_failed", "persist consumed approval summary: %v", err)
+		}
 	}
 
 	// 7. Branch CAS under the store write lock.
@@ -868,11 +922,14 @@ func promotionStatusForCode(code string) int {
 		return http.StatusNotFound
 	case "source_unfinished", "destination_head_changed", "source_revision_changed", "plan_stale",
 		"idempotency_conflict", "promotion_in_progress", "promotion_aborted",
-		"rollback_unavailable", "rollback_stale", "rollback_restore_unavailable", "source_evidence_unavailable":
+		"rollback_unavailable", "rollback_stale", "rollback_restore_unavailable", "source_evidence_unavailable",
+		"risk_evidence_unavailable", "approval_required", "approval_invalidated", "approval_expired",
+		"approval_consumed", "approval_rejected", "approval_cancelled", "approval_revoked",
+		"approval_not_required", "approval_evidence_unavailable":
 		return http.StatusConflict
-	case "promotion_cross_repo_unsupported", "source_empty", "validation_failed", "validation_unavailable":
+	case "promotion_cross_repo_unsupported", "source_empty", "validation_failed", "validation_unavailable", "risk_gate_blocked":
 		return http.StatusUnprocessableEntity
-	case "persistence_failed", "internal_error":
+	case "persistence_failed", "internal_error", "approval_consume_failed":
 		return http.StatusInternalServerError
 	default:
 		return http.StatusConflict

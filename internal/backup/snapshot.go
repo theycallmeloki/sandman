@@ -64,7 +64,7 @@ func CapturePlan(entries []stateinventory.Entry) ([]stateinventory.Entry, Snapsh
 		metadata = append(metadata, e)
 	}
 	ordered := make([]stateinventory.Entry, 0, len(entries))
-	for _, rank := range []int{10, 20, 30, 50, 100} {
+	for _, rank := range []int{5, 10, 20, 30, 50, 100} {
 		for _, e := range metadata {
 			if metadataCaptureRank(e.Name) == rank {
 				ordered = append(ordered, e)
@@ -96,6 +96,8 @@ func CapturePlan(entries []stateinventory.Entry) ([]stateinventory.Entry, Snapsh
 // Unknown metadata roots keep the default rank and their declaration order.
 func metadataCaptureRank(root string) int {
 	switch root {
+	case stateinventory.RootApprovals:
+		return 5
 	case stateinventory.RootPromotions:
 		return 10
 	case stateinventory.RootDeliveries:

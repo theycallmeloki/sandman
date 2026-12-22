@@ -25,6 +25,8 @@ type PromotionApplyRequest struct {
 	AllowEmpty              bool                      `json:"allowEmpty,omitempty"`
 	IdempotencyKey          string                    `json:"idempotencyKey"`
 	Override                *PromotionOverrideRequest `json:"override,omitempty"`
+	ApprovalID              string                    `json:"approvalId,omitempty"`
+	ExpectedApprovalHash    string                    `json:"expectedApprovalHash,omitempty"`
 }
 
 // PromotionRecordDestination is the audit record's destination snapshot:
@@ -87,6 +89,7 @@ type PromotionRecord struct {
 	Downstream              []PromotionDownstreamEntry       `json:"downstream"`
 	DownstreamConsistency   []PromotionDownstreamConsistency `json:"downstreamConsistency,omitempty"`
 	Delivery                PromotionDelivery                `json:"delivery"`
+	Approval                *PromotionApprovalSummary        `json:"approval,omitempty"`
 	Result                  PromotionRecordResult            `json:"result"`
 	Error                   *PromotionRecordError            `json:"error"`
 	CreatedAt               string                           `json:"createdAt"`

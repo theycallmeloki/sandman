@@ -91,7 +91,7 @@
           "enum": [
             "commit", "branch", "tag", "repo", "pipeline", "job", "promotion",
             "quality", "contract", "dataset", "connector", "backfill", "backup",
-            "quota", "notification", "workspace", "environment", "node", "worker", "event"
+            "quota", "notification", "workspace", "environment", "node", "worker", "event", "approval"
           ]
         },
         "id": { "type": "string", "minLength": 1, "maxLength": 256 },
@@ -108,7 +108,7 @@
       "additionalProperties": false,
       "required": ["kind"],
       "properties": {
-        "kind": { "type": "string", "enum": ["system", "operator", "worker", "connector", "schedule"] },
+        "kind": { "type": "string", "enum": ["system", "operator", "worker", "connector", "schedule", "service"] },
         "id": { "type": "string", "maxLength": 256 },
         "principal": { "type": "string", "maxLength": 256 }
       }
@@ -124,7 +124,7 @@
     },
     "eventTypeCatalog": {
       "type": "string",
-      "description": "v1 registry groups (full payload fields in ADR 0012): commit.finished, branch.created|retargeted|deleted, tag.created|updated|deleted, job.queued|started|success|failure|killed|skipped, pipeline.version.created|state.changed, quality.evaluated, contract.applied|evaluated, dataset.drift.detected, promotion.completed|rolled_back, connector.sync.completed|failed, backfill.created|started|completed|failed|cancelled, backup.success|failure, worker.registered|drained|undrained|deregistered, quota.refused, disk_pressure.paused|resumed, notification.test, event.subscription.created|deleted|expired, event.delivery.dead.",
+      "description": "v1 registry groups (full payload fields in ADR 0012): commit.finished, branch.created|retargeted|deleted, tag.created|updated|deleted, job.queued|started|success|failure|killed|skipped, pipeline.version.created|state.changed, quality.evaluated, contract.applied|evaluated, dataset.drift.detected, promotion.completed|rolled_back, connector.sync.completed|failed, backfill.created|started|completed|failed|cancelled, backup.success|failure, worker.registered|drained|undrained|deregistered, quota.refused, disk_pressure.paused|resumed, notification.test, event.subscription.created|deleted|expired, event.delivery.dead, approval.requested|stage.approved|stage.rejected|approved|rejected|expired|invalidated|revoked|cancelled|consumed.",
       "enum": [
         "commit.finished",
         "branch.created", "branch.retargeted", "branch.deleted",
@@ -135,6 +135,9 @@
         "contract.applied", "contract.evaluated",
         "dataset.drift.detected",
         "promotion.completed", "promotion.rolled_back",
+        "approval.requested", "approval.stage.approved", "approval.stage.rejected",
+        "approval.approved", "approval.rejected", "approval.expired", "approval.invalidated",
+        "approval.revoked", "approval.cancelled", "approval.consumed",
         "connector.sync.completed", "connector.sync.failed",
         "backfill.created", "backfill.started", "backfill.completed", "backfill.failed", "backfill.cancelled",
         "backup.success", "backup.failure",
@@ -229,7 +232,7 @@
               "items": { "type": "string", "maxLength": 128, "pattern": "^(\\*|[a-z][a-z0-9]*(\\.[a-z0-9_]+)*(\\.[*])?|\\*\\.[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*)$" },
               "description": "Exact types or prefix wildcards (prefix.* or *). Empty matches all types."
             },
-            "subjects": { "type": "array", "maxItems": 32, "uniqueItems": true, "items": { "type": "string", "enum": ["commit", "branch", "tag", "repo", "pipeline", "job", "promotion", "quality", "contract", "dataset", "connector", "backfill", "backup", "quota", "notification", "workspace", "environment", "event"] } },
+            "subjects": { "type": "array", "maxItems": 32, "uniqueItems": true, "items": { "type": "string", "enum": ["commit", "branch", "tag", "repo", "pipeline", "job", "promotion", "quality", "contract", "dataset", "connector", "backfill", "backup", "quota", "notification", "workspace", "environment", "event", "approval"] } },
             "repos": { "type": "array", "maxItems": 128, "uniqueItems": true, "items": { "type": "string", "maxLength": 128 } },
             "pipelines": { "type": "array", "maxItems": 128, "uniqueItems": true, "items": { "type": "string", "maxLength": 128 } }
           }

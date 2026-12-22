@@ -31,7 +31,7 @@ func newPromoteCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	cmd.AddCommand(newPromotePlanCmd(), newPromoteApplyCmd(), newPromoteRollbackCmd(), newPromoteInspectCmd(), newPromoteListCmd())
+	cmd.AddCommand(newPromotePlanCmd(), newPromoteApplyCmd(), newPromoteRollbackCmd(), newPromoteInspectCmd(), newPromoteListCmd(), newPromoteApprovalCmd())
 	return cmd
 }
 
@@ -408,6 +408,23 @@ func printPromotionPlan(w io.Writer, p client.PromotionPlan) {
 		}
 	}
 
+	if p.Approval != nil {
+		fmt.Fprintf(w, "approval: requiresApproval=%t policySource=%s policyHash=%s evidenceDigest=%s\n",
+			p.Approval.RequiresApproval, p.Approval.PolicySource, p.Approval.PolicyHash, p.Approval.EvidenceDigest)
+		for _, stage := range p.Approval.RequiredStages {
+			fmt.Fprintf(w, "  required stage %s requiredApprovals=%d expiresAfter=%s\n", stage.ID, stage.RequiredApprovals, stage.ExpiresAfter)
+		}
+		for _, f := range p.Approval.Findings {
+			fmt.Fprintf(w, "  risk gate %s action=%s outcome=%s", f.GateID, f.Action, f.Outcome)
+			if f.Stage != "" {
+				fmt.Fprintf(w, " stage=%s", f.Stage)
+			}
+			if f.Message != "" {
+				fmt.Fprintf(w, " reason=%s", f.Message)
+			}
+			_, _ = fmt.Fprintln(w)
+		}
+	}
 	fmt.Fprintf(w, "delivery: key=%s existing=%t state=%s notify=%t action=%s",
 		p.Delivery.Key, p.Delivery.Existing, p.Delivery.ExistingState, p.Delivery.Notify, p.Delivery.Action)
 	if p.Delivery.Reason != "" {
@@ -421,7 +438,7 @@ func printPromotionPlan(w io.Writer, p client.PromotionPlan) {
 // same --idempotency-key (or the generated key reported in results/failures)
 // reconciles a lost response without a second branch move or delivery.
 func newPromoteApplyCmd() *cobra.Command {
-	var to, expectHead, expectSource, expectPlan, policy, idemKey, overrideActor, overrideReason string
+	var to, expectHead, expectSource, expectPlan, policy, idemKey, overrideActor, overrideReason, approvalID, expectApproval string
 	var allowEmpty, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "apply <source> --to <destination> --expect-head <commit>",
@@ -464,6 +481,17 @@ required and must match the reviewed plan's expectedDestinationHead.`,
 				if expectPlan != "" && !validPromotionPlanHashPin(expectPlan) {
 					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: --expect-plan must be a 64-hex lowercase SHA-256 plan hash"), false)
 				}
+				if approvalID != "" && !validPromotionApprovalID(approvalID) {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: --approval must be an approval- approval record id"), false)
+				}
+				if expectApproval != "" {
+					if !validPromotionApprovalHashPin(expectApproval) {
+						return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: --expect-approval must be a 64-hex lowercase SHA-256 approval hash"), false)
+					}
+					if approvalID == "" {
+						return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: --expect-approval requires --approval"), false)
+					}
+				}
 				normalizedPolicy, err := promotion.NormalizeValidationPolicy(policy)
 				if err != nil {
 					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote apply: %w", err), false)
@@ -492,6 +520,8 @@ required and must match the reviewed plan's expectedDestinationHead.`,
 					AllowEmpty:              allowEmpty,
 					IdempotencyKey:          key,
 					Override:                override,
+					ApprovalID:              approvalID,
+					ExpectedApprovalHash:    expectApproval,
 				})
 				if err != nil {
 					return failPromotionRequestWithKey(cmd, asJSON, "promote apply", err, key)
@@ -516,6 +546,8 @@ required and must match the reviewed plan's expectedDestinationHead.`,
 	cmd.Flags().StringVar(&idemKey, "idempotency-key", "", "persistent apply key; generated 32-hex when omitted")
 	cmd.Flags().StringVar(&overrideActor, "override-actor", "", "explicit audited actor for exceptional promotion override")
 	cmd.Flags().StringVar(&overrideReason, "override-reason", "", "explicit audited reason for exceptional promotion override")
+	cmd.Flags().StringVar(&approvalID, "approval", "", "approved approval record id authorizing this promotion when policy requires it")
+	cmd.Flags().StringVar(&expectApproval, "expect-approval", "", "optional expected approval hash pin")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable promotion audit record JSON document")
 	productFlagErrors(cmd, &asJSON)
 	return cmd
@@ -526,7 +558,7 @@ required and must match the reviewed plan's expectedDestinationHead.`,
 // revision. Rollback never notifies downstream pipelines and is never chained
 // recursively (a second rollback is refused until a new promotion applies).
 func newPromoteRollbackCmd() *cobra.Command {
-	var promotionID, expectHead, expectPlan, policy, downstream, idemKey string
+	var promotionID, expectHead, expectPlan, policy, downstream, idemKey, approvalID, expectApproval string
 	var dryRun, allowEmpty, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "rollback <destination>",
@@ -612,6 +644,17 @@ and failure envelopes.`,
 				if strings.TrimSpace(expectHead) == "" {
 					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote rollback: --expect-head <commit> is required"), false)
 				}
+				if approvalID != "" && !validPromotionApprovalID(approvalID) {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote rollback: --approval must be an approval- approval record id"), false)
+				}
+				if expectApproval != "" {
+					if !validPromotionApprovalHashPin(expectApproval) {
+						return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote rollback: --expect-approval must be a 64-hex lowercase SHA-256 approval hash"), false)
+					}
+					if approvalID == "" {
+						return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("promote rollback: --expect-approval requires --approval"), false)
+					}
+				}
 				key := idemKey
 				if key == "" {
 					key, err = generatePromotionIdempotencyKey()
@@ -631,6 +674,8 @@ and failure envelopes.`,
 					DownstreamPolicy:        normalizedDownstream,
 					AllowEmpty:              allowEmpty,
 					IdempotencyKey:          key,
+					ApprovalID:              approvalID,
+					ExpectedApprovalHash:    expectApproval,
 				})
 				if err != nil {
 					return failPromotionRequestWithKey(cmd, asJSON, "promote rollback", err, key)
@@ -654,6 +699,8 @@ and failure envelopes.`,
 	cmd.Flags().StringVar(&downstream, "downstream", promotion.DownstreamNone, "rollback downstream policy: none, recompute, or restore")
 	cmd.Flags().BoolVar(&allowEmpty, "allow-empty", false, "explicitly allow an empty rollback revision")
 	cmd.Flags().StringVar(&idemKey, "idempotency-key", "", "persistent rollback key; generated 32-hex when omitted")
+	cmd.Flags().StringVar(&approvalID, "approval", "", "approved approval record id authorizing this rollback when policy requires it")
+	cmd.Flags().StringVar(&expectApproval, "expect-approval", "", "optional expected approval hash pin")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable promotion audit/plan JSON document")
 	productFlagErrors(cmd, &asJSON)
 	return cmd
@@ -862,6 +909,16 @@ func printPromotionRecord(w io.Writer, rec client.PromotionRecord) {
 		}
 		if e.Inconsistent {
 			fmt.Fprintf(w, "    inconsistent: currentOutput=%s %s\n", e.CurrentOutputRevision, e.InconsistentReason)
+		}
+	}
+	if rec.Approval != nil {
+		fmt.Fprintf(w, "approval: id=%s status=%s hash=%s policyHash=%s evidenceDigest=%s\n",
+			rec.Approval.ID, rec.Approval.Status, rec.Approval.ApprovalHash, rec.Approval.PolicyHash, rec.Approval.EvidenceDigest)
+		if rec.Approval.ConsumedByPromotion != "" {
+			fmt.Fprintf(w, "  consumedBy=%s at=%s\n", rec.Approval.ConsumedByPromotion, rec.Approval.ConsumedAt)
+		}
+		for _, stage := range rec.Approval.Stages {
+			fmt.Fprintf(w, "  stage %s status=%s decisions=%d\n", stage.ID, stage.Status, len(stage.Decisions))
 		}
 	}
 	fmt.Fprintf(w, "delivery: key=%s existing=%t state=%s notify=%t action=%s",

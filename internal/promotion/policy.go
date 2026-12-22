@@ -16,6 +16,11 @@ type DestinationPolicy struct {
 	AllowEmpty       bool
 	AllowOverride    bool
 	RequireContracts bool
+	// Owner identifies the destination workspace/environment scope used by
+	// approval policy hashing.
+	Owner          client.WorkspaceOwner
+	ApprovalStages []client.WorkspaceApprovalStage
+	RiskGates      []client.WorkspaceRiskGate
 }
 
 // PolicyResolution is the effective destination policy for one promotion
@@ -29,6 +34,11 @@ type PolicyResolution struct {
 	// when an explicit workspace environment policy exists, destination_default
 	// for the legacy request-only scope.
 	PolicySource string
+	// Owner carries the destination workspace/environment for approval policy
+	// hashing and record scope.
+	Owner          client.WorkspaceOwner
+	ApprovalStages []client.WorkspaceApprovalStage
+	RiskGates      []client.WorkspaceRiskGate
 }
 
 // PolicyError is a structured destination-policy refusal. Code is stable and
@@ -90,6 +100,9 @@ func ResolveDestinationPolicy(env DestinationPolicy, requestedPolicy string, all
 		ValidationPolicy: EffectiveValidationPolicy(envPolicy, requestedPolicy),
 		AllowEmpty:       allowEmpty || (env.Present && env.AllowEmpty),
 		OverrideAllowed:  true,
+		Owner:            env.Owner,
+		ApprovalStages:   append([]client.WorkspaceApprovalStage{}, env.ApprovalStages...),
+		RiskGates:        append([]client.WorkspaceRiskGate{}, env.RiskGates...),
 	}
 	if env.Present {
 		res.PolicySource = "destination_environment"

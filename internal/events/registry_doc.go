@@ -21,6 +21,7 @@ func RegistryDocument() client.EventTypeRegistry {
 		"contract":      "contract",
 		"dataset":       "dataset",
 		"promotion":     "promotion",
+		"approval":      "approval",
 		"connector":     "connector",
 		"backfill":      "backfill",
 		"backup":        "backup",
