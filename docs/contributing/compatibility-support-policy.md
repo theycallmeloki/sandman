@@ -185,7 +185,13 @@ individually qualified and must not be cited as tested.
   tags are outside the resolved moving window is labeled manual or historical
   and is not release qualification.
 - The fixed pair is selected by an explicit baseline mode or label
-  (`fixed-baseline-v0.3.30-v0.3.31`), not by moving-mode discovery.
+  (`fixed-baseline-v0.3.30-v0.3.31`), not by moving-mode discovery. Fixed
+  baseline selection is permanent: it validates the pinned `v0.3.30`/`v0.3.31`
+  release fixtures for the selected platform offline, never reads release
+  metadata or the network, is unaffected by moving-window settings such as
+  `--minimum-isolation-tag`, and fails closed on missing/invalid fixtures or
+  attempts to retarget it with `--previous`, `--current`,
+  `--oldest-supported`, or a conflicting moving scenario.
 
 ### 2.5 Platform scope
 

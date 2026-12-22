@@ -118,9 +118,12 @@ flags:
                                previous-daemon-current-worker,
                                historical-backup-to-current,
                                fixed-historical-regression-pair
-  --fixed-baseline             alias for --scenario fixed-historical-regression-pair
-  --previous TAG               explicit previous/released override (N-1 role)
-  --current TAG                explicit current override (N role)
+  --fixed-baseline             alias for --scenario fixed-historical-regression-pair;
+                               never reads release metadata or the network
+  --previous TAG               explicit previous/released override (N-1 role;
+                               the fixed baseline refuses retargeting)
+  --current TAG                explicit current override (N role; the fixed
+                               baseline refuses retargeting)
   --oldest-supported TAG       explicit oldest-supported override (N-2 role)
   --source SOURCE              releases | tags | metadata (default: metadata when
                                --releases-file is set, else releases)
@@ -596,7 +599,11 @@ def select_plan(opts):
         try:
             for tag in (prev_tag, curr_tag):
                 fixture = load_fixture(opts["fixtures_dir"], tag, platform)
-                check_isolation(tag, fixture, opts["minimum_isolation_tag"])
+                # The fixed baseline is permanently pinned and independent of
+                # moving-window configuration; only an explicit fixture
+                # harnessIsolation=false or the pinned pair's own minimum can
+                # reject it.
+                check_isolation(tag, fixture, DEFAULT_MIN_ISOLATION_TAG)
         except Blocked as exc:
             return blocked_plan(opts, scenario, "fixed-baseline", "fixed-baseline",
                                 overrides, None, DEFAULT_BASELINE, prev_tag, curr_tag, exc)

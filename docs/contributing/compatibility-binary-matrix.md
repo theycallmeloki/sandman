@@ -33,6 +33,12 @@ single-host observations, not thresholds).
 # Full matrix against the default v0.3.30 -> v0.3.31 pair (downloads assets).
 scripts/compat-matrix.sh --results /tmp/compat-results.json
 
+# Explicit fixed historical regression baseline: same pinned pair, selected
+# offline without release discovery or metadata access.
+scripts/compat-matrix.sh --fixed-baseline --results /tmp/compat-results.json
+scripts/compat-matrix-select.sh select --fixed-baseline --platform linux-amd64
+scripts/compat-matrix.sh --scenario fixed-historical-regression-pair --print-selection
+
 # Reuse a verified download cache and retain logs/case outputs for inspection.
 scripts/compat-matrix.sh \
   --cache-dir /tmp/sandman-compat-cache \
@@ -77,7 +83,9 @@ Requirements: Bash 4+, `curl`, `awk`, `sed`, `grep`, `tr`, `wc`, and either
 `sha256sum` or `shasum`. `python3` is required for dynamic release discovery
 and moving-scenario selection (`scripts/compat-matrix-select.sh`); the default
 fixed baseline and legacy explicit tag overrides do not fetch release
-metadata. `python3` or `perl` is used when present to pick a free loopback
+metadata. Fixed baseline selection still validates the pinned release fixtures
+for the selected platform offline and fails closed when a fixture is missing,
+invalid, or lacks that platform's sha256. `python3` or `perl` is used when present to pick a free loopback
 port and parse small JSON diagnostics; there are shell fallbacks. `docker`
 with a local copy of `--active-job-image` is required only
 for the active-job cancellation/retry and rolling-drain cases; when Docker or
@@ -91,8 +99,8 @@ Flags:
 
 | Flag | Meaning |
 | --- | --- |
-| `--scenario NAME` | Select a behavior scenario: `previous-release-to-current`, `oldest-supported-to-current`, `current-daemon-previous-worker`, `previous-daemon-current-worker`, `historical-backup-to-current`, or `fixed-historical-regression-pair`. Moving scenarios resolve the support window through `scripts/compat-matrix-select.sh`. |
-| `--fixed-baseline` | Alias for `--scenario fixed-historical-regression-pair`; the default when no scenario or tag override is supplied. The fixed pair `v0.3.30` -> `v0.3.31` is never retargeted. |
+| `--scenario NAME` | Select a behavior scenario: `previous-release-to-current`, `oldest-supported-to-current`, `current-daemon-previous-worker`, `previous-daemon-current-worker`, `historical-backup-to-current`, or `fixed-historical-regression-pair`. Moving scenarios resolve the support window through `scripts/compat-matrix-select.sh`; the fixed scenario selects the pinned pair offline. |
+| `--fixed-baseline` | Alias for `--scenario fixed-historical-regression-pair`; the default when no scenario or tag override is supplied. The fixed pair `v0.3.30` -> `v0.3.31` is never retargeted and its selection never reads release metadata or the network. |
 | `--previous TAG`, `--current TAG` | Release tags (fixed defaults `v0.3.30`, `v0.3.31`). Each selected tag needs a pinned fixture `release-<tag>.json` in the fixtures directory. Explicit overrides label the run `explicit-manual`. |
 | `--oldest-supported TAG` | Explicit oldest-supported (`N-2`) tag override for oldest-supported/backup scenarios. |
 | `--source SOURCE` | Discovery source: `releases`, `tags`, or `metadata`. Defaults to `metadata` with `--releases-file`, otherwise `releases`. |
@@ -125,8 +133,15 @@ fewer than three exist.
 Scenario selection is deterministic and fails closed with a named limitation
 when a required release lacks a pinned platform fixture, lacks published
 asset/checksum metadata (releases source), or predates the harness isolation
-flags. The fixed pair is selected only by the default/baseline mode, never by
-moving discovery. Explicit `--previous`/`--current`/`--oldest-supported`
+flags. The fixed historical regression pair (`fixed-baseline-v0.3.30-v0.3.31`)
+is selected only by the default/baseline mode (`--fixed-baseline` or
+`--scenario fixed-historical-regression-pair`), never by moving discovery. Its
+selection is permanent and independent of discovery metadata, network access,
+and moving-window configuration such as `--minimum-isolation-tag`; it
+validates the pinned `v0.3.30`/`v0.3.31` fixtures for the selected platform
+offline and refuses retargeting via `--previous`, `--current`, or
+`--oldest-supported`, as well as conflicting moving scenario selection.
+Explicit `--previous`/`--current`/`--oldest-supported`
 overrides remain available; runs using them are labeled `explicit-manual`.
 `--scenario` also works directly with the harness, which records the
 scenario, selection mode/source/overrides, resolved support window, and
@@ -400,7 +415,7 @@ Versioned compatibility evidence is anchored to release fixtures in
 | Evidence level | Releases / pairs | What is verified | Not claimed |
 | --- | --- | --- | --- |
 | Actual released-binary pair | `v0.3.30` ↔ `v0.3.31` (`linux-amd64`, 43 cases; 33 pass, 8 expected-fail, 2 unsupported depending on Docker availability) | Real downloaded/checksum-verified binaries, isolated daemons/workers, CLI/daemon and worker/daemon negotiation, mixed-version rolling upgrade, previous state/backup migration/restore/execution, current-state rollback/refusal | Arbitrary older releases; other platforms in CI (platform flag supported locally when a fixture/host exists) |
-| Offline deterministic self-test | Stub release pairs and mocked release metadata generated by `scripts/compat-matrix-test.sh` (`scripts/compat-matrix-select-test.sh` runs first) | Full matrix lifecycle, result schema, cache/reverification, tamper rejection, worker/host/drain/backup paths; release discovery, support-window resolution, six scenario selections, explicit overrides, fail-closed limitations, and selection result fields | Real Go binary behavior (covered by the pair above) |
+| Offline deterministic self-test | Stub release pairs and mocked release metadata generated by `scripts/compat-matrix-test.sh` (`scripts/compat-matrix-select-test.sh` runs first) | Full matrix lifecycle, result schema, cache/reverification, tamper rejection, worker/host/drain/backup paths; release discovery, support-window resolution, six scenario selections, explicit overrides, fail-closed limitations, fixed baseline selection/retarget refusal/offline fixture validation, and selection result fields | Real Go binary behavior (covered by the pair above) |
 | Contract/fixture matrix | Pre-framework `v0.3.9`–`v0.3.21` and protocol/wire contracts | Compatibility contracts in `docs/reference/compatibility.md` and Go fixture tests (`TestCompatibilityMatrix*`) | Starting those old binaries (they predate `-no-mdns`/`-bind` isolation) |
 | Live Kubernetes rollout evidence | Active cluster fleet, `scripts/rollout-worker.sh` / `scripts/rolling-upgrade-smoke.sh` | Drain/delete/ready/undrain ordering, legacy worker compatibility, final host versions | Captured by released-binary harness (Kubernetes rollout is operator-run separate evidence) |
 
