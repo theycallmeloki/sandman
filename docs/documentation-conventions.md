@@ -178,6 +178,7 @@ Review triggers and required updates:
 ## Related documents
 
 - [Sandman documentation home](README.md)
+- [Documentation style and navigation guide](contributing/documentation-style-and-navigation.md)
 - [Naming and engineering-archive policy](naming-and-archive-policy.md)
 - [Public/private boundary policy](contributing/public-private-boundary.md)
 - [Cross-release compatibility matrix](reference/compatibility.md)
