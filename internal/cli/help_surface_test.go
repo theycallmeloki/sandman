@@ -405,80 +405,6 @@ func TestCLIHelpKnownGapFlagHelpStream(t *testing.T) {
 	t.Logf("known gap: -h/--help emit static usage on stderr (exit 0); `sandman help` emits cobra help on stdout")
 }
 
-// knownGapBlankTopLevel are the top-level commands with missing Short text in
-// `sandman help` today. They are fleet/runtime verbs added outside
-// internal/cli (plus version) who have no Short description.
-var knownGapBlankTopLevel = []string{
-	"attach",
-	"daemon",
-	"dashboard",
-	"detach",
-	"nodes",
-	"run",
-	"stats",
-	"update",
-	"version",
-	"worker",
-}
-
-// knownGapBlankSubcommands are data-plane subcommands with blank Short text
-// today. Most are older repo/commit/branch/file/job/datum/pipeline/secret/
-// tag/transaction verbs built without Short descriptions.
-var knownGapBlankSubcommands = []string{
-	"branch create",
-	"branch delete",
-	"branch inspect",
-	"branch list",
-	"commit delete",
-	"commit finish",
-	"commit inspect",
-	"commit list",
-	"commit start",
-	"datum inspect",
-	"datum list",
-	"datum restart",
-	"file copy",
-	"file delete",
-	"file get",
-	"file inspect",
-	"file list",
-	"file put",
-	"flush commit",
-	"job delete",
-	"job inspect",
-	"job list",
-	"job restart-datum",
-	"job stop",
-	"pipeline delete",
-	"pipeline edit",
-	"pipeline extract",
-	"pipeline inspect",
-	"pipeline list",
-	"pipeline run",
-	"pipeline run-cron",
-	"pipeline start",
-	"pipeline stop",
-	"repo create",
-	"repo delete",
-	"repo inspect",
-	"repo list",
-	"secret create",
-	"secret delete",
-	"secret inspect",
-	"secret list",
-	"tag delete",
-	"tag get",
-	"tag list",
-	"tag put",
-	"transaction delete",
-	"transaction finish",
-	"transaction inspect",
-	"transaction list",
-	"transaction resume",
-	"transaction start",
-	"transaction stop",
-}
-
 func blankSubcommandDescriptions() []string {
 	var out []string
 	var walk func(c *cobra.Command, path string)
@@ -504,8 +430,9 @@ func blankSubcommandDescriptions() []string {
 	return out
 }
 
-// TestCLIHelpKnownGapBlankDescriptions records missing Short descriptions on
-// the root and data-plane command tree. Strict mode requires none to remain.
+// TestCLIHelpKnownGapBlankDescriptions enforces that every visible top-level
+// and nested command exposes a non-empty Short description in normal and
+// strict runs alike. Descriptions are filled from the command registry.
 func TestCLIHelpKnownGapBlankDescriptions(t *testing.T) {
 	rootHelp := runHelpSurface(t, "help")
 	top := parseCobraAvailableCommands(rootHelp.Stdout)
@@ -519,24 +446,12 @@ func TestCLIHelpKnownGapBlankDescriptions(t *testing.T) {
 
 	blankSub := blankSubcommandDescriptions()
 
-	if helpSurfaceStrict() {
-		if len(blankTop) > 0 {
-			t.Errorf("strict: top-level commands with blank descriptions: %v", blankTop)
-		}
-		if len(blankSub) > 0 {
-			t.Errorf("strict: subcommands with blank descriptions: %v", blankSub)
-		}
-		return
+	if len(blankTop) > 0 {
+		t.Errorf("top-level commands with blank descriptions: %v", blankTop)
 	}
-	// TODO(sandman-4c0g help discoverability): fill in Short descriptions and
-	// then update these expectations to empty.
-	if !reflect.DeepEqual(blankTop, knownGapBlankTopLevel) {
-		t.Errorf("known-gap top-level blank descriptions changed:\n got: %v\nwant: %v", blankTop, knownGapBlankTopLevel)
+	if len(blankSub) > 0 {
+		t.Errorf("subcommands with blank descriptions: %v", blankSub)
 	}
-	if !reflect.DeepEqual(blankSub, knownGapBlankSubcommands) {
-		t.Errorf("known-gap subcommand blank descriptions changed:\n got: %v\nwant: %v", blankSub, knownGapBlankSubcommands)
-	}
-	t.Logf("known gap: %d blank top-level descriptions, %d blank subcommand descriptions", len(blankTop), len(blankSub))
 }
 
 // staticUsageListsCommand reports whether the static main.go usage text lists

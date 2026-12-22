@@ -13,6 +13,32 @@ func TestCommandRegistryCoversRegisteredCommands(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryDescriptionsNonEmpty(t *testing.T) {
+	for _, m := range DefaultCommandRegistry.Commands() {
+		if strings.TrimSpace(m.Short) == "" {
+			t.Errorf("command metadata %q has empty Short description", m.Path)
+		}
+		if strings.TrimSpace(m.Synopsis()) == "" {
+			t.Errorf("command metadata %q has empty synopsis", m.Path)
+		}
+	}
+}
+
+func TestCommandRegistryValidationRejectsBlankDescription(t *testing.T) {
+	registry := newCommandRegistry(commandGroupInfo, []CommandMetadata{
+		{Path: "sandman", Short: "root"},
+		{Path: "repo", Group: GroupWorkingWithData, Short: "manage repositories"},
+		{Path: "repo list"},
+	})
+	err := validateRegistry(registry)
+	if err == nil {
+		t.Fatal("registry validation accepted command metadata with blank Short description")
+	}
+	if !strings.Contains(err.Error(), `"repo list" has empty Short description`) {
+		t.Fatalf("validation error %q missing blank description problem", err.Error())
+	}
+}
+
 func TestCommandRegistryGroups(t *testing.T) {
 	groups := CommandGroups()
 	wantIDs := []CommandGroup{
