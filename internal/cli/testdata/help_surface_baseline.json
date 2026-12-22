@@ -67,6 +67,26 @@
       "stderr": ""
     },
     {
+      "name": "help_validate",
+      "args": [
+        "help",
+        "validate"
+      ],
+      "exitCode": 0,
+      "stdout": "Validate a project definition file locally (no daemon required).\nChecks the schema strictly: unknown fields, missing required fields,\nduplicate names, unresolved input/image/resource/secret references,\nmalformed resource/GPU quantities and secret references, and rejects\nliteral secret values. See docs/project-definition.md.\n\nUsage:\n  sandman validate <file> [flags]\n\nFlags:\n  -h, --help   help for validate\n      --json   emit the stable JSON validation report\n\nGlobal Flags:\n      --addr string                 control-plane address (overrides $SANDMAN_ADDR)\n      --auth-password string        control-plane HTTP Basic Auth password (prefer $SANDMAN_AUTH_PASSWORD or --auth-password-file)\n      --auth-password-file string   read the control-plane HTTP Basic Auth password from a file\n      --auth-token string           control-plane Bearer token (overrides $SANDMAN_AUTH_TOKEN)\n      --auth-token-file string      read the control-plane Bearer token from a file (default $SANDMAN_AUTH_TOKEN_FILE)\n      --auth-user string            control-plane HTTP Basic Auth user (overrides $SANDMAN_AUTH_USER)\n",
+      "stderr": ""
+    },
+    {
+      "name": "help_apply",
+      "args": [
+        "help",
+        "apply"
+      ],
+      "exitCode": 0,
+      "stdout": "Validate a declarative project definition (sandman.yaml) and apply it\nto the control plane. Missing repositories and pipeline creates/updates\nare applied atomically in one server-side deployment transaction;\nmissing secrets block apply, concurrent drift is refused, and a definite\nrejection leaves no partial deployment. An ambiguous or lost response\nnever deletes deployed repositories: retry with the same\n--idempotency-key to discover the original deployment result. Rerunning\nagainst unchanged state is a no-op. See docs/project-definition.md.\n\nUsage:\n  sandman apply <file> [flags]\n\nFlags:\n      --context string           named deployment context from .sandman/contexts.yaml\n      --contexts-file string     path to contexts file (default .sandman/contexts.yaml beside the project file)\n      --environment string       logical environment from .sandman/workspace.yaml bindings\n  -h, --help                     help for apply\n      --idempotency-key string   persistent deployment key used to retry/discover an existing outcome\n      --json                     emit the stable JSON apply result\n\nGlobal Flags:\n      --addr string                 control-plane address (overrides $SANDMAN_ADDR)\n      --auth-password string        control-plane HTTP Basic Auth password (prefer $SANDMAN_AUTH_PASSWORD or --auth-password-file)\n      --auth-password-file string   read the control-plane HTTP Basic Auth password from a file\n      --auth-token string           control-plane Bearer token (overrides $SANDMAN_AUTH_TOKEN)\n      --auth-token-file string      read the control-plane Bearer token from a file (default $SANDMAN_AUTH_TOKEN_FILE)\n      --auth-user string            control-plane HTTP Basic Auth user (overrides $SANDMAN_AUTH_USER)\n",
+      "stderr": ""
+    },
+    {
       "name": "help_promote",
       "args": [
         "help",
@@ -124,6 +144,26 @@
       ],
       "exitCode": 0,
       "stdout": "Compare a declarative project definition (sandman.yaml) with live\ncontrol-plane state without mutating anything. Reports new repositories,\npipeline creates/updates with versions, missing secrets, resource\nrequirements, affected downstream pipelines, and likely reprocessing.\nSee docs/project-definition.md.\n\nUsage:\n  sandman plan <file> [flags]\n\nFlags:\n      --context string         named deployment context from .sandman/contexts.yaml\n      --contexts-file string   path to contexts file (default .sandman/contexts.yaml beside the project file)\n      --environment string     logical environment from .sandman/workspace.yaml bindings\n  -h, --help                   help for plan\n      --json                   emit the stable JSON plan\n\nGlobal Flags:\n      --addr string                 control-plane address (overrides $SANDMAN_ADDR)\n      --auth-password string        control-plane HTTP Basic Auth password (prefer $SANDMAN_AUTH_PASSWORD or --auth-password-file)\n      --auth-password-file string   read the control-plane HTTP Basic Auth password from a file\n      --auth-token string           control-plane Bearer token (overrides $SANDMAN_AUTH_TOKEN)\n      --auth-token-file string      read the control-plane Bearer token from a file (default $SANDMAN_AUTH_TOKEN_FILE)\n      --auth-user string            control-plane HTTP Basic Auth user (overrides $SANDMAN_AUTH_USER)\n",
+      "stderr": ""
+    },
+    {
+      "name": "validate_--help",
+      "args": [
+        "validate",
+        "--help"
+      ],
+      "exitCode": 0,
+      "stdout": "Validate a project definition file locally (no daemon required).\nChecks the schema strictly: unknown fields, missing required fields,\nduplicate names, unresolved input/image/resource/secret references,\nmalformed resource/GPU quantities and secret references, and rejects\nliteral secret values. See docs/project-definition.md.\n\nUsage:\n  sandman validate <file> [flags]\n\nFlags:\n  -h, --help   help for validate\n      --json   emit the stable JSON validation report\n\nGlobal Flags:\n      --addr string                 control-plane address (overrides $SANDMAN_ADDR)\n      --auth-password string        control-plane HTTP Basic Auth password (prefer $SANDMAN_AUTH_PASSWORD or --auth-password-file)\n      --auth-password-file string   read the control-plane HTTP Basic Auth password from a file\n      --auth-token string           control-plane Bearer token (overrides $SANDMAN_AUTH_TOKEN)\n      --auth-token-file string      read the control-plane Bearer token from a file (default $SANDMAN_AUTH_TOKEN_FILE)\n      --auth-user string            control-plane HTTP Basic Auth user (overrides $SANDMAN_AUTH_USER)\n",
+      "stderr": ""
+    },
+    {
+      "name": "apply_--help",
+      "args": [
+        "apply",
+        "--help"
+      ],
+      "exitCode": 0,
+      "stdout": "Validate a declarative project definition (sandman.yaml) and apply it\nto the control plane. Missing repositories and pipeline creates/updates\nare applied atomically in one server-side deployment transaction;\nmissing secrets block apply, concurrent drift is refused, and a definite\nrejection leaves no partial deployment. An ambiguous or lost response\nnever deletes deployed repositories: retry with the same\n--idempotency-key to discover the original deployment result. Rerunning\nagainst unchanged state is a no-op. See docs/project-definition.md.\n\nUsage:\n  sandman apply <file> [flags]\n\nFlags:\n      --context string           named deployment context from .sandman/contexts.yaml\n      --contexts-file string     path to contexts file (default .sandman/contexts.yaml beside the project file)\n      --environment string       logical environment from .sandman/workspace.yaml bindings\n  -h, --help                     help for apply\n      --idempotency-key string   persistent deployment key used to retry/discover an existing outcome\n      --json                     emit the stable JSON apply result\n\nGlobal Flags:\n      --addr string                 control-plane address (overrides $SANDMAN_ADDR)\n      --auth-password string        control-plane HTTP Basic Auth password (prefer $SANDMAN_AUTH_PASSWORD or --auth-password-file)\n      --auth-password-file string   read the control-plane HTTP Basic Auth password from a file\n      --auth-token string           control-plane Bearer token (overrides $SANDMAN_AUTH_TOKEN)\n      --auth-token-file string      read the control-plane Bearer token from a file (default $SANDMAN_AUTH_TOKEN_FILE)\n      --auth-user string            control-plane HTTP Basic Auth user (overrides $SANDMAN_AUTH_USER)\n",
       "stderr": ""
     },
     {
@@ -315,26 +355,6 @@
       "exitCode": 0,
       "stdout": "print the binary and daemon versions\n\nUsage:\n  sandman version [flags]\n\nFlags:\n  -h, --help   help for version\n\nGlobal Flags:\n      --addr string                 control-plane address (overrides $SANDMAN_ADDR)\n      --auth-password string        control-plane HTTP Basic Auth password (prefer $SANDMAN_AUTH_PASSWORD or --auth-password-file)\n      --auth-password-file string   read the control-plane HTTP Basic Auth password from a file\n      --auth-token string           control-plane Bearer token (overrides $SANDMAN_AUTH_TOKEN)\n      --auth-token-file string      read the control-plane Bearer token from a file (default $SANDMAN_AUTH_TOKEN_FILE)\n      --auth-user string            control-plane HTTP Basic Auth user (overrides $SANDMAN_AUTH_USER)\n",
       "stderr": ""
-    },
-    {
-      "name": "project_--help",
-      "args": [
-        "project",
-        "--help"
-      ],
-      "exitCode": 1,
-      "stdout": "",
-      "stderr": "sandman: unknown command \"project\" for \"sandman\"\n"
-    },
-    {
-      "name": "mcp_--help",
-      "args": [
-        "mcp",
-        "--help"
-      ],
-      "exitCode": 1,
-      "stdout": "",
-      "stderr": "sandman: unknown command \"mcp\" for \"sandman\"\n\nDid you mean this?\n\tgc\n\n"
     }
   ]
 }

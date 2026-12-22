@@ -7,9 +7,11 @@ package cli
 // E3 enforces parity across `sandman --help`, `sandman -h`, and
 // `sandman help`: identical grouped commands, descriptions, availability
 // labels, stdout stream, and exit code, all rendered from the command
-// registry. Remaining known gaps from docs/cli-discoverability.md (documented
-// project/mcp verbs and stale root branding) are owned by later tasks; set
-// SANDMAN_HELP_STRICT=1 to require their fixed state. Regenerate the baseline
+// registry. Project/MCP discovery is resolved: neither is a CLI verb, the
+// docs inventory lists the executable project/context commands, and the
+// published command list is checked against the executable. The remaining
+// known gap (stale root branding) is owned by a later task; set
+// SANDMAN_HELP_STRICT=1 to require its fixed state. Regenerate the baseline
 // intentionally with SANDMAN_HELP_UPDATE=1; new output must be reviewed, not
 // blindly accepted.
 //
@@ -70,10 +72,10 @@ type helpSurfaceCase struct {
 }
 
 // helpSurfaceCases is the baseline snapshot inventory. It covers the root
-// --help/-h/help paths, help <command>, newer command and group help, legacy
-// flag-parsing command help, and the currently unknown project/mcp verbs.
-// update --help is intentionally absent from the snapshot because its usage
-// text embeds the absolute path to the test binary.
+// --help/-h/help paths, help <command>, newer command and group help, project
+// workflow command help, and legacy flag-parsing command help. update --help
+// is intentionally absent from the snapshot because its usage text embeds the
+// absolute path to the test binary.
 var helpSurfaceCases = []helpSurfaceCase{
 	{"no_args", []string{}},
 	{"root_--help", []string{"--help"}},
@@ -82,12 +84,16 @@ var helpSurfaceCases = []helpSurfaceCase{
 	{"help_init", []string{"help", "init"}},
 	{"help_dev", []string{"help", "dev"}},
 	{"help_plan", []string{"help", "plan"}},
+	{"help_validate", []string{"help", "validate"}},
+	{"help_apply", []string{"help", "apply"}},
 	{"help_promote", []string{"help", "promote"}},
 	{"help_doctor", []string{"help", "doctor"}},
 	{"help_connector", []string{"help", "connector"}},
 	{"init_--help", []string{"init", "--help"}},
 	{"dev_--help", []string{"dev", "--help"}},
 	{"plan_--help", []string{"plan", "--help"}},
+	{"validate_--help", []string{"validate", "--help"}},
+	{"apply_--help", []string{"apply", "--help"}},
 	{"promote_--help", []string{"promote", "--help"}},
 	{"doctor_--help", []string{"doctor", "--help"}},
 	{"connector_--help", []string{"connector", "--help"}},
@@ -107,8 +113,6 @@ var helpSurfaceCases = []helpSurfaceCase{
 	{"stats_--help", []string{"stats", "--help"}},
 	{"worker_--help", []string{"worker", "--help"}},
 	{"version_--help", []string{"version", "--help"}},
-	{"project_--help", []string{"project", "--help"}},
-	{"mcp_--help", []string{"mcp", "--help"}},
 }
 
 func helpSurfaceStrict() bool {
@@ -507,12 +511,6 @@ func TestCLIHelpExitCodes(t *testing.T) {
 			t.Errorf("`sandman %s` exit = %d, want 0", strings.Join(args, " "), got.ExitCode)
 		}
 	}
-	for _, name := range []string{"project", "mcp"} {
-		got := runHelpSurface(t, name, "--help")
-		if got.ExitCode != 1 {
-			t.Errorf("`sandman %s --help` exit = %d, want 1", name, got.ExitCode)
-		}
-	}
 }
 
 // TestCLIHelpFlagHelpStream is the focused stream/exit convention check for
@@ -651,46 +649,167 @@ func TestCLIHelpKnownGapStaleBranding(t *testing.T) {
 	t.Logf("known gap: stale root branding %q appears in help and static usage", helpSurfaceStaleBrand)
 }
 
-// TestCLIHelpKnownGapUnknownProjectAndMCP records that docs/cli-discoverability.md
-// advertises `project` and `mcp`, but neither verb is registered. Strict mode
-// requires both documented commands to resolve to help; if the project decides
-// to remove them from the docs instead, update this test accordingly.
-func TestCLIHelpKnownGapUnknownProjectAndMCP(t *testing.T) {
-	cases := []struct {
-		name       string
-		wantStderr string
-	}{
-		{
-			name:       "project",
-			wantStderr: "sandman: unknown command \"project\" for \"sandman\"\n",
-		},
-		{
-			name:       "mcp",
-			wantStderr: "sandman: unknown command \"mcp\" for \"sandman\"\n\nDid you mean this?\n\tgc\n\n",
-		},
-	}
-	for _, tc := range cases {
-		got := runHelpSurface(t, tc.name, "--help")
-		if helpSurfaceStrict() {
-			if got.ExitCode != 0 {
-				t.Errorf("strict: `sandman %s --help` exit = %d, want 0; stderr=%q", tc.name, got.ExitCode, got.Stderr)
-			}
-			if got.Stdout == "" || got.Stderr != "" {
-				t.Errorf("strict: `sandman %s --help` must emit help on stdout: stdout=%q stderr=%q", tc.name, got.Stdout, got.Stderr)
-			}
+// TestCLIHelpUndocumentedProjectAndMCPVerbsStayUnknown ensures the stale
+// docs/cli-discoverability.md `project` and `mcp` verbs are not registered:
+// project workflows use the top-level validate/plan/apply/status/init/dev
+// commands, and MCP is served by the daemon. If either becomes a real CLI
+// command, this test and the docs inventory must be updated together.
+func TestCLIHelpUndocumentedProjectAndMCPVerbsStayUnknown(t *testing.T) {
+	for _, name := range []string{"project", "mcp"} {
+		if _, ok := DefaultCommandRegistry.Lookup(name); ok {
+			t.Errorf("unexpected registered command %q; update docs/cli-discoverability.md inventory and this test", name)
 			continue
 		}
-		// TODO(sandman-4c0g help discoverability): either register the
-		// documented project/mcp commands or correct docs/cli-discoverability.md.
+		got := runHelpSurface(t, name, "--help")
 		if got.ExitCode != 1 {
-			t.Errorf("known-gap: `sandman %s --help` exit = %d, want 1", tc.name, got.ExitCode)
+			t.Errorf("`sandman %s --help` exit = %d, want 1 (unknown command)", name, got.ExitCode)
 		}
 		if got.Stdout != "" {
-			t.Errorf("known-gap: `sandman %s --help` stdout = %q, want empty", tc.name, got.Stdout)
+			t.Errorf("`sandman %s --help` stdout = %q, want empty", name, got.Stdout)
 		}
-		if got.Stderr != tc.wantStderr {
-			t.Errorf("known-gap: `sandman %s --help` stderr = %q, want %q", tc.name, got.Stderr, tc.wantStderr)
+		want := fmt.Sprintf("sandman: unknown command %q for \"sandman\"", name)
+		if !strings.Contains(got.Stderr, want) {
+			t.Errorf("`sandman %s --help` stderr = %q, want it to contain %q", name, got.Stderr, want)
 		}
 	}
-	t.Logf("known gap: documented `project` and `mcp` verbs are unknown commands")
+}
+
+// TestCLIHelpDocsCommandInventoryMatchesExecutable verifies that every
+// command listed in docs/cli-discoverability.md's Command inventory resolves
+// to a registered executable command and that the doc's relative links
+// resolve. This keeps the published discovery inventory in lockstep with the
+// executable command list.
+func TestCLIHelpDocsCommandInventoryMatchesExecutable(t *testing.T) {
+	docPath := filepath.Join(moduleRoot(), "docs", "cli-discoverability.md")
+	raw, err := os.ReadFile(docPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", docPath, err)
+	}
+	text := string(raw)
+
+	// Relative markdown links must resolve; fenced code is excluded.
+	var linkBody strings.Builder
+	inFence := false
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			inFence = !inFence
+			linkBody.WriteByte('\n')
+			continue
+		}
+		if inFence {
+			linkBody.WriteByte('\n')
+			continue
+		}
+		linkBody.WriteString(line)
+		linkBody.WriteByte('\n')
+	}
+	linkRE := regexp.MustCompile(`\]\(([^)]+)\)`)
+	baseDir := filepath.Dir(docPath)
+	for _, m := range linkRE.FindAllStringSubmatch(linkBody.String(), -1) {
+		target := strings.TrimSpace(m[1])
+		if target == "" || strings.HasPrefix(target, "#") ||
+			strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") ||
+			strings.HasPrefix(target, "mailto:") {
+			continue
+		}
+		if i := strings.IndexAny(target, " \t"); i >= 0 {
+			target = strings.TrimPrefix(target[:i], "<")
+			target = strings.TrimSuffix(target, ">")
+		}
+		if i := strings.Index(target, "#"); i >= 0 {
+			target = target[:i]
+		}
+		if target == "" {
+			continue
+		}
+		resolved := target
+		if filepath.IsAbs(resolved) {
+			resolved = filepath.Join(moduleRoot(), strings.TrimPrefix(resolved, "/"))
+		} else {
+			resolved = filepath.Join(baseDir, target)
+		}
+		if _, err := os.Stat(resolved); err != nil {
+			t.Errorf("%s: broken relative link %q (resolved %s)", docPath, m[1], resolved)
+		}
+	}
+
+	// Build the set of canonical command paths from the registry, which is
+	// the same metadata that renders every help surface.
+	paths := map[string]bool{}
+	for _, m := range DefaultCommandRegistry.Commands() {
+		if m.Path == "sandman" {
+			continue
+		}
+		paths[m.Path] = true
+	}
+	if !paths["validate"] || !paths["plan"] || !paths["apply"] || !paths["status"] || !paths["context"] {
+		t.Fatalf("project/context workflow commands missing from registry: validate/plan/apply/status/context")
+	}
+
+	// Parse the Command inventory table's Primary commands column.
+	inventoryStart := strings.Index(text, "## Command inventory")
+	inventoryEnd := strings.Index(text, "## Findings")
+	if inventoryStart < 0 || inventoryEnd < inventoryStart {
+		t.Fatalf("%s: missing Command inventory section", docPath)
+	}
+	inventory := text[inventoryStart:inventoryEnd]
+	tokenRE := regexp.MustCompile("`([^`]+)`")
+	seenCommands := map[string]bool{}
+	listed := 0
+	for _, line := range strings.Split(inventory, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "|") || strings.HasPrefix(line, "| ---") {
+			continue
+		}
+		cols := strings.Split(line, "|")
+		if len(cols) < 4 {
+			continue
+		}
+		primary := strings.TrimSpace(cols[2])
+		if primary == "" || primary == "Primary commands" {
+			continue
+		}
+		for _, match := range tokenRE.FindAllStringSubmatch(primary, -1) {
+			token := strings.TrimSpace(match[1])
+			if token == "" {
+				continue
+			}
+			fields := strings.Fields(token)
+			for len(fields) > 0 && strings.HasPrefix(fields[len(fields)-1], "--") {
+				fields = fields[:len(fields)-1]
+			}
+			if len(fields) == 0 {
+				continue
+			}
+			top := fields[0]
+			listed++
+			var commands []string
+			if len(fields) >= 2 && strings.Contains(fields[1], "/") {
+				for _, sub := range strings.Split(fields[1], "/") {
+					if sub == "" || sub == "..." {
+						continue
+					}
+					commands = append(commands, top+" "+sub)
+				}
+			} else if len(fields) >= 2 && !strings.HasPrefix(fields[1], "-") {
+				commands = append(commands, top+" "+fields[1])
+			} else {
+				commands = append(commands, top)
+			}
+			for _, cmd := range commands {
+				seenCommands[cmd] = true
+				if !paths[cmd] {
+					t.Errorf("%s: Command inventory lists unavailable command %q (from token %q)", docPath, cmd, token)
+				}
+			}
+		}
+	}
+	if listed == 0 {
+		t.Fatalf("%s: no command tokens parsed from Command inventory", docPath)
+	}
+	for _, want := range []string{"init", "validate", "plan", "apply", "dev", "status", "context"} {
+		if !seenCommands[want] {
+			t.Errorf("%s: Command inventory does not list %q", docPath, want)
+		}
+	}
 }

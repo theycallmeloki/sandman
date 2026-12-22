@@ -435,7 +435,7 @@ sandman connector status kafka-orders --json
 sandman connector runs kafka-orders --json
 
 # 4. Inspect materialized events in the target revision.
-sandman inspect <targetCommit>
+sandman ls raw@<targetCommit>
 
 # 5. If source configuration/checkpoint change requires a fresh baseline:
 sandman connector reset-checkpoint kafka-orders --confirm
