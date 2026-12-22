@@ -856,6 +856,14 @@ func (d *daemon) datasetImpact(repo, ref string, jobsLimit int) (client.DatasetI
 	if err != nil {
 		return client.DatasetImpact{}, err
 	}
+	return d.datasetImpactForResolved(resolved, jobsLimit)
+}
+
+// datasetImpactForResolved derives downstream impact for an already resolved
+// revision so the unified comparison can keep the caller's effective branch
+// without re-resolving a pinned commit id. Existing endpoint semantics are
+// unchanged through datasetImpact.
+func (d *daemon) datasetImpactForResolved(resolved datasetResolvedRevision, jobsLimit int) (client.DatasetImpact, error) {
 	if err := d.ensurePipelineInputIndex(); err != nil {
 		return client.DatasetImpact{}, err
 	}
