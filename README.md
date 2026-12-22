@@ -82,13 +82,27 @@ Three deliberate omissions change how you operate:
 
 ## Quickstart: ten minutes to a dream
 
-To scaffold a project from one of six templates and run it locally, see
-[docs/quickstart.md](docs/quickstart.md) and
+The primary first-run path is local and needs no daemon install:
+
+```sh
+sandman init python-etl demo
+cd demo
+sandman validate sandman.yaml
+sandman dev --once
+```
+
+`sandman init` scaffolds one of six offline templates, `sandman validate`
+checks the project file offline, and `sandman dev --once` runs the sample
+pipeline in an isolated local control plane and worker under `.sandman/dev/`.
+Prerequisites, expected output, and next steps are in
+[docs/quickstart.md](docs/quickstart.md); the full reference is
 [docs/local-workflows.md](docs/local-workflows.md).
 
-Requirements: Linux or macOS (Apple Silicon or Intel), a LAN with multicast
-(one L2 segment), and docker. On macOS that means Docker Desktop, started
-at least once (see [macOS](#macos-apple-silicon)).
+What follows is the fleet path: install the background daemon, then run
+jobs and version data across the LAN. Requirements: Linux or macOS (Apple
+Silicon or Intel), a LAN with multicast (one L2 segment), and docker. On
+macOS that means Docker Desktop, started at least once (see
+[macOS](#macos-apple-silicon)).
 
 ### 1. Install the daemon
 

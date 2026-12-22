@@ -1,10 +1,21 @@
-# Quickstart: ten minutes from an empty directory to a pipeline
+# Quickstart: init, validate, and run your first project locally
 
-This guide takes an empty directory to a running sample pipeline in an
-isolated local environment, then applies the same project definition to a
-second control plane with a distributed worker. It uses the commands
-implemented by the current CLI: `init`, `validate`, `dev`, `plan`, `apply`,
-`status`, `put`, `ls`, `get`, and `logs`.
+The primary first-run path is three commands from an empty directory:
+
+```sh
+sandman init python-etl python-etl-demo
+cd python-etl-demo
+sandman validate sandman.yaml
+sandman dev --once
+```
+
+`sandman init` scaffolds one of six offline templates, `sandman validate`
+checks the generated `sandman.yaml` strictly offline, and `sandman dev --once`
+starts an isolated local control plane and worker under `.sandman/dev/`,
+bootstraps the sample input, applies the project, runs the primary pipeline
+once, and stops both children cleanly. No daemon install is required: `init`
+and `validate` need no Docker, and `dev` manages its own loopback-only
+environment.
 
 For the full lifecycle reference (templates, dev isolation, contexts, watch
 reload, cleanup, and JSON shapes), see
@@ -18,41 +29,122 @@ Dataset promotion (`sandman promote`, a same-repository branch pointer move)
 is a separate workflow documented in [promotion.md](promotion.md); deploying
 `sandman.yaml` to another control plane is `sandman apply --context <name>`.
 
-## Before you start
+## Local-first quickstart
+
+### Prerequisites
 
 - Linux or macOS with the `sandman` binary built or installed (`make build`,
-  then put the resulting binary on `PATH`). A control plane is not required
-  for scaffolding or validation.
-- Docker running. Every template declares `placement: cpu`, so `sandman dev`
-  runs its primary pipeline on a local worker container and checks
-  `docker version` during preflight. A distributed worker needs Docker too.
-- For a timed run with no network access, the template image
-  `python:3.12-slim` must already be present on the Docker host. First-time
-  image pulls require network and are outside the timed budget.
-- Loopback ports free. The dev control plane defaults to the port in the
-  generated `dev` context (`127.0.0.1:14242`) and binds `127.0.0.1` only;
-  `--port 0` selects a free ephemeral port.
-- A fresh project directory with no prior `.sandman/dev/` for the timed path.
+  then put the resulting binary on `PATH`). A system daemon is not required.
+- Docker running for `sandman dev`. Every template declares `placement: cpu`,
+  so `dev` runs its primary pipeline on a local worker container and checks
+  `docker version` during preflight. `init` and `validate` work without
+  Docker.
+- For a timed or offline run, the template image `python:3.12-slim` must
+  already be present on the Docker host. On a normal first run Docker pulls it
+  automatically, which requires network access.
+- Loopback port `14242` free, or pass `--port 0` (ephemeral) or `--port N`.
+  `dev` binds `127.0.0.1` only. The generated `dev` context uses
+  `127.0.0.1:14242`.
+- A fresh project directory with no prior `.sandman/dev/`. `dev` starts no
+  children if preflight fails.
 
-### Ten-minute objective
+### Exact commands and expected result
 
-The end-to-end acceptance test runs the commands in this guide from an empty
-temporary directory through local dev execution, a second control plane plus
-worker, explicit sample data publication, remote job completion, artifact and
-log checks, and clean shutdown, and asserts a total of 600 seconds or less.
-The numbers below are **phase targets, not measured guarantees**; real
-container execution depends on the host and image cache.
+Run these from an empty directory:
 
-| Phase | Target |
-| --- | --- |
-| `init` + `validate` | <= 15s |
-| `dev --once` (start, bootstrap, apply, first successful job, clean stop) | <= 180s |
-| second control plane + worker start and `prod` context setup | <= 45s |
-| remote `plan` + `apply` | <= 30s |
-| explicit sample publish, remote job success, logs/status/output checks | <= 120s |
-| end-to-end acceptance ceiling | <= 600s |
+```sh
+sandman init python-etl python-etl-demo
+cd python-etl-demo
+sandman validate sandman.yaml
+sandman dev --once
+```
 
-## 1. Scaffold and validate (offline)
+Each command must exit `0`. `init` creates seven files, maps the sample data,
+and prints the next commands:
+
+```text
+Initialized python-etl project python-etl-demo in /home/you/python-etl-demo
+  created   .gitignore
+  created   .sandman/contexts.yaml
+  created   .sandman/template.json
+  created   .sandman/workspace.yaml
+  created   README.md
+  created   data/orders.csv
+  created   sandman.yaml
+Sample data:
+  raw@master:orders.csv
+Next steps:
+  cd /home/you/python-etl-demo
+  sandman dev --once
+```
+
+`validate` checks the generated project strictly and offline:
+
+```text
+ok: sandman.yaml
+  project:   python-etl-demo (sandman/v1)
+  repos:     1
+  inputs:    1
+  images:    1
+  resources: 0
+  secrets:   0
+  pipelines: 1
+```
+
+`dev --once` starts the isolated local environment, publishes the sample
+input, applies the project, runs the `transform` pipeline to success, and
+stops both children cleanly:
+
+```text
+project: python-etl-demo (/home/you/python-etl-demo)
+context: dev (127.0.0.1:14242)
+dashboard: http://127.0.0.1:14242/
+state: /home/you/python-etl-demo/.sandman/dev/state
+logs: daemon=/home/you/python-etl-demo/.sandman/dev/logs/daemon.log worker=/home/you/python-etl-demo/.sandman/dev/logs/worker.log
+worker: sandman-dev-python-etl-demo labels=cpu
+bootstrap: published=1 skipped=0 createdRepos=0
+  published raw@master commit <commit>
+applied: transaction <transaction> createdRepos=1 createdPipelines=1 updatedPipelines=0
+job: <job-id> transform success output=<output-commit>
+cleanup: daemonStopped=true workerStopped=true stateRemoved=false
+```
+
+Placeholder values and absolute paths vary. Exit `0` means the primary job
+succeeded and cleanup succeeded. The default `--once` wait is `5m`
+(`--timeout` overrides it). Dev-owned state and logs stay under
+`.sandman/dev/` (ignored by the generated `.gitignore`), while the lock and
+session files are removed; `--clean` removes the dev-owned paths on clean
+exit. The generated transform writes `clean.csv` and `summary.json` into the
+pipeline output repo `transform@master`.
+
+### Next steps
+
+- **Inspect and edit the project.** The generated layout and managed/seeded
+  file rules are in [Generated project](#generated-project). Edit
+  `data/orders.csv`, then run `sandman dev` for the interactive watch loop
+  and inspect results with `sandman ls transform@master --addr
+  127.0.0.1:14242` and `sandman get transform@master:summary.json --addr
+  127.0.0.1:14242` while it runs (see [Optional interactive development
+  loop](#3-optional-interactive-development-loop)).
+- **Get a machine-readable summary.** `sandman dev --once --json` emits one
+  `DevSummary` document on stdout (schema version 1) with bootstrap, apply,
+  job, and cleanup fields.
+- **Try another template.** `sandman init --help` lists the six offline
+  templates; each validates and runs with the same three commands.
+- **Deploy the same definition.** Add a `prod` context and follow
+  [Add a production context and deploy the same
+  definition](#4-add-a-production-context-and-deploy-the-same-definition) and
+  [Run a distributed control plane and
+  worker](#5-run-a-distributed-control-plane-and-worker). Sample data is
+  local `dev` input only and must be published explicitly with `sandman put`.
+- **Read the reference.** [local-workflows.md](local-workflows.md) covers
+  flags, JSON shapes, watch reloads, isolation, and cleanup;
+  [project-definition.md](project-definition.md) covers the `sandman.yaml`
+  schema.
+
+## Detailed local walkthrough
+
+### 1. Scaffold and validate (offline)
 
 ```sh
 sandman init python-etl python-etl-demo
@@ -188,7 +280,7 @@ uses the network. The transforms are deterministic, dependency-free starting
 points, not production ML, OCR, or image libraries. See
 [local-workflows.md](local-workflows.md#templates) for per-template behavior.
 
-## 2. Run the sample pipeline locally
+### 2. Run the sample pipeline locally
 
 ```sh
 sandman dev --once
@@ -298,7 +390,7 @@ stdout (with the job state and optional `reason`), an `operation_failed`
 error envelope is written on stderr in JSON mode, and the exit code is `1`.
 Startup/preflight failures before a summary emit only the error envelope.
 
-## 3. Optional interactive development loop
+### 3. Optional interactive development loop
 
 ```sh
 sandman dev
@@ -347,7 +439,27 @@ use the worker container backend), `--timeout D` (`--once` wait, default
 in the `dev` context, `dev` prints a warning that `--context dev` clients must
 use the same address or the context file must be edited.
 
-## 4. Add a production context and deploy the same definition
+## Distributed walkthrough (optional)
+
+The remainder of this guide applies the same project definition to a second
+control plane with a distributed worker. The end-to-end acceptance test runs
+the commands in this guide from an empty temporary directory through local dev
+execution, a second control plane plus worker, explicit sample data
+publication, remote job completion, artifact and log checks, and clean
+shutdown, and asserts a total of 600 seconds or less. The numbers below are
+**phase targets, not measured guarantees**; real container execution depends
+on the host and image cache.
+
+| Phase | Target |
+| --- | --- |
+| `init` + `validate` | <= 15s |
+| `dev --once` (start, bootstrap, apply, first successful job, clean stop) | <= 180s |
+| second control plane + worker start and `prod` context setup | <= 45s |
+| remote `plan` + `apply` | <= 30s |
+| explicit sample publish, remote job success, logs/status/output checks | <= 120s |
+| end-to-end acceptance ceiling | <= 600s |
+
+### 4. Add a production context and deploy the same definition
 
 The seeded `.sandman/contexts.yaml` contains only the local `dev` context and
 a commented `prod` example. Deployment contexts are local, secret-free
@@ -477,7 +589,7 @@ context object also carries additive `workspace`, `environment`, and
 plan/apply/status output is unchanged and the `context` object and human
 `context:` line are omitted.
 
-## 5. Run a distributed control plane and worker
+### 5. Run a distributed control plane and worker
 
 A distributed control plane is an ordinary `sandman daemon` with a `sandman
 worker` registered to it. The project definition does not change: templates
@@ -521,7 +633,7 @@ plan, apply, and status commands from step 4. Applying creates the declared
 repositories and pipelines atomically and refuses missing declared secrets; it
 never uploads sample data.
 
-### Publish the sample input explicitly
+#### Publish the sample input explicitly
 
 Sample data is bootstrap input for local `dev` only. Promotion to another
 control plane requires an explicit data transfer, for example `sandman put`

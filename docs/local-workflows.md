@@ -6,7 +6,8 @@ contexts (`--context`), and for moving the same project definition from an
 isolated local dev environment to a distributed control plane with a worker.
 The design contract is
 [adr/0003-project-workflow-ux.md](adr/0003-project-workflow-ux.md); the
-ten-minute walkthrough is [quickstart.md](quickstart.md).
+local-first quickstart and full ten-minute walkthrough is
+[quickstart.md](quickstart.md).
 
 Related references:
 
