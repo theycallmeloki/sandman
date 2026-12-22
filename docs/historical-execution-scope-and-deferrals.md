@@ -1,19 +1,18 @@
-# Third-audit archive: scope, provenance, and deferred decisions
+# Historical execution scope, provenance, and deferred decisions
 
-This document is the M9 `.5.16` archive record for the third architecture and
-product audit. It fixes the audit provenance, the findings reviewed, the
-scope limits, and the decisions that remain explicitly deferred. It is an
+This document records the scope, provenance, reviewed findings, and
+explicitly deferred decisions for historical execution correctness. It is an
 index and decision record, not an implementation walkthrough; resolution
-evidence is in [`third-audit-verification.md`](third-audit-verification.md),
-the M5 regression details are in
-[`third-audit-regressions.md`](third-audit-regressions.md), and operator
-acceptance is in [`third-audit-acceptance.md`](third-audit-acceptance.md).
+evidence is in [`historical-execution-verification.md`](historical-execution-verification.md),
+the cross-feature regression details are in
+[`historical-execution-regressions.md`](historical-execution-regressions.md), and operator
+acceptance is in [`historical-execution-acceptance.md`](historical-execution-acceptance.md).
 
 ## Audit provenance
 
 | Field | Record |
 | --- | --- |
-| Audit | Sandman third architecture and product audit (bead `sandman-9j9`) |
+| Record | Sandman historical execution correctness (bead `sandman-9j9`) |
 | Reviewed commit | `807038a` (`chore(release): pin worker-v0.3.21`) |
 | Comparison base | `4063e29` (`chore(release): pin worker-v0.3.9`) |
 | Theme | Interactions between historical execution, shared state, external side effects, persistence lifecycle, and recovery, plus developer adoption, long-running installation operations, and verification/qualification |
@@ -24,7 +23,7 @@ acceptance is in [`third-audit-acceptance.md`](third-audit-acceptance.md).
 
 Commit references above are the milestones recorded by the corresponding
 audit milestones; the authoritative resolution test/benchmark/contract map
-is [`third-audit-verification.md`](third-audit-verification.md).
+is [`historical-execution-verification.md`](historical-execution-verification.md).
 
 ## Audit findings (`B1`-`B10`)
 
@@ -34,25 +33,25 @@ index.
 
 | Finding | Defect class | Disposition |
 | --- | --- | --- |
-| B1 | Replay used live pipeline-version cache/dedup and mutable outputs | Resolved in M5: recorded version/identity, isolated replay cache namespace, version-aware equivalence, immutable output carry. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
-| B2 | Historical execution mutated live egress/stats/dedup/downstream/pipeline state | Resolved in M5/M6: explicit persisted side-effect policy with historical defaults and dispatch/settlement validation. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
-| B3 | Project apply could delete repositories after an ambiguous/lost response | Resolved in M5: idempotent server-owned deployment transaction and durable outcome discovery. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
-| B4 | Multi-input historical backfills could perform zero work | Resolved in M5: complete original/explicit leaf bindings, rejection of unresolved pairing, recursive leaf alignment. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
-| B5 | Backups omitted backfill state and progress | Resolved in M5: `backfills` included in archive/verify/restore with resume safety. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
-| B6 | Cancelling backfills could remain stuck in dispatch without a durable job | Resolved in M5: cancellation convergence/invariants and restart idempotence. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
-| B7 | Backfill dispatch could drift with later pipeline versions/restarts | Resolved in M5: full execution plan frozen at acceptance, validated at dispatch, legacy migration. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
-| B8 | Failed-only replay carried mutable live-dedup outputs | Resolved in M5: immutable per-datum `datumResults` and identity-validated carry. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
-| B9 | Legacy single-record backfill metadata scaled quadratically over a lifecycle | Resolved in M6: compact manifest, immutable plan chunks, bounded progress chunks, legacy migration. Evidence and measurement caveats in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
-| B10 | Persistent-state ownership/lifecycle was inconsistent and undocumented | Resolved in M6: central state registry drives backup/restore/reset/retention/GC/storage, generated ownership doc, CI guard, migration framework. Evidence in [verification index](third-audit-verification.md#finding-resolution-evidence-b1-b10). |
+| B1 | Replay used live pipeline-version cache/dedup and mutable outputs | Resolved in M5: recorded version/identity, isolated replay cache namespace, version-aware equivalence, immutable output carry. Evidence in [verification index](historical-execution-verification.md#historical-execution-correctness-evidence-b1-b10). |
+| B2 | Historical execution mutated live egress/stats/dedup/downstream/pipeline state | Resolved in M5/M6: explicit persisted side-effect policy with historical defaults and dispatch/settlement validation. Evidence in [verification index](historical-execution-verification.md#historical-execution-correctness-evidence-b1-b10). |
+| B3 | Project apply could delete repositories after an ambiguous/lost response | Resolved in M5: idempotent server-owned deployment transaction and durable outcome discovery. Evidence in [verification index](historical-execution-verification.md#historical-execution-correctness-evidence-b1-b10). |
+| B4 | Multi-input historical backfills could perform zero work | Resolved in M5: complete original/explicit leaf bindings, rejection of unresolved pairing, recursive leaf alignment. Evidence in [verification index](historical-execution-verification.md#historical-execution-correctness-evidence-b1-b10). |
+| B5 | Backups omitted backfill state and progress | Resolved in M5: `backfills` included in archive/verify/restore with resume safety. Evidence in [verification index](historical-execution-verification.md#historical-execution-correctness-evidence-b1-b10). |
+| B6 | Cancelling backfills could remain stuck in dispatch without a durable job | Resolved in M5: cancellation convergence/invariants and restart idempotence. Evidence in [verification index](historical-execution-verification.md#historical-execution-correctness-evidence-b1-b10). |
+| B7 | Backfill dispatch could drift with later pipeline versions/restarts | Resolved in M5: full execution plan frozen at acceptance, validated at dispatch, legacy migration. Evidence in [verification index](historical-execution-verification.md#historical-execution-correctness-evidence-b1-b10). |
+| B8 | Failed-only replay carried mutable live-dedup outputs | Resolved in M5: immutable per-datum `datumResults` and identity-validated carry. Evidence in [verification index](historical-execution-verification.md#historical-execution-correctness-evidence-b1-b10). |
+| B9 | Legacy single-record backfill metadata scaled quadratically over a lifecycle | Resolved in M6: compact manifest, immutable plan chunks, bounded progress chunks, legacy migration. Evidence and measurement caveats in [verification index](historical-execution-verification.md#historical-execution-correctness-evidence-b1-b10). |
+| B10 | Persistent-state ownership/lifecycle was inconsistent and undocumented | Resolved in M6: central state registry drives backup/restore/reset/retention/GC/storage, generated ownership doc, CI guard, migration framework. Evidence in [verification index](historical-execution-verification.md#historical-execution-correctness-evidence-b1-b10). |
 
 The M5 cross-feature matrix and `B1`-`B8` fixtures are recorded in
-[`third-audit-regressions.md`](third-audit-regressions.md); the permanent
+[`historical-execution-regressions.md`](historical-execution-regressions.md); the permanent
 `B1`-`B10` fixture map is
-[`third-audit-fixtures.md`](third-audit-fixtures.md).
+[`historical-execution-fixtures.md`](historical-execution-fixtures.md).
 
 ## Scope limits
 
-Included in the third-audit implementation and M9 verification:
+Included in the historical execution correctness implementation and verification:
 
 - Historical execution correctness (replay, failed-only replay, backfill,
   input binding/retarget identity, side-effect policy, manifests/provenance).
@@ -143,7 +142,7 @@ These items are not completed/qualified and must not be reported as passed:
    The deterministic M9 recheck results (qualification gates, smoke
    benchmark, stub and live-cluster rollout/rollback drills, targeted race,
    vet/lint, release-check pin mode, secret scan, and document links) are
-   recorded in [third-audit-verification.md](third-audit-verification.md). This
+   recorded in [historical-execution-verification.md](historical-execution-verification.md). This
    archive remains an evidence map; it does not substitute for a fresh
    full-suite or full-benchmark recheck.
 4. **Historical input policy deferrals.** Backfill supports `original` and
@@ -176,10 +175,10 @@ These items are not completed/qualified and must not be reported as passed:
 
 ## Related records
 
-- [Third-audit verification and evidence index](third-audit-verification.md)
-- [Third-audit operator acceptance checklist](third-audit-acceptance.md)
-- [Third-audit M5 regressions and cross-feature evidence](third-audit-regressions.md)
-- [Third-audit permanent fixtures](third-audit-fixtures.md)
+- [Historical-execution verification and evidence index](historical-execution-verification.md)
+- [Historical-execution operator acceptance checklist](historical-execution-acceptance.md)
+- [Historical-execution regressions and cross-feature evidence](historical-execution-regressions.md)
+- [Historical-execution permanent fixtures](historical-execution-fixtures.md)
 - [Correctness invariants](correctness-invariants.md)
 - [Compatibility matrix](compatibility.md),
   `testdata/compatibility/expected-outcomes.json`, and

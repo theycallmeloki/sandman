@@ -1,9 +1,9 @@
 package main
 
-// Permanent consolidated reproduction fixtures for third-audit findings
-// B1-B10. Each test is deterministic, fast, and in-process (or uses the
-// existing package seams), and its name carries the finding and invariant.
-// The mapping and evidence are documented in docs/third-audit-fixtures.md.
+// Permanent consolidated reproduction fixtures for historical-execution
+// findings B1-B10. Each test is deterministic, fast, and in-process (or uses
+// the existing package seams), and its name carries the finding and invariant.
+// The mapping and evidence are documented in docs/historical-execution-fixtures.md.
 //
 // B1-B8 are also exercised end-to-end by third_audit_cross_feature_test.go
 // and the specialized fixtures it links; this file supplies the compact

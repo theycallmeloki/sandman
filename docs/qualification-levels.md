@@ -21,8 +21,8 @@ Related documents:
 - [`operator-experience-metrics.md`](operator-experience-metrics.md):
   operator workflow metric definitions and the deterministic baseline
   procedure (`scripts/operator-experience-baseline.sh`).
-- [`third-audit-verification.md`](third-audit-verification.md) and
-  [`correctness-invariants.md`](correctness-invariants.md): existing audit
+- [`historical-execution-verification.md`](historical-execution-verification.md) and
+  [`correctness-invariants.md`](correctness-invariants.md): existing verification
   evidence and invariant contracts cited by the registry.
 - [`qualification-evidence.md`](qualification-evidence.md): collected real
   daemon/CLI, isolated operator, multi-process fleet, and mixed-version

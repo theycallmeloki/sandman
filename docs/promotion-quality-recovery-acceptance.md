@@ -1,9 +1,10 @@
-# Fourth-audit operator acceptance checklist and runbook index
+# Promotion, quality, and recovery operator acceptance checklist and runbook index
 
-This document is the fourth-audit operator acceptance checklist and runbook
-index for findings `C1`-`C12`. It extends the
-[third-audit operator acceptance checklist](third-audit-acceptance.md) with
-the fourth-audit workflows: promotion producer eligibility and durable quality
+This document is the operator acceptance checklist and runbook index for
+promotion, quality, backup, and recovery correctness findings `C1`-`C12`. It
+extends the
+[historical-execution operator acceptance checklist](historical-execution-acceptance.md)
+with these workflows: promotion producer eligibility and durable quality
 evidence (`C1`/`C2`), consistent backups and semantic verification (`C3`),
 zero-datum quality (`C4`), outcome dimensions and partial-failure publication
 (`C5`), resumable upload completion recovery (`C6`), deadline/cancellation
@@ -15,16 +16,16 @@ operator/SDK assessment summaries (`C9`) are deterministic-tested via
 contracts (`C11`/`C12`) are recorded as deferred, never as a runtime pass.
 
 Normative runtime contracts are in
-[`correctness-invariants.md`](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12).
-Permanent `C1`-`C8`, revision-assessment, and M10 surface fixtures are mapped
-in [`fourth-audit-fixtures.md`](fourth-audit-fixtures.md); the complete
+[`correctness-invariants.md`](correctness-invariants.md#11-promotion-quality-backup-and-recovery-guarantees-c1-c12).
+Permanent `C1`-`C8`, revision-assessment, and qualification surface fixtures
+are mapped in [`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md); the complete
 evidence index, verified commands/results, benchmark and compatibility
 coverage, and explicit deferred limitations are in
-[`fourth-audit-verification.md`](fourth-audit-verification.md); the bounded
+[`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md); the bounded
 post-implementation gate recheck and its unrun limits are in
-[`fourth-audit-recheck.md`](fourth-audit-recheck.md). Audit scope,
+[`promotion-quality-recovery-gate-recheck.md`](promotion-quality-recovery-gate-recheck.md). Scope,
 provenance, and explicit deferrals are recorded in
-[`fourth-audit-archive.md`](fourth-audit-archive.md).
+[`promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md).
 
 ## How to use this checklist
 
@@ -63,7 +64,7 @@ release change ticket, not in this repository.
 
 | Area | Responsible owner role | Approval / review required | Evidence to attach |
 | --- | --- | --- | --- |
-| Overall fourth-audit acceptance | Release owner | Final sign-off after all items are PASS or explicitly DEFERRED | Completed checklist, [verification index](fourth-audit-verification.md), release-qualification result |
+| Overall promotion, quality, and recovery acceptance | Release owner | Final sign-off after all items are PASS or explicitly DEFERRED | Completed checklist, [verification index](promotion-quality-recovery-verification.md), release-qualification result |
 | Promotion eligibility, audited override, quality evidence (C1/C2) | Data owner + pipeline owner | Approve validation policy and any exceptional `override` actor/reason; confirm protected evidence is not tampered | Promotion plan/apply/inspect JSON, audit manifest, `explain job --json` quality evidence |
 | Backup consistency, semantic verification, deep restore drill (C3/C10) | `data-on-call` + `storage-on-call` | Verify archive/schedule configuration, off-host copy, and deep drill result | `backup verify`, `backup restore-drill --deep --json`, `backup-schedule status --json` |
 | Quality outcomes, zero-datum, partial publication, managed commits (C4/C5/C8) | Data owner + pipeline owner | Approve quality/quarantine/partial-output policy and retention handling of retained evidence | `validate`, `job inspect`/`explain job`, commit lifecycle, `doctor --json` |
@@ -464,7 +465,7 @@ backfills, transactions, and worker caches, and does not re-execute
 transforms/quality checks, probe images, recompute promotions, or require a
 historical promotion head to equal the current head.
 
-## 7. Upgrade, compatibility, and additive fourth-audit fields
+## 7. Upgrade, compatibility, and additive quality/recovery record fields
 
 Runbook/design links: [upgrade-recovery.md](upgrade-recovery.md),
 [migrations.md](migrations.md), [compatibility.md](compatibility.md),
@@ -486,7 +487,7 @@ Expected results / acceptance evidence:
 - Pre-upgrade backup verifies and deep-drills; previous binary and off-host
   copy are retained. Post-upgrade check/doctor/deep check pass or report
   explicit findings/limitations.
-- Additive fourth-audit fields remain schemaVersion-1 compatible: C2 quality
+- Additive promotion, quality, and recovery fields remain schemaVersion-1 compatible: C2 quality
   contract/protected mirror, C5 outcome dimensions (legacy derived on read),
   C6 upload `operationId`/completion session fields, C8 managed-commit
   `lifecycle`/`managedJobId`, and deep-check/restore-drill deep fields.
@@ -506,7 +507,7 @@ Automated evidence: `go test -count=1 ./internal/migrations`,
 `TestSyntheticLegacyRecordsMigratePreservingFields`,
 `TestCurrentBackupPreservesMetadataRegistryAndLegacyVerifier`.
 
-Runbook update: follow the third-audit upgrade/rollback procedure; use
+Runbook update: follow the historical-execution upgrade/rollback procedure; use
 `restore-drill --deep` before restoring, restore offline into a stopped state
 dir, recreate excluded secrets/peers, and rerun check/doctor/deep check.
 Rollback across a migration boundary requires the verified pre-upgrade archive
@@ -558,23 +559,23 @@ These must be recorded as DEFERRED (not PASS) in the acceptance record:
 
 | Item | Status / handling | Reference |
 | --- | --- | --- |
-| C9 revision assessment persistence, promotion, and operator/SDK summaries | **IMPLEMENTED / DEEP-CHECK VALIDATION DEFERRED**: write-once assessment persistence, `TestFourthAuditRevisionAssessment...` fixtures, assessment-driven promotion eligibility, destination-policy resolution, audited override policy evidence, and inspect/explain/promote-plan CLI/SDK assessment summaries are implemented and selected by `make qualify-m10`; deep check does not yet validate assessment hash/identity/classification consistency | [fourth-audit-verification.md](fourth-audit-verification.md), [revision-assessment.md](revision-assessment.md), [ADR 0009](adr/0009-revision-assessment.md) |
-| C11 reverse-provenance index runtime | **DEFERRED/design-only**: no projection/rebuild/query implementation in this tree | [fourth-audit-verification.md](fourth-audit-verification.md), [ADR 0010](adr/0010-reverse-provenance-index.md) |
-| C12 adoption/integration runtime (connectors, dataset contracts, workspaces) | **EVENT BUS IMPLEMENTED / REST DEFERRED**: event emission, cursor replay, SSE, durable subscriptions, webhook retry/dedup/dead-letter, and Python/Go iterators are implemented and tested; connectors, dataset contracts, and workspace state/RBAC remain design-only | [fourth-audit-verification.md](fourth-audit-verification.md), [events.md](events.md), ADR 0008/0011/0012/0013 |
-| Deep check v1 limits | **LIMITED**: metadata-only by default; opt-in bounded `--verify-blobs`; no secrets inspection, transform/quality re-execution, image probing, or promotion recomputation; excludes triggers/notifications/quotas/backfills/transactions/worker caches; truncated/incomplete is failed | [deep-check.md](deep-check.md), [fourth-audit-verification.md](fourth-audit-verification.md) |
-| C6 crash windows and C7 timing fixtures | **LIMITED**: C6 injects documented persistence/commit failpoints in-process, not arbitrary process kills; C7 uses a 200 ms deadline with jitter-tolerant bounds | [fourth-audit-fixtures.md](fourth-audit-fixtures.md) |
-| Full-scale benchmark/streaming qualification, clean-environment L5, release-gate L6 | **PARTIAL / DEFERRED**: bounded three-cycle sustained (E15), stub rollout/rollback (E16), migration recovery (E17), three-sample clean-env baseline (E18, artifact checked in), real-binary backup/restore DR (E19), and single-sample `/tmp` tmpfs C9 index/query smoke/full fixture captures (100k jobs, 10k revisions, 100-stage DAG, 1,000 consumers, 1M compare entries) are recorded in [benchmarks.md](benchmarks.md#indexquery-benchmark-fixtures-audit-c9-proposed-workloads); L5 is recorded for the five covered workflows, L6 remains unearned for all features (no release review/checklist signoff), the sustained multi-day workload is unrun, and no clean-runner full re-baseline exists (unrun 1M `RetentionSweep`, full 50 GiB/8 GiB streaming, full 100 GiB/1M-file transfer, post-optimization 1M ext4, missing `BenchmarkResolveView100kHistory`) | [fourth-audit-verification.md](fourth-audit-verification.md), [benchmark-baselines.md](benchmark-baselines.md), [benchmarks.md](benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files), [benchmarks.md](benchmarks.md#indexquery-benchmark-fixtures-audit-c9-proposed-workloads), [qualification-evidence.md](qualification-evidence.md), [qualification-levels.md](qualification-levels.md), [sustained-workload.md](sustained-workload.md) |
-| Third-audit `talos-koo-1jr` node recovery/worker qualification and full 50 GiB streaming | **DEFERRED**: unchanged from third audit; do not report as PASS | [third-audit-acceptance.md](third-audit-acceptance.md), [third-audit-archive.md](third-audit-archive.md) |
+| C9 revision assessment persistence, promotion, and operator/SDK summaries | **IMPLEMENTED / DEEP-CHECK VALIDATION DEFERRED**: write-once assessment persistence, `TestFourthAuditRevisionAssessment...` fixtures, assessment-driven promotion eligibility, destination-policy resolution, audited override policy evidence, and inspect/explain/promote-plan CLI/SDK assessment summaries are implemented and selected by `make qualify-m10`; deep check does not yet validate assessment hash/identity/classification consistency | [promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md), [revision-assessment.md](revision-assessment.md), [ADR 0009](adr/0009-revision-assessment.md) |
+| C11 reverse-provenance index runtime | **DEFERRED/design-only**: no projection/rebuild/query implementation in this tree | [promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md), [ADR 0010](adr/0010-reverse-provenance-index.md) |
+| C12 adoption/integration runtime (connectors, dataset contracts, workspaces) | **EVENT BUS IMPLEMENTED / REST DEFERRED**: event emission, cursor replay, SSE, durable subscriptions, webhook retry/dedup/dead-letter, and Python/Go iterators are implemented and tested; connectors, dataset contracts, and workspace state/RBAC remain design-only | [promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md), [events.md](events.md), ADR 0008/0011/0012/0013 |
+| Deep check v1 limits | **LIMITED**: metadata-only by default; opt-in bounded `--verify-blobs`; no secrets inspection, transform/quality re-execution, image probing, or promotion recomputation; excludes triggers/notifications/quotas/backfills/transactions/worker caches; truncated/incomplete is failed | [deep-check.md](deep-check.md), [promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md) |
+| C6 crash windows and C7 timing fixtures | **LIMITED**: C6 injects documented persistence/commit failpoints in-process, not arbitrary process kills; C7 uses a 200 ms deadline with jitter-tolerant bounds | [promotion-quality-recovery-fixtures.md](promotion-quality-recovery-fixtures.md) |
+| Full-scale benchmark/streaming qualification, clean-environment L5, release-gate L6 | **PARTIAL / DEFERRED**: bounded three-cycle sustained (E15), stub rollout/rollback (E16), migration recovery (E17), three-sample clean-env baseline (E18, artifact checked in), real-binary backup/restore DR (E19), and single-sample `/tmp` tmpfs C9 index/query smoke/full fixture captures (100k jobs, 10k revisions, 100-stage DAG, 1,000 consumers, 1M compare entries) are recorded in [benchmarks.md](benchmarks.md#indexquery-benchmark-fixtures-audit-c9-proposed-workloads); L5 is recorded for the five covered workflows, L6 remains unearned for all features (no release review/checklist signoff), the sustained multi-day workload is unrun, and no clean-runner full re-baseline exists (unrun 1M `RetentionSweep`, full 50 GiB/8 GiB streaming, full 100 GiB/1M-file transfer, post-optimization 1M ext4, missing `BenchmarkResolveView100kHistory`) | [promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md), [benchmark-baselines.md](benchmark-baselines.md), [benchmarks.md](benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files), [benchmarks.md](benchmarks.md#indexquery-benchmark-fixtures-audit-c9-proposed-workloads), [qualification-evidence.md](qualification-evidence.md), [qualification-levels.md](qualification-levels.md), [sustained-workload.md](sustained-workload.md) |
+| Historical-execution `talos-koo-1jr` node recovery/worker qualification and full 50 GiB streaming | **DEFERRED**: unchanged from the historical-execution baseline; do not report as PASS | [historical-execution-acceptance.md](historical-execution-acceptance.md), [historical-execution-scope-and-deferrals.md](historical-execution-scope-and-deferrals.md) |
 
 The independent post-implementation recheck (`sandman-jdrp`) was completed on
 2026-12-21 on revision `377101e`; observed bounded gate results, security
 checks, and remaining limitations are recorded in
-[fourth-audit-recheck.md](fourth-audit-recheck.md). The final operator
+[promotion-quality-recovery-gate-recheck.md](promotion-quality-recovery-gate-recheck.md). The final operator
 sign-off below remains to be completed.
 
 ## Runbook update index
 
-Fourth-audit workflows and their canonical procedures/contracts:
+Promotion, quality, and recovery workflows and their canonical procedures/contracts:
 
 | Workflow | Canonical runbook / contract | Primary commands |
 | --- | --- | --- |
@@ -587,8 +588,8 @@ Fourth-audit workflows and their canonical procedures/contracts:
 | Health, doctor, recovery indexes, stale-head recovery, explain | [runbook-operations.md](runbook-operations.md), [runbook-alerts.md](runbook-alerts.md), [recovery-indexes.md](recovery-indexes.md) | `sandman check`, `doctor`, `explain ...`, health/metrics endpoints |
 | Upgrade, migration, compatibility, rollback | [upgrade-recovery.md](upgrade-recovery.md), [migrations.md](migrations.md), [compatibility.md](compatibility.md), [compatibility-binary-matrix.md](compatibility-binary-matrix.md) | pre-upgrade backup/verify/`restore-drill --deep`; post-upgrade `check`/`doctor`/`check --deep` |
 | Revision assessment and deferred contracts (C9 deep-check validation, C11/C12) | [revision-assessment.md](revision-assessment.md), [ADR 0009](adr/0009-revision-assessment.md), [ADR 0010](adr/0010-reverse-provenance-index.md), [ADR 0008](adr/0008-source-connectors.md), [cloud-connector-abstraction.md](cloud-connector-abstraction.md), [ADR 0011](adr/0011-dataset-contracts.md), [ADR 0012](adr/0012-event-bus.md), [ADR 0013](adr/0013-workspace-environments.md) | C9: `sandman job inspect`, `sandman explain job|commit`, `sandman promote plan`, `make qualify-m10`; deep-check validation and C11/C12 remaining work: design/schema review only |
-| Qualification and release evidence | [release-qualification.md](release-qualification.md), [fourth-audit-verification.md](fourth-audit-verification.md), [fourth-audit-fixtures.md](fourth-audit-fixtures.md), [qualification-levels.md](qualification-levels.md) | `make release-qualify`, `scripts/check-lifecycle-docs-policy.sh --static-only`, `scripts/check-qualification-registry.sh`, `scripts/qualification-matrix.sh --check`, `scripts/release-check.sh` |
-| Third-audit acceptance baseline (replay, backfill, project apply, promotion rollback, draining, capacity, migration) | [third-audit-acceptance.md](third-audit-acceptance.md) | `sandman job replay/reproduce`, `backfill`, `apply --idempotency-key`, `host drain`, `backup`, `upgrade` |
+| Qualification and release evidence | [release-qualification.md](release-qualification.md), [promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md), [promotion-quality-recovery-fixtures.md](promotion-quality-recovery-fixtures.md), [qualification-levels.md](qualification-levels.md) | `make release-qualify`, `scripts/check-lifecycle-docs-policy.sh --static-only`, `scripts/check-qualification-registry.sh`, `scripts/qualification-matrix.sh --check`, `scripts/release-check.sh` |
+| Historical-execution acceptance baseline (replay, backfill, project apply, promotion rollback, draining, capacity, migration) | [historical-execution-acceptance.md](historical-execution-acceptance.md) | `sandman job replay/reproduce`, `backfill`, `apply --idempotency-key`, `host drain`, `backup`, `upgrade` |
 
 ## Final sign-off
 
@@ -603,5 +604,5 @@ Fourth-audit workflows and their canonical procedures/contracts:
 | Deep semantic consistency check and remediation (C10) | | | |
 | Upgrade/compatibility/additive record fields | | | |
 | Deferred contracts acknowledged (C9 deep-check validation, C11/C12) | | | |
-| Deferred items acknowledged (deep-check limits, unrun benchmarks/streaming, L6 unearned and L5 manual/unrun limits, third-audit `talos-koo`) | | | |
-| Overall fourth-audit release acceptance | | | Release owner |
+| Deferred items acknowledged (deep-check limits, unrun benchmarks/streaming, L6 unearned and L5 manual/unrun limits, historical-execution `talos-koo`) | | | |
+| Overall promotion, quality, and recovery release acceptance | | | Release owner |

@@ -142,7 +142,7 @@ coordination units, not independent find-and-replace passes. For every rename:
 
 - **Docs and anchors:** update every Markdown link and heading anchor, code
   comment, script, and doc cross-reference in the same change. A rename that
-  touches `docs/third-audit-regressions.md` must update both the literal anchor
+  touches `docs/historical-execution-regressions.md` must update both the literal anchor
   in `scripts/check-lifecycle-docs-policy.sh` and
   `docs/correctness-invariants.md`; run
   `scripts/check-lifecycle-docs-policy.sh --static-only` when lifecycle/state
@@ -215,7 +215,6 @@ private endpoints, personal data, or private tracker identifiers.
 
 | Term | Path/scope | Reason | Owner | Removal condition |
 | --- | --- | --- | --- | --- |
-| `third-audit-regressions.md` anchor | `scripts/check-lifecycle-docs-policy.sh`, `docs/correctness-invariants.md` | Lifecycle policy gate requires the literal anchor until the B3 rename | repository maintainer / B3 owner | Removed in the same change that renames the doc and updates both files |
 | `"bead"` compatibility-matrix field | `scripts/compat-matrix.sh`, `scripts/compat-matrix-test.sh`, `testdata/compatibility/`, `docs/compatibility-binary-matrix.md` | Existing generated testdata and allowed-set assertion; must migrate atomically with schema/additivity decision | repository maintainer / B4 owner | Removed or replaced by behavior field (`caseGroup`/`matrixGroup`) with compatibility note |
 | Archive historical terms | `docs/audits/archive/**` | Frozen engineering evidence, not active naming | repository maintainer | Permanent (archive is exempt from active naming sweeps) |
 

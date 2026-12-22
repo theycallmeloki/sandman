@@ -1,13 +1,13 @@
-# Third-audit verification and evidence index
+# Historical execution verification and evidence index
 
-This document is the M9 `.5.7` verification and evidence index for the third
-architecture and product audit. It maps findings `B1`-`B10`, the M5
-cross-feature regression matrix, benchmark evidence, compatibility coverage,
+This document is the verification and evidence index for historical
+execution correctness. It maps findings `B1`-`B10`, the cross-feature
+regression matrix, benchmark evidence, compatibility coverage,
 design/ADR/runbook references, and explicit limitations to reproducible
-commands and repository evidence. Audit provenance, scope limits, and
-deferred work are recorded in
-[`third-audit-archive.md`](third-audit-archive.md); the operator acceptance
-procedure is in [`third-audit-acceptance.md`](third-audit-acceptance.md).
+commands and repository evidence. Scope limits and deferred work are recorded
+in [`historical-execution-scope-and-deferrals.md`](historical-execution-scope-and-deferrals.md);
+the operator acceptance procedure is in
+[`historical-execution-acceptance.md`](historical-execution-acceptance.md).
 
 ## Provenance and evidence classes
 
@@ -15,11 +15,11 @@ procedure is in [`third-audit-acceptance.md`](third-audit-acceptance.md).
 - **Comparison base:** `4063e29` (`chore(release): pin worker-v0.3.9`).
 - **Evidence baseline tree:** `main` at `42b3fb4` (release pin `v0.3.29`,
   tag `ef8345d`). Implementation milestones are listed in
-  [`third-audit-archive.md`](third-audit-archive.md).
-- **Permanent fixture map:** [`third-audit-fixtures.md`](third-audit-fixtures.md)
+  [`historical-execution-scope-and-deferrals.md`](historical-execution-scope-and-deferrals.md).
+- **Permanent fixture map:** [`historical-execution-fixtures.md`](historical-execution-fixtures.md)
   is the consolidated `B1`-`B10` reproduction fixture index. The M5
   cross-feature and `B1`-`B8` fixture details remain normative in
-  [`third-audit-regressions.md`](third-audit-regressions.md).
+  [`historical-execution-regressions.md`](historical-execution-regressions.md).
 
 Evidence labels used below:
 
@@ -36,7 +36,7 @@ The bounded audit/correctness targets run in the `correctness` job of
 [`.github/workflows/go.yml`](../.github/workflows/go.yml):
 
 ```sh
-# Third-audit reproductions and M5 cross-feature matrix
+# Historical-execution reproductions and cross-feature matrix
 make test-third-audit
 # Equivalent direct invocation:
 CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache
@@ -103,13 +103,13 @@ recorded in [`rollout-rollback-drill.md`](rollout-rollback-drill.md); the
 live-cluster drill was executed on 2026-12-19 against the three active
 Kubernetes workers (mixed v0.3.28/current v0.3.29 fleet, then roll-forward to
 v0.3.29). `talos-koo-1jr` remains NotReady and excluded (see
-[`third-audit-archive.md`](third-audit-archive.md)).
+[`historical-execution-scope-and-deferrals.md`](historical-execution-scope-and-deferrals.md)).
 
-## Finding resolution evidence (`B1`-`B10`)
+## Historical execution correctness evidence (`B1`-`B10`)
 
 Full primary/deeper test mappings for `B1`-`B8` and the 12 cross-feature
 interactions are in
-[`third-audit-regressions.md`](third-audit-regressions.md). The table below
+[`historical-execution-regressions.md`](historical-execution-regressions.md). The table below
 is the complete `B1`-`B10` index; `B9` and `B10` are M6 platform-lifecycle
 findings and are not duplicated in the M5 cross-feature suite.
 
@@ -123,14 +123,14 @@ findings and are not duplicated in the M5 cross-feature suite.
 | B6 | Cancelling backfills could remain stuck in `dispatching` without a durable job. Resolution: cancellation always converges (running settles, pending skips, terminal cancelled), repeated restart/reconcile is idempotent including missing durable jobs, and every non-terminal state has a progress invariant. Permanent fixture `TestThirdAuditFixtureB6CancellingBackfillConvergesAcrossRestarts`; consolidated M5 fixture `TestThirdAuditB6CrossFeatureBackfillCancelRestartIdempotent`; deeper `TestBackfillCancellingDispatchingWithoutDurableJobConvergesAcrossRestarts`, `TestBackfillCancelWaitsForRunningJobAndSkipsMissingDurableJob`, `TestBackfillNonterminalItemStatesProgressInvariant` (**test**; `make test-third-audit`). | [backfill.md](backfill.md), [lifecycle-models.md](lifecycle-models.md), [correctness-invariants.md](correctness-invariants.md) section 7 |
 | B7 | Backfill dispatch could drift with later pipeline updates/restarts. Resolution: complete execution plan (pipeline version, spec commit, image digest, bindings, policy, resources) frozen at acceptance and validated at dispatch; legacy records migrate explicitly. Permanent fixture `TestThirdAuditFixtureB7BackfillUsesFrozenVersionAfterUpdateAndRestart`; consolidated M5 fixture `TestThirdAuditB7CrossFeatureBackfillFrozenVersion`; deeper `TestBackfillFreezesCompleteExecutionPlanAtAcceptance`, `TestBackfillMidPipelineUpdateRunsFrozenPlan`, `TestBackfillRestartAfterPipelineUpdateUsesFrozenPlan`, `TestBackfillSchemaMigrationLegacyRecords` (**test**; `make test-third-audit`). | [backfill.md](backfill.md), [ADR 0002](adr/0002-immutable-execution-plan.md), [migrations.md](migrations.md) |
 | B8 | Failed-only replay carried outputs from mutable live dedup. Resolution: terminal job records/manifests persist immutable per-datum `datumResults` with output refs and execution identity; failed-only replay carries only original immutable outputs, verifies identity, and reports unreplayable evidence explicitly. Permanent fixture `TestThirdAuditFixtureB8FailedOnlyReplayCarriesOnlyOriginalImmutableOutputs`; consolidated M5 fixture `TestThirdAuditB8CrossFeatureReplayDedupPreservesHistoricalOutputs`; deeper `TestReplayFailedOnlyCarriesOriginalImmutableOutputs`, `TestReplayFailedOnlyCrossVersionPreservesOriginalSuccessesAfterReload`, `TestReplayFailedOnlyRejectsWrongVersionCarriedOutput`, `TestJobManifestDatumResultsImmutableAndRestart`, `TestDatumAPIExposesImmutableJobOutputRefs` (**test**; `make test-third-audit`). | [reproduce-replay.md](reproduce-replay.md), [ADR 0001](adr/0001-input-binding-late-binding-replay.md), [artifacts-cli.md](artifacts-cli.md) |
-| B9 | Legacy single-record backfill metadata was O(N) per transition and quadratic over a full lifecycle. Resolution: compact manifest, immutable plan chunks, and bounded 256-item mutable progress chunks; legacy files migrate atomically/idempotently. Permanent fixture `TestThirdAuditFixtureB9BackfillMetadataStaysBoundedInChunkedLayout`; existing tests `TestBackfillLegacyRecordMigrationAtomicIdempotentAndRecovery`, `TestBackfillChunkedCrashRecoveryNoDuplicateDispatch`, `TestBackfillChunkedConcurrentProgressUpdates`, `TestBackfillChunkedCancellationConvergesAndRestores` (**test**; `make test-third-audit` plus targeted command above; fixture map in [third-audit-fixtures.md](third-audit-fixtures.md)). Measured evidence: `BenchmarkBackfillScaling` in [benchmarks.md](benchmarks.md#backfill-record-metadata-scaling-m6-b9) and [benchmark-baselines.md](benchmark-baselines.md) (**measured**, with caveats below). | [backfill.md](backfill.md) execution contract, [state-ownership.md](state-ownership.md), [benchmarks.md](benchmarks.md), [benchmark-baselines.md](benchmark-baselines.md) |
-| B10 | Persistent state locations had inconsistent/undocumented ownership, backup, retention, reset, and GC rules. Resolution: `internal/stateinventory` registry schema v1 drives backup/restore/reset/retention/GC/storage accounting; generated [state-ownership.md](state-ownership.md) is kept in sync; a CI guard rejects undeclared roots. Permanent fixture `TestThirdAuditFixtureB10StateOwnershipRegistryGovernsBackupExclusionsAndReset`; existing tests `TestRegistryValidatesAndStatelessDeterministic`, `TestRegistryCoversEveryStateLocation`, `TestSecretsExplicitlyExcluded`, `TestBackupInventoryAndExclusions`, `TestRetentionAndGCModesAreComplete`, `TestResetDeclarationsAndIgnoredPaths`, `TestStateOwnershipDocInSync` (`internal/stateinventory`), plus root `TestStateOwnershipRegistryGuard`, `TestStateOwnershipBackupUsesRegistry`, `TestStateOwnershipResetHonorsRegistry`, `TestStateOwnershipOperatorDocLinks` (**test**; `make test-third-audit` plus targeted commands above; fixture map in [third-audit-fixtures.md](third-audit-fixtures.md)). | [state-ownership.md](state-ownership.md), [migrations.md](migrations.md), [backup.md](backup.md), [storage-retention.md](storage-retention.md), [recovery-indexes.md](recovery-indexes.md) |
+| B9 | Legacy single-record backfill metadata was O(N) per transition and quadratic over a full lifecycle. Resolution: compact manifest, immutable plan chunks, and bounded 256-item mutable progress chunks; legacy files migrate atomically/idempotently. Permanent fixture `TestThirdAuditFixtureB9BackfillMetadataStaysBoundedInChunkedLayout`; existing tests `TestBackfillLegacyRecordMigrationAtomicIdempotentAndRecovery`, `TestBackfillChunkedCrashRecoveryNoDuplicateDispatch`, `TestBackfillChunkedConcurrentProgressUpdates`, `TestBackfillChunkedCancellationConvergesAndRestores` (**test**; `make test-third-audit` plus targeted command above; fixture map in [historical-execution-fixtures.md](historical-execution-fixtures.md)). Measured evidence: `BenchmarkBackfillScaling` in [benchmarks.md](benchmarks.md#backfill-record-metadata-scaling-m6-b9) and [benchmark-baselines.md](benchmark-baselines.md) (**measured**, with caveats below). | [backfill.md](backfill.md) execution contract, [state-ownership.md](state-ownership.md), [benchmarks.md](benchmarks.md), [benchmark-baselines.md](benchmark-baselines.md) |
+| B10 | Persistent state locations had inconsistent/undocumented ownership, backup, retention, reset, and GC rules. Resolution: `internal/stateinventory` registry schema v1 drives backup/restore/reset/retention/GC/storage accounting; generated [state-ownership.md](state-ownership.md) is kept in sync; a CI guard rejects undeclared roots. Permanent fixture `TestThirdAuditFixtureB10StateOwnershipRegistryGovernsBackupExclusionsAndReset`; existing tests `TestRegistryValidatesAndStatelessDeterministic`, `TestRegistryCoversEveryStateLocation`, `TestSecretsExplicitlyExcluded`, `TestBackupInventoryAndExclusions`, `TestRetentionAndGCModesAreComplete`, `TestResetDeclarationsAndIgnoredPaths`, `TestStateOwnershipDocInSync` (`internal/stateinventory`), plus root `TestStateOwnershipRegistryGuard`, `TestStateOwnershipBackupUsesRegistry`, `TestStateOwnershipResetHonorsRegistry`, `TestStateOwnershipOperatorDocLinks` (**test**; `make test-third-audit` plus targeted commands above; fixture map in [historical-execution-fixtures.md](historical-execution-fixtures.md)). | [state-ownership.md](state-ownership.md), [migrations.md](migrations.md), [backup.md](backup.md), [storage-retention.md](storage-retention.md), [recovery-indexes.md](recovery-indexes.md) |
 
 ### Cross-feature regression matrix (M5)
 
 The 12 required historical-execution interactions and exact invariant
 statements are maintained in
-[`third-audit-regressions.md`](third-audit-regressions.md#cross-feature-matrix-12-interactions).
+[`historical-execution-regressions.md`](historical-execution-regressions.md#cross-feature-matrix-12-interactions).
 Consolidated fixtures in `third_audit_cross_feature_test.go`:
 
 | # | Interaction | Consolidated fixture |
@@ -151,7 +151,7 @@ Consolidated fixtures in `third_audit_cross_feature_test.go`:
 `B2`, `B4`-`B9` and cross-feature behavior are also modeled by the
 deterministic lifecycle runner in `internal/lifecycle` (`make test-lifecycle`;
 see [lifecycle-models.md](lifecycle-models.md)). The permanent `B1`-`B10` fixture map is
-[`third-audit-fixtures.md`](third-audit-fixtures.md); its
+[`historical-execution-fixtures.md`](historical-execution-fixtures.md); its
 `TestThirdAuditFixture*` tests are picked up by the existing
 `make test-third-audit` `^TestThirdAudit` prefix in the CI `correctness`
 job.
@@ -323,7 +323,7 @@ commands below were run locally with `SANDMAN_ADDR`/`SANDMAN_AUTH_*` unset and
 
 | Check | Command | Observed result |
 | --- | --- | --- |
-| Integrated qualification gates | `make release-qualify` | PASS (lifecycle/state docs policy, third-audit fixtures/cross-feature, lifecycle 32 seeds, JSON contracts, architecture boundary, compatibility matrix, benchmark-history self-test, budget config validation) |
+| Integrated qualification gates | `make release-qualify` | PASS (lifecycle/state docs policy, historical-execution fixtures/cross-feature, lifecycle 32 seeds, JSON contracts, architecture boundary, compatibility matrix, benchmark-history self-test, budget config validation) |
 | Bounded smoke benchmark | `make benchmark-smoke` | PASS (`checks=305 passed=305 warnings=0 failures=0`) |
 | Test-environment rollout/rollback drill | `make rollout-rollback-drill` | PASS (`upgrade elapsed_ms=223`, `rollback elapsed_ms=216`, compatibility probe passed) |
 | Live-cluster rollout/rollback drill | `scripts/rollout-worker.sh 0.3.28 --yes --skip-push` then `... 0.3.29 ...` with ArgoCD auto-sync paused and restored | PASS on three active K8s workers: rollback 189,990 ms, roll-forward 302,166 ms; mixed legacy v0.3.28 + current v0.3.29 fleet compatible; final 5 hosts v0.3.29; `talos-koo-1jr` NotReady excluded |
@@ -350,7 +350,7 @@ qualification remain unrun. The live drill reported stale-hook-pin timing and
 legacy-registration findings and prompted the corresponding rollout-script
 fixes; the stub drill remains documented in
 [rollout-rollback-drill.md](rollout-rollback-drill.md). See also
-[third-audit-archive.md](third-audit-archive.md).
+[historical-execution-scope-and-deferrals.md](historical-execution-scope-and-deferrals.md).
 
 ## Explicit limitations and caveats
 
@@ -360,7 +360,7 @@ fixes; the stub drill remains documented in
    used deterministic stub infrastructure; the separate live-cluster rollout
    drill was executed on the three active K8s workers, while
    `talos-koo-1jr` remains NotReady and excluded (see
-   [third-audit-archive.md](third-audit-archive.md) and
+   [historical-execution-scope-and-deferrals.md](historical-execution-scope-and-deferrals.md) and
    [rollout-rollback-drill.md](rollout-rollback-drill.md)).
 2. **Transform external writes are not sandboxed.** Historical side-effect
    isolation covers output branches, egress, stats, dedup, downstream, and

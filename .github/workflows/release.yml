@@ -45,9 +45,10 @@ jobs:
 
   m10-qualification:
     # Bounded M10 qualification gates block release publishing: permanent
-    # fourth-audit C1-C8 fixtures plus revision-assessment promotion,
-    # destination-policy, and operator/SDK surface fixtures
-    # (docs/fourth-audit-fixtures.md). No retries or continue-on-error; a
+    # promotion, quality, and recovery C1-C8 fixtures plus
+    # revision-assessment promotion, destination-policy, and operator/SDK
+    # surface fixtures (docs/promotion-quality-recovery-fixtures.md). No
+    # retries or continue-on-error; a
     # failing gate stops the release job.
     runs-on: ubuntu-latest
     timeout-minutes: 20

@@ -139,7 +139,7 @@ qualification/compatibility/benchmark/test procedure or evidence docs.
 - **Low discoverability:** 14 docs have at most 2 inbound links. The most
   consequential are connector docs (4 with exactly 1 inbound from
   [`cli-discoverability.md`](../cli-discoverability.md)), ADR 0005 (only from
-  [`third-audit-verification.md`](../third-audit-verification.md)),
+  [`historical-execution-verification.md`](../historical-execution-verification.md)),
   [`observing.md`](../observing.md) (only from README),
   [`architecture.md`](../architecture.md) (README + installation),
   [`dataset-profiling.md`](../dataset-profiling.md) (2),

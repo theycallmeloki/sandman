@@ -1,15 +1,16 @@
-# Third-audit operator acceptance checklist and runbook updates
+# Historical execution operator acceptance checklist and runbook updates
 
-This document is the M9 `.5.15` operator acceptance checklist and runbook
-update index for the third-audit release qualification. It covers replay
-safety, historical isolation, deployment recovery, backup/restore, dataset
-promotion, quality gates, worker draining and rolling upgrades, capacity and
-long-running installation controls. Evidence mapping is in
-[`third-audit-verification.md`](third-audit-verification.md); scope,
+This document is the operator acceptance checklist and runbook update index
+for historical execution correctness. It covers replay safety, historical
+isolation, deployment recovery, backup/restore, dataset promotion, quality
+gates, worker draining and rolling upgrades, capacity and long-running
+installation controls. Evidence mapping is in
+[`historical-execution-verification.md`](historical-execution-verification.md); scope,
 provenance, and explicit deferrals are in
-[`third-audit-archive.md`](third-audit-archive.md). Fourth-audit (`C1`-`C12`)
-workflows, runbook index, and design-only deferrals are covered by the
-follow-on [fourth-audit operator acceptance checklist](fourth-audit-acceptance.md).
+[`historical-execution-scope-and-deferrals.md`](historical-execution-scope-and-deferrals.md).
+Promotion, quality, backup, and recovery (`C1`-`C12`) workflows, runbook
+index, and design-only deferrals are covered by the follow-on
+[promotion-quality-recovery operator acceptance checklist](promotion-quality-recovery-acceptance.md).
 
 ## How to use this checklist
 
@@ -45,7 +46,7 @@ release change ticket, not in this repository.
 
 | Area | Responsible owner role | Approval / review required | Evidence to attach |
 | --- | --- | --- | --- |
-| Overall release gate | Release owner | Final sign-off after all checklist items are PASS or explicitly DEFERRED | Completed checklist, [verification index](third-audit-verification.md), release-qualification result |
+| Overall release gate | Release owner | Final sign-off after all checklist items are PASS or explicitly DEFERRED | Completed checklist, [verification index](historical-execution-verification.md), release-qualification result |
 | Replay safety / historical isolation | Data or pipeline owner + `platform-on-call` | Review transform external-write safety and historical policy before execution | Replay/backfill JSON results, `sandman explain job <id> --json`, before/after live branch/egress checks |
 | Deployment recovery | `platform-on-call` + project owner | Confirm idempotent retry/discovery; confirm no repository deletion on ambiguous outcome | `sandman apply --json` retry output, deployment/transaction outcome |
 | Backup and restore | `data-on-call` + `storage-on-call` | Verify archive and restore drill; confirm off-host copy and secrets restore plan | `backup verify` output, `backup restore-drill --json`, schedule status |
@@ -124,8 +125,8 @@ Automated evidence: `TestThirdAuditFixtureB1ReplayVersionCacheIsolatesLiveDedupA
 `TestThirdAuditFixtureB8FailedOnlyReplayCarriesOnlyOriginalImmutableOutputs`,
 `TestThirdAuditB1CrossFeatureReplayPipelineUpdate`,
 `TestThirdAuditB8CrossFeatureReplayDedupPreservesHistoricalOutputs`, deeper
-replay/manifest tests in [third-audit-regressions.md](third-audit-regressions.md)
-and [third-audit-fixtures.md](third-audit-fixtures.md).
+replay/manifest tests in [historical-execution-regressions.md](historical-execution-regressions.md)
+and [historical-execution-fixtures.md](historical-execution-fixtures.md).
 
 Runbook update: before replaying any job whose transform writes outside its
 output directories, verify the transform is safe/idempotent; never rely on
@@ -178,7 +179,7 @@ Automated evidence: `TestThirdAuditFixtureB2BackfillEgressNeverTouchesLiveDestin
 `TestThirdAuditFixtureB6CancellingBackfillConvergesAcrossRestarts`,
 `TestThirdAuditFixtureB7BackfillUsesFrozenVersionAfterUpdateAndRestart`,
 plus consolidated M5 `TestThirdAuditB2/B4/B5/B6/B7...` fixtures in
-[third-audit-regressions.md](third-audit-regressions.md).
+[historical-execution-regressions.md](historical-execution-regressions.md).
 
 Runbook update: choose `--destination-branch` deliberately and verify it is
 not a live branch; review transform external writes before starting a
@@ -605,19 +606,19 @@ These must be recorded as DEFERRED (not PASS) in the acceptance record:
 
 | Item | Status / handling | Reference |
 | --- | --- | --- |
-| `talos-koo-1jr` node recovery and worker qualification (`sandman-9j9.5.12` remaining scope) | **DEFERRED**: live-cluster drill PASS on three active K8s workers; `talos-koo` node is NotReady/SchedulingDisabled and its pod `0/2 Pending/Terminating` was excluded | [third-audit-archive.md](third-audit-archive.md) explicit deferrals |
-| Full 50 GiB / 8 GiB worker streaming qualification | **DEFERRED/unrun**: only scaled 1 GiB materialization evidence exists; must not be reported as a 50 GiB pass | [streaming-transfer.md](streaming-transfer.md), [third-audit-verification.md](third-audit-verification.md) benchmark limitations |
-| Full-scale benchmark re-baseline / 1M `RetentionSweep` / 1M ext4 post-optimization | **DEFERRED/unmeasured** as itemized; recorded near-full ext4 single-sample baselines and 100k/500k overrides only | [benchmark-baselines.md](benchmark-baselines.md), [third-audit-archive.md](third-audit-archive.md) |
+| `talos-koo-1jr` node recovery and worker qualification (`sandman-9j9.5.12` remaining scope) | **DEFERRED**: live-cluster drill PASS on three active K8s workers; `talos-koo` node is NotReady/SchedulingDisabled and its pod `0/2 Pending/Terminating` was excluded | [historical-execution-scope-and-deferrals.md](historical-execution-scope-and-deferrals.md) explicit deferrals |
+| Full 50 GiB / 8 GiB worker streaming qualification | **DEFERRED/unrun**: only scaled 1 GiB materialization evidence exists; must not be reported as a 50 GiB pass | [streaming-transfer.md](streaming-transfer.md), [historical-execution-verification.md](historical-execution-verification.md) benchmark limitations |
+| Full-scale benchmark re-baseline / 1M `RetentionSweep` / 1M ext4 post-optimization | **DEFERRED/unmeasured** as itemized; recorded near-full ext4 single-sample baselines and 100k/500k overrides only | [benchmark-baselines.md](benchmark-baselines.md), [historical-execution-scope-and-deferrals.md](historical-execution-scope-and-deferrals.md) |
 | `BenchmarkResolveView100kHistory` | Not in tree; nightly emits notice (`sandman-wcb.9.3`) | [benchmark-baselines.md](benchmark-baselines.md), `.github/workflows/nightly.yml` |
 
 The independent post-implementation recheck (`sandman-9j9.5.11`) was
 completed on 2026-12-19; command results and remaining limitations are recorded
-in [third-audit-verification.md](third-audit-verification.md).
+in [historical-execution-verification.md](historical-execution-verification.md).
 
 ## Runbook update index
 
 The operator runbooks now cover the long-running installation lifecycle and
-third-audit contracts. Canonical procedures and alert mappings:
+historical-execution contracts. Canonical procedures and alert mappings:
 
 | Workflow | Canonical runbook / contract | Primary commands |
 | --- | --- | --- |

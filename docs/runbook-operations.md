@@ -133,7 +133,7 @@ Procedures:
    - Contract, lifecycle/retention/backup/backfill guarantees, and explicit
      limitations: [correctness-invariants.md](correctness-invariants.md#producer-disposition-authority-and-retention);
      record schema: [producer-disposition-design.md](producer-disposition-design.md).
- - **Deep semantic consistency check (fourth-audit C10):** run
+ - **Deep semantic consistency check (C10):** run
    `sandman check --deep [--repo <repo>|--job <job-id>] [--verify-blobs] --json`
   (or `sandman backup restore-drill <archive> --deep --json`) for a strictly
   read-only graph verification of authoritative state and references. Exit
@@ -631,31 +631,31 @@ Release and operator qualification evidence is layered:
 Update the registry/matrix and feature docs when evidence changes; do not
 promote levels from a passing local check alone.
 
-### Third-audit acceptance and evidence
+### Historical-execution acceptance and evidence
 
 Operator acceptance steps and runbook coverage are in
-[third-audit-acceptance.md](third-audit-acceptance.md); resolution evidence
+[historical-execution-acceptance.md](historical-execution-acceptance.md); resolution evidence
 (B1-B10 fixtures, benchmarks, compatibility matrix, and explicit limitations)
-is in [third-audit-verification.md](third-audit-verification.md). The archived
-audit scope/provenance and deferrals are in
-[third-audit-archive.md](third-audit-archive.md).
+is in [historical-execution-verification.md](historical-execution-verification.md). The
+scope/provenance and deferrals are in
+[historical-execution-scope-and-deferrals.md](historical-execution-scope-and-deferrals.md).
 
-### Fourth-audit acceptance and evidence
+### Promotion, quality, and recovery acceptance and evidence
 
-Fourth-audit operator acceptance steps and runbook coverage (C1/C2 promotion
-eligibility and durable quality evidence, C3 backup consistency, C4/C5/C8
-quality outcomes and managed commit disposition, C6 resumable upload completion
-recovery, C7 deadline precedence, C10 deep consistency check, and C9/C11/C12
-design-only deferrals) are in
-[fourth-audit-acceptance.md](fourth-audit-acceptance.md). Runtime guarantees
+Promotion, quality, and recovery operator acceptance steps and runbook
+coverage (C1/C2 promotion eligibility and durable quality evidence, C3 backup
+consistency, C4/C5/C8 quality outcomes and managed commit disposition, C6
+resumable upload completion recovery, C7 deadline precedence, C10 deep
+consistency check, and C9/C11/C12 design-only deferrals) are in
+[promotion-quality-recovery-acceptance.md](promotion-quality-recovery-acceptance.md). Runtime guarantees
 are stated in
-[correctness-invariants.md](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12);
+[correctness-invariants.md](correctness-invariants.md#11-promotion-quality-backup-and-recovery-guarantees-c1-c12);
 C1-C8 permanent fixtures are mapped in
-[fourth-audit-fixtures.md](fourth-audit-fixtures.md); the complete evidence
+[promotion-quality-recovery-fixtures.md](promotion-quality-recovery-fixtures.md); the complete evidence
 index, verified commands/results, benchmark/compatibility coverage, and
 explicit limitations are in
-[fourth-audit-verification.md](fourth-audit-verification.md). The archived
-audit scope/provenance and explicit deferrals are in
-[fourth-audit-archive.md](fourth-audit-archive.md). C9, C11, and C12
+[promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md). The
+scope/provenance and explicit deferrals are in
+[promotion-quality-recovery-scope-and-deferrals.md](promotion-quality-recovery-scope-and-deferrals.md). C9, C11, and C12
 are design contracts only and must be recorded DEFERRED/design-only, not
 runtime PASS.

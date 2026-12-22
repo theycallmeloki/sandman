@@ -966,7 +966,7 @@ CLI, and restore-drill `--deep` fixtures; `make test-backup-properties` runs
 the concurrent backup/write/restore properties, boundary fault-injection
 fixtures, restored-daemon validation, and semantic verifier properties;
 `make benchmark-m11` runs the bounded transfer/indexed/index-query and
-fourth-audit operation smoke benchmarks
+operations smoke benchmarks
 (`scripts/benchmark-budgets/m11.yaml`), and the deterministic
 `TestTransferQualification*` fault scenarios. `make qualify-m11` groups those
 with the compatibility matrix and released-binary compatibility self-test.
@@ -984,33 +984,33 @@ The bounded long-chain workflow invariant harness (`make test-workflow-invariant
 failures name the failing stage/invariant or retained-revision/provenance
 assertion. See [`workflow-invariants.md`](workflow-invariants.md).
 
-The third-audit M5 cross-feature matrix (12 historical-execution
-interactions) and consolidated permanent `B1`–`B8` reproduction fixtures are
-documented in [`docs/third-audit-regressions.md`](third-audit-regressions.md).
+The historical-execution cross-feature matrix (12 interactions) and
+consolidated permanent `B1`–`B8` reproduction fixtures are
+documented in [`docs/historical-execution-regressions.md`](historical-execution-regressions.md).
 The permanent `B1`–`B10` fixture map is in
-[`docs/third-audit-fixtures.md`](third-audit-fixtures.md), with complete
+[`docs/historical-execution-fixtures.md`](historical-execution-fixtures.md), with complete
 resolution/test/command/benchmark/compatibility evidence and explicit
-limitations in [`docs/third-audit-verification.md`](third-audit-verification.md).
-Audit scope, provenance, and deferrals are in
-[`docs/third-audit-archive.md`](third-audit-archive.md), and the operator
+limitations in [`docs/historical-execution-verification.md`](historical-execution-verification.md).
+Scope, provenance, and deferrals are in
+[`docs/historical-execution-scope-and-deferrals.md`](historical-execution-scope-and-deferrals.md), and the operator
 acceptance checklist and runbook index are in
-[`docs/third-audit-acceptance.md`](third-audit-acceptance.md).
-The `correctness` job runs the third-audit target via `make test-third-audit`
+[`docs/historical-execution-acceptance.md`](historical-execution-acceptance.md).
+The `correctness` job runs the historical-execution target via `make test-third-audit`
 (`go test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache`),
 with a failure naming the finding/invariant test; the M7 promote-command
 boundary is recorded in [promotion.md](promotion.md) and the verification
 index.
 
-The fourth-audit C1-C8 permanent reproduction fixtures and immutable
-revision-assessment fixtures are mapped in
-[`docs/fourth-audit-fixtures.md`](fourth-audit-fixtures.md); the
-C1-C12/M10-M14 evidence index, commands/results, benchmark and compatibility
+The promotion, quality, and recovery C1-C8 permanent reproduction fixtures and
+immutable revision-assessment fixtures are mapped in
+[`docs/promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md); the
+C1-C12 evidence index, commands/results, benchmark and compatibility
 coverage, and explicit deferred limitations are in
-[`docs/fourth-audit-verification.md`](fourth-audit-verification.md); the
-fourth-audit operator acceptance checklist and runbook index are in
-[`docs/fourth-audit-acceptance.md`](fourth-audit-acceptance.md); audit scope,
+[`docs/promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md); the
+operator acceptance checklist and runbook index are in
+[`docs/promotion-quality-recovery-acceptance.md`](promotion-quality-recovery-acceptance.md); scope,
 provenance, and explicit deferrals are in
-[`docs/fourth-audit-archive.md`](fourth-audit-archive.md).
+[`docs/promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md).
 The bounded M10 qualification gate is `make qualify-m10`: it runs the
 permanent C1-C8/revision-assessment suite (`make test-fourth-audit`:
 `go test -count=1 -timeout 5m -run '^TestFourthAudit' . ./internal/quality ./internal/jobs ./internal/assessment`)
@@ -1023,7 +1023,7 @@ or surface/policy contract. `make qualify-m10` runs in CI `correctness`
 release workflow's `m10-qualification` job (a dependency of release
 publishing), `make release-qualify`, and `scripts/release-check.sh`. See
 [`release-qualification.md`](release-qualification.md). Section 11 states the
-fourth-audit runtime guarantees and deferred boundaries.
+promotion, quality, and recovery runtime guarantees and deferred boundaries.
 
 Persistence write classification and the authoritative-write AST guard are
 documented in `docs/persistence-classification.md`; the guard
@@ -1075,7 +1075,7 @@ step emits a GitHub notice rather than running a fake test. If the
 benchmark lands under a different name or package, update the workflow and
 this section in the same change.
 
-## 11. Fourth-audit guarantees (C1-C12)
+## 11. Promotion, quality, backup, and recovery guarantees (C1-C12)
 
 Findings C1-C8 and the deep consistency check C10 are executable runtime
 contracts; C9 durable assessment persistence/classification, promotion
@@ -1085,14 +1085,14 @@ pending, and C11/C12 have the mixed implementation/design status noted below
 rather than a complete runtime guarantee. Permanent C1-C8,
 revision-assessment, and promotion/operator surface fixtures and deterministic
 commands are mapped in
-[`fourth-audit-fixtures.md`](fourth-audit-fixtures.md) and selected by
+[`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md) and selected by
 `make qualify-m10`. The complete evidence index, verified command results,
 benchmark/compatibility coverage, and explicit deferred limitations are in
-[`fourth-audit-verification.md`](fourth-audit-verification.md). The operator
+[`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md). The operator
 acceptance checklist and runbook index are in
-[`fourth-audit-acceptance.md`](fourth-audit-acceptance.md), and audit scope,
+[`promotion-quality-recovery-acceptance.md`](promotion-quality-recovery-acceptance.md), and scope,
 provenance, and explicit deferrals are in
-[`fourth-audit-archive.md`](fourth-audit-archive.md).
+[`promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md).
 
 ### 11.1 Promotion producer eligibility and quality evidence (C1/C2)
 
@@ -1760,4 +1760,4 @@ operator/SDK exposure by
 `make qualify-m10` (`make test-fourth-audit` plus
 `make test-revision-assessment-surfaces`). Deep-check validation remains
 pending and is listed in
-[fourth-audit-verification.md](fourth-audit-verification.md#explicit-limitations-and-deferred-items).
+[promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md#explicit-limitations-and-deferred-items).

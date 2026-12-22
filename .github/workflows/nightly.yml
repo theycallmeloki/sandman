@@ -5,7 +5,7 @@
 # it runs the full root/client/internal test set (concurrency, rapid
 # commits, triggers, failure propagation, transactions, crash/restart and
 # durability regressions), a race-detector pass over the same correctness
-# surface, the bounded M10 fourth-audit/revision-assessment/promotion
+# surface, the bounded M10 promotion/quality/recovery/assessment/promotion
 # qualification gate, the bounded M11 deep-check/property/compatibility/
 # benchmark qualification gates plus the long-chain workflow invariant
 # harness, the complete conformance suite on a docker-capable runner, and
@@ -72,7 +72,7 @@ jobs:
 
   m10-qualification:
     # Bounded deterministic M10 qualification gate (the same target set as
-    # CI correctness and release-qualify): permanent fourth-audit C1-C8 and
+    # CI correctness and release-qualify): permanent promotion/quality/recovery C1-C8 and
     # revision-assessment fixtures plus revision-assessment promotion,
     # destination-policy, and operator/SDK surface fixtures. Every step has
     # its own timeout and there are no retries or continue-on-error.

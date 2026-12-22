@@ -55,16 +55,16 @@ test-k8s:
 test-web:
 	node --test web/test/*.test.mjs
 
-# test-third-audit: permanent third-audit B1-B8 reproduction fixtures and
-# the M5 cross-feature matrix (including package-local watch/cache
+# test-third-audit: permanent historical-execution B1-B8 reproduction
+# fixtures and the cross-feature matrix (including package-local watch/cache
 # invariants). Bounded, deterministic, in-process; fails with the finding
 # and invariant test name on regression. The same target runs in CI's
 # correctness job.
 test-third-audit:
 	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache
 
-# test-fourth-audit: permanent fourth-audit C1-C8 reproduction fixtures and
-# the revision-assessment suite (docs/fourth-audit-fixtures.md). Bounded,
+# test-fourth-audit: permanent promotion/quality/recovery C1-C8 reproduction
+# fixtures and the revision-assessment suite (docs/promotion-quality-recovery-fixtures.md). Bounded,
 # deterministic, in-process; a failure names the finding (TestFourthAuditC1..
 # C8...) or assessment invariant. The same target runs in CI's correctness
 # job and release-qualify/release-check (also via qualify-m10).
@@ -73,14 +73,14 @@ test-fourth-audit:
 
 # test-revision-assessment-surfaces: bounded M10 revision-assessment
 # promotion eligibility, destination-policy, and operator/SDK surface
-# fixtures (docs/fourth-audit-fixtures.md, docs/revision-assessment.md).
+# fixtures (docs/promotion-quality-recovery-fixtures.md, docs/revision-assessment.md).
 # Deterministic, in-process, no Docker/network; failures name the assessment
 # or promotion contract test.
 test-revision-assessment-surfaces:
 	CGO_ENABLED=0 $(GO) test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$$' . ./internal/promotion ./internal/cli ./client
 
 # test-deep-check: M11 deep semantic consistency fixtures (docs/deep-check.md,
-# docs/fourth-audit-verification.md C10). Bounded, deterministic, in-process
+# docs/promotion-quality-recovery-verification.md C10). Bounded, deterministic, in-process
 # checks over the consistency engine, API route, CLI contract, and restore
 # drill --deep. A failure names the finding/contract test; wired into
 # release-qualify, scripts/release-check.sh, CI correctness, and nightly.
@@ -93,7 +93,7 @@ test-deep-check:
 
 # test-backup-properties: M11 concurrent backup/write/restore property and
 # fault-injection fixtures plus restored-daemon validation (docs/backup.md,
-# docs/fourth-audit-verification.md). Bounded and deterministic; a failure
+# docs/promotion-quality-recovery-verification.md). Bounded and deterministic; a failure
 # names the property/fault test. Wired into release-qualify,
 # scripts/release-check.sh, CI correctness, and nightly.
 test-backup-properties:
@@ -299,7 +299,7 @@ benchmark-smoke: benchmark-budgets
 
 # benchmark-m11: bounded M11 benchmark qualification profile. Runs the M11
 # smoke fixtures (transfer large-object/small-file, indexed recovery, the
-# audit C9 index/query workloads, and the fourth-audit operation workloads)
+# audit C9 index/query workloads, and the operations benchmark workloads)
 # under a wall-clock timeout, evaluates them
 # against scripts/benchmark-budgets/m11.yaml (hard invariants/bounds block;
 # soft timing budgets warn), then runs the bounded deterministic transfer

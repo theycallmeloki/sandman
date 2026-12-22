@@ -9,9 +9,9 @@
   quality integration `sandman-9j9.3.18`
 - Related: [`0001-input-binding-late-binding-replay.md`](0001-input-binding-late-binding-replay.md)
   (watched-branch identity, bindings, manifests), [`0002-immutable-execution-plan.md`](0002-immutable-execution-plan.md)
-  (frozen execution intent), third-audit regression combination 11 and the
-  explicit branch-promotion boundary in
-  [`../third-audit-regressions.md`](../third-audit-regressions.md),
+  (frozen execution intent), historical-execution regression combination 11
+  and the explicit branch-promotion boundary in
+  [`../historical-execution-regressions.md`](../historical-execution-regressions.md),
   deployment idempotency B3 (`sandman-9j9.1.13`–`.1.15`),
   [`../json-contracts.md`](../json-contracts.md), and the state ownership
   contract in [`../state-ownership.md`](../state-ownership.md).

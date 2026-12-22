@@ -1,17 +1,18 @@
-# Fourth-audit reproduction fixtures (C1-C8, revision assessment, and M10 surfaces)
+# Promotion, quality, and recovery reproduction fixtures (C1-C8, revision assessment, and qualification surfaces)
 
-This document maps the fourth-audit correctness findings **C1-C8** and the
-M10 revision-assessment/promotion/operator surface contracts to fixed
-invariant, permanent regression fixtures, and the deterministic
-in-process tests that carry the finding in `go test` output. The broader
-evidence index (C1-C12, milestones M10-M14, benchmarks, compatibility, and
-limitations) is in [`fourth-audit-verification.md`](fourth-audit-verification.md);
+This document maps the promotion, quality, and recovery correctness findings
+**C1-C8** and the qualification revision-assessment/promotion/operator
+surface contracts to fixed invariant, permanent regression fixtures, and the
+deterministic in-process tests that carry the finding in `go test` output.
+The broader verification evidence index (C1-C12, benchmarks, compatibility,
+and limitations) is in
+[`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md);
 the operator acceptance checklist and runbook index are in
-[`fourth-audit-acceptance.md`](fourth-audit-acceptance.md); scope, provenance,
+[`promotion-quality-recovery-acceptance.md`](promotion-quality-recovery-acceptance.md); scope, provenance,
 and explicit deferrals are in
-[`fourth-audit-archive.md`](fourth-audit-archive.md); runtime guarantee
+[`promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md); runtime guarantee
 boundaries are in
-[`correctness-invariants.md`](correctness-invariants.md#11-fourth-audit-guarantees-c1-c12).
+[`correctness-invariants.md`](correctness-invariants.md#11-promotion-quality-backup-and-recovery-guarantees-c1-c12).
 
 The C1-C8 fixtures and the immutable revision-assessment fixtures are
 ordinary Go tests in the root and focused packages (`internal/quality`,
@@ -62,7 +63,7 @@ are in-process (local process runner and package seams), bounded to a
 5-minute timeout each, and currently run in seconds locally.
 
 Saved output from the targeted fixture commands run for this index is in
-[`fourth-audit-verification.md`](fourth-audit-verification.md#command-results).
+[`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md#command-results).
 
 ## Fixture mapping C1-C8
 
@@ -92,7 +93,7 @@ target under the `TestFourthAuditRevisionAssessment...` prefix:
 | Every classification and listed policy scenario pins `productionEligible`, exact blocking reasons, and warnings in the pure classifier and the promotion projection. | `TestFourthAuditRevisionAssessmentClassificationMatrix` | `internal/assessment/classification_matrix_test.go` |
 | Success, failed partial, killed, rejected, missing quality, quarantined, manual dataset/run, and historical replay policies classify deterministically end to end and agree with persisted summaries and promotion eligibility. | `TestFourthAuditRevisionAssessmentClassificationMatrixCrossFeature` | `revision_assessment_matrix_test.go` |
 
-## M10 revision-assessment promotion and operator surfaces
+## Revision-assessment promotion and operator surfaces
 
 These fixtures are selected by `make test-revision-assessment-surfaces` (and
 therefore `make qualify-m10`):
@@ -124,4 +125,4 @@ therefore `make qualify-m10`):
   section and `make qualify-m10`; C9's deep-check validation remains pending.
   Design-contract findings C11-C12 have no C1-C8 reproduction fixtures; their
   evidence status and explicit limitations are recorded in
-  [`fourth-audit-verification.md`](fourth-audit-verification.md).
+  [`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md).

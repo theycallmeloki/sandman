@@ -298,25 +298,25 @@ user documentation unless a live policy links them.
 | [Docs tree reachability audit](audits/docs-tree-reachability-audit.md) | Historical / analysis (C1) | Docs link graph, duplication/overlap analysis, target structure, and staged migration map. |
 | [Repository terminology inventory](audits/repository-terminology-inventory.md) | Historical / analysis (B1) | Inventory and mapping of audit rounds, milestones, bead IDs, and process artifacts. |
 
-### Third audit (M9, historical)
+### Historical execution correctness
 
 | Document | Status | What it covers |
 | --- | --- | --- |
-| [Third-audit verification](third-audit-verification.md) | Historical / evidence | Verification and evidence index for the third audit. |
-| [Third-audit acceptance](third-audit-acceptance.md) | Historical / evidence | Operator acceptance checklist and runbook updates. |
-| [Third-audit archive](third-audit-archive.md) | Historical / evidence | Scope, provenance, and deferred decisions. |
-| [Third-audit fixtures](third-audit-fixtures.md) | Historical / evidence | Reproduction fixtures for findings B1-B10. |
-| [Third-audit regressions](third-audit-regressions.md) | Historical / evidence (policy anchor) | Consolidated M5 regression and cross-feature evidence; referenced by `correctness-invariants.md`. Keep path stable. |
+| [Historical-execution verification](historical-execution-verification.md) | Historical / evidence | Verification and evidence index for historical execution correctness. |
+| [Historical-execution acceptance](historical-execution-acceptance.md) | Historical / evidence | Operator acceptance checklist and runbook updates. |
+| [Historical-execution scope and deferrals](historical-execution-scope-and-deferrals.md) | Historical / evidence | Scope, provenance, and deferred decisions. |
+| [Historical-execution fixtures](historical-execution-fixtures.md) | Historical / evidence | Reproduction fixtures for findings B1-B10. |
+| [Historical-execution regressions](historical-execution-regressions.md) | Historical / evidence (policy anchor) | Consolidated cross-feature regression and fixture evidence; referenced by `correctness-invariants.md`. |
 
-### Fourth audit (M14, current)
+### Promotion, quality, and recovery correctness
 
 | Document | Status | What it covers |
 | --- | --- | --- |
-| [Fourth-audit verification](fourth-audit-verification.md) | Current audit / evidence | Verification and evidence index for the fourth audit. |
-| [Fourth-audit acceptance](fourth-audit-acceptance.md) | Current audit / evidence | Operator acceptance checklist and runbook index. |
-| [Fourth-audit archive](fourth-audit-archive.md) | Current audit / evidence | Scope, provenance, and deferred decisions. |
-| [Fourth-audit fixtures](fourth-audit-fixtures.md) | Current audit / evidence | Reproduction fixtures for C1-C8, revision assessment, and M10 surfaces. |
-| [Fourth-audit recheck](fourth-audit-recheck.md) | Current audit / evidence | Post-implementation recheck of fourth-audit findings. |
+| [Promotion-quality-recovery verification](promotion-quality-recovery-verification.md) | Current / evidence | Verification and evidence index for promotion, quality, backup, and recovery correctness. |
+| [Promotion-quality-recovery acceptance](promotion-quality-recovery-acceptance.md) | Current / evidence | Operator acceptance checklist and runbook index. |
+| [Promotion-quality-recovery scope and deferrals](promotion-quality-recovery-scope-and-deferrals.md) | Current / evidence | Scope, provenance, and deferred decisions. |
+| [Promotion-quality-recovery fixtures](promotion-quality-recovery-fixtures.md) | Current / evidence | Reproduction fixtures for C1-C8, revision assessment, and qualification surfaces. |
+| [Promotion-quality-recovery gate recheck](promotion-quality-recovery-gate-recheck.md) | Current / evidence | Post-implementation recheck of the bounded correctness gates. |
 
 ### Stale planning artifacts
 
