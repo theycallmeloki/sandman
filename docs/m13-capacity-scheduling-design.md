@@ -1,8 +1,12 @@
 # M13 design: advanced capacity management and predictive scheduling
 
-- Status: **Proposed design record (documentation only)**. This document does
-  not implement runtime, API, schema, state-inventory, migration, cluster, or
-  qualification-level changes.
+- Status: **Proposed design record**; a bounded implementation slice (opt-in
+  capacity history/forecast/diagnosis under `capacity/`, `placement-policy-v2`
+  predictive headroom, and `placement-policy-v3` modeled locality) is now
+  documented in [capacity-planning.md](capacity-planning.md) and
+  [m13-boundaries.md](m13-boundaries.md#capacity-management). This document
+  does not itself implement runtime, API, schema, state-inventory, migration,
+  cluster, or qualification-level changes; higher bets remain deferred.
 - Date: 2026-12-21
 - Bead: `sandman-d8ff`
 - Evidence baseline: the worktree at `7e45a3d` plus the checked-in M11/M12/M13/

@@ -1342,10 +1342,11 @@ Data-plane CLI verbs default to the local daemon
    rules; `docs/dataset-exploration.md` documents dataset page usage, preview
    and profiling bounds, promotion/rollback actions, and accessibility
    behavior; `docs/dataset-contracts.md` documents versioned dataset contracts,
-   compatibility, expectations, drift reports, quality integration, and the
-   checked-in contract/drift fixtures; `docs/workspace-model.md` documents workspace/environment
-  declarations, ownership, project bindings, and the deferred identity/RBAC/
-  multi-tenancy boundary.
+  compatibility, expectations, drift reports, quality integration, and the
+  checked-in contract/drift fixtures; `docs/workspace-model.md` documents workspace/environment
+  declarations, ownership, project bindings, and the identity/RBAC/multi-tenancy
+  boundary (including the opt-in `rbac` slice and its explicit gaps; see
+  `docs/m13-boundaries.md`).
 - **Explain and recovery**: `sandman explain pipeline|job|commit|worker
   <ref> [--json]` and `GET /api/v1/explain/{pipeline,job,commit,worker}/...`
   expose bounded readiness, placement, provenance, delivery, and conflict
@@ -1422,10 +1423,14 @@ installed, and prints the final fleet view.
 ## Security posture
 
 Trusted-LAN by default: **the firewall is the auth**. Turn on HTTP Basic
-Auth to gate the HTTP surface. Workspaces and environments are an ownership
-and configuration model, not per-user RBAC or tenant isolation; see
-[docs/workspace-model.md](docs/workspace-model.md) for the model and the
-deferred identity/RBAC/multi-tenancy boundary. The daemon is the only thing that touches
+Auth to gate the HTTP surface, or opt into the bounded `rbac` multi-user slice
+described under [Authentication modes and project-scoped roles](#authentication-modes-and-project-scoped-roles-optional);
+route authorization coverage is incomplete and there is no daemon TLS.
+Workspaces and environments remain an ownership and configuration model, not
+physical tenant isolation; see
+[docs/workspace-model.md](docs/workspace-model.md) and
+[docs/m13-boundaries.md](docs/m13-boundaries.md) for the identity/RBAC/
+multi-tenancy boundary and deferred scope. The daemon is the only thing that touches
 the docker socket; clients speak the text protocol and never see it. A raw
 docker socket is root-equivalent, so treat this fabric accordingly: private
 networks, or an L2 segment you control.
@@ -1462,10 +1467,12 @@ SANDMAN_AUTH_USER=ops SANDMAN_AUTH_PASSWORD_FILE=/etc/sandman/auth.pass sandman 
 The flag forms are `-auth-user`, `-auth-password`, and
 `-auth-password-file`; the env forms are `SANDMAN_AUTH_USER`,
 `SANDMAN_AUTH_PASSWORD`, and `SANDMAN_AUTH_PASSWORD_FILE`. Credentials
-are compared in constant time. Authentication is all-or-nothing: a
-partial pair (a user with no password, or the reverse), or a literal
-password plus a password file, is rejected at startup. Credentials never
-appear in daemon logs or startup error messages.
+are compared in constant time. Basic credential configuration is
+all-or-nothing: a partial pair (a user with no password, or the reverse), or
+a literal password plus a password file, is rejected at startup. Credentials never
+appear in daemon logs or startup error messages. The Basic credential pair is
+all-or-nothing; see [Authentication modes and project-scoped roles](#authentication-modes-and-project-scoped-roles-optional)
+for the opt-in `rbac` slice, sessions/OIDC, and their explicit gaps.
 
 Unauthenticated requests to the HTTP surface get
 `401` with `WWW-Authenticate: Basic realm="sandman"` and the API's usual
@@ -1660,7 +1667,9 @@ raises the bar against accidental or opportunistic use and against a
 reachable worker being an open executor, but a network observer can read
 or replay it. Keep 4242/9595 restricted by the fabric firewall. This is
 a shared bearer secret, not per-worker identity, mTLS, or RBAC: any
-holder can join a host or execute work. Full identity remains deferred.
+holder can join a host or execute work. Per-worker identity/mTLS and
+worker-route authorization remain deferred; operator HTTP identity is covered
+by [Authentication modes and project-scoped roles](#authentication-modes-and-project-scoped-roles-optional).
 `sandman run --worker` dials the worker directly, so the CLI host needs
 the same `SANDMAN_WORKER_TOKEN` in its environment as well.
 

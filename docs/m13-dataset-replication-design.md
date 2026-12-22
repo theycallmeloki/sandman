@@ -1,9 +1,12 @@
 # ADR: Cross-installation dataset replication and trust model
 
-- Status: **Proposed design only**. No implementation, runtime endpoint, state
-  root, schema, or wire change is part of this record. Replication remains
-  deferred in the M13 expansion ranking; this note defines the contract that
-  an implementation must satisfy once its activation gate is met.
+- Status: **Proposed design only** for full replication activation. A bounded
+  selected one-way pull implementation now exists under `replication/` and is
+  documented in [dataset-replication.md](dataset-replication.md) and
+  [m13-boundaries.md](m13-boundaries.md#cross-installation-replication); it
+  remains non-production-qualified and does not close the deferred full
+  trust/transport/qualification scope. This note defines the contract that an
+  implementation must satisfy once its activation gate is met.
 - Date: 2026-12-21
 - Bead: `sandman-8t7` (M13 dataset replication design)
 - Owners: `release owner` + architecture owner + `data owner`, with security

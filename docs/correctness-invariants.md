@@ -556,7 +556,13 @@ repository beyond the documented recreate-and-update path.
 ## 8. Intentionally not promised
 
 Deployment identity, approval, storage, replication, federation, and capacity
-boundaries are consolidated in [m13-boundaries.md](m13-boundaries.md).
+boundaries are consolidated in [m13-boundaries.md](m13-boundaries.md). Bounded
+implemented slices there (opt-in `rbac`/sessions/OIDC with partial route
+authorization, risk gates/durable approvals, filesystem object mirror,
+selected pull replication, in-memory federation prototype, and opt-in
+capacity history/forecast with placement v2/v3) remain bounded slices; no
+full qualification, multi-host, or full-tenancy claim is made and they do not
+lift the exclusions below.
 
 The following are explicitly outside the contract, so tests must not pin
 them and callers must not rely on them:
@@ -1348,11 +1354,15 @@ passes:
   [dataset-drift.schema.json](dataset-drift.schema.json)), event bus
   ([ADR 0012](adr/0012-event-bus.md), [event-bus.schema.json](event-bus.schema.json)),
   and workspace/environment model
-  ([ADR 0013](adr/0013-workspace-environments.md)). The durable event bus
+  (  [ADR 0013](adr/0013-workspace-environments.md)). The durable event bus
   runtime is implemented (emission, cursor reads/replay, SSE, durable
   subscriptions, webhook retry/dedup/dead-letter, Python/Go client
-  iterators; [events.md](events.md)); source/cloud connectors, dataset
-  contract evaluator/bindings, and workspace state/RBAC remain design-only.
+  iterators; [events.md](events.md)); source/cloud connectors and dataset
+  contract evaluator/bindings remain design-only. The workspace/environment
+  ownership model is implemented, and a bounded opt-in identity/session/OIDC
+  and partial route-authorization slice is implemented with explicit gaps;
+  full route authorization, physical tenancy, and qualification remain
+  deferred ([m13-boundaries.md](m13-boundaries.md#identity-and-access)).
 
 ## Revision assessment and production eligibility
 
