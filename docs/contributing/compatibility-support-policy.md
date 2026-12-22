@@ -57,7 +57,11 @@ lane that produced it and does not upgrade one lane into another.
    It never executes old binaries and is deterministic and network-free.
 2. **Offline harness self-test** — `make test-compatibility-binary` runs
    `scripts/compat-matrix-test.sh` against fake `file://` release assets,
-   stub binaries, and a stub Docker command. It verifies lifecycle,
+   stub binaries, and a stub Docker command after the hermetic
+   `scripts/compat-matrix-lib-test.sh` and
+   `scripts/compat-matrix-lib-components-test.sh` tests cover the extracted
+   `scripts/lib/compat/*` libraries (also available directly via
+   `make test-compatibility-lib`). It verifies lifecycle,
    checksum/fixture/tamper handling, case expectations, active-job paths, and
    the result schema deterministically without network or Docker.
 3. **Released-binary lane** — `scripts/compat-matrix.sh` downloads pinned
@@ -97,7 +101,13 @@ through `--scenario`, `--fixed-baseline`, explicit tag overrides, and
 `1` with the temporary `bead` case field (see
 [naming-and-archive-policy.md](../naming-and-archive-policy.md)). The default
 invocation and the explicit fixed pair remain the fixed historical regression
-baseline.
+baseline. The harness itself is a thin CLI over the sourced libraries in
+`scripts/lib/compat/` (common, results, artifacts, environment, and five
+scenario modules); the extraction is behavior-preserving, and
+`scripts/compat-matrix-lib-test.sh` plus
+`scripts/compat-matrix-lib-components-test.sh` cover those component seams.
+Scenario filtering, pair-dependent predicates, and the schema version 2
+migration remain separate follow-up work.
 
 Verified-combinations reporting is implemented in
 `scripts/compat-verified-combinations.sh` (`sandman-verified-combinations`

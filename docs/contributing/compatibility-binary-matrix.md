@@ -1,7 +1,9 @@
 # Released-binary compatibility matrix
 
 This document covers the executable compatibility harness in
-`scripts/compat-matrix.sh` and its fixture provenance. It complements the
+`scripts/compat-matrix.sh` — a thin CLI/orchestrator over the sourced
+compatibility libraries in `scripts/lib/compat/` — and its fixture provenance.
+It complements the
 contract-fixture matrix in [compatibility.md](../reference/compatibility.md): that matrix
 pins wire/record shapes from tagged releases, while this harness downloads and
 executes **actual released binaries** from GitHub releases. The support
@@ -68,7 +70,13 @@ scripts/compat-matrix.sh --scenario oldest-supported-to-current --print-selectio
 # Selected tags need pinned testdata/compatibility/release-<tag>.json fixtures.
 scripts/compat-matrix.sh --scenario previous-release-to-current --platform linux-amd64
 
-# Offline deterministic self-test (fake release assets, no external network).
+# Harness library seam/component self-tests (no full matrix).
+scripts/compat-matrix-lib-test.sh
+scripts/compat-matrix-lib-components-test.sh
+make test-compatibility-lib
+
+# Offline deterministic self-test (runs the library tests first, then fake
+# release assets; no external network).
 scripts/compat-matrix-test.sh
 
 # Make targets: deterministic offline self-test and opt-in real matrix.
@@ -96,6 +104,53 @@ the image is unavailable those cases verify the precondition and record
 offline self-test additionally requires `python3` for its stub binaries and
 JSON assertions, and supplies a stub `docker` so the active-job paths run
 deterministically offline.
+
+### Harness layout and library seams
+
+`scripts/compat-matrix.sh` remains the only executable harness entry point. It
+owns flag parsing/validation, selection orchestration, workspace setup, the
+single `EXIT` trap, acquisition call order, scenario call order, and
+finalization. The implementation is split into sourced libraries that define
+functions and state only (no traps, no shell-mode changes at source time):
+
+| File | Responsibility |
+| --- | --- |
+| `scripts/lib/compat/common.sh` | `log`/`fail`, JSON escaping/arrays, required-tool and SHA helpers, `clean_cli_env` environment stripping, `run_bounded`. |
+| `scripts/lib/compat/results.sh` | Case context and `case_begin`/`case_step`/`case_metric`/`case_finish` capture, assertion helpers, result fragments, summary counters, and the version-1 result JSON writer (`write_results`). |
+| `scripts/lib/compat/artifacts.sh` | Pinned release-fixture readers, download/cache, double digest verification (published checksum and pinned fixture), asset lifecycle fragments, and fail-closed `fail_lifecycle`. |
+| `scripts/lib/compat/environment.sh` | Isolated workspace/cleanup, port allocation, daemon/worker process lifecycle, host/HTTP/job polling, active-job Docker preflight (image inspection only), metadata family bump, and CLI/local step wrappers. |
+| `scripts/lib/compat/scenarios/cli-daemon.sh` | Previous CLI -> current daemon and current CLI -> previous daemon cases. |
+| `scripts/lib/compat/scenarios/workers.sh` | Previous/current worker registration, placement/execution, drain/cancel-retry, and protocol/major refusal cases. |
+| `scripts/lib/compat/scenarios/rolling.sh` | Mixed-version rolling-upgrade cases over a shared daemon and workers. |
+| `scripts/lib/compat/scenarios/state-backup.sh` | Previous state/backup upgrade, restore-drill, and execute cases. |
+| `scripts/lib/compat/scenarios/rollback.sh` | Pre-upgrade backup rollback, current-state read-compatible rollback, and newer-registry refusal cases. |
+
+The extraction is behavior-preserving: CLI flags/help/exit codes, all 43 case
+IDs/order/outcomes, shared fixture lifetimes, lifecycle counts, and the version
+1 result schema (including the temporary `bead` case field) are unchanged.
+Scenario filtering and pair-dependent capability/version predicates, plus the
+schema version 2 migration, remain separate future work.
+
+Hermetic tests cover the seams at two depths without network, Docker, released
+binaries, or a Go toolchain:
+
+- `scripts/compat-matrix-lib-test.sh` — fast seam test: shell syntax, function
+  inventory, JSON/env/SHA primitives, `file://` acquisition/cache/tamper
+  rejection, case/result capture and schema, workspace/port/cleanup basics, and
+  scenario entry-point presence.
+- `scripts/compat-matrix-lib-components-test.sh` — deeper component test:
+  common escaping/arrays/tool failures/bounded run; artifact fixture, checksum,
+  download, cache, and fail-closed lifecycle failure matrix; result truncation
+  boundaries, sanitization, metrics, matched overrides, summary/schema fields,
+  idempotent writes, and assertion helpers; workspace/cleanup ordering, port
+  uniqueness, stub daemon/worker lifecycle, `SANDMAN_*`/HOME/TMPDIR/log
+  isolation, HTTP/host/job polling, metadata bump, Docker preflight (only
+  `image inspect`), and CLI/local step capture; scenario source/trap/option
+  boundaries, the exact 43-case inventory/order, and orchestrator
+  source/call-order wiring.
+- `scripts/compat-matrix-test.sh` invokes both library self-tests, then the
+  selector/report self-tests, before the full stub-binary lifecycle matrix so
+  library regressions fail immediately.
 
 Flags:
 
@@ -155,7 +210,8 @@ The harness has two deliberately separate lanes:
 
 | Lane | Command | Wiring | Failure semantics |
 | --- | --- | --- | --- |
-| Deterministic offline self-test | `make test-compatibility-binary` (`scripts/compat-matrix-test.sh`) | Part of `make release-qualify`; invoked by `scripts/release-check.sh`; `.github/workflows/go.yml` job `correctness` step `Released-binary compatibility harness self-test` | Non-zero exit fails the gate/step. `release-check.sh` prints `release-check: gate: released-binary compatibility harness self-test` and fails with `release-check: gate failed: released-binary compatibility harness self-test`. |
+| Harness library self-test | `make test-compatibility-lib` (`scripts/compat-matrix-lib-test.sh`, `scripts/compat-matrix-lib-components-test.sh`) | Deterministic part of `make release-qualify` (through the full self-test script), `scripts/release-check.sh` gate `compatibility harness library self-test`, and CI steps `Compatibility harness library self-test` in `.github/workflows/go.yml`, `.github/workflows/nightly.yml`, and `.github/workflows/release.yml` | Non-zero exit fails the gate/step with the failing component assertion. Uses local `file://` assets, stub processes/servers/Docker, and no network/Docker/Go; also run first by `scripts/compat-matrix-test.sh`. |
+| Deterministic offline self-test | `make test-compatibility-binary` (`scripts/compat-matrix-test.sh`; invokes both library self-tests, then selector and verified-combinations self-tests) | Part of `make release-qualify`; invoked by `scripts/release-check.sh`; `.github/workflows/go.yml` job `correctness` step `Released-binary compatibility harness self-test` | Non-zero exit fails the gate/step. `release-check.sh` prints `release-check: gate: released-binary compatibility harness self-test` and fails with `release-check: gate failed: released-binary compatibility harness self-test`. |
 | Verified-combinations report self-test | `make test-compatibility-report` (`scripts/compat-verified-combinations-test.sh`, also called by `scripts/compat-matrix-test.sh`) | Deterministic part of `make test-compatibility-binary` / `make release-qualify` / CI `correctness` | Non-zero exit fails the gate with the failing report, active-job mismatch, failed/missing fail-closed, summary/publication-shape, release-staging, or workflow-config assertion; mock metadata and `file://` assets only, no network or Docker. |
 | Real released-binary matrix (network + Docker) | `make test-compatibility-releases` / `scripts/compat-matrix.sh` | Explicit opt-in locally; `.github/workflows/compatibility-releases.yml` job `released-binary-matrix` on weekly schedule and `workflow_dispatch` (inputs `previous`, `current`, `active_job_image`); required moving scenarios run in `.github/workflows/nightly.yml` `compatibility-qualification` and `.github/workflows/release.yml` `compatibility-qualification` | Not a pull-request or push check and not required for branch protection. Docker/image preflight failure, lifecycle failure, any case mismatch, missing scenario, or strict result validation failure fails the job/report gate; no retries or `continue-on-error`. |
 
@@ -519,7 +575,7 @@ Versioned compatibility evidence is anchored to release fixtures in
 | Evidence level | Releases / pairs | What is verified | Not claimed |
 | --- | --- | --- | --- |
 | Actual released-binary pair | `v0.3.30` ↔ `v0.3.31` (`linux-amd64`, 43 cases; 33 pass, 8 expected-fail, 2 unsupported depending on Docker availability) | Real downloaded/checksum-verified binaries, isolated daemons/workers, CLI/daemon and worker/daemon negotiation, mixed-version rolling upgrade, previous state/backup migration/restore/execution, current-state rollback/refusal | Arbitrary older releases; other platforms in CI (platform flag supported locally when a fixture/host exists) |
-| Offline deterministic self-test | Stub release pairs and mocked release metadata generated by `scripts/compat-matrix-test.sh` (`scripts/compat-matrix-select-test.sh` runs first) | Full matrix lifecycle, result schema, cache/reverification, tamper rejection, worker/host/drain/backup paths; release discovery, support-window resolution, six scenario selections, explicit overrides, fail-closed limitations, fixed baseline selection/retarget refusal/offline fixture validation, and selection result fields | Real Go binary behavior (covered by the pair above) |
+| Offline deterministic self-test | Stub release pairs and mocked release metadata generated by `scripts/compat-matrix-test.sh` (`scripts/compat-matrix-lib-test.sh`, `scripts/compat-matrix-lib-components-test.sh`, `scripts/compat-matrix-select-test.sh`, and `scripts/compat-verified-combinations-test.sh` run first) | Full matrix lifecycle, result schema, cache/reverification, tamper rejection, worker/host/drain/backup paths; extracted component seams (common/artifacts/results/environment/scenarios); release discovery, support-window resolution, six scenario selections, explicit overrides, fail-closed limitations, fixed baseline selection/retarget refusal/offline fixture validation, and selection result fields | Real Go binary behavior (covered by the pair above) |
 | Contract/fixture matrix | Pre-framework `v0.3.9`–`v0.3.21` and protocol/wire contracts | Compatibility contracts in `docs/reference/compatibility.md` and Go fixture tests (`TestCompatibilityMatrix*`) | Starting those old binaries (they predate `-no-mdns`/`-bind` isolation) |
 | Live Kubernetes rollout evidence | Active cluster fleet, `scripts/rollout-worker.sh` / `scripts/rolling-upgrade-smoke.sh` | Drain/delete/ready/undrain ordering, legacy worker compatibility, final host versions | Captured by released-binary harness (Kubernetes rollout is operator-run separate evidence) |
 
@@ -588,6 +644,8 @@ the observed fixture and this table when adding a pair.
   `compatibility-prepare`/`compat-release-stage.sh` fetch release metadata or
   published predecessor assets for qualification. The offline self-test
   (`scripts/compat-matrix-test.sh`, including
+  `scripts/compat-matrix-lib-test.sh`,
+  `scripts/compat-matrix-lib-components-test.sh`, and
   `scripts/compat-verified-combinations-test.sh`) uses `file://` fake release
   assets, mock release metadata/assets, and a stub `docker` and verifies
   lifecycle, cache, tamper rejection, isolated daemons/workers, matrix outcome

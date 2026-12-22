@@ -98,7 +98,9 @@ jobs:
     # release-qualify): deep-check fixtures, concurrent backup/restore
     # property and fault-injection fixtures, the long-chain/boundary-fault/
     # retained-revision workflow invariant suites, compatibility contract
-    # matrix, released-binary compatibility harness self-test, the bounded
+    # matrix, compatibility harness library self-test (extracted
+    # scripts/lib/compat components), released-binary compatibility harness
+    # self-test, the bounded
     # qualification benchmark/budget/transfer-fault profile, and the
     # benchmark history tool self-test. Every step has its own timeout and
     # there are no retries or continue-on-error: a regression fails the
@@ -130,6 +132,10 @@ jobs:
       - name: Mixed-version compatibility matrix
         timeout-minutes: 10
         run: make test-compatibility
+
+      - name: Compatibility harness library self-test
+        timeout-minutes: 5
+        run: make test-compatibility-lib
 
       - name: Released-binary compatibility harness self-test
         timeout-minutes: 15

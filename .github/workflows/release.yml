@@ -72,7 +72,8 @@ jobs:
     # harness block release publishing: deep-check fixtures, backup property/
     # fault-injection fixtures, the long-chain/boundary-fault/retained-
     # revision workflow invariant suites, contract and released-binary
-    # compatibility harnesses, the bounded qualification benchmark/budget/
+    # compatibility harnesses (including the extracted scripts/lib/compat
+    # library self-test), the bounded qualification benchmark/budget/
     # transfer-fault profile, and the benchmark history tool self-test. No
     # retries or continue-on-error; a failing gate stops publishing because
     # `release` needs this job.
@@ -87,6 +88,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+
+      - name: Compatibility harness library self-test
+        timeout-minutes: 5
+        run: make test-compatibility-lib
 
       - name: Deep-check, property, compatibility, and benchmark qualification gates
         timeout-minutes: 25

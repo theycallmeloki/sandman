@@ -211,8 +211,18 @@ jobs:
       - name: Compatibility matrix
         run: make test-compatibility
 
+      # Compatibility harness library self-test for the extracted
+      # scripts/lib/compat components (common, results, artifacts, environment,
+      # scenarios) and scripts/compat-matrix.sh orchestration seams
+      # (docs/contributing/compatibility-binary-matrix.md). Deterministic,
+      # network-free, Docker-free, and also run first by the full self-test.
+      - name: Compatibility harness library self-test
+        timeout-minutes: 5
+        run: make test-compatibility-lib
+
       # Released-binary compatibility harness self-test
       # (docs/contributing/compatibility-binary-matrix.md). Deterministic and network-free:
+      # the extracted scripts/lib/compat seam/component tests run first, then
       # fake release assets and stub binaries exercise download verification,
       # lifecycle, and every matrix outcome path. The real network/Docker
       # released-binary matrix is opt-in in compatibility-releases.yml, not a
