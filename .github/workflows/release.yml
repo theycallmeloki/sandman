@@ -133,7 +133,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p compat-build
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false \
             -ldflags "-X main.Version=${GITHUB_REF_NAME#v}" \
             -o compat-build/sandman-linux-amd64 .
           (cd compat-build && sha256sum sandman-linux-amd64 > sandman-linux-amd64.sha256)
@@ -424,7 +424,7 @@ jobs:
             # Bake the version without the leading v: make build, the
             # Dockerfile, and release-check all use the bare
             # major.minor.patch, and `sandman update` accepts either.
-            GOOS=$1 GOARCH=$2 CGO_ENABLED=0 go build -trimpath \
+            GOOS=$1 GOARCH=$2 CGO_ENABLED=0 go build -trimpath -buildvcs=false \
               -ldflags "-X main.Version=${GITHUB_REF_NAME#v}" \
               -o dist/sandman-$1-$2 .
             # cd so sha256sum records the bare filename: the asset label

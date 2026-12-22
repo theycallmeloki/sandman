@@ -1,0 +1,15 @@
+{
+  "format": "sandman-release-fixture",
+  "version": 1,
+  "tag": "v0.3.64",
+  "versionNumber": "0.3.64",
+  "releaseUrl": "https://github.com/theycallmeloki/sandman/releases/tag/v0.3.64",
+  "provenance": "Pinned from the published v0.3.64 sandman-linux-amd64.sha256 asset and verified against the downloaded release binary. The release workflow builds each asset with -ldflags \"-X main.Version=${GITHUB_REF_NAME#v}\" and writes the matching .sha256 next to it.",
+  "assets": {
+    "linux-amd64": {
+      "asset": "sandman-linux-amd64",
+      "checksumAsset": "sandman-linux-amd64.sha256",
+      "sha256": "08725f27b44f5b7e8dc82db0cf53c6e63de8f3fa9e50cb2f186b5809ae966912"
+    }
+  }
+}
