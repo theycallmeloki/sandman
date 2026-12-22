@@ -3,7 +3,7 @@ package main
 // Read-only dataset page backend endpoints: revision overview, paginated
 // browse files, changed files, quality summary, and consumers. Every handler
 // is a GET that derives its document from existing control-plane evidence and
-// writes nothing. See docs/dataset-page-api.md for the wire contract.
+// writes nothing. See docs/reference/dataset-page-api.md for the wire contract.
 //
 // Registration (parent wiring): call d.registerDatasetPageRoutes(mux) from
 // apiHandler (api.go) after d.registerDatasetRoutes(mux):

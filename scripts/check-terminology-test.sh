@@ -27,7 +27,7 @@ TEST_ALLOWLIST="$tmp/terminology-allowlist.txt"
 cat > "$TEST_ALLOWLIST" <<'EOF'
 *	docs/audits/**	Archive and analysis evidence may quote historical terms.	maintainer	Permanent
 *	docs/naming-and-archive-policy.md	Policy defines the forbidden terminology examples.	maintainer	Permanent
-*	docs/state-ownership.md	Generated document.	maintainer	Permanent
+*	docs/operations/state-ownership.md	Generated document.	maintainer	Permanent
 *	testdata/history/report.md	Dated historical capture report.	maintainer	Permanent
 audit-round,bead-id,finding-label,milestone-code	docs/adr/*.md	ADR design records pending metadata cleanup.	maintainer	Remove when metadata is rewritten
 audit-round,bead-id,finding-label,milestone-code	docs/regression-map.md	Normative regression map pending test/label migration.	maintainer	Remove when tests and labels are renamed
@@ -86,7 +86,7 @@ checkout, data batching, and job phase are domain terms.
 Behavior contracts: TestProducerDeletionCannotBypassPromotionValidation,
 TestRevisionChangeNeverServesStaleBytes, BenchmarkOperationsMatrix.
 EOF
-write_file "docs/quickstart.md" <<'EOF'
+write_file "docs/getting-started/quickstart.md" <<'EOF'
 # Quickstart
 
 The quickstart uses schema version 1 and the disclosed audit trail.
@@ -115,7 +115,7 @@ EOF
 write_file "docs/naming-and-archive-policy.md" <<'EOF'
 Forbidden examples: second-audit, M1–M14, B1–B10, C1–C12, A1–A11, q9y, Batch B, Bead: `sandman-xix`.
 EOF
-write_file "docs/state-ownership.md" <<'EOF'
+write_file "docs/operations/state-ownership.md" <<'EOF'
 Generated inventory (M11 sample).
 EOF
 write_file "testdata/history/report.md" <<'EOF'
@@ -137,11 +137,11 @@ assert_has "terminology: OK"
 
 # 3. Audit-round ordinals in an active user doc fail.
 new_case
-write_file "docs/quickstart.md" <<'EOF'
+write_file "docs/getting-started/quickstart.md" <<'EOF'
 This reproduces the fourth-audit checks.
 EOF
 expect_rc 1
-assert_has "docs/quickstart.md:1: [audit-round]"
+assert_has "docs/getting-started/quickstart.md:1: [audit-round]"
 assert_has "fourth-audit"
 
 # 4. Standalone milestone/gate codes fail (uppercase, lowercase, underscore suffix).
@@ -166,12 +166,12 @@ assert_has "Beads:"
 
 # 6. Finding labels, ranges, anchors, and finding-labeled filenames fail.
 new_case
-write_file "docs/quickstart.md" <<'EOF'
+write_file "docs/getting-started/quickstart.md" <<'EOF'
 Reproduction fixtures for findings B1-B10 and C1-C8; see (C1).
 See backfill_b4_b6_b7_test.go and [evidence](#finding-resolution-evidence-c1-c12).
 EOF
 expect_rc 1
-assert_has "docs/quickstart.md:1: [finding-label]"
+assert_has "docs/getting-started/quickstart.md:1: [finding-label]"
 assert_has "B1-B10"
 
 # 7. Process, phase, and batch labels fail.
@@ -209,11 +209,11 @@ assert_has "M11 qualification gate"
 # 10. New violation in an ordinary active doc that is not allowlisted fails
 #     even when the same term class is allowlisted for a historical fixture map.
 new_case
-write_file "docs/quickstart.md" <<'EOF'
+write_file "docs/getting-started/quickstart.md" <<'EOF'
 Run TestThirdAuditFixtureB1 from the quickstart.
 EOF
 expect_rc 1
-assert_has "docs/quickstart.md:1: [audit-round]"
+assert_has "docs/getting-started/quickstart.md:1: [audit-round]"
 assert_has "TestThirdAuditFixtureB1"
 
 # 11. The repository's production allowlist is well-formed and accepted.

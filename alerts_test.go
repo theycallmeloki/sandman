@@ -54,7 +54,7 @@ func alertFixtureBase(now time.Time) client.HealthReport {
 
 func TestAlertCatalogRunbookAndHealthyEmpty(t *testing.T) {
 	now := time.Now().UTC()
-	doc, err := os.ReadFile("docs/runbook-alerts.md")
+	doc, err := os.ReadFile("docs/operations/runbook-alerts.md")
 	if err != nil {
 		t.Fatalf("read runbook: %v", err)
 	}
@@ -63,10 +63,10 @@ func TestAlertCatalogRunbookAndHealthyEmpty(t *testing.T) {
 		if def.Code == "" || def.Title == "" || def.Owner == "" || def.Runbook == "" {
 			t.Fatalf("incomplete alert catalog entry: %+v", def)
 		}
-		if !strings.HasPrefix(def.Runbook, "docs/runbook-alerts.md#") {
-			t.Fatalf("alert %s runbook = %q, want docs/runbook-alerts.md#anchor", def.Code, def.Runbook)
+		if !strings.HasPrefix(def.Runbook, "docs/operations/runbook-alerts.md#") {
+			t.Fatalf("alert %s runbook = %q, want docs/operations/runbook-alerts.md#anchor", def.Code, def.Runbook)
 		}
-		anchor := strings.TrimPrefix(def.Runbook, "docs/runbook-alerts.md#")
+		anchor := strings.TrimPrefix(def.Runbook, "docs/operations/runbook-alerts.md#")
 		if !strings.Contains(runbook, "## "+anchor) {
 			t.Fatalf("runbook missing section for alert %s (## %s)", def.Code, anchor)
 		}
@@ -382,18 +382,18 @@ func TestMetricsOperationalAlertsGaugesAndNoSecretLeak(t *testing.T) {
 		`sandman_daemon_up 1`,
 		`sandman_health_report_ok 1`,
 		`sandman_health_status 0`,
-		"sandman_alert_status{alert=\"daemon_down\", owner=\"platform-on-call\", runbook=\"docs/runbook-alerts.md#daemon-down\"} 0",
-		"sandman_alert_status{alert=\"worker_lease_stale\", owner=\"fleet-on-call\", runbook=\"docs/runbook-alerts.md#worker-lease-stale\"} 0",
-		"sandman_alert_status{alert=\"queue_age\", owner=\"platform-on-call\", runbook=\"docs/runbook-alerts.md#queue-age\"} 0",
-		"sandman_alert_status{alert=\"failed_chain\", owner=\"pipeline-on-call\", runbook=\"docs/runbook-alerts.md#failed-chain\"} 0",
-		"sandman_alert_status{alert=\"backup_age\", owner=\"data-on-call\", runbook=\"docs/runbook-alerts.md#backup-age\"} 0",
-		"sandman_alert_status{alert=\"storage_pressure\", owner=\"storage-on-call\", runbook=\"docs/runbook-alerts.md#disk-pressure\"} 0",
-		"sandman_alert_status{alert=\"inode_pressure\", owner=\"storage-on-call\", runbook=\"docs/runbook-alerts.md#inode-pressure\"} 0",
-		"sandman_alert_status{alert=\"disk_pressure_admissions_paused\", owner=\"storage-on-call\", runbook=\"docs/runbook-alerts.md#disk-pressure-admissions-paused\"} 0",
-		"sandman_alert_status{alert=\"quota_waiting\", owner=\"platform-on-call\", runbook=\"docs/runbook-alerts.md#quota-waiting\"} 0",
-		"sandman_alert_status{alert=\"notification_delivery_failing\", owner=\"platform-on-call\", runbook=\"docs/runbook-alerts.md#notification-delivery-failing\"} 0",
-		"sandman_alert_status{alert=\"backup_schedule_failing\", owner=\"data-on-call\", runbook=\"docs/runbook-alerts.md#backup-schedule-failing\"} 0",
-		"sandman_alert_status{alert=\"daemon_shutdown\", owner=\"platform-on-call\", runbook=\"docs/runbook-alerts.md#daemon-shutdown\"} 0",
+		"sandman_alert_status{alert=\"daemon_down\", owner=\"platform-on-call\", runbook=\"docs/operations/runbook-alerts.md#daemon-down\"} 0",
+		"sandman_alert_status{alert=\"worker_lease_stale\", owner=\"fleet-on-call\", runbook=\"docs/operations/runbook-alerts.md#worker-lease-stale\"} 0",
+		"sandman_alert_status{alert=\"queue_age\", owner=\"platform-on-call\", runbook=\"docs/operations/runbook-alerts.md#queue-age\"} 0",
+		"sandman_alert_status{alert=\"failed_chain\", owner=\"pipeline-on-call\", runbook=\"docs/operations/runbook-alerts.md#failed-chain\"} 0",
+		"sandman_alert_status{alert=\"backup_age\", owner=\"data-on-call\", runbook=\"docs/operations/runbook-alerts.md#backup-age\"} 0",
+		"sandman_alert_status{alert=\"storage_pressure\", owner=\"storage-on-call\", runbook=\"docs/operations/runbook-alerts.md#disk-pressure\"} 0",
+		"sandman_alert_status{alert=\"inode_pressure\", owner=\"storage-on-call\", runbook=\"docs/operations/runbook-alerts.md#inode-pressure\"} 0",
+		"sandman_alert_status{alert=\"disk_pressure_admissions_paused\", owner=\"storage-on-call\", runbook=\"docs/operations/runbook-alerts.md#disk-pressure-admissions-paused\"} 0",
+		"sandman_alert_status{alert=\"quota_waiting\", owner=\"platform-on-call\", runbook=\"docs/operations/runbook-alerts.md#quota-waiting\"} 0",
+		"sandman_alert_status{alert=\"notification_delivery_failing\", owner=\"platform-on-call\", runbook=\"docs/operations/runbook-alerts.md#notification-delivery-failing\"} 0",
+		"sandman_alert_status{alert=\"backup_schedule_failing\", owner=\"data-on-call\", runbook=\"docs/operations/runbook-alerts.md#backup-schedule-failing\"} 0",
+		"sandman_alert_status{alert=\"daemon_shutdown\", owner=\"platform-on-call\", runbook=\"docs/operations/runbook-alerts.md#daemon-shutdown\"} 0",
 		`sandman_workers_registered `,
 		`sandman_workers_live `,
 		`sandman_workers_unavailable 0`,
@@ -468,10 +468,10 @@ func TestMetricsOperationalAlertsGaugesAndNoSecretLeak(t *testing.T) {
 		`sandman_daemon_up 1`,
 		`sandman_health_report_ok 1`,
 		`sandman_health_status 2`,
-		"sandman_alert_status{alert=\"worker_lease_stale\", owner=\"fleet-on-call\", runbook=\"docs/runbook-alerts.md#worker-lease-stale\"} 2",
-		"sandman_alert_status{alert=\"queue_age\", owner=\"platform-on-call\", runbook=\"docs/runbook-alerts.md#queue-age\"} 2",
-		"sandman_alert_status{alert=\"failed_chain\", owner=\"pipeline-on-call\", runbook=\"docs/runbook-alerts.md#failed-chain\"} 1",
-		"sandman_alert_status{alert=\"backup_age\", owner=\"data-on-call\", runbook=\"docs/runbook-alerts.md#backup-age\"} 2",
+		"sandman_alert_status{alert=\"worker_lease_stale\", owner=\"fleet-on-call\", runbook=\"docs/operations/runbook-alerts.md#worker-lease-stale\"} 2",
+		"sandman_alert_status{alert=\"queue_age\", owner=\"platform-on-call\", runbook=\"docs/operations/runbook-alerts.md#queue-age\"} 2",
+		"sandman_alert_status{alert=\"failed_chain\", owner=\"pipeline-on-call\", runbook=\"docs/operations/runbook-alerts.md#failed-chain\"} 1",
+		"sandman_alert_status{alert=\"backup_age\", owner=\"data-on-call\", runbook=\"docs/operations/runbook-alerts.md#backup-age\"} 2",
 		`sandman_workers_unavailable 1`,
 		`sandman_queued_jobs 1`,
 		`sandman_failed_chains 1`,
@@ -520,8 +520,8 @@ func TestMetricsUnknownWhenHealthSnapshotFails(t *testing.T) {
 	for _, want := range []string{
 		`sandman_daemon_up 1`,
 		`sandman_health_report_ok 0`,
-		"sandman_alert_status{alert=\"daemon_down\", owner=\"platform-on-call\", runbook=\"docs/runbook-alerts.md#daemon-down\"} 3",
-		"sandman_alert_status{alert=\"queue_age\", owner=\"platform-on-call\", runbook=\"docs/runbook-alerts.md#queue-age\"} 3",
+		"sandman_alert_status{alert=\"daemon_down\", owner=\"platform-on-call\", runbook=\"docs/operations/runbook-alerts.md#daemon-down\"} 3",
+		"sandman_alert_status{alert=\"queue_age\", owner=\"platform-on-call\", runbook=\"docs/operations/runbook-alerts.md#queue-age\"} 3",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("fallback metrics missing %q", want)

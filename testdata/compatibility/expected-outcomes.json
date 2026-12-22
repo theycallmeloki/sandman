@@ -1,7 +1,7 @@
 {
   "format": "sandman-compatibility-matrix",
   "version": 1,
-  "documentation": "docs/compatibility.md",
+  "documentation": "docs/reference/compatibility.md",
   "provenance": "testdata/migrations/provenance.json",
   "evidence": "contract-fixtures-no-old-binaries",
   "note": "The harness retains no previous-release binaries. pass = the contract-compatible behavior is verified; fail = the combination is expected to fail explicitly (rejection/refusal/error) and the test pins that failure; unsupported = the combination is not executable or not supported in this harness and is recorded as a documented limitation.",
@@ -336,7 +336,7 @@
       "from": "post-migration current state",
       "to": "v0.3.9-v0.3.21 binary",
       "outcome": "unsupported",
-      "evidence": "docs/migrations.md#rollback-and-downgrade-constraints",
+      "evidence": "docs/operations/migrations.md#rollback-and-downgrade-constraints",
       "detail": "Pre-framework binaries do not read metadata/versions.json and do not refuse newer state; trigger ledger v2 and removed .seen sidecars can lose replay state. No old binary is retained; restore a pre-upgrade backup instead."
     },
     {

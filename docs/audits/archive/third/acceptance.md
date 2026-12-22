@@ -4,8 +4,8 @@
 > Archived engineering record (frozen history). This point-in-time operator
 > acceptance record was originally `docs/historical-execution-acceptance.md`;
 > it is not current product or operator documentation. Current operator
-> procedures live in [runbook-operations.md](../../../runbook-operations.md),
-> [operations.md](../../../operations.md), and the other active runbooks. See
+> procedures live in [runbook-operations.md](../../../operations/runbook-operations.md),
+> [operations.md](../../../operations/operations.md), and the other active runbooks. See
 > the [archive index](../README.md).
 
 This document is the operator acceptance checklist and runbook update index
@@ -48,7 +48,7 @@ Record for the acceptance run:
 
 ## Owners and approvals
 
-Owners use the role names from [runbook-alerts.md](../../../runbook-alerts.md) and the
+Owners use the role names from [runbook-alerts.md](../../../operations/runbook-alerts.md) and the
 release/security docs; personal names and approval dates are recorded in the
 release change ticket, not in this repository.
 
@@ -59,9 +59,9 @@ release change ticket, not in this repository.
 | Deployment recovery | `platform-on-call` + project owner | Confirm idempotent retry/discovery; confirm no repository deletion on ambiguous outcome | `sandman apply --json` retry output, deployment/transaction outcome |
 | Backup and restore | `data-on-call` + `storage-on-call` | Verify archive and restore drill; confirm off-host copy and secrets restore plan | `backup verify` output, `backup restore-drill --json`, schedule status |
 | Promotion and quality gates | Data owner + pipeline owner | Approve validation policy (`require` or explicit `advisory`) and quarantine policy | Promotion plan/apply/inspect JSON, quality report/evidence, job/pipeline inspect |
-| Draining and rolling upgrades | `fleet-on-call` + `platform-on-call` | Approve drain policy/timeout and rollout/rollback window | `host status/drain` JSON, rollout logs; test-environment drill and live-cluster drill on three active workers are PASS ([rollout-rollback-drill.md](../../../rollout-rollback-drill.md)); `talos-koo` node remains NotReady and excluded |
+| Draining and rolling upgrades | `fleet-on-call` + `platform-on-call` | Approve drain policy/timeout and rollout/rollback window | `host status/drain` JSON, rollout logs; test-environment drill and live-cluster drill on three active workers are PASS ([rollout-rollback-drill.md](../../../contributing/rollout-rollback-drill.md)); `talos-koo` node remains NotReady and excluded |
 | Capacity, quotas, disk pressure, notifications, deadlines, shutdown | `storage-on-call` + `platform-on-call` | Approve thresholds, admission modes, notification integrations, shutdown policy | `capacity report`, `quotas status`, `disk-pressure status`, `notifications status`, `shutdown-status` JSON |
-| Security deferral conditions | Security reviewer/owner | Confirm the seven deferral conditions still hold or record a gap before production data | Review against [sandman-threat-model.md](../../../security/sandman-threat-model.md) |
+| Security deferral conditions | Security reviewer/owner | Confirm the seven deferral conditions still hold or record a gap before production data | Review against [sandman-threat-model.md](../../../concepts/sandman-threat-model.md) |
 
 Approval record in the release ticket should state, for each role: role,
 reviewer, date, decision (`approved` / `approved with limitations` /
@@ -92,14 +92,14 @@ Expected results:
   `trend.history` when no samples exist) and does not fabricate zeros.
 - Confirm a recent verified backup exists before any mutation/upgrade; a
   pre-upgrade backup and the previous binary are retained for rollback
-  ([upgrade-recovery.md](../../../upgrade-recovery.md)).
+  ([upgrade-recovery.md](../../../operations/upgrade-recovery.md)).
 
 ## 1. Replay safety
 
-Runbook/design links: [reproduce-replay.md](../../../reproduce-replay.md),
+Runbook/design links: [reproduce-replay.md](../../../guides/reproduce-replay.md),
 [ADR 0001](../../../adr/0001-input-binding-late-binding-replay.md),
 [ADR 0002](../../../adr/0002-immutable-execution-plan.md),
-[runbook-operations.md](../../../runbook-operations.md).
+[runbook-operations.md](../../../operations/runbook-operations.md).
 
 ```sh
 sandman job reproduce <original-job-id> --export /tmp/orig-manifest.json
@@ -133,8 +133,8 @@ Automated evidence: `TestThirdAuditFixtureB1ReplayVersionCacheIsolatesLiveDedupA
 `TestThirdAuditFixtureB8FailedOnlyReplayCarriesOnlyOriginalImmutableOutputs`,
 `TestThirdAuditB1CrossFeatureReplayPipelineUpdate`,
 `TestThirdAuditB8CrossFeatureReplayDedupPreservesHistoricalOutputs`, deeper
-replay/manifest tests in [historical-execution-regressions.md](../../../historical-execution-regressions.md)
-and [historical-execution-fixtures.md](../../../historical-execution-fixtures.md).
+replay/manifest tests in [historical-execution-regressions.md](../../../contributing/historical-execution-regressions.md)
+and [historical-execution-fixtures.md](../../../contributing/historical-execution-fixtures.md).
 
 Runbook update: before replaying any job whose transform writes outside its
 output directories, verify the transform is safe/idempotent; never rely on
@@ -143,10 +143,10 @@ for retained identity and provenance rather than deleting manifests/jobs.
 
 ## 2. Historical isolation (backfill)
 
-Runbook/design links: [backfill.md](../../../backfill.md),
-[reproduce-replay.md](../../../reproduce-replay.md),
+Runbook/design links: [backfill.md](../../../guides/backfill.md),
+[reproduce-replay.md](../../../guides/reproduce-replay.md),
 [ADR 0002](../../../adr/0002-immutable-execution-plan.md),
-[runbook-operations.md](../../../runbook-operations.md).
+[runbook-operations.md](../../../operations/runbook-operations.md).
 
 ```sh
 sandman backfill plan <repo> --branch master --from <old> --to <new> --json
@@ -187,7 +187,7 @@ Automated evidence: `TestThirdAuditFixtureB2BackfillEgressNeverTouchesLiveDestin
 `TestThirdAuditFixtureB6CancellingBackfillConvergesAcrossRestarts`,
 `TestThirdAuditFixtureB7BackfillUsesFrozenVersionAfterUpdateAndRestart`,
 plus consolidated M5 `TestThirdAuditB2/B4/B5/B6/B7...` fixtures in
-[historical-execution-regressions.md](../../../historical-execution-regressions.md).
+[historical-execution-regressions.md](../../../contributing/historical-execution-regressions.md).
 
 Runbook update: choose `--destination-branch` deliberately and verify it is
 not a live branch; review transform external writes before starting a
@@ -196,10 +196,10 @@ historical backfill; use `backfill status`/`cancel` instead of deleting
 
 ## 3. Deployment recovery (project apply lost response)
 
-Runbook/design links: [project-definition.md](../../../project-definition.md),
-[runbook-operations.md](../../../runbook-operations.md),
-[json-contracts.md](../../../json-contracts.md),
-[correctness-invariants.md](../../../correctness-invariants.md) section 6.
+Runbook/design links: [project-definition.md](../../../guides/project-definition.md),
+[runbook-operations.md](../../../operations/runbook-operations.md),
+[json-contracts.md](../../../reference/json-contracts.md),
+[correctness-invariants.md](../../../architecture/correctness-invariants.md) section 6.
 
 ```sh
 sandman validate sandman.yaml --json
@@ -239,12 +239,12 @@ discover the durable outcome.
 
 ## 4. Backup and restore
 
-Runbook/design links: [backup.md](../../../backup.md),
-[runbook-operations.md](../../../runbook-operations.md),
-[state-ownership.md](../../../state-ownership.md),
-[migrations.md](../../../migrations.md),
-[upgrade-recovery.md](../../../upgrade-recovery.md),
-[compatibility.md](../../../compatibility.md).
+Runbook/design links: [backup.md](../../../operations/backup.md),
+[runbook-operations.md](../../../operations/runbook-operations.md),
+[state-ownership.md](../../../operations/state-ownership.md),
+[migrations.md](../../../operations/migrations.md),
+[upgrade-recovery.md](../../../operations/upgrade-recovery.md),
+[compatibility.md](../../../reference/compatibility.md).
 
 ```sh
 sandman backup /var/backups/sandman-acceptance.tar.gz
@@ -262,7 +262,7 @@ Expected results / acceptance evidence:
   `backup verify` exits 0 and reports `format`, version, entry count, bytes,
   and creation time without modifying live state.
 - The manifest/inventory includes all included declared roots from
-  [state-ownership.md](../../../state-ownership.md) (including `backfills`,
+  [state-ownership.md](../../../operations/state-ownership.md) (including `backfills`,
   `metadata`, `deliveries` recursively with `.index`/`.compacted`,
   `promotions`, `quotas`, `notifications`, `diskpressure`, `backups` configs,
   etc.) and excludes secrets and declared excluded/rebuildable roots
@@ -279,7 +279,7 @@ Expected results / acceptance evidence:
   archive into stopped state dir, start daemon, check `sandman check --json`
   and `sandman doctor`, recreate excluded secrets/peers from operator store.
 - v0.3.9/v0.3.18/v0.3.21 archives have the explicit verify limitations in
-  [compatibility.md](../../../compatibility.md); do not treat them as current-format
+  [compatibility.md](../../../reference/compatibility.md); do not treat them as current-format
   archives.
 
 Automated evidence: `TestThirdAuditFixtureB5BackupPreservesBackfillExecutionProgress`,
@@ -297,13 +297,13 @@ Automated evidence: `TestThirdAuditFixtureB5BackupPreservesBackfillExecutionProg
 Runbook update: run `restore-drill` before relying on an archive; keep
 verified copies off-host; backup-before-upgrade is mandatory and rollback
 across a migration boundary requires the verified pre-upgrade archive
-([upgrade-recovery.md](../../../upgrade-recovery.md)).
+([upgrade-recovery.md](../../../operations/upgrade-recovery.md)).
 
 ## 5. Dataset promotion and rollback
 
-Runbook/design links: [promotion.md](../../../promotion.md),
+Runbook/design links: [promotion.md](../../../guides/promotion.md),
 [ADR 0004](../../../adr/0004-dataset-promotion.md),
-[quality-gates.md](../../../quality-gates.md), [state-ownership.md](../../../state-ownership.md).
+[quality-gates.md](../../../reference/quality-gates.md), [state-ownership.md](../../../operations/state-ownership.md).
 
 ```sh
 sandman promote plan <repo>@<source-ref> --to <repo>@<dest-branch> --json
@@ -361,9 +361,9 @@ idempotency key or inspect by key/id.
 
 ## 6. Quality gates and quarantine
 
-Runbook/design links: [quality-gates.md](../../../quality-gates.md),
-[promotion.md](../../../promotion.md), [ADR 0004](../../../adr/0004-dataset-promotion.md),
-[runbook-operations.md](../../../runbook-operations.md).
+Runbook/design links: [quality-gates.md](../../../reference/quality-gates.md),
+[promotion.md](../../../guides/promotion.md), [ADR 0004](../../../adr/0004-dataset-promotion.md),
+[runbook-operations.md](../../../operations/runbook-operations.md).
 
 ```sh
 sandman validate sandman.yaml --json
@@ -414,9 +414,9 @@ intentionally override with `advisory` policy and recorded evidence.
 
 ## 7. Draining, rolling upgrades, and graceful shutdown
 
-Runbook/design links: [worker-draining.md](../../../worker-draining.md),
-[rolling-upgrades.md](../../../rolling-upgrades.md), [shutdown.md](../../../shutdown.md),
-[capabilities.md](../../../capabilities.md), [runbook-operations.md](../../../runbook-operations.md).
+Runbook/design links: [worker-draining.md](../../../operations/worker-draining.md),
+[rolling-upgrades.md](../../../operations/rolling-upgrades.md), [shutdown.md](../../../operations/shutdown.md),
+[capabilities.md](../../../reference/capabilities.md), [runbook-operations.md](../../../operations/runbook-operations.md).
 
 ```sh
 sandman host status --json
@@ -446,7 +446,7 @@ Expected results / acceptance evidence:
    stub kubectl/docker/sandman from a mixed v0.3.27/v0.3.28 fleet through
    v0.3.29 and back to v0.3.28, verifying serial drain/delete/undrain ordering,
    pin rewrites, final fleet verification, and the mixed-version compatibility
-   probe; recorded in [rollout-rollback-drill.md](../../../rollout-rollback-drill.md).
+   probe; recorded in [rollout-rollback-drill.md](../../../contributing/rollout-rollback-drill.md).
  - Live-cluster rollout/rollback drill executed 2026-12-19 on the three active
    Ready workers (`talos-5oi-fsg`, `talos-e03-w4r`, `talos-of4-m85`): rollback
    to `worker-v0.3.28` produced a mixed legacy/current fleet (all compatible),
@@ -483,16 +483,16 @@ Runbook update: use `host drain --wait` before maintenance/upgrade; record
 drain reasons, policy, and timestamps; do not proceed with a live rolling
 rollout while a required worker node is NotReady; keep previous image/pins
 for safe rollback and avoid in-place daemon downgrades across migration
-boundaries ([rolling-upgrades.md](../../../rolling-upgrades.md)).
+boundaries ([rolling-upgrades.md](../../../operations/rolling-upgrades.md)).
 
 ## 8. Capacity, quotas, disk pressure, notifications, deadlines, and retention
 
-Runbook/design links: [capacity-planning.md](../../../capacity-planning.md),
-[quotas.md](../../../quotas.md), [disk-pressure.md](../../../disk-pressure.md),
-[notifications.md](../../../notifications.md), [deadlines.md](../../../deadlines.md),
-[shutdown.md](../../../shutdown.md), [storage-retention.md](../../../storage-retention.md),
-[recovery-indexes.md](../../../recovery-indexes.md),
-[runbook-alerts.md](../../../runbook-alerts.md), [metrics.md](../../../metrics.md).
+Runbook/design links: [capacity-planning.md](../../../operations/capacity-planning.md),
+[quotas.md](../../../operations/quotas.md), [disk-pressure.md](../../../operations/disk-pressure.md),
+[notifications.md](../../../reference/notifications.md), [deadlines.md](../../../reference/deadlines.md),
+[shutdown.md](../../../operations/shutdown.md), [storage-retention.md](../../../operations/storage-retention.md),
+[recovery-indexes.md](../../../operations/recovery-indexes.md),
+[runbook-alerts.md](../../../operations/runbook-alerts.md), [metrics.md](../../../operations/metrics.md).
 
 ```sh
 sandman capacity report --json
@@ -569,9 +569,9 @@ review `retention plan` and verify backup before gated apply/GC.
 
 ## 9. Migration, upgrade, and recovery acceptance
 
-Runbook/design links: [upgrade-recovery.md](../../../upgrade-recovery.md),
-[migrations.md](../../../migrations.md), [compatibility.md](../../../compatibility.md),
-[state-ownership.md](../../../state-ownership.md).
+Runbook/design links: [upgrade-recovery.md](../../../operations/upgrade-recovery.md),
+[migrations.md](../../../operations/migrations.md), [compatibility.md](../../../reference/compatibility.md),
+[state-ownership.md](../../../operations/state-ownership.md).
 
 ```sh
 # Pre-upgrade (offline): backup, verify, drill
@@ -615,9 +615,9 @@ These must be recorded as DEFERRED (not PASS) in the acceptance record:
 | Item | Status / handling | Reference |
 | --- | --- | --- |
 | `talos-koo-1jr` node recovery and worker qualification (`sandman-9j9.5.12` remaining scope) | **DEFERRED**: live-cluster drill PASS on three active K8s workers; `talos-koo` node is NotReady/SchedulingDisabled and its pod `0/2 Pending/Terminating` was excluded | [historical-execution-scope-and-deferrals.md](scope-and-deferrals.md) explicit deferrals |
-| Full 50 GiB / 8 GiB worker streaming qualification | **DEFERRED/unrun**: only scaled 1 GiB materialization evidence exists; must not be reported as a 50 GiB pass | [streaming-transfer.md](../../../streaming-transfer.md), [historical-execution-verification.md](verification-evidence.md) benchmark limitations |
-| Full-scale benchmark re-baseline / 1M `RetentionSweep` / 1M ext4 post-optimization | **DEFERRED/unmeasured** as itemized; recorded near-full ext4 single-sample baselines and 100k/500k overrides only | [benchmark-baselines.md](../../../benchmark-baselines.md), [historical-execution-scope-and-deferrals.md](scope-and-deferrals.md) |
-| `BenchmarkResolveView100kHistory` | Not in tree; nightly emits notice (`sandman-wcb.9.3`) | [benchmark-baselines.md](../../../benchmark-baselines.md), `.github/workflows/nightly.yml` |
+| Full 50 GiB / 8 GiB worker streaming qualification | **DEFERRED/unrun**: only scaled 1 GiB materialization evidence exists; must not be reported as a 50 GiB pass | [streaming-transfer.md](../../../contributing/streaming-transfer.md), [historical-execution-verification.md](verification-evidence.md) benchmark limitations |
+| Full-scale benchmark re-baseline / 1M `RetentionSweep` / 1M ext4 post-optimization | **DEFERRED/unmeasured** as itemized; recorded near-full ext4 single-sample baselines and 100k/500k overrides only | [benchmark-baselines.md](../../../contributing/benchmark-baselines.md), [historical-execution-scope-and-deferrals.md](scope-and-deferrals.md) |
+| `BenchmarkResolveView100kHistory` | Not in tree; nightly emits notice (`sandman-wcb.9.3`) | [benchmark-baselines.md](../../../contributing/benchmark-baselines.md), `.github/workflows/nightly.yml` |
 
 The independent post-implementation recheck (`sandman-9j9.5.11`) was
 completed on 2026-12-19; command results and remaining limitations are recorded
@@ -630,16 +630,16 @@ historical-execution contracts. Canonical procedures and alert mappings:
 
 | Workflow | Canonical runbook / contract | Primary commands |
 | --- | --- | --- |
-| Health, doctor, recovery indexes, stale-head recovery, explain | [runbook-operations.md](../../../runbook-operations.md) | `sandman check`, `sandman doctor`, `sandman explain ...` |
-| Alert code symptoms/checks/remediation/escalation | [runbook-alerts.md](../../../runbook-alerts.md) | `sandman doctor --json`, health/metrics endpoints |
-| Backup, restore, scheduled backups, restore drill | [backup.md](../../../backup.md), [runbook-operations.md](../../../runbook-operations.md), [state-ownership.md](../../../state-ownership.md) | `sandman backup`, `verify`, `restore-drill`, `backup-schedule ...` |
-| Upgrade, migration recovery, rollback | [upgrade-recovery.md](../../../upgrade-recovery.md), [migrations.md](../../../migrations.md), [compatibility.md](../../../compatibility.md) | pre-upgrade backup/verify/drill; post-upgrade check/doctor |
-| Worker draining, rolling upgrades, shutdown | [worker-draining.md](../../../worker-draining.md), [rolling-upgrades.md](../../../rolling-upgrades.md), [shutdown.md](../../../shutdown.md) | `sandman host drain/undrain/status`, `scripts/rollout-worker.sh`, `sandman shutdown-status` |
-| Quotas, disk pressure, capacity, notifications, deadlines | [quotas.md](../../../quotas.md), [disk-pressure.md](../../../disk-pressure.md), [capacity-planning.md](../../../capacity-planning.md), [notifications.md](../../../notifications.md), [deadlines.md](../../../deadlines.md) | `sandman quotas`, `disk-pressure`, `capacity report`, `notifications`, `job inspect` |
-| State ownership, retention, GC, recovery indexes | [state-ownership.md](../../../state-ownership.md), [storage-retention.md](../../../storage-retention.md), [recovery-indexes.md](../../../recovery-indexes.md) | `sandman storage`, `retention plan/apply --yes`, `gc --dry-run` |
-| Promotion, quality gates | [promotion.md](../../../promotion.md), [quality-gates.md](../../../quality-gates.md), [ADR 0004](../../../adr/0004-dataset-promotion.md) | `sandman promote plan/apply/rollback/inspect`, `validate`, `status` |
-| Reproduce/replay, historical backfill, project apply | [reproduce-replay.md](../../../reproduce-replay.md), [backfill.md](../../../backfill.md), [project-definition.md](../../../project-definition.md), [ADR 0001](../../../adr/0001-input-binding-late-binding-replay.md), [ADR 0002](../../../adr/0002-immutable-execution-plan.md) | `sandman job replay/reproduce`, `sandman backfill ...`, `sandman apply --idempotency-key` |
-| Release qualification and deterministic gates | [release-qualification.md](../../../release-qualification.md), [test-environment.md](../../../test-environment.md) | `make release-qualify`, `make benchmark-smoke`, `scripts/release-check.sh` |
+| Health, doctor, recovery indexes, stale-head recovery, explain | [runbook-operations.md](../../../operations/runbook-operations.md) | `sandman check`, `sandman doctor`, `sandman explain ...` |
+| Alert code symptoms/checks/remediation/escalation | [runbook-alerts.md](../../../operations/runbook-alerts.md) | `sandman doctor --json`, health/metrics endpoints |
+| Backup, restore, scheduled backups, restore drill | [backup.md](../../../operations/backup.md), [runbook-operations.md](../../../operations/runbook-operations.md), [state-ownership.md](../../../operations/state-ownership.md) | `sandman backup`, `verify`, `restore-drill`, `backup-schedule ...` |
+| Upgrade, migration recovery, rollback | [upgrade-recovery.md](../../../operations/upgrade-recovery.md), [migrations.md](../../../operations/migrations.md), [compatibility.md](../../../reference/compatibility.md) | pre-upgrade backup/verify/drill; post-upgrade check/doctor |
+| Worker draining, rolling upgrades, shutdown | [worker-draining.md](../../../operations/worker-draining.md), [rolling-upgrades.md](../../../operations/rolling-upgrades.md), [shutdown.md](../../../operations/shutdown.md) | `sandman host drain/undrain/status`, `scripts/rollout-worker.sh`, `sandman shutdown-status` |
+| Quotas, disk pressure, capacity, notifications, deadlines | [quotas.md](../../../operations/quotas.md), [disk-pressure.md](../../../operations/disk-pressure.md), [capacity-planning.md](../../../operations/capacity-planning.md), [notifications.md](../../../reference/notifications.md), [deadlines.md](../../../reference/deadlines.md) | `sandman quotas`, `disk-pressure`, `capacity report`, `notifications`, `job inspect` |
+| State ownership, retention, GC, recovery indexes | [state-ownership.md](../../../operations/state-ownership.md), [storage-retention.md](../../../operations/storage-retention.md), [recovery-indexes.md](../../../operations/recovery-indexes.md) | `sandman storage`, `retention plan/apply --yes`, `gc --dry-run` |
+| Promotion, quality gates | [promotion.md](../../../guides/promotion.md), [quality-gates.md](../../../reference/quality-gates.md), [ADR 0004](../../../adr/0004-dataset-promotion.md) | `sandman promote plan/apply/rollback/inspect`, `validate`, `status` |
+| Reproduce/replay, historical backfill, project apply | [reproduce-replay.md](../../../guides/reproduce-replay.md), [backfill.md](../../../guides/backfill.md), [project-definition.md](../../../guides/project-definition.md), [ADR 0001](../../../adr/0001-input-binding-late-binding-replay.md), [ADR 0002](../../../adr/0002-immutable-execution-plan.md) | `sandman job replay/reproduce`, `sandman backfill ...`, `sandman apply --idempotency-key` |
+| Release qualification and deterministic gates | [release-qualification.md](../../../contributing/release-qualification.md), [test-environment.md](../../../contributing/test-environment.md) | `make release-qualify`, `make benchmark-smoke`, `scripts/release-check.sh` |
 
 ## Final sign-off
 

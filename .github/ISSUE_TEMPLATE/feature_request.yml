@@ -6,9 +6,9 @@ body:
     attributes:
       value: |
         Focus on the user problem and expected behavior rather than a specific implementation.
-        Keep this request public: do not include credentials, tokens, private keys, private hostnames or endpoints, customer data, or private roadmap details. See the [public/private boundary](https://github.com/theycallmeloki/sandman/blob/main/docs/security/public-private-boundary.md).
+        Keep this request public: do not include credentials, tokens, private keys, private hostnames or endpoints, customer data, or private roadmap details. See the [public/private boundary](https://github.com/theycallmeloki/sandman/blob/main/docs/contributing/public-private-boundary.md).
 
-        Sandman targets one team on a trusted private LAN with one control plane per LAN. Relevant background: [product positioning](https://github.com/theycallmeloki/sandman/blob/main/docs/product-positioning.md), [feature boundaries](https://github.com/theycallmeloki/sandman/blob/main/docs/feature-boundaries.md), [expansion priorities](https://github.com/theycallmeloki/sandman/blob/main/docs/expansion-priorities.md), and the [threat model](https://github.com/theycallmeloki/sandman/blob/main/docs/security/sandman-threat-model.md).
+        Sandman targets one team on a trusted private LAN with one control plane per LAN. Relevant background: [product positioning](https://github.com/theycallmeloki/sandman/blob/main/docs/concepts/product-positioning.md), [feature boundaries](https://github.com/theycallmeloki/sandman/blob/main/docs/architecture/feature-boundaries.md), [expansion priorities](https://github.com/theycallmeloki/sandman/blob/main/docs/architecture/expansion-priorities.md), and the [threat model](https://github.com/theycallmeloki/sandman/blob/main/docs/concepts/sandman-threat-model.md).
 
   - type: textarea
     id: problem-workload
@@ -79,7 +79,7 @@ body:
       label: Scope and deferred-bets details
       description: Name the relevant doc section or boundary. Could a bounded slice deliver the value without expanding the trust boundary or reopening a deferral? Link related issues/ADRs.
       placeholder: |
-        Example: Relates to docs/feature-boundaries.md#capacity-management; a bounded slice would...
+        Example: Relates to docs/architecture/feature-boundaries.md#capacity-management; a bounded slice would...
     validations:
       required: true
 

@@ -5,7 +5,7 @@ package main
 // metadata, and dataset manifest detection. Content is returned as JSON data
 // (never HTML), reads are bounded by maxBytes/maxRows, and binary/unreadable
 // files return explicit metadata/reasons/gaps rather than fabricated content.
-// See docs/dataset-page-api.md §3.
+// See docs/reference/dataset-page-api.md §3.
 
 import (
 	"bytes"

@@ -277,7 +277,7 @@ func TestAuthoritativeExcludedRequiresExplicitRestore(t *testing.T) {
 }
 
 func TestStateOwnershipDocInSync(t *testing.T) {
-	path := filepath.Join("..", "..", "docs", "state-ownership.md")
+	path := filepath.Join("..", "..", "docs", "operations", "state-ownership.md")
 	want := Markdown()
 	if os.Getenv("UPDATE_STATE_OWNERSHIP_DOC") == "1" {
 		if err := os.WriteFile(path, []byte(want), 0o644); err != nil {
@@ -290,6 +290,6 @@ func TestStateOwnershipDocInSync(t *testing.T) {
 		t.Fatalf("read %s: %v (run UPDATE_STATE_OWNERSHIP_DOC=1 go test ./internal/stateinventory -run TestStateOwnershipDocInSync)", path, err)
 	}
 	if string(got) != want {
-		t.Fatalf("docs/state-ownership.md is stale; regenerate with UPDATE_STATE_OWNERSHIP_DOC=1 go test ./internal/stateinventory -run '^TestStateOwnershipDocInSync$'")
+		t.Fatalf("docs/operations/state-ownership.md is stale; regenerate with UPDATE_STATE_OWNERSHIP_DOC=1 go test ./internal/stateinventory -run '^TestStateOwnershipDocInSync$'")
 	}
 }

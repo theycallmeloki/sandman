@@ -19,7 +19,7 @@ cd "$REPO_ROOT"
 MODE="check"
 REGISTRY="docs/qualification-registry.json"
 JSON_OUT="docs/qualification-matrix.json"
-DOCS_OUT="docs/qualification-matrix.md"
+DOCS_OUT="docs/contributing/qualification-matrix.md"
 
 usage() {
   cat <<'USAGE'
@@ -33,7 +33,7 @@ Modes:
 Options:
   --registry FILE   qualification registry (default: docs/qualification-registry.json)
   --json FILE       matrix JSON output (default: docs/qualification-matrix.json)
-  --docs FILE       matrix Markdown output (default: docs/qualification-matrix.md)
+  --docs FILE       matrix Markdown output (default: docs/contributing/qualification-matrix.md)
   -h, --help        show this help
 
 The generator is offline and static: it validates the registry, verifies the

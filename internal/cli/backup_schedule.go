@@ -10,7 +10,7 @@ package cli
 //       [--max-total-bytes 10737418240] [--verify=true|false] [--json]
 //   sandman backup-schedule run-now [--json]
 //
-// See docs/backup.md for the schedule contract and runbook notes.
+// See docs/operations/backup.md for the schedule contract and runbook notes.
 
 import (
 	"fmt"

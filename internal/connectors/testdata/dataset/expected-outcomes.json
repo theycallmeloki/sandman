@@ -1,7 +1,7 @@
 {
   "format": "sandman-dataset-connector-fixtures",
   "version": 1,
-  "documentation": "docs/dataset-connector.md",
+  "documentation": "docs/connectors/dataset-connector.md",
   "note": "Permanent checked-in Parquet and Arrow IPC fixtures for the dataset source connector. TestDatasetContractFixture* in internal/connectors pins the file digests, schema fingerprints, canonical NDJSON materialization, limits, and malformed/unsupported input behavior.",
   "fixtures": [
     {

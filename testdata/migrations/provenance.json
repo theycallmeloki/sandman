@@ -1,7 +1,7 @@
 {
   "format": "sandman-migration-fixtures",
   "version": 1,
-  "documentation": "docs/migrations.md",
+  "documentation": "docs/operations/migrations.md",
   "captureMethod": "Reconstructed explicitly from the tagged release sources (struct json tags, storage layout, and backup inventory) read with `git show <tag>:<path>`. No live release state directory was available; files are deterministic examples of the documented on-disk formats rather than snapshots of a particular operator state.",
   "releases": {
     "v0.3.9": {

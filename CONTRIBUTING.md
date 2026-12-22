@@ -19,7 +19,7 @@ isolated `HOME`/state (no real Docker, network, or host-state changes),
 verifies `init`/`validate` and `dev --once`, and covers the
 Docker-unavailable preflight failure. It requires `python3`; the Go test skips
 with an explicit diagnostic if it is missing. See
-[docs/quickstart.md](docs/quickstart.md#verify-the-quickstart-offline).
+[docs/getting-started/quickstart.md](docs/getting-started/quickstart.md#verify-the-quickstart-offline).
 
 Focused test targets (see the `Makefile` for the full list, including
 `test-local-first-smoke`, `test-lifecycle`, `test-architecture`,
@@ -34,8 +34,8 @@ The `client` package is the typed Go client for the whole API, and the
 conformance suite (`go test ./conformance/`) is the behavior contract: one
 test per spec record, driving the API through the `client` package against a
 booted daemon. If you change behavior, the suite is what says so. The
-Python SDK is documented in [docs/sdk.md](docs/sdk.md); shared JSON
-conventions are in [docs/json-contracts.md](docs/json-contracts.md).
+Python SDK is documented in [docs/guides/sdk.md](docs/guides/sdk.md); shared JSON
+conventions are in [docs/reference/json-contracts.md](docs/reference/json-contracts.md).
 
 ## Local test fabric
 
@@ -49,7 +49,7 @@ echo hi | ./sandman run -state /tmp/sandman-a b2 -- alpine cat
 ```
 
 Test environment conventions, isolation, timing, and cleanup are in
-[docs/test-environment.md](docs/test-environment.md).
+[docs/contributing/test-environment.md](docs/contributing/test-environment.md).
 
 Two environment knobs cover running the suite somewhere slower than a
 native Linux runner (Docker Desktop behind a VM, a loaded laptop):
@@ -92,7 +92,7 @@ Public/private boundary: Sandman is a generic public control plane. Private
 business logic, pipeline specs and data, credentials, customer or supplier
 records, program economics, and a private deployment's endpoints and
 topology do not belong in this repository. Read
-[docs/security/public-private-boundary.md](docs/security/public-private-boundary.md)
+[docs/contributing/public-private-boundary.md](docs/contributing/public-private-boundary.md)
 for the boundary rule, the review requirement, the release checklist, and
 the procedure for handling leaked material. Before publishing content, run:
 
@@ -123,8 +123,8 @@ Before publish, the workflow runs:
   and transfer-fault profile, benchmark history tool tests).
 
 A failing gate stops publishing. See
-[docs/release-qualification.md](docs/release-qualification.md),
-[docs/qualification-matrix.md](docs/qualification-matrix.md), and the
+[docs/contributing/release-qualification.md](docs/contributing/release-qualification.md),
+[docs/contributing/qualification-matrix.md](docs/contributing/qualification-matrix.md), and the
 workflow itself.
 
 The release job builds with the tag baked in (`-X main.Version`),
@@ -136,6 +136,6 @@ changelog of the commits since the previous tag. All four are static
 Fork binary-only releases are supported where repository secrets are absent.
 
 For rolling a running fleet, see
-[docs/installation.md](docs/installation.md#updating-the-binary),
-[docs/rolling-upgrades.md](docs/rolling-upgrades.md), and
-[docs/upgrade-recovery.md](docs/upgrade-recovery.md).
+[docs/getting-started/installation.md](docs/getting-started/installation.md#updating-the-binary),
+[docs/operations/rolling-upgrades.md](docs/operations/rolling-upgrades.md), and
+[docs/operations/upgrade-recovery.md](docs/operations/upgrade-recovery.md).

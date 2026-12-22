@@ -6,12 +6,12 @@
 - Related: [`0001-input-binding-late-binding-replay.md`](0001-input-binding-late-binding-replay.md)
   (input bindings, manifests, replay), [`0002-immutable-execution-plan.md`](0002-immutable-execution-plan.md)
   (execution plan identity), [`0004-dataset-promotion.md`](0004-dataset-promotion.md)
-  (promotion audit evidence and delivery journal), [`../state-ownership.md`](../state-ownership.md)
+  (promotion audit evidence and delivery journal), [`../state-ownership.md`](../operations/state-ownership.md)
   (authoritative vs rebuildable roots and retention owners),
-  [`../storage-retention.md`](../storage-retention.md),
-  [`../backup.md`](../backup.md), [`../json-contracts.md`](../json-contracts.md),
-  [`../quality-gates.md`](../quality-gates.md), and
-  [`../correctness-invariants.md`](../correctness-invariants.md).
+  [`../storage-retention.md`](../operations/storage-retention.md),
+  [`../backup.md`](../operations/backup.md), [`../json-contracts.md`](../reference/json-contracts.md),
+  [`../quality-gates.md`](../reference/quality-gates.md), and
+  [`../correctness-invariants.md`](../architecture/correctness-invariants.md).
 
 ## Context
 
@@ -567,7 +567,7 @@ or secret values.
 
 | Remediation code | Used for | Operator action |
 |---|---|---|
-| `restore_authoritative_record` | Corrupt/missing authoritative record or metadata disagreement (job/manifest/quality/promotion/pipeline/delivery) | Stop writes; verify a backup with `sandman backup verify` / `restore-drill`, restore offline per `docs/backup.md` / `upgrade-recovery.md`; rerun `sandman check --deep`. Never delete authoritative records to silence a finding. |
+| `restore_authoritative_record` | Corrupt/missing authoritative record or metadata disagreement (job/manifest/quality/promotion/pipeline/delivery) | Stop writes; verify a backup with `sandman backup verify` / `restore-drill`, restore offline per `docs/operations/backup.md` / `upgrade-recovery.md`; rerun `sandman check --deep`. Never delete authoritative records to silence a finding. |
 | `restore_blob` | Missing blob referenced by commit/manifest/datum/artifact evidence | Restore the blob from backup or re-create through the producing pipeline/replay if policy allows; never run GC/retention as a fix. Rerun deep check. |
 | `repair_commit_graph` | Dangling/cyclic parent, ref, provenance, or branch-head link | Restore lost commit records first; inspect open commits/recovery and use existing commit recovery/rebase/delete workflows only with operator intent; never hand-edit refs/commits outside documented recovery. Rerun deep check. |
 | `repair_pipeline_spec` | Missing/mismatched pipeline spec commit or version archive | Restore the pipeline record/version/spec commit from backup or apply the authoritative project definition through the normal project/pipeline workflow; rerun deep check. |
@@ -616,7 +616,7 @@ critical-record JSON validation:
 - Cleanup follows existing drill semantics: default temp extraction is
   removed unless `--keep`; an explicit target is preserved only on success
   and cleaned of partial extraction on failure (including deep failure), as
-  documented in `docs/backup.md`.
+  documented in `docs/operations/backup.md`.
 - `--skip-record-check` skips only the existing critical JSON precheck; it
   never skips `--deep` graph checks.
 
@@ -704,8 +704,8 @@ slices; this ADR does not change code:
    content-verification streaming, optional 100k-job benchmark/fixture,
    concurrency re-read tests, and memory/byte-read assertions.
 6. **S6 — Documentation and contract wiring.** Add this contract to
-   `docs/json-contracts.md` (`consistency_failed`, `DeepCheckReport`,
-   restore-drill additive fields), `docs/backup.md` (`restore-drill --deep`),
+   `docs/reference/json-contracts.md` (`consistency_failed`, `DeepCheckReport`,
+   restore-drill additive fields), `docs/operations/backup.md` (`restore-drill --deep`),
    and the relevant runbook/recovery guidance; update state-ownership
    required checks/diagnostics wording only through the registry/docs-sync
    process if the registry is changed (no new state roots are required for

@@ -13,7 +13,7 @@ import (
 )
 
 // newValidateCmd is registered by the parent command tree alongside the
-// other local verbs (see docs/project-definition.md).
+// other local verbs (see docs/guides/project-definition.md).
 func newValidateCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
@@ -23,7 +23,7 @@ func newValidateCmd() *cobra.Command {
 			"Checks the schema strictly: unknown fields, missing required fields,\n" +
 			"duplicate names, unresolved input/image/resource/secret references,\n" +
 			"malformed resource/GPU quantities and secret references, and rejects\n" +
-			"literal secret values. See docs/project-definition.md.",
+			"literal secret values. See docs/guides/project-definition.md.",
 		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,

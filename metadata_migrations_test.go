@@ -289,7 +289,7 @@ func TestMigrationFixtureProvenanceAndDirectories(t *testing.T) {
 	if prov.Format != "sandman-migration-fixtures" || prov.Version != 1 {
 		t.Fatalf("provenance format/version = %q/%d", prov.Format, prov.Version)
 	}
-	if prov.Documentation != "docs/migrations.md" {
+	if prov.Documentation != "docs/operations/migrations.md" {
 		t.Fatalf("provenance documentation = %q", prov.Documentation)
 	}
 	if !strings.Contains(prov.CaptureMethod, "git show") {

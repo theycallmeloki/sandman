@@ -9,7 +9,7 @@ package main
 // Smoke mode is bounded (64 MiB object, 1,000 files) and safe for local
 // validation; full mode selects the qualification sizes (100 GiB object,
 // 1,000,000 files) and is opt-in. The size knobs are documented in
-// docs/benchmarks.md ("Transfer qualification fixtures").
+// docs/contributing/benchmarks.md ("Transfer qualification fixtures").
 //
 // No fixture payload is kept in memory or checked in. The large object is
 // generated deterministically block-by-block during the upload and verified by
@@ -314,7 +314,7 @@ func qualStartServer(b *testing.B, state string) (*daemon, *httptest.Server, *cl
 // Smoke mode transfers 64 MiB; full mode transfers 100 GiB
 // (107,374,182,400 bytes), opt-in via -bench and mode=full or
 // SANDMAN_BENCH_LARGE_OBJECT_BYTES. It requires free space >= payload + 5% +
-// 256 MiB and a non-tmpfs filesystem for large runs (see docs/benchmarks.md).
+// 256 MiB and a non-tmpfs filesystem for large runs (see docs/contributing/benchmarks.md).
 // The generated source is streamed on demand, so process memory stays bounded
 // independently of the object size. Requires -benchtime=1x.
 func BenchmarkLargeObjectTransfer(b *testing.B) {

@@ -211,7 +211,7 @@ func diskPressureReason(cfg client.DiskPressureConfig, storage client.StorageHea
 func diskPressureAlerts(st client.DiskPressureStatus) []client.DiskPressureAlert {
 	base := client.DiskPressureAlert{
 		Code: "disk_pressure", Title: "State filesystem disk pressure",
-		Owner: "storage-on-call", Runbook: "docs/runbook-alerts.md#disk-pressure",
+		Owner: "storage-on-call", Runbook: "docs/operations/runbook-alerts.md#disk-pressure",
 	}
 	switch {
 	case !st.Enabled:

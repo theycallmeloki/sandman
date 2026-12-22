@@ -11,10 +11,10 @@
   (watched-branch identity, bindings, manifests), [`0002-immutable-execution-plan.md`](0002-immutable-execution-plan.md)
   (frozen execution intent), historical-execution regression combination 11
   and the explicit branch-promotion boundary in
-  [`../historical-execution-regressions.md`](../historical-execution-regressions.md),
+  [`../historical-execution-regressions.md`](../contributing/historical-execution-regressions.md),
   deployment idempotency B3 (`sandman-9j9.1.13`–`.1.15`),
-  [`../json-contracts.md`](../json-contracts.md), and the state ownership
-  contract in [`../state-ownership.md`](../state-ownership.md).
+  [`../json-contracts.md`](../reference/json-contracts.md), and the state ownership
+  contract in [`../state-ownership.md`](../operations/state-ownership.md).
 
 ## Context
 
@@ -1089,8 +1089,8 @@ keeping existing `error.code` categories:
 | Connection refused/reset/timeout/EOF/5xx ambiguous | `daemon_unreachable` (5xx classified by HTTP status as `api_error` while still naming retry key) | 1 |
 | Other command failure | `operation_failed` | 1 |
 
-`sandman-9j9.3.12` owns updating `docs/json-contracts.md`,
-`docs/workflows.md`, help text, and contract tests for these exact fields
+`sandman-9j9.3.12` owns updating `docs/reference/json-contracts.md`,
+`docs/guides/workflows.md`, help text, and contract tests for these exact fields
 and envelopes.
 
 ### 7. API contract
@@ -1149,7 +1149,7 @@ own the code and tests, this ADR owns the contract:
 | `internal/promotion` (new package) | Schema version 1 types, canonical JSON/plan/request hash, validation policy aggregation, deterministic ordering/truncation helpers, pure precondition/rollback selection helpers. Server-side plan builder takes read-only evidence from daemon/store/jobs/quality. |
 | daemon promotion service (root `promotion.go`) | HTTP handlers/routes, plan assembly (diff, provenance, validation, downstream, delivery preview), deterministic record store `<state>/promotions/`, apply sequence/locks, rollback selection, idempotency/reconciliation, structured errors. Reuse `branchRetargetMu`/per-branch serialization and publication lock ordering. |
 | recovery | New promotion record reconciler for `open`/`applied` records per §4.5; runs startup alongside existing publication/retarget/transaction reconciliation; never auto-applies, never compensates an applied CAS. |
-| `internal/stateinventory` | Declare the new `promotions` authoritative root (backup included, restore extract, no retention, reset wipe, GC protected, consistency/diagnostics, schema v1) and regenerate `docs/state-ownership.md` in the implementation change. |
+| `internal/stateinventory` | Declare the new `promotions` authoritative root (backup included, restore extract, no retention, reset wipe, GC protected, consistency/diagnostics, schema v1) and regenerate `docs/operations/state-ownership.md` in the implementation change. |
 | `internal/dag` / pipeline inspection | Reuse static graph/downstream propagation for impact preview; publish/subscription predicate mirrors delivery subscriber matching; no new graph model. |
 | quality subsystem (`.3.14`–`.3.19`) | Owns expectation schema, built-in/custom checks, persisted evaluation outcomes and quarantine state. Promotion reads outcomes/evidence only and records check IDs/status/evidence in plan/audit. |
 | `client` | Wire types (`PromotionPlan`, `PromotionRecord`, `PromotionList`, request/response types, `PromotionError`/conflict fields), `PromotePlan`, `ApplyPromotion`, `InspectPromotion`, `GetPromotionByKey`, `ListPromotions`; extend error decoding for promotion codes. |
@@ -1209,7 +1209,7 @@ state dir, fake/real daemon as appropriate), no retries/`continue-on-error`.
 | `TestPromoteCLIContractShapes` | Golden field lists and `schemaVersion: 1` for plan, apply, rollback dry-run, rollback apply, inspect, list; arrays never null; nullable fields explicit null; response-only `replayed` absent/present correctly; exact sort orders. |
 | `TestPromoteCLIJSONErrorEnvelopesAndExitCodes` | Usage errors exit 2 (`usage_error`); plan applyable false prints plan + `validation_failed` stderr exit 1; daemon 409/422 maps `api_error` with `error.reason`/details/idempotency key; 404 `not_found`; unreachable/EOF `daemon_unreachable`; generated idempotency key appears on ambiguous failure; no secrets in stdout/stderr (sentinel test). |
 | `TestPromoteHumanRenderingMatchesJSON` | Human and JSON outputs derive from same plan/record; human shows refs/commits, diff/size deltas, provenance, validation, downstream reasons, expected/result/rollback revisions, applyability/blocking, replay/audit id; help text states safety preconditions (`--expect-head`, stale preconditions, validation policy, rollback no downstream). |
-| `TestPromoteDocsJSONContracts` (or doc-sync guard) | `docs/json-contracts.md` and `docs/workflows.md` promotion sections match constants/field names/error codes/exit codes; contract tests cover every command path from §6. |
+| `TestPromoteDocsJSONContracts` (or doc-sync guard) | `docs/reference/json-contracts.md` and `docs/guides/workflows.md` promotion sections match constants/field names/error codes/exit codes; contract tests cover every command path from §6. |
 
 #### `.3.13` Promotion × downstream delivery, conflict, and lost-response tests
 
@@ -1272,7 +1272,7 @@ state dir, fake/real daemon as appropriate), no retries/`continue-on-error`.
 - Quality/provenance evidence is displayed in plan and snapshotted in audit
   records; missing evidence is explicit and gates apply according to policy.
 - Implementation must add the `promotions` state-inventory root and keep
-  `docs/state-ownership.md`, `docs/json-contracts.md`, `docs/workflows.md`,
+  `docs/operations/state-ownership.md`, `docs/reference/json-contracts.md`, `docs/guides/workflows.md`,
   CLI help, and contract tests in sync (`.3.10`/`.3.12`). This ADR does not
   modify code or shared docs.
 - The `.3.13` matrix (plus existing `TestPromotionDeliveryCrossFeature`

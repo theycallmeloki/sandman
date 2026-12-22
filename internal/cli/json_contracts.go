@@ -2,7 +2,7 @@ package cli
 
 // Shared JSON output conventions for the product commands (explain, doctor,
 // storage/retention, replay/reproduce, artifacts/fetch, project
-// validate/plan/apply/status, and backfill). See docs/json-contracts.md for
+// validate/plan/apply/status, and backfill). See docs/reference/json-contracts.md for
 // the documented contract: schemaVersion on every document, machine-readable
 // error envelopes on stderr, exit codes, and secret redaction.
 //

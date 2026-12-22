@@ -6,7 +6,7 @@ package main
 // Every test here is deterministic, runs on the in-process process runner
 // or package seams already used by the surrounding suite, and names the
 // behavior invariant it protects. The matrix in
-// docs/historical-execution-regressions.md maps each interaction (including the
+// docs/contributing/historical-execution-regressions.md maps each interaction (including the
 // package-local watch/cache tests) to these names.
 //
 // Boundaries:

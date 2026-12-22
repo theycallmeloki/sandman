@@ -5,14 +5,14 @@
 - Scope: Network trust model, HTTP and worker authentication, authorization
   limits, secret handling, backup exclusion, and the boundary between
   control-plane-managed effects and user-transform execution.
-- Related: [authentication and trust boundary](../security/authentication.md),
-  [threat model](../security/sandman-threat-model.md),
-  [public/private boundary](../security/public-private-boundary.md),
-  [backup](../backup.md), [state ownership](../state-ownership.md),
-  [compatibility](../compatibility.md),
+- Related: [authentication and trust boundary](../operations/authentication.md),
+  [threat model](../concepts/sandman-threat-model.md),
+  [public/private boundary](../contributing/public-private-boundary.md),
+  [backup](../operations/backup.md), [state ownership](../operations/state-ownership.md),
+  [compatibility](../reference/compatibility.md),
   [`0013-workspace-environments.md`](0013-workspace-environments.md),
-  [workspace model](../workspace-model.md),
-  [reproduce and replay](../reproduce-replay.md).
+  [workspace model](../concepts/workspace-model.md),
+  [reproduce and replay](../guides/reproduce-replay.md).
 
 ## Context
 
@@ -150,14 +150,14 @@ deadline behavior for side-effecting transforms.
 
 ## Related contracts
 
-- [Authentication and trust boundary](../security/authentication.md):
+- [Authentication and trust boundary](../operations/authentication.md):
   configuration modes, credential handling, sessions, OIDC, and route
   authorization status.
-- [Threat model](../security/sandman-threat-model.md): assets, adversaries,
+- [Threat model](../concepts/sandman-threat-model.md): assets, adversaries,
   mitigations, non-claims, and deferral conditions.
-- [Public/private boundary](../security/public-private-boundary.md): release
+- [Public/private boundary](../contributing/public-private-boundary.md): release
   and repository content policy.
-- [Backup](../backup.md) and [state ownership](../state-ownership.md): backup
+- [Backup](../operations/backup.md) and [state ownership](../operations/state-ownership.md): backup
   inclusion/exclusion, secret roots, and restore ownership.
-- [Compatibility](../compatibility.md): worker token and mixed-version auth
+- [Compatibility](../reference/compatibility.md): worker token and mixed-version auth
   behavior.

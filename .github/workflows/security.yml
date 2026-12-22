@@ -3,7 +3,7 @@
 # Runs on every change to the main branch and every pull request, and can be
 # dispatched manually. Both jobs are fork-safe: they use only the public
 # GitHub release of the pinned scanner and never read a repository secret or
-# a private repository. See docs/security/public-private-boundary.md.
+# a private repository. See docs/contributing/public-private-boundary.md.
 
 name: Security
 

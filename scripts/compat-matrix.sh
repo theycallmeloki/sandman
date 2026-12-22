@@ -11,7 +11,7 @@
 #
 # Network access and binary execution are confined to this script when it is
 # run; scripts/compat-matrix-test.sh exercises it offline with fake assets.
-# See docs/compatibility-binary-matrix.md.
+# See docs/contributing/compatibility-binary-matrix.md.
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -1106,7 +1106,7 @@ write_results() { # status error_message
     printf '  "version": 1,\n'
     printf '  "status": "%s",\n' "$status"
     printf '  "generatedAt": "%s",\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    printf '  "documentation": "docs/compatibility-binary-matrix.md",\n'
+    printf '  "documentation": "docs/contributing/compatibility-binary-matrix.md",\n'
     printf '  "platform": "%s",\n' "$PLATFORM"
     printf '  "previous": "%s",\n' "$PREV_TAG"
     printf '  "current": "%s",\n' "$CURR_TAG"

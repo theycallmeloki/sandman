@@ -235,5 +235,5 @@ worker token. An operator host running `sandman run --worker` also needs
 `SANDMAN_WORKER_TOKEN` in its environment, since that command dials the
 worker directly.
 
-See `docs/security/sandman-threat-model.md` for the full risk model and the
+See `docs/concepts/sandman-threat-model.md` for the full risk model and the
 2026-11-24 deferral conditions.

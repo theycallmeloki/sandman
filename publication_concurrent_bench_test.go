@@ -14,7 +14,7 @@ package main
 //
 // This is the CURRENT post-A9 baseline (A9 locking landed in c839d06). The
 // historical pre-A9 daemon-wide publicationOpenMu is comparison context in
-// docs/benchmarks.md only; it is not measured by this benchmark.
+// docs/contributing/benchmarks.md only; it is not measured by this benchmark.
 //
 // Focused run:
 //

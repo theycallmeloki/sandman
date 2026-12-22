@@ -6,9 +6,9 @@
 - Bead: `sandman-9j9.3.1`
 - Related: [`0001-input-binding-late-binding-replay.md`](0001-input-binding-late-binding-replay.md),
   [`0002-immutable-execution-plan.md`](0002-immutable-execution-plan.md),
-  [project definitions](../project-definition.md),
-  [JSON contracts](../json-contracts.md),
-  [end-to-end workflows](../workflows.md)
+  [project definitions](../guides/project-definition.md),
+  [JSON contracts](../reference/json-contracts.md),
+  [end-to-end workflows](../guides/workflows.md)
 
 ## Context
 
@@ -590,7 +590,7 @@ Additional boundaries:
 
 ### 5. JSON output, streams, and exit codes
 
-All new documents follow [json-contracts.md](../json-contracts.md): one
+All new documents follow [json-contracts.md](../reference/json-contracts.md): one
 indented JSON document on stdout for one-shot successes, a single error
 envelope on stderr for failures in JSON mode, deterministic field and array
 ordering, redaction, shared schema version 1, and additive-only evolution.

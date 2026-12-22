@@ -1,7 +1,7 @@
 package connectors
 
 // Permanent checked-in Parquet and Arrow IPC fixture tests
-// (testdata/dataset, docs/dataset-connector.md). These tests pin container
+// (testdata/dataset, docs/connectors/dataset-connector.md). These tests pin container
 // format detection, recursive schema introspection and fingerprints, canonical
 // NDJSON materialization, catalog/limit enforcement, and malformed or
 // unsupported input classification without writing fixtures at test time.
@@ -94,7 +94,7 @@ func loadDatasetFixtureOutcomes(t *testing.T) datasetFixtureOutcomes {
 	if m.Format != "sandman-dataset-connector-fixtures" || m.Version != 1 {
 		t.Fatalf("dataset fixture manifest format/version = %q/%d", m.Format, m.Version)
 	}
-	if m.Documentation != "docs/dataset-connector.md" {
+	if m.Documentation != "docs/connectors/dataset-connector.md" {
 		t.Fatalf("dataset fixture manifest documentation = %q", m.Documentation)
 	}
 	if _, err := os.Stat(filepath.Join("..", "..", filepath.FromSlash(m.Documentation))); err != nil {

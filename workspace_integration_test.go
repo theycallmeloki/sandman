@@ -39,7 +39,7 @@ func workspaceIntegrationDefinition(name string) client.Workspace {
 				Retention: &client.WorkspaceRetention{Logs: "24h", Events: &client.WorkspaceEventRetention{DeliveryRetention: "24h"}},
 				Health: &client.WorkspaceHealth{
 					Owner:                    "docs-oncall",
-					Runbook:                  "docs/runbook-alerts.md#environment",
+					Runbook:                  "docs/operations/runbook-alerts.md#environment",
 					QueueAgeWarningSeconds:   1,
 					QueueAgeCriticalSeconds:  2,
 					PipelineFailureThreshold: 1,
@@ -109,7 +109,7 @@ func TestWorkspaceEnvironmentHealthView(t *testing.T) {
 		if !strings.HasPrefix(a.Code, "dev/") {
 			t.Fatalf("dev alert not environment-scoped: %+v", a)
 		}
-		if a.Owner != "docs-oncall" || a.Runbook != "docs/runbook-alerts.md#environment" {
+		if a.Owner != "docs-oncall" || a.Runbook != "docs/operations/runbook-alerts.md#environment" {
 			t.Fatalf("dev alert owner/runbook = %+v", a)
 		}
 	}

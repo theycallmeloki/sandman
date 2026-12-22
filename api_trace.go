@@ -6,7 +6,7 @@ package main
 // datum, job, exact input files/hashes, pipeline version, worker, bounded
 // logs, and earlier same-repo versions from immutable commits, job records,
 // reproducibility manifests, pipeline version archives, and log files. See
-// docs/trace.md.
+// docs/guides/trace.md.
 
 import (
 	"fmt"

@@ -11,12 +11,12 @@
   [`0008-source-connectors.md`](0008-source-connectors.md),
   [`0011-dataset-contracts.md`](0011-dataset-contracts.md),
   [`0013-workspace-environments.md`](0013-workspace-environments.md),
-  [`../notifications.md`](../notifications.md),
-  [`../promotion.md`](../promotion.md),
-  [`../dataset-analysis-contracts.md`](../dataset-analysis-contracts.md),
-  [`../state-ownership.md`](../state-ownership.md),
-  [`../events.md`](../events.md),
-  [`../security/sandman-threat-model.md`](../security/sandman-threat-model.md),
+  [`../notifications.md`](../reference/notifications.md),
+  [`../promotion.md`](../guides/promotion.md),
+  [`../dataset-analysis-contracts.md`](../reference/dataset-analysis-contracts.md),
+  [`../state-ownership.md`](../operations/state-ownership.md),
+  [`../events.md`](../reference/events.md),
+  [`../security/sandman-threat-model.md`](../concepts/sandman-threat-model.md),
   [`event-bus.schema.json`](../event-bus.schema.json)
 
 ## Context

@@ -47,7 +47,7 @@ jobs:
     # Bounded promotion-quality qualification gates block release publishing:
     # permanent promotion, quality, and recovery fixtures plus
     # revision-assessment promotion, destination-policy, and operator/SDK
-    # surface fixtures (docs/promotion-quality-recovery-fixtures.md). No
+    # surface fixtures (docs/contributing/promotion-quality-recovery-fixtures.md). No
     # retries or continue-on-error; a failing gate stops the release job.
     runs-on: ubuntu-latest
     timeout-minutes: 20

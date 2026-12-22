@@ -6,9 +6,9 @@ extraction, normalization, chunking, GPU-placed embeddings, quality gates
 and quarantine, promotion/rollback, deterministic search-index builds, and a
 live HTTP search service.
 
-- **Design contract:** [../../docs/reference-document-intelligence.md](../../docs/reference-document-intelligence.md)
-- **Component reference and fixture details:** [../../docs/document-ingestion-reference.md](../../docs/document-ingestion-reference.md)
-- **End-to-end operator runbook:** [../../docs/reference-document-intelligence-runbook.md](../../docs/reference-document-intelligence-runbook.md)
+- **Design contract:** [../../docs/guides/reference-document-intelligence.md](../../docs/guides/reference-document-intelligence.md)
+- **Component reference and fixture details:** [../../docs/guides/document-ingestion-reference.md](../../docs/guides/document-ingestion-reference.md)
+- **End-to-end operator runbook:** [../../docs/operations/reference-document-intelligence-runbook.md](../../docs/operations/reference-document-intelligence-runbook.md)
 
 The reference is offline and deterministic. It needs Python 3 (and Go for
 the bounded CLI/daemon checks); it does not need Docker, Kubernetes, network
@@ -66,6 +66,6 @@ quality quarantine, promotion/rollback, and serving reload:
 go test -run '^TestReferenceDocumentIntelligence' -count=1 .
 ```
 
-See the [operator runbook](../../docs/reference-document-intelligence-runbook.md)
+See the [operator runbook](../../docs/operations/reference-document-intelligence-runbook.md)
 for the no-daemon local walkthrough, a live deployment flow, promotion and
 rollback, monitoring, troubleshooting, limits, and cleanup.

@@ -12,10 +12,10 @@ correctness. It is an index and decision record, not an implementation
 walkthrough; resolution evidence is in
 [`promotion-quality-recovery-verification.md`](verification-evidence.md), permanent
 `C1`-`C8` fixtures are mapped in
-[`promotion-quality-recovery-fixtures.md`](../../../promotion-quality-recovery-fixtures.md), operator acceptance is
+[`promotion-quality-recovery-fixtures.md`](../../../contributing/promotion-quality-recovery-fixtures.md), operator acceptance is
 in [`promotion-quality-recovery-acceptance.md`](acceptance.md), and runtime
 guarantee boundaries are in
-[`correctness-invariants.md`](../../../correctness-invariants.md#11-promotion-quality-backup-and-recovery-guarantees-c1-c12).
+[`correctness-invariants.md`](../../../architecture/correctness-invariants.md#11-promotion-quality-backup-and-recovery-guarantees-c1-c12).
 
 ## Audit provenance
 
@@ -89,16 +89,16 @@ Outside this archive and not claimed as complete here:
 
 - Full identity, RBAC, and multi-tenancy. This remains deferred under the
   seven conditions in
-  [security/sandman-threat-model.md](../../../security/sandman-threat-model.md).
+  [security/sandman-threat-model.md](../../../concepts/sandman-threat-model.md).
 - Sandboxing of user-transform external writes; Sandman isolates only its
-  managed side effects ([reproduce-replay.md](../../../reproduce-replay.md)).
+  managed side effects ([reproduce-replay.md](../../../guides/reproduce-replay.md)).
 - Cross-daemon coordination, distributed transactions, or cross-repository
-  promotion in promotion schema v1 ([promotion.md](../../../promotion.md)).
+  promotion in promotion schema v1 ([promotion.md](../../../guides/promotion.md)).
 - Executable compatibility with retained old-release binaries; compatibility
   evidence is the deterministic contract matrix and the recorded
   `v0.3.30`/`v0.3.31` observation
-  ([compatibility.md](../../../compatibility.md),
-  [compatibility-binary-matrix.md](../../../compatibility-binary-matrix.md)).
+  ([compatibility.md](../../../reference/compatibility.md),
+  [compatibility-binary-matrix.md](../../../contributing/compatibility-binary-matrix.md)).
 - Live cluster hardware remediation or uncordon/reboot decisions; operator
   node decisions are outside this repository.
 - Post-`c1bcd8b` features in the evidence baseline that are not part of the
@@ -120,7 +120,7 @@ These items are not completed/qualified and must not be reported as passed:
    `assessment_surfaces_test.go`, selected by `make qualify-m10`), but deep
    check does not yet validate assessments. Promotion `C1`/`C2` refusal codes
    remain the final promotion projection. See
-   [revision-assessment.md](../../../revision-assessment.md),
+   [revision-assessment.md](../../../guides/revision-assessment.md),
    [ADR 0009](../../../adr/0009-revision-assessment.md), and
    [promotion-quality-recovery-verification.md](verification-evidence.md#explicit-limitations-and-deferred-items).
 2. **`C11` reverse-provenance index is design-only (pending `sandman-77t`).**
@@ -136,7 +136,7 @@ These items are not completed/qualified and must not be reported as passed:
    remain ADRs and schemas only; no connector runtime, contract
    evaluator/bindings, or workspace state/RBAC implementation exists. See
    [ADR 0008](../../../adr/0008-source-connectors.md),
-   [cloud-connector-abstraction.md](../../../cloud-connector-abstraction.md),
+   [cloud-connector-abstraction.md](../../../connectors/cloud-connector-abstraction.md),
    [ADR 0011](../../../adr/0011-dataset-contracts.md),
    [ADR 0012](../../../adr/0012-event-bus.md), and
    [ADR 0013](../../../adr/0013-workspace-environments.md).
@@ -147,12 +147,12 @@ These items are not completed/qualified and must not be reported as passed:
    quotas, backfills, transactions, and worker caches are outside the core
    v1 node/edge set; live scans are best-effort relative to concurrent
    mutations; hitting deterministic scan bounds marks the report
-   incomplete/failed rather than clean. See [deep-check.md](../../../deep-check.md)
+   incomplete/failed rather than clean. See [deep-check.md](../../../operations/deep-check.md)
    and [ADR 0007](../../../adr/0007-deep-consistency-check.md).
 5. **Fixture boundaries for `C6`/`C7`.** `C6` crash windows are injected at
    documented persistence/commit failpoints in-process, not arbitrary process
    kills; `C7` uses a 200 ms deadline with jitter-tolerant bounds. See
-   [promotion-quality-recovery-fixtures.md](../../../promotion-quality-recovery-fixtures.md#boundaries).
+   [promotion-quality-recovery-fixtures.md](../../../contributing/promotion-quality-recovery-fixtures.md#boundaries).
 6. **Full-scale and streaming benchmarks remain unrun or limited.**
    `RetentionSweep` at 1,000,000 terminal directories is unmeasured (only the
    100,000-directory tmpfs override is measured); there is no clean-runner
@@ -163,9 +163,9 @@ These items are not completed/qualified and must not be reported as passed:
    qualification has not run (only scaled 1 GiB materialization evidence
    exists); checked-in benchmark history stops at `v0.3.25`; M6 baselines
    are single-sample on near-full ext4 with the publication-recovery
-   cleanup caveat. See [benchmark-baselines.md](../../../benchmark-baselines.md),
-   [benchmark-history.md](../../../benchmark-history.md),
-   [streaming-transfer.md](../../../streaming-transfer.md), and
+   cleanup caveat. See [benchmark-baselines.md](../../../contributing/benchmark-baselines.md),
+   [benchmark-history.md](../../../contributing/benchmark-history.md),
+   [streaming-transfer.md](../../../contributing/streaming-transfer.md), and
    [promotion-quality-recovery-verification.md](verification-evidence.md#benchmark-evidence-and-limitations).
 7. **Compatibility limits.** The deterministic contract matrix pins
    extracted wire/record contracts and does not execute old-release binaries;
@@ -175,7 +175,7 @@ These items are not completed/qualified and must not be reported as passed:
    fallback; `C11`-`C12` design contracts and `C9` promotion/deep-check
    integration have no released-binary or runtime compatibility evidence, and
    `C9` assessment persistence has no released-binary observation. See
-   [compatibility.md](../../../compatibility.md) and
+   [compatibility.md](../../../reference/compatibility.md) and
    [promotion-quality-recovery-verification.md](verification-evidence.md#compatibility-evidence-and-limitations).
 8. **Qualification limits.** `L6` release-gate qualification is unearned for
    every registered feature because no feature-level release
@@ -187,11 +187,11 @@ These items are not completed/qualified and must not be reported as passed:
    has not been executed (only bounded three-cycle smoke/soak-lite runs are
    documented, E15); `python-sdk` remains `L2` because the real-daemon
    integration suite is opt-in and not wired into the default CI gate. See
-   [qualification-levels.md](../../../qualification-levels.md),
-   [clean-environment-qualification.md](../../../clean-environment-qualification.md),
-   [operator-experience-metrics.md](../../../operator-experience-metrics.md),
-   [qualification-evidence.md](../../../qualification-evidence.md), and
-   [sustained-workload.md](../../../sustained-workload.md).
+   [qualification-levels.md](../../../contributing/qualification-levels.md),
+   [clean-environment-qualification.md](../../../contributing/clean-environment-qualification.md),
+   [operator-experience-metrics.md](../../../contributing/operator-experience-metrics.md),
+   [qualification-evidence.md](../../../contributing/qualification-evidence.md), and
+   [sustained-workload.md](../../../contributing/sustained-workload.md).
 9. **Real-environment evidence limits.** The 2026-12-21 qualification
    evidence collection used a single host, loopback listeners, temporary
    state, and process-backend execution; Docker daemon, live Kubernetes
@@ -203,19 +203,19 @@ These items are not completed/qualified and must not be reported as passed:
    deferred pending operator decision; do not uncordon, reboot, or delete
    pods to force it. The document-intelligence reference is reference-project
    evidence, not a new runtime connector/contract feature. See
-   [qualification-evidence.md](../../../qualification-evidence.md),
-   [rollout-rollback-drill.md](../../../rollout-rollback-drill.md),
-   [reference-document-intelligence.md](../../../reference-document-intelligence.md),
+   [qualification-evidence.md](../../../contributing/qualification-evidence.md),
+   [rollout-rollback-drill.md](../../../contributing/rollout-rollback-drill.md),
+   [reference-document-intelligence.md](../../../guides/reference-document-intelligence.md),
    and [historical-execution-scope-and-deferrals.md](../third/scope-and-deferrals.md).
 10. **Historical-execution deferrals remain in force.** Historical input policy
     accepts `original` and `explicit` only (`current` and `as-of` are rejected
-    as not implemented; [backfill.md](../../../backfill.md)); cross-repository
+    as not implemented; [backfill.md](../../../guides/backfill.md)); cross-repository
     promotion is unsupported in schema version 1; failed-only replay of
     legacy records without durable per-datum evidence reports datums as
     unreplayable rather than guessing; `v0.3.9` backups are unversioned and
     rejected, and `v0.3.18`/`v0.3.21` backup manifests fail newer state
     inventory verification while remaining extractable through startup
-    migration ([compatibility.md](../../../compatibility.md)); full identity/RBAC/
+    migration ([compatibility.md](../../../reference/compatibility.md)); full identity/RBAC/
     tenancy and transform external-write sandboxing remain deferred; and the
     not-part-of-audit items in
     [`historical-execution-scope-and-deferrals.md#explicit-deferrals-and-blockers`](../third/scope-and-deferrals.md#explicit-deferrals-and-blockers)
@@ -226,24 +226,24 @@ These items are not completed/qualified and must not be reported as passed:
 - [Promotion, quality, and recovery verification and evidence index](verification-evidence.md)
 - [Promotion, quality, and recovery operator acceptance checklist and runbook index](acceptance.md)
 - [Promotion, quality, and recovery post-implementation recheck](recheck-2026-12-21.md)
-- [Promotion, quality, and recovery permanent fixtures](../../../promotion-quality-recovery-fixtures.md)
-- [Correctness invariants](../../../correctness-invariants.md)
+- [Promotion, quality, and recovery permanent fixtures](../../../contributing/promotion-quality-recovery-fixtures.md)
+- [Correctness invariants](../../../architecture/correctness-invariants.md)
 - [Historical-execution scope and deferrals](../third/scope-and-deferrals.md),
   [verification index](../third/verification-evidence.md), and
   [operator acceptance checklist](../third/acceptance.md)
-- [Qualification evidence](../../../qualification-evidence.md),
-  [release qualification gates](../../../release-qualification.md), and
-  [test environment](../../../test-environment.md)
-- [Compatibility matrix](../../../compatibility.md),
-  [released-binary matrix](../../../compatibility-binary-matrix.md), and
-  [migrations](../../../migrations.md)
-- [Deep consistency check](../../../deep-check.md) and
+- [Qualification evidence](../../../contributing/qualification-evidence.md),
+  [release qualification gates](../../../contributing/release-qualification.md), and
+  [test environment](../../../contributing/test-environment.md)
+- [Compatibility matrix](../../../reference/compatibility.md),
+  [released-binary matrix](../../../contributing/compatibility-binary-matrix.md), and
+  [migrations](../../../operations/migrations.md)
+- [Deep consistency check](../../../operations/deep-check.md) and
   [ADR 0007](../../../adr/0007-deep-consistency-check.md)
-- [Benchmark baselines](../../../benchmark-baselines.md),
-  [benchmarks](../../../benchmarks.md), and
-  [benchmark history](../../../benchmark-history.md)
-- [State ownership](../../../state-ownership.md), [backup](../../../backup.md), and
-  [recovery indexes](../../../recovery-indexes.md)
-- [Runbook operations](../../../runbook-operations.md),
-  [runbook alerts](../../../runbook-alerts.md), and
-  [threat model](../../../security/sandman-threat-model.md)
+- [Benchmark baselines](../../../contributing/benchmark-baselines.md),
+  [benchmarks](../../../contributing/benchmarks.md), and
+  [benchmark history](../../../contributing/benchmark-history.md)
+- [State ownership](../../../operations/state-ownership.md), [backup](../../../operations/backup.md), and
+  [recovery indexes](../../../operations/recovery-indexes.md)
+- [Runbook operations](../../../operations/runbook-operations.md),
+  [runbook alerts](../../../operations/runbook-alerts.md), and
+  [threat model](../../../concepts/sandman-threat-model.md)

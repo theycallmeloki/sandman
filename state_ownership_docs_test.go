@@ -16,7 +16,7 @@ import (
 )
 
 func TestStateOwnershipOperatorDocLinks(t *testing.T) {
-	const inventoryPath = "docs/state-ownership.md"
+	const inventoryPath = "docs/operations/state-ownership.md"
 	body, err := os.ReadFile(filepath.FromSlash(inventoryPath))
 	if err != nil {
 		t.Fatalf("read %s: %v (run UPDATE_STATE_OWNERSHIP_DOC=1 go test ./internal/stateinventory -run '^TestStateOwnershipDocInSync$')", inventoryPath, err)
@@ -33,11 +33,11 @@ func TestStateOwnershipOperatorDocLinks(t *testing.T) {
 	}
 
 	operatorDocs := []string{
-		"docs/upgrade-recovery.md",
-		"docs/migrations.md",
-		"docs/backup.md",
-		"docs/runbook-operations.md",
-		"docs/storage-retention.md",
+		"docs/operations/upgrade-recovery.md",
+		"docs/operations/migrations.md",
+		"docs/operations/backup.md",
+		"docs/operations/runbook-operations.md",
+		"docs/operations/storage-retention.md",
 	}
 	for _, name := range operatorDocs {
 		b, err := os.ReadFile(filepath.FromSlash(name))

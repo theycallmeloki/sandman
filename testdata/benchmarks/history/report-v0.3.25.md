@@ -26,7 +26,7 @@ Generated deterministically by `scripts/benchmark-history.sh report` from checke
   - `testdata/benchmarks/smoke-73b557c.jsonl`
 - **Caveats:**
   - Base HEAD 73b557c09ebf494027b2d025b3bd196b109ea2f1 (v0.3.25) in a shared M6 worktree with uncommitted sibling edits at capture time (backfill_exec.go, backfill_frozen.go, backfill_scaling_bench_test.go, client/sideeffects.go, datum_engine.go, docs); the benchmark binary was built from that working tree, not bare 73b557c.
-  - Raw metrics copied unmodified from testdata/benchmarks/smoke-73b557c.jsonl; see docs/benchmark-baselines.md for scenario definitions and per-scenario caveats.
+  - Raw metrics copied unmodified from testdata/benchmarks/smoke-73b557c.jsonl; see docs/contributing/benchmark-baselines.md for scenario definitions and per-scenario caveats.
   - One-shot -benchtime=1x -count=1 samples in a combined smoke process; peak_rss_mb is the shared process-wide VmHWM high-water mark (230.83 MB) and carries across scenarios.
   - Smoke fixtures ran on /tmp tmpfs; disk_write_bytes may be 0 from writeback accounting. Single-sample timings are host and load dependent.
   - Later optimization passes changed some benchmark harnesses (for example BackfillScaling chunked layout); compare only matching fixtures/profiles and do not directly compare pre-chunked records to post-chunked runs.
@@ -97,10 +97,10 @@ Generated deterministically by `scripts/benchmark-history.sh report` from checke
   - `testdata/benchmarks/worker-input-transfer-full-73b557c.jsonl`
 - **Caveats:**
   - Base HEAD 73b557c09ebf494027b2d025b3bd196b109ea2f1 (v0.3.25) in a shared M6 worktree with uncommitted sibling edits at capture time (backfill_exec.go, backfill_frozen.go, backfill_scaling_bench_test.go, client/sideeffects.go, datum_engine.go, docs); the benchmark binary was built from that working tree, not bare 73b557c.
-  - Raw metrics concatenated unmodified from testdata/benchmarks/*-full-73b557c.jsonl; source= lines preserve each original artifact. See docs/benchmark-baselines.md for scenario definitions and per-scenario caveats.
+  - Raw metrics concatenated unmodified from testdata/benchmarks/*-full-73b557c.jsonl; source= lines preserve each original artifact. See docs/contributing/benchmark-baselines.md for scenario definitions and per-scenario caveats.
   - Full-mode runs used the repository ext4 filesystem while it was 98-99% full (~11-12 GiB free); this materially distorted publication recovery, backfill writes, concurrent publication, and cold startup. The 1M PublicationRecovery process was stopped by an external wrapper timeout during fixture cleanup after verification and JSONL emission completed.
   - One-shot -benchtime=1x -count=1 samples (no statistical distribution). Full-mode peak_rss_mb is isolated per process except HistoricalJobLookup sub-benchmarks and BackfillScaling sub-benchmarks, which share one process each.
-  - BackfillScaling records from 73b557c predate the chunked harness layout; budget configs use post-chunked medians from docs/benchmarks.md. RetentionSweep 1M and full TriggerRecovery were not captured in this set and are not synthesized.
+  - BackfillScaling records from 73b557c predate the chunked harness layout; budget configs use post-chunked medians from docs/contributing/benchmarks.md. RetentionSweep 1M and full TriggerRecovery were not captured in this set and are not synthesized.
 
 ### Baseline metrics (medians across records)
 

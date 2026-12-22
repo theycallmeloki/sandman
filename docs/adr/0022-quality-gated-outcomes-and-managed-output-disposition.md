@@ -8,9 +8,9 @@
 - Related: [`0004-dataset-promotion.md`](0004-dataset-promotion.md)
   (promotion consumes recorded outcomes and evidence), [`0007-deep-consistency-check.md`](0007-deep-consistency-check.md)
   (managed commit and evidence findings), [`0009-revision-assessment.md`](0009-revision-assessment.md)
-  (production eligibility classification), [correctness invariants](../correctness-invariants.md),
-  [quality gates](../quality-gates.md), [deadlines](../deadlines.md),
-  [promotion](../promotion.md), [reproduce and replay](../reproduce-replay.md).
+  (production eligibility classification), [correctness invariants](../architecture/correctness-invariants.md),
+  [quality gates](../reference/quality-gates.md), [deadlines](../reference/deadlines.md),
+  [promotion](../guides/promotion.md), [reproduce and replay](../guides/reproduce-replay.md).
 
 ## Context
 
@@ -159,15 +159,15 @@ and promotion diagnostics.
 
 ## Related contracts
 
-- [Correctness invariants](../correctness-invariants.md): failure propagation,
+- [Correctness invariants](../architecture/correctness-invariants.md): failure propagation,
   zero-datum quality, outcome dimensions, partial-failure publication,
   deadline and cancellation precedence, and managed output commit disposition.
-- [Quality gates](../quality-gates.md): project schema, checks, quarantine,
+- [Quality gates](../reference/quality-gates.md): project schema, checks, quarantine,
   partial-output policy, and evidence behavior.
-- [Deadlines](../deadlines.md): job/phase timeout configuration, evidence, and
+- [Deadlines](../reference/deadlines.md): job/phase timeout configuration, evidence, and
   precedence.
-- [Revision assessment](../revision-assessment.md) and
+- [Revision assessment](../guides/revision-assessment.md) and
   [ADR 0009](0009-revision-assessment.md): production eligibility derived from
   these outcomes.
-- [Promotion](../promotion.md) and
+- [Promotion](../guides/promotion.md) and
   [ADR 0004](0004-dataset-promotion.md): consumption of recorded evidence.

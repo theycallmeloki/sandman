@@ -4,7 +4,7 @@ package main
 // branch to the active promotion's recorded rollbackRevision through the same
 // deterministic plan shape, preconditions, CAS, and audit path, without
 // notifying downstream pipelines. See docs/adr/0004-dataset-promotion.md §5
-// and docs/promotion.md.
+// and docs/guides/promotion.md.
 
 import (
 	"errors"

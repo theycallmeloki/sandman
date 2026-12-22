@@ -1,7 +1,7 @@
 """Typed exception hierarchy and HTTP error-envelope mapping for the SDK.
 
 Every exception derives from :class:`SandmanError`, carries the stable error
-envelope vocabulary documented in ``docs/json-contracts.md``, and supports
+envelope vocabulary documented in ``docs/reference/json-contracts.md``, and supports
 ``to_error_envelope()`` so SDK and CLI failures share one machine-readable
 shape.
 """

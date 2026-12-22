@@ -15,7 +15,7 @@ import (
 // TestRestrictedEnvironmentHandlersWithoutTCPListeners exercises the core
 // read-only API surface and deep consistency scanner without opening any TCP
 // listener. Listener-dependent daemon/worker/conformance coverage remains in
-// its dedicated suites and is documented in docs/test-environment.md.
+// its dedicated suites and is documented in docs/contributing/test-environment.md.
 func TestRestrictedEnvironmentHandlersWithoutTCPListeners(t *testing.T) {
 	d := newExplainTestDaemon(t)
 	c1 := datasetTestCommit(t, d, "data", "master", map[string]string{"a.txt": "one"}, nil, nil)

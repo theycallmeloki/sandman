@@ -4,7 +4,7 @@ package cli
 // (trace one output revision back through jobs, workers, inputs, and
 // manifests), and `sandman impact` (downstream pipelines/branches/jobs).
 // All three are read-only views over the daemon's dataset analysis
-// endpoints. See docs/dataset-analysis.md for the contracts.
+// endpoints. See docs/guides/dataset-analysis.md for the contracts.
 
 import (
 	"fmt"

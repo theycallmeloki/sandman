@@ -6,7 +6,7 @@ This convention defines how capability documentation in `docs/` states its
 maturity, what readers may rely on at each level, and how labels are reviewed.
 It complements the [docs home](README.md) status legend, the
 [naming and archive policy](naming-and-archive-policy.md), and the
-[public/private boundary](security/public-private-boundary.md).
+[public/private boundary](contributing/public-private-boundary.md).
 
 It applies to user, operator, reference, and contributor documentation that
 describes a capability, contract, procedure, or its evidence. Architecture
@@ -26,7 +26,7 @@ the boundary explicitly, or split the document.
 
 | Label | Meaning | Compatibility expectation | Support and use expectation |
 | --- | --- | --- | --- |
-| **Stable** | Implemented current behavior, authoritative contract, or active policy for its stated scope. It is the default or recommended path unless the page limits it. | Documented interfaces, flags, schemas, and state follow the applicable compatibility rules in [compatibility.md](compatibility.md) and [json-contracts.md](json-contracts.md). Breaking changes require the repository's normal versioning, deprecation, migration, and documentation-update handling. | Regressions are ordinary bugs. Safe to rely on for automation and operator procedures within the documented scope. Tests and docs should match running behavior. |
+| **Stable** | Implemented current behavior, authoritative contract, or active policy for its stated scope. It is the default or recommended path unless the page limits it. | Documented interfaces, flags, schemas, and state follow the applicable compatibility rules in [compatibility.md](reference/compatibility.md) and [json-contracts.md](reference/json-contracts.md). Breaking changes require the repository's normal versioning, deprecation, migration, and documentation-update handling. | Regressions are ordinary bugs. Safe to rely on for automation and operator procedures within the documented scope. Tests and docs should match running behavior. |
 | **Preview** | Implemented but bounded, opt-in, or incomplete relative to a larger design. The page must state the implemented slice, configuration/opt-in gate, and remaining limitations. | The documented slice is a real contract and should remain usable, but it may change as the capability stabilizes. Breaking changes in the slice need an explicit release note, migration guidance where feasible, and updated docs/tests. Deferred parts of the design carry no compatibility promise. | Usable with the documented caveats and opt-in requirements. Not a claim that the full design or qualification ladder is complete. Link the current boundary/design record and the implemented slice. |
 | **Experimental** | Prototype, implementation spike, or bounded harness not presented as a production capability; it may be unwired, partial, or use a test-only backend. | No compatibility or migration guarantee. Behavior, APIs, flags, and state may change or be removed without a deprecation path. | Evaluation and development only. Do not depend on it for production or external automation. Report limitations on the page. |
 | **Design** | Proposal, design record, or decision brief. It describes intended behavior and is not evidence of current runtime behavior. | No compatibility expectation; design text is not a runtime contract. If a bounded implementation slice exists, it has its own `Preview` or `Stable` document. | No runtime support. Use for review and planning. Superseded design records become `Historical` or are archived/deleted under the naming policy. |
@@ -134,7 +134,7 @@ Review triggers and required updates:
   tests and limits; `Preview` to `Stable` requires the full documented contract
   to be implemented and tested, with any remaining caveats removed or stated as
   out of scope. Link the evidence (tests, qualification records, or
-  [feature boundaries](feature-boundaries.md)).
+  [feature boundaries](architecture/feature-boundaries.md)).
 - **Demotion or retirement:** changing `Stable` to a lower label or `Historical`
   needs maintainer review and an explicit note about what changed, any
   deprecation/migration path, and updated inbound links. Do not silently leave
@@ -179,9 +179,9 @@ Review triggers and required updates:
 
 - [Sandman documentation home](README.md)
 - [Naming and engineering-archive policy](naming-and-archive-policy.md)
-- [Public/private boundary policy](security/public-private-boundary.md)
-- [Cross-release compatibility matrix](compatibility.md)
-- [JSON output and scripting contracts](json-contracts.md)
-- [Feature boundaries](feature-boundaries.md)
-- [Evidence and qualification levels](qualification-levels.md)
+- [Public/private boundary policy](contributing/public-private-boundary.md)
+- [Cross-release compatibility matrix](reference/compatibility.md)
+- [JSON output and scripting contracts](reference/json-contracts.md)
+- [Feature boundaries](architecture/feature-boundaries.md)
+- [Evidence and qualification levels](contributing/qualification-levels.md)
 - [Docs tree reachability audit](audits/docs-tree-reachability-audit.md)

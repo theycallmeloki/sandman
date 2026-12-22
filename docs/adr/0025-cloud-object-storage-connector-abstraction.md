@@ -7,13 +7,13 @@
   connector sync semantics.
 - Related: [`0008-source-connectors.md`](0008-source-connectors.md) (connector
   framework, immutable revisions, checkpoints, and extension points),
-  [cloud connector abstraction](../cloud-connector-abstraction.md),
-  [cloud object storage connectors](../cloud-object-storage-connectors.md),
-  [S3 connector](../s3-connector.md),
-  [dataset connector](../dataset-connector.md),
-  [state ownership](../state-ownership.md),
-  [security threat model](../security/sandman-threat-model.md),
-  [migrations](../migrations.md).
+  [cloud connector abstraction](../connectors/cloud-connector-abstraction.md),
+  [cloud object storage connectors](../connectors/cloud-object-storage-connectors.md),
+  [S3 connector](../connectors/s3-connector.md),
+  [dataset connector](../connectors/dataset-connector.md),
+  [state ownership](../operations/state-ownership.md),
+  [security threat model](../concepts/sandman-threat-model.md),
+  [migrations](../operations/migrations.md).
 
 ## Context
 
@@ -143,11 +143,11 @@ provider-specific reimplementations:
 
 - [ADR 0008](0008-source-connectors.md): connector framework, adapter
   contract, checkpoints, immutable revisions, and shared correctness rules.
-- [Cloud connector abstraction](../cloud-connector-abstraction.md): driver
+- [Cloud connector abstraction](../connectors/cloud-connector-abstraction.md): driver
   port, provider priorities, schema, and extension points.
-- [Cloud object storage connectors](../cloud-object-storage-connectors.md):
+- [Cloud object storage connectors](../connectors/cloud-object-storage-connectors.md):
   operator configuration, compatibility, failures, and limits.
-- [S3 connector](../s3-connector.md) and [dataset connector](../dataset-connector.md):
+- [S3 connector](../connectors/s3-connector.md) and [dataset connector](../connectors/dataset-connector.md):
   existing adapter behavior.
-- [State ownership](../state-ownership.md) and [migrations](../migrations.md):
+- [State ownership](../operations/state-ownership.md) and [migrations](../operations/migrations.md):
   connector state roots and schema lifecycle.

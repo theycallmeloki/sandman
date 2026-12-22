@@ -42,7 +42,7 @@ func gcCell(g GCPolicy) string {
 
 // Markdown renders the operator state-ownership documentation from the
 // registry. The output is deterministic; TestStateOwnershipDocInSync keeps
-// docs/state-ownership.md byte-for-byte in sync with it.
+// docs/operations/state-ownership.md byte-for-byte in sync with it.
 func Markdown() string {
 	var b strings.Builder
 	b.WriteString("# Persistent state ownership and lifecycle\n\n")

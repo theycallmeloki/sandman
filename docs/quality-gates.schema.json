@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Sandman pipeline quality expectations (pipelines[].quality)",
-  "description": "JSON Schema mirror of the project-file quality block parsed and validated by sandman/internal/project. Semantic checks (builtin parameter compatibility, duplicate/conflicting check names, glob syntax, and reserved check names) are enforced by the Go validator and described in docs/quality-gates.md.",
+  "description": "JSON Schema mirror of the project-file quality block parsed and validated by sandman/internal/project. Semantic checks (builtin parameter compatibility, duplicate/conflicting check names, glob syntax, and reserved check names) are enforced by the Go validator and described in docs/reference/quality-gates.md.",
   "type": "object",
   "additionalProperties": false,
   "minProperties": 1,

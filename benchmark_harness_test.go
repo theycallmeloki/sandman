@@ -10,7 +10,7 @@ package main
 // Mode selection:
 //   SANDMAN_BENCH_MODE=smoke (default) or full.
 //   SANDMAN_BENCH_<KNOB> overrides an individual fixture size (see
-//   docs/benchmarks.md) for release-review or custom scaling runs.
+//   docs/contributing/benchmarks.md) for release-review or custom scaling runs.
 //
 // Every benchmark reports the operation time (op_ms), fixture generation
 // cost (setup_ms), fixture payload size (fixture_mb/files, which are

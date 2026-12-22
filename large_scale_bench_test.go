@@ -19,7 +19,7 @@ package main
 // Nothing here runs during normal `go test .`: every entry point is a
 // Benchmark* function. Default sizes are the smoke mode; SANDMAN_BENCH_MODE=full
 // selects the audited scales and each scenario can be sized with its env knob
-// (see docs/benchmarks.md). Always run one-shot/mutating scenarios with
+// (see docs/contributing/benchmarks.md). Always run one-shot/mutating scenarios with
 // -benchtime=1x (scripts/benchmarks.sh does this).
 
 import (

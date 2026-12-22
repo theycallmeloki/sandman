@@ -11,7 +11,7 @@ explicitly deferred decisions for historical execution correctness. It is an
 index and decision record, not an implementation walkthrough; resolution
 evidence is in [`historical-execution-verification.md`](verification-evidence.md),
 the cross-feature regression details are in
-[`historical-execution-regressions.md`](../../../historical-execution-regressions.md), and operator
+[`historical-execution-regressions.md`](../../../contributing/historical-execution-regressions.md), and operator
 acceptance is in [`historical-execution-acceptance.md`](acceptance.md).
 
 ## Audit provenance
@@ -51,9 +51,9 @@ index.
 | B10 | Persistent-state ownership/lifecycle was inconsistent and undocumented | Resolved in M6: central state registry drives backup/restore/reset/retention/GC/storage, generated ownership doc, CI guard, migration framework. Evidence in [verification index](verification-evidence.md#historical-execution-correctness-evidence-b1-b10). |
 
 The M5 cross-feature matrix and `B1`-`B8` fixtures are recorded in
-[`historical-execution-regressions.md`](../../../historical-execution-regressions.md); the permanent
+[`historical-execution-regressions.md`](../../../contributing/historical-execution-regressions.md); the permanent
 `B1`-`B10` fixture map is
-[`historical-execution-fixtures.md`](../../../historical-execution-fixtures.md).
+[`historical-execution-fixtures.md`](../../../contributing/historical-execution-fixtures.md).
 
 ## Scope limits
 
@@ -78,15 +78,15 @@ Outside this archive and not claimed as complete here:
 
 - Full identity, RBAC, and multi-tenancy. This remains deferred under the
   seven conditions in
-  [security/sandman-threat-model.md](../../../security/sandman-threat-model.md).
+  [security/sandman-threat-model.md](../../../concepts/sandman-threat-model.md).
 - Sandboxing of user-transform external writes; Sandman isolates only its
-  managed side effects ([reproduce-replay.md](../../../reproduce-replay.md)).
+  managed side effects ([reproduce-replay.md](../../../guides/reproduce-replay.md)).
 - Cross-daemon coordination, distributed transactions, or cross-repository
   promotion in promotion schema v1
-  ([promotion.md](../../../promotion.md)).
+  ([promotion.md](../../../guides/promotion.md)).
 - Executable compatibility with retained old-release binaries; compatibility
   evidence is contract tests and reconstructed fixtures
-  ([compatibility.md](../../../compatibility.md), `testdata/migrations/provenance.json`).
+  ([compatibility.md](../../../reference/compatibility.md), `testdata/migrations/provenance.json`).
 - Live cluster hardware remediation or uncordon/reboot decisions; operator
   node decisions are outside this repository (see blocker below).
 
@@ -97,7 +97,7 @@ These items are not completed/qualified and must not be reported as passed:
 1. **Full-scale and 50 GiB benchmarks are not fully run.**
    - `RetentionSweep` at 1,000,000 terminal directories is **not measured**;
      only the 100,000-directory tmpfs override is measured
-     ([benchmark-baselines.md](../../../benchmark-baselines.md#11-retention-sweep--1000000-target-not-measured-100000-override-measured)).
+     ([benchmark-baselines.md](../../../contributing/benchmark-baselines.md#11-retention-sweep--1000000-target-not-measured-100000-override-measured)).
    - The full-profile baseline has not been re-captured on a clean
      qualification runner with sufficient free space/inodes; existing full
      numbers were single-sample on a near-full ext4 and include the 1M
@@ -108,7 +108,7 @@ These items are not completed/qualified and must not be reported as passed:
      config.
    - The 50 GiB file / 8 GiB worker streaming qualification has **not run**.
      Only a scaled 1 GiB materialization benchmark exists (see
-     [streaming-transfer.md](../../../streaming-transfer.md)); a full run still
+     [streaming-transfer.md](../../../contributing/streaming-transfer.md)); a full run still
      requires a 50 GiB fixture on a real local filesystem, an enforced 8 GiB
      cgroup limit, container cgroup peak readback, and an actual streaming
      transform container. Do not cite the scaled result as a 50 GiB pass.
@@ -122,7 +122,7 @@ These items are not completed/qualified and must not be reported as passed:
    (`worker-v0.3.27`/`worker-v0.3.28`, staged `0.3.29` pin), verified serial
    drain/delete/undrain ordering and final fleet version verification, then
    rolled back to `worker-v0.3.28` and verified pins and fleet state; recorded
-   in [rollout-rollback-drill.md](../../../rollout-rollback-drill.md). The live-cluster
+   in [rollout-rollback-drill.md](../../../contributing/rollout-rollback-drill.md). The live-cluster
    drill then ran on 2026-12-19 against the three active Ready Kubernetes
    workers (`talos-5oi-fsg`, `talos-e03-w4r`, `talos-of4-m85`): rolled
    `v0.3.29 -> v0.3.28` (189,990 ms) with mixed legacy/current compatibility
@@ -142,8 +142,8 @@ These items are not completed/qualified and must not be reported as passed:
      `rolling-upgrade-smoke: OK`) and the k8s hook unit test
      (`node --test deploy/k8s/test/sync.test.js`); live
      `bash deploy/k8s/test/smoke.sh` is not qualified by this archive. See
-     [rolling-upgrades.md](../../../rolling-upgrades.md) and
-     [worker-draining.md](../../../worker-draining.md).
+     [rolling-upgrades.md](../../../operations/rolling-upgrades.md) and
+     [worker-draining.md](../../../operations/worker-draining.md).
 3. **Post-implementation recheck (`sandman-9j9.5.11`) executed.**
    The deterministic M9 recheck results (qualification gates, smoke
    benchmark, stub and live-cluster rollout/rollback drills, targeted race,
@@ -153,46 +153,46 @@ These items are not completed/qualified and must not be reported as passed:
    full-suite or full-benchmark recheck.
 4. **Historical input policy deferrals.** Backfill supports `original` and
    `explicit`; reserved values `current` and `as-of` are rejected as not yet
-   implemented ([backfill.md](../../../backfill.md)). Cross-repository promotion is
+   implemented ([backfill.md](../../../guides/backfill.md)). Cross-repository promotion is
    unsupported in schema version 1 and would require a new materialization
-   contract/schema ([promotion.md](../../../promotion.md)).
+   contract/schema ([promotion.md](../../../guides/promotion.md)).
 5. **Legacy-evidence and backup limitations.** Failed-only replay of legacy
    job records without durable per-datum evidence reports carried datums as
    unreplayable rather than guessing. v0.3.9 backups are unversioned and
    rejected by current `backup verify`; v0.3.18/v0.3.21 backup manifests fail
    current verification on the newer state inventory but remain extractable
    through current startup migration (see
-   [compatibility.md](../../../compatibility.md)).
+   [compatibility.md](../../../reference/compatibility.md)).
 6. **Security/identity deferral.** Full identity, RBAC, and tenancy remain
    deferred under the seven conditions in
-   [security/sandman-threat-model.md](../../../security/sandman-threat-model.md). If
+   [security/sandman-threat-model.md](../../../concepts/sandman-threat-model.md). If
    any condition fails, stop treating the LAN as the security boundary and
    complete that work before production data.
 7. **Transform external writes.** Sandman cannot sandbox, intercept, or
    observe user transform writes to external systems; historical execution
    requires operator review of transform safety/idempotence
-   ([reproduce-replay.md](../../../reproduce-replay.md#transform-external-writes-warning)).
+   ([reproduce-replay.md](../../../guides/reproduce-replay.md#transform-external-writes-warning)).
 8. **Not-part-of-audit-definition items.** No automatic merge/rebase of
    ordinary branch conflicts, exactly-once external transform effects, global
    ordering across independent repositories/pipelines, general MVCC
    transactions, or repair of operator-deleted/corrupted state beyond the
-   documented procedures ([correctness-invariants.md](../../../correctness-invariants.md)
+   documented procedures ([correctness-invariants.md](../../../architecture/correctness-invariants.md)
    section 8).
 
 ## Related records
 
 - [Historical-execution verification and evidence index](verification-evidence.md)
 - [Historical-execution operator acceptance checklist](acceptance.md)
-- [Historical-execution regressions and cross-feature evidence](../../../historical-execution-regressions.md)
-- [Historical-execution permanent fixtures](../../../historical-execution-fixtures.md)
-- [Correctness invariants](../../../correctness-invariants.md)
-- [Compatibility matrix](../../../compatibility.md),
+- [Historical-execution regressions and cross-feature evidence](../../../contributing/historical-execution-regressions.md)
+- [Historical-execution permanent fixtures](../../../contributing/historical-execution-fixtures.md)
+- [Correctness invariants](../../../architecture/correctness-invariants.md)
+- [Compatibility matrix](../../../reference/compatibility.md),
   `testdata/compatibility/expected-outcomes.json`, and
-  [migrations](../../../migrations.md)
-- [State ownership](../../../state-ownership.md) and [backup](../../../backup.md)
-- [Release qualification gates](../../../release-qualification.md) and
-  [test environment](../../../test-environment.md)
-- [Upgrade and interrupted-migration recovery](../../../upgrade-recovery.md)
-- [Benchmark baselines](../../../benchmark-baselines.md) and [benchmarks](../../../benchmarks.md)
-- [Runbook operations](../../../runbook-operations.md),
-  [runbook alerts](../../../runbook-alerts.md), and [threat model](../../../security/sandman-threat-model.md)
+  [migrations](../../../operations/migrations.md)
+- [State ownership](../../../operations/state-ownership.md) and [backup](../../../operations/backup.md)
+- [Release qualification gates](../../../contributing/release-qualification.md) and
+  [test environment](../../../contributing/test-environment.md)
+- [Upgrade and interrupted-migration recovery](../../../operations/upgrade-recovery.md)
+- [Benchmark baselines](../../../contributing/benchmark-baselines.md) and [benchmarks](../../../contributing/benchmarks.md)
+- [Runbook operations](../../../operations/runbook-operations.md),
+  [runbook alerts](../../../operations/runbook-alerts.md), and [threat model](../../../concepts/sandman-threat-model.md)

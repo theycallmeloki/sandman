@@ -4,7 +4,7 @@ package main
 // file-level trace endpoint: exact field names, omitted/nullable semantics,
 // deterministic ordering, pagination/truncation flags, missing-evidence gap
 // codes, and the standard API error shape. See
-// docs/dataset-analysis-contracts.md.
+// docs/reference/dataset-analysis-contracts.md.
 
 import (
 	"encoding/json"

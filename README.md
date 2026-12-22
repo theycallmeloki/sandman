@@ -27,9 +27,9 @@ inspect.
   LAN. The daemon owns the Docker socket; keep fabric ports private. See
   [Security](#security).
 
-Next: [Quickstart](docs/quickstart.md) ·
-[Local workflows](docs/local-workflows.md) ·
-[Workflows](docs/workflows.md)
+Next: [Quickstart](docs/getting-started/quickstart.md) ·
+[Local workflows](docs/getting-started/local-workflows.md) ·
+[Workflows](docs/guides/workflows.md)
 
 ## Installation
 
@@ -43,7 +43,7 @@ make build     # build ./sandman
 ```
 
 Put `./sandman` on `PATH` and run the quickstart below. For service-managed
-installs or workers on other machines, see [Installation](docs/installation.md)
+installs or workers on other machines, see [Installation](docs/getting-started/installation.md)
 for `make install`/service units, `SANDMAN_WORKER_TOKEN`, multi-host discovery
 and ports, macOS notes, GPU prerequisites, and updates.
 
@@ -64,8 +64,8 @@ version` first.
 Run `sandman dev` to keep the control plane and worker running and watch
 `sandman.yaml` and `data/`; use the printed banner address for `sandman ls`,
 `sandman get`, and `sandman trace`. Use `sandman dev --clean` to start fresh.
-See [Quickstart](docs/quickstart.md), [Local workflows](docs/local-workflows.md),
-and [Project definition](docs/project-definition.md).
+See [Quickstart](docs/getting-started/quickstart.md), [Local workflows](docs/getting-started/local-workflows.md),
+and [Project definition](docs/guides/project-definition.md).
 
 ## Why Sandman
 
@@ -87,7 +87,7 @@ per LAN is the normal shape. S3/object-storage connectors, external OIDC, and
 published service ports are optional integrations. The tradeoff is
 intentional: Sandman is smaller and more inspectable than a cluster
 orchestrator, and assumes a trusted private network, explicit placement, and
-container transforms. See [Product positioning](docs/product-positioning.md)
+container transforms. See [Product positioning](docs/concepts/product-positioning.md)
 for target users and workloads.
 
 ## How it works
@@ -132,7 +132,7 @@ Execution roles are distinct:
   protocol for `sandman run <node>`, and does not schedule the fleet itself.
 - **External infrastructure:** Linux or macOS, the binary, Docker, and the
   declared image are required; multi-machine use adds a reachable private LAN.
-  See [Installation](docs/installation.md) for mDNS discovery, `attach` or
+  See [Installation](docs/getting-started/installation.md) for mDNS discovery, `attach` or
   static `-control` on routed hosts, service units, and ports. Kubernetes,
   databases, brokers, cloud accounts, object stores, and identity providers
   are not required for the core workflow.
@@ -143,8 +143,8 @@ line-oriented job protocol on `:4242`; worker placement and `/exec` use the
 worker's advertised exec port. Core deployment assumes one control plane on a
 trusted private LAN: reaching the daemon or a worker is effectively
 equivalent to running containers as a privileged user on that host. See
-[Architecture](docs/architecture.md), [Pipelines](docs/pipelines.md), and
-[Data plane](docs/data-plane.md).
+[Architecture](docs/architecture/architecture.md), [Pipelines](docs/guides/pipelines.md), and
+[Data plane](docs/reference/data-plane.md).
 
 ## Common use cases
 
@@ -162,21 +162,21 @@ equivalent to running containers as a privileged user on that host. See
   full cluster scheduler with preemption/autoscaling/node provisioning,
   managed cloud hosts, or training/serving frameworks themselves.
 
-See [Workflows](docs/workflows.md), [Document ingestion](docs/document-ingestion-reference.md),
+See [Workflows](docs/guides/workflows.md), [Document ingestion](docs/guides/document-ingestion-reference.md),
 and the [document-intelligence reference application](examples/document-intelligence/README.md).
 
 ## Current capabilities and limitations
 
 **Capabilities**
 
-- **Data plane:** content-addressed repos, branches, commits, tags, uploads, file history, symlinked output, commit deletion ([Data plane](docs/data-plane.md)).
-- **Pipelines and DAGs:** declarative/API pipelines, datums, parallelism, retries, timeouts, resources, standby, queueing, propagation, service pipelines, egress, customization, all input types ([Pipelines](docs/pipelines.md), [Workflows](docs/workflows.md)).
-- **Projects:** `init`, `validate`, `plan`, `apply`, contexts, workspace bindings, transactions ([Project definition](docs/project-definition.md), [Local workflows](docs/local-workflows.md)).
-- **Workers:** labels, scoring/`explain`, CPU/GPU allocation, macOS notes, draining, caching, rolling upgrades, recovery ([Installation](docs/installation.md), [Worker placement](docs/worker-placement.md)).
-- **Observing:** logs, job/datum APIs, manifests, artifacts, flush, Prometheus metrics, TUI/web dashboards, dataset page ([Observing](docs/observing.md), [Reproduce and replay](docs/reproduce-replay.md), [Job compare](docs/job-compare.md)).
-- **Data workflows:** backfill, promotion/rollback, watch, context packs, dataset contracts/exploration/analysis, replication ([Backfill](docs/backfill.md), [Promotion](docs/promotion.md), [Context packs](docs/context-packs.md)).
-- **Operations:** state ownership, backup/restore, health, retention, GC, disk pressure, recovery indexes ([Operations](docs/operations.md), [State ownership](docs/state-ownership.md), [Backup](docs/backup.md)).
-- **Integrations and clients:** connectors, object storage, events, notifications, usage/cost, bounded authentication, Go/Python clients, CLI ([Connectors](docs/cloud-object-storage-connectors.md), [Usage reports](docs/usage-reports.md), [Authentication](docs/security/authentication.md), [SDK](docs/sdk.md), [CLI reference](docs/cli-reference.md)).
+- **Data plane:** content-addressed repos, branches, commits, tags, uploads, file history, symlinked output, commit deletion ([Data plane](docs/reference/data-plane.md)).
+- **Pipelines and DAGs:** declarative/API pipelines, datums, parallelism, retries, timeouts, resources, standby, queueing, propagation, service pipelines, egress, customization, all input types ([Pipelines](docs/guides/pipelines.md), [Workflows](docs/guides/workflows.md)).
+- **Projects:** `init`, `validate`, `plan`, `apply`, contexts, workspace bindings, transactions ([Project definition](docs/guides/project-definition.md), [Local workflows](docs/getting-started/local-workflows.md)).
+- **Workers:** labels, scoring/`explain`, CPU/GPU allocation, macOS notes, draining, caching, rolling upgrades, recovery ([Installation](docs/getting-started/installation.md), [Worker placement](docs/operations/worker-placement.md)).
+- **Observing:** logs, job/datum APIs, manifests, artifacts, flush, Prometheus metrics, TUI/web dashboards, dataset page ([Observing](docs/guides/observing.md), [Reproduce and replay](docs/guides/reproduce-replay.md), [Job compare](docs/guides/job-compare.md)).
+- **Data workflows:** backfill, promotion/rollback, watch, context packs, dataset contracts/exploration/analysis, replication ([Backfill](docs/guides/backfill.md), [Promotion](docs/guides/promotion.md), [Context packs](docs/guides/context-packs.md)).
+- **Operations:** state ownership, backup/restore, health, retention, GC, disk pressure, recovery indexes ([Operations](docs/operations/operations.md), [State ownership](docs/operations/state-ownership.md), [Backup](docs/operations/backup.md)).
+- **Integrations and clients:** connectors, object storage, events, notifications, usage/cost, bounded authentication, Go/Python clients, CLI ([Connectors](docs/connectors/cloud-object-storage-connectors.md), [Usage reports](docs/reference/usage-reports.md), [Authentication](docs/operations/authentication.md), [SDK](docs/guides/sdk.md), [CLI reference](docs/reference/cli-reference.md)).
 
 **Limitations**
 
@@ -196,20 +196,20 @@ and the [document-intelligence reference application](examples/document-intellig
 - Inputs are file-scoped (repo + glob); the daemon does not watch host
   directories. `sandman watch`, cron, and size triggers bridge ingestion.
 - Workspaces/environments scope ownership, not tenancy. Bounded slices are not
-  all fully qualified; see [Compatibility](docs/compatibility.md),
-  [Qualification matrix](docs/qualification-matrix.md), [Feature boundaries](docs/feature-boundaries.md),
-  [Workloads that do not fit](docs/product-positioning.md#workloads-and-deployments-that-do-not-fit).
+  all fully qualified; see [Compatibility](docs/reference/compatibility.md),
+  [Qualification matrix](docs/contributing/qualification-matrix.md), [Feature boundaries](docs/architecture/feature-boundaries.md),
+  [Workloads that do not fit](docs/concepts/product-positioning.md#workloads-and-deployments-that-do-not-fit).
 
 ## Documentation
 
 Start by reader intent:
 
-1. **Start locally:** [Quickstart](docs/quickstart.md), [Local workflows](docs/local-workflows.md), [Progression guide](docs/progression-guide.md).
-2. **Run and inspect:** [Workflows](docs/workflows.md), [Project definition](docs/project-definition.md), [Pipelines](docs/pipelines.md), [Observing](docs/observing.md), [Trace](docs/trace.md), [Reproduce and replay](docs/reproduce-replay.md), [Artifacts CLI](docs/artifacts-cli.md).
-3. **Add machines:** [Installation](docs/installation.md), [Worker placement](docs/worker-placement.md), [Rolling upgrades](docs/rolling-upgrades.md).
-4. **Operate and promote:** [Operations](docs/operations.md), [State ownership](docs/state-ownership.md), [Backup](docs/backup.md), [Operations runbook](docs/runbook-operations.md), [Promotion](docs/promotion.md), [Producer dispositions](docs/producer-disposition-design.md), [Backfill](docs/backfill.md), [Watch](docs/watch.md).
-5. **Reference:** [Data plane](docs/data-plane.md), [CLI reference](docs/cli-reference.md), [Architecture](docs/architecture.md), [Correctness invariants](docs/correctness-invariants.md), [Context packs](docs/context-packs.md), [SDK](docs/sdk.md), [Connectors](docs/cloud-object-storage-connectors.md), [ADRs](docs/adr/).
-6. **Security:** [Threat model](docs/security/sandman-threat-model.md), [Authentication](docs/security/authentication.md), [Public/private boundary](docs/security/public-private-boundary.md), [Feature boundaries](docs/feature-boundaries.md).
+1. **Start locally:** [Quickstart](docs/getting-started/quickstart.md), [Local workflows](docs/getting-started/local-workflows.md), [Progression guide](docs/getting-started/progression-guide.md).
+2. **Run and inspect:** [Workflows](docs/guides/workflows.md), [Project definition](docs/guides/project-definition.md), [Pipelines](docs/guides/pipelines.md), [Observing](docs/guides/observing.md), [Trace](docs/guides/trace.md), [Reproduce and replay](docs/guides/reproduce-replay.md), [Artifacts CLI](docs/guides/artifacts-cli.md).
+3. **Add machines:** [Installation](docs/getting-started/installation.md), [Worker placement](docs/operations/worker-placement.md), [Rolling upgrades](docs/operations/rolling-upgrades.md).
+4. **Operate and promote:** [Operations](docs/operations/operations.md), [State ownership](docs/operations/state-ownership.md), [Backup](docs/operations/backup.md), [Operations runbook](docs/operations/runbook-operations.md), [Promotion](docs/guides/promotion.md), [Producer dispositions](docs/architecture/producer-disposition-design.md), [Backfill](docs/guides/backfill.md), [Watch](docs/guides/watch.md).
+5. **Reference:** [Data plane](docs/reference/data-plane.md), [CLI reference](docs/reference/cli-reference.md), [Architecture](docs/architecture/architecture.md), [Correctness invariants](docs/architecture/correctness-invariants.md), [Context packs](docs/guides/context-packs.md), [SDK](docs/guides/sdk.md), [Connectors](docs/connectors/cloud-object-storage-connectors.md), [ADRs](docs/adr/).
+6. **Security:** [Threat model](docs/concepts/sandman-threat-model.md), [Authentication](docs/operations/authentication.md), [Public/private boundary](docs/contributing/public-private-boundary.md), [Feature boundaries](docs/architecture/feature-boundaries.md).
 
 The full documentation tree is in [docs/](docs/); runnable examples are in [examples/](examples/).
 
@@ -219,7 +219,7 @@ Development build/vet/test, conformance contract, local test fabric, test
 environment knobs, docs policy checks, release cutting, and the public/private
 review requirement are in [CONTRIBUTING.md](CONTRIBUTING.md). The conformance
 suite (`go test ./conformance/`) and Go `client` package define the behavior contract;
-read [Public/private boundary](docs/security/public-private-boundary.md) before adding content.
+read [Public/private boundary](docs/contributing/public-private-boundary.md) before adding content.
 
 ## Security
 
@@ -235,10 +235,10 @@ environments scope ownership and configuration, not tenancy. Keep ports 4242
 and worker exec ports private.
 
 Secrets live in the control plane's secret store, never in `sandman.yaml`;
-backups omit secret material. See the [threat model](docs/security/sandman-threat-model.md),
-[authentication](docs/security/authentication.md),
-[public/private boundary](docs/security/public-private-boundary.md), and
-[workspace model](docs/workspace-model.md).
+backups omit secret material. See the [threat model](docs/concepts/sandman-threat-model.md),
+[authentication](docs/operations/authentication.md),
+[public/private boundary](docs/contributing/public-private-boundary.md), and
+[workspace model](docs/concepts/workspace-model.md).
 
 ## License
 

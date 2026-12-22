@@ -12,10 +12,10 @@
   [`0009-revision-assessment.md`](0009-revision-assessment.md) (local
   production eligibility), [`0010-reverse-provenance-index.md`](0010-reverse-provenance-index.md)
   (provenance projection), [`0012-event-bus.md`](0012-event-bus.md)
-  (observation events), [dataset replication](../dataset-replication.md),
-  [promotion](../promotion.md), [revision assessment](../revision-assessment.md),
-  [backup](../backup.md), [state ownership](../state-ownership.md),
-  [events](../events.md), [threat model](../security/sandman-threat-model.md).
+  (observation events), [dataset replication](../guides/dataset-replication.md),
+  [promotion](../guides/promotion.md), [revision assessment](../guides/revision-assessment.md),
+  [backup](../operations/backup.md), [state ownership](../operations/state-ownership.md),
+  [events](../reference/events.md), [threat model](../concepts/sandman-threat-model.md).
 
 ## Context
 
@@ -173,15 +173,15 @@ and token secrets out of band.
 
 ## Related contracts
 
-- [Dataset replication](../dataset-replication.md): implemented bounded path,
+- [Dataset replication](../guides/dataset-replication.md): implemented bounded path,
   wire/CLI/API contract, state layout, trust model, sync, and non-goals.
-- [State ownership](../state-ownership.md) and [backup](../backup.md):
+- [State ownership](../operations/state-ownership.md) and [backup](../operations/backup.md):
   replication state roots, backup inclusions/exclusions, and restore.
-- [Promotion](../promotion.md) and [ADR 0004](0004-dataset-promotion.md):
+- [Promotion](../guides/promotion.md) and [ADR 0004](0004-dataset-promotion.md):
   same-repository promotion CAS and audit.
-- [Revision assessment](../revision-assessment.md) and
+- [Revision assessment](../guides/revision-assessment.md) and
   [ADR 0009](0009-revision-assessment.md): local production eligibility.
-- [Events](../events.md) and [ADR 0012](0012-event-bus.md): observation-only
+- [Events](../reference/events.md) and [ADR 0012](0012-event-bus.md): observation-only
   replication events.
-- [Threat model](../security/sandman-threat-model.md): peer trust and residual
+- [Threat model](../concepts/sandman-threat-model.md): peer trust and residual
   risks.

@@ -118,7 +118,7 @@ type installOptions struct {
 func (s *Service) BaseDir() string { return s.root }
 
 // SetFault installs a crash-injection seam for tests. Production leaves it
-// nil. Steps are documented in docs/dataset-replication.md.
+// nil. Steps are documented in docs/guides/dataset-replication.md.
 func (s *Service) SetFault(fn func(step string) error) {
 	s.faultMu.Lock()
 	s.fault = fn

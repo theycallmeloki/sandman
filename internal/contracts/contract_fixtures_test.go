@@ -4,7 +4,7 @@ package contracts
 // These tests pin strict parsing diagnostics and canonical hashes, contract
 // conformance, compatibility against a baseline contract, revision drift, and
 // explicit missing-baseline evidence. The fixture manifest is also consumed
-// by the root API boundary test and referenced by docs/dataset-contracts.md.
+// by the root API boundary test and referenced by docs/guides/dataset-contracts.md.
 //
 //	go test -count=1 -run '^TestDatasetContractFixture' ./internal/contracts
 
@@ -68,7 +68,7 @@ func loadContractFixtureManifest(t *testing.T) contractFixtureManifest {
 	if manifest.Format != "sandman-dataset-contract-fixtures" || manifest.Version != 1 {
 		t.Fatalf("contract fixture manifest format/version = %q/%d", manifest.Format, manifest.Version)
 	}
-	if manifest.Documentation != "docs/dataset-contracts.md" ||
+	if manifest.Documentation != "docs/guides/dataset-contracts.md" ||
 		manifest.ContractSchema != "docs/dataset-contract.schema.json" ||
 		manifest.DriftSchema != "docs/dataset-drift.schema.json" {
 		t.Fatalf("contract fixture manifest docs = %+v", manifest)

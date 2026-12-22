@@ -150,7 +150,7 @@ func TestQuickstartLocalFirstOnce(t *testing.T) {
 }
 
 // TestQuickstartDockerUnavailableOffline covers the Docker gating documented
-// in docs/quickstart.md through the real CLI binary and no docker executable:
+// in docs/getting-started/quickstart.md through the real CLI binary and no docker executable:
 // init and validate complete offline without touching host state, while a
 // placed pipeline's dev --once fails in preflight with an actionable
 // prerequisite error, starts no children, and leaves no dev directory behind.

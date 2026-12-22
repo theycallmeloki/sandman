@@ -18,7 +18,7 @@
 #            report for stored history entries (optionally to --output).
 #
 # Run `scripts/benchmark-history.sh <mode> --help` for mode flags. See
-# docs/benchmark-history.md for provenance, tolerance, and missing-metric
+# docs/contributing/benchmark-history.md for provenance, tolerance, and missing-metric
 # semantics. No network or benchmark execution is performed by this script.
 set -euo pipefail
 

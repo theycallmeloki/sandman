@@ -8,7 +8,7 @@ import (
 // DatasetAnalysisSchemaVersion is the schema version of the stable JSON
 // documents returned by the dataset analysis commands (`sandman diff`,
 // `sandman lineage`, and `sandman impact`) and their API endpoints. See
-// docs/dataset-analysis.md for the field contract.
+// docs/guides/dataset-analysis.md for the field contract.
 const DatasetAnalysisSchemaVersion = 1
 
 // DatasetRevisionRef identifies one resolved dataset revision: the repo

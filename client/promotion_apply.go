@@ -4,7 +4,7 @@ package client
 // client methods. Apply performs a guarded, idempotent destination branch CAS
 // and persists an immutable audit manifest discoverable by promotion id or
 // idempotency key. See docs/adr/0004-dataset-promotion.md and
-// docs/promotion.md.
+// docs/guides/promotion.md.
 
 import (
 	"net/url"

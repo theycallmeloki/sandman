@@ -1,7 +1,7 @@
 package client
 
 // Dataset page wire contracts (schema version 1): bounded read-only views
-// over dataset revisions for the dashboard page. See docs/dataset-page-api.md
+// over dataset revisions for the dashboard page. See docs/reference/dataset-page-api.md
 // for the field contract, bounds, gap codes, and derivation sources.
 
 import (

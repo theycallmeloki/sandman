@@ -81,7 +81,7 @@ This is the single bind point.
   inputs; it can only affect jobs whose requests are created later.
 
 This supersedes the old dispatch-time language in
-`docs/correctness-invariants.md`; the enforcement points are
+`docs/architecture/correctness-invariants.md`; the enforcement points are
 `newJobRec`, `validateInputBindings`, `requestBindings`, and
 `requestHeads` in `jobs.go`, and the frozen-binding dispatch in
 `execute.go`.
@@ -336,5 +336,5 @@ the explicit retention policy.
     (`TestADRInputBindingFreezesRequestAndRetargetIdentity`,
     `TestADRReplayPinsRecordedIdentityAndPreservesOriginalManifest`).
 
-See also `docs/correctness-invariants.md` sections 2, 4, and 7, and
-`docs/reproduce-replay.md`.
+See also `docs/architecture/correctness-invariants.md` sections 2, 4, and 7, and
+`docs/guides/reproduce-replay.md`.

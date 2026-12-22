@@ -4,15 +4,15 @@
   `sandman-fsl`)
 - Date: 2026-12-21
 - Bead: `sandman-fsl`
-- Related: [`streaming-transfer.md`](../streaming-transfer.md),
-  [`worker-cache.md`](../worker-cache.md),
-  [`worker-placement.md`](../worker-placement.md),
+- Related: [`streaming-transfer.md`](../contributing/streaming-transfer.md),
+  [`worker-cache.md`](../reference/worker-cache.md),
+  [`worker-placement.md`](../operations/worker-placement.md),
   [`adr/0006-worker-placement-scoring.md`](0006-worker-placement-scoring.md),
   [`adr/0008-source-connectors.md`](0008-source-connectors.md),
-  [`benchmarks.md`](../benchmarks.md),
-  [`benchmark-baselines.md`](../benchmark-baselines.md),
-  [`qualification-evidence.md`](../qualification-evidence.md),
-  [`security/sandman-threat-model.md`](../security/sandman-threat-model.md)
+  [`benchmarks.md`](../contributing/benchmarks.md),
+  [`benchmark-baselines.md`](../contributing/benchmark-baselines.md),
+  [`qualification-evidence.md`](../contributing/qualification-evidence.md),
+  [`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md)
 
 ## Summary and recommendation
 
@@ -65,20 +65,20 @@ claim:
 - that a 100 GiB large-object run, 1M-file transfer run, 50 GiB / 8 GiB
   cgroup worker-streaming run, or real multi-host/WAN transfer has been
   completed — see the explicit unrun limits in
-  [`benchmarks.md`](../benchmarks.md) and
-  [`streaming-transfer.md`](../streaming-transfer.md);
+  [`benchmarks.md`](../contributing/benchmarks.md) and
+  [`streaming-transfer.md`](../contributing/streaming-transfer.md);
 - that shared read-only object storage or worker-to-worker transfer has been
   prototyped or measured;
 - that the bounded loopback smoke/fault results predict multi-host throughput
   or WAN behavior;
 - that worker caches have a measured hit-rate or bytes-saved benefit at
   large scale (the 64 MiB cache subcase in
-  [`streaming-transfer.md`](../streaming-transfer.md) is a design target,
+  [`streaming-transfer.md`](../contributing/streaming-transfer.md) is a design target,
   not a recorded measurement);
 - that source connectors or cloud object-store adapters are runtime features
   in this tree — the connector/cloud abstraction is a design contract only
   (see [`adr/0008-source-connectors.md`](0008-source-connectors.md),
-  [`cloud-connector-abstraction.md`](../cloud-connector-abstraction.md), and
+  [`cloud-connector-abstraction.md`](../connectors/cloud-connector-abstraction.md), and
   the explicit deferred list in
   [archived verification record](../audits/archive/fourth/verification-evidence.md)).
 
@@ -102,9 +102,9 @@ smoke result into a multi-host or full-scale claim.
 | Streaming worker target (50 GiB / 8 GiB) | Design target for bounded-memory streaming transform and worker materialization | Targets only (no 50 GiB run recorded) | Must be qualified by `sandman-9j9.3.33`; scaled results must never be reported as the 50 GiB pass |
 
 Related evidence lives in
-[`benchmarks.md`](../benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files),
-[`streaming-transfer.md`](../streaming-transfer.md), and
-[`qualification-evidence.md`](../qualification-evidence.md) (E14).
+[`benchmarks.md`](../contributing/benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files),
+[`streaming-transfer.md`](../contributing/streaming-transfer.md), and
+[`qualification-evidence.md`](../contributing/qualification-evidence.md) (E14).
 
 ### Worker cache and locality measurements
 
@@ -147,7 +147,7 @@ What is **not measured**:
 
 ### Placement, source, and security assumptions
 
-- [`placement-policy-v1`](../worker-placement.md) is deterministic and
+- [`placement-policy-v1`](../operations/worker-placement.md) is deterministic and
   explainable: administrative drain/disable and hard constraints (liveness,
   health, labels, GPUs, known capacity fit, required affinity/anti-affinity,
   `avoidHosts`, host pin) are applied before scoring; eligible workers are
@@ -178,7 +178,7 @@ What is **not measured**:
   worker cache files are created `0600` under `0700` directories. Any new
   worker-reachable data endpoint or shared-store credential broadens this
   boundary and must be assessed against the
-  [threat model](../security/sandman-threat-model.md) and its deferral
+  [threat model](../concepts/sandman-threat-model.md) and its deferral
   conditions.
 
 ## Current path in one picture
@@ -373,7 +373,7 @@ history, health, and affinity make it cheaper), while keeping the
 control-plane streaming path as the only data transport. Hard constraints
 and explicit overrides remain authoritative. This is already represented by
 `placement-policy-v1` in
-[`worker-placement.md`](../worker-placement.md) and
+[`worker-placement.md`](../operations/worker-placement.md) and
 [`adr/0006-worker-placement-scoring.md`](0006-worker-placement-scoring.md):
 the cache factor and transfer-time factor reward cached bytes, but eligibility
 is never relaxed, stale cache reports contribute zero, and misses/corruption
@@ -489,7 +489,7 @@ The next steps are ordered so each one produces evidence for the next:
    - Record bounded multi-worker transfer/cache telemetry: cache hit/miss,
      bytes saved, evictions, `cacheRef` vs full shipment, transfer bytes/time,
      fallback count, queue delay, and control-plane CPU/egress. Keep labels
-     and emitted fields consistent with `docs/metrics.md` redaction rules.
+     and emitted fields consistent with `docs/operations/metrics.md` redaction rules.
    - Run the scaled cold/warm cache subcase and record actual cache savings;
      do not rely on the design target.
 2. **Complete unrun transfer qualification on a qualified runner.**

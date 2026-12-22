@@ -30,7 +30,7 @@ package main
 //	go test -count=1 -run '^TestCompatibilityMatrix' .
 //
 // The tested matrix and explicit limitations are documented in
-// docs/compatibility.md and docs/migrations.md.
+// docs/reference/compatibility.md and docs/operations/migrations.md.
 
 import (
 	"bufio"
@@ -711,7 +711,7 @@ func TestCompatibilityMatrixExpectedOutcomes(t *testing.T) {
 	if doc.Format != "sandman-compatibility-matrix" || doc.Version != 1 {
 		t.Fatalf("compatibility fixture format/version = %q/%d", doc.Format, doc.Version)
 	}
-	if doc.Documentation != "docs/compatibility.md" || doc.Provenance != "testdata/migrations/provenance.json" {
+	if doc.Documentation != "docs/reference/compatibility.md" || doc.Provenance != "testdata/migrations/provenance.json" {
 		t.Fatalf("compatibility fixture paths = doc %q provenance %q", doc.Documentation, doc.Provenance)
 	}
 	if doc.Evidence != "contract-fixtures-no-old-binaries" {

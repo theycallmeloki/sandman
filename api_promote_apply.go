@@ -2,7 +2,7 @@ package main
 
 // Dataset promotion apply, audit manifest, and reconciliation
 // (POST /api/v1/promotions plus inspect/by-key/list reads). See
-// docs/adr/0004-dataset-promotion.md and docs/promotion.md.
+// docs/adr/0004-dataset-promotion.md and docs/guides/promotion.md.
 //
 // Apply is a guarded, idempotent destination branch CAS:
 //   - strict request/key/ref/plan/precondition validation;

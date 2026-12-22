@@ -7,7 +7,7 @@
 # Correctness, fixture-size, residue, and resource invariants are
 # hard; single-sample timing ceilings are soft (warnings) with generous hard
 # envelopes so a hang still fails. Full 100 GiB / 1M-file and full-scale index
-# runs remain explicit opt-in measurements (docs/benchmarks.md).
+# runs remain explicit opt-in measurements (docs/contributing/benchmarks.md).
 schemaVersion: 1
 profile: smoke
 title: Sandman bounded qualification benchmark budgets

@@ -4,7 +4,7 @@ package cli
 // resolves one output path to its producing datum, job, exact input
 // files/hashes, pipeline spec/version, worker, bounded logs, and earlier
 // same-repository versions. Read-only over GET /api/v1/datasets/trace. See
-// docs/trace.md.
+// docs/guides/trace.md.
 
 import (
 	"fmt"
