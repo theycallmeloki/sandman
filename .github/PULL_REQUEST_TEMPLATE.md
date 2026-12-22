@@ -81,7 +81,10 @@ Test environment knobs and conventions are in
   [rolling upgrades](../docs/operations/rolling-upgrades.md), and
   [upgrade recovery](../docs/operations/upgrade-recovery.md)).
 - [ ] Release-note/changelog entry or "no release-note impact" is stated;
-  user-visible behavior changes are described in user terms.
+  user-visible behavior changes are described in user terms. Use a
+  `Release-Note-Category:` / `Release-Note-Summary:` commit trailer when the
+  default release-note classification or wording needs an explicit override
+  (see [release qualification](../docs/contributing/release-qualification.md#release-note-generation)).
 - [ ] Qualification registry/matrix changes pass
   `scripts/qualification-matrix.sh --check` and follow
   [release qualification](../docs/contributing/release-qualification.md) and
