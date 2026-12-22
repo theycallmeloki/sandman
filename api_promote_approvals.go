@@ -509,13 +509,11 @@ func decodeApprovalCreateRequest(r *http.Request) (client.ApprovalCreateRequest,
 			return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "promotionId must be a promo- promotion record id")
 		}
 	}
-	policy, err := promotion.NormalizeValidationPolicy(req.ValidationPolicy)
+	policy, err := promotion.NormalizeRequestValidationPolicy(req.ValidationPolicy)
 	if err != nil {
 		return req, nil, promotionErr(http.StatusBadRequest, "invalid_validation_policy", "%s", err.Error())
 	}
-	if strings.TrimSpace(req.ValidationPolicy) != "" {
-		req.ValidationPolicy = policy
-	}
+	req.ValidationPolicy = policy
 	downstreamPolicy, derr := promotion.NormalizeDownstreamPolicy(req.DownstreamPolicy)
 	if derr != nil {
 		return req, nil, promotionErr(http.StatusBadRequest, "invalid_downstream_policy", "%s", derr.Error())

@@ -386,142 +386,73 @@ func (d *daemon) buildAssessmentQuality(rec *jobRec, q *project.Quality) assessm
 	if hashErr == nil {
 		res.quality.ReportHash = assessmentOptString(actualReportHash)
 	}
-	repContract := rep.Contract
-	wrongRev := []string{}
-	mismatch := []string{}
+	reportHashErr := ""
 	if hashErr != nil {
-		mismatch = append(mismatch, "quality report cannot be hashed: "+hashErr.Error())
+		reportHashErr = hashErr.Error()
 	}
-	if rep.JobID != "" && rep.JobID != rec.ID {
-		wrongRev = append(wrongRev, "quality report job id does not match the producer job")
+	planHash := rec.ExecutionPlanHash
+	if planHash == "" && rec.ExecutionPlan != nil {
+		planHash = rec.ExecutionPlan.IdentityHash()
 	}
-	if rep.Pipeline != "" && rec.Pipeline != "" && rep.Pipeline != rec.Pipeline {
-		wrongRev = append(wrongRev, "quality report pipeline does not match the producer job")
+	execID := ""
+	if rec.ExecutionIdentity != nil {
+		execID = rec.ExecutionIdentity.Key()
 	}
-	if rep.OutputCommit != "" && rep.OutputCommit != rec.OutputCommit {
-		wrongRev = append(wrongRev, "quality report output commit does not match the source revision")
-	}
-	checkIdentity := func(c *quality.Contract, source string) {
-		if c == nil {
-			return
-		}
-		if c.JobID != "" && c.JobID != rec.ID {
-			wrongRev = append(wrongRev, source+" job id does not match the producer job")
-		}
-		if c.Pipeline != "" && rec.Pipeline != "" && c.Pipeline != rec.Pipeline {
-			wrongRev = append(wrongRev, source+" pipeline does not match the producer job")
-		}
-		if c.OutputCommit != "" && rec.OutputCommit != "" && c.OutputCommit != rec.OutputCommit {
-			wrongRev = append(wrongRev, source+" output commit does not match the producer job output")
-		}
-		if c.OutputCommit != "" && rec.OutputCommit == "" {
-			wrongRev = append(wrongRev, source+" output commit is present for a job with no output commit")
-		}
-		if c.PipelineVersion != 0 && rec.Version != 0 && c.PipelineVersion != rec.Version {
-			wrongRev = append(wrongRev, source+" pipeline version does not match the producer job")
-		}
-		if c.SpecCommit != "" && rec.SpecCommit != "" && c.SpecCommit != rec.SpecCommit {
-			wrongRev = append(wrongRev, source+" spec commit does not match the producer job")
-		}
-		planHash := rec.ExecutionPlanHash
-		if planHash == "" && rec.ExecutionPlan != nil {
-			planHash = rec.ExecutionPlan.IdentityHash()
-		}
-		if c.ExecutionPlanHash != "" && planHash != "" && c.ExecutionPlanHash != planHash {
-			wrongRev = append(wrongRev, source+" execution plan hash does not match the producer job")
-		}
-		execID := ""
-		if rec.ExecutionIdentity != nil {
-			execID = rec.ExecutionIdentity.Key()
-		}
-		if c.ExecutionIdentityKey != "" && execID != "" && c.ExecutionIdentityKey != execID {
-			wrongRev = append(wrongRev, source+" execution identity does not match the producer job")
+	declaredPolicyHash := ""
+	if q != nil {
+		if h, err := quality.PolicyHash(q); err == nil {
+			declaredPolicyHash = h
 		}
 	}
-	checkIdentity(contract, "job quality contract")
-	checkIdentity(repContract, "quality report contract")
-
-	if repContract != nil {
-		if err := quality.VerifyReportContract(rep); err != nil {
-			mismatch = append(mismatch, err.Error())
-		}
-		if repContract.ReportHash != "" && repContract.ReportHash != actualReportHash {
-			mismatch = append(mismatch, "quality report hash mismatch")
-		}
-		if repContract.SchemaVersion > quality.ContractSchemaVersion {
-			mismatch = append(mismatch, "quality report contract schemaVersion is unsupported")
-		}
+	summaryState := ""
+	if summary != nil {
+		summaryState = summary.State
 	}
-	if contract != nil {
-		if contract.SchemaVersion > quality.ContractSchemaVersion {
-			mismatch = append(mismatch, "job quality contract schemaVersion is unsupported")
-		}
-		if contract.ReportHash != "" && contract.ReportHash != actualReportHash {
-			mismatch = append(mismatch, "job quality contract report hash mismatch")
-		}
-		if contract.Required && contract.ReportHash == "" {
-			mismatch = append(mismatch, "job quality contract is missing its expected report hash")
-		}
-		if repContract == nil && contract.Required {
-			mismatch = append(mismatch, "quality report is missing its contract binding")
-		}
-		if contract.PolicyHash != "" {
-			if repContract != nil && repContract.PolicyHash != "" && repContract.PolicyHash != contract.PolicyHash {
-				mismatch = append(mismatch, "quality policy hash mismatch between job contract and report contract")
-			}
-			if q != nil {
-				if actualPolicy, herr := quality.PolicyHash(q); herr == nil && actualPolicy != contract.PolicyHash {
-					mismatch = append(mismatch, "quality policy hash does not match the recorded pipeline quality declaration")
-				}
-			}
-		}
-	}
-	if repContract != nil && contract == nil {
-		mismatch = append(mismatch, "job record is missing the expected quality contract")
-	}
-	if len(mismatch) == 0 {
-		reportOutcome := quality.OutcomePassed
-		if !rep.Passed {
-			reportOutcome = quality.OutcomeFailed
-		}
-		if contract != nil && contract.Outcome != "" && contract.Outcome != reportOutcome {
-			mismatch = append(mismatch, "quality contract outcome does not match the report")
-		}
-		if summary != nil && summary.State != "" {
-			summaryPassed := summary.State == client.QualityStatePassed
-			summaryFailed := summary.State == client.QualityStateFailed ||
-				summary.State == client.QualityStateQuarantined ||
-				summary.State == client.QualityStateQuarantineFailed
-			if (summaryPassed && !rep.Passed) || (summaryFailed && rep.Passed) {
-				mismatch = append(mismatch, "quality report outcome does not match the persisted job quality summary")
-			}
-		}
-	}
-	if len(mismatch) == 0 && d != nil && d.state != "" {
-		mirror, merr := quality.LoadProtectedReport(d.state, rec.ID)
-		if merr == nil {
-			res.quality.ProtectedMirrorAvailable = true
-			if mh, herr := quality.ReportHash(mirror); herr != nil || mh != actualReportHash {
-				mismatch = append(mismatch, "protected quality evidence mirror does not match the primary quality report")
-			}
+	mirrorAvailable := false
+	var mirror *quality.Report
+	mirrorError := ""
+	if d != nil && d.state != "" {
+		if m, merr := quality.LoadProtectedReport(d.state, rec.ID); merr == nil {
+			mirrorAvailable = true
+			mirror = &m
 		} else if !errors.Is(merr, os.ErrNotExist) {
-			mismatch = append(mismatch, "protected quality evidence mirror is unreadable")
+			mirrorError = "protected quality evidence mirror is unreadable"
 		}
 	}
-
-	switch {
-	case len(wrongRev) > 0:
+	vr := quality.VerifyReportEvidence(quality.ReportEvidenceInput{
+		JobID:                rec.ID,
+		Pipeline:             rec.Pipeline,
+		PipelineVersion:      rec.Version,
+		SpecCommit:           rec.SpecCommit,
+		OutputCommit:         rec.OutputCommit,
+		ExecutionPlanHash:    planHash,
+		ExecutionIdentityKey: execID,
+		SummaryState:         summaryState,
+		ExpectedContract:     contract,
+		DeclaredPolicyHash:   declaredPolicyHash,
+		Report:               rep,
+		ReportHash:           actualReportHash,
+		ReportHashError:      reportHashErr,
+		MirrorAvailable:      mirrorAvailable,
+		Mirror:               mirror,
+		MirrorError:          mirrorError,
+	})
+	if vr.MirrorChecked {
+		res.quality.ProtectedMirrorAvailable = mirrorAvailable
+	}
+	switch vr.EvidenceState {
+	case quality.OutcomeWrongRevision:
 		res.quality.EvidenceState = assessment.QualityWrongRevision
 		res.quality.State = assessmentOptString(client.QualityStateUnavailable)
 		res.gaps = append(res.gaps, assessmentGap(
 			assessment.ReasonQualityWrongRevision, "quality",
-			"quality evidence belongs to a different revision or execution identity: "+strings.Join(wrongRev, "; ")))
-	case len(mismatch) > 0:
+			"quality evidence belongs to a different revision or execution identity: "+quality.JoinReasons(vr.WrongRevision)))
+	case quality.OutcomeMismatchedHash:
 		res.quality.EvidenceState = assessment.QualityMismatchedHash
 		res.quality.State = assessmentOptString(client.QualityStateUnavailable)
 		res.gaps = append(res.gaps, assessmentGap(
 			assessment.ReasonQualityMismatchedHash, "quality",
-			"quality evidence integrity mismatch: "+strings.Join(mismatch, "; ")))
+			"quality evidence integrity mismatch: "+quality.JoinReasons(vr.Mismatch)))
 	default:
 		if rep.Passed {
 			res.quality.EvidenceState = assessment.QualityPassed

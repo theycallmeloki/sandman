@@ -227,55 +227,28 @@ func (d *daemon) assessmentSummaryNoProducerJob(cm *store.CommitRec, commitID st
 }
 
 func aggregateAssessmentSummaries(summaries []*client.AssessmentSummary) *client.AssessmentSummary {
-	precedence := map[string]int{
-		assessment.ClassificationUnverified:      0,
-		assessment.ClassificationQualityRejected: 1,
-		assessment.ClassificationExecutionFailed: 2,
-		assessment.ClassificationNotPublished:    3,
-		assessment.ClassificationNoOutput:        4,
-		assessment.ClassificationProductionReady: 5,
+	normalized := make([]*client.AssessmentSummary, 0, len(summaries))
+	for _, s := range summaries {
+		if s == nil {
+			s = assessmentUnavailableSummary(assessmentSurfaceUnavailable, "producer assessment is unavailable")
+		}
+		normalized = append(normalized, s)
 	}
-	bestClass := assessment.ClassificationUnverified
-	bestRank := 999
-	allAvailable := len(summaries) > 0
-	allPersisted := len(summaries) > 0
-	allEligible := len(summaries) > 0
-	anyAvailable := false
+	inputs := make([]assessment.ProducerAggregateInput, 0, len(normalized))
 	rulesVersion := 0
 	reasons := []client.AssessmentReason{}
 	warnings := []client.AssessmentWarning{}
 	seenReasons := map[string]bool{}
 	seenWarnings := map[string]bool{}
-	for _, s := range summaries {
-		if s == nil {
-			s = assessmentUnavailableSummary(assessmentSurfaceUnavailable, "producer assessment is unavailable")
-		}
-		cls := s.Classification
-		if cls == "" {
-			cls = assessment.ClassificationUnverified
-		}
-		rank, ok := precedence[cls]
-		if !ok {
-			cls = assessment.ClassificationUnverified
-			rank = 0
-		}
-		if rank < bestRank {
-			bestRank = rank
-			bestClass = cls
-		}
-		if !s.Available {
-			allAvailable = false
-		} else {
-			anyAvailable = true
-			if s.RulesVersion > rulesVersion {
-				rulesVersion = s.RulesVersion
-			}
-		}
-		if !s.Persisted {
-			allPersisted = false
-		}
-		if !s.Available || !s.ProductionEligible || cls != assessment.ClassificationProductionReady {
-			allEligible = false
+	for _, s := range normalized {
+		inputs = append(inputs, assessment.ProducerAggregateInput{
+			Classification:     s.Classification,
+			Available:          s.Available,
+			ProductionEligible: s.ProductionEligible,
+			Persisted:          s.Persisted,
+		})
+		if s.Available && s.RulesVersion > rulesVersion {
+			rulesVersion = s.RulesVersion
 		}
 		for _, r := range s.Reasons {
 			key := r.Code + "\x00" + r.Message
@@ -292,13 +265,14 @@ func aggregateAssessmentSummaries(summaries []*client.AssessmentSummary) *client
 			}
 		}
 	}
+	agg := assessment.AggregateProducers(inputs)
 	if rulesVersion == 0 {
 		rulesVersion = assessment.RulesVersion
 	}
 	origin := client.AssessmentOriginAbsent
-	if allAvailable && allPersisted {
+	if agg.AllAvailable && agg.AllPersisted {
 		origin = client.AssessmentOriginPersisted
-	} else if allAvailable && anyAvailable {
+	} else if agg.AllAvailable && agg.AnyAvailable {
 		origin = client.AssessmentOriginLegacyDerived
 	}
 	sort.Slice(reasons, func(i, j int) bool {
@@ -317,12 +291,12 @@ func aggregateAssessmentSummaries(summaries []*client.AssessmentSummary) *client
 		return warnings[i].Message < warnings[j].Message
 	})
 	return &client.AssessmentSummary{
-		Available:          allAvailable,
+		Available:          agg.AllAvailable,
 		Origin:             origin,
-		Persisted:          allAvailable && allPersisted,
+		Persisted:          agg.AllAvailable && agg.AllPersisted,
 		RulesVersion:       rulesVersion,
-		Classification:     bestClass,
-		ProductionEligible: allAvailable && allEligible,
+		Classification:     agg.Classification,
+		ProductionEligible: agg.ProductionEligible,
 		Reasons:            reasons,
 		Warnings:           warnings,
 	}

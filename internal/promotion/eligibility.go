@@ -1,9 +1,13 @@
 package promotion
 
 import (
+	"fmt"
 	"sort"
+	"strings"
 
+	"sandman/client"
 	"sandman/internal/assessment"
+	"sandman/internal/quality"
 )
 
 // AssessmentEligibility is the promotion-consumer projection of one immutable
@@ -31,7 +35,7 @@ func EvaluateAssessment(a *assessment.Assessment) AssessmentEligibility {
 	out := AssessmentEligibility{
 		Eligible:        a.ProductionEligible,
 		Classification:  a.Classification,
-		QualityState:    promotionQualityState(a.Quality.EvidenceState),
+		QualityState:    quality.NormalizeEvidenceState(a.Quality.EvidenceState),
 		BlockingReasons: []string{},
 	}
 	seen := map[string]bool{}
@@ -84,25 +88,6 @@ func promotionReasonCode(code string) string {
 	}
 }
 
-func promotionQualityState(evidenceState string) string {
-	switch evidenceState {
-	case assessment.QualityPassed:
-		return OutcomePassed
-	case assessment.QualityFailed:
-		return OutcomeFailed
-	case assessment.QualityUnavailable:
-		return OutcomeUnavailable
-	case assessment.QualityWrongRevision:
-		return OutcomeWrongRevision
-	case assessment.QualityMismatchedHash:
-		return OutcomeMismatchedHash
-	case assessment.QualityAbsentPolicy:
-		return OutcomeAbsentPolicy
-	default:
-		return OutcomeUnavailable
-	}
-}
-
 func eligibilityStatus(a *assessment.Assessment, reasons []string) string {
 	if len(reasons) == 0 && a.ProductionEligible {
 		return OutcomePassed
@@ -123,4 +108,279 @@ func eligibilityStatus(a *assessment.Assessment, reasons []string) string {
 		return OutcomeFailed
 	}
 	return OutcomeUnavailable
+}
+
+// EligibilityReasonSource identifies the authoritative rule family that
+// contributed a producer blocking code. The wire/API projection remains the
+// sorted Code list; source is structured attribution for callers and tests.
+type EligibilityReasonSource string
+
+const (
+	ReasonSourceAssessment  EligibilityReasonSource = "assessment"
+	ReasonSourceDisposition EligibilityReasonSource = "disposition"
+	ReasonSourceQuality     EligibilityReasonSource = "quality"
+	ReasonSourceProducer    EligibilityReasonSource = "producer"
+	ReasonSourceManifest    EligibilityReasonSource = "manifest"
+)
+
+// EligibilityReason is one structured blocking reason for a producer.
+type EligibilityReason struct {
+	Code   string
+	Source EligibilityReasonSource
+}
+
+// ProducerEligibilityCheck is the producer:<jobId> validation check decision
+// derived by the component. The daemon edge expands it into the API check
+// with the existing ID, Kind, Pipeline, Required, Reason and Evidence shape.
+type ProducerEligibilityCheck struct {
+	Status string
+	Detail string
+}
+
+// ProducerEligibilityInput is the structured evidence for one producer job's
+// promotion eligibility decision. The daemon gathers I/O evidence (persisted
+// assessment acquisition, quality report verification, disposition scan) and
+// this component owns the combined eligibility verdict, reasons, producer
+// check decision, and quality-state anchor enforcement.
+type ProducerEligibilityInput struct {
+	JobID             string
+	State             string
+	PartialOutput     bool
+	Datums            client.PromotionDatumCounts
+	ManifestAvailable bool
+	SummaryState      string
+
+	// QualityState is the verified durable quality evidence state and
+	// QualityChecked reports whether the quality verifier already emitted a
+	// check (passed or blocking) for this producer.
+	QualityState   string
+	QualityChecked bool
+	// QualityCheckBlocked reports whether an earlier quality check already
+	// blocks validation. PriorBlockingCheck carries provenance-only blocking
+	// checks that suppress redundant producer ineligibility checks for
+	// unmanaged sources.
+	QualityCheckBlocked bool
+	PriorBlockingCheck  bool
+
+	ReportHashAvailable bool
+	CurrentReportHash   string
+
+	// Assessment is the persisted or legacy-derived revision assessment, or
+	// nil for a non-terminal producer. AssessmentPersisted selects the
+	// persisted origin/id/hash and quality-report anchor enforcement.
+	Assessment           *assessment.Assessment
+	AssessmentPersisted  bool
+	AssessmentLoadReason string
+
+	// Disposition is the pure producer-disposition gate verdict for managed
+	// sources; nil for unmanaged producers.
+	Disposition *DispositionGateResult
+}
+
+// ProducerEligibilityResult is the authoritative combined eligibility result
+// for one producer. It preserves the plan producer fields and blocking reason
+// vocabulary while exposing structured reason attribution and the producer
+// check decision.
+type ProducerEligibilityResult struct {
+	Eligible                      bool
+	AssessmentOrigin              string
+	AssessmentID                  string
+	AssessmentHash                string
+	Classification                string
+	ProductionEligible            bool
+	QualityState                  string
+	AssessmentStatus              string
+	Reasons                       []EligibilityReason
+	BlockingReasons               []string
+	Check                         *ProducerEligibilityCheck
+	SynthesizeQualityFailureCheck bool
+}
+
+// EvaluateProducerEligibility is the single authoritative producer promotion
+// eligibility decision. It combines the revision assessment projection with
+// verified quality evidence, manifest availability, producer terminal state,
+// and the durable disposition gate, preserving the stable blocking reason
+// vocabulary and status selection of the promotion plan API.
+func EvaluateProducerEligibility(in ProducerEligibilityInput) ProducerEligibilityResult {
+	res := ProducerEligibilityResult{
+		Eligible:         true,
+		QualityState:     quality.NormalizeEvidenceState(in.QualityState),
+		AssessmentStatus: OutcomeUnavailable,
+		Reasons:          []EligibilityReason{},
+		BlockingReasons:  []string{},
+	}
+	if in.QualityState == "" {
+		res.QualityState = ""
+	}
+	ordered := []EligibilityReason{}
+	seen := map[string]bool{}
+	add := func(code string, source EligibilityReasonSource) {
+		if code == "" || seen[code] {
+			return
+		}
+		seen[code] = true
+		ordered = append(ordered, EligibilityReason{Code: code, Source: source})
+	}
+	codes := func() []string {
+		out := make([]string, 0, len(ordered))
+		for _, r := range ordered {
+			out = append(out, r.Code)
+		}
+		return out
+	}
+
+	if in.AssessmentLoadReason != "" {
+		res.Eligible = false
+		add(in.AssessmentLoadReason, ReasonSourceAssessment)
+		res.AssessmentOrigin = client.AssessmentOriginAbsent
+		res.Classification = assessment.ClassificationUnverified
+		res.ProductionEligible = false
+	} else if in.Assessment != nil {
+		eval := EvaluateAssessment(in.Assessment)
+		res.AssessmentStatus = eval.Status
+		if !eval.Eligible {
+			res.Eligible = false
+		}
+		if in.AssessmentPersisted {
+			res.AssessmentOrigin = client.AssessmentOriginPersisted
+			res.AssessmentID = in.Assessment.ID
+			res.AssessmentHash = in.Assessment.AssessmentHash
+		} else {
+			res.AssessmentOrigin = client.AssessmentOriginLegacyDerived
+		}
+		res.Classification = in.Assessment.Classification
+		res.ProductionEligible = in.Assessment.ProductionEligible
+		for _, reason := range eval.BlockingReasons {
+			add(reason, ReasonSourceAssessment)
+		}
+		// A persisted assessment anchors the evidence it evaluated. If the
+		// durable quality report was replaced or removed after the assessment
+		// was sealed, fail closed rather than trusting the stale eligibility
+		// decision.
+		if in.AssessmentPersisted &&
+			in.Assessment.Quality.ReportHash != nil && *in.Assessment.Quality.ReportHash != "" {
+			anchor := *in.Assessment.Quality.ReportHash
+			switch {
+			case !in.ReportHashAvailable:
+				res.Eligible = false
+				add("quality_evidence_unavailable", ReasonSourceQuality)
+			case in.CurrentReportHash != anchor:
+				res.Eligible = false
+				add("quality_evidence_mismatched_hash", ReasonSourceQuality)
+				if res.QualityState == "" || res.QualityState == quality.OutcomePassed || res.QualityState == quality.OutcomeAbsentPolicy {
+					res.QualityState = quality.OutcomeMismatchedHash
+				}
+			}
+		}
+	}
+
+	dispositionBlocked := in.Disposition != nil && in.Disposition.Blocked
+	if dispositionBlocked {
+		res.Eligible = false
+		for _, reason := range in.Disposition.Reasons {
+			add(reason, ReasonSourceDisposition)
+		}
+	}
+
+	blockingCheckAdded := in.PriorBlockingCheck || in.QualityCheckBlocked
+	producerCheckAdded := false
+	if in.State != "success" {
+		res.Eligible = false
+		code := "producer_state_" + in.State
+		status := OutcomeFailed
+		switch in.State {
+		case "failure":
+			code = "producer_failed"
+			if quality.SummaryRejected(in.SummaryState) || res.QualityState == quality.OutcomeFailed {
+				add("quality_rejected", ReasonSourceQuality)
+			}
+		case "killed":
+			code = "producer_killed"
+		case "skipped":
+			code = "producer_skipped"
+		case "running":
+			code = "producer_running"
+			status = OutcomeUnavailable
+		case "queued":
+			code = "producer_queued"
+			status = OutcomeUnavailable
+		default:
+			if in.State == "" {
+				code = "producer_state_unknown"
+			}
+			status = OutcomeUnavailable
+		}
+		add(code, ReasonSourceProducer)
+		if in.PartialOutput {
+			add("partial_output", ReasonSourceProducer)
+		}
+		detail := fmt.Sprintf("%s (state=%s, datums total=%d processed=%d recovered=%d failed=%d skipped=%d)",
+			code, in.State, in.Datums.Total, in.Datums.Processed, in.Datums.Recovered, in.Datums.Failed, in.Datums.Skipped)
+		if in.PartialOutput {
+			detail += "; partial_output: partial output revision"
+		}
+		if in.SummaryState == "" {
+			detail += "; quality evidence absent"
+		}
+		if reasonCodes := codes(); len(reasonCodes) > 0 {
+			detail += "; assessment reasons: " + strings.Join(reasonCodes, ", ")
+		}
+		if dispositionBlocked && in.Disposition.Detail != "" {
+			detail += "; disposition: " + in.Disposition.Detail
+		}
+		res.Check = &ProducerEligibilityCheck{Status: status, Detail: detail}
+		blockingCheckAdded = true
+		producerCheckAdded = true
+	}
+	if res.QualityState == quality.OutcomeFailed || quality.SummaryRejected(in.SummaryState) {
+		res.Eligible = false
+		add("quality_rejected", ReasonSourceQuality)
+		if !in.QualityChecked {
+			res.SynthesizeQualityFailureCheck = true
+			blockingCheckAdded = true
+		}
+	}
+	switch res.QualityState {
+	case quality.OutcomeUnavailable:
+		res.Eligible = false
+		add("quality_evidence_unavailable", ReasonSourceQuality)
+	case quality.OutcomeWrongRevision:
+		res.Eligible = false
+		add("quality_evidence_wrong_revision", ReasonSourceQuality)
+	case quality.OutcomeMismatchedHash:
+		res.Eligible = false
+		add("quality_evidence_mismatched_hash", ReasonSourceQuality)
+	}
+	if !in.ManifestAvailable {
+		res.Eligible = false
+		add("manifest_missing", ReasonSourceManifest)
+	}
+	if !res.Eligible && !producerCheckAdded && (!blockingCheckAdded || dispositionBlocked) {
+		status := res.AssessmentStatus
+		if dispositionBlocked && in.Disposition.Status != "" {
+			status = in.Disposition.Status
+		}
+		if status == "" || status == OutcomePassed {
+			status = OutcomeUnavailable
+		}
+		detail := "producer ineligible under revision assessment"
+		if reasonCodes := codes(); len(reasonCodes) > 0 {
+			detail += ": " + strings.Join(reasonCodes, ", ")
+		}
+		if dispositionBlocked && in.Disposition.Detail != "" {
+			detail += "; disposition: " + in.Disposition.Detail
+		}
+		if in.State == "success" && res.AssessmentStatus == OutcomeFailed && !dispositionBlocked {
+			status = OutcomeFailed
+		}
+		res.Check = &ProducerEligibilityCheck{Status: status, Detail: detail}
+	}
+
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Code < ordered[j].Code })
+	res.Reasons = ordered
+	res.BlockingReasons = make([]string, 0, len(ordered))
+	for _, r := range ordered {
+		res.BlockingReasons = append(res.BlockingReasons, r.Code)
+	}
+	return res
 }
