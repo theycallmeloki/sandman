@@ -32,3 +32,28 @@ func TestPruneExpiresEphemeralPeers(t *testing.T) {
 		}
 	}
 }
+
+// TestStaticPeerWinsOverGossip: attach is operator intent. Gossip carries
+// the address the peer's LAN knows it by, unreachable from a remote client
+// that attached an overlay address; mergeSync must refresh metadata and
+// liveness without overwriting the pinned addr.
+func TestStaticPeerWinsOverGossip(t *testing.T) {
+	r := newRegistry(t.TempDir(), "me")
+	r.peers["home"] = &peer{Name: "home", Addr: "100.64.0.3:4242", Source: "static"}
+
+	r.mergeSync("home", "192.168.1.15:4242", "29.7.2", "daemon", "0.3.55")
+
+	p := r.peers["home"]
+	if p.Addr != "100.64.0.3:4242" {
+		t.Errorf("gossip overwrote static addr: %s", p.Addr)
+	}
+	if p.Source != "static" {
+		t.Errorf("source changed: %s", p.Source)
+	}
+	if p.Docker != "29.7.2" || p.Version != "0.3.55" {
+		t.Errorf("metadata not refreshed: docker=%s version=%s", p.Docker, p.Version)
+	}
+	if p.LastSeen.IsZero() {
+		t.Error("liveness not refreshed")
+	}
+}

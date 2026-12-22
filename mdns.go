@@ -75,7 +75,28 @@ func (r *registry) mergeMdns(e *zeroconf.ServiceEntry) {
 		return
 	}
 	if e.TTL == 0 {
-		delete(r.peers, e.Instance)
+		// A goodbye removes the ephemeral row, never a static peer:
+		// attach outlives discovery.
+		if p, ok := r.peers[e.Instance]; !ok || p.Source != "static" {
+			delete(r.peers, e.Instance)
+		}
+		return
+	}
+	if p, ok := r.peers[e.Instance]; ok && p.Source == "static" {
+		// Static wins over discovery for the same reason it wins
+		// over gossip (see mergeSync): the pinned address is the
+		// reachable one from wherever this node sits. Refresh
+		// metadata/liveness only.
+		if v := textValue(e.Text, "docker"); v != "" {
+			p.Docker = v
+		}
+		if v := textValue(e.Text, "role"); v != "" {
+			p.Role = v
+		}
+		if v := textValue(e.Text, "ver"); v != "" {
+			p.Version = v
+		}
+		p.LastSeen = time.Now()
 		return
 	}
 	// A node that advertises an explicit addr (a worker's -advertise) is
