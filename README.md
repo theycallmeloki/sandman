@@ -33,10 +33,9 @@ Next: [Quickstart](docs/getting-started/quickstart.md) ·
 
 ## Installation
 
-For the local-first path you only need the binary: Sandman is a single static
-Go binary, and `init`, `validate`, and `dev` need no system daemon or sudo.
-You need Linux or macOS, Docker, and the project's declared image available
-locally or pullable from a registry.
+Sandman is a single static Go binary; `init`, `validate`, and `dev` need no
+system daemon or sudo. You need Linux or macOS, Docker, and the project's
+declared image available locally or pullable from a registry.
 
 ```sh
 make build     # build ./sandman
@@ -165,40 +164,30 @@ equivalent to running containers as a privileged user on that host. See
 See [Workflows](docs/guides/workflows.md), [Document ingestion](docs/guides/document-ingestion-reference.md),
 and the [document-intelligence reference application](examples/document-intelligence/README.md).
 
-## Current capabilities and limitations
+## Capability maturity and limitations
 
-**Capabilities**
+Canonical labels follow [documentation conventions](docs/documentation-conventions.md).
+The full capability index is in [docs/](docs/README.md), and evidence levels are in
+the generated [qualification matrix](docs/contributing/qualification-matrix.md).
 
-- **Data plane:** content-addressed repos, branches, commits, tags, uploads, file history, symlinked output, commit deletion ([Data plane](docs/reference/data-plane.md)).
-- **Pipelines and DAGs:** declarative/API pipelines, datums, parallelism, retries, timeouts, resources, standby, queueing, propagation, service pipelines, egress, customization, all input types ([Pipelines](docs/guides/pipelines.md), [Workflows](docs/guides/workflows.md)).
-- **Projects:** `init`, `validate`, `plan`, `apply`, contexts, workspace bindings, transactions ([Project definition](docs/guides/project-definition.md), [Local workflows](docs/getting-started/local-workflows.md)).
-- **Workers:** labels, scoring/`explain`, CPU/GPU allocation, macOS notes, draining, caching, rolling upgrades, recovery ([Installation](docs/getting-started/installation.md), [Worker placement](docs/operations/worker-placement.md)).
-- **Observing:** logs, job/datum APIs, manifests, artifacts, flush, Prometheus metrics, TUI/web dashboards, dataset page ([Observing](docs/guides/observing.md), [Reproduce and replay](docs/guides/reproduce-replay.md), [Job compare](docs/guides/job-compare.md)).
-- **Data workflows:** backfill, promotion/rollback, watch, context packs, dataset contracts/exploration/analysis, replication ([Backfill](docs/guides/backfill.md), [Promotion](docs/guides/promotion.md), [Context packs](docs/guides/context-packs.md)).
-- **Operations:** state ownership, backup/restore, health, retention, GC, disk pressure, recovery indexes ([Operations](docs/operations/operations.md), [State ownership](docs/operations/state-ownership.md), [Backup](docs/operations/backup.md)).
-- **Integrations and clients:** connectors, object storage, events, notifications, usage/cost, bounded authentication, Go/Python clients, CLI ([Connectors](docs/connectors/cloud-object-storage-connectors.md), [Usage reports](docs/reference/usage-reports.md), [Authentication](docs/operations/authentication.md), [SDK](docs/guides/sdk.md), [CLI reference](docs/reference/cli-reference.md)).
+| Label | Current scope |
+| --- | --- |
+| **Stable** | Content-addressed [data plane](docs/reference/data-plane.md), [pipelines and DAGs](docs/guides/pipelines.md), [projects](docs/guides/project-definition.md), daemon/worker fleet, [observing](docs/guides/observing.md), [backfill](docs/guides/backfill.md)/[promotion](docs/guides/promotion.md), [operations and backup](docs/operations/operations.md), [CLI](docs/reference/cli-reference.md)/API/[SDK](docs/guides/sdk.md), and the seven source [connector](docs/connectors/README.md) guides. |
+| **Preview** | Opt-in bounded `rbac`/session/OIDC slice, [dataset replication](docs/guides/dataset-replication.md), [shared object-store](docs/operations/shared-object-storage.md) filesystem mirror, [capacity planning](docs/operations/capacity-planning.md), [disk pressure](docs/operations/disk-pressure.md), and [revision assessment](docs/guides/revision-assessment.md). |
+| **Experimental / Design** | [Broker adapter](docs/architecture/broker-adapter.md) and [federation prototype](docs/architecture/federated-execution-prototype.md) are Experimental. [Approvals](docs/architecture/deployment-approvals-and-risk-gates.md), [replication trust](docs/architecture/dataset-replication-and-trust.md), [shared-object transfer](docs/architecture/shared-object-storage-and-transfer.md), and [identity/RBAC](docs/adr/0015-project-scoped-identity-and-access.md) are Design records with the bounded slices above. |
 
-**Limitations**
+**Key limitations**
 
-- mDNS is link-local; `attach` covers routed hosts. One daemon per LAN is
-  normal; core workflows assume a single control plane, not multi-control-plane
-  federation.
-- Trusted-LAN defaults: no daemon TLS, no per-worker identity/mTLS, partial
-  route authorization in the opt-in `rbac` slice, and the text job protocol is
-  outside HTTP Basic Auth. Keep `4242` and worker exec ports private.
-- The daemon is not an automatic cluster scheduler: no preemption,
-  autoscaling, or node provisioning. Placement uses labels, resources, and
-  worker scoring; each pipeline queues one job at a time, and backfill is
-  explicit.
-- Direct `run` artifacts stay in node scratch; only explicitly declared job
-  artifacts in durable storage are listed/fetched by `sandman artifacts` and
-  `fetch`. Pipeline outputs are repo commits retrieved with `get`.
-- Inputs are file-scoped (repo + glob); the daemon does not watch host
-  directories. `sandman watch`, cron, and size triggers bridge ingestion.
-- Workspaces/environments scope ownership, not tenancy. Bounded slices are not
-  all fully qualified; see [Compatibility](docs/reference/compatibility.md),
-  [Qualification matrix](docs/contributing/qualification-matrix.md), [Feature boundaries](docs/architecture/feature-boundaries.md),
-  [Workloads that do not fit](docs/concepts/product-positioning.md#workloads-and-deployments-that-do-not-fit).
+- **Identity/RBAC:** no daemon TLS, per-worker identity/mTLS, or complete route authorization; the opt-in `rbac` slice is bounded, sessions are in-memory, and the text job protocol is outside HTTP auth. Workspaces and environments scope ownership, not tenancy. Keep `4242` and worker exec ports private; see [Authentication](docs/operations/authentication.md).
+- **Approvals:** risk gates and durable approval stages are a bounded slice; actor resolution is not wired to RBAC principals, so principal-bound approvals with distinct humans fail closed or are unusable in `rbac`/Bearer deployments (`approvals_require_identity`); cross-repository promotion is unsupported.
+- **Replication:** Preview one-way, destination-initiated pull only; no multi-writer sync, cross-installation promotion, automatic trust of source assessments, request signing/mTLS, key-rotation chain, or WAN qualification.
+- **Connectors:** source-only mirroring with static secret references, no ambient cloud identity or interactive OAuth/SSO, and provider v1 gaps; S3/PostgreSQL are L4 and no connector has L5/L6 qualification. See [Connectors](docs/connectors/README.md).
+- **GPU execution:** GPUs are counted per worker via `nvidia-smi` (`-gpu` filters schedulable devices) and require a registered execution host; no GPU placement on Apple Silicon, and an unplaced local run requesting GPUs fails. The document-intelligence GPU pipeline is declared and placeable, but deterministic tests do not execute a real GPU.
+- **Moving compatibility:** contract-tested from tagged-release wire/record fixtures, not retained old binaries; restoring with an old binary and in-place downgrades are unsupported or refused; restore a verified pre-upgrade backup to roll back. See [Compatibility](docs/reference/compatibility.md).
+- **Deployment and scheduling:** link-local mDNS (`attach` for routed hosts), one daemon per LAN, and no multi-control-plane federation, preemption, autoscaling, or node provisioning; placement uses labels, resources, and scoring, and backfill is explicit.
+- **Artifacts and inputs:** direct `run` artifacts stay in node scratch; only declared durable job artifacts are listed/fetched; inputs are file-scoped (repo + glob) with `sandman watch`, cron, and size triggers.
+
+No feature has recorded L6 release qualification; five have L5 clean-environment operator baselines. See [Compatibility](docs/reference/compatibility.md), [Feature boundaries](docs/architecture/feature-boundaries.md), [Qualification matrix](docs/contributing/qualification-matrix.md), and [Workloads that do not fit](docs/concepts/product-positioning.md#workloads-and-deployments-that-do-not-fit).
 
 ## Documentation
 
