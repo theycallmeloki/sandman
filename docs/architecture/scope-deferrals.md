@@ -16,7 +16,8 @@ the [compatibility support policy](../contributing/compatibility-support-policy.
 the [threat model](../concepts/sandman-threat-model.md), and the
 [qualification matrix](../contributing/qualification-matrix.md). The docs home
 [status legend](../README.md) and each capability page remain authoritative for
-what is supported today.
+what is supported today. Proposal intake and review follow the
+[product proposal guardrails](../contributing/product-guardrails.md).
 
 A deferral here is a scope decision, not a missing implementation or a
 qualification pass. Several areas have bounded or opt-in slices recorded in
@@ -216,6 +217,8 @@ ticket; archive dated planning evidence only when it has lasting provenance
 value. New pages go in the existing reader-journey directory and are linked
 from the [docs home](../README.md) under
 [the navigation guide](../contributing/documentation-style-and-navigation.md#choose-the-directory-and-navigation-home).
+Proposals to add a roadmap or process document are evaluated under the
+[product proposal guardrails](../contributing/product-guardrails.md).
 
 **Activation and review trigger.** A durable decision that needs an ADR; a
 release or operator handoff that requires a dated artifact not expressible in
@@ -420,6 +423,7 @@ boundary changes.
 - [Capability support-matrix schema](../reference/capability-support-matrix-schema.md)
 - [Compatibility support policy](../contributing/compatibility-support-policy.md)
 - [Qualification matrix](../contributing/qualification-matrix.md)
+- [Product proposal guardrails](../contributing/product-guardrails.md)
 - [Documentation history and archive policy](../contributing/documentation-history-policy.md)
 - [Naming and engineering-archive policy](../naming-and-archive-policy.md)
 - [Documentation style and navigation guide](../contributing/documentation-style-and-navigation.md)

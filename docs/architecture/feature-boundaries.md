@@ -13,6 +13,8 @@ design record. It does not implement a deferred item, promote a qualification
 level, close a deferred full-qualification claim, or replace the
 [threat model](../concepts/sandman-threat-model.md), the
 [expansion priorities](expansion-priorities.md#decision-summary), or any ADR.
+Proposal intake and review follow the
+[product proposal guardrails](../contributing/product-guardrails.md).
 
 Related: [threat model](../concepts/sandman-threat-model.md),
 [public/private boundary policy](../contributing/public-private-boundary.md),

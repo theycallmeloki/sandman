@@ -15,7 +15,8 @@ deferral already recorded in the archived
 the [transfer/locality ADR](../adr/0014-transfer-and-locality-decision.md), or the
 [threat model](../concepts/sandman-threat-model.md#the-seven-deferral-conditions-2026-11-24-memo).
 The consolidated implemented-versus-deferred boundary summary for these bets
-is [feature-boundaries.md](feature-boundaries.md).
+is [feature-boundaries.md](feature-boundaries.md). Proposal intake and review
+follow the [product proposal guardrails](../contributing/product-guardrails.md).
 
 > **Implementation status update (2026-12-22):** since this decision record,
 > bounded slices corresponding to all six bets have landed:
@@ -481,4 +482,6 @@ bottleneck, a real multi-team/multi-installation deployment, a second physical
 host/live-cluster qualification, or a concrete operation that the existing
 promotion/quality gates cannot handle). Update the relevant contract/ADR,
 qualification evidence, and this decision record together; do not treat a
-deferred bet as approved by absence of a new decision.
+deferred bet as approved by absence of a new decision. Review scope changes
+and process-document proposals under the
+[product proposal guardrails](../contributing/product-guardrails.md).
