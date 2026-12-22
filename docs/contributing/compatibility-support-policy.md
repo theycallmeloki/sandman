@@ -445,7 +445,9 @@ inspected. Report warnings or failures are stated plainly in
 internal process labels and tracker identifiers do not appear. CI also writes
 a compact human summary to the workflow step summary and uploads the result
 JSON and retained work directory with bounded artifact retention on every
-outcome.
+outcome. `make test-release-notes` (`scripts/release-notes-test.sh`) covers the
+user-facing rendering of the report summary and report-derived known
+limitations offline against fixture data.
 
 ### 5.4 Naming direction
 

@@ -220,6 +220,15 @@ jobs:
         timeout-minutes: 10
         run: make test-compatibility-binary
 
+      # Release-note generation, internal terminology filtering/translation,
+      # product false-positive preservation, and verified-combinations section
+      # rendering (scripts/release-notes-test.sh). Deterministic and offline:
+      # temporary git fixture repository and local JSON fixtures only; no
+      # network or release side effects.
+      - name: Release notes and compatibility publication tests
+        timeout-minutes: 10
+        run: make test-release-notes
+
       # Bounded qualification benchmark profile (docs/contributing/benchmarks.md): bounded
       # smoke fixtures (large-object/small-file transfer, indexed recovery,
       # index/query, and operations workloads) evaluated against

@@ -19,9 +19,10 @@
 # fault-injection fixtures, lifecycle models, long-chain workflow invariants,
 # local-first offline quickstart smoke, JSON contracts, dataset contract and
 # drift fixtures, architecture boundaries, compatibility matrix,
-# released-binary compatibility harness self-test, bounded qualification
-# benchmark profile, reference document-intelligence workflow, benchmark
-# history tool tests, qualification registry/matrix freshness checks, and
+# released-binary compatibility harness self-test, release-note generation and
+# compatibility publication tests, bounded qualification benchmark profile,
+# reference document-intelligence workflow, benchmark history tool tests,
+# qualification registry/matrix freshness checks, and
 # smoke/full/qualification benchmark budget config validation). The reference
 # workflow requires python3. The network/Docker
 # released-binary matrix (make test-compatibility-releases / the
@@ -167,6 +168,7 @@ if command -v go >/dev/null 2>&1; then
   run_make_gate "architecture boundary tests" test-architecture
   run_make_gate "compatibility matrix" test-compatibility
   run_make_gate "released-binary compatibility harness self-test" test-compatibility-binary
+  run_make_gate "release-note generation and compatibility publication tests" test-release-notes
   run_make_gate "bounded qualification benchmark profile" benchmark-qualification
   run_make_gate "benchmark history tool tests" test-benchmark-history
   run_make_gate "reference document-intelligence workflow" test-reference-document-intelligence
