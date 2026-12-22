@@ -293,7 +293,7 @@ envelope with stable codes such as `invalid_workspace`,
 
 **The workspace/environment model remains an ownership and configuration
 scope; in opt-in `rbac` mode it also supplies authorization scope on routes
-with coverage, but it is not physical tenant isolation.** The consolidated M13
+with coverage, but it is not physical tenant isolation.** The consolidated
 identity, approval, storage, replication, federation, and capacity boundary
 record is [feature-boundaries.md](feature-boundaries.md) (see its
 [identity and access](feature-boundaries.md#identity-and-access) section). In the

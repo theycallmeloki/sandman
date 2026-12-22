@@ -27,7 +27,7 @@ rollback, firewall runbook) and `deploy/ops/sandman-fabric-firewall.sh`
 `deploy/k8s/README.md`. The workspace/environment ownership model is a
 scoping model only and does not change this trust boundary; see
 [../workspace-model.md](../workspace-model.md#identity-rbac-and-multi-tenancy-boundary).
-The consolidated M13 implemented-versus-deferred boundary record (identity,
+The consolidated implemented-versus-deferred boundary record (identity,
 approvals, shared object storage, replication, federation, capacity) is
 [../feature-boundaries.md](../feature-boundaries.md).
 

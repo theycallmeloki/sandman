@@ -73,8 +73,12 @@ scripts/check-lifecycle-docs-policy.sh --static-only   # or: make check-lifecycl
 
 The deterministic lifecycle/state documentation policy gate checks the
 fixed lifecycle/state document set for existence, required anchors,
-resolving relative links, and bounded Go sync guards; CI runs the full gate
-in `.github/workflows/go.yml`.
+resolving relative links, and bounded Go sync guards, and runs the
+terminology guard `scripts/check-terminology.sh` over current user docs and
+product CLI/description strings; CI runs the full gate in
+`.github/workflows/go.yml`. Narrow terminology allowlist exceptions are in
+`scripts/terminology-allowlist.txt` with rationale, owner, and removal
+condition; its self-test is `scripts/check-terminology-test.sh`.
 
 Current product docs and code name behavior, contracts, and versions, not
 development history (audit rounds, milestone codes, bead IDs, or process
@@ -111,8 +115,8 @@ Before publish, the workflow runs:
 
 - hygiene: public/private boundary check, secret scan, qualification
   registry declarations, and qualification matrix freshness;
-- M10 qualification gates (correctness, revision-assessment, promotion);
-- M11 qualification gates (deep-check, backup property/fault-injection,
+- qualification gates for correctness, revision-assessment, and promotion;
+- qualification gates for deep-check, backup property/fault-injection,
   workflow invariants, contract/compatibility harnesses, bounded benchmark
   and transfer-fault profile, benchmark history tool tests).
 

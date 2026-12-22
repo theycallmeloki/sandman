@@ -343,7 +343,7 @@ makes `maxFailureRatio` (and file/path/check expectations) evaluate the actual
 failed-datum proportion even though execution marks the job failed:
 `failed datums / total datums`, where total includes the job's datum set.
 Cancelled/killed jobs keep all-or-nothing empty output; deadline expiry keeps
-its deterministic `killed` precedence over quality (`sandman-bhn`), and
+its deterministic `killed` precedence over quality, and
 timeout settlement never evaluates or publishes partial output.
 
 The combined dimensions behave as follows (the job state remains execution's

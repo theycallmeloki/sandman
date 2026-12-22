@@ -155,6 +155,6 @@ retry fencing, redaction, and untrusted-tier security boundaries.
 - Result log text is bounded and never stored in audit, but the prototype
   does not implement semantic redaction of transform-produced log content;
   no secret values are delivered by the prototype.
-- This prototype does not satisfy the M13 activation triggers, threat-model
+- This prototype does not satisfy the federation activation triggers, threat-model
   update, live multi-host/live-cluster qualification, or independent security
   review required before production federation.

@@ -194,7 +194,7 @@ connector.
 | [Architecture](architecture.md) | Current | Control plane, worker fleet, state, and request flow overview. |
 | [runJob orchestration boundary](architecture-runjob.md) | Current | How one job is coordinated after dispatch and where responsibilities stop. |
 | [Correctness invariants](correctness-invariants.md) | Current (policy-protected) | Behavioral contracts across daemon, client, CLI, storage, and lifecycle. |
-| [Lifecycle state-machine models](lifecycle-models.md) | Current (policy-protected) | Reusable lifecycle model definitions, state machines, and properties (M6). |
+| [Lifecycle state-machine models](lifecycle-models.md) | Current (policy-protected) | Reusable lifecycle model definitions, state machines, and properties. |
 | [Persistence write classification](persistence-classification.md) | Historical / audit inventory | Inventory of on-disk persistence calls and write classifications. |
 | [Durable minimal producer disposition](producer-disposition-design.md) | Proposed / design | Design and schema for the durable producer-disposition record and lifecycle. |
 | [Optional message-broker adapter](broker-adapter.md) | Bounded / implementation spike | Adapter boundary and shipped spike for an optional message broker. |
@@ -285,7 +285,7 @@ requirement.
 | --- | --- | --- |
 | [Operational benchmarks](benchmarks.md) | Current (harness) | Reproducible benchmark harnesses for operational workloads. |
 | [Benchmark baseline history](benchmark-history.md) | Current (history tooling) | Release-over-release benchmark baseline history tooling and workflow. |
-| [Benchmark baselines — M6 audit 7.4](benchmark-baselines.md) | Historical / evidence | Dated initial measured baselines for large-scale workloads. |
+| [Benchmark baselines](benchmark-baselines.md) | Historical / evidence | Dated initial measured baselines for large-scale workloads. |
 
 ## Audits and historical records
 
@@ -296,8 +296,8 @@ user documentation unless a live policy links them.
 
 | Document | Status | What it covers |
 | --- | --- | --- |
-| [Docs tree reachability audit](audits/docs-tree-reachability-audit.md) | Historical / analysis (C1) | Docs link graph, duplication/overlap analysis, target structure, and staged migration map. |
-| [Repository terminology inventory](audits/repository-terminology-inventory.md) | Historical / analysis (B1) | Inventory and mapping of audit rounds, milestones, bead IDs, and process artifacts. |
+| [Docs tree reachability audit](audits/docs-tree-reachability-audit.md) | Historical / analysis | Docs link graph, duplication/overlap analysis, target structure, and staged migration map. |
+| [Repository terminology inventory](audits/repository-terminology-inventory.md) | Historical / analysis | Inventory and mapping of audit rounds, milestones, bead IDs, and process artifacts. |
 
 ### Permanent regression and fixture maps
 
@@ -306,9 +306,9 @@ or policy anchors, not point-in-time evidence.
 
 | Document | Status | What it covers |
 | --- | --- | --- |
-| [Historical-execution fixtures](historical-execution-fixtures.md) | Current (fixture map) | Reproduction fixtures for findings B1-B10. |
+| [Historical-execution fixtures](historical-execution-fixtures.md) | Current (fixture map) | Reproduction fixtures for historical-execution correctness. |
 | [Historical-execution regressions](historical-execution-regressions.md) | Current (fixture map; policy anchor) | Consolidated cross-feature regression and fixture evidence; referenced by `correctness-invariants.md`. |
-| [Promotion-quality-recovery fixtures](promotion-quality-recovery-fixtures.md) | Current (fixture map) | Reproduction fixtures for C1-C8, revision assessment, and qualification surfaces. |
+| [Promotion-quality-recovery fixtures](promotion-quality-recovery-fixtures.md) | Current (fixture map) | Reproduction fixtures for promotion, quality, recovery, revision assessment, and qualification surfaces. |
 
 ### Engineering archive
 

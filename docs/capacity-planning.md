@@ -4,7 +4,7 @@ The capacity report projects resource pressure from a point-in-time snapshot
 of the daemon, worker fleet, queue, storage, cache, and quotas. It is
 available at `GET /api/v1/capacity` (alias `GET /api/v1/capacity/report`) and
 through `sandman capacity report [--json]`. The implemented-versus-deferred
-M13 capacity boundaries (history, forecast, predictive scheduling,
+capacity boundaries (history, forecast, predictive scheduling,
 autoscaling, federation) are in [feature-boundaries.md](feature-boundaries.md#capacity-management).
 
 The bounded, opt-in capacity management slice lives in one control plane

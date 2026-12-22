@@ -7,6 +7,8 @@
 #   - relative Markdown links in those docs resolve to repository files;
 #   - required policy anchors are documented (the bounded lifecycle CI profile
 #     and the generated state-ownership sync/regeneration command);
+#   - the deterministic terminology guard checks current user docs and product
+#     strings/CLI descriptions for development-history naming;
 #   - unless --static-only is passed, bounded Go sync/alignment guards run to
 #     keep the lifecycle models and the generated state-ownership doc in sync
 #     with their code.
@@ -26,7 +28,7 @@ for arg in "$@"; do
   case "$arg" in
     --static-only) static_only=1 ;;
     -h|--help)
-      sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -119,6 +121,10 @@ check_doc_links() {
 for doc in "${required_docs[@]}"; do
   [ -f "$doc" ] && check_doc_links "$doc"
 done
+
+echo "lifecycle-docs-policy: running terminology guard"
+scripts/check-terminology.sh \
+  || fail "terminology guard failed (name active product surfaces by behavior/contract/version; see docs/naming-and-archive-policy.md)"
 
 if [ "$static_only" -eq 1 ]; then
   echo "lifecycle-docs-policy: static checks only (--static-only; Go sync guards skipped)"
