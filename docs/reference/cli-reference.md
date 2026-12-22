@@ -1,5 +1,8 @@
 # CLI reference
 
+Status: Stable — current CLI verb, flag, address, and output contract for the
+documented product surfaces.
+
 Every API operation has a CLI verb. `-addr` selects the control plane (or
 `SANDMAN_ADDR`) and works in leading position or after the verb. When the
 daemon requires HTTP Basic Auth, pass `-auth-user` with either
@@ -134,6 +137,43 @@ sandman context trace --pack ./context --claim dataset.example.quality
 
 See [context-packs.md](../guides/context-packs.md) for the pack contract, pipeline
 preflight `requires`, and the daemon's read-only MCP tools.
+
+### Bounded capability and security verbs
+
+These opt-in/bounded surfaces have their own authoritative contracts; commands
+use the same `-addr`, auth flags, JSON envelope, redaction, and exit-code
+conventions as the rest of the CLI:
+
+```sh
+# Opt-in rbac identity/sessions/OIDC (see operations/authentication.md)
+sandman access whoami|list|grant|revoke
+sandman user create|list|suspend|restore|delete|identities|unlink
+sandman service-account create|list|delete
+sandman token create|list|revoke|rotate
+sandman session list|rotate|logout
+sandman invite create|list|revoke|redeem
+sandman provider create|update|list|show|enable|disable|delete
+
+# Bounded approval/risk-gate requests (see guides/promotion.md and feature-boundaries.md)
+sandman promote approval request|list|show|approve|reject|cancel|revoke
+
+# Bounded selected replication path (see guides/dataset-replication.md)
+sandman replication installation|status|peer|grant|link|revision|import|tombstone ...
+
+# Opt-in filesystem object-store mirror (see operations/shared-object-storage.md)
+sandman object-store status|config|set|migrate|verify|rollback
+
+# Read-only in-process federation prototype status (see architecture/federated-execution-prototype.md)
+sandman federation status
+
+# Capacity report/history/config/sample (see operations/capacity-planning.md)
+sandman capacity report|history|config|set|sample
+```
+
+The exact JSON shapes for shared capacity/approval/promotion contracts are in
+[json-contracts.md](json-contracts.md); capability maturity and non-claims for
+the bounded slices are in
+[feature-boundaries.md](../architecture/feature-boundaries.md).
 
 Transfers over a megabyte show progress on stderr when stderr is a
 terminal (`--no-progress` disables); stdout stays clean for scripts.

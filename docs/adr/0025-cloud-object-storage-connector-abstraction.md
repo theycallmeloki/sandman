@@ -74,6 +74,10 @@ user-supplied provider code.
 - Provider-specific authentication does not require exporting long-lived HMAC
   keys where the provider supports workload identity or federated credentials;
   resolved credentials are attempt-scoped and never persisted or returned.
+  The bounded GCS/Azure drivers implement service-account JSON, SAS, and
+  Entra client-secret authentication; ambient workload identity is not
+  implemented and remains an explicit provider extension
+  ([cloud object storage connectors](../connectors/cloud-object-storage-connectors.md)).
 
 ### 3. The shared core keeps all correctness guarantees
 

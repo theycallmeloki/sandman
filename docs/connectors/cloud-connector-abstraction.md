@@ -491,12 +491,14 @@ configured feature is unavailable.
 
 ### 8. Consequences and follow-up ownership
 
-- This note is design-only; implementation artifacts (separate beads) would
-  add the shared object-store driver/adapter package, provider config/secret
-  resolution, GCS and Azure drivers, S3 driver compatibility refactor,
-  S3-compatible profiles, contract fixtures/emulators, docs/operator guides,
-  and optional real-cloud qualification. No code or shared core protocol
-  change is part of `sandman-e1z`.
+- This note remains the design rationale; the bounded driver/adapter
+  implementation landed as [ADR 0025](../adr/0025-cloud-object-storage-connector-abstraction.md)
+  and the native GCS/Azure Blob drivers are documented in the
+  [cloud object-storage connector operator guide](cloud-object-storage-connectors.md)
+  with in-process fake-server contract tests. Provider workload/ambient
+  identity (beyond service-account JSON/SAS/Entra client-secret auth), real
+  cloud qualification, and any multi-provider behavior beyond the documented
+  drivers are not implemented and remain out of scope.
 - The shared core's contract remains the authority: new providers must pass
   ADR 0008's schema, secret, checkpoint/commit crash, bounds, redaction,
   branch-conflict, and publication-delivery tests before being documented as

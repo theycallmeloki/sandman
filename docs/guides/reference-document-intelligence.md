@@ -1,25 +1,33 @@
 # Document-intelligence production reference project
 
-Status: Stable — current production reference-project contract with a checked-in
-bounded CPU/golden CI lane; GPU execution, MinIO, and container-image lanes
-remain explicitly unclaimed by the standard runner.
+Status: Preview — design contract for the document-intelligence production
+reference project with a checked-in, continuously tested bounded CPU/golden
+lane (fixtures, deterministic stages, process-backend stage chain, and
+search-api); GPU execution, the MinIO connector lane, and pinned
+container-image lanes remain unclaimed design targets and are not executed by
+the checked-in workflow.
 
-This document specifies the continuously tested production reference project
-for document ingestion, OCR/extraction, normalization, chunking, GPU
-embeddings, quality/quarantine, promotion/rollback, historical backfill, and
-search serving. It is the design contract for `sandman-6au`, `sandman-gtz`,
+This document specifies the design contract for a continuously tested
+production reference project covering document ingestion,
+OCR/extraction, normalization, chunking, GPU embeddings,
+quality/quarantine, promotion/rollback, historical backfill, and search
+serving. It is the design contract for `sandman-6au`, `sandman-gtz`,
 `sandman-p7y`, `sandman-6do`, and `sandman-828`, and complements
 [ADR 0008](../adr/0008-source-connectors.md), [project definitions](project-definition.md),
 [quality gates](../reference/quality-gates.md), [promotion](promotion.md),
 [backfill](backfill.md), and [worker placement](../operations/worker-placement.md).
 
-The reference is a real, deployable project, not a mock or a single template:
-it uses real PDF/image fixtures, pinned container images and model artifacts,
-a filesystem importer and the S3/MinIO connector for ingestion, CPU OCR and
-normalization workers, a GPU embedding worker, Sandman quality gates and
-quarantine, branch promotion and rollback, durable historical backfill, and a
-live search HTTP service. Every stage has reproducible expected outputs and
-continuous CI checks that fail on regression.
+The checked-in slice is a real, bounded reference project, not a mock: it
+uses deterministic PDF/image fixtures and model artifacts, a filesystem
+importer, CPU extraction/normalization/chunking/index stages, a GPU-placed
+(`placement: gpu`, `requests.gpu: 1`) embedding declaration exercised through
+its CPU test overlay, Sandman quality gates and quarantine, branch promotion
+and rollback, and a live search HTTP service. The full deployment shape
+(pinned container images, S3/MinIO ingestion, and a real GPU embedding
+worker) is a design target; the bounded lane validates declarations/placement
+plans and never fabricates GPU execution. Every checked-in stage has
+reproducible expected outputs and continuous CI checks that fail on
+regression ([qualification registry](../qualification-registry.json)).
 
 Operator walkthrough: see
 [reference-document-intelligence-runbook.md](../operations/reference-document-intelligence-runbook.md)
@@ -169,10 +177,13 @@ connector targeting `documents-raw@master` with `pathPrefix: docs`,
 include patterns for `.pdf/.png/.jpg/.jpeg`, `versioning: required`,
 `onDelete: delete`, and secret references (`minio-access-key`,
 `minio-secret-key`, optional `minio-session-token`) with no inline values.
-A MinIO integration lane uploads the same fixture objects under a prefix and
-asserts the produced `documents-raw` tree layout/digests match the
-filesystem importer snapshot (connector manifest provenance differs by
-source type/run metadata; document content layout is identical).
+The design's planned MinIO integration lane would upload the same fixture
+objects under a prefix and assert the produced `documents-raw` tree
+layout/digests match the filesystem importer snapshot (connector manifest
+provenance differs by source type/run metadata; document content layout is
+identical). That lane is a design target, not implemented by the checked-in
+workflow; the bounded lane validates the connector declaration/configuration
+only and uses the filesystem importer for execution.
 
 ## 3. Stage specifications
 
@@ -385,14 +396,12 @@ required beyond Sandman dedup/input cache, but the output records make cache
 key correctness explicit.
 
 Determinism: the canonical JSON vector and `vectorSha256` are exact golden
-outputs on the pinned CPU reference implementation and the pinned GPU CI
-runner image. Cross-device tests compare each vector component and duplicate
-query embeddings with `maxAbsDiff <= 2e-3` and cosine similarity >= 0.9999;
-exact hash mismatch on a changed GPU/driver/image is a reviewed golden
-update, not silently tolerated. CPU CI uses the test-only `ci/cpu-overlay`
-project that runs the same model artifacts/scripts with `placement: cpu` and
-no GPU request (same outputs within the documented tolerance); production
-never falls back to CPU when `gpu` placement is unavailable.
+outputs on the pinned CPU reference implementation (`ci/cpu-overlay` runs the
+same model artifacts/scripts with `placement: cpu` and no GPU request).
+Cross-device comparison targets (`maxAbsDiff <= 2e-3`, cosine similarity >=
+0.9999) and a pinned GPU CI runner image are design targets; no GPU runner is
+wired into default CI and no GPU execution is claimed. Production never falls
+back to CPU when `gpu` placement is unavailable.
 
 Quality block: `minFiles: 1`, `requiredPaths`: embeddings + manifest per doc,
 `maxFailureRatio: 0`, custom check `embed-contract`
@@ -543,8 +552,10 @@ sandman promote apply search-index@candidate --to search-index@production \
 
 ## 5. Resource placement and deployment
 
-Placement labels and worker roles are explicit; placement failures are
-tested, not silently deferred:
+Placement labels and worker roles are explicit; the bounded lane validates
+declared placement/resource plans and unplaceable reasons, while live
+GPU/serving-worker failure drills remain design targets and are not claimed
+as executed:
 
 | Role | Worker | Labels | Pipelines | Resource requests (limits) | Image |
 |---|---|---|---|---|---|
@@ -560,13 +571,16 @@ tested, not silently deferred:
 - `images.lock.json` records each image's full digest and build provenance
   (base image digest, package archive hashes, model artifact hashes,
   entrypoint/script hashes). Project files reference pinned digests, not
-  mutable tags; CI verifies the lock matches running images. Model/tool
-  updates require updating lock, pipelines/version, regenerating goldens
-  with recorded reason, and backfill where historical outputs change.
-- CPU/GPU/serving workers may be separate hosts or processes in CI; tests
-  assert placement decisions and run on the matching worker, never on the
-  control-plane local fallback for placed pipelines. GPU worker drain/undrain
-  and restart are covered in failure drills.
+  mutable tags; the design requires CI to verify the lock matches running
+  images, but the checked-in bounded lane uses fixture/process execution and
+  does not build or run container images. Model/tool updates require updating
+  lock, pipelines/version, regenerating goldens with recorded reason, and
+  backfill where historical outputs change.
+- CPU/GPU/serving workers may be separate hosts or processes in the full
+  deployment design; the checked-in bounded lane asserts placement decisions
+  and runs only the process-backend CPU stages, never GPU work. GPU worker
+  drain/undrain and restart failure drills remain design targets and are not
+  claimed by the checked-in workflow.
 - Storage: raw fixtures and derived repos are ordinary repositories (blob
   dedup across snapshots); quarantine commits retained as evidence; model
   artifacts are baked into images (not fetched/stored per run); job
@@ -602,10 +616,11 @@ Golden rules:
   manifests/documents, file tree digest = SHA-256 over sorted
   `(relative path, size, content SHA-256)` of all files in a stage output.
   Deterministic files never include timestamps/random IDs.
-- Vector comparisons: exact hash on the pinned CPU oracle and pinned GPU CI
-  runner image; cross-backend checks use component `maxAbsDiff <= 2e-3` and
-  cosine similarity >= 0.9999. Search results compare ordered IDs and
-  rounded scores within `1e-4`; top-1 document is exact.
+- Vector comparisons: exact hash on the pinned CPU oracle (the checked-in
+  golden lane); a pinned GPU CI runner image and cross-backend tolerance
+  checks (`maxAbsDiff <= 2e-3`, cosine similarity >= 0.9999) are design
+  targets, not executed in the checked-in workflow. Search results compare
+  ordered IDs and rounded scores within `1e-4`; top-1 document is exact.
 - `expected/outcomes.json` is the single source for `sandman-6do` assertions:
   live flow (raw-1→raw-2→raw-3) waits for each stage candidate, verifies
   quality, promotes, verifies golden tree digests/counts; model v1→v2 switch
@@ -700,7 +715,9 @@ deterministic ingest/extract/normalize/chunk/embed/search-index trees,
 quality contracts and degraded failures, placement-plan checks for declared
 CPU/GPU placement (with no GPU execution fabricated), the process-backend
 CPU stage chain, embedding cache/model v1-v2 switch, and live `search-api`
-serving/error/reload checks. The root Go fixture
+serving/error/reload checks. The design's S3/MinIO connector lane, pinned
+container-image build/run lane, and GPU worker lane are not wired by this
+workflow or the bounded script. The root Go fixture
 `TestReferenceDocumentIntelligence...` covers quality quarantine,
 promotion/rollback, and search-api reload/serving and runs in the Go
 workflow's root test step. The target is also part of `make release-qualify`
@@ -716,7 +733,9 @@ pinned base/model/image digests, temporary daemon state/prefix per test,
 dynamic free ports, per-step timeouts, `-count=1`/no retries on assertions,
 and cleanup of daemon/workers/containers on exit.
 
-Required lanes and checks:
+Design target lanes and checks (only the bounded CPU/golden lane is checked
+in and executed today; the remaining lanes are design targets and explicitly
+unclaimed):
 
 1. **Unit/golden lane (CPU, no daemon):** run stage scripts (`extract`,
    `normalize`, `chunk`, CPU embed oracle, `search-index`) directly on
@@ -737,20 +756,19 @@ Required lanes and checks:
    refusal; model v1→v2 switch via CPU overlay; rollback drill; serving
    `/healthz`, `/v1/status`, `/v1/search` golden queries, `/v1/documents`,
    error paths; restart recovery and replay; backfill of raw history using
-   the staged script; S3/MinIO connector lane against a local MinIO/fake
-   S3-compatible server uploading fixtures and asserting tree parity and
-   crash/resume/idempotency points. Store logs/JSON evidence artifacts on
-   failure.
-3. **Reference GPU lane (required on merge queue/release runner with the
-   `gpu` worker label):** runs the production `projects/embed/sandman.yaml`
-   (placement `gpu`, `requests.gpu: 1`) end to end, verifies placement on
-   the GPU worker via explain, exact golden hashes on the pinned runner
-   image and cross-backend vector tolerance, model v1/v2 vector outputs,
-   cache hits, backfill + promotion/rollback, and search API results. The
-   GPU lane is marked required for release qualification; missing GPU
-   capability fails qualification rather than reporting success. The CPU
-   end-to-end lane remains required on every PR so ordinary development
-   cannot break the workflow.
+   the staged script. A future S3/MinIO connector lane (against a local
+   MinIO/fake S3-compatible server) is a design target not implemented by
+   the checked-in script. Store logs/JSON evidence artifacts on failure.
+3. **Reference GPU lane (design target; not wired or claimed):** planned
+   execution of the production `projects/embed/sandman.yaml` (placement
+   `gpu`, `requests.gpu: 1`) on a runner with a `gpu` worker would verify
+   placement on the GPU worker via explain, exact golden hashes on a pinned
+   runner image and cross-backend vector tolerance, model v1/v2 vector
+   outputs, cache hits, backfill + promotion/rollback, and search API
+   results. No GPU lane currently exists in CI or release qualification;
+   default CI executes no GPU work and missing GPU capacity is not reported
+   as a qualification pass. The bounded CPU lane remains the required PR
+   check.
 4. **Regression gates:** any golden tree/vector/search mismatch, quality
    gate bypass, promotion of failed/quarantined producer, rollback failure,
    duplicate commit after restart, secret sentinel appearance, placement
@@ -767,7 +785,7 @@ Required lanes and checks:
 | `sandman-6au` | Fixtures/SHA256SUMS; `doc-tools` image; `extract` project/scripts/schema/quality; filesystem importer; raw golden outputs; CPU placement; failure fixtures and extraction tests. | `sandman validate` passes; fixed fixtures produce exact golden extract outputs; corrupt/encrypted fail deterministically; degraded low-confidence quarantines; filesystem ingest raw-1/2/3 snapshots; placement on `cpu` worker. |
 | `sandman-gtz` | `normalize`, `chunk`, `embed` projects/scripts/model registry/pinned model artifacts/GPU placement/CPU CI overlay; deterministic normalization/chunking/vectors; dedup/cache-hit and model v1/v2 switching tests. | Exact golden normalized/chunk outputs and IDs; model v1 dim 64/v2 dim 96 exact CPU oracle/vector tolerance on GPU; repeated run cache hit; model switch produces new outputs without v1 reuse; GPU placement explains. |
 | `sandman-p7y` | `search-index` and `search-api` projects/services; quality checks/quarantine config; promotion C1 evidence checks; rollback; serving API endpoints and reload; backfill driver and model-version backfill scenario. | Quality reject/quarantine prevents promotion; index golden/counts; promotion plan/apply/rollback with audit and serving reload; search golden queries/errors; staged backfill over raw history succeeds and final index promotable/rollbackable. |
-| `sandman-6do` | `tools/verify_goldens.py`, `ci/expected-outcomes.json`, CI workflow/make target, CPU/GPU lanes, failure drills, MinIO lane, artifact reporting. | CI runs reference workflow and fails on any injected regression (golden, quality, rollback, restart, duplicate commit, placement, secret leak, determinism); bounded runtime/timeouts; required GPU qualification lane. |
+| `sandman-6do` | `tools/verify_goldens.py`, `ci/expected-outcomes.json`, CI workflow/make target, bounded CPU/golden lane, failure drills, artifact reporting; GPU and MinIO lanes remain design targets. | CI runs the bounded reference workflow and fails on any injected regression (golden, quality, rollback, restart, duplicate commit, placement, secret leak, determinism); bounded runtime/timeouts. No GPU or MinIO qualification lane is wired or claimed. |
 | `sandman-828` | Operator runbook/README referring to this spec: bootstrap, workers/labels, images/models, live flow, backfill, rollback, quarantine cleanup, CI run and troubleshooting ([operator runbook](../operations/reference-document-intelligence-runbook.md), [asset README](../../examples/document-intelligence/README.md)). | Documented commands reproduce the golden workflow on a clean deployment with required workers. |
 
 ---
@@ -776,13 +794,15 @@ Required lanes and checks:
 
 - The reference fixtures and tiny `mini-embed` models are small deterministic
   models for reproducible integration testing; they are not production-grade
-  OCR/LLM quality claims. The production shape (real PDFs/images, pinned
-  image/model artifacts, GPU embedding placement, quality gates,
-  promotion/rollback, backfill, serving, failure recovery) is what is
-  demonstrated and continuously qualified.
+  OCR/LLM quality claims. The bounded checked-in lane demonstrates fixture
+  ingestion, deterministic CPU stages, GPU placement declarations, quality
+  gates, promotion/rollback, backfill, serving, and failure recovery; real
+  GPU execution, pinned container-image execution, and MinIO connector lanes
+  remain design targets and are not qualified or claimed.
 - No external network access, model downloads, cloud credentials, or
-  third-party OCR API is required at runtime or in default CI (MinIO lane is
-  local/self-contained).
+  third-party OCR API is required at runtime or in default CI. The design's
+  MinIO lane would be local/self-contained, but it is not implemented in the
+  checked-in workflow.
 - Search serving is an in-memory exact cosine reference index over the
   promoted dataset; approximate vector databases, multi-tenant authz, and
   streaming ingestion are out of scope for this reference.

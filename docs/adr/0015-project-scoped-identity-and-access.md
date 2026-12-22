@@ -43,9 +43,16 @@
 This ADR fixes the design for project-scoped identity, roles, and access
 policies so the deferred prerequisite in
 [expansion-priorities.md](../architecture/expansion-priorities.md#2-deferred-identity--project-scoped-access)
-can be implemented coherently if a threat-model trigger fires. It is
-**design-only**: it does not enable authorization, add endpoints or schemas,
-change the seven deferral conditions, or promote any qualification level.
+can be implemented coherently if a threat-model trigger fires. This document
+remains the design contract for the full identity/RBAC boundary; it does not
+change the seven deferral conditions or promote any qualification level. A
+bounded opt-in `rbac` slice (local principals, service accounts, hashed
+tokens, scoped `workspaces/access.json` bindings, in-memory sessions/OIDC,
+partial route authorization, and actor-attributed audit) now exists and is
+documented in
+[feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access)
+and [ADR 0016](0016-multiuser-sessions-oidc.md); full route coverage, TLS,
+tenancy, and qualification remain deferred.
 
 The decision is:
 
@@ -108,18 +115,19 @@ success.
 
 ## Context and evidence
 
-### Current single-principal model
+### Original single-principal baseline (before the bounded `rbac` slice)
 
-The repository has a complete workspace/environment ownership model but no
-per-principal authentication or authorization:
+The following records the design-time baseline; the bounded opt-in `rbac`
+slice now adds `workspaces/access.json`, the `/access` API, 401/403/404
+semantics on wired routes, scoped service/session tokens, and audit
+attribution (with partial route coverage; see
+[feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access)).
+At design time the repository had a complete workspace/environment ownership
+model but no per-principal authentication or authorization:
 
 - The workspace model is an ownership, configuration, policy, quota, and
   health scope, not an access-control boundary
   ([workspace-model.md](../concepts/workspace-model.md#identity-rbac-and-multi-tenancy-boundary)).
-  There is no `workspaces/access.json`, no `/api/v1/workspaces/{name}/access`
-  endpoint, no 403 permission error, no cross-workspace denial, and no
-  per-workspace filtering as authorization
-  ([workspace-model.md](../concepts/workspace-model.md#apis-and-cli)).
 - Exclusive ownership exists only for repositories, pipelines, and
   deployments under `<state>/workspaces/ownership.json`; resources without an
   explicit owner resolve to implicit `default/default`
@@ -135,7 +143,13 @@ per-principal authentication or authorization:
   ([workspace-model.md](../concepts/workspace-model.md#project-bindings-contexts-and-environment-selection),
   [workspace.schema.json](../workspace.schema.json)).
 
-### Authentication and transport boundaries in this tree
+### Authentication and transport boundaries at design time
+
+The bounded opt-in `rbac`/session/OIDC slice now implements explicit auth
+modes (`disabled`, `legacy-basic`, `rbac`) as documented in
+[authentication.md](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional);
+the transport and worker boundary statements below remain current (no TLS,
+no per-worker identity, shared optional worker token).
 
 - `auth.go` implements one optional global HTTP Basic Auth credential pair.
   Auth is disabled by default; when enabled, a correct credential is the one
@@ -166,12 +180,15 @@ per-principal authentication or authorization:
 
 - Mutation audit (`audit.go`) is append-only JSONL at
   `<state>/audit/mutations.jsonl` (0700 dir, 0600 file), best-effort, and
-  records only `timestamp`, `operation`, `method`, `path` (no query),
+  records `timestamp`, `operation`, `method`, `path` (no query),
   `source_ip` (transport-level `RemoteAddr`, forwarding headers ignored),
-  `status`, and `duration_ms`. It records mutating HTTP methods except
+  `status`, and `duration_ms`, plus actor/principal,
+  workspace/environment/project, and decision attribution where
+  authentication/identity is wired (the bounded slice records the legacy
+  compatibility principal and wired operator principals; complete route
+  coverage remains partial). It records mutating HTTP methods except
   read-only `POST /api/v1/promotions/plan` and `POST /api/v1/check/deep`
-  (`api.go`). It has no principal, workspace, environment, or project fields,
-  no read logging, and no endpoint exposing the log.
+  (`api.go`). It has no read logging and no endpoint exposing the log.
 - The durable event bus (`event-bus.schema.json`, [events.md](../reference/events.md)) has
   envelope fields `workspace` and `environment` and an optional `actor` with
   `kind` in `system|operator|worker|connector|schedule`, plus `id` and
@@ -192,8 +209,9 @@ per-principal authentication or authorization:
   creation time; values are never returned and are excluded from backups
   (`api.go`, [state-ownership.md](../operations/state-ownership.md#daemon-state-directory-state)).
   Connectors, notifications, event subscriptions, and pipelines reference
-  secret names (`secretRef`), but there is no workspace ownership metadata on
-  secrets and no cross-workspace resolution check
+  secret names (`secretRef`); secret ownership remains a global flat store
+  without complete per-workspace ownership metadata or authorization checks
+  (the bounded `rbac` route authorization is partial)
   ([project-definition.md](../guides/project-definition.md#secrets),
   [security/sandman-threat-model.md](../concepts/sandman-threat-model.md#principal-risks)).
 - Workspace `policies`, `quotas`, `retention`, `attribution`, and `health`
@@ -268,19 +286,23 @@ fires.
 - No TLS termination in the daemon, no mTLS, no per-worker identity, no
   authentication of the text protocol or worker `/exec` beyond the existing
   shared worker token, no forward-proxy trusted-header authentication in v1,
-  no SCIM/group auto-provisioning by default, no cross-daemon federation, no
-  replication, no shared distributed storage, no runtime multi-stage
-  approvals, no custom policy/ABAC language, no secret-value read API, no
-  quota/retention policy-semantics change, and no billing.
+  no SCIM/group auto-provisioning by default, no cross-daemon federation or
+  live multi-host replication, no worker direct read/peer transfer of shared
+  storage, no custom policy/ABAC language, no secret-value read API, no
+  quota/retention policy-semantics change, and no billing. Bounded opt-in
+  slices exist for an in-memory federation prototype, selected one-way pull
+  replication, a daemon-written filesystem mirror, and risk gates/durable
+  approvals; none is full activation or a qualification claim
+  ([feature-boundaries.md](../architecture/feature-boundaries.md)).
 - Roles grant **permissions to call operations**; they do not make a
   workspace's data safe from an authorized editor who can define a pipeline
   that exfiltrates data it is permitted to read or from an operator who can
   inspect job inputs/outputs. Secret bindings and transform permissions are
   part of that residual trust.
 - The existing seven deferral conditions remain the operative security
-  boundary until this design is implemented and qualified. Do not treat this
-  document as permission to expose the daemon or rely on workspaces as
-  tenants.
+  boundary until the full design is activated and qualified. Do not treat
+  this document or the bounded `rbac` slice as permission to expose the
+  daemon or rely on workspaces as tenants.
 
 ## Authentication design
 
@@ -1112,10 +1134,13 @@ Implementation acceptance must include, at minimum:
 
 ## Decision record and owner roles
 
-- **Decision:** design contract proposed; implementation is not selected by
-  this bead. The selected M13 bet remains bounded capacity management, and
-  identity/project-scoped access remains the first deferred prerequisite per
-  [expansion-priorities.md](../architecture/expansion-priorities.md).
+- **Decision:** the full design contract remains proposed; a bounded opt-in
+  `rbac` implementation slice is recorded in
+  [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access).
+  Full activation remains the first deferred prerequisite per
+  [expansion-priorities.md](../architecture/expansion-priorities.md), with
+  complete route authorization, TLS, live IdP qualification, and tenancy
+  still deferred.
 - **Owners for activation:** security reviewer/owner + `release owner` +
   architecture owner, with `data owner`/`pipeline owner` input for workspace
   and project policy boundaries; approval roles follow

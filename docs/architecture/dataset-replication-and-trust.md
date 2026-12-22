@@ -67,10 +67,13 @@ implementation must satisfy once its activation gate is met.
 
 ## Summary and decision
 
-**Decision:** if cross-installation dataset replication is implemented, it is
-**one-way, single-writer, immutable-revision replication** with explicit
+**Decision:** the bounded selected path implements
+**one-way, single-writer, immutable-revision pull replication** with explicit
 origin-qualified identity, pinned peer trust, signed manifests, verified
-streamed object transfer, and fail-closed evidence handling.
+streamed object transfer, and fail-closed evidence handling
+([dataset-replication.md](../guides/dataset-replication.md),
+[ADR 0024](../adr/0024-cross-installation-dataset-replication.md)); full
+activation and remaining trust/transport/qualification scope stay deferred.
 
 1. **One authority per repository.** Each replicated repository has exactly
    one authoritative `origin` installation. Replicas are read-only mirrors of
@@ -183,29 +186,37 @@ The repository currently has deliberately single-installation authority:
   reconciliation, and artifact-level fault coverage. Full multi-host/WAN
   measurement is not present ([`streaming-transfer.md`](../contributing/streaming-transfer.md),
   [`adr/0014-transfer-and-locality-decision.md`](../adr/0014-transfer-and-locality-decision.md)).
-- The threat model is a trusted-LAN single-team deployment with optional Basic
-  Auth, an optional shared worker token, no mTLS, no per-principal identity,
-  and an explicit rule that full identity/RBAC/tenancy becomes required when
-  the deployment becomes multi-cluster or multi-tenant
-  ([`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md)).
-- M13 ranks cross-installation replication as deferred and sets its
-  activation trigger and prerequisites: per-installation identity and
-  authorization; explicit ownership, conflict/idempotency/precedence, durable
-  cursor/tombstone/GC, authenticated encrypted transport, outage/split-brain
-  tests, provenance across installations, and operator migration/backup
-  surfaces ([`expansion-priorities.md`](expansion-priorities.md#5-deferred-cross-installation-dataset-replication)).
-
-The design below responds to each prerequisite without pretending they are
-already implemented.
+- The threat model is a trusted-LAN single-team deployment with explicit auth
+  modes including an opt-in bounded `rbac`/session/OIDC slice (partial route
+  authorization), an optional shared worker token, no mTLS, no per-worker
+  identity, and an explicit rule that full identity/RBAC/tenancy becomes
+  required when the deployment becomes multi-cluster or multi-tenant
+  ([`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md),
+  [`feature-boundaries.md`](feature-boundaries.md#identity-and-access)).
+- M13 ranks full cross-installation replication activation as deferred and
+  sets its activation trigger and prerequisites: per-installation identity
+  and authorization; explicit ownership, conflict/idempotency/precedence,
+  durable cursor/tombstone/GC, authenticated encrypted transport,
+  outage/split-brain tests, provenance across installations, and operator
+  migration/backup surfaces
+  ([`expansion-priorities.md`](expansion-priorities.md#5-deferred-cross-installation-dataset-replication)).
+  A bounded selected one-way pull path is now implemented and
+  non-production-qualified in
+  [dataset-replication.md](../guides/dataset-replication.md) and
+  [ADR 0024](../adr/0024-cross-installation-dataset-replication.md); the
+  full design below remains the contract for remaining activation scope.
 
 ## Scope, assumptions, and non-goals
 
 ### Assumptions
 
-- A future implementation has per-installation identity, scoped principals,
-  and the authorization boundary designed in ADR 0013. This design specifies
-  the additive replication peer principal, keys, grants, and transport on top
-  of that boundary; it does not implement ADR 0013.
+- The bounded selected path uses per-installation Ed25519 identity, pinned
+  peers, scoped read-only source grants, and signed manifests as documented
+  in the operator guide. The full design additionally requires the complete
+  scoped principal/RBAC authorization boundary designed in ADR 0013/0015/0016
+  (bounded opt-in `rbac` exists with partial route coverage); this design
+  specifies the additive peer principal, keys, grants, and transport on top
+  of that boundary and does not itself implement full ADR 0013 enforcement.
 - Source and destination run compatible Sandman binaries that negotiate the
   replication protocol explicitly. No compatibility with a nonexistent earlier
   replication protocol is assumed.
@@ -249,8 +260,9 @@ already implemented.
   or automatic re-trigger of local downstream jobs from replicated ref
   observations.
 - Arbitrary user-defined replication plugins/scripts or dynamic loading.
-- Multi-tenant isolation, per-user RBAC enforcement beyond the future peer
-  principal, or internet-facing unauthenticated replication endpoints.
+- Multi-tenant isolation, per-user RBAC enforcement beyond the bounded
+  replication peer grants (which are not per-user principals), or
+  internet-facing unauthenticated replication endpoints.
 
 ## Invariants
 
@@ -444,10 +456,12 @@ enabled by peer discovery or mDNS.
   accepting anything. Bundle encryption keys, if used at rest, are
   operator-managed and never stored in the object store config/state.
 
-### Endpoint sketch (design)
+### Endpoint sketch
 
-Illustrative source-side read endpoints (exact paths/schemas belong to an
-implementation bead and require the future replication API contract):
+The bounded selected path implements these source-side read endpoints under
+`/api/v1/replication/v1/` with schema-versioned contracts in the operator
+guide; peer routes authenticate with scoped read-only grants outside the
+operator session middleware:
 
 | Method/path | Purpose |
 | --- | --- |
@@ -550,12 +564,18 @@ mutation audit.
 
 ## Trust, authentication, keys, principals, and tokens
 
-This section extends the single-installation threat model. It is a required
-precondition, not an existing runtime feature.
+This section extends the single-installation threat model. The bounded
+selected path implements per-installation Ed25519 identity, out-of-band
+pinned peers, scoped read-only source grant hashes, signed manifests, and
+TLS leaf verification (see [dataset-replication.md](../guides/dataset-replication.md));
+the complete principal/RBAC and transport/trust contract below remains the
+full-activation requirement.
 
 ### Principals and authorization
 
-Add a replication peer principal to the future ADR 0013 identity model:
+Add a replication peer principal to the ADR 0013/0015/0016 identity model for
+full activation (the bounded selected path uses additive peer grants and
+does not implement full per-user principals):
 
 - Principals: `peer` (remote installation, identified by installation id +
   pinned key/fingerprint) for replication endpoints; `operator`/`service`
@@ -577,10 +597,10 @@ Add a replication peer principal to the future ADR 0013 identity model:
   promotion, secret access, or job execution.
 - Source tokens/grants are managed by an authorized source principal;
   destination link/peer configuration is managed by an authorized destination
-  principal. All mutations and sync outcomes are appended to the local
-  mutation audit with actor `replication:<peerId>`/local principal, scope,
-  outcome, and no bodies/credentials. Audit attribution requires the future
-  principal model; until then replication implementation remains deferred.
+  principal. In the bounded selected path, local management surfaces use the
+  daemon's authentication boundary and local observation events/audit carry
+  value-free identifiers; full per-principal attribution requires the
+  complete RBAC route/actor model and remains deferred.
 
 ### Keys and signatures
 
@@ -1036,15 +1056,15 @@ Replication must be bounded on both sides and must not starve local work.
   evidence is preserved as opaque/unavailable with a gap, never guessed or
   downgraded. A future schema extension must be additive/versioned and
   mapped explicitly in the replication manifest.
-- **State and migration:** a future implementation declares the
+- **State and migration:** the bounded selected path declares the
   `replication` state root in `internal/stateinventory` (authoritative
   included roots, secret-excluded keys, rebuildable staging/indexes as
   appropriate), registers a `replication` metadata family at version 1 with
   a `0→1` baseline, updates GC/backup/restore/reset/retention/storage
   accounting, and regenerates [`state-ownership.md`](../operations/state-ownership.md).
   Unknown newer replication state is refused (`ErrNewerVersion`), matching
-  [`migrations.md`](../operations/migrations.md); downgrade requires restoring a
-  pre-upgrade backup or keeping the newer binary.
+  [`migrations.md`](../operations/migrations.md); downgrade requires restoring
+  a pre-upgrade backup or keeping the newer binary.
 - **Backup/restore:** include authoritative peer/installation public
   records, link config (secret refs only), cursors, replica records/evidence,
   tombstones, imports, and journals; exclude private keys, token values, and
@@ -1092,29 +1112,34 @@ multi-cluster trigger and full identity/RBAC work
 | Tampered/forged quality/contract/assessment evidence | SHA-256/record/evidence anchors, subject binding, origin qualification, fail-closed verification, local re-evaluation option, imported assessments not auto-trusted | Cryptographic verification proves origin integrity/hash, not correctness of evaluator logic or source policy; local review/evaluation remains necessary |
 | SSRF / credential forwarding | Connector-style URL validation, reject userinfo/non-http(s), block metadata/link-local by default, same-origin redirect only/no credential forwarding, allowlist source endpoint | Local endpoints can still be targeted if misconfigured; admin authorization required to create links |
 | Key/identity clone or backup leakage | Private keys excluded from backup; explicit recovery procedure; backup clone requires new identity; rotation/revocation; never commit keys per public/private boundary | Backup custody/operator process is external; compromise before revocation is not preventable |
-| Audit attribution/misuse | Future per-principal auth + peer principal + mutation audit (actor, scope, outcome, redacted) + local events | Attribution depends on implementing ADR 0013 identity/RBAC; existing threat model says no principal attribution today |
+| Audit attribution/misuse | Local observation events and value-free audit plus bounded opt-in `rbac` slice with partial route authorization; full per-principal auth + peer principal + mutation audit (actor, scope, outcome, redacted) | Full attribution depends on completing ADR 0013/0015/0016 route/actor authorization; bounded peer grants are not per-user principals and replication management routes are not in the complete RBAC inventory |
 
 ### Threat-model non-claims and required updates
 
 - Replication does not imply multi-tenant isolation. A peer with access to a
-  workspace repo sees that repo's content per grant; workspace RBAC must be
-  implemented/enforced before any untrusted-party sharing.
+  workspace repo sees that repo's content per grant; complete workspace
+  route authorization must be implemented/enforced (the bounded opt-in `rbac`
+  slice has partial route coverage) before any untrusted-party sharing.
 - Existing docker-socket/worker privileges, unauthenticated text protocol,
   and shared worker token limitations are unchanged; replicated data is not a
   security boundary between jobs on a destination installation.
-- Before implementation, update the threat model/state inventory and test
-  redaction, key handling, SSRF/path traversal, replay/conflict, quota/DoS,
-  backup/restore secret exclusion, and operator runbooks. No implementation
-  may claim production readiness on this design alone; the M13 owner and
-  security reviewer sign-off remains required.
+- The bounded selected path is recorded in the threat model, state inventory,
+  and operator contract and has deterministic tests for redaction, key
+  handling, SSRF/path traversal, replay/conflict, quota/DoS, and
+  backup/restore secret exclusion. Full activation or any expansion must
+  update those surfaces and keep the M13 owner/security-reviewer sign-off;
+  no production readiness or WAN/scale qualification is claimed.
 
 ## State, configuration, and manifest sketch
 
-All examples below are illustrative design sketches (`schemaVersion: 1`,
-protocol `sandman-replication/1`); they are not checked-in schemas and must
-be finalized atomically with implementation/tests. Persisted records follow
-existing canonical JSON, atomic temp+rename, strict decoding, version
-refusal, and persistence-classification rules
+The bounded selected path's implemented state layout and wire contract are in
+[dataset-replication.md](../guides/dataset-replication.md) and
+[state-ownership.md](../operations/state-ownership.md). The examples below
+remain illustrative design sketches for full activation (`schemaVersion: 1`,
+protocol `sandman-replication/1`); any expansion must update schemas/tests
+atomically. Persisted records follow existing canonical JSON, atomic
+temp+rename, strict decoding, version refusal, and persistence-classification
+rules
 ([`persistence-classification.md`](persistence-classification.md),
 [`migrations.md`](../operations/migrations.md)).
 
@@ -1139,11 +1164,13 @@ refusal, and persistence-classification rules
   indexes/                     # rebuildable indexes/status projections (if any), not authority
 ```
 
-State ownership proposal for a future implementation:
+State ownership (the bounded selected path declares this root in
+`internal/stateinventory` and `state-ownership.md`; full activation must add
+any remaining fields/tests together):
 
 | Root/path | Kind | Authority | Backup | Restore | Retention/GC | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| `replication/` (public config, links, cursors, revisions, refs, evidence, tombstones, imports, journal) | directory | authoritative | included, except secrets/staging/indexes | extract; reconcile journal/cursors idempotently; re-supply secret refs | immutable audit/replica evidence never age-pruned by generic sweeps; explicit retention policy for replica payload/tombstone purge | Must be added to `internal/stateinventory`, storage accounting, reset wipe, GC reference roots, backup reference-before-target capture, and migration family v1 |
+| `replication/` (public config, links, cursors, revisions, refs, evidence, tombstones, imports, journal) | directory | authoritative | included, except secrets/staging/indexes | extract; reconcile journal/cursors idempotently; re-supply secret refs | immutable audit/replica evidence never age-pruned by generic sweeps; explicit retention policy for replica payload/tombstone purge | Declared in `internal/stateinventory`, storage accounting, reset wipe, GC reference roots, backup reference-before-target capture, and metadata/migration family v1 for the bounded selected path |
 | `replication/keys/` | directory | authoritative secret | excluded (`excluded_secret`) | never extracted; restore identity out of band for DR only | explicit delete/rotation; GC protected | 0600/0700; never logged/returned; identity clone forbidden |
 | `replication/staging/` (or `.tmp-replication/`) | directory | rebuildable scratch | excluded | rebuild/resume or discard | bounded by quotas/age; cleaned on settle/startup | Ignored temp prefix, same filesystem as CAS |
 | `replication/indexes/` | directory | rebuildable projection | excluded | rebuild from authoritative records | invalidated/rebuildable | Status/query caches only, never proof of absence |
@@ -1356,14 +1383,18 @@ creates a new exportId/sequence rather than editing one.
 }
 ```
 
-### API/CLI surface sketch (design only)
+### API/CLI surface (bounded implementation)
 
 Source: descriptor/export/manifest/blob/evidence/pin endpoints above.
 Destination local: peer enrollment/pin/revocation; link create/inspect/list/
 enable/disable/sync-now; cursor/status; replica refs/revisions inspection;
 divergence/tombstone handling; explicit replica reset; explicit materialization
-with idempotency key. Operations are authenticated/authorized, audited, and
-redacted; exact route/command/JSON schemas belong to implementation beads.
+with idempotency key. The bounded selected paths are implemented under
+`/api/v1/replication/` and `sandman replication ...` and documented with
+exact routes/commands/JSON schemas in
+[dataset-replication.md](../guides/dataset-replication.md);
+operations remain subject to the partial RBAC route inventory and are audited
+and redacted.
 
 ## Evidence citations
 
@@ -1372,7 +1403,7 @@ redacted; exact route/command/JSON schemas belong to implementation beads.
 | Single-control-plane authority, deferral of replication, prerequisites and owners | [`expansion-priorities.md`](expansion-priorities.md#5-deferred-cross-installation-dataset-replication), [`expansion-priorities.md`](expansion-priorities.md#explicit-deferrals-and-non-claims) |
 | Same-repo promotion CAS, cross-repo refusal, idempotency, audit manifest, rollback, delivery ledger | [`promotion.md`](../guides/promotion.md), [ADR 0004](../adr/0004-dataset-promotion.md) |
 | Immutable commits, 16-hex commit ids, ordered ops/tombstones, provenance, resolved views, content-addressed blobs | `internal/store/store.go` (`CommitRec`, `fileOp`, `ViewEntry`), [`dataset-analysis-contracts.md`](../reference/dataset-analysis-contracts.md), [`adr/0010-reverse-provenance-index.md`](../adr/0010-reverse-provenance-index.md) |
-| Workspace ownership and deferred identity/RBAC boundary | [`workspace-model.md`](../concepts/workspace-model.md#identity-rbac-and-multi-tenancy-boundary), [ADR 0013](../adr/0013-workspace-environments.md) |
+| Workspace ownership and partial identity/RBAC boundary | [`workspace-model.md`](../concepts/workspace-model.md#identity-rbac-and-multi-tenancy-boundary), [feature-boundaries.md](feature-boundaries.md#identity-and-access), [ADR 0013](../adr/0013-workspace-environments.md) |
 | Event bus local-only, no federation/global ordering, post-commit observation, at-least-once webhooks | [`events.md`](../reference/events.md), [ADR 0012](../adr/0012-event-bus.md#9-explicit-non-goals-and-test-matrix) |
 | Broker not distributed | [`broker-adapter.md`](broker-adapter.md) |
 | Single-installation backup, secret exclusion, snapshot/reference-before-target semantics, secret/privacy policy | [`backup.md`](../operations/backup.md), [`state-ownership.md`](../operations/state-ownership.md), [`qualification-evidence.md`](../contributing/qualification-evidence.md) (E19) |
@@ -1425,10 +1456,11 @@ redacted; exact route/command/JSON schemas belong to implementation beads.
   any production claim.
 - **Overclaiming backup as replication.** Explicitly separated in M13, backup
   docs, and this ADR; backup/restore tests remain single-installation.
-- **Documentation/implementation drift.** All examples are design sketches;
-  future implementation must land state ownership, migrations, threat model,
-  API/JSON contracts, and tests together, not by silently changing existing
-  contracts.
+- **Documentation/implementation drift.** The bounded selected path landed
+  with state ownership, migrations, threat-model updates, API/JSON contracts,
+  and tests (see the operator guide); remaining examples are design sketches
+  for full activation, and any expansion must update those surfaces together
+  rather than silently changing existing contracts.
 
 ## Open questions and deferred decisions
 
@@ -1476,9 +1508,10 @@ redacted; exact route/command/JSON schemas belong to implementation beads.
 
 ## Acceptance/test matrix sketch
 
-A future implementation must provide bounded deterministic tests (in-process
-and fault-injection where possible, with explicit unrun full-scale claims)
-for at least:
+The bounded selected path has deterministic in-process/fault tests documented
+in the operator guide; full activation and any future extension must provide
+bounded deterministic tests with explicit unrun full-scale claims for at
+least:
 
 - identity/address parsing, origin-qualified provenance resolution, canonical
   record/view/manifest digests, cross-installation id collision handling;
@@ -1510,21 +1543,26 @@ for at least:
 
 ## Activation gate and next actions
 
-This ADR does not change the M13 ranking or authorize implementation. Cross-
-installation dataset replication remains deferred until:
+The bounded selected one-way pull path is implemented and
+non-production-qualified ([dataset-replication.md](../guides/dataset-replication.md),
+[ADR 0024](../adr/0024-cross-installation-dataset-replication.md)); it does
+not activate the full design or change the M13 ranking. Full cross-installation
+replication activation remains deferred until:
 
 1. the M13 activation trigger is met (a real multi-installation/multi-cluster
-   deployment after identity/RBAC and an authenticated transport/trust model
-   exist), and
+   deployment after complete identity/RBAC (bounded opt-in `rbac` exists with
+   partial route coverage) and an authenticated transport/trust model exist),
+   and
 2. the threat-model and M13 prerequisites are accepted by `release owner`,
    architecture owner, `data owner`, and security reviewer, including
-   per-installation identity/authorization, owner/conflict/idempotency/
-   precedence contracts, durable cursor/tombstone/GC semantics, transport
-   encryption/peer authentication, outage/split-brain tests, state
-   inventory/migrations/backups, and cross-installation provenance.
+   per-installation identity/authorization, complete scoped principal
+   enforcement, owner/conflict/idempotency/precedence contracts, durable
+   cursor/tombstone/GC semantics, transport encryption/peer authentication,
+   outage/split-brain tests, state inventory/migrations/backups, and
+   cross-installation provenance.
 
-Next actions are design/security review only: resolve open questions, update
-the threat model/state inventory design if accepted, and convert this note
-into implementation beads with explicit qualification scope. Until then,
-operators continue using same-repository promotion/rollback and
-single-installation backup/restore as the supported path.
+Remaining next actions are design/security review and qualification: resolve
+the open questions, extend per-principal authorization and live WAN/outage
+evidence, and keep the selected path explicitly non-production-qualified.
+Operators continue using same-repository promotion/rollback and
+single-installation backup/restore as the supported baseline path.

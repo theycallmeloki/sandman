@@ -1,5 +1,8 @@
 # Recovery and operations runbook
 
+Status: Stable — current operator runbook for health, backup/restore,
+storage, retention, recovery, capacity, and routine fleet maintenance.
+
 This runbook covers everyday operator workflows for health, backup/restore,
 storage, retention, and garbage-collection planning, stale-head conflicts,
 recovery indexes, and explain diagnostics. It complements the alert-to-action
@@ -444,13 +447,18 @@ Operational rules:
   `workspaces/ownership.json`.
 - Health output filters to owned resources and excludes other environments'
   resources/secrets/host paths, but that filtering is not an authorization
-  boundary. **Identity, RBAC, per-workspace authorization, scoped service
-  tokens, and multi-tenancy remain deferred** (ADR 0013 §6 design contract
-  only): the daemon still has one optional global HTTP Basic Auth credential,
-  an optional shared worker token, and trusted-LAN default-off behavior. Do
-  not operate workspaces as tenant isolation or expose them to untrusted
-  callers; verify the
-  [threat-model](../concepts/sandman-threat-model.md) deferral conditions.
+  boundary. Identity is available only as the bounded, opt-in `rbac` slice
+  (local principals, service accounts, hashed tokens, scoped
+  workspace/environment/project role bindings, in-memory local/OIDC sessions
+  with CSRF/origin checks, OIDC providers/invites/lifecycle, and
+  actor-attributed audit) with **partial route authorization**; complete
+  route-inventory/REST-MCP-UI-SSE parity, daemon TLS, live external-IdP
+  qualification, and physical multi-tenancy remain deferred. `disabled` and
+  `legacy-basic` remain single-principal trusted-LAN modes. Do not operate
+  workspaces as tenant isolation or expose them to untrusted callers; verify
+  the [authentication boundary](authentication.md#authentication-modes-and-project-scoped-roles-optional),
+  [feature boundaries](../architecture/feature-boundaries.md#identity-and-access),
+  and [threat-model](../concepts/sandman-threat-model.md) deferral conditions.
 
 ### Quotas
 

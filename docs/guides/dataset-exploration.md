@@ -1,5 +1,9 @@
 # Dataset exploration: operator guide
 
+Status: Stable — current browser exploration and promotion/rollback page
+contract; daemon authentication applies, while complete per-resource RBAC
+route checks remain partial.
+
 The dataset page is the console's browser-based workflow for exploring one
 immutable dataset revision and, when authorized, promoting or rolling it back.
 It is read-only except for the guarded `POST /api/v1/promotions` apply action.
@@ -33,11 +37,17 @@ http://<daemon-host>:<port>/#/datasets/<repo>/<ref>/<tab>
   resolved kind, short commit, branch/tag, lifecycle, file counts, quality,
   consumers, and latest promotion observation.
 
-If the daemon has Basic Auth enabled (`-auth-user` plus
+If the daemon has Basic Auth configured (`-auth-user` plus
 `-auth-password`/`$SANDMAN_AUTH_PASSWORD`), the browser prompts for it and
 every page read, embedded asset, and promotion call requires the same
-credentials. With auth disabled, the daemon runs in trusted-LAN mode; browser
-promotion applies still require a same-origin request (see
+credentials. In opt-in `rbac` mode, authentication covers the API and cookie
+sessions require CSRF and same-origin checks; the dashboard login UI is not
+yet implemented, and per-resource permission checks for dataset-page and
+promotion routes are not yet wired (see
+[feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access)
+and [authentication.md](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional)).
+With auth disabled, the daemon runs in trusted-LAN mode; browser promotion
+applies still require a same-origin request (see
 [Promote and rollback](#promote-and-rollback)).
 
 ## Read-only exploration flows
@@ -81,7 +91,8 @@ directly or through the Go/Python clients.
 curl -fsS "${SANDMAN_ADDR:-http://127.0.0.1:8080}/api/v1/datasets/profile?repo=data&ref=master&maxFiles=50&maxRows=200&maxBytes=1048576"
 ```
 
-(Basic Auth, when enabled, is required as for any other API call.)
+(Configured daemon authentication — Basic Auth, or a Bearer/session token
+under opt-in `rbac` — is required as for any other API call.)
 
 The response contains the resolved `revision`, effective `limits`, a
 `summary`, sorted `formats[]`, tabular `tables[]` (column names, inferred
@@ -175,7 +186,7 @@ existing guarded promotion endpoints ([promotion.md](promotion.md)).
    and renders downstream `inconsistent` warnings; `downstreamTriggered` is
    `false` on the record.
 4. **Read-only fallback.** If the dashboard session cannot write (for example
-   auth failure, read-only mode, or missing permission), the plan remains
+   auth failure or read-only mode), the plan remains
    visible while apply is disabled and the equivalent copyable
    `sandman promote apply ...` / `sandman promote rollback ...` command is
    shown.
@@ -183,7 +194,10 @@ existing guarded promotion endpoints ([promotion.md](promotion.md)).
    `POST /api/v1/promotions` are issued by the page. Browser applies with a
    foreign `Origin` or cross-site `Sec-Fetch-Site` are refused with
    `403 forbidden`; CLI/SDK callers without browser origin headers are
-   unaffected. HTTP Basic Auth gates both plan and apply when enabled.
+   unaffected. Daemon authentication gates both plan and apply; under
+   `rbac`, cookie sessions also require CSRF/same-origin checks. Complete
+   route-level permission checks for promotion are not yet wired
+   ([feature-boundaries.md](../architecture/feature-boundaries.md#approvals-and-risk-gates)).
 
 ## Accessibility and interaction checks
 
@@ -216,8 +230,8 @@ accessibility behavior, checked by the web tests:
 | Symptom | Likely cause and next step |
 | --- | --- |
 | `400` on a dataset read | Missing `repo`/`ref`/`path`, invalid bound or offset, invalid prefix/sort, or cross-repo `base`; correct the query. |
-| `401 unauthorized` | Basic Auth is enabled and the browser/API call did not authenticate. |
-| `403 forbidden` on apply | Cross-origin browser request, missing write/promote permission, or read-only dashboard mode. Use the CLI fallback or a same-origin authenticated session. |
+| `401 unauthorized` | Daemon authentication is enabled (Basic Auth or opt-in `rbac` session/Bearer) and the browser/API call did not authenticate. |
+| `403 forbidden` on apply | Cross-origin browser request, CSRF/origin denial on a cookie session, or read-only dashboard mode. Route-level permission checks for promotion are not yet wired; use the CLI fallback or a same-origin authenticated session. |
 | `404` | Repository, revision, or file path does not exist at the resolved revision. |
 | `409` on promotion apply | Destination head moved, plan is stale, or the idempotency key was reused for a different request. Preview a fresh plan; for an existing key inspect `GET /api/v1/promotions/by-key/{key}`. |
 | `422` on promotion apply | Validation/evidence policy refused the promotion; inspect the returned validation/blocking details before retrying. |
