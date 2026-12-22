@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "contract": {
+    "name": "orders",
+    "version": 1,
+    "hash": "15a9867ec8a214fd641f9acefd9f633869b8c63aac23607f7c2aa2df569e72f5"
+  },
+  "revision": {
+    "repo": "orders",
+    "ref": "master",
+    "kind": "branch",
+    "commit": "c111111111111111",
+    "branch": "master"
+  },
+  "pathGlob": "/*.csv",
+  "baseline": null,
+  "evaluatedAt": "2026-02-03T04:05:06Z",
+  "evaluationKey": "__EVALUATION_KEY__",
+  "outcome": "pass",
+  "checks": [
+    {
+      "kind": "format",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "format passed (findings=0)"
+    },
+    {
+      "kind": "schema",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "schema passed (findings=0)"
+    },
+    {
+      "kind": "compatibility",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "compatibility passed (findings=0)"
+    },
+    {
+      "kind": "expectations",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "expectations passed (findings=0)"
+    },
+    {
+      "kind": "drift",
+      "status": "skipped",
+      "required": false,
+      "findings": 0,
+      "summary": "drift skipped (findings=0)"
+    }
+  ],
+  "findings": [],
+  "metrics": [],
+  "profile": {
+    "files": 1,
+    "records": 4,
+    "bytes": 57,
+    "fields": [
+      {
+        "name": "id",
+        "present": true,
+        "observedType": "int64",
+        "nullRatio": 0,
+        "distinctCount": 4,
+        "minimum": 1,
+        "maximum": 4,
+        "mean": 2.5
+      },
+      {
+        "name": "name",
+        "present": true,
+        "observedType": "string",
+        "nullRatio": 0,
+        "distinctCount": 4
+      },
+      {
+        "name": "score",
+        "present": true,
+        "observedType": "int64",
+        "nullRatio": 0,
+        "distinctCount": 4,
+        "minimum": 10,
+        "maximum": 40,
+        "mean": 25
+      }
+    ],
+    "truncated": false
+  },
+  "gaps": [],
+  "complete": true,
+  "truncated": false
+}

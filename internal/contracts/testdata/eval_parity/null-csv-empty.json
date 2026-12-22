@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "contract": {
+    "name": "null-csv-parity",
+    "version": 1,
+    "hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "revision": {
+    "repo": "parity",
+    "ref": "master",
+    "kind": "branch",
+    "commit": "c111111111111111",
+    "branch": "master"
+  },
+  "pathGlob": "/*.csv",
+  "baseline": null,
+  "evaluatedAt": "2026-01-02T03:04:05Z",
+  "evaluationKey": "__EVALUATION_KEY__",
+  "outcome": "fail",
+  "checks": [
+    {
+      "kind": "format",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "format passed (findings=0)"
+    },
+    {
+      "kind": "schema",
+      "status": "failed",
+      "required": true,
+      "findings": 1,
+      "summary": "schema failed (findings=1)"
+    },
+    {
+      "kind": "compatibility",
+      "status": "skipped",
+      "required": true,
+      "findings": 0,
+      "summary": "compatibility skipped (findings=0)"
+    },
+    {
+      "kind": "expectations",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "expectations passed (findings=0)"
+    },
+    {
+      "kind": "drift",
+      "status": "skipped",
+      "required": false,
+      "findings": 0,
+      "summary": "drift skipped (findings=0)"
+    }
+  ],
+  "findings": [
+    {
+      "code": "schema_null_violation",
+      "kind": "schema",
+      "severity": "breaking",
+      "subject": "count",
+      "field": "count",
+      "path": "data.csv",
+      "message": "field \"count\" is null but nullable=false",
+      "expected": false
+    }
+  ],
+  "metrics": [],
+  "profile": {
+    "files": 1,
+    "records": 2,
+    "bytes": 39,
+    "fields": [
+      {
+        "name": "id",
+        "present": true,
+        "observedType": "int64",
+        "nullRatio": 0,
+        "distinctCount": 2,
+        "minimum": 1,
+        "maximum": 2,
+        "mean": 1.5
+      },
+      {
+        "name": "name",
+        "present": true,
+        "observedType": "string",
+        "nullRatio": 0,
+        "distinctCount": 2
+      },
+      {
+        "name": "score",
+        "present": true,
+        "observedType": "float64",
+        "nullCount": 1,
+        "nullRatio": 0.5,
+        "distinctCount": 1,
+        "minimum": 1.5,
+        "maximum": 1.5,
+        "mean": 1.5
+      },
+      {
+        "name": "count",
+        "present": true,
+        "observedType": "mixed",
+        "nullRatio": 0,
+        "distinctCount": 2,
+        "minimum": 2,
+        "maximum": 2,
+        "mean": 2
+      }
+    ],
+    "truncated": false
+  },
+  "gaps": [],
+  "complete": true,
+  "truncated": false
+}

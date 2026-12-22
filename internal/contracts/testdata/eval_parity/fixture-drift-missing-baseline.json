@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "contract": {
+    "name": "orders",
+    "version": 1,
+    "hash": "0fabea0990fe3a197de4eb3b1ac75ee9999e77aee2bf9a9b538c0300786d5be8"
+  },
+  "revision": {
+    "repo": "orders",
+    "ref": "master",
+    "kind": "branch",
+    "commit": "c111111111111111",
+    "branch": "master"
+  },
+  "pathGlob": "/*.csv",
+  "baseline": null,
+  "evaluatedAt": "2026-02-03T04:05:06Z",
+  "evaluationKey": "__EVALUATION_KEY__",
+  "outcome": "warn",
+  "checks": [
+    {
+      "kind": "format",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "format passed (findings=0)"
+    },
+    {
+      "kind": "schema",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "schema passed (findings=0)"
+    },
+    {
+      "kind": "compatibility",
+      "status": "skipped",
+      "required": true,
+      "findings": 0,
+      "summary": "compatibility skipped (findings=0)"
+    },
+    {
+      "kind": "expectations",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "expectations passed (findings=0)"
+    },
+    {
+      "kind": "drift",
+      "status": "warning",
+      "required": false,
+      "findings": 1,
+      "summary": "drift warning (findings=1)"
+    }
+  ],
+  "findings": [
+    {
+      "code": "drift_baseline_unavailable",
+      "kind": "drift",
+      "severity": "warning",
+      "subject": "baseline",
+      "message": "drift baseline is unavailable; current contract conformance was still evaluated",
+      "expected": "previous-revision"
+    }
+  ],
+  "metrics": [],
+  "profile": {
+    "files": 1,
+    "records": 4,
+    "bytes": 69,
+    "fields": [
+      {
+        "name": "id",
+        "present": true,
+        "observedType": "int64",
+        "nullRatio": 0,
+        "distinctCount": 4,
+        "minimum": 1,
+        "maximum": 4,
+        "mean": 2.5
+      },
+      {
+        "name": "name",
+        "present": true,
+        "observedType": "string",
+        "nullRatio": 0,
+        "distinctCount": 2
+      },
+      {
+        "name": "score",
+        "present": true,
+        "observedType": "int64",
+        "nullCount": 2,
+        "nullRatio": 0.5,
+        "distinctCount": 2,
+        "minimum": 10,
+        "maximum": 300,
+        "mean": 155
+      },
+      {
+        "name": "region",
+        "present": true,
+        "observedType": "string",
+        "nullRatio": 0,
+        "distinctCount": 1
+      }
+    ],
+    "truncated": false
+  },
+  "gaps": [
+    {
+      "code": "baseline_unavailable",
+      "subject": "revision",
+      "message": "no readable baseline revision is available for drift evaluation"
+    }
+  ],
+  "complete": false,
+  "truncated": false
+}

@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "contract": {
+    "name": "orders",
+    "version": 1,
+    "hash": "15a9867ec8a214fd641f9acefd9f633869b8c63aac23607f7c2aa2df569e72f5"
+  },
+  "revision": {
+    "repo": "orders",
+    "ref": "master",
+    "kind": "branch",
+    "commit": "c111111111111111",
+    "branch": "master"
+  },
+  "pathGlob": "/*.csv",
+  "baseline": null,
+  "evaluatedAt": "2026-02-03T04:05:06Z",
+  "evaluationKey": "__EVALUATION_KEY__",
+  "outcome": "fail",
+  "checks": [
+    {
+      "kind": "format",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "format passed (findings=0)"
+    },
+    {
+      "kind": "schema",
+      "status": "failed",
+      "required": true,
+      "findings": 4,
+      "summary": "schema failed (findings=4)"
+    },
+    {
+      "kind": "compatibility",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "compatibility passed (findings=0)"
+    },
+    {
+      "kind": "expectations",
+      "status": "failed",
+      "required": true,
+      "findings": 1,
+      "summary": "expectations failed (findings=1)"
+    },
+    {
+      "kind": "drift",
+      "status": "skipped",
+      "required": false,
+      "findings": 0,
+      "summary": "drift skipped (findings=0)"
+    }
+  ],
+  "findings": [
+    {
+      "code": "expectation_failed",
+      "kind": "expectation",
+      "severity": "breaking",
+      "subject": "id",
+      "field": "id",
+      "message": "field \"id\" is not unique",
+      "expected": "unique",
+      "actual": 3
+    },
+    {
+      "code": "schema_key_violation",
+      "kind": "schema",
+      "severity": "breaking",
+      "subject": "id",
+      "field": "id",
+      "path": "orders-violations.csv",
+      "message": "primary key values must be unique across records",
+      "expected": [
+        "id"
+      ],
+      "actual": "n:2"
+    },
+    {
+      "code": "schema_null_violation",
+      "kind": "schema",
+      "severity": "breaking",
+      "subject": "id",
+      "field": "id",
+      "path": "orders-violations.csv",
+      "message": "field \"id\" is null but nullable=false",
+      "expected": false
+    },
+    {
+      "code": "schema_type_mismatch",
+      "kind": "schema",
+      "severity": "breaking",
+      "subject": "id",
+      "field": "id",
+      "path": "orders-violations.csv",
+      "message": "field \"id\": value out of range for int64",
+      "actual": "notint"
+    },
+    {
+      "code": "schema_unexpected_field",
+      "kind": "schema",
+      "severity": "breaking",
+      "subject": "extra",
+      "field": "extra",
+      "path": "orders-violations.csv",
+      "message": "unexpected field \"extra\" is not declared in schema",
+      "actual": "extra"
+    }
+  ],
+  "metrics": [],
+  "profile": {
+    "files": 1,
+    "records": 4,
+    "bytes": 71,
+    "fields": [
+      {
+        "name": "id",
+        "present": true,
+        "observedType": "mixed",
+        "nullRatio": 0,
+        "distinctCount": 3,
+        "minimum": 2,
+        "maximum": 2,
+        "mean": 2
+      },
+      {
+        "name": "name",
+        "present": true,
+        "observedType": "string",
+        "nullRatio": 0,
+        "distinctCount": 4
+      },
+      {
+        "name": "score",
+        "present": true,
+        "observedType": "float64",
+        "nullCount": 1,
+        "nullRatio": 0.25,
+        "distinctCount": 3,
+        "minimum": 1.5,
+        "maximum": 3.5,
+        "mean": 2.5
+      },
+      {
+        "name": "extra",
+        "present": true,
+        "observedType": "string",
+        "nullRatio": 0,
+        "distinctCount": 1
+      }
+    ],
+    "truncated": false
+  },
+  "gaps": [],
+  "complete": true,
+  "truncated": false
+}

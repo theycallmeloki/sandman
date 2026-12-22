@@ -1,0 +1,166 @@
+{
+  "schemaVersion": 1,
+  "contract": {
+    "name": "null-parity",
+    "version": 1,
+    "hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "revision": {
+    "repo": "parity",
+    "ref": "master",
+    "kind": "branch",
+    "commit": "c111111111111111",
+    "branch": "master"
+  },
+  "pathGlob": "/*.jsonl",
+  "baseline": null,
+  "evaluatedAt": "2026-01-02T03:04:05Z",
+  "evaluationKey": "__EVALUATION_KEY__",
+  "outcome": "fail",
+  "checks": [
+    {
+      "kind": "format",
+      "status": "passed",
+      "required": true,
+      "findings": 0,
+      "summary": "format passed (findings=0)"
+    },
+    {
+      "kind": "schema",
+      "status": "failed",
+      "required": true,
+      "findings": 2,
+      "summary": "schema failed (findings=2)"
+    },
+    {
+      "kind": "compatibility",
+      "status": "skipped",
+      "required": true,
+      "findings": 0,
+      "summary": "compatibility skipped (findings=0)"
+    },
+    {
+      "kind": "expectations",
+      "status": "failed",
+      "required": true,
+      "findings": 2,
+      "summary": "expectations failed (findings=2)"
+    },
+    {
+      "kind": "drift",
+      "status": "skipped",
+      "required": false,
+      "findings": 0,
+      "summary": "drift skipped (findings=0)"
+    }
+  ],
+  "findings": [
+    {
+      "code": "expectation_failed",
+      "kind": "expectation",
+      "severity": "breaking",
+      "subject": "category",
+      "field": "category",
+      "message": "field \"category\" null ratio 0.2500 exceeds maxNullRatio 0.2000",
+      "expected": 0.2,
+      "actual": 0.25
+    },
+    {
+      "code": "expectation_failed",
+      "kind": "expectation",
+      "severity": "breaking",
+      "subject": "maxNullRatio",
+      "message": "null ratio 0.2500 exceeds maxNullRatio 0.2000",
+      "expected": 0.2,
+      "actual": 0.25,
+      "evidence": {
+        "metric": "nullRatio",
+        "observedValue": 0.25,
+        "threshold": 0.2,
+        "sampleSize": 4
+      }
+    },
+    {
+      "code": "schema_key_violation",
+      "kind": "schema",
+      "severity": "breaking",
+      "subject": "category_uk",
+      "field": "category",
+      "path": "data.jsonl",
+      "message": "unique key category_uk over fields [category] is violated by duplicate values [A]",
+      "expected": [
+        "category"
+      ],
+      "actual": [
+        "A"
+      ]
+    },
+    {
+      "code": "schema_null_violation",
+      "kind": "schema",
+      "severity": "breaking",
+      "subject": "required_note",
+      "field": "required_note",
+      "path": "data.jsonl",
+      "message": "field \"required_note\" is null but nullable=false",
+      "expected": false
+    }
+  ],
+  "metrics": [
+    {
+      "name": "nullRatio",
+      "kind": "ratio",
+      "current": 0.25,
+      "threshold": 0.2,
+      "status": "breaking"
+    }
+  ],
+  "profile": {
+    "files": 1,
+    "records": 4,
+    "bytes": 231,
+    "fields": [
+      {
+        "name": "id",
+        "present": true,
+        "observedType": "int64",
+        "nullRatio": 0,
+        "distinctCount": 4,
+        "minimum": 1,
+        "maximum": 4,
+        "mean": 2.5
+      },
+      {
+        "name": "category",
+        "present": true,
+        "observedType": "string",
+        "nullCount": 1,
+        "nullRatio": 0.25,
+        "distinctCount": 2
+      },
+      {
+        "name": "score",
+        "present": true,
+        "observedType": "float64",
+        "nullCount": 2,
+        "nullRatio": 0.5,
+        "distinctCount": 2,
+        "minimum": 1.5,
+        "maximum": 2.5,
+        "mean": 2
+      },
+      {
+        "name": "required_note",
+        "present": true,
+        "observedType": "string",
+        "nullCount": 1,
+        "nullRatio": 0.25,
+        "distinctCount": 1
+      }
+    ],
+    "truncated": false
+  },
+  "gaps": [],
+  "complete": true,
+  "truncated": false
+}
