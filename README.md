@@ -214,14 +214,24 @@ are in [examples/](examples/). By reader intent:
 
 Development build/vet/test, conformance contract, local test fabric, test
 environment knobs, docs policy checks, release cutting, and the public/private
-review requirement are in [CONTRIBUTING.md](CONTRIBUTING.md). The conformance
-suite (`go test ./conformance/`) and Go `client` package define the behavior contract;
-read [Public/private boundary](docs/contributing/public-private-boundary.md) before adding content.
+review requirement are in [CONTRIBUTING.md](CONTRIBUTING.md). Report bugs and
+request features through the
+[bug report](.github/ISSUE_TEMPLATE/bug_report.yml) and
+[feature request](.github/ISSUE_TEMPLATE/feature_request.yml) templates and
+open pull requests with the [pull request template](.github/PULL_REQUEST_TEMPLATE.md);
+see the [issue and pull request workflow](CONTRIBUTING.md#issue-and-pull-request-workflow).
+The conformance suite (`go test ./conformance/`) and Go `client` package define
+the behavior contract; read
+[Public/private boundary](docs/contributing/public-private-boundary.md) before
+adding content.
 
 ## Security
 
 See the [security policy](SECURITY.md) for vulnerability reporting, supported
-versions, and scope. Sandman is built for one team on a private network with
+versions, and scope; report suspected vulnerabilities privately through the
+repository's Security tab
+([reporting a vulnerability](SECURITY.md#reporting-a-vulnerability)), never in
+a public issue. Sandman is built for one team on a private network with
 one control plane per LAN. The daemon owns the Docker socket, so reaching the
 daemon or a worker is effectively equivalent to running containers as a
 privileged user on that host. HTTP Basic Auth and the bounded opt-in `rbac` slice gate parts of the

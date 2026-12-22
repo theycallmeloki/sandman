@@ -2,9 +2,10 @@
 
 This is the curated home for Sandman's documentation. Start with the reader
 journey that matches your goal, then follow links into a topic. The root
-[README](../README.md) is the product overview, and
+[README](../README.md) is the product overview,
 [CONTRIBUTING.md](../CONTRIBUTING.md) is the contribution and release
-entrypoint.
+entrypoint, and [SECURITY.md](../SECURITY.md) is the vulnerability-reporting
+and security-policy entrypoint.
 
 ## Before you start: trust boundary and warnings
 
@@ -264,8 +265,13 @@ each record.
 
 ## Security
 
+Report suspected vulnerabilities privately through the repository's Security
+tab ([SECURITY.md](../SECURITY.md#reporting-a-vulnerability)); do not open a
+public issue with exploit details.
+
 | Document | Status | What it covers |
 | --- | --- | --- |
+| [SECURITY.md](../SECURITY.md) | Current | Vulnerability reporting, supported versions, trust assumptions, residual risks, and scope. |
 | [Authentication and trust boundary](operations/authentication.md) | Current | Authority for current HTTP Basic Auth, auth modes/RBAC, worker token, and secrets handling. |
 | [Sandman threat model](concepts/sandman-threat-model.md) | Current (working security note) | Threat model, deferral conditions, bounded-slice update, and residual risk. |
 | [Public/private boundary policy](contributing/public-private-boundary.md) | Current (active policy) | Active policy and release checklist for public/private content and release material. |
@@ -279,7 +285,12 @@ each record.
 
 Start with [`CONTRIBUTING.md`](../CONTRIBUTING.md) for development setup, tests,
 the conformance contract, release cutting, and the public/private review
-requirement.
+requirement. Issues and pull requests use the
+[bug report](../.github/ISSUE_TEMPLATE/bug_report.yml),
+[feature request](../.github/ISSUE_TEMPLATE/feature_request.yml), and
+[pull request](../.github/PULL_REQUEST_TEMPLATE.md) templates; the
+[issue chooser config](../.github/ISSUE_TEMPLATE/config.yml) also links private
+security reporting and the security policy.
 
 ### Policy, tests, and release gates
 

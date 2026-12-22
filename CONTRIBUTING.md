@@ -353,7 +353,8 @@ credential-shaped examples.
 - **Security vulnerabilities:** do **not** open a public issue, pull request,
   discussion, or commit containing exploit details or sensitive material.
   Use the repository Security tab's private vulnerability reporting
-  ("Report a vulnerability" / security advisory) as described in
+  ("Report a vulnerability" / security advisory, also linked from the
+  [issue chooser](.github/ISSUE_TEMPLATE/config.yml)) as described in
   [SECURITY.md](SECURITY.md#reporting-a-vulnerability); if that channel is
   unavailable, open only a minimal public issue asking for a private channel,
   with no reproduction steps, payloads, logs, or secrets. If you find leaked
@@ -517,10 +518,12 @@ the durable schema decision is
   [threat model](docs/concepts/sandman-threat-model.md).
 - [docs/audits/archive/README.md](docs/audits/archive/README.md) — frozen
   engineering-archive index; historical evidence only.
-- [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md),
+- [.github/ISSUE_TEMPLATE/config.yml](.github/ISSUE_TEMPLATE/config.yml),
+  [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md),
   [bug_report.yml](.github/ISSUE_TEMPLATE/bug_report.yml), and
-  [feature_request.yml](.github/ISSUE_TEMPLATE/feature_request.yml) — issue and
-  pull-request templates.
+  [feature_request.yml](.github/ISSUE_TEMPLATE/feature_request.yml) — issue
+  chooser (with private security-reporting links) and issue/pull-request
+  templates.
 
 ## Cutting a release
 
