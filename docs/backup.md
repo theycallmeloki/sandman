@@ -10,6 +10,12 @@ secrets exclusion contract are unchanged: see
 manual restore procedure. Backup-before-upgrade and restore rollback
 boundaries are in [upgrade-recovery.md](upgrade-recovery.md).
 
+The opt-in shared mirror configuration and resumable migration journal under
+the `objectstore` root are backed up as small operator state; external mirror
+contents are never included in a backup and never imported on restore. The
+local CAS remains the authority, and an interrupted mirror migration resumes
+from the restored journal (see [shared-object-storage.md](shared-object-storage.md)).
+
 ## Configuration
 
 Schedule state lives under `<state>/backups/` (declared as the `backups`

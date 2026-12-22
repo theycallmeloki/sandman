@@ -58,7 +58,7 @@ func TestBuiltinRegistryCoversFamiliesWithOrderedPaths(t *testing.T) {
 	r := BuiltinRegistry()
 	want := []string{
 		"artifacts", "assessments", "audit", "backfills", "capacity", "connectors", "contracts", "dedup", "deliveries", "events", "health",
-		"indexes", "jobs", "journal", "logs", "peers", "pipelines", "recovery",
+		"indexes", "jobs", "journal", "logs", "objectstore", "peers", "pipelines", "recovery",
 		"registry", "replay-dedup", "secrets", "spout", "store", "transactions",
 		"triggers", "workspaces",
 	}
@@ -401,6 +401,8 @@ func seedFamilyFixture(t *testing.T, state, family string) map[string]string {
 		files["journal/publication-c0000000000000001.json"] = `{"id":"c0000000000000001","kind":"publication","state":"open"}`
 	case "logs":
 		files["logs/job-a.jsonl"] = `{"line":"hello"}` + "\n"
+	case "objectstore":
+		files["objectstore/config.json"] = `{"enabled":false,"backend":"filesystem","custom":"keep"}`
 	case "peers":
 		files["peers"] = "node-b 127.0.0.1:4243\n"
 	case "pipelines":

@@ -308,6 +308,9 @@ func cmdDaemon(args []string) {
 		log.Fatalf("sandmand: capacity config: %v", err)
 	}
 	d.startCapacityMonitor()
+	if _, err := d.objectStoreManager(); err != nil {
+		log.Fatalf("sandmand: object store config: %v", err)
+	}
 
 	if !*noMDNS {
 		server, err := advertiseMDNS(*name, *port, "daemon", "")
