@@ -7,8 +7,6 @@ package main
 // untrustworthy records surface explicit unavailable summaries.
 
 import (
-	"errors"
-	"os"
 	"sort"
 
 	"sandman/client"
@@ -74,42 +72,22 @@ func assessmentSummaryFromDocument(a *assessment.Assessment, origin string, pers
 	return s
 }
 
-func assessmentDocumentMatchesJob(a *assessment.Assessment, rec *jobRec) bool {
-	if a == nil || rec == nil {
-		return false
-	}
-	if a.Subject.JobID != rec.ID {
-		return false
-	}
-	if a.Subject.OutputCommit != rec.OutputCommit {
-		return false
-	}
-	if rec.Pipeline != "" && a.Subject.Pipeline != "" && a.Subject.Pipeline != rec.Pipeline {
-		return false
-	}
-	if rec.Version != 0 && a.Subject.PipelineVersion != 0 && a.Subject.PipelineVersion != rec.Version {
-		return false
-	}
-	return true
-}
-
 func (d *daemon) assessmentSummaryForJobRec(rec *jobRec) *client.AssessmentSummary {
 	if rec == nil || !terminalJobState(rec.State) {
 		return nil
 	}
-	loaded, _, err := d.loadRevisionAssessment(rec.ID)
-	switch {
-	case err == nil:
-		if !assessmentDocumentMatchesJob(loaded, rec) {
-			return assessmentUnavailableSummary(assessmentSurfaceSubjectMismatch,
-				"persisted assessment does not match the producer job evidence")
-		}
-		return assessmentSummaryFromDocument(loaded, client.AssessmentOriginPersisted, true)
-	case errors.Is(err, os.ErrNotExist):
-		if rec.AssessmentID != "" || rec.AssessmentHash != "" {
-			return assessmentUnavailableSummary(assessmentSurfaceUnavailable,
-				"assessment referenced by the job record is missing")
-		}
+	acq := d.acquireRevisionAssessment(producerAssessmentSubject{
+		JobID:           rec.ID,
+		OutputCommit:    rec.OutputCommit,
+		Pipeline:        rec.Pipeline,
+		PipelineVersion: rec.Version,
+		AssessmentID:    rec.AssessmentID,
+		AssessmentHash:  rec.AssessmentHash,
+	})
+	switch acq.Status {
+	case revisionAssessmentLoaded:
+		return assessmentSummaryFromDocument(acq.Assessment, client.AssessmentOriginPersisted, true)
+	case revisionAssessmentMissing:
 		cp := cloneJobForProjection(*rec)
 		built, berr := d.buildRevisionAssessment(&cp)
 		if berr != nil {
@@ -117,6 +95,12 @@ func (d *daemon) assessmentSummaryForJobRec(rec *jobRec) *client.AssessmentSumma
 				"legacy assessment derivation failed")
 		}
 		return assessmentSummaryFromDocument(&built, client.AssessmentOriginLegacyDerived, false)
+	case revisionAssessmentReferencedMissing:
+		return assessmentUnavailableSummary(assessmentSurfaceUnavailable,
+			"assessment referenced by the job record is missing")
+	case revisionAssessmentSubjectMismatch:
+		return assessmentUnavailableSummary(assessmentSurfaceSubjectMismatch,
+			"persisted assessment does not match the producer job evidence")
 	default:
 		return assessmentUnavailableSummary(assessmentSurfaceUnavailable,
 			"persisted assessment is unreadable or invalid")
@@ -205,9 +189,12 @@ func (d *daemon) assessmentSummaryNoProducerJob(cm *store.CommitRec, commitID st
 		return assessmentSummaryExternal()
 	}
 	if jobID != "" {
-		if loaded, _, err := d.loadRevisionAssessment(jobID); err == nil &&
-			loaded.Subject.OutputCommit == commitID {
-			return assessmentSummaryFromDocument(loaded, client.AssessmentOriginPersisted, true)
+		acq := d.acquireRevisionAssessment(producerAssessmentSubject{
+			JobID:        jobID,
+			OutputCommit: commitID,
+		})
+		if acq.Status == revisionAssessmentLoaded {
+			return assessmentSummaryFromDocument(acq.Assessment, client.AssessmentOriginPersisted, true)
 		}
 	}
 	code := assessmentSurfaceUnavailable

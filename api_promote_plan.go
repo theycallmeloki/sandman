@@ -970,72 +970,54 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 			})
 		}
 
-		report, readErr := quality.LoadReport(d.jobDir(pj.JobID))
+		jobForEval, _ := d.loadJobRec(pj.JobID)
+		if jobForEval != nil && jobForEval.OutputCommit != "" && jobForEval.OutputCommit != sourceRec.ID {
+			jobForEval = nil
+		}
+		summaryPresent := jobForEval != nil && jobForEval.Quality != nil
+		declaredQuality := d.archivedPipelineQualityForProducer(pj.Pipeline, pj.PipelineVersion)
+		qr := d.verifyProducerQualityEvidence(producerQualityVerificationRequest{
+			JobID:                pj.JobID,
+			Pipeline:             pj.Pipeline,
+			PipelineVersion:      pj.PipelineVersion,
+			SpecCommit:           pj.SpecCommit,
+			OutputCommit:         pj.OutputCommit,
+			ExecutionPlanHash:    pj.ExecutionPlanHash,
+			ExecutionIdentityKey: pj.ExecutionIdentityKey,
+			SummaryState:         summaryState,
+			SummaryPresent:       summaryPresent,
+			ExpectedContract:     promotionQualityContractToQualityContract(pj.QualityContract),
+			DeclaredQuality:      declaredQuality,
+			JobDir:               d.jobDir(pj.JobID),
+			StateRoot:            d.state,
+		})
 		switch {
-		case readErr != nil && errors.Is(readErr, os.ErrNotExist):
-			if (pj.QualityContract != nil && pj.QualityContract.Required) || summaryState != "" {
+		case qr.ReportMissing:
+			if qr.AbsentPolicy {
+				qualityState = quality.OutcomeAbsentPolicy
+			} else {
 				qualityState = quality.OutcomeUnavailable
 				addQualityCheck("quality_report", promotion.OutcomeUnavailable,
 					"required quality evidence is unavailable: quality report is missing",
 					client.PromotionEvidence{State: promotion.OutcomeUnavailable})
-			} else {
-				qualityState = quality.OutcomeAbsentPolicy
 			}
-		case readErr != nil:
+		case qr.ReportReadErr != nil:
 			qualityState = quality.OutcomeUnavailable
 			addQualityCheck("quality_report", promotion.OutcomeUnavailable,
-				"quality report is unreadable: "+readErr.Error(),
+				"quality report is unreadable: "+qr.ReportReadErr.Error(),
 				client.PromotionEvidence{State: promotion.OutcomeUnavailable})
 		default:
-			actualReportHash, hashErr := quality.ReportHash(report)
-			if hashErr == nil {
-				currentReportHash = actualReportHash
+			if qr.ReportHash != "" {
+				currentReportHash = qr.ReportHash
+			}
+			if qr.ReportAvailable && qr.ReportHashError == "" {
 				reportHashAvailable = true
 			}
-			reportHashErr := ""
-			if hashErr != nil {
-				reportHashErr = hashErr.Error()
-			}
+			report := *qr.Report
+			actualReportHash := qr.ReportHash
 			rc := report.Contract
 			expectedContract := pj.QualityContract
-			declaredPolicyHash := ""
-			if expectedContract != nil && expectedContract.PolicyHash != "" {
-				pjRec := &jobRec{ID: pj.JobID, Pipeline: pj.Pipeline, Version: pj.PipelineVersion, SpecCommit: pj.SpecCommit}
-				if pl, perr := d.replayPipelineVersion(pjRec); perr == nil {
-					if q, qerr := decodePipelineQuality(pl.Pipeline.Quality); qerr == nil {
-						if h, herr := quality.PolicyHash(q); herr == nil {
-							declaredPolicyHash = h
-						}
-					}
-				}
-			}
-			mirrorAvailable := false
-			var mirrorPtr *quality.Report
-			mirrorError := ""
-			if m, merr := quality.LoadProtectedReport(d.state, pj.JobID); merr == nil {
-				mirrorAvailable = true
-				mirrorPtr = &m
-			} else if !errors.Is(merr, os.ErrNotExist) {
-				mirrorError = "protected quality evidence mirror is unreadable"
-			}
-			vr := quality.VerifyReportEvidence(quality.ReportEvidenceInput{
-				JobID:                pj.JobID,
-				Pipeline:             pj.Pipeline,
-				PipelineVersion:      pj.PipelineVersion,
-				SpecCommit:           pj.SpecCommit,
-				OutputCommit:         pj.OutputCommit,
-				ExecutionPlanHash:    pj.ExecutionPlanHash,
-				ExecutionIdentityKey: pj.ExecutionIdentityKey,
-				SummaryState:         summaryState,
-				ExpectedContract:     promotionQualityContractToQualityContract(expectedContract),
-				DeclaredPolicyHash:   declaredPolicyHash,
-				Report:               report,
-				ReportHash:           actualReportHash,
-				ReportHashError:      reportHashErr,
-				MirrorAvailable:      mirrorAvailable,
-				Mirror:               mirrorPtr,
-				MirrorError:          mirrorError,
-			})
+			vr := qr.Verification
 			switch vr.EvidenceState {
 			case quality.OutcomeWrongRevision:
 				qualityState = quality.OutcomeWrongRevision
@@ -1136,7 +1118,7 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 		assessmentLoadReason := ""
 		var producerAssessment *assessment.Assessment
 		if promotionAssessmentStateSupported(pj.State) {
-			producerAssessment, assessmentSource, assessmentLoadReason = d.loadPromotionProducerAssessment(pj)
+			producerAssessment, assessmentSource, assessmentLoadReason = d.loadPromotionProducerAssessment(pj, jobForEval)
 			if assessmentLoadReason == "" && producerAssessment == nil {
 				producerAssessment = legacyPromotionAssessment(pj, qualityState, summaryState)
 				assessmentSource = promotionAssessmentLegacy
@@ -1147,10 +1129,6 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 		}
 		var dispositionResult *promotion.DispositionGateResult
 		if managedSource {
-			jobForEval, _ := d.loadJobRec(pj.JobID)
-			if jobForEval != nil && jobForEval.OutputCommit != "" && jobForEval.OutputCommit != sourceRec.ID {
-				jobForEval = nil
-			}
 			if pj.ProducerRecordAvailable && jobForEval == nil {
 				pj.ProducerRecordAvailable = false
 			}

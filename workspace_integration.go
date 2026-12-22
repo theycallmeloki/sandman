@@ -411,9 +411,13 @@ func (d *daemon) protectedBranchForRepo(repo, branch string) (bool, error) {
 // cannot be weakened to advisory); an explicit override is refused when the
 // environment policy requires validation and does not allow overrides.
 func (d *daemon) resolvePromotionEnvironmentPolicy(repo, requestedPolicy string, allowEmpty, hasOverride bool) (promotion.PolicyResolution, *promotionAPIError) {
-	_, _, policy, err := d.promotionEnvironmentForRepo(repo)
-	if err != nil {
-		return promotion.PolicyResolution{}, promotionErr(500, "internal_error", "resolve workspace environment policy: %v", err)
+	policy := promotion.DestinationPolicy{}
+	if strings.TrimSpace(repo) != "" {
+		var err error
+		_, _, policy, err = d.promotionEnvironmentForRepo(repo)
+		if err != nil {
+			return promotion.PolicyResolution{}, promotionErr(500, "internal_error", "resolve workspace environment policy: %v", err)
+		}
 	}
 	res, perr := promotion.ResolveDestinationPolicy(policy, requestedPolicy, allowEmpty, hasOverride)
 	if perr != nil {

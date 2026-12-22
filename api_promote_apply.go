@@ -366,22 +366,13 @@ func (d *daemon) applyPromotionRequest(req client.PromotionApplyRequest, overrid
 	if err != nil {
 		return client.PromotionRecord{}, promotionErr(http.StatusBadRequest, "invalid_destination_ref", "%s", err.Error())
 	}
-	policyRepo := destRef.Repo
-	if policyRepo == "" {
-		policyRepo = srcRef.Repo
+	policyRes, policyErr := d.resolvePromotionEnvironmentPolicy(
+		d.promotionPolicyRepo(srcRef, destRef), req.ValidationPolicy, req.AllowEmpty, normOverride != nil)
+	if policyErr != nil {
+		return client.PromotionRecord{}, policyErr
 	}
-	var resolvedPolicy *promotion.PolicyResolution
-	if policyRepo != "" {
-		policyRes, policyErr := d.resolvePromotionEnvironmentPolicy(policyRepo, req.ValidationPolicy, req.AllowEmpty, normOverride != nil)
-		if policyErr != nil {
-			return client.PromotionRecord{}, policyErr
-		}
-		resolvedPolicy = &policyRes
-		req.ValidationPolicy = policyRes.ValidationPolicy
-		req.AllowEmpty = policyRes.AllowEmpty
-	} else if req.ValidationPolicy == "" {
-		req.ValidationPolicy = promotion.PolicyRequire
-	}
+	req.ValidationPolicy = policyRes.ValidationPolicy
+	req.AllowEmpty = policyRes.AllowEmpty
 	canonicalSource := srcRef.Ref
 	if srcRef.Repo != "" {
 		canonicalSource = srcRef.Repo + "@" + srcRef.Ref
@@ -436,7 +427,26 @@ func (d *daemon) applyPromotionRequest(req client.PromotionApplyRequest, overrid
 		}
 		return d.handleExistingPromotionLocked(existing, req)
 	}
-	return d.applyNewPromotionLocked(req, srcRef, destRef, requestHash, promoID, normOverride, resolvedPolicy)
+	return d.applyNewPromotionLocked(req, srcRef, destRef, requestHash, promoID, normOverride, policyRes)
+}
+
+// promotionPolicyRepo resolves the destination repository whose environment
+// policy governs a promotion request. Explicit destination repositories win,
+// then the parsed source repository, and an explicit source commit id is
+// resolved only to bind a bare destination branch to its repository.
+func (d *daemon) promotionPolicyRepo(srcRef promotion.SourceRef, destRef promotion.DestinationRef) string {
+	if destRef.Repo != "" {
+		return destRef.Repo
+	}
+	if srcRef.Repo != "" {
+		return srcRef.Repo
+	}
+	if srcRef.ExplicitCommit && srcRef.Ref != "" && d.store != nil {
+		if rec, err := d.store.LoadCommitByID(srcRef.Ref); err == nil && rec != nil {
+			return rec.Repo
+		}
+	}
+	return ""
 }
 
 func (d *daemon) handleExistingPromotionLocked(existing client.PromotionRecord, req client.PromotionApplyRequest) (client.PromotionRecord, *promotionAPIError) {
@@ -482,7 +492,7 @@ func (d *daemon) promotionInjectedFault(step string, rec *client.PromotionRecord
 	return nil
 }
 
-func (d *daemon) applyNewPromotionLocked(req client.PromotionApplyRequest, srcRef promotion.SourceRef, destRef promotion.DestinationRef, requestHash, promoID string, override *client.PromotionOverrideRequest, resolvedPolicy *promotion.PolicyResolution) (client.PromotionRecord, *promotionAPIError) {
+func (d *daemon) applyNewPromotionLocked(req client.PromotionApplyRequest, srcRef promotion.SourceRef, destRef promotion.DestinationRef, requestHash, promoID string, override *client.PromotionOverrideRequest, policyRes promotion.PolicyResolution) (client.PromotionRecord, *promotionAPIError) {
 	planReq := client.PromotionPlanRequest{
 		Action:           promotion.ActionPromote,
 		Source:           req.Source,
@@ -492,13 +502,7 @@ func (d *daemon) applyNewPromotionLocked(req client.PromotionApplyRequest, srcRe
 		MaxDiffFiles:     promotion.DefaultMaxDiffFiles,
 		Override:         override,
 	}
-	var plan client.PromotionPlan
-	var apiErr *promotionAPIError
-	if resolvedPolicy != nil {
-		plan, apiErr = d.buildPromotionPlan(planReq, srcRef, destRef, *resolvedPolicy)
-	} else {
-		plan, apiErr = d.buildPromotionPlan(planReq, srcRef, destRef)
-	}
+	plan, apiErr := d.buildPromotionPlan(planReq, srcRef, destRef, policyRes)
 	if apiErr != nil {
 		// Plan/evidence/ref-resolution refusals happen before record
 		// reservation and therefore create no audit record (ADR 0004 §4.6).

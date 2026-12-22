@@ -95,6 +95,98 @@ func (d *daemon) loadRevisionAssessment(jobID string) (*assessment.Assessment, [
 	return a, b, nil
 }
 
+// producerAssessmentSubject is the producer identity a persisted assessment
+// must bind to. Empty optional fields are wildcards; OutputCommit is compared
+// exactly so a persisted record for a different or missing output revision
+// fails closed rather than being projected as current evidence.
+type producerAssessmentSubject struct {
+	JobID           string
+	OutputCommit    string
+	Pipeline        string
+	PipelineVersion int
+	AssessmentID    string
+	AssessmentHash  string
+}
+
+// revisionAssessmentAcquisitionStatus classifies the fail-closed outcome of
+// loading one producer's persisted assessment.
+type revisionAssessmentAcquisitionStatus int
+
+const (
+	revisionAssessmentLoaded revisionAssessmentAcquisitionStatus = iota
+	revisionAssessmentMissing
+	revisionAssessmentReferencedMissing
+	revisionAssessmentUnreadable
+	revisionAssessmentSubjectMismatch
+)
+
+type revisionAssessmentAcquisition struct {
+	Assessment *assessment.Assessment
+	Raw        []byte
+	Status     revisionAssessmentAcquisitionStatus
+	Mismatch   string
+	Err        error
+}
+
+// producerAssessmentMismatch returns the first subject/anchor binding
+// mismatch between a persisted assessment and its producer evidence.
+func producerAssessmentMismatch(a *assessment.Assessment, subject producerAssessmentSubject) string {
+	if a == nil {
+		return "revision assessment is unavailable"
+	}
+	if subject.JobID != "" && a.Subject.JobID != subject.JobID {
+		return "assessment subject job id does not match the producer job"
+	}
+	if a.Subject.OutputCommit != subject.OutputCommit {
+		return "assessment output commit does not match the producer job"
+	}
+	if subject.Pipeline != "" && a.Subject.Pipeline != "" && a.Subject.Pipeline != subject.Pipeline {
+		return "assessment pipeline does not match the producer job"
+	}
+	if subject.PipelineVersion != 0 && a.Subject.PipelineVersion != 0 && a.Subject.PipelineVersion != subject.PipelineVersion {
+		return "assessment pipeline version does not match the producer job"
+	}
+	if subject.AssessmentID != "" && a.ID != subject.AssessmentID {
+		return "assessment id does not match the job record anchor"
+	}
+	if subject.AssessmentHash != "" && a.AssessmentHash != subject.AssessmentHash {
+		return "assessment hash does not match the job record anchor"
+	}
+	return ""
+}
+
+// acquireRevisionAssessment is the single persisted-assessment acquisition
+// boundary for producer surfaces. It strictly decodes and binds the immutable
+// record, distinguishes an absent record (eligible for a surface-specific
+// legacy derivation) from a missing referenced record, and never accepts an
+// unreadable, corrupt, or subject-mismatched record as evidence.
+func (d *daemon) acquireRevisionAssessment(subject producerAssessmentSubject) revisionAssessmentAcquisition {
+	if d == nil || subject.JobID == "" {
+		return revisionAssessmentAcquisition{Status: revisionAssessmentMissing}
+	}
+	loaded, raw, err := d.loadRevisionAssessment(subject.JobID)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			if subject.AssessmentID != "" || subject.AssessmentHash != "" {
+				return revisionAssessmentAcquisition{Status: revisionAssessmentReferencedMissing, Err: err}
+			}
+			return revisionAssessmentAcquisition{Status: revisionAssessmentMissing, Err: err}
+		}
+		return revisionAssessmentAcquisition{Status: revisionAssessmentUnreadable, Err: err}
+	}
+	if mismatch := producerAssessmentMismatch(loaded, subject); mismatch != "" {
+		return revisionAssessmentAcquisition{
+			Status:   revisionAssessmentSubjectMismatch,
+			Mismatch: mismatch,
+		}
+	}
+	return revisionAssessmentAcquisition{
+		Assessment: loaded,
+		Raw:        raw,
+		Status:     revisionAssessmentLoaded,
+	}
+}
+
 // saveRevisionAssessment persists one immutable assessment with write-once
 // semantics. Existing identical hashes are an idempotent success; existing
 // differing bytes/hashes are an integrity conflict and never overwritten.
@@ -301,6 +393,154 @@ func assessmentQuarantineEvidence(q *client.QualityQuarantineEvidence) *assessme
 	}
 }
 
+// producerQualityVerificationRequest captures the durable producer identity,
+// job-record quality declaration, archived pipeline policy, and storage paths
+// needed to verify one producer's quality evidence. Callers resolve their
+// surface-specific archive/job fields; report/mirror loading, required-evidence
+// classification, and verification are shared here so promotion plans and
+// revision assessments reach the same fail-closed decision.
+type producerQualityVerificationRequest struct {
+	JobID                string
+	Pipeline             string
+	PipelineVersion      int
+	SpecCommit           string
+	OutputCommit         string
+	ExecutionPlanHash    string
+	ExecutionIdentityKey string
+
+	SummaryState     string
+	SummaryPresent   bool
+	ExpectedContract *quality.Contract
+	DeclaredQuality  *project.Quality
+	JobDir           string
+	StateRoot        string
+}
+
+// producerQualityVerification is the shared evidence-acquisition result for
+// one producer. ReportMissing distinguishes a missing report from a present
+// one; AbsentPolicy marks a missing report that no declared policy requires.
+// Verification is populated only when a report was loaded and verified.
+type producerQualityVerification struct {
+	Required        bool
+	AbsentPolicy    bool
+	ReportMissing   bool
+	ReportReadErr   error
+	Report          *quality.Report
+	ReportAvailable bool
+	ReportHash      string
+	ReportHashError string
+	MirrorAvailable bool
+	MirrorError     string
+	Verification    quality.ReportEvidenceResult
+	PolicyHash      string
+}
+
+// verifyProducerQualityEvidence is the single durable quality evidence
+// acquisition and verification boundary for promotion and revision
+// assessment consumers. It never treats an unknown/missing required state as
+// passing: unknown evidence fails closed as unavailable.
+func (d *daemon) verifyProducerQualityEvidence(req producerQualityVerificationRequest) producerQualityVerification {
+	out := producerQualityVerification{}
+	summaryState := req.SummaryState
+	if summaryState == quality.OutcomeAbsentPolicy {
+		summaryState = ""
+	}
+	out.Required = (req.ExpectedContract != nil && req.ExpectedContract.Required) ||
+		req.DeclaredQuality != nil || req.SummaryPresent || summaryState != ""
+	declaredPolicyHash := ""
+	if req.DeclaredQuality != nil {
+		if h, err := quality.PolicyHash(req.DeclaredQuality); err == nil {
+			declaredPolicyHash = h
+		}
+	}
+	policyHash := declaredPolicyHash
+	if req.ExpectedContract != nil && req.ExpectedContract.PolicyHash != "" {
+		policyHash = req.ExpectedContract.PolicyHash
+	}
+	out.PolicyHash = policyHash
+	rep, err := quality.LoadReport(req.JobDir)
+	switch {
+	case err != nil && errors.Is(err, os.ErrNotExist):
+		out.ReportMissing = true
+		if !out.Required {
+			out.AbsentPolicy = true
+		}
+		return out
+	case err != nil:
+		out.ReportReadErr = err
+		return out
+	}
+	out.Report = &rep
+	out.ReportAvailable = true
+	actualHash, hashErr := quality.ReportHash(rep)
+	if hashErr == nil {
+		out.ReportHash = actualHash
+	} else {
+		out.ReportHashError = hashErr.Error()
+	}
+	var mirrorPtr *quality.Report
+	if req.StateRoot != "" {
+		if m, merr := quality.LoadProtectedReport(req.StateRoot, req.JobID); merr == nil {
+			out.MirrorAvailable = true
+			mirror := m
+			mirrorPtr = &mirror
+		} else if !errors.Is(merr, os.ErrNotExist) {
+			out.MirrorError = "protected quality evidence mirror is unreadable"
+		}
+	}
+	out.Verification = quality.VerifyReportEvidence(quality.ReportEvidenceInput{
+		JobID:                req.JobID,
+		Pipeline:             req.Pipeline,
+		PipelineVersion:      req.PipelineVersion,
+		SpecCommit:           req.SpecCommit,
+		OutputCommit:         req.OutputCommit,
+		ExecutionPlanHash:    req.ExecutionPlanHash,
+		ExecutionIdentityKey: req.ExecutionIdentityKey,
+		SummaryState:         summaryState,
+		ExpectedContract:     req.ExpectedContract,
+		DeclaredPolicyHash:   declaredPolicyHash,
+		Report:               rep,
+		ReportHash:           actualHash,
+		ReportHashError:      out.ReportHashError,
+		MirrorAvailable:      out.MirrorAvailable,
+		Mirror:               mirrorPtr,
+		MirrorError:          out.MirrorError,
+	})
+	return out
+}
+
+// archivedPipelineQualityForProducer returns the quality declaration from the
+// producer's archived pipeline version. It never falls back to the current
+// pipeline head, so missing, mismatched, or unreadable archive evidence fails
+// closed as an absent declaration rather than borrowing current policy.
+func (d *daemon) archivedPipelineQualityForProducer(pipeline string, version int) *project.Quality {
+	if d == nil || d.state == "" || pipeline == "" || version <= 0 {
+		return nil
+	}
+	raw, err := os.ReadFile(d.versionPath(pipeline, version))
+	if err != nil {
+		return nil
+	}
+	var pl pipelineRec
+	if err := json.Unmarshal(raw, &pl); err != nil {
+		return nil
+	}
+	if pl.Version == 0 {
+		pl.Version = version
+	}
+	if pl.Pipeline.Name != "" && pl.Pipeline.Name != pipeline {
+		return nil
+	}
+	if pl.Version != version {
+		return nil
+	}
+	q, err := decodePipelineQuality(pl.Pipeline.Quality)
+	if err != nil {
+		return nil
+	}
+	return q
+}
+
 // buildAssessmentQuality verifies durable quality evidence against the
 // producer job, archived pipeline declaration, expected contract, report,
 // and protected mirror. Verified pass/fail is complete evidence; missing,
@@ -325,28 +565,7 @@ func (d *daemon) buildAssessmentQuality(rec *jobRec, q *project.Quality) assessm
 		return res
 	}
 	res.quality.Declared = true
-	required := false
-	if contract != nil && contract.Required {
-		required = true
-	}
-	if q != nil || summary != nil {
-		required = true
-	}
-	res.quality.Required = required
 	res.quality.Contract = assessmentContractSnapshot(contract)
-
-	var policyHash string
-	if contract != nil {
-		policyHash = contract.PolicyHash
-	}
-	if policyHash == "" && q != nil {
-		if h, err := quality.PolicyHash(q); err == nil {
-			policyHash = h
-		}
-	}
-	if policyHash != "" {
-		res.quality.PolicyHash = assessmentOptString(policyHash)
-	}
 	if summary != nil {
 		if summary.Reason != "" {
 			res.quality.Reason = assessmentBounded(summary.Reason, 512)
@@ -358,38 +577,6 @@ func (d *daemon) buildAssessmentQuality(rec *jobRec, q *project.Quality) assessm
 		}
 		res.quality.FailedChecks = append([]string{}, summary.FailedChecks...)
 	}
-
-	rep, rerr := quality.LoadReport(d.jobDir(rec.ID))
-	if rerr != nil {
-		if errors.Is(rerr, os.ErrNotExist) {
-			if required || summary != nil || contract != nil {
-				res.quality.EvidenceState = assessment.QualityUnavailable
-				res.quality.State = assessmentOptString(client.QualityStateUnavailable)
-				res.quality.ReportAvailable = false
-				res.gaps = append(res.gaps, assessmentGap(
-					assessment.ReasonQualityEvidenceUnavailable, "quality",
-					"required quality evidence is unavailable: quality report is missing"))
-			}
-			return res
-		}
-		res.quality.EvidenceState = assessment.QualityUnavailable
-		res.quality.State = assessmentOptString(client.QualityStateUnavailable)
-		res.quality.ReportAvailable = false
-		res.gaps = append(res.gaps, assessmentGap(
-			assessment.ReasonQualityEvidenceUnavailable, "quality",
-			"required quality evidence is unreadable: "+rerr.Error()))
-		return res
-	}
-	res.quality.ReportAvailable = true
-
-	actualReportHash, hashErr := quality.ReportHash(rep)
-	if hashErr == nil {
-		res.quality.ReportHash = assessmentOptString(actualReportHash)
-	}
-	reportHashErr := ""
-	if hashErr != nil {
-		reportHashErr = hashErr.Error()
-	}
 	planHash := rec.ExecutionPlanHash
 	if planHash == "" && rec.ExecutionPlan != nil {
 		planHash = rec.ExecutionPlan.IdentityHash()
@@ -398,28 +585,17 @@ func (d *daemon) buildAssessmentQuality(rec *jobRec, q *project.Quality) assessm
 	if rec.ExecutionIdentity != nil {
 		execID = rec.ExecutionIdentity.Key()
 	}
-	declaredPolicyHash := ""
-	if q != nil {
-		if h, err := quality.PolicyHash(q); err == nil {
-			declaredPolicyHash = h
-		}
-	}
 	summaryState := ""
 	if summary != nil {
 		summaryState = summary.State
 	}
-	mirrorAvailable := false
-	var mirror *quality.Report
-	mirrorError := ""
-	if d != nil && d.state != "" {
-		if m, merr := quality.LoadProtectedReport(d.state, rec.ID); merr == nil {
-			mirrorAvailable = true
-			mirror = &m
-		} else if !errors.Is(merr, os.ErrNotExist) {
-			mirrorError = "protected quality evidence mirror is unreadable"
-		}
+	stateRoot := ""
+	jobDir := ""
+	if d != nil {
+		stateRoot = d.state
+		jobDir = d.jobDir(rec.ID)
 	}
-	vr := quality.VerifyReportEvidence(quality.ReportEvidenceInput{
+	qr := d.verifyProducerQualityEvidence(producerQualityVerificationRequest{
 		JobID:                rec.ID,
 		Pipeline:             rec.Pipeline,
 		PipelineVersion:      rec.Version,
@@ -428,31 +604,61 @@ func (d *daemon) buildAssessmentQuality(rec *jobRec, q *project.Quality) assessm
 		ExecutionPlanHash:    planHash,
 		ExecutionIdentityKey: execID,
 		SummaryState:         summaryState,
+		SummaryPresent:       summary != nil,
 		ExpectedContract:     contract,
-		DeclaredPolicyHash:   declaredPolicyHash,
-		Report:               rep,
-		ReportHash:           actualReportHash,
-		ReportHashError:      reportHashErr,
-		MirrorAvailable:      mirrorAvailable,
-		Mirror:               mirror,
-		MirrorError:          mirrorError,
+		DeclaredQuality:      q,
+		JobDir:               jobDir,
+		StateRoot:            stateRoot,
 	})
-	if vr.MirrorChecked {
-		res.quality.ProtectedMirrorAvailable = mirrorAvailable
+	res.quality.Required = qr.Required
+	if qr.PolicyHash != "" {
+		res.quality.PolicyHash = assessmentOptString(qr.PolicyHash)
 	}
-	switch vr.EvidenceState {
+	switch {
+	case qr.ReportMissing:
+		if qr.AbsentPolicy {
+			return res
+		}
+		res.quality.EvidenceState = assessment.QualityUnavailable
+		res.quality.State = assessmentOptString(client.QualityStateUnavailable)
+		res.quality.ReportAvailable = false
+		res.gaps = append(res.gaps, assessmentGap(
+			assessment.ReasonQualityEvidenceUnavailable, "quality",
+			"required quality evidence is unavailable: quality report is missing"))
+		return res
+	case qr.ReportReadErr != nil:
+		res.quality.EvidenceState = assessment.QualityUnavailable
+		res.quality.State = assessmentOptString(client.QualityStateUnavailable)
+		res.quality.ReportAvailable = false
+		res.gaps = append(res.gaps, assessmentGap(
+			assessment.ReasonQualityEvidenceUnavailable, "quality",
+			"required quality evidence is unreadable: "+qr.ReportReadErr.Error()))
+		return res
+	}
+	res.quality.ReportAvailable = true
+	if qr.ReportHash != "" {
+		res.quality.ReportHash = assessmentOptString(qr.ReportHash)
+	}
+	rep := qr.Report
+	if rep == nil {
+		return res
+	}
+	if qr.Verification.MirrorChecked {
+		res.quality.ProtectedMirrorAvailable = qr.MirrorAvailable
+	}
+	switch qr.Verification.EvidenceState {
 	case quality.OutcomeWrongRevision:
 		res.quality.EvidenceState = assessment.QualityWrongRevision
 		res.quality.State = assessmentOptString(client.QualityStateUnavailable)
 		res.gaps = append(res.gaps, assessmentGap(
 			assessment.ReasonQualityWrongRevision, "quality",
-			"quality evidence belongs to a different revision or execution identity: "+quality.JoinReasons(vr.WrongRevision)))
+			"quality evidence belongs to a different revision or execution identity: "+quality.JoinReasons(qr.Verification.WrongRevision)))
 	case quality.OutcomeMismatchedHash:
 		res.quality.EvidenceState = assessment.QualityMismatchedHash
 		res.quality.State = assessmentOptString(client.QualityStateUnavailable)
 		res.gaps = append(res.gaps, assessmentGap(
 			assessment.ReasonQualityMismatchedHash, "quality",
-			"quality evidence integrity mismatch: "+quality.JoinReasons(vr.Mismatch)))
+			"quality evidence integrity mismatch: "+quality.JoinReasons(qr.Verification.Mismatch)))
 	default:
 		if rep.Passed {
 			res.quality.EvidenceState = assessment.QualityPassed

@@ -638,16 +638,19 @@ func (d *daemon) deriveManagedCommitDispositionWithIssues(repo string, cm *store
 	// evidence from an assessment or protected quality report; never infer
 	// a complete disposition without the job record.
 	var evidenceUnreadable bool
-	if a, _, aerr := d.loadRevisionAssessment(jobID); aerr == nil {
-		if a.Subject.JobID == jobID && a.Subject.OutputCommit == cm.ID {
-			rec, err := d.buildBackfillDispositionFromAssessment(repo, cm, a)
-			if err != nil {
-				return nil, false, nil, err
-			}
-			return rec, true, nil, nil
+	acq := d.acquireRevisionAssessment(producerAssessmentSubject{
+		JobID:        jobID,
+		OutputCommit: cm.ID,
+	})
+	switch acq.Status {
+	case revisionAssessmentLoaded:
+		rec, err := d.buildBackfillDispositionFromAssessment(repo, cm, acq.Assessment)
+		if err != nil {
+			return nil, false, nil, err
 		}
-		evidenceUnreadable = true
-	} else if !errors.Is(aerr, os.ErrNotExist) {
+		return rec, true, nil, nil
+	case revisionAssessmentMissing:
+	default:
 		evidenceUnreadable = true
 	}
 
