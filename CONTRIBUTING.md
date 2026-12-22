@@ -87,7 +87,8 @@ scripts/check-lifecycle-docs-policy.sh --static-only   # or: make check-lifecycl
 
 Current product docs and code name behavior, contracts, and versions, not
 development history (audit rounds, milestone codes, bead IDs, or process
-labels); historical records live under `docs/audits/archive/`. Follow
+labels); historical records live in the frozen
+[engineering archive](docs/audits/archive/README.md). Follow
 [docs/naming-and-archive-policy.md](docs/naming-and-archive-policy.md) for the
 naming patterns, archive boundary, migration rules, and review checklist,
 [docs/documentation-conventions.md](docs/documentation-conventions.md) for

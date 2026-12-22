@@ -1,11 +1,14 @@
 # Engineering archive
 
-Status: **frozen historical evidence**. Files under this directory preserve
-point-in-time audit, recheck, acceptance, planning, and manual-test evidence.
-They are not current product, operator, or contributor documentation and must
-not be used as the authority for current behavior or procedures. The
+Status: **frozen, non-authoritative historical evidence**. Files under this
+directory preserve point-in-time audit, verification, recheck, acceptance,
+planning, benchmark-investigation, and manual-test evidence. They are not
+current product, operator, or contributor documentation and must not be used as
+the authority for current behavior or procedures. The
 [archive boundary policy](../../naming-and-archive-policy.md#5-engineering-archive-boundary)
-defines what belongs here.
+defines what belongs here, and the
+[documentation history and archive policy](../../contributing/documentation-history-policy.md)
+defines the current/history boundary this index supports.
 
 Archived records are frozen:
 
@@ -22,6 +25,64 @@ Archived records are frozen:
 - The [public/private boundary policy](../../contributing/public-private-boundary.md)
   applies here too: never add credentials, private endpoints, customer or
   business data, or personal data.
+
+## Referencing archived history without reintroducing process dependencies
+
+These records are optional historical evidence only. Follow the
+[documentation history and archive policy](../../contributing/documentation-history-policy.md#4-link-archive-records-without-reintroducing-process-dependencies)
+and the [naming policy linking rules](../../naming-and-archive-policy.md#54-linking-rules):
+
+- State the current guarantee, contract, or procedure in its active
+  behavior-named document first. Link here only as clearly labeled historical
+  evidence and state what the record preserves. Never present an archived
+  record as the authority for a current requirement or operator step.
+- Do not make an archive path, heading anchor, or archived assertion a required
+  dependency of tests, CI gates, policy scripts, Make targets, release steps, or
+  operator procedures. Live contracts, regression fixtures, and policy anchors
+  stay active under behavior names.
+- Do not reuse audit-round, milestone, finding, or tracker labels from these
+  records as active names, anchors, or cross-reference keys. Active docs refer
+  to current behavior by its active contract or heading; neutral date, commit,
+  and toolchain provenance is kept only where reproducibility needs it.
+- When behavior changes, update the active document instead of rewriting a
+  frozen record. Corrections and follow-up evidence are new dated records.
+- Link this archive once from the docs home or contributor index as a clearly
+  separated historical section, not from the current reading or navigation
+  path.
+
+## What remains in current product documentation
+
+Archiving keeps only the historical remainder. Anything that still governs
+current behavior stays active under `docs/` and is listed in the
+[docs home](../../README.md):
+
+- Current guarantees and contracts live in
+  [`correctness-invariants.md`](../../architecture/correctness-invariants.md),
+  the owning feature guides under `docs/guides/`, and numbered ADRs under
+  `docs/adr/`. Current operator procedures live in
+  [`runbook-operations.md`](../../operations/runbook-operations.md),
+  [`operations.md`](../../operations/operations.md),
+  [`backup.md`](../../operations/backup.md),
+  [`rollback-runbook.md`](../../operations/rollback-runbook.md), and the other
+  active operations docs.
+- Behavior-named regression and fixture maps remain active even when they
+  record findings from an earlier investigation, including
+  [`historical-execution-regressions.md`](../../contributing/historical-execution-regressions.md),
+  [`historical-execution-fixtures.md`](../../contributing/historical-execution-fixtures.md),
+  and [`promotion-quality-recovery-fixtures.md`](../../contributing/promotion-quality-recovery-fixtures.md).
+- Reproducible benchmark methodology, workloads, commands, schemas, and budgets
+  remain in [`benchmarks.md`](../../contributing/benchmarks.md), and sanitized
+  dated measurements remain in
+  [`benchmark-baselines.md`](../../contributing/benchmark-baselines.md). This
+  archive keeps only the detailed optimization investigation narratives.
+- Designated dated evidence pages listed in the docs home (for example
+  [`qualification-evidence.md`](../../contributing/qualification-evidence.md)
+  and [`rollout-rollback-drill.md`](../../contributing/rollout-rollback-drill.md))
+  stay at their documented active paths with `Historical` status; they are
+  evidence pages, not part of this archive and not a destination for new
+  investigation records.
+- Current point-in-time repository analyses live in `docs/audits/*.md` outside
+  this directory; they are descriptive and non-contractual.
 
 ## Historical finding identifier provenance
 
@@ -48,15 +109,12 @@ guarantees and limitations live in active behavior-named documentation such as
 [`correctness-invariants.md`](../../architecture/correctness-invariants.md) and
 the owning feature guides.
 
-Current documentation starts at the [docs home](../../README.md). Current
-operator procedures live in [`runbook-operations.md`](../../operations/runbook-operations.md),
-[`operations.md`](../../operations/operations.md), [`backup.md`](../../operations/backup.md),
-[`rollback-runbook.md`](../../operations/rollback-runbook.md), and the other active
-operations docs; current behavior contracts live in
-[`correctness-invariants.md`](../../architecture/correctness-invariants.md) and the feature
-docs.
-
 ## Archive index
+
+This index lists every archived record under this directory (all files except
+this README), with the original path and provenance for each. Every record is
+frozen and non-authoritative; use the current documents linked above for
+behavior and procedures.
 
 ### Historical-execution correctness (`third` era)
 
@@ -90,7 +148,7 @@ The permanent reproduction fixture map remains active in the product docs:
 | [README migration map, 2026-12-21](planning/readme-migration-map-2026-12-21.md) | `docs/readme-migration-map.md` | Superseded planning artifact for an earlier README restructure; the planned destination docs now exist. Retained as history only. |
 | [Producer-disposition implementation plan, 2026-12-21](planning/producer-disposition-implementation-plan-2026-12-21.md) | Former test-matrix section 12 and residual section 13 review questions of `docs/producer-disposition-design.md` | Historical test-matrix mapping, work-package coverage map, and residual design-review questions split out of the active design record. The durable design and resolved constraints remain in [`producer-disposition-design.md`](../../architecture/producer-disposition-design.md). |
 
-### Benchmark investigations
+### Benchmark optimization investigations
 
 | Archived record | Original path | Provenance |
 | --- | --- | --- |
