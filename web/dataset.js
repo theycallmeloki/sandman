@@ -211,3 +211,981 @@ export function promotionCliCommand(plan, idempotencyKey, opts) {
   if (idempotencyKey) parts.push("--idempotency-key", shellQuote(idempotencyKey));
   return parts.join(" ");
 }
+
+// ---- unified revision comparison view model ----
+//
+// The Compare tab consumes GET /api/v1/datasets/compare and renders its
+// eight answers in fixed order. These pure helpers normalize the wire
+// document into deterministic, render-ready shapes, keep legacy
+// changed-files/diff payloads working when the unified endpoint is absent,
+// and fail closed on missing arrays/objects so a partial or older server
+// never turns missing evidence into fabricated zeros.
+
+export const COMPARISON_SECTION_KEYS = [
+  "whatChanged",
+  "inputs",
+  "pipeline",
+  "schema",
+  "quality",
+  "cost",
+  "promotion",
+  "downstream",
+];
+
+export const COMPARISON_SECTION_TITLES = {
+  whatChanged: "changes",
+  inputs: "provenance / inputs",
+  pipeline: "pipeline identity",
+  schema: "schema",
+  quality: "quality",
+  cost: "cost",
+  promotion: "promotion eligibility",
+  downstream: "downstream impact",
+};
+
+function cmpNum(v, fallback = 0) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function cmpStr(v) {
+  return v === undefined || v === null ? "" : String(v);
+}
+
+function cmpOrder(a, b) {
+  const x = cmpStr(a);
+  const y = cmpStr(b);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+function cmpObj(v) {
+  return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+}
+
+function cmpArr(v) {
+  return Array.isArray(v) ? v : [];
+}
+
+function cmpBool(v) {
+  return v === true;
+}
+
+function cmpStrList(v) {
+  return cmpArr(v).map(cmpStr);
+}
+
+function cmpReasons(v) {
+  const seen = new Set();
+  const out = [];
+  for (const raw of cmpArr(v)) {
+    const r = cmpObj(raw);
+    const code = cmpStr(r.code);
+    const message = cmpStr(r.message);
+    if (!code && !message) continue;
+    const key = code + "\u0000" + message;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ code, message });
+  }
+  out.sort((a, b) => cmpOrder(a.code, b.code) || cmpOrder(a.message, b.message));
+  return out;
+}
+
+function cmpGaps(v) {
+  const seen = new Set();
+  const out = [];
+  for (const raw of cmpArr(v)) {
+    const g = cmpObj(raw);
+    const gap = { code: cmpStr(g.code), subject: cmpStr(g.subject), message: cmpStr(g.message) };
+    if (!gap.code && !gap.subject && !gap.message) continue;
+    const key = gap.code + "\u0000" + gap.subject + "\u0000" + gap.message;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(gap);
+  }
+  out.sort((a, b) => cmpOrder(a.code, b.code) || cmpOrder(a.subject, b.subject) || cmpOrder(a.message, b.message));
+  return out;
+}
+
+function cmpEvidence(v) {
+  const seen = new Set();
+  const out = [];
+  for (const raw of cmpArr(v)) {
+    const e = cmpObj(raw);
+    const ev = { kind: cmpStr(e.kind), id: cmpStr(e.id), target: cmpStr(e.target) };
+    if (!ev.kind && !ev.id && !ev.target) continue;
+    const key = ev.kind + "\u0000" + ev.id + "\u0000" + ev.target;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(ev);
+  }
+  out.sort((a, b) => cmpOrder(a.kind, b.kind) || cmpOrder(a.id, b.id) || cmpOrder(a.target, b.target));
+  return out;
+}
+
+function cmpAnswer(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { status: "unknown", reasons: [], evidence: [], gaps: [], truncated: false, complete: false };
+  }
+  const a = cmpObj(raw);
+  const reasons = cmpReasons(a.reasons);
+  const evidence = cmpEvidence(a.evidence);
+  const gaps = cmpGaps(a.gaps);
+  const truncated = cmpBool(a.truncated);
+  return {
+    ...a,
+    status: cmpStr(a.status) || "unknown",
+    reasons,
+    evidence,
+    gaps,
+    truncated,
+    complete: a.complete === undefined ? gaps.length === 0 && !truncated : cmpBool(a.complete),
+  };
+}
+
+function cmpSummary(raw) {
+  const s = cmpObj(raw);
+  return {
+    added: cmpNum(s.added),
+    modified: cmpNum(s.modified),
+    deleted: cmpNum(s.deleted),
+    unchanged: cmpNum(s.unchanged),
+    totalChanges: cmpNum(s.totalChanges),
+    addedBytes: cmpNum(s.addedBytes),
+    modifiedOldBytes: cmpNum(s.modifiedOldBytes),
+    modifiedNewBytes: cmpNum(s.modifiedNewBytes),
+    deletedBytes: cmpNum(s.deletedBytes),
+  };
+}
+
+function cmpAssessment(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const a = cmpObj(raw);
+  const warnings = cmpArr(a.warnings)
+    .map((w) => ({ code: cmpStr(cmpObj(w).code), message: cmpStr(cmpObj(w).message) }))
+    .filter((w) => w.code || w.message);
+  warnings.sort((x, y) => cmpOrder(x.code, y.code) || cmpOrder(x.message, y.message));
+  return {
+    ...a,
+    available: cmpBool(a.available),
+    origin: cmpStr(a.origin),
+    persisted: cmpBool(a.persisted),
+    classification: cmpStr(a.classification),
+    productionEligible: cmpBool(a.productionEligible),
+    reasons: cmpReasons(a.reasons),
+    warnings,
+  };
+}
+
+function cmpChecks(raw) {
+  const c = cmpObj(raw);
+  return { passed: cmpNum(c.passed), failed: cmpNum(c.failed), skipped: cmpNum(c.skipped) };
+}
+
+function cmpCommitment(raw) {
+  const c = cmpObj(raw);
+  return {
+    ...c,
+    kind: cmpStr(c.kind),
+    path: cmpArr(c.path).map((p) => cmpNum(p)),
+    key: cmpStr(c.key),
+    name: cmpStr(c.name),
+    repo: cmpStr(c.repo),
+    branch: cmpStr(c.branch),
+    commit: cmpStr(c.commit),
+    connector: cmpStr(c.connector),
+    version: cmpStr(c.version),
+  };
+}
+
+function cmpInputProducer(raw, index, side) {
+  const p = cmpObj(raw);
+  return {
+    ...p,
+    _key: `${side}:producer:${cmpStr(p.jobId) || cmpStr(p.origin) || index}:${index}`,
+    origin: cmpStr(p.origin) || "job",
+    jobId: cmpStr(p.jobId),
+    pipeline: cmpStr(p.pipeline),
+    pipelineVersion: cmpNum(p.pipelineVersion),
+    pipelineVersionRef: cmpStr(p.pipelineVersionRef),
+    specCommit: cmpStr(p.specCommit),
+    outputCommit: cmpStr(p.outputCommit),
+    state: cmpStr(p.state),
+    manifestId: cmpStr(p.manifestId),
+    manifestAvailable: cmpBool(p.manifestAvailable),
+    sourceCommitments: cmpArr(p.sourceCommitments).map(cmpCommitment),
+    inputCommits: cmpStrList(p.inputCommits),
+  };
+}
+
+function cmpInputSide(raw, side) {
+  if (!raw || typeof raw !== "object") return null;
+  const s = cmpObj(raw);
+  return {
+    ...s,
+    producers: cmpArr(s.producers).map((p, i) => cmpInputProducer(p, i, side)),
+    inputCommits: cmpStrList(s.inputCommits),
+  };
+}
+
+function cmpCommitmentLabel(raw) {
+  const c = cmpObj(raw);
+  if (c.kind === "producer") return "producer";
+  const parts = [];
+  if (c.repo) parts.push(cmpStr(c.repo) + (c.branch ? "@" + cmpStr(c.branch) : ""));
+  if (c.connector) parts.push("connector " + cmpStr(c.connector));
+  const name = cmpStr(c.key || c.name);
+  if (name) parts.push(name);
+  if (!parts.length && cmpArr(c.path).length) parts.push(cmpArr(c.path).join("."));
+  return parts.join(" ") || "input";
+}
+
+function cmpInputChange(raw, index) {
+  const ch = cmpObj(raw);
+  return {
+    ...ch,
+    _key: `input:${cmpStr(ch.pipeline)}:${cmpStr(ch.kind)}:${index}`,
+    pipeline: cmpStr(ch.pipeline),
+    kind: cmpStr(ch.kind),
+    path: cmpArr(ch.path).map((p) => cmpNum(p)),
+    key: cmpStr(ch.key),
+    name: cmpStr(ch.name),
+    repo: cmpStr(ch.repo),
+    branch: cmpStr(ch.branch),
+    connector: cmpStr(ch.connector),
+    change: cmpStr(ch.change) || "unknown",
+    changedFields: cmpStrList(ch.changedFields),
+    bindingLabel: cmpCommitmentLabel(ch),
+    base: ch.base ? cmpCommitment(ch.base) : null,
+    head: ch.head ? cmpCommitment(ch.head) : null,
+  };
+}
+
+function cmpInputs(raw) {
+  const a = cmpObj(raw);
+  return {
+    ...cmpAnswer(raw),
+    base: cmpInputSide(a.base, "base"),
+    head: cmpInputSide(a.head, "head"),
+    changes: cmpArr(a.changes).map(cmpInputChange),
+    changedCommits: cmpArr(a.changedCommits).map((c, i) => ({
+      ...cmpObj(c),
+      _key: cmpStr(cmpObj(c).commit) || `commit:${i}`,
+      commit: cmpStr(cmpObj(c).commit),
+      change: cmpStr(cmpObj(c).change),
+    })),
+    missingCommits: cmpStrList(a.missingCommits),
+  };
+}
+
+function cmpPipelineProducer(raw, index, side) {
+  const p = cmpObj(raw);
+  return {
+    ...p,
+    _key: `${side}:pipeline:${cmpStr(p.jobId) || cmpStr(p.pipeline) || index}:${index}`,
+    origin: cmpStr(p.origin),
+    jobId: cmpStr(p.jobId),
+    pipeline: cmpStr(p.pipeline),
+    pipelineVersion: cmpNum(p.pipelineVersion),
+    pipelineVersionRef: cmpStr(p.pipelineVersionRef),
+    specCommit: cmpStr(p.specCommit),
+    outputCommit: cmpStr(p.outputCommit),
+    pipelineVersionAvailable: cmpBool(p.pipelineVersionAvailable),
+    executionPlanHash: cmpStr(p.executionPlanHash),
+    executionPlanAvailable: cmpBool(p.executionPlanAvailable),
+    executionPlanMode: cmpStr(p.executionPlanMode),
+    image: cmpStr(p.image),
+    imageDigest: cmpStr(p.imageDigest),
+    manifestId: cmpStr(p.manifestId),
+    manifestAvailable: cmpBool(p.manifestAvailable),
+    manifestDigest: cmpStr(p.manifestDigest),
+    worker: cmpStr(p.worker),
+    workerKind: cmpStr(p.workerKind),
+    workerLabels: cmpStrList(p.workerLabels),
+  };
+}
+
+function cmpPipelineSide(raw, side) {
+  if (!raw || typeof raw !== "object") return null;
+  const s = cmpObj(raw);
+  return {
+    ...s,
+    producers: cmpArr(s.producers).map((p, i) => cmpPipelineProducer(p, i, side)),
+  };
+}
+
+function cmpPipelineChange(raw, index) {
+  const ch = cmpObj(raw);
+  const fields = cmpArr(ch.fields).map((f) => {
+    const o = cmpObj(f);
+    return { field: cmpStr(o.field), base: cmpStr(o.base), head: cmpStr(o.head), changed: cmpBool(o.changed) };
+  });
+  return {
+    ...ch,
+    _key: `pipeline:${cmpStr(ch.pipeline)}:${cmpStr(ch.origin)}:${index}`,
+    origin: cmpStr(ch.origin),
+    pipeline: cmpStr(ch.pipeline),
+    change: cmpStr(ch.change) || "unknown",
+    changedFields: cmpStrList(ch.changedFields),
+    fields,
+    fieldDiffs: fields.filter((f) => f.changed),
+    base: ch.base ? cmpPipelineProducer(ch.base, index, "base") : null,
+    head: ch.head ? cmpPipelineProducer(ch.head, index, "head") : null,
+  };
+}
+
+function cmpPipeline(raw) {
+  const a = cmpObj(raw);
+  return {
+    ...cmpAnswer(raw),
+    base: cmpPipelineSide(a.base, "base"),
+    head: cmpPipelineSide(a.head, "head"),
+    changes: cmpArr(a.changes).map(cmpPipelineChange),
+  };
+}
+
+function cmpProfileSummary(raw) {
+  const s = cmpObj(raw);
+  return {
+    totalFiles: cmpNum(s.totalFiles),
+    totalBytes: cmpNum(s.totalBytes),
+    filesProfiled: cmpNum(s.filesProfiled),
+    bytesRead: cmpNum(s.bytesRead),
+    tabularFiles: cmpNum(s.tabularFiles),
+  };
+}
+
+function cmpSchemaSide(raw, side) {
+  if (!raw || typeof raw !== "object") return null;
+  const s = cmpObj(raw);
+  const limits = cmpObj(s.limits);
+  return {
+    ...s,
+    summary: cmpProfileSummary(s.summary),
+    formats: cmpArr(s.formats).map((f, i) => ({
+      ...cmpObj(f),
+      _key: `${side}:format:${cmpStr(cmpObj(f).format) || i}`,
+      format: cmpStr(cmpObj(f).format),
+      files: cmpNum(cmpObj(f).files),
+      bytes: cmpNum(cmpObj(f).bytes),
+    })),
+    limits: {
+      maxFiles: cmpNum(limits.maxFiles),
+      maxRows: cmpNum(limits.maxRows),
+      maxBytes: cmpNum(limits.maxBytes),
+    },
+  };
+}
+
+function cmpSchemaDelta(raw) {
+  const d = cmpObj(raw);
+  return {
+    ...d,
+    schemaChanges: cmpArr(d.schemaChanges).map((c, i) => {
+      const o = cmpObj(c);
+      return {
+        ...o,
+        _key: `schema:${cmpStr(o.path)}:${cmpStr(o.kind)}:${cmpStr(o.column)}:${i}`,
+        path: cmpStr(o.path),
+        kind: cmpStr(o.kind),
+        column: cmpStr(o.column),
+        from: cmpStr(o.from),
+        to: cmpStr(o.to),
+      };
+    }),
+    formats: cmpArr(d.formats).map((f, i) => {
+      const o = cmpObj(f);
+      return {
+        ...o,
+        _key: `format:${cmpStr(o.format) || i}`,
+        format: cmpStr(o.format),
+        baseFiles: cmpNum(o.baseFiles),
+        headFiles: cmpNum(o.headFiles),
+        baseBytes: cmpNum(o.baseBytes),
+        headBytes: cmpNum(o.headBytes),
+        filesDelta: cmpNum(o.filesDelta),
+        bytesDelta: cmpNum(o.bytesDelta),
+      };
+    }),
+    totalFilesDelta: cmpNum(d.totalFilesDelta),
+    totalBytesDelta: cmpNum(d.totalBytesDelta),
+    tabularFilesDelta: cmpNum(d.tabularFilesDelta),
+    filesProfiledDelta: cmpNum(d.filesProfiledDelta),
+  };
+}
+
+function cmpSchema(raw) {
+  const a = cmpObj(raw);
+  return {
+    ...cmpAnswer(raw),
+    scope: cmpStr(a.scope) || "csv_tsv_only",
+    base: cmpSchemaSide(a.base, "base"),
+    head: cmpSchemaSide(a.head, "head"),
+    delta: cmpSchemaDelta(a.delta),
+  };
+}
+
+function cmpQualityDoc(raw, side) {
+  if (!raw || typeof raw !== "object") return null;
+  const d = cmpObj(raw);
+  const gaps = cmpGaps(d.gaps);
+  const truncated = cmpBool(d.truncated);
+  return {
+    ...d,
+    schemaVersion: cmpNum(d.schemaVersion),
+    revision: d.revision || null,
+    outcome: cmpStr(d.outcome) || "unavailable",
+    producerJobs: cmpArr(d.producerJobs).map((pj, i) => {
+      const o = cmpObj(pj);
+      const q = cmpObj(o.quality);
+      return {
+        ...o,
+        _key: `${side}:producer:${cmpStr(o.jobId) || i}`,
+        jobId: cmpStr(o.jobId),
+        pipeline: cmpStr(o.pipeline),
+        pipelineVersion: cmpNum(o.pipelineVersion),
+        state: cmpStr(o.state),
+        outputCommit: cmpStr(o.outputCommit),
+        quality: {
+          ...q,
+          state: cmpStr(q.state),
+          reportAvailable: cmpBool(q.reportAvailable),
+          quarantined: cmpBool(q.quarantined),
+          checks: cmpChecks(q.checks),
+        },
+      };
+    }),
+    jobsTruncated: cmpBool(d.jobsTruncated),
+    contractBindings: cmpArr(d.contractBindings).map((b, i) => {
+      const o = cmpObj(b);
+      const c = cmpObj(o.contract);
+      return {
+        ...o,
+        _key: `${side}:binding:${i}`,
+        contract: { name: cmpStr(c.name), version: cmpNum(c.version), hash: cmpStr(c.hash) },
+        pathGlob: cmpStr(o.pathGlob),
+        enforcement: cmpStr(o.enforcement),
+        bindingSource: cmpStr(o.bindingSource),
+        baseline: cmpStr(o.baseline),
+      };
+    }),
+    contractEvaluations: cmpArr(d.contractEvaluations).map((ev, i) => {
+      const o = cmpObj(ev);
+      const c = cmpObj(o.contract);
+      return {
+        ...o,
+        _key: `${side}:eval:${cmpStr(o.evaluationId) || i}`,
+        evaluationId: cmpStr(o.evaluationId),
+        contract: { name: cmpStr(c.name), version: cmpNum(c.version), hash: cmpStr(c.hash) },
+        pathGlob: cmpStr(o.pathGlob),
+        outcome: cmpStr(o.outcome),
+        findings: {
+          breaking: cmpNum(cmpObj(o.findings).breaking),
+          warning: cmpNum(cmpObj(o.findings).warning),
+          info: cmpNum(cmpObj(o.findings).info),
+        },
+        complete: cmpBool(o.complete),
+        truncated: cmpBool(o.truncated),
+      };
+    }),
+    gaps,
+    complete: d.complete === undefined ? gaps.length === 0 && !truncated : cmpBool(d.complete),
+    truncated,
+  };
+}
+
+function cmpQuality(raw) {
+  const a = cmpObj(raw);
+  const d = cmpObj(a.delta);
+  return {
+    ...cmpAnswer(raw),
+    base: cmpQualityDoc(a.base, "base"),
+    head: cmpQualityDoc(a.head, "head"),
+    delta: {
+      ...d,
+      outcomeChanged: cmpBool(d.outcomeChanged),
+      baseOutcome: cmpStr(d.baseOutcome),
+      headOutcome: cmpStr(d.headOutcome),
+      producerChanges: cmpArr(d.producerChanges).map((ch, i) => {
+        const o = cmpObj(ch);
+        return {
+          ...o,
+          _key: `quality-producer:${cmpStr(o.pipeline)}:${i}`,
+          pipeline: cmpStr(o.pipeline),
+          baseJobId: cmpStr(o.baseJobId),
+          headJobId: cmpStr(o.headJobId),
+          change: cmpStr(o.change) || "unknown",
+          changedFields: cmpStrList(o.changedFields),
+          baseState: cmpStr(o.baseState),
+          headState: cmpStr(o.headState),
+          baseChecks: o.baseChecks ? cmpChecks(o.baseChecks) : null,
+          headChecks: o.headChecks ? cmpChecks(o.headChecks) : null,
+        };
+      }),
+      contractChanges: cmpArr(d.contractChanges).map((ch, i) => {
+        const o = cmpObj(ch);
+        const c = cmpObj(o.contract);
+        return {
+          ...o,
+          _key: `quality-contract:${cmpStr(c.name)}:${cmpStr(o.pathGlob)}:${i}`,
+          contractName: cmpStr(c.name),
+          contractVersion: cmpNum(c.version),
+          pathGlob: cmpStr(o.pathGlob),
+          change: cmpStr(o.change) || "unknown",
+          changedFields: cmpStrList(o.changedFields),
+          baseOutcome: cmpStr(o.baseOutcome),
+          headOutcome: cmpStr(o.headOutcome),
+        };
+      }),
+      findingsDelta: {
+        breaking: cmpNum(cmpObj(d.findingsDelta).breaking),
+        warning: cmpNum(cmpObj(d.findingsDelta).warning),
+        info: cmpNum(cmpObj(d.findingsDelta).info),
+      },
+    },
+  };
+}
+
+function cmpCostLine(raw) {
+  const l = cmpObj(raw);
+  return { available: cmpBool(l.available), amount: cmpNum(l.amount), basis: cmpStr(l.basis), reason: cmpStr(l.reason) };
+}
+
+function cmpCostBreakdown(raw) {
+  const b = cmpObj(raw);
+  return {
+    cpuCompute: cmpCostLine(b.cpuCompute),
+    gpuCompute: cmpCostLine(b.gpuCompute),
+    electricity: cmpCostLine(b.electricity),
+    storage: cmpCostLine(b.storage),
+    total: cmpCostLine(b.total),
+  };
+}
+
+function cmpMeasuredUsage(raw) {
+  const m = cmpObj(raw);
+  return {
+    usageJobs: cmpNum(m.usageJobs),
+    cpuSeconds: cmpNum(m.cpuSeconds),
+    cpuKnownJobs: cmpNum(m.cpuKnownJobs),
+    cpuUnknownJobs: cmpNum(m.cpuUnknownJobs),
+    gpuSeconds: cmpNum(m.gpuSeconds),
+    gpuAllocatedJobs: cmpNum(m.gpuAllocatedJobs),
+    executionSeconds: cmpNum(m.executionSeconds),
+    wallSeconds: cmpNum(m.wallSeconds),
+    incrementalStorageBytes: cmpNum(m.incrementalStorageBytes),
+  };
+}
+
+function cmpCostSide(raw, side) {
+  if (!raw || typeof raw !== "object") return null;
+  const s = cmpObj(raw);
+  return {
+    ...s,
+    items: cmpArr(s.items).map((it, i) => {
+      const o = cmpObj(it);
+      return {
+        ...o,
+        _key: `${side}:cost:${cmpStr(o.jobId) || cmpStr(o.id) || i}`,
+        kind: cmpStr(o.kind),
+        id: cmpStr(o.id),
+        jobId: cmpStr(o.jobId),
+        pipeline: cmpStr(o.pipeline),
+        state: cmpStr(o.state),
+        usageKnown: cmpBool(o.usageKnown),
+        missingReason: cmpStr(o.missingReason),
+        measuredUsage: cmpMeasuredUsage(o.measuredUsage),
+        estimate: cmpCostBreakdown(o.estimate),
+      };
+    }),
+    measuredUsage: cmpMeasuredUsage(s.measuredUsage),
+    estimate: cmpCostBreakdown(s.estimate),
+    missingUsageJobs: cmpStrList(s.missingUsageJobs),
+    unavailableProducers: cmpArr(s.unavailableProducers).map((u, i) => {
+      const o = cmpObj(u);
+      return {
+        ...o,
+        _key: `${side}:unavailable:${cmpStr(o.id) || i}`,
+        kind: cmpStr(o.kind),
+        id: cmpStr(o.id),
+        pipeline: cmpStr(o.pipeline),
+        reason: cmpStr(o.reason),
+      };
+    }),
+    truncated: cmpBool(s.truncated),
+    complete: cmpBool(s.complete),
+  };
+}
+
+function cmpCostDelta(raw) {
+  const d = cmpObj(raw);
+  const m = cmpObj(d.measuredUsage);
+  return {
+    ...d,
+    currency: cmpStr(d.currency),
+    total: cmpCostLine(d.total),
+    cpuCompute: cmpCostLine(d.cpuCompute),
+    gpuCompute: cmpCostLine(d.gpuCompute),
+    electricity: cmpCostLine(d.electricity),
+    storage: cmpCostLine(d.storage),
+    measuredUsage: {
+      available: cmpBool(m.available),
+      cpuSeconds: cmpNum(m.cpuSeconds),
+      gpuSeconds: cmpNum(m.gpuSeconds),
+      executionSeconds: cmpNum(m.executionSeconds),
+      wallSeconds: cmpNum(m.wallSeconds),
+      incrementalStorageBytes: cmpNum(m.incrementalStorageBytes),
+      reason: cmpStr(m.reason),
+    },
+  };
+}
+
+function cmpCost(raw) {
+  const a = cmpObj(raw);
+  const assumptions = cmpObj(a.assumptions);
+  return {
+    ...cmpAnswer(raw),
+    assumptions: {
+      ...assumptions,
+      currency: cmpStr(assumptions.currency),
+      electricityPerKWh: cmpNum(assumptions.electricityPerKWh),
+      cpuHour: cmpNum(assumptions.cpuHour),
+      gpuHour: cmpNum(assumptions.gpuHour),
+      storageGBMonth: cmpNum(assumptions.storageGBMonth),
+      wattsPerCPU: cmpNum(assumptions.wattsPerCPU),
+      wattsPerGPU: cmpNum(assumptions.wattsPerGPU),
+      baseWatts: cmpNum(assumptions.baseWatts),
+      source: cmpStr(assumptions.source),
+      defaulted: cmpStrList(assumptions.defaulted).sort(),
+    },
+    base: cmpCostSide(a.base, "base"),
+    head: cmpCostSide(a.head, "head"),
+    delta: cmpCostDelta(a.delta),
+    notes: cmpStrList(a.notes),
+  };
+}
+
+function cmpDownstreamDestination(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const d = cmpObj(raw);
+  const summary = cmpObj(d.summary);
+  return {
+    ...d,
+    repo: cmpStr(d.repo),
+    branch: cmpStr(d.branch),
+    summary: {
+      direct: cmpNum(summary.direct),
+      downstream: cmpNum(summary.downstream),
+      willTrigger: cmpNum(summary.willTrigger),
+      estimatedJobs: cmpNum(summary.estimatedJobs),
+      inconsistent: cmpNum(summary.inconsistent),
+      recompute: cmpNum(summary.recompute),
+      restore: cmpNum(summary.restore),
+    },
+    deliveryAction: cmpStr(d.deliveryAction),
+    deliveryReason: cmpStr(d.deliveryReason),
+    notify: cmpBool(d.notify),
+  };
+}
+
+function cmpDownstreamSide(raw, side) {
+  if (!raw || typeof raw !== "object") return null;
+  const s = cmpObj(raw);
+  return {
+    ...s,
+    revision: s.revision || null,
+    effectiveBranch: cmpStr(s.effectiveBranch),
+    summary: {
+      direct: cmpNum(cmpObj(s.summary).direct),
+      downstream: cmpNum(cmpObj(s.summary).downstream),
+      total: cmpNum(cmpObj(s.summary).total),
+      stopped: cmpNum(cmpObj(s.summary).stopped),
+      blocked: cmpNum(cmpObj(s.summary).blocked),
+      affectedJobs: cmpNum(cmpObj(s.summary).affectedJobs),
+    },
+    affectedPipelines: cmpArr(s.affectedPipelines).map((p, i) => {
+      const o = cmpObj(p);
+      return {
+        ...o,
+        _key: `${side}:pipeline:${cmpStr(o.pipeline) || i}:${i}`,
+        pipeline: cmpStr(o.pipeline),
+        role: cmpStr(o.role),
+        hop: cmpNum(o.hop),
+        branches: cmpStrList(o.branches),
+        via: cmpStrList(o.via),
+        bindings: cmpArr(o.bindings),
+        stopped: cmpBool(o.stopped),
+        state: cmpStr(o.state),
+        version: cmpNum(o.version),
+        outputBranch: cmpStr(o.outputBranch),
+        blockedBy: cmpStrList(o.blockedBy),
+        jobs: cmpArr(o.jobs),
+        jobCount: cmpNum(o.jobCount),
+        jobsTruncated: cmpBool(o.jobsTruncated),
+      };
+    }),
+    affectedBranches: cmpStrList(s.affectedBranches),
+    warnings: cmpStrList(s.warnings),
+    truncated: cmpBool(s.truncated),
+  };
+}
+
+function cmpDownstreamDelta(raw) {
+  const d = cmpObj(raw);
+  return {
+    ...d,
+    pipelinesAdded: cmpStrList(d.pipelinesAdded),
+    pipelinesRemoved: cmpStrList(d.pipelinesRemoved),
+    pipelinesRetained: cmpStrList(d.pipelinesRetained),
+    branchesAdded: cmpStrList(d.branchesAdded),
+    branchesRemoved: cmpStrList(d.branchesRemoved),
+    branchesRetained: cmpStrList(d.branchesRetained),
+    affectedJobsDelta: cmpNum(d.affectedJobsDelta),
+    sameEffectiveBranch: cmpBool(d.sameEffectiveBranch),
+    staticPipelineSetsEqual: cmpBool(d.staticPipelineSetsEqual),
+    note: cmpStr(d.note),
+  };
+}
+
+function cmpDownstream(raw) {
+  const a = cmpObj(raw);
+  return {
+    ...cmpAnswer(raw),
+    head: cmpDownstreamSide(a.head, "head"),
+    base: cmpDownstreamSide(a.base, "base"),
+    delta: cmpDownstreamDelta(a.delta),
+    destination: cmpDownstreamDestination(a.destination),
+  };
+}
+
+function cmpDestinationPlan(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const d = cmpObj(raw);
+  const v = cmpObj(d.validation);
+  const delivery = cmpObj(d.delivery);
+  const ds = cmpObj(d.downstreamSummary);
+  return {
+    ...d,
+    ref: cmpStr(d.ref),
+    repo: cmpStr(d.repo),
+    branch: cmpStr(d.branch),
+    destinationPolicySource: cmpStr(d.destinationPolicySource),
+    validationPolicy: cmpStr(d.validationPolicy),
+    allowEmpty: cmpBool(d.allowEmpty),
+    expectedDestinationHead: cmpStr(d.expectedDestinationHead),
+    resultRevision: cmpStr(d.resultRevision),
+    rollbackRevision: d.rollbackRevision === undefined || d.rollbackRevision === null ? null : cmpStr(d.rollbackRevision),
+    noChanges: cmpBool(d.noChanges),
+    planHash: cmpStr(d.planHash),
+    applyable: cmpBool(d.applyable),
+    blocking: cmpArr(d.blocking).map((b, i) => {
+      const o = cmpObj(b);
+      return { ...o, _key: `blocking:${i}`, code: cmpStr(o.code), message: cmpStr(o.message) };
+    }),
+    warnings: cmpStrList(d.warnings),
+    validation: {
+      ...v,
+      policy: cmpStr(v.policy),
+      outcome: cmpStr(v.outcome),
+      revision: cmpStr(v.revision),
+      overridden: cmpBool(v.overridden),
+      checks: cmpArr(v.checks).map((c, i) => {
+        const o = cmpObj(c);
+        return {
+          ...o,
+          _key: `check:${cmpStr(o.id) || i}`,
+          id: cmpStr(o.id),
+          kind: cmpStr(o.kind),
+          pipeline: cmpStr(o.pipeline),
+          required: cmpBool(o.required),
+          status: cmpStr(o.status),
+          reason: cmpStr(o.reason),
+        };
+      }),
+      override: v.override || null,
+    },
+    delivery: {
+      ...delivery,
+      key: cmpStr(delivery.key),
+      existing: cmpBool(delivery.existing),
+      existingState: cmpStr(delivery.existingState),
+      notify: cmpBool(delivery.notify),
+      action: cmpStr(delivery.action),
+      reason: cmpStr(delivery.reason),
+    },
+    downstreamSummary: {
+      ...ds,
+      direct: cmpNum(ds.direct),
+      downstream: cmpNum(ds.downstream),
+      willTrigger: cmpNum(ds.willTrigger),
+      estimatedJobs: cmpNum(ds.estimatedJobs),
+      inconsistent: cmpNum(ds.inconsistent),
+      recompute: cmpNum(ds.recompute),
+      restore: cmpNum(ds.restore),
+    },
+  };
+}
+
+function cmpPromotion(raw) {
+  const a = cmpObj(raw);
+  const assessment = cmpObj(a.assessment);
+  return {
+    ...cmpAnswer(raw),
+    assessment: {
+      base: cmpAssessment(assessment.base),
+      head: cmpAssessment(assessment.head),
+    },
+    assessmentChanges: cmpArr(a.assessmentChanges).map((ch, i) => {
+      const o = cmpObj(ch);
+      return {
+        ...o,
+        _key: `assessment:${cmpStr(o.field) || i}`,
+        field: cmpStr(o.field),
+        base: cmpStr(o.base),
+        head: cmpStr(o.head),
+      };
+    }),
+    headClassification: cmpStr(a.headClassification),
+    headProductionEligible: cmpBool(a.headProductionEligible),
+    destination: cmpDestinationPlan(a.destination),
+  };
+}
+
+function cmpWhatChanged(raw) {
+  const a = cmpObj(raw);
+  return {
+    ...cmpAnswer(raw),
+    renameDetection: cmpStr(a.renameDetection) || "none",
+    summary: cmpSummary(a.summary),
+  };
+}
+
+function cmpLegacyModel(doc, opts) {
+  const d = cmpObj(doc);
+  const mode = opts && opts.mode === "diff" ? "diff" : "changed";
+  const changed = mode !== "diff";
+  const base = changed ? (d.hasBase === false ? null : (d.base || null)) : (d.from || null);
+  const head = changed ? (d.revision || d.to || null) : (d.to || null);
+  const summary = cmpSummary(d.summary);
+  const changes = cmpArr(d.changes).map((ch, i) => {
+    const o = cmpObj(ch);
+    return { ...o, _key: cmpStr(o.path) || `change:${i}` };
+  });
+  const gaps = cmpGaps(d.gaps);
+  const truncated = cmpBool(d.truncated);
+  const complete = d.complete === undefined ? !truncated : cmpBool(d.complete);
+  const status = summary.totalChanges > 0 ? "changed" : (changed && d.hasBase === false ? "not_applicable" : "unchanged");
+  return {
+    unified: false,
+    legacy: true,
+    legacyMode: mode,
+    schemaVersion: cmpNum(d.schemaVersion),
+    base,
+    head,
+    baseSource: changed ? (cmpStr(d.baseSource) || (d.hasBase === false ? "none" : "explicit")) : "explicit",
+    bounds: {},
+    assessment: { base: null, head: null },
+    summary,
+    changes,
+    total: cmpNum(d.total),
+    limit: cmpNum(d.limit),
+    offset: cmpNum(d.offset),
+    hasMore: cmpBool(d.hasMore),
+    nextOffset: d.nextOffset === undefined ? null : d.nextOffset,
+    gaps,
+    truncated,
+    complete,
+    answers: {
+      whatChanged: {
+        status,
+        reasons: [],
+        evidence: [],
+        gaps,
+        truncated,
+        complete,
+        renameDetection: cmpStr(d.renameDetection) || "none",
+        summary,
+      },
+    },
+    sections: [],
+  };
+}
+
+// isUnifiedComparison distinguishes the unified compare document from the
+// legacy changed-files/diff payloads kept for old-server fallback.
+export function isUnifiedComparison(doc) {
+  return !!(doc && typeof doc === "object" && !Array.isArray(doc) &&
+    doc.answers && typeof doc.answers === "object" && !Array.isArray(doc.answers));
+}
+
+// comparisonQueryPath builds the deterministic GET /api/v1/datasets/compare
+// query. Empty optional fields are omitted so server defaults apply.
+export function comparisonQueryPath(opts) {
+  const o = opts || {};
+  const p = new URLSearchParams();
+  p.set("repo", String(o.repo || "").trim());
+  p.set("ref", String(o.ref || "").trim());
+  const base = String(o.base || "").trim();
+  if (base !== "") p.set("base", base);
+  const destination = String(o.destination || "").trim();
+  if (destination !== "") p.set("destination", destination);
+  return "/datasets/compare?" + p.toString();
+}
+
+// comparisonModel normalizes the unified comparison document — or a legacy
+// changed-files/diff payload when the unified endpoint is unavailable — into
+// deterministic render-ready answers and fixed-order sections.
+export function comparisonModel(doc, opts) {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return null;
+  if (!isUnifiedComparison(doc)) return cmpLegacyModel(doc, opts);
+  const raw = cmpObj(doc.answers);
+  const answers = {
+    whatChanged: cmpWhatChanged(raw.whatChanged),
+    inputs: cmpInputs(raw.inputs),
+    pipeline: cmpPipeline(raw.pipeline),
+    schema: cmpSchema(raw.schema),
+    quality: cmpQuality(raw.quality),
+    cost: cmpCost(raw.cost),
+    promotion: cmpPromotion(raw.promotion),
+    downstream: cmpDownstream(raw.downstream),
+  };
+  const allGaps = [];
+  for (const key of COMPARISON_SECTION_KEYS) allGaps.push(...answers[key].gaps);
+  allGaps.push(...cmpArr(doc.gaps));
+  const gaps = cmpGaps(allGaps);
+  const truncated = cmpBool(doc.truncated) || COMPARISON_SECTION_KEYS.some((key) => answers[key].truncated);
+  const complete = doc.complete === undefined ? gaps.length === 0 && !truncated : cmpBool(doc.complete);
+  const assessment = cmpObj(doc.assessment);
+  const base = doc.base && typeof doc.base === "object" ? doc.base : null;
+  const head = doc.head && typeof doc.head === "object" ? doc.head : null;
+  const sections = COMPARISON_SECTION_KEYS.map((key) => ({
+    key,
+    title: COMPARISON_SECTION_TITLES[key],
+    status: answers[key].status,
+    complete: answers[key].complete,
+    truncated: answers[key].truncated,
+    gaps: answers[key].gaps,
+    reasons: answers[key].reasons,
+    evidence: answers[key].evidence,
+    answer: answers[key],
+  }));
+  return {
+    unified: true,
+    legacy: false,
+    schemaVersion: cmpNum(doc.schemaVersion),
+    base,
+    head,
+    baseSource: cmpStr(doc.baseSource) || (base ? "explicit" : "none"),
+    bounds: cmpObj(doc.bounds),
+    assessment: {
+      base: cmpAssessment(assessment.base),
+      head: cmpAssessment(assessment.head),
+    },
+    answers,
+    sections,
+    summary: answers.whatChanged.summary,
+    gaps,
+    truncated,
+    complete,
+  };
+}
