@@ -1,4 +1,4 @@
-# M13 identity, security, replication, federation, and capacity boundaries
+# Feature boundaries: identity, security, replication, federation, and capacity
 
 Status: **current boundary record** (documentation only; no runtime, schema,
 API, state, qualification-level, or milestone changes in this refresh). Date:
@@ -10,7 +10,7 @@ M13 designs, including the bounded slices that have landed since the original
 design record. It does not implement a deferred item, promote a qualification
 level, close a deferred full-qualification claim, or replace the
 [threat model](security/sandman-threat-model.md), the
-[M13 ranking](m13-expansion-ranking.md#decision-summary), or any ADR.
+[expansion priorities](expansion-priorities.md#decision-summary), or any ADR.
 
 Related: [security/sandman-threat-model.md](security/sandman-threat-model.md),
 [security/public-private-boundary.md](security/public-private-boundary.md),
@@ -19,16 +19,16 @@ Related: [security/sandman-threat-model.md](security/sandman-threat-model.md),
 [correctness-invariants.md](correctness-invariants.md),
 [ADR 0013](adr/0013-workspace-environments.md#6-rbac-boundary),
 [ADR 0014](adr/0014-transfer-and-locality-decision.md#decision-gate-summary),
-[m13-identity-access-design.md](m13-identity-access-design.md),
-[m13-multiuser-sessions-oidc-design.md](m13-multiuser-sessions-oidc-design.md),
-[m13-approvals-risk-gates-design.md](m13-approvals-risk-gates-design.md),
-[m13-shared-object-storage-design.md](m13-shared-object-storage-design.md),
+[adr/0015-project-scoped-identity-and-access.md](adr/0015-project-scoped-identity-and-access.md),
+[adr/0016-multiuser-sessions-oidc.md](adr/0016-multiuser-sessions-oidc.md),
+[deployment-approvals-and-risk-gates.md](deployment-approvals-and-risk-gates.md),
+[shared-object-storage-and-transfer.md](shared-object-storage-and-transfer.md),
 [shared-object-storage.md](shared-object-storage.md),
-[m13-dataset-replication-design.md](m13-dataset-replication-design.md),
+[dataset-replication-and-trust.md](dataset-replication-and-trust.md),
 [dataset-replication.md](dataset-replication.md),
-[m13-federated-execution-design.md](m13-federated-execution-design.md),
+[federated-execution-and-remote-trust.md](federated-execution-and-remote-trust.md),
 [federated-execution-prototype.md](federated-execution-prototype.md),
-[m13-capacity-scheduling-design.md](m13-capacity-scheduling-design.md),
+[capacity-management-and-scheduling.md](capacity-management-and-scheduling.md),
 [capacity-planning.md](capacity-planning.md),
 [worker-placement.md](worker-placement.md),
 [state-ownership.md](state-ownership.md),
@@ -70,7 +70,7 @@ multi-host deployment.
 | Replication source peer boundary (opt-in) | Signed descriptors/manifests, scoped blobs/evidence, pins, tombstones | Destination-initiated pull to HTTPS or explicit loopback HTTP; pinned peer installation/key/fingerprint; Bearer source grant token resolved from secret store by hash; signed manifests and origin-qualified verification; bounded staging/limits; SSRF/redirect/userinfo/path refusal; peer source endpoints enforce their own grant auth outside operator session auth ([dataset-replication.md](dataset-replication.md)). | Not production-qualified: no request signing/mTLS, no key rotation overlap chains/revocation propagation, no automatic source-assessment trust, no WAN/outage/split-brain qualification; scoped grants are additive replication state, not per-user principals; copied bytes cannot be recalled. |
 | Federated prototype boundary (opt-in, in-process) | Fake peer envelopes, in-memory enrollments/grants/offers/leases/quotas/audit | Deterministic in-process `internal/federation` package only; no network listener, TLS/mTLS, discovery, remote peers, secret payload delivery, durable state, or event/API mutation integration; only read-only status endpoint appears in the daemon ([federated-execution-prototype.md](federated-execution-prototype.md)). | Not live federation and no change to deferred qualification; all state is memory-only; capability/provider claims are declarations, not attestation; `SANDMAN_WORKER_TOKEN` is not a federation trust basis. |
 | Shared object-store mirror boundary (opt-in) | Derived immutable digest-keyed objects between local CAS and operator-supplied filesystem root | Daemon-only verified write-once mirror under a dedicated root outside the daemon state directory; strict config + journal under `objectstore/`; verification/repair/rollback only on explicit operator action; no worker direct read transport; locality hint is advisory and fail-closed (`worker_direct_read_unsupported`) ([shared-object-storage.md](shared-object-storage.md)). | Local CAS is sole authority; mirror is derived and never imported as authority/backup; filesystem backend only (no live cloud driver); mount credentials/OS access are operator concerns; external mirror leftovers require explicit prune; no new worker-facing credential or network boundary is implemented. |
-| Approvals/risk-gate boundary | Promotion/rollback requests, approvals, decisions, consumption | Deterministic risk gates over frozen plan evidence fail closed on missing/mismatched evidence; principal-bound approval requests/decisions require an actor identity (`approvals_require_identity`), reject self/override-actor approval by default, enforce quorum/ordering/expiry/invalidation/single-use consumption, and are durable under `approvals/` ([m13-approvals-risk-gates-design.md](m13-approvals-risk-gates-design.md), [state-ownership.md](state-ownership.md)). | Actor identity resolution is not fully wired to RBAC session/token principals: the production path currently resolves the legacy Basic credential to one compatibility principal, and distinct requester/approver stages fail closed rather than using a shared credential. Complete route authorization inventory and qualification remain prerequisites; no cross-repo/env/daemon approvals; event bus/webhooks are never approval authority. |
+| Approvals/risk-gate boundary | Promotion/rollback requests, approvals, decisions, consumption | Deterministic risk gates over frozen plan evidence fail closed on missing/mismatched evidence; principal-bound approval requests/decisions require an actor identity (`approvals_require_identity`), reject self/override-actor approval by default, enforce quorum/ordering/expiry/invalidation/single-use consumption, and are durable under `approvals/` ([deployment-approvals-and-risk-gates.md](deployment-approvals-and-risk-gates.md), [state-ownership.md](state-ownership.md)). | Actor identity resolution is not fully wired to RBAC session/token principals: the production path currently resolves the legacy Basic credential to one compatibility principal, and distinct requester/approver stages fail closed rather than using a shared credential. Complete route authorization inventory and qualification remain prerequisites; no cross-repo/env/daemon approvals; event bus/webhooks are never approval authority. |
 | Outbound connectors/events/webhooks | Source reads, event payloads, webhook calls | Secret references only, redaction, validated URL/SSRF rules for source connectors; durable event payload redaction; approval/decision and audit payloads are value-free. | Admin can target arbitrary reachable hosts; plain `http://` webhooks send credentials in cleartext; route authorization coverage is partial; no workspace tenant isolation. |
 
 ## Identity and access
@@ -98,7 +98,7 @@ multi-host deployment.
   resource in a workspace the caller cannot view returns `404`; project scope
   is derived from deployment bindings/outcomes and `Pipeline.Project` and
   fails closed when missing/ambiguous ([identity.go](../identity.go),
-  [m13-multiuser-sessions-oidc-design.md](m13-multiuser-sessions-oidc-design.md#summary-and-decision)).
+  [adr/0016-multiuser-sessions-oidc.md](adr/0016-multiuser-sessions-oidc.md#summary-and-decision)).
 - Ephemeral local sessions in memory only: opaque Bearer `ssn_...` sessions and
   OIDC browser cookie sessions (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure`
   + `__Host-` over HTTPS/trusted proxy, loopback-only plain-HTTP development
@@ -111,7 +111,7 @@ multi-host deployment.
   strict same-origin `Origin`/`Sec-Fetch-Site` checks; Bearer clients are
   exempt; conflicting credential schemes are rejected ([identity.go](../identity.go),
   [api_identity.go](../api_identity.go),
-  [m13-multiuser-sessions-oidc-design.md](m13-multiuser-sessions-oidc-design.md#bounded-implementation-status-sandman-5uu)).
+  [adr/0016-multiuser-sessions-oidc.md](adr/0016-multiuser-sessions-oidc.md#bounded-implementation-status-sandman-5uu)).
 - Bounded OIDC integration (disabled until configured by an
   instance-admin under `rbac`): non-secret provider records under
   `identity/providers/` with secret-store `clientSecretRef`, strict HTTPS
@@ -125,7 +125,7 @@ multi-host deployment.
   bindings; optional RP-initiated logout redirect runs after local revocation.
   Passwords and OIDC ID/access/refresh tokens are never persisted or audited
   ([api_oidc.go](../api_oidc.go), [api_identity.go](../api_identity.go),
-  [m13-multiuser-sessions-oidc-design.md](m13-multiuser-sessions-oidc-design.md#bounded-implementation-status-sandman-5uu)).
+  [adr/0016-multiuser-sessions-oidc.md](adr/0016-multiuser-sessions-oidc.md#bounded-implementation-status-sandman-5uu)).
 - Invitations and lifecycle: one-time hashed `inv_...` invites (72h default /
   7d maximum, public rate-limited redemption, generic `404` for invalid/used),
   suspend/restore/tombstone-delete with self-suspension rejection and
@@ -161,7 +161,7 @@ multi-host deployment.
   replication management, tools, uploads, SSE, MCP tools, and others) do not
   yet call the shared permission chokepoint. Partial route coverage is a
   defect that must fail the activation gate, not a basis for an isolation
-  claim ([ADR 0016](m13-multiuser-sessions-oidc-design.md#summary-and-decision),
+  claim ([ADR 0016](adr/0016-multiuser-sessions-oidc.md#summary-and-decision),
   [authentication](security/authentication.md#authentication-modes-and-project-scoped-roles-optional)).
 - Not implemented in the multi-user slice: live external-IdP interoperability
   tests (deterministic in-process fake-provider tests cover RS256/ES256), CLI
@@ -174,14 +174,14 @@ multi-host deployment.
   per-request authentication, and partial-invite/role workflow gaps. No
   external security audit/adversarial qualification has been recorded
   ([authentication](security/authentication.md#authentication-modes-and-project-scoped-roles-optional),
-  [m13-multiuser-sessions-oidc-design.md](m13-multiuser-sessions-oidc-design.md#bounded-implementation-status-sandman-5uu)).
-- [ADR 0015](m13-identity-access-design.md)'s full production design and
-  [ADR 0016](m13-multiuser-sessions-oidc-design.md)'s activation gate remain
+  [adr/0016-multiuser-sessions-oidc.md](adr/0016-multiuser-sessions-oidc.md#bounded-implementation-status-sandman-5uu)).
+- [ADR 0015](adr/0015-project-scoped-identity-and-access.md)'s full production design and
+  [ADR 0016](adr/0016-multiuser-sessions-oidc.md)'s activation gate remain
   in force. Principal-bound approvals need an authenticated actor, and that
   actor wiring remains partial (see below).
 - M13 keeps identity/project-scoped access as the first deferred prerequisite
   for complete approvals, replication, and federation enforcement
-  ([ranking §2](m13-expansion-ranking.md#2-deferred-identity--project-scoped-access)).
+  ([ranking §2](expansion-priorities.md#2-deferred-identity--project-scoped-access)).
   The bounded `rbac`/session/OIDC slice does not convert the ranking's full
   deferral into a production multi-tenant claim.
 
@@ -193,8 +193,8 @@ or by a privileged transform/worker. ADR 0015/0016 do not add TLS/mTLS,
 per-worker identity, text-protocol auth, worker `/exec` auth beyond the shared
 token, trusted-header auth in v1, cross-daemon federation, replication,
 shared storage, billing, or physical tenancy
-([ADR 0015 non-claims](m13-identity-access-design.md#non-claims-and-non-goals),
-[ADR 0016 summary](m13-multiuser-sessions-oidc-design.md#summary-and-decision)).
+([ADR 0015 non-claims](adr/0015-project-scoped-identity-and-access.md#non-claims-and-non-goals),
+[ADR 0016 summary](adr/0016-multiuser-sessions-oidc.md#summary-and-decision)).
 
 **Residual risks.** Partial route authorization can produce false isolation;
 auth-disabled/legacy-basic deployments remain single-principal; no TLS on the
@@ -208,8 +208,8 @@ controls; worker token is shared and plaintext; Docker-socket/privileged-worker
 /hostNetwork root equivalence; backups contain non-secret identity metadata and
 credential hashes; audit is best-effort and cannot prevent host-root tampering;
 enabling partial auth without full semantics risks false isolation
-([ADR 0016 threats](m13-multiuser-sessions-oidc-design.md#threat-model-and-trust-boundaries),
-[risks](m13-identity-access-design.md#risks-and-mitigations)).
+([ADR 0016 threats](adr/0016-multiuser-sessions-oidc.md#threat-model-and-trust-boundaries),
+[risks](adr/0015-project-scoped-identity-and-access.md#risks-and-mitigations)).
 
 **Activation trigger and owners.** Any failure of the seven deferral
 conditions / any trigger in
@@ -221,11 +221,11 @@ Before relying on production OIDC/cookie/isolation claims, record the trigger,
 complete the route authorization inventory and REST/MCP/UI/SSE parity, provide
 TLS termination for cookies and non-loopback traffic, and close the
 `auth-security-secrets` adversarial/redaction/rotation qualification gaps
-([ADR 0016 activation gate](m13-multiuser-sessions-oidc-design.md#summary-and-decision)).
+([ADR 0016 activation gate](adr/0016-multiuser-sessions-oidc.md#summary-and-decision)).
 Owners: security reviewer/owner + release owner + architecture owner, with
 data/pipeline owner input for workspace/project scopes and operations on-call
 for TLS/proxy/IdP deployment
-([decision record](m13-identity-access-design.md#decision-record-and-owner-roles)).
+([decision record](adr/0015-project-scoped-identity-and-access.md#decision-record-and-owner-roles)).
 
 ## Approvals and risk gates
 
@@ -299,7 +299,7 @@ for TLS/proxy/IdP deployment
 - Design open questions such as a policy-scoped break-glass path, approval
   history retention policy, and external security/qualification evidence remain
   deferred; no new qualification level is claimed
-  ([m13-approvals-risk-gates-design.md](m13-approvals-risk-gates-design.md)).
+  ([deployment-approvals-and-risk-gates.md](deployment-approvals-and-risk-gates.md)).
 - Explicit non-goals remain: cross-repository, cross-environment,
   cross-workspace, or cross-daemon approval orchestration/tokens; approval as
   a substitute for CAS, validation policy, `allowOverride`, rollback evidence,
@@ -314,7 +314,7 @@ with one compatibility principal, any recorded approval cannot prove distinct
 human accountability. Events and webhooks notify but never authorize or
 create approval state. A stale plan/policy/evidence snapshot, policy change,
 or consumed approval cannot be reused
-([m13-approvals-risk-gates-design.md](m13-approvals-risk-gates-design.md#non-goals)).
+([deployment-approvals-and-risk-gates.md](deployment-approvals-and-risk-gates.md#non-goals)).
 
 **Residual risks.** Partial identity/authorization wiring and the single
 compatibility actor can block legitimate approvals or create a false sense of
@@ -332,7 +332,7 @@ production reliance: wire authenticated RBAC principals into approval actor
 resolution, complete route/permission parity, record operator/security tests,
 and verify fail-closed behavior under restored state and crash windows. Owners:
 release owner + data owner + pipeline owner, architecture owner review
-([ranking §3](m13-expansion-ranking.md#3-deferred-multi-stage-approvals)).
+([ranking §3](expansion-priorities.md#3-deferred-multi-stage-approvals)).
 
 ## Shared object storage and worker transfer
 
@@ -388,7 +388,7 @@ release owner + data owner + pipeline owner, architecture owner review
 
 **Deferred / design-only.**
 
-- The proposed [shared distributed object storage design](m13-shared-object-storage-design.md#decision-summary)
+- The proposed [shared distributed object storage design](shared-object-storage-and-transfer.md#decision-summary)
   read transports are not implemented: no worker direct read of the shared
   mirror, no worker-to-worker digest reads via a control-plane-brokered peer
   directory, no peer listener/port, no capability negotiation for read
@@ -418,8 +418,8 @@ backups never include or import them. Non-claims: external store is not
 authority, backup, or cross-installation replica; no at-rest encryption
 redesign; no multi-tenant isolation; filesystem backend is not a live cloud
 service
-([trust boundaries](m13-shared-object-storage-design.md#trust-and-authentication-boundaries),
-[non-claims](m13-shared-object-storage-design.md#explicit-non-claims),
+([trust boundaries](shared-object-storage-and-transfer.md#trust-and-authentication-boundaries),
+[non-claims](shared-object-storage-and-transfer.md#explicit-non-claims),
 [shared backend](shared-object-storage.md)).
 
 **Residual risks.** Current transfer evidence is single-host/loopback smoke
@@ -432,7 +432,7 @@ cost, and filesystem semantics (atomic no-clobber hard-link publish; roots
 must support it); config/journal corruption is handled fail-safe and resume is
 idempotent. A future read path widens data access and adds credential,
 GC/lease-race, fallback, and firewall risks
-([risks](m13-shared-object-storage-design.md#risks-and-mitigations),
+([risks](shared-object-storage-and-transfer.md#risks-and-mitigations),
 [shared backend limits](shared-object-storage.md)).
 
 **Activation trigger and owners.** All ADR 0014 gates above for any shared
@@ -440,7 +440,7 @@ read path; before production use of the mirror slice, record operator
 baseline/verification and filesystem root semantics, and keep the mirror
 outside state/backup authority. Owners: platform-on-call + fleet-on-call +
 storage-on-call, with security reviewer review
-([ranking §4](m13-expansion-ranking.md#4-deferred-shared-distributed-object-storage)).
+([ranking §4](expansion-priorities.md#4-deferred-shared-distributed-object-storage)).
 
 ## Cross-installation replication
 
@@ -477,7 +477,7 @@ storage-on-call, with security reviewer review
 
 **Deferred / design-only.**
 
-- The proposed [cross-installation replication design](m13-dataset-replication-design.md#summary-and-decision)
+- The proposed [cross-installation replication design](dataset-replication-and-trust.md#summary-and-decision)
   full activation/qualification is not implemented; the selected path is a
   bounded one-way, single-writer, pull-based immutable-revision path. Deferred
   from the full design: per-principal identity/RBAC enforcement for replication
@@ -492,7 +492,7 @@ storage-on-call, with security reviewer review
   replicating secrets/private keys/tokens/jobs/logs/workers/quotas/events/
   backups, events as transport, backup-as-replication, remote erasure
   guarantees, auto-trusting remote assessments, and tenant isolation
-  ([non-goals](m13-dataset-replication-design.md#explicit-non-goals-v1),
+  ([non-goals](dataset-replication-and-trust.md#explicit-non-goals-v1),
   [implemented non-goals](dataset-replication.md#explicit-non-goals-and-deferred-scope)).
 
 **Trust boundary and non-claims.** The new boundary is
@@ -509,7 +509,7 @@ evaluation). Already-copied data cannot be recalled; token theft grants read
 of granted data until revoked; split-brain is resolved by single-writer origin
 plus explicit operator action. TLS server verification/secret-reference tokens
 are implemented, but request signing/mTLS, key rotation chains, automatic
-retention/erasure, and WAN qualification are not ([security and threat model](m13-dataset-replication-design.md#security-and-threat-model),
+retention/erasure, and WAN qualification are not ([security and threat model](dataset-replication-and-trust.md#security-and-threat-model),
 [dataset-replication.md](dataset-replication.md#trust-model-and-enrollment)).
 
 **Residual risks today.** Only the bounded selected pull path is implemented
@@ -519,7 +519,7 @@ ordering authority. Residual risks include split-brain/divergent heads,
 key/token compromise, provenance ID collisions, untrusted evidence treated as
 local truth, unbounded replica storage, GC-pin races, operator key-custody/
 rotation error, live-network/TLS pinning/outage/split-brain unproven, and
-WAN/scale unmeasured ([risks](m13-dataset-replication-design.md#risks-and-mitigations),
+WAN/scale unmeasured ([risks](dataset-replication-and-trust.md#risks-and-mitigations),
 [dataset-replication.md](dataset-replication.md#limits-backpressure-and-recovery)).
 
 **Activation trigger and owners.** A real multi-installation/multi-cluster
@@ -529,8 +529,8 @@ and failure semantics. Operators must qualify multi-host/WAN throughput, key
 custody/rotation, TLS pinning, retention/legal hold, backup/restore, and
 outage/split-brain drills before production use. Owners: release owner +
 architecture owner + data owner, with security reviewer review
-([activation gate](m13-dataset-replication-design.md#activation-gate-and-next-actions),
-[ranking §5](m13-expansion-ranking.md#5-deferred-cross-installation-dataset-replication)).
+([activation gate](dataset-replication-and-trust.md#activation-gate-and-next-actions),
+[ranking §5](expansion-priorities.md#5-deferred-cross-installation-dataset-replication)).
 
 ## Federated execution
 
@@ -568,7 +568,7 @@ architecture owner + data owner, with security reviewer review
 
 **Deferred / design-only.**
 
-- The proposed [federated execution design](m13-federated-execution-design.md#decision-summary)
+- The proposed [federated execution design](federated-execution-and-remote-trust.md#decision-summary)
   defines one authority per job (origin), bilateral per-installation and
   per-worker cryptographic identity, explicit trust tiers/grants/offers,
   capability negotiation in live placement, federation hard gates before
@@ -581,7 +581,7 @@ architecture owner + data owner, with security reviewer review
   provisioning/billing/marketplace, exactly-once external side effects,
   hardware attestation, public-internet multi-tenant federation, and any
   runtime/qualification claim in this ADR
-  ([non-goals](m13-federated-execution-design.md#9-explicit-non-goals)).
+  ([non-goals](federated-execution-and-remote-trust.md#9-explicit-non-goals)).
 - Not implemented as runtime federation: no daemon federation state root,
   durable enrollments/grants/offers/leases/quotas/audit, live protocol
   endpoints, network listener, TLS/mTLS transport, discovery, remote peer
@@ -607,9 +607,9 @@ delivered and managed `env` is policy-only. Residual under the proposed live
 design still includes malicious valid-content outputs, key theft/operator
 enrollment error, clock skew/partition, non-idempotent external side effects,
 and provider host compromise
-([security](m13-federated-execution-design.md#6-security-and-threat-model),
-[secret isolation](m13-federated-execution-design.md#63-secret-isolation-requirements),
-[risks](m13-federated-execution-design.md#12-risks-and-open-questions),
+([security](federated-execution-and-remote-trust.md#6-security-and-threat-model),
+[secret isolation](federated-execution-and-remote-trust.md#63-secret-isolation-requirements),
+[risks](federated-execution-and-remote-trust.md#12-risks-and-open-questions),
 [prototype residuals](federated-execution-prototype.md#residual-risks)).
 
 **Activation trigger and owners.** A multi-cluster deployment or
@@ -617,7 +617,7 @@ untrusted/shared-worker requirement (threat-model triggers), successful
 multi-host qualification on a second physical host/live cluster, and an
 accepted identity/worker-auth and cross-daemon scheduling contract. Owners:
 platform-on-call + fleet-on-call + security reviewer
-([ranking §6](m13-expansion-ranking.md#6-deferred-federated-execution)).
+([ranking §6](expansion-priorities.md#6-deferred-federated-execution)).
 
 ## Capacity management
 
@@ -686,7 +686,7 @@ platform-on-call + fleet-on-call + security reviewer
   multi-cluster/federated capacity, external metrics/TSDB or cost/energy
   optimizers, worker-reported kernel/disk/link telemetry, and
   identity/RBAC/tenant-specific capacity authorization
-  ([single-control-plane scope table](m13-capacity-scheduling-design.md#single-control-plane-scope-versus-deferred-bets)).
+  ([single-control-plane scope table](capacity-management-and-scheduling.md#single-control-plane-scope-versus-deferred-bets)).
 - No production/higher-qualification claim is made for the capacity slice:
   operator-baseline coverage for history/forecast/diagnosis and capacity
   diagnosis workflows is not yet recorded, and no live multi-host/GPU/
@@ -697,7 +697,7 @@ platform-on-call + fleet-on-call + security reviewer
   only forecasts/diagnosis; GPU "utilization" is inventory/reservation/
   allocation based, not kernel utilization; energy/cost remain unknown/
   assumption-based; modeled locality savings are estimates, not observations
-  ([limitations](m13-capacity-scheduling-design.md#limitations-and-non-claims)).
+  ([limitations](capacity-management-and-scheduling.md#limitations-and-non-claims)).
 
 **Trust boundary and residual risks.** One daemon and its state directory own
 one history plane and one registered worker fleet; two installations never
@@ -727,7 +727,7 @@ authorization depends on completing the identity route inventory. Owners:
 platform-on-call + storage-on-call; data owner + pipeline owner for workload
 requirements; approval per the capacity/quota/disk row in
 [historical-execution-acceptance.md](historical-execution-acceptance.md#owners-and-approvals)
-([ranking §1](m13-expansion-ranking.md#1-selected-advanced-capacity-management-bounded-scope)).
+([ranking §1](expansion-priorities.md#1-selected-advanced-capacity-management-bounded-scope)).
 
 ## Qualification and single-host limits
 

@@ -1,7 +1,7 @@
 # Federated execution prototype (bounded, opt-in)
 
 This document describes the isolated, in-process prototype of selected
-scenarios from [the M13 federated execution design](m13-federated-execution-design.md).
+scenarios from [the federated execution design](federated-execution-and-remote-trust.md).
 It is a bounded implementation prototype, not a production federation
 feature and not a change to the design ADR's deferral or qualification
 claims.

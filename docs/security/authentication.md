@@ -22,7 +22,7 @@ Optional layers:
 These are boundary improvements, not a complete zero-trust system. See the
 [threat model](sandman-threat-model.md),
 [public/private boundary](public-private-boundary.md),
-[m13-boundaries.md](../m13-boundaries.md), and
+[feature-boundaries.md](../feature-boundaries.md), and
 [workspace-model.md](../workspace-model.md) for the full boundary and
 deferred scope. Workspaces and environments remain an ownership and
 configuration model, not physical tenant isolation.
@@ -136,7 +136,7 @@ worker join/registration routes; the worker token remains separate. Local
 sessions are in-memory only and vanish on daemon restart.
 
 In `rbac` mode, the bounded multi-user operational slice from
-[ADR 0016](../m13-multiuser-sessions-oidc-design.md) adds:
+[ADR 0016](../adr/0016-multiuser-sessions-oidc.md) adds:
 
 - **Session lifecycle:** opaque Bearer sessions (`POST /api/v1/auth/sessions`,
   rotate/list/logout-all/logout/revoke) and OIDC browser cookie sessions
@@ -194,10 +194,10 @@ daemon-native TLS, trusted-proxy header authentication, HSTS, dashboard
 login UI/CSRF wiring, local browser password form, back-channel/front-channel
 logout, durable sessions, invite pre-shaped role grants, explicit
 post-unlink re-link flow, or SSE session revalidation beyond normal request
-auth. See [m13-identity-access-design.md](../m13-identity-access-design.md),
-[m13-multiuser-sessions-oidc-design.md](../m13-multiuser-sessions-oidc-design.md),
+auth. See [adr/0015-project-scoped-identity-and-access.md](../adr/0015-project-scoped-identity-and-access.md),
+[adr/0016-multiuser-sessions-oidc.md](../adr/0016-multiuser-sessions-oidc.md),
 [workspace-model.md](../workspace-model.md), and
-[m13-boundaries.md](../m13-boundaries.md).
+[feature-boundaries.md](../feature-boundaries.md).
 
 ## Worker token (optional, default off)
 

@@ -23,7 +23,7 @@ entrypoint.
 - Read the [threat model and deferral conditions](security/sandman-threat-model.md)
   for what is deliberately deferred and which conditions must remain true.
 - Read the [workspace model](workspace-model.md) for the ownership and
-  identity/RBAC boundary, and the [M13 boundaries](m13-boundaries.md) for the
+  identity/RBAC boundary, and the [feature boundaries](feature-boundaries.md) for the
   implemented-versus-deferred status map.
 - Before adding content, files, issues, or release material, read the
   [public/private boundary policy](security/public-private-boundary.md).
@@ -32,10 +32,10 @@ entrypoint.
   `docs/recovery-indexes.md`, and `docs/correctness-invariants.md` are protected
   by `scripts/check-lifecycle-docs-policy.sh`; changing their paths or required
   anchors requires a coordinated policy update.
-- M13 `*-design.md` records are **proposed design records**, not descriptions of
-  current runtime behavior. `docs/m13-boundaries.md` is the current boundary
-  record. Dated benchmark and qualification evidence pages are historical
-  records, not current policy.
+- The design records under `docs/` are **proposed design records**, not
+  descriptions of current runtime behavior. `docs/feature-boundaries.md` is
+  the current boundary record. Dated benchmark and qualification evidence
+  pages are historical records, not current policy.
 
 ## Status legend
 
@@ -199,24 +199,23 @@ connector.
 | [Durable minimal producer disposition](producer-disposition-design.md) | Proposed / design | Design and schema for the durable producer-disposition record and lifecycle. |
 | [Optional message-broker adapter](broker-adapter.md) | Bounded / implementation spike | Adapter boundary and shipped spike for an optional message broker. |
 | [Federated execution prototype](federated-execution-prototype.md) | Bounded / opt-in prototype | Isolated in-process prototype for selected federated execution scenarios. |
-| [M13 boundaries](m13-boundaries.md) | Current (boundary record) | Current implemented-versus-deferred map for identity, security, replication, federation, and capacity. |
-| [M13 expansion ranking](m13-expansion-ranking.md) | Current (decision record) | Evidence-based ranking of M13 expansion bets and deferrals. |
+| [Feature boundaries](feature-boundaries.md) | Current (boundary record) | Current implemented-versus-deferred map for identity, security, replication, federation, and capacity. |
+| [Expansion priorities](expansion-priorities.md) | Current (decision record) | Evidence-based ranking of expansion bets and deferrals. |
 
 ### Design records outside `docs/adr/`
 
-These are design/proposal records, not current behavior. Two body titles claim
-ADR 0015/0016 numbering while living outside `docs/adr/`; treat the numbering
-as proposed until promoted.
+These are design/proposal records, not current behavior. The identity/access
+and multi-user sessions/OIDC designs are promoted to
+[ADR 0015](adr/0015-project-scoped-identity-and-access.md) and
+[ADR 0016](adr/0016-multiuser-sessions-oidc.md).
 
 | Document | Status | What it covers |
 | --- | --- | --- |
-| [M13 approvals and risk gates design](m13-approvals-risk-gates-design.md) | Proposed / design (bounded slice exists) | Multi-stage deployment approvals and deterministic risk gates. |
-| [M13 capacity scheduling design](m13-capacity-scheduling-design.md) | Proposed / design (bounded slice exists) | Advanced capacity management and predictive scheduling. |
-| [M13 dataset replication design](m13-dataset-replication-design.md) | Proposed / design (bounded path exists) | Cross-installation dataset replication and trust model. |
-| [M13 federated execution design](m13-federated-execution-design.md) | Proposed / design | Federated workload execution and remote trust/placement policies. |
-| [M13 identity access design (ADR 0015 in title)](m13-identity-access-design.md) | Proposed / design | Project-scoped identity, roles, and access policies. |
-| [M13 multi-user sessions and OIDC design (ADR 0016 in title)](m13-multiuser-sessions-oidc-design.md) | Proposed / design (bounded slice exists) | Multi-user sessions, OIDC integration, and isolation boundaries. |
-| [M13 shared object storage design](m13-shared-object-storage-design.md) | Proposed / design | Shared distributed object storage and worker-to-worker object transfer. |
+| [Deployment approvals and risk gates](deployment-approvals-and-risk-gates.md) | Proposed / design (bounded slice exists) | Multi-stage deployment approvals and deterministic risk gates. |
+| [Capacity management and scheduling](capacity-management-and-scheduling.md) | Proposed / design (bounded slice exists) | Advanced capacity management and predictive scheduling. |
+| [Dataset replication and trust](dataset-replication-and-trust.md) | Proposed / design (bounded path exists) | Cross-installation dataset replication and trust model. |
+| [Federated execution and remote trust](federated-execution-and-remote-trust.md) | Proposed / design | Federated workload execution and remote trust/placement policies. |
+| [Shared object storage and transfer](shared-object-storage-and-transfer.md) | Proposed / design | Shared distributed object storage and worker-to-worker object transfer. |
 
 ## ADRs
 
@@ -239,6 +238,8 @@ each record.
 | [ADR 0012](adr/0012-event-bus.md) | Accepted | Durable structured event bus with IDs, cursors, replay, retry, and delivery guarantees. |
 | [ADR 0013](adr/0013-workspace-environments.md) | Proposed | Explicit project workspaces and environments (dev/staging/prod). |
 | [ADR 0014](adr/0014-transfer-and-locality-decision.md) | Proposed (spike) | Transfer and locality architecture decision. |
+| [ADR 0015](adr/0015-project-scoped-identity-and-access.md) | Proposed (bounded slice exists) | Project-scoped identity, roles, and access policies. |
+| [ADR 0016](adr/0016-multiuser-sessions-oidc.md) | Proposed (bounded slice exists) | Multi-user sessions, OIDC integration, and isolation boundaries. |
 
 ## Security
 
@@ -248,10 +249,10 @@ each record.
 | [Sandman threat model](security/sandman-threat-model.md) | Current (working security note) | Threat model, deferral conditions, bounded-slice update, and residual risk. |
 | [Public/private boundary policy](security/public-private-boundary.md) | Current (active policy) | Active policy and release checklist for public/private content and release material. |
 | [Workspace model](workspace-model.md) | Current | Workspace/environment ownership contract and identity/RBAC boundary. |
-| [M13 boundaries](m13-boundaries.md) | Current | Implemented-versus-deferred status for identity, security, replication, federation, and capacity. |
-| [M13 identity access design](m13-identity-access-design.md) | Proposed / design | Proposed project-scoped identity and access policies (titled ADR 0015). |
-| [M13 multi-user sessions and OIDC design](m13-multiuser-sessions-oidc-design.md) | Proposed / design | Proposed sessions, OIDC integration, and isolation boundaries (titled ADR 0016). |
-| [M13 approvals and risk gates design](m13-approvals-risk-gates-design.md) | Proposed / design | Proposed deployment approvals and risk gates (bounded slice exists). |
+| [Feature boundaries](feature-boundaries.md) | Current | Implemented-versus-deferred status for identity, security, replication, federation, and capacity. |
+| [ADR 0015: Project-scoped identity and access](adr/0015-project-scoped-identity-and-access.md) | Proposed / design | Proposed project-scoped identity and access policies. |
+| [ADR 0016: Multi-user sessions and OIDC](adr/0016-multiuser-sessions-oidc.md) | Proposed / design (bounded slice exists) | Proposed sessions, OIDC integration, and isolation boundaries. |
+| [Deployment approvals and risk gates](deployment-approvals-and-risk-gates.md) | Proposed / design | Proposed deployment approvals and risk gates (bounded slice exists). |
 
 ## Contributing and assurance
 

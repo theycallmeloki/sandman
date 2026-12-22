@@ -18,7 +18,7 @@ fabric is safe on an untrusted network.
 > authorization, no daemon TLS, no per-worker identity/mTLS, no live
 > federation/cloud/WAN, no physical tenancy) and do **not** remove any of the
 > seven conditions or activate a deferred boundary. See
-> [../m13-boundaries.md](../m13-boundaries.md) and the
+> [../feature-boundaries.md](../feature-boundaries.md) and the
 > [authentication](authentication.md#authentication-modes-and-project-scoped-roles-optional).
 
 Companion operations material: `deploy/ops/README.md` (service user,
@@ -29,7 +29,7 @@ scoping model only and does not change this trust boundary; see
 [../workspace-model.md](../workspace-model.md#identity-rbac-and-multi-tenancy-boundary).
 The consolidated M13 implemented-versus-deferred boundary record (identity,
 approvals, shared object storage, replication, federation, capacity) is
-[../m13-boundaries.md](../m13-boundaries.md).
+[../feature-boundaries.md](../feature-boundaries.md).
 
 ## Scope and trust boundaries
 
@@ -218,4 +218,4 @@ not the non-root unit alone. The bounded identity/session/OIDC slice does not
 by itself satisfy this trigger: complete route authorization, TLS termination,
 worker identity, and security qualification remain required before production
 multi-user/multi-tenant claims
-([../m13-boundaries.md](../m13-boundaries.md#identity-and-access)).
+([../feature-boundaries.md](../feature-boundaries.md#identity-and-access)).

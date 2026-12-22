@@ -1,7 +1,7 @@
 package client
 
 // Multi-stage promotion approval and risk-gate wire contracts (schema
-// version 1) plus client methods. See docs/m13-approvals-risk-gates-design.md.
+// version 1) plus client methods. See docs/deployment-approvals-and-risk-gates.md.
 // Approval records are durable authorization evidence bound to one frozen
 // plan snapshot; they are additive to the promotion contract and never weaken
 // CAS, validation, override, or rollback evidence rules.

@@ -1,4 +1,4 @@
-# M13 ADR: Federated workload execution and remote trust/placement policies
+# Federated workload execution and remote trust/placement policies
 
 - Status: **Proposed design contract (ADR-style record; documentation only)**.
   No runtime, wire, schema, state, qualification-level, or milestone changes
@@ -8,13 +8,13 @@
   [federated-execution-prototype.md](federated-execution-prototype.md); it
   adds no live federation, durable state, network listener, or qualification
   and does not change this deferral
-  ([m13-boundaries.md](m13-boundaries.md#federated-execution)).
+  ([feature-boundaries.md](feature-boundaries.md#federated-execution)).
 - Date: 2026-12-21
 - Bead: `sandman-hzvq`
 - Evidence baseline: repository tree at `7e45a3d`, plus the checked-in
   M11/M12/M13/M14 documents and tests cited throughout.
 - Related:
-  [`m13-expansion-ranking.md`](m13-expansion-ranking.md),
+  [`expansion-priorities.md`](expansion-priorities.md),
   [`security/sandman-threat-model.md`](security/sandman-threat-model.md),
   [`ADR 0006`](adr/0006-worker-placement-scoring.md),
   [`ADR 0014`](adr/0014-transfer-and-locality-decision.md),
@@ -55,7 +55,7 @@ bounded resource limits, compatibility, and explicit non-goals.
 The design is bounded and deliberately does **not** approve implementation.
 The M13 ranking keeps federated execution deferred until its activation
 triggers and prerequisites are met
-([`m13-expansion-ranking.md`](m13-expansion-ranking.md), "Deferred:
+([`expansion-priorities.md`](expansion-priorities.md), "Deferred:
 Federated execution"). This ADR supplies the contract to evaluate when those
 triggers fire.
 
@@ -135,7 +135,7 @@ Core decisions:
 
 - No cross-installation or cross-daemon authority, identity, scheduling,
   lease, or failure contract ([`correctness-invariants.md`](correctness-invariants.md),
-  [`m13-expansion-ranking.md`](m13-expansion-ranking.md)).
+  [`expansion-priorities.md`](expansion-priorities.md)).
 - No per-worker or per-installation identity: the worker token is one shared
   fleet bearer secret, worker `/exec` has no per-caller authorization, and
   there is no TLS ([`security/sandman-threat-model.md`](security/sandman-threat-model.md),
@@ -145,7 +145,7 @@ Core decisions:
   ([`workspace-model.md`](workspace-model.md), [`ADR 0013`](adr/0013-workspace-environments.md)).
 - No multi-installation quota accounting, backup, event delivery, or
   promotion ([`quotas.md`](quotas.md), [`backup.md`](backup.md),
-  [`ADR 0012`](adr/0012-event-bus.md), [`m13-expansion-ranking.md`](m13-expansion-ranking.md)).
+  [`ADR 0012`](adr/0012-event-bus.md), [`expansion-priorities.md`](expansion-priorities.md)).
 - No multi-host/live-cluster qualification or independent security audit
   ([`qualification-evidence.md`](qualification-evidence.md),
   [`qualification-matrix.md`](qualification-matrix.md),
@@ -926,7 +926,7 @@ unearned, and the live-cluster/second-host runs remain unrun
   authority, promotion (same-repository CAS), workspaces, backup, and event
   bus remain single-control-plane contracts ([`ADR 0012`](adr/0012-event-bus.md),
   [`ADR 0013`](adr/0013-workspace-environments.md),
-  [`m13-expansion-ranking.md`](m13-expansion-ranking.md)).
+  [`expansion-priorities.md`](expansion-priorities.md)).
 - **No shared distributed object storage or worker-to-worker transfer.**
   These remain gated by ADR 0014 ([`ADR 0014`](adr/0014-transfer-and-locality-decision.md)).
 - **No cross-daemon scheduling authority, co-scheduling, or shared job
@@ -978,7 +978,7 @@ unearned, and the live-cluster/second-host runs remain unrun
 
 Primary grounding for this record:
 
-- M13 ranking and deferral: [`m13-expansion-ranking.md`](m13-expansion-ranking.md)
+- M13 ranking and deferral: [`expansion-priorities.md`](expansion-priorities.md)
   (deferred federated execution; identity/RBAC prerequisite; shared storage
   and replication deferrals; qualification limits).
 - M12 design contracts: [`ADR 0013`](adr/0013-workspace-environments.md),
@@ -1086,5 +1086,5 @@ Primary grounding for this record:
   state-ownership inventory, migrations, compatibility matrix, qualification
   evidence, and operator runbooks together, and must first satisfy the
   activation triggers and prerequisites in
-  [`m13-expansion-ranking.md`](m13-expansion-ranking.md) and
+  [`expansion-priorities.md`](expansion-priorities.md) and
   [`security/sandman-threat-model.md`](security/sandman-threat-model.md).

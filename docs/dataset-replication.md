@@ -3,13 +3,13 @@
 This document describes the implemented, bounded selected path for
 cross-installation dataset replication. The architecture contract and full
 non-goals live in
-[`m13-dataset-replication-design.md`](m13-dataset-replication-design.md);
+[`dataset-replication-and-trust.md`](dataset-replication-and-trust.md);
 this file is the operator and wire contract for what is implemented now.
 
 Related: [`state-ownership.md`](state-ownership.md),
 [`revision-assessment.md`](revision-assessment.md),
 [`promotion.md`](promotion.md), [`backup.md`](backup.md),
-[`events.md`](events.md), [`m13-boundaries.md`](m13-boundaries.md),
+[`events.md`](events.md), [`feature-boundaries.md`](feature-boundaries.md),
 [`security/public-private-boundary.md`](security/public-private-boundary.md).
 
 ## What is implemented
@@ -94,7 +94,7 @@ The design's non-goals remain in force. This selected path does **not**:
   or automatic source retention/erasure guarantees;
 - change the existing single-control-plane identity/RBAC model. Source peer
   grants are additive replication state, not per-user principals; see
-  [m13-boundaries.md](m13-boundaries.md). No production-readiness or WAN-scale
+  [feature-boundaries.md](feature-boundaries.md). No production-readiness or WAN-scale
   qualification is claimed.
 
 TLS `pinned-cert` leaf verification and `system-ca`, loopback plaintext test
