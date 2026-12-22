@@ -1,10 +1,11 @@
 # Sandman
 
-Run versioned data pipelines across machines you own. Start locally with
-Docker, add CPU or GPU workers on your network, and trace every output back
-to its inputs and execution.
+Sandman runs versioned data pipelines across machines you own: start locally
+with Docker, add CPU or GPU workers on your network, and trace every output
+back to its inputs and execution. The same single static binary runs the
+daemon control plane and the workers.
 
-![Terminal demo: sandman init, validate, and dev --once produce a versioned output commit](docs/assets/readme-demo.svg)
+![Terminal demo: sandman init, validate, and dev --once run the python-etl sample and produce a transform output commit with clean.csv and summary.json](docs/assets/readme-demo.svg)
 
 ```sh
 sandman init python-etl python-etl-demo

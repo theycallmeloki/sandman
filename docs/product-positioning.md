@@ -198,15 +198,19 @@ rather than after `dev` fails preflight.
 ## First-screen copy
 
 Use this as the canonical top-of-document block for the README or docs home.
-It leads with the outcome, shows the smallest successful command path, and
-keeps requirements and trust visible without a wall of caveats.
+It leads with the outcome, shows a compact demo and the smallest successful
+command path, and keeps requirements and trust visible without a wall of
+caveats.
 
 ````markdown
 # Sandman
 
-Run versioned data pipelines across machines you own. Start locally with
-Docker, add CPU or GPU workers on your network, and trace every output back
-to its inputs and execution.
+Sandman runs versioned data pipelines across machines you own: start locally
+with Docker, add CPU or GPU workers on your network, and trace every output
+back to its inputs and execution. The same single static binary runs the
+daemon control plane and the workers.
+
+![Terminal demo: sandman init, validate, and dev --once run the python-etl sample and produce a transform output commit with clean.csv and summary.json](docs/assets/readme-demo.svg)
 
 ```sh
 sandman init python-etl python-etl-demo
@@ -221,12 +225,12 @@ inspect.
 
 - **Local requirements:** Linux or macOS, Docker, and the `python:3.12-slim`
   image available locally (or network access to pull it).
-- **Distributed:** run `sandman daemon` on one host and `sandman worker` on
-  the machines with CPU or GPU capacity; no Kubernetes, database, or cloud
-  account is required.
-- **Trust:** built for one team on a private LAN. The daemon owns the Docker
-  socket; keep the fabric ports private. See the security posture before
-  exposing it beyond trusted hosts.
+- **Distributed:** run one `sandman daemon` control plane on a host and
+  `sandman worker` on machines with CPU or GPU capacity; no Kubernetes,
+  database, broker, or cloud account is required for the core workflow.
+- **Trust:** built for one team on a private LAN with one control plane per
+  LAN. The daemon owns the Docker socket; keep fabric ports private. See
+  [Security](#security).
 
 Next: [Quickstart](docs/quickstart.md) ·
 [Local workflows](docs/local-workflows.md) ·
@@ -400,7 +404,14 @@ same operation.
 
 - **Lead with the owned-machine outcome**, then the mechanism: "Run versioned
   data pipelines across machines you own." Mention Docker, local start,
-  workers, and lineage in that order.
+  workers, and lineage in that order. Keep the opening free of obscure song,
+  album, or brand in-jokes that delay the value proposition.
+- **Keep the hero/demo asset compact and local**: a broad, short terminal or
+  screenshot asset in the repo, with alt text that names the commands and the
+  observable result rather than a generated filename.
+- **State the daemon-and-worker shape near the top**: one static binary for a
+  control plane and workers, one control plane per LAN by default, with the
+  isolated loopback `dev` path called out separately.
 - **Name the command that produces the first result** (`sandman dev --once`)
   and the artifact it leaves (`transform` commit with files). "Ten minutes"
   may be used only as a target alongside the quickstart caveat; never as a
