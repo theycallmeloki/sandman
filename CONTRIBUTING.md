@@ -229,7 +229,11 @@ native Linux runner (Docker Desktop behind a VM, a loaded laptop):
 
 The curated [docs home](docs/README.md) is the reader navigation map. Start
 there when adding a page and update its table row when a capability page is
-added, renamed, moved, or reclassified. Deeper authoring rules:
+added, renamed, moved, or reclassified. The
+[documentation style and navigation guide](docs/contributing/documentation-style-and-navigation.md)
+is the practical how-to for directory placement, headings and anchors,
+relative links, contents lists, generated files, and validation commands;
+the policies below remain authoritative. Deeper authoring rules:
 
 - **Maturity and `Status:` metadata.** Follow
   [docs/documentation-conventions.md](docs/documentation-conventions.md):
@@ -463,6 +467,7 @@ the durable schema decision is
   policies: [test-environment.md](docs/contributing/test-environment.md),
   [link-checking.md](docs/contributing/link-checking.md),
   [public-private-boundary.md](docs/contributing/public-private-boundary.md),
+  [documentation-style-and-navigation.md](docs/contributing/documentation-style-and-navigation.md),
   [documentation-history-policy.md](docs/contributing/documentation-history-policy.md),
   [release-qualification.md](docs/contributing/release-qualification.md),
   [qualification-levels.md](docs/contributing/qualification-levels.md),
