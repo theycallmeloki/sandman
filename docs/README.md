@@ -96,6 +96,8 @@ map to those canonical labels during migration.
 | [Document-intelligence production reference](guides/reference-document-intelligence.md) | Preview | Bounded CPU/golden reference workflow with checked-in tests; GPU execution, MinIO, and container-image lanes remain unclaimed design targets. |
 | [Local document-intelligence example specification](examples/local-document-intelligence-specification.md) | Design | Single-machine PDF-to-embedding example with deterministic expected results, failure/recovery, optional GPU placement, and rollback. |
 | [Local document-intelligence example](../examples/local-document-intelligence/README.md) | Current | Reproducible Example A implementation, expected outcomes, failure/quarantine drill, incremental update, promotion, and rollback. |
+| [Data-engineering example specification](examples/data-engineering-example-specification.md) | Design | Example B incremental ingestion, transformation, schema/quality checks, promotion, and schema-change/failed-quality recovery. |
+| [Distributed GPU example specification](examples/distributed-gpu-example-specification.md) | Design | Example C parallel inference, CPU/GPU placement, partial failure/retry, aggregation, and deterministic CPU fallback. |
 
 ### SDK
 
