@@ -426,6 +426,7 @@ func dataPlaneCommands() []*cobra.Command {
 		newCostCmd(),
 		newResetCmd(),
 		newBackfillCmd(),
+		newDispositionsCmd(),
 		newDatasetDiffCmd(),
 		newDatasetLineageCmd(),
 		newDatasetImpactCmd(),

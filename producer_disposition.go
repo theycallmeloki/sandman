@@ -119,6 +119,21 @@ func (d *daemon) loadProducerDisposition(repo, outputCommit, producerKind, produ
 	if err != nil {
 		return nil, nil, err
 	}
+	// Classify unsupported schema/format before strict field validation so a
+	// newer-version record is always refused as unsupported (never reported
+	// as corrupt or overwritten) even when its schema has new required fields.
+	var header struct {
+		SchemaVersion int    `json:"schemaVersion"`
+		Format        string `json:"format"`
+	}
+	if json.Unmarshal(b, &header) == nil {
+		if header.SchemaVersion != 0 && header.SchemaVersion != disposition.SchemaVersion {
+			return nil, nil, fmt.Errorf("producer disposition %s: unsupported schemaVersion %d (want %d)", path, header.SchemaVersion, disposition.SchemaVersion)
+		}
+		if header.Format != "" && header.Format != disposition.Format {
+			return nil, nil, fmt.Errorf("producer disposition %s: unsupported format %q", path, header.Format)
+		}
+	}
 	rec, err := disposition.Decode(b)
 	if err != nil {
 		return nil, nil, fmt.Errorf("producer disposition %s: %w", path, err)
@@ -304,17 +319,35 @@ func loadDispositionPipelineQuality(d *daemon, rec *jobRec) *project.Quality {
 // buildProducerDispositionRecord derives the deterministic disposition for a
 // terminal job with an output commit. It reads no wall clock.
 func (d *daemon) buildProducerDispositionRecord(rec *jobRec) (disposition.Record, error) {
+	return d.buildProducerDispositionRecordSource(rec, disposition.SourceSettlement, true)
+}
+
+// buildProducerDispositionRecordSource derives the deterministic disposition
+// for a terminal job with an output commit, recording source and optionally
+// materializing the revision assessment (settlement writes it; backfill only
+// uses an already-persisted matching assessment and never writes one).
+func (d *daemon) buildProducerDispositionRecordSource(rec *jobRec, source string, writeAssessment bool) (disposition.Record, error) {
+	if source == "" {
+		source = disposition.SourceSettlement
+	}
 	cp := cloneJobForDisposition(rec)
 	finalizeJobOutcome(&cp)
 	if cp.Manifest == nil {
 		cp.Manifest = d.buildJobManifest(&cp)
 	}
 	if cp.AssessmentID == "" || cp.AssessmentHash == "" {
-		if err := d.ensureRevisionAssessment(&cp); err != nil {
-			return disposition.Record{}, err
+		if writeAssessment {
+			if err := d.ensureRevisionAssessment(&cp); err != nil {
+				return disposition.Record{}, err
+			}
+			rec.AssessmentID = cp.AssessmentID
+			rec.AssessmentHash = cp.AssessmentHash
+		} else if d != nil && d.state != "" {
+			if existing, _, err := d.loadRevisionAssessment(cp.ID); err == nil && assessmentDocumentMatchesJob(existing, &cp) {
+				cp.AssessmentID = existing.ID
+				cp.AssessmentHash = existing.AssessmentHash
+			}
 		}
-		rec.AssessmentID = cp.AssessmentID
-		rec.AssessmentHash = cp.AssessmentHash
 	}
 	if !terminalJobState(cp.State) {
 		return disposition.Record{}, fmt.Errorf("producer disposition: job %s state %q is not terminal", cp.ID, cp.State)
@@ -588,7 +621,7 @@ func (d *daemon) buildProducerDispositionRecord(rec *jobRec) (disposition.Record
 		},
 		Digests:    digests,
 		Timestamps: timestamps,
-		Source:     disposition.SourceSettlement,
+		Source:     source,
 	}
 	if timestampSource != "" {
 		doc.TimestampSource = timestampSource

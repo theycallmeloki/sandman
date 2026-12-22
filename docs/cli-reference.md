@@ -105,6 +105,7 @@ sandman backfill plan [repo] --json            # dry-run historical backfill pla
 sandman backfill execute [repo]                # run a selective backfill (workflows.md)
 sandman backfill status <id> [--json]          # durable backfill progress and item states
 sandman backfill cancel <id>                   # graceful cancel: stop new dispatch, report running jobs
+sandman dispositions backfill [--limit N] [--all] [--dry-run] [--json]  # bounded resumable producer-disposition backfill (migrations.md)
 sandman ps [pipeline]                          # jobs (job list -s filters state)
 sandman dag                                    # repos/pipelines graph; --json or --format dot
 sandman dag --pipeline build --format json     # subgraph around one pipeline

@@ -135,7 +135,7 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 		Kind:     rec.WorkerKind,
 		Labels:   append([]string(nil), rec.WorkerLabels...),
 	}
-	if m.Worker.Identity == "" && d != nil {
+	if m.Worker.Identity == "" && d != nil && !rec.manifestFromDurableOnly {
 		m.Worker.Identity = d.name
 	}
 	if m.Worker.Kind == "" && m.Worker.Identity != "" {
@@ -207,7 +207,7 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 	// state); only legacy records with no recorded results fall back to the
 	// live dedup table for backwards-compatible manifest construction.
 	datumDedup := rec.DatumResults
-	if len(datumDedup) == 0 && !jobIsHistoricalRec(rec) && d != nil && d.state != "" && rec.Pipeline != "" {
+	if len(datumDedup) == 0 && !jobIsHistoricalRec(rec) && !rec.manifestFromDurableOnly && d != nil && d.state != "" && rec.Pipeline != "" {
 		datumDedup = d.loadDedup(rec.Pipeline)
 	}
 	m.DatumResults = manifestDatumResultsFor(rec, datumDedup)
