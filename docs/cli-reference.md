@@ -21,6 +21,8 @@ sandman cost compare <job:left> <job:right> [--json]             # right-minus-l
 sandman check [--json]        # fsck + recovery health indicators
 sandman doctor [--json] [--fail-on-critical]   # aggregate operational report
 sandman explain pipeline|job|commit|worker <ref> [--json]   # bounded diagnostics
+sandman job inspect <id> [--json]      # includes revision assessment + producer-disposition summary
+sandman commit inspect <id>            # commit metadata + read-only producer-disposition summary
 sandman commit diff <id> [--against <ref>] [--json]
 sandman commit rebase <id> [--onto <ref>] [--json]
 sandman commit recover <id> [--json]

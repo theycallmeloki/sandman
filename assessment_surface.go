@@ -13,6 +13,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/assessment"
+	"sandman/internal/store"
 )
 
 const (
@@ -139,7 +140,12 @@ func assessmentSummaryExternal() *client.AssessmentSummary {
 	}
 }
 
-func (d *daemon) explainCommitAssessment(commitID string, recs []jobRec) *client.AssessmentSummary {
+// explainCommitAssessment builds the read-only revision-assessment summary
+// for a commit. When a managed output revision's producer job record is
+// deleted, the persisted assessment (when present) or durable producer
+// disposition keeps the revision classified fail-closed rather than
+// reclassifying it as external/manual.
+func (d *daemon) explainCommitAssessment(cm *store.CommitRec, commitID string, recs []jobRec, disp *client.DispositionSummary) *client.AssessmentSummary {
 	producers := make([]jobRec, 0)
 	for i := range recs {
 		if recs[i].OutputCommit == commitID {
@@ -147,7 +153,7 @@ func (d *daemon) explainCommitAssessment(commitID string, recs []jobRec) *client
 		}
 	}
 	if len(producers) == 0 {
-		return assessmentSummaryExternal()
+		return d.assessmentSummaryNoProducerJob(cm, commitID, disp)
 	}
 	sort.Slice(producers, func(i, j int) bool {
 		if producers[i].ID != producers[j].ID {
@@ -173,6 +179,51 @@ func (d *daemon) explainCommitAssessment(commitID string, recs []jobRec) *client
 		summaries = append(summaries, s)
 	}
 	return aggregateAssessmentSummaries(summaries)
+}
+
+// assessmentSummaryNoProducerJob keeps a managed output revision fail-closed
+// when its producer job record was deleted. The immutable persisted assessment
+// (when still present) is authoritative; otherwise the explicit unavailable
+// summary names the disposition/missing evidence instead of reporting
+// external/manual.
+func (d *daemon) assessmentSummaryNoProducerJob(cm *store.CommitRec, commitID string, disp *client.DispositionSummary) *client.AssessmentSummary {
+	managed := false
+	jobID := ""
+	if cm != nil {
+		managed = cm.ManagedJobID != "" || cm.ManagedPipeline != "" || cm.Lifecycle != ""
+		jobID = cm.ManagedJobID
+	}
+	if disp != nil {
+		if disp.Ownership == client.DispositionOwnershipManaged {
+			managed = true
+		}
+		if jobID == "" {
+			jobID = disp.ProducerJobID
+		}
+	}
+	if !managed {
+		return assessmentSummaryExternal()
+	}
+	if jobID != "" {
+		if loaded, _, err := d.loadRevisionAssessment(jobID); err == nil &&
+			loaded.Subject.OutputCommit == commitID {
+			return assessmentSummaryFromDocument(loaded, client.AssessmentOriginPersisted, true)
+		}
+	}
+	code := assessmentSurfaceUnavailable
+	message := "producer job record is unavailable"
+	if disp != nil && disp.Origin == client.DispositionOriginPersisted && disp.Reason.Code != "" &&
+		disp.Reason.Code != "producer_complete" {
+		code = disp.Reason.Code
+		message = "producer job record is unavailable; durable producer disposition reports " + code
+	} else if disp != nil && disp.Origin == client.DispositionOriginPersisted {
+		code = dispositionSurfaceRecordDeletedCode
+		message = "producer job record is unavailable; durable producer disposition is preserved"
+	} else if disp != nil && disp.Reason.Code != "" {
+		code = disp.Reason.Code
+		message = "producer job record is unavailable; " + disp.Reason.Message
+	}
+	return assessmentUnavailableSummary(code, message)
 }
 
 func aggregateAssessmentSummaries(summaries []*client.AssessmentSummary) *client.AssessmentSummary {

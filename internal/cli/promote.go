@@ -341,7 +341,23 @@ func printPromotionPlan(w io.Writer, p client.PromotionPlan) {
 		if j.Classification != "" {
 			fmt.Fprintf(w, " classification=%s", j.Classification)
 		}
-		fmt.Fprintf(w, " productionEligible=%t\n", j.ProductionEligible)
+		fmt.Fprintf(w, " productionEligible=%t", j.ProductionEligible)
+		if j.DispositionID != "" {
+			fmt.Fprintf(w, " dispositionId=%s", j.DispositionID)
+		}
+		if j.DispositionHash != "" {
+			fmt.Fprintf(w, " dispositionHash=%s", j.DispositionHash)
+		}
+		if j.DispositionSource != "" {
+			fmt.Fprintf(w, " dispositionSource=%s", j.DispositionSource)
+		}
+		if j.DispositionCompleteness != "" {
+			fmt.Fprintf(w, " dispositionCompleteness=%s", j.DispositionCompleteness)
+		}
+		if j.DispositionOwnership != "" {
+			fmt.Fprintf(w, " dispositionOwnership=%s", j.DispositionOwnership)
+		}
+		fmt.Fprintf(w, " producerRecordAvailable=%t\n", j.ProducerRecordAvailable)
 		for _, b := range j.InputBindings {
 			fmt.Fprintf(w, "    binding key=%s repo=%s@%s commit=%s path=%v\n", b.Key, b.Repo, b.Branch, b.Commit, b.Path)
 		}

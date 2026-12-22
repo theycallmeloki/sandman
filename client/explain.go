@@ -84,6 +84,7 @@ type ExplainJob struct {
 	Outcome             string                `json:"outcome"`
 	Reason              string                `json:"reason"`
 	Assessment          *AssessmentSummary    `json:"assessment,omitempty"`
+	Disposition         *DispositionSummary   `json:"disposition,omitempty"`
 	Image               string                `json:"image"`
 	ImageDigest         *string               `json:"imageDigest"`
 	Worker              string                `json:"worker"`
@@ -195,6 +196,7 @@ type ExplainCommit struct {
 	Finished                bool                   `json:"finished"`
 	Empty                   bool                   `json:"empty"`
 	Assessment              *AssessmentSummary     `json:"assessment,omitempty"`
+	Disposition             *DispositionSummary    `json:"disposition,omitempty"`
 	Changes                 ExplainCommitChanges   `json:"changes"`
 	Publication             ExplainPublication     `json:"publication"`
 	Deliveries              []ExplainDelivery      `json:"deliveries"`

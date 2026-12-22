@@ -858,6 +858,10 @@ func (d *daemon) explainJob(id string) (client.ExplainJob, error) {
 		Logs:                d.explainLogTail(rec.ID),
 		Assessment:          d.assessmentSummaryForJobRec(rec),
 	}
+	if out.Assessment != nil {
+		out.Disposition = d.dispositionSummaryForJobRec(rec)
+		out.Assessment.Disposition = out.Disposition
+	}
 	if out.InputCommits == nil {
 		out.InputCommits = []string{}
 	}
@@ -1154,6 +1158,7 @@ func (d *daemon) explainCommit(id string) (client.ExplainCommit, error) {
 		StaleReasons:   []string{},
 		Warnings:       []string{},
 	}
+	out.Disposition = d.dispositionSummaryForCommit(cm)
 	if cm.ParentID == "" {
 		out.ParentExists = true
 	} else if _, err := d.store.LoadCommitByID(cm.ParentID); err == nil {
@@ -1214,7 +1219,10 @@ func (d *daemon) explainCommit(id string) (client.ExplainCommit, error) {
 
 	jobRecs, scanTrunc := d.scanJobRecsBounded()
 	out.ScanTruncated = scanTrunc
-	out.Assessment = d.explainCommitAssessment(cm.ID, jobRecs)
+	out.Assessment = d.explainCommitAssessment(rec, cm.ID, jobRecs, out.Disposition)
+	if out.Assessment != nil {
+		out.Assessment.Disposition = out.Disposition
+	}
 	downstreamCount := 0
 	for _, jr := range jobRecs {
 		if jr.OutputCommit == cm.ID && (out.ProducerJob == "" || jr.ID < out.ProducerJob) {

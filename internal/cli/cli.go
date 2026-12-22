@@ -657,13 +657,21 @@ func newCommitCmd() *cobra.Command {
 				if err != nil {
 					dieErr("commit inspect", err, "")
 				}
-				detail(
-					[2]string{"id", cm.ID},
-					[2]string{"repo", cm.Repo},
-					[2]string{"branch", cm.Branch},
-					[2]string{"started", fmt.Sprintf("%t", cm.Started)},
-					[2]string{"finished", fmt.Sprintf("%t", cm.Finished)},
-				)
+				rows := [][2]string{
+					{"id", cm.ID},
+					{"repo", cm.Repo},
+					{"branch", cm.Branch},
+					{"started", fmt.Sprintf("%t", cm.Started)},
+					{"finished", fmt.Sprintf("%t", cm.Finished)},
+					{"disposition", redactText(dispositionSummaryText(cm.Disposition))},
+				}
+				if cm.Disposition != nil && cm.Disposition.Reason.Message != "" {
+					rows = append(rows, [2]string{"dispositionReason", redactText(cm.Disposition.Reason.Code + ": " + cm.Disposition.Reason.Message)})
+				}
+				if cm.Disposition != nil && len(cm.Disposition.Issues) > 0 {
+					rows = append(rows, [2]string{"dispositionIssues", redactText(dispositionIssuesText(cm.Disposition.Issues))})
+				}
+				detail(rows...)
 			},
 		},
 		&cobra.Command{
@@ -1062,6 +1070,19 @@ func newJobCmd() *cobra.Command {
 			}
 			if j.Assessment != nil && len(j.Assessment.Warnings) > 0 {
 				rows = append(rows, [2]string{"assessmentWarnings", assessmentWarningsText(j.Assessment.Warnings)})
+			}
+			if j.DispositionID != "" {
+				rows = append(rows, [2]string{"dispositionId", j.DispositionID})
+			}
+			if j.DispositionHash != "" {
+				rows = append(rows, [2]string{"dispositionHash", j.DispositionHash})
+			}
+			rows = append(rows, [2]string{"disposition", redactText(dispositionSummaryText(j.Disposition))})
+			if j.Disposition != nil && j.Disposition.Reason.Message != "" {
+				rows = append(rows, [2]string{"dispositionReason", redactText(j.Disposition.Reason.Code + ": " + j.Disposition.Reason.Message)})
+			}
+			if j.Disposition != nil && len(j.Disposition.Issues) > 0 {
+				rows = append(rows, [2]string{"dispositionIssues", redactText(dispositionIssuesText(j.Disposition.Issues))})
 			}
 			detail(rows...)
 		},

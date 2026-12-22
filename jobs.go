@@ -461,6 +461,8 @@ func (rec *jobRec) job() client.Job {
 		Outcome:           cloneJobOutcome(cp.Outcome),
 		AssessmentID:      rec.AssessmentID,
 		AssessmentHash:    rec.AssessmentHash,
+		DispositionID:     rec.DispositionID,
+		DispositionHash:   rec.DispositionHash,
 	}
 }
 
@@ -775,6 +777,14 @@ func (d *daemon) inspectJob(id string) (client.Job, error) {
 		// terminal revision-assessment summary (persisted or read-only
 		// legacy-derived); non-terminal jobs omit it.
 		info.Assessment = d.assessmentSummaryForJobRec(rec)
+		// read-only producer-disposition summary for terminal jobs with an
+		// output revision; non-terminal and zero-output jobs omit it.
+		if terminalJobState(rec.State) {
+			info.Disposition = d.dispositionSummaryForJobRec(rec)
+			if info.Assessment != nil {
+				info.Assessment.Disposition = info.Disposition
+			}
+		}
 	}
 	return info, nil
 }

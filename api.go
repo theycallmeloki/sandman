@@ -613,6 +613,10 @@ func (d *daemon) inspectCommitH(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 	}
+	// Additive, read-only producer-disposition summary for full inspection.
+	// The ?brief=1 fast path above intentionally omits it along with the
+	// subvenant scan so commit-chain walks stay bounded.
+	cm.Disposition = d.dispositionSummaryForCommit(cm)
 	writeJSON(w, cm)
 	return nil
 }
