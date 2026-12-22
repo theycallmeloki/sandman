@@ -21,11 +21,19 @@ static metadata only (alert code, owner, runbook); reasons stay in the
 health JSON and contain counts, names, and timestamps only — no secret
 values, credentials, or host-private paths.
 
-Legacy `issues[]` codes remain for compatibility: `pending_deliveries`,
-`interrupted_transactions`, `orphaned_commits`, `stale_open_commits`,
-`metadata_write_failures`, `unavailable_workers`, `stale_backup`,
-`reclaimable_storage`, `storage_pressure`, plus `failed_chain`,
-`queue_age`, and `inode_pressure`.
+ Legacy `issues[]` codes remain for compatibility: `pending_deliveries`,
+ `interrupted_transactions`, `orphaned_commits`, `stale_open_commits`,
+ `metadata_write_failures`, `unavailable_workers`, `stale_backup`,
+ `reclaimable_storage`, `storage_pressure`, plus `failed_chain`,
+ `queue_age`, and `inode_pressure`. Producer-disposition diagnostics add
+ warning issues `missing_producer_disposition`,
+ `producer_disposition_unreadable`, `producer_disposition_schema_unsupported`,
+ `producer_disposition_conflict`, `producer_disposition_mismatch`,
+ `producer_disposition_unknown`, and `producer_disposition_unavailable`
+ (manual/unmanaged revisions are not issues). Follow the remediation
+ procedure in [runbook-operations.md](runbook-operations.md#health-check-and-doctor):
+ run `sandman dispositions backfill` or restore authoritative records; never
+ delete job history or dispositions to clear them.
 
 Thresholds are defined in `alerts.go` / `health.go`:
 queue warning 5m / critical 30m; backup warning 7d / critical 30d;

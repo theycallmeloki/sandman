@@ -165,7 +165,7 @@ func TestJSONContractDoctorShapeAndCriticalEnvelope(t *testing.T) {
 		"oldestInterruptedTransactionAt", "orphanedCommits", "orphanedCommitReportAt",
 		"staleOpenCommits", "oldestOpenCommit", "unavailableWorkers", "failedMetadataWrites",
 		"lastMetadataWriteFailureAt", "lastSuccessfulBackup", "lastSuccessfulBackupAgeSeconds",
-		"reclaimableStorage", "storage", "queue", "alerts", "issues",
+		"reclaimableStorage", "storage", "queue", "producerDispositions", "alerts", "issues",
 		"quotaEnabled", "quotaActiveJobs", "quotaWaitingJobs",
 		"notificationsEnabled", "notificationPending", "notificationDelivered", "notificationDead",
 		"backupScheduleEnabled", "backupScheduleFailures", "backupScheduleArtifacts")
@@ -249,7 +249,7 @@ func TestJSONContractStorageShapes(t *testing.T) {
 	assertSchemaVersion(t, "storage", raw, StorageSchemaVersion)
 	assertKeys(t, "storage", raw,
 		"schemaVersion", "generatedAt", "repositories", "jobScratchBytes", "logsBytes",
-		"metadataBytes", "pendingDeliveries", "reclaimableKnown", "reclaimableBytes",
+		"metadataBytes", "pendingDeliveries", "dispositions", "reclaimableKnown", "reclaimableBytes",
 		"reclaimableObjects", "capacity", "attribution")
 
 	out, errOut, err = runJSONContractCommand(t, newRetentionPlanCmd(), "--json")

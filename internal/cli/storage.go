@@ -63,6 +63,10 @@ func renderStorageReport(w io.Writer, r client.StorageReport) {
 		_, _ = fmt.Fprintf(w, "  inodes:       %.1f%% used, %d free of %d\n",
 			r.Capacity.UsedInodePercent, r.Capacity.FreeInodes, r.Capacity.TotalInodes)
 	}
+	if r.Dispositions.Root != "" || r.Dispositions.Records > 0 || r.Dispositions.Bytes > 0 {
+		_, _ = fmt.Fprintf(w, "  dispositions: %d record(s) in %d commit(s), %d B (root %s)\n",
+			r.Dispositions.Records, r.Dispositions.Commits, r.Dispositions.Bytes, r.Dispositions.Root)
+	}
 }
 
 func newRetentionCmd() *cobra.Command {

@@ -34,11 +34,22 @@ type StorageReport struct {
 	LogsBytes          int64                    `json:"logsBytes"`
 	MetadataBytes      int64                    `json:"metadataBytes"`
 	PendingDeliveries  StoragePendingDeliveries `json:"pendingDeliveries"`
+	Dispositions       StorageDispositionRoot   `json:"dispositions"`
 	ReclaimableKnown   bool                     `json:"reclaimableKnown"`
 	ReclaimableBytes   int64                    `json:"reclaimableBytes"`
 	ReclaimableObjects int                      `json:"reclaimableObjects"`
 	Capacity           StorageCapacity          `json:"capacity"`
 	Attribution        StorageAttribution       `json:"attribution"`
+}
+
+// StorageDispositionRoot reports the durable producer-disposition root's
+// aggregate footprint. Root is the registered state-relative root name; no
+// file paths or contents are exposed.
+type StorageDispositionRoot struct {
+	Root    string `json:"root"`
+	Commits int    `json:"commits"`
+	Records int    `json:"records"`
+	Bytes   int64  `json:"bytes"`
 }
 
 type RetentionPolicies struct {

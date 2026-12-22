@@ -95,9 +95,9 @@ the report is critical). Command output on stdout is still emitted before a
 | Command | JSON flag | Document and `schemaVersion` |
 |---|---|---|
 | `explain pipeline\|job\|commit\|worker <ref>` | `--json` | `ExplainPipeline`, `ExplainJob`, `ExplainCommit`, `ExplainWorker` plus `schemaVersion: 1` (`ExplainSchemaVersion`). `ExplainJob` and `ExplainCommit` additively include the revision-assessment summary (`assessment`) for terminal/produced revisions and omit it for non-terminal jobs; commit assessments aggregate producer decisions conservatively or report `external`/`external_unassessed`. `ExplainJob` and `ExplainCommit` also expose the additive read-only producer-disposition summary (`disposition`) when applicable; see [Producer-disposition summary fields](#producer-disposition-summary-fields). Fields are documented in [runbook-operations.md](runbook-operations.md) and [revision-assessment.md](revision-assessment.md). |
-| `doctor` | `--json` | `client.HealthReport` (`schemaVersion: 1`, `client.HealthSchemaVersion`). `--fail-on-critical` prints the report then emits the `critical` envelope on stderr and exits `2`. |
-| `check` | `--json` | The same `HealthReport` as `doctor --json`. Additive managed-commit lifecycle counts (`managedCommits`, `openManagedCommits`, `abandonedCommits`, `retainedCommits`, `discardedCommits`) and the `abandoned_commits` warning surface rejected outputs. `check --deep [--repo|--job] [--verify-blobs] --json` emits `client.DeepCheckReport` (`schemaVersion: 1`) documented in [deep-check.md](deep-check.md); logical findings use the `consistency_failed` envelope and exit `1`. |
-| `storage` | `--json` | `client.StorageReport` plus `schemaVersion: 1` (`StorageSchemaVersion`). Fields in [storage-retention.md](storage-retention.md). |
+| `doctor` | `--json` | `client.HealthReport` (`schemaVersion: 1`, `client.HealthSchemaVersion`) including the additive `producerDispositions` coverage block (`known`, `managed`, `manual`, `valid`, `complete`, `partial`, `failed`, `abandoned`, `unknown`, `missing`, `unverified`, `unreadable`, `unsupported`, `conflict`, `mismatch`, `lifecycleMismatch`, `dangling`, `truncated`, bounded `samples[]`, and `remediations[]`). `--fail-on-critical` prints the report then emits the `critical` envelope on stderr and exits `2`. |
+| `check` | `--json` | The same `HealthReport` as `doctor --json`. Additive managed-commit lifecycle counts (`managedCommits`, `openManagedCommits`, `abandonedCommits`, `retainedCommits`, `discardedCommits`) and the `abandoned_commits` warning surface rejected outputs; `producerDispositions` warns on missing/unknown/unreadable/unsupported/conflicting/mismatched managed evidence while counting manual revisions separately. `check --deep [--repo|--job] [--verify-blobs] --json` emits `client.DeepCheckReport` (`schemaVersion: 1`) documented in [deep-check.md](deep-check.md); logical findings use the `consistency_failed` envelope and exit `1`. |
+| `storage` | `--json` | `client.StorageReport` plus `schemaVersion: 1` (`StorageSchemaVersion`). The additive `dispositions` block reports `{root, commits, records, bytes}` for the disposition root (no paths/contents). Other fields in [storage-retention.md](storage-retention.md). |
 | `retention plan` | `--json` | `client.RetentionPlan` plus `schemaVersion: 1` (`RetentionPlanSchemaVersion`). |
 | `retention apply` | `--yes --json` | `client.RetentionApplyResult` plus `schemaVersion: 1` (`RetentionApplySchemaVersion`). Missing `--yes` is a `usage_error` with exit `2`. A completed apply with errors prints the result on stdout then emits `operation_failed` on stderr and exits `1`. |
 | `job reproduce <job-id>` | deliberate exception, no `--json` | Its default stdout is already the `client.ReproduceManifest` JSON document (`schemaVersion: 1`, `client.ReproduceSchemaVersion`). With `--export <path>` stdout is the human confirmation `wrote <path> (schemaVersion 1)` and the file contains the same JSON document. Errors on stderr always use the JSON envelope because this command's stdout contract is JSON. See [reproduce-replay.md](reproduce-replay.md). |
@@ -265,6 +265,26 @@ disposition record.
 | `publicationOutcome`, `outputCommitLifecycle`, `qualityEvidenceState` | Bounded publication/quality classification from the sealed record (omitted for missing/unavailable/manual views). |
 | `digests` | `{present, scheme, commit, job, manifest, qualityReport, protectedMirror, assessment, pipelineVersion, artifactManifest, bindings}` presence booleans; never digest contents. |
 | `recordedAt`, `producerCount`, `issues[]` | Deterministic record timestamp (when durable evidence supplied one), loaded producer count, and bounded `{producerJobId, code, message}` issue sample (capped at 16). |
+
+### Producer-disposition diagnostics fields
+
+`client.HealthReport.producerDispositions` (`GET /api/v1/health`,
+`sandman check|doctor [--json]`, `sandman status` human output, and
+`GET /api/v1/provenance/status`) is an additive bounded, redacted summary.
+Fields: `known`, `managed`, `manual`, `valid`, `complete`, `partial`,
+`failed`, `abandoned`, `unknown`, `missing`, `unverified`, `unreadable`,
+`unsupported`, `conflict`, `mismatch`, `lifecycleMismatch`, `dangling`,
+`truncated`, `samples[]` (`{repo, outputCommit, jobId, code, severity, path,
+message, remediation}`, capped and sorted deterministically), and
+`remediations[]` (`{code, hint}`). `manual` counts unmanaged/manual revisions
+requiring no disposition and is never an issue. Samples contain only stable
+codes, bounded reason text, and safe state-relative paths under
+`dispositions/`; file contents, log bodies, secrets, and host-private paths
+are never included. Health/doctor surface these as warnings (order:
+`missing_producer_disposition`, `producer_disposition_unreadable`,
+`producer_disposition_schema_unsupported`, `producer_disposition_unknown`,
+`producer_disposition_mismatch`, `producer_disposition_unavailable`) and
+deep check remains the violation gate.
 
 Missing/rejected evidence stays fail-closed in inspection: a managed output
 commit with no disposition reports `origin:"missing"`, `completeness:"unknown"`,

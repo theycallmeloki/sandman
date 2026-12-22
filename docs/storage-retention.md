@@ -32,12 +32,14 @@ codes, and redaction contract):
 | `logsBytes` | Job log files under `<state>/logs`. |
 | `metadataBytes` | Other control-plane metadata (pipelines, indexes, completed deliveries, job records, triggers, transactions, audit, artifacts, etc.). Pending deliveries are reported separately below. |
 | `pendingDeliveries.count` / `.bytes` | Unresolved commit and trigger delivery records and their live file bytes. |
+| `dispositions` | Aggregate footprint of the protected `dispositions` state root: `{root, commits, records, bytes}`. Counts/bytes only; no disposition paths, contents, or secrets. These bytes remain included in `metadataBytes`. |
 | `reclaimableKnown` / `reclaimableBytes` / `reclaimableObjects` | Read-only estimate of unreferenced content-store objects GC could reclaim. `reclaimableKnown=false` means unknown, not zero. |
 | `capacity` | State filesystem bytes/inodes, with `known`/`inodesKnown` flags. |
 
 Job scratch is measured from the state tree; metadata jobs are not rescanned
-from history for listing/metrics. No host paths, blob content, or secrets are
-returned.
+from history for listing/metrics. The `dispositions` summary exposes only
+root-relative aggregate counts/bytes (never disposition file contents or
+host paths). No host paths, blob content, or secrets are returned.
 
 ## `sandman retention plan`
 

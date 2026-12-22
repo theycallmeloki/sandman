@@ -205,8 +205,12 @@ type HealthReport struct {
 	CapacityHistoryDroppedTotal  int64              `json:"capacityHistoryDroppedTotal,omitempty"`
 	CapacityHistoryTruncated     bool               `json:"capacityHistoryTruncated,omitempty"`
 	CapacityHistoryLastErrorCode string             `json:"capacityHistoryLastErrorCode,omitempty"`
-	Alerts                       []HealthAlert      `json:"alerts"`
-	Issues                       []HealthIssue      `json:"issues"`
+	// ProducerDispositions reports bounded, redacted durable
+	// producer-disposition coverage for managed output revisions. Manual
+	// revisions are counted separately and never reported as violations.
+	ProducerDispositions ProducerDispositionDiagnostics `json:"producerDispositions"`
+	Alerts               []HealthAlert                  `json:"alerts"`
+	Issues               []HealthIssue                  `json:"issues"`
 }
 
 // Health fetches the control plane's operational health snapshot.
