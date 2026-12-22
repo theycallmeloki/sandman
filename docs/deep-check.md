@@ -125,6 +125,17 @@ the stable §6 vocabulary below. Optional `detail` holds small safe values
   `promotion.evidence`, `promotion.delivery`, `promotion.rollback`.
 - Backup schedule: `backup.config`, `backup.last_artifact_missing`
   (warning, `retention_backup_archive`).
+- Producer dispositions: `missing_producer_disposition` (violation for a
+  finished managed output revision with no durable record),
+  `producer_disposition_unreadable` (corrupt/unreadable record or directory),
+  `producer_disposition_schema_unsupported` (newer schema/format),
+  `producer_disposition_conflict` (conflicting record or job anchors),
+  `producer_disposition_mismatch` (path/subject/lifecycle mismatch or
+  dangling output commit reference), and `producer_disposition_unknown`
+  (explicit fail-closed unknown, warning). Manual/unmanaged revisions need no
+  disposition and never produce a violation. Each finding carries a bounded
+  message and remediation; messages never include file contents, log bodies,
+  secret values, or host-private paths.
 
 ## Legitimate retention and deletion allowances
 
@@ -171,7 +182,9 @@ preserved only on success and cleaned of partial extraction on deep failure.
 ## Operator remediation
 
 Deep check is diagnostic only. Do not delete authoritative records or run
-GC/retention to silence a finding. Follow the finding's remediation code:
+GC/retention to silence a finding. Producer-disposition diagnostics treat
+`manual`/unmanaged revisions separately: they require no record and never
+yield a finding. Follow the finding's remediation code:
 
 | Code | Typical action |
 |---|---|
@@ -182,6 +195,8 @@ GC/retention to silence a finding. Follow the finding's remediation code:
 | `repair_job_evidence` | Confirm whether explicit deletion/retention explains the absence; otherwise restore from backup or reproduce/replay through supported commands; never fabricate manifests/evidence. |
 | `reconcile_delivery` | Let startup/live reconciliation run or inspect `explain commit`/health; restore corrupt delivery records from backup. |
 | `review_promotion_evidence` | Inspect with `sandman promote inspect`; restore unexpectedly lost evidence; never auto-replan or auto-rollback from a check. |
+| `backfill_producer_disposition` | A managed output revision lacks a required producer disposition or is an explicit fail-closed unknown. Run bounded/resumable `sandman dispositions backfill`, or restore authoritative dispositions from a verified backup; never delete job records, commits, or dispositions to silence a finding. Keep unknown revisions ineligible until reviewed. |
+| `upgrade_binary_or_restore` | A disposition record was written by a newer schema/format. Use a compatible binary or restore a matching backup; never downgrade or rewrite the record. |
 | `rebuild_derived` | Derived projections (indexes/checkpoints/delivery `.index`) are not authoritative; no direct action; never treat derived absence as corruption. |
 | `investigate_state_store` | Investigate bounds, permissions, capacity, or unexpected object entries; use scoped checks (`--repo`/`--job`) for very large state; never ignore `complete: false`. |
 | `none_allowed` | Allowed finding; no action required (absence expected from the named mechanism). |

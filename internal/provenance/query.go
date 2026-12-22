@@ -3,6 +3,8 @@ package provenance
 import (
 	"context"
 	"fmt"
+
+	"sandman/client"
 )
 
 // LookupOptions bounds optional query expansion. v1 always returns the
@@ -75,6 +77,10 @@ func EntryToRevision(e Entry) RevisionProvenance {
 type StatusResponse struct {
 	SchemaVersion int `json:"schemaVersion"`
 	Status
+	// ProducerDispositions is the bounded, redacted disposition coverage
+	// summary for managed output revisions (additive; manual revisions are
+	// counted separately and never reported as violations).
+	ProducerDispositions *client.ProducerDispositionDiagnostics `json:"producerDispositions,omitempty"`
 }
 
 // RebuildRequest is the optional scoped rebuild request body. v1 performs

@@ -1226,6 +1226,10 @@ func statusCmd() *cobra.Command {
 				dieErr("status", err, "")
 			}
 			fmt.Printf("jobs      %d (%s)\n", len(js), countStates(js, func(j client.Job) string { return j.State }))
+			if hrep, herr := c.Health(); herr == nil && dispositionDiagnosticsPresent(hrep.ProducerDispositions) {
+				fmt.Printf("dispositions %s\n", dispositionDiagnosticsLabel(hrep.ProducerDispositions))
+				renderDispositionDiagnosticDetails(cmd.OutOrStdout(), hrep.ProducerDispositions, "  ")
+			}
 			return nil
 		},
 	}

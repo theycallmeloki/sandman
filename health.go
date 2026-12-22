@@ -176,8 +176,13 @@ func (d *daemon) healthReport(now time.Time) (client.HealthReport, error) {
 		InterruptedTransactionIDs: []string{},
 		Pipelines:                 client.PipelinesHealth{Failing: []string{}, QualityFailing: []string{}},
 		Queue:                     client.QueueHealth{Known: true},
-		Alerts:                    []client.HealthAlert{},
-		Issues:                    []client.HealthIssue{},
+		ProducerDispositions: client.ProducerDispositionDiagnostics{
+			Known:        true,
+			Samples:      []client.DispositionDiagnosticSample{},
+			Remediations: []client.DispositionRemediation{},
+		},
+		Alerts: []client.HealthAlert{},
+		Issues: []client.HealthIssue{},
 	}
 	if err := d.collectPendingDeliveryHealth(now, &rep); err != nil {
 		return rep, err
@@ -200,6 +205,7 @@ func (d *daemon) healthReport(now time.Time) (client.HealthReport, error) {
 		rep.RetainedCommits = managedCommits.Retained
 		rep.DiscardedCommits = managedCommits.Discarded
 	}
+	rep.ProducerDispositions = d.dispositionDiagnostics()
 	rep.ReclaimableStorage = d.reclaimableStorage(referenced)
 	d.collectHostHealth(now, &rep)
 	if err := d.collectPipelineHealth(&rep); err != nil {
@@ -779,6 +785,9 @@ func classifyHealth(rep *client.HealthReport, now time.Time) {
 	if rep.AbandonedCommits > 0 {
 		add("warning", "abandoned_commits",
 			fmt.Sprintf("%d abandoned managed output commit(s) retained non-destructively; inspect with sandman check/doctor/gc", rep.AbandonedCommits))
+	}
+	for _, issue := range dispositionHealthIssues(rep.ProducerDispositions) {
+		add(issue.Severity, issue.Code, issue.Message)
 	}
 	if status := workerLeaseStatus(rep); status == client.AlertStatusCritical {
 		add("critical", "unavailable_workers",

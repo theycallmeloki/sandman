@@ -23,7 +23,12 @@ func healthyTestReport() client.HealthReport {
 		Pipelines:                 client.PipelinesHealth{Failing: []string{}},
 		ReclaimableStorage:        client.ReclaimableStorage{Known: true},
 		Storage:                   client.StorageHealth{Known: true, TotalBytes: 1 << 30, FreeBytes: 1 << 29, UsedPercent: 50},
-		Issues:                    []client.HealthIssue{},
+		ProducerDispositions: client.ProducerDispositionDiagnostics{
+			Known:        true,
+			Samples:      []client.DispositionDiagnosticSample{},
+			Remediations: []client.DispositionRemediation{},
+		},
+		Issues: []client.HealthIssue{},
 	}
 }
 

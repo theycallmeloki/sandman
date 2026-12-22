@@ -35,17 +35,20 @@ type storageCommitFile struct {
 // accounting, attribution, and dry-run reachability. It decodes both the
 // ordered-ops model and the legacy files fallback.
 type storageCommitAttr struct {
-	ID          string              `json:"id"`
-	Repo        string              `json:"repo"`
-	Branch      string              `json:"branch"`
-	Description string              `json:"description,omitempty"`
-	ParentID    string              `json:"parentId,omitempty"`
-	CreatedAt   string              `json:"createdAt,omitempty"`
-	Started     bool                `json:"started"`
-	Finished    bool                `json:"finished"`
-	Provenance  []string            `json:"provenance,omitempty"`
-	Ops         []storageCommitOp   `json:"ops,omitempty"`
-	Files       []storageCommitFile `json:"files,omitempty"`
+	ID              string              `json:"id"`
+	Repo            string              `json:"repo"`
+	Branch          string              `json:"branch"`
+	Description     string              `json:"description,omitempty"`
+	ParentID        string              `json:"parentId,omitempty"`
+	CreatedAt       string              `json:"createdAt,omitempty"`
+	Started         bool                `json:"started"`
+	Finished        bool                `json:"finished"`
+	Lifecycle       string              `json:"lifecycle,omitempty"`
+	ManagedJobID    string              `json:"managedJobId,omitempty"`
+	ManagedPipeline string              `json:"managedPipeline,omitempty"`
+	Provenance      []string            `json:"provenance,omitempty"`
+	Ops             []storageCommitOp   `json:"ops,omitempty"`
+	Files           []storageCommitFile `json:"files,omitempty"`
 }
 
 func (c *storageCommitAttr) logicalBytes() int64 {
@@ -334,6 +337,9 @@ func storageUnattributed(total client.StorageAttributionTotals, entries []client
 func (d *daemon) storageReport(now time.Time) (client.StorageReport, error) {
 	out := client.StorageReport{
 		GeneratedAt: now.UTC().Format(time.RFC3339Nano),
+		Dispositions: client.StorageDispositionRoot{
+			Root: stateinventory.RootDispositions,
+		},
 	}
 
 	repoNames, commitsByRepo, err := d.readStorageRepoCommits()
@@ -513,6 +519,8 @@ func (d *daemon) storageReport(now time.Time) (client.StorageReport, error) {
 	logsPrefix := stateinventory.RootLogs + "/"
 	jobsPrefix := stateinventory.RootJobs + "/"
 	pipelinesPrefix := stateinventory.RootPipelines + "/"
+	dispositionsPrefix := stateinventory.RootDispositions + "/"
+	dispositionCommits := map[string]bool{}
 	err = filepath.WalkDir(d.state, func(path string, de os.DirEntry, err error) error {
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -579,6 +587,20 @@ func (d *daemon) storageReport(now time.Time) (client.StorageReport, error) {
 			if pendingOwner.pipeline != "" {
 				pipelinePending[pendingOwner.pipeline] += size
 			}
+		case strings.HasPrefix(rel, dispositionsPrefix):
+			// Dispositions remain part of MetadataBytes (no double-count
+			// change in attribution totals); the dedicated root summary is
+			// a redacted per-root breakdown with counts and bytes only.
+			out.MetadataBytes += size
+			out.Dispositions.Bytes += size
+			parts := strings.Split(rel, "/")
+			if len(parts) >= 3 && storeValidJobID(parts[1]) {
+				dispositionCommits[parts[1]] = true
+				name := parts[2]
+				if strings.HasSuffix(name, ".json") && !strings.HasPrefix(name, ".") && !strings.HasSuffix(name, ".tmp") {
+					out.Dispositions.Records++
+				}
+			}
 		default:
 			out.MetadataBytes += size
 			if strings.HasPrefix(rel, reposPrefix) {
@@ -608,6 +630,7 @@ func (d *daemon) storageReport(now time.Time) (client.StorageReport, error) {
 	if out.Repositories.LogicalBytes > out.Repositories.UniqueBlobBytes {
 		out.Repositories.DedupSavingsBytes = out.Repositories.LogicalBytes - out.Repositories.UniqueBlobBytes
 	}
+	out.Dispositions.Commits = len(dispositionCommits)
 
 	// Allocate each object file to one deterministic owner: the
 	// lexicographically first referencing repository/pipeline. Object files

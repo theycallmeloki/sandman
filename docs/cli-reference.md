@@ -14,12 +14,12 @@ process list. Service/session tokens use `-auth-token` /
 ```sh
 sandman daemon                # run the node side (TCP :4242, mDNS)
 sandman nodes                 # list registered hosts (asks the daemon; --local for mDNS)
-sandman status                # one glance: daemon version, hosts, pipelines, jobs
+sandman status                # one glance: daemon version, hosts, pipelines, jobs, disposition health
 sandman usage [--since <ref|dur>] [--pipeline <name>] [--json]   # measured usage report
 sandman cost estimate --job <id>|--backfill <id> [--json]        # cost estimate from usage + assumptions
 sandman cost compare <job:left> <job:right> [--json]             # right-minus-left cost deltas
-sandman check [--json]        # fsck + recovery health indicators
-sandman doctor [--json] [--fail-on-critical]   # aggregate operational report
+sandman check [--json]        # fsck + recovery health indicators, disposition diagnostics
+sandman doctor [--json] [--fail-on-critical]   # aggregate operational report, disposition diagnostics
 sandman explain pipeline|job|commit|worker <ref> [--json]   # bounded diagnostics
 sandman job inspect <id> [--json]      # includes revision assessment + producer-disposition summary
 sandman commit inspect <id>            # commit metadata + read-only producer-disposition summary
@@ -98,7 +98,7 @@ sandman job reproduce <id> --export manifest.json   # export a replay manifest (
 sandman job replay <id> [--failed-only] [--json] # replay recorded inputs, version, and image
 sandman artifacts <id> [--json]                # list job artifacts and availability
 sandman fetch <id>:/path --output <path> [--json] # fetch a declared job artifact (pipeline shortcuts supported)
-sandman storage [--json]                       # state accounting and reclaimable storage (storage-retention.md)
+sandman storage [--json]                       # state accounting, disposition root counts/bytes, reclaimable storage (storage-retention.md)
 sandman retention plan [--json]                # dry-run retention policy preview
 sandman retention apply --yes [--json]         # gated retention apply (review plan first)
 sandman gc --dry-run [--json]                  # read-only reclaim plan (storage-retention.md)

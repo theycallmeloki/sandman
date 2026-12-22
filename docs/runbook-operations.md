@@ -37,11 +37,20 @@ Health JSON (`schemaVersion: 1`) includes daemon, hosts, pipelines, pending
 commit/trigger deliveries and oldest undelivered revision, interrupted
 transactions (IDs/oldest), orphaned/stale open commits, unavailable workers,
 failed metadata writes, last successful backup and age, reclaimable storage,
-filesystem/inode capacity, queue state, alerts, and issues. Healthy empty
-state is explicit zeros; an unreachable/unreadable daemon or health endpoint
-is reported as unknown/unavailable, not as a healthy zero report. Names,
-counts, timestamps, and sizes are included; secrets and free-form failure text
-are not. `GET /api/v1/metrics` exports the same snapshot as Prometheus gauges
+ filesystem/inode capacity, queue state, alerts, and issues. Healthy empty
+ state is explicit zeros; an unreachable/unreadable daemon or health endpoint
+ is reported as unknown/unavailable, not as a healthy zero report. Names,
+ counts, timestamps, and sizes are included; secrets and free-form failure text
+ are not. The additive `producerDispositions` block reports bounded counts of
+ managed output revisions with verified (`complete`/`partial`/`failed`/
+ `abandoned`), `unknown`, `missing`, or unverified (`unreadable`/
+ `unsupported`/`conflict`/`mismatch`/`lifecycleMismatch`/`dangling`)
+ producer dispositions, plus bounded redacted samples and actionable
+ `remediations[]`; `manual`/unmanaged revisions are counted separately in
+ `manual` (no disposition is required and they are never violations). The
+ same block is exposed by `GET /api/v1/provenance/status`, and human
+ `sandman check`/`sandman doctor`/`sandman status` print the summary and
+ remediation lines. `GET /api/v1/metrics` exports the same snapshot as Prometheus gauges
 (`sandman_pending_deliveries`, `sandman_oldest_undelivered_age_seconds`,
 `sandman_interrupted_transactions`, `sandman_orphaned_commits`,
 `sandman_stale_open_commits`, `sandman_failed_metadata_writes`,
@@ -92,8 +101,37 @@ Procedures:
   trigger ledgers (`triggers/`) are authoritative for acknowledgement and
   replay protection. Leave them in place; inspect health/recovery logs rather
   than deleting state. See [recovery-indexes.md](recovery-indexes.md).
-- **Deep semantic consistency check (fourth-audit C10):** run
-  `sandman check --deep [--repo <repo>|--job <job-id>] [--verify-blobs] --json`
+ - **Producer disposition diagnostics (managed output revisions):** inspect
+   `sandman doctor`, `sandman check --json`, `sandman doctor --json`, or
+   `GET /api/v1/provenance/status` for the `producerDispositions` block and
+   warnings `missing_producer_disposition`, `producer_disposition_unreadable`,
+   `producer_disposition_schema_unsupported`, `producer_disposition_unknown`,
+   and `producer_disposition_mismatch` (conflict/lifecycle/dangling). These
+   findings are warnings in health/doctor (they do not flip
+   `--fail-on-critical`), while `sandman check --deep` reports missing/
+   unreadable/unsupported/conflicting/mismatched/dangling evidence as
+   violations and explicit `unknown` as a warning.
+   - Missing required managed dispositions: run bounded/resumable
+     `sandman dispositions backfill`, or restore authoritative dispositions
+     from a verified backup. Never delete job records, commits, or
+     disposition files to silence the warning; deleting history does not make
+     a managed revision promotion-eligible.
+   - Explicit `unknown` evidence: inspect with `sandman explain commit <id>`
+     or `sandman promote inspect`; restore missing producer evidence and
+     rerun `sandman dispositions backfill` (backfill never fabricates
+     `complete` without evidence), or keep the revision ineligible.
+   - Corrupt/unreadable, unsupported-schema, conflicting, or mismatched
+     records: inspect with `sandman check --deep` and `sandman explain commit
+     <id>`; restore the sealed record from a verified backup (or use a
+     compatible binary for a newer schema). Readers stay fail-closed and
+     never rewrite, downgrade, or choose a more permissive value.
+   - Manual/unmanaged revisions report `manual` and require no disposition;
+     do not treat them as missing managed evidence.
+   - Samples are capped (`truncated: true` when elided) and contain only
+     stable codes, safe state-relative paths, and redacted reasons — never
+     disposition file bodies, logs, secrets, or host paths.
+ - **Deep semantic consistency check (fourth-audit C10):** run
+   `sandman check --deep [--repo <repo>|--job <job-id>] [--verify-blobs] --json`
   (or `sandman backup restore-drill <archive> --deep --json`) for a strictly
   read-only graph verification of authoritative state and references. Exit
   codes are `0` passed, `1` failed/incomplete, `2` usage; a report with
@@ -213,7 +251,10 @@ sandman gc --dry-run [--json]
  `storage` reports repository logical/unique/dedup bytes, job scratch, logs,
  metadata, pending deliveries, reclaimable objects/bytes, and filesystem/inode
  capacity, plus read-only attribution (`byRepository` and `byPipeline`) that
- reconciles to the report totals. `reclaimableKnown=false` or
+ reconciles to the report totals. The additive `dispositions` block reports
+ the registered `dispositions` root's aggregate commit/record counts and bytes
+ (never file paths or contents); those bytes remain part of `metadataBytes`.
+ `reclaimableKnown=false` or
  `capacity.known=false` means unknown, not zero. Retention, GC, and storage
  accounting consume the root ownership, backup inclusion, and eligibility
  declarations in [state-ownership.md](state-ownership.md); see

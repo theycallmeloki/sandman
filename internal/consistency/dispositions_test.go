@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"sandman/internal/disposition"
@@ -223,6 +224,53 @@ func TestDeepCheckDetectsDispositionViolationsWithoutMutation(t *testing.T) {
 		}
 		wantFinding(t, rep, "producer_disposition_mismatch", SeverityViolation)
 	})
+}
+
+func TestCheckReportsMissingProducerDisposition(t *testing.T) {
+	files := validFixture(t)
+	mutateJSON(t, files, "repos/pipe/commits/"+fxOutputCommit+".json", func(m map[string]any) {
+		m["managedJobId"] = fxJobID
+	})
+	rep := runFixture(t, files, nil)
+	if rep.Status != "failed" {
+		t.Fatalf("status = %s findings=%+v", rep.Status, rep.Findings)
+	}
+	f := wantFinding(t, rep, "missing_producer_disposition", SeverityViolation)
+	if !strings.Contains(f.Message, "fail-closed") {
+		t.Fatalf("missing disposition message = %q", f.Message)
+	}
+	if f.Remediation.Code != "backfill_producer_disposition" ||
+		!strings.Contains(f.Remediation.Hint, "dispositions backfill") ||
+		!strings.Contains(f.Remediation.Hint, "never delete") {
+		t.Fatalf("missing disposition remediation = %+v", f.Remediation)
+	}
+}
+
+func TestDeepCheckDetectsDispositionLifecycleMismatch(t *testing.T) {
+	files := validFixture(t)
+	fixtureWithDisposition(t, files)
+	mutateJSON(t, files, "repos/pipe/commits/"+fxOutputCommit+".json", func(m map[string]any) {
+		m["lifecycle"] = "abandoned"
+	})
+	rep := runFixture(t, files, nil)
+	if rep.Status != "failed" {
+		t.Fatalf("lifecycle mismatch status = %s findings=%+v", rep.Status, rep.Findings)
+	}
+	f := wantFinding(t, rep, "producer_disposition_mismatch", SeverityViolation)
+	if !strings.Contains(f.Message, "lifecycle") {
+		t.Fatalf("lifecycle mismatch message = %q", f.Message)
+	}
+}
+
+func TestDeepCheckManualRevisionNoDispositionIsClean(t *testing.T) {
+	files := validFixture(t)
+	mutateJSON(t, files, "repos/pipe/commits/"+fxOutputCommit+".json", func(m map[string]any) {
+		delete(m, "managedJobId")
+	})
+	rep := runFixture(t, files, nil)
+	if rep.Status != "passed" || !rep.Complete || len(rep.Findings) != 0 {
+		t.Fatalf("manual revision diagnostics = status %s complete %t findings=%+v", rep.Status, rep.Complete, rep.Findings)
+	}
 }
 
 // Keep encoding/json imported for potential fixture mutations in this file.

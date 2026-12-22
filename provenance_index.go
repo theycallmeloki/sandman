@@ -1413,7 +1413,12 @@ func (d *daemon) RebuildProvenance(ctx context.Context) (provenance.RebuildRespo
 // ProvenanceStatus reports derived index status without rebuilding.
 func (d *daemon) ProvenanceStatus(ctx context.Context) (provenance.StatusResponse, error) {
 	ps := d.provIndex()
-	return provenance.StatusResponse{SchemaVersion: provenance.SchemaVersion, Status: ps.idx.Status()}, nil
+	diag := d.dispositionDiagnostics()
+	return provenance.StatusResponse{
+		SchemaVersion:        provenance.SchemaVersion,
+		Status:               ps.idx.Status(),
+		ProducerDispositions: &diag,
+	}, nil
 }
 
 // ---- HTTP surface ----
