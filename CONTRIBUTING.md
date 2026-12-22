@@ -84,7 +84,9 @@ Current product docs and code name behavior, contracts, and versions, not
 development history (audit rounds, milestone codes, bead IDs, or process
 labels); historical records live under `docs/audits/archive/`. Follow
 [docs/naming-and-archive-policy.md](docs/naming-and-archive-policy.md) for the
-naming patterns, archive boundary, migration rules, and review checklist.
+naming patterns, archive boundary, migration rules, and review checklist, and
+[docs/documentation-conventions.md](docs/documentation-conventions.md) for
+capability maturity labels and the inline `Status:` metadata convention.
 
 Public/private boundary: Sandman is a generic public control plane. Private
 business logic, pipeline specs and data, credentials, customer or supplier

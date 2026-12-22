@@ -324,8 +324,9 @@ procedures and approval roles live in
 
 ## Documentation maintenance
 
-- When adding a document, add it to the matching section above and use the
-  status legend to make maturity explicit.
+- When adding a document, add it to the matching section above and label its
+  maturity using the legend and the conventions in
+  [documentation-conventions.md](documentation-conventions.md).
 - Keep generated files (`state-ownership.md`, `qualification-matrix.md`)
   synchronized from their sources instead of editing them by hand.
 - Run `scripts/check-lifecycle-docs-policy.sh --static-only` after changes that
