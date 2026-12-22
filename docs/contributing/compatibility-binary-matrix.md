@@ -7,7 +7,9 @@ pins wire/record shapes from tagged releases, while this harness downloads and
 executes **actual released binaries** from GitHub releases. The support
 window, required moving compatibility scenarios, qualification expectations,
 and result/reporting contract are defined in the
-[compatibility support policy](compatibility-support-policy.md).
+[compatibility support policy](compatibility-support-policy.md). Operator
+interpretation and upgrade recommendations are in
+[upgrade compatibility and verified configurations](../operations/upgrade-compatibility.md).
 
 Default pair:
 

@@ -7,7 +7,9 @@ constraints. Operator-facing upgrade and interrupted-migration recovery steps
 are in [upgrade-recovery.md](upgrade-recovery.md); persistent state ownership
 and cleanup boundaries are inventoried in [state-ownership.md](state-ownership.md).
 Previous-release fixtures and compatibility contracts are documented in
-[compatibility.md](../reference/compatibility.md).
+[compatibility.md](../reference/compatibility.md); the supported release
+window and upgrade-compatibility policy are in
+[upgrade-compatibility.md](upgrade-compatibility.md).
 
 ## Registry and persisted files
 

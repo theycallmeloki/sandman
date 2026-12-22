@@ -8,7 +8,9 @@ secrets exclusion contract are unchanged: see
 [state-ownership.md](state-ownership.md) and
 [runbook-operations.md](runbook-operations.md) for the archive manifest and
 manual restore procedure. Backup-before-upgrade and restore rollback
-boundaries are in [upgrade-recovery.md](upgrade-recovery.md).
+boundaries are in [upgrade-recovery.md](upgrade-recovery.md); the supported
+release window and backup/upgrade recovery compatibility are in
+[upgrade-compatibility.md](upgrade-compatibility.md).
 
 The opt-in shared mirror configuration and resumable migration journal under
 the `objectstore` root are backed up as small operator state; external mirror

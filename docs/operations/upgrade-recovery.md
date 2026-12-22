@@ -9,7 +9,10 @@ cross-release compatibility evidence is in [compatibility.md](../reference/compa
 per-root ownership, backup inclusion, restore behavior, and retention
 declarations are in [state-ownership.md](state-ownership.md); backup and
 restore mechanics are in [backup.md](backup.md) and
-[runbook-operations.md](runbook-operations.md).
+[runbook-operations.md](runbook-operations.md). The operator view of the
+supported release window, mixed-version behavior, backup/upgrade
+compatibility, and published verified-combination reports is in
+[upgrade-compatibility.md](upgrade-compatibility.md).
 
 ## Before upgrading: mandatory backup
 
