@@ -74,6 +74,8 @@ type RequestIdentity struct {
 	AllowEmpty              bool   `json:"allowEmpty"`
 	OverrideActor           string `json:"overrideActor,omitempty"`
 	OverrideReason          string `json:"overrideReason,omitempty"`
+	ApprovalID              string `json:"approvalId,omitempty"`
+	ExpectedApprovalHash    string `json:"expectedApprovalHash,omitempty"`
 }
 
 // RequestHash is the lower-case hex SHA-256 of the canonical compact JSON of

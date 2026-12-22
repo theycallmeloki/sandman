@@ -364,6 +364,8 @@ type PromotionPlan struct {
 	DownstreamConsistency   []PromotionDownstreamConsistency   `json:"downstreamConsistency,omitempty"`
 	ManagedCommits          *PromotionManagedCommitDiagnostics `json:"managedCommits,omitempty"`
 	Delivery                PromotionDelivery                  `json:"delivery"`
+	ProtectedBranch         bool                               `json:"protectedBranch,omitempty"`
+	Approval                *PromotionPlanApproval             `json:"approval,omitempty"`
 }
 
 // PromotionError is a structured promotion API refusal. It unwraps to the

@@ -58,6 +58,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/approvals"
 	"sandman/internal/connectors"
 	"sandman/internal/contracts"
 	"sandman/internal/events"
@@ -130,6 +131,16 @@ type runtimeState struct {
 	// (journal, atomic head move, trigger, journal completion). The store
 	// write mutex still serializes the head move against finalization.
 	branchRetargetMu sync.Mutex
+	// approvalMu serializes durable approval record read-modify-write
+	// transitions. Lock ordering: branchRetargetMu may be held before
+	// approvalMu (apply validates/consumes); approval handlers never take
+	// branchRetargetMu.
+	approvalMu sync.Mutex
+	// approvalNow overrides the approval clock in tests (nil => time.Now).
+	approvalNow func() time.Time
+	// approvalActorResolver overrides request principal resolution in tests
+	// (nil => context actor, then existing Basic Auth principal fallback).
+	approvalActorResolver func(*http.Request) (approvals.Actor, bool)
 	// triggerFaultMu guards triggerFault, the size-trigger crash-injection
 	// seam (nil in production).
 	triggerFaultMu sync.Mutex

@@ -40,6 +40,7 @@ const (
 	RootDeliveries    = "deliveries"
 	RootEvents        = "events"
 	RootPromotions    = "promotions"
+	RootApprovals     = "approvals"
 	RootAssessments   = "assessments"
 	RootJournal       = "journal"
 	RootAudit         = "audit"
@@ -534,6 +535,32 @@ func all() []Entry {
 			Diagnostics:   []string{"sandman promote inspect", "sandman promote list", "sandman check", "sandman doctor"},
 			SchemaVersion: 1,
 			Upgrade:       "v1 promotion plan/record document schema; additive fields preserve older records",
+		},
+		{
+			Name:        RootApprovals,
+			Kind:        KindDirectory,
+			Owner:       "api_promote_approvals.go and internal/approvals",
+			Authority:   Authoritative,
+			Description: "Durable multi-stage promotion approval requests, frozen plan/policy/evidence snapshots, ordered stage decisions, and single-use consumption links (<approvalId>.json), keyed deterministically by idempotency key.",
+			Backup:      BackupPolicy{Included: true, Capture: CaptureDirectory},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Approval records restore with their deterministic ids and sealed hashes; consumed approvals are never released or reused and pending/approved records are reconciled lazily against expiry and live promotion evidence.",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "Approval authorization evidence is authoritative history like promotion manifests and is never age-pruned or compacted.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"approval records parse as schemaVersion 1 documents with verified approvalHash and deterministic approval- ids",
+				"consumed approvals link to one promotion record/request hash and are never released or reused",
+				"stages are ordered and decisions bind policyHash, evidenceDigest, planHash, expected heads, and rollback context",
+			},
+			Diagnostics:   []string{"sandman promote approval show", "sandman promote approval list", "sandman check", "sandman doctor", "GET /api/v1/promotions/approvals"},
+			SchemaVersion: 1,
+			Upgrade:       "v1 approval request/decision schema; unknown newer schema versions are refused fail-closed; sealed records are never silently rewritten",
 		},
 		{
 			Name:        RootAssessments,
@@ -1444,7 +1471,7 @@ func GCEligibleRoots(eligible string) []string {
 func RequiredDaemonRoots() []string {
 	return []string{
 		RootRepos, RootTags, RootJobs, RootPipelines, RootDedup, RootLogs,
-		RootSpout, RootTriggers, RootTransactions, RootDeliveries, RootEvents, RootPromotions, RootAssessments, RootJournal,
+		RootSpout, RootTriggers, RootTransactions, RootDeliveries, RootEvents, RootPromotions, RootApprovals, RootAssessments, RootJournal,
 		RootAudit, RootRecovery, RootHealth, RootArtifacts, RootBackfills,
 		RootMetadata, RootBackups, RootReplayDedup, RootIndexes, RootSecrets, RootRegistry, RootPeers,
 		RootConnectors,

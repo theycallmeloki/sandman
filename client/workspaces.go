@@ -85,6 +85,13 @@ type WorkspacePromotionPolicy struct {
 	AllowEmpty       bool   `json:"allowEmpty,omitempty"`
 	AllowOverride    bool   `json:"allowOverride,omitempty"`
 	RequireContracts bool   `json:"requireContracts,omitempty"`
+	// ApprovalStages declares ordered human authorization stages. Stages are
+	// activated only by matching risk gates; declaring stages without a
+	// require-stage risk gate preserves legacy behavior.
+	ApprovalStages []WorkspaceApprovalStage `json:"approvalStages,omitempty"`
+	// RiskGates evaluate deterministic plan evidence and may block or require
+	// an approval stage. Absent riskGates/approvalStages keeps legacy behavior.
+	RiskGates []WorkspaceRiskGate `json:"riskGates,omitempty"`
 }
 
 type WorkspaceContractPolicy struct {
@@ -325,31 +332,52 @@ type WorkspaceHealthScope struct {
 // filters pipelines, queue, deliveries, quotas, and alerts to resources owned
 // by the environment. Unknown capacity remains explicitly unknown.
 type WorkspaceEnvironmentHealth struct {
-	SchemaVersion             int                  `json:"schemaVersion"`
-	Workspace                 string               `json:"workspace"`
-	Environment               string               `json:"environment"`
-	Kind                      string               `json:"kind,omitempty"`
-	Enabled                   bool                 `json:"enabled"`
-	Owner                     string               `json:"owner,omitempty"`
-	Runbook                   string               `json:"runbook,omitempty"`
-	GeneratedAt               string               `json:"generatedAt"`
-	Status                    string               `json:"status"`
-	Scope                     WorkspaceHealthScope `json:"scope"`
-	Pipelines                 PipelinesHealth      `json:"pipelines"`
-	Queue                     QueueHealth          `json:"queue"`
-	PendingDeliveries         int                  `json:"pendingDeliveries"`
-	PendingCommitDeliveries   int                  `json:"pendingCommitDeliveries"`
-	PendingTriggerDeliveries  int                  `json:"pendingTriggerDeliveries"`
-	OldestUndeliveredRevision *UndeliveredRevision `json:"oldestUndeliveredRevision"`
-	QuotaEnabled              bool                 `json:"quotaEnabled"`
-	QuotaActiveJobs           int                  `json:"quotaActiveJobs"`
-	QuotaWaitingJobs          int                  `json:"quotaWaitingJobs"`
-	Storage                   StorageHealth        `json:"storage"`
-	DiskPressureState         string               `json:"diskPressureState,omitempty"`
-	AdmissionsPaused          bool                 `json:"admissionsPaused,omitempty"`
-	Alerts                    []HealthAlert        `json:"alerts"`
-	Issues                    []HealthIssue        `json:"issues"`
-	PolicyWarnings            []string             `json:"policyWarnings,omitempty"`
+	SchemaVersion             int                      `json:"schemaVersion"`
+	Workspace                 string                   `json:"workspace"`
+	Environment               string                   `json:"environment"`
+	Kind                      string                   `json:"kind,omitempty"`
+	Enabled                   bool                     `json:"enabled"`
+	Owner                     string                   `json:"owner,omitempty"`
+	Runbook                   string                   `json:"runbook,omitempty"`
+	GeneratedAt               string                   `json:"generatedAt"`
+	Status                    string                   `json:"status"`
+	Scope                     WorkspaceHealthScope     `json:"scope"`
+	Pipelines                 PipelinesHealth          `json:"pipelines"`
+	Queue                     QueueHealth              `json:"queue"`
+	PendingDeliveries         int                      `json:"pendingDeliveries"`
+	PendingCommitDeliveries   int                      `json:"pendingCommitDeliveries"`
+	PendingTriggerDeliveries  int                      `json:"pendingTriggerDeliveries"`
+	OldestUndeliveredRevision *UndeliveredRevision     `json:"oldestUndeliveredRevision"`
+	QuotaEnabled              bool                     `json:"quotaEnabled"`
+	QuotaActiveJobs           int                      `json:"quotaActiveJobs"`
+	QuotaWaitingJobs          int                      `json:"quotaWaitingJobs"`
+	Storage                   StorageHealth            `json:"storage"`
+	DiskPressureState         string                   `json:"diskPressureState,omitempty"`
+	AdmissionsPaused          bool                     `json:"admissionsPaused,omitempty"`
+	Alerts                    []HealthAlert            `json:"alerts"`
+	Issues                    []HealthIssue            `json:"issues"`
+	PolicyWarnings            []string                 `json:"policyWarnings,omitempty"`
+	Approvals                 *WorkspaceApprovalHealth `json:"approvals,omitempty"`
+}
+
+// WorkspaceApprovalHealth is the environment-scoped derived approval summary.
+// Counts are read from durable approval records bound to the environment;
+// OldestPendingAgeSeconds is omitted when no pending request exists and
+// PolicyWarnings reports unreadable approval state explicitly rather than as
+// zero.
+type WorkspaceApprovalHealth struct {
+	SchemaVersion           int      `json:"schemaVersion"`
+	Pending                 int      `json:"pending"`
+	Approved                int      `json:"approved"`
+	Consumed                int      `json:"consumed"`
+	Rejected                int      `json:"rejected"`
+	Cancelled               int      `json:"cancelled"`
+	Expired                 int      `json:"expired"`
+	Invalidated             int      `json:"invalidated"`
+	Revoked                 int      `json:"revoked"`
+	OldestPendingCreatedAt  string   `json:"oldestPendingCreatedAt,omitempty"`
+	OldestPendingAgeSeconds *int64   `json:"oldestPendingAgeSeconds,omitempty"`
+	PolicyWarnings          []string `json:"policyWarnings,omitempty"`
 }
 
 // GetWorkspaceEnvironmentHealth fetches the derived read-only health view for

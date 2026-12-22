@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"sandman/client"
+	"sandman/internal/approvals"
 	"sandman/internal/execution"
 	"sandman/internal/promotion"
 	"sandman/internal/store"
@@ -175,6 +176,10 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 	if apiErr := d.applyRollbackDownstreamPolicyToPlan(destRepo, destBranch, headID, targetRec.ID, downstreamPolicy, selected, downstream, &summary); apiErr != nil {
 		return client.PromotionPlan{}, apiErr
 	}
+	protectedBranch, protErr := d.protectedBranchForRepo(destRepo, destBranch)
+	if protErr != nil {
+		return client.PromotionPlan{}, promotionErr(http.StatusInternalServerError, "internal_error", "resolve protected branch policy: %v", protErr)
+	}
 
 	plan := client.PromotionPlan{
 		SchemaVersion:    promotion.SchemaVersion,
@@ -215,6 +220,10 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 		DownstreamSummary:       summary,
 		ManagedCommits:          managedCommits,
 		Delivery:                delivery,
+		ProtectedBranch:         protectedBranch,
+	}
+	if apiErr := d.evaluatePromotionApprovalPlan(&plan, policyRes); apiErr != nil {
+		return client.PromotionPlan{}, apiErr
 	}
 	planHash, err := promotion.PlanHash(plan)
 	if err != nil {
@@ -263,6 +272,8 @@ func (d *daemon) applyRollbackPromotion(req client.PromotionApplyRequest) (clien
 		ValidationPolicy:        req.ValidationPolicy,
 		DownstreamPolicy:        identityPolicy,
 		AllowEmpty:              req.AllowEmpty,
+		ApprovalID:              req.ApprovalID,
+		ExpectedApprovalHash:    req.ExpectedApprovalHash,
 	})
 	if err != nil {
 		return client.PromotionRecord{}, promotionErr(http.StatusInternalServerError, "internal_error", "compute request hash: %v", err)
@@ -307,6 +318,21 @@ func (d *daemon) applyNewRollbackLocked(req client.PromotionApplyRequest, destRe
 	}
 	createdAt := store.Now()
 	rec := promotionRecordFromPlan(plan, req, requestHash, promoID, createdAt)
+	var approvalRec client.ApprovalRecord
+	if plan.Approval != nil && plan.Approval.RequiresApproval {
+		if req.ApprovalID == "" {
+			return client.PromotionRecord{}, promotionErr(http.StatusConflict, "approval_required",
+				"destination environment policy requires rollback approval for stages: %s", approvalStageIDList(plan.Approval.RequiredStages))
+		}
+		ar, apiErr := d.approvalForApply(plan, req.ApprovalID, req.ExpectedApprovalHash, false, promoID, requestHash)
+		if apiErr != nil {
+			return client.PromotionRecord{}, apiErr
+		}
+		approvalRec = ar
+		rec.Approval = approvals.Summary(ar)
+	} else if req.ApprovalID != "" {
+		return client.PromotionRecord{}, promotionErr(http.StatusConflict, "approval_not_required", "approval is not required for this rollback plan")
+	}
 
 	// 1. Expected destination head (required CAS precondition).
 	if req.ExpectedDestinationHead != plan.ExpectedDestinationHead {
@@ -384,6 +410,25 @@ func (d *daemon) applyNewRollbackLocked(req client.PromotionApplyRequest, destRe
 	}
 	if apiErr := d.promotionInjectedFault(promotionFaultAfterIntent, &rec); apiErr != nil {
 		return client.PromotionRecord{}, apiErr
+	}
+	if approvalRec.ID != "" {
+		consumed, apiErr := d.approvalForApply(plan, req.ApprovalID, req.ExpectedApprovalHash, true, promoID, requestHash)
+		if apiErr != nil {
+			rec.Status = promotion.StatusRejected
+			rec.Error = &client.PromotionRecordError{Code: apiErr.code, Message: apiErr.message}
+			rec.Result = client.PromotionRecordResult{FromHead: rec.Destination.PriorHead, ToHead: rec.Destination.PriorHead}
+			rec.Destination.ResultingHead = rec.Destination.PriorHead
+			rec.CompletedAt = store.Now()
+			if serr := d.savePromotionRecord(&rec); serr != nil {
+				return client.PromotionRecord{}, promotionErr(http.StatusInternalServerError, "persistence_failed", "persist rollback approval refusal: %v", serr)
+			}
+			return client.PromotionRecord{}, apiErr
+		}
+		rec.Approval = approvals.Summary(consumed)
+		rec.Approval.ApprovalHash = approvalRec.ApprovalHash
+		if err := d.savePromotionRecord(&rec); err != nil {
+			return client.PromotionRecord{}, promotionErr(http.StatusInternalServerError, "persistence_failed", "persist rollback consumed approval summary: %v", err)
+		}
 	}
 
 	// 7. Branch CAS under the store write lock.

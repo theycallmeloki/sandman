@@ -509,6 +509,15 @@ func newWorkspaceHealthCmd() *cobra.Command {
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  queue: queued=%d oldestAgeSeconds=%d\n", rep.Queue.Queued, age)
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  deliveries: pending=%d quotaActive=%d quotaWaiting=%d\n",
 					rep.PendingDeliveries, rep.QuotaActiveJobs, rep.QuotaWaitingJobs)
+				if rep.Approvals != nil {
+					age := "unknown"
+					if rep.Approvals.OldestPendingAgeSeconds != nil {
+						age = fmt.Sprintf("%ds", *rep.Approvals.OldestPendingAgeSeconds)
+					}
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  approvals: pending=%d approved=%d consumed=%d expired=%d invalidated=%d oldestPendingAge=%s\n",
+						rep.Approvals.Pending, rep.Approvals.Approved, rep.Approvals.Consumed,
+						rep.Approvals.Expired, rep.Approvals.Invalidated, age)
+				}
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  alerts: %d, issues: %d\n", len(rep.Alerts), len(rep.Issues))
 				for _, a := range rep.Alerts {
 					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "    %s %s: %s\n", a.Code, a.Status, a.Reason)
@@ -778,6 +787,12 @@ func renderWorkspacePolicySummary(p *client.WorkspacePolicies) string {
 	var parts []string
 	if p.Promotion != nil && p.Promotion.ValidationPolicy != "" {
 		parts = append(parts, "promotion="+p.Promotion.ValidationPolicy)
+	}
+	if p.Promotion != nil && len(p.Promotion.ApprovalStages) > 0 {
+		parts = append(parts, fmt.Sprintf("approvalStages=%d", len(p.Promotion.ApprovalStages)))
+	}
+	if p.Promotion != nil && len(p.Promotion.RiskGates) > 0 {
+		parts = append(parts, fmt.Sprintf("riskGates=%d", len(p.Promotion.RiskGates)))
 	}
 	if p.Contracts != nil && p.Contracts.Enforcement != "" {
 		parts = append(parts, "contracts="+p.Contracts.Enforcement)

@@ -145,7 +145,19 @@
             "validationPolicy": { "type": "string", "enum": ["require", "advisory"], "default": "require" },
             "allowEmpty": { "type": "boolean", "default": false },
             "allowOverride": { "type": "boolean", "default": false },
-            "requireContracts": { "type": "boolean", "default": false, "description": "When true, promotion requires a bound dataset contract evaluation to be passing unless overridden per the promotion override policy." }
+            "requireContracts": { "type": "boolean", "default": false, "description": "When true, promotion requires a bound dataset contract evaluation to be passing unless overridden per the promotion override policy." },
+            "approvalStages": {
+              "type": "array",
+              "maxItems": 8,
+              "items": { "$ref": "#/$defs/approvalStage" },
+              "description": "Ordered approval stages activated only by matching require-stage risk gates."
+            },
+            "riskGates": {
+              "type": "array",
+              "maxItems": 32,
+              "items": { "$ref": "#/$defs/riskGate" },
+              "description": "Deterministic fail-closed risk gates over existing promotion plan evidence."
+            }
           }
         },
         "contracts": {
@@ -279,6 +291,65 @@
         "checkDiskPressure": { "type": "boolean", "default": true }
       },
       "description": "Health scope configuration. Current status (alerts, unhealthy pipelines, queue/storage pressure, delivery backlog) is derived read-only by the environment health API and is never persisted in this document."
+    },
+    "approvalStage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "requiredApprovals", "approvers"],
+      "properties": {
+        "id": { "$ref": "#/$defs/safeName" },
+        "requiredApprovals": { "type": "integer", "minimum": 1, "maximum": 16 },
+        "approvers": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "permissions": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "enum": ["promote.approve"] } },
+            "roles": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "enum": ["owner", "admin", "operator", "approver", "service"] } }
+          }
+        },
+        "distinctFromRequester": { "type": "boolean", "default": true },
+        "distinctAcrossStages": { "type": "boolean", "default": true },
+        "expiresAfter": { "$ref": "#/$defs/duration", "description": "Positive TTL up to 720h; defaults to 24h when omitted." }
+      }
+    },
+    "riskGate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "action", "when"],
+      "properties": {
+        "id": { "$ref": "#/$defs/safeName" },
+        "action": { "type": "string", "enum": ["block", "require-stage", "advisory"] },
+        "stage": { "$ref": "#/$defs/safeName" },
+        "when": { "$ref": "#/$defs/riskCriteria" }
+      }
+    },
+    "riskCriteria": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "any": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/riskCondition" } },
+        "all": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/riskCondition" } }
+      }
+    },
+    "riskCondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "actionIn": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "enum": ["promote", "rollback"] } },
+        "downstreamPolicyIn": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "enum": ["none", "recompute", "restore"] } },
+        "totalChangesAtLeast": { "type": "integer", "minimum": 0 },
+        "deltaBytesAtLeast": { "type": "integer", "minimum": 0 },
+        "validationOverridden": { "type": "boolean" },
+        "provenanceIncomplete": { "type": "boolean" },
+        "validationOutcomeIn": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "enum": ["passed", "failed", "unavailable", "skipped"] } },
+        "overridePresent": { "type": "boolean" },
+        "protectedBranch": { "type": "boolean" },
+        "noChanges": { "type": "boolean" },
+        "downstreamInconsistentAtLeast": { "type": "integer", "minimum": 0 },
+        "downstreamWillTriggerAtLeast": { "type": "integer", "minimum": 0 },
+        "producerIneligible": { "type": "boolean" },
+        "partialOutput": { "type": "boolean" }
+      }
     }
   }
 }

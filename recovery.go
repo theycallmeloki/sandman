@@ -144,6 +144,7 @@ func (d *daemon) reconcileOperationJournal() {
 // the recovery coordinator, with daemon-owned phases supplied as hooks.
 func (d *daemon) runStartupRecovery() {
 	d.reconcilePromotionRecords()
+	d.reconcileApprovalRecords()
 	d.recoveryCoordinator().RunStartup(recovery.StartupHooks{
 		ReconcileTransactions: d.reconcileTransactions,
 		RebuildIndexes: func() {
