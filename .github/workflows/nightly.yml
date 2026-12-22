@@ -17,10 +17,10 @@
 # both a job-level timeout and the test binary's own -timeout, so a hang
 # fails instead of burning the runner.
 #
-# The 100k-history benchmark is not in the tree yet (sandman-wcb.9.3 owns
-# it). The guarded step below is ready for the exact expected name
-# `BenchmarkResolveView100kHistory` in ./internal/store/ and emits a
-# notice while it is absent, rather than pretending a fake test covers it.
+# The 100k-history benchmark is not in the tree yet. The guarded step below
+# is ready for the exact expected name `BenchmarkResolveView100kHistory` in
+# ./internal/store/ and emits a notice while it is absent, rather than
+# pretending a fake test covers it.
 # When the benchmark lands under that name the step runs it automatically;
 # if it lands under another name, update this workflow and
 # docs/architecture/correctness-invariants.md together.
@@ -418,8 +418,8 @@ jobs:
           go test -count=1 -timeout 150m ./conformance/
 
   benchmark-100k:
-    # Ready for sandman-wcb.9.3. See the workflow comment for the exact
-    # expected name and the documentation gap while it is absent.
+    # Ready for the 100k-history benchmark. See the workflow comment for the
+    # exact expected name and the documentation gap while it is absent.
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -445,5 +445,5 @@ jobs:
           if printf '%s\n' "$list" | grep -qx "${bench}"; then
             go test -run '^$' -bench "^${bench}$" -benchtime=1x -timeout 45m ./internal/store/
           else
-            echo "::notice title=100k-history benchmark not present::${bench} is not in ./internal/store/ yet (sandman-wcb.9.3); this step will run it when it lands."
+            echo "::notice title=100k-history benchmark not present::${bench} is not in ./internal/store/ yet; this step will run it when it lands."
           fi

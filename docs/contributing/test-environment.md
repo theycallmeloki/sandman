@@ -48,6 +48,19 @@ and normal pass-through paths via `make test-test-selection-guard`. Selectors
 that intentionally run a whole package without `-run`/`-bench` pass through
 unchanged.
 
+Intentional zero-match cases are limited to two optional exceptions:
+
+- **Benchmark-only invocations:** `-run '^$'` is allowed only when paired with
+  `-bench` (`scripts/benchmarks.sh` and the selection-guard self-tests); the
+  guard still requires the `-bench` pattern to select at least one benchmark.
+- **Nightly 100k-history benchmark:** the optional
+  `.github/workflows/nightly.yml` `benchmark-100k` job probes
+  `BenchmarkResolveView100kHistory` with `go test -list` and emits a notice
+  when it is absent instead of failing. It is not a required PR gate and starts
+  running automatically once the benchmark lands under that name. Every
+  required Make target and CI selector must match at least one test or
+  benchmark; no required selector may rely on a zero-match alternative.
+
 ## Network and port assumptions
 
 - Unit and in-process tests must bind ephemeral loopback ports (`127.0.0.1:0`
