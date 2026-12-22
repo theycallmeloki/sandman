@@ -148,9 +148,10 @@ publishing and `make release-qualify`; CI correctness, nightly, and
 step. It excludes `benchmark-smoke` because timing-based smoke budgets belong
 in the dedicated CI/smoke gate, and excludes full benchmarks and conformance.
 
-Legacy Make target aliases from the pre-migration audit/milestone names remain
-temporarily available with deprecation warnings; their exact mapping, owner,
-affected consumers, and removal condition are recorded in
+The pre-migration Make target aliases and the legacy milestone timeout
+override were retired after the behavior-named targets were announced and no
+active docs, tests, scripts, or workflows invoked them; their retirement is
+recorded in
 [naming-and-archive-policy.md](../naming-and-archive-policy.md#63-exception-rules).
 The renamed nightly/release qualification jobs are not required PR checks;
 the required PR status check remains `correctness` in

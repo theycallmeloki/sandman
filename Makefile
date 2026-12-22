@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-historical-execution test-third-audit test-promotion-quality-recovery test-fourth-audit test-revision-assessment-surfaces test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-report test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-qualification benchmark-m11 check-lifecycle-docs-policy check-test-inventory test-test-inventory test-test-selection-guard check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-promotion-quality qualify-consistency qualify-m10 qualify-m11 release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-historical-execution test-promotion-quality-recovery test-revision-assessment-surfaces test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-report test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-qualification check-lifecycle-docs-policy check-test-inventory test-test-inventory test-test-selection-guard check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-promotion-quality qualify-consistency release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -77,15 +77,6 @@ test-promotion-quality-recovery:
 # or promotion contract test.
 test-revision-assessment-surfaces:
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestJobInspectRevisionAssessmentCLI|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$$' . ./internal/assessment ./internal/promotion ./internal/cli ./client
-
-# Legacy compatibility aliases (docs/naming-and-archive-policy.md section 6.3):
-# removed after one release once no external scripts or release notes reference
-# the audit/milestone target names.
-test-third-audit: test-historical-execution
-	@echo "warning: test-third-audit is deprecated; use make test-historical-execution" >&2
-
-test-fourth-audit: test-promotion-quality-recovery
-	@echo "warning: test-fourth-audit is deprecated; use make test-promotion-quality-recovery" >&2
 
 # test-deep-check: bounded deep semantic consistency fixtures (docs/operations/deep-check.md).
 # Deterministic, in-process checks over the consistency engine, API route, CLI
@@ -347,9 +338,7 @@ benchmark-smoke: benchmark-budgets
 # soft timing budgets warn), then runs the bounded deterministic transfer
 # fault scenarios (TestTransferQualification*) with their own 5m test timeout.
 # Heavy 100 GiB / 1M-file and full-scale runs remain explicit opt-in work.
-# QUALIFICATION_BENCH_TIMEOUT replaces the legacy M11_BENCH_TIMEOUT variable;
-# the legacy variable remains accepted during the migration window.
-QUALIFICATION_BENCH_TIMEOUT ?= $(or $(M11_BENCH_TIMEOUT),5m)
+QUALIFICATION_BENCH_TIMEOUT ?= 5m
 benchmark-qualification: benchmark-budgets
 	@set -e; \
 	metrics=$$(mktemp "$${TMPDIR:-/tmp}/sandman-qualification-bench.XXXXXX") || exit 1; \
@@ -362,10 +351,6 @@ benchmark-qualification: benchmark-budgets
 	scripts/check-benchmark-budgets --config scripts/benchmark-budgets/qualification.yaml --metrics "$$metrics"; \
 	echo "==> transfer fault qualification scenarios"; \
 	run_bounded scripts/benchmarks.sh --transfer-faults
-
-# Compatibility alias for the pre-migration benchmark target.
-benchmark-m11: benchmark-qualification
-	@echo "warning: benchmark-m11 is deprecated; use make benchmark-qualification" >&2
 
 # rollout-rollback-drill: stub-environment staged rollout + rollback exercise
 # using the real rollout-worker.sh (docs/contributing/rollout-rollback-drill.md).
@@ -389,10 +374,6 @@ check-lifecycle-docs-policy:
 qualify-promotion-quality: test-promotion-quality-recovery test-revision-assessment-surfaces
 	@echo "qualify-promotion-quality: promotion, quality, recovery, revision-assessment, and promotion surface gates passed"
 
-# Compatibility alias for the pre-migration qualification target.
-qualify-m10: qualify-promotion-quality
-	@echo "warning: qualify-m10 is deprecated; use make qualify-promotion-quality" >&2
-
 # qualify-consistency: bounded consistency qualification gate set shared by
 # release-qualify and release publishing: deep-check consistency fixtures,
 # backup property/fault-injection fixtures, mixed-version compatibility
@@ -405,10 +386,6 @@ qualify-m10: qualify-promotion-quality
 # continue-on-error.
 qualify-consistency: test-deep-check test-backup-properties test-compatibility test-compatibility-binary benchmark-qualification
 	@echo "qualify-consistency: deep-check, property, compatibility, and benchmark gates passed"
-
-# Compatibility alias for the pre-migration qualification target.
-qualify-m11: qualify-consistency
-	@echo "warning: qualify-m11 is deprecated; use make qualify-consistency" >&2
 
 # release-qualify: run the bounded deterministic release qualification gates
 # locally (the same gates wired into CI and scripts/release-check.sh):
