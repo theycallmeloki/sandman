@@ -1,12 +1,14 @@
-# Local and distributed project workflows
+# Local project workflows
 
-This page is the reference for the project scaffolding and local development
-workflow introduced with `sandman init`, `sandman dev`, and deployment
-contexts (`--context`), and for moving the same project definition from an
-isolated local dev environment to a distributed control plane with a worker.
+This page is the reference for local project scaffolding and development
+(`sandman init`, `sandman dev`) and for deployment contexts (`--context`) that
+point the same project definition at another control plane. Multi-host
+installation, remote workers, mDNS/`attach` discovery, service units, and
+ports are covered in
+[installation.md](installation.md#deploy-a-project-to-a-distributed-control-plane).
 The design contract is
 [adr/0003-project-workflow-ux.md](adr/0003-project-workflow-ux.md); the
-local-first quickstart and full ten-minute walkthrough is
+local-first quickstart and full walkthrough is
 [quickstart.md](quickstart.md).
 
 Related references:
@@ -1019,15 +1021,11 @@ inside the generated project directory.
      -name workflow-prod-worker -port 0 -label cpu &
    ```
 
-   For a remote execution host, the worker needs `-advertise <host:port>`
-   (which binds its exec endpoint on all interfaces) so the control plane
-   can dial it, and both ends should share `SANDMAN_WORKER_TOKEN` when they
-   are on different hosts:
-
-   ```sh
-   sandman worker -control http://<control-plane-host>:4242 \
-     -name worker-1 -port 4343 -advertise <worker-host>:4343 -label cpu
-   ```
+   For a remote execution host on a trusted private network, see
+   [installation.md](installation.md#deploy-a-project-to-a-distributed-control-plane)
+   for `-advertise`, `SANDMAN_WORKER_TOKEN` on both ends, and mDNS or
+   `sandman attach`/static `-control` discovery on routed hosts. Keep the
+   advertised exec endpoint on the private network.
 
    Verify registration before proceeding:
 
@@ -1118,8 +1116,8 @@ inside the generated project directory.
 | `apply` reports drift | Live state changed since the plan, or another actor modified declared pipelines/repos. Re-run `plan` to inspect, then apply once the drift is understood; apply is transactional and never deletes undeclared resources. |
 | `apply` ambiguous response | Connection loss or EOF: retry with the same `--idempotency-key` so the daemon discovers the original deployment outcome instead of duplicating it. The error message names the key. |
 | `status` says `in-sync` but waiting for input | The pipeline is deployed and healthy, but its input branch has no finished head. Publish input data explicitly with `sandman put` (sample data is never auto-uploaded to prod). |
-| Remote job stays queued | Verify a worker is registered with the required label (`sandman nodes --addr <addr>`) and its advertised address is reachable from the control plane (`-advertise` for remote hosts). Check `status` waiting reasons and `sandman explain pipeline <name>`. |
-| 401/403 or `unauthorized` | Control plane Basic Auth is enabled. Use a context with `authUser` plus `authPasswordEnv`/`authPasswordFile`, or pass `--auth-user` and `--auth-password-file` to non-project commands. For remote worker join/exec, set `SANDMAN_WORKER_TOKEN` on both ends. |
+| Remote job stays queued | Verify a worker with the required label is registered (`sandman nodes --addr <addr>`) and reachable; see [installation.md](installation.md#deploy-a-project-to-a-distributed-control-plane) and [worker-placement.md](worker-placement.md). Check `status` waiting reasons and `sandman explain pipeline <name>`. |
+| 401/403 or `unauthorized` | Control plane Basic Auth is enabled. Use a context with `authUser` plus `authPasswordEnv`/`authPasswordFile`, or pass `--auth-user` and `--auth-password-file` to non-project commands. For off-host worker registration and `/exec`, see [authentication.md](security/authentication.md#worker-token-optional-default-off). |
 | Logs empty for a successful job | Template transforms emit no stdout. Use `sandman ps`/`sandman status`, the output commit from `get`, and `.sandman/dev/logs/*` for dev; job execution is still recorded in the manifest. |
 
 ## Command reference

@@ -229,5 +229,5 @@ Locally, `make operator-qualify-clean-env` runs the same measurement, while
 - [`operator-experience-metrics.md`](operator-experience-metrics.md): metric definitions, baseline script, and manual stopwatch table.
 - [`qualification-levels.md`](qualification-levels.md): L1-L6 evidence ladder and registry schema.
 - [`qualification-matrix.md`](qualification-matrix.md): generated implemented-vs-qualified matrix and overclaim guards.
-- [`quickstart.md`](quickstart.md): full operator quickstart including Docker and distributed worker phases.
+- [`quickstart.md`](quickstart.md): local-first operator quickstart including Docker; distributed worker deployment is in [`installation.md`](installation.md#deploy-a-project-to-a-distributed-control-plane).
 - [`release-qualification.md`](release-qualification.md): bounded release gates and CI/release-check wiring.

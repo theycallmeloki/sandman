@@ -303,38 +303,24 @@ pipelines run on the control-plane daemon's local runner. See
 shutdown behavior.
 
 **[deployment-only] Remote execution host.** On another machine with Docker,
-register the worker with an address the control plane can dial, and share
-`SANDMAN_WORKER_TOKEN` on both ends when the control plane is on a different
-host:
-
-```sh
-sandman worker -control http://<control-plane-host>:4242 \
-  -name worker-1 -port 4343 -advertise <worker-host>:4343 -label cpu
-```
-
-The advertised endpoint binds on all interfaces; keep it on a trusted private
-network. Use mDNS on one L2 segment, or `sandman attach`/explicit `-control`
-URLs for routed hosts. `sandman worker` is an execution host only; it is not
-a second daemon and is not a target for `sandman run <node>`.
+register the worker with an address the control plane can dial on a trusted
+private network, share `SANDMAN_WORKER_TOKEN` on both ends when `-advertise`
+makes `/exec` reachable off-host, and use mDNS on one L2 segment or
+`sandman attach`/explicit `-control` for routed hosts. See
+[installation.md](installation.md#deploy-a-project-to-a-distributed-control-plane)
+for the commands, discovery, and service setup. `sandman worker` is an
+execution host only; it is not a second daemon and is not a target for
+`sandman run <node>`.
 
 **[deployment-only] Deploy the project to that control plane.** Add a `prod`
 context to `.sandman/contexts.yaml` (the seeded file contains a commented
-example; never put literal credentials in it), then:
-
-```sh
-sandman plan sandman.yaml --context prod --json
-sandman apply sandman.yaml --context prod --json
-sandman put data/orders.csv raw@master:orders.csv --addr <prod-address>
-sandman status sandman.yaml --context prod
-```
-
-Plan is read-only; apply creates the repositories and pipelines atomically.
-Sample data is local `dev` bootstrap only and is never uploaded by
-`plan`/`apply`, so publishing inputs to a distributed control plane is an
-explicit `put`. Missing declared secrets block apply until created with
-`sandman secret create`. See
-[local-workflows.md](local-workflows.md#local-to-distributed-walkthrough)
-for the full example and expected output.
+example; never put literal credentials in it), then plan, apply, and publish
+sample data explicitly with `sandman put`. Plan is read-only; apply creates
+the repositories and pipelines atomically; missing declared secrets block
+apply until created with `sandman secret create`. Sample data is local `dev`
+bootstrap only and is never uploaded by `plan`/`apply`. See
+[installation.md](installation.md#deploy-a-project-to-a-distributed-control-plane)
+for the full command sequence and expected output.
 
 Stop the local bounded control plane cleanly by sending `SIGTERM` to each
 worker first, then the daemon, and waiting for both to exit. Both log graceful
@@ -449,10 +435,12 @@ downstream policies, evidence checks, and failure handling are documented in
 
 ## Related references
 
-- [quickstart.md](quickstart.md): first three commands and local/remote
+- [quickstart.md](quickstart.md): local-first first commands and local
   walkthrough.
+- [installation.md](installation.md): service installation, remote workers,
+  and deploying the project to a second or remote control plane.
 - [local-workflows.md](local-workflows.md): templates, `dev` isolation,
-  watch reloads, contexts, and distributed execution.
+  watch reloads, contexts, and local-to-deployed reference.
 - [project-definition.md](project-definition.md): `sandman.yaml` schema,
   `validate`, `plan`, `apply`, and `status`.
 - [promotion.md](promotion.md) and

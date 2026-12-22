@@ -33,22 +33,19 @@ Next: [Quickstart](docs/quickstart.md) ·
 
 ## Installation
 
-Sandman is a single static Go binary. You need Linux or macOS, Docker, and the
-project's declared image available locally or pullable from a registry.
+For the local-first path you only need the binary: Sandman is a single static
+Go binary, and `init`, `validate`, and `dev` need no system daemon or sudo.
+You need Linux or macOS, Docker, and the project's declared image available
+locally or pullable from a registry.
 
 ```sh
 make build     # build ./sandman
-make install   # binary + service units (Linux systemd, macOS launchd)
 ```
 
-`make install-release VERSION=<version>` installs a published release
-without a Go toolchain; `sandman update` updates in place. State defaults to
-`/var/lib/sandman` on Linux and `~/Library/Application Support/sandman` on
-macOS; the control plane listens on `:4242`.
-
-See [Installation](docs/installation.md) for adding a worker (including
-`SANDMAN_WORKER_TOKEN` when `/exec` is reachable off-host), systemd/launchd,
-macOS notes, GPU prerequisites, ports/firewall guidance, and updates.
+Put `./sandman` on `PATH` and run the quickstart below. For service-managed
+installs or workers on other machines, see [Installation](docs/installation.md)
+for `make install`/service units, `SANDMAN_WORKER_TOKEN`, multi-host discovery
+and ports, macOS notes, GPU prerequisites, and updates.
 
 ## Run your first pipeline
 
@@ -134,10 +131,11 @@ Execution roles are distinct:
   `/exec` requests. It has no control-plane duties, does not serve the job
   protocol for `sandman run <node>`, and does not schedule the fleet itself.
 - **External infrastructure:** Linux or macOS, the binary, Docker, and the
-  declared image are required; multi-machine use adds a reachable private LAN
-  (mDNS on one L2 segment, or `attach`/static `-control` for routed hosts).
-  Kubernetes, databases, brokers, cloud accounts, object stores, and identity
-  providers are not required for the core workflow.
+  declared image are required; multi-machine use adds a reachable private LAN.
+  See [Installation](docs/installation.md) for mDNS discovery, `attach` or
+  static `-control` on routed hosts, service units, and ports. Kubernetes,
+  databases, brokers, cloud accounts, object stores, and identity providers
+  are not required for the core workflow.
 
 `apply` deploys a project, `promote` moves a same-repository branch pointer,
 and `put` transfers data. The daemon serves the JSON API, dashboard, and
