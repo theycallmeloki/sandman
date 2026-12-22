@@ -81,6 +81,7 @@ Useful focused commands:
 | Long-chain workflow invariants | `make test-workflow-invariants` |
 | Mixed-version compatibility matrix | `make test-compatibility` |
 | Released-binary harness self-test (offline) | `make test-compatibility-binary` |
+| Verified-combinations report self-test (offline) | `make test-compatibility-report` |
 | Local-first quickstart smoke (offline) | `make test-local-first-smoke` |
 | Kubernetes worker hook / dashboard helper tests | `make test-k8s`, `make test-web` |
 | Race detector over chosen packages | `make test-race RACE_PACKAGES='.' RACE_TIMEOUT=10m` |
@@ -415,9 +416,15 @@ the durable schema decision is
   published release only (see [SECURITY.md](SECURITY.md#supported-versions)).
 - **What to run for a change.** Run `make test-compatibility` for the
   contract-fixture matrix and `make test-compatibility-binary` for the offline
-  released-binary harness self-test. `make test-compatibility-releases` is an
-  opt-in network/Docker run against published release assets and is not a
-  required PR gate. Update
+  released-binary harness self-test (which includes
+  `make test-compatibility-report` for verified-combinations report
+  generation/validation, release staging, and workflow wiring).
+  `make test-compatibility-releases` is an opt-in network/Docker run against
+  published release assets and is not a required PR gate. Required moving
+  compatibility scenarios run in the nightly and release qualification jobs
+  on `linux-amd64` with Docker active-job cases executed; they publish
+  per-scenario result artifacts and the `sandman-verified-combinations`
+  report, and a missing or failed scenario blocks release publishing. Update
   [docs/reference/compatibility.md](docs/reference/compatibility.md) when the
   compatibility impact changes, and update
   [docs/contributing/compatibility-binary-matrix.md](docs/contributing/compatibility-binary-matrix.md)
@@ -521,9 +528,15 @@ Before publish, the workflow runs:
 - qualification gates for correctness, revision-assessment, and promotion;
 - qualification gates for deep-check, backup property/fault-injection,
   workflow invariants, contract/compatibility harnesses, bounded benchmark
-  and transfer-fault profile, benchmark history tool tests).
+  and transfer-fault profile, benchmark history tool tests;
+- moving released-binary compatibility qualification for the tag under
+  publication (five required moving scenarios plus the fixed historical
+  regression baseline on `linux-amd64`, Docker active-job cases executed,
+  fail-closed with no retries or `continue-on-error`) and the published
+  `sandman-verified-combinations` report.
 
-A failing gate stops publishing. See
+A failing gate stops publishing; the release attaches the verified-combinations
+report as `verified-combinations.json`. See
 [docs/contributing/release-qualification.md](docs/contributing/release-qualification.md),
 [docs/contributing/qualification-matrix.md](docs/contributing/qualification-matrix.md), and the
 workflow itself.

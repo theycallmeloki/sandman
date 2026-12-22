@@ -485,7 +485,8 @@
         "L2": [
           {"kind": "test", "path": "metadata_migrations_test.go", "name": "TestMigrationFixtureProvenanceAndDirectories", "command": "go test -count=1 -run '^TestMigrationFixtureProvenanceAndDirectories$' ."},
           {"kind": "test", "path": "metadata_migrations_test.go", "name": "TestPreviousReleaseStateFixturesLoadAndMigrate", "command": "go test -count=1 -run '^TestPreviousReleaseStateFixturesLoadAndMigrate$' ."},
-          {"kind": "script", "path": "scripts/compat-matrix-test.sh", "command": "scripts/compat-matrix-test.sh", "note": "Observed PASS 2026-12-21: full matrix lifecycle/results, cache lifecycle, and tampered asset rejection validated (5m43.508s; docs/contributing/qualification-evidence.md E12).", "caveat": "Offline self-test uses file:// fake release assets and stub binaries; does not download real releases."}
+          {"kind": "script", "path": "scripts/compat-matrix-test.sh", "command": "scripts/compat-matrix-test.sh", "note": "Observed PASS 2026-12-21: full matrix lifecycle/results, cache lifecycle, and tampered asset rejection validated (5m43.508s; docs/contributing/qualification-evidence.md E12).", "caveat": "Offline self-test uses file:// fake release assets and stub binaries; does not download real releases."},
+          {"kind": "script", "path": "scripts/compat-verified-combinations-test.sh", "command": "make test-compatibility-report", "note": "Observed PASS 2026-12-22: deterministic offline self-test validated verified-combinations report generation/validation/negative paths, release staging (mock metadata and file:// assets), and release/nightly workflow configuration; also runs inside make test-compatibility-binary.", "caveat": "Offline mock metadata/assets only; does not run real moving released-binary scenarios or contact GitHub/Docker."}
         ],
         "L3": [
           {"kind": "test", "path": "compatibility_matrix_test.go", "name": "TestCompatibilityMatrixOldCLIHTTPEndpointsAndBodiesAcceptedByCurrentDaemon", "command": "make test-compatibility"},
@@ -502,7 +503,7 @@
         ]
       },
       "gaps": [
-        "L4 unrun item: the network-dependent released-binary matrix (make test-compatibility-releases) is opt-in; the recorded v0.3.30/v0.3.31 observation is not a current-release run and no default-current pair qualification is recorded.",
+        "L4 unrun item: the network-dependent released-binary matrix (make test-compatibility-releases) is opt-in; moving scenarios and verified-combinations reporting are wired into nightly/release qualification workflows, but the recorded v0.3.30/v0.3.31 observation is not a current-release run and no default-current moving pair qualification result is recorded yet.",
         "L5: no recorded clean-environment operator upgrade/rollback baseline; bounded stub rollout/rollback drill (E16), migration recovery tests (E17), and backup/restore DR drill (E19) pass, but the live upgrade drill notes one NotReady node excluded and the clean-env baseline only times stale-head recovery.",
         "L6: compatibility matrix is release-gated, but no feature-level release signoff is recorded."
       ]

@@ -97,11 +97,35 @@ through `--scenario`, `--fixed-baseline`, explicit tag overrides, and
 `1` with the temporary `bead` case field (see
 [naming-and-archive-policy.md](../naming-and-archive-policy.md)). The default
 invocation and the explicit fixed pair remain the fixed historical regression
-baseline. The result schema version `2` migration, verified-combination
-publication, and required CI wiring of the moving scenarios defined below
-remain normative requirements for the moving compatibility workflow; moving
-scenarios must not be claimed as qualified until a required run records the
-selected scenario/window and executes the required coverage.
+baseline.
+
+Verified-combinations reporting is implemented in
+`scripts/compat-verified-combinations.sh` (`sandman-verified-combinations`
+version `1`, with generate/validate/check-result/summary subcommands) and
+covered by the offline `scripts/compat-verified-combinations-test.sh` /
+`make test-compatibility-report` self-test (also run by
+`make test-compatibility-binary`). Release staging for a tag under
+publication is handled by `scripts/compat-release-stage.sh`, which fails
+closed on missing fixtures, predecessors, or checksum mismatches. The
+required five moving scenarios and the fixed historical regression baseline
+are wired into `.github/workflows/nightly.yml` and
+`.github/workflows/release.yml` as `compatibility-prepare`,
+`compatibility-qualification`, and `compatibility-report` jobs on
+`linux-amd64` with Docker active-job cases required; release publishing
+depends on the compatibility jobs and attaches the verified-combinations
+report, and both workflows upload per-scenario results/work directories and
+the report artifact on every outcome. The pull-request `correctness` job
+remains deterministic, offline, and bounded, and the opt-in
+`compatibility-releases.yml` fixed-pair workflow remains available.
+
+The result schema version `2` migration (replacing `bead` with `caseGroup`
+across the emitter, self-test, observation fixture, docs, allowlist, and
+policy exception) remains pending and must land atomically; until it does,
+version `1` result documents with additive selection fields are the current
+emitter output used by the qualification jobs. Moving scenarios are qualified
+only by required runs that record the selected scenario/window and execute the
+required coverage; the fixed pair remains regression evidence, never
+current-release moving qualification.
 
 ## 2. Supported-version window
 

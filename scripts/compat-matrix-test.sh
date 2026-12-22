@@ -25,9 +25,11 @@ for tool in curl awk sed grep tr wc; do
   command -v "$tool" >/dev/null 2>&1 || { echo "compat-matrix-test: missing $tool" >&2; exit 1; }
 done
 
-# Fast deterministic release-discovery and scenario-selection self-test runs
-# before the full lifecycle matrix so selection regressions fail immediately.
+# Fast deterministic release-discovery, scenario-selection, verified-
+# combinations report, release-staging, and workflow-config self-tests run
+# before the full lifecycle matrix so regressions fail immediately.
 "$repo_root/scripts/compat-matrix-select-test.sh"
+"$repo_root/scripts/compat-verified-combinations-test.sh"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/sandman-compat-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
