@@ -263,6 +263,15 @@ func comparisonFinalizeAnswer(ans *client.RevisionComparisonAnswer) {
 	ans.Complete = len(ans.Gaps) == 0 && !ans.Truncated
 }
 
+func comparisonGapPresent(gaps []client.DatasetGap, code string) bool {
+	for _, g := range gaps {
+		if g.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
 func comparisonIntsEqual(a, b []int) bool {
 	if len(a) != len(b) {
 		return false
@@ -640,6 +649,9 @@ func (d *daemon) buildComparisonInputs(head, base *revisionComparisonSide, p rev
 		baseSide, baseGaps = comparisonInputSideFor(d, base, p.jobsLimit)
 		out.Base = &baseSide
 		out.Gaps = append(out.Gaps, baseGaps...)
+	}
+	if comparisonGapPresent(out.Gaps, "producer_jobs_truncated") {
+		out.Truncated = true
 	}
 	missingSet := map[string]bool{}
 	for _, g := range out.Gaps {
@@ -1146,6 +1158,9 @@ func (d *daemon) buildComparisonPipeline(head, base *revisionComparisonSide, p r
 		baseSide, baseGaps = d.comparisonPipelineSide(base, p.jobsLimit)
 		out.Base = &baseSide
 		out.Gaps = append(out.Gaps, baseGaps...)
+	}
+	if comparisonGapPresent(out.Gaps, "producer_jobs_truncated") {
+		out.Truncated = true
 	}
 	for _, side := range []*revisionComparisonSide{head, base} {
 		if side == nil {

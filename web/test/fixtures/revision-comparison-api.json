@@ -1,0 +1,1801 @@
+{
+  "schemaVersion": 1,
+  "base": {
+    "repo": "data",
+    "ref": "master",
+    "kind": "branch",
+    "commit": "26ffefc4db999e60",
+    "branch": "master"
+  },
+  "head": {
+    "repo": "data",
+    "ref": "staging",
+    "kind": "branch",
+    "commit": "adea813fd797a89d",
+    "branch": "staging"
+  },
+  "baseSource": "explicit",
+  "bounds": {
+    "jobsLimit": 10,
+    "maxFiles": 5,
+    "maxRows": 20,
+    "maxBytes": 100000
+  },
+  "assessment": {
+    "base": {
+      "available": true,
+      "origin": "persisted",
+      "persisted": true,
+      "id": "ra-f4829e97a70e084ca8a18273170ceb77",
+      "assessmentHash": "2b7f07b4a2df4fb283f2382bc770cb809f411938184011bd8d8d9fc401903a2d",
+      "rulesVersion": 1,
+      "classification": "production_ready",
+      "productionEligible": true,
+      "reasons": [],
+      "warnings": [
+        {
+          "code": "quality_policy_absent",
+          "message": "no quality policy was declared; quality evidence is not required"
+        }
+      ],
+      "disposition": {
+        "available": false,
+        "origin": "manual",
+        "persisted": false,
+        "required": false,
+        "repo": "data",
+        "outputCommit": "26ffefc4db999e60",
+        "ownership": "manual",
+        "completeness": "unknown",
+        "state": "unknown",
+        "outcome": "unknown",
+        "reason": {
+          "code": "manual_commit",
+          "message": "revision has no managed producer; no producer disposition is required"
+        },
+        "blockingReasons": [],
+        "digests": {
+          "present": false,
+          "commit": false,
+          "job": false,
+          "manifest": false,
+          "qualityReport": false,
+          "protectedMirror": false,
+          "assessment": false,
+          "pipelineVersion": false,
+          "artifactManifest": false,
+          "bindings": false
+        },
+        "producerCount": 0
+      }
+    },
+    "head": {
+      "available": true,
+      "origin": "persisted",
+      "persisted": true,
+      "rulesVersion": 1,
+      "classification": "execution_failed",
+      "productionEligible": false,
+      "reasons": [
+        {
+          "code": "producer_failed",
+          "blocking": true,
+          "message": "producer execution failed"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "quality_policy_absent",
+          "message": "no quality policy was declared; quality evidence is not required"
+        }
+      ],
+      "disposition": {
+        "available": false,
+        "origin": "manual",
+        "persisted": false,
+        "required": false,
+        "repo": "data",
+        "outputCommit": "adea813fd797a89d",
+        "ownership": "manual",
+        "completeness": "unknown",
+        "state": "unknown",
+        "outcome": "unknown",
+        "reason": {
+          "code": "manual_commit",
+          "message": "revision has no managed producer; no producer disposition is required"
+        },
+        "blockingReasons": [],
+        "digests": {
+          "present": false,
+          "commit": false,
+          "job": false,
+          "manifest": false,
+          "qualityReport": false,
+          "protectedMirror": false,
+          "assessment": false,
+          "pipelineVersion": false,
+          "artifactManifest": false,
+          "bindings": false
+        },
+        "producerCount": 0
+      }
+    }
+  },
+  "answers": {
+    "whatChanged": {
+      "status": "changed",
+      "reasons": [],
+      "evidence": [
+        {
+          "kind": "changed-files",
+          "id": "adea813fd797a89d",
+          "target": "/api/v1/datasets/changed-files?base=26ffefc4db999e60\u0026ref=adea813fd797a89d\u0026repo=data"
+        },
+        {
+          "kind": "diff",
+          "id": "26ffefc4db999e60..adea813fd797a89d",
+          "target": "/api/v1/datasets/diff?fromRef=26ffefc4db999e60\u0026fromRepo=data\u0026toRef=adea813fd797a89d\u0026toRepo=data"
+        }
+      ],
+      "gaps": [],
+      "truncated": false,
+      "complete": true,
+      "renameDetection": "none",
+      "summary": {
+        "added": 1,
+        "modified": 1,
+        "deleted": 0,
+        "unchanged": 1,
+        "totalChanges": 2,
+        "addedBytes": 4,
+        "modifiedOldBytes": 16,
+        "modifiedNewBytes": 24,
+        "deletedBytes": 0
+      }
+    },
+    "inputs": {
+      "status": "changed",
+      "reasons": [],
+      "evidence": [
+        {
+          "kind": "manifest",
+          "id": "job-parity-base",
+          "target": "/api/v1/jobs/job-parity-base/manifest"
+        },
+        {
+          "kind": "manifest",
+          "id": "job-parity-head-a",
+          "target": "/api/v1/jobs/job-parity-head-a/manifest"
+        },
+        {
+          "kind": "manifest",
+          "id": "job-parity-head-b",
+          "target": "/api/v1/jobs/job-parity-head-b/manifest"
+        },
+        {
+          "kind": "provenance",
+          "id": "26ffefc4db999e60",
+          "target": "/api/v1/repos/data/commits/26ffefc4db999e60/provenance"
+        },
+        {
+          "kind": "provenance",
+          "id": "adea813fd797a89d",
+          "target": "/api/v1/repos/data/commits/adea813fd797a89d/provenance"
+        }
+      ],
+      "gaps": [],
+      "truncated": false,
+      "complete": true,
+      "base": {
+        "producers": [
+          {
+            "origin": "job",
+            "jobId": "job-parity-base",
+            "pipeline": "data",
+            "pipelineVersion": 2,
+            "pipelineVersionRef": "pipeline:data@2",
+            "specCommit": "spec-data-v2",
+            "outputCommit": "26ffefc4db999e60",
+            "state": "success",
+            "manifestId": "manifest-parity-base",
+            "manifestAvailable": true,
+            "sourceCommitments": [
+              {
+                "kind": "input",
+                "path": [],
+                "key": "raw",
+                "name": "raw",
+                "repo": "raw",
+                "branch": "master",
+                "commit": "b8028868bcdca287"
+              }
+            ],
+            "inputCommits": [
+              "b8028868bcdca287"
+            ]
+          }
+        ],
+        "inputCommits": [
+          "b8028868bcdca287"
+        ]
+      },
+      "head": {
+        "producers": [
+          {
+            "origin": "job",
+            "jobId": "job-parity-head-a",
+            "pipeline": "data",
+            "pipelineVersion": 3,
+            "pipelineVersionRef": "pipeline:data@3",
+            "specCommit": "spec-data-v3",
+            "outputCommit": "adea813fd797a89d",
+            "state": "success",
+            "manifestId": "manifest-parity-head-a",
+            "manifestAvailable": true,
+            "sourceCommitments": [
+              {
+                "kind": "input",
+                "path": [],
+                "key": "raw",
+                "name": "raw",
+                "repo": "raw",
+                "branch": "master",
+                "commit": "2eea7a1d62af33d9"
+              }
+            ],
+            "inputCommits": [
+              "2eea7a1d62af33d9"
+            ]
+          },
+          {
+            "origin": "job",
+            "jobId": "job-parity-head-b",
+            "pipeline": "data",
+            "pipelineVersion": 1,
+            "pipelineVersionRef": "pipeline:data@1",
+            "specCommit": "spec-data-v1",
+            "outputCommit": "adea813fd797a89d",
+            "state": "success",
+            "manifestId": "manifest-parity-head-b",
+            "manifestAvailable": true,
+            "sourceCommitments": [
+              {
+                "kind": "input",
+                "path": [],
+                "key": "raw",
+                "name": "raw",
+                "repo": "raw",
+                "branch": "master",
+                "commit": "b8028868bcdca287"
+              }
+            ],
+            "inputCommits": [
+              "b8028868bcdca287"
+            ]
+          }
+        ],
+        "inputCommits": [
+          "2eea7a1d62af33d9",
+          "b8028868bcdca287"
+        ]
+      },
+      "changes": [
+        {
+          "pipeline": "data",
+          "kind": "input",
+          "path": [],
+          "key": "raw",
+          "name": "raw",
+          "repo": "raw",
+          "branch": "master",
+          "change": "added",
+          "changedFields": [],
+          "head": {
+            "kind": "input",
+            "path": [],
+            "key": "raw",
+            "name": "raw",
+            "repo": "raw",
+            "branch": "master",
+            "commit": "b8028868bcdca287"
+          }
+        },
+        {
+          "pipeline": "data",
+          "kind": "input",
+          "path": [],
+          "key": "raw",
+          "name": "raw",
+          "repo": "raw",
+          "branch": "master",
+          "change": "changed",
+          "changedFields": [
+            "commit"
+          ],
+          "base": {
+            "kind": "input",
+            "path": [],
+            "key": "raw",
+            "name": "raw",
+            "repo": "raw",
+            "branch": "master",
+            "commit": "b8028868bcdca287"
+          },
+          "head": {
+            "kind": "input",
+            "path": [],
+            "key": "raw",
+            "name": "raw",
+            "repo": "raw",
+            "branch": "master",
+            "commit": "2eea7a1d62af33d9"
+          }
+        },
+        {
+          "pipeline": "data",
+          "kind": "producer",
+          "path": [],
+          "change": "added",
+          "changedFields": []
+        }
+      ],
+      "changedCommits": [
+        {
+          "commit": "2eea7a1d62af33d9",
+          "change": "added"
+        }
+      ],
+      "missingCommits": []
+    },
+    "pipeline": {
+      "status": "changed",
+      "reasons": [],
+      "evidence": [
+        {
+          "kind": "job",
+          "id": "job-parity-base",
+          "target": "/api/v1/jobs/job-parity-base"
+        },
+        {
+          "kind": "job",
+          "id": "job-parity-head-a",
+          "target": "/api/v1/jobs/job-parity-head-a"
+        },
+        {
+          "kind": "job",
+          "id": "job-parity-head-b",
+          "target": "/api/v1/jobs/job-parity-head-b"
+        },
+        {
+          "kind": "manifest",
+          "id": "job-parity-base",
+          "target": "/api/v1/jobs/job-parity-base/manifest"
+        },
+        {
+          "kind": "manifest",
+          "id": "job-parity-head-a",
+          "target": "/api/v1/jobs/job-parity-head-a/manifest"
+        },
+        {
+          "kind": "manifest",
+          "id": "job-parity-head-b",
+          "target": "/api/v1/jobs/job-parity-head-b/manifest"
+        },
+        {
+          "kind": "provenance",
+          "id": "26ffefc4db999e60",
+          "target": "/api/v1/repos/data/commits/26ffefc4db999e60/provenance"
+        },
+        {
+          "kind": "provenance",
+          "id": "adea813fd797a89d",
+          "target": "/api/v1/repos/data/commits/adea813fd797a89d/provenance"
+        }
+      ],
+      "gaps": [],
+      "truncated": false,
+      "complete": true,
+      "base": {
+        "producers": [
+          {
+            "origin": "job",
+            "jobId": "job-parity-base",
+            "pipeline": "data",
+            "pipelineVersion": 2,
+            "pipelineVersionRef": "pipeline:data@2",
+            "specCommit": "spec-data-v2",
+            "outputCommit": "26ffefc4db999e60",
+            "pipelineVersionAvailable": true,
+            "pipelineVersionDigest": "sha256:cc21489d00cef888f3cd2e0edc2fb50fea1ade35116bc28dbbcced5999e8b88c",
+            "executionPlanHash": "bcd9d896c6d9af9e1e6640599a3cbc926afa31891fdeceedfcd71e91fb5dbade",
+            "executionPlanAvailable": true,
+            "executionPlanMode": "normal",
+            "image": "python:3.12-slim",
+            "imageDigest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "manifestId": "manifest-parity-base",
+            "manifestAvailable": true,
+            "manifestDigest": "sha256:704ce23786257f318fb088d26e0f326a3957931ed8ea54583c6af9c440b92d40",
+            "workerLabels": []
+          }
+        ]
+      },
+      "head": {
+        "producers": [
+          {
+            "origin": "job",
+            "jobId": "job-parity-head-a",
+            "pipeline": "data",
+            "pipelineVersion": 3,
+            "pipelineVersionRef": "pipeline:data@3",
+            "specCommit": "spec-data-v3",
+            "outputCommit": "adea813fd797a89d",
+            "pipelineVersionAvailable": true,
+            "pipelineVersionDigest": "sha256:ed1e7b0c85668e7dbd23247ba24c09edf496ed9891feed23a423ec38c8cfeb4e",
+            "executionPlanHash": "64293e8bbeb100035cb61aa6bffb2ed41aa2ffddecb4e92f09c246a9bafd2857",
+            "executionPlanAvailable": true,
+            "executionPlanMode": "normal",
+            "image": "python:3.12-slim",
+            "imageDigest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "manifestId": "manifest-parity-head-a",
+            "manifestAvailable": true,
+            "manifestDigest": "sha256:cf677cb46d510aad319dbe875779182a2a0f00067b520b490c869148c0efc112",
+            "workerLabels": []
+          },
+          {
+            "origin": "job",
+            "jobId": "job-parity-head-b",
+            "pipeline": "data",
+            "pipelineVersion": 1,
+            "pipelineVersionRef": "pipeline:data@1",
+            "specCommit": "spec-data-v1",
+            "outputCommit": "adea813fd797a89d",
+            "pipelineVersionAvailable": true,
+            "pipelineVersionDigest": "sha256:c9a14d1c849b64f8f769f84eed29d189812eb26749b74bb895d9264606dd477f",
+            "executionPlanHash": "0a6b46a3f6446a053c61c455cd9719fc9f5edbbff3019636a25b34e7abae4e7f",
+            "executionPlanAvailable": true,
+            "executionPlanMode": "normal",
+            "image": "python:3.12-slim",
+            "imageDigest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "manifestId": "manifest-parity-head-b",
+            "manifestAvailable": true,
+            "manifestDigest": "sha256:b8e53ee60685610eb5b23ac4a8622b2d777c7bcca26c0fafc086b71d320296da",
+            "workerLabels": []
+          }
+        ]
+      },
+      "changes": [
+        {
+          "origin": "job",
+          "pipeline": "data",
+          "change": "changed",
+          "changedFields": [
+            "pipelineVersion",
+            "pipelineVersionRef",
+            "specCommit",
+            "pipelineVersionDigest",
+            "executionPlanHash",
+            "manifestId",
+            "manifestDigest"
+          ],
+          "fields": [
+            {
+              "field": "pipeline",
+              "base": "data",
+              "head": "data",
+              "changed": false
+            },
+            {
+              "field": "pipelineVersion",
+              "base": "2",
+              "head": "3",
+              "changed": true
+            },
+            {
+              "field": "pipelineVersionRef",
+              "base": "pipeline:data@2",
+              "head": "pipeline:data@3",
+              "changed": true
+            },
+            {
+              "field": "specCommit",
+              "base": "spec-data-v2",
+              "head": "spec-data-v3",
+              "changed": true
+            },
+            {
+              "field": "pipelineVersionAvailable",
+              "base": "true",
+              "head": "true",
+              "changed": false
+            },
+            {
+              "field": "pipelineVersionDigest",
+              "base": "sha256:cc21489d00cef888f3cd2e0edc2fb50fea1ade35116bc28dbbcced5999e8b88c",
+              "head": "sha256:ed1e7b0c85668e7dbd23247ba24c09edf496ed9891feed23a423ec38c8cfeb4e",
+              "changed": true
+            },
+            {
+              "field": "executionPlanHash",
+              "base": "bcd9d896c6d9af9e1e6640599a3cbc926afa31891fdeceedfcd71e91fb5dbade",
+              "head": "64293e8bbeb100035cb61aa6bffb2ed41aa2ffddecb4e92f09c246a9bafd2857",
+              "changed": true
+            },
+            {
+              "field": "executionPlanAvailable",
+              "base": "true",
+              "head": "true",
+              "changed": false
+            },
+            {
+              "field": "executionPlanMode",
+              "base": "normal",
+              "head": "normal",
+              "changed": false
+            },
+            {
+              "field": "executionIdentityKey",
+              "base": "",
+              "head": "",
+              "changed": false
+            },
+            {
+              "field": "image",
+              "base": "python:3.12-slim",
+              "head": "python:3.12-slim",
+              "changed": false
+            },
+            {
+              "field": "imageDigest",
+              "base": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "head": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "changed": false
+            },
+            {
+              "field": "manifestId",
+              "base": "manifest-parity-base",
+              "head": "manifest-parity-head-a",
+              "changed": true
+            },
+            {
+              "field": "manifestAvailable",
+              "base": "true",
+              "head": "true",
+              "changed": false
+            },
+            {
+              "field": "manifestDigest",
+              "base": "sha256:704ce23786257f318fb088d26e0f326a3957931ed8ea54583c6af9c440b92d40",
+              "head": "sha256:cf677cb46d510aad319dbe875779182a2a0f00067b520b490c869148c0efc112",
+              "changed": true
+            },
+            {
+              "field": "transformHash",
+              "base": "",
+              "head": "",
+              "changed": false
+            },
+            {
+              "field": "worker",
+              "base": "",
+              "head": "",
+              "changed": false
+            },
+            {
+              "field": "workerKind",
+              "base": "",
+              "head": "",
+              "changed": false
+            },
+            {
+              "field": "workerLabels",
+              "base": "",
+              "head": "",
+              "changed": false
+            }
+          ],
+          "base": {
+            "origin": "job",
+            "jobId": "job-parity-base",
+            "pipeline": "data",
+            "pipelineVersion": 2,
+            "pipelineVersionRef": "pipeline:data@2",
+            "specCommit": "spec-data-v2",
+            "outputCommit": "26ffefc4db999e60",
+            "pipelineVersionAvailable": true,
+            "pipelineVersionDigest": "sha256:cc21489d00cef888f3cd2e0edc2fb50fea1ade35116bc28dbbcced5999e8b88c",
+            "executionPlanHash": "bcd9d896c6d9af9e1e6640599a3cbc926afa31891fdeceedfcd71e91fb5dbade",
+            "executionPlanAvailable": true,
+            "executionPlanMode": "normal",
+            "image": "python:3.12-slim",
+            "imageDigest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "manifestId": "manifest-parity-base",
+            "manifestAvailable": true,
+            "manifestDigest": "sha256:704ce23786257f318fb088d26e0f326a3957931ed8ea54583c6af9c440b92d40",
+            "workerLabels": []
+          },
+          "head": {
+            "origin": "job",
+            "jobId": "job-parity-head-a",
+            "pipeline": "data",
+            "pipelineVersion": 3,
+            "pipelineVersionRef": "pipeline:data@3",
+            "specCommit": "spec-data-v3",
+            "outputCommit": "adea813fd797a89d",
+            "pipelineVersionAvailable": true,
+            "pipelineVersionDigest": "sha256:ed1e7b0c85668e7dbd23247ba24c09edf496ed9891feed23a423ec38c8cfeb4e",
+            "executionPlanHash": "64293e8bbeb100035cb61aa6bffb2ed41aa2ffddecb4e92f09c246a9bafd2857",
+            "executionPlanAvailable": true,
+            "executionPlanMode": "normal",
+            "image": "python:3.12-slim",
+            "imageDigest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "manifestId": "manifest-parity-head-a",
+            "manifestAvailable": true,
+            "manifestDigest": "sha256:cf677cb46d510aad319dbe875779182a2a0f00067b520b490c869148c0efc112",
+            "workerLabels": []
+          }
+        },
+        {
+          "origin": "job",
+          "pipeline": "data",
+          "change": "added",
+          "changedFields": [
+            "pipeline",
+            "pipelineVersion",
+            "pipelineVersionRef",
+            "specCommit",
+            "pipelineVersionAvailable",
+            "pipelineVersionDigest",
+            "executionPlanHash",
+            "executionPlanAvailable",
+            "executionPlanMode",
+            "image",
+            "imageDigest",
+            "manifestId",
+            "manifestAvailable",
+            "manifestDigest"
+          ],
+          "fields": [
+            {
+              "field": "pipeline",
+              "base": "",
+              "head": "data",
+              "changed": true
+            },
+            {
+              "field": "pipelineVersion",
+              "base": "",
+              "head": "1",
+              "changed": true
+            },
+            {
+              "field": "pipelineVersionRef",
+              "base": "",
+              "head": "pipeline:data@1",
+              "changed": true
+            },
+            {
+              "field": "specCommit",
+              "base": "",
+              "head": "spec-data-v1",
+              "changed": true
+            },
+            {
+              "field": "pipelineVersionAvailable",
+              "base": "",
+              "head": "true",
+              "changed": true
+            },
+            {
+              "field": "pipelineVersionDigest",
+              "base": "",
+              "head": "sha256:c9a14d1c849b64f8f769f84eed29d189812eb26749b74bb895d9264606dd477f",
+              "changed": true
+            },
+            {
+              "field": "executionPlanHash",
+              "base": "",
+              "head": "0a6b46a3f6446a053c61c455cd9719fc9f5edbbff3019636a25b34e7abae4e7f",
+              "changed": true
+            },
+            {
+              "field": "executionPlanAvailable",
+              "base": "",
+              "head": "true",
+              "changed": true
+            },
+            {
+              "field": "executionPlanMode",
+              "base": "",
+              "head": "normal",
+              "changed": true
+            },
+            {
+              "field": "executionIdentityKey",
+              "base": "",
+              "head": "",
+              "changed": false
+            },
+            {
+              "field": "image",
+              "base": "",
+              "head": "python:3.12-slim",
+              "changed": true
+            },
+            {
+              "field": "imageDigest",
+              "base": "",
+              "head": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "changed": true
+            },
+            {
+              "field": "manifestId",
+              "base": "",
+              "head": "manifest-parity-head-b",
+              "changed": true
+            },
+            {
+              "field": "manifestAvailable",
+              "base": "",
+              "head": "true",
+              "changed": true
+            },
+            {
+              "field": "manifestDigest",
+              "base": "",
+              "head": "sha256:b8e53ee60685610eb5b23ac4a8622b2d777c7bcca26c0fafc086b71d320296da",
+              "changed": true
+            },
+            {
+              "field": "transformHash",
+              "base": "",
+              "head": "",
+              "changed": false
+            },
+            {
+              "field": "worker",
+              "base": "",
+              "head": "",
+              "changed": false
+            },
+            {
+              "field": "workerKind",
+              "base": "",
+              "head": "",
+              "changed": false
+            },
+            {
+              "field": "workerLabels",
+              "base": "",
+              "head": "",
+              "changed": false
+            }
+          ],
+          "head": {
+            "origin": "job",
+            "jobId": "job-parity-head-b",
+            "pipeline": "data",
+            "pipelineVersion": 1,
+            "pipelineVersionRef": "pipeline:data@1",
+            "specCommit": "spec-data-v1",
+            "outputCommit": "adea813fd797a89d",
+            "pipelineVersionAvailable": true,
+            "pipelineVersionDigest": "sha256:c9a14d1c849b64f8f769f84eed29d189812eb26749b74bb895d9264606dd477f",
+            "executionPlanHash": "0a6b46a3f6446a053c61c455cd9719fc9f5edbbff3019636a25b34e7abae4e7f",
+            "executionPlanAvailable": true,
+            "executionPlanMode": "normal",
+            "image": "python:3.12-slim",
+            "imageDigest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "manifestId": "manifest-parity-head-b",
+            "manifestAvailable": true,
+            "manifestDigest": "sha256:b8e53ee60685610eb5b23ac4a8622b2d777c7bcca26c0fafc086b71d320296da",
+            "workerLabels": []
+          }
+        }
+      ]
+    },
+    "schema": {
+      "status": "changed",
+      "reasons": [],
+      "evidence": [
+        {
+          "kind": "profile",
+          "id": "26ffefc4db999e60",
+          "target": "/api/v1/datasets/profile?maxBytes=100000\u0026maxFiles=5\u0026maxRows=20\u0026ref=26ffefc4db999e60\u0026repo=data"
+        },
+        {
+          "kind": "profile",
+          "id": "adea813fd797a89d",
+          "target": "/api/v1/datasets/profile?maxBytes=100000\u0026maxFiles=5\u0026maxRows=20\u0026ref=adea813fd797a89d\u0026repo=data"
+        }
+      ],
+      "gaps": [],
+      "truncated": false,
+      "complete": true,
+      "scope": "csv_tsv_only",
+      "base": {
+        "summary": {
+          "totalFiles": 2,
+          "totalBytes": 20,
+          "filesProfiled": 1,
+          "bytesRead": 16,
+          "tabularFiles": 1
+        },
+        "formats": [
+          {
+            "format": "csv",
+            "files": 1,
+            "bytes": 16
+          },
+          {
+            "format": "text",
+            "files": 1,
+            "bytes": 4
+          }
+        ],
+        "limits": {
+          "maxFiles": 5,
+          "maxRows": 20,
+          "maxBytes": 100000
+        }
+      },
+      "head": {
+        "summary": {
+          "totalFiles": 3,
+          "totalBytes": 32,
+          "filesProfiled": 2,
+          "bytesRead": 28,
+          "tabularFiles": 2
+        },
+        "formats": [
+          {
+            "format": "csv",
+            "files": 2,
+            "bytes": 28
+          },
+          {
+            "format": "text",
+            "files": 1,
+            "bytes": 4
+          }
+        ],
+        "limits": {
+          "maxFiles": 5,
+          "maxRows": 20,
+          "maxBytes": 100000
+        }
+      },
+      "delta": {
+        "schemaChanges": [
+          {
+            "path": "added.csv",
+            "kind": "added_file"
+          },
+          {
+            "path": "t.csv",
+            "kind": "added_column",
+            "column": "extra",
+            "to": "integer"
+          }
+        ],
+        "formats": [
+          {
+            "format": "csv",
+            "baseFiles": 1,
+            "headFiles": 2,
+            "baseBytes": 16,
+            "headBytes": 28,
+            "filesDelta": 1,
+            "bytesDelta": 12
+          },
+          {
+            "format": "text",
+            "baseFiles": 1,
+            "headFiles": 1,
+            "baseBytes": 4,
+            "headBytes": 4,
+            "filesDelta": 0,
+            "bytesDelta": 0
+          }
+        ],
+        "totalFilesDelta": 1,
+        "totalBytesDelta": 12,
+        "tabularFilesDelta": 1,
+        "filesProfiledDelta": 1
+      }
+    },
+    "quality": {
+      "status": "changed",
+      "reasons": [],
+      "evidence": [
+        {
+          "kind": "job-quality",
+          "id": "job-parity-base",
+          "target": "/api/v1/jobs/job-parity-base/quality"
+        },
+        {
+          "kind": "job-quality",
+          "id": "job-parity-head-a",
+          "target": "/api/v1/jobs/job-parity-head-a/quality"
+        },
+        {
+          "kind": "job-quality",
+          "id": "job-parity-head-b",
+          "target": "/api/v1/jobs/job-parity-head-b/quality"
+        },
+        {
+          "kind": "quality",
+          "id": "26ffefc4db999e60",
+          "target": "/api/v1/datasets/quality?evaluationsLimit=20\u0026jobsLimit=10\u0026ref=26ffefc4db999e60\u0026repo=data"
+        },
+        {
+          "kind": "quality",
+          "id": "adea813fd797a89d",
+          "target": "/api/v1/datasets/quality?evaluationsLimit=20\u0026jobsLimit=10\u0026ref=adea813fd797a89d\u0026repo=data"
+        }
+      ],
+      "gaps": [],
+      "truncated": false,
+      "complete": true,
+      "base": {
+        "schemaVersion": 1,
+        "revision": {
+          "repo": "data",
+          "ref": "master",
+          "kind": "branch",
+          "commit": "26ffefc4db999e60",
+          "branch": "master"
+        },
+        "outcome": "passed",
+        "producerJobs": [
+          {
+            "jobId": "job-parity-base",
+            "pipeline": "data",
+            "pipelineVersion": 2,
+            "state": "success",
+            "outputCommit": "26ffefc4db999e60",
+            "quality": {
+              "state": "passed",
+              "reportAvailable": true,
+              "reportHash": "1170bac977aa580cbe270eb7ecb37f51c11556234f14e36d44d5f2fda80189fd",
+              "quarantined": false,
+              "checks": {
+                "passed": 1,
+                "failed": 0,
+                "skipped": 0
+              }
+            }
+          }
+        ],
+        "jobsTruncated": false,
+        "contractBindings": [],
+        "contractEvaluations": [],
+        "gaps": [],
+        "complete": true,
+        "truncated": false
+      },
+      "head": {
+        "schemaVersion": 1,
+        "revision": {
+          "repo": "data",
+          "ref": "staging",
+          "kind": "branch",
+          "commit": "adea813fd797a89d",
+          "branch": "staging"
+        },
+        "outcome": "failed",
+        "producerJobs": [
+          {
+            "jobId": "job-parity-head-a",
+            "pipeline": "data",
+            "pipelineVersion": 3,
+            "state": "success",
+            "outputCommit": "adea813fd797a89d",
+            "quality": {
+              "state": "passed",
+              "reportAvailable": true,
+              "reportHash": "bda5bd46d4bac94d00eff601413f767014b5349366800277659221dba7ffd12d",
+              "quarantined": false,
+              "checks": {
+                "passed": 1,
+                "failed": 0,
+                "skipped": 0
+              }
+            }
+          },
+          {
+            "jobId": "job-parity-head-b",
+            "pipeline": "data",
+            "pipelineVersion": 1,
+            "state": "success",
+            "outputCommit": "adea813fd797a89d",
+            "quality": {
+              "state": "failed",
+              "reportAvailable": true,
+              "reportHash": "4429a3fe171d6f8171ec9bd88a21c419ccef9b43d3b368c10ff0befddb14fffc",
+              "quarantined": false,
+              "checks": {
+                "passed": 0,
+                "failed": 1,
+                "skipped": 0
+              }
+            }
+          }
+        ],
+        "jobsTruncated": false,
+        "contractBindings": [],
+        "contractEvaluations": [],
+        "gaps": [],
+        "complete": true,
+        "truncated": false
+      },
+      "delta": {
+        "outcomeChanged": true,
+        "baseOutcome": "passed",
+        "headOutcome": "failed",
+        "producerChanges": [
+          {
+            "pipeline": "data",
+            "baseJobId": "job-parity-base",
+            "headJobId": "job-parity-head-a",
+            "change": "changed",
+            "changedFields": [
+              "reportHash"
+            ],
+            "baseState": "passed",
+            "headState": "passed",
+            "baseChecks": {
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            },
+            "headChecks": {
+              "passed": 1,
+              "failed": 0,
+              "skipped": 0
+            }
+          },
+          {
+            "pipeline": "data",
+            "headJobId": "job-parity-head-b",
+            "change": "added",
+            "changedFields": [],
+            "headState": "failed",
+            "headChecks": {
+              "passed": 0,
+              "failed": 1,
+              "skipped": 0
+            }
+          }
+        ],
+        "contractChanges": [],
+        "findingsDelta": {
+          "breaking": 0,
+          "warning": 0,
+          "info": 0
+        }
+      }
+    },
+    "cost": {
+      "status": "changed",
+      "reasons": [],
+      "evidence": [
+        {
+          "kind": "cost-estimate",
+          "id": "job-parity-base",
+          "target": "/api/v1/cost/estimate?target=job%3Ajob-parity-base"
+        },
+        {
+          "kind": "cost-estimate",
+          "id": "job-parity-head-a",
+          "target": "/api/v1/cost/estimate?target=job%3Ajob-parity-head-a"
+        },
+        {
+          "kind": "cost-estimate",
+          "id": "job-parity-head-b",
+          "target": "/api/v1/cost/estimate?target=job%3Ajob-parity-head-b"
+        },
+        {
+          "kind": "usage",
+          "id": "data",
+          "target": "/api/v1/usage?pipeline=data"
+        }
+      ],
+      "gaps": [],
+      "truncated": false,
+      "complete": true,
+      "assumptions": {
+        "currency": "EUR",
+        "electricityPerKWh": 0.15,
+        "cpuHour": 0.25,
+        "gpuHour": 0.5,
+        "storageGBMonth": 0.02,
+        "wattsPerCPU": 25,
+        "wattsPerGPU": 300,
+        "baseWatts": 50,
+        "source": "mixed",
+        "defaulted": [
+          "baseWatts",
+          "electricityPerKWh",
+          "gpuHour",
+          "storageGBMonth",
+          "wattsPerCPU",
+          "wattsPerGPU"
+        ]
+      },
+      "base": {
+        "items": [
+          {
+            "kind": "job",
+            "id": "job-parity-base",
+            "jobId": "job-parity-base",
+            "pipeline": "data",
+            "state": "success",
+            "revision": "26ffefc4db999e60",
+            "usageKnown": true,
+            "measuredUsage": {
+              "usageJobs": 1,
+              "cpuSeconds": 1,
+              "cpuKnownJobs": 1,
+              "cpuUnknownJobs": 0,
+              "gpuSeconds": 0,
+              "gpuAllocatedJobs": 0,
+              "executionSeconds": 10,
+              "wallSeconds": 11,
+              "incrementalStorageBytes": 1000
+            },
+            "estimate": {
+              "cpuCompute": {
+                "available": true,
+                "amount": 0.00006944444444444444,
+                "basis": "measured_cpu_seconds"
+              },
+              "gpuCompute": {
+                "available": true,
+                "amount": 0,
+                "basis": "gpu_not_requested"
+              },
+              "electricity": {
+                "available": true,
+                "amount": 0.000021875,
+                "basis": "measured_execution_cpu_gpu_seconds"
+              },
+              "storage": {
+                "available": true,
+                "amount": 2e-8,
+                "basis": "measured_incremental_storage_bytes"
+              },
+              "total": {
+                "available": true,
+                "amount": 0.00009133944444444445,
+                "basis": "sum_of_components"
+              }
+            }
+          }
+        ],
+        "measuredUsage": {
+          "usageJobs": 1,
+          "cpuSeconds": 1,
+          "cpuKnownJobs": 1,
+          "cpuUnknownJobs": 0,
+          "gpuSeconds": 0,
+          "gpuAllocatedJobs": 0,
+          "executionSeconds": 10,
+          "wallSeconds": 11,
+          "incrementalStorageBytes": 1000
+        },
+        "estimate": {
+          "cpuCompute": {
+            "available": true,
+            "amount": 0.00006944444444444444,
+            "basis": "sum_of_measured_cpu_costs"
+          },
+          "gpuCompute": {
+            "available": true,
+            "amount": 0,
+            "basis": "sum_of_gpu_costs"
+          },
+          "electricity": {
+            "available": true,
+            "amount": 0.000021875,
+            "basis": "sum_of_electricity_costs"
+          },
+          "storage": {
+            "available": true,
+            "amount": 2e-8,
+            "basis": "sum_of_storage_costs"
+          },
+          "total": {
+            "available": true,
+            "amount": 0.00009133944444444445,
+            "basis": "sum_of_component_costs"
+          }
+        },
+        "missingUsageJobs": [],
+        "unavailableProducers": [],
+        "truncated": false,
+        "complete": true
+      },
+      "head": {
+        "items": [
+          {
+            "kind": "job",
+            "id": "job-parity-head-a",
+            "jobId": "job-parity-head-a",
+            "pipeline": "data",
+            "state": "success",
+            "revision": "adea813fd797a89d",
+            "usageKnown": true,
+            "measuredUsage": {
+              "usageJobs": 1,
+              "cpuSeconds": 2,
+              "cpuKnownJobs": 1,
+              "cpuUnknownJobs": 0,
+              "gpuSeconds": 0,
+              "gpuAllocatedJobs": 0,
+              "executionSeconds": 20,
+              "wallSeconds": 21,
+              "incrementalStorageBytes": 1000
+            },
+            "estimate": {
+              "cpuCompute": {
+                "available": true,
+                "amount": 0.0001388888888888889,
+                "basis": "measured_cpu_seconds"
+              },
+              "gpuCompute": {
+                "available": true,
+                "amount": 0,
+                "basis": "gpu_not_requested"
+              },
+              "electricity": {
+                "available": true,
+                "amount": 0.00004375,
+                "basis": "measured_execution_cpu_gpu_seconds"
+              },
+              "storage": {
+                "available": true,
+                "amount": 2e-8,
+                "basis": "measured_incremental_storage_bytes"
+              },
+              "total": {
+                "available": true,
+                "amount": 0.00018265888888888888,
+                "basis": "sum_of_components"
+              }
+            }
+          },
+          {
+            "kind": "job",
+            "id": "job-parity-head-b",
+            "jobId": "job-parity-head-b",
+            "pipeline": "data",
+            "state": "success",
+            "revision": "adea813fd797a89d",
+            "usageKnown": true,
+            "measuredUsage": {
+              "usageJobs": 1,
+              "cpuSeconds": 1,
+              "cpuKnownJobs": 1,
+              "cpuUnknownJobs": 0,
+              "gpuSeconds": 0,
+              "gpuAllocatedJobs": 0,
+              "executionSeconds": 15,
+              "wallSeconds": 16,
+              "incrementalStorageBytes": 1000
+            },
+            "estimate": {
+              "cpuCompute": {
+                "available": true,
+                "amount": 0.00006944444444444444,
+                "basis": "measured_cpu_seconds"
+              },
+              "gpuCompute": {
+                "available": true,
+                "amount": 0,
+                "basis": "gpu_not_requested"
+              },
+              "electricity": {
+                "available": true,
+                "amount": 0.00003229166666666667,
+                "basis": "measured_execution_cpu_gpu_seconds"
+              },
+              "storage": {
+                "available": true,
+                "amount": 2e-8,
+                "basis": "measured_incremental_storage_bytes"
+              },
+              "total": {
+                "available": true,
+                "amount": 0.00010175611111111112,
+                "basis": "sum_of_components"
+              }
+            }
+          }
+        ],
+        "measuredUsage": {
+          "usageJobs": 2,
+          "cpuSeconds": 3,
+          "cpuKnownJobs": 2,
+          "cpuUnknownJobs": 0,
+          "gpuSeconds": 0,
+          "gpuAllocatedJobs": 0,
+          "executionSeconds": 35,
+          "wallSeconds": 37,
+          "incrementalStorageBytes": 2000
+        },
+        "estimate": {
+          "cpuCompute": {
+            "available": true,
+            "amount": 0.00020833333333333332,
+            "basis": "sum_of_measured_cpu_costs"
+          },
+          "gpuCompute": {
+            "available": true,
+            "amount": 0,
+            "basis": "sum_of_gpu_costs"
+          },
+          "electricity": {
+            "available": true,
+            "amount": 0.00007604166666666667,
+            "basis": "sum_of_electricity_costs"
+          },
+          "storage": {
+            "available": true,
+            "amount": 4e-8,
+            "basis": "sum_of_storage_costs"
+          },
+          "total": {
+            "available": true,
+            "amount": 0.000284415,
+            "basis": "sum_of_component_costs"
+          }
+        },
+        "missingUsageJobs": [],
+        "unavailableProducers": [],
+        "truncated": false,
+        "complete": true
+      },
+      "delta": {
+        "currency": "EUR",
+        "total": {
+          "available": true,
+          "amount": 0.00019307555555555554
+        },
+        "cpuCompute": {
+          "available": true,
+          "amount": 0.00013888888888888886
+        },
+        "gpuCompute": {
+          "available": true,
+          "amount": 0
+        },
+        "electricity": {
+          "available": true,
+          "amount": 0.000054166666666666664
+        },
+        "storage": {
+          "available": true,
+          "amount": 2e-8
+        },
+        "measuredUsage": {
+          "available": true,
+          "cpuSeconds": 2,
+          "gpuSeconds": 0,
+          "executionSeconds": 25,
+          "wallSeconds": 26,
+          "incrementalStorageBytes": 1000
+        }
+      },
+      "notes": [
+        "costs are estimates derived from measured job usage and the recorded assumptions; they are not provider invoices",
+        "electricity is estimated as (baseWatts*executionSeconds + wattsPerCPU*measuredCPUSeconds + wattsPerGPU*allocatedGPUSeconds) / 3,600,000 kWh",
+        "storage estimates one month of measured incremental output bytes at storageGBMonth per 1e9 bytes"
+      ]
+    },
+    "promotion": {
+      "status": "blocked",
+      "reasons": [
+        {
+          "code": "destination_blocked",
+          "message": "destination promotion plan is not applyable"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "promotion-plan",
+          "id": "a8327ec67199b74271ccd2a8f03a83cd9e5fa9e37a9b4c9821decfadedec18b1",
+          "target": "/api/v1/promotions/plan"
+        },
+        {
+          "kind": "provenance",
+          "id": "26ffefc4db999e60",
+          "target": "/api/v1/repos/data/commits/26ffefc4db999e60/provenance"
+        },
+        {
+          "kind": "provenance",
+          "id": "adea813fd797a89d",
+          "target": "/api/v1/repos/data/commits/adea813fd797a89d/provenance"
+        }
+      ],
+      "gaps": [],
+      "truncated": false,
+      "complete": true,
+      "assessment": {
+        "base": {
+          "available": true,
+          "origin": "persisted",
+          "persisted": true,
+          "id": "ra-f4829e97a70e084ca8a18273170ceb77",
+          "assessmentHash": "2b7f07b4a2df4fb283f2382bc770cb809f411938184011bd8d8d9fc401903a2d",
+          "rulesVersion": 1,
+          "classification": "production_ready",
+          "productionEligible": true,
+          "reasons": [],
+          "warnings": [
+            {
+              "code": "quality_policy_absent",
+              "message": "no quality policy was declared; quality evidence is not required"
+            }
+          ],
+          "disposition": {
+            "available": false,
+            "origin": "manual",
+            "persisted": false,
+            "required": false,
+            "repo": "data",
+            "outputCommit": "26ffefc4db999e60",
+            "ownership": "manual",
+            "completeness": "unknown",
+            "state": "unknown",
+            "outcome": "unknown",
+            "reason": {
+              "code": "manual_commit",
+              "message": "revision has no managed producer; no producer disposition is required"
+            },
+            "blockingReasons": [],
+            "digests": {
+              "present": false,
+              "commit": false,
+              "job": false,
+              "manifest": false,
+              "qualityReport": false,
+              "protectedMirror": false,
+              "assessment": false,
+              "pipelineVersion": false,
+              "artifactManifest": false,
+              "bindings": false
+            },
+            "producerCount": 0
+          }
+        },
+        "head": {
+          "available": true,
+          "origin": "persisted",
+          "persisted": true,
+          "rulesVersion": 1,
+          "classification": "execution_failed",
+          "productionEligible": false,
+          "reasons": [
+            {
+              "code": "producer_failed",
+              "blocking": true,
+              "message": "producer execution failed"
+            }
+          ],
+          "warnings": [
+            {
+              "code": "quality_policy_absent",
+              "message": "no quality policy was declared; quality evidence is not required"
+            }
+          ],
+          "disposition": {
+            "available": false,
+            "origin": "manual",
+            "persisted": false,
+            "required": false,
+            "repo": "data",
+            "outputCommit": "adea813fd797a89d",
+            "ownership": "manual",
+            "completeness": "unknown",
+            "state": "unknown",
+            "outcome": "unknown",
+            "reason": {
+              "code": "manual_commit",
+              "message": "revision has no managed producer; no producer disposition is required"
+            },
+            "blockingReasons": [],
+            "digests": {
+              "present": false,
+              "commit": false,
+              "job": false,
+              "manifest": false,
+              "qualityReport": false,
+              "protectedMirror": false,
+              "assessment": false,
+              "pipelineVersion": false,
+              "artifactManifest": false,
+              "bindings": false
+            },
+            "producerCount": 0
+          }
+        }
+      },
+      "assessmentChanges": [
+        {
+          "field": "classification",
+          "base": "production_ready",
+          "head": "execution_failed"
+        },
+        {
+          "field": "productionEligible",
+          "base": "true",
+          "head": "false"
+        },
+        {
+          "field": "reasons",
+          "head": "producer_failed"
+        }
+      ],
+      "headClassification": "execution_failed",
+      "headProductionEligible": false,
+      "destination": {
+        "ref": "data@production",
+        "repo": "data",
+        "branch": "production",
+        "destinationPolicySource": "destination_default",
+        "validationPolicy": "require",
+        "allowEmpty": false,
+        "expectedDestinationHead": "26ffefc4db999e60",
+        "resultRevision": "adea813fd797a89d",
+        "rollbackRevision": "26ffefc4db999e60",
+        "noChanges": false,
+        "planHash": "a8327ec67199b74271ccd2a8f03a83cd9e5fa9e37a9b4c9821decfadedec18b1",
+        "applyable": false,
+        "blocking": [
+          {
+            "code": "validation_failed",
+            "message": "required validation checks failed",
+            "checkIds": [
+              "requiredPaths"
+            ],
+            "reasons": [
+              "quality check failed"
+            ],
+            "producerJobId": "job-parity-head-b"
+          }
+        ],
+        "warnings": [],
+        "validation": {
+          "policy": "require",
+          "outcome": "failed",
+          "revision": "adea813fd797a89d",
+          "checks": [
+            {
+              "id": "requiredPaths",
+              "kind": "quality",
+              "pipeline": "data",
+              "required": true,
+              "status": "passed",
+              "reason": "quality check passed",
+              "evidence": {
+                "jobId": "job-parity-head-a",
+                "outputCommit": "adea813fd797a89d",
+                "manifestId": "manifest-parity-head-a",
+                "checkId": "requiredPaths",
+                "state": "passed",
+                "qualityState": "passed",
+                "reportHash": "bda5bd46d4bac94d00eff601413f767014b5349366800277659221dba7ffd12d"
+              }
+            },
+            {
+              "id": "requiredPaths",
+              "kind": "quality",
+              "pipeline": "data",
+              "required": true,
+              "status": "failed",
+              "reason": "quality check failed",
+              "evidence": {
+                "jobId": "job-parity-head-b",
+                "outputCommit": "adea813fd797a89d",
+                "manifestId": "manifest-parity-head-b",
+                "checkId": "requiredPaths",
+                "state": "failed",
+                "qualityState": "failed",
+                "reportHash": "4429a3fe171d6f8171ec9bd88a21c419ccef9b43d3b368c10ff0befddb14fffc"
+              }
+            }
+          ],
+          "overridden": false
+        },
+        "delivery": {
+          "key": "delivery-1",
+          "existing": false,
+          "notify": true,
+          "action": "create"
+        },
+        "downstreamSummary": {
+          "direct": 0,
+          "downstream": 0,
+          "willTrigger": 0,
+          "estimatedJobs": 0
+        }
+      }
+    },
+    "downstream": {
+      "status": "affected",
+      "reasons": [],
+      "evidence": [
+        {
+          "kind": "consumers",
+          "id": "26ffefc4db999e60",
+          "target": "/api/v1/datasets/consumers?jobsLimit=10\u0026ref=26ffefc4db999e60\u0026repo=data"
+        },
+        {
+          "kind": "consumers",
+          "id": "adea813fd797a89d",
+          "target": "/api/v1/datasets/consumers?jobsLimit=10\u0026ref=adea813fd797a89d\u0026repo=data"
+        },
+        {
+          "kind": "impact",
+          "id": "26ffefc4db999e60",
+          "target": "/api/v1/datasets/impact?jobsLimit=10\u0026ref=26ffefc4db999e60\u0026repo=data"
+        },
+        {
+          "kind": "impact",
+          "id": "adea813fd797a89d",
+          "target": "/api/v1/datasets/impact?jobsLimit=10\u0026ref=adea813fd797a89d\u0026repo=data"
+        },
+        {
+          "kind": "promotion-plan",
+          "id": "a8327ec67199b74271ccd2a8f03a83cd9e5fa9e37a9b4c9821decfadedec18b1",
+          "target": "/api/v1/promotions/plan"
+        }
+      ],
+      "gaps": [],
+      "truncated": false,
+      "complete": true,
+      "head": {
+        "revision": {
+          "repo": "data",
+          "ref": "staging",
+          "kind": "branch",
+          "commit": "adea813fd797a89d",
+          "branch": "staging"
+        },
+        "effectiveBranch": "staging",
+        "summary": {
+          "direct": 1,
+          "downstream": 0,
+          "total": 1,
+          "stopped": 0,
+          "blocked": 0,
+          "affectedJobs": 0
+        },
+        "affectedPipelines": [
+          {
+            "pipeline": "consumer-staging",
+            "role": "direct",
+            "hop": 0,
+            "branches": [
+              "staging"
+            ],
+            "via": [
+              "data"
+            ],
+            "bindings": [
+              {
+                "path": [],
+                "key": "data",
+                "name": "data",
+                "repo": "data",
+                "branch": "staging",
+                "head": "adea813fd797a89d"
+              }
+            ],
+            "stopped": false,
+            "state": "running",
+            "version": 1,
+            "outputBranch": "consumer-staging",
+            "blockedBy": [],
+            "jobs": [],
+            "jobCount": 0,
+            "jobsTruncated": false
+          }
+        ],
+        "affectedBranches": [
+          "staging"
+        ],
+        "warnings": [],
+        "truncated": false
+      },
+      "base": {
+        "revision": {
+          "repo": "data",
+          "ref": "master",
+          "kind": "branch",
+          "commit": "26ffefc4db999e60",
+          "branch": "master"
+        },
+        "effectiveBranch": "master",
+        "summary": {
+          "direct": 1,
+          "downstream": 0,
+          "total": 1,
+          "stopped": 0,
+          "blocked": 0,
+          "affectedJobs": 0
+        },
+        "affectedPipelines": [
+          {
+            "pipeline": "consumer-master",
+            "role": "direct",
+            "hop": 0,
+            "branches": [
+              "master"
+            ],
+            "via": [
+              "data"
+            ],
+            "bindings": [
+              {
+                "path": [],
+                "key": "data",
+                "name": "data",
+                "repo": "data",
+                "branch": "master",
+                "head": "26ffefc4db999e60"
+              }
+            ],
+            "stopped": false,
+            "state": "running",
+            "version": 1,
+            "outputBranch": "consumer-master",
+            "blockedBy": [],
+            "jobs": [],
+            "jobCount": 0,
+            "jobsTruncated": false
+          }
+        ],
+        "affectedBranches": [
+          "master"
+        ],
+        "warnings": [],
+        "truncated": false
+      },
+      "delta": {
+        "pipelinesAdded": [
+          "consumer-staging"
+        ],
+        "pipelinesRemoved": [
+          "consumer-master"
+        ],
+        "pipelinesRetained": [],
+        "branchesAdded": [
+          "staging"
+        ],
+        "branchesRemoved": [
+          "master"
+        ],
+        "branchesRetained": [],
+        "affectedJobsDelta": 0,
+        "sameEffectiveBranch": false,
+        "staticPipelineSetsEqual": false
+      },
+      "destination": {
+        "repo": "data",
+        "branch": "production",
+        "summary": {
+          "direct": 0,
+          "downstream": 0,
+          "willTrigger": 0,
+          "estimatedJobs": 0
+        },
+        "deliveryAction": "create",
+        "notify": true
+      }
+    }
+  },
+  "gaps": [],
+  "truncated": false,
+  "complete": true
+}
