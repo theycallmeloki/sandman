@@ -1,16 +1,17 @@
 package cli
 
-// CLI help surface discovery harness (E1).
+// CLI help surface parity harness (E1/E3).
 //
 // This file captures the real binary's help surfaces (stdout, stderr, exit
 // code) and pins current behavior in testdata/help_surface_baseline.json.
-// It also records known discoverability gaps from docs/cli-discoverability.md
-// and the E1 audit. Normal test runs assert the current known-gap state so
-// the tree stays green; set SANDMAN_HELP_STRICT=1 to require the fixed state
-// instead (no blank descriptions, root --help handled by cobra, required
-// commands listed in static usage, documented project/mcp commands resolved,
-// and no stale branding). Regenerate the baseline intentionally with
-// SANDMAN_HELP_UPDATE=1; new output must be reviewed, not blindly accepted.
+// E3 enforces parity across `sandman --help`, `sandman -h`, and
+// `sandman help`: identical grouped commands, descriptions, availability
+// labels, stdout stream, and exit code, all rendered from the command
+// registry. Remaining known gaps from docs/cli-discoverability.md (documented
+// project/mcp verbs and stale root branding) are owned by later tasks; set
+// SANDMAN_HELP_STRICT=1 to require their fixed state. Regenerate the baseline
+// intentionally with SANDMAN_HELP_UPDATE=1; new output must be reviewed, not
+// blindly accepted.
 //
 // The subprocess environment strips all SANDMAN_* variables and replaces only
 // SANDMAN_STATE with a fixed token so the default state path in help output is
@@ -270,23 +271,40 @@ func helpSurfaceLineDiff(want, got string) string {
 	return b.String()
 }
 
+// helpCommandSections are the unindented headings that introduce command
+// listings in Cobra and registry-rendered help.
+func helpCommandSections() map[string]bool {
+	sections := map[string]bool{
+		"Available Commands:":  true,
+		"Additional Commands:": true,
+	}
+	for _, g := range CommandGroups() {
+		sections[g.Title] = true
+	}
+	return sections
+}
+
 // parseCobraAvailableCommands extracts the name -> Short description table
-// from a cobra help output ("Available Commands:" section).
+// from a cobra or registry-rendered help output (single-section subcommands and
+// grouped root help alike).
 func parseCobraAvailableCommands(helpText string) map[string]string {
+	sections := helpCommandSections()
 	commands := map[string]string{}
 	inCommands := false
 	for _, line := range strings.Split(helpText, "\n") {
-		if line == "Available Commands:" {
+		if sections[line] {
 			inCommands = true
+			continue
+		}
+		if strings.TrimSpace(line) == "" {
+			inCommands = false
 			continue
 		}
 		if !inCommands {
 			continue
 		}
-		if strings.TrimSpace(line) == "" {
-			break
-		}
 		if !strings.HasPrefix(line, "  ") {
+			inCommands = false
 			continue
 		}
 		trimmed := strings.TrimPrefix(line, "  ")
@@ -300,6 +318,127 @@ func parseCobraAvailableCommands(helpText string) map[string]string {
 		commands[name] = desc
 	}
 	return commands
+}
+
+// parseGroupedHelpCommands extracts group id -> (command name -> description)
+// from registry-rendered root help.
+func parseGroupedHelpCommands(helpText string) map[string]map[string]string {
+	titles := make(map[string]string, len(CommandGroups()))
+	for _, g := range CommandGroups() {
+		titles[g.Title] = string(g.ID)
+	}
+	groups := map[string]map[string]string{}
+	current := ""
+	for _, line := range strings.Split(helpText, "\n") {
+		if id, ok := titles[line]; ok {
+			current = id
+			groups[id] = map[string]string{}
+			continue
+		}
+		if current == "" {
+			continue
+		}
+		if strings.TrimSpace(line) == "" || !strings.HasPrefix(line, "  ") {
+			current = ""
+			continue
+		}
+		trimmed := strings.TrimPrefix(line, "  ")
+		idx := strings.IndexAny(trimmed, " \t")
+		if idx <= 0 {
+			continue
+		}
+		groups[current][trimmed[:idx]] = strings.TrimSpace(trimmed[idx:])
+	}
+	return groups
+}
+
+// TestCLIHelpTopLevelParity proves that `--help`, `-h`, and `help` are
+// byte-identical on stdout with empty stderr and exit 0, and that the grouped
+// output matches the command registry: group order, membership, descriptions,
+// and experimental availability labels.
+func TestCLIHelpTopLevelParity(t *testing.T) {
+	surfaces := []helpSurface{
+		runHelpSurface(t, "--help"),
+		runHelpSurface(t, "-h"),
+		runHelpSurface(t, "help"),
+	}
+	for _, got := range surfaces {
+		if got.ExitCode != 0 {
+			t.Errorf("`sandman %v` exit = %d, want 0", got.Args, got.ExitCode)
+		}
+		if got.Stderr != "" {
+			t.Errorf("`sandman %v` wrote stderr: %q", got.Args, got.Stderr)
+		}
+		if got.Stdout != surfaces[0].Stdout {
+			t.Errorf("`sandman %v` stdout does not match `sandman --help` stdout", got.Args)
+		}
+	}
+
+	helpText := surfaces[0].Stdout
+	lastIndex := -1
+	for _, g := range CommandGroups() {
+		heading := "\n" + g.Title + "\n"
+		idx := strings.Index(helpText, heading)
+		if idx < 0 {
+			t.Errorf("help missing group heading %q", g.Title)
+			continue
+		}
+		if idx <= lastIndex {
+			t.Errorf("group %q is out of registry order in help", g.Title)
+		}
+		lastIndex = idx
+	}
+	gotGroups := parseGroupedHelpCommands(helpText)
+	for _, g := range CommandGroups() {
+		got := gotGroups[string(g.ID)]
+		if got == nil {
+			t.Errorf("help missing group %q (%s)", g.ID, g.Title)
+			continue
+		}
+		var wantNames []string
+		for _, m := range DefaultCommandRegistry.TopLevelCommands(g.ID) {
+			if m.Hidden {
+				continue
+			}
+			wantNames = append(wantNames, m.Name())
+			desc, ok := got[m.Name()]
+			if !ok {
+				t.Errorf("help group %q missing command %q", g.ID, m.Path)
+				continue
+			}
+			if desc != m.DisplayShort() {
+				t.Errorf("help description for %q = %q, want %q", m.Path, desc, m.DisplayShort())
+			}
+			experimental := strings.Contains(desc, "(experimental)")
+			if m.Availability == AvailabilityExperimental && !experimental {
+				t.Errorf("help description for experimental command %q is missing availability marker: %q", m.Path, desc)
+			}
+			if m.Availability != AvailabilityExperimental && experimental {
+				t.Errorf("help description for GA command %q has availability marker: %q", m.Path, desc)
+			}
+		}
+		sort.Strings(wantNames)
+		gotNames := sortedMapKeys(got)
+		if !reflect.DeepEqual(gotNames, wantNames) {
+			t.Errorf("help group %q commands = %v, want %v", g.ID, gotNames, wantNames)
+		}
+	}
+}
+
+// TestCLIHelpNoArgsUsesGroupedHelp checks the no-argument usage path renders
+// the same registry-driven content to stderr with exit 2.
+func TestCLIHelpNoArgsUsesGroupedHelp(t *testing.T) {
+	noArgs := runHelpSurface(t)
+	helpCmd := runHelpSurface(t, "help")
+	if noArgs.ExitCode != 2 {
+		t.Errorf("`sandman` no-args exit = %d, want 2", noArgs.ExitCode)
+	}
+	if noArgs.Stdout != "" {
+		t.Errorf("`sandman` no-args stdout = %q, want empty", noArgs.Stdout)
+	}
+	if noArgs.Stderr != helpCmd.Stdout {
+		t.Errorf("`sandman` no-args stderr differs from `sandman help` stdout:\n%s", helpSurfaceLineDiff(helpCmd.Stdout, noArgs.Stderr))
+	}
 }
 
 func sortedMapKeys(m map[string]string) []string {
@@ -365,44 +504,22 @@ func TestCLIHelpExitCodes(t *testing.T) {
 	}
 }
 
-// TestCLIHelpKnownGapFlagHelpStream records that -h/--help are intercepted by
-// the stdlib flag package before cobra: static usage goes to stderr with exit
-// 0, while `sandman help` is cobra help on stdout. Strict mode requires both
-// flags to behave like `sandman help`.
-func TestCLIHelpKnownGapFlagHelpStream(t *testing.T) {
-	doubleDash := runHelpSurface(t, "--help")
-	shortFlag := runHelpSurface(t, "-h")
+// TestCLIHelpFlagHelpStream is the focused stream/exit convention check for
+// -h/--help: both must behave exactly like `sandman help` (stdout, exit 0).
+func TestCLIHelpFlagHelpStream(t *testing.T) {
 	helpCmd := runHelpSurface(t, "help")
-
-	if doubleDash.Stdout != shortFlag.Stdout || doubleDash.Stderr != shortFlag.Stderr || doubleDash.ExitCode != shortFlag.ExitCode {
-		t.Fatalf("`--help` and `-h` diverged:\n--help exit=%d stdout=%q stderr=%q\n-h exit=%d stdout=%q stderr=%q",
-			doubleDash.ExitCode, doubleDash.Stdout, doubleDash.Stderr,
-			shortFlag.ExitCode, shortFlag.Stdout, shortFlag.Stderr)
-	}
-	if helpSurfaceStrict() {
-		// Desired end state: flag help is cobra root help on stdout, like `help`.
-		for _, got := range []helpSurface{doubleDash, shortFlag} {
-			if got.ExitCode != 0 {
-				t.Errorf("strict: `%v` exit = %d, want 0", got.Args, got.ExitCode)
-			}
-			if got.Stderr != "" {
-				t.Errorf("strict: `%v` wrote stderr: %q", got.Args, got.Stderr)
-			}
-			if got.Stdout != helpCmd.Stdout {
-				t.Errorf("strict: `%v` stdout does not match `sandman help` stdout", got.Args)
-			}
+	for _, args := range [][]string{{"--help"}, {"-h"}} {
+		got := runHelpSurface(t, args...)
+		if got.ExitCode != 0 {
+			t.Errorf("`%v` exit = %d, want 0", args, got.ExitCode)
 		}
-		return
+		if got.Stderr != "" {
+			t.Errorf("`%v` wrote stderr: %q", args, got.Stderr)
+		}
+		if got.Stdout != helpCmd.Stdout {
+			t.Errorf("`%v` stdout does not match `sandman help` stdout:\n%s", args, helpSurfaceLineDiff(helpCmd.Stdout, got.Stdout))
+		}
 	}
-	// TODO(sandman-4c0g help discoverability): -h/--help print the static
-	// main.go usage to stderr instead of cobra root help to stdout.
-	if doubleDash.Stdout != "" {
-		t.Errorf("known-gap: `--help` stdout = %q, want empty (static usage on stderr)", doubleDash.Stdout)
-	}
-	if !strings.Contains(doubleDash.Stderr, "usage: sandman [flags] <verb>") {
-		t.Errorf("known-gap: `--help` stderr missing static usage header:\n%s", doubleDash.Stderr)
-	}
-	t.Logf("known gap: -h/--help emit static usage on stderr (exit 0); `sandman help` emits cobra help on stdout")
 }
 
 func blankSubcommandDescriptions() []string {
@@ -461,65 +578,40 @@ func staticUsageListsCommand(usageText, name string) bool {
 	return re.MatchString(usageText)
 }
 
-// TestCLIHelpKnownGapStaticUsageOmittedNewerCommands records that the static
-// usage printed by -h/--help (and with no args) omits all required newer
-// commands, while cobra `sandman help` lists them. Strict mode requires the
-// static usage to list every required newer command.
-func TestCLIHelpKnownGapStaticUsageOmittedNewerCommands(t *testing.T) {
+// TestCLIHelpStaticUsageCoversNewerCommands enforces that the unified help
+// surface lists every required newer command.
+func TestCLIHelpStaticUsageCoversNewerCommands(t *testing.T) {
 	static := runHelpSurface(t, "--help")
 	if static.ExitCode != 0 {
 		t.Fatalf("`--help` exit = %d, want 0", static.ExitCode)
 	}
-	var missing []string
 	for _, name := range requiredNewerCommands {
-		if !staticUsageListsCommand(static.Stderr, name) {
-			missing = append(missing, name)
+		if !staticUsageListsCommand(static.Stdout, name) {
+			t.Errorf("help usage omits required newer command %q", name)
 		}
 	}
-	if helpSurfaceStrict() {
-		if len(missing) > 0 {
-			t.Errorf("strict: static usage omits required newer commands: %v", missing)
-		}
-		return
-	}
-	// TODO(sandman-4c0g help discoverability): make static usage cover the
-	// full command surface (or route -h/--help through cobra) and drop this gap.
-	if !reflect.DeepEqual(missing, requiredNewerCommands) {
-		t.Errorf("known-gap static usage missing newer commands changed:\n got: %v\nwant: %v", missing, requiredNewerCommands)
-	}
-	t.Logf("known gap: static -h/--help usage omits required newer commands: %v", missing)
 }
 
-// TestCLIHelpKnownGapLegacyCommandsUseStdFlagUsage records that legacy
-// DisableFlagParsing commands render their own flag.FlagSet usage on stderr
-// (exit 0), unlike cobra commands which write help to stdout. Strict mode
-// requires every legacy command to provide cobra-style stdout help.
-func TestCLIHelpKnownGapLegacyCommandsUseStdFlagUsage(t *testing.T) {
+// TestCLIHelpLegacyCommandsUseStdoutHelp enforces that legacy
+// DisableFlagParsing commands render cobra-style help on stdout with empty
+// stderr and exit 0, matching the top-level stream/exit convention.
+func TestCLIHelpLegacyCommandsUseStdoutHelp(t *testing.T) {
 	for _, name := range legacyFlagParsingCommands {
 		got := runHelpSurface(t, name, "--help")
 		if got.ExitCode != 0 {
 			t.Errorf("`sandman %s --help` exit = %d, want 0", name, got.ExitCode)
 			continue
 		}
-		if helpSurfaceStrict() {
-			if got.Stderr != "" {
-				t.Errorf("strict: `sandman %s --help` wrote stderr: %q", name, got.Stderr)
-			}
-			if got.Stdout == "" {
-				t.Errorf("strict: `sandman %s --help` wrote empty stdout", name)
-			}
-			continue
+		if got.Stderr != "" {
+			t.Errorf("`sandman %s --help` wrote stderr: %q", name, got.Stderr)
 		}
-		// TODO(sandman-4c0g help discoverability): route legacy command help
-		// through cobra or an equivalent stdout help renderer.
-		if got.Stdout != "" {
-			t.Errorf("known-gap: `sandman %s --help` stdout = %q, want empty", name, got.Stdout)
+		if !strings.Contains(got.Stdout, "Usage:\n  sandman "+name+" [flags]") {
+			t.Errorf("`sandman %s --help` stdout missing cobra-style usage:\n%s", name, got.Stdout)
 		}
-		if got.Stderr == "" {
-			t.Errorf("known-gap: `sandman %s --help` wrote no stderr usage", name)
+		if !strings.Contains(got.Stdout, "Flags:") {
+			t.Errorf("`sandman %s --help` stdout missing flags section:\n%s", name, got.Stdout)
 		}
 	}
-	t.Logf("known gap: legacy commands %v render stdlib flag usage to stderr", legacyFlagParsingCommands)
 }
 
 // TestCLIHelpKnownGapStaleBranding records the old "naive peer-to-peer docker
@@ -542,8 +634,8 @@ func TestCLIHelpKnownGapStaleBranding(t *testing.T) {
 	if !strings.Contains(helpCmd.Stdout, helpSurfaceStaleBrand) {
 		t.Errorf("known-gap: stale branding %q missing from `sandman help` stdout", helpSurfaceStaleBrand)
 	}
-	if !strings.Contains(static.Stderr, helpSurfaceStaleBrand) {
-		t.Errorf("known-gap: stale branding %q missing from `--help` stderr", helpSurfaceStaleBrand)
+	if !strings.Contains(static.Stdout, helpSurfaceStaleBrand) {
+		t.Errorf("known-gap: stale branding %q missing from `--help` stdout", helpSurfaceStaleBrand)
 	}
 	t.Logf("known gap: stale root branding %q appears in help and static usage", helpSurfaceStaleBrand)
 }

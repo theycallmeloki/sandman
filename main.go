@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/spf13/cobra"
 	"sandman/internal/cli"
@@ -133,7 +134,39 @@ func newRootCmd() *cobra.Command {
 		root.AddCommand(c)
 	}
 	root.AddCommand(cli.Commands()...)
+	cli.ApplyGeneratedCommandMetadata(root)
+	installRootHelp(root)
 	return root
+}
+
+// installRootHelp routes every top-level help surface through the registry
+// renderer. Subcommands keep Cobra's default help layout, reproduced here so
+// the root override does not change their output when HelpFunc is inherited.
+func installRootHelp(root *cobra.Command) {
+	root.SetHelpFunc(func(c *cobra.Command, _ []string) {
+		if c == root {
+			fmt.Fprint(c.OutOrStdout(), cli.StaticUsage(defaultState()))
+			return
+		}
+		writeCommandHelp(c)
+	})
+}
+
+// writeCommandHelp renders Cobra's default help template for a subcommand.
+func writeCommandHelp(c *cobra.Command) {
+	desc := c.Long
+	if desc == "" {
+		desc = c.Short
+	}
+	desc = strings.TrimRightFunc(desc, unicode.IsSpace)
+	out := c.OutOrStdout()
+	if desc != "" {
+		fmt.Fprintln(out, desc)
+		fmt.Fprintln(out)
+	}
+	if c.Runnable() || c.HasSubCommands() {
+		fmt.Fprint(out, c.UsageString())
+	}
 }
 
 // cliAuthTokenFromEnv resolves the CLI Bearer token from flags/files/env.
@@ -159,8 +192,19 @@ func cliAuthTokenFromEnv(token, file string) (string, error) {
 }
 
 func main() {
-	flag.Usage = usage
-	flag.Parse()
+	// Parse leading global flags with ContinueOnError so -h/--help can be
+	// rendered through the same registry-driven help as `sandman help`
+	// (stdout, exit 0) instead of the stdlib usage on stderr.
+	flag.CommandLine.Init("sandman", flag.ContinueOnError)
+	flag.Usage = func() {}
+	if err := flag.CommandLine.Parse(os.Args[1:]); err != nil {
+		if err == flag.ErrHelp {
+			fmt.Fprint(os.Stdout, cli.StaticUsage(defaultState()))
+			os.Exit(0)
+		}
+		usage()
+		os.Exit(2)
+	}
 	cli.SetAddr(*addrFlag)
 	if token, err := cliAuthTokenFromEnv(*authTokenFlag, *authTokenFile); err != nil {
 		die("auth token: "+err.Error(), 2)
@@ -204,6 +248,44 @@ func usage() {
 	fmt.Fprint(os.Stderr, cli.StaticUsage(defaultState()))
 }
 
+// flagHelpRequested reports whether args asks for help before a "--"
+// terminator (legacy verbs pass raw args to their own flag sets).
+func flagHelpRequested(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		switch a {
+		case "-h", "-help", "--help":
+			return true
+		}
+	}
+	return false
+}
+
+// handleLegacyHelp intercepts -h/--help for legacy DisableFlagParsing verbs
+// and renders cobra-style help on stdout (exit 0), preserving the verb's own
+// flag list instead of writing stdlib flag usage to stderr.
+func handleLegacyHelp(fs *flag.FlagSet, args []string) bool {
+	if !flagHelpRequested(args) {
+		return false
+	}
+	m, ok := cli.CommandMetadataFor(fs.Name())
+	if !ok {
+		m = cli.CommandMetadata{Path: fs.Name(), Short: fs.Name()}
+	}
+	fmt.Println(m.Short)
+	fmt.Println()
+	fmt.Println("Usage:")
+	fmt.Printf("  sandman %s [flags]\n", m.Synopsis())
+	fmt.Println()
+	fmt.Println("Flags:")
+	fs.SetOutput(os.Stdout)
+	fs.PrintDefaults()
+	fmt.Printf("  -h, --help   help for %s\n", fs.Name())
+	return true
+}
+
 type multiFlag []string
 
 func (m *multiFlag) String() string { return strings.Join(*m, ",") }
@@ -220,6 +302,9 @@ func cmdRun(args []string) {
 	var env multiFlag
 	fs.Var(&env, "e", "env K=V (repeatable)")
 	fs.Var(&env, "env", "env K=V (repeatable)")
+	if handleLegacyHelp(fs, args) {
+		return
+	}
 	fs.Parse(args)
 	rest := fs.Args()
 	if *worker != "" {
@@ -243,6 +328,9 @@ func cmdRun(args []string) {
 func cmdStats(args []string) {
 	fs := flag.NewFlagSet("stats", flag.ExitOnError)
 	state := fs.String("state", defaultState(), stateFlagHelp)
+	if handleLegacyHelp(fs, args) {
+		return
+	}
 	fs.Parse(args)
 	clientStats(*state)
 }
@@ -253,6 +341,9 @@ func cmdNodes(args []string) {
 	addr := fs.String("addr", defaultAddr(), "control-plane address (default $SANDMAN_ADDR or 127.0.0.1:4242)")
 	local := fs.Bool("local", false, "browse mDNS and local registry files instead of asking the daemon")
 	asJSON := fs.Bool("json", false, "emit JSON instead of a table")
+	if handleLegacyHelp(fs, args) {
+		return
+	}
 	fs.Parse(args)
 	if !*local {
 		hosts, err := cli.ClientForAddr(*addr).Hosts()
@@ -296,6 +387,9 @@ func cmdNodes(args []string) {
 func cmdAttach(args []string) {
 	fs := flag.NewFlagSet("attach", flag.ExitOnError)
 	state := fs.String("state", defaultState(), stateFlagHelp)
+	if handleLegacyHelp(fs, args) {
+		return
+	}
 	fs.Parse(args)
 	rest := fs.Args()
 	if len(rest) != 2 {
@@ -310,6 +404,9 @@ func cmdAttach(args []string) {
 func cmdDetach(args []string) {
 	fs := flag.NewFlagSet("detach", flag.ExitOnError)
 	state := fs.String("state", defaultState(), stateFlagHelp)
+	if handleLegacyHelp(fs, args) {
+		return
+	}
 	fs.Parse(args)
 	rest := fs.Args()
 	if len(rest) != 1 {

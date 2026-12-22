@@ -11,6 +11,24 @@ func TestRootCommandRegistryComplete(t *testing.T) {
 	if err := cli.ValidateRootCommandRegistry(root); err != nil {
 		t.Fatal(err)
 	}
+	for _, g := range cli.CommandGroups() {
+		if !root.ContainsGroup(string(g.ID)) {
+			t.Errorf("root command missing registry group %q", g.ID)
+		}
+	}
+	for _, cmd := range root.Commands() {
+		m, ok := cli.CommandMetadataFor(cmd.Name())
+		if !ok {
+			t.Errorf("root subcommand %q has no registry metadata", cmd.Name())
+			continue
+		}
+		if cmd.GroupID != string(m.Group) {
+			t.Errorf("command %q GroupID = %q, want registry group %q", cmd.Name(), cmd.GroupID, m.Group)
+		}
+		if cmd.Short != m.Short {
+			t.Errorf("command %q Short = %q, want registry %q", cmd.Name(), cmd.Short, m.Short)
+		}
+	}
 }
 
 func TestRootCommandRegistryLegacyMetadata(t *testing.T) {
