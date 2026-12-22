@@ -1541,8 +1541,68 @@ Clients opt into service/session credentials with
 `SANDMAN_AUTH_TOKEN` / `SANDMAN_AUTH_TOKEN_FILE`). Tokens are `smn_...`
 (service) or `ssn_...` (ephemeral local session) and are not accepted on
 worker join/registration routes; the worker token remains separate. Local
-sessions are in-memory only and vanish on daemon restart. OIDC login and
-the interactive session UI are deferred and not part of this slice.
+sessions are in-memory only and vanish on daemon restart.
+
+In `rbac` mode, the bounded multi-user operational slice from
+[ADR 0016](docs/m13-multiuser-sessions-oidc-design.md) adds:
+
+- **Session lifecycle:** opaque Bearer sessions (`POST /api/v1/auth/sessions`,
+  rotate/list/logout-all/logout/revoke) and OIDC browser cookie sessions
+  (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` + `__Host-` prefix over
+  HTTPS), bounded absolute/idle expiry (12h/30m defaults), throttled
+  last-seen updates, bounded per-principal/global maps, and immediate
+  revocation on logout, password rotation, suspension, deletion, identity
+  unlink, and provider disable/delete. Cookie sessions require a
+  per-session CSRF token (`GET /api/v1/auth/csrf` + `X-Sandman-CSRF`) and
+  same-origin `Origin`/`Sec-Fetch-Site` checks on every unsafe method;
+  Bearer clients are exempt, and conflicting credential schemes are
+  rejected rather than retried in fallback order. Plain-HTTP non-loopback
+  cookie issuance is refused (`session_cookie_requires_tls`); loopback
+  HTTP is allowed for local development. Passwords and OIDC ID/access/
+  refresh tokens are never persisted or audited.
+- **OIDC providers:** `GET/POST /api/v1/auth/providers`,
+  `GET/PUT/DELETE /api/v1/auth/providers/{id}` (instance-admin only,
+  non-secret records with a secret-store `clientSecretRef`),
+  `GET /auth/login/{provider}` + `GET /auth/callback` (authorization code
+  + PKCE S256, single-use state/nonce/transaction, discovery/JWKS over
+  HTTPS with loopback test exception, exact issuer/audience/azp/nonce/
+  exp/nbf/iat validation, RS256/ES256 allowlist, bounded JWKS refresh),
+  and `POST /auth/logout` with optional RP-initiated end-session redirect
+  after local revocation. Provisioning modes are `invite-only` (default),
+  `jit-domain`, `jit-group`, and `disabled`; JIT creates no implicit roles
+  and group mappings reconcile managed (`provider:<id>:group:<group>`)
+  bindings on login without touching manual bindings.
+- **Invitations and lifecycle:** one-time hashed invites
+  (`inv_...`, 72h default / 7d max) at `POST/GET /api/v1/invites`,
+  `DELETE /api/v1/invites/{id}`, and public rate-limited
+  `POST /api/v1/invites/{id}/redeem`; suspend/restore/tombstone-delete at
+  `POST /api/v1/principals/{id}/suspend|restore|delete` with last-active-
+  instance-admin and last-workspace-owner guards (409), self-suspension
+  rejection, binding removal on delete, and OIDC link list/unlink at
+  `GET/DELETE /api/v1/principals/{id}/identities[/{linkId}]`. Deleted
+  OIDC subjects are tombstoned and cannot be silently resurrected by JIT;
+  an explicit admin restore re-enables them.
+- **Audit:** value-free security events for login success/failure, logout,
+  CSRF/origin denials, session create/rotate/revoke, invites, principal
+  lifecycle, identity link/unlink, provider changes, discovery/JWKS
+  failures, JIT creation, and group reconciliation, with provider id and
+  fixed reason markers (no tokens, cookies, CSRF values, codes, claims,
+  email, or display metadata). Redaction utilities cover cookies, CSRF
+  headers, opaque credentials, IdP tokens, and client secrets.
+- **CLI/client:** `client` methods and `sandman session list|rotate|logout`,
+  `user suspend|restore|delete|identities|unlink`, `invite
+  create|list|revoke|redeem`, and `provider create|update|list|show|enable|
+  disable|delete` wrap the same API.
+
+Bounded-slice gaps remain explicit: the full daemon route authorization
+inventory and REST/MCP/UI/SSE parity are not complete; there are no
+external IdP live tests (deterministic in-process fake-provider tests cover
+RS256/ES256) and no device-authorization or loopback CLI OIDC login; no
+daemon-native TLS,
+trusted-proxy header authentication, HSTS, dashboard login UI/CSRF
+wiring, local browser password form, back-channel/front-channel logout,
+durable sessions, invite pre-shaped role grants, explicit post-unlink
+re-link flow, or SSE session revalidation beyond normal request auth.
 
 ### Worker token (optional, default off)
 

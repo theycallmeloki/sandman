@@ -7,9 +7,10 @@ import (
 )
 
 var (
-	sensitiveParamRE = regexp.MustCompile(`(?i)([a-z0-9_.-]*(?:token|secret|password|passwd|passphrase|authorization|api[_-]?key|credential|cookie|private[_-]?key|signing[_-]?key))\s*[:=]\s*("[^"]*"|[^\s,&;"']+)`)
+	sensitiveParamRE = regexp.MustCompile(`(?i)([a-z0-9_.-]*(?:token|secret|password|passwd|passphrase|authorization|api[_-]?key|credential|cookie|private[_-]?key|signing[_-]?key|csrf|code[_-]?verifier|nonce))\s*[:=]\s*("[^"]*"|[^\s,&;"']+)`)
 	bearerRE         = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+`)
 	userinfoRE       = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^/@\s]+)@`)
+	opaqueTokenRE    = regexp.MustCompile(`\b(?:ssn|smn|inv)_[A-Za-z0-9_]{6,}\b`)
 )
 
 // Redacted replaces a sensitive value in a payload.
@@ -23,7 +24,7 @@ func sensitiveKey(key string) bool {
 	for _, marker := range []string{
 		"secret", "token", "password", "passwd", "passphrase", "authorization",
 		"credential", "api_key", "apikey", "cookie", "private_key", "privatekey",
-		"signing_key", "signingkey",
+		"signing_key", "signingkey", "csrf", "code_verifier", "nonce",
 	} {
 		if strings.Contains(k, marker) {
 			return true
@@ -46,6 +47,7 @@ func RedactText(s string, secrets []string) string {
 	}
 	s = userinfoRE.ReplaceAllString(s, "${1}"+Redacted+"@")
 	s = bearerRE.ReplaceAllString(s, "${1} "+Redacted)
+	s = opaqueTokenRE.ReplaceAllString(s, Redacted)
 	s = sensitiveParamRE.ReplaceAllString(s, "${1}=[REDACTED]")
 	return s
 }

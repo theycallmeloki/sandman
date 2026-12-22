@@ -1112,7 +1112,7 @@ func all() []Entry {
 			Kind:        KindDirectory,
 			Owner:       "identity.go and api_identity.go",
 			Authority:   Authoritative,
-			Description: "Identity/access state: principals (local users and service accounts) with salted password hashes and service token metadata with SHA-256 token hashes only (identity/principals/<id>.json, identity/tokens/<id>.json). Plaintext passwords, tokens, and session material are never stored; ephemeral local sessions live in memory only. Legacy Basic Auth maps to the built-in compatibility principal and requires no stored identity state.",
+			Description: "Identity/access state: principals (local users and service accounts, including lifecycle state) with salted password hashes, service token metadata with SHA-256 token hashes only, non-secret OIDC provider configuration, hashed one-time invite secrets, and verified OIDC identity links (identity/principals/<id>.json, identity/tokens/<id>.json, identity/providers/<id>.json, identity/invites/<id>.json, identity/links/<id>.json). Plaintext passwords, tokens, invite secrets, OIDC client secrets, IdP tokens, CSRF tokens, and session material are never stored; ephemeral local sessions and OIDC login transactions live in memory only. Legacy Basic Auth maps to the built-in compatibility principal and requires no stored identity state.",
 			Backup: BackupPolicy{
 				Included: true,
 				Capture:  CaptureDirectory,
@@ -1128,14 +1128,15 @@ func all() []Entry {
 			Reset: ResetPolicy{Behavior: ResetWipe},
 			GC:    GCPolicy{Protected: true},
 			ConsistencyChecks: []string{
-				"principal and token records parse strictly with schemaVersion 1 and refuse newer unknown versions",
-				"token records contain only SHA-256 hashes and prefixes, never plaintext token material",
+				"principal, token, provider, invite, and link records parse strictly with schemaVersion 1 or 2 and refuse newer unknown versions",
+				"token and invite records contain only SHA-256 hashes and prefixes, never plaintext credential material",
 				"password hashes are salted PBKDF2-SHA256 records and never exposed through API or audit surfaces",
-				"disabled principals and revoked/expired tokens never authenticate",
+				"OIDC provider records contain only non-secret configuration and a secret-store reference, never client secret values",
+				"disabled/suspended/deleted principals and revoked/expired tokens never authenticate",
 			},
 			Diagnostics:   []string{"GET /api/v1/principals", "GET /api/v1/service-accounts", "GET /api/v1/auth/whoami", "sandman access whoami"},
-			SchemaVersion: 1,
-			Upgrade:       "v1 principal and token metadata; additive fields preserve older records; newer unknown schemaVersion is refused",
+			SchemaVersion: 2,
+			Upgrade:       "v2 adds provider/invite/link metadata and lifecycle fields; v1 principal and token records remain readable; newer unknown schemaVersion is refused",
 		},
 
 		{

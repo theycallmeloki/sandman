@@ -757,10 +757,10 @@ func TestIdentityStateMigrationBackupAndReset(t *testing.T) {
 		if err != nil {
 			t.Fatalf("apply migrations: %v", err)
 		}
-		if res.Before["identity"] != 0 || res.After["identity"] != 1 {
+		if res.Before["identity"] != 0 || res.After["identity"] != 2 {
 			t.Fatalf("identity migration versions before=%d after=%d", res.Before["identity"], res.After["identity"])
 		}
-		for _, dir := range []string{"identity", "identity/principals", "identity/tokens"} {
+		for _, dir := range []string{"identity", "identity/principals", "identity/tokens", "identity/providers", "identity/invites", "identity/links"} {
 			info, err := os.Stat(filepath.Join(state, dir))
 			if err != nil {
 				t.Fatalf("missing %s: %v", dir, err)

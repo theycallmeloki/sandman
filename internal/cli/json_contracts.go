@@ -392,7 +392,11 @@ func ReportExecuteError(args []string, err error) {
 
 // ---- secret redaction ----
 
-var secretAssignmentRE = regexp.MustCompile(`(?i)((?:password|passwd|secret(?:[_ -]?value)?|token|access[_ -]?token|api[_ -]?key|authorization)["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}]+)`)
+var secretAssignmentRE = regexp.MustCompile(`(?i)((?:password|passwd|secret(?:[_ -]?value)?|token|access[_ -]?token|refresh[_ -]?token|id[_ -]?token|invite[_ -]?secret|client[_ -]?secret|api[_ -]?key|authorization|cookie|set-cookie|x-sandman-csrf|x-sandman-worker-token|csrf(?:[_ -]?token)?|code[_ -]?verifier)["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}]+)`)
+
+var opaqueCredentialRE = regexp.MustCompile(`\b(?:ssn|smn|inv)_[A-Za-z0-9_]{6,}\b`)
+
+var bearerCredentialRE = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+`)
 
 // knownSecrets returns the credential material configured for this CLI
 // invocation. The auth password and its Basic-Auth token are always
@@ -411,7 +415,9 @@ func knownSecrets() []string {
 		out = append(out, s)
 	}
 	add(authPass)
+	add(authToken)
 	add(os.Getenv("SANDMAN_AUTH_PASSWORD"))
+	add(os.Getenv("SANDMAN_AUTH_TOKEN"))
 	if authUser != "" && authPass != "" {
 		add(base64.StdEncoding.EncodeToString([]byte(authUser + ":" + authPass)))
 	}
@@ -425,6 +431,8 @@ func redactText(s string) string {
 	for _, secret := range knownSecrets() {
 		s = strings.ReplaceAll(s, secret, "[REDACTED]")
 	}
+	s = opaqueCredentialRE.ReplaceAllString(s, "[REDACTED]")
+	s = bearerCredentialRE.ReplaceAllString(s, "${1} [REDACTED]")
 	return secretAssignmentRE.ReplaceAllString(s, "${1}[REDACTED]")
 }
 

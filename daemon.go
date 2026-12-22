@@ -163,6 +163,26 @@ type daemon struct {
 	identityMu sync.Mutex
 	sessionsMu sync.Mutex
 	sessions   map[string]*localSessionEntry
+	// Bounded session policy overrides for tests/embeddable daemons; zero
+	// values use the ADR defaults (12h absolute, 30m idle, bounded caps).
+	sessionTTL          time.Duration
+	sessionIdle         time.Duration
+	sessionCap          int
+	sessionPerPrincipal int
+
+	// oidcMu guards in-memory OIDC login transactions, discovery/JWKS
+	// caches, and invite-redeem rate limiting (never persisted).
+	oidcMu        sync.Mutex
+	oidcTx        map[string]*oidcLoginTx
+	oidcDiscovery map[string]*oidcDiscoveryCache
+	oidcJWKS      map[string]*oidcJWKSCache
+	oidcRate      map[string]*oidcRateWindow
+	oidcClient    *http.Client
+
+	// trustedTLSProxy indicates an explicitly configured TLS-terminating
+	// reverse proxy (opt-in via daemon configuration/tests); when set,
+	// X-Forwarded-Proto: https is honored for Secure cookie issuance.
+	trustedTLSProxy bool
 
 	// workerToken gates worker host registration and the workers' direct
 	// exec endpoint when set; empty preserves the trusted-LAN default. It
