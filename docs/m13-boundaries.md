@@ -32,7 +32,7 @@ Related: [security/sandman-threat-model.md](security/sandman-threat-model.md),
 [capacity-planning.md](capacity-planning.md),
 [worker-placement.md](worker-placement.md),
 [state-ownership.md](state-ownership.md),
-[README authentication modes](../README.md#authentication-modes-and-project-scoped-roles-optional),
+[authentication modes](security/authentication.md#authentication-modes-and-project-scoped-roles-optional),
 [qualification-matrix.md](qualification-matrix.md#summary),
 [qualification-evidence.md](qualification-evidence.md#explicit-limitations).
 
@@ -61,7 +61,7 @@ multi-host deployment.
 
 | Boundary | What crosses | Current control in this tree | Residual / non-claim |
 | --- | --- | --- | --- |
-| Operator/browser/CLI → daemon HTTP API, MCP, dashboard | Requests, credentials, cookies/session tokens, job/repo data | Auth mode `disabled` (trusted-LAN default), `legacy-basic` (one global Basic credential), or `rbac` (provider/session/service tokens/Basic with constant-time checks; deny-by-default route authorization where wired; 401/403/404; cookie sessions require per-session CSRF plus strict same-origin checks; conflicting credential schemes rejected) ([identity.go](../identity.go), [auth.go](../auth.go), [api.go](../api.go), [api_identity.go](../api_identity.go)). | **Partial route authorization inventory**: many non-identity route families authenticate without resource authorization, so `rbac` is a bounded slice, not a complete isolation boundary ([README](../README.md#authentication-modes-and-project-scoped-roles-optional)). No daemon-native TLS: credentials, cookies, and payloads are readable on-path unless external TLS termination exists; non-loopback plain-HTTP cookie login is refused (`session_cookie_requires_tls`). Legacy-basic maps to one compatibility principal; no trusted-proxy header auth, HSTS, dashboard login UI, or durable sessions. |
+| Operator/browser/CLI → daemon HTTP API, MCP, dashboard | Requests, credentials, cookies/session tokens, job/repo data | Auth mode `disabled` (trusted-LAN default), `legacy-basic` (one global Basic credential), or `rbac` (provider/session/service tokens/Basic with constant-time checks; deny-by-default route authorization where wired; 401/403/404; cookie sessions require per-session CSRF plus strict same-origin checks; conflicting credential schemes rejected) ([identity.go](../identity.go), [auth.go](../auth.go), [api.go](../api.go), [api_identity.go](../api_identity.go)). | **Partial route authorization inventory**: many non-identity route families authenticate without resource authorization, so `rbac` is a bounded slice, not a complete isolation boundary ([authentication](security/authentication.md#authentication-modes-and-project-scoped-roles-optional)). No daemon-native TLS: credentials, cookies, and payloads are readable on-path unless external TLS termination exists; non-loopback plain-HTTP cookie login is refused (`session_cookie_requires_tls`). Legacy-basic maps to one compatibility principal; no trusted-proxy header auth, HSTS, dashboard login UI, or durable sessions. |
 | Non-HTTP text protocol on 4242 | Fleet commands (`HELLO`/`STATS`/`RUN`) | Routed outside the HTTP handler/auth middleware; relies on the peer-only host firewall ([deploy/ops/README.md](../deploy/ops/README.md)). | Outside all auth modes and the worker token; no TLS; a LAN peer can still speak the protocol. |
 | Worker → daemon (`/api/v1/hosts`, `/hosts/cache`, `/objects/{sha}`, heartbeats) | Worker join/cache report/input downloads | HTTP auth when configured, plus optional shared `SANDMAN_WORKER_TOKEN` gate on host registration, cache report, and object download ([workertoken.go](../workertoken.go), [cache_report.go](../cache_report.go), [api_stream_download.go](../api_stream_download.go)). In `rbac`, operator service/session tokens are not accepted on worker join/registration routes; worker routes use the separate shared token boundary. | One shared fleet secret, not per-worker identity; default off; a worker is not a workspace principal; no TLS. |
 | Daemon → worker (`POST /exec`, `/service` on 9595) | Job payloads, input files, env, logs | Worker `/exec` requires the optional shared worker token; the worker port multiplexes HTTP and the text protocol; calls are plaintext HTTP ([worker.go](../worker.go)). | No caller authentication when the token is unset; no TLS/mTLS/per-worker identity; worker `/service` has no token check; secret **env** bindings travel in `execRequest.Env` in cleartext; secret **file** mounts stay control-plane-local. |
@@ -82,7 +82,7 @@ multi-host deployment.
   HTTP surface, mapped to built-in compatibility principal `basic-operator`
   with instance-admin and owner-on-all-workspaces), and `rbac` (deny-by-default
   authorization for the routes wired to the chokepoint) ([auth.go](../auth.go),
-  [identity.go](../identity.go), [README](../README.md#authentication-modes-and-project-scoped-roles-optional)).
+  [identity.go](../identity.go), [authentication](security/authentication.md#authentication-modes-and-project-scoped-roles-optional)).
 - Durable local identity under `<state>/identity/` (`identity` metadata family
   v2): operator principals with salted PBKDF2-SHA256 password hashes,
   token-only service accounts, hashed `smn_...` service tokens with
@@ -162,7 +162,7 @@ multi-host deployment.
   yet call the shared permission chokepoint. Partial route coverage is a
   defect that must fail the activation gate, not a basis for an isolation
   claim ([ADR 0016](m13-multiuser-sessions-oidc-design.md#summary-and-decision),
-  [README](../README.md#authentication-modes-and-project-scoped-roles-optional)).
+  [authentication](security/authentication.md#authentication-modes-and-project-scoped-roles-optional)).
 - Not implemented in the multi-user slice: live external-IdP interoperability
   tests (deterministic in-process fake-provider tests cover RS256/ES256), CLI
   OIDC device-authorization or loopback redirect login (Bearer sessions remain
@@ -173,7 +173,7 @@ multi-host deployment.
   re-link flow, periodic group sync, SSE/stream revalidation beyond normal
   per-request authentication, and partial-invite/role workflow gaps. No
   external security audit/adversarial qualification has been recorded
-  ([README](../README.md#authentication-modes-and-project-scoped-roles-optional),
+  ([authentication](security/authentication.md#authentication-modes-and-project-scoped-roles-optional),
   [m13-multiuser-sessions-oidc-design.md](m13-multiuser-sessions-oidc-design.md#bounded-implementation-status-sandman-5uu)).
 - [ADR 0015](m13-identity-access-design.md)'s full production design and
   [ADR 0016](m13-multiuser-sessions-oidc-design.md)'s activation gate remain

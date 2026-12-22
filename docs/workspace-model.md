@@ -40,8 +40,8 @@ Related contracts:
 | Project `.sandman/workspace.yaml` bindings and `--environment` selection | **Implemented** — contexts keep endpoints/auth; bindings are secret-free | [local-workflows.md](local-workflows.md), [quickstart.md](quickstart.md) |
 | Environment-scoped promotion policies, branch protection, quotas, retention, health | **Implemented** within the listed feature boundaries | [promotion.md](promotion.md), [quotas.md](quotas.md), [storage-retention.md](storage-retention.md), this document |
 | Declarative environment config, attribution/budget, contracts/quality/jobs policies | **Declared and validated only** — no runtime consumption yet | This document |
-| Per-principal identity, roles, role bindings, scoped service tokens, local/OIDC sessions, invitations/lifecycle, security audit | **Implemented as a bounded, opt-in `rbac` slice** — local operator principals, token-only service accounts, hashed service tokens, scoped role bindings, in-memory sessions, OIDC authorization-code+PKCE providers, invites/lifecycle/identity links, value-free security audit; **not** full coverage or production qualification | [README](../README.md#authentication-modes-and-project-scoped-roles-optional), [ADR 0015](m13-identity-access-design.md), [ADR 0016](m13-multiuser-sessions-oidc-design.md), [m13-boundaries.md](m13-boundaries.md#identity-and-access) |
-| Workspace/environment authorization enforcement (403/404 boundary, cross-workspace denial, `workspaces/access.json`, `/access` endpoint) | **Partially implemented** — role bindings, access API, and 401/403/404 checks exist on wired routes; complete route inventory and REST/MCP/dashboard/SSE parity remain deferred | [m13-boundaries.md](m13-boundaries.md#identity-and-access), [README](../README.md#authentication-modes-and-project-scoped-roles-optional) |
+| Per-principal identity, roles, role bindings, scoped service tokens, local/OIDC sessions, invitations/lifecycle, security audit | **Implemented as a bounded, opt-in `rbac` slice** — local operator principals, token-only service accounts, hashed service tokens, scoped role bindings, in-memory sessions, OIDC authorization-code+PKCE providers, invites/lifecycle/identity links, value-free security audit; **not** full coverage or production qualification | [authentication](security/authentication.md#authentication-modes-and-project-scoped-roles-optional), [ADR 0015](m13-identity-access-design.md), [ADR 0016](m13-multiuser-sessions-oidc-design.md), [m13-boundaries.md](m13-boundaries.md#identity-and-access) |
+| Workspace/environment authorization enforcement (403/404 boundary, cross-workspace denial, `workspaces/access.json`, `/access` endpoint) | **Partially implemented** — role bindings, access API, and 401/403/404 checks exist on wired routes; complete route inventory and REST/MCP/dashboard/SSE parity remain deferred | [m13-boundaries.md](m13-boundaries.md#identity-and-access), [authentication](security/authentication.md#authentication-modes-and-project-scoped-roles-optional) |
 | Multi-tenant isolation (data, secrets, jobs, workers, network, storage) | **Deferred design** — not implemented | This document, [threat model](security/sandman-threat-model.md) |
 
 ## Workspace and environment model
@@ -264,7 +264,7 @@ Control-plane endpoints (strict JSON bodies, uniform error envelope):
 
 The access endpoints and identity lifecycle APIs are part of the bounded
 `rbac` slice; see [m13-boundaries.md](m13-boundaries.md#identity-and-access)
-and the [README](../README.md#authentication-modes-and-project-scoped-roles-optional)
+and the [authentication](security/authentication.md#authentication-modes-and-project-scoped-roles-optional)
 for the identity/session/OIDC surface and its explicit coverage gaps.
 
 CLI counterparts (`sandman workspace ...`):
@@ -313,7 +313,7 @@ current tree:
   on daemon restart); OIDC providers, invites, lifecycle/links, CSRF/origin
   checks, and value-free `audit/security.jsonl` are implemented as a bounded
   slice. See the
-  [README](../README.md#authentication-modes-and-project-scoped-roles-optional)
+  [authentication](security/authentication.md#authentication-modes-and-project-scoped-roles-optional)
   and [ADR 0016](m13-multiuser-sessions-oidc-design.md).
 - **Route authorization coverage is partial.** The shared permission
   chokepoint is wired into identity, workspace, backup, health, and some other

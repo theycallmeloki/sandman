@@ -145,7 +145,7 @@ per-principal authentication or authorization:
   dashboard) only when configured, wraps it with the shutdown gate, and
   places `auditHTTP` outside auth so rejected mutations (`401`) are still
   audited. The non-HTTP text protocol on the same port and worker `/exec` are
-  outside HTTP Basic Auth (`auth.go`, [README.md](../README.md#security-posture)).
+  outside HTTP Basic Auth (`auth.go`, [authentication](security/authentication.md#http-basic-auth-optional-default-off)).
 - `workertoken.go` implements the optional shared worker bearer token
   (`SANDMAN_WORKER_TOKEN`) carried in `X-Sandman-Worker-Token` (with
   `Authorization: Bearer` fallback) for `POST /api/v1/hosts` and direct

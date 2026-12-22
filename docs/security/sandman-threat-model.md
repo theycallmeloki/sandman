@@ -19,7 +19,7 @@ fabric is safe on an untrusted network.
 > federation/cloud/WAN, no physical tenancy) and do **not** remove any of the
 > seven conditions or activate a deferred boundary. See
 > [../m13-boundaries.md](../m13-boundaries.md) and the
-> [README](../../README.md#authentication-modes-and-project-scoped-roles-optional).
+> [authentication](authentication.md#authentication-modes-and-project-scoped-roles-optional).
 
 Companion operations material: `deploy/ops/README.md` (service user,
 rollback, firewall runbook) and `deploy/ops/sandman-fabric-firewall.sh`
