@@ -32,10 +32,11 @@ entrypoint.
   `docs/operations/recovery-indexes.md`, and `docs/architecture/correctness-invariants.md` are protected
   by `scripts/check-lifecycle-docs-policy.sh`; changing their paths or required
   anchors requires a coordinated policy update.
-- The design records under `docs/` are **proposed design records**, not
-  descriptions of current runtime behavior. `docs/architecture/feature-boundaries.md` is
-  the current boundary record. Dated benchmark and qualification evidence
-  pages are historical records, not current policy.
+- ADR proposals and design records outside `docs/adr/` are proposed designs,
+  not descriptions of current runtime behavior.
+  `docs/architecture/feature-boundaries.md` is the current boundary record.
+  Dated benchmark and qualification evidence pages are historical records,
+  not current policy.
 
 ## Status legend
 
@@ -46,7 +47,6 @@ entrypoint.
 | **Proposed / design** | Design contract or proposal; not a claim of current runtime behavior. |
 | **Bounded / opt-in** | Implemented slice with explicit scope and limitations; check the page for gaps. |
 | **Historical / evidence** | Dated audit, qualification, or benchmark evidence kept for traceability. |
-| **Stale / superseded** | Planning artifact with no live contract; retained only for history. |
 
 Canonical page metadata follows [documentation-conventions.md](documentation-conventions.md):
 page `Status:` lines use `Stable`, `Preview`, `Experimental`, `Design`,
@@ -71,7 +71,7 @@ map to those canonical labels during migration.
 | [End-to-end workflows](guides/workflows.md) | Current | Worked recipes across the product: reproducibility, watching, backfill, promotion, replay, compare, and artifacts. |
 | [Declarative project definitions](guides/project-definition.md) | Current | `sandman.yaml` schema, inputs, resources, contexts, and status reports. |
 | [Pipelines in depth](guides/pipelines.md) | Current | Pipeline input specs, container transforms, outputs, and pipeline composition. |
-| [Context packs](guides/context-packs.md) | Current (v2, Phase B) | Versioned context packs describing subjects, required evidence, and downstream expectations. |
+| [Context packs](guides/context-packs.md) | Current (v2) | Versioned context packs describing subjects, required evidence, and downstream expectations. |
 | [Observing](guides/observing.md) | Current | Logs, job/datum inspection, reproducibility manifests, metrics, and the dashboard. |
 | [Reproduce and replay](guides/reproduce-replay.md) | Current | Immutable, redacted reproducibility manifests and deterministic replay. |
 | [Job comparison](guides/job-compare.md) | Current | Read-only comparison of jobs using manifests and lineage. |

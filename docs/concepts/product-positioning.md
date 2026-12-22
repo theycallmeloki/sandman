@@ -76,7 +76,7 @@ material:
    files, stored by content hash. A branch points at a commit; a tag names
    one.
 2. **A pipeline is a container transform triggered by a revision.** Inputs
-   are declared as a repository/branch/glob (or union/cross/join/cron/size/git
+   are declared as a repository/branch/glob (or union/cross/join/group/cron/size/git/spout
    input). A job runs the image and command, writes its `OUT` directory as a
    new commit in the pipeline's output repository, and records what produced
    it.
@@ -224,8 +224,8 @@ sandman dev --once
 sample pipeline in a container, and leaves a versioned output commit you can
 inspect.
 
-- **Local requirements:** Linux or macOS, Docker, and the `python:3.12-slim`
-  image available locally (or network access to pull it).
+- **Local requirements:** Linux or macOS, Docker, and `python:3.12-slim`
+  available locally (or network access to pull it).
 - **Distributed:** run one `sandman daemon` control plane on a host and
   `sandman worker` on machines with CPU or GPU capacity; no Kubernetes,
   database, broker, or cloud account is required for the core workflow.
