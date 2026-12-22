@@ -1,5 +1,7 @@
 # HTTP API polling connector
 
+Part of the [source connector documentation](README.md).
+
 The `http` source connector polls a JSON HTTP API into immutable Sandman
 revisions. It is a compiled-in adapter over the shared ADR 0008 control plane
 (declarations, immutable versions, leases, run journals, checkpoints, branch

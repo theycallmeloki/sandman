@@ -1,5 +1,7 @@
 # Hugging Face datasets/models connector
 
+Part of the [source connector documentation](README.md).
+
 The `huggingface` source connector mirrors a Hugging Face Hub dataset or model
 repository at a pinned revision into immutable Sandman revisions. It is a
 compiled-in adapter over the shared ADR 0008 control plane (declarations,

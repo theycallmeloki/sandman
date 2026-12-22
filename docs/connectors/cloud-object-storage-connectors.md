@@ -1,5 +1,7 @@
 # Cloud object-storage connectors (GCS and Azure Blob)
 
+Part of the [source connector documentation](README.md).
+
 Sandman's native cloud object-storage source connectors mirror objects from
 Google Cloud Storage (`source.type: gcs`) and Azure Blob Storage
 (`source.type: azure_blob`) into immutable Sandman revisions. They are
