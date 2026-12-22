@@ -196,6 +196,15 @@ type PromotionProducerJob struct {
 	AssessmentOrigin   string `json:"assessmentOrigin,omitempty"`
 	Classification     string `json:"classification,omitempty"`
 	ProductionEligible bool   `json:"productionEligible"`
+	// Durable producer-disposition evidence. DispositionSource is
+	// settlement|backfill|deletion_guard|manual|missing. A missing or
+	// unreadable disposition is never projected as eligible.
+	DispositionID           string `json:"dispositionId,omitempty"`
+	DispositionHash         string `json:"dispositionHash,omitempty"`
+	DispositionSource       string `json:"dispositionSource,omitempty"`
+	DispositionCompleteness string `json:"dispositionCompleteness,omitempty"`
+	DispositionOwnership    string `json:"dispositionOwnership,omitempty"`
+	ProducerRecordAvailable bool   `json:"producerRecordAvailable"`
 }
 
 // PromotionProvenance describes how the source revision was produced.
@@ -220,6 +229,8 @@ type PromotionEvidence struct {
 	PolicyHash         string `json:"policyHash,omitempty"`
 	ReportHash         string `json:"reportHash,omitempty"`
 	ExpectedReportHash string `json:"expectedReportHash,omitempty"`
+	DispositionID      string `json:"dispositionId,omitempty"`
+	DispositionHash    string `json:"dispositionHash,omitempty"`
 }
 
 // PromotionCheck is one quality, provenance, or policy validation outcome.
