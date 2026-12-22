@@ -16,6 +16,9 @@ that verify it. It is an index, not a second contract:
   [`historical-execution-fixtures.md`](historical-execution-fixtures.md),
   [`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md),
   and [`workflow-invariants.md`](workflow-invariants.md).
+- [`previous-findings-coverage.md`](previous-findings-coverage.md) confirms that
+  the ten correctness findings recorded as addressed by the previous review
+  retain behavioral coverage, and records their historical renames and gaps.
 - Operational owners remain [`deep-check.md`](../operations/deep-check.md),
   [`backup.md`](../operations/backup.md),
   [`lifecycle-models.md`](../architecture/lifecycle-models.md),
@@ -202,6 +205,14 @@ callers and do not delete a test merely because it is cited more than once.
   `closure-criteria.md` records this pending gate-selection reconciliation.
   Deep-check disposition fixtures in `internal/consistency/dispositions_test.go`
   are not selected by `make test-deep-check`.
+- **Reverse-provenance index bounded selection:** the twelve behavior-named
+  provenance-index fixtures in `provenance_index_test.go`,
+  `promotion_provenance_index_test.go`, and `query_index_optimization_test.go`
+  run in the full root unit suite and nightly stress; no bounded correctness
+  Make/CI selector currently selects them. `make benchmark-qualification`
+  covers the index operations workload (`BenchmarkOperationsMatrix/provenance_indexes`),
+  not the correctness fixtures. Report for a selector follow-up; no tests are
+  changed here.
 - **CI correctness selector zero-match alternatives:** in the
   durability/scheduler/transactions step, the anchored alternatives
   `TestTriggerDurability` and `TestPublication` match no test name in the
@@ -248,10 +259,11 @@ callers and do not delete a test merely because it is cited more than once.
   `sandman promote` surface (`docs/guides/promotion.md`).
 - [`historical-execution-fixtures.md`](historical-execution-fixtures.md),
   [`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md),
-  [`workflow-invariants.md`](workflow-invariants.md), and
+  [`workflow-invariants.md`](workflow-invariants.md),
+  [`previous-findings-coverage.md`](previous-findings-coverage.md), and
   [`release-qualification.md`](release-qualification.md) link to this map as
   the canonical invariant-to-test/gate index while keeping their detailed
-  fixture, harness, and gate-command maps.
+  fixture, harness, gate-command, and previous-finding confirmation maps.
 - `promotion-quality-recovery-fixtures.md` notes the current bounded-selector
   exception for `TestJobInspectRevisionAssessmentCLI`.
 - Point-in-time audits under `docs/audits/` and the frozen

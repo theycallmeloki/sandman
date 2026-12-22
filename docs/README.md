@@ -336,6 +336,7 @@ or policy anchors, not point-in-time evidence.
 | [Historical-execution fixtures](contributing/historical-execution-fixtures.md) | Current (fixture map) | Reproduction fixtures for historical-execution correctness. |
 | [Historical-execution regressions](contributing/historical-execution-regressions.md) | Current (fixture map; policy anchor) | Consolidated cross-feature regression and fixture evidence; referenced by `correctness-invariants.md`. |
 | [Promotion-quality-recovery fixtures](contributing/promotion-quality-recovery-fixtures.md) | Current (fixture map) | Reproduction fixtures for promotion, quality, recovery, revision assessment, and qualification surfaces. |
+| [Previous-findings regression coverage](contributing/previous-findings-coverage.md) | Stable (coverage map) | Retained regression coverage for previously addressed correctness findings, mapped to permanent invariants, tests, gates, renames, and gaps. |
 
 ### Engineering archive
 
