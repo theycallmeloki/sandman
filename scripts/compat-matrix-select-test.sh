@@ -18,9 +18,12 @@ rel="$work/releases"
 fix="$work/fixtures"
 fix_false="$work/fixtures-false"
 fixedfix="$work/fixtures-fixed"
+fix_missing="$work/fixtures-fixed-missing"
+fix_noplat="$work/fixtures-fixed-noplat"
+fix_badsha="$work/fixtures-fixed-badsha"
 mig="$work/migrations"
 meta="$work/meta"
-mkdir -p "$out" "$rel" "$fix" "$fix_false" "$fixedfix" "$mig" "$meta"
+mkdir -p "$out" "$rel" "$fix" "$fix_false" "$fixedfix" "$fix_missing" "$fix_noplat" "$fix_badsha" "$mig" "$meta"
 
 python3 - "$work" <<'PY'
 import hashlib
@@ -33,6 +36,9 @@ rel = os.path.join(work, "releases")
 fix = os.path.join(work, "fixtures")
 fix_false = os.path.join(work, "fixtures-false")
 fixedfix = os.path.join(work, "fixtures-fixed")
+fix_missing = os.path.join(work, "fixtures-fixed-missing")
+fix_noplat = os.path.join(work, "fixtures-fixed-noplat")
+fix_badsha = os.path.join(work, "fixtures-fixed-badsha")
 mig = os.path.join(work, "migrations")
 meta = os.path.join(work, "meta")
 
@@ -103,6 +109,11 @@ for tag in tags:
     make_fixture(fix, tag, digests[tag])
 for tag in ("v0.3.30", "v0.3.31"):
     make_fixture(fixedfix, tag, digests[tag])
+make_fixture(fix_missing, "v0.3.30", digests["v0.3.30"])
+for tag in ("v0.3.30", "v0.3.31"):
+    make_fixture(fix_noplat, tag, digests[tag], platform="darwin-arm64")
+make_fixture(fix_badsha, "v0.3.30", "not-a-sha256", isolation=True)
+make_fixture(fix_badsha, "v0.3.31", digests["v0.3.31"])
 for tag in ("v0.3.19", "v0.3.20", "v0.3.18"):
     make_fixture(fix, tag)
 for tag in ("v0.3.60", "v0.3.61", "v0.3.62", "v0.3.63"):
@@ -199,6 +210,36 @@ run select_fixed_scenario "$selector" select --scenario fixed-historical-regress
 run select_fixed_retarget "$selector" select --scenario fixed-historical-regression-pair \
   --previous v0.3.32 --fixtures-dir "$repo_root/testdata/compatibility" \
   --migration-fixtures-dir "$repo_root/testdata/migrations" --platform linux-amd64
+run select_fixed_offline "$selector" select --fixed-baseline \
+  --releases-file "$work/does-not-exist.json" \
+  --releases-api-url "http://127.0.0.1:9/releases" \
+  --tags-api-url "http://127.0.0.1:9/tags" \
+  --fixtures-dir "$fixedfix" --migration-fixtures-dir "$repo_root/testdata/migrations" \
+  --platform linux-amd64
+run select_fixed_with_moving_metadata "$selector" select \
+  --scenario fixed-historical-regression-pair \
+  --releases-file "$meta/main.json" --fixtures-dir "$fixedfix" \
+  --migration-fixtures-dir "$mig" --platform linux-amd64
+run select_fixed_darwin_arm64 "$selector" select --fixed-baseline \
+  --fixtures-dir "$repo_root/testdata/compatibility" \
+  --migration-fixtures-dir "$repo_root/testdata/migrations" --platform darwin-arm64
+run select_fixed_ignores_min_isolation "$selector" select --fixed-baseline \
+  --minimum-isolation-tag v9.0.0 --fixtures-dir "$fixedfix" \
+  --migration-fixtures-dir "$mig" --platform linux-amd64
+run select_fixed_retarget_previous "$selector" select --fixed-baseline \
+  --previous v0.3.29 --fixtures-dir "$fixedfix" --platform linux-amd64
+run select_fixed_retarget_current "$selector" select --fixed-baseline \
+  --current v0.3.32 --fixtures-dir "$fixedfix" --platform linux-amd64
+run select_fixed_retarget_oldest "$selector" select --fixed-baseline \
+  --oldest-supported v0.3.29 --fixtures-dir "$fixedfix" --platform linux-amd64
+run select_fixed_conflict "$selector" select --fixed-baseline \
+  --scenario previous-release-to-current --fixtures-dir "$fixedfix" --platform linux-amd64
+run select_fixed_missing_fixture "$selector" select --fixed-baseline \
+  --fixtures-dir "$fix_missing" --platform linux-amd64
+run select_fixed_missing_platform "$selector" select --fixed-baseline \
+  --fixtures-dir "$fix_noplat" --platform linux-amd64
+run select_fixed_bad_sha "$selector" select --fixed-baseline \
+  --fixtures-dir "$fix_badsha" --platform linux-amd64
 
 run select_override_meta "$selector" select --scenario previous-release-to-current \
   --previous v0.3.61 --current v0.3.63 --releases-file "$meta/main.json" \
@@ -265,6 +306,27 @@ run harness_moving_blocked "$harness" --scenario previous-release-to-current \
 run harness_fixed_retarget "$harness" --scenario fixed-historical-regression-pair \
   --previous v0.3.32 --print-selection --platform linux-amd64 \
   --release-fixtures-dir "$repo_root/testdata/compatibility"
+run harness_print_fixed_flag "$harness" --fixed-baseline --print-selection \
+  --releases-file "$work/does-not-exist.json" \
+  --releases-api-url "http://127.0.0.1:9/releases" \
+  --tags-api-url "http://127.0.0.1:9/tags" \
+  --platform linux-amd64 --release-fixtures-dir "$fixedfix"
+run harness_print_fixed_scenario "$harness" --scenario fixed-historical-regression-pair \
+  --print-selection --platform linux-amd64 --release-fixtures-dir "$fixedfix"
+run harness_print_fixed_override_same "$harness" --fixed-baseline \
+  --previous v0.3.30 --current v0.3.31 --print-selection \
+  --platform linux-amd64 --release-fixtures-dir "$fixedfix"
+run harness_fixed_conflict "$harness" --fixed-baseline \
+  --scenario previous-release-to-current --print-selection \
+  --platform linux-amd64 --release-fixtures-dir "$fixedfix"
+run harness_fixed_retarget_current "$harness" --fixed-baseline \
+  --current v0.3.32 --print-selection \
+  --platform linux-amd64 --release-fixtures-dir "$fixedfix"
+run harness_fixed_retarget_oldest "$harness" --fixed-baseline \
+  --oldest-supported v0.3.29 --print-selection \
+  --platform linux-amd64 --release-fixtures-dir "$fixedfix"
+run harness_fixed_missing_fixture "$harness" --fixed-baseline --print-selection \
+  --platform linux-amd64 --release-fixtures-dir "$fix_missing"
 
 run harness_prepare_moving "$harness" --scenario previous-release-to-current \
   --releases-file "$meta/main.json" --release-base-url "file://$rel" \
@@ -273,6 +335,13 @@ run harness_prepare_moving "$harness" --scenario previous-release-to-current \
 run harness_prepare_fixed "$harness" --release-base-url "file://$rel" \
   --release-fixtures-dir "$fixedfix" --platform linux-amd64 --prepare-only \
   --results "$out/harness_fixed_results.json" --work-dir "$work/run-fixed"
+run harness_prepare_fixed_offline "$harness" --fixed-baseline \
+  --releases-file "$work/does-not-exist.json" \
+  --releases-api-url "http://127.0.0.1:9/releases" \
+  --tags-api-url "http://127.0.0.1:9/tags" \
+  --release-base-url "file://$rel" \
+  --release-fixtures-dir "$fixedfix" --platform linux-amd64 --prepare-only \
+  --results "$out/harness_fixed_offline_results.json" --work-dir "$work/run-fixed-offline"
 
 python3 - "$out" <<'PY'
 import json
@@ -373,6 +442,37 @@ assert rc("select_fixed_retarget") == 1, err("select_fixed_retarget")
 p = load("select_fixed_retarget")
 assert p["status"] == "blocked" and "pinned" in p["error"], p
 
+# The fixed historical baseline is permanent and independent of discovery,
+# network, moving-window configuration, and moving-scenario selection.
+fixed_plan = load("select_fixed")
+for name in (
+    "select_fixed_offline",
+    "select_fixed_with_moving_metadata",
+    "select_fixed_darwin_arm64",
+    "select_fixed_ignores_min_isolation",
+):
+    assert rc(name) == 0, (name, err(name))
+    assert load(name) == fixed_plan, (name, load(name))
+    p = load(name)
+    assert p["limitations"] == [], (name, p)
+    assert p["selection"]["mode"] == "fixed-baseline"
+    assert p["selection"]["source"] == "fixed-baseline"
+
+for name, needle in (
+    ("select_fixed_retarget_previous", "cannot be retargeted"),
+    ("select_fixed_retarget_current", "cannot be retargeted"),
+    ("select_fixed_retarget_oldest", "cannot be retargeted"),
+    ("select_fixed_missing_fixture", "missing pinned release fixture"),
+    ("select_fixed_missing_platform", "has no asset entry for platform linux-amd64"),
+    ("select_fixed_bad_sha", "no valid sha256 for platform linux-amd64"),
+):
+    assert rc(name) == 1, (name, rc(name), err(name))
+    p = load(name)
+    assert p["status"] == "blocked", (name, p)
+    assert needle in p["error"], (name, needle, p["error"])
+assert rc("select_fixed_conflict") == 2, err("select_fixed_conflict")
+assert "conflicts with --scenario previous-release-to-current" in err("select_fixed_conflict")
+
 # explicit overrides (metadata-resolved and fully explicit offline)
 assert rc("select_override_meta") == 0, err("select_override_meta")
 p = load("select_override_meta")
@@ -458,6 +558,19 @@ p = load("harness_print_default")
 assert p["scenario"] == "fixed-historical-regression-pair"
 assert p["previous"] == "v0.3.30" and p["current"] == "v0.3.31"
 assert p["baseline"] == "fixed-baseline-v0.3.30-v0.3.31" and p["supportWindow"] is None
+assert p == fixed_plan
+assert rc("harness_print_fixed_flag") == 0, err("harness_print_fixed_flag")
+assert load("harness_print_fixed_flag") == fixed_plan
+assert rc("harness_print_fixed_scenario") == 0, err("harness_print_fixed_scenario")
+assert load("harness_print_fixed_scenario") == fixed_plan
+assert rc("harness_print_fixed_override_same") == 0, err("harness_print_fixed_override_same")
+p = load("harness_print_fixed_override_same")
+assert p["scenario"] == "fixed-historical-regression-pair"
+assert p["selection"]["mode"] == "fixed-baseline"
+assert p["selection"]["overrides"] == {
+    "previous": "v0.3.30", "current": "v0.3.31", "oldestSupported": None,
+}, p
+assert p["baseline"] == "fixed-baseline-v0.3.30-v0.3.31" and p["supportWindow"] is None
 
 assert rc("harness_print_manual") == 0, err("harness_print_manual")
 p = load("harness_print_manual")
@@ -477,6 +590,14 @@ assert rc("harness_moving_blocked") == 1, err("harness_moving_blocked")
 assert "missing pinned release fixture" in err("harness_moving_blocked")
 assert rc("harness_fixed_retarget") == 1, err("harness_fixed_retarget")
 assert "pinned" in err("harness_fixed_retarget")
+assert rc("harness_fixed_conflict") == 1, err("harness_fixed_conflict")
+assert "conflicts with --scenario previous-release-to-current" in err("harness_fixed_conflict")
+assert rc("harness_fixed_retarget_current") == 1, err("harness_fixed_retarget_current")
+assert "pinned" in err("harness_fixed_retarget_current")
+assert rc("harness_fixed_retarget_oldest") == 1, err("harness_fixed_retarget_oldest")
+assert "does not accept --oldest-supported" in err("harness_fixed_retarget_oldest")
+assert rc("harness_fixed_missing_fixture") == 1, err("harness_fixed_missing_fixture")
+assert "missing release fixture" in err("harness_fixed_missing_fixture")
 
 # prepare-only end-to-end result schema (version 1 + bead still intact)
 assert rc("harness_prepare_moving") == 0, err("harness_prepare_moving")
@@ -505,5 +626,17 @@ assert r["previous"] == "v0.3.30" and r["current"] == "v0.3.31"
 assert len(r["lifecycle"]["assets"]) == 2
 assert all(a["status"] == "pass" for a in r["lifecycle"]["assets"])
 
-print("compat-matrix-select-test: OK (discovery, scenarios, overrides, failures, harness integration)")
+assert rc("harness_prepare_fixed_offline") == 0, err("harness_prepare_fixed_offline")
+with open(os.path.join(out, "harness_fixed_offline_results.json"), encoding="utf-8") as fh:
+    r = json.load(fh)
+assert r["status"] == "pass", r.get("error")
+assert r["scenario"] == "fixed-historical-regression-pair"
+assert r["selection"]["mode"] == "fixed-baseline"
+assert r["supportWindow"] is None
+assert r["baseline"] == "fixed-baseline-v0.3.30-v0.3.31"
+assert r["previous"] == "v0.3.30" and r["current"] == "v0.3.31"
+assert len(r["lifecycle"]["assets"]) == 2
+assert all(a["status"] == "pass" and a["checksumVerified"] and a["fixtureVerified"] for a in r["lifecycle"]["assets"])
+
+print("compat-matrix-select-test: OK (discovery, scenarios, fixed baseline, overrides, failures, harness integration)")
 PY

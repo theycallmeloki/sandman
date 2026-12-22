@@ -33,7 +33,9 @@ usage: scripts/compat-matrix.sh [flags]
                               historical-backup-to-current, or
                               fixed-historical-regression-pair
   --fixed-baseline            alias for fixed-historical-regression-pair
-                              (the default when no tags/scenario are given)
+                              (the default when no tags/scenario are given;
+                              validates pinned fixtures offline, never reads
+                              release metadata, and refuses retargeting)
   --previous TAG              previous/older release tag override (fixed default v0.3.30)
   --current TAG               current release tag override (fixed default v0.3.31)
   --oldest-supported TAG      oldest-supported release tag override (N-2 role)
@@ -194,7 +196,7 @@ case "$SCENARIO" in
   ''|previous-release-to-current|oldest-supported-to-current|current-daemon-previous-worker|previous-daemon-current-worker|historical-backup-to-current|fixed-historical-regression-pair) ;;
   *) fail "invalid --scenario: $SCENARIO (try --help)" ;;
 esac
-if [ "$OLDEST_EXPLICIT" -eq 1 ] && [ "$SCENARIO_FLAG_SET" -eq 0 ]; then
+if [ "$OLDEST_EXPLICIT" -eq 1 ] && [ "$SCENARIO_FLAG_SET" -eq 0 ] && [ "$FIXED_BASELINE_FLAG" -eq 0 ]; then
   fail "--oldest-supported requires --scenario"
 fi
 if [ "$FIXED_BASELINE_FLAG" -eq 1 ]; then
@@ -227,6 +229,27 @@ if [ -z "$PLATFORM" ]; then
   PLATFORM="${os}-${arch}"
 fi
 printf '%s' "$PLATFORM" | grep -Eq '^[a-z0-9]+-[a-z0-9_]+$' || fail "invalid --platform: $PLATFORM"
+
+# ---- release fixture helpers (offline selection + acquisition) ------------
+
+fixture_expected_sha() { # file tag platform
+  local f=$1 tag=$2 plat=$3
+  [ -f "$f" ] || return 1
+  grep -Eq '"format"[[:space:]]*:[[:space:]]*"sandman-release-fixture"' "$f" || return 1
+  grep -Eq '"version"[[:space:]]*:[[:space:]]*1([[:space:]]*,|[[:space:]]*$)' "$f" || return 1
+  grep -Eq "\"tag\"[[:space:]]*:[[:space:]]*\"${tag}\"" "$f" || return 1
+  awk -v plat="$plat" '
+    $0 ~ ("^[[:space:]]*\"" plat "\"[[:space:]]*:[[:space:]]*\\{") { inblock=1; next }
+    inblock && /"sha256"[[:space:]]*:/ {
+      if (match($0, /"[0-9a-f]{64}"/)) { print substr($0, RSTART+1, RLENGTH-2); exit }
+    }
+    inblock && /^[[:space:]]*}/ { inblock=0 }
+  ' "$f"
+}
+
+fixture_version_number() {
+  sed -n 's/.*"versionNumber"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1" | head -n 1
+}
 
 # ---- scenario/release selection -------------------------------------------
 
@@ -302,6 +325,23 @@ if [ "$USE_SELECTOR" -eq 0 ]; then
     SELECTION_SOURCE="fixed-baseline"
     BASELINE_JSON='"fixed-baseline-v0.3.30-v0.3.31"'
     SUPPORT_WINDOW_JSON="null"
+    # Fixed baseline fixture checks are offline: the pinned pair must have
+    # valid release fixtures for the selected platform, with no metadata
+    # discovery or network access.
+    for fixed_tag in "$PREV_TAG" "$CURR_TAG"; do
+      fixed_fixture="$FIXTURES_DIR/release-${fixed_tag}.json"
+      if [ ! -f "$fixed_fixture" ]; then
+        fail "missing release fixture: $fixed_fixture (fixed baseline ${PREV_TAG} -> ${CURR_TAG})"
+      fi
+      fixed_version=$(fixture_version_number "$fixed_fixture")
+      if [ -n "$fixed_version" ] && [ "$fixed_version" != "${fixed_tag#v}" ]; then
+        fail "release fixture $fixed_fixture versionNumber=$fixed_version does not match tag $fixed_tag"
+      fi
+      fixed_sha=$(fixture_expected_sha "$fixed_fixture" "$fixed_tag" "$PLATFORM" || true)
+      if [ -z "$fixed_sha" ]; then
+        fail "release fixture $fixed_fixture has no valid sha256 for platform $PLATFORM (fixed baseline ${PREV_TAG} -> ${CURR_TAG})"
+      fi
+    done
   else
     # Legacy explicit --previous/--current override behavior (no metadata fetch).
     SELECTION_MODE="explicit-manual"
@@ -502,25 +542,6 @@ emit_json_array() {
 }
 
 # ---- release fixtures/download/verify ------------------------------------
-
-fixture_expected_sha() { # file tag platform
-  local f=$1 tag=$2 plat=$3
-  [ -f "$f" ] || return 1
-  grep -Eq '"format"[[:space:]]*:[[:space:]]*"sandman-release-fixture"' "$f" || return 1
-  grep -Eq '"version"[[:space:]]*:[[:space:]]*1([[:space:]]*,|[[:space:]]*$)' "$f" || return 1
-  grep -Eq "\"tag\"[[:space:]]*:[[:space:]]*\"${tag}\"" "$f" || return 1
-  awk -v plat="$plat" '
-    $0 ~ ("^[[:space:]]*\"" plat "\"[[:space:]]*:[[:space:]]*\\{") { inblock=1; next }
-    inblock && /"sha256"[[:space:]]*:/ {
-      if (match($0, /"[0-9a-f]{64}"/)) { print substr($0, RSTART+1, RLENGTH-2); exit }
-    }
-    inblock && /^[[:space:]]*}/ { inblock=0 }
-  ' "$f"
-}
-
-fixture_version_number() {
-  sed -n 's/.*"versionNumber"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1" | head -n 1
-}
 
 record_asset() {
   # role tag asset url checksum_url cache_hit downloaded checksum_sha fixture_sha
