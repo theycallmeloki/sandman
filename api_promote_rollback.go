@@ -48,7 +48,7 @@ func rollbackUnavailableErr(reason, format string, args ...any) *promotionAPIErr
 // operation records and the live destination head; the target revision is
 // validated for finished state, repository membership, and complete readable
 // content-addressed evidence.
-func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, destRef promotion.DestinationRef) (client.PromotionPlan, *promotionAPIError) {
+func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, destRef promotion.DestinationRef, resolvedPolicy ...promotion.PolicyResolution) (client.PromotionPlan, *promotionAPIError) {
 	if destRef.Bare || destRef.Repo == "" {
 		return client.PromotionPlan{}, promotionErr(http.StatusBadRequest, "invalid_destination_ref",
 			"rollback destination must be repo@branch")
@@ -62,9 +62,15 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 	if apiErr != nil {
 		return client.PromotionPlan{}, apiErr
 	}
-	policyRes, envPolicyErr := d.resolvePromotionEnvironmentPolicy(destRepo, req.ValidationPolicy, req.AllowEmpty, false)
-	if envPolicyErr != nil {
-		return client.PromotionPlan{}, envPolicyErr
+	var policyRes promotion.PolicyResolution
+	if len(resolvedPolicy) > 0 {
+		policyRes = resolvedPolicy[0]
+	} else {
+		var envPolicyErr *promotionAPIError
+		policyRes, envPolicyErr = d.resolvePromotionEnvironmentPolicy(destRepo, req.ValidationPolicy, req.AllowEmpty, false)
+		if envPolicyErr != nil {
+			return client.PromotionPlan{}, envPolicyErr
+		}
 	}
 	req.ValidationPolicy = policyRes.ValidationPolicy
 	req.AllowEmpty = policyRes.AllowEmpty
@@ -298,10 +304,10 @@ func (d *daemon) applyRollbackPromotion(req client.PromotionApplyRequest) (clien
 		}
 		return d.handleExistingPromotionLocked(existing, req)
 	}
-	return d.applyNewRollbackLocked(req, destRef, requestHash, promoID)
+	return d.applyNewRollbackLocked(req, destRef, requestHash, promoID, policyRes)
 }
 
-func (d *daemon) applyNewRollbackLocked(req client.PromotionApplyRequest, destRef promotion.DestinationRef, requestHash, promoID string) (client.PromotionRecord, *promotionAPIError) {
+func (d *daemon) applyNewRollbackLocked(req client.PromotionApplyRequest, destRef promotion.DestinationRef, requestHash, promoID string, policyRes promotion.PolicyResolution) (client.PromotionRecord, *promotionAPIError) {
 	plan, apiErr := d.buildRollbackPromotionPlan(client.PromotionPlanRequest{
 		Action:           promotion.ActionRollback,
 		Destination:      req.Destination,
@@ -310,7 +316,7 @@ func (d *daemon) applyNewRollbackLocked(req client.PromotionApplyRequest, destRe
 		DownstreamPolicy: req.DownstreamPolicy,
 		AllowEmpty:       req.AllowEmpty,
 		MaxDiffFiles:     promotion.DefaultMaxDiffFiles,
-	}, destRef)
+	}, destRef, policyRes)
 	if apiErr != nil {
 		// Selection/evidence/ref-resolution refusals happen before record
 		// reservation and therefore create no audit record.

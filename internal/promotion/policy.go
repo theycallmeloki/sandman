@@ -2,6 +2,7 @@ package promotion
 
 import (
 	"fmt"
+	"strings"
 
 	"sandman/client"
 )
@@ -68,6 +69,21 @@ func EffectiveValidationPolicy(envPolicy, requested string) string {
 		return PolicyRequire
 	}
 	return requested
+}
+
+// NormalizeRequestValidationPolicy validates and canonicalizes an optional
+// request-level validation policy. An omitted policy stays empty so callers
+// can apply the destination environment policy before defaulting to require;
+// whitespace or any other unknown value is refused as invalid.
+func NormalizeRequestValidationPolicy(raw string) (string, error) {
+	policy, err := NormalizeValidationPolicy(raw)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
+	return policy, nil
 }
 
 // ResolveDestinationPolicy computes the effective validation policy,

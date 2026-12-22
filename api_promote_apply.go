@@ -322,13 +322,11 @@ func decodePromotionApplyRequest(r *http.Request) (client.PromotionApplyRequest,
 			return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "expectedPlanHash must be a 64-hex lowercase SHA-256 hash")
 		}
 	}
-	policy, err := promotion.NormalizeValidationPolicy(req.ValidationPolicy)
+	policy, err := promotion.NormalizeRequestValidationPolicy(req.ValidationPolicy)
 	if err != nil {
 		return req, nil, promotionErr(http.StatusBadRequest, "invalid_validation_policy", "%s", err.Error())
 	}
-	if strings.TrimSpace(req.ValidationPolicy) != "" {
-		req.ValidationPolicy = policy
-	}
+	req.ValidationPolicy = policy
 	downstreamPolicy, derr := promotion.NormalizeDownstreamPolicy(req.DownstreamPolicy)
 	if derr != nil {
 		return req, nil, promotionErr(http.StatusBadRequest, "invalid_downstream_policy", "%s", derr.Error())
@@ -372,11 +370,13 @@ func (d *daemon) applyPromotionRequest(req client.PromotionApplyRequest, overrid
 	if policyRepo == "" {
 		policyRepo = srcRef.Repo
 	}
+	var resolvedPolicy *promotion.PolicyResolution
 	if policyRepo != "" {
 		policyRes, policyErr := d.resolvePromotionEnvironmentPolicy(policyRepo, req.ValidationPolicy, req.AllowEmpty, normOverride != nil)
 		if policyErr != nil {
 			return client.PromotionRecord{}, policyErr
 		}
+		resolvedPolicy = &policyRes
 		req.ValidationPolicy = policyRes.ValidationPolicy
 		req.AllowEmpty = policyRes.AllowEmpty
 	} else if req.ValidationPolicy == "" {
@@ -436,7 +436,7 @@ func (d *daemon) applyPromotionRequest(req client.PromotionApplyRequest, overrid
 		}
 		return d.handleExistingPromotionLocked(existing, req)
 	}
-	return d.applyNewPromotionLocked(req, srcRef, destRef, requestHash, promoID, normOverride)
+	return d.applyNewPromotionLocked(req, srcRef, destRef, requestHash, promoID, normOverride, resolvedPolicy)
 }
 
 func (d *daemon) handleExistingPromotionLocked(existing client.PromotionRecord, req client.PromotionApplyRequest) (client.PromotionRecord, *promotionAPIError) {
@@ -482,8 +482,8 @@ func (d *daemon) promotionInjectedFault(step string, rec *client.PromotionRecord
 	return nil
 }
 
-func (d *daemon) applyNewPromotionLocked(req client.PromotionApplyRequest, srcRef promotion.SourceRef, destRef promotion.DestinationRef, requestHash, promoID string, override *client.PromotionOverrideRequest) (client.PromotionRecord, *promotionAPIError) {
-	plan, apiErr := d.buildPromotionPlan(client.PromotionPlanRequest{
+func (d *daemon) applyNewPromotionLocked(req client.PromotionApplyRequest, srcRef promotion.SourceRef, destRef promotion.DestinationRef, requestHash, promoID string, override *client.PromotionOverrideRequest, resolvedPolicy *promotion.PolicyResolution) (client.PromotionRecord, *promotionAPIError) {
+	planReq := client.PromotionPlanRequest{
 		Action:           promotion.ActionPromote,
 		Source:           req.Source,
 		Destination:      req.Destination,
@@ -491,7 +491,14 @@ func (d *daemon) applyNewPromotionLocked(req client.PromotionApplyRequest, srcRe
 		AllowEmpty:       req.AllowEmpty,
 		MaxDiffFiles:     promotion.DefaultMaxDiffFiles,
 		Override:         override,
-	}, srcRef, destRef)
+	}
+	var plan client.PromotionPlan
+	var apiErr *promotionAPIError
+	if resolvedPolicy != nil {
+		plan, apiErr = d.buildPromotionPlan(planReq, srcRef, destRef, *resolvedPolicy)
+	} else {
+		plan, apiErr = d.buildPromotionPlan(planReq, srcRef, destRef)
+	}
 	if apiErr != nil {
 		// Plan/evidence/ref-resolution refusals happen before record
 		// reservation and therefore create no audit record (ADR 0004 §4.6).

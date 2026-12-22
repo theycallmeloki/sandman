@@ -356,35 +356,6 @@ func promotionCommitLifecycle(rec *store.CommitRec) string {
 	return disposition.LifecycleOpen
 }
 
-func dispositionLifecycleCompatible(disp, actual string) bool {
-	if disp == actual {
-		return true
-	}
-	// A discarded commit is cleanup acknowledgement of an abandoned managed
-	// commit; the producer disposition remains the immutable abandonment.
-	if disp == disposition.LifecycleAbandoned && actual == client.CommitLifecycleDiscarded {
-		return true
-	}
-	return false
-}
-
-func dispositionQualityOutcome(state string) string {
-	switch state {
-	case disposition.QualityPassed:
-		return quality.OutcomePassed
-	case disposition.QualityFailed:
-		return quality.OutcomeFailed
-	case disposition.QualityAbsentPolicy:
-		return quality.OutcomeAbsentPolicy
-	case disposition.QualityWrongRevision:
-		return quality.OutcomeWrongRevision
-	case disposition.QualityMismatchedHash:
-		return quality.OutcomeMismatchedHash
-	default:
-		return quality.OutcomeUnavailable
-	}
-}
-
 func dispositionQualityContract(rec *disposition.Record) *client.PromotionQualityContract {
 	if rec == nil {
 		return nil
@@ -438,7 +409,7 @@ func (d *daemon) dispositionSynthesizedProducer(rec *disposition.Record, sourceC
 		}
 	}
 	partial := rec.Execution.Datums.PartialOutput || rec.Completeness == disposition.CompletenessPartial
-	qstate := dispositionQualityOutcome(rec.Quality.EvidenceState)
+	qstate := quality.NormalizeEvidenceState(rec.Quality.EvidenceState)
 	pj := client.PromotionProducerJob{
 		JobID:                   jobID,
 		Pipeline:                rec.Producer.Pipeline,
@@ -513,355 +484,55 @@ func dispositionIssueProducer(issue promotionDispositionIssue, sourceCommit stri
 	}
 }
 
-func dispositionReasonCodes(rec *disposition.Record) []string {
-	if rec == nil {
-		return nil
-	}
-	out := make([]string, 0, len(rec.BlockingReasons)+1)
-	out = append(out, rec.BlockingReasons...)
-	if rec.Completeness != disposition.CompletenessComplete && rec.Reason.Code != "" {
-		out = append(out, rec.Reason.Code)
-	}
-	return out
-}
-
-func addDispositionReasons(rec *disposition.Record, add func(string)) {
-	for _, r := range dispositionReasonCodes(rec) {
-		r = strings.TrimSpace(r)
-		if r == "" || len(r) > 128 {
-			continue
-		}
-		add(r)
-	}
-}
-
-// evaluateProducerDisposition combines durable disposition evidence with the
-// surviving commit/job/assessment evidence for one producer. It never returns
-// an eligible result for a managed producer whose disposition is missing,
-// unreadable, unsupported, conflicting, mismatched, unknown, failed, partial,
-// or abandoned.
+// evaluateProducerDisposition adapts durable scan/job/assessment evidence
+// into the authoritative pure promotion disposition gate. The gate itself
+// lives in internal/promotion; this adapter only resolves daemon I/O.
 func (d *daemon) evaluateProducerDisposition(sourceRec *store.CommitRec, scan promotionDispositionScan, pj *client.PromotionProducerJob, jobRec *jobRec, assessmentRec *assessment.Assessment) (blocked bool, status string, reasons []string, detail string) {
 	if pj == nil || sourceRec == nil {
 		return false, "", nil, ""
 	}
 	jobID := pj.JobID
-	var addList []string
-	add := func(code string) {
-		if code == "" {
-			return
-		}
-		for _, existing := range addList {
-			if existing == code {
-				return
-			}
-		}
-		addList = append(addList, code)
-	}
 	issues := scan.issuesForJob(jobID)
-	recs := scan.validForJob(jobID)
-	if len(issues) > 0 {
-		for _, issue := range issues {
-			add(issue.Code)
-			if issue.Reason != "" {
-				detail = joinNonEmpty(detail, "; ", issue.Code+": "+issue.Reason)
-			}
-		}
-		status = promotion.OutcomeUnavailable
-		sort.Strings(addList)
-		return true, status, addList, detail
+	gateIssues := make([]promotion.DispositionGateIssue, 0, len(issues))
+	for _, issue := range issues {
+		gateIssues = append(gateIssues, promotion.DispositionGateIssue{Code: issue.Code, Reason: issue.Reason})
 	}
-	if len(recs) > 1 {
-		add("producer_disposition_conflict")
-		return true, promotion.OutcomeUnavailable, addList, "multiple durable producer dispositions exist for this producer"
-	}
-	if len(recs) == 0 {
-		add("producer_disposition_missing")
-		if !pj.ProducerRecordAvailable {
-			add("producer_state_missing")
-			add("producer_record_deleted")
-		}
-		return true, promotion.OutcomeUnavailable, addList, "required durable producer disposition is missing for managed output revision"
-	}
-	rec := recs[0]
-	if rec.OutputCommit != sourceRec.ID || rec.Repo != sourceRec.Repo {
-		add("producer_disposition_mismatch")
-		detail = joinNonEmpty(detail, "; ", "producer disposition subject does not match the source revision")
-	}
-	if dispositionRecordJobID(rec) != jobID {
-		add("producer_disposition_mismatch")
-		detail = joinNonEmpty(detail, "; ", "producer disposition job identity does not match the producer")
-	}
-	if rec.Ownership != disposition.OwnershipManaged {
-		add("producer_disposition_mismatch")
-		detail = joinNonEmpty(detail, "; ", "producer disposition ownership is not managed for a managed output revision")
-	}
-	if !pj.ProducerRecordAvailable {
-		add("producer_record_deleted")
-	}
-	if pj.OutputCommit != "" && pj.OutputCommit != rec.OutputCommit {
-		add("producer_disposition_mismatch")
-		detail = joinNonEmpty(detail, "; ", "producer disposition output commit does not match the producer job")
-	}
-	if pj.Pipeline != "" && rec.Producer.Pipeline != "" && pj.Pipeline != rec.Producer.Pipeline {
-		add("producer_disposition_mismatch")
-		detail = joinNonEmpty(detail, "; ", "producer disposition pipeline does not match the producer job")
-	}
-	if pj.PipelineVersion != 0 && rec.Producer.PipelineVersion != 0 && pj.PipelineVersion != rec.Producer.PipelineVersion {
-		add("producer_disposition_mismatch")
-		detail = joinNonEmpty(detail, "; ", "producer disposition pipeline version does not match the producer job")
-	}
-	// Commit identity digest, when recorded, must still bind the commit record.
-	if rec.Digests.Commit != nil && *rec.Digests.Commit != "" {
-		if current := dispositionCommitDigestValue(sourceRec); current != "" && current != *rec.Digests.Commit {
-			add("producer_disposition_mismatch")
-			detail = joinNonEmpty(detail, "; ", "producer disposition commit digest does not match the durable commit record")
-		}
-	}
-	// Job anchors and terminal state must agree with the disposition when the
-	// job record survives.
-	if jobRec != nil {
-		if jobRec.DispositionID != "" && jobRec.DispositionID != rec.ID {
-			add("producer_disposition_conflict")
-			detail = joinNonEmpty(detail, "; ", "job dispositionId anchor does not match the durable disposition record")
-		}
-		if jobRec.DispositionHash != "" && jobRec.DispositionHash != rec.RecordHash {
-			add("producer_disposition_conflict")
-			detail = joinNonEmpty(detail, "; ", "job dispositionHash anchor does not match the durable disposition record")
-		}
-		if jobRec.State != "" && rec.Execution.State != "" && jobRec.State != rec.Execution.State {
-			add("producer_disposition_mismatch")
-			detail = joinNonEmpty(detail, "; ", "producer disposition execution state does not match the durable job record")
-		}
-	}
-	if assessmentRec != nil {
-		if assessmentRec.Subject.JobID != "" && assessmentRec.Subject.JobID != jobID {
-			add("producer_disposition_mismatch")
-			detail = joinNonEmpty(detail, "; ", "producer disposition and revision assessment job identities differ")
-		}
-		if assessmentRec.Subject.OutputCommit != "" && assessmentRec.Subject.OutputCommit != rec.OutputCommit {
-			add("producer_disposition_mismatch")
-			detail = joinNonEmpty(detail, "; ", "producer disposition and revision assessment output commits differ")
-		}
-		if assessmentRec.Execution.State != "" && rec.Execution.State != "" &&
-			assessmentRec.Execution.State != rec.Execution.State {
-			add("producer_disposition_mismatch")
-			detail = joinNonEmpty(detail, "; ", "producer disposition execution state does not match the revision assessment")
-		}
-		if assessmentRec.Execution.Outcome != "" && rec.Execution.Outcome != "" {
-			wantOutcome := assessment.OutcomeSuccess
-			switch rec.Execution.State {
-			case disposition.StateFailure:
-				if rec.Execution.Datums.PartialOutput || rec.Completeness == disposition.CompletenessPartial {
-					wantOutcome = assessment.OutcomePartial
-				} else {
-					wantOutcome = assessment.OutcomeFailure
-				}
-			case disposition.StateKilled, disposition.StateSkipped:
-				wantOutcome = assessment.OutcomeFailure
-			}
-			if assessmentRec.Execution.Outcome != wantOutcome {
-				add("producer_disposition_mismatch")
-				detail = joinNonEmpty(detail, "; ", "producer disposition execution outcome does not match the revision assessment")
-			}
-		}
-	}
-	// Commit lifecycle cross-check. A disposition may never claim a published
-	// finished revision when the durable commit is abandoned/retained/open, or
-	// vice versa.
 	actualLifecycle := promotionCommitLifecycle(sourceRec)
-	dispLifecycle := rec.Publication.OutputCommitLifecycle
-	if !dispositionLifecycleCompatible(dispLifecycle, actualLifecycle) {
-		add("producer_disposition_mismatch")
-		detail = joinNonEmpty(detail, "; ", "producer disposition publication lifecycle does not match the managed output commit")
-	}
-	if rec.Publication.Outcome == disposition.PubPublished {
-		if dispLifecycle != disposition.LifecycleFinished || actualLifecycle != disposition.LifecycleFinished {
-			add("producer_disposition_mismatch")
-			detail = joinNonEmpty(detail, "; ", "producer disposition claims a published revision whose output commit is not finished")
-		}
-	} else if rec.Publication.Outcome == disposition.PubRetained {
-		if dispLifecycle != disposition.LifecycleRetained {
-			add("producer_disposition_mismatch")
-			detail = joinNonEmpty(detail, "; ", "producer disposition retention does not match its lifecycle")
-		}
-	} else if rec.Publication.Outcome == disposition.PubSuppressed || rec.Publication.Outcome == disposition.PubQuarantined {
-		if dispLifecycle != disposition.LifecycleAbandoned {
-			add("producer_disposition_mismatch")
-			detail = joinNonEmpty(detail, "; ", "producer disposition non-publication does not match its lifecycle")
-		}
-	} else {
-		add("producer_disposition_mismatch")
-		detail = joinNonEmpty(detail, "; ", "producer disposition publication outcome is unknown")
+	in := promotion.DispositionGateInput{
+		JobID:                   jobID,
+		ProducerOutputCommit:    pj.OutputCommit,
+		ProducerPipeline:        pj.Pipeline,
+		ProducerPipelineVersion: pj.PipelineVersion,
+		ProducerRecordAvailable: pj.ProducerRecordAvailable,
+		SourceRepo:              sourceRec.Repo,
+		SourceCommit:            sourceRec.ID,
+		Issues:                  gateIssues,
+		Records:                 scan.validForJob(jobID),
+		CommitLifecycle:         actualLifecycle,
+		CurrentCommitDigest:     dispositionCommitDigestValue(sourceRec),
 	}
 	if actualLifecycle != disposition.LifecycleFinished {
 		if head, err := d.store.BranchHead(sourceRec.Repo, sourceRec.Branch); err == nil && head == sourceRec.ID {
-			add("producer_disposition_mismatch")
-			detail = joinNonEmpty(detail, "; ", "producer disposition is non-publishing but the managed output commit advanced the branch")
+			in.BranchHeadMatchesSource = true
 		}
 	}
-
-	negative := false
-	failedStatus := false
-	addNegative := func(code string) {
-		add(code)
-		negative = true
-		failedStatus = true
-	}
-	addBlocking := func() {
-		addDispositionReasons(rec, add)
-	}
-	switch rec.Completeness {
-	case disposition.CompletenessComplete:
-		if rec.Execution.State != disposition.StateSuccess {
-			add("producer_disposition_mismatch")
-			switch rec.Execution.State {
-			case disposition.StateFailure:
-				addNegative("producer_failed")
-			case disposition.StateKilled:
-				addNegative("producer_killed")
-			case disposition.StateSkipped:
-				addNegative("producer_skipped")
-			default:
-				add("producer_state_" + rec.Execution.State)
-			}
-		}
-		if rec.Execution.Outcome != "success" {
-			add("producer_disposition_mismatch")
-		}
-		if rec.Execution.Datums.PartialOutput {
-			add("producer_disposition_mismatch")
-			addNegative("partial_output")
-			addNegative("producer_failed")
-		}
-		if rec.Publication.Outcome != disposition.PubPublished || dispLifecycle != disposition.LifecycleFinished {
-			addNegative("not_published")
-		}
-		switch rec.Quality.EvidenceState {
-		case disposition.QualityPassed, disposition.QualityAbsentPolicy:
-		case disposition.QualityFailed:
-			add("producer_disposition_mismatch")
-			addNegative("quality_rejected")
-		case disposition.QualityUnavailable:
-			add("quality_evidence_unavailable")
-		case disposition.QualityWrongRevision:
-			add("quality_evidence_wrong_revision")
-		case disposition.QualityMismatchedHash:
-			add("quality_evidence_mismatched_hash")
-		default:
-			add("producer_disposition_unknown")
-			add("quality_evidence_unavailable")
-		}
-	case disposition.CompletenessPartial:
-		addNegative("partial_output")
-		addNegative("producer_failed")
-		addBlocking()
-		if rec.Publication.Outcome != disposition.PubPublished && rec.Publication.Outcome != disposition.PubRetained &&
-			rec.Publication.Outcome != disposition.PubQuarantined {
-			addNegative("not_published")
-		}
-	case disposition.CompletenessFailed:
-		addBlocking()
-		if rec.Execution.Datums.PartialOutput {
-			addNegative("partial_output")
-			addNegative("producer_failed")
-		}
-		if len(rec.BlockingReasons) == 0 && rec.Reason.Code == "" {
-			addNegative("producer_failed")
-		}
-		if rec.Publication.Outcome != disposition.PubPublished && rec.Publication.Outcome != disposition.PubRetained {
-			add("not_published")
-		}
-		if rec.Quality.EvidenceState == disposition.QualityFailed {
-			add("quality_rejected")
-		}
-		// Completeness failed means the producer is ineligible even if its
-		// blockingReasons only carry a quality/disposition code.
-		negative = true
-		failedStatus = true
-	case disposition.CompletenessAbandoned:
-		addBlocking()
-		if rec.Execution.State == disposition.StateKilled {
-			add("producer_killed")
-		}
-		if rec.Reason.Code == "producer_cancelled" || rec.Execution.State == disposition.StateKilled {
-			if rec.Reason.Code == "producer_cancelled" {
-				add("producer_cancelled")
-			}
-		}
-		if rec.Publication.Outcome != disposition.PubPublished {
-			add("not_published")
-		}
-		negative = true
-		failedStatus = true
-	case disposition.CompletenessUnknown:
-		add("producer_disposition_unknown")
-		addBlocking()
-		if rec.Execution.State != "" && rec.Execution.State != disposition.StateSuccess && rec.Execution.State != disposition.StateUnknown && rec.Execution.State != disposition.StateMissing {
-			switch rec.Execution.State {
-			case disposition.StateFailure:
-				add("producer_failed")
-			case disposition.StateKilled:
-				add("producer_killed")
-			case disposition.StateSkipped:
-				add("producer_skipped")
-			}
-		}
-		if !pj.ProducerRecordAvailable {
-			add("producer_record_deleted")
-		}
-	default:
-		add("producer_disposition_unknown")
-	}
-	if negative {
-		// Preserve explicit state failure codes even for failed completeness.
-		switch rec.Execution.State {
-		case disposition.StateFailure:
-			add("producer_failed")
-		case disposition.StateKilled:
-			add("producer_killed")
-		case disposition.StateSkipped:
-			add("producer_skipped")
+	if jobRec != nil {
+		in.Job = &promotion.DispositionGateJob{
+			Present:         true,
+			State:           jobRec.State,
+			DispositionID:   jobRec.DispositionID,
+			DispositionHash: jobRec.DispositionHash,
 		}
 	}
-	if failedStatus || negative {
-		status = promotion.OutcomeFailed
-	} else if status == "" {
-		status = promotion.OutcomeUnavailable
-	} else {
-		status = promotion.OutcomeUnavailable
+	if assessmentRec != nil {
+		in.Assessment = &promotion.DispositionGateAssessment{
+			Present:             true,
+			SubjectJobID:        assessmentRec.Subject.JobID,
+			SubjectOutputCommit: assessmentRec.Subject.OutputCommit,
+			ExecutionState:      assessmentRec.Execution.State,
+			ExecutionOutcome:    assessmentRec.Execution.Outcome,
+		}
 	}
-	if len(addList) == 0 {
-		return false, "", nil, ""
-	}
-	sort.Strings(addList)
-	if detail == "" {
-		detail = "producer disposition blocks promotion: " + strings.Join(addList, ", ")
-	}
-	return true, status, addList, detail
-}
-
-func joinNonEmpty(a, sep, b string) string {
-	if a == "" {
-		return b
-	}
-	if b == "" {
-		return a
-	}
-	return a + sep + b
-}
-
-// dispositionJobRecord loads the durable job record only when the caller did
-// not already have it; a missing/corrupt record is reported as unavailable.
-func dispositionJobRecord(d *daemon, jobID string) (*jobRec, bool) {
-	if d == nil || jobID == "" {
-		return nil, false
-	}
-	rec, err := d.loadJobRec(jobID)
-	if err != nil {
-		return nil, false
-	}
-	if rec.OutputCommit == "" {
-		return rec, true
-	}
-	return rec, true
+	res := promotion.EvaluateDispositionGate(in)
+	return res.Blocked, res.Status, res.Reasons, res.Detail
 }

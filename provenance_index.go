@@ -27,7 +27,6 @@ import (
 	"strings"
 	"sync"
 
-	"sandman/client"
 	"sandman/internal/assessment"
 	"sandman/internal/provenance"
 	"sandman/internal/quality"
@@ -635,48 +634,21 @@ func normalizeProvenanceGaps(in []provenance.Gap) []provenance.Gap {
 }
 
 func aggregateProvenanceProducers(producers []provenance.Producer) (string, bool, string, []string, []string, []provenance.Reason) {
-	precedence := map[string]int{
-		provenance.ClassificationUnverified:      0,
-		provenance.ClassificationQualityRejected: 1,
-		provenance.ClassificationExecutionFailed: 2,
-		provenance.ClassificationNotPublished:    3,
-		provenance.ClassificationNoOutput:        4,
-		provenance.ClassificationProductionReady: 5,
-	}
-	bestClass := provenance.ClassificationProductionReady
-	bestRank := 999
-	eligible := len(producers) > 0
-	allPersisted := len(producers) > 0
-	anyAvailable := false
+	inputs := make([]assessment.ProducerAggregateInput, 0, len(producers))
 	for _, p := range producers {
-		cls := p.Assessment.Classification
-		if cls == "" {
-			cls = provenance.ClassificationUnverified
-		}
-		rank, ok := precedence[cls]
-		if !ok {
-			cls = provenance.ClassificationUnverified
-			rank = 0
-		}
-		if rank < bestRank {
-			bestRank = rank
-			bestClass = cls
-		}
-		if !p.Assessment.Available || !p.Assessment.ProductionEligible || cls != provenance.ClassificationProductionReady {
-			eligible = false
-		}
-		if p.Assessment.Available {
-			anyAvailable = true
-		}
-		if p.Assessment.Origin != provenance.OriginPersisted {
-			allPersisted = false
-		}
+		inputs = append(inputs, assessment.ProducerAggregateInput{
+			Classification:     p.Assessment.Classification,
+			Available:          p.Assessment.Available,
+			ProductionEligible: p.Assessment.ProductionEligible,
+			Persisted:          p.Assessment.Origin == provenance.OriginPersisted,
+		})
 	}
+	agg := assessment.AggregateProducers(inputs)
 	origin := provenance.OriginAbsent
 	switch {
-	case allPersisted:
+	case agg.AllPersisted:
 		origin = provenance.OriginPersisted
-	case anyAvailable:
+	case agg.AnyAvailable:
 		origin = provenance.OriginLegacyDerived
 	}
 	ids := []string{}
@@ -698,7 +670,7 @@ func aggregateProvenanceProducers(producers []provenance.Producer) (string, bool
 			})
 		}
 	}
-	return bestClass, eligible, origin, sortedUniqueCommits(ids), sortedUniqueCommits(hashes), reasons
+	return agg.Classification, agg.ProductionEligible, origin, sortedUniqueCommits(ids), sortedUniqueCommits(hashes), reasons
 }
 
 func cloneJobForProjection(rec jobRec) jobRec {
@@ -1165,20 +1137,7 @@ func (d *daemon) provenanceQualityFallback(rec *jobRec, reportAvailable, mirrorA
 	}
 	if rec.Quality != nil {
 		q.FailedChecks = append(q.FailedChecks, rec.Quality.FailedChecks...)
-		switch rec.Quality.State {
-		case client.QualityStatePassed:
-			q.EvidenceState = assessment.QualityPassed
-		case client.QualityStateFailed, client.QualityStateQuarantined, client.QualityStateQuarantineFailed:
-			q.EvidenceState = assessment.QualityFailed
-		case client.QualityStateUnavailable:
-			q.EvidenceState = assessment.QualityUnavailable
-		default:
-			if rec.Quality.Passed {
-				q.EvidenceState = assessment.QualityPassed
-			} else {
-				q.EvidenceState = assessment.QualityFailed
-			}
-		}
+		q.EvidenceState = quality.SummaryEvidenceState(rec.Quality.State, rec.Quality.Passed)
 	}
 	if reportAvailable {
 		if rep, err := quality.LoadReport(d.jobDir(rec.ID)); err == nil {

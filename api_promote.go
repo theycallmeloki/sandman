@@ -210,15 +210,11 @@ func decodePromotionPlanRequest(r *http.Request) (client.PromotionPlanRequest, *
 			return req, promotionErr(http.StatusBadRequest, "invalid_request", "promotionId must be a promo- promotion record id")
 		}
 	}
-	policy, err := promotion.NormalizeValidationPolicy(req.ValidationPolicy)
+	policy, err := promotion.NormalizeRequestValidationPolicy(req.ValidationPolicy)
 	if err != nil {
 		return req, promotionErr(http.StatusBadRequest, "invalid_validation_policy", "%s", err.Error())
 	}
-	// Preserve an omitted policy as empty so plan construction can inherit a
-	// destination workspace/environment policy before applying the default.
-	if strings.TrimSpace(req.ValidationPolicy) != "" {
-		req.ValidationPolicy = policy
-	}
+	req.ValidationPolicy = policy
 	downstreamPolicy, derr := promotion.NormalizeDownstreamPolicy(req.DownstreamPolicy)
 	if derr != nil {
 		return req, promotionErr(http.StatusBadRequest, "invalid_downstream_policy", "%s", derr.Error())
