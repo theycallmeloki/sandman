@@ -229,6 +229,13 @@ type ViewEntry struct {
 // segments) that produced its current content, in order.
 func (e ViewEntry) Parts() []ViewPart { return e.parts }
 
+// NewViewEntry constructs a ViewEntry from ordered parts. It is used by
+// dataset replication materialization to publish a verified origin view by
+// reference without re-reading or rewriting blob bytes.
+func NewViewEntry(parts []ViewPart) ViewEntry {
+	return ViewEntry{parts: append([]ViewPart(nil), parts...)}
+}
+
 // size is the accumulated byte count: an overwrite resets the sum, an
 // append adds to it (zero-byte parts are no-ops either way.
 func (e ViewEntry) Size() uint64 {

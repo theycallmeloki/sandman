@@ -62,6 +62,7 @@ import (
 	"sandman/internal/contracts"
 	"sandman/internal/events"
 	"sandman/internal/publication"
+	"sandman/internal/replication"
 	"sandman/internal/scheduler"
 )
 
@@ -172,6 +173,10 @@ type runtimeState struct {
 	// contractInitMu lazily initializes the dataset contract control-plane store.
 	contractInitMu sync.Mutex
 	contractStore  *contracts.Store
+	// replicationInitMu lazily initializes the cross-installation replication
+	// service and guards its one-time startup reconciliation.
+	replicationInitMu sync.Mutex
+	replicationSvc    *replication.Service
 	// eventInitMu lazily initializes the durable event log under stateinventory.RootEvents.
 	eventInitMu sync.Mutex
 	eventLog    *events.Log

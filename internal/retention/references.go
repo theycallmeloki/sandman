@@ -13,13 +13,14 @@ import (
 
 // Reachability source names, matching the GC plan JSON contract.
 const (
-	SourceBranchHeads       = "branch_heads"
-	SourceOpenCommits       = "open_commits"
-	SourceRecoveryJournals  = "recovery_journals"
-	SourcePendingDeliveries = "pending_deliveries"
-	SourceCommitRecords     = "commit_records"
-	SourceTags              = "tags"
-	SourceJobEvidence       = "job_evidence"
+	SourceBranchHeads        = "branch_heads"
+	SourceOpenCommits        = "open_commits"
+	SourceRecoveryJournals   = "recovery_journals"
+	SourcePendingDeliveries  = "pending_deliveries"
+	SourceCommitRecords      = "commit_records"
+	SourceTags               = "tags"
+	SourceJobEvidence        = "job_evidence"
+	SourceReplicationRecords = "replication_records"
 )
 
 // JobEvidenceRef is the blob evidence referenced by one durable job
@@ -87,6 +88,9 @@ type ReferencesInput struct {
 	Pipelines         []PipelineRef
 	PendingDeliveries []DeliveryRef
 	JobEvidence       []JobEvidenceRef
+	// ReplicationBlobs are blob digests protected by destination replica
+	// revision records and active source export pins.
+	ReplicationBlobs []string
 	// JobEvidenceUnavailable counts durable job records that could not be
 	// read or parsed to enumerate manifest/datum blob refs. When non-zero,
 	// blob reachability is incomplete: blob GC is deferred rather than risk
@@ -251,6 +255,17 @@ func BuildReferences(in ReferencesInput) ReferenceSet {
 	// not be reachable from any commit op. Treat every readable job record
 	// as a protection root so lineage, trace, compare, and failed-only
 	// replay evidence stay intact under GC.
+	if bySource[SourceReplicationRecords] == nil {
+		bySource[SourceReplicationRecords] = map[string]bool{}
+	}
+	for _, sha := range in.ReplicationBlobs {
+		if sha == "" {
+			continue
+		}
+		roots[SourceReplicationRecords]++
+		bySource[SourceReplicationRecords][sha] = true
+	}
+
 	for _, je := range in.JobEvidence {
 		roots[SourceJobEvidence]++
 		if bySource[SourceJobEvidence] == nil {
@@ -299,13 +314,14 @@ func (r ReferenceSet) Reachability(objectSizes map[string]int64) client.GCReacha
 		return out
 	}
 	return client.GCReachability{
-		BranchHeads:       summary(SourceBranchHeads),
-		OpenCommits:       summary(SourceOpenCommits),
-		RecoveryJournals:  summary(SourceRecoveryJournals),
-		PendingDeliveries: summary(SourcePendingDeliveries),
-		CommitRecords:     summary(SourceCommitRecords),
-		Tags:              summary(SourceTags),
-		JobEvidence:       summary(SourceJobEvidence),
+		BranchHeads:        summary(SourceBranchHeads),
+		OpenCommits:        summary(SourceOpenCommits),
+		RecoveryJournals:   summary(SourceRecoveryJournals),
+		PendingDeliveries:  summary(SourcePendingDeliveries),
+		CommitRecords:      summary(SourceCommitRecords),
+		Tags:               summary(SourceTags),
+		JobEvidence:        summary(SourceJobEvidence),
+		ReplicationRecords: summary(SourceReplicationRecords),
 	}
 }
 

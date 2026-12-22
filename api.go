@@ -156,6 +156,7 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerConnectorRoutes(mux)
 	d.registerContractRoutes(mux)
 	d.registerWorkspaceRoutes(mux)
+	d.registerReplicationRoutes(mux)
 	mux.HandleFunc("GET /api/v1/dag", d.instrument("dag.get", hErr(d.dagH)))
 	mux.HandleFunc("GET /api/v1/backup", d.instrument("backup", hErr(d.backupH)))
 	d.registerBackupScheduleRoutes(mux)
@@ -245,7 +246,18 @@ func (d *daemon) apiHandler() http.Handler {
 	})
 	var h http.Handler = mux
 	if d.auth.enabled() {
-		h = basicAuth(d.auth, h)
+		// Peer protocol endpoints under /api/v1/replication/v1/ use their
+		// own scoped read-only bearer grants (token hashes resolved at the
+		// service boundary); operator management routes under
+		// /api/v1/replication/ remain behind HTTP Basic Auth.
+		authWrapped := basicAuth(d.auth, h)
+		h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/v1/replication/v1/") {
+				mux.ServeHTTP(w, r)
+				return
+			}
+			authWrapped.ServeHTTP(w, r)
+		})
 	}
 	h = d.shutdownGate(h)
 	// audit outside auth: a rejected mutation attempt is still part of

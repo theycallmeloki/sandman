@@ -33,7 +33,7 @@ Related: [security/sandman-threat-model.md](security/sandman-threat-model.md),
 | Identity and access | One optional global HTTP Basic Auth credential on the HTTP surface; optional shared fleet worker token; workspace/environment ownership as an operational scope; write-only secret store. | Per-principal identity, roles, scoped tokens, OIDC, deny-by-default authorization, 401/403/404 boundary, `workspaces/access.json`, `identity/` state, principal audit attribution ([ADR 0015](m13-identity-access-design.md)). |
 | Approvals and risk gates | Same-repository branch-CAS promotion/rollback with validation policy, quality/quarantine gates, expected-head/plan pins, idempotency, immutable audit manifest, bounded audited override, and rollback evidence checks. | Runtime risk gates and principal-bound durable quorum approval stages; approval state root; `approvals_require_identity` fail-closed policy ([approvals design](m13-approvals-risk-gates-design.md)). |
 | Shared object storage | Authoritative local CAS, verified control-plane streaming, optional verified worker cache (disabled by default, 1 GiB default cap), locality scheduling (`placement-policy-v1`), source-only object-store connectors. | Shared read-only object mirror, worker-to-worker digest reads, new peer listener/credentials; gated by [ADR 0014](adr/0014-transfer-and-locality-decision.md#decision-gate-summary). |
-| Cross-installation replication | Single control plane; same-repository promotion CAS only; single-installation backup/restore; single-daemon event bus; static worker `peers` attachment file. | Installation identity/keys, pull-based immutable-revision replication, pinned peer trust, signed manifests, replica namespace, local materialization, cursors/tombstones ([replication design](m13-dataset-replication-design.md)). |
+| Cross-installation replication | Single control plane; same-repository promotion CAS only; single-installation backup/restore; single-daemon event bus; static worker `peers` attachment file; **bounded selected pull replication path** (installation keys, pinned peers, signed manifests, scoped grants, replica namespace, provenance sidecars, explicit materialization, conflict/tombstone reporting) under [`dataset-replication.md`](dataset-replication.md). | Full design activation/qualification, per-principal identity/RBAC, key rotation chains, request signing/mTLS, object-store bundle transport, multi-hop trust, automatic source-assessment trust, WAN/outage qualification ([replication design](m13-dataset-replication-design.md)). |
 | Federated execution | Workers attach to one control plane; deterministic placement, leases, drain, capabilities, optional shared token; remote dispatch over plaintext HTTP to worker `/exec`; secret file mounts remain control-plane-local. | Per-installation/per-worker identity, mTLS/trust tiers, grants/offers, federation hard gates, fenced leases, remote secret policy, multi-host qualification ([federation design](m13-federated-execution-design.md)). |
 | Capacity management | Pure point-in-time `capacity report` (`trend: unknown: no historical samples`, `trend.history` missing), quotas/admission, disk-pressure state machine, placement explain, worker/cache/GPU inventory. | Capacity history store, forecast/diagnosis, opt-in `placement-policy-v2` (design only); autoscaling, provisioning, capacity federation, external metrics, forecast-driven admission (deferred). |
 
@@ -53,7 +53,7 @@ conditions and triggers in [security/sandman-threat-model.md](security/sandman-t
 | Worker → host / Docker socket | Privileged container execution, dockerd-in-Docker, `hostNetwork`, hostPath | Service user socket group; container isolation and process environment allowlist. | Docker socket is root-equivalent; privileged/`hostNetwork` worker pods bypass Pod NetworkPolicy; no tenant isolation. |
 | Daemon state, backup, restore | State files, archives, reset/GC | Secret store and job secret mounts use 0700/0600 and are excluded from backups ([secretfs.go](../secretfs.go), [backup.go](../backup.go)); mutation audit is append-only and value-free. | No `identity/`, `approvals/`, or `capacity/` state roots; workspace ownership is scope, not access control; host root/daemon user can read state; backups contain all non-secret state; audit is best-effort and has no principal attribution. |
 | Outbound connectors/events/webhooks | Source reads, event payloads, webhook calls | Secret references only, redaction, validated URL/SSRF rules for source connectors; durable event payload redaction. | Admin can target arbitrary reachable hosts; plain `http://` webhooks send credentials in cleartext; no workspace authorization. |
-| Future boundaries (not implemented) | Shared-store/peer reads, cross-installation pull replication, federated leases, peer listener ports | Design contracts only; default-off and capability-negotiated if ever implemented. | Each requires identity/RBAC, authenticated transport/pinned keys, scoped credentials, firewall/peer rules, threat-model updates, and qualification before activation. |
+| Future boundaries (not production-qualified) | Shared-store/peer reads, full cross-installation replication activation, federated leases, peer listener ports | Bounded selected pull replication path with scoped peer grants and pinned signed manifests; shared-store/federation design contracts only; default-off peer links. | Full activation requires identity/RBAC, authenticated transport/pinned keys, rotation/revocation process, scoped credentials, firewall/peer rules, threat-model updates, and qualification ([dataset-replication.md](dataset-replication.md)). |
 
 ## Identity and access
 
@@ -266,6 +266,16 @@ review ([ranking §4](m13-expansion-ranking.md#4-deferred-shared-distributed-obj
 - `<state>/peers` is an operator-edited static **worker attachment** file
   recreated with `sandman attach`; it is not installation identity, peer
   trust, or replication state ([registry.go](../internal/stateinventory/registry.go)).
+- A bounded selected replication path is implemented under
+  `<state>/replication/`: per-installation Ed25519 identity, out-of-band
+  pinned peers, scoped read-only source grants (token hashes only), signed
+  immutable export manifests, bounded source pins, origin-qualified replica
+  revisions/refs/evidence/tombstones, incremental resumable verified transfer,
+  conflict/divergence/rewind reporting, provenance sidecars and explicit local
+  materialization, crash-reconciliation journals, quotas/limits, local events,
+  HTTP API, and CLI ([dataset-replication.md](dataset-replication.md)).
+  State is registered in `internal/stateinventory` (with keys/grants/staging
+  excluded from backup) and metadata family v1.
 
 **Deferred / design-only.**
 
@@ -282,9 +292,12 @@ review ([ranking §4](m13-expansion-ranking.md#4-deferred-shared-distributed-obj
   events/backups, using events as transport, backup-as-replication, remote
   erasure guarantees, and auto-trusting remote assessments
   ([non-goals](m13-dataset-replication-design.md#explicit-non-goals-v1)).
-- Not implemented: no installation identity/keys, peer enrollment, replica
-  namespace, replication state root, cursor/tombstone, link config, or
-  replication endpoint exists.
+- Not implemented / deferred from the full design: automatic key rotation
+  overlap chains and revocation propagation, destination request signing/mTLS,
+  object-store/offline bundle transport, multi-hop trust delegation,
+  automatic source-assessment promotion trust, automatic tombstone purge,
+  cross-workspace principal enforcement, and WAN/outage/split-brain
+  qualification. The selected path is not a production activation claim.
 
 **Trust boundary and non-claims.** The new boundary is
 installation-to-installation over an untrusted/semi-trusted network with a
@@ -298,11 +311,12 @@ cannot be recalled; token theft grants read of granted data until revoked;
 split-brain is resolved by single-writer origin plus explicit operator action
 ([security and threat model](m13-dataset-replication-design.md#security-and-threat-model)).
 
-**Residual risks today.** None of replication is implemented; single-instance
-backup/restore is not disaster replication; `peers`/event bus/webhooks are not
-replication or ordering authority. Design risks include split-brain/divergent
-heads, key/token compromise, provenance ID collisions, untrusted evidence
-treated as local truth, unbounded replica storage, GC-pin races, and unproven
+**Residual risks today.** Only the bounded selected pull path is implemented
+and it is not production-qualified; single-instance backup/restore is not
+disaster replication; `peers`/event bus/webhooks are not replication or
+ordering authority. Residual risks include split-brain/divergent heads,
+key/token compromise, provenance ID collisions, untrusted evidence treated
+as local truth, unbounded replica storage, GC-pin races, and unproven
 WAN/scale ([risks](m13-dataset-replication-design.md#risks-and-mitigations)).
 
 **Activation trigger and owners.** A real multi-installation/multi-cluster

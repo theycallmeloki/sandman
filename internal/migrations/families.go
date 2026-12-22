@@ -106,6 +106,7 @@ func BuiltinRegistry() *Registry {
 	r.MustRegister(baseline("recovery", "orphan report/checkpoint under recovery/; rebuildable diagnostics"))
 	r.MustRegister(baseline("registry", "rebuildable plain-text peer registry snapshot"))
 	r.MustRegister(baseline("replay-dedup", "rebuildable replay dedup cache under replay-dedup/; torn content fails open"))
+	r.MustRegister(baseline("replication", "cross-installation replication state under replication/: public installation identity, pinned peers, scoped grants, links, cursors, immutable manifests/revisions/refs/evidence/tombstones, materialization sidecars, and reconciliation journals; schemaVersion 1"))
 	r.MustRegister(baseline("secrets", "named secret records under secrets/; values remain opaque and excluded from backups"))
 	r.MustRegister(baseline("spout", "spout marker working state under spout/"))
 	r.MustRegister(baseline("store", "repository commit/ref/object/tag state under repos/ and tags/; legacy supersede fields are read-converted by internal/store"))

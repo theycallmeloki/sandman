@@ -160,6 +160,9 @@ redacted):
 | `promotion.completed` | promotion | `promotionId`, `action`, `status`, `source?`, `destination`, `resultRevision?`, `branchMoved` | Promotion record terminal |
 | `promotion.rolled_back` | promotion | `promotionId`, `destination`, `restoredRevision`, `priorHead` | Rollback record terminal |
 | `connector.sync.completed` / `connector.sync.failed` | connector | `connector`, `status`, `commit?`, `reason?` | Connector sync record |
+| `replication.sync.completed` / `replication.sync.failed` | replication | `linkId`, `sequence?`, `commits?`, `blobs?`, `bytes?`, `code?` | Replication link sync outcome |
+| `replication.diverged` | replication | `linkId`, `code?` | Replica ref divergence/rewind stop |
+| `replication.materialized` | replication | `importId`, `localRepo`, `localBranch`, `localCommit` | Local materialization sidecar |
 | `backfill.created` / `backfill.started` / `backfill.completed` / `backfill.failed` / `backfill.cancelled` | backfill | `backfillId`, `status`, counts, `reason?` | Backfill record transition |
 | `backup.success` / `backup.failure` | backup | `status`, `startedAt`, `artifact?`, `reason?` | Backup run record |
 | `worker.registered` / `worker.drained` / `worker.undrained` / `worker.deregistered` | worker | `worker`, `status`, `labels?`, `cancelPolicy?`, `reason?`, counts | Host registry/drain transition |

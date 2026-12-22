@@ -91,7 +91,7 @@
           "enum": [
             "commit", "branch", "tag", "repo", "pipeline", "job", "promotion",
             "quality", "contract", "dataset", "connector", "backfill", "backup",
-            "quota", "notification", "workspace", "environment", "node", "worker", "event"
+            "quota", "notification", "workspace", "environment", "node", "worker", "event", "replication"
           ]
         },
         "id": { "type": "string", "minLength": 1, "maxLength": 256 },
@@ -124,7 +124,7 @@
     },
     "eventTypeCatalog": {
       "type": "string",
-      "description": "v1 registry groups (full payload fields in ADR 0012): commit.finished, branch.created|retargeted|deleted, tag.created|updated|deleted, job.queued|started|success|failure|killed|skipped, pipeline.version.created|state.changed, quality.evaluated, contract.applied|evaluated, dataset.drift.detected, promotion.completed|rolled_back, connector.sync.completed|failed, backfill.created|started|completed|failed|cancelled, backup.success|failure, worker.registered|drained|undrained|deregistered, quota.refused, disk_pressure.paused|resumed, notification.test, event.subscription.created|deleted|expired, event.delivery.dead.",
+      "description": "v1 registry groups (full payload fields in ADR 0012): commit.finished, branch.created|retargeted|deleted, tag.created|updated|deleted, job.queued|started|success|failure|killed|skipped, pipeline.version.created|state.changed, quality.evaluated, contract.applied|evaluated, dataset.drift.detected, promotion.completed|rolled_back, connector.sync.completed|failed, replication.sync.completed|failed|diverged|materialized, backfill.created|started|completed|failed|cancelled, backup.success|failure, worker.registered|drained|undrained|deregistered, quota.refused, disk_pressure.paused|resumed, notification.test, event.subscription.created|deleted|expired, event.delivery.dead.",
       "enum": [
         "commit.finished",
         "branch.created", "branch.retargeted", "branch.deleted",
@@ -136,6 +136,7 @@
         "dataset.drift.detected",
         "promotion.completed", "promotion.rolled_back",
         "connector.sync.completed", "connector.sync.failed",
+        "replication.sync.completed", "replication.sync.failed", "replication.diverged", "replication.materialized",
         "backfill.created", "backfill.started", "backfill.completed", "backfill.failed", "backfill.cancelled",
         "backup.success", "backup.failure",
         "worker.registered", "worker.drained", "worker.undrained", "worker.deregistered",
