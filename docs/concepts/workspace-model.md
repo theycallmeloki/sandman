@@ -29,7 +29,7 @@ Related contracts:
 [state-ownership.md](../operations/state-ownership.md),
 [migrations.md](../operations/migrations.md),
 [workspace.schema.json](../workspace.schema.json), and
-[security/sandman-threat-model.md](sandman-threat-model.md).
+[threat model](sandman-threat-model.md).
 
 ## Status at a glance
 
@@ -322,11 +322,12 @@ current tree:
   coverage is a defect that must fail the production activation gate, not a
   basis for an isolation claim.
 - **The worker token is a shared fleet secret.** Optional
-  `SANDMAN_WORKER_TOKEN` gates worker join/heartbeat and direct `/exec` with
-  one shared bearer value; it is not per-worker identity, mTLS, or RBAC. Worker
-  routes never accept operator service/session tokens as a workspace
-  principal, and worker execution remains a fleet trust boundary. The
-  non-HTTP text protocol is outside all HTTP auth modes.
+  `SANDMAN_WORKER_TOKEN` gates worker join/heartbeat, worker cache reports,
+  object downloads, and direct `/exec` with one shared bearer value; it is
+  not per-worker identity, mTLS, or RBAC, and worker `/service` has no token
+  check. Worker routes never accept operator service/session tokens as a
+  workspace principal, and worker execution remains a fleet trust boundary.
+  The non-HTTP text protocol is outside all HTTP auth modes.
 - **No physical multi-tenancy.** Workspace ownership labels resources for
   scoping, policy selection, quota accounting, retention tightening, health
   filtering, and conflict prevention. Authorization, even when wired, is a
@@ -357,7 +358,7 @@ workspaces as tenant isolations or as protection against untrusted network
 callers.
 
 The deferral remains governed by the seven conditions and triggers in
-[security/sandman-threat-model.md](sandman-threat-model.md). Full
+[the threat model](sandman-threat-model.md). Full
 identity/RBAC/tenancy becomes required when any trigger holds — for example a
 second team or external party writes pipelines/secrets, differentiated access
 is needed, the daemon or a worker is exposed beyond the private LAN, untrusted

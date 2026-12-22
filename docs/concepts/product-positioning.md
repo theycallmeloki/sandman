@@ -1,12 +1,12 @@
 # Product positioning: target users, first screen, and reader journeys
 
-Status: product and documentation positioning brief. It describes the
-intended first impression and reader path for the current implementation. It
-does not add features or change runtime behavior; implementation contracts
+Status: Stable — product and documentation positioning brief. It describes
+the intended first impression and reader path for the current implementation.
+It does not add features or change runtime behavior; implementation contracts
 remain in [README](../../README.md), [quickstart.md](../getting-started/quickstart.md),
 [local-workflows.md](../getting-started/local-workflows.md), [workflows.md](../guides/workflows.md),
 [promotion.md](../guides/promotion.md), and
-[security/sandman-threat-model.md](sandman-threat-model.md).
+[the threat model](sandman-threat-model.md).
 
 ## One-sentence description
 
@@ -124,11 +124,11 @@ copy:
 > the Docker socket, so reaching the daemon or a worker is effectively
 > equivalent to running containers as a privileged user on that host. HTTP
 > Basic Auth and the bounded opt-in RBAC slice can gate parts of the HTTP
-> surface, and `SANDMAN_WORKER_TOKEN` can gate worker registration and
-> `/exec`, but there is no daemon TLS, no per-worker identity/mTLS, no
-> complete route authorization, and no physical tenant isolation. Keep ports
-> 4242 and 9595 private to the fabric; do not expose them to the internet or
-> an untrusted LAN.
+> surface, and `SANDMAN_WORKER_TOKEN` can gate worker registration,
+> cache/object routes, and `/exec`, but there is no daemon TLS, no per-worker
+> identity/mTLS, no complete route authorization, and no physical tenant
+> isolation. Keep ports 4242 and 9595 private to the fabric; do not expose
+> them to the internet or an untrusted LAN.
 
 Requirements, stated plainly:
 
@@ -144,10 +144,11 @@ Requirements, stated plainly:
   `-control` URL.
 - **Trust:** private LAN or an L2 segment you control. Optional HTTP Basic
   Auth covers the HTTP API, MCP, dashboard, and worker registration when
-  configured; the text job protocol is outside HTTP auth; worker `/exec` is
-  unauthenticated unless a shared `SANDMAN_WORKER_TOKEN` is set on both ends
-  and the worker is reachable. Labels, workspaces, and environments scope
-  ownership and configuration; they are not a tenant boundary.
+  configured; the text job protocol is outside HTTP auth; worker `/exec` and
+  cache/object worker routes are unauthenticated unless a shared
+  `SANDMAN_WORKER_TOKEN` is set on both ends and the worker is reachable, and
+  worker `/service` has no token check. Labels, workspaces, and environments
+  scope ownership and configuration; they are not a tenant boundary.
 - **Data and secrets:** state lives in plain files under the state directory
   (`/var/lib/sandman` on Linux by default, or a per-project directory in dev).
   Secrets are referenced by name in project files and their values live in

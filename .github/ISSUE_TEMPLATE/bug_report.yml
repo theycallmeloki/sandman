@@ -11,9 +11,9 @@ body:
 
         Thanks for reporting a bug. Please search existing issues first and keep the report focused on one problem.
 
-        **Redact sensitive data.** Do not paste secret values, including authentication tokens, passwords, API keys, cookies or session identifiers, OIDC client secrets, private keys, credential-bearing connection strings, or private dataset contents and paths. Replace them with `<redacted>` and remove identifying hostnames or IP addresses if needed.
+        **Redact sensitive data.** Do not paste secret values, including authentication tokens, passwords, worker tokens (`SANDMAN_WORKER_TOKEN`), API keys, cookies or session identifiers, CSRF tokens, OIDC client secrets or IdP tokens, private keys, credential-bearing connection strings, private endpoints/topology, or private dataset contents and paths. Replace them with `<redacted>` and use synthetic placeholders; remove identifying hostnames or IP addresses if needed.
 
-        **Security vulnerabilities:** Do not report suspected vulnerabilities in public issues. Follow the disclosure process in the repository's `SECURITY.md` instead.
+        **Security vulnerabilities:** Do not report suspected vulnerabilities in public issues. Follow the private disclosure process in [SECURITY.md](https://github.com/theycallmeloki/sandman/blob/main/SECURITY.md#reporting-a-vulnerability) (Security tab -> Report a vulnerability) instead. If you find leaked credentials or private material, follow the leak-response rules in the [public/private boundary](https://github.com/theycallmeloki/sandman/blob/main/docs/contributing/public-private-boundary.md#if-material-leaks) and never repeat the value.
   - type: input
     id: sandman-version
     attributes:
@@ -68,7 +68,7 @@ body:
       label: Logs and state details
       description: |
         Include relevant daemon/worker/client logs, `sandman status` output, timestamps, job or commit IDs, and state details.
-        Redact secrets, authentication tokens, passwords, cookies/session IDs, private keys, credential-bearing URLs, and private data before pasting.
+        Redact secrets, authentication tokens, worker tokens, passwords, cookies/session IDs, CSRF values, OIDC client secrets/IdP tokens, private keys, credential-bearing URLs, private endpoints/topology, and private data before pasting.
       render: shell
       placeholder: |
         Relevant log lines (redacted), job/commit IDs, and state details...

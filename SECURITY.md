@@ -56,12 +56,23 @@ newest published release.
 
 | Version | Security fixes | Notes |
 | --- | --- | --- |
-| Latest published release (`v*` tag on the repository's Releases page) | Supported | Fixes ship as a new release tag; upgrade to the latest release. |
+| Latest published release (non-prerelease `vX.Y.Z` tag with release binaries and checksums on the repository's Releases page) | Supported | Fixes ship as a new release tag; upgrade to the latest release. Draft, prerelease, withdrawn, and yanked tags are not supported releases. |
 | `main` branch | Supported | Development integration; fixes land here before the next release. Not a deployment artifact. |
-| Older releases | Unsupported | No LTS branches, per-minor maintenance branches, or backports. Upgrade to the latest release. |
+| Older releases (including previous compatibility releases) | No security-fix commitment | No LTS branches, per-minor maintenance branches, or backports. Upgrade to the latest release for security fixes. |
+
+For clarity, this security-fix window is different from the compatibility
+support window. The compatibility support policy defines an upgrade,
+mixed-version, worker-fleet, and backup-restore contract for the current
+release and the two preceding published releases (`{N, N-1, N-2}`); being
+inside that compatibility window does **not** mean a release receives
+security fixes or backports. Compatibility support for `N-1` and `N-2` is
+not a security-support promise; upgrade to the latest published release to
+receive security fixes.
 
 Upgrade and state-migration compatibility is a separate contract, not a
-security-support promise. See [`docs/reference/compatibility.md`](docs/reference/compatibility.md),
+security-support promise. See
+[`docs/contributing/compatibility-support-policy.md`](docs/contributing/compatibility-support-policy.md),
+[`docs/reference/compatibility.md`](docs/reference/compatibility.md),
 [`docs/getting-started/installation.md`](docs/getting-started/installation.md#updating-the-binary),
 [`docs/operations/rolling-upgrades.md`](docs/operations/rolling-upgrades.md), and
 [`docs/operations/upgrade-recovery.md`](docs/operations/upgrade-recovery.md). Worker images and
@@ -171,9 +182,10 @@ deployment, not hidden claims of safety. See the threat model for the full
 table and mitigation evidence.
 
 - Unauthenticated worker `/exec` (and unauthenticated `/service`) when
-  `SANDMAN_WORKER_TOKEN` is unset; the shared token is plaintext and not
-  per-worker identity. A reachable worker is an executor unless the host
-  firewall is applied on every node.
+  `SANDMAN_WORKER_TOKEN` is unset; the shared token gates registration,
+  cache/object routes, and `/exec` but is plaintext and not per-worker
+  identity, and `/service` has no token check. A reachable worker is an
+  executor unless the host firewall is applied on every node.
 - Unauthenticated non-HTTP text protocol on `4242`; HTTP auth does not cover
   it, and no TLS protects either protocol.
 - Partial HTTP route authorization in `rbac`; an authenticated caller may
@@ -186,8 +198,13 @@ table and mitigation evidence.
 - Promotion approval actor resolution is not fully wired to RBAC
   session/token principals; approval identity gaps fail closed but remain
   deferred.
-- Secret/backup exposure must be verified for the deployment; delivery
-  depends on the deployed binary and tests, not on documentation alone.
+- Secret material is excluded from backups, the secret store and job mount
+  copies use `0700`/`0600` modes, and process-backend jobs receive an explicit
+  environment allowlist. These properties are covered by tests in this tree,
+  but the running binary must include them and host root can still read
+  state, backup archives, logs, audit files, and process memory. Backups
+  still contain non-secret control-plane state and must be protected
+  accordingly.
 - Docker socket and privileged DinD/hostNetwork workers are root-equivalent;
   job containers are not a hostile-tenant sandbox.
 - Broad `4242`/`9595` exposure from missing or incomplete host/CNI rules turns

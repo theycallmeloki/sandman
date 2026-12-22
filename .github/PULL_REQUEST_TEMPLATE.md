@@ -46,8 +46,9 @@ Test environment knobs and conventions are in
 
 - [ ] User/operator docs updated to match behavior; reader navigation updated
   in [docs/README.md](../docs/README.md).
-- [ ] Document status/maturity labels are accurate (Current, Generated,
-  Proposed/design, Bounded/opt-in) and
+- [ ] Document status/maturity labels are accurate (canonical `Stable`,
+  `Preview`, `Experimental`, `Design`, `Historical`, or `Generated`; the page
+  `Status:` line and docs-home row agree) and
   [docs/architecture/feature-boundaries.md](../docs/architecture/feature-boundaries.md) reflects scope
   changes.
 - [ ] `docs/operations/state-ownership.md` regenerated from `internal/stateinventory` if

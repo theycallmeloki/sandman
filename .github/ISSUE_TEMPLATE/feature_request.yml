@@ -7,6 +7,7 @@ body:
       value: |
         Focus on the user problem and expected behavior rather than a specific implementation.
         Keep this request public: do not include credentials, tokens, private keys, private hostnames or endpoints, customer data, or private roadmap details. See the [public/private boundary](https://github.com/theycallmeloki/sandman/blob/main/docs/contributing/public-private-boundary.md).
+        Suspected security vulnerabilities must not be reported here; follow the private disclosure process in [SECURITY.md](https://github.com/theycallmeloki/sandman/blob/main/SECURITY.md#reporting-a-vulnerability) instead.
 
         Sandman targets one team on a trusted private LAN with one control plane per LAN. Relevant background: [product positioning](https://github.com/theycallmeloki/sandman/blob/main/docs/concepts/product-positioning.md), [feature boundaries](https://github.com/theycallmeloki/sandman/blob/main/docs/architecture/feature-boundaries.md), [expansion priorities](https://github.com/theycallmeloki/sandman/blob/main/docs/architecture/expansion-priorities.md), and the [threat model](https://github.com/theycallmeloki/sandman/blob/main/docs/concepts/sandman-threat-model.md).
 
@@ -99,4 +100,6 @@ body:
       label: Public issue checklist
       options:
         - label: I have removed credentials, tokens, private keys, private endpoints/topology, customer data, and other private material from this request.
+          required: true
+        - label: This is not a security vulnerability report (I will follow SECURITY.md for security issues).
           required: true

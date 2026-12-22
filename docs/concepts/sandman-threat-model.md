@@ -59,8 +59,9 @@ TLS, so a network observer can read credentials and payloads.
   privileged container and become root. Sandman holds that power by design;
   so does every worker with a docker socket or a privileged dind sidecar.
 - **Secrets at rest and in backup.** Pipeline secret bindings, environment
-  values, and any credentials in the store. `/api/v1/backup` streams state;
-  it must not stream secret material to an unauthenticated caller.
+  values, and any credentials in the store. `/api/v1/backup` streams state
+  and must exclude secret material for every caller (the secret store and
+  per-job secret mount copies are omitted, not merely auth-gated).
 - **Job inputs/outputs and provenance.** Business data and commits; a
   malicious or buggy transform can read its mounted sides.
 - **Fleet capacity.** A caller who can reach 9595 can submit arbitrary
@@ -84,18 +85,18 @@ in scope: that deployment needs the full identity/RBAC/tenancy work.
 
 | Risk | Why it matters | Current mitigation | Residual |
 | --- | --- | --- | --- |
-| Unauthenticated worker `/exec` | Arbitrary job execution on a worker; worker is privileged | 9595 firewall rule to the control-plane host; trusted LAN; optional shared `SANDMAN_WORKER_TOKEN` (`/exec`) | Default-off shared bearer secret, not per-worker identity/mTLS; plaintext on-path; no caller authentication when unset or on `/service`; rule must actually be applied on every node |
+| Unauthenticated worker `/exec` | Arbitrary job execution on a worker; worker is privileged | 9595 firewall rule to the control-plane host; trusted LAN; optional shared `SANDMAN_WORKER_TOKEN` on host registration, cache/object routes, and `/exec` | Default-off shared bearer secret, not per-worker identity/mTLS; plaintext on-path; no caller authentication when unset; worker `/service` has no token check; rule must actually be applied on every node |
 | Unauthenticated text protocol | Non-HTTP verbs on 4242 are outside HTTP auth | 4242 peer-only firewall rule | LAN peer can still speak the protocol; no TLS |
 | Partial HTTP authorization in `rbac` | An authenticated user/token may reach routes that authenticate but lack resource permission checks | Deny-by-default chokepoint on wired routes; 401/403/404 semantics; project-scope derivation | Many route families and REST/MCP/dashboard/SSE parity remain unauthorized or incomplete; partial coverage is a false-isolation risk and must not be presented as complete RBAC |
 | Session/cookie and OIDC exposure | Credentials, cookies, CSRF/session state, IdP tokens | In-memory sessions, short bounded expiry/rotation/revocation, HttpOnly/SameSite cookie, per-session CSRF and same-origin checks, non-loopback plain-HTTP cookie refusal, HTTPS OIDC discovery/callback, PKCE/state/nonce, RS256/ES256 validation, value-free security audit | No daemon-native TLS (readable on-path unless externally terminated), no live external-IdP tests, no dashboard login UI, sessions lost on restart, compromised/misconfigured IdP can assert identities, host-root can read state/audit |
 | Approval identity gap | Promotion approvals and risk gates | Fail-closed risk gates over frozen plan evidence; durable ordered approvals with expiry/invalidation/single-use consumption; `approvals_require_identity` when no actor; self/override-actor approval refused | Approval actor resolution currently uses the legacy Basic compatibility principal, not RBAC session/token principals; distinct requester/approver stages fail closed rather than using a shared credential. Full route permission coverage and qualification remain deferred |
-| Plaintext secret exposure through backup | `/api/v1/backup` can carry plaintext secrets | Being hardened by the secret/backup P0 slice | Must verify unauthenticated/off-host backup exposes no values before production data |
+| Plaintext secret exposure through backup | `/api/v1/backup` can carry plaintext secrets | Implemented: backup omits the secret store and prunes per-job secret mount copies; tests pin that no secret path or value is archived | Operators must run a binary that includes the exclusion, protect backup archives and host root access (non-secret control-plane state is still sensitive), and recreate secrets after restore |
 | World-readable secrets or inherited env | Job/user code could read credentials outside its binding | Secret-store/job-mount 0600/0700, backup secret pruning, and process-runner env allowlist implemented | Process backend still runs as the daemon user; docker group remains root-equivalent |
 | Broad 4242/9595 exposure | Turns a LAN misconfiguration into remote execution | Host/CNI rule artifact and runbook | Host rules are not installed by this repository and not persisted automatically |
 | Docker socket root-equivalence | Service user is not a security boundary against a malicious job | `NoNewPrivileges`, `ProtectSystem`, `PrivateTmp`, empty capability set | **Not removed**: docker group membership is effectively root; dind/privileged pods are worse |
 | Worker pods are privileged + hostNetwork | Pod escape or node compromise; NetworkPolicy bypass | Namespace PodSecurity `privileged` is intentional; node/CNI rule required | Cluster compromise is node compromise; no tenant isolation |
 | No TLS | Credentials and data readable on-path | Private LAN | Observer/ARP/MITM |
-| No audit trail | Misuse cannot be detected or reconstructed | Append-only value-free mutation audit (op, source IP, timestamp, status, duration, plus actor/scope/decision attribution where auth/identity is wired) and security audit stream (logins/denials/credential/binding lifecycle; no secrets) | Audit is best-effort, has no bodies/headers/query strings, and can be tampered with by host root; `disabled`/`legacy-basic` activity has only the compatibility/global actor; not a substitute for complete authorization |
+| Best-effort audit trail | Misuse cannot always be detected or reconstructed, and audit cannot prevent it | Append-only value-free mutation audit (op, source IP, timestamp, status, duration, plus actor/scope/decision attribution where auth/identity is wired) and security audit stream (logins/denials/credential/binding lifecycle; no secrets) | Audit is best-effort, has no bodies/headers/query strings, and can be tampered with by host root; `disabled`/`legacy-basic` activity has only the compatibility/global actor; not a substitute for complete authorization |
 | mDNS discovery | Advertises the daemon on the local segment | Link-local only; attach for routed peers | Same-segment observer sees the service |
 | Agent egress | Autonomous agents could reach 4242/9595 | AX/ATE egress policy outside this repo | All-port cleartext egress would re-open the fabric |
 
@@ -108,10 +109,12 @@ in scope: that deployment needs the full identity/RBAC/tenancy work.
   use `hostNetwork: true`; pod policy is bypassed by definition, and a CNI
   that does not implement NetworkPolicy makes the manifest a no-op. The
   host or host-capable CNI rule remains mandatory.
-- Basic Auth does **not** cover the text protocol or `/exec`, and there is
-  no mTLS. Opt-in `rbac` covers the HTTP surface's authentication and wired
-  route authorization, not the text protocol, worker routes' per-worker
-  identity, or `/exec`.
+- Basic Auth does **not** cover the text protocol, worker `/exec`, or worker
+  `/service`, and there is no mTLS. The shared worker token gates host
+  registration, cache/object routes, and `/exec` but not `/service`. Opt-in
+  `rbac` covers the HTTP surface's authentication and wired route
+  authorization, not the text protocol, worker routes' per-worker identity,
+  or `/exec`.
 - No per-team physical identity or tenancy is implied. In `disabled` and
   `legacy-basic` a caller who reaches the API acts as the one trusted
   operator role; in `rbac` the bounded route inventory grants scoped
@@ -156,7 +159,8 @@ deferred only while **all seven** hold. The list is verbatim from the memo:
   documented.
 - Condition 2: external ingress configuration, outside this repository.
 - Conditions 3 and 4: Basic Auth gates the HTTP surface, and the secret store,
-  job mounts, backup exclusion, and process-runner env isolation are now
+  job mounts, backup exclusion (secret store and per-job mount copies are
+  omitted regardless of auth), and process-runner env isolation are now
   implemented. Condition 3 still requires an operational audit of which
   long-lived credentials live in Sandman.
 - Condition 5: external AX/ATE egress policy.

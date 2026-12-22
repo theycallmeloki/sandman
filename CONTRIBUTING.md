@@ -338,8 +338,10 @@ credential-shaped examples.
   issues first, keep the report to one problem, and include the Sandman
   version/commit, OS and deployment shape, minimal reproduction, expected
   versus actual behavior, and redacted logs or diagnostics (`sandman doctor`
-  / `sandman check` where available). Redact secrets, tokens, passwords,
-  private keys, credential-bearing URLs, and private data before submitting.
+  / `sandman check` where available). Redact secrets, authentication tokens,
+  passwords, session cookies/IDs, CSRF values, OIDC client secrets, worker
+  tokens, private keys, credential-bearing URLs, private endpoints/topology,
+  and private data before submitting; use synthetic placeholders for values.
 - **Feature requests:** use the
   [feature request template](.github/ISSUE_TEMPLATE/feature_request.yml).
   Describe the user problem and workload, current workaround, proposed
@@ -350,9 +352,12 @@ credential-shaped examples.
   alternatives considered. Keep requests public and free of private material.
 - **Security vulnerabilities:** do **not** open a public issue, pull request,
   discussion, or commit containing exploit details or sensitive material.
-  Follow the private reporting process in [SECURITY.md](SECURITY.md#reporting-a-vulnerability).
-  If you find leaked material in the repository, follow the leak-response
-  rules in the
+  Use the repository Security tab's private vulnerability reporting
+  ("Report a vulnerability" / security advisory) as described in
+  [SECURITY.md](SECURITY.md#reporting-a-vulnerability); if that channel is
+  unavailable, open only a minimal public issue asking for a private channel,
+  with no reproduction steps, payloads, logs, or secrets. If you find leaked
+  material in the repository, follow the leak-response rules in the
   [public/private boundary](docs/contributing/public-private-boundary.md#if-material-leaks)
   and never repeat the secret value.
 
