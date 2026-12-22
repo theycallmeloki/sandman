@@ -1,5 +1,7 @@
  # Storage accounting and retention planning
 
+Status: Stable — current storage accounting, retention planning, and GC ownership contract.
+
 State roots, authority, retention ownership, GC eligibility, and reset/backup
 behavior are declared centrally in [state-ownership.md](state-ownership.md)
 (generated from `internal/stateinventory`). The retention planner and GC

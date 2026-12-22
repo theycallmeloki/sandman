@@ -1,5 +1,7 @@
 # Pipelines in depth
 
+Status: Stable — current pipeline input, transform, output, and composition contract.
+
 A pipeline is an input spec, a container transform, and output
 configuration. It is versioned: every update is a new immutable version.
 This page is the full pipeline contract. For the declarative project file

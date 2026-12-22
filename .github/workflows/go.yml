@@ -271,6 +271,11 @@ jobs:
       - name: Qualification matrix freshness
         run: make check-qualification-matrix
 
+      - name: Capability support matrix checks
+        run: |
+          make check-capability-support-matrix
+          make capability-support-matrix-test
+
       # Selected behavioral test inventories for the renamed Make/CI selector
       # batch (scripts/test-inventory): go test -list only, no test execution.
       # Diffs before/after selector selections and the committed baseline.

@@ -1,5 +1,7 @@
 # Backfill planning and execution
 
+Status: Stable — current read-only backfill planning, durable execution, cancellation, and chunked metadata contract.
+
 `sandman backfill plan` plans a historical revision backfill and previews
 downstream impact. It is **read-only**: the command issues GET requests
 only and never creates jobs, commits, or branches, and never retargets a

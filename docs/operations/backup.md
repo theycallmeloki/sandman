@@ -1,5 +1,7 @@
 # Scheduled backups, retention, and verification
 
+Status: Stable — current scheduled backup, verification, retention, and restore contract.
+
 Sandman can schedule the existing control-plane backup subsystem to run
 inside the daemon, verify each archive before publishing it, retain a
 bounded number of local archives, and report failures/status through the API,

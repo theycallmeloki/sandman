@@ -45,6 +45,9 @@ jobs:
       - name: Qualification matrix freshness
         run: make check-qualification-matrix
 
+      - name: Capability support matrix checks
+        run: make check-capability-support-matrix
+
   promotion-qualification:
     # Bounded promotion-quality qualification gates block release publishing:
     # permanent promotion, quality, and recovery fixtures plus

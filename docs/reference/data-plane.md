@@ -1,5 +1,7 @@
 # Data plane: repos, commits, files
 
+Status: Stable — current files, immutable revisions, repos, commits, streaming transfer, and state layout contract.
+
 Everything in Sandman's data plane is files and immutable revisions. State
 lives in content-addressed repositories under the daemon's state directory;
 output commits carry lineage to input commits and pipeline versions. All

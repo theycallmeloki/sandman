@@ -1,5 +1,7 @@
 # Python SDK
 
+Status: Preview — independently versioned typed sync/async client over the current daemon HTTP JSON API; real-daemon integration tests remain opt-in.
+
 The Python SDK in `sdk/python/` is a typed sync and async client over the
 Sandman HTTP JSON API. It mirrors the server contracts in
 [`docs/reference/json-contracts.md`](../reference/json-contracts.md) and does not reimplement server

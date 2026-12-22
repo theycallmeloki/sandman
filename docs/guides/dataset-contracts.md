@@ -1,5 +1,7 @@
 # Dataset contracts and drift
 
+Status: Stable — current versioned dataset contract, compatibility, expectation, and drift contract.
+
 Sandman dataset contracts are immutable, versioned, declarative documents that
 describe a dataset's format, schema, compatibility policy, expectations, and
 drift policy. They are control-plane resources (`sandman.contracts/v1`,

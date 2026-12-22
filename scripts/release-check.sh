@@ -177,6 +177,7 @@ if command -v go >/dev/null 2>&1; then
   run_make_gate "reference document-intelligence workflow" test-reference-document-intelligence
   run_make_gate "qualification registry declarations" check-qualification-registry
   run_make_gate "qualification matrix freshness" check-qualification-matrix
+  run_make_gate "capability support matrix" check-capability-support-matrix
 
   # Benchmark budgets: validate config structure on every release check. This
   # is non-flaky and needs no benchmark run; captured full metrics are opt-in.
@@ -190,6 +191,8 @@ if command -v go >/dev/null 2>&1; then
 elif [ "$build" -eq 0 ]; then
   ./scripts/check-lifecycle-docs-policy.sh --static-only \
     || fail "gate failed: lifecycle/state docs policy (static)"
+  ./scripts/check-capability-support-matrix.sh \
+    || fail "gate failed: capability support matrix (static)"
   echo "release-check: go test gates skipped (go not found; --no-build pin-only check)"
   echo "release-check: benchmark budget config validation skipped (go not found; --no-build pin-only check)"
 else

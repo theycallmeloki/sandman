@@ -1,5 +1,7 @@
 # Local project workflows
 
+Status: Stable — current project scaffolding, init/dev loop, deployment contexts, and plan/apply/status quickstart.
+
 This page is the reference for local project scaffolding and development
 (`sandman init`, `sandman dev`) and for deployment contexts (`--context`) that
 point the same project definition at another control plane. Multi-host

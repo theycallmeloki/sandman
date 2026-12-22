@@ -1,5 +1,7 @@
 # Notifications
 
+Status: Stable — current durable notification configuration and webhook/chat/email delivery contract.
+
 Sandman delivers durable notifications for operational events through
 webhook, chat, and email integrations. Configuration and delivery state live
 under the `notifications/` state root (`config.json`, `state.json`) and are
