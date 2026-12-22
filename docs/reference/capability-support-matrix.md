@@ -2,61 +2,61 @@
 
 Status: Generated — derived from `docs/capability-support-matrix.json`; do not edit by hand.
 
-This page is the generated human-readable view of the machine-readable [capability support matrix](../capability-support-matrix.json). The JSON source and the linked authoritative contracts remain authoritative; regenerate the view with `scripts/check-capability-support-matrix.sh --write`.
+This page is the generated human-readable view of the machine-readable [capability support matrix](../capability-support-matrix.json). The JSON source and the linked authoritative contracts remain authoritative; the [summary](#summary) links to each capability entry, and related capabilities cross-link to their entries. Regenerate the view with `scripts/check-capability-support-matrix.sh --write`.
 
 ## Summary
 
 | Capability | Area | Maturity | Activation | Support window | Durability |
 | --- | --- | --- | --- | --- | --- |
-| Mixed-version compatibility, metadata migrations, and upgrade recovery (`compatibility-migrations`) | correctness | Stable | default | supported-release-window | durable |
-| Durable minimal producer disposition design (`producer-disposition-design`) | correctness | Design | none | none | none |
-| Crash recovery, publication journals, and interrupted operations (`recovery-transactions`) | correctness | Stable | default | supported-release-window | durable |
-| Guarded dataset promotion and rollback (`dataset-promotion`) | data-lifecycle | Stable | default | supported-release-window | durable |
-| Cross-installation dataset replication (bounded selected path) (`dataset-replication`) | data-lifecycle | Preview | opt-in (Configure a pinned peer installation/key/fingerprint, a scoped read-only source grant secret, and an explicit replication link.) | current-release-only | durable |
-| Cross-installation dataset replication and trust design (`dataset-replication-design`) | data-lifecycle | Design | none | none | none |
-| Deployment approvals and deterministic risk gates (`deployment-approvals`) | data-lifecycle | Preview | opt-in (Configure destination policies.promotion approval stages and risk gates; set approvals_require_identity where an actor is required.) | current-release-only | durable |
-| Deployment approvals and risk gates design (`deployment-approvals-design`) | data-lifecycle | Design | none | none | none |
-| Document-intelligence production reference project (`document-intelligence-reference`) | data-lifecycle | Preview | opt-in (Run the checked-in reference project workflow with the process backend and CPU/golden lane; GPU, MinIO, and pinned container-image lanes are not enabled.) | current-release-only | durable |
-| Local document-intelligence example specification (`local-document-intelligence-design`) | data-lifecycle | Design | none | none | none |
-| Content-addressed repositories, commits, branches, and file transfer (`content-store`) | data-plane | Stable | default | supported-release-window | durable |
-| Dataset diff, lineage, and impact analysis (`dataset-analysis`) | data-plane | Stable | default | supported-release-window | rebuildable |
-| Shared object-store backend and CAS mirror migration (bounded filesystem slice) (`shared-object-storage`) | data-plane | Preview | opt-in (Create objectstore/config.json with enabled true and a dedicated filesystem root outside the daemon state directory.) | current-release-only | rebuildable |
-| Shared object storage and worker transfer design (`shared-object-storage-design`) | data-plane | Design | none | none | none |
-| Versioned dataset contracts, compatibility, expectations, and drift (`dataset-contracts`) | data-quality | Stable | opt-in (Create and apply a sandman.contracts/v1 DatasetContract to dataset selectors.) | supported-release-window | durable |
-| Local project scaffolding, contexts, and plan/apply/status workflows (`local-project-workflows`) | developer-experience | Stable | default | supported-release-window | durable |
-| Federated execution and remote trust design (`federated-execution-design`) | execution | Design | none | none | none |
-| Federated execution prototype (in-process fake peers) (`federated-execution-prototype`) | execution | Experimental | test-only (In-process internal/federation package; daemon exposes only an opt-in read-only federation status endpoint.) | none | ephemeral |
-| GPU placement, exclusive device allocation, and quota accounting (`gpu-placement-and-execution`) | execution | Stable | opt-in (Start a worker with -label gpu and -gpu device selection and declare resourceRequests.gpu on the pipeline transform.) | supported-release-window | rebuildable |
-| Pipeline execution, datums, retries, timeouts, and DAG failure propagation (`pipeline-execution-datums`) | execution | Stable | default | supported-release-window | durable |
-| Streaming transfer, service pipelines, and spout pipelines (`streaming-transfer-service-spout`) | execution | Stable | default | supported-release-window | durable |
-| Predictive headroom and locality-aware placement hints (`placement-locality-and-predictive-hints`) | fleet | Preview | opt-in (Configure placement-policy-v2 (requires capacity history) or placement-policy-v3 (requires locality hints) in the placement policy configuration.) | current-release-only | rebuildable |
-| Worker placement, draining, capability negotiation, and rolling fleet upgrades (`worker-fleet-placement-draining`) | fleet | Stable | opt-in (Register worker processes with -control, labels, capacity, and optional -gpu; attach a static peers file or discovery on the private network.) | supported-release-window | durable |
-| Selective historical backfill with frozen execution plans (`backfill`) | historical-execution | Stable | default | supported-release-window | durable |
-| Job replay, reproduce/export, manifests, and immutable per-datum evidence (`replay-reproduce`) | historical-execution | Stable | default | supported-release-window | durable |
-| Cloud object-storage connector abstraction design (`cloud-connector-abstraction-design`) | ingestion | Design | none | none | none |
-| Parquet and Arrow dataset connector (`dataset-connector`) | ingestion | Stable | opt-in (Declare and enable a sandman.connectors/v1 Connector with source.type parquet or arrow and a local path.) | supported-release-window | durable |
-| HTTP API polling source connector (`source-connector-http`) | ingestion | Stable | opt-in (Declare and enable a sandman.connectors/v1 Connector with source.type http and a secret-ref credential where required.) | supported-release-window | durable |
-| Hugging Face Hub source connector (`source-connector-huggingface`) | ingestion | Stable | opt-in (Declare and enable a sandman.connectors/v1 Connector with source.type huggingface and a pin revision.) | supported-release-window | durable |
-| Kafka/Redpanda event ingestion connector (`source-connector-kafka`) | ingestion | Stable | opt-in (Declare and enable a sandman.connectors/v1 Connector with source.type kafka and a secret-ref credential.) | supported-release-window | durable |
-| Cloud object-storage connectors (GCS and Azure Blob) (`source-connectors-cloud`) | ingestion | Stable | opt-in (Declare and enable a sandman.connectors/v1 Connector with source.type gcs or azure_blob and secret-ref credentials.) | supported-release-window | durable |
-| PostgreSQL source connector (`source-connectors-postgres`) | ingestion | Stable | opt-in (Declare and enable a sandman.connectors/v1 Connector with source.type postgres and a secret-ref credential.) | supported-release-window | durable |
-| S3-compatible source connector (`source-connectors-s3`) | ingestion | Stable | opt-in (Declare and enable a sandman.connectors/v1 Connector with source.type s3 and a secret-ref credential.) | supported-release-window | durable |
-| Filesystem watch and git source ingestion (`watch-git-sources`) | ingestion | Stable | opt-in (Run sandman watch or configure a watch/git source declaration with a repository destination.) | supported-release-window | durable |
-| Optional message-broker adapter contract (durable file-backed spike) (`broker-adapter`) | integration | Experimental | test-only (Internal/broker package and adapter contract only; not wired into daemon scheduling, event bus, or delivery ledgers.) | none | durable |
-| Durable event bus, subscriptions, cursors, replay, and SSE streaming (`durable-events`) | integration | Stable | default | supported-release-window | durable |
-| MCP endpoint and validated v2 context packs (`mcp-context-packs`) | integration | Stable | opt-in (Enable the MCP transport on the daemon and choose validated context packs in the client workspace.) | supported-release-window | durable |
-| Backup archives, verification, restore drill, and schedules (`backup-restore`) | operations | Stable | default | supported-release-window | durable |
-| Advanced capacity management and predictive scheduling design (`capacity-management-design`) | operations | Design | none | none | none |
-| Capacity planning report, history, forecast, and diagnosis (`capacity-planning`) | operations | Preview | opt-in (Configure capacity/config.json history and sampling; the point-in-time report remains read-only and advisory.) | current-release-only | durable |
-| Disk-pressure detection, admission pause, and safe reclaim (`disk-pressure`) | operations | Preview | opt-in (Configure disk-pressure thresholds and detection in daemon disk-pressure configuration.) | current-release-only | durable |
-| Durable operational notifications and outbound integrations (`notifications-and-webhooks`) | operations | Stable | opt-in (Configure notification integrations in notifications/config.json and enable the integrations.) | supported-release-window | durable |
-| Health, metrics, alerts, deep checks, trace, artifacts, logs, and job comparison (`observability-diagnostics`) | operations | Stable | default | supported-release-window | rebuildable |
-| Resource quotas and admission control (`quotas`) | operations | Stable | opt-in (Configure limits and admission mode in quota configuration for the desired scope.) | supported-release-window | durable |
-| Storage accounting, retention planning, and garbage collection (`retention-gc-storage`) | operations | Stable | default | supported-release-window | durable |
-| Pipeline quality gates, quarantine, partial output, and outcome dimensions (`quality-gates-outcomes`) | quality | Stable | default | supported-release-window | durable |
-| Python SDK (sync/async client, typed models, streaming, errors) (`python-sdk`) | sdk | Preview | default | current-release-only | none |
-| Optional HTTP Basic Auth, worker token, secrets, and audit redaction (`auth-security-secrets`) | security | Stable | opt-in (Set SANDMAN_AUTH_USER and SANDMAN_AUTH_PASSWORD(_FILE) or daemon auth flags; optionally set SANDMAN_WORKER_TOKEN for worker routes.) | supported-release-window | durable |
-| Project-scoped identity, RBAC, local sessions, and OIDC (`identity-rbac-sessions-oidc`) | security | Preview | opt-in (Configure auth.mode=rbac with operator principals, workspace role bindings, and optional provider records for OIDC.) | current-release-only | durable |
+| [Mixed-version compatibility, metadata migrations, and upgrade recovery (`compatibility-migrations`)](#mixed-version-compatibility-metadata-migrations-and-upgrade-recovery-compatibility-migrations) | correctness | Stable | default | supported-release-window | durable |
+| [Durable minimal producer disposition design (`producer-disposition-design`)](#durable-minimal-producer-disposition-design-producer-disposition-design) | correctness | Design | none | none | none |
+| [Crash recovery, publication journals, and interrupted operations (`recovery-transactions`)](#crash-recovery-publication-journals-and-interrupted-operations-recovery-transactions) | correctness | Stable | default | supported-release-window | durable |
+| [Guarded dataset promotion and rollback (`dataset-promotion`)](#guarded-dataset-promotion-and-rollback-dataset-promotion) | data-lifecycle | Stable | default | supported-release-window | durable |
+| [Cross-installation dataset replication (bounded selected path) (`dataset-replication`)](#cross-installation-dataset-replication-bounded-selected-path-dataset-replication) | data-lifecycle | Preview | opt-in (Configure a pinned peer installation/key/fingerprint, a scoped read-only source grant secret, and an explicit replication link.) | current-release-only | durable |
+| [Cross-installation dataset replication and trust design (`dataset-replication-design`)](#cross-installation-dataset-replication-and-trust-design-dataset-replication-design) | data-lifecycle | Design | none | none | none |
+| [Deployment approvals and deterministic risk gates (`deployment-approvals`)](#deployment-approvals-and-deterministic-risk-gates-deployment-approvals) | data-lifecycle | Preview | opt-in (Configure destination policies.promotion approval stages and risk gates; set approvals_require_identity where an actor is required.) | current-release-only | durable |
+| [Deployment approvals and risk gates design (`deployment-approvals-design`)](#deployment-approvals-and-risk-gates-design-deployment-approvals-design) | data-lifecycle | Design | none | none | none |
+| [Document-intelligence production reference project (`document-intelligence-reference`)](#document-intelligence-production-reference-project-document-intelligence-reference) | data-lifecycle | Preview | opt-in (Run the checked-in reference project workflow with the process backend and CPU/golden lane; GPU, MinIO, and pinned container-image lanes are not enabled.) | current-release-only | durable |
+| [Local document-intelligence example specification (`local-document-intelligence-design`)](#local-document-intelligence-example-specification-local-document-intelligence-design) | data-lifecycle | Design | none | none | none |
+| [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store) | data-plane | Stable | default | supported-release-window | durable |
+| [Dataset diff, lineage, and impact analysis (`dataset-analysis`)](#dataset-diff-lineage-and-impact-analysis-dataset-analysis) | data-plane | Stable | default | supported-release-window | rebuildable |
+| [Shared object-store backend and CAS mirror migration (bounded filesystem slice) (`shared-object-storage`)](#shared-object-store-backend-and-cas-mirror-migration-bounded-filesystem-slice-shared-object-storage) | data-plane | Preview | opt-in (Create objectstore/config.json with enabled true and a dedicated filesystem root outside the daemon state directory.) | current-release-only | rebuildable |
+| [Shared object storage and worker transfer design (`shared-object-storage-design`)](#shared-object-storage-and-worker-transfer-design-shared-object-storage-design) | data-plane | Design | none | none | none |
+| [Versioned dataset contracts, compatibility, expectations, and drift (`dataset-contracts`)](#versioned-dataset-contracts-compatibility-expectations-and-drift-dataset-contracts) | data-quality | Stable | opt-in (Create and apply a sandman.contracts/v1 DatasetContract to dataset selectors.) | supported-release-window | durable |
+| [Local project scaffolding, contexts, and plan/apply/status workflows (`local-project-workflows`)](#local-project-scaffolding-contexts-and-planapplystatus-workflows-local-project-workflows) | developer-experience | Stable | default | supported-release-window | durable |
+| [Federated execution and remote trust design (`federated-execution-design`)](#federated-execution-and-remote-trust-design-federated-execution-design) | execution | Design | none | none | none |
+| [Federated execution prototype (in-process fake peers) (`federated-execution-prototype`)](#federated-execution-prototype-in-process-fake-peers-federated-execution-prototype) | execution | Experimental | test-only (In-process internal/federation package; daemon exposes only an opt-in read-only federation status endpoint.) | none | ephemeral |
+| [GPU placement, exclusive device allocation, and quota accounting (`gpu-placement-and-execution`)](#gpu-placement-exclusive-device-allocation-and-quota-accounting-gpu-placement-and-execution) | execution | Stable | opt-in (Start a worker with -label gpu and -gpu device selection and declare resourceRequests.gpu on the pipeline transform.) | supported-release-window | rebuildable |
+| [Pipeline execution, datums, retries, timeouts, and DAG failure propagation (`pipeline-execution-datums`)](#pipeline-execution-datums-retries-timeouts-and-dag-failure-propagation-pipeline-execution-datums) | execution | Stable | default | supported-release-window | durable |
+| [Streaming transfer, service pipelines, and spout pipelines (`streaming-transfer-service-spout`)](#streaming-transfer-service-pipelines-and-spout-pipelines-streaming-transfer-service-spout) | execution | Stable | default | supported-release-window | durable |
+| [Predictive headroom and locality-aware placement hints (`placement-locality-and-predictive-hints`)](#predictive-headroom-and-locality-aware-placement-hints-placement-locality-and-predictive-hints) | fleet | Preview | opt-in (Configure placement-policy-v2 (requires capacity history) or placement-policy-v3 (requires locality hints) in the placement policy configuration.) | current-release-only | rebuildable |
+| [Worker placement, draining, capability negotiation, and rolling fleet upgrades (`worker-fleet-placement-draining`)](#worker-placement-draining-capability-negotiation-and-rolling-fleet-upgrades-worker-fleet-placement-draining) | fleet | Stable | opt-in (Register worker processes with -control, labels, capacity, and optional -gpu; attach a static peers file or discovery on the private network.) | supported-release-window | durable |
+| [Selective historical backfill with frozen execution plans (`backfill`)](#selective-historical-backfill-with-frozen-execution-plans-backfill) | historical-execution | Stable | default | supported-release-window | durable |
+| [Job replay, reproduce/export, manifests, and immutable per-datum evidence (`replay-reproduce`)](#job-replay-reproduceexport-manifests-and-immutable-per-datum-evidence-replay-reproduce) | historical-execution | Stable | default | supported-release-window | durable |
+| [Cloud object-storage connector abstraction design (`cloud-connector-abstraction-design`)](#cloud-object-storage-connector-abstraction-design-cloud-connector-abstraction-design) | ingestion | Design | none | none | none |
+| [Parquet and Arrow dataset connector (`dataset-connector`)](#parquet-and-arrow-dataset-connector-dataset-connector) | ingestion | Stable | opt-in (Declare and enable a sandman.connectors/v1 Connector with source.type parquet or arrow and a local path.) | supported-release-window | durable |
+| [HTTP API polling source connector (`source-connector-http`)](#http-api-polling-source-connector-source-connector-http) | ingestion | Stable | opt-in (Declare and enable a sandman.connectors/v1 Connector with source.type http and a secret-ref credential where required.) | supported-release-window | durable |
+| [Hugging Face Hub source connector (`source-connector-huggingface`)](#hugging-face-hub-source-connector-source-connector-huggingface) | ingestion | Stable | opt-in (Declare and enable a sandman.connectors/v1 Connector with source.type huggingface and a pin revision.) | supported-release-window | durable |
+| [Kafka/Redpanda event ingestion connector (`source-connector-kafka`)](#kafkaredpanda-event-ingestion-connector-source-connector-kafka) | ingestion | Stable | opt-in (Declare and enable a sandman.connectors/v1 Connector with source.type kafka and a secret-ref credential.) | supported-release-window | durable |
+| [Cloud object-storage connectors (GCS and Azure Blob) (`source-connectors-cloud`)](#cloud-object-storage-connectors-gcs-and-azure-blob-source-connectors-cloud) | ingestion | Stable | opt-in (Declare and enable a sandman.connectors/v1 Connector with source.type gcs or azure_blob and secret-ref credentials.) | supported-release-window | durable |
+| [PostgreSQL source connector (`source-connectors-postgres`)](#postgresql-source-connector-source-connectors-postgres) | ingestion | Stable | opt-in (Declare and enable a sandman.connectors/v1 Connector with source.type postgres and a secret-ref credential.) | supported-release-window | durable |
+| [S3-compatible source connector (`source-connectors-s3`)](#s3-compatible-source-connector-source-connectors-s3) | ingestion | Stable | opt-in (Declare and enable a sandman.connectors/v1 Connector with source.type s3 and a secret-ref credential.) | supported-release-window | durable |
+| [Filesystem watch and git source ingestion (`watch-git-sources`)](#filesystem-watch-and-git-source-ingestion-watch-git-sources) | ingestion | Stable | opt-in (Run sandman watch or configure a watch/git source declaration with a repository destination.) | supported-release-window | durable |
+| [Optional message-broker adapter contract (durable file-backed spike) (`broker-adapter`)](#optional-message-broker-adapter-contract-durable-file-backed-spike-broker-adapter) | integration | Experimental | test-only (Internal/broker package and adapter contract only; not wired into daemon scheduling, event bus, or delivery ledgers.) | none | durable |
+| [Durable event bus, subscriptions, cursors, replay, and SSE streaming (`durable-events`)](#durable-event-bus-subscriptions-cursors-replay-and-sse-streaming-durable-events) | integration | Stable | default | supported-release-window | durable |
+| [MCP endpoint and validated v2 context packs (`mcp-context-packs`)](#mcp-endpoint-and-validated-v2-context-packs-mcp-context-packs) | integration | Stable | opt-in (Enable the MCP transport on the daemon and choose validated context packs in the client workspace.) | supported-release-window | durable |
+| [Backup archives, verification, restore drill, and schedules (`backup-restore`)](#backup-archives-verification-restore-drill-and-schedules-backup-restore) | operations | Stable | default | supported-release-window | durable |
+| [Advanced capacity management and predictive scheduling design (`capacity-management-design`)](#advanced-capacity-management-and-predictive-scheduling-design-capacity-management-design) | operations | Design | none | none | none |
+| [Capacity planning report, history, forecast, and diagnosis (`capacity-planning`)](#capacity-planning-report-history-forecast-and-diagnosis-capacity-planning) | operations | Preview | opt-in (Configure capacity/config.json history and sampling; the point-in-time report remains read-only and advisory.) | current-release-only | durable |
+| [Disk-pressure detection, admission pause, and safe reclaim (`disk-pressure`)](#disk-pressure-detection-admission-pause-and-safe-reclaim-disk-pressure) | operations | Preview | opt-in (Configure disk-pressure thresholds and detection in daemon disk-pressure configuration.) | current-release-only | durable |
+| [Durable operational notifications and outbound integrations (`notifications-and-webhooks`)](#durable-operational-notifications-and-outbound-integrations-notifications-and-webhooks) | operations | Stable | opt-in (Configure notification integrations in notifications/config.json and enable the integrations.) | supported-release-window | durable |
+| [Health, metrics, alerts, deep checks, trace, artifacts, logs, and job comparison (`observability-diagnostics`)](#health-metrics-alerts-deep-checks-trace-artifacts-logs-and-job-comparison-observability-diagnostics) | operations | Stable | default | supported-release-window | rebuildable |
+| [Resource quotas and admission control (`quotas`)](#resource-quotas-and-admission-control-quotas) | operations | Stable | opt-in (Configure limits and admission mode in quota configuration for the desired scope.) | supported-release-window | durable |
+| [Storage accounting, retention planning, and garbage collection (`retention-gc-storage`)](#storage-accounting-retention-planning-and-garbage-collection-retention-gc-storage) | operations | Stable | default | supported-release-window | durable |
+| [Pipeline quality gates, quarantine, partial output, and outcome dimensions (`quality-gates-outcomes`)](#pipeline-quality-gates-quarantine-partial-output-and-outcome-dimensions-quality-gates-outcomes) | quality | Stable | default | supported-release-window | durable |
+| [Python SDK (sync/async client, typed models, streaming, errors) (`python-sdk`)](#python-sdk-syncasync-client-typed-models-streaming-errors-python-sdk) | sdk | Preview | default | current-release-only | none |
+| [Optional HTTP Basic Auth, worker token, secrets, and audit redaction (`auth-security-secrets`)](#optional-http-basic-auth-worker-token-secrets-and-audit-redaction-auth-security-secrets) | security | Stable | opt-in (Set SANDMAN_AUTH_USER and SANDMAN_AUTH_PASSWORD(_FILE) or daemon auth flags; optionally set SANDMAN_WORKER_TOKEN for worker routes.) | supported-release-window | durable |
+| [Project-scoped identity, RBAC, local sessions, and OIDC (`identity-rbac-sessions-oidc`)](#project-scoped-identity-rbac-local-sessions-and-oidc-identity-rbac-sessions-oidc) | security | Preview | opt-in (Configure auth.mode=rbac with operator principals, workspace role bindings, and optional provider records for OIDC.) | current-release-only | durable |
 
 ## Capabilities
 
@@ -102,7 +102,7 @@ Additive wire and record evolution, schema-version refusal, metadata family migr
 - Contracts: [docs/architecture/compatibility.md](../architecture/compatibility.md), [docs/reference/compatibility.md](compatibility.md), [docs/contributing/compatibility-support-policy.md](../contributing/compatibility-support-policy.md)
 - Operations: [docs/operations/migrations.md](../operations/migrations.md), [docs/operations/upgrade-recovery.md](../operations/upgrade-recovery.md), [docs/operations/rolling-upgrades.md](../operations/rolling-upgrades.md)
 - Adrs: [docs/adr/0019-schema-compatibility-and-mixed-version-interoperation.md](../adr/0019-schema-compatibility-and-mixed-version-interoperation.md)
-- Related capabilities: `recovery-transactions` (Crash recovery, publication journals, and interrupted operations), `backup-restore` (Backup archives, verification, restore drill, and schedules), `worker-fleet-placement-draining` (Worker placement, draining, capability negotiation, and rolling fleet upgrades)
+- Related capabilities: [Crash recovery, publication journals, and interrupted operations (`recovery-transactions`)](#crash-recovery-publication-journals-and-interrupted-operations-recovery-transactions), [Backup archives, verification, restore drill, and schedules (`backup-restore`)](#backup-archives-verification-restore-drill-and-schedules-backup-restore), [Worker placement, draining, capability negotiation, and rolling fleet upgrades (`worker-fleet-placement-draining`)](#worker-placement-draining-capability-negotiation-and-rolling-fleet-upgrades-worker-fleet-placement-draining)
 
 #### Durable minimal producer disposition design (`producer-disposition-design`)
 
@@ -136,7 +136,7 @@ Design and schema contract for the durable producer-disposition record and lifec
 - Contracts: [docs/architecture/provenance.md](../architecture/provenance.md), [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md)
 - Operations: [docs/operations/state-ownership.md](../operations/state-ownership.md)
 - Adrs: [docs/adr/0021-durable-producer-authority-and-evidence-retention.md](../adr/0021-durable-producer-authority-and-evidence-retention.md)
-- Related capabilities: `content-store` (Content-addressed repositories, commits, branches, and file transfer), `quality-gates-outcomes` (Pipeline quality gates, quarantine, partial output, and outcome dimensions)
+- Related capabilities: [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [Pipeline quality gates, quarantine, partial output, and outcome dimensions (`quality-gates-outcomes`)](#pipeline-quality-gates-quarantine-partial-output-and-outcome-dimensions-quality-gates-outcomes)
 
 #### Crash recovery, publication journals, and interrupted operations (`recovery-transactions`)
 
@@ -176,7 +176,7 @@ Crash-consistent state writes, publication delivery journals, recovery indexes, 
 - Contracts: [docs/architecture/durability.md](../architecture/durability.md), [docs/architecture/lifecycle-models.md](../architecture/lifecycle-models.md), [docs/architecture/correctness-invariants.md](../architecture/correctness-invariants.md)
 - Operations: [docs/operations/migrations.md](../operations/migrations.md), [docs/operations/upgrade-recovery.md](../operations/upgrade-recovery.md), [docs/operations/state-ownership.md](../operations/state-ownership.md)
 - Adrs: [docs/adr/0017-durable-publication-delivery-and-recovery.md](../adr/0017-durable-publication-delivery-and-recovery.md), [docs/adr/0018-crash-consistent-metadata-and-recovery.md](../adr/0018-crash-consistent-metadata-and-recovery.md)
-- Related capabilities: `backup-restore` (Backup archives, verification, restore drill, and schedules), `compatibility-migrations` (Mixed-version compatibility, metadata migrations, and upgrade recovery), `content-store` (Content-addressed repositories, commits, branches, and file transfer)
+- Related capabilities: [Backup archives, verification, restore drill, and schedules (`backup-restore`)](#backup-archives-verification-restore-drill-and-schedules-backup-restore), [Mixed-version compatibility, metadata migrations, and upgrade recovery (`compatibility-migrations`)](#mixed-version-compatibility-metadata-migrations-and-upgrade-recovery-compatibility-migrations), [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store)
 
 ### Area: `data-lifecycle`
 
@@ -219,7 +219,7 @@ Read-only promotion planning and same-repository branch compare-and-swap apply, 
 - Contracts: [docs/adr/0004-dataset-promotion.md](../adr/0004-dataset-promotion.md), [docs/guides/revision-assessment.md](../guides/revision-assessment.md)
 - Operations: [docs/operations/rollback-runbook.md](../operations/rollback-runbook.md), [docs/operations/state-ownership.md](../operations/state-ownership.md)
 - Adrs: [docs/adr/0004-dataset-promotion.md](../adr/0004-dataset-promotion.md)
-- Related capabilities: `deployment-approvals` (Deployment approvals and deterministic risk gates), `quality-gates-outcomes` (Pipeline quality gates, quarantine, partial output, and outcome dimensions), `dataset-contracts` (Versioned dataset contracts, compatibility, expectations, and drift)
+- Related capabilities: [Deployment approvals and deterministic risk gates (`deployment-approvals`)](#deployment-approvals-and-deterministic-risk-gates-deployment-approvals), [Pipeline quality gates, quarantine, partial output, and outcome dimensions (`quality-gates-outcomes`)](#pipeline-quality-gates-quarantine-partial-output-and-outcome-dimensions-quality-gates-outcomes), [Versioned dataset contracts, compatibility, expectations, and drift (`dataset-contracts`)](#versioned-dataset-contracts-compatibility-expectations-and-drift-dataset-contracts)
 
 #### Cross-installation dataset replication (bounded selected path) (`dataset-replication`)
 
@@ -263,7 +263,7 @@ Bounded destination-initiated one-way pull of immutable origin-qualified dataset
 - Contracts: [docs/architecture/dataset-replication-and-trust.md](../architecture/dataset-replication-and-trust.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md), [docs/operations/state-ownership.md](../operations/state-ownership.md)
 - Adrs: [docs/adr/0024-cross-installation-dataset-replication.md](../adr/0024-cross-installation-dataset-replication.md)
-- Related capabilities: `content-store` (Content-addressed repositories, commits, branches, and file transfer), `dataset-replication-design` (Cross-installation dataset replication and trust design), `shared-object-storage` (Shared object-store backend and CAS mirror migration (bounded filesystem slice))
+- Related capabilities: [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [Cross-installation dataset replication and trust design (`dataset-replication-design`)](#cross-installation-dataset-replication-and-trust-design-dataset-replication-design), [Shared object-store backend and CAS mirror migration (bounded filesystem slice) (`shared-object-storage`)](#shared-object-store-backend-and-cas-mirror-migration-bounded-filesystem-slice-shared-object-storage)
 
 #### Cross-installation dataset replication and trust design (`dataset-replication-design`)
 
@@ -297,7 +297,7 @@ Full design contract for cross-installation dataset replication and trust; the b
 - Contracts: [docs/guides/dataset-replication.md](../guides/dataset-replication.md), [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md)
 - Operations: [docs/guides/dataset-replication.md](../guides/dataset-replication.md)
 - Adrs: [docs/adr/0024-cross-installation-dataset-replication.md](../adr/0024-cross-installation-dataset-replication.md)
-- Related capabilities: `dataset-replication` (Cross-installation dataset replication (bounded selected path)), `content-store` (Content-addressed repositories, commits, branches, and file transfer)
+- Related capabilities: [Cross-installation dataset replication (bounded selected path) (`dataset-replication`)](#cross-installation-dataset-replication-bounded-selected-path-dataset-replication), [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store)
 
 #### Deployment approvals and deterministic risk gates (`deployment-approvals`)
 
@@ -341,7 +341,7 @@ Bounded multi-stage promotion approval requests, decisions, quorum/expiry, singl
 - Contracts: [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md), [docs/architecture/deployment-approvals-and-risk-gates.md](../architecture/deployment-approvals-and-risk-gates.md)
 - Operations: [docs/operations/state-ownership.md](../operations/state-ownership.md), [docs/guides/promotion.md](../guides/promotion.md)
 - Adrs: [docs/adr/0004-dataset-promotion.md](../adr/0004-dataset-promotion.md)
-- Related capabilities: `dataset-promotion` (Guarded dataset promotion and rollback), `identity-rbac-sessions-oidc` (Project-scoped identity, RBAC, local sessions, and OIDC), `deployment-approvals-design` (Deployment approvals and risk gates design)
+- Related capabilities: [Guarded dataset promotion and rollback (`dataset-promotion`)](#guarded-dataset-promotion-and-rollback-dataset-promotion), [Project-scoped identity, RBAC, local sessions, and OIDC (`identity-rbac-sessions-oidc`)](#project-scoped-identity-rbac-local-sessions-and-oidc-identity-rbac-sessions-oidc), [Deployment approvals and risk gates design (`deployment-approvals-design`)](#deployment-approvals-and-risk-gates-design-deployment-approvals-design)
 
 #### Deployment approvals and risk gates design (`deployment-approvals-design`)
 
@@ -374,7 +374,7 @@ Design record for multi-stage deployment approvals and deterministic risk gates;
 - Authority: [docs/architecture/deployment-approvals-and-risk-gates.md](../architecture/deployment-approvals-and-risk-gates.md)
 - Contracts: [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md)
 - Operations: [docs/guides/promotion.md](../guides/promotion.md)
-- Related capabilities: `deployment-approvals` (Deployment approvals and deterministic risk gates), `dataset-promotion` (Guarded dataset promotion and rollback)
+- Related capabilities: [Deployment approvals and deterministic risk gates (`deployment-approvals`)](#deployment-approvals-and-deterministic-risk-gates-deployment-approvals), [Guarded dataset promotion and rollback (`dataset-promotion`)](#guarded-dataset-promotion-and-rollback-dataset-promotion)
 
 #### Document-intelligence production reference project (`document-intelligence-reference`)
 
@@ -415,7 +415,7 @@ Bounded CPU/golden reference workflow over document ingestion, deterministic ext
 - Authority: [docs/guides/reference-document-intelligence.md](../guides/reference-document-intelligence.md)
 - Contracts: [docs/guides/document-ingestion-reference.md](../guides/document-ingestion-reference.md), [docs/examples/local-document-intelligence-specification.md](../examples/local-document-intelligence-specification.md)
 - Operations: [docs/operations/reference-document-intelligence-runbook.md](../operations/reference-document-intelligence-runbook.md)
-- Related capabilities: `local-document-intelligence-design` (Local document-intelligence example specification), `gpu-placement-and-execution` (GPU placement, exclusive device allocation, and quota accounting)
+- Related capabilities: [Local document-intelligence example specification (`local-document-intelligence-design`)](#local-document-intelligence-example-specification-local-document-intelligence-design), [GPU placement, exclusive device allocation, and quota accounting (`gpu-placement-and-execution`)](#gpu-placement-exclusive-device-allocation-and-quota-accounting-gpu-placement-and-execution)
 
 #### Local document-intelligence example specification (`local-document-intelligence-design`)
 
@@ -448,7 +448,7 @@ Design specification for a proposed single-machine PDF-to-embedding example with
 - Authority: [docs/examples/local-document-intelligence-specification.md](../examples/local-document-intelligence-specification.md)
 - Contracts: [docs/guides/document-ingestion-reference.md](../guides/document-ingestion-reference.md), [docs/guides/reference-document-intelligence.md](../guides/reference-document-intelligence.md)
 - Operations: [docs/operations/reference-document-intelligence-runbook.md](../operations/reference-document-intelligence-runbook.md)
-- Related capabilities: `document-intelligence-reference` (Document-intelligence production reference project), `gpu-placement-and-execution` (GPU placement, exclusive device allocation, and quota accounting)
+- Related capabilities: [Document-intelligence production reference project (`document-intelligence-reference`)](#document-intelligence-production-reference-project-document-intelligence-reference), [GPU placement, exclusive device allocation, and quota accounting (`gpu-placement-and-execution`)](#gpu-placement-exclusive-device-allocation-and-quota-accounting-gpu-placement-and-execution)
 
 ### Area: `data-plane`
 
@@ -491,7 +491,7 @@ Authoritative content-addressed object store, immutable commits, branch and tag 
 - Contracts: [docs/reference/json-contracts.md](json-contracts.md), [docs/operations/state-ownership.md](../operations/state-ownership.md)
 - Operations: [docs/operations/storage-retention.md](../operations/storage-retention.md)
 - Adrs: [docs/adr/0002-immutable-execution-plan.md](../adr/0002-immutable-execution-plan.md)
-- Related capabilities: `streaming-transfer-service-spout` (Streaming transfer, service pipelines, and spout pipelines), `shared-object-storage` (Shared object-store backend and CAS mirror migration (bounded filesystem slice)), `dataset-replication` (Cross-installation dataset replication (bounded selected path))
+- Related capabilities: [Streaming transfer, service pipelines, and spout pipelines (`streaming-transfer-service-spout`)](#streaming-transfer-service-pipelines-and-spout-pipelines-streaming-transfer-service-spout), [Shared object-store backend and CAS mirror migration (bounded filesystem slice) (`shared-object-storage`)](#shared-object-store-backend-and-cas-mirror-migration-bounded-filesystem-slice-shared-object-storage), [Cross-installation dataset replication (bounded selected path) (`dataset-replication`)](#cross-installation-dataset-replication-bounded-selected-path-dataset-replication)
 
 #### Dataset diff, lineage, and impact analysis (`dataset-analysis`)
 
@@ -531,7 +531,7 @@ Read-only dataset diff, lineage, and impact commands over durable state with pag
 - Contracts: [docs/reference/dataset-analysis-contracts.md](dataset-analysis-contracts.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/guides/dataset-exploration.md](../guides/dataset-exploration.md)
 - Adrs: [docs/adr/0010-reverse-provenance-index.md](../adr/0010-reverse-provenance-index.md)
-- Related capabilities: `content-store` (Content-addressed repositories, commits, branches, and file transfer), `replay-reproduce` (Job replay, reproduce/export, manifests, and immutable per-datum evidence), `observability-diagnostics` (Health, metrics, alerts, deep checks, trace, artifacts, logs, and job comparison)
+- Related capabilities: [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [Job replay, reproduce/export, manifests, and immutable per-datum evidence (`replay-reproduce`)](#job-replay-reproduceexport-manifests-and-immutable-per-datum-evidence-replay-reproduce), [Health, metrics, alerts, deep checks, trace, artifacts, logs, and job comparison (`observability-diagnostics`)](#health-metrics-alerts-deep-checks-trace-artifacts-logs-and-job-comparison-observability-diagnostics)
 
 #### Shared object-store backend and CAS mirror migration (bounded filesystem slice) (`shared-object-storage`)
 
@@ -576,7 +576,7 @@ Bounded opt-in daemon-written filesystem object-store mirror of the authoritativ
 - Contracts: [docs/architecture/shared-object-storage-and-transfer.md](../architecture/shared-object-storage-and-transfer.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/operations/state-ownership.md](../operations/state-ownership.md), [docs/operations/storage-retention.md](../operations/storage-retention.md), [docs/operations/backup.md](../operations/backup.md)
 - Adrs: [docs/adr/0014-transfer-and-locality-decision.md](../adr/0014-transfer-and-locality-decision.md)
-- Related capabilities: `content-store` (Content-addressed repositories, commits, branches, and file transfer), `shared-object-storage-design` (Shared object storage and worker transfer design), `placement-locality-and-predictive-hints` (Predictive headroom and locality-aware placement hints)
+- Related capabilities: [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [Shared object storage and worker transfer design (`shared-object-storage-design`)](#shared-object-storage-and-worker-transfer-design-shared-object-storage-design), [Predictive headroom and locality-aware placement hints (`placement-locality-and-predictive-hints`)](#predictive-headroom-and-locality-aware-placement-hints-placement-locality-and-predictive-hints)
 
 #### Shared object storage and worker transfer design (`shared-object-storage-design`)
 
@@ -610,7 +610,7 @@ Design record for shared distributed object storage and worker-to-worker transfe
 - Contracts: [docs/operations/shared-object-storage.md](../operations/shared-object-storage.md), [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md)
 - Operations: [docs/operations/shared-object-storage.md](../operations/shared-object-storage.md)
 - Adrs: [docs/adr/0014-transfer-and-locality-decision.md](../adr/0014-transfer-and-locality-decision.md)
-- Related capabilities: `shared-object-storage` (Shared object-store backend and CAS mirror migration (bounded filesystem slice)), `placement-locality-and-predictive-hints` (Predictive headroom and locality-aware placement hints)
+- Related capabilities: [Shared object-store backend and CAS mirror migration (bounded filesystem slice) (`shared-object-storage`)](#shared-object-store-backend-and-cas-mirror-migration-bounded-filesystem-slice-shared-object-storage), [Predictive headroom and locality-aware placement hints (`placement-locality-and-predictive-hints`)](#predictive-headroom-and-locality-aware-placement-hints-placement-locality-and-predictive-hints)
 
 ### Area: `data-quality`
 
@@ -652,7 +652,7 @@ Immutable versioned declarative dataset contracts with strict validation, canoni
 - Contracts: [docs/dataset-contract.schema.json](../dataset-contract.schema.json), [docs/dataset-drift.schema.json](../dataset-drift.schema.json), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/guides/promotion.md](../guides/promotion.md)
 - Adrs: [docs/adr/0011-dataset-contracts.md](../adr/0011-dataset-contracts.md)
-- Related capabilities: `quality-gates-outcomes` (Pipeline quality gates, quarantine, partial output, and outcome dimensions), `dataset-analysis` (Dataset diff, lineage, and impact analysis), `dataset-promotion` (Guarded dataset promotion and rollback)
+- Related capabilities: [Pipeline quality gates, quarantine, partial output, and outcome dimensions (`quality-gates-outcomes`)](#pipeline-quality-gates-quarantine-partial-output-and-outcome-dimensions-quality-gates-outcomes), [Dataset diff, lineage, and impact analysis (`dataset-analysis`)](#dataset-diff-lineage-and-impact-analysis-dataset-analysis), [Guarded dataset promotion and rollback (`dataset-promotion`)](#guarded-dataset-promotion-and-rollback-dataset-promotion)
 
 ### Area: `developer-experience`
 
@@ -694,7 +694,7 @@ Offline templates and init, local dev isolated control plane and worker, project
 - Contracts: [docs/guides/project-definition.md](../guides/project-definition.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/getting-started/quickstart.md](../getting-started/quickstart.md)
 - Adrs: [docs/adr/0003-project-workflow-ux.md](../adr/0003-project-workflow-ux.md)
-- Related capabilities: `pipeline-execution-datums` (Pipeline execution, datums, retries, timeouts, and DAG failure propagation), `dataset-promotion` (Guarded dataset promotion and rollback)
+- Related capabilities: [Pipeline execution, datums, retries, timeouts, and DAG failure propagation (`pipeline-execution-datums`)](#pipeline-execution-datums-retries-timeouts-and-dag-failure-propagation-pipeline-execution-datums), [Guarded dataset promotion and rollback (`dataset-promotion`)](#guarded-dataset-promotion-and-rollback-dataset-promotion)
 
 ### Area: `execution`
 
@@ -729,7 +729,7 @@ Design contract for federated workload execution and remote trust/placement poli
 - Authority: [docs/architecture/federated-execution-and-remote-trust.md](../architecture/federated-execution-and-remote-trust.md)
 - Contracts: [docs/architecture/federated-execution-prototype.md](../architecture/federated-execution-prototype.md), [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md)
 - Operations: [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md)
-- Related capabilities: `federated-execution-prototype` (Federated execution prototype (in-process fake peers)), `worker-fleet-placement-draining` (Worker placement, draining, capability negotiation, and rolling fleet upgrades)
+- Related capabilities: [Federated execution prototype (in-process fake peers) (`federated-execution-prototype`)](#federated-execution-prototype-in-process-fake-peers-federated-execution-prototype), [Worker placement, draining, capability negotiation, and rolling fleet upgrades (`worker-fleet-placement-draining`)](#worker-placement-draining-capability-negotiation-and-rolling-fleet-upgrades-worker-fleet-placement-draining)
 
 #### Federated execution prototype (in-process fake peers) (`federated-execution-prototype`)
 
@@ -767,7 +767,7 @@ Isolated in-process fake-peer prototype for selected federated execution scenari
 - Authority: [docs/architecture/federated-execution-prototype.md](../architecture/federated-execution-prototype.md)
 - Contracts: [docs/architecture/federated-execution-and-remote-trust.md](../architecture/federated-execution-and-remote-trust.md), [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md)
 - Operations: [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md)
-- Related capabilities: `federated-execution-design` (Federated execution and remote trust design), `worker-fleet-placement-draining` (Worker placement, draining, capability negotiation, and rolling fleet upgrades), `placement-locality-and-predictive-hints` (Predictive headroom and locality-aware placement hints)
+- Related capabilities: [Federated execution and remote trust design (`federated-execution-design`)](#federated-execution-and-remote-trust-design-federated-execution-design), [Worker placement, draining, capability negotiation, and rolling fleet upgrades (`worker-fleet-placement-draining`)](#worker-placement-draining-capability-negotiation-and-rolling-fleet-upgrades-worker-fleet-placement-draining), [Predictive headroom and locality-aware placement hints (`placement-locality-and-predictive-hints`)](#predictive-headroom-and-locality-aware-placement-hints-placement-locality-and-predictive-hints)
 
 #### GPU placement, exclusive device allocation, and quota accounting (`gpu-placement-and-execution`)
 
@@ -811,7 +811,7 @@ GPU inventory advertisement, hard GPU placement fit, exclusive concrete device a
 - Contracts: [docs/operations/quotas.md](../operations/quotas.md), [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md)
 - Operations: [docs/getting-started/installation.md](../getting-started/installation.md), [docs/guides/document-ingestion-reference.md](../guides/document-ingestion-reference.md)
 - Adrs: [docs/adr/0006-worker-placement-scoring.md](../adr/0006-worker-placement-scoring.md)
-- Related capabilities: `worker-fleet-placement-draining` (Worker placement, draining, capability negotiation, and rolling fleet upgrades), `quotas` (Resource quotas and admission control), `pipeline-execution-datums` (Pipeline execution, datums, retries, timeouts, and DAG failure propagation), `document-intelligence-reference` (Document-intelligence production reference project)
+- Related capabilities: [Worker placement, draining, capability negotiation, and rolling fleet upgrades (`worker-fleet-placement-draining`)](#worker-placement-draining-capability-negotiation-and-rolling-fleet-upgrades-worker-fleet-placement-draining), [Resource quotas and admission control (`quotas`)](#resource-quotas-and-admission-control-quotas), [Pipeline execution, datums, retries, timeouts, and DAG failure propagation (`pipeline-execution-datums`)](#pipeline-execution-datums-retries-timeouts-and-dag-failure-propagation-pipeline-execution-datums), [Document-intelligence production reference project (`document-intelligence-reference`)](#document-intelligence-production-reference-project-document-intelligence-reference)
 
 #### Pipeline execution, datums, retries, timeouts, and DAG failure propagation (`pipeline-execution-datums`)
 
@@ -852,7 +852,7 @@ Immutable pipeline versions, per-datum execution, parallelism, deduplication, re
 - Contracts: [docs/reference/deadlines.md](deadlines.md), [docs/reference/json-contracts.md](json-contracts.md), [docs/architecture/lifecycle-models.md](../architecture/lifecycle-models.md)
 - Operations: [docs/operations/worker-draining.md](../operations/worker-draining.md)
 - Adrs: [docs/adr/0002-immutable-execution-plan.md](../adr/0002-immutable-execution-plan.md)
-- Related capabilities: `quality-gates-outcomes` (Pipeline quality gates, quarantine, partial output, and outcome dimensions), `worker-fleet-placement-draining` (Worker placement, draining, capability negotiation, and rolling fleet upgrades), `streaming-transfer-service-spout` (Streaming transfer, service pipelines, and spout pipelines)
+- Related capabilities: [Pipeline quality gates, quarantine, partial output, and outcome dimensions (`quality-gates-outcomes`)](#pipeline-quality-gates-quarantine-partial-output-and-outcome-dimensions-quality-gates-outcomes), [Worker placement, draining, capability negotiation, and rolling fleet upgrades (`worker-fleet-placement-draining`)](#worker-placement-draining-capability-negotiation-and-rolling-fleet-upgrades-worker-fleet-placement-draining), [Streaming transfer, service pipelines, and spout pipelines (`streaming-transfer-service-spout`)](#streaming-transfer-service-pipelines-and-spout-pipelines-streaming-transfer-service-spout)
 
 #### Streaming transfer, service pipelines, and spout pipelines (`streaming-transfer-service-spout`)
 
@@ -893,7 +893,7 @@ Bounded-memory streaming file transfer, upload completion reconciliation, servic
 - Contracts: [docs/guides/pipelines.md](../guides/pipelines.md), [docs/architecture/durability.md](../architecture/durability.md)
 - Operations: [docs/operations/storage-retention.md](../operations/storage-retention.md)
 - Adrs: [docs/adr/0014-transfer-and-locality-decision.md](../adr/0014-transfer-and-locality-decision.md)
-- Related capabilities: `content-store` (Content-addressed repositories, commits, branches, and file transfer), `pipeline-execution-datums` (Pipeline execution, datums, retries, timeouts, and DAG failure propagation), `shared-object-storage` (Shared object-store backend and CAS mirror migration (bounded filesystem slice))
+- Related capabilities: [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [Pipeline execution, datums, retries, timeouts, and DAG failure propagation (`pipeline-execution-datums`)](#pipeline-execution-datums-retries-timeouts-and-dag-failure-propagation-pipeline-execution-datums), [Shared object-store backend and CAS mirror migration (bounded filesystem slice) (`shared-object-storage`)](#shared-object-store-backend-and-cas-mirror-migration-bounded-filesystem-slice-shared-object-storage)
 
 ### Area: `fleet`
 
@@ -938,7 +938,7 @@ Opt-in placement-policy-v2 predictive headroom from capacity history and placeme
 - Contracts: [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md), [docs/operations/capacity-planning.md](../operations/capacity-planning.md), [docs/architecture/shared-object-storage-and-transfer.md](../architecture/shared-object-storage-and-transfer.md)
 - Operations: [docs/operations/worker-placement.md](../operations/worker-placement.md), [docs/operations/shared-object-storage.md](../operations/shared-object-storage.md)
 - Adrs: [docs/adr/0014-transfer-and-locality-decision.md](../adr/0014-transfer-and-locality-decision.md)
-- Related capabilities: `worker-fleet-placement-draining` (Worker placement, draining, capability negotiation, and rolling fleet upgrades), `capacity-planning` (Capacity planning report, history, forecast, and diagnosis), `shared-object-storage` (Shared object-store backend and CAS mirror migration (bounded filesystem slice))
+- Related capabilities: [Worker placement, draining, capability negotiation, and rolling fleet upgrades (`worker-fleet-placement-draining`)](#worker-placement-draining-capability-negotiation-and-rolling-fleet-upgrades-worker-fleet-placement-draining), [Capacity planning report, history, forecast, and diagnosis (`capacity-planning`)](#capacity-planning-report-history-forecast-and-diagnosis-capacity-planning), [Shared object-store backend and CAS mirror migration (bounded filesystem slice) (`shared-object-storage`)](#shared-object-store-backend-and-cas-mirror-migration-bounded-filesystem-slice-shared-object-storage)
 
 #### Worker placement, draining, capability negotiation, and rolling fleet upgrades (`worker-fleet-placement-draining`)
 
@@ -981,7 +981,7 @@ Deterministic data-aware worker placement and explain, hardware/capability adver
 - Contracts: [docs/operations/worker-draining.md](../operations/worker-draining.md), [docs/operations/rolling-upgrades.md](../operations/rolling-upgrades.md), [docs/reference/capabilities.md](capabilities.md)
 - Operations: [docs/operations/shutdown.md](../operations/shutdown.md)
 - Adrs: [docs/adr/0006-worker-placement-scoring.md](../adr/0006-worker-placement-scoring.md)
-- Related capabilities: `pipeline-execution-datums` (Pipeline execution, datums, retries, timeouts, and DAG failure propagation), `gpu-placement-and-execution` (GPU placement, exclusive device allocation, and quota accounting), `placement-locality-and-predictive-hints` (Predictive headroom and locality-aware placement hints)
+- Related capabilities: [Pipeline execution, datums, retries, timeouts, and DAG failure propagation (`pipeline-execution-datums`)](#pipeline-execution-datums-retries-timeouts-and-dag-failure-propagation-pipeline-execution-datums), [GPU placement, exclusive device allocation, and quota accounting (`gpu-placement-and-execution`)](#gpu-placement-exclusive-device-allocation-and-quota-accounting-gpu-placement-and-execution), [Predictive headroom and locality-aware placement hints (`placement-locality-and-predictive-hints`)](#predictive-headroom-and-locality-aware-placement-hints-placement-locality-and-predictive-hints)
 
 ### Area: `historical-execution`
 
@@ -1023,7 +1023,7 @@ Read-only backfill planning, frozen complete execution plans, durable chunked me
 - Contracts: [docs/adr/0002-immutable-execution-plan.md](../adr/0002-immutable-execution-plan.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/guides/observing.md](../guides/observing.md)
 - Adrs: [docs/adr/0002-immutable-execution-plan.md](../adr/0002-immutable-execution-plan.md)
-- Related capabilities: `replay-reproduce` (Job replay, reproduce/export, manifests, and immutable per-datum evidence), `pipeline-execution-datums` (Pipeline execution, datums, retries, timeouts, and DAG failure propagation), `content-store` (Content-addressed repositories, commits, branches, and file transfer)
+- Related capabilities: [Job replay, reproduce/export, manifests, and immutable per-datum evidence (`replay-reproduce`)](#job-replay-reproduceexport-manifests-and-immutable-per-datum-evidence-replay-reproduce), [Pipeline execution, datums, retries, timeouts, and DAG failure propagation (`pipeline-execution-datums`)](#pipeline-execution-datums-retries-timeouts-and-dag-failure-propagation-pipeline-execution-datums), [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store)
 
 #### Job replay, reproduce/export, manifests, and immutable per-datum evidence (`replay-reproduce`)
 
@@ -1063,7 +1063,7 @@ Immutable redacted reproducibility manifests, reproduce/export, version-pinned r
 - Contracts: [docs/guides/job-compare.md](../guides/job-compare.md), [docs/architecture/provenance.md](../architecture/provenance.md)
 - Operations: [docs/guides/observing.md](../guides/observing.md)
 - Adrs: [docs/adr/0001-input-binding-late-binding-replay.md](../adr/0001-input-binding-late-binding-replay.md)
-- Related capabilities: `backfill` (Selective historical backfill with frozen execution plans), `pipeline-execution-datums` (Pipeline execution, datums, retries, timeouts, and DAG failure propagation), `content-store` (Content-addressed repositories, commits, branches, and file transfer)
+- Related capabilities: [Selective historical backfill with frozen execution plans (`backfill`)](#selective-historical-backfill-with-frozen-execution-plans-backfill), [Pipeline execution, datums, retries, timeouts, and DAG failure propagation (`pipeline-execution-datums`)](#pipeline-execution-datums-retries-timeouts-and-dag-failure-propagation-pipeline-execution-datums), [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store)
 
 ### Area: `ingestion`
 
@@ -1099,7 +1099,7 @@ Design note for the shared cloud object-store adapter behind native GCS and Azur
 - Contracts: [docs/connectors/cloud-object-storage-connectors.md](../connectors/cloud-object-storage-connectors.md)
 - Operations: [docs/connectors/README.md](../connectors/README.md)
 - Adrs: [docs/adr/0025-cloud-object-storage-connector-abstraction.md](../adr/0025-cloud-object-storage-connector-abstraction.md)
-- Related capabilities: `source-connectors-cloud` (Cloud object-storage connectors (GCS and Azure Blob)), `source-connectors-s3` (S3-compatible source connector)
+- Related capabilities: [Cloud object-storage connectors (GCS and Azure Blob) (`source-connectors-cloud`)](#cloud-object-storage-connectors-gcs-and-azure-blob-source-connectors-cloud), [S3-compatible source connector (`source-connectors-s3`)](#s3-compatible-source-connector-source-connectors-s3)
 
 #### Parquet and Arrow dataset connector (`dataset-connector`)
 
@@ -1139,7 +1139,7 @@ Local Parquet and Arrow dataset source types that materialize canonical NDJSON w
 - Contracts: [docs/adr/0008-source-connectors.md](../adr/0008-source-connectors.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/connectors/README.md](../connectors/README.md)
 - Adrs: [docs/adr/0008-source-connectors.md](../adr/0008-source-connectors.md)
-- Related capabilities: `content-store` (Content-addressed repositories, commits, branches, and file transfer), `dataset-contracts` (Versioned dataset contracts, compatibility, expectations, and drift)
+- Related capabilities: [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [Versioned dataset contracts, compatibility, expectations, and drift (`dataset-contracts`)](#versioned-dataset-contracts-compatibility-expectations-and-drift-dataset-contracts)
 
 #### HTTP API polling source connector (`source-connector-http`)
 
@@ -1179,7 +1179,7 @@ Source-only JSON HTTP API polling connector with strict schema validation, bound
 - Contracts: [docs/adr/0008-source-connectors.md](../adr/0008-source-connectors.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/connectors/README.md](../connectors/README.md)
 - Adrs: [docs/adr/0008-source-connectors.md](../adr/0008-source-connectors.md)
-- Related capabilities: `content-store` (Content-addressed repositories, commits, branches, and file transfer), `dataset-contracts` (Versioned dataset contracts, compatibility, expectations, and drift)
+- Related capabilities: [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [Versioned dataset contracts, compatibility, expectations, and drift (`dataset-contracts`)](#versioned-dataset-contracts-compatibility-expectations-and-drift-dataset-contracts)
 
 #### Hugging Face Hub source connector (`source-connector-huggingface`)
 
@@ -1219,7 +1219,7 @@ Source-only Hugging Face dataset/model mirror pinned to a revision with bounded 
 - Contracts: [docs/adr/0008-source-connectors.md](../adr/0008-source-connectors.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/connectors/README.md](../connectors/README.md)
 - Adrs: [docs/adr/0008-source-connectors.md](../adr/0008-source-connectors.md)
-- Related capabilities: `content-store` (Content-addressed repositories, commits, branches, and file transfer), `streaming-transfer-service-spout` (Streaming transfer, service pipelines, and spout pipelines)
+- Related capabilities: [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [Streaming transfer, service pipelines, and spout pipelines (`streaming-transfer-service-spout`)](#streaming-transfer-service-pipelines-and-spout-pipelines-streaming-transfer-service-spout)
 
 #### Kafka/Redpanda event ingestion connector (`source-connector-kafka`)
 
@@ -1259,7 +1259,7 @@ Source-only Kafka/Redpanda event connector with direct wire protocol, consumer g
 - Contracts: [docs/adr/0008-source-connectors.md](../adr/0008-source-connectors.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/connectors/README.md](../connectors/README.md)
 - Adrs: [docs/adr/0008-source-connectors.md](../adr/0008-source-connectors.md)
-- Related capabilities: `content-store` (Content-addressed repositories, commits, branches, and file transfer), `durable-events` (Durable event bus, subscriptions, cursors, replay, and SSE streaming)
+- Related capabilities: [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [Durable event bus, subscriptions, cursors, replay, and SSE streaming (`durable-events`)](#durable-event-bus-subscriptions-cursors-replay-and-sse-streaming-durable-events)
 
 #### Cloud object-storage connectors (GCS and Azure Blob) (`source-connectors-cloud`)
 
@@ -1302,7 +1302,7 @@ Source-only native GCS and Azure Blob source drivers behind the shared object-st
 - Contracts: [docs/adr/0008-source-connectors.md](../adr/0008-source-connectors.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/connectors/README.md](../connectors/README.md)
 - Adrs: [docs/adr/0025-cloud-object-storage-connector-abstraction.md](../adr/0025-cloud-object-storage-connector-abstraction.md)
-- Related capabilities: `source-connectors-s3` (S3-compatible source connector), `content-store` (Content-addressed repositories, commits, branches, and file transfer)
+- Related capabilities: [S3-compatible source connector (`source-connectors-s3`)](#s3-compatible-source-connector-source-connectors-s3), [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store)
 
 #### PostgreSQL source connector (`source-connectors-postgres`)
 
@@ -1342,7 +1342,7 @@ Source-only PostgreSQL wire-protocol connector with secret-reference credentials
 - Contracts: [docs/adr/0008-source-connectors.md](../adr/0008-source-connectors.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/connectors/README.md](../connectors/README.md)
 - Adrs: [docs/adr/0008-source-connectors.md](../adr/0008-source-connectors.md)
-- Related capabilities: `content-store` (Content-addressed repositories, commits, branches, and file transfer), `dataset-contracts` (Versioned dataset contracts, compatibility, expectations, and drift)
+- Related capabilities: [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [Versioned dataset contracts, compatibility, expectations, and drift (`dataset-contracts`)](#versioned-dataset-contracts-compatibility-expectations-and-drift-dataset-contracts)
 
 #### S3-compatible source connector (`source-connectors-s3`)
 
@@ -1382,7 +1382,7 @@ Source-only S3-compatible and MinIO source connector with SigV4, secret referenc
 - Contracts: [docs/adr/0008-source-connectors.md](../adr/0008-source-connectors.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/connectors/README.md](../connectors/README.md)
 - Adrs: [docs/adr/0008-source-connectors.md](../adr/0008-source-connectors.md)
-- Related capabilities: `source-connectors-cloud` (Cloud object-storage connectors (GCS and Azure Blob)), `content-store` (Content-addressed repositories, commits, branches, and file transfer), `shared-object-storage` (Shared object-store backend and CAS mirror migration (bounded filesystem slice))
+- Related capabilities: [Cloud object-storage connectors (GCS and Azure Blob) (`source-connectors-cloud`)](#cloud-object-storage-connectors-gcs-and-azure-blob-source-connectors-cloud), [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [Shared object-store backend and CAS mirror migration (bounded filesystem slice) (`shared-object-storage`)](#shared-object-store-backend-and-cas-mirror-migration-bounded-filesystem-slice-shared-object-storage)
 
 #### Filesystem watch and git source ingestion (`watch-git-sources`)
 
@@ -1422,7 +1422,7 @@ Filesystem watch and git source ingestion producing deterministic immutable revi
 - Contracts: [docs/adr/0008-source-connectors.md](../adr/0008-source-connectors.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/connectors/README.md](../connectors/README.md)
 - Adrs: [docs/adr/0008-source-connectors.md](../adr/0008-source-connectors.md)
-- Related capabilities: `content-store` (Content-addressed repositories, commits, branches, and file transfer), `source-connectors-s3` (S3-compatible source connector), `source-connector-kafka` (Kafka/Redpanda event ingestion connector)
+- Related capabilities: [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [S3-compatible source connector (`source-connectors-s3`)](#s3-compatible-source-connector-source-connectors-s3), [Kafka/Redpanda event ingestion connector (`source-connector-kafka`)](#kafkaredpanda-event-ingestion-connector-source-connector-kafka)
 
 ### Area: `integration`
 
@@ -1463,7 +1463,7 @@ Experimental adapter boundary with a durable file-backed spike for publish/excha
 - Authority: [docs/architecture/broker-adapter.md](../architecture/broker-adapter.md)
 - Contracts: [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md)
 - Operations: [docs/architecture/broker-adapter.md](../architecture/broker-adapter.md)
-- Related capabilities: `durable-events` (Durable event bus, subscriptions, cursors, replay, and SSE streaming), `pipeline-execution-datums` (Pipeline execution, datums, retries, timeouts, and DAG failure propagation)
+- Related capabilities: [Durable event bus, subscriptions, cursors, replay, and SSE streaming (`durable-events`)](#durable-event-bus-subscriptions-cursors-replay-and-sse-streaming-durable-events), [Pipeline execution, datums, retries, timeouts, and DAG failure propagation (`pipeline-execution-datums`)](#pipeline-execution-datums-retries-timeouts-and-dag-failure-propagation-pipeline-execution-datums)
 
 #### Durable event bus, subscriptions, cursors, replay, and SSE streaming (`durable-events`)
 
@@ -1505,7 +1505,7 @@ Append-only structured event log with opaque cursors, filtering, retained histor
 - Contracts: [docs/event-bus.schema.json](../event-bus.schema.json), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/operations/state-ownership.md](../operations/state-ownership.md), [docs/operations/runbook-operations.md](../operations/runbook-operations.md)
 - Adrs: [docs/adr/0012-event-bus.md](../adr/0012-event-bus.md)
-- Related capabilities: `notifications-and-webhooks` (Durable operational notifications and outbound integrations), `dataset-promotion` (Guarded dataset promotion and rollback), `observability-diagnostics` (Health, metrics, alerts, deep checks, trace, artifacts, logs, and job comparison)
+- Related capabilities: [Durable operational notifications and outbound integrations (`notifications-and-webhooks`)](#durable-operational-notifications-and-outbound-integrations-notifications-and-webhooks), [Guarded dataset promotion and rollback (`dataset-promotion`)](#guarded-dataset-promotion-and-rollback-dataset-promotion), [Health, metrics, alerts, deep checks, trace, artifacts, logs, and job comparison (`observability-diagnostics`)](#health-metrics-alerts-deep-checks-trace-artifacts-logs-and-job-comparison-observability-diagnostics)
 
 #### MCP endpoint and validated v2 context packs (`mcp-context-packs`)
 
@@ -1545,7 +1545,7 @@ MCP transport endpoint over the daemon boundary with tools/resources, session cl
 - Contracts: [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/operations/authentication.md](../operations/authentication.md)
 - Adrs: [docs/adr/0003-project-workflow-ux.md](../adr/0003-project-workflow-ux.md)
-- Related capabilities: `content-store` (Content-addressed repositories, commits, branches, and file transfer), `dataset-analysis` (Dataset diff, lineage, and impact analysis)
+- Related capabilities: [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [Dataset diff, lineage, and impact analysis (`dataset-analysis`)](#dataset-diff-lineage-and-impact-analysis-dataset-analysis)
 
 ### Area: `operations`
 
@@ -1588,7 +1588,7 @@ Control-plane backup archives with recovery-state manifests, secret exclusion, v
 - Contracts: [docs/architecture/durability.md](../architecture/durability.md), [docs/operations/upgrade-compatibility.md](../operations/upgrade-compatibility.md)
 - Operations: [docs/operations/runbook-operations.md](../operations/runbook-operations.md), [docs/operations/upgrade-recovery.md](../operations/upgrade-recovery.md), [docs/operations/state-ownership.md](../operations/state-ownership.md)
 - Adrs: [docs/adr/0018-crash-consistent-metadata-and-recovery.md](../adr/0018-crash-consistent-metadata-and-recovery.md)
-- Related capabilities: `recovery-transactions` (Crash recovery, publication journals, and interrupted operations), `compatibility-migrations` (Mixed-version compatibility, metadata migrations, and upgrade recovery), `retention-gc-storage` (Storage accounting, retention planning, and garbage collection)
+- Related capabilities: [Crash recovery, publication journals, and interrupted operations (`recovery-transactions`)](#crash-recovery-publication-journals-and-interrupted-operations-recovery-transactions), [Mixed-version compatibility, metadata migrations, and upgrade recovery (`compatibility-migrations`)](#mixed-version-compatibility-metadata-migrations-and-upgrade-recovery-compatibility-migrations), [Storage accounting, retention planning, and garbage collection (`retention-gc-storage`)](#storage-accounting-retention-planning-and-garbage-collection-retention-gc-storage)
 
 #### Advanced capacity management and predictive scheduling design (`capacity-management-design`)
 
@@ -1621,7 +1621,7 @@ Design record for advanced capacity management and predictive scheduling; the bo
 - Authority: [docs/architecture/capacity-management-and-scheduling.md](../architecture/capacity-management-and-scheduling.md)
 - Contracts: [docs/operations/capacity-planning.md](../operations/capacity-planning.md), [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md)
 - Operations: [docs/operations/worker-placement.md](../operations/worker-placement.md)
-- Related capabilities: `capacity-planning` (Capacity planning report, history, forecast, and diagnosis), `placement-locality-and-predictive-hints` (Predictive headroom and locality-aware placement hints), `disk-pressure` (Disk-pressure detection, admission pause, and safe reclaim)
+- Related capabilities: [Capacity planning report, history, forecast, and diagnosis (`capacity-planning`)](#capacity-planning-report-history-forecast-and-diagnosis-capacity-planning), [Predictive headroom and locality-aware placement hints (`placement-locality-and-predictive-hints`)](#predictive-headroom-and-locality-aware-placement-hints-placement-locality-and-predictive-hints), [Disk-pressure detection, admission pause, and safe reclaim (`disk-pressure`)](#disk-pressure-detection-admission-pause-and-safe-reclaim-disk-pressure)
 
 #### Capacity planning report, history, forecast, and diagnosis (`capacity-planning`)
 
@@ -1664,7 +1664,7 @@ Bounded opt-in capacity observability with point-in-time report, history segment
 - Authority: [docs/operations/capacity-planning.md](../operations/capacity-planning.md)
 - Contracts: [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/operations/state-ownership.md](../operations/state-ownership.md), [docs/operations/capacity-planning.md](../operations/capacity-planning.md)
-- Related capabilities: `capacity-management-design` (Advanced capacity management and predictive scheduling design), `placement-locality-and-predictive-hints` (Predictive headroom and locality-aware placement hints), `disk-pressure` (Disk-pressure detection, admission pause, and safe reclaim), `quotas` (Resource quotas and admission control)
+- Related capabilities: [Advanced capacity management and predictive scheduling design (`capacity-management-design`)](#advanced-capacity-management-and-predictive-scheduling-design-capacity-management-design), [Predictive headroom and locality-aware placement hints (`placement-locality-and-predictive-hints`)](#predictive-headroom-and-locality-aware-placement-hints-placement-locality-and-predictive-hints), [Disk-pressure detection, admission pause, and safe reclaim (`disk-pressure`)](#disk-pressure-detection-admission-pause-and-safe-reclaim-disk-pressure), [Resource quotas and admission control (`quotas`)](#resource-quotas-and-admission-control-quotas)
 
 #### Disk-pressure detection, admission pause, and safe reclaim (`disk-pressure`)
 
@@ -1705,7 +1705,7 @@ Bounded opt-in disk-pressure state machine with hysteresis, admission pause, saf
 - Authority: [docs/operations/disk-pressure.md](../operations/disk-pressure.md)
 - Contracts: [docs/operations/storage-retention.md](../operations/storage-retention.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/operations/state-ownership.md](../operations/state-ownership.md), [docs/operations/disk-pressure.md](../operations/disk-pressure.md)
-- Related capabilities: `retention-gc-storage` (Storage accounting, retention planning, and garbage collection), `capacity-planning` (Capacity planning report, history, forecast, and diagnosis)
+- Related capabilities: [Storage accounting, retention planning, and garbage collection (`retention-gc-storage`)](#storage-accounting-retention-planning-and-garbage-collection-retention-gc-storage), [Capacity planning report, history, forecast, and diagnosis (`capacity-planning`)](#capacity-planning-report-history-forecast-and-diagnosis-capacity-planning)
 
 #### Durable operational notifications and outbound integrations (`notifications-and-webhooks`)
 
@@ -1745,7 +1745,7 @@ Durable notification configuration and delivery for webhook, chat, and email int
 - Contracts: [docs/reference/events.md](events.md), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/operations/state-ownership.md](../operations/state-ownership.md), [docs/operations/runbook-alerts.md](../operations/runbook-alerts.md)
 - Adrs: [docs/adr/0012-event-bus.md](../adr/0012-event-bus.md)
-- Related capabilities: `durable-events` (Durable event bus, subscriptions, cursors, replay, and SSE streaming), `quotas` (Resource quotas and admission control), `observability-diagnostics` (Health, metrics, alerts, deep checks, trace, artifacts, logs, and job comparison)
+- Related capabilities: [Durable event bus, subscriptions, cursors, replay, and SSE streaming (`durable-events`)](#durable-event-bus-subscriptions-cursors-replay-and-sse-streaming-durable-events), [Resource quotas and admission control (`quotas`)](#resource-quotas-and-admission-control-quotas), [Health, metrics, alerts, deep checks, trace, artifacts, logs, and job comparison (`observability-diagnostics`)](#health-metrics-alerts-deep-checks-trace-artifacts-logs-and-job-comparison-observability-diagnostics)
 
 #### Health, metrics, alerts, deep checks, trace, artifacts, logs, and job comparison (`observability-diagnostics`)
 
@@ -1785,7 +1785,7 @@ Health and doctor checks, alert catalog and metrics, deep semantic consistency c
 - Contracts: [docs/operations/runbook-alerts.md](../operations/runbook-alerts.md), [docs/operations/metrics.md](../operations/metrics.md), [docs/operations/deep-check.md](../operations/deep-check.md)
 - Operations: [docs/guides/trace.md](../guides/trace.md), [docs/guides/artifacts-cli.md](../guides/artifacts-cli.md), [docs/guides/observing.md](../guides/observing.md)
 - Adrs: [docs/adr/0007-deep-consistency-check.md](../adr/0007-deep-consistency-check.md), [docs/adr/0010-reverse-provenance-index.md](../adr/0010-reverse-provenance-index.md)
-- Related capabilities: `recovery-transactions` (Crash recovery, publication journals, and interrupted operations), `content-store` (Content-addressed repositories, commits, branches, and file transfer), `quotas` (Resource quotas and admission control), `notifications-and-webhooks` (Durable operational notifications and outbound integrations)
+- Related capabilities: [Crash recovery, publication journals, and interrupted operations (`recovery-transactions`)](#crash-recovery-publication-journals-and-interrupted-operations-recovery-transactions), [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [Resource quotas and admission control (`quotas`)](#resource-quotas-and-admission-control-quotas), [Durable operational notifications and outbound integrations (`notifications-and-webhooks`)](#durable-operational-notifications-and-outbound-integrations-notifications-and-webhooks)
 
 #### Resource quotas and admission control (`quotas`)
 
@@ -1825,7 +1825,7 @@ Durable CPU, memory, disk, concurrency, and GPU quota configuration and admissio
 - Contracts: [docs/reference/json-contracts.md](json-contracts.md), [docs/concepts/workspace-model.md](../concepts/workspace-model.md)
 - Operations: [docs/operations/capacity-planning.md](../operations/capacity-planning.md)
 - Adrs: [docs/adr/0013-workspace-environments.md](../adr/0013-workspace-environments.md)
-- Related capabilities: `capacity-planning` (Capacity planning report, history, forecast, and diagnosis), `worker-fleet-placement-draining` (Worker placement, draining, capability negotiation, and rolling fleet upgrades), `notifications-and-webhooks` (Durable operational notifications and outbound integrations)
+- Related capabilities: [Capacity planning report, history, forecast, and diagnosis (`capacity-planning`)](#capacity-planning-report-history-forecast-and-diagnosis-capacity-planning), [Worker placement, draining, capability negotiation, and rolling fleet upgrades (`worker-fleet-placement-draining`)](#worker-placement-draining-capability-negotiation-and-rolling-fleet-upgrades-worker-fleet-placement-draining), [Durable operational notifications and outbound integrations (`notifications-and-webhooks`)](#durable-operational-notifications-and-outbound-integrations-notifications-and-webhooks)
 
 #### Storage accounting, retention planning, and garbage collection (`retention-gc-storage`)
 
@@ -1865,7 +1865,7 @@ State-root storage accounting, retention ownership, GC planning and safe collect
 - Contracts: [docs/operations/state-ownership.md](../operations/state-ownership.md), [docs/architecture/durability.md](../architecture/durability.md)
 - Operations: [docs/operations/disk-pressure.md](../operations/disk-pressure.md), [docs/operations/capacity-planning.md](../operations/capacity-planning.md)
 - Adrs: [docs/adr/0017-durable-publication-delivery-and-recovery.md](../adr/0017-durable-publication-delivery-and-recovery.md)
-- Related capabilities: `backup-restore` (Backup archives, verification, restore drill, and schedules), `disk-pressure` (Disk-pressure detection, admission pause, and safe reclaim), `capacity-planning` (Capacity planning report, history, forecast, and diagnosis)
+- Related capabilities: [Backup archives, verification, restore drill, and schedules (`backup-restore`)](#backup-archives-verification-restore-drill-and-schedules-backup-restore), [Disk-pressure detection, admission pause, and safe reclaim (`disk-pressure`)](#disk-pressure-detection-admission-pause-and-safe-reclaim-disk-pressure), [Capacity planning report, history, forecast, and diagnosis (`capacity-planning`)](#capacity-planning-report-history-forecast-and-diagnosis-capacity-planning)
 
 ### Area: `quality`
 
@@ -1907,7 +1907,7 @@ Declarative pipeline quality expectations, evaluation evidence, quarantine and p
 - Contracts: [docs/quality-gates.schema.json](../quality-gates.schema.json), [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/guides/promotion.md](../guides/promotion.md)
 - Adrs: [docs/adr/0022-quality-gated-outcomes-and-managed-output-disposition.md](../adr/0022-quality-gated-outcomes-and-managed-output-disposition.md)
-- Related capabilities: `dataset-promotion` (Guarded dataset promotion and rollback), `dataset-contracts` (Versioned dataset contracts, compatibility, expectations, and drift), `pipeline-execution-datums` (Pipeline execution, datums, retries, timeouts, and DAG failure propagation)
+- Related capabilities: [Guarded dataset promotion and rollback (`dataset-promotion`)](#guarded-dataset-promotion-and-rollback-dataset-promotion), [Versioned dataset contracts, compatibility, expectations, and drift (`dataset-contracts`)](#versioned-dataset-contracts-compatibility-expectations-and-drift-dataset-contracts), [Pipeline execution, datums, retries, timeouts, and DAG failure propagation (`pipeline-execution-datums`)](#pipeline-execution-datums-retries-timeouts-and-dag-failure-propagation-pipeline-execution-datums)
 
 ### Area: `sdk`
 
@@ -1950,7 +1950,7 @@ Independently versioned typed sync and async Python client over the daemon HTTP 
 - Contracts: [docs/reference/json-contracts.md](json-contracts.md)
 - Operations: [docs/guides/sdk.md](../guides/sdk.md)
 - Adrs: [docs/adr/0005-python-sdk.md](../adr/0005-python-sdk.md)
-- Related capabilities: `content-store` (Content-addressed repositories, commits, branches, and file transfer), `durable-events` (Durable event bus, subscriptions, cursors, replay, and SSE streaming), `dataset-promotion` (Guarded dataset promotion and rollback)
+- Related capabilities: [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [Durable event bus, subscriptions, cursors, replay, and SSE streaming (`durable-events`)](#durable-event-bus-subscriptions-cursors-replay-and-sse-streaming-durable-events), [Guarded dataset promotion and rollback (`dataset-promotion`)](#guarded-dataset-promotion-and-rollback-dataset-promotion)
 
 ### Area: `security`
 
@@ -1997,7 +1997,7 @@ Optional HTTP Basic Auth, shared worker token, write-only secret store, secret r
 - Contracts: [docs/concepts/sandman-threat-model.md](../concepts/sandman-threat-model.md), [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md)
 - Operations: [docs/operations/backup.md](../operations/backup.md), [docs/contributing/public-private-boundary.md](../contributing/public-private-boundary.md)
 - Adrs: [docs/adr/0023-private-network-trust-and-secret-isolation.md](../adr/0023-private-network-trust-and-secret-isolation.md)
-- Related capabilities: `identity-rbac-sessions-oidc` (Project-scoped identity, RBAC, local sessions, and OIDC), `worker-fleet-placement-draining` (Worker placement, draining, capability negotiation, and rolling fleet upgrades)
+- Related capabilities: [Project-scoped identity, RBAC, local sessions, and OIDC (`identity-rbac-sessions-oidc`)](#project-scoped-identity-rbac-local-sessions-and-oidc-identity-rbac-sessions-oidc), [Worker placement, draining, capability negotiation, and rolling fleet upgrades (`worker-fleet-placement-draining`)](#worker-placement-draining-capability-negotiation-and-rolling-fleet-upgrades-worker-fleet-placement-draining)
 
 #### Project-scoped identity, RBAC, local sessions, and OIDC (`identity-rbac-sessions-oidc`)
 
@@ -2043,4 +2043,4 @@ Bounded opt-in auth.mode=rbac slice with durable local principals and service ac
 - Contracts: [docs/architecture/feature-boundaries.md](../architecture/feature-boundaries.md), [docs/concepts/workspace-model.md](../concepts/workspace-model.md)
 - Operations: [docs/operations/authentication.md](../operations/authentication.md)
 - Adrs: [docs/adr/0015-project-scoped-identity-and-access.md](../adr/0015-project-scoped-identity-and-access.md), [docs/adr/0016-multiuser-sessions-oidc.md](../adr/0016-multiuser-sessions-oidc.md)
-- Related capabilities: `auth-security-secrets` (Optional HTTP Basic Auth, worker token, secrets, and audit redaction), `deployment-approvals` (Deployment approvals and deterministic risk gates)
+- Related capabilities: [Optional HTTP Basic Auth, worker token, secrets, and audit redaction (`auth-security-secrets`)](#optional-http-basic-auth-worker-token-secrets-and-audit-redaction-auth-security-secrets), [Deployment approvals and deterministic risk gates (`deployment-approvals`)](#deployment-approvals-and-deterministic-risk-gates-deployment-approvals)

@@ -125,12 +125,14 @@ else
 fi
 
 exec python3 - "$MODE" "$MATRIX" "$DOC" "$REGISTRY" "$REPO_ROOT" "$SKIP_DOC_CHECK" <<'PY'
+import html
 import json
 import os
 import posixpath
 import re
 import sys
 import unicodedata
+import urllib.parse
 
 mode, matrix_path, doc_path, registry_path, repo_root, skip_doc_check = sys.argv[1:7]
 skip_doc_check = skip_doc_check == "1"
@@ -177,6 +179,10 @@ SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 ATX_RE = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$")
 SETEXT_RE = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
+MARKDOWN_LINK_RE = re.compile(
+    r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\)"
+)
+INLINE_LINK_ANCHOR_RE = re.compile(r"\]\(#([^)\s]+)\)")
 
 errors = []
 
@@ -285,6 +291,7 @@ def heading_plain_text(raw):
     text = re.sub(r"\*(.+?)\*", r"\1", text)
     text = re.sub(r"(?<!\w)_(.+?)_(?!\w)", r"\1", text)
     text = re.sub(r"(\x00\d+\x00)", lambda m: spans[int(m.group(0)[1:-1])], text)
+    text = html.unescape(text)
     return text.strip()
 
 
@@ -361,6 +368,69 @@ def anchor_exists(full_path, anchor):
         except OSError:
             anchor_cache[full_path] = set()
     return anchor in anchor_cache[full_path]
+
+
+def markdown_link_destinations(full_path):
+    try:
+        with open(full_path, encoding="utf-8", errors="ignore") as fh:
+            text = fh.read()
+    except OSError:
+        return []
+    lines = text.splitlines()
+    flags = fenced_flags(lines)
+    masked = "\n".join("" if flags[i] else line for i, line in enumerate(lines))
+    masked = re.sub(
+        r"<!--.*?-->",
+        lambda m: "".join(ch if ch == "\n" else " " for ch in m.group(0)),
+        masked,
+        flags=re.S,
+    )
+    masked = re.sub(
+        r"(`+)(.*?)\1",
+        lambda m: "".join(ch if ch == "\n" else " " for ch in m.group(0)),
+        masked,
+        flags=re.S,
+    )
+    destinations = []
+    for match in MARKDOWN_LINK_RE.finditer(masked):
+        dest = match.group(1)
+        if dest.startswith("<") and dest.endswith(">"):
+            dest = dest[1:-1]
+        destinations.append(dest)
+    return destinations
+
+
+def check_navigation_link(markdown_rel, target_rel, field):
+    source = os.path.join(repo_root, markdown_rel)
+    if not os.path.isfile(source):
+        add(field, f"navigation document is missing: {markdown_rel}")
+        return
+    target = os.path.abspath(os.path.join(repo_root, posixpath.normpath(target_rel)))
+    bad_anchor = None
+    for dest in markdown_link_destinations(source):
+        if SCHEME_RE.match(dest) or dest.startswith("//") or dest.startswith("#"):
+            continue
+        path, anchor = split_target(dest)
+        path = urllib.parse.unquote(path)
+        if not path or path.startswith("/") or path.startswith("\\") or "\\" in path:
+            continue
+        candidate = os.path.abspath(os.path.join(os.path.dirname(source), path))
+        try:
+            if os.path.commonpath([candidate, repo_root]) != repo_root:
+                continue
+        except ValueError:
+            continue
+        if os.path.normcase(candidate) == os.path.normcase(target):
+            if anchor is None or anchor_exists(candidate, anchor):
+                return
+            bad_anchor = dest
+    if bad_anchor is not None:
+        add(
+            field,
+            f"link to the capability support matrix view has an unresolved heading anchor: {bad_anchor}",
+        )
+        return
+    add(field, f"must link to the capability support matrix view: {target_rel}")
 
 
 def check_link_path(value, field, markdown_required=False, under_adr=False):
@@ -1071,6 +1141,19 @@ for fid in missing_features:
         f"qualification feature {fid!r} is not referenced by any capability entry",
     )
 
+# Publication navigation: the generated matrix view must stay linked from the
+# root README and the docs home.
+check_navigation_link(
+    "README.md",
+    "docs/reference/capability-support-matrix.md",
+    "README.md",
+)
+check_navigation_link(
+    "docs/README.md",
+    "docs/reference/capability-support-matrix.md",
+    "docs/README.md",
+)
+
 
 def fail():
     for field, message in errors:
@@ -1103,6 +1186,31 @@ def md_link(target, doc_abs):
     return f"[{target}]({rel_target(target, doc_abs)})"
 
 
+def capability_heading(cap):
+    return f"{cap['name']} (`{cap['id']}`)"
+
+
+def capability_anchor_map(ordered):
+    anchors = {}
+    occurrences = {}
+    for cap in ordered:
+        base = github_slugify(capability_heading(cap))
+        if base in occurrences:
+            count = occurrences[base]
+            while True:
+                count += 1
+                candidate = f"{base}-{count}"
+                if candidate not in occurrences:
+                    break
+            occurrences[base] = count
+            slug = candidate
+        else:
+            slug = base
+        occurrences[slug] = 0
+        anchors[cap["id"]] = slug
+    return anchors
+
+
 def render(matrix, doc_abs):
     caps = matrix["capabilities"]
     capabilities_by_id = {cap["id"]: cap for cap in caps}
@@ -1117,8 +1225,9 @@ def render(matrix, doc_abs):
     out.append(
         f"This page is the generated human-readable view of the machine-readable "
         f"[capability support matrix]({matrix_rel}). The JSON source and the linked "
-        "authoritative contracts remain authoritative; regenerate the view with "
-        "`scripts/check-capability-support-matrix.sh --write`."
+        "authoritative contracts remain authoritative; the [summary](#summary) links "
+        "to each capability entry, and related capabilities cross-link to their entries. "
+        "Regenerate the view with `scripts/check-capability-support-matrix.sh --write`."
     )
     out.append("")
     out.append("## Summary")
@@ -1126,6 +1235,7 @@ def render(matrix, doc_abs):
     out.append("| Capability | Area | Maturity | Activation | Support window | Durability |")
     out.append("| --- | --- | --- | --- | --- | --- |")
     ordered = sorted(caps, key=lambda c: (c["area"], c["id"]))
+    anchors = capability_anchor_map(ordered)
     for cap in ordered:
         activation = cap["activation"]
         gate = activation["gate"]
@@ -1133,9 +1243,10 @@ def render(matrix, doc_abs):
         if gate:
             act = f"{act} ({gate})"
         out.append(
-            "| {name} (`{id}`) | {area} | {maturity} | {activation} | {window} | {durability} |".format(
-                name=escape_cell(cap["name"]),
-                id=cap["id"],
+            "| {name} | {area} | {maturity} | {activation} | {window} | {durability} |".format(
+                name=escape_cell(
+                    f"[{cap['name']} (`{cap['id']}`)](#{anchors[cap['id']]})"
+                ),
                 area=escape_cell(cap["area"]),
                 maturity=cap["maturity"],
                 activation=escape_cell(act),
@@ -1152,7 +1263,7 @@ def render(matrix, doc_abs):
             current_area = cap["area"]
             out.append(f"### Area: `{current_area}`")
             out.append("")
-        out.append(f"#### {cap['name']} (`{cap['id']}`)")
+        out.append(f"#### {capability_heading(cap)}")
         out.append("")
         out.append(cap["summary"])
         out.append("")
@@ -1259,13 +1370,36 @@ def render(matrix, doc_abs):
         if related:
             out.append(
                 "- Related capabilities: "
-                + ", ".join(f"`{rid}` ({capabilities_by_id[rid]['name']})" for rid in related)
+                + ", ".join(
+                    f"[{capabilities_by_id[rid]['name']} (`{rid}`)](#{anchors[rid]})"
+                    for rid in related
+                )
             )
         out.append("")
     return "\n".join(out).rstrip() + "\n"
 
 
+def check_generated_view(rendered, ordered):
+    heading_slugs = markdown_anchors(rendered.splitlines())
+    anchors = capability_anchor_map(ordered)
+    for cap in ordered:
+        slug = anchors[cap["id"]]
+        if slug not in heading_slugs:
+            add("doc", f"generated view heading anchor does not resolve: #{slug}")
+        if f"](#{slug})" not in rendered:
+            add("doc", f"generated view missing per-capability link: #{slug}")
+    for match in INLINE_LINK_ANCHOR_RE.finditer(rendered):
+        anchor = match.group(1)
+        if anchor not in heading_slugs:
+            add("doc", f"generated view internal link does not resolve: #{anchor}")
+
+
 rendered = render(doc, doc_path)
+check_generated_view(
+    rendered, sorted(doc.get("capabilities", []), key=lambda c: (c["area"], c["id"]))
+)
+if errors:
+    fail()
 
 if mode == "write":
     os.makedirs(os.path.dirname(doc_path), exist_ok=True)

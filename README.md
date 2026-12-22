@@ -166,13 +166,13 @@ and the [document-intelligence reference application](examples/document-intellig
 
 ## Capability maturity and limitations
 
-Canonical labels follow [documentation conventions](docs/documentation-conventions.md).
-The generated [qualification matrix](docs/contributing/qualification-matrix.md) records
-per-feature maturity and evidence levels; supported releases and mixed-version
-behavior are defined by [upgrade compatibility](docs/operations/upgrade-compatibility.md)
-and the [compatibility support policy](docs/contributing/compatibility-support-policy.md).
-Capability pages and their status labels are indexed in the
-[documentation home](docs/README.md) and listed under [Documentation](#documentation).
+Canonical labels follow [documentation conventions](docs/documentation-conventions.md). The generated
+[capability support matrix](docs/reference/capability-support-matrix.md) lists per-capability maturity,
+environments, restrictions, recovery, compatibility, evidence, and trust assumptions; the generated
+[qualification matrix](docs/contributing/qualification-matrix.md) records per-feature maturity and evidence
+levels; supported releases and mixed-version behavior are defined by [upgrade compatibility](docs/operations/upgrade-compatibility.md)
+and the [compatibility support policy](docs/contributing/compatibility-support-policy.md). Capability pages and
+status labels are indexed in the [documentation home](docs/README.md) and listed under [Documentation](#documentation).
 
 | Label | Current scope |
 | --- | --- |
