@@ -6,9 +6,10 @@ package contracts
 // closures, fixed evaluation time/revision) and measures the full Evaluate
 // path: file selection/sorting, parsing, schema validation, profiling,
 // expectations/compatibility, drift/PSI when configured, report sorting, and
-// key assembly. The inventory records no contract-evaluator benchmark budget,
-// so these benchmarks assert no wall-clock or allocation thresholds and are
-// not wired into CI selectors; they only run when explicitly requested, e.g.:
+// key assembly. The repository records no gated contract-evaluator benchmark
+// budget (see docs/contributing/benchmarks.md), so these benchmarks assert no
+// wall-clock or allocation thresholds and are not wired into CI selectors;
+// they only run when explicitly requested, e.g.:
 //
 //	go test ./internal/contracts -run '^$' \
 //	  -bench '^BenchmarkEvaluateContractReport$' -benchtime=1x

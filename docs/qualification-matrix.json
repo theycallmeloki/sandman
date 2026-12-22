@@ -3778,7 +3778,7 @@
           "L6": 0
         },
         "gaps": [
-          "L4: no fault-injection, crash/restart, scale, or deep-consistency qualification for contract evaluation, and no recorded contract-evaluator benchmark baseline; bounded truncation/limits are covered by deterministic unit/fixture tests only.",
+          "L4: no fault-injection, crash/restart, scale, or deep-consistency qualification for contract evaluation, and no recorded scale benchmark baseline (opt-in synthetic evaluator microbenchmarks are documented in benchmarks.md); bounded truncation/limits are covered by deterministic unit/fixture tests only.",
           "L5: no recorded clean-environment operator baseline for contract validate/apply/bind/check/drift workflows.",
           "L6: no feature-level release qualification signoff recorded."
         ],
@@ -3845,7 +3845,7 @@
       }
     ],
     "registry": "docs/qualification-registry.json",
-    "registryDigestSha256": "02e9bd15bc519faea6d5972cf9f1dfb0840f1fbe2cc08727d14eef2d1b878f7d",
+    "registryDigestSha256": "977aa1e1bb57b2c2e7207a7d3f1cad4c6c85575cdcf83304a9154cf981e2acad",
     "registryKind": "sandman-qualification-registry",
     "registrySchemaVersion": 1
   },

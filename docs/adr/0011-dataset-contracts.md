@@ -540,3 +540,18 @@ Workspace/environment scoping and RBAC follow ADR 0013.
 - Promotion integration: require blocks failed/unavailable/mismatched contract
   evidence; advisory/override audit; no-op/rollback unaffected.
 - Dataset page/API contract consumption and secret-redaction sentinel tests.
+
+Implementation layout: the strict parser and store remain in
+`sandman/internal/contracts` (`parse.go`, `store.go`), while the evaluator is
+split by responsibility across `eval_model.go`, `eval_format.go`,
+`eval_values.go`, `eval_schema.go`, `eval_expectations.go`, `eval_stats.go`,
+`eval_drift.go`, and `eval_report.go` around `evaluate.go` orchestration.
+Component parity and report JSON golden tests live in
+`evaluate_parity_test.go` and `eval_*_parity_test.go`; opt-in synthetic
+microbenchmarks live in `evaluate_bench_test.go`. See the
+[dataset contracts guide](../guides/dataset-contracts.md#implementation-layout)
+for per-file responsibilities and the
+[benchmark guide](../contributing/benchmarks.md#contract-evaluation-microbenchmarks)
+for commands and caveats. Public evaluator names, finding/gap/metric codes,
+evaluation keys, and the schema-version-1 JSON report shape are unchanged by
+the split.

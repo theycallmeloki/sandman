@@ -39,6 +39,7 @@ conventions (schema versions, error envelope, exit codes, redaction) are in
 - [Quality-gate integration](#quality-gate-integration)
 - [HTTP API](#http-api)
 - [State, backup, retention, and security](#state-backup-retention-and-security)
+- [Implementation layout](#implementation-layout)
 - [Fixtures and qualification](#fixtures-and-qualification)
 - [Limitations](#limitations)
 
@@ -494,6 +495,37 @@ contain aggregate schema/profile/finding evidence only and never raw file
 contents, host paths, or secret values. Contract documents and validation
 diagnostics are bounded as listed above.
 
+## Implementation layout
+
+The parser, store, evaluator, and report assembly live in one Go package,
+`sandman/internal/contracts`; [`client/dataset_contracts.go`](../../client/dataset_contracts.go)
+remains the wire model for contract records, bindings, and evaluation reports.
+The evaluator is split by responsibility so changes stay local:
+
+| File | Responsibility |
+| --- | --- |
+| `parse.go` | Strict contract document parser, canonical content hash, path-glob matching, and validation report. |
+| `store.go` | Control-plane contract versions, selector bindings, and immutable evaluation records. |
+| `eval_model.go` | Evaluator version/bounds constants, public `FileSource`/`BaselineRevision`/`Input`/`KeyInput` types, `EvaluationKey`, evaluator accumulator, and parsed-record types. |
+| `eval_format.go` | Bounded reads, compression/encoding handling, CSV/TSV/JSON/JSONL parsing, and image sniffing. |
+| `eval_values.go` | Shared scalar, numeric, timestamp, decimal, value-key, and equality helpers. |
+| `eval_schema.go` | Record field/type validation, unique/foreign keys, and constraint checks. |
+| `evaluate.go` | `Evaluate` orchestration plus observed-schema/profile construction and contract compatibility rules and diffs. |
+| `eval_expectations.go` | Aggregate/field/distribution/embedding/model/freshness expectations and lazy baseline loading. |
+| `eval_stats.go` | Distribution statistics, category labels, PSI, and model-evaluation metric helpers. |
+| `eval_drift.go` | Revision schema/distribution drift evaluation and baseline parsing. |
+| `eval_report.go` | Nil-contract report, status/outcome resolution, report sorting, baseline/evaluation-key assembly, and shared check helpers. |
+
+The extracted layout leaves the public evaluator surface and schema-version-1
+JSON report shape unchanged; the evaluation files export only
+`EvaluatorVersion`, `FileSource`, `BaselineRevision`, `Input`, `KeyInput`,
+`EvaluationKey`, and `Evaluate`. Component parity and report JSON golden tests
+live in `evaluate_parity_test.go` and `eval_*_parity_test.go` with fixtures
+under `internal/contracts/testdata/eval_parity/`. Opt-in deterministic
+evaluator microbenchmarks live in `evaluate_bench_test.go`; see
+[`benchmarks.md`](../contributing/benchmarks.md#contract-evaluation-microbenchmarks)
+for the command, synthetic evidence, and non-budget caveat.
+
 ## Fixtures and qualification
 
 Permanent contract/drift fixtures are checked in under
@@ -537,9 +569,11 @@ unchanged branch heads. `make test-contracts` is wired into the CI
 `correctness` job, `make release-qualify`, and `scripts/release-check.sh`.
 
 Related existing coverage: strict parser/store/evaluator/expectation tests in
-`internal/contracts/contracts_test.go`, API CRUD/binding/status/evaluation and
-quality-hook tests in `api_contracts_test.go`, and CLI local-validation/apply/
-bind/check/drift tests in `internal/cli/contracts_test.go`. The
+`internal/contracts/contracts_test.go`, component parity and report JSON golden
+tests in `internal/contracts/evaluate_parity_test.go` and
+`internal/contracts/eval_*_parity_test.go`, API CRUD/binding/status/evaluation
+and quality-hook tests in `api_contracts_test.go`, and CLI local-validation/
+apply/bind/check/drift tests in `internal/cli/contracts_test.go`. The
 `dataset-contracts` feature and its evidence are recorded in
 [`qualification-registry.json`](../qualification-registry.json) and
 [`qualification-matrix.md`](../contributing/qualification-matrix.md).
@@ -561,6 +595,8 @@ bind/check/drift tests in `internal/cli/contracts_test.go`. The
   rather than silently partial.
 - Contract/drift qualification is L3 (documented, deterministic unit/fixture
   tests, and in-process API/CLI boundary tests). There is no fault-injection,
-  scale, or recorded benchmark baseline for contracts, no clean-environment
-  operator baseline, and no feature-level L6 release signoff; see the registry
-  gaps.
+  scale, or recorded benchmark-budget baseline for contracts
+  (`evaluate_bench_test.go` provides opt-in synthetic microbenchmarks only; see
+  [`benchmarks.md`](../contributing/benchmarks.md#contract-evaluation-microbenchmarks)),
+  no clean-environment operator baseline, and no feature-level L6 release
+  signoff; see the registry gaps.
