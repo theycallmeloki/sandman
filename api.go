@@ -159,6 +159,7 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerContractRoutes(mux)
 	d.registerWorkspaceRoutes(mux)
 	d.registerIdentityRoutes(mux)
+	d.registerReplicationRoutes(mux)
 	mux.HandleFunc("GET /api/v1/dag", d.instrument("dag.get", hErr(d.dagH)))
 	mux.HandleFunc("GET /api/v1/backup", d.instrument("backup", hErr(d.backupH)))
 	d.registerBackupScheduleRoutes(mux)
@@ -247,7 +248,17 @@ func (d *daemon) apiHandler() http.Handler {
 		writeErr(w, http.StatusNotFound, "no such endpoint")
 	})
 	var h http.Handler = mux
-	h = d.authMiddleware(h)
+	authenticated := d.authMiddleware(mux)
+	h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Peer protocol endpoints under /api/v1/replication/v1/ enforce
+		// their own scoped read-only bearer grants at the service boundary;
+		// all management and operator routes use the normal identity middleware.
+		if strings.HasPrefix(r.URL.Path, "/api/v1/replication/v1/") {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		authenticated.ServeHTTP(w, r)
+	})
 	h = d.shutdownGate(h)
 	// audit outside auth: a rejected mutation attempt is still part of
 	// the history (the record carries the 401 status)

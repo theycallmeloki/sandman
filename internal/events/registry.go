@@ -35,7 +35,7 @@ var (
 var subjectKinds = map[string]bool{
 	"commit": true, "branch": true, "tag": true, "repo": true, "pipeline": true,
 	"job": true, "promotion": true, "quality": true, "contract": true,
-	"dataset": true, "connector": true, "backfill": true, "backup": true,
+	"dataset": true, "connector": true, "backfill": true, "backup": true, "replication": true,
 	"quota": true, "notification": true, "workspace": true, "environment": true,
 	"node": true, "worker": true, "event": true, "approval": true,
 }
@@ -68,6 +68,7 @@ var RegisteredTypes = []string{
 	"approval.approved", "approval.rejected", "approval.expired", "approval.invalidated",
 	"approval.revoked", "approval.cancelled", "approval.consumed",
 	"connector.sync.completed", "connector.sync.failed",
+	"replication.sync.completed", "replication.sync.failed", "replication.diverged", "replication.materialized",
 	"backfill.created", "backfill.started", "backfill.completed", "backfill.failed", "backfill.cancelled",
 	"backup.success", "backup.failure",
 	"worker.registered", "worker.drained", "worker.undrained", "worker.deregistered",

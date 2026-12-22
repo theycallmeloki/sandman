@@ -59,7 +59,7 @@ func TestBuiltinRegistryCoversFamiliesWithOrderedPaths(t *testing.T) {
 	want := []string{
 		"artifacts", "assessments", "audit", "backfills", "capacity", "connectors", "contracts", "dedup", "deliveries", "events", "health", "identity",
 		"indexes", "jobs", "journal", "logs", "objectstore", "peers", "pipelines", "recovery",
-		"registry", "replay-dedup", "secrets", "spout", "store", "transactions",
+		"registry", "replay-dedup", "replication", "secrets", "spout", "store", "transactions",
 		"triggers", "workspaces",
 	}
 	if got := mustFamilies(t, r); strings.Join(got, ",") != strings.Join(want, ",") {
@@ -416,6 +416,8 @@ func seedFamilyFixture(t *testing.T, state, family string) map[string]string {
 		files["registry"] = "sandman-registry v1\n"
 	case "replay-dedup":
 		files["replay-dedup/web.json"] = `{"entries":{}}`
+	case "replication":
+		files["replication/installation.json"] = `{"schemaVersion":1,"installationId":"inst-00000000000000000000000000000000","protocols":["sandman-replication/1"],"capabilities":[],"keys":[]}`
 	case "secrets":
 		files["secrets/demo.json"] = `{"data":{"k":"v"}}`
 	case "spout":

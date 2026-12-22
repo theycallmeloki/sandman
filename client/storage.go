@@ -170,13 +170,14 @@ type GCReachSource struct {
 }
 
 type GCReachability struct {
-	BranchHeads       GCReachSource `json:"branchHeads"`
-	OpenCommits       GCReachSource `json:"openCommits"`
-	RecoveryJournals  GCReachSource `json:"recoveryJournals"`
-	PendingDeliveries GCReachSource `json:"pendingDeliveries"`
-	CommitRecords     GCReachSource `json:"commitRecords"`
-	Tags              GCReachSource `json:"tags"`
-	JobEvidence       GCReachSource `json:"jobEvidence"`
+	BranchHeads        GCReachSource `json:"branchHeads"`
+	OpenCommits        GCReachSource `json:"openCommits"`
+	RecoveryJournals   GCReachSource `json:"recoveryJournals"`
+	PendingDeliveries  GCReachSource `json:"pendingDeliveries"`
+	CommitRecords      GCReachSource `json:"commitRecords"`
+	Tags               GCReachSource `json:"tags"`
+	JobEvidence        GCReachSource `json:"jobEvidence"`
+	ReplicationRecords GCReachSource `json:"replicationRecords"`
 }
 
 type GCPlan struct {

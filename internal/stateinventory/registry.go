@@ -64,6 +64,7 @@ const (
 	RootWorkspaces    = "workspaces"
 	RootObjectStore   = "objectstore"
 	RootIdentity      = "identity"
+	RootReplication   = "replication"
 )
 
 // Kind distinguishes directory roots from single-file state.
@@ -1199,6 +1200,46 @@ func all() []Entry {
 			Upgrade:       "v1 config/migration JSON; the objectstore metadata migration family materializes schemaVersion 1 and refuses newer unknown versions; the local CAS layout is unchanged",
 		},
 		{
+			Name:      RootReplication,
+			Kind:      KindDirectory,
+			Owner:     "internal/replication and api_replication.go",
+			Authority: Authoritative,
+			Description: "Cross-installation dataset replication state: public installation identity record, " +
+				"pinned peers, scoped source grants (token hashes only), destination pull links, durable cursors, " +
+				"immutable signed export manifests and bounded GC pins, origin-qualified replica revisions, ref " +
+				"observations, evidence envelopes, signed tombstones, materialization provenance sidecars, and " +
+				"crash-recovery journals. Private signing keys (keys/), grant token hashes (grants/), and transient " +
+				"staging are excluded from backups.",
+			Backup: BackupPolicy{
+				Included:     true,
+				Capture:      CaptureDirectory,
+				ExcludePaths: []string{"keys", "grants", "staging", "*.tmp", ".tmp-*"},
+			},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Public installation record, peers, links, cursors, manifests, revisions, refs, evidence, tombstones, imports, and journals restore together; private signing keys and token hashes are never extracted (restore identity only for DR of a decommissioned host and re-enroll/rotate out of band), staging is discarded, and journals reconcile idempotently on startup.",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "Immutable replica records, cursors, tombstones, and provenance sidecars are explicit-policy/operator-managed and never age-pruned by generic sweeps; transient staging is bounded scratch cleaned on settle/startup.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"installation.json and keys/ carry public identity; private key files are 0600 under a 0700 keys directory and never appear in backups",
+				"manifests and tombstones verify against pinned peer keys; origin-qualified replica revisions match their record and view digests",
+				"durable journals reconcile against cursors and local commits idempotently; staging never becomes visible state",
+				"token values and private keys never appear in state, errors, events, or backups",
+			},
+			Diagnostics: []string{
+				"sandman replication status", "sandman replication link status <id>",
+				"GET /api/v1/replication/status", "GET /api/v1/replication/links/{id}/status",
+				"sandman check", "sandman doctor", "sandman storage",
+			},
+			SchemaVersion: 1,
+			Upgrade:       "v1 installation/peer/grant/link/cursor/manifest/revision/ref/evidence/tombstone/import/journal records; additive fields preserve older records; newer unknown schemaVersion values are refused",
+		},
+		{
 			Name:        RootPeers,
 			Kind:        KindFile,
 			Owner:       "registry.go",
@@ -1480,6 +1521,7 @@ func RequiredDaemonRoots() []string {
 		RootWorkspaces,
 		RootObjectStore,
 		RootIdentity,
+		RootReplication,
 	}
 }
 

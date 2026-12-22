@@ -416,6 +416,7 @@ func dataPlaneCommands() []*cobra.Command {
 		newConnectorCmd(),
 		newContractCmd(),
 		newWorkspaceCmd(),
+		newReplicationCmd(),
 		newShutdownStatusCmd(),
 		newDiskPressureCmd(),
 		newCapacityCmd(),

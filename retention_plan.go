@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/replication"
 	"sandman/internal/retention"
 	"sandman/internal/stateinventory"
 )
@@ -227,6 +228,9 @@ func (d *daemon) retentionReferencesFrom(repoNames []string, commitsByRepo map[s
 		}
 	}
 	in.JobEvidence, in.JobEvidenceUnavailable = d.readJobEvidenceReferences()
+	if d.state != "" {
+		in.ReplicationBlobs = replication.ReferencedBlobSHAs(d.state, time.Now())
+	}
 	return in
 }
 

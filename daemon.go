@@ -316,7 +316,8 @@ func cmdDaemon(args []string) {
 	// background work resumes, operation journals replay, trigger
 	// deliveries reconcile, and pending commit deliveries fire once.
 	d.runStartupRecovery()
-	d.startJobRetention() // terminal job scratch is not authoritative; bound it
+	d.reconcileReplication() // best-effort idempotent replication recovery; never blocks startup
+	d.startJobRetention()    // terminal job scratch is not authoritative; bound it
 	d.startBackupScheduler()
 	d.startConnectorScheduler()
 	d.startNotificationDispatcher()
