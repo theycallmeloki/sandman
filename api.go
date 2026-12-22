@@ -156,6 +156,7 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerConnectorRoutes(mux)
 	d.registerContractRoutes(mux)
 	d.registerWorkspaceRoutes(mux)
+	d.registerIdentityRoutes(mux)
 	mux.HandleFunc("GET /api/v1/dag", d.instrument("dag.get", hErr(d.dagH)))
 	mux.HandleFunc("GET /api/v1/backup", d.instrument("backup", hErr(d.backupH)))
 	d.registerBackupScheduleRoutes(mux)
@@ -244,9 +245,7 @@ func (d *daemon) apiHandler() http.Handler {
 		writeErr(w, http.StatusNotFound, "no such endpoint")
 	})
 	var h http.Handler = mux
-	if d.auth.enabled() {
-		h = basicAuth(d.auth, h)
-	}
+	h = d.authMiddleware(h)
 	h = d.shutdownGate(h)
 	// audit outside auth: a rejected mutation attempt is still part of
 	// the history (the record carries the 401 status)
@@ -381,6 +380,9 @@ func (d *daemon) createRepoH(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeBody(r, &body); err != nil {
 		return fmt.Errorf("invalid request body")
 	}
+	if err := d.requirePermission(r, permRepoWrite, client.AccessScope{Workspace: client.DefaultWorkspaceName}); err != nil {
+		return err
+	}
 	if err := d.store.CreateRepo(body.Name); err != nil {
 		return err
 	}
@@ -393,12 +395,27 @@ func (d *daemon) listReposH(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if d.auth.effectiveMode() == client.AuthModeRBAC {
+		visible := repos[:0]
+		for _, repo := range repos {
+			if d.allowedForRequest(r, permRepoRead, d.repoScope(repo.Name)) {
+				visible = append(visible, repo)
+			}
+		}
+		repos = visible
+	}
 	writeJSON(w, repos)
 	return nil
 }
 
 func (d *daemon) inspectRepoH(w http.ResponseWriter, r *http.Request) error {
-	repo, err := d.store.InspectRepo(r.PathValue("name"))
+	name := r.PathValue("name")
+	if d.repoExists(name) {
+		if err := d.requirePermission(r, permRepoRead, d.repoScope(name)); err != nil {
+			return err
+		}
+	}
+	repo, err := d.store.InspectRepo(name)
 	if err != nil {
 		return err
 	}
@@ -407,7 +424,13 @@ func (d *daemon) inspectRepoH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) deleteRepoH(w http.ResponseWriter, r *http.Request) error {
-	if err := d.store.DeleteRepo(r.PathValue("name"), r.URL.Query().Get("force") == "1"); err != nil {
+	name := r.PathValue("name")
+	if d.repoExists(name) {
+		if err := d.requirePermission(r, permRepoWrite, d.repoScope(name)); err != nil {
+			return err
+		}
+	}
+	if err := d.store.DeleteRepo(name, r.URL.Query().Get("force") == "1"); err != nil {
 		return err
 	}
 	writeJSON(w, map[string]string{"ok": "true"})
@@ -753,6 +776,9 @@ func (d *daemon) versionH(w http.ResponseWriter, r *http.Request) error {
 // computable even when some operations errored; write and job-listing
 // latency each yield exactly one series.
 func (d *daemon) metricsH(w http.ResponseWriter, r *http.Request) error {
+	if err := d.requirePermission(r, permInstanceRead, client.AccessScope{}); err != nil {
+		return err
+	}
 	d.metrics.mu.Lock()
 	readTotal := d.metrics.readTotal
 	readOK, readErr := d.metrics.readOK, d.metrics.readErr
@@ -924,6 +950,9 @@ func (d *daemon) checkH(w http.ResponseWriter, r *http.Request) error {
 // automatically or be triggered manually, and automatic collection
 // defaults off.
 func (d *daemon) collectGarbageH(w http.ResponseWriter, r *http.Request) error {
+	if err := d.requirePermission(r, permSystemAdmin, client.AccessScope{}); err != nil {
+		return err
+	}
 	if err := d.collectGarbage(); err != nil {
 		return err
 	}
@@ -972,6 +1001,9 @@ func (d *daemon) createSecretH(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeBody(r, &body); err != nil {
 		return fmt.Errorf("invalid request body")
 	}
+	if err := d.requirePermission(r, permSecretWrite, d.defaultSecretScope()); err != nil {
+		return err
+	}
 	if body.Name == "" {
 		return fmt.Errorf("secret must specify a name")
 	}
@@ -1011,6 +1043,9 @@ func (d *daemon) inspectSecretH(w http.ResponseWriter, r *http.Request) error {
 	if !store.ValidName(name) {
 		return fmt.Errorf("invalid secret name %q", name)
 	}
+	if err := d.requirePermission(r, permSecretRead, d.defaultSecretScope()); err != nil {
+		return err
+	}
 	rec, err := d.loadSecret(name)
 	if err != nil {
 		return err
@@ -1032,6 +1067,18 @@ func (d *daemon) loadSecret(name string) (*secretRec, error) {
 }
 
 func (d *daemon) listSecretsH(w http.ResponseWriter, r *http.Request) error {
+	if d.auth.effectiveMode() == client.AuthModeRBAC {
+		scope := d.defaultSecretScope()
+		if !d.allowedForRequest(r, permSecretRead, scope) {
+			if d.canViewWorkspaceForRequest(r, scope.Workspace) {
+				return d.requirePermission(r, permSecretRead, scope)
+			}
+			// Hidden workspace: return an empty page rather than reveal
+			// whether secrets exist there.
+			writeJSON(w, []client.SecretInfo{})
+			return nil
+		}
+	}
 	var out []client.SecretInfo
 	entries, err := os.ReadDir(filepath.Join(d.state, "secrets"))
 	if err == nil {
@@ -1053,6 +1100,9 @@ func (d *daemon) deleteSecretH(w http.ResponseWriter, r *http.Request) error {
 	name := r.PathValue("name")
 	if !store.ValidName(name) {
 		return fmt.Errorf("invalid secret name %q", name)
+	}
+	if err := d.requirePermission(r, permSecretWrite, d.defaultSecretScope()); err != nil {
+		return err
 	}
 	if err := os.Remove(d.secretPath(name)); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("delete secret %q: %w", name, err)
@@ -1336,6 +1386,9 @@ func (d *daemon) listFilesH(w http.ResponseWriter, r *http.Request) error {
 // ---- pipelines ----
 
 func (d *daemon) createPipelineH(w http.ResponseWriter, r *http.Request) error {
+	if err := d.requirePermission(r, permPipelineWrite, client.AccessScope{Workspace: client.DefaultWorkspaceName}); err != nil {
+		return err
+	}
 	var p pipelineRec
 	// strict spec decode: an unknown field (a typo, or a ported spec
 	// carrying an unsupported field like top-level resource_limits)
@@ -1382,6 +1435,15 @@ func (d *daemon) listPipelinesH(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if d.auth.effectiveMode() == client.AuthModeRBAC {
+		visible := pipes[:0]
+		for _, pipe := range pipes {
+			if d.allowedForRequest(r, permPipelineRead, d.pipelineScope(pipe.Name)) {
+				visible = append(visible, pipe)
+			}
+		}
+		pipes = visible
+	}
 	writeJSON(w, pipes)
 	return nil
 }
@@ -1390,6 +1452,11 @@ func (d *daemon) listPipelinesH(w http.ResponseWriter, r *http.Request) error {
 // on every cron input of the pipeline regardless of schedule, and
 // scheduled ticks keep flowing around it.
 func (d *daemon) triggerCronH(w http.ResponseWriter, r *http.Request) error {
+	if d.pipelineExists(r.PathValue("name")) {
+		if err := d.requirePermission(r, permPipelineRun, d.pipelineScope(r.PathValue("name"))); err != nil {
+			return err
+		}
+	}
 	if err := d.triggerCron(r.PathValue("name")); err != nil {
 		return err
 	}
@@ -1398,8 +1465,14 @@ func (d *daemon) triggerCronH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) inspectPipelineH(w http.ResponseWriter, r *http.Request) error {
+	name := r.PathValue("name")
+	if d.pipelineExists(name) {
+		if err := d.requirePermission(r, permPipelineRead, d.pipelineScope(name)); err != nil {
+			return err
+		}
+	}
 	ancestry, _ := strconv.Atoi(r.URL.Query().Get("ancestry"))
-	info, err := d.inspectPipeline(r.PathValue("name"), ancestry)
+	info, err := d.inspectPipeline(name, ancestry)
 	if err != nil {
 		return err
 	}
@@ -1408,8 +1481,14 @@ func (d *daemon) inspectPipelineH(w http.ResponseWriter, r *http.Request) error 
 }
 
 func (d *daemon) deletePipelineH(w http.ResponseWriter, r *http.Request) error {
+	name := r.PathValue("name")
+	if d.pipelineExists(name) {
+		if err := d.requirePermission(r, permPipelineWrite, d.pipelineScope(name)); err != nil {
+			return err
+		}
+	}
 	q := r.URL.Query()
-	if err := d.deletePipeline(r.PathValue("name"), q.Get("force") == "1", q.Get("keepRepo") == "1"); err != nil {
+	if err := d.deletePipeline(name, q.Get("force") == "1", q.Get("keepRepo") == "1"); err != nil {
 		return err
 	}
 	writeJSON(w, map[string]string{"ok": "true"})
@@ -1417,6 +1496,11 @@ func (d *daemon) deletePipelineH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) stopPipelineH(w http.ResponseWriter, r *http.Request) error {
+	if d.pipelineExists(r.PathValue("name")) {
+		if err := d.requirePermission(r, permPipelineRun, d.pipelineScope(r.PathValue("name"))); err != nil {
+			return err
+		}
+	}
 	if err := d.stopPipeline(r.PathValue("name")); err != nil {
 		return err
 	}
@@ -1425,6 +1509,11 @@ func (d *daemon) stopPipelineH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) startPipelineH(w http.ResponseWriter, r *http.Request) error {
+	if d.pipelineExists(r.PathValue("name")) {
+		if err := d.requirePermission(r, permPipelineRun, d.pipelineScope(r.PathValue("name"))); err != nil {
+			return err
+		}
+	}
 	if err := d.startPipeline(r.PathValue("name")); err != nil {
 		return err
 	}
@@ -1443,6 +1532,9 @@ func (d *daemon) startPipelineH(w http.ResponseWriter, r *http.Request) error {
 // processing wave. A job id re-executes an existing job's input pairing,
 // adding a job rather than replacing it.
 func (d *daemon) runPipelineH(w http.ResponseWriter, r *http.Request) error {
+	if err := d.requirePermission(r, permPipelineRun, d.pipelineScope(r.PathValue("name"))); err != nil {
+		return err
+	}
 	var body struct {
 		Provenance []string `json:"provenance"`
 		Job        string   `json:"job"`
@@ -1525,6 +1617,9 @@ func (d *daemon) listJobsH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) resetH(w http.ResponseWriter, r *http.Request) error {
+	if err := d.requirePermission(r, permSystemAdmin, client.AccessScope{}); err != nil {
+		return err
+	}
 	if r.URL.Query().Get("yes") != "1" {
 		return fmt.Errorf("reset destroys every repo and pipeline; pass ?yes=1")
 	}
@@ -1536,6 +1631,9 @@ func (d *daemon) resetH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) inspectJobH(w http.ResponseWriter, r *http.Request) error {
+	if err := d.authorizeJob(r, permJobRead, r.PathValue("id")); err != nil {
+		return err
+	}
 	j, err := d.inspectJob(r.PathValue("id"))
 	if err != nil {
 		return err
@@ -1545,6 +1643,9 @@ func (d *daemon) inspectJobH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) cancelJobH(w http.ResponseWriter, r *http.Request) error {
+	if err := d.authorizeJob(r, permJobControl, r.PathValue("id")); err != nil {
+		return err
+	}
 	if err := d.cancelJob(r.PathValue("id")); err != nil {
 		return err
 	}
@@ -1553,6 +1654,9 @@ func (d *daemon) cancelJobH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) deleteJobH(w http.ResponseWriter, r *http.Request) error {
+	if err := d.authorizeJob(r, permJobControl, r.PathValue("id")); err != nil {
+		return err
+	}
 	if err := d.deleteJob(r.PathValue("id")); err != nil {
 		return err
 	}

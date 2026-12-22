@@ -41,6 +41,8 @@ var (
 	authUserFlag     = flag.String("auth-user", "", "control-plane HTTP Basic Auth user (default $SANDMAN_AUTH_USER)")
 	authPasswordFlag = flag.String("auth-password", "", "control-plane HTTP Basic Auth password (default $SANDMAN_AUTH_PASSWORD; prefer the env or -auth-password-file)")
 	authPasswordFile = flag.String("auth-password-file", "", "read the control-plane HTTP Basic Auth password from a file (default $SANDMAN_AUTH_PASSWORD_FILE)")
+	authTokenFlag    = flag.String("auth-token", "", "control-plane Bearer token for service/session auth (default $SANDMAN_AUTH_TOKEN)")
+	authTokenFile    = flag.String("auth-token-file", "", "read the control-plane Bearer token from a file (default $SANDMAN_AUTH_TOKEN_FILE)")
 	// versionFlag prints the binary and daemon versions and exits.
 	versionFlag = flag.Bool("version", false, "print binary and daemon versions")
 )
@@ -48,6 +50,7 @@ var (
 // rootAuthUser etc. mirror the global auth flags for the persistent
 // after-verb position (`sandman repo list --auth-user X`).
 var rootAuthUser, rootAuthPass, rootAuthPassFile string
+var rootAuthToken, rootAuthTokenFile string
 
 // leadingAuthConfigured records that the leading-position auth flags (or
 // a complete environment pair) already installed credentials. The
@@ -77,9 +80,16 @@ func newRootCmd() *cobra.Command {
 	root.PersistentFlags().StringVar(&rootAuthUser, "auth-user", "", "control-plane HTTP Basic Auth user (overrides $SANDMAN_AUTH_USER)")
 	root.PersistentFlags().StringVar(&rootAuthPass, "auth-password", "", "control-plane HTTP Basic Auth password (prefer $SANDMAN_AUTH_PASSWORD or --auth-password-file)")
 	root.PersistentFlags().StringVar(&rootAuthPassFile, "auth-password-file", "", "read the control-plane HTTP Basic Auth password from a file")
+	root.PersistentFlags().StringVar(&rootAuthToken, "auth-token", "", "control-plane Bearer token (overrides $SANDMAN_AUTH_TOKEN)")
+	root.PersistentFlags().StringVar(&rootAuthTokenFile, "auth-token-file", "", "read the control-plane Bearer token from a file (default $SANDMAN_AUTH_TOKEN_FILE)")
 	root.PersistentPreRunE = func(_ *cobra.Command, _ []string) error {
 		if rootAddr != "" {
 			cli.SetAddr(rootAddr)
+		}
+		if token, err := cliAuthTokenFromEnv(rootAuthToken, rootAuthTokenFile); err != nil {
+			return fmt.Errorf("auth token: %w", err)
+		} else if token != "" {
+			cli.SetAuthToken(token)
 		}
 		switch {
 		case rootAuthUser != "" || rootAuthPass != "" || rootAuthPassFile != "":
@@ -126,10 +136,37 @@ func newRootCmd() *cobra.Command {
 	return root
 }
 
+// cliAuthTokenFromEnv resolves the CLI Bearer token from flags/files/env.
+// Token material is never printed or included in error messages.
+func cliAuthTokenFromEnv(token, file string) (string, error) {
+	if token == "" {
+		token = os.Getenv("SANDMAN_AUTH_TOKEN")
+	}
+	if file == "" {
+		file = os.Getenv("SANDMAN_AUTH_TOKEN_FILE")
+	}
+	if token != "" && file != "" {
+		return "", fmt.Errorf("set only one of -auth-token and -auth-token-file")
+	}
+	if file != "" {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return "", fmt.Errorf("read token file %q: %w", file, err)
+		}
+		token = strings.TrimRight(string(b), "\r\n")
+	}
+	return token, nil
+}
+
 func main() {
 	flag.Usage = usage
 	flag.Parse()
 	cli.SetAddr(*addrFlag)
+	if token, err := cliAuthTokenFromEnv(*authTokenFlag, *authTokenFile); err != nil {
+		die("auth token: "+err.Error(), 2)
+	} else if token != "" {
+		cli.SetAuthToken(token)
+	}
 	auth, err := authFromEnv(*authUserFlag, *authPasswordFlag, *authPasswordFile)
 	if err != nil {
 		// An environment-only partial pair may be completed by the
@@ -174,6 +211,8 @@ global flags:
   -auth-password <pw> HTTP Basic Auth password (default $SANDMAN_AUTH_PASSWORD;
                       prefer the env or -auth-password-file to keep it out of argv)
   -auth-password-file <path>  read the password from a file (default $SANDMAN_AUTH_PASSWORD_FILE)
+  -auth-token <token> control-plane Bearer token for service/session auth (default $SANDMAN_AUTH_TOKEN)
+  -auth-token-file <path> read the Bearer token from a file (default $SANDMAN_AUTH_TOKEN_FILE)
 
 verbs:
   daemon              run the node side (advertises via mDNS, serves jobs)

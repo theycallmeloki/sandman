@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"sandman/client"
 	"sandman/internal/backup"
 	"sandman/internal/stateinventory"
 )
@@ -63,6 +64,9 @@ type backupManifest = backup.Manifest
 // secrets only; the values must be recreated (or restored from an
 // operator-controlled store) after a restore.
 func (d *daemon) backupH(w http.ResponseWriter, r *http.Request) error {
+	if err := d.requirePermission(r, permBackupRead, client.AccessScope{}); err != nil {
+		return err
+	}
 	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Content-Disposition", `attachment; filename="sandman-backup.tar.gz"`)
 	started := time.Now().UTC()

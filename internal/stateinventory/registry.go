@@ -61,6 +61,7 @@ const (
 	RootConnectors    = "connectors"
 	RootContracts     = "contracts"
 	RootWorkspaces    = "workspaces"
+	RootIdentity      = "identity"
 )
 
 // Kind distinguishes directory roots from single-file state.
@@ -587,9 +588,9 @@ func all() []Entry {
 		{
 			Name:        RootAudit,
 			Kind:        KindDirectory,
-			Owner:       "audit.go",
+			Owner:       "audit.go and identity.go",
 			Authority:   Rebuildable,
-			Description: "Append-only mutation audit trail (mutations.jsonl), best-effort observability with no secret values.",
+			Description: "Append-only value-free audit trails: mutation audit (mutations.jsonl) with actor/scope/decision attribution and security audit (security.jsonl) for authentication/authorization denials and credential/binding lifecycle events. No secret values, credentials, headers, query strings, or bodies.",
 			Backup:      BackupPolicy{Included: true, Capture: CaptureDirectory},
 			Restore: RestorePolicy{
 				Behavior: RestoreExtract,
@@ -604,10 +605,11 @@ func all() []Entry {
 			ConsistencyChecks: []string{
 				"audit append failures are logged and never fail the audited request",
 				"audit records contain no bodies, headers, query strings, or secret values",
+				"security audit records carry only principal/scope/action/decision metadata and never credentials or token hashes",
 			},
-			Diagnostics:   []string{"audit/mutations.jsonl inspection", "sandman doctor"},
+			Diagnostics:   []string{"audit/mutations.jsonl and audit/security.jsonl inspection", "sandman doctor"},
 			SchemaVersion: 1,
-			Upgrade:       "v1 JSONL mutation records; field additions are additive",
+			Upgrade:       "v1 JSONL mutation and security records; field additions are additive",
 		},
 		{
 			Name:        RootRecovery,
@@ -1077,11 +1079,42 @@ func all() []Entry {
 			Upgrade:       "plain-text snapshot header; rewritten on startup",
 		},
 		{
+			Name:        RootIdentity,
+			Kind:        KindDirectory,
+			Owner:       "identity.go and api_identity.go",
+			Authority:   Authoritative,
+			Description: "Identity/access state: principals (local users and service accounts) with salted password hashes and service token metadata with SHA-256 token hashes only (identity/principals/<id>.json, identity/tokens/<id>.json). Plaintext passwords, tokens, and session material are never stored; ephemeral local sessions live in memory only. Legacy Basic Auth maps to the built-in compatibility principal and requires no stored identity state.",
+			Backup: BackupPolicy{
+				Included: true,
+				Capture:  CaptureDirectory,
+			},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Principals and hashed token metadata restore together so restored service accounts remain revocable/usable; plaintext tokens are never in state or backup, so rotate credentials if an archive was exposed.",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "Principals and token metadata are operator-managed and retained; revocation is explicit metadata, never age pruning.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"principal and token records parse strictly with schemaVersion 1 and refuse newer unknown versions",
+				"token records contain only SHA-256 hashes and prefixes, never plaintext token material",
+				"password hashes are salted PBKDF2-SHA256 records and never exposed through API or audit surfaces",
+				"disabled principals and revoked/expired tokens never authenticate",
+			},
+			Diagnostics:   []string{"GET /api/v1/principals", "GET /api/v1/service-accounts", "GET /api/v1/auth/whoami", "sandman access whoami"},
+			SchemaVersion: 1,
+			Upgrade:       "v1 principal and token metadata; additive fields preserve older records; newer unknown schemaVersion is refused",
+		},
+
+		{
 			Name:        RootWorkspaces,
 			Kind:        KindDirectory,
 			Owner:       "workspace.go, api_workspaces.go, internal/workspace",
 			Authority:   Authoritative,
-			Description: "Workspace and environment definitions (workspaces/<name>.json, immutable-versioned) and the exclusive repository/pipeline/deployment ownership index (workspaces/ownership.json). Policies, config, quotas, retention, attribution, and health scope live inside each environment declaration and are consumed by promotion policy enforcement, quota admission/accounting, per-owner retention defaults, and derived environment health. Project apply deployments targeting an explicit workspace/environment assign their created repositories and pipelines to that owner.",
+			Description: "Workspace and environment definitions (workspaces/<name>.json, immutable-versioned), the exclusive repository/pipeline/deployment ownership index (workspaces/ownership.json), and project-scoped role bindings (workspaces/access.json). Policies, config, quotas, retention, attribution, and health scope live inside each environment declaration and are consumed by promotion policy enforcement, quota admission/accounting, per-owner retention defaults, and derived environment health. Project apply deployments targeting an explicit workspace/environment assign their created repositories and pipelines to that owner.",
 			Backup:      BackupPolicy{Included: true, Capture: CaptureDirectory},
 			Restore: RestorePolicy{
 				Behavior: RestoreExtract,
@@ -1096,6 +1129,7 @@ func all() []Entry {
 			ConsistencyChecks: []string{
 				"workspace definition files parse strictly and match their declared names",
 				"ownership index entries name existing workspaces/environments with exclusive repository/pipeline/deployment owners",
+				"access bindings parse strictly, reference valid roles/scopes, and never store credentials",
 				"implicit default/default resolves for legacy unowned resources",
 			},
 			Diagnostics: []string{
@@ -1387,6 +1421,7 @@ func RequiredDaemonRoots() []string {
 		RootCapacity,
 		RootContracts,
 		RootWorkspaces,
+		RootIdentity,
 	}
 }
 

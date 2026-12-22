@@ -115,6 +115,9 @@ func loadWorkspaceState(dir string) (*workspaceState, error) {
 			continue
 		}
 		path := filepath.Join(dir, name)
+		if name == workspace.AccessFileName {
+			continue // role bindings are loaded by identity.go, not as a workspace record
+		}
 		if name == workspace.OwnershipFileName {
 			raw, err := os.ReadFile(path)
 			if err != nil {
