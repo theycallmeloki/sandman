@@ -102,6 +102,19 @@ func BuiltinRegistry() *Registry {
 	r.MustRegister(baseline("logs", "per-job log JSONL under logs/; append-only telemetry"))
 	r.MustRegister(baseline("pipelines", "pipeline records and archived versions under pipelines/; v0.3.9+ JSON is read-compatible"))
 	r.MustRegister(baseline("indexes", "rebuildable derived projections under indexes/: job index jobs.jsonl (sandman.job.index v1) and reverse provenance index provenance.jsonl (sandman.provenance.index v1, projectionVersion 1, classifierRulesVersion 1); missing, corrupt, or version-mismatched files rebuild deterministically from authoritative records, so no authoritative record rewrite or version bump is required"))
+	r.MustRegister(Descriptor{
+		Family:         "objectstore",
+		CurrentVersion: 1,
+		Description:    "opt-in shared object-store config (objectstore/config.json) and resumable local-CAS mirror migration journal (objectstore/migration.json); local CAS under repos/.objects remains authoritative",
+		Migrations: []Migration{{
+			From:        0,
+			To:          1,
+			Name:        "objectstore-config-schema-v1",
+			Description: "materialize schemaVersion=1 on existing objectstore/config.json records that predate the field, preserving every field and leaving missing config as a disabled no-op; newer unknown schema versions are refused; local CAS is unchanged",
+			Reversible:  true,
+			Apply:       migrateObjectStoreV1,
+		}},
+	})
 	r.MustRegister(baseline("peers", "static peer list file; whitespace-separated peer lines, operator-managed"))
 	r.MustRegister(baseline("recovery", "orphan report/checkpoint under recovery/; rebuildable diagnostics"))
 	r.MustRegister(baseline("registry", "rebuildable plain-text peer registry snapshot"))

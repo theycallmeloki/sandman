@@ -6,7 +6,11 @@ behavior are declared centrally in [state-ownership.md](state-ownership.md)
 resolve their roots and category ownership from that registry: `jobs` owns
 `terminal_jobs_scratch`, `logs` owns `logs`, `deliveries` owns
 `terminal_deliveries`, and `repos/.objects` owns `unreferenced_blobs`; every
-other declared root is GC-protected.
+other declared root is GC-protected. The opt-in shared mirror configuration
+and resumable migration journal under `objectstore` are GC-protected, and
+derived mirror objects live outside the daemon state tree and are reconciled
+only by explicit verification/prune/rollback; see
+[shared-object-storage.md](shared-object-storage.md).
 
 ## `sandman storage`
 

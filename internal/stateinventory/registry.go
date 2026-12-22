@@ -61,6 +61,7 @@ const (
 	RootConnectors    = "connectors"
 	RootContracts     = "contracts"
 	RootWorkspaces    = "workspaces"
+	RootObjectStore   = "objectstore"
 )
 
 // Kind distinguishes directory roots from single-file state.
@@ -1108,6 +1109,35 @@ func all() []Entry {
 			Upgrade:       "v1 workspace definitions and ownership index; additive fields preserve older records; newer unknown schemaVersion is refused",
 		},
 		{
+			Name:        RootObjectStore,
+			Kind:        KindDirectory,
+			Owner:       "internal/objectstore and objectstore.go",
+			Authority:   Authoritative,
+			Description: "Opt-in shared object-store configuration (objectstore/config.json) and resumable local-CAS mirror migration journal (objectstore/migration.json). The local CAS under repos/.objects remains the sole authority; mirror objects live outside the daemon state tree and are never imported automatically as authority. Missing config means the backend is disabled and existing local-only behavior is unchanged.",
+			Backup:      BackupPolicy{Included: true, Capture: CaptureDirectory},
+			Restore: RestorePolicy{
+				Behavior: RestoreExtract,
+				Detail:   "Restored config and migration journal are validated on startup; the restored local CAS remains authoritative, the external mirror is verified/reconciled and never imported, and an interrupted mirror migration resumes idempotently from the restored journal cursor.",
+			},
+			Retention: RetentionPolicy{
+				Mode:        RetentionNone,
+				Description: "Small operator-managed config and bounded resumable migration journal; never age-pruned.",
+			},
+			Reset: ResetPolicy{Behavior: ResetWipe},
+			GC:    GCPolicy{Protected: true},
+			ConsistencyChecks: []string{
+				"config.json parses with supported schemaVersion 1 and, when enabled, names the filesystem backend with an absolute shared root outside the daemon state directory",
+				"migration.json parses with schemaVersion 1, a valid state and digest cursor, and non-negative counters; corrupt hints are safely restarted",
+				"local repos/.objects remains the only authority; external mirror keys are derived copies verified by digest and exact size",
+			},
+			Diagnostics: []string{
+				"GET /api/v1/object-store/status", "sandman doctor",
+				"sandman backup verify", "GET /api/v1/storage",
+			},
+			SchemaVersion: 1,
+			Upgrade:       "v1 config/migration JSON; the objectstore metadata migration family materializes schemaVersion 1 and refuses newer unknown versions; the local CAS layout is unchanged",
+		},
+		{
 			Name:        RootPeers,
 			Kind:        KindFile,
 			Owner:       "registry.go",
@@ -1387,6 +1417,7 @@ func RequiredDaemonRoots() []string {
 		RootCapacity,
 		RootContracts,
 		RootWorkspaces,
+		RootObjectStore,
 	}
 }
 

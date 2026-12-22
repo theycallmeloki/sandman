@@ -73,6 +73,7 @@ exist.
 | `jobs` | 1 | `0→1`: materialize `schemaVersion: 1` on embedded job manifests that predate the field; job/manifest fields preserved. Records without a manifest are untouched. Newer embedded manifest schemaVersion is refused. |
 | `journal` | 1 | `0→1` baseline: operation-journal hints only; unknown fields ignored and terminals verified against durable state. |
 | `logs` | 1 | `0→1` baseline: append-only JSONL telemetry, additive field rules. |
+| `objectstore` | 1 | `0→1`: materialize `schemaVersion: 1` on existing `objectstore/config.json` records that predate the field, preserving all other raw fields; a missing config is a disabled no-op; newer unknown schema versions are refused. Local CAS under `repos/.objects` is untouched (see [shared-object-storage.md](shared-object-storage.md)). |
 | `peers` | 1 | `0→1` baseline: whitespace-separated peer lines; operator-managed. |
 | `pipelines` | 1 | `0→1` baseline: v0.3.9+ `pipelineRec` JSON is read-compatible; version archives preserved. |
 | `recovery` | 1 | `0→1` baseline: orphan report/checkpoint; checkpoint version mismatch rescans. |
