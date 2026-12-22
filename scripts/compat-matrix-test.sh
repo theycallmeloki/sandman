@@ -30,6 +30,7 @@ done
 # compatibility-library seam self-tests run before the full lifecycle matrix
 # so regressions fail immediately.
 "$repo_root/scripts/compat-matrix-lib-test.sh"
+"$repo_root/scripts/compat-matrix-lib-components-test.sh"
 "$repo_root/scripts/compat-matrix-select-test.sh"
 "$repo_root/scripts/compat-verified-combinations-test.sh"
 

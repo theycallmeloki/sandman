@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-historical-execution test-promotion-quality-recovery test-revision-assessment-surfaces test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-report test-release-notes test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-qualification check-lifecycle-docs-policy check-test-inventory test-test-inventory test-test-selection-guard check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-promotion-quality qualify-consistency release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-historical-execution test-promotion-quality-recovery test-revision-assessment-surfaces test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-contracts test-architecture test-compatibility test-compatibility-lib test-compatibility-binary test-compatibility-report test-release-notes test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-qualification check-lifecycle-docs-policy check-test-inventory test-test-inventory test-test-selection-guard check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-promotion-quality qualify-consistency release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -177,12 +177,26 @@ test-compatibility:
 	@echo "==> compatibility matrix tests"
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .
 
+# test-compatibility-lib: hermetic component self-tests for the extracted
+# compatibility libraries under scripts/lib/compat/ (common, results,
+# artifacts, environment, scenarios). Runs the shallow lib seam test and the
+# deeper component test: JSON/escaping, artifact fixture/checksum/cache/tamper
+# failures, result schema/truncation, stub daemon/worker/HTTP/polling/cleanup,
+# Docker preflight, and the 43-case scenario inventory/orchestrator wiring.
+# Network-free, Docker-free, and fast; also run inside
+# scripts/compat-matrix-test.sh before the full lifecycle matrix.
+test-compatibility-lib:
+	@echo "==> compatibility harness library self-test"
+	scripts/compat-matrix-lib-test.sh
+	scripts/compat-matrix-lib-components-test.sh
+
 # test-compatibility-binary: offline self-test for the released-binary
 # compatibility harness (docs/contributing/compatibility-binary-matrix.md).
-# Network-free stub releases exercise download verification, lifecycle, result
-# JSON, release discovery, and moving-scenario selection. This is the bounded
-# deterministic gate wired into release-qualify, scripts/release-check.sh, and
-# the CI correctness job.
+# Exercises the extracted scripts/lib/compat libraries (seam/component tests
+# run first) and network-free stub releases for download verification,
+# lifecycle, result JSON, release discovery, and moving-scenario selection.
+# This is the bounded deterministic gate wired into release-qualify,
+# scripts/release-check.sh, and the CI correctness job.
 test-compatibility-binary:
 	@echo "==> released-binary compatibility harness self-test"
 	scripts/compat-matrix-test.sh

@@ -875,6 +875,7 @@ for wf_name in ("release.yml", "nightly.yml"):
 
 release = load("release.yml")
 release_jobs = release["jobs"]
+assert "make test-compatibility-lib" in json.dumps(release_jobs["consistency-qualification"])
 release_job = release_jobs["release"]
 needs = release_job.get("needs")
 assert isinstance(needs, list) and "compatibility-report" in needs, needs
@@ -925,6 +926,7 @@ assert "consistency-qualification" in nightly_jobs
 assert "correctness" not in nightly_jobs
 # Existing deterministic nightly compatibility steps and timeouts stay intact.
 consistency_text = json.dumps(nightly_jobs["consistency-qualification"])
+assert "make test-compatibility-lib" in consistency_text
 assert "make test-compatibility-binary" in consistency_text
 assert "15" in consistency_text
 nightly_validate = find_step("nightly.yml:compatibility-report",
@@ -949,6 +951,7 @@ correctness = go["jobs"]["correctness"]
 assert correctness.get("timeout-minutes") == 30
 corr_text = json.dumps(correctness)
 assert "make test-compatibility" in corr_text
+assert "make test-compatibility-lib" in corr_text
 assert "make test-compatibility-binary" in corr_text
 assert "make test-release-notes" in corr_text
 assert '"timeout-minutes": 10' in corr_text

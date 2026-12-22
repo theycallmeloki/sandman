@@ -156,11 +156,17 @@ lanes:
 - **Offline harness self-test** — `make test-compatibility-binary` runs
   `scripts/compat-matrix-test.sh` with fake `file://` release assets, stub
   binaries, and stub Docker to verify harness lifecycle, checksums, tamper
-  handling, case expectations, and result schema.
-- **Released-binary lane** — `scripts/compat-matrix.sh` downloads pinned
-  release assets, verifies published checksums and pinned fixtures, and
-  executes isolated daemon, worker, and CLI processes; real runs need network
-  access and Docker for active-job cases.
+  handling, case expectations, and result schema. The extracted
+  `scripts/lib/compat/*` components are covered first by
+  `make test-compatibility-lib` (`scripts/compat-matrix-lib-test.sh` and
+  `scripts/compat-matrix-lib-components-test.sh`), hermetic tests of common
+  primitives, artifact failure modes, result schema/truncation, stub
+  environment/HTTP/cleanup helpers, and scenario inventory/wiring.
+- **Released-binary lane** — the thin `scripts/compat-matrix.sh` CLI over the
+  sourced `scripts/lib/compat/*` libraries downloads pinned release assets,
+  verifies published checksums and pinned fixtures, and executes isolated
+  daemon, worker, and CLI processes; real runs need network access and Docker
+  for active-job cases.
 - **Manual or explicit-override runs** count as qualification only when they
   match a required scenario's tags, platform, active-job image, and pass
   criteria and are reported as such.
@@ -287,7 +293,11 @@ and [upgrade and interrupted-migration recovery](../operations/upgrade-recovery.
   `TestExecOnHostSendsWorkerToken`,
   `TestExecOnWorkerSendsTokenFromEnv`.
 - Released-binary harness and observations:
-  `scripts/compat-matrix.sh`, `scripts/compat-matrix-test.sh`,
+  `scripts/compat-matrix.sh`, `scripts/lib/compat/*`,
+  `scripts/compat-matrix-lib-test.sh`,
+  `scripts/compat-matrix-lib-components-test.sh`,
+  `scripts/compat-matrix-test.sh`,
+  `make test-compatibility-lib`, `make test-compatibility-binary`,
   `make test-compatibility-releases` (network-dependent opt-in),
   [compatibility-binary-matrix.md](../contributing/compatibility-binary-matrix.md),
   `testdata/compatibility/binary-matrix-observed-v0.3.30-v0.3.31.json`,

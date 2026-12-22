@@ -1,9 +1,12 @@
 # Scheduled and manually dispatched released-binary compatibility matrix.
 #
 # The deterministic offline harness self-test runs on every push/PR in the
-# `correctness` job of go.yml. This workflow is the opt-in counterpart: it
+# `correctness` job of go.yml (scripts/compat-matrix-test.sh invokes the
+# extracted scripts/lib/compat library seam/component self-tests and then the
+# stub-binary lifecycle matrix). This workflow is the opt-in counterpart: it
 # downloads the pinned GitHub release assets, executes the actual previous and
-# current binaries, and runs the Docker-backed active-job cases. It is never a
+# current binaries through the thin scripts/compat-matrix.sh CLI over those
+# libraries, and runs the Docker-backed active-job cases. It is never a
 # pull_request check and should not be added to branch protection.
 #
 # Failure semantics: there are no retries and no continue-on-error. A Docker/
