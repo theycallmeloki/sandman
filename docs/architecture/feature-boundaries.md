@@ -14,8 +14,8 @@ level, close a deferred full-qualification claim, or replace the
 [threat model](../concepts/sandman-threat-model.md), the
 [expansion priorities](expansion-priorities.md#decision-summary), or any ADR.
 
-Related: [security/sandman-threat-model.md](../concepts/sandman-threat-model.md),
-[security/public-private-boundary.md](../contributing/public-private-boundary.md),
+Related: [threat model](../concepts/sandman-threat-model.md),
+[public/private boundary policy](../contributing/public-private-boundary.md),
 [workspace-model.md](../concepts/workspace-model.md),
 [architecture-runjob.md](architecture-runjob.md),
 [correctness-invariants.md](correctness-invariants.md),
@@ -55,7 +55,7 @@ The deployment shape is unchanged: one authoritative control plane state
 directory, shared by the deployment, and workers that attach to one control
 plane on a private LAN. The operative boundary remains the seven deferral
 conditions and triggers in
-[security/sandman-threat-model.md](../concepts/sandman-threat-model.md#the-seven-deferral-conditions-2026-11-24-memo).
+[the threat model](../concepts/sandman-threat-model.md#the-seven-deferral-conditions-2026-11-24-memo).
 The implemented M13 slices are additive, default-off or opt-in (RBAC, OIDC
 configuration, worker cache, capacity history, object-store mirror, replication
 links), and none of them activates a deferred trust boundary or qualifies a

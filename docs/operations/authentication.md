@@ -19,7 +19,9 @@ Optional layers:
   principals, service accounts, tokens, scoped role bindings, in-memory
   sessions, OIDC providers, invitations, and audit.
 - **`SANDMAN_WORKER_TOKEN`** is a shared secret for worker registration
-  (`POST /api/v1/hosts`) and a worker's direct `POST /exec`.
+  (`POST /api/v1/hosts`), cache reports (`POST /api/v1/hosts/cache`),
+  object downloads (`GET /api/v1/objects/{sha}`), and a worker's direct
+  `POST /exec`. Worker `/service` endpoints have no token check.
 - **Secrets** are stored separately from `sandman.yaml` and excluded from
   backups.
 
@@ -205,11 +207,15 @@ auth. See [adr/0015-project-scoped-identity-and-access.md](../adr/0015-project-s
 
 ## Worker token (optional, default off)
 
-`SANDMAN_WORKER_TOKEN` adds one shared secret to the two worker-facing
-protocols HTTP Basic Auth does not cover: the control plane's
-`POST /api/v1/hosts` join/heartbeat and a worker's direct `POST /exec`.
+`SANDMAN_WORKER_TOKEN` adds one shared secret to the worker-facing routes
+HTTP Basic Auth does not cover: the control plane's `POST /api/v1/hosts`
+join/heartbeat, `POST /api/v1/hosts/cache` worker cache reports,
+`GET /api/v1/objects/{sha}` input downloads, and a worker's direct
+`POST /exec`. The worker's `/service` and `/service/refresh` endpoints have
+no token check in the current tree and rely on the 9595 firewall rule.
 Set the same value in the daemon's and every worker's environment. With
-it unset (the default), both paths behave as before.
+it unset (the default), the worker token adds no gate to those routes and
+they behave as before; `/service` is never token-gated.
 
 ```sh
 # daemon host and every worker host: same random, high-entropy value
@@ -231,25 +237,33 @@ When the token is required:
 - an unauthenticated or wrong-token `POST /api/v1/hosts` gets `401` with
   `WWW-Authenticate: Bearer realm="sandman-worker"` before the body is
   decoded, so the host registry is not mutated;
+- an unauthenticated or wrong-token `POST /api/v1/hosts/cache` cache report
+  gets the same `401` before the body is decoded, and an unauthenticated or
+  wrong-token `GET /api/v1/objects/{sha}` download gets the same `401`
+  before the object is streamed;
 - an unauthenticated or wrong-token direct `POST /exec` gets the same
   `401` before the body is decoded, so no container starts;
-- a worker still needs valid Basic Auth on registration when the
-  control-plane HTTP surface is gated. The token is an additional layer,
-  not a replacement for Basic Auth or the firewall.
+- worker `/service` and `/service/refresh` remain outside the token check
+  and must be restricted by the fabric firewall;
+- a worker still needs valid Basic Auth on registration, cache reports, and
+  object downloads when the control-plane HTTP surface is gated. The token
+  is an additional layer, not a replacement for Basic Auth or the firewall.
 
 **Rollout order.** The binary upgrade is safe on its own because the
 feature is default-off:
 
 1. Upgrade the daemon and every worker with `SANDMAN_WORKER_TOKEN` unset.
-   Existing joins, heartbeats, and exec continue unchanged.
+   Existing joins, heartbeats, cache reports, object downloads, and exec
+   continue unchanged.
 2. In a maintenance window with no in-flight placed jobs, put the same
    token into the daemon's and every worker's environment (a `0600`
    systemd `EnvironmentFile`, or the cluster secret) and restart the
    whole fleet and the daemon. There is no safe mixed-token steady
    state: a daemon with the token rejects unauthenticated registration,
-   and a worker with the token rejects an unauthenticated exec push, so
-   updating one side first strands the other. The in-memory registry
-   repopulates as workers re-register on their next heartbeat.
+   cache reports, and object downloads, and a worker with the token rejects
+   an unauthenticated exec push, so updating one side first strands the
+   other. The in-memory registry repopulates as workers re-register on
+   their next heartbeat.
 3. Verify a worker rejoins and both a placed datum and
    `sandman run --worker` succeed.
 
@@ -258,9 +272,11 @@ raises the bar against accidental or opportunistic use and against a
 reachable worker being an open executor, but a network observer can read
 or replay it. Keep 4242 and worker exec ports restricted by the fabric
 firewall. This is a shared bearer secret, not per-worker identity, mTLS,
-or RBAC: any holder can join a host or execute work. Per-worker identity/mTLS and
-worker-route authorization remain deferred; operator HTTP identity is
-covered by [Authentication modes and project-scoped roles](#authentication-modes-and-project-scoped-roles-optional).
+or RBAC: any holder can join a host, report/read cached objects, or execute
+work, and worker `/service` has no token check at all. Per-worker
+identity/mTLS and worker-route authorization remain deferred; operator HTTP
+identity is covered by
+[Authentication modes and project-scoped roles](#authentication-modes-and-project-scoped-roles-optional).
 `sandman run --worker` dials the worker directly, so the CLI host needs
 the same `SANDMAN_WORKER_TOKEN` in its environment as well.
 

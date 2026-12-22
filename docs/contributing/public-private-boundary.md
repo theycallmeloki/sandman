@@ -1,7 +1,8 @@
 # Public / private boundary policy and release checklist
 
-Status: active. Applies to every tracked file, commit, pull request, issue,
-CI log, container image, and release asset in this repository.
+Status: Stable — active policy and release checklist for the public/private
+boundary. Applies to every tracked file, commit, pull request, issue, CI log,
+container image, and release asset in this repository.
 
 Owner: the repository maintainer. A release is not approved until the
 checklist at the end of this document has been completed by a human.
@@ -104,6 +105,13 @@ examples; the deployment's configuration and results stay private.
 7. If the material is ambiguous (a plausible generic default, a public
    reference deployment address, a sealed secret), **report it with exact
    paths and severity** instead of making a broad deletion.
+8. **Report privately.** Use the repository's private vulnerability
+   reporting channel from [SECURITY.md](../../SECURITY.md#reporting-a-vulnerability)
+   (the Security tab's "Report a vulnerability" / security advisory), not a
+   public issue, pull request, discussion, or commit containing the value or
+   exploit details. If private reporting is unavailable, open only a minimal
+   public issue asking for a private channel, with the path and a
+   non-reversible fingerprint and no secret value or reproduction details.
 
 ## Enforcement
 

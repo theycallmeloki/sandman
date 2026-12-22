@@ -144,6 +144,12 @@ supported window = { N (current), N-1 (previous), N-2 (oldest supported) }
 - The window is defined by release order, not by interpreting pre-1.0
   semantic versions. In the current `v0.3.x` series these are consecutive
   release tags.
+- The compatibility window is not a security-fix window. Security fixes land
+  only on the current development line and the newest published release, as
+  defined in [SECURITY.md](../../SECURITY.md#supported-versions); being
+  inside `{N, N-1, N-2}` promises compatibility qualification, not backports
+  or security fixes for `N-1` or `N-2`. Operators should upgrade to the
+  latest published release for security fixes.
 - There is no long-term-support branch, backport line, or extended window.
   If fewer than three published releases exist, the oldest supported release
   is the earliest published release and the resolved window is recorded
@@ -154,8 +160,8 @@ supported window = { N (current), N-1 (previous), N-2 (oldest supported) }
 
 ### 2.2 Supported combinations
 
-Within the window, the required combinations are the six moving scenarios in
-section 3. They cover:
+Within the window, the required combinations are the five moving scenarios
+plus the fixed historical regression pair in section 3. They cover:
 
 - forward upgrade from `N-1` and from `N-2` to current `N` (daemon, CLI,
   persisted state, backups, and mixed-fleet rolling replacement);
@@ -457,7 +463,8 @@ directory with bounded artifact retention on every outcome.
 
 ### 6.1 Guarantees within the supported window
 
-For combinations required by the six scenarios:
+For combinations required by the five moving scenarios and the fixed
+historical regression pair:
 
 - **Forward upgrade.** State and backups created by `N-1` and `N-2` load in
   current `N` through the registered migration path or are explicitly
@@ -524,3 +531,4 @@ For combinations required by the six scenarios:
 - [Worker and daemon capabilities](../reference/capabilities.md)
 - [Naming and engineering-archive policy](../naming-and-archive-policy.md)
 - [Product positioning](../concepts/product-positioning.md)
+- [Security policy](../../SECURITY.md)

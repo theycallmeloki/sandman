@@ -189,10 +189,12 @@ that rule.
 
 HTTP Basic Auth covers the HTTP API, MCP, and dashboard (and worker
 *registration*). `SANDMAN_WORKER_TOKEN` is an additional, optional shared
-secret for the two worker-facing protocols: `POST /api/v1/hosts`
-(join/heartbeat) and the worker's direct `POST /exec`. It is **default
-off**: with the variable unset on both ends, the historical trusted-LAN
-behaviour is unchanged.
+secret for the worker-facing routes HTTP Basic Auth does not cover:
+`POST /api/v1/hosts` (join/heartbeat), `POST /api/v1/hosts/cache` cache
+reports, `GET /api/v1/objects/{sha}` input downloads, and the worker's
+direct `POST /exec`. Worker `/service` and `/service/refresh` have no token
+check. It is **default off**: with the variable unset on both ends, the
+historical trusted-LAN behaviour is unchanged.
 
 Put the same random, high-entropy value in the daemon's and every
 worker's environment. Both units already read
@@ -228,12 +230,12 @@ surface is gated, so both credentials are sent together.
 
 The token crosses plain HTTP; v1 has no TLS. It is a bar-raiser against
 accidental access and an open executor, not identity or mTLS: a network
-observer can read or replay it, and any holder can join or execute. Keep
-the 9595 firewall rule; do not treat the token as a replacement for it.
-The fabric's text protocol remains outside both Basic Auth and the
-worker token. An operator host running `sandman run --worker` also needs
-`SANDMAN_WORKER_TOKEN` in its environment, since that command dials the
-worker directly.
+observer can read or replay it, and any holder can join, report/read cached
+objects, or execute. Keep the 9595 firewall rule; do not treat the token as
+a replacement for it. The fabric's text protocol and worker `/service`
+remain outside both Basic Auth and the worker token. An operator host
+running `sandman run --worker` also needs `SANDMAN_WORKER_TOKEN` in its
+environment, since that command dials the worker directly.
 
 See `docs/concepts/sandman-threat-model.md` for the full risk model and the
 2026-11-24 deferral conditions.
