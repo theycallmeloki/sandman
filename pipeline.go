@@ -1318,6 +1318,20 @@ func (d *daemon) savePipeline(rec *pipelineRec) error {
 	return nil
 }
 
+// persistPipeline saves an authoritative pipeline record and logs a failed
+// write with context. Callers that can propagate an error return it; state
+// transition helpers whose callers cannot return use the returned error only
+// for observability (the write already happened or failed atomically).
+func (d *daemon) persistPipeline(rec *pipelineRec, stage string) error {
+	if err := d.savePipeline(rec); err != nil {
+		d.recordMetadataWriteFailure()
+		wrapped := fmt.Errorf("pipeline %s: persist %s: %w", rec.Pipeline.Name, stage, err)
+		log.Printf("persistence failure: %v", wrapped)
+		return wrapped
+	}
+	return nil
+}
+
 // subscriberKey identifies one (repo, branch) pair a pipeline consumes. The
 // key and the subscription derivation live in internal/scheduler.
 type subscriberKey = scheduler.SubscriberKey

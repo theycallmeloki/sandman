@@ -273,7 +273,7 @@ func all() []Entry {
 		{
 			Name:      RootJobs,
 			Kind:      KindDirectory,
-			Owner:     "jobs.go (records), datum_engine.go and internal/retention (scratch)",
+			Owner:     "job_store.go (records), datum_engine.go and internal/retention (scratch)",
 			Authority: Authoritative,
 			Description: "Per-job records (job.json), live worker telemetry, disposable scratch trees " +
 				"(in, out, view, datum, tmp), and per-job secret bind copies (never backed up).",
