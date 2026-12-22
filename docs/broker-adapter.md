@@ -1,6 +1,6 @@
 # Optional message-broker adapter contract
 
-Status: implementation spike (`sandman-l9m`). The package
+Status: implementation spike. The package
 [`internal/broker`](../internal/broker) defines the adapter boundary and ships
 a durable file-backed spike. It is intentionally optional and is not wired
 into the daemon as a scheduling authority or as a replacement for the event

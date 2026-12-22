@@ -2,7 +2,7 @@
 
 This document describes the reproducible runner
 [`scripts/qualify-clean-env.sh`](../scripts/qualify-clean-env.sh) for
-clean-environment operator workflow qualification metrics (`sandman-4aq6`).
+clean-environment operator workflow qualification metrics.
 It reuses and extends the deterministic operator-experience baseline procedure
 defined in [`operator-experience-metrics.md`](operator-experience-metrics.md)
 and produces the measurement/provenance input needed for L5

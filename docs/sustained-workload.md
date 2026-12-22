@@ -361,7 +361,7 @@ binary (`sandman 0.0.1`, sha256
 `b3809a3a71417f7021f51ff72dd865eaf2b124b3775e465dc4dcc338396e10a5`) on the
 same host/tmpfs environment (`miladyos-r42`, Go `1.26.5`, 32 logical CPUs).
 Commands were the same as above with `--cycles 2` first and `--resume
---cycles 3` second; reports were written under `/tmp/sandman-wyl-evidence/`.
+--cycles 3` second; reports were written under `/tmp/sandman-evidence/`.
 
 | Measurement | Run 1 (fresh 2 cycles) | Run 2 (`--resume --cycles 3`) |
 | --- | --- | --- |

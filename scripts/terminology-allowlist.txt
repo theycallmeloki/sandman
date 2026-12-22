@@ -1,0 +1,62 @@
+# Terminology check allowlist for scripts/check-terminology.sh.
+#
+# The checker enforces docs/naming-and-archive-policy.md against current
+# user-facing Markdown documents and non-test Go product strings/code
+# (excluding comments). Development-history terms are permitted only in the
+# narrow path/term-class cases below, matching the exception rules in section
+# 6.3 of the policy; each row records its rationale, owner, and removal
+# condition. Entries are removed as their owning migration batch lands.
+#
+# Format (tab-separated):
+#   classes<TAB>path_glob<TAB>rationale<TAB>owner<TAB>removal_condition
+#
+# classes is a comma-separated subset of:
+#   audit-round, milestone-code, bead-id, finding-label, process-label
+# or "*" for all classes. Paths are repository-relative fnmatch globs.
+
+# Permanent policy exemptions.
+*	docs/audits/**	Point-in-time repository analyses and the frozen engineering archive may quote historical terms as evidence (policy sections 5.1 and 6.3).	repository maintainer	Permanent (archive and analysis exemption)
+*	docs/naming-and-archive-policy.md	Defines and quotes the forbidden terminology classes and examples.	repository maintainer	Permanent (policy definition)
+*	docs/state-ownership.md	Generated from internal/stateinventory; edit the source, not this document.	repository maintainer	Permanent (generated document)
+*	docs/qualification-matrix.md	Generated from docs/qualification-registry.json; regenerate rather than hand-edit.	repository maintainer	Permanent (generated document)
+*	testdata/benchmarks/history/report-v0.3.25.md	Dated historical benchmark capture report retained as provenance.	repository maintainer	Permanent (historical evidence)
+
+# Historical/evidence records and ADR design records pending cross-batch cleanup.
+*	docs/benchmark-baselines.md	Dated benchmark baselines and capture provenance; legacy labels, targets, and anchors are part of the pending benchmark migration.	repository maintainer / B6-B7 owners	Remove when B6 and B7 rename benchmark targets, artifacts, and anchors
+*	docs/rollout-rollback-drill.md	Executed historical staged rollout/rollback drill evidence.	repository maintainer	Permanent (historical evidence)
+audit-round,bead-id,finding-label,milestone-code	docs/adr/*.md	Numbered ADRs are design records; legacy bead metadata, round labels, and finding labels are scheduled for behavior-scoped Scope/Related text and reference cleanup.	repository maintainer / B4 owner	Remove when B4 rewrites ADR metadata and references
+
+# Temporary per-document exceptions for active docs whose cross-references or
+# gates are still owned by the remaining terminology migration batches.
+audit-round	docs/architecture-runjob.md	Legacy audit-round prose in the orchestration boundary document pending B4 cleanup.	repository maintainer / B4 owner	Remove when B4 replaces round labels with behavior names
+milestone-code	docs/backup.md	Backup qualification gate and budget identifiers still use legacy milestone names pending B6.	repository maintainer / B6 owner	Remove when B6 renames the qualification target, job, and budget files
+milestone-code	docs/benchmark-history.md	Benchmark history tooling references legacy milestone names and budget paths pending B6.	repository maintainer / B6 owner	Remove when B6 renames benchmark workloads, budgets, and selectors
+audit-round,bead-id,finding-label,milestone-code	docs/benchmarks.md	Current benchmark harness doc references legacy round labels, bead IDs, finding labels, and milestone gates pending B4/B6/B7.	repository maintainer / B4-B7 owners	Remove when B4, B6, and B7 finish benchmark and terminology renames
+audit-round,bead-id,milestone-code	docs/capacity-management-and-scheduling.md	Proposed design record with legacy evidence-baseline and anchor references pending B4/B6/B7.	repository maintainer / B4-B7 owners	Remove when B4, B6, and B7 update design-record references and anchors
+bead-id,milestone-code	docs/cloud-connector-abstraction.md	Connector design record still cites legacy bead metadata and milestone design names pending B4.	repository maintainer / B4 owner	Remove when B4 replaces ADR-style metadata and milestone labels with behavior names
+bead-id	docs/compatibility-binary-matrix.md	Compatibility harness sections still label cases with curated bead IDs pending the compatibility-matrix field migration in B4.	repository maintainer / B4 owner	Remove when B4 replaces compatibility case labels and the machine-readable bead field
+audit-round,bead-id,finding-label,milestone-code,process-label	docs/correctness-invariants.md	Normative contract cites audit-named tests, legacy gate identifiers, and process labels whose test/gate renames land in B4/B5/B6 and policy anchors move with them.	repository maintainer / B4-B6 owners	Remove entries as B4, B5, and B6 rename tests, targets, labels, and anchors together
+bead-id,milestone-code	docs/dataset-replication-and-trust.md	Proposed design record cites legacy bead metadata and milestone evidence boundaries pending B4/B6.	repository maintainer / B4-B6 owners	Remove when B4 and B6 rewrite design references
+audit-round	docs/deadlines.md	Deadline contract cites audit-named quality tests whose behavior renames land in B5.	repository maintainer / B5 owner	Remove when B5 renames the deadline and quality tests and their documentation references
+milestone-code	docs/deep-check.md	Deep-check qualification gate references legacy milestone target and release-check labels pending B6.	repository maintainer / B6 owner	Remove when B6 renames the qualification target and release-check label
+bead-id,milestone-code	docs/deployment-approvals-and-risk-gates.md	Proposed design record cites legacy bead metadata and milestone evidence boundaries pending B4/B6.	repository maintainer / B4-B6 owners	Remove when B4 and B6 rewrite design references
+bead-id	docs/document-ingestion-reference.md	Current document-intelligence reference doc still carries legacy bead IDs pending B4.	repository maintainer / B4 owner	Remove when B4 replaces bead references with behavior names
+audit-round,milestone-code	docs/expansion-priorities.md	Decision record cites legacy milestone evidence and the current benchmark anchor pending B6/B7.	repository maintainer / B6-B7 owners	Remove when B6 and B7 rename gates, benchmarks, and anchors
+bead-id,milestone-code	docs/feature-boundaries.md	Boundary record cites legacy milestone evidence and live compatibility ADR anchors pending B4/B6.	repository maintainer / B4-B6 owners	Remove when B4 and B6 migrate ADR anchors and milestone references
+bead-id,milestone-code	docs/federated-execution-and-remote-trust.md	Proposed design record cites legacy bead metadata and milestone evidence boundaries pending B4/B6.	repository maintainer / B4-B6 owners	Remove when B4 and B6 rewrite design references
+audit-round,finding-label,milestone-code	docs/historical-execution-fixtures.md	Normative regression fixture map names the current audit-named tests, gate target, and finding labels whose renames land together in B4/B5/B6.	repository maintainer / B4-B6 owners	Remove when B4, B5, and B6 rename fixture-map labels, tests, and targets
+audit-round,bead-id,finding-label,milestone-code	docs/historical-execution-regressions.md	Normative regression map and policy anchor names current audit-named tests, finding labels, and gate targets whose renames land together in B4/B5/B6.	repository maintainer / B4-B6 owners	Remove when B4, B5, and B6 rename fixture-map labels, tests, and targets
+bead-id,milestone-code	docs/lifecycle-models.md	Policy-protected lifecycle model doc cites legacy bead metadata and milestone title pending B4/B6.	repository maintainer / B4-B6 owners	Remove when B4 replaces bead references and B6 renames the lifecycle qualification label
+finding-label	docs/producer-disposition-design.md	Proposed design record uses legacy finding labels as design-input identifiers pending B4.	repository maintainer / B4 owner	Remove when B4 replaces finding labels with behavior names
+audit-round,finding-label,milestone-code	docs/promotion-quality-recovery-fixtures.md	Normative regression fixture map names current audit-named tests, finding labels, and qualification gates whose renames land in B4/B5/B6.	repository maintainer / B4-B6 owners	Remove when B4, B5, and B6 rename fixture-map labels, tests, and gates
+audit-round,finding-label	docs/promotion.md	Promotion contract cites a current audit-named test and finding-labeled behavior headings/anchors pending B4/B5.	repository maintainer / B4-B5 owners	Remove when B4 and B5 rename headings, anchors, and the producer-deletion test
+bead-id	docs/qualification-levels.md	Qualification ladder references a legacy feature bead pending B4.	repository maintainer / B4 owner	Remove when B4 replaces the bead reference with behavior-scoped provenance
+bead-id,finding-label,milestone-code,process-label	docs/recovery-indexes.md	Recovery/index contract cites legacy bead metadata, a finding label, a phase-suffixed test filename, and an M2 retention label pending B4/B5/B6/B7.	repository maintainer / B4-B7 owners	Remove when B4, B5, B6, and B7 rename references, tests, and retention terminology
+bead-id	docs/reference-document-intelligence.md	Current document-intelligence design contract still carries legacy bead IDs pending B4.	repository maintainer / B4 owner	Remove when B4 replaces bead references with behavior names
+audit-round,finding-label,milestone-code	docs/release-qualification.md	Release qualification gate table references legacy gate targets, test selectors, and finding labels pending B4/B6.	repository maintainer / B4-B6 owners	Remove when B4 and B6 rename gates, selectors, and labels
+milestone-code	docs/revision-assessment.md	Revision assessment doc references the current qualification Make target pending B6.	repository maintainer / B6 owner	Remove when B6 renames the qualification target
+finding-label	docs/runbook-operations.md	Operator runbook references legacy finding labels and archived finding evidence pending B4.	repository maintainer / B4 owner	Remove when B4 replaces finding labels and anchors with behavior names
+bead-id,milestone-code	docs/shared-object-storage-and-transfer.md	Proposed design record cites legacy bead metadata and milestone evidence boundaries pending B4/B6.	repository maintainer / B4-B6 owners	Remove when B4 and B6 rewrite design references
+bead-id,milestone-code	docs/streaming-transfer.md	Design target cites legacy bead metadata and benchmark milestone references pending B4/B6.	repository maintainer / B4-B6 owners	Remove when B4 and B6 rewrite design references
+audit-round,milestone-code	docs/test-environment.md	Test environment doc references current audit-named test targets and legacy milestone wiring pending B6.	repository maintainer / B6 owner	Remove when B6 renames the test targets and wiring references
+audit-round,milestone-code	docs/workflow-invariants.md	Workflow invariant harness references the current audit-named gate and legacy milestone job names pending B6.	repository maintainer / B6 owner	Remove when B6 renames the gate, jobs, and selectors

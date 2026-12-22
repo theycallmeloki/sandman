@@ -1,6 +1,6 @@
 # Operator experience metrics and baseline procedure
 
-This document defines the operator experience metrics for `sandman-ubui` and
+This document defines the operator experience metrics and
 the deterministic baseline procedure ([`scripts/operator-experience-baseline.sh`](../scripts/operator-experience-baseline.sh)).
 It complements [`qualification-levels.md`](qualification-levels.md) and
 [`quickstart.md`](quickstart.md): operator experience measurements are the

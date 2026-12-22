@@ -6,8 +6,7 @@ exports that record; replay re-runs a job from it. Reproduce is inspection
 only — it never executes a job and never mutates the job record or manifest.
 The normative model for input bindings, retarget identity, replay versus
 current-pipeline rerun, and manifest preservation is
-[`docs/adr/0001-input-binding-late-binding-replay.md`](adr/0001-input-binding-late-binding-replay.md)
-(A5/A7/A10 and M3 replay).
+[`docs/adr/0001-input-binding-late-binding-replay.md`](adr/0001-input-binding-late-binding-replay.md).
 
 ## Execution plan versus manifest
 

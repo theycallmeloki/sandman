@@ -206,6 +206,13 @@ written, maintainer-approved exception. Valid reasons are limited to:
 3. Literal fixture/test data or a product domain false positive in section 4.
 4. A product feature name that merely collides with a process token.
 
+Active user docs and product CLI/description strings are checked by
+`scripts/check-terminology.sh`, wired into
+`scripts/check-lifecycle-docs-policy.sh`. Its path and term-class allowlist
+in `scripts/terminology-allowlist.txt` records the rationale, owner, and
+removal condition for each permanent exemption or temporary transition item;
+entries are removed as their owning migration batch lands.
+
 Each exception records the exact term and path, the reason, the owner, the
 affected consumers, and the removal condition or date. The table below records
 permanent exceptions and the temporary transition items currently tracking to
