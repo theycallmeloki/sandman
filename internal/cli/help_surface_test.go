@@ -575,6 +575,15 @@ func sortedMapKeys(m map[string]string) []string {
 	return keys
 }
 
+func sortedBoolKeys(m map[string]bool) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 // TestCLIHelpRequiredNewerCommands is an enforced invariant: the newer
 // workflow verbs must be registered, described in cobra root help, and expose
 // their own working --help surface on stdout.
@@ -750,6 +759,49 @@ func TestCLIHelpRootBranding(t *testing.T) {
 	}
 }
 
+// TestCLIHelpLegacyFlagForms pins the intentional legacy flag-parsing
+// divergence: `help <verb>` uses Cobra's generic layout, while
+// `<verb> --help` and `<verb> -h` render the verb's own stdlib flag list.
+// Every form shares the registry description, usage, and examples, exits 0 on
+// stdout, and `-h`/`--help` stay byte-identical.
+func TestCLIHelpLegacyFlagForms(t *testing.T) {
+	for _, name := range legacyFlagParsingCommands {
+		m := MustCommandMetadata(name)
+		flagHelp := runHelpSurface(t, name, "--help")
+		shortHelp := runHelpSurface(t, name, "-h")
+		viaHelp := runHelpSurface(t, "help", name)
+		for _, got := range []helpSurface{flagHelp, shortHelp, viaHelp} {
+			if got.ExitCode != 0 {
+				t.Errorf("`sandman %s` exit = %d, want 0", strings.Join(got.Args, " "), got.ExitCode)
+			}
+			if got.Stderr != "" {
+				t.Errorf("`sandman %s` wrote stderr: %q", strings.Join(got.Args, " "), got.Stderr)
+			}
+			if !strings.HasPrefix(got.Stdout, m.Short+"\n\n") {
+				t.Errorf("`sandman %s` does not start with registry description %q", strings.Join(got.Args, " "), m.Short)
+			}
+			if !strings.Contains(got.Stdout, "Usage:\n  sandman "+m.Synopsis()+" [flags]\n") {
+				t.Errorf("`sandman %s` missing registry usage line", strings.Join(got.Args, " "))
+			}
+			if !strings.Contains(got.Stdout, "Flags:\n") {
+				t.Errorf("`sandman %s` missing Flags section", strings.Join(got.Args, " "))
+			}
+			if strings.TrimSpace(m.Example) != "" {
+				want := "Examples:\n" + strings.TrimRight(m.Example, "\n")
+				if !strings.Contains(got.Stdout, want) {
+					t.Errorf("`sandman %s` missing registry examples %q", strings.Join(got.Args, " "), want)
+				}
+			}
+			if strings.Contains(got.Stdout, helpSurfaceStaleBrand) {
+				t.Errorf("`sandman %s` contains retired branding %q", strings.Join(got.Args, " "), helpSurfaceStaleBrand)
+			}
+		}
+		if flagHelp.Stdout != shortHelp.Stdout {
+			t.Errorf("`sandman %s --help` and `-h` outputs diverge", name)
+		}
+	}
+}
+
 // TestCLIHelpUndocumentedProjectAndMCPVerbsStayUnknown ensures the stale
 // docs/cli-discoverability.md `project` and `mcp` verbs are not registered:
 // project workflows use the top-level validate/plan/apply/status/init/dev
@@ -832,6 +884,75 @@ func TestCLIHelpDocsCommandInventoryMatchesExecutable(t *testing.T) {
 		if _, err := os.Stat(resolved); err != nil {
 			t.Errorf("%s: broken relative link %q (resolved %s)", docPath, m[1], resolved)
 		}
+	}
+
+	for _, stale := range []string{helpSurfaceStaleBrand, "peer-to-peer docker fabric"} {
+		if strings.Contains(text, stale) {
+			t.Errorf("%s still contains retired branding %q", docPath, stale)
+		}
+	}
+
+	// The Help groups table must list every visible top-level executable
+	// command exactly once, under the group that renders it in `sandman help`.
+	helpGroupsStart := strings.Index(text, "### Help groups")
+	helpGroupsEnd := strings.Index(text, "### Workflow map")
+	if helpGroupsStart < 0 || helpGroupsEnd < helpGroupsStart {
+		t.Fatalf("%s: missing Help groups section", docPath)
+	}
+	helpGroups := text[helpGroupsStart:helpGroupsEnd]
+	groupIDRE := regexp.MustCompile(`\(([^)]+)\)`)
+	docTokenRE := regexp.MustCompile("`([^`]+)`")
+	docGroups := map[string]map[string]bool{}
+	for _, line := range strings.Split(helpGroups, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "|") || strings.HasPrefix(line, "| ---") {
+			continue
+		}
+		cols := strings.Split(line, "|")
+		if len(cols) < 4 {
+			continue
+		}
+		first := strings.TrimSpace(cols[1])
+		if first == "" || first == "Help group" {
+			continue
+		}
+		match := groupIDRE.FindStringSubmatch(first)
+		if match == nil {
+			t.Errorf("%s: Help groups row missing group id: %q", docPath, first)
+			continue
+		}
+		id := strings.Trim(match[1], "`")
+		if docGroups[id] != nil {
+			t.Errorf("%s: duplicate Help groups row for group %q", docPath, id)
+		}
+		cmds := map[string]bool{}
+		for _, tok := range docTokenRE.FindAllStringSubmatch(cols[2], -1) {
+			cmds[strings.TrimSpace(tok[1])] = true
+		}
+		docGroups[id] = cmds
+	}
+	for _, g := range CommandGroups() {
+		got, ok := docGroups[string(g.ID)]
+		if !ok {
+			t.Errorf("%s: Help groups table missing group %q", docPath, g.ID)
+			continue
+		}
+		var want []string
+		for _, m := range DefaultCommandRegistry.TopLevelCommands(g.ID) {
+			if m.Hidden {
+				continue
+			}
+			want = append(want, m.Name())
+		}
+		sort.Strings(want)
+		gotNames := sortedBoolKeys(got)
+		if !reflect.DeepEqual(gotNames, want) {
+			t.Errorf("%s: Help groups row for %q lists %v, want %v", docPath, g.ID, gotNames, want)
+		}
+		delete(docGroups, string(g.ID))
+	}
+	for id := range docGroups {
+		t.Errorf("%s: Help groups table lists unknown group %q", docPath, id)
 	}
 
 	// Build the set of canonical command paths from the registry, which is
