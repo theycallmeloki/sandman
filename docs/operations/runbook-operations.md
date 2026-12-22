@@ -645,7 +645,7 @@ and deferrals are preserved as frozen historical records in the archived
 ### Promotion, quality, and recovery audit evidence (archived)
 
 Runtime guarantees are stated in
-[correctness-invariants.md](../architecture/correctness-invariants.md#11-promotion-quality-backup-and-recovery-guarantees-c1-c12);
+[correctness-invariants.md](../architecture/correctness-invariants.md#12-promotion-and-quality-evidence);
 permanent C1-C8 fixtures are mapped in
 [promotion-quality-recovery-fixtures.md](../contributing/promotion-quality-recovery-fixtures.md).
 The point-in-time operator acceptance checklist, verification evidence,

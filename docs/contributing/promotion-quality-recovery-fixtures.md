@@ -12,7 +12,7 @@ preserves the point-in-time operator checklist; scope, provenance, and
 explicit deferrals are in the archived
 [scope and deferrals record](../audits/archive/fourth/scope-and-deferrals.md); runtime guarantee
 boundaries are in
-[`correctness-invariants.md`](../architecture/correctness-invariants.md#11-promotion-quality-backup-and-recovery-guarantees-c1-c12).
+[`correctness-invariants.md`](../architecture/correctness-invariants.md#12-promotion-and-quality-evidence).
 
 The promotion/quality/recovery fixtures and the immutable revision-assessment
 fixtures are ordinary Go tests in the root and focused packages
