@@ -92,9 +92,11 @@ type Client struct {
 	hc   *http.Client
 
 	// authUser/authPass are sent as HTTP Basic Auth on every request when
-	// configured (see WithBasicAuth). The zero value sends no header.
-	authUser string
-	authPass string
+	// configured (see WithBasicAuth). authToken is sent as a Bearer token
+	// (see WithBearerToken). The zero value sends no header.
+	authUser  string
+	authPass  string
+	authToken string
 }
 
 // Option configures a Client at construction.
@@ -107,6 +109,15 @@ func WithBasicAuth(user, pass string) Option {
 	return func(c *Client) {
 		c.authUser = user
 		c.authPass = pass
+	}
+}
+
+// WithBearerToken attaches an opaque service/session Bearer token to every
+// request. It is ignored when empty. Basic and Bearer are mutually
+// exclusive; Basic takes precedence when both are configured.
+func WithBearerToken(token string) Option {
+	return func(c *Client) {
+		c.authToken = token
 	}
 }
 
@@ -125,6 +136,10 @@ func New(addr string, opts ...Option) *Client {
 func (c *Client) setAuth(req *http.Request) {
 	if c.authUser != "" && c.authPass != "" {
 		req.SetBasicAuth(c.authUser, c.authPass)
+		return
+	}
+	if c.authToken != "" {
+		req.Header.Set("Authorization", "Bearer "+c.authToken)
 	}
 }
 

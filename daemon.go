@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/grandcat/zeroconf"
+	"sandman/client"
 	"sandman/internal/migrations"
 	"sandman/internal/store"
 )
@@ -153,7 +154,15 @@ type daemon struct {
 
 	// auth gates the HTTP surface (API, MCP, dashboard) when enabled; the
 	// zero value leaves the port open, preserving the trusted-LAN default.
+	// auth.Mode selects disabled, legacy-basic, or rbac.
 	auth authConfig
+
+	// identityMu serializes identity record writes under identity/ and the
+	// access-binding document; sessionsMu guards the ephemeral in-memory
+	// local session map (never persisted or backed up).
+	identityMu sync.Mutex
+	sessionsMu sync.Mutex
+	sessions   map[string]*localSessionEntry
 
 	// workerToken gates worker host registration and the workers' direct
 	// exec endpoint when set; empty preserves the trusted-LAN default. It
@@ -229,6 +238,7 @@ func cmdDaemon(args []string) {
 	runner := fs.String("runner", "container", "execution backend: container (default) or process")
 	jobRetention := fs.Duration("job-retention", defaultJobRetention, "delete terminal job in/out scratch older than this; 0 disables")
 	jobViewRetention := fs.Duration("job-view-retention", defaultJobViewRetention, "delete terminal job view/datum/tmp scratch older than this; 0 disables")
+	authMode := fs.String("auth-mode", "", "auth mode: disabled, legacy-basic, or rbac (default $SANDMAN_AUTH_MODE; inferred from Basic Auth credentials when empty)")
 	authUser := fs.String("auth-user", "", "HTTP Basic Auth user (default $SANDMAN_AUTH_USER; empty disables auth)")
 	authPass := fs.String("auth-password", "", "HTTP Basic Auth password (default $SANDMAN_AUTH_PASSWORD; prefer the env or -auth-password-file)")
 	authPassFile := fs.String("auth-password-file", "", "read the HTTP Basic Auth password from a file (default $SANDMAN_AUTH_PASSWORD_FILE)")
@@ -244,7 +254,7 @@ func cmdDaemon(args []string) {
 	if *shutdownTimeout <= 0 {
 		log.Fatalf("shutdown-timeout: must be positive")
 	}
-	auth, err := authFromEnv(*authUser, *authPass, *authPassFile)
+	auth, err := authFromEnvMode(*authUser, *authPass, *authPassFile, *authMode)
 	if err != nil {
 		log.Fatalf("auth: %v", err)
 	}
@@ -272,9 +282,17 @@ func cmdDaemon(args []string) {
 	// touch it; directly constructed daemons (tests, helpers) use the same
 	// accessor lazily.
 	d.runtime()
+	if err := d.validateAuthStartup(); err != nil {
+		log.Fatalf("sandmand: %v", err)
+	}
 	d.text = textBackend{nodeName: *name, handleNodes: d.handleNodes, handleStats: d.handleStats, handleRun: d.handleRun}
-	if auth.enabled() {
-		log.Printf("sandmand: HTTP Basic Auth enabled for the API, MCP, and dashboard")
+	switch auth.effectiveMode() {
+	case client.AuthModeLegacyBasic:
+		log.Printf("sandmand: auth mode legacy-basic (HTTP Basic Auth required for the API, MCP, and dashboard)")
+	case client.AuthModeRBAC:
+		log.Printf("sandmand: auth mode rbac (authenticated principals and deny-by-default authorization enabled)")
+	default:
+		log.Printf("sandmand: auth mode disabled (trusted-LAN; no authentication or authorization)")
 	}
 	if d.workerToken != "" {
 		log.Printf("sandmand: worker token required for host registration and worker exec")

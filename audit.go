@@ -28,6 +28,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"sandman/client"
 )
 
 const (
@@ -38,13 +40,28 @@ const (
 // auditRecord is one JSONL line. Field names are stable: operators and
 // log shippers read them directly.
 type auditRecord struct {
-	Timestamp  string `json:"timestamp"`
-	Operation  string `json:"operation"`
-	Method     string `json:"method"`
-	Path       string `json:"path"`
-	SourceIP   string `json:"source_ip"`
-	Status     int    `json:"status"`
-	DurationMS int64  `json:"duration_ms"`
+	Timestamp   string        `json:"timestamp"`
+	Operation   string        `json:"operation"`
+	Method      string        `json:"method"`
+	Path        string        `json:"path"`
+	SourceIP    string        `json:"source_ip"`
+	Status      int           `json:"status"`
+	DurationMS  int64         `json:"duration_ms"`
+	Actor       *auditActor   `json:"actor,omitempty"`
+	Workspace   string        `json:"workspace,omitempty"`
+	Environment string        `json:"environment,omitempty"`
+	Project     string        `json:"project,omitempty"`
+	Decision    string        `json:"decision,omitempty"`
+	Reason      string        `json:"reason,omitempty"`
+}
+
+// auditActor is the value-free principal attribution added to mutation
+// audit records. It never carries credentials, headers, or request bodies.
+type auditActor struct {
+	Kind        string `json:"kind"`
+	PrincipalID string `json:"principalId,omitempty"`
+	AuthMethod  string `json:"authMethod,omitempty"`
+	TokenID     string `json:"tokenId,omitempty"`
 }
 
 // auditLog serializes appends so concurrent requests cannot interleave a
@@ -92,6 +109,9 @@ func (d *daemon) auditHTTP(next http.Handler) http.Handler {
 		start := time.Now()
 		op := &auditOp{}
 		r = r.WithContext(context.WithValue(r.Context(), auditOpKey{}, op))
+		// The auth middleware mutates this holder with the principal and
+		// authorization scope; recordMutation reads it after the response.
+		r = r.WithContext(context.WithValue(r.Context(), auditInfoContextKey{}, &requestAuditInfo{}))
 		sw := &statusRecorder{ResponseWriter: w, status: 200}
 		next.ServeHTTP(sw, r)
 		name := op.name
@@ -156,6 +176,29 @@ func (d *daemon) recordMutation(op string, r *http.Request, status int, dur time
 		SourceIP:   requestSourceIP(r),
 		Status:     status,
 		DurationMS: dur.Milliseconds(),
+	}
+	if actor, info := auditAttributionFromRequest(r); actor != nil {
+		rec.Actor = &auditActor{
+			Kind:        actor.Kind,
+			PrincipalID: actor.PrincipalID,
+			AuthMethod:  actor.AuthMethod,
+			TokenID:     actor.TokenID,
+		}
+		if actor.LegacyCompat {
+			rec.Actor.Kind = client.PrincipalKindOperator
+		}
+		if info != nil {
+			rec.Workspace = info.Workspace
+			rec.Environment = info.Environment
+			rec.Project = info.Project
+			rec.Decision = info.Decision
+			rec.Reason = info.Reason
+		}
+	} else if info != nil && info.Decision != "" {
+		// Auth failures happen before a principal is attached; still record
+		// the decision/reason without credential material.
+		rec.Decision = info.Decision
+		rec.Reason = info.Reason
 	}
 	line, err := json.Marshal(rec)
 	if err != nil {

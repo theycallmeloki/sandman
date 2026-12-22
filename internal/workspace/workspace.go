@@ -31,6 +31,8 @@ const (
 	DirName = "workspaces"
 	// OwnershipFileName is the exclusive ownership index under DirName.
 	OwnershipFileName = "ownership.json"
+	// AccessFileName holds scoped role bindings under DirName (no credentials).
+	AccessFileName = "access.json"
 	// MaxDefinitionBytes bounds workspace definition documents.
 	MaxDefinitionBytes = 4 << 20
 )

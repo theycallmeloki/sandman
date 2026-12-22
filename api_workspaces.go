@@ -26,6 +26,16 @@ func (d *daemon) listWorkspacesH(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if d.auth.effectiveMode() == client.AuthModeRBAC {
+		visible := list.Workspaces[:0]
+		for _, ws := range list.Workspaces {
+			if d.allowedForRequest(r, permWorkspaceRead, client.AccessScope{Workspace: ws.Name}) &&
+				d.canViewWorkspaceForRequest(r, ws.Name) {
+				visible = append(visible, ws)
+			}
+		}
+		list.Workspaces = visible
+	}
 	writeJSON(w, list)
 	return nil
 }
@@ -35,11 +45,18 @@ func (d *daemon) inspectWorkspaceH(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
+	if err := d.requirePermission(r, permWorkspaceRead, client.AccessScope{Workspace: detail.Name}); err != nil {
+		return err
+	}
 	writeJSON(w, detail)
 	return nil
 }
 
 func (d *daemon) putWorkspaceH(w http.ResponseWriter, r *http.Request) error {
+	name := r.PathValue("name")
+	if err := d.requirePermission(r, permWorkspaceWrite, client.AccessScope{Workspace: name}); err != nil {
+		return err
+	}
 	body, err := readBody(r.Body, 4<<20)
 	if err != nil {
 		return workspaceStatusErr(http.StatusBadRequest, "invalid_workspace", "read workspace definition: %v", err)
@@ -57,7 +74,6 @@ func (d *daemon) putWorkspaceH(w http.ResponseWriter, r *http.Request) error {
 	if err := dec.Decode(&trailing); err != io.EOF {
 		return workspaceStatusErr(http.StatusBadRequest, "invalid_workspace", "invalid workspace definition: unexpected trailing data")
 	}
-	name := r.PathValue("name")
 	if def.Name == "" {
 		def.Name = name
 	}
@@ -74,6 +90,9 @@ func (d *daemon) putWorkspaceH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) deleteWorkspaceH(w http.ResponseWriter, r *http.Request) error {
+	if err := d.requirePermission(r, permWorkspaceDel, client.AccessScope{Workspace: r.PathValue("name")}); err != nil {
+		return err
+	}
 	if err := d.deleteWorkspace(r.PathValue("name"), r.URL.Query().Get("detach") == "1"); err != nil {
 		return err
 	}
@@ -99,7 +118,19 @@ func (d *daemon) adoptWorkspaceH(w http.ResponseWriter, r *http.Request) error {
 	if err := dec.Decode(&trailing); err != io.EOF {
 		return workspaceStatusErr(http.StatusBadRequest, "invalid_adopt_request", "invalid adopt request: unexpected trailing data")
 	}
-	res, err := d.adoptWorkspaceResources(r.PathValue("name"), req)
+	targetName := r.PathValue("name")
+	if err := d.requirePermission(r, permOwnershipWrite, client.AccessScope{Workspace: targetName}); err != nil {
+		return err
+	}
+	if req.ExpectedOwner != nil {
+		if err := d.requirePermission(r, permOwnershipWrite, client.AccessScope{
+			Workspace:   req.ExpectedOwner.Workspace,
+			Environment: req.ExpectedOwner.Environment,
+		}); err != nil {
+			return err
+		}
+	}
+	res, err := d.adoptWorkspaceResources(targetName, req)
 	if err != nil {
 		return err
 	}
@@ -111,6 +142,9 @@ func (d *daemon) inspectWorkspaceEnvironmentH(w http.ResponseWriter, r *http.Req
 	if r.PathValue("environment") == "" {
 		return workspaceStatusErr(http.StatusBadRequest, "environment_not_found", "environment name is required")
 	}
+	if err := d.requirePermission(r, permWorkspaceRead, client.AccessScope{Workspace: r.PathValue("name")}); err != nil {
+		return err
+	}
 	detail, err := d.getWorkspaceEnvironment(r.PathValue("name"), r.PathValue("environment"))
 	if err != nil {
 		return err
@@ -120,6 +154,9 @@ func (d *daemon) inspectWorkspaceEnvironmentH(w http.ResponseWriter, r *http.Req
 }
 
 func (d *daemon) workspaceEnvironmentHealthH(w http.ResponseWriter, r *http.Request) error {
+	if err := d.requirePermission(r, permWorkspaceRead, client.AccessScope{Workspace: r.PathValue("name")}); err != nil {
+		return err
+	}
 	rep, err := d.workspaceEnvironmentHealth(r.PathValue("name"), r.PathValue("environment"), time.Now().UTC())
 	if err != nil {
 		return err
@@ -131,6 +168,12 @@ func (d *daemon) workspaceEnvironmentHealthH(w http.ResponseWriter, r *http.Requ
 func (d *daemon) workspaceOwnerH(w http.ResponseWriter, r *http.Request) error {
 	rec, err := d.getWorkspaceResourceOwner(r.PathValue("kind"), r.PathValue("name"))
 	if err != nil {
+		return err
+	}
+	if err := d.requirePermission(r, permWorkspaceRead, client.AccessScope{
+		Workspace:   rec.Owner.Workspace,
+		Environment: rec.Owner.Environment,
+	}); err != nil {
 		return err
 	}
 	writeJSON(w, rec)

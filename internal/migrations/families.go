@@ -86,6 +86,19 @@ func BuiltinRegistry() *Registry {
 	r.MustRegister(baseline("events", "durable structured event log under events/; schemaVersion 1 envelope segments, log metadata, and rebuildable dedupe index"))
 	r.MustRegister(baseline("health", "daemon durability counters under health/state.json; missing state is normal"))
 	r.MustRegister(Descriptor{
+		Family:         "identity",
+		CurrentVersion: 1,
+		Description:    "identity principals/token metadata under identity/ and scoped role bindings under workspaces/access.json",
+		Migrations: []Migration{{
+			From:        0,
+			To:          1,
+			Name:        "identity-v1",
+			Description: "create the identity directories and default empty access-binding state when absent; preserve existing principal, token, and access records, and refuse newer unknown schema versions",
+			Reversible:  true,
+			Apply:       migrateIdentityV1,
+		}},
+	})
+	r.MustRegister(Descriptor{
 		Family:         "jobs",
 		CurrentVersion: 1,
 		Description:    "job records under jobs/<id>/job.json, including embedded reproducibility manifests",
@@ -566,6 +579,108 @@ func mutateTriggerLedger(ctx *Context, ledgerPath, ledgerRel, seenPath, seenRel 
 			return fmt.Errorf("triggers migration: remove %s: %w", seenRel, err)
 		}
 		if err := ctx.Checkpoint("after-remove:" + seenRel); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migrateIdentityV1 creates the identity state directories and a default
+// access-binding document with no grants. Existing principals, token
+// records, and access bindings are preserved; a newer unknown schemaVersion
+// is refused rather than downgraded.
+func migrateIdentityV1(ctx *Context) error {
+	root := filepath.Join(ctx.StateDir, "identity")
+	for _, dir := range []string{filepath.Join(root, "principals"), filepath.Join(root, "tokens")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("identity migration: create %s: %w", dir, err)
+		}
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return fmt.Errorf("identity migration: chmod %s: %w", dir, err)
+		}
+	}
+	for _, sub := range []string{"principals", "tokens"} {
+		dir := filepath.Join(root, sub)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return fmt.Errorf("identity migration: read %s: %w", dir, err)
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") || strings.HasPrefix(entry.Name(), ".") {
+				continue
+			}
+			rel := filepath.ToSlash(filepath.Join("identity", sub, entry.Name()))
+			obj, err := readJSONObject(filepath.Join(dir, entry.Name()))
+			if err != nil {
+				return fmt.Errorf("identity migration: %w", err)
+			}
+			version, present, err := decodeIntField(obj, "schemaVersion")
+			if err != nil {
+				return fmt.Errorf("identity migration: %s: %w", rel, err)
+			}
+			if present && version > 1 {
+				return fmt.Errorf("%w: %s has schemaVersion %d (supported 1)", ErrNewerVersion, rel, version)
+			}
+			if !present {
+				if err := ctx.Checkpoint("before-write:" + rel); err != nil {
+					return err
+				}
+				obj["schemaVersion"] = json.RawMessage("1")
+				b, err := encodeJSONObject(obj, false)
+				if err != nil {
+					return fmt.Errorf("identity migration: encode %s: %w", rel, err)
+				}
+				if err := writeFileAtomic(filepath.Join(dir, entry.Name()), b, 0o600); err != nil {
+					return fmt.Errorf("identity migration: write %s: %w", rel, err)
+				}
+				if err := ctx.Checkpoint("after-write:" + rel); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	accessPath := filepath.Join(ctx.StateDir, "workspaces", "access.json")
+	rel := "workspaces/access.json"
+	obj, err := readJSONObject(accessPath)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return fmt.Errorf("identity migration: %w", err)
+		}
+		if err := ctx.Checkpoint("before-write:" + rel); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(accessPath), 0o700); err != nil {
+			return fmt.Errorf("identity migration: create workspaces dir: %w", err)
+		}
+		body := []byte("{\n  \"schemaVersion\": 1,\n  \"version\": 1,\n  \"bindings\": [],\n  \"instanceBindings\": []\n}\n")
+		if err := writeFileAtomic(accessPath, body, 0o600); err != nil {
+			return fmt.Errorf("identity migration: write %s: %w", rel, err)
+		}
+		if err := ctx.Checkpoint("after-write:" + rel); err != nil {
+			return err
+		}
+		return nil
+	}
+	version, present, err := decodeIntField(obj, "schemaVersion")
+	if err != nil {
+		return fmt.Errorf("identity migration: %s: %w", rel, err)
+	}
+	if present && version > 1 {
+		return fmt.Errorf("%w: %s has schemaVersion %d (supported 1)", ErrNewerVersion, rel, version)
+	}
+	if !present {
+		if err := ctx.Checkpoint("before-write:" + rel); err != nil {
+			return err
+		}
+		obj["schemaVersion"] = json.RawMessage("1")
+		b, err := encodeJSONObject(obj, false)
+		if err != nil {
+			return fmt.Errorf("identity migration: encode %s: %w", rel, err)
+		}
+		if err := writeFileAtomic(accessPath, b, 0o600); err != nil {
+			return fmt.Errorf("identity migration: write %s: %w", rel, err)
+		}
+		if err := ctx.Checkpoint("after-write:" + rel); err != nil {
 			return err
 		}
 	}

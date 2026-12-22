@@ -155,6 +155,9 @@ func (d *daemon) healthTrackerSnapshot() (lastBackup, lastFailure string, failed
 
 // healthH serves GET /api/v1/health.
 func (d *daemon) healthH(w http.ResponseWriter, r *http.Request) error {
+	if err := d.requirePermission(r, permInstanceRead, client.AccessScope{}); err != nil {
+		return err
+	}
 	rep, err := d.healthReport(time.Now().UTC())
 	if err != nil {
 		return err

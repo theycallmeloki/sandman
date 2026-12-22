@@ -1495,6 +1495,55 @@ The worker image must be new enough to send those credentials; the hook
 pins a versioned image tag, not `latest`. A worker that does not send them
 is rejected by an auth-enabled daemon and simply fails to join the fleet.
 
+### Authentication modes and project-scoped roles (optional)
+
+`-auth-mode` / `SANDMAN_AUTH_MODE` selects `disabled`, `legacy-basic`, or
+`rbac`. Empty mode keeps the historical behavior (Basic credentials present
+means `legacy-basic`, otherwise `disabled`). `legacy-basic` preserves the
+single global Basic credential, which maps to the built-in `basic-operator`
+compatibility principal (instance-admin plus owner on every workspace);
+`disabled` remains the trusted-LAN default and has no authorization.
+
+`rbac` enables deny-by-default authorization over durable users (`operator`
+principals with salted PBKDF2 password hashes), service accounts, and
+hashed service/session tokens. Built-in roles are `owner`, `admin`,
+`editor`, `operator`, and `viewer` for workspace/environment/project scopes,
+plus `instance-admin` and `instance-auditor` for instance scope. Role
+bindings live in `workspaces/access.json`; principals and token metadata
+live under `identity/`. Plaintext passwords and tokens are never stored:
+token plaintext is returned once on creation/rotation, and list/inspect
+responses are metadata only. Disabling a principal or revoking/rotating a
+token takes effect immediately; password rotation revokes local sessions.
+
+Missing or invalid credentials return `401`; a visible scope without the
+required permission returns `403`; resources in a workspace the caller
+cannot view return `404`. State-changing and security audit records are
+value-free and gain actor/scope/decision attribution in
+`audit/mutations.jsonl` and `audit/security.jsonl`.
+
+```sh
+# start in rbac mode; legacy Basic remains the compatibility administrator
+SANDMAN_AUTH_MODE=rbac SANDMAN_AUTH_USER=ops \
+  SANDMAN_AUTH_PASSWORD_FILE=/etc/sandman/auth.pass sandman daemon
+
+# inspect and administer principals, tokens, and scoped grants
+sandman access whoami
+sandman user create alice --password-env ALICE_INITIAL_PASSWORD
+sandman service-account create ci-svc
+sandman token create <service-account-id> --label ci
+sandman access grant --principal <principal-id> --role editor \
+  --workspace ml-platform --environment dev --project docs-extract
+sandman access list --workspace ml-platform
+```
+
+Clients opt into service/session credentials with
+`client.WithBearerToken(token)` and `-auth-token` / `-auth-token-file` (or
+`SANDMAN_AUTH_TOKEN` / `SANDMAN_AUTH_TOKEN_FILE`). Tokens are `smn_...`
+(service) or `ssn_...` (ephemeral local session) and are not accepted on
+worker join/registration routes; the worker token remains separate. Local
+sessions are in-memory only and vanish on daemon restart. OIDC login and
+the interactive session UI are deferred and not part of this slice.
+
 ### Worker token (optional, default off)
 
 `SANDMAN_WORKER_TOKEN` adds one shared secret to the two worker-facing

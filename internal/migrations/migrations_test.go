@@ -57,7 +57,7 @@ func objectField(t *testing.T, body, field string) any {
 func TestBuiltinRegistryCoversFamiliesWithOrderedPaths(t *testing.T) {
 	r := BuiltinRegistry()
 	want := []string{
-		"artifacts", "assessments", "audit", "backfills", "capacity", "connectors", "contracts", "dedup", "deliveries", "events", "health",
+		"artifacts", "assessments", "audit", "backfills", "capacity", "connectors", "contracts", "dedup", "deliveries", "events", "health", "identity",
 		"indexes", "jobs", "journal", "logs", "objectstore", "peers", "pipelines", "recovery",
 		"registry", "replay-dedup", "secrets", "spout", "store", "transactions",
 		"triggers", "workspaces",
@@ -392,6 +392,9 @@ func seedFamilyFixture(t *testing.T, state, family string) map[string]string {
 		files["events/meta.json"] = `{"schemaVersion":1,"logId":"log-0000000000000001","epoch":1,"formatVersion":1,"headSeq":0}`
 	case "health":
 		files["health/state.json"] = `{"lastSuccessfulBackup":"2025-01-01T00:00:00Z"}`
+	case "identity":
+		files["identity/principals/prn_legacy.json"] = `{"schemaVersion":1,"id":"prn_legacy","kind":"service","name":"legacy","status":"active"}`
+		files["workspaces/access.json"] = `{"schemaVersion":1,"version":1,"bindings":[],"instanceBindings":[]}`
 	case "indexes":
 		files["indexes/jobs.jsonl"] = "sandman.job.index v1\n"
 		files["indexes/provenance.jsonl"] = `{"format":"sandman.provenance.index","version":1,"projectionVersion":1,"classifierRulesVersion":1}` + "\n"

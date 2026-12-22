@@ -36,14 +36,21 @@ var addr string
 func SetAddr(a string) { addr = a }
 
 // authUser/authPass are the HTTP Basic Auth credentials every client
-// request carries when both are set. Set from the binary's global flags,
-// their SANDMAN_AUTH_* fallbacks, or the persistent flags after a verb.
-var authUser, authPass string
+// request carries when both are set. authToken is an optional opaque
+// service/session Bearer token. Set from the binary's global flags, their
+// SANDMAN_AUTH_* fallbacks, or the persistent flags after a verb.
+var authUser, authPass, authToken string
 
 // SetAuth installs the control-plane HTTP Basic Auth credentials.
 // Empty values disable auth (the server default).
 func SetAuth(user, pass string) {
 	authUser, authPass = user, pass
+}
+
+// SetAuthToken installs an opaque Bearer token for control-plane requests.
+// Basic credentials take precedence when both are configured.
+func SetAuthToken(token string) {
+	authToken = token
 }
 
 // ClientForAddr builds a client for an explicit address (the fleet verbs
@@ -52,6 +59,9 @@ func SetAuth(user, pass string) {
 func ClientForAddr(address string) *client.Client {
 	if authUser != "" && authPass != "" {
 		return client.New(address, client.WithBasicAuth(authUser, authPass))
+	}
+	if authToken != "" {
+		return client.New(address, client.WithBearerToken(authToken))
 	}
 	return client.New(address)
 }
@@ -419,6 +429,11 @@ func dataPlaneCommands() []*cobra.Command {
 		newTraceCmd(),
 		newPromoteCmd(),
 		newHostCmd(),
+		newAccessCmd(),
+		newServiceAccountCmd(),
+		newTokenCmd(),
+		newUserCmd(),
+		newSessionCmd(),
 	}
 }
 

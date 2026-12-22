@@ -26,6 +26,9 @@ import (
 type authConfig struct {
 	User     string
 	Password string
+	// Mode is the explicit auth mode (disabled, legacy-basic, rbac). Empty
+	// infers legacy-basic when credentials are set, otherwise disabled.
+	Mode string
 }
 
 // enabled reports whether auth is configured. A partially configured
@@ -63,16 +66,7 @@ func resolveAuthConfig(user, pass, passFile string) (authConfig, error) {
 // An explicit flag always wins; the fallback is per field, so a user may
 // pass -auth-user while the password comes from the environment.
 func authFromEnv(user, pass, passFile string) (authConfig, error) {
-	if user == "" {
-		user = os.Getenv("SANDMAN_AUTH_USER")
-	}
-	if pass == "" {
-		pass = os.Getenv("SANDMAN_AUTH_PASSWORD")
-	}
-	if passFile == "" {
-		passFile = os.Getenv("SANDMAN_AUTH_PASSWORD_FILE")
-	}
-	return resolveAuthConfig(user, pass, passFile)
+	return authFromEnvMode(user, pass, passFile, "")
 }
 
 // sameCredential compares two strings in constant time. Comparing fixed
