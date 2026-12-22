@@ -304,5 +304,5 @@ protect unacked for 24h, delivery retention 168h) is declared policy: v1 does
 not run destructive automatic segment/delivery compaction, so externally
 pruned history is handled explicitly (cursor 410, subscription expired) and
 operators should size disk accordingly. See
-[`state-ownership.md`](state-ownership.md#daemon-owned-state) and
+[`state-ownership.md`](state-ownership.md#daemon-state-directory-state) and
 [ADR 0012](adr/0012-event-bus.md).

@@ -203,7 +203,7 @@ control-plane path and does not assume any peer or shared filesystem.
 
 ## Option A: Shared read-only object storage
 
-### Design shape
+### Option A design shape
 
 The control plane remains the publication and GC authority. Immutable
 commit blobs identified by SHA-256 are exposed through a read-only shared
@@ -222,7 +222,7 @@ shared store must be read-only from the worker's perspective; the control
 plane continues to own writes, atomic publication, deduplication, retention,
 and GC.
 
-### Benefits
+### Option A benefits
 
 - Removes the control plane from the bulk data path and can fan out reads
   across workers without consuming daemon CPU, memory, or HTTP connection
@@ -238,7 +238,7 @@ and GC.
   can absorb repeated local reads, while the shared store absorbs
   cross-worker reads.
 
-### Costs, tradeoffs, and risks
+### Option A costs, tradeoffs, and risks
 
 - **New infrastructure and operational dependency.** Operators need a
   shared filesystem or object store, mounts/endpoints, capacity planning,
@@ -270,7 +270,7 @@ and GC.
   cold-transfer fanout that would justify the operational cost. The
   64 MiB/100 GiB fixtures are loopback/generated and do not establish it.
 
-### Compatibility and migration path (if later accepted)
+### Option A compatibility and migration path (if later accepted)
 
 - Additive worker capability negotiation and opt-in worker configuration;
   never require a shared mount for existing workers. Older workers and
@@ -291,7 +291,7 @@ and GC.
 
 ## Option B: Worker-to-worker transfer
 
-### Design shape
+### Option B design shape
 
 A worker with a verified cache entry for digest `D` exposes a read-only
 digest endpoint (or the control plane brokers a peer lookup) for other
@@ -301,7 +301,7 @@ falling back to the control plane's `/api/v1/objects/<digest>` stream on a
 miss, eviction, corruption, timeout, or protocol error. Every received byte
 is digest/size verified before use.
 
-### Benefits
+### Option B benefits
 
 - Uses existing local caches and content-addressed identities; no shared
   storage infrastructure is required.
@@ -313,7 +313,7 @@ is digest/size verified before use.
   no change to commit or cache correctness contracts if peer reads remain
   advisory and digest-verified.
 
-### Costs, tradeoffs, and risks
+### Option B costs, tradeoffs, and risks
 
 - **Trust and attack surface.** Every participating worker becomes a server
   on the network. Current security is single-team trusted LAN with optional
@@ -344,7 +344,7 @@ is digest/size verified before use.
   per-worker identity/transport hardening would deepen the existing
   trusted-LAN assumptions and requires an explicit threat-model update.
 
-### Compatibility and migration path (if later accepted)
+### Option B compatibility and migration path (if later accepted)
 
 - Make peer serving and peer fetching separate opt-in capabilities negotiated
   at worker registration; default off. Old workers and daemons continue to
@@ -365,7 +365,7 @@ is digest/size verified before use.
 
 ## Option C: Locality scheduling (recommended first investment)
 
-### Design shape
+### Option C design shape
 
 Use the existing scheduling and cache signals to route eligible work to the
 worker where its inputs are already verified (or where load, queue, link,
@@ -379,7 +379,7 @@ the cache factor and transfer-time factor reward cached bytes, but eligibility
 is never relaxed, stale cache reports contribute zero, and misses/corruption
 fall back to a full shipment.
 
-### Benefits
+### Option C benefits
 
 - Lowest implementation and operational risk: no new network listener,
   shared mount, credential, or authoritative state. It builds on the
@@ -399,7 +399,7 @@ fall back to a full shipment.
   estimate, per-host link/capacity/queue/history metrics, and explainable
   decisions can be observed first.
 
-### Costs, tradeoffs, and risks
+### Option C costs, tradeoffs, and risks
 
 - **Cold-start and cache-size limits.** Locality only helps after a worker
   has verified input bytes in its cache. The default 1 GiB cache cannot hold
@@ -427,7 +427,7 @@ fall back to a full shipment.
   or data. This option does not address worker authentication/tenancy gaps
   beyond the current trust model.
 
-### Compatibility and migration path
+### Option C compatibility and migration path
 
 - Ship no breaking wire change: existing `shipInputs`, `cacheRef`,
   `missingInputs`, and legacy inline paths remain unchanged; only

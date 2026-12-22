@@ -75,24 +75,6 @@ The schema-version-1 JSON document (`client.CapacityReport`) contains:
   required current inputs (storage, queue, worker availability); missing
   inputs make diagnosis `unknown`, never `ok`.
 
-## Locality cost model policy v3
-
-`placement-policy-v3` is an additive opt-in that keeps total weight 1000 and
-the v1 weights while replacing the transfer factor's single uncached estimate
-with a bounded modeled path plan (`worker_cache`, optional
-`shared_object_store`, authoritative `control_plane_stream`). It consumes
-frozen host/link/cache evidence, configured operator locality hints, and
-optional fail-closed object-store hints; it labels everything `modeled` /
-`observed: false` with an explicit non-observation caveat. Advisory mode
-degrades stale/unknown inputs conservatively; strict mode refuses with
-`locality_unknown`/`locality_stale`. Configuration lives in the existing
-`capacity/config.json` root (no new state root). See
-[worker-placement.md](worker-placement.md#opt-in-locality-aware-scheduling-and-transfer-cost-model-v3).
-
-## Determinism and thresholds
-
-`BuildCapacityReport(snapshot, now)` is a pure function: identical snapshots
-and timestamp produce byte-identical JSON (`TestBuildCapacityReportDeterministicAndExplicitMissing`).
 ## History collection and config
 
 `sandman capacity config [--json]`, `GET/PUT /api/v1/capacity/config`, and
@@ -198,6 +180,9 @@ degrades stale/unknown inputs conservatively; strict mode refuses with
 [worker-placement.md](worker-placement.md#opt-in-locality-aware-scheduling-and-transfer-cost-model-v3).
 
 ## Determinism and thresholds
+
+`BuildCapacityReport(snapshot, now)` is a pure function: identical snapshots
+and timestamp produce byte-identical JSON (`TestBuildCapacityReportDeterministicAndExplicitMissing`).
 
 - Storage: warning/critical at the disk-pressure config thresholds (defaults
   85%/92% used), plus warning/critical when disk-pressure state is
