@@ -1,0 +1,317 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+)
+
+func writeTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+func newFixture(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "go.mod"), "module fixture.example/testinv\n\ngo 1.21\n")
+	writeTestFile(t, filepath.Join(root, "fixture.go"), "package fixture\n")
+	writeTestFile(t, filepath.Join(root, "fixture_test.go"), `package fixture
+
+import (
+	"os"
+	"testing"
+)
+
+func TestLegacyAlpha(t *testing.T) {
+	_ = os.WriteFile("executed-root.marker", []byte("ran"), 0o644)
+}
+
+func TestLegacyBeta(t *testing.T) {}
+
+func TestOtherBehavior(t *testing.T) {}
+
+func BenchmarkLegacyOps(b *testing.B) {}
+
+func BenchmarkOtherOps(b *testing.B) {}
+`)
+	writeTestFile(t, filepath.Join(root, "internal", "extra", "extra.go"), "package extra\n")
+	writeTestFile(t, filepath.Join(root, "internal", "extra", "extra_test.go"), `package extra
+
+import (
+	"os"
+	"testing"
+)
+
+func TestLegacyExtra(t *testing.T) {
+	_ = os.WriteFile("executed-extra.marker", []byte("ran"), 0o644)
+}
+`)
+	return root
+}
+
+func fixtureManifest() manifest {
+	return manifest{
+		SchemaVersion: schemaVersion,
+		Kind:          manifestKind,
+		Renames: map[string]string{
+			identity(".", "TestLegacyAlpha"):                identity(".", "TestBehaviorAlpha"),
+			identity(".", "TestLegacyBeta"):                 identity(".", "TestBehaviorBeta"),
+			identity(".", "BenchmarkLegacyOps"):             identity(".", "BenchmarkBehaviorOps"),
+			identity("./internal/extra", "TestLegacyExtra"): identity("./internal/extra", "TestBehaviorExtra"),
+		},
+		Selectors: []selectorSpec{{
+			ID: "fixture-scope",
+			Before: &selectorExpr{
+				Selector: "make old-fixture-selector",
+				Clauses: []clause{
+					{Packages: []string{"."}, Run: "^TestLegacy"},
+					{Packages: []string{"./internal/extra"}, Run: "^TestLegacy"},
+					{Packages: []string{"."}, Bench: "^BenchmarkLegacyOps$"},
+				},
+			},
+			After: &selectorExpr{
+				Selector: "make new-fixture-selector",
+				Clauses: []clause{
+					{Packages: []string{"."}, Run: "^(TestBehaviorAlpha|TestBehaviorBeta)$"},
+					{Packages: []string{"./internal/extra"}, Run: "^TestBehaviorExtra$"},
+					{Packages: []string{"."}, Bench: "^BenchmarkBehaviorOps$"},
+				},
+			},
+		}},
+	}
+}
+
+func writeFixtureManifest(t *testing.T, root string, man manifest) {
+	t.Helper()
+	path := filepath.Join(root, defaultManifestPath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir manifest dir: %v", err)
+	}
+	data, err := json.MarshalIndent(man, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal manifest: %v", err)
+	}
+	data = append(data, '\n')
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+}
+
+func runFixture(t *testing.T, root string, args ...string) (int, string, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	argv := append([]string{"--root", root}, args...)
+	rc := run(argv, &stdout, &stderr)
+	return rc, stdout.String(), stderr.String()
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return data
+}
+
+func mustContain(t *testing.T, haystack, needle string) {
+	t.Helper()
+	if !strings.Contains(haystack, needle) {
+		t.Fatalf("output missing %q:\n%s", needle, haystack)
+	}
+}
+
+func TestCheckUpdateDeterminismAndNoExecution(t *testing.T) {
+	root := newFixture(t)
+	writeFixtureManifest(t, root, fixtureManifest())
+
+	rc, _, stderr := runFixture(t, root)
+	if rc != 1 {
+		t.Fatalf("check without baseline exited %d, want 1; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "baseline")
+	mustContain(t, stderr, "--update")
+
+	rc, stdout, stderr := runFixture(t, root, "--update")
+	if rc != 0 {
+		t.Fatalf("update exited %d, want 0; stdout:\n%s\nstderr:\n%s", rc, stdout, stderr)
+	}
+	mustContain(t, stdout, "test-inventory: updated")
+	mustContain(t, stdout, "fixture-scope: tests=3 benchmarks=1")
+
+	baselinePath := filepath.Join(root, defaultBaselinePath)
+	firstBaseline := mustReadFile(t, baselinePath)
+	base, exists, err := loadBaseline(baselinePath)
+	if err != nil || !exists {
+		t.Fatalf("load baseline after update: exists=%v err=%v", exists, err)
+	}
+	entry := base.Selectors["fixture-scope"]
+	wantTests := []string{
+		identity(".", "TestBehaviorAlpha"),
+		identity(".", "TestBehaviorBeta"),
+		identity("./internal/extra", "TestBehaviorExtra"),
+	}
+	sort.Strings(wantTests)
+	if strings.Join(entry.Tests, "\n") != strings.Join(wantTests, "\n") {
+		t.Fatalf("baseline tests = %v, want %v", entry.Tests, wantTests)
+	}
+	wantBenchmarks := []string{identity(".", "BenchmarkBehaviorOps")}
+	if strings.Join(entry.Benchmarks, "\n") != strings.Join(wantBenchmarks, "\n") {
+		t.Fatalf("baseline benchmarks = %v, want %v", entry.Benchmarks, wantBenchmarks)
+	}
+
+	rc, stdout1, stderr1 := runFixture(t, root, "--check")
+	if rc != 0 {
+		t.Fatalf("check exited %d, want 0; stdout:\n%s\nstderr:\n%s", rc, stdout1, stderr1)
+	}
+	mustContain(t, stdout1, "test-inventory: OK")
+	mustContain(t, stdout1, "fixture-scope: tests=3 benchmarks=1")
+	rc, stdout2, stderr2 := runFixture(t, root, "--check")
+	if rc != 0 {
+		t.Fatalf("second check exited %d, want 0; stderr:\n%s", rc, stderr2)
+	}
+	if stdout1 != stdout2 || stderr1 != stderr2 {
+		t.Fatalf("check output is not deterministic:\nfirst stdout:\n%s\nsecond stdout:\n%s\nfirst stderr:\n%s\nsecond stderr:\n%s",
+			stdout1, stdout2, stderr1, stderr2)
+	}
+
+	rc, _, stderr = runFixture(t, root, "--update")
+	if rc != 0 {
+		t.Fatalf("second update exited %d, want 0; stderr:\n%s", rc, stderr)
+	}
+	if secondBaseline := mustReadFile(t, baselinePath); !bytes.Equal(firstBaseline, secondBaseline) {
+		t.Fatalf("baseline output is not deterministic:\nfirst:\n%s\nsecond:\n%s", firstBaseline, secondBaseline)
+	}
+
+	for _, marker := range []string{
+		filepath.Join(root, "executed-root.marker"),
+		filepath.Join(root, "internal", "extra", "executed-extra.marker"),
+	} {
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatalf("test execution marker %s exists (err=%v); -list must not run tests", marker, err)
+		}
+	}
+}
+
+func TestBaselineDriftAndIntentionalUpdate(t *testing.T) {
+	root := newFixture(t)
+	writeFixtureManifest(t, root, fixtureManifest())
+	if rc, _, stderr := runFixture(t, root, "--update"); rc != 0 {
+		t.Fatalf("initial update exited %d: %s", rc, stderr)
+	}
+	baselinePath := filepath.Join(root, defaultBaselinePath)
+
+	// Add a legacy-named test, its behavior rename, and the new selector match:
+	// both before and after selections change together, but the committed
+	// baseline has not been updated yet.
+	testPath := filepath.Join(root, "fixture_test.go")
+	writeTestFile(t, testPath, string(mustReadFile(t, testPath))+"\nfunc TestLegacyGamma(t *testing.T) {}\n")
+	man := fixtureManifest()
+	man.Renames[identity(".", "TestLegacyGamma")] = identity(".", "TestBehaviorGamma")
+	man.Selectors[0].After.Clauses[0].Run = "^(TestBehaviorAlpha|TestBehaviorBeta|TestBehaviorGamma)$"
+	writeFixtureManifest(t, root, man)
+
+	before := mustReadFile(t, baselinePath)
+	rc, _, stderr := runFixture(t, root, "--check")
+	if rc != 1 {
+		t.Fatalf("drift check exited %d, want 1; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "baseline drift")
+	mustContain(t, stderr, "added:")
+	mustContain(t, stderr, identity(".", "TestBehaviorGamma"))
+	mustContain(t, stderr, "--update")
+	if after := mustReadFile(t, baselinePath); !bytes.Equal(before, after) {
+		t.Fatalf("check mutated baseline")
+	}
+
+	if rc, stdout, stderr := runFixture(t, root, "--update"); rc != 0 {
+		t.Fatalf("drift update exited %d; stdout:\n%s\nstderr:\n%s", rc, stdout, stderr)
+	}
+	if rc, stdout, stderr := runFixture(t, root, "--check"); rc != 0 {
+		t.Fatalf("check after update exited %d; stdout:\n%s\nstderr:\n%s", rc, stdout, stderr)
+	}
+
+	// Post-migration workflow: before is omitted once legacy names are gone,
+	// and a newly added behavior test is accepted only through --update.
+	writeTestFile(t, testPath, string(mustReadFile(t, testPath))+"\nfunc TestBehaviorNew(t *testing.T) {}\n")
+	man = fixtureManifest()
+	man.Selectors[0].Before = nil
+	man.Selectors[0].After.Clauses[0].Run = "^(TestBehaviorAlpha|TestBehaviorBeta|TestBehaviorGamma|TestBehaviorNew)$"
+	writeFixtureManifest(t, root, man)
+
+	rc, _, stderr = runFixture(t, root, "--check")
+	if rc != 1 {
+		t.Fatalf("post-migration drift check exited %d, want 1; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, identity(".", "TestBehaviorNew"))
+	rc, stdout, stderr := runFixture(t, root, "--update")
+	if rc != 0 {
+		t.Fatalf("post-migration update exited %d; stdout:\n%s\nstderr:\n%s", rc, stdout, stderr)
+	}
+	mustContain(t, stdout, "test-inventory: updated")
+	if rc, _, stderr := runFixture(t, root, "--check"); rc != 0 {
+		t.Fatalf("post-migration check exited %d; stderr:\n%s", rc, stderr)
+	}
+}
+
+func TestMigrationMismatchDetectedAndUpdateRefused(t *testing.T) {
+	root := newFixture(t)
+	writeFixtureManifest(t, root, fixtureManifest())
+	if rc, _, stderr := runFixture(t, root, "--update"); rc != 0 {
+		t.Fatalf("initial update exited %d: %s", rc, stderr)
+	}
+	baselinePath := filepath.Join(root, defaultBaselinePath)
+	before := mustReadFile(t, baselinePath)
+
+	man := fixtureManifest()
+	man.Selectors[0].After.Clauses[1].Run = "^TestBehaviorDoesNotExist$"
+	writeFixtureManifest(t, root, man)
+
+	rc, _, stderr := runFixture(t, root, "--check")
+	if rc != 1 {
+		t.Fatalf("mismatch check exited %d, want 1; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "before/after inventory mismatch")
+	mustContain(t, stderr, "missing after migration:")
+	mustContain(t, stderr, identity("./internal/extra", "TestBehaviorExtra"))
+
+	rc, _, stderr = runFixture(t, root, "--update")
+	if rc != 1 {
+		t.Fatalf("update with mismatch exited %d, want 1; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "refusing to update")
+	if after := mustReadFile(t, baselinePath); !bytes.Equal(before, after) {
+		t.Fatalf("refused update mutated baseline")
+	}
+}
+
+func TestInvalidManifestAndStaleRenameFail(t *testing.T) {
+	root := newFixture(t)
+	man := fixtureManifest()
+	man.Selectors[0].After.Clauses[0].Run = "("
+	writeFixtureManifest(t, root, man)
+	if rc, _, stderr := runFixture(t, root); rc != 2 {
+		t.Fatalf("invalid regexp exited %d, want 2; stderr:\n%s", rc, stderr)
+	} else {
+		mustContain(t, stderr, "invalid run regexp")
+	}
+
+	man = fixtureManifest()
+	man.Renames[identity(".", "TestNoSuchTest")] = identity(".", "TestNoSuchBehavior")
+	writeFixtureManifest(t, root, man)
+	if rc, _, stderr := runFixture(t, root); rc != 2 {
+		t.Fatalf("unknown rename target exited %d, want 2; stderr:\n%s", rc, stderr)
+	} else {
+		mustContain(t, stderr, "refers to no test/benchmark")
+	}
+}
