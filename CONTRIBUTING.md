@@ -206,7 +206,15 @@ native Linux runner (Docker Desktop behind a VM, a loaded laptop):
 - **Package boundaries.** `make test-architecture` guards dependency and
   package-state boundaries (for example no mutable package state and forbidden
   imports). Keep shared behavior in the package that owns it, and update that
-  guard only when the intended boundary changes.
+  guard only when the intended boundary changes. The daemon job lifecycle is
+  split by responsibility across `job_record.go`, `job_store.go`,
+  `job_outcome.go`, `job_read.go`, `job_runtime.go`, `job_gate.go`,
+  `job_cancel.go`, `job_retention.go`, `job_completion.go`, `job_trigger.go`,
+  `job_pairing.go`, `job_active_index.go`, `job_output_index.go`, and
+  `job_recovery.go`, with pure rules in `internal/jobs`, `internal/execution`,
+  and `internal/scheduler`; see
+  [architecture-runjob.md](docs/architecture/architecture-runjob.md) and
+  [lifecycle-models.md](docs/architecture/lifecycle-models.md).
 - **Compatibility by default.** Treat API/JSON wire fields, CLI flags,
   environment variables, persisted state paths, schemas, and release/version
   identifiers as published contracts unless the change includes a documented

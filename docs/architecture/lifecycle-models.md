@@ -138,6 +138,35 @@ point. `CheckRecoveryIdempotent` requires `R(R(s)) == R(s)` for every state.
   (`live-output-branch`, `live-dedup`, `live-stats`, `egress`, `downstream`,
   `live-pipeline-state`).
 
+#### Job lifecycle implementation layout
+
+The job lifecycle implementation is split by responsibility rather than one
+monolithic `jobs.go`:
+
+- durable record schema and outcome projection: `job_record.go`,
+  `job_outcome.go`, `job_phases.go`, `job_usage.go`;
+- persistence, reads, and indexes: `job_store.go`, `job_read.go`,
+  `job_index.go`, `job_query.go`, `job_output_index.go`;
+- live runtime, gate, cancellation, retention, and completion:
+  `job_runtime.go`, `job_gate.go`, `job_cancel.go`, `job_retention.go`,
+  `job_completion.go`;
+- trigger dispatch, pairing, active-provenance rules, and recovery:
+  `job_trigger.go`, `job_pairing.go`, `job_active_index.go`,
+  `job_recovery.go`; non-job administration lives in `pipeline_state.go`,
+  `state_admin.go`, and `commit_admin.go`;
+- pure rules and state: `internal/jobs` (terminal vocabulary, outcome,
+  timeout evidence, recorder/settlement), `internal/execution` (`input_match.go`
+  input subscription and pairing), `internal/scheduler` (`gate.go` FIFO gate
+  and active/output/subscriber indexes), `internal/publication`, and
+  `internal/recovery`.
+
+The `internal/lifecycle` code boundaries name these files, and the parity,
+restart, and recovery tests (`job_paths_parity_test.go`,
+`job_pairing_parity_test.go`, `job_recovery_parity_test.go`,
+`job_admin_parity_test.go`, plus `internal/jobs`, `internal/execution`, and
+`internal/scheduler` package tests) pin the adapters against the pure rules
+without duplicating authoritative state.
+
 ### Backfills
 
 - `backfill.record`: `pending` → `running` → terminal

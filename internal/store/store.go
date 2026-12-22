@@ -1695,7 +1695,7 @@ func (s *Store) CopyFile(dstCommitID, dstPath, srcCommitID, srcPath string, over
 // The whole view is validated and assembled before the commit record is
 // saved, so a rejected publish leaves the open commit unchanged.
 //
-// Follow-up (owners of pipeline.go/jobs.go and spout.go): pipeline output
+// Follow-up (owners of runjob_orchestration.go/job_recovery.go and spout.go): pipeline output
 // assembly (AddFilesFromDir + TombstoneRemoved) and the spout cycle
 // (OverwriteFile per changed file) still write file-by-file. Where they
 // have a resolved source view in hand, they can call PublishView instead

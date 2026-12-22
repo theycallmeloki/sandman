@@ -120,3 +120,50 @@ func TestPairHeadsForCommitAnchorsTriggeringLeaf(t *testing.T) {
 		t.Fatalf("PairHeadsForCommit unmatched = %+v, want %+v", got, want)
 	}
 }
+
+func TestPairHeadsForCommitAnchorsNestedLeafByWatchedIdentity(t *testing.T) {
+	in := &client.Input{Cross: []client.Input{
+		{Name: "a", Repo: "a", Branch: "production", Glob: "/*"},
+		{Name: "union", Union: []client.Input{
+			{Name: "b", Repo: "b", Branch: "prod", Glob: "/*"},
+			{Name: "c", Repo: "c", Glob: "/*"},
+		}},
+	}}
+	current := func(repo, branch string) string {
+		switch repo + "/" + branch {
+		case "a/production":
+			return "a-head"
+		case "b/prod":
+			return "b-current"
+		case "c/master":
+			return "c-current"
+		}
+		return ""
+	}
+	if got := PairHeads(in, current); !reflect.DeepEqual(got, []client.Commit{
+		{ID: "a-head", Repo: "a", Branch: "production"},
+		{ID: "b-current", Repo: "b", Branch: "prod"},
+		{ID: "c-current", Repo: "c", Branch: "master"},
+	}) {
+		t.Fatalf("PairHeads nested = %+v", got)
+	}
+	// A trigger from a nested union leaf anchors that leaf even when the
+	// branch has already advanced; sibling leaves keep their current heads.
+	cm := client.Commit{ID: "b-trigger", Repo: "b", Branch: "prod"}
+	if got := PairHeadsForCommit(in, cm, current); !reflect.DeepEqual(got, []client.Commit{
+		{ID: "a-head", Repo: "a", Branch: "production"},
+		{ID: "b-trigger", Repo: "b", Branch: "prod"},
+		{ID: "c-current", Repo: "c", Branch: "master"},
+	}) {
+		t.Fatalf("PairHeadsForCommit nested = %+v", got)
+	}
+	// A commit from an unwatched branch of the same repository must not
+	// replace the watched branch's head.
+	otherBranch := client.Commit{ID: "b-staging", Repo: "b", Branch: "staging"}
+	if got := PairHeadsForCommit(in, otherBranch, current); got[1].ID != "b-current" || got[1].Branch != "prod" {
+		t.Fatalf("PairHeadsForCommit branch mismatch = %+v", got)
+	}
+	if got := PairHeadsForCommit(nil, cm, current); len(got) != 0 {
+		t.Fatalf("PairHeadsForCommit(nil) = %+v, want no leaves", got)
+	}
+}

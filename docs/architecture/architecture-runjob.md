@@ -125,6 +125,16 @@ package functions; the orchestrator holds no second copy of job state.
   so the orchestration tests can inject one failing collaborator while the
   other adapters remain production-wired. No daemon globals are referenced by
   the extracted packages.
+- Package-main daemon lifecycle behavior is split by responsibility:
+  `job_record.go`/`job_outcome.go` (record and outcome projection),
+  `job_store.go`/`job_read.go`/`job_output_index.go` (persistence and read
+  models), `job_runtime.go`/`job_gate.go`/`job_cancel.go`/`job_retention.go`/
+  `job_completion.go` (live control, cancellation, deletion, publication
+  linearization), `job_trigger.go`/`job_pairing.go`/`job_active_index.go`
+  (trigger dispatch, input pairing, active-provenance rules), and
+  `job_recovery.go` (restart repair, managed-output reconciliation, background
+  respawn, panic settlement). Non-job administration lives in
+  `pipeline_state.go`, `state_admin.go`, and `commit_admin.go`.
 
 ## Adjacent extracted boundaries
 
@@ -178,7 +188,12 @@ isolation while asserting durable job/pipeline outcomes:
 
 `internal/execution/request_test.go` covers frozen binding validation and
 materialization, and `internal/jobs/jobs_test.go` covers terminal settlement
-ordering, idempotence, and upload/egress failure policy. Existing execution,
+ordering, idempotence, and upload/egress failure policy. Extracted boundary
+adapters are pinned by `job_paths_parity_test.go`,
+`job_pairing_parity_test.go`, `job_recovery_parity_test.go`,
+`job_admin_parity_test.go`, `internal/jobs/timeout_test.go`,
+`internal/execution/input_match_test.go`, and
+`internal/scheduler/gate_test.go`. Existing execution,
 binding, replay, publication, persistence-guard, and crash/restart tests
 remain the integration coverage for the flow. Delivery and recovery contracts
 are pinned by the tests cited under A1, A3, A9, and A10 in
