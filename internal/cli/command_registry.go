@@ -628,6 +628,9 @@ func validateRegistry(r *CommandRegistry) error {
 		} else if !strings.HasPrefix(m.Use, name) {
 			problems = append(problems, fmt.Sprintf("command metadata %q synopsis %q does not start with command name", m.Path, m.Use))
 		}
+		if strings.TrimSpace(m.Short) == "" {
+			problems = append(problems, fmt.Sprintf("command metadata %q has empty Short description", m.Path))
+		}
 		if strings.TrimSpace(m.Path) != m.Path || strings.Contains(m.Path, "  ") {
 			problems = append(problems, fmt.Sprintf("command metadata path %q is not canonical", m.Path))
 		}
