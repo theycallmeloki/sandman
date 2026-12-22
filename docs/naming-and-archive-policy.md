@@ -223,7 +223,6 @@ private endpoints, personal data, or private tracker identifiers.
 | Term | Path/scope | Reason | Owner | Removal condition |
 | --- | --- | --- | --- | --- |
 | `"bead"` compatibility-matrix field | `scripts/compat-matrix.sh`, `scripts/compat-matrix-test.sh`, `testdata/compatibility/`, `docs/contributing/compatibility-binary-matrix.md` | Existing generated testdata and allowed-set assertion; must migrate atomically with schema/additivity decision | repository maintainer / B4 owner | Removed or replaced by behavior field (`caseGroup`/`matrixGroup`) with compatibility note |
-| Legacy Make target aliases (`test-third-audit`, `test-fourth-audit`, `qualify-m10`, `qualify-m11`, `benchmark-m11`) and `M11_BENCH_TIMEOUT` | `Makefile` deprecated compatibility targets and `QUALIFICATION_BENCH_TIMEOUT` fallback | Temporary migration window for external release/operator scripts and release notes that still invoke the pre-migration audit/milestone target names; each alias warns and delegates to the behavior-named target | repository maintainer / B6 owner | Remove after one minor release once release notes announce the behavior-named targets and no external callers reference the old names (affected consumers: external release/operator scripts and notes) |
 | Archive historical terms | `docs/audits/archive/**` | Frozen engineering evidence, not active naming | repository maintainer | Permanent (archive is exempt from active naming sweeps) |
 
 The B6 Make/CI rename landing 2026-12-22 records the following old-to-new
@@ -232,8 +231,13 @@ workflow job mapping in the change: nightly/release `m10-qualification` ->
 `consistency-qualification`. These are scheduled/tag-triggered workflow jobs,
 not branch-protection checks, so no compatibility job is retained; the
 required PR status check name (`correctness` in `.github/workflows/go.yml`)
-is unchanged. The legacy Make target aliases above are the only retained
-temporary names.
+is unchanged. The temporary pre-migration Make target aliases
+(`test-third-audit`, `test-fourth-audit`, `qualify-m10`, `qualify-m11`,
+`benchmark-m11`) and the `M11_BENCH_TIMEOUT` fallback were retired on
+2026-12-22: the behavior-named targets were announced in the v0.3.62 release
+notes, no active docs, tests, scripts, or workflows invoked the old names, and
+the current compatibility timeout variable is `QUALIFICATION_BENCH_TIMEOUT`.
+No temporary Make target aliases remain.
 
 ## 7. Review checklist
 
