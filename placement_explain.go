@@ -121,7 +121,7 @@ func validatePlacementExplainDecision(dec *PlacementDecision) string {
 		return "missing scoringPolicyVersion"
 	}
 	switch dec.ScoringPolicyVersion {
-	case PlacementPolicyVersionV1, PlacementPolicyVersionV2:
+	case PlacementPolicyVersionV1, PlacementPolicyVersionV2, PlacementPolicyVersionV3:
 	default:
 		return fmt.Sprintf("unknown scoringPolicyVersion %q", dec.ScoringPolicyVersion)
 	}

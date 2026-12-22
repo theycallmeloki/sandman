@@ -68,8 +68,16 @@ type PlacementTransferFactor struct {
 	SecondsExact          string  `json:"secondsExact,omitempty"`
 	EstimateSource        string  `json:"estimateSource"`
 	Stale                 bool    `json:"stale,omitempty"`
-	Points                int     `json:"points"`
-	Weight                int     `json:"weight"`
+	// Additive placement-policy-v3 modeled transfer cost evidence. When the
+	// locality cost model is disabled these fields are omitted.
+	Measurement              string  `json:"measurement,omitempty"`
+	ModeledTransferBytes     int64   `json:"modeledTransferBytes,omitempty"`
+	ModeledControlPlaneBytes int64   `json:"modeledControlPlaneBytes,omitempty"`
+	ModeledBytesSaved        int64   `json:"modeledBytesSaved,omitempty"`
+	ModeledSeconds           float64 `json:"modeledSeconds,omitempty"`
+	ModeledSecondsExact      string  `json:"modeledSecondsExact,omitempty"`
+	Points                   int     `json:"points"`
+	Weight                   int     `json:"weight"`
 }
 
 type PlacementQueueFactor struct {
@@ -161,10 +169,77 @@ type PlacementPredictionFactor struct {
 	Weight                          int                                     `json:"weight"`
 }
 
+// PlacementTransferPath is one bounded modeled transfer path option for a
+// candidate under placement-policy-v3: worker_cache, shared_object_store, or
+// the authoritative control_plane_stream. Bytes counts input bytes routed via
+// the path; TransferBytes counts bytes moved over a network/shared transport
+// (zero for a local verified cache). All seconds are modeled estimates, not
+// observed measurements.
+type PlacementTransferPath struct {
+	Name             string  `json:"name"`
+	Status           string  `json:"status"` // planned | fallback | unavailable
+	Reason           string  `json:"reason,omitempty"`
+	Bytes            int64   `json:"bytes"`
+	TransferBytes    int64   `json:"transferBytes"`
+	RateBytesPerSec  int64   `json:"rateBytesPerSec,omitempty"`
+	RateSource       string  `json:"rateSource,omitempty"`
+	EstimatedSeconds float64 `json:"estimatedSeconds"`
+	SecondsExact     string  `json:"secondsExact,omitempty"`
+	EstimateSource   string  `json:"estimateSource,omitempty"`
+}
+
+// PlacementLocalityInputs records deterministic locality/cost input status
+// and sources for one candidate. Unknown/stale inputs are never credited as
+// optimistic locality and are named explicitly.
+type PlacementLocalityInputs struct {
+	WorkerHint              string `json:"workerHint"` // known | stale | unknown
+	CacheHint               string `json:"cacheHint"`  // fresh | stale | disabled
+	ObjectStoreHint         string `json:"objectStoreHint"`
+	ObjectStoreReason       string `json:"objectStoreReason,omitempty"`
+	LocalityHint            string `json:"localityHint"`
+	LocalityZone            string `json:"localityZone,omitempty"`
+	LocalitySource          string `json:"localitySource,omitempty"`
+	PreferredZone           string `json:"preferredZone,omitempty"`
+	BaselineRateBytesPerSec int64  `json:"baselineRateBytesPerSec"`
+	BaselineRateSource      string `json:"baselineRateSource"`
+	BaselineRateStale       bool   `json:"baselineRateStale,omitempty"`
+}
+
+// PlacementLocalityPlan is the placement-policy-v3 modeled transfer-path plan
+// and cost-reduction estimate for one candidate. Measurement is always
+// "modeled" and Observed is false: numbers are derived from declared/measured
+// hints and configured/default rates, never from observed fleet transfer
+// samples. Digests, paths, and worker addresses are never included.
+type PlacementLocalityPlan struct {
+	PolicyVersion                    string                  `json:"policyVersion"`
+	Measurement                      string                  `json:"measurement"`
+	Observed                         bool                    `json:"observed"`
+	Caveat                           string                  `json:"caveat"`
+	Inputs                           PlacementLocalityInputs `json:"inputs"`
+	Paths                            []PlacementTransferPath `json:"paths"`
+	InputBytes                       int64                   `json:"inputBytes"`
+	BaselineBytes                    int64                   `json:"baselineBytes"`
+	BaselineControlPlaneBytes        int64                   `json:"baselineControlPlaneBytes"`
+	ModeledBytes                     int64                   `json:"modeledBytes"`
+	ModeledControlPlaneBytes         int64                   `json:"modeledControlPlaneBytes"`
+	ModeledBytesSaved                int64                   `json:"modeledBytesSaved"`
+	ModeledControlPlaneBytesSaved    int64                   `json:"modeledControlPlaneBytesSaved"`
+	BaselineSeconds                  float64                 `json:"baselineSeconds"`
+	BaselineSecondsExact             string                  `json:"baselineSecondsExact"`
+	ModeledSeconds                   float64                 `json:"modeledSeconds"`
+	ModeledSecondsExact              string                  `json:"modeledSecondsExact"`
+	ModeledSecondsSaved              float64                 `json:"modeledSecondsSaved"`
+	ModeledSecondsSavedExact         string                  `json:"modeledSecondsSavedExact"`
+	ModeledBytesReductionBasisPoints int                     `json:"modeledBytesReductionBasisPoints"`
+	ModeledTimeReductionBasisPoints  int                     `json:"modeledTimeReductionBasisPoints"`
+	LocalityMatch                    bool                    `json:"localityMatch,omitempty"`
+}
+
 type PlacementFactors struct {
 	Load              PlacementLoadFactor        `json:"load"`
 	Cache             PlacementCacheFactor       `json:"cache"`
 	Transfer          PlacementTransferFactor    `json:"transfer"`
+	Locality          *PlacementLocalityPlan     `json:"locality,omitempty"`
 	Queue             PlacementQueueFactor       `json:"queue"`
 	History           PlacementHistoryFactor     `json:"history"`
 	Health            PlacementHealthFactor      `json:"health"`
@@ -257,6 +332,8 @@ type PlacementTieBreakValues struct {
 	FreeGPUs                        int    `json:"freeGpus"`
 	PredictedUtilizationBasisPoints int    `json:"predictedUtilizationBasisPoints,omitempty"`
 	PredictionStatus                string `json:"predictionStatus,omitempty"`
+	LocalityMatch                   bool   `json:"localityMatch,omitempty"`
+	LocalityZone                    string `json:"localityZone,omitempty"`
 	Host                            string `json:"host"`
 }
 

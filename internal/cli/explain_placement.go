@@ -140,6 +140,14 @@ func printExplainPlacementFactors(w io.Writer, f *client.PlacementFactors) {
 	fmt.Fprintf(w, "    transfer: points=%d/%d uncachedBytes=%d seconds=%.6f secondsExact=%s rateSource=%s estimateSource=%s hostRate=%d sourceRate=%d stale=%t\n",
 		f.Transfer.Points, f.Transfer.Weight, f.Transfer.UncachedBytes, f.Transfer.Seconds, f.Transfer.SecondsExact,
 		f.Transfer.RateSource, f.Transfer.EstimateSource, f.Transfer.HostRateBytesPerSec, f.Transfer.SourceRateBytesPerSec, f.Transfer.Stale)
+	if f.Transfer.Measurement != "" {
+		fmt.Fprintf(w, "      modeled: measurement=%s transferBytes=%d controlPlaneBytes=%d bytesSaved=%d seconds=%.6f secondsExact=%s\n",
+			f.Transfer.Measurement, f.Transfer.ModeledTransferBytes, f.Transfer.ModeledControlPlaneBytes,
+			f.Transfer.ModeledBytesSaved, f.Transfer.ModeledSeconds, f.Transfer.ModeledSecondsExact)
+	}
+	if p := f.Locality; p != nil {
+		printExplainLocalityPlan(w, p)
+	}
 	fmt.Fprintf(w, "    queue: points=%d/%d inFlight=%d waitingOnHost=%d maxInFlight=%d concurrencyKnown=%t pendingAhead=%d duration=%.6fs source=%s delay=%.6fs\n",
 		f.Queue.Points, f.Queue.Weight, f.Queue.InFlight, f.Queue.WaitingOnHost, f.Queue.MaxInFlight,
 		f.Queue.ConcurrencyKnown, f.Queue.PendingAhead, f.Queue.EstimatedDurationSeconds,
@@ -177,6 +185,26 @@ func printExplainPlacementFactors(w io.Writer, f *client.PlacementFactors) {
 	for _, term := range f.Affinity.Terms {
 		fmt.Fprintf(w, "      term %s:%s satisfied=%t\n", term.Kind, term.Target, term.Satisfied)
 	}
+}
+
+func printExplainLocalityPlan(w io.Writer, p *client.PlacementLocalityPlan) {
+	fmt.Fprintf(w, "    locality: policy=%s measurement=%s observed=%t inputBytes=%d baselineBytes=%d modeledBytes=%d bytesSaved=%d controlPlaneBytes=%d controlPlaneBytesSaved=%d bytesReductionBasisPoints=%d\n",
+		p.PolicyVersion, p.Measurement, p.Observed, p.InputBytes, p.BaselineBytes, p.ModeledBytes,
+		p.ModeledBytesSaved, p.ModeledControlPlaneBytes, p.ModeledControlPlaneBytesSaved, p.ModeledBytesReductionBasisPoints)
+	fmt.Fprintf(w, "      time: baselineSeconds=%.6f baselineExact=%s modeledSeconds=%.6f modeledExact=%s secondsSaved=%.6f secondsSavedExact=%s timeReductionBasisPoints=%d localityMatch=%t zone=%s\n",
+		p.BaselineSeconds, p.BaselineSecondsExact, p.ModeledSeconds, p.ModeledSecondsExact,
+		p.ModeledSecondsSaved, p.ModeledSecondsSavedExact, p.ModeledTimeReductionBasisPoints,
+		p.LocalityMatch, p.Inputs.LocalityZone)
+	fmt.Fprintf(w, "      inputs: workerHint=%s cacheHint=%s objectStoreHint=%s objectStoreReason=%s localityHint=%s localitySource=%s preferredZone=%s baselineRate=%d baselineRateSource=%s baselineRateStale=%t\n",
+		p.Inputs.WorkerHint, p.Inputs.CacheHint, p.Inputs.ObjectStoreHint, p.Inputs.ObjectStoreReason,
+		p.Inputs.LocalityHint, p.Inputs.LocalitySource, p.Inputs.PreferredZone,
+		p.Inputs.BaselineRateBytesPerSec, p.Inputs.BaselineRateSource, p.Inputs.BaselineRateStale)
+	for _, path := range p.Paths {
+		fmt.Fprintf(w, "      path %s: status=%s reason=%s bytes=%d transferBytes=%d rate=%d rateSource=%s seconds=%.6f secondsExact=%s estimateSource=%s\n",
+			path.Name, path.Status, path.Reason, path.Bytes, path.TransferBytes, path.RateBytesPerSec,
+			path.RateSource, path.EstimatedSeconds, path.SecondsExact, path.EstimateSource)
+	}
+	fmt.Fprintf(w, "      caveat: %s\n", p.Caveat)
 }
 
 func printExplainJobPlacement(w io.Writer, r client.ExplainJobPlacement) {

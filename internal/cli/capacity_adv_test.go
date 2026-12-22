@@ -286,3 +286,37 @@ func TestCapacityExplainPlacementV2HumanPredictionLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestCapacityCLIConfigLocalityRendering(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(client.CapacityConfig{
+			SchemaVersion: 1,
+			History:       client.CapacityHistoryConfig{Enabled: false, SampleInterval: "1m", MaxAge: "168h", MaxBytes: 64 << 20, SegmentBytes: 1 << 20, MaxScopes: 256, MaxHosts: 256},
+			Forecast:      client.CapacityForecastConfig{Window: "1h", Horizon: "1h", MinSamples: 3},
+			Scheduling: client.CapacitySchedulingConfig{
+				PolicyVersion: client.CapacitySchedulingV3, PredictionMode: client.CapacityPredictionAdvisory,
+				Locality: &client.CapacityLocalityConfig{
+					Enabled: true, Mode: client.CapacityLocalityStrict,
+					PreferredZone: "zone-a", HostZones: map[string]string{"w1": "zone-a", "w2": "zone-b"},
+				},
+			},
+		})
+	}))
+	defer srv.Close()
+	oldAddr := addr
+	SetAddr(strings.TrimPrefix(srv.URL, "http://"))
+	defer SetAddr(oldAddr)
+	human, err := runCLICommand(t, newCapacityCmd(), "config")
+	if err != nil {
+		t.Fatalf("config human: %v", err)
+	}
+	for _, want := range []string{
+		"policyVersion=placement-policy-v3",
+		"locality: enabled=true mode=strict preferredZone=zone-a hostZones=2",
+	} {
+		if !strings.Contains(human, want) {
+			t.Fatalf("config human missing %q:\n%s", want, human)
+		}
+	}
+}

@@ -35,6 +35,7 @@ import (
 const (
 	PlacementPolicyVersionV1 = "placement-policy-v1"
 	PlacementPolicyVersionV2 = "placement-policy-v2"
+	PlacementPolicyVersionV3 = "placement-policy-v3"
 	PlacementSchemaVersionV1 = 1
 )
 
@@ -80,6 +81,7 @@ const (
 	placementDecidedByAffinity     = "tie_break_affinity"
 	placementDecidedByFreeGPUs     = "tie_break_free_gpus"
 	placementDecidedByPrediction   = "tie_break_predicted_headroom"
+	placementDecidedByLocality     = "tie_break_locality"
 	placementDecidedByHostName     = "tie_break_host_name"
 	placementDecidedByUnplaceable  = "unplaceable"
 	placementDecidedByLocalDefault = "local_default"
@@ -93,6 +95,9 @@ type PlacementLoadDimension = client.PlacementLoadDimension
 type PlacementLoadFactor = client.PlacementLoadFactor
 type PlacementCacheFactor = client.PlacementCacheFactor
 type PlacementTransferFactor = client.PlacementTransferFactor
+type PlacementTransferPath = client.PlacementTransferPath
+type PlacementLocalityInputs = client.PlacementLocalityInputs
+type PlacementLocalityPlan = client.PlacementLocalityPlan
 type PlacementQueueFactor = client.PlacementQueueFactor
 type PlacementHistoryFactor = client.PlacementHistoryFactor
 type PlacementHealthFactor = client.PlacementHealthFactor
@@ -123,12 +128,18 @@ type PlacementPolicy struct {
 	HistoryWindow                time.Duration
 	HistoryMaxSamples            int
 	HistoryMinSamples            int
-	// Predictive placement (placement-policy-v2) inputs. v1 ignores them.
+	// Predictive placement (placement-policy-v2) inputs. v1/v3 ignore them.
 	PredictionMode         string
 	ForecastWindow         time.Duration
 	ForecastHorizon        time.Duration
 	ForecastMinSamples     int
 	ForecastSampleInterval time.Duration
+	// Locality-aware scheduling and modeled transfer cost inputs
+	// (placement-policy-v3). Disabled by default; v1/v2 ignore them.
+	LocalityEnabled       bool
+	LocalityMode          string
+	LocalityPreferredZone string
+	LocalityHostZones     map[string]string
 }
 
 // PlacementPolicyForTTL builds placement-policy-v1 with freshness windows
@@ -190,7 +201,8 @@ type PlacementHostSample struct {
 // placement-policy-v1 policy.
 func PlacementPolicyForCapacity(heartbeatTTL time.Duration, cfg client.CapacityConfig) PlacementPolicy {
 	p := PlacementPolicyForTTL(heartbeatTTL)
-	if cfg.Scheduling.PolicyVersion == client.CapacitySchedulingV2 {
+	switch cfg.Scheduling.PolicyVersion {
+	case client.CapacitySchedulingV2:
 		p.Version = PlacementPolicyVersionV2
 		p.Weights = PlacementWeights{
 			Load: placementWeightLoadV2, Cache: placementWeightCache,
@@ -202,7 +214,24 @@ func PlacementPolicyForCapacity(heartbeatTTL time.Duration, cfg client.CapacityC
 		if p.PredictionMode == "" {
 			p.PredictionMode = client.CapacityPredictionAdvisory
 		}
-	} else {
+	case client.CapacitySchedulingV3:
+		p.Version = PlacementPolicyVersionV3
+		p.PredictionMode = client.CapacityPredictionAdvisory
+		if loc := cfg.Scheduling.Locality; loc != nil && loc.Enabled {
+			p.LocalityEnabled = true
+			p.LocalityMode = loc.Mode
+			if p.LocalityMode == "" {
+				p.LocalityMode = client.CapacityLocalityAdvisory
+			}
+			p.LocalityPreferredZone = loc.PreferredZone
+			if len(loc.HostZones) > 0 {
+				p.LocalityHostZones = make(map[string]string, len(loc.HostZones))
+				for k, v := range loc.HostZones {
+					p.LocalityHostZones[k] = v
+				}
+			}
+		}
+	default:
 		p.Version = PlacementPolicyVersionV1
 		p.PredictionMode = client.CapacityPredictionAdvisory
 	}
@@ -267,6 +296,11 @@ type PlacementRequest struct {
 	// CapacityHistory is the frozen per-host history slice used by the
 	// opt-in placement-policy-v2 prediction factor. Never persisted.
 	CapacityHistory []PlacementHistorySample `json:"-"`
+	// LocalityHints and ObjectStore are deterministic locality/cost inputs
+	// for placement-policy-v3. Never persisted; digests in ObjectStore
+	// CoveredDigests are consumed internally and never copied to explain.
+	LocalityHints []PlacementLocalityHint   `json:"-"`
+	ObjectStore   *PlacementObjectStoreHint `json:"-"`
 }
 
 // PlacementHost is the immutable per-host decision snapshot. It is a pure
@@ -1664,6 +1698,9 @@ type placementEval struct {
 	prediction        *big.Rat
 	predictedBP       int
 	predictionStatus  string
+	localityMatch     bool
+	localityZone      string
+	localityTime      *big.Rat
 	rank              int
 	decidedBy         string
 	selected          bool
@@ -1742,6 +1779,26 @@ func placementCandidateFromEval(e *placementEval) PlacementCandidate {
 	return c
 }
 
+func placementEffectiveTransferRat(e *placementEval) *big.Rat {
+	if e == nil {
+		return new(big.Rat)
+	}
+	if e.localityTime != nil {
+		return e.localityTime
+	}
+	if e.transfer.den <= 0 {
+		return new(big.Rat)
+	}
+	return new(big.Rat).SetFrac(big.NewInt(e.transfer.num), big.NewInt(e.transfer.den))
+}
+
+func placementEffectiveTransferString(e *placementEval) string {
+	if e != nil && e.localityTime != nil {
+		return placementRatString(e.localityTime)
+	}
+	return e.transfer.String()
+}
+
 func placementCompareOrder(a, b *placementEval, req PlacementRequest) (better bool, step string) {
 	if a.totalScore != b.totalScore {
 		return a.totalScore > b.totalScore, placementDecidedByScore
@@ -1752,7 +1809,7 @@ func placementCompareOrder(a, b *placementEval, req PlacementRequest) (better bo
 	if a.cachedBytes != b.cachedBytes {
 		return a.cachedBytes > b.cachedBytes, placementDecidedByCache
 	}
-	if c := cmpPlacementFraction(a.transfer, b.transfer); c != 0 {
+	if c := placementCmpRat(placementEffectiveTransferRat(a), placementEffectiveTransferRat(b)); c != 0 {
 		return c < 0, placementDecidedByTransfer
 	}
 	if c := cmpPlacementFraction(a.load, b.load); c != 0 {
@@ -1785,6 +1842,9 @@ func placementCompareOrder(a, b *placementEval, req PlacementRequest) (better bo
 			}
 		}
 	}
+	if a.localityMatch != b.localityMatch {
+		return a.localityMatch, placementDecidedByLocality
+	}
 	if a.analysis.host.Name != b.analysis.host.Name {
 		return a.analysis.host.Name < b.analysis.host.Name, placementDecidedByHostName
 	}
@@ -1795,7 +1855,7 @@ func placementTieBreakValues(e *placementEval) *PlacementTieBreakValues {
 	return &PlacementTieBreakValues{
 		CachePoints:                     e.cachePoints,
 		CachedBytes:                     e.cachedBytes,
-		TransferSeconds:                 e.transfer.String(),
+		TransferSeconds:                 placementEffectiveTransferString(e),
 		LoadRatio:                       e.load.String(),
 		QueueDelayMicros:                e.queueMicros,
 		HistoryMicros:                   e.durationMicros,
@@ -1805,6 +1865,8 @@ func placementTieBreakValues(e *placementEval) *PlacementTieBreakValues {
 		FreeGPUs:                        e.freeGPUs,
 		PredictedUtilizationBasisPoints: e.predictedBP,
 		PredictionStatus:                e.predictionStatus,
+		LocalityMatch:                   e.localityMatch,
+		LocalityZone:                    e.localityZone,
 		Host:                            e.analysis.host.Name,
 	}
 }
@@ -1852,6 +1914,16 @@ func placementPolicyNormalize(p PlacementPolicy) PlacementPolicy {
 	}
 	if p.PredictionMode == "" {
 		p.PredictionMode = client.CapacityPredictionAdvisory
+	}
+	if p.LocalityEnabled && p.LocalityMode == "" {
+		p.LocalityMode = client.CapacityLocalityAdvisory
+	}
+	if p.LocalityHostZones != nil {
+		cp := make(map[string]string, len(p.LocalityHostZones))
+		for k, v := range p.LocalityHostZones {
+			cp[k] = v
+		}
+		p.LocalityHostZones = cp
 	}
 	if p.ForecastWindow <= 0 {
 		p.ForecastWindow = defaults.ForecastWindow
@@ -1929,6 +2001,7 @@ func EvaluatePlacement(hosts []PlacementHost, req PlacementRequest, at time.Time
 
 	var adminOverrides []PlacementOverride
 	strictReason := ""
+	strictLocalityReason := ""
 	rejectedByName := map[string]PlacementRejectedCandidate{}
 	analyses := map[string]*placementHostAnalysis{}
 	evalByName := map[string]*placementEval{}
@@ -1956,6 +2029,15 @@ func EvaluatePlacement(hosts []PlacementHost, req PlacementRequest, at time.Time
 			rejectedByName[h.Name] = placementRejectedFromFailures(h.Name, failures)
 			continue
 		}
+		if policy.Version == PlacementPolicyVersionV3 && policy.LocalityEnabled && policy.LocalityMode == client.CapacityLocalityStrict {
+			if lf := placementLocalityStrictFailures(&a, &n, policy, at); len(lf) > 0 {
+				rejectedByName[h.Name] = placementRejectedFromFailures(h.Name, lf)
+				if strictLocalityReason == "" {
+					strictLocalityReason = fmt.Sprintf("no eligible execution host with known locality/cost inputs (%s: %s)", lf[0].Name, lf[0].Detail)
+				}
+				continue
+			}
+		}
 
 		historyMicros, historySource, historySamples := placementHistoryFor(h.Name, n.req.History, at, policy)
 		loadFactor, loadFrac := buildPlacementLoadFactor(&a, n.req, policy)
@@ -1979,6 +2061,30 @@ func EvaluatePlacement(hosts []PlacementHost, req PlacementRequest, at time.Time
 		}
 		cacheFactor := buildPlacementCacheFactor(&a, n.inputs, n.inputBytes, policy)
 		transferFactor, transferFrac := buildPlacementTransferFactor(&a, &n, cacheFactor.CachedBytes, policy)
+		var localityPlan *PlacementLocalityPlan
+		localityMatch := false
+		localityZone := ""
+		var localityTime *big.Rat
+		if policy.Version == PlacementPolicyVersionV3 && policy.LocalityEnabled {
+			var plan PlacementLocalityPlan
+			var modeledRat *big.Rat
+			plan, modeledRat, localityMatch, localityZone = buildPlacementLocalityPlan(&a, &n, policy, cacheFactor, transferFactor, at)
+			localityPlan = &plan
+			localityTime = modeledRat
+			transferFactor.Measurement = plan.Measurement
+			transferFactor.ModeledTransferBytes = plan.ModeledBytes
+			transferFactor.ModeledControlPlaneBytes = plan.ModeledControlPlaneBytes
+			transferFactor.ModeledBytesSaved = plan.ModeledBytesSaved
+			transferFactor.ModeledSeconds = plan.ModeledSeconds
+			transferFactor.ModeledSecondsExact = plan.ModeledSecondsExact
+			transferFactor.Seconds = plan.ModeledSeconds
+			transferFactor.SecondsExact = plan.ModeledSecondsExact
+			if plan.ModeledBytes > 0 && plan.BaselineBytes > 0 {
+				transferFrac = placementFraction{num: plan.ModeledBytes, den: plan.Inputs.BaselineRateBytesPerSec}
+			} else {
+				transferFrac = placementFraction{num: 0, den: 1}
+			}
+		}
 		queueFactor, queueMicros := buildPlacementQueueFactor(&a, n.req, historyMicros, historySource, policy)
 		historyFactor := PlacementHistoryFactor{
 			Samples:       historySamples,
@@ -2006,10 +2112,14 @@ func EvaluatePlacement(hosts []PlacementHost, req PlacementRequest, at time.Time
 			freeGPUs:          a.freeGPUs,
 			prediction:        predRatio,
 			predictionStatus:  predStatus,
+			localityMatch:     localityMatch,
+			localityZone:      localityZone,
+			localityTime:      localityTime,
 			factors: PlacementFactors{
 				Load:              loadFactor,
 				Cache:             cacheFactor,
 				Transfer:          transferFactor,
+				Locality:          localityPlan,
 				Queue:             queueFactor,
 				History:           historyFactor,
 				Health:            healthFactor,
@@ -2031,12 +2141,35 @@ func EvaluatePlacement(hosts []PlacementHost, req PlacementRequest, at time.Time
 		maxQueue := minQueue
 		minHistory := placementFraction{num: evals[0].durationMicros, den: 1}
 		maxHistory := minHistory
-		for _, e := range evals[1:] {
-			if cmpPlacementFraction(e.transfer, minTransfer) < 0 {
-				minTransfer = e.transfer
+		useRatTransfer := false
+		for _, e := range evals {
+			if e.localityTime != nil {
+				useRatTransfer = true
+				break
 			}
-			if cmpPlacementFraction(e.transfer, maxTransfer) > 0 {
-				maxTransfer = e.transfer
+		}
+		var minTransferRat, maxTransferRat *big.Rat
+		if useRatTransfer {
+			minTransferRat = placementEffectiveTransferRat(evals[0])
+			maxTransferRat = placementEffectiveTransferRat(evals[0])
+			for _, e := range evals[1:] {
+				r := placementEffectiveTransferRat(e)
+				if placementCmpRat(r, minTransferRat) < 0 {
+					minTransferRat = r
+				}
+				if placementCmpRat(r, maxTransferRat) > 0 {
+					maxTransferRat = r
+				}
+			}
+		}
+		for _, e := range evals[1:] {
+			if !useRatTransfer {
+				if cmpPlacementFraction(e.transfer, minTransfer) < 0 {
+					minTransfer = e.transfer
+				}
+				if cmpPlacementFraction(e.transfer, maxTransfer) > 0 {
+					maxTransfer = e.transfer
+				}
 			}
 			q := placementFraction{num: e.queueMicros, den: 1}
 			if cmpPlacementFraction(q, minQueue) < 0 {
@@ -2054,7 +2187,12 @@ func EvaluatePlacement(hosts []PlacementHost, req PlacementRequest, at time.Time
 			}
 		}
 		for _, e := range evals {
-			transferPoints := placementLowerBetterFractionPoints(e.transfer, minTransfer, maxTransfer, placementWeightTransfer)
+			transferPoints := 0
+			if useRatTransfer {
+				transferPoints = placementLowerBetterRatPoints(placementEffectiveTransferRat(e), minTransferRat, maxTransferRat, placementWeightTransfer)
+			} else {
+				transferPoints = placementLowerBetterFractionPoints(e.transfer, minTransfer, maxTransfer, placementWeightTransfer)
+			}
 			e.factors.Transfer.Points = transferPoints
 			queueFrac := placementFraction{num: e.queueMicros, den: 1}
 			queuePoints := placementLowerBetterFractionPoints(queueFrac, minQueue, maxQueue, placementWeightQueue)
@@ -2134,6 +2272,8 @@ func EvaluatePlacement(hosts []PlacementHost, req PlacementRequest, at time.Time
 		if len(evals) == 0 {
 			if strictReason != "" {
 				waitingReason = strictReason
+			} else if strictLocalityReason != "" {
+				waitingReason = strictLocalityReason
 			} else {
 				waitingReason = placementWaitingReason(n.req, n.requiredLabels)
 			}

@@ -75,6 +75,20 @@ The schema-version-1 JSON document (`client.CapacityReport`) contains:
   required current inputs (storage, queue, worker availability); missing
   inputs make diagnosis `unknown`, never `ok`.
 
+## Locality cost model policy v3
+
+`placement-policy-v3` is an additive opt-in that keeps total weight 1000 and
+the v1 weights while replacing the transfer factor's single uncached estimate
+with a bounded modeled path plan (`worker_cache`, optional
+`shared_object_store`, authoritative `control_plane_stream`). It consumes
+frozen host/link/cache evidence, configured operator locality hints, and
+optional fail-closed object-store hints; it labels everything `modeled` /
+`observed: false` with an explicit non-observation caveat. Advisory mode
+degrades stale/unknown inputs conservatively; strict mode refuses with
+`locality_unknown`/`locality_stale`. Configuration lives in the existing
+`capacity/config.json` root (no new state root). See
+[worker-placement.md](worker-placement.md#opt-in-locality-aware-scheduling-and-transfer-cost-model-v3).
+
 ## Determinism and thresholds
 
 `BuildCapacityReport(snapshot, now)` is a pure function: identical snapshots
@@ -101,7 +115,13 @@ policy/mode combinations are rejected with no partial write):
   "forecast": {"window": "1h", "horizon": "1h", "minSamples": 3},
   "scheduling": {
     "policyVersion": "placement-policy-v1",
-    "predictionMode": "advisory"
+    "predictionMode": "advisory",
+    "locality": {
+      "enabled": false,
+      "mode": "advisory",
+      "preferredZone": "",
+      "hostZones": {}
+    }
   }
 }
 ```
@@ -110,7 +130,10 @@ History is disabled by default. Bounds: `sampleInterval` 10s..1h, `maxAge`
 1h..720h, `maxBytes` 1 MiB..1 GiB, `segmentBytes` 64 KiB..16 MiB,
 `maxScopes`/`maxHosts` 1..1000, forecast `window`/`horizon` 5m..24h,
 `minSamples` 3..60. `placement-policy-v2` requires `history.enabled: true`;
-`predictionMode: "strict"` requires v2. History segments are schemaVersion-1
+`placement-policy-v3` requires `locality.enabled: true` with `locality.mode`
+`advisory` (default) or `strict`; `locality.enabled` is refused for v1/v2.
+`locality.hostZones` is bounded to 256 entries and `preferredZone`/host/zone
+names to 128 characters (trimmed). `predictionMode: "strict"` requires v2. History segments are schemaVersion-1
 JSONL samples with `measurement: "measured"`, `collectedAt`, `trigger`
 (`scheduled|manual`), missing/truncated flags, bounded aggregate observations,
 per-host rows up to `maxHosts`, and configured quota-scope rows up to
@@ -159,6 +182,20 @@ pauses always dominate. Stored `placementDecision` snapshots carry
 effective horizon, points, unknown metrics); `sandman explain placement`
 renders the stored snapshot without re-scoring. See
 [worker-placement.md](worker-placement.md).
+
+## Locality cost model policy v3
+
+`placement-policy-v3` is an additive opt-in that keeps total weight 1000 and
+the v1 weights while replacing the transfer factor's single uncached estimate
+with a bounded modeled path plan (`worker_cache`, optional
+`shared_object_store`, authoritative `control_plane_stream`). It consumes
+frozen host/link/cache evidence, configured operator locality hints, and
+optional fail-closed object-store hints; it labels everything `modeled` /
+`observed: false` with an explicit non-observation caveat. Advisory mode
+degrades stale/unknown inputs conservatively; strict mode refuses with
+`locality_unknown`/`locality_stale`. Configuration lives in the existing
+`capacity/config.json` root (no new state root). See
+[worker-placement.md](worker-placement.md#opt-in-locality-aware-scheduling-and-transfer-cost-model-v3).
 
 ## Determinism and thresholds
 
