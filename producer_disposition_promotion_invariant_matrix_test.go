@@ -25,6 +25,11 @@ import (
 // still exists. Output commit bytes, file contents, and durable disposition
 // bytes are compared before and after each mutation, and read-only inspection
 // must agree with the promotion plan.
+//
+// A10 coverage map: this matrix retains prior C1 failed-producer/deletion
+// assertions across failed/partial/abandoned/unknown managed states and the
+// manual/unmanaged control. See docs/producer-disposition-design.md section
+// "A10 C1 and deletion coverage map" for the full assertion-to-test mapping.
 
 type matrixState struct {
 	name         string

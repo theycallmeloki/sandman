@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
 	"strings"
 	"testing"
 
 	"sandman/client"
+	"sandman/internal/disposition"
 	"sandman/internal/promotion"
 	"sandman/internal/quality"
 )
@@ -19,6 +21,15 @@ import (
 // not erase that disposition: the output revision and its contents remain
 // durable and promotion must remain refused for the same or a sufficient
 // reason.
+//
+// A10 coverage map: this test keeps the original fifth-audit/A1 failed-producer
+// and deletion/bypass assertions together with durable-disposition evidence
+// established by TestProducerDispositionPartialRetainRecordsPartial and
+// producer_disposition_promotion_gate_test.go. The broader invariant matrix
+// (failed/partial/abandoned/unknown/manual x delete_job/delete_pipeline/
+// delete_commit/retention_gc/restart/backup_restore/backfill) is
+// TestProducerDispositionPromotionInvariantMatrix; see
+// docs/producer-disposition-design.md section "A10 C1 and deletion coverage map".
 func TestFifthAuditProducerDeletionCannotBypassPromotionValidation(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
@@ -77,6 +88,23 @@ func TestFifthAuditProducerDeletionCannotBypassPromotionValidation(t *testing.T)
 	if got := st.HeadCommit("out", "production"); got != base.ID {
 		t.Fatalf("destination head before promotion = %q, want %q", got, base.ID)
 	}
+	dispRec, dispRaw, err := d.loadJobProducerDisposition("out", outputID, job.ID)
+	if err != nil {
+		t.Fatalf("load durable producer disposition for failed partial job: %v", err)
+	}
+	if dispRec.Completeness != disposition.CompletenessPartial ||
+		dispRec.Execution.State != disposition.StateFailure ||
+		dispRec.Execution.Datums.PartialOutput != true ||
+		dispRec.Quality.EvidenceState != disposition.QualityAbsentPolicy ||
+		dispRec.Publication.Outcome != disposition.PubPublished ||
+		dispRec.Publication.OutputCommitLifecycle != disposition.LifecycleFinished ||
+		dispRec.Ownership != disposition.OwnershipManaged ||
+		dispRec.Producer.JobID != job.ID ||
+		dispRec.Reason.Code != "partial_output" ||
+		!promotionTestContains(dispRec.BlockingReasons, "partial_output") ||
+		!promotionTestContains(dispRec.BlockingReasons, "producer_failed") {
+		t.Fatalf("failed partial producer disposition = %+v", dispRec)
+	}
 
 	h := promotionTestHandler(d)
 	planReq := client.PromotionPlanRequest{
@@ -101,13 +129,50 @@ func TestFifthAuditProducerDeletionCannotBypassPromotionValidation(t *testing.T)
 	pj := plan.Provenance.ProducerJobs[0]
 	if pj.JobID != job.ID || pj.State != stateFailure || !pj.PartialOutput || pj.Eligible ||
 		pj.QualityState != quality.OutcomeAbsentPolicy ||
+		pj.Datums.Total != 2 || pj.Datums.Processed != 1 || pj.Datums.Failed != 1 ||
+		pj.DispositionID != dispRec.ID || pj.DispositionHash != dispRec.RecordHash ||
+		pj.DispositionCompleteness != disposition.CompletenessPartial ||
+		pj.DispositionOwnership != disposition.OwnershipManaged ||
+		!pj.ProducerRecordAvailable ||
 		!promotionTestContains(pj.BlockingReasons, "producer_failed") ||
 		!promotionTestContains(pj.BlockingReasons, "partial_output") {
 		t.Fatalf("pre-deletion producer eligibility = %+v", pj)
 	}
+	preCheck := promotionTestFindCheck(t, plan.Validation.Checks, "producer:"+job.ID)
+	if preCheck.Kind != "producer" || !preCheck.Required || preCheck.Status != promotion.OutcomeFailed ||
+		!strings.Contains(preCheck.Reason, "producer_failed") ||
+		!strings.Contains(preCheck.Reason, "partial_output") ||
+		!strings.Contains(preCheck.Reason, "quality evidence absent") ||
+		preCheck.Evidence.JobID != job.ID ||
+		preCheck.Evidence.DispositionID != dispRec.ID ||
+		preCheck.Evidence.DispositionHash != dispRec.RecordHash {
+		t.Fatalf("pre-deletion producer check = %+v", preCheck)
+	}
 	if len(plan.Blocking) == 0 || plan.Blocking[0].Code != "validation_failed" ||
+		plan.Blocking[0].ProducerJobID != job.ID ||
+		len(plan.Blocking[0].Reasons) == 0 ||
 		!promotionTestContains(plan.Blocking[0].CheckIDs, "producer:"+job.ID) {
 		t.Fatalf("pre-deletion blocking = %+v", plan.Blocking)
+	}
+	// Prior C1 JSON contract: structured producer state, datum counts,
+	// blocking reasons, and blocking reasons array are present with stable
+	// field names.
+	preDoc := promotionTestReportMap(t, plan)
+	preProv := preDoc["provenance"].(map[string]any)
+	preJobDoc := preProv["producerJobs"].([]any)[0].(map[string]any)
+	if preJobDoc["state"] != stateFailure || preJobDoc["partialOutput"] != true || preJobDoc["eligible"] != false {
+		t.Fatalf("pre-deletion producer JSON = %v", preJobDoc)
+	}
+	preDatums := preJobDoc["datums"].(map[string]any)
+	if preDatums["total"] != float64(2) || preDatums["processed"] != float64(1) || preDatums["failed"] != float64(1) {
+		t.Fatalf("pre-deletion producer datums JSON = %v", preDatums)
+	}
+	if reasons, ok := preJobDoc["blockingReasons"].([]any); !ok || len(reasons) == 0 {
+		t.Fatalf("pre-deletion producer blockingReasons JSON = %v", preJobDoc["blockingReasons"])
+	}
+	preBlockDoc := preDoc["blocking"].([]any)[0].(map[string]any)
+	if _, ok := preBlockDoc["reasons"].([]any); !ok {
+		t.Fatalf("pre-deletion blocking JSON missing reasons: %v", preBlockDoc)
 	}
 
 	code, raw = promotionTestPostApply(t, h, promotionApplyRequest(
@@ -115,11 +180,17 @@ func TestFifthAuditProducerDeletionCannotBypassPromotionValidation(t *testing.T)
 	if code != http.StatusUnprocessableEntity {
 		t.Fatalf("pre-deletion apply status=%d body=%s", code, raw)
 	}
-	if body := promotionTestDecodeErr(t, raw); body.Code != "validation_failed" {
+	if body := promotionTestDecodeErr(t, raw); body.Code != "validation_failed" ||
+		len(body.Blocking) == 0 ||
+		!promotionTestContains(body.Blocking[0].CheckIDs, "producer:"+job.ID) ||
+		len(body.Blocking[0].Reasons) == 0 {
 		t.Fatalf("pre-deletion apply error = %+v", body)
 	}
 	if got := st.HeadCommit("out", "production"); got != base.ID {
 		t.Fatalf("refused promotion moved destination head to %q", got)
+	}
+	if _, ok := d.loadCommitDelivery(publicationKey("out", "production", outputID)); ok {
+		t.Fatal("pre-deletion refused promotion created a delivery")
 	}
 
 	// Delete the producing job through the normal deletion path.
@@ -128,6 +199,15 @@ func TestFifthAuditProducerDeletionCannotBypassPromotionValidation(t *testing.T)
 	}
 	if _, err := d.inspectJob(job.ID); err == nil {
 		t.Fatal("deleted job is still inspectable")
+	}
+	afterDisp, afterDispRaw, err := d.loadJobProducerDisposition("out", outputID, job.ID)
+	if err != nil {
+		t.Fatalf("load durable producer disposition after job deletion: %v", err)
+	}
+	if !bytes.Equal(dispRaw, afterDispRaw) ||
+		afterDisp.ID != dispRec.ID || afterDisp.RecordHash != dispRec.RecordHash ||
+		afterDisp.Completeness != disposition.CompletenessPartial {
+		t.Fatalf("producer disposition changed across job deletion: before=%+v after=%+v", dispRec, afterDisp)
 	}
 
 	// The output revision and its contents remain identical after deletion.
@@ -174,6 +254,53 @@ func TestFifthAuditProducerDeletionCannotBypassPromotionValidation(t *testing.T)
 		t.Fatalf("post-deletion blocking code = %q, want validation_failed or validation_unavailable; blocking=%+v",
 			blockCode, afterPlan.Blocking)
 	}
+	if len(afterPlan.Provenance.ProducerJobs) != 1 {
+		t.Fatalf("post-deletion producer jobs = %+v", afterPlan.Provenance.ProducerJobs)
+	}
+	pjAfter := afterPlan.Provenance.ProducerJobs[0]
+	if pjAfter.JobID != job.ID || pjAfter.State != stateFailure || !pjAfter.PartialOutput || pjAfter.Eligible ||
+		pjAfter.QualityState != quality.OutcomeAbsentPolicy ||
+		pjAfter.Datums.Total != 2 || pjAfter.Datums.Processed != 1 || pjAfter.Datums.Failed != 1 ||
+		pjAfter.DispositionID != dispRec.ID || pjAfter.DispositionHash != dispRec.RecordHash ||
+		pjAfter.DispositionCompleteness != disposition.CompletenessPartial ||
+		pjAfter.DispositionOwnership != disposition.OwnershipManaged ||
+		pjAfter.ProducerRecordAvailable ||
+		!promotionTestContains(pjAfter.BlockingReasons, "producer_failed") ||
+		!promotionTestContains(pjAfter.BlockingReasons, "partial_output") {
+		t.Fatalf("post-deletion producer eligibility = %+v", pjAfter)
+	}
+	postCheck := promotionTestFindCheck(t, afterPlan.Validation.Checks, "producer:"+job.ID)
+	if postCheck.Kind != "producer" || !postCheck.Required || postCheck.Status != promotion.OutcomeFailed ||
+		!strings.Contains(postCheck.Reason, "producer_failed") ||
+		!strings.Contains(postCheck.Reason, "partial_output") ||
+		!strings.Contains(postCheck.Reason, "quality evidence absent") ||
+		postCheck.Evidence.JobID != job.ID ||
+		postCheck.Evidence.DispositionID != dispRec.ID ||
+		postCheck.Evidence.DispositionHash != dispRec.RecordHash {
+		t.Fatalf("post-deletion producer check = %+v", postCheck)
+	}
+	if afterPlan.Blocking[0].ProducerJobID != job.ID ||
+		len(afterPlan.Blocking[0].Reasons) == 0 ||
+		!promotionTestContains(afterPlan.Blocking[0].CheckIDs, "producer:"+job.ID) {
+		t.Fatalf("post-deletion blocking = %+v", afterPlan.Blocking)
+	}
+	postDoc := promotionTestReportMap(t, afterPlan)
+	postProv := postDoc["provenance"].(map[string]any)
+	postJobDoc := postProv["producerJobs"].([]any)[0].(map[string]any)
+	if postJobDoc["state"] != stateFailure || postJobDoc["partialOutput"] != true || postJobDoc["eligible"] != false {
+		t.Fatalf("post-deletion producer JSON = %v", postJobDoc)
+	}
+	postDatums := postJobDoc["datums"].(map[string]any)
+	if postDatums["total"] != float64(2) || postDatums["processed"] != float64(1) || postDatums["failed"] != float64(1) {
+		t.Fatalf("post-deletion producer datums JSON = %v", postDatums)
+	}
+	if reasons, ok := postJobDoc["blockingReasons"].([]any); !ok || len(reasons) == 0 {
+		t.Fatalf("post-deletion producer blockingReasons JSON = %v", postJobDoc["blockingReasons"])
+	}
+	postBlockDoc := postDoc["blocking"].([]any)[0].(map[string]any)
+	if _, ok := postBlockDoc["reasons"].([]any); !ok {
+		t.Fatalf("post-deletion blocking JSON missing reasons: %v", postBlockDoc)
+	}
 	var evidence []string
 	evidence = append(evidence, afterPlan.Blocking[0].Reasons...)
 	for _, c := range afterPlan.Validation.Checks {
@@ -201,10 +328,27 @@ func TestFifthAuditProducerDeletionCannotBypassPromotionValidation(t *testing.T)
 	if code != http.StatusUnprocessableEntity {
 		t.Fatalf("post-deletion apply status=%d body=%s, want 422 refusal", code, raw)
 	}
-	if body := promotionTestDecodeErr(t, raw); body.Code != "validation_failed" && body.Code != "validation_unavailable" {
+	if body := promotionTestDecodeErr(t, raw); body.Code != "validation_failed" && body.Code != "validation_unavailable" ||
+		len(body.Blocking) == 0 ||
+		!promotionTestContains(body.Blocking[0].CheckIDs, "producer:"+job.ID) ||
+		len(body.Blocking[0].Reasons) == 0 {
 		t.Fatalf("post-deletion apply error = %+v", body)
 	}
 	if got := st.HeadCommit("out", "production"); got != base.ID {
 		t.Fatalf("post-deletion promotion moved destination head to %q, want %q", got, base.ID)
 	}
+	if _, ok := d.loadCommitDelivery(publicationKey("out", "production", outputID)); ok {
+		t.Fatal("post-deletion refused promotion created a delivery")
+	}
+}
+
+func promotionTestFindCheck(t *testing.T, checks []client.PromotionCheck, id string) client.PromotionCheck {
+	t.Helper()
+	for _, c := range checks {
+		if c.ID == id {
+			return c
+		}
+	}
+	t.Fatalf("validation checks %+v missing check %q", checks, id)
+	return client.PromotionCheck{}
 }
