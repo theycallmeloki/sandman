@@ -4,7 +4,7 @@ package main
 // shared by GET /api/v1/health, GET /api/v1/metrics, and the dashboard's
 // Attention view. Every alert carries a stable code, actionable severity,
 // a reason with counts/names only (never secrets or host-private paths),
-// an owning role, and the docs/runbook-alerts.md section that maps it to
+// an owning role, and the docs/operations/runbook-alerts.md section that maps it to
 // a procedure.
 //
 // Thresholds are deliberately modest: warning is "look now", critical is
@@ -40,79 +40,79 @@ type alertDef struct {
 
 // alertCatalog is the single ordered source of truth for the named
 // operational alerts. Every entry has a matching section in
-// docs/runbook-alerts.md (anchors are "<code with underscores as hyphens>").
+// docs/operations/runbook-alerts.md (anchors are "<code with underscores as hyphens>").
 var alertCatalog = []alertDef{
 	{
 		Code:    "daemon_down",
 		Title:   "Daemon down / metrics scrape absent",
 		Owner:   "platform-on-call",
-		Runbook: "docs/runbook-alerts.md#daemon-down",
+		Runbook: "docs/operations/runbook-alerts.md#daemon-down",
 	},
 	{
 		Code:    "worker_lease_stale",
 		Title:   "Worker heartbeat / lease stale",
 		Owner:   "fleet-on-call",
-		Runbook: "docs/runbook-alerts.md#worker-lease-stale",
+		Runbook: "docs/operations/runbook-alerts.md#worker-lease-stale",
 	},
 	{
 		Code:    "queue_age",
 		Title:   "Job queue age elevated",
 		Owner:   "platform-on-call",
-		Runbook: "docs/runbook-alerts.md#queue-age",
+		Runbook: "docs/operations/runbook-alerts.md#queue-age",
 	},
 	{
 		Code:    "failed_chain",
 		Title:   "Pipeline chain failed or crashed",
 		Owner:   "pipeline-on-call",
-		Runbook: "docs/runbook-alerts.md#failed-chain",
+		Runbook: "docs/operations/runbook-alerts.md#failed-chain",
 	},
 	{
 		Code:    "backup_age",
 		Title:   "Backup age exceeds threshold",
 		Owner:   "data-on-call",
-		Runbook: "docs/runbook-alerts.md#backup-age",
+		Runbook: "docs/operations/runbook-alerts.md#backup-age",
 	},
 	{
 		Code:    "storage_pressure",
 		Title:   "State filesystem disk pressure",
 		Owner:   "storage-on-call",
-		Runbook: "docs/runbook-alerts.md#disk-pressure",
+		Runbook: "docs/operations/runbook-alerts.md#disk-pressure",
 	},
 	{
 		Code:    "inode_pressure",
 		Title:   "State filesystem inode pressure",
 		Owner:   "storage-on-call",
-		Runbook: "docs/runbook-alerts.md#inode-pressure",
+		Runbook: "docs/operations/runbook-alerts.md#inode-pressure",
 	},
 	{
 		Code:    "disk_pressure_admissions_paused",
 		Title:   "Disk-pressure admission pause or warning",
 		Owner:   "storage-on-call",
-		Runbook: "docs/runbook-alerts.md#disk-pressure-admissions-paused",
+		Runbook: "docs/operations/runbook-alerts.md#disk-pressure-admissions-paused",
 	},
 	{
 		Code:    "quota_waiting",
 		Title:   "Jobs waiting on resource quotas",
 		Owner:   "platform-on-call",
-		Runbook: "docs/runbook-alerts.md#quota-waiting",
+		Runbook: "docs/operations/runbook-alerts.md#quota-waiting",
 	},
 	{
 		Code:    "notification_delivery_failing",
 		Title:   "Notification delivery pending or dead",
 		Owner:   "platform-on-call",
-		Runbook: "docs/runbook-alerts.md#notification-delivery-failing",
+		Runbook: "docs/operations/runbook-alerts.md#notification-delivery-failing",
 	},
 	{
 		Code:    "backup_schedule_failing",
 		Title:   "Scheduled backups failing",
 		Owner:   "data-on-call",
-		Runbook: "docs/runbook-alerts.md#backup-schedule-failing",
+		Runbook: "docs/operations/runbook-alerts.md#backup-schedule-failing",
 	},
 	{
 		Code:    "daemon_shutdown",
 		Title:   "Daemon graceful shutdown in progress",
 		Owner:   "platform-on-call",
-		Runbook: "docs/runbook-alerts.md#daemon-shutdown",
+		Runbook: "docs/operations/runbook-alerts.md#daemon-shutdown",
 	},
 }
 

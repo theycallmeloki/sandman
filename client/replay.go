@@ -9,7 +9,7 @@ import (
 // reproducibility manifest document (sandman-q9y.3.2). Version 1 wraps the
 // immutable per-job manifest together with the explicit list of fields the
 // exporter could not observe. The schema is documented in
-// docs/reproduce-replay.md.
+// docs/guides/reproduce-replay.md.
 const ReproduceSchemaVersion = 1
 
 // ReproduceManifest is the self-contained, versioned export produced by

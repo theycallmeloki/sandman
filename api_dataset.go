@@ -4,7 +4,7 @@ package main
 // `sandman impact`. All three are read-only: they resolve a repository
 // revision and derive their report from existing commits, refs, tags,
 // jobs, provenance, manifests, and pipeline specifications without
-// mutating control-plane state. See docs/dataset-analysis.md.
+// mutating control-plane state. See docs/guides/dataset-analysis.md.
 
 import (
 	"errors"

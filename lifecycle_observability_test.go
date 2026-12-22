@@ -137,7 +137,7 @@ func TestLifecycleMetricsGaugesAndLabels(t *testing.T) {
 		`sandman_quota_enabled 1`,
 		`sandman_notifications_enabled 1`,
 		`sandman_job_deadline_expired_total 2`,
-		"sandman_alert_status{alert=\"disk_pressure_admissions_paused\", owner=\"storage-on-call\", runbook=\"docs/runbook-alerts.md#disk-pressure-admissions-paused\"} 2",
+		"sandman_alert_status{alert=\"disk_pressure_admissions_paused\", owner=\"storage-on-call\", runbook=\"docs/operations/runbook-alerts.md#disk-pressure-admissions-paused\"} 2",
 		`sandman_shutdown_state{state="running"} 1`,
 	} {
 		if !strings.Contains(out, want) {

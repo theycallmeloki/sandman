@@ -33,9 +33,9 @@ Test environment knobs and conventions are in
   persisted state paths, or schema versions; or the change adds a documented
   compatibility/deprecation path.
 - [ ] Compatibility impact stated in
-  [docs/compatibility.md](../docs/compatibility.md); release/binary matrix
+  [docs/reference/compatibility.md](../docs/reference/compatibility.md); release/binary matrix
   changes update
-  [docs/compatibility-binary-matrix.md](../docs/compatibility-binary-matrix.md).
+  [docs/contributing/compatibility-binary-matrix.md](../docs/contributing/compatibility-binary-matrix.md).
 - [ ] Relevant checks run: `make test-compatibility`,
   `make test-compatibility-binary`, or
   `make test-compatibility-releases` (note which apply).
@@ -48,9 +48,9 @@ Test environment knobs and conventions are in
   in [docs/README.md](../docs/README.md).
 - [ ] Document status/maturity labels are accurate (Current, Generated,
   Proposed/design, Bounded/opt-in) and
-  [docs/feature-boundaries.md](../docs/feature-boundaries.md) reflects scope
+  [docs/architecture/feature-boundaries.md](../docs/architecture/feature-boundaries.md) reflects scope
   changes.
-- [ ] `docs/state-ownership.md` regenerated from `internal/stateinventory` if
+- [ ] `docs/operations/state-ownership.md` regenerated from `internal/stateinventory` if
   state changed; never hand-edited.
 - [ ] Links resolve and changed lifecycle/state/correctness docs pass
   `make check-lifecycle-docs-policy`.
@@ -64,7 +64,7 @@ Test environment knobs and conventions are in
 - [ ] No credentials, key material, tokens, private endpoints/topology,
   customer or business data, or private-repository access were added; the
   change follows the
-  [public/private boundary](../docs/security/public-private-boundary.md).
+  [public/private boundary](../docs/contributing/public-private-boundary.md).
 - [ ] Changes touching authentication/authorization, secret handling,
   container images, registries, deploy manifests, CI workflows, release
   scripts, example data, or environment docs request explicit maintainer
@@ -77,15 +77,15 @@ Test environment knobs and conventions are in
 ## Rollout and release-note impact
 
 - [ ] Operator rollout/upgrade steps and restart requirements are stated
-  (see [installation](../docs/installation.md),
-  [rolling upgrades](../docs/rolling-upgrades.md), and
-  [upgrade recovery](../docs/upgrade-recovery.md)).
+  (see [installation](../docs/getting-started/installation.md),
+  [rolling upgrades](../docs/operations/rolling-upgrades.md), and
+  [upgrade recovery](../docs/operations/upgrade-recovery.md)).
 - [ ] Release-note/changelog entry or "no release-note impact" is stated;
   user-visible behavior changes are described in user terms.
 - [ ] Qualification registry/matrix changes pass
   `scripts/qualification-matrix.sh --check` and follow
-  [release qualification](../docs/release-qualification.md) and
-  [qualification matrix](../docs/qualification-matrix.md).
+  [release qualification](../docs/contributing/release-qualification.md) and
+  [qualification matrix](../docs/contributing/qualification-matrix.md).
 - [ ] CI gate or required-check changes (for example the required
   `correctness` job) are called out and coordinated.
 

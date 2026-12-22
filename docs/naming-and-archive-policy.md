@@ -40,7 +40,7 @@ section 6).
 | Surface | Allowed naming | Examples |
 | --- | --- | --- |
 | Architecture decision records | Numbered ADR path, decision title, status, and date | [`adr/0004-dataset-promotion.md`](adr/0004-dataset-promotion.md), "Dataset promotion — plan, apply, rollback, and audit". Replaces `Bead:`/`Beads:` metadata and round labels with behavior-scoped `Scope:`/`Related:` text and behavior links. |
-| Release, API, schema, and protocol versions | Version/tag identifiers and published wire names; these are compatibility contracts | `v0.3.30`, `/api/v1/...`, "schema version 1", [`compatibility-binary-matrix.md`](compatibility-binary-matrix.md) release pairs, state schema versions. |
+| Release, API, schema, and protocol versions | Version/tag identifiers and published wire names; these are compatibility contracts | `v0.3.30`, `/api/v1/...`, "schema version 1", [`compatibility-binary-matrix.md`](contributing/compatibility-binary-matrix.md) release pairs, state schema versions. |
 | Product audit semantics | The word `audit` where it names a runtime record, log, trail, manifest, or bounded history | Mutation audit trail (`audit.go`, `<state>/audit/mutations.jsonl`), promotion audit manifest and audited override, federation bounded audit (`MaxAuditRecords`), identity/security audit stream, backup-schedule audit, document-intelligence audit chain. These names and schemas are product behavior, not development history. |
 | Regression assertions and behavior contracts | Test, benchmark, fixture, and doc names that state the invariant or scenario | `TestProducerDeletionCannotBypassPromotionValidation`, `TestRevisionChangeNeverServesStaleBytes`, `BenchmarkOperationsMatrix`, `historical-execution-regressions.md`, `promotion-quality-recovery-fixtures.md`. |
 | Product domain terms and proper names | Words that mean the running feature, a priority tier, a format, or a third-party product | Job phase (`phase_timeout_test.go`), worktree checkout, data batch, `P1`/`P2` priority tiers or PGM/PPM formats, `B2` Backblaze, `M1`/`M2` fixture payload strings, connector and cloud product names. |
@@ -101,7 +101,7 @@ Archive records are evidence, not contracts. Once filed they are frozen:
 preserve their historical terms, commit SHAs, dates, and observed results
 rather than rewriting them into behavior names. Corrections or follow-up
 evidence are new dated records. The
-[public/private boundary](security/public-private-boundary.md) still applies:
+[public/private boundary](contributing/public-private-boundary.md) still applies:
 never archive credentials, private endpoints, customer/business data, or
 personal data; keep that material out of the repository entirely.
 
@@ -142,15 +142,15 @@ coordination units, not independent find-and-replace passes. For every rename:
 
 - **Docs and anchors:** update every Markdown link and heading anchor, code
   comment, script, and doc cross-reference in the same change. A rename that
-  touches `docs/historical-execution-regressions.md` must update both the literal anchor
+  touches `docs/contributing/historical-execution-regressions.md` must update both the literal anchor
   in `scripts/check-lifecycle-docs-policy.sh` and
-  `docs/correctness-invariants.md`; run
+  `docs/architecture/correctness-invariants.md`; run
   `scripts/check-lifecycle-docs-policy.sh --static-only` when lifecycle/state
   or correctness docs change.
 - **Tests and selectors:** rename test files/functions together with the
   `Makefile` `-run` regexes, `.github/workflows/*.yml` selectors, and docs that
-  name them (for example `docs/release-qualification.md` and
-  `docs/correctness-invariants.md`). Keep the behavior covered by the test
+  name them (for example `docs/contributing/release-qualification.md` and
+  `docs/architecture/correctness-invariants.md`). Keep the behavior covered by the test
   unchanged.
 - **Make targets and CI jobs:** rename targets and jobs with every caller in
   `Makefile`, workflows, `scripts/release-check.sh`, and docs. A CI job rename
@@ -163,7 +163,7 @@ coordination units, not independent find-and-replace passes. For every rename:
   `scripts/qualification-matrix.sh --check`. When the compatibility matrix's
   `"bead"` field changes, update `scripts/compat-matrix.sh`,
   `scripts/compat-matrix-test.sh` allowed sets, testdata, and
-  [`compatibility-binary-matrix.md`](compatibility-binary-matrix.md) together.
+  [`compatibility-binary-matrix.md`](contributing/compatibility-binary-matrix.md) together.
 - **Benchmarks and budgets:** rename the benchmark function, workloads,
   artifact filenames, budget YAML (`scripts/benchmark-budgets/*.yaml`),
   scripts, docs, and anchors together; preserve date/commit/toolchain
@@ -222,7 +222,7 @@ private endpoints, personal data, or private tracker identifiers.
 
 | Term | Path/scope | Reason | Owner | Removal condition |
 | --- | --- | --- | --- | --- |
-| `"bead"` compatibility-matrix field | `scripts/compat-matrix.sh`, `scripts/compat-matrix-test.sh`, `testdata/compatibility/`, `docs/compatibility-binary-matrix.md` | Existing generated testdata and allowed-set assertion; must migrate atomically with schema/additivity decision | repository maintainer / B4 owner | Removed or replaced by behavior field (`caseGroup`/`matrixGroup`) with compatibility note |
+| `"bead"` compatibility-matrix field | `scripts/compat-matrix.sh`, `scripts/compat-matrix-test.sh`, `testdata/compatibility/`, `docs/contributing/compatibility-binary-matrix.md` | Existing generated testdata and allowed-set assertion; must migrate atomically with schema/additivity decision | repository maintainer / B4 owner | Removed or replaced by behavior field (`caseGroup`/`matrixGroup`) with compatibility note |
 | Legacy Make target aliases (`test-third-audit`, `test-fourth-audit`, `qualify-m10`, `qualify-m11`, `benchmark-m11`) and `M11_BENCH_TIMEOUT` | `Makefile` deprecated compatibility targets and `QUALIFICATION_BENCH_TIMEOUT` fallback | Temporary migration window for external release/operator scripts and release notes that still invoke the pre-migration audit/milestone target names; each alias warns and delegates to the behavior-named target | repository maintainer / B6 owner | Remove after one minor release once release notes announce the behavior-named targets and no external callers reference the old names (affected consumers: external release/operator scripts and notes) |
 | Archive historical terms | `docs/audits/archive/**` | Frozen engineering evidence, not active naming | repository maintainer | Permanent (archive is exempt from active naming sweeps) |
 
@@ -274,9 +274,9 @@ product surface:
 
 - [CONTRIBUTING.md](../CONTRIBUTING.md) — local development, docs policy gate,
   and public/private review.
-- [Public/private boundary policy](security/public-private-boundary.md) —
+- [Public/private boundary policy](contributing/public-private-boundary.md) —
   applies to active docs and the archive alike.
 - [Repository terminology inventory](audits/repository-terminology-inventory.md)
   — inventory of existing violations, behavior-name mapping, and batch order.
-- [Correctness invariants](correctness-invariants.md) — normative behavior
+- [Correctness invariants](architecture/correctness-invariants.md) — normative behavior
   contracts that audit records must link to, not replace.

@@ -1436,7 +1436,7 @@ type Job struct {
 	// Outcome models the independent execution, data-quality, and
 	// publication dimensions of the terminal job result. It is additive:
 	// legacy records without it decode as nil and readers derive the same
-	// dimensions from state/quality/output fields (see docs/quality-gates.md).
+	// dimensions from state/quality/output fields (see docs/reference/quality-gates.md).
 	Outcome *JobOutcome `json:"outcome,omitempty"`
 	// AssessmentID and AssessmentHash anchor the immutable terminal revision
 	// assessment persisted under <state>/assessments/<jobId>.json.

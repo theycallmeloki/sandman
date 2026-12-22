@@ -7,10 +7,10 @@
   side effects and external effects of user transforms.
 - Related: [`0001-input-binding-late-binding-replay.md`](0001-input-binding-late-binding-replay.md)
   (bindings, retarget identity, exact replay, manifests), [`0002-immutable-execution-plan.md`](0002-immutable-execution-plan.md)
-  (immutable plan and mode defaults), [correctness invariants](../correctness-invariants.md),
-  [reproduce and replay](../reproduce-replay.md), [backfill](../backfill.md),
-  [workflow invariants](../workflow-invariants.md),
-  [state ownership](../state-ownership.md).
+  (immutable plan and mode defaults), [correctness invariants](../architecture/correctness-invariants.md),
+  [reproduce and replay](../guides/reproduce-replay.md), [backfill](../guides/backfill.md),
+  [workflow invariants](../contributing/workflow-invariants.md),
+  [state ownership](../operations/state-ownership.md).
 
 ## Context
 
@@ -126,14 +126,14 @@ dispatch and shared by dispatch, restart recovery, and settlement.
 
 ## Related contracts
 
-- [Correctness invariants](../correctness-invariants.md): exact input-set
+- [Correctness invariants](../architecture/correctness-invariants.md): exact input-set
   semantics, failure propagation, historical execution isolation, frozen plans,
   and managed output commit behavior.
-- [Reproduce and replay](../reproduce-replay.md): replay modes, failed-only
+- [Reproduce and replay](../guides/reproduce-replay.md): replay modes, failed-only
   evidence, and transform external-write warning.
-- [Backfill](../backfill.md): accepted input policies, frozen plans, progress,
+- [Backfill](../guides/backfill.md): accepted input policies, frozen plans, progress,
   and cancellation.
-- [Workflow invariants](../workflow-invariants.md): cross-feature invariants
+- [Workflow invariants](../contributing/workflow-invariants.md): cross-feature invariants
   for replay, backfill, cache, watch, and promotion.
 - [ADR 0001](0001-input-binding-late-binding-replay.md) and
   [ADR 0002](0002-immutable-execution-plan.md): binding and plan contracts.

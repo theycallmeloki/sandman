@@ -7,7 +7,7 @@ import (
 
 // TraceSchemaVersion is the schema version of the stable JSON document
 // returned by `sandman trace` and GET /api/v1/datasets/trace. See
-// docs/trace.md for the field contract.
+// docs/guides/trace.md for the field contract.
 const TraceSchemaVersion = 1
 
 // TraceQuery selects one file path at one dataset revision and bounds the

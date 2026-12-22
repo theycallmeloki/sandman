@@ -24,7 +24,7 @@ func newPlanCmd() *cobra.Command {
 			"control-plane state without mutating anything. Reports new repositories,\n" +
 			"pipeline creates/updates with versions, missing secrets, resource\n" +
 			"requirements, affected downstream pipelines, and likely reprocessing.\n" +
-			"See docs/project-definition.md.",
+			"See docs/guides/project-definition.md.",
 		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,

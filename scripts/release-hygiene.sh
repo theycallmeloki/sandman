@@ -14,7 +14,7 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
-policy="docs/security/public-private-boundary.md"
+policy="docs/contributing/public-private-boundary.md"
 workflow=".github/workflows/security.yml"
 self="scripts/release-hygiene.sh"
 gitleaks_config=".gitleaks.toml"

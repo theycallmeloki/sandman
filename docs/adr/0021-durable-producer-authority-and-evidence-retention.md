@@ -9,11 +9,11 @@
   (promotion plan/apply/audit), [`0007-deep-consistency-check.md`](0007-deep-consistency-check.md)
   (read-only consistency graph and historical allowances), [`0009-revision-assessment.md`](0009-revision-assessment.md)
   (immutable per-job assessment), [`0010-reverse-provenance-index.md`](0010-reverse-provenance-index.md)
-  (derived provenance projection), [correctness invariants](../correctness-invariants.md),
-  [promotion](../promotion.md), [revision assessment](../revision-assessment.md),
-  [producer disposition design](../producer-disposition-design.md),
-  [storage retention](../storage-retention.md), [backup](../backup.md),
-  [deep check](../deep-check.md), [state ownership](../state-ownership.md).
+  (derived provenance projection), [correctness invariants](../architecture/correctness-invariants.md),
+  [promotion](../guides/promotion.md), [revision assessment](../guides/revision-assessment.md),
+  [producer disposition design](../architecture/producer-disposition-design.md),
+  [storage retention](../operations/storage-retention.md), [backup](../operations/backup.md),
+  [deep check](../operations/deep-check.md), [state ownership](../operations/state-ownership.md).
 
 ## Context
 
@@ -168,15 +168,15 @@ Corollaries:
 
 ## Related contracts
 
-- [Correctness invariants](../correctness-invariants.md): producer disposition
+- [Correctness invariants](../architecture/correctness-invariants.md): producer disposition
   authority, deletion/retention/GC rules, backup/restore, restart recovery,
   migration/refusal behavior, and diagnostics.
-- [Promotion](../promotion.md): plan/apply eligibility, overrides, and policy.
-- [Revision assessment](../revision-assessment.md) and
+- [Promotion](../guides/promotion.md): plan/apply eligibility, overrides, and policy.
+- [Revision assessment](../guides/revision-assessment.md) and
   [ADR 0009](0009-revision-assessment.md): per-job immutable assessment.
-- [Storage retention](../storage-retention.md), [backup](../backup.md), and
-  [state ownership](../state-ownership.md): lifecycle owners and protection.
-- [Deep check](../deep-check.md) and
+- [Storage retention](../operations/storage-retention.md), [backup](../operations/backup.md), and
+  [state ownership](../operations/state-ownership.md): lifecycle owners and protection.
+- [Deep check](../operations/deep-check.md) and
   [ADR 0007](0007-deep-consistency-check.md): read-only validation and
   allowances.
 - [Reverse provenance index](0010-reverse-provenance-index.md):

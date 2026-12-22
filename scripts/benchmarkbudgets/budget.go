@@ -88,7 +88,7 @@ type MetricRef struct {
 }
 
 // MetricsRecord mirrors the harness JSONL schema documented in
-// docs/benchmarks.md ("Structured metrics output").
+// docs/contributing/benchmarks.md ("Structured metrics output").
 type MetricsRecord struct {
 	SchemaVersion int                `json:"schemaVersion"`
 	Benchmark     string             `json:"benchmark"`

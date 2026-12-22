@@ -18,7 +18,7 @@ const (
 	CurrentFederationProtocol = 1
 	MinFederationProtocol     = 1
 
-	// Capability names from docs/federated-execution-and-remote-trust.md.
+	// Capability names from docs/architecture/federated-execution-and-remote-trust.md.
 	CapabilityFederationV1   = "federation.v1"
 	CapabilityLeases         = "federation.leases"
 	CapabilityResultStream   = "federation.resultStream"

@@ -22,7 +22,7 @@ import (
 // sync semantics: bounded/resumable complete listing scans, deterministic
 // manifests, streamed SHA-256 verification, content-addressed staging,
 // complete-scan delete inference, and provider-tagged checkpoints. See
-// docs/cloud-connector-abstraction.md and docs/cloud-object-storage-connectors.md.
+// docs/connectors/cloud-connector-abstraction.md and docs/connectors/cloud-object-storage-connectors.md.
 
 const (
 	defaultObjectMaxObjectBytes = int64(256 << 20)

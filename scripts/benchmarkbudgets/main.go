@@ -25,7 +25,7 @@ func usage(w io.Writer) {
 	_, _ = fmt.Fprint(w, `usage: check-benchmark-budgets --config FILE --metrics FILE [--metrics FILE...] [--fail-soft]
        check-benchmark-budgets --validate-config --config FILE [--config FILE...]
 
-Evaluate benchmark JSONL metrics (see docs/benchmarks.md "Structured metrics
+Evaluate benchmark JSONL metrics (see docs/contributing/benchmarks.md "Structured metrics
 output") against a machine-readable budget config (YAML or JSON).
 
 Flags:

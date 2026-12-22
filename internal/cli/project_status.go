@@ -25,7 +25,7 @@ func newProjectStatusCmd() *cobra.Command {
 			"explain hints, and open/interrupted transaction state. <project> is\n" +
 			"the path to the project definition file; the project name is read\n" +
 			"from its name field. Status only issues read requests and never\n" +
-			"mutates control-plane state. See docs/project-definition.md.",
+			"mutates control-plane state. See docs/guides/project-definition.md.",
 		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,

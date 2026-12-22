@@ -1,9 +1,9 @@
 # Full release-qualification benchmark budgets.
 #
-# Baseline source: docs/benchmark-baselines.md and testdata/benchmarks/*.jsonl
+# Baseline source: docs/contributing/benchmark-baselines.md and testdata/benchmarks/*.jsonl
 # captured 2026-12-17 on the reference host (AMD Ryzen Threadripper PRO 5955WX,
 # 32 logical CPUs, 436 GiB RAM, Linux 7.3.0-1004-oem, Go go1.26.5). BackfillScaling
-# values use the post-chunked-layout medians in docs/benchmarks.md because the
+# values use the post-chunked-layout medians in docs/contributing/benchmarks.md because the
 # 73b557c JSONL artifacts predate that harness change. IndexQuery baselines use
 # testdata/benchmarks/index-query-full-cd3f1a2.jsonl; operations benchmark
 # baselines use testdata/benchmarks/operations-full-b5ebb5a.jsonl

@@ -7,7 +7,7 @@
 #
 # Paths are resolved from the repository root (this script cd's there), so run
 # it from the repository root or pass absolute paths. See
-# docs/benchmarks.md "Regression budgets and release qualification".
+# docs/contributing/benchmarks.md "Regression budgets and release qualification".
 set -euo pipefail
 
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

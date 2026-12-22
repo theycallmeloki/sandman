@@ -11,7 +11,7 @@
 # This is a test-environment drill: it proves orchestration, drain/undrain
 # ordering, failure-independent staging, and rollback script behavior without
 # touching a real cluster. Real-cluster caveats are recorded in
-# docs/rollout-rollback-drill.md.
+# docs/contributing/rollout-rollback-drill.md.
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

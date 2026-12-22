@@ -20,7 +20,7 @@ func newContextCmd() *cobra.Command {
 		Short: "validate and evaluate evidence-bound context packs",
 		Long: "Context packs describe what a class of subject means, what evidence is\n" +
 			"required, and what would settle each gap. Evaluation is deterministic and\n" +
-			"offline; see docs/context-packs.md.",
+			"offline; see docs/guides/context-packs.md.",
 	}
 	cmd.AddCommand(newContextValidateCmd(), newContextListCmd(), newContextCoverageCmd(),
 		newContextClaimsCmd(), newContextTraceCmd())

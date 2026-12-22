@@ -23,7 +23,7 @@
 # notice while it is absent, rather than pretending a fake test covers it.
 # When the benchmark lands under that name the step runs it automatically;
 # if it lands under another name, update this workflow and
-# docs/correctness-invariants.md together.
+# docs/architecture/correctness-invariants.md together.
 
 name: Nightly correctness
 

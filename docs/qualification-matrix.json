@@ -14,15 +14,15 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/workflows.md"
+            "path": "docs/guides/workflows.md"
           },
           {
             "kind": "doc",
-            "path": "docs/json-contracts.md"
+            "path": "docs/reference/json-contracts.md"
           },
           {
             "kind": "doc",
-            "path": "docs/state-ownership.md"
+            "path": "docs/operations/state-ownership.md"
           }
         ],
         "L2": [
@@ -87,7 +87,7 @@
             "command": "go test -count=1 -run '^TestWorkflowE2EEmptyDirToDistributedPipeline$' ./internal/cli",
             "kind": "test",
             "name": "TestWorkflowE2EEmptyDirToDistributedPipeline",
-            "note": "Observed PASS 2026-12-21 in the real-binary CLI/daemon workflow run (docs/qualification-evidence.md E1).",
+            "note": "Observed PASS 2026-12-21 in the real-binary CLI/daemon workflow run (docs/contributing/qualification-evidence.md E1).",
             "path": "internal/cli/workflow_e2e_test.go"
           }
         ],
@@ -174,15 +174,15 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/workflows.md"
+            "path": "docs/guides/workflows.md"
           },
           {
             "kind": "doc",
-            "path": "docs/deadlines.md"
+            "path": "docs/reference/deadlines.md"
           },
           {
             "kind": "doc",
-            "path": "docs/lifecycle-models.md"
+            "path": "docs/architecture/lifecycle-models.md"
           }
         ],
         "L2": [
@@ -247,7 +247,7 @@
             "command": "go test -count=1 -run '^TestWorkflowE2EEmptyDirToDistributedPipeline$' ./internal/cli",
             "kind": "test",
             "name": "TestWorkflowE2EEmptyDirToDistributedPipeline",
-            "note": "Observed PASS 2026-12-21 in the real-binary CLI/daemon workflow run (docs/qualification-evidence.md E1).",
+            "note": "Observed PASS 2026-12-21 in the real-binary CLI/daemon workflow run (docs/contributing/qualification-evidence.md E1).",
             "path": "internal/cli/workflow_e2e_test.go"
           }
         ],
@@ -255,7 +255,7 @@
           {
             "command": "make test-lifecycle",
             "kind": "gate",
-            "path": "docs/lifecycle-models.md"
+            "path": "docs/architecture/lifecycle-models.md"
           },
           {
             "command": "go test -count=1 -run '^TestJobTimeout$' ./conformance",
@@ -279,14 +279,14 @@
             "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign.",
             "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21: one-cycle campaign succeeded; jobs/quality/daemonRestarts/retention/backups/promotion passed (totalMs=4371; docs/qualification-evidence.md E4).",
+            "note": "Observed PASS 2026-12-21: one-cycle campaign succeeded; jobs/quality/daemonRestarts/retention/backups/promotion passed (totalMs=4371; docs/contributing/qualification-evidence.md E4).",
             "path": "scripts/sustained-workload.sh"
           },
           {
             "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun.",
             "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign jobs check passed each cycle (pipelineJobMs=352/355/361; docs/qualification-evidence.md E15).",
+            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign jobs check passed each cycle (pipelineJobMs=352/355/361; docs/contributing/qualification-evidence.md E15).",
             "path": "scripts/sustained-workload.sh"
           },
           {
@@ -305,7 +305,7 @@
             "command": "make qualify-promotion-quality",
             "kind": "gate",
             "note": "Bounded promotion-quality qualification gate (promotion, quality, recovery, and revision-assessment fixtures plus promotion/operator surfaces) wired into CI correctness, nightly promotion-qualification, release promotion-qualification, release-qualify, and release-check.",
-            "path": "docs/promotion-quality-recovery-fixtures.md"
+            "path": "docs/contributing/promotion-quality-recovery-fixtures.md"
           }
         ]
       },
@@ -369,7 +369,7 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/quality-gates.md"
+            "path": "docs/reference/quality-gates.md"
           },
           {
             "kind": "schema",
@@ -451,14 +451,14 @@
             "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign.",
             "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21: one-cycle campaign quality check passed (qualityCheckMs=90; docs/qualification-evidence.md E4).",
+            "note": "Observed PASS 2026-12-21: one-cycle campaign quality check passed (qualityCheckMs=90; docs/contributing/qualification-evidence.md E4).",
             "path": "scripts/sustained-workload.sh"
           },
           {
             "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun.",
             "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign quality check passed each cycle (qualityCheckMs=12/13/12; docs/qualification-evidence.md E15).",
+            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign quality check passed each cycle (qualityCheckMs=12/13/12; docs/contributing/qualification-evidence.md E15).",
             "path": "scripts/sustained-workload.sh"
           },
           {
@@ -483,7 +483,7 @@
             "command": "make qualify-promotion-quality",
             "kind": "gate",
             "note": "Bounded promotion-quality qualification gate covers zero-datum, outcome-dimension, managed-commit, and deadline-precedence fixtures.",
-            "path": "docs/promotion-quality-recovery-fixtures.md"
+            "path": "docs/contributing/promotion-quality-recovery-fixtures.md"
           }
         ]
       },
@@ -548,7 +548,7 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/reproduce-replay.md"
+            "path": "docs/guides/reproduce-replay.md"
           },
           {
             "kind": "adr",
@@ -556,7 +556,7 @@
           },
           {
             "kind": "doc",
-            "path": "docs/job-compare.md"
+            "path": "docs/guides/job-compare.md"
           }
         ],
         "L2": [
@@ -677,7 +677,7 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/backfill.md"
+            "path": "docs/guides/backfill.md"
           },
           {
             "kind": "adr",
@@ -740,7 +740,7 @@
           {
             "caveat": "Measured 100k item sample and 3-update lifecycle sample on tmpfs; full 100k lifecycle is extrapolated, not measured.",
             "command": "go test . -run '^$' -bench '^BenchmarkBackfillScaling$' -benchtime=1x -count=3",
-            "doc": "docs/benchmarks.md",
+            "doc": "docs/contributing/benchmarks.md",
             "kind": "benchmark",
             "name": "BenchmarkBackfillScaling",
             "path": "backfill_scaling_bench_test.go"
@@ -807,11 +807,11 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/promotion.md"
+            "path": "docs/guides/promotion.md"
           },
           {
             "kind": "doc",
-            "path": "docs/revision-assessment.md"
+            "path": "docs/guides/revision-assessment.md"
           },
           {
             "kind": "adr",
@@ -887,14 +887,14 @@
             "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign.",
             "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21: one-cycle campaign promotion plan/apply/inspect passed (promotionMs=556; docs/qualification-evidence.md E4).",
+            "note": "Observed PASS 2026-12-21: one-cycle campaign promotion plan/apply/inspect passed (promotionMs=556; docs/contributing/qualification-evidence.md E4).",
             "path": "scripts/sustained-workload.sh"
           },
           {
             "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun.",
             "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign promotion plan/apply/inspect passed each cycle (promotionMs=55/53/59; docs/qualification-evidence.md E15).",
+            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign promotion plan/apply/inspect passed each cycle (promotionMs=55/53/59; docs/contributing/qualification-evidence.md E15).",
             "path": "scripts/sustained-workload.sh"
           },
           {
@@ -919,7 +919,7 @@
             "command": "make qualify-promotion-quality",
             "kind": "gate",
             "note": "Bounded promotion-quality qualification gate covers producer eligibility, durable quality evidence, revision-assessment promotion consumption, destination policy, and audited override fixtures.",
-            "path": "docs/promotion-quality-recovery-fixtures.md"
+            "path": "docs/contributing/promotion-quality-recovery-fixtures.md"
           }
         ],
         "L5": [
@@ -927,12 +927,12 @@
             "caveat": "Single-host process-backend loopback sandbox, sandbox-sized state; setup/polling/teardown excluded; manual/stopwatch rollback and extended promotion workflows remain explicit limitations.",
             "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 3 --captured-at 2026-12-21T16:10:00Z --output testdata/qualification/clean-env-2026-12-21-cd3f1a2.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; promotion metric median 76ms (samples 76/73/77) with completed/branchMoved/destination-head verification (docs/qualification-evidence.md E18).",
+            "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; promotion metric median 76ms (samples 76/73/77) with completed/branchMoved/destination-head verification (docs/contributing/qualification-evidence.md E18).",
             "path": "scripts/qualify-clean-env.sh"
           },
           {
             "caveat": "Timings are three-sample observations on one host, not thresholds; artifact covers the baseline promotion workflow only.",
-            "doc": "docs/clean-environment-qualification.md",
+            "doc": "docs/contributing/clean-environment-qualification.md",
             "kind": "baseline",
             "note": "Checked-in schemaVersion 1 measurement artifact with commit/worktree/binary/host/toolchain provenance; claims l5OperatorQualified=false/l6ReleaseQualified=false (runner does not promote).",
             "path": "testdata/qualification/clean-env-2026-12-21-cd3f1a2.json"
@@ -940,12 +940,12 @@
           {
             "kind": "doc",
             "note": "Rollback procedure, downstream none/recompute/restore policies, verification, and failure handling.",
-            "path": "docs/rollback-runbook.md"
+            "path": "docs/operations/rollback-runbook.md"
           },
           {
             "kind": "doc",
             "note": "Explicit manual/stopwatch procedure for promotion rollback/downstream recompute and multi-day sustained workload.",
-            "path": "docs/operator-experience-metrics.md"
+            "path": "docs/contributing/operator-experience-metrics.md"
           }
         ]
       },
@@ -982,7 +982,7 @@
           "L6": 0
         },
         "gaps": [
-          "L5 manual-only limitation: promotion rollback/downstream recompute and blocked/override extended workflows remain manual/stopwatch (docs/operator-experience-metrics.md).",
+          "L5 manual-only limitation: promotion rollback/downstream recompute and blocked/override extended workflows remain manual/stopwatch (docs/contributing/operator-experience-metrics.md).",
           "L6: no feature-level release qualification signoff is recorded."
         ],
         "levelStatus": {
@@ -1013,15 +1013,15 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/quickstart.md"
+            "path": "docs/getting-started/quickstart.md"
           },
           {
             "kind": "doc",
-            "path": "docs/local-workflows.md"
+            "path": "docs/getting-started/local-workflows.md"
           },
           {
             "kind": "doc",
-            "path": "docs/project-definition.md"
+            "path": "docs/guides/project-definition.md"
           },
           {
             "kind": "adr",
@@ -1060,7 +1060,7 @@
             "command": "go test -count=1 -run '^TestWorkflowE2EEmptyDirToDistributedPipeline$' ./internal/cli",
             "kind": "test",
             "name": "TestWorkflowE2EEmptyDirToDistributedPipeline",
-            "note": "Observed PASS 2026-12-21 with the real CLI binary, local dev daemon, and second loopback control plane + worker (docs/qualification-evidence.md E1/E3).",
+            "note": "Observed PASS 2026-12-21 with the real CLI binary, local dev daemon, and second loopback control plane + worker (docs/contributing/qualification-evidence.md E1/E3).",
             "path": "internal/cli/workflow_e2e_test.go"
           },
           {
@@ -1099,7 +1099,7 @@
             "caveat": "Single isolated loopback process-backend sample; setup/polling/teardown excluded; manual stopwatch areas and unrun environments remain gaps.",
             "command": "scripts/operator-experience-baseline.sh",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21 via scripts/qualify-clean-env.sh --samples 1: 6/6 metrics and 15/15 operator commands verified (time_to_first_run=4653ms, queue=244ms, failed_datum=122ms, recovery=205ms, promotion=565ms, restore=404ms; docs/qualification-evidence.md E3).",
+            "note": "Observed PASS 2026-12-21 via scripts/qualify-clean-env.sh --samples 1: 6/6 metrics and 15/15 operator commands verified (time_to_first_run=4653ms, queue=244ms, failed_datum=122ms, recovery=205ms, promotion=565ms, restore=404ms; docs/contributing/qualification-evidence.md E3).",
             "path": "scripts/operator-experience-baseline.sh"
           }
         ],
@@ -1108,12 +1108,12 @@
             "caveat": "Single-host process-backend loopback sandbox; setup/polling/teardown excluded; full Docker quickstart and distributed remote worker remain manual/stopwatch.",
             "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 3 --captured-at 2026-12-21T16:10:00Z --output testdata/qualification/clean-env-2026-12-21-cd3f1a2.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; time_to_first_run median 278ms (samples 271/279/278) with init/validate/local-dev success and cleanup verified (docs/qualification-evidence.md E18).",
+            "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; time_to_first_run median 278ms (samples 271/279/278) with init/validate/local-dev success and cleanup verified (docs/contributing/qualification-evidence.md E18).",
             "path": "scripts/qualify-clean-env.sh"
           },
           {
             "caveat": "Timings are three-sample observations on one host, not thresholds; artifact substitutes process backend for Docker.",
-            "doc": "docs/clean-environment-qualification.md",
+            "doc": "docs/contributing/clean-environment-qualification.md",
             "kind": "baseline",
             "note": "Checked-in schemaVersion 1 measurement artifact with commit/worktree/binary/host/toolchain provenance; claims l5OperatorQualified=false/l6ReleaseQualified=false (runner does not promote).",
             "path": "testdata/qualification/clean-env-2026-12-21-cd3f1a2.json"
@@ -1121,17 +1121,17 @@
           {
             "kind": "doc",
             "note": "Operator quickstart/init/validate/dev and distributed workflow.",
-            "path": "docs/quickstart.md"
+            "path": "docs/getting-started/quickstart.md"
           },
           {
             "kind": "doc",
             "note": "Local project workflow and dev-mode runbook.",
-            "path": "docs/local-workflows.md"
+            "path": "docs/getting-started/local-workflows.md"
           },
           {
             "kind": "doc",
             "note": "Explicit manual/stopwatch procedures for full Docker quickstart, interactive init prompt, distributed remote worker, and first-time install/build.",
-            "path": "docs/operator-experience-metrics.md"
+            "path": "docs/contributing/operator-experience-metrics.md"
           }
         ]
       },
@@ -1166,7 +1166,7 @@
           "L6": 0
         },
         "gaps": [
-          "L5 manual-only limitation: full Docker/container quickstart, interactive init prompt, second distributed control plane/remote worker, and first-time install/build remain manual/stopwatch (docs/operator-experience-metrics.md).",
+          "L5 manual-only limitation: full Docker/container quickstart, interactive init prompt, second distributed control plane/remote worker, and first-time install/build remain manual/stopwatch (docs/contributing/operator-experience-metrics.md).",
           "L6: no feature-level release qualification signoff for the operator quickstart record is committed."
         ],
         "levelStatus": {
@@ -1197,15 +1197,15 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/backup.md"
+            "path": "docs/operations/backup.md"
           },
           {
             "kind": "doc",
-            "path": "docs/runbook-operations.md"
+            "path": "docs/operations/runbook-operations.md"
           },
           {
             "kind": "doc",
-            "path": "docs/state-ownership.md"
+            "path": "docs/operations/state-ownership.md"
           }
         ],
         "L2": [
@@ -1240,7 +1240,7 @@
             "command": "go test -count=1 -run '^TestBackupRestoreRoundTrip$' ./conformance",
             "kind": "test",
             "name": "TestBackupRestoreRoundTrip",
-            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).",
+            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/contributing/qualification-evidence.md E2).",
             "path": "conformance/backup_test.go"
           },
           {
@@ -1296,7 +1296,7 @@
           {
             "caveat": "Smoke baseline measured; full profile requires ext4 qualification runner.",
             "command": "scripts/benchmarks.sh --mode smoke --bench '^BenchmarkBackupWithCAS$'",
-            "doc": "docs/benchmarks.md",
+            "doc": "docs/contributing/benchmarks.md",
             "kind": "benchmark",
             "name": "BenchmarkBackupWithCAS",
             "path": "recovery_bench_test.go"
@@ -1305,14 +1305,14 @@
             "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign.",
             "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21: one-cycle campaign backup/verify passed (backupMs=278; docs/qualification-evidence.md E4).",
+            "note": "Observed PASS 2026-12-21: one-cycle campaign backup/verify passed (backupMs=278; docs/contributing/qualification-evidence.md E4).",
             "path": "scripts/sustained-workload.sh"
           },
           {
             "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun.",
             "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign backup/verify passed each cycle (backupMs=30/35/42; docs/qualification-evidence.md E15).",
+            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign backup/verify passed each cycle (backupMs=30/35/42; docs/contributing/qualification-evidence.md E15).",
             "path": "scripts/sustained-workload.sh"
           },
           {
@@ -1320,14 +1320,14 @@
             "command": "CGO_ENABLED=0 go test -count=1 -run '^TestBackupRestoreDaemonStartupReconcileServeReplay$' .",
             "kind": "test",
             "name": "TestBackupRestoreDaemonStartupReconcileServeReplay",
-            "note": "Observed PASS 2026-12-21 in the bounded backup/restore startup test (docs/qualification-evidence.md E19).",
+            "note": "Observed PASS 2026-12-21 in the bounded backup/restore startup test (docs/contributing/qualification-evidence.md E19).",
             "path": "backup_properties_test.go"
           },
           {
             "command": "make qualify-promotion-quality",
             "kind": "gate",
             "note": "Bounded promotion-quality qualification gate covers backup semantic-consistency and concurrent finish/capture fixtures.",
-            "path": "docs/promotion-quality-recovery-fixtures.md"
+            "path": "docs/contributing/promotion-quality-recovery-fixtures.md"
           }
         ],
         "L5": [
@@ -1335,12 +1335,12 @@
             "caveat": "Single-host process-backend loopback sandbox, sandbox-sized state; setup/polling/teardown excluded; live restore and off-host copy remain manual/stopwatch.",
             "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 3 --captured-at 2026-12-21T16:10:00Z --output testdata/qualification/clean-env-2026-12-21-cd3f1a2.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; restore metric median 85ms (samples 85/85/85) with backup created, verify_ok, restore_drill success, stateInventoryOk true and 0 invalid records (docs/qualification-evidence.md E18).",
+            "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; restore metric median 85ms (samples 85/85/85) with backup created, verify_ok, restore_drill success, stateInventoryOk true and 0 invalid records (docs/contributing/qualification-evidence.md E18).",
             "path": "scripts/qualify-clean-env.sh"
           },
           {
             "caveat": "Timings are three-sample observations on one host, not thresholds; artifact covers small sandbox state only.",
-            "doc": "docs/clean-environment-qualification.md",
+            "doc": "docs/contributing/clean-environment-qualification.md",
             "kind": "baseline",
             "note": "Checked-in schemaVersion 1 measurement artifact with commit/worktree/binary/host/toolchain provenance; claims l5OperatorQualified=false/l6ReleaseQualified=false (runner does not promote).",
             "path": "testdata/qualification/clean-env-2026-12-21-cd3f1a2.json"
@@ -1348,24 +1348,24 @@
           {
             "kind": "doc",
             "note": "Backup, verification, semantic verification, restore drill, and restore procedure.",
-            "path": "docs/backup.md"
+            "path": "docs/operations/backup.md"
           },
           {
             "kind": "doc",
             "note": "Mandatory pre-upgrade backup and restore rollback procedure across migration boundaries.",
-            "path": "docs/upgrade-recovery.md"
+            "path": "docs/operations/upgrade-recovery.md"
           },
           {
             "kind": "doc",
             "note": "Explicit manual/stopwatch procedures for live restore (stop/extract/start/check) and off-host archive copy.",
-            "path": "docs/operator-experience-metrics.md"
+            "path": "docs/contributing/operator-experience-metrics.md"
           },
           {
             "caveat": "In-process test fixture; scheduled/corrupt archive paths, not live restore.",
             "command": "CGO_ENABLED=0 go test -count=1 -run '^TestScheduledBackupArtifactPassesRestoreDrillAndVerify$' .",
             "kind": "test",
             "name": "TestScheduledBackupArtifactPassesRestoreDrillAndVerify",
-            "note": "Observed PASS 2026-12-21 in the restore-drill verification tests (docs/qualification-evidence.md E19).",
+            "note": "Observed PASS 2026-12-21 in the restore-drill verification tests (docs/contributing/qualification-evidence.md E19).",
             "path": "backup_restore_drill_test.go"
           }
         ]
@@ -1404,7 +1404,7 @@
           "L6": 0
         },
         "gaps": [
-          "L5 manual-only limitation: live stop/extract/start restore, off-host archive copy, and production-sized backup timing remain manual/stopwatch (docs/operator-experience-metrics.md).",
+          "L5 manual-only limitation: live stop/extract/start restore, off-host archive copy, and production-sized backup timing remain manual/stopwatch (docs/contributing/operator-experience-metrics.md).",
           "L6: no feature-level release qualification signoff is committed."
         ],
         "levelStatus": {
@@ -1435,19 +1435,19 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/storage-retention.md"
+            "path": "docs/operations/storage-retention.md"
           },
           {
             "kind": "doc",
-            "path": "docs/disk-pressure.md"
+            "path": "docs/operations/disk-pressure.md"
           },
           {
             "kind": "doc",
-            "path": "docs/capacity-planning.md"
+            "path": "docs/operations/capacity-planning.md"
           },
           {
             "kind": "doc",
-            "path": "docs/runbook-alerts.md"
+            "path": "docs/operations/runbook-alerts.md"
           }
         ],
         "L2": [
@@ -1506,7 +1506,7 @@
           {
             "caveat": "Smoke and 100k tmpfs override measured; full 1M terminal-directory target remains unrun.",
             "command": "scripts/benchmarks.sh --mode smoke --bench '^BenchmarkRetentionSweep$'",
-            "doc": "docs/benchmarks.md",
+            "doc": "docs/contributing/benchmarks.md",
             "kind": "benchmark",
             "name": "BenchmarkRetentionSweep",
             "path": "recovery_bench_test.go"
@@ -1515,14 +1515,14 @@
             "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign.",
             "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21: one-cycle campaign retention plan/apply passed (retentionMs=266; docs/qualification-evidence.md E4).",
+            "note": "Observed PASS 2026-12-21: one-cycle campaign retention plan/apply passed (retentionMs=266; docs/contributing/qualification-evidence.md E4).",
             "path": "scripts/sustained-workload.sh"
           },
           {
             "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun.",
             "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign retention plan/apply passed each cycle (retentionMs=27/31/32; docs/qualification-evidence.md E15).",
+            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign retention plan/apply passed each cycle (retentionMs=27/31/32; docs/contributing/qualification-evidence.md E15).",
             "path": "scripts/sustained-workload.sh"
           }
         ]
@@ -1588,19 +1588,19 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/recovery-indexes.md"
+            "path": "docs/operations/recovery-indexes.md"
           },
           {
             "kind": "doc",
-            "path": "docs/correctness-invariants.md"
+            "path": "docs/architecture/correctness-invariants.md"
           },
           {
             "kind": "doc",
-            "path": "docs/lifecycle-models.md"
+            "path": "docs/architecture/lifecycle-models.md"
           },
           {
             "kind": "doc",
-            "path": "docs/migrations.md"
+            "path": "docs/operations/migrations.md"
           }
         ],
         "L2": [
@@ -1629,7 +1629,7 @@
             "command": "go test -count=1 -run '^TestMidFlightJobRecordedFailedOnRestart$' ./conformance",
             "kind": "test",
             "name": "TestMidFlightJobRecordedFailedOnRestart",
-            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).",
+            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/contributing/qualification-evidence.md E2).",
             "path": "conformance/lifecycle_test.go"
           },
           {
@@ -1637,7 +1637,7 @@
             "command": "go test -count=1 -run '^TestRestartKeepsDataAndPipelines$' ./conformance",
             "kind": "test",
             "name": "TestRestartKeepsDataAndPipelines",
-            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).",
+            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/contributing/qualification-evidence.md E2).",
             "path": "conformance/lifecycle_test.go"
           },
           {
@@ -1669,20 +1669,20 @@
           {
             "command": "make test-lifecycle",
             "kind": "gate",
-            "path": "docs/lifecycle-models.md"
+            "path": "docs/architecture/lifecycle-models.md"
           },
           {
             "caveat": "Bounded one-cycle process-backend smoke on a single host, not a multi-day sustained campaign.",
             "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 1 --interval 0s --report <tmp>/sw-report.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21: one-cycle campaign daemon restart passed with output/state preserved (daemonRestartMs=1103; docs/qualification-evidence.md E4).",
+            "note": "Observed PASS 2026-12-21: one-cycle campaign daemon restart passed with output/state preserved (daemonRestartMs=1103; docs/contributing/qualification-evidence.md E4).",
             "path": "scripts/sustained-workload.sh"
           },
           {
             "caveat": "Bounded three-cycle process-backend single-host campaign; multi-day campaign unrun.",
             "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign daemon restart preserved state/output each cycle (daemonRestartMs=163/162/162; docs/qualification-evidence.md E15).",
+            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: three-cycle bounded campaign daemon restart preserved state/output each cycle (daemonRestartMs=163/162/162; docs/contributing/qualification-evidence.md E15).",
             "path": "scripts/sustained-workload.sh"
           },
           {
@@ -1690,7 +1690,7 @@
             "command": "CGO_ENABLED=0 go test -count=1 ./internal/migrations",
             "kind": "test",
             "name": "TestInterruptedMigrationRecoveryForEveryFamily",
-            "note": "Observed PASS 2026-12-21 (ok sandman/internal/migrations 0.747s; docs/qualification-evidence.md E17).",
+            "note": "Observed PASS 2026-12-21 (ok sandman/internal/migrations 0.747s; docs/contributing/qualification-evidence.md E17).",
             "path": "internal/migrations/migrations_test.go"
           },
           {
@@ -1698,7 +1698,7 @@
             "command": "CGO_ENABLED=0 go test -count=1 -run '^TestBackupRestoreDaemonStartupReconcileServeReplay$' .",
             "kind": "test",
             "name": "TestBackupRestoreDaemonStartupReconcileServeReplay",
-            "note": "Observed PASS 2026-12-21 in the bounded backup/restore startup test (docs/qualification-evidence.md E19).",
+            "note": "Observed PASS 2026-12-21 in the bounded backup/restore startup test (docs/contributing/qualification-evidence.md E19).",
             "path": "backup_properties_test.go"
           },
           {
@@ -1717,7 +1717,7 @@
             "command": "make qualify-promotion-quality",
             "kind": "gate",
             "note": "Bounded promotion-quality qualification gate covers managed output-commit startup recovery and non-destructive lifecycle fixtures.",
-            "path": "docs/promotion-quality-recovery-fixtures.md"
+            "path": "docs/contributing/promotion-quality-recovery-fixtures.md"
           }
         ],
         "L5": [
@@ -1725,12 +1725,12 @@
             "caveat": "Single-host process-backend loopback sandbox; setup/polling/teardown excluded; full live crash/restart recovery remains manual/in-process.",
             "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 3 --captured-at 2026-12-21T16:10:00Z --output testdata/qualification/clean-env-2026-12-21-cd3f1a2.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; recovery metric median 35ms (samples 35/33/38) with stale-head refusal, rebased=true, finished commit preserving id and branch head verified (docs/qualification-evidence.md E18).",
+            "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; recovery metric median 35ms (samples 35/33/38) with stale-head refusal, rebased=true, finished commit preserving id and branch head verified (docs/contributing/qualification-evidence.md E18).",
             "path": "scripts/qualify-clean-env.sh"
           },
           {
             "caveat": "Timings are three-sample observations on one host, not thresholds; artifact covers stale-head recovery workflow only.",
-            "doc": "docs/clean-environment-qualification.md",
+            "doc": "docs/contributing/clean-environment-qualification.md",
             "kind": "baseline",
             "note": "Checked-in schemaVersion 1 measurement artifact with commit/worktree/binary/host/toolchain provenance; claims l5OperatorQualified=false/l6ReleaseQualified=false (runner does not promote).",
             "path": "testdata/qualification/clean-env-2026-12-21-cd3f1a2.json"
@@ -1738,23 +1738,23 @@
           {
             "kind": "doc",
             "note": "Recovery index, journal, and reconciliation contracts.",
-            "path": "docs/recovery-indexes.md"
+            "path": "docs/operations/recovery-indexes.md"
           },
           {
             "kind": "doc",
             "note": "Interrupted-migration diagnostics, recovery, validation, and restore rollback procedure.",
-            "path": "docs/upgrade-recovery.md"
+            "path": "docs/operations/upgrade-recovery.md"
           },
           {
             "kind": "doc",
             "note": "Explicit manual/stopwatch procedure for live crash/restart recovery and multi-day sustained workload.",
-            "path": "docs/operator-experience-metrics.md"
+            "path": "docs/contributing/operator-experience-metrics.md"
           },
           {
             "caveat": "Bounded three-cycle process-backend campaign on one host; multi-day campaign unrun.",
             "command": "SANDMAN_BIN=<sandman> scripts/sustained-workload.sh --state-dir <tmp>/sw-state --cycles 2 --interval 0s --report <tmp>/sw-report-two.json; scripts/sustained-workload.sh --state-dir <tmp>/sw-state --resume --cycles 3 --interval 0s --report <tmp>/sw-report-three.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21: three-cycle bounded campaign daemon-restart check passed each cycle (docs/qualification-evidence.md E15).",
+            "note": "Observed PASS 2026-12-21: three-cycle bounded campaign daemon-restart check passed each cycle (docs/contributing/qualification-evidence.md E15).",
             "path": "scripts/sustained-workload.sh"
           }
         ]
@@ -1791,7 +1791,7 @@
           "L6": 0
         },
         "gaps": [
-          "L5 manual-only limitation: full live crash/restart recovery, live restore, and multi-day soak remain manual/stopwatch (docs/operator-experience-metrics.md).",
+          "L5 manual-only limitation: full live crash/restart recovery, live restore, and multi-day soak remain manual/stopwatch (docs/contributing/operator-experience-metrics.md).",
           "L6: lifecycle/crash evidence is gated in CI/release-qualify, but no feature-level release signoff is recorded."
         ],
         "levelStatus": {
@@ -1822,19 +1822,19 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/compatibility.md"
+            "path": "docs/reference/compatibility.md"
           },
           {
             "kind": "doc",
-            "path": "docs/compatibility-binary-matrix.md"
+            "path": "docs/contributing/compatibility-binary-matrix.md"
           },
           {
             "kind": "doc",
-            "path": "docs/upgrade-recovery.md"
+            "path": "docs/operations/upgrade-recovery.md"
           },
           {
             "kind": "doc",
-            "path": "docs/migrations.md"
+            "path": "docs/operations/migrations.md"
           }
         ],
         "L2": [
@@ -1854,7 +1854,7 @@
             "caveat": "Offline self-test uses file:// fake release assets and stub binaries; does not download real releases.",
             "command": "scripts/compat-matrix-test.sh",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21: full matrix lifecycle/results, cache lifecycle, and tampered asset rejection validated (5m43.508s; docs/qualification-evidence.md E12).",
+            "note": "Observed PASS 2026-12-21: full matrix lifecycle/results, cache lifecycle, and tampered asset rejection validated (5m43.508s; docs/contributing/qualification-evidence.md E12).",
             "path": "scripts/compat-matrix-test.sh"
           }
         ],
@@ -1876,7 +1876,7 @@
             "command": "go test -count=1 -run '^TestCompatibilityMatrix' .",
             "kind": "test",
             "name": "TestCompatibilityMatrixExpectedOutcomes",
-            "note": "Observed PASS 2026-12-21: full compatibility contract matrix passed in 6.015s (docs/qualification-evidence.md E9).",
+            "note": "Observed PASS 2026-12-21: full compatibility contract matrix passed in 6.015s (docs/contributing/qualification-evidence.md E9).",
             "path": "compatibility_matrix_test.go"
           }
         ],
@@ -1897,7 +1897,7 @@
             "caveat": "Recorded observation is v0.3.30/v0.3.31, not current v0.3.42; not re-run in the worker because Docker/release assets were unavailable.",
             "command": "make test-compatibility-releases",
             "kind": "script",
-            "note": "Network-dependent pinned-release matrix is opt-in; recorded observation testdata/compatibility/binary-matrix-observed-v0.3.30-v0.3.31.json (2026-12-19, linux-amd64: 43 cases, 33 pass, 8 expected-fail, 2 unsupported, 0 mismatches; docs/qualification-evidence.md E11). Offline stub self-test is deterministic.",
+            "note": "Network-dependent pinned-release matrix is opt-in; recorded observation testdata/compatibility/binary-matrix-observed-v0.3.30-v0.3.31.json (2026-12-19, linux-amd64: 43 cases, 33 pass, 8 expected-fail, 2 unsupported, 0 mismatches; docs/contributing/qualification-evidence.md E11). Offline stub self-test is deterministic.",
             "path": "scripts/compat-matrix.sh"
           },
           {
@@ -1905,7 +1905,7 @@
             "command": "CGO_ENABLED=0 go test -count=1 ./internal/migrations",
             "kind": "test",
             "name": "TestInterruptedMigrationRecoveryForEveryFamily",
-            "note": "Observed PASS 2026-12-21 (ok sandman/internal/migrations 0.747s; docs/qualification-evidence.md E17).",
+            "note": "Observed PASS 2026-12-21 (ok sandman/internal/migrations 0.747s; docs/contributing/qualification-evidence.md E17).",
             "path": "internal/migrations/migrations_test.go"
           },
           {
@@ -1913,14 +1913,14 @@
             "command": "CGO_ENABLED=0 go test -count=1 -run '^TestCurrentBackupPreservesMetadataRegistryAndLegacyVerifier$' .",
             "kind": "test",
             "name": "TestCurrentBackupPreservesMetadataRegistryAndLegacyVerifier",
-            "note": "Observed PASS 2026-12-21 in the metadata fixture compatibility subset (ok sandman 0.150s; docs/qualification-evidence.md E17).",
+            "note": "Observed PASS 2026-12-21 in the metadata fixture compatibility subset (ok sandman 0.150s; docs/contributing/qualification-evidence.md E17).",
             "path": "metadata_migrations_test.go"
           },
           {
             "caveat": "Stub kubectl/docker/sandman environment; not a live cluster or retained old binary.",
             "command": "scripts/rollout-rollback-drill.sh",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: stub-fleet upgrade/rollback orchestration and mixed-version wire probe passed (upgrade=246ms, rollback=254ms, wall=9590ms; docs/qualification-evidence.md E16).",
+            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: stub-fleet upgrade/rollback orchestration and mixed-version wire probe passed (upgrade=246ms, rollback=254ms, wall=9590ms; docs/contributing/qualification-evidence.md E16).",
             "path": "scripts/rollout-rollback-drill.sh"
           }
         ]
@@ -1984,27 +1984,27 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/runbook-operations.md"
+            "path": "docs/operations/runbook-operations.md"
           },
           {
             "kind": "doc",
-            "path": "docs/runbook-alerts.md"
+            "path": "docs/operations/runbook-alerts.md"
           },
           {
             "kind": "doc",
-            "path": "docs/metrics.md"
+            "path": "docs/operations/metrics.md"
           },
           {
             "kind": "doc",
-            "path": "docs/deep-check.md"
+            "path": "docs/operations/deep-check.md"
           },
           {
             "kind": "doc",
-            "path": "docs/trace.md"
+            "path": "docs/guides/trace.md"
           },
           {
             "kind": "doc",
-            "path": "docs/artifacts-cli.md"
+            "path": "docs/guides/artifacts-cli.md"
           }
         ],
         "L2": [
@@ -2057,7 +2057,7 @@
             "command": "go test -count=1 -run '^TestMetricsEndpoint$' ./conformance",
             "kind": "test",
             "name": "TestMetricsEndpoint",
-            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).",
+            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/contributing/qualification-evidence.md E2).",
             "path": "conformance/metrics_test.go"
           }
         ],
@@ -2090,7 +2090,7 @@
             "caveat": "Single loopback process-backend sample; interactive dashboard/web UI remains manual/stopwatch.",
             "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 1 --captured-at 2026-12-21T00:00:00Z --output <file>",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21: queue_diagnosis and failed_datum_identification CLI workflows verified in the isolated sample (queue=244ms, failed_datum=122ms; docs/qualification-evidence.md E3).",
+            "note": "Observed PASS 2026-12-21: queue_diagnosis and failed_datum_identification CLI workflows verified in the isolated sample (queue=244ms, failed_datum=122ms; docs/contributing/qualification-evidence.md E3).",
             "path": "scripts/qualify-clean-env.sh"
           }
         ],
@@ -2099,12 +2099,12 @@
             "caveat": "Single-host process-backend loopback sandbox; setup/polling/teardown excluded; interactive dashboard/web UI and human reading time remain manual/stopwatch.",
             "command": "scripts/qualify-clean-env.sh --bin <sandman> --samples 3 --captured-at 2026-12-21T16:10:00Z --output testdata/qualification/clean-env-2026-12-21-cd3f1a2.json",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; queue_diagnosis median 32ms (samples 35/32/32) with queued/running/blocker verified and failed_datum_identification median 32ms (samples 31/32/32) with 1 failed datum and c.txt identified (docs/qualification-evidence.md E18).",
+            "note": "Observed PASS 2026-12-21: 3 isolated samples, 15/15 operator commands, 6/6 metrics verified; queue_diagnosis median 32ms (samples 35/32/32) with queued/running/blocker verified and failed_datum_identification median 32ms (samples 31/32/32) with 1 failed datum and c.txt identified (docs/contributing/qualification-evidence.md E18).",
             "path": "scripts/qualify-clean-env.sh"
           },
           {
             "caveat": "Timings are three-sample observations on one host, not thresholds; artifact covers CLI diagnosis workflows only.",
-            "doc": "docs/clean-environment-qualification.md",
+            "doc": "docs/contributing/clean-environment-qualification.md",
             "kind": "baseline",
             "note": "Checked-in schemaVersion 1 measurement artifact with commit/worktree/binary/host/toolchain provenance; claims l5OperatorQualified=false/l6ReleaseQualified=false (runner does not promote).",
             "path": "testdata/qualification/clean-env-2026-12-21-cd3f1a2.json"
@@ -2112,17 +2112,17 @@
           {
             "kind": "doc",
             "note": "Operator diagnosis, recovery, backup/restore, and upgrade/rollback runbook index.",
-            "path": "docs/runbook-operations.md"
+            "path": "docs/operations/runbook-operations.md"
           },
           {
             "kind": "doc",
             "note": "Alert catalog and runbook mapping for operator diagnostics.",
-            "path": "docs/runbook-alerts.md"
+            "path": "docs/operations/runbook-alerts.md"
           },
           {
             "kind": "doc",
             "note": "Explicit manual/stopwatch procedures for dashboard/web UI diagnosis and human discovery/reading time.",
-            "path": "docs/operator-experience-metrics.md"
+            "path": "docs/contributing/operator-experience-metrics.md"
           }
         ]
       },
@@ -2156,7 +2156,7 @@
           "L6": 0
         },
         "gaps": [
-          "L5 manual-only limitation: interactive dashboard/web UI inspection and human discovery/reading time remain manual/stopwatch (docs/operator-experience-metrics.md).",
+          "L5 manual-only limitation: interactive dashboard/web UI inspection and human discovery/reading time remain manual/stopwatch (docs/contributing/operator-experience-metrics.md).",
           "L6: no feature-level release qualification signoff for operator diagnostics is recorded."
         ],
         "levelStatus": {
@@ -2187,19 +2187,19 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/worker-placement.md"
+            "path": "docs/operations/worker-placement.md"
           },
           {
             "kind": "doc",
-            "path": "docs/worker-draining.md"
+            "path": "docs/operations/worker-draining.md"
           },
           {
             "kind": "doc",
-            "path": "docs/rolling-upgrades.md"
+            "path": "docs/operations/rolling-upgrades.md"
           },
           {
             "kind": "doc",
-            "path": "docs/capabilities.md"
+            "path": "docs/reference/capabilities.md"
           },
           {
             "kind": "adr",
@@ -2269,20 +2269,20 @@
             "caveat": "Stub kubectl/docker/sandman commands; real rollout-worker.sh; not a live cluster.",
             "command": "scripts/rolling-upgrade-smoke.sh",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21 on revision cd3f1a2 (713ms wall): drain -> upgrade -> ready -> undrain -> verify for 2 workers plus legacy rollback and pin mismatch checks (docs/qualification-evidence.md E16; earlier E10 run also passed).",
+            "note": "Observed PASS 2026-12-21 on revision cd3f1a2 (713ms wall): drain -> upgrade -> ready -> undrain -> verify for 2 workers plus legacy rollback and pin mismatch checks (docs/contributing/qualification-evidence.md E16; earlier E10 run also passed).",
             "path": "scripts/rolling-upgrade-smoke.sh"
           },
           {
             "caveat": "Stub cluster/CLI environment; live Kubernetes scheduling/drain latency and worker-1 qualification remain unrun/manual.",
             "command": "scripts/rollout-rollback-drill.sh",
             "kind": "script",
-            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: mixed v0.3.27/v0.3.28 fleet -> v0.3.29 -> rollback v0.3.28; upgrade=246ms, rollback=254ms, wall=9590ms including probe, compatibility probe passed (docs/qualification-evidence.md E16; earlier E10 run also passed).",
+            "note": "Observed PASS 2026-12-21 on revision cd3f1a2: mixed v0.3.27/v0.3.28 fleet -> v0.3.29 -> rollback v0.3.28; upgrade=246ms, rollback=254ms, wall=9590ms including probe, compatibility probe passed (docs/contributing/qualification-evidence.md E16; earlier E10 run also passed).",
             "path": "scripts/rollout-rollback-drill.sh"
           },
           {
             "kind": "doc",
             "note": "Stub drill measured; live-cluster drill recorded with worker-1 excluded.",
-            "path": "docs/rollout-rollback-drill.md"
+            "path": "docs/contributing/rollout-rollback-drill.md"
           }
         ]
       },
@@ -2346,7 +2346,7 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/watch.md"
+            "path": "docs/guides/watch.md"
           },
           {
             "kind": "adr",
@@ -2354,7 +2354,7 @@
           },
           {
             "kind": "doc",
-            "path": "docs/workflows.md"
+            "path": "docs/guides/workflows.md"
           }
         ],
         "L2": [
@@ -2383,7 +2383,7 @@
             "command": "go test -count=1 -run '^TestGitPushCommitsAndTriggers$' ./conformance",
             "kind": "test",
             "name": "TestGitPushCommitsAndTriggers",
-            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).",
+            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/contributing/qualification-evidence.md E2).",
             "path": "conformance/git_input_test.go"
           },
           {
@@ -2477,11 +2477,11 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/streaming-transfer.md"
+            "path": "docs/contributing/streaming-transfer.md"
           },
           {
             "kind": "doc",
-            "path": "docs/workflows.md"
+            "path": "docs/guides/workflows.md"
           }
         ],
         "L2": [
@@ -2534,7 +2534,7 @@
           {
             "caveat": "Scaled 512 MiB/1 GiB materialization measured; full 50 GiB / 8 GiB cgroup qualification has not run.",
             "command": "go test . -run '^$' -bench '^BenchmarkStreamingWorkerMaterialization$' -benchtime=1x",
-            "doc": "docs/streaming-transfer.md",
+            "doc": "docs/contributing/streaming-transfer.md",
             "kind": "benchmark",
             "name": "BenchmarkStreamingWorkerMaterialization",
             "path": "streaming_transfer_bench_test.go"
@@ -2542,7 +2542,7 @@
           {
             "caveat": "Recorded 10 GiB legacy JSON/base64 loopback transfer; not a 50 GiB streaming qualification.",
             "command": "scripts/benchmarks.sh --mode full --bench '^BenchmarkWorkerInputTransfer$'",
-            "doc": "docs/streaming-transfer.md",
+            "doc": "docs/contributing/streaming-transfer.md",
             "kind": "benchmark",
             "name": "BenchmarkWorkerInputTransfer",
             "path": "large_scale_bench_test.go"
@@ -2550,19 +2550,19 @@
           {
             "caveat": "Bounded tmpfs/loopback smoke only; full 100 GiB qualification is opt-in and unrun (preflight requires non-tmpfs filesystem and free space/inodes).",
             "command": "scripts/benchmarks.sh --mode smoke --bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer)$'",
-            "doc": "docs/benchmarks.md",
+            "doc": "docs/contributing/benchmarks.md",
             "kind": "benchmark",
             "name": "BenchmarkLargeObjectTransfer",
-            "note": "Bounded 64 MiB smoke measured 2026-12-21: op_ms=125.7, peak_rss_mb=25.6, metadata 9 files/2133 B, staging residue 0 (docs/qualification-evidence.md E14).",
+            "note": "Bounded 64 MiB smoke measured 2026-12-21: op_ms=125.7, peak_rss_mb=25.6, metadata 9 files/2133 B, staging residue 0 (docs/contributing/qualification-evidence.md E14).",
             "path": "transfer_qualification_bench_test.go"
           },
           {
             "caveat": "Bounded tmpfs/loopback smoke only; full 1,000,000-file qualification is opt-in and unrun (requires non-tmpfs filesystem and >=1,262,096 free inodes).",
             "command": "scripts/benchmarks.sh --mode smoke --bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer)$'",
-            "doc": "docs/benchmarks.md",
+            "doc": "docs/contributing/benchmarks.md",
             "kind": "benchmark",
             "name": "BenchmarkSmallFileTransfer",
-            "note": "Bounded 1,000-file smoke measured 2026-12-21: op_ms=473.8, 2,110.8 files/s, metadata 361.5 B/file, staging residue 0 (docs/qualification-evidence.md E14).",
+            "note": "Bounded 1,000-file smoke measured 2026-12-21: op_ms=473.8, 2,110.8 files/s, metadata 361.5 B/file, staging residue 0 (docs/contributing/qualification-evidence.md E14).",
             "path": "transfer_qualification_bench_test.go"
           },
           {
@@ -2570,7 +2570,7 @@
             "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .",
             "kind": "test",
             "name": "TestTransferQualificationWorkerInterruption",
-            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).",
+            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/contributing/qualification-evidence.md E14).",
             "path": "transfer_qualification_fault_test.go"
           },
           {
@@ -2578,7 +2578,7 @@
             "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .",
             "kind": "test",
             "name": "TestTransferQualificationSlowNetwork",
-            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).",
+            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/contributing/qualification-evidence.md E14).",
             "path": "transfer_qualification_fault_test.go"
           },
           {
@@ -2586,7 +2586,7 @@
             "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .",
             "kind": "test",
             "name": "TestTransferQualificationBackpressure",
-            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).",
+            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/contributing/qualification-evidence.md E14).",
             "path": "transfer_qualification_fault_test.go"
           },
           {
@@ -2594,7 +2594,7 @@
             "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .",
             "kind": "test",
             "name": "TestTransferQualificationFairness",
-            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).",
+            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/contributing/qualification-evidence.md E14).",
             "path": "transfer_qualification_fault_test.go"
           },
           {
@@ -2602,7 +2602,7 @@
             "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .",
             "kind": "test",
             "name": "TestTransferQualificationCancellation",
-            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).",
+            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/contributing/qualification-evidence.md E14).",
             "path": "transfer_qualification_fault_test.go"
           },
           {
@@ -2610,7 +2610,7 @@
             "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .",
             "kind": "test",
             "name": "TestTransferQualificationCacheReclamation",
-            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).",
+            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/contributing/qualification-evidence.md E14).",
             "path": "transfer_qualification_fault_test.go"
           },
           {
@@ -2618,7 +2618,7 @@
             "command": "CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m .",
             "kind": "test",
             "name": "TestTransferQualificationDiskPressureRecovery",
-            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/qualification-evidence.md E14).",
+            "note": "Observed PASS 2026-12-21 in the bounded transfer fault run (docs/contributing/qualification-evidence.md E14).",
             "path": "transfer_qualification_fault_test.go"
           },
           {
@@ -2649,7 +2649,7 @@
             "command": "make qualify-promotion-quality",
             "kind": "gate",
             "note": "Bounded promotion-quality qualification gate covers resumable upload completion persistence/reconciliation/crash-window fixtures.",
-            "path": "docs/promotion-quality-recovery-fixtures.md"
+            "path": "docs/contributing/promotion-quality-recovery-fixtures.md"
           }
         ]
       },
@@ -2714,7 +2714,7 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/sdk.md"
+            "path": "docs/guides/sdk.md"
           },
           {
             "kind": "adr",
@@ -2742,7 +2742,7 @@
           {
             "kind": "doc",
             "note": "Records an observed opt-in real-daemon integration pass on 2026-12-21 (6 tests, OK; E8); this is supporting evidence only and does not raise observedLevel without default CI/gate wiring.",
-            "path": "docs/qualification-evidence.md"
+            "path": "docs/contributing/qualification-evidence.md"
           }
         ]
       },
@@ -2775,7 +2775,7 @@
           "L6": 0
         },
         "gaps": [
-          "L3: real-daemon integration tests under sdk/python/tests/integration passed on 2026-12-21 against a built daemon binary (6 tests, OK; docs/qualification-evidence.md E8), but the suite remains opt-in and is not wired into the default SDK CI gate; L3 completion still requires that bounded gate wiring.",
+          "L3: real-daemon integration tests under sdk/python/tests/integration passed on 2026-12-21 against a built daemon binary (6 tests, OK; docs/contributing/qualification-evidence.md E8), but the suite remains opt-in and is not wired into the default SDK CI gate; L3 completion still requires that bounded gate wiring.",
           "L4: no fault/scale/benchmark qualification for SDK streaming or concurrency.",
           "L5: no clean-environment operator baseline for SDK install/first-call workflow.",
           "L6: no feature-level release qualification signoff."
@@ -2805,11 +2805,11 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/security/public-private-boundary.md"
+            "path": "docs/contributing/public-private-boundary.md"
           },
           {
             "kind": "doc",
-            "path": "docs/security/sandman-threat-model.md"
+            "path": "docs/concepts/sandman-threat-model.md"
           },
           {
             "anchor": "Security posture",
@@ -2849,7 +2849,7 @@
             "command": "go test -count=1 -run '^TestBasicAuthGate$' ./conformance",
             "kind": "test",
             "name": "TestBasicAuthGate",
-            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).",
+            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/contributing/qualification-evidence.md E2).",
             "path": "conformance/auth_test.go"
           },
           {
@@ -2857,7 +2857,7 @@
             "command": "go test -count=1 -run '^TestSecretBindingSurvivesRestart$' ./conformance",
             "kind": "test",
             "name": "TestSecretBindingSurvivesRestart",
-            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/qualification-evidence.md E2).",
+            "note": "Observed PASS 2026-12-21 in the real-daemon conformance subset (docs/contributing/qualification-evidence.md E2).",
             "path": "conformance/secrets_test.go"
           },
           {
@@ -2930,11 +2930,11 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/quotas.md"
+            "path": "docs/operations/quotas.md"
           },
           {
             "kind": "doc",
-            "path": "docs/notifications.md"
+            "path": "docs/reference/notifications.md"
           }
         ],
         "L2": [
@@ -3054,7 +3054,7 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/context-packs.md"
+            "path": "docs/guides/context-packs.md"
           },
           {
             "anchor": "Context packs",
@@ -3100,7 +3100,7 @@
             "command": "go test -count=1 -run '^TestMCPConcurrentSessions$' .",
             "kind": "test",
             "name": "TestMCPConcurrentSessions",
-            "note": "Observed PASS 2026-12-21 in the MCP daemon boundary run (docs/qualification-evidence.md E7).",
+            "note": "Observed PASS 2026-12-21 in the MCP daemon boundary run (docs/contributing/qualification-evidence.md E7).",
             "path": "mcp_test.go"
           },
           {
@@ -3116,7 +3116,7 @@
             "command": "go test -count=1 -run '^TestMCPMalformedFrame$' .",
             "kind": "test",
             "name": "TestMCPMalformedFrame",
-            "note": "Observed PASS 2026-12-21: malformed frame rejected with JSON-RPC parse error, stream survives, next request succeeds (docs/qualification-evidence.md E7).",
+            "note": "Observed PASS 2026-12-21: malformed frame rejected with JSON-RPC parse error, stream survives, next request succeeds (docs/contributing/qualification-evidence.md E7).",
             "path": "mcp_test.go"
           },
           {
@@ -3124,7 +3124,7 @@
             "command": "go test -count=1 -run '^TestMCPSessionDisconnect_Cleanup$' .",
             "kind": "test",
             "name": "TestMCPSessionDisconnect_Cleanup",
-            "note": "Observed PASS 2026-12-21: disconnect cleans up the session and expired session POST returns 404 (docs/qualification-evidence.md E7).",
+            "note": "Observed PASS 2026-12-21: disconnect cleans up the session and expired session POST returns 404 (docs/contributing/qualification-evidence.md E7).",
             "path": "mcp_test.go"
           },
           {
@@ -3132,7 +3132,7 @@
             "command": "go test -count=1 -run '^TestMCPErrors_Actionable$' .",
             "kind": "test",
             "name": "TestMCPErrors_Actionable",
-            "note": "Observed PASS 2026-12-21: unknown tool/bad arguments/unknown repo/unknown job produce distinct actionable errors (docs/qualification-evidence.md E7).",
+            "note": "Observed PASS 2026-12-21: unknown tool/bad arguments/unknown repo/unknown job produce distinct actionable errors (docs/contributing/qualification-evidence.md E7).",
             "path": "mcp_test.go"
           },
           {
@@ -3140,7 +3140,7 @@
             "command": "go test -count=1 -run '^TestMCPSSE_HeldOpen$' .",
             "kind": "test",
             "name": "TestMCPSSE_HeldOpen",
-            "note": "Observed PASS 2026-12-21: SSE stream stays open across repeated calls (docs/qualification-evidence.md E7).",
+            "note": "Observed PASS 2026-12-21: SSE stream stays open across repeated calls (docs/contributing/qualification-evidence.md E7).",
             "path": "mcp_test.go"
           }
         ]
@@ -3201,11 +3201,11 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/dataset-analysis.md"
+            "path": "docs/guides/dataset-analysis.md"
           },
           {
             "kind": "doc",
-            "path": "docs/dataset-analysis-contracts.md"
+            "path": "docs/reference/dataset-analysis-contracts.md"
           }
         ],
         "L2": [
@@ -3234,7 +3234,7 @@
             "command": "go test -count=1 -run '^TestDatasetLineageMultiStageAndMissingEvidence$' .",
             "kind": "test",
             "name": "TestDatasetLineageMultiStageAndMissingEvidence",
-            "note": "Observed PASS 2026-12-21 in the dataset API/contract subset (docs/qualification-evidence.md E6); real CLI JSON/envelope contracts also passed in E5.",
+            "note": "Observed PASS 2026-12-21 in the dataset API/contract subset (docs/contributing/qualification-evidence.md E6); real CLI JSON/envelope contracts also passed in E5.",
             "path": "api_dataset_test.go"
           },
           {
@@ -3242,7 +3242,7 @@
             "command": "go test -count=1 -run '^TestDatasetImpactFanOutStoppedAndBranches$' .",
             "kind": "test",
             "name": "TestDatasetImpactFanOutStoppedAndBranches",
-            "note": "Observed PASS 2026-12-21 in the dataset API/contract subset (docs/qualification-evidence.md E6).",
+            "note": "Observed PASS 2026-12-21 in the dataset API/contract subset (docs/contributing/qualification-evidence.md E6).",
             "path": "api_dataset_test.go"
           }
         ]
@@ -3273,7 +3273,7 @@
           "L6": 0
         },
         "gaps": [
-          "L4: contract-shape bounds/error and CLI envelope checks pass (docs/qualification-evidence.md E5/E6), but no fault/scale/deep-consistency qualification is recorded.",
+          "L4: contract-shape bounds/error and CLI envelope checks pass (docs/contributing/qualification-evidence.md E5/E6), but no fault/scale/deep-consistency qualification is recorded.",
           "L5: no recorded clean-environment operator baseline for dataset diff/lineage/impact workflows.",
           "L6: no feature-level release qualification signoff recorded."
         ],
@@ -3303,7 +3303,7 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/postgres-connector.md"
+            "path": "docs/connectors/postgres-connector.md"
           },
           {
             "kind": "doc",
@@ -3311,7 +3311,7 @@
           },
           {
             "kind": "doc",
-            "path": "docs/json-contracts.md"
+            "path": "docs/reference/json-contracts.md"
           }
         ],
         "L2": [
@@ -3463,7 +3463,7 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/s3-connector.md"
+            "path": "docs/connectors/s3-connector.md"
           },
           {
             "kind": "doc",
@@ -3471,7 +3471,7 @@
           },
           {
             "kind": "doc",
-            "path": "docs/json-contracts.md"
+            "path": "docs/reference/json-contracts.md"
           }
         ],
         "L2": [
@@ -3653,7 +3653,7 @@
         "L1": [
           {
             "kind": "doc",
-            "path": "docs/dataset-contracts.md"
+            "path": "docs/guides/dataset-contracts.md"
           },
           {
             "kind": "adr",
@@ -3838,7 +3838,7 @@
       }
     ],
     "registry": "docs/qualification-registry.json",
-    "registryDigestSha256": "8addf2754356c8035e8c937b8ad7247d9b282cd9465e64ccc2cbca7e4148294d",
+    "registryDigestSha256": "6808bb65adaf0103641d6e4da7e3832a43e8e1eccf8ea15b96b7627aafe9fff2",
     "registryKind": "sandman-qualification-registry",
     "registrySchemaVersion": 1
   },

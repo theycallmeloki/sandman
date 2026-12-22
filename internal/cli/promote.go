@@ -3,7 +3,7 @@ package cli
 // Dataset promotion verbs. `sandman promote plan <source> --to <destination>`
 // is a deterministic, read-only preview: revision diff and size deltas,
 // provenance, validation outcomes, downstream impact, delivery preview,
-// expected destination head, and rollback revision. See docs/promotion.md
+// expected destination head, and rollback revision. See docs/guides/promotion.md
 // and docs/adr/0004-dataset-promotion.md.
 
 import (

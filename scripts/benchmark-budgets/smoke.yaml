@@ -5,7 +5,7 @@
 # regressions without gating on noisy one-shot timings. Values come from the
 # 2026-12-17 smoke baseline in testdata/benchmarks/smoke-73b557c.jsonl (except
 # BackfillScaling, which uses the post-chunked-layout smoke-size medians in
-# docs/benchmarks.md because that JSONL predates the chunked harness), the
+# docs/contributing/benchmarks.md because that JSONL predates the chunked harness), the
 # 2026-12-21 index/query capture, and the 2026-12-21 operations benchmark
 # capture testdata/benchmarks/operations-smoke-b5ebb5a.jsonl.
 schemaVersion: 1
@@ -39,7 +39,7 @@ policy:
   guidance:
     - "Smoke should gate on invariants/bounds; treat soft budget warnings as regression signals to inspect, not CI blockers."
     - "Run the full profile with repeated samples on a clean qualification runner before treating wall/latency ceilings as release-hard."
-    - "See docs/benchmarks.md 'Regression budgets and release qualification' for the budget update process."
+    - "See docs/contributing/benchmarks.md 'Regression budgets and release qualification' for the budget update process."
 
 rules:
   # --- BackfillScaling (chunked layout, smoke sizes 100/1k/10k) ------------

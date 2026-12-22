@@ -5,14 +5,14 @@
 - Bead: `sandman-5hz` (parent `sandman-v99`, M12)
 - Related: [`0004-dataset-promotion.md`](0004-dataset-promotion.md),
   [`0008-source-connectors.md`](0008-source-connectors.md),
-  [`../quality-gates.md`](../quality-gates.md),
+  [`../quality-gates.md`](../reference/quality-gates.md),
   [`../quality-gates.schema.json`](../quality-gates.schema.json),
-  [`../dataset-analysis.md`](../dataset-analysis.md),
-  [`../dataset-analysis-contracts.md`](../dataset-analysis-contracts.md),
-  [`../promotion.md`](../promotion.md),
-  [`../reference-document-intelligence.md`](../reference-document-intelligence.md),
-  [`../state-ownership.md`](../state-ownership.md),
-  [`../json-contracts.md`](../json-contracts.md),
+  [`../dataset-analysis.md`](../guides/dataset-analysis.md),
+  [`../dataset-analysis-contracts.md`](../reference/dataset-analysis-contracts.md),
+  [`../promotion.md`](../guides/promotion.md),
+  [`../reference-document-intelligence.md`](../guides/reference-document-intelligence.md),
+  [`../state-ownership.md`](../operations/state-ownership.md),
+  [`../json-contracts.md`](../reference/json-contracts.md),
   [`dataset-contract.schema.json`](../dataset-contract.schema.json),
   [`dataset-drift.schema.json`](../dataset-drift.schema.json),
   [`0012-event-bus.md`](0012-event-bus.md),
@@ -123,7 +123,7 @@ A dataset contract is a strict JSON document
   be cache-pruned under their configured retention, but promotion/quality
   never treat a missing record as passing evidence. When implemented, the root
   must be declared through `internal/stateinventory` and update
-  [`../state-ownership.md`](../state-ownership.md) via its generator; this ADR
+  [`../state-ownership.md`](../operations/state-ownership.md) via its generator; this ADR
   does not edit generated docs.
 - **Pipeline declarations.** A pipeline `quality` block may add an optional
   `contract` field (`"orders@3"` or `"orders@<64-hex>"`), resolved to the exact
@@ -497,7 +497,7 @@ codes such as `invalid_contract`, `contract_not_found`,
 `evaluation_unavailable`, `evaluation_truncated`. Events for contract
 apply/evaluation/drift follow ADR 0012 (`contract.applied`,
 `contract.evaluated`, `dataset.drift.detected`); dataset page endpoints in
-[`../dataset-page-api.md`](../dataset-page-api.md) consume the stored report.
+[`../dataset-page-api.md`](../reference/dataset-page-api.md) consume the stored report.
 Workspace/environment scoping and RBAC follow ADR 0013.
 
 ### 9. Security, bounds, and compatibility

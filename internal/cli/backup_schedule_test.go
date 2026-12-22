@@ -32,7 +32,7 @@ func TestBackupScheduleCLI(t *testing.T) {
 			NextRunAt:     "2026-01-02T00:00:00Z",
 			Alert: client.BackupScheduleAlert{
 				Code: "backup_schedule", Status: client.AlertStatusHealthy, Severity: client.AlertSeverityInfo,
-				Reason: "last backup run succeeded", Owner: "data-on-call", Runbook: "docs/backup.md#alerts",
+				Reason: "last backup run succeeded", Owner: "data-on-call", Runbook: "docs/operations/backup.md#alerts",
 			},
 			Runs:      []client.BackupScheduleRun{},
 			Artifacts: []client.BackupScheduleArtifact{{Name: "sandman-backup-a.tar.gz", Bytes: 123, ModifiedAt: "2026-01-01T00:00:00Z"}},

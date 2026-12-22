@@ -6,12 +6,12 @@
   backup verification and restore, and idempotent completion of resumable
   writes after failure.
 - Related: [`0004-dataset-promotion.md`](0004-dataset-promotion.md)
-  (durable promotion records and idempotent apply), [correctness invariants](../correctness-invariants.md)
-  (transactions, backup completeness, recovery expectations), [migrations](../migrations.md),
-  [backup](../backup.md), [upgrade and recovery](../upgrade-recovery.md),
-  [state ownership](../state-ownership.md),
-  [streaming transfer](../streaming-transfer.md),
-  [compatibility](../compatibility.md).
+  (durable promotion records and idempotent apply), [correctness invariants](../architecture/correctness-invariants.md)
+  (transactions, backup completeness, recovery expectations), [migrations](../operations/migrations.md),
+  [backup](../operations/backup.md), [upgrade and recovery](../operations/upgrade-recovery.md),
+  [state ownership](../operations/state-ownership.md),
+  [streaming transfer](../contributing/streaming-transfer.md),
+  [compatibility](../reference/compatibility.md).
 
 ## Context
 
@@ -149,16 +149,16 @@ recovery to reconcile from durable records rather than guess.
 
 ## Related contracts
 
-- [Correctness invariants](../correctness-invariants.md): transaction parity
+- [Correctness invariants](../architecture/correctness-invariants.md): transaction parity
   and serialization, backup/restore completeness, recovery expectations,
   resumable upload completion, and publication reconciliation.
-- [Migrations](../migrations.md): registry format, family table, runner
+- [Migrations](../operations/migrations.md): registry format, family table, runner
   semantics, refusal rules, and upgrade procedure.
-- [Backup](../backup.md): scheduled backups, verification, retention, and
+- [Backup](../operations/backup.md): scheduled backups, verification, retention, and
   alerts.
-- [Upgrade and recovery](../upgrade-recovery.md): operator cutover, interrupted
+- [Upgrade and recovery](../operations/upgrade-recovery.md): operator cutover, interrupted
   migration handling, and rollback constraints.
-- [Streaming transfer](../streaming-transfer.md): resumable upload recovery
+- [Streaming transfer](../contributing/streaming-transfer.md): resumable upload recovery
   and integrity rules.
-- [State ownership](../state-ownership.md): authoritative inventory and
+- [State ownership](../operations/state-ownership.md): authoritative inventory and
   backup/restore classification for every root.

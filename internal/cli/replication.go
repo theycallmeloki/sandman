@@ -3,7 +3,7 @@ package cli
 // `sandman replication`: inspect local replication state, enroll pinned source
 // peers, create scoped source grants, manage destination pull links, trigger
 // bounded pull syncs, inspect revisions/imports, reset replica refs, and
-// explicitly materialize verified revisions. See docs/dataset-replication.md.
+// explicitly materialize verified revisions. See docs/guides/dataset-replication.md.
 
 import (
 	"bytes"

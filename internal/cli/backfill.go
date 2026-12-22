@@ -4,7 +4,7 @@ package cli
 // `plan` is the read-only dry-run; `execute` accepts a durable backfill
 // request in the control plane and follows its progress; `status` and
 // `cancel` inspect and gracefully cancel a running backfill. See
-// docs/backfill.md for the execution contract.
+// docs/guides/backfill.md for the execution contract.
 
 import (
 	"errors"
@@ -135,7 +135,7 @@ func newBackfillPlanCmd() *cobra.Command {
 			"branches. Selects inclusive from/to ranges on one or more branches,\n" +
 			"optionally restricts to revisions with failed jobs, and previews\n" +
 			"directly affected pipelines plus downstream propagation impact.\n" +
-			"Execution is `sandman backfill execute`; see docs/backfill.md.",
+			"Execution is `sandman backfill execute`; see docs/guides/backfill.md.",
 		Args:          jsonArgs(&asJSON, cobra.MaximumNArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,

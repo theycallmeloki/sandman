@@ -1,8 +1,8 @@
 package client
 
 // Cross-installation dataset replication wire contract (schemaVersion 1,
-// protocol sandman-replication/1). See docs/dataset-replication.md and
-// docs/dataset-replication-and-trust.md.
+// protocol sandman-replication/1). See docs/guides/dataset-replication.md and
+// docs/architecture/dataset-replication-and-trust.md.
 //
 // The selected path is one-way, single-writer, pull-based replication of
 // immutable origin-qualified dataset revisions with pinned peer trust,

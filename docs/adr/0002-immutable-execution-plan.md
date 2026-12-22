@@ -107,7 +107,7 @@ Why these defaults:
 - Historical modes (`replay`, `failed-only`, `backfill`) disable every
   Sandman-managed live side effect and use an isolated cache namespace,
   matching ADR 0001 section 4 and the historical side-effect policy contract
-  in `docs/reproduce-replay.md`. `SideEffects.HistoricalShape()` requires
+  in `docs/guides/reproduce-replay.md`. `SideEffects.HistoricalShape()` requires
   all five controls false.
 - `ClientSideEffectPolicy()` converts a plan's mode-aware controls to the
   persisted `client.SideEffectPolicy` shape (historical plans isolate the
@@ -296,4 +296,4 @@ current behavior and remain compatible.
   and executable through the compatibility path.
 
 See also [`0001-input-binding-late-binding-replay.md`](0001-input-binding-late-binding-replay.md),
-`docs/reproduce-replay.md`, and `docs/backfill.md`.
+`docs/guides/reproduce-replay.md`, and `docs/guides/backfill.md`.

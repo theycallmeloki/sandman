@@ -476,8 +476,8 @@ report = {
         "baselineKind": "operator-experience-baseline",
         "baselineSchemaVersion": 1,
         "baselineScript": meta["baselineScript"],
-        "metricsDocument": "docs/operator-experience-metrics.md",
-        "qualificationDocument": "docs/clean-environment-qualification.md",
+        "metricsDocument": "docs/contributing/operator-experience-metrics.md",
+        "qualificationDocument": "docs/contributing/clean-environment-qualification.md",
     },
     "provenance": meta,
     "measurement": {

@@ -6,12 +6,12 @@
   archives, and previous-release state across rolling upgrades and rollback.
 - Related: [`0001-input-binding-late-binding-replay.md`](0001-input-binding-late-binding-replay.md)
   (legacy input-binding read compatibility), [`0002-immutable-execution-plan.md`](0002-immutable-execution-plan.md)
-  (plan schema refusal and mode compatibility), [compatibility](../compatibility.md),
-  [migrations](../migrations.md), [capabilities](../capabilities.md),
-  [rolling upgrades](../rolling-upgrades.md),
-  [worker draining](../worker-draining.md),
-  [compatibility binary matrix](../compatibility-binary-matrix.md),
-  [upgrade and recovery](../upgrade-recovery.md).
+  (plan schema refusal and mode compatibility), [compatibility](../reference/compatibility.md),
+  [migrations](../operations/migrations.md), [capabilities](../reference/capabilities.md),
+  [rolling upgrades](../operations/rolling-upgrades.md),
+  [worker draining](../operations/worker-draining.md),
+  [compatibility binary matrix](../contributing/compatibility-binary-matrix.md),
+  [upgrade and recovery](../operations/upgrade-recovery.md).
 
 ## Context
 
@@ -146,13 +146,13 @@ reinterpret or rewrite in-flight job records.
 
 ## Related contracts
 
-- [Compatibility](../compatibility.md): tested matrix, outcome categories,
+- [Compatibility](../reference/compatibility.md): tested matrix, outcome categories,
   persisted-state fixtures, backup/rollback outcomes, and explicit limits.
-- [Migrations](../migrations.md): registry and refusal rules.
-- [Capabilities](../capabilities.md): negotiation and diagnostics.
-- [Rolling upgrades](../rolling-upgrades.md) and
-  [worker draining](../worker-draining.md): operator upgrade procedure.
-- [Compatibility binary matrix](../compatibility-binary-matrix.md): released
+- [Migrations](../operations/migrations.md): registry and refusal rules.
+- [Capabilities](../reference/capabilities.md): negotiation and diagnostics.
+- [Rolling upgrades](../operations/rolling-upgrades.md) and
+  [worker draining](../operations/worker-draining.md): operator upgrade procedure.
+- [Compatibility binary matrix](../contributing/compatibility-binary-matrix.md): released
   binary observations and limits.
-- [Upgrade and recovery](../upgrade-recovery.md): rollback and interrupted
+- [Upgrade and recovery](../operations/upgrade-recovery.md): rollback and interrupted
   upgrade handling.

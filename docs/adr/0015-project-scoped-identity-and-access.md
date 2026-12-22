@@ -3,13 +3,13 @@
 - Status: Proposed (design contract only; no runtime, schema, API, state, or
   qualification change in this bead). The identity/RBAC deferral in
   [ADR 0013](0013-workspace-environments.md#6-rbac-boundary) and
-  [expansion-priorities.md](../expansion-priorities.md#2-deferred-identity--project-scoped-access)
+  [expansion-priorities.md](../architecture/expansion-priorities.md#2-deferred-identity--project-scoped-access)
   remains active until a threat-model activation trigger is recorded.
   A bounded opt-in `rbac` implementation slice (local principals, service
   accounts, hashed tokens, scoped `workspaces/access.json` bindings, in-memory
   sessions, OIDC/invites/lifecycle via [ADR 0016](0016-multiuser-sessions-oidc.md),
   partial route authorization, and audit attribution) now exists; see
-  [feature-boundaries.md](../feature-boundaries.md#identity-and-access). The full design,
+  [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access). The full design,
   complete route inventory, TLS, and qualification remain deferred.
 - Date: 2026-12-21
 - Bead: `sandman-bi2` (M13 expansion prerequisite design)
@@ -17,32 +17,32 @@
   [`0013-workspace-environments.md`](0013-workspace-environments.md),
   [`0012-event-bus.md`](0012-event-bus.md),
   [`0014-transfer-and-locality-decision.md`](0014-transfer-and-locality-decision.md),
-  [`workspace-model.md`](../workspace-model.md),
-  [`expansion-priorities.md`](../expansion-priorities.md),
-  [`security/sandman-threat-model.md`](../security/sandman-threat-model.md),
-  [`security/public-private-boundary.md`](../security/public-private-boundary.md),
-  [`state-ownership.md`](../state-ownership.md),
-  [`migrations.md`](../migrations.md),
-  [`backup.md`](../backup.md),
-  [`events.md`](../events.md),
+  [`workspace-model.md`](../concepts/workspace-model.md),
+  [`expansion-priorities.md`](../architecture/expansion-priorities.md),
+  [`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md),
+  [`security/public-private-boundary.md`](../contributing/public-private-boundary.md),
+  [`state-ownership.md`](../operations/state-ownership.md),
+  [`migrations.md`](../operations/migrations.md),
+  [`backup.md`](../operations/backup.md),
+  [`events.md`](../reference/events.md),
   [`event-bus.schema.json`](../event-bus.schema.json),
-  [`promotion.md`](../promotion.md),
-  [`quotas.md`](../quotas.md),
-  [`usage-reports.md`](../usage-reports.md),
-  [`project-definition.md`](../project-definition.md),
-  [`local-workflows.md`](../local-workflows.md),
-  [`quickstart.md`](../quickstart.md),
-  [`json-contracts.md`](../json-contracts.md),
+  [`promotion.md`](../guides/promotion.md),
+  [`quotas.md`](../operations/quotas.md),
+  [`usage-reports.md`](../reference/usage-reports.md),
+  [`project-definition.md`](../guides/project-definition.md),
+  [`local-workflows.md`](../getting-started/local-workflows.md),
+  [`quickstart.md`](../getting-started/quickstart.md),
+  [`json-contracts.md`](../reference/json-contracts.md),
   [`workspace.schema.json`](../workspace.schema.json),
-  [`qualification-matrix.md`](../qualification-matrix.md),
+  [`qualification-matrix.md`](../contributing/qualification-matrix.md),
   [archived promotion/quality/recovery acceptance record](../audits/archive/fourth/acceptance.md),
-  [`reference-document-intelligence.md`](../reference-document-intelligence.md)
+  [`reference-document-intelligence.md`](../guides/reference-document-intelligence.md)
 
 ## Summary and decision
 
 This ADR fixes the design for project-scoped identity, roles, and access
 policies so the deferred prerequisite in
-[expansion-priorities.md](../expansion-priorities.md#2-deferred-identity--project-scoped-access)
+[expansion-priorities.md](../architecture/expansion-priorities.md#2-deferred-identity--project-scoped-access)
 can be implemented coherently if a threat-model trigger fires. It is
 **design-only**: it does not enable authorization, add endpoints or schemas,
 change the seven deferral conditions, or promote any qualification level.
@@ -101,8 +101,8 @@ The decision is:
 
 **Activation gate.** Before implementation or production reliance on this
 design, a threat-model trigger must be recorded and the activation checklist
-in [security/sandman-threat-model.md](../security/sandman-threat-model.md#when-full-rbactenancy-becomes-required)
-must be satisfied. Per [expansion-priorities.md](../expansion-priorities.md),
+in [security/sandman-threat-model.md](../concepts/sandman-threat-model.md#when-full-rbactenancy-becomes-required)
+must be satisfied. Per [expansion-priorities.md](../architecture/expansion-priorities.md),
 a partial auth rollout that creates false isolation is a failure mode, not a
 success.
 
@@ -115,24 +115,24 @@ per-principal authentication or authorization:
 
 - The workspace model is an ownership, configuration, policy, quota, and
   health scope, not an access-control boundary
-  ([workspace-model.md](../workspace-model.md#identity-rbac-and-multi-tenancy-boundary)).
+  ([workspace-model.md](../concepts/workspace-model.md#identity-rbac-and-multi-tenancy-boundary)).
   There is no `workspaces/access.json`, no `/api/v1/workspaces/{name}/access`
   endpoint, no 403 permission error, no cross-workspace denial, and no
   per-workspace filtering as authorization
-  ([workspace-model.md](../workspace-model.md#apis-and-cli)).
+  ([workspace-model.md](../concepts/workspace-model.md#apis-and-cli)).
 - Exclusive ownership exists only for repositories, pipelines, and
   deployments under `<state>/workspaces/ownership.json`; resources without an
   explicit owner resolve to implicit `default/default`
-  ([workspace-model.md](../workspace-model.md#ownership-model),
-  [workspace-model.md](../workspace-model.md#apis-and-cli)).
+  ([workspace-model.md](../concepts/workspace-model.md#ownership-model),
+  [workspace-model.md](../concepts/workspace-model.md#apis-and-cli)).
 - Deployment outcomes and workspace deployment bindings carry project,
   workspace, and environment names; pipelines carry `Pipeline.Project`
-  ([project-definition.md](../project-definition.md#workspace-and-environment-bindings),
+  ([project-definition.md](../guides/project-definition.md#workspace-and-environment-bindings),
   [`client/deployment.go`](../../client/deployment.go)).
 - Workspace documents are strict, secret-free, and have no endpoint or auth
   fields; project `.sandman/workspace.yaml` bindings are secret-free and
   defer endpoint/auth configuration to `.sandman/contexts.yaml`
-  ([workspace-model.md](../workspace-model.md#project-bindings-contexts-and-environment-selection),
+  ([workspace-model.md](../concepts/workspace-model.md#project-bindings-contexts-and-environment-selection),
   [workspace.schema.json](../workspace.schema.json)).
 
 ### Authentication and transport boundaries in this tree
@@ -145,21 +145,21 @@ per-principal authentication or authorization:
   dashboard) only when configured, wraps it with the shutdown gate, and
   places `auditHTTP` outside auth so rejected mutations (`401`) are still
   audited. The non-HTTP text protocol on the same port and worker `/exec` are
-  outside HTTP Basic Auth (`auth.go`, [authentication](../security/authentication.md#http-basic-auth-optional-default-off)).
+  outside HTTP Basic Auth (`auth.go`, [authentication](../operations/authentication.md#http-basic-auth-optional-default-off)).
 - `workertoken.go` implements the optional shared worker bearer token
   (`SANDMAN_WORKER_TOKEN`) carried in `X-Sandman-Worker-Token` (with
   `Authorization: Bearer` fallback) for `POST /api/v1/hosts` and direct
   worker `POST /exec`. It is constant-time compared and never echoed, but is
   one shared fleet secret, not per-worker identity or RBAC
-  ([security/sandman-threat-model.md](../security/sandman-threat-model.md#scope-and-trust-boundaries),
+  ([security/sandman-threat-model.md](../concepts/sandman-threat-model.md#scope-and-trust-boundaries),
   [`workertoken.go`](../../workertoken.go)).
 - The threat model records no TLS, trusted-LAN reliance, Docker socket
   root-equivalence, privileged `hostNetwork` workers, and the seven deferral
   conditions. Full RBAC/tenancy is required on any of its listed triggers
-  ([security/sandman-threat-model.md](../security/sandman-threat-model.md#when-full-rbactenancy-becomes-required)).
+  ([security/sandman-threat-model.md](../concepts/sandman-threat-model.md#when-full-rbactenancy-becomes-required)).
 - `auth-security-secrets` is qualified only at L3 with no independent security
   audit or adversarial qualification, and no clean-environment rotation drill
-  ([qualification-matrix.md](../qualification-matrix.md)); this blocker must be
+  ([qualification-matrix.md](../contributing/qualification-matrix.md)); this blocker must be
   closed before claiming the RBAC boundary.
 
 ### Audit, events, usage, promotion, and secrets contracts
@@ -172,38 +172,38 @@ per-principal authentication or authorization:
   read-only `POST /api/v1/promotions/plan` and `POST /api/v1/check/deep`
   (`api.go`). It has no principal, workspace, environment, or project fields,
   no read logging, and no endpoint exposing the log.
-- The durable event bus (`event-bus.schema.json`, [events.md](../events.md)) has
+- The durable event bus (`event-bus.schema.json`, [events.md](../reference/events.md)) has
   envelope fields `workspace` and `environment` and an optional `actor` with
   `kind` in `system|operator|worker|connector|schedule`, plus `id` and
   `principal`. Payloads are redacted before persistence against secret-store
   values and credential shapes; subscriptions filter by workspace/environment;
   HTTP/SSE routes inherit daemon auth and mutation audit; cursors are
-  tamper-evident but are not authorization credentials ([events.md](../events.md)).
+  tamper-evident but are not authorization credentials ([events.md](../reference/events.md)).
 - Usage/cost report rendering redacts configured daemon credentials and
   credential-shaped content, and never contains logs, datum payloads, or
-  secret values ([usage-reports.md](../usage-reports.md#redaction),
-  [usage-attribution.md](../usage-attribution.md)).
+  secret values ([usage-reports.md](../reference/usage-reports.md#redaction),
+  [usage-attribution.md](../reference/usage-attribution.md)).
 - Promotion overrides are a request-supplied `{actor, reason}` pair recorded
   in the promotion audit manifest and gated by destination environment
   `allowOverride`; the actor is caller-supplied text, not an authenticated
-  principal ([promotion.md](../promotion.md#exceptional-override-default-off)).
+  principal ([promotion.md](../guides/promotion.md#exceptional-override-default-off)).
 - Secrets are a global flat store (`<state>/secrets/<name>.json`) with
   `create/list/inspect/delete` APIs. Inspection returns only name, type, and
   creation time; values are never returned and are excluded from backups
-  (`api.go`, [state-ownership.md](../state-ownership.md#daemon-state-directory-state)).
+  (`api.go`, [state-ownership.md](../operations/state-ownership.md#daemon-state-directory-state)).
   Connectors, notifications, event subscriptions, and pipelines reference
   secret names (`secretRef`), but there is no workspace ownership metadata on
   secrets and no cross-workspace resolution check
-  ([project-definition.md](../project-definition.md#secrets),
-  [security/sandman-threat-model.md](../security/sandman-threat-model.md#principal-risks)).
+  ([project-definition.md](../guides/project-definition.md#secrets),
+  [security/sandman-threat-model.md](../concepts/sandman-threat-model.md#principal-risks)).
 - Workspace `policies`, `quotas`, `retention`, `attribution`, and `health`
   are operational controls, not security boundaries
-  ([workspace-model.md](../workspace-model.md#environment-scoped-feature-integration),
-  [quotas.md](../quotas.md#workspace-and-environment-scopes),
-  [usage-reports.md](../usage-reports.md#redaction)).
+  ([workspace-model.md](../concepts/workspace-model.md#environment-scoped-feature-integration),
+  [quotas.md](../operations/quotas.md#workspace-and-environment-scopes),
+  [usage-reports.md](../reference/usage-reports.md#redaction)).
 - Several resources are not yet workspace-owned: contracts/connectors and
   their secret bindings are global or follow-up scoping work
-  ([dataset-contracts.md](../dataset-contracts.md)); event subscriptions have
+  ([dataset-contracts.md](../guides/dataset-contracts.md)); event subscriptions have
   optional workspace/environment filters but no ownership object; tags are
   global named references (`state-ownership.md`); notifications integrations
   are global. This ADR must define how each is authorized rather than leaving
@@ -212,8 +212,8 @@ per-principal authentication or authorization:
   ranking explicitly selects only bounded capacity management while deferring
   identity/project-scoped access as the first prerequisite for approvals,
   replication, and federation
-  ([reference-document-intelligence.md](../reference-document-intelligence.md#11-non-goals-and-limits),
-  [expansion-priorities.md](../expansion-priorities.md#2-deferred-identity--project-scoped-access)).
+  ([reference-document-intelligence.md](../guides/reference-document-intelligence.md#11-non-goals-and-limits),
+  [expansion-priorities.md](../architecture/expansion-priorities.md#2-deferred-identity--project-scoped-access)).
 
 ## Threat model and trust boundaries
 
@@ -499,7 +499,7 @@ The current model has no durable project resource in the workspace index:
 projects are declared by `sandman.yaml`, applied through idempotent
 deployments, and associated with workspaces/environments through deployment
 bindings, deployment outcomes, and `Pipeline.Project`
-([project-definition.md](../project-definition.md#workspace-and-environment-bindings),
+([project-definition.md](../guides/project-definition.md#workspace-and-environment-bindings),
 [`client/deployment.go`](../../client/deployment.go)). This ADR therefore makes
 project an authorization scope derived from existing records:
 
@@ -558,7 +558,7 @@ rejected) rather than being treated as globally readable.
   replay, promotion, and ownership adoption. Operations that need resources
   from two workspaces require `instance-admin` and are audited, or are
   refused with 403/404; cross-workspace promotion/replication remains a
-  separate deferred bet ([expansion-priorities.md](../expansion-priorities.md)).
+  separate deferred bet ([expansion-priorities.md](../architecture/expansion-priorities.md)).
 - Workspace adoption (`POST /api/v1/workspaces/{name}/adopt`) requires
   ownership permission on both the source and destination resource scopes and
   the target workspace; it never moves data and remains audited. Crossing
@@ -601,9 +601,9 @@ rejected) rather than being treated as globally readable.
 
 This is a conceptual state sketch; implementation must add inventory entries,
 migration descriptors, and tests as described in
-[workspace-model.md](../workspace-model.md#workspace-and-environment-model),
-[migrations.md](../migrations.md), and
-[state-ownership.md](../state-ownership.md).
+[workspace-model.md](../concepts/workspace-model.md#workspace-and-environment-model),
+[migrations.md](../operations/migrations.md), and
+[state-ownership.md](../operations/state-ownership.md).
 
 - `workspaces/access.json` (authoritative, included in `workspaces/` backup,
   wipe on reset, GC-protected): versioned role bindings for workspace,
@@ -634,14 +634,14 @@ migration descriptors, and tests as described in
   are additive to the ownership state and migrated to `default/default` (or
   flagged instance-scoped where truly global). The exact schema version is a
   migration concern; older unknown versions are refused per
-  [migrations.md](../migrations.md#refusal-rules).
+  [migrations.md](../operations/migrations.md#refusal-rules).
 - Lifecycle: `identity/` and `workspaces/access.json` are included in
   backups, wiped by reset, never GC-pruned, and restored atomically with
   migration-version checks. Token hashes are included so restored service
   accounts remain revocable/usable; plaintext token values are not in state
   or backup. Secret-store values (`secrets/`) and OIDC client secrets remain
   excluded and must be recreated/verified after restore, per
-  [state-ownership.md](../state-ownership.md#backup-and-restore).
+  [state-ownership.md](../operations/state-ownership.md#backup-and-restore).
 - Reset wipes identity/access state along with other roots; because reset is
   destructive and may remove the caller's own grants, it requires
   `instance-admin` plus explicit confirmation, and post-reset recovery uses
@@ -845,7 +845,7 @@ the existing `audit/` root (for example `audit/security.jsonl`, 0600) with:
 - Usage/attribution reports keep filtering/aggregation semantics unchanged;
   authorization filters rows by owner before aggregation, and redaction stays
   display-only without mutating stored documents
-  ([usage-reports.md](../usage-reports.md#redaction)).
+  ([usage-reports.md](../reference/usage-reports.md#redaction)).
 - Audit/security logs are local files without an HTTP read endpoint in v1;
   operators must protect them with the same host controls as the secret store
   until an export/rotation design lands.
@@ -859,7 +859,7 @@ the existing `audit/` root (for example `audit/security.jsonl`, 0600) with:
    ownership metadata, redaction/audit fields, and read-only state tests.
    Auth mode remains `disabled`/`legacy-basic`; no authorization enforcement
    changes. Run a backup and verify before upgrading per
-   [migrations.md](../migrations.md#upgrade-procedure).
+   [migrations.md](../operations/migrations.md#upgrade-procedure).
 2. **Opt-in `rbac` mode.** Implement authentication methods and the
    authorization chokepoint; migrate existing Workspaces to owner bindings
    for the compatibility principal and default/default resources. Existing
@@ -899,7 +899,7 @@ the existing `audit/` root (for example `audit/security.jsonl`, 0600) with:
   HTTP 401/403 can remain until a schema-versioned client change).
 - **Downgrade:** adding an `identity` migration family makes framework-aware
   older binaries refuse newer state as documented in
-  [migrations.md](../migrations.md#rollback-and-downgrade-constraints); restore a
+  [migrations.md](../operations/migrations.md#rollback-and-downgrade-constraints); restore a
   verified pre-upgrade backup for rollback. Access state in backups preserves
   ownership/RBAC across restore; secrets must be recreated separately.
 - **Per-resource ownership gaps:** resources that are global today
@@ -1115,11 +1115,11 @@ Implementation acceptance must include, at minimum:
 - **Decision:** design contract proposed; implementation is not selected by
   this bead. The selected M13 bet remains bounded capacity management, and
   identity/project-scoped access remains the first deferred prerequisite per
-  [expansion-priorities.md](../expansion-priorities.md).
+  [expansion-priorities.md](../architecture/expansion-priorities.md).
 - **Owners for activation:** security reviewer/owner + `release owner` +
   architecture owner, with `data owner`/`pipeline owner` input for workspace
   and project policy boundaries; approval roles follow
-  [operations.md](../operations.md#owners-and-approvals).
+  [operations.md](../operations/operations.md#owners-and-approvals).
 - **Re-evaluation rule:** revisit this design only when a threat-model trigger
   is recorded or an activation requirement changes. Update the threat model,
   ADR 0013 implementation matrix/qualification evidence, state ownership,

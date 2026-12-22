@@ -1,7 +1,7 @@
 {
   "format": "sandman-dataset-contract-fixtures",
   "version": 1,
-  "documentation": "docs/dataset-contracts.md",
+  "documentation": "docs/guides/dataset-contracts.md",
   "contractSchema": "docs/dataset-contract.schema.json",
   "driftSchema": "docs/dataset-drift.schema.json",
   "note": "Permanent checked-in fixtures for strict parsing, conformance, compatibility, expectations, and revision drift. Every case is executed by TestDatasetContractFixtureCorpus and TestDatasetContractFixtureDeterminism in internal/contracts and by the fixture API boundary test in the root package.",

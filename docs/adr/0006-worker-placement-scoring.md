@@ -4,9 +4,9 @@
   `sandman-9j9.3.41`, explain surface `sandman-9j9.3.42`, test matrix
   `sandman-9j9.3.43`)
 - Date: 2026-12-17
-- Related: [`worker-cache.md`](../worker-cache.md) (cache state, digest
-  verification, transfer fallback), [`benchmarks.md`](../benchmarks.md)
-  (benchmark metrics conventions), [`runbook-operations.md`](../runbook-operations.md)
+- Related: [`worker-cache.md`](../reference/worker-cache.md) (cache state, digest
+  verification, transfer fallback), [`benchmarks.md`](../contributing/benchmarks.md)
+  (benchmark metrics conventions), [`runbook-operations.md`](../operations/runbook-operations.md)
   (explain output), `hosts.go` (`pickAndReserveFor`),
   `cache_affinity_test.go`, `explain.go`, and
   [`ADR 0014`](0014-transfer-and-locality-decision.md) (transfer and
@@ -503,7 +503,7 @@ the old name-order fallback while giving measured differences priority.
 `explain pipeline` and `explain job` gain an additive `placementDecision`
 document (schema version 1; existing fields remain stable, and JSON
 documents continue to use the additive schema rules in
-[`json-contracts.md`](../json-contracts.md)). Human and JSON output are
+[`json-contracts.md`](../reference/json-contracts.md)). Human and JSON output are
 rendered from the **same** decision snapshot; explain never re-runs scoring
 against newer registry state. Candidate and rejected arrays are sorted by
 host name (eligible candidates may also carry `rank`); no host paths,

@@ -45,10 +45,10 @@ fail() {
 }
 
 required_docs=(
-  "docs/lifecycle-models.md"
-  "docs/state-ownership.md"
-  "docs/recovery-indexes.md"
-  "docs/correctness-invariants.md"
+  "docs/architecture/lifecycle-models.md"
+  "docs/operations/state-ownership.md"
+  "docs/operations/recovery-indexes.md"
+  "docs/architecture/correctness-invariants.md"
 )
 
 for doc in "${required_docs[@]}"; do
@@ -71,14 +71,14 @@ require_anchor() {
 }
 
 # Lifecycle CI profile and model/alignment suite references.
-require_anchor "docs/lifecycle-models.md" "make test-lifecycle"
-require_anchor "docs/lifecycle-models.md" "internal/lifecycle"
+require_anchor "docs/architecture/lifecycle-models.md" "make test-lifecycle"
+require_anchor "docs/architecture/lifecycle-models.md" "internal/lifecycle"
 # State-ownership generation and sync-test references.
-require_anchor "docs/state-ownership.md" "TestStateOwnershipDocInSync"
-require_anchor "docs/state-ownership.md" "internal/stateinventory"
+require_anchor "docs/operations/state-ownership.md" "TestStateOwnershipDocInSync"
+require_anchor "docs/operations/state-ownership.md" "internal/stateinventory"
 # Correctness index links to the lifecycle and historical-execution policies.
-require_anchor "docs/correctness-invariants.md" "lifecycle-models.md"
-require_anchor "docs/correctness-invariants.md" "historical-execution-regressions.md"
+require_anchor "docs/architecture/correctness-invariants.md" "lifecycle-models.md"
+require_anchor "docs/architecture/correctness-invariants.md" "historical-execution-regressions.md"
 
 # Link guard: only the fixed lifecycle/state documents above are scanned.
 # Fenced code blocks are skipped so shell examples are not mistaken for links.
@@ -132,7 +132,7 @@ elif command -v go >/dev/null 2>&1; then
   echo "lifecycle-docs-policy: running state-ownership doc sync guard"
   CGO_ENABLED=0 scripts/run-selected-tests go test -count=1 -timeout 5m ./internal/stateinventory \
     -run '^TestStateOwnershipDocInSync$' \
-    || fail "state-ownership doc sync guard failed (regenerate docs/state-ownership.md from internal/stateinventory)"
+    || fail "state-ownership doc sync guard failed (regenerate docs/operations/state-ownership.md from internal/stateinventory)"
 
   echo "lifecycle-docs-policy: running state ownership registry guard"
   CGO_ENABLED=0 scripts/run-selected-tests go test -count=1 -timeout 5m . \

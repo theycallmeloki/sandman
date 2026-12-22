@@ -3,7 +3,7 @@ package client
 // Opt-in shared object-store backend contracts. The authoritative object
 // store remains the control plane's local CAS (repos/.objects); a configured
 // shared backend is a derived, digest-addressed mirror with a resumable
-// migration journal. See docs/shared-object-storage.md.
+// migration journal. See docs/operations/shared-object-storage.md.
 
 const (
 	ObjectStoreSchemaVersion        = 1

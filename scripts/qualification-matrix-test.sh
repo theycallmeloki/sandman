@@ -12,7 +12,7 @@ cd "$ROOT"
 TOOL="$ROOT/scripts/qualification-matrix.sh"
 REGISTRY="$ROOT/docs/qualification-registry.json"
 JSON_ARTIFACT="$ROOT/docs/qualification-matrix.json"
-DOCS_ARTIFACT="$ROOT/docs/qualification-matrix.md"
+DOCS_ARTIFACT="$ROOT/docs/contributing/qualification-matrix.md"
 
 [ -x "$TOOL" ] || { echo "qualification-matrix-test: $TOOL is not executable" >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "qualification-matrix-test: python3 is required" >&2; exit 1; }
@@ -112,7 +112,7 @@ make_registry '{
   "area": "docs",
   "observedLevel": "L1",
   "summary": "A contract exists but no executable evidence is recorded.",
-  "evidence": {"L1": [{"kind": "doc", "path": "docs/qualification-levels.md"}]},
+  "evidence": {"L1": [{"kind": "doc", "path": "docs/contributing/qualification-levels.md"}]},
   "gaps": ["L2: no deterministic test evidence is recorded."]
 }' "$tmp/docs-only.json"
 expect_rc 0 "$TOOL" --write --registry "$tmp/docs-only.json" \
@@ -134,8 +134,8 @@ make_registry '{
   "observedLevel": "L2",
   "summary": "Claims L2 without executable evidence.",
   "evidence": {
-    "L1": [{"kind": "doc", "path": "docs/qualification-levels.md"}],
-    "L2": [{"kind": "doc", "path": "docs/qualification-levels.md"}]
+    "L1": [{"kind": "doc", "path": "docs/contributing/qualification-levels.md"}],
+    "L2": [{"kind": "doc", "path": "docs/contributing/qualification-levels.md"}]
   },
   "gaps": ["L3: none."]
 }' "$tmp/overclaim-l2.json"
@@ -153,7 +153,7 @@ make_registry '{
   "observedLevel": "L4",
   "summary": "Claims L4 with an uncaveated benchmark.",
   "evidence": {
-    "L1": [{"kind": "doc", "path": "docs/qualification-levels.md"}],
+    "L1": [{"kind": "doc", "path": "docs/contributing/qualification-levels.md"}],
     "L2": [{
       "kind": "test",
       "path": "internal/store/checkpoint_test.go",

@@ -132,23 +132,23 @@ jobs:
             .
 
       # Permanent historical-execution reproduction fixtures plus the
-      # cross-feature matrix (docs/historical-execution-regressions.md).
+      # cross-feature matrix (docs/contributing/historical-execution-regressions.md).
       # Bounded and in-process; a failure names the behavior/invariant test to
       # reproduce.
       - name: Historical-execution reproductions and cross-feature suite
         run: make test-historical-execution
 
-      # Promotion-quality qualification gate (docs/release-qualification.md):
+      # Promotion-quality qualification gate (docs/contributing/release-qualification.md):
       # permanent promotion, quality, and recovery fixtures, the immutable
       # revision-assessment suite, and the revision-assessment
       # promotion/operator/SDK surface fixtures
-      # (docs/promotion-quality-recovery-fixtures.md). Bounded and
+      # (docs/contributing/promotion-quality-recovery-fixtures.md). Bounded and
       # in-process; a failure names the behavior, assessment invariant, or
       # surface contract test.
       - name: Promotion-quality qualification (revision-assessment and promotion surfaces)
         run: make qualify-promotion-quality
 
-      # Permanent deep-check consistency fixtures (docs/deep-check.md):
+      # Permanent deep-check consistency fixtures (docs/operations/deep-check.md):
       # engine findings/allowances/bounds, API contract/read-only, CLI
       # contract, and restore-drill --deep. Bounded and in-process; a failure
       # names the behavior/contract test.
@@ -157,7 +157,7 @@ jobs:
         run: make test-deep-check
 
       # Concurrent backup/write/restore property and fault-injection fixtures
-      # plus restored-daemon validation (docs/backup.md). Bounded,
+      # plus restored-daemon validation (docs/operations/backup.md). Bounded,
       # deterministic, and in-process/seeded; a failure names the property or
       # fault test.
       - name: Backup property and fault-injection fixtures
@@ -165,13 +165,13 @@ jobs:
         run: make test-backup-properties
 
       # Deterministic seeded lifecycle models, property campaigns, and
-      # composed scenarios (docs/lifecycle-models.md). Bounded seeds/steps;
+      # composed scenarios (docs/architecture/lifecycle-models.md). Bounded seeds/steps;
       # failures report the failing seed/iteration, trace, and minimized trace.
       - name: Lifecycle model properties (deterministic seeds)
         run: make test-lifecycle
 
       # Bounded deterministic workflow invariant harness
-      # (docs/workflow-invariants.md): the long-chain chain (ingest -> train
+      # (docs/contributing/workflow-invariants.md): the long-chain chain (ingest -> train
       # -> validate -> promote -> backfill -> replay -> backup -> restore ->
       # rollback -> GC -> replay again), the intermediate-boundary fault
       # matrix, and retained-revision/provenance/restore invariants, all
@@ -182,7 +182,7 @@ jobs:
         run: make test-workflow-invariants
 
       # Bounded offline/deterministic local-first quickstart smoke
-      # (docs/quickstart.md): init/validate offline plus bounded dev --once
+      # (docs/getting-started/quickstart.md): init/validate offline plus bounded dev --once
       # through the local docker CLI shim with isolated HOME/state, and the
       # documented Docker-unavailable preflight failure. No real Docker,
       # network, or host-state dependency.
@@ -190,11 +190,11 @@ jobs:
         timeout-minutes: 10
         run: make test-local-first-smoke
 
-      # JSON output/error-envelope contracts (docs/json-contracts.md).
+      # JSON output/error-envelope contracts (docs/reference/json-contracts.md).
       - name: JSON output contracts
         run: make test-json-contracts
 
-      # Permanent dataset contract/drift fixtures (docs/dataset-contracts.md,
+      # Permanent dataset contract/drift fixtures (docs/guides/dataset-contracts.md,
       # testdata/contracts/expected-outcomes.json): strict parse, conformance,
       # compatibility, drift, missing-baseline evidence, and fixture API
       # boundary. Bounded and in-process.
@@ -205,13 +205,13 @@ jobs:
       - name: Architecture boundary tests
         run: make test-architecture
 
-      # Mixed-version compatibility matrix (docs/compatibility.md), including
+      # Mixed-version compatibility matrix (docs/reference/compatibility.md), including
       # the TestCompatibilityMatrix* prefix and existing TestCompat* fixtures.
       - name: Compatibility matrix
         run: make test-compatibility
 
       # Released-binary compatibility harness self-test
-      # (docs/compatibility-binary-matrix.md). Deterministic and network-free:
+      # (docs/contributing/compatibility-binary-matrix.md). Deterministic and network-free:
       # fake release assets and stub binaries exercise download verification,
       # lifecycle, and every matrix outcome path. The real network/Docker
       # released-binary matrix is opt-in in compatibility-releases.yml, not a
@@ -220,7 +220,7 @@ jobs:
         timeout-minutes: 10
         run: make test-compatibility-binary
 
-      # Bounded qualification benchmark profile (docs/benchmarks.md): bounded
+      # Bounded qualification benchmark profile (docs/contributing/benchmarks.md): bounded
       # smoke fixtures (large-object/small-file transfer, indexed recovery,
       # index/query, and operations workloads) evaluated against
       # scripts/benchmark-budgets/qualification.yaml under a wall-clock
@@ -232,7 +232,7 @@ jobs:
         run: make benchmark-qualification
 
       # Benchmark budget config validation (smoke + full, non-flaky) and the
-      # bounded smoke benchmark profile (docs/benchmarks.md). Full/10 GiB
+      # bounded smoke benchmark profile (docs/contributing/benchmarks.md). Full/10 GiB
       # qualification stays opt-in with scripts/check-benchmark-budgets or
       # release-check's SANDMAN_BENCH_QUALIFY_METRICS hook.
       - name: Benchmark budget configs (smoke, full, and qualification)
@@ -242,7 +242,7 @@ jobs:
         run: make test-benchmark-history
 
       # Declared feature-qualification evidence and generated matrix freshness
-      # (docs/qualification-levels.md, docs/qualification-matrix.md). Static,
+      # (docs/contributing/qualification-levels.md, docs/contributing/qualification-matrix.md). Static,
       # offline, and bounded; stale declarations or generated artifacts fail
       # the gate before release hygiene or publishing can rely on them.
       - name: Qualification registry declarations
@@ -321,7 +321,7 @@ jobs:
     # Broadened race-detector pass over the extracted dependency-light packages,
     # the Go client SDK, the root daemon, store/internal CLI, and the docker-gated
     # CLI smoke. Sharded so each runner carries a bounded package set and no
-    # single shard becomes the release latency pole (docs/release-qualification.md).
+    # single shard becomes the release latency pole (docs/contributing/release-qualification.md).
     # The conformance suite stays excluded: with -race it exceeds a practical CI
     # budget. Each shard keeps a step timeout and a go test -timeout, and
     # -count=1 defeats the test cache. fail-fast: false keeps one shard's failure

@@ -10,7 +10,7 @@ package main
 // sleeps or external infrastructure, so each scenario is bounded, repeatable,
 // and safe for the default `go test .` gate. Heavier full-size transfer
 // qualification remains the opt-in benchmarks in
-// transfer_qualification_bench_test.go (see docs/benchmarks.md).
+// transfer_qualification_bench_test.go (see docs/contributing/benchmarks.md).
 
 import (
 	"bytes"

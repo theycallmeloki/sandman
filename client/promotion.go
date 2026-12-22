@@ -4,7 +4,7 @@ package client
 // computed read-only from live control-plane state: a source revision, the
 // destination branch's current head, file-level diff/size deltas, pipeline
 // provenance, validation outcomes, downstream impact, and delivery preview.
-// See docs/adr/0004-dataset-promotion.md and docs/promotion.md.
+// See docs/adr/0004-dataset-promotion.md and docs/guides/promotion.md.
 
 import (
 	"bytes"

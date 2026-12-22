@@ -28,7 +28,7 @@ func newApplyCmd() *cobra.Command {
 			"rejection leaves no partial deployment. An ambiguous or lost response\n" +
 			"never deletes deployed repositories: retry with the same\n" +
 			"--idempotency-key to discover the original deployment result. Rerunning\n" +
-			"against unchanged state is a no-op. See docs/project-definition.md.",
+			"against unchanged state is a no-op. See docs/guides/project-definition.md.",
 		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,

@@ -1,5 +1,5 @@
 // Package federation is an opt-in, in-process prototype of the federated
-// execution contract in docs/federated-execution-and-remote-trust.md.
+// execution contract in docs/architecture/federated-execution-and-remote-trust.md.
 //
 // Scope: deterministic fake peers, Ed25519 installation/worker identity and
 // enrollment, versioned capability negotiation, hard-gate placement with

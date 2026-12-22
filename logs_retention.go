@@ -16,7 +16,7 @@ package main
 // SANDMAN_LOG_QUERY_LIMIT, SANDMAN_LOG_QUERY_GLOBAL_LIMIT,
 // SANDMAN_LOG_QUERY_MAX_LIMIT, SANDMAN_LOG_QUERY_MAX_BYTES,
 // SANDMAN_LOG_QUERY_TIMEOUT, SANDMAN_LOG_QUERY_MAX_JOBS) or per-daemon in
-// tests via configureLogs. See docs/log-retention.md.
+// tests via configureLogs. See docs/operations/log-retention.md.
 
 import (
 	"bufio"

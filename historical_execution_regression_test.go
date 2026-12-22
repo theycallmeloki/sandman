@@ -3,7 +3,7 @@ package main
 // Permanent consolidated reproduction fixtures for historical execution.
 // Each test is deterministic, fast, and in-process (or uses the existing
 // package seams), and its name carries the behavior invariant. The mapping and
-// evidence are documented in docs/historical-execution-fixtures.md.
+// evidence are documented in docs/contributing/historical-execution-fixtures.md.
 //
 // The cross-feature scenarios are also exercised end-to-end by
 // historical_execution_cross_feature_test.go and the specialized fixtures it

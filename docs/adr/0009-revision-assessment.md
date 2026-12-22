@@ -15,13 +15,13 @@
   [`0010-reverse-provenance-index.md`](0010-reverse-provenance-index.md)
   (revision-to-producer query projection),
   [JSON Schema proposal](../revision-assessment.schema.json),
-  [promotion](../promotion.md), [quality gates](../quality-gates.md),
-  [JSON contracts](../json-contracts.md),
-  [migrations](../migrations.md),
-  [state ownership](../state-ownership.md),
-  [storage retention](../storage-retention.md),
-  [persistence classification](../persistence-classification.md), and
-  [correctness invariants](../correctness-invariants.md).
+  [promotion](../guides/promotion.md), [quality gates](../reference/quality-gates.md),
+  [JSON contracts](../reference/json-contracts.md),
+  [migrations](../operations/migrations.md),
+  [state ownership](../operations/state-ownership.md),
+  [storage retention](../operations/storage-retention.md),
+  [persistence classification](../architecture/persistence-classification.md), and
+  [correctness invariants](../architecture/correctness-invariants.md).
 
 ## Context
 
@@ -41,7 +41,7 @@ demand from several independent durable artifacts:
   isolation, and side-effect behavior.
 
 Promotion planning (`api_promote_plan.go`, documented in
-[promotion.md](../promotion.md)) re-derives producer eligibility from those
+[promotion.md](../guides/promotion.md)) re-derives producer eligibility from those
 records and the existing C1/C2 rules. That duplication works for a single
 query, but it has no immutable, addressable decision document:
 
@@ -266,7 +266,7 @@ regress; the assessment is the single source producing them.
    `classification: "external"`, `productionEligible: false`,
    `reasons: ["external_unassessed"]` in the revision view, while promotion
    preserves its existing explicit manual/validation/`allowEmpty` behavior
-   documented in [promotion.md](../promotion.md). Connector commits likewise
+   documented in [promotion.md](../guides/promotion.md). Connector commits likewise
    carry connector provenance, not a fabricated job assessment.
 9. **No wall-clock or environment reads in classification.** Everything that
    determines the classification is already frozen in durable job, manifest,
@@ -387,7 +387,7 @@ The implementation bead fixes exact route/client naming; the contract is:
   `assessment` summary; job records carry additive `assessmentId`/
   `assessmentHash`. Existing `schemaVersion: 1` document fields are not
   renamed or removed. JSON contracts follow
-  [json-contracts.md](../json-contracts.md) (camelCase, deterministic
+  [json-contracts.md](../reference/json-contracts.md) (camelCase, deterministic
   ordering, shared error envelope, redaction).
 - No endpoint mutates an assessment. Assessment creation is daemon-internal
   at terminal settlement only.
@@ -396,7 +396,7 @@ The implementation bead fixes exact route/client naming; the contract is:
 
 - **State root:** add `assessments` to `internal/stateinventory` (authoritative,
   backup-included directory, restore extract, retention none, reset wipe, GC
-  protected). Regenerate [state-ownership.md](../state-ownership.md) through
+  protected). Regenerate [state-ownership.md](../operations/state-ownership.md) through
   the documented sync command; do not hand-edit generated docs. Backups
   include assessments and restore them by extraction like promotions/jobs;
   older backups lack the root and startup treats it as empty (legacy
@@ -407,7 +407,7 @@ The implementation bead fixes exact route/client naming; the contract is:
   `schemaVersion`/`rulesVersion` is refused and classified `unverified`).
   Because this is a new authoritative family, a framework-aware older binary
   refuses newer state explicitly (`ErrNewerVersion`) per
-  [migrations.md](../migrations.md); recover by restoring a pre-upgrade
+  [migrations.md](../operations/migrations.md); recover by restoring a pre-upgrade
   backup or keeping the new binary. No in-place rewrite of historical
   job/commit/pipeline/quality records occurs.
 - **Legacy compatibility:** existing records remain readable and unchanged.
@@ -427,7 +427,7 @@ The implementation bead fixes exact route/client naming; the contract is:
   existing plan/quality contract style. Non-ASCII, control characters, and
   unbounded strings are rejected in strict decode; diagnostics name fields
   and safe identities only. Persistence failures follow
-  [persistence-classification.md](../persistence-classification.md):
+  [persistence-classification.md](../architecture/persistence-classification.md):
   assessment write failure is an authoritative failure before publication,
   never a best-effort index write.
 

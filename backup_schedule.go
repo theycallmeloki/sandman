@@ -66,7 +66,7 @@ const (
 	backupScheduleAlertCode  = "backup_schedule"
 	backupScheduleAlertTitle = "Scheduled backup failed"
 	backupScheduleOwner      = "data-on-call"
-	backupScheduleRunbook    = "docs/backup.md#alerts"
+	backupScheduleRunbook    = "docs/operations/backup.md#alerts"
 )
 
 // errBackupScheduleBusy is returned by run-now and a scheduled tick when a

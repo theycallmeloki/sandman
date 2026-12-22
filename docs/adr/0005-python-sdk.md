@@ -22,9 +22,9 @@ reports without shelling out to the CLI or hand-rolling HTTP calls.
 The SDK is a **thin, typed client over the public HTTP JSON API**. It must
 not reimplement the server's planner, scheduler, promotion policy, or
 quality decisions. It must stay aligned with the contracts already locked by
-`docs/json-contracts.md`, `docs/reproduce-replay.md`,
-`docs/backfill.md`, `docs/artifacts-cli.md`, `docs/project-definition.md`,
-`docs/streaming-transfer.md`, `docs/quality-gates.md`, and the immutable
+`docs/reference/json-contracts.md`, `docs/guides/reproduce-replay.md`,
+`docs/guides/backfill.md`, `docs/guides/artifacts-cli.md`, `docs/guides/project-definition.md`,
+`docs/contributing/streaming-transfer.md`, `docs/reference/quality-gates.md`, and the immutable
 execution-plan ADR (`docs/adr/0002-immutable-execution-plan.md`), and it
 must fail clearly when an older daemon lacks an endpoint or rejects a
 reserved option.
@@ -324,7 +324,7 @@ Security and redaction:
   The SDK maintains a small redaction set of configured secret values plus
   common `password=`, `token=`, `secret:` patterns and applies it when
   constructing user-visible error messages from server text, mirroring the
-  CLI redaction contract in `docs/json-contracts.md`.
+  CLI redaction contract in `docs/reference/json-contracts.md`.
 - With `auth` configured, a plaintext `http://` address is allowed for
   loopback hosts (`127.0.0.1`, `::1`, `localhost`) because that is the
   default local daemon setup. Non-loopback `http://` with auth raises
@@ -439,7 +439,7 @@ request is safe to repeat:
 - `schemaVersion` is exposed on every versioned document model. Supported
   versions: `1` for manifests/reproduce/artifacts/error envelopes and
   health; `2` for backfill records and backfill plans (plan is schema 2 in
-  `docs/backfill.md`). Unknown higher versions raise
+  `docs/guides/backfill.md`). Unknown higher versions raise
   `UnsupportedSchemaVersionError`; known older versions decode with the
   documented legacy defaults (for example a v1 backfill record without
   frozen plans).
@@ -777,7 +777,7 @@ or decides whether a promotion is safe.
 #### 7.8 Quality (`client.quality`)
 
 Quality gate declarations are defined by the project schema in
-`docs/quality-gates.md` (`sandman-9j9.3.14`), and runtime checks/quarantine
+`docs/reference/quality-gates.md` (`sandman-9j9.3.14`), and runtime checks/quarantine
 by `sandman-9j9.3.15`-`.3.19`. The SDK reads and enforces typed quality
 results without re-running checks locally:
 
@@ -822,7 +822,7 @@ class SandmanError(Exception):
 ```
 
 `to_error_envelope()` emits exactly the envelope documented in
-`docs/json-contracts.md` (schemaVersion `1`, `code`, `message`, `exitCode`,
+`docs/reference/json-contracts.md` (schemaVersion `1`, `code`, `message`, `exitCode`,
 and `status` only when present), so SDK failures and CLI JSON failures use
 the same machine-readable vocabulary.
 
@@ -958,7 +958,7 @@ class FileReader:
   `client.commits.create_upload_session(...)` / `open_download_session(...)`
   are added when the server exposes chunk-level addressing and resume
   contracts. The server-side bounded-memory target and chunk/transfer
-  conventions are defined by `docs/streaming-transfer.md`; the SDK uses a
+  conventions are defined by `docs/contributing/streaming-transfer.md`; the SDK uses a
   separate configurable `chunk_size` (default 1 MiB) and must stay bounded
   regardless of the server's benchmark chunk size. They return
   `UploadSession`/`DownloadSession` handles with `chunk_size`, `sent_bytes`,
@@ -1049,7 +1049,7 @@ Rules:
   - For each SDK release, the compatibility baseline is the current
     Sandman release at cut time plus the previous two released minor daemon
     lines for endpoints that already existed (mirroring the
-    contract-tested policy in `docs/compatibility.md`). Integration tests
+    contract-tested policy in `docs/reference/compatibility.md`). Integration tests
     cover the current daemon against the SDK; contract tests cover
     representative older response fixtures and absent-endpoint 404s.
   - New daemon features are exposed as SDK methods/fields only when their
@@ -1445,8 +1445,8 @@ Cross-cutting test rules:
 
 - **Contract parity:** shared JSON fixture files under
   `sdk/python/tests/contract/fixtures/` mirror the Go structs documented in
-  `docs/json-contracts.md`, `docs/reproduce-replay.md`,
-  `docs/backfill.md`, and `docs/artifacts-cli.md`. Tests assert decoded
+  `docs/reference/json-contracts.md`, `docs/guides/reproduce-replay.md`,
+  `docs/guides/backfill.md`, and `docs/guides/artifacts-cli.md`. Tests assert decoded
   Python dataclasses against those fixtures and round-trip request/response
   JSON field names (camelCase). Where a real CLI `--json` output or real HTTP
   response exists, the test compares the SDK result to that output rather

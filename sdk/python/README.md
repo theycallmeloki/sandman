@@ -22,7 +22,7 @@ with Sandman("127.0.0.1:4242") as client:
     print(repo.head().id)
 ```
 
- See [docs/sdk.md](../../docs/sdk.md) for the API guide, async usage, typed
+ See [docs/guides/sdk.md](../../docs/guides/sdk.md) for the API guide, async usage, typed
  errors, streaming, replay/backfill/promotion/quality namespaces, and the
  version compatibility policy.
 
@@ -39,4 +39,4 @@ PYTHONPATH=src:. python3 -m pytest -q
 ```
 
 Real-daemon integration tests remain opt-in with
-`SANDMAN_TEST_INTEGRATION=1`; see [docs/sdk.md](../../docs/sdk.md).
+`SANDMAN_TEST_INTEGRATION=1`; see [docs/guides/sdk.md](../../docs/guides/sdk.md).

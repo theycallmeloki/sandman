@@ -1,7 +1,7 @@
 {
   "format": "sandman-binary-matrix-observation",
   "version": 1,
-  "documentation": "docs/compatibility-binary-matrix.md",
+  "documentation": "docs/contributing/compatibility-binary-matrix.md",
   "provenance": "Observed from executing scripts/compat-matrix.sh against the pinned v0.3.30/v0.3.31 release assets on linux-amd64 with Docker alpine:latest locally available. Case outcomes are reproducible assertions; timing metrics are single-run observations from this host and are not thresholds.",
   "observedAt": "2026-12-19T08:38:29Z",
   "platform": "linux-amd64",

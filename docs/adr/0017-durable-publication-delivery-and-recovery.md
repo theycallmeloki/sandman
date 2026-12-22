@@ -6,11 +6,11 @@
   accounting, recovery reconciliation, and bounded query/recovery indexing.
 - Related: [`0001-input-binding-late-binding-replay.md`](0001-input-binding-late-binding-replay.md)
   (frozen bindings and replay identity), [`0002-immutable-execution-plan.md`](0002-immutable-execution-plan.md)
-  (execution plan and side-effect policy), [correctness invariants](../correctness-invariants.md)
+  (execution plan and side-effect policy), [correctness invariants](../architecture/correctness-invariants.md)
   (publication order, failure propagation, recovery expectations, and
-  durability guarantees), [recovery indexes](../recovery-indexes.md),
-  [architecture: runJob boundary](../architecture-runjob.md),
-  [state ownership](../state-ownership.md).
+  durability guarantees), [recovery indexes](../operations/recovery-indexes.md),
+  [architecture: runJob boundary](../architecture/architecture-runjob.md),
+  [state ownership](../operations/state-ownership.md).
 
 ## Context
 
@@ -160,13 +160,13 @@ transaction manager.
 
 ## Related contracts
 
-- [Correctness invariants](../correctness-invariants.md): branch expected-head
+- [Correctness invariants](../architecture/correctness-invariants.md): branch expected-head
   conflict, failure propagation, publication and delivery order, recovery
   expectations, durable trigger accounting, scoped publication locking, and
   bounded publication/recovery indexes.
-- [Recovery indexes](../recovery-indexes.md): rebuild, self-heal, compaction,
+- [Recovery indexes](../operations/recovery-indexes.md): rebuild, self-heal, compaction,
   and retention behavior for derived state.
-- [State ownership](../state-ownership.md): authoritative versus rebuildable
+- [State ownership](../operations/state-ownership.md): authoritative versus rebuildable
   roots, backup/restore roles, and retention owners.
-- [Architecture: runJob boundary](../architecture-runjob.md): settlement and
+- [Architecture: runJob boundary](../architecture/architecture-runjob.md): settlement and
   publication ownership for one job.

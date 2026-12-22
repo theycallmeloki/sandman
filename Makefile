@@ -63,7 +63,7 @@ test-historical-execution:
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestBackfillBackupRestoreProgressCrossFeature|TestBackfillCancelRestartIdempotentCrossFeature|TestBackfillCrossJoinInputResolutionCrossFeature|TestBackfillEgressIsolationCrossFeature|TestBackfillEgressNeverTouchesLiveDestination|TestBackfillFrozenVersionCrossFeature|TestBackfillMetadataStaysBoundedInChunkedLayout|TestBackfillUsesFrozenVersionAfterUpdateAndRestart|TestBackupPreservesBackfillExecutionProgress|TestCacheRevisionIdentityCrossFeature|TestCancellingBackfillConvergesAcrossRestarts|TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs|TestGCManifestsEvidenceRetentionCrossFeature|TestMultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums|TestProjectApplyLostResponseCrossFeature|TestProjectApplyLostResponseRecoversFinishedOutcome|TestPromotionDeliveryCrossFeature|TestReplayDedupPreservesHistoricalOutputsCrossFeature|TestReplayPipelineUpdateCrossFeature|TestReplayVersionCacheIsolatesLiveDedupAndVersions|TestRetentionReplayCrossFeature|TestRevisionChangeNeverServesStaleBytes|TestStateOwnershipRegistryGovernsBackupExclusionsAndReset|TestWatchSimultaneousWritersConverge)$$' . ./internal/watch ./internal/cache
 
 # test-promotion-quality-recovery: permanent promotion/quality/recovery
-# reproduction fixtures (docs/promotion-quality-recovery-fixtures.md).
+# reproduction fixtures (docs/contributing/promotion-quality-recovery-fixtures.md).
 # Bounded, deterministic, in-process; a failure names the behavior test or
 # assessment invariant. The same target runs in CI's correctness job and
 # release-qualify/release-check (also via qualify-promotion-quality).
@@ -72,7 +72,7 @@ test-promotion-quality-recovery:
 
 # test-revision-assessment-surfaces: bounded revision-assessment promotion
 # eligibility, destination-policy, and operator/SDK surface fixtures
-# (docs/promotion-quality-recovery-fixtures.md, docs/revision-assessment.md).
+# (docs/contributing/promotion-quality-recovery-fixtures.md, docs/guides/revision-assessment.md).
 # Deterministic, in-process, no Docker/network; failures name the assessment
 # or promotion contract test.
 test-revision-assessment-surfaces:
@@ -87,7 +87,7 @@ test-third-audit: test-historical-execution
 test-fourth-audit: test-promotion-quality-recovery
 	@echo "warning: test-fourth-audit is deprecated; use make test-promotion-quality-recovery" >&2
 
-# test-deep-check: bounded deep semantic consistency fixtures (docs/deep-check.md).
+# test-deep-check: bounded deep semantic consistency fixtures (docs/operations/deep-check.md).
 # Deterministic, in-process checks over the consistency engine, API route, CLI
 # contract, and restore drill --deep. A failure names the behavior/contract
 # test; wired into release-qualify, scripts/release-check.sh, CI correctness,
@@ -100,7 +100,7 @@ test-deep-check:
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestRunDrillDeepValid|TestRunDrillDeepViolationAndSkipRecordCheck)$$' ./internal/backup
 
 # test-backup-properties: concurrent backup/write/restore property and
-# fault-injection fixtures plus restored-daemon validation (docs/backup.md).
+# fault-injection fixtures plus restored-daemon validation (docs/operations/backup.md).
 # Bounded and deterministic; a failure names the property/fault test. Wired
 # into release-qualify, scripts/release-check.sh, CI correctness, and nightly.
 test-backup-properties:
@@ -109,7 +109,7 @@ test-backup-properties:
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestSemanticVerifier.*|TestCapturePlanOrdersDependentsBeforeTargets)$$' ./internal/backup
 
 # test-lifecycle: deterministic seeded lifecycle property/failure campaigns and
-# curated scenarios (docs/lifecycle-models.md). The default CI profile runs
+# curated scenarios (docs/architecture/lifecycle-models.md). The default CI profile runs
 # seeds 1..32 with 64-step traces and a 30s per-campaign wall-clock ceiling;
 # failures print the failing seed/iteration, trace, and 1-minimal shrink.
 # Override LIFECYCLE_SEEDS (comma-separated) or LIFECYCLE_ITERATIONS for
@@ -129,7 +129,7 @@ test-lifecycle:
 	$(GO) test -count=1 -timeout $(LIFECYCLE_TIMEOUT) ./internal/lifecycle
 
 # test-workflow-invariants: bounded deterministic long-chain workflow harness
-# (docs/workflow-invariants.md). One in-process chain through the real daemon
+# (docs/contributing/workflow-invariants.md). One in-process chain through the real daemon
 # HTTP API and store: ingest -> train -> validate -> promote -> backfill ->
 # replay -> backup -> restore -> rollback -> GC -> replay again, with
 # assertions and stage-labelled failures at every stage, the bounded
@@ -142,7 +142,7 @@ test-workflow-invariants:
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestWorkflowInvariant(LongChain|BoundaryFaults|RetainedRevisionsAndProvenance)$$' .
 
 # test-local-first-smoke: bounded offline/deterministic verification of the
-# primary local-first quickstart (docs/quickstart.md): init -> validate ->
+# primary local-first quickstart (docs/getting-started/quickstart.md): init -> validate ->
 # dev --once. Uses the local docker CLI shim from the internal/cli tests and
 # isolated HOME/state, so it needs no real Docker daemon, network access, or
 # host state; the same target also verifies the documented Docker-unavailable
@@ -156,7 +156,7 @@ test-local-first-smoke:
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestQuickstart' ./internal/cli
 
 # test-json-contracts: stable JSON output/error-envelope contracts
-# (docs/json-contracts.md). The unanchored regex picks up both
+# (docs/reference/json-contracts.md). The unanchored regex picks up both
 # TestJSONContract* and Test*JSONContract* names across the root, client, CLI,
 # and project packages.
 test-json-contracts:
@@ -164,7 +164,7 @@ test-json-contracts:
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run 'JSONContract' . ./client ./internal/cli ./internal/project
 
 # test-contracts: permanent dataset contract/drift fixtures
-# (docs/dataset-contracts.md, testdata/contracts/expected-outcomes.json).
+# (docs/guides/dataset-contracts.md, testdata/contracts/expected-outcomes.json).
 # Bounded, deterministic, in-process: strict parse/hash, conformance,
 # compatibility, revision drift, missing-baseline evidence, and fixture-driven
 # API boundary evaluation. Wired into CI correctness, release-qualify, and
@@ -179,7 +179,7 @@ test-architecture:
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestArchitectureBoundary' .
 
 # test-compatibility: mixed-version compatibility contract/matrix tests
-# (docs/compatibility.md). TestCompatibilityMatrix* covers the old/new
+# (docs/reference/compatibility.md). TestCompatibilityMatrix* covers the old/new
 # CLI/daemon/worker wire contracts, state/backup fixtures, and expected
 # pass/fail/unsupported outcomes.
 test-compatibility:
@@ -187,7 +187,7 @@ test-compatibility:
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .
 
 # test-compatibility-binary: offline self-test for the released-binary
-# compatibility harness (docs/compatibility-binary-matrix.md). Network-free
+# compatibility harness (docs/contributing/compatibility-binary-matrix.md). Network-free
 # stub releases exercise download verification, lifecycle, and result JSON.
 # This is the bounded deterministic gate wired into release-qualify,
 # scripts/release-check.sh, and the CI correctness job.
@@ -208,14 +208,14 @@ test-compatibility-releases:
 	scripts/compat-matrix.sh --results "$(COMPAT_MATRIX_RESULTS)" $(COMPAT_MATRIX_ARGS)
 
 # test-benchmark-history: deterministic fixture tests for the benchmark
-# baseline history/regression tool (docs/benchmark-history.md).
+# baseline history/regression tool (docs/contributing/benchmark-history.md).
 test-benchmark-history:
 	@echo "==> benchmark history tool tests"
 	scripts/benchmark-history-test.sh
 
 # test-reference-document-intelligence: bounded deterministic end-to-end
 # exercise of the examples/document-intelligence reference project
-# (docs/document-ingestion-reference.md). Builds a fresh CLI binary into a
+# (docs/guides/document-ingestion-reference.md). Builds a fresh CLI binary into a
 # temp directory so an installed sandman cannot mask the checkout, then runs
 # scripts/document-intelligence-reference-test.sh (pinned fixtures/goldens,
 # ingest/extract/normalize/chunk/embed/search-index/search-api checks, daemon
@@ -231,18 +231,18 @@ test-reference-document-intelligence:
 	SANDMAN_BIN="$$tmp/sandman" scripts/document-intelligence-reference-test.sh
 
 # check-qualification-registry: validate the machine-readable L1-L6 feature
-# registry (docs/qualification-levels.md) without overclaiming evidence.
+# registry (docs/contributing/qualification-levels.md) without overclaiming evidence.
 check-qualification-registry:
 	@echo "==> qualification registry checks"
 	scripts/check-qualification-registry.sh
 
 # operator-experience-baseline: opt-in isolated baseline procedure
-# (docs/operator-experience-metrics.md); not a per-PR timing gate.
+# (docs/contributing/operator-experience-metrics.md); not a per-PR timing gate.
 operator-experience-baseline:
 	scripts/operator-experience-baseline.sh
 
 # check-qualification-matrix: verify generated qualification matrix JSON/docs
-# (docs/qualification-matrix.md) are reproducible and not stale.
+# (docs/contributing/qualification-matrix.md) are reproducible and not stale.
 check-qualification-matrix:
 	@echo "==> qualification matrix checks"
 	scripts/qualification-matrix.sh --check
@@ -357,7 +357,7 @@ benchmark-m11: benchmark-qualification
 	@echo "warning: benchmark-m11 is deprecated; use make benchmark-qualification" >&2
 
 # rollout-rollback-drill: stub-environment staged rollout + rollback exercise
-# using the real rollout-worker.sh (docs/rollout-rollback-drill.md).
+# using the real rollout-worker.sh (docs/contributing/rollout-rollback-drill.md).
 rollout-rollback-drill:
 	@echo "==> staged rollout and rollback drill"
 	scripts/rollout-rollback-drill.sh

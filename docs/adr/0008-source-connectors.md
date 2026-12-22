@@ -7,11 +7,11 @@
 - Related: [`0001-input-binding-late-binding-replay.md`](0001-input-binding-late-binding-replay.md),
   [`0002-immutable-execution-plan.md`](0002-immutable-execution-plan.md),
   [`0004-dataset-promotion.md`](0004-dataset-promotion.md),
-  [project definitions](../project-definition.md),
-  [backfill](../backfill.md),
-  [promotion](../promotion.md),
-  [correctness invariants](../correctness-invariants.md),
-  [threat model](../security/sandman-threat-model.md)
+  [project definitions](../guides/project-definition.md),
+  [backfill](../guides/backfill.md),
+  [promotion](../guides/promotion.md),
+  [correctness invariants](../architecture/correctness-invariants.md),
+  [threat model](../concepts/sandman-threat-model.md)
 
 ## Context
 
@@ -332,7 +332,7 @@ any successful run resets it.
 
 #### S3-compatible/MinIO
 
-Operator contract: [s3-connector.md](../s3-connector.md). Checked-in
+Operator contract: [s3-connector.md](../connectors/s3-connector.md). Checked-in
 declaration fixtures and contract tests live under
 `internal/connectors/testdata/s3` and `s3_contract_test.go`.
 
@@ -380,7 +380,7 @@ declaration fixtures and contract tests live under
 
 #### PostgreSQL
 
-Operator contract: [postgres-connector.md](../postgres-connector.md). Checked-in
+Operator contract: [postgres-connector.md](../connectors/postgres-connector.md). Checked-in
 declaration fixtures and contract tests live under
 `internal/connectors/testdata/postgres` and `postgres_contract_test.go`.
 
@@ -446,7 +446,7 @@ different request returns `idempotency_conflict`; a new attempt after failure
 uses a new key or `retryOf`.
 
 CLI/API surface (JSON schema version 1, shared error envelope and exit-code
-rules from [json-contracts.md](../json-contracts.md)):
+rules from [json-contracts.md](../reference/json-contracts.md)):
 
 ```sh
 sandman connector validate <file> [--json]
@@ -536,7 +536,7 @@ Shared core (`sandman-d7i` and follow-ups):
   journals, checkpoint/manifest persistence, reset/update rules, status/CLI
   API handlers and JSON contracts, metrics/audit/log redaction.
 - Add the authoritative `connectors` root to `internal/stateinventory` and
-  regenerate `docs/state-ownership.md` through the documented sync command;
+  regenerate `docs/operations/state-ownership.md` through the documented sync command;
   do not hand-edit generated state docs. Add schema/migration registration
   and compatibility fixtures; unknown newer connector schemas/checkpoints
   are refused rather than rewritten.

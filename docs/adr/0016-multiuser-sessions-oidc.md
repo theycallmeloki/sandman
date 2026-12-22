@@ -8,19 +8,19 @@
 - Bead: `sandman-71e` (M13 identity/session follow-on design)
 - Related:
   [`0015-project-scoped-identity-and-access.md`](0015-project-scoped-identity-and-access.md) (ADR 0015),
-  [`feature-boundaries.md`](../feature-boundaries.md),
-  [`workspace-model.md`](../workspace-model.md),
+  [`feature-boundaries.md`](../architecture/feature-boundaries.md),
+  [`workspace-model.md`](../concepts/workspace-model.md),
   [`adr/0013-workspace-environments.md`](0013-workspace-environments.md),
-  [`security/sandman-threat-model.md`](../security/sandman-threat-model.md),
-  [`security/public-private-boundary.md`](../security/public-private-boundary.md),
-  [`state-ownership.md`](../state-ownership.md),
-  [`migrations.md`](../migrations.md),
-  [`backup.md`](../backup.md),
-  [`events.md`](../events.md),
-  [`promotion.md`](../promotion.md),
-  [`qualification-matrix.md`](../qualification-matrix.md),
-  [`json-contracts.md`](../json-contracts.md),
-  [`authentication.md`](../security/authentication.md#authentication-modes-and-project-scoped-roles-optional)
+  [`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md),
+  [`security/public-private-boundary.md`](../contributing/public-private-boundary.md),
+  [`state-ownership.md`](../operations/state-ownership.md),
+  [`migrations.md`](../operations/migrations.md),
+  [`backup.md`](../operations/backup.md),
+  [`events.md`](../reference/events.md),
+  [`promotion.md`](../guides/promotion.md),
+  [`qualification-matrix.md`](../contributing/qualification-matrix.md),
+  [`json-contracts.md`](../reference/json-contracts.md),
+  [`authentication.md`](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional)
 
 ## Summary and decision
 
@@ -97,7 +97,7 @@ route authorization inventory must pass REST/MCP/UI/SSE parity tests, TLS
 termination must be configured for cookie sessions and non-loopback
 traffic, and `auth-security-secrets` must close the adversarial/redaction/
 rotation qualification gaps in
-[`qualification-matrix.md`](../qualification-matrix.md#auth-security-secrets).
+[`qualification-matrix.md`](../contributing/qualification-matrix.md#auth-security-secrets).
 A partial deployment that exposes cookie/session/OIDC behavior without TLS
 or complete route authorization is a false-isolation failure mode.
 
@@ -125,7 +125,7 @@ some boundary docs still describing all identity/RBAC work as deferred):
   `service-account`, `token`, `session`); `main.go` and `client/client.go`
   support Bearer tokens and secret-free token env/file flags. The README
   documents the modes and states that OIDC login and the interactive session
-  UI are deferred ([authentication.md](../security/authentication.md#authentication-modes-and-project-scoped-roles-optional)).
+  UI are deferred ([authentication.md](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional)).
 - `identity_access_test.go` covers project-scoped authorization, token
   lifecycle/rotation/revocation, legacy/disabled compatibility, audit
   attribution and redaction, and identity state migration/backup/reset.
@@ -178,16 +178,16 @@ Evidence from the same files and docs:
   unless an operator supplies TLS termination externally. The worker token
   is a shared fleet secret; the text protocol on 4242 is outside HTTP auth;
   worker `/exec` is outside operator identity; Docker/privileged-worker
-  authority is host-equivalent ([`feature-boundaries.md`](../feature-boundaries.md#current-trust-boundaries),
-  [`security/sandman-threat-model.md`](../security/sandman-threat-model.md#scope-and-trust-boundaries)).
+  authority is host-equivalent ([`feature-boundaries.md`](../architecture/feature-boundaries.md#current-trust-boundaries),
+  [`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md#scope-and-trust-boundaries)).
 
 ### Workspace and project model
 
 - Workspace/environment records are ownership, configuration, policy, quota,
   retention, attribution, and health scopes; exclusive ownership is stored in
   `workspaces/ownership.json`, and role bindings in `workspaces/access.json`
-  ([`workspace-model.md`](../workspace-model.md#identity-rbac-and-multi-tenancy-boundary),
-  [`state-ownership.md`](../state-ownership.md#daemon-state-directory-state)).
+  ([`workspace-model.md`](../concepts/workspace-model.md#identity-rbac-and-multi-tenancy-boundary),
+  [`state-ownership.md`](../operations/state-ownership.md#daemon-state-directory-state)).
   Workspace definitions and `.sandman/workspace.yaml` bindings remain
   secret-free; contexts carry endpoint/auth references.
 - Project scope is derived from deployment bindings, deployment outcomes,
@@ -196,8 +196,8 @@ Evidence from the same files and docs:
   instance-admin (`identity.go` scope resolver; ADR 0015
   [project scoping](0015-project-scoped-identity-and-access.md#project-scoping-and-cross-project-boundaries)).
 - The operative security boundary remains the threat-model deferral
-  conditions and triggers ([`security/sandman-threat-model.md`](../security/sandman-threat-model.md#the-seven-deferral-conditions-2026-11-24-memo),
-  [when full RBAC/tenancy becomes required](../security/sandman-threat-model.md#when-full-rbactenancy-becomes-required)).
+  conditions and triggers ([`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md#the-seven-deferral-conditions-2026-11-24-memo),
+  [when full RBAC/tenancy becomes required](../concepts/sandman-threat-model.md#when-full-rbactenancy-becomes-required)).
   ADR 0015's non-claims are unchanged: same daemon, disk, worker fleet,
   Docker socket/root authority, host logs, and shared network
   ([non-claims](0015-project-scoped-identity-and-access.md#non-claims-and-non-goals)).
@@ -710,7 +710,7 @@ These are **not solved by OIDC/sessions/RBAC** and remain explicit residuals:
   trusted-proxy design is explicitly approved.
 - **Network isolation:** 4242 and 9595 firewall/peer rules, ingress
   `whitelist-source-range`, and mDNS exposure remain operational controls
-  ([`security/sandman-threat-model.md`](../security/sandman-threat-model.md#scope-and-trust-boundaries)).
+  ([`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md#scope-and-trust-boundaries)).
   The non-HTTP text protocol on 4242 has no operator authentication and must
   be firewalled/disabled before relying on RBAC; replication peer routes
   enforce their own grants and are not user sessions.
@@ -807,7 +807,7 @@ Behavioral contracts:
   `identity/tokens`, and `workspaces/access.json`. Existing principal/token
   records remain readable; lifecycle fields default from `status`, and
   unknown newer schema versions continue to be refused per
-  [`migrations.md`](../migrations.md#refusal-rules).
+  [`migrations.md`](../operations/migrations.md#refusal-rules).
 - Provider records contain non-secret configuration and secret references;
   provider client secrets stay in the existing write-only secret store and
   remain excluded from backups. Invite records contain hashes/expiry/target
@@ -956,8 +956,8 @@ Compatibility guarantees:
 - **Plaintext network/worker/trust gaps**: no daemon TLS, no per-worker identity,
   shared worker token, text protocol unauthenticated, Docker/root
   equivalence, privileged workers, shared disk/host; documented non-claims
-  remain ([`security/sandman-threat-model.md`](../security/sandman-threat-model.md),
-  [`feature-boundaries.md`](../feature-boundaries.md#current-trust-boundaries)).
+  remain ([`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md),
+  [`feature-boundaries.md`](../architecture/feature-boundaries.md#current-trust-boundaries)).
 - **DoS/brute force:** rate-limit login/invite redemption, bounded login
   transactions/provider caches/session maps, timing-safe comparisons/dummy
   password verification for unknown users, bounded request bodies/claims;
@@ -1169,7 +1169,7 @@ Implemented in this slice:
   files 0600) while preserving v1 principal/token/access records. Backup
   includes non-secret provider/invite/link metadata and hashes but never
   client secrets, session/CSRF material, or IdP tokens; reset wipes the
-  identity root. `stateinventory` and `docs/state-ownership.md` describe
+  identity root. `stateinventory` and `docs/operations/state-ownership.md` describe
   the extended root.
 - **Surface:** HTTP API, `client` contracts/methods, CLI verbs (`session
   list|rotate|logout`, `user suspend|restore|delete|identities|unlink`,
@@ -1217,7 +1217,7 @@ Explicitly deferred / not implemented in this slice:
 - **Activation owners:** security reviewer/owner + release owner +
   architecture owner, with data/pipeline owner input for workspace/project
   scopes and operations on-call for TLS/proxy/IdP deployment; approval roles
-  follow [operations.md](../operations.md#owners-and-approvals).
+  follow [operations.md](../operations/operations.md#owners-and-approvals).
 - **Re-evaluation:** update this ADR together with the threat model,
   ADR 0015/0013 implementation evidence, route inventory, state ownership/
   migrations, audit/events contracts, and qualification evidence when a

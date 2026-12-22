@@ -803,14 +803,14 @@ func TestCLIHelpLegacyFlagForms(t *testing.T) {
 }
 
 // TestCLIHelpUndocumentedProjectAndMCPVerbsStayUnknown ensures the stale
-// docs/cli-discoverability.md `project` and `mcp` verbs are not registered:
+// docs/reference/cli-discoverability.md `project` and `mcp` verbs are not registered:
 // project workflows use the top-level validate/plan/apply/status/init/dev
 // commands, and MCP is served by the daemon. If either becomes a real CLI
 // command, this test and the docs inventory must be updated together.
 func TestCLIHelpUndocumentedProjectAndMCPVerbsStayUnknown(t *testing.T) {
 	for _, name := range []string{"project", "mcp"} {
 		if _, ok := DefaultCommandRegistry.Lookup(name); ok {
-			t.Errorf("unexpected registered command %q; update docs/cli-discoverability.md inventory and this test", name)
+			t.Errorf("unexpected registered command %q; update docs/reference/cli-discoverability.md inventory and this test", name)
 			continue
 		}
 		got := runHelpSurface(t, name, "--help")
@@ -828,12 +828,12 @@ func TestCLIHelpUndocumentedProjectAndMCPVerbsStayUnknown(t *testing.T) {
 }
 
 // TestCLIHelpDocsCommandInventoryMatchesExecutable verifies that every
-// command listed in docs/cli-discoverability.md's Command inventory resolves
+// command listed in docs/reference/cli-discoverability.md's Command inventory resolves
 // to a registered executable command and that the doc's relative links
 // resolve. This keeps the published discovery inventory in lockstep with the
 // executable command list.
 func TestCLIHelpDocsCommandInventoryMatchesExecutable(t *testing.T) {
-	docPath := filepath.Join(moduleRoot(), "docs", "cli-discoverability.md")
+	docPath := filepath.Join(moduleRoot(), "docs", "reference", "cli-discoverability.md")
 	raw, err := os.ReadFile(docPath)
 	if err != nil {
 		t.Fatalf("read %s: %v", docPath, err)

@@ -52,7 +52,7 @@ func (e *Error) HTTPStatus() int {
 	return http.StatusBadRequest
 }
 
-// Stable replication failure codes (docs/dataset-replication.md).
+// Stable replication failure codes (docs/guides/dataset-replication.md).
 const (
 	CodeInvalidRequest          = "replication_invalid_request"
 	CodeUnauthenticated         = "replication_unauthenticated"

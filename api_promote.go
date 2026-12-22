@@ -1,7 +1,7 @@
 package main
 
 // Dataset promotion plan endpoint (read-only preview). See
-// docs/adr/0004-dataset-promotion.md and docs/promotion.md.
+// docs/adr/0004-dataset-promotion.md and docs/guides/promotion.md.
 //
 // Registration (parent wiring): call d.registerPromotionRoutes(mux) from
 // apiHandler (api.go) after the dataset routes.

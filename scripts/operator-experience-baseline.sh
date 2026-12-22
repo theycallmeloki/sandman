@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deterministic, isolated operator-experience baseline for sandman.
 #
-# Measures the documented operator workflows (docs/operator-experience-metrics.md)
+# Measures the documented operator workflows (docs/contributing/operator-experience-metrics.md)
 # in a private temporary sandbox with a sanitized environment, a loopback-only
 # daemon, no mDNS, temporary state/HOME/TMPDIR, and the process execution
 # backend. It never contacts or mutates the operator's live daemon, fleet
@@ -509,7 +509,7 @@ PY
 # Scenario: restore — create a backup, verify it, and run the safe isolated
 # restore drill (which validates critical restored records without touching
 # live state). The manual stop/extract/start live restore remains a manual
-# stopwatch procedure documented in docs/operator-experience-metrics.md.
+# stopwatch procedure documented in docs/contributing/operator-experience-metrics.md.
 scenario_restore() {
   local archive="$SANDBOX/backup.tar.gz"
   local t0 t1

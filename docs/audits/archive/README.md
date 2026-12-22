@@ -16,16 +16,16 @@ Archived records are frozen:
   here only as clearly labeled historical evidence.
 - Corrections or follow-up evidence are new dated records; link repair for a
   file move is the only rewrite applied to existing records.
-- The [public/private boundary policy](../../security/public-private-boundary.md)
+- The [public/private boundary policy](../../contributing/public-private-boundary.md)
   applies here too: never add credentials, private endpoints, customer or
   business data, or personal data.
 
 Current documentation starts at the [docs home](../../README.md). Current
-operator procedures live in [`runbook-operations.md`](../../runbook-operations.md),
-[`operations.md`](../../operations.md), [`backup.md`](../../backup.md),
-[`rollback-runbook.md`](../../rollback-runbook.md), and the other active
+operator procedures live in [`runbook-operations.md`](../../operations/runbook-operations.md),
+[`operations.md`](../../operations/operations.md), [`backup.md`](../../operations/backup.md),
+[`rollback-runbook.md`](../../operations/rollback-runbook.md), and the other active
 operations docs; current behavior contracts live in
-[`correctness-invariants.md`](../../correctness-invariants.md) and the feature
+[`correctness-invariants.md`](../../architecture/correctness-invariants.md) and the feature
 docs.
 
 ## Archive index
@@ -39,9 +39,9 @@ docs.
 | [Scope, provenance, and deferrals](third/scope-and-deferrals.md) | `docs/historical-execution-scope-and-deferrals.md` (originally `docs/third-audit-archive.md`) | Scope, provenance, implementation-milestone map, and deferred decisions for those findings. |
 
 Normative or permanent regression maps remain active in the product docs:
-[`historical-execution-regressions.md`](../../historical-execution-regressions.md)
+[`historical-execution-regressions.md`](../../contributing/historical-execution-regressions.md)
 (policy-anchored cross-feature matrix) and
-[`historical-execution-fixtures.md`](../../historical-execution-fixtures.md).
+[`historical-execution-fixtures.md`](../../contributing/historical-execution-fixtures.md).
 
 ### Promotion, quality, backup, and recovery correctness (`fourth` era)
 
@@ -53,14 +53,14 @@ Normative or permanent regression maps remain active in the product docs:
 | [Post-implementation gate recheck, 2026-12-21](fourth/recheck-2026-12-21.md) | `docs/promotion-quality-recovery-gate-recheck.md` (originally `docs/fourth-audit-recheck.md`) | Bounded post-implementation recheck on detached worktree revision `377101e`, with host/toolchain provenance and observed command results. |
 
 The permanent reproduction fixture map remains active in the product docs:
-[`promotion-quality-recovery-fixtures.md`](../../promotion-quality-recovery-fixtures.md).
+[`promotion-quality-recovery-fixtures.md`](../../contributing/promotion-quality-recovery-fixtures.md).
 
 ### Planning and process records
 
 | Archived record | Original path | Provenance |
 | --- | --- | --- |
 | [README migration map, 2026-12-21](planning/readme-migration-map-2026-12-21.md) | `docs/readme-migration-map.md` | Superseded planning artifact for an earlier README restructure; the planned destination docs now exist. Retained as history only. |
-| [Producer-disposition implementation plan, 2026-12-21](planning/producer-disposition-implementation-plan-2026-12-21.md) | Former test-matrix section 12 and residual section 13 review questions of `docs/producer-disposition-design.md` | Historical test-matrix mapping, work-package coverage map, and residual design-review questions split out of the active design record. The durable design and resolved constraints remain in [`producer-disposition-design.md`](../../producer-disposition-design.md). |
+| [Producer-disposition implementation plan, 2026-12-21](planning/producer-disposition-implementation-plan-2026-12-21.md) | Former test-matrix section 12 and residual section 13 review questions of `docs/producer-disposition-design.md` | Historical test-matrix mapping, work-package coverage map, and residual design-review questions split out of the active design record. The durable design and resolved constraints remain in [`producer-disposition-design.md`](../../architecture/producer-disposition-design.md). |
 
 ### Manual end-to-end testing
 

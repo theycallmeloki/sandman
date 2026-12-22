@@ -16,14 +16,14 @@
   (connector commit provenance and source manifests),
   [`0009-revision-assessment.md`](0009-revision-assessment.md)
   (immutable producer assessment),
-  [dataset analysis contracts](../dataset-analysis-contracts.md),
-  [promotion](../promotion.md),
-  [recovery indexes](../recovery-indexes.md),
-  [JSON contracts](../json-contracts.md),
-  [migrations](../migrations.md),
-  [state ownership](../state-ownership.md),
-  [log retention](../log-retention.md), and
-  [correctness invariants](../correctness-invariants.md).
+  [dataset analysis contracts](../reference/dataset-analysis-contracts.md),
+  [promotion](../guides/promotion.md),
+  [recovery indexes](../operations/recovery-indexes.md),
+  [JSON contracts](../reference/json-contracts.md),
+  [migrations](../operations/migrations.md),
+  [state ownership](../operations/state-ownership.md),
+  [log retention](../operations/log-retention.md), and
+  [correctness invariants](../architecture/correctness-invariants.md).
 
 ## Context
 
@@ -439,7 +439,7 @@ transaction, queries verify the entries they return:
 
 ### 6. Query contracts
 
-All product JSON follows [json-contracts.md](../json-contracts.md):
+All product JSON follows [json-contracts.md](../reference/json-contracts.md):
 camelCase, deterministic field/array ordering, explicit arrays,
 `schemaVersion: 1`, redacted fields only, shared error envelope.
 
@@ -523,7 +523,7 @@ other maintenance mutations; rebuild is derived-state maintenance). Existing
 - Promotion planning/apply and rollback consume the same lookup contract for
   producer evidence and revision assessment aggregation, replacing per-plan
   directory scans; refusal/blocking codes remain those in
-  [promotion.md](../promotion.md). Lineage/impact/trace/explain switch their
+  [promotion.md](../guides/promotion.md). Lineage/impact/trace/explain switch their
   producer lookup to the index while preserving their existing JSON shapes
   and gap vocabulary.
 
@@ -541,7 +541,7 @@ other maintenance mutations; rebuild is derived-state maintenance). Existing
   `projectionVersion` and rebuild. Because no authoritative migration is
   needed, the `indexes` metadata family stays at its baseline; the
   implementation updates `internal/stateinventory` description/consistency
-  text and regenerates [state-ownership.md](../state-ownership.md) through
+  text and regenerates [state-ownership.md](../operations/state-ownership.md) through
   the documented command.
 - **Backup/restore:** `indexes/` is excluded from backups by the existing
   state inventory; after restore a missing file rebuilds from restored
@@ -602,7 +602,7 @@ other maintenance mutations; rebuild is derived-state maintenance). Existing
   root) and regenerate state ownership docs through the documented command;
   persistence guarding must keep index writes explicitly best-effort/
   derived (they never fail authoritative writes, matching
-  [persistence-classification.md](../persistence-classification.md)).
+  [persistence-classification.md](../architecture/persistence-classification.md)).
 - Tests and fixtures:
   - format round-trip, CRC/header/torn-line corruption, last-put-wins,
     duplicate/concurrent hook updates, no-op `recordHash`, compaction crash

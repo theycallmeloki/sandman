@@ -43,7 +43,7 @@ Each report should include, as applicable:
 
 If you find leaked material in the repository or its history, follow the
 leak-response rules in
-[`docs/security/public-private-boundary.md`](docs/security/public-private-boundary.md#if-material-leaks):
+[`docs/contributing/public-private-boundary.md`](docs/contributing/public-private-boundary.md#if-material-leaks):
 do not repeat the value, treat it as compromised and rotate it, and report
 the exact path plus a non-reversible fingerprint instead of the secret.
 Never paste a live secret into an advisory, issue, or commit.
@@ -61,13 +61,13 @@ newest published release.
 | Older releases | Unsupported | No LTS branches, per-minor maintenance branches, or backports. Upgrade to the latest release. |
 
 Upgrade and state-migration compatibility is a separate contract, not a
-security-support promise. See [`docs/compatibility.md`](docs/compatibility.md),
-[`docs/installation.md`](docs/installation.md#updating-the-binary),
-[`docs/rolling-upgrades.md`](docs/rolling-upgrades.md), and
-[`docs/upgrade-recovery.md`](docs/upgrade-recovery.md). Worker images and
+security-support promise. See [`docs/reference/compatibility.md`](docs/reference/compatibility.md),
+[`docs/getting-started/installation.md`](docs/getting-started/installation.md#updating-the-binary),
+[`docs/operations/rolling-upgrades.md`](docs/operations/rolling-upgrades.md), and
+[`docs/operations/upgrade-recovery.md`](docs/operations/upgrade-recovery.md). Worker images and
 daemon/worker protocol expectations are pinned in
-[`docs/compatibility.md`](docs/compatibility.md) and
-[`docs/worker-draining.md`](docs/worker-draining.md); a mixed-version fleet
+[`docs/reference/compatibility.md`](docs/reference/compatibility.md) and
+[`docs/operations/worker-draining.md`](docs/operations/worker-draining.md); a mixed-version fleet
 must keep the shared worker token and protocol rules in mind.
 
 ## Trust assumptions and secure defaults
@@ -130,7 +130,7 @@ Defaults and limits you must account for before deploying:
   replication peer grants are scoped read-only credentials with pinned peer
   identities and TLS validation for transport, not per-user identity; the
   federation package is an in-memory prototype with no live network boundary.
-  See [`docs/feature-boundaries.md`](docs/feature-boundaries.md) for the
+  See [`docs/architecture/feature-boundaries.md`](docs/architecture/feature-boundaries.md) for the
   implemented-versus-deferred record.
 
 If any of the threat model's seven deferral conditions no longer holds (for
@@ -143,25 +143,25 @@ data.
 
 Read these before evaluating a finding or hardening a deployment:
 
-- [Threat model and deferral conditions](docs/security/sandman-threat-model.md) —
+- [Threat model and deferral conditions](docs/concepts/sandman-threat-model.md) —
   trust boundaries, adversaries, principal risks, residual risks, the seven
   deferral conditions, and when full RBAC/tenancy becomes required.
-- [Authentication and trust boundary](docs/security/authentication.md) —
+- [Authentication and trust boundary](docs/operations/authentication.md) —
   auth modes, `legacy-basic`, the bounded `rbac` slice, sessions/OIDC,
   worker token, secret handling, environment isolation, and mutation audit.
-- [Public/private boundary policy and release checklist](docs/security/public-private-boundary.md) —
+- [Public/private boundary policy and release checklist](docs/contributing/public-private-boundary.md) —
   what may be public, what must never be committed, required human review,
   leak response, and release hygiene gates.
-- [Feature boundaries](docs/feature-boundaries.md) — implemented bounded
+- [Feature boundaries](docs/architecture/feature-boundaries.md) — implemented bounded
   slices and explicit gaps for identity, approvals, storage, replication,
   federation, and capacity.
-- [Workspace model and identity/RBAC boundary](docs/workspace-model.md#identity-rbac-and-multi-tenancy-boundary) —
+- [Workspace model and identity/RBAC boundary](docs/concepts/workspace-model.md#identity-rbac-and-multi-tenancy-boundary) —
   why workspace/environment ownership is not tenancy.
 - [Operations runbook](deploy/ops/README.md) — service user, firewall rules,
   rollback, and host hardening steps.
-- [Release qualification](docs/release-qualification.md) — qualification gates
+- [Release qualification](docs/contributing/release-qualification.md) — qualification gates
   and evidence expectations for a release.
-- [Dataset replication and trust](docs/dataset-replication-and-trust.md) —
+- [Dataset replication and trust](docs/architecture/dataset-replication-and-trust.md) —
   replication key, pin, and transport boundaries where replication is enabled.
 
 ## Residual risks
@@ -199,7 +199,7 @@ table and mitigation evidence.
 - Bounded object mirror, pull replication, and federation slices have
   explicit gaps (no production-qualified replication, no live federation, no
   physical tenancy) documented in
-  [`docs/feature-boundaries.md`](docs/feature-boundaries.md).
+  [`docs/architecture/feature-boundaries.md`](docs/architecture/feature-boundaries.md).
 
 ## Scope
 

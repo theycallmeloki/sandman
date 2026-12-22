@@ -4,7 +4,7 @@ package cli
 // human and JSON documents (golden fixtures), schema/field-name assertions,
 // query mapping and defaults, missing/expired evidence rendering, structured
 // error envelopes and exit codes, and credential redaction. See
-// docs/dataset-analysis-contracts.md.
+// docs/reference/dataset-analysis-contracts.md.
 
 import (
 	"encoding/json"
