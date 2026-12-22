@@ -201,7 +201,8 @@ jobs:
       - name: Dataset contract and drift fixtures
         run: make test-contracts
 
-      # Dependency-light package boundaries and no mutable package state.
+      # Import direction, root extraction, dependency-light package boundaries,
+      # and no mutable package state.
       - name: Architecture boundary tests
         run: make test-architecture
 

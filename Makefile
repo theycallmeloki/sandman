@@ -164,7 +164,8 @@ test-contracts:
 	@echo "==> dataset contract and drift fixtures"
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestDatasetContractFixture' . ./internal/contracts
 
-# test-architecture: dependency and package-state boundary guard.
+# test-architecture: import-direction, root-extraction, dependency and
+# package-state boundary guard.
 test-architecture:
 	@echo "==> architecture boundary tests"
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestArchitectureBoundary' .
