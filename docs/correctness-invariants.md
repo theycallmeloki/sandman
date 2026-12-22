@@ -990,11 +990,15 @@ documented in [`docs/historical-execution-regressions.md`](historical-execution-
 The permanent `B1`–`B10` fixture map is in
 [`docs/historical-execution-fixtures.md`](historical-execution-fixtures.md), with complete
 resolution/test/command/benchmark/compatibility evidence and explicit
-limitations in [`docs/historical-execution-verification.md`](historical-execution-verification.md).
-Scope, provenance, and deferrals are in
-[`docs/historical-execution-scope-and-deferrals.md`](historical-execution-scope-and-deferrals.md), and the operator
-acceptance checklist and runbook index are in
-[`docs/historical-execution-acceptance.md`](historical-execution-acceptance.md).
+limitations in the archived historical-execution
+[verification evidence](audits/archive/third/verification-evidence.md).
+Scope, provenance, and deferrals are in the archived
+[scope and deferrals record](audits/archive/third/scope-and-deferrals.md), and
+the point-in-time operator acceptance checklist is in the archived
+[acceptance record](audits/archive/third/acceptance.md); current operator
+procedures and approval roles are in
+[operations.md](operations.md#owners-and-approvals) and
+[runbook-operations.md](runbook-operations.md).
 The `correctness` job runs the historical-execution target via `make test-third-audit`
 (`go test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache`),
 with a failure naming the finding/invariant test; the M7 promote-command
@@ -1005,12 +1009,15 @@ The promotion, quality, and recovery C1-C8 permanent reproduction fixtures and
 immutable revision-assessment fixtures are mapped in
 [`docs/promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md); the
 C1-C12 evidence index, commands/results, benchmark and compatibility
-coverage, and explicit deferred limitations are in
-[`docs/promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md); the
-operator acceptance checklist and runbook index are in
-[`docs/promotion-quality-recovery-acceptance.md`](promotion-quality-recovery-acceptance.md); scope,
-provenance, and explicit deferrals are in
-[`docs/promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md).
+coverage, and explicit deferred limitations are in the archived
+[promotion-quality-recovery verification record](audits/archive/fourth/verification-evidence.md);
+the point-in-time operator acceptance checklist is in the archived
+[acceptance record](audits/archive/fourth/acceptance.md); scope, provenance,
+and explicit deferrals are in the archived
+[scope and deferrals record](audits/archive/fourth/scope-and-deferrals.md);
+current operator procedures and approval roles are in
+[operations.md](operations.md#owners-and-approvals) and
+[runbook-operations.md](runbook-operations.md).
 The bounded M10 qualification gate is `make qualify-m10`: it runs the
 permanent C1-C8/revision-assessment suite (`make test-fourth-audit`:
 `go test -count=1 -timeout 5m -run '^TestFourthAudit' . ./internal/quality ./internal/jobs ./internal/assessment`)
@@ -1087,12 +1094,16 @@ revision-assessment, and promotion/operator surface fixtures and deterministic
 commands are mapped in
 [`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md) and selected by
 `make qualify-m10`. The complete evidence index, verified command results,
-benchmark/compatibility coverage, and explicit deferred limitations are in
-[`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md). The operator
-acceptance checklist and runbook index are in
-[`promotion-quality-recovery-acceptance.md`](promotion-quality-recovery-acceptance.md), and scope,
-provenance, and explicit deferrals are in
-[`promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md).
+benchmark/compatibility coverage, and explicit deferred limitations are in the
+archived [promotion-quality-recovery verification
+record](audits/archive/fourth/verification-evidence.md). The point-in-time
+operator acceptance checklist is in the archived
+[acceptance record](audits/archive/fourth/acceptance.md), and scope,
+provenance, and explicit deferrals are in the archived
+[scope and deferrals record](audits/archive/fourth/scope-and-deferrals.md).
+Current operator procedures and approval roles are in
+[operations.md](operations.md#owners-and-approvals) and
+[runbook-operations.md](runbook-operations.md).
 
 ### 11.1 Promotion producer eligibility and quality evidence (C1/C2)
 
@@ -1759,5 +1770,5 @@ operator/SDK exposure by
 (`internal/cli/assessment_test.go`). All of these are selected by
 `make qualify-m10` (`make test-fourth-audit` plus
 `make test-revision-assessment-surfaces`). Deep-check validation remains
-pending and is listed in
-[promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md#explicit-limitations-and-deferred-items).
+pending and is listed in the archived
+[verification evidence](audits/archive/fourth/verification-evidence.md#explicit-limitations-and-deferred-items).

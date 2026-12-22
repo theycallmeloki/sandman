@@ -75,22 +75,21 @@ Release qualification and operator docs distinguish four evidence layers:
    include declared feature-level changes from
    `scripts/qualification-release-notes.sh`; released-binary compatibility
    evidence lives in [`compatibility-binary-matrix.md`](compatibility-binary-matrix.md),
-   deep verification in [`deep-check.md`](deep-check.md), historical-execution
-   acceptance trails in the
-   [historical-execution acceptance checklist](historical-execution-acceptance.md)
-   and [evidence index](historical-execution-verification.md), real daemon/CLI
+   deep verification in [`deep-check.md`](deep-check.md), archived
+   historical-execution [acceptance evidence](audits/archive/third/acceptance.md)
+   and [verification evidence](audits/archive/third/verification-evidence.md), real daemon/CLI
    and multi-machine/mixed-version evidence entries with commands/results/
    limitations in [`qualification-evidence.md`](qualification-evidence.md),
-   and promotion, quality, and recovery C1-C12 evidence in
-   [`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md)
-   and [`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md), the bounded
-   post-implementation gate recheck in
-   [`promotion-quality-recovery-gate-recheck.md`](promotion-quality-recovery-gate-recheck.md), with the bounded M10
-   fixture/promotion/surface gate `make qualify-m10`, the promotion, quality,
-   and recovery operator acceptance checklist and runbook index in
-   [`promotion-quality-recovery-acceptance.md`](promotion-quality-recovery-acceptance.md), and scope,
-   provenance, and explicit deferrals in
-   [`promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md).
+   promotion, quality, and recovery C1-C12 fixtures in active
+   [`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md),
+   the archived [verification record](audits/archive/fourth/verification-evidence.md),
+   [acceptance record](audits/archive/fourth/acceptance.md), [scope and
+   deferrals record](audits/archive/fourth/scope-and-deferrals.md), and dated
+   [gate recheck](audits/archive/fourth/recheck-2026-12-21.md), with the bounded
+   M10 fixture/promotion/surface gate `make qualify-m10`. Current operator
+   procedures and approval roles are in
+   [`runbook-operations.md`](runbook-operations.md) and
+   [`operations.md`](operations.md#owners-and-approvals).
 
 Operator runbooks (`runbook-operations.md`, `rollback-runbook.md`,
 `rolling-upgrades.md`, `backup.md`) link to these evidence references so an

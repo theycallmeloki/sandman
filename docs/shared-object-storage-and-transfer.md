@@ -173,9 +173,10 @@ The recorded evidence is bounded and single-host. Per
   the ADR 0014 activation gates: measured multi-host bottleneck, qualified
   full-scale transfer results, and accepted operational/security review of
   read credentials, GC leases, fallback, and any new transport boundary
-  ([`expansion-priorities.md`](expansion-priorities.md)). The M14 evidence
-  index likewise treats these qualification limits as live, not historical
-  claims ([`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md)).
+  ([`expansion-priorities.md`](expansion-priorities.md)). The archived M14
+  [verification record](audits/archive/fourth/verification-evidence.md)
+  likewise preserves these qualification limits; they remain current limits,
+  not historical claims.
 
 ## Goals and non-goals
 

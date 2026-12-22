@@ -13,8 +13,7 @@
   M14 documents, benchmark artifacts, and qualification evidence cited below.
 - Owner roles: `platform-on-call` + `storage-on-call`; workload requirements
   reviewed by data owner + pipeline owner. Approval follows the capacity/quota/
-  disk-pressure row in
-  [historical-execution-acceptance.md](historical-execution-acceptance.md#owners-and-approvals).
+  disk-pressure row in [operations.md](operations.md#owners-and-approvals).
 - Related contracts:
   [expansion-priorities.md](expansion-priorities.md),
   [capacity-planning.md](capacity-planning.md),

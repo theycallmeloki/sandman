@@ -15,8 +15,9 @@ import (
 )
 
 // Durable producer disposition promotion coverage (A5-A7), cross-referenced by
-// the A10 C1/deletion coverage map in
-// docs/producer-disposition-design.md. Prior fourth-audit C1 assertions from
+// the A10 C1/deletion coverage map in the archived planning record
+// docs/audits/archive/planning/producer-disposition-implementation-plan-2026-12-21.md.
+// Prior fourth-audit C1 assertions from
 // promotion_eligibility_evidence_test.go are represented here as durable
 // disposition matrix states (failed/partial/quality-rejected/abandoned-killed/
 // unknown/missing/corrupt/schema/tamper/lifecycle/conflict/inconsistent), plus

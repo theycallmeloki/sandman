@@ -5,12 +5,12 @@ This document maps the promotion, quality, and recovery correctness findings
 surface contracts to fixed invariant, permanent regression fixtures, and the
 deterministic in-process tests that carry the finding in `go test` output.
 The broader verification evidence index (C1-C12, benchmarks, compatibility,
-and limitations) is in
-[`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md);
-the operator acceptance checklist and runbook index are in
-[`promotion-quality-recovery-acceptance.md`](promotion-quality-recovery-acceptance.md); scope, provenance,
-and explicit deferrals are in
-[`promotion-quality-recovery-scope-and-deferrals.md`](promotion-quality-recovery-scope-and-deferrals.md); runtime guarantee
+and limitations) is in the archived historical
+[verification record](audits/archive/fourth/verification-evidence.md);
+the archived [acceptance record](audits/archive/fourth/acceptance.md)
+preserves the point-in-time operator checklist; scope, provenance, and
+explicit deferrals are in the archived
+[scope and deferrals record](audits/archive/fourth/scope-and-deferrals.md); runtime guarantee
 boundaries are in
 [`correctness-invariants.md`](correctness-invariants.md#11-promotion-quality-backup-and-recovery-guarantees-c1-c12).
 
@@ -62,8 +62,8 @@ revision-assessment invariant, or surface/policy contract test. Both suites
 are in-process (local process runner and package seams), bounded to a
 5-minute timeout each, and currently run in seconds locally.
 
-Saved output from the targeted fixture commands run for this index is in
-[`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md#command-results).
+Saved output from the targeted fixture commands run for this index is in the
+archived [verification record](audits/archive/fourth/verification-evidence.md#command-results).
 
 ## Fixture mapping C1-C8
 
@@ -124,5 +124,5 @@ therefore `make qualify-m10`):
   and operator/SDK assessment summaries are covered in the M10 surface
   section and `make qualify-m10`; C9's deep-check validation remains pending.
   Design-contract findings C11-C12 have no C1-C8 reproduction fixtures; their
-  evidence status and explicit limitations are recorded in
-  [`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md).
+  evidence status and explicit limitations are recorded in the archived
+  [verification record](audits/archive/fourth/verification-evidence.md).

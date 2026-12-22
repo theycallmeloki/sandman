@@ -7,14 +7,15 @@ in CI) and `cli/smoke_test.go` (linear Go smoke flow). The batches here are
 shell scripts a human can run against any daemon (`SANDBOX_ADDR`) with any
 binary (`BIN`), to catch exactly the class of bug the automated suites
 miss — the `pipeline delete --force` dead-end, the spout-stop mutex wedge,
-the update output accumulation. See `FINDINGS.md` for what the walk caught.
+the update output accumulation. See the [archived manual-walk findings
+log](../docs/audits/archive/e2e/findings-2026-08-13.md) (frozen historical
+record) for what the walk caught.
 
 ## Planned layout
 
 ```
 e2e/
   README.md        this file
-  FINDINGS.md      the manual-walk findings log (2026-08-13)
   run.sh           runner: BIN=… ADDR=… ./run.sh [pattern] → per-batch PASS/FAIL
   lib.sh           shared: unique-name prefix, assert_contains, cli(), cleanup trap
   01-repos.sh
@@ -50,4 +51,5 @@ e2e/
 - Runner is daemon-agnostic: `ADDR` defaults to `127.0.0.1:4242`, `BIN`
   defaults to the repo-root `./sandman` build.
 - The bucket list (numbered 01-20) is the same one the manual walk used;
-  each batch's scenario is the happy path documented in `FINDINGS.md`.
+  each batch's scenario is the happy path documented in the frozen
+  [manual-walk findings log](../docs/audits/archive/e2e/findings-2026-08-13.md).

@@ -35,7 +35,7 @@
   [`json-contracts.md`](../json-contracts.md),
   [`workspace.schema.json`](../workspace.schema.json),
   [`qualification-matrix.md`](../qualification-matrix.md),
-  [`promotion-quality-recovery-acceptance.md`](../promotion-quality-recovery-acceptance.md),
+  [archived promotion/quality/recovery acceptance record](../audits/archive/fourth/acceptance.md),
   [`reference-document-intelligence.md`](../reference-document-intelligence.md)
 
 ## Summary and decision
@@ -1119,7 +1119,7 @@ Implementation acceptance must include, at minimum:
 - **Owners for activation:** security reviewer/owner + `release owner` +
   architecture owner, with `data owner`/`pipeline owner` input for workspace
   and project policy boundaries; approval roles follow
-  [promotion-quality-recovery-acceptance.md](../promotion-quality-recovery-acceptance.md#owners-and-approvals).
+  [operations.md](../operations.md#owners-and-approvals).
 - **Re-evaluation rule:** revisit this design only when a threat-model trigger
   is recorded or an activation requirement changes. Update the threat model,
   ADR 0013 implementation matrix/qualification evidence, state ownership,

@@ -1,0 +1,69 @@
+# Engineering archive
+
+Status: **frozen historical evidence**. Files under this directory preserve
+point-in-time audit, recheck, acceptance, planning, and manual-test evidence.
+They are not current product, operator, or contributor documentation and must
+not be used as the authority for current behavior or procedures. The
+[archive boundary policy](../../naming-and-archive-policy.md#5-engineering-archive-boundary)
+defines what belongs here.
+
+Archived records are frozen:
+
+- Keep the historical dates, reviewed commit SHAs, worktree paths, audit-round
+  labels, finding codes, milestone labels, and bead IDs as evidence.
+- Do not update the historical narrative when behavior changes. State current
+  behavior and procedures in active behavior-named docs under `docs/` and link
+  here only as clearly labeled historical evidence.
+- Corrections or follow-up evidence are new dated records; link repair for a
+  file move is the only rewrite applied to existing records.
+- The [public/private boundary policy](../../security/public-private-boundary.md)
+  applies here too: never add credentials, private endpoints, customer or
+  business data, or personal data.
+
+Current documentation starts at the [docs home](../../README.md). Current
+operator procedures live in [`runbook-operations.md`](../../runbook-operations.md),
+[`operations.md`](../../operations.md), [`backup.md`](../../backup.md),
+[`rollback-runbook.md`](../../rollback-runbook.md), and the other active
+operations docs; current behavior contracts live in
+[`correctness-invariants.md`](../../correctness-invariants.md) and the feature
+docs.
+
+## Archive index
+
+### Historical-execution correctness (`third` era)
+
+| Archived record | Original path | Provenance |
+| --- | --- | --- |
+| [Verification and evidence index](third/verification-evidence.md) | `docs/historical-execution-verification.md` (originally `docs/third-audit-verification.md`) | Point-in-time verification, commands, benchmark and compatibility evidence, and limitations recorded against reviewed commit `807038a` and baseline `42b3fb4` (audit date 2026-12-21). |
+| [Operator acceptance checklist](third/acceptance.md) | `docs/historical-execution-acceptance.md` (originally `docs/third-audit-acceptance.md`) | Point-in-time operator acceptance checklist, runbook update index, and sign-off template for those findings. |
+| [Scope, provenance, and deferrals](third/scope-and-deferrals.md) | `docs/historical-execution-scope-and-deferrals.md` (originally `docs/third-audit-archive.md`) | Scope, provenance, implementation-milestone map, and deferred decisions for those findings. |
+
+Normative or permanent regression maps remain active in the product docs:
+[`historical-execution-regressions.md`](../../historical-execution-regressions.md)
+(policy-anchored cross-feature matrix) and
+[`historical-execution-fixtures.md`](../../historical-execution-fixtures.md).
+
+### Promotion, quality, backup, and recovery correctness (`fourth` era)
+
+| Archived record | Original path | Provenance |
+| --- | --- | --- |
+| [Verification and evidence index](fourth/verification-evidence.md) | `docs/promotion-quality-recovery-verification.md` (originally `docs/fourth-audit-verification.md`) | Point-in-time verification, command results, benchmark/compatibility/qualification evidence, and limitations recorded against reviewed commit `c1bcd8b` and baseline `b5ebb5a` (audit date 2026-12-21). |
+| [Operator acceptance checklist](fourth/acceptance.md) | `docs/promotion-quality-recovery-acceptance.md` (originally `docs/fourth-audit-acceptance.md`) | Point-in-time operator acceptance checklist, runbook index, and sign-off template for those findings. |
+| [Scope, provenance, and deferrals](fourth/scope-and-deferrals.md) | `docs/promotion-quality-recovery-scope-and-deferrals.md` (originally `docs/fourth-audit-archive.md`) | Scope, provenance, finding dispositions, and deferred decisions for those findings. |
+| [Post-implementation gate recheck, 2026-12-21](fourth/recheck-2026-12-21.md) | `docs/promotion-quality-recovery-gate-recheck.md` (originally `docs/fourth-audit-recheck.md`) | Bounded post-implementation recheck on detached worktree revision `377101e`, with host/toolchain provenance and observed command results. |
+
+The permanent reproduction fixture map remains active in the product docs:
+[`promotion-quality-recovery-fixtures.md`](../../promotion-quality-recovery-fixtures.md).
+
+### Planning and process records
+
+| Archived record | Original path | Provenance |
+| --- | --- | --- |
+| [README migration map, 2026-12-21](planning/readme-migration-map-2026-12-21.md) | `docs/readme-migration-map.md` | Superseded planning artifact for an earlier README restructure; the planned destination docs now exist. Retained as history only. |
+| [Producer-disposition implementation plan, 2026-12-21](planning/producer-disposition-implementation-plan-2026-12-21.md) | Former test-matrix section 12 and residual section 13 review questions of `docs/producer-disposition-design.md` | Historical test-matrix mapping, work-package coverage map, and residual design-review questions split out of the active design record. The durable design and resolved constraints remain in [`producer-disposition-design.md`](../../producer-disposition-design.md). |
+
+### Manual end-to-end testing
+
+| Archived record | Original path | Provenance |
+| --- | --- | --- |
+| [Manual happy-path walk findings, 2026-08-13](e2e/findings-2026-08-13.md) | `e2e/FINDINGS.md` | Historical manual walk of the feature buckets against a live daemon, with observed failures and fix-batch verification. The active batch harness is documented in [`e2e/README.md`](../../../e2e/README.md). |

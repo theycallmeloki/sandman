@@ -5,7 +5,7 @@ This document records the L3/L4 qualification evidence collected on
 workflows, multi-process worker fleets, and mixed-version compatibility tests.
 It complements [`qualification-levels.md`](qualification-levels.md),
 [`qualification-registry.json`](qualification-registry.json),
-[`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md), and
+[archived verification record](audits/archive/fourth/verification-evidence.md), and
 [`compatibility-binary-matrix.md`](compatibility-binary-matrix.md).
 
 Every entry below names the command that was run, the observed result, and the

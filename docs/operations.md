@@ -100,6 +100,32 @@ Data-plane CLI verbs default to the local daemon (`-addr`, or
   timestamps, and sizes only, never secret values or free-form failure
   text.
 
+## Owners and approvals
+
+Owner roles use the role names from [runbook-alerts.md](runbook-alerts.md) and
+the release/security docs; personal names and approval dates are recorded in
+the release change ticket, not in this repository.
+
+| Area | Responsible owner role | Approval / review required | Evidence to attach |
+| --- | --- | --- | --- |
+| Overall release acceptance | Release owner | Final sign-off after every checklist item is PASS or explicitly DEFERRED | Completed checklist, release-qualification result |
+| Replay safety and historical execution isolation | Data or pipeline owner + `platform-on-call` | Review transform external-write safety and historical side-effect policy before execution | Replay/backfill JSON results, `sandman explain job <id> --json`, before/after live branch and egress checks |
+| Deployment recovery | `platform-on-call` + project owner | Confirm idempotent retry/discovery and that an ambiguous outcome never deletes a repository | `sandman apply --json` retry output, deployment/transaction outcome |
+| Backup and restore | `data-on-call` + `storage-on-call` | Verify archive and restore drill; confirm off-host copy and secrets restore plan | `backup verify` output, `backup restore-drill --json`, schedule status |
+| Promotion eligibility, audited override, and quality evidence | Data owner + pipeline owner | Approve validation policy and any exceptional `override` actor/reason; confirm protected evidence is not tampered | Promotion plan/apply/inspect JSON, audit manifest, `explain job --json` quality evidence |
+| Backup consistency, semantic verification, and deep restore drill | `data-on-call` + `storage-on-call` | Verify archive/schedule configuration, off-host copy, and deep drill result | `backup verify`, `backup restore-drill --deep --json`, `backup-schedule status --json` |
+| Quality outcomes, zero-datum, partial publication, and managed commits | Data owner + pipeline owner | Approve quality/quarantine/partial-output policy and retention handling of retained evidence | `validate`, `job inspect`/`explain job`, commit lifecycle, `doctor --json` |
+| Resumable upload completion recovery | `platform-on-call` + storage owner | Confirm sessions are inspected/retried, not recreated, with no duplicate commit operations | Upload status/complete JSON, `commit inspect` op list, content readback |
+| Deadline and cancellation precedence | `platform-on-call` + pipeline owner | Approve `jobTimeout`/custom-check timeouts and release of resources | `job inspect --json` timeout evidence, `explain job --json`, health/doctor |
+| Deep semantic consistency check | `platform-on-call` + storage owner | Review findings/remediation codes and preserve authoritative state | `check --deep --json`, scoped repo/job outputs, `restore-drill --deep` |
+| Draining and rolling upgrades | `fleet-on-call` + `platform-on-call` | Approve drain policy/timeout and rollout/rollback window | `host status/drain` JSON, rollout logs, [rollout-rollback-drill.md](rollout-rollback-drill.md) |
+| Capacity, quotas, disk pressure, notifications, deadlines, and shutdown | `storage-on-call` + `platform-on-call` | Approve thresholds, admission modes, notification integrations, and shutdown policy | `capacity report`, `quotas status`, `disk-pressure status`, `notifications status`, `shutdown-status` JSON |
+| Security and secret-handling boundaries | Security reviewer/owner | Confirm the seven deferral conditions still hold or record a gap before production data; confirm deep check, backups, and upload/handoff surfaces never emit secrets | Review against [sandman-threat-model.md](security/sandman-threat-model.md) |
+
+Approval record in the release ticket should state, for each role: role,
+reviewer, date, decision (`approved` / `approved with limitations` /
+`rejected`), and evidence link.
+
 ## Operations runbooks and references
 
 - [runbook-operations.md](runbook-operations.md) covers doctor/check, backup

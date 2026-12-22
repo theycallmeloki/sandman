@@ -20,7 +20,7 @@
    README/CONTRIBUTING/docs tree. 39 docs are directly linked from `README.md`;
    93 of the remaining 94 docs are reachable transitively at depth 2-3.
 3. **Unreachable/orphan:** exactly one doc is unreachable and has zero inbound
-   links: [`docs/readme-migration-map.md`](../readme-migration-map.md). It is
+   links: [archived `docs/readme-migration-map.md`](archive/planning/readme-migration-map-2026-12-21.md). It is
    also stale/superseded: it plans a rewrite of an 1810-line README at
    `b9fa180`, while the current README is 246 lines and every destination page
    it names already exists.
@@ -133,13 +133,13 @@ qualification/compatibility/benchmark/test procedure or evidence docs.
   `upgrade-recovery.md` are additionally depth-1 from CONTRIBUTING.
 - **Broken links:** 0 broken relative Markdown links across README,
   CONTRIBUTING, and all docs (directory targets were checked separately).
-- **Orphan/unreachable:** [`docs/readme-migration-map.md`](../readme-migration-map.md)
+- **Orphan/unreachable:** [archived `docs/readme-migration-map.md`](archive/planning/readme-migration-map-2026-12-21.md)
   — 0 inbound links, 0 external code/script references, 541 lines, stale
   planning artifact.
 - **Low discoverability:** 14 docs have at most 2 inbound links. The most
   consequential are connector docs (4 with exactly 1 inbound from
   [`cli-discoverability.md`](../cli-discoverability.md)), ADR 0005 (only from
-  [`historical-execution-verification.md`](../historical-execution-verification.md)),
+  [archived `historical-execution-verification.md`](archive/third/verification-evidence.md)),
   [`observing.md`](../observing.md) (only from README),
   [`architecture.md`](../architecture.md) (README + installation),
   [`dataset-profiling.md`](../dataset-profiling.md) (2),
@@ -486,7 +486,7 @@ docs/
    point to `docs/README.md`, connectors, and datasets; preserve all existing
    links.
 2. **P0 — Remove the orphan:** archive or delete
-   [`docs/readme-migration-map.md`](../readme-migration-map.md) in C2/C3; it is
+   [archived `docs/readme-migration-map.md`](archive/planning/readme-migration-map-2026-12-21.md) in C2/C3; it is
    stale, orphaned, and superseded.
 3. **P1 — Trim duplicated user journeys:** define canonical ownership for
    quickstart vs local-workflows vs progression-guide vs workflows; shorten

@@ -299,31 +299,28 @@ user documentation unless a live policy links them.
 | [Docs tree reachability audit](audits/docs-tree-reachability-audit.md) | Historical / analysis (C1) | Docs link graph, duplication/overlap analysis, target structure, and staged migration map. |
 | [Repository terminology inventory](audits/repository-terminology-inventory.md) | Historical / analysis (B1) | Inventory and mapping of audit rounds, milestones, bead IDs, and process artifacts. |
 
-### Historical execution correctness
+### Permanent regression and fixture maps
+
+These behavior-named maps remain active because they are regression contracts
+or policy anchors, not point-in-time evidence.
 
 | Document | Status | What it covers |
 | --- | --- | --- |
-| [Historical-execution verification](historical-execution-verification.md) | Historical / evidence | Verification and evidence index for historical execution correctness. |
-| [Historical-execution acceptance](historical-execution-acceptance.md) | Historical / evidence | Operator acceptance checklist and runbook updates. |
-| [Historical-execution scope and deferrals](historical-execution-scope-and-deferrals.md) | Historical / evidence | Scope, provenance, and deferred decisions. |
-| [Historical-execution fixtures](historical-execution-fixtures.md) | Historical / evidence | Reproduction fixtures for findings B1-B10. |
-| [Historical-execution regressions](historical-execution-regressions.md) | Historical / evidence (policy anchor) | Consolidated cross-feature regression and fixture evidence; referenced by `correctness-invariants.md`. |
+| [Historical-execution fixtures](historical-execution-fixtures.md) | Current (fixture map) | Reproduction fixtures for findings B1-B10. |
+| [Historical-execution regressions](historical-execution-regressions.md) | Current (fixture map; policy anchor) | Consolidated cross-feature regression and fixture evidence; referenced by `correctness-invariants.md`. |
+| [Promotion-quality-recovery fixtures](promotion-quality-recovery-fixtures.md) | Current (fixture map) | Reproduction fixtures for C1-C8, revision assessment, and qualification surfaces. |
 
-### Promotion, quality, and recovery correctness
+### Engineering archive
 
-| Document | Status | What it covers |
-| --- | --- | --- |
-| [Promotion-quality-recovery verification](promotion-quality-recovery-verification.md) | Current / evidence | Verification and evidence index for promotion, quality, backup, and recovery correctness. |
-| [Promotion-quality-recovery acceptance](promotion-quality-recovery-acceptance.md) | Current / evidence | Operator acceptance checklist and runbook index. |
-| [Promotion-quality-recovery scope and deferrals](promotion-quality-recovery-scope-and-deferrals.md) | Current / evidence | Scope, provenance, and deferred decisions. |
-| [Promotion-quality-recovery fixtures](promotion-quality-recovery-fixtures.md) | Current / evidence | Reproduction fixtures for C1-C8, revision assessment, and qualification surfaces. |
-| [Promotion-quality-recovery gate recheck](promotion-quality-recovery-gate-recheck.md) | Current / evidence | Post-implementation recheck of the bounded correctness gates. |
-
-### Stale planning artifacts
-
-| Document | Status | What it covers |
-| --- | --- | --- |
-| [README migration map](readme-migration-map.md) | Stale / superseded | Planning artifact for an earlier README restructure; superseded by the current README and existing docs. Retained only for history and not a live contract. |
+Point-in-time audit, recheck, acceptance, planning, and manual-test records are
+frozen in the [engineering archive](audits/archive/README.md). They are
+historical evidence, not current product or operator documentation, and are not
+part of the current reading path. Current behavior lives in the docs above and
+in [`correctness-invariants.md`](correctness-invariants.md); current operator
+procedures and approval roles live in
+[`runbook-operations.md`](runbook-operations.md),
+[`operations.md`](operations.md), and the active runbooks. See the
+[archive index](audits/archive/README.md) for provenance.
 
 ## Documentation maintenance
 

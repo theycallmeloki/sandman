@@ -9,8 +9,8 @@ This record ranks the M13 expansion bets using the checked-in M11
 workload/operator/benchmark/qualification evidence and the M12
 reference-application evidence, and states which bet is selected for a
 bounded next step and which are explicitly deferred. It does not reopen any
-deferral already recorded in
-[promotion-quality-recovery-scope-and-deferrals.md](promotion-quality-recovery-scope-and-deferrals.md#explicit-deferrals-and-blockers),
+deferral already recorded in the archived
+[scope and deferrals record](audits/archive/fourth/scope-and-deferrals.md#explicit-deferrals-and-blockers),
 the [transfer/locality ADR](adr/0014-transfer-and-locality-decision.md), or the
 [threat model](security/sandman-threat-model.md#the-seven-deferral-conditions-2026-11-24-memo).
 The consolidated implemented-versus-deferred boundary summary for these bets
@@ -41,7 +41,7 @@ is [feature-boundaries.md](feature-boundaries.md).
 | ---: | --- | --- | --- | --- |
 | 1 | Advanced capacity management | **Selected (bounded, single-control-plane scope only); bounded slice implemented** — history/forecast/diagnosis plus opt-in `placement-policy-v2`/`v3`; autoscaling/federation/external metrics remain deferred | [capacity-planning.md](capacity-planning.md), [benchmarks.md](benchmarks.md#fourth-audit-operation-benchmarks-m14), [qualification-matrix.md](qualification-matrix.md), [reference-document-intelligence.md](reference-document-intelligence.md#5-resource-placement-and-deployment) | `platform-on-call` + `storage-on-call`; `data owner` + `pipeline owner` for workload requirements |
 | 2 | Identity / project-scoped access | **Deferred — governed by the seven threat-model conditions; first deferred prerequisite.** Bounded opt-in `rbac`/session/OIDC slice implemented with partial route authorization; full activation/tenancy/TLS/parity deferred | [workspace-model.md](workspace-model.md#identity-rbac-and-multi-tenancy-boundary), [feature-boundaries.md](feature-boundaries.md#identity-and-access), [sandman-threat-model.md](security/sandman-threat-model.md#when-full-rbactenancy-becomes-required), [qualification-matrix.md](qualification-matrix.md) | Security reviewer/owner + `release owner` + architecture owner |
-| 3 | Multi-stage approvals | **Deferred full production scope — bounded risk gates/durable approvals implemented**; approval actor identity wiring, route parity, and qualification remain deferred | [feature-boundaries.md](feature-boundaries.md#approvals-and-risk-gates), [reference-document-intelligence.md](reference-document-intelligence.md#4-quality-quarantine-promotion-and-rollback), [promotion.md](promotion.md), [promotion-quality-recovery-acceptance.md](promotion-quality-recovery-acceptance.md#owners-and-approvals) | `release owner` + data owner + pipeline owner |
+| 3 | Multi-stage approvals | **Deferred full production scope — bounded risk gates/durable approvals implemented**; approval actor identity wiring, route parity, and qualification remain deferred | [feature-boundaries.md](feature-boundaries.md#approvals-and-risk-gates), [reference-document-intelligence.md](reference-document-intelligence.md#4-quality-quarantine-promotion-and-rollback), [promotion.md](promotion.md), [operations.md](operations.md#owners-and-approvals) | `release owner` + data owner + pipeline owner |
 | 4 | Shared distributed object storage | **Deferred for shared read/peer transports — explicit ADR 0014 decision gate; choose locality scheduling first.** Opt-in filesystem mirror backend/migration implemented; no worker direct read/peer transfer | [adr/0014-transfer-and-locality-decision.md](adr/0014-transfer-and-locality-decision.md), [shared-object-storage.md](shared-object-storage.md), [benchmarks.md](benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files), [qualification-evidence.md](qualification-evidence.md) | `platform-on-call` + `fleet-on-call` + `storage-on-call`; security reviewer |
 | 5 | Cross-installation dataset replication | **Deferred full activation — selected one-way pull path implemented and non-production-qualified**; key rotation/mTLS/object-bundle/WAN qualification remain deferred | [dataset-replication.md](dataset-replication.md), [promotion.md](promotion.md), [workspace-model.md](workspace-model.md), [adr/0012-event-bus.md](adr/0012-event-bus.md), [broker-adapter.md](broker-adapter.md) | `release owner` + architecture owner + data owner |
 | 6 | Federated execution | **Deferred — no live cross-daemon coordination or per-worker identity; fleet evidence is loopback/multi-process only.** Bounded in-memory in-process prototype only; no live federation | [federated-execution-prototype.md](federated-execution-prototype.md), [qualification-evidence.md](qualification-evidence.md), [correctness-invariants.md](correctness-invariants.md), [sandman-threat-model.md](security/sandman-threat-model.md), [adr/0014-transfer-and-locality-decision.md](adr/0014-transfer-and-locality-decision.md) | `platform-on-call` + `fleet-on-call` + security reviewer |
@@ -115,7 +115,7 @@ shape used to judge expansion value, not a micro-benchmark:
   with no current-release capture
   ([benchmark-history.md](benchmark-history.md),
   [benchmark-baselines.md](benchmark-baselines.md),
-  [promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md#benchmark-evidence-and-limitations)).
+  archived [verification evidence](audits/archive/fourth/verification-evidence.md#benchmark-evidence-and-limitations)).
 - **Sustained/upgrade evidence is bounded.** Bounded one-, two-, and
   three-cycle process-backend campaigns and stub-cluster rollout/rollback
   drills pass; the multi-day campaign, second physical host, live Kubernetes
@@ -182,7 +182,7 @@ boundary.
 
 - **Owner:** `platform-on-call` + `storage-on-call`; workload requirements
   reviewed by data owner + pipeline owner. Approval per the capacity/quota/
-  disk owner row in [historical-execution-acceptance.md](historical-execution-acceptance.md#owners-and-approvals).
+  disk owner row in [operations.md](operations.md#owners-and-approvals).
 - **Next actions:** (a) specify bounded capacity-history contract, return to
   `GET /api/v1/capacity*` additively, and state-ownership/retention rules;
   (b) implement deterministic history/forecast tests with explicit missing/
@@ -264,7 +264,7 @@ route parity, and production qualification remain deferred
 [reference-document-intelligence.md](reference-document-intelligence.md#4-quality-quarantine-promotion-and-rollback)).
 The operator acceptance model assigns approval decisions to role owners in
 the release ticket, not an authenticated approver store
-([promotion-quality-recovery-acceptance.md](promotion-quality-recovery-acceptance.md#owners-and-approvals)).
+([operations.md](operations.md#owners-and-approvals)).
 Promotion v1 is same-repository only and cross-repository promotion is
 refused ([promotion.md](promotion.md)). Approval actor identity is only
 partially wired to authenticated RBAC principals; full route authorization
@@ -465,7 +465,8 @@ supported path; require the prerequisites above before any federation spike.
 - Existing limits remain in force: single-host/loopback evidence, unrun full
   transfer scales, missing current-release benchmark history, unrun multi-day
   standalone workload, no live-cluster/`talos-koo-1jr` qualification, and
-  manual/stopwatch operator limits ([promotion-quality-recovery-verification.md](promotion-quality-recovery-verification.md#explicit-limitations-and-deferred-items),
+  manual/stopwatch operator limits (archived [verification
+  evidence](audits/archive/fourth/verification-evidence.md#explicit-limitations-and-deferred-items),
   [qualification-matrix.md](qualification-matrix.md)).
 - Owners use role names from [runbook-alerts.md](runbook-alerts.md) and the
   release/security docs; personal names and approval dates belong in the

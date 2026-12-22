@@ -1217,7 +1217,7 @@ Explicitly deferred / not implemented in this slice:
 - **Activation owners:** security reviewer/owner + release owner +
   architecture owner, with data/pipeline owner input for workspace/project
   scopes and operations on-call for TLS/proxy/IdP deployment; approval roles
-  follow [`promotion-quality-recovery-acceptance.md`](../promotion-quality-recovery-acceptance.md#owners-and-approvals).
+  follow [operations.md](../operations.md#owners-and-approvals).
 - **Re-evaluation:** update this ADR together with the threat model,
   ADR 0015/0013 implementation evidence, route inventory, state ownership/
   migrations, audit/events contracts, and qualification evidence when a
