@@ -1611,6 +1611,22 @@ bounded authoritative evidence anchors and stale/missing targets are
 re-projected in memory without mutating derived state; corrupt/missing/
 wrong-version indexes rebuild deterministically or fail explicitly.
 
+Producer eligibility is one pure component decision (`internal/promotion`
+`EvaluateProducerEligibility`) over structured assessment, quality, manifest,
+execution, and durable-disposition evidence. Blocking reasons carry explicit
+source attribution (`assessment`, `disposition`, `producer`, `quality`,
+`manifest`); duplicate codes keep the most authoritative source in that order
+and project as sorted codes. The producer check status is the most severe outcome
+`failed > unavailable > passed`, independent of contributor order. A managed
+producer with missing disposition evidence fails closed in the component as
+`producer_disposition_missing`; scan/integrity issues take precedence over the
+recorded verdict; missing, unknown, mismatched, or deleted-record evidence is
+never `passed` or `skipped`. Promotion's legacy derivation is intentionally the
+narrow promotion view: unpersisted legacy producers can be `production_ready`
+in promotion while inspect/explain reports `unverified`
+(`pipeline_version_unavailable`); persisted assessments are authoritative and
+this legacy divergence is explicit and tested.
+
 A declared quality contract is bound to producing execution/revision identity
 (`policyHash`, `reportHash`, pipeline/version/spec, output commit, plan hash,
 execution identity) and persisted in the job record, embedded structured
@@ -1731,7 +1747,10 @@ Producer eligibility/quality evidence:
 `TestPromotionManualRevisionRemainsPromotable`,
 `TestProducerDeletionCannotBypassPromotionValidation`,
 `TestProducerDispositionPromotionInvariantMatrix`,
-`TestProducerDispositionPromotionInvariantLegacyBackfill`.
+`TestProducerDispositionPromotionInvariantLegacyBackfill`,
+`TestPromotionAssessmentModelDispositionPrecedenceAndDeletion`,
+`TestEvaluateProducerEligibilityDispositionIntegration`, and
+`TestEvaluateDispositionGateMatrix`.
 
 Reverse provenance index:
 `TestProvenanceIndexCorruptionRecovery`,
@@ -1985,7 +2004,13 @@ Apply re-plans server-side from live state and never trusts a client plan.
   subject, execution-state, or outcome disagreement blocks
   (`producer_disposition_mismatch`). When the job/assessment is gone, the
   commit-keyed disposition plus surviving evidence still drives eligibility;
-  absent evidence remains blocked.
+  absent evidence remains blocked. The pure promotion disposition gate
+  (`EvaluateDispositionGate`) is invoked by the combined producer eligibility
+  component, which owns status precedence: failed outcomes outrank unavailable
+  evidence (`missing`, `unreadable`, `schema_unsupported`, `conflict`,
+  `mismatch`, `unknown`, `record_deleted`). Deleting the producing job never
+  turns a managed revision into manual/external or a passing validation:
+  output commit bytes, branch heads, and disposition bytes are unchanged.
 
 ### Verifying tests
 
@@ -2033,7 +2058,10 @@ Promotion:
 `TestPromotionManualRevisionRemainsPromotable`,
 `TestProducerDeletionCannotBypassPromotionValidation`,
 `TestProducerDispositionPromotionInvariantMatrix`,
-`TestProducerDispositionPromotionInvariantLegacyBackfill`.
+`TestProducerDispositionPromotionInvariantLegacyBackfill`,
+`TestPromotionAssessmentModelDispositionPrecedenceAndDeletion`,
+`TestEvaluateProducerEligibilityDispositionIntegration`, and
+`TestEvaluateDispositionGateMatrix`.
 
 Lifecycle protection:
 `TestDispositionLifecycleDeleteJobGuardPreservesAndMaterializesAuthority`,
@@ -2102,7 +2130,9 @@ Diagnostics/inspection:
 - Assessment and disposition are complementary: the assessment is the detailed
   per-job decision keyed by job ID; when the job/assessment is gone, the
   commit-keyed disposition plus surviving evidence governs, and absent
-  evidence remains blocked. See
+  evidence remains blocked. The combined eligibility component consumes both
+  as structured inputs and never re-runs the settlement disposition classifier
+  or rewrites a disposition. See
   [producer-disposition-design.md](producer-disposition-design.md),
   [`promotion.md`](../guides/promotion.md),
   [`migrations.md`](../operations/migrations.md),
@@ -2228,7 +2258,11 @@ disposition plus surviving evidence governs after job loss. Deep-check
 validation of assessments remains pending. Policy evaluation does not grant
 promotion by itself: destination policy, explicit override authorization, and
 other plan/head/CAS checks still apply. Legacy-derived assessments are
-read-only and do not rewrite legacy records.
+read-only and do not rewrite legacy records. Promotion's legacy derivation is
+the narrow verified-promotion view, not the full inspect/explain derivation,
+so unpersisted legacy records can differ across those surfaces as documented;
+structured reasons and status precedence are shared by the pure promotion
+component but are not persisted into revision-assessment records.
 
 ## 13. Deep semantic consistency check
 

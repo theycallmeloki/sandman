@@ -256,7 +256,18 @@ bounded and redacted like the rest of the JSON contracts.
   override authorization; an explicit override records `policyAllowed` and
   `policySource` alongside actor/reason in the plan and audit manifest.
   Quality evidence report-hash anchors are re-verified against the persisted
-  assessment so post-assessment tampering still blocks.
+  assessment so post-assessment tampering still blocks. The combined producer
+  eligibility decision is one pure promotion component over assessment,
+  quality, manifest, execution, and durable disposition evidence; blocking
+  reasons carry internal source attribution (`assessment`, `disposition`,
+  `producer`, `quality`, `manifest`); duplicate codes keep the most
+  authoritative source in that order, and the producer check status uses
+  `failed > unavailable > passed` precedence. See
+  [promotion.md](promotion.md#promotion-assessment-model-inputs-reasons-precedence)
+  for the full input, reason, precedence, legacy-limitation, and
+  producer-deletion model; the legacy promotion derivation remains the narrow
+  verified-promotion view and is not claimed to match the full legacy
+  derivation used here.
 - **Producer dispositions:** the assessment is the detailed per-job decision
   keyed by job ID when the job record survives; the producer disposition is
   the minimal, immutable, output-commit-keyed baseline that outlives job

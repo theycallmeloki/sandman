@@ -1127,20 +1127,13 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 				persistedAssessment = producerAssessment
 			}
 		}
-		var dispositionResult *promotion.DispositionGateResult
+		var dispositionEvidence *promotion.DispositionGateInput
 		if managedSource {
 			if pj.ProducerRecordAvailable && jobForEval == nil {
 				pj.ProducerRecordAvailable = false
 			}
-			dBlocked, dStatus, dReasons, dDetail := d.evaluateProducerDisposition(sourceRec, scan, pj, jobForEval, persistedAssessment)
-			if dBlocked {
-				dispositionResult = &promotion.DispositionGateResult{
-					Blocked: true,
-					Status:  dStatus,
-					Reasons: dReasons,
-					Detail:  dDetail,
-				}
-			}
+			gate := d.producerDispositionGateInput(sourceRec, scan, pj, jobForEval, persistedAssessment)
+			dispositionEvidence = &gate
 		}
 		eval := promotion.EvaluateProducerEligibility(promotion.ProducerEligibilityInput{
 			JobID:                pj.JobID,
@@ -1157,7 +1150,8 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 			Assessment:           producerAssessment,
 			AssessmentPersisted:  assessmentSource == promotionAssessmentPersisted,
 			AssessmentLoadReason: assessmentLoadReason,
-			Disposition:          dispositionResult,
+			ProducerManaged:      managedSource,
+			DispositionEvidence:  dispositionEvidence,
 		})
 		if eval.SynthesizeQualityFailureCheck {
 			addQualityCheck("quality", promotion.OutcomeFailed,

@@ -172,9 +172,15 @@ type ProducerEligibilityInput struct {
 	AssessmentPersisted  bool
 	AssessmentLoadReason string
 
-	// Disposition is the pure producer-disposition gate verdict for managed
-	// sources; nil for unmanaged producers.
-	Disposition *DispositionGateResult
+	// ProducerManaged marks a job-managed output revision. Managed producers
+	// require durable producer disposition evidence; nil or empty evidence
+	// fails closed in this component even if a caller omitted the gate.
+	ProducerManaged bool
+	// DispositionEvidence is the structured durable disposition gate evidence
+	// for a managed producer. The component evaluates the gate itself so
+	// missing, unknown, mismatched, deleted, or conflicting evidence is
+	// integrated into the authoritative producer verdict and precedence.
+	DispositionEvidence *DispositionGateInput
 }
 
 // ProducerEligibilityResult is the authoritative combined eligibility result
@@ -213,12 +219,20 @@ func EvaluateProducerEligibility(in ProducerEligibilityInput) ProducerEligibilit
 		res.QualityState = ""
 	}
 	ordered := []EligibilityReason{}
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	add := func(code string, source EligibilityReasonSource) {
-		if code == "" || seen[code] {
+		if code == "" {
 			return
 		}
-		seen[code] = true
+		if idx, ok := seen[code]; ok {
+			// Duplicate codes keep the most authoritative contributor's
+			// source: assessment > disposition > producer > quality > manifest.
+			if eligibilityReasonSourceRank(source) < eligibilityReasonSourceRank(ordered[idx].Source) {
+				ordered[idx].Source = source
+			}
+			return
+		}
+		seen[code] = len(ordered)
 		ordered = append(ordered, EligibilityReason{Code: code, Source: source})
 	}
 	codes := func() []string {
@@ -274,10 +288,31 @@ func EvaluateProducerEligibility(in ProducerEligibilityInput) ProducerEligibilit
 		}
 	}
 
-	dispositionBlocked := in.Disposition != nil && in.Disposition.Blocked
+	// Durable producer disposition is a required fail-closed input for every
+	// job-managed output revision. Unmanaged/manual revisions have no
+	// disposition requirement. The pure gate owns anchor/integrity/lifecycle
+	// checks and recorded-verdict translation; this component owns the
+	// combined producer eligibility decision and outcome precedence.
+	var disposition *DispositionGateResult
+	if in.ProducerManaged {
+		if in.DispositionEvidence == nil {
+			disposition = &DispositionGateResult{
+				Blocked: true,
+				Status:  OutcomeUnavailable,
+				Reasons: []string{"producer_disposition_missing"},
+				Detail:  "required durable producer disposition evidence is missing",
+			}
+		} else {
+			gate := EvaluateDispositionGate(*in.DispositionEvidence)
+			if gate.Blocked {
+				disposition = &gate
+			}
+		}
+	}
+	dispositionBlocked := disposition != nil && disposition.Blocked
 	if dispositionBlocked {
 		res.Eligible = false
-		for _, reason := range in.Disposition.Reasons {
+		for _, reason := range disposition.Reasons {
 			add(reason, ReasonSourceDisposition)
 		}
 	}
@@ -325,8 +360,11 @@ func EvaluateProducerEligibility(in ProducerEligibilityInput) ProducerEligibilit
 		if reasonCodes := codes(); len(reasonCodes) > 0 {
 			detail += "; assessment reasons: " + strings.Join(reasonCodes, ", ")
 		}
-		if dispositionBlocked && in.Disposition.Detail != "" {
-			detail += "; disposition: " + in.Disposition.Detail
+		if dispositionBlocked {
+			status = stricterOutcomeStatus(status, disposition.Status)
+		}
+		if dispositionBlocked && disposition.Detail != "" {
+			detail += "; disposition: " + disposition.Detail
 		}
 		res.Check = &ProducerEligibilityCheck{Status: status, Detail: detail}
 		blockingCheckAdded = true
@@ -357,8 +395,8 @@ func EvaluateProducerEligibility(in ProducerEligibilityInput) ProducerEligibilit
 	}
 	if !res.Eligible && !producerCheckAdded && (!blockingCheckAdded || dispositionBlocked) {
 		status := res.AssessmentStatus
-		if dispositionBlocked && in.Disposition.Status != "" {
-			status = in.Disposition.Status
+		if dispositionBlocked {
+			status = stricterOutcomeStatus(status, disposition.Status)
 		}
 		if status == "" || status == OutcomePassed {
 			status = OutcomeUnavailable
@@ -367,11 +405,8 @@ func EvaluateProducerEligibility(in ProducerEligibilityInput) ProducerEligibilit
 		if reasonCodes := codes(); len(reasonCodes) > 0 {
 			detail += ": " + strings.Join(reasonCodes, ", ")
 		}
-		if dispositionBlocked && in.Disposition.Detail != "" {
-			detail += "; disposition: " + in.Disposition.Detail
-		}
-		if in.State == "success" && res.AssessmentStatus == OutcomeFailed && !dispositionBlocked {
-			status = OutcomeFailed
+		if dispositionBlocked && disposition.Detail != "" {
+			detail += "; disposition: " + disposition.Detail
 		}
 		res.Check = &ProducerEligibilityCheck{Status: status, Detail: detail}
 	}
@@ -383,4 +418,45 @@ func EvaluateProducerEligibility(in ProducerEligibilityInput) ProducerEligibilit
 		res.BlockingReasons = append(res.BlockingReasons, r.Code)
 	}
 	return res
+}
+
+func eligibilityReasonSourceRank(source EligibilityReasonSource) int {
+	switch source {
+	case ReasonSourceAssessment:
+		return 0
+	case ReasonSourceDisposition:
+		return 1
+	case ReasonSourceProducer:
+		return 2
+	case ReasonSourceQuality:
+		return 3
+	case ReasonSourceManifest:
+		return 4
+	default:
+		return 5
+	}
+}
+
+// stricterOutcomeStatus selects the more severe validation outcome when a
+// producer check combines assessment, disposition, and state evidence:
+// failed > unavailable > passed. Unknown/empty statuses lose to every ranked
+// outcome. This makes precedence independent of contributor order.
+func stricterOutcomeStatus(base, other string) string {
+	if outcomeStatusRank(other) > outcomeStatusRank(base) {
+		return other
+	}
+	return base
+}
+
+func outcomeStatusRank(status string) int {
+	switch status {
+	case OutcomeFailed:
+		return 3
+	case OutcomeUnavailable:
+		return 2
+	case OutcomePassed:
+		return 1
+	default:
+		return 0
+	}
 }
