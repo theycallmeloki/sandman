@@ -299,7 +299,8 @@ requirement.
 ## Audits and historical records
 
 Audit and planning records are kept for traceability. They are not current
-user documentation unless a live policy links them.
+user documentation; where active policy references one, the reference is
+clearly labeled historical or analysis evidence, never current authority.
 
 ### Current and navigation audits
 
@@ -307,6 +308,8 @@ user documentation unless a live policy links them.
 | --- | --- | --- |
 | [Docs tree reachability audit](audits/docs-tree-reachability-audit.md) | Historical / analysis | Docs link graph, duplication/overlap analysis, target structure, and staged migration map. |
 | [Repository terminology inventory](audits/repository-terminology-inventory.md) | Historical / analysis | Inventory and mapping of audit rounds, milestones, bead IDs, and process artifacts. |
+| [Compatibility workflow, harness, and release-job inventory](audits/compatibility-workflow-inventory.md) | Historical / analysis | Point-in-time inventory of compatibility workflows, harnesses, release jobs, and consolidation constraints. |
+| [Test, CI, and release-gate naming inventory](audits/test-ci-naming-inventory.md) | Historical / analysis | Inventory and mapping of audit- and milestone-derived tests, Make targets, CI jobs, and release-gate labels. |
 
 ### Permanent regression and fixture maps
 
@@ -321,15 +324,20 @@ or policy anchors, not point-in-time evidence.
 
 ### Engineering archive
 
-Point-in-time audit, recheck, acceptance, planning, and manual-test records are
-frozen in the [engineering archive](audits/archive/README.md). They are
-historical evidence, not current product or operator documentation, and are not
-part of the current reading path. Current behavior lives in the docs above and
-in [`correctness-invariants.md`](architecture/correctness-invariants.md); current operator
-procedures and approval roles live in
+Point-in-time audit, verification, recheck, acceptance, planning,
+benchmark-investigation, and manual-test records are frozen and
+non-authoritative in the [engineering archive](audits/archive/README.md). They
+are historical evidence, not current product or operator documentation, and are
+not part of the current reading path. Current behavior lives in the docs above
+and in [`correctness-invariants.md`](architecture/correctness-invariants.md);
+current operator procedures and approval roles live in
 [`runbook-operations.md`](operations/runbook-operations.md),
 [`operations.md`](operations/operations.md), and the active runbooks. See the
-[archive index](audits/archive/README.md) for provenance.
+[archive index](audits/archive/README.md) for every archived record's original
+path and provenance, and
+[documentation-history-policy.md](contributing/documentation-history-policy.md#4-link-archive-records-without-reintroducing-process-dependencies)
+for how active docs may link archived evidence without reintroducing process
+dependencies.
 
 ## Documentation maintenance
 
