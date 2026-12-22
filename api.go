@@ -145,6 +145,7 @@ func (d *daemon) apiHandler() http.Handler {
 	mux.HandleFunc("GET /api/v1/metrics", hErr(d.metricsH))
 	mux.HandleFunc("GET /api/v1/version", d.instrument("version.get", hErr(d.versionH)))
 	d.registerCapabilityRoutes(mux)
+	d.registerFederationRoutes(mux)
 	d.registerQuotaRoutes(mux)
 	d.registerNotificationRoutes(mux)
 	d.registerEventRoutes(mux)
