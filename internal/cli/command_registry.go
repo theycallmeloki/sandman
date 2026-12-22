@@ -49,6 +49,9 @@ type CommandGroupInfo struct {
 	ID      CommandGroup
 	Title   string
 	Summary string
+	// Example is a representative usage block for the group, rendered in the
+	// grouped root help. Keep command examples in CommandMetadata.Example.
+	Example string
 }
 
 var commandGroupInfo = []CommandGroupInfo{
@@ -56,26 +59,42 @@ var commandGroupInfo = []CommandGroupInfo{
 		ID:      GroupGettingStarted,
 		Title:   "Getting started",
 		Summary: "Scaffold, validate, and run a local project; inspect status and context.",
+		Example: "  sandman init python-etl ./my-project\n" +
+			"  sandman validate ./my-project/sandman.yaml\n" +
+			"  sandman plan ./my-project/sandman.yaml\n" +
+			"  sandman dev ./my-project/sandman.yaml",
 	},
 	{
 		ID:      GroupDevelopingPipelines,
 		Title:   "Developing pipelines",
 		Summary: "Create, run, debug, and trace pipelines, jobs, and datums.",
+		Example: "  sandman pipeline run build --wait\n" +
+			"  sandman job list --state running\n" +
+			"  sandman logs --job <job-id> --follow",
 	},
 	{
 		ID:      GroupWorkingWithData,
 		Title:   "Working with data",
 		Summary: "Manage repositories, commits, files, tags, connectors, contracts, workspaces, and dataset analysis.",
+		Example: "  sandman put data.csv in@master:data.csv\n" +
+			"  sandman get in@master:data.csv -o data.csv\n" +
+			"  sandman lineage in@master",
 	},
 	{
 		ID:      GroupReleasingData,
 		Title:   "Releasing data",
 		Summary: "Promote and replicate dataset revisions across branches and installations.",
+		Example: "  sandman promote plan data@staging --to data@prod\n" +
+			"  sandman promote apply data@staging --to data@prod --expect-head <commit>\n" +
+			"  sandman promote rollback data@prod --dry-run",
 	},
 	{
 		ID:      GroupOperatingSandman,
 		Title:   "Operating Sandman",
 		Summary: "Run daemons and workers, operate the fleet, storage, quotas, notifications, and access.",
+		Example: "  sandman daemon\n" +
+			"  sandman worker --control http://127.0.0.1:4242 --label gpu\n" +
+			"  sandman backup sandman-backup.tar.gz",
 	},
 }
 
@@ -423,6 +442,13 @@ func StaticUsage(stateDir string) string {
 			return visible[i].Name() < visible[j].Name()
 		})
 		fmt.Fprintf(&b, "\n%s\n", g.Title)
+		if summary := strings.TrimSpace(g.Summary); summary != "" {
+			fmt.Fprintf(&b, "  %s\n", summary)
+		}
+		if strings.TrimSpace(g.Example) != "" {
+			fmt.Fprintf(&b, "  Examples:\n%s\n", indentHelpLines(strings.TrimRight(g.Example, "\n"), "  "))
+		}
+		b.WriteString("\n")
 		for _, m := range visible {
 			fmt.Fprintf(&b, "  %-*s  %s\n", width, m.Name(), m.DisplayShort())
 		}
@@ -443,6 +469,17 @@ Verb flags:
 Use "sandman [command] --help" for more information about a command.
 `, stateDir)
 	return b.String()
+}
+
+// indentHelpLines prefixes every non-empty line of s with prefix.
+func indentHelpLines(s, prefix string) string {
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		if line != "" {
+			lines[i] = prefix + line
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // ValidateCommandRegistry checks the default registry's internal consistency
@@ -632,6 +669,9 @@ func validateRegistry(r *CommandRegistry) error {
 		}
 		if strings.TrimSpace(g.Summary) == "" {
 			problems = append(problems, fmt.Sprintf("command group %q has empty summary", g.ID))
+		}
+		if strings.TrimSpace(g.Example) == "" {
+			problems = append(problems, fmt.Sprintf("command group %q has empty example", g.ID))
 		}
 	}
 	requiredGroups := []CommandGroup{

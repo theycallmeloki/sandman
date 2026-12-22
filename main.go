@@ -283,6 +283,11 @@ func handleLegacyHelp(fs *flag.FlagSet, args []string) bool {
 	fs.SetOutput(os.Stdout)
 	fs.PrintDefaults()
 	fmt.Printf("  -h, --help   help for %s\n", fs.Name())
+	if strings.TrimSpace(m.Example) != "" {
+		fmt.Println()
+		fmt.Println("Examples:")
+		fmt.Println(strings.TrimRight(m.Example, "\n"))
+	}
 	return true
 }
 

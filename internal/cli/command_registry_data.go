@@ -4,7 +4,7 @@ package cli
 // sync with the command constructors; registry tests fail on missing or stale
 // entries.
 
-var commandRegistryData = []CommandMetadata{
+var commandRegistryData = withCommandExamples([]CommandMetadata{
 	{Path: "sandman", Short: "sandman — versioned data pipelines on machines you own"},
 	{Path: "repo", Group: GroupWorkingWithData, Short: "manage repositories"},
 	{Path: "repo create", Use: "create <name>", Short: "create a repository"},
@@ -323,4 +323,301 @@ var commandRegistryData = []CommandMetadata{
 	{Path: "update", Group: GroupOperatingSandman, Short: "check GitHub releases and install the latest build over the current binary", DisableFlagParsing: true, RootOnly: true},
 	{Path: "completion", Use: "completion bash|zsh|fish", Group: GroupOperatingSandman, Short: "generate shell completion"},
 	{Path: "help", Group: GroupOperatingSandman, Short: "Help about any command"},
+})
+
+// commandExampleData holds representative, accurate usage examples for
+// high-use commands and command groups, keyed by canonical registry path.
+// The metadata table above remains the single source for names, synopses,
+// flags documentation, and availability; examples are merged into its
+// CommandMetadata.Example field so Cobra help and legacy --help render the
+// same text.
+var commandExampleData = map[string]string{
+	// Getting started.
+	"init": `  sandman init python-etl ./my-project
+  sandman init document-ocr ./ocr --name ocr-demo --non-interactive`,
+	"validate": `  sandman validate sandman.yaml
+  sandman validate sandman.yaml --json`,
+	"plan": `  sandman plan sandman.yaml
+  sandman plan sandman.yaml --json`,
+	"apply": `  sandman apply sandman.yaml
+  sandman apply sandman.yaml --idempotency-key <key>`,
+	"dev": `  sandman dev sandman.yaml
+  sandman dev --once --clean sandman.yaml`,
+	"status": `  sandman status
+  sandman status sandman.yaml --json`,
+	"context": `  sandman context validate --pack ./context
+  sandman context claims verify --pack ./context --json`,
+
+	// Developing pipelines.
+	"pipeline": `  sandman pipeline list
+  sandman pipeline run build --wait
+  sandman pipeline create build --image alpine --sh 'cp $in/* $OUT/' --input in@master`,
+	"pipeline list": `  sandman pipeline list
+  sandman pipeline list --json`,
+	"pipeline run": `  sandman pipeline run build
+  sandman pipeline run build --wait`,
+	"pipeline create": `  sandman pipeline create build --image alpine --sh 'cp $in/* $OUT/' --input in@master
+  sandman pipeline create -f pipeline.json`,
+	"pipeline stop":  `  sandman pipeline stop build`,
+	"pipeline start": `  sandman pipeline start build`,
+	"job": `  sandman job list
+  sandman job inspect <job-id>
+  sandman job replay <job-id> --failed-only`,
+	"job list": `  sandman job list
+  sandman job list build --state running
+  sandman job list --state queued --json`,
+	"job inspect": `  sandman job inspect <job-id>
+  sandman job inspect <job-id> --json`,
+	"job replay": `  sandman job replay <job-id>
+  sandman job replay <job-id> --failed-only --json`,
+	"job reproduce": `  sandman job reproduce <job-id>
+  sandman job reproduce <job-id> --export manifest.json`,
+	"job compare": `  sandman job compare <job-a> <job-b>
+  sandman job compare <job-a> <job-b> --json`,
+	"job prune": `  sandman job prune --older-than 168h --dry-run
+  sandman job prune --older-than 168h`,
+	"job stop": `  sandman job stop <job-id>`,
+	"ps": `  sandman ps
+  sandman ps build --state running`,
+	"logs": `  sandman logs build
+  sandman logs --job <job-id> --follow
+  sandman logs build --since 15m`,
+	"datum": `  sandman datum list <job-id>
+  sandman datum inspect <job-id> <datum>`,
+	"datum list": `  sandman datum list <job-id>
+  sandman datum list <job-id> --json`,
+	"datum inspect": `  sandman datum inspect <job-id> <datum>`,
+	"datum restart": `  sandman datum restart <job-id> <datum>`,
+	"flush":         `  sandman flush commit in@master`,
+	"check": `  sandman check
+  sandman check --deep --json`,
+	"doctor": `  sandman doctor
+  sandman doctor --fail-on-critical --json`,
+	"explain": `  sandman explain pipeline build
+  sandman explain job <job-id> --json`,
+	"explain pipeline": `  sandman explain pipeline build
+  sandman explain pipeline build --json`,
+	"explain job": `  sandman explain job <job-id>
+  sandman explain job <job-id> --json`,
+	"explain commit": `  sandman explain commit <commit-id>
+  sandman explain commit <commit-id> --json`,
+	"explain worker": `  sandman explain worker <name>
+  sandman explain worker <name> --json`,
+	"artifacts": `  sandman artifacts <job-id>
+  sandman artifacts <job-id> --limit 0 --json`,
+	"fetch": `  sandman fetch <job-id>:/dir/report.csv --output report.csv
+  sandman fetch <pipeline>@latest:/dir/report.csv --output report.csv --overwrite`,
+	"watch": `  sandman watch ./data in@master:data
+  sandman watch --delete --ignore '*.log' --once ./data in@master:data`,
+	"dag": `  sandman dag
+  sandman dag --pipeline build --format dot`,
+	"backfill": `  sandman backfill plan data --branch master --failed-only
+  sandman backfill execute data --branch master --max-concurrency 2`,
+	"backfill plan": `  sandman backfill plan data --branch master --failed-only
+  sandman backfill plan data --branch master --from <commit> --to <commit> --json`,
+	"backfill execute": `  sandman backfill execute data --branch master --from <commit> --to <commit>
+  sandman backfill execute data --max-concurrency 2 --failure-policy stop`,
+	"backfill status": `  sandman backfill status <backfill-id>
+  sandman backfill status <backfill-id> --json`,
+	"backfill cancel": `  sandman backfill cancel <backfill-id>`,
+
+	// Working with data.
+	"repo": `  sandman repo list
+  sandman repo create in
+  sandman repo inspect in`,
+	"repo list": `  sandman repo list
+  sandman repo list --json`,
+	"repo create": `  sandman repo create in`,
+	"commit": `  sandman commit start in@master
+  sandman commit list in@master
+  sandman commit inspect <commit-id>`,
+	"commit start":   `  sandman commit start in@master`,
+	"commit finish":  `  sandman commit finish <commit-id>`,
+	"commit list":    `  sandman commit list in@master --json`,
+	"commit inspect": `  sandman commit inspect <commit-id>`,
+	"branch": `  sandman branch list in
+  sandman branch create in release`,
+	"branch create": `  sandman branch create in release`,
+	"branch list":   `  sandman branch list in`,
+	"file": `  sandman file put in@master:data.csv data.csv
+  sandman file get in@master:data.csv -o data.csv`,
+	"file get": `  sandman file get in@master:data.csv -o data.csv`,
+	"file put": `  sandman file put in@master:data.csv data.csv`,
+	"get": `  sandman get in@master:data.csv -o data.csv
+  sandman get in@master:dataset -o out/`,
+	"put": `  sandman put data.csv in@master:data.csv
+  sandman put dataset/ in@master:dataset`,
+	"ls": `  sandman ls
+  sandman ls in@master:data`,
+	"cat": `  sandman cat in@master:data.csv`,
+	"patch": `  sandman patch
+  sandman patch ~/work/repo --base HEAD~1`,
+	"delta": `  sandman delta payload.json`,
+	"secret": `  sandman secret list
+  sandman secret create api-key secrets.json`,
+	"secret create": `  sandman secret create api-key secrets.json`,
+	"tag": `  sandman tag put release-1 ./release.txt
+  sandman tag list`,
+	"tag put": `  sandman tag put release-1 ./release.txt`,
+	"transaction": `  sandman transaction start
+  sandman transaction finish <transaction-id>`,
+	"connector": `  sandman connector validate connectors/events.yaml
+  sandman connector create connectors/events.yaml
+  sandman connector run events --wait`,
+	"connector validate": `  sandman connector validate connectors/events.yaml
+  sandman connector validate connectors/events.yaml --json`,
+	"connector create":  `  sandman connector create connectors/events.yaml`,
+	"connector update":  `  sandman connector update events connectors/events.yaml`,
+	"connector list":    `  sandman connector list --json`,
+	"connector inspect": `  sandman connector inspect events`,
+	"connector status": `  sandman connector status events
+  sandman connector status events --json`,
+	"connector run": `  sandman connector run events
+  sandman connector run events --wait --timeout 5m --json`,
+	"connector runs":             `  sandman connector runs events --limit 10 --json`,
+	"connector pause":            `  sandman connector pause events`,
+	"connector resume":           `  sandman connector resume events`,
+	"connector reset-checkpoint": `  sandman connector reset-checkpoint events --confirm`,
+	"contract": `  sandman contract validate -f orders.json
+  sandman contract apply -f orders.json
+  sandman contract check orders@master --json`,
+	"contract validate": `  sandman contract validate -f orders.json`,
+	"contract apply":    `  sandman contract apply -f orders.json`,
+	"contract bind":     `  sandman contract bind --contract orders --repo orders --path '/*.csv'`,
+	"contract check":    `  sandman contract check orders@master --json`,
+	"contract status":   `  sandman contract status orders`,
+	"workspace": `  sandman workspace validate workspace.yaml
+  sandman workspace plan workspace.yaml
+  sandman workspace apply workspace.yaml`,
+	"workspace validate": `  sandman workspace validate workspace.yaml
+  sandman workspace validate workspace.yaml --json`,
+	"workspace plan":  `  sandman workspace plan workspace.yaml`,
+	"workspace apply": `  sandman workspace apply workspace.yaml`,
+	"workspace status": `  sandman workspace status
+  sandman workspace status --json`,
+	"diff": `  sandman diff data@v1 data@master
+  sandman diff data@v1 data@master --limit 50 --json`,
+	"lineage": `  sandman lineage data@master
+  sandman lineage data@master --json`,
+	"impact": `  sandman impact data@master
+  sandman impact data@master --json`,
+	"trace": `  sandman trace data@master:reports/summary.csv
+  sandman trace data@master:reports/summary.csv --json`,
+
+	// Releasing data.
+	"promote": `  sandman promote plan data@staging --to data@prod
+  sandman promote apply data@staging --to data@prod --expect-head <commit>
+  sandman promote rollback data@prod --dry-run`,
+	"promote plan": `  sandman promote plan data@staging --to data@prod
+  sandman promote plan data@staging --to data@prod --json`,
+	"promote apply": `  sandman promote apply data@staging --to data@prod --expect-head <commit>
+  sandman promote apply data@staging --to data@prod --expect-head <commit> --expect-plan <plan-hash>`,
+	"promote rollback": `  sandman promote rollback data@prod --dry-run
+  sandman promote rollback data@prod --expect-head <commit>
+  sandman promote rollback data@prod --expect-head <commit> --downstream recompute`,
+	"promote inspect": `  sandman promote inspect <promotion-id>`,
+	"promote list": `  sandman promote list
+  sandman promote list --json`,
+	"promote approval": `  sandman promote approval request data@staging --to data@prod --expect-head <commit>
+  sandman promote approval approve <approval-id>`,
+	"promote approval request": `  sandman promote approval request data@staging --to data@prod --expect-head <commit>`,
+	"promote approval approve": `  sandman promote approval approve <approval-id> --reason "reviewed"`,
+	"replication": `  sandman replication status --json
+  sandman replication peer enroll -f peer.json
+  sandman replication link sync <linkId>`,
+	"replication status": `  sandman replication status
+  sandman replication status --json`,
+	"replication peer enroll": `  sandman replication peer enroll -f peer.json`,
+	"replication link sync":   `  sandman replication link sync <linkId> --json`,
+
+	// Operating Sandman.
+	"daemon": `  sandman daemon
+  sandman daemon -bind 127.0.0.1 -port 4242 -state /var/lib/sandman`,
+	"worker": `  sandman worker -control http://127.0.0.1:4242 -label gpu
+  sandman worker -control http://127.0.0.1:4242 -advertise 10.0.0.9:4250`,
+	"nodes": `  sandman nodes
+  sandman nodes --local --json`,
+	"run": `  sandman run node-1 -- alpine sh -c 'echo hello'
+  sandman run --worker w1 --env GREETING=hello -- python:3.12-slim python -V`,
+	"stats":     `  sandman stats`,
+	"dashboard": `  sandman dashboard`,
+	"attach":    `  sandman attach wan-node 10.0.0.9:4242`,
+	"detach":    `  sandman detach wan-node`,
+	"update":    `  sandman update --check`,
+	"backup": `  sandman backup sandman-backup.tar.gz
+  sandman backup verify sandman-backup.tar.gz
+  sandman backup restore-drill sandman-backup.tar.gz --deep --json`,
+	"backup verify": `  sandman backup verify sandman-backup.tar.gz`,
+	"backup restore-drill": `  sandman backup restore-drill sandman-backup.tar.gz
+  sandman backup restore-drill sandman-backup.tar.gz --target /var/tmp/restore-check --deep --json`,
+	"backup-schedule": `  sandman backup-schedule status
+  sandman backup-schedule set --enabled --interval 24h --retention-count 7
+  sandman backup-schedule run-now --json`,
+	"backup-schedule status":  `  sandman backup-schedule status --json`,
+	"backup-schedule set":     `  sandman backup-schedule set --enabled --interval 24h --retention-count 7 --retention-age 720h --json`,
+	"backup-schedule run-now": `  sandman backup-schedule run-now --json`,
+	"host": `  sandman host status
+  sandman host drain node-1 --timeout 30s --wait
+  sandman host undrain node-1`,
+	"host status": `  sandman host status
+  sandman host status --json`,
+	"host drain":   `  sandman host drain node-1 --timeout 30s --wait`,
+	"host undrain": `  sandman host undrain node-1`,
+	"storage": `  sandman storage
+  sandman storage --json`,
+	"retention": `  sandman retention plan
+  sandman retention apply --yes`,
+	"retention plan":  `  sandman retention plan --json`,
+	"retention apply": `  sandman retention apply --yes`,
+	"gc": `  sandman gc --dry-run
+  sandman gc --yes`,
+	"usage": `  sandman usage
+  sandman usage --since 24h --pipeline build --json`,
+	"cost": `  sandman cost estimate --job <job-id>
+  sandman cost compare job:<job-a> job:<job-b>`,
+	"cost estimate": `  sandman cost estimate --job <job-id>
+  sandman cost estimate --backfill <backfill-id> --json`,
+	"cost compare":    `  sandman cost compare job:<job-a> job:<job-b> --json`,
+	"capabilities":    `  sandman capabilities --json`,
+	"shutdown-status": `  sandman shutdown-status`,
+	"disk-pressure": `  sandman disk-pressure status
+  sandman disk-pressure reclaim`,
+	"disk-pressure status":  `  sandman disk-pressure status --json`,
+	"disk-pressure reclaim": `  sandman disk-pressure reclaim`,
+	"events": `  sandman events list --limit 20
+  sandman events tail --from head
+  sandman events log --json`,
+	"events list": `  sandman events list --limit 20 --json`,
+	"events tail": `  sandman events tail --from head`,
+	"dispositions": `  sandman dispositions backfill --limit 100 --dry-run
+  sandman dispositions backfill --all --json`,
+	"dispositions backfill": `  sandman dispositions backfill --limit 100 --dry-run
+  sandman dispositions backfill --all --json`,
+	"access": `  sandman access whoami
+  sandman access list`,
+	"access whoami": `  sandman access whoami --json`,
+	"access grant":  `  sandman access grant --principal <principal-id> --role viewer`,
+	"user": `  sandman user list
+  sandman user create alice --password-file ./alice.pass`,
+	"service-account": `  sandman service-account list
+  sandman token create <service-account-id>`,
+	"token": `  sandman token create <service-account-id> --label ci
+  sandman token revoke <service-account-id> <token-id>`,
+	"session": `  sandman session create
+  sandman session list`,
+	"completion": `  sandman completion bash
+  sandman completion zsh`,
+	"reset": `  sandman reset --yes`,
+}
+
+// withCommandExamples merges commandExampleData into commands by canonical
+// path. Unknown example keys are caught by registry tests so stale examples
+// cannot linger.
+func withCommandExamples(commands []CommandMetadata) []CommandMetadata {
+	for i := range commands {
+		if commands[i].Example == "" {
+			commands[i].Example = commandExampleData[commands[i].Path]
+		}
+	}
+	return commands
 }

@@ -58,6 +58,9 @@ func TestCommandRegistryGroups(t *testing.T) {
 		if strings.TrimSpace(groups[i].Title) == "" || strings.TrimSpace(groups[i].Summary) == "" {
 			t.Errorf("group %q missing title/summary: %+v", id, groups[i])
 		}
+		if strings.TrimSpace(groups[i].Example) == "" {
+			t.Errorf("group %q missing example: %+v", id, groups[i])
+		}
 		if len(DefaultCommandRegistry.TopLevelCommands(id)) == 0 {
 			t.Errorf("group %q has no top-level commands", id)
 		}
@@ -150,6 +153,58 @@ func TestApplyCommandMetadataIsAuthoritative(t *testing.T) {
 	}
 }
 
+func TestCommandRegistryHighUseExamples(t *testing.T) {
+	required := []string{
+		"init", "validate", "dev", "plan", "apply", "status",
+		"job", "job list", "job inspect", "job replay", "logs",
+		"pipeline", "pipeline create", "pipeline run", "datum",
+		"diff", "lineage", "impact", "trace",
+		"repo", "commit", "get", "put", "ls", "cat",
+		"connector", "connector validate", "connector create", "connector run", "connector runs",
+		"contract", "workspace",
+		"promote", "promote plan", "promote apply", "promote rollback",
+		"daemon", "worker", "nodes", "backup", "backup verify", "backup restore-drill",
+		"backup-schedule", "host", "storage", "retention", "gc", "doctor", "check", "explain",
+	}
+	for _, path := range required {
+		m, ok := CommandMetadataFor(path)
+		if !ok {
+			t.Errorf("required high-use command %q has no metadata", path)
+			continue
+		}
+		if strings.TrimSpace(m.Example) == "" {
+			t.Errorf("high-use command %q has no example", path)
+			continue
+		}
+		for _, line := range strings.Split(strings.TrimRight(m.Example, "\n"), "\n") {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			if !strings.HasPrefix(line, "  sandman ") {
+				t.Errorf("command %q example line %q must start with two spaces and 'sandman '", path, line)
+			}
+			if strings.ContainsAny(line, "\t\r") || strings.TrimRight(line, " ") != line {
+				t.Errorf("command %q example line %q has unsupported whitespace", path, line)
+			}
+		}
+	}
+	for _, g := range CommandGroups() {
+		for _, line := range strings.Split(strings.TrimRight(g.Example, "\n"), "\n") {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			if !strings.HasPrefix(line, "  sandman ") {
+				t.Errorf("group %q example line %q must start with two spaces and 'sandman '", g.ID, line)
+			}
+		}
+	}
+	for path := range commandExampleData {
+		if _, ok := DefaultCommandRegistry.Lookup(path); !ok {
+			t.Errorf("commandExampleData has stale path %q", path)
+		}
+	}
+}
+
 func TestStaticUsageDrivenByRegistry(t *testing.T) {
 	usageText := StaticUsage("registry-state-dir")
 	if !strings.Contains(usageText, MustCommandMetadata("sandman").Short) {
@@ -161,6 +216,12 @@ func TestStaticUsageDrivenByRegistry(t *testing.T) {
 	for _, g := range CommandGroups() {
 		if !strings.Contains(usageText, "\n"+g.Title+"\n") {
 			t.Errorf("static usage missing group heading %q", g.Title)
+		}
+		if !strings.Contains(usageText, "  "+g.Summary+"\n") {
+			t.Errorf("static usage missing group summary for %q: %q", g.ID, g.Summary)
+		}
+		if !strings.Contains(usageText, indentHelpLines(strings.TrimRight(g.Example, "\n"), "  ")) {
+			t.Errorf("static usage missing group example for %q", g.ID)
 		}
 		for _, m := range DefaultCommandRegistry.TopLevelCommands(g.ID) {
 			if m.Hidden {
