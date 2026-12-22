@@ -21,7 +21,7 @@ quality, policy, and commit artifacts.
 > (`provenance.producerJobs[]`, `sandman promote plan`). Deep-check validation
 > remains tracked by the revision-assessment tasks.
 >
-> Permanent C9 revision-assessment, promotion/destination-policy, and
+> Permanent revision-assessment, promotion/destination-policy, and
 > operator/SDK surface fixtures and commands are mapped in
 > [`promotion-quality-recovery-fixtures.md`](../contributing/promotion-quality-recovery-fixtures.md) and selected by
 > `make qualify-promotion-quality`; evidence/results and the remaining deep-check
