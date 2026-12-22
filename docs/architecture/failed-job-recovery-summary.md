@@ -153,7 +153,7 @@ Two distinctions must be preserved in the UI and JSON:
 | `output` | object | Output usability state, commit lifecycle, publication, and partial/empty flags. |
 | `promotion` | object | Revision-level promotion eligibility under default `require`, with reasons. |
 | `preserved` | object | Durable work/evidence that remains available. |
-| `suggestedActions` | array | Ordered, advisory inspection/recovery commands. |
+| `suggestedActions` | array | Ordered, advisory inspection/recovery commands (`safetyNote` may carry a bounded fixed caveat on a retry action). |
 
 Arrays (`reasons`, `warnings`, `suggestedActions`) are always arrays (`[]`),
 never `null`. Optional strings/objects are omitted when absent, consistent
@@ -372,11 +372,11 @@ Preservation rules:
 ### 5.7 `suggestedActions`
 
 `suggestedActions` is an ordered array (possibly empty) of
-`{kind, label, command}` objects. Actions are advisory display hints built
-from fixed command templates and validated job/commit identifiers; they are
-never executed by the daemon, never include free-form reason text or secrets
-in commands, and never trigger promotion apply, override, deletion, or
-retention.
+`{kind, label, command, safetyNote?}` objects. Actions are advisory display
+hints built from fixed command templates and validated job/commit
+identifiers; they are never executed by the daemon, never include free-form
+reason text or secrets in commands, and never trigger promotion apply,
+override, deletion, or retention.
 
 | Order | `kind` / `label` | Emitted when | `command` template |
 | --- | --- | --- | --- |
@@ -384,10 +384,22 @@ retention.
 | 2 | `inspect_logs` / "Inspect logs" | `preserved.logsAvailable` is true | `sandman logs <job-id>` |
 | 3 | `inspect_failed_datums` / "Inspect failed datums" | `counts.failed > 0` | `sandman datum list <job-id>` |
 | 4 | `inspect_partial_output` / "Inspect partial output" | `output.partial` is true and an output commit id exists | `sandman explain commit <output-commit>` |
-| 5 | `retry_failed` / "Retry failed datums with a failed-only replay" | `counts.failed > 0` | `sandman job replay <job-id> --failed-only` |
+| 5 | `retry_failed` / "Retry failed datums with a failed-only replay" | `counts.failed > 0`, at least one durable failed datum is recorded for failed-only selection, and `failure.category` is not `upstream_failure` | `sandman job replay <job-id> --failed-only` (with fixed `safetyNote`) |
 
 Contract rules for actions:
 
+- Identifiers are shell-safe in every `command` hint: identifiers matching
+  `[A-Za-z0-9._:@+-]+` appear unquoted, while other valid non-empty
+  identifiers (no path separator, no leading dot, no control character, at
+  most 256 bytes) are POSIX single-quoted with embedded single quotes
+  escaped as `'\''`. Invalid identifiers omit only the actions that need
+  them; an invalid character (control character) never reaches a command.
+- `safetyNote` is optional, bounded, and fixed (never free-form reason text
+  or secret material). `retry_failed` always carries a note that replay
+  preflight may still refuse with unreplayable items when recorded inputs,
+  pipeline version, image digest, carried outputs, or the recorded remote
+  worker are unavailable. Omitting `safetyNote` is valid for other actions
+  and for older daemons.
 - `inspect_inputs` exposes frozen input bindings, dependencies, attempts,
   and bounded evidence through `explain job`; it does not resolve current
   branch heads.
@@ -398,14 +410,17 @@ Contract rules for actions:
   published, or an abandoned evidence record, and `explain commit` reports
   its disposition and changes.
 - `retry_failed` is never emitted for `failed == 0` (for example a cancelled
-  job with `remaining > 0`, an egress failure, or a propagated failure). It
-  explicitly names **failed-only replay**: the command creates a new linked
-  job (`replayOf`) with historical side-effect isolation and output on
-  `replay-<job-id>`, never an in-place retry/resume. Preflight may refuse
-  with explicit `unreplayable` reasons (missing pinned digest/version,
+  job with `remaining > 0`, an egress failure, or a propagated failure), for
+  a legacy counter-only record with no durable failed datum selectable for
+  failed-only replay, or for `upstream_failure` (which never executed
+  locally). It explicitly names **failed-only replay**: the command creates
+  a new linked job (`replayOf`) with historical side-effect isolation and
+  output on `replay-<job-id>`, never an in-place retry/resume. Preflight may
+  refuse with explicit `unreplayable` reasons (missing pinned digest/version,
   unavailable recorded remote worker, wrong-version carried outputs, or a
-  job-level failure with no failed datum); the summary must not hide that
-  possibility or claim the replay will succeed.
+  job-level failure with no failed datum); the summary carries the fixed
+  `safetyNote` and must not hide that possibility or claim the replay will
+  succeed.
 - No action for cancellation/remaining work suggests automatic resume; full
   replay (`sandman job replay <id>`) or a new pipeline run remain explicit
   user choices outside this action list.
@@ -527,7 +542,7 @@ Every implementation of the summary must preserve all of these:
     {"kind": "inspect_logs", "label": "Inspect logs", "command": "sandman logs job-1"},
     {"kind": "inspect_failed_datums", "label": "Inspect failed datums", "command": "sandman datum list job-1"},
     {"kind": "inspect_partial_output", "label": "Inspect partial output", "command": "sandman explain commit out-1"},
-    {"kind": "retry_failed", "label": "Retry failed datums with a failed-only replay", "command": "sandman job replay job-1 --failed-only"}
+    {"kind": "retry_failed", "label": "Retry failed datums with a failed-only replay", "command": "sandman job replay job-1 --failed-only", "safetyNote": "replay preflight may refuse with unreplayable items if recorded inputs, pipeline version, image digest, carried outputs, or the recorded remote worker are unavailable"}
   ]
 }
 ```
@@ -664,6 +679,8 @@ recovery:
     - Inspect failed datums: sandman datum list job-1
     - Inspect partial output: sandman explain commit out-1
     - Retry failed datums with a failed-only replay: sandman job replay job-1 --failed-only
+      warning: creates a new job on a replay branch; does not retry this job in place
+      note: replay preflight may refuse with unreplayable items if recorded inputs, pipeline version, image digest, carried outputs, or the recorded remote worker are unavailable
 ```
 
 ### 7.5 CLI JSON access
@@ -704,9 +721,9 @@ The same summary drives every user-facing surface:
   log availability. Do not imply scratch/log retention guarantees or expose
   log content in the summary.
 - **Action wording.** Render actions as suggestions with the replay warning
-  ("creates a new job on a replay branch; does not retry this job in place")
-  and keep the exact command copyable. Do not automatically execute or
-  auto-fill an override/promotion action.
+  ("creates a new job on a replay branch; does not retry this job in place"),
+  the bounded `safetyNote` when present, and keep the exact command copyable.
+  Do not automatically execute or auto-fill an override/promotion action.
 - **Unknown and legacy.** Missing optional fields are omitted, never
   rendered as zero or success; unknown values are explicit. Older daemons
   simply omit `recovery`; the CLI keeps existing output and does not invent

@@ -44,7 +44,7 @@ func recoveryCLISummary() *client.RecoverySummary {
 			{Kind: client.RecoveryActionInspectLogs, Label: "Inspect logs", Command: "sandman logs job-1"},
 			{Kind: client.RecoveryActionInspectFailedDatums, Label: "Inspect failed datums", Command: "sandman datum list job-1"},
 			{Kind: client.RecoveryActionInspectPartialOutput, Label: "Inspect partial output", Command: "sandman explain commit out-1"},
-			{Kind: client.RecoveryActionRetryFailed, Label: "Retry failed datums with a failed-only replay", Command: "sandman job replay job-1 --failed-only"},
+			{Kind: client.RecoveryActionRetryFailed, Label: "Retry failed datums with a failed-only replay", Command: "sandman job replay job-1 --failed-only", SafetyNote: "replay preflight may refuse with unreplayable items if recorded inputs, pipeline version, image digest, carried outputs, or the recorded remote worker are unavailable"},
 		},
 	}
 }
@@ -134,6 +134,12 @@ func TestRecoverySummaryCLIJSONAndHumanAgreement(t *testing.T) {
 	if _, ok := jobRecovery["suggestedActions"].([]any); !ok {
 		t.Fatalf("suggestedActions not array: %v", jobRecovery["suggestedActions"])
 	}
+	actions := jobRecovery["suggestedActions"].([]any)
+	retry := actions[len(actions)-1].(map[string]any)
+	if retry["kind"] != client.RecoveryActionRetryFailed ||
+		retry["safetyNote"] != "replay preflight may refuse with unreplayable items if recorded inputs, pipeline version, image digest, carried outputs, or the recorded remote worker are unavailable" {
+		t.Fatalf("retry action safety note = %v", retry)
+	}
 
 	for _, args := range [][]string{
 		{"job", "inspect", "job-1"},
@@ -158,6 +164,7 @@ func TestRecoverySummaryCLIJSONAndHumanAgreement(t *testing.T) {
 			"    - Inspect partial output: sandman explain commit out-1",
 			"    - Retry failed datums with a failed-only replay: sandman job replay job-1 --failed-only",
 			"      warning: creates a new job on a replay branch; does not retry this job in place",
+			"      note: replay preflight may refuse with unreplayable items if recorded inputs, pipeline version, image digest, carried outputs, or the recorded remote worker are unavailable",
 		}
 		last := -1
 		for _, want := range order {
@@ -257,6 +264,54 @@ func TestRecoverySummaryCLIAbsentOnOlderDaemonAndRedactsSecrets(t *testing.T) {
 		if !strings.Contains(out, "[REDACTED]") {
 			t.Fatalf("%v did not redact secret: %s", args, out)
 		}
+	}
+}
+
+func TestRecoverySummaryCLIActionSafetyNotesAndOldDaemonFallback(t *testing.T) {
+	base := recoveryCLISummary()
+	if len(base.SuggestedActions) == 0 {
+		t.Fatal("fixture missing actions")
+	}
+	var newOut bytes.Buffer
+	printRecoverySummary(&newOut, base)
+	retry := base.SuggestedActions[len(base.SuggestedActions)-1]
+	if !strings.Contains(newOut.String(), "      note: "+retry.SafetyNote) {
+		t.Fatalf("human output missing safety note:\n%s", newOut.String())
+	}
+
+	// Older daemon: retry action without safetyNote still renders the fixed
+	// replay warning and never renders an invented note.
+	oldDaemon := recoveryCLISummary()
+	oldActions := append([]client.RecoveryAction(nil), oldDaemon.SuggestedActions...)
+	oldActions[len(oldActions)-1].SafetyNote = ""
+	oldDaemon.SuggestedActions = oldActions
+	var oldOut bytes.Buffer
+	printRecoverySummary(&oldOut, oldDaemon)
+	if !strings.Contains(oldOut.String(), "warning: creates a new job on a replay branch; does not retry this job in place") {
+		t.Fatalf("old-daemon retry warning missing:\n%s", oldOut.String())
+	}
+	if strings.Contains(oldOut.String(), "note:") {
+		t.Fatalf("old-daemon output fabricated safety note:\n%s", oldOut.String())
+	}
+
+	// Quoted identifiers render verbatim and redact secrets; no actions
+	// renders the explicit empty label.
+	quoted := recoveryCLISummary()
+	quoted.SuggestedActions = []client.RecoveryAction{{
+		Kind: client.RecoveryActionInspectLogs, Label: "Inspect logs",
+		Command: "sandman logs 'job '\\''1; password=sentinel-cli-action-secret'",
+	}}
+	var quotedOut bytes.Buffer
+	printRecoverySummary(&quotedOut, quoted)
+	if !strings.Contains(quotedOut.String(), "sandman logs 'job '\\''1; password=[REDACTED]") {
+		t.Fatalf("quoted command not rendered/redacted:\n%s", quotedOut.String())
+	}
+	empty := recoveryCLISummary()
+	empty.SuggestedActions = []client.RecoveryAction{}
+	var emptyOut bytes.Buffer
+	printRecoverySummary(&emptyOut, empty)
+	if !strings.Contains(emptyOut.String(), "  suggested actions: (none)") {
+		t.Fatalf("empty action rendering wrong:\n%s", emptyOut.String())
 	}
 }
 
