@@ -23,6 +23,8 @@
   [`migrations.md`](../operations/migrations.md), and
   [`state-ownership.md`](../operations/state-ownership.md).
 
+Part of the [source connector documentation](README.md).
+
 ## Context
 
 ADR 0008 defines the source connector framework: a daemon-owned, versioned

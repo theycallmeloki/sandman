@@ -1,5 +1,7 @@
 # Kafka/Redpanda event ingestion connector
 
+Part of the [source connector documentation](README.md).
+
 The `kafka` source connector consumes events from a Kafka or Redpanda topic
 into immutable Sandman revisions. It is a compiled-in adapter over the shared
 ADR 0008 control plane (declarations, immutable versions, leases, run

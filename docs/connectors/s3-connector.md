@@ -1,5 +1,7 @@
 # S3-compatible source connector (AWS S3 and MinIO)
 
+Part of the [source connector documentation](README.md).
+
 The `s3` source connector mirrors objects from an S3-compatible bucket
 (AWS S3, MinIO, or a compatible provider exposing the S3 XML/HMAC subset) into
 immutable Sandman revisions. It is a compiled-in adapter: no AWS SDK, external

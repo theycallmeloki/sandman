@@ -1,5 +1,7 @@
 # Parquet and Arrow dataset connector
 
+Part of the [source connector documentation](README.md).
+
 The `parquet` and `arrow` connector source types read a local Parquet or
 Apache Arrow IPC dataset into immutable Sandman revisions with schema and row
 metadata. They implement the ADR 0008 source connector extension points over

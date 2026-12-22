@@ -1,5 +1,7 @@
 # PostgreSQL source connector
 
+Part of the [source connector documentation](README.md).
+
 The `postgres` source connector extracts rows from a read-only SQL query and
 materializes them as deterministic NDJSON snapshots in a Sandman repository
 (ADR 0008, section 6). It is a compiled-in adapter: no external database

@@ -105,9 +105,11 @@ entrypoint.
 ## Connectors
 
 Source connectors create immutable revisions with durable checkpoints and
-journals. See [ADR 0008](adr/0008-source-connectors.md) for the framework
-contract. Shared object storage is a **storage backend**, not a source
-connector.
+journals. Start with the [source connector landing and navigation index](connectors/README.md)
+for the connector matrix, shared credential/limit/trust rules, and
+qualification links. See [ADR 0008](adr/0008-source-connectors.md) for the
+framework contract. Shared object storage is a **storage backend**, not a
+source connector.
 
 | Document | Status | What it covers |
 | --- | --- | --- |
