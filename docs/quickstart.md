@@ -35,18 +35,27 @@ is a separate workflow documented in [promotion.md](promotion.md); deploying
 
 - Linux or macOS with the `sandman` binary built or installed (`make build`,
   then put the resulting binary on `PATH`). A system daemon is not required.
-- Docker running for `sandman dev`. Every template declares `placement: cpu`,
-  so `dev` runs its primary pipeline on a local worker container and checks
-  `docker version` during preflight. `init` and `validate` work without
-  Docker.
+- Docker CLI and daemon running for `sandman dev`. Every template declares
+  `placement: cpu`, so `dev` runs its primary pipeline on a local worker
+  container and checks `docker version` during preflight. If `docker` is not
+  on `PATH` or the daemon is unavailable, `dev` exits `1` before starting any
+  child with a `prerequisite failed` message naming the required placement
+  labels and images. `init` and `validate` work without Docker. Pipelines with
+  no `placement` and no GPU request run on the daemon's local runner without
+  requiring Docker.
 - For a timed or offline run, the template image `python:3.12-slim` must
   already be present on the Docker host. On a normal first run Docker pulls it
-  automatically, which requires network access.
+  automatically, which requires network access. `dev` lists the project's
+  declared images in its `prerequisites:` line (`dev --once`) and labels its worker
+  (`labels=cpu` for every template).
 - Loopback port `14242` free, or pass `--port 0` (ephemeral) or `--port N`.
   `dev` binds `127.0.0.1` only. The generated `dev` context uses
   `127.0.0.1:14242`.
 - A fresh project directory with no prior `.sandman/dev/`. `dev` starts no
   children if preflight fails.
+- The generated project's `placement: cpu` pipeline needs a worker with the
+  `cpu` label; `dev` starts that worker automatically. Your project must not
+  declare required secrets for the dev run (templates declare none).
 
 ### Exact commands and expected result
 
@@ -93,20 +102,36 @@ ok: sandman.yaml
 
 `dev --once` starts the isolated local environment, publishes the sample
 input, applies the project, runs the `transform` pipeline to success, and
-stops both children cleanly:
+stops both children cleanly. Human output prints six progress phases,
+prerequisites, the final summary, the output location, and next steps:
 
 ```text
+phase 1/6 preflight: checking project and prerequisites
+prerequisites: docker=ok (required for placed pipeline labels=cpu); worker=sandman-dev-python-etl-demo labels=cpu; images=python:3.12-slim
+phase 2/6 start: launching local control plane at 127.0.0.1:14242 and worker sandman-dev-python-etl-demo labels=cpu
+phase 3/6 apply: deploying project python-etl-demo
+phase 4/6 bootstrap: publishing sample data
+phase 5/6 run: executing primary pipeline transform (timeout 5m0s)
+phase 6/6 cleanup: stopping local environment
 project: python-etl-demo (/home/you/python-etl-demo)
 context: dev (127.0.0.1:14242)
 dashboard: http://127.0.0.1:14242/
 state: /home/you/python-etl-demo/.sandman/dev/state
 logs: daemon=/home/you/python-etl-demo/.sandman/dev/logs/daemon.log worker=/home/you/python-etl-demo/.sandman/dev/logs/worker.log
 worker: sandman-dev-python-etl-demo labels=cpu
+prerequisites: docker=ok (required for placed pipeline labels=cpu); worker=sandman-dev-python-etl-demo labels=cpu; images=python:3.12-slim
 bootstrap: published=1 skipped=0 createdRepos=0
   published raw@master commit <commit>
 applied: transaction <transaction> createdRepos=1 createdPipelines=1 updatedPipelines=0
 job: <job-id> transform success output=<output-commit>
 cleanup: daemonStopped=true workerStopped=true stateRemoved=false
+output: transform@master commit <output-commit> files=clean.csv, summary.json
+next steps:
+  edit data/ and run `sandman dev` to watch for changes (Ctrl-C stops)
+  inspect output while `sandman dev` is running:
+    sandman ls transform@master --addr 127.0.0.1:14242
+    sandman get transform@master:summary.json --addr 127.0.0.1:14242
+  run `sandman dev --once --json` for a machine-readable DevSummary
 ```
 
 Placeholder values and absolute paths vary. Exit `0` means the primary job
@@ -115,7 +140,10 @@ succeeded and cleanup succeeded. The default `--once` wait is `5m`
 `.sandman/dev/` (ignored by the generated `.gitignore`), while the lock and
 session files are removed; `--clean` removes the dev-owned paths on clean
 exit. The generated transform writes `clean.csv` and `summary.json` into the
-pipeline output repo `transform@master`.
+pipeline output repo `transform@master`; the `output:` line names that repo,
+branch, commit, and the files in the commit. Progress lines go only to
+human output: `--json` still emits a single `DevSummary` document on stdout
+and no phase lines.
 
 ### Next steps
 
@@ -297,21 +325,47 @@ Example human output from a fresh `python-etl` project (paths and runtime IDs
 vary; illustrative):
 
 ```text
+phase 1/6 preflight: checking project and prerequisites
+prerequisites: docker=ok (required for placed pipeline labels=cpu); worker=sandman-dev-python-etl-demo labels=cpu; images=python:3.12-slim
+phase 2/6 start: launching local control plane at 127.0.0.1:14242 and worker sandman-dev-python-etl-demo labels=cpu
+phase 3/6 apply: deploying project python-etl-demo
+phase 4/6 bootstrap: publishing sample data
+phase 5/6 run: executing primary pipeline transform (timeout 5m0s)
+phase 6/6 cleanup: stopping local environment
 project: python-etl-demo (/home/you/python-etl-demo)
 context: dev (127.0.0.1:14242)
 dashboard: http://127.0.0.1:14242/
 state: /home/you/python-etl-demo/.sandman/dev/state
 logs: daemon=/home/you/python-etl-demo/.sandman/dev/logs/daemon.log worker=/home/you/python-etl-demo/.sandman/dev/logs/worker.log
 worker: sandman-dev-python-etl-demo labels=cpu
+prerequisites: docker=ok (required for placed pipeline labels=cpu); worker=sandman-dev-python-etl-demo labels=cpu; images=python:3.12-slim
 bootstrap: published=1 skipped=0 createdRepos=0
   published raw@master commit 33116256f8b301e3
 applied: transaction sandman-dev-python-etl-demo-daemon-tx-40e7296063b8 createdRepos=1 createdPipelines=1 updatedPipelines=0
 job: sandman-dev-python-etl-demo-daemon-c3430db1e183 transform success output=f20c36a9ee23fa5a
 cleanup: daemonStopped=true workerStopped=true stateRemoved=false
+output: transform@master commit f20c36a9ee23fa5a files=clean.csv, summary.json
+next steps:
+  edit data/ and run `sandman dev` to watch for changes (Ctrl-C stops)
+  inspect output while `sandman dev` is running:
+    sandman ls transform@master --addr 127.0.0.1:14242
+    sandman get transform@master:summary.json --addr 127.0.0.1:14242
+  run `sandman dev --once --json` for a machine-readable DevSummary
 ```
 
 The lines mean:
 
+- `phase 1/6` prints before preflight; after preflight succeeds the
+  `prerequisites:` line prints, then `phase 2/6` before the local control
+  plane and worker start. `phase 3/6` through `phase 6/6` mark apply, sample
+  bootstrap, pipeline execution, and clean stop. Progress lines are
+  human-mode only; `--json` suppresses them and emits only the final summary.
+- The `prerequisites:` line reports whether Docker is required (`docker=ok`
+  once preflight verified `docker version`, or `docker=not required (no
+  placed pipelines)`), the worker name and placement labels, and the
+  project's declared images. A missing `docker` CLI or daemon fails preflight
+  with `prerequisite failed: docker is required ...` naming the labels and
+  images, and starts no children.
 - The dev context is the isolated control plane on `127.0.0.1:<port>` (the
   generated `dev` context port `14242` by default). The embedded dashboard is
   served on the same port at `http://127.0.0.1:<port>/`.
@@ -328,6 +382,12 @@ The lines mean:
   removed; `state/`, `logs/`, `watch/`, `cache/`, and `bootstrap.json` stay
   unless `--clean` was passed. With `--clean`, `stateRemoved=true` and the
   dev-owned paths are removed on clean exit.
+- `output` names the pipeline's output repo and branch
+  (`<pipeline>@master` unless the pipeline sets `outputBranch`), the output
+  commit, and the files in that commit. The `next steps` block shows how to
+  edit sample data, restart `sandman dev` to inspect the output, and get the
+  JSON summary. Because `--once` stops the daemon, the `sandman ls`/`get`
+  commands run against a restarted `sandman dev` loop on the same address.
 
 `dev --once --json` emits one `DevSummary` document on stdout. Example shape
 (runtime IDs, commits, and paths vary; illustrative):
@@ -717,8 +777,9 @@ lists, no new job, and no new commit.
 | --- | --- |
 | `init` reports conflict and writes nothing | A managed file was modified, an unmanaged path differs, or the directory holds another template's manifest. Inspect the reported paths; use `--force` only for modified managed files, keep seeded data as-is, and use a fresh directory for `template_mismatch`. |
 | `init` says template is required and exits `2` | No template was given in a non-interactive context (including `--json`). Pass one of the six names or run interactively on a TTY without `--json`/`--non-interactive`. |
-| `dev` fails with `container runtime unavailable` | Docker is not running or `docker version` failed. Start Docker and re-run; this preflight failure starts no child processes. |
-| `dev` job fails because the image is missing | Pre-pull `python:3.12-slim` on the Docker host, or run where the image is available. The templates do not pull images themselves. |
+| `dev` fails with `prerequisite failed: docker is required ...` | A placed pipeline or GPU request needs the worker container backend, and `docker` is missing, not on `PATH`, or `docker version` failed. The message names the placement labels and images and says to start the Docker daemon; install/start Docker and re-run. This preflight failure starts no child processes. |
+| `dev` fails with `startup failed: ...; logs: daemon=... worker=... dev=...` | The daemon or worker exited before becoming ready, or apply/bootstrap could not complete. The error includes the child log tail and log paths; inspect the named `.sandman/dev/logs/` files, fix the cause, and re-run `sandman dev`. |
+| `dev` job fails because the image is missing | The worker container backend needs `python:3.12-slim` for templates (or the configured image). Pre-pull it on the Docker host, or run where the image is available and reachable; the templates do not pull images themselves. The failure summary's `next steps` names the log paths. |
 | `dev` fails: daemon port `127.0.0.1:14242` unavailable | Another process holds the default port. Use `--port 0` (ephemeral) or `--port N`, and update the `dev` context address if `--context dev` clients need to match. `dev` warns when the override differs from the context file. |
 | A second `sandman dev` fails in the same project | The exclusive lock at `.sandman/dev/run/lock` is held by an active session. Stop the first session, or use a separate project directory. A stale lock whose recorded process is dead is recovered automatically; an unverifiable live lock is refused with the pid and manual cleanup step. |
 | `--context prod` says `not_found` for the context or contexts file | Add the `prod` entry to `.sandman/contexts.yaml` (it is commented out by default) or pass `--contexts-file <path>`. Missing contexts file or unknown name exits `1` with `not_found`. |

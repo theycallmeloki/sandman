@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -95,10 +96,29 @@ func NewDevCmd() *cobra.Command {
 	return cmd
 }
 
+func devOnceProgress(cmd *cobra.Command, opts DevOptions, format string, args ...any) {
+	if opts.JSON || !opts.Once {
+		return
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), format+"\n", args...)
+}
+
 func runDev(cmd *cobra.Command, opts DevOptions) error {
+	devOnceProgress(cmd, opts, "phase 1/6 preflight: checking project and prerequisites")
 	pre, derr := devPreflightRun(opts)
 	if derr != nil {
 		return reportDevError(cmd, opts.JSON, derr)
+	}
+	if !opts.JSON && opts.Once {
+		fmt.Fprintf(cmd.OutOrStdout(), "prerequisites: %s\n", devPrerequisiteSummary(pre))
+		target := fmt.Sprintf("launching local control plane at 127.0.0.1:%d", pre.daemonPort)
+		if pre.requiresWorker {
+			target += " and worker " + devWorkerName(pre.project.Name)
+			if len(pre.workerLabels) > 0 {
+				target += " labels=" + strings.Join(pre.workerLabels, ",")
+			}
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "phase 2/6 start: %s\n", target)
 	}
 	r, derr := devNewRun(opts, pre)
 	if derr != nil {
@@ -135,7 +155,7 @@ func devBaseSummary(r *devRun, bootstrap DevBootstrapSummary, applied *DevApplie
 	if applied == nil {
 		applied = devAppliedSummary(nil)
 	}
-	return &DevSummary{
+	sum := &DevSummary{
 		SchemaVersion: DevSummarySchemaVersion,
 		Project:       r.pre.project.Name,
 		Directory:     r.pre.root,
@@ -147,7 +167,15 @@ func devBaseSummary(r *devRun, bootstrap DevBootstrapSummary, applied *DevApplie
 		Worker:        r.workerInfo(),
 		Bootstrap:     bootstrap,
 		Applied:       *applied,
+		prerequisites: devPrerequisiteSummary(r.pre),
+		outputRepo:    r.pre.primaryPipeline,
+		outputBranch:  devPrimaryOutputBranch(r.pre.project, r.pre.primaryPipeline),
+		devLog:        r.pre.devLog,
 	}
+	if r.pre.manifest != nil && len(r.pre.manifest.SampleData) > 0 {
+		sum.sampleDir = r.pre.manifest.SampleData[0].Dir
+	}
+	return sum
 }
 
 func devWriteSummary(cmd *cobra.Command, opts DevOptions, sum *DevSummary) error {
@@ -168,17 +196,22 @@ func runDevOnce(cmd *cobra.Command, opts DevOptions, r *devRun) error {
 		if cerr != nil {
 			err = fmt.Errorf("%w; cleanup: %v", err, cerr)
 		}
+		err = fmt.Errorf("%w; logs: daemon=%s worker=%s dev=%s; inspect the logs, fix the cause, then re-run `sandman dev --once`",
+			err, r.pre.daemonLog, r.pre.workerLog, r.pre.devLog)
 		return failProduct(cmd, opts.JSON, ErrorCodeOperation, 1, 0, fmt.Errorf("dev: %w", err), false)
 	}
 
+	devOnceProgress(cmd, opts, "phase 3/6 apply: deploying project %s", r.pre.project.Name)
 	applied, err := r.apply()
 	if err != nil {
 		return startupFail(fmt.Errorf("apply: %w", err))
 	}
+	devOnceProgress(cmd, opts, "phase 4/6 bootstrap: publishing sample data")
 	bootstrap, err := devBootstrap(r.pre, r.client)
 	if err != nil {
 		return startupFail(fmt.Errorf("bootstrap: %w", err))
 	}
+	devOnceProgress(cmd, opts, "phase 5/6 run: executing primary pipeline %s (timeout %s)", r.pre.primaryPipeline, opts.Timeout)
 	job, err := devEnsurePrimaryJob(r.pre, r.client)
 	if err != nil {
 		return startupFail(fmt.Errorf("start primary pipeline: %w", err))
@@ -231,9 +264,23 @@ waitLoop:
 		}
 	}
 
+	var outputFiles []string
+	if !opts.JSON && job.State == "success" && job.OutputCommit != "" {
+		if files, ferr := r.client.ListFiles(job.OutputCommit); ferr == nil {
+			for _, f := range files {
+				outputFiles = append(outputFiles, f.Path)
+			}
+			sort.Strings(outputFiles)
+		}
+	}
+
+	devOnceProgress(cmd, opts, "phase 6/6 cleanup: stopping local environment")
 	cleanupSum, cleanupErr := r.cleanup(true)
 	if cleanupErr != nil {
 		errMsg = strings.TrimSpace(errMsg + "; cleanup: " + cleanupErr.Error())
+	}
+	if errMsg != "" && !strings.Contains(errMsg, "logs:") {
+		errMsg += fmt.Sprintf("; logs: daemon=%s worker=%s dev=%s", r.pre.daemonLog, r.pre.workerLog, r.pre.devLog)
 	}
 
 	jobSum := devJobSummary(job)
@@ -243,6 +290,7 @@ waitLoop:
 	sum := devBaseSummary(r, bootstrap, devAppliedSummary(applied))
 	sum.Job = jobSum
 	sum.Cleanup = cleanupSum
+	sum.outputFiles = outputFiles
 
 	if err := devWriteSummary(cmd, opts, sum); err != nil {
 		return fmt.Errorf("dev: write summary: %w", err)

@@ -110,6 +110,14 @@ type DevSummary struct {
 	Applied       DevAppliedSummary   `json:"applied"`
 	Job           DevJobSummary       `json:"job"`
 	Cleanup       DevCleanupSummary   `json:"cleanup"`
+
+	// Human-only context rendered by renderDevSummary; never serialized.
+	prerequisites string
+	outputRepo    string
+	outputBranch  string
+	outputFiles   []string
+	sampleDir     string
+	devLog        string
 }
 
 // DevReloadResult describes a watch-driven project reload attempt.
@@ -246,6 +254,9 @@ func renderDevSummary(w io.Writer, s *DevSummary) {
 		labels = strings.Join(s.Worker.Labels, ",")
 	}
 	fmt.Fprintf(w, "worker: %s labels=%s\n", s.Worker.Name, labels)
+	if s.prerequisites != "" {
+		fmt.Fprintf(w, "prerequisites: %s\n", s.prerequisites)
+	}
 	fmt.Fprintf(w, "bootstrap: published=%d skipped=%d createdRepos=%d\n",
 		len(s.Bootstrap.Published), len(s.Bootstrap.Skipped), len(s.Bootstrap.CreatedRepos))
 	for _, p := range s.Bootstrap.Published {
@@ -273,4 +284,64 @@ func renderDevSummary(w io.Writer, s *DevSummary) {
 	_, _ = fmt.Fprintln(w, jobLine)
 	fmt.Fprintf(w, "cleanup: daemonStopped=%t workerStopped=%t stateRemoved=%t\n",
 		s.Cleanup.DaemonStopped, s.Cleanup.WorkerStopped, s.Cleanup.StateRemoved)
+	if s.Job.OutputCommit != "" {
+		repo := s.outputRepo
+		if repo == "" {
+			repo = s.Job.Pipeline
+		}
+		branch := s.outputBranch
+		if branch == "" {
+			branch = "master"
+		}
+		line := fmt.Sprintf("output: %s@%s commit %s", repo, branch, s.Job.OutputCommit)
+		if len(s.outputFiles) > 0 {
+			line += " files=" + strings.Join(s.outputFiles, ", ")
+		}
+		_, _ = fmt.Fprintln(w, line)
+	}
+	renderDevNextSteps(w, s)
+}
+
+func renderDevNextSteps(w io.Writer, s *DevSummary) {
+	_, _ = fmt.Fprintln(w, "next steps:")
+	if s.Job.State != "success" {
+		fmt.Fprintf(w, "  inspect logs: daemon=%s worker=%s dev=%s\n", s.Logs.Daemon, s.Logs.Worker, s.devLog)
+		_, _ = fmt.Fprintln(w, "  fix the failure, then re-run `sandman dev --once`")
+		return
+	}
+	if s.sampleDir != "" {
+		fmt.Fprintf(w, "  edit %s/ and run `sandman dev` to watch for changes (Ctrl-C stops)\n", strings.TrimSuffix(s.sampleDir, "/"))
+	} else {
+		_, _ = fmt.Fprintln(w, "  edit project files and run `sandman dev` to watch for changes (Ctrl-C stops)")
+	}
+	repo := s.outputRepo
+	if repo == "" {
+		repo = s.Job.Pipeline
+	}
+	branch := s.outputBranch
+	if branch == "" {
+		branch = "master"
+	}
+	if repo != "" && s.Address != "" {
+		_, _ = fmt.Fprintln(w, "  inspect output while `sandman dev` is running:")
+		fmt.Fprintf(w, "    sandman ls %s@%s --addr %s\n", repo, branch, s.Address)
+		if file := devPreferredOutputFile(s.outputFiles); file != "" {
+			fmt.Fprintf(w, "    sandman get %s@%s:%s --addr %s\n", repo, branch, file, s.Address)
+		}
+	}
+	_, _ = fmt.Fprintln(w, "  run `sandman dev --once --json` for a machine-readable DevSummary")
+}
+
+func devPreferredOutputFile(files []string) string {
+	for _, want := range []string{"summary.json", "stats.json", "metrics.json", "index.json", "analysis.json", "ocr.json"} {
+		for _, f := range files {
+			if f == want {
+				return f
+			}
+		}
+	}
+	if len(files) > 0 {
+		return files[0]
+	}
+	return ""
 }

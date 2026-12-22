@@ -339,9 +339,16 @@ the same address or the context file must be edited.
    Without a template manifest, `dev` still runs a valid project: no sample
    bootstrap, and the primary pipeline is the first declared pipeline.
 4. Determine whether a worker is required: any pipeline with non-empty
-   `placement` or a GPU request. For a required worker, verify the container
-   runtime is available (`docker version` succeeds); otherwise fail with
-   `operation_failed` (exit `1`) before starting any child.
+   `placement` or a GPU request. For a required worker, verify the Docker CLI
+   is on `PATH` and the container runtime is available (`docker version`
+   succeeds); otherwise fail with `operation_failed` (exit `1`) before
+   starting any child. The error begins with `prerequisite failed: docker is
+   required for placed pipelines` and names the required placement labels and
+   declared images, whether the failure was a missing CLI or an unavailable
+   daemon, and the fix (start Docker, ensure the image is present or
+   pullable, re-run `sandman dev --once`). Pipelines without placement and
+   without a GPU request use the daemon's local runner and do not require
+   Docker.
 5. Select or verify the daemon port is free on `127.0.0.1`. An explicitly
    requested busy port fails with `operation_failed` (exit `1`), naming the
    port and the `--port` override. `--port 0` picks an ephemeral port.
@@ -501,6 +508,47 @@ cleanup failure exits `1` (an interrupted wait exits `130` for SIGINT or `143`
 for SIGTERM after clean cleanup). The summary is printed once at the end,
 including for a failed job; startup failures before a summary emit only the
 error envelope in JSON mode and exit `1`.
+
+In human mode, `--once` also prints deterministic progress before each phase:
+
+```text
+phase 1/6 preflight: checking project and prerequisites
+prerequisites: docker=ok (required for placed pipeline labels=cpu); worker=sandman-dev-<project> labels=cpu; images=python:3.12-slim
+phase 2/6 start: launching local control plane at 127.0.0.1:<port> and worker sandman-dev-<project> labels=cpu
+phase 3/6 apply: deploying project <project>
+phase 4/6 bootstrap: publishing sample data
+phase 5/6 run: executing primary pipeline <pipeline> (timeout 5m0s)
+phase 6/6 cleanup: stopping local environment
+```
+
+`--json` suppresses these lines and emits only the single `DevSummary`
+document on stdout. A project that needs no worker prints
+`docker=not required (no placed pipelines); worker=none` in the
+`prerequisites:` line and omits the worker from the `phase 2/6` line.
+
+After the existing summary lines, successful human `--once` output adds:
+
+```text
+output: <pipeline>@<branch> commit <output-commit> files=<file1>, <file2>
+next steps:
+  edit <sample-dir>/ and run `sandman dev` to watch for changes (Ctrl-C stops)
+  inspect output while `sandman dev` is running:
+    sandman ls <pipeline>@<branch> --addr <address>
+    sandman get <pipeline>@<branch>:<file> --addr <address>
+  run `sandman dev --once --json` for a machine-readable DevSummary
+```
+
+`output` is derived from the successful job's output commit and its file
+list; `files=` is omitted when no files are reported, and `sandman get` is
+omitted when there are no output files. The preferred inspect file is
+`summary.json` when present, otherwise the first sorted output file. For a
+failed job, the `next steps` block instead names the daemon, worker, and dev
+log paths and says to fix the failure and re-run `sandman dev --once`.
+Startup failures after preflight (daemon/worker never became ready) return
+`startup failed: ...` and apply/bootstrap/pipeline-start failures return
+`dev: apply: ...`, `dev: bootstrap: ...`, or `dev: start primary pipeline:
+...`, always with the full log paths and an inspect/fix/re-run hint; `--json`
+mode still emits only the error envelope on stderr.
 
 Example `DevSummary` fields (schema version 1):
 
@@ -1054,8 +1102,9 @@ inside the generated project directory.
 | `init` conflict, exit `1` | Modified managed file, unmanaged path collision, project name mismatch, or `template_mismatch`. Inspect reported paths; `--force` replaces modified managed files only; seeded files stay `kept`; use a fresh directory for a different template. No files are written on conflict. |
 | `init` missing template, exit `2` | Non-interactive invocation without a template (including `--json`). Pass one of the six names; prompts happen only on a TTY without `--json` or `--non-interactive`. |
 | `dev`: `validation_failed` | Invalid `sandman.yaml`, a `.sandman`/`.sandman/dev` symlink escaping the project, missing sample directory/file from the manifest, invalid manifest, or missing primary pipeline. Fix the file or restore generated files; no child process starts. |
-| `dev`: `container runtime unavailable` or `operation_failed` mentioning docker | A placed pipeline or GPU request requires a worker, and `docker version` failed. Start Docker; preflight fails before starting children. |
-| `dev` fails preflight on missing image at job run | The worker container backend needs `python:3.12-slim` (for templates) or the configured image. Pre-pull it on the Docker host; template transforms do not pull images. |
+| `dev`: `prerequisite failed: docker is required ...` | A placed pipeline or GPU request requires a worker, and the `docker` CLI is missing from `PATH` (`docker CLI not found on PATH`), or the daemon is unavailable (`container runtime unavailable: docker version failed`). The message names the placement labels and images and tells you to start Docker, ensure images are present or pullable, and re-run `sandman dev --once`. Preflight fails before starting children. |
+| `dev`: `startup failed` or `dev: apply`/`bootstrap`/`start primary pipeline` with `logs:` | The daemon or worker exited before ready, or apply/bootstrap/pipeline start failed. The error includes log tails when available and the daemon/worker/dev log paths plus an inspect/fix/re-run hint. Read `.sandman/dev/logs/daemon.log`, `worker.log`, and `dev.log`. |
+| `dev` fails preflight on missing image at job run | The worker container backend needs `python:3.12-slim` (for templates) or the configured image. Pre-pull it on the Docker host; template transforms do not pull images. The failed summary prints `next steps` with the log paths. |
 | `dev` busy port | Explicit port held on `127.0.0.1`: use `--port 0` or another `--port N`; update `.sandman/contexts.yaml` dev address if `--context dev` clients must match. `dev` warns when the override differs from the context file. |
 | `dev` lock error | One session per project. A dead recorded process is recovered automatically; an alive unverified pid is refused with the pid and manual cleanup step. Stop the active session or use a separate project. |
 | `dev` stops: `child exited unexpectedly` | Daemon or worker died; the other child is stopped, lock cleaned, and the child's log tail is reported. Inspect `.sandman/dev/logs/daemon.log`, `worker.log`, and `dev.log`. |

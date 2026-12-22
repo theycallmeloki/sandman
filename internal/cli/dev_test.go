@@ -226,6 +226,19 @@ func TestDevPreflightErrorsStartNoChildren(t *testing.T) {
 	if env.Error.Code != ErrorCodeOperation || !strings.Contains(env.Error.Message, "docker") {
 		t.Fatalf("missing docker envelope = %+v", env.Error)
 	}
+	for _, want := range []string{
+		"prerequisite failed",
+		"docker is required for placed pipelines",
+		"placement labels=cpu",
+		"images=python:3.12-slim",
+		"start the Docker daemon",
+		"docker version",
+		"re-run `sandman dev --once`",
+	} {
+		if !strings.Contains(env.Error.Message, want) {
+			t.Fatalf("missing docker envelope missing %q: %+v", want, env.Error)
+		}
+	}
 	if _, err := os.Stat(filepath.Join(dir3, ".sandman", "dev")); !os.IsNotExist(err) {
 		t.Fatalf("missing docker created dev dir: %v", err)
 	}
@@ -249,6 +262,149 @@ func TestDevPreflightErrorsStartNoChildren(t *testing.T) {
 		if !strings.Contains(errOut, ErrorCodeUsage) {
 			t.Fatalf("%s stderr=%s", tc.name, errOut)
 		}
+	}
+}
+
+func TestDevOnceHumanProgressAndNextSteps(t *testing.T) {
+	proj := initProcessProject(t, "python-etl")
+	file := filepath.Join(proj, "sandman.yaml")
+	out, errOut, err := runDevOnceInProcess(t, file, "--once", "--runner", "process", "--port", "0")
+	if err != nil || errOut != "" {
+		t.Fatalf("dev --once err=%v stderr=%q\nstdout=%s", err, errOut, out)
+	}
+	for _, want := range []string{
+		"phase 1/6 preflight: checking project and prerequisites",
+		"prerequisites: docker=not required (no placed pipelines); worker=none; images=python:3.12-slim",
+		"phase 2/6 start: launching local control plane at 127.0.0.1:",
+		"phase 3/6 apply: deploying project demo",
+		"phase 4/6 bootstrap: publishing sample data",
+		"phase 5/6 run: executing primary pipeline transform (timeout 5m0s)",
+		"phase 6/6 cleanup: stopping local environment",
+		"output: transform@master commit ",
+		"files=clean.csv, summary.json",
+		"next steps:",
+		"edit data/ and run `sandman dev` to watch for changes (Ctrl-C stops)",
+		"inspect output while `sandman dev` is running:",
+		"sandman ls transform@master --addr 127.0.0.1:",
+		"sandman get transform@master:summary.json --addr 127.0.0.1:",
+		"run `sandman dev --once --json` for a machine-readable DevSummary",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("dev --once human output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestDevDockerPrerequisiteHumanError(t *testing.T) {
+	proj := filepath.Join(t.TempDir(), "placed")
+	if _, err := templates.Init(templates.InitOptions{Template: "python-etl", Directory: proj, Name: "demo"}); err != nil {
+		t.Fatal(err)
+	}
+	oldDocker := devDockerCheck
+	devDockerCheck = func() error { return fmt.Errorf("docker unavailable for test") }
+	t.Cleanup(func() { devDockerCheck = oldDocker })
+
+	out, errOut, err := runDevOnceInProcess(t, filepath.Join(proj, "sandman.yaml"), "--once", "--port", "0")
+	if err == nil || ExitCode(err) != 1 {
+		t.Fatalf("missing docker err=%v exit=%d out=%q", err, ExitCode(err), out)
+	}
+	if !strings.Contains(out, "phase 1/6 preflight: checking project and prerequisites") {
+		t.Fatalf("missing docker progress missing phase 1:\n%s", out)
+	}
+	for _, want := range []string{
+		"prerequisite failed",
+		"docker is required for placed pipelines (placement labels=cpu)",
+		"images=python:3.12-slim",
+		"start the Docker daemon (`docker version` must succeed)",
+		"ensure the image(s) are present or pullable",
+		"re-run `sandman dev --once`",
+		"docker unavailable for test",
+	} {
+		if !strings.Contains(errOut, want) {
+			t.Fatalf("missing docker stderr missing %q:\n%s", want, errOut)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(proj, ".sandman", "dev")); !os.IsNotExist(err) {
+		t.Fatalf("missing docker created dev dir: %v", err)
+	}
+}
+
+func TestDevDockerMissingCLIError(t *testing.T) {
+	proj := filepath.Join(t.TempDir(), "placed")
+	if _, err := templates.Init(templates.InitOptions{Template: "python-etl", Directory: proj, Name: "demo"}); err != nil {
+		t.Fatal(err)
+	}
+	// An empty PATH guarantees no docker executable is discoverable.
+	t.Setenv("PATH", t.TempDir())
+	out, errOut, err := runDevOnceInProcess(t, filepath.Join(proj, "sandman.yaml"), "--once", "--port", "0", "--json")
+	if err == nil || ExitCode(err) != 1 || out != "" {
+		t.Fatalf("missing docker CLI err=%v exit=%d out=%q", err, ExitCode(err), out)
+	}
+	var env jsonErrorEnvelope
+	if err := json.Unmarshal([]byte(errOut), &env); err != nil {
+		t.Fatalf("missing docker CLI stderr: %v\n%s", err, errOut)
+	}
+	if env.Error.Code != ErrorCodeOperation {
+		t.Fatalf("missing docker CLI envelope = %+v", env.Error)
+	}
+	for _, want := range []string{
+		"prerequisite failed",
+		"docker CLI not found on PATH",
+		"install Docker",
+		"start the Docker daemon",
+		"re-run `sandman dev --once`",
+	} {
+		if !strings.Contains(env.Error.Message, want) {
+			t.Fatalf("missing docker CLI message missing %q: %+v", want, env.Error)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(proj, ".sandman", "dev")); !os.IsNotExist(err) {
+		t.Fatalf("missing docker CLI created dev dir: %v", err)
+	}
+}
+
+func TestDevStartupFailureActionableError(t *testing.T) {
+	proj := initProcessProject(t, "python-etl")
+	fakeExe := filepath.Join(t.TempDir(), "failing-sandman")
+	if err := os.WriteFile(fakeExe, []byte("#!/bin/sh\necho simulated child startup failure >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldExe := devExecutable
+	devExecutable = func() (string, error) { return fakeExe, nil }
+	t.Cleanup(func() { devExecutable = oldExe })
+
+	cmd := NewDevCmd()
+	var outB, errB bytes.Buffer
+	cmd.SetOut(&outB)
+	cmd.SetErr(&errB)
+	cmd.SetArgs([]string{filepath.Join(proj, "sandman.yaml"), "--once", "--runner", "process", "--port", "0"})
+	err := cmd.Execute()
+	out, errOut := outB.String(), errB.String()
+	if err == nil || ExitCode(err) != 1 {
+		t.Fatalf("startup failure err=%v exit=%d out=%q stderr=%q", err, ExitCode(err), out, errOut)
+	}
+	for _, want := range []string{
+		"phase 1/6 preflight: checking project and prerequisites",
+		"phase 2/6 start: launching local control plane at 127.0.0.1:",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("startup failure progress missing %q:\n%s", want, out)
+		}
+	}
+	for _, want := range []string{
+		"startup failed",
+		"daemon exited before becoming ready",
+		"logs: daemon=",
+		"worker=",
+		"dev=",
+		"inspect the logs, fix the cause, then re-run `sandman dev`",
+	} {
+		if !strings.Contains(errOut, want) {
+			t.Fatalf("startup failure stderr missing %q:\n%s", want, errOut)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(proj, ".sandman", "dev", "run", "lock")); !os.IsNotExist(err) {
+		t.Fatalf("startup failure left dev lock: %v", err)
 	}
 }
 

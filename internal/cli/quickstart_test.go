@@ -114,4 +114,34 @@ func TestQuickstartLocalFirstOnce(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(devDir, "run", "session.json")); !os.IsNotExist(err) {
 		t.Fatalf("dev session left behind: %v", err)
 	}
+
+	// Human-mode output shows progress phases, prerequisites, the produced
+	// output location, and explicit next steps.
+	out, errOut, code = workflowRunCLI(t, projectDir, env, "dev", "--once", "--port", "0", "--clean")
+	if code != 0 || errOut != "" {
+		t.Fatalf("dev --once human exit=%d stderr=%q\nstdout=%s", code, errOut, out)
+	}
+	for _, want := range []string{
+		"phase 1/6 preflight: checking project and prerequisites",
+		"prerequisites: docker=ok (required for placed pipeline labels=cpu); worker=sandman-dev-demo labels=cpu; images=python:3.12-slim",
+		"phase 2/6 start: launching local control plane at 127.0.0.1:",
+		"and worker sandman-dev-demo labels=cpu",
+		"phase 3/6 apply: deploying project demo",
+		"phase 4/6 bootstrap: publishing sample data",
+		"phase 5/6 run: executing primary pipeline transform (timeout 5m0s)",
+		"phase 6/6 cleanup: stopping local environment",
+		"cleanup: daemonStopped=true workerStopped=true stateRemoved=true",
+		"output: transform@master commit ",
+		"files=clean.csv, summary.json",
+		"next steps:",
+		"edit data/ and run `sandman dev` to watch for changes (Ctrl-C stops)",
+		"inspect output while `sandman dev` is running:",
+		"sandman ls transform@master --addr 127.0.0.1:",
+		"sandman get transform@master:summary.json --addr 127.0.0.1:",
+		"run `sandman dev --once --json` for a machine-readable DevSummary",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("dev --once human output missing %q:\n%s", want, out)
+		}
+	}
 }
