@@ -76,6 +76,12 @@ fixed lifecycle/state document set for existence, required anchors,
 resolving relative links, and bounded Go sync guards; CI runs the full gate
 in `.github/workflows/go.yml`.
 
+Current product docs and code name behavior, contracts, and versions, not
+development history (audit rounds, milestone codes, bead IDs, or process
+labels); historical records live under `docs/audits/archive/`. Follow
+[docs/naming-and-archive-policy.md](docs/naming-and-archive-policy.md) for the
+naming patterns, archive boundary, migration rules, and review checklist.
+
 Public/private boundary: Sandman is a generic public control plane. Private
 business logic, pipeline specs and data, credentials, customer or supplier
 records, program economics, and a private deployment's endpoints and
