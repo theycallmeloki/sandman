@@ -5,7 +5,7 @@ package cli
 // entries.
 
 var commandRegistryData = []CommandMetadata{
-	{Path: "sandman", Short: "sandman — a naive peer-to-peer docker fabric"},
+	{Path: "sandman", Short: "sandman — versioned data pipelines on machines you own"},
 	{Path: "repo", Group: GroupWorkingWithData, Short: "manage repositories"},
 	{Path: "repo create", Use: "create <name>", Short: "create a repository"},
 	{Path: "repo delete", Use: "delete <name>", Short: "delete a repository and its history"},

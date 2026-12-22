@@ -9,9 +9,8 @@ package cli
 // labels, stdout stream, and exit code, all rendered from the command
 // registry. Project/MCP discovery is resolved: neither is a CLI verb, the
 // docs inventory lists the executable project/context commands, and the
-// published command list is checked against the executable. The remaining
-// known gap (stale root branding) is owned by a later task; set
-// SANDMAN_HELP_STRICT=1 to require its fixed state. Regenerate the baseline
+// published command list is checked against the executable. Root branding is
+// checked against the product-positioning tagline. Regenerate the baseline
 // intentionally with SANDMAN_HELP_UPDATE=1; new output must be reviewed, not
 // blindly accepted.
 //
@@ -38,7 +37,7 @@ const (
 	helpSurfaceBaselineFile = "testdata/help_surface_baseline.json"
 	helpSurfaceStateDir     = "help-surface-state"
 	helpSurfaceUpdateEnv    = "SANDMAN_HELP_UPDATE"
-	helpSurfaceStrictEnv    = "SANDMAN_HELP_STRICT"
+	helpSurfaceRootBrand    = "versioned data pipelines on machines you own"
 	helpSurfaceStaleBrand   = "naive peer-to-peer docker fabric"
 )
 
@@ -113,11 +112,6 @@ var helpSurfaceCases = []helpSurfaceCase{
 	{"stats_--help", []string{"stats", "--help"}},
 	{"worker_--help", []string{"worker", "--help"}},
 	{"version_--help", []string{"version", "--help"}},
-}
-
-func helpSurfaceStrict() bool {
-	v := strings.TrimSpace(os.Getenv(helpSurfaceStrictEnv))
-	return v == "1" || strings.EqualFold(v, "true")
 }
 
 // helpSurfaceEnv filters host SANDMAN_* state (which changes defaults shown
@@ -623,30 +617,21 @@ func TestCLIHelpLegacyCommandsUseStdoutHelp(t *testing.T) {
 	}
 }
 
-// TestCLIHelpKnownGapStaleBranding records the old "naive peer-to-peer docker
-// fabric" positioning still present in root help and static usage. Strict
-// mode requires it to be gone. README/product positioning is out of scope for
-// this harness; this only checks help surfaces.
-func TestCLIHelpKnownGapStaleBranding(t *testing.T) {
-	static := runHelpSurface(t, "--help")
-	helpCmd := runHelpSurface(t, "help")
-	if helpSurfaceStrict() {
-		for _, got := range []helpSurface{static, helpCmd} {
-			if strings.Contains(got.Stdout, helpSurfaceStaleBrand) || strings.Contains(got.Stderr, helpSurfaceStaleBrand) {
-				t.Errorf("strict: stale branding %q still present in `%v` help output", helpSurfaceStaleBrand, got.Args)
+// TestCLIHelpRootBranding enforces that every root help surface uses the
+// current product-positioning tagline and never the retired peer-to-peer
+// fabric description.
+func TestCLIHelpRootBranding(t *testing.T) {
+	for _, args := range [][]string{{}, {"--help"}, {"-h"}, {"help"}} {
+		got := runHelpSurface(t, args...)
+		for _, stream := range []string{got.Stdout, got.Stderr} {
+			if strings.Contains(stream, helpSurfaceStaleBrand) {
+				t.Errorf("stale branding %q still present in `%v` help output:\n%s", helpSurfaceStaleBrand, got.Args, stream)
 			}
 		}
-		return
+		if !strings.Contains(got.Stdout+got.Stderr, helpSurfaceRootBrand) {
+			t.Errorf("root branding %q missing from `%v` help output", helpSurfaceRootBrand, got.Args)
+		}
 	}
-	// TODO(sandman-4c0g help discoverability): replace the stale root Short
-	// and static usage tagline with current product positioning.
-	if !strings.Contains(helpCmd.Stdout, helpSurfaceStaleBrand) {
-		t.Errorf("known-gap: stale branding %q missing from `sandman help` stdout", helpSurfaceStaleBrand)
-	}
-	if !strings.Contains(static.Stdout, helpSurfaceStaleBrand) {
-		t.Errorf("known-gap: stale branding %q missing from `--help` stdout", helpSurfaceStaleBrand)
-	}
-	t.Logf("known gap: stale root branding %q appears in help and static usage", helpSurfaceStaleBrand)
 }
 
 // TestCLIHelpUndocumentedProjectAndMCPVerbsStayUnknown ensures the stale
