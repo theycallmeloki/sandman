@@ -26,8 +26,10 @@ for tool in curl awk sed grep tr wc; do
 done
 
 # Fast deterministic release-discovery, scenario-selection, verified-
-# combinations report, release-staging, and workflow-config self-tests run
-# before the full lifecycle matrix so regressions fail immediately.
+# combinations report, release-staging, workflow-config, and extracted
+# compatibility-library seam self-tests run before the full lifecycle matrix
+# so regressions fail immediately.
+"$repo_root/scripts/compat-matrix-lib-test.sh"
 "$repo_root/scripts/compat-matrix-select-test.sh"
 "$repo_root/scripts/compat-verified-combinations-test.sh"
 
