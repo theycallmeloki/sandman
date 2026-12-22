@@ -511,6 +511,7 @@ For combinations required by the six scenarios:
 
 ## 7. Related documents
 
+- [Upgrade compatibility and verified configurations](../operations/upgrade-compatibility.md) — operator view of the support window, mixed-version behavior, upgrade recovery, and report interpretation
 - [Cross-release compatibility matrix](../reference/compatibility.md)
 - [Released-binary compatibility matrix](compatibility-binary-matrix.md)
 - [Release qualification gates](release-qualification.md)

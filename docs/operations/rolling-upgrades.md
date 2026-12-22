@@ -2,7 +2,10 @@
 
 `scripts/rollout-worker.sh` rolls the Kubernetes worker fleet one pod at a
 time with release-pin validation, host draining, readiness/version checks,
-and final verification.
+and final verification. Supported release windows, mixed daemon/CLI/worker
+behavior, and verified-combination reports are summarized in
+[upgrade-compatibility.md](upgrade-compatibility.md); daemon state migrations
+remain an offline stop-upgrade-validate procedure.
 
 ## Flow
 

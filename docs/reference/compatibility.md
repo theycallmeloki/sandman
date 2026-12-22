@@ -21,6 +21,10 @@ pair), qualification gates, and result/reporting contracts are defined in the
 [compatibility support policy](../contributing/compatibility-support-policy.md).
 Executable released-binary coverage is documented separately in the
 [released-binary compatibility matrix](../contributing/compatibility-binary-matrix.md).
+Operators should use the
+[upgrade compatibility and verified configurations](../operations/upgrade-compatibility.md)
+policy for the supported release window, mixed-version upgrade behavior, and
+interpretation of published verified-combination reports.
 
 ## Running the automated matrix
 

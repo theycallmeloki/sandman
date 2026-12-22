@@ -182,6 +182,7 @@ source connector.
 | [Deep semantic consistency checks](operations/deep-check.md) | Current | `sandman check --deep` graph/consistency checking over durable state. |
 | [Upgrade and interrupted-migration recovery](operations/upgrade-recovery.md) | Current | Operator procedure for upgrading a daemon and recovering interrupted migrations. |
 | [Rolling worker upgrades](operations/rolling-upgrades.md) | Current | Upgrade fleet workers with release-pin validation, draining, and readiness checks. |
+| [Upgrade compatibility and verified configurations](operations/upgrade-compatibility.md) | Stable | Supported release window, mixed-version behavior, upgrade recovery compatibility, and published verified-combination reports. |
 | [Metadata schema registry and migrations](operations/migrations.md) | Current | Persisted state schema registry and forward/rollback migration reference. |
 | [Authentication and trust boundary](operations/authentication.md) | Current | Current auth modes, worker token, secrets handling, and trust-boundary authority. |
 | [Capacity planning report](operations/capacity-planning.md) | Bounded / opt-in | Resource-pressure projection, capacity history/forecast, and diagnosis. |
