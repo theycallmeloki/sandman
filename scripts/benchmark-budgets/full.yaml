@@ -5,8 +5,8 @@
 # 32 logical CPUs, 436 GiB RAM, Linux 7.3.0-1004-oem, Go go1.26.5). BackfillScaling
 # values use the post-chunked-layout medians in docs/benchmarks.md because the
 # 73b557c JSONL artifacts predate that harness change. IndexQuery baselines use
-# testdata/benchmarks/index-query-full-cd3f1a2.jsonl; fourth-audit operation
-# baselines use testdata/benchmarks/fourth-audit-ops-full-b5ebb5a.jsonl
+# testdata/benchmarks/index-query-full-cd3f1a2.jsonl; operations benchmark
+# baselines use testdata/benchmarks/operations-full-b5ebb5a.jsonl
 # (2026-12-21 /tmp tmpfs single-sample capture).
 #
 # Policy: correctness/count/layout/disk/memory invariants are hard. Performance
@@ -497,7 +497,7 @@ rules:
       - {metric: pruned_jobs, op: eq_metric, other_metric: terminal_jobs, severity: hard}
 
 
-  # --- Index/query audit C9 workloads (audited full sizes) -------------------
+  # --- Index/query workloads (full sizes) ------------------------------------
   - benchmark: BenchmarkIndexQuery/jobs
     description: "Job index pages over 100,000 generated jobs; no historical job-directory scans."
     checks:

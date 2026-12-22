@@ -6,8 +6,8 @@
 # 2026-12-17 smoke baseline in testdata/benchmarks/smoke-73b557c.jsonl (except
 # BackfillScaling, which uses the post-chunked-layout smoke-size medians in
 # docs/benchmarks.md because that JSONL predates the chunked harness), the
-# 2026-12-21 index/query capture, and the 2026-12-21 fourth-audit operation
-# capture testdata/benchmarks/fourth-audit-ops-smoke-b5ebb5a.jsonl.
+# 2026-12-21 index/query capture, and the 2026-12-21 operations benchmark
+# capture testdata/benchmarks/operations-smoke-b5ebb5a.jsonl.
 schemaVersion: 1
 profile: smoke
 title: Sandman smoke benchmark budgets
@@ -477,7 +477,7 @@ rules:
       - {metric: op_ms, op: lte, value: 5000, severity: hard}
       - {metric: cpu_ms, op: lte, baseline: 57.827, tolerance_pct: 200, severity: soft, if_missing: skip}
 
-  # --- Index/query audit C9 workloads (bounded smoke sizes) -----------------
+  # --- Index/query workloads (bounded smoke sizes) --------------------------
   - benchmark: BenchmarkIndexQuery/jobs
     description: "Job index filtered/input/output pages over 2,000 generated jobs; no historical job-directory scans."
     checks:

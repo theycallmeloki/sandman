@@ -12,17 +12,18 @@
 #   --no-build  skip the go build/version check (no toolchain, e.g. CI).
 #
 # Release qualification gates: pin/version checks are followed by bounded,
-# deterministic gates (lifecycle/state docs policy, historical-execution cross-feature,
-# M10 qualification (promotion/quality/recovery C1-C8/revision-assessment fixtures plus
-# revision-assessment promotion/operator surfaces), M11 deep-check fixtures,
-# M11 backup property/fault-injection fixtures, lifecycle models, long-chain
-# workflow invariants, local-first offline quickstart smoke, JSON contracts,
-# dataset contract and drift fixtures,
-# architecture boundaries, compatibility matrix, released-binary compatibility
-# harness self-test, M11 bounded benchmark profile, reference
-# document-intelligence workflow, benchmark history tool tests, qualification
-# registry/matrix freshness checks, and smoke/full/M11 benchmark budget config
-# validation). The reference workflow requires python3. The network/Docker
+# deterministic gates (lifecycle/state docs policy, historical-execution
+# cross-feature, promotion-quality qualification (promotion/quality/recovery
+# and revision-assessment fixtures plus revision-assessment
+# promotion/operator surfaces), deep-check fixtures, backup property/
+# fault-injection fixtures, lifecycle models, long-chain workflow invariants,
+# local-first offline quickstart smoke, JSON contracts, dataset contract and
+# drift fixtures, architecture boundaries, compatibility matrix,
+# released-binary compatibility harness self-test, bounded qualification
+# benchmark profile, reference document-intelligence workflow, benchmark
+# history tool tests, qualification registry/matrix freshness checks, and
+# smoke/full/qualification benchmark budget config validation). The reference
+# workflow requires python3. The network/Docker
 # released-binary matrix (make test-compatibility-releases / the
 # compatibility-releases workflow) is opt-in and is not run here. `--no-build`
 # skips only the temp binary build/version check; the gates still run when Go
@@ -141,21 +142,23 @@ printf 'release-check: pin matches %s\n' "$expected"
 budget_checker="./scripts/check-benchmark-budgets"
 smoke_budget="./scripts/benchmark-budgets/smoke.yaml"
 full_budget="./scripts/benchmark-budgets/full.yaml"
-m11_budget="./scripts/benchmark-budgets/m11.yaml"
+qualification_budget="./scripts/benchmark-budgets/qualification.yaml"
 
 if command -v go >/dev/null 2>&1; then
   printf 'release-check: gate: lifecycle/state docs policy\n' >&2
   ./scripts/check-lifecycle-docs-policy.sh \
     || fail "gate failed: lifecycle/state docs policy"
 
-  # M10 enters through its aggregate target; M11 component gates are invoked
-  # individually here (rather than through qualify-m11) so each regression
-  # reports its own release-check gate label. `make release-qualify` runs the
-  # same M10/M11 set through qualify-m10/qualify-m11 without duplicating runs.
-  run_make_gate "historical-execution cross-feature suite" test-third-audit
-  run_make_gate "M10 correctness, revision-assessment, and promotion surface suite" qualify-m10
-  run_make_gate "M11 deep-check consistency fixtures" test-deep-check
-  run_make_gate "M11 backup property and fault-injection fixtures" test-backup-properties
+  # Promotion-quality qualification enters through its aggregate target;
+  # consistency component gates are invoked individually here (rather than
+  # through qualify-consistency) so each regression reports its own
+  # release-check gate label. `make release-qualify` runs the same
+  # promotion-quality/consistency set through qualify-promotion-quality and
+  # qualify-consistency without duplicating runs.
+  run_make_gate "historical-execution cross-feature suite" test-historical-execution
+  run_make_gate "promotion-quality qualification suite" qualify-promotion-quality
+  run_make_gate "deep-check consistency fixtures" test-deep-check
+  run_make_gate "backup property and fault-injection fixtures" test-backup-properties
   run_make_gate "lifecycle model properties" test-lifecycle
   run_make_gate "workflow invariant harness (long-chain, boundary faults, retained revisions)" test-workflow-invariants
   run_make_gate "local-first offline quickstart smoke" test-local-first-smoke
@@ -164,7 +167,7 @@ if command -v go >/dev/null 2>&1; then
   run_make_gate "architecture boundary tests" test-architecture
   run_make_gate "compatibility matrix" test-compatibility
   run_make_gate "released-binary compatibility harness self-test" test-compatibility-binary
-  run_make_gate "M11 bounded benchmark profile" benchmark-m11
+  run_make_gate "bounded qualification benchmark profile" benchmark-qualification
   run_make_gate "benchmark history tool tests" test-benchmark-history
   run_make_gate "reference document-intelligence workflow" test-reference-document-intelligence
   run_make_gate "qualification registry declarations" check-qualification-registry
@@ -173,7 +176,7 @@ if command -v go >/dev/null 2>&1; then
   # Benchmark budgets: validate config structure on every release check. This
   # is non-flaky and needs no benchmark run; captured full metrics are opt-in.
   "$budget_checker" --validate-config \
-    --config "$smoke_budget" --config "$full_budget" --config "$m11_budget" \
+    --config "$smoke_budget" --config "$full_budget" --config "$qualification_budget" \
     || fail "benchmark budget config validation failed"
 
   if [ "${SANDMAN_RELEASE_QUALIFY_BENCHMARK_SMOKE:-0}" = "1" ]; then

@@ -131,33 +131,33 @@ jobs:
             -run '^(TestTriggerDurability|TestPipelineOutputConcurrentFinishesStayLinear|TestGeneralWriterStillConflicts|TestProvenanceFinalizedWithCommit|TestTerminalPublicationProvenanceFinalized|TestPropagationUsesPersistedRequest|TestPublication|TestFinishPublishedCommitIsIdempotent|TestCommitRevisionProducerJournalsDelivery|TestStatsProducerUsesSuppressedDelivery|TestInterruptedDeliverySkipsAlreadySpawnedPipelines|TestPublicationCrash[A-Za-z0-9_]*|TestTransactionCrashApplyRecoversExactlyOnce|TestIndexScaling[A-Za-z0-9_]*|TestRecoveryJournal[A-Za-z0-9_]*|TestTransaction(ValidationParity|AcceptedSpecsParity|UpdateParity|RollbackLeavesNoSideEffects|RollbackKeepsExistingSpecCommit|RetryRecoversCrashedApply|StagedPortConflict))$' \
             .
 
-      # Permanent historical-execution B1-B8 reproduction fixtures plus the
+      # Permanent historical-execution reproduction fixtures plus the
       # cross-feature matrix (docs/historical-execution-regressions.md).
-      # Bounded and in-process; a failure names the finding/invariant test to
+      # Bounded and in-process; a failure names the behavior/invariant test to
       # reproduce.
       - name: Historical-execution reproductions and cross-feature suite
-        run: make test-third-audit
+        run: make test-historical-execution
 
-      # M10 qualification gate (docs/release-qualification.md): permanent
-      # promotion/quality/recovery C1-C8 fixtures, the immutable
+      # Promotion-quality qualification gate (docs/release-qualification.md):
+      # permanent promotion, quality, and recovery fixtures, the immutable
       # revision-assessment suite, and the revision-assessment
       # promotion/operator/SDK surface fixtures
       # (docs/promotion-quality-recovery-fixtures.md). Bounded and
-      # in-process; a failure names the finding (C1-C8), assessment
-      # invariant, or surface contract.
-      - name: M10 correctness, revision-assessment, and promotion qualification
-        run: make qualify-m10
+      # in-process; a failure names the behavior, assessment invariant, or
+      # surface contract test.
+      - name: Promotion-quality qualification (revision-assessment and promotion surfaces)
+        run: make qualify-promotion-quality
 
-      # Permanent M11 deep-check consistency fixtures (docs/deep-check.md):
+      # Permanent deep-check consistency fixtures (docs/deep-check.md):
       # engine findings/allowances/bounds, API contract/read-only, CLI
       # contract, and restore-drill --deep. Bounded and in-process; a failure
-      # names the finding/contract test.
+      # names the behavior/contract test.
       - name: Deep-check consistency fixtures
         timeout-minutes: 10
         run: make test-deep-check
 
-      # M11 concurrent backup/write/restore property and fault-injection
-      # fixtures plus restored-daemon validation (docs/backup.md). Bounded,
+      # Concurrent backup/write/restore property and fault-injection fixtures
+      # plus restored-daemon validation (docs/backup.md). Bounded,
       # deterministic, and in-process/seeded; a failure names the property or
       # fault test.
       - name: Backup property and fault-injection fixtures
@@ -206,7 +206,7 @@ jobs:
         run: make test-architecture
 
       # Mixed-version compatibility matrix (docs/compatibility.md), including
-      # the M9 TestCompatibilityMatrix* prefix and existing TestCompat* fixtures.
+      # the TestCompatibilityMatrix* prefix and existing TestCompat* fixtures.
       - name: Compatibility matrix
         run: make test-compatibility
 
@@ -220,21 +220,22 @@ jobs:
         timeout-minutes: 10
         run: make test-compatibility-binary
 
-      # M11 bounded benchmark profile (docs/benchmarks.md): four bounded
-      # smoke fixtures (large-object/small-file transfer and indexed recovery)
-      # evaluated against scripts/benchmark-budgets/m11.yaml under a wall-clock
+      # Bounded qualification benchmark profile (docs/benchmarks.md): bounded
+      # smoke fixtures (large-object/small-file transfer, indexed recovery,
+      # index/query, and operations workloads) evaluated against
+      # scripts/benchmark-budgets/qualification.yaml under a wall-clock
       # timeout, plus the deterministic TestTransferQualification* fault
       # scenarios. Hard fixture/invariant failures block; soft timing warnings
       # do not fail the PR gate.
-      - name: M11 bounded benchmark profile
+      - name: Bounded qualification benchmark profile
         timeout-minutes: 10
-        run: make benchmark-m11
+        run: make benchmark-qualification
 
       # Benchmark budget config validation (smoke + full, non-flaky) and the
       # bounded smoke benchmark profile (docs/benchmarks.md). Full/10 GiB
       # qualification stays opt-in with scripts/check-benchmark-budgets or
       # release-check's SANDMAN_BENCH_QUALIFY_METRICS hook.
-      - name: Benchmark budget configs (smoke, full, and M11)
+      - name: Benchmark budget configs (smoke, full, and qualification)
         run: make benchmark-budgets
 
       - name: Benchmark history tool tests

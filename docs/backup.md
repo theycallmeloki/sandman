@@ -420,15 +420,15 @@ manifest; take a fresh backup after resolving the underlying condition and
 verify it with both `sandman backup verify` and `sandman backup
 restore-drill`.
 
-## M11 property, fault-injection, and restore qualification gate
+## Property, fault-injection, and restore qualification gate
 
-The bounded M11 backup consistency fixtures run as a qualification gate:
+The bounded backup consistency fixtures run as a qualification gate:
 
 ```sh
 make test-backup-properties
 ```
 
-With `-count=1` and a 5-minute per-package timeout, the target runs the M11
+With `-count=1` and a 5-minute per-package timeout, the target runs the
 property/fault fixtures in the root package
 (`TestBackupConcurrentWritesRestoreProperty`,
 `TestBackupCaptureBarrierConcurrentWritesStayConsistent`,
@@ -446,8 +446,8 @@ authoritative roots, archive verification refusal of dangling references,
 and restored-daemon startup/reconciliation/serve/replay with retained outputs
 and no duplicate work.
 
-The gate is wired into `make qualify-m11`, `make release-qualify`, and
-`scripts/release-check.sh` (labeled `M11 backup property and fault-injection
-fixtures`), CI `correctness`, the nightly `m11-qualification` job, and the
-release workflow's `m11-qualification` job. A failing fixture names the
-property or fault test and exits non-zero, blocking the gate.
+The gate is wired into `make qualify-consistency`, `make release-qualify`, and
+`scripts/release-check.sh` (labeled `backup property and fault-injection
+fixtures`), CI `correctness`, the nightly `consistency-qualification` job, and
+the release workflow's `consistency-qualification` job. A failing fixture
+names the property or fault test and exits non-zero, blocking the gate.

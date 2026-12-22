@@ -1216,7 +1216,7 @@ state dir, fake/real daemon as appropriate), no retries/`continue-on-error`.
 | Planned test | Scenario and required assertions |
 | --- | --- |
 | `TestPromoteCrossFeatureDownstreamDeliveryExactlyOnce` | Promoting source commit (origin `staging`) onto watched `production` creates one delivery keyed `(repo, production, commit)`; job per subscriber has watched branch `production` and exact commit; repeated apply/replay/recovery and re-promotion after rollback/retarget create no duplicate job; suppressed delivery (manual/killed output) is promoted and consumed once; stopped/failing subscribers recorded skipped/failed per existing rules. |
-| `TestPromoteCrossFeatureRollbackNoHistoryReplay` | Promote A→B→C and rollback; assert no jobs spawned for unintended intermediate/restored history, delivery records for old revisions unchanged; existing watchers observe branch head, existing tests `TestThirdAuditCrossFeaturePromotionDelivery`/`TestBranchRetargetFinishedTriggersAndIsIdempotent`/`TestPublicationBranchRetargetInteraction` remain green. |
+| `TestPromoteCrossFeatureRollbackNoHistoryReplay` | Promote A→B→C and rollback; assert no jobs spawned for unintended intermediate/restored history, delivery records for old revisions unchanged; existing watchers observe branch head, existing tests `TestPromotionDeliveryCrossFeature`/`TestBranchRetargetFinishedTriggersAndIsIdempotent`/`TestPublicationBranchRetargetInteraction` remain green. |
 | `TestPromoteCrossFeatureConflictWithBranchWrites` | Race promotion CAS with concurrent commit finish, branch retarget, and second promotion; linearizable outcomes (one ref transition, stale writer gets conflict/`StaleHeadError`); no lost head; open commit recovery (rebase/finish) works after promotion; retry safety. |
 | `TestPromoteCrossFeatureLostResponseRestart` | Real HTTP client drops response after server CAS; retry same key discovers completed result; daemon restart between CAS and audit/delivery finalization reconciles exactly once; audit one record per key; no duplicate jobs/deliveries; `promote inspect`/list match. |
 | `TestPromoteCrossFeatureQualityAndQuarantine` | Revision with persisted failed quality outcome/quarantined state refused under `require` (no ref move, evidence in audit), allowed under explicit `advisory` with `overridden:true`; unavailable evaluation refused; quality evidence snapshot remains in audit if later quality evidence is pruned (explicit gaps reported). |
@@ -1275,6 +1275,6 @@ state dir, fake/real daemon as appropriate), no retries/`continue-on-error`.
   `docs/state-ownership.md`, `docs/json-contracts.md`, `docs/workflows.md`,
   CLI help, and contract tests in sync (`.3.10`/`.3.12`). This ADR does not
   modify code or shared docs.
-- The `.3.13` matrix (plus existing `TestThirdAuditCrossFeaturePromotionDelivery`
+- The `.3.13` matrix (plus existing `TestPromotionDeliveryCrossFeature`
   and retarget/delivery tests) must pass before the promotion contract is
   considered complete.

@@ -1,13 +1,13 @@
 # Benchmark baseline history
 
 This document describes the release-over-release benchmark baseline history
-and comparison tool for M9 item `.5.8`. It complements:
+and comparison tool. It complements:
 
 - [`benchmarks.md`](benchmarks.md): reproducible benchmark harnesses, JSONL
   metrics schema, and absolute regression budgets/qualification.
-- [`benchmark-baselines.md`](benchmark-baselines.md): the original measured
-  M6 baselines, capture environment, commands, and per-scenario caveats.
-- `scripts/benchmark-budgets/{smoke,full,m11}.yaml` and
+- [`benchmark-baselines.md`](benchmark-baselines.md): the recorded baselines,
+  capture environment, commands, and per-scenario caveats.
+- `scripts/benchmark-budgets/{smoke,full,qualification}.yaml` and
   `scripts/check-benchmark-budgets`: absolute policy gates and invariants.
 - `scripts/benchmark-history.sh`: record, compare, and report baseline history
   with provenance and explicit percentage tolerances.
@@ -55,7 +55,7 @@ Provenance recorded for these entries (also preserved per entry in
 `provenance.env` and rendered in `report-v0.3.25.md`):
 
 - **Release/commit:** `v0.3.25` / base HEAD
-  `73b557c09ebf494027b2d025b3bd196b109ea2f1`. The shared M6 worktree had
+  `73b557c09ebf494027b2d025b3bd196b109ea2f1`. The shared worktree had
   uncommitted sibling edits at capture time (`backfill_exec.go`,
   `backfill_frozen.go`, `backfill_scaling_bench_test.go`,
   `client/sideeffects.go`, `datum_engine.go`, and documentation files), so the
@@ -412,7 +412,7 @@ scripts/benchmark-history.sh report \
   provenance/tamper rejection, and budget integration without running the
   benchmark suite. It is wired into `make release-qualify`,
   `scripts/release-check.sh` (gate label `benchmark history tool tests`), CI
-  `correctness`, and the nightly and release `m11-qualification` jobs; a
+  `correctness`, and the nightly and release `consistency-qualification` jobs; a
   regression fails the gate with a non-zero exit. It does not replace the
   opt-in full-metrics comparison below.
 - **Smoke CI:** after `scripts/benchmarks.sh --mode smoke --metrics FILE`,

@@ -394,7 +394,7 @@ Enforced by: `TestPromotionManagedDispositionEligibilityMatrix`,
 `TestPromotionManagedDispositionOverrideAndPolicy`,
 `TestPromotionManagedDispositionAnchorMismatchAndMultipleProducers`,
 `TestPromotionManualRevisionRemainsPromotable`,
-`TestFifthAuditProducerDeletionCannotBypassPromotionValidation`,
+`TestProducerDeletionCannotBypassPromotionValidation`,
 `TestProducerDispositionPromotionInvariantMatrix`, and
 `TestProducerDispositionPromotionInvariantLegacyBackfill`.
 

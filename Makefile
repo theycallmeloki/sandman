@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-third-audit test-fourth-audit test-revision-assessment-surfaces test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-m11 check-lifecycle-docs-policy check-test-inventory test-test-inventory test-test-selection-guard check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-m10 qualify-m11 release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-historical-execution test-third-audit test-promotion-quality-recovery test-fourth-audit test-revision-assessment-surfaces test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-contracts test-architecture test-compatibility test-compatibility-binary test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-qualification benchmark-m11 check-lifecycle-docs-policy check-test-inventory test-test-inventory test-test-selection-guard check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-promotion-quality qualify-consistency qualify-m10 qualify-m11 release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -55,19 +55,19 @@ test-k8s:
 test-web:
 	node --test web/test/*.test.mjs
 
-# test-third-audit: permanent historical-execution reproduction fixtures and
-# the cross-feature matrix (including package-local watch/cache invariants).
-# Bounded, deterministic, in-process; fails with the behavior test name on
-# regression. The same target runs in CI's correctness job.
-test-third-audit:
+# test-historical-execution: permanent historical-execution reproduction
+# fixtures and the cross-feature matrix (including package-local watch/cache
+# invariants). Bounded, deterministic, in-process; fails with the behavior
+# test name on regression. The same target runs in CI's correctness job.
+test-historical-execution:
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestBackfillBackupRestoreProgressCrossFeature|TestBackfillCancelRestartIdempotentCrossFeature|TestBackfillCrossJoinInputResolutionCrossFeature|TestBackfillEgressIsolationCrossFeature|TestBackfillEgressNeverTouchesLiveDestination|TestBackfillFrozenVersionCrossFeature|TestBackfillMetadataStaysBoundedInChunkedLayout|TestBackfillUsesFrozenVersionAfterUpdateAndRestart|TestBackupPreservesBackfillExecutionProgress|TestCacheRevisionIdentityCrossFeature|TestCancellingBackfillConvergesAcrossRestarts|TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs|TestGCManifestsEvidenceRetentionCrossFeature|TestMultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums|TestProjectApplyLostResponseCrossFeature|TestProjectApplyLostResponseRecoversFinishedOutcome|TestPromotionDeliveryCrossFeature|TestReplayDedupPreservesHistoricalOutputsCrossFeature|TestReplayPipelineUpdateCrossFeature|TestReplayVersionCacheIsolatesLiveDedupAndVersions|TestRetentionReplayCrossFeature|TestRevisionChangeNeverServesStaleBytes|TestStateOwnershipRegistryGovernsBackupExclusionsAndReset|TestWatchSimultaneousWritersConverge)$$' . ./internal/watch ./internal/cache
 
-# test-fourth-audit: permanent promotion/quality/recovery reproduction
-# fixtures (docs/promotion-quality-recovery-fixtures.md). Bounded,
-# deterministic, in-process; a failure names the behavior test or assessment
-# invariant. The same target runs in CI's correctness job and
-# release-qualify/release-check (also via qualify-m10).
-test-fourth-audit:
+# test-promotion-quality-recovery: permanent promotion/quality/recovery
+# reproduction fixtures (docs/promotion-quality-recovery-fixtures.md).
+# Bounded, deterministic, in-process; a failure names the behavior test or
+# assessment invariant. The same target runs in CI's correctness job and
+# release-qualify/release-check (also via qualify-promotion-quality).
+test-promotion-quality-recovery:
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestPromotionProducerEligibility|TestPromotionQualityEvidence|TestBackupSemanticConsistency|TestZeroDatumQuality|TestJobOutcome|TestPartialFailureQualityEvaluation|TestUploadCompletion|TestDeadlineCancellationPrecedence|TestManagedOutputCommitLifecycle)' . ./internal/quality ./internal/jobs
 
 # test-revision-assessment-surfaces: bounded revision-assessment promotion
@@ -78,11 +78,20 @@ test-fourth-audit:
 test-revision-assessment-surfaces:
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$$' . ./internal/assessment ./internal/promotion ./internal/cli ./client
 
-# test-deep-check: M11 deep semantic consistency fixtures (docs/deep-check.md,
-# docs/audits/archive/fourth/verification-evidence.md C10). Bounded, deterministic, in-process
-# checks over the consistency engine, API route, CLI contract, and restore
-# drill --deep. A failure names the finding/contract test; wired into
-# release-qualify, scripts/release-check.sh, CI correctness, and nightly.
+# Legacy compatibility aliases (docs/naming-and-archive-policy.md section 6.3):
+# removed after one release once no external scripts or release notes reference
+# the audit/milestone target names.
+test-third-audit: test-historical-execution
+	@echo "warning: test-third-audit is deprecated; use make test-historical-execution" >&2
+
+test-fourth-audit: test-promotion-quality-recovery
+	@echo "warning: test-fourth-audit is deprecated; use make test-promotion-quality-recovery" >&2
+
+# test-deep-check: bounded deep semantic consistency fixtures (docs/deep-check.md).
+# Deterministic, in-process checks over the consistency engine, API route, CLI
+# contract, and restore drill --deep. A failure names the behavior/contract
+# test; wired into release-qualify, scripts/release-check.sh, CI correctness,
+# and nightly.
 test-deep-check:
 	@echo "==> deep-check consistency fixtures"
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestPerCheckViolations|TestDefaultDoesNotHashAndVerifyBlobsDoes|TestAllowancesAndInFlight|TestScopesAndErrors|TestExplicitJobDeletionAndBackupAllowances|TestBoundsAndDeterminism)$$' ./internal/consistency
@@ -90,11 +99,10 @@ test-deep-check:
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestCheckDeepCLIContract$$' ./internal/cli
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestRunDrillDeepValid|TestRunDrillDeepViolationAndSkipRecordCheck)$$' ./internal/backup
 
-# test-backup-properties: M11 concurrent backup/write/restore property and
-# fault-injection fixtures plus restored-daemon validation (docs/backup.md,
-# docs/audits/archive/fourth/verification-evidence.md). Bounded and deterministic; a failure
-# names the property/fault test. Wired into release-qualify,
-# scripts/release-check.sh, CI correctness, and nightly.
+# test-backup-properties: concurrent backup/write/restore property and
+# fault-injection fixtures plus restored-daemon validation (docs/backup.md).
+# Bounded and deterministic; a failure names the property/fault test. Wired
+# into release-qualify, scripts/release-check.sh, CI correctness, and nightly.
 test-backup-properties:
 	@echo "==> backup property and fault-injection fixtures"
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestBackupConcurrentWritesRestoreProperty|TestBackupCaptureBarrierConcurrentWritesStayConsistent|TestBackupCaptureAllRootsDetectMissingOrCorruptEntries|TestBackupBackfillCaptureLockAndStagingHygiene|TestBackupArchiveWalkToleratesVanishedEntries|TestBackupConcurrentBackfillRewriteStaysConsistent|TestBackupReverseReferenceOrderPreventsJobDeliverySkew|TestBackupRestoreDaemonStartupReconcileServeReplay|TestPersistenceFault[A-Za-z0-9_]*)$$' .
@@ -128,7 +136,7 @@ test-lifecycle:
 # intermediate-boundary fault-injection matrix (ingest through GC), and the
 # retained-revision/provenance/restore invariant companion. Wired into
 # release-qualify, scripts/release-check.sh, CI correctness, and the nightly
-# and release m11-qualification jobs.
+# and release consistency-qualification jobs.
 test-workflow-invariants:
 	@echo "==> long-chain workflow invariant harness, retained-revision provenance, and boundary fault matrix"
 	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestWorkflowInvariant(LongChain|BoundaryFaults|RetainedRevisionsAndProvenance)$$' .
@@ -240,9 +248,10 @@ check-qualification-matrix:
 	scripts/qualification-matrix.sh --check
 
 # check-test-inventory: verify the selected behavioral test inventory for the
-# renamed Make/CI selector batch (scripts/test-inventory/selectors.json) against
-# the committed baseline. Lists tests with "go test -list" (no test execution);
-# run scripts/check-test-inventory --update for intentional inventory changes.
+# qualification/CI selector manifest (scripts/test-inventory/selectors.json)
+# against the committed baseline. Lists tests with "go test -list" (no test
+# execution); run scripts/check-test-inventory --update for intentional
+# inventory changes.
 check-test-inventory:
 	@echo "==> selected test inventory checks"
 	scripts/check-test-inventory --check
@@ -290,15 +299,16 @@ test-race:
 	@CGO_ENABLED=1 $(GO) list $(RACE_PACKAGES) >/dev/null || { echo "test-race: unknown package in RACE_PACKAGES=$(RACE_PACKAGES)" >&2; exit 2; }
 	CGO_ENABLED=1 $(GO) test -race -count=1 -timeout $(RACE_TIMEOUT) $(RACE_PACKAGES)
 
-# benchmark-budgets: validate the smoke, full, and M11 benchmark budget configs.
-# CI runs the bounded smoke benchmark suite via `make benchmark-smoke`, and the
-# bounded M11 fixture/profile via `make benchmark-m11`; full qualification
-# metrics are evaluated with `SANDMAN_BENCH_QUALIFY_METRICS`.
+# benchmark-budgets: validate the smoke, full, and qualification benchmark
+# budget configs. CI runs the bounded smoke benchmark suite via
+# `make benchmark-smoke`, and the bounded qualification fixture/profile via
+# `make benchmark-qualification`; full qualification metrics are evaluated
+# with `SANDMAN_BENCH_QUALIFY_METRICS`.
 benchmark-budgets:
 	scripts/check-benchmark-budgets --validate-config \
 		--config scripts/benchmark-budgets/smoke.yaml \
 		--config scripts/benchmark-budgets/full.yaml \
-		--config scripts/benchmark-budgets/m11.yaml
+		--config scripts/benchmark-budgets/qualification.yaml
 
 # benchmark-smoke: validate the budget configs, capture bounded smoke metrics,
 # and evaluate them against the smoke profile. Wrapped in a wall-clock timeout
@@ -318,27 +328,33 @@ benchmark-smoke: benchmark-budgets
 	fi; \
 	scripts/check-benchmark-budgets --config scripts/benchmark-budgets/smoke.yaml --metrics "$$metrics"
 
-# benchmark-m11: bounded M11 benchmark qualification profile. Runs the M11
-# smoke fixtures (transfer large-object/small-file, indexed recovery, the
-# audit C9 index/query workloads, and the operations benchmark workloads)
-# under a wall-clock timeout, evaluates them
-# against scripts/benchmark-budgets/m11.yaml (hard invariants/bounds block;
+# benchmark-qualification: bounded qualification benchmark profile. Runs the
+# bounded smoke fixtures (transfer large-object/small-file, indexed recovery,
+# the index/query workloads, and the operations benchmark workloads) under a
+# wall-clock timeout, evaluates them against
+# scripts/benchmark-budgets/qualification.yaml (hard invariants/bounds block;
 # soft timing budgets warn), then runs the bounded deterministic transfer
 # fault scenarios (TestTransferQualification*) with their own 5m test timeout.
 # Heavy 100 GiB / 1M-file and full-scale runs remain explicit opt-in work.
-M11_BENCH_TIMEOUT ?= 5m
-benchmark-m11: benchmark-budgets
+# QUALIFICATION_BENCH_TIMEOUT replaces the legacy M11_BENCH_TIMEOUT variable;
+# the legacy variable remains accepted during the migration window.
+QUALIFICATION_BENCH_TIMEOUT ?= $(or $(M11_BENCH_TIMEOUT),5m)
+benchmark-qualification: benchmark-budgets
 	@set -e; \
-	metrics=$$(mktemp "$${TMPDIR:-/tmp}/sandman-m11-bench.XXXXXX") || exit 1; \
+	metrics=$$(mktemp "$${TMPDIR:-/tmp}/sandman-qualification-bench.XXXXXX") || exit 1; \
 	trap 'rm -f "$$metrics"' EXIT; \
 	timeout_cmd=$$(command -v timeout || command -v gtimeout || true); \
-	run_bounded() { if [ -n "$$timeout_cmd" ]; then "$$timeout_cmd" $(M11_BENCH_TIMEOUT) "$$@"; else "$$@"; fi; }; \
-	echo "==> M11 bounded benchmark profile (timeout=$(M11_BENCH_TIMEOUT), metrics=$$metrics)"; \
+	run_bounded() { if [ -n "$$timeout_cmd" ]; then "$$timeout_cmd" $(QUALIFICATION_BENCH_TIMEOUT) "$$@"; else "$$@"; fi; }; \
+	echo "==> bounded qualification benchmark profile (timeout=$(QUALIFICATION_BENCH_TIMEOUT), metrics=$$metrics)"; \
 	run_bounded scripts/benchmarks.sh --mode smoke --metrics "$$metrics" \
 		--bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed|IndexQuery|OperationsMatrix)$$'; \
-	scripts/check-benchmark-budgets --config scripts/benchmark-budgets/m11.yaml --metrics "$$metrics"; \
-	echo "==> M11 transfer fault qualification scenarios"; \
+	scripts/check-benchmark-budgets --config scripts/benchmark-budgets/qualification.yaml --metrics "$$metrics"; \
+	echo "==> transfer fault qualification scenarios"; \
 	run_bounded scripts/benchmarks.sh --transfer-faults
+
+# Compatibility alias for the pre-migration benchmark target.
+benchmark-m11: benchmark-qualification
+	@echo "warning: benchmark-m11 is deprecated; use make benchmark-qualification" >&2
 
 # rollout-rollback-drill: stub-environment staged rollout + rollback exercise
 # using the real rollout-worker.sh (docs/rollout-rollback-drill.md).
@@ -354,45 +370,57 @@ check-lifecycle-docs-policy:
 	@echo "==> lifecycle/state docs policy"
 	scripts/check-lifecycle-docs-policy.sh
 
-# qualify-m10: bounded M10 qualification gate set shared by CI, nightly,
-# release-qualify, and release-check: the permanent C1-C8/revision-assessment
-# fixture suite plus the revision-assessment promotion/operator/SDK surface
-# fixtures. Aggregate target, not a duplicate test definition.
-qualify-m10: test-fourth-audit test-revision-assessment-surfaces
-	@echo "qualify-m10: fourth-audit, revision-assessment, and promotion surface gates passed"
+# qualify-promotion-quality: bounded promotion-quality qualification gate set
+# shared by CI, nightly, release-qualify, and release-check: the permanent
+# promotion/quality/recovery reproduction fixtures plus the revision-assessment
+# promotion/operator/SDK surface fixtures. Aggregate target, not a duplicate
+# test definition.
+qualify-promotion-quality: test-promotion-quality-recovery test-revision-assessment-surfaces
+	@echo "qualify-promotion-quality: promotion, quality, recovery, revision-assessment, and promotion surface gates passed"
 
-# qualify-m11: bounded M11 qualification gate set shared by release-qualify
-# and release publishing: deep-check consistency fixtures, backup
-# property/fault-injection fixtures, mixed-version compatibility contract
-# matrix, released-binary compatibility harness self-test, and the bounded M11
-# benchmark profile (which validates the smoke/full/M11 budget configs). CI
-# correctness, nightly, and scripts/release-check.sh run the same underlying
-# targets individually so each gate keeps its own failure label. Failures
-# propagate as a non-zero exit with the failing target/test name; there are no
-# retries or continue-on-error.
-qualify-m11: test-deep-check test-backup-properties test-compatibility test-compatibility-binary benchmark-m11
-	@echo "qualify-m11: deep-check, property, compatibility, and benchmark gates passed"
+# Compatibility alias for the pre-migration qualification target.
+qualify-m10: qualify-promotion-quality
+	@echo "warning: qualify-m10 is deprecated; use make qualify-promotion-quality" >&2
+
+# qualify-consistency: bounded consistency qualification gate set shared by
+# release-qualify and release publishing: deep-check consistency fixtures,
+# backup property/fault-injection fixtures, mixed-version compatibility
+# contract matrix, released-binary compatibility harness self-test, and the
+# bounded qualification benchmark profile (which validates the smoke/full/
+# qualification budget configs). CI correctness, nightly, and
+# scripts/release-check.sh run the same underlying targets individually so
+# each gate keeps its own failure label. Failures propagate as a non-zero exit
+# with the failing target/test name; there are no retries or
+# continue-on-error.
+qualify-consistency: test-deep-check test-backup-properties test-compatibility test-compatibility-binary benchmark-qualification
+	@echo "qualify-consistency: deep-check, property, compatibility, and benchmark gates passed"
+
+# Compatibility alias for the pre-migration qualification target.
+qualify-m11: qualify-consistency
+	@echo "warning: qualify-m11 is deprecated; use make qualify-consistency" >&2
 
 # release-qualify: run the bounded deterministic release qualification gates
 # locally (the same gates wired into CI and scripts/release-check.sh):
-# lifecycle docs policy, third-audit, M10 qualification (fourth-audit C1-C8
-# and revision-assessment fixtures plus revision-assessment surfaces via
-# qualify-m10), M11 qualification (deep-check, backup property/fault-injection
-# fixtures, compatibility matrix, released-binary compatibility harness
-# self-test, and M11 bounded benchmark profile/budget validation via
-# qualify-m11), lifecycle, long-chain workflow invariants, JSON contracts,
-# dataset contract/drift fixtures, architecture boundaries, reference
-# document-intelligence workflow, benchmark history tool tests, qualification
-# registry declarations, and qualification matrix freshness. M10 and M11 enter
-# through their aggregate targets so their component suites run once; the
-# workflow invariant harness stays explicit because qualify-m11 does not
-# include it, and benchmark-budgets is reached through benchmark-m11.
-# It does not run the full benchmark, conformance, or opt-in network/Docker
-# released-binary matrix; use `make benchmark-smoke` for the full bounded smoke
-# profile, `make test-compatibility-releases` or the compatibility-releases
-# workflow for the real released-binary matrix, and CI/nightly for the
-# docker-backed conformance shards.
-release-qualify: check-lifecycle-docs-policy test-third-audit qualify-m10 qualify-m11 test-contracts test-lifecycle test-workflow-invariants test-local-first-smoke test-json-contracts test-architecture test-reference-document-intelligence test-benchmark-history check-qualification-registry check-qualification-matrix
+# lifecycle docs policy, historical-execution fixtures, promotion-quality
+# qualification (promotion/quality/recovery fixtures plus revision-assessment
+# surfaces via qualify-promotion-quality), consistency qualification
+# (deep-check, backup property/fault-injection fixtures, compatibility matrix,
+# released-binary compatibility harness self-test, and bounded qualification
+# benchmark profile/budget validation via qualify-consistency), lifecycle,
+# long-chain workflow invariants, JSON contracts, dataset contract/drift
+# fixtures, architecture boundaries, reference document-intelligence workflow,
+# benchmark history tool tests, qualification registry declarations, and
+# qualification matrix freshness. Promotion-quality and consistency
+# qualification enter through their aggregate targets so their component
+# suites run once; the workflow invariant harness stays explicit because
+# qualify-consistency does not include it, and benchmark-budgets is reached
+# through benchmark-qualification. It does not run the full benchmark,
+# conformance, or opt-in network/Docker released-binary matrix; use
+# `make benchmark-smoke` for the full bounded smoke profile,
+# `make test-compatibility-releases` or the compatibility-releases workflow
+# for the real released-binary matrix, and CI/nightly for the docker-backed
+# conformance shards.
+release-qualify: check-lifecycle-docs-policy test-historical-execution qualify-promotion-quality qualify-consistency test-contracts test-lifecycle test-workflow-invariants test-local-first-smoke test-json-contracts test-architecture test-reference-document-intelligence test-benchmark-history check-qualification-registry check-qualification-matrix
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and

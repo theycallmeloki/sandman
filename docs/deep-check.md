@@ -230,7 +230,7 @@ they are listed explicitly and never make a failed report pass.
 
 ## Qualification and CI wiring
 
-The bounded M11 deep-check fixture set is a qualification gate:
+The bounded deep-check fixture set is a qualification gate:
 
 ```sh
 make test-deep-check
@@ -246,14 +246,15 @@ engine fixtures in `./internal/consistency` (`TestPerCheckViolations`,
 `TestRunDrillDeepValid`/`TestRunDrillDeepViolationAndSkipRecordCheck`.
 It is wired into:
 
-- `make qualify-m11`, `make release-qualify`, and `scripts/release-check.sh`
-  (labeled `release-check: gate: M11 deep-check consistency fixtures`, with a
-  non-zero exit and `gate failed:` label on regression);
+- `make qualify-consistency`, `make release-qualify`, and
+  `scripts/release-check.sh` (labeled
+  `release-check: gate: deep-check consistency fixtures`, with a non-zero
+  exit and `gate failed:` label on regression);
 - the `correctness` job of `.github/workflows/go.yml` on every push/PR;
-- the `m11-qualification` job of `.github/workflows/nightly.yml`;
-- the `m11-qualification` job of `.github/workflows/release.yml` that the
-  `release` job depends on.
+- the `consistency-qualification` job of `.github/workflows/nightly.yml`;
+- the `consistency-qualification` job of `.github/workflows/release.yml` that
+  the `release` job depends on.
 
 The gate is in-process and deterministic; no Docker, network, or external
 service is required. A failure names the failing engine/API/CLI/drill test so
-the finding or contract is visible without re-running manually.
+the contract is visible without re-running manually.

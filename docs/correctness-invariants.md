@@ -488,10 +488,10 @@ left open when its job settles on a terminal non-publication path:
   read-only open/abandoned/retained/discarded counts and reason counts for
   check, doctor, GC, and destination-scoped promotion diagnostics.
 
-  Tests: `TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit`,
-  `TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit`,
-  `TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput`, and
-  `TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive`.
+  Tests: `TestManagedOutputCommitLifecycleRejectedQualityJobAbandonsManagedOutputCommit`,
+  `TestManagedOutputCommitLifecycleStartupRecoveryAbandonsTerminalRejectedOpenCommit`,
+  `TestManagedOutputCommitLifecycleManagedCommitRetainedPartialRecoveryUploadsStagedOutput`, and
+  `TestManagedOutputCommitLifecycleManagedCommitDiscardCleanupIsNonDestructive`.
 
 Backup and restore completeness (A3/A3.1) is part of the recovery contract:
 
@@ -659,8 +659,8 @@ Enforced by: `TestTransactionConcurrentStagingUniqueOps`,
 `TestTransactionUpdateParity`, `TestTransactionRollbackLeavesNoSideEffects`,
 `TestTransactionRollbackKeepsExistingSpecCommit`,
 `TestTransactionRetryRecoversCrashedApply`, and
-`TestTransactionStagedPortConflict` (`transaction_parity_p1_test.go`),
-`TestTransactionCrashApplyRecoversExactlyOnce` (`crash_harness_p1_test.go`),
+`TestTransactionStagedPortConflict` (`transaction_parity_test.go`),
+`TestTransactionCrashApplyRecoversExactlyOnce` (`crash_recovery_harness_test.go`),
 and `TestBackupRestoreTransactionCrashBoundariesConverge`
 (`restore_boundary_test.go`).
 
@@ -832,14 +832,14 @@ Enforced by: `TestTriggerDurabilityMultipleUnitsAndSnapshotSemantics`,
 `TestTriggerDurabilityPublishedWithPrunedDebitMark`,
 `TestTriggerDurabilityFailedDeliveryRetainsPending`,
 `TestTriggerDurabilityWriteFailureDoesNotDebit`,
-`TestTriggerDurabilityClearRemovesPending` (`trigger_durability_p1_test.go`);
+`TestTriggerDurabilityClearRemovesPending` (`trigger_durability_test.go`);
 `TestTriggerLedgerReplayAfterManyRevisions`,
 `TestTriggerLedgerRecoveryBacklogOver64`, `TestTriggerLedgerFaultAtEveryStep`,
 `TestTriggerLedgerFaultAfterEnsureDebit`,
 `TestTriggerLedgerFaultAfterRestore`, `TestTriggerRestartBeforeAndAfterRetry`,
 `TestTriggerLedgerWriteFailuresVisible`, `TestTriggerLegacyLedgerMigration`,
 `TestTriggerLedgerCompactionRetainsUnresolved`, and
-`TestTriggerCleanupNamingAllArtifacts` (`trigger_ledger_q9y_test.go`);
+`TestTriggerCleanupNamingAllArtifacts` (`trigger_ledger_durability_test.go`);
 `TestSizeTriggerPublishesSnapshotByReference` (`trigger_publication_test.go`);
 and `TestPersistenceFaultTriggerLedgerWriteAndRename`
 (`persistence_fault_suite_test.go`).
@@ -936,7 +936,7 @@ Enforced by: `TestUnresolvedIndexTracksActiveAndRebuilds`,
 `TestOrphanCheckpointRebuildAndIndexedCandidates`
 (`recovery_index_test.go`); `TestDeliveryCompactionRetentionAndSafety`
 (`delivery_retention_test.go`); `TestTriggerLedgerCompactionRetainsUnresolved`
-(`trigger_ledger_q9y_test.go`); `TestJobIndexRebuildOnMissingAndCorrupt`,
+(`trigger_ledger_durability_test.go`); `TestJobIndexRebuildOnMissingAndCorrupt`,
 `TestJobIndexWriteFailureKeepsAuthoritativeRecord`, and
 `TestMetricsCountsUseIndexWithoutScanningJobs` (`job_index_query_test.go`);
 `TestHealthQueryDoesNotScanJobHistory` (`health_test.go`);
@@ -960,27 +960,29 @@ The fast gate in `.github/workflows/go.yml` runs the correctness regressions,
 the sharded conformance suite, the race detector, and the platform jobs on
 every push and pull request. It has no retries or `continue-on-error`.
 
-M11 deep-check and backup consistency fixtures are part of the bounded
+Deep-check and backup consistency fixtures are part of the bounded
 qualification set: `make test-deep-check` runs the consistency engine, API,
 CLI, and restore-drill `--deep` fixtures; `make test-backup-properties` runs
 the concurrent backup/write/restore properties, boundary fault-injection
 fixtures, restored-daemon validation, and semantic verifier properties;
-`make benchmark-m11` runs the bounded transfer/indexed/index-query and
-operations smoke benchmarks
-(`scripts/benchmark-budgets/m11.yaml`), and the deterministic
-`TestTransferQualification*` fault scenarios. `make qualify-m11` groups those
-with the compatibility matrix and released-binary compatibility self-test.
-The same targets run in the CI `correctness` job, the nightly
-`m11-qualification` job, `make release-qualify` (via the `make qualify-m11`
-aggregate), `scripts/release-check.sh` (with per-gate failure labels), and
-the release workflow's `m11-qualification` job (a dependency of release
-publishing). See [`release-qualification.md`](release-qualification.md).
+`make benchmark-qualification` runs the bounded transfer/indexed/index-query
+and operations smoke benchmarks
+(`scripts/benchmark-budgets/qualification.yaml`), and the deterministic
+`TestTransferQualification*` fault scenarios. `make qualify-consistency`
+groups those with the compatibility matrix and released-binary compatibility
+self-test. The same targets run in the CI `correctness` job, the nightly
+`consistency-qualification` job, `make release-qualify` (via the
+`make qualify-consistency` aggregate), `scripts/release-check.sh` (with
+per-gate failure labels), and the release workflow's
+`consistency-qualification` job (a dependency of release publishing). See
+[`release-qualification.md`](release-qualification.md).
 
 The bounded long-chain workflow invariant harness (`make test-workflow-invariants`:
 `TestWorkflowInvariantLongChain`, `TestWorkflowInvariantBoundaryFaults`, and
 `TestWorkflowInvariantRetainedRevisionsAndProvenance`) runs in the same CI
-`correctness` job, nightly `m11-qualification` job, `make release-qualify`,
-`scripts/release-check.sh`, and release workflow's `m11-qualification` job;
+`correctness` job, nightly `consistency-qualification` job,
+`make release-qualify`, `scripts/release-check.sh`, and release workflow's
+`consistency-qualification` job;
 failures name the failing stage/invariant or retained-revision/provenance
 assertion. See [`workflow-invariants.md`](workflow-invariants.md).
 
@@ -999,11 +1001,11 @@ the point-in-time operator acceptance checklist is in the archived
 procedures and approval roles are in
 [operations.md](operations.md#owners-and-approvals) and
 [runbook-operations.md](runbook-operations.md).
-The `correctness` job runs the historical-execution target via `make test-third-audit`
-(`go test -count=1 -timeout 5m -run '^TestThirdAudit' . ./internal/watch ./internal/cache`),
-with a failure naming the finding/invariant test; the M7 promote-command
-boundary is recorded in [promotion.md](promotion.md) and the verification
-index.
+The `correctness` job runs the historical-execution target via
+`make test-historical-execution` (the explicit bounded behavior-name selector
+in `Makefile` over `. ./internal/watch ./internal/cache`), with a failure
+naming the behavior/invariant test; the promote-command boundary is recorded
+in [promotion.md](promotion.md) and the verification index.
 
 The promotion, quality, and recovery C1-C8 permanent reproduction fixtures and
 immutable revision-assessment fixtures are mapped in
@@ -1018,17 +1020,20 @@ and explicit deferrals are in the archived
 current operator procedures and approval roles are in
 [operations.md](operations.md#owners-and-approvals) and
 [runbook-operations.md](runbook-operations.md).
-The bounded M10 qualification gate is `make qualify-m10`: it runs the
-permanent C1-C8/revision-assessment suite (`make test-fourth-audit`:
-`go test -count=1 -timeout 5m -run '^TestFourthAudit' . ./internal/quality ./internal/jobs ./internal/assessment`)
-and the revision-assessment promotion/destination-policy plus operator/SDK
+The bounded promotion-quality qualification gate is
+`make qualify-promotion-quality`: it runs the permanent promotion, quality,
+and recovery fixtures (`make test-promotion-quality-recovery`: explicit
+bounded behavior-name regex in `Makefile` over
+`. ./internal/quality ./internal/jobs`) and the revision-assessment
+persistence/classification, promotion/destination-policy, plus operator/SDK
 surface fixtures (`make test-revision-assessment-surfaces`:
-`go test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$' . ./internal/promotion ./internal/cli ./client`),
-with failures naming the finding (`C1`-`C8`), revision-assessment invariant,
-or surface/policy contract. `make qualify-m10` runs in CI `correctness`
-(`.github/workflows/go.yml`), the nightly `m10-qualification` job, the
-release workflow's `m10-qualification` job (a dependency of release
-publishing), `make release-qualify`, and `scripts/release-check.sh`. See
+`go test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$' . ./internal/assessment ./internal/promotion ./internal/cli ./client`),
+with failures naming the behavior, revision-assessment invariant, or
+surface/policy contract test. `make qualify-promotion-quality` runs in CI
+`correctness` (`.github/workflows/go.yml`), the nightly
+`promotion-qualification` job, the release workflow's
+`promotion-qualification` job (a dependency of release publishing),
+`make release-qualify`, and `scripts/release-check.sh`. See
 [`release-qualification.md`](release-qualification.md). Section 11 states the
 promotion, quality, and recovery runtime guarantees and deferred boundaries.
 
@@ -1093,7 +1098,7 @@ rather than a complete runtime guarantee. Permanent C1-C8,
 revision-assessment, and promotion/operator surface fixtures and deterministic
 commands are mapped in
 [`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md) and selected by
-`make qualify-m10`. The complete evidence index, verified command results,
+`make qualify-promotion-quality`. The complete evidence index, verified command results,
 benchmark/compatibility coverage, and explicit deferred limitations are in the
 archived [promotion-quality-recovery verification
 record](audits/archive/fourth/verification-evidence.md). The point-in-time
@@ -1137,13 +1142,13 @@ Not promised: an override is an audited exceptional recovery path, not a
 general bypass of plan/head/CAS pins; missing or tampered evidence is never
 silently treated as passed; promotion does not auto-replan or auto-rollback.
 
-Enforced by: `TestFourthAuditC1PromotionFailedProducerFixtureBlockedByDefault`,
-`TestFourthAuditC1PromotionProducerEligibilityStateMatrix`,
-`TestFourthAuditC1PromotionAuditedOverride`,
-`TestFourthAuditC2PromotionQualityContractPersistedAndPlanEvidence`,
-`TestFourthAuditC2PromotionEvidenceFailureTaxonomyAndApply`,
-`TestFourthAuditC2PromotionRetainedQualityEvidenceSurvivesRetentionAndGC`, and
-`TestFourthAuditC2PromotionRetainedQualityEvidenceBlocksWhenJobRecordMissing`
+Enforced by: `TestPromotionProducerEligibilityFailedProducerFixtureBlockedByDefault`,
+`TestPromotionProducerEligibilityStateMatrix`,
+`TestPromotionProducerEligibilityAuditedOverride`,
+`TestPromotionQualityEvidenceContractPersistedAndPlanEvidence`,
+`TestPromotionQualityEvidenceFailureTaxonomyAndApply`,
+`TestPromotionQualityEvidenceRetainedSurvivesRetentionAndGC`, and
+`TestPromotionQualityEvidenceRetainedBlocksWhenJobRecordMissing`
 (`promotion_eligibility_evidence_test.go`). Detailed contracts are in
 [promotion.md](promotion.md) and [quality-gates.md](quality-gates.md).
 
@@ -1167,10 +1172,10 @@ Not promised: semantic verification proves authoritative reference
 consistency, not media corruption (checksum/verify covers corruption) and not
 absence of every cross-root concurrent mutation.
 
-Enforced by: `TestFourthAuditC3BackupDanglingJobOutputFixture`,
-`TestFourthAuditC3BackupConcurrentJobFinishIsConsistent`,
-`TestFourthAuditC3BackupCaptureReferenceSkewFaultsAreRefused`, and
-`TestFourthAuditC3BackupScheduleVerifiesSemanticInconsistency`. Contract:
+Enforced by: `TestBackupSemanticConsistencyDanglingJobOutputFixture`,
+`TestBackupSemanticConsistencyConcurrentJobFinishIsConsistent`,
+`TestBackupSemanticConsistencyCaptureReferenceSkewFaultsAreRefused`, and
+`TestBackupSemanticConsistencyScheduleVerifiesSemanticInconsistency`. Contract:
 [backup.md](backup.md).
 
 ### 11.3 Zero-datum quality outcomes (C4)
@@ -1188,7 +1193,7 @@ zero-datum `success` with no output commit.
 Not promised: an unresolved input pairing is not classed as legitimate empty
 data; quality evaluation is not skipped for zero-datum or partial jobs.
 
-Enforced by: `TestFourthAuditC4ZeroDatumQualityFixtures`
+Enforced by: `TestZeroDatumQualityFixtures`
 (`zero_datum_quality_test.go`). Contract: [quality-gates.md](quality-gates.md).
 
 ### 11.4 Outcome dimensions and partial-failure publication (C5)
@@ -1210,9 +1215,9 @@ and deadline-expired jobs keep all-or-nothing empty output.
 Not promised: dimensions are not a license to publish failed or rejected
 partial output; a failed quality gate never reaches production.
 
-Enforced by: `TestFourthAuditC5JobOutcomeIndependentDimensions`,
-`TestFourthAuditC5LegacyJobOutcomeDerivedOnRead`, `TestFourthAuditC5JobOutcomeManifestAndWireContract`,
-and `TestFourthAuditC5PartialFailureQualityEvaluationBeforePublication`. Contract:
+Enforced by: `TestJobOutcomeIndependentDimensions`,
+`TestJobOutcomeLegacyDerivedOnRead`, `TestJobOutcomeManifestAndWireContract`,
+and `TestPartialFailureQualityEvaluationBeforePublication`. Contract:
 [quality-gates.md](quality-gates.md).
 
 ### 11.5 Resumable upload completion durability (C6)
@@ -1235,9 +1240,9 @@ Not promised: upload-session recovery is for daemon crash/persistence
 windows, not arbitrary network chunk corruption (offset/digest validation
 still applies); temp session metadata/parts are not backup state.
 
-Enforced by: `TestFourthAuditC6ResumableUploadCompletionPersistenceFailureFixture`,
-`TestFourthAuditC6UploadCompletionReconciliationOutcomes`, and
-`TestFourthAuditC6UploadCompletionCrashWindowsAndCommitFinish`
+Enforced by: `TestUploadCompletionPersistenceFailureFixture`,
+`TestUploadCompletionReconciliationOutcomes`, and
+`TestUploadCompletionCrashWindowsAndCommitFinish`
 (`upload_completion_test.go`). Contract:
 [streaming-transfer.md](streaming-transfer.md).
 
@@ -1260,12 +1265,12 @@ Not promised: a timeout does not retroactively stop external side effects of
 a transform; late quality/egress/settlement results never override the killed
 precedence.
 
-Enforced by: `TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout`,
-`TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement`,
-`TestFourthAuditC7CustomCheckTimeoutBoundedByJobDeadline`,
-`TestFourthAuditC7CustomCheckCancellationPropagates`,
-`TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure`, and
-`TestFourthAuditC7SettlementDeadlineBeforePublicationPublishesEmptyKilledRevision`.
+Enforced by: `TestDeadlineCancellationPrecedenceDeadlineDuringSlowFailingQualityCheckSettlesTimeout`,
+`TestDeadlineCancellationPrecedenceCancelDuringSlowQualityCheckPropagatesSettlement`,
+`TestDeadlineCancellationPrecedenceCustomCheckTimeoutBoundedByJobDeadline`,
+`TestDeadlineCancellationPrecedenceCustomCheckCancellationPropagates`,
+`TestDeadlineCancellationPrecedenceSettlementDeadlinePrecedenceOverEgressFailure`, and
+`TestDeadlineCancellationPrecedenceSettlementDeadlineBeforePublicationPublishesEmptyKilledRevision`.
 Contract: [deadlines.md](deadlines.md).
 
 ### 11.7 Managed output commit disposition (C8)
@@ -1295,11 +1300,11 @@ Not promised: discard deletes no payload; abandoned/retained commits are not
 visible production heads; startup recovery does not guess for jobs with no
 durable terminal disposition.
 
-Enforced by: `TestFourthAuditC8RejectedQualityJobAbandonsManagedOutputCommit`,
-`TestFourthAuditC8StartupRecoveryAbandonsTerminalRejectedOpenCommit`,
-`TestFourthAuditC8ManagedCommitRetainedPartialRecoveryUploadsStagedOutput`,
-`TestFourthAuditC8ManagedCommitDiscardCleanupIsNonDestructive`, and
-`TestFourthAuditC8ManagedCommitDiagnosticsAcrossHealthGCAndPromotion`. Contract:
+Enforced by: `TestManagedOutputCommitLifecycleRejectedQualityJobAbandonsManagedOutputCommit`,
+`TestManagedOutputCommitLifecycleStartupRecoveryAbandonsTerminalRejectedOpenCommit`,
+`TestManagedOutputCommitLifecycleManagedCommitRetainedPartialRecoveryUploadsStagedOutput`,
+`TestManagedOutputCommitLifecycleManagedCommitDiscardCleanupIsNonDestructive`, and
+`TestManagedOutputCommitLifecycleManagedCommitDiagnosticsAcrossHealthGCAndPromotion`. Contract:
 [quality-gates.md](quality-gates.md).
 
 ### 11.8 Deep semantic consistency check (C10)
@@ -1686,7 +1691,7 @@ Enforced by: `TestProducerDispositionSuccessPublishesCompleteRecord`,
 `TestPromotionManagedDispositionOverrideAndPolicy`,
 `TestPromotionManagedDispositionAnchorMismatchAndMultipleProducers`,
 `TestPromotionManualRevisionRemainsPromotable`,
-`TestFifthAuditProducerDeletionCannotBypassPromotionValidation`,
+`TestProducerDeletionCannotBypassPromotionValidation`,
 `TestProducerDispositionPromotionInvariantMatrix`,
 `TestProducerDispositionPromotionInvariantLegacyBackfill`,
 `TestA6DispositionDeleteJobGuardPreservesAndMaterializesAuthority`,
@@ -1736,22 +1741,22 @@ the CLI renders the same values in `sandman job inspect`, `sandman explain
 job|commit`, and `sandman promote plan`, including explicit absence,
 legacy-derived, unreadable/mismatched, external, and multi-producer cases.
 
-Enforced by: `TestFourthAuditRevisionAssessmentSuccessPersistedAndImmutable`,
-`TestFourthAuditRevisionAssessmentPartialFailure`,
-`TestFourthAuditRevisionAssessmentExecutionFailure`,
-`TestFourthAuditRevisionAssessmentQualityRejected`,
-`TestFourthAuditRevisionAssessmentMissingEvidence`,
-`TestFourthAuditRevisionAssessmentQualitySuccessProductionReady`,
-`TestFourthAuditRevisionAssessmentZeroDatumNoOutput`
+Enforced by: `TestRevisionAssessmentSuccessPersistedAndImmutable`,
+`TestRevisionAssessmentPartialFailure`,
+`TestRevisionAssessmentExecutionFailure`,
+`TestRevisionAssessmentQualityRejected`,
+`TestRevisionAssessmentMissingEvidence`,
+`TestRevisionAssessmentQualitySuccessProductionReady`,
+`TestRevisionAssessmentZeroDatumNoOutput`
 (`revision_assessment_test.go`), and
-`TestFourthAuditRevisionAssessmentSealDecodeAndTamperDetection`,
-`TestFourthAuditRevisionAssessmentClassificationPrecedenceAndReasonSorting`
+`TestRevisionAssessmentSealDecodeAndTamperDetection`,
+`TestRevisionAssessmentClassificationPrecedenceAndReasonSorting`
 (`internal/assessment/assessment_test.go`),
-`TestFourthAuditRevisionAssessmentClassificationMatrix`
+`TestRevisionAssessmentClassificationMatrix`
 (`internal/assessment/classification_matrix_test.go`),
-`TestFourthAuditRevisionAssessmentClassificationMatrixCrossFeature`
+`TestRevisionAssessmentClassificationMatrixCrossFeature`
 (`revision_assessment_matrix_test.go`), all selected by
-`make test-fourth-audit`; promotion consumption and destination policy by
+`make test-revision-assessment-surfaces`; promotion consumption and destination policy by
 `TestPromotionEligibilityConsumesPersistedAssessment`,
 `TestPromotionAssessmentFailClosed`,
 `TestPromotionPlanProducerAssessmentFieldsJSONShape`,
@@ -1768,7 +1773,7 @@ operator/SDK exposure by
 `TestRevisionAssessmentSummaryJSONShape` (`client/assessment_test.go`), and
 `TestJobInspectRevisionAssessmentCLI`, `TestRevisionAssessmentCLIRedaction`
 (`internal/cli/assessment_test.go`). All of these are selected by
-`make qualify-m10` (`make test-fourth-audit` plus
+`make qualify-promotion-quality` (`make test-promotion-quality-recovery` plus
 `make test-revision-assessment-surfaces`). Deep-check validation remains
 pending and is listed in the archived
 [verification evidence](audits/archive/fourth/verification-evidence.md#explicit-limitations-and-deferred-items).

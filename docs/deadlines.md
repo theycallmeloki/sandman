@@ -223,11 +223,11 @@ worker timeout, worker expired-deadline flag, and restart persistence:
 with a slow failing quality check: elapsed bound, `timedOut: true`, timeout
 evidence precedence, interrupted quality report, no quarantine write) and
 cancel-during-quality propagation:
-`TestFourthAuditC7DeadlineDuringSlowFailingQualityCheckSettlesTimeout`,
-`TestFourthAuditC7CancelDuringSlowQualityCheckPropagatesSettlement`.
+`TestDeadlineCancellationPrecedenceDeadlineDuringSlowFailingQualityCheckSettlesTimeout`,
+`TestDeadlineCancellationPrecedenceCancelDuringSlowQualityCheckPropagatesSettlement`.
 `internal/quality` tests cover custom-check deadline bounding and
-cancellation (`TestFourthAuditC7CustomCheckTimeoutBoundedByJobDeadline`,
-`TestFourthAuditC7CustomCheckCancellationPropagates`); `internal/jobs` tests cover
+cancellation (`TestDeadlineCancellationPrecedenceCustomCheckTimeoutBoundedByJobDeadline`,
+`TestDeadlineCancellationPrecedenceCustomCheckCancellationPropagates`); `internal/jobs` tests cover
 settlement/egress deadline precedence
-(`TestFourthAuditC7SettlementDeadlinePrecedenceOverEgressFailure`,
-`TestFourthAuditC7SettlementDeadlineBeforePublicationPublishesEmptyKilledRevision`).
+(`TestDeadlineCancellationPrecedenceSettlementDeadlinePrecedenceOverEgressFailure`,
+`TestDeadlineCancellationPrecedenceSettlementDeadlineBeforePublicationPublishesEmptyKilledRevision`).

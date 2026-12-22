@@ -5,9 +5,9 @@
 # it runs the full root/client/internal test set (concurrency, rapid
 # commits, triggers, failure propagation, transactions, crash/restart and
 # durability regressions), a race-detector pass over the same correctness
-# surface, the bounded M10 promotion/quality/recovery/assessment/promotion
-# qualification gate, the bounded M11 deep-check/property/compatibility/
-# benchmark qualification gates plus the long-chain workflow invariant
+# surface, the bounded promotion-quality/assessment promotion qualification
+# gate, the bounded deep-check/property/compatibility/benchmark qualification
+# gates plus the long-chain workflow invariant
 # harness, the complete conformance suite on a docker-capable runner, and
 # the 100k-history benchmark once it exists.
 #
@@ -70,10 +70,10 @@ jobs:
         run: |
           go test -race -count=1 -timeout 30m . ./internal/store/ ./internal/cli/
 
-  m10-qualification:
-    # Bounded deterministic M10 qualification gate (the same target set as
-    # CI correctness and release-qualify): permanent promotion/quality/recovery C1-C8 and
-    # revision-assessment fixtures plus revision-assessment promotion,
+  promotion-qualification:
+    # Bounded deterministic promotion-quality qualification gate (the same
+    # target set as CI correctness and release-qualify): permanent promotion,
+    # quality, and recovery fixtures plus revision-assessment promotion,
     # destination-policy, and operator/SDK surface fixtures. Every step has
     # its own timeout and there are no retries or continue-on-error.
     runs-on: ubuntu-latest
@@ -88,21 +88,21 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: M10 correctness, revision-assessment, and promotion qualification
+      - name: Promotion-quality qualification (revision-assessment and promotion surfaces)
         timeout-minutes: 15
-        run: make qualify-m10
+        run: make qualify-promotion-quality
 
-  m11-qualification:
-    # Bounded deterministic M11 qualification gates plus the workflow
+  consistency-qualification:
+    # Bounded deterministic consistency qualification gates plus the workflow
     # invariant harness (the same target set as CI correctness and
     # release-qualify): deep-check fixtures, concurrent backup/restore
     # property and fault-injection fixtures, the long-chain/boundary-fault/
     # retained-revision workflow invariant suites, compatibility contract
-    # matrix, released-binary compatibility harness self-test, the bounded M11
-    # smoke benchmark/budget/transfer-fault profile, and the benchmark history
-    # tool self-test. Every step has its own timeout and there are no retries
-    # or continue-on-error: a regression fails the nightly run with the
-    # failing gate/test name.
+    # matrix, released-binary compatibility harness self-test, the bounded
+    # qualification benchmark/budget/transfer-fault profile, and the
+    # benchmark history tool self-test. Every step has its own timeout and
+    # there are no retries or continue-on-error: a regression fails the
+    # nightly run with the failing gate/test name.
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -135,9 +135,9 @@ jobs:
         timeout-minutes: 15
         run: make test-compatibility-binary
 
-      - name: M11 bounded benchmark profile
+      - name: Bounded qualification benchmark profile
         timeout-minutes: 10
-        run: make benchmark-m11
+        run: make benchmark-qualification
 
       - name: Benchmark history tool tests
         timeout-minutes: 10

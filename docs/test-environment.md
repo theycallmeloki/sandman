@@ -60,8 +60,9 @@ unchanged.
 - Service tests allocate the external service port with `freePort()` rather
   than hard-coding a port, so parallel runs cannot collide on the control-plane
   relay listener.
-- Tests invoked by `make test-third-audit`, `make test-fourth-audit`,
-  `make test-lifecycle`, and the bounded race shards must not depend on a
+- Tests invoked by `make test-historical-execution`,
+  `make test-promotion-quality-recovery`, `make test-lifecycle`, and the
+  bounded race shards must not depend on a
   listening port being free across process boundaries; they use in-process
   fakes or ephemeral listeners.
 
@@ -108,7 +109,7 @@ unchanged.
   job's deferred dedup write before snapshotting the live dedup table.
 - **Fixed service port:** `conformance/service_test.go` allocates its external
   relay port dynamically instead of hard-coding `31801`.
-- **Conformance timeout expectation:** timeout conformance asserts the M8
+- **Conformance timeout expectation:** timeout conformance asserts the
   structured `job_timeout:` reason and timeout evidence instead of the legacy
   plain cancellation text.
 - **Backfill concurrency/head ordering:** a single pipeline's backfill items
@@ -150,9 +151,9 @@ PR/release note instead of weakening assertions.
 ## Commands
 
 ```sh
-# bounded third-audit, fourth-audit, and lifecycle suites
-make test-third-audit
-make test-fourth-audit
+# bounded historical-execution, promotion-quality-recovery, and lifecycle suites
+make test-historical-execution
+make test-promotion-quality-recovery
 make test-lifecycle
 
 # deterministic document-intelligence reference workflow
@@ -161,7 +162,7 @@ make test-reference-document-intelligence
 # offline local-first quickstart smoke (fake docker CLI shim; requires python3)
 make test-local-first-smoke
 
-# compatibility matrix (after M9 wiring)
+# compatibility matrix
 go test -count=1 -run '^TestCompatibilityMatrix' .
 
 # race detector over the bounded package set

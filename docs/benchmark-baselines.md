@@ -524,21 +524,22 @@ evidence. The first machine-readable budget configs derived from them are:
   clean runner (hard invariants/bounds and generous median performance
   ceilings, tighter soft early-warning budgets, plus soft backfill growth
   comparisons).
-- `scripts/benchmark-budgets/m11.yaml` — bounded M11 qualification profile for
-  the M11 transfer/indexed smoke fixtures plus the bounded audit C9
+- `scripts/benchmark-budgets/qualification.yaml` — bounded qualification
+  profile for the transfer/indexed smoke fixtures plus the bounded
   `BenchmarkIndexQuery` and `BenchmarkOperationsMatrix` workloads (hard
   structural/resource/index invariants, soft timing ceilings); run with
-  `make benchmark-m11`. The C9 index/query
+  `make benchmark-qualification`. The index/query
   measured smoke/full results, raw `testdata/benchmarks/index-query-*.jsonl`
   artifacts, and limits/caveats are recorded in
-  [`benchmarks.md`](benchmarks.md#indexquery-benchmark-fixtures-audit-c9-proposed-workloads)
+  [`benchmarks.md`](benchmarks.md#indexquery-benchmark-fixtures)
   and are preserved as separate evidence rather than rewriting the M6 tables
   above.
 - `scripts/check-benchmark-budgets` (`scripts/benchmarkbudgets/`) — consumes
   this JSONL schema, reports scenario/metric/observed/limit, exits nonzero on
   hard violations, and can validate configs without running benchmarks.
-- `scripts/release-check.sh` validates the smoke, full, and M11 configs on
-  every release check, runs the bounded `make benchmark-m11` profile, and
+- `scripts/release-check.sh` validates the smoke, full, and qualification
+  configs on every release check, runs the bounded
+  `make benchmark-qualification` profile, and
   optionally evaluates captured full JSONL metrics via
   `SANDMAN_BENCH_QUALIFY_METRICS` (routine release-check never runs the
   10 GiB/full suite).
@@ -858,9 +859,9 @@ smaller follow-up.
   `worker_exec_json_test.go`; benchmark entry point
   `BenchmarkOpenCommitWrites` in `internal/store/write_bench_test.go`.
 
-## Fourth-audit operation baselines (2026-12-21, sandman-hb7y)
+## Operations baselines (2026-12-21)
 
-Bounded smoke and audited full-size measurements for
+Bounded smoke and full-size measurements for
 `BenchmarkOperationsMatrix` (provenance indexes, deep check, connectors, events,
 dataset explorer, usage queries).
 
@@ -882,22 +883,22 @@ export PATH="$HOME/.local/bin:$PATH"
 export GOTOOLCHAIN=go1.26.5
 
 SANDMAN_BENCH_MODE=smoke \
-SANDMAN_BENCH_METRICS_FILE=testdata/benchmarks/fourth-audit-ops-smoke-b5ebb5a.jsonl \
-  go test . -run '^$' -bench '^BenchmarkFourthAuditOps$' \
+SANDMAN_BENCH_METRICS_FILE=testdata/benchmarks/operations-smoke-b5ebb5a.jsonl \
+  go test . -run '^$' -bench '^BenchmarkOperationsMatrix$' \
   -benchtime=1x -count=1 -timeout 3m
 
 SANDMAN_BENCH_MODE=full \
-SANDMAN_BENCH_METRICS_FILE=testdata/benchmarks/fourth-audit-ops-full-b5ebb5a.jsonl \
-  go test . -run '^$' -bench '^BenchmarkFourthAuditOps$' \
+SANDMAN_BENCH_METRICS_FILE=testdata/benchmarks/operations-full-b5ebb5a.jsonl \
+  go test . -run '^$' -bench '^BenchmarkOperationsMatrix$' \
   -benchtime=1x -count=1 -timeout 8m
 ```
 
-### Raw artifacts (fourth-audit)
+### Raw artifacts (operations)
 
 | File | Records | Contents |
 |---|---:|---|
-| `testdata/benchmarks/fourth-audit-ops-smoke-b5ebb5a.jsonl` | 6 | Smoke sizes: 200 revisions, 100 deep-check jobs, 25 connectors, 500 events, 100 dataset files, 200 usage jobs |
-| `testdata/benchmarks/fourth-audit-ops-full-b5ebb5a.jsonl` | 6 | Audited full sizes: 10k revisions, 2k deep-check jobs, 500 connectors, 10k events, 1k dataset files, 5k usage jobs |
+| `testdata/benchmarks/operations-smoke-b5ebb5a.jsonl` | 6 | Smoke sizes: 200 revisions, 100 deep-check jobs, 25 connectors, 500 events, 100 dataset files, 200 usage jobs |
+| `testdata/benchmarks/operations-full-b5ebb5a.jsonl` | 6 | Full sizes: 10k revisions, 2k deep-check jobs, 500 connectors, 10k events, 1k dataset files, 5k usage jobs |
 
 ### Measured vs estimated
 
@@ -905,7 +906,7 @@ Both smoke and audited full target sizes were measured; no full-size timing is
 extrapolated. The only estimated field is `cost_usd`, derived from measured
 wall time and the documented reference rate `SANDMAN_BENCH_COST_PER_HOUR=0.50`
 (not a provider quote). Measured summary (detailed per-sub-benchmark tables and
-caveats are in [`benchmarks.md`](benchmarks.md#fourth-audit-operation-benchmarks-m14)):
+caveats are in [`benchmarks.md`](benchmarks.md#operations-benchmarks)):
 
 | Sub-benchmark | Mode | Fixture | Measured `op_ms` | Measured latency p95 ms | Measured `peak_rss_mb` | Measured `op_alloc_mb` | Estimated `cost_usd` |
 |---|---|---|---:|---:|---:|---:|---:|
@@ -923,7 +924,7 @@ caveats are in [`benchmarks.md`](benchmarks.md#fourth-audit-operation-benchmarks
 | `usage_queries` | full | 5,000 jobs, 6 requests | 913.498 | 305.759 | 178.83 | 173.663 | 0.0001269 |
 
 Budget rules for all six workloads were added to
-`scripts/benchmark-budgets/{smoke,full,m11}.yaml` using these measured
+`scripts/benchmark-budgets/{smoke,full,qualification}.yaml` using these measured
 single-sample baselines with smoke soft tolerances (500%), full soft
 tolerances (100%; 200% for the sub-millisecond provenance lookup), generous
 hard wall/allocation/RSS envelopes, and hard fixture-count/invariant checks.

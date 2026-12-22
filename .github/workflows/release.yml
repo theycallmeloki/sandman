@@ -43,13 +43,12 @@ jobs:
       - name: Qualification matrix freshness
         run: make check-qualification-matrix
 
-  m10-qualification:
-    # Bounded M10 qualification gates block release publishing: permanent
-    # promotion, quality, and recovery C1-C8 fixtures plus
+  promotion-qualification:
+    # Bounded promotion-quality qualification gates block release publishing:
+    # permanent promotion, quality, and recovery fixtures plus
     # revision-assessment promotion, destination-policy, and operator/SDK
     # surface fixtures (docs/promotion-quality-recovery-fixtures.md). No
-    # retries or continue-on-error; a
-    # failing gate stops the release job.
+    # retries or continue-on-error; a failing gate stops the release job.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -62,19 +61,19 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: M10 correctness, revision-assessment, and promotion qualification
+      - name: Promotion-quality qualification (revision-assessment and promotion surfaces)
         timeout-minutes: 15
-        run: make qualify-m10
+        run: make qualify-promotion-quality
 
-  m11-qualification:
-    # Bounded M11 qualification gates plus the workflow invariant harness
-    # block release publishing: deep-check fixtures, backup property/
+  consistency-qualification:
+    # Bounded consistency qualification gates plus the workflow invariant
+    # harness block release publishing: deep-check fixtures, backup property/
     # fault-injection fixtures, the long-chain/boundary-fault/retained-
     # revision workflow invariant suites, contract and released-binary
-    # compatibility harnesses, the bounded M11 benchmark/budget/transfer-fault
-    # profile, and the benchmark history tool self-test. No retries or
-    # continue-on-error; a failing gate stops publishing because `release`
-    # needs this job.
+    # compatibility harnesses, the bounded qualification benchmark/budget/
+    # transfer-fault profile, and the benchmark history tool self-test. No
+    # retries or continue-on-error; a failing gate stops publishing because
+    # `release` needs this job.
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -87,9 +86,9 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: M11 deep-check, property, compatibility, and benchmark gates
+      - name: Deep-check, property, compatibility, and benchmark qualification gates
         timeout-minutes: 25
-        run: make qualify-m11
+        run: make qualify-consistency
 
       - name: Workflow invariant harness (long-chain, boundary faults, retained revisions)
         timeout-minutes: 10
@@ -100,7 +99,7 @@ jobs:
         run: make test-benchmark-history
 
   release:
-    needs: [hygiene, m10-qualification, m11-qualification]
+    needs: [hygiene, promotion-qualification, consistency-qualification]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
