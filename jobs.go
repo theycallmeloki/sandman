@@ -905,10 +905,20 @@ func (d *daemon) reconcileManagedOutputCommits() {
 		if err != nil {
 			continue
 		}
-		// Crash recovery converges any missing terminal disposition without
-		// overwriting an existing sealed record.
-		if err := d.ensureProducerDisposition(rec); err != nil {
-			log.Printf("job %s: recover producer disposition: %v", rec.ID, err)
+		cm, err := d.store.LoadCommitByID(rec.OutputCommit)
+		if err != nil {
+			cm = nil
+		}
+		openCommit := cm != nil && !cm.Finished && !client.IsTerminalManagedLifecycle(cm.Lifecycle)
+		// Crash recovery converges missing dispositions only for jobs that
+		// carry disposition anchors (new settlement contract) or whose managed
+		// output commit is still open. Historical unanchored jobs with closed
+		// outputs are left to the bounded backfill path (A4) so daemon startup
+		// does not synchronously rewrite the whole job history.
+		if rec.DispositionID != "" || rec.DispositionHash != "" || openCommit {
+			if err := d.ensureProducerDisposition(rec); err != nil {
+				log.Printf("job %s: recover producer disposition: %v", rec.ID, err)
+			}
 		}
 		pub := ""
 		if rec.Outcome != nil {
@@ -922,8 +932,7 @@ func (d *daemon) reconcileManagedOutputCommits() {
 		default:
 			continue
 		}
-		cm, err := d.store.LoadCommitByID(rec.OutputCommit)
-		if err != nil || cm == nil || cm.Finished || client.IsTerminalManagedLifecycle(cm.Lifecycle) {
+		if cm == nil || cm.Finished || client.IsTerminalManagedLifecycle(cm.Lifecycle) {
 			continue
 		}
 		if pub == client.PublicationOutcomeRetained {

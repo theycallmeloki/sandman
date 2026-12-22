@@ -523,6 +523,50 @@ func TestProducerDispositionRestartRecoveryIdempotent(t *testing.T) {
 	}
 }
 
+func TestProducerDispositionStartupRecoverySkipsLegacyClosedOutputs(t *testing.T) {
+	_, st, dir := ibNewDaemon(t)
+	if err := st.CreateRepo("legacy-out"); err != nil {
+		t.Fatal(err)
+	}
+	cm := ibCommit(t, st, "legacy-out", "master", map[string]string{"a.txt": "legacy"})
+	legacy := &jobRec{
+		ID: "job-legacy-closed", Pipeline: "legacy", State: stateFailure,
+		Reason: "datum failed", InputCommits: []string{cm.ID}, OutputCommit: cm.ID,
+		Started: now(), ExecutionStarted: now(), Finished: now(),
+		Outcome: &client.JobOutcome{
+			SchemaVersion:         client.JobOutcomeSchemaVersion,
+			Execution:             client.ExecutionOutcomeFailure,
+			DataQuality:           client.DataQualityOutcomeSkipped,
+			Publication:           client.PublicationOutcomeSuppressed,
+			OutputCommitLifecycle: client.CommitLifecycleAbandoned,
+			PublicationReason:     "legacy failure",
+		},
+	}
+	legacyDir := filepath.Join(dir, "jobs", legacy.ID)
+	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	jobBytes, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, "job.json"), jobBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	restarted := &daemon{
+		state: dir, name: "legacy-restart", store: store.New(filepath.Join(dir, "store")),
+		running: map[string]*runningJob{},
+	}
+	restarted.reconcileManagedOutputCommits()
+	entries, err := os.ReadDir(restarted.dispositionsRoot())
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatalf("read dispositions root: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("startup recovery backfilled legacy closed output: %v", entries)
+	}
+}
+
 func TestProducerDispositionDeleteJobGuardAndStateRoot(t *testing.T) {
 	entry, ok := stateinventory.Lookup(stateinventory.RootDispositions)
 	if !ok {
