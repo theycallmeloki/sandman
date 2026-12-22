@@ -268,6 +268,7 @@ requirement.
 | [Test environment and determinism](contributing/test-environment.md) | Current | Environment assumptions and determinism knobs for bounded verification. |
 | [Release qualification gates](contributing/release-qualification.md) | Current | Deterministic gates that must pass before a release. |
 | [Public/private boundary policy](contributing/public-private-boundary.md) | Current (active policy) | Release checklist and rules for what may enter the repository, CI logs, images, and releases. |
+| [Link and anchor checking](contributing/link-checking.md) | Current | Internal Markdown relative-link and heading-anchor checker, scope, fixes, and self-test. |
 | [Evidence and qualification levels](contributing/qualification-levels.md) | Current | Evidence ladder and L1-L6 qualification level definitions. |
 | [Feature qualification matrix](contributing/qualification-matrix.md) | Generated | Matrix mechanically derived from the qualification registry and evidence records. Do not hand-edit. |
 | [Qualification evidence](contributing/qualification-evidence.md) | Historical / evidence | Dated L3/L4 real daemon/CLI and multi-machine/mixed-version evidence records. |
@@ -330,7 +331,8 @@ procedures and approval roles live in
 - Keep generated files (`state-ownership.md`, `qualification-matrix.md`)
   synchronized from their sources instead of editing them by hand.
 - Run `scripts/check-lifecycle-docs-policy.sh --static-only` after changes that
-  touch the policy-protected lifecycle/state documents.
+  touch the policy-protected lifecycle/state documents or Markdown links; see
+  [link-checking.md](contributing/link-checking.md) for fixing failures.
 - Preserve all existing document paths unless all inbound links and external
   code/CI/script references are updated together; see the
   [docs tree reachability audit](audits/docs-tree-reachability-audit.md) for the

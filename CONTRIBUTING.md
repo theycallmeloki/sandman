@@ -71,14 +71,19 @@ Documentation checks:
 scripts/check-lifecycle-docs-policy.sh --static-only   # or: make check-lifecycle-docs-policy
 ```
 
-The deterministic lifecycle/state documentation policy gate checks the
-fixed lifecycle/state document set for existence, required anchors,
-resolving relative links, and bounded Go sync guards, and runs the
-terminology guard `scripts/check-terminology.sh` over current user docs and
-product CLI/description strings; CI runs the full gate in
-`.github/workflows/go.yml`. Narrow terminology allowlist exceptions are in
-`scripts/terminology-allowlist.txt` with rationale, owner, and removal
-condition; its self-test is `scripts/check-terminology-test.sh`.
+ The deterministic lifecycle/state documentation policy gate checks the
+ fixed lifecycle/state document set for existence, required anchors,
+ resolving relative links, and bounded Go sync guards; it also runs the
+ internal Markdown link and heading-anchor checker
+ `scripts/check-markdown-links.sh` over README, CONTRIBUTING, SECURITY,
+ `docs/`, `deploy/`, and `examples/` (see
+ [docs/contributing/link-checking.md](docs/contributing/link-checking.md) for
+ scope and fixes), and the terminology guard `scripts/check-terminology.sh`
+ over current user docs and product CLI/description strings; CI runs the full
+ gate in `.github/workflows/go.yml`. Narrow terminology allowlist exceptions
+ are in `scripts/terminology-allowlist.txt` with rationale, owner, and removal
+ condition; its self-test is `scripts/check-terminology-test.sh`. The link
+ checker self-test is `scripts/check-markdown-links-test.sh`.
 
 Current product docs and code name behavior, contracts, and versions, not
 development history (audit rounds, milestone codes, bead IDs, or process

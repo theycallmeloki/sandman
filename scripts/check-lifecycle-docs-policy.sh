@@ -4,7 +4,8 @@
 # This checks the small, fixed set of lifecycle and state-ownership documents
 # the correctness and release-qualification gates depend on:
 #   - required docs exist and are non-empty;
-#   - relative Markdown links in those docs resolve to repository files;
+#   - relative Markdown links and heading anchors across README, CONTRIBUTING,
+#     SECURITY, docs/, deploy/, and examples/ resolve (scripts/check-markdown-links.sh);
 #   - required policy anchors are documented (the bounded lifecycle CI profile
 #     and the generated state-ownership sync/regeneration command);
 #   - the deterministic terminology guard checks current user docs and product
@@ -28,7 +29,7 @@ for arg in "$@"; do
   case "$arg" in
     --static-only) static_only=1 ;;
     -h|--help)
-      sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -121,6 +122,10 @@ check_doc_links() {
 for doc in "${required_docs[@]}"; do
   [ -f "$doc" ] && check_doc_links "$doc"
 done
+
+echo "lifecycle-docs-policy: running internal Markdown link and anchor guard"
+scripts/check-markdown-links.sh \
+  || fail "internal Markdown link/anchor check failed (fix broken relative links or heading anchors; see docs/contributing/link-checking.md)"
 
 echo "lifecycle-docs-policy: running terminology guard"
 scripts/check-terminology.sh \
