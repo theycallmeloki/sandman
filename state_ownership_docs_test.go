@@ -31,6 +31,29 @@ func TestStateOwnershipOperatorDocLinks(t *testing.T) {
 	if !strings.Contains(doc, "| `"+worker.Name+"` |") {
 		t.Errorf("%s does not list declared worker-local state root %q", inventoryPath, worker.Name)
 	}
+	for _, link := range []string{
+		"](../architecture/correctness-invariants.md)",
+		"](../architecture/lifecycle-models.md)",
+	} {
+		if !strings.Contains(doc, link) {
+			t.Errorf("%s does not link product guarantee document %q", inventoryPath, link)
+		}
+	}
+
+	productGuaranteeDocs := []string{
+		"docs/architecture/correctness-invariants.md",
+		"docs/architecture/lifecycle-models.md",
+	}
+	for _, name := range productGuaranteeDocs {
+		b, err := os.ReadFile(filepath.FromSlash(name))
+		if err != nil {
+			t.Errorf("read %s: %v", name, err)
+			continue
+		}
+		if !strings.Contains(string(b), "](../operations/state-ownership.md)") {
+			t.Errorf("%s must link to %s so durable state guarantees remain discoverable", name, inventoryPath)
+		}
+	}
 
 	operatorDocs := []string{
 		"docs/operations/upgrade-recovery.md",

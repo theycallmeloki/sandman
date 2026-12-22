@@ -3,41 +3,67 @@
 #
 # This checks the small, fixed set of lifecycle and state-ownership documents
 # the correctness and release-qualification gates depend on:
-#   - required docs exist and are non-empty;
-#   - relative Markdown links and heading anchors across README, CONTRIBUTING,
-#     SECURITY, docs/, deploy/, and examples/ resolve (scripts/check-markdown-links.sh);
-#   - required policy anchors are documented (the bounded lifecycle CI profile
-#     and the generated state-ownership sync/regeneration command);
+#   - required product documents exist and are non-empty
+#     (correctness-invariants.md, lifecycle-models.md, state-ownership.md,
+#     recovery-indexes.md);
+#   - required product guarantee anchors and cross-links are documented (the
+#     bounded lifecycle CI profile, the generated state-ownership registry
+#     sync/regeneration command, and the normative guarantees/state registry
+#     cross-references);
+#   - relative Markdown links in the required docs resolve to repository files;
+#   - the internal Markdown link/anchor guard resolves relative links and
+#     heading anchors across README, CONTRIBUTING, SECURITY, docs/, deploy/,
+#     and examples/ (scripts/check-markdown-links.sh);
 #   - the deterministic terminology guard checks current user docs and product
 #     strings/CLI descriptions for development-history naming;
 #   - unless --static-only is passed, bounded Go sync/alignment guards run to
-#     keep the lifecycle models and the generated state-ownership doc in sync
-#     with their code.
+#     keep the lifecycle models, state registry, state-ownership doc, and
+#     operator doc links in sync with their code.
 #
 # It intentionally checks only these documents and a few targeted in-process
 # Go packages. It never scans the full test suite, runs Docker, or executes
 # benchmarks, so unrelated work cannot make the policy flaky.
 #
-# Usage: scripts/check-lifecycle-docs-policy.sh [--static-only]
+# Usage: scripts/check-lifecycle-docs-policy.sh [--root DIR] [--static-only]
 
 set -euo pipefail
 
-cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "$script_dir/.." && pwd)"
 
 static_only=0
-for arg in "$@"; do
-  case "$arg" in
-    --static-only) static_only=1 ;;
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --static-only)
+      static_only=1
+      shift
+      ;;
+    --root)
+      [ "$#" -ge 2 ] || { echo "lifecycle-docs-policy: --root requires a path (try --help)" >&2; exit 2; }
+      root=$2
+      shift 2
+      ;;
+    --root=*)
+      root=${1#--root=}
+      shift
+      ;;
     -h|--help)
-      sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
-      echo "lifecycle-docs-policy: unknown argument: $arg (try --help)" >&2
+      echo "lifecycle-docs-policy: unknown argument: $1 (try --help)" >&2
       exit 2
       ;;
   esac
 done
+
+if [ ! -d "$root" ]; then
+  echo "lifecycle-docs-policy: root is not a directory: $root" >&2
+  exit 2
+fi
+root="$(cd "$root" && pwd)"
+cd "$root"
 
 failures=0
 fail() {
@@ -71,15 +97,41 @@ require_anchor() {
   fi
 }
 
-# Lifecycle CI profile and model/alignment suite references.
+require_link() {
+  doc=$1
+  target=$2
+  [ -f "$doc" ] || return 0
+  if ! grep -Fq -- "]($target)" "$doc"; then
+    fail "$doc no longer links required product policy document: $target"
+  fi
+}
+
+# Lifecycle CI profile, model/alignment suite, and normative contract links.
 require_anchor "docs/architecture/lifecycle-models.md" "make test-lifecycle"
 require_anchor "docs/architecture/lifecycle-models.md" "internal/lifecycle"
-# State-ownership generation and sync-test references.
+require_link "docs/architecture/lifecycle-models.md" "correctness-invariants.md"
+require_link "docs/architecture/lifecycle-models.md" "../operations/recovery-indexes.md"
+require_link "docs/architecture/lifecycle-models.md" "../operations/state-ownership.md"
+
+# State-ownership generation/sync references and product guarantee links.
 require_anchor "docs/operations/state-ownership.md" "TestStateOwnershipDocInSync"
 require_anchor "docs/operations/state-ownership.md" "internal/stateinventory"
-# Correctness index links to the lifecycle and historical-execution policies.
+require_link "docs/operations/state-ownership.md" "../architecture/correctness-invariants.md"
+require_link "docs/operations/state-ownership.md" "../architecture/lifecycle-models.md"
+
+# Correctness index links to the lifecycle, state-ownership, recovery, and
+# historical-execution policies plus the state-registry guards.
 require_anchor "docs/architecture/correctness-invariants.md" "lifecycle-models.md"
 require_anchor "docs/architecture/correctness-invariants.md" "historical-execution-regressions.md"
+require_anchor "docs/architecture/correctness-invariants.md" "internal/stateinventory"
+require_anchor "docs/architecture/correctness-invariants.md" "TestStateOwnershipRegistryGuard"
+require_link "docs/architecture/correctness-invariants.md" "lifecycle-models.md"
+require_link "docs/architecture/correctness-invariants.md" "../operations/state-ownership.md"
+require_link "docs/architecture/correctness-invariants.md" "../operations/recovery-indexes.md"
+require_link "docs/architecture/correctness-invariants.md" "../contributing/historical-execution-regressions.md"
+
+# Recovery/index contract links back to the normative correctness contract.
+require_link "docs/operations/recovery-indexes.md" "../architecture/correctness-invariants.md"
 
 # Link guard: only the fixed lifecycle/state documents above are scanned.
 # Fenced code blocks are skipped so shell examples are not mistaken for links.
@@ -123,12 +175,18 @@ for doc in "${required_docs[@]}"; do
   [ -f "$doc" ] && check_doc_links "$doc"
 done
 
+for checker in check-markdown-links.sh check-terminology.sh; do
+  if [ ! -x "$script_dir/$checker" ]; then
+    fail "required policy checker is missing or not executable: $script_dir/$checker"
+  fi
+done
+
 echo "lifecycle-docs-policy: running internal Markdown link and anchor guard"
-scripts/check-markdown-links.sh \
+"$script_dir/check-markdown-links.sh" --root "$root" \
   || fail "internal Markdown link/anchor check failed (fix broken relative links or heading anchors; see docs/contributing/link-checking.md)"
 
 echo "lifecycle-docs-policy: running terminology guard"
-scripts/check-terminology.sh \
+"$script_dir/check-terminology.sh" --root "$root" \
   || fail "terminology guard failed (name active product surfaces by behavior/contract/version; see docs/naming-and-archive-policy.md)"
 
 if [ "$static_only" -eq 1 ]; then
@@ -141,7 +199,7 @@ elif command -v go >/dev/null 2>&1; then
 
   echo "lifecycle-docs-policy: running state ownership registry guard"
   CGO_ENABLED=0 scripts/run-selected-tests go test -count=1 -timeout 5m . \
-    -run '^TestStateOwnershipRegistryGuard$' \
+    -run '^(TestStateOwnershipRegistryGuard|TestStateOwnershipOperatorDocLinks)$' \
     || fail "state ownership registry guard failed"
 
   echo "lifecycle-docs-policy: running lifecycle model alignment guards"

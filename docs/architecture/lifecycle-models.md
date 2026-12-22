@@ -7,9 +7,10 @@ deterministic, stateless definitions (no package-level mutable state) and are
 shared by the model tests and the generated-sequence runner added by
 `sandman-9j9.2.29`.
 
-Normative behavior remains [correctness-invariants.md](correctness-invariants.md)
-and [recovery-indexes.md](../operations/recovery-indexes.md). The model mirrors those
-guarantees; it does not replace the production state machines.
+Normative behavior remains [correctness-invariants.md](correctness-invariants.md),
+[recovery-indexes.md](../operations/recovery-indexes.md), and durable state
+ownership in [state-ownership.md](../operations/state-ownership.md). The model
+mirrors those guarantees; it does not replace the production state machines.
 
 ## Harness shape
 
