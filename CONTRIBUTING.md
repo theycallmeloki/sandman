@@ -95,7 +95,10 @@ naming patterns, archive boundary, migration rules, and review checklist,
 capability maturity labels and the inline `Status:` metadata convention, and
 [docs/contributing/documentation-history-policy.md](docs/contributing/documentation-history-policy.md)
 for separating current guarantees from historical records, extracting lasting
-guarantees and ADRs, and archive-linking rules.
+guarantees and ADRs, and archive-linking rules. Closure criteria, required
+verification, current status, and remaining dependencies for previously partial
+correctness areas are recorded in
+[docs/contributing/closure-criteria.md](docs/contributing/closure-criteria.md).
 
 Public/private boundary: Sandman is a generic public control plane. Private
 business logic, pipeline specs and data, credentials, customer or supplier

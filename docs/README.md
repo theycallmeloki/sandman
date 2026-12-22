@@ -276,6 +276,7 @@ requirement.
 | [Public/private boundary policy](contributing/public-private-boundary.md) | Current (active policy) | Release checklist and rules for what may enter the repository, CI logs, images, and releases. |
 | [Documentation history and archive policy](contributing/documentation-history-policy.md) | Stable (active policy) | Separation of current documentation from historical/archived records, extraction into current guarantees and ADRs, and review/migration rules. |
 | [Link and anchor checking](contributing/link-checking.md) | Current | Internal Markdown relative-link and heading-anchor checker, scope, fixes, and self-test. |
+| [Closure criteria](contributing/closure-criteria.md) | Current (policy) | Active closure criteria, status, required verification, failure conditions, and remaining dependencies for managed producer deletion/promotion protection and the moving release compatibility matrix. |
 | [Evidence and qualification levels](contributing/qualification-levels.md) | Current | Evidence ladder and L1-L6 qualification level definitions. |
 | [Feature qualification matrix](contributing/qualification-matrix.md) | Generated | Matrix mechanically derived from the qualification registry and evidence records. Do not hand-edit. |
 | [Qualification evidence](contributing/qualification-evidence.md) | Historical / evidence | Dated L3/L4 real daemon/CLI and multi-machine/mixed-version evidence records. |
