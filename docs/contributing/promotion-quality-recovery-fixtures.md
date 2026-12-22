@@ -27,6 +27,11 @@ suites. They do not require Docker, Kubernetes, network access, or external
 services. `-count=1` defeats the test cache, so a cached pass cannot hide a
 regression.
 
+The canonical invariant-to-test and qualification-gate index for the whole
+tree is [`regression-coverage-map.md`](regression-coverage-map.md); this page
+remains the detailed fixture map for promotion, quality, recovery, revision
+assessment, and qualification surfaces.
+
 ## Commands
 
 ```sh
@@ -109,6 +114,13 @@ therefore `make qualify-promotion-quality`):
 | Pure destination environment policy resolves defaults/floors, `allowEmpty`, `requireContracts`, and override authorization; HTTP plan/apply enforce `promotion_override_not_allowed` and record policy source/override evidence. | `TestDestinationPromotionPolicyMatrix`, `TestPromotionAssessmentEligibilityMatrix` | `internal/promotion/policy_test.go`; `TestPromotionDestinationPolicyMatrix` in `promotion_policy_matrix_test.go` |
 | Job inspect, explain job, and explain commit expose bounded persisted/legacy/absent/external/aggregate assessment summaries without silently substituting a derived decision for a referenced missing/corrupt/mismatched record. | `TestRevisionAssessmentInspectExplainPersisted`, `TestRevisionAssessmentInspectExplainLegacyAbsenceAndUnavailable`, `TestRevisionAssessmentExplainCommitExternalAndAggregate` | `assessment_surfaces_test.go` |
 | CLI and Go SDK render the additive assessment summary JSON shape, human absence line, and redact credential-shaped sentinel values in assessment reasons/messages. | `TestJobInspectRevisionAssessmentCLI`, `TestRevisionAssessmentCLIRedaction`, `TestRevisionAssessmentSummaryJSONShape` | `internal/cli/assessment_test.go`, `client/assessment_test.go` |
+
+Note: `make test-revision-assessment-surfaces` currently matches
+`TestRevisionAssessment.*` and the listed promotion/destination-policy names;
+`TestJobInspectRevisionAssessmentCLI` does not match that bounded selector and
+runs in the full unit suite until the selector or test-name follow-up lands.
+See the selector-gap notes in
+[`regression-coverage-map.md`](regression-coverage-map.md).
 
 ## Boundaries
 

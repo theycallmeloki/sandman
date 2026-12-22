@@ -23,7 +23,10 @@ ingest -> train -> validate -> promote -> backfill -> replay
 
 It is the long-chain workflow invariant gate for the consistency
 qualification set. A failure names the stage (`workflow invariant stage
-"<stage>"`) and the broken invariant.
+"<stage>"`) and the broken invariant. The canonical invariant-to-test and
+qualification-gate index is
+[`regression-coverage-map.md`](regression-coverage-map.md); this page remains
+the detailed harness and stage-invariant map.
 
 ## Command
 

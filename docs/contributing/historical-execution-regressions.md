@@ -12,6 +12,11 @@ identifies the finding/interaction and its invariant directly in
 deeper coverage (listed below) and continue to run in the normal
 `go test . ./internal/...` paths.
 
+The canonical invariant-to-test and qualification-gate index for the whole
+tree is [`regression-coverage-map.md`](regression-coverage-map.md); this page
+remains the detailed cross-feature matrix, fixture evidence, and explicit
+boundary map for historical execution.
+
 ## Commands and CI
 
 ```sh
@@ -60,13 +65,15 @@ and currently runs in under a second locally.
 
 ## Explicit boundaries
 
-- **Branch promotion command:** no user-facing `promote` command exists yet.
-  Combination 11 exercises the existing primitives that a future
-  command will call: `createBranch` retargeting to a finished revision (with
-  its durable delivery/trigger path) and the durable delivery promotion
-  primitive (`commitDelivery.Promoted()` via `notifyCommit`, moving a
-  suppressed record to pending/delivering and delivering exactly once).
-  `internal/publication` unit coverage of `Record.Promoted()` remains
+- **Branch promotion command:** the user-facing `sandman promote` command
+  (`plan`, `apply`, `rollback`, `inspect`, `list`, and approvals) is the
+  current product surface ([`promotion.md`](../guides/promotion.md)).
+  Combination 11 exercises the branch-retarget/delivery interaction beneath
+  promotion: `createBranch`/`RetargetBranch` to a finished revision (with its
+  durable delivery/trigger path) and the durable delivery promotion primitive
+  (`commitDelivery.Promoted()` via `notifyCommit`, moving a suppressed record
+  to pending/delivering and delivering exactly once). `internal/publication`
+  unit coverage of `Record.Promoted()` remains
   `TestRecordPromoteBeginComplete`.
 - **B9 and B10:** backfill scaling (B9) and persistent-state ownership (B10)
   are covered in their own suites and are intentionally not duplicated here.
