@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="440" viewBox="0 0 920 440" role="img" aria-label="Terminal demo: sandman init, validate, and dev --once produce a versioned output commit">
+  <rect width="920" height="440" rx="12" fill="#111827"/>
+  <rect x="0" y="0" width="920" height="36" rx="12" fill="#1f2937"/>
+  <rect x="0" y="24" width="920" height="12" fill="#1f2937"/>
+  <circle cx="22" cy="18" r="6" fill="#ef4444"/>
+  <circle cx="42" cy="18" r="6" fill="#f59e0b"/>
+  <circle cx="62" cy="18" r="6" fill="#22c55e"/>
+  <text x="460" y="24" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" fill="#9ca3af">sandman local first run</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" fill="#e5e7eb">
+    <text x="28" y="78"><tspan fill="#93c5fd">$</tspan> sandman init python-etl python-etl-demo</text>
+    <text x="28" y="106" fill="#9ca3af">Initialized python-etl project python-etl-demo</text>
+    <text x="28" y="142"><tspan fill="#93c5fd">$</tspan> cd python-etl-demo</text>
+    <text x="28" y="178"><tspan fill="#93c5fd">$</tspan> sandman validate sandman.yaml</text>
+    <text x="28" y="206" fill="#a7f3d0">ok: sandman.yaml (1 project, 1 pipeline, offline)</text>
+    <text x="28" y="242"><tspan fill="#93c5fd">$</tspan> sandman dev --once</text>
+    <text x="28" y="270" fill="#9ca3af">phase 5/6 run: executing primary pipeline transform</text>
+    <text x="28" y="298" fill="#a7f3d0">job: &lt;job-id&gt; transform success output=&lt;output-commit&gt;</text>
+    <text x="28" y="326" fill="#a7f3d0">output: transform@master files=clean.csv, summary.json</text>
+    <text x="28" y="354" fill="#9ca3af">state: .sandman/dev/state  logs: .sandman/dev/logs</text>
+    <text x="28" y="398" fill="#fcd34d">Isolated loopback daemon + cpu worker; no cluster or database.</text>
+  </g>
+</svg>

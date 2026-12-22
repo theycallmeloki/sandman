@@ -94,3 +94,20 @@ with `scripts/rollout-rollback-drill.sh` or
    refuses incompatible peers with HTTP 426 and warns on supported skew, so
    stop the rollout if workers register with compatibility warnings or
    refusals.
+
+## Rolling the binary fleet
+
+For a non-Kubernetes fleet, run `sandman update` per node, workers first,
+the daemon last (its restart is a brief control-plane blip that workers'
+heartbeats ride through). An update replaces the file, not the running
+process: the daemon keeps executing the old build (and `sandman status`
+reports its version) until it is restarted (`systemctl restart sandman` on
+Linux, `launchctl kickstart -k gui/$(id -u)/dev.sandman.daemon` on macOS).
+
+Update workers one at a time, verify they rejoin with the expected version
+(`sandman nodes --json` and `sandman status`), then update and restart the
+daemon. If an update introduces a compatibility warning or refusal, stop and
+follow the rollback sequence above. An optional companion checkout may ship
+a script that walks a fixed fleet manifest over ssh, restarts each unit only
+when an update was installed, and prints the final fleet view; the core
+procedure is the per-node update order above.

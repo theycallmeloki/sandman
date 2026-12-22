@@ -1,0 +1,266 @@
+# Installation and fleet setup
+
+Sandman ships as one static binary (`CGO_ENABLED=0`). This page covers
+building and installing it, running the daemon and workers, macOS
+(Apple Silicon) specifics, GPU prerequisites, ports and state directories,
+and updating binaries. For the local-first first run, see
+[quickstart.md](quickstart.md).
+
+## Requirements
+
+- Linux or macOS (Apple Silicon or Intel).
+- Docker CLI and daemon for container execution.
+- A trusted private LAN for multi-machine use. Distributed workers need an
+  address the control plane can dial; cross-subnet hosts can be pinned with
+  `sandman attach <name> <addr>`.
+- Declared pipeline images available locally or pullable from a registry;
+  `sandman init`, `validate`, and `dev` do not pull arbitrarily on a cold
+  host without network access.
+
+No Kubernetes, external database, message broker, or cloud account is
+required for the core workflow. One daemon per LAN is the normal shape.
+
+## Build and install the daemon
+
+```sh
+make build                # or: CGO_ENABLED=0 go build -o sandman .
+sudo make install         # binary + systemd units on Linux
+sudo systemctl enable --now sandman
+```
+
+`make install` installs the binary plus both systemd units
+(`sandman.service`, `sandman-worker.service`), so a node can switch roles
+without reinstalling; `make install daemon` and `make install worker` only
+pick the enable hint. If your Go lives outside root's `secure_path`, pass
+it: `sudo make GO=$HOME/sdk/go/bin/go install`.
+
+On macOS the same target writes per-user launchd agents under `$HOME` and
+needs no sudo (see [macOS (Apple Silicon)](#macos-apple-silicon)):
+
+```sh
+make install daemon
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.sandman.daemon.plist
+```
+
+The node advertises `_sandman._tcp` and browses for peers at boot, so it
+joins the fleet without registration. By default the daemon binds TCP
+`:4242` and owns the Docker socket. State lives under `/var/lib/sandman`
+on Linux and `~/Library/Application Support/sandman` on macOS; `-state` or
+`$SANDMAN_STATE` overrides it. Keep `4242` and worker exec ports private to
+the fabric (the default worker exec endpoint is `9595`; `-port` changes it).
+
+## Verify remote execution
+
+Once another daemon is visible, direct peer execution behaves like `ssh`
+with containers:
+
+```sh
+sandman nodes
+sandman run b2 -- alpine echo "hello from b2"
+```
+
+`run` streams stdin through, streams stdout/stderr live, turns Ctrl-C into
+SIGINT on the remote container (twice = SIGKILL), and returns the
+container's exit code verbatim:
+
+```sh
+sandman run b2 -- alpine sh -c 'exit 7'; echo $?    # 7
+```
+
+The container is ephemeral: no repository commit, provenance record, or
+automatic retry. `sandman run <node>` speaks the job protocol served by a
+daemon. A worker's endpoint answers the placement API instead; target a
+worker ad hoc with `sandman run --worker <name>`. Work on a worker is placed
+by a pipeline carrying that worker's placement label, or run ad hoc with
+`run --worker`. See [cli-reference.md](cli-reference.md) for the full verb
+inventory and [architecture.md](architecture.md) for the protocol.
+
+## Adding an execution worker
+
+A worker runs containers for your control plane. It needs Docker and a
+trusted LAN. The install script fetches missing `make`/`curl` and fills in
+worker name (hostname), exec port, advertise address, and control plane
+discovery via mDNS:
+
+```sh
+curl -sSL https://raw.githubusercontent.com/theycallmeloki/sandman/main/install.sh | sh
+```
+
+The worker's systemd unit is written with these values baked in; edit
+`/etc/systemd/system/sandman-worker.service` and run `systemctl restart
+sandman-worker` to change them. On macOS the same script writes
+`~/Library/LaunchAgents/dev.sandman.worker.plist`, loads it with
+`launchctl`, and needs no root. Set `CONTROL` to skip discovery:
+
+```sh
+CONTROL=http://192.168.1.147:4242 \
+  curl -sSL https://raw.githubusercontent.com/theycallmeloki/sandman/main/install.sh | sh
+```
+
+Manual equivalent:
+
+```sh
+sandman worker -name <host> -port <n> -advertise <host:port> \
+  -control <url> -label <label> -gpu <index>
+```
+
+- `-port 0` (the default) binds an ephemeral exec port; `-advertise` is
+  required for placement on a remote host and binds the exec endpoint on
+  all interfaces.
+- `-label` and `-gpu` are repeatable. `-gpu` limits which detected NVIDIA
+  devices the worker makes schedulable (default: every GPU `nvidia-smi`
+  reports).
+- `SANDMAN_WORKER_TOKEN` is a shared secret for worker registration and
+  `/exec`. Set it on both the daemon and every worker whenever `-advertise`
+  makes `/exec` reachable off-host. Without it the endpoint is
+  unauthenticated. See [authentication.md](security/authentication.md#worker-token-optional-default-off).
+
+See [worker-placement.md](worker-placement.md) for placement labels,
+resource requests, scoring, and `explain`.
+
+## macOS (Apple Silicon)
+
+Everything the daemon, worker, CLI, and dashboard do on Linux works on
+macOS; only OS-shaped pieces differ. Install with no root: the binary goes
+in `~/.local/bin/sandman`, state in `~/Library/Application Support/sandman`,
+and the service in `~/Library/LaunchAgents` (Docker Desktop is per-user
+anyway):
+
+```sh
+make install daemon
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.sandman.daemon.plist
+```
+
+Docker Desktop must be installed and started once before that: the first
+launch installs its privileged helper and populates `~/.docker/bin`, where
+its CLI lives on a Mac with no other docker client. The agent is written
+with that directory on its `PATH` (plus `/usr/local/bin` and Homebrew's
+`/opt/homebrew/bin`), because a LaunchAgent never reads `~/.zprofile` and
+every job is launched through the docker CLI. Without it the daemon starts,
+advertises over mDNS, reports `docker=?` in its log, and fails every job it
+places. Docker Desktop must be running whenever the node is; keep its File
+Sharing list on the defaults (`/Users` shared) or job bind mounts come up
+empty.
+
+Re-running the install over a loaded agent needs a bootout first
+(`launchctl bootout gui/$(id -u)/dev.sandman.daemon`); `make uninstall`
+does both. Logs go to `~/Library/Logs/sandman/daemon.log`: launchd has no
+journal, so the agent writes `StandardOutPath`/`StandardErrorPath` with the
+`PATH` above. `make install worker` and `install.sh` do the same for the
+worker, with its flags baked into `ProgramArguments`.
+
+Three surprises await a first macOS node:
+
+- **The agent is per-user, so it starts at login.** There is no root daemon
+  and no `/Library/LaunchDaemons` equivalent: a Mac at the login window runs
+  nothing and advertises nothing. `launchctl print
+  gui/$(id -u)/dev.sandman.daemon` checks that it is up.
+- **The application firewall has to allow it.** The daemon binds `:4242` on
+  every interface, so with the macOS application firewall enabled (Settings
+  → Network → Firewall) `sandman` needs incoming connections allowed, or the
+  fleet cannot reach the node while local commands still work. macOS may
+  also ask for permission to find devices on the local network, which is
+  what mDNS discovery uses.
+- **Nothing needs signing or un-quarantining.** A locally built binary has
+  no quarantine flag, and the release asset is fetched by `curl` or Go's
+  HTTP client rather than a browser, so Gatekeeper never blocks it.
+
+Why the paths move: every job's input, scratch, and output directories are
+bind-mounted into a container from under the state directory, and Docker
+Desktop shares only a few host paths with its VM (`/Users`, `/Volumes`,
+`/private`, `/tmp`). Under `/var/lib` those mounts come up empty, so the
+transform would see no input and write output the daemon never observes.
+`~/Library/Application Support/sandman` is both user-owned and shared, so
+the mounts work. On either OS `-state <dir>` or `$SANDMAN_STATE` overrides
+the default, which is how a node keeps state on a scratch volume.
+
+What is different on macOS:
+
+- **No GPU placement.** There is no NVIDIA driver or container runtime on
+  Apple Silicon, so a worker advertises no GPUs and a pipeline that requests
+  one is reported unplaceable rather than silently run on the CPU (the same
+  behaviour as any Linux host without a driver).
+- **No host CPU utilization.** `/proc/stat` has no cheap macOS equivalent:
+  `sysctl kern.cp_time` is gone on modern macOS, and the Mach route needs
+  cgo, which the static release build forbids. `sandman stats` and the
+  dashboard report memory figures but leave cpu-busy at zero. Job execution
+  is unaffected.
+- **Container I/O crosses the Docker Desktop VM.** Correctness is the same;
+  per-datum throughput is lower than native Linux docker, and the gap grows
+  with the number of files a datum touches.
+- **Images need an arm64 manifest.** A user-supplied amd64-only image fails
+  as a provisioning error, since the spec has no `--platform` override.
+- **Memory requests are advisory.** `--memory` and `--cpus` limits apply,
+  but Docker Desktop does not enforce `--memory-reservation`.
+- **The state directory's filesystem decides which names can coexist.**
+  macOS's default APFS volume is case-insensitive: there `Data.txt` and
+  `data.txt` are one file, though they are two distinct paths in the store.
+  A repo, pipeline, secret, or tag whose name differs only in case from an
+  existing one is refused with an error naming the existing entry, and a
+  commit refuses a path that differs only in case from another path of the
+  same revision. Both are accepted on a case-sensitive volume, so Linux
+  behavior is unchanged. One case cannot be caught before it happens: a
+  transform that writes both `OUT/Result.txt` and `OUT/result.txt` writes
+  them onto a single host file, so the second replaces the first and the
+  output commit carries only one. Name such outputs distinctly, or run the
+  node with `-state` on a case-sensitive volume.
+- **mDNS shares UDP 5353 with the system responder.** If discovery seems
+  unreliable on a host, `sandman attach <name> <addr>` pins a peer
+  statically; discovery is never a hard dependency, since the registry also
+  converges over TCP.
+
+## GPUs
+
+GPU work is a counted resource on the same registry. A label can only say
+"this host has GPUs"; it cannot say "this job gets one of two, exclusively".
+A worker advertises its devices (`nvidia-smi` at startup: index, name,
+memory) with its registration, and a pipeline requests them in the spec:
+
+```json
+{
+  "transform": {
+    "image": "nvidia/cuda:12.4.1-base-ubuntu22.04",
+    "cmd": ["nvidia-smi", "-L"],
+    "resourceRequests": {"gpu": 1}
+  },
+  "parallelism": {"constant": 1}
+}
+```
+
+The control plane allocates **specific device indices** from a live host
+with enough free devices (never `--gpus all`), and the job's containers see
+exactly their own device (`--gpus device=0`, per pool worker). The
+reservation is the pool's ceiling: `parallelism` 2 with 1 GPU per datum
+holds 2 devices for the job's lifetime, and parallel pipelines each get
+their own device. GPU placement composes with labels (`placement` still
+pins the machine class; `-gpu <index>` on the worker filters which of its
+devices are schedulable, e.g. reserving one GPU for another workload). Like
+an unsatisfiable label, a GPU request no host can satisfy surfaces as the
+pipeline's crashed state naming the missing capacity, with no silent
+fallback. GPU work requires a registered execution host: a local (unplaced)
+run requesting GPUs fails provisioning explicitly. The fleet view shows
+each host's devices with their allocation state.
+
+## Updating the binary
+
+- **Self-update:** `sandman update` checks GitHub releases and installs the
+  latest published build over the binary that is running (so an install
+  outside `/usr/local/bin`, such as a macOS `~/.local/bin` or a Homebrew
+  prefix, updates in place rather than growing a second copy); `--check`
+  reports without installing. `$SANDMAN_UPDATE_PATH` overrides the target.
+- **Release install:** `sudo make install-release VERSION=<version>` (no
+  leading `v`) installs the newest published release binary instead of
+  building, with no Go toolchain needed on the target. The download goes to
+  a private mktemp dir and is checksum-verified before install.
+- **From source:** `sudo make install` builds and installs the binary plus
+  both systemd units. On macOS the same target writes launchd agents under
+  `$HOME` and needs no sudo.
+
+An update replaces the file, not the running process: the daemon keeps
+executing the old build (and `sandman status` reports its version) until it
+is restarted (`systemctl restart sandman` on Linux, `launchctl kickstart -k
+gui/$(id -u)/dev.sandman.daemon` on macOS). When rolling a fleet, update and
+restart workers first, then the daemon last (its restart is a brief
+control-plane blip that workers' heartbeats ride through). See
+[rolling-upgrades.md](rolling-upgrades.md) and
+[upgrade-recovery.md](upgrade-recovery.md) for fleet rollout and recovery.

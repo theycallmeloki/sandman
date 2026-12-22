@@ -20,7 +20,7 @@
   [`promotion.md`](promotion.md),
   [`qualification-matrix.md`](qualification-matrix.md),
   [`json-contracts.md`](json-contracts.md),
-  [`README.md`](../README.md#authentication-modes-and-project-scoped-roles-optional)
+  [`authentication.md`](security/authentication.md#authentication-modes-and-project-scoped-roles-optional)
 
 ## Summary and decision
 
@@ -125,7 +125,7 @@ some boundary docs still describing all identity/RBAC work as deferred):
   `service-account`, `token`, `session`); `main.go` and `client/client.go`
   support Bearer tokens and secret-free token env/file flags. The README
   documents the modes and states that OIDC login and the interactive session
-  UI are deferred ([README.md](../README.md#authentication-modes-and-project-scoped-roles-optional)).
+  UI are deferred ([authentication.md](security/authentication.md#authentication-modes-and-project-scoped-roles-optional)).
 - `identity_access_test.go` covers project-scoped authorization, token
   lifecycle/rotation/revocation, legacy/disabled compatibility, audit
   attribution and redaction, and identity state migration/backup/reset.
