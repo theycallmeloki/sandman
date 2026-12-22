@@ -19,6 +19,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/assessment"
+	"sandman/internal/disposition"
 	"sandman/internal/promotion"
 	"sandman/internal/provenance"
 	"sandman/internal/quality"
@@ -554,6 +555,8 @@ func (d *daemon) promotionProvenance(sourceRec *store.CommitRec) (client.Promoti
 		ProducerJobs:       []client.PromotionProducerJob{},
 		Unavailable:        []client.PromotionGap{},
 	}
+	scan := d.scanPromotionDispositions(sourceRec.Repo, sourceRec.ID)
+	managedSource := promotionSourceManaged(sourceRec, scan)
 	gaps := []client.PromotionGap{}
 	addGap := func(item, id, pipeline, reason string) {
 		gaps = append(gaps, client.PromotionGap{Item: item, ID: id, Pipeline: pipeline, Reason: reason})
@@ -595,6 +598,25 @@ func (d *daemon) promotionProvenance(sourceRec *store.CommitRec) (client.Promoti
 	}
 	if sourceRec.ManagedJobID != "" {
 		candidateSet[sourceRec.ManagedJobID] = true
+	}
+	if managedSource {
+		for _, rec := range scan.Valid {
+			if id := dispositionRecordJobID(rec); id != "" {
+				candidateSet[id] = true
+			}
+		}
+		for _, issue := range scan.Issues {
+			if issue.JobID != "" {
+				candidateSet[issue.JobID] = true
+			}
+		}
+		if len(candidateSet) == 0 {
+			id := sourceRec.ManagedJobID
+			if id == "" {
+				id = sourceRec.ID
+			}
+			candidateSet[id] = true
+		}
 	}
 	candidates := make([]string, 0, len(candidateSet))
 	for id := range candidateSet {
@@ -693,29 +715,113 @@ func (d *daemon) promotionProvenance(sourceRec *store.CommitRec) (client.Promoti
 		if rec.Quality != nil {
 			qualitySummaryState = rec.Quality.State
 		}
-		prov.ProducerJobs = append(prov.ProducerJobs, client.PromotionProducerJob{
-			JobID:                jobID,
-			Pipeline:             rec.Pipeline,
-			PipelineVersion:      rec.Version,
-			SpecCommit:           rec.SpecCommit,
-			ExecutionPlanHash:    planHash,
-			ExecutionIdentityKey: execIdentityKey,
-			ManifestID:           manifestID,
-			ManifestAvailable:    manifestAvailable,
-			State:                rec.State,
-			OutputCommit:         rec.OutputCommit,
-			Image:                image,
-			ImageDigest:          digest,
-			InputBindings:        bindings,
-			InputCommits:         inputCommits,
-			Finished:             rec.Finished,
-			Datums:               promotionDatumCounts(rec),
-			PartialOutput:        promotionProducerPartialOutput(rec),
-			Eligible:             true,
-			BlockingReasons:      []string{},
-			QualityState:         qualitySummaryState,
-			QualityContract:      promotionQualityContract(rec.QualityContract),
-		})
+		pj := client.PromotionProducerJob{
+			JobID:                   jobID,
+			Pipeline:                rec.Pipeline,
+			PipelineVersion:         rec.Version,
+			SpecCommit:              rec.SpecCommit,
+			ExecutionPlanHash:       planHash,
+			ExecutionIdentityKey:    execIdentityKey,
+			ManifestID:              manifestID,
+			ManifestAvailable:       manifestAvailable,
+			State:                   rec.State,
+			OutputCommit:            rec.OutputCommit,
+			Image:                   image,
+			ImageDigest:             digest,
+			InputBindings:           bindings,
+			InputCommits:            inputCommits,
+			Finished:                rec.Finished,
+			Datums:                  promotionDatumCounts(rec),
+			PartialOutput:           promotionProducerPartialOutput(rec),
+			Eligible:                true,
+			BlockingReasons:         []string{},
+			QualityState:            qualitySummaryState,
+			QualityContract:         promotionQualityContract(rec.QualityContract),
+			ProducerRecordAvailable: true,
+		}
+		if managedSource {
+			recs := scan.validForJob(jobID)
+			issues := scan.issuesForJob(jobID)
+			if len(recs) == 1 && len(issues) == 0 {
+				drec := recs[0]
+				pj.DispositionID = drec.ID
+				pj.DispositionHash = drec.RecordHash
+				pj.DispositionSource = drec.Source
+				pj.DispositionCompleteness = drec.Completeness
+				pj.DispositionOwnership = drec.Ownership
+				if (rec.DispositionID != "" && rec.DispositionID != drec.ID) ||
+					(rec.DispositionHash != "" && rec.DispositionHash != drec.RecordHash) {
+					addGap("producer_disposition", jobID, rec.Pipeline, "job disposition anchors do not match the durable producer disposition")
+				}
+			} else {
+				pj.DispositionSource = "missing"
+				pj.DispositionCompleteness = disposition.CompletenessUnknown
+				pj.DispositionOwnership = disposition.OwnershipManaged
+			}
+		}
+		prov.ProducerJobs = append(prov.ProducerJobs, pj)
+	}
+	if managedSource {
+		for _, jobID := range candidates {
+			if jobID == "" || seenProducerJobs[jobID] {
+				continue
+			}
+			recs := scan.validForJob(jobID)
+			issues := scan.issuesForJob(jobID)
+			if len(recs) == 1 && len(issues) == 0 {
+				drec := recs[0]
+				pj := d.dispositionSynthesizedProducer(drec, sourceRec.ID)
+				addGap("job_record", jobID, pj.Pipeline, "producing job record is unavailable; durable producer disposition exists")
+				prov.ProducerJobs = append(prov.ProducerJobs, pj)
+				seenProducerJobs[jobID] = true
+				continue
+			}
+			if len(issues) > 0 {
+				issue := issues[0]
+				pj := dispositionIssueProducer(issue, sourceRec.ID)
+				addGap("producer_disposition", jobID, pj.Pipeline, issue.Code+": "+issue.Reason)
+				prov.ProducerJobs = append(prov.ProducerJobs, pj)
+				seenProducerJobs[jobID] = true
+				continue
+			}
+			if len(recs) == 0 {
+				pj := client.PromotionProducerJob{
+					JobID:                   jobID,
+					Pipeline:                sourceRec.ManagedPipeline,
+					ManifestID:              "",
+					ManifestAvailable:       false,
+					State:                   stateValueMissing,
+					OutputCommit:            sourceRec.ID,
+					InputBindings:           []client.PromotionInputBinding{},
+					InputCommits:            []string{},
+					Eligible:                false,
+					BlockingReasons:         []string{},
+					DispositionSource:       "missing",
+					DispositionCompleteness: disposition.CompletenessUnknown,
+					DispositionOwnership:    disposition.OwnershipManaged,
+					ProducerRecordAvailable: false,
+				}
+				addGap("producer_disposition", jobID, sourceRec.ManagedPipeline, "required durable producer disposition is missing for managed output revision")
+				prov.ProducerJobs = append(prov.ProducerJobs, pj)
+				seenProducerJobs[jobID] = true
+			}
+		}
+		for i := range prov.ProducerJobs {
+			pj := &prov.ProducerJobs[i]
+			if !pj.ProducerRecordAvailable {
+				continue
+			}
+			issues := scan.issuesForJob(pj.JobID)
+			if len(issues) > 0 {
+				for _, issue := range issues {
+					addGap("producer_disposition", pj.JobID, pj.Pipeline, issue.Code+": "+issue.Reason)
+				}
+				continue
+			}
+			if pj.DispositionID == "" {
+				addGap("producer_disposition", pj.JobID, pj.Pipeline, "required durable producer disposition is missing for managed output revision")
+			}
+		}
 	}
 	// Retained protected quality evidence can outlive a removed job record.
 	// Never let that turn into "no producer / skipped": synthesize a blocked
@@ -750,6 +856,26 @@ func (d *daemon) promotionProvenance(sourceRec *store.CommitRec) (client.Promoti
 			QualityContract:      promotionQualityContract(c),
 		})
 	}
+	if !managedSource {
+		for _, drec := range scan.Valid {
+			if drec.Ownership != disposition.OwnershipManual {
+				continue
+			}
+			jobID := dispositionRecordJobID(drec)
+			if jobID == "" {
+				jobID = sourceRec.ID
+			}
+			if seenProducerJobs[jobID] {
+				continue
+			}
+			pj := d.dispositionSynthesizedProducer(drec, sourceRec.ID)
+			pj.Eligible = false
+			pj.BlockingReasons = []string{}
+			pj.DispositionOwnership = disposition.OwnershipManual
+			prov.ProducerJobs = append(prov.ProducerJobs, pj)
+			seenProducerJobs[jobID] = true
+		}
+	}
 	sort.Slice(prov.ProducerJobs, func(i, j int) bool {
 		if prov.ProducerJobs[i].JobID != prov.ProducerJobs[j].JobID {
 			return prov.ProducerJobs[i].JobID < prov.ProducerJobs[j].JobID
@@ -764,6 +890,8 @@ func (d *daemon) promotionProvenance(sourceRec *store.CommitRec) (client.Promoti
 // ---- validation ----
 
 func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov client.PromotionProvenance) []client.PromotionCheck {
+	scan := d.scanPromotionDispositions(sourceRec.Repo, sourceRec.ID)
+	managedSource := promotionSourceManaged(sourceRec, scan)
 	checks := []client.PromotionCheck{}
 	if len(prov.Unavailable) > 0 {
 		parts := make([]string, 0, len(prov.Unavailable))
@@ -791,12 +919,25 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 	}
 	for i := range prov.ProducerJobs {
 		pj := &prov.ProducerJobs[i]
+		if pj.DispositionOwnership == disposition.OwnershipManual &&
+			pj.DispositionSource == disposition.SourceManual && !pj.ProducerRecordAvailable {
+			// Optional read-only manual disposition summary: manual revisions
+			// remain governed by existing allowEmpty/validation policy and are
+			// never promoted to managed job eligibility by a disposition.
+			pj.Eligible = false
+			pj.BlockingReasons = []string{}
+			continue
+		}
 		summaryState := pj.QualityState
+		if summaryState == quality.OutcomeAbsentPolicy {
+			summaryState = ""
+		}
 		qualityChecked := false
 		qualityState := ""
 		currentReportHash := ""
 		reportHashAvailable := false
-		blockingCheckAdded := len(prov.Unavailable) > 0
+		blockingCheckAdded := len(prov.Unavailable) > 0 && !managedSource
+		producerCheckAdded := false
 
 		addQualityCheck := func(id string, status string, reason string, ev client.PromotionEvidence) {
 			qualityChecked = true
@@ -1070,6 +1211,7 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 			reasons = append(reasons, reason)
 		}
 		assessmentStatus := promotion.OutcomeUnavailable
+		var persistedAssessment *assessment.Assessment
 		if promotionAssessmentStateSupported(pj.State) {
 			producerAssessment, assessmentSource, assessmentLoadReason := d.loadPromotionProducerAssessment(pj)
 			if assessmentLoadReason != "" {
@@ -1094,6 +1236,7 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 				if assessmentSource == promotionAssessmentPersisted {
 					pj.AssessmentID = producerAssessment.ID
 					pj.AssessmentHash = producerAssessment.AssessmentHash
+					persistedAssessment = producerAssessment
 				}
 				for _, reason := range eval.BlockingReasons {
 					addReason(reason)
@@ -1115,6 +1258,28 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 							qualityState = quality.OutcomeMismatchedHash
 						}
 					}
+				}
+			}
+		}
+		dispositionBlocked := false
+		dispositionStatus := ""
+		dispositionDetail := ""
+		if managedSource {
+			jobForEval, _ := d.loadJobRec(pj.JobID)
+			if jobForEval != nil && jobForEval.OutputCommit != "" && jobForEval.OutputCommit != sourceRec.ID {
+				jobForEval = nil
+			}
+			if pj.ProducerRecordAvailable && jobForEval == nil {
+				pj.ProducerRecordAvailable = false
+			}
+			dBlocked, dStatus, dReasons, dDetail := d.evaluateProducerDisposition(sourceRec, scan, pj, jobForEval, persistedAssessment)
+			if dBlocked {
+				dispositionBlocked = true
+				dispositionStatus = dStatus
+				dispositionDetail = dDetail
+				eligible = false
+				for _, reason := range dReasons {
+					addReason(reason)
 				}
 			}
 		}
@@ -1160,6 +1325,9 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 			if len(reasons) > 0 {
 				detail += "; assessment reasons: " + strings.Join(reasons, ", ")
 			}
+			if dispositionDetail != "" {
+				detail += "; disposition: " + dispositionDetail
+			}
 			checks = append(checks, client.PromotionCheck{
 				ID:       "producer:" + pj.JobID,
 				Kind:     "producer",
@@ -1168,14 +1336,17 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 				Status:   status,
 				Reason:   promotionBoundReason(detail),
 				Evidence: client.PromotionEvidence{
-					JobID:        pj.JobID,
-					OutputCommit: pj.OutputCommit,
-					ManifestID:   pj.ManifestID,
-					State:        pj.State,
-					QualityState: qualityState,
+					JobID:           pj.JobID,
+					OutputCommit:    pj.OutputCommit,
+					ManifestID:      pj.ManifestID,
+					State:           pj.State,
+					QualityState:    qualityState,
+					DispositionID:   pj.DispositionID,
+					DispositionHash: pj.DispositionHash,
 				},
 			})
 			blockingCheckAdded = true
+			producerCheckAdded = true
 		}
 		if qualityState == quality.OutcomeFailed ||
 			summaryState == client.QualityStateFailed || summaryState == client.QualityStateQuarantined || summaryState == client.QualityStateQuarantineFailed {
@@ -1203,8 +1374,11 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 			eligible = false
 			addReason("manifest_missing")
 		}
-		if !eligible && !blockingCheckAdded {
+		if !eligible && !producerCheckAdded && (!blockingCheckAdded || dispositionBlocked) {
 			status := assessmentStatus
+			if dispositionBlocked && dispositionStatus != "" {
+				status = dispositionStatus
+			}
 			if status == "" || status == promotion.OutcomePassed {
 				status = promotion.OutcomeUnavailable
 			}
@@ -1212,7 +1386,10 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 			if len(reasons) > 0 {
 				detail += ": " + strings.Join(reasons, ", ")
 			}
-			if pj.State == stateSuccess && assessmentStatus == promotion.OutcomeFailed {
+			if dispositionBlocked && dispositionDetail != "" {
+				detail += "; disposition: " + dispositionDetail
+			}
+			if pj.State == stateSuccess && assessmentStatus == promotion.OutcomeFailed && !dispositionBlocked {
 				status = promotion.OutcomeFailed
 			}
 			checks = append(checks, client.PromotionCheck{
@@ -1223,13 +1400,16 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 				Status:   status,
 				Reason:   promotionBoundReason(detail),
 				Evidence: client.PromotionEvidence{
-					JobID:        pj.JobID,
-					OutputCommit: pj.OutputCommit,
-					ManifestID:   pj.ManifestID,
-					State:        pj.State,
-					QualityState: qualityState,
+					JobID:           pj.JobID,
+					OutputCommit:    pj.OutputCommit,
+					ManifestID:      pj.ManifestID,
+					State:           pj.State,
+					QualityState:    qualityState,
+					DispositionID:   pj.DispositionID,
+					DispositionHash: pj.DispositionHash,
 				},
 			})
+			blockingCheckAdded = true
 		}
 		pj.QualityState = qualityState
 		pj.Eligible = eligible
