@@ -1382,7 +1382,7 @@ redacted; exact route/command/JSON schemas belong to implementation beads.
 | Quotas/admission, disk pressure, alerts/owners | [`quotas.md`](quotas.md), [`disk-pressure.md`](disk-pressure.md), [`runbook-alerts.md`](runbook-alerts.md) |
 | State ownership/GC/backup/migrations/compatibility rules | [`state-ownership.md`](state-ownership.md), [`migrations.md`](migrations.md), [`compatibility.md`](compatibility.md), [`persistence-classification.md`](persistence-classification.md) |
 | Trusted-LAN threat model, multi-cluster trigger, no mTLS/per-principal identity currently, public/private boundary | [`security/sandman-threat-model.md`](security/sandman-threat-model.md), [`security/public-private-boundary.md`](security/public-private-boundary.md) |
-| Deep consistency/M11 backup/index evidence and qualification limits | [`adr/0007-deep-consistency-check.md`](adr/0007-deep-consistency-check.md), [`backup.md`](backup.md#m11-property-fault-injection-and-restore-qualification-gate), [`adr/0010-reverse-provenance-index.md`](adr/0010-reverse-provenance-index.md), [`qualification-matrix.md`](qualification-matrix.md) |
+| Deep consistency/M11 backup/index evidence and qualification limits | [`adr/0007-deep-consistency-check.md`](adr/0007-deep-consistency-check.md), [`backup.md`](backup.md#property-fault-injection-and-restore-qualification-gate), [`adr/0010-reverse-provenance-index.md`](adr/0010-reverse-provenance-index.md), [`qualification-matrix.md`](qualification-matrix.md) |
 
 ## Risks and mitigations
 

@@ -21,7 +21,7 @@ ingest -> train -> validate -> promote -> backfill -> replay
        -> backup -> restore -> rollback -> GC -> replay again
 ```
 
-It is the long-chain workflow invariant gate for the fourth-audit/M14
+It is the long-chain workflow invariant gate for the consistency
 qualification set. A failure names the stage (`workflow invariant stage
 "<stage>"`) and the broken invariant.
 
@@ -42,10 +42,11 @@ The same target is wired into `make release-qualify`,
 `scripts/release-check.sh` (per-gate label `workflow invariant harness
 (long-chain, boundary faults, retained revisions)`), the CI `correctness`
 job (`.github/workflows/go.yml`, 10-minute
-step timeout), the nightly `m11-qualification` job
+step timeout), the nightly `consistency-qualification` job
 (`.github/workflows/nightly.yml`), and the release workflow's
-`m11-qualification` job (`.github/workflows/release.yml`), whose `release`
-job depends on it. It is not folded into `make qualify-m11`: CI, nightly, and
+`consistency-qualification` job (`.github/workflows/release.yml`), whose
+`release` job depends on it. It is not folded into
+`make qualify-consistency`: CI, nightly, and
 release qualification each run `make test-workflow-invariants` as one
 separate step, so the three suites run once per pass and a failure blocks the
 gate with a non-zero exit and stage/invariant-labelled test output. There are

@@ -12,7 +12,7 @@ import (
 )
 
 // TestReplayFullVersionedRegressionV1V2V3 is the permanent regression for
-// the third-audit B1 finding: v1 and v2 (and v3) execute against identical
+// replay version isolation: v1 and v2 (and v3) execute against identical
 // input, overwriting the live pipeline dedup table with the newer version's
 // output. Replaying the original v1 job must execute the recorded v1
 // transform and publish v1 output — never skip via live dedup and carry

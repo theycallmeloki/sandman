@@ -146,8 +146,8 @@ Compaction runs as part of ledger transitions and is deliberately conservative:
 `TestTriggerLedgerFaultAfterEnsureDebit`, `TestTriggerLedgerFaultAfterRestore`,
 `TestTriggerRestartBeforeAndAfterRetry`, `TestTriggerLedgerWriteFailuresVisible`,
 `TestTriggerLegacyLedgerMigration`, `TestTriggerLedgerCompactionRetainsUnresolved`,
-and `TestTriggerCleanupNamingAllArtifacts` (`trigger_ledger_q9y_test.go`) pin
-the ledger contract; `trigger_durability_p1_test.go` covers crash boundaries
+and `TestTriggerCleanupNamingAllArtifacts` (`trigger_ledger_durability_test.go`) pin
+the ledger contract; `trigger_durability_test.go` covers crash boundaries
 and failed-delivery/write-failure behavior, and
 `TestPersistenceFaultTriggerLedgerWriteAndRename`
 (`persistence_fault_suite_test.go`) injects filesystem faults.
@@ -299,8 +299,8 @@ The same bounded-cost integration applies to the other operator surfaces:
 - Bounded index/query workloads are measured by `BenchmarkIndexQuery`
   (100k jobs, 10k revisions, 100-stage DAG, 1,000 consumers, 1M compare
   entries) with explicit smoke/full sizes, zero-scan/zero-rebuild invariants,
-  and smoke/full/M11 budget profiles; measured results and limits are in
-  [benchmarks.md](benchmarks.md#indexquery-benchmark-fixtures-audit-c9-proposed-workloads).
+  and smoke/full/qualification budget profiles; measured results and limits
+  are in [benchmarks.md](benchmarks.md#indexquery-benchmark-fixtures).
 - Backups capture the derived indexes/checkpoints and compacted tombstones
   recursively with the authoritative roots; verification and restore never
   use an index as authority for identity, replay, or delivery recovery.

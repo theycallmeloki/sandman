@@ -1,8 +1,8 @@
-# M11 bounded benchmark budgets — qualification gate for the M11 fixture set.
+# Bounded qualification benchmark budgets — gate for the qualification fixture set.
 #
-# The M11 benchmark gate captures bounded smoke fixtures: the transfer
+# The qualification benchmark gate captures bounded smoke fixtures: the transfer
 # qualification large-object/small-file fixtures, the indexed recovery
-# benchmarks, and the fourth-audit operation benchmarks (provenance indexes,
+# benchmarks, and the operations benchmarks (provenance indexes,
 # deep check, connectors, events, dataset explorer, usage queries).
 # Correctness, fixture-size, residue, and resource invariants are
 # hard; single-sample timing ceilings are soft (warnings) with generous hard
@@ -10,11 +10,11 @@
 # runs remain explicit opt-in measurements (docs/benchmarks.md).
 schemaVersion: 1
 profile: smoke
-title: Sandman M11 bounded benchmark budgets
+title: Sandman bounded qualification benchmark budgets
 description: >-
-  Bounded smoke-profile CI and release qualification gate for M11 transfer,
-  indexed-recovery, audit C9 index/query, and fourth-audit operation benchmark
-  fixtures. Structural invariants are hard; timing budgets are soft with hard
+  Bounded smoke-profile CI and release qualification gate for transfer,
+  indexed-recovery, index/query, and operations benchmark fixtures.
+  Structural invariants are hard; timing budgets are soft with hard
   wall/memory envelopes.
 runner:
   os: linux
@@ -25,9 +25,9 @@ runner:
   minFreeInodes: 100000
   notes:
     - "The transfer fixtures include their own storage preflight; smoke sizes (64 MiB object, 1,000 x 256 B files) are bounded and tmpfs-safe."
-    - "The index/query fixtures cover bounded smoke sizes (2,000 jobs, 200 revisions, 20 DAG stages, 50 consumers, 1,000 compare entries); the audited full sizes are opt-in."
-    - "The fourth-audit fixtures cover bounded smoke sizes (200 revisions, 100 deep-check jobs, 25 connectors, 500 events, 100 dataset files, 200 usage jobs); the audited full sizes are opt-in via SANDMAN_BENCH_MODE=full."
-    - "Run via `make benchmark-m11` or `scripts/benchmarks.sh --mode smoke --bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed|IndexQuery|FourthAuditOps)$'`."
+    - "The index/query fixtures cover bounded smoke sizes (2,000 jobs, 200 revisions, 20 DAG stages, 50 consumers, 1,000 compare entries); the full sizes are opt-in."
+    - "The operations fixtures cover bounded smoke sizes (200 revisions, 100 deep-check jobs, 25 connectors, 500 events, 100 dataset files, 200 usage jobs); the full sizes are opt-in via SANDMAN_BENCH_MODE=full."
+    - "Run via `make benchmark-qualification` or `scripts/benchmarks.sh --mode smoke --bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed|IndexQuery|OperationsMatrix)$'`."
   caveats:
     - "Single-sample timing values are noisy; soft budgets only warn. Hard envelopes catch hangs and pathological regressions."
     - "These smoke fixtures are not a substitute for the opt-in 100 GiB / 1M-file transfer or full-scale index qualification runs."
@@ -108,7 +108,7 @@ rules:
       - {metric: op_ms, op: lte, baseline: 607.489, tolerance_pct: 500, severity: soft}
       - {metric: op_ms, op: lte, value: 30000, severity: hard}
 
-  # --- Index/query audit C9 workloads (bounded smoke sizes) -----------------
+  # --- Index/query workloads (bounded smoke sizes) --------------------------
   - benchmark: BenchmarkIndexQuery/jobs
     checks:
       - {metric: jobs, op: eq, value: 2000, severity: hard}

@@ -464,7 +464,7 @@ func TestRealBudgetConfigsValidateAndCoverQualificationScenarios(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load full config: %v", err)
 	}
-	qualification, err := LoadConfig(filepath.Join("..", "benchmark-budgets", "m11.yaml"))
+	qualification, err := LoadConfig(filepath.Join("..", "benchmark-budgets", "qualification.yaml"))
 	if err != nil {
 		t.Fatalf("load qualification config: %v", err)
 	}

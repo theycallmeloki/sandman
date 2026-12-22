@@ -753,7 +753,7 @@ remains unrun; its 100k override is labeled separately.
 
 Machine-readable budgets live in `scripts/benchmark-budgets/smoke.yaml`,
 `scripts/benchmark-budgets/full.yaml`, and
-`scripts/benchmark-budgets/m11.yaml` (YAML; JSON is accepted because YAML is
+`scripts/benchmark-budgets/qualification.yaml` (YAML; JSON is accepted because YAML is
 a superset). All are evaluated by `scripts/check-benchmark-budgets` (a thin
 wrapper around `go run ./scripts/benchmarkbudgets`), which consumes the JSONL
 metrics schema documented above.
@@ -766,7 +766,7 @@ export GOTOOLCHAIN=go1.26.5
 scripts/check-benchmark-budgets --validate-config \
   --config scripts/benchmark-budgets/smoke.yaml \
   --config scripts/benchmark-budgets/full.yaml \
-  --config scripts/benchmark-budgets/m11.yaml
+  --config scripts/benchmark-budgets/qualification.yaml
 
 # Smoke CI gate: capture the bounded ~2-8 s suite and evaluate smoke budgets:
 scripts/benchmarks.sh --mode smoke --metrics /tmp/sandman-smoke.jsonl
@@ -774,19 +774,19 @@ scripts/check-benchmark-budgets \
   --config scripts/benchmark-budgets/smoke.yaml \
   --metrics /tmp/sandman-smoke.jsonl
 
-# M11 bounded benchmark qualification gate (CI, nightly, release-qualify,
-# release-check): transfer/indexed smoke fixtures plus the bounded audit C9
+# Bounded qualification benchmark gate (CI, nightly, release-qualify,
+# release-check): transfer/indexed smoke fixtures plus the bounded
 # index/query fixtures, their budget config, and the deterministic transfer
 # fault scenarios. The make target wraps the benchmark capture in a 5m
 # wall-clock timeout and removes the metrics file.
-make benchmark-m11
+make benchmark-qualification
 # Equivalent direct commands:
-SANDMAN_BENCH_MODE=smoke SANDMAN_BENCH_METRICS_FILE=/tmp/sandman-m11.jsonl \
+SANDMAN_BENCH_MODE=smoke SANDMAN_BENCH_METRICS_FILE=/tmp/sandman-qualification.jsonl \
   go test . -run '^$' \
-  -bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed|IndexQuery)$' \
+  -bench '^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed|IndexQuery|OperationsMatrix)$' \
   -benchtime=1x -count=1 -timeout 5m
-scripts/check-benchmark-budgets --config scripts/benchmark-budgets/m11.yaml \
-  --metrics /tmp/sandman-m11.jsonl
+scripts/check-benchmark-budgets --config scripts/benchmark-budgets/qualification.yaml \
+  --metrics /tmp/sandman-qualification.jsonl
 scripts/benchmarks.sh --transfer-faults
 
 # Full release qualification (opt-in, heavy; never run by routine
@@ -874,17 +874,18 @@ The checks cover all requested metrics:
 | Unbaselined | None for default smoke sizes (BackfillScaling uses post-chunked smoke medians). | `RetentionSweep` 1M is invariants-only/optional (not yet measured); TriggerRecovery 1000/10000 optional invariants only (known superlinear scan); BackfillScaling 100/1k/10k not required (100k required). |
 | Host caveats | CI runner may be slower/noisier; smoke peak RSS is process-wide. | Needs Linux, ext4 >=15% free with >5M inodes for 1M fixtures; near-full ext4 capture distorted cold startup/recovery; re-baseline on an idle runner. |
 
-The separate bounded M11 profile (`scripts/benchmark-budgets/m11.yaml`,
-`make benchmark-m11`) targets the M11 smoke fixtures
-(`BenchmarkLargeObjectTransfer`, `BenchmarkSmallFileTransfer`,
-`BenchmarkPublicationRecoveryIndexed`, `BenchmarkRepositoryStartupIndexed`),
-the bounded audit C9 `BenchmarkIndexQuery` workloads, and the bounded
-fourth-audit `BenchmarkOperationsMatrix` workloads, gates fixture
-counts/verified bytes/residue/cleanup/resource/index invariants hard, and
-keeps single-sample timing ceilings soft with generous hard envelopes. It is
-wired into `make qualify-m11`, `make release-qualify` (via `make qualify-m11`),
-`scripts/release-check.sh`, CI `correctness`, nightly, and release
-publication; heavy 100 GiB / 1M-file and full-scale runs remain opt-in.
+The separate bounded qualification profile
+(`scripts/benchmark-budgets/qualification.yaml`, `make benchmark-qualification`)
+targets the bounded smoke fixtures (`BenchmarkLargeObjectTransfer`,
+`BenchmarkSmallFileTransfer`, `BenchmarkPublicationRecoveryIndexed`,
+`BenchmarkRepositoryStartupIndexed`), the bounded `BenchmarkIndexQuery`
+workloads, and the bounded operations `BenchmarkOperationsMatrix` workloads,
+gates fixture counts/verified bytes/residue/cleanup/resource/index invariants
+hard, and keeps single-sample timing ceilings soft with generous hard
+envelopes. It is wired into `make qualify-consistency`, `make release-qualify`
+(via `make qualify-consistency`), `scripts/release-check.sh`, CI
+`correctness`, nightly, and release publication; heavy 100 GiB / 1M-file and
+full-scale runs remain opt-in.
 
 #### Capture, evaluation, and budget update process
 
@@ -905,8 +906,8 @@ publication; heavy 100 GiB / 1M-file and full-scale runs remain opt-in.
    `docs/benchmark-baselines.md` (append new provenance/date rather than
    overwriting), and keep the change with its baseline JSONL.
 4. **Validate and record**: run `scripts/check-benchmark-budgets
-   --validate-config --config smoke.yaml --config full.yaml --config m11.yaml`,
-   evaluate the new JSONL, then run the smoke and M11 gates. Commit config,
+   --validate-config --config smoke.yaml --config full.yaml --config qualification.yaml`,
+   evaluate the new JSONL, then run the smoke and qualification gates. Commit config,
    baselines, and docs together with the runner fingerprint.
 5. **Re-baseline triggers**: new hardware/CI runner class, filesystem free-space
    class change, Go/toolchain upgrade, or an approved optimization that
@@ -918,9 +919,9 @@ publication; heavy 100 GiB / 1M-file and full-scale runs remain opt-in.
 
 #### Release-check and CI wiring
 
-`scripts/release-check.sh` validates the smoke, full, and M11 budget configs
-on every run (non-flaky, no benchmark execution), and runs the bounded
-`make benchmark-m11` profile as a labeled qualification gate. Routine
+`scripts/release-check.sh` validates the smoke, full, and qualification budget
+configs on every run (non-flaky, no benchmark execution), and runs the bounded
+`make benchmark-qualification` profile as a labeled qualification gate. Routine
 release-check never runs the 10 GiB/full suite. When full metrics have been
 captured, opt in with:
 
@@ -932,10 +933,10 @@ SANDMAN_BENCH_QUALIFY_METRICS=/tmp/full-1.jsonl,/tmp/full-2.jsonl \
 Optional `SANDMAN_BENCH_QUALIFY_FAIL_SOFT=1` also fails on soft warnings. The
 smoke CI hook should run `scripts/benchmarks.sh --mode smoke --metrics ...`
 followed by `scripts/check-benchmark-budgets --config
-scripts/benchmark-budgets/smoke.yaml --metrics ...`; the M11 gate
-(`make benchmark-m11`) captures the M11 smoke fixtures (including bounded
-`BenchmarkIndexQuery` and `BenchmarkOperationsMatrix` workloads), evaluates
-`scripts/benchmark-budgets/m11.yaml`, and runs
+scripts/benchmark-budgets/smoke.yaml --metrics ...`; the qualification gate
+(`make benchmark-qualification`) captures the bounded smoke fixtures
+(including `BenchmarkIndexQuery` and `BenchmarkOperationsMatrix` workloads),
+evaluates `scripts/benchmark-budgets/qualification.yaml`, and runs
 `scripts/benchmarks.sh --transfer-faults`. Full qualification stays in a
 scheduled/release job with the full config and its captured JSONL files.
 
@@ -976,9 +977,9 @@ General caveats:
 - Do not copy thresholds from smoke evidence; record full baselines on the
   release runner first.
 
-## Index/query benchmark fixtures (audit C9 proposed workloads)
+## Index/query benchmark fixtures
 
-`BenchmarkIndexQuery` adds deterministic bounded fixtures for the audit C9
+`BenchmarkIndexQuery` adds deterministic bounded fixtures for the
 proposed index/query workloads. Like the other root benchmarks it never runs
 during a normal `go test .`; invoke it with `-bench` (and `-benchtime=1x`, as
 `scripts/benchmarks.sh` does). Each sub-benchmark drives the real HTTP handler
@@ -1017,8 +1018,8 @@ SANDMAN_BENCH_MODE=full \
   go test . -run '^$' -bench '^BenchmarkIndexQuery$' -benchtime=1x -count=1 \
   -timeout 10m
 
-# M11 bounded qualification gate now includes the smoke index/query fixtures:
-make benchmark-m11
+# Bounded qualification gate now includes the smoke index/query fixtures:
+make benchmark-qualification
 ```
 
 ### Budget profiles and resource limits
@@ -1033,8 +1034,8 @@ Rules for all five sub-benchmarks are present in all three profiles:
   (`compare` `op_ms <= 300000`, `op_alloc_mb <= 4096`,
   `peak_rss_mb <= 3072`; other workloads `op_ms <= 30000-60000`,
   `peak_rss_mb <= 1536`).
-- `scripts/benchmark-budgets/m11.yaml` and `make benchmark-m11`: bounded smoke
-  profile covering the M11 fixtures plus `BenchmarkIndexQuery`.
+- `scripts/benchmark-budgets/qualification.yaml` and `make benchmark-qualification`:
+  bounded smoke profile covering the qualification fixtures plus `BenchmarkIndexQuery`.
 
 ### Recorded measured results (2026-12-21)
 
@@ -1085,10 +1086,10 @@ Caveats and limits:
   rebuilds or historical job scans; cold index builds remain covered by their
   own startup/recovery fixtures.
 
-## Fourth-audit operation benchmarks (M14)
+## Operations benchmarks
 
 `BenchmarkOperationsMatrix` adds deterministic bounded fixtures and budget
-profiles for the fourth-audit operations: provenance index status/lookups,
+profiles for the operations workloads: provenance index status/lookups,
 deep semantic consistency check, source connector control plane, durable event
 log reads, dataset explorer pages/preview/profile, and usage reports. Like the
 other root benchmarks it is only executed with `-bench` and uses
@@ -1110,30 +1111,30 @@ profile (smoke/full: provenance 5/10, deep check 3/3, connectors 3/5, events
 5/5, dataset explorer 3/3, usage 3/3) and recorded in `samples_per_op`,
 `queries_per_sample`, `requests`, and `total_requests`. Timing is not asserted
 inside `go test`; budget configs gate fixture counts/invariants and resource
-bounds hard, with timing ceilings soft (smoke/M11) or measured-baseline soft
-plus generous hard envelopes (full).
+bounds hard, with timing ceilings soft (smoke/qualification) or
+measured-baseline soft plus generous hard envelopes (full).
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
 export GOTOOLCHAIN=go1.26.5
 
-# Bounded smoke run of the six fourth-audit workloads:
+# Bounded smoke run of the six operations workloads:
 SANDMAN_BENCH_MODE=smoke \
-SANDMAN_BENCH_METRICS_FILE=testdata/benchmarks/fourth-audit-ops-smoke-b5ebb5a.jsonl \
-  go test . -run '^$' -bench '^BenchmarkFourthAuditOps$' -benchtime=1x -count=1 -timeout 3m
+SANDMAN_BENCH_METRICS_FILE=testdata/benchmarks/operations-smoke-b5ebb5a.jsonl \
+  go test . -run '^$' -bench '^BenchmarkOperationsMatrix$' -benchtime=1x -count=1 -timeout 3m
 
-# Audited full-size run (10k revisions, 2k deep-check jobs, 500 connectors,
+# Full-size run (10k revisions, 2k deep-check jobs, 500 connectors,
 # 10k events, 1k explorer files, 5k usage jobs):
 SANDMAN_BENCH_MODE=full \
-SANDMAN_BENCH_METRICS_FILE=testdata/benchmarks/fourth-audit-ops-full-b5ebb5a.jsonl \
-  go test . -run '^$' -bench '^BenchmarkFourthAuditOps$' -benchtime=1x -count=1 -timeout 8m
+SANDMAN_BENCH_METRICS_FILE=testdata/benchmarks/operations-full-b5ebb5a.jsonl \
+  go test . -run '^$' -bench '^BenchmarkOperationsMatrix$' -benchtime=1x -count=1 -timeout 8m
 
-# Focused wrapper / bounded M11 qualification gate (includes these workloads):
-scripts/benchmarks.sh --mode smoke --bench '^BenchmarkFourthAuditOps$'
-make benchmark-m11
+# Focused wrapper / bounded qualification gate (includes these workloads):
+scripts/benchmarks.sh --mode smoke --bench '^BenchmarkOperationsMatrix$'
+make benchmark-qualification
 ```
 
-### Fourth-audit budget profiles and resource limits
+### Operations budget profiles and resource limits
 
 Rules for all six sub-benchmarks are present in all three profiles:
 
@@ -1146,21 +1147,22 @@ Rules for all six sub-benchmarks are present in all three profiles:
   and measured-baseline soft ceilings with generous hard envelopes
   (`peak_rss_mb <= 512`, deep check `op_alloc_mb <= 4096`, wall envelopes
   30-120 s).
-- `scripts/benchmark-budgets/m11.yaml` and `make benchmark-m11`: bounded smoke
-  profile covering the M11 fixtures, `BenchmarkIndexQuery`, and
+- `scripts/benchmark-budgets/qualification.yaml` and
+  `make benchmark-qualification`: bounded smoke profile covering the
+  qualification fixtures, `BenchmarkIndexQuery`, and
   `BenchmarkOperationsMatrix`.
 
-### Fourth-audit recorded measured results (2026-12-21)
+### Operations recorded measured results (2026-12-21)
 
 Captured in the worktree on Linux `7.3.0-1004-oem` x86_64, host
 `miladyos-r42`, AMD Ryzen Threadripper PRO 5955WX (32 logical CPUs), 436 GiB
 RAM, Go `go1.26.5`, `/tmp` tmpfs (the repository ext4 filesystem was 100% full
 with ~3.5 GiB free, so full-mode fixtures were captured from the worktree on
 `/tmp`, not the release ext4 runner). Base HEAD `b5ebb5a` plus the uncommitted
-fourth-audit benchmark/budget/doc changes; one benchmark process per mode,
+operations benchmark/budget/doc changes; one benchmark process per mode,
 `-benchtime=1x -count=1`, single-sample observations. Raw JSONL artifacts:
-`testdata/benchmarks/fourth-audit-ops-smoke-b5ebb5a.jsonl` (6 records) and
-`testdata/benchmarks/fourth-audit-ops-full-b5ebb5a.jsonl` (6 records). Both
+`testdata/benchmarks/operations-smoke-b5ebb5a.jsonl` (6 records) and
+`testdata/benchmarks/operations-full-b5ebb5a.jsonl` (6 records). Both
 smoke and audited full target sizes were measured; no full-size values are
 extrapolated. `cost_usd` remains an estimate derived from measured wall time ×
 the reference `SANDMAN_BENCH_COST_PER_HOUR=0.50` rate (not a provider quote).
