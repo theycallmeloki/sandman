@@ -10,7 +10,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"math"
 	"path"
 	"sort"
 	"strconv"
@@ -22,25 +21,7 @@ import (
 
 func Evaluate(in Input) client.ContractReport {
 	if in.Contract == nil {
-		now := time.Now().UTC()
-		if !in.EvaluationTime.IsZero() {
-			now = in.EvaluationTime.UTC()
-		}
-		return client.ContractReport{
-			SchemaVersion: 1,
-			Contract:      in.ContractRef,
-			Revision:      in.Revision,
-			PathGlob:      in.PathGlob,
-			Baseline:      nil,
-			EvaluatedAt:   now.Format(time.RFC3339Nano),
-			Outcome:       "unavailable",
-			Checks:        []client.ContractCheckResult{},
-			Findings:      []client.ContractFinding{},
-			Metrics:       []client.ContractMetric{},
-			Gaps:          []client.ContractGap{{Code: "evaluator_unavailable", Subject: "contract", Message: "contract document is unavailable"}},
-			Complete:      false,
-			Truncated:     false,
-		}
+		return unavailableReport(in)
 	}
 	doc := in.Contract
 	now := time.Now().UTC()
@@ -217,288 +198,52 @@ func Evaluate(in Input) client.ContractReport {
 		}
 	}
 	_ = bytesBudgetExceeded
-	formatFindings := 0
-	for _, f := range ev.findings[formatFindingsStart:] {
-		if f.Kind == "format" {
-			formatFindings++
-		}
-	}
-	formatStatus := "passed"
-	if formatFindings > 0 {
-		formatStatus = "failed"
-	}
-	if formatUnavailable || ev.hasGap("no_matching_files", "") || ev.hasGap("format_unreadable", "") || ev.hasGap("evaluation_truncated", "") {
-		if formatStatus != "failed" {
-			formatStatus = "unavailable"
-		}
-	}
-	// Extension/dialect mismatches are format failures even if recorded above.
-	if len(selected) == 0 {
-		formatStatus = "unavailable"
-	}
+	formatStatus := resolveFormatStatus(ev, formatFindingsStart, formatUnavailable, len(selected))
 
 	// ---- schema check ----
 	schemaFindingsStart := len(ev.findings)
-	schemaStatus := "passed"
+	schemaStatus := schemaStatusBeforeValidation(doc, len(selected), formatUnavailable, schemaUnavailable, len(records))
 	var currentProfile *client.ContractProfile
 	var currentObserved map[string]string
 	var currentObservedOrder []string
-	if doc.Format.Type == "text" || doc.Format.Type == "image" || doc.Format.Type == "binary" || doc.Format.Type == "parquet" || doc.Format.Type == "arrow" {
-		if doc.Schema == nil {
-			schemaStatus = "skipped"
-		} else if schemaUnavailable {
-			schemaStatus = "unavailable"
-		} else {
-			// Structured validation over text/image/binary is optional; no
-			// record parser exists for these container types.
-			schemaStatus = "skipped"
-		}
-	} else if doc.Schema == nil {
-		schemaStatus = "skipped"
-	} else if len(selected) == 0 {
-		schemaStatus = "unavailable"
-	} else if formatUnavailable && len(records) == 0 {
-		schemaStatus = "unavailable"
-	} else if schemaUnavailable {
-		schemaStatus = "unavailable"
-	} else {
+	if schemaStatus == "passed" {
 		ev.validateSchemaRecords(doc.Schema, records)
 		currentObserved, currentObservedOrder = observedSchema(records, fileFieldOrder)
 		currentProfile = buildProfile(records, doc.Schema, fileFieldOrder, &ev.truncated)
 		currentProfile.Files = len(fileProfiles)
 		currentProfile.Bytes = bytesRead
 	}
-	if schemaStatus != "unavailable" && schemaStatus != "skipped" {
-		for _, f := range ev.findings[schemaFindingsStart:] {
-			if f.Kind == "schema" {
-				schemaStatus = "failed"
-				break
-			}
-		}
-	}
+	schemaStatus = resolveSchemaStatus(ev, schemaFindingsStart, schemaStatus)
 
 	// ---- compatibility check ----
 	compatFindingsStart := len(ev.findings)
 	compatStatus := ev.evaluateCompatibility(doc)
-	compatFindings := 0
-	for _, f := range ev.findings[compatFindingsStart:] {
-		if f.Kind == "compatibility" {
-			compatFindings++
-		}
-	}
-	if compatStatus == "" {
-		switch {
-		case ev.hasGap("baseline_unavailable", "contract") && doc.Compatibility.Baseline != "" && doc.Compatibility.Baseline != "previous":
-			compatStatus = "unavailable"
-		case compatFindings == 0:
-			compatStatus = "passed"
-		default:
-			compatStatus = "failed"
-			for _, f := range ev.findings[compatFindingsStart:] {
-				if f.Kind == "compatibility" && f.Severity == "warning" {
-					compatStatus = "warning"
-				}
-			}
-		}
-	}
+	compatStatus, compatFindings := resolveCompatibilityStatus(ev, compatFindingsStart, compatStatus, doc)
 
 	// ---- expectations check ----
 	expFindingsStart := len(ev.findings)
 	expStatus := ev.evaluateExpectations(doc, selected, totalSelectedBytes, records, currentProfile, fileProfiles)
-	expFindings := 0
-	for _, f := range ev.findings[expFindingsStart:] {
-		if f.Kind == "expectation" {
-			expFindings++
-		}
-	}
-	if expStatus == "" {
-		if expFindings == 0 {
-			expStatus = "passed"
-		} else {
-			expStatus = "warning"
-			for _, f := range ev.findings[expFindingsStart:] {
-				if f.Kind == "expectation" && f.Severity == "breaking" {
-					expStatus = "failed"
-				}
-			}
-		}
-	}
+	expStatus, expFindings := resolveExpectationStatus(ev, expFindingsStart, expStatus)
 
 	// ---- drift check ----
 	driftFindingsStart := len(ev.findings)
 	driftStatus := ev.evaluateDrift(doc, records, currentProfile, currentObserved, currentObservedOrder)
-	driftFindings := 0
-	hasDriftBreaking := false
-	for _, f := range ev.findings[driftFindingsStart:] {
-		if f.Kind == "drift" {
-			driftFindings++
-			if f.Severity == "breaking" {
-				hasDriftBreaking = true
-			}
-		}
-	}
-	if driftStatus == "" {
-		switch {
-		case ev.hasGap("baseline_unavailable", "") && driftRequired(doc):
-			driftStatus = "unavailable"
-		case ev.hasGap("baseline_unavailable", ""):
-			driftStatus = "warning"
-		case hasDriftBreaking:
-			driftStatus = "failed"
-		case driftFindings > 0:
-			driftStatus = "warning"
-		default:
-			driftStatus = "passed"
-		}
-	}
+	driftStatus, driftFindings := resolveDriftStatus(ev, driftFindingsStart, driftStatus, doc)
 
-	// Required families determine aggregation.
-	required := requiredFamilies(doc.Quality)
-	checks := []client.ContractCheckResult{
-		checkResult("format", formatStatus, required["format"], countKind(ev.findings, "format")),
-		checkResult("schema", schemaStatus, required["schema"], countKind(ev.findings, "schema")),
-		checkResult("compatibility", compatStatus, required["compatibility"], compatFindings),
-		checkResult("expectations", expStatus, required["expectations"], expFindings),
-		checkResult("drift", driftStatus, required["drift"], driftFindings),
-	}
-	// Non-required failures do not fail the overall report; they warn.
-	for i := range checks {
-		if !checks[i].Required && checks[i].Status == "failed" {
-			checks[i].Status = "warning"
-		}
-	}
-	checks[0].Summary = checkSummary(checks[0], len(selected), len(records))
-	checks[1].Summary = checkSummary(checks[1], len(selected), len(records))
-	checks[2].Summary = checkSummary(checks[2], 0, 0)
-	checks[3].Summary = checkSummary(checks[3], len(records), 0)
-	checks[4].Summary = checkSummary(checks[4], 0, 0)
-
-	outcome := "pass"
-	unavailable := false
-	failed := false
-	warned := false
-	for _, c := range checks {
-		switch c.Status {
-		case "unavailable":
-			if c.Required {
-				unavailable = true
-			} else {
-				warned = true
-			}
-		case "failed":
-			if c.Required {
-				failed = true
-			} else {
-				warned = true
-			}
-		case "warning":
-			warned = true
-		}
-	}
-	if len(ev.findings) > 0 {
-		for _, f := range ev.findings {
-			if f.Severity == "breaking" && checkForKind(checks, f.Kind).Required {
-				failed = true
-			} else if f.Severity == "warning" || f.Severity == "breaking" {
-				warned = true
-			}
-		}
-	}
-	switch {
-	case ev.hasGap("evaluation_truncated", "") || unavailable:
-		outcome = "unavailable"
-	case failed:
-		outcome = "fail"
-	case warned:
-		outcome = "warn"
-	default:
-		outcome = "pass"
-	}
-
-	// Sort findings by severity rank, then kind/code/subject/message.
-	rank := map[string]int{"breaking": 0, "warning": 1, "info": 2}
-	sort.SliceStable(ev.findings, func(i, j int) bool {
-		a, b := ev.findings[i], ev.findings[j]
-		if rank[a.Severity] != rank[b.Severity] {
-			return rank[a.Severity] < rank[b.Severity]
-		}
-		if a.Kind != b.Kind {
-			return a.Kind < b.Kind
-		}
-		if a.Code != b.Code {
-			return a.Code < b.Code
-		}
-		if a.Subject != b.Subject {
-			return a.Subject < b.Subject
-		}
-		return a.Message < b.Message
+	checks := constructChecks(ev, doc, reportCheckState{
+		formatStatus:        formatStatus,
+		schemaStatus:        schemaStatus,
+		compatibilityStatus: compatStatus,
+		expectationStatus:   expStatus,
+		driftStatus:         driftStatus,
+		compatibilityCount:  compatFindings,
+		expectationCount:    expFindings,
+		driftCount:          driftFindings,
+		selectedFiles:       len(selected),
+		records:             len(records),
 	})
-	sort.SliceStable(ev.metrics, func(i, j int) bool {
-		a, b := ev.metrics[i], ev.metrics[j]
-		if a.Name != b.Name {
-			return a.Name < b.Name
-		}
-		if a.Field != b.Field {
-			return a.Field < b.Field
-		}
-		return a.Kind < b.Kind
-	})
-	if ev.findings == nil {
-		ev.findings = []client.ContractFinding{}
-	}
-	if ev.gaps == nil {
-		ev.gaps = []client.ContractGap{}
-	}
-	if ev.metrics == nil {
-		ev.metrics = []client.ContractMetric{}
-	}
-
-	// Baseline report reference.
-	var baseline *client.ContractBaseline
-	if in.BaselineRevision != nil {
-		rev := in.BaselineRevision.Revision
-		baseline = &client.ContractBaseline{Kind: "revision", Revision: &rev}
-	} else if in.BaselineContractRef != nil && in.BaselineContract != nil {
-		cref := *in.BaselineContractRef
-		baseline = &client.ContractBaseline{Kind: "contract", Contract: &cref}
-	}
-
-	options := ""
-	if !in.EvaluationTime.IsZero() {
-		options = "evaluationTime=" + in.EvaluationTime.UTC().Format(time.RFC3339Nano)
-	}
-	baselineIdentity := "none"
-	if in.BaselineRevision != nil {
-		baselineIdentity = "revision:" + in.BaselineRevision.Revision.Repo + "@" + in.BaselineRevision.Revision.Commit
-	}
-	if in.BaselineContractRef != nil {
-		baselineIdentity += "|contract:" + in.BaselineContractRef.Name + "@" + strconv.Itoa(in.BaselineContractRef.Version) + ":" + in.BaselineContractRef.Hash
-	}
-	key := EvaluationKey(KeyInput{
-		ContractHash:   in.ContractRef.Hash,
-		RevisionCommit: in.Revision.Commit,
-		PathGlob:       in.PathGlob,
-		Baseline:       baselineIdentity,
-		Options:        options,
-	})
-
-	return client.ContractReport{
-		SchemaVersion: 1,
-		Contract:      in.ContractRef,
-		Revision:      in.Revision,
-		PathGlob:      in.PathGlob,
-		Baseline:      baseline,
-		EvaluatedAt:   now.Format(time.RFC3339Nano),
-		EvaluationKey: key,
-		Outcome:       outcome,
-		Checks:        checks,
-		Findings:      ev.findings,
-		Metrics:       ev.metrics,
-		Profile:       currentProfile,
-		Gaps:          ev.gaps,
-		Complete:      len(ev.gaps) == 0 && !ev.truncated,
-		Truncated:     ev.truncated,
-	}
+	outcome := resolveOutcome(ev, checks)
+	return constructReport(in, now, ev, checks, outcome, currentProfile)
 }
 
 // ---- observed schema and profiling ----
@@ -1392,330 +1137,4 @@ func stringSlicesEqual(a, b []string) bool {
 		}
 	}
 	return true
-}
-
-// ---- drift ----
-
-func driftRequired(doc *client.DatasetContract) bool {
-	if doc.Quality == nil {
-		return false
-	}
-	for _, r := range doc.Quality.Required {
-		if r == "drift" {
-			return true
-		}
-	}
-	return false
-}
-
-func (e *evaluator) evaluateDrift(doc *client.DatasetContract, records []rawRecord, profile *client.ContractProfile, observed map[string]string, order []string) string {
-	policy := doc.Expectations.Drift
-	if policy == nil || (policy.Enabled != nil && !*policy.Enabled) {
-		return "skipped"
-	}
-	baselineMode := policy.Baseline
-	if baselineMode == "" {
-		baselineMode = "previous-revision"
-	}
-	if baselineMode == "none" {
-		return "skipped"
-	}
-	if e.in.BaselineRevision == nil {
-		e.addGap("baseline_unavailable", "revision", "no readable baseline revision is available for drift evaluation")
-		e.addFinding("drift_baseline_unavailable", "drift", "warning", "baseline", "", "",
-			"drift baseline is unavailable; current contract conformance was still evaluated", baselineMode, nil, nil)
-		return ""
-	}
-	_, baseOrder, baseRecords, baseTruncated, err := parseNeutralFiles(doc.Format, e.in.BaselineRevision.Files)
-	if err != nil {
-		e.addGap("baseline_unavailable", "revision", "baseline revision could not be read: "+err.Error())
-		e.addFinding("drift_baseline_unavailable", "drift", "warning", "baseline", "", "",
-			"drift baseline is unreadable", nil, err.Error(), nil)
-		return ""
-	}
-	if baseTruncated {
-		e.truncated = true
-		e.addGap("evaluation_truncated", "baseline", "baseline profiling was truncated")
-	}
-	baseObserved, _ := observedSchema(baseRecords, baseOrder)
-	baseProfile := buildProfile(baseRecords, doc.Schema, baseOrder, &baseTruncated)
-	if profile == nil {
-		profile = buildProfile(records, doc.Schema, order, &e.truncated)
-	}
-	baseCommit := e.in.BaselineRevision.Revision.Commit
-
-	schemaPolicy := policy.Schema
-	allowAdded := schemaPolicy != nil && ptrBool(schemaPolicy.AllowAddedFields)
-	allowRemoved := schemaPolicy != nil && ptrBool(schemaPolicy.AllowRemovedFields)
-	allowType := schemaPolicy != nil && ptrBool(schemaPolicy.AllowTypeChanges)
-	maxSeverity := "warning"
-	if schemaPolicy != nil && schemaPolicy.MaxSeverity != "" {
-		maxSeverity = schemaPolicy.MaxSeverity
-	}
-	if schemaPolicy == nil || schemaPolicy.Enabled == nil || *schemaPolicy.Enabled {
-		names := make([]string, 0, len(observed)+len(baseObserved))
-		seen := map[string]bool{}
-		for n := range observed {
-			if !seen[n] {
-				seen[n] = true
-				names = append(names, n)
-			}
-		}
-		for n := range baseObserved {
-			if !seen[n] {
-				seen[n] = true
-				names = append(names, n)
-			}
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			ct, cok := observed[name]
-			bt, bok := baseObserved[name]
-			switch {
-			case cok && !bok:
-				if !allowAdded {
-					e.addFinding("drift_schema_added_field", "drift", maxSeverity, name, name, "",
-						fmt.Sprintf("field %q was added compared with baseline", name), nil, ct, nil)
-				}
-			case !cok && bok:
-				if !allowRemoved {
-					e.addFinding("drift_schema_removed_field", "drift", maxSeverity, name, name, "",
-						fmt.Sprintf("field %q was removed compared with baseline", name), bt, nil, nil)
-				}
-			case cok && bok && ct != bt && !allowType:
-				e.addFinding("drift_schema_type_changed", "drift", maxSeverity, name, name, "",
-					fmt.Sprintf("field %q type changed from %s to %s compared with baseline", name, bt, ct), bt, ct, nil)
-			}
-		}
-	}
-
-	dist := policy.Distribution
-	if dist == nil || dist.Enabled == nil || *dist.Enabled {
-		nullThreshold := 0.2
-		distinctThreshold := 0.2
-		meanThreshold := 0.5
-		psiThreshold := 0.25
-		if dist != nil {
-			if dist.MaxNullRatioDelta != nil {
-				nullThreshold = *dist.MaxNullRatioDelta
-			}
-			if dist.MaxDistinctRatioDelta != nil {
-				distinctThreshold = *dist.MaxDistinctRatioDelta
-			}
-			if dist.MaxMeanShiftRatio != nil {
-				meanThreshold = *dist.MaxMeanShiftRatio
-			}
-			if dist.MaxPSI != nil {
-				psiThreshold = *dist.MaxPSI
-			}
-		}
-		baseByField := map[string]client.ContractFieldProfile{}
-		for _, fp := range baseProfile.Fields {
-			baseByField[fp.Name] = fp
-		}
-		curByField := map[string]client.ContractFieldProfile{}
-		for _, fp := range profile.Fields {
-			curByField[fp.Name] = fp
-		}
-		fieldNames := make([]string, 0, len(curByField))
-		for n := range curByField {
-			fieldNames = append(fieldNames, n)
-		}
-		sort.Strings(fieldNames)
-		for _, name := range fieldNames {
-			cur := curByField[name]
-			base, ok := baseByField[name]
-			if !ok {
-				continue
-			}
-			// Null ratio delta.
-			if nullThreshold > 0 && cur.NullRatio != nil && base.NullRatio != nil {
-				delta := math.Abs(*cur.NullRatio - *base.NullRatio)
-				status := "ok"
-				if delta > nullThreshold {
-					status = "warning"
-					e.addFinding("drift_null_ratio_changed", "drift", "warning", name, name, "",
-						fmt.Sprintf("field %q null ratio changed by %.4f (threshold %.4f)", name, delta, nullThreshold),
-						*base.NullRatio, *cur.NullRatio,
-						&client.ContractFindingEvidence{BaselineCommit: baseCommit, Metric: "nullRatio", BaselineValue: *base.NullRatio, ObservedValue: *cur.NullRatio, Threshold: &nullThreshold})
-				}
-				d := delta
-				e.addMetric(client.ContractMetric{Name: "nullRatio", Kind: "delta", Field: name, Baseline: *base.NullRatio, Current: *cur.NullRatio, Delta: &d, Threshold: &nullThreshold, Status: status})
-			}
-			// Distinct ratio delta.
-			if distinctThreshold > 0 {
-				var bRatio, cRatio float64
-				if len(baseRecords) > 0 {
-					bRatio = float64(base.DistinctCount) / float64(len(baseRecords))
-				}
-				if len(records) > 0 {
-					cRatio = float64(cur.DistinctCount) / float64(len(records))
-				}
-				delta := math.Abs(cRatio - bRatio)
-				status := "ok"
-				if delta > distinctThreshold {
-					status = "warning"
-					e.addFinding("drift_distinct_ratio_changed", "drift", "warning", name, name, "",
-						fmt.Sprintf("field %q distinct ratio changed by %.4f (threshold %.4f)", name, delta, distinctThreshold),
-						bRatio, cRatio,
-						&client.ContractFindingEvidence{BaselineCommit: baseCommit, Metric: "distinctRatio", BaselineValue: bRatio, ObservedValue: cRatio, Threshold: &distinctThreshold})
-				}
-				d := delta
-				e.addMetric(client.ContractMetric{Name: "distinctRatio", Kind: "delta", Field: name, Baseline: bRatio, Current: cRatio, Delta: &d, Threshold: &distinctThreshold, Status: status})
-			}
-			// Mean shift.
-			if meanThreshold > 0 {
-				bm, bok := numericValue(base.Mean)
-				cm, cok := numericValue(cur.Mean)
-				if bok && cok {
-					denom := math.Abs(bm)
-					if denom < 1e-9 {
-						denom = 1
-					}
-					shift := math.Abs(cm-bm) / denom
-					status := "ok"
-					if shift > meanThreshold {
-						status = "warning"
-						e.addFinding("drift_mean_shift", "drift", "warning", name, name, "",
-							fmt.Sprintf("field %q mean shifted by ratio %.4f (threshold %.4f)", name, shift, meanThreshold),
-							bm, cm,
-							&client.ContractFindingEvidence{BaselineCommit: baseCommit, Metric: "meanShiftRatio", BaselineValue: bm, ObservedValue: cm, Threshold: &meanThreshold})
-					}
-					d := shift
-					e.addMetric(client.ContractMetric{Name: "mean", Kind: "mean", Field: name, Baseline: bm, Current: cm, Delta: &d, Threshold: &meanThreshold, Status: status})
-				}
-			}
-		}
-		// PSI for requested categorical and numeric fields.
-		if psiThreshold > 0 && dist != nil {
-			for _, name := range dist.CategoricalFields {
-				psi := computePSI(categoricalDistribution(baseRecords, name), categoricalDistribution(records, name), true)
-				status := "ok"
-				if psi > psiThreshold {
-					status = "warning"
-					e.addFinding("drift_distribution_shift", "drift", "warning", name, name, "",
-						fmt.Sprintf("field %q categorical distribution shifted (PSI %.4f > %.4f)", name, psi, psiThreshold),
-						nil, psi,
-						&client.ContractFindingEvidence{BaselineCommit: baseCommit, Metric: "psi", ObservedValue: psi, Threshold: &psiThreshold})
-				}
-				d := psi
-				e.addMetric(client.ContractMetric{Name: "psi", Kind: "psi", Field: name, Delta: &d, Threshold: &psiThreshold, Status: status})
-			}
-			for _, name := range dist.NumericFields {
-				baseVals := numericValues(baseRecords, name)
-				curVals := numericValues(records, name)
-				psi := computeNumericPSI(baseVals, curVals)
-				status := "ok"
-				if psi > psiThreshold {
-					status = "warning"
-					e.addFinding("drift_distribution_shift", "drift", "warning", name, name, "",
-						fmt.Sprintf("field %q numeric distribution shifted (PSI %.4f > %.4f)", name, psi, psiThreshold),
-						nil, psi,
-						&client.ContractFindingEvidence{BaselineCommit: baseCommit, Metric: "psi", ObservedValue: psi, Threshold: &psiThreshold})
-				}
-				d := psi
-				e.addMetric(client.ContractMetric{Name: "psi", Kind: "psi", Field: name, Delta: &d, Threshold: &psiThreshold, Status: status})
-			}
-		}
-	}
-	return ""
-}
-
-func parseNeutralFiles(format client.ContractFormat, files []FileSource) ([]parsedFile, []string, []rawRecord, bool, error) {
-	selected := append([]FileSource(nil), files...)
-	sort.Slice(selected, func(i, j int) bool { return selected[i].Path < selected[j].Path })
-	if len(selected) > defaultMaxFiles {
-		selected = selected[:defaultMaxFiles]
-	}
-	var allRecords []rawRecord
-	var order []string
-	var parsed []parsedFile
-	truncated := false
-	for _, f := range selected {
-		data, err := f.Read()
-		if err != nil {
-			continue
-		}
-		decoded, terr := decodeText(data, format.Encoding)
-		if terr != nil {
-			continue
-		}
-		var recs []rawRecord
-		var fileOrder []string
-		switch format.Type {
-		case "csv", "tsv":
-			r, ord, perr := parseDelimited(format, nil, f.Path, decoded, defaultMaxRecords-len(allRecords))
-			if perr != nil {
-				continue
-			}
-			recs, fileOrder = r, ord
-		case "json", "jsonl":
-			r, ord, perr := parseJSONRecords(format.Type, f.Path, decoded, defaultMaxRecords-len(allRecords))
-			if perr != nil {
-				continue
-			}
-			recs, fileOrder = r, ord
-		default:
-			continue
-		}
-		if len(allRecords)+len(recs) > defaultMaxRecords {
-			truncated = true
-			recs = recs[:defaultMaxRecords-len(allRecords)]
-		}
-		for _, fld := range fileOrder {
-			if !containsString(order, fld) {
-				order = append(order, fld)
-			}
-		}
-		allRecords = append(allRecords, recs...)
-		parsed = append(parsed, parsedFile{Path: f.Path, Size: f.Size, Records: recs, FieldOrder: fileOrder})
-	}
-	return parsed, order, allRecords, truncated, nil
-}
-
-// ---- shared helpers ----
-
-func requiredFamilies(q *client.ContractQuality) map[string]bool {
-	out := map[string]bool{}
-	if q != nil && len(q.Required) > 0 {
-		for _, r := range q.Required {
-			out[r] = true
-		}
-		return out
-	}
-	for _, r := range []string{"format", "schema", "compatibility", "expectations"} {
-		out[r] = true
-	}
-	return out
-}
-
-func checkResult(kind, status string, required bool, findings int) client.ContractCheckResult {
-	return client.ContractCheckResult{Kind: kind, Status: status, Required: required, Findings: findings}
-}
-
-func checkSummary(c client.ContractCheckResult, a, b int) string {
-	return fmt.Sprintf("%s %s (findings=%d)", c.Kind, c.Status, c.Findings)
-}
-
-func countKind(findings []client.ContractFinding, kind string) int {
-	n := 0
-	for _, f := range findings {
-		if f.Kind == kind {
-			n++
-		}
-	}
-	return n
-}
-
-func checkForKind(checks []client.ContractCheckResult, kind string) client.ContractCheckResult {
-	want := kind
-	if kind == "expectation" {
-		want = "expectations"
-	}
-	for _, c := range checks {
-		if c.Kind == want {
-			return c
-		}
-	}
-	return client.ContractCheckResult{}
 }
