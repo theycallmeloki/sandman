@@ -410,6 +410,39 @@ func TestPromotionDestinationPolicyMatrix(t *testing.T) {
 		}
 	})
 
+	t.Run("explicit commit and bare destination resolve environment policy once", func(t *testing.T) {
+		d, h, base, source := promotionEligibilityFixture(t)
+		promotionTestSetPartialFailedProducer(t, d, source.ID, "job-policy-bare")
+		ws := promotionPolicyWorkspace(client.WorkspacePromotionPolicy{ValidationPolicy: "advisory", AllowOverride: false})
+		if _, err := d.putWorkspace(ws); err != nil {
+			t.Fatalf("put workspace: %v", err)
+		}
+		req := promotionApplyRequest(source.ID, "production", base.ID, "bare-explicit-policy-key")
+		req.ValidationPolicy = ""
+		code, raw := promotionTestPostApply(t, h, req)
+		if code != http.StatusOK {
+			t.Fatalf("apply status=%d body=%s", code, raw)
+		}
+		rec := promotionTestDecodeRecord(t, raw)
+		if rec.Status != promotion.StatusCompleted || rec.Validation.Policy != promotion.PolicyAdvisory ||
+			!rec.Validation.Overridden {
+			t.Fatalf("apply record = %+v validation=%+v", rec, rec.Validation)
+		}
+		wantHash, err := promotion.RequestHash(promotion.RequestIdentity{
+			Action:                  promotion.ActionPromote,
+			Source:                  source.ID,
+			Destination:             "production",
+			ExpectedDestinationHead: base.ID,
+			ValidationPolicy:        promotion.PolicyAdvisory,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rec.RequestHash != wantHash {
+			t.Fatalf("requestHash = %q, want resolved-policy identity %q", rec.RequestHash, wantHash)
+		}
+	})
+
 	t.Run("advisory with requireContracts still forbids override", func(t *testing.T) {
 		d, h, _, source := promotionEligibilityFixture(t)
 		promotionTestSetPartialFailedProducer(t, d, source.ID, "job-policy-contracts")

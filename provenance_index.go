@@ -967,34 +967,35 @@ func (d *daemon) projectProvenanceProducer(repo, commit, jobID, managedJobID str
 	var a *assessment.Assessment
 	origin := provenance.OriginAbsent
 	if terminalJobState(rec.State) {
-		loaded, araw, lerr := d.loadRevisionAssessment(rec.ID)
-		switch {
-		case lerr == nil:
-			if loaded.Subject.JobID != rec.ID {
-				gaps = append(gaps, provenance.Gap{Code: provenance.GapAssessmentUnavailable, Subject: "assessment", Message: "assessment subject job id does not match the producer job"})
-			} else if loaded.Subject.OutputCommit != "" && rec.OutputCommit != "" && loaded.Subject.OutputCommit != rec.OutputCommit {
-				gaps = append(gaps, provenance.Gap{Code: provenance.GapAssessmentUnavailable, Subject: "assessment", Message: "assessment output commit does not match the producer job"})
+		acq := d.acquireRevisionAssessment(producerAssessmentSubject{
+			JobID:           rec.ID,
+			OutputCommit:    rec.OutputCommit,
+			Pipeline:        rec.Pipeline,
+			PipelineVersion: rec.Version,
+			AssessmentID:    rec.AssessmentID,
+			AssessmentHash:  rec.AssessmentHash,
+		})
+		switch acq.Status {
+		case revisionAssessmentLoaded:
+			a = acq.Assessment
+			origin = provenance.OriginPersisted
+			ad := provenanceDigestBytes(acq.Raw)
+			digest.Assessment = provenancePtr(ad)
+		case revisionAssessmentMissing:
+			cp := cloneJobForProjection(rec)
+			built, berr := d.buildRevisionAssessment(&cp)
+			if berr == nil {
+				a = &built
+				origin = provenance.OriginLegacyDerived
 			} else {
-				a = loaded
-				origin = provenance.OriginPersisted
-				ad := provenanceDigestBytes(araw)
-				digest.Assessment = provenancePtr(ad)
+				gaps = append(gaps, provenance.Gap{Code: provenance.GapAssessmentUnavailable, Subject: "assessment", Message: "legacy assessment derivation failed: " + berr.Error()})
 			}
-		case errors.Is(lerr, os.ErrNotExist):
-			if rec.AssessmentID != "" || rec.AssessmentHash != "" {
-				gaps = append(gaps, provenance.Gap{Code: provenance.GapAssessmentUnavailable, Subject: "assessment", Message: "assessment referenced by the job record is missing"})
-			} else {
-				cp := cloneJobForProjection(rec)
-				built, berr := d.buildRevisionAssessment(&cp)
-				if berr == nil {
-					a = &built
-					origin = provenance.OriginLegacyDerived
-				} else {
-					gaps = append(gaps, provenance.Gap{Code: provenance.GapAssessmentUnavailable, Subject: "assessment", Message: "legacy assessment derivation failed: " + berr.Error()})
-				}
-			}
+		case revisionAssessmentReferencedMissing:
+			gaps = append(gaps, provenance.Gap{Code: provenance.GapAssessmentUnavailable, Subject: "assessment", Message: "assessment referenced by the job record is missing"})
+		case revisionAssessmentSubjectMismatch:
+			gaps = append(gaps, provenance.Gap{Code: provenance.GapAssessmentUnavailable, Subject: "assessment", Message: acq.Mismatch})
 		default:
-			gaps = append(gaps, provenance.Gap{Code: provenance.GapAssessmentUnavailable, Subject: "assessment", Message: "persisted assessment is unreadable: " + lerr.Error()})
+			gaps = append(gaps, provenance.Gap{Code: provenance.GapAssessmentUnavailable, Subject: "assessment", Message: "persisted assessment is unreadable: " + acq.Err.Error()})
 		}
 	} else {
 		gaps = append(gaps, provenance.Gap{Code: provenance.GapAssessmentUnavailable, Subject: "assessment", Message: "producer is not terminal; assessment is unavailable"})

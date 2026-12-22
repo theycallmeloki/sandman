@@ -23,7 +23,6 @@ import (
 
 	"sandman/client"
 	"sandman/internal/disposition"
-	"sandman/internal/project"
 	"sandman/internal/quality"
 	"sandman/internal/stateinventory"
 	"sandman/internal/store"
@@ -366,27 +365,6 @@ func dispositionJobDigestValue(rec *jobRec) string {
 	})
 }
 
-// loadDispositionPipelineQuality decodes the archived pipeline quality
-// declaration for a job, returning nil when it is absent or unreadable.
-func loadDispositionPipelineQuality(d *daemon, rec *jobRec) *project.Quality {
-	if d == nil || rec == nil || rec.Pipeline == "" || rec.Version <= 0 || d.state == "" {
-		return nil
-	}
-	raw, err := os.ReadFile(d.versionPath(rec.Pipeline, rec.Version))
-	if err != nil {
-		return nil
-	}
-	var loaded pipelineRec
-	if err := json.Unmarshal(raw, &loaded); err != nil {
-		return nil
-	}
-	q, err := decodePipelineQuality(loaded.Pipeline.Quality)
-	if err != nil {
-		return nil
-	}
-	return q
-}
-
 // buildProducerDispositionRecord derives the deterministic disposition for a
 // terminal job with an output commit. It reads no wall clock.
 func (d *daemon) buildProducerDispositionRecord(rec *jobRec) (disposition.Record, error) {
@@ -414,9 +392,15 @@ func (d *daemon) buildProducerDispositionRecordSource(rec *jobRec, source string
 			rec.AssessmentID = cp.AssessmentID
 			rec.AssessmentHash = cp.AssessmentHash
 		} else if d != nil && d.state != "" {
-			if existing, _, err := d.loadRevisionAssessment(cp.ID); err == nil && assessmentDocumentMatchesJob(existing, &cp) {
-				cp.AssessmentID = existing.ID
-				cp.AssessmentHash = existing.AssessmentHash
+			acq := d.acquireRevisionAssessment(producerAssessmentSubject{
+				JobID:           cp.ID,
+				OutputCommit:    cp.OutputCommit,
+				Pipeline:        cp.Pipeline,
+				PipelineVersion: cp.Version,
+			})
+			if acq.Status == revisionAssessmentLoaded {
+				cp.AssessmentID = acq.Assessment.ID
+				cp.AssessmentHash = acq.Assessment.AssessmentHash
 			}
 		}
 	}
@@ -453,7 +437,7 @@ func (d *daemon) buildProducerDispositionRecordSource(rec *jobRec, source string
 	}
 
 	// Quality evidence classification.
-	qdecl := loadDispositionPipelineQuality(d, &cp)
+	qdecl := d.archivedPipelineQualityForProducer(cp.Pipeline, cp.Version)
 	qres := d.buildAssessmentQuality(&cp, qdecl)
 	qualityRec := disposition.Quality{
 		EvidenceState:            qres.quality.EvidenceState,

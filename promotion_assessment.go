@@ -15,9 +15,6 @@ package main
 // derivation (buildRevisionAssessment); tests pin both adapters.
 
 import (
-	"errors"
-	"os"
-
 	"sandman/client"
 	"sandman/internal/assessment"
 	"sandman/internal/promotion"
@@ -44,34 +41,36 @@ func promotionAssessmentStateSupported(state string) bool {
 }
 
 // loadPromotionProducerAssessment returns a persisted immutable assessment
-// for a producer job when one exists. It fails closed with a blocking reason
-// when the persisted record is unreadable, tampered, or bound to a different
-// subject; a missing record returns (nil, "", "") so the caller can derive a
-// legacy read-only view.
-func (d *daemon) loadPromotionProducerAssessment(pj *client.PromotionProducerJob) (*assessment.Assessment, string, string) {
+// for a producer job when one exists. It routes through the daemon's single
+// acquisition/binding boundary, failing closed with a blocking reason when
+// the persisted record is unreadable, tampered, referenced-but-missing, or
+// bound to a different subject; an absent record returns (nil, "", "") so the
+// caller can derive the documented promotion legacy view.
+func (d *daemon) loadPromotionProducerAssessment(pj *client.PromotionProducerJob, jobRec *jobRec) (*assessment.Assessment, string, string) {
 	if d == nil || pj == nil || pj.JobID == "" {
 		return nil, "", ""
 	}
-	a, _, err := d.loadRevisionAssessment(pj.JobID)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, "", ""
-		}
+	subject := producerAssessmentSubject{
+		JobID:           pj.JobID,
+		OutputCommit:    pj.OutputCommit,
+		Pipeline:        pj.Pipeline,
+		PipelineVersion: pj.PipelineVersion,
+	}
+	if jobRec != nil && jobRec.ID == pj.JobID {
+		subject.AssessmentID = jobRec.AssessmentID
+		subject.AssessmentHash = jobRec.AssessmentHash
+	}
+	acq := d.acquireRevisionAssessment(subject)
+	switch acq.Status {
+	case revisionAssessmentLoaded:
+		return acq.Assessment, promotionAssessmentPersisted, ""
+	case revisionAssessmentMissing:
+		return nil, "", ""
+	case revisionAssessmentSubjectMismatch:
+		return nil, "", promotionReasonAssessmentSubjectMismatch
+	default:
 		return nil, "", promotionReasonAssessmentUnavailable
 	}
-	if a.Subject.JobID != pj.JobID {
-		return nil, "", promotionReasonAssessmentSubjectMismatch
-	}
-	if pj.OutputCommit != "" && a.Subject.OutputCommit != pj.OutputCommit {
-		return nil, "", promotionReasonAssessmentSubjectMismatch
-	}
-	if pj.Pipeline != "" && a.Subject.Pipeline != "" && a.Subject.Pipeline != pj.Pipeline {
-		return nil, "", promotionReasonAssessmentSubjectMismatch
-	}
-	if pj.PipelineVersion != 0 && a.Subject.PipelineVersion != 0 && a.Subject.PipelineVersion != pj.PipelineVersion {
-		return nil, "", promotionReasonAssessmentSubjectMismatch
-	}
-	return a, promotionAssessmentPersisted, ""
 }
 
 // legacyPromotionAssessment projects the client producer snapshot into the
