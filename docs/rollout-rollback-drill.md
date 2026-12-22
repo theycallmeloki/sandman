@@ -12,7 +12,7 @@ mixed worker/daemon compatibility contract probe.
 scripts/rollout-rollback-drill.sh
 ```
 
-Observed on 2026-12-19 in `/home/laneone/Documents/sandman`; exit code `0`,
+Observed on 2026-12-19 in a clean repository checkout; exit code `0`,
 total wall time about 5.1 seconds (the compatibility Go probe accounts for
 most of it).
 
@@ -99,8 +99,8 @@ pass/fail/unsupported outcomes; see [compatibility.md](compatibility.md).
    [upgrade-recovery.md](upgrade-recovery.md).
 3. **Real `v0.3.29` fleet context.** The stub drill did not touch production.
    A separate live-cluster drill later rolled the three active K8s workers
-   (`talos-5oi-fsg`, `talos-e03-w4r`, `talos-of4-m85`) back to `worker-v0.3.28`
-   and forward to `worker-v0.3.29`; `talos-koo-1jr` remained `0/2 Pending`
+   (`worker-1`, `worker-2`, `worker-3`) back to `worker-v0.3.28`
+   and forward to `worker-v0.3.29`; `worker-4` remained `0/2 Pending`
    because its node is NotReady.
 4. **Pin commit discipline.** `rollout-worker.sh` intentionally leaves the two
    pin files modified for review/commit; the drill copies the tree, so no

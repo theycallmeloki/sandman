@@ -583,12 +583,12 @@
           {"kind": "test", "path": "worker_drain_lifecycle_test.go", "name": "TestWorkerDrainPersistsAcrossRestart", "command": "go test -count=1 -run '^TestWorkerDrainPersistsAcrossRestart$' ."},
           {"kind": "test", "path": "worker_drain_lifecycle_test.go", "name": "TestWorkerDrainTimeoutCancelPolicy", "command": "go test -count=1 -run '^TestWorkerDrainTimeoutCancelPolicy$' ."},
           {"kind": "script", "path": "scripts/rolling-upgrade-smoke.sh", "command": "scripts/rolling-upgrade-smoke.sh", "note": "Observed PASS 2026-12-21 on revision cd3f1a2 (713ms wall): drain -> upgrade -> ready -> undrain -> verify for 2 workers plus legacy rollback and pin mismatch checks (docs/qualification-evidence.md E16; earlier E10 run also passed).", "caveat": "Stub kubectl/docker/sandman commands; real rollout-worker.sh; not a live cluster."},
-          {"kind": "script", "path": "scripts/rollout-rollback-drill.sh", "command": "scripts/rollout-rollback-drill.sh", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: mixed v0.3.27/v0.3.28 fleet -> v0.3.29 -> rollback v0.3.28; upgrade=246ms, rollback=254ms, wall=9590ms including probe, compatibility probe passed (docs/qualification-evidence.md E16; earlier E10 run also passed).", "caveat": "Stub cluster/CLI environment; live Kubernetes scheduling/drain latency and talos-koo-1jr remain unrun/manual."},
-          {"kind": "doc", "path": "docs/rollout-rollback-drill.md", "note": "Stub drill measured; live-cluster drill recorded with talos-koo-1jr excluded."}
+          {"kind": "script", "path": "scripts/rollout-rollback-drill.sh", "command": "scripts/rollout-rollback-drill.sh", "note": "Observed PASS 2026-12-21 on revision cd3f1a2: mixed v0.3.27/v0.3.28 fleet -> v0.3.29 -> rollback v0.3.28; upgrade=246ms, rollback=254ms, wall=9590ms including probe, compatibility probe passed (docs/qualification-evidence.md E16; earlier E10 run also passed).", "caveat": "Stub cluster/CLI environment; live Kubernetes scheduling/drain latency and worker-1 qualification remain unrun/manual."},
+          {"kind": "doc", "path": "docs/rollout-rollback-drill.md", "note": "Stub drill measured; live-cluster drill recorded with worker-1 excluded."}
         ]
       },
       "gaps": [
-        "L4 unrun item: talos-koo-1jr node recovery/worker qualification remains deferred; the live-cluster drill does not cover it.",
+        "L4 unrun item: worker-1 node recovery/worker qualification remains deferred; the live-cluster drill does not cover it.",
         "L5: no clean-environment fleet operator baseline for live drain/upgrade timing is recorded; bounded stub rollout/rollback drill passes (E16) but live Kubernetes scheduling/drain latency remains manual/stopwatch.",
         "L6: no feature-level release qualification signoff is committed."
       ]

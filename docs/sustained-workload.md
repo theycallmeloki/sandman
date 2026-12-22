@@ -291,7 +291,7 @@ Provenance for the bounded measurement recorded here:
 | --- | --- |
 | Date | 2026-12-21 (UTC) |
 | Repository revision | `e9b85f399f6c514eae0f0c45095cf317675c0f8f` |
-| Host | `miladyos-r42`, Linux `7.3.0-1004-oem` x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM |
+| Host | `benchmark-host`, Linux `7.3.0-1004-oem` x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM |
 | Filesystem | `/tmp` tmpfs, 219 GiB, 1,048,576 inodes; campaign state and temporary binary under `/tmp` |
 | Toolchain | Go `1.26.5` via `GOTOOLCHAIN=go1.26.5`; Python 3.14.4; Bash |
 | Binary | Temporary `CGO_ENABLED=0 go build -trimpath` binary (`sandman 0.0.1` build identity) |
@@ -359,7 +359,7 @@ A second bounded run on the current tree repeated the fresh-2-cycle then
 resume-to-3-cycle sequence with a temporary `CGO_ENABLED=0 go build -trimpath`
 binary (`sandman 0.0.1`, sha256
 `b3809a3a71417f7021f51ff72dd865eaf2b124b3775e465dc4dcc338396e10a5`) on the
-same host/tmpfs environment (`miladyos-r42`, Go `1.26.5`, 32 logical CPUs).
+same host/tmpfs environment (`benchmark-host`, Go `1.26.5`, 32 logical CPUs).
 Commands were the same as above with `--cycles 2` first and `--resume
 --cycles 3` second; reports were written under `/tmp/sandman-evidence/`.
 

@@ -94,7 +94,7 @@ sandman-worker` to change them. On macOS the same script writes
 `launchctl`, and needs no root. Set `CONTROL` to skip discovery:
 
 ```sh
-CONTROL=http://192.168.1.147:4242 \
+CONTROL=http://10.0.0.5:4242 \
   curl -sSL https://raw.githubusercontent.com/theycallmeloki/sandman/main/install.sh | sh
 ```
 

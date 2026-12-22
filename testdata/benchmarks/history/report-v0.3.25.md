@@ -18,7 +18,7 @@ Generated deterministically by `scripts/benchmark-history.sh report` from checke
 - **Profile:** `smoke`
 - **Label:** `smoke`
 - **Captured at:** `2026-12-17T10:24:03.020779176Z..2026-12-17T10:24:10.50364362Z`
-- **Host:** miladyos-r42 Linux 7.3.0-1004-oem x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
+- **Host:** benchmark-host Linux 7.3.0-1004-oem x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
 - **Toolchain:** go1.26.5 linux/amd64 (GOTOOLCHAIN=go1.26.5)
 - **Purpose:** M6 smoke baseline capture for release v0.3.25 (commit 73b557c), starting point for regression budgets
 - **Artifact:** `metrics.jsonl` (35 records, sha256 `7901afcfa1312256e9ff78a8eb00d19570b92b765b8a93e16321734ea448880b`)
@@ -78,7 +78,7 @@ Generated deterministically by `scripts/benchmark-history.sh report` from checke
 - **Profile:** `full`
 - **Label:** `full`
 - **Captured at:** `2026-12-17T10:25:06.028948051Z..2026-12-17T10:54:28.610940615Z`
-- **Host:** miladyos-r42 Linux 7.3.0-1004-oem x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
+- **Host:** benchmark-host Linux 7.3.0-1004-oem x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
 - **Toolchain:** go1.26.5 linux/amd64 (GOTOOLCHAIN=go1.26.5)
 - **Purpose:** M6 full-scale release qualification baseline capture for release v0.3.25 (commit 73b557c)
 - **Artifact:** `metrics.jsonl` (37 records, sha256 `974ec527fa077c3917ec72b24e34a2fee60b40112e502668370e928f955ee5f6`)
@@ -151,7 +151,7 @@ Generated deterministically by `scripts/benchmark-history.sh report` from checke
 - **Profile:** `smoke`
 - **Label:** `override-publication-recovery-100k`
 - **Captured at:** `2026-12-17T10:54:35.66884923Z`
-- **Host:** miladyos-r42 Linux 7.3.0-1004-oem x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
+- **Host:** benchmark-host Linux 7.3.0-1004-oem x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
 - **Toolchain:** go1.26.5 linux/amd64 (GOTOOLCHAIN=go1.26.5)
 - **Purpose:** Intermediate 100k delivery recovery override capture on tmpfs (not part of the canonical smoke or full profile)
 - **Artifact:** `metrics.jsonl` (1 records, sha256 `49c18f48967a2809a76941350d0324b19f64077278515eb3a8c2705cfb82305a`)
@@ -175,7 +175,7 @@ Generated deterministically by `scripts/benchmark-history.sh report` from checke
 - **Profile:** `smoke`
 - **Label:** `override-retention-100k`
 - **Captured at:** `2026-12-17T10:54:47.7863999Z`
-- **Host:** miladyos-r42 Linux 7.3.0-1004-oem x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
+- **Host:** benchmark-host Linux 7.3.0-1004-oem x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
 - **Toolchain:** go1.26.5 linux/amd64 (GOTOOLCHAIN=go1.26.5)
 - **Purpose:** Intermediate 100k retention override capture on tmpfs (not part of the canonical smoke or full profile)
 - **Artifact:** `metrics.jsonl` (1 records, sha256 `74071d7aaabf35c21a704d2a9dbc3e48d15c259df8e1a99e2cfb71c3b3daa183`)

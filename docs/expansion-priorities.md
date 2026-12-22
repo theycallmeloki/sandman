@@ -95,7 +95,7 @@ shape used to judge expansion value, not a micro-benchmark:
 - **Qualification status is deliberately bounded.** The matrix records 23
   implemented features with 5 at L5 and 0 at L6; `auth-security-secrets` is
   L3 with no independent security audit; `worker-fleet-placement-draining` is
-  L4 with the live `talos-koo-1jr` node still deferred and no live-cluster
+  L4 with the live `worker-1` node still deferred and no live-cluster
   baseline; `streaming-transfer-service-spout` is L4 with full 50 GiB/8 GiB
   cgroup qualification unrun
   ([qualification-matrix.md](qualification-matrix.md),
@@ -410,7 +410,7 @@ qualification ([federated-execution-prototype.md](federated-execution-prototype.
 [correctness-invariants.md](correctness-invariants.md)). Qualification
 evidence records only multi-process/loopback fleets, stub-cluster
 rollout/rollback, and no second physical host/live cluster; the live
-`talos-koo-1jr` node remains deferred
+`worker-1` node remains deferred
 ([qualification-evidence.md](qualification-evidence.md),
 [qualification-matrix.md)). The threat model has no per-worker identity/mTLS
 (optional shared worker bearer token only), no per-worker authenticated
@@ -464,7 +464,7 @@ supported path; require the prerequisites above before any federation spike.
   contracts into implemented features.
 - Existing limits remain in force: single-host/loopback evidence, unrun full
   transfer scales, missing current-release benchmark history, unrun multi-day
-  standalone workload, no live-cluster/`talos-koo-1jr` qualification, and
+  standalone workload, no live-cluster/`worker-1` qualification, and
   manual/stopwatch operator limits (archived [verification
   evidence](audits/archive/fourth/verification-evidence.md#explicit-limitations-and-deferred-items),
   [qualification-matrix.md](qualification-matrix.md)).

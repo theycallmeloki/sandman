@@ -29,7 +29,7 @@ qualified-runner capture.
   benchmark binary was built from that working tree, not from bare `73b557c`.
   Only this document and the raw JSONL files under `testdata/benchmarks/` were
   added by this task.
-- **Host:** `miladyos-r42`, Linux `7.3.0-1004-oem`, x86_64; AMD Ryzen
+- **Host:** `benchmark-host`, Linux `7.3.0-1004-oem`, x86_64; AMD Ryzen
   Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM.
 - **Toolchain:** Go `go1.26.5 linux/amd64` (`GOTOOLCHAIN=go1.26.5`, with
   `$HOME/.local/bin` first on `PATH`).
@@ -586,7 +586,7 @@ unchanged.
 ### Provenance and method for the optimization pair
 
 - **Date:** 2026-12-17.
-- **Host/toolchain:** same `miladyos-r42` host (Linux `7.3.0-1004-oem`,
+- **Host/toolchain:** same `benchmark-host` host (Linux `7.3.0-1004-oem`,
   x86_64, AMD Ryzen Threadripper PRO 5955WX, 32 logical CPUs, 436 GiB RAM) and
   Go `go1.26.5` (`GOTOOLCHAIN=go1.26.5`, `$HOME/.local/bin` first on `PATH`).
 - **Filesystem:** `/tmp` tmpfs (219 GiB, 1,048,576 inodes). The repository
@@ -695,7 +695,7 @@ M6 baseline and are unchanged.
 ### Provenance and method for this optimization pair
 
 - **Date:** 2026-12-18.
-- **Host/toolchain:** same `miladyos-r42` host (Linux `7.3.0-1004-oem`,
+- **Host/toolchain:** same `benchmark-host` host (Linux `7.3.0-1004-oem`,
   x86_64, AMD Ryzen Threadripper PRO 5955WX 16-Cores / 32 logical CPUs,
   436 GiB RAM) and Go `go1.26.5` (`GOTOOLCHAIN=go1.26.5`,
   `$HOME/.local/bin` first on `PATH`).
@@ -868,7 +868,7 @@ dataset explorer, usage queries).
 - **Date:** 2026-12-21.
 - **Repository:** worktree at base HEAD `b5ebb5a` plus the uncommitted
   benchmark/budget/documentation changes for `sandman-hb7y`.
-- **Host/toolchain:** `miladyos-r42`, Linux `7.3.0-1004-oem`, x86_64; AMD
+- **Host/toolchain:** `benchmark-host`, Linux `7.3.0-1004-oem`, x86_64; AMD
   Ryzen Threadripper PRO 5955WX (32 logical CPUs); 436 GiB RAM; Go
   `go1.26.5` (`GOTOOLCHAIN=go1.26.5`, `$HOME/.local/bin` first on `PATH`).
 - **Filesystem:** `/tmp` tmpfs (219 GiB). The repository ext4 filesystem was
