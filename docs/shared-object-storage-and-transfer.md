@@ -1,4 +1,4 @@
-# ADR: Shared distributed object storage and worker-to-worker object transfer
+# Shared distributed object storage and worker-to-worker object transfer
 
 - Status: Proposed architecture decision record (design only; no runtime,
   wire, schema, configuration, or state changes in this change). The
@@ -9,12 +9,12 @@
   mirror migration/verify/rollback (no worker direct read, peer transport,
   capability negotiation, or cloud driver) is documented in
   [shared-object-storage.md](shared-object-storage.md) and
-  [m13-boundaries.md](m13-boundaries.md#shared-object-storage-and-worker-transfer).
+  [feature-boundaries.md](feature-boundaries.md#shared-object-storage-and-worker-transfer).
 - Date: 2026-12-21
 - Bead: `sandman-m8l` (M13 shared distributed object storage design)
 - Related:
   [`adr/0014-transfer-and-locality-decision.md`](adr/0014-transfer-and-locality-decision.md),
-  [`m13-expansion-ranking.md`](m13-expansion-ranking.md),
+  [`expansion-priorities.md`](expansion-priorities.md),
   [`worker-cache.md`](worker-cache.md),
   [`streaming-transfer.md`](streaming-transfer.md),
   [`worker-placement.md`](worker-placement.md),
@@ -173,7 +173,7 @@ The recorded evidence is bounded and single-host. Per
   the ADR 0014 activation gates: measured multi-host bottleneck, qualified
   full-scale transfer results, and accepted operational/security review of
   read credentials, GC leases, fallback, and any new transport boundary
-  ([`m13-expansion-ranking.md`](m13-expansion-ranking.md)). The M14 evidence
+  ([`expansion-priorities.md`](expansion-priorities.md)). The M14 evidence
   index likewise treats these qualification limits as live, not historical
   claims ([`promotion-quality-recovery-verification.md`](promotion-quality-recovery-verification.md)).
 

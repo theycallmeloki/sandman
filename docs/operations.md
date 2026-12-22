@@ -129,7 +129,7 @@ Data-plane CLI verbs default to the local daemon (`-addr`, or
 - [workspace-model.md](workspace-model.md) documents workspace/environment
   declarations, ownership, project bindings, and the identity/RBAC/
   multi-tenancy boundary (including the opt-in `rbac` slice and its
-  explicit gaps; see [m13-boundaries.md](m13-boundaries.md)).
+  explicit gaps; see [feature-boundaries.md](feature-boundaries.md)).
 
 ## Explain and recovery
 

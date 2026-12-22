@@ -1,7 +1,7 @@
 package main
 
 // Cross-installation dataset replication HTTP surface (ADR/design:
-// docs/m13-dataset-replication-design.md, operator doc:
+// docs/dataset-replication-and-trust.md, operator doc:
 // docs/dataset-replication.md).
 //
 // Source-side peer read endpoints live under /api/v1/replication/v1/ and are

@@ -88,7 +88,7 @@ Wording and first-screen constraints come from
 | [dataset-exploration.md](dataset-exploration.md), [dataset-analysis.md](dataset-analysis.md), [dataset-contracts.md](dataset-contracts.md), [dataset-replication.md](dataset-replication.md) | Dataset page, analysis, contracts, replication |
 | [sdk.md](sdk.md), [capabilities.md](capabilities.md), [cli-discoverability.md](cli-discoverability.md) | Client/SDK, capability negotiation, CLI inventory |
 | [security/sandman-threat-model.md](security/sandman-threat-model.md), [security/public-private-boundary.md](security/public-private-boundary.md) | Threat model and trust boundary, public/private release policy |
-| [m13-boundaries.md](m13-boundaries.md), [m13-identity-access-design.md](m13-identity-access-design.md), [m13-multiuser-sessions-oidc-design.md](m13-multiuser-sessions-oidc-design.md), [workspace-model.md](workspace-model.md) | Bounded identity/RBAC, OIDC/session, and workspace boundary contracts |
+| [feature-boundaries.md](feature-boundaries.md), [adr/0015-project-scoped-identity-and-access.md](adr/0015-project-scoped-identity-and-access.md), [adr/0016-multiuser-sessions-oidc.md](adr/0016-multiuser-sessions-oidc.md), [workspace-model.md](workspace-model.md) | Bounded identity/RBAC, OIDC/session, and workspace boundary contracts |
 | [compatibility.md](compatibility.md), [qualification-matrix.md](qualification-matrix.md), [release-qualification.md](release-qualification.md) | Compatibility, qualification, and release gates |
 | [document-ingestion-reference.md](document-ingestion-reference.md), [reference-document-intelligence.md](reference-document-intelligence.md), [../examples/document-intelligence/README.md](../examples/document-intelligence/README.md) | Worked use cases and the larger reference application |
 | [test-environment.md](test-environment.md) | Test toolchain, isolation, timing, and cleanup conventions |
@@ -215,10 +215,10 @@ README (and from docs unless another destination is named).
 
 | Lines | Current heading | Action | README target placement | Destination / notes |
 | --- | --- | --- | --- | --- |
-| 1437-1451 | `## Security posture` | REWRITE | `Security` (compact trust block) | Replace with the positioning trust language: single team/private LAN, daemon owns Docker socket, no TLS by default, optional Basic Auth and bounded opt-in RBAC, optional worker token, keep fabric ports private, workspaces are not tenant isolation. Link [`security/sandman-threat-model.md`](security/sandman-threat-model.md), `security/authentication.md` (planned), [`m13-boundaries.md`](m13-boundaries.md), [`workspace-model.md`](workspace-model.md). |
+| 1437-1451 | `## Security posture` | REWRITE | `Security` (compact trust block) | Replace with the positioning trust language: single team/private LAN, daemon owns Docker socket, no TLS by default, optional Basic Auth and bounded opt-in RBAC, optional worker token, keep fabric ports private, workspaces are not tenant isolation. Link [`security/sandman-threat-model.md`](security/sandman-threat-model.md), `security/authentication.md` (planned), [`feature-boundaries.md`](feature-boundaries.md), [`workspace-model.md`](workspace-model.md). |
 | 1452-1461 | `### Public/private boundary` | REMOVE duplicate | Security link only | Content already lives in [`security/public-private-boundary.md`](security/public-private-boundary.md). Keep at most a one-sentence repo-hygiene pointer in README Security/Contributing; do not duplicate the rule, review requirement, or leak procedure. |
 | 1462-1518 | `### HTTP Basic Auth (optional, default off)` | MOVE | One clause in Security | Move flags/env/file configuration, constant-time comparison, all-or-nothing validation, 401/WWW-Authenticate behavior, client/CLI/curl usage, text-protocol caveat, worker registration credentials, and Kubernetes secret note to `security/authentication.md` (planned). Replace literal example passwords and the personal-looking example username with placeholders or env/file-only examples; avoid credential-shaped doc values. Verify Kubernetes hook/ServiceMonitor references match public `deploy/` templates. |
-| 1519-1627 | `### Authentication modes and project-scoped roles (optional)` | MOVE | One clause in Security | Move the full auth-mode/RBAC/OIDC/session/audit summary to `security/authentication.md` (planned), linking [`m13-identity-access-design.md`](m13-identity-access-design.md), [`m13-multiuser-sessions-oidc-design.md`](m13-multiuser-sessions-oidc-design.md), [`workspace-model.md`](workspace-model.md), and [`m13-boundaries.md`](m13-boundaries.md). Preserve the bounded-slice gaps (partial route authorization, no TLS, no live IdP tests, deferred items) verbatim in meaning. Do not leave endpoint-level detail in README. |
+| 1519-1627 | `### Authentication modes and project-scoped roles (optional)` | MOVE | One clause in Security | Move the full auth-mode/RBAC/OIDC/session/audit summary to `security/authentication.md` (planned), linking [`adr/0015-project-scoped-identity-and-access.md`](adr/0015-project-scoped-identity-and-access.md), [`adr/0016-multiuser-sessions-oidc.md`](adr/0016-multiuser-sessions-oidc.md), [`workspace-model.md`](workspace-model.md), and [`feature-boundaries.md`](feature-boundaries.md). Preserve the bounded-slice gaps (partial route authorization, no TLS, no live IdP tests, deferred items) verbatim in meaning. Do not leave endpoint-level detail in README. |
 | 1628-1700 | `### Worker token (optional, default off)` | MOVE | One clause in Security | Move `SANDMAN_WORKER_TOKEN` behavior, header format, 401 prerequisites, rollout order, cleartext caveat, deploy-secret example, and CLI direct-dial requirement to `security/authentication.md` (planned), cross-linking [`worker-draining.md`](worker-draining.md) and deployment docs if applicable. Keep placeholders generic and verify current Kubernetes manifest names. |
 | 1701-1728 | `### Secret handling, environment isolation, and the mutation audit trail` | MOVE | One Security bullet (secrets excluded from backups) | Move `0700`/`0600` secret modes, backup exclusion, process-runner env allowlist, daemon-only env isolation, and value-free mutation audit log to `security/authentication.md` (planned) and [`state-ownership.md`](state-ownership.md). Avoid repeating backup/secret statements in both README and docs; README points to the contract. |
 
@@ -226,7 +226,7 @@ README (and from docs unless another destination is named).
 
 | Lines | Current heading | Action | README target placement | Destination / notes |
 | --- | --- | --- | --- | --- |
-| 1729-1754 | `## Limitations` | REWRITE | `Current capabilities and limitations` | Keep a concise bullet list: mDNS link-local/`attach`; trusted-LAN defaults and partial auth/no TLS; no automatic cluster scheduler/preemption/autoscaling; per-pipeline one-job-at-a-time queueing and explicit backfill; run artifacts scratch versus declared durable artifacts; file-scoped inputs with watch/cron/size bridges; workspaces are not tenancy; optional integrations. Add positioning "not a fit" boundaries (hostile/multi-tenant networks, full cluster scheduler, managed cloud hosts, DL training/serving runtime). Link [`m13-boundaries.md`](m13-boundaries.md), [`compatibility.md`](compatibility.md), [`product-positioning.md`](product-positioning.md#workloads-and-deployments-that-do-not-fit). |
+| 1729-1754 | `## Limitations` | REWRITE | `Current capabilities and limitations` | Keep a concise bullet list: mDNS link-local/`attach`; trusted-LAN defaults and partial auth/no TLS; no automatic cluster scheduler/preemption/autoscaling; per-pipeline one-job-at-a-time queueing and explicit backfill; run artifacts scratch versus declared durable artifacts; file-scoped inputs with watch/cron/size bridges; workspaces are not tenancy; optional integrations. Add positioning "not a fit" boundaries (hostile/multi-tenant networks, full cluster scheduler, managed cloud hosts, DL training/serving runtime). Link [`feature-boundaries.md`](feature-boundaries.md), [`compatibility.md`](compatibility.md), [`product-positioning.md`](product-positioning.md#workloads-and-deployments-that-do-not-fit). |
 | 1755-1777 | `## The contract: client library and conformance suite` | MOVE | `Contributing` link + `Documentation` link | Move conformance contract, `go test ./conformance/`, and curl API example to `CONTRIBUTING.md` (planned) and `cli-reference.md` (planned) / `architecture.md` (planned). Keep one canonical statement that the Go `client` package and conformance suite define the behavior contract; link [`sdk.md`](sdk.md) for Python. Remove duplicate contract text from pipeline anatomy. |
 | 1778-1809 | `## Development` | MOVE | `Contributing` (short link) | Move build/vet/test commands, local two-daemon test-fabric recipe, `SANDMAN_TEST_TIMEOUT_FACTOR`, and `SANDMAN_TEST_TMP` details to `CONTRIBUTING.md` (planned), with environment/timing conventions linked to [`test-environment.md`](test-environment.md). Add docs policy/secret-scan/public-private review expectations. Remove the closing Metallica lyric or move it to an archive; it adds length without reader value. |
 
@@ -242,10 +242,10 @@ summary and link.
 | CLI surface | README Commands, README The CLI, [`cli-discoverability.md`](cli-discoverability.md), individual feature docs | `cli-reference.md` (planned); `cli-discoverability.md` stays an audit |
 | Context packs and MCP | README Context packs, [`context-packs.md`](context-packs.md) | [`context-packs.md`](context-packs.md) |
 | Public/private boundary | README Security subsection, [`security/public-private-boundary.md`](security/public-private-boundary.md) | [`security/public-private-boundary.md`](security/public-private-boundary.md) |
-| Auth modes/RBAC/OIDC/session gaps | README HTTP Basic Auth + Authentication modes + Worker token + Secret handling; [`m13-boundaries.md`](m13-boundaries.md), ADRs 0015/0016, [`workspace-model.md`](workspace-model.md), threat model | `security/authentication.md` (planned) for configuration/usage; boundary and gap records stay in their existing design/boundary docs |
+| Auth modes/RBAC/OIDC/session gaps | README HTTP Basic Auth + Authentication modes + Worker token + Secret handling; [`feature-boundaries.md`](feature-boundaries.md), ADRs 0015/0016, [`workspace-model.md`](workspace-model.md), threat model | `security/authentication.md` (planned) for configuration/usage; boundary and gap records stay in their existing design/boundary docs |
 | State layout, backup, restore, health, retention, GC, recovery | README Operations, [`state-ownership.md`](state-ownership.md), [`backup.md`](backup.md), [`runbook-operations.md`](runbook-operations.md), [`recovery-indexes.md`](recovery-indexes.md), [`log-retention.md`](log-retention.md), [`storage-retention.md`](storage-retention.md), [`disk-pressure.md`](disk-pressure.md) | `operations.md` (planned) as narrative hub; generated/contract pages remain authoritative |
 | Fleet update and recovery | README Updating the binary / Rolling the fleet, [`rolling-upgrades.md`](rolling-upgrades.md), [`upgrade-recovery.md`](upgrade-recovery.md), [`worker-draining.md`](worker-draining.md) | `installation.md` (planned) for install/update; existing upgrade/rollout docs for procedures |
-| Limitations and non-claims | README Limitations, [`m13-boundaries.md`](m13-boundaries.md), [`product-positioning.md`](product-positioning.md), [`compatibility.md`](compatibility.md), [`qualification-matrix.md`](qualification-matrix.md) | README concise bullets; detailed boundaries in `m13-boundaries.md`/compatibility docs |
+| Limitations and non-claims | README Limitations, [`feature-boundaries.md`](feature-boundaries.md), [`product-positioning.md`](product-positioning.md), [`compatibility.md`](compatibility.md), [`qualification-matrix.md`](qualification-matrix.md) | README concise bullets; detailed boundaries in `feature-boundaries.md`/compatibility docs |
 | Development/test conventions | README Development, [`test-environment.md`](test-environment.md), conformance harness comments | `CONTRIBUTING.md` (planned) with link to `test-environment.md` |
 | Conformance/client contract | README The contract, README pipeline Anatomy, ADR 0005/`sdk.md` | `CONTRIBUTING.md` (planned) for the behavior contract; `sdk.md` for Python usage |
 
@@ -391,7 +391,7 @@ Line counts are targets to keep the rewrite inside the audit window.
      optional connectors/events/notifications/usage/cost; bounded auth/RBAC/
      worker token; Go/Python clients.
    - Limitations bullets from the corrected Limitations section, with links
-     to [`m13-boundaries.md`](m13-boundaries.md),
+     to [`feature-boundaries.md`](feature-boundaries.md),
      [`compatibility.md`](compatibility.md),
      [`qualification-matrix.md`](qualification-matrix.md), and
      [`product-positioning.md`](product-positioning.md#workloads-and-deployments-that-do-not-fit).
@@ -416,7 +416,7 @@ Line counts are targets to keep the rewrite inside the audit window.
      6. Security: [`security/sandman-threat-model.md`](security/sandman-threat-model.md),
         `security/authentication.md`,
         [`security/public-private-boundary.md`](security/public-private-boundary.md),
-        [`m13-boundaries.md`](m13-boundaries.md).
+        [`feature-boundaries.md`](feature-boundaries.md).
    - Link to the docs tree (`docs/`) and examples; only link planned pages
      after they exist.
 10. **Contributing** (about 8-12 lines)
@@ -434,7 +434,7 @@ Line counts are targets to keep the rewrite inside the audit window.
     - Links to [`security/sandman-threat-model.md`](security/sandman-threat-model.md),
       `security/authentication.md`,
       [`security/public-private-boundary.md`](security/public-private-boundary.md),
-      [`m13-boundaries.md`](m13-boundaries.md).
+      [`feature-boundaries.md`](feature-boundaries.md).
 12. **License** (about 3-5 lines)
     - MIT license, link [`../LICENSE`](../LICENSE), and a brief
       no-warranty pointer. The current README has no License section; add it.
@@ -452,11 +452,11 @@ Other tracked docs currently link to README headings that will move or be
 removed. D3 (or the docs migration change) must update these links to the
 new canonical destinations. Existing references found at `b9fa180`:
 
-- [`m13-boundaries.md`](m13-boundaries.md) (lines 35, 85, 165, 176):
+- [`feature-boundaries.md`](feature-boundaries.md) (lines 35, 85, 165, 176):
   `../README.md#authentication-modes-and-project-scoped-roles-optional`.
-- [`m13-identity-access-design.md`](m13-identity-access-design.md)
+- [`adr/0015-project-scoped-identity-and-access.md`](adr/0015-project-scoped-identity-and-access.md)
   (line 148): `../README.md#security-posture`.
-- [`m13-multiuser-sessions-oidc-design.md`](m13-multiuser-sessions-oidc-design.md)
+- [`adr/0016-multiuser-sessions-oidc.md`](adr/0016-multiuser-sessions-oidc.md)
   (lines 23, 126, 128, 145, 176):
   `../README.md#authentication-modes-and-project-scoped-roles-optional`.
 - [`security/sandman-threat-model.md`](security/sandman-threat-model.md)
@@ -467,7 +467,7 @@ new canonical destinations. Existing references found at `b9fa180`:
 Recommended migration: point these links at
 `docs/security/authentication.md` anchors (planned) and/or
 [`security/sandman-threat-model.md`](security/sandman-threat-model.md),
-[`m13-boundaries.md`](m13-boundaries.md), and
+[`feature-boundaries.md`](feature-boundaries.md), and
 [`workspace-model.md`](workspace-model.md). If a compatibility anchor is
 kept in README during a transition, it must not recreate a long duplicate
 section; update the source links in the same change that removes the README

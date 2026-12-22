@@ -556,7 +556,7 @@ repository beyond the documented recreate-and-update path.
 ## 8. Intentionally not promised
 
 Deployment identity, approval, storage, replication, federation, and capacity
-boundaries are consolidated in [m13-boundaries.md](m13-boundaries.md). Bounded
+boundaries are consolidated in [feature-boundaries.md](feature-boundaries.md). Bounded
 implemented slices there (opt-in `rbac`/sessions/OIDC with partial route
 authorization, risk gates/durable approvals, filesystem object mirror,
 selected pull replication, in-memory federation prototype, and opt-in
@@ -1362,7 +1362,7 @@ passes:
   ownership model is implemented, and a bounded opt-in identity/session/OIDC
   and partial route-authorization slice is implemented with explicit gaps;
   full route authorization, physical tenancy, and qualification remain
-  deferred ([m13-boundaries.md](m13-boundaries.md#identity-and-access)).
+  deferred ([feature-boundaries.md](feature-boundaries.md#identity-and-access)).
 
 ## Producer disposition authority and retention
 

@@ -4,7 +4,7 @@ This document describes the bounded, opt-in object-store backend abstraction
 and the migration path that mirrors the authoritative local content-addressed
 store (CAS) to an operator-provided shared filesystem root. It implements the
 bounded backend and migration portion of
-[m13-shared-object-storage-design.md](m13-shared-object-storage-design.md);
+[shared-object-storage-and-transfer.md](shared-object-storage-and-transfer.md);
 worker-to-worker peer transfer, replication, identity/federation, and
 cross-installation storage remain out of scope.
 

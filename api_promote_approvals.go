@@ -1,7 +1,7 @@
 package main
 
 // Durable multi-stage promotion approvals and risk gates.
-// See docs/m13-approvals-risk-gates-design.md.
+// See docs/deployment-approvals-and-risk-gates.md.
 //
 // Approval requests are authoritative durable records under
 // <state>/approvals/<approvalId>.json, sealed with an approvalHash over the

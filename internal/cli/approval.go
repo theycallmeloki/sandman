@@ -2,7 +2,7 @@ package cli
 
 // Multi-stage promotion approval verbs. Request, inspect, approve, reject,
 // cancel, or revoke durable approval requests. See
-// docs/m13-approvals-risk-gates-design.md.
+// docs/deployment-approvals-and-risk-gates.md.
 
 import (
 	"encoding/hex"

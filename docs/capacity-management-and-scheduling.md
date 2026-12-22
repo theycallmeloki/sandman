@@ -1,10 +1,10 @@
-# M13 design: advanced capacity management and predictive scheduling
+# Capacity management and predictive scheduling
 
 - Status: **Proposed design record**; a bounded implementation slice (opt-in
   capacity history/forecast/diagnosis under `capacity/`, `placement-policy-v2`
   predictive headroom, and `placement-policy-v3` modeled locality) is now
   documented in [capacity-planning.md](capacity-planning.md) and
-  [m13-boundaries.md](m13-boundaries.md#capacity-management). This document
+  [feature-boundaries.md](feature-boundaries.md#capacity-management). This document
   does not itself implement runtime, API, schema, state-inventory, migration,
   cluster, or qualification-level changes; higher bets remain deferred.
 - Date: 2026-12-21
@@ -16,7 +16,7 @@
   disk-pressure row in
   [historical-execution-acceptance.md](historical-execution-acceptance.md#owners-and-approvals).
 - Related contracts:
-  [m13-expansion-ranking.md](m13-expansion-ranking.md),
+  [expansion-priorities.md](expansion-priorities.md),
   [capacity-planning.md](capacity-planning.md),
   [quotas.md](quotas.md),
   [disk-pressure.md](disk-pressure.md),
@@ -38,7 +38,7 @@
 ## Decision summary
 
 This design implements the bounded bet selected by
-[m13-expansion-ranking.md](m13-expansion-ranking.md): **advanced capacity
+[expansion-priorities.md](expansion-priorities.md): **advanced capacity
 management plus predictive scheduling in one control plane**, limited to
 operator-visible capacity history, deterministic forecast and diagnosis, and
 an opt-in predictive placement policy. It builds only on existing
@@ -79,7 +79,7 @@ The design makes these choices:
    provisioning, multi-cluster or cross-installation capacity federation,
    external metrics services, federated execution, shared storage, and
    identity/RBAC remain deferred behind the triggers already recorded in
-   [m13-expansion-ranking.md](m13-expansion-ranking.md) and
+   [expansion-priorities.md](expansion-priorities.md) and
    [ADR 0014](adr/0014-transfer-and-locality-decision.md).
 
 This is L1 design documentation only. It does not promote any feature's
@@ -91,7 +91,7 @@ an operator baseline, and release review evidence.
 
 | Existing contract / evidence | What it establishes | Design consequence |
 | --- | --- | --- |
-| [m13-expansion-ranking.md](m13-expansion-ranking.md) | Ranks advanced capacity management first and selects only a bounded single-control-plane history/diagnosis scope; explicitly defers identity/RBAC, shared storage, replication, federation, and autoscaling. | Keep this design inside the existing daemon, state root, worker fleet, and trust boundary. Do not imply deferred bets. |
+| [expansion-priorities.md](expansion-priorities.md) | Ranks advanced capacity management first and selects only a bounded single-control-plane history/diagnosis scope; explicitly defers identity/RBAC, shared storage, replication, federation, and autoscaling. | Keep this design inside the existing daemon, state root, worker fleet, and trust boundary. Do not imply deferred bets. |
 | [capacity-planning.md](capacity-planning.md) and `capacity.go` | Capacity report is a pure point-in-time projection from capacity/health/quota/disk-pressure/host snapshots. It emits threshold forecasts with `trend: "unknown: no historical samples"`, always lists `trend.history` missing without history, and never fabricates missing metrics as zero. | Preserve the pure builder and explicit `unknown`/`missing` contract. Add history as an explicit input, not an implicit daemon global. |
 | [benchmarks.md](benchmarks.md#fourth-audit-operation-benchmarks-m14) | Audited operation fixtures include usage queries over 5,000 jobs (913.5 ms single-sample on `/tmp` tmpfs, 178.83 MB shared peak RSS) and explicitly caveat single-sample tmpfs captures. | Bound report/history work; do not scan all job history during a capacity sample; measure new paths separately and preserve provenance caveats. |
 | [benchmark-history.md](benchmark-history.md) | Checked-in history stops at `v0.3.25`; no current-release capture. Full M6 baselines ran on a near-full ext4; M14 full captures ran on tmpfs; samples are single observations. | Evaluation must not claim release-over-release capacity trends or forecast accuracy from these artifacts alone. |
@@ -142,7 +142,7 @@ an operator baseline, and release review evidence.
   and its state directory own one history store and one registered worker
   fleet. There is no cross-daemon merging, remote query fanout, or shared
   capacity pool. Deferred triggers and prerequisites from
-  [m13-expansion-ranking.md](m13-expansion-ranking.md) apply unchanged.
+  [expansion-priorities.md](expansion-priorities.md) apply unchanged.
 - **No shared distributed object storage or worker-to-worker transfer.**
   [ADR 0014](adr/0014-transfer-and-locality-decision.md) remains the decision
   gate; capacity features do not depend on or reopen those options.

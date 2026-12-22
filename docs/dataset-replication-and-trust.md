@@ -1,9 +1,9 @@
-# ADR: Cross-installation dataset replication and trust model
+# Cross-installation dataset replication and trust model
 
 - Status: **Proposed design only** for full replication activation. A bounded
   selected one-way pull implementation now exists under `replication/` and is
   documented in [dataset-replication.md](dataset-replication.md) and
-  [m13-boundaries.md](m13-boundaries.md#cross-installation-replication); it
+  [feature-boundaries.md](feature-boundaries.md#cross-installation-replication); it
   remains non-production-qualified and does not close the deferred full
   trust/transport/qualification scope. This note defines the contract that an
   implementation must satisfy once its activation gate is met.
@@ -11,9 +11,9 @@
 - Bead: `sandman-8t7` (M13 dataset replication design)
 - Owners: `release owner` + architecture owner + `data owner`, with security
   reviewer review (matching the M13 ranking owner list in
-  [`m13-expansion-ranking.md`](m13-expansion-ranking.md))
+  [`expansion-priorities.md`](expansion-priorities.md))
 - Related:
-  [`m13-expansion-ranking.md`](m13-expansion-ranking.md),
+  [`expansion-priorities.md`](expansion-priorities.md),
   [`promotion.md`](promotion.md) and
   [`adr/0004-dataset-promotion.md`](adr/0004-dataset-promotion.md),
   [`dataset-contracts.md`](dataset-contracts.md),
@@ -191,7 +191,7 @@ The repository currently has deliberately single-installation authority:
   authorization; explicit ownership, conflict/idempotency/precedence, durable
   cursor/tombstone/GC, authenticated encrypted transport, outage/split-brain
   tests, provenance across installations, and operator migration/backup
-  surfaces ([`m13-expansion-ranking.md`](m13-expansion-ranking.md#5-deferred-cross-installation-dataset-replication)).
+  surfaces ([`expansion-priorities.md`](expansion-priorities.md#5-deferred-cross-installation-dataset-replication)).
 
 The design below responds to each prerequisite without pretending they are
 already implemented.
@@ -1367,7 +1367,7 @@ redacted; exact route/command/JSON schemas belong to implementation beads.
 
 | Design decision | Repository evidence |
 | --- | --- |
-| Single-control-plane authority, deferral of replication, prerequisites and owners | [`m13-expansion-ranking.md`](m13-expansion-ranking.md#5-deferred-cross-installation-dataset-replication), [`m13-expansion-ranking.md`](m13-expansion-ranking.md#explicit-deferrals-and-non-claims) |
+| Single-control-plane authority, deferral of replication, prerequisites and owners | [`expansion-priorities.md`](expansion-priorities.md#5-deferred-cross-installation-dataset-replication), [`expansion-priorities.md`](expansion-priorities.md#explicit-deferrals-and-non-claims) |
 | Same-repo promotion CAS, cross-repo refusal, idempotency, audit manifest, rollback, delivery ledger | [`promotion.md`](promotion.md), [ADR 0004](adr/0004-dataset-promotion.md) |
 | Immutable commits, 16-hex commit ids, ordered ops/tombstones, provenance, resolved views, content-addressed blobs | `internal/store/store.go` (`CommitRec`, `fileOp`, `ViewEntry`), [`dataset-analysis-contracts.md`](dataset-analysis-contracts.md), [`adr/0010-reverse-provenance-index.md`](adr/0010-reverse-provenance-index.md) |
 | Workspace ownership and deferred identity/RBAC boundary | [`workspace-model.md`](workspace-model.md#identity-rbac-and-multi-tenancy-boundary), [ADR 0013](adr/0013-workspace-environments.md) |

@@ -6,7 +6,7 @@ each responsibility lives. The goal is a small, ordered orchestration flow in
 per piece of state, and no daemon globals leaking into extracted packages.
 Deployment, identity, storage, replication, federation, and capacity trust
 boundaries outside this orchestration boundary are consolidated in
-[m13-boundaries.md](m13-boundaries.md).
+[feature-boundaries.md](feature-boundaries.md).
 
 ## Flow
 

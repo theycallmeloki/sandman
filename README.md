@@ -197,7 +197,7 @@ and the [document-intelligence reference application](examples/document-intellig
   directories. `sandman watch`, cron, and size triggers bridge ingestion.
 - Workspaces/environments scope ownership, not tenancy. Bounded slices are not
   all fully qualified; see [Compatibility](docs/compatibility.md),
-  [Qualification matrix](docs/qualification-matrix.md), [M13 boundaries](docs/m13-boundaries.md),
+  [Qualification matrix](docs/qualification-matrix.md), [Feature boundaries](docs/feature-boundaries.md),
   [Workloads that do not fit](docs/product-positioning.md#workloads-and-deployments-that-do-not-fit).
 
 ## Documentation
@@ -209,7 +209,7 @@ Start by reader intent:
 3. **Add machines:** [Installation](docs/installation.md), [Worker placement](docs/worker-placement.md), [Rolling upgrades](docs/rolling-upgrades.md).
 4. **Operate and promote:** [Operations](docs/operations.md), [State ownership](docs/state-ownership.md), [Backup](docs/backup.md), [Operations runbook](docs/runbook-operations.md), [Promotion](docs/promotion.md), [Producer dispositions](docs/producer-disposition-design.md), [Backfill](docs/backfill.md), [Watch](docs/watch.md).
 5. **Reference:** [Data plane](docs/data-plane.md), [CLI reference](docs/cli-reference.md), [Architecture](docs/architecture.md), [Correctness invariants](docs/correctness-invariants.md), [Context packs](docs/context-packs.md), [SDK](docs/sdk.md), [Connectors](docs/cloud-object-storage-connectors.md), [ADRs](docs/adr/).
-6. **Security:** [Threat model](docs/security/sandman-threat-model.md), [Authentication](docs/security/authentication.md), [Public/private boundary](docs/security/public-private-boundary.md), [M13 boundaries](docs/m13-boundaries.md).
+6. **Security:** [Threat model](docs/security/sandman-threat-model.md), [Authentication](docs/security/authentication.md), [Public/private boundary](docs/security/public-private-boundary.md), [Feature boundaries](docs/feature-boundaries.md).
 
 The full documentation tree is in [docs/](docs/); runnable examples are in [examples/](examples/).
 
