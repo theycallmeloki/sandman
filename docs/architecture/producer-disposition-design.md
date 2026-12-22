@@ -1,6 +1,7 @@
 # Durable minimal producer disposition: design and schema
 
-Status: **design (documentation only)**. This document specifies the durable
+Status: Design — design and schema contract for the durable producer-disposition
+record and lifecycle (documentation only). This document specifies the durable
 producer-disposition record, its storage lifecycle, its write points, its
 migration/backfill behavior, and the promotion-plan/apply eligibility contract.
 It does not describe an implemented feature yet. Historical implementation/test

@@ -1,5 +1,9 @@
 # Capacity planning report
 
+Status: Preview — bounded, opt-in capacity observability (history, deterministic
+forecast and diagnosis) plus placement-policy-v2/v3 hints; advisory only, not
+an admission authority, with single-host/loopback evidence limits.
+
 The capacity report projects resource pressure from a point-in-time snapshot
 of the daemon, worker fleet, queue, storage, cache, and quotas. It is
 available at `GET /api/v1/capacity` (alias `GET /api/v1/capacity/report`) and

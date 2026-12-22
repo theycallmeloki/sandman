@@ -1,5 +1,10 @@
 # Worker placement scoring and explain
 
+Status: Stable — current deterministic placement scoring and explain contract
+(`placement-policy-v1` default, hard constraints, GPU fit); the opt-in
+`placement-policy-v2`/`v3` predictive and locality slices are bounded and
+explicitly modeled or advisory.
+
 Sandman places a job on a registered worker deterministically under
 `placement-policy-v1` (see
 [ADR 0006](../adr/0006-worker-placement-scoring.md)). For the comparison with

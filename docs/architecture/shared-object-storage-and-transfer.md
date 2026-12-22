@@ -1,15 +1,17 @@
 # Shared distributed object storage and worker-to-worker object transfer
 
-- Status: Proposed architecture decision record (design only; no runtime,
-  wire, schema, configuration, or state changes in this change). The
-  implementation gates in [ADR 0014](../adr/0014-transfer-and-locality-decision.md)
-  remain in force; this document defines the bounded architecture to use
-  *if and when* those gates are satisfied. A bounded slice implementing only
-  the opt-in **filesystem** backend abstraction and daemon-written local-CAS
-  mirror migration/verify/rollback (no worker direct read, peer transport,
-  capability negotiation, or cloud driver) is documented in
-  [shared-object-storage.md](../operations/shared-object-storage.md) and
-  [feature-boundaries.md](feature-boundaries.md#shared-object-storage-and-worker-transfer).
+Status: Design — architecture design record for shared distributed object storage
+and worker-to-worker object transfer (design only; no runtime, wire, schema,
+configuration, or state changes in this change). The
+implementation gates in [ADR 0014](../adr/0014-transfer-and-locality-decision.md)
+remain in force; this document defines the bounded architecture to use
+*if and when* those gates are satisfied. A bounded slice implementing only
+the opt-in **filesystem** backend abstraction and daemon-written local-CAS
+mirror migration/verify/rollback (no worker direct read, peer transport,
+capability negotiation, or cloud driver) is documented in
+[shared-object-storage.md](../operations/shared-object-storage.md) and
+[feature-boundaries.md](feature-boundaries.md#shared-object-storage-and-worker-transfer).
+
 - Date: 2026-12-21
 - Bead: `sandman-m8l` (M13 shared distributed object storage design)
 - Related:

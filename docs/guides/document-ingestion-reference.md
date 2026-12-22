@@ -1,5 +1,9 @@
 # Document ingestion, OCR/extraction reference (CPU/GPU placement)
 
+Status: Stable — current deterministic document-ingestion reference components
+and CPU/GPU placement declarations; OCR is a fixture decoder stub and actual
+GPU execution is not claimed by the reference test.
+
 This page documents the deterministic document-intelligence reference
 components for PDF/image ingestion and extraction (bead `sandman-6au`),
 normalization, chunking, and CPU-reference/GPU-placed embeddings with model

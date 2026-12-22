@@ -1,5 +1,9 @@
 # Document-intelligence production reference project
 
+Status: Stable — current production reference-project contract with a checked-in
+bounded CPU/golden CI lane; GPU execution, MinIO, and container-image lanes
+remain explicitly unclaimed by the standard runner.
+
 This document specifies the continuously tested production reference project
 for document ingestion, OCR/extraction, normalization, chunking, GPU
 embeddings, quality/quarantine, promotion/rollback, historical backfill, and

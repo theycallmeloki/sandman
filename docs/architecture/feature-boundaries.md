@@ -1,7 +1,9 @@
 # Feature boundaries: identity, security, replication, federation, and capacity
 
-Status: **current boundary record** (documentation only; no runtime, schema,
-API, state, qualification-level, or milestone changes in this refresh). Date:
+Status: Stable — current implemented-versus-deferred boundary record for
+identity, security, replication, federation, and capacity (documentation only;
+no runtime, schema, API, state, qualification-level, or milestone changes in
+this refresh). Date:
 2026-12-22. Evidence baseline: repository tree at commit `1923bd2` (merged by
 `add829c`) plus the checked-in M11/M12/M13/M14 evidence cited below.
 

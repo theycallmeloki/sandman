@@ -35,9 +35,11 @@ separate operator guide. The guides above are the current operator contracts.
 
 ## Maturity and qualification
 
-The [docs home](../README.md) currently labels all seven operator guides above
-`Current` and the cloud abstraction note `Proposed / design note`; those rows, each page, and the qualification
-registry remain authoritative for maturity and evidence.
+Each of the seven operator guides above carries a canonical `Status: Stable`
+line and the cloud abstraction note carries `Status: Design`, per
+[documentation conventions](../documentation-conventions.md). The docs-home
+navigation rows use legacy labels mapped in those conventions, and the
+qualification registry remains authoritative for evidence levels.
 
 Qualification evidence levels are tracked separately in the
 [qualification registry](../qualification-registry.json) and rendered in the

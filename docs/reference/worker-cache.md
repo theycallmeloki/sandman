@@ -1,5 +1,9 @@
  # Worker input caching and scheduler affinity
 
+Status: Stable — current local content-addressed worker input-cache and
+scheduler-affinity contract; the cache is rebuildable derived state and
+disabled by default.
+
 See [`ADR 0014`](../adr/0014-transfer-and-locality-decision.md) for the
 transfer/locality architecture decision comparing locality scheduling,
 shared read-only object storage, and worker-to-worker transfer.

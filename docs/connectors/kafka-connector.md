@@ -1,5 +1,9 @@
 # Kafka/Redpanda event ingestion connector
 
+Status: Stable — current Kafka/Redpanda event source connector operator
+contract; source-only with durable per-partition offsets and the documented
+limits; qualification evidence is tracked separately in the registry.
+
 Part of the [source connector documentation](README.md).
 
 The `kafka` source connector consumes events from a Kafka or Redpanda topic

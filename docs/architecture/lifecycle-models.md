@@ -1,5 +1,8 @@
 # Lifecycle state-machine models and properties (M6)
 
+Status: Stable — authoritative lifecycle state-machine model definitions and
+properties mapping the durable state constants and recovery boundaries.
+
 This document describes the reusable lifecycle model definitions in
 `internal/lifecycle` (bead `sandman-9j9.2.28`) and maps them to the durable
 state constants and recovery boundaries in the daemon. The models are

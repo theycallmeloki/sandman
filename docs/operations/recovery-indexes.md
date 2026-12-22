@@ -1,5 +1,9 @@
 # Publication recovery indexes, checkpoints, and terminal compaction
 
+Status: Stable — current contract for publication recovery indexes, checkpoints,
+and terminal compaction; authoritative delivery records remain the source of
+truth.
+
 This document describes the bounded-cost recovery state added for
 `sandman-q9y.1.13` (A10), together with the related durable trigger ledger
 compaction (A6/A8). Authoritative delivery records (including per-subscriber

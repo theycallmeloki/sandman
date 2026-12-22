@@ -1,9 +1,9 @@
 # Workspaces, environments, ownership, and the identity/RBAC boundary
 
-Status: current implementation contract for the workspace/environment ownership
-model merged from [ADR 0013](../adr/0013-workspace-environments.md). A bounded,
-opt-in `rbac` identity/session/OIDC slice and partial route authorization are
-implemented (see [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access) and
+Status: Stable — current implementation contract for the workspace/environment
+ownership model merged from [ADR 0013](../adr/0013-workspace-environments.md); a
+bounded, opt-in `rbac` identity/session/OIDC slice and partial route
+authorization are implemented (see [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access) and
 [ADR 0016](../adr/0016-multiuser-sessions-oidc.md)); complete route
 authorization, physical multi-tenancy, daemon TLS, and full qualification
 remain deferred. See

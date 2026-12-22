@@ -1,5 +1,9 @@
 # HTTP API polling connector
 
+Status: Stable — current HTTP API polling source connector operator contract;
+source-only with bounded framing, retries, and durable high-water cursors;
+qualification evidence is tracked separately in the registry.
+
 Part of the [source connector documentation](README.md).
 
 The `http` source connector polls a JSON HTTP API into immutable Sandman

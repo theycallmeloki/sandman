@@ -1,5 +1,9 @@
 # Hugging Face datasets/models connector
 
+Status: Stable — current Hugging Face source connector operator contract;
+revision-pinned mirror with verified streaming and documented limits;
+qualification evidence is tracked separately in the registry.
+
 Part of the [source connector documentation](README.md).
 
 The `huggingface` source connector mirrors a Hugging Face Hub dataset or model

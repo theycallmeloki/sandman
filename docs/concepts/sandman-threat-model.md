@@ -1,6 +1,6 @@
 # Sandman threat model and deferral conditions
 
-Status: working security note for a single-team private deployment,
+Status: Stable — working security note for a single-team private deployment,
 2026-11-24, updated 2026-12-22 to record the bounded identity, approvals,
 storage, replication, and capacity slices. It records the decision to **defer
 full identity, RBAC, and tenancy**, the seven conditions that make that

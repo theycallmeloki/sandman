@@ -1,7 +1,8 @@
 # Expansion priorities: evidence-based ranking and deferrals
 
-Status: **decision record** (documentation only; no runtime, schema,
-qualification-level, or milestone changes). Date: 2026-12-21. Evidence
+Status: Stable — current decision record ranking expansion bets and deferrals
+(documentation only; no runtime, schema, qualification-level, or milestone
+changes). Date: 2026-12-21. Evidence
 baseline: repository tree at decision commit `7c9534f` plus the checked-in
 M11/M12/M13/M14 evidence cited below.
 

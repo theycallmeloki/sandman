@@ -1,5 +1,9 @@
 # Cross-installation dataset replication (bounded selected path)
 
+Status: Preview — implemented bounded selected one-way pull path for
+cross-installation dataset replication; non-production-qualified, with the full
+trust/transport/WAN scope remaining in the linked design.
+
 This document describes the implemented, bounded selected path for
 cross-installation dataset replication. The architecture contract and full
 non-goals live in

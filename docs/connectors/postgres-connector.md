@@ -1,5 +1,9 @@
 # PostgreSQL source connector
 
+Status: Stable — current PostgreSQL source connector operator contract;
+read-only extraction with durable checkpoints and documented limits;
+qualification evidence is tracked separately in the registry.
+
 Part of the [source connector documentation](README.md).
 
 The `postgres` source connector extracts rows from a read-only SQL query and
