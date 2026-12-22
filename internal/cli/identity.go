@@ -437,7 +437,133 @@ func newUserCmd() *cobra.Command {
 	list.Flags().BoolVar(&listJSON, "json", false, "emit the stable JSON principal list")
 	productFlagErrors(list, &listJSON)
 
-	cmd.AddCommand(create, rotate, disable, enable, list)
+	var suspendJSON bool
+	var suspendReason string
+	suspend := &cobra.Command{
+		Use:           "suspend <id>",
+		Short:         "suspend a principal, revoking its sessions and tokens",
+		Args:          jsonArgs(&suspendJSON, cobra.ExactArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProduct(cmd, suspendJSON, func() error {
+				p, err := cliClient().SuspendPrincipal(args[0], client.PrincipalLifecycleRequest{Reason: suspendReason})
+				if err != nil {
+					return fmt.Errorf("user suspend: %w", err)
+				}
+				if suspendJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), IdentitySchemaVersion, p)
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "suspended principal %s (%s)\n", p.Name, p.ID)
+				return nil
+			})
+		},
+	}
+	suspend.Flags().StringVar(&suspendReason, "reason", "", "bounded suspension reason marker")
+	suspend.Flags().BoolVar(&suspendJSON, "json", false, "emit the stable JSON principal")
+	productFlagErrors(suspend, &suspendJSON)
+
+	var restoreJSON bool
+	restore := &cobra.Command{
+		Use:           "restore <id>",
+		Short:         "restore a suspended (or explicitly deleted) principal",
+		Args:          jsonArgs(&restoreJSON, cobra.ExactArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProduct(cmd, restoreJSON, func() error {
+				p, err := cliClient().RestorePrincipal(args[0])
+				if err != nil {
+					return fmt.Errorf("user restore: %w", err)
+				}
+				if restoreJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), IdentitySchemaVersion, p)
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "restored principal %s (%s)\n", p.Name, p.ID)
+				return nil
+			})
+		},
+	}
+	restore.Flags().BoolVar(&restoreJSON, "json", false, "emit the stable JSON principal")
+	productFlagErrors(restore, &restoreJSON)
+
+	var deleteJSON bool
+	deleteCmd := &cobra.Command{
+		Use:           "delete <id>",
+		Short:         "tombstone-delete a principal, remove bindings, and revoke credentials",
+		Args:          jsonArgs(&deleteJSON, cobra.ExactArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProduct(cmd, deleteJSON, func() error {
+				p, err := cliClient().DeletePrincipal(args[0])
+				if err != nil {
+					return fmt.Errorf("user delete: %w", err)
+				}
+				if deleteJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), IdentitySchemaVersion, p)
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "deleted principal %s (%s)\n", p.Name, p.ID)
+				return nil
+			})
+		},
+	}
+	deleteCmd.Flags().BoolVar(&deleteJSON, "json", false, "emit the stable JSON principal")
+	productFlagErrors(deleteCmd, &deleteJSON)
+
+	var identitiesJSON bool
+	identities := &cobra.Command{
+		Use:           "identities <id>",
+		Short:         "list verified OIDC identity links for a principal",
+		Args:          jsonArgs(&identitiesJSON, cobra.ExactArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProduct(cmd, identitiesJSON, func() error {
+				out, err := cliClient().ListPrincipalIdentities(args[0])
+				if err != nil {
+					return fmt.Errorf("user identities: %w", err)
+				}
+				if identitiesJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), IdentitySchemaVersion, out)
+				}
+				tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+				fmt.Fprintln(tw, "ID\tPROVIDER\tSUBJECT\tTOMBSTONED")
+				for _, l := range out.Links {
+					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", l.ID, l.ProviderID, l.Subject, dashEmpty(l.TombstonedAt))
+				}
+				_ = tw.Flush()
+				return nil
+			})
+		},
+	}
+	identities.Flags().BoolVar(&identitiesJSON, "json", false, "emit the stable JSON identity-link list")
+	productFlagErrors(identities, &identitiesJSON)
+
+	var unlinkJSON bool
+	unlink := &cobra.Command{
+		Use:           "unlink <id> <link-id>",
+		Short:         "unlink and tombstone a verified OIDC identity link",
+		Args:          jsonArgs(&unlinkJSON, cobra.ExactArgs(2)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProduct(cmd, unlinkJSON, func() error {
+				if err := cliClient().UnlinkPrincipalIdentity(args[0], args[1]); err != nil {
+					return fmt.Errorf("user unlink: %w", err)
+				}
+				if unlinkJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), IdentitySchemaVersion, map[string]any{"ok": true, "linkId": args[1]})
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "unlinked identity %s from %s\n", args[1], args[0])
+				return nil
+			})
+		},
+	}
+	unlink.Flags().BoolVar(&unlinkJSON, "json", false, "emit the stable JSON result")
+	productFlagErrors(unlink, &unlinkJSON)
+
+	cmd.AddCommand(create, rotate, disable, enable, suspend, restore, deleteCmd, identities, unlink, list)
 	return cmd
 }
 
@@ -785,6 +911,86 @@ func newSessionCmd() *cobra.Command {
 	}
 	del.Flags().BoolVar(&deleteJSON, "json", false, "emit the stable JSON result")
 	productFlagErrors(del, &deleteJSON)
-	cmd.AddCommand(create, del)
+
+	var listJSON bool
+	list := &cobra.Command{
+		Use:           "list",
+		Short:         "list session metadata for the caller (instance admins may filter by principal)",
+		Args:          jsonArgs(&listJSON, cobra.NoArgs),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runProduct(cmd, listJSON, func() error {
+				out, err := cliClient().ListSessions()
+				if err != nil {
+					return fmt.Errorf("session list: %w", err)
+				}
+				if listJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), IdentitySchemaVersion, out)
+				}
+				tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+				fmt.Fprintln(tw, "ID\tPRINCIPAL\tAUTH\tCOOKIE\tEXPIRES\tCURRENT")
+				for _, s := range out.Sessions {
+					fmt.Fprintf(tw, "%s\t%s\t%s\t%v\t%s\t%v\n", s.ID, s.PrincipalID, s.AuthMethod, s.Cookie, dashEmpty(s.ExpiresAt), s.Current)
+				}
+				_ = tw.Flush()
+				return nil
+			})
+		},
+	}
+	list.Flags().BoolVar(&listJSON, "json", false, "emit the stable JSON session list")
+	productFlagErrors(list, &listJSON)
+
+	var rotateJSON bool
+	rotate := &cobra.Command{
+		Use:           "rotate <session-id>",
+		Short:         "rotate a session secret (old credential is invalidated immediately)",
+		Args:          jsonArgs(&rotateJSON, cobra.ExactArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProduct(cmd, rotateJSON, func() error {
+				res, err := cliClient().RotateSession(args[0])
+				if err != nil {
+					return fmt.Errorf("session rotate: %w", err)
+				}
+				if rotateJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), IdentitySchemaVersion, res)
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "rotated session %s (version %d)\n", res.ID, res.Version)
+				if res.Token != "" {
+					fmt.Fprintf(cmd.OutOrStdout(), "token: %s\n", res.Token)
+				}
+				return nil
+			})
+		},
+	}
+	rotate.Flags().BoolVar(&rotateJSON, "json", false, "emit the stable JSON session rotation result (contains plaintext once for Bearer sessions)")
+	productFlagErrors(rotate, &rotateJSON)
+
+	var logoutJSON bool
+	logout := &cobra.Command{
+		Use:           "logout",
+		Short:         "revoke all local sessions for the authenticated principal",
+		Args:          jsonArgs(&logoutJSON, cobra.NoArgs),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runProduct(cmd, logoutJSON, func() error {
+				if err := cliClient().LogoutAll(); err != nil {
+					return fmt.Errorf("session logout: %w", err)
+				}
+				if logoutJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), IdentitySchemaVersion, map[string]any{"ok": true})
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), "revoked all local sessions")
+				return nil
+			})
+		},
+	}
+	logout.Flags().BoolVar(&logoutJSON, "json", false, "emit the stable JSON result")
+	productFlagErrors(logout, &logoutJSON)
+
+	cmd.AddCommand(create, list, rotate, logout, del)
 	return cmd
 }

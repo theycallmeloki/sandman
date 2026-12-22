@@ -87,8 +87,8 @@ func BuiltinRegistry() *Registry {
 	r.MustRegister(baseline("health", "daemon durability counters under health/state.json; missing state is normal"))
 	r.MustRegister(Descriptor{
 		Family:         "identity",
-		CurrentVersion: 1,
-		Description:    "identity principals/token metadata under identity/ and scoped role bindings under workspaces/access.json",
+		CurrentVersion: 2,
+		Description:    "identity principals/token/provider/invite/link metadata under identity/ and scoped role bindings under workspaces/access.json",
 		Migrations: []Migration{{
 			From:        0,
 			To:          1,
@@ -96,6 +96,13 @@ func BuiltinRegistry() *Registry {
 			Description: "create the identity directories and default empty access-binding state when absent; preserve existing principal, token, and access records, and refuse newer unknown schema versions",
 			Reversible:  true,
 			Apply:       migrateIdentityV1,
+		}, {
+			From:        1,
+			To:          2,
+			Name:        "identity-v2",
+			Description: "create identity/providers, identity/invites, and identity/links directories for additive OIDC provider, invitation, and identity-link metadata; preserve existing principal, token, and access records; refuse newer unknown record schema versions",
+			Reversible:  true,
+			Apply:       migrateIdentityV2,
 		}},
 	})
 	r.MustRegister(Descriptor{
@@ -683,6 +690,50 @@ func migrateIdentityV1(ctx *Context) error {
 		}
 		if err := ctx.Checkpoint("after-write:" + rel); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// migrateIdentityV2 creates the additive provider, invite, and identity-link
+// directories under identity/ and refuses newer unknown record schema
+// versions while preserving existing records byte-for-byte.
+func migrateIdentityV2(ctx *Context) error {
+	root := filepath.Join(ctx.StateDir, "identity")
+	for _, sub := range []string{"providers", "invites", "links"} {
+		dir := filepath.Join(root, sub)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("identity migration: create %s: %w", dir, err)
+		}
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return fmt.Errorf("identity migration: chmod %s: %w", dir, err)
+		}
+	}
+	for _, sub := range []string{"principals", "tokens", "providers", "invites", "links"} {
+		dir := filepath.Join(root, sub)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return fmt.Errorf("identity migration: read %s: %w", dir, err)
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") || strings.HasPrefix(entry.Name(), ".") {
+				continue
+			}
+			rel := filepath.ToSlash(filepath.Join("identity", sub, entry.Name()))
+			obj, err := readJSONObject(filepath.Join(dir, entry.Name()))
+			if err != nil {
+				return fmt.Errorf("identity migration: %w", err)
+			}
+			version, present, err := decodeIntField(obj, "schemaVersion")
+			if err != nil {
+				return fmt.Errorf("identity migration: %s: %w", rel, err)
+			}
+			if present && version > 2 {
+				return fmt.Errorf("%w: %s has schemaVersion %d (supported 2)", ErrNewerVersion, rel, version)
+			}
 		}
 	}
 	return nil

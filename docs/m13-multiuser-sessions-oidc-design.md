@@ -1,8 +1,9 @@
 # ADR 0016: Multi-user sessions, OIDC integration, and isolation boundaries
 
-- Status: Proposed (design-only; no runtime, schema, API, state, migration, or
-  qualification change in this bead). The implementation slices referenced
-  below are the current baseline, not an implementation of this design.
+- Status: Proposed design contract; a bounded implementation slice
+  (sandman-5uu) is recorded under "Bounded implementation status" below.
+  The remaining gaps and activation gate are still in force; this is not
+  an approval to claim full isolation or production multi-tenancy.
 - Date: 2026-12-22
 - Bead: `sandman-71e` (M13 identity/session follow-on design)
 - Related:
@@ -1091,6 +1092,119 @@ Before any implementation claims this design, at minimum:
   cookies, CSRF, tokens, codes, IdP tokens, invites, passwords, hashes,
   worker tokens and Basic/Bearer headers in responses/errors/audit/events/
   reports; file modes 0700/0600; no query/body/headers in records.
+
+## Bounded implementation status (sandman-5uu)
+
+This tree implements a bounded, opt-in operational slice of this design.
+It is additive and remains gated on explicit `rbac` mode plus
+instance-admin provider/invite configuration; `disabled` and
+`legacy-basic` behavior is unchanged and the OIDC/invite/provider
+endpoints return `404` outside `rbac`.
+
+Implemented in this slice:
+
+- **Sessions:** in-memory server-side sessions with opaque `ssn_...`
+  Bearer secrets and browser cookie secrets, 12h absolute and 30m idle
+  expiry defaults (overridable for tests), throttled last-seen updates,
+  bounded global/per-principal session maps, logout/logout-all/revoke,
+  rotation (new secret, old invalidated, cookie + CSRF reissued), session
+  listing metadata (never secrets/hashes), and immediate revocation on
+  password rotation, suspend/restore-disabled, delete, link unlink, and
+  provider disable/delete. Cookie sessions use `HttpOnly`, `SameSite=Lax`,
+  `Path=/`, no `Domain`, `Secure` + `__Host-` over HTTPS/trusted proxy,
+  and a loopback-only plain-HTTP development exception; non-loopback plain
+  HTTP is refused with `session_cookie_requires_tls`. Sessions are never
+  persisted, backed up, or audited.
+- **CSRF/origin:** per-session CSRF token issued only to cookie sessions at
+  `GET /api/v1/auth/csrf` (`Cache-Control: no-store`) and required in
+  `X-Sandman-CSRF` on cookie-authenticated unsafe methods together with
+  strict same-origin `Origin`/`Host` or `Sec-Fetch-Site: same-origin`.
+  Missing/mismatched origins, `Origin: null`, cross-site fetches, and
+  missing/wrong CSRF tokens return `403` and emit value-free
+  `auth.csrf.denied` audit records. Bearer clients are exempt; conflicting
+  credential schemes (cookie + Authorization/cookie names/worker header)
+  are rejected without fallback; worker endpoints reject cookies.
+- **OIDC:** non-secret provider configuration under
+  `identity/providers/<id>.json` (instance-admin CRUD API/CLI, secret-store
+  `clientSecretRef` only, strict validation including exact callback
+  `/auth/callback`, `openid` scope, HTTPS/non-wildcard endpoints, and
+  asymmetric `RS256`/`ES256` allowlist); authorization-code + PKCE S256
+  login/callback with single-use state/nonce/login transaction, discovery
+  caching with bounded TTL, JWKS caching with rate-limited unknown-`kid`
+  refresh, exact issuer/audience/azp/exp/nbf/iat validation with bounded
+  clock skew, explicit rejection of `alg: none`, symmetric algorithms,
+  embedded JWK/JKU headers, and bad signatures; `invite-only` (default),
+  `jit-domain`, `jit-group`, and `disabled` provisioning; explicit
+  `(issuer, subject)` link records; `oidc.jit.created` and
+  `access.group.reconciled` audit; group-managed bindings tagged
+  `provider:<id>:group:<group>` are reconciled on login (manual bindings
+  untouched) and removed on provider disable/delete; optional RP-initiated
+  logout redirect after authoritative local revocation.
+- **Invites/lifecycle:** one-time high-entropy `inv_...` invites stored
+  only as SHA-256 hashes with 72h default / 7-day maximum TTL, single-use
+  atomic local redemption, OIDC subject matching, public rate-limited
+  redemption, generic `404` for invalid/expired/revoked/replayed invites,
+  and no implicit roles. Principals add `lifecycleState`
+  (`active`/`suspended`/`deleted` plus compatibility defaults),
+  suspend/restore/tombstone-delete endpoints, self-suspension rejection,
+  last-active-instance-admin and last-non-default-workspace-owner guards
+  (`409`), binding removal on deletion, tombstoned OIDC links preventing
+  silent JIT resurrection, explicit admin restore, and link
+  list/unlink. Pending invites targeting a suspended/deleted principal are
+  revoked.
+- **Audit/redaction:** value-free `audit/security.jsonl` events for
+  `auth.login.succeeded`/`failed`, `auth.logout`, `auth.csrf.denied`,
+  `auth.csrf.issued`, `session.created`/`rotated`/`revoked`,
+  `invite.created`/`revoked`/`redeemed`, `principal.suspended`/
+  `restored`/`deleted`, `identity.linked`/`unlinked`,
+  `oidc.provider.changed`, `oidc.discovery.failed`, `oidc.jwks.failed`,
+  `oidc.jit.created`, and `access.group.reconciled`, carrying fixed
+  reasons and provider id without cookies, CSRF values, codes, state/nonce,
+  IdP tokens, client secrets, invite secrets, email, or display metadata.
+  CLI/event redaction covers cookies, CSRF/worker headers, Bearer/Basic
+  values, opaque `ssn_`/`smn_`/`inv_` credentials, IdP tokens, and client
+  secrets.
+- **State/migration:** additive `identity-v2` migration creates
+  `identity/providers`, `identity/invites`, and `identity/links` (0700,
+  files 0600) while preserving v1 principal/token/access records. Backup
+  includes non-secret provider/invite/link metadata and hashes but never
+  client secrets, session/CSRF material, or IdP tokens; reset wipes the
+  identity root. `stateinventory` and `docs/state-ownership.md` describe
+  the extended root.
+- **Surface:** HTTP API, `client` contracts/methods, CLI verbs (`session
+  list|rotate|logout`, `user suspend|restore|delete|identities|unlink`,
+  `invite create|list|revoke|redeem`, `provider
+  create|update|list|show|enable|disable|delete`), and deterministic
+  in-process fake-provider tests (no live network) cover session
+  lifecycle, permissions, revocation, CSRF, OIDC mapping/fail-closed
+  cases, lifecycle guards, and audit redaction.
+
+Explicitly deferred / not implemented in this slice:
+
+- Full route authorization inventory and REST/MCP/UI/SSE parity; many
+  non-identity route families still authenticate without resource
+  authorization (section "Current coverage and required gap closure").
+- External IdP live/interoperability tests; only deterministic in-process
+  loopback fake-provider tests are present. CLI OIDC device-authorization
+  or loopback redirect login is not implemented (Bearer sessions remain
+  the CLI path); only `RS256`/`ES256` are supported.
+- Daemon-native TLS, certificate management, HSTS, trusted-proxy header
+  authentication/configuration surface, and reverse-proxy deployment
+  automation (the daemon has only an internal opt-in test/embedding flag
+  for trusted TLS proxy detection; no CLI/env wiring is added).
+- Embedded dashboard login redirect/whoami/logout UI, CSRF fetch wiring,
+  and local browser password form; local browser login remains
+  Basic/Bearer/CLI only.
+- Back-channel/front-channel OIDC logout, IdP token refresh/management,
+  durable sessions across restarts, distributed session stores,
+  pre-shaped invite role grants bounded by the inviter, explicit
+  re-link/login-linking flow after unlink (JIT cannot silently relink),
+  periodic group sync, and SSE/stream session revalidation beyond normal
+  per-request authentication.
+- Physical multi-tenant isolation, per-worker identity/mTLS, worker
+  `/service` auth, text-protocol authentication, and the remaining
+  non-goals and residuals above; the activation gate in the Summary still
+  applies before production OIDC/cookie/isolation claims.
 
 ## Decision record and owners
 

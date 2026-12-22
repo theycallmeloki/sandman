@@ -16,6 +16,12 @@ const (
 	PrincipalStatusActive   = "active"
 	PrincipalStatusDisabled = "disabled"
 
+	LifecycleStateProvisioned = "provisioned"
+	LifecycleStateInvited     = "invited"
+	LifecycleStateActive      = "active"
+	LifecycleStateSuspended   = "suspended"
+	LifecycleStateDeleted     = "deleted"
+
 	RoleViewer          = "viewer"
 	RoleOperator        = "operator"
 	RoleEditor          = "editor"
@@ -43,6 +49,14 @@ type Principal struct {
 	CreatedBy         string `json:"createdBy,omitempty"`
 	UpdatedAt         string `json:"updatedAt,omitempty"`
 	PasswordUpdatedAt string `json:"passwordUpdatedAt,omitempty"`
+	LifecycleState    string `json:"lifecycleState,omitempty"`
+	DisabledReason    string `json:"disabledReason,omitempty"`
+	InvitedAt         string `json:"invitedAt,omitempty"`
+	InviteID          string `json:"inviteId,omitempty"`
+	SuspendedAt       string `json:"suspendedAt,omitempty"`
+	SuspendedBy       string `json:"suspendedBy,omitempty"`
+	DeletedAt         string `json:"deletedAt,omitempty"`
+	DeletedBy         string `json:"deletedBy,omitempty"`
 }
 
 // PrincipalList is returned by GET /api/v1/principals.
@@ -86,6 +100,7 @@ type AccessBinding struct {
 	CreatedAt   string      `json:"createdAt,omitempty"`
 	CreatedBy   string      `json:"createdBy,omitempty"`
 	ExpiresAt   string      `json:"expiresAt,omitempty"`
+	ManagedBy   string      `json:"managedBy,omitempty"`
 }
 
 // InstanceBinding grants an instance role to a principal.
@@ -96,6 +111,7 @@ type InstanceBinding struct {
 	CreatedAt   string `json:"createdAt,omitempty"`
 	CreatedBy   string `json:"createdBy,omitempty"`
 	ExpiresAt   string `json:"expiresAt,omitempty"`
+	ManagedBy   string `json:"managedBy,omitempty"`
 }
 
 // AccessState is the durable access-binding document under
@@ -204,6 +220,8 @@ type WhoAmI struct {
 	Name          string        `json:"name,omitempty"`
 	AuthMethod    string        `json:"authMethod"`
 	TokenID       string        `json:"tokenId,omitempty"`
+	SessionID     string        `json:"sessionId,omitempty"`
+	ProviderID    string        `json:"providerId,omitempty"`
 	Roles         []RoleSummary `json:"roles"`
 }
 
@@ -223,6 +241,7 @@ type LocalSession struct {
 	Token         string `json:"token,omitempty"`
 	PrincipalID   string `json:"principalId"`
 	ExpiresAt     string `json:"expiresAt"`
+	CSRFToken     string `json:"csrfToken,omitempty"`
 }
 
 // Client methods.

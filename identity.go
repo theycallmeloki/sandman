@@ -45,7 +45,7 @@ import (
 )
 
 const (
-	identitySchemaVersion = 1
+	identitySchemaVersion = 2
 	accessSchemaVersion   = 1
 
 	compatPrincipalID   = "basic-operator"
@@ -55,18 +55,34 @@ const (
 	tokenIDPrefix     = "tok_"
 	bindingIDPrefix   = "bnd_"
 	sessionIDPrefix   = "ses_"
+	providerIDPrefix  = "pvd_"
+	linkIDPrefix      = "lnk_"
+	inviteIDPrefix    = "inv_"
 
 	serviceTokenPrefix = "smn_"
 	sessionTokenPrefix = "ssn_"
+	inviteTokenPrefix  = "inv_"
 
 	passwordHashScheme     = "pbkdf2-sha256"
 	passwordHashIterations = 60000
 	passwordHashKeyLen     = 32
 	minPasswordLength      = 8
 
-	defaultSessionTTL = 12 * time.Hour
-	maxTokenBytes     = 512
-	maxAccessBindings = 4096
+	defaultSessionTTL          = 12 * time.Hour
+	defaultSessionIdleTTL      = 30 * time.Minute
+	defaultSessionMaxTotal     = 2048
+	defaultSessionMaxPrincipal = 32
+	maxTokenBytes              = 512
+	maxAccessBindings          = 4096
+
+	cookieNamePlain  = "sandman_session"
+	cookieNameSecure = "__Host-sandman_session"
+	csrfHeaderName   = "X-Sandman-CSRF"
+
+	defaultInviteTTL  = 72 * time.Hour
+	maxInviteTTL      = 7 * 24 * time.Hour
+	maxClaimValueLen  = 256
+	maxGroupClaimVals = 256
 )
 
 var errIdentityNewerState = errors.New("identity state written by a newer sandman release")
@@ -193,6 +209,9 @@ type tokenRecord struct {
 type identityState struct {
 	principals map[string]*principalRecord
 	tokens     map[string]*tokenRecord
+	providers  map[string]*providerRecord
+	invites    map[string]*inviteRecord
+	links      map[string]*linkRecord
 }
 
 // ---- password and token hashing ----
@@ -320,12 +339,25 @@ func (d *daemon) identityTokensDir() string {
 	return filepath.Join(d.identityDir(), "tokens")
 }
 
+func (d *daemon) identityProvidersDir() string {
+	return filepath.Join(d.identityDir(), "providers")
+}
+
+func (d *daemon) identityInvitesDir() string {
+	return filepath.Join(d.identityDir(), "invites")
+}
+
+func (d *daemon) identityLinksDir() string {
+	return filepath.Join(d.identityDir(), "links")
+}
+
 func (d *daemon) accessStatePath() string {
 	return filepath.Join(d.state, stateinventory.RootWorkspaces, workspace.AccessFileName)
 }
 
 func (d *daemon) ensureIdentityDirs() error {
-	for _, dir := range []string{d.identityDir(), d.identityPrincipalsDir(), d.identityTokensDir()} {
+	for _, dir := range []string{d.identityDir(), d.identityPrincipalsDir(), d.identityTokensDir(),
+		d.identityProvidersDir(), d.identityInvitesDir(), d.identityLinksDir()} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
@@ -354,7 +386,13 @@ func decodeStrictFile(path string, out any) error {
 }
 
 func (d *daemon) loadIdentityStateLocked() (*identityState, error) {
-	st := &identityState{principals: map[string]*principalRecord{}, tokens: map[string]*tokenRecord{}}
+	st := &identityState{
+		principals: map[string]*principalRecord{},
+		tokens:     map[string]*tokenRecord{},
+		providers:  map[string]*providerRecord{},
+		invites:    map[string]*inviteRecord{},
+		links:      map[string]*linkRecord{},
+	}
 	loadDir := func(dir string, visit func(name string, raw []byte) error) error {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -419,6 +457,69 @@ func (d *daemon) loadIdentityStateLocked() (*identityState, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if err := loadDir(d.identityProvidersDir(), func(name string, raw []byte) error {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		var rec providerRecord
+		if err := dec.Decode(&rec); err != nil {
+			return err
+		}
+		if rec.SchemaVersion > identitySchemaVersion {
+			return fmt.Errorf("%w: schemaVersion %d", errIdentityNewerState, rec.SchemaVersion)
+		}
+		if rec.SchemaVersion == 0 {
+			rec.SchemaVersion = identitySchemaVersion
+		}
+		if rec.ID == "" || rec.ID+".json" != name {
+			return fmt.Errorf("provider id %q does not match file name %q", rec.ID, name)
+		}
+		st.providers[rec.ID] = &rec
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := loadDir(d.identityInvitesDir(), func(name string, raw []byte) error {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		var rec inviteRecord
+		if err := dec.Decode(&rec); err != nil {
+			return err
+		}
+		if rec.SchemaVersion > identitySchemaVersion {
+			return fmt.Errorf("%w: schemaVersion %d", errIdentityNewerState, rec.SchemaVersion)
+		}
+		if rec.SchemaVersion == 0 {
+			rec.SchemaVersion = identitySchemaVersion
+		}
+		if rec.ID == "" || rec.ID+".json" != name {
+			return fmt.Errorf("invite id %q does not match file name %q", rec.ID, name)
+		}
+		st.invites[rec.ID] = &rec
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := loadDir(d.identityLinksDir(), func(name string, raw []byte) error {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		var rec linkRecord
+		if err := dec.Decode(&rec); err != nil {
+			return err
+		}
+		if rec.SchemaVersion > identitySchemaVersion {
+			return fmt.Errorf("%w: schemaVersion %d", errIdentityNewerState, rec.SchemaVersion)
+		}
+		if rec.SchemaVersion == 0 {
+			rec.SchemaVersion = identitySchemaVersion
+		}
+		if rec.ID == "" || rec.ID+".json" != name {
+			return fmt.Errorf("link id %q does not match file name %q", rec.ID, name)
+		}
+		st.links[rec.ID] = &rec
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 	return st, nil
 }
 
@@ -436,6 +537,30 @@ func (d *daemon) savePrincipalLocked(rec *principalRecord) error {
 func (d *daemon) saveTokenLocked(rec *tokenRecord) error {
 	rec.SchemaVersion = identitySchemaVersion
 	return writeStateJSONAtomic(filepath.Join(d.identityTokensDir(), rec.ID+".json"), rec)
+}
+
+func (d *daemon) saveProviderLocked(rec *providerRecord) error {
+	rec.SchemaVersion = identitySchemaVersion
+	if err := os.MkdirAll(d.identityProvidersDir(), 0o700); err != nil {
+		return err
+	}
+	return writeStateJSONAtomic(filepath.Join(d.identityProvidersDir(), rec.ID+".json"), rec)
+}
+
+func (d *daemon) saveInviteLocked(rec *inviteRecord) error {
+	rec.SchemaVersion = identitySchemaVersion
+	if err := os.MkdirAll(d.identityInvitesDir(), 0o700); err != nil {
+		return err
+	}
+	return writeStateJSONAtomic(filepath.Join(d.identityInvitesDir(), rec.ID+".json"), rec)
+}
+
+func (d *daemon) saveLinkLocked(rec *linkRecord) error {
+	rec.SchemaVersion = identitySchemaVersion
+	if err := os.MkdirAll(d.identityLinksDir(), 0o700); err != nil {
+		return err
+	}
+	return writeStateJSONAtomic(filepath.Join(d.identityLinksDir(), rec.ID+".json"), rec)
 }
 
 func (d *daemon) loadAccessState() (*client.AccessState, error) {
@@ -500,6 +625,8 @@ type requestActor struct {
 	AuthMethod   string
 	TokenID      string
 	SessionID    string
+	ProviderID   string
+	CSRFHash     string
 	LegacyCompat bool
 	Narrowing    *client.TokenNarrowing
 }
@@ -676,47 +803,171 @@ type localSessionEntry struct {
 	ID                string
 	PrincipalID       string
 	Hash              string
+	CSRFToken         string
+	CSRFHash          string
 	CreatedAt         time.Time
+	LastSeenAt        time.Time
 	ExpiresAt         time.Time
+	IdleExpiresAt     time.Time
+	IdleTTL           time.Duration
 	PasswordUpdatedAt string
+	AuthMethod        string
+	ProviderID        string
+	Issuer            string
+	Subject           string
+	LinkID            string
+	Cookie            bool
+	Version           int
+	RotatedFrom       string
 }
 
-func (d *daemon) createSession(actor *requestActor) (client.LocalSession, error) {
-	principals, err := d.loadIdentityState()
-	if err != nil {
-		return client.LocalSession{}, err
+func (d *daemon) sessionAbsoluteTTL() time.Duration {
+	if d.sessionTTL > 0 {
+		return d.sessionTTL
 	}
-	p, ok := principals.principals[actor.PrincipalID]
-	if !ok {
-		if actor.LegacyCompat {
-			return client.LocalSession{}, workspaceStatusErr(400, "invalid_principal", "the legacy Basic compatibility principal has no local session store")
+	return defaultSessionTTL
+}
+
+func (d *daemon) sessionIdleTTL() time.Duration {
+	if d.sessionIdle > 0 {
+		return d.sessionIdle
+	}
+	return defaultSessionIdleTTL
+}
+
+func (d *daemon) sessionMaxTotal() int {
+	if d.sessionCap > 0 {
+		return d.sessionCap
+	}
+	return defaultSessionMaxTotal
+}
+
+func (d *daemon) sessionMaxPerPrincipal() int {
+	if d.sessionPerPrincipal > 0 {
+		return d.sessionPerPrincipal
+	}
+	return defaultSessionMaxPrincipal
+}
+
+func (d *daemon) sessionLastSeenThrottle() time.Duration {
+	idle := d.sessionIdleTTL()
+	throttle := time.Minute
+	if idle < 2*time.Minute {
+		throttle = idle / 2
+	}
+	if throttle <= 0 {
+		throttle = time.Millisecond
+	}
+	return throttle
+}
+
+func newSessionCSRFToken() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic(fmt.Sprintf("sandman: random source failed: %v", err))
+	}
+	return hex.EncodeToString(b)
+}
+
+func (d *daemon) pruneExpiredSessionsLocked(now time.Time) {
+	for sid, existing := range d.sessions {
+		if !existing.ExpiresAt.After(now) || !existing.IdleExpiresAt.After(now) {
+			delete(d.sessions, sid)
 		}
-		return client.LocalSession{}, workspaceStatusErr(404, "principal_not_found", "principal %q not found", actor.PrincipalID)
+	}
+}
+
+func (d *daemon) evictSessionsLocked(now time.Time, principalID string) {
+	d.pruneExpiredSessionsLocked(now)
+	if d.sessions == nil {
+		return
+	}
+	evictOldest := func(match func(*localSessionEntry) bool) bool {
+		var oldestID string
+		var oldest time.Time
+		for sid, entry := range d.sessions {
+			if match != nil && !match(entry) {
+				continue
+			}
+			if oldestID == "" || entry.LastSeenAt.Before(oldest) {
+				oldestID = sid
+				oldest = entry.LastSeenAt
+			}
+		}
+		if oldestID == "" {
+			return false
+		}
+		delete(d.sessions, oldestID)
+		return true
+	}
+	perPrincipal := d.sessionMaxPerPrincipal()
+	for {
+		count := 0
+		for _, entry := range d.sessions {
+			if entry.PrincipalID == principalID {
+				count++
+			}
+		}
+		if count < perPrincipal {
+			break
+		}
+		if !evictOldest(func(e *localSessionEntry) bool { return e.PrincipalID == principalID }) {
+			break
+		}
+	}
+	maxTotal := d.sessionMaxTotal()
+	for len(d.sessions) >= maxTotal {
+		if !evictOldest(nil) {
+			break
+		}
+	}
+}
+
+func (d *daemon) createSessionFor(p *principalRecord, authMethod, providerID, issuer, subject, linkID string, cookie bool) (client.LocalSession, error) {
+	if p == nil {
+		return client.LocalSession{}, workspaceStatusErr(http.StatusNotFound, "principal_not_found", "principal not found")
 	}
 	if p.Status != client.PrincipalStatusActive {
-		return client.LocalSession{}, workspaceStatusErr(403, "principal_disabled", "principal %q is disabled", p.ID)
+		return client.LocalSession{}, workspaceStatusErr(http.StatusForbidden, "principal_disabled", "principal %q is disabled", p.ID)
+	}
+	if p.Kind != client.PrincipalKindOperator {
+		return client.LocalSession{}, workspaceStatusErr(http.StatusBadRequest, "session_unavailable", "sessions require an operator principal")
 	}
 	plaintext, prefix := opaqueTokenFormat(sessionTokenPrefix, sessionIDPrefix, "")
 	id := strings.TrimPrefix(prefix, sessionTokenPrefix)
 	now := time.Now().UTC()
+	idleTTL := d.sessionIdleTTL()
+	csrfToken := ""
+	csrfHash := ""
+	if cookie {
+		csrfToken = newSessionCSRFToken()
+		csrfHash = hashOpaqueToken(csrfToken)
+	}
 	entry := &localSessionEntry{
 		ID:                id,
 		PrincipalID:       p.ID,
 		Hash:              hashOpaqueToken(plaintext),
+		CSRFToken:         csrfToken,
+		CSRFHash:          csrfHash,
 		CreatedAt:         now,
-		ExpiresAt:         now.Add(defaultSessionTTL),
+		LastSeenAt:        now,
+		ExpiresAt:         now.Add(d.sessionAbsoluteTTL()),
+		IdleExpiresAt:     now.Add(idleTTL),
+		IdleTTL:           idleTTL,
 		PasswordUpdatedAt: p.PasswordUpdatedAt,
+		AuthMethod:        authMethod,
+		ProviderID:        providerID,
+		Issuer:            issuer,
+		Subject:           subject,
+		LinkID:            linkID,
+		Cookie:            cookie,
+		Version:           1,
 	}
 	d.sessionsMu.Lock()
 	if d.sessions == nil {
 		d.sessions = map[string]*localSessionEntry{}
 	}
-	// prune expired entries on each issue to keep the in-memory map bounded
-	for sid, existing := range d.sessions {
-		if !existing.ExpiresAt.After(now) {
-			delete(d.sessions, sid)
-		}
-	}
+	d.evictSessionsLocked(now, p.ID)
 	d.sessions[id] = entry
 	d.sessionsMu.Unlock()
 	return client.LocalSession{
@@ -725,50 +976,88 @@ func (d *daemon) createSession(actor *requestActor) (client.LocalSession, error)
 		Token:         plaintext,
 		PrincipalID:   p.ID,
 		ExpiresAt:     entry.ExpiresAt.Format(time.RFC3339Nano),
+		CSRFToken:     csrfToken,
 	}, nil
 }
 
-func (d *daemon) authenticateSession(token string) (*requestActor, bool) {
+func (d *daemon) createSession(actor *requestActor) (client.LocalSession, error) {
+	if actor == nil {
+		return client.LocalSession{}, workspaceStatusErr(http.StatusUnauthorized, "unauthorized", "unauthorized")
+	}
+	if actor.LegacyCompat {
+		return client.LocalSession{}, workspaceStatusErr(400, "invalid_principal", "the legacy Basic compatibility principal has no local session store")
+	}
+	principals, err := d.loadIdentityState()
+	if err != nil {
+		return client.LocalSession{}, err
+	}
+	p, ok := principals.principals[actor.PrincipalID]
+	if !ok {
+		return client.LocalSession{}, workspaceStatusErr(404, "principal_not_found", "principal %q not found", actor.PrincipalID)
+	}
+	return d.createSessionFor(p, "password-local", "", "", "", "", false)
+}
+
+func (d *daemon) authenticateSession(token string, wantCookie bool) (*requestActor, bool) {
 	sessionID, _, ok := parseOpaqueToken(token, sessionTokenPrefix)
 	if !ok {
 		return nil, false
 	}
+	now := time.Now().UTC()
 	d.sessionsMu.Lock()
 	entry, found := d.sessions[sessionID]
-	if found && !entry.ExpiresAt.After(time.Now().UTC()) {
-		delete(d.sessions, sessionID)
-		entry, found = nil, false
-	}
 	if found {
-		entryCopy := *entry
-		entry = &entryCopy
+		if !entry.ExpiresAt.After(now) || !entry.IdleExpiresAt.After(now) || entry.Cookie != wantCookie {
+			delete(d.sessions, sessionID)
+			entry, found = nil, false
+		}
+	}
+	var entryCopy localSessionEntry
+	if found {
+		entryCopy = *entry
 	}
 	d.sessionsMu.Unlock()
 	if !found {
 		return nil, false
 	}
-	if subtle.ConstantTimeCompare([]byte(hashOpaqueToken(token)), []byte(entry.Hash)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(hashOpaqueToken(token)), []byte(entryCopy.Hash)) != 1 {
 		return nil, false
 	}
 	principals, err := d.loadIdentityState()
 	if err != nil {
 		return nil, false
 	}
-	p, ok := principals.principals[entry.PrincipalID]
-	if !ok || p.Status != client.PrincipalStatusActive {
-		d.revokeSessionsForPrincipal(entry.PrincipalID)
+	p, ok := principals.principals[entryCopy.PrincipalID]
+	if !ok || p.Status != client.PrincipalStatusActive || p.LifecycleState == client.LifecycleStateDeleted {
+		d.revokeSessionsForPrincipal(entryCopy.PrincipalID)
 		return nil, false
 	}
-	if p.PasswordUpdatedAt != entry.PasswordUpdatedAt {
-		d.revokeSession(entry.ID)
+	if p.PasswordUpdatedAt != entryCopy.PasswordUpdatedAt {
+		d.revokeSession(entryCopy.ID)
 		return nil, false
+	}
+	if now.Sub(entryCopy.LastSeenAt) >= d.sessionLastSeenThrottle() {
+		d.sessionsMu.Lock()
+		if live, ok := d.sessions[entryCopy.ID]; ok && live.Hash == entryCopy.Hash {
+			live.LastSeenAt = now
+			live.IdleExpiresAt = now.Add(live.IdleTTL)
+			entryCopy.LastSeenAt = live.LastSeenAt
+			entryCopy.IdleExpiresAt = live.IdleExpiresAt
+		}
+		d.sessionsMu.Unlock()
+	}
+	authMethod := "session"
+	if entryCopy.Cookie {
+		authMethod = "cookie"
 	}
 	return &requestActor{
 		PrincipalID: p.ID,
 		Kind:        p.Kind,
 		Name:        p.Name,
-		AuthMethod:  "session",
-		SessionID:   entry.ID,
+		AuthMethod:  authMethod,
+		SessionID:   entryCopy.ID,
+		ProviderID:  entryCopy.ProviderID,
+		CSRFHash:    entryCopy.CSRFHash,
 	}, true
 }
 
@@ -860,7 +1149,7 @@ func (d *daemon) authenticateBasicCredential(user, pass string) (*requestActor, 
 		return nil, false
 	}
 	p := findPrincipalByNameKind(principals, user, client.PrincipalKindOperator)
-	if p == nil || p.Status != client.PrincipalStatusActive || p.PasswordHash == "" {
+	if p == nil || p.Status != client.PrincipalStatusActive || p.LifecycleState == client.LifecycleStateDeleted || p.PasswordHash == "" {
 		// perform a dummy verification to keep unknown-user timing bounded
 		_ = verifyPassword("pbkdf2-sha256$60000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", pass)
 		return nil, false
@@ -927,6 +1216,31 @@ func authMethodForRequest(r *http.Request) string {
 	return "none"
 }
 
+func isPublicAuthPath(r *http.Request) bool {
+	if r == nil || r.URL == nil {
+		return false
+	}
+	p := r.URL.Path
+	if r.Method == http.MethodGet && strings.HasPrefix(p, "/auth/login/") {
+		return strings.Trim(strings.TrimPrefix(p, "/auth/login/"), "/") != ""
+	}
+	if r.Method == http.MethodGet && p == "/auth/callback" {
+		return true
+	}
+	if r.Method == http.MethodPost && strings.HasPrefix(p, "/api/v1/invites/") && strings.HasSuffix(p, "/redeem") {
+		return true
+	}
+	return false
+}
+
+func isUnsafeMethod(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	}
+	return false
+}
+
 // authMiddleware authenticates HTTP requests according to the effective auth
 // mode and attaches the principal plus an audit-info holder to the request
 // context. It never logs or records credential material.
@@ -959,6 +1273,13 @@ func (d *daemon) authMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		case client.AuthModeRBAC:
+			if isPublicAuthPath(r) {
+				actor := anonymousActor()
+				info.Actor = actor
+				r = r.WithContext(context.WithValue(r.Context(), actorContextKey{}, actor))
+				next.ServeHTTP(w, r)
+				return
+			}
 			// Worker-facing routes keep their shared worker token boundary
 			// and are never authorized by operator/service credentials.
 			if isWorkerEndpoint(r) && r.Header.Get(workerTokenHeader) != "" {
@@ -969,12 +1290,65 @@ func (d *daemon) authMiddleware(next http.Handler) http.Handler {
 				return
 			}
 			authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
-			if authHeader == "" {
-				d.rejectUnauthorized(w, r, info, "missing_credentials")
+			cookieVal, cookieFound, cookieConflict := cookieSessionValue(r)
+			allowAnonymousLogout := r.Method == http.MethodPost && r.URL.Path == "/auth/logout" && authHeader == "" && !cookieFound
+			if cookieConflict {
+				d.rejectUnauthorized(w, r, info, "conflicting_credentials")
+				return
+			}
+			if authHeader != "" && cookieFound {
+				d.rejectUnauthorized(w, r, info, "conflicting_credentials")
 				return
 			}
 			if r.Header.Get(workerTokenHeader) != "" && !isWorkerEndpoint(r) {
 				d.rejectUnauthorized(w, r, info, "conflicting_credentials")
+				return
+			}
+			if isWorkerEndpoint(r) && cookieFound {
+				d.rejectUnauthorized(w, r, info, "conflicting_credentials")
+				return
+			}
+			if authHeader == "" {
+				if cookieFound {
+					actor, ok := d.authenticateSession(cookieVal, true)
+					if !ok || actor == nil {
+						if r.Method == http.MethodPost && r.URL.Path == "/auth/logout" {
+							anon := anonymousActor()
+							info.Actor = anon
+							r = r.WithContext(context.WithValue(r.Context(), actorContextKey{}, anon))
+							next.ServeHTTP(w, r)
+							return
+						}
+						d.rejectUnauthorized(w, r, info, "invalid_credentials")
+						return
+					}
+					if isUnsafeMethod(r.Method) {
+						if reason := cookieOriginReason(r); reason != "" {
+							d.rejectCookieRequest(w, r, info, actor, "auth.csrf.denied", reason, "csrf.origin")
+							return
+						}
+						if !d.cookieSessionCSRFValid(actor, r.Header.Get(csrfHeaderName)) {
+							reason := "csrf_mismatch"
+							if strings.TrimSpace(r.Header.Get(csrfHeaderName)) == "" {
+								reason = "csrf_missing"
+							}
+							d.rejectCookieRequest(w, r, info, actor, "auth.csrf.denied", reason, "csrf.verify")
+							return
+						}
+					}
+					info.Actor = actor
+					r = r.WithContext(context.WithValue(r.Context(), actorContextKey{}, actor))
+					next.ServeHTTP(w, r)
+					return
+				}
+				if allowAnonymousLogout {
+					actor := anonymousActor()
+					info.Actor = actor
+					r = r.WithContext(context.WithValue(r.Context(), actorContextKey{}, actor))
+					next.ServeHTTP(w, r)
+					return
+				}
+				d.rejectUnauthorized(w, r, info, "missing_credentials")
 				return
 			}
 			var actor *requestActor
@@ -996,7 +1370,7 @@ func (d *daemon) authMiddleware(next http.Handler) http.Handler {
 				if strings.HasPrefix(token, serviceTokenPrefix) {
 					actor, ok = d.authenticateServiceToken(token)
 				} else if strings.HasPrefix(token, sessionTokenPrefix) {
-					actor, ok = d.authenticateSession(token)
+					actor, ok = d.authenticateSession(token, false)
 				}
 			default:
 				d.rejectUnauthorized(w, r, info, "invalid_credentials")
@@ -1014,6 +1388,23 @@ func (d *daemon) authMiddleware(next http.Handler) http.Handler {
 		// Unknown mode fails closed.
 		d.rejectUnauthorized(w, r, info, "invalid_credentials")
 	})
+}
+
+func (d *daemon) cookieSessionCSRFValid(actor *requestActor, provided string) bool {
+	if actor == nil || actor.SessionID == "" {
+		return false
+	}
+	d.sessionsMu.Lock()
+	entry, ok := d.sessions[actor.SessionID]
+	var entryCopy localSessionEntry
+	if ok {
+		entryCopy = *entry
+	}
+	d.sessionsMu.Unlock()
+	if !ok || !entryCopy.Cookie || entryCopy.PrincipalID != actor.PrincipalID {
+		return false
+	}
+	return sessionCSRFHashMatches(&entryCopy, provided)
 }
 
 // ---- authorization model ----
@@ -1429,6 +1820,7 @@ type securityAuditRecord struct {
 	ActorKind   string `json:"actor_kind,omitempty"`
 	AuthMethod  string `json:"auth_method,omitempty"`
 	TokenID     string `json:"token_id,omitempty"`
+	ProviderID  string `json:"provider_id,omitempty"`
 	Action      string `json:"action,omitempty"`
 	Workspace   string `json:"workspace,omitempty"`
 	Environment string `json:"environment,omitempty"`
@@ -1518,6 +1910,9 @@ func (d *daemon) recordSecurityForRequest(r *http.Request, rec securityAuditReco
 			}
 			if rec.TokenID == "" {
 				rec.TokenID = actor.TokenID
+			}
+			if rec.ProviderID == "" {
+				rec.ProviderID = actor.ProviderID
 			}
 		}
 	}

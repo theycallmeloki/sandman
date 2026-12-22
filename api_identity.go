@@ -24,12 +24,35 @@ import (
 func (d *daemon) registerIdentityRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/auth/whoami", d.instrument("auth.whoami", hErr(d.whoamiH)))
 	mux.HandleFunc("POST /api/v1/auth/sessions", d.instrument("auth.session.create", hErr(d.createSessionH)))
+	mux.HandleFunc("GET /api/v1/auth/sessions", d.instrument("auth.session.list", hErr(d.listSessionsH)))
+	mux.HandleFunc("DELETE /api/v1/auth/sessions", d.instrument("auth.session.logout_all", hErr(d.logoutAllH)))
 	mux.HandleFunc("DELETE /api/v1/auth/sessions/{id}", d.instrument("auth.session.delete", hErr(d.deleteSessionH)))
+	mux.HandleFunc("POST /api/v1/auth/sessions/{id}/rotate", d.instrument("auth.session.rotate", hErr(d.rotateSessionH)))
+	mux.HandleFunc("GET /api/v1/auth/csrf", hErr(d.csrfH))
+	mux.HandleFunc("POST /api/v1/auth/logout", d.instrument("auth.logout", hErr(d.logoutH)))
+	mux.HandleFunc("GET /api/v1/auth/providers", d.instrument("auth.providers.list", hErr(d.listProvidersH)))
+	mux.HandleFunc("POST /api/v1/auth/providers", d.instrument("auth.providers.create", hErr(d.createProviderH)))
+	mux.HandleFunc("GET /api/v1/auth/providers/{id}", d.instrument("auth.providers.inspect", hErr(d.inspectProviderH)))
+	mux.HandleFunc("PUT /api/v1/auth/providers/{id}", d.instrument("auth.providers.update", hErr(d.updateProviderH)))
+	mux.HandleFunc("DELETE /api/v1/auth/providers/{id}", d.instrument("auth.providers.delete", hErr(d.deleteProviderH)))
+	mux.HandleFunc("GET /auth/login/{provider}", hErr(d.oidcLoginH))
+	mux.HandleFunc("GET /auth/callback", hErr(d.oidcCallbackH))
+	mux.HandleFunc("POST /auth/logout", hErr(d.browserLogoutH))
+	mux.HandleFunc("GET /api/v1/invites", d.instrument("invites.list", hErr(d.listInvitesH)))
+	mux.HandleFunc("POST /api/v1/invites", d.instrument("invites.create", hErr(d.createInviteH)))
+	mux.HandleFunc("DELETE /api/v1/invites/{id}", d.instrument("invites.revoke", hErr(d.revokeInviteH)))
+	mux.HandleFunc("POST /api/v1/invites/{id}/redeem", d.instrument("invites.redeem", hErr(d.redeemInviteH)))
 	mux.HandleFunc("GET /api/v1/principals", d.instrument("principals.list", hErr(d.listPrincipalsH)))
 	mux.HandleFunc("POST /api/v1/principals", d.instrument("principals.create", hErr(d.createPrincipalH)))
 	mux.HandleFunc("GET /api/v1/principals/{id}", d.instrument("principals.inspect", hErr(d.inspectPrincipalH)))
 	mux.HandleFunc("POST /api/v1/principals/{id}/disable", d.instrument("principals.disable", hErr(d.disablePrincipalH)))
 	mux.HandleFunc("POST /api/v1/principals/{id}/enable", d.instrument("principals.enable", hErr(d.enablePrincipalH)))
+	mux.HandleFunc("POST /api/v1/principals/{id}/suspend", d.instrument("principals.suspend", hErr(d.suspendPrincipalH)))
+	mux.HandleFunc("POST /api/v1/principals/{id}/restore", d.instrument("principals.restore", hErr(d.restorePrincipalH)))
+	mux.HandleFunc("POST /api/v1/principals/{id}/delete", d.instrument("principals.delete", hErr(d.deletePrincipalH)))
+	mux.HandleFunc("DELETE /api/v1/principals/{id}/sessions", d.instrument("principals.sessions.revoke", hErr(d.revokePrincipalSessionsH)))
+	mux.HandleFunc("GET /api/v1/principals/{id}/identities", d.instrument("principals.identities.list", hErr(d.listPrincipalIdentitiesH)))
+	mux.HandleFunc("DELETE /api/v1/principals/{id}/identities/{linkId}", d.instrument("principals.identities.unlink", hErr(d.unlinkPrincipalIdentityH)))
 	mux.HandleFunc("POST /api/v1/principals/{id}/password", d.instrument("principals.password", hErr(d.rotatePasswordH)))
 	mux.HandleFunc("GET /api/v1/service-accounts", d.instrument("serviceaccounts.list", hErr(d.listServiceAccountsH)))
 	mux.HandleFunc("POST /api/v1/service-accounts", d.instrument("serviceaccounts.create", hErr(d.createServiceAccountH)))
@@ -80,6 +103,8 @@ func (d *daemon) whoamiH(w http.ResponseWriter, r *http.Request) error {
 		Name:          actor.Name,
 		AuthMethod:    actor.AuthMethod,
 		TokenID:       actor.TokenID,
+		SessionID:     actor.SessionID,
+		ProviderID:    actor.ProviderID,
 		Roles:         d.effectiveRoleSummaries(actor),
 	}
 	writeJSON(w, out)
@@ -128,14 +153,24 @@ func (d *daemon) deleteSessionH(w http.ResponseWriter, r *http.Request) error {
 		}
 		d.sessionsMu.Lock()
 	}
+	targetPrincipalID := ""
+	if existed {
+		targetPrincipalID = entry.PrincipalID
+	}
 	delete(d.sessions, id)
 	d.sessionsMu.Unlock()
 	if !existed && !actor.LegacyCompat {
 		return workspaceStatusErr(http.StatusNotFound, "session_not_found", "session %q not found", id)
 	}
+	if actor.SessionID == id {
+		d.clearSessionCookies(w, r)
+	}
+	if targetPrincipalID == "" {
+		targetPrincipalID = actor.PrincipalID
+	}
 	d.recordSecurityForRequest(r, securityAuditRecord{
 		Event:       "session.revoked",
-		PrincipalID: actor.PrincipalID,
+		PrincipalID: targetPrincipalID,
 		Decision:    "allow",
 		Action:      "session.revoke",
 		Status:      http.StatusOK,
@@ -252,6 +287,7 @@ func (d *daemon) createPrincipalLocked(req client.CreatePrincipalRequest, actor 
 	rec.DisplayName = strings.TrimSpace(req.DisplayName)
 	rec.Description = strings.TrimSpace(req.Description)
 	rec.Status = client.PrincipalStatusActive
+	rec.LifecycleState = client.LifecycleStateActive
 	rec.OwnerWorkspace = ownerWorkspace
 	now := nowRFC3339()
 	rec.CreatedAt = now
@@ -368,77 +404,11 @@ func (d *daemon) inspectPrincipalH(w http.ResponseWriter, r *http.Request) error
 }
 
 func (d *daemon) setPrincipalStatusH(w http.ResponseWriter, r *http.Request, active bool) error {
-	st, err := d.loadIdentityState()
-	if err != nil {
-		return err
-	}
-	rec, err := d.principalByIDLocked(st, r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	if err := d.requireServiceAccountPerm(r, rec, permSvcAcctWrite); err != nil {
-		if rec.Kind == client.PrincipalKindOperator || rec.OwnerWorkspace == "" {
-			if err := d.requireIdentityAdmin(r); err != nil {
-				return err
-			}
-		} else {
-			return err
-		}
-	}
-	d.identityMu.Lock()
-	defer d.identityMu.Unlock()
-	st, err = d.loadIdentityStateLocked()
-	if err != nil {
-		return err
-	}
-	rec, err = d.principalByIDLocked(st, r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	if !active {
-		// Last-admin protection: disabling the last active instance-admin
-		// would lock out instance administration.
-		if err := d.checkLastAdminAfterDisableLocked(st, rec.ID); err != nil {
-			return err
-		}
-		rec.Status = client.PrincipalStatusDisabled
-		now := nowRFC3339()
-		rec.UpdatedAt = now
-		if err := d.savePrincipalLocked(rec); err != nil {
-			return err
-		}
-		for _, tok := range st.tokens {
-			if tok.PrincipalID != rec.ID || tok.RevokedAt != "" {
-				continue
-			}
-			tok.RevokedAt = now
-			if err := d.saveTokenLocked(tok); err != nil {
-				return err
-			}
-		}
-	} else {
-		rec.Status = client.PrincipalStatusActive
-		rec.UpdatedAt = nowRFC3339()
-		if err := d.savePrincipalLocked(rec); err != nil {
-			return err
-		}
-	}
-	if !active {
-		d.revokeSessionsForPrincipal(rec.ID)
-	}
 	event := "principal.disabled"
 	if active {
 		event = "principal.enabled"
 	}
-	d.recordSecurityForRequest(r, securityAuditRecord{
-		Event:       event,
-		PrincipalID: rec.ID,
-		Action:      event,
-		Decision:    "allow",
-		Status:      http.StatusOK,
-	})
-	writeJSON(w, principalView(rec))
-	return nil
+	return d.applyPrincipalStatus(w, r, active, event, "")
 }
 
 func (d *daemon) checkLastAdminAfterDisableLocked(st *identityState, disablingID string) error {

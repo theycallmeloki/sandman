@@ -436,6 +436,8 @@ func dataPlaneCommands() []*cobra.Command {
 		newTokenCmd(),
 		newUserCmd(),
 		newSessionCmd(),
+		newInviteCmd(),
+		newProviderCmd(),
 	}
 }
 
