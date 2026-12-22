@@ -48,13 +48,19 @@ func PlanGC(in GCInput) (client.GCPlan, error) {
 	plan.ReclaimableKnown = objectKnown
 	plan.Reachability = refs.Reachability(objectSizes)
 
-	if in.References.JobEvidenceUnavailable > 0 {
-		// Blob reachability is incomplete when a durable job record could
-		// not be read: its manifest/datum results may reference blobs not
-		// reachable from any commit op. Report unknown candidates and omit
-		// them rather than deleting lineage/manifest evidence.
+	if in.References.JobEvidenceUnavailable > 0 || in.References.DispositionUnavailable > 0 {
+		// Blob reachability is incomplete when a durable job or disposition
+		// record could not be read: its manifest/datum results or frozen
+		// commit roots may reference blobs not reachable from any commit op.
+		// Report unknown candidates and omit them rather than deleting
+		// lineage/manifest or producer evidence.
 		plan.ReclaimableKnown = false
-		plan.Notes = append(plan.Notes, fmt.Sprintf("%d job record(s) unreadable; blob candidates omitted and blob GC deferred to protect lineage/manifest evidence", in.References.JobEvidenceUnavailable))
+		if in.References.JobEvidenceUnavailable > 0 {
+			plan.Notes = append(plan.Notes, fmt.Sprintf("%d job record(s) unreadable; blob candidates omitted and blob GC deferred to protect lineage/manifest evidence", in.References.JobEvidenceUnavailable))
+		}
+		if in.References.DispositionUnavailable > 0 {
+			plan.Notes = append(plan.Notes, fmt.Sprintf("%d disposition record(s) unreadable; blob candidates omitted and blob GC deferred to protect producer evidence", in.References.DispositionUnavailable))
+		}
 	} else {
 		for _, sha := range sortedObjectSHAs(objectSizes) {
 			if refs.Referenced(sha) {

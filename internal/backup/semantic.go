@@ -928,7 +928,7 @@ func (c *semChecker) parseDispositions() {
 			continue
 		}
 		parts := splitPath(p)
-		if len(parts) != 4 {
+		if len(parts) != 3 {
 			continue
 		}
 		paths = append(paths, p)

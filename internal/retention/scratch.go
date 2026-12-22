@@ -39,6 +39,14 @@ func pruneJobDirsWithPolicy(stateDir string, jobs JobSource, now time.Time, olde
 	if limit < 0 {
 		return 0, "", fmt.Errorf("limit must be non-negative")
 	}
+	// Only disposable per-job scratch subtrees may be selected. A caller
+	// cannot pass an absolute/traversal path or an authoritative sibling root
+	// (for example dispositions) into the retention execution path.
+	for _, sub := range dirs {
+		if !IsScratchDir(sub) && !IsViewDir(sub) {
+			return 0, "", fmt.Errorf("job retention: invalid scratch directory %q", sub)
+		}
+	}
 	if mu != nil {
 		mu.Lock()
 		defer mu.Unlock()

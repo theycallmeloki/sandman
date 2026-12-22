@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/disposition"
 	"sandman/internal/execution"
 	"sandman/internal/store"
 )
@@ -144,18 +145,23 @@ type opRec struct {
 }
 
 type commitRec struct {
-	ID         string   `json:"id"`
-	Repo       string   `json:"repo"`
-	Branch     string   `json:"branch"`
-	ParentID   string   `json:"parentId,omitempty"`
-	Finished   bool     `json:"finished"`
-	Empty      bool     `json:"empty"`
-	Ops        []opRec  `json:"ops,omitempty"`
-	Files      []opRec  `json:"files,omitempty"`
-	Deleted    []string `json:"deleted,omitempty"`
-	Provenance []string `json:"provenance,omitempty"`
-	path       string
-	selected   bool
+	ID              string   `json:"id"`
+	Repo            string   `json:"repo"`
+	Branch          string   `json:"branch"`
+	ParentID        string   `json:"parentId,omitempty"`
+	Finished        bool     `json:"finished"`
+	Empty           bool     `json:"empty"`
+	ManagedJobID    string   `json:"managedJobId,omitempty"`
+	ManagedPipeline string   `json:"managedPipeline,omitempty"`
+	Lifecycle       string   `json:"lifecycle,omitempty"`
+	LifecycleReason string   `json:"lifecycleReason,omitempty"`
+	LifecycleAt     string   `json:"lifecycleAt,omitempty"`
+	Ops             []opRec  `json:"ops,omitempty"`
+	Files           []opRec  `json:"files,omitempty"`
+	Deleted         []string `json:"deleted,omitempty"`
+	Provenance      []string `json:"provenance,omitempty"`
+	path            string
+	selected        bool
 }
 
 func (c *commitRec) allOps() []opRec {
@@ -214,6 +220,8 @@ type jobModel struct {
 	InputBindings       []bindingRec
 	InputBindingVersion int
 	OutputCommit        string
+	DispositionID       string
+	DispositionHash     string
 	Version             int
 	SpecCommit          string
 	Started             string
@@ -230,6 +238,18 @@ type jobModel struct {
 	Quality             *client.JobQuality
 	Path                string
 	Selected            bool
+}
+
+type dispositionModel struct {
+	Rel          string
+	CommitID     string
+	FileName     string
+	Rec          *disposition.Record
+	Present      bool
+	ParseCode    string
+	ParseMessage string
+	PathMismatch string
+	Selected     bool
 }
 
 type qualityModel struct {
@@ -357,6 +377,9 @@ type checker struct {
 	backupStateErr        string
 	backupConfigPresent   bool
 	backupsDirEntries     map[string]bool
+	dispositions          map[string]*dispositionModel // rel -> loaded record
+	dispositionLoaded     map[string]bool
+	dispositionCommitIDs  map[string]bool
 
 	// caches for blob stat/hash
 	blobStat        map[string]blobStatResult
@@ -437,6 +460,9 @@ func newChecker(opts Options) *checker {
 		blobHash:              map[string]string{},
 		blobHashChecked:       map[string]bool{},
 		backupsDirEntries:     map[string]bool{},
+		dispositions:          map[string]*dispositionModel{},
+		dispositionLoaded:     map[string]bool{},
+		dispositionCommitIDs:  map[string]bool{},
 	}
 	return c
 }
@@ -560,60 +586,66 @@ func remediationFor(code string, severity string) client.DeepCheckRemediation {
 		return client.DeepCheckRemediation{Code: "none_allowed", Hint: "No action required: the absence is expected from the named retention or deletion mechanism."}
 	}
 	codeMap := map[string]client.DeepCheckRemediation{
-		"record.parse":                 {Code: "restore_authoritative_record", Hint: "Restore the affected authoritative record from a verified backup; never delete records to silence a finding."},
-		"record.schema":                {Code: "restore_authoritative_record", Hint: "Restore the affected authoritative record from a verified backup or recreate it through supported workflows."},
-		"backup.config":                {Code: "restore_authoritative_record", Hint: "Restore backups/config.json or backups/state.json from backup; corrupt schedule evidence is never silently repaired."},
-		"backup.last_artifact_missing": {Code: "none_allowed", Hint: "Scheduled backup artifacts age out under retention policy; verify an off-host copy if needed."},
-		"ref.head_exists":              {Code: "repair_commit_graph", Hint: "Restore the lost commit record first; inspect open commits/recovery and repair refs only through documented workflows."},
-		"ref.head_finished":            {Code: "repair_commit_graph", Hint: "Finish or rebase the open commit before it can be a branch head; never point a ref at an open commit."},
-		"commit.parent_exists":         {Code: "repair_commit_graph", Hint: "Restore lost commit records before repairing parent links; use documented commit recovery workflows."},
-		"commit.parent_finished":       {Code: "repair_commit_graph", Hint: "Inspect the commit ancestry and open commits; repair chains through documented recovery, never by hand-editing records."},
-		"commit.provenance_exists":     {Code: "repair_commit_graph", Hint: "Restore the provenance target or correct the derivation through supported re-execution; do not rewrite history by hand."},
-		"commit_id_ambiguous":          {Code: "repair_commit_graph", Hint: "Resolve the ambiguous commit id by using an explicit repository reference; inspect duplicate commit records."},
-		"commit.blob_present":          {Code: "restore_blob", Hint: "Restore the referenced blob from backup or re-create it through the producing pipeline; never run GC as a fix."},
-		"commit.blob_digest":           {Code: "restore_blob", Hint: "The referenced object content does not match its digest; restore the correct blob from backup."},
-		"commit.id_matches_file":       {Code: "repair_commit_graph", Hint: "Restore the affected commit record from backup; record identity must match its storage location."},
-		"tag.payload":                  {Code: "repair_commit_graph", Hint: "Restore the tag payload or re-create the tag with the intended object reference."},
-		"commit.unreachable_finished":  {Code: "none_allowed", Hint: "Unreachable finished commits are an observation; review recovery history before any operator action."},
-		"blob.store_hygiene":           {Code: "investigate_state_store", Hint: "Inspect unexpected object-store entries and permissions before cleanup; valid unreferenced blobs are normal GC candidates."},
-		"pipeline.spec_exists":         {Code: "repair_pipeline_spec", Hint: "Restore the pipeline spec commit or re-apply the authoritative project definition through the normal project workflow."},
-		"pipeline.spec_missing_legacy": {Code: "repair_pipeline_spec", Hint: "Legacy pipeline lacks a spec commit; update it through the supported pipeline workflow when convenient."},
-		"pipeline.version_current":     {Code: "repair_pipeline_spec", Hint: "Restore the current pipeline version archive from backup or reapply the authoritative definition."},
-		"pipeline.version_spec":        {Code: "repair_pipeline_spec", Hint: "Restore the spec commit referenced by the archived pipeline version."},
-		"pipeline.input_repos":         {Code: "repair_pipeline_spec", Hint: "Restore the missing input repository or fix the pipeline definition through supported workflows."},
-		"pipeline.output_repo":         {Code: "repair_pipeline_spec", Hint: "Pipeline output repository is absent; recreate it through normal pipeline/repo workflows if still expected."},
-		"job.pipeline_exists":          {Code: "repair_job_evidence", Hint: "Restore the pipeline record or confirm explicit deletion; never fabricate job evidence."},
-		"job.version_exists":           {Code: "repair_job_evidence", Hint: "Restore the job's pipeline version archive from backup or reproduce the job under a valid version."},
-		"job.version_missing_legacy":   {Code: "repair_job_evidence", Hint: "Legacy job has no version archive; review job lineage with operator intent."},
-		"job.spec_exists":              {Code: "repair_job_evidence", Hint: "Restore the spec commit referenced by the job."},
-		"job.spec_missing_legacy":      {Code: "repair_job_evidence", Hint: "Legacy job has no spec commit; review job lineage with operator intent."},
-		"job.input_bindings":           {Code: "repair_job_evidence", Hint: "Confirm explicit deletion or restore the recorded input commits; never fabricate bindings."},
-		"job.bindings_legacy":          {Code: "repair_job_evidence", Hint: "Legacy v0 job has no explicit bindings; review its recorded input commits."},
-		"job.input_commits":            {Code: "repair_job_evidence", Hint: "Restore the missing input commit records from backup or reproduce the job."},
-		"job.output_commit":            {Code: "repair_job_evidence", Hint: "Confirm explicit commit deletion or restore the output commit from backup / reproduce the job."},
-		"job.state_vocabulary":         {Code: "repair_job_evidence", Hint: "Inspect the job record for corruption; restore from backup if invalid."},
-		"job.manifest_present":         {Code: "repair_job_evidence", Hint: "Terminal job manifest is missing; restore the job record from backup or reproduce the job."},
-		"job.manifest_identity":        {Code: "repair_job_evidence", Hint: "Manifest does not agree with its job record; restore the affected record from backup."},
-		"job.manifest_blobs":           {Code: "restore_blob", Hint: "Restore the missing manifest/datum blob from backup or re-create it through supported reproduction."},
-		"job.datum_result_links":       {Code: "repair_job_evidence", Hint: "Inspect datum result output commitments; restore missing evidence or explicitly account for deletion."},
-		"job.replay_link":              {Code: "repair_job_evidence", Hint: "Inspect the replay lineage; restore the original job record if unexpectedly lost."},
-		"job.delivery_link":            {Code: "reconcile_delivery", Hint: "Inspect delivery state via explain/health and restore missing delivery records from backup if corrupt."},
-		"quality.attachment":           {Code: "repair_job_evidence", Hint: "Restore the quality report or correct the affected evidence through supported workflows."},
-		"quality.quarantine":           {Code: "repair_job_evidence", Hint: "Restore the recorded quarantine commit from backup or confirm explicit deletion."},
-		"artifact.manifest":            {Code: "repair_job_evidence", Hint: "Restore the artifact manifest/blob from backup or re-capture through the producing job."},
-		"artifact.orphan":              {Code: "none_allowed", Hint: "Review orphan artifact directories for cleanup; they are not lineage corruption."},
-		"delivery.identity":            {Code: "reconcile_delivery", Hint: "Inspect delivery records and restore missing/corrupt deliveries from backup."},
-		"delivery.state":               {Code: "reconcile_delivery", Hint: "Let live reconciliation run or restore the delivery record from backup if corrupt."},
-		"delivery.target":              {Code: "reconcile_delivery", Hint: "Inspect the delivery target and live commit state; restore corrupt records from backup."},
-		"delivery.commit_open":         {Code: "reconcile_delivery", Hint: "Publication is in flight; let reconciliation/finish complete and rerun the check."},
-		"delivery.subscribers":         {Code: "reconcile_delivery", Hint: "Inspect delivery subscriber links and restore missing delivery records from backup if corrupt."},
-		"promotion.identity":           {Code: "review_promotion_evidence", Hint: "Inspect with sandman promote inspect; restore the affected promotion record from backup if corrupt."},
-		"promotion.lifecycle":          {Code: "review_promotion_evidence", Hint: "Inspect promotion state and errors; promotion actions remain explicit operator decisions."},
-		"promotion.evidence":           {Code: "review_promotion_evidence", Hint: "Inspect embedded promotion evidence; restore referenced evidence if unexpectedly lost."},
-		"promotion.delivery":           {Code: "review_promotion_evidence", Hint: "Inspect promotion delivery linkage with sandman promote inspect; never auto-replan or auto-rollback."},
-		"promotion.rollback":           {Code: "review_promotion_evidence", Hint: "Inspect the rollback promotion and its target record; rollback decisions remain explicit."},
-		"scan_budget_exceeded":         {Code: "investigate_state_store", Hint: "The scan hit a deterministic bound; use a scoped check (--repo/--job) or review limits. Never ignore complete:false."},
-		"findings_truncated":           {Code: "investigate_state_store", Hint: "Findings exceeded maxFindings; use a scoped check and remediate violations before re-running."},
+		"record.parse":                            {Code: "restore_authoritative_record", Hint: "Restore the affected authoritative record from a verified backup; never delete records to silence a finding."},
+		"record.schema":                           {Code: "restore_authoritative_record", Hint: "Restore the affected authoritative record from a verified backup or recreate it through supported workflows."},
+		"backup.config":                           {Code: "restore_authoritative_record", Hint: "Restore backups/config.json or backups/state.json from backup; corrupt schedule evidence is never silently repaired."},
+		"backup.last_artifact_missing":            {Code: "none_allowed", Hint: "Scheduled backup artifacts age out under retention policy; verify an off-host copy if needed."},
+		"ref.head_exists":                         {Code: "repair_commit_graph", Hint: "Restore the lost commit record first; inspect open commits/recovery and repair refs only through documented workflows."},
+		"ref.head_finished":                       {Code: "repair_commit_graph", Hint: "Finish or rebase the open commit before it can be a branch head; never point a ref at an open commit."},
+		"commit.parent_exists":                    {Code: "repair_commit_graph", Hint: "Restore lost commit records before repairing parent links; use documented commit recovery workflows."},
+		"commit.parent_finished":                  {Code: "repair_commit_graph", Hint: "Inspect the commit ancestry and open commits; repair chains through documented recovery, never by hand-editing records."},
+		"commit.provenance_exists":                {Code: "repair_commit_graph", Hint: "Restore the provenance target or correct the derivation through supported re-execution; do not rewrite history by hand."},
+		"commit_id_ambiguous":                     {Code: "repair_commit_graph", Hint: "Resolve the ambiguous commit id by using an explicit repository reference; inspect duplicate commit records."},
+		"commit.blob_present":                     {Code: "restore_blob", Hint: "Restore the referenced blob from backup or re-create it through the producing pipeline; never run GC as a fix."},
+		"commit.blob_digest":                      {Code: "restore_blob", Hint: "The referenced object content does not match its digest; restore the correct blob from backup."},
+		"commit.id_matches_file":                  {Code: "repair_commit_graph", Hint: "Restore the affected commit record from backup; record identity must match its storage location."},
+		"tag.payload":                             {Code: "repair_commit_graph", Hint: "Restore the tag payload or re-create the tag with the intended object reference."},
+		"commit.unreachable_finished":             {Code: "none_allowed", Hint: "Unreachable finished commits are an observation; review recovery history before any operator action."},
+		"blob.store_hygiene":                      {Code: "investigate_state_store", Hint: "Inspect unexpected object-store entries and permissions before cleanup; valid unreferenced blobs are normal GC candidates."},
+		"pipeline.spec_exists":                    {Code: "repair_pipeline_spec", Hint: "Restore the pipeline spec commit or re-apply the authoritative project definition through the normal project workflow."},
+		"pipeline.spec_missing_legacy":            {Code: "repair_pipeline_spec", Hint: "Legacy pipeline lacks a spec commit; update it through the supported pipeline workflow when convenient."},
+		"pipeline.version_current":                {Code: "repair_pipeline_spec", Hint: "Restore the current pipeline version archive from backup or reapply the authoritative definition."},
+		"pipeline.version_spec":                   {Code: "repair_pipeline_spec", Hint: "Restore the spec commit referenced by the archived pipeline version."},
+		"pipeline.input_repos":                    {Code: "repair_pipeline_spec", Hint: "Restore the missing input repository or fix the pipeline definition through supported workflows."},
+		"pipeline.output_repo":                    {Code: "repair_pipeline_spec", Hint: "Pipeline output repository is absent; recreate it through normal pipeline/repo workflows if still expected."},
+		"job.pipeline_exists":                     {Code: "repair_job_evidence", Hint: "Restore the pipeline record or confirm explicit deletion; never fabricate job evidence."},
+		"job.version_exists":                      {Code: "repair_job_evidence", Hint: "Restore the job's pipeline version archive from backup or reproduce the job under a valid version."},
+		"job.version_missing_legacy":              {Code: "repair_job_evidence", Hint: "Legacy job has no version archive; review job lineage with operator intent."},
+		"job.spec_exists":                         {Code: "repair_job_evidence", Hint: "Restore the spec commit referenced by the job."},
+		"job.spec_missing_legacy":                 {Code: "repair_job_evidence", Hint: "Legacy job has no spec commit; review job lineage with operator intent."},
+		"job.input_bindings":                      {Code: "repair_job_evidence", Hint: "Confirm explicit deletion or restore the recorded input commits; never fabricate bindings."},
+		"job.bindings_legacy":                     {Code: "repair_job_evidence", Hint: "Legacy v0 job has no explicit bindings; review its recorded input commits."},
+		"job.input_commits":                       {Code: "repair_job_evidence", Hint: "Restore the missing input commit records from backup or reproduce the job."},
+		"job.output_commit":                       {Code: "repair_job_evidence", Hint: "Confirm explicit commit deletion or restore the output commit from backup / reproduce the job."},
+		"job.state_vocabulary":                    {Code: "repair_job_evidence", Hint: "Inspect the job record for corruption; restore from backup if invalid."},
+		"job.manifest_present":                    {Code: "repair_job_evidence", Hint: "Terminal job manifest is missing; restore the job record from backup or reproduce the job."},
+		"job.manifest_identity":                   {Code: "repair_job_evidence", Hint: "Manifest does not agree with its job record; restore the affected record from backup."},
+		"job.manifest_blobs":                      {Code: "restore_blob", Hint: "Restore the missing manifest/datum blob from backup or re-create it through supported reproduction."},
+		"job.datum_result_links":                  {Code: "repair_job_evidence", Hint: "Inspect datum result output commitments; restore missing evidence or explicitly account for deletion."},
+		"job.replay_link":                         {Code: "repair_job_evidence", Hint: "Inspect the replay lineage; restore the original job record if unexpectedly lost."},
+		"job.delivery_link":                       {Code: "reconcile_delivery", Hint: "Inspect delivery state via explain/health and restore missing delivery records from backup if corrupt."},
+		"quality.attachment":                      {Code: "repair_job_evidence", Hint: "Restore the quality report or correct the affected evidence through supported workflows."},
+		"quality.quarantine":                      {Code: "repair_job_evidence", Hint: "Restore the recorded quarantine commit from backup or confirm explicit deletion."},
+		"artifact.manifest":                       {Code: "repair_job_evidence", Hint: "Restore the artifact manifest/blob from backup or re-capture through the producing job."},
+		"artifact.orphan":                         {Code: "none_allowed", Hint: "Review orphan artifact directories for cleanup; they are not lineage corruption."},
+		"delivery.identity":                       {Code: "reconcile_delivery", Hint: "Inspect delivery records and restore missing/corrupt deliveries from backup."},
+		"delivery.state":                          {Code: "reconcile_delivery", Hint: "Let live reconciliation run or restore the delivery record from backup if corrupt."},
+		"delivery.target":                         {Code: "reconcile_delivery", Hint: "Inspect the delivery target and live commit state; restore corrupt records from backup."},
+		"delivery.commit_open":                    {Code: "reconcile_delivery", Hint: "Publication is in flight; let reconciliation/finish complete and rerun the check."},
+		"delivery.subscribers":                    {Code: "reconcile_delivery", Hint: "Inspect delivery subscriber links and restore missing delivery records from backup if corrupt."},
+		"promotion.identity":                      {Code: "review_promotion_evidence", Hint: "Inspect with sandman promote inspect; restore the affected promotion record from backup if corrupt."},
+		"promotion.lifecycle":                     {Code: "review_promotion_evidence", Hint: "Inspect promotion state and errors; promotion actions remain explicit operator decisions."},
+		"promotion.evidence":                      {Code: "review_promotion_evidence", Hint: "Inspect embedded promotion evidence; restore referenced evidence if unexpectedly lost."},
+		"promotion.delivery":                      {Code: "review_promotion_evidence", Hint: "Inspect promotion delivery linkage with sandman promote inspect; never auto-replan or auto-rollback."},
+		"promotion.rollback":                      {Code: "review_promotion_evidence", Hint: "Inspect the rollback promotion and its target record; rollback decisions remain explicit."},
+		"missing_producer_disposition":            {Code: "backfill_producer_disposition", Hint: "Run `sandman dispositions backfill` or restore authoritative dispositions from backup; never delete job records, commits, or dispositions to silence a finding."},
+		"producer_disposition_unreadable":         {Code: "restore_authoritative_record", Hint: "Inspect and restore the affected disposition record from a verified backup; readers stay fail-closed and never fabricate evidence."},
+		"producer_disposition_schema_unsupported": {Code: "upgrade_binary_or_restore", Hint: "The disposition record was written by a newer schema; use a compatible binary or restore a matching backup. Never downgrade or rewrite it."},
+		"producer_disposition_conflict":           {Code: "restore_authoritative_record", Hint: "Resolve the conflicting disposition/job anchors by restoring the correct sealed record from backup; never choose a more permissive value."},
+		"producer_disposition_mismatch":           {Code: "restore_authoritative_record", Hint: "The disposition does not match its path, commit lifecycle, or job anchors; inspect with sandman dispositions/promote inspect and restore authoritative evidence."},
+		"producer_disposition_unknown":            {Code: "backfill_producer_disposition", Hint: "The disposition is an explicit fail-closed unknown; run bounded backfill after restoring missing producer evidence, or keep it ineligible."},
+		"scan_budget_exceeded":                    {Code: "investigate_state_store", Hint: "The scan hit a deterministic bound; use a scoped check (--repo/--job) or review limits. Never ignore complete:false."},
+		"findings_truncated":                      {Code: "investigate_state_store", Hint: "Findings exceeded maxFindings; use a scoped check and remediate violations before re-running."},
 	}
 	if r, ok := codeMap[code]; ok {
 		return r
@@ -727,6 +759,9 @@ var canonicalChecks = []string{
 	"artifact.manifest", "artifact.orphan",
 	"delivery.identity", "delivery.state", "delivery.target", "delivery.commit_open", "delivery.subscribers",
 	"promotion.identity", "promotion.lifecycle", "promotion.evidence", "promotion.delivery", "promotion.rollback",
+	"missing_producer_disposition", "producer_disposition_unreadable",
+	"producer_disposition_schema_unsupported", "producer_disposition_conflict",
+	"producer_disposition_mismatch", "producer_disposition_unknown",
 	"scan_budget_exceeded", "findings_truncated",
 }
 

@@ -118,6 +118,9 @@ func (e *Engine) Plan(now time.Time) (client.RetentionPlan, error) {
 	if refs.JobEvidenceUnavailable > 0 {
 		plan.Notes = append(plan.Notes, fmt.Sprintf("%d job record(s) unreadable; blob GC is deferred to protect lineage/manifest evidence", refs.JobEvidenceUnavailable))
 	}
+	if refs.DispositionUnavailable > 0 {
+		plan.Notes = append(plan.Notes, fmt.Sprintf("%d disposition record(s) unreadable; blob GC is deferred to protect producer evidence", refs.DispositionUnavailable))
+	}
 	blobs := PlanUnreferencedBlobs(e.StateDir, refs, now)
 	plan.Categories = []client.RetentionCategory{jobs, logs, deliveries, blobs}
 	for _, c := range plan.Categories {
@@ -276,6 +279,9 @@ func (e *Engine) collectGarbage() error {
 	set := BuildReferences(refs)
 	if n := set.JobEvidenceUnavailable(); n > 0 {
 		return fmt.Errorf("refusing blob GC: %d job record(s) unreadable; lineage/manifest evidence may reference additional blobs", n)
+	}
+	if n := set.DispositionUnavailable(); n > 0 {
+		return fmt.Errorf("refusing blob GC: %d disposition record(s) unreadable; producer evidence may reference additional blobs", n)
 	}
 	removed, err := CollectGarbage(e.StateDir, set)
 	if err != nil {

@@ -178,6 +178,9 @@ type GCReachability struct {
 	Tags               GCReachSource `json:"tags"`
 	JobEvidence        GCReachSource `json:"jobEvidence"`
 	ReplicationRecords GCReachSource `json:"replicationRecords"`
+	// ProducerDispositions counts durable disposition records and the present
+	// output/input commit blobs they protect.
+	ProducerDispositions GCReachSource `json:"producerDispositions"`
 }
 
 type GCPlan struct {

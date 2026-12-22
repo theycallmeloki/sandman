@@ -13,14 +13,15 @@ import (
 
 // Reachability source names, matching the GC plan JSON contract.
 const (
-	SourceBranchHeads        = "branch_heads"
-	SourceOpenCommits        = "open_commits"
-	SourceRecoveryJournals   = "recovery_journals"
-	SourcePendingDeliveries  = "pending_deliveries"
-	SourceCommitRecords      = "commit_records"
-	SourceTags               = "tags"
-	SourceJobEvidence        = "job_evidence"
-	SourceReplicationRecords = "replication_records"
+	SourceBranchHeads          = "branch_heads"
+	SourceOpenCommits          = "open_commits"
+	SourceRecoveryJournals     = "recovery_journals"
+	SourcePendingDeliveries    = "pending_deliveries"
+	SourceCommitRecords        = "commit_records"
+	SourceTags                 = "tags"
+	SourceJobEvidence          = "job_evidence"
+	SourceReplicationRecords   = "replication_records"
+	SourceProducerDispositions = "producer_dispositions"
 )
 
 // JobEvidenceRef is the blob evidence referenced by one durable job
@@ -33,6 +34,25 @@ const (
 type JobEvidenceRef struct {
 	JobID string
 	SHAs  []string
+}
+
+// DispositionBindingRef is one frozen input side commitment carried by a
+// durable producer disposition. The commit root protects its tree blobs even
+// after the producing job record (and its manifest) is gone.
+type DispositionBindingRef struct {
+	Repo   string
+	Commit string
+}
+
+// DispositionRef is the durable producer-disposition evidence referenced by
+// one immutable record under dispositions/<outputCommit>/<producer>.json.
+// The output commit and every frozen input commit are commit roots; the
+// record file itself is durable metadata that GC must never touch.
+type DispositionRef struct {
+	Repo         string
+	OutputCommit string
+	InputCommits []string
+	Bindings     []DispositionBindingRef
 }
 
 // CommitRef is the retention view of one durable commit record.
@@ -88,6 +108,10 @@ type ReferencesInput struct {
 	Pipelines         []PipelineRef
 	PendingDeliveries []DeliveryRef
 	JobEvidence       []JobEvidenceRef
+	// Dispositions are the durable producer dispositions under dispositions/.
+	// Each record protects its output commit and frozen input commits as
+	// commit roots (tree blobs) and counts as a protected metadata root.
+	Dispositions []DispositionRef
 	// ReplicationBlobs are blob digests protected by destination replica
 	// revision records and active source export pins.
 	ReplicationBlobs []string
@@ -96,6 +120,11 @@ type ReferencesInput struct {
 	// blob reachability is incomplete: blob GC is deferred rather than risk
 	// deleting lineage/manifest evidence that could not be accounted for.
 	JobEvidenceUnavailable int
+	// DispositionUnavailable counts disposition files under dispositions/
+	// that could not be read, decoded, or verified. When non-zero, blob
+	// reachability is incomplete and blob GC is deferred rather than risk
+	// deleting producer evidence.
+	DispositionUnavailable int
 }
 
 // ReferenceSet is the immutable union of all blob SHAs reachable from
@@ -105,6 +134,7 @@ type ReferenceSet struct {
 	bySource               map[string]map[string]bool
 	all                    map[string]bool
 	jobEvidenceUnavailable int
+	dispositionUnavailable int
 }
 
 // BuildReferences computes the referenced blob set from branch heads, open
@@ -279,19 +309,62 @@ func BuildReferences(in ReferencesInput) ReferenceSet {
 		}
 	}
 
+	// Durable producer dispositions are authoritative evidence: their output
+	// commit and frozen input commits are commit roots protecting tree blobs
+	// even when the producing job and its manifest/datum evidence are gone.
+	if len(in.Dispositions) > 0 {
+		if bySource[SourceProducerDispositions] == nil {
+			bySource[SourceProducerDispositions] = map[string]bool{}
+		}
+	}
+	for _, dr := range in.Dispositions {
+		roots[SourceProducerDispositions]++
+		if dr.OutputCommit != "" {
+			markCommit(SourceProducerDispositions, dr.Repo, dr.OutputCommit)
+		}
+		for _, id := range dr.InputCommits {
+			if id != "" {
+				markCommit(SourceProducerDispositions, "", id)
+			}
+		}
+		for _, bind := range dr.Bindings {
+			if bind.Commit != "" {
+				markCommit(SourceProducerDispositions, bind.Repo, bind.Commit)
+			}
+		}
+	}
+
 	all := map[string]bool{}
 	for _, set := range bySource {
 		for sha := range set {
 			all[sha] = true
 		}
 	}
-	return ReferenceSet{roots: roots, bySource: bySource, all: all, jobEvidenceUnavailable: in.JobEvidenceUnavailable}
+	return ReferenceSet{
+		roots:                  roots,
+		bySource:               bySource,
+		all:                    all,
+		jobEvidenceUnavailable: in.JobEvidenceUnavailable,
+		dispositionUnavailable: in.DispositionUnavailable,
+	}
 }
 
 // JobEvidenceUnavailable reports how many durable job records could not be
 // read/parsed when the reference snapshot was built.
 func (r ReferenceSet) JobEvidenceUnavailable() int {
 	return r.jobEvidenceUnavailable
+}
+
+// DispositionUnavailable reports how many durable producer dispositions could
+// not be read/decoded/verified when the reference snapshot was built.
+func (r ReferenceSet) DispositionUnavailable() int {
+	return r.dispositionUnavailable
+}
+
+// EvidenceUnavailable reports whether any authoritative evidence root could
+// not be enumerated completely; blob reachability is then incomplete.
+func (r ReferenceSet) EvidenceUnavailable() int {
+	return r.jobEvidenceUnavailable + r.dispositionUnavailable
 }
 
 // Referenced reports whether sha is protected by any retention safety root.
@@ -314,14 +387,15 @@ func (r ReferenceSet) Reachability(objectSizes map[string]int64) client.GCReacha
 		return out
 	}
 	return client.GCReachability{
-		BranchHeads:        summary(SourceBranchHeads),
-		OpenCommits:        summary(SourceOpenCommits),
-		RecoveryJournals:   summary(SourceRecoveryJournals),
-		PendingDeliveries:  summary(SourcePendingDeliveries),
-		CommitRecords:      summary(SourceCommitRecords),
-		Tags:               summary(SourceTags),
-		JobEvidence:        summary(SourceJobEvidence),
-		ReplicationRecords: summary(SourceReplicationRecords),
+		BranchHeads:          summary(SourceBranchHeads),
+		OpenCommits:          summary(SourceOpenCommits),
+		RecoveryJournals:     summary(SourceRecoveryJournals),
+		PendingDeliveries:    summary(SourcePendingDeliveries),
+		CommitRecords:        summary(SourceCommitRecords),
+		Tags:                 summary(SourceTags),
+		JobEvidence:          summary(SourceJobEvidence),
+		ReplicationRecords:   summary(SourceReplicationRecords),
+		ProducerDispositions: summary(SourceProducerDispositions),
 	}
 }
 
@@ -384,7 +458,7 @@ func ScanObjects(stateDir string) (map[string]int64, bool) {
 // reference policy as the retention plan. An unreadable object tree reports
 // Known=false rather than zero.
 func ReclaimableBlobs(stateDir string, refs ReferenceSet) client.ReclaimableStorage {
-	if refs.JobEvidenceUnavailable() > 0 {
+	if refs.EvidenceUnavailable() > 0 {
 		return client.ReclaimableStorage{Known: false}
 	}
 	sizes, known := ScanObjects(stateDir)
@@ -403,8 +477,15 @@ func ReclaimableBlobs(stateDir string, refs ReferenceSet) client.ReclaimableStor
 // category from the same reference safety policy.
 func PlanUnreferencedBlobs(stateDir string, refs ReferencesInput, now time.Time) client.RetentionCategory {
 	cat := client.RetentionCategory{Name: stateinventory.RetentionCategory(stateinventory.RetentionUnreferencedBlobs)}
-	if refs.JobEvidenceUnavailable > 0 {
-		cat.Detail = fmt.Sprintf("blob collection deferred: %d job record(s) unreadable; lineage/manifest evidence cannot be verified", refs.JobEvidenceUnavailable)
+	if refs.JobEvidenceUnavailable > 0 || refs.DispositionUnavailable > 0 {
+		switch {
+		case refs.JobEvidenceUnavailable > 0 && refs.DispositionUnavailable > 0:
+			cat.Detail = fmt.Sprintf("blob collection deferred: %d job record(s) and %d disposition record(s) unreadable; lineage/manifest and producer evidence cannot be verified", refs.JobEvidenceUnavailable, refs.DispositionUnavailable)
+		case refs.JobEvidenceUnavailable > 0:
+			cat.Detail = fmt.Sprintf("blob collection deferred: %d job record(s) unreadable; lineage/manifest evidence cannot be verified", refs.JobEvidenceUnavailable)
+		default:
+			cat.Detail = fmt.Sprintf("blob collection deferred: %d disposition record(s) unreadable; producer evidence cannot be verified", refs.DispositionUnavailable)
+		}
 		return cat
 	}
 	set := BuildReferences(refs)

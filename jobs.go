@@ -2316,7 +2316,7 @@ func (d *daemon) deleteJob(id string) error {
 		return err
 	}
 	rec, _ := d.loadJobRec(id)
-	if err := d.guardProducerDispositionBeforeDeletion(rec); err != nil {
+	if err := d.guardProducerDispositionForJobID(id, rec); err != nil {
 		return fmt.Errorf("job %s: persist producer disposition before deletion: %w", id, err)
 	}
 	d.removeJobLogs(id)
@@ -2374,7 +2374,13 @@ func (d *daemon) checkMetadata() error {
 					continue
 				}
 				b, err := os.ReadFile(filepath.Join(dispDir, ce.Name(), fe.Name()))
-				if err == nil && !json.Valid(b) {
+				if err != nil {
+					if os.IsNotExist(err) {
+						continue
+					}
+					return fmt.Errorf("producer disposition %s/%s is unreadable: %v", ce.Name(), fe.Name(), err)
+				}
+				if !json.Valid(b) {
 					return fmt.Errorf("producer disposition %s/%s is not valid JSON", ce.Name(), fe.Name())
 				}
 			}
@@ -2637,6 +2643,24 @@ func (d *daemon) deleteCommit(ref string) error {
 		}
 	}
 	waitJobsSettled(rjs, cancelSettleBudget)
+	// Materialize/verify durable producer dispositions before any affected job
+	// record is removed. A persistence failure aborts before destructive edits.
+	for _, j := range d.mustListJobs() {
+		hit := false
+		for _, ic := range j.InputCommits {
+			if deleted[ic] {
+				hit = true
+				break
+			}
+		}
+		if !hit {
+			continue
+		}
+		rec, _ := d.loadJobRec(j.ID)
+		if err := d.guardProducerDispositionForJobID(j.ID, rec); err != nil {
+			return fmt.Errorf("delete commit: job %s: persist producer disposition before deletion: %w", j.ID, err)
+		}
+	}
 	var removedJobKeys [][2]string
 	for _, j := range d.mustListJobs() {
 		hit := false
@@ -2741,6 +2765,10 @@ func (d *daemon) deleteCommit(ref string) error {
 			removedCommitKeys = append(removedCommitKeys, [2]string{cm.Repo, cm.ID})
 			if err := os.Remove(d.store.CommitPath(cm.Repo, cm.ID)); err != nil && !os.IsNotExist(err) {
 				repairErrs = append(repairErrs, fmt.Errorf("remove commit record %s: %w", cm.ID, err))
+			} else {
+				// The referenced output commit/record is gone; its disposition
+				// directory is no longer an authoritative target.
+				d.deleteDispositionForCommit(cm.ID)
 			}
 		}
 	}

@@ -312,6 +312,9 @@ func criticalRecordPath(rel string) bool {
 	case "job.json", "config.json", "state.json", "versions.json":
 		return true
 	}
+	if strings.HasPrefix(rel, "dispositions/") && strings.HasSuffix(rel, ".json") {
+		return true
+	}
 	return strings.HasPrefix(rel, "metadata/") && strings.HasSuffix(rel, ".json")
 }
 
