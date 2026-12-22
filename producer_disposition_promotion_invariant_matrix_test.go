@@ -963,3 +963,131 @@ func TestProducerDispositionPromotionInvariantLegacyBackfill(t *testing.T) {
 		})
 	}
 }
+
+// matrixAssertDeletionChainStep checks the promotion invariant after one
+// lifecycle operation on a state whose producer history has already been
+// deleted: the sealed disposition and output data are byte-identical, the
+// destination head is unchanged, blocking reasons never shrink, and apply is
+// still refused with the same validation code.
+func matrixAssertDeletionChainStep(t *testing.T, f *matrixFixture, st matrixState, cs matrixCase, beforeReasons map[string]bool, label string) {
+	t.Helper()
+	matrixAssertTargetData(t, f, cs)
+	matrixAssertDispositionBytes(t, f, st, cs)
+	matrixAssertHead(t, f.d, f.base)
+	after := matrixPlan(t, f.planH, cs.commitID)
+	matrixAssertBlocked(t, label, after)
+	afterReasons := matrixBlockingReasons(after)
+	matrixAssertSuperset(t, label, beforeReasons, afterReasons)
+	if !afterReasons[st.keyReason] {
+		t.Fatalf("%s: plan missing %q: %v", label, st.keyReason, matrixSortedKeys(afterReasons))
+	}
+	if after.Blocking[0].Code != st.wantApply {
+		t.Fatalf("%s: blocking code=%q, want %q: %+v", label, after.Blocking[0].Code, st.wantApply, after.Blocking)
+	}
+	matrixAssertInspectionAgreement(t, f, st, cs, after)
+	matrixApplyRefused(t, f, cs.commitID, "chain-"+st.name+"-"+label, st.wantApply)
+}
+
+// TestProducerDispositionPromotionInvariantAcrossLifecycle composes the
+// required lifecycle operations instead of exercising them independently:
+// deleting the producer job (or its pipeline) is followed by retention/GC,
+// a daemon restart, and backup plus restore. At every step eligibility must
+// never improve, blocking evidence must not disappear, and output commit
+// bytes, file contents, sealed disposition bytes, and destination heads must
+// remain identical.
+func TestProducerDispositionPromotionInvariantAcrossLifecycle(t *testing.T) {
+	for _, st := range matrixStates[:3] { // failed, partial, abandoned
+		for _, deletion := range []string{"delete_job", "delete_pipeline"} {
+			t.Run(st.name+"/"+deletion, func(t *testing.T) {
+				f := newMatrixFixture(t)
+				if deletion == "delete_pipeline" {
+					promotionTestPipeline(t, f.d, "train", nil, "staging", statePaused, true, false)
+				}
+				cs := f.createState(st, "job-chain-"+st.name+"-"+deletion, "staging", false)
+				before := matrixPlan(t, f.planH, cs.commitID)
+				matrixAssertBlocked(t, "before", before)
+				beforeReasons := matrixBlockingReasons(before)
+				if !beforeReasons[st.keyReason] {
+					t.Fatalf("before plan missing %q: %v", st.keyReason, matrixSortedKeys(beforeReasons))
+				}
+				if before.Blocking[0].Code != st.wantApply {
+					t.Fatalf("before blocking code=%q, want %q: %+v", before.Blocking[0].Code, st.wantApply, before.Blocking)
+				}
+				matrixAssertHead(t, f.d, f.base)
+
+				switch deletion {
+				case "delete_job":
+					if err := f.d.deleteJob(cs.jobID); err != nil {
+						t.Fatalf("deleteJob: %v", err)
+					}
+				case "delete_pipeline":
+					if err := f.d.deletePipeline("train", true, true); err != nil {
+						t.Fatalf("deletePipeline: %v", err)
+					}
+					if _, err := os.Stat(f.d.pipelinePath("train")); !os.IsNotExist(err) {
+						t.Fatalf("pipeline record survived deletion: %v", err)
+					}
+				default:
+					t.Fatalf("unknown deletion %q", deletion)
+				}
+				if _, err := os.Stat(f.d.jobDir(cs.jobID)); !os.IsNotExist(err) {
+					t.Fatalf("producer job directory survived deletion: %v", err)
+				}
+				if _, err := f.d.loadJobRec(cs.jobID); err == nil {
+					t.Fatal("producer job record survived deletion")
+				}
+				matrixAssertDeletionChainStep(t, f, st, cs, beforeReasons, "after_"+deletion)
+
+				// Retention and GC with the producer history gone must still
+				// protect the managed output and disposition while collecting
+				// an unreferenced orphan blob.
+				orphanSHA, err := f.d.store.WriteBlob([]byte("orphan-after-delete-" + cs.commitID))
+				if err != nil {
+					t.Fatalf("write orphan blob: %v", err)
+				}
+				f.d.jobRetention = 24 * time.Hour
+				f.d.jobViewRetention = 12 * time.Hour
+				f.d.configureLogs(func(c *logConfig) { c.Retention = 24 * time.Hour })
+				now := time.Now().UTC().Add(48 * time.Hour)
+				res, err := f.d.applyRetention(true, now)
+				if err != nil {
+					t.Fatalf("applyRetention: %v", err)
+				}
+				if !res.Applied {
+					t.Fatalf("retention apply did not complete cleanly: %+v", res)
+				}
+				if err := f.d.collectGarbageSafe(); err != nil {
+					t.Fatalf("collectGarbageSafe: %v", err)
+				}
+				if _, err := os.Stat(f.d.store.ObjectPath(orphanSHA)); !os.IsNotExist(err) {
+					t.Fatalf("unreferenced orphan blob survived GC: %v", err)
+				}
+				plan, err := f.d.gcPlan(now)
+				if err != nil {
+					t.Fatalf("gcPlan: %v", err)
+				}
+				if plan.Reachability.ProducerDispositions.Roots == 0 {
+					t.Fatalf("GC plan did not report disposition roots: %+v", plan.Reachability)
+				}
+				matrixAssertDeletionChainStep(t, f, st, cs, beforeReasons, "after_gc")
+
+				// A daemon restart over the deleted-producer state must not
+				// materialize, rewrite, or drop the disposition.
+				restarted := matrixRestartDaemon(t, f.state, "matrix-chain-restarted")
+				f.activate(restarted, f.state)
+				matrixAssertDeletionChainStep(t, f, st, cs, beforeReasons, "after_restart")
+
+				// Backup and restore preserve the sealed evidence and blocked
+				// promotion state; the deleted job does not come back.
+				matrixBackupRestore(t, f)
+				if _, err := os.Stat(f.d.jobDir(cs.jobID)); !os.IsNotExist(err) {
+					t.Fatalf("restored state resurrected deleted job dir: %v", err)
+				}
+				if _, err := f.d.loadJobRec(cs.jobID); err == nil {
+					t.Fatal("restored state resurrected deleted job record")
+				}
+				matrixAssertDeletionChainStep(t, f, st, cs, beforeReasons, "after_backup_restore")
+			})
+		}
+	}
+}

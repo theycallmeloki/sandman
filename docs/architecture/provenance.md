@@ -251,6 +251,7 @@ maps:
   `TestPromotionManagedDispositionDeletionDoesNotImproveEligibility`,
   `TestProducerDeletionCannotBypassPromotionValidation`,
   `TestProducerDispositionPromotionInvariantMatrix`,
+  `TestProducerDispositionPromotionInvariantAcrossLifecycle`,
   `TestProducerDispositionPromotionInvariantLegacyBackfill`,
   `TestProducerDispositionBackfillIdempotentAcrossRestart`,
   `TestProducerDispositionBackfillDoesNotRewriteValidRecord`,

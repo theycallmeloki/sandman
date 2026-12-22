@@ -400,6 +400,7 @@ Enforced by: `TestPromotionManagedDispositionEligibilityMatrix`,
 `TestPromotionManualRevisionRemainsPromotable`,
 `TestProducerDeletionCannotBypassPromotionValidation`,
 `TestProducerDispositionPromotionInvariantMatrix`,
+`TestProducerDispositionPromotionInvariantAcrossLifecycle`,
 `TestProducerDispositionPromotionInvariantLegacyBackfill`, and
 `TestPromotionAssessmentModelDispositionPrecedenceAndDeletion`.
 

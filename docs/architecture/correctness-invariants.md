@@ -1747,6 +1747,7 @@ Producer eligibility/quality evidence:
 `TestPromotionManualRevisionRemainsPromotable`,
 `TestProducerDeletionCannotBypassPromotionValidation`,
 `TestProducerDispositionPromotionInvariantMatrix`,
+`TestProducerDispositionPromotionInvariantAcrossLifecycle`,
 `TestProducerDispositionPromotionInvariantLegacyBackfill`,
 `TestPromotionAssessmentModelDispositionPrecedenceAndDeletion`,
 `TestEvaluateProducerEligibilityDispositionIntegration`, and
@@ -2058,6 +2059,7 @@ Promotion:
 `TestPromotionManualRevisionRemainsPromotable`,
 `TestProducerDeletionCannotBypassPromotionValidation`,
 `TestProducerDispositionPromotionInvariantMatrix`,
+`TestProducerDispositionPromotionInvariantAcrossLifecycle`,
 `TestProducerDispositionPromotionInvariantLegacyBackfill`,
 `TestPromotionAssessmentModelDispositionPrecedenceAndDeletion`,
 `TestEvaluateProducerEligibilityDispositionIntegration`, and
