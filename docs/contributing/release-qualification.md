@@ -73,8 +73,11 @@ Release qualification and operator docs distinguish four evidence layers:
    publish measured timings/command counts and explicit manual/unrun limits.
 4. **Release and compatibility evidence** — per-release release notes now
    include declared feature-level changes from
-   `scripts/qualification-release-notes.sh`; released-binary compatibility
-   evidence lives in [`compatibility-binary-matrix.md`](compatibility-binary-matrix.md),
+   `scripts/qualification-release-notes.sh`; the compatibility support window,
+   required moving scenarios, and result/reporting contract are in
+   [`compatibility-support-policy.md`](compatibility-support-policy.md);
+   released-binary compatibility evidence lives in
+   [`compatibility-binary-matrix.md`](compatibility-binary-matrix.md),
    deep verification in [`deep-check.md`](../operations/deep-check.md), archived
    historical-execution [acceptance evidence](../audits/archive/third/acceptance.md)
    and [verification evidence](../audits/archive/third/verification-evidence.md), real daemon/CLI

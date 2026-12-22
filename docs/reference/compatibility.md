@@ -7,12 +7,20 @@ and construction method) is in `testdata/migrations/provenance.json`; the
 migration framework, upgrade procedure, and rollback constraints are in
 [migrations.md](../operations/migrations.md).
 
-The test harness does not retain previous-release binaries, so cross-version
-CLI/worker/daemon combinations are pinned by **wire and record contract tests**
-using the tagged releases' request/response/record shapes, endpoint inventory,
-and protocol handshake, not by spawning old binaries. Claims below say
-"contract-tested" when that is the level of evidence; no executable old-binary
-compatibility is claimed.
+The contract-fixture harness does not retain previous-release binaries, so
+cross-version CLI/worker/daemon combinations are pinned by **wire and record
+contract tests** using the tagged releases' request/response/record shapes,
+endpoint inventory, and protocol handshake, not by spawning old binaries.
+Claims below say "contract-tested" when that is the level of evidence; no
+executable old-binary compatibility is claimed by this matrix.
+
+The compatibility support window, required moving released-binary scenarios
+(previous release to current, oldest supported to current, mixed worker
+directions, historical backup to current, and the fixed historical regression
+pair), qualification gates, and result/reporting contracts are defined in the
+[compatibility support policy](../contributing/compatibility-support-policy.md).
+Executable released-binary coverage is documented separately in the
+[released-binary compatibility matrix](../contributing/compatibility-binary-matrix.md).
 
 ## Running the automated matrix
 

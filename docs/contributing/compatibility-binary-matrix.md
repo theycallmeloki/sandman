@@ -4,7 +4,10 @@ This document covers the executable compatibility harness in
 `scripts/compat-matrix.sh` and its fixture provenance. It complements the
 contract-fixture matrix in [compatibility.md](../reference/compatibility.md): that matrix
 pins wire/record shapes from tagged releases, while this harness downloads and
-executes **actual released binaries** from GitHub releases.
+executes **actual released binaries** from GitHub releases. The support
+window, required moving compatibility scenarios, qualification expectations,
+and result/reporting contract are defined in the
+[compatibility support policy](compatibility-support-policy.md).
 
 Default pair:
 
