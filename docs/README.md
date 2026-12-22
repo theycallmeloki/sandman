@@ -277,6 +277,7 @@ requirement.
 | [Operator experience metrics](contributing/operator-experience-metrics.md) | Current (procedure) | Operator experience metrics and baseline procedure. |
 | [Sustained workload harness](contributing/sustained-workload.md) | Current (harness; campaign not executed) | Multi-day sustained workload qualification harness; execution status is noted on the page. |
 | [Compatibility binary matrix](contributing/compatibility-binary-matrix.md) | Current (harness) | Executable released-binary compatibility harness. |
+| [Compatibility support policy](contributing/compatibility-support-policy.md) | Current (policy) | Required moving compatibility scenarios, support window, qualification gates, and reporting contract. |
 | [Staged rollout and rollback drill](contributing/rollout-rollback-drill.md) | Historical / evidence | Executed test-environment drill record for staged rollout and rollback. |
 | [Workflow invariant harness](contributing/workflow-invariants.md) | Current (fixture) | Deterministic in-process qualification fixture exercising production workflow paths. |
 | [Streaming transfer benchmark target](contributing/streaming-transfer.md) | Proposed / design target | Design target for 50 GiB file / 8 GiB worker streaming transfer. |
