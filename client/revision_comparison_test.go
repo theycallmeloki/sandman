@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -201,5 +202,38 @@ func TestRevisionCompareClientQueryAndJSONShape(t *testing.T) {
 		t.Fatal("expected not-found error")
 	} else if ce, ok := err.(*Error); !ok || ce.Status != http.StatusNotFound || ce.Message != "revision not found" {
 		t.Fatalf("client error = %#v", err)
+	}
+}
+
+func TestRevisionCompareClientAPIErrorDecoding(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Query().Get("base") {
+		case "cross-repo":
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"error": "base revision belongs to another repository",
+				"code":  "invalid_base_ref",
+			})
+		case "unprocessable":
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "comparison failed"})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "revision not found"})
+		}
+	}))
+	defer srv.Close()
+	c := New(srv.URL[len("http://"):])
+
+	_, err := c.RevisionCompare(RevisionComparisonQuery{Repo: "data", Ref: "main", Base: "cross-repo"})
+	var ce *Error
+	if !errors.As(err, &ce) || ce.Status != http.StatusBadRequest ||
+		ce.Code != "invalid_base_ref" || ce.Message != "base revision belongs to another repository" {
+		t.Fatalf("bad request error = %#v", err)
+	}
+	_, err = c.RevisionCompare(RevisionComparisonQuery{Repo: "data", Ref: "main", Base: "unprocessable"})
+	if !errors.As(err, &ce) || ce.Status != http.StatusInternalServerError || ce.Code != "" || ce.Message != "comparison failed" {
+		t.Fatalf("server error = %#v", err)
 	}
 }

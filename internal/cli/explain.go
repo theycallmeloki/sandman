@@ -10,11 +10,11 @@ import (
 )
 
 // newExplainCmd is the `sandman explain` verb: human diagnostics and the
-// stable --json model for one pipeline, job, commit, or worker.
+// stable --json model for one pipeline, job, commit, worker, or revision.
 func newExplainCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "explain",
-		Short: "explain why a pipeline, job, commit, or worker is (not) running",
+		Short: "explain why a pipeline, job, commit, worker, or revision is (not) running",
 	}
 
 	pipeline := &cobra.Command{
@@ -111,6 +111,7 @@ func newExplainCmd() *cobra.Command {
 	cmd.AddCommand(worker)
 
 	cmd.AddCommand(newExplainPlacementCmd())
+	cmd.AddCommand(newExplainRevisionCmd())
 
 	return cmd
 }
