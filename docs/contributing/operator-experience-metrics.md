@@ -257,13 +257,13 @@ review procedure and are explicitly excluded from the JSON result:
 | External notifications/quota refusal under real load | Depends on external SMTP/webhook latency and real admission traffic. | Stopwatch a controlled test endpoint run; automated tests cover retry/redaction/quota semantics. |
 | First-time install/build | Host toolchain and package-manager caching dominate. | Record build and install duration separately on a clean host; do not fold into time-to-first-run. |
 
-## Suggested integration
+## Integration and recording
 
-- Wire `scripts/check-qualification-registry.sh` into the bounded
-  release-qualification gate set (it is static/offline and fast).
+- `scripts/check-qualification-registry.sh` is part of the bounded
+  release-qualification gate set (`make check-qualification-registry`), and it
+  is static/offline and fast.
 - Keep `scripts/operator-experience-baseline.sh` as an opt-in qualification
-  measurement command (for example `make operator-experience-baseline`),
-  not a per-PR timing gate: timings are single samples and should not fail
-  ordinary CI on noisy runners.
-- Record captured baseline JSON with provenance before raising any feature to
-  L5 in [`qualification-registry.json`](../qualification-registry.json).
+  measurement command, not a per-PR timing gate: timings are single samples and
+  should not fail ordinary CI on noisy runners.
+- Record captured baseline JSON with sanitized provenance before raising any
+  feature to L5 in [`qualification-registry.json`](../qualification-registry.json).

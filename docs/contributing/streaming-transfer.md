@@ -1,10 +1,9 @@
 # Streaming transfer benchmark target: 50 GiB file / 8 GiB worker
 
-- Status: design target (`sandman-9j9.3.27`)
-- Implementation beads: streaming uploads `sandman-9j9.3.28`, worker input
-  materialization/cache `sandman-9j9.3.29`, watch/transfer interfaces
-  `sandman-9j9.3.30`
-- Full measurement bead: `sandman-9j9.3.33`
+- Status: design target
+- Implementation scope: streaming uploads, worker input materialization/cache,
+  and watch/transfer interfaces
+- Full measurement: 50 GiB / 1M-file qualification capture (not yet run)
 - Related: [`benchmarks.md`](benchmarks.md),
   [`benchmark-baselines.md`](benchmark-baselines.md),
   [`worker-cache.md`](../reference/worker-cache.md),
@@ -21,7 +20,7 @@ and CI/full split for a worker with an 8 GiB memory limit processing a single
 **No 50 GiB run has been performed for this design.** Every numeric threshold
 below is an initial **target** (or a clearly labeled illustrative example),
 not a measurement. The only full-scale worker-transfer evidence in the
-repository is the M6 `BenchmarkWorkerInputTransfer` 10 GiB scenario in
+repository is the `BenchmarkWorkerInputTransfer` 10 GiB scenario in
 [`benchmark-baselines.md`](benchmark-baselines.md), which uses the old
 JSON/base64 in-memory shipment path without a container or worker-disk
 materialization:
@@ -31,12 +30,13 @@ materialization:
 | `BenchmarkWorkerInputTransfer` (10 GiB, 16 files, 64 MiB chunks) | 106,068.84 ms wall, 96.54 MiB/s, 1,030.31 MB process peak RSS, ~14.32 GB write syscalls (~1.33× payload base64/JSON), 0 disk writes | Different workload (multi-file, loopback JSON, no container execution, no streaming materialization) and its peak RSS is itself the reason this target exists |
 | `BenchmarkLargeObjectTransfer` / `BenchmarkSmallFileTransfer` smoke (64 MiB / 1,000 × 256 B) and `TestTransferQualification*` fault scenarios | Bounded store/client streaming route: 64 MiB upload+download in 125.7 ms with 25.6 MiB process peak RSS; 1,000-file upload in 473.8 ms with 361.5 metadata bytes/file; deterministic fault/cancel/backpressure/cache/disk-pressure shims pass in 0.353 s | Bounded tmpfs/loopback smoke and in-process fault shims; no 50 GiB/100 GiB file, 1M-file, container, cgroup memory limit, or worker materialization under transform; see [`benchmarks.md`](benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files) |
 
-The full 50 GiB result must come from `sandman-9j9.3.33` and be recorded with
-host, filesystem, toolchain, fixture digest, and raw JSONL provenance. Until
-then, this document must be linked as a design target only; scaled CI runs
-must never be reported as a 50 GiB result.
+The full 50 GiB result must come from a real 50 GiB capture and be recorded with
+host hardware/OS profile, filesystem, toolchain, fixture digest, and raw JSONL
+provenance (hostnames and temporary evidence paths omitted). Until then, this
+document must be linked as a design target only; scaled CI runs must never be
+reported as a 50 GiB result.
 
-## Current path and gaps addressed by .3.28–.3.30
+## Current path and gaps addressed by the streaming implementation
 
 The current code (as of this design) buffers large object bytes in memory:
 
@@ -62,7 +62,7 @@ atomic temp-file publication for worker materialization and cache objects.
 Encryption/compression is not part of this contract unless added separately;
 the benchmark records HTTP framing overhead as `wire_bytes`.
 
-## Streaming upload implementation (`sandman-9j9.3.28`)
+## Streaming upload implementation
 
 The control-plane upload path now streams instead of buffering whole objects:
 
@@ -157,8 +157,8 @@ X-Content-SHA256: <sha256>  X-Content-Size: <bytes>
 # commit ops still contain exactly one op for the upload; append bytes unchanged
 ```
 
-Crash-window failpoints (`sandman-w53`) cover verify failure before prepare,
-CAS move before commit save, commit save before session acknowledgement, and
+Crash-window failpoints cover verify failure before prepare, CAS move before
+commit save, commit save before session acknowledgement, and
 session acknowledgement failure, plus commit finalization after an applied
 operation; the permanent C6 fixture pins the original persistence-failure
 regression and asserts that retrying converges to one operation with unchanged
@@ -183,7 +183,7 @@ committed bytes.
   the CLI remains compatible with older daemons because it still uses the
   original file PUT route and only adds ignorable headers.
 
-## Watch streaming behavior (`sandman-9j9.3.30`)
+## Watch streaming behavior
 
 The watch publisher no longer buffers a source file into a `[]byte` before
 uploading it when the remote supports streaming:
@@ -333,8 +333,8 @@ attributable.
 ## Pass condition
 
 A run passes only when all of the following hold. Numeric targets are
-**initial targets** to be re-baselined by `sandman-9j9.3.33` from measured
-full runs; the target values are not measurements.
+**initial targets** to be re-baselined from measured full runs; the target
+values are not measurements.
 
 ### Full run (50 GiB / 8 GiB limit, opt-in)
 
@@ -363,7 +363,7 @@ full runs; the target values are not measurements.
    filesystem, loopback worker, recorded CPU count and container runtime).
    Record all phase timings and report achieved MiB/s; a slower host may
    still be a valid memory pass but must be labeled as failing the initial
-   throughput target until the reference-host baseline is approved in .3.33.
+   throughput target until the reference-host baseline is approved.
 4. **Disk and I/O bound.** Worker scratch writes include the one streaming
    materialization of the input plus the small output:
    `worker_disk_write_bytes <= 1.10 × fixture_bytes + 64 MiB` and
@@ -414,8 +414,8 @@ unit CI, the default smoke suite, or release-check.
 
 ### Proposed harness interface (implementation follow-up)
 
-The harness and environment knobs are implemented by .3.28–.3.30 and run by
-.3.33; these commands are the intended interface, not yet present:
+The harness and environment knobs are implemented by the streaming work and
+full runs exercise them; these commands are the intended interface:
 
 ```sh
 # Scaled CI benchmark target (bounded ~512 MiB fixture, never 50 GiB):
@@ -447,19 +447,19 @@ rule must never require the 50 GiB record in smoke).
 ## Methodology and caveats
 
 - **Design vs measured.** This document contains targets and illustrative
-  threshold numbers only. The 50 GiB workload has not run; .3.33 must record
-  actual measured peak RSS, wall time, disk writes, I/O, CPU, and cache
-  counters, plus limitations of the hardware actually available. Do not
+  threshold numbers only. The 50 GiB workload has not run; the full capture
+  must record actual measured peak RSS, wall time, disk writes, I/O, CPU, and
+  cache counters, plus limitations of the hardware actually available. Do not
   extrapolate a 512 MiB CI number into a 50 GiB claim or copy the old
   `WorkerInputTransfer` 10 GiB RSS/wire numbers as this workload's result.
 - **Filesystem matters.** `disk_write_bytes` is often 0 on tmpfs and can lag
   on ext4; syscall counters and harness byte counters are the primary I/O
   evidence. Full runs should use a real local filesystem (ext4/NVMe or
-  equivalent), record free space and filesystem type, and avoid a
-  near-full filesystem (the M6 capture showed strong distortion at 98–99%
-  full). Page cache is not dropped automatically: record free memory and
-  whether fixture reads were cached; sequential 50 GiB reads are mostly
-  device-bound, but a cached scaled run is not representative of cold I/O.
+   equivalent), record free space and filesystem type, and avoid a near-full
+   filesystem (the initial large-scale capture showed strong distortion at
+   98–99% full). Page cache is not dropped automatically: record free memory
+   and whether fixture reads were cached; sequential 50 GiB reads are mostly
+   device-bound, but a cached scaled run is representative only of warm I/O.
 - **Host and container limits.** The 8 GiB claim requires an enforced cgroup
   memory limit (Docker `--memory=8g` with swap disabled or capped to the
   same limit), and the harness must read the container's cgroup memory peak
@@ -483,8 +483,8 @@ rule must never require the 50 GiB record in smoke).
   memory bugs outside the defined helper. A true streaming implementation
   must still be verified by correctness tests for exact digests, partial
   read/write failures, abort/cleanup, and cache corruption/miss fallback in
-  .3.28–.3.30; those unit tests use tiny fixtures and stay out of the large
-  benchmark.
+  the streaming implementation; those unit tests use tiny fixtures and stay
+  out of the large benchmark.
 - **Preflight and honesty.** The harness must report `status` (`passed`,
   `failed`, `skipped` with reason) and never report a pass when the fixture
   size, byte count, or memory-limit enforcement was not what was requested.
@@ -503,7 +503,7 @@ and [`qualification-evidence.md`](qualification-evidence.md). The full 50 GiB /
 8 GiB cgroup worker-streaming qualification remains opt-in and unrun; record
 its first full measurement with provenance rather than reusing these targets.
 
-## Scaled worker materialization measurement (`.3.33`)
+## Scaled worker materialization measurement
 
 A scaled, opt-in benchmark now exercises the worker input streaming
 materialization path with a generated fixture that is never held in memory:
@@ -514,8 +514,8 @@ parts from a deterministic pattern, streams each part through
 verifying per-part and full-file SHA-256 and exact size, and records wall
 time, throughput, total allocations, fixture size, and process `VmHWM` delta.
 
-Measured on 2026-12-18 on the development host (AMD Ryzen Threadripper PRO
-5955WX, 32 logical CPUs, Linux 7.3 x86_64, 1 GiB fixture in `/tmp` tmpfs,
+Measured on 2026-12-18 on reference capture hardware (AMD Ryzen Threadripper
+PRO 5955WX, 32 logical CPUs, Linux x86_64, 1 GiB fixture in `/tmp` tmpfs,
 one sample, Go 1.26.5):
 
 ```sh
@@ -545,7 +545,7 @@ still requires the cgroup-enforced 8 GiB worker, 50 GiB fixture on real local
 filesystem, container cgroup peak memory readback, and an actual streaming
 transform as specified in the workload section.
 
-## Failure, cancellation, and backpressure qualification (sandman-846)
+## Failure, cancellation, and backpressure qualification
 
 The bounded deterministic scenarios in `transfer_qualification_fault_test.go`
 exercise the production streaming upload/download routes, worker streaming

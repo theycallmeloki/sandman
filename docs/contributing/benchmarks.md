@@ -1,22 +1,36 @@
 # Operational benchmarks
 
-This document describes the reproducible benchmark harnesses for operational
-trust (sandman-q9y.2.9), concurrent publication (sandman-q9y.2.10), durable
-backfill record metadata scaling (M6 B9, sandman-9j9.2.23), and the large-scale
-qualification scenarios (sandman-9j9.2.31, M6 audit 7.4). Measured M6 audit 7.4
-baselines, raw JSONL artifacts, provenance, caveats, and regression-budget
-recommendations are in [`benchmark-baselines.md`](benchmark-baselines.md)
-(`sandman-9j9.2.32`). They are Go
-`Benchmark*` functions in the root `sandman` package, so a routine
-`go test .` never runs them: they only execute when `-bench` is passed. All
-fixtures are generated deterministically from integer indices into a temporary
-directory; no large state is checked in. The large-scale section below
-documents the scenario matrix, commands, structured metrics schema, methodology,
-and actual smoke evidence; measured baselines are recorded in
-[`benchmark-baselines.md`](benchmark-baselines.md) (`sandman-9j9.2.32`) and
-machine-readable regression budgets/qualification checks are in
-`scripts/benchmark-budgets/` (`sandman-9j9.2.33`; see "Regression budgets and
-release qualification" below).
+This document is the reproducible benchmark methodology: harnesses, scenario
+matrices, commands, structured metrics output, methodology, deterministic
+budgets, and artifact schemas. Measured results, hardware/OS/toolchain
+provenance, raw JSONL artifacts, and per-scenario caveats are consolidated in
+[`benchmark-baselines.md`](benchmark-baselines.md) (initial baselines and
+optimization measurements) and [`benchmark-history.md`](benchmark-history.md)
+(release-over-release history tooling and checked-in entries). Real
+daemon/CLI/operator qualification evidence is in
+[`qualification-evidence.md`](qualification-evidence.md); detailed temporary
+investigation notes are preserved in the frozen
+[engineering archive](../audits/archive/benchmarks/optimization-investigations-2026-12-18.md).
+
+Dated reference measurements kept below for scenario context use the same
+sanitized provenance convention: record dates, commits, toolchain, OS/arch,
+CPU/logical-CPU/RAM profile, filesystem class, and free-space/inode caveats;
+omit hostnames, user names, device paths, and temporary evidence paths.
+
+Benchmarks are Go `Benchmark*` functions in the root `sandman` package, so a
+routine `go test .` never runs them: they only execute when `-bench` is passed.
+All fixtures are generated deterministically from integer indices into a
+temporary directory; no large state is checked in. Machine-readable regression
+budgets/qualification checks live in `scripts/benchmark-budgets/` (see
+"Regression budgets and release qualification" below).
+
+## Document roles
+
+| Layer | Location | Contents |
+| --- | --- | --- |
+| Reproducible methodology | this document, `scripts/benchmarks.sh`, `scripts/benchmark-history.sh`, `scripts/benchmark-budgets/` | Workloads, env knobs, commands, scenario/invariant matrices, structured JSONL schema, deterministic budgets, capture/evaluation process, and hardware-profile examples. |
+| Sanitized release evidence | [`benchmark-baselines.md`](benchmark-baselines.md), `testdata/benchmarks/`, [`benchmark-history.md`](benchmark-history.md), `testdata/benchmarks/history/`, [`qualification-evidence.md`](qualification-evidence.md), `testdata/qualification/` | Dated versions/commits, hardware/OS/toolchain profiles, commands, raw artifacts/checksums, results, and limitations. |
+| Temporary investigation notes | [`docs/audits/archive/benchmarks/`](../audits/archive/benchmarks/) | Frozen optimization-pass findings, change narratives, tradeoffs, and follow-up notes that are not current methodology or budget rules. |
 
 ## Quick start
 
@@ -160,18 +174,19 @@ missing keys / zero matched thresholds into failures. Threshold values should
 be set generously above the recorded baseline for the runner's hardware; see
 the measured baseline below.
 
-## Recorded baseline (measured 2026-12-15)
+## Reference baseline snapshot (measured 2026-12-15)
 
-Host and toolchain:
+Reference capture environment (hardware example spec; hostname and device paths
+are intentionally omitted):
 
-- Linux `benchmark-host` 7.3.0-1004-oem, x86_64; AMD Ryzen Threadripper PRO
-  5955WX 16-Cores (32 logical CPUs); 436 GiB RAM.
+- Linux x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs);
+  436 GiB RAM.
 - Go `go1.26.5 linux/amd64` (`GOTOOLCHAIN=go1.26.5`).
 - Repository HEAD `ef6158b` (A9 locking landed earlier in `c839d06`).
-- Full fixtures used a temporary root on the repository filesystem
-  (`/dev/nvme0n1p2`, ext4, 53 GiB free, ~30M free inodes); smoke fixtures used
-  `/tmp` (tmpfs). Single-run `-benchtime=1x`; numbers are one sample, not a
-  statistical distribution.
+- Full fixtures used a temporary root on the repository ext4 filesystem
+  (53 GiB free, ~30M free inodes); smoke fixtures used `/tmp` (tmpfs).
+  Single-run `-benchtime=1x`; numbers are one sample, not a statistical
+  distribution.
 
 ### Full mode (release-review target sizes)
 
@@ -190,8 +205,8 @@ Host and toolchain:
 † **Full retention host limitation:** the first full attempt used `/tmp`
 (tmpfs, 1,048,576 inodes) and failed at fixture item 261,952 with `no space
 left on device (ENOSPC)` because 1M terminal job directories need ~3M inodes.
-The second attempt on the repository ext4 filesystem (`/dev/nvme0n1p2`, ~53
-GiB free, ~30M free inodes) ran ~9 minutes without completing the 1M-dir
+The second attempt on the repository ext4 filesystem (~53 GiB free, ~30M free
+inodes) ran ~9 minutes without completing the 1M-dir
 fixture/prune and was cancelled under the run time budget; cleanup of the
 partially generated temporary tree (~5.0 GB) took 56 s. Smoke retention
 (1,000 dirs) measured `op_ms` 66.86–88.06 ms, `setup_ms` 10.6–13.5 ms,
@@ -235,11 +250,11 @@ growth from 1,000 → 10,000 records is ~94× time and ~114× allocation for a 1
 record increase, confirming the per-record rescan of the trigger pending
 directory described under Risks.
 
-## Concurrent publication baseline (post-A9, current HEAD)
+## Reference concurrent publication snapshot (post-A9)
 
-The current baseline is **post-A9**: commit `c839d06` ("fix(publication):
-scope locks by commit and branch") is already in this checkout. No claim is
-made that the numbers below predate that change.
+The reference snapshot below is **post-A9**: commit `c839d06`
+("fix(publication): scope locks by commit and branch") was already in this
+checkout. No claim is made that the numbers below predate that change.
 
 Large-directory producer = 512 files × 256 B; 31 small metadata producers =
 one file each; all 32 publish in one concurrent wave. Each publisher has its
@@ -293,13 +308,13 @@ Interpretation:
   pre-A9 numbers are not reproduced because the change is already landed;
   they are descriptive comparison context only.
 
-## Backfill record metadata scaling (M6 B9)
+## Backfill record metadata scaling
 
-`sandman-9j9.2.23` measured the legacy single-record metadata layout
+The initial baseline measured the legacy single-record metadata layout
 (`backfills/<id>.json` containing every item, full load/rewrite per transition).
-`sandman-9j9.2.24` replaced it with a compact manifest, immutable plan chunks,
+The chunked layout replaced it with a compact manifest, immutable plan chunks,
 and bounded mutable progress chunks (`internal/backfill/store.go`). This
-harness now exercises the chunked production paths — manifest load,
+harness exercises the chunked production paths — manifest load,
 single-item chunk lookup, O(1) manifest state reads, active-only
 `reconcileBackfillItems`, and bounded `applyBackfillItemOutcomes`
 (single-item progress chunk + manifest commit) — and records the historical
@@ -372,7 +387,7 @@ bounded sample was measured. The historical pre-change operations were
 `load_decode` (3N), `state_scan` (3N+2), `reconcile_pass` (4N+1),
 `update_item_write` (7N+1), and `lifecycle_updates_sample` (M × (7N+1)).
 
-### Pre-change baseline (sandman-9j9.2.23, measured 2026-12-17)
+### Pre-change baseline (measured 2026-12-17)
 
 The historical numbers below measure the legacy single-record layout
 (`backfills/<id>.json` containing every item). They are kept for the
@@ -380,8 +395,8 @@ before/after comparison; the updated harness no longer emits `load_decode`.
 
 Host and toolchain:
 
-- Linux `benchmark-host` 7.3.0-1004-oem, x86_64; AMD Ryzen Threadripper PRO
-  5955WX (32 logical CPUs); 436 GiB RAM.
+- Linux x86_64; AMD Ryzen Threadripper PRO 5955WX (32 logical CPUs); 436 GiB
+  RAM.
 - Go `go1.26.5 linux/amd64` (`GOTOOLCHAIN=go1.26.5`), repository base HEAD
   `e5ba3ff`.
 - Fixtures and records on `/tmp` (tmpfs, 219 GiB). `-benchtime=1x
@@ -423,7 +438,7 @@ near-100× growth in total lifecycle time for each 10× item increase confirms
 the quadratic aggregate rewrite cost. The per-update time itself is linear
 (4.5 → 30.8 → 293 → 2,864 ms), matching `update_item_write`.
 
-Comparison with the B9 audit expectation:
+Comparison with the pre-change design expectation:
 
 - Each individual coordinator metadata operation is **O(N)** in record size
   and item count, not sublinear, as expected from a single full JSON record.
@@ -445,9 +460,10 @@ Comparison with the B9 audit expectation:
 
 ### Post-change baseline (chunked layout, measured 2026-12-17)
 
-Host and toolchain: same host as the pre-change baseline above (`benchmark-host`,
-AMD Ryzen Threadripper PRO 5955WX, 436 GiB RAM; Go `go1.26.5 linux/amd64`);
-fixtures on `/tmp` (tmpfs). `-benchtime=1x -count=3`; values below are medians
+Host and toolchain: same reference capture hardware as the pre-change baseline
+above (AMD Ryzen Threadripper PRO 5955WX, 436 GiB RAM; Go `go1.26.5
+linux/amd64`); fixtures on `/tmp` (tmpfs). `-benchtime=1x -count=3`; values
+below are medians
 of 3 samples, each iteration creating a fresh fixture. One operation per
 iteration; not a throughput distribution.
 
@@ -537,21 +553,21 @@ Before/after comparison:
     `BenchmarkBackfillScaling/items=100000/lifecycle_updates_sample.projected_full_ms=900000`,
     `BenchmarkBackfillScaling/items=100000/record_mb=64`.
 
-## Large-scale qualification scenarios (M6 audit 7.4, sandman-9j9.2.31)
+## Large-scale qualification scenarios
 
-These scenarios extend the operational harness to the audited large-scale
-qualification targets. This bead implements the runnable harness and scenarios;
-it does **not** establish final baseline budgets (those are `sandman-9j9.2.32`
-and `.33`). Default `smoke` sizes are bounded and fast; the audited target
-sizes are selected with `SANDMAN_BENCH_MODE=full` or per-scenario env knobs.
-Every benchmark runs only under `-bench`, and the script always passes
-`-benchtime=1x`.
+These scenarios extend the operational harness to large-scale qualification
+targets. This section defines the runnable harness and scenarios; it does
+**not** establish final baseline budgets. Default `smoke` sizes are bounded
+and fast; the full qualification target sizes are selected with
+`SANDMAN_BENCH_MODE=full` or per-scenario env knobs. Every benchmark runs only
+under `-bench`, and the script always passes `-benchtime=1x`.
 
 ### Scenario matrix
 
-The ten audited scenarios map to existing and new root-package benchmarks:
+The ten full qualification scenarios map to existing and new root-package
+benchmarks:
 
-| Audited scenario | Benchmark | Smoke default | Full default (audited target) | Measured operation and verification | Knobs |
+| Qualification scenario | Benchmark | Smoke default | Full default (qualification target) | Measured operation and verification | Knobs |
 |---|---|---|---|---|---|
 | Historical job lookup (100k jobs) | `BenchmarkHistoricalJobLookup` | 2,000 jobs × 50 samples | 100,000 jobs × 500 samples | HTTP handler through `d.apiHandler()` for `inspect_by_id`, `inspect_by_output_commit`, `list_history_page`, `query_by_output_commit`, `query_success_page`; verifies status/body/headers. Job and output indexes are warmed before timing. | `JOB_LOOKUP_JOBS`, `JOB_LOOKUP_SAMPLES` |
 | Delivery recovery (1M deliveries) | `BenchmarkPublicationRecovery` (existing) | 5,000 delivered + 10 pending | 1,000,000 delivered + 10 pending | `reconcileCommitDeliveries`; verifies 10/10 pending deliveries resolve to delivered. | `DELIVERIES`, `PENDING_DELIVERIES` |
@@ -574,10 +590,10 @@ full mode for regression coverage.
 export PATH="$HOME/.local/bin:$PATH"
 export GOTOOLCHAIN=go1.26.5
 
-# Full smoke catalog (bounded; ~8s on the development host), JSON metrics:
+# Full smoke catalog (bounded; ~8s on the reference capture hardware), JSON metrics:
 scripts/benchmarks.sh --mode smoke --metrics /tmp/sandman-smoke.jsonl
 
-# Full audited-scale qualification suite (opt-in; heavy; see estimates below):
+# Full qualification suite (opt-in; heavy; see estimates below):
 scripts/benchmarks.sh --mode full --metrics /tmp/sandman-full.jsonl
 
 # Selected full scenarios:
@@ -703,12 +719,13 @@ the release runner baseline is recorded.
   cumulative allocation deltas, not live heap. `plan_bytes` is derived after
   the timed planning operation (JSON marshal outside `op_ms`).
 
-### Measured smoke evidence (2026-12-17)
+### Reference smoke evidence snapshot (2026-12-17)
 
-This section records only smoke/fixture-scale runs actually executed on the
-development host (Linux x86_64, AMD Ryzen Threadripper PRO 5955WX 32 logical
-CPUs, Go `go1.26.5`, shared M6 worktree). It is **not** a full-scale baseline;
-no full-mode numbers are claimed here. Command:
+This section records only smoke/fixture-scale runs actually executed from a
+working tree (x86_64 Linux, AMD Ryzen Threadripper PRO 5955WX 32 logical CPUs,
+Go `go1.26.5`). It is **not** a full-scale baseline; no full-mode numbers are
+claimed here. Sanitized provenance and artifacts are recorded in
+[`benchmark-baselines.md`](benchmark-baselines.md). Command:
 
 ```sh
 scripts/benchmarks.sh --mode smoke --metrics /tmp/sandman-smoke-metrics.jsonl
@@ -741,15 +758,15 @@ isolated runs of the new scenarios were much lower (e.g. historical lookup
 captured journal/file writes; full-mode ext4 runs may populate `write_bytes`
 depending on writeback timing.
 
-### Recorded M6 large-scale baselines (sandman-9j9.2.32)
+### Recorded large-scale baselines
 
 Full and intermediate measured baselines, raw JSONL metrics under
-`testdata/benchmarks/`, capture provenance, caveats, and recommendations for
-`sandman-9j9.2.33` budgets are recorded in
+`testdata/benchmarks/`, capture provenance, caveats, and initial budget
+recommendations are recorded in
 [`benchmark-baselines.md`](benchmark-baselines.md). `RetentionSweep` at 1M
 remains unrun; its 100k override is labeled separately.
 
-### Regression budgets and release qualification (sandman-9j9.2.33)
+### Regression budgets and release qualification
 
 Machine-readable budgets live in `scripts/benchmark-budgets/smoke.yaml`,
 `scripts/benchmark-budgets/full.yaml`, and
@@ -869,7 +886,7 @@ The checks cover all requested metrics:
 |---|---|---|
 | Purpose | Per-PR/developer CI gate | Release qualification / scheduled runner |
 | Run | `scripts/benchmarks.sh --mode smoke` (~2-8 s, bounded fixtures, `/tmp`) | `scripts/benchmarks.sh --mode full` (heavy: 1M deliveries/retention, 10 GiB transfer, 100k files; run selected scenarios or the full catalog on a clean runner) |
-| Required records | All default smoke records: HistoricalJobLookup (5), PublicationRecovery, BackfillPlanning, BackfillScaling (6 sub-benchmarks × 100/1k/10k), RepositoryStartup, TriggerRecovery (0/10/100), BackupWithCAS, BackupUnderLoad, RetentionSweep (1k), ConcurrentPublication, ConcurrentPublicationScale/32, WorkerInputTransfer, DirectoryIngestion, DashboardQueries, IndexQuery (5 index/query workloads), ColdDaemonStartup | Audited 10 scenarios (HistoricalJobLookup 5 sub-benchmarks, PublicationRecovery 1M, BackfillPlanning 100k, BackfillScaling 100k + scaling references, RepositoryStartup 100k, ConcurrentPublicationScale 32/64/128, WorkerInputTransfer 10 GiB, DirectoryIngestion 100k, DashboardQueries 100 clients, BackupUnderLoad 20k), IndexQuery at the audited sizes (100k jobs, 10k revisions, 100-stage DAG, 1,000 consumers, 1M compare entries), plus ColdDaemonStartup 100k and BackupWithCAS 20k. TriggerRecovery full sizes, base `ConcurrentPublication` full mode, and RetentionSweep 1M are optional (`required: false`) rules. |
+| Required records | All default smoke records: HistoricalJobLookup (5), PublicationRecovery, BackfillPlanning, BackfillScaling (6 sub-benchmarks × 100/1k/10k), RepositoryStartup, TriggerRecovery (0/10/100), BackupWithCAS, BackupUnderLoad, RetentionSweep (1k), ConcurrentPublication, ConcurrentPublicationScale/32, WorkerInputTransfer, DirectoryIngestion, DashboardQueries, IndexQuery (5 index/query workloads), ColdDaemonStartup | Full qualification scenarios (HistoricalJobLookup 5 sub-benchmarks, PublicationRecovery 1M, BackfillPlanning 100k, BackfillScaling 100k + scaling references, RepositoryStartup 100k, ConcurrentPublicationScale 32/64/128, WorkerInputTransfer 10 GiB, DirectoryIngestion 100k, DashboardQueries 100 clients, BackupUnderLoad 20k), IndexQuery at the full qualification sizes (100k jobs, 10k revisions, 100-stage DAG, 1,000 consumers, 1M compare entries), plus ColdDaemonStartup 100k and BackupWithCAS 20k. TriggerRecovery full sizes, base `ConcurrentPublication` full mode, and RetentionSweep 1M are optional (`required: false`) rules. |
 | Gate style | Hard invariants + hard memory/disk bounds + hard hang envelopes; soft performance budgets warn (single-sample timing noise). | Hard invariants/bounds + hard generous median performance ceilings; soft tighter budgets warn. |
 | Unbaselined | None for default smoke sizes (BackfillScaling uses post-chunked smoke medians). | `RetentionSweep` 1M is invariants-only/optional (not yet measured); TriggerRecovery 1000/10000 optional invariants only (known superlinear scan); BackfillScaling 100/1k/10k not required (100k required). |
 | Host caveats | CI runner may be slower/noisier; smoke peak RSS is process-wide. | Needs Linux, ext4 >=15% free with >5M inodes for 1M fixtures; near-full ext4 capture distorted cold startup/recovery; re-baseline on an idle runner. |
@@ -911,8 +928,8 @@ full-scale runs remain opt-in.
    baselines, and docs together with the runner fingerprint.
 5. **Re-baseline triggers**: new hardware/CI runner class, filesystem free-space
    class change, Go/toolchain upgrade, or an approved optimization that
-   intentionally changes a baseline (e.g. backfill metadata layout or the M6
-   performance optimization pass). Use a separate config/runner fingerprint
+   intentionally changes a baseline (e.g. backfill metadata layout or a
+   recorded optimization pass). Use a separate config/runner fingerprint
    rather than silently copying smoke budgets to full; never mix one-shot
    timing noise with hard gates—widen the tolerance or use repeated-run
    medians/invariants instead.
@@ -942,10 +959,9 @@ scheduled/release job with the full config and its captured JSONL files.
 
 ### Full-scale runtime estimates and caveats (not measured here)
 
-The following are engineering estimates for `--mode full` on the development
-host from smoke scaling and the pre-existing recorded full baselines; they are
-**not** measured results and should be replaced by baseline capture in
-`sandman-9j9.2.32`/`.33`:
+The following are engineering estimates for `--mode full` from smoke scaling
+and the pre-existing recorded full baselines; they are **not** measured results
+and should be replaced by a baseline capture on the approved runner:
 
 | Scenario | Full-size estimate / caveat |
 |---|---|
@@ -987,7 +1003,7 @@ and verifies result counts plus steady-state index invariants: zero
 historical job-directory scans, zero query-time derived-index rebuilds, exact
 lineage/consumer/page bounds, and explicit gap/truncation counts.
 
-| Sub-benchmark | Smoke size | Full size (audited target + hard fixture cap) | Knob | Measured path and hard invariants |
+| Sub-benchmark | Smoke size | Full size (qualification target + hard fixture cap) | Knob | Measured path and hard invariants |
 |---|---|---|---|---|
 | `BenchmarkIndexQuery/jobs` | 2,000 jobs | 100,000 jobs | `INDEX_JOBS` | Three bounded pages per sample: pipeline+state success page, input-commit posting-list page, and exact output-commit page through `GET /api/v1/jobs/query`. Verifies exact totals/pages, `historical_jobs_scans == 0`, `success_jobs == (jobs+1)/2`. |
 | `BenchmarkIndexQuery/revisions` | 200 revisions | 10,000 revisions | `INDEX_REVISIONS` | Generates revision commit+job records, deterministically builds the reverse provenance index once (reported as `provenance_build_ms`, excluded from `op_ms`), then performs point lookups via `GET /api/v1/repos/bench-rev/commits/{commit}/provenance`. Verifies `provenance_entries == revisions`, `provenance_rebuilds == 0` during lookup, `historical_jobs_scans == 0`, and each entry resolves its producing job. |
@@ -1029,18 +1045,18 @@ Rules for all five sub-benchmarks are present in all three profiles:
 - `scripts/benchmark-budgets/smoke.yaml`: smoke sizes; hard counts/zero-scan/
   zero-rebuild/page invariants, hard `peak_rss_mb`/`op_alloc_mb` bounds and
   hard hang envelopes; soft `op_ms`/latency/alloc baselines.
-- `scripts/benchmark-budgets/full.yaml`: audited sizes; same hard invariants
-  and measured-baseline soft ceilings with generous hard envelopes
+- `scripts/benchmark-budgets/full.yaml`: full qualification sizes; same hard
+  invariants and measured-baseline soft ceilings with generous hard envelopes
   (`compare` `op_ms <= 300000`, `op_alloc_mb <= 4096`,
   `peak_rss_mb <= 3072`; other workloads `op_ms <= 30000-60000`,
   `peak_rss_mb <= 1536`).
 - `scripts/benchmark-budgets/qualification.yaml` and `make benchmark-qualification`:
   bounded smoke profile covering the qualification fixtures plus `BenchmarkIndexQuery`.
 
-### Recorded measured results (2026-12-21)
+### Reference index/query measurement snapshot (2026-12-21)
 
-Captured in the worktree on Linux `7.3.0-1004-oem` x86_64, AMD Ryzen
-Threadripper PRO 5955WX (32 logical CPUs), Go `go1.26.5`, `/tmp` tmpfs, one
+Captured from a working tree on Linux x86_64; AMD Ryzen Threadripper PRO
+5955WX (32 logical CPUs), 436 GiB RAM; Go `go1.26.5`, `/tmp` tmpfs, one
 benchmark process per mode, `-benchtime=1x -count=1`. Raw JSONL artifacts:
 `testdata/benchmarks/index-query-smoke-cd3f1a2.jsonl` and
 `testdata/benchmarks/index-query-full-cd3f1a2.jsonl`. These are single-sample
@@ -1079,8 +1095,8 @@ Caveats and limits:
   (2.1 s build, excluded from lookup `op_ms`), and the 1M-entry compare fixture
   is ~114 MB. These sizes are why the 1M compare workload and the full suite
   stay opt-in and why full `compare` has a 3072 MB RSS / 300 s envelope.
-- The full numbers were captured on `/tmp` tmpfs in this worktree, not on the
-  release-qualification ext4 runner; re-capture on that runner before
+- The full numbers were captured on `/tmp` tmpfs from this working tree, not on
+  the release-qualification ext4 runner; re-capture on that runner before
   tightening bounds. No timing assertion exists in `go test`.
 - DAG and consumers measure the bounded steady-state index paths with no
   rebuilds or historical job scans; cold index builds remain covered by their
@@ -1096,7 +1112,7 @@ other root benchmarks it is only executed with `-bench` and uses
 `-benchtime=1x`; fixtures are generated deterministically under `b.TempDir()`
 (or `SANDMAN_BENCH_TMPDIR`) and never run during a normal `go test .`.
 
-| Sub-benchmark | Smoke default | Audited full size (cap) | Knob | Measured path and hard invariants |
+| Sub-benchmark | Smoke default | Full qualification size (cap) | Knob | Measured path and hard invariants |
 |---|---|---|---|---|
 | `BenchmarkOperationsMatrix/provenance_indexes` | 200 revisions | 10,000 revisions | `OPERATIONS_PROVENANCE_REVISIONS` | Builds the reverse provenance index once (`provenance_build_ms`, excluded from `op_ms`), then per sample calls `GET /api/v1/provenance/status` and a point lookup via `GET /api/v1/repos/bench-rev/commits/{commit}/provenance`. Verifies loaded/valid status, `provenance_entries == revisions`, `provenance_rebuilds == 0`, `historical_jobs_scans == 0`, and the expected producer job. |
 | `BenchmarkOperationsMatrix/deep_check` | 100 jobs | 2,000 jobs | `OPERATIONS_DEEP_JOBS` | Generates a clean pipeline/spec/version/commit/job graph and posts `{}` to `POST /api/v1/check/deep`. Verifies the response is a complete, untruncated, passed read-only report with zero violations and the expected job/commit/pipeline counts. |
@@ -1105,8 +1121,8 @@ other root benchmarks it is only executed with `-bench` and uses
 | `BenchmarkOperationsMatrix/dataset_explorer` | 100 files | 1,000 files | `OPERATIONS_EXPLORER_FILES` | Generates a base/head commit pair (10 modified CSV files with a schema change), a passing producer job/quality report, pipeline/version/spec evidence, and warms derived indexes. Per sample queries overview, files, changed-files, file preview, profile, history, and quality through the real HTTP handlers. Verifies file/change/page counts, bounded preview rows, bounded profile truncation/schema changes, history, passing quality, and zero job scans/rebuilds. |
 | `BenchmarkOperationsMatrix/usage_queries` | 200 jobs | 5,000 jobs | `OPERATIONS_USAGE_JOBS` | Generates terminal jobs across 8 pipelines with persisted usage documents (every 10th job missing usage) and pipeline usage files, then queries `GET /api/v1/usage` and `GET /api/v1/usage?pipeline=usage-pipe-00`. Verifies counts, missing-usage counts, bounded `jobs_returned` (1,000 cap), truncation, filtered pipeline row/live usage. |
 
-All knobs are bounded both ways (positive and at or below the audited target);
-invalid values fail before fixture generation. Sample counts are fixed per
+All knobs are bounded both ways (positive and at or below the qualification
+target); invalid values fail before fixture generation. Sample counts are fixed per
 profile (smoke/full: provenance 5/10, deep check 3/3, connectors 3/5, events
 5/5, dataset explorer 3/3, usage 3/3) and recorded in `samples_per_op`,
 `queries_per_sample`, `requests`, and `total_requests`. Timing is not asserted
@@ -1143,8 +1159,8 @@ Rules for all six sub-benchmarks are present in all three profiles:
   (combined-process bound) and `op_alloc_mb`/wall envelopes; soft `op_ms`,
   latency, allocation, and provenance-build baselines from the 2026-12-21
   smoke capture.
-- `scripts/benchmark-budgets/full.yaml`: audited sizes; same hard invariants
-  and measured-baseline soft ceilings with generous hard envelopes
+- `scripts/benchmark-budgets/full.yaml`: full qualification sizes; same hard
+  invariants and measured-baseline soft ceilings with generous hard envelopes
   (`peak_rss_mb <= 512`, deep check `op_alloc_mb <= 4096`, wall envelopes
   30-120 s).
 - `scripts/benchmark-budgets/qualification.yaml` and
@@ -1152,18 +1168,18 @@ Rules for all six sub-benchmarks are present in all three profiles:
   qualification fixtures, `BenchmarkIndexQuery`, and
   `BenchmarkOperationsMatrix`.
 
-### Operations recorded measured results (2026-12-21)
+### Reference operations measurement snapshot (2026-12-21)
 
-Captured in the worktree on Linux `7.3.0-1004-oem` x86_64, host
-`benchmark-host`, AMD Ryzen Threadripper PRO 5955WX (32 logical CPUs), 436 GiB
-RAM, Go `go1.26.5`, `/tmp` tmpfs (the repository ext4 filesystem was 100% full
-with ~3.5 GiB free, so full-mode fixtures were captured from the worktree on
-`/tmp`, not the release ext4 runner). Base HEAD `b5ebb5a` plus the uncommitted
-operations benchmark/budget/doc changes; one benchmark process per mode,
+Captured from a working tree on Linux x86_64; AMD Ryzen Threadripper PRO
+5955WX (32 logical CPUs), 436 GiB RAM; Go `go1.26.5`, `/tmp` tmpfs (the
+repository ext4 filesystem was 100% full with ~3.5 GiB free, so full-mode
+fixtures were captured from the working tree on `/tmp`, not the release ext4
+runner). Base HEAD `b5ebb5a` plus uncommitted operations benchmark/budget/doc
+changes; one benchmark process per mode,
 `-benchtime=1x -count=1`, single-sample observations. Raw JSONL artifacts:
 `testdata/benchmarks/operations-smoke-b5ebb5a.jsonl` (6 records) and
-`testdata/benchmarks/operations-full-b5ebb5a.jsonl` (6 records). Both
-smoke and audited full target sizes were measured; no full-size values are
+`testdata/benchmarks/operations-full-b5ebb5a.jsonl` (6 records). Both smoke and
+full qualification target sizes were measured; no full-size values are
 extrapolated. `cost_usd` remains an estimate derived from measured wall time ×
 the reference `SANDMAN_BENCH_COST_PER_HOUR=0.50` rate (not a provider quote).
 
@@ -1337,11 +1353,12 @@ schema in "Structured metrics output"):
   (0). `SANDMAN_BENCH_TMPDIR`/`b.TempDir()` cleanup is also registered as a
   fallback for failed runs.
 
+### Reference transfer smoke evidence snapshot (2026-12-21)
+
 Observed bounded smoke validation (2026-12-21, single sample, repository
 revision `e9b85f399f6c514eae0f0c45095cf317675c0f8f`; AMD Ryzen Threadripper
-PRO 5955WX 16-Cores / 32 logical CPUs, 436 GiB RAM, Linux `7.3.0-1004-oem`
-x86_64, Go `1.26.5` via `GOTOOLCHAIN=go1.26.5`, `/tmp` tmpfs 219 GiB with
-1,048,576 inodes):
+PRO 5955WX 16-Cores / 32 logical CPUs, 436 GiB RAM, Linux x86_64, Go `1.26.5`
+via `GOTOOLCHAIN=go1.26.5`, `/tmp` tmpfs 219 GiB with 1,048,576 inodes):
 
 ```sh
 GOTOOLCHAIN=go1.26.5 \
@@ -1486,8 +1503,8 @@ CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualificationCancellation$' -v
 ```
 
 Observed bounded run (2026-12-21, revision `e9b85f3`; AMD Ryzen Threadripper
-PRO 5955WX 16-Cores, Linux 7.3.0-1004-oem x86_64, Go 1.26.5 via
-`GOTOOLCHAIN=go1.26.5`, one sample; equivalent direct command
+PRO 5955WX 16-Cores, Linux x86_64, Go 1.26.5 via `GOTOOLCHAIN=go1.26.5`, one
+sample; equivalent direct command
 `CGO_ENABLED=0 go test -count=1 -run '^TestTransferQualification' -timeout 5m -v .`):
 all `TestTransferQualification*` tests passed in `0.353s` wall (`ok sandman
 0.353s`). Selected observed test results from that run:
@@ -1545,373 +1562,11 @@ Caveats and limits:
   load, page cache state, and filesystem; thresholds should be reviewed on the
   release runner rather than copied from this single sample.
 
-## Optimization pass (sandman-9j9.2.34)
+## Optimization investigation archive
 
-This pass profiled three large-scale bottlenecks and landed behavior-preserving
-index/scan optimizations. Measured before/after tables, provenance, and
-caveats are appended in [`benchmark-baselines.md`](benchmark-baselines.md);
-the trigger-recovery risk noted above is addressed by item 2 below.
-
-### Method
-
-- **Host/toolchain:** the same host and Go `go1.26.5 linux/amd64` toolchain as
-  the M6 baselines (`benchmark-host`, Linux `7.3.0-1004-oem`, AMD Ryzen
-  Threadripper PRO 5955WX 16-Cores / 32 logical CPUs, 436 GiB RAM).
-- **Filesystem:** the repository ext4 filesystem was still 98% full (~11 GiB
-  free), so before/after comparisons ran on `/tmp` tmpfs (219 GiB) using
-  explicit sizes and `-benchtime=1x -count=1`. "Before" is a clean `HEAD
-  a6e0102` checkout extracted with `git archive HEAD`; "after" is this working
-  tree. Both used the same fixtures, commands, and sample counts. Do not
-  compare these tmpfs values directly to the near-full ext4 tables above;
-  compare each before/after pair.
-- **Profiles:** before/after roots were profiled with `-cpuprofile` at 10k
-  historical jobs × 200 samples, full-mode `TriggerRecovery/unresolved_1000`,
-  and 100k `PublicationRecovery`. CPU profiles cover the whole test process
-  (including fixture setup/cleanup), while the harness `op_*` metrics isolate
-  the measured operation.
-
-### 1. Historical job lookup pages (100k jobs, 500 requests per sub-benchmark)
-
-**Findings.** The before CPU profile showed `queryJobsIndex` at 40% of process
-CPU (0.78 s of 1.94 s), including `loadJobRec` 0.49 s, map lookups 0.16 s, and
-`os.ReadFile`/`Syscall6` dominating the remainder; allocations concentrated in
-`queryJobsIndex` (117 MB of 212 MB). The three page/query sub-benchmarks walked
-all 100k sorted entries for every request, including `outputCommit` queries
-that have a direct producer key and `state`/`pipeline` listings whose match set
-is already a posting list. Page validation also reloads up to 100 records.
-
-**Change.** `jobIndex` now maintains secondary posting buckets for state,
-pipeline (with per-version counts for history-depth totals), and output commit,
-updated on replace/observe/remove. Listing order is cached lazily per bucket
-(filtering the cached global order when clean, or sorting extracted keys). A
-compiled per-query matcher hoists input-commit dedup and the single-pipeline
-history floor out of the per-job loop, and state/output/pipeline-only pages use
-the posting lists directly. Authoritative record validation, ghost removal,
-ordering, cursor/offset semantics, and response shapes are unchanged.
-
-| Sub-benchmark | before op_ms / p95 ms | after op_ms / p95 ms | speedup | after alloc MB / read syscall B |
-|---|---|---|---|---:|
-| `inspect_by_id` | 17.04 / 0.047 | 13.32 / 0.034 | noise (unchanged path) | 4.72 / 87,884 |
-| `inspect_by_output_commit` | 16.63 / 0.043 | 18.74 / 0.057 | noise (unchanged path) | 4.85 / 87,884 |
-| `list_history_page` | 4,771.0 / 11.03 | 610.6 / 1.29 | 7.8× | 132.9 / 8,810,384 |
-| `query_by_output_commit` | 3,457.0 / 7.62 | 11.10 / 0.029 | 311× | 4.93 / 87,884 |
-| `query_success_page` | 4,255.0 / 9.63 | 615.2 / 1.59 | 6.9× | 140.5 / 8,651,384 |
-
-**Tradeoffs and remaining bottleneck.** Process `peak_rss_mb` in the shared
-100k-job process rose from 200.6 MB to 232.5 MB (+32 MB; post-load heap
-85.6→99.8 MB), still well under the 512 MB baseline ceiling. The remaining page
-cost is authoritative `loadJobRec` validation of up to `limit` records per
-request (unchanged read syscall volume 8.81 MB / 8.65 MB across 500 requests);
-caching decoded records was deliberately not added because pages must detect
-deleted/corrupt records and external record changes. Bucket ordering is
-invalidated by mutations: the first filtered query after a write re-orders the
-affected bucket (worst case O(N) filter/keyed sort), versus the old repeated
-full scan on every query; this is accepted as the safer bounded improvement.
-Single-sample first-request outliers in the lazy bucket warmup were 9.1 ms /
-7.9 ms (p99 1.78 / 1.74 ms).
-
-### 2. Trigger recovery (startup reconciliation, full mode, distinct pipelines)
-
-**Findings.** `reconcileTriggerDeliveries` iterated every pending record and
-called `retryTriggerDeliveries(pipeline, pos)`, which re-listed the shared
-`triggers/` directory and re-read/sorted that trigger's pending files on every
-call. With one record per pipeline this is O(R²) directory entries (10,000
-records → reading ~10,000 directory listings), and worse when many records
-share one trigger. The before CPU profile at 1,000 unresolved deliveries showed
-`os.(*File).readdir` at ~57% cumulative CPU (Syscall6 50% flat).
-
-**Change.** Startup reconciliation now reads all pending records once
-(`allTriggerDeliveriesChecked`), groups them by `(pipeline, position)`, sorts
-each group by ordinal/id with the same comparator, loads each pipeline input
-once, and drains the snapshot through `retryTriggerDeliveriesLoaded` without
-re-listing the directory. `retryTriggerDeliveries` keeps its existing reload
-behavior for commit-time callers. Recognition, retry, failure retention, and
-`remaining_deliveries == unresolved_deliveries` invariants are preserved.
-
-| Unresolved | before op_ms / alloc MB | after op_ms / alloc MB | speedup (op) | after B/op |
-|---:|---|---|---:|---:|
-| 0 | 0.038 / 0.023 | 0.040 / 0.023 | — | 32,384 |
-| 10 | 0.90 / 0.104 | 0.52 / 0.070 | 1.7× | 81,352 |
-| 100 | 12.48 / 2.37 | 3.43 / 0.413 | 3.6× | 441,080 |
-| 1,000 | 493.8 / 177.1 | 34.67 / 4.02 | 14.2× | 4,220,096 |
-| 10,000 | 40,285 / 20,182 | 310.0 / 42.7 | 130× | 44,819,912 |
-
-At 10,000 pending records cumulative allocation fell from 21.16 GB to
-44.8 MB (~472× less) and `read_syscall_bytes` from 4.30 MB to 2.15 MB.
-**Remaining:** each reconcile still reads/decodes every pending journal file
-once and sorts the recovered set; a durable pending index would avoid that O(R)
-file read if pending backlogs grow far beyond 10k, but is not needed for the
-measured range and would add another derived-state failure mode.
-
-### 3. Publication delivery recovery with a missing index (100k / 500k tmpfs)
-
-**Findings.** The fixture writes completed (`delivered`) and pending records
-directly to the authoritative delivery directory without the derived
-`.index/unresolved.json`, so startup legitimately rebuilds the unresolved index
-by scanning every authoritative record. `rebuildIndexLocked` did that scan
-serially (`os.ReadDir` + `readRecordPath`/`os.ReadFile` + JSON decode per
-file). At 100k the measured operation used 1,307 ms wall and 1,449 ms CPU with
-25.5 MB of read syscalls; the before process CPU profile was 71.6% Syscall6.
-At full 1M on near-full ext4 the documented operation was 311 s wall with only
-20.5 s CPU — serial I/O latency bound.
-
-**Change.** `rebuildIndexLocked` fans the read-only per-record scan out over a
-bounded pool of `min(16, GOMAXPROCS)` workers when the directory has more than
-one eligible entry; each worker derives a local active-key set, merged before
-the existing deterministic index write. Small directories keep the
-single-goroutine path, and filtering/error tolerance (skip dirs/non-JSON/corrupt
-records, keep only active states) is unchanged. A valid unresolved index is
-unaffected and recovery remains proportional to pending work.
-
-| Completed deliveries | before op_ms / CPU ms / peak RSS MB | after op_ms / CPU ms / peak RSS MB | wall speedup |
-|---:|---|---|---:|
-| 100,000 (+10 pending) | 1,307 / 1,449 / 52.26 | 229.5 / 2,239 / 54.38 | 5.7× |
-| 500,000 (+10 pending) | 6,739 / 8,708 / 181.0 | 1,111.5 / 11,327 / 196.8 | 6.1× |
-
-All 10 pending deliveries resolved in both sizes; per-op allocations were
-unchanged (176.8 MB at 100k, 882.3 MB at 500k), read syscall bytes were
-unchanged, and the 500k heap after the operation fell from 139.9 MB to
-130.0 MB while peak RSS rose 15.8 MB from concurrent workers and the `os.ReadDir`
-entry slice. **Remaining:** the scan still reads every authoritative record
-once (inherent to a missing/corrupt index), holds all directory entries in
-memory, and spends more total CPU (parallel workers); a full 1M re-measurement
-was not run because the repository ext4 remained near full, so the full-write
-latency improvement is expected from the same fan-out but unmeasured. Streaming
-`ReadDir` batches is a safe follow-up to lower peak memory for million-record
-journals.
-
-### Verification for this pass
-
-- `go test . ./internal/publication ./internal/recovery -count=1`
-- `go test -race` on the affected job-index, pagination, trigger-ledger,
-  trigger-decision, and persistence-authoritative tests plus
-  `./internal/publication`
-- `TestPersistenceAuthoritativeWriteGuard` (included in the root suite)
-- `go vet ./...` and `golangci-lint run --timeout=5m` (v2.12.2)
-- Focused before/after benchmark commands (same host, tmpfs, `-benchtime=1x
-  -count=1 -benchmem`):
-  - `SANDMAN_BENCH_MODE=smoke SANDMAN_BENCH_JOB_LOOKUP_JOBS=100000
-    SANDMAN_BENCH_JOB_LOOKUP_SAMPLES=500 go test . -run '^$' -bench
-    '^BenchmarkHistoricalJobLookup$' -benchtime=1x -count=1 -benchmem`
-  - `SANDMAN_BENCH_MODE=smoke SANDMAN_BENCH_DELIVERIES={100000,500000}
-    SANDMAN_BENCH_PENDING_DELIVERIES=10 go test . -run '^$' -bench
-    '^BenchmarkPublicationRecovery$' -benchtime=1x -count=1 -benchmem`
-  - `SANDMAN_BENCH_MODE=full go test . -run '^$' -bench
-    '^BenchmarkTriggerRecovery$' -benchtime=1x -count=1 -benchmem`
-- Added focused regressions: `TestJobIndexBucketsReflectUpdatesAndRemovals`
-  (root) and `TestUnresolvedIndexParallelRebuildMixedRecords`
-  (`internal/publication`). Default tests remain fast; no new benchmark entry
-  points were added.
-- Not addressed here (accepted/documentation only): backfill planning/execution
-  metadata and directory-ingestion/retention costs remain as recorded in the M6
-  baseline; they are separate storage-engine changes tracked by M8
-  (`sandman-9j9.4.19`) and retention work.
-
-## Optimization pass (sandman-9j9.4.19)
-
-This pass profiles and optimizes three storage/CAS/transfer bottlenecks found
-by the large-scale baselines: open-commit record writes and commit-id lookup
-across repositories (the storage path behind publication and per-file commit
-uploads), publication delivery recovery with a missing derived index, and
-legacy inline worker input transfer JSON encoding. Before/after tables,
-provenance, and caveats are appended in
-[`benchmark-baselines.md`](benchmark-baselines.md). The authoritative file and
-wire formats, request/response contracts, and persistence/atomicity ordering
-are unchanged.
-
-### Method (sandman-9j9.4.19)
-
-- **Host/toolchain:** the same host and Go `go1.26.5 linux/amd64` toolchain as
-  the M6 baselines (`benchmark-host`, Linux `7.3.0-1004-oem`, AMD Ryzen
-  Threadripper PRO 5955WX 16-Cores / 32 logical CPUs, 436 GiB RAM).
-- **Filesystem:** `/tmp` tmpfs (219 GiB). The repository ext4 filesystem was
-  still near full, so the before/after pairs used scaled explicit-size tmpfs
-  fixtures rather than full-mode fixtures. Compare each pair on the same
-  fixture; do not compare these values directly with the near-full ext4
-  full-mode tables above.
-- **Before/after source:** "before" was a clean `HEAD 8be0a45` checkout
-  extracted with `git archive HEAD` into a temporary tree (with the new
-  `internal/store/write_bench_test.go` copied in so both trees ran the same
-  benchmark); "after" is this working tree. Both binaries used the same
-  toolchain, one isolated process per command, `-benchtime=1x -count=1`
-  (`-benchmem`), and `-count=3` for the store write benchmark (medians below).
-  Other uncommitted M8 sibling edits were present in the shared after tree in
-  unrelated files; the measured paths were changed only by this pass.
-- **Profiles:** before profiles were captured with `-cpuprofile` and
-  `-memprofile` from the clean before tree: `BenchmarkOpenCommitWrites`
-  (store), `BenchmarkPublicationRecovery` at 100k + 10 pending deliveries, and
-  `BenchmarkWorkerInputTransfer` at 64 MiB in 4 × 16 MiB shipments.
-
-### 1. Open-commit record writes and commit-id lookup
-
-**Findings.** The store before profile for `BenchmarkOpenCommitWrites` (256
-`OverwriteFile` calls into one open commit) found ~50% of CPU in `Syscall6`,
-with the rest split between `encoding/json` decode (~18% cumulative) and
-encode (~9%). Per-write allocations came from `os.ReadFile` (7.3 MB in the
-profile), JSON decode (`literalStore` 8.7 MB, `reflect.growslice` 7.2 MB), and
-`json.Marshal` (6.8 MB). Two avoidable costs dominated beyond the unavoidable
-commit-record rewrite:
-
-- `LoadCommitByID` scanned every repository directory and attempted
-  `LoadCommit` in each repo until the commit id matched; with 32 repositories a
-  write paid up to 32 failed reads/opens and the 32-repo case added ~40% wall
-  time and ~20 MB/op of cumulative allocations.
-- Every `PutFile`/`OverwriteFile`/`DeleteFile`/`CommitStagedPath` call read and
-  JSON-decoded the whole growing open commit record before appending one op
-  and rewriting it. The decoded record was discarded after each call.
-
-**Change.** `Store` now keeps two bounded derived shortcuts: a commit-id → repo
-mapping (so `LoadCommitByID` checks the known repo first and still falls back
-to the full scan and refreshes/drops the mapping on any miss) and an
-open-commit record cache validated against the authoritative file identity
-(size, mtime, `os.SameFile`). In-store write paths copy the cached record
-shallowly before mutating and only replace the cache snapshot after the
-existing `tmp`+`rename` durable write succeeds; on any error the previous
-snapshot still matches disk. External edits/replacements of the commit file
-invalidate the cache automatically. The exported `SaveCommit` invalidates the
-cache, and `LoadCommitByID` still returns fresh decoded records, so callers
-cannot mutate store-owned cache state. Both caches are bounded (4096 repo
-mappings, 1024 open commits) and are pure shortcuts. File format, per-write
-atomicity, checkpoint invalidation, and write-guard behavior are unchanged.
-
-| Fixture (`BenchmarkOpenCommitWrites`) | side | op_ms (median of 3) | B/op | allocs/op |
-|---|---|---:|---:|---:|
-| `repos=1/files=256` | before | 88.94 | 17,695,384 | 81,482 |
-|  | after | 33.54 | 5,630,688 | 8,773 |
-| `repos=32/files=256` | before | 113.81 | 21,860,736 | 138,344 |
-|  | after | 31.57 | 5,635,544 | 8,774 |
-
-`repos=1` wall time fell ~2.7×, allocation bytes ~3.1×, and allocation count
-~9.3×; `repos=32` fell ~3.6× time, ~3.9× bytes, and ~15.8× allocations.
-End-to-end `BenchmarkConcurrentPublication` (smoke, 32 publishers, 64-file
-large producer) improved from 53.33 ms op / 49.22 ms large write / 12.51 MB
-op_alloc / 113,410 allocs/op to 46.26 ms / 41.52 ms / 9.16 MB / 71,385
-allocs/op, with all 32 commits/deliveries/jobs verified and
-`small_blocked_behind_large=0` still holding.
-
-**Remaining bottleneck.** Each write still serializes and rewrites the entire
-authoritative JSON commit record atomically, so the bytes written for a commit
-with N sequential single-op writes remain O(N²). That is inherent to the
-current transparent JSON commit file format; reducing it further would need a
-new durable append/journal format (or callers batching through `PublishView` /
-`AddFilesFromDir`, already available to output assembly). This pass did not
-change the on-disk format, so the quadratic write volume remains and is
-recorded as an accepted next-step candidate rather than hidden. Checkpoint
-writes and resolved-view materialization are not on this per-file write path.
-
-### 2. Publication delivery recovery (missing unresolved index)
-
-**Findings.** `BenchmarkPublicationRecovery` with the derived
-`.index/unresolved.json` absent rebuilds the active key set from authoritative
-delivery records. The before CPU profile at 100k + 10 pending deliveries showed
-69.3% of CPU flat in `Syscall6` (readdir/open/read/stat). The allocation
-profile showed `os.readFileContents` 52 MB, `os.File.readdir` + `os.newFile` +
-`Status`/Dirent state, and JSON decode/formatting; all directory entries were
-read into one slice (`os.ReadDir`) before fan-out, and every record allocated a
-fresh read buffer. At 500k records the process heap after the operation was
-143.2 MB and peak RSS 212.7 MB.
-
-**Change.** `rebuildIndexLocked` now opens the directory and streams entries
-in bounded batches (`rebuildIndexBatchSize = 2048`) through the same bounded
-worker pool (up to 16 workers) instead of materializing the full directory
-listing. Each worker reuses a read scratch buffer for record files and merges
-its active-key set deterministically before the existing sorted index write.
-Filtering tolerance (skip dirs/non-JSON/corrupt records, keep only active
-states), missing-directory behavior, error handling, and index file format are
-unchanged. All batches are drained before the index is written.
-
-| Completed + pending | side | op_ms | heap MB | op_alloc MB | peak RSS MB | B/op | allocs/op |
-|---:|---|---:|---:|---:|---:|---:|---:|
-| 100,000 + 10 | before | 220.5 | 18.47 | 176.8 | 58.53 | 185,394,088 | 2,004,434 |
-|  | after | 148.3 | 6.21 | 104.4 | 39.40 | 109,435,376 | 1,805,062 |
-| 500,000 + 10 | before | 1,225.0 | 143.2 | 874.7 | 212.7 | 917,198,200 | 10,004,467 |
-|  | after | 673.0 | 6.07 | 519.8 | 42.07 | 545,080,240 | 9,007,656 |
-
-All 10 pending deliveries resolved to `delivered` in both sizes and all runs.
-At 100k, wall time fell 1.5×, heap after the operation 3.0×, peak RSS 1.5×,
-and cumulative allocations 1.7×; at 500k wall fell 1.8×, heap 23.6×, peak RSS
-5.1×, and allocations 1.7×. Read syscall bytes are unchanged (25,533,923 B at
-100k; 127,533,923 B at 500k), confirming recovery still reads every
-authoritative record once when the derived index is missing.
-
-### 3. Legacy inline worker input transfer
-
-**Findings.** `BenchmarkWorkerInputTransfer` sends production `execOnHost`
-requests carrying legacy inline `shipFile.Data` (base64 in JSON). The before
-CPU profile at 64 MiB in 4 × 16 MiB shipments was dominated by the test
-receiver's `encoding/json` decode (`Decoder.readValue`, `stateInString`,
-`unquoteBytes`, `rescanLiteral`) at roughly 40% of process CPU; client
-`json.Marshal` and `base64.Encode` accounted for most of the remaining
-relevant cost. The allocation profile (644 MB total for the 64 MiB transfer)
-showed `Decoder.refill` 256 MB, `bytes.growSlice` 149 MB, `json.Marshal` 85 MB
-+ its encode state, and base64 `slices.Grow` 64 MB. On the sender side,
-`json.Marshal(req)` built the complete base64 JSON document in a growing
-buffer, effectively holding multiple copies of the payload and adding
-serialization latency before the POST could start.
-
-**Change.** `execOnHost` now builds large inline requests (> 64 KiB total
-`File.Data`) incrementally with `writeExecRequestJSON`: metadata fields are
-encoded with `encoding/json` per field (preserving exact escaping, omission,
-null/empty-slice semantics, and errors), each `shipFile.Data` is base64-streamed
-into a `bufio.Writer` attached to an `io.Pipe` request body, and the remainder
-of the request is streamed while the HTTP client sends it. The helper
-`finishBody` always closes the read side and waits for the encoder goroutine
-before `execOnHost` returns, so caller-owned payload buffers are never read
-after return. Requests below the threshold still use one-shot `json.Marshal`,
-keeping common metadata-only execs unchanged. The emitted JSON is byte-for-byte
-identical to `json.Marshal` for the covered request shapes (asserted by tests).
-
-| Metric (64 MiB total, 4 × 16 MiB shipments, 4 files) | before | after |
-|---|---:|---:|
-| op_ms / wall_ms | 694.3 | 628.3 |
-| throughput (MiB/s) | 92.17 | 101.9 |
-| op_alloc MB | 619.5 | 320.8 |
-| heap MB | 125.0 | 81.3 |
-| peak_rss MB | 234.4 | 155.8 |
-| latency p50 / p95 / max ms | 168.1 / 175.6 / 192.3 | 146.8 / 155.3 / 179.6 |
-| read / write syscall bytes | 89,483,677 / 89,482,312 | 89,505,496 / 89,504,132 |
-
-Wall time improved ~9.5%, throughput ~10.5%, cumulative allocation ~48%,
-heap ~35%, and peak RSS ~33%. Wire bytes and JSON payload semantics are
-unchanged (~89.5 MB of base64 JSON per 64 MiB payload). All received files,
-bytes, and digests matched.
-
-**Remaining bottleneck.** The receiver (production `/exec` handler and the
-benchmark receiver) still decodes the base64 JSON with `encoding/json`, so
-receiver JSON scanning and decoded payload allocation dominate the remaining
-wall time and memory. The wire contract keeps base64 JSON; eliminating that
-would require a receiver-side streaming/base64 decoder or using the existing
-streaming-parts path (`shipPart` + object endpoint) for large inputs, which is
-only used when a worker advertises `streamInputs` and was not measured by this
-legacy-inline scenario. Staging buffers in `internal/store/stream.go` and
-`internal/cache/stream.go` remain bounded at 64 KiB per call; pool reuse there
-is a smaller follow-up.
-
-### Verification for this pass (sandman-9j9.4.19)
-
-- `go test ./internal/store ./internal/publication -count=1`
-- `go test -race ./internal/store ./internal/publication -count=1`
-- `go test . -count=1` (full root package suite passed)
-- `go test . -run 'Test(WriteExecRequestJSONMatchesMarshal|NewExecRequestBody|ExecOnHostLarge|WorkerCache|Compatibility|PersistenceAuthoritativeWriteGuard)' -count=1`
-- `go test -race . -run 'Test(WriteExecRequestJSONMatchesMarshal|NewExecRequestBody|ExecOnHostLarge|Compatibility|PersistenceAuthoritativeWriteGuard)' -count=1`
-- `go vet ./...`
-- `golangci-lint run --timeout=5m .` and
-  `golangci-lint run --timeout=5m ./internal/store ./internal/publication`
-  (0 issues). Whole-repo `golangci-lint run --timeout=5m` reported only
-  concurrent M8 sibling issues in `internal/cli/host_drain.go` and
-  `internal/cli/backup_schedule.go`, not files changed by this pass.
-- New focused regressions:
-  - `internal/store/commit_cache_test.go`:
-    `TestOpenCommitCacheObservesExternalRecordEdit`,
-    `TestCommitRepoCacheFallsBackAfterMove`,
-    `TestLoadCommitByIDReturnsIndependentRecords` (cache freshness, fallback,
-    and independence).
-  - `internal/store/write_bench_test.go`: `BenchmarkOpenCommitWrites`
-    (benchmark-only, deterministic, not run by default tests).
-  - `internal/publication/index_stream_test.go`:
-    `TestUnresolvedIndexStreamingBatchesMultiBatch` (multi-batch mixed
-    active/terminal/corrupt/non-JSON/subdirectory scan).
-  - `worker_exec_json_test.go`: byte-equivalence to `json.Marshal`, streamed
-    large body verification, aborted-stream unblocking, and end-to-end
-    `execOnHost` large inline delivery/error handling.
-- Default tests remain fast; no new test downloads or sleeps.
+The detailed temporary investigation notes for the 2026-12-17 index/scan pass
+and the 2026-12-18 storage/CAS/transfer pass are preserved in the frozen
+engineering archive at
+[`optimization-investigations-2026-12-18.md`](../audits/archive/benchmarks/optimization-investigations-2026-12-18.md).
+Their sanitized before/after measurement tables and provenance caveats remain
+in [`benchmark-baselines.md`](benchmark-baselines.md).

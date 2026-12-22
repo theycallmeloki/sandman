@@ -1,7 +1,7 @@
 # Evidence and qualification levels (L1-L6)
 
 This document defines Sandman's evidence ladder and qualification levels for
-major features (`sandman-we0f`). The machine-readable feature matrix is
+major features. The machine-readable feature matrix is
 [`qualification-registry.json`](../qualification-registry.json); this page
 defines the level semantics, the rules for assigning a level, and the process
 for keeping the registry honest.
@@ -90,8 +90,8 @@ file.
 
 ## Current observed matrix
 
-Observed levels as of this registry revision (`sandman-we0f`, updated with the
-2026-12-21 bounded sustained/upgrade/rollback/DR evidence pass):
+Observed levels as of this registry revision (updated with the 2026-12-21
+bounded sustained/upgrade/rollback/DR evidence pass):
 
 - **23 features** registered.
 - **L5: 5** features (`dataset-promotion`, `local-project-workflows`,
@@ -139,7 +139,7 @@ Observed levels as of this registry revision (`sandman-we0f`, updated with the
 | `source-connectors-postgres` | L4 | L5 clean-environment operator baseline; L6 release signoff. |
 | `source-connectors-s3` | L4 | L5 clean-environment operator baseline; L6 release signoff. |
 
-## Validation and suggested wiring
+## Validation and wiring
 
 Run the static registry validator:
 
@@ -149,19 +149,15 @@ scripts/check-qualification-registry.sh
 scripts/check-qualification-registry.sh --registry docs/qualification-registry.json
 ```
 
-The validator is offline, static, and bounded. Suggested integration points
-for the parent release-gate work (not edited here because this task owns new
-files only):
-
-- Add a bounded gate target, for example `check-qualification-registry`,
-  invoking `scripts/check-qualification-registry.sh` in `release-qualify`,
-  `scripts/release-check.sh`, and the CI `correctness` job.
-- Keep `scripts/operator-experience-baseline.sh` as an opt-in/qualification
-  measurement command, not a per-PR timing gate. Capture and record its JSON
-  output with provenance (for example under `testdata/qualification/`) before
-  claiming L5.
-- When a release review records L6 signoff, include the registry revision,
-  gate result, and any unrun gap acknowledgements in the release checklist.
+The validator is offline, static, and bounded. `make check-qualification-registry`
+and `make check-qualification-matrix` are wired into `make release-qualify`,
+`scripts/release-check.sh`, the CI `correctness` job, and release hygiene.
+Keep `scripts/operator-experience-baseline.sh` as an opt-in qualification
+measurement command, not a per-PR timing gate; capture and record its JSON
+output with sanitized provenance (for example under `testdata/qualification/`)
+before claiming L5. When a release review records L6 signoff, include the
+registry revision, gate result, and any unrun gap acknowledgements in the
+release checklist.
 
 ## Updating the registry
 

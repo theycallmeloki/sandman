@@ -55,17 +55,18 @@ Provenance recorded for these entries (also preserved per entry in
 `provenance.env` and rendered in `report-v0.3.25.md`):
 
 - **Release/commit:** `v0.3.25` / base HEAD
-  `73b557c09ebf494027b2d025b3bd196b109ea2f1`. The shared worktree had
-  uncommitted sibling edits at capture time (`backfill_exec.go`,
+  `73b557c09ebf494027b2d025b3bd196b109ea2f1`. The capture working tree had
+  uncommitted changes at capture time (`backfill_exec.go`,
   `backfill_frozen.go`, `backfill_scaling_bench_test.go`,
   `client/sideeffects.go`, `datum_engine.go`, and documentation files), so the
   benchmark binary represented that working tree rather than bare `73b557c`.
 - **Capture time/source:** derived from the `recordedAt` timestamps in the
   JSONL records (2026-12-17T10:24Z to 2026-12-17T10:54Z); each `source=` line
   points at the original artifact(s) under `testdata/benchmarks/`.
-- **Host/toolchain:** `benchmark-host`, Linux `7.3.0-1004-oem` x86_64, AMD
-  Ryzen Threadripper PRO 5955WX (32 logical CPUs), 436 GiB RAM, Go
-  `go1.26.5 linux/amd64` (`GOTOOLCHAIN=go1.26.5`).
+- **Host/toolchain:** Linux x86_64, AMD Ryzen Threadripper PRO 5955WX
+  (32 logical CPUs), 436 GiB RAM, Go `go1.26.5 linux/amd64`
+  (`GOTOOLCHAIN=go1.26.5`). Hostnames are omitted from checked-in provenance;
+  `--host` is a free-form hardware/OS/toolchain description.
 - **Smoke caveats:** one-shot `-benchtime=1x -count=1` combined suite in one
   process; `peak_rss_mb=230.83 MB` is a shared process-wide high-water mark;
   fixtures ran on `/tmp` tmpfs; `disk_write_bytes` may be 0 due to writeback
@@ -356,9 +357,9 @@ record counts are verified. To correct provenance or re-capture, regenerate
 the entry with `record --force` from the original artifact, or add a new
 entry.
 
-Historical entries from earlier audits may carry caveats that make direct
-comparisons invalid (dirty worktree, near-full ext4, tmpfs vs ext4, changed
-harness layout, single samples). Those caveats are part of the provenance
+Historical entries from earlier captures may carry caveats that make direct
+comparisons invalid (uncommitted working-tree changes, near-full ext4, tmpfs
+vs ext4, changed harness layout, single samples). Those caveats are part of the provenance
 header of each comparison and the checked-in report. Treat a baseline as
 evidence for the fixture/environment it actually describes; create a new
 release entry from fresh captured metrics on the qualification runner when

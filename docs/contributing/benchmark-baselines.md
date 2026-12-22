@@ -1,44 +1,49 @@
-# Benchmark baselines — M6 audit 7.4
+# Benchmark baselines (dated evidence)
 
-This document records the initial measured baselines for the large-scale
-qualification scenarios in [`benchmarks.md`](benchmarks.md) (bead
-`sandman-9j9.2.32`). It captures the baseline values proposed as the starting
-point for regression budgets in `sandman-9j9.2.33`; it does **not** itself add
-thresholds or change benchmark/production behaviour.
+This document records sanitized dated measured baselines for the large-scale
+qualification scenarios in [`benchmarks.md`](benchmarks.md). The reproducible
+harness, workloads, commands, structured metrics schema, and budget rules are
+in [`benchmarks.md`](benchmarks.md); release-over-release history tooling is
+in [`benchmark-history.md`](benchmark-history.md). The measurements below are
+the initial baseline values that informed the first regression budgets; this
+document does **not** itself add thresholds or change benchmark/production
+behaviour.
 
 Raw structured metrics are checked in under `testdata/benchmarks/` as JSONL
-(schema from `docs/contributing/benchmarks.md` "Structured metrics output"). Each file is
-one measurement session and can be re-read with `jq`; the commands below
-reproduce it. Values in this document are taken directly from those files.
+(schema from `docs/contributing/benchmarks.md` "Structured metrics output").
+Each file is one measurement session and can be re-read with `jq`; the commands
+below reproduce it. Values in this document are taken directly from those
+files.
 
-Bounded transfer qualification smoke measurements (not full-scale M6
-baselines) and their unrun 100 GiB / 1M-file limits are recorded in
+Bounded transfer qualification smoke measurements (not full-scale baselines)
+and their unrun 100 GiB / 1M-file limits are recorded in
 [`benchmarks.md`](benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files);
 full transfer qualification artifacts should be added here only after a
 qualified-runner capture.
 
 ## Provenance and capture environment
 
+Host fields in this document and in checked-in provenance artifacts record the
+hardware/OS/toolchain profile only; hostnames, user names, device paths, and
+temporary evidence paths are omitted or redacted.
+
 - **Date:** 2026-12-17 (UTC `recordedAt` in the JSONL spans
   `2026-12-17T10:24:03Z`–`2026-12-17T10:54:48Z`).
 - **Repository:** base HEAD `73b557c09ebf494027b2d025b3bd196b109ea2f1`
-  (`chore(release): pin worker-v0.3.25`). The shared M6 worktree also contained
-  uncommitted sibling edits at capture time (`backfill_exec.go`,
+  (`chore(release): pin worker-v0.3.25`). The capture working tree also
+  contained uncommitted changes at capture time (`backfill_exec.go`,
   `backfill_frozen.go`, `backfill_scaling_bench_test.go`,
   `client/sideeffects.go`, `datum_engine.go`, and documentation files); the
   benchmark binary was built from that working tree, not from bare `73b557c`.
-  Only this document and the raw JSONL files under `testdata/benchmarks/` were
-  added by this task.
-- **Host:** `benchmark-host`, Linux `7.3.0-1004-oem`, x86_64; AMD Ryzen
-  Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM.
-- **Toolchain:** Go `go1.26.5 linux/amd64` (`GOTOOLCHAIN=go1.26.5`, with
-  `$HOME/.local/bin` first on `PATH`).
+- **Host hardware/OS:** Linux x86_64; AMD Ryzen Threadripper PRO 5955WX
+  16-Cores (32 logical CPUs); 436 GiB RAM.
+- **Toolchain:** Go `go1.26.5 linux/amd64` (`GOTOOLCHAIN=go1.26.5`).
 - **Filesystems:**
   - Full-mode runs used `scripts/benchmarks.sh --mode full`, which creates its
-    fixture root on the repository filesystem: `/dev/nvme0n1p2`, ext4, 468 GiB
-    total but **only ~11–12 GiB free (98–99% full)** during capture, with
-    ~29.7M free inodes. This near-full state is a material caveat, especially
-    for 1M-file fixtures and file creation/cleanup latency.
+    fixture root on the repository ext4 filesystem (468 GiB total but **only
+    ~11–12 GiB free (98–99% full)** during capture, with ~29.7M free inodes).
+    This near-full state is a material caveat, especially for 1M-file fixtures
+    and file creation/cleanup latency.
   - `/tmp` is tmpfs (219 GiB, 1,048,576 inodes); the smoke suite and the two
     explicit size-override runs below used `/tmp` via `b.TempDir()`.
 - **Method:** one isolated Go benchmark process per scenario, `-benchtime=1x
@@ -278,7 +283,7 @@ buffers. Verified receiver totals 10,737,418,240 B / 2,560 files
 Caveat: `write_syscall_bytes` (~14.32 GB) is the base64/JSON wire volume
 (~1.33× the 10 GiB payload); no worker-disk materialization or container
 execution is included. Peak RSS 1,030 MB is the highest steady-state memory of
-the audited scenarios and the key memory budget target. Whole `go test` wall
+the full qualification scenarios and the key memory budget target. Whole `go test` wall
 time was 106.3 s.
 
 ### 8. Directory ingestion — 100,000 files × 256 B
@@ -412,9 +417,9 @@ peak is the source of the combined 230.83 MB high-water mark.
   single-item writes, publication large producer). Re-measure on the
   qualification runner with adequate free space/inodes before setting tight
   budgets; use these values as an upper-envelope initial baseline.
-- **Shared worktree.** Sibling M6 edits were present in the working tree;
-  exact values can shift as those changes land. Re-capture after the M6 branch
-  settles for release baselines.
+- **Uncommitted changes in the capture tree.** The capture working tree
+  contained uncommitted changes (listed above); exact values can shift as those
+  changes land. Re-capture from a clean commit for release baselines.
 - **Disk metrics are noisy.** `disk_write_bytes` was 0 on tmpfs and frequently
   lagged writes on ext4 (writeback accounting); use `write_syscall_bytes`,
   `disk_write_bytes`, and latency/op time together, and never require
@@ -430,7 +435,11 @@ peak is the source of the combined 230.83 MB high-water mark.
 - **Unrun full scenario:** `RetentionSweep` at 1,000,000 terminal dirs. Do not
   report the 100k override as the full baseline or invent a 1M measurement.
 
-## Recommendations for `sandman-9j9.2.33` regression budgets
+## Initial regression-budget recommendations (historical design note)
+
+These recommendations are preserved for design rationale and are superseded by
+the implemented budget configs in the next section; use the configs under
+`scripts/benchmark-budgets/` as the authoritative rules.
 
 1. **Re-baseline on the qualification runner first.** Run each scenario 3
    times (or at least the noisy/small ones) from a clean, idle host with ext4
@@ -509,10 +518,10 @@ peak is the source of the combined 230.83 MB high-water mark.
    baseline JSONL alongside it, and define regression as (a) any invariant
    mismatch, (b) any metric above its ceiling, or (c) a sustained (>configurable
    %) median regression across repeated runs. Revisit all budgets after
-   `sandman-9j9.2.24` backfill storage redesign and `sandman-9j9.2.34`
+   the chunked backfill storage redesign and the 2026-12-18 storage/CAS/transfer
    optimization land, since those intentionally change the backfill baseline.
 
-## Implemented budgets and qualification policy (sandman-9j9.2.33)
+## Implemented budgets and qualification policy
 
 The measurements above are preserved unchanged as the recorded baseline
 evidence. The first machine-readable budget configs derived from them are:
@@ -532,8 +541,8 @@ evidence. The first machine-readable budget configs derived from them are:
   measured smoke/full results, raw `testdata/benchmarks/index-query-*.jsonl`
   artifacts, and limits/caveats are recorded in
   [`benchmarks.md`](benchmarks.md#indexquery-benchmark-fixtures)
-  and are preserved as separate evidence rather than rewriting the M6 tables
-  above.
+  and are preserved as separate evidence rather than rewriting the initial
+  tables above.
 - `scripts/check-benchmark-budgets` (`scripts/benchmarkbudgets/`) — consumes
   this JSONL schema, reports scenario/metric/observed/limit, exits nonzero on
   hard violations, and can validate configs without running benchmarks.
@@ -577,33 +586,33 @@ Notes on baseline mapping (no recorded value above is rewritten):
   in `benchmarks.md`; preserve this file's measurement history by appending new
   dated provenance rather than overwriting these tables.
 
-## Optimization pass (sandman-9j9.2.34)
+## Index/scan optimization measurements (2026-12-17)
 
-This section appends before/after measurements for the profile-driven
-optimization pass; all tables above remain the recorded M6 baseline and are
-unchanged.
+This section records before/after measurements for the 2026-12-17 index/scan
+optimization pass; all tables above remain the initial baseline and are
+unchanged. Detailed investigation notes are preserved in the frozen
+[benchmark optimization investigations archive](../audits/archive/benchmarks/optimization-investigations-2026-12-18.md).
 
 ### Provenance and method for the optimization pair
 
 - **Date:** 2026-12-17.
-- **Host/toolchain:** same `benchmark-host` host (Linux `7.3.0-1004-oem`,
-  x86_64, AMD Ryzen Threadripper PRO 5955WX, 32 logical CPUs, 436 GiB RAM) and
-  Go `go1.26.5` (`GOTOOLCHAIN=go1.26.5`, `$HOME/.local/bin` first on `PATH`).
+- **Host/toolchain:** same reference capture hardware (Linux x86_64; AMD Ryzen
+  Threadripper PRO 5955WX, 32 logical CPUs, 436 GiB RAM) and Go `go1.26.5`
+  (`GOTOOLCHAIN=go1.26.5`).
 - **Filesystem:** `/tmp` tmpfs (219 GiB, 1,048,576 inodes). The repository
   ext4 was 98% full (~11 GiB free) during this pass, so the pair runs used
   explicit tmpfs sizes instead of the near-full ext4 full-mode fixtures.
 - **Before/after source:** "before" was a clean `HEAD a6e0102` checkout
   extracted with `git archive HEAD` into a temporary tree (with the same
-  checked-in benchmark harness); "after" was the shared M6 worktree containing
-  the optimization changes. Both binaries were built with the same toolchain
+  checked-in benchmark harness); "after" was the working tree containing the
+  optimization changes. Both binaries were built with the same toolchain
   and run with one isolated Go benchmark process per command, one sample
   (`-benchtime=1x -count=1`, with `-benchmem`).
 - **Caveats:** single-sample values are not a distribution; run-to-run noise is
   visible in the unchanged inspection sub-benchmarks (17.0→13.3 ms and
   16.6→18.7 ms) and in setup times. Values are not directly comparable to the
-  near-full ext4 M6 tables above; compare each before/after pair on the same
-  tmpfs. CPU profiles mentioned in `benchmarks.md` are process-wide and include
-  fixture setup/cleanup.
+  near-full ext4 initial tables above; compare each before/after pair on the
+  same tmpfs. CPU profiles are process-wide and include fixture setup/cleanup.
 - **Profiles captured from the before tree:** `-cpuprofile` for
   `BenchmarkHistoricalJobLookup` at 10k jobs × 200 samples,
   `BenchmarkTriggerRecovery/unresolved_1000` in full mode, and
@@ -684,30 +693,31 @@ unchanged. The full 1M + 10 ext4 baseline above (311 s wall / 20.5 s CPU) was
 not re-run in this pass because the repository filesystem remained near full;
 the same parallel rebuild path applies but a clean-runner re-measure is needed
 before tightening its budget. Remaining bottlenecks and follow-ups are listed
-in `benchmarks.md` ("Optimization pass (sandman-9j9.2.34)").
+in the [benchmark optimization investigations archive](../audits/archive/benchmarks/optimization-investigations-2026-12-18.md).
 
-## Optimization pass (sandman-9j9.4.19)
+## Storage/CAS/transfer optimization measurements (2026-12-18)
 
-This section appends before/after measurements for the follow-up
-storage/CAS/transfer optimization pass; all tables above remain the recorded
-M6 baseline and are unchanged.
+This section records before/after measurements for the follow-up
+storage/CAS/transfer optimization pass; all tables above remain the initial
+baseline and are unchanged. Detailed investigation notes are preserved in the
+frozen
+[benchmark optimization investigations archive](../audits/archive/benchmarks/optimization-investigations-2026-12-18.md).
 
 ### Provenance and method for this optimization pair
 
 - **Date:** 2026-12-18.
-- **Host/toolchain:** same `benchmark-host` host (Linux `7.3.0-1004-oem`,
-  x86_64, AMD Ryzen Threadripper PRO 5955WX 16-Cores / 32 logical CPUs,
-  436 GiB RAM) and Go `go1.26.5` (`GOTOOLCHAIN=go1.26.5`,
-  `$HOME/.local/bin` first on `PATH`).
+- **Host/toolchain:** same reference capture hardware (Linux x86_64; AMD Ryzen
+  Threadripper PRO 5955WX 16-Cores / 32 logical CPUs, 436 GiB RAM) and Go
+  `go1.26.5` (`GOTOOLCHAIN=go1.26.5`).
 - **Filesystem:** `/tmp` tmpfs (219 GiB). The repository ext4 filesystem was
   still near full, so this pass used scaled tmpfs fixtures and did not re-run
   the near-full ext4 full-mode tables. Compare rows only within each pair.
 - **Before/after source:** "before" is a clean `HEAD 8be0a45` checkout
   extracted with `git archive HEAD` into a temporary tree, with
   `internal/store/write_bench_test.go` copied in so both sides ran the same
-  bench entry point. "After" is the shared working tree containing this pass
-  (other uncommitted M8 sibling edits in unrelated files were present; the
-  measured code paths were changed only by this pass). Both used the same
+  bench entry point. "After" is the working tree containing this pass (other
+  uncommitted changes in unrelated files were present; the measured code paths
+  were changed only by this pass). Both used the same
   toolchain, one isolated benchmark process per command, `-benchtime=1x
   -count=1 -benchmem` (the store write benchmark used `-count=3`; values are
   medians).
@@ -719,8 +729,8 @@ M6 baseline and are unchanged.
   distribution; run-to-run noise is visible in the fixed 32-repo/one-repo
   ordering and in CPU/system counters. Values include the benchmark
   receiver/decoder for worker transfer and the generated fixture only in
-  `setup_ms` (excluded from `op_ms`). M8 sibling work was still landing in the
-  shared tree during capture.
+  `setup_ms` (excluded from `op_ms`). Other unrelated work was still landing in
+  the working tree during capture.
 
 ### Before/after: open-commit writes and commit-id lookup
 
@@ -852,7 +862,7 @@ smaller follow-up.
   compatibility tests, and `TestPersistenceAuthoritativeWriteGuard`.
 - `go vet ./...` clean. `golangci-lint run --timeout=5m .` and
   `golangci-lint run --timeout=5m ./internal/store ./internal/publication`:
-  0 issues (whole-repo lint reported only concurrent M8 sibling issues in
+  0 issues (whole-repo lint reported only concurrent issues in unrelated files
   `internal/cli/host_drain.go` / `internal/cli/backup_schedule.go`).
 - New regressions: `internal/store/commit_cache_test.go`,
   `internal/publication/index_stream_test.go`,
@@ -866,14 +876,13 @@ Bounded smoke and full-size measurements for
 dataset explorer, usage queries).
 
 - **Date:** 2026-12-21.
-- **Repository:** worktree at base HEAD `b5ebb5a` plus the uncommitted
-  benchmark/budget/documentation changes for `sandman-hb7y`.
-- **Host/toolchain:** `benchmark-host`, Linux `7.3.0-1004-oem`, x86_64; AMD
-  Ryzen Threadripper PRO 5955WX (32 logical CPUs); 436 GiB RAM; Go
-  `go1.26.5` (`GOTOOLCHAIN=go1.26.5`, `$HOME/.local/bin` first on `PATH`).
+- **Repository:** working tree at base HEAD `b5ebb5a` plus uncommitted
+  benchmark/budget/documentation changes.
+- **Host/toolchain:** Linux x86_64; AMD Ryzen Threadripper PRO 5955WX (32
+  logical CPUs); 436 GiB RAM; Go `go1.26.5` (`GOTOOLCHAIN=go1.26.5`).
 - **Filesystem:** `/tmp` tmpfs (219 GiB). The repository ext4 filesystem was
   100% full (~3.5 GiB free) during capture, so all fixtures (including the
-  audited full sizes) ran on tmpfs; this is a material caveat and not a
+  full qualification sizes) ran on tmpfs; this is a material caveat and not a
   clean-runner release baseline.
 - **Method:** one Go benchmark process per mode, `-benchtime=1x -count=1`;
   single-sample values. Fixtures are deterministic and bounded. Commands:
@@ -902,8 +911,8 @@ SANDMAN_BENCH_METRICS_FILE=testdata/benchmarks/operations-full-b5ebb5a.jsonl \
 
 ### Measured vs estimated
 
-Both smoke and audited full target sizes were measured; no full-size timing is
-extrapolated. The only estimated field is `cost_usd`, derived from measured
+Both smoke and full qualification target sizes were measured; no full-size
+timing is extrapolated. The only estimated field is `cost_usd`, derived from measured
 wall time and the documented reference rate `SANDMAN_BENCH_COST_PER_HOUR=0.50`
 (not a provider quote). Measured summary (detailed per-sub-benchmark tables and
 caveats are in [`benchmarks.md`](benchmarks.md#operations-benchmarks)):

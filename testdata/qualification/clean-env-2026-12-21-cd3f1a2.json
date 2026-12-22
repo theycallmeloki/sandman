@@ -147,7 +147,7 @@
     "generator": "scripts/qualify-clean-env.sh",
     "host": {
       "arch": "x86_64",
-      "hostname": "benchmark-host",
+      "hostname": "redacted",
       "kernel": "7.3.0-1004-oem",
       "os": "Linux"
     },

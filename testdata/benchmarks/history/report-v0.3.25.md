@@ -18,14 +18,14 @@ Generated deterministically by `scripts/benchmark-history.sh report` from checke
 - **Profile:** `smoke`
 - **Label:** `smoke`
 - **Captured at:** `2026-12-17T10:24:03.020779176Z..2026-12-17T10:24:10.50364362Z`
-- **Host:** benchmark-host Linux 7.3.0-1004-oem x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
+- **Host:** Linux x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
 - **Toolchain:** go1.26.5 linux/amd64 (GOTOOLCHAIN=go1.26.5)
-- **Purpose:** M6 smoke baseline capture for release v0.3.25 (commit 73b557c), starting point for regression budgets
+- **Purpose:** Smoke baseline capture for release v0.3.25 (commit 73b557c), starting point for regression budgets
 - **Artifact:** `metrics.jsonl` (35 records, sha256 `7901afcfa1312256e9ff78a8eb00d19570b92b765b8a93e16321734ea448880b`)
 - **Sources:**
   - `testdata/benchmarks/smoke-73b557c.jsonl`
 - **Caveats:**
-  - Base HEAD 73b557c09ebf494027b2d025b3bd196b109ea2f1 (v0.3.25) in a shared M6 worktree with uncommitted sibling edits at capture time (backfill_exec.go, backfill_frozen.go, backfill_scaling_bench_test.go, client/sideeffects.go, datum_engine.go, docs); the benchmark binary was built from that working tree, not bare 73b557c.
+  - Base HEAD 73b557c09ebf494027b2d025b3bd196b109ea2f1 (v0.3.25) with uncommitted working-tree changes at capture time (backfill_exec.go, backfill_frozen.go, backfill_scaling_bench_test.go, client/sideeffects.go, datum_engine.go, docs); the benchmark binary was built from that working tree, not bare 73b557c.
   - Raw metrics copied unmodified from testdata/benchmarks/smoke-73b557c.jsonl; see docs/contributing/benchmark-baselines.md for scenario definitions and per-scenario caveats.
   - One-shot -benchtime=1x -count=1 samples in a combined smoke process; peak_rss_mb is the shared process-wide VmHWM high-water mark (230.83 MB) and carries across scenarios.
   - Smoke fixtures ran on /tmp tmpfs; disk_write_bytes may be 0 from writeback accounting. Single-sample timings are host and load dependent.
@@ -78,9 +78,9 @@ Generated deterministically by `scripts/benchmark-history.sh report` from checke
 - **Profile:** `full`
 - **Label:** `full`
 - **Captured at:** `2026-12-17T10:25:06.028948051Z..2026-12-17T10:54:28.610940615Z`
-- **Host:** benchmark-host Linux 7.3.0-1004-oem x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
+- **Host:** Linux x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
 - **Toolchain:** go1.26.5 linux/amd64 (GOTOOLCHAIN=go1.26.5)
-- **Purpose:** M6 full-scale release qualification baseline capture for release v0.3.25 (commit 73b557c)
+- **Purpose:** Full-scale release qualification baseline capture for release v0.3.25 (commit 73b557c)
 - **Artifact:** `metrics.jsonl` (37 records, sha256 `974ec527fa077c3917ec72b24e34a2fee60b40112e502668370e928f955ee5f6`)
 - **Sources:**
   - `testdata/benchmarks/backfill-planning-full-73b557c.jsonl`
@@ -96,7 +96,7 @@ Generated deterministically by `scripts/benchmark-history.sh report` from checke
   - `testdata/benchmarks/repository-startup-full-73b557c.jsonl`
   - `testdata/benchmarks/worker-input-transfer-full-73b557c.jsonl`
 - **Caveats:**
-  - Base HEAD 73b557c09ebf494027b2d025b3bd196b109ea2f1 (v0.3.25) in a shared M6 worktree with uncommitted sibling edits at capture time (backfill_exec.go, backfill_frozen.go, backfill_scaling_bench_test.go, client/sideeffects.go, datum_engine.go, docs); the benchmark binary was built from that working tree, not bare 73b557c.
+  - Base HEAD 73b557c09ebf494027b2d025b3bd196b109ea2f1 (v0.3.25) with uncommitted working-tree changes at capture time (backfill_exec.go, backfill_frozen.go, backfill_scaling_bench_test.go, client/sideeffects.go, datum_engine.go, docs); the benchmark binary was built from that working tree, not bare 73b557c.
   - Raw metrics concatenated unmodified from testdata/benchmarks/*-full-73b557c.jsonl; source= lines preserve each original artifact. See docs/contributing/benchmark-baselines.md for scenario definitions and per-scenario caveats.
   - Full-mode runs used the repository ext4 filesystem while it was 98-99% full (~11-12 GiB free); this materially distorted publication recovery, backfill writes, concurrent publication, and cold startup. The 1M PublicationRecovery process was stopped by an external wrapper timeout during fixture cleanup after verification and JSONL emission completed.
   - One-shot -benchtime=1x -count=1 samples (no statistical distribution). Full-mode peak_rss_mb is isolated per process except HistoricalJobLookup sub-benchmarks and BackfillScaling sub-benchmarks, which share one process each.
@@ -151,14 +151,14 @@ Generated deterministically by `scripts/benchmark-history.sh report` from checke
 - **Profile:** `smoke`
 - **Label:** `override-publication-recovery-100k`
 - **Captured at:** `2026-12-17T10:54:35.66884923Z`
-- **Host:** benchmark-host Linux 7.3.0-1004-oem x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
+- **Host:** Linux x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
 - **Toolchain:** go1.26.5 linux/amd64 (GOTOOLCHAIN=go1.26.5)
 - **Purpose:** Intermediate 100k delivery recovery override capture on tmpfs (not part of the canonical smoke or full profile)
 - **Artifact:** `metrics.jsonl` (1 records, sha256 `49c18f48967a2809a76941350d0324b19f64077278515eb3a8c2705cfb82305a`)
 - **Sources:**
   - `testdata/benchmarks/publication-recovery-100k-override-73b557c.jsonl`
 - **Caveats:**
-  - Base HEAD 73b557c09ebf494027b2d025b3bd196b109ea2f1 (v0.3.25) in a shared M6 worktree with uncommitted sibling edits at capture time (backfill_exec.go, backfill_frozen.go, backfill_scaling_bench_test.go, client/sideeffects.go, datum_engine.go, docs); the benchmark binary was built from that working tree, not bare 73b557c.
+  - Base HEAD 73b557c09ebf494027b2d025b3bd196b109ea2f1 (v0.3.25) with uncommitted working-tree changes at capture time (backfill_exec.go, backfill_frozen.go, backfill_scaling_bench_test.go, client/sideeffects.go, datum_engine.go, docs); the benchmark binary was built from that working tree, not bare 73b557c.
   - Raw metrics copied unmodified from testdata/benchmarks/publication-recovery-100k-override-73b557c.jsonl. Captured with SANDMAN_BENCH_MODE=smoke SANDMAN_BENCH_DELIVERIES=100000 SANDMAN_BENCH_PENDING_DELIVERIES=10 on /tmp tmpfs, not full mode.
   - Not auto-selected as a smoke or full baseline (label != profile); not directly comparable to the full 1M ext4 baseline because fixture size and filesystem differ.
 
@@ -175,14 +175,14 @@ Generated deterministically by `scripts/benchmark-history.sh report` from checke
 - **Profile:** `smoke`
 - **Label:** `override-retention-100k`
 - **Captured at:** `2026-12-17T10:54:47.7863999Z`
-- **Host:** benchmark-host Linux 7.3.0-1004-oem x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
+- **Host:** Linux x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM
 - **Toolchain:** go1.26.5 linux/amd64 (GOTOOLCHAIN=go1.26.5)
 - **Purpose:** Intermediate 100k retention override capture on tmpfs (not part of the canonical smoke or full profile)
 - **Artifact:** `metrics.jsonl` (1 records, sha256 `74071d7aaabf35c21a704d2a9dbc3e48d15c259df8e1a99e2cfb71c3b3daa183`)
 - **Sources:**
   - `testdata/benchmarks/retention-100k-override-73b557c.jsonl`
 - **Caveats:**
-  - Base HEAD 73b557c09ebf494027b2d025b3bd196b109ea2f1 (v0.3.25) in a shared M6 worktree with uncommitted sibling edits at capture time (backfill_exec.go, backfill_frozen.go, backfill_scaling_bench_test.go, client/sideeffects.go, datum_engine.go, docs); the benchmark binary was built from that working tree, not bare 73b557c.
+  - Base HEAD 73b557c09ebf494027b2d025b3bd196b109ea2f1 (v0.3.25) with uncommitted working-tree changes at capture time (backfill_exec.go, backfill_frozen.go, backfill_scaling_bench_test.go, client/sideeffects.go, datum_engine.go, docs); the benchmark binary was built from that working tree, not bare 73b557c.
   - Raw metrics copied unmodified from testdata/benchmarks/retention-100k-override-73b557c.jsonl. Captured with SANDMAN_BENCH_MODE=smoke SANDMAN_BENCH_RETENTION_JOBS=100000 on /tmp tmpfs, not full mode.
   - Not auto-selected as a smoke or full baseline (label != profile); full 1M RetentionSweep was not measured, so no full retention baseline exists.
 

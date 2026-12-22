@@ -14,6 +14,10 @@ truth for a feature's observed level; a passing local run promotes a feature
 only when the recorded evidence satisfies the level criteria and the registry
 and generated matrix are updated with it.
 
+Provenance is sanitized to the hardware/OS/toolchain profile: hostnames, user
+names, device paths, and temporary evidence paths are omitted or redacted, and
+commands use `<tmp>`, `<sandman>`, `<archive>`, and `<empty-dir>` placeholders.
+
 ## Provenance and environment
 
 | Field | Value |
@@ -54,7 +58,7 @@ in `qualification-registry.json`.
 | --- | --- |
 | Collection date | 2026-12-21 (UTC) |
 | Repository revision | `e9b85f399f6c514eae0f0c45095cf317675c0f8f` |
-| Host | `benchmark-host`, Linux `7.3.0-1004-oem` x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM |
+| Host | Linux x86_64; AMD Ryzen Threadripper PRO 5955WX 16-Cores (32 logical CPUs); 436 GiB RAM (hostname redacted) |
 | Filesystem | `/tmp` tmpfs, 219 GiB, 1,048,576 inodes |
 | Toolchain | Go `1.26.5` via `GOTOOLCHAIN=go1.26.5`; Python 3.14.4; Bash |
 | Binary | Temporary `CGO_ENABLED=0 go build -trimpath` binary (`sandman 0.0.1` build identity) |
@@ -78,7 +82,7 @@ clean-environment baseline artifact is checked in, and L6 remains unearned
 | --- | --- |
 | Collection date | 2026-12-21 (UTC) |
 | Repository revision | `cd3f1a22437f0c849d3c9b9e6d15465dc4b45cd3` |
-| Host | `benchmark-host`, Linux `7.3.0-1004-oem` x86_64; 32 logical CPUs; 436 GiB RAM |
+| Host | Linux x86_64; 32 logical CPUs; 436 GiB RAM (hostname redacted) |
 | Filesystem | `/tmp` tmpfs, 219 GiB, 1,048,576 inodes |
 | Toolchain | Go `1.26.5` via `GOTOOLCHAIN=go1.26.5`; Python 3.14.4; GNU Bash 5.3.9; `make` available |
 | Binary | Temporary `CGO_ENABLED=0 go build -trimpath` binary (`sandman 0.0.1`, sha256 `b3809a3a71417f7021f51ff72dd865eaf2b124b3775e465dc4dcc338396e10a5`) |
