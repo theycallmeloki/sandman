@@ -553,6 +553,50 @@ Before/after comparison:
     `BenchmarkBackfillScaling/items=100000/lifecycle_updates_sample.projected_full_ms=900000`,
     `BenchmarkBackfillScaling/items=100000/record_mb=64`.
 
+## Placement scoring microbenchmarks
+
+Synthetic fixed-snapshot placement microbenchmarks live in
+`placement_benchmark_test.go`. They are not part of the default smoke suite and
+are not registered in `scripts/benchmark-budgets/*` (no placement timing budget
+is gated, so unrelated CI runs do not depend on noisy microsecond timings).
+Each benchmark uses deterministic fixtures (16 hosts, 2 GPUs per host, 8 input
+files, 3 duration history samples per host, 6 contiguous v2 capacity-history
+samples, and v3 configured zones plus a covered object-store hint) and
+exercises the full `EvaluatePlacement` path: host sorting, analysis/freshness,
+hard constraints, factor builders, v2 prediction and v3 locality modeling,
+cross-candidate normalization, tie-break ranking, and explain projection.
+`BenchmarkPlacementRegistrySnapshot` measures the locked registry snapshot copy
+and lease aggregation. Fixture shape/candidate invariants are verified before
+timing, no timing threshold is asserted in Go, and standard
+`ns/op`/`B/op`/`allocs/op` are reported via `b.ReportAllocs`.
+
+Command:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+export GOTOOLCHAIN=go1.26.5
+go test . -run '^$' -bench '^BenchmarkPlacement(EvaluateV[123]|RegistrySnapshot)$' \
+  -benchtime=200ms -count=3
+```
+
+Recorded evidence (2026-12-23, x86_64 Linux, AMD Ryzen Threadripper PRO
+5955WX 32 logical CPUs, Go `go1.26.5 linux/amd64`; medians of 3 samples):
+
+| Benchmark | Median ns/op | B/op | allocs/op | Fixture |
+|---|---:|---:|---:|---|
+| `BenchmarkPlacementEvaluateV1` | 212,546 | 217,179 | 1,892 | 16 hosts, full v1 decision |
+| `BenchmarkPlacementEvaluateV2` | 1,387,218 | 761,169 | 24,908 | 16 hosts, v2 prediction per host |
+| `BenchmarkPlacementEvaluateV3` | 433,511 | 324,520 | 4,509 | 16 hosts, modeled locality plan |
+| `BenchmarkPlacementRegistrySnapshot` | 10,035 | 7,560 | 52 | 16 hosts + 8 leases |
+
+These are synthetic whole-function measurements on one process, not
+fleet-scale latency evidence: registry lock hold time, v2 history scanning
+growth with host/dimension/sample counts, and real multi-worker fleet behavior
+remain unmeasured. Treat the values as regression context only; registering a
+placement timing budget later requires the budget update process above,
+including `scripts/benchmark-budgets/*`, `scripts/benchmarkbudgets/budget_test.go`,
+and this document.
+
 ## Large-scale qualification scenarios
 
 These scenarios extend the operational harness to large-scale qualification

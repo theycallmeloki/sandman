@@ -6,9 +6,10 @@ package main
 // read. They serve two advisory purposes:
 //
 //   - placement: when a job must be placed on a registered worker,
-//     placement_score.go scores eligible workers by cached input bytes and
-//     transfer estimate among the other policy factors, without relaxing
-//     label, GPU, liveness, or capacity constraints;
+//     placement_factors.go and placement_score.go score eligible workers by
+//     cached input bytes and transfer estimate among the other policy
+//     factors, without relaxing label, GPU, liveness, or capacity
+//     constraints;
 //   - transfer: when shipping a datum attempt to a worker that advertised
 //     holding a file's digest, the control plane sends a digest reference
 //     instead of the file bytes. The worker verifies the digest before

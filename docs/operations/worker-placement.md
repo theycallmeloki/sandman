@@ -15,6 +15,38 @@ integer score in `[0, 1000]`. Unconstrained jobs (no placement label, no GPU
 request, no explicit host pin) keep local execution on the control-plane
 daemon.
 
+## Implementation layout
+
+The deterministic scorer is split across focused files in the root `sandman`
+package; [`client/placement.go`](../../client/placement.go) remains the sole
+persisted/explain wire model, and the daemon aliases those client types so
+stored and rendered decisions cannot drift:
+
+| File | Responsibility |
+| --- | --- |
+| [`placement_model.go`](../../placement_model.go) | Immutable request/host snapshots and history, locality, and object-store input types. |
+| [`placement_policy.go`](../../placement_policy.go) | Version constants, weights/defaults, policy builders (`PlacementPolicyForTTL`, `PlacementPolicyForCapacity`), policy normalization, decision codes, and client wire-type aliases. |
+| [`placement_math.go`](../../placement_math.go) | Exact arbitrary-width fraction comparison, half-up rounding, lower-is-better points, and duration text. |
+| [`placement_normalize.go`](../../placement_normalize.go) | Deterministic label/host/term/input/request normalization and the local-default predicate. |
+| [`placement_host.go`](../../placement_host.go) | Pure host analysis, freshness projection, and sorted free-GPU indices. |
+| [`placement_eligibility.go`](../../placement_eligibility.go) | Hard constraints and rejected-candidate refusal evidence. |
+| [`placement_factors.go`](../../placement_factors.go) | Unknown metrics plus load, cache, transfer, history, queue, health, and affinity factor builders. |
+| [`placement_predict.go`](../../placement_predict.go) | Opt-in v2 contiguous history window selection, slope projection, and predicted-headroom factor. |
+| [`locality_cost.go`](../../locality_cost.go) | Opt-in v3 locality hint resolution, strict locality refusals, modeled transfer-path plan, exact rational helpers, and the daemon object-store hint adapter. |
+| [`placement_tiebreak.go`](../../placement_tiebreak.go) | Fixed tie-break comparison order and explain tie-break value projection. |
+| [`placement_explain_refusal.go`](../../placement_explain_refusal.go) | Candidate constraint/explain projection and stable waiting/refusal reason strings. |
+| [`placement_score.go`](../../placement_score.go) | `EvaluatePlacement` orchestration (overrides, constraints, scoring, cross-candidate normalization, ranking, explain assembly) plus `hostRegistry` snapshot/decision/pick/lease methods and daemon request/input adapters. |
+| [`placement_explain.go`](../../placement_explain.go) | Stored-decision validation and the explain HTTP handler; never re-scores. |
+
+Deterministic parity, fail-closed, explain, and tie-break tests live in
+`placement_scoring_parity_test.go`, `placement_eligibility_resources_test.go`,
+`placement_layout_parity_test.go`, `placement_v2_test.go`,
+`locality_cost_test.go`, and `placement_explain_test.go`. Fixed-snapshot
+microbenchmarks for v1/v2/v3 evaluation and the registry snapshot live in
+`placement_benchmark_test.go`; see
+[`benchmarks.md`](../contributing/benchmarks.md) for commands, recorded
+synthetic evidence, and the fleet-scale measurement caveat.
+
 ## Decision phases
 
 1. **Snapshot and constraints** at one frozen decision time:
