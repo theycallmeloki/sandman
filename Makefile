@@ -8,7 +8,7 @@ GO ?= go
 #   Linux — /usr/local, root, systemd units in /etc/systemd/system.
 #   macOS — ~/.local, no root at all: a per-user launchd agent in
 #           ~/Library/LaunchAgents, beside the per-user state directory
-#           (platform.go) and the per-user Docker Desktop. Nothing on the
+#           (internal/cli/platform.go) and the per-user Docker Desktop. Nothing on the
 #           macOS path needs sudo, which is also what lets `sandman
 #           update` replace the binary it is running from unelevated.
 UNAME_S := $(shell uname -s)

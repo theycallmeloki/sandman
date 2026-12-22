@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/contextpack"
 	"sandman/internal/execution"
 	"sandman/internal/scheduler"
 	"sandman/internal/store"
@@ -322,7 +323,7 @@ func validatePipelineSpec(p client.Pipeline) error {
 			return err
 		}
 	}
-	if err := validatePipelineRequires(p); err != nil {
+	if err := contextpack.ValidatePipelineRequires(p); err != nil {
 		return err
 	}
 	return nil

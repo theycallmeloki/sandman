@@ -1040,7 +1040,7 @@ func (d *daemon) createSecretH(w http.ResponseWriter, r *http.Request) error {
 		Created: now(),
 		Data:    body.Data,
 	}
-	if err := ensureSecretDir(filepath.Join(d.state, "secrets")); err != nil {
+	if err := store.EnsureSecretDir(filepath.Join(d.state, "secrets")); err != nil {
 		return err
 	}
 	b, err := json.Marshal(rec)
@@ -1048,8 +1048,8 @@ func (d *daemon) createSecretH(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	// 0600: the file carries the secret's values in plaintext on the
-	// daemon host; the store dir is 0700 (secretfs.go).
-	if err := writeSecretFile(filepath.Join(d.state, "secrets"), body.Name+".json", string(b)); err != nil {
+	// daemon host; the store dir is 0700 (internal/store/secretfs.go).
+	if err := store.WriteSecretFile(filepath.Join(d.state, "secrets"), body.Name+".json", string(b)); err != nil {
 		return err
 	}
 	writeJSON(w, map[string]string{"ok": "true"})

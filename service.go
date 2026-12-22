@@ -433,9 +433,9 @@ func (d *daemon) serviceSecretEnv(id string, pl pipelineRec, env, mounts []strin
 			dir, ok := mountDirs[m.MountPath]
 			if !ok {
 				dir = filepath.Join(d.jobDir(id), "secrets", strconv.Itoa(len(mountDirs)))
-				// 0700 dir / 0600 files (secretfs.go): the bind carries
+				// 0700 dir / 0600 files (internal/store/secretfs.go): the bind carries
 				// plaintext secret values from the store.
-				if err := ensureSecretDir(dir); err != nil {
+				if err := store.EnsureSecretDir(dir); err != nil {
 					return nil, nil, fmt.Errorf("secret mount: %w", err)
 				}
 				mountDirs[m.MountPath] = dir
@@ -447,7 +447,7 @@ func (d *daemon) serviceSecretEnv(id string, pl pipelineRec, env, mounts []strin
 					return fmt.Errorf("secret mount: key %q at %q already mounted from secret %q", key, m.MountPath, owner)
 				}
 				mountKeys[dir][key] = m.Name
-				if err := writeSecretFile(dir, key, val); err != nil {
+				if err := store.WriteSecretFile(dir, key, val); err != nil {
 					return fmt.Errorf("secret mount: %w", err)
 				}
 				return nil

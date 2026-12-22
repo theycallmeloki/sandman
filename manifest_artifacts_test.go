@@ -80,10 +80,10 @@ func TestJobManifestLifecycleAndImmutability(t *testing.T) {
 		t.Fatal(err)
 	}
 	cm := ibCommit(t, st, "ds", "master", map[string]string{"a.txt": "hello"})
-	if err := ensureSecretDir(filepath.Join(d.state, "secrets")); err != nil {
+	if err := store.EnsureSecretDir(filepath.Join(d.state, "secrets")); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeSecretFile(filepath.Join(d.state, "secrets"), "topsecret.json",
+	if err := store.WriteSecretFile(filepath.Join(d.state, "secrets"), "topsecret.json",
 		`{"name":"topsecret","type":"Opaque","data":{"token":"hidden-secret-value"}}`); err != nil {
 		t.Fatal(err)
 	}

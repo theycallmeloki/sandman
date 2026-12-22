@@ -2,7 +2,7 @@ package project
 
 // Input, secret-binding, git-URL, and context-requires validation mirrored
 // from the control plane's pipeline validation (pipeline.go, git.go,
-// context_require.go) so a project definition accepted here follows the
+// internal/contextpack/require.go) so a project definition accepted here follows the
 // same semantics as pipeline creation. The rules live in this package so
 // `sandman validate` works offline without a daemon.
 
@@ -389,7 +389,7 @@ func checkSecretBinding(m SecretBinding, path string, declaredSecrets map[string
 	}
 }
 
-// checkRequires mirrors validatePipelineRequires.
+// checkRequires mirrors contextpack.ValidatePipelineRequires.
 func checkRequires(r Requires, path string, p Pipeline, c *collector) {
 	if p.Spout != nil || p.Service != nil {
 		c.add("invalid_pipeline", path, 0, "pipeline requires is not supported on spout or service pipelines")

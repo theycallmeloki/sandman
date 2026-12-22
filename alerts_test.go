@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/store"
 )
 
 func findAlert(t *testing.T, rep client.HealthReport, code string) client.HealthAlert {
@@ -365,10 +366,10 @@ func TestMetricsOperationalAlertsGaugesAndNoSecretLeak(t *testing.T) {
 	d := newHealthTestDaemon(t)
 	d.metrics.observe("repos.create", 0.001, false)
 	d.recordBackupSuccess(now.Format(time.RFC3339Nano))
-	if err := ensureSecretDir(filepath.Join(d.state, "secrets")); err != nil {
+	if err := store.EnsureSecretDir(filepath.Join(d.state, "secrets")); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeSecretFile(filepath.Join(d.state, "secrets"), "s1.json",
+	if err := store.WriteSecretFile(filepath.Join(d.state, "secrets"), "s1.json",
 		`{"name":"s1","type":"Opaque","data":{"token":"`+secretValue+`"}}`); err != nil {
 		t.Fatal(err)
 	}

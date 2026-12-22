@@ -1587,9 +1587,9 @@ func (p daemonJobEnvironmentProvisioner) Build(pl pipelineRec, id, outDir, outCo
 			dir, ok := mountDirs[m.MountPath]
 			if !ok {
 				dir = filepath.Join(p.d.jobDir(id), "secrets", strconv.Itoa(len(mountDirs)))
-				// 0700 dir / 0600 files (secretfs.go): the bind carries
+				// 0700 dir / 0600 files (internal/store/secretfs.go): the bind carries
 				// plaintext secret values from the store.
-				if err := ensureSecretDir(dir); err != nil {
+				if err := store.EnsureSecretDir(dir); err != nil {
 					return nil, "secret mount: " + err.Error()
 				}
 				mountDirs[m.MountPath] = dir
@@ -1603,7 +1603,7 @@ func (p daemonJobEnvironmentProvisioner) Build(pl pipelineRec, id, outDir, outCo
 					return false
 				}
 				mountKeys[dir][key] = m.Name
-				if err := writeSecretFile(dir, key, val); err != nil {
+				if err := store.WriteSecretFile(dir, key, val); err != nil {
 					mountFailure = "secret mount: " + err.Error()
 					return false
 				}

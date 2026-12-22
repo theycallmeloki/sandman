@@ -145,7 +145,7 @@ func newRootCmd() *cobra.Command {
 func installRootHelp(root *cobra.Command) {
 	root.SetHelpFunc(func(c *cobra.Command, _ []string) {
 		if c == root {
-			fmt.Fprint(c.OutOrStdout(), cli.StaticUsage(defaultState()))
+			fmt.Fprint(c.OutOrStdout(), cli.StaticUsage(cli.DefaultState()))
 			return
 		}
 		writeCommandHelp(c)
@@ -199,7 +199,7 @@ func main() {
 	flag.Usage = func() {}
 	if err := flag.CommandLine.Parse(os.Args[1:]); err != nil {
 		if err == flag.ErrHelp {
-			fmt.Fprint(os.Stdout, cli.StaticUsage(defaultState()))
+			fmt.Fprint(os.Stdout, cli.StaticUsage(cli.DefaultState()))
 			os.Exit(0)
 		}
 		usage()
@@ -245,7 +245,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, cli.StaticUsage(defaultState()))
+	fmt.Fprint(os.Stderr, cli.StaticUsage(cli.DefaultState()))
 }
 
 // flagHelpRequested reports whether args asks for help before a "--"
@@ -301,7 +301,7 @@ func (m *multiFlag) Set(v string) error {
 
 func cmdRun(args []string) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
-	state := fs.String("state", defaultState(), stateFlagHelp)
+	state := fs.String("state", cli.DefaultState(), cli.StateFlagHelp)
 	worker := fs.String("worker", "", "run ad hoc on this worker (name from the daemon host registry)")
 	addr := fs.String("addr", defaultAddr(), "control-plane address for --worker (default $SANDMAN_ADDR or 127.0.0.1:4242)")
 	var env multiFlag
@@ -332,7 +332,7 @@ func cmdRun(args []string) {
 
 func cmdStats(args []string) {
 	fs := flag.NewFlagSet("stats", flag.ExitOnError)
-	state := fs.String("state", defaultState(), stateFlagHelp)
+	state := fs.String("state", cli.DefaultState(), cli.StateFlagHelp)
 	if handleLegacyHelp(fs, args) {
 		return
 	}
@@ -342,7 +342,7 @@ func cmdStats(args []string) {
 
 func cmdNodes(args []string) {
 	fs := flag.NewFlagSet("nodes", flag.ExitOnError)
-	state := fs.String("state", defaultState(), stateFlagHelp)
+	state := fs.String("state", cli.DefaultState(), cli.StateFlagHelp)
 	addr := fs.String("addr", defaultAddr(), "control-plane address (default $SANDMAN_ADDR or 127.0.0.1:4242)")
 	local := fs.Bool("local", false, "browse mDNS and local registry files instead of asking the daemon")
 	asJSON := fs.Bool("json", false, "emit JSON instead of a table")
@@ -391,7 +391,7 @@ func cmdNodes(args []string) {
 
 func cmdAttach(args []string) {
 	fs := flag.NewFlagSet("attach", flag.ExitOnError)
-	state := fs.String("state", defaultState(), stateFlagHelp)
+	state := fs.String("state", cli.DefaultState(), cli.StateFlagHelp)
 	if handleLegacyHelp(fs, args) {
 		return
 	}
@@ -408,7 +408,7 @@ func cmdAttach(args []string) {
 
 func cmdDetach(args []string) {
 	fs := flag.NewFlagSet("detach", flag.ExitOnError)
-	state := fs.String("state", defaultState(), stateFlagHelp)
+	state := fs.String("state", cli.DefaultState(), cli.StateFlagHelp)
 	if handleLegacyHelp(fs, args) {
 		return
 	}

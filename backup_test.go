@@ -28,19 +28,19 @@ func TestBackupExcludesSecrets(t *testing.T) {
 	d := &daemon{state: state, store: store.New(state)}
 
 	const secretValue = "s3cr3t-value"
-	if err := ensureSecretDir(filepath.Join(state, "secrets")); err != nil {
+	if err := store.EnsureSecretDir(filepath.Join(state, "secrets")); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeSecretFile(filepath.Join(state, "secrets"), "webhook.json", `{"data":{"k":"`+secretValue+`"}}`); err != nil {
+	if err := store.WriteSecretFile(filepath.Join(state, "secrets"), "webhook.json", `{"data":{"k":"`+secretValue+`"}}`); err != nil {
 		t.Fatal(err)
 	}
 	// a job's mounted secret copy, plus ordinary job state
 	jobDir := filepath.Join(state, "jobs", "job1")
 	mountDir := filepath.Join(jobDir, "secrets", "0")
-	if err := ensureSecretDir(mountDir); err != nil {
+	if err := store.EnsureSecretDir(mountDir); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeSecretFile(mountDir, "k", secretValue); err != nil {
+	if err := store.WriteSecretFile(mountDir, "k", secretValue); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(jobDir, "job.json"), []byte(`{"id":"job1"}`), 0o644); err != nil {

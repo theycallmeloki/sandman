@@ -224,10 +224,10 @@ func TestHealthUnhealthyIndicators(t *testing.T) {
 
 	// Secret material that must never appear in the health report.
 	const secretValue = "unique-secret-value-test"
-	if err := ensureSecretDir(filepath.Join(state, "secrets")); err != nil {
+	if err := store.EnsureSecretDir(filepath.Join(state, "secrets")); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeSecretFile(filepath.Join(state, "secrets"), "s1.json",
+	if err := store.WriteSecretFile(filepath.Join(state, "secrets"), "s1.json",
 		`{"name":"s1","type":"Opaque","data":{"token":"`+secretValue+`"}}`); err != nil {
 		t.Fatal(err)
 	}

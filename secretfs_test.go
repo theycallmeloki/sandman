@@ -52,7 +52,7 @@ func TestSecretStoreModes(t *testing.T) {
 	if err := os.Chmod(file, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	hardenSecretStore(state)
+	store.HardenSecretStore(state)
 	if got := permOf(t, dir); got != 0o700 {
 		t.Fatalf("migrated secrets dir mode = %#o, want 0700", got)
 	}
@@ -65,9 +65,9 @@ func TestSecretStoreModes(t *testing.T) {
 // store: a fresh state dir simply has no secrets yet.
 func TestHardenSecretStoreAbsent(t *testing.T) {
 	state := t.TempDir()
-	hardenSecretStore(state) // must not panic or create anything
+	store.HardenSecretStore(state) // must not panic or create anything
 	if _, err := os.Stat(filepath.Join(state, "secrets")); !os.IsNotExist(err) {
-		t.Fatalf("hardenSecretStore touched a missing store: %v", err)
+		t.Fatalf("store.HardenSecretStore touched a missing store: %v", err)
 	}
 }
 
@@ -75,11 +75,11 @@ func TestHardenSecretStoreAbsent(t *testing.T) {
 // files, so a mounted value is never world-readable on the daemon host.
 func TestServiceSecretMountModes(t *testing.T) {
 	state := t.TempDir()
-	if err := ensureSecretDir(filepath.Join(state, "secrets")); err != nil {
+	if err := store.EnsureSecretDir(filepath.Join(state, "secrets")); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(map[string]any{"name": "s", "type": "Opaque", "data": map[string]string{"k": "v"}})
-	if err := writeSecretFile(filepath.Join(state, "secrets"), "s.json", string(b)); err != nil {
+	if err := store.WriteSecretFile(filepath.Join(state, "secrets"), "s.json", string(b)); err != nil {
 		t.Fatal(err)
 	}
 	d := &daemon{state: state}
