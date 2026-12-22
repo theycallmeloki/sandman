@@ -138,8 +138,9 @@ func TestSpoutPassesTransformEnv(t *testing.T) {
 	}
 }
 
-// TestRespawnBackgroundJobs pins G2: after a daemon restart, spout and
-// service pipelines whose records say running must come back up on boot —
+// TestRespawnBackgroundJobs pins restart recovery: after a daemon restart,
+// spout and service pipelines whose records say running must come back up on
+// boot —
 // their jobs died with the old process, and startPipeline alone cannot
 // resurrect them (a restart never sets Stopped, so its already-running
 // guard is a no-op). Stopped pipelines stay down.

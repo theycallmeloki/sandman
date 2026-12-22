@@ -281,8 +281,9 @@ func TestReplayFailedOnlyCarriesOriginalImmutableOutputs(t *testing.T) {
 }
 
 // TestReplayFailedOnlyCrossVersionPreservesOriginalSuccessesAfterReload is
-// the permanent B8 regression: an original job succeeds on some datums and
-// fails on others; a newer pipeline version later succeeds on every datum
+// the permanent failed-only replay carry regression: an original job succeeds
+// on some datums and fails on others; a newer pipeline version later succeeds
+// on every datum
 // and overwrites the live dedup table. After a restart/reload, failed-only
 // replay of the original job must carry only the original job's immutable
 // successes, execute only the original failures under the original

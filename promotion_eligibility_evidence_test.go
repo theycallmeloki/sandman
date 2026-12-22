@@ -144,7 +144,7 @@ func TestPromotionProducerEligibilityFailedProducerFixtureBlockedByDefault(t *te
 
 	// Apply under default require refuses without moving the branch or
 	// creating a delivery.
-	code, raw = promotionTestPostApply(t, h, promotionApplyRequest("data@staging", "data@production", base.ID, "c1-failed-producer"))
+	code, raw = promotionTestPostApply(t, h, promotionApplyRequest("data@staging", "data@production", base.ID, "failed-producer-apply"))
 	if code != http.StatusUnprocessableEntity {
 		t.Fatalf("apply status=%d body=%s", code, raw)
 	}

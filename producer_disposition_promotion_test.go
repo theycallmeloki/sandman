@@ -28,9 +28,7 @@ import (
 // producer_disposition_promotion_gate_test.go. The broader invariant matrix
 // (failed/partial/abandoned/unknown/manual x delete_job/delete_pipeline/
 // delete_commit/retention_gc/restart/backup_restore/backfill) is
-// TestProducerDispositionPromotionInvariantMatrix; see the archived planning
-// record docs/audits/archive/planning/producer-disposition-implementation-plan-2026-12-21.md
-// section "A10 C1 and deletion coverage map".
+// TestProducerDispositionPromotionInvariantMatrix.
 func TestProducerDeletionCannotBypassPromotionValidation(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	if err := st.CreateRepo("src"); err != nil {
@@ -155,7 +153,7 @@ func TestProducerDeletionCannotBypassPromotionValidation(t *testing.T) {
 		!promotionTestContains(plan.Blocking[0].CheckIDs, "producer:"+job.ID) {
 		t.Fatalf("pre-deletion blocking = %+v", plan.Blocking)
 	}
-	// Prior C1 JSON contract: structured producer state, datum counts,
+	// Producer plan JSON contract: structured producer state, datum counts,
 	// blocking reasons, and blocking reasons array are present with stable
 	// field names.
 	preDoc := promotionTestReportMap(t, plan)

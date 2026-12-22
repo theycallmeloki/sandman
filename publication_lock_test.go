@@ -1,6 +1,6 @@
 package main
 
-// Publication concurrency regression pins and benchmark for sandman-q9y.1.12.
+// Publication concurrency regression pins and benchmark.
 //
 // The publication primitive used to hold one daemon-wide publicationOpenMu
 // for every already-open commit (all pipeline outputs are open commits), so

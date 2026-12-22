@@ -1,9 +1,8 @@
 package main
 
-// Input-binding durability and frozen-input tests (sandman-q9y.1.8 /
-// sandman-q9y.1.10): watched branch identity and immutable commit bindings
-// are recorded at job creation, survive restart/replay, and queued jobs
-// never expand to later branch heads.
+// Input-binding durability and frozen-input tests: watched branch identity and
+// immutable commit bindings are recorded at job creation, survive
+// restart/replay, and queued jobs never expand to later branch heads.
 
 import (
 	"path/filepath"

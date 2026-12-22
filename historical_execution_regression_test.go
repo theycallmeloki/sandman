@@ -72,7 +72,7 @@ func TestReplayVersionCacheIsolatesLiveDedupAndVersions(t *testing.T) {
 		t.Fatal("replay cache write modified the live dedup file")
 	}
 
-	restarted := &daemon{state: d.state, name: "ta-fixture-b1-restarted", store: d.store, running: map[string]*runningJob{}}
+	restarted := &daemon{state: d.state, name: "replay-cache-restarted", store: d.store, running: map[string]*runningJob{}}
 	if got := restarted.loadDedupNamespace("pipe", "replay-orig-1"); got["d1"].Files[0].Hash != "replay-v1" {
 		t.Fatalf("replay cache after restart = %+v, want replay-v1", got)
 	}
@@ -138,7 +138,7 @@ func TestBackfillEgressNeverTouchesLiveDestination(t *testing.T) {
 	egressBefore := histReadDirSnapshot(t, egressDir)
 
 	p := client.Pipeline{
-		Name: "ta-fixture-b2",
+		Name: "backfill-egress-pipe",
 		Transform: &client.Transform{
 			Image: "alpine:3.21",
 			Cmd:   []string{"sh", "-c", `cat "${src}/f.txt" > "${OUT}/out.txt"`},
@@ -206,13 +206,13 @@ func TestProjectApplyLostResponseRecoversFinishedOutcome(t *testing.T) {
 	defer srv.Close()
 	c := client.New(strings.TrimPrefix(srv.URL, "http://"))
 
-	fixtureIdem := "ta-fixture-b3-idempotency"
-	fixtureHash := "ta-fixture-b3-hash"
+	fixtureIdem := "project-apply-lost-response-idempotency"
+	fixtureHash := "project-apply-lost-response-hash"
 	req := client.DeploymentRequest{
 		IdempotencyKey: fixtureIdem,
 		RequestHash:    fixtureHash,
-		Project:        "ta-fixture-b3",
-		Repos:          []string{"ta-fixture-b3-raw"},
+		Project:        "project-apply-lost-response",
+		Repos:          []string{"project-apply-raw"},
 	}
 	start, err := c.StartDeployment(req)
 	if err != nil {
@@ -223,9 +223,9 @@ func TestProjectApplyLostResponseRecoversFinishedOutcome(t *testing.T) {
 	}
 	tx := start.ID
 	spec := client.Pipeline{
-		Name:      "ta-fixture-b3-train",
+		Name:      "project-apply-train",
 		Transform: txParityTransform(),
-		Input:     &client.Input{Name: "raw", Repo: "ta-fixture-b3-raw", Glob: "/*"},
+		Input:     &client.Input{Name: "raw", Repo: "project-apply-raw", Glob: "/*"},
 	}
 	if err := c.CreatePipelineTx(spec, tx); err != nil {
 		t.Fatalf("CreatePipelineTx: %v", err)
@@ -245,13 +245,13 @@ func TestProjectApplyLostResponseRecoversFinishedOutcome(t *testing.T) {
 	if err != nil || byKey.Status != client.DeploymentStatusFinished || byKey.ID != tx {
 		t.Fatalf("outcome by idempotency key = %+v (err %v), want finished %s", byKey, err, tx)
 	}
-	if _, err := c.InspectRepo("ta-fixture-b3-raw"); err != nil {
+	if _, err := c.InspectRepo("project-apply-raw"); err != nil {
 		t.Fatalf("required input repo missing after lost response: %v", err)
 	}
-	if _, err := c.InspectRepo("ta-fixture-b3-train"); err != nil {
+	if _, err := c.InspectRepo("project-apply-train"); err != nil {
 		t.Fatalf("output repo missing after lost response: %v", err)
 	}
-	pi, err := c.InspectPipeline("ta-fixture-b3-train")
+	pi, err := c.InspectPipeline("project-apply-train")
 	if err != nil || pi.Version != 1 {
 		t.Fatalf("pipeline after lost response = %+v (err %v), want version 1", pi, err)
 	}
@@ -263,7 +263,7 @@ func TestProjectApplyLostResponseRecoversFinishedOutcome(t *testing.T) {
 	if !retry.Idempotent || retry.ID != tx || retry.Status != client.DeploymentStatusFinished {
 		t.Fatalf("same-key retry outcome = %+v, want idempotent finished %s", retry, tx)
 	}
-	piAfter, err := c.InspectPipeline("ta-fixture-b3-train")
+	piAfter, err := c.InspectPipeline("project-apply-train")
 	if err != nil || piAfter.Version != 1 {
 		t.Fatalf("retry changed pipeline version: %+v (err %v)", piAfter, err)
 	}
@@ -282,7 +282,7 @@ func TestMultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums(t *testi
 			}
 		}
 		bfCreatePipe(t, d, client.Pipeline{
-			Name:      "ta-fixture-b4-join",
+			Name:      "multi-input-join",
 			Transform: &client.Transform{Image: "alpine"},
 			Input: &client.Input{Join: []client.Input{
 				{Name: "a", Repo: "src", Branch: "master", Glob: "/(*)", JoinOn: "$1"},
@@ -314,7 +314,7 @@ func TestMultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums(t *testi
 			}
 		}
 		bfCreatePipe(t, d, client.Pipeline{
-			Name:      "ta-fixture-b4-cross",
+			Name:      "multi-input-cross",
 			Transform: &client.Transform{Image: "alpine"},
 			Input: &client.Input{Cross: []client.Input{
 				{Name: "src", Repo: "src", Branch: "master", Glob: "/*"},
@@ -324,7 +324,7 @@ func TestMultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums(t *testi
 		})
 		c1 := ibCommit(t, st, "src", "master", map[string]string{"a1.txt": "A1", "a2.txt": "A2"})
 		s1 := ibCommit(t, st, "side", "master", map[string]string{"b1.txt": "B1", "b2.txt": "B2"})
-		bfSeedHistoricalJob(t, d, "ta-fixture-b4-cross", map[string]client.Commit{"src@master": c1, "side@master": s1})
+		bfSeedHistoricalJob(t, d, "multi-input-cross", map[string]client.Commit{"src@master": c1, "side@master": s1})
 
 		rec, err := d.startBackfill(client.BackfillRequest{
 			Repo: "src", Branches: []string{"master"}, From: c1.ID, To: c1.ID,
@@ -361,7 +361,7 @@ func TestMultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums(t *testi
 func TestBackupPreservesBackfillExecutionProgress(t *testing.T) {
 	d := maNewDaemon(t)
 	rec := &client.BackfillRecord{
-		SchemaVersion: client.BackfillSchemaVersion, ID: "ta-fixture-b5",
+		SchemaVersion: client.BackfillSchemaVersion, ID: "backfill-progress",
 		State: client.BackfillStateRunning, Repo: "src", Branches: []string{"master"},
 		MaxConcurrency: 1, DestinationBranch: "backfill", FailurePolicy: "continue",
 		InputPolicy: "original", CreatedAt: now(), StartedAt: now(),
@@ -369,13 +369,13 @@ func TestBackupPreservesBackfillExecutionProgress(t *testing.T) {
 			{
 				Pipeline: "proc", Revision: "rev-done", Branch: "master",
 				DestinationBranch: "backfill", State: client.BackfillItemSuccess,
-				JobID: "ta-fixture-b5-job-1", OutputCommit: "ta-fixture-b5-output",
-				Provenance: []string{"rev-done", "ta-fixture-b5-output"},
+				JobID: "backfill-progress-job-1", OutputCommit: "backfill-progress-output",
+				Provenance: []string{"rev-done", "backfill-progress-output"},
 			},
 			{
 				Pipeline: "proc", Revision: "rev-running", Branch: "master",
 				DestinationBranch: "backfill", State: client.BackfillItemRunning,
-				JobID: "ta-fixture-b5-job-2", Provenance: []string{"rev-running"},
+				JobID: "backfill-progress-job-2", Provenance: []string{"rev-running"},
 			},
 			{
 				Pipeline: "proc", Revision: "rev-pending", Branch: "master",
@@ -418,7 +418,7 @@ func TestBackupPreservesBackfillExecutionProgress(t *testing.T) {
 	restoreDir := t.TempDir()
 	extractBackupForTest(t, restoreDir, archive)
 	restored := &daemon{
-		state: restoreDir, name: "ta-fixture-b5-restored",
+		state: restoreDir, name: "backfill-progress-restored",
 		store: store.New(restoreDir), running: map[string]*runningJob{},
 	}
 	got, err := restored.loadBackfill(rec.ID)
@@ -431,7 +431,7 @@ func TestBackupPreservesBackfillExecutionProgress(t *testing.T) {
 	if got.State != client.BackfillStateRunning || got.Progress.Success != 1 || got.Progress.Running != 1 || got.Progress.Pending != 1 {
 		t.Fatalf("restored backfill progress = %s %+v, want running with success/running/pending = 1/1/1", got.State, got.Progress)
 	}
-	if len(got.Items) != 3 || got.Items[0].OutputCommit != "ta-fixture-b5-output" || got.Items[1].JobID != "ta-fixture-b5-job-2" {
+	if len(got.Items) != 3 || got.Items[0].OutputCommit != "backfill-progress-output" || got.Items[1].JobID != "backfill-progress-job-2" {
 		t.Fatalf("restored backfill items = %+v", got.Items)
 	}
 }
@@ -443,7 +443,7 @@ func TestBackupPreservesBackfillExecutionProgress(t *testing.T) {
 func TestCancellingBackfillConvergesAcrossRestarts(t *testing.T) {
 	d, st, _ := ibNewDaemon(t)
 	rec := &client.BackfillRecord{
-		SchemaVersion: client.BackfillSchemaVersion, ID: "ta-fixture-b6",
+		SchemaVersion: client.BackfillSchemaVersion, ID: "cancel-backfill",
 		State: client.BackfillStateRunning, Repo: "src", Branches: []string{"master"},
 		MaxConcurrency: 1, DestinationBranch: "backfill", FailurePolicy: "continue",
 		InputPolicy: "original", CreatedAt: now(), StartedAt: now(),
@@ -451,7 +451,7 @@ func TestCancellingBackfillConvergesAcrossRestarts(t *testing.T) {
 			{
 				Pipeline: "proc", Revision: "rev-dispatch", Branch: "master",
 				DestinationBranch: "backfill", State: client.BackfillItemDispatching,
-				JobID: "ta-fixture-b6-missing-job", Provenance: []string{"rev-dispatch"},
+				JobID: "cancel-backfill-missing-job", Provenance: []string{"rev-dispatch"},
 			},
 			{
 				Pipeline: "proc", Revision: "rev-pending", Branch: "master",
@@ -472,7 +472,7 @@ func TestCancellingBackfillConvergesAcrossRestarts(t *testing.T) {
 		cancelled.Progress.Pending != 0 || cancelled.Progress.Skipped != 2 || cancelled.Progress.Total != 2 {
 		t.Fatalf("cancelled backfill = %+v, want terminal cancelled with 2 skipped and no active work", cancelled)
 	}
-	if _, err := d.loadJobRec("ta-fixture-b6-missing-job"); !os.IsNotExist(err) {
+	if _, err := d.loadJobRec("cancel-backfill-missing-job"); !os.IsNotExist(err) {
 		t.Fatalf("cancelled dispatching item unexpectedly has a durable job: %v", err)
 	}
 	if jobs := d.mustListJobs(); len(jobs) != 0 {
@@ -481,7 +481,7 @@ func TestCancellingBackfillConvergesAcrossRestarts(t *testing.T) {
 
 	for i := range 3 {
 		restarted := &daemon{
-			state: d.state, name: "ta-fixture-b6-restarted",
+			state: d.state, name: "cancel-backfill-restarted",
 			store: st, runner: &processRunner{}, running: map[string]*runningJob{},
 		}
 		restarted.resumeBackfills()
@@ -493,7 +493,7 @@ func TestCancellingBackfillConvergesAcrossRestarts(t *testing.T) {
 			got.Progress.Pending != 0 || got.Progress.Skipped != 2 {
 			t.Fatalf("restart %d backfill = %+v, want terminal cancelled with 2 skipped", i, got)
 		}
-		if _, err := restarted.loadJobRec("ta-fixture-b6-missing-job"); !os.IsNotExist(err) {
+		if _, err := restarted.loadJobRec("cancel-backfill-missing-job"); !os.IsNotExist(err) {
 			t.Fatalf("restart %d created ghost job: %v", i, err)
 		}
 		if jobs := restarted.mustListJobs(); len(jobs) != 0 {
@@ -512,7 +512,7 @@ func TestBackfillUsesFrozenVersionAfterUpdateAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := client.Pipeline{
-		Name: "ta-fixture-b7",
+		Name: "frozen-version-backfill",
 		Transform: &client.Transform{
 			Image: "alpine:3.21",
 			Cmd:   []string{"sh", "-c", `printf v1 > "${OUT}/out.txt"`},
@@ -533,20 +533,20 @@ func TestBackfillUsesFrozenVersionAfterUpdateAndRestart(t *testing.T) {
 	if err := validateBackfillPlanFrozen(plan); err != nil {
 		t.Fatalf("validate frozen backfill plan: %v", err)
 	}
-	rec := buildBackfillRecordFromPlan(plan, "ta-fixture-b7-record", now())
+	rec := buildBackfillRecordFromPlan(plan, "frozen-version-backfill-record", now())
 	if err := d.saveBackfill(rec); err != nil {
 		t.Fatalf("save frozen backfill record: %v", err)
 	}
-	v1, err := d.loadPipeline("ta-fixture-b7")
+	v1, err := d.loadPipeline("frozen-version-backfill")
 	if err != nil {
 		t.Fatalf("load pipeline v1: %v", err)
 	}
 
 	updater := &daemon{
-		state: d.state, name: "ta-fixture-b7-updater", store: st,
+		state: d.state, name: "frozen-version-backfill-updater", store: st,
 		runner: &processRunner{}, running: map[string]*runningJob{},
 	}
-	existing, err := updater.loadPipeline("ta-fixture-b7")
+	existing, err := updater.loadPipeline("frozen-version-backfill")
 	if err != nil {
 		t.Fatalf("load pipeline for update: %v", err)
 	}
@@ -565,7 +565,7 @@ func TestBackfillUsesFrozenVersionAfterUpdateAndRestart(t *testing.T) {
 	}
 
 	restarted := &daemon{
-		state: d.state, name: "ta-fixture-b7-restarted", store: st,
+		state: d.state, name: "frozen-version-backfill-restarted", store: st,
 		runner: &processRunner{}, running: map[string]*runningJob{},
 	}
 	restarted.resumeBackfills()
@@ -586,7 +586,7 @@ func TestBackfillUsesFrozenVersionAfterUpdateAndRestart(t *testing.T) {
 	if jr.Transform == nil || !strings.Contains(strings.Join(jr.Transform.Cmd, " "), "v1") {
 		t.Fatalf("dispatched job transform = %+v, want frozen v1", jr.Transform)
 	}
-	destHead := st.HeadCommit("ta-fixture-b7", "backfill")
+	destHead := st.HeadCommit("frozen-version-backfill", "backfill")
 	if got, err := st.GetFile(destHead, "out.txt"); err != nil || string(got) != "v1" {
 		t.Fatalf("backfill destination output = %q, %v; want frozen v1", got, err)
 	}
@@ -613,7 +613,7 @@ func TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs(t *testing.T) {
 	}
 	origState.setExecutionIdentity(identity)
 	orig := &jobRec{
-		ID: "ta-fixture-b8-orig", Pipeline: "p", Version: 1, SpecCommit: "spec-v1",
+		ID: "failed-only-replay-orig", Pipeline: "p", Version: 1, SpecCommit: "spec-v1",
 		OutputCommit: "orig-output-commit",
 		DatumResults: map[string]datumState{"a.txt": origState},
 	}
@@ -654,7 +654,7 @@ func TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs(t *testing.T) {
 		t.Fatalf("mismatched identity error = %v, want execution identity mismatch", err)
 	}
 
-	legacy := &jobRec{ID: "ta-fixture-b8-legacy", Pipeline: "p", Version: 1, OutputCommit: "legacy-output"}
+	legacy := &jobRec{ID: "failed-only-replay-legacy", Pipeline: "p", Version: 1, OutputCommit: "legacy-output"}
 	if _, _, err := carriedReplayDatumResult(legacy, identity, "a.txt"); err == nil {
 		t.Fatal("legacy job without immutable datum results silently carried output instead of reporting unavailable evidence")
 	}
@@ -702,7 +702,7 @@ func snapshotBackfillFixtureFiles(t *testing.T, state string) map[string][]byte 
 func buildBackfillFixtureLayout(t *testing.T, n int) backfillFixtureLayout {
 	t.Helper()
 	state := t.TempDir()
-	d := &daemon{state: state, name: "ta-fixture-b9"}
+	d := &daemon{state: state, name: "bounded-backfill-metadata"}
 	rec := backfillBenchRecord(n)
 	if err := d.saveBackfill(rec); err != nil {
 		t.Fatalf("save backfill layout (%d items): %v", n, err)
@@ -780,8 +780,8 @@ func TestBackfillMetadataStaysBoundedInChunkedLayout(t *testing.T) {
 	}
 	outcome := backfillItemOutcome{
 		Index: lastIdx, State: client.BackfillItemSuccess,
-		JobID: "ta-fixture-b9-job", OutputCommit: "ta-fixture-b9-output",
-		Provenance: []string{"ta-fixture-b9-rev", "ta-fixture-b9-output"},
+		JobID: "bounded-backfill-metadata-job", OutputCommit: "bounded-backfill-metadata-output",
+		Provenance: []string{"bounded-backfill-metadata-rev", "bounded-backfill-metadata-output"},
 		Started:    "2026-01-01T00:00:01Z", Finished: "2026-01-01T00:00:02Z",
 	}
 	updated, err := large.d.applyBackfillItemOutcomes(backfillBenchID, []backfillItemOutcome{outcome})
@@ -838,9 +838,9 @@ func TestBackfillMetadataStaysBoundedInChunkedLayout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload updated item: %v", err)
 	}
-	if afterItem.State != client.BackfillItemSuccess || afterItem.JobID != "ta-fixture-b9-job" ||
-		afterItem.OutputCommit != "ta-fixture-b9-output" ||
-		!slices.Contains(afterItem.Provenance, "ta-fixture-b9-rev") {
+	if afterItem.State != client.BackfillItemSuccess || afterItem.JobID != "bounded-backfill-metadata-job" ||
+		afterItem.OutputCommit != "bounded-backfill-metadata-output" ||
+		!slices.Contains(afterItem.Provenance, "bounded-backfill-metadata-rev") {
 		t.Fatalf("updated item = %+v, want persisted success evidence", afterItem)
 	}
 }
@@ -877,34 +877,34 @@ func TestStateOwnershipRegistryGovernsBackupExclusionsAndReset(t *testing.T) {
 		}
 		content := "state-" + e.Name
 		if e.Name == stateinventory.RootSecrets {
-			content = "ta-fixture-secret-value"
+			content = "backup-ownership-secret-value"
 		}
 		if err := os.WriteFile(filepath.Join(p, "marker"), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	jobDir := filepath.Join(state, stateinventory.RootJobs, "ta-fixture-job")
+	jobDir := filepath.Join(state, stateinventory.RootJobs, "backup-ownership-job")
 	if err := os.MkdirAll(filepath.Join(jobDir, "secrets"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(jobDir, "job.json"), []byte(`{"id":"ta-fixture-job"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(jobDir, "job.json"), []byte(`{"id":"backup-ownership-job"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(jobDir, "secrets", "0"), []byte("ta-fixture-secret-value"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(jobDir, "secrets", "0"), []byte("backup-ownership-secret-value"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	if undeclared, err := findUndeclaredStateRoots(state); err != nil || len(undeclared) != 0 {
 		t.Fatalf("declared state roots flagged: %v (err %v)", undeclared, err)
 	}
-	if err := os.MkdirAll(filepath.Join(state, "ta-fixture-undeclared-state"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(state, "backup-ownership-undeclared-state"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if undeclared, err := findUndeclaredStateRoots(state); err != nil || len(undeclared) != 1 ||
-		!strings.Contains(undeclared[0], "ta-fixture-undeclared-state") {
+		!strings.Contains(undeclared[0], "backup-ownership-undeclared-state") {
 		t.Fatalf("undeclared state root detection = %v (err %v), want the synthetic root flagged", undeclared, err)
 	}
-	if err := os.RemoveAll(filepath.Join(state, "ta-fixture-undeclared-state")); err != nil {
+	if err := os.RemoveAll(filepath.Join(state, "backup-ownership-undeclared-state")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -930,19 +930,19 @@ func TestStateOwnershipRegistryGovernsBackupExclusionsAndReset(t *testing.T) {
 	if _, ok := files["backfills/marker"]; !ok {
 		t.Fatal("backup archive missing declared authoritative backfills root")
 	}
-	if _, ok := files["jobs/ta-fixture-job/job.json"]; !ok {
+	if _, ok := files["jobs/backup-ownership-job/job.json"]; !ok {
 		t.Fatal("backup archive missing authoritative job record")
 	}
 	for _, forbidden := range []string{
 		"secrets/marker", "replay-dedup/marker", "indexes/marker",
-		"registry", "peers", "jobs/ta-fixture-job/secrets/0",
+		"registry", "peers", "jobs/backup-ownership-job/secrets/0",
 	} {
 		if _, ok := files[forbidden]; ok {
 			t.Errorf("backup archive included excluded path %q", forbidden)
 		}
 	}
 	for rel, data := range files {
-		if strings.Contains(string(data), "ta-fixture-secret-value") {
+		if strings.Contains(string(data), "backup-ownership-secret-value") {
 			t.Fatalf("backup archive entry %q leaked secret material", rel)
 		}
 	}

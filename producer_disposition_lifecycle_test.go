@@ -16,7 +16,7 @@ import (
 	"sandman/internal/disposition"
 )
 
-func a6DispositionRecord(t *testing.T, repo, commitID, jobID string, inputCommits []string, completeness, pub, lifecycle, code string, blocking []string) *disposition.Record {
+func dispositionLifecycleRecord(t *testing.T, repo, commitID, jobID string, inputCommits []string, completeness, pub, lifecycle, code string, blocking []string) *disposition.Record {
 	t.Helper()
 	if blocking == nil {
 		blocking = []string{}
@@ -79,7 +79,7 @@ func a6DispositionRecord(t *testing.T, repo, commitID, jobID string, inputCommit
 	return rec
 }
 
-func a6Commit(t *testing.T, d *daemon, repo, branch string, files map[string]string, managedJobID string) client.Commit {
+func dispositionTestCommit(t *testing.T, d *daemon, repo, branch string, files map[string]string, managedJobID string) client.Commit {
 	t.Helper()
 	var cm client.Commit
 	var err error
@@ -108,7 +108,7 @@ func a6Commit(t *testing.T, d *daemon, repo, branch string, files map[string]str
 	return fin
 }
 
-func a6WriteRawJob(t *testing.T, d *daemon, rec *jobRec) {
+func writeRawJobRecord(t *testing.T, d *daemon, rec *jobRec) {
 	t.Helper()
 	dir := d.jobDir(rec.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -124,7 +124,7 @@ func a6WriteRawJob(t *testing.T, d *daemon, rec *jobRec) {
 	d.clearJobIndex()
 }
 
-func a6LoadDisposition(t *testing.T, d *daemon, repo, commitID, jobID string) (*disposition.Record, []byte) {
+func loadProducerDispositionForTest(t *testing.T, d *daemon, repo, commitID, jobID string) (*disposition.Record, []byte) {
 	t.Helper()
 	rec, raw, err := d.loadJobProducerDisposition(repo, commitID, jobID)
 	if err != nil {
@@ -133,15 +133,15 @@ func a6LoadDisposition(t *testing.T, d *daemon, repo, commitID, jobID string) (*
 	return rec, raw
 }
 
-func TestA6DispositionDeleteJobGuardPreservesAndMaterializesAuthority(t *testing.T) {
+func TestDispositionLifecycleDeleteJobGuardPreservesAndMaterializesAuthority(t *testing.T) {
 	t.Run("existing sealed disposition survives job deletion byte-identically", func(t *testing.T) {
 		d := newHealthTestDaemon(t)
-		cm := a6Commit(t, d, "out", defaultBranch, map[string]string{"result.txt": "kept"}, "node-0123456789ab")
+		cm := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"result.txt": "kept"}, "node-0123456789ab")
 		beforeCommit, err := d.store.LoadCommitByID(cm.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		rec := a6DispositionRecord(t, "out", cm.ID, "node-0123456789ab", nil,
+		rec := dispositionLifecycleRecord(t, "out", cm.ID, "node-0123456789ab", nil,
 			disposition.CompletenessComplete, disposition.PubPublished, disposition.LifecycleFinished,
 			"producer_complete", []string{})
 		sealed, err := d.saveProducerDisposition(rec)
@@ -153,14 +153,14 @@ func TestA6DispositionDeleteJobGuardPreservesAndMaterializesAuthority(t *testing
 			OutputCommit: cm.ID, Started: now(), ExecutionStarted: now(), Finished: now(),
 			DispositionID: rec.ID, DispositionHash: rec.RecordHash,
 		}
-		a6WriteRawJob(t, d, job)
+		writeRawJobRecord(t, d, job)
 		if err := d.deleteJob(job.ID); err != nil {
 			t.Fatalf("deleteJob: %v", err)
 		}
 		if _, err := os.Stat(d.jobDir(job.ID)); !os.IsNotExist(err) {
 			t.Fatalf("job dir survived deletion: %v", err)
 		}
-		_, after := a6LoadDisposition(t, d, "out", cm.ID, job.ID)
+		_, after := loadProducerDispositionForTest(t, d, "out", cm.ID, job.ID)
 		if !bytes.Equal(sealed, after) {
 			t.Fatal("deleteJob rewrote or truncated the sealed disposition")
 		}
@@ -179,7 +179,7 @@ func TestA6DispositionDeleteJobGuardPreservesAndMaterializesAuthority(t *testing
 		// replacement record.
 		restarted := &daemon{state: d.state, name: "restart", store: d.store, running: map[string]*runningJob{}}
 		restarted.reconcileManagedOutputCommits()
-		_, afterRestart := a6LoadDisposition(t, restarted, "out", cm.ID, job.ID)
+		_, afterRestart := loadProducerDispositionForTest(t, restarted, "out", cm.ID, job.ID)
 		if !bytes.Equal(sealed, afterRestart) {
 			t.Fatal("restart rewrote the sealed disposition")
 		}
@@ -187,19 +187,19 @@ func TestA6DispositionDeleteJobGuardPreservesAndMaterializesAuthority(t *testing
 
 	t.Run("missing disposition is materialized before job deletion", func(t *testing.T) {
 		d := newHealthTestDaemon(t)
-		cm := a6Commit(t, d, "out", defaultBranch, map[string]string{"result.txt": "kept"}, "node-0123456789ac")
+		cm := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"result.txt": "kept"}, "node-0123456789ac")
 		job := &jobRec{
 			ID: "node-0123456789ac", Pipeline: "out", State: stateSuccess,
 			OutputCommit: cm.ID, Started: now(), ExecutionStarted: now(), Finished: now(),
 		}
-		a6WriteRawJob(t, d, job)
+		writeRawJobRecord(t, d, job)
 		if _, _, err := d.loadJobProducerDisposition("out", cm.ID, job.ID); err == nil {
 			t.Fatal("fixture unexpectedly had a disposition before deletion")
 		}
 		if err := d.deleteJob(job.ID); err != nil {
 			t.Fatalf("deleteJob: %v", err)
 		}
-		rec, raw := a6LoadDisposition(t, d, "out", cm.ID, job.ID)
+		rec, raw := loadProducerDispositionForTest(t, d, "out", cm.ID, job.ID)
 		if _, err := disposition.Decode(raw); err != nil {
 			t.Fatalf("materialized disposition does not decode: %v", err)
 		}
@@ -213,15 +213,15 @@ func TestA6DispositionDeleteJobGuardPreservesAndMaterializesAuthority(t *testing
 	})
 }
 
-func TestA6RetentionAndGCPreserveDispositionAuthority(t *testing.T) {
+func TestDispositionLifecycleRetentionAndGCPreserveDispositionAuthority(t *testing.T) {
 	d := newHealthTestDaemon(t)
 	now := time.Now().UTC()
 	old := now.Add(-72 * time.Hour)
 	oldStr := old.Format(time.RFC3339Nano)
 
-	input := a6Commit(t, d, "src", defaultBranch, map[string]string{"in.txt": "input"}, "")
-	output := a6Commit(t, d, "out", defaultBranch, map[string]string{"result.txt": "output"}, "node-0123456789ad")
-	rec := a6DispositionRecord(t, "out", output.ID, "node-0123456789ad", []string{input.ID},
+	input := dispositionTestCommit(t, d, "src", defaultBranch, map[string]string{"in.txt": "input"}, "")
+	output := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"result.txt": "output"}, "node-0123456789ad")
+	rec := dispositionLifecycleRecord(t, "out", output.ID, "node-0123456789ad", []string{input.ID},
 		disposition.CompletenessComplete, disposition.PubPublished, disposition.LifecycleFinished,
 		"producer_complete", []string{})
 	sealed, err := d.saveProducerDisposition(rec)
@@ -233,7 +233,7 @@ func TestA6RetentionAndGCPreserveDispositionAuthority(t *testing.T) {
 		InputCommits: []string{input.ID}, OutputCommit: output.ID,
 		Started: oldStr, ExecutionStarted: oldStr, Finished: oldStr,
 	}
-	a6WriteRawJob(t, d, job)
+	writeRawJobRecord(t, d, job)
 	for _, sub := range []string{"in", "out", "view", "datum", "tmp"} {
 		p := filepath.Join(d.jobDir(job.ID), sub, "f")
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -291,7 +291,7 @@ func TestA6RetentionAndGCPreserveDispositionAuthority(t *testing.T) {
 	if _, err := os.Stat(d.store.ObjectPath(orphanSHA)); !os.IsNotExist(err) {
 		t.Fatalf("unreferenced orphan blob survived GC: %v", err)
 	}
-	_, after := a6LoadDisposition(t, d, "out", output.ID, job.ID)
+	_, after := loadProducerDispositionForTest(t, d, "out", output.ID, job.ID)
 	if !bytes.Equal(sealed, after) {
 		t.Fatal("retention/GC rewrote or removed the disposition")
 	}
@@ -309,11 +309,11 @@ func TestA6RetentionAndGCPreserveDispositionAuthority(t *testing.T) {
 	}
 }
 
-func TestA6UnreadableDispositionDefersBlobGCAndReports(t *testing.T) {
+func TestDispositionLifecycleUnreadableDispositionDefersBlobGCAndReports(t *testing.T) {
 	d := newHealthTestDaemon(t)
 	now := time.Now().UTC()
-	output := a6Commit(t, d, "out", defaultBranch, map[string]string{"result.txt": "output"}, "node-0123456789ae")
-	rec := a6DispositionRecord(t, "out", output.ID, "node-0123456789ae", nil,
+	output := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"result.txt": "output"}, "node-0123456789ae")
+	rec := dispositionLifecycleRecord(t, "out", output.ID, "node-0123456789ae", nil,
 		disposition.CompletenessComplete, disposition.PubPublished, disposition.LifecycleFinished,
 		"producer_complete", []string{})
 	if _, err := d.saveProducerDisposition(rec); err != nil {
@@ -372,10 +372,10 @@ func TestA6UnreadableDispositionDefersBlobGCAndReports(t *testing.T) {
 	}
 }
 
-func TestA6BackupVerifyRestoreAndMissingDispositionFailClosed(t *testing.T) {
+func TestDispositionLifecycleBackupVerifyRestoreAndMissingDispositionFailClosed(t *testing.T) {
 	d := newHealthTestDaemon(t)
-	cm := a6Commit(t, d, "out", defaultBranch, map[string]string{"result.txt": "backup-body"}, "node-0123456789af")
-	rec := a6DispositionRecord(t, "out", cm.ID, "node-0123456789af", nil,
+	cm := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"result.txt": "backup-body"}, "node-0123456789af")
+	rec := dispositionLifecycleRecord(t, "out", cm.ID, "node-0123456789af", nil,
 		disposition.CompletenessComplete, disposition.PubPublished, disposition.LifecycleFinished,
 		"producer_complete", []string{})
 	sealed, err := d.saveProducerDisposition(rec)
@@ -471,10 +471,10 @@ func TestA6BackupVerifyRestoreAndMissingDispositionFailClosed(t *testing.T) {
 	}
 }
 
-func TestA6ResetWipesDispositionsAndCorruptAborts(t *testing.T) {
+func TestDispositionLifecycleResetWipesDispositionsAndCorruptAborts(t *testing.T) {
 	d := newHealthTestDaemon(t)
-	cm := a6Commit(t, d, "out", defaultBranch, map[string]string{"result.txt": "reset-body"}, "")
-	rec := a6DispositionRecord(t, "out", cm.ID, "node-0123456789ag", nil,
+	cm := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"result.txt": "reset-body"}, "")
+	rec := dispositionLifecycleRecord(t, "out", cm.ID, "node-0123456789ag", nil,
 		disposition.CompletenessComplete, disposition.PubPublished, disposition.LifecycleFinished,
 		"producer_complete", []string{})
 	if _, err := d.saveProducerDisposition(rec); err != nil {
@@ -508,7 +508,7 @@ func TestA6ResetWipesDispositionsAndCorruptAborts(t *testing.T) {
 	}
 }
 
-func TestA6DispositionPathAndSymlinkDenied(t *testing.T) {
+func TestDispositionLifecyclePathAndSymlinkDenied(t *testing.T) {
 	d := newHealthTestDaemon(t)
 	const commitID = "0123456789abcdef"
 	if p := d.dispositionPath("out", commitID, disposition.ProducerJob, "job-1", "job-job-1.json"); p == "" {
@@ -545,7 +545,7 @@ func TestA6DispositionPathAndSymlinkDenied(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(root, linkCommit)); err != nil {
 		t.Fatal(err)
 	}
-	rec := a6DispositionRecord(t, "out", linkCommit, "job-symlink", nil,
+	rec := dispositionLifecycleRecord(t, "out", linkCommit, "job-symlink", nil,
 		disposition.CompletenessComplete, disposition.PubPublished, disposition.LifecycleFinished,
 		"producer_complete", []string{})
 	if _, err := d.saveProducerDisposition(rec); err == nil {

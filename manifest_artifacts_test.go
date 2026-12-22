@@ -216,7 +216,7 @@ func TestJobManifestDatumResultsImmutableAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := &jobRec{
-		ID: "b8-datum-job", Pipeline: "p", State: stateFailure, Reason: "datum b.txt failed",
+		ID: "datum-failure-job", Pipeline: "p", State: stateFailure, Reason: "datum b.txt failed",
 		Version: 4, SpecCommit: "spec-4", OutputCommit: "out-c1",
 		Transform:   &client.Transform{Image: "alpine"},
 		DatumIDs:    []string{"b.txt", "a.txt"},

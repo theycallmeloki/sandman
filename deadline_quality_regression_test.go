@@ -25,7 +25,7 @@ func TestDeadlineCancellationPrecedenceDeadlineDuringSlowFailingQualityCheckSett
 	}
 	c1 := ibCommit(t, st, "src", "master", map[string]string{"a.txt": "one"})
 	p := client.Pipeline{
-		Name: "c7-deadline-quality",
+		Name: "deadline-quality",
 		Transform: &client.Transform{
 			Image:      "alpine:3.21",
 			Cmd:        []string{"sh", "-c", `cat "$src/a.txt" > "$OUT/result.txt"`},
@@ -132,7 +132,7 @@ func TestDeadlineCancellationPrecedenceCancelDuringSlowQualityCheckPropagatesSet
 		t.Fatal(err)
 	}
 	p := client.Pipeline{
-		Name: "c7-cancel-quality",
+		Name: "cancel-quality",
 		Transform: &client.Transform{
 			Image: "alpine:3.21",
 			Cmd:   []string{"sh", "-c", `cat "$src/a.txt" > "$OUT/result.txt"`},

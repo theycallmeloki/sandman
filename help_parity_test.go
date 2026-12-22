@@ -1,6 +1,6 @@
 package main
 
-// CLI help parity and no-divergence tests (sandman-4c0g.5.8).
+// CLI help parity and no-divergence tests.
 //
 // The help surface is generated from the authoritative command registry and
 // rendered by main.go for StaticUsage and Cobra help. These tests exercise the

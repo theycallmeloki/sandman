@@ -1,10 +1,10 @@
 package main
 
-// Document-intelligence reference end-to-end fixture (bead sandman-p7y):
+// Document-intelligence reference end-to-end fixture:
 // exercises the committed reference dataset under examples/document-intelligence
 // through the real daemon API: search-index quality pass, quality
-// reject/quarantine on a corrupted embedding, promotion C1/C2 eligibility and
-// audit, rollback, and the live search-api serving API with atomic index
+// reject/quarantine on a corrupted embedding, promotion producer eligibility
+// and audit, rollback, and the live search-api serving API with atomic index
 // reload. Also directly exercises search-api startup/degraded/bad-index
 // behavior and endpoint contracts.
 
@@ -929,7 +929,7 @@ func TestReferenceDocumentIntelligenceQualityQuarantinePromotionRollbackServing(
 		t.Fatalf("candidate head changed on stale conflict: %+v err=%v", head, err)
 	}
 
-	// Promotion plan/apply: C1/C2 eligible producer, CAS v1 -> v2, audit chain.
+	// Promotion plan/apply: eligible producer, CAS v1 -> v2, audit chain.
 	planV2, err := c.PromotePlan(client.PromotionPlanRequest{
 		Action:           "promote",
 		Source:           "search-index@candidate",

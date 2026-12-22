@@ -1,7 +1,6 @@
 package main
 
-// Filesystem fault-injection harness for persistence regressions
-// (sandman-q9y.1.16, sandman-q9y.1.17).
+// Filesystem fault-injection harness for persistence regressions.
 //
 // The harness injects ordinary filesystem failures into a selected path
 // using only unprivileged operations that work without root:

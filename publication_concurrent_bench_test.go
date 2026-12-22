@@ -1,6 +1,6 @@
 package main
 
-// Concurrent publication benchmark (sandman-q9y.2.10).
+// Concurrent publication benchmark.
 //
 // 32 independent pipelines publish in one wave: one large-directory producer
 // and 31 small metadata producers. Each publisher has its own repository,
@@ -12,9 +12,10 @@ package main
 // were blocked behind the large one. It also verifies that every commit,
 // delivery record, and downstream job exists exactly once.
 //
-// This is the CURRENT post-A9 baseline (A9 locking landed in c839d06). The
-// historical pre-A9 daemon-wide publicationOpenMu is comparison context in
-// docs/contributing/benchmarks.md only; it is not measured by this benchmark.
+// This is the current lock-scoped publication baseline (per-key locking
+// landed in c839d06). The historical daemon-wide publicationOpenMu is
+// comparison context in docs/contributing/benchmarks.md only; it is not
+// measured by this benchmark.
 //
 // Focused run:
 //

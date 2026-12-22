@@ -9,10 +9,10 @@ import (
 	"sandman/client"
 )
 
-// TestEgressPolicyGuardHistoricalSkipsAndLiveWrites pins the B2 egress
-// guard: a historical policy never clears or replaces a live external
-// destination (even an invalid policy is refused explicitly), while normal
-// live policy behavior is preserved.
+// TestEgressPolicyGuardHistoricalSkipsAndLiveWrites pins the historical
+// backfill egress guard: a historical policy never clears or replaces a live
+// external destination (even an invalid policy is refused explicitly), while
+// normal live policy behavior is preserved.
 func TestEgressPolicyGuardHistoricalSkipsAndLiveWrites(t *testing.T) {
 	d, st, _ := rpNewDaemon(t)
 	if err := st.CreateRepo("outrepo"); err != nil {

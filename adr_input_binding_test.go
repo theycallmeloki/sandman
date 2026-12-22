@@ -1,8 +1,8 @@
 package main
 
 // ADR contract tests for docs/adr/0001-input-binding-late-binding-replay.md
-// (sandman-q9y.4.7): bindings freeze at request creation with watched branch
-// identity, explicit empty is final, replay uses recorded identity without
+// bindings freeze at request creation with watched branch identity, explicit
+// empty is final, replay uses recorded identity without
 // mutating the original manifest. These exercise the documented contract
 // directly without a daemon process or root privileges.
 

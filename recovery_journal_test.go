@@ -46,7 +46,7 @@ func restartPublicationDaemon(t *testing.T, stateDir string) *daemon {
 	t.Helper()
 	return &daemon{
 		state:   stateDir,
-		name:    "p2-restarted",
+		name:    "journal-restarted",
 		store:   store.New(filepath.Join(stateDir, "store")),
 		runner:  &processRunner{},
 		running: map[string]*runningJob{},
@@ -330,7 +330,7 @@ func restartTransactionDaemon(t *testing.T, old *daemon, restartTickers bool) *d
 	t.Helper()
 	d := &daemon{
 		state:   old.state,
-		name:    "p2-tx-restarted",
+		name:    "journal-tx-restarted",
 		store:   store.New(old.state),
 		runner:  &processRunner{},
 		running: map[string]*runningJob{},

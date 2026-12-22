@@ -449,8 +449,8 @@ func TestPromotionManagedDispositionEligibilityMatrix(t *testing.T) {
 					}
 					t.Fatalf("plan evidence missing reason %q: %s", c.wantReason, strings.Join(evidence, " | "))
 				}
-				// Prior C1 producer check schema and evidence are preserved for
-				// every blocked durable disposition state.
+				// Producer check schema and evidence are preserved for every
+				// blocked durable disposition state.
 				wantStatus := promotion.OutcomeUnavailable
 				if c.wantBlocking == "validation_failed" {
 					wantStatus = promotion.OutcomeFailed
@@ -464,7 +464,7 @@ func TestPromotionManagedDispositionEligibilityMatrix(t *testing.T) {
 					(check.Evidence.DispositionID != disp.ID || check.Evidence.DispositionHash != disp.RecordHash) {
 					t.Fatalf("producer check evidence lost disposition anchors: %+v", check.Evidence)
 				}
-				// Prior C1 JSON contract remains stable.
+				// Producer plan JSON contract remains stable.
 				planDoc := promotionTestReportMap(t, plan)
 				provDoc, ok := planDoc["provenance"].(map[string]any)
 				if !ok {
@@ -549,8 +549,8 @@ func TestPromotionManagedDispositionOverrideAndPolicy(t *testing.T) {
 		}
 		dispositionApplyRefused(t, f.h, source, "data@production", f.base, "override-require-key", "validation_failed")
 
-		// Prior C1 audited override assertions: invalid actor/reason refused at
-		// plan and apply before audit reservation or mutation.
+		// Audited override assertions: invalid actor/reason refused at plan and
+		// apply before audit reservation or mutation.
 		for _, overrideBody := range []any{
 			map[string]any{"actor": "release-eng", "reason": "   "},
 			map[string]any{"actor": "", "reason": "emergency recovery"},
@@ -707,10 +707,10 @@ func TestPromotionManagedDispositionOverrideAndPolicy(t *testing.T) {
 }
 
 func TestPromotionManagedDispositionDeletionDoesNotImproveEligibility(t *testing.T) {
-	// A10 deletion/bypass coverage: the prior C1 deletion assertions (output
-	// revision record/content, destination head, plan/apply refusal and
-	// producer failed/partial evidence) are retained alongside durable
-	// disposition identity and job-record-unavailable projection.
+	// Deletion/bypass coverage: output revision record/content, destination
+	// head, plan/apply refusal and producer failed/partial evidence are
+	// retained alongside durable disposition identity and
+	// job-record-unavailable projection.
 	f := newPromotionDispositionFixture(t)
 	jobID := "job-delete-partial"
 	commitID := f.managedCommit(t, jobID, "train", "retained")

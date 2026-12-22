@@ -527,9 +527,9 @@ Enforced by: `TestPublicationCrashHarnessStopsAtEveryBoundary`,
 (including `TestTriggerDurabilityWriteFailureDoesNotDebit` and
 `TestTriggerDurabilityFailedDeliveryRetainsPending`),
 `TestPublicationCrash*`, `TestInterruptedDeliverySkipsAlreadySpawnedPipelines`,
-`TestMidFlightJobRecordedFailedOnRestart`, `TestP2OrphanFinishedCommitSurfaced`,
-`TestP2PublicationJournalResume`, and
-`TestP2PublicationJournalCrashBeforeIntent`. Backup/restore recovery is
+`TestMidFlightJobRecordedFailedOnRestart`, `TestRecoveryJournalOrphanFinishedCommitSurfaced`,
+`TestRecoveryJournalPublicationResume`, and
+`TestRecoveryJournalCrashBeforeIntent`. Backup/restore recovery is
 enforced by `TestBackupTarRoundTrip` (`internal/store/backup_test.go`),
 `TestBackupExcludesSecrets`, `TestBackupManifestIncludesRecoveryState`,
  `TestBackupVerifyDetectsCorruptAndMissingEntries`, and
@@ -1694,12 +1694,12 @@ Enforced by: `TestProducerDispositionSuccessPublishesCompleteRecord`,
 `TestProducerDeletionCannotBypassPromotionValidation`,
 `TestProducerDispositionPromotionInvariantMatrix`,
 `TestProducerDispositionPromotionInvariantLegacyBackfill`,
-`TestA6DispositionDeleteJobGuardPreservesAndMaterializesAuthority`,
-`TestA6RetentionAndGCPreserveDispositionAuthority`,
-`TestA6UnreadableDispositionDefersBlobGCAndReports`,
-`TestA6BackupVerifyRestoreAndMissingDispositionFailClosed`,
-`TestA6ResetWipesDispositionsAndCorruptAborts`,
-`TestA6DispositionPathAndSymlinkDenied`,
+`TestDispositionLifecycleDeleteJobGuardPreservesAndMaterializesAuthority`,
+`TestDispositionLifecycleRetentionAndGCPreserveDispositionAuthority`,
+`TestDispositionLifecycleUnreadableDispositionDefersBlobGCAndReports`,
+`TestDispositionLifecycleBackupVerifyRestoreAndMissingDispositionFailClosed`,
+`TestDispositionLifecycleResetWipesDispositionsAndCorruptAborts`,
+`TestDispositionLifecyclePathAndSymlinkDenied`,
 `TestSemanticVerifierValidatesDispositions`,
 `TestProducerDispositionDeleteJobGuardAndStateRoot`,
 `TestProducerDispositionInspectionDeletedJobSurvival`,

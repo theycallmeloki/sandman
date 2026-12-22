@@ -144,7 +144,7 @@ func TestIndexScalingPipelineSubscriberIndexNestedAndLifecycle(t *testing.T) {
 
 	nested := &pipelineRec{
 		Pipeline: client.Pipeline{
-			Name: "p2-nested",
+			Name: "nested-subscriber",
 			Input: &client.Input{Cross: []client.Input{
 				{Union: []client.Input{
 					{Name: "alpha", Repo: "alpha", Branch: "master", Glob: "/*"},
@@ -159,25 +159,25 @@ func TestIndexScalingPipelineSubscriberIndexNestedAndLifecycle(t *testing.T) {
 	if err := d.savePipeline(nested); err != nil {
 		t.Fatal(err)
 	}
-	if got := pipelineSubscribers(d, "alpha", "master"); !reflect.DeepEqual(got, []string{"p2-nested"}) {
-		t.Fatalf("alpha@master subscribers = %v, want [p2-nested]", got)
+	if got := pipelineSubscribers(d, "alpha", "master"); !reflect.DeepEqual(got, []string{"nested-subscriber"}) {
+		t.Fatalf("alpha@master subscribers = %v, want [nested-subscriber]", got)
 	}
-	if got := pipelineSubscribers(d, "beta", "dev"); !reflect.DeepEqual(got, []string{"p2-nested"}) {
-		t.Fatalf("beta@dev subscribers = %v, want [p2-nested]", got)
+	if got := pipelineSubscribers(d, "beta", "dev"); !reflect.DeepEqual(got, []string{"nested-subscriber"}) {
+		t.Fatalf("beta@dev subscribers = %v, want [nested-subscriber]", got)
 	}
-	if got := pipelineSubscribers(d, "gamma", "main"); !reflect.DeepEqual(got, []string{"p2-nested"}) {
-		t.Fatalf("gamma@main subscribers = %v, want [p2-nested]", got)
+	if got := pipelineSubscribers(d, "gamma", "main"); !reflect.DeepEqual(got, []string{"nested-subscriber"}) {
+		t.Fatalf("gamma@main subscribers = %v, want [nested-subscriber]", got)
 	}
 	if got := pipelineSubscribers(d, "alpha", "dev"); len(got) != 0 {
 		t.Fatalf("alpha@dev subscribers = %v, want none", got)
 	}
-	if got := pipelineSubscriberPositions(t, d, "alpha", "master", "p2-nested"); !reflect.DeepEqual(got, []int{0}) {
+	if got := pipelineSubscriberPositions(t, d, "alpha", "master", "nested-subscriber"); !reflect.DeepEqual(got, []int{0}) {
 		t.Fatalf("alpha@master positions = %v, want [0]", got)
 	}
-	if got := pipelineSubscriberPositions(t, d, "beta", "dev", "p2-nested"); !reflect.DeepEqual(got, []int{1}) {
+	if got := pipelineSubscriberPositions(t, d, "beta", "dev", "nested-subscriber"); !reflect.DeepEqual(got, []int{1}) {
 		t.Fatalf("beta@dev positions = %v, want [1]", got)
 	}
-	if got := pipelineSubscriberPositions(t, d, "gamma", "main", "p2-nested"); !reflect.DeepEqual(got, []int{3}) {
+	if got := pipelineSubscriberPositions(t, d, "gamma", "main", "nested-subscriber"); !reflect.DeepEqual(got, []int{3}) {
 		t.Fatalf("gamma@main positions = %v, want [3]", got)
 	}
 
@@ -189,8 +189,8 @@ func TestIndexScalingPipelineSubscriberIndexNestedAndLifecycle(t *testing.T) {
 		t.Fatalf("a freshly constructed index already holds subscribers %v", got)
 	}
 	d2.rebuildPipelineSubscriberIndex()
-	if got := pipelineSubscribers(d2, "alpha", "master"); !reflect.DeepEqual(got, []string{"p2-nested"}) {
-		t.Fatalf("rebuilt alpha@master subscribers = %v, want [p2-nested]", got)
+	if got := pipelineSubscribers(d2, "alpha", "master"); !reflect.DeepEqual(got, []string{"nested-subscriber"}) {
+		t.Fatalf("rebuilt alpha@master subscribers = %v, want [nested-subscriber]", got)
 	}
 
 	// A branch change on an update moves the subscription; the other
@@ -202,11 +202,11 @@ func TestIndexScalingPipelineSubscriberIndexNestedAndLifecycle(t *testing.T) {
 	if got := pipelineSubscribers(d, "alpha", "master"); len(got) != 0 {
 		t.Fatalf("after the branch update alpha@master subscribers = %v, want none", got)
 	}
-	if got := pipelineSubscribers(d, "alpha", "release"); !reflect.DeepEqual(got, []string{"p2-nested"}) {
-		t.Fatalf("after the branch update alpha@release subscribers = %v, want [p2-nested]", got)
+	if got := pipelineSubscribers(d, "alpha", "release"); !reflect.DeepEqual(got, []string{"nested-subscriber"}) {
+		t.Fatalf("after the branch update alpha@release subscribers = %v, want [nested-subscriber]", got)
 	}
-	if got := pipelineSubscribers(d, "beta", "dev"); !reflect.DeepEqual(got, []string{"p2-nested"}) {
-		t.Fatalf("after the branch update beta@dev subscribers = %v, want [p2-nested]", got)
+	if got := pipelineSubscribers(d, "beta", "dev"); !reflect.DeepEqual(got, []string{"nested-subscriber"}) {
+		t.Fatalf("after the branch update beta@dev subscribers = %v, want [nested-subscriber]", got)
 	}
 
 	// Stop removes the pipeline; start restores it.
@@ -221,12 +221,12 @@ func TestIndexScalingPipelineSubscriberIndexNestedAndLifecycle(t *testing.T) {
 	if err := d.savePipeline(nested); err != nil {
 		t.Fatal(err)
 	}
-	if got := pipelineSubscribers(d, "alpha", "release"); !reflect.DeepEqual(got, []string{"p2-nested"}) {
+	if got := pipelineSubscribers(d, "alpha", "release"); !reflect.DeepEqual(got, []string{"nested-subscriber"}) {
 		t.Fatalf("a restarted pipeline is not a subscriber: %v", got)
 	}
 
 	// Delete releases every key.
-	if err := d.deletePipeline("p2-nested", true, true); err != nil {
+	if err := d.deletePipeline("nested-subscriber", true, true); err != nil {
 		t.Fatalf("delete pipeline: %v", err)
 	}
 	for _, key := range [][2]string{{"alpha", "release"}, {"beta", "dev"}, {"gamma", "main"}} {
@@ -242,20 +242,20 @@ func TestIndexScalingPipelineSubscriberIndexNestedAndLifecycle(t *testing.T) {
 func TestIndexScalingTriggerDispatchUsesSubscriberIndex(t *testing.T) {
 	dir := t.TempDir()
 	st := store.New(filepath.Join(dir, "store"))
-	if err := st.CreateRepo("p2-want"); err != nil {
+	if err := st.CreateRepo("subscriber-source"); err != nil {
 		t.Fatal(err)
 	}
-	cm := commitIndexScalingRevision(t, st, "p2-want", "master", "in.txt", "x\n")
+	cm := commitIndexScalingRevision(t, st, "subscriber-source", "master", "in.txt", "x\n")
 	d := &daemon{state: dir, store: st, runner: &blockingRunner{}, running: map[string]*runningJob{}}
 	defer cleanupIndexScalingJobs(t, d)
 
 	for i := range 300 {
-		name := fmt.Sprintf("p2-fleet-%03d", i)
+		name := fmt.Sprintf("fleet-%03d", i)
 		rec := &pipelineRec{
 			Pipeline: client.Pipeline{
 				Name:      name,
 				Transform: &client.Transform{Image: "alpine", Cmd: []string{"sh", "-c", "true"}},
-				Input:     &client.Input{Name: "other", Repo: "p2-other", Branch: "master", Glob: "/*"},
+				Input:     &client.Input{Name: "other", Repo: "fleet-other", Branch: "master", Glob: "/*"},
 			},
 			State:   stateRunning,
 			Version: 1,
@@ -266,9 +266,9 @@ func TestIndexScalingTriggerDispatchUsesSubscriberIndex(t *testing.T) {
 	}
 	sub := &pipelineRec{
 		Pipeline: client.Pipeline{
-			Name:      "p2-sub",
+			Name:      "subscriber-pipeline",
 			Transform: &client.Transform{Image: "alpine", Cmd: []string{"sh", "-c", "true"}},
-			Input:     &client.Input{Name: "want", Repo: "p2-want", Branch: "master", Glob: "/*"},
+			Input:     &client.Input{Name: "want", Repo: "subscriber-source", Branch: "master", Glob: "/*"},
 		},
 		State:   stateRunning,
 		Version: 1,
@@ -277,15 +277,15 @@ func TestIndexScalingTriggerDispatchUsesSubscriberIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := pipelineSubscribers(d, "p2-want", "master"); !reflect.DeepEqual(got, []string{"p2-sub"}) {
-		t.Fatalf("p2-want@master subscribers = %v, want only [p2-sub]", got)
+	if got := pipelineSubscribers(d, "subscriber-source", "master"); !reflect.DeepEqual(got, []string{"subscriber-pipeline"}) {
+		t.Fatalf("subscriber-source@master subscribers = %v, want only [subscriber-pipeline]", got)
 	}
 	d.triggerForCommit(cm)
-	if !d.hasRunningJobWithInputs("p2-sub", []client.Commit{{ID: cm.ID}}) {
+	if !d.hasRunningJobWithInputs("subscriber-pipeline", []client.Commit{{ID: cm.ID}}) {
 		t.Fatal("the subscribed pipeline did not receive a job")
 	}
 	jobs := d.mustListJobs()
-	if len(jobs) != 1 || jobs[0].Pipeline != "p2-sub" {
+	if len(jobs) != 1 || jobs[0].Pipeline != "subscriber-pipeline" {
 		t.Fatalf("dispatch spawned %v; want exactly the subscriber's job", jobs)
 	}
 }
@@ -299,16 +299,16 @@ func TestIndexScalingTriggerDispatchUsesSubscriberIndex(t *testing.T) {
 func TestIndexScalingDispatchIgnores100kHistoricalJobs(t *testing.T) {
 	dir := t.TempDir()
 	st := store.New(filepath.Join(dir, "store"))
-	if err := st.CreateRepo("p2-scale"); err != nil {
+	if err := st.CreateRepo("scale-source"); err != nil {
 		t.Fatal(err)
 	}
-	cm := commitIndexScalingRevision(t, st, "p2-scale", "master", "in.txt", "x\n")
+	cm := commitIndexScalingRevision(t, st, "scale-source", "master", "in.txt", "x\n")
 
 	sub := &pipelineRec{
 		Pipeline: client.Pipeline{
-			Name:      "p2-scale-sub",
+			Name:      "scale-subscriber",
 			Transform: &client.Transform{Image: "alpine", Cmd: []string{"sh", "-c", "true"}},
-			Input:     &client.Input{Name: "scale", Repo: "p2-scale", Branch: "master", Glob: "/*"},
+			Input:     &client.Input{Name: "scale", Repo: "scale-source", Branch: "master", Glob: "/*"},
 		},
 		State:   stateRunning,
 		Version: 1,
@@ -330,7 +330,7 @@ func TestIndexScalingDispatchIgnores100kHistoricalJobs(t *testing.T) {
 	}
 	tmpl := filepath.Join(dir, "hist-template.json")
 	hist, err := json.Marshal(&jobRec{
-		ID: "p2-hist", Pipeline: "p2-scale-sub", State: stateSuccess,
+		ID: "historical-job", Pipeline: "scale-subscriber", State: stateSuccess,
 		InputCommits: []string{cm.ID}, Started: now(), Finished: now(),
 	})
 	if err != nil {
@@ -341,7 +341,7 @@ func TestIndexScalingDispatchIgnores100kHistoricalJobs(t *testing.T) {
 	}
 	const historical = 100000
 	for i := range historical {
-		jobDir := filepath.Join(jobsRoot, fmt.Sprintf("p2-hist-%06d", i))
+		jobDir := filepath.Join(jobsRoot, fmt.Sprintf("historical-job-%06d", i))
 		if err := os.Mkdir(jobDir, 0o755); err != nil {
 			t.Fatalf("mkdir historical job %d: %v", i, err)
 		}
@@ -368,7 +368,7 @@ func TestIndexScalingDispatchIgnores100kHistoricalJobs(t *testing.T) {
 	if elapsed > 5*time.Second {
 		t.Fatalf("dispatch over 100k historical jobs took %s", elapsed)
 	}
-	if !d.hasRunningJobWithInputs("p2-scale-sub", []client.Commit{{ID: cm.ID}}) {
+	if !d.hasRunningJobWithInputs("scale-subscriber", []client.Commit{{ID: cm.ID}}) {
 		t.Fatal("terminal historical job records suppressed the real dispatch (duplicate check scanned history)")
 	}
 }

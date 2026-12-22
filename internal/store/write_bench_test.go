@@ -1,6 +1,6 @@
 package store
 
-// Focused benchmark for open-commit write amplification (sandman-9j9.4.19).
+// Focused benchmark for open-commit write amplification.
 //
 // Each operation opens one commit in the last of the configured repositories
 // and writes `files` files through OverwriteFile. The commit record is

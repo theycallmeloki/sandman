@@ -1,7 +1,6 @@
 package main
 
-// Metadata migration fixtures and previous-release compatibility tests
-// (sandman-9j9.2.18-.20).
+// Metadata migration fixtures and previous-release compatibility tests.
 //
 // Fixtures under testdata/migrations are deterministic reconstructions of the
 // on-disk formats documented by the tagged releases (provenance.json records

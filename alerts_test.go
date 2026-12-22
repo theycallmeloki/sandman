@@ -361,7 +361,7 @@ func TestMetricsOperationalAlertsGaugesAndNoSecretLeak(t *testing.T) {
 	}
 
 	now := time.Now().UTC()
-	const secretValue = "metrics-alert-secret-q9y"
+	const secretValue = "metrics-alert-secret-value"
 	d := newHealthTestDaemon(t)
 	d.metrics.observe("repos.create", 0.001, false)
 	d.recordBackupSuccess(now.Format(time.RFC3339Nano))

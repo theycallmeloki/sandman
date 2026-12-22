@@ -23,7 +23,7 @@ func TestManagedOutputCommitLifecycleRejectedQualityJobAbandonsManagedOutputComm
 		t.Fatal(err)
 	}
 	c1 := ibCommit(t, st, "src", "master", map[string]string{"a.txt": "one"})
-	p := qualityTestPipeline("c8-reject", `{
+	p := qualityTestPipeline("quality-reject", `{
 		"minFiles": 1,
 		"requiredPaths": ["missing.txt"],
 		"quarantine": {"onFailure": "fail"}
@@ -78,7 +78,7 @@ func TestManagedOutputCommitLifecycleRejectedQualityJobAbandonsManagedOutputComm
 func newLifecycleRestartDaemon(dir string) *daemon {
 	return &daemon{
 		state:   dir,
-		name:    "c8-restart",
+		name:    "lifecycle-restart",
 		store:   store.New(filepath.Join(dir, "store")),
 		runner:  &processRunner{},
 		running: map[string]*runningJob{},

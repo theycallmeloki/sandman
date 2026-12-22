@@ -33,8 +33,8 @@ func mustSaveDisposition(t *testing.T, d *daemon, rec *disposition.Record) {
 
 func TestDiagnosticsDistinguishManualFromManagedMissing(t *testing.T) {
 	d := newHealthTestDaemon(t)
-	manual := a6Commit(t, d, "manual-repo", defaultBranch, map[string]string{"a.txt": "manual"}, "")
-	managed := a6Commit(t, d, "out", defaultBranch, map[string]string{"r.txt": "managed"}, "job-managed-missing-1")
+	manual := dispositionTestCommit(t, d, "manual-repo", defaultBranch, map[string]string{"a.txt": "manual"}, "")
+	managed := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"r.txt": "managed"}, "job-managed-missing-1")
 
 	diag := d.dispositionDiagnostics()
 	if !diag.Known {
@@ -83,19 +83,19 @@ func TestDiagnosticsDistinguishManualFromManagedMissing(t *testing.T) {
 
 func TestHealthDispositionDiagnosticsStatesAndRemediation(t *testing.T) {
 	d := newHealthTestDaemon(t)
-	complete := a6Commit(t, d, "out", defaultBranch, map[string]string{"r.txt": "complete"}, "job-complete-1")
-	mustSaveDisposition(t, d, a6DispositionRecord(t, "out", complete.ID, "job-complete-1", nil,
+	complete := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"r.txt": "complete"}, "job-complete-1")
+	mustSaveDisposition(t, d, dispositionLifecycleRecord(t, "out", complete.ID, "job-complete-1", nil,
 		disposition.CompletenessComplete, disposition.PubPublished, disposition.LifecycleFinished,
 		"producer_complete", nil))
 
-	unknown := a6Commit(t, d, "out", defaultBranch, map[string]string{"r.txt": "unknown"}, "job-unknown-1")
-	mustSaveDisposition(t, d, a6DispositionRecord(t, "out", unknown.ID, "job-unknown-1", nil,
+	unknown := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"r.txt": "unknown"}, "job-unknown-1")
+	mustSaveDisposition(t, d, dispositionLifecycleRecord(t, "out", unknown.ID, "job-unknown-1", nil,
 		disposition.CompletenessUnknown, disposition.PubUnknown, disposition.LifecycleUnknown,
 		"producer_record_deleted", []string{"producer_disposition_unknown", "producer_record_deleted"}))
 
-	missing := a6Commit(t, d, "out", defaultBranch, map[string]string{"r.txt": "missing"}, "job-missing-1")
+	missing := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"r.txt": "missing"}, "job-missing-1")
 
-	corrupt := a6Commit(t, d, "out", defaultBranch, map[string]string{"r.txt": "corrupt"}, "job-corrupt-1")
+	corrupt := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"r.txt": "corrupt"}, "job-corrupt-1")
 	const opaqueMarker = "opaque-private-body-marker-4c9a"
 	writeRawDispositionFile(t, d, corrupt.ID, "job-job-corrupt-1.json",
 		`{"schemaVersion":1,"broken":true,"marker":"`+opaqueMarker+`"`)
@@ -171,7 +171,7 @@ func TestDiagnosticsBoundedAndRedacted(t *testing.T) {
 	const count = dispositionDiagnosticSampleLimit + 4
 	for i := range count {
 		jobID := "job-missing-" + string(rune('a'+i%26)) + "-" + string(rune('0'+i/26))
-		a6Commit(t, d, "out", defaultBranch, map[string]string{"r.txt": jobID}, jobID)
+		dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"r.txt": jobID}, jobID)
 	}
 	diag := d.dispositionDiagnostics()
 	if diag.Missing != count {
@@ -195,8 +195,8 @@ func TestDiagnosticsBoundedAndRedacted(t *testing.T) {
 
 func TestDiagnosticsSuggestBackfillOrRestoreNotDeletion(t *testing.T) {
 	d := newHealthTestDaemon(t)
-	a6Commit(t, d, "out", defaultBranch, map[string]string{"r.txt": "missing"}, "job-missing-remediation")
-	corrupt := a6Commit(t, d, "out", defaultBranch, map[string]string{"r.txt": "corrupt"}, "job-corrupt-remediation")
+	dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"r.txt": "missing"}, "job-missing-remediation")
+	corrupt := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"r.txt": "corrupt"}, "job-corrupt-remediation")
 	writeRawDispositionFile(t, d, corrupt.ID, "job-job-corrupt-remediation.json", "{not json")
 
 	diag := d.dispositionDiagnostics()
@@ -235,11 +235,11 @@ func TestDiagnosticsSuggestBackfillOrRestoreNotDeletion(t *testing.T) {
 
 func TestDiagnosticsHealthyFixtureNoNoise(t *testing.T) {
 	d := newHealthTestDaemon(t)
-	healthy := a6Commit(t, d, "out", defaultBranch, map[string]string{"r.txt": "ok"}, "job-healthy-1")
-	mustSaveDisposition(t, d, a6DispositionRecord(t, "out", healthy.ID, "job-healthy-1", nil,
+	healthy := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"r.txt": "ok"}, "job-healthy-1")
+	mustSaveDisposition(t, d, dispositionLifecycleRecord(t, "out", healthy.ID, "job-healthy-1", nil,
 		disposition.CompletenessComplete, disposition.PubPublished, disposition.LifecycleFinished,
 		"producer_complete", nil))
-	manual := a6Commit(t, d, "manual-repo", defaultBranch, map[string]string{"a.txt": "manual"}, "")
+	manual := dispositionTestCommit(t, d, "manual-repo", defaultBranch, map[string]string{"a.txt": "manual"}, "")
 	_ = manual
 
 	rep, err := d.healthReport(time.Now().UTC())
@@ -259,8 +259,8 @@ func TestDiagnosticsHealthyFixtureNoNoise(t *testing.T) {
 
 func TestStorageReportsDispositionRoot(t *testing.T) {
 	d := newHealthTestDaemon(t)
-	cm := a6Commit(t, d, "out", defaultBranch, map[string]string{"r.txt": "stored"}, "job-storage-1")
-	rec := a6DispositionRecord(t, "out", cm.ID, "job-storage-1", nil,
+	cm := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"r.txt": "stored"}, "job-storage-1")
+	rec := dispositionLifecycleRecord(t, "out", cm.ID, "job-storage-1", nil,
 		disposition.CompletenessComplete, disposition.PubPublished, disposition.LifecycleFinished,
 		"producer_complete", nil)
 	mustSaveDisposition(t, d, rec)
@@ -291,7 +291,7 @@ func TestDeepCheckAndHealthAgreeOnDispositionStates(t *testing.T) {
 	// Deep check remains the violation gate: missing/corrupt records fail it,
 	// while health reports actionable warnings without breaking healthy state.
 	d := newHealthTestDaemon(t)
-	missing := a6Commit(t, d, "out", defaultBranch, map[string]string{"r.txt": "missing"}, "job-deep-missing-1")
+	missing := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"r.txt": "missing"}, "job-deep-missing-1")
 	_ = missing
 	rep, err := d.healthReport(time.Now().UTC())
 	if err != nil {
@@ -302,7 +302,7 @@ func TestDeepCheckAndHealthAgreeOnDispositionStates(t *testing.T) {
 	}
 	// A manual-only repository is clean for both surfaces.
 	d2 := newHealthTestDaemon(t)
-	a6Commit(t, d2, "manual-repo", defaultBranch, map[string]string{"a.txt": "manual"}, "")
+	dispositionTestCommit(t, d2, "manual-repo", defaultBranch, map[string]string{"a.txt": "manual"}, "")
 	rep2, err := d2.healthReport(time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
@@ -317,7 +317,7 @@ func TestHealthDispositionUnverifiedStatesAndConflicts(t *testing.T) {
 	d := newHealthTestDaemon(t)
 
 	// Unsupported schema record.
-	unsupported := a6Commit(t, d, "out", defaultBranch, map[string]string{"r.txt": "unsupported"}, "job-unsupported-1")
+	unsupported := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"r.txt": "unsupported"}, "job-unsupported-1")
 	writeRawDispositionFile(t, d, unsupported.ID, "job-job-unsupported-1.json", `{"schemaVersion":2}`)
 
 	// Lifecycle mismatch: a published/complete record on an abandoned commit.
@@ -331,17 +331,17 @@ func TestHealthDispositionUnverifiedStatesAndConflicts(t *testing.T) {
 	if _, err := d.store.AbandonManagedCommit(abandoned.ID, "test abandon"); err != nil {
 		t.Fatal(err)
 	}
-	mustSaveDisposition(t, d, a6DispositionRecord(t, "out", abandoned.ID, "job-lifecycle-1", nil,
+	mustSaveDisposition(t, d, dispositionLifecycleRecord(t, "out", abandoned.ID, "job-lifecycle-1", nil,
 		disposition.CompletenessComplete, disposition.PubPublished, disposition.LifecycleFinished,
 		"producer_complete", nil))
 
 	// Job disposition anchor conflict.
-	conflict := a6Commit(t, d, "out", defaultBranch, map[string]string{"r.txt": "conflict"}, "job-anchor-1")
-	rec := a6DispositionRecord(t, "out", conflict.ID, "job-anchor-1", nil,
+	conflict := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"r.txt": "conflict"}, "job-anchor-1")
+	rec := dispositionLifecycleRecord(t, "out", conflict.ID, "job-anchor-1", nil,
 		disposition.CompletenessComplete, disposition.PubPublished, disposition.LifecycleFinished,
 		"producer_complete", nil)
 	mustSaveDisposition(t, d, rec)
-	a6WriteRawJob(t, d, &jobRec{
+	writeRawJobRecord(t, d, &jobRec{
 		ID: "job-anchor-1", Pipeline: "out", State: stateSuccess, OutputCommit: conflict.ID,
 		DispositionID: rec.ID, DispositionHash: "1111111111111111111111111111111111111111111111111111111111111111",
 	})
