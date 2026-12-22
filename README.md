@@ -214,24 +214,21 @@ are in [examples/](examples/). By reader intent:
 
 Development build/vet/test, conformance contract, local test fabric, test
 environment knobs, docs policy checks, release cutting, and the public/private
-review requirement are in [CONTRIBUTING.md](CONTRIBUTING.md). Report bugs and
-request features through the
-[bug report](.github/ISSUE_TEMPLATE/bug_report.yml) and
-[feature request](.github/ISSUE_TEMPLATE/feature_request.yml) templates and
-open pull requests with the [pull request template](.github/PULL_REQUEST_TEMPLATE.md);
+review requirement are in [CONTRIBUTING.md](CONTRIBUTING.md). Report bugs or
+request features with the [bug report](.github/ISSUE_TEMPLATE/bug_report.yml) and
+[feature request](.github/ISSUE_TEMPLATE/feature_request.yml) templates; open
+pull requests with the [pull request template](.github/PULL_REQUEST_TEMPLATE.md);
 see the [issue and pull request workflow](CONTRIBUTING.md#issue-and-pull-request-workflow).
 The conformance suite (`go test ./conformance/`) and Go `client` package define
-the behavior contract; read
-[Public/private boundary](docs/contributing/public-private-boundary.md) before
-adding content.
+the behavior contract; read [Public/private boundary](docs/contributing/public-private-boundary.md)
+before adding content.
 
 ## Security
 
 See the [security policy](SECURITY.md) for vulnerability reporting, supported
 versions, and scope; report suspected vulnerabilities privately through the
-repository's Security tab
-([reporting a vulnerability](SECURITY.md#reporting-a-vulnerability)), never in
-a public issue. Sandman is built for one team on a private network with
+repository's Security tab ([reporting a vulnerability](SECURITY.md#reporting-a-vulnerability)),
+never in a public issue. Sandman is built for one team on a private network with
 one control plane per LAN. The daemon owns the Docker socket, so reaching the
 daemon or a worker is effectively equivalent to running containers as a
 privileged user on that host. HTTP Basic Auth and the bounded opt-in `rbac` slice gate parts of the
@@ -244,9 +241,8 @@ and configuration, not tenancy. Keep ports 4242 and worker exec ports private.
 
 Secrets live in the control plane's secret store, never in `sandman.yaml`;
 backups omit secret material. See the [threat model](docs/concepts/sandman-threat-model.md),
-[authentication](docs/operations/authentication.md),
-[public/private boundary](docs/contributing/public-private-boundary.md), and
-[workspace model](docs/concepts/workspace-model.md).
+[authentication](docs/operations/authentication.md), [public/private boundary](docs/contributing/public-private-boundary.md),
+and [workspace model](docs/concepts/workspace-model.md).
 
 ## License
 
