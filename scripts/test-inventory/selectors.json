@@ -96,6 +96,18 @@
           },
           {
             "packages": [
+              "."
+            ],
+            "run": "^(TestPromotionManagedDisposition|TestPromotionManualRevisionRemainsPromotable|TestProducerDeletionCannotBypassPromotionValidation|TestProducerDispositionPromotionInvariant|TestProducerDispositionBackfill|TestProducerDispositionUnknownFailsClosed|TestProducerDispositionRejectNewerSchemaAndMigrationFamily|TestDispositionLifecycle|TestProducerDispositionRestartRecoveryIdempotent|TestProducerDispositionStartupRecoverySkipsLegacyClosedOutputs|TestProducerDispositionDeleteJobGuardAndStateRoot|TestProducerDispositionSurvivesJobDirRemoval|TestPromotionAssessmentModelDispositionPrecedenceAndDeletion)"
+          },
+          {
+            "packages": [
+              "./internal/promotion"
+            ],
+            "run": "^(TestEvaluateDispositionGateMatrix|TestEvaluateProducerEligibilityDispositionIntegration|TestEvaluateProducerEligibilityMatrix)"
+          },
+          {
+            "packages": [
               ".",
               "./client",
               "./internal/assessment",

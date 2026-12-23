@@ -16,7 +16,7 @@ boundaries are in
 
 The promotion/quality/recovery fixtures and the immutable revision-assessment
 fixtures are ordinary Go tests in the root and focused packages
-(`internal/quality`, `internal/jobs`, `internal/assessment`). Every fixture
+(`internal/quality`, `internal/jobs`, `internal/promotion`, `internal/assessment`). Every fixture
 name states its behavior or invariant; `make test-promotion-quality-recovery`
 selects the promotion, quality, recovery, and zero-datum fixtures via an
 explicit bounded behavior-name regex in `Makefile`, and
@@ -41,9 +41,15 @@ make qualify-promotion-quality
 # Promotion, quality, and recovery permanent fixtures
 make test-promotion-quality-recovery
 # equivalent direct invocation (bounded, deterministic, in-process):
-CGO_ENABLED=0 go test -count=1 -timeout 5m \
+CGO_ENABLED=0 scripts/run-selected-tests go test -count=1 -timeout 5m \
   -run '^(TestPromotionProducerEligibility|TestPromotionQualityEvidence|TestBackupSemanticConsistency|TestZeroDatumQuality|TestJobOutcome|TestPartialFailureQualityEvaluation|TestUploadCompletion|TestDeadlineCancellationPrecedence|TestManagedOutputCommitLifecycle)' \
   . ./internal/quality ./internal/jobs
+CGO_ENABLED=0 scripts/run-selected-tests go test -count=1 -timeout 5m \
+  -run '^(TestPromotionManagedDisposition|TestPromotionManualRevisionRemainsPromotable|TestProducerDeletionCannotBypassPromotionValidation|TestProducerDispositionPromotionInvariant|TestProducerDispositionBackfill|TestProducerDispositionUnknownFailsClosed|TestProducerDispositionRejectNewerSchemaAndMigrationFamily|TestDispositionLifecycle|TestProducerDispositionRestartRecoveryIdempotent|TestProducerDispositionStartupRecoverySkipsLegacyClosedOutputs|TestProducerDispositionDeleteJobGuardAndStateRoot|TestProducerDispositionSurvivesJobDirRemoval|TestPromotionAssessmentModelDispositionPrecedenceAndDeletion)' \
+  .
+CGO_ENABLED=0 scripts/run-selected-tests go test -count=1 -timeout 5m \
+  -run '^(TestEvaluateDispositionGateMatrix|TestEvaluateProducerEligibilityDispositionIntegration|TestEvaluateProducerEligibilityMatrix)' \
+  ./internal/promotion
 
 # Revision-assessment persistence/classification, promotion/destination-policy,
 # and operator/SDK surfaces
