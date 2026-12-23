@@ -99,7 +99,7 @@ through `--scenario`, `--fixed-baseline`, explicit tag overrides, and
 `--print-selection`. Result documents record `scenario`, `selection`,
 `supportWindow`, and `baseline`, and emit schema version `2` with the behavior
 `caseGroup` case field and no `bead` field (see
-[naming-and-archive-policy.md](../naming-and-archive-policy.md)). Historical
+[documentation-conventions.md](../documentation-conventions.md)). Historical
 version `1` result documents, including bead-only cases, remain readable
 through the deterministic bead -> caseGroup mapping; readers reject
 inconsistent or unknown groups and reject any `bead` field in schema version
@@ -531,6 +531,6 @@ historical regression pair:
 - [Worker draining](../operations/worker-draining.md)
 - [Backup, restore, and verification](../operations/backup.md)
 - [Worker and daemon capabilities](../reference/capabilities.md)
-- [Naming and engineering-archive policy](../naming-and-archive-policy.md)
+- [Documentation conventions](../documentation-conventions.md)
 - [Product positioning](../concepts/product-positioning.md)
 - [Security policy](../../SECURITY.md)

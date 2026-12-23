@@ -6,8 +6,8 @@ producer-disposition record, its storage lifecycle, its write points, its
 migration/backfill behavior, and the promotion-plan/apply eligibility contract.
 Implementation status is tracked by the authoritative provenance and lifecycle
 contracts. Historical implementation/test planning and review questions are
-preserved in the frozen [planning
-record](../audits/archive/planning/producer-disposition-implementation-plan-2026-12-21.md).
+retained in git history; the durable design and resolved constraints remain in
+this record.
 
 Related contracts: [revision assessment](../guides/revision-assessment.md) and
 [ADR 0009](../adr/0009-revision-assessment.md), [promotion](../guides/promotion.md) and
@@ -1212,5 +1212,5 @@ These constraints are part of the design contract and must not be silently chang
    guessing complete.
 
 The historical test-matrix mapping, work-package coverage map, and earlier
-design-review questions are archived as a frozen [planning
-record](../audits/archive/planning/producer-disposition-implementation-plan-2026-12-21.md).
+design-review questions are retained in git history; the durable design and
+resolved constraints remain in this record.

@@ -1,11 +1,11 @@
 # Terminology check allowlist for scripts/check-terminology.sh.
 #
-# The checker enforces docs/naming-and-archive-policy.md against current
+# The checker enforces docs/documentation-conventions.md against current
 # user-facing Markdown documents and non-test Go product strings/code
 # (excluding comments). Development-history terms are permitted only in the
-# narrow path/term-class cases below, matching the exception rules in section
-# 6.3 of the policy; each row records its rationale, owner, and removal
-# condition.
+# narrow path/term-class cases below, matching the exception rules in
+# docs/documentation-conventions.md; each row records its rationale, owner, and
+# removal condition.
 #
 # Format (tab-separated):
 #   classes<TAB>path_glob<TAB>rationale<TAB>owner<TAB>removal_condition
@@ -15,8 +15,8 @@
 # or "*" for all classes. Paths are repository-relative fnmatch globs.
 
 # Permanent policy exemptions.
-*	docs/audits/**	Point-in-time repository analyses and the frozen engineering archive may quote historical terms as evidence (policy sections 5.1 and 6.3).	repository maintainer	Permanent (archive and analysis exemption)
-*	docs/naming-and-archive-policy.md	Defines and quotes the forbidden terminology classes and examples.	repository maintainer	Permanent (policy definition)
+*	docs/audits/**	Point-in-time repository analyses and the frozen engineering archive may quote historical terms as evidence (documentation-conventions exceptions and archive rules).	repository maintainer	Permanent (archive and analysis exemption)
+*	docs/documentation-conventions.md	Defines documentation naming, history, and archive policy.	repository maintainer	Permanent (policy definition)
 *	docs/operations/state-ownership.md	Generated from internal/stateinventory; edit the source, not this document.	repository maintainer	Permanent (generated document)
 *	docs/contributing/qualification-matrix.md	Generated from docs/qualification-registry.json; regenerate rather than hand-edit.	repository maintainer	Permanent (generated document)
 *	testdata/benchmarks/history/report-v0.3.25.md	Dated historical benchmark capture report retained as provenance.	repository maintainer	Permanent (historical evidence)

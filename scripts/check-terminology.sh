@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deterministic terminology guard for current user-facing docs and product
 # strings/CLI descriptions. Implements the rule in
-# docs/naming-and-archive-policy.md: active product surfaces name behavior,
+# docs/documentation-conventions.md: active product surfaces name behavior,
 # contracts, and external versions rather than development history (audit-round
 # ordinals, milestone/gate codes, bead IDs, or finding/phase/batch labels).
 #
@@ -47,7 +47,7 @@ ARGS = sys.argv[2:]
 USAGE = """Usage: scripts/check-terminology.sh [--root DIR] [--allowlist FILE]
 
 Checks current user-facing docs and non-test Go product code for
-development-history terminology forbidden by docs/naming-and-archive-policy.md.
+development-history terminology forbidden by docs/documentation-conventions.md.
 Allowlist rows are path/term-class exceptions with rationale, owner, and
 removal condition (scripts/terminology-allowlist.txt).
 """

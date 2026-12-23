@@ -167,3 +167,34 @@ E13-E19 are bounded measurements; E18 is the checked-in clean-environment
 baseline artifact used for the recorded L5 entries in
 [`qualification-registry.json`](../qualification-registry.json). No feature is
 promoted to L6.
+
+## Published moving-compatibility qualification evidence (2026-12-23)
+
+This dated observation extends the evidence above with published release
+windows qualified by the required moving compatibility scenarios plus the fixed
+historical regression baseline. It was verified read-only against published
+GitHub release metadata and assets on revision `bbde8401948fb17e1ddaf4494961598489fa43b5`
+(Linux x86_64, Go 1.26.5 via `GOTOOLCHAIN=go1.26.5`, Python 3; no Docker,
+Kubernetes, or live-state operations; network use limited to read-only release
+metadata and asset downloads).
+
+| Tag | Published (UTC) | Resolved support window | Required scenarios + baseline | Release body | Verified-combinations asset |
+| --- | --- | --- | --- | --- | --- |
+| `v0.3.70` | 2026-12-22T21:09:38Z | current `v0.3.70`, previous `v0.3.69`, oldest `v0.3.68` | 6/6 `pass` (5 moving + baseline) | 7 sections, no tracker/process terms | present; strict validation `OK` |
+| `v0.3.71` | 2026-12-22T22:11:18Z | current `v0.3.71`, previous `v0.3.70`, oldest `v0.3.69` | 6/6 `pass` (5 moving + baseline) | 7 sections, no tracker/process terms | present; strict validation `OK` |
+| `v0.3.72` | 2026-12-22T23:18:37Z | current `v0.3.72`, previous `v0.3.71`, oldest `v0.3.70` | 6/6 `pass` (5 moving + baseline) | 7 sections, no tracker/process terms | present; strict validation `OK` |
+| `v0.3.73` | 2026-12-23T00:05:34Z | current `v0.3.73`, previous `v0.3.72`, oldest `v0.3.71` | 6/6 `pass` (5 moving + baseline) | 7 sections, no tracker/process terms | present; strict validation `OK` |
+
+Each published `linux-amd64` fixture SHA-256 matched its GitHub asset digest,
+and each published `verified-combinations.json` validated with
+`validate --release-tag <tag> --require-baseline --strict`. Rebuilding
+`v0.3.73` from the tagged source with the release workflow flags reproduced
+pinned fixture digest `7cf8d9be7c957d05feb0d39d63d4435580a37235e6603723cd241e721c0575ed`;
+offline-style staging with read-only downloads of `v0.3.72`/`v0.3.71`
+resolved the staged moving window and fixed baseline `v0.3.30 -> v0.3.31`.
+Release-note generation for `v0.3.73` matched the published body except a
+trailing newline, and published bodies for `v0.3.70`–`v0.3.73` carried all
+seven stable sections with no tracker identifiers or process labels. The
+moving contracts and required scenario set remain defined in
+[`compatibility-support-policy.md`](compatibility-support-policy.md) and
+[`compatibility-binary-matrix.md`](compatibility-binary-matrix.md).

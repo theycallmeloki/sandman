@@ -77,8 +77,8 @@ Commands, schemas, JSON contracts, and compatibility contracts.
 - [Worker and daemon capabilities](capabilities.md) — Stable
 - [Capability maturity and support-matrix schema](capability-support-matrix-schema.md) — Design
 - [Capability support matrix](capability-support-matrix.md) — Generated
-- [CLI discoverability and help audit](cli-discoverability.md)
 - [CLI reference](cli-reference.md) — Stable
+- [Command guide](command-guide.md) — Stable
 - [Cross-release compatibility matrix](compatibility.md)
 - [Cost estimates and comparisons](cost-estimates.md)
 - [Data plane: repos, commits, files](data-plane.md) — Stable
@@ -223,17 +223,13 @@ Contributor procedures, policies, harnesses, and evidence maps.
 - [Benchmark baseline history](../contributing/benchmark-history.md)
 - [Operational benchmarks](../contributing/benchmarks.md)
 - [Clean-environment workflow qualification](../contributing/clean-environment-qualification.md)
-- [Closure criteria for partially implemented correctness areas](../contributing/closure-criteria.md) — Stable
 - [Released-binary compatibility matrix](../contributing/compatibility-binary-matrix.md)
 - [Compatibility support policy](../contributing/compatibility-support-policy.md) — Stable
-- [Documentation history and archive policy](../contributing/documentation-history-policy.md) — Stable
-- [Documentation style and navigation guide](../contributing/documentation-style-and-navigation.md) — Stable
 - [Historical execution reproduction fixtures](../contributing/historical-execution-fixtures.md)
 - [Historical execution regression and cross-feature evidence](../contributing/historical-execution-regressions.md)
 - [Internal Markdown link and anchor checking](../contributing/link-checking.md) — Stable
 - [Operator experience metrics and baseline procedure](../contributing/operator-experience-metrics.md)
 - [Package boundaries and root extraction](../contributing/package-boundaries.md) — Stable
-- [Previous-findings regression coverage](../contributing/previous-findings-coverage.md) — Stable
 - [Product proposal guardrails](../contributing/product-guardrails.md) — Stable
 - [Promotion, quality, and recovery reproduction fixtures](../contributing/promotion-quality-recovery-fixtures.md)
 - [Public / private boundary policy and release checklist](../contributing/public-private-boundary.md) — Stable
@@ -252,8 +248,7 @@ Contributor procedures, policies, harnesses, and evidence maps.
 
 Conventions that apply across the documentation set:
 
-- [Documentation maturity and metadata conventions](../documentation-conventions.md) — Stable
-- [Naming and engineering-archive policy](../naming-and-archive-policy.md) — Stable
+- [Documentation conventions](../documentation-conventions.md) — Stable
 
 ## Machine-readable contracts
 
@@ -275,7 +270,7 @@ Dated audit, verification, recheck, acceptance, planning, benchmark-investigatio
 and manual-test records are frozen and non-authoritative in the
 [engineering archive](../audits/archive/README.md). See the archive index for
 original paths and provenance; current behavior is documented by the active pages
-above and by [documentation-history-policy.md](../contributing/documentation-history-policy.md).
+above and by [documentation-conventions.md](../documentation-conventions.md).
 
 ## Regenerating this catalogue
 

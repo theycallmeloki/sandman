@@ -476,7 +476,7 @@ supported path; require the prerequisites above before any federation spike.
 - Durable decisions belong in ADRs, boundary and priority records, release
   tickets for schedules and approvals, and the archive for dated evidence; see
   [scope deferral 4](scope-deferrals.md#4-roadmap-and-milestone-planning-documents)
-  and the [documentation history policy](../contributing/documentation-history-policy.md).
+  and the [documentation policy](../documentation-conventions.md).
 
 ## Re-evaluation rule
 

@@ -199,7 +199,7 @@ evidence, if it still has traceability value, in the dated engineering archive.
 
 **Rationale.** Active documentation describes shipped behavior, contracts,
 procedures, and durable decisions in the present tense
-([documentation history policy](../contributing/documentation-history-policy.md)).
+([documentation policy](../documentation-conventions.md)).
 Planning documents, completed-work inventories, and closure records age
 rapidly, duplicate the authority of
 [feature boundaries](feature-boundaries.md),
@@ -207,7 +207,7 @@ rapidly, duplicate the authority of
 [capability support matrix](../reference/capability-support-matrix.md), and the
 [qualification matrix](../contributing/qualification-matrix.md), and
 reintroduce development-process naming that the
-[naming and archive policy](../naming-and-archive-policy.md) excludes from
+[documentation conventions](../documentation-conventions.md) exclude from
 current surfaces. The docs home, canonical `Status:` labels, generated views,
 and dated evidence pages already provide navigation and traceability without a
 separate roadmap commitment that the repository does not evidence. The
@@ -222,7 +222,7 @@ matrix and evidence; record dates, owners, and approvals in the release change
 ticket; archive dated planning evidence only when it has lasting provenance
 value. New pages go in the existing reader-journey directory and are linked
 from the [docs home](../README.md) under
-[the navigation guide](../contributing/documentation-style-and-navigation.md#choose-the-directory-and-navigation-home).
+[the navigation guide](../documentation-conventions.md#audience-and-directory-placement).
 Proposals to add a roadmap or process document are evaluated under the
 [product proposal guardrails](../contributing/product-guardrails.md).
 
@@ -433,8 +433,6 @@ boundary changes.
 - [Compatibility support policy](../contributing/compatibility-support-policy.md)
 - [Qualification matrix](../contributing/qualification-matrix.md)
 - [Product proposal guardrails](../contributing/product-guardrails.md)
-- [Documentation history and archive policy](../contributing/documentation-history-policy.md)
-- [Naming and engineering-archive policy](../naming-and-archive-policy.md)
-- [Documentation style and navigation guide](../contributing/documentation-style-and-navigation.md)
+- [Documentation conventions](../documentation-conventions.md)
 - [Operations owners and approvals](../operations/operations.md#owners-and-approvals)
 - [Operational alert runbook](../operations/runbook-alerts.md)

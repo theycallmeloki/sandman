@@ -398,7 +398,7 @@ Every user-facing string and embedded Markdown block passes through a
 formatting hook in the script before rendering, so wording or terminology
 rules stay separate from classification. The hooks deterministically remove
 development-history terminology defined in
-[`naming-and-archive-policy.md`](../naming-and-archive-policy.md) from commit
+[`documentation-conventions.md`](../documentation-conventions.md) from commit
 summaries, qualification blocks, verified-configurations summaries, and
 report-derived limitations while preserving technical content, product audit
 semantics, release/API versions, and false-positive product names. Known

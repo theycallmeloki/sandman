@@ -217,7 +217,7 @@ review requirement are in [CONTRIBUTING.md](CONTRIBUTING.md). Report bugs or
 request features with the [bug report](.github/ISSUE_TEMPLATE/bug_report.yml) and
 [feature request](.github/ISSUE_TEMPLATE/feature_request.yml) templates; open
 pull requests with the [pull request template](.github/PULL_REQUEST_TEMPLATE.md);
-see the [issue and pull request workflow](CONTRIBUTING.md#issue-and-pull-request-workflow).
+see the [issue and pull request workflow](CONTRIBUTING.md#reporting-issues-and-pull-requests).
 The conformance suite (`go test ./conformance/`) and Go `client` package define
 the behavior contract; read [Public/private boundary](docs/contributing/public-private-boundary.md)
 before adding content.

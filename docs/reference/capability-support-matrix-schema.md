@@ -364,13 +364,13 @@ Additional cross-checks:
 7. **Retire cleanly.** Remove retired capabilities from the active matrix
    once no current authority remains; do not assign a `Historical` maturity
    value. Follow the archive rules in
-   [naming-and-archive-policy.md](../naming-and-archive-policy.md) for the
+   [documentation-conventions.md](../documentation-conventions.md) for the
    retired document.
 8. **Keep history out of active entries.** Do not put development chronology,
    milestone/gate codes, private tracker identifiers, audit-round labels, or
    worktree/process narration in capability entries. Name behavior,
    contract, release versions, and evidence paths as required by the
-   [documentation style and navigation guide](../contributing/documentation-style-and-navigation.md).
+   [documentation conventions](../documentation-conventions.md).
 9. **Migrate legacy labels carefully.** The docs-home labels `Current`,
    `Bounded / opt-in`, `Proposed / design`, and similar map to canonical
    labels through [documentation-conventions.md](../documentation-conventions.md);
@@ -779,8 +779,7 @@ replacing them.
 - [Sandman documentation home](../README.md)
 - [Capability support matrix source](../capability-support-matrix.json)
 - [Capability support matrix human view](capability-support-matrix.md)
-- [Documentation maturity and metadata conventions](../documentation-conventions.md)
-- [Documentation style and navigation guide](../contributing/documentation-style-and-navigation.md)
+- [Documentation conventions](../documentation-conventions.md)
 - [Evidence and qualification levels](../contributing/qualification-levels.md)
 - [Qualification registry](../qualification-registry.json)
 - [Feature qualification matrix](../contributing/qualification-matrix.md)
@@ -797,4 +796,3 @@ replacing them.
 - [Persistent state ownership and lifecycle](../operations/state-ownership.md)
 - [Publication recovery indexes](../operations/recovery-indexes.md)
 - [Internal Markdown link and anchor checking](../contributing/link-checking.md)
-- [Naming and engineering-archive policy](../naming-and-archive-policy.md)

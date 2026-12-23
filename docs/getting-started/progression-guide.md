@@ -387,4 +387,4 @@ downstream policies, evidence checks, and failure handling are documented in
 - [job-compare.md](../guides/job-compare.md), [reproduce-replay.md](../guides/reproduce-replay.md),
   [dataset-exploration.md](../guides/dataset-exploration.md): inspection, replay, and
   dataset page surfaces.
-- [cli-discoverability.md](../reference/cli-discoverability.md): workflow-to-command map.
+- [command-guide.md](../reference/command-guide.md): workflow-to-command map.

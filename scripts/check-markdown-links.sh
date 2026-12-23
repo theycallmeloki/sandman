@@ -12,7 +12,7 @@
 #   - external URLs, mailto: links, and fenced/inline code examples are ignored.
 #
 # Frozen prose under docs/audits/archive/ is exempt from anchor validation (see
-# docs/naming-and-archive-policy.md), but relative file targets in archive
+# docs/documentation-conventions.md), but relative file targets in archive
 # Markdown must still resolve so the archive index and evidence links work.
 #
 # Failures are reported as deterministic file:line diagnostics with the
@@ -51,7 +51,7 @@ Checks internal relative file links and GitHub heading anchors in README.md,
 CONTRIBUTING.md, SECURITY.md, docs/**, deploy/**, and examples/**.
 
 Frozen archive prose (docs/audits/archive/**) is checked for relative file
-targets only; its heading fragments are exempt per docs/naming-and-archive-policy.md.
+targets only; its heading fragments are exempt per docs/documentation-conventions.md.
 """
 
 ROOT_FILES = ("README.md", "CONTRIBUTING.md", "SECURITY.md")

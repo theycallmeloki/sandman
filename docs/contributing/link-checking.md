@@ -6,7 +6,9 @@ Status: Stable — active contributor procedure for repository documentation lin
 Markdown relative links and heading anchors. It runs as part of
 `scripts/check-lifecycle-docs-policy.sh` in both static and full modes, so the
 existing Go workflow and release-qualification path execute it without a
-separate CI job.
+separate CI job. The documentation policy itself lives in
+[documentation-conventions.md](../documentation-conventions.md); this page
+covers checker scope, slug rules, diagnostics, and fixes.
 
 ## What is checked
 
@@ -30,18 +32,18 @@ External URLs (`https://`, `http://`, other URI schemes, and protocol-relative
 `//` links), `mailto:` links, fenced code blocks, inline code spans, and HTML
 comments are ignored. Images are checked like links.
 
-## Archive policy exemption
+## Archive handling
 
-`docs/audits/archive/` holds frozen historical evidence under
-[docs/naming-and-archive-policy.md](../naming-and-archive-policy.md). The
-checker does not validate heading fragments authored inside archive prose,
-because frozen records keep their original anchors even when current documents
-were renamed or restructured. It **does** still verify that relative file
-targets in archive Markdown resolve, so the archive index and evidence links
-remain usable. Fix a broken archive file target by correcting the relative
-path to the current location; do not rewrite archive prose or anchors.
+`docs/audits/archive/` holds frozen historical evidence. The checker does not
+validate heading fragments authored inside archive prose, because frozen
+records keep their original anchors even when current documents were renamed or
+restructured. It **does** still verify that relative file targets in archive
+Markdown resolve, so the archive index and evidence links remain usable. Fix a
+broken archive file target by correcting the relative path to the current
+location; do not rewrite archive prose or anchors. See the archive rules in
+[documentation-conventions.md](../documentation-conventions.md#engineering-archive-boundary).
 
-## Running the checks
+## Running the checker
 
 ```sh
 scripts/check-markdown-links.sh
