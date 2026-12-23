@@ -7,7 +7,9 @@
 // non-dashboard request through CDP Fetch interception plus host-resolver
 // rules. It then asserts the Vue app mounts, renders the Flow view from the
 // local API, and loads the vendored Vue module and local webfonts with no
-// external network traffic.
+// external network traffic. It seeds a deterministic fixture through the real
+// process-runner daemon and drives pipeline navigation plus dataset Browse,
+// Preview, and Compare-tab rendering in the browser.
 //
 // Usage:
 //   node scripts/dashboard-browser-smoke.mjs [--bin PATH] [--chrome PATH]
@@ -67,8 +69,9 @@ function usage() {
   return `Usage: node scripts/dashboard-browser-smoke.mjs [flags]
 
 Starts an isolated loopback daemon and headless Chrome/Chromium, blocks all
-external requests, and verifies the embedded dashboard initializes with local
-Vue and font assets.
+external requests, verifies the embedded dashboard initializes with local Vue
+and font assets, then navigates a seeded pipeline and dataset revision through
+Flow, pipeline/job detail, Browse, Preview, and the Compare tab.
 
 Flags:
   --bin PATH        daemon binary (default $SANDMAN_BIN, else temporary go build)
@@ -211,6 +214,184 @@ function tail(text, limit = 6000) {
   return text.length > limit ? "…" + text.slice(-limit) : text;
 }
 
+// BROWSER_FIXTURE is the deterministic local daemon fixture the browser flow
+// checks seed through the real HTTP API before navigating. Commit ids vary by
+// daemon, but repositories, branches, pipeline shape, file contents, and
+// output bytes are fixed so DOM assertions can be exact.
+export const BROWSER_FIXTURE = {
+  inputRepo: "raw",
+  inputFile: "input.txt",
+  inputBase: "alpha-v1\n",
+  inputHead: "beta-v2\n",
+  pipelineName: "data",
+  pipelineDescription: "browser fixture uppercase",
+  pipelineTransform: {
+    image: "alpine",
+    cmd: ["sh", "-c", "tr a-z A-Z < /sandman/view/raw/input.txt > /sandman/out/result.txt"],
+  },
+  pipelineInput: { name: "raw", repo: "raw", branch: "master", glob: "/*" },
+  datasetRepo: "data",
+  datasetRef: "staging",
+  outputFile: "result.txt",
+  outputBase: "ALPHA-V1\n",
+  outputHead: "BETA-V2\n",
+};
+
+function httpRequest(port, method, requestPath, body = null, contentType = "", timeoutMs = 5000) {
+  const payload = body === null ? null : Buffer.isBuffer(body) ? body : Buffer.from(String(body), "utf8");
+  return new Promise((resolve, reject) => {
+    const headers = { accept: "application/json" };
+    if (payload !== null) {
+      headers["content-type"] = contentType || "application/octet-stream";
+      headers["content-length"] = String(payload.length);
+    }
+    const req = http.request(
+      { host: "127.0.0.1", port, path: requestPath, method, headers, timeout: timeoutMs },
+      (res) => {
+        let raw = "";
+        res.setEncoding("utf8");
+        res.on("data", (d) => (raw += d));
+        res.on("end", () => resolve({ status: res.statusCode, body: raw }));
+      },
+    );
+    req.on("timeout", () => req.destroy(new Error(`${method} ${requestPath} timed out after ${timeoutMs} ms`)));
+    req.on("error", reject);
+    if (payload !== null) req.write(payload);
+    req.end();
+  });
+}
+
+async function seedJSON(port, method, requestPath, body, timeoutMs = 5000) {
+  const payload = body === undefined ? null : JSON.stringify(body);
+  const res = await httpRequest(port, method, requestPath, payload, payload === null ? "" : "application/json", timeoutMs);
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`${method} ${requestPath} -> HTTP ${res.status}: ${tail(res.body, 1000)}`);
+  }
+  if (!res.body.trim()) return null;
+  try {
+    return JSON.parse(res.body);
+  } catch (err) {
+    throw new Error(`${method} ${requestPath}: invalid JSON response: ${err.message}`);
+  }
+}
+
+async function seedFile(port, commitId, filePath, content) {
+  const requestPath = `/api/v1/commits/${encodeURIComponent(commitId)}/files/${encodeURIComponent(filePath)}`;
+  const res = await httpRequest(port, "PUT", requestPath, content, "text/plain; charset=utf-8");
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`PUT ${requestPath} -> HTTP ${res.status}: ${tail(res.body, 1000)}`);
+  }
+}
+
+async function waitForFixtureJobs(port, deadline, expected, label) {
+  const until = Math.min(deadline, Date.now() + 15000);
+  let last = null;
+  while (Date.now() < until) {
+    const jobs = await seedJSON(port, "GET", `/api/v1/jobs?pipeline=${encodeURIComponent(BROWSER_FIXTURE.pipelineName)}`, undefined, 2000);
+    if (!Array.isArray(jobs)) throw new Error(`${label}: jobs response was not an array: ${JSON.stringify(jobs).slice(0, 300)}`);
+    const failed = jobs.find((j) => j && ["failure", "failed", "crashed", "killed"].includes(j.state));
+    if (failed) {
+      let detail = "";
+      try {
+        const insp = await seedJSON(port, "GET", `/api/v1/jobs/${encodeURIComponent(failed.id)}`, undefined, 2000);
+        if (insp && insp.reason) detail = ` (${insp.reason})`;
+      } catch {}
+      throw new Error(`${label}: fixture job ${failed.id} ended in state ${failed.state}${detail}`);
+    }
+    const success = jobs.filter((j) => j && j.state === "success").length;
+    if (success >= expected) return jobs;
+    last = jobs.map((j) => ({ id: j.id, state: j.state }));
+    await sleep(100);
+  }
+  throw new Error(`${label}: timed out waiting for ${expected} successful fixture job(s); last=${JSON.stringify(last)}`);
+}
+
+async function seedDashboardFixture(port, deadline) {
+  const fixture = BROWSER_FIXTURE;
+
+  await seedJSON(port, "POST", "/api/v1/repos", { name: fixture.inputRepo });
+  const baseInput = await seedJSON(port, "POST", `/api/v1/repos/${encodeURIComponent(fixture.inputRepo)}/commits`, {
+    branch: "master",
+    description: "fixture base",
+  });
+  if (!baseInput || !baseInput.id) throw new Error("fixture base input commit was not created");
+  await seedFile(port, baseInput.id, fixture.inputFile, fixture.inputBase);
+  await seedJSON(port, "POST", `/api/v1/commits/${encodeURIComponent(baseInput.id)}/finish`, {});
+
+  await seedJSON(port, "POST", "/api/v1/pipelines", {
+    name: fixture.pipelineName,
+    description: fixture.pipelineDescription,
+    transform: fixture.pipelineTransform,
+    input: fixture.pipelineInput,
+    outputBranch: fixture.datasetRef,
+  });
+  await waitForFixtureJobs(port, deadline, 1, "base pipeline job");
+
+  const headInput = await seedJSON(port, "POST", `/api/v1/repos/${encodeURIComponent(fixture.inputRepo)}/commits`, {
+    branch: "master",
+    description: "fixture head",
+  });
+  if (!headInput || !headInput.id) throw new Error("fixture head input commit was not created");
+  await seedFile(port, headInput.id, fixture.inputFile, fixture.inputHead);
+  await seedJSON(port, "POST", `/api/v1/commits/${encodeURIComponent(headInput.id)}/finish`, {});
+
+  const jobs = await waitForFixtureJobs(port, deadline, 2, "head pipeline job");
+  const overview = await seedJSON(
+    port,
+    "GET",
+    `/api/v1/datasets/overview?repo=${encodeURIComponent(fixture.datasetRepo)}&ref=${encodeURIComponent(fixture.datasetRef)}`,
+  );
+  // The Compare tab defaults `to` to the page revision's resolved commit, so
+  // request the same document shape the browser fetches.
+  const compare = await seedJSON(
+    port,
+    "GET",
+    `/api/v1/datasets/compare?repo=${encodeURIComponent(fixture.datasetRepo)}&ref=${encodeURIComponent(overview.revision.commit)}`,
+  );
+  const file = await seedJSON(
+    port,
+    "GET",
+    `/api/v1/datasets/file?repo=${encodeURIComponent(fixture.datasetRepo)}&ref=${encodeURIComponent(fixture.datasetRef)}&path=${encodeURIComponent(fixture.outputFile)}`,
+  );
+  const pipelines = await seedJSON(port, "GET", `/api/v1/pipelines?name=${encodeURIComponent(fixture.pipelineName)}`);
+  const pipeline = Array.isArray(pipelines) ? pipelines.find((p) => p && p.name === fixture.pipelineName) : null;
+  if (!pipeline) throw new Error(`fixture pipeline ${fixture.pipelineName} was not listed`);
+  if (!overview || !overview.revision || !overview.revision.commit) throw new Error("fixture dataset overview has no revision commit");
+  if (!compare || !compare.base || !compare.head || compare.complete !== true) {
+    throw new Error(`fixture comparison was not complete: ${JSON.stringify(compare && { base: compare.base, head: compare.head, complete: compare.complete, gaps: compare.gaps }).slice(0, 600)}`);
+  }
+  const previewText = file && file.preview && file.preview.text;
+  if (previewText !== fixture.outputHead) {
+    throw new Error(`fixture output preview mismatch: got ${JSON.stringify(previewText)}, want ${JSON.stringify(fixture.outputHead)}`);
+  }
+  const headJob = jobs.find((j) => j && j.state === "success" && j.outputCommit === overview.revision.commit);
+  if (!headJob) {
+    throw new Error(`fixture head job for ${overview.revision.commit} not found among ${JSON.stringify(jobs.map((j) => ({ id: j.id, state: j.state, outputCommit: j.outputCommit })))}`);
+  }
+  return {
+    baseInput,
+    headInput,
+    jobs,
+    pipeline,
+    headJob,
+    overview,
+    compare,
+    datasetHead: overview.revision.commit,
+    baseDatasetCommit: compare.base.commit,
+    successCount: jobs.filter((j) => j && j.state === "success").length,
+  };
+}
+
+function browserShortHash(value) {
+  const s = String(value || "");
+  return s.length > 12 ? s.slice(0, 12) + "…" : s;
+}
+
+function browserShortID(value) {
+  const s = String(value || "");
+  return s.length > 12 ? s.slice(0, 12) + "…" : s;
+}
+
 class CDP {
   constructor(child, timeoutMs, onChange) {
     this.child = child;
@@ -346,6 +527,338 @@ function pathnameOf(raw) {
   } catch {
     return "";
   }
+}
+
+function assertIncludes(actual, needle, label) {
+  if (!String(actual).toLowerCase().includes(String(needle).toLowerCase())) {
+    throw new Error(`${label}: expected text to include ${JSON.stringify(needle)}, got ${JSON.stringify(String(actual).slice(0, 600))}`);
+  }
+}
+
+async function clickSelector(cdp, sessionId, selector, label) {
+  const clicked = await evaluate(
+    cdp,
+    sessionId,
+    `(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return false;
+      el.click();
+      return true;
+    })()`,
+  );
+  if (!clicked) throw new Error(`${label}: missing click target ${selector}`);
+}
+
+// exerciseDashboardFlow seeds a deterministic local fixture through the real
+// daemon API, then walks the browser through pipeline navigation and dataset
+// revision inspection: Flow -> pipeline detail -> job detail -> pipeline
+// dataset link -> Browse -> Preview -> Compare tab. It asserts the rendered
+// DOM against the daemon's own overview/compare documents so data rendering
+// (not just mounting) is verified.
+async function exerciseDashboardFlow(cdp, sessionId, deadline, port, baseURL) {
+  const f = BROWSER_FIXTURE;
+  const fixture = await seedDashboardFixture(port, deadline);
+  const pipelineHref = `#/pipelines/${encodeURIComponent(f.pipelineName)}`;
+  const pipelineLinkSelector = `a[href="${pipelineHref}"]`;
+  const datasetBrowseHref = `#/datasets/${encodeURIComponent(f.datasetRepo)}/${encodeURIComponent(f.datasetRef)}/browse`;
+  const datasetCompareHref = datasetBrowseHref.replace(/\/browse$/, "/compare");
+  const datasetLinkSelector = `a[href="${datasetBrowseHref}"]`;
+  const jobHref = `#/pipelines/${encodeURIComponent(f.pipelineName)}/jobs/${encodeURIComponent(fixture.headJob.id)}`;
+
+  const reload = await cdp.send("Page.navigate", { url: baseURL + "/#/flow" }, sessionId);
+  if (reload.errorText) throw new Error(`flow reload failed: ${reload.errorText}`);
+
+  const flow = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const link = document.querySelector(${JSON.stringify(pipelineLinkSelector)});
+          const card = link ? link.closest(".eu-card") : null;
+          const cardText = card ? card.innerText.replace(/\\s+/g, " ").trim() : "";
+          const mainText = (document.querySelector("main")?.innerText || "").replace(/\\s+/g, " ").trim();
+          const cardLower = cardText.toLowerCase();
+          const mainLower = mainText.toLowerCase();
+          const ready = Boolean(link) &&
+            cardLower.includes(${JSON.stringify(f.pipelineInput.repo.toLowerCase())}) &&
+            cardLower.includes(${JSON.stringify((fixture.successCount + " success").toLowerCase())}) &&
+            mainLower.includes(${JSON.stringify(f.pipelineDescription.toLowerCase())});
+          return { ready, hash: location.hash, cardText: cardText.slice(0, 300), mainText: mainText.slice(0, 400) };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "flow view with seeded pipeline",
+  );
+  assertIncludes(flow.cardText, f.pipelineInput.repo, "Flow pipeline card input");
+  assertIncludes(flow.cardText, `${fixture.successCount} success`, "Flow pipeline card job state");
+  assertIncludes(flow.mainText, f.pipelineDescription, "Flow pipeline description");
+
+  await clickSelector(cdp, sessionId, pipelineLinkSelector, "Flow pipeline link");
+  const pipelineDetail = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const main = document.querySelector("main");
+          const text = main ? main.innerText.replace(/\\s+/g, " ").trim() : "";
+          const links = Array.from(document.querySelectorAll("main a[href]")).map((a) => a.getAttribute("href") || "");
+          const ready = location.hash === ${JSON.stringify(pipelineHref)} &&
+            text.includes(${JSON.stringify(f.pipelineTransform.image)}) &&
+            text.includes(${JSON.stringify(f.pipelineTransform.cmd[2])}) &&
+            text.includes(${JSON.stringify(f.pipelineInput.repo)}) &&
+            links.includes(${JSON.stringify(jobHref)}) &&
+            links.includes(${JSON.stringify(datasetBrowseHref)});
+          return { ready, hash: location.hash, links: links.slice(0, 12), text: text.slice(0, 800) };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "pipeline detail view",
+  );
+  assertIncludes(pipelineDetail.text, f.pipelineTransform.cmd[2], "pipeline detail command");
+  assertIncludes(pipelineDetail.text, f.pipelineInput.repo, "pipeline detail input");
+  assertIncludes(pipelineDetail.text, "success", "pipeline detail job state");
+
+  await clickSelector(cdp, sessionId, `main a[href="${jobHref}"]`, "pipeline job link");
+  const jobDetail = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const main = document.querySelector("main");
+          const text = main ? main.innerText.replace(/\\s+/g, " ").trim() : "";
+          const datumLinks = Array.from(document.querySelectorAll("main a[href*='/datums/']")).map((a) => a.getAttribute("href") || "");
+          const lower = text.toLowerCase();
+          const ready = location.hash === ${JSON.stringify(jobHref)} &&
+            lower.includes(${JSON.stringify(browserShortID(fixture.headJob.id).toLowerCase())}) &&
+            lower.includes("datums") &&
+            Boolean(main && main.querySelector("table.eu-table")) &&
+            datumLinks.length > 0;
+          return { ready, hash: location.hash, datumLinks: datumLinks.length, text: text.slice(0, 700) };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "job detail view",
+  );
+  assertIncludes(jobDetail.text, "success", "job detail state");
+  assertIncludes(jobDetail.text, browserShortID(fixture.headJob.outputCommit), "job detail output commit");
+
+  await clickSelector(cdp, sessionId, `main .breadcrumb a[href="${pipelineHref}"]`, "job breadcrumb pipeline link");
+  await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const link = document.querySelector(${JSON.stringify(datasetLinkSelector)});
+          return { ready: location.hash === ${JSON.stringify(pipelineHref)} && Boolean(link), hash: location.hash };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "return to pipeline detail",
+  );
+
+  await clickSelector(cdp, sessionId, datasetLinkSelector, "pipeline dataset link");
+  const browse = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const main = document.querySelector("main");
+          const text = main ? main.innerText.replace(/\\s+/g, " ").trim() : "";
+          const fileLink = main ? main.querySelector('a[href*="/preview?"]') : null;
+          const lower = text.toLowerCase();
+          const ready = location.hash === ${JSON.stringify(datasetBrowseHref)} &&
+            lower.includes(${JSON.stringify((f.datasetRepo + "@" + f.datasetRef).toLowerCase())}) &&
+            lower.includes(${JSON.stringify(fixture.datasetHead.toLowerCase())}) &&
+            lower.includes("browse files") &&
+            lower.includes(${JSON.stringify(f.outputFile.toLowerCase())}) &&
+            Boolean(fileLink);
+          return { ready, hash: location.hash, fileHref: fileLink ? fileLink.getAttribute("href") : "", text: text.slice(0, 900) };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "dataset Browse tab",
+  );
+  assertIncludes(browse.text, fixture.datasetHead, "dataset overview commit");
+  assertIncludes(browse.text, f.outputFile, "dataset browse file row");
+
+  await clickSelector(cdp, sessionId, 'main a[href*="/preview?"]', "dataset file preview link");
+  const preview = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const main = document.querySelector("main");
+          const text = main ? main.innerText.replace(/\\s+/g, " ").trim() : "";
+          const logEl = main ? main.querySelector(".logs") : null;
+          const logText = logEl ? logEl.innerText.trim() : "";
+          const lower = text.toLowerCase();
+          const logLower = logText.toLowerCase();
+          const ready = location.hash.startsWith(${JSON.stringify(`#/datasets/${encodeURIComponent(f.datasetRepo)}/${encodeURIComponent(f.datasetRef)}/preview?`)}) &&
+            lower.includes("file preview") &&
+            lower.includes(${JSON.stringify(f.outputFile.toLowerCase())}) &&
+            logLower.includes(${JSON.stringify(f.outputHead.trim().toLowerCase())});
+          return { ready, hash: location.hash, logText, text: text.slice(0, 700) };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "dataset Preview tab file content",
+  );
+  assertIncludes(preview.logText, f.outputHead.trim(), "dataset preview text");
+
+  await clickSelector(cdp, sessionId, '[role="tab"][data-eu-value="compare"]', "dataset Compare tab");
+
+  const expectedSections = [
+    "revision review",
+    "changes",
+    "provenance / inputs",
+    "pipeline identity",
+    "schema",
+    "quality",
+    "cost",
+    "promotion eligibility",
+    "downstream impact",
+  ];
+  const compare = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const cards = Array.from(document.querySelectorAll("main .eu-card")).map((el) => {
+            const head = el.querySelector(".eu-card__title");
+            const stats = Array.from(el.querySelectorAll(".eu-stat")).map((s) => ({
+              label: (s.querySelector(".eu-stat__label")?.innerText || "").replace(/\\s+/g, " ").trim().replace(/\\s+·.*$/, "").toLowerCase(),
+              value: (s.querySelector(".eu-stat__num")?.innerText || "").replace(/\\s+/g, " ").trim(),
+            }));
+            return {
+              title: head ? head.innerText.replace(/\\s+/g, " ").trim().toLowerCase() : "",
+              text: (el.innerText || "").replace(/\\s+/g, " ").trim(),
+              stats,
+            };
+          });
+          const titles = cards.map((c) => c.title);
+          const want = ${JSON.stringify(expectedSections)};
+          const start = titles.indexOf(want[0]);
+          const found = start >= 0 ? titles.slice(start, start + want.length) : [];
+          const changedCard = cards.find((c) => c.title === "changed files");
+          const ready = location.hash === ${JSON.stringify(datasetCompareHref)} &&
+            start >= 0 &&
+            JSON.stringify(found) === JSON.stringify(want);
+          return {
+            ready,
+            hash: location.hash,
+            titles,
+            changedFiles: changedCard ? changedCard.text.slice(0, 500) : "",
+            cards: start >= 0 ? cards.slice(start, start + want.length).map((c) => ({ title: c.title, text: c.text.slice(0, 900), stats: c.stats })) : [],
+          };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "dataset Compare tab unified review",
+  );
+
+  const cardsByTitle = new Map(compare.cards.map((c) => [c.title, c]));
+  for (const title of expectedSections) {
+    if (!cardsByTitle.has(title)) throw new Error(`Compare tab missing card ${JSON.stringify(title)}: ${JSON.stringify(compare.titles)}`);
+  }
+  const compareDoc = fixture.compare;
+  const sectionTitles = {
+    whatChanged: "changes",
+    inputs: "provenance / inputs",
+    pipeline: "pipeline identity",
+    schema: "schema",
+    quality: "quality",
+    cost: "cost",
+    promotion: "promotion eligibility",
+    downstream: "downstream impact",
+  };
+  for (const [key, title] of Object.entries(sectionTitles)) {
+    const status = compareDoc.answers && compareDoc.answers[key] && compareDoc.answers[key].status;
+    if (!status) throw new Error(`fixture comparison answer ${key} has no status`);
+    assertIncludes(cardsByTitle.get(title).text, status, `Compare ${key} status`);
+  }
+
+  const review = cardsByTitle.get("revision review");
+  assertIncludes(review.text, `${compareDoc.base.repo}@${compareDoc.base.ref}`, "Compare review base");
+  assertIncludes(review.text, `${compareDoc.head.repo}@${compareDoc.head.ref}`, "Compare review head");
+  assertIncludes(review.text, browserShortHash(compareDoc.base.commit), "Compare review base commit");
+  assertIncludes(review.text, browserShortHash(compareDoc.head.commit), "Compare review head commit");
+  assertIncludes(review.text, `source ${compareDoc.baseSource}`, "Compare review base source");
+  if (compareDoc.assessment && compareDoc.assessment.head && compareDoc.assessment.head.classification) {
+    assertIncludes(review.text, compareDoc.assessment.head.classification, "Compare review head assessment");
+  }
+  const destination = compareDoc.answers.promotion && compareDoc.answers.promotion.destination;
+  if (destination && destination.ref) assertIncludes(review.text, destination.ref, "Compare review destination");
+  else assertIncludes(review.text, "no destination plan", "Compare review destination");
+
+  const summary = compareDoc.answers.whatChanged.summary;
+  const changes = cardsByTitle.get("changes");
+  const statByLabel = new Map((changes.stats || []).map((s) => [s.label, s.value]));
+  for (const [label, value] of Object.entries({
+    added: summary.added,
+    modified: summary.modified,
+    deleted: summary.deleted,
+    "total changes": summary.totalChanges,
+    unchanged: summary.unchanged,
+  })) {
+    if (statByLabel.get(label) !== String(value)) {
+      throw new Error(`Compare changes card stat ${JSON.stringify(label)} = ${JSON.stringify(statByLabel.get(label))}, want ${JSON.stringify(String(value))} (stats=${JSON.stringify(changes.stats)})`);
+    }
+  }
+  assertIncludes(
+    changes.text,
+    `bytes: added ${summary.addedBytes} B · modified ${summary.modifiedOldBytes} → ${summary.modifiedNewBytes} B · deleted ${summary.deletedBytes} B`,
+    "Compare changes bytes summary",
+  );
+
+  const inputs = cardsByTitle.get("provenance / inputs");
+  const inputsAnswer = compareDoc.answers.inputs || {};
+  for (const side of ["base", "head"]) {
+    const producers = inputsAnswer[side] && Array.isArray(inputsAnswer[side].producers) ? inputsAnswer[side].producers : [];
+    for (const producer of producers) {
+      if (producer.jobId) assertIncludes(inputs.text, producer.jobId, `Compare inputs ${side} producer job`);
+    }
+  }
+  const pipelineCard = cardsByTitle.get("pipeline identity");
+  const pipelineChanges = compareDoc.answers.pipeline && compareDoc.answers.pipeline.changes;
+  if (Array.isArray(pipelineChanges)) {
+    for (const change of pipelineChanges) {
+      if (change.pipeline) assertIncludes(pipelineCard.text, change.pipeline, "Compare pipeline card pipeline");
+    }
+  }
+  const promotionCard = cardsByTitle.get("promotion eligibility");
+  const promotionAnswer = compareDoc.answers.promotion || {};
+  if (promotionAnswer.headClassification) {
+    assertIncludes(promotionCard.text, `classification ${promotionAnswer.headClassification}`, "Compare promotion classification");
+  }
+  if (promotionAnswer.headProductionEligible !== undefined) {
+    assertIncludes(promotionCard.text, `production eligible ${Boolean(promotionAnswer.headProductionEligible)}`, "Compare promotion eligibility");
+  }
+  if (!compare.changedFiles) throw new Error("Compare tab missing changed files card");
+  assertIncludes(compare.changedFiles, f.outputFile, "Compare changed files path");
+  assertIncludes(compare.changedFiles, "modified", "Compare changed files status");
+
+  return { fixture, flow, pipelineDetail, jobDetail, browse, preview, compare };
 }
 
 async function runSmoke(opts) {
@@ -560,6 +1073,10 @@ async function runSmoke(opts) {
       50,
     );
 
+    // Real-browser navigation over a deterministic local process-daemon
+    // fixture: Flow -> pipeline -> job -> dataset Browse/Preview/Compare.
+    const flowResult = await exerciseDashboardFlow(cdp, sessionId, deadline, port, baseURL);
+
     const unexpectedBlocked = state.blocked.filter((b) => b.url !== probeURL);
     if (unexpectedBlocked.length) {
       throw new Error(`dashboard attempted external requests: ${JSON.stringify(unexpectedBlocked)}`);
@@ -616,6 +1133,12 @@ async function runSmoke(opts) {
     console.log(
       `browser-smoke: PASS offline dashboard initialized: ${fontState.faces.length} webfont faces loaded, ` +
         `${fontResponses.length} woff2 responses, ${localResponses.length} local responses, 0 external attempts, probe blocked (${elapsed} ms)`,
+    );
+    console.log(
+      `browser-smoke: PASS pipeline/dataset flow: pipeline ${flowResult.fixture.pipeline.name} -> ` +
+        `job ${flowResult.fixture.headJob.id} -> dataset ${BROWSER_FIXTURE.datasetRepo}@${BROWSER_FIXTURE.datasetRef} ` +
+        `(${flowResult.fixture.datasetHead}) Browse/Preview ${BROWSER_FIXTURE.outputFile} -> Compare ` +
+        `${flowResult.compare.cards.length} cards (${elapsed} ms)`,
     );
   } catch (err) {
     console.error(`browser-smoke: ${err instanceof SmokeEnvironmentError ? "" : "FAIL "}${err.message}`);
