@@ -102,6 +102,41 @@
       ],
       "benchmarks": []
     },
+    "install-release-discovery": {
+      "tests": [
+        "./internal/cli::TestBinaryInstallChecksumFailureLeavesDestinationUntouched",
+        "./internal/cli::TestInstallationGuideBinaryInstallCleanEnv",
+        "./internal/cli::TestLegacyTwoURLCurlInstallFailsChecksum",
+        "./internal/cli::TestReadmeBinaryInstallWorkflowCleanEnv",
+        ".::TestCoreReleaseTag",
+        ".::TestLatestReleaseIgnoresSDKRelease",
+        ".::TestMakefileVersionDiscoveryMixedTags",
+        ".::TestWorkflowTagFamilies"
+      ],
+      "benchmarks": []
+    },
+    "investigation-correctness": {
+      "tests": [
+        "./internal/cli::TestIncrementalCLIUnknownHistoryAndProvenance",
+        ".::TestDatasetJourneyBranchAdvanceKeepsResolvedSnapshot",
+        ".::TestDatasetJourneyDeletedSubjectBranchIsExplicitGap",
+        ".::TestDatasetJourneyDestinationMovementIsExplicitGap",
+        ".::TestDatasetJourneyFactsMatchPinnedCommitAfterAdvance",
+        ".::TestDatasetJourneyMissingBaseAndDeletedBaseRef",
+        ".::TestDatasetJourneyMultipleBranchAdvancesDuringRequest",
+        ".::TestDatasetJourneyRebasedSubjectKeepsSnapshotParent",
+        ".::TestIncrementalConcurrentAndEqualTimestampNonAttribution",
+        ".::TestIncrementalExplainFutureJobDoesNotMutateEarlierJob",
+        ".::TestIncrementalExplainHistoricalIdentityMismatchAndFailClosed",
+        ".::TestIncrementalExplainScanTruncationBoundary",
+        ".::TestIncrementalHistoricalExplanationImmutability",
+        ".::TestIncrementalPrunedAndTruncatedHistoryGaps",
+        ".::TestIncrementalRecordedEvidenceWinsAndProvenance",
+        ".::TestIncrementalReplayBackfillNamespaceIsolation",
+        ".::TestJourneyResolvedContextInvariants"
+      ],
+      "benchmarks": []
+    },
     "promotion-quality": {
       "tests": [
         "./client::TestRevisionAssessmentSummaryJSONShape",

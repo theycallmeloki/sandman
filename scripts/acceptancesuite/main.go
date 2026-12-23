@@ -40,6 +40,7 @@ var requiredQuestions = []string{
 	"upgrade",
 	"offline-dashboard",
 	"backup-restore",
+	"documentation-entrypoints",
 }
 
 type manifest struct {

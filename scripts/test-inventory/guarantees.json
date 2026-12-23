@@ -76,6 +76,63 @@
         ".::TestBackupSemanticConsistencyDanglingJobOutputFixture",
         ".::TestPromotionManagedDispositionEligibilityMatrix"
       ]
+    },
+    {
+      "id": "investigation-snapshot-immutability",
+      "description": "Dataset investigation resolves its subject and base once per request, keeps facts pinned when branches advance or rebase, and reports moved or deleted snapshots as explicit gaps instead of silently fabricating a new revision.",
+      "selector": "investigation-correctness",
+      "gate": "make test-investigation-correctness",
+      "tests": [
+        ".::TestDatasetJourneyBranchAdvanceKeepsResolvedSnapshot",
+        ".::TestDatasetJourneyFactsMatchPinnedCommitAfterAdvance",
+        ".::TestDatasetJourneyMultipleBranchAdvancesDuringRequest",
+        ".::TestDatasetJourneyMissingBaseAndDeletedBaseRef",
+        ".::TestDatasetJourneyDeletedSubjectBranchIsExplicitGap",
+        ".::TestDatasetJourneyDestinationMovementIsExplicitGap",
+        ".::TestDatasetJourneyRebasedSubjectKeepsSnapshotParent",
+        ".::TestJourneyResolvedContextInvariants"
+      ]
+    },
+    {
+      "id": "historical-attribution-immutability-uncertainty",
+      "description": "Incremental explanations keep durable execution-time attribution, prevent future/concurrent/replayed jobs from rewriting earlier explanations, and expose truncated or insufficient history as explicit uncertainty gaps.",
+      "selector": "investigation-correctness",
+      "gate": "make test-investigation-correctness",
+      "tests": [
+        ".::TestIncrementalExplainFutureJobDoesNotMutateEarlierJob",
+        ".::TestIncrementalHistoricalExplanationImmutability",
+        ".::TestIncrementalConcurrentAndEqualTimestampNonAttribution",
+        ".::TestIncrementalReplayBackfillNamespaceIsolation",
+        ".::TestIncrementalRecordedEvidenceWinsAndProvenance",
+        ".::TestIncrementalPrunedAndTruncatedHistoryGaps",
+        ".::TestIncrementalExplainScanTruncationBoundary",
+        ".::TestIncrementalExplainHistoricalIdentityMismatchAndFailClosed",
+        "./internal/cli::TestIncrementalCLIUnknownHistoryAndProvenance"
+      ]
+    },
+    {
+      "id": "real-binary-install",
+      "description": "Documented binary download, checksum verification, install, and failure handling run verbatim from clean environments with real shell tools against local release fixtures.",
+      "selector": "install-release-discovery",
+      "gate": "make test-install-release-discovery",
+      "tests": [
+        "./internal/cli::TestReadmeBinaryInstallWorkflowCleanEnv",
+        "./internal/cli::TestInstallationGuideBinaryInstallCleanEnv",
+        "./internal/cli::TestBinaryInstallChecksumFailureLeavesDestinationUntouched",
+        "./internal/cli::TestLegacyTwoURLCurlInstallFailsChecksum"
+      ]
+    },
+    {
+      "id": "core-sdk-release-discovery",
+      "description": "Core version/update discovery uses only vX.Y.Z tags, SDK releases use sdk-v* tags, and mixed-tag fixtures keep SDK releases from being selected or publishing core releases.",
+      "selector": "install-release-discovery",
+      "gate": "make test-install-release-discovery",
+      "tests": [
+        ".::TestMakefileVersionDiscoveryMixedTags",
+        ".::TestWorkflowTagFamilies",
+        ".::TestCoreReleaseTag",
+        ".::TestLatestReleaseIgnoresSDKRelease"
+      ]
     }
   ]
 }
