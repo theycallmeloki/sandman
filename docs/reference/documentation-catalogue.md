@@ -50,7 +50,7 @@ Task-oriented user and operator workflows.
 - [Job artifacts CLI and secure fetch](../guides/artifacts-cli.md)
 - [Backfill planning and execution](../guides/backfill.md) — Stable
 - [Context packs](../guides/context-packs.md) — Stable
-- [Dataset analysis: diff, lineage, and impact](../guides/dataset-analysis.md) — Stable
+- [Dataset analysis: investigate, diff, lineage, and impact](../guides/dataset-analysis.md) — Stable
 - [Dataset contracts and drift](../guides/dataset-contracts.md) — Stable
 - [Dataset exploration: operator guide](../guides/dataset-exploration.md) — Stable
 - [Cross-installation dataset replication (bounded selected path)](../guides/dataset-replication.md) — Preview
