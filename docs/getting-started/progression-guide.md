@@ -52,50 +52,17 @@ and the read-only API.
 
 ## 1. Local run
 
-From an empty directory:
+Scaffold, validate, and run the template as in
+[quickstart.md](quickstart.md#run-it); the
+[expected output](quickstart.md#expected-output) lists the seven generated
+files, the `validate` summary, and the six `dev --once` phases, including the
+`transform@master` output (`clean.csv`, `summary.json`) and the
+`summary.json` values used below. Template details are in
+[templates.md](../reference/templates.md) and `dev` behavior in
+[local-dev.md](../reference/local-dev.md).
 
-```sh
-sandman init python-etl python-etl-demo
-cd python-etl-demo
-sandman validate sandman.yaml
-sandman dev --once
-```
-
-Expected observations for `python-etl`:
-
-- `init` creates seven files (`sandman.yaml`, `README.md`, `.gitignore`,
-  `data/orders.csv`, and `.sandman/{contexts.yaml,template.json,workspace.yaml}`)
-  and maps `raw@master:orders.csv`.
-- `validate` exits `0` and prints `ok: sandman.yaml` with one repo, one
-  input, one image, zero resources/secrets, and one pipeline.
-- `dev --once` prints six phases, starts a loopback control plane and the
-  `sandman-dev-python-etl-demo` worker with label `cpu`, bootstraps
-  `raw@master`, applies the project, runs `transform` to `success`, and stops
-  both children cleanly.
-- The output line names `transform@master` and files `clean.csv, summary.json`,
-  for example:
-
-  ```text
-  job: sandman-dev-python-etl-demo-daemon-<id> transform success output=<commit>
-  cleanup: daemonStopped=true workerStopped=true stateRemoved=false
-  output: transform@master commit <commit> files=clean.csv, summary.json
-  ```
-
-- `summary.json` for the sample input is:
-
-  ```json
-  {
-    "inputFiles": 1,
-    "rowsRead": 5,
-    "rowsWritten": 4,
-    "totalAmount": 272.5
-  }
-  ```
-
-`dev --once` exits `0` only when the job succeeds and cleanup succeeds. It
-stops the daemon, so inspect during a long-running `sandman dev` session.
-`--clean` removes dev-owned state and logs on clean exit; without it, state
-and logs remain under `.sandman/dev/`.
+`dev --once` exits `0` only when the job and cleanup succeed, and stops the
+daemon, so inspect during a long-running `sandman dev` session as below.
 
 ## 2. Inspect output
 
@@ -120,7 +87,7 @@ sandman ps transform --addr 127.0.0.1:14242 --json
 Expected observations:
 
 - `ls` lists `clean.csv` and `summary.json` with sizes.
-- `get` prints the JSON summary above and the four non-cancelled rows.
+- `get` prints the quickstart `summary.json` and the four non-cancelled rows.
 - `status` reports `status: in-sync`, `context: dev (127.0.0.1:14242)`,
   `raw: deployed`, `transform` at `v1`, `failed=0`, and no drift.
 - `ps --json` returns a job array; the successful job carries its `id`, input
@@ -265,66 +232,28 @@ sandman check --deep --repo transform --addr 127.0.0.1:14242
 The `sandman dev` worker is private to the dev session: it is named
 `sandman-dev-<project>`, uses a per-run token, and stops with `dev`. To
 practice adding workers, run a separate control plane and register workers
-with it. The bounded local equivalent below uses loopback and a temporary
-state directory; the commands were validated on one host:
-
-```sh
-W=$(mktemp -d /tmp/sandman-prod-XXXXXX)
-sandman daemon -name workflow-prod-daemon -port 14243 \
-  -state "$W/state" -bind 127.0.0.1 -no-mdns &
-sandman worker -control http://127.0.0.1:14243 \
-  -name workflow-prod-worker -port 0 -label cpu &
-sandman nodes --addr 127.0.0.1:14243
-```
-
-Expected observations:
-
-- `nodes` lists `workflow-prod-worker` with its loopback address, labels
-  `cpu`, GPU count, and heartbeat time.
-- The worker log reports its exec endpoint, labels, schedulable GPUs, and on
-  graceful shutdown `deregistered from control plane`.
-
-Add a second worker to the same control plane by starting another `sandman
-worker` process with a distinct `-name` and the same `-control` URL:
-
-```sh
-sandman worker -control http://127.0.0.1:14243 \
-  -name workflow-prod-worker-2 -port 0 -label cpu &
-sandman nodes --addr 127.0.0.1:14243
-```
-
-`nodes` then lists both workers. A placed job runs on one eligible worker
-chosen by `placement-policy-v1`; the persisted decision is visible with
-`sandman explain placement <job-id>`. Labels are explicit: a pipeline that
-requires `cpu` is only placed on workers advertising `cpu`, and unconstrained
-pipelines run on the control-plane daemon's local runner. See
-[worker-placement.md](../operations/worker-placement.md) and
-[worker-draining.md](../operations/worker-draining.md) for placement scoring, draining, and
-shutdown behavior.
-
-**[deployment-only] Remote execution host.** On another machine with Docker,
-register the worker with an address the control plane can dial on a trusted
-private network, share `SANDMAN_WORKER_TOKEN` on both ends when `-advertise`
-makes `/exec` reachable off-host, and use mDNS on one L2 segment or
-`sandman attach`/explicit `-control` for routed hosts. See
+with it. The loopback daemon-plus-worker sequence, `sandman nodes` registration
+check, additional-worker setup, and clean shutdown are owned by
 [installation.md](installation.md#deploy-a-project-to-a-distributed-control-plane)
-for the commands, discovery, and service setup. `sandman worker` is an
+(see [start a control plane and worker](installation.md#start-a-control-plane-and-worker)
+and [adding an execution worker](installation.md#adding-an-execution-worker)).
+
+A placed job runs on one eligible worker chosen by `placement-policy-v1`; the
+persisted decision is visible with `sandman explain placement <job-id>`. Labels
+are explicit: a pipeline that requires `cpu` is only placed on workers
+advertising `cpu`, and unconstrained pipelines run on the control-plane
+daemon's local runner. See
+[worker-placement.md](../operations/worker-placement.md) and
+[worker-draining.md](../operations/worker-draining.md) for placement scoring,
+draining, and shutdown behavior.
+
+**[deployment-only] Remote execution host and project deployment.** Use the
+[deployment walkthrough](installation.md#deploy-a-project-to-a-distributed-control-plane)
+for the remote worker (`-advertise`, shared `SANDMAN_WORKER_TOKEN`, mDNS or
+`sandman attach`/explicit `-control`), the `prod` context, `plan`/`apply`, and
+explicit sample publication with `sandman put`. `sandman worker` is an
 execution host only; it is not a second daemon and is not a target for
 `sandman run <node>`.
-
-**[deployment-only] Deploy the project to that control plane.** Add a `prod`
-context to `.sandman/contexts.yaml` (the seeded file contains a commented
-example; never put literal credentials in it), then plan, apply, and publish
-sample data explicitly with `sandman put`. Plan is read-only; apply creates
-the repositories and pipelines atomically; missing declared secrets block
-apply until created with `sandman secret create`. Sample data is local `dev`
-bootstrap only and is never uploaded by `plan`/`apply`. See
-[installation.md](installation.md#deploy-a-project-to-a-distributed-control-plane)
-for the full command sequence and expected output.
-
-Stop the local bounded control plane cleanly by sending `SIGTERM` to each
-worker first, then the daemon, and waiting for both to exit. Both log graceful
-shutdown and deregistration.
 
 ## 6. Promote a successful revision
 
@@ -332,7 +261,8 @@ Promotion requires a destination branch that already exists in the **same
 repository** and has a finished head. On the control plane holding the output
 repository, create a destination branch at an earlier finished commit, then
 promote the newer finished revision onto it. Using the loopback control plane
-from step 5 (or `sandman dev` on `127.0.0.1:14242`), first obtain the commits:
+from the deployment walkthrough (or `sandman dev` on `127.0.0.1:14242`), first
+obtain the commits:
 
 ```sh
 sandman branch inspect transform master --addr <address>
@@ -340,7 +270,9 @@ sandman branch create transform prod <commit-1> --addr <address>
 ```
 
 For the local dev session, `<address>` is `127.0.0.1:14242`; for the separate
-control plane it is `127.0.0.1:14243`. `promote` takes `--addr` and auth flags,
+control plane use its address from
+[installation.md](installation.md#start-a-control-plane-and-worker).
+`promote` takes `--addr` and auth flags,
 not `--context`.
 
 Preview the read-only plan and capture the pins:
@@ -439,8 +371,11 @@ downstream policies, evidence checks, and failure handling are documented in
   walkthrough.
 - [installation.md](installation.md): service installation, remote workers,
   and deploying the project to a second or remote control plane.
-- [local-workflows.md](local-workflows.md): templates, `dev` isolation,
-  watch reloads, contexts, and local-to-deployed reference.
+- [local-workflows.md](local-workflows.md): local workflow overview and links.
+- [templates.md](../reference/templates.md), [local-dev.md](../reference/local-dev.md),
+  [deployment-contexts.md](../reference/deployment-contexts.md), and
+  [troubleshooting.md](../operations/troubleshooting.md): template, local dev,
+  context, and symptom-fix references.
 - [project-definition.md](../guides/project-definition.md): `sandman.yaml` schema,
   `validate`, `plan`, `apply`, and `status`.
 - [promotion.md](../guides/promotion.md) and

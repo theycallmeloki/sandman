@@ -83,18 +83,17 @@ docker CLI shim, isolated `HOME`/state, and no real Docker or network (requires
 
 ## Next steps
 
-- **Full local reference:** [local-workflows.md](local-workflows.md) covers templates,
-  `init` conflicts, `dev` flags, watch reload, contexts, cleanup, and troubleshooting.
+- **Full local reference:** [templates.md](../reference/templates.md) (templates,
+  `init`), [local-dev.md](../reference/local-dev.md) (`dev` flags, watch, logs,
+  JSON events), [deployment-contexts.md](../reference/deployment-contexts.md)
+  (contexts, bindings), and [troubleshooting.md](../operations/troubleshooting.md)
+  (symptom fixes); [local-workflows.md](local-workflows.md) maps them.
 - **Guided progression:** [progression-guide.md](progression-guide.md) walks
-  from this local run through output inspection, editing and re-running,
-  lineage comparison, adding a worker, and promoting a revision.
-- **Project and JSON contracts:**
-  [project-definition.md](../guides/project-definition.md) defines the
-  `sandman.yaml` schema; [json-contracts.md](../reference/json-contracts.md)
-  defines shared JSON output, error envelopes, and exit codes.
+  from this run through inspection, edits, lineage, workers, and promotion.
+- **Project and JSON contracts:** [project-definition.md](../guides/project-definition.md)
+  defines `sandman.yaml`; [json-contracts.md](../reference/json-contracts.md)
+  defines JSON output, error envelopes, and exit codes.
 - **Deploy elsewhere:** [installation.md](installation.md#deploy-a-project-to-a-distributed-control-plane)
-  covers deployment contexts (`plan`/`apply`), remote workers, discovery, and
-  explicit sample publication with `sandman put`.
-- **Workspace and promotion:** [workspace-model.md](../concepts/workspace-model.md)
-  explains environment bindings; [promotion.md](../guides/promotion.md) covers
-  `sandman promote`.
+  covers `plan`/`apply`, remote workers, discovery, and explicit `sandman put`;
+  [workspace-model.md](../concepts/workspace-model.md) and
+  [promotion.md](../guides/promotion.md) cover bindings and `sandman promote`.
