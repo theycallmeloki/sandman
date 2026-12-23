@@ -159,6 +159,18 @@ The permanent reproduction fixture map remains active in the product docs:
 | --- | --- | --- |
 | [Local-first quickstart onboarding verification, 2026-12-23](verification/quickstart-local-first-onboarding-2026-12-23.md) | New dated record | End-to-end quickstart verification on revision `748f260` with a built CLI in fresh temporary directories: `init` -> `validate` -> `dev --once` timings and output, all six templates, JSON/clean/interactive watch behavior, Docker-unavailable preflight boundary, quickstart smoke, Go CLI tests, docs policy, and secret scan. |
 
+### Fifth-audit verification records (2026-12-23)
+
+| Archived record | Original path | Provenance |
+| --- | --- | --- |
+| [Capability support matrix verification, 2026-12-23](verification/capability-support-matrix-2026-12-23.md) | New dated record | Matrix coverage/link evidence for 50 capabilities, validator/tests, docs/link/terminology/lifecycle policy and targeted Go checks. |
+| [CLI help-surface parity verification, 2026-12-23](verification/cli-help-surface-parity-2026-12-23.md) | New dated record | Help parity/description/example audit, generated-command metadata fix, baseline regeneration and grep/broad-package evidence. |
+| [Correctness coverage and zero-selection guard verification, 2026-12-23](verification/correctness-coverage-zero-selection-guard-2026-12-23.md) | New dated record | Invariant/test mapping audit, selector inventory and zero-selection guard demonstrations with lifecycle/workflow/broad Go evidence. |
+| [Documentation navigation and link-check verification, 2026-12-23](verification/docs-navigation-link-check-2026-12-23.md) | New dated record | Reachability graph audit, link/anchor and matrix checks, CI/release wiring evidence and shared-navigation gaps. |
+| [Moving release compatibility and release-note verification, 2026-12-23](verification/moving-release-compatibility-and-release-notes-2026-12-23.md) | New dated record | Published v0.3.70-v0.3.73 reports/fixtures/bodies validation, live staging, release-note parity and offline harness results. |
+| [Revision comparison and recovery UX acceptance, 2026-12-23](verification/revision-comparison-recovery-ux-2026-12-23.md) | New dated record | Local process-backend API/client/CLI/dashboard acceptance, dashboard recovery view, docs accuracy fixes and test evidence. |
+| [Terminology and archive separation verification, 2026-12-23](verification/terminology-and-archive-separation-2026-12-23.md) | New dated record | Active-surface wording cleanup, allowlist review (24 rules), archive separation findings and docs-policy evidence. |
+
 ### Planning and process records
 
 | Archived record | Original path | Provenance |

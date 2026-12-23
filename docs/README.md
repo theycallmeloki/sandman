@@ -226,6 +226,7 @@ source connector.
 | Document | Status | What it covers |
 | --- | --- | --- |
 | [Architecture](architecture/architecture.md) | Current | Control plane, worker fleet, state, and request flow overview. |
+| [Failed-job recovery summary contract](architecture/failed-job-recovery-summary.md) | Current | Additive recovery summary fields, counts, output/promotion states, preserved work, categories, actions and fail-closed rules. |
 | [runJob orchestration boundary](architecture/architecture-runjob.md) | Current | How one job is coordinated after dispatch and where responsibilities stop. |
 | [Execution lifecycle](architecture/execution-lifecycle.md) | Stable | Job creation, frozen execution plans and bindings, settlement, cancellation, and historical modes. |
 | [Provenance and reproducibility evidence](architecture/provenance.md) | Stable | Commit provenance, plans/manifests, per-datum evidence, reverse index, producer dispositions, and traceability. |
