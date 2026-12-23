@@ -76,6 +76,15 @@ export function datasetRouteProps(m) {
   };
 }
 
+// datasetComponentProps maps a route match to the Dataset view's v-bind
+// object. Vue reserves the `ref` key on vnode props (it is the template-ref
+// channel), so a prop named `ref` is silently dropped by <component
+// v-bind="...">; the view receives the revision branch as `revision`.
+export function datasetComponentProps(m) {
+  const p = datasetRouteProps(m);
+  return { repo: p.repo, revision: p.ref, tab: p.tab, qs: p.qs };
+}
+
 export function datasetFileHref(repo, ref, path, rev) {
   const q = { path };
   if (rev) q.rev = rev;

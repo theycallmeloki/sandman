@@ -4,6 +4,7 @@ import {
   DATASET_ROUTE_RE,
   datasetHref,
   datasetRouteProps,
+  datasetComponentProps,
   datasetTab,
   datasetFileHref,
   parseDatasetQuery,
@@ -34,6 +35,13 @@ test("dataset routes default unknown tabs to browse and preserve deep-link path 
   const file = datasetFileHref("data", "master", "nested/orders.csv", "abcdef0123456789");
   assert.equal(parseDatasetQuery(DATASET_ROUTE_RE.exec(file)[4]).path, "nested/orders.csv");
   assert.equal(encodeDatasetQuery({ path: "a b", rev: "", offset: 0 }), "path=a%20b&offset=0");
+});
+
+test("dataset component binding renames the revision prop off Vue's reserved ref key", () => {
+  const m = DATASET_ROUTE_RE.exec(datasetHref("data", "feature/one", "compare", { from: "v1" }));
+  const props = datasetComponentProps(m);
+  assert.deepEqual(props, { repo: "data", revision: "feature/one", tab: "compare", qs: "from=v1" });
+  assert.equal("ref" in props, false, "v-bind must not carry the reserved ref key");
 });
 
 test("promotion plan payload omits defaults and includes reviewed explicit options", () => {

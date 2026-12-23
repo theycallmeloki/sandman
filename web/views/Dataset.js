@@ -327,7 +327,7 @@ export default {
   components: { EvaAlert, EvaButton, EvaCard, EvaSection, EvaStat, EvaStatus, EvaTable, EvaTabs, PlanDetails },
   props: {
     repo: { type: String, required: true },
-    ref: { type: String, required: true },
+    revision: { type: String, required: true },
     tab: { type: String, default: "browse" },
     qs: { type: String, default: "" },
   },
@@ -441,7 +441,7 @@ export default {
     rollbackCanWrite: true,
   }),
   computed: {
-    routeKey() { return this.repo + "\0" + this.ref + "\0" + this.tab + "\0" + this.qs; },
+    routeKey() { return this.repo + "\0" + this.revision + "\0" + this.tab + "\0" + this.qs; },
     tabItems() {
       const ov = this.overview;
       return this.tabs.map((t) => {
@@ -533,11 +533,11 @@ export default {
     async onRouteChange() {
       const s = ++this.seq;
       const q = parseDatasetQuery(this.qs);
-      const key = this.repo + "\0" + this.ref;
+      const key = this.repo + "\0" + this.revision;
       if (this.loadedKey !== key || !this.overview) {
         this.loadedKey = key;
         this.revisionRepo = this.repo;
-        this.revisionRef = this.ref;
+        this.revisionRef = this.revision;
         this.resetTabState();
         await this.loadOverview(s);
         if (s !== this.seq) return;
@@ -586,7 +586,7 @@ export default {
     },
     async loadOverview(s) {
       try {
-        const ov = await api("/datasets/overview?repo=" + encodeURIComponent(this.repo) + "&ref=" + encodeURIComponent(this.ref));
+        const ov = await api("/datasets/overview?repo=" + encodeURIComponent(this.repo) + "&ref=" + encodeURIComponent(this.revision));
         if (s !== this.seq) return;
         this.overview = ov;
         this.overviewErr = "";
@@ -613,7 +613,7 @@ export default {
       }
     },
     navigateTo(tab, query) {
-      const h = datasetHref(this.repo, this.ref, tab, query || {});
+      const h = datasetHref(this.repo, this.revision, tab, query || {});
       if (window.location.hash === h) {
         this.onRouteChange();
         return;
@@ -622,20 +622,20 @@ export default {
     },
     goTab(tab) {
       if (tab === this.tab) return;
-      window.location.hash = datasetHref(this.repo, this.ref, tab);
+      window.location.hash = datasetHref(this.repo, this.revision, tab);
     },
     goRevision() {
       const repo = String(this.revisionRepo || this.repo).trim();
-      const ref = String(this.revisionRef || this.ref).trim();
+      const ref = String(this.revisionRef || this.revision).trim();
       if (!repo || !ref) return;
       window.location.hash = datasetHref(repo, ref, "browse");
     },
     hrefFor(repo, ref, tab) { return datasetHref(repo, ref, tab || this.tab); },
-    fileHref(path, rev) { return datasetFileHref(this.repo, this.ref, path, rev); },
+    fileHref(path, rev) { return datasetFileHref(this.repo, this.revision, path, rev); },
     fmtBytes(n) { return formatBytes(n); },
     shortHashH(h) { return shortHash(h); },
     traceHref() {
-      const rev = this.previewRev || this.ref;
+      const rev = this.previewRev || this.revision;
       return "/api/v1/datasets/trace?repo=" + encodeURIComponent(this.repo) +
         "&ref=" + encodeURIComponent(rev) + "&path=" + encodeURIComponent(this.previewPath);
     },
@@ -663,7 +663,7 @@ export default {
     async loadFiles(s) {
       const p = new URLSearchParams();
       p.set("repo", this.repo);
-      p.set("ref", this.ref);
+      p.set("ref", this.revision);
       if (this.prefix) p.set("prefix", this.prefix);
       p.set("sort", this.sort);
       p.set("limit", String(this.browseLimit));
@@ -702,7 +702,7 @@ export default {
         this.file = null; this.fileErr = "";
         return;
       }
-      const rev = this.previewRev || this.ref;
+      const rev = this.previewRev || this.revision;
       const p = new URLSearchParams();
       p.set("repo", this.repo);
       p.set("ref", rev);
@@ -738,7 +738,7 @@ export default {
         this.file.size <= 2 * 1024 * 1024 && !!this.file.rawPath;
     },
     // ---- Compare ----
-    compareDefaultTo() { return this.overview ? this.overview.revision.commit : this.ref; },
+    compareDefaultTo() { return this.overview ? this.overview.revision.commit : this.revision; },
     applyCompare() {
       this.navigateTo("compare", {
         from: String(this.compareFrom || "").trim(),
@@ -877,7 +877,7 @@ export default {
     async loadLineage(s) {
       try {
         const data = await api("/datasets/lineage?repo=" + encodeURIComponent(this.repo) +
-          "&ref=" + encodeURIComponent(this.ref) + "&filesLimit=50");
+          "&ref=" + encodeURIComponent(this.revision) + "&filesLimit=50");
         if (s !== this.seq) return;
         this.lineage = data;
         this.lineageErr = "";
@@ -891,7 +891,7 @@ export default {
     async loadQuality(s) {
       try {
         const data = await api("/datasets/quality?repo=" + encodeURIComponent(this.repo) +
-          "&ref=" + encodeURIComponent(this.ref));
+          "&ref=" + encodeURIComponent(this.revision));
         if (s !== this.seq) return;
         this.quality = data;
         this.qualityErr = "";
@@ -920,7 +920,7 @@ export default {
     async loadHistory(s) {
       const p = new URLSearchParams();
       p.set("repo", this.repo);
-      p.set("ref", this.ref);
+      p.set("ref", this.revision);
       p.set("limit", "50");
       if (this.historyOffset > 0) p.set("offset", String(this.historyOffset));
       try {
@@ -956,7 +956,7 @@ export default {
     async loadConsumers(s) {
       try {
         const data = await api("/datasets/consumers?repo=" + encodeURIComponent(this.repo) +
-          "&ref=" + encodeURIComponent(this.ref));
+          "&ref=" + encodeURIComponent(this.revision));
         if (s !== this.seq) return;
         this.consumers = data;
         this.consumersErr = "";

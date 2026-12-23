@@ -22,7 +22,7 @@ import Job from "./views/Job.js";
 import Datum from "./views/Datum.js";
 import Dataset from "./views/Dataset.js";
 import * as shared from "./shared.js";
-import { DATASET_ROUTE_RE, datasetRouteProps } from "./dataset.js";
+import { DATASET_ROUTE_RE, datasetComponentProps } from "./dataset.js";
 
 // reactive at module scope: onHash mutates it OUTSIDE the component, so
 // it must be a Vue reactive proxy itself — a plain object would be
@@ -44,7 +44,7 @@ function onHash() {
 
 const routes = [
   { re: DATASET_ROUTE_RE,
-    view: Dataset, props: datasetRouteProps },
+    view: Dataset, props: datasetComponentProps },
   { re: /^#\/pipelines\/([^/]+)\/jobs\/([^/]+)\/datums\/([^/]+)$/,
     view: Datum, props: (m) => ({ pipeline: decodeURIComponent(m[1]), job: m[2], datum: m[3] }) },
   { re: /^#\/pipelines\/([^/]+)\/jobs\/([^/]+)$/,
