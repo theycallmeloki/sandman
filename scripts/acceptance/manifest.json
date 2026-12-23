@@ -56,6 +56,19 @@
       ]
     },
     {
+      "id": "incremental-explanation",
+      "question": "After an incremental rerun, can I explain why each datum was processed, skipped, or carried across the API, client, and CLI?",
+      "docs": [
+        "docs/reference/json-contracts.md",
+        "docs/guides/observing.md"
+      ],
+      "checks": [
+        "incremental-explanation-api",
+        "incremental-explanation-client",
+        "incremental-explanation-cli"
+      ]
+    },
+    {
       "id": "failed-job-recovery",
       "question": "When a job fails, can I see what failed, what was preserved, and how to recover safely?",
       "docs": [
@@ -77,6 +90,33 @@
       "checks": [
         "revision-comparison-cross-surface",
         "revision-comparison-surface-parity"
+      ]
+    },
+    {
+      "id": "dataset-investigation",
+      "question": "Can I investigate a dataset revision and see dataset, job, quality, comparison, promotion, and recovery evidence across API and CLI?",
+      "docs": [
+        "docs/guides/dataset-analysis.md",
+        "docs/reference/dataset-page-api.md",
+        "docs/guides/dataset-exploration.md"
+      ],
+      "checks": [
+        "dataset-investigation-api",
+        "dataset-investigation-client",
+        "dataset-investigation-cli"
+      ]
+    },
+    {
+      "id": "reference-deployment",
+      "question": "Can I validate and render the small-team reference deployment and exercise worker-loss, restart, and restore recovery offline?",
+      "docs": [
+        "docs/operations/recommended-deployments.md",
+        "docs/operations/runbook-operations.md"
+      ],
+      "checks": [
+        "reference-deployment-validate",
+        "reference-deployment-dry-run",
+        "reference-deployment-recovery-exercise"
       ]
     },
     {
@@ -401,6 +441,96 @@
       ],
       "run": "^TestProjectPortabilityLocalToRemoteJourney$",
       "timeout": "5m"
+    },
+    {
+      "id": "dataset-investigation-api",
+      "kind": "go-test",
+      "description": "The dataset journey API aggregates all nine stages deterministically, fails closed on manual commits, and rejects invalid or unrelated queries with standard statuses.",
+      "packages": [
+        "."
+      ],
+      "run": "^TestDatasetJourney(AggregatesNineStagesDeterministically|ManualCommitFailsClosedNotFabricated|ValidationErrorsAndAuth)$",
+      "timeout": "5m"
+    },
+    {
+      "id": "dataset-investigation-client",
+      "kind": "go-test",
+      "description": "The Go client sends the documented journey query parameters and decodes the stable dataset journey JSON shape.",
+      "packages": [
+        "./client"
+      ],
+      "run": "^TestDatasetJourneyClientQueryAndJSONShape$",
+      "timeout": "5m"
+    },
+    {
+      "id": "dataset-investigation-cli",
+      "kind": "go-test",
+      "description": "sandman investigate renders the same journey document as JSON and human output, forwards bounds/focus flags, and returns JSON error envelopes with usage exit codes.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestDatasetInvestigateCLI(JSONAndHuman|ErrorsAndUsage)$",
+      "timeout": "5m"
+    },
+    {
+      "id": "incremental-explanation-api",
+      "kind": "go-test",
+      "description": "Job and datum explain endpoints expose deterministic incremental execution explanations, reason precedence, gap/unavailable states, and bounded datum detail.",
+      "packages": [
+        "."
+      ],
+      "run": "^TestIncremental(ExplainNewDatumAndDeterministicJSON|ExplainSkippedAndCarriedReasons|ExplainReprocessAndCacheMissReasons|ExplainHistoricalIdentityMismatchAndFailClosed|TruncationAndDatumInfo)$",
+      "timeout": "5m"
+    },
+    {
+      "id": "incremental-explanation-client",
+      "kind": "go-test",
+      "description": "The Go client decodes the incremental execution explanation attached to explain job responses.",
+      "packages": [
+        "./client"
+      ],
+      "run": "^TestExplainJobClientDecodesIncrementalBlock$",
+      "timeout": "5m"
+    },
+    {
+      "id": "incremental-explanation-cli",
+      "kind": "go-test",
+      "description": "sandman explain job and sandman datum inspect render the same incremental explanation in human/JSON output with bounded lists and explicit unavailable/unsupported states.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^(TestIncrementalCLIExplainJobAndDatumInspect|TestPrintJobIncrementalBoundedAndExplicit|TestPrintJobIncrementalUnavailableAndUnsupportedSchema)$",
+      "timeout": "5m"
+    },
+    {
+      "id": "reference-deployment-validate",
+      "kind": "shell",
+      "description": "The checked-in small-team lab fleet declaration validates and prints its deterministic placement/capacity plan offline.",
+      "command": [
+        "scripts/small-team-lab.sh",
+        "--manifest",
+        "deploy/small-team/lab-fleet.env",
+        "--check"
+      ]
+    },
+    {
+      "id": "reference-deployment-dry-run",
+      "kind": "shell",
+      "description": "The small-team lab helper previews rendered firewall, worker, and fleet-summary manifests without writing files or contacting hosts.",
+      "command": [
+        "scripts/small-team-lab.sh",
+        "--manifest",
+        "deploy/small-team/lab-fleet.env",
+        "--dry-run"
+      ]
+    },
+    {
+      "id": "reference-deployment-recovery-exercise",
+      "kind": "shell",
+      "description": "The offline small-team recovery exercise proves worker-loss probe, worker registration/deregistration, daemon restart, backup verify, deep restore-drill, and restored-daemon readback on a loopback daemon.",
+      "command": [
+        "scripts/small-team-recovery-exercise.sh"
+      ]
     }
   ]
 }
