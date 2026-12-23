@@ -200,7 +200,7 @@ operator baselines. See [Compatibility](docs/reference/compatibility.md),
 ## Documentation
 
 Start with the curated [documentation home](docs/README.md); runnable examples
-are in [examples/](examples/). By reader intent:
+are in [examples/](examples/) and the [examples landing page](docs/examples/README.md). By reader intent:
 
 1. **Start locally:** [Quickstart](docs/getting-started/quickstart.md), [Local workflows](docs/getting-started/local-workflows.md), [Progression guide](docs/getting-started/progression-guide.md).
 2. **Run and inspect:** [Workflows](docs/guides/workflows.md), [Project definition](docs/guides/project-definition.md), [Pipelines](docs/guides/pipelines.md), [Observing](docs/guides/observing.md), [Trace](docs/guides/trace.md), [Reproduce and replay](docs/guides/reproduce-replay.md), [Artifacts CLI](docs/guides/artifacts-cli.md).

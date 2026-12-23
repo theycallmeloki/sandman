@@ -175,6 +175,7 @@ if command -v go >/dev/null 2>&1; then
   run_make_gate "bounded qualification benchmark profile" benchmark-qualification
   run_make_gate "benchmark history tool tests" test-benchmark-history
   run_make_gate "reference document-intelligence workflow" test-reference-document-intelligence
+  run_make_gate "reference examples (local document-intelligence, data-engineering, distributed GPU)" test-reference-examples
   run_make_gate "qualification registry declarations" check-qualification-registry
   run_make_gate "qualification matrix freshness" check-qualification-matrix
   run_make_gate "capability support matrix" check-capability-support-matrix

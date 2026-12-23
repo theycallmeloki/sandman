@@ -63,6 +63,25 @@ map to those canonical labels during migration.
 | [Local project workflows](getting-started/local-workflows.md) | Current | Project scaffolding, init/dev loops, deployment contexts, and the local workflow reference. |
 | [Progression guide](getting-started/progression-guide.md) | Current | One concrete end-to-end path from a local run to a promoted revision. |
 
+## Examples
+
+Start with the [reference examples landing page](examples/README.md) for
+navigation across all three checked-in workflows, shared prerequisites,
+verification targets, and hardware/network caveats. All three run on one
+loopback host with a built `sandman` CLI, Python 3, and a disposable
+process-backend daemon; no Docker, Kubernetes, network access, cloud account,
+or GPU is required, and GPU profiles validate placement declarations only.
+
+| Document | Status | What it covers |
+| --- | --- | --- |
+| [Reference examples landing page](examples/README.md) | Stable | Navigation, prerequisites, skip/fail behavior, verification targets, and hardware/network caveats for all three reference examples. |
+| [Local document-intelligence example specification](examples/local-document-intelligence-specification.md) | Design | Single-machine PDF-to-embedding example with deterministic expected results, failure/recovery, optional GPU placement, and rollback. |
+| [Local document-intelligence example](../examples/local-document-intelligence/README.md) | Current | Reproducible local document-intelligence implementation, expected outcomes, failure/quarantine drill, incremental update, promotion, and rollback. |
+| [Data-engineering example specification](examples/data-engineering-example-specification.md) | Design | Incremental ingestion, transformation, schema/quality checks, promotion, and schema-change/failed-quality recovery. |
+| [Data-engineering example](../examples/data-engineering/README.md) | Current | Reproducible data-engineering implementation with fake PostgreSQL/S3 connectors, recovery drills, and automated verification. |
+| [Distributed GPU example specification](examples/distributed-gpu-example-specification.md) | Design | Parallel inference, CPU/GPU placement, partial failure/retry, aggregation, and deterministic CPU fallback. |
+| [Distributed GPU example](../examples/distributed-gpu-inference/README.md) | Current | Reproducible distributed GPU inference implementation with CPU/process profile, failed-only retry, aggregation, and GPU explain-only profile. |
+
 ## Guides
 
 ### Projects, pipelines, and workflows
@@ -94,12 +113,6 @@ map to those canonical labels during migration.
 | [Cross-installation dataset replication](guides/dataset-replication.md) | Bounded / opt-in | Implemented selected path for pulling datasets between installations; full design remains proposed. |
 | [Document ingestion reference](guides/document-ingestion-reference.md) | Current | Deterministic document-intelligence reference with OCR/extraction and CPU/GPU placement. |
 | [Document-intelligence production reference](guides/reference-document-intelligence.md) | Preview | Bounded CPU/golden reference workflow with checked-in tests; GPU execution, MinIO, and container-image lanes remain unclaimed design targets. |
-| [Local document-intelligence example specification](examples/local-document-intelligence-specification.md) | Design | Single-machine PDF-to-embedding example with deterministic expected results, failure/recovery, optional GPU placement, and rollback. |
-| [Local document-intelligence example](../examples/local-document-intelligence/README.md) | Current | Reproducible Example A implementation, expected outcomes, failure/quarantine drill, incremental update, promotion, and rollback. |
-| [Data-engineering example specification](examples/data-engineering-example-specification.md) | Design | Example B incremental ingestion, transformation, schema/quality checks, promotion, and schema-change/failed-quality recovery. |
-| [Data-engineering example](../examples/data-engineering/README.md) | Current | Reproducible Example B implementation with fake PostgreSQL/S3 connectors, recovery drills and automated verification. |
-| [Distributed GPU example specification](examples/distributed-gpu-example-specification.md) | Design | Example C parallel inference, CPU/GPU placement, partial failure/retry, aggregation, and deterministic CPU fallback. |
-| [Distributed GPU example](../examples/distributed-gpu-inference/README.md) | Current | Reproducible Example C implementation with CPU/process profile, failed-only retry, aggregation and GPU explain-only profile. |
 | [Revision comparison and promotion workflow](guides/revision-comparison-and-promotion.md) | Current | Operator guide for comparing revisions, interpreting evidence and using results before promotion. |
 
 ### SDK
