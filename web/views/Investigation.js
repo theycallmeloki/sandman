@@ -247,13 +247,14 @@ export default {
       <EvaSection v-if="!hasSubject" title="Choose a dataset revision">
         <EvaAlert v-if="reposErr" tone="critical" title="repositories">{{ reposErr }}</EvaAlert>
         <p class="muted">Pick a repository branch to open its nine-stage investigation journey, or enter a <span class="ds-mono">repo@ref</span> above.</p>
+        <p class="muted">First run? In a project directory, run <span class="ds-mono">sandman init python-etl python-etl-demo &amp;&amp; cd python-etl-demo &amp;&amp; sandman dev</span>, then investigate <span class="ds-mono">transform@master</span> here or run <span class="ds-mono">sandman investigate transform@master --addr 127.0.0.1:14242</span>. The <a href="#/flow">flow</a> and <a href="#/jobs">jobs</a> views show the same run's live state.</p>
         <EvaCard v-for="r in repos" :key="r.name" :title="r.name" dense>
           <div class="ds-actions">
             <a v-for="b in repoBranchLinks(r)" :key="b.label" class="pill link" :href="b.href">investigate {{ r.name }}@{{ b.label }}</a>
             <a v-for="b in repoBranchLinks(r)" :key="'d-' + b.label" class="pill link" :href="b.datasetHref">browse {{ b.label }}</a>
           </div>
         </EvaCard>
-        <p v-if="!repos.length && !reposErr" class="muted">no repositories yet — create one or publish data first.</p>
+        <p v-if="!repos.length && !reposErr" class="muted">no repositories yet — run the local quickstart above to publish sample input and produce a first revision.</p>
       </EvaSection>
     </div>
   `,

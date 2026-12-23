@@ -39,10 +39,14 @@ References use the `repo@ref` convention:
   `promotion_cross_repo_unsupported`; v1 promotion is a same-repository branch
   CAS only.
 
-Plan is deterministic and read-only: identical live state and request options
-produce byte-identical JSON and the same `planHash`, and planning never moves
-a branch, creates a delivery/job, writes a promotion audit record, or mutates
-quarantine state.
+ Plan is deterministic and read-only: identical live state and request options
+ produce byte-identical JSON and the same `planHash`, and planning never moves
+ a branch, creates a delivery/job, writes a promotion audit record, or mutates
+ quarantine state. Plan fields copy observed durable evidence (commit, job,
+ manifest, quality report, assessment, disposition), derive comparison and
+ impact answers from that evidence, and report missing, truncated, or
+ conflicting inputs as `unknown`/`unavailable` with explicit reasons; `unknown`
+ never counts as promotable.
 
 ## Apply a promotion
 

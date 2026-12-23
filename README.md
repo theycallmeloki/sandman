@@ -1,13 +1,12 @@
 # Sandman
 
-<img width="1402" height="1122" alt="Sandman hero illustration" src="docs/assets/sandman-hero.png" />
->entersandman.jpg
+Sandman runs versioned data pipelines across machines you own: start locally
+with Docker, add CPU or GPU workers, and trace every output back to its inputs
+and execution. One static binary runs the daemon control plane and workers.
 
-Sandman runs versioned data pipelines across machines you own: start locally with Docker, add CPU or GPU workers, and trace every output back to its inputs and execution. One static binary runs the daemon control plane and workers.
+Next: [Install](#installation) · [Quickstart](docs/getting-started/quickstart.md) · [Investigate a revision](#inspect-and-investigate) · [Documentation](#documentation) · [Examples](docs/examples/README.md) · [Security](#security)
 
 ![Terminal demo: sandman init, validate, and dev --once run the python-etl sample and produce a transform output commit with clean.csv and summary.json](docs/assets/readme-demo.svg)
-
-![Sandman Console Fabric DAG view showing repositories and pipelines connected by input and output edges](docs/assets/screenshots/console-dag-topology.png)
 
 ```sh
 sandman init python-etl python-etl-demo
@@ -16,7 +15,9 @@ sandman validate sandman.yaml
 sandman dev --once
 ```
 
-`dev` starts an isolated local control plane and worker on loopback, runs the sample pipeline in a container, and leaves a versioned `transform` commit with `clean.csv`, `summary.json`, and recorded provenance.
+`dev` starts an isolated local control plane and worker on loopback, runs the
+sample pipeline in a container, and leaves a versioned `transform` commit with
+`clean.csv`, `summary.json`, and recorded provenance.
 
 - **Install:** download the prebuilt release binary and its matching `.sha256`
   checksum, verify it, and put it on `PATH`; see [Installation](#installation). `make build` builds the same static binary from source.
@@ -28,12 +29,6 @@ sandman dev --once
 - **Trust:** built for one team on a private LAN with one control plane per
   LAN. The daemon owns the Docker socket; keep fabric ports private. See
   [Security](#security).
-
-Start here by audience:
-
-- **Data engineering teams:** [Quickstart](docs/getting-started/quickstart.md) · [Local workflows](docs/getting-started/local-workflows.md) · [Workflows](docs/guides/workflows.md)
-- **ML and document-processing teams:** [Document ingestion](docs/guides/document-ingestion-reference.md) · [Reference application](examples/document-intelligence/README.md) · [Examples landing page](docs/examples/README.md)
-- **Operators and laboratories:** [Installation](docs/getting-started/installation.md) · [Operations](docs/operations/operations.md) · [Security](#security)
 
 ## Installation
 
@@ -55,28 +50,44 @@ sandman init python-etl python-etl-demo && cd python-etl-demo
 sandman validate sandman.yaml && sandman dev --once
 ```
 
-Source build (Go 1.26.5 and make): `make build` creates `./sandman`, or
-`CGO_ENABLED=0 go build -o sandman .`. For service-managed installs, workers
-on other machines, `SANDMAN_WORKER_TOKEN`, discovery, ports, macOS, GPU, and
-updates, see [Installation](docs/getting-started/installation.md).
+Source build (Go 1.26.5 and make): `make build` creates `./sandman`, or `CGO_ENABLED=0 go build -o sandman .`. For service-managed installs, workers on other machines, `SANDMAN_WORKER_TOKEN`, discovery, ports, macOS, GPU, and updates, see [Installation](docs/getting-started/installation.md).
 
 ## Run your first pipeline
 
-`init` scaffolds one of six offline templates, `validate` checks
-`sandman.yaml` strictly offline, and `dev --once` starts an isolated loopback
-control plane and local `cpu` worker under `.sandman/dev/`, publishes the
-sample input, applies the project, runs `transform`, and stops both. Expect
-exit `0`, a `transform` commit with `clean.csv` and `summary.json` (5 rows
-read, 4 written, total 272.5), and state/logs under `.sandman/dev/`. A cold
-host pulls `python:3.12-slim`; `dev` checks `docker version` first. Run
-`sandman dev` to keep it running and watch `sandman.yaml` and `data/`; use
-the banner address for `sandman ls`, `get`, and `trace`, or `--clean` to
-reset. See [Quickstart](docs/getting-started/quickstart.md), [Local workflows](docs/getting-started/local-workflows.md), and [Project definition](docs/guides/project-definition.md).
+`init` scaffolds one of six offline templates, `validate` checks `sandman.yaml` strictly offline, and `dev --once` starts an isolated loopback control plane and local `cpu` worker under `.sandman/dev/`, publishes the sample input, applies the project, runs `transform`, and stops both. Expect exit `0`, a `transform` commit with `clean.csv` and `summary.json` (5 rows read, 4 written, total 272.5), and state/logs under `.sandman/dev/`. A cold host pulls `python:3.12-slim`; `dev` checks `docker version` first. Run `sandman dev` to keep it running and watch `sandman.yaml` and `data/`; use the banner address for `sandman ls`, `get`, and `trace`, or `--clean` to reset. The [Quickstart](docs/getting-started/quickstart.md) continues the same run through inspection, edit/rerun, revision comparison, failed quality, and blocked promotion; see also [Local workflows](docs/getting-started/local-workflows.md) and [Project definition](docs/guides/project-definition.md).
+
+## Inspect and investigate
+
+`sandman investigate <repo@rev>` renders a read-only nine-stage journey over one resolved revision: dataset, revision, job, inputs, pipeline, quality, comparison, promotion, and recovery/rollback. Each stage reports a closed status (`ok`, `attention`, `blocked`, `unknown`, or `not_applicable`), counts, reasons, gaps, and evidence targets. Missing or bounded evidence is reported in `gaps`/`truncated` and never converted to `ok`; branch heads are snapshotted once, and dataset facts stay pinned to the immutable commit.
+
+```sh
+sandman investigate transform@master --addr 127.0.0.1:14242
+```
+
+Representative output for a failed-quality revision (abbreviated):
+
+```text
+investigate: transform@880bdfc68de9cf6b [commit 880bdfc68de9cf6b branch=master]
+base: transform@dc5816afc18c9263 [commit dc5816afc18c9263 branch=master]
+destination: transform@master commit=dc5816afc18c9263
+complete: false truncated: false gaps: 2 stages: 9 (ok=5 attention=0 unknown=1 not_applicable=0 blocked=3)
+stage job order=3 label="Producing job" status=blocked summary="1 producer job(s): success=0 failed/killed=1"
+stage quality order=6 label="Quality assessment" status=blocked summary="quality outcome failed: 1 producer job(s), 1 report(s), 0 contract evaluation(s)"
+stage comparison order=7 label="Comparison" status=unknown summary="comparison over dc58…9263..880b…cf6b: 0 changed file(s), 2 answer gap(s)"
+stage promotion order=8 label="Promotion eligibility" status=blocked summary="destination transform@master: applyable=false blocking=1 warnings=1"
+stage recovery_rollback order=9 label="Recovery and rollback" status=ok summary="1 failed producer(s); no replay action available"
+gaps:
+  - cost_estimate_unavailable sandman-dev-python-etl-demo-daemon-6ec6e3828d83: cost estimate is incomplete: incomplete_estimate
+```
+
+The same document is available with `--json` (`client.DatasetJourney`) and in the console at `#/investigate`; see [Dataset analysis](docs/guides/dataset-analysis.md), [Revision comparison and promotion](docs/guides/revision-comparison-and-promotion.md), and [Failure recovery](docs/guides/failure-recovery.md). Field contracts use three evidence honesty levels: **observed** (recorded job/manifest/quality facts), **inferred** (derived from recorded facts under a stated rule), and **unknown** (missing, truncated, or conflicting evidence, never a pass).
 
 ## Why Sandman
 
 Sandman keeps the immediacy of `ssh` and `docker run` while adding immutable
 revisions, managed pipeline triggers, and per-output traceability.
+
+<img width="760" height="608" alt="Sandman illustration: one static binary runs the local control plane and workers that execute containerized pipeline transforms over immutable repositories." src="docs/assets/sandman-hero.png" />
 
 | Alternative | What it does well | What Sandman adds |
 | --- | --- | --- |
@@ -86,11 +97,9 @@ revisions, managed pipeline triggers, and per-output traceability.
 | Cloud-managed pipelines | Managed infrastructure, scaling, and hosted services. | Data and execution stay on machines the team owns; no cloud account or managed control plane is required for the core workflow. |
 | Notebook or ad-hoc scripts | Fast iteration while developing. | Repeatable execution identity (pipeline version, input commits, image digest, worker), revisioned outputs, comparison, promotion, and backfill. |
 
-The core workflow needs no Kubernetes, database, broker, cloud account, object
-store, or identity provider; the embedded daemon owns placement, one daemon
-per LAN. S3 connectors, external OIDC, and published service ports are
-optional. Sandman is smaller than a cluster orchestrator and assumes a trusted
-private network, explicit placement, and container transforms. See [Product positioning](docs/concepts/product-positioning.md).
+The core workflow needs no Kubernetes, database, broker, cloud account, object store, or identity provider; the embedded daemon owns placement, one daemon per LAN. S3 connectors, external OIDC, and published service ports are optional. Sandman is smaller than a cluster orchestrator and assumes a trusted private network, explicit placement, and container transforms. See [Product positioning](docs/concepts/product-positioning.md).
+
+Runnable reference and opt-in workflow examples with prerequisites, outputs, and limits are indexed on the [examples landing page](docs/examples/README.md); [Workflows](docs/guides/workflows.md) and [Document ingestion](docs/guides/document-ingestion-reference.md) cover batch transforms, mixed CPU/GPU document pipelines, scheduling, and backfill. Sandman is not a fit for hostile or multi-tenant networks, strict tenant isolation, a full cluster scheduler, managed cloud hosts, or training/serving frameworks.
 
 ## How it works
 
@@ -146,22 +155,7 @@ equivalent to running containers as a privileged user on that host. See
 [Architecture](docs/architecture/architecture.md), [Pipelines](docs/guides/pipelines.md), and
 [Data plane](docs/reference/data-plane.md).
 
-## Common use cases
-
-- Containerized batch transforms over files: ETL, CSV/JSON processing,
-  normalization, chunking, indexing, and report generation.
-- Document ingestion and OCR-style pipelines with mixed CPU/GPU stages,
-  quality checks, quarantine, and serving a built index.
-- Embeddings, evaluation, image processing, and repository snapshot analysis
-  with deterministic or GPU-accelerated batch jobs; chained pipelines with
-  scheduled (`@every`), size-triggered, watched, or backfilled ingestion.
-- Dataset exploration, promotion, and rollback; long-lived service pipelines;
-  ad-hoc debugging with `sandman run`.
-- Not a fit for hostile/multi-tenant networks, strict tenant isolation, a
-  full cluster scheduler, managed cloud hosts, or training/serving frameworks.
-
-See [Workflows](docs/guides/workflows.md), [Document ingestion](docs/guides/document-ingestion-reference.md),
-and the [document-intelligence reference application](examples/document-intelligence/README.md). Runnable reference and opt-in real workflow examples with prerequisites, outputs, and limits are indexed on the [examples landing page](docs/examples/README.md).
+![Sandman Console Fabric DAG view showing repositories and pipelines connected by solid input edges and dashed output edges](docs/assets/screenshots/console-dag-topology.png)
 
 ## Capability maturity and limitations
 
@@ -191,10 +185,7 @@ status labels are indexed in the [documentation home](docs/README.md) and listed
 - **Deployment and scheduling:** link-local mDNS (`attach` for routed hosts), one daemon per LAN, and no multi-control-plane federation, preemption, autoscaling, or node provisioning; placement uses labels, resources, and scoring, and backfill is explicit.
 - **Artifacts and inputs:** direct `run` artifacts stay in node scratch; only declared durable job artifacts are listed/fetched; inputs are file-scoped (repo + glob) with `sandman watch`, cron, and size triggers.
 
-No feature has recorded L6 release qualification; five have L5 clean-environment
-operator baselines. See [Compatibility](docs/reference/compatibility.md),
-[Feature boundaries](docs/architecture/feature-boundaries.md), and
-[Workloads that do not fit](docs/concepts/product-positioning.md#workloads-and-deployments-that-do-not-fit).
+No feature has recorded L6 release qualification; five have L5 clean-environment operator baselines. See [Compatibility](docs/reference/compatibility.md), [Feature boundaries](docs/architecture/feature-boundaries.md), and [Workloads that do not fit](docs/concepts/product-positioning.md#workloads-and-deployments-that-do-not-fit).
 
 ## Documentation
 
@@ -202,7 +193,7 @@ Start with the curated [documentation home](docs/README.md); runnable examples
 are in [examples/](examples/) and the [examples landing page](docs/examples/README.md). By reader intent:
 
 1. **Start locally:** [Quickstart](docs/getting-started/quickstart.md), [Local workflows](docs/getting-started/local-workflows.md), [Progression guide](docs/getting-started/progression-guide.md).
-2. **Run and inspect:** [Workflows](docs/guides/workflows.md), [Project definition](docs/guides/project-definition.md), [Pipelines](docs/guides/pipelines.md), [Observing](docs/guides/observing.md), [Trace](docs/guides/trace.md), [Reproduce and replay](docs/guides/reproduce-replay.md), [Artifacts CLI](docs/guides/artifacts-cli.md).
+2. **Run and inspect:** [Workflows](docs/guides/workflows.md), [Project definition](docs/guides/project-definition.md), [Pipelines](docs/guides/pipelines.md), [Observing](docs/guides/observing.md), [Trace](docs/guides/trace.md), [Dataset analysis](docs/guides/dataset-analysis.md), [Reproduce and replay](docs/guides/reproduce-replay.md), [Artifacts CLI](docs/guides/artifacts-cli.md).
 3. **Add machines:** [Installation](docs/getting-started/installation.md), [Worker placement](docs/operations/worker-placement.md), [Rolling upgrades](docs/operations/rolling-upgrades.md).
 4. **Operate and promote:** [Operations](docs/operations/operations.md), [State ownership](docs/operations/state-ownership.md), [Backup](docs/operations/backup.md), [Operations runbook](docs/operations/runbook-operations.md), [Promotion](docs/guides/promotion.md), [Backfill](docs/guides/backfill.md), [Watch](docs/guides/watch.md).
 5. **Reference:** [Data plane](docs/reference/data-plane.md), [CLI reference](docs/reference/cli-reference.md), [Correctness invariants](docs/architecture/correctness-invariants.md), [Context packs](docs/guides/context-packs.md), [SDK](docs/guides/sdk.md), [Connectors](docs/connectors/README.md), [ADRs](docs/adr/).
@@ -224,25 +215,10 @@ before adding content.
 
 ## Security
 
-See the [security policy](SECURITY.md) for vulnerability reporting, supported
-versions, and scope; report suspected vulnerabilities privately through the
-repository's Security tab ([reporting a vulnerability](SECURITY.md#reporting-a-vulnerability)),
-never in a public issue. Sandman is built for one team on a private network with
-one control plane per LAN. The daemon owns the Docker socket, so reaching the
-daemon or a worker is effectively equivalent to running containers as a
-privileged user on that host. HTTP Basic Auth and the bounded opt-in `rbac` slice gate parts of the
-HTTP surface, and optional `SANDMAN_WORKER_TOKEN` (a shared plaintext secret)
-gates worker registration, cache/object routes, and `/exec` (worker `/service`
-has no token check), but the text job protocol is outside HTTP auth, there is
-no daemon TLS, no per-worker identity/mTLS, no complete route authorization,
-and no physical tenant isolation. Keep ports 4242 and worker exec ports private.
+See the [security policy](SECURITY.md) for vulnerability reporting, supported versions, and scope; report suspected vulnerabilities privately through the repository's Security tab ([reporting a vulnerability](SECURITY.md#reporting-a-vulnerability)), never in a public issue. Sandman is built for one team on a private network with one control plane per LAN. The daemon owns the Docker socket, so reaching the daemon or a worker is effectively equivalent to running containers as a privileged user on that host. HTTP Basic Auth and the bounded opt-in `rbac` slice gate parts of the HTTP surface, and optional `SANDMAN_WORKER_TOKEN` (a shared plaintext secret) gates worker registration, cache/object routes, and `/exec` (worker `/service` has no token check), but the text job protocol is outside HTTP auth, there is no daemon TLS, no per-worker identity/mTLS, no complete route authorization, and no physical tenant isolation. Keep ports 4242 and worker exec ports private.
 
-Secrets live in the control plane's secret store, never in `sandman.yaml`;
-backups omit secret material. See the [threat model](docs/concepts/sandman-threat-model.md),
-[authentication](docs/operations/authentication.md), [public/private boundary](docs/contributing/public-private-boundary.md),
-and [workspace model](docs/concepts/workspace-model.md).
+Secrets live in the control plane's secret store, never in `sandman.yaml`; backups omit secret material. See the [threat model](docs/concepts/sandman-threat-model.md), [authentication](docs/operations/authentication.md), [public/private boundary](docs/contributing/public-private-boundary.md), and [workspace model](docs/concepts/workspace-model.md).
 
 ## License
 
-MIT License. See [LICENSE](LICENSE). The software is provided without
-warranty; see the license text for details.
+MIT License. See [LICENSE](LICENSE). The software is provided without warranty; see the license text for details.

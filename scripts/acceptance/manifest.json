@@ -39,6 +39,8 @@
         "install-docs-contract",
         "quickstart-local-first-once",
         "readme-binary-install-clean-env",
+        "readme-presentation-policy",
+        "quickstart-investigation-walkthrough",
         "quickstart-help-sequence-local",
         "quickstart-help-sequence-deploy",
         "root-help-examples-with-prerequisites"
@@ -104,7 +106,8 @@
       "checks": [
         "dataset-investigation-api",
         "dataset-investigation-client",
-        "dataset-investigation-cli"
+        "dataset-investigation-cli",
+        "dataset-investigation-scenario"
       ]
     },
     {
@@ -213,6 +216,26 @@
         "./internal/cli"
       ],
       "run": "^TestInstallationGuideBinaryInstallCleanEnv$|^TestBinaryInstallChecksumFailureLeavesDestinationUntouched$",
+      "timeout": "5m"
+    },
+    {
+      "id": "readme-presentation-policy",
+      "kind": "go-test",
+      "description": "README opening order, line budget, zero em dashes, terminal demo before commands, compact hero asset, DAG placement, and investigate showcase stay intact.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestReadmePresentationPolicy$",
+      "timeout": "5m"
+    },
+    {
+      "id": "quickstart-investigation-walkthrough",
+      "kind": "go-test",
+      "description": "Documented quickstart shell commands execute end to end: generate, run, inspect, modify/rerun, explain repeated work, compare revisions, failed quality, and blocked promotion.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestDocumentedInvestigationWalkthrough$",
       "timeout": "5m"
     },
     {
@@ -471,6 +494,16 @@
         "./client"
       ],
       "run": "^TestDatasetJourneyClientQueryAndJSONShape$",
+      "timeout": "5m"
+    },
+    {
+      "id": "dataset-investigation-scenario",
+      "kind": "go-test",
+      "description": "One customer-orders investigation combines snapshot, observed/inferred/unknown explanation, revision comparison, failed quality, blocked promotion, and recovery options with honest limits.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestInvestigationScenarioCustomerOrders$",
       "timeout": "5m"
     },
     {

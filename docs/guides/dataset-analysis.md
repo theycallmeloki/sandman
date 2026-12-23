@@ -16,6 +16,14 @@ control-plane state:
   bounded evidence is reported in `gaps`/`truncated` and never converted to
   `ok`.
 
+Stage facts are **observed** when they come from the pinned commit, job,
+manifest, quality report, or contract evaluation. Statuses and summaries
+derived from those records are **inferred** only under the rule stated in the
+stage reasons. **Unknown** means required evidence is missing, truncated,
+unreadable, or conflicting, and is never treated as `ok` or `passed`; the
+same three levels apply across provenance, comparison, promotion, recovery,
+and cost fields.
+
 - `sandman diff <repo@v1> <repo@v2>` compares two dataset revisions —
   added, modified, and deleted paths with sizes and content hashes.
 - `sandman lineage <repo@rev>` traces an output revision back through its

@@ -53,13 +53,12 @@ and the read-only API.
 ## 1. Local run
 
 Scaffold, validate, and run the template as in
-[quickstart.md](quickstart.md#run-it); the
-[expected output](quickstart.md#expected-output) lists the seven generated
-files, the `validate` summary, and the six `dev --once` phases, including the
-`transform@master` output (`clean.csv`, `summary.json`) and the
-`summary.json` values used below. Template details are in
-[templates.md](../reference/templates.md) and `dev` behavior in
-[local-dev.md](../reference/local-dev.md).
+[quickstart.md](quickstart.md#1-generate-and-run); the
+[expected output](quickstart.md#2-inspect-the-first-revision) lists the seven
+generated files, the `validate` summary, and the `transform@master` output
+(`clean.csv`, `summary.json`) with the `summary.json` values used below.
+Template details are in [templates.md](../reference/templates.md) and `dev`
+behavior in [local-dev.md](../reference/local-dev.md).
 
 `dev --once` exits `0` only when the job and cleanup succeed, and stops the
 daemon, so inspect during a long-running `sandman dev` session as below.

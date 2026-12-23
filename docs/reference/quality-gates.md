@@ -264,7 +264,10 @@ left open), the branch head does not move, and no downstream pipeline is
 notified. The job settles in the existing terminal
 `failure` state with a quality-specific reason and quality evidence. Bounded
 failed check evidence, the effective policy, and the quarantine destination
-are included in the quality report.
+are included in the quality report. The durable `quality.json` is observed
+evidence; an assessment or disposition derived later from it is inferred
+from that record; missing, corrupt, or unsupported evidence is
+unavailable/`unknown` and fails closed rather than becoming `passed`.
 
 Effective quarantine policy is resolved from the quality block:
 
