@@ -28,6 +28,7 @@ import (
 	"os"
 
 	"sandman/internal/cache"
+	"sandman/internal/execution"
 )
 
 // execCacheMissError reports that a worker could not satisfy one or more
@@ -50,11 +51,11 @@ func (e *execCacheMissError) Error() string {
 // file's digest, the file is sent as a digest reference (no bytes on the
 // wire); the worker verifies it locally, and a miss is retried with the full
 // streaming reference (or inline bytes for an older host).
-func (d *daemon) shipDatumSides(jx *jobExec, dt datum, useCache bool) ([]execSide, error) {
-	var sides []execSide
+func (d *daemon) shipDatumSides(jx *jobExec, dt datum, useCache bool) ([]execution.ExecSide, error) {
+	var sides []execution.ExecSide
 	stream := jx != nil && jx.host != nil && jx.host.StreamInputs
 	for _, sd := range dt.Sides {
-		side := execSide{Name: sd.Name}
+		side := execution.ExecSide{Name: sd.Name}
 		for _, f := range sd.Files {
 			if stream {
 				parts, digest, size, err := d.sideFileShipParts(jx, sd, f)
@@ -79,8 +80,8 @@ func (d *daemon) shipDatumSides(jx *jobExec, dt datum, useCache bool) ([]execSid
 // a null-omitted Parts field (the worker handles an empty inline payload,
 // whose digest is SHA-256 of zero bytes). A cache reference omits Parts: the
 // control plane re-ships them in the fallback request only on a miss.
-func streamShipFile(path string, parts []shipPart, digest string, size int64, host *execHost, useCache bool) shipFile {
-	sf := shipFile{Path: path, Digest: digest, Size: size, Parts: parts}
+func streamShipFile(path string, parts []execution.ShipPart, digest string, size int64, host *execHost, useCache bool) execution.ShipFile {
+	sf := execution.ShipFile{Path: path, Digest: digest, Size: size, Parts: parts}
 	if useCache && host != nil && host.hasCachedDigest(digest) {
 		sf.CacheRef = true
 		sf.Parts = nil
@@ -92,22 +93,22 @@ func streamShipFile(path string, parts []shipPart, digest string, size int64, ho
 // parts and its full content digest/size without buffering the file. A
 // single-part file's digest is the blob's content address; multi-part
 // (append/union) files are hashed incrementally with a bounded buffer.
-func (d *daemon) sideFileShipParts(jx *jobExec, sd datumSide, f string) ([]shipPart, string, int64, error) {
-	var parts []shipPart
+func (d *daemon) sideFileShipParts(jx *jobExec, sd datumSide, f string) ([]execution.ShipPart, string, int64, error) {
+	var parts []execution.ShipPart
 	if refs, ok := sd.Merge[f]; ok {
 		for _, r := range refs {
 			if len(r.Parts) > 0 {
 				// Preserve the historical merge concatenation order: every
 				// recorded part contributes its bytes in branch order.
 				for _, part := range r.Parts {
-					parts = append(parts, shipPart{Digest: part.SHA})
+					parts = append(parts, execution.ShipPart{Digest: part.SHA})
 				}
 				continue
 			}
 			if r.Hash == "" {
 				return nil, "", 0, fmt.Errorf("input reference for %q has no content digest", f)
 			}
-			parts = append(parts, shipPart{Digest: r.Hash})
+			parts = append(parts, execution.ShipPart{Digest: r.Hash})
 		}
 	} else {
 		entry := jx.views[sd.Name][f]
@@ -121,7 +122,7 @@ func (d *daemon) sideFileShipParts(jx *jobExec, sd datumSide, f string) ([]shipP
 			}
 		}
 		for _, part := range raw[start:] {
-			parts = append(parts, shipPart{Digest: part.SHA})
+			parts = append(parts, execution.ShipPart{Digest: part.SHA})
 		}
 	}
 	if len(parts) == 0 {
@@ -168,9 +169,9 @@ func (d *daemon) sideFileShipParts(jx *jobExec, sd datumSide, f string) ([]shipP
 // cacheShipFile decides one legacy inline wire file: when useCache is set
 // and host advertised the content digest, the file travels as a digest
 // reference with no bytes; otherwise the bytes ship alongside the digest.
-func cacheShipFile(path string, data []byte, host *execHost, useCache bool) shipFile {
+func cacheShipFile(path string, data []byte, host *execHost, useCache bool) execution.ShipFile {
 	digest := cache.Digest(data)
-	sf := shipFile{Path: path, Digest: digest}
+	sf := execution.ShipFile{Path: path, Digest: digest}
 	if useCache && host != nil && host.hasCachedDigest(digest) {
 		sf.CacheRef = true
 	} else {

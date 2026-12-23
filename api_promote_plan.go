@@ -120,7 +120,7 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 		warnings = append(warnings, fmt.Sprintf("destination branch has %d open commit(s): %s; finishing them after expansion requires rebase",
 			len(openCommits), strings.Join(openCommits, ", ")))
 	}
-	if w := promotionManagedCommitWarning(destRepo, managedCommits); w != "" {
+	if w := promotion.ManagedCommitWarning(destRepo, managedCommits); w != "" {
 		warnings = append(warnings, w)
 	}
 	blocking = promotionNormalizeBlocking(blocking)
@@ -338,4 +338,23 @@ func (d *daemon) resolvePromotionDestination(ref promotion.DestinationRef, sourc
 		return "", "", "", "", nil, promotionErr(404, "destination_branch_not_found", "destination branch %q has no finished head", branch)
 	}
 	return repo, branch, repo + "@" + branch, rec.ID, rec, nil
+}
+
+// promotionManagedCommitDiagnostics is the read-only destination-repository
+// scoped lifecycle count adapter for managed output commits.
+func (d *daemon) promotionManagedCommitDiagnostics(repo string) *client.PromotionManagedCommitDiagnostics {
+	if d.store == nil {
+		return nil
+	}
+	sum := d.store.ManagedCommitSummaryForRepo(repo)
+	if sum.Total == 0 {
+		return nil
+	}
+	return &client.PromotionManagedCommitDiagnostics{
+		Total:     sum.Total,
+		Open:      sum.Open,
+		Abandoned: sum.Abandoned,
+		Retained:  sum.Retained,
+		Discarded: sum.Discarded,
+	}
 }

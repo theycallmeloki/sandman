@@ -33,6 +33,7 @@ import (
 
 	"sandman/client"
 	cachepkg "sandman/internal/cache"
+	"sandman/internal/execution"
 )
 
 const qualStageBufferLimit = 64 * 1024
@@ -379,8 +380,8 @@ func TestTransferQualificationWorkerInterruption(t *testing.T) {
 	t.Run("graceful-drain-in-flight-streaming-input", func(t *testing.T) {
 		payload := qualSmallFilePayload(41, 64<<10)
 		digest := qualTestDigest(payload)
-		part := shipPart{Digest: digest, Size: int64(len(payload))}
-		sf := shipFile{Path: "input.bin", Digest: digest, Size: int64(len(payload)), Parts: []shipPart{part}}
+		part := execution.ShipPart{Digest: digest, Size: int64(len(payload))}
+		sf := execution.ShipFile{Path: "input.bin", Digest: digest, Size: int64(len(payload)), Parts: []execution.ShipPart{part}}
 
 		fake, started, release := newQualGatedObjectServer(t, digest, payload, 16<<10)
 		dl := newInputDownloader(fake.URL, authConfig{}, "")
@@ -393,9 +394,9 @@ func TestTransferQualificationWorkerInterruption(t *testing.T) {
 		workerSrv := httptest.NewServer(workerExecHandlerWithDownloaderAndTracker("worker-a", "", cache, dl, tracker))
 		t.Cleanup(workerSrv.Close)
 
-		body, err := json.Marshal(execRequest{
+		body, err := json.Marshal(execution.ExecRequest{
 			Cname: "qual-drain",
-			Sides: []execSide{{Name: "in", Files: []shipFile{sf}}},
+			Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{sf}}},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -444,7 +445,7 @@ func TestTransferQualificationWorkerInterruption(t *testing.T) {
 		if first.err != nil || first.status != http.StatusOK {
 			t.Fatalf("in-flight exec = status %d err %v body %s", first.status, first.err, first.body)
 		}
-		var res execResult
+		var res execution.ExecResult
 		if err := json.Unmarshal(first.body, &res); err != nil {
 			t.Fatalf("decode exec result: %v (%s)", err, first.body)
 		}
@@ -470,8 +471,8 @@ func TestTransferQualificationWorkerInterruption(t *testing.T) {
 	t.Run("abrupt-interruption-cleans-partial-and-retries", func(t *testing.T) {
 		payload := qualSmallFilePayload(42, 64<<10)
 		digest := qualTestDigest(payload)
-		part := shipPart{Digest: digest, Size: int64(len(payload))}
-		sf := shipFile{Path: "input.bin", Digest: digest, Size: int64(len(payload)), Parts: []shipPart{part}}
+		part := execution.ShipPart{Digest: digest, Size: int64(len(payload))}
+		sf := execution.ShipFile{Path: "input.bin", Digest: digest, Size: int64(len(payload)), Parts: []execution.ShipPart{part}}
 
 		fake, started, release := newQualGatedObjectServer(t, digest, payload, 16<<10)
 		defer release()
@@ -1126,8 +1127,8 @@ func TestTransferQualificationCacheReclamation(t *testing.T) {
 	}
 	materialize := func(i int, path string) {
 		t.Helper()
-		sf := shipFile{Path: path, Digest: digests[i], Size: int64(len(payloads[i])),
-			Parts: []shipPart{{Digest: digests[i], Size: int64(len(payloads[i]))}}}
+		sf := execution.ShipFile{Path: path, Digest: digests[i], Size: int64(len(payloads[i])),
+			Parts: []execution.ShipPart{{Digest: digests[i], Size: int64(len(payloads[i]))}}}
 		dst := filepath.Join(t.TempDir(), path)
 		missing, err := materializeShippedFile(dst, sf, materializeOptions{cache: cache, fetcher: fetcher, nodeName: "worker-cache"})
 		if err != nil || missing {
@@ -1145,7 +1146,7 @@ func TestTransferQualificationCacheReclamation(t *testing.T) {
 	// Touch payload 0 via a CacheRef so payload 1 becomes least-recently used.
 	now = now.Add(time.Second)
 	touchDst := filepath.Join(t.TempDir(), "touch.bin")
-	missing, err := materializeShippedFile(touchDst, shipFile{
+	missing, err := materializeShippedFile(touchDst, execution.ShipFile{
 		Path: "touch.bin", Digest: digests[0], Size: int64(len(payloads[0])), CacheRef: true,
 	}, materializeOptions{cache: cache, nodeName: "worker-cache"})
 	if err != nil || missing {
@@ -1179,7 +1180,7 @@ func TestTransferQualificationCacheReclamation(t *testing.T) {
 	// full content reshipping materializes it and caches it again.
 	missDir := t.TempDir()
 	missDst := filepath.Join(missDir, "miss.bin")
-	missing, err = materializeShippedFile(missDst, shipFile{
+	missing, err = materializeShippedFile(missDst, execution.ShipFile{
 		Path: "miss.bin", Digest: digests[1], Size: int64(len(payloads[1])), CacheRef: true,
 	}, materializeOptions{cache: cache, nodeName: "worker-cache"})
 	if err != nil || !missing {
@@ -1225,8 +1226,8 @@ func TestTransferQualificationCacheReclamation(t *testing.T) {
 	faultFetcher := &qualStaticPartFetcher{parts: map[string][]byte{faultDigest: faultPayload}}
 	faultDstDir := t.TempDir()
 	faultDst := filepath.Join(faultDstDir, "fault.bin")
-	faultShip := shipFile{Path: "fault.bin", Digest: faultDigest, Size: int64(len(faultPayload)),
-		Parts: []shipPart{{Digest: faultDigest, Size: int64(len(faultPayload))}}}
+	faultShip := execution.ShipFile{Path: "fault.bin", Digest: faultDigest, Size: int64(len(faultPayload)),
+		Parts: []execution.ShipPart{{Digest: faultDigest, Size: int64(len(faultPayload))}}}
 	missing, err = materializeShippedFile(faultDst, faultShip, materializeOptions{
 		cache: reopened, fetcher: faultFetcher, nodeName: "worker-cache",
 	})

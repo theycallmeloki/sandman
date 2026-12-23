@@ -31,6 +31,7 @@ import (
 	"sandman/client"
 	"sandman/internal/backfill"
 	cachepkg "sandman/internal/cache"
+	"sandman/internal/execution"
 	"sandman/internal/store"
 )
 
@@ -1179,25 +1180,25 @@ func TestCacheRevisionIdentityCrossFeature(t *testing.T) {
 
 	// Asking the worker for revision 2 must miss without materializing
 	// revision 1 bytes; the control-plane retry ships full bytes.
-	missReq := execRequest{
+	missReq := execution.ExecRequest{
 		Cname: "ta-cache-revision-miss",
-		Sides: []execSide{{Name: "in", Files: []shipFile{{Path: "input.txt", Digest: digest2, CacheRef: true}}}},
+		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "input.txt", Digest: digest2, CacheRef: true}}}},
 	}
 	miss := runExecWithCache("worker-1", missReq, c)
 	if len(miss.MissingInputs) != 1 || miss.MissingInputs[0] != digest2 || len(miss.Outputs) != 0 {
 		t.Fatalf("revision 2 cache miss = %+v, want missing %s and no outputs", miss, digest2)
 	}
-	fullReq := execRequest{
+	fullReq := execution.ExecRequest{
 		Cname: "ta-cache-revision-full",
-		Sides: []execSide{{Name: "in", Files: []shipFile{{Path: "input.txt", Data: payload2, Digest: digest2}}}},
+		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "input.txt", Data: payload2, Digest: digest2}}}},
 	}
 	full := runExecWithCache("worker-1", fullReq, c)
 	if full.Error != "" || full.PrimaryCode != 0 || len(full.Outputs) != 1 || !bytes.Equal(full.Outputs[0].Data, payload2) {
 		t.Fatalf("revision 2 full shipment = %+v, want revision 2 output", full)
 	}
-	hitReq := execRequest{
+	hitReq := execution.ExecRequest{
 		Cname: "ta-cache-revision-hit",
-		Sides: []execSide{{Name: "in", Files: []shipFile{{Path: "input.txt", Digest: digest2, CacheRef: true}}}},
+		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "input.txt", Digest: digest2, CacheRef: true}}}},
 	}
 	got2 := runExecWithCache("worker-1", hitReq, c)
 	if got2.Error != "" || len(got2.Outputs) != 1 || !bytes.Equal(got2.Outputs[0].Data, payload2) {

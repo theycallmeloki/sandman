@@ -45,6 +45,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/execution"
 	"sandman/internal/store"
 )
 
@@ -1256,13 +1257,13 @@ func (d *daemon) runRemoteAttempt(jx *jobExec, dt datum, index, attempt int, sta
 	// plane's local executor applies it: the customization (and secret) env,
 	// plus the declared volumes mounted at /sandman/volumes/<name>. Secret
 	// *file* mounts stay control-plane-local and are deliberately not shipped.
-	var vols []execVolume
+	var vols []execution.ExecVolume
 	if custom, err := parseCustomization(tr); err == nil && custom != nil {
 		for name, v := range custom.Volumes {
-			vols = append(vols, execVolume{Name: name, HostPath: v.HostPath, EmptyDir: v.EmptyDir})
+			vols = append(vols, execution.ExecVolume{Name: name, HostPath: v.HostPath, EmptyDir: v.EmptyDir})
 		}
 	}
-	req := execRequest{
+	req := execution.ExecRequest{
 		JobID:            jx.id,
 		Index:            index,
 		Attempt:          attempt,

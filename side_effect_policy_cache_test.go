@@ -634,17 +634,17 @@ func TestWorkerCacheEvictionRestoreAndRevisionSafety(t *testing.T) {
 	// A stale control-plane hint sends a digest-only reference for evicted
 	// rev1; the worker returns a miss (never bytes), and the full shipment
 	// restores the entry with exact content.
-	staleReq := execRequest{
+	staleReq := execution.ExecRequest{
 		Cname: "evicted-rev1-ref",
-		Sides: []execSide{{Name: "in", Files: []shipFile{{Path: "in.txt", Digest: d1, CacheRef: true}}}},
+		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "in.txt", Digest: d1, CacheRef: true}}}},
 	}
 	miss := runExecWithCache("worker-evic", staleReq, c)
 	if len(miss.MissingInputs) != 1 || miss.MissingInputs[0] != d1 || len(miss.Outputs) != 0 {
 		t.Fatalf("evicted cache ref result = %+v, want miss %s", miss, d1)
 	}
-	fullReq := execRequest{
+	fullReq := execution.ExecRequest{
 		Cname: "restore-rev1",
-		Sides: []execSide{{Name: "in", Files: []shipFile{{Path: "in.txt", Data: rev1, Digest: d1}}}},
+		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "in.txt", Data: rev1, Digest: d1}}}},
 	}
 	full := runExecWithCache("worker-evic", fullReq, c)
 	if full.Error != "" || full.PrimaryCode != 0 || len(full.Outputs) != 1 || !bytes.Equal(full.Outputs[0].Data, rev1) {

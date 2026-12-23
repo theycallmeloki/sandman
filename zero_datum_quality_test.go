@@ -23,9 +23,9 @@ func zeroDatumTestPipeline(name, repo, glob, qualityJSON string) client.Pipeline
 	}
 }
 
-func assertZeroDatumOutcome(t *testing.T, d *daemon, jobID string, want zeroDatumCategory) zeroDatumOutcome {
+func assertZeroDatumOutcome(t *testing.T, d *daemon, jobID string, want quality.ZeroDatumCategory) quality.ZeroDatumOutcome {
 	t.Helper()
-	outcome, err := loadZeroDatumOutcome(d.jobDir(jobID))
+	outcome, err := quality.LoadZeroDatumOutcome(d.jobDir(jobID))
 	if err != nil {
 		t.Fatalf("load zero-datum outcome: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestZeroDatumQualityFixtures(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(d.jobDir(job.ID), quality.ReportFileName)); !os.IsNotExist(err) {
 			t.Fatalf("zero-datum no-quality job wrote quality report: %v", err)
 		}
-		outcome := assertZeroDatumOutcome(t, d, job.ID, zeroDatumCategoryLegitimateEmpty)
+		outcome := assertZeroDatumOutcome(t, d, job.ID, quality.ZeroDatumCategoryLegitimateEmpty)
 		if outcome.QualityDeclared || outcome.QualityPassed != nil || len(outcome.UnresolvedSides) != 0 {
 			t.Fatalf("legitimate-empty outcome = %+v", outcome)
 		}
@@ -121,7 +121,7 @@ func TestZeroDatumQualityFixtures(t *testing.T) {
 		if c := byName["minFiles"]; c.Passed || c.Limit["minFiles"] != float64(4) || c.Observed["files"] != float64(0) {
 			t.Fatalf("minFiles check = %+v", c)
 		}
-		outcome := assertZeroDatumOutcome(t, d, job.ID, zeroDatumCategoryViolating)
+		outcome := assertZeroDatumOutcome(t, d, job.ID, quality.ZeroDatumCategoryViolating)
 		if !outcome.QualityDeclared || outcome.QualityPassed == nil || *outcome.QualityPassed {
 			t.Fatalf("violating outcome = %+v", outcome)
 		}
@@ -174,7 +174,7 @@ func TestZeroDatumQualityFixtures(t *testing.T) {
 			rep.Checks[0].Observed["failedDatums"] != float64(0) {
 			t.Fatalf("configured-empty quality report = %+v", rep)
 		}
-		outcome := assertZeroDatumOutcome(t, d, job.ID, zeroDatumCategoryConfiguredEmpty)
+		outcome := assertZeroDatumOutcome(t, d, job.ID, quality.ZeroDatumCategoryConfiguredEmpty)
 		if !outcome.QualityDeclared || outcome.QualityPassed == nil || !*outcome.QualityPassed {
 			t.Fatalf("configured-empty outcome = %+v", outcome)
 		}
@@ -219,7 +219,7 @@ func TestZeroDatumQualityFixtures(t *testing.T) {
 		if job.Quality != nil {
 			t.Fatalf("unresolved-pairing no-quality job has quality summary: %+v", job.Quality)
 		}
-		outcome := assertZeroDatumOutcome(t, d, job.ID, zeroDatumCategoryUnresolvedPairing)
+		outcome := assertZeroDatumOutcome(t, d, job.ID, quality.ZeroDatumCategoryUnresolvedPairing)
 		if len(outcome.UnresolvedSides) != 1 || outcome.UnresolvedSides[0] != "b" {
 			t.Fatalf("unresolved sides = %v, want [b]", outcome.UnresolvedSides)
 		}
@@ -261,7 +261,7 @@ func TestZeroDatumQualityFixtures(t *testing.T) {
 			job.Quality.State != client.QualityStateFailed || job.Quality.Quarantined {
 			t.Fatalf("unresolved quality summary = %+v", job.Quality)
 		}
-		outcome := assertZeroDatumOutcome(t, d, job.ID, zeroDatumCategoryViolating)
+		outcome := assertZeroDatumOutcome(t, d, job.ID, quality.ZeroDatumCategoryViolating)
 		if len(outcome.UnresolvedSides) != 1 || outcome.UnresolvedSides[0] != "b" {
 			t.Fatalf("violating unresolved sides = %v, want [b]", outcome.UnresolvedSides)
 		}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/execution"
 	"sandman/internal/store"
 )
 
@@ -169,7 +170,7 @@ func TestJobDeadlineReleasedPlacementLeaseAfterRemoteWorkerTimeout(t *testing.T)
 }
 
 func TestWorkerExpiredJobDeadlineRequestReportsStructuredTimeoutFlag(t *testing.T) {
-	res := runExecToWithDownload("worker-test", execRequest{
+	res := runExecToWithDownload("worker-test", execution.ExecRequest{
 		Cname:      "sandman-expired-deadline",
 		DeadlineAt: time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano),
 	}, nil, nil, nil, context.Background())

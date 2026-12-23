@@ -7,7 +7,7 @@ package main
 // exact amd64 image and host that will run the pipeline, with live output
 // and the container's exit code.
 //
-// It reuses the pipeline wire contract (execRequest/execResult), not a
+// It reuses the pipeline wire contract (execution.ExecRequest/execution.ExecResult), not a
 // parallel one. An ad-hoc run has no job and no output commit, so those
 // fields are sent empty — documented on adhocExecRequest — and it has zero
 // input sides: the worker tolerates that and mounts nothing under
@@ -29,6 +29,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/cli"
+	"sandman/internal/execution"
 )
 
 // adhocExecRequest builds the request for one ad-hoc execution. What an
@@ -46,8 +47,8 @@ import (
 //
 // Env carries the --env KEY=VALUE entries verbatim; that is the only
 // environment a transform author needs to reproduce a pipeline run.
-func adhocExecRequest(workerName, image string, env, argv []string) execRequest {
-	return execRequest{
+func adhocExecRequest(workerName, image string, env, argv []string) execution.ExecRequest {
+	return execution.ExecRequest{
 		JobID:   "", // no job record exists for an ad-hoc run
 		Index:   0,
 		Attempt: 0,
@@ -56,7 +57,7 @@ func adhocExecRequest(workerName, image string, env, argv []string) execRequest 
 		Image:  image,
 		Cmd:    append([]string{}, argv...),
 		Env:    append([]string{}, env...),
-		Sides:  []execSide{},
+		Sides:  []execution.ExecSide{},
 		Stream: true,
 	}
 }
@@ -129,58 +130,58 @@ func clientWorkerRunCmd(worker, addr, image string, env, argv []string) int {
 // behaves like a run; a streamed reply was already written live. When
 // SANDMAN_WORKER_TOKEN is set it authenticates the direct exec the same way
 // the control plane does.
-func execOnWorker(ctx context.Context, base string, req execRequest, out io.Writer) (execResult, error) {
+func execOnWorker(ctx context.Context, base string, req execution.ExecRequest, out io.Writer) (execution.ExecResult, error) {
 	b, err := json.Marshal(req)
 	if err != nil {
-		return execResult{}, err
+		return execution.ExecResult{}, err
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(base, "/")+"/exec", bytes.NewReader(b))
 	if err != nil {
-		return execResult{}, err
+		return execution.ExecResult{}, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	applyWorkerToken(httpReq, workerTokenFromEnv())
 	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
-		return execResult{}, err
+		return execution.ExecResult{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return execResult{}, fmt.Errorf("status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return execution.ExecResult{}, fmt.Errorf("status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), execStreamType) {
-		var result *execResult
+	if strings.HasPrefix(resp.Header.Get("Content-Type"), execution.StreamType) {
+		var result *execution.ExecResult
 		dec := json.NewDecoder(resp.Body)
 		for {
-			var ev execStreamEvent
+			var ev execution.ExecStreamEvent
 			if err := dec.Decode(&ev); err != nil {
 				if err == io.EOF {
 					break
 				}
-				return execResult{}, err
+				return execution.ExecResult{}, err
 			}
 			switch ev.Type {
 			case "out":
 				if _, err := out.Write(ev.Data); err != nil {
-					return execResult{}, err
+					return execution.ExecResult{}, err
 				}
 			case "result":
 				result = ev.Result
 			}
 		}
 		if result == nil {
-			return execResult{}, fmt.Errorf("worker closed the stream without a result")
+			return execution.ExecResult{}, fmt.Errorf("worker closed the stream without a result")
 		}
 		return *result, nil
 	}
-	var res execResult
+	var res execution.ExecResult
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
-		return execResult{}, err
+		return execution.ExecResult{}, err
 	}
 	if res.Log != "" {
 		if _, err := io.WriteString(out, res.Log); err != nil {
-			return execResult{}, err
+			return execution.ExecResult{}, err
 		}
 	}
 	return res, nil

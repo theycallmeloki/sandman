@@ -35,128 +35,12 @@ import (
 
 	"sandman/client"
 	cachepkg "sandman/internal/cache"
+	"sandman/internal/execution"
 	"sandman/internal/store"
 )
 
-// execRequest is the wire contract between the control plane and a worker
-// for one datum attempt: the datum's per-side input files, the transform's
-// command(s), and the execution parameters. Resources follow the
-// same mapping as a local run: memory limit → --memory, memory request →
-// --memory-reservation, CPU (limit, or request when no limit) → --cpus.
-type execRequest struct {
-	JobID             string       `json:"jobID"`
-	Index             int          `json:"index"`
-	Attempt           int          `json:"attempt"`
-	Cname             string       `json:"cname"`
-	Image             string       `json:"image,omitempty"`
-	Cmd               []string     `json:"cmd,omitempty"`
-	Stdin             []string     `json:"stdin,omitempty"`
-	ErrCmd            []string     `json:"errCmd,omitempty"`
-	ErrStdin          []string     `json:"errStdin,omitempty"`
-	Env               []string     `json:"env"`
-	Sides             []execSide   `json:"sides"`
-	Volumes           []execVolume `json:"volumes,omitempty"`
-	Memory            string       `json:"memory,omitempty"`
-	MemoryReservation string       `json:"memoryReservation,omitempty"`
-	CPU               float64      `json:"cpu,omitempty"`
-	DatumTimeout      string       `json:"datumTimeout,omitempty"`
-	DeadlineAt        string       `json:"deadlineAt,omitempty"`
-	AcceptReturnCode  int          `json:"acceptReturnCode,omitempty"`
-	User              string       `json:"user,omitempty"`
-	Workdir           string       `json:"workdir,omitempty"`
-	// Gpus are the device indices (docker/CUDA numbering) this attempt is
-	// allocated by the control plane; empty means no GPU. The container
-	// sees exactly these devices — never "all GPUs".
-	Gpus []int `json:"gpus,omitempty"`
-	// Stream asks the worker to answer as NDJSON events (live output, then
-	// the result) instead of one JSON result. Optional and additive: a
-	// worker predating it ignores the field and replies with the ordinary
-	// JSON result, which the client accepts. The control plane never sets
-	// it; only `sandman run --worker` does.
-	Stream bool `json:"stream,omitempty"`
-}
-
-// execStreamType is the content type of a streamed exec reply: one JSON
-// event per line (see execStreamEvent). A client detects this type to
-// choose live decoding over the single-result JSON reply.
-const execStreamType = "application/x-ndjson"
-
-// execStreamEvent is one line of a streamed exec reply: "out" carries a
-// chunk of the run's combined output (bytes are base64 in JSON, so
-// non-text output survives), and the final "result" carries the same
-// execResult the non-streaming endpoint returns.
-type execStreamEvent struct {
-	Type   string      `json:"type"`
-	Data   []byte      `json:"data,omitempty"`
-	Result *execResult `json:"result,omitempty"`
-}
-
-// execVolume is one pipeline-customization volume, mounted at
-// /sandman/volumes/<name>: a host path the operator provides, or a fresh
-// per-attempt directory (emptyDir) — the same vocabulary the control plane's
-// local executor applies.
-type execVolume struct {
-	Name     string `json:"name"`
-	HostPath string `json:"hostPath,omitempty"`
-	EmptyDir bool   `json:"emptyDir,omitempty"`
-}
-
-// execSide is one input side's files for the attempt, shipped as content.
-type execSide struct {
-	Name  string     `json:"name"`
-	Files []shipFile `json:"files,omitempty"`
-}
-
-// shipFile is one file's content crossing the wire. Data is the legacy
-// inline payload (JSON []byte carries base64, sent only to workers that did
-// not advertise streaming input support); Parts is the streaming form: an
-// ordered list of stored content-addressed blobs the capable worker streams
-// from the control plane's object endpoint. Digest is the full file's
-// lowercase hex SHA-256 and Size its exact byte count when known. CacheRef
-// marks a digest-only reference that a cache-enabled worker resolves locally
-// and verifies. Older workers ignore Digest/CacheRef/Size/Parts and receive
-// Data; CacheRef/Parts are sent only to workers that advertised the matching
-// capability.
-type shipFile struct {
-	Path     string     `json:"path"`
-	Data     []byte     `json:"data,omitempty"`
-	Digest   string     `json:"digest,omitempty"`
-	CacheRef bool       `json:"cacheRef,omitempty"`
-	Size     int64      `json:"size,omitempty"`
-	Parts    []shipPart `json:"parts,omitempty"`
-}
-
-// execResult is the worker's reply: the primary and error-handler exit
-// codes, the output tail, whether the datum timeout killed the run, and
-// the produced output files. Error carries a scan/host failure when the
-// attempt could not be produced at all.
-type execResult struct {
-	PrimaryCode        int        `json:"primaryCode"`
-	ErrCode            int        `json:"errCode,omitempty"`
-	Tail               string     `json:"tail,omitempty"`
-	TimedOut           bool       `json:"timedOut,omitempty"`
-	JobDeadlineExpired bool       `json:"jobDeadlineExpired,omitempty"`
-	Outputs            []shipFile `json:"outputs,omitempty"`
-	Error              string     `json:"error,omitempty"`
-	// Log is the attempt's combined output, so the control plane can write
-	// the job's log for work that ran here: a placed datum's output exists
-	// only in this process, and without it `sandman logs` was empty for
-	// exactly the jobs an operator most needs to read.
-	Log string `json:"log,omitempty"`
-	// ImageDigest is the immutable digest the worker resolved for the
-	// image it ran, so the control plane's job record names what actually
-	// executed. Empty means the worker could not observe it (image absent,
-	// no repo digest, old worker) — explicit unknown, not a fabricated
-	// value.
-	ImageDigest string `json:"imageDigest,omitempty"`
-	// MissingInputs lists digest references the worker could not satisfy
-	// from its input cache (missing, expired, or corrupted). The control
-	// plane re-ships the bytes and retries; no container was started.
-	MissingInputs []string `json:"missingInputs,omitempty"`
-	// CPUSeconds is measured user+system CPU time when the execution
-	// backend reported it; omitted/nil is explicit unknown.
-	CPUSeconds *float64 `json:"cpuSeconds,omitempty"`
-}
+// Worker wire DTOs and the streaming request codec live in
+// internal/execution; root keeps the daemon/worker adapters over them.
 
 // maxShippedLog bounds the output returned with a result: a runaway
 // transform must not turn the response into an unbounded payload. It is far
@@ -477,7 +361,7 @@ func workerExecHandlerImpl(nodeName, token string, c *cachepkg.Cache) http.Handl
 			rejectWorkerToken(w)
 			return
 		}
-		var req execRequest
+		var req execution.ExecRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
@@ -564,19 +448,19 @@ func registerHost(control, name, addr string, labels []string, gpus []GpuInfo, a
 // clients see exactly the old reply. A client that goes away kills the
 // container it named — streaming is interactive, and an abandoned
 // `sandman run --worker` must not leave the transform running.
-func serveExecStreamImpl(w http.ResponseWriter, r *http.Request, nodeName string, req execRequest, c *cachepkg.Cache) {
+func serveExecStreamImpl(w http.ResponseWriter, r *http.Request, nodeName string, req execution.ExecRequest, c *cachepkg.Cache) {
 	serveExecStreamWithDownloader(w, r, nodeName, req, c, nil)
 }
 
 // serveExecStreamWithDownloader is serveExecStreamImpl with streaming input
 // downloads from the control plane.
-func serveExecStreamWithDownloader(w http.ResponseWriter, r *http.Request, nodeName string, req execRequest, c *cachepkg.Cache, dl *inputDownloader) {
-	w.Header().Set("Content-Type", execStreamType)
+func serveExecStreamWithDownloader(w http.ResponseWriter, r *http.Request, nodeName string, req execution.ExecRequest, c *cachepkg.Cache, dl *inputDownloader) {
+	w.Header().Set("Content-Type", execution.StreamType)
 	w.WriteHeader(http.StatusOK)
 	flusher, _ := w.(http.Flusher)
 	var mu sync.Mutex
 	enc := json.NewEncoder(w)
-	write := func(ev execStreamEvent) error {
+	write := func(ev execution.ExecStreamEvent) error {
 		mu.Lock()
 		defer mu.Unlock()
 		if err := enc.Encode(ev); err != nil {
@@ -599,13 +483,13 @@ func serveExecStreamWithDownloader(w http.ResponseWriter, r *http.Request, nodeN
 		}()
 	}
 	live := writerFunc(func(p []byte) (int, error) {
-		if err := write(execStreamEvent{Type: "out", Data: p}); err != nil {
+		if err := write(execution.ExecStreamEvent{Type: "out", Data: p}); err != nil {
 			return 0, err
 		}
 		return len(p), nil
 	})
 	res := runExecToWithDownload(nodeName, req, live, c, dl, r.Context())
-	_ = write(execStreamEvent{Type: "result", Result: &res})
+	_ = write(execution.ExecStreamEvent{Type: "result", Result: &res})
 }
 
 // writerFunc adapts a function to io.Writer.
@@ -614,7 +498,7 @@ type writerFunc func([]byte) (int, error)
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 // runExec executes one datum attempt on the worker.
-func runExec(nodeName string, req execRequest) execResult {
+func runExec(nodeName string, req execution.ExecRequest) execution.ExecResult {
 	return runExecToWithCache(nodeName, req, nil, nil)
 }
 
@@ -624,7 +508,7 @@ func runExec(nodeName string, req execRequest) execResult {
 // and return the produced files. Mirrors the control plane's local
 // attempt semantics (recovery, datum timeout, output
 // scan) so a placed job's result is identical to a locally run one.
-func runExecTo(nodeName string, req execRequest, live io.Writer) execResult {
+func runExecTo(nodeName string, req execution.ExecRequest, live io.Writer) execution.ExecResult {
 	return runExecToWithCache(nodeName, req, live, nil)
 }
 
@@ -634,7 +518,7 @@ func runExecTo(nodeName string, req execRequest, live io.Writer) execResult {
 // stored best-effort for later attempts. Missing verified inputs abort the
 // attempt before any container starts, reporting the missing digests so the
 // control plane can retry with full bytes.
-func runExecToWithCache(nodeName string, req execRequest, live io.Writer, c *cachepkg.Cache) execResult {
+func runExecToWithCache(nodeName string, req execution.ExecRequest, live io.Writer, c *cachepkg.Cache) execution.ExecResult {
 	return runExecToWithDownload(nodeName, req, live, c, nil, context.Background())
 }
 
@@ -642,15 +526,15 @@ func runExecToWithCache(nodeName string, req execRequest, live io.Writer, c *cac
 // downloader/context. Inputs are materialized one file at a time to atomic
 // temp files with bounded buffers (or resolved via atomic verified cache
 // copies) rather than buffered in memory.
-func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *cachepkg.Cache, dl *inputDownloader, ctx context.Context) execResult {
+func runExecToWithDownload(nodeName string, req execution.ExecRequest, live io.Writer, c *cachepkg.Cache, dl *inputDownloader, ctx context.Context) execution.ExecResult {
 	dir, err := os.MkdirTemp("", "sandman-worker-*")
 	if err != nil {
-		return execResult{Error: err.Error()}
+		return execution.ExecResult{Error: err.Error()}
 	}
 	defer os.RemoveAll(dir)
 	outDir := filepath.Join(dir, "out")
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		return execResult{Error: err.Error()}
+		return execution.ExecResult{Error: err.Error()}
 	}
 	tmpDir := filepath.Join(dir, "tmp")
 	os.MkdirAll(tmpDir, 0o755)
@@ -673,7 +557,7 @@ func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *
 	for _, sd := range req.Sides {
 		inDir := filepath.Join(dir, "in", sd.Name)
 		if err := os.MkdirAll(inDir, 0o755); err != nil {
-			return execResult{Error: err.Error()}
+			return execution.ExecResult{Error: err.Error()}
 		}
 		for _, f := range sd.Files {
 			dst := filepath.Join(inDir, filepath.FromSlash(f.Path))
@@ -684,7 +568,7 @@ func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *
 				nodeName: nodeName,
 			})
 			if merr != nil {
-				return execResult{Error: merr.Error()}
+				return execution.ExecResult{Error: merr.Error()}
 			}
 			if missing {
 				missingInputs = append(missingInputs, f.Digest)
@@ -696,7 +580,7 @@ func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *
 	}
 	if len(missingInputs) > 0 {
 		sort.Strings(missingInputs)
-		return execResult{Error: "worker input cache miss", MissingInputs: missingInputs}
+		return execution.ExecResult{Error: "worker input cache miss", MissingInputs: missingInputs}
 	}
 	tr := &client.Transform{Image: req.Image, User: req.User, Workdir: req.Workdir}
 	if req.Memory != "" || req.CPU > 0 {
@@ -735,7 +619,7 @@ func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *
 		if at, err := time.Parse(time.RFC3339Nano, req.DeadlineAt); err == nil {
 			remaining := time.Until(at)
 			if remaining <= 0 {
-				return execResult{TimedOut: true, JobDeadlineExpired: true, Error: "job deadline exceeded"}
+				return execution.ExecResult{TimedOut: true, JobDeadlineExpired: true, Error: "job deadline exceeded"}
 			}
 			deadlineTimer := time.AfterFunc(remaining, func() {
 				timedOut.Store(true)
@@ -826,22 +710,22 @@ func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *
 			}
 			return ""
 		}
-		var outputs []shipFile
+		var outputs []execution.ShipFile
 		if err := store.WalkFiles(outDir, link, func(rel string, data []byte) error {
-			outputs = append(outputs, shipFile{Path: rel, Data: data})
+			outputs = append(outputs, execution.ShipFile{Path: rel, Data: data})
 			return nil
 		}); err != nil {
-			return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Error: "scan output: " + err.Error(), Log: shippedLog(logBuf.String()), CPUSeconds: cpu}
+			return execution.ExecResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Error: "scan output: " + err.Error(), Log: shippedLog(logBuf.String()), CPUSeconds: cpu}
 		}
 		if len(tail) > 2000 {
 			tail = tail[len(tail)-2000:]
 		}
-		return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Outputs: outputs, Log: shippedLog(logBuf.String()), CPUSeconds: cpu}
+		return execution.ExecResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Outputs: outputs, Log: shippedLog(logBuf.String()), CPUSeconds: cpu}
 	}
 	if len(tail) > 2000 {
 		tail = tail[len(tail)-2000:]
 	}
-	return execResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Log: shippedLog(logBuf.String()), CPUSeconds: cpu}
+	return execution.ExecResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Log: shippedLog(logBuf.String()), CPUSeconds: cpu}
 }
 
 // execOnHost pushes one datum attempt to a worker and decodes the result.
@@ -849,15 +733,15 @@ func runExecToWithDownload(nodeName string, req execRequest, live io.Writer, c *
 // deadline: a hung or partitioned worker must fail the attempt (crashing
 // the pipeline) instead of wedging the job's gate forever
 // while cancelJob finds no local container to kill.
-func (d *daemon) execOnHost(ctx context.Context, h *execHost, req execRequest) (res execResult, err error) {
-	body, finishBody, err := newExecRequestBody(req)
+func (d *daemon) execOnHost(ctx context.Context, h *execHost, req execution.ExecRequest) (res execution.ExecResult, err error) {
+	body, finishBody, err := execution.NewRequestBody(req)
 	if err != nil {
-		return execResult{}, err
+		return execution.ExecResult{}, err
 	}
 	defer func() {
 		finErr := finishBody()
-		if err == nil && !streamedExecRequestError(finErr) {
-			res = execResult{}
+		if err == nil && !execution.StreamedRequestError(finErr) {
+			res = execution.ExecResult{}
 			err = finErr
 		}
 	}()
@@ -872,27 +756,27 @@ func (d *daemon) execOnHost(ctx context.Context, h *execHost, req execRequest) (
 	defer cancel()
 	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, "http://"+h.Addr+"/exec", body)
 	if err != nil {
-		return execResult{}, err
+		return execution.ExecResult{}, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	applyWorkerToken(httpReq, d.workerToken)
 	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
-		return execResult{}, err
+		return execution.ExecResult{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return execResult{}, fmt.Errorf("host %s: status %d: %s", h.Name, resp.StatusCode, strings.TrimSpace(string(respBody)))
+		return execution.ExecResult{}, fmt.Errorf("host %s: status %d: %s", h.Name, resp.StatusCode, strings.TrimSpace(string(respBody)))
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
-		return execResult{}, err
+		return execution.ExecResult{}, err
 	}
 	if len(res.MissingInputs) > 0 {
 		return res, &execCacheMissError{Digests: res.MissingInputs}
 	}
 	if res.Error != "" {
-		return execResult{}, errors.New(res.Error)
+		return execution.ExecResult{}, errors.New(res.Error)
 	}
 	return res, nil
 }
@@ -902,19 +786,19 @@ func (d *daemon) execOnHost(ctx context.Context, h *execHost, req execRequest) (
 // serviceStartRequest asks a worker to keep one service container alive
 // serving the shipped input files.
 type serviceStartRequest struct {
-	Name         string     `json:"name"`
-	Image        string     `json:"image,omitempty"`
-	Cmd          []string   `json:"cmd,omitempty"`
-	Stdin        []string   `json:"stdin,omitempty"`
-	Env          []string   `json:"env"`
-	InternalPort int        `json:"internalPort"`
-	Files        []shipFile `json:"files,omitempty"`
+	Name         string               `json:"name"`
+	Image        string               `json:"image,omitempty"`
+	Cmd          []string             `json:"cmd,omitempty"`
+	Stdin        []string             `json:"stdin,omitempty"`
+	Env          []string             `json:"env"`
+	InternalPort int                  `json:"internalPort"`
+	Files        []execution.ShipFile `json:"files,omitempty"`
 }
 
 // serviceRefreshRequest replaces a running service's served input files.
 type serviceRefreshRequest struct {
-	Name  string     `json:"name"`
-	Files []shipFile `json:"files,omitempty"`
+	Name  string               `json:"name"`
+	Files []execution.ShipFile `json:"files,omitempty"`
 }
 
 type serviceStopRequest struct {

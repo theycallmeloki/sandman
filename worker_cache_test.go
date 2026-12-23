@@ -13,6 +13,7 @@ import (
 	"time"
 
 	cachepkg "sandman/internal/cache"
+	"sandman/internal/execution"
 )
 
 func testCache(t *testing.T, maxBytes int64) (*cachepkg.Cache, string) {
@@ -45,9 +46,9 @@ func TestWorkerCacheHitAvoidsTransfer(t *testing.T) {
 	if !sf.CacheRef || sf.Digest != digest || len(sf.Data) != 0 {
 		t.Fatalf("cacheShipFile = %+v, want digest-only CacheRef", sf)
 	}
-	req := execRequest{
+	req := execution.ExecRequest{
 		Cname: "sandman-cache-hit",
-		Sides: []execSide{{Name: "in", Files: []shipFile{{Path: "f.txt", Digest: digest, CacheRef: true}}}},
+		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "f.txt", Digest: digest, CacheRef: true}}}},
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -63,7 +64,7 @@ func TestWorkerCacheHitAvoidsTransfer(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("exec status = %d: %s", rec.Code, rec.Body.String())
 	}
-	var res execResult
+	var res execution.ExecResult
 	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
 		t.Fatal(err)
 	}
@@ -93,9 +94,9 @@ func TestWorkerCacheCorruptionMissesAndFallsBack(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "objects", digest), []byte("corrupted"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	missReq := execRequest{
+	missReq := execution.ExecRequest{
 		Cname: "sandman-cache-corrupt",
-		Sides: []execSide{{Name: "in", Files: []shipFile{{Path: "f.txt", Digest: digest, CacheRef: true}}}},
+		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "f.txt", Digest: digest, CacheRef: true}}}},
 	}
 	res := runExecWithCache("worker-1", missReq, c)
 	if len(res.MissingInputs) != 1 || res.MissingInputs[0] != digest {
@@ -119,9 +120,9 @@ func TestWorkerCacheCorruptionMissesAndFallsBack(t *testing.T) {
 	} else if digs, ok := isCacheMissError(err); !ok || len(digs) != 1 || digs[0] != digest {
 		t.Fatalf("execOnHost error = %v, want cache miss for %s", err, digest)
 	}
-	fullReq := execRequest{
+	fullReq := execution.ExecRequest{
 		Cname: "sandman-cache-retry",
-		Sides: []execSide{{Name: "in", Files: []shipFile{{Path: "f.txt", Data: payload, Digest: digest}}}},
+		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "f.txt", Data: payload, Digest: digest}}}},
 	}
 	res, err := d.execOnHost(context.Background(), h, fullReq)
 	if err != nil {
@@ -138,9 +139,9 @@ func TestWorkerCacheCorruptionMissesAndFallsBack(t *testing.T) {
 func TestWorkerRejectsDigestMismatchOnFullShipment(t *testing.T) {
 	c, _ := testCache(t, 1<<20)
 	data := []byte("actual bytes")
-	req := execRequest{
+	req := execution.ExecRequest{
 		Cname: "sandman-cache-mismatch",
-		Sides: []execSide{{Name: "in", Files: []shipFile{{
+		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{
 			Path:   "f.txt",
 			Data:   data,
 			Digest: cachepkg.Digest([]byte("different bytes")),
@@ -165,17 +166,17 @@ func TestWorkerCacheDisabledBehavior(t *testing.T) {
 		t.Fatalf("openWorkerCache(\"\") = %v, %v; want nil, nil", c, err)
 	}
 	data := []byte("plain shipment")
-	res := runExecWithCache("worker-1", execRequest{
+	res := runExecWithCache("worker-1", execution.ExecRequest{
 		Cname: "sandman-no-cache",
-		Sides: []execSide{{Name: "in", Files: []shipFile{{Path: "f.txt", Data: data, Digest: cachepkg.Digest(data)}}}},
+		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "f.txt", Data: data, Digest: cachepkg.Digest(data)}}}},
 	}, nil)
 	if res.Error != "" || res.PrimaryCode != 0 || len(res.Outputs) != 1 || !bytes.Equal(res.Outputs[0].Data, data) {
 		t.Fatalf("disabled-cache full shipment = %+v", res)
 	}
 	// No cache configured: a reference cannot be resolved; fail closed.
-	res = runExecWithCache("worker-1", execRequest{
+	res = runExecWithCache("worker-1", execution.ExecRequest{
 		Cname: "sandman-no-cache-ref",
-		Sides: []execSide{{Name: "in", Files: []shipFile{{Path: "f.txt", Digest: cachepkg.Digest(data), CacheRef: true}}}},
+		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "f.txt", Digest: cachepkg.Digest(data), CacheRef: true}}}},
 	}, nil)
 	if len(res.MissingInputs) != 1 || len(res.Outputs) != 0 {
 		t.Fatalf("disabled-cache cache ref = %+v, want missing input", res)

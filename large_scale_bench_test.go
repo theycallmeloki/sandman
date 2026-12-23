@@ -41,6 +41,7 @@ import (
 	"sandman/client"
 	"sandman/internal/backfill"
 	"sandman/internal/cache"
+	"sandman/internal/execution"
 	"sandman/internal/store"
 	"sandman/internal/watch"
 )
@@ -279,9 +280,9 @@ func BenchmarkBackfillPlanning(b *testing.B) {
 // ---- worker input transfer ----
 
 // benchTransferReceiver is the test-side worker endpoint for the transfer
-// scenario. It decodes the production execRequest wire payload (JSON with
+// scenario. It decodes the production ExecRequest wire payload (JSON with
 // base64 file contents), verifies every file digest when present, and replies
-// with a zero-exit execResult. It deliberately does not run a container or
+// with a zero-exit execution.ExecResult. It deliberately does not run a container or
 // materialize files to disk; those worker-local steps are outside the measured
 // control-plane-to-worker transfer boundary.
 type benchTransferReceiver struct {
@@ -301,7 +302,7 @@ func (r *benchTransferReceiver) setErr(msg string) {
 
 func (r *benchTransferReceiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	defer req.Body.Close()
-	var payload execRequest
+	var payload execution.ExecRequest
 	if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
 		r.setErr("decode exec request: " + err.Error())
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -328,7 +329,7 @@ func (r *benchTransferReceiver) ServeHTTP(w http.ResponseWriter, req *http.Reque
 	}
 	r.files.Add(files)
 	r.bytes.Add(bytes)
-	writeJSON(w, execResult{PrimaryCode: 0})
+	writeJSON(w, execution.ExecResult{PrimaryCode: 0})
 }
 
 func (r *benchTransferReceiver) getErr() string {
@@ -370,7 +371,7 @@ func benchTransferPattern(size int64, maxFiles, seed int) []benchTransferFile {
 }
 
 // BenchmarkWorkerInputTransfer models the control-plane-to-worker input
-// shipment path: production execOnHost JSON-marshals an execRequest containing
+// shipment path: production execOnHost JSON-marshals an ExecRequest containing
 // file bytes (base64 in JSON), POSTs it to the /exec endpoint, and decodes the
 // reply. To bound live memory the configured total is sent as a sequence of
 // shipments of at most WORKER_TRANSFER_CHUNK_BYTES; deterministic payload
@@ -449,19 +450,19 @@ func BenchmarkWorkerInputTransfer(b *testing.B) {
 				size = remaining
 			}
 			pattern := patterns[size]
-			files := make([]shipFile, len(pattern))
+			files := make([]execution.ShipFile, len(pattern))
 			for i, f := range pattern {
-				files[i] = shipFile{
+				files[i] = execution.ShipFile{
 					Path:   fmt.Sprintf("shipment-%06d/%s", shipmentIdx, f.name),
 					Data:   f.data,
 					Digest: f.digest,
 				}
 			}
-			req := execRequest{
+			req := execution.ExecRequest{
 				JobID: fmt.Sprintf("bench-transfer-%d", iter),
 				Index: shipmentIdx,
 				Image: "alpine",
-				Sides: []execSide{{Name: "in", Files: files}},
+				Sides: []execution.ExecSide{{Name: "in", Files: files}},
 			}
 			shipStart := time.Now()
 			res, err := d.execOnHost(context.Background(), host, req)

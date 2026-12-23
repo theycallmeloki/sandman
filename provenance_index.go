@@ -1100,7 +1100,7 @@ func (d *daemon) projectProvenanceProducer(repo, commit, jobID, managedJobID str
 		PartialOutput: promotionProducerPartialOutput(&rec),
 	}
 	if d.state != "" && strings.TrimSpace(rec.ID) != "" {
-		if zd, zerr := loadZeroDatumOutcome(d.jobDir(rec.ID)); zerr == nil {
+		if zd, zerr := quality.LoadZeroDatumOutcome(d.jobDir(rec.ID)); zerr == nil {
 			base.ZeroDatumCategory = string(zd.Category)
 		}
 	}
