@@ -7,7 +7,9 @@ import { api } from "../shared.js";
 import {
   datasetHref,
   investigateHref,
+  journeyObservedHeads,
   journeyQueryPath,
+  journeySnapshotSummary,
   parseDatasetQuery,
   shortHash,
 } from "../dataset.js";
@@ -44,6 +46,9 @@ export default {
     subjectLabel() { return this.hasSubject ? this.repo + "@" + this.revision : ""; },
     stages() { return this.journey && Array.isArray(this.journey.stages) ? this.journey.stages : []; },
     gaps() { return this.journey && Array.isArray(this.journey.gaps) ? this.journey.gaps : []; },
+    snapshot() { return journeySnapshotSummary(this.journey); },
+    observedHeads() { return journeyObservedHeads(this.journey); },
+    headWarnings() { return this.snapshot ? this.snapshot.warnings : []; },
     okCount() { return this.stageCount("ok"); },
     attentionCount() { return this.stageCount("attention"); },
     blockedCount() { return this.stageCount("blocked"); },
@@ -211,15 +216,29 @@ export default {
         <EvaSection title="Subject">
           <EvaCard dense>
             <div class="keyvals">
+              <span class="k">requested</span><span v-if="snapshot">{{ snapshot.requested.repo }}@{{ snapshot.requested.ref }}<template v-if="snapshot.requested.base"> · base {{ snapshot.requested.base }}</template><template v-if="snapshot.requested.destination"> · dest {{ snapshot.requested.destination }}</template></span>
               <span class="k">subject</span><span>{{ journey.subject.repo }}@{{ journey.subject.ref }} <EvaStatus :state="journey.subject.kind === 'branch' ? 'success' : 'queued'" :label="journey.subject.kind" /></span>
-              <span class="k">commit</span><span class="ds-mono">{{ journey.subject.commit }}</span>
+              <span class="k">snapshot commit</span><span class="ds-mono">{{ journey.subject.commit }}</span>
               <span class="k">branch / tag</span><span>{{ journey.subject.branch || "—" }}<span v-if="journey.subject.tag"> · tag {{ journey.subject.tag }}</span></span>
               <span class="k">base</span><span v-if="journey.base">{{ journey.base.repo }}@{{ journey.base.ref }} <span class="ds-mono">{{ shortCommit(journey.base.commit) }}</span></span><span v-else class="muted">none</span>
               <span class="k">destination</span><span v-if="journey.destination">{{ destinationLabel(journey.destination) }} <span class="ds-mono">{{ shortCommit(journey.destination.commit) }}</span></span><span v-else class="muted">none</span>
+              <span class="k" v-for="h in observedHeads" :key="'obs-' + h.role">{{ h.label }}</span>
+              <span v-for="h in observedHeads" :key="'obs-val-' + h.role">
+                {{ h.repo }}@{{ h.branch }} ·
+                <span class="ds-mono" v-if="h.available">{{ shortCommit(h.commit) }}</span><span v-else class="muted">unavailable</span>
+                <span class="muted"> (snapshot <span class="ds-mono">{{ shortCommit(h.snapshotCommit) }}</span>)</span>
+                <span class="pill" :class="h.warning ? 'failure' : ''">{{ h.warning || "matches snapshot" }}</span>
+              </span>
               <span class="k">focus</span><span>stage {{ journey.focus.stage }}<template v-if="journey.focus.jobId"> · job {{ journey.focus.jobId }}</template><template v-if="journey.focus.pipeline"> · pipeline {{ journey.focus.pipeline }}</template></span>
               <span class="k">complete</span><span>{{ journey.complete ? "yes" : "no" }}<template v-if="journey.truncated"> · truncated</template> · {{ gaps.length }} gap(s)</span>
             </div>
           </EvaCard>
+          <EvaAlert v-if="headWarnings.length" tone="warning" title="branch head observations">
+            <div v-for="w in headWarnings" :key="w.role + '-' + w.code" class="journey-line">
+              <b>{{ w.code }}</b> {{ w.message }}
+            </div>
+            <p class="muted">Stage facts stay pinned to the immutable subject/base snapshot above.</p>
+          </EvaAlert>
         </EvaSection>
 
         <JourneyReport :journey="journey" />

@@ -166,6 +166,25 @@ func (d *daemon) datasetOverview(repo, ref, baseRaw string, jobsLimit, evaluatio
 	if err != nil {
 		return client.DatasetOverview{}, err
 	}
+	baseRef, hasBase, _, _, berr := d.datasetResolveBase(resolved, baseRaw)
+	if berr != nil {
+		return client.DatasetOverview{}, berr
+	}
+	var base *datasetResolvedRevision
+	if hasBase {
+		rec, lerr := d.store.LoadCommit(resolved.Ref.Repo, baseRef.Commit)
+		if lerr != nil {
+			return client.DatasetOverview{}, internal("base commit %q could not be read: %v", baseRef.Commit, lerr)
+		}
+		base = &datasetResolvedRevision{Ref: baseRef, Rec: rec}
+	}
+	return d.datasetOverviewForResolved(resolved, base, jobsLimit, evaluationsLimit)
+}
+
+// datasetOverviewForResolved builds the overview from an already resolved
+// subject and base snapshot. It never re-resolves a branch ref, so branch
+// advancement during one request cannot mix file/diff/quality revisions.
+func (d *daemon) datasetOverviewForResolved(resolved datasetResolvedRevision, base *datasetResolvedRevision, jobsLimit, evaluationsLimit int) (client.DatasetOverview, error) {
 	out := client.DatasetOverview{
 		SchemaVersion: client.DatasetPageSchemaVersion,
 		Revision:      resolved.Ref,
@@ -197,16 +216,14 @@ func (d *daemon) datasetOverview(repo, ref, baseRaw string, jobsLimit, evaluatio
 		}
 	}
 
-	// Changed-files summary over the full base/parent diff.
-	baseRef, hasBase, _, baseForDiff, berr := d.datasetResolveBase(resolved, baseRaw)
-	if berr != nil {
-		return client.DatasetOverview{}, berr
-	}
-	out.ChangedFiles.HasBase = hasBase
+	// Changed-files summary over the full resolved base/parent diff. Both
+	// endpoints are pinned commit ids, so neither side re-resolves a branch.
+	out.ChangedFiles.HasBase = base != nil
 	out.ChangedFiles.Base = nil
-	if hasBase {
+	if base != nil {
+		baseRef := base.Ref
 		out.ChangedFiles.Base = &baseRef
-		diff, derr := d.datasetDiff(resolved.Ref.Repo, baseForDiff, resolved.Ref.Repo, resolved.Ref.Ref, 1, 0)
+		diff, derr := d.datasetDiff(resolved.Ref.Repo, base.Ref.Commit, resolved.Ref.Repo, resolved.Ref.Commit, 1, 0)
 		if derr != nil {
 			addGap("changed_files_unavailable", resolved.Ref.Commit,
 				fmt.Sprintf("changed-files summary is unavailable: %v", derr))
@@ -233,8 +250,9 @@ func (d *daemon) datasetOverview(repo, ref, baseRaw string, jobsLimit, evaluatio
 		}
 	}
 
-	// Consumers compact summary from the shared impact derivation.
-	impact, ierr := d.datasetImpact(resolved.Ref.Repo, resolved.Ref.Ref, datasetConsumersDefaultJobsLimit)
+	// Consumers compact summary from the shared impact derivation over the
+	// pinned subject snapshot (never by re-resolving the requested ref).
+	impact, ierr := d.datasetImpactForResolved(resolved, datasetConsumersDefaultJobsLimit)
 	if ierr != nil {
 		addGap("consumers_unavailable", resolved.Ref.Commit, fmt.Sprintf("consumer summary is unavailable: %v", ierr))
 	} else {

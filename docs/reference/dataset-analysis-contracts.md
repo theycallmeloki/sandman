@@ -49,6 +49,26 @@ Every resolved revision is one object with these fields:
 | `branch` | string | always from the daemon | Effective branch: the named branch for `branch`, otherwise the commit record's branch or `master`. The client struct tags it `omitempty` for locally constructed values. |
 | `tag` | string | only when `kind` is `tag` | Tag name used: `<repo>@<ref>` for a scoped tag, or `<ref>` for a global tag. Omitted for commit/branch resolutions. |
 
+## Investigation snapshot (`sandman investigate`)
+
+`sandman investigate` resolves the requested subject and comparison base once
+and pins both immutable commit records for all nine stages; it never
+re-resolves an ambient branch ref per stage. `client.DatasetJourney` carries
+the requested display metadata in `requested` (`repo`, `ref`, optional
+`base`/`destination`), the resolved immutable snapshot in `subject`/`base`,
+and mutable branch-head observations separately in `observed`
+(`subjectHead`/`destinationHead`, each with `repo`, `branch`, `commit`,
+`snapshotCommit`, `available`, `moved`, `changedDuringRequest`). When an
+observed head differs from the snapshot or moves during the request, the
+document keeps the snapshot facts and reports explicit gaps
+(`current_head_moved`, `branch_moved_during_request`,
+`current_head_unavailable`, `destination_head_moved`,
+`destination_moved_during_request`, `destination_head_unavailable`) and the
+dataset-stage `branch_moved` reason. A branch request whose branch advances
+during the request returns the same stage facts as a direct commit-id request
+for the resolved commit. See [dataset-page-api.md](dataset-page-api.md) for
+the full nine-stage contract.
+
 ## Wire conventions
 
 - Arrays are always JSON arrays and are never `null`, including empty arrays
