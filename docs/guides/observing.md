@@ -161,5 +161,6 @@ for unknown paths are untouched). All ordinary writes still go through the
 CLI (`sandman pipeline start`, `run`, `update`, …); the sole browser mutation
 is the guarded, confirmed promotion/rollback apply on the dataset page. No
 build step: the dashboard is plain Vue 3 vendored into its embedded assets
-with its MIT license and resolved through a local ESM import map; webfonts
-still load from Google Fonts at runtime.
+with its MIT license and resolved through a local ESM import map; its
+webfonts are vendored locally with their OFL licenses, so the dashboard
+makes no external runtime requests.

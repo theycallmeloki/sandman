@@ -1,0 +1,29 @@
+Vendored webfonts for the embedded sandman dashboard
+====================================================
+
+These font files are self-hosted so the dashboard makes no runtime
+network requests. Only the Latin and Latin-Extended WOFF2 subsets used by
+the dashboard's CSS variables are bundled.
+
+  Share Tech Mono (400 normal)
+    Copyright (c) 2012, Carrois Type Design, Ralph du Carrois
+    SIL Open Font License 1.1 — share-tech-mono/OFL.txt
+    Upstream: https://fonts.google.com/specimen/Share+Tech+Mono
+
+  Barlow Condensed (500, 600, 700 normal)
+    Copyright 2017 The Barlow Project Authors
+    SIL Open Font License 1.1 — barlow-condensed/OFL.txt
+    Upstream: https://fonts.google.com/specimen/Barlow+Condensed
+
+  League Gothic (400 normal)
+    Copyright 2010 The League Gothic Project Authors
+    SIL Open Font License 1.1 — league-gothic/OFL.txt
+    Upstream: https://fonts.google.com/specimen/League+Gothic
+
+  Newsreader (600 italic)
+    Copyright 2020 The Newsreader Project Authors
+    SIL Open Font License 1.1 — newsreader/OFL.txt
+    Upstream: https://fonts.google.com/specimen/Newsreader
+
+The @font-face declarations live in fonts.css; each family keeps its own
+OFL.txt alongside the WOFF2 files.

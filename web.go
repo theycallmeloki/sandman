@@ -8,7 +8,10 @@ package main
 // mutating request.
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"io/fs"
@@ -21,6 +24,38 @@ import (
 //go:embed web
 var webUI embed.FS
 
+// webContentTypes pins the MIME types the dashboard relies on instead of
+// depending on the host's /etc/mime.types table (woff2 in particular is
+// absent from many minimal images and would otherwise be served as
+// application/octet-stream).
+var webContentTypes = map[string]string{
+	".css":         "text/css; charset=utf-8",
+	".html":        "text/html; charset=utf-8",
+	".ico":         "image/x-icon",
+	".js":          "text/javascript; charset=utf-8",
+	".json":        "application/json; charset=utf-8",
+	".mjs":         "text/javascript; charset=utf-8",
+	".otf":         "font/otf",
+	".png":         "image/png",
+	".svg":         "image/svg+xml",
+	".ttf":         "font/ttf",
+	".txt":         "text/plain; charset=utf-8",
+	".webmanifest": "application/manifest+json; charset=utf-8",
+	".woff":        "font/woff",
+	".woff2":       "font/woff2",
+}
+
+func webContentType(name string) string {
+	ext := strings.ToLower(path.Ext(name))
+	if ct, ok := webContentTypes[ext]; ok {
+		return ct
+	}
+	if ct := mime.TypeByExtension(ext); ct != "" {
+		return ct
+	}
+	return "application/octet-stream"
+}
+
 // webIndexH serves the dashboard's index.html at GET /.
 func (d *daemon) webIndexH(w http.ResponseWriter, r *http.Request) error {
 	b, err := webUI.ReadFile("web/index.html")
@@ -29,6 +64,7 @@ func (d *daemon) webIndexH(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write(b)
 	return nil
 }
@@ -57,16 +93,18 @@ func (d *daemon) webAssetH(w http.ResponseWriter, r *http.Request) error {
 	if st.IsDir() {
 		return fmt.Errorf("no such asset: %s", name)
 	}
-	rs, ok := f.(io.ReadSeeker)
-	if !ok {
-		return fmt.Errorf("asset not seekable: %s", name)
+	b, err := io.ReadAll(f)
+	if err != nil {
+		return err
 	}
-	ct := mime.TypeByExtension(path.Ext(name))
-	if ct == "" {
-		ct = "application/octet-stream"
-	}
-	w.Header().Set("Content-Type", ct)
+	sum := sha256.Sum256(b)
+	// Assets are revalidated (no-cache) so a new daemon binary's dashboard
+	// replaces the old one immediately; the content ETag makes that
+	// revalidation a cheap 304 for unchanged vendor/font assets.
+	w.Header().Set("Content-Type", webContentType(name))
 	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeContent(w, r, name, st.ModTime(), rs)
+	w.Header().Set("Etag", `"`+hex.EncodeToString(sum[:16])+`"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	http.ServeContent(w, r, name, st.ModTime(), bytes.NewReader(b))
 	return nil
 }
