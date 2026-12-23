@@ -1,0 +1,37 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: orders-s3
+description: Incremental S3-compatible mirror of the example shard objects.
+source:
+  type: s3
+  endpoint: http://127.0.0.1:9000
+  region: us-east-1
+  bucket: orders-raw
+  prefix: inbox/
+  include: ["*.ndjson"]
+  pathStyle: true
+  allowInsecureHttp: true
+  versioning: disabled
+  onDelete: delete
+  maxObjectBytes: 1MiB
+  credentials:
+    accessKeyId:
+      secretRef: s3-access-key
+    secretAccessKey:
+      secretRef: s3-secret-key
+target:
+  repository: orders-raw
+  branch: master
+  manifestPath: .sandman/connector-manifest.json
+schedule:
+  mode: manual
+policy:
+  timeout: 30s
+  retry:
+    maxAttempts: 1
+    initialBackoff: 100ms
+    maxBackoff: 1s
+limits:
+  maxPages: 100
+  maxObjects: 100
+  maxBytes: 4MiB

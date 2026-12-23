@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "connector": "orders-postgres",
+  "contract": {
+    "name": "orders-curated",
+    "version": 1,
+    "hash": "8c06739dea2ee4ca17868a8e339e9b7c1e7d6871d8ad33223e912b8a988f883d",
+    "records": {"v1": 4, "v2": 5}
+  },
+  "schemaFingerprints": {
+    "v1": "808c8f54d03747343a552a53aebc270ab63a69f5a5184623b06f5e6ad72bf0a1",
+    "schemaChange": "efdfbe8a04c9493ca1f9d4d04258277f82e2fc3021093ac01ae914d3db77c6c8"
+  },
+  "states": {
+    "v1": {
+      "rawTreeSha256": "74b2c678cf96809a25a5585aaafd85e3dd5af2ebaa3d59e5bf3b990af76c13ed",
+      "rawManifestSha256": "1aac44caa7fab24d54faa62c0bf5ce38ca6872cc4fc9ce2e6b7b179e8d908bcf",
+      "curatedTreeSha256": "30bd66a4b9f2a123cc9b75fd99befdb9e856448cf167ec04c32b8f62db6d7095",
+      "curatedShardSha256": {
+        "orders/shard-02.jsonl": "3c54e50c3d242a1afa49dfdec5630968d48792f953a46f1a80d0b6071a29a608",
+        "orders/shard-03.jsonl": "35dffa0813f011f6ca7ab17473a6e5f8e2963b87032077b9dbb360ef8f92be9e",
+        "orders/shard-12.jsonl": "daa160960720809b2aaafb46dcf664947a67d3df683e0ef63801726ed913556d"
+      }
+    },
+    "schemaChange": {
+      "rawTreeSha256": "0b08cd7e4ad657a43221c4c8b30b003e2ef96d25613cf35db163b9a1086de6f2",
+      "rawManifestSha256": "4c65a451d8b618b81daed71603599876540329e90071374575a22ec10bc0342d",
+      "schemaFingerprint": "efdfbe8a04c9493ca1f9d4d04258277f82e2fc3021093ac01ae914d3db77c6c8",
+      "curatedTreeSha256": "30bd66a4b9f2a123cc9b75fd99befdb9e856448cf167ec04c32b8f62db6d7095"
+    },
+    "qualityFailure": {
+      "rawTreeSha256": "358d535da32355310370ba9d4fb854f05c7993c6dac274682d132abc132e3cd1",
+      "rawManifestSha256": "164799a7fb7bced676541d10dcb96de15c68ee9c8383cdf9cfd6a94efd71bebd",
+      "stagedTreeSha256": "619f1d46ceeff69cee57efdac728621af37958bb68777ee5dee8e4e718c59b66",
+      "failedOrderId": 1005,
+      "failureReason": "amount_not_positive",
+      "failureLine": "check_orders: orderId=1005 amount_not_positive (0 <= 0)"
+    },
+    "recovered": {
+      "rawTreeSha256": "966a2c798f7eb547d0b4cd70509c9d2e490faa81734f83835e735bceb1cd9d08",
+      "rawManifestSha256": "3dd5a273f7e8a9918feb9decffed79c5e51efb493974da17549f3ab543eab2e9",
+      "curatedTreeSha256": "64d7938ac605a41b0af240523ecc21dc9555bbdf1e07d985242333c553c90cf5"
+    }
+  },
+  "quarantine": {
+    "repository": "quarantine",
+    "branch": "quarantine-out",
+    "pathPrefix": ".quarantine",
+    "payloadTreeSha256": "619f1d46ceeff69cee57efdac728621af37958bb68777ee5dee8e4e718c59b66"
+  }
+}

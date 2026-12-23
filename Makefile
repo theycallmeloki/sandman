@@ -276,6 +276,23 @@ test-local-document-intelligence:
 	CGO_ENABLED=0 $(GO) build -trimpath -o "$$tmp/sandman" . || exit 1; \
 	SANDMAN_BIN="$$tmp/sandman" scripts/local-document-intelligence-example-test.sh
 
+# test-data-engineering-example: bounded deterministic end-to-end exercise of
+# examples/data-engineering (offline connector/contract/project validation, a
+# disposable loopback process-backend daemon with a deterministic fake
+# PostgreSQL protocol server, cursor ingestion, schema-change reset recovery,
+# quality failure/quarantine investigation and recovery, and promotion).
+# Builds a fresh CLI binary into a temp directory so an installed sandman
+# cannot mask the checkout, then runs scripts/data-engineering-example-test.sh.
+# Requires python3.
+.PHONY: test-data-engineering-example
+test-data-engineering-example:
+	@set -e; \
+	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/sandman-data-eng-example.XXXXXX") || exit 1; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	echo "==> data-engineering example"; \
+	CGO_ENABLED=0 $(GO) build -trimpath -o "$$tmp/sandman" . || exit 1; \
+	SANDMAN_BIN="$$tmp/sandman" scripts/data-engineering-example-test.sh
+
 # check-qualification-registry: validate the machine-readable L1-L6 feature
 # registry (docs/contributing/qualification-levels.md) without overclaiming evidence.
 check-qualification-registry:
