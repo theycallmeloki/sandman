@@ -2,8 +2,8 @@
 // are plain ES modules exporting Vue options objects; the router swaps
 // them via <component :is>. Helpers live in shared.js so the shell and
 // the views never import each other (no circular-import cycles). Vue is
-// loaded from a CDN via the import map in index.html — no vendored
-// build, no build step.
+// vendored under web/vendor/vue and resolved by the import map in
+// index.html — no build step.
 //
 // The console is organized around the operator's questions, not the
 // API's resource types: Flow (is it moving, and how does data flow),
