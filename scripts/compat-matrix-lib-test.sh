@@ -79,20 +79,22 @@ done
 
 python3 - "$repo_root/testdata/compatibility/binary-matrix-observed-v0.3.30-v0.3.31.json" <<'PY'
 import json, sys
-expected = {
-    "sandman-xix": "previous-cli-current-daemon",
-    "sandman-ajr": "current-cli-previous-daemon",
-    "sandman-4nk": "previous-worker-current-daemon",
-    "sandman-ihj": "current-worker-previous-daemon",
-    "sandman-837": "mixed-fleet-rolling-upgrade",
-    "sandman-z0f": "previous-state-backup-current-daemon",
-    "sandman-1hh": "current-state-backup-previous-binary",
+case_groups = {
+    "previous-cli-current-daemon",
+    "current-cli-previous-daemon",
+    "previous-worker-current-daemon",
+    "current-worker-previous-daemon",
+    "mixed-fleet-rolling-upgrade",
+    "previous-state-backup-current-daemon",
+    "current-state-backup-previous-binary",
 }
 doc = json.load(open(sys.argv[1]))
+assert doc["version"] == 2, doc["version"]
 outcomes = doc["outcomes"]
 assert len(outcomes) == 43, len(outcomes)
 for outcome in outcomes:
-    assert outcome["caseGroup"] == expected[outcome["bead"]], outcome
+    assert "bead" not in outcome, outcome
+    assert outcome["caseGroup"] in case_groups, outcome
 PY
 
 # ---- common primitives ----------------------------------------------------
@@ -230,7 +232,7 @@ fi
 python3 - "$work/bad-results.json" <<'PY'
 import json, sys
 r = json.load(open(sys.argv[1]))
-assert r["format"] == "sandman-binary-compatibility-results" and r["version"] == 1, r
+assert r["format"] == "sandman-binary-compatibility-results" and r["version"] == 2, r
 assert r["status"] == "fail" and "sha256 mismatch" in r.get("error", ""), r
 assets = r["lifecycle"]["assets"]
 assert len(assets) == 1, assets
@@ -326,7 +328,7 @@ bash "$work/results-probe.sh" "$repo_root" "$work" >"$work/results-probe.log" 2>
 python3 - "$work/out.json" "$work/stdout.json" <<'PY'
 import json, sys
 r = json.load(open(sys.argv[1]))
-assert r["format"] == "sandman-binary-compatibility-results" and r["version"] == 1, r
+assert r["format"] == "sandman-binary-compatibility-results" and r["version"] == 2, r
 assert r["status"] == "fail" and r["error"] == "one mismatch", r
 assert r["previous"] == "v9.9.9" and r["current"] == "v9.9.10", r
 assert r["scenario"] == "fixed-historical-regression-pair", r
@@ -346,8 +348,8 @@ assert len(cases) == 3, cases
 pass_case = cases["case-pass"]
 assert pass_case["outcome"] == "pass" and pass_case["matched"] is True, pass_case
 assert pass_case["caseGroup"] == "previous-cli-current-daemon", pass_case
-assert pass_case["bead"] == "sandman-xix" and pass_case["metrics"] == {"goodms": 15}, pass_case
-assert r["version"] == 1, r
+assert "bead" not in pass_case and pass_case["metrics"] == {"goodms": 15}, pass_case
+assert r["version"] == 2, r
 assert cases["case-expected-fail"]["caseGroup"] == "current-cli-previous-daemon", cases["case-expected-fail"]
 assert cases["case-mismatch"]["caseGroup"] == "previous-worker-current-daemon", cases["case-mismatch"]
 assert len(pass_case["steps"]) == 3, pass_case["steps"]

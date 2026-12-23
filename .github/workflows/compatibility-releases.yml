@@ -105,6 +105,10 @@ jobs:
           summary = result.get("summary", {})
           if result.get("format") != "sandman-binary-compatibility-results":
               raise SystemExit(f"unexpected result format: {result.get('format')!r}")
+          if result.get("version") != 2:
+              raise SystemExit(
+                  f"unexpected result schema version: {result.get('version')!r} (want 2)"
+              )
           if result.get("status") != "pass" or summary.get("mismatches") != 0:
               raise SystemExit(
                   f"matrix did not pass: status={result.get('status')!r} summary={summary}"

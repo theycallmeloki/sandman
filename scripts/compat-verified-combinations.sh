@@ -48,9 +48,9 @@ CASE_GROUPS = (
     "current-state-backup-previous-binary",
 )
 # Deterministic mapping from the historical tracker-bead case field to the
-# behavior caseGroup. Historical result documents that only carry `bead`
-# remain readable; new documents emit `caseGroup` (and must agree with `bead`
-# while the historical field is still present).
+# behavior caseGroup. Historical version-1 result documents that only carry
+# `bead` remain readable through this mapping; new version-2 documents emit
+# `caseGroup` only and reject any `bead` field.
 CASE_GROUP_BY_BEAD = {
     "sandman-xix": "previous-cli-current-daemon",
     "sandman-ajr": "current-cli-previous-daemon",
@@ -82,7 +82,7 @@ subcommands:
   generate      build a verified-combinations report from per-scenario result JSON
   validate      fail unless a report is well-formed, pass, and complete
   check-result  validate one scenario result document strictly
-  check-schema  validate result format, schema version, and caseGroup cases only
+  check-schema  validate result format, schema version, and caseGroup rules only
   summary       print a Markdown summary of a report (for workflow step summaries)
 
 generate flags:
@@ -225,9 +225,9 @@ def expected_pair(scenario, window):
 def normalize_case_group(case, version=None):
     """Return (caseGroup, errors) for one result case.
 
-    Schema version 1 emits caseGroup alongside the temporary historical bead and
-    accepts historical bead-only documents through the deterministic mapping.
     Schema version 2 requires caseGroup and rejects any historical bead field.
+    Historical version 1 documents remain readable through the deterministic
+    bead -> caseGroup mapping (bead-only or caseGroup plus a consistent bead).
     """
     errors = []
     group = case.get("caseGroup")

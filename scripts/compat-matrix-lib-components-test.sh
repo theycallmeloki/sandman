@@ -385,7 +385,7 @@ assert_asset_fail() { # name want_error want_checksum_verified want_fixture_veri
 import json, sys
 path, want_error, want_cv, want_fv, want_cache, name = sys.argv[1:7]
 doc = json.load(open(path))
-assert doc["format"] == "sandman-binary-compatibility-results" and doc["version"] == 1, doc
+assert doc["format"] == "sandman-binary-compatibility-results" and doc["version"] == 2, doc
 assert doc["status"] == "fail", (name, doc.get("status"))
 assert want_error in doc.get("error", ""), (name, doc.get("error"), want_error)
 assert doc["cases"] == [] and doc["summary"]["total"] == 0, (name, doc["summary"])
@@ -557,13 +557,13 @@ bash "$work/results-probe.sh" "$repo_root" "$work/results-ext" extended \
 python3 - "$work/results-ext/out.json" <<'PY'
 import json, sys
 r = json.load(open(sys.argv[1]))
-assert r["format"] == "sandman-binary-compatibility-results" and r["version"] == 1, r
+assert r["format"] == "sandman-binary-compatibility-results" and r["version"] == 2, r
 assert r["status"] == "fail" and r["error"] == "one mismatch", r
 cases = r["cases"]
 assert [c["id"] for c in cases] == ["edge", "unsupported-matched", "forced-mismatch"], cases
 edge = cases[0]
 assert edge["outcome"] == "pass" and edge["matched"] is True, edge
-assert edge["caseGroup"] == "previous-cli-current-daemon" and edge["bead"] == "sandman-xix", edge
+assert edge["caseGroup"] == "previous-cli-current-daemon" and "bead" not in edge, edge
 assert cases[1]["caseGroup"] == "current-cli-previous-daemon", cases[1]
 assert cases[2]["caseGroup"] == "previous-worker-current-daemon", cases[2]
 assert list(edge["metrics"].keys()) == ["zero", "dup", "ms"], edge["metrics"]

@@ -1654,7 +1654,7 @@ import json, os, sys
 results_path, run_dir, rel_dir = sys.argv[1:4]
 r = json.load(open(results_path))
 assert r["format"] == "sandman-binary-compatibility-results", r.get("format")
-assert r["version"] == 1
+assert r["version"] == 2
 assert r["status"] == "pass", r.get("error")
 assert r["previous"] == "v0.3.30" and r["current"] == "v0.3.31"
 assert r["scenario"] == "fixed-historical-regression-pair"
@@ -1777,13 +1777,13 @@ expected = {
     "current-state-prev-binary-refuses-newer-registry": "fail",
 }
 case_groups = {
-    "sandman-xix": "previous-cli-current-daemon",
-    "sandman-ajr": "current-cli-previous-daemon",
-    "sandman-4nk": "previous-worker-current-daemon",
-    "sandman-ihj": "current-worker-previous-daemon",
-    "sandman-837": "mixed-fleet-rolling-upgrade",
-    "sandman-z0f": "previous-state-backup-current-daemon",
-    "sandman-1hh": "current-state-backup-previous-binary",
+    "previous-cli-current-daemon",
+    "current-cli-previous-daemon",
+    "previous-worker-current-daemon",
+    "current-worker-previous-daemon",
+    "mixed-fleet-rolling-upgrade",
+    "previous-state-backup-current-daemon",
+    "current-state-backup-previous-binary",
 }
 cases = r["cases"]
 assert len(cases) == len(expected), (len(cases), len(expected))
@@ -1795,8 +1795,8 @@ for c in cases:
     assert c["expectedOutcome"] == expected[c["id"]], c
     assert c["outcome"] == expected[c["id"]], c
     assert c["matched"] is True, c
-    assert c["bead"] in case_groups, c
-    assert c["caseGroup"] == case_groups[c["bead"]], c
+    assert "bead" not in c, c
+    assert c["caseGroup"] in case_groups, c
     assert isinstance(c["steps"], list) and len(c["steps"]) >= 1, c
     assert c["detail"], c
     for s in c["steps"]:

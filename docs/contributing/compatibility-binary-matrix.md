@@ -116,7 +116,7 @@ functions and state only (no traps, no shell-mode changes at source time):
 | File | Responsibility |
 | --- | --- |
 | `scripts/lib/compat/common.sh` | `log`/`fail`, JSON escaping/arrays, required-tool and SHA helpers, `clean_cli_env` environment stripping, `run_bounded`. |
-| `scripts/lib/compat/results.sh` | Case context and `case_begin`/`case_step`/`case_metric`/`case_finish` capture, assertion helpers, result fragments, summary counters, and the version-1 result JSON writer (`write_results`). |
+| `scripts/lib/compat/results.sh` | Case context and `case_begin`/`case_step`/`case_metric`/`case_finish` capture, assertion helpers, result fragments, summary counters, and the version-2 result JSON writer (`write_results`). |
 | `scripts/lib/compat/artifacts.sh` | Pinned release-fixture readers, download/cache, double digest verification (published checksum and pinned fixture), asset lifecycle fragments, and fail-closed `fail_lifecycle`. |
 | `scripts/lib/compat/environment.sh` | Isolated workspace/cleanup, port allocation, daemon/worker process lifecycle, host/HTTP/job polling, active-job Docker preflight (image inspection only), metadata family bump, and CLI/local step wrappers. |
 | `scripts/lib/compat/scenarios/cli-daemon.sh` | Previous CLI -> current daemon and current CLI -> previous daemon cases. |
@@ -127,12 +127,11 @@ functions and state only (no traps, no shell-mode changes at source time):
 
 The extraction is behavior-preserving: CLI flags/help/exit codes, all 43 case
 IDs/order/outcomes, shared fixture lifetimes, and lifecycle counts are
-unchanged. The version 1 result schema now emits the behavior `caseGroup`
-additively alongside the temporary `bead` case field; the reader maps a
-historical bead to its deterministic caseGroup and validates consistency when
-both fields are present. Scenario filtering and pair-dependent
-capability/version predicates, plus the version 2 removal of `bead`, remain
-separate future work.
+unchanged. The version 2 result schema emits the behavior `caseGroup` and no
+`bead` field; the reader maps a historical version 1 bead to its
+deterministic caseGroup and validates consistency when both fields are
+present. Scenario filtering and pair-dependent capability/version predicates
+remain separate future work.
 
 Hermetic tests cover the seams at two depths without network, Docker, released
 binaries, or a Go toolchain:
@@ -303,7 +302,7 @@ manual/scheduled diagnosis.
 | --- | --- |
 | `generate` | Build `sandman-verified-combinations` version `1` from per-scenario result JSON (`--results-dir` or repeated `--result SCENARIO=FILE`), a selection plan (`--selection`) or explicit `--window`, required platform/active-job image, and run reference. Reports missing scenarios explicitly with status `missing`; failed/invalid results get status `fail`; explicit-manual selection is rejected for moving qualification. |
 | `validate` | Fail unless the report is well-formed, overall `status: pass`, contains every required moving scenario with resolved tags matching the recorded support window, and (with `--require-baseline`) a passing fixed baseline. |
-| `check-result` | Strict per-scenario result validation used by each matrix job (status pass, moving/fixed selection mode, support window present for moving scenarios, platform/image match, `activeJobsAvailable: true`, zero mismatches, non-zero matched cases, and schema-version-aware `caseGroup`/historical `bead` validation). |
+| `check-result` | Strict per-scenario result validation used by each matrix job (status pass, moving/fixed selection mode, support window present for moving scenarios, platform/image match, `activeJobsAvailable: true`, zero mismatches, non-zero matched cases, and schema-version-aware `caseGroup` validation: version 2 rejects any `bead`, historical version 1 maps bead-only cases). |
 | `check-schema` | Validate a result document's format, schema version, and per-case `caseGroup` rules only; used by the released-binary matrix workflow. Schema version `1` accepts historical bead-only cases through the mapping, while version `2` requires `caseGroup` and rejects any `bead` field. |
 | `summary` | Render the compact Markdown summary written to `GITHUB_STEP_SUMMARY`. |
 
@@ -388,7 +387,7 @@ report into release notes is covered by `scripts/release-notes-test.sh` /
 
 ## Results schema and outcomes
 
-Result JSON format `sandman-binary-compatibility-results` version `1`:
+Result JSON format `sandman-binary-compatibility-results` version `2`:
 
 - Top-level: `status`, `generatedAt`, `platform`, `previous`, `current`,
   `scenario`, `selection` (`mode` = `moving`, `explicit-manual`, or
@@ -398,19 +397,17 @@ Result JSON format `sandman-binary-compatibility-results` version `1`:
   historical baseline, otherwise `null`), `releaseBaseUrl`,
   `releaseFixturesDir`, `workDir`, `workDirRetained`, `activeJobImage`,
   `activeJobsAvailable` (and `activeJobsUnavailableReason` when false).
-  These selection fields are additive; the format remains schema version `1`
-  with the temporary `bead` case field until the version `2` migration.
-  Each case also carries an additive behavior `caseGroup` (one of the seven
-  case groups in
+  Each case carries a behavior `caseGroup` (one of the seven case groups in
   [compatibility-support-policy.md](compatibility-support-policy.md)) derived
-  deterministically from the historical case identifier.   New documents emit
-  both `caseGroup` and `bead`; readers accept historical documents that only
-  have `bead` by applying the same mapping, and reject a `caseGroup` that
-  disagrees with `bead` or is outside the seven-name vocabulary. Schema
-  version `2` documents require `caseGroup` and reject any `bead` field. The
-  released-binary matrix workflow validates the result schema (`check-schema`)
-  after its strict active-job/status checks, and release/nightly qualification
-  validates each scenario with `check-result`.
+  deterministically from the historical case identifier. New documents emit
+  `caseGroup` only and no `bead` field. Readers accept historical version `1`
+  documents that only have `bead` by applying the same mapping, and reject a
+  `caseGroup` that disagrees with `bead` or is outside the seven-name
+  vocabulary. Schema version `2` documents require `caseGroup` and reject any
+  `bead` field. The released-binary matrix workflow requires schema version
+  `2`, validates the result schema (`check-schema`) after its strict
+  active-job/status checks, and release/nightly qualification validates each
+  scenario with `check-result`.
 - `status`: `pass` when lifecycle verification succeeded and every case matched
   its expected outcome; otherwise `fail` (harness exits non-zero).
 - `lifecycle.assets[]`: per-release role, tag, asset, URLs, `cacheHit`,
@@ -425,8 +422,7 @@ Result JSON format `sandman-binary-compatibility-results` version `1`:
 - `lifecycle.isolation`: loopback host, mDNS disabled, process runner,
   retention disabled, state dirs under the work directory, loopback worker
   ports, and worker logs under the work directory.
-- `cases[]`: `id`, `caseGroup`, `bead` (historical compatibility field),
-  `dimension`, `from`, `to`, `expectedOutcome`, `outcome`, `matched`, optional
+- `cases[]`: `id`, `caseGroup`, `dimension`, `from`, `to`, `expectedOutcome`, `outcome`, `matched`, optional
   `metrics` (non-negative integers, e.g. `drainWaitMs`, `cancelMs`, `retryMs`,
   `registerMs`, `convergeMs`), `detail`, and `steps[]` (`command`, `exitCode`,
   `stdout`, `stderr`, truncation flags).
@@ -462,8 +458,8 @@ the last observed run against the pinned `v0.3.30`/`v0.3.31` assets on
 `linux-amd64` with Docker `alpine:latest` available. It records provenance,
 the pinned asset sha256 values, `activeJobImage`,
 `activeJobsAvailable: true`, the summary (43 cases: 33 pass, 8 expected-fail,
-2 unsupported, 0 mismatches), per-case outcomes with additive `caseGroup`
-alongside the historical `bead`, and single-host timing metrics (observations,
+2 unsupported, 0 mismatches), per-case outcomes with `caseGroup` in schema
+version `2` and no `bead` field, and single-host timing metrics (observations,
 not thresholds). Two unsupported cases are inherent to
 this pair: `prev-cli-override-flags-unavailable` and
 `cur-cli-absent-capabilities-endpoint-prev-daemon`. Active-job cases are
