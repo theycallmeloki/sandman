@@ -47,7 +47,7 @@ layout.
   helper files (`platform.go`/`platform_*.go`, `secretfs.go`/`secretfs_*.go`,
   `evidence_provenance.go`/`evidence_provenance_*.go`) or redeclaring the
   helper symbols that moved into `internal/cli`, `internal/store`,
-  `internal/provenance`, and `internal/contextpack`.
+  `internal/provenance`, `internal/contextpack`, and `internal/retention`.
 - `TestArchitectureBoundaryRejectsForbiddenSources`,
   `TestArchitectureBoundaryRejectsForbiddenImports`, and
   `TestArchitectureBoundaryRejectsReaddedRootHelpers` — synthetic fixtures that
@@ -106,11 +106,11 @@ Prefer the existing package that owns the behavior:
 | Default state directory and `-state` help text | `internal/cli` (`platform.go`) |
 | Secret directory/file modes and secret-store hardening | `internal/store` (`secretfs.go`) |
 | Provenance indexes, queries, and corrupt-producer hints | `internal/provenance` |
-| Context-pack references, path validation, view narrowing, refusal rendering | `internal/contextpack` |
+| Context-pack references, path validation, view narrowing, dispatch-time requirement evaluation, refusal rendering | `internal/contextpack` |
 | Execution plans, immutable input bindings, datum/request identity | `internal/execution` |
 | Job settlement policy, outcomes, record and publication ordering | `internal/jobs` |
 | Publication delivery ordering and recovery ledger | `internal/publication` |
-| Retention and GC planning | `internal/retention` |
+| Retention and GC planning, durable evidence-reference scanning | `internal/retention` |
 | State root registry and generated state-ownership doc | `internal/stateinventory` |
 | Dataset contracts, evaluation, expectations, and drift | `internal/contracts` |
 | Workspace ownership and policy | `internal/workspace` |
