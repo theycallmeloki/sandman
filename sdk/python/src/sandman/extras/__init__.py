@@ -39,7 +39,7 @@ def _require(module: str, extra: str) -> Any:
     except ImportError as exc:
         raise MissingOptionalDependencyError(
             f"optional dependency {module!r} is required for this helper; "
-            f"install `sandman[{extra}]`",
+            f"install `sandman-pipelines[{extra}]`",
             details={"dependency": module, "extra": extra},
         ) from exc
     module_name = module.split(".", 1)[0]

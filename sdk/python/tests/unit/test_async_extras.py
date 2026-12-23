@@ -54,10 +54,12 @@ class ExtrasTests(unittest.TestCase):
             with self.assertRaises(MissingOptionalDependencyError) as cm:
                 to_dataframe([{"a": 1}])
             self.assertEqual(cm.exception.details.get("extra"), "pandas")
+            self.assertIn("sandman-pipelines[pandas]", str(cm.exception))
         with mock.patch.dict(sys.modules, {"pyarrow": None}):
             with self.assertRaises(MissingOptionalDependencyError) as cm:
                 to_arrow_table([{"a": 1}])
             self.assertEqual(cm.exception.details.get("extra"), "pyarrow")
+            self.assertIn("sandman-pipelines[pyarrow]", str(cm.exception))
 
     def test_fake_optional_modules_are_used_lazily(self) -> None:
         class FakeDataFrame:

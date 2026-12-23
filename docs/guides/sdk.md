@@ -9,24 +9,32 @@ planning, scheduling, promotion policy, or quality decisions.
 
 ## Install
 
-The base package has no required third-party dependencies (Python 3.10+):
+The distribution is named **`sandman-pipelines`**; the import package remains
+**`sandman`**, so existing imports such as `from sandman import Sandman` keep
+working. The bare `sandman` name on PyPI belongs to an unrelated project, so
+this package uses the distinctive `sandman-pipelines` distribution name.
+
+The base package has no required third-party dependencies (Python 3.10+).
+Install from a repository checkout using the repository-relative path:
 
 ```sh
-pip install sdk/python
+pip install ./sdk/python                 # base client (stdlib only)
+pip install "./sdk/python[pandas]"       # to_dataframe helper
+pip install "./sdk/python[pyarrow]"      # to_arrow_table helper
+pip install "./sdk/python[data]"         # pandas + PyArrow helpers
 ```
 
-Optional extras declared in `sdk/python/pyproject.toml`:
-
-```sh
-pip install "sdk/python[pandas]"    # to_dataframe helper
-pip install "sdk/python[pyarrow]"   # to_arrow_table helper
-pip install "sdk/python[data]"      # both
-```
+Optional extras declared in `sdk/python/pyproject.toml`: `pandas`
+(`pandas>=2.0`), `pyarrow` (`pyarrow>=14`), `data` (both), and `dev`
+(contributor tools). Installing the extras by distribution name uses the same
+extras: `pip install "sandman-pipelines[pandas]"` when installing a release
+artifact or a package index that hosts the distribution.
 
 Packaging builds a wheel and source distribution with `python -m build
-sdk/python`. The packaging CI job runs unit tests, builds both artifacts,
-installs the wheel into a clean virtual environment, and imports the package
-without pandas or PyArrow installed.
+sdk/python` (from the repository root). The packaging CI job runs unit tests,
+builds both artifacts, verifies their metadata and `.sha256` checksums, installs
+the wheel into a clean virtual environment, and imports the package without
+pandas or PyArrow installed.
 
 ## Sync client
 
@@ -212,8 +220,8 @@ from sandman.extras import to_arrow_table, to_dataframe
 
 with Sandman("127.0.0.1:4242") as client:
     jobs = client.jobs.list().jobs
-    df = to_dataframe(jobs)       # requires sandman[pandas]
-    table = to_arrow_table(jobs)  # requires sandman[pyarrow]
+    df = to_dataframe(jobs)       # requires sandman-pipelines[pandas]
+    table = to_arrow_table(jobs)  # requires sandman-pipelines[pyarrow]
 ```
 
 Base imports never import pandas or PyArrow. Missing optional packages raise
@@ -273,5 +281,18 @@ corresponding SDK release. Features absent on an older daemon raise
 `UnsupportedFeatureError` rather than falling back to raw API calls.
 
 The `SDK` GitHub Actions workflow runs tests, builds wheel and sdist artifacts,
-and installs the wheel for an import smoke test on every `sdk/python/**` change.
-Pushing a tag matching `sdk-v*` publishes those artifacts as a GitHub release.
+verifies wheel/sdist metadata and their `.sha256` checksums, and installs the
+wheel for an import smoke test on every `sdk/python/**` change. Pushing a tag
+matching `sdk-v*` (for example `sdk-v0.1.0`) verifies that the tag matches
+`src/sandman/_version.py` and publishes the artifacts plus per-file `.sha256`
+checksums as a GitHub release. Verify a downloaded artifact before installing:
+
+```sh
+sha256sum -c sandman_pipelines-0.1.0-py3-none-any.whl.sha256
+pip install ./sandman_pipelines-0.1.0-py3-none-any.whl
+```
+
+Release artifacts keep the `sandman_pipelines-<version>` filename prefix
+(normalized distribution name); the installed import package is still
+`sandman`, and `importlib.metadata.version("sandman-pipelines")` reports the
+same version as `sandman.__version__`.
