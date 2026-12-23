@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -239,11 +238,10 @@ func (c *Client) FetchJobArtifactTo(w io.Writer, jobID, path string, timeout tim
 		cp.Timeout = timeout
 		hc = &cp
 	}
-	req, err := http.NewRequest("GET", c.base+u, nil)
+	req, err := c.newRequest("GET", u, nil)
 	if err != nil {
 		return ArtifactFetch{}, err
 	}
-	c.setAuth(req)
 	resp, err := hc.Do(req)
 	if err != nil {
 		return ArtifactFetch{}, err

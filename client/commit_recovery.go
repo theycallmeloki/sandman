@@ -17,7 +17,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 )
 
@@ -180,12 +179,11 @@ func (c *Client) doRecoveryPOST(path string, in, out any) error {
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequest("POST", c.base+path, bytes.NewReader(b))
+	req, err := c.newRequest("POST", path, bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	c.setAuth(req)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return err

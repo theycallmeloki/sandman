@@ -322,7 +322,7 @@ func (c *Client) eventDo(method, path string, in, out any, idempotencyKey string
 		}
 		body = strings.NewReader(string(b))
 	}
-	req, err := http.NewRequest(method, c.base+path, body)
+	req, err := c.newRequest(method, path, body)
 	if err != nil {
 		return err
 	}
@@ -330,21 +330,7 @@ func (c *Client) eventDo(method, path string, in, out any, idempotencyKey string
 	if idempotencyKey != "" {
 		req.Header.Set("Idempotency-Key", idempotencyKey)
 	}
-	c.setAuth(req)
-	resp, err := c.hc.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return decodeError(resp.StatusCode, b)
-	}
-	if out != nil {
-		return json.NewDecoder(resp.Body).Decode(out)
-	}
-	_, err = io.Copy(io.Discard, resp.Body)
-	return err
+	return c.doRequest(c.hc, req, out)
 }
 
 // CreateEventSubscription creates a subscription (optionally idempotent).

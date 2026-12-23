@@ -3,7 +3,6 @@ package client
 import (
 	"encoding/json"
 	"io"
-	"net/http"
 	"net/url"
 )
 
@@ -401,11 +400,10 @@ func (e *PlacementExplainError) Error() string { return e.Message }
 // never recomputes placement.
 func (c *Client) ExplainJobPlacement(jobID string) (ExplainJobPlacement, error) {
 	var out ExplainJobPlacement
-	req, err := http.NewRequest("GET", c.base+"/api/v1/explain/placement/"+url.PathEscape(jobID), nil)
+	req, err := c.newRequest("GET", "/api/v1/explain/placement/"+url.PathEscape(jobID), nil)
 	if err != nil {
 		return out, err
 	}
-	c.setAuth(req)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return out, err
