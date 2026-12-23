@@ -183,6 +183,34 @@ degrades stale/unknown inputs conservatively; strict mode refuses with
 `capacity/config.json` root (no new state root). See
 [worker-placement.md](worker-placement.md#opt-in-locality-aware-scheduling-and-transfer-cost-model-v3).
 
+## Small-team reference deployment expectations
+
+The lab/small-team reference shape (one daemon plus one or two workers, see
+[recommended deployments](recommended-deployments.md#small-team-reference-deployment-lab-shape)
+and [`deploy/small-team/lab-fleet.env`](../../deploy/small-team/lab-fleet.env))
+uses the default capacity behavior; it does not require capacity history or
+placement v2/v3. Expectations for that shape:
+
+- Worker capacity is advertised by heartbeat and is only as current as the
+  30s host TTL. Treat a worker missing or unavailable from
+  `sandman host status --json` as lost capacity, not as a scheduling bug.
+- `sandman capacity report --json` is advisory. Storage warnings follow the
+  disk-pressure thresholds, queue age warns at 5m and is critical at 30m,
+  and unavailable/drained workers produce warnings; the report never reserves
+  capacity or admits work.
+- Unlabelled work stays on the daemon local runner. Remote placement requires
+  a matching worker label and enough declared CPU/memory/disk/GPU headroom;
+  GPU requests are unplaceable without a free advertised device index.
+- A lost worker fails the attempt in flight and releases its lease; queued
+  capacity re-places on a live compatible worker. The daemon is the single
+  authority with no HA failover, so size the control-plane host for the full
+  state/backup working set and keep an off-host backup copy.
+- With history disabled (the default), capacity trend fields are explicitly
+  `unknown: no historical samples` rather than fabricated projections. If
+  you enable history or the `Preview` forecast/diagnosis surfaces, keep
+  `scheduling.predictionMode` on the advisory default until you have
+  observed stable samples in this shape.
+
 ## Determinism and thresholds
 
 `BuildCapacityReport(snapshot, now)` is a pure function: identical snapshots
