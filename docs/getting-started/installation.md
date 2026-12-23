@@ -286,7 +286,8 @@ units in [Service-managed installation](#service-managed-installation) and
 
 ### Plan, apply, and publish sample input
 
-Configure the `prod` context to point at that control plane, then run:
+Configure the `prod` context to point at that control plane (uncomment the
+seeded `prod` example in `.sandman/contexts.yaml` or add an entry), then run:
 
 ```sh
 sandman plan sandman.yaml --context prod

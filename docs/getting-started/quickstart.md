@@ -30,15 +30,27 @@ schema and command semantics see
 conventions see [json-contracts.md](../reference/json-contracts.md).
 The local-first quickstart does not run `plan` or `apply`; `sandman dev`
 manages the isolated local environment. To deploy the same `sandman.yaml`
-to a running control plane, add a `prod` context to `.sandman/contexts.yaml`
-and run:
+to a running control plane, uncomment the seeded `prod` example in
+`.sandman/contexts.yaml` (or add an entry) with the control plane's
+`address` and this project's name:
+
+```yaml
+contexts:
+  prod:
+    address: <control-plane-host>:4242
+    project: python-etl-demo
+```
+
+Then run:
 
 ```sh
 sandman plan sandman.yaml --context prod
 sandman apply sandman.yaml --context prod
 ```
 
-`plan` only reads live state; `apply` creates or updates the declared
+The `prod` context must exist before `plan` or `apply`; an unknown context
+fails with `not_found` and lists the available contexts. `plan` only reads
+live state; `apply` creates or updates the declared
 repositories and pipelines in one deployment transaction. Dataset promotion
 (`sandman promote`, a same-repository branch pointer move) is a separate
 workflow documented in [promotion.md](../guides/promotion.md).
