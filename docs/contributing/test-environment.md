@@ -27,11 +27,15 @@ feature contract.
 - `kubectl` only for the cluster smoke script (`make smoke-k8s`), never for the
   bounded unit/conformance suites.
 - Chrome or Chromium for the optional offline dashboard browser smoke
-  (`node scripts/dashboard-browser-smoke.mjs`). The harness searches `PATH`
-  and honors `CHROME_BIN`; it fails with a named prerequisite diagnostic when
-  no browser is found instead of silently passing. `SANDMAN_BIN` can reuse an
-  existing daemon binary; otherwise the script builds a temporary binary with
-  Go.
+  (`make test-browser-smoke`, wrapping
+  `node scripts/dashboard-browser-smoke.mjs`). The harness searches `PATH`
+  and honors `CHROME_BIN`; the Make target checks browser availability before
+  launch and prints a named `SKIP` diagnostic when no browser is installed
+  instead of silently passing. Setting `SANDMAN_BROWSER_SMOKE_REQUIRE=1`
+  (or `BROWSER_SMOKE_REQUIRE=1` on the make command line) turns a missing
+  browser into a fail-closed error; CI's `browser-smoke` job uses that policy.
+  `SANDMAN_BIN` can reuse an existing daemon binary; otherwise the script
+  builds a temporary binary with Go.
 
 ## Zero-selection test guard
 
@@ -95,11 +99,37 @@ asset failures, or any unexpected external request. It asserts the local
 HTML, Vue module, font CSS, at least one `woff2` font, and `/api/v1/version`
 responses, then shuts down both processes and removes temporary state.
 
-Run it directly (a future Make target can wrap the same command):
+Run the bounded Make/CI target (or call the script directly with the same
+flags):
 
 ```sh
+make test-browser-smoke
+
+# direct harness invocation
 node scripts/dashboard-browser-smoke.mjs
 ```
+
+The Make target performs a Chrome/Chromium availability check before starting
+the harness and passes the resolved browser via `--chrome`:
+
+- **Skip policy (local default):** if no browser is installed and
+  `SANDMAN_BROWSER_SMOKE_REQUIRE` is unset/`0`, the target prints
+  `test-browser-smoke: SKIP: Chrome/Chromium not found ...` and exits `0`.
+  This is the only skip path: only a genuinely unavailable browser is skipped.
+- **Fail policy:** with `SANDMAN_BROWSER_SMOKE_REQUIRE=1` (or
+  `make test-browser-smoke BROWSER_SMOKE_REQUIRE=1`) a missing browser fails
+  with a named diagnostic. The CI `browser-smoke` job in
+  `.github/workflows/go.yml` sets this policy so a runner image without
+  Chrome fails instead of masking the gate.
+- **Always failing:** an invalid `CHROME_BIN` path, missing `node`, daemon
+  build failure, smoke assertion failure, or timeout exits non-zero and never
+  skips.
+- **Bounds:** the harness keeps its default 45s internal deadline
+  (`--timeout-ms`, overridable with `BROWSER_SMOKE_TIMEOUT_MS`); the target
+  also wraps it in `timeout(1)` at `BROWSER_SMOKE_TIMEOUT_MS / 1000 + 15`
+  seconds when that utility is available, and CI caps the step at 5 minutes.
+  Offline blocking (CDP Fetch interception plus host-resolver rules) is
+  unchanged.
 
 The dependency-free helper tests (`web/test/browser-harness.test.mjs`) run
 with `make test-web` and do not require a browser or daemon binary.
@@ -219,6 +249,8 @@ make test-reference-document-intelligence
  make test-local-first-smoke
 
 # offline dashboard browser smoke (requires Chrome/Chromium and Go)
+make test-browser-smoke
+# direct harness invocation
 node scripts/dashboard-browser-smoke.mjs
 
 # compatibility matrix

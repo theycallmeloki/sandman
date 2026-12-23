@@ -81,6 +81,34 @@ jobs:
       - name: Test (root unit tests)
         run: go test -timeout 15m . ./client/ ./internal/...
 
+  browser-smoke:
+    # Bounded offline dashboard browser smoke
+    # (docs/contributing/test-environment.md). The job runs on the runner's
+    # preinstalled Google Chrome over a temporary profile and DevTools pipe,
+    # with the smoke's loopback-only CDP Fetch interception and host-resolver
+    # rules unchanged. SANDMAN_BROWSER_SMOKE_REQUIRE=1 makes a missing browser
+    # fail the job instead of skipping; missing node/go, build failures, smoke
+    # assertion failures, and timeouts also fail. The target keeps the 45s
+    # internal deadline plus a bounded timeout(1) wall witness.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Offline dashboard browser smoke (headless Chrome)
+        timeout-minutes: 5
+        env:
+          SANDMAN_BROWSER_SMOKE_REQUIRE: "1"
+          BROWSER_SMOKE_TIMEOUT_MS: "45000"
+        run: make test-browser-smoke
+
   correctness:
     # The correctness job's fast regressions run as their own gate on every
     # push and PR. The contract is: concurrent commits must not silently lose
