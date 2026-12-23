@@ -419,6 +419,144 @@ carries arrays for `repos`,
 rendered from the same report object, naming the same status, versions,
 drift, health, failure hints, and transaction state.
 
+## Local-to-remote project portability
+
+The same project directory and `sandman.yaml` move from a local `dev`
+environment to a remote control plane without rewriting the definition. The
+portable project files are `sandman.yaml`, any source files referenced by the
+project, `data/` inputs or sample files, and the secret-free `.sandman/`
+configuration (`.sandman/contexts.yaml`, optional `.sandman/workspace.yaml`
+and `.sandman/template.json`). Do not copy `.sandman/dev/` (the isolated local
+dev state and logs), temporary files, or any file holding secret values.
+
+1. Run the project locally as documented above (`sandman validate sandman.yaml`
+   and `sandman dev` or `sandman dev --once`). Local dev proves the definition,
+   templates, sample data, and placed pipeline execution before you copy it.
+2. Create a second checkout elsewhere from the portable files only; keep its
+   `sandman.yaml` name (project identity) unchanged. A checkout that renames
+   the `name` field is a different project and needs its own contexts and
+   remote repositories.
+3. Configure the remote deployment context in the checkout's
+   `.sandman/contexts.yaml` (schema in
+   [deployment-contexts.md](../reference/deployment-contexts.md)):
+
+   ```yaml
+   apiVersion: sandman.contexts/v1
+   kind: Contexts
+   contexts:
+     dev:
+       address: 127.0.0.1:14242
+       project: my-project
+     prod:
+       address: 10.0.0.5:4242
+       project: my-project
+       authUser: sandman
+       authPasswordEnv: SANDMAN_PROD_PASSWORD
+   ```
+
+   The context `project`, when present, must equal `name` in `sandman.yaml`;
+   a mismatch is refused locally before any network request. Contexts are
+   secret-free endpoint/auth descriptions: use `authPasswordEnv` or
+   `authPasswordFile` (relative paths resolve beside the contexts file), never
+   a literal password or token. With `--context`, ambient `SANDMAN_ADDR` and
+   `SANDMAN_AUTH_*` values are ignored. If the remote daemon requires HTTP
+   Basic Auth, configure the same `authUser` and password source on the
+   daemon/worker and keep the password out of arguments where possible (the
+   password-file and environment forms keep it out of the process list).
+
+4. Declare required secret **names** in `sandman.yaml` (`secrets:` plus any
+   pipeline `secrets:` binding) and create their values out of band on each
+   control plane; the project file must never contain values. `plan` reports
+   missing secret names under `missingSecrets`, and `apply` refuses missing
+   secrets before mutating remote state. For the remote plane, supply the
+   value from a protected local file or stdin to `sandman secret create`:
+
+   ```sh
+   sandman secret create transform-token /run/secrets/transform-token.json \
+     --addr 10.0.0.5:4242
+   ```
+
+   `sandman secret create` and the data-transfer verbs below take `--addr`
+   plus `--auth-*`/`SANDMAN_AUTH_*` (or their environment/file forms), not
+   `--context`. The secret JSON keys must match the `key` named by each
+   pipeline binding.
+
+5. Check that the execution host has the image and placement the project
+   requires before publishing data. A pipeline's `image` reference
+   (`python:3.12-slim` in the templates) must already exist locally on the
+   remote execution host or be pullable there; Sandman does not upload
+   images. A pipeline with `placement: cpu` runs only on a worker registered
+   with `-label cpu` (see
+   [installation.md](../getting-started/installation.md#deploy-a-project-to-a-distributed-control-plane)).
+   Verify the worker labels with `sandman nodes --addr <prod-address>` and the
+   evaluated placement with `sandman explain pipeline <name> --addr
+   <prod-address>`; without a compatible host the pipeline is not eligible to
+   run. `dev --once` preflights the same Docker/image/placement prerequisites
+   for the local host.
+
+6. Preview the deployment read-only, then apply it:
+
+   ```sh
+   sandman validate sandman.yaml
+   sandman plan sandman.yaml --context prod --json
+   sandman apply sandman.yaml --context prod --json
+   ```
+
+   The plan reports new repositories, pipeline creates/updates, resource
+   requirements, and missing secrets without mutating anything or uploading
+   data. Apply creates declared repositories and pipelines atomically; a
+   second apply against unchanged state is a no-op (`noChanges: true`), and
+   concurrent drift, context project mismatches, or missing secrets are
+   refused without partial remote state. Existing remote state is not
+   deleted.
+
+7. Publish input data explicitly, with the same repository/branch/path shape
+   the project's input expects (for the templates, `data/orders.csv` maps to
+   `raw@master:orders.csv`; the input glob is `/*.csv`):
+
+   ```sh
+   sandman put data/orders.csv raw@master:orders.csv --addr 10.0.0.5:4242
+   ```
+
+   Set `SANDMAN_AUTH_USER` with `SANDMAN_AUTH_PASSWORD_FILE` (or pass
+   `--auth-user` and `--auth-password-file`) for an authenticated remote. `put`
+   replaces the destination path in a new immutable commit on the branch;
+   history is never rewritten, so reruns and later transfers append commits
+   rather than overwriting prior revisions. Do not point `put` at a whole
+   project directory or `.sandman/`; upload only declared input/data paths so
+   project configuration and local dev files never enter a data repository.
+   If an open commit conflicts with a moved branch head, inspect it with
+   `sandman commit diff`, then finish/recover it with the commit commands
+   rather than forcing history.
+
+8. Verify the remote plane executed on the expected host and produced the
+   expected output:
+
+   ```sh
+   sandman status sandman.yaml --context prod
+   sandman ls raw@master --addr 10.0.0.5:4242
+   sandman get transform@master:summary.json --addr 10.0.0.5:4242
+   sandman get transform@master:clean.csv --addr 10.0.0.5:4242
+   sandman logs <job-id> --addr 10.0.0.5:4242
+   ```
+
+   A remote `status` should report `status: in-sync` with no failed jobs;
+   `ls` should show only the expected data/output paths; and `get`/`logs`
+   should match the local dev output. The job manifest records the worker
+   identity/labels, resolved image digest, and secret names/environment
+   names, never secret values. Contexts, project files, data repositories,
+   JSON output, and logs should never contain the password or secret values;
+   rotate or revoke a credential if any does.
+
+The bounded automated journey for this workflow is
+`TestProjectPortabilityLocalToRemoteJourney` in
+`internal/cli/project_portability_test.go`. It covers init/validate/local dev,
+a second checkout without `.sandman/dev`, context/auth resolution and local
+refusals, secret requirement refusal and out-of-band creation, image/placement
+evaluation, deployment preview, explicit data transfer, remote execution and
+byte-identical output verification, idempotent reapply, and secret-leakage
+checks.
+
 ## Workspace and environment bindings
 
 Project commands integrate with the control-plane workspace model (ADR 0013).
