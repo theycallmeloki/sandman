@@ -493,12 +493,11 @@ func (c *Client) promotionDo(method, p string, in, out any) error {
 		}
 		body = bytes.NewReader(b)
 	}
-	req, err := http.NewRequest(method, c.base+p, body)
+	req, err := c.newRequest(method, p, body)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	c.setAuth(req)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return err

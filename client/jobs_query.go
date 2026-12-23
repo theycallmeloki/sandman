@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -137,11 +136,10 @@ type LogResult struct {
 // QueryLogs performs GET /api/v1/logs with explicit bounds and reports
 // whether the server truncated the result (and why).
 func (c *Client) QueryLogs(q LogQuery) (LogResult, error) {
-	req, err := http.NewRequest("GET", c.base+"/api/v1/logs?"+q.query(), nil)
+	req, err := c.newRequest("GET", "/api/v1/logs?"+q.query(), nil)
 	if err != nil {
 		return LogResult{}, err
 	}
-	c.setAuth(req)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return LogResult{}, err
