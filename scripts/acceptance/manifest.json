@@ -11,7 +11,8 @@
       ],
       "checks": [
         "install-docs-contract",
-        "quickstart-local-first-once"
+        "quickstart-local-first-once",
+        "readme-binary-install-clean-env"
       ]
     },
     {
@@ -25,8 +26,10 @@
       "checks": [
         "install-docs-contract",
         "quickstart-local-first-once",
+        "readme-binary-install-clean-env",
         "quickstart-help-sequence-local",
-        "quickstart-help-sequence-deploy"
+        "quickstart-help-sequence-deploy",
+        "root-help-examples-with-prerequisites"
       ]
     },
     {
@@ -136,6 +139,26 @@
         "./internal/cli"
       ],
       "run": "^TestQuickstartLocalFirstOnce$",
+      "timeout": "5m"
+    },
+    {
+      "id": "readme-binary-install-clean-env",
+      "kind": "go-test",
+      "description": "README binary download, checksum, install, and init -> validate -> dev --once workflow runs from a clean temporary environment with a local release-asset fixture and offline curl/docker shims.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestReadmeBinaryInstallWorkflowCleanEnv$",
+      "timeout": "5m"
+    },
+    {
+      "id": "root-help-examples-with-prerequisites",
+      "kind": "go-test",
+      "description": "All documented root CLI help group examples execute with their prerequisite daemon, worker, repository, pipeline, and promotion state; getting-started local and deployment lines are pinned for drift.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestRootHelpGroupExamplesWithPrerequisites$",
       "timeout": "5m"
     },
     {
