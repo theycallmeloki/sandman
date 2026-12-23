@@ -62,7 +62,14 @@ func makefileVersion(t *testing.T, repoDir string, env []string) string {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("make", "--no-print-directory", "-C", repoDir, "-f", makefile, "-f", printMakefile, "print-version")
-	cmd.Env = append(os.Environ(), env...)
+	baseEnv := make([]string, 0, len(os.Environ()))
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "VERSION=") || strings.HasPrefix(kv, "MAKEFLAGS=") || strings.HasPrefix(kv, "MAKEOVERRIDES=") || strings.HasPrefix(kv, "MFLAGS=") {
+			continue
+		}
+		baseEnv = append(baseEnv, kv)
+	}
+	cmd.Env = append(baseEnv, env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("make print-version: %v\n%s", err, out)
