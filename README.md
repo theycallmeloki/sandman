@@ -4,8 +4,7 @@
 >entersandman.jpg
 
 Sandman runs versioned data pipelines across machines you own: start locally
-with Docker, add CPU or GPU workers, and trace every output back to its inputs
-and execution. One static binary runs the daemon control plane and workers.
+with Docker, add CPU or GPU workers, and trace every output back to its inputs and execution. One static binary runs the daemon control plane and workers.
 
 ![Terminal demo: sandman init, validate, and dev --once run the python-etl sample and produce a transform output commit with clean.csv and summary.json](docs/assets/readme-demo.svg)
 
