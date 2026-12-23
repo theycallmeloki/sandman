@@ -37,6 +37,9 @@ type revisionComparisonParams struct {
 	maxRows     int
 	maxBytes    int
 	assumptions client.CostAssumptions
+	// resolved pins an already resolved head/base pair. When set, the
+	// comparison uses it directly and never re-resolves requested refs.
+	resolved *revision.ResolvedPair
 }
 
 func (d *daemon) registerRevisionCompareRoutes(mux *http.ServeMux) {
@@ -93,7 +96,7 @@ func (d *daemon) revisionCompareH(w http.ResponseWriter, r *http.Request) error 
 }
 
 func (d *daemon) revisionCompare(p revisionComparisonParams) (client.RevisionComparison, error) {
-	return revision.Compare(revision.CompareParams{
+	params := revision.CompareParams{
 		Repo:                    p.repo,
 		Ref:                     p.ref,
 		Base:                    p.base,
@@ -104,7 +107,8 @@ func (d *daemon) revisionCompare(p revisionComparisonParams) (client.RevisionCom
 		MaxBytes:                p.maxBytes,
 		QualityEvaluationsLimit: comparisonQualityEvaluationsLimit,
 		Assumptions:             p.assumptions,
-	}, revision.ComparePorts{
+	}
+	ports := revision.ComparePorts{
 		Resolver:    &revisionComparisonResolver{d: d},
 		Sources:     revisionComparisonSourceFactory{d: d},
 		Diff:        revisionComparisonDiffSource{d: d},
@@ -114,7 +118,11 @@ func (d *daemon) revisionCompare(p revisionComparisonParams) (client.RevisionCom
 		Cost:        revisionComparisonCostPort{d: d},
 		Impact:      revisionComparisonImpactSource{d: d},
 		Destination: revisionComparisonDestinationPlanner{d: d},
-	})
+	}
+	if p.resolved != nil {
+		return revision.CompareResolved(params, *p.resolved, ports)
+	}
+	return revision.Compare(params, ports)
 }
 
 // ---- revision resolution and side-loading adapters ----

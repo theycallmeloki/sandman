@@ -5,7 +5,7 @@
 // gaps, read-only evidence targets, and console navigation links; top-level
 // gaps and truncation stay visible instead of being collapsed into "ok".
 import { EvaAlert, EvaCard, EvaStatus } from "../eva/index.js";
-import { journeyStatusState, sortedCountEntries } from "../dataset.js";
+import { journeyHeadWarnings, journeyStatusState, sortedCountEntries } from "../dataset.js";
 
 export default {
   name: "JourneyReport",
@@ -20,6 +20,9 @@ export default {
     gaps() {
       return this.journey && Array.isArray(this.journey.gaps) ? this.journey.gaps : [];
     },
+    headWarnings() {
+      return journeyHeadWarnings(this.journey);
+    },
   },
   methods: {
     statusState(status) { return journeyStatusState(status); },
@@ -30,6 +33,12 @@ export default {
     <div v-if="journey" class="journey-report">
       <EvaAlert v-if="journey.truncated" tone="warning" title="truncated">
         One or more journey stages hit a bound; evidence is incomplete. Open the stage gaps or narrow the revision.
+      </EvaAlert>
+      <EvaAlert v-if="headWarnings.length" tone="warning" title="branch head observations">
+        <div v-for="w in headWarnings" :key="w.role + '-' + w.code" class="journey-line">
+          <b>{{ w.code }}</b> {{ w.message }}
+        </div>
+        <p class="muted">Stage facts stay pinned to the immutable subject/base snapshot, not the current head.</p>
       </EvaAlert>
       <EvaAlert v-if="gaps.length" tone="warning" title="gaps">
         <div v-for="(g, i) in gaps" :key="'gap-' + i" class="journey-line">

@@ -19,6 +19,9 @@ import {
   investigateComponentProps,
   journeyQueryPath,
   journeyStatusState,
+  journeyObservedHeads,
+  journeyHeadWarnings,
+  journeySnapshotSummary,
   sortedCountEntries,
   DATASET_TABS,
 } from "../dataset.js";
@@ -80,6 +83,49 @@ test("journey status vocabulary maps to Eva states and counts sort deterministic
   assert.equal(journeyStatusState("unknown"), "skipped");
   assert.equal(journeyStatusState("not_applicable"), "stopped");
   assert.deepEqual(sortedCountEntries({ files: 2, bytes: 9 }), [{ key: "bytes", value: 9 }, { key: "files", value: 2 }]);
+});
+
+test("journey snapshot model separates immutable subject/base from server-owned head observations", () => {
+  const journey = {
+    requested: { repo: "data", ref: "release", base: "v1", destination: "data@prod" },
+    subject: { repo: "data", ref: "release", kind: "branch", commit: "2222222222222222", branch: "release" },
+    base: { repo: "data", ref: "v1", kind: "tag", commit: "1111111111111111", branch: "master", tag: "data@v1" },
+    destination: { repo: "data", ref: "data@prod", commit: "4444444444444444" },
+    observed: {
+      subjectHead: {
+        repo: "data", branch: "release", commit: "3333333333333333", snapshotCommit: "2222222222222222",
+        available: true, moved: true, changedDuringRequest: true,
+      },
+      destinationHead: {
+        repo: "data", branch: "prod", commit: "", snapshotCommit: "4444444444444444",
+        available: false, moved: false, changedDuringRequest: true,
+      },
+    },
+  };
+  const summary = journeySnapshotSummary(journey);
+  assert.equal(summary.subject.commit, "2222222222222222");
+  assert.equal(summary.subject.ref, "release");
+  assert.equal(summary.base.commit, "1111111111111111");
+  assert.equal(summary.destination.commit, "4444444444444444");
+  assert.equal(summary.requested.ref, "release");
+  assert.equal(summary.requested.base, "v1");
+  const heads = journeyObservedHeads(journey);
+  assert.deepEqual(heads.map((h) => [h.role, h.warning]), [
+    ["subjectHead", "branch_moved"],
+    ["destinationHead", "branch_unavailable"],
+  ]);
+  assert.equal(heads[0].snapshotCommit, "2222222222222222");
+  assert.equal(heads[0].commit, "3333333333333333");
+  const warnings = journeyHeadWarnings(journey);
+  assert.deepEqual(warnings.map((w) => w.code), ["branch_moved", "branch_unavailable"]);
+  assert.match(warnings[0].message, /data@release moved to 3333333333333333 \(snapshot 2222222222222222\)/);
+  assert.match(warnings[1].message, /data@prod no longer resolves \(snapshot 4444444444444444\)/);
+
+  const clean = journeySnapshotSummary({ subject: { repo: "data", ref: "main", commit: "aaaaaaaaaaaaaaaa" } });
+  assert.equal(clean.requested.ref, "main");
+  assert.deepEqual(clean.observedHeads, []);
+  assert.deepEqual(clean.warnings, []);
+  assert.equal(journeySnapshotSummary(null), null);
 });
 
 test("dataset component binding renames the revision prop off Vue's reserved ref key", () => {

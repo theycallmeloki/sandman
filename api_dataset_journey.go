@@ -257,14 +257,24 @@ type journeyProducer struct {
 }
 
 func (d *daemon) datasetJourney(p journeyParams) (client.DatasetJourney, error) {
-	resolved, err := d.resolveDatasetRevision(p.repo, p.ref)
+	ctx, err := d.resolveJourneyContext(p)
 	if err != nil {
 		return client.DatasetJourney{}, err
 	}
-	overview, err := d.datasetOverview(p.repo, p.ref, p.base, p.jobsLimit, p.evaluationsLimit)
+	resolved := ctx.Subject
+	// Deterministic seamed boundary: subject/base are resolved once and
+	// pinned; the test hook may advance a branch here without mixing facts.
+	d.callJourneyStageHook("resolved")
+	var subjectHeadTracker *journeyHeadTracker
+	if resolved.Ref.Kind == "branch" {
+		subjectHeadTracker = newJourneyHeadTracker(resolved.Ref.Repo, datasetEffectiveBranch(resolved.Ref.Branch), resolved.Ref.Commit)
+		subjectHeadTracker.observe(d.observeJourneyHead(resolved.Ref.Repo, datasetEffectiveBranch(resolved.Ref.Branch)))
+	}
+	overview, err := d.datasetOverviewForResolved(ctx.Subject, ctx.Base, p.jobsLimit, p.evaluationsLimit)
 	if err != nil {
 		return client.DatasetJourney{}, err
 	}
+	pair := ctx.comparisonPair()
 	compare, err := d.revisionCompare(revisionComparisonParams{
 		repo:        p.repo,
 		ref:         p.ref,
@@ -275,6 +285,7 @@ func (d *daemon) datasetJourney(p journeyParams) (client.DatasetJourney, error) 
 		maxRows:     p.maxRows,
 		maxBytes:    p.maxBytes,
 		assumptions: client.DefaultCostAssumptions(),
+		resolved:    &pair,
 	})
 	if err != nil {
 		return client.DatasetJourney{}, err
@@ -355,16 +366,19 @@ func (d *daemon) datasetJourney(p journeyParams) (client.DatasetJourney, error) 
 
 	out := client.DatasetJourney{
 		SchemaVersion: client.DatasetJourneySchemaVersion,
-		Subject:       resolved.Ref,
-		Focus:         focus,
-		Stages:        make([]client.DatasetJourneyStage, 0, 9),
-		Gaps:          []client.DatasetGap{},
+		Requested: &client.DatasetJourneyRequest{
+			Repo:        ctx.Requested.Repo,
+			Ref:         ctx.Requested.Ref,
+			Base:        ctx.Requested.Base,
+			Destination: ctx.Requested.Destination,
+		},
+		Subject: resolved.Ref,
+		Focus:   focus,
+		Stages:  make([]client.DatasetJourneyStage, 0, 9),
+		Gaps:    []client.DatasetGap{},
 	}
-	if compare.Base != nil {
-		baseCopy := *compare.Base
-		out.Base = &baseCopy
-	} else if overview.ChangedFiles.Base != nil {
-		baseCopy := *overview.ChangedFiles.Base
+	if ctx.Base != nil {
+		baseCopy := ctx.Base.Ref
 		out.Base = &baseCopy
 	}
 
@@ -389,10 +403,15 @@ func (d *daemon) datasetJourney(p journeyParams) (client.DatasetJourney, error) 
 			Commit: destPlan.ExpectedDestinationHead,
 		}
 	}
-
-	repo := resolved.Ref.Repo
-	headBranch := datasetEffectiveBranch(resolved.Ref.Branch)
-	headCommit := d.store.HeadCommit(repo, headBranch)
+	d.callJourneyStageHook("plan")
+	var destHeadTracker *journeyHeadTracker
+	if destPlan != nil {
+		destHeadTracker = newJourneyHeadTracker(destPlan.Repo, destPlan.Branch, destPlan.ExpectedDestinationHead)
+		destHeadTracker.observe(d.observeJourneyHead(destPlan.Repo, destPlan.Branch))
+	}
+	if subjectHeadTracker != nil {
+		subjectHeadTracker.observe(d.observeJourneyHead(resolved.Ref.Repo, datasetEffectiveBranch(resolved.Ref.Branch)))
+	}
 
 	// ---- 1. dataset ----
 	st := newJourneyStage(client.DatasetJourneyStageDataset, 1, "Dataset")
@@ -424,9 +443,6 @@ func (d *daemon) datasetJourney(p journeyParams) (client.DatasetJourney, error) 
 		if strings.HasPrefix(g.Code, "view_") {
 			journeyAddGap(&st, g.Code, g.Subject, g.Message)
 		}
-	}
-	if headCommit != "" && headCommit != resolved.Ref.Commit {
-		journeyAddReason(&st, "branch_moved", false, fmt.Sprintf("current head of %s@%s is %s", resolved.Ref.Repo, headBranch, journeyShortID(headCommit)))
 	}
 	out.Stages = append(out.Stages, journeyFinalizeStage(&st, client.DatasetJourneyStatusOK))
 
@@ -936,6 +952,52 @@ func (d *daemon) datasetJourney(p journeyParams) (client.DatasetJourney, error) 
 	}
 	st.Links = append(st.Links, journeyLink("rollback", "Rollback", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "rollback", nil)))
 	out.Stages = append(out.Stages, journeyFinalizeStage(&st, declared))
+
+	// Observe mutable branch heads only after all stages are derived; these
+	// observations never alter the resolved subject/base snapshot facts.
+	if subjectHeadTracker != nil {
+		subjectHeadTracker.observe(d.observeJourneyHead(resolved.Ref.Repo, datasetEffectiveBranch(resolved.Ref.Branch)))
+	}
+	if destHeadTracker != nil {
+		destHeadTracker.observe(d.observeJourneyHead(destPlan.Repo, destPlan.Branch))
+	}
+	var observed client.DatasetJourneyObserved
+	if subjectHeadTracker != nil {
+		head := subjectHeadTracker.snapshot()
+		observed.SubjectHead = &head
+		ds := &out.Stages[0]
+		switch {
+		case !head.Available:
+			journeyAddReason(ds, "branch_moved", false, fmt.Sprintf("current head of %s@%s is unavailable", head.Repo, head.Branch))
+			journeyAddGap(ds, "current_head_unavailable", head.Repo+"@"+head.Branch, fmt.Sprintf("observed branch %s@%s no longer resolves; stage facts remain pinned to commit %s", head.Repo, head.Branch, journeyShortID(head.SnapshotCommit)))
+		case head.Moved:
+			journeyAddReason(ds, "branch_moved", false, fmt.Sprintf("current head of %s@%s is %s", head.Repo, head.Branch, journeyShortID(head.Commit)))
+			journeyAddGap(ds, "current_head_moved", head.Repo+"@"+head.Branch, fmt.Sprintf("current head %s differs from resolved subject commit %s; stage facts use the resolved commit", journeyShortID(head.Commit), journeyShortID(head.SnapshotCommit)))
+		}
+		if head.ChangedDuringRequest {
+			journeyAddGap(ds, "branch_moved_during_request", head.Repo+"@"+head.Branch, fmt.Sprintf("branch %s@%s moved during the request; stage facts remain pinned to commit %s", head.Repo, head.Branch, journeyShortID(head.SnapshotCommit)))
+		}
+		*ds = journeyFinalizeStage(ds, ds.Status)
+	}
+	if destHeadTracker != nil && destPlan != nil {
+		head := destHeadTracker.snapshot()
+		observed.DestinationHead = &head
+		ps := &out.Stages[7]
+		if head.ChangedDuringRequest {
+			switch {
+			case !head.Available:
+				journeyAddGap(ps, "destination_head_unavailable", head.Repo+"@"+head.Branch, fmt.Sprintf("observed destination branch %s@%s no longer resolves; promotion plan expected head %s", head.Repo, head.Branch, journeyShortID(head.SnapshotCommit)))
+			case head.Commit != head.SnapshotCommit && head.SnapshotCommit != "":
+				journeyAddGap(ps, "destination_head_moved", head.Repo+"@"+head.Branch, fmt.Sprintf("destination head moved to %s after the plan expected %s", journeyShortID(head.Commit), journeyShortID(head.SnapshotCommit)))
+			default:
+				journeyAddGap(ps, "destination_moved_during_request", head.Repo+"@"+head.Branch, fmt.Sprintf("destination branch %s@%s moved during the request", head.Repo, head.Branch))
+			}
+			*ps = journeyFinalizeStage(ps, ps.Status)
+		}
+	}
+	if observed.SubjectHead != nil || observed.DestinationHead != nil {
+		out.Observed = &observed
+	}
 
 	// Cross-stage rollup.
 	var allGaps []client.DatasetGap

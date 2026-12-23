@@ -215,6 +215,10 @@ type runtimeState struct {
 	capacityMgr        *capacityManager
 	capacityStarted    bool
 	capacitySampleHook func()
+	// journeyStageHook is a deterministic investigation test seam invoked at
+	// named resolution boundaries ("resolved", "plan"). Nil in production.
+	journeyHookMu    sync.Mutex
+	journeyStageHook func(stage string)
 
 	objectStoreInitMu    sync.Mutex
 	objectStoreMgr       *objectStoreManager

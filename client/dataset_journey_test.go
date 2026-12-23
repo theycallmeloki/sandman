@@ -31,10 +31,17 @@ func TestDatasetJourneyClientQueryAndJSONShape(t *testing.T) {
 		base := DatasetRevisionRef{Repo: "data", Ref: "master", Kind: "branch", Commit: "1111111111111111", Branch: "master"}
 		_ = json.NewEncoder(w).Encode(DatasetJourney{
 			SchemaVersion: DatasetJourneySchemaVersion,
+			Requested:     &DatasetJourneyRequest{Repo: "data", Ref: "master", Base: "1111111111111111", Destination: "data@master"},
 			Subject:       DatasetRevisionRef{Repo: "data", Ref: "master", Kind: "branch", Commit: "2222222222222222", Branch: "master"},
 			Base:          &base,
 			Destination:   &DatasetJourneyDestination{Repo: "data", Ref: "data@master", Commit: "2222222222222222"},
-			Focus:         DatasetJourneyFocus{Stage: "dataset"},
+			Observed: &DatasetJourneyObserved{
+				SubjectHead: &DatasetJourneyHeadObservation{
+					Repo: "data", Branch: "master", Commit: "3333333333333333", SnapshotCommit: "2222222222222222",
+					Available: true, Moved: true, ChangedDuringRequest: true,
+				},
+			},
+			Focus: DatasetJourneyFocus{Stage: "dataset"},
 			Stages: []DatasetJourneyStage{{
 				Key: "dataset", Order: 1, Label: "Dataset", Status: DatasetJourneyStatusOK,
 				Summary: "ok", Counts: map[string]int64{"files": 1},
@@ -72,6 +79,17 @@ func TestDatasetJourneyClientQueryAndJSONShape(t *testing.T) {
 		doc.Stages[0].Key != DatasetJourneyStageDataset || doc.Stages[0].Status != DatasetJourneyStatusOK ||
 		doc.Base == nil || doc.Base.Commit != "1111111111111111" || doc.Destination == nil {
 		t.Fatalf("decoded journey = %+v", doc)
+	}
+	if doc.Requested == nil || doc.Requested.Repo != "data" || doc.Requested.Ref != "master" || doc.Requested.Base != "1111111111111111" || doc.Requested.Destination != "data@master" {
+		t.Fatalf("requested metadata = %+v", doc.Requested)
+	}
+	if doc.Observed == nil || doc.Observed.SubjectHead == nil ||
+		doc.Observed.SubjectHead.Commit != "3333333333333333" || doc.Observed.SubjectHead.SnapshotCommit != "2222222222222222" ||
+		!doc.Observed.SubjectHead.Available || !doc.Observed.SubjectHead.Moved || !doc.Observed.SubjectHead.ChangedDuringRequest {
+		t.Fatalf("observed metadata = %+v", doc.Observed)
+	}
+	if doc.Subject.Commit != "2222222222222222" {
+		t.Fatalf("immutable subject changed: %+v", doc.Subject)
 	}
 	if _, err := c.DatasetJourney(DatasetJourneyQuery{Repo: "data", Ref: "missing"}); err == nil {
 		t.Fatal("missing revision should error")

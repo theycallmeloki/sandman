@@ -173,6 +173,86 @@ export function sortedCountEntries(counts) {
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
+// journeyObservedHeads returns the server-owned mutable branch-head
+// observations in a fixed role order. The dashboard renders these values
+// directly and never derives history or head state in the browser.
+export function journeyObservedHeads(journey) {
+  const obs = journey && journey.observed && typeof journey.observed === "object" ? journey.observed : {};
+  const out = [];
+  const add = (role, label, h) => {
+    if (!h || typeof h !== "object") return;
+    const available = h.available === true;
+    const moved = h.moved === true;
+    const changedDuringRequest = h.changedDuringRequest === true;
+    let warning = "";
+    if (!available) warning = "branch_unavailable";
+    else if (moved) warning = "branch_moved";
+    else if (changedDuringRequest) warning = "branch_moved_during_request";
+    out.push({
+      role,
+      label,
+      repo: String(h.repo || ""),
+      branch: String(h.branch || ""),
+      commit: String(h.commit || ""),
+      snapshotCommit: String(h.snapshotCommit || ""),
+      available,
+      moved,
+      changedDuringRequest,
+      warning,
+    });
+  };
+  add("subjectHead", "subject head", obs.subjectHead);
+  add("destinationHead", "destination head", obs.destinationHead);
+  return out;
+}
+
+// journeyHeadWarnings maps server-owned head observations to display
+// warnings without reinterpreting commits or re-deriving branch history.
+export function journeyHeadWarnings(journey) {
+  return journeyObservedHeads(journey)
+    .filter((h) => h.warning)
+    .map((h) => {
+      const where = h.repo + "@" + h.branch;
+      if (h.warning === "branch_unavailable") {
+        return { role: h.role, code: h.warning, message: where + " no longer resolves (snapshot " + h.snapshotCommit + ")" };
+      }
+      if (h.warning === "branch_moved") {
+        return { role: h.role, code: h.warning, message: where + " moved to " + h.commit + " (snapshot " + h.snapshotCommit + ")" };
+      }
+      return { role: h.role, code: h.warning, message: where + " moved during the request (snapshot " + h.snapshotCommit + ")" };
+    });
+}
+
+// journeySnapshotSummary exposes the immutable subject/base snapshot and the
+// separate mutable head observations as server-owned display fields.
+export function journeySnapshotSummary(journey) {
+  if (!journey || typeof journey !== "object") return null;
+  const req = journey.requested && typeof journey.requested === "object" ? journey.requested : {};
+  const subj = journey.subject && typeof journey.subject === "object" ? journey.subject : {};
+  const base = journey.base && typeof journey.base === "object" ? journey.base : null;
+  const dest = journey.destination && typeof journey.destination === "object" ? journey.destination : null;
+  return {
+    requested: {
+      repo: String(req.repo || subj.repo || ""),
+      ref: String(req.ref || subj.ref || ""),
+      base: String(req.base || ""),
+      destination: String(req.destination || ""),
+    },
+    subject: {
+      repo: String(subj.repo || ""),
+      ref: String(subj.ref || ""),
+      kind: String(subj.kind || ""),
+      commit: String(subj.commit || ""),
+      branch: String(subj.branch || ""),
+      tag: String(subj.tag || ""),
+    },
+    base: base ? { repo: String(base.repo || ""), ref: String(base.ref || ""), commit: String(base.commit || "") } : null,
+    destination: dest ? { repo: String(dest.repo || ""), ref: String(dest.ref || ""), commit: String(dest.commit || "") } : null,
+    observedHeads: journeyObservedHeads(journey),
+    warnings: journeyHeadWarnings(journey),
+  };
+}
+
 export function formatBytes(n) {
   const v = Number(n) || 0;
   if (v < 1024) return v + " B";

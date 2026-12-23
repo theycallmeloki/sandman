@@ -155,6 +155,13 @@ func Compare(p CompareParams, ports ComparePorts) (client.RevisionComparison, er
 	if err != nil {
 		return client.RevisionComparison{}, err
 	}
+	return CompareResolved(p, pair, ports)
+}
+
+// CompareResolved derives the comparison document over an immutable pair the
+// caller resolved once. No branch or ref is re-resolved here, so concurrent
+// branch movement cannot mix revisions across comparison answers.
+func CompareResolved(p CompareParams, pair ResolvedPair, ports ComparePorts) (client.RevisionComparison, error) {
 	head := LoadSide(ports.Sources.NewSource(), pair.Head)
 	var base *Side
 	if pair.Base != nil {
@@ -162,6 +169,7 @@ func Compare(p CompareParams, ports ComparePorts) (client.RevisionComparison, er
 	}
 	var destPlan *client.RevisionComparisonDestinationPlan
 	if p.Destination != "" {
+		var err error
 		destPlan, err = ports.Destination.DestinationPlan(pair.Head.Ref, p.Destination)
 		if err != nil {
 			return client.RevisionComparison{}, err

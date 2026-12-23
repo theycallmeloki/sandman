@@ -54,15 +54,34 @@ page APIs below add bounded, composable views over the same durable evidence.
   `attention` → `ok`, `counts`, `reasons[]` (`code`, `blocking`,
   `message`), `gaps[]`, `evidence[]` (`kind`, `id`, `target`), `links[]`
   (`rel`, `label`, `href`), and `truncated`. The top-level document carries
-  `schemaVersion: 1` (`client.DatasetJourneySchemaVersion`), resolved
-  `subject`, optional `base`/`destination`, `focus`, all nine `stages`,
-  normalized `gaps[]`, `truncated`, and `complete` (true only when there
-  are no gaps and no truncation across stages). Missing or unreadable
+  `schemaVersion: 1` (`client.DatasetJourneySchemaVersion`), `requested`
+  display metadata (`repo`, `ref`, optional `base`/`destination` exactly as
+  requested), resolved `subject`, optional `base`/`destination`, `observed`
+  mutable branch-head observations, `focus`, all nine `stages`, normalized
+  `gaps[]`, `truncated`, and `complete` (true only when there are no gaps and
+  no truncation across stages). The entrypoint resolves the requested subject
+  and comparison base exactly once and pins those immutable commit records;
+  every stage (dataset overview/files, producer/inputs, pipeline, comparison,
+  quality, promotion, recovery) derives from the same resolved snapshot and
+  never re-resolves an ambient branch ref. `observed.subjectHead` and
+  `observed.destinationHead` carry `{repo, branch, commit, snapshotCommit,
+  available, moved, changedDuringRequest}` and are kept separate from the
+  snapshot facts: `subject.commit` and `base.commit` never change when a
+  branch advances during the request. Explicit gap codes report observed head
+  movement or loss without rewriting stage facts: `current_head_moved` and
+  `branch_moved_during_request` (subject branch differs from the resolved
+  commit or changed between request boundaries), `current_head_unavailable`
+  (subject branch ref no longer resolves), `destination_head_moved`,
+  `destination_moved_during_request`, and `destination_head_unavailable`
+  (destination plan expected head differs from the observed current head or
+  the branch is gone). The dataset stage also keeps the non-blocking
+  `branch_moved` reason for console compatibility. Missing or unreadable
   required evidence stays `unknown` with an explicit gap (never fabricated
   `ok`); manual/unmanaged commits expose `not_applicable` for job/quality/
   recovery as applicable. Evidence targets are existing read-only API paths
   with deterministic query encoding; console links are dataset/job/pipeline
-  hash routes. Repeated requests over unchanged state are byte-identical.
+  hash routes and retain the requested ref as display metadata. Repeated
+  requests over unchanged state are byte-identical.
   Validation errors return `400`, unknown repositories/revisions `404`, and
   the route inherits the daemon's configured authentication middleware
   (`401 unauthorized` / `403 forbidden`). The CLI exposes the same document as
@@ -776,7 +795,7 @@ patterns (`web/app.js`):
 | `/datasets/file` | `maxBytes` 262144/1048576; `maxRows` 200/1000 | 400 invalid path/limits; 404 path; `previewAvailable:false` reason; `truncated`/`truncation`. |
 | `/datasets/changed-files` | `limit` 200/1000; offset; base same-repo | 400 invalid base/limits; 404 missing; `hasBase`, `baseSource`, pagination, summary full. |
 | `/datasets/compare` | `jobsLimit` 100/1000; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional same-repo `base`/`destination` | 400 invalid ref/base/bounds/assumptions; 404 missing repo/revision or unresolvable destination; deterministic document with explicit statuses, gaps, truncation, and evidence targets. |
-| `/datasets/journey` | `jobsLimit` 100/1000; `evaluationsLimit` 20/100; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional `base`/`destination`/`job`/`pipeline` | 400 invalid query/ref/base/bounds or `job_not_related`; 404 missing repo/revision; fixed nine stages with closed statuses, reasons, gaps, evidence, links; deterministic aggregation, `complete` false on any gap/truncation. |
+| `/datasets/journey` | `jobsLimit` 100/1000; `evaluationsLimit` 20/100; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional `base`/`destination`/`job`/`pipeline` | 400 invalid query/ref/base/bounds or `job_not_related`; 404 missing repo/revision/base; fixed nine stages with closed statuses, reasons, gaps, evidence, links; subject/base resolved once with separate `requested` and `observed` head metadata; explicit `current_head_moved`/`branch_moved_during_request`/`current_head_unavailable`/`destination_head_moved`/`destination_moved_during_request`/`destination_head_unavailable` gaps; deterministic aggregation, `complete` false on any gap/truncation. |
 | `/datasets/quality` | `jobsLimit` 50/200; `evaluationsLimit` 20/100 | 404 missing repo/ref; unavailable/missing/truncated gaps; never pass on missing required evidence. |
 | `/datasets/consumers` | `jobsLimit` 100/1000 | 404 missing; warnings sorted; jobs bounded with count/truncated. |
 | `/datasets/history` | `limit` 50/200; cap 10000 ancestors | 404 missing; `truncated`/`gaps`; `total` may be explicit null when not counted within bounds. |

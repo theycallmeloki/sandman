@@ -65,6 +65,39 @@ type DatasetJourneyDestination struct {
 	Commit string `json:"commit"`
 }
 
+// DatasetJourneyRequest preserves the caller's requested display metadata
+// (repo, ref, optional base and destination) separate from resolved commit
+// snapshots.
+type DatasetJourneyRequest struct {
+	Repo        string `json:"repo"`
+	Ref         string `json:"ref"`
+	Base        string `json:"base,omitempty"`
+	Destination string `json:"destination,omitempty"`
+}
+
+// DatasetJourneyHeadObservation is a mutable branch-head observation kept
+// separate from immutable resolved revision facts. Commit is the observed
+// head (empty when the branch ref is missing); SnapshotCommit is the resolved
+// commit the request is pinned to; Moved is true when the observed head
+// differs from the snapshot; ChangedDuringRequest is true when the observed
+// head changed between resolution boundaries during the request.
+type DatasetJourneyHeadObservation struct {
+	Repo                 string `json:"repo"`
+	Branch               string `json:"branch"`
+	Commit               string `json:"commit,omitempty"`
+	SnapshotCommit       string `json:"snapshotCommit,omitempty"`
+	Available            bool   `json:"available"`
+	Moved                bool   `json:"moved"`
+	ChangedDuringRequest bool   `json:"changedDuringRequest"`
+}
+
+// DatasetJourneyObserved separates mutable current-head observations from
+// the immutable subject/base snapshot of the investigation.
+type DatasetJourneyObserved struct {
+	SubjectHead     *DatasetJourneyHeadObservation `json:"subjectHead,omitempty"`
+	DestinationHead *DatasetJourneyHeadObservation `json:"destinationHead,omitempty"`
+}
+
 // DatasetJourneyFocus names the selected stage and optional related job or
 // pipeline the caller focused.
 type DatasetJourneyFocus struct {
@@ -114,9 +147,11 @@ type DatasetJourneyStage struct {
 // DatasetJourney is the top-level deterministic investigation document.
 type DatasetJourney struct {
 	SchemaVersion int                        `json:"schemaVersion"`
+	Requested     *DatasetJourneyRequest     `json:"requested,omitempty"`
 	Subject       DatasetRevisionRef         `json:"subject"`
 	Base          *DatasetRevisionRef        `json:"base"`
 	Destination   *DatasetJourneyDestination `json:"destination"`
+	Observed      *DatasetJourneyObserved    `json:"observed,omitempty"`
 	Focus         DatasetJourneyFocus        `json:"focus"`
 	Stages        []DatasetJourneyStage      `json:"stages"`
 	Gaps          []DatasetGap               `json:"gaps"`
