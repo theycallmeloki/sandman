@@ -2,6 +2,7 @@
 // and a log tail with optional follow.
 import { api, shortID } from "../shared.js";
 import { recoveryModel } from "../recovery.js";
+import { incrementalModel, incrementalDisplayDatums } from "../incremental.js";
 import {
   EvaAlert, EvaButton, EvaCard, EvaProgress, EvaSection, EvaStat, EvaStatus, EvaTable,
 } from "../eva/index.js";
@@ -24,6 +25,14 @@ export default {
       { label: "worker", key: "worker" },
       { label: "started", key: "started" },
       { label: "reason", key: "reason" },
+    ],
+    incDatumCols: [
+      { label: "datum", key: "datumId" },
+      { label: "outcome", key: "outcome" },
+      { label: "reason", key: "reason" },
+      { label: "source", key: "source" },
+      { label: "details", key: "details" },
+      { label: "evidence", key: "evidence" },
     ],
   }),
   mounted() {
@@ -141,11 +150,42 @@ export default {
       if (status === "blocked" || status === "unknown") return "failure";
       return "skipped";
     },
+    incDatums() {
+      return incrementalDisplayDatums(this.incremental);
+    },
+    incHidden() {
+      if (!this.incremental) return 0;
+      return Math.max(0, this.incremental.datums.length - this.incDatums().length);
+    },
+    incReasonText(counts) {
+      return (counts || []).map((c) => c.code + "=" + c.count).join(" · ") || "—";
+    },
+    incTransferText(tc) {
+      const n = (v) => (v === null || v === undefined ? "unknown" : v);
+      return "available " + tc.available + " · known " + tc.known +
+        " · source " + (tc.source || "—") +
+        " · hits " + n(tc.hits) + " · misses " + n(tc.misses) +
+        " · bytesSaved " + n(tc.bytesSaved) + " · corruptions " + n(tc.corruptions) +
+        " · evictions " + n(tc.evictions);
+    },
+    incDatumMeta(d) {
+      const parts = [];
+      if (d.inputHash) parts.push("hash=" + shortID(d.inputHash));
+      if (d.previousOutcome) {
+        parts.push("prev=" + d.previousOutcome + (d.previousOutputCommit ? "@" + shortID(d.previousOutputCommit) : ""));
+      }
+      if (d.carriedFromJob) {
+        parts.push("carried=" + shortID(d.carriedFromJob) + (d.carriedFromOutputCommit ? "@" + shortID(d.carriedFromOutputCommit) : ""));
+      }
+      if (d.mismatchFields && d.mismatchFields.length) parts.push("mismatch=" + d.mismatchFields.join(","));
+      return parts.join(" · ");
+    },
   },
   computed: {
     state() { return this.j ? this.j.state : ""; },
     live() { return this.state === "running" || this.state === "queued" || this.state === "paused"; },
     recovery() { return recoveryModel(this.j); },
+    incremental() { return incrementalModel(this.j); },
   },
   template: `
     <div class="breadcrumb">
@@ -206,6 +246,56 @@ export default {
           </div>
         </EvaCard>
       </EvaSection>
+      <EvaSection title="Incremental execution">
+        <EvaCard v-if="incremental" :tone="!incremental.available || !incremental.complete ? 'amber' : 'default'">
+          <EvaAlert v-if="!incremental.available" tone="warning" title="incremental explanation unavailable">This job record has no per-datum incremental evidence; cache hits are not inferred from skipped state alone.</EvaAlert>
+          <div class="keyvals">
+            <span class="k">cache policy</span>
+            <span>mode {{ incremental.cachePolicy.mode || "—" }}<span v-if="incremental.cachePolicy.namespace"> · namespace <span class="ds-mono">{{ incremental.cachePolicy.namespace }}</span></span></span>
+            <span class="k">execution identity</span>
+            <span>pipelineVersion {{ incremental.executionIdentity.pipelineVersion }} · specCommit {{ shortID(incremental.executionIdentity.specCommit) || "—" }} · transformHash {{ shortID(incremental.executionIdentity.transformHash) || "—" }} · imageDigest {{ shortID(incremental.executionIdentity.imageDigest) || "—" }} · execConfigHash {{ shortID(incremental.executionIdentity.execConfigHash) || "—" }} · complete {{ incremental.executionIdentity.complete }}</span>
+            <span class="k">counts</span>
+            <span>total {{ incremental.counts.total }} · processed {{ incremental.counts.processed }} · recovered {{ incremental.counts.recovered }} · failed {{ incremental.counts.failed }} · skipped {{ incremental.counts.skipped }} · remaining {{ incremental.counts.remaining }}</span>
+            <span class="k">by reason</span>
+            <span>{{ incReasonText(incremental.counts.byReason) }}</span>
+            <span class="k">transfer cache</span>
+            <span>{{ incTransferText(incremental.transferCache) }}</span>
+          </div>
+          <EvaAlert v-if="incremental.transferCache.gaps.length" tone="info" title="transfer cache gaps">
+            <div v-for="(g, i) in incremental.transferCache.gaps" :key="'tc:' + i"><b>{{ g.code }}</b> <span class="ds-mono">{{ g.subject }}</span>: {{ g.message }}</div>
+          </EvaAlert>
+          <EvaAlert v-if="incremental.datumsTruncated" tone="warning" title="truncated">Datum explanations were truncated by the daemon; counts cover all datums.</EvaAlert>
+          <EvaAlert v-if="!incremental.complete" tone="warning" title="incomplete">Incremental evidence is incomplete; see gaps below.</EvaAlert>
+          <EvaAlert v-if="incremental.gaps.length" tone="warning" title="incremental gaps">
+            <div v-for="(g, i) in incremental.gaps" :key="'gap:' + i"><b>{{ g.code }}</b> <span class="ds-mono">{{ g.subject }}</span>: {{ g.message }}</div>
+          </EvaAlert>
+          <div v-if="incremental.datums.length" style="margin-top:14px">
+            <p class="muted" style="margin:0 0 6px">datum reasons — showing {{ incDatums().length }} of {{ incremental.datums.length }}</p>
+            <EvaTable :columns="incDatumCols" :rows="incDatums()" row-key="datumId" empty="no datum explanations">
+              <template #cell-datumId="{ row }">
+                <a :href="'#/pipelines/' + encodeURIComponent(pipeline) + '/jobs/' + encodeURIComponent(job) + '/datums/' + encodeURIComponent(row.datumId)">{{ row.datumId }}</a>
+              </template>
+              <template #cell-outcome="{ row }"><span class="ds-mono">{{ row.outcome || "—" }}</span></template>
+              <template #cell-reason="{ row }"><span class="ds-mono">{{ row.reasonCode || "—" }}</span></template>
+              <template #cell-source="{ row }"><span class="muted">{{ row.source || "—" }}</span></template>
+              <template #cell-details="{ row }"><span class="muted">{{ incDatumMeta(row) || "—" }}</span></template>
+              <template #cell-evidence="{ row }">
+                <span v-if="row.evidence.length">
+                  <span v-for="(ev, i) in row.evidence" :key="ev.kind + ':' + ev.id + ':' + ev.target">
+                    <a v-if="ev.target" :href="ev.target" target="_blank" rel="noopener">{{ ev.kind }} {{ shortID(ev.id) }}</a>
+                    <span v-else>{{ ev.kind }} {{ shortID(ev.id) }}</span>
+                    <span v-if="i < row.evidence.length - 1"> · </span>
+                  </span>
+                </span>
+                <span v-else class="muted">—</span>
+              </template>
+            </EvaTable>
+            <p v-if="incHidden() > 0" class="muted">showing first {{ incDatums().length }} of {{ incremental.datums.length }} datum explanations; inspect the job JSON for the rest.</p>
+          </div>
+          <p v-else class="muted">no datum explanations</p>
+        </EvaCard>
+        <EvaAlert v-else tone="info" title="incremental explanation unavailable">The daemon did not return an incremental execution explanation for this job; cache reuse is not inferred.</EvaAlert>
+      </EvaSection>
       <EvaSection v-if="prog() && prog().total > 0">
         <template #title>
           Progress
@@ -260,7 +350,7 @@ export default {
           <template #cell-process="{ row }">{{ row.processTime ? Math.round(row.processTime) + "s" : "—" }}</template>
           <template #cell-worker="{ row }"><span class="muted">{{ row.worker !== undefined && row.worker !== null ? row.worker : "—" }}</span></template>
           <template #cell-started="{ row }"><span class="muted">{{ relTime(row.started) }}</span></template>
-          <template #cell-reason="{ row }"><span class="muted" :title="row.reason">{{ row.reason || "" }}</span></template>
+          <template #cell-reason="{ row }"><span class="muted" :title="row.reason || (row.incremental && row.incremental.reasonCode) || ''">{{ (row.incremental && row.incremental.reasonCode) || row.reason || "" }}</span></template>
         </EvaTable>
       </EvaSection>
       <EvaSection title="Logs">

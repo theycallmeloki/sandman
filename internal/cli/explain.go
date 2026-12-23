@@ -53,6 +53,7 @@ func newExplainCmd() *cobra.Command {
 				return
 			}
 			report.Recovery = supportedRecoverySummary(report.Recovery)
+			report.Incremental = supportedJobIncremental(report.Incremental)
 			if explainJSON {
 				emitExplainJSON(c, report)
 				return
@@ -435,6 +436,7 @@ func printExplainJob(w io.Writer, r client.ExplainJob) {
 	printExplainAssessment(w, r.Assessment)
 	printExplainDisposition(w, r.Disposition)
 	printRecoverySummary(w, r.Recovery)
+	printJobIncremental(w, r.Incremental)
 	fmt.Fprintf(w, "  image: %q digest=%s\n", r.Image, explainDigest(r.ImageDigest))
 	if r.ExecutionPlan != nil {
 		fmt.Fprintf(w, "  execution plan: hash=%s mode=%s outputBranch=%s cachePolicy=%s transformHash=%s\n",

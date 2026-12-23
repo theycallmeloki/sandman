@@ -137,6 +137,11 @@ operator console organized around questions, not resource types:
   live progress. Failed and killed jobs render the read-only recovery summary
   (failure category/reason, counts, output state, promotion status, preserved
   work, and copyable suggested inspection/replay commands) on their job page.
+  Job and datum pages also render the read-only incremental execution
+  explanation (cache policy, execution identity, conserved counts and
+  by-reason totals, bounded datum reason codes with evidence links, transfer
+  cache availability, and explicit unavailable/truncated/gap states) from the
+  same API document as `sandman explain job` and `sandman datum inspect`.
 - **Fleet**: what runs where? Execution hosts with heartbeat freshness,
   service pipelines, and the build.
 - **Dataset**: a routed revision workflow page at

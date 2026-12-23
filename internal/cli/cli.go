@@ -311,12 +311,16 @@ func fitString(s string, width int) string {
 }
 
 func detail(rows ...[2]string) {
+	writeDetail(os.Stdout, rows...)
+}
+
+func writeDetail(w io.Writer, rows ...[2]string) {
 	labelWidth := 0
 	for _, row := range rows {
 		labelWidth = max(labelWidth, runewidth.StringWidth(row[0]))
 	}
 	for _, row := range rows {
-		fmt.Printf("%s%s : %s\n", row[0], strings.Repeat(" ", max(0, labelWidth-runewidth.StringWidth(row[0]))), row[1])
+		fmt.Fprintf(w, "%s%s : %s\n", row[0], strings.Repeat(" ", max(0, labelWidth-runewidth.StringWidth(row[0]))), row[1])
 	}
 }
 
@@ -1291,24 +1295,33 @@ func newDatumCmd() *cobra.Command {
 	}
 	list.Flags().BoolVar(&jsonOut, "json", false, "emit JSON instead of a table")
 	cmd.AddCommand(list)
-	cmd.AddCommand(
-		&cobra.Command{
-			Use:  "inspect <job> <datum>",
-			Args: cobra.ExactArgs(2),
-			Run: func(_ *cobra.Command, args []string) {
-				d, err := cliClient().InspectDatum(args[0], args[1])
-				if err != nil {
-					dieErr("datum inspect", err, "")
+	inspect := &cobra.Command{
+		Use:  "inspect <job> <datum>",
+		Args: jsonArgs(&jsonOut, cobra.ExactArgs(2)),
+		Run: func(c *cobra.Command, args []string) {
+			d, err := cliClient().InspectDatum(args[0], args[1])
+			if err != nil {
+				dieErr("datum inspect", err, "")
+			}
+			if jsonOut {
+				if err := writeJSONValue(c.OutOrStdout(), d); err != nil {
+					die("datum inspect: encode JSON: "+err.Error(), 1)
 				}
-				detail(
-					[2]string{"id", d.ID},
-					[2]string{"state", d.State},
-					[2]string{"reason", d.Reason},
-					[2]string{"started", d.Started},
-					[2]string{"finished", d.Finished},
-				)
-			},
+				return
+			}
+			writeDetail(c.OutOrStdout(),
+				[2]string{"id", d.ID},
+				[2]string{"state", d.State},
+				[2]string{"reason", d.Reason},
+				[2]string{"started", d.Started},
+				[2]string{"finished", d.Finished},
+			)
+			printDatumIncremental(c.OutOrStdout(), d.Incremental)
 		},
+	}
+	inspect.Flags().BoolVar(&jsonOut, "json", false, "emit JSON instead of key/value output")
+	cmd.AddCommand(inspect)
+	cmd.AddCommand(
 		&cobra.Command{
 			Use:  "restart <job> <datum>",
 			Args: cobra.ExactArgs(2),
