@@ -38,6 +38,32 @@ page APIs below add bounded, composable views over the same durable evidence.
 
 ## Principles and shared conventions
 
+- **Investigation journey.** `GET /api/v1/datasets/journey?repo=<repo>&ref=<ref>`
+  is an additive, bounded, read-only aggregation over the fixed nine stages
+  (`dataset`, `revision`, `job`, `inputs`, `pipeline`, `quality`,
+  `comparison`, `promotion`, `recovery_rollback`, in that order, always all
+  nine). Optional query: `base` (same-repo ref), `destination`
+  (`<repo>@<branch>` or branch; otherwise the inferred effective branch),
+  `job` (producer job or output-commit job for the revision; an unrelated
+  job returns `400 job_not_related`), `pipeline` (focus), `jobsLimit`
+  (100/1000), `evaluationsLimit` (20/100), `maxFiles` (50/200), `maxRows`
+  (500/5000), `maxBytes` (1048576/8388608). Each stage carries a closed
+  `status` with precedence `blocked` → `unknown` → `not_applicable` →
+  `attention` → `ok`, `counts`, `reasons[]` (`code`, `blocking`,
+  `message`), `gaps[]`, `evidence[]` (`kind`, `id`, `target`), `links[]`
+  (`rel`, `label`, `href`), and `truncated`. The top-level document carries
+  `schemaVersion: 1` (`client.DatasetJourneySchemaVersion`), resolved
+  `subject`, optional `base`/`destination`, `focus`, all nine `stages`,
+  normalized `gaps[]`, `truncated`, and `complete` (true only when there
+  are no gaps and no truncation across stages). Missing or unreadable
+  required evidence stays `unknown` with an explicit gap (never fabricated
+  `ok`); manual/unmanaged commits expose `not_applicable` for job/quality/
+  recovery as applicable. Evidence targets are existing read-only API paths
+  with deterministic query encoding; console links are dataset/job/pipeline
+  hash routes. Repeated requests over unchanged state are byte-identical.
+  Validation errors return `400`, unknown repositories/revisions `404`, and
+  the route inherits the daemon's configured authentication middleware
+  (`401 unauthorized` / `403 forbidden`).
 - **Read-only page APIs.** Every `GET /api/v1/datasets/...` endpoint listed
   here is read-only and never creates commits, branches, jobs, manifests,
   events, evaluations, or promotions. Compute-on-read derivations are
@@ -87,6 +113,7 @@ page APIs below add bounded, composable views over the same durable evidence.
 | Profiling | `GET /api/v1/datasets/profile` | new (bounded profile) | Resolved view metadata + bounded CSV/TSV samples and parent schema comparison; see [dataset-profiling.md](dataset-profiling.md) |
 | Changed files / compare | `GET /api/v1/datasets/changed-files` | new page facade | Existing `/api/v1/datasets/diff` derivation |
 | Unified revision comparison | `GET /api/v1/datasets/compare` | new read-only assembly | Diff, provenance, profile, quality, cost, assessment, promotion, impact; see [revision-comparison-contracts.md](revision-comparison-contracts.md) |
+| Investigation journey | `GET /api/v1/datasets/journey` | new read-only aggregation | Overview, diff, lineage, quality, compare, promotion plan/record, producer jobs, recovery/explain; fixed nine stages |
 | Compare two arbitrary revisions | `GET /api/v1/datasets/diff` | existing | Unchanged |
 | Lineage | `GET /api/v1/datasets/lineage` | existing | Unchanged |
 | Trace a file | `GET /api/v1/datasets/trace` | existing | Unchanged |
@@ -743,6 +770,7 @@ patterns (`web/app.js`):
 | `/datasets/file` | `maxBytes` 262144/1048576; `maxRows` 200/1000 | 400 invalid path/limits; 404 path; `previewAvailable:false` reason; `truncated`/`truncation`. |
 | `/datasets/changed-files` | `limit` 200/1000; offset; base same-repo | 400 invalid base/limits; 404 missing; `hasBase`, `baseSource`, pagination, summary full. |
 | `/datasets/compare` | `jobsLimit` 100/1000; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional same-repo `base`/`destination` | 400 invalid ref/base/bounds/assumptions; 404 missing repo/revision or unresolvable destination; deterministic document with explicit statuses, gaps, truncation, and evidence targets. |
+| `/datasets/journey` | `jobsLimit` 100/1000; `evaluationsLimit` 20/100; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional `base`/`destination`/`job`/`pipeline` | 400 invalid query/ref/base/bounds or `job_not_related`; 404 missing repo/revision; fixed nine stages with closed statuses, reasons, gaps, evidence, links; deterministic aggregation, `complete` false on any gap/truncation. |
 | `/datasets/quality` | `jobsLimit` 50/200; `evaluationsLimit` 20/100 | 404 missing repo/ref; unavailable/missing/truncated gaps; never pass on missing required evidence. |
 | `/datasets/consumers` | `jobsLimit` 100/1000 | 404 missing; warnings sorted; jobs bounded with count/truncated. |
 | `/datasets/history` | `limit` 50/200; cap 10000 ancestors | 404 missing; `truncated`/`gaps`; `total` may be explicit null when not counted within bounds. |

@@ -124,6 +124,9 @@ type ExplainJob struct {
 	Progress          *JobProgress       `json:"progress"`
 	Logs              ExplainLogTail     `json:"logs"`
 	Links             ExplainJobLinks    `json:"links"`
+	// Incremental explains reused versus executed work from durable
+	// execution evidence (additive; never fabricated).
+	Incremental *JobIncremental `json:"incremental,omitempty"`
 }
 
 type ExplainInputBinding struct {

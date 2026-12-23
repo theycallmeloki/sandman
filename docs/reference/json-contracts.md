@@ -56,6 +56,42 @@ is bounded/opt-in and does not upgrade qualification levels
   rendered in the order returned by the command's documented sort order.
   Fields marked `omitempty` in the table notes are present only when they
   carry a value; all other listed fields are always present.
+- **Incremental execution explanation.** `ExplainJob` additively carries
+  `incremental` (`client.JobIncremental`, `schemaVersion: 1`) computed
+  read-only at `GET /api/v1/explain/job/{id}` from durable job evidence:
+  `available`, `cachePolicy` (`mode`: `live|isolated-historical|none`,
+  `namespace`), `executionIdentity` (`pipelineVersion`, `specCommit`,
+  `transformHash`, `imageDigest`, `execConfigHash`, `complete`), `counts`
+  (`total`, `processed`, `recovered`, `failed`, `skipped`, `remaining`,
+  `byReason[]` of `{code,count}`), bounded `datums[]` (default/max 200,
+  explicit `datumsTruncated`; each datum has `datumId`, `outcome`,
+  `reasonCode`, `source`, `inputHash`, prior outcome/output evidence,
+  carried-replay provenance, fixed-order `mismatchFields[]` over
+  `pipelineVersion, specCommit, transformHash, imageDigest,
+  execConfigHash`, and stable `evidence[]` targets), `transferCache`
+  (explicit `available:false` + `worker_cache_evidence_unavailable` gap
+  when no per-job worker-cache evidence exists; fleet counters are never
+  attributed to one job), `gaps[]`, and `complete`. Counts invariants:
+  `total = processed+recovered+failed+skipped+remaining`; `byReason`
+  counts sum to `total`; zero-count reasons are omitted; `skipped` equals
+  the sum of skipped-outcome reasons; executed counts equal the sum of
+  execution reasons; `remaining` equals not-dispatched. One primary reason
+  per datum, deterministic first-match precedence: `not_dispatched`;
+  skipped → `carried_replay_result`, `live_dedup_hit`,
+  `historical_dedup_hit`, else `unknown` (paired with
+  `cache_reason_unavailable` and never inferred from `skipped` alone);
+  executed → `failed_only_selected`, `replay_force_execute`,
+  `reprocess_requested`, `new_datum`, `cache_miss_input_changed`,
+  `cache_miss_previous_failure`, `cache_miss_identity_unavailable`,
+  `cache_miss_identity_mismatch`, `cache_entry_unavailable`,
+  `cache_policy_none`, else `unknown` with a gap. Historical jobs never
+  read the mutable live dedup table. `DatumInfo` additively carries the
+  matching `incremental` object (`client.IncrementalDatum`) on
+  `GET /api/v1/jobs/{id}/datums` and `/datums/{datumID}`. Legacy terminal
+  records without per-datum evidence return `available:false`,
+  `datum_evidence_unavailable` gap, and no guessed reason codes. Repeated
+  requests over unchanged state are byte-identical; no host paths, worker
+  addresses, or secrets are included.
 - **No secrets.** JSON documents, human output, and error envelopes never
   include secret values. Reproducibility manifests and artifact metadata
   record secret names only. The CLI redacts the configured auth password,

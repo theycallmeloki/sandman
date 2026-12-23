@@ -210,6 +210,14 @@ func (d *daemon) listDatums(jobID string, limit, page int) (client.DatumPage, er
 	}
 	dedup := d.datumView(rec)
 	detailed := d.statsEnabled(rec.Pipeline)
+	var incremental map[string]client.IncrementalDatum
+	if detailed {
+		var pl *pipelineRec
+		if p, err := d.loadPipeline(rec.Pipeline); err == nil {
+			pl = p
+		}
+		incremental = d.incrementalDatumMap(rec, pl)
+	}
 
 	datums := append([]string{}, rec.DatumIDs...)
 	stateOf := func(id string) string {
@@ -265,6 +273,10 @@ func (d *daemon) listDatums(jobID string, limit, page int) (client.DatumPage, er
 		if s, ok := rec.DatumStates[id]; ok {
 			info.State = s
 		}
+		if inc, ok := incremental[id]; ok {
+			incCopy := inc
+			info.Incremental = &incCopy
+		}
 		out.Datums = append(out.Datums, info)
 	}
 	return out, nil
@@ -288,6 +300,14 @@ func (d *daemon) inspectDatum(jobID, datumID string) (client.DatumInfo, error) {
 	info := datumInfo(datumID, st, rec.OutputCommit)
 	if s, ok := rec.DatumStates[datumID]; ok {
 		info.State = s
+	}
+	var pl *pipelineRec
+	if p, err := d.loadPipeline(rec.Pipeline); err == nil {
+		pl = p
+	}
+	if inc, ok := d.incrementalDatumMap(rec, pl)[datumID]; ok {
+		incCopy := inc
+		info.Incremental = &incCopy
 	}
 	return info, nil
 }

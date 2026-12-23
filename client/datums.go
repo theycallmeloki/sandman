@@ -49,6 +49,9 @@ type DatumInfo struct {
 	Finished                string             `json:"finished,omitempty"`
 	Worker                  int                `json:"worker,omitempty"`
 	Reason                  string             `json:"reason,omitempty"`
+	// Incremental explains this datum's primary cache/execution reason
+	// (additive; fail-closed when evidence is insufficient).
+	Incremental *IncrementalDatum `json:"incremental,omitempty"`
 }
 
 // DatumPage is a paginated datum listing: the page's datums
