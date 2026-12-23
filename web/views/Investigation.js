@@ -1,0 +1,241 @@
+// Investigation: the dashboard's primary dataset-investigation flow. It
+// composes the read-only nine-stage journey over one resolved revision, keeps
+// repo/ref/focus/base/destination in the hash for deep links and reloads,
+// links every stage to its dataset/job/pipeline pages and read-only evidence
+// targets, and fails gracefully on missing revisions (404) or explicit gaps.
+import { api } from "../shared.js";
+import {
+  datasetHref,
+  investigateHref,
+  journeyQueryPath,
+  parseDatasetQuery,
+  shortHash,
+} from "../dataset.js";
+import { EvaAlert, EvaButton, EvaCard, EvaSection, EvaStat, EvaStatus } from "../eva/index.js";
+import JourneyReport from "./JourneyReport.js";
+
+export default {
+  name: "Investigation",
+  components: { EvaAlert, EvaButton, EvaCard, EvaSection, EvaStat, EvaStatus, JourneyReport },
+  props: {
+    repo: { type: String, default: "" },
+    revision: { type: String, default: "" },
+    qs: { type: String, default: "" },
+  },
+  data: () => ({
+    seq: 0,
+    loading: false,
+    journey: null,
+    err: "",
+    errStatus: 0,
+    repos: [],
+    reposErr: "",
+    formRepo: "",
+    formRef: "",
+    base: "",
+    destination: "",
+    job: "",
+    pipeline: "",
+    showFocus: false,
+  }),
+  computed: {
+    routeKey() { return this.repo + "\0" + this.revision + "\0" + this.qs; },
+    hasSubject() { return !!(this.repo && this.revision); },
+    subjectLabel() { return this.hasSubject ? this.repo + "@" + this.revision : ""; },
+    stages() { return this.journey && Array.isArray(this.journey.stages) ? this.journey.stages : []; },
+    gaps() { return this.journey && Array.isArray(this.journey.gaps) ? this.journey.gaps : []; },
+    okCount() { return this.stageCount("ok"); },
+    attentionCount() { return this.stageCount("attention"); },
+    blockedCount() { return this.stageCount("blocked"); },
+    unknownCount() { return this.stageCount("unknown"); },
+  },
+  watch: {
+    routeKey() { this.onRouteChange(); },
+  },
+  mounted() { this.onRouteChange(); },
+  beforeUnmount() { this.seq++; },
+  methods: {
+    stageCount(status) {
+      return this.stages.filter((s) => s && s.status === status).length;
+    },
+    async onRouteChange() {
+      const s = ++this.seq;
+      const q = parseDatasetQuery(this.qs);
+      this.formRepo = this.repo || q.repo || "";
+      this.formRef = this.revision || q.ref || "";
+      this.base = q.base || "";
+      this.destination = q.destination || "";
+      this.job = q.job || "";
+      this.pipeline = q.pipeline || "";
+      this.showFocus = !!(this.base || this.destination || this.job || this.pipeline);
+      if (!this.hasSubject) {
+        this.journey = null;
+        this.err = "";
+        this.errStatus = 0;
+        this.loading = false;
+        await this.loadRepos(s);
+        return;
+      }
+      await this.loadJourney(s);
+    },
+    async loadJourney(s) {
+      this.loading = true;
+      try {
+        const data = await api(journeyQueryPath({
+          repo: this.repo,
+          ref: this.revision,
+          base: this.base,
+          destination: this.destination,
+          job: this.job,
+          pipeline: this.pipeline,
+        }));
+        if (s !== this.seq) return;
+        this.journey = data;
+        this.err = "";
+        this.errStatus = 0;
+      } catch (e) {
+        if (s !== this.seq) return;
+        this.journey = null;
+        this.errStatus = Number(e.status) || 0;
+        this.err = String(e.message || e);
+      } finally {
+        if (s === this.seq) this.loading = false;
+      }
+    },
+    async loadRepos(s) {
+      try {
+        const list = await api("/repos");
+        if (s !== this.seq) return;
+        this.repos = Array.isArray(list) ? list : [];
+        this.reposErr = "";
+      } catch (e) {
+        if (s !== this.seq) return;
+        this.repos = [];
+        this.reposErr = String(e.message || e);
+      }
+    },
+    submitInvestigation() {
+      const repo = String(this.formRepo || "").trim();
+      const ref = String(this.formRef || "").trim();
+      if (!repo || !ref) return;
+      const query = {};
+      if (this.base) query.base = String(this.base).trim();
+      if (this.destination) query.destination = String(this.destination).trim();
+      if (this.job) query.job = String(this.job).trim();
+      if (this.pipeline) query.pipeline = String(this.pipeline).trim();
+      const href = investigateHref(repo, ref, query);
+      if (window.location.hash === href) this.onRouteChange();
+      else window.location.hash = href;
+    },
+    retry() { this.onRouteChange(); },
+    repoBranchLinks(r) {
+      const branches = r && Array.isArray(r.branches) && r.branches.length ? r.branches : ["master"];
+      return branches.map((b) => ({
+        label: b,
+        href: investigateHref(r.name, b),
+        datasetHref: datasetHref(r.name, b, "browse"),
+      }));
+    },
+    shortCommit(c) { return shortHash(c); },
+    destinationLabel(d) {
+      if (!d) return "none";
+      const ref = String(d.ref || "").trim();
+      if (!ref) return d.repo || "none";
+      if (ref.includes("@") || !d.repo) return ref;
+      return d.repo + "@" + ref;
+    },
+    datasetBrowseHref() {
+      const subj = this.journey && this.journey.subject ? this.journey.subject : null;
+      if (!subj) return "#/investigate";
+      return datasetHref(subj.repo, subj.ref || subj.commit, "browse");
+    },
+    cliCommand() {
+      if (!this.hasSubject) return "";
+      let cmd = "sandman investigate " + this.repo + "@" + this.revision;
+      if (this.base) cmd += " --base " + this.base;
+      if (this.destination) cmd += " --destination " + this.destination;
+      if (this.job) cmd += " --job " + this.job;
+      if (this.pipeline) cmd += " --pipeline " + this.pipeline;
+      return cmd;
+    },
+  },
+  template: `
+    <div class="investigation-view">
+      <div class="breadcrumb">
+        <a href="#/investigate">investigate</a>
+        <template v-if="hasSubject"> / dataset <b>{{ subjectLabel }}</b></template>
+      </div>
+
+      <EvaSection eyebrow="dataset investigation" title="Investigation">
+        <template #actions>
+          <a v-if="journey" class="pill link" :href="datasetBrowseHref()">open dataset page</a>
+        </template>
+        <form class="ds-toolbar" aria-label="dataset investigation" @submit.prevent="submitInvestigation">
+          <input class="ds-input" v-model="formRepo" placeholder="repo" aria-label="repository">
+          <span class="muted">@</span>
+          <input class="ds-input" v-model="formRef" placeholder="ref (branch, tag, commit)" aria-label="revision">
+          <EvaButton size="sm" tone="amber" type="submit">investigate</EvaButton>
+          <a class="pill link" href="#/flow">flow</a>
+          <a class="pill link" href="#/jobs">jobs</a>
+        </form>
+        <form v-if="showFocus" class="ds-form" aria-label="investigation focus options" @submit.prevent="submitInvestigation">
+          <label><span>base</span><input class="ds-input ds-input-sm" v-model="base" aria-label="base revision"></label>
+          <label><span>destination</span><input class="ds-input ds-input-sm" v-model="destination" aria-label="destination"></label>
+          <label><span>job</span><input class="ds-input ds-input-sm" v-model="job" aria-label="focus job"></label>
+          <label><span>pipeline</span><input class="ds-input ds-input-sm" v-model="pipeline" aria-label="focus pipeline"></label>
+          <EvaButton size="sm" type="submit">apply</EvaButton>
+        </form>
+        <p v-if="journey" class="muted ds-mono">CLI: {{ cliCommand() }}</p>
+
+        <EvaAlert v-if="err" :tone="errStatus === 404 ? 'warning' : 'critical'" :title="errStatus === 404 ? 'revision not found' : 'dataset investigation'">
+          <span v-if="errStatus === 404">No dataset revision matches <b>{{ subjectLabel }}</b>: {{ err }}.</span>
+          <span v-else>{{ err }}</span>
+          <div class="ds-actions">
+            <a class="pill link" href="#/investigate">choose another revision</a>
+            <EvaButton size="sm" @click="retry">retry</EvaButton>
+          </div>
+        </EvaAlert>
+        <p v-if="loading" class="muted">loading investigation journey…</p>
+      </EvaSection>
+
+      <template v-if="hasSubject && journey">
+        <section class="pulse">
+          <EvaStat label="stages" :value="stages.length" />
+          <EvaStat label="ok" :value="okCount" tone="mint" />
+          <EvaStat label="attention" :value="attentionCount" :tone="attentionCount ? 'amber' : 'default'" />
+          <EvaStat label="blocked" :value="blockedCount" :tone="blockedCount ? 'alert' : 'default'" />
+          <EvaStat label="unknown" :value="unknownCount" />
+          <EvaStat label="gaps" :value="gaps.length" :tone="gaps.length ? 'amber' : 'default'" />
+        </section>
+
+        <EvaSection title="Subject">
+          <EvaCard dense>
+            <div class="keyvals">
+              <span class="k">subject</span><span>{{ journey.subject.repo }}@{{ journey.subject.ref }} <EvaStatus :state="journey.subject.kind === 'branch' ? 'success' : 'queued'" :label="journey.subject.kind" /></span>
+              <span class="k">commit</span><span class="ds-mono">{{ journey.subject.commit }}</span>
+              <span class="k">branch / tag</span><span>{{ journey.subject.branch || "—" }}<span v-if="journey.subject.tag"> · tag {{ journey.subject.tag }}</span></span>
+              <span class="k">base</span><span v-if="journey.base">{{ journey.base.repo }}@{{ journey.base.ref }} <span class="ds-mono">{{ shortCommit(journey.base.commit) }}</span></span><span v-else class="muted">none</span>
+              <span class="k">destination</span><span v-if="journey.destination">{{ destinationLabel(journey.destination) }} <span class="ds-mono">{{ shortCommit(journey.destination.commit) }}</span></span><span v-else class="muted">none</span>
+              <span class="k">focus</span><span>stage {{ journey.focus.stage }}<template v-if="journey.focus.jobId"> · job {{ journey.focus.jobId }}</template><template v-if="journey.focus.pipeline"> · pipeline {{ journey.focus.pipeline }}</template></span>
+              <span class="k">complete</span><span>{{ journey.complete ? "yes" : "no" }}<template v-if="journey.truncated"> · truncated</template> · {{ gaps.length }} gap(s)</span>
+            </div>
+          </EvaCard>
+        </EvaSection>
+
+        <JourneyReport :journey="journey" />
+      </template>
+
+      <EvaSection v-if="!hasSubject" title="Choose a dataset revision">
+        <EvaAlert v-if="reposErr" tone="critical" title="repositories">{{ reposErr }}</EvaAlert>
+        <p class="muted">Pick a repository branch to open its nine-stage investigation journey, or enter a <span class="ds-mono">repo@ref</span> above.</p>
+        <EvaCard v-for="r in repos" :key="r.name" :title="r.name" dense>
+          <div class="ds-actions">
+            <a v-for="b in repoBranchLinks(r)" :key="b.label" class="pill link" :href="b.href">investigate {{ r.name }}@{{ b.label }}</a>
+            <a v-for="b in repoBranchLinks(r)" :key="'d-' + b.label" class="pill link" :href="b.datasetHref">browse {{ b.label }}</a>
+          </div>
+        </EvaCard>
+        <p v-if="!repos.length && !reposErr" class="muted">no repositories yet — create one or publish data first.</p>
+      </EvaSection>
+    </div>
+  `,
+};

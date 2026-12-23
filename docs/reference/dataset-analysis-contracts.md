@@ -1,7 +1,7 @@
 # Dataset analysis and trace JSON contracts
 
-This page locks the machine-readable contract for the four read-only
-dataset provenance commands and their daemon endpoints:
+This page locks the machine-readable contract for the read-only dataset
+provenance commands and their daemon endpoints:
 
 | Command | API endpoint | Go document | Schema version |
 |---|---|---|---|
@@ -9,6 +9,7 @@ dataset provenance commands and their daemon endpoints:
 | `sandman lineage <repo@rev>` | `GET /api/v1/datasets/lineage` | `client.DatasetLineage` | `1` (`client.DatasetAnalysisSchemaVersion`) |
 | `sandman impact <repo@rev>` | `GET /api/v1/datasets/impact` | `client.DatasetImpact` | `1` (`client.DatasetAnalysisSchemaVersion`) |
 | `sandman trace <repo>@<rev>:<path>` | `GET /api/v1/datasets/trace` | `client.DatasetTrace` | `1` (`client.TraceSchemaVersion`) |
+| `sandman investigate <repo@rev>` | `GET /api/v1/datasets/journey` | `client.DatasetJourney` | `1` (`client.DatasetJourneySchemaVersion`) |
 
 They share the product JSON conventions in [json-contracts.md](json-contracts.md):
 one indented JSON document on stdout for `--json`, errors as a single error
@@ -17,7 +18,7 @@ deterministic output, and secret redaction. Human output and `--json` render
 the same report value returned by the daemon; non-JSON output is not a
 scripting interface.
 
-All four commands and endpoints are read-only GETs. They never create
+All five commands and endpoints are read-only GETs. They never create
 commits, branches, or jobs, never mutate manifests, and never run retention.
 
 ## Revision references

@@ -1232,7 +1232,35 @@ async function exerciseDashboardFlow(cdp, sessionId, deadline, port, baseURL) {
   assertIncludes(compare.changedFiles, "modified", "Compare changed files status");
   a11y.push(await assertViewAccessibility(cdp, sessionId, "dataset Compare tab"));
 
-  return { fixture, flow, pipelineDetail, jobDetail, browse, preview, compare, a11y };
+  const investigateHref = `#/investigate/${encodeURIComponent(f.datasetRepo)}/${encodeURIComponent(f.datasetRef)}`;
+  const investigateNav = await cdp.send("Page.navigate", { url: baseURL + "/" + investigateHref }, sessionId);
+  if (investigateNav.errorText) throw new Error(`investigation navigation failed: ${investigateNav.errorText}`);
+  const investigation = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const cards = Array.from(document.querySelectorAll(".journey-stages [data-stage]"));
+          const hrefs = Array.from(document.querySelectorAll("main a[href]")).map((a) => a.getAttribute("href") || "");
+          const evidence = Array.from(document.querySelectorAll('main a[target="_blank"]')).filter((a) => /^\\/api\\/v1\\//.test(a.getAttribute("href") || ""));
+          const text = (document.querySelector("main")?.innerText || "").replace(/\\s+/g, " ").trim();
+          const ready = location.hash === ${JSON.stringify(investigateHref)} &&
+            cards.length === 9 &&
+            cards.some((c) => c.dataset.stage === "dataset") &&
+            hrefs.includes(${JSON.stringify(datasetBrowseHref)}) &&
+            evidence.length > 0 &&
+            text.includes(${JSON.stringify(f.datasetRepo + "@" + f.datasetRef)});
+          return { ready, stages: cards.map((c) => c.dataset.stage), hrefs: hrefs.slice(0, 20), evidence: evidence.length, text: text.slice(0, 500) };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "dataset investigation journey view",
+  );
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "dataset Investigation view"));
+  return { fixture, flow, pipelineDetail, jobDetail, browse, preview, compare, investigation, a11y };
 }
 
 // exerciseRevisionComparisonFlow re-selects the comparison revisions through
@@ -2222,7 +2250,7 @@ async function runSmoke(opts) {
       const mainText = main ? main.textContent.replace(/\\s+/g, " ").trim() : "";
       const footer = app.querySelector("footer.foot");
       const footerText = footer ? footer.textContent.replace(/\\s+/g, " ").trim() : "";
-      const ready = Boolean(header) && nav.length === 5 && mainText.includes("no pipelines yet") && footerText.includes("LIVE") && footerText.includes(${JSON.stringify(buildLabel)}) && document.fonts.status === "loaded";
+      const ready = Boolean(header) && nav.length === 6 && mainText.toLowerCase().includes("choose a dataset revision") && footerText.includes("LIVE") && footerText.includes(${JSON.stringify(buildLabel)}) && document.fonts.status === "loaded";
       return { ready, nav, mainText: mainText.slice(0, 200), footerText: footerText.slice(0, 240), fontsStatus: document.fonts.status, href: location.href };
     })()`;
 
@@ -2235,7 +2263,7 @@ async function runSmoke(opts) {
       "dashboard DOM mount and local API render",
     );
 
-    const expectedTabs = ["Flow", "DAG", "Attention", "Jobs", "Fleet"];
+    const expectedTabs = ["Investigate", "Flow", "DAG", "Attention", "Jobs", "Fleet"];
     for (const tab of expectedTabs) {
       if (!dom.nav.includes(tab)) throw new Error(`dashboard nav missing tab ${tab}: ${JSON.stringify(dom.nav)}`);
     }

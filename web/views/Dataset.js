@@ -17,7 +17,10 @@ import {
   promotionCliCommand,
   comparisonQueryPath,
   comparisonModel,
+  investigateHref,
+  journeyQueryPath,
 } from "../dataset.js";
+import JourneyReport from "./JourneyReport.js";
 import {
   EvaAlert,
   EvaButton,
@@ -324,7 +327,7 @@ const PlanDetails = {
 
 export default {
   name: "Dataset",
-  components: { EvaAlert, EvaButton, EvaCard, EvaSection, EvaStat, EvaStatus, EvaTable, EvaTabs, PlanDetails },
+  components: { EvaAlert, EvaButton, EvaCard, EvaSection, EvaStat, EvaStatus, EvaTable, EvaTabs, PlanDetails, JourneyReport },
   props: {
     repo: { type: String, required: true },
     revision: { type: String, required: true },
@@ -342,6 +345,8 @@ export default {
 
     overview: null,
     overviewErr: "",
+    journey: null,
+    journeyErr: "",
 
     browseColumns: FILE_COLUMNS,
     changeColumns: CHANGE_COLUMNS,
@@ -548,6 +553,7 @@ export default {
     resetTabState() {
       this.overview = null;
       this.overviewErr = "";
+      this.journey = null; this.journeyErr = "";
       this.files = null; this.filesErr = "";
       this.file = null; this.fileErr = "";
       this.compare = null; this.compareReview = null; this.compareErr = "";
@@ -600,8 +606,21 @@ export default {
         this.overviewErr = String(e.message || e);
       }
     },
+    async loadJourney(s) {
+      try {
+        const data = await api(journeyQueryPath({ repo: this.repo, ref: this.revision }));
+        if (s !== this.seq) return;
+        this.journey = data;
+        this.journeyErr = "";
+      } catch (e) {
+        if (s !== this.seq) return;
+        this.journey = null;
+        this.journeyErr = String(e.message || e);
+      }
+    },
     async loadTab(s) {
       switch (this.tab) {
+        case "investigation": await this.loadJourney(s); break;
         case "browse": await this.loadFiles(s); break;
         case "preview": await this.loadPreview(s); break;
         case "compare": await this.loadCompare(s); break;
@@ -631,6 +650,7 @@ export default {
       window.location.hash = datasetHref(repo, ref, "browse");
     },
     hrefFor(repo, ref, tab) { return datasetHref(repo, ref, tab || this.tab); },
+    investigationHref() { return investigateHref(this.repo, this.revision); },
     fileHref(path, rev) { return datasetFileHref(this.repo, this.revision, path, rev); },
     fmtBytes(n) { return formatBytes(n); },
     shortHashH(h) { return shortHash(h); },
@@ -1178,7 +1198,7 @@ export default {
   template: `
     <div>
       <div class="breadcrumb">
-        <a href="#/flow">flow</a> / <a href="#/jobs">jobs</a> / dataset
+        <a href="#/investigate">investigate</a> / <a href="#/flow">flow</a> / <a href="#/jobs">jobs</a> / dataset
         <b>{{ repo }}@{{ ref }}</b>
       </div>
 
@@ -1187,6 +1207,7 @@ export default {
         <span class="muted">@</span>
         <input class="ds-input" v-model="revisionRef" placeholder="ref" aria-label="revision">
         <EvaButton size="sm" tone="amber" type="submit">go</EvaButton>
+        <a class="pill link" :href="investigationHref()">investigate journey</a>
         <template v-if="overview">
           <a v-if="overview.commit.parentId" class="pill link" :href="hrefFor(overview.revision.repo, overview.commit.parentId, tab)">prev revision</a>
           <a v-if="overview.revision.kind !== 'branch' && overview.revision.branch" class="pill link" :href="hrefFor(overview.revision.repo, overview.revision.branch, tab)">branch head</a>
@@ -1227,6 +1248,17 @@ export default {
         </EvaSection>
 
         <EvaTabs :model-value="tab" :items="tabItems" aria-label="dataset views" @update:modelValue="goTab">
+          <!-- Investigation -->
+          <div v-if="tab === 'investigation'">
+            <EvaSection title="Investigation journey">
+              <template #actions>
+                <a class="pill link" :href="investigationHref()">open full investigation</a>
+              </template>
+              <EvaAlert v-if="journeyErr" tone="critical" title="investigation">{{ journeyErr }}</EvaAlert>
+              <p v-if="!journey && !journeyErr" class="muted">loading investigation journey…</p>
+              <JourneyReport :journey="journey" />
+            </EvaSection>
+          </div>
           <!-- Browse -->
           <div v-if="tab === 'browse'">
             <EvaSection title="Browse files">

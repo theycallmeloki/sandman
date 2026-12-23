@@ -4,8 +4,11 @@ Status: Stable — current browser exploration and promotion/rollback page
 contract; daemon authentication applies, while complete per-resource RBAC
 route checks remain partial.
 
-The dataset page is the Sandman Console's browser-based workflow for exploring one
-immutable dataset revision and, when authorized, promoting or rolling it back.
+The Sandman Console opens on the dataset investigation journey (`#/investigate`),
+the primary browser workflow for exploring one immutable dataset revision across
+the fixed nine journey stages with evidence targets and links to dataset, job,
+pipeline, and console pages. The dataset page is the focused revision workflow
+for browsing, comparing, and, when authorized, promoting or rolling it back.
 It is read-only except for the guarded `POST /api/v1/promotions` apply action.
 This guide covers how to use the page and its underlying APIs, the bounds that
 keep every view cheap, and the safety and accessibility behavior operators can
@@ -15,6 +18,14 @@ rely on. The exact wire contracts are in
 [dataset-profiling.md](../reference/dataset-profiling.md).
 
 ## Opening the page
+
+The primary landing `#/investigate` lists available repositories/branches when no
+revision is selected and otherwise renders the journey for
+`#/investigate/<repo>/<ref>` (optional `base`, `destination`, `job`, and
+`pipeline` query inputs). Missing revisions show a graceful 404 notice with the
+revision form still usable, and gaps/truncation are always visible. Every
+dataset page also carries an **Investigation** tab and an `investigate journey`
+link back to the primary view.
 
 Serve the Sandman Console from the Sandman daemon (`GET /` serves the Sandman
 Console, `/ui/*` its assets) and open a revision deep link:
@@ -26,8 +37,9 @@ http://<daemon-host>:<port>/#/datasets/<repo>/<ref>/<tab>
 - `repo` and `ref` are URL-encoded. `ref` follows the shared deterministic
   resolution order: 16-hex commit id, branch head, scoped `<repo>@<rev>` tag,
   then global `<rev>` tag. A commit-id-shaped ref never falls back to a branch.
-- `tab` is one of `browse`, `preview`, `compare`, `lineage`, `quality`,
-  `history`, `consumers`, `promote`, `rollback`. Unknown tabs open `browse`.
+- `tab` is one of `investigation`, `browse`, `preview`, `compare`, `lineage`,
+  `quality`, `history`, `consumers`, `promote`, `rollback`. Unknown tabs open
+  `browse`.
 - Query state is preserved in the hash for reloads and sharing:
   `prefix`, `sort`, `offset`, `limit`, `path`, `rev`, `from`, `to`,
   `destination`, `coffset`, and `hoffset`. Clicking a file in Browse opens the

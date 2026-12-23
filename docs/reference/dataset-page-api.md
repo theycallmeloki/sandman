@@ -5,9 +5,11 @@ Status: Stable — current schema version 1 contract, implemented. Read-only end
 (`api_dataset_pages.go`, `client/dataset_pages.go`) and bounded `/file`
 preview/metadata for text, Markdown, CSV/TSV, JSON/JSONL, images, PDF,
 Parquet, and manifests (`api_dataset_preview.go`, `client/dataset_preview.go`).
-The routed `web/views/Dataset.js` page implements the Browse, Preview, Compare,
-Lineage, Quality, History, Consumers, Promote, and Rollback tabs with hash
-query state (`web/dataset.js`). Dataset contract
+The routed `web/views/Dataset.js` page implements the Investigation, Browse,
+Preview, Compare, Lineage, Quality, History, Consumers, Promote, and Rollback
+tabs with hash query state (`web/dataset.js`); the Console's primary `#/investigate`
+route and a shared journey report component make the dataset investigation the
+first browser experience. Dataset contract
 storage is implemented (`internal/contracts`, `api_contracts.go`): `/quality`
 and `/overview` expose the revision's effective selector bindings and stored
 contract/drift evaluation records, and full drift reports are retrieved from
@@ -30,8 +32,8 @@ Related: [`dataset-exploration.md`](../guides/dataset-exploration.md),
 
 This document defines the read APIs and UI layout needed for a dataset page:
 revision overview metadata, files, changed files, quality, and consumers,
-plus the tabs Browse, Preview, Compare, Lineage, Quality, History, Consumers,
-Promote, and Rollback. Existing read-only analysis endpoints (`/datasets/diff`,
+plus the tabs Investigation, Browse, Preview, Compare, Lineage, Quality,
+History, Consumers, Promote, and Rollback. Existing read-only analysis endpoints (`/datasets/diff`,
 `/datasets/lineage`, `/datasets/impact`, `/datasets/trace`), quality reports,
 and promotion plan/apply contracts remain authoritative and are reused; the
 page APIs below add bounded, composable views over the same durable evidence.
@@ -63,7 +65,11 @@ page APIs below add bounded, composable views over the same durable evidence.
   hash routes. Repeated requests over unchanged state are byte-identical.
   Validation errors return `400`, unknown repositories/revisions `404`, and
   the route inherits the daemon's configured authentication middleware
-  (`401 unauthorized` / `403 forbidden`).
+  (`401 unauthorized` / `403 forbidden`). The CLI exposes the same document as
+  `sandman investigate <repo@rev>` (text and `--json`), including stage gaps,
+  truncation, evidence targets, and console links. The Console's primary
+  landing `#/investigate` and each dataset page's Investigation tab render the
+  journey with working navigation/evidence links and graceful 404/gap states.
 - **Read-only page APIs.** Every `GET /api/v1/datasets/...` endpoint listed
   here is read-only and never creates commits, branches, jobs, manifests,
   events, evaluations, or promotions. Compute-on-read derivations are
@@ -675,9 +681,9 @@ patterns (`web/app.js`):
 
 - Routes: `#/datasets/{repo}/{ref}` for the page (ref URL-encoded; supports
   branch/tag/commit); the active tab is encoded in the hash path or query
-  (`#/datasets/{repo}/{ref}/{tab}` with `tab` one of `browse`, `preview`,
-  `compare`, `lineage`, `quality`, `history`, `consumers`, `promote`,
-  `rollback`), and the selected file/base/compare revision are query state so
+  (`#/datasets/{repo}/{ref}/{tab}` with `tab` one of `investigation`,
+  `browse`, `preview`, `compare`, `lineage`, `quality`, `history`, `consumers`,
+  `promote`, `rollback`), and the selected file/base/compare revision are query state so
   reload/deep links preserve context. Unknown routes keep the existing
   "unknown route" behavior.
 - **Header:** breadcrumb/back link, repository + revision selector with

@@ -447,3 +447,13 @@ select.filter:focus { outline: none; border-color: var(--accent-dim); }
 .ds-filelist { font-size: 11px; margin-top: 2px; }
 .ds-jobs { margin-top: 6px; font-size: 12px; }
 .ds-plan > * { margin-top: 12px; }
+
+/* ---- dataset investigation journey ---- */
+.journey-stages { display: flex; flex-direction: column; gap: 12px; }
+.journey-summary { margin: 0 0 8px; font-size: 13px; }
+.journey-line { margin: 4px 0; font-size: 12px; overflow-wrap: anywhere; }
+.journey-counts { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.journey-label { margin: 8px 0 4px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
+.journey-list { margin: 0; padding-left: 18px; font-size: 12px; }
+.journey-list li { margin: 3px 0; overflow-wrap: anywhere; }
+.journey-truncated { color: var(--recovered); font-size: 12px; }

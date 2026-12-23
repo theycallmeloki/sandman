@@ -21,8 +21,14 @@ import Pipeline from "./views/Pipeline.js";
 import Job from "./views/Job.js";
 import Datum from "./views/Datum.js";
 import Dataset from "./views/Dataset.js";
+import Investigation from "./views/Investigation.js";
 import * as shared from "./shared.js";
-import { DATASET_ROUTE_RE, datasetComponentProps } from "./dataset.js";
+import {
+  DATASET_ROUTE_RE,
+  datasetComponentProps,
+  INVESTIGATE_ROUTE_RE,
+  investigateComponentProps,
+} from "./dataset.js";
 
 // reactive at module scope: onHash mutates it OUTSIDE the component, so
 // it must be a Vue reactive proxy itself — a plain object would be
@@ -43,6 +49,8 @@ function onHash() {
 }
 
 const routes = [
+  { re: INVESTIGATE_ROUTE_RE,
+    view: Investigation, props: investigateComponentProps },
   { re: DATASET_ROUTE_RE,
     view: Dataset, props: datasetComponentProps },
   { re: /^#\/pipelines\/([^/]+)\/jobs\/([^/]+)\/datums\/([^/]+)$/,
@@ -61,12 +69,13 @@ const routes = [
     view: Flow, props: () => ({}) },
   { re: /^#\/dag$/,
     view: DAG, props: () => ({}) },
-  // bare "#/" (fresh tab, old bookmark) falls back to the flow view
+  // bare "#/" (fresh tab, old bookmark) opens the primary investigation flow
   { re: /^#\/?$/,
-    view: Flow, props: () => ({}) },
+    view: Investigation, props: () => ({ repo: "", revision: "", qs: "" }) },
 ];
 
 const tabs = [
+  { id: "investigation", hash: "#/investigate", label: "Investigate" },
   { id: "flow", hash: "#/flow", label: "Flow" },
   { id: "dag", hash: "#/dag", label: "DAG" },
   { id: "attention", hash: "#/attention", label: "Attention" },
@@ -74,7 +83,7 @@ const tabs = [
   { id: "fleet", hash: "#/fleet", label: "Fleet" },
 ];
 
-const viewTab = { Flow: "flow", DAG: "dag", Attention: "attention", Jobs: "jobs", Fleet: "fleet" };
+const viewTab = { Investigation: "investigation", Flow: "flow", DAG: "dag", Attention: "attention", Jobs: "jobs", Fleet: "fleet" };
 
 const app = createApp({
   data: () => ({ state, tabs, version: "", clock: "", pulse: { running: 0, queued: 0, failure: 0, attention: 0 } }),
@@ -126,7 +135,7 @@ const app = createApp({
   },
   template: `
     <header class="top">
-      <h1><a href="#/flow">Sandman Console</a></h1>
+      <h1><a href="#/investigate">Sandman Console</a></h1>
       <nav class="tabs">
         <a v-for="t in tabs" :key="t.id" :href="t.hash" :class="{ active: tab === t.id }">
           {{ t.label }}

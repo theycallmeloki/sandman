@@ -1,9 +1,20 @@
-# Dataset analysis: diff, lineage, and impact
+# Dataset analysis: investigate, diff, lineage, and impact
 
-Status: Stable — current read-only dataset diff, lineage, and impact contract.
+Status: Stable — current read-only dataset investigation, diff, lineage, and impact contract.
 
-Three read-only commands answer dataset questions from the durable
+Four read-only commands answer dataset questions from the durable
 control-plane state:
+
+- `sandman investigate <repo@rev>` renders the fixed nine-stage dataset
+  investigation journey (dataset, revision, job, inputs, pipeline, quality,
+  comparison, promotion, recovery_rollback) with closed statuses, counts,
+  reasons, explicit gaps, evidence targets, and console links. `--base`,
+  `--destination`, `--job`, and `--pipeline` select comparison/focus context;
+  bounds follow the journey API (`--jobs-limit`, `--evaluations-limit`,
+  `--max-files`, `--max-rows`, `--max-bytes`). `--json` emits
+  `client.DatasetJourney` (`client.DatasetJourneySchemaVersion`). Missing or
+  bounded evidence is reported in `gaps`/`truncated` and never converted to
+  `ok`.
 
 - `sandman diff <repo@v1> <repo@v2>` compares two dataset revisions —
   added, modified, and deleted paths with sizes and content hashes.
@@ -13,7 +24,7 @@ control-plane state:
 - `sandman impact <repo@rev>` reports the downstream pipelines, branches,
   and jobs affected by a revision, including transitive dependencies.
 
-All three commands issue GET requests only. They never create commits or
+All four commands issue GET requests only. They never create commits or
 branches, run jobs, or mutate manifests. Human output and `--json` render
 the same report value returned by the daemon. The shared JSON conventions
 (one document per success, stderr error envelope, exit codes, stable field
@@ -264,13 +275,14 @@ pipeline records without an input definition are skipped with a warning.
 ## API endpoints
 
 The CLI wraps these read-only endpoints; the client exposes them as
-`DatasetDiff`, `DatasetLineage`, and `DatasetImpact`.
+`DatasetJourney`, `DatasetDiff`, `DatasetLineage`, and `DatasetImpact`.
 
 | Endpoint | Query parameters | Client |
 |---|---|---|
 | `GET /api/v1/datasets/diff` | `fromRepo`, `fromRef`, `toRepo`, `toRef`, optional `limit`, `offset` | `Client.DatasetDiff` |
 | `GET /api/v1/datasets/lineage` | `repo`, `ref`, optional `filesLimit` | `Client.DatasetLineage` |
 | `GET /api/v1/datasets/impact` | `repo`, `ref`, optional `jobsLimit` | `Client.DatasetImpact` |
+| `GET /api/v1/datasets/journey` | `repo`, `ref`, optional `base`, `destination`, `job`, `pipeline`, `jobsLimit`, `evaluationsLimit`, `maxFiles`, `maxRows`, `maxBytes` | `Client.DatasetJourney` |
 
 All return one JSON document with `schemaVersion: 1`; errors use the
 standard API error shape and the CLI emits the shared JSON error envelope

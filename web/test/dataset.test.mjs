@@ -13,6 +13,14 @@ import {
   promotionPlanPayload,
   promotionApplyPayload,
   promotionCliCommand,
+  INVESTIGATE_ROUTE_RE,
+  investigateHref,
+  investigateRouteProps,
+  investigateComponentProps,
+  journeyQueryPath,
+  journeyStatusState,
+  sortedCountEntries,
+  DATASET_TABS,
 } from "../dataset.js";
 import { api, promotionPost } from "../shared.js";
 
@@ -35,6 +43,43 @@ test("dataset routes default unknown tabs to browse and preserve deep-link path 
   const file = datasetFileHref("data", "master", "nested/orders.csv", "abcdef0123456789");
   assert.equal(parseDatasetQuery(DATASET_ROUTE_RE.exec(file)[4]).path, "nested/orders.csv");
   assert.equal(encodeDatasetQuery({ path: "a b", rev: "", offset: 0 }), "path=a%20b&offset=0");
+});
+
+test("investigation route round-trips repo, encoded ref, and focus query", () => {
+  const href = investigateHref("data", "feature/one", { base: "master", destination: "data@prod", job: "job-1", pipeline: "pipe" });
+  const m = INVESTIGATE_ROUTE_RE.exec(href);
+  assert.ok(m, "route regex must match built href: " + href);
+  assert.deepEqual(investigateRouteProps(m), {
+    repo: "data",
+    ref: "feature/one",
+    qs: "base=master&destination=data%40prod&job=job-1&pipeline=pipe",
+  });
+  assert.equal(investigateHref("data", "master"), "#/investigate/data/master");
+  const query = investigateRouteProps(INVESTIGATE_ROUTE_RE.exec("#/investigate?repo=docs&ref=v1"));
+  assert.equal(query.repo, "docs");
+  assert.equal(query.ref, "v1");
+  assert.deepEqual(investigateComponentProps(INVESTIGATE_ROUTE_RE.exec("#/investigate/docs/v1?job=j1")), {
+    repo: "docs", revision: "v1", qs: "job=j1",
+  });
+  assert.equal("ref" in investigateComponentProps(INVESTIGATE_ROUTE_RE.exec("#/investigate/docs/v1")), false);
+  assert.ok(DATASET_TABS.some((t) => t.value === "investigation"), "dataset page includes an Investigation tab");
+});
+
+test("journey query path carries optional focus and only positive bounds", () => {
+  assert.equal(
+    journeyQueryPath({ repo: "data", ref: "master", base: "v1", destination: "data@prod", job: "j1", pipeline: "p", jobsLimit: 10, maxRows: 0, maxBytes: 2048 }),
+    "/datasets/journey?repo=data&ref=master&base=v1&destination=data%40prod&job=j1&pipeline=p&jobsLimit=10&maxBytes=2048",
+  );
+  assert.equal(journeyQueryPath({ repo: "data", ref: "master", jobsLimit: -1, maxFiles: "not-a-number" }), "/datasets/journey?repo=data&ref=master");
+});
+
+test("journey status vocabulary maps to Eva states and counts sort deterministically", () => {
+  assert.equal(journeyStatusState("ok"), "success");
+  assert.equal(journeyStatusState("blocked"), "failure");
+  assert.equal(journeyStatusState("attention"), "queued");
+  assert.equal(journeyStatusState("unknown"), "skipped");
+  assert.equal(journeyStatusState("not_applicable"), "stopped");
+  assert.deepEqual(sortedCountEntries({ files: 2, bytes: 9 }), [{ key: "bytes", value: 9 }, { key: "files", value: 2 }]);
 });
 
 test("dataset component binding renames the revision prop off Vue's reserved ref key", () => {
