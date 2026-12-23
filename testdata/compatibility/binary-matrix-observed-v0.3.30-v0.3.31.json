@@ -1,6 +1,6 @@
 {
   "format": "sandman-binary-matrix-observation",
-  "version": 1,
+  "version": 2,
   "documentation": "docs/contributing/compatibility-binary-matrix.md",
   "provenance": "Observed from executing scripts/compat-matrix.sh against the pinned v0.3.30/v0.3.31 release assets on linux-amd64 with Docker alpine:latest locally available. Case outcomes are reproducible assertions; timing metrics are single-run observations from this host and are not thresholds.",
   "observedAt": "2026-12-19T08:38:29Z",
@@ -60,7 +60,6 @@
     {
       "id": "prev-cli-version-current-daemon",
       "caseGroup": "previous-cli-current-daemon",
-      "bead": "sandman-xix",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -68,7 +67,6 @@
     {
       "id": "prev-cli-capabilities-current-daemon",
       "caseGroup": "previous-cli-current-daemon",
-      "bead": "sandman-xix",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -76,7 +74,6 @@
     {
       "id": "prev-cli-repo-commit-file-current-daemon",
       "caseGroup": "previous-cli-current-daemon",
-      "bead": "sandman-xix",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -84,7 +81,6 @@
     {
       "id": "prev-cli-tag-secret-current-daemon",
       "caseGroup": "previous-cli-current-daemon",
-      "bead": "sandman-xix",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -92,7 +88,6 @@
     {
       "id": "prev-cli-status-ps-current-daemon",
       "caseGroup": "previous-cli-current-daemon",
-      "bead": "sandman-xix",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -100,7 +95,6 @@
     {
       "id": "prev-cli-promotion-plan-current-daemon",
       "caseGroup": "previous-cli-current-daemon",
-      "bead": "sandman-xix",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -108,7 +102,6 @@
     {
       "id": "prev-cli-backup-verify-current-daemon",
       "caseGroup": "previous-cli-current-daemon",
-      "bead": "sandman-xix",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -116,7 +109,6 @@
     {
       "id": "prev-cli-missing-repo-error-current-daemon",
       "caseGroup": "previous-cli-current-daemon",
-      "bead": "sandman-xix",
       "expectedOutcome": "fail",
       "outcome": "fail",
       "matched": true
@@ -124,7 +116,6 @@
     {
       "id": "prev-cli-missing-job-error-current-daemon",
       "caseGroup": "previous-cli-current-daemon",
-      "bead": "sandman-xix",
       "expectedOutcome": "fail",
       "outcome": "fail",
       "matched": true
@@ -132,7 +123,6 @@
     {
       "id": "prev-cli-override-flags-unavailable",
       "caseGroup": "previous-cli-current-daemon",
-      "bead": "sandman-xix",
       "expectedOutcome": "unsupported",
       "outcome": "unsupported",
       "matched": true
@@ -140,7 +130,6 @@
     {
       "id": "cur-cli-version-prev-daemon",
       "caseGroup": "current-cli-previous-daemon",
-      "bead": "sandman-ajr",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -148,7 +137,6 @@
     {
       "id": "cur-cli-capabilities-prev-daemon",
       "caseGroup": "current-cli-previous-daemon",
-      "bead": "sandman-ajr",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -156,7 +144,6 @@
     {
       "id": "cur-cli-repo-commit-file-prev-daemon",
       "caseGroup": "current-cli-previous-daemon",
-      "bead": "sandman-ajr",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -164,7 +151,6 @@
     {
       "id": "cur-cli-status-ps-prev-daemon",
       "caseGroup": "current-cli-previous-daemon",
-      "bead": "sandman-ajr",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -172,7 +158,6 @@
     {
       "id": "cur-cli-promotion-plan-legacy-response-prev-daemon",
       "caseGroup": "current-cli-previous-daemon",
-      "bead": "sandman-ajr",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -180,7 +165,6 @@
     {
       "id": "cur-cli-promotion-apply-prev-daemon",
       "caseGroup": "current-cli-previous-daemon",
-      "bead": "sandman-ajr",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -188,7 +172,6 @@
     {
       "id": "cur-cli-backup-verify-prev-daemon",
       "caseGroup": "current-cli-previous-daemon",
-      "bead": "sandman-ajr",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -196,7 +179,6 @@
     {
       "id": "cur-cli-missing-job-error-prev-daemon",
       "caseGroup": "current-cli-previous-daemon",
-      "bead": "sandman-ajr",
       "expectedOutcome": "fail",
       "outcome": "fail",
       "matched": true
@@ -204,7 +186,6 @@
     {
       "id": "cur-cli-promotion-override-plan-prev-daemon",
       "caseGroup": "current-cli-previous-daemon",
-      "bead": "sandman-ajr",
       "expectedOutcome": "fail",
       "outcome": "fail",
       "matched": true
@@ -212,7 +193,6 @@
     {
       "id": "cur-cli-promotion-override-apply-prev-daemon",
       "caseGroup": "current-cli-previous-daemon",
-      "bead": "sandman-ajr",
       "expectedOutcome": "fail",
       "outcome": "fail",
       "matched": true
@@ -220,7 +200,6 @@
     {
       "id": "cur-cli-absent-capabilities-endpoint-prev-daemon",
       "caseGroup": "current-cli-previous-daemon",
-      "bead": "sandman-ajr",
       "expectedOutcome": "unsupported",
       "outcome": "unsupported",
       "matched": true
@@ -228,7 +207,6 @@
     {
       "id": "prev-worker-current-daemon-register",
       "caseGroup": "previous-worker-current-daemon",
-      "bead": "sandman-4nk",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -236,7 +214,6 @@
     {
       "id": "prev-worker-current-daemon-legacy-registration",
       "caseGroup": "previous-worker-current-daemon",
-      "bead": "sandman-4nk",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -244,7 +221,6 @@
     {
       "id": "prev-worker-current-daemon-placement-execution",
       "caseGroup": "previous-worker-current-daemon",
-      "bead": "sandman-4nk",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -252,7 +228,6 @@
     {
       "id": "prev-worker-current-daemon-cancel-retry",
       "caseGroup": "previous-worker-current-daemon",
-      "bead": "sandman-4nk",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -260,7 +235,6 @@
     {
       "id": "cur-worker-prev-daemon-register",
       "caseGroup": "current-worker-previous-daemon",
-      "bead": "sandman-ihj",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -268,7 +242,6 @@
     {
       "id": "cur-worker-prev-daemon-placement-execution",
       "caseGroup": "current-worker-previous-daemon",
-      "bead": "sandman-ihj",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -276,7 +249,6 @@
     {
       "id": "cur-worker-prev-daemon-refuse-protocol",
       "caseGroup": "current-worker-previous-daemon",
-      "bead": "sandman-ihj",
       "expectedOutcome": "fail",
       "outcome": "fail",
       "matched": true
@@ -284,7 +256,6 @@
     {
       "id": "cur-worker-prev-daemon-refuse-major",
       "caseGroup": "current-worker-previous-daemon",
-      "bead": "sandman-ihj",
       "expectedOutcome": "fail",
       "outcome": "fail",
       "matched": true
@@ -292,7 +263,6 @@
     {
       "id": "mixed-fleet-registration",
       "caseGroup": "mixed-fleet-rolling-upgrade",
-      "bead": "sandman-837",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -300,7 +270,6 @@
     {
       "id": "rolling-wait-drain-active-job",
       "caseGroup": "mixed-fleet-rolling-upgrade",
-      "bead": "sandman-837",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -308,7 +277,6 @@
     {
       "id": "rolling-cancel-active-job-retry",
       "caseGroup": "mixed-fleet-rolling-upgrade",
-      "bead": "sandman-837",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -316,7 +284,6 @@
     {
       "id": "rolling-fleet-convergence",
       "caseGroup": "mixed-fleet-rolling-upgrade",
-      "bead": "sandman-837",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -324,7 +291,6 @@
     {
       "id": "rolling-job-accounting-no-loss-duplication",
       "caseGroup": "mixed-fleet-rolling-upgrade",
-      "bead": "sandman-837",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -332,7 +298,6 @@
     {
       "id": "prev-state-current-migrate-start",
       "caseGroup": "previous-state-backup-current-daemon",
-      "bead": "sandman-z0f",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -340,7 +305,6 @@
     {
       "id": "prev-state-current-execute",
       "caseGroup": "previous-state-backup-current-daemon",
-      "bead": "sandman-z0f",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -348,7 +312,6 @@
     {
       "id": "prev-backup-current-verify-restore-drill",
       "caseGroup": "previous-state-backup-current-daemon",
-      "bead": "sandman-z0f",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -356,7 +319,6 @@
     {
       "id": "prev-backup-current-restored-execute",
       "caseGroup": "previous-state-backup-current-daemon",
-      "bead": "sandman-z0f",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -364,7 +326,6 @@
     {
       "id": "supported-rollback-pre-upgrade-backup-prev-binary",
       "caseGroup": "current-state-backup-previous-binary",
-      "bead": "sandman-1hh",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -372,7 +333,6 @@
     {
       "id": "current-state-prev-binary-supported-start",
       "caseGroup": "current-state-backup-previous-binary",
-      "bead": "sandman-1hh",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -380,7 +340,6 @@
     {
       "id": "current-state-prev-binary-execute",
       "caseGroup": "current-state-backup-previous-binary",
-      "bead": "sandman-1hh",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -388,7 +347,6 @@
     {
       "id": "current-backup-prev-binary-verify-restore",
       "caseGroup": "current-state-backup-previous-binary",
-      "bead": "sandman-1hh",
       "expectedOutcome": "pass",
       "outcome": "pass",
       "matched": true
@@ -396,7 +354,6 @@
     {
       "id": "current-state-prev-binary-refuses-newer-registry",
       "caseGroup": "current-state-backup-previous-binary",
-      "bead": "sandman-1hh",
       "expectedOutcome": "fail",
       "outcome": "fail",
       "matched": true

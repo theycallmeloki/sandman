@@ -159,12 +159,14 @@ every rename:
   fields, testdata, test assertions, and docs atomically. When
   `docs/qualification-registry.json` or its paths change, regenerate
   `docs/qualification-matrix.json`/`.md` and pass
-  `scripts/qualification-matrix.sh --check`. The compatibility matrix now
-  emits `caseGroup` additively and reads historical bead-only results through
-  the deterministic mapping; removing the temporary `"bead"` field must update
-  `scripts/lib/compat/results.sh`, `scripts/compat-verified-combinations.sh`,
-  the matrix and self-tests, testdata, and
-  [`compatibility-binary-matrix.md`](contributing/compatibility-binary-matrix.md) together.
+  `scripts/qualification-matrix.sh --check`. The compatibility matrix emits
+  schema version `2` with `caseGroup` and no `bead` field; historical version
+  `1` bead-only results remain readable through the deterministic mapping in
+  `scripts/lib/compat/results.sh` and
+  `scripts/compat-verified-combinations.sh`, while schema version `2` rejects
+  any `bead` field. Keep testdata and
+  [`compatibility-binary-matrix.md`](contributing/compatibility-binary-matrix.md)
+  aligned with that behavior.
 - **Benchmarks and budgets:** rename the benchmark function, workloads,
   artifact filenames, budget YAML (`scripts/benchmark-budgets/*.yaml`),
   scripts, docs, and anchors together; preserve date/commit/toolchain
@@ -220,7 +222,6 @@ endpoints, personal data, or private tracker identifiers.
 
 | Term | Path/scope | Reason | Owner | Removal condition |
 | --- | --- | --- | --- | --- |
-| `"bead"` compatibility-matrix field | `scripts/lib/compat/results.sh`, `scripts/compat-verified-combinations.sh`, `scripts/compat-matrix-test.sh`, `testdata/compatibility/`, `docs/contributing/compatibility-binary-matrix.md` | Version `1` result documents emit both `caseGroup` and the historical `bead` field; deterministic historical readers keep bead-only result documents readable | repository maintainer | Removed with the version `2` schema migration after `caseGroup` coverage is complete |
 | Archive historical terms | `docs/audits/archive/**` | Frozen engineering evidence, not active naming | repository maintainer | Permanent (archive is exempt from active naming sweeps) |
 
 ## 7. Review checklist

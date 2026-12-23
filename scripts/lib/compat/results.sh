@@ -2,14 +2,14 @@
 # Reporting primitives for scripts/compat-matrix.sh.
 #
 # Owns case context/step/metric capture, assertion helpers, result fragments,
-# summary counters, and the version-1 result JSON document. Sourced by the
+# summary counters, and the version-2 result JSON document. Sourced by the
 # harness; defines functions and initial result state only (no traps/options).
 #
 # Each result case carries the behavior `caseGroup` (one of the seven policy
-# names) alongside the historical `bead` field. The bead -> caseGroup mapping
-# is deterministic so historical bead-only result documents remain readable.
-# Version 1 emits both fields; the atomic version 2 migration removes `bead`.
-RESULT_SCHEMA_VERSION=1
+# names). The bead -> caseGroup mapping is deterministic so historical
+# version-1 bead-only result documents remain readable; version-2 documents
+# emit `caseGroup` only and never emit `bead`.
+RESULT_SCHEMA_VERSION=2
 CASE_GROUPS=(
   previous-cli-current-daemon
   current-cli-previous-daemon
@@ -173,7 +173,6 @@ record_case_result() { # id bead dimension from to expected detail actual matche
     printf '{\n'
     printf '  "id": "%s",\n' "$id"
     printf '  "caseGroup": "%s",\n' "$group"
-    printf '  "bead": "%s",\n' "$bead"
     printf '  "dimension": "%s",\n' "$dim"
     printf '  "from": "%s",\n' "$(json_escape "$from")"
     printf '  "to": "%s",\n' "$(json_escape "$to")"

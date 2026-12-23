@@ -599,11 +599,11 @@ assert "does not accept --oldest-supported" in err("harness_fixed_retarget_oldes
 assert rc("harness_fixed_missing_fixture") == 1, err("harness_fixed_missing_fixture")
 assert "missing release fixture" in err("harness_fixed_missing_fixture")
 
-# prepare-only end-to-end result schema (version 1, caseGroup additive + bead still intact)
+# prepare-only end-to-end result schema (version 2, caseGroup only)
 assert rc("harness_prepare_moving") == 0, err("harness_prepare_moving")
 with open(os.path.join(out, "harness_moving_results.json"), encoding="utf-8") as fh:
     r = json.load(fh)
-assert r["format"] == "sandman-binary-compatibility-results" and r["version"] == 1
+assert r["format"] == "sandman-binary-compatibility-results" and r["version"] == 2
 assert r["status"] == "pass", r.get("error")
 assert r["scenario"] == "previous-release-to-current"
 assert r["selection"]["mode"] == "moving" and r["selection"]["source"] == "metadata"

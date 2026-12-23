@@ -42,7 +42,7 @@ summary = {"total": 43, "pass": 33, "fail": 8, "unsupported": 2, "matched": 43, 
 def moving_doc(scenario, prev, curr):
     return {
         "format": "sandman-binary-compatibility-results",
-        "version": 1,
+        "version": 2,
         "status": "pass",
         "generatedAt": "2026-12-22T00:00:00Z",
         "platform": "linux-amd64",
@@ -63,7 +63,6 @@ def moving_doc(scenario, prev, curr):
             {
                 "id": "sample-case",
                 "caseGroup": "previous-cli-current-daemon",
-                "bead": "sandman-xix",
             }
         ],
     }
@@ -75,7 +74,7 @@ for scenario, prev, curr in moving:
 
 baseline = {
     "format": "sandman-binary-compatibility-results",
-    "version": 1,
+    "version": 2,
     "status": "pass",
     "generatedAt": "2026-12-22T00:00:00Z",
     "platform": "linux-amd64",
@@ -96,7 +95,6 @@ baseline = {
         {
             "id": "sample-case",
             "caseGroup": "previous-cli-current-daemon",
-            "bead": "sandman-xix",
         }
     ],
 }
@@ -178,10 +176,12 @@ def mutate_active_image(doc):
 
 
 def mutate_case_historical_bead(doc):
+    doc["version"] = 1
     doc["cases"] = [{"id": "sample-case", "bead": "sandman-837"}]
 
 
 def mutate_case_group_mismatch(doc):
+    doc["version"] = 1
     doc["cases"] = [{"id": "sample-case", "caseGroup": "current-cli-previous-daemon", "bead": "sandman-xix"}]
 
 
@@ -1066,6 +1066,11 @@ schema_step = find_step("compatibility-releases.yml:released-binary-matrix", opt
 assert "compat-verified-combinations.sh check-schema" in schema_step.get("run", "")
 assert '--result "$COMPAT_RESULTS"' in schema_step.get("run", "")
 assert schema_step.get("timeout-minutes")
+validate_steps = [
+    step.get("run", "") for step in opt_in_matrix.get("steps", []) or []
+    if "sandman-binary-compatibility-results" in step.get("run", "")
+]
+assert any("result.get(\"version\") != 2" in run for run in validate_steps), validate_steps
 
 go = load("go.yml")
 correctness = go["jobs"]["correctness"]
