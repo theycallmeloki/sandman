@@ -5,10 +5,11 @@
 # summary counters, and the version-2 result JSON document. Sourced by the
 # harness; defines functions and initial result state only (no traps/options).
 #
-# Each result case carries the behavior `caseGroup` (one of the seven policy
-# names). The bead -> caseGroup mapping is deterministic so historical
-# version-1 bead-only result documents remain readable; version-2 documents
-# emit `caseGroup` only and never emit `bead`.
+# Current scenarios declare their behavior `caseGroup` (one of the seven
+# policy names) directly; ordinary execution performs no tracker lookup or
+# reconciliation. Version-2 result documents emit `caseGroup` only and never
+# emit `bead`. Historical version-1 bead -> caseGroup conversion is isolated
+# to the read-only report validator (scripts/compat-verified-combinations.sh).
 RESULT_SCHEMA_VERSION=2
 CASE_GROUPS=(
   previous-cli-current-daemon
@@ -18,15 +19,6 @@ CASE_GROUPS=(
   mixed-fleet-rolling-upgrade
   previous-state-backup-current-daemon
   current-state-backup-previous-binary
-)
-declare -A CASE_GROUP_BY_BEAD=(
-  [sandman-xix]=previous-cli-current-daemon
-  [sandman-ajr]=current-cli-previous-daemon
-  [sandman-4nk]=previous-worker-current-daemon
-  [sandman-ihj]=current-worker-previous-daemon
-  [sandman-837]=mixed-fleet-rolling-upgrade
-  [sandman-z0f]=previous-state-backup-current-daemon
-  [sandman-1hh]=current-state-backup-previous-binary
 )
 CASE_FILES=()
 CASE_INDEX=0
@@ -50,47 +42,14 @@ case_group_valid() {
   return 1
 }
 
-case_group_for_bead() { # bead
-  local bead=$1 group=${CASE_GROUP_BY_BEAD[$1]:-}
-  if [ -z "$group" ]; then
-    log "unknown compatibility case bead '${bead}'; cannot derive caseGroup"
-    return 1
-  fi
-  printf '%s' "$group"
-}
-
-result_case_group() { # caseGroup bead
-  local group=${1:-} bead=${2:-} mapped=""
-  if [ -n "$group" ] && ! case_group_valid "$group"; then
-    log "invalid compatibility caseGroup '${group}'"
-    return 1
-  fi
-  if [ -n "$bead" ]; then
-    mapped=$(case_group_for_bead "$bead") || return 1
-  fi
-  if [ -n "$group" ] && [ -n "$mapped" ] && [ "$group" != "$mapped" ]; then
-    log "caseGroup '${group}' does not match historical bead '${bead}' (${mapped})"
-    return 1
-  fi
-  if [ -z "$group" ]; then
-    group=$mapped
-  fi
-  if [ -z "$group" ]; then
-    log "case has neither caseGroup nor a mappable historical bead"
-    return 1
-  fi
-  printf '%s' "$group"
-}
-
-case_begin() { # id bead dimension from to expected detail [caseGroup]
+case_begin() { # id caseGroup dimension from to expected detail
   CASE_ID=$1
-  CASE_BEAD=$2
+  CASE_GROUP=$2
   CASE_DIM=$3
   CASE_FROM=$4
   CASE_TO=$5
   CASE_EXPECTED=$6
   CASE_DESC=$7
-  CASE_EXPLICIT_GROUP=${8:-}
   CASE_DIR="$WORK/cases/$CASE_ID"
   mkdir -p "$CASE_DIR"
   CASE_STEPS=()
@@ -102,8 +61,8 @@ case_begin() { # id bead dimension from to expected detail [caseGroup]
   LAST_OUT=""
   LAST_ERR=""
   LAST_CMD=""
-  if ! CASE_GROUP=$(result_case_group "$CASE_EXPLICIT_GROUP" "$CASE_BEAD"); then
-    fail "cannot determine compatibility caseGroup for case '${CASE_ID}' (bead '${CASE_BEAD}')"
+  if ! case_group_valid "$CASE_GROUP"; then
+    fail "invalid compatibility caseGroup '${CASE_GROUP}' for case '${CASE_ID}'"
   fi
 }
 
@@ -151,8 +110,8 @@ contains_regex() { grep -Eq -- "$2" "$1"; }
 combined_contains_fixed() { contains_fixed "$1" "$3" || contains_fixed "$2" "$3"; }
 combined_contains_regex() { contains_regex "$1" "$3" || contains_regex "$2" "$3"; }
 
-record_case_result() { # id bead dimension from to expected detail actual matched
-  local id=$1 bead=$2 dim=$3 from=$4 to=$5 expected=$6 detail=$7 actual=$8 matched=$9
+record_case_result() { # id caseGroup dimension from to expected detail actual matched
+  local id=$1 group=$2 dim=$3 from=$4 to=$5 expected=$6 detail=$7 actual=$8 matched=$9
   local frag="$WORK/results/cases/$(printf '%03d' "$CASE_INDEX")-${id}.json"
   CASE_INDEX=$((CASE_INDEX + 1))
   CASE_COUNT=$((CASE_COUNT + 1))
@@ -165,9 +124,8 @@ record_case_result() { # id bead dimension from to expected detail actual matche
     COUNT_MISMATCH=$((COUNT_MISMATCH + 1))
     log "case ${id}: expected outcome ${expected}, got ${actual} (mismatch)"
   fi
-  local group
-  if ! group=$(result_case_group "${CASE_GROUP:-}" "$bead"); then
-    fail "cannot determine caseGroup for case ${id}"
+  if ! case_group_valid "$group"; then
+    fail "invalid caseGroup for case ${id}"
   fi
   {
     printf '{\n'
@@ -234,7 +192,7 @@ case_finish() { # actual detail [matched]
   if [ -n "$CASE_DESC" ] && [ "$actual" != "$CASE_EXPECTED" ]; then
     detail="${detail} (expected: ${CASE_DESC})"
   fi
-  record_case_result "$CASE_ID" "$CASE_BEAD" "$CASE_DIM" "$CASE_FROM" "$CASE_TO" "$CASE_EXPECTED" "$detail" "$actual" "$match"
+  record_case_result "$CASE_ID" "$CASE_GROUP" "$CASE_DIM" "$CASE_FROM" "$CASE_TO" "$CASE_EXPECTED" "$detail" "$actual" "$match"
 }
 
 write_results() { # status error_message

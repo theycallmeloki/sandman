@@ -54,8 +54,7 @@ source "$lib_dir/scenarios/rollback.sh"
 for fn in \
   log fail json_escape_text json_escape json_bool emit_json_array \
   require_common_tools sha256_file clean_cli_env run_bounded \
-  case_group_valid case_group_for_bead result_case_group \
-  case_begin case_metric now_ms case_step contains_fixed contains_regex \
+  case_group_valid case_begin case_metric now_ms case_step contains_fixed contains_regex \
   combined_contains_fixed combined_contains_regex record_case_result \
   case_finish write_results file_nonempty extract_first_commit_id \
   extract_json_field_16hex fixture_expected_sha fixture_version_number \
@@ -75,6 +74,12 @@ for fn in \
   run_previous_worker_current_daemon_cases run_current_worker_previous_daemon_cases \
   run_rolling_scenarios run_state_backup_scenarios run_rollback_scenarios; do
   declare -F "$fn" >/dev/null || { echo "compat-matrix-lib-test: missing function $fn" >&2; exit 1; }
+done
+for obsolete in case_group_for_bead result_case_group; do
+  if declare -F "$obsolete" >/dev/null; then
+    echo "compat-matrix-lib-test: obsolete tracker reconciliation helper still defined: $obsolete" >&2
+    exit 1
+  fi
 done
 
 python3 - "$repo_root/testdata/compatibility/binary-matrix-observed-v0.3.30-v0.3.31.json" <<'PY'
@@ -278,19 +283,17 @@ RESULTS_TARGET="$work/out.json"
 
 step_fail() { printf 'step-out\n'; printf 'step-err\n' >&2; return 7; }
 
-[ "$(case_group_for_bead sandman-xix)" = "previous-cli-current-daemon" ]
-[ "$(case_group_for_bead sandman-837)" = "mixed-fleet-rolling-upgrade" ]
-[ "$(result_case_group "" sandman-1hh)" = "current-state-backup-previous-binary" ]
-[ "$(result_case_group mixed-fleet-rolling-upgrade sandman-837)" = "mixed-fleet-rolling-upgrade" ]
-if result_case_group previous-cli-current-daemon sandman-837 >/dev/null 2>&1; then
-  echo "result_case_group accepted a mismatched caseGroup/bead pair" >&2
+case_group_valid previous-cli-current-daemon
+case_group_valid mixed-fleet-rolling-upgrade
+if case_group_valid legacy-tracker-label >/dev/null 2>&1; then
+  echo "case_group_valid accepted a non-behavioral group label" >&2
   exit 1
 fi
-if case_group_for_bead sandman-unknown >/dev/null 2>&1; then
-  echo "case_group_for_bead accepted an unknown bead" >&2
+if case_group_valid unknown-group >/dev/null 2>&1; then
+  echo "case_group_valid accepted an unknown caseGroup" >&2
   exit 1
 fi
-case_begin "case-pass" "sandman-xix" "dim-a" "from-a" "to-a" "pass" "pass detail" "previous-cli-current-daemon"
+case_begin "case-pass" "previous-cli-current-daemon" "dim-a" "from-a" "to-a" "pass" "pass detail"
 case_step printf 'short\n'
 [ "$STEP_RC" -eq 0 ]
 case_step bash -c 'printf "%040d\n" 0'
@@ -301,11 +304,11 @@ if case_metric bad -1; then echo "metric accepted negative" >&2; exit 1; fi
 case_metric goodms 15
 case_finish "pass" "ok"
 
-case_begin "case-expected-fail" "sandman-ajr" "dim-b" "from-b" "to-b" "fail" "expected refusal"
+case_begin "case-expected-fail" "current-cli-previous-daemon" "dim-b" "from-b" "to-b" "fail" "expected refusal"
 case_step step_fail
 case_finish "fail" "explicit refusal observed"
 
-case_begin "case-mismatch" "sandman-4nk" "dim-c" "from-c" "to-c" "pass" "expected pass"
+case_begin "case-mismatch" "previous-worker-current-daemon" "dim-c" "from-c" "to-c" "pass" "expected pass"
 case_step printf 'x\n'
 case_finish "fail" "unexpected refusal"
 

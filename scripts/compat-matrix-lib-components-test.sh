@@ -502,7 +502,7 @@ if [ "$mode" = "extended" ]; then
   ACTIVE_JOBS_REASON=""
   RESULTS_TARGET="$case_dir/out.json"
 
-  case_begin "edge" "sandman-xix" "dim-edge" "from-edge" "to-edge" "pass" "edge desc" "previous-cli-current-daemon"
+  case_begin "edge" "previous-cli-current-daemon" "dim-edge" "from-edge" "to-edge" "pass" "edge desc"
   case_step bash -c 'printf "12345678"'
   case_step bash -c 'printf "123456789"'
   case_step bash -c 'printf "a\tb\001c\n"'
@@ -518,10 +518,10 @@ if [ "$mode" = "extended" ]; then
   case_metric ms 12
   case_finish "pass" "edge detail"
 
-  case_begin "unsupported-matched" "sandman-ajr" "dim-uns" "from-uns" "to-uns" "pass" "expected pass desc" "current-cli-previous-daemon"
+  case_begin "unsupported-matched" "current-cli-previous-daemon" "dim-uns" "from-uns" "to-uns" "pass" "expected pass desc"
   case_finish "unsupported" "precondition missing" "true"
 
-  case_begin "forced-mismatch" "sandman-4nk" "dim-mis" "from-mis" "to-mis" "fail" "expected refusal desc" "previous-worker-current-daemon"
+  case_begin "forced-mismatch" "previous-worker-current-daemon" "dim-mis" "from-mis" "to-mis" "fail" "expected refusal desc"
   case_finish "fail" "forced false" "false"
 
   [ "$CASE_COUNT" -eq 3 ]
@@ -1061,7 +1061,7 @@ PY
   http)
     addr=$1
     server_dir=$2
-    case_begin "http-case" "sandman-xix" "dim-http" "from-http" "to-http" "pass" "http helper exercise"
+    case_begin "http-case" "previous-cli-current-daemon" "dim-http" "from-http" "to-http" "pass" "http helper exercise"
     host_json=$(host_list_json "$addr")
     printf '%s' "$host_json" | grep -Fq '"name":"h1"' || die "host_list_json h1"
     host_registered "$addr" h1 || die "host_registered h1"
@@ -1194,7 +1194,7 @@ PY
     export SANDMAN_ADDR=1 SANDMAN_AUTH_USER=u SANDMAN_AUTH_PASSWORD=p \
       SANDMAN_AUTH_PASSWORD_FILE=f SANDMAN_WORKER_TOKEN=t SANDMAN_STATE=s \
       SANDMAN_UPDATE_PATH=up SANDMAN_UPDATE_REEXEC=1 KEEP_ME=yes
-    case_begin "cli-case" "sandman-z0f" "dim-cli" "from-cli" "to-cli" "pass" "cli step exercise"
+    case_begin "cli-case" "previous-state-backup-current-daemon" "dim-cli" "from-cli" "to-cli" "pass" "cli step exercise"
     run_cli_step "$cli" "127.0.0.1:43210" version --json "two words"
     [ "$STEP_RC" -eq 0 ] || die "run_cli_step rc"
     python3 - "$LAST_OUT" <<'PY'
@@ -1385,57 +1385,57 @@ import sys
 scenario_dir = sys.argv[1]
 expected = {
     "cli-daemon.sh": [
-        ("prev-cli-version-current-daemon", "sandman-xix", "previous-cli-current-daemon"),
-        ("prev-cli-capabilities-current-daemon", "sandman-xix", "previous-cli-current-daemon"),
-        ("prev-cli-repo-commit-file-current-daemon", "sandman-xix", "previous-cli-current-daemon"),
-        ("prev-cli-tag-secret-current-daemon", "sandman-xix", "previous-cli-current-daemon"),
-        ("prev-cli-status-ps-current-daemon", "sandman-xix", "previous-cli-current-daemon"),
-        ("prev-cli-promotion-plan-current-daemon", "sandman-xix", "previous-cli-current-daemon"),
-        ("prev-cli-backup-verify-current-daemon", "sandman-xix", "previous-cli-current-daemon"),
-        ("prev-cli-missing-repo-error-current-daemon", "sandman-xix", "previous-cli-current-daemon"),
-        ("prev-cli-missing-job-error-current-daemon", "sandman-xix", "previous-cli-current-daemon"),
-        ("prev-cli-override-flags-unavailable", "sandman-xix", "previous-cli-current-daemon"),
-        ("cur-cli-version-prev-daemon", "sandman-ajr", "current-cli-previous-daemon"),
-        ("cur-cli-capabilities-prev-daemon", "sandman-ajr", "current-cli-previous-daemon"),
-        ("cur-cli-repo-commit-file-prev-daemon", "sandman-ajr", "current-cli-previous-daemon"),
-        ("cur-cli-status-ps-prev-daemon", "sandman-ajr", "current-cli-previous-daemon"),
-        ("cur-cli-promotion-plan-legacy-response-prev-daemon", "sandman-ajr", "current-cli-previous-daemon"),
-        ("cur-cli-promotion-apply-prev-daemon", "sandman-ajr", "current-cli-previous-daemon"),
-        ("cur-cli-backup-verify-prev-daemon", "sandman-ajr", "current-cli-previous-daemon"),
-        ("cur-cli-missing-job-error-prev-daemon", "sandman-ajr", "current-cli-previous-daemon"),
-        ("cur-cli-promotion-override-plan-prev-daemon", "sandman-ajr", "current-cli-previous-daemon"),
-        ("cur-cli-promotion-override-apply-prev-daemon", "sandman-ajr", "current-cli-previous-daemon"),
-        ("cur-cli-absent-capabilities-endpoint-prev-daemon", "sandman-ajr", "current-cli-previous-daemon"),
+        ("prev-cli-version-current-daemon", "previous-cli-current-daemon", "previous-cli-current-daemon"),
+        ("prev-cli-capabilities-current-daemon", "previous-cli-current-daemon", "previous-cli-current-daemon"),
+        ("prev-cli-repo-commit-file-current-daemon", "previous-cli-current-daemon", "previous-cli-current-daemon"),
+        ("prev-cli-tag-secret-current-daemon", "previous-cli-current-daemon", "previous-cli-current-daemon"),
+        ("prev-cli-status-ps-current-daemon", "previous-cli-current-daemon", "previous-cli-current-daemon"),
+        ("prev-cli-promotion-plan-current-daemon", "previous-cli-current-daemon", "previous-cli-current-daemon"),
+        ("prev-cli-backup-verify-current-daemon", "previous-cli-current-daemon", "previous-cli-current-daemon"),
+        ("prev-cli-missing-repo-error-current-daemon", "previous-cli-current-daemon", "previous-cli-current-daemon"),
+        ("prev-cli-missing-job-error-current-daemon", "previous-cli-current-daemon", "previous-cli-current-daemon"),
+        ("prev-cli-override-flags-unavailable", "previous-cli-current-daemon", "previous-cli-current-daemon"),
+        ("cur-cli-version-prev-daemon", "current-cli-previous-daemon", "current-cli-previous-daemon"),
+        ("cur-cli-capabilities-prev-daemon", "current-cli-previous-daemon", "current-cli-previous-daemon"),
+        ("cur-cli-repo-commit-file-prev-daemon", "current-cli-previous-daemon", "current-cli-previous-daemon"),
+        ("cur-cli-status-ps-prev-daemon", "current-cli-previous-daemon", "current-cli-previous-daemon"),
+        ("cur-cli-promotion-plan-legacy-response-prev-daemon", "current-cli-previous-daemon", "current-cli-previous-daemon"),
+        ("cur-cli-promotion-apply-prev-daemon", "current-cli-previous-daemon", "current-cli-previous-daemon"),
+        ("cur-cli-backup-verify-prev-daemon", "current-cli-previous-daemon", "current-cli-previous-daemon"),
+        ("cur-cli-missing-job-error-prev-daemon", "current-cli-previous-daemon", "current-cli-previous-daemon"),
+        ("cur-cli-promotion-override-plan-prev-daemon", "current-cli-previous-daemon", "current-cli-previous-daemon"),
+        ("cur-cli-promotion-override-apply-prev-daemon", "current-cli-previous-daemon", "current-cli-previous-daemon"),
+        ("cur-cli-absent-capabilities-endpoint-prev-daemon", "current-cli-previous-daemon", "current-cli-previous-daemon"),
     ],
     "workers.sh": [
-        ("prev-worker-current-daemon-register", "sandman-4nk", "previous-worker-current-daemon"),
-        ("prev-worker-current-daemon-legacy-registration", "sandman-4nk", "legacy-worker-registration"),
-        ("prev-worker-current-daemon-placement-execution", "sandman-4nk", "previous-worker-current-daemon"),
-        ("prev-worker-current-daemon-cancel-retry", "sandman-4nk", "previous-worker-current-daemon"),
-        ("cur-worker-prev-daemon-register", "sandman-ihj", "current-worker-previous-daemon"),
-        ("cur-worker-prev-daemon-placement-execution", "sandman-ihj", "current-worker-previous-daemon"),
-        ("cur-worker-prev-daemon-refuse-protocol", "sandman-ihj", "capability-refusal"),
-        ("cur-worker-prev-daemon-refuse-major", "sandman-ihj", "capability-refusal"),
+        ("prev-worker-current-daemon-register", "previous-worker-current-daemon", "previous-worker-current-daemon"),
+        ("prev-worker-current-daemon-legacy-registration", "previous-worker-current-daemon", "legacy-worker-registration"),
+        ("prev-worker-current-daemon-placement-execution", "previous-worker-current-daemon", "previous-worker-current-daemon"),
+        ("prev-worker-current-daemon-cancel-retry", "previous-worker-current-daemon", "previous-worker-current-daemon"),
+        ("cur-worker-prev-daemon-register", "current-worker-previous-daemon", "current-worker-previous-daemon"),
+        ("cur-worker-prev-daemon-placement-execution", "current-worker-previous-daemon", "current-worker-previous-daemon"),
+        ("cur-worker-prev-daemon-refuse-protocol", "current-worker-previous-daemon", "capability-refusal"),
+        ("cur-worker-prev-daemon-refuse-major", "current-worker-previous-daemon", "capability-refusal"),
     ],
     "rolling.sh": [
-        ("mixed-fleet-registration", "sandman-837", "mixed-version-fleet"),
-        ("rolling-wait-drain-active-job", "sandman-837", "rolling-upgrade"),
-        ("rolling-cancel-active-job-retry", "sandman-837", "rolling-upgrade"),
-        ("rolling-fleet-convergence", "sandman-837", "rolling-upgrade"),
-        ("rolling-job-accounting-no-loss-duplication", "sandman-837", "rolling-upgrade"),
+        ("mixed-fleet-registration", "mixed-fleet-rolling-upgrade", "mixed-version-fleet"),
+        ("rolling-wait-drain-active-job", "mixed-fleet-rolling-upgrade", "rolling-upgrade"),
+        ("rolling-cancel-active-job-retry", "mixed-fleet-rolling-upgrade", "rolling-upgrade"),
+        ("rolling-fleet-convergence", "mixed-fleet-rolling-upgrade", "rolling-upgrade"),
+        ("rolling-job-accounting-no-loss-duplication", "mixed-fleet-rolling-upgrade", "rolling-upgrade"),
     ],
     "state-backup.sh": [
-        ("prev-state-current-migrate-start", "sandman-z0f", "previous-state-current-daemon"),
-        ("prev-state-current-execute", "sandman-z0f", "previous-state-current-daemon"),
-        ("prev-backup-current-verify-restore-drill", "sandman-z0f", "previous-backup-current-daemon"),
-        ("prev-backup-current-restored-execute", "sandman-z0f", "previous-backup-current-daemon"),
+        ("prev-state-current-migrate-start", "previous-state-backup-current-daemon", "previous-state-current-daemon"),
+        ("prev-state-current-execute", "previous-state-backup-current-daemon", "previous-state-current-daemon"),
+        ("prev-backup-current-verify-restore-drill", "previous-state-backup-current-daemon", "previous-backup-current-daemon"),
+        ("prev-backup-current-restored-execute", "previous-state-backup-current-daemon", "previous-backup-current-daemon"),
     ],
     "rollback.sh": [
-        ("supported-rollback-pre-upgrade-backup-prev-binary", "sandman-1hh", "rollback"),
-        ("current-state-prev-binary-supported-start", "sandman-1hh", "current-state-previous-binary"),
-        ("current-state-prev-binary-execute", "sandman-1hh", "current-state-previous-binary"),
-        ("current-backup-prev-binary-verify-restore", "sandman-1hh", "current-backup-previous-binary"),
-        ("current-state-prev-binary-refuses-newer-registry", "sandman-1hh", "current-state-previous-binary"),
+        ("supported-rollback-pre-upgrade-backup-prev-binary", "current-state-backup-previous-binary", "rollback"),
+        ("current-state-prev-binary-supported-start", "current-state-backup-previous-binary", "current-state-previous-binary"),
+        ("current-state-prev-binary-execute", "current-state-backup-previous-binary", "current-state-previous-binary"),
+        ("current-backup-prev-binary-verify-restore", "current-state-backup-previous-binary", "current-backup-previous-binary"),
+        ("current-state-prev-binary-refuses-newer-registry", "current-state-backup-previous-binary", "current-state-previous-binary"),
     ],
 }
 expected_functions = {
@@ -1457,6 +1457,9 @@ for name in expected:
     text = open(path).read()
     found = re.findall(r'^\s*case_begin\s+"([^"]+)"\s+"([^"]+)"\s+"([^"]+)"', text, re.M)
     assert found == expected[name], (name, found)
+    assert not re.search(r'\bsandman-(?:xix|ajr|4nk|ihj|837|z0f|1hh)\b', text), (
+        f"{name}: current scenario module carries historical tracker identifier"
+    )
     funcs = re.findall(r'^([A-Za-z_][A-Za-z0-9_]*)\(\)\s*\{', text, re.M)
     assert funcs == expected_functions[name], (name, funcs)
     assert "trap " not in text, f"{name}: scenario module installs a trap"

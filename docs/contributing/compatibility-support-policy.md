@@ -99,9 +99,12 @@ through `--scenario`, `--fixed-baseline`, explicit tag overrides, and
 `--print-selection`. Result documents record `scenario`, `selection`,
 `supportWindow`, and `baseline`, and emit schema version `2` with the behavior
 `caseGroup` case field and no `bead` field (see
-[naming-and-archive-policy.md](../naming-and-archive-policy.md)). Historical
+[naming-and-archive-policy.md](../naming-and-archive-policy.md)). Current
+scenario modules declare the behavioral `caseGroup` directly (no tracker
+argument is accepted or reconciled during ordinary execution). Historical
 version `1` result documents, including bead-only cases, remain readable
-through the deterministic bead -> caseGroup mapping; readers reject
+through the isolated deterministic bead -> caseGroup table in the read-only
+report validator (`scripts/compat-verified-combinations.sh`); readers reject
 inconsistent or unknown groups and reject any `bead` field in schema version
 `2`. The default invocation and the explicit fixed pair remain the fixed
 historical regression baseline. The harness itself is a thin CLI over the
@@ -132,12 +135,14 @@ remains deterministic, offline, and bounded, and the opt-in
 `compatibility-releases.yml` fixed-pair workflow remains available.
 
 The result schema version `2` removal of the temporary `bead` field is
-complete across the emitter, self-tests, observation fixture, docs, and
-policy exception. New result documents emit version `2` with selection
-fields and `caseGroup` only. The strict result check and schema check still
-read historical version `1` bead-only cases through the deterministic bead ->
-caseGroup mapping; schema version `2` result documents require `caseGroup`
-and reject any `bead` field. The released-binary matrix workflow runs the
+complete across the emitter, scenario declarations, self-tests, observation
+fixture, docs, and policy exception. Current `case_begin` declarations pass
+the behavioral `caseGroup` directly, and ordinary execution performs no
+tracker lookup or reconciliation. New result documents emit version `2` with
+selection fields and `caseGroup` only. The strict result check and schema
+check still read historical version `1` bead-only cases through the isolated
+deterministic bead -> caseGroup table in the report validator; schema version
+`2` result documents require `caseGroup` and reject any `bead` field. The released-binary matrix workflow runs the
 same schema check fail-closed and requires schema version `2` for its
 generated result. Moving scenarios are qualified
 only by required runs that record the selected scenario/window and execute the
@@ -265,9 +270,10 @@ tracker identifiers in the result schema and active documentation (section
 
 ### 3.1 Case groups
 
-These seven behavior names are the target `caseGroup` values for result
-documents, observation fixtures, and active documentation. They replace the
-current temporary case identifier field and its tracker labels.
+These seven behavior names are the target `caseGroup` values for scenario
+declarations, result documents, observation fixtures, and active
+documentation. They replace temporary tracker labels; current declarations
+name only the behavior group.
 
 | Case group | Behavior covered |
 | --- | --- |
@@ -395,14 +401,18 @@ Each case records `id`, `caseGroup`, `dimension`, `from`, `to`,
 ordered `steps`. No case field records a tracker identifier. `caseGroup` is
 one of the seven vocabulary names in section 3.1.
 
-Historical version `1` documents are read through the deterministic
-bead -> caseGroup mapping: a version `1` case may carry `caseGroup`, `bead`
-only, or both, and a document whose `caseGroup` and `bead` disagree fails
-validation. Schema version `2` documents require `caseGroup` and reject any
-`bead` field. Unknown result schema versions fail closed. The strict result
-check accepts historical version `1` documents for inspection, but current
-qualification jobs and the released-binary matrix workflow emit and require
-schema version `2`.
+Current scenario declarations use
+`case_begin <id> <caseGroup> <dimension> <from> <to> <expectedOutcome> <detail>`
+with only the behavioral group; no tracker identifier parameter is accepted
+or reconciled during ordinary execution. Historical version `1` result
+documents are read through the isolated deterministic bead -> caseGroup table
+in the read-only report validator: a version `1` case may carry `caseGroup`,
+`bead` only, or both, and a document whose `caseGroup` and `bead` disagree
+fails validation. Schema version `2` documents require `caseGroup` and reject
+any `bead` field. Unknown result schema versions fail closed. The strict
+result check accepts historical version `1` documents for inspection, but
+current qualification jobs and the released-binary matrix workflow emit and
+require schema version `2`.
 
 ### 5.2 Observation document (version 2)
 
@@ -448,7 +458,9 @@ limitations offline against fixture data.
 
 - Replace `bead` with `caseGroup`; replace tracker-labeled case headings and
   allowed sets in active documentation, scripts, and tests with the seven
-  behavior names in section 3.1.
+  behavior names in section 3.1. Scenario declarations carry the behavioral
+  group only; historical version `1` conversion stays confined to the
+  read-only report validator.
 - Name scenarios with the six behavior names in section 3 and name the
   baseline `fixed-baseline-v0.3.30-v0.3.31`.
 - Do not rename release tags, release asset names, API/JSON wire fields, CLI
