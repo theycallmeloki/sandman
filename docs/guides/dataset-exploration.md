@@ -29,10 +29,10 @@ http://<daemon-host>:<port>/#/datasets/<repo>/<ref>/<tab>
 - `tab` is one of `browse`, `preview`, `compare`, `lineage`, `quality`,
   `history`, `consumers`, `promote`, `rollback`. Unknown tabs open `browse`.
 - Query state is preserved in the hash for reloads and sharing:
-  `prefix`, `sort`, `offset`, `limit`, `path`, `rev`, `from`, `to`, `coffset`,
-  and `hoffset`. Clicking a file in Browse opens the Preview tab with its path
-  and revision; selecting a changed file in Compare opens Preview at that
-  revision.
+  `prefix`, `sort`, `offset`, `limit`, `path`, `rev`, `from`, `to`,
+  `destination`, `coffset`, and `hoffset`. Clicking a file in Browse opens the
+  Preview tab with its path and revision; selecting a changed file in Compare
+  opens Preview at that revision.
 - The revision toolbar accepts a replacement `repo@ref`; the header shows the
   resolved kind, short commit, branch/tag, lifecycle, file counts, quality,
   consumers, and latest promotion observation.
@@ -120,10 +120,17 @@ response sets `truncated: true`, `complete: false`, and adds an explicit gap
 
 ### Compare, Lineage, Quality, Consumers, History
 
-- **Compare** uses `GET /api/v1/datasets/changed-files` for the default
-  parent/explicit base view and `GET /api/v1/datasets/diff` for arbitrary
-  same-repo revisions. Rename detection is `"none"`: a rename is a delete plus
-  an add.
+- **Compare** requests the unified `GET /api/v1/datasets/compare` review
+  (optionally with `base` and `destination`) and the legacy
+  `/datasets/changed-files` or `/datasets/diff` table in parallel. The unified
+  document renders the fixed-order revision-review header and eight answer
+  cards (changes, inputs, pipeline, schema, quality, cost, promotion,
+  downstream) with statuses, reasons, gaps, and evidence; the changed-files
+  table remains below for path-level browsing. When an older daemon does not
+  serve `/datasets/compare`, the page warns and falls back to the legacy
+  changed-files/diff view. Rename detection is `"none"`: a rename is a delete
+  plus an add. See
+  [revision-comparison-and-promotion.md](revision-comparison-and-promotion.md).
 - **Lineage** reuses `GET /api/v1/datasets/lineage`; incomplete or truncated
   evidence is shown as alerts/gaps, never hidden.
 - **Quality** reuses `GET /api/v1/datasets/quality` and existing job quality
@@ -152,6 +159,7 @@ Offsets are non-negative; `offset=-1` is `400`.
 | `/api/v1/datasets/file` | `maxBytes` 262144 / 1048576; `maxRows` 200 / 1000 | Path normalized; `previewAvailable:false` reasons; gaps on unreadable blobs. |
 | `/api/v1/datasets/profile` | `maxFiles` 50 / 200; `maxRows` 500 / 5000; `maxBytes` 1048576 / 8388608 | Deterministic compute-on-read; no persistence. |
 | `/api/v1/datasets/changed-files` | `limit` 200 / 1000; `offset` ≥ 0 | Default base is the commit parent; `base` must stay in-repo. |
+| `/api/v1/datasets/compare` | `jobsLimit` 100 / 1000; `maxFiles` 50 / 200; `maxRows` 500 / 5000; `maxBytes` 1048576 / 8388608 | Unified eight-answer review; optional same-repo `base` and `destination`; explicit gaps/truncation, never fabricated passes. |
 | `/api/v1/datasets/quality` | `jobsLimit` 50 / 200; `evaluationsLimit` 20 / 100 | Missing evidence is explicit; never treated as pass. |
 | `/api/v1/datasets/consumers` | `jobsLimit` 100 / 1000 | Shared impact semantics; jobs bounded with counts. |
 | `/api/v1/datasets/history` | `limit` 50 / 200; `offset` ≥ 0; ancestor cap 10000 | Cycle-guarded; `truncated`/gaps; `total` may be `null`. |

@@ -23,7 +23,7 @@ sandman cost estimate --job <id>|--backfill <id> [--json]        # cost estimate
 sandman cost compare <job:left> <job:right> [--json]             # right-minus-left cost deltas
 sandman check [--json]        # fsck + recovery health indicators, disposition diagnostics
 sandman doctor [--json] [--fail-on-critical]   # aggregate operational report, disposition diagnostics
-sandman explain pipeline|job|commit|worker <ref> [--json]   # bounded diagnostics
+sandman explain pipeline|job|commit|worker|revision <ref> [--json]   # bounded diagnostics
 sandman job inspect <id> [--json]      # includes revision assessment + producer-disposition summary
 sandman commit inspect <id>            # commit metadata + read-only producer-disposition summary
 sandman commit diff <id> [--against <ref>] [--json]
@@ -106,6 +106,8 @@ sandman retention plan [--json]                # dry-run retention policy previe
 sandman retention apply --yes [--json]         # gated retention apply (review plan first)
 sandman gc --dry-run [--json]                  # read-only reclaim plan (storage-retention.md)
 sandman job compare <job-a> <job-b> [--json]   # compare manifests and lineage (job-compare.md)
+sandman compare <base> <head> [--destination <repo@branch>] [--json]   # unified revision comparison (revision-comparison-and-promotion.md)
+sandman explain revision <repo@rev> [--destination <repo@branch>] [--json]   # compare one revision with its parent
 sandman backfill plan [repo] --json            # dry-run historical backfill plan (backfill.md)
 sandman backfill execute [repo]                # run a selective backfill (workflows.md)
 sandman backfill status <id> [--json]          # durable backfill progress and item states

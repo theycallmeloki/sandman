@@ -29,7 +29,7 @@ the promotion, assessment, analysis, and browser surfaces it reuses are in
 | `sandman explain revision <repo@rev>` | Reviewing one revision against its resolved parent. | If the revision has no parent, `base` is explicit `null` and `baseSource` is `"none"`. |
 | Dataset page **Compare** tab | Interactive review of a revision or base/head pair. | Renders the same eight answers as review cards and keeps the changed-files table. No bounds or cost-assumption controls. |
 | `GET /api/v1/datasets/compare` | Automation and scripting. | Same document; supports explicit bounds and shared cost assumptions. |
-| `sandman diff`, `changed-files`, `lineage`, `trace`, `impact`, `explain commit`, `sandman job inspect`, `sandman promote plan` | Drill-down and review of one underlying surface. | Evidence entries in a comparison link to these authoritative read APIs. |
+| `sandman diff`, `GET /api/v1/datasets/changed-files`, `sandman lineage`, `sandman trace`, `sandman impact`, `sandman explain commit`, `sandman job inspect`, `sandman promote plan` | Drill-down and review of one underlying surface. | Evidence entries in a comparison link to these authoritative read APIs. |
 
 `sandman dashboard` is the node/container terminal dashboard; it is not the
 revision comparison view. The comparison UI is the dataset page Compare tab

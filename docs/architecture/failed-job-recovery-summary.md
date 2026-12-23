@@ -73,6 +73,7 @@ matters for implementation and compatibility.
 | `failure.category` and `failure.categorySource` (plus optional durable settlement category field) | Implemented (derived categories; settlement field optional) | This document |
 | `counts.remaining`, `output.state`, `promotion.status`, `preserved`, and `suggestedActions` | Implemented | This document |
 | Human rendering of the recovery summary in `sandman job inspect` and `sandman explain job` | Implemented | This document |
+| Dashboard job view rendering of the read-only recovery summary and copyable actions | Implemented | This document, `web/views/Job.js` |
 
 Existing fields keep their current names, meanings, and wire behavior. The
 proposed summary is derived from them; it does not introduce a second
@@ -86,7 +87,10 @@ The proposed summary is exposed as an additive object:
   `sandman job inspect <id> --json`;
 - `client.ExplainJob.recovery` in `GET /api/v1/explain/job/{id}` and
   `sandman explain job <id> --json`;
-- the same values in the human renderings of both commands.
+- the same values in the human renderings of both commands;
+- the same read-only failure/counts/output/promotion/preserved block and
+  copyable suggested actions on the browser dashboard job view, derived from
+  `GET /api/v1/jobs/{id}` (the page never executes the actions).
 
 The object is emitted for terminal jobs whose state is `failure` or `killed`.
 It is omitted for non-terminal jobs (`queued`, `running`), successful jobs,

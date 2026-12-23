@@ -333,11 +333,14 @@ This is the page-facing changed-files facade over the existing
 | `changes[]` | always | Page of `DatasetDiffChange` sorted by path. |
 | `total`, `limit`, `offset`, `hasMore`, `nextOffset?` | always / when hasMore | Same pagination contract as `/api/v1/datasets/diff`. |
 
-For arbitrary comparisons (including cross-branch/tag comparisons), the
-Compare tab calls the existing `GET /api/v1/datasets/diff` directly with
-`fromRepo`/`fromRef`/`toRepo`/`toRef`; `changed-files` is the revision-scoped
-default (base = parent or explicit ref). An explicit `base` with a different
-repo is rejected with 400 `invalid_base_ref`.
+The Compare tab requests the unified `GET /api/v1/datasets/compare` review in
+parallel with the legacy `changed-files` or `diff` table. The unified request
+uses `repo`, `ref`, optional `base`, and optional `destination`; the legacy
+table calls `changed-files` when no explicit base is supplied (base = parent)
+and `diff` with `fromRepo`/`fromRef`/`toRepo`/`toRef` for an explicit
+base/target comparison. An explicit `base` with a different repo is rejected
+with 400 `invalid_base_ref`. When an older daemon does not serve
+`/datasets/compare`, the page warns and falls back to the legacy view.
 
 ### 5. Quality — `GET /api/v1/datasets/quality`
 
@@ -668,12 +671,17 @@ patterns (`web/app.js`):
      text/tree, image preview with size guard, binary metadata-only; explicit
      truncation/`previewAvailable:false` states; missing/unreadable/404
      errors; never inject file content as HTML.
-  3. **Compare** — base/target selectors (defaults: parent for changed-files
-     or revision page source); summary stat cards/table (`EvaStat`), changed
-     files table (status added/modified/deleted, sizes/delta, short hashes),
-     pagination; clicking a row opens preview at that revision/base; calls
-     `/datasets/changed-files` for default base and `/datasets/diff` for
-     arbitrary base/target; explicit base-unavailable/empty state.
+  3. **Compare** — base/target/destination selectors (defaults: parent for
+     changed-files; explicit `destination` optional); unified revision-review
+     header and eight fixed-order answer cards (changes, inputs, pipeline,
+     schema, quality, cost, promotion, downstream) with statuses, reasons,
+     gaps, and evidence links from `/datasets/compare`; legacy summary stat
+     cards (`EvaStat`) and changed-files table (status added/modified/deleted,
+     sizes/delta, short hashes) with pagination from `/datasets/changed-files`
+     or `/datasets/diff`; clicking a row opens preview at that revision/base;
+     explicit base-unavailable/empty state and a warning plus legacy fallback
+     when `/datasets/compare` is unavailable. No comparison bounds or
+     cost-assumption controls are exposed in the form.
   4. **Lineage** — graph/ordered tree from `/datasets/lineage`: root-first
      nodes with producer pipeline/version/job/worker, input bindings/commits,
      file counts, manifest availability; node panel details; `complete:false`
@@ -734,6 +742,7 @@ patterns (`web/app.js`):
 | `/datasets/files` | `limit` 200/1000; `offset` >= 0; prefix literal | 400 invalid prefix/sort/limits; 404 missing; `hasMore`, `nextOffset?`, `truncated`, gaps. |
 | `/datasets/file` | `maxBytes` 262144/1048576; `maxRows` 200/1000 | 400 invalid path/limits; 404 path; `previewAvailable:false` reason; `truncated`/`truncation`. |
 | `/datasets/changed-files` | `limit` 200/1000; offset; base same-repo | 400 invalid base/limits; 404 missing; `hasBase`, `baseSource`, pagination, summary full. |
+| `/datasets/compare` | `jobsLimit` 100/1000; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional same-repo `base`/`destination` | 400 invalid ref/base/bounds/assumptions; 404 missing repo/revision or unresolvable destination; deterministic document with explicit statuses, gaps, truncation, and evidence targets. |
 | `/datasets/quality` | `jobsLimit` 50/200; `evaluationsLimit` 20/100 | 404 missing repo/ref; unavailable/missing/truncated gaps; never pass on missing required evidence. |
 | `/datasets/consumers` | `jobsLimit` 100/1000 | 404 missing; warnings sorted; jobs bounded with count/truncated. |
 | `/datasets/history` | `limit` 50/200; cap 10000 ancestors | 404 missing; `truncated`/`gaps`; `total` may be explicit null when not counted within bounds. |
