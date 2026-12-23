@@ -1158,11 +1158,20 @@ export function comparisonModel(doc, opts) {
     promotion: cmpPromotion(raw.promotion),
     downstream: cmpDownstream(raw.downstream),
   };
-  const allGaps = [];
-  for (const key of COMPARISON_SECTION_KEYS) allGaps.push(...answers[key].gaps);
-  allGaps.push(...cmpArr(doc.gaps));
-  const gaps = cmpGaps(allGaps);
-  const truncated = cmpBool(doc.truncated) || COMPARISON_SECTION_KEYS.some((key) => answers[key].truncated);
+  // The server owns top-level gaps/truncated/complete; only synthesize them
+  // for partial or older payloads that omit the field. This keeps the
+  // dashboard from reconstructing the shared comparison model differently.
+  let gaps;
+  if (Array.isArray(doc.gaps)) {
+    gaps = cmpGaps(doc.gaps);
+  } else {
+    const allGaps = [];
+    for (const key of COMPARISON_SECTION_KEYS) allGaps.push(...answers[key].gaps);
+    gaps = cmpGaps(allGaps);
+  }
+  const truncated = doc.truncated === undefined || doc.truncated === null
+    ? COMPARISON_SECTION_KEYS.some((key) => answers[key].truncated)
+    : cmpBool(doc.truncated);
   const complete = doc.complete === undefined ? gaps.length === 0 && !truncated : cmpBool(doc.complete);
   const assessment = cmpObj(doc.assessment);
   const base = doc.base && typeof doc.base === "object" ? doc.base : null;

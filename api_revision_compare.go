@@ -11,7 +11,6 @@ package main
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"sort"
 	"strings"
 
@@ -94,92 +93,28 @@ func (d *daemon) revisionCompareH(w http.ResponseWriter, r *http.Request) error 
 }
 
 func (d *daemon) revisionCompare(p revisionComparisonParams) (client.RevisionComparison, error) {
-	pair, err := revision.ResolvePair(&revisionComparisonResolver{d: d}, p.repo, p.ref, p.base)
-	if err != nil {
-		return client.RevisionComparison{}, err
-	}
-	head := datasetResolvedRevision{Ref: pair.Head.Ref, Rec: pair.Head.Rec}
-	baseSource := pair.BaseSource
-	var baseResolved *datasetResolvedRevision
-	if pair.Base != nil {
-		baseResolved = &datasetResolvedRevision{Ref: pair.Base.Ref, Rec: pair.Base.Rec}
-	}
-
-	headSide := d.loadComparisonSide(head)
-	var baseSide *revisionComparisonSide
-	if baseResolved != nil {
-		baseSide = d.loadComparisonSide(*baseResolved)
-	}
-
-	var destPlan *client.RevisionComparisonDestinationPlan
-	if p.destination != "" {
-		destPlan, err = d.comparisonDestinationPlan(head.Ref, p.destination)
-		if err != nil {
-			return client.RevisionComparison{}, err
-		}
-	}
-
-	out := client.RevisionComparison{
-		SchemaVersion: client.RevisionComparisonSchemaVersion,
-		Head:          head.Ref,
-		BaseSource:    baseSource,
-		Bounds: client.RevisionComparisonBounds{
-			JobsLimit: p.jobsLimit,
-			MaxFiles:  p.maxFiles,
-			MaxRows:   p.maxRows,
-			MaxBytes:  p.maxBytes,
-		},
-		Assessment: client.RevisionComparisonAssessment{
-			Base: comparisonAssessmentSide(baseSide),
-			Head: comparisonAssessmentSide(headSide),
-		},
-		Gaps: []client.DatasetGap{},
-	}
-	if baseSide != nil {
-		baseCopy := baseSide.Resolved.Ref
-		out.Base = &baseCopy
-	}
-	out.Answers = client.RevisionComparisonAnswers{
-		WhatChanged: d.buildComparisonWhatChanged(headSide, baseSide, p),
-		Inputs:      d.buildComparisonInputs(headSide, baseSide, p),
-		Pipeline:    d.buildComparisonPipeline(headSide, baseSide, p),
-		Schema:      d.buildComparisonSchema(headSide, baseSide, p),
-		Quality:     d.buildComparisonQuality(headSide, baseSide, p),
-		Cost:        d.buildComparisonCost(headSide, baseSide, p),
-		Promotion:   d.buildComparisonPromotion(headSide, baseSide, destPlan, p),
-		Downstream:  d.buildComparisonDownstream(headSide, baseSide, destPlan, p),
-	}
-	return finalizeRevisionComparison(out), nil
-}
-
-func comparisonAssessmentSide(side *revisionComparisonSide) *client.AssessmentSummary {
-	if side == nil {
-		return nil
-	}
-	return side.Assessment
-}
-
-func finalizeRevisionComparison(out client.RevisionComparison) client.RevisionComparison {
-	var gaps []client.DatasetGap
-	truncated := false
-	collect := func(ans client.RevisionComparisonAnswer) {
-		if ans.Truncated {
-			truncated = true
-		}
-		gaps = append(gaps, ans.Gaps...)
-	}
-	collect(out.Answers.WhatChanged.RevisionComparisonAnswer)
-	collect(out.Answers.Inputs.RevisionComparisonAnswer)
-	collect(out.Answers.Pipeline.RevisionComparisonAnswer)
-	collect(out.Answers.Schema.RevisionComparisonAnswer)
-	collect(out.Answers.Quality.RevisionComparisonAnswer)
-	collect(out.Answers.Cost.RevisionComparisonAnswer)
-	collect(out.Answers.Promotion.RevisionComparisonAnswer)
-	collect(out.Answers.Downstream.RevisionComparisonAnswer)
-	out.Gaps = revision.NormalizeGaps(gaps)
-	out.Truncated = truncated
-	out.Complete = len(out.Gaps) == 0 && !out.Truncated
-	return out
+	return revision.Compare(revision.CompareParams{
+		Repo:                    p.repo,
+		Ref:                     p.ref,
+		Base:                    p.base,
+		Destination:             p.destination,
+		JobsLimit:               p.jobsLimit,
+		MaxFiles:                p.maxFiles,
+		MaxRows:                 p.maxRows,
+		MaxBytes:                p.maxBytes,
+		QualityEvaluationsLimit: comparisonQualityEvaluationsLimit,
+		Assumptions:             p.assumptions,
+	}, revision.ComparePorts{
+		Resolver:    &revisionComparisonResolver{d: d},
+		Sources:     revisionComparisonSourceFactory{d: d},
+		Diff:        revisionComparisonDiffSource{d: d},
+		Commits:     revisionComparisonCommitChecker{d: d},
+		Profile:     revisionComparisonProfiler{d: d},
+		Quality:     revisionComparisonQualitySource{d: d},
+		Cost:        revisionComparisonCostPort{d: d},
+		Impact:      revisionComparisonImpactSource{d: d},
+		Destination: revisionComparisonDestinationPlanner{d: d},
+	})
 }
 
 // ---- revision resolution and side-loading adapters ----
@@ -285,23 +220,26 @@ func (c revisionComparisonCommitChecker) CommitExists(commitID string) bool {
 	return err == nil
 }
 
-type revisionComparisonSide = revision.Side
+type revisionComparisonSourceFactory struct{ d *daemon }
 
-func (d *daemon) loadComparisonSide(resolved datasetResolvedRevision) *revisionComparisonSide {
-	src := &revisionComparisonSource{d: d, jobs: map[string]*jobRec{}}
-	return revision.LoadSide(src, revision.ResolvedRevision{Ref: resolved.Ref, Rec: resolved.Rec})
+func (f revisionComparisonSourceFactory) NewSource() revision.Source {
+	return &revisionComparisonSource{d: f.d, jobs: map[string]*jobRec{}}
+}
+
+type revisionComparisonDiffSource struct{ d *daemon }
+
+func (s revisionComparisonDiffSource) Diff(fromRepo, fromRef, toRepo, toRef string) (client.DatasetDiff, error) {
+	return s.d.datasetDiff(fromRepo, fromRef, toRepo, toRef, 1, 0)
+}
+
+type revisionComparisonDestinationPlanner struct{ d *daemon }
+
+func (p revisionComparisonDestinationPlanner) DestinationPlan(headRef client.DatasetRevisionRef, rawDestination string) (*client.RevisionComparisonDestinationPlan, error) {
+	return p.d.comparisonDestinationPlan(headRef, rawDestination)
 }
 
 func comparisonDatasetResolved(r revision.ResolvedRevision) datasetResolvedRevision {
 	return datasetResolvedRevision{Ref: r.Ref, Rec: r.Rec}
-}
-
-func (d *daemon) buildComparisonInputs(head, base *revisionComparisonSide, p revisionComparisonParams) client.RevisionComparisonInputs {
-	return revision.BuildInputs(head, base, p.jobsLimit, revisionComparisonCommitChecker{d: d})
-}
-
-func (d *daemon) buildComparisonPipeline(head, base *revisionComparisonSide, p revisionComparisonParams) client.RevisionComparisonPipeline {
-	return revision.BuildPipeline(head, base, p.jobsLimit)
 }
 
 type revisionComparisonProfiler struct{ d *daemon }
@@ -370,73 +308,6 @@ func (s revisionComparisonImpactSource) Impact(resolved revision.ResolvedRevisio
 
 func (s revisionComparisonImpactSource) EffectiveBranch(branch string) string {
 	return datasetEffectiveBranch(branch)
-}
-
-func (d *daemon) buildComparisonSchema(head, base *revisionComparisonSide, p revisionComparisonParams) client.RevisionComparisonSchema {
-	return revision.BuildSchema(head, base, revisionComparisonProfiler{d: d}, p.maxFiles, p.maxRows, p.maxBytes)
-}
-
-func (d *daemon) buildComparisonQuality(head, base *revisionComparisonSide, p revisionComparisonParams) client.RevisionComparisonQuality {
-	return revision.BuildQuality(head, base, p.jobsLimit, comparisonQualityEvaluationsLimit, revisionComparisonQualitySource{d: d})
-}
-
-func (d *daemon) buildComparisonCost(head, base *revisionComparisonSide, p revisionComparisonParams) client.RevisionComparisonCost {
-	return revision.BuildCost(head, base, p.assumptions, revisionComparisonCostPort{d: d})
-}
-
-func (d *daemon) buildComparisonPromotion(head, base *revisionComparisonSide, dest *client.RevisionComparisonDestinationPlan, p revisionComparisonParams) client.RevisionComparisonPromotion {
-	return revision.BuildPromotion(head, base, dest)
-}
-
-func (d *daemon) buildComparisonDownstream(head, base *revisionComparisonSide, dest *client.RevisionComparisonDestinationPlan, p revisionComparisonParams) client.RevisionComparisonDownstream {
-	return revision.BuildDownstream(head, base, dest, p.jobsLimit, revisionComparisonImpactSource{d: d})
-}
-
-// ---- Q1 whatChanged ----
-
-func (d *daemon) buildComparisonWhatChanged(head, base *revisionComparisonSide, p revisionComparisonParams) client.RevisionComparisonWhatChanged {
-	out := client.RevisionComparisonWhatChanged{
-		RenameDetection: "none",
-	}
-	if base == nil {
-		out.Status = client.RevisionComparisonStatusNotApplicable
-		revision.AppendReason(&out.RevisionComparisonAnswer, "no_base", "no base revision was resolved")
-		revision.FinalizeAnswer(&out.RevisionComparisonAnswer)
-		return out
-	}
-	diffTarget := url.Values{}
-	diffTarget.Set("fromRepo", head.Resolved.Ref.Repo)
-	diffTarget.Set("fromRef", base.Resolved.Ref.Commit)
-	diffTarget.Set("toRepo", head.Resolved.Ref.Repo)
-	diffTarget.Set("toRef", head.Resolved.Ref.Commit)
-	out.Evidence = append(out.Evidence,
-		revision.Evidence("diff", base.Resolved.Ref.Commit+".."+head.Resolved.Ref.Commit, "/api/v1/datasets/diff", diffTarget))
-	changedTarget := url.Values{}
-	changedTarget.Set("repo", head.Resolved.Ref.Repo)
-	changedTarget.Set("ref", head.Resolved.Ref.Commit)
-	changedTarget.Set("base", base.Resolved.Ref.Commit)
-	out.Evidence = append(out.Evidence,
-		revision.Evidence("changed-files", head.Resolved.Ref.Commit, "/api/v1/datasets/changed-files", changedTarget))
-
-	diff, err := d.datasetDiff(head.Resolved.Ref.Repo, base.Resolved.Ref.Commit, head.Resolved.Ref.Repo, head.Resolved.Ref.Commit, 1, 0)
-	if err != nil {
-		out.Status = client.RevisionComparisonStatusUnknown
-		out.Gaps = append(out.Gaps, client.DatasetGap{
-			Code: "view_unavailable", Subject: head.Resolved.Ref.Commit,
-			Message: fmt.Sprintf("revision diff could not be resolved: %v", err),
-		})
-		revision.AppendReason(&out.RevisionComparisonAnswer, "diff_unavailable", "revision file diff evidence is unavailable")
-		revision.FinalizeAnswer(&out.RevisionComparisonAnswer)
-		return out
-	}
-	out.Summary = diff.Summary
-	if diff.Summary.TotalChanges > 0 {
-		out.Status = client.RevisionComparisonStatusChanged
-	} else {
-		out.Status = client.RevisionComparisonStatusUnchanged
-	}
-	revision.FinalizeAnswer(&out.RevisionComparisonAnswer)
-	return out
 }
 
 // ---- Q4 schema ----

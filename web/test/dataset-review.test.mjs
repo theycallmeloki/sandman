@@ -327,6 +327,19 @@ test("comparison query path is deterministic and omits empty optional fields", (
   );
 });
 
+test("unified comparison trusts server top-level summary instead of reconstructing it", () => {
+  const doc = unifiedComparison();
+  doc.gaps = [{ code: "server_authoritative", subject: "head", message: "top-level gap" }];
+  doc.truncated = false;
+  doc.complete = false;
+  doc.answers.whatChanged.truncated = true;
+  doc.answers.whatChanged.gaps = [{ code: "answer_only", subject: "head", message: "answer gap" }];
+  const model = comparisonModel(doc);
+  assert.deepEqual(model.gaps.map((g) => g.code), ["server_authoritative"]);
+  assert.equal(model.truncated, false);
+  assert.equal(model.complete, false);
+});
+
 test("unified comparison model maps all eight answers in fixed order", () => {
   const doc = unifiedComparison();
   assert.equal(isUnifiedComparison(doc), true);
