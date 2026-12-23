@@ -190,6 +190,14 @@ jobs:
         timeout-minutes: 10
         run: make test-local-first-smoke
 
+      # Bounded reference examples (docs/examples/README.md): local
+      # document-intelligence, data-engineering, and distributed GPU inference
+      # run on disposable loopback process-backend daemons with host Python 3.
+      # No Docker, GPU, or network; missing Go/Python fails closed, no skip.
+      - name: Reference examples (bounded CPU/process)
+        timeout-minutes: 15
+        run: make test-reference-examples
+
       # JSON output/error-envelope contracts (docs/reference/json-contracts.md).
       - name: JSON output contracts
         run: make test-json-contracts

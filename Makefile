@@ -293,6 +293,46 @@ test-data-engineering-example:
 	CGO_ENABLED=0 $(GO) build -trimpath -o "$$tmp/sandman" . || exit 1; \
 	SANDMAN_BIN="$$tmp/sandman" scripts/data-engineering-example-test.sh
 
+# test-distributed-gpu-inference: bounded deterministic end-to-end exercise
+# of examples/distributed-gpu-inference (offline fixtures/goldens, CPU/process
+# placement explain, intentional datum failure with bounded retry and
+# failed-only pipeline-update recovery, whole-commit aggregation, and optional
+# GPU placement declaration that never fabricates GPU execution or falls back
+# to CPU). Builds a fresh CLI binary into a temp directory so an installed
+# sandman cannot mask the checkout, then runs
+# scripts/distributed-gpu-inference-example-test.sh. Requires python3.
+.PHONY: test-distributed-gpu-inference
+test-distributed-gpu-inference:
+	@set -e; \
+	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/sandman-distributed-gpu-example.XXXXXX") || exit 1; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	echo "==> distributed GPU inference example"; \
+	CGO_ENABLED=0 $(GO) build -trimpath -o "$$tmp/sandman" . || exit 1; \
+	SANDMAN_BIN="$$tmp/sandman" scripts/distributed-gpu-inference-example-test.sh
+
+# test-reference-examples: bounded deterministic verification of the three
+# checked-in reference examples (docs/examples/README.md). Builds one fresh
+# temporary CLI binary and runs the local document-intelligence,
+# data-engineering, and distributed GPU example scripts in order against
+# isolated loopback process-backend daemons. Requires the Go toolchain and
+# python3; missing prerequisites fail closed with a named diagnostic and no
+# step silently skips. No Docker, GPU, network, cloud account, or external
+# service is required; the GPU profiles validate placement declarations and
+# deterministic unplaceable/no-fallback behavior only.
+.PHONY: test-reference-examples
+test-reference-examples:
+	@set -e; \
+	command -v python3 >/dev/null 2>&1 || { echo "test-reference-examples: FAIL: python3 is required (no skip)" >&2; exit 1; }; \
+	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/sandman-reference-examples.XXXXXX") || exit 1; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	echo "==> building sandman CLI for reference examples"; \
+	CGO_ENABLED=0 $(GO) build -trimpath -o "$$tmp/sandman" . || { echo "test-reference-examples: FAIL: go build failed (Go toolchain required)" >&2; exit 1; }; \
+	for script in local-document-intelligence-example-test.sh data-engineering-example-test.sh distributed-gpu-inference-example-test.sh; do \
+	  echo "==> reference example: $$script"; \
+	  SANDMAN_BIN="$$tmp/sandman" "scripts/$$script" || { echo "test-reference-examples: FAIL: $$script failed" >&2; exit 1; }; \
+	done; \
+	echo "test-reference-examples: all reference examples passed"
+
 # check-qualification-registry: validate the machine-readable L1-L6 feature
 # registry (docs/contributing/qualification-levels.md) without overclaiming evidence.
 check-qualification-registry:
@@ -471,7 +511,7 @@ qualify-consistency: test-deep-check test-backup-properties test-compatibility t
 # benchmark profile/budget validation via qualify-consistency), lifecycle,
 # long-chain workflow invariants, JSON contracts, dataset contract/drift
 # fixtures, architecture boundaries, reference document-intelligence workflow,
-# benchmark history tool tests, qualification registry declarations, and
+# reference examples, benchmark history tool tests, qualification registry declarations, and
 # qualification matrix freshness. Promotion-quality and consistency
 # qualification enter through their aggregate targets so their component
 # suites run once; the workflow invariant harness stays explicit because
@@ -482,7 +522,7 @@ qualify-consistency: test-deep-check test-backup-properties test-compatibility t
 # `make test-compatibility-releases` or the compatibility-releases workflow
 # for the real released-binary matrix, and CI/nightly for the docker-backed
 # conformance shards.
-release-qualify: check-lifecycle-docs-policy test-historical-execution qualify-promotion-quality qualify-consistency test-contracts test-lifecycle test-workflow-invariants test-local-first-smoke test-json-contracts test-architecture test-reference-document-intelligence test-benchmark-history test-release-notes check-qualification-registry check-qualification-matrix check-capability-support-matrix
+release-qualify: check-lifecycle-docs-policy test-historical-execution qualify-promotion-quality qualify-consistency test-contracts test-lifecycle test-workflow-invariants test-local-first-smoke test-json-contracts test-architecture test-reference-document-intelligence test-reference-examples test-benchmark-history test-release-notes check-qualification-registry check-qualification-matrix check-capability-support-matrix
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and
