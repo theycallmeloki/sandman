@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"sandman/internal/project"
 	"sandman/internal/templates"
@@ -530,4 +532,576 @@ func TestDevPreflightDiagnosticClassesEndToEnd(t *testing.T) {
 			[]string{"address already in use"},
 			[]string{"--worker-port", "ephemeral"}, nil, false)
 	})
+}
+
+func TestDevMatchDockerRuntimeFailureMarkers(t *testing.T) {
+	cases := []struct {
+		name      string
+		output    string
+		err       error
+		wantClass string
+		wantMatch bool
+	}{
+		{
+			name:      "socket permission while trying",
+			output:    "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock",
+			wantClass: devDiagDockerSocketPermission,
+			wantMatch: true,
+		},
+		{
+			name:      "socket got permission denied",
+			output:    "Got permission denied while trying to connect to the Docker daemon socket",
+			wantClass: devDiagDockerSocketPermission,
+			wantMatch: true,
+		},
+		{
+			name:      "socket connect permission denied",
+			output:    "dial unix /var/run/docker.sock: connect: permission denied",
+			wantClass: devDiagDockerSocketPermission,
+			wantMatch: true,
+		},
+		{
+			name:      "socket docker.sock permission denied",
+			output:    "open /var/run/docker.sock: permission denied",
+			wantClass: devDiagDockerSocketPermission,
+			wantMatch: true,
+		},
+		{
+			name:      "permission marker wins over unreachable marker",
+			output:    "Cannot connect to the Docker daemon; docker.sock: permission denied",
+			wantClass: devDiagDockerSocketPermission,
+			wantMatch: true,
+		},
+		{
+			name:      "cannot connect daemon",
+			output:    "Cannot connect to the Docker daemon at unix:///var/run/docker.sock",
+			wantClass: devDiagDockerDaemonUnreachable,
+			wantMatch: true,
+		},
+		{
+			name:      "is daemon running case insensitive",
+			output:    "is the DOCKER daemon RUNNING?",
+			wantClass: devDiagDockerDaemonUnreachable,
+			wantMatch: true,
+		},
+		{
+			name:      "error during connect",
+			output:    "error during connect: Get http://docker/v1.43/version",
+			wantClass: devDiagDockerDaemonUnreachable,
+			wantMatch: true,
+		},
+		{
+			name:      "failed to connect api",
+			output:    "failed to connect to the Docker API",
+			wantClass: devDiagDockerDaemonUnreachable,
+			wantMatch: true,
+		},
+		{
+			name:      "connection refused",
+			output:    "dial tcp 127.0.0.1:2375: connect: connection refused",
+			wantClass: devDiagDockerDaemonUnreachable,
+			wantMatch: true,
+		},
+		{
+			name:      "connection reset",
+			output:    "read tcp 127.0.0.1:2375: connection reset by peer",
+			wantClass: devDiagDockerDaemonUnreachable,
+			wantMatch: true,
+		},
+		{
+			name:      "dial unix missing socket",
+			output:    "dial unix /var/run/docker.sock: connect: no such file or directory",
+			wantClass: devDiagDockerDaemonUnreachable,
+			wantMatch: true,
+		},
+		{
+			name:      "context deadline exceeded",
+			output:    "context deadline exceeded",
+			wantClass: devDiagDockerDaemonUnreachable,
+			wantMatch: true,
+		},
+		{
+			name:      "client timeout exceeded",
+			output:    "Client.Timeout exceeded while awaiting headers",
+			wantClass: devDiagDockerDaemonUnreachable,
+			wantMatch: true,
+		},
+		{
+			name:      "io timeout",
+			output:    "i/o timeout",
+			wantClass: devDiagDockerDaemonUnreachable,
+			wantMatch: true,
+		},
+		{
+			name:      "CLI missing in command output",
+			output:    `exec: "docker": executable file not found in $PATH`,
+			err:       errors.New("exit status 1"),
+			wantClass: devDiagDockerCLIMissing,
+			wantMatch: true,
+		},
+		{
+			name:      "CLI missing in error value",
+			err:       exec.ErrNotFound,
+			wantClass: devDiagDockerCLIMissing,
+			wantMatch: true,
+		},
+		{
+			name:      "unmatched output",
+			output:    "some completely unrelated failure",
+			err:       errors.New("exit status 1"),
+			wantMatch: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			class, summary, matched := devMatchDockerRuntimeFailure(tc.output, tc.err)
+			if matched != tc.wantMatch {
+				t.Fatalf("matched = %t, want %t (class=%q summary=%q)", matched, tc.wantMatch, class, summary)
+			}
+			if !matched {
+				if class != "" || summary != "" {
+					t.Fatalf("unmatched result class=%q summary=%q, want empty", class, summary)
+				}
+				return
+			}
+			if class != tc.wantClass {
+				t.Fatalf("class = %q, want %q", class, tc.wantClass)
+			}
+			if strings.TrimSpace(summary) == "" {
+				t.Fatal("matched diagnostic has empty summary")
+			}
+		})
+	}
+}
+
+func TestDevDockerRuntimeCLIOutputAndFallback(t *testing.T) {
+	t.Run("CLI removed after PATH lookup", func(t *testing.T) {
+		saveDevPreflightSeams(t)
+		devDockerLookPath = func(string) (string, error) { return "/usr/bin/docker", nil }
+		devDockerCommand = func(time.Duration, ...string) (string, error) {
+			return `exec: "docker": executable file not found in $PATH`, errors.New("exit status 1")
+		}
+		diag := devPreflightDiagnostic(t, devCheckDockerRuntime())
+		if diag.Class != devDiagDockerCLIMissing {
+			t.Fatalf("class = %q, want %q", diag.Class, devDiagDockerCLIMissing)
+		}
+		if !strings.Contains(diag.RootCause, "executable file not found") {
+			t.Fatalf("root cause = %q", diag.RootCause)
+		}
+		if !strings.Contains(diag.Remediation, "install Docker") || !strings.Contains(diag.Remediation, "PATH") {
+			t.Fatalf("remediation = %q", diag.Remediation)
+		}
+	})
+	t.Run("unclassified failure defaults to daemon unreachable", func(t *testing.T) {
+		saveDevPreflightSeams(t)
+		devDockerLookPath = func(string) (string, error) { return "/usr/bin/docker", nil }
+		devDockerCommand = func(time.Duration, ...string) (string, error) {
+			return "totally new failure mode\n", errors.New("exit status 2")
+		}
+		diag := devPreflightDiagnostic(t, devCheckDockerRuntime())
+		if diag.Class != devDiagDockerDaemonUnreachable {
+			t.Fatalf("class = %q, want %q", diag.Class, devDiagDockerDaemonUnreachable)
+		}
+		if !strings.Contains(diag.RootCause, "totally new failure mode") {
+			t.Fatalf("root cause = %q", diag.RootCause)
+		}
+		if !strings.Contains(diag.Remediation, "start the Docker daemon") {
+			t.Fatalf("remediation = %q", diag.Remediation)
+		}
+	})
+}
+
+func TestDevDockerImageEdgeCases(t *testing.T) {
+	t.Run("empty image skips docker", func(t *testing.T) {
+		saveDevPreflightSeams(t)
+		devDockerCommand = func(time.Duration, ...string) (string, error) {
+			t.Fatal("docker command must not run for an empty image")
+			return "", nil
+		}
+		for _, image := range []string{"", "   "} {
+			if err := devCheckDockerImage(image); err != nil {
+				t.Fatalf("devCheckDockerImage(%q) = %v, want nil", image, err)
+			}
+		}
+	})
+	t.Run("manifest runtime failure classified", func(t *testing.T) {
+		saveDevPreflightSeams(t)
+		devDockerCommand = func(_ time.Duration, args ...string) (string, error) {
+			if len(args) >= 2 && args[0] == "image" && args[1] == "inspect" {
+				return "Error response from daemon: No such image: python:3.12-slim\n", errors.New("exit status 1")
+			}
+			if len(args) >= 2 && args[0] == "manifest" && args[1] == "inspect" {
+				return "Cannot connect to the Docker daemon at unix:///var/run/docker.sock\n", errors.New("exit status 1")
+			}
+			t.Fatalf("unexpected docker args: %v", args)
+			return "", nil
+		}
+		diag := devPreflightDiagnostic(t, devCheckDockerImage("python:3.12-slim"))
+		if diag.Class != devDiagDockerDaemonUnreachable {
+			t.Fatalf("class = %q, want %q", diag.Class, devDiagDockerDaemonUnreachable)
+		}
+		if !strings.Contains(diag.RootCause, "Cannot connect to the Docker daemon") {
+			t.Fatalf("root cause = %q", diag.RootCause)
+		}
+		if !strings.Contains(diag.Remediation, "start the Docker daemon") {
+			t.Fatalf("remediation = %q", diag.Remediation)
+		}
+	})
+	t.Run("manifest empty failure falls back to inspect root", func(t *testing.T) {
+		saveDevPreflightSeams(t)
+		devDockerCommand = func(_ time.Duration, args ...string) (string, error) {
+			if len(args) >= 2 && args[0] == "image" && args[1] == "inspect" {
+				return "Error response from daemon: No such image: python:3.12-slim\n", errors.New("exit status 1")
+			}
+			if len(args) >= 2 && args[0] == "manifest" && args[1] == "inspect" {
+				return "", errors.New("")
+			}
+			t.Fatalf("unexpected docker args: %v", args)
+			return "", nil
+		}
+		diag := devPreflightDiagnostic(t, devCheckDockerImage("python:3.12-slim"))
+		if diag.Class != devDiagDockerRegistryUnavailable {
+			t.Fatalf("class = %q, want %q", diag.Class, devDiagDockerRegistryUnavailable)
+		}
+		if !strings.Contains(diag.RootCause, "No such image: python:3.12-slim") {
+			t.Fatalf("root cause = %q, want inspect fallback", diag.RootCause)
+		}
+	})
+	t.Run("registry failure redacts secrets and bounds root", func(t *testing.T) {
+		saveDevPreflightSeams(t)
+		const leaked = "imageedgeSecret777"
+		devDockerCommand = func(_ time.Duration, args ...string) (string, error) {
+			if len(args) >= 2 && args[0] == "image" && args[1] == "inspect" {
+				return "Error response from daemon: No such image: python:3.12-slim\n", errors.New("exit status 1")
+			}
+			if len(args) >= 2 && args[0] == "manifest" && args[1] == "inspect" {
+				return "Error response from daemon: Get \"https://user:" + leaked + "@registry.example/v2/\": unauthorized\n", errors.New("exit status 1")
+			}
+			t.Fatalf("unexpected docker args: %v", args)
+			return "", nil
+		}
+		diag := devPreflightDiagnostic(t, devCheckDockerImage("python:3.12-slim"))
+		if diag.Class != devDiagDockerRegistryUnavailable {
+			t.Fatalf("class = %q", diag.Class)
+		}
+		if strings.Contains(diag.String(), leaked) {
+			t.Fatalf("diagnostic leaked secret: %s", diag.String())
+		}
+		if !strings.Contains(diag.RootCause, "[REDACTED]") {
+			t.Fatalf("root cause missing redaction marker: %q", diag.RootCause)
+		}
+		if len([]rune(diag.RootCause)) > devRootCauseMaxRunes {
+			t.Fatalf("root cause length = %d", len([]rune(diag.RootCause)))
+		}
+	})
+}
+
+func TestDevRegistryFailureIsOfflineMarkers(t *testing.T) {
+	offline := []string{
+		"dial tcp: lookup registry-1.docker.io: no such host",
+		"Temporary failure in name resolution",
+		"server misbehaving",
+		"network is unreachable",
+		"no route to host",
+		"dial tcp 10.0.0.1:443: connect: connection refused",
+		"dial tcp 10.0.0.1:443: i/o timeout",
+		"proxyconnect tcp: dial tcp: connection refused",
+		"context deadline exceeded",
+		"Client.Timeout exceeded while awaiting headers",
+		"net/http: TLS handshake timeout",
+		"read tcp: connection reset by peer",
+		"unexpected EOF",
+		"registry marked offline",
+	}
+	for _, marker := range offline {
+		if !devRegistryFailureIsOffline(marker, errors.New("exit status 1")) {
+			t.Errorf("devRegistryFailureIsOffline(%q) = false, want true", marker)
+		}
+	}
+	notOffline := []string{
+		"Error response from daemon: unauthorized: authentication required",
+		"Error response from daemon: manifest unknown",
+		"denied: requested access to the resource is denied",
+	}
+	for _, marker := range notOffline {
+		if devRegistryFailureIsOffline(marker, errors.New("exit status 1")) {
+			t.Errorf("devRegistryFailureIsOffline(%q) = true, want false", marker)
+		}
+	}
+}
+
+func TestDevSanitizeDockerRootCause(t *testing.T) {
+	t.Run("empty input", func(t *testing.T) {
+		if got := devSanitizeDockerRootCause("", nil); got != "" {
+			t.Fatalf("root cause = %q, want empty", got)
+		}
+		if got := devSanitizeDockerRootCause(" \n\t\r\n", nil); got != "" {
+			t.Fatalf("whitespace root cause = %q, want empty", got)
+		}
+	})
+	t.Run("error fallback when output is only noise", func(t *testing.T) {
+		got := devSanitizeDockerRootCause("Client:\n Version: 24.0.7\n API version: 1.43\n", errors.New("cannot connect to the Docker daemon"))
+		if !strings.Contains(got, "cannot connect to the Docker daemon") {
+			t.Fatalf("root cause = %q", got)
+		}
+		if strings.Contains(got, "Version:") || strings.Contains(got, "API version:") {
+			t.Fatalf("root cause kept noise: %q", got)
+		}
+	})
+	t.Run("keeps last four meaningful lines", func(t *testing.T) {
+		got := devSanitizeDockerRootCause("firstline1\nsecondline2\nthirdline3\nfourthline4\nfifthline5\n", nil)
+		if strings.Contains(got, "firstline1") {
+			t.Fatalf("root cause kept earliest line: %q", got)
+		}
+		for _, want := range []string{"secondline2", "thirdline3", "fourthline4", "fifthline5"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("root cause missing %q: %q", want, got)
+			}
+		}
+	})
+	t.Run("normalizes CRLF and multiline to single line", func(t *testing.T) {
+		got := devSanitizeDockerRootCause("Cannot connect\r\nline2\rline3\n", nil)
+		if strings.ContainsAny(got, "\r\n") {
+			t.Fatalf("root cause contains newline: %q", got)
+		}
+		if !strings.Contains(got, "Cannot connect | line2 | line3") {
+			t.Fatalf("root cause = %q", got)
+		}
+	})
+	t.Run("bounds runes without splitting UTF-8", func(t *testing.T) {
+		got := devSanitizeDockerRootCause(strings.Repeat("é", 500), nil)
+		if !utf8.ValidString(got) {
+			t.Fatalf("root cause is not valid UTF-8: %q", got)
+		}
+		if n := len([]rune(got)); n > devRootCauseMaxRunes {
+			t.Fatalf("root cause rune length = %d, want <= %d", n, devRootCauseMaxRunes)
+		}
+		if !strings.HasSuffix(got, "...") {
+			t.Fatalf("root cause not truncated with ellipsis: %q", got)
+		}
+	})
+	t.Run("redacts secret shapes individually", func(t *testing.T) {
+		apiPrefix := "API"
+		apiKeyVal := "envAPI" + "Key106"
+		apikeyVal := "envAPI" + "KEY107"
+		cases := []struct {
+			name   string
+			input  string
+			secret string
+		}{
+			{"url userinfo", "Cannot connect https://user:urlSecret111@registry.example/v2/", "urlSecret111"},
+			{"json auth", `Cannot connect {"auth":"jsonSecret222"}`, "jsonSecret222"},
+			{"password flag", "Cannot connect --password flagSecret333", "flagSecret333"},
+			{"password flag equals", "Cannot connect --password=eqSecret444", "eqSecret444"},
+			{"token flag", "Cannot connect --token tokenSecret555", "tokenSecret555"},
+			{"secret key flag", "Cannot connect --secret-key secretKeySecret666", "secretKeySecret666"},
+			{"access key flag", "Cannot connect --access-key accessSecret777", "accessSecret777"},
+			{"auth flag", "Cannot connect --auth authSecret888", "authSecret888"},
+			{"identity token flag", "Cannot connect --identity-token identitySecret999", "identitySecret999"},
+			{"api key flag", "Cannot connect --api-key apiSecret101", "apiSecret101"},
+			{"docker password env", "Cannot connect DOCKER_PASSWORD=envPass102", "envPass102"},
+			{"token env", "Cannot connect TOKEN=envToken103", "envToken103"},
+			{"secret env", "Cannot connect SECRET=envSecret104", "envSecret104"},
+			{"secret key env", "Cannot connect SECRET_KEY=envSecretKey105", "envSecretKey105"},
+			{"api key env", "Cannot connect " + apiPrefix + "_KEY=" + apiKeyVal, apiKeyVal},
+			{"apikey env", "Cannot connect " + apiPrefix + "KEY=" + apikeyVal, apikeyVal},
+			{"access key env", "Cannot connect ACCESS_KEY=envAccess108", "envAccess108"},
+			{"private key env", "Cannot connect PRIVATE_KEY=envPrivate109", "envPrivate109"},
+			{"credential env", "Cannot connect CREDENTIAL=envCredential110", "envCredential110"},
+			{"auth config env", "Cannot connect AUTH_CONFIG=envAuthConfig111", "envAuthConfig111"},
+			{"auth env", "Cannot connect AUTH=envAuth112", "envAuth112"},
+			{"bearer header", "Cannot connect Authorization: Bearer bearerSecret113", "bearerSecret113"},
+			{"sandman auth password", "Cannot connect SANDMAN_AUTH_PASSWORD=sandmanPass114", "sandmanPass114"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				got := devSanitizeDockerRootCause(tc.input, errors.New("exit status 1"))
+				if strings.Contains(got, tc.secret) {
+					t.Fatalf("root cause leaked %q: %q", tc.secret, got)
+				}
+				if !strings.Contains(got, "[REDACTED]") {
+					t.Fatalf("root cause missing redaction marker: %q", got)
+				}
+				if n := len([]rune(got)); n > devRootCauseMaxRunes {
+					t.Fatalf("root cause rune length = %d, want <= %d", n, devRootCauseMaxRunes)
+				}
+			})
+		}
+	})
+}
+
+func TestDevAsPrerequisiteDiagnosticNormalization(t *testing.T) {
+	t.Run("nil error", func(t *testing.T) {
+		diag := devAsPrerequisiteDiagnostic(nil)
+		if diag == nil {
+			t.Fatal("devAsPrerequisiteDiagnostic(nil) = nil")
+		}
+		if diag.Class != "" || diag.Summary != "" || diag.RootCause != "" || diag.Remediation != "" {
+			t.Fatalf("unexpected diagnostic: %+v", diag)
+		}
+		if diag.String() != "class=" || diag.Error() != "class=" {
+			t.Fatalf("String=%q Error=%q, want class= for zero diagnostic", diag.String(), diag.Error())
+		}
+	})
+	t.Run("nil receiver string", func(t *testing.T) {
+		var diag *devPrerequisiteDiagnostic
+		if diag.String() != "" || diag.Error() != "" {
+			t.Fatalf("nil diagnostic String=%q Error=%q", diag.String(), diag.Error())
+		}
+	})
+	t.Run("generic error maps to daemon with sanitized root", func(t *testing.T) {
+		const secret = "genericSecretValue"
+		diag := devAsPrerequisiteDiagnostic(errors.New("cannot connect to docker; token=" + secret))
+		if diag.Class != devDiagDockerDaemonUnreachable {
+			t.Fatalf("class = %q, want %q", diag.Class, devDiagDockerDaemonUnreachable)
+		}
+		if strings.Contains(diag.String(), secret) {
+			t.Fatalf("diagnostic leaked secret: %s", diag.String())
+		}
+		if !strings.Contains(diag.RootCause, "[REDACTED]") {
+			t.Fatalf("root cause missing redaction: %q", diag.RootCause)
+		}
+		if !strings.Contains(diag.Remediation, "start the Docker daemon") {
+			t.Fatalf("remediation = %q", diag.Remediation)
+		}
+		if len([]rune(diag.RootCause)) > devRootCauseMaxRunes {
+			t.Fatalf("root cause rune length = %d", len([]rune(diag.RootCause)))
+		}
+	})
+	t.Run("wrapped diagnostic copied and redacted without mutating original", func(t *testing.T) {
+		orig := &devPrerequisiteDiagnostic{
+			Class:       devDiagDockerSocketPermission,
+			Summary:     "container runtime unavailable: docker socket permission denied",
+			RootCause:   "line one\nline two password=wrappedSecret",
+			Remediation: "grant access",
+		}
+		got := devAsPrerequisiteDiagnostic(errors.Join(errors.New("outer"), fmt.Errorf("inner: %w", orig)))
+		if got == orig {
+			t.Fatal("devAsPrerequisiteDiagnostic returned original pointer")
+		}
+		if got.Class != orig.Class || got.Summary != orig.Summary || got.Remediation != orig.Remediation {
+			t.Fatalf("copy changed fields: got=%+v orig=%+v", got, orig)
+		}
+		if strings.Contains(got.RootCause, "wrappedSecret") || strings.ContainsAny(got.RootCause, "\r\n") {
+			t.Fatalf("copied root cause not sanitized: %q", got.RootCause)
+		}
+		if got.RootCause != "line one line two password=[REDACTED]" {
+			t.Fatalf("copied root cause = %q", got.RootCause)
+		}
+		if strings.Contains(orig.RootCause, "[REDACTED]") {
+			t.Fatalf("original root cause mutated: %q", orig.RootCause)
+		}
+	})
+}
+
+func TestDevWorkerPrerequisiteErrorComposition(t *testing.T) {
+	diag := &devPrerequisiteDiagnostic{
+		Class:       devDiagDockerImageMissing,
+		Summary:     "docker image img:1 is not available locally and the registry is unreachable",
+		RootCause:   "dial tcp: lookup registry: no such host",
+		Remediation: "pull img:1",
+	}
+	cases := []struct {
+		name         string
+		err          error
+		labels       []string
+		images       []string
+		daemonSuffix bool
+		wantContains []string
+		wantAbsent   []string
+	}{
+		{
+			name:         "labels images and daemon suffix",
+			err:          diag,
+			labels:       []string{"cpu", "gpu"},
+			images:       []string{"img:1", "img:2"},
+			daemonSuffix: true,
+			wantContains: []string{
+				"prerequisite failed",
+				"placement labels=cpu,gpu",
+				"images=img:1,img:2",
+				"class=" + devDiagDockerImageMissing,
+				"root cause: dial tcp",
+				"start the Docker daemon",
+				"ensure the image(s) are present or pullable",
+			},
+		},
+		{
+			name:         "no labels defaults to GPU request",
+			err:          diag,
+			images:       []string{"img:1"},
+			daemonSuffix: false,
+			wantContains: []string{"GPU request", "images=img:1", "ensure the image(s)"},
+			wantAbsent:   []string{"placement labels=", "start the Docker daemon"},
+		},
+		{
+			name:         "placement diagnostic overrides suffix",
+			err:          &devPrerequisiteDiagnostic{Class: devDiagPlacementUnavailable, Summary: "no compatible local placement worker", RootCause: "detected 0 GPU device(s)", Remediation: "use GPU host"},
+			labels:       []string{"gpu"},
+			daemonSuffix: true,
+			wantContains: []string{"class=" + devDiagPlacementUnavailable, "fix the placement requirement"},
+			wantAbsent:   []string{"start the Docker daemon", "ensure the image(s)"},
+		},
+		{
+			name:         "generic error secret redacted",
+			err:          errors.New("failed with token=workerSecretValue"),
+			labels:       []string{"gpu"},
+			daemonSuffix: true,
+			wantContains: []string{"class=" + devDiagDockerDaemonUnreachable, "root cause:", "remediation:", "[REDACTED]"},
+			wantAbsent:   []string{"workerSecretValue"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			derr := devWorkerPrerequisiteError(tc.err, tc.labels, tc.images, tc.daemonSuffix)
+			if derr == nil {
+				t.Fatal("devWorkerPrerequisiteError returned nil")
+			}
+			if derr.code != ErrorCodeOperation || derr.exitCode != 1 {
+				t.Fatalf("code=%q exit=%d, want operation/1", derr.code, derr.exitCode)
+			}
+			msg := derr.Error()
+			for _, want := range tc.wantContains {
+				if !strings.Contains(msg, want) {
+					t.Fatalf("message missing %q: %s", want, msg)
+				}
+			}
+			for _, absent := range tc.wantAbsent {
+				if strings.Contains(msg, absent) {
+					t.Fatalf("message unexpectedly contains %q: %s", absent, msg)
+				}
+			}
+		})
+	}
+}
+
+func TestDevPreflightHumanErrorPath(t *testing.T) {
+	saveDevPreflightSeams(t)
+	file := placedTestProject(t)
+	const secret = "humanPathSecret555"
+	t.Setenv("SANDMAN_AUTH_PASSWORD", secret)
+	devDockerLookPath = func(string) (string, error) { return "/usr/bin/docker", nil }
+	devDockerCommand = func(time.Duration, ...string) (string, error) {
+		return "Cannot connect to the Docker daemon; password=" + secret + "\n", errors.New("exit status 1")
+	}
+	out, errOut, err := runDevOnceInProcess(t, file, "--once", "--port", "0")
+	if err == nil || ExitCode(err) != 1 {
+		t.Fatalf("err=%v exit=%d out=%q", err, ExitCode(err), out)
+	}
+	if strings.Contains(errOut, secret) || strings.Contains(out, secret) {
+		t.Fatalf("human error path leaked secret: %q", errOut)
+	}
+	for _, want := range []string{
+		"sandman:",
+		"prerequisite failed",
+		"class=" + devDiagDockerDaemonUnreachable,
+		"root cause:",
+		"remediation:",
+		"start the Docker daemon",
+		"ensure the image(s) are present or pullable",
+	} {
+		if !strings.Contains(errOut, want) {
+			t.Fatalf("human error missing %q: %s", want, errOut)
+		}
+	}
 }
