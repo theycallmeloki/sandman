@@ -27,6 +27,10 @@ Related documents:
 - [`qualification-evidence.md`](qualification-evidence.md): collected real
   daemon/CLI, isolated operator, multi-process fleet, and mixed-version
   compatibility evidence with commands, observed results, and limitations.
+- [capability support matrix](../reference/capability-support-matrix.md):
+  per-capability maturity, supported environments, restrictions, recovery,
+  compatibility, evidence, and trusted-network assumptions; qualification
+  levels are orthogonal to capability maturity.
 
 ## Level definitions
 

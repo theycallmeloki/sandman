@@ -153,7 +153,11 @@
         {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["replay-cli-test", "replay-version-test"]},
         {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["replay-cli-test"]}
       ],
-      "knownRestrictions": [],
+      "knownRestrictions": [
+        {"id": "historical-side-effect-isolation", "summary": "Replay and failed-only replay run as historical executions on an isolated output branch; egress, statistics-branch writes, live dedup updates, downstream propagation, and live pipeline state mutations are disabled.", "severity": "caveat", "reference": "docs/guides/reproduce-replay.md"},
+        {"id": "transform-external-writes-unsandboxed", "summary": "Side-effect isolation covers Sandman-managed side effects only; user transform commands remain unsandboxed and can write arbitrary external systems, so operators must ensure replay or backfill transforms are safe or idempotent.", "severity": "limitation", "reference": "docs/guides/reproduce-replay.md#transform-external-writes-warning"},
+        {"id": "legacy-failed-only-unreplayable", "summary": "Failed-only replay of legacy job records without durable per-datum output and identity evidence reports those datums as unreplayable rather than guessing from live pipeline state.", "severity": "caveat", "reference": "docs/guides/reproduce-replay.md#limitations"}
+      ],
       "recoverySemantics": {
         "durability": "durable",
         "crashBehavior": "Manifests, execution plans, per-datum results, and replay job records are persisted; interrupted replay jobs reconcile as ordinary durable jobs.",
@@ -1345,6 +1349,55 @@
         "operations": ["docs/guides/dataset-exploration.md"],
         "adrs": ["docs/adr/0010-reverse-provenance-index.md"],
         "relatedCapabilities": ["content-store", "replay-reproduce", "observability-diagnostics"]
+      }
+    },
+    {
+      "id": "revision-comparison",
+      "name": "Unified revision comparison and promotion review",
+      "area": "data-plane",
+      "summary": "Deterministic read-only revision comparison across diff, inputs, pipeline identity, schema, quality and contracts, cost, promotion suitability, and downstream impact via sandman compare, sandman explain revision, the dataset page Compare tab, and GET /api/v1/datasets/compare.",
+      "maturity": "Stable",
+      "activation": {"mode": "default", "gate": null},
+      "supportedEnvironments": [
+        {"kind": "platform", "id": "linux-amd64", "status": "supported", "conditions": [], "evidenceRefs": ["revision-compare-parity-test", "revision-compare-api-test"]},
+        {"kind": "deployment-shape", "id": "single-daemon", "status": "supported", "conditions": [], "evidenceRefs": ["revision-compare-api-test"]}
+      ],
+      "knownRestrictions": [
+        {"id": "read-only-same-repository-only", "summary": "Comparison is read-only and same-repository only; cross-repository bases or destinations are refused with 400, and no commit, branch, job, manifest, evaluation, delivery, or promotion mutation is created.", "severity": "limitation", "reference": "docs/guides/revision-comparison-and-promotion.md"},
+        {"id": "bounded-evidence-gaps-fail-closed", "summary": "Comparison bounds and truncation are explicit; missing, unreadable, or mismatched referenced evidence reports sorted gaps and complete/truncated flags rather than guessing or passing.", "severity": "caveat", "reference": "docs/guides/revision-comparison-and-promotion.md"},
+        {"id": "dashboard-no-bounds-or-cost-controls", "summary": "The dataset page Compare tab renders the same read-only document but does not expose comparison bounds or cost-assumption controls; use the CLI or API for those overrides.", "severity": "caveat", "reference": "docs/guides/revision-comparison-and-promotion.md"}
+      ],
+      "recoverySemantics": {
+        "durability": "rebuildable",
+        "crashBehavior": "Comparison has no authoritative state of its own; the read-only document is assembled on request from durable commits, jobs, manifests, assessments, contracts, usage, and promotion state, so a crash leaves no partial comparison to reconcile.",
+        "restartBehavior": "No comparison state survives restart; requests recompute from durable state and report explicit gaps when referenced evidence is missing, unreadable, or mismatched.",
+        "recoveryProcedure": "docs/guides/revision-comparison-and-promotion.md"
+      },
+      "compatibilityGuarantees": {
+        "surfaces": ["http-api", "cli", "json-contracts"],
+        "supportWindow": "supported-release-window",
+        "migrationPath": "required",
+        "statement": "The schema-version-1 revision comparison document, query bounds, answer/status vocabulary, evidence targets, gaps, and compare/explain human and JSON output follow the supported release window; additive fields are compatible and breaking changes require migration.",
+        "exceptions": ["The browser Compare tab is a view over the same read-only contract and does not expose bounds or cost-assumption overrides."]
+      },
+      "trustedNetworkAssumptions": [
+        {"statement": "Comparison clients use the private daemon HTTP API, CLI, and browser console on the trusted private network.", "requiredControls": ["Keep the daemon port on the private network.", "Apply operator authentication where required.", "Terminate TLS in front of the browser console for non-loopback traffic."], "residualRisk": "Comparison exposes repository, lineage, quality, cost, and promotion metadata through the optional daemon auth boundary without daemon TLS or tenant isolation.", "environmentIds": ["linux-amd64", "single-daemon"]}
+      ],
+      "testCoverage": {
+        "qualificationFeatureRefs": [],
+        "evidence": [
+          {"id": "revision-compare-api-test", "kind": "test", "path": "revision_compare_test.go", "name": "TestRevisionCompareBreakingMultiProducerAndDestination", "command": "go test -count=1 -run '^TestRevisionCompareBreakingMultiProducerAndDestination$' ."},
+          {"id": "revision-compare-parity-test", "kind": "test", "path": "revision_compare_questions_test.go", "name": "TestRevisionCompareCrossSurfaceAPIClientCLIParity", "command": "go test -count=1 -run '^TestRevisionCompareCrossSurfaceAPIClientCLIParity$' ."},
+          {"id": "revision-compare-client-test", "kind": "test", "path": "client/revision_comparison_test.go", "name": "TestRevisionCompareClientQueryAndJSONShape", "command": "go test -count=1 -run '^TestRevisionCompareClientQueryAndJSONShape$' ./client"},
+          {"id": "revision-comparison-guide", "kind": "doc", "path": "docs/guides/revision-comparison-and-promotion.md"}
+        ]
+      },
+      "links": {
+        "authority": "docs/guides/revision-comparison-and-promotion.md",
+        "contracts": ["docs/reference/revision-comparison-contracts.md", "docs/guides/dataset-analysis.md", "docs/guides/promotion.md", "docs/guides/revision-assessment.md"],
+        "operations": ["docs/guides/dataset-exploration.md"],
+        "adrs": [],
+        "relatedCapabilities": ["dataset-analysis", "dataset-promotion", "dataset-contracts", "quality-gates-outcomes"]
       }
     },
     {
