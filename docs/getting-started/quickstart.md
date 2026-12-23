@@ -83,6 +83,9 @@ docker CLI shim, isolated `HOME`/state, and no real Docker or network (requires
 
 ## Next steps
 
+- **All documentation:** [documentation-catalogue.md](../reference/documentation-catalogue.md)
+  is the generated index of every active guide, reference, operation,
+  architecture, connector, example, ADR, and contributor page.
 - **Full local reference:** [templates.md](../reference/templates.md) (templates,
   `init`), [local-dev.md](../reference/local-dev.md) (`dev` flags, watch, logs,
   JSON events), [deployment-contexts.md](../reference/deployment-contexts.md)
