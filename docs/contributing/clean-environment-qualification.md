@@ -163,7 +163,7 @@ The report's `limitations` section is authoritative and explicit. In summary:
   worker, live Kubernetes fleet operations, live restore/off-host copy,
   external SMTP/webhook and real admission load, real container
   streaming/service/spout workflows (including full 50 GiB / 8 GiB cgroup
-  streaming qualification), Python SDK install/first-call, independent
+  streaming qualification), Sandman Python SDK install/first-call, independent
   auth/secret security qualification, and extended promotion/backfill
   workflows beyond the timed baseline scenario.
 

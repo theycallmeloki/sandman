@@ -1,8 +1,8 @@
-# Graceful daemon and worker shutdown
+# Graceful Sandman daemon and worker shutdown
 
 ## Daemon shutdown
 
-The daemon handles `SIGTERM`/`SIGINT` gracefully:
+The Sandman daemon handles `SIGTERM`/`SIGINT` gracefully:
 
 1. Marks shutdown state `draining`, immediately rejects new mutating HTTP
    requests with `503` (`daemon is shutting down: new work is not accepted`),
@@ -45,9 +45,9 @@ Metrics: `sandman_shutdown_state{state=...}`,
 `sandman_shutdown_inflight_jobs`, `sandman_shutdown_accepting_work`;
 alert `daemon_shutdown` is warning while draining/stopped.
 
-## Worker shutdown
+## Sandman worker shutdown
 
-`SIGTERM`/`SIGINT` on `sandman worker` triggers:
+`SIGTERM`/`SIGINT` on a Sandman worker (`sandman worker`) triggers:
 
 1. Stop accepting new `/exec` and service-start requests: `/exec` returns
    `503` JSON `{"error":"worker draining: not accepting new work",

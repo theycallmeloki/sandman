@@ -2,7 +2,7 @@
 
 The `sandman` ArgoCD application applies this directory into the `sandman`
 namespace. It contains the per-node privileged worker fleet, the
-metacontroller hook, and the Prometheus monitor for the LAN daemon.
+metacontroller hook, and the Prometheus monitor for the LAN Sandman daemon.
 
 ## HTTP Basic Auth
 

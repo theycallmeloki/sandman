@@ -156,7 +156,7 @@ happy-path outputs stay stable.
 
 ### 2.2 Filesystem ingestion
 
-`tools/ingest_fs.py` is a deterministic Python SDK importer (no job
+`tools/ingest_fs.py` is a deterministic Sandman Python SDK importer (no job
 containers) used for local development and CI. It:
 
 - reads a source directory and manifest (or `fixtures/ingest-sequence`),

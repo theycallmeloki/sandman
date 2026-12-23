@@ -75,7 +75,7 @@ export default {
       </EvaTable>
     </EvaSection>
     <EvaSection v-if="version" title="Build">
-      <EvaCard dense><span class="muted">build</span> <b>{{ version }}</b> · read-only console — writes go through the CLI</EvaCard>
+      <EvaCard dense><span class="muted">build</span> <b>{{ version }}</b> · Sandman Console · read-only — writes go through the CLI</EvaCard>
     </EvaSection>
   `,
 };

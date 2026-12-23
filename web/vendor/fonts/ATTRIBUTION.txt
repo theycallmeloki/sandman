@@ -1,9 +1,9 @@
-Vendored webfonts for the embedded sandman dashboard
-====================================================
+Vendored webfonts for the embedded Sandman Console
+==================================================
 
-These font files are self-hosted so the dashboard makes no runtime
+These font files are self-hosted so the Sandman Console makes no runtime
 network requests. Only the Latin and Latin-Extended WOFF2 subsets used by
-the dashboard's CSS variables are bundled.
+the Sandman Console's CSS variables are bundled.
 
   Share Tech Mono (400 normal)
     Copyright (c) 2012, Carrois Type Design, Ralph du Carrois

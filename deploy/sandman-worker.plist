@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Sandman execution worker (macOS equivalent of deploy/sandman-worker.service).
+  Sandman worker (execution host; macOS equivalent of deploy/sandman-worker.service).
 
   @SANDMAN_BIN@ and @SANDMAN_LOG_DIR@ are substituted by the installer
   (`make install worker` / install.sh); install.sh additionally bakes the

@@ -324,7 +324,7 @@ The `correctness` job ID in `.github/workflows/go.yml` is unchanged and
 remains the required PR status check; the renamed jobs are nightly/release
 workflow jobs, not branch-protection check names.
 
- `.github/workflows/sdk.yml` keeps the Python SDK path bounded and
+ `.github/workflows/sdk.yml` keeps the Sandman Python SDK path bounded and
 deterministic: superseded runs are canceled, unit tests/build/install smoke
 steps have per-step timeouts plus `timeout` wrappers, `PYTHONHASHSEED=0` and
 `TZ=UTC` are pinned, and offline unit CI keeps `SANDMAN_TEST_INTEGRATION=0`

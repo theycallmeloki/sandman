@@ -8,7 +8,7 @@ build-backend = "hatchling.build"
 # callers keep `from sandman import Sandman`.
 name = "sandman-pipelines"
 dynamic = ["version"]
-description = "Typed Python SDK for the Sandman data orchestration control plane (import package: sandman)"
+description = "Sandman Python SDK: typed synchronous and asynchronous client for the Sandman HTTP JSON API (import package: sandman)"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"

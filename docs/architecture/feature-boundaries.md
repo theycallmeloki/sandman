@@ -172,7 +172,7 @@ multi-host deployment.
   tests (deterministic in-process fake-provider tests cover RS256/ES256), CLI
   OIDC device-authorization or loopback redirect login (Bearer sessions remain
   the CLI path), daemon-native TLS/certificate management/HSTS/trusted-proxy
-  header auth, embedded dashboard login/CSRF/password UI, back-channel or
+  header auth, Sandman Console login/CSRF/password UI, back-channel or
   front-channel OIDC logout, IdP token refresh/management, durable or
   distributed sessions, pre-shaped invite role grants, explicit post-unlink
   re-link flow, periodic group sync, SSE/stream revalidation beyond normal

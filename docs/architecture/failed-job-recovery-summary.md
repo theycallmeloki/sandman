@@ -89,7 +89,7 @@ The proposed summary is exposed as an additive object:
   `sandman explain job <id> --json`;
 - the same values in the human renderings of both commands;
 - the same read-only failure/counts/output/promotion/preserved block and
-  copyable suggested actions on the browser dashboard job view, derived from
+  copyable suggested actions on the Sandman Console job view, derived from
   `GET /api/v1/jobs/{id}` (the page never executes the actions).
 
 The object is emitted for terminal jobs whose state is `failure` or `killed`.

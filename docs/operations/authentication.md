@@ -4,17 +4,17 @@ Status: Stable — current authentication and trust-boundary contract; the opt-i
 `rbac`, session, and OIDC layer is a bounded implementation slice with partial
 route authorization and the explicit gaps documented below.
 
-Sandman is built for a single team on a private network. The daemon owns the
-Docker socket, so reaching the daemon or a worker is effectively equivalent
-to running containers as a privileged user on that host. There is no daemon
-TLS and no per-worker identity/mTLS; keep ports 4242 and worker exec ports
+Sandman is built for a single team on a private network. The Sandman daemon
+owns the Docker socket, so reaching the Sandman daemon or a Sandman worker is
+effectively equivalent to running containers as a privileged user on that
+host. There is no daemon TLS and no per-worker identity/mTLS; keep ports 4242 and worker exec ports
 private to the fabric. Do not expose them to the internet or an untrusted
 LAN.
 
 Optional layers:
 
-- **HTTP Basic Auth** gates the daemon's HTTP surface: the JSON API, MCP
-  transport, and embedded dashboard/UI.
+- **HTTP Basic Auth** gates the Sandman daemon's HTTP surface: the JSON API,
+  MCP transport, and Sandman Console.
 - **Authentication modes** allow an opt-in bounded `rbac` slice with local
   principals, service accounts, tokens, scoped role bindings, in-memory
   sessions, OIDC providers, invitations, and audit.
@@ -35,8 +35,8 @@ configuration model, not physical tenant isolation.
 
 ## HTTP Basic Auth (optional, default off)
 
-Set both a user and a password to gate the daemon's HTTP surface: the JSON
-API, the MCP transport, and the embedded dashboard/UI. With neither set
+Set both a user and a password to gate the Sandman daemon's HTTP surface: the
+JSON API, the MCP transport, and the Sandman Console. With neither set
 (the default), the port behaves as before.
 
 ```sh

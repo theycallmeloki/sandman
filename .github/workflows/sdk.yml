@@ -131,6 +131,6 @@ jobs:
             gh release upload "$GITHUB_REF_NAME" dist/sdk/* --clobber
           else
             gh release create "$GITHUB_REF_NAME" dist/sdk/* \
-              --title "sandman-pipelines Python SDK $GITHUB_REF_NAME" \
-              --notes "Python SDK artifacts for sandman-pipelines $GITHUB_REF_NAME. The distribution is sandman-pipelines and the import package is sandman. Verify each artifact with sha256sum -c <artifact>.sha256 before installing with pip install ./<artifact>."
+              --title "Sandman Python SDK $GITHUB_REF_NAME" \
+              --notes "Sandman Python SDK artifacts for sandman-pipelines $GITHUB_REF_NAME. The distribution is sandman-pipelines and the import package is sandman. Verify each artifact with sha256sum -c <artifact>.sha256 before installing with pip install ./<artifact>."
           fi

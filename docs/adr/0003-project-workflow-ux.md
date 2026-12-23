@@ -344,8 +344,8 @@ Isolation requirements:
    Wait for a terminal result only in `--once` mode; long-running mode
    reports the job as events as it settles.
 7. Print the ready banner: project, context name `dev`, daemon address,
-   dashboard URL `http://127.0.0.1:<port>/` (the daemon serves the embedded
-   web console on the API port), state directory, log file paths, worker
+   Sandman Console URL `http://127.0.0.1:<port>/` (the Sandman daemon serves
+   the Sandman Console on the API port), state directory, log file paths, worker
    name/labels, primary pipeline, and stop instructions.
 
 #### Watch loop and safe reload

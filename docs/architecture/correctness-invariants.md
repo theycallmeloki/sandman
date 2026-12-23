@@ -2557,7 +2557,7 @@ tenancy work before continuing with production data. See
 
 **Authentication and authorization.** `disabled` is the trusted-LAN default
 with no authorization. `legacy-basic` gates the HTTP surface (JSON API, MCP
-transport, embedded dashboard/UI) with one global Basic credential mapped to
+transport, Sandman Console) with one global Basic credential mapped to
 the built-in compatibility administrator principal (`basic-operator`,
 instance-admin plus owner on all workspaces); Basic configuration is
 all-or-nothing and compared in constant time. `rbac` enables deny-by-default

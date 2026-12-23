@@ -579,7 +579,7 @@ must use the existing contracts in [`promotion.md`](../guides/promotion.md) and
    same request/key, never generate a second key automatically). A no-op
    returns status `noop` and does not move the branch.
 4. **Read-only fallback:** if the page runs in the existing read-only
-   dashboard mode or the caller lacks write permission, the plan remains
+   Sandman Console mode or the caller lacks write permission, the plan remains
    visible and the apply action is disabled with an explanation and the
    equivalent `sandman promote apply ... --idempotency-key ...` command for
    CLI use. A page GET must never trigger apply.
@@ -601,9 +601,9 @@ must use the existing contracts in [`promotion.md`](../guides/promotion.md) and
    response handling as promote). Show `PromotionRecord` with `action:
    "rollback"`, `rollbackOf`, audit chain, and `downstreamTriggered: false`.
 
-### Dashboard write-mode boundary
+### Sandman Console write-mode boundary
 
-The embedded dashboard keeps all ordinary writes in the CLI, but enables the
+The Sandman Console keeps all ordinary writes in the CLI, but enables the
 guarded Promote/Rollback browser actions on the dataset page. Browser
 mutations are limited to the existing `POST /api/v1/promotions` endpoint with
 JSON bodies: `web/shared.js` exposes only the narrow `promotionPost` helper
@@ -612,7 +612,7 @@ and reuses one 32-hex idempotency key per reviewed plan, and
 `api_promote_apply.go` rejects cross-origin browser applies (`Origin` host
 mismatch or `Sec-Fetch-Site` other than `same-origin`/`none`) with 403
 `forbidden` while leaving non-browser CLI/SDK requests allowed. Daemon
-authentication gates the dashboard, API, and promotion mutations: HTTP Basic
+authentication gates the Sandman Console, API, and promotion mutations: HTTP Basic
 Auth or the opt-in `rbac` slice (session/cookie Bearer authentication, with
 CSRF/same-origin enforcement for cookie sessions); when auth is disabled the
 trusted-LAN compatibility mode applies. Route-level permission checks are not
@@ -641,7 +641,7 @@ the page for preview; no other mutation is triggered by navigation or polling.
 
 ## UI layout and view needs
 
-The embedded console is a no-build Vue 3 app using the presentational
+The Sandman Console is a no-build Vue 3 app using the presentational
 `web/eva` components (see [`../web/eva/README.md`](../../web/eva/README.md)).
 The dataset page is a new routed view following existing hash-router
 patterns (`web/app.js`):

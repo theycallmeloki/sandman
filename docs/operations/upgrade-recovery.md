@@ -1,6 +1,6 @@
 # Upgrade and interrupted-migration recovery
 
-This guide is the operator procedure for upgrading a sandman daemon across
+This guide is the operator procedure for upgrading a Sandman daemon across
 metadata schema changes, diagnosing migration status, recovering from a failed
 or interrupted migration, validating the result, and deciding when rollback
 requires restoring a pre-upgrade backup. The schema registry, ordered runner,
@@ -125,8 +125,9 @@ migration step starts and removed after the registry commit.
 
 ### Startup log signals
 
-The startup hook runs before recovery, pipeline loading, or serving. Look
-for:
+The startup hook runs before recovery, pipeline loading, or serving. The
+Sandman daemon emits these log lines with its historical `sandmand:` prefix;
+look for:
 
 - `sandmand: applied N metadata migration step(s)` when steps ran.
 - `sandmand: recovered an interrupted metadata migration` when a journal hint

@@ -4,7 +4,7 @@ Status: Stable — current browser exploration and promotion/rollback page
 contract; daemon authentication applies, while complete per-resource RBAC
 route checks remain partial.
 
-The dataset page is the console's browser-based workflow for exploring one
+The dataset page is the Sandman Console's browser-based workflow for exploring one
 immutable dataset revision and, when authorized, promoting or rolling it back.
 It is read-only except for the guarded `POST /api/v1/promotions` apply action.
 This guide covers how to use the page and its underlying APIs, the bounds that
@@ -16,8 +16,8 @@ rely on. The exact wire contracts are in
 
 ## Opening the page
 
-Serve the dashboard from the daemon (`GET /` serves the console, `/ui/*` its
-assets) and open a revision deep link:
+Serve the Sandman Console from the Sandman daemon (`GET /` serves the Sandman
+Console, `/ui/*` its assets) and open a revision deep link:
 
 ```text
 http://<daemon-host>:<port>/#/datasets/<repo>/<ref>/<tab>
@@ -41,7 +41,7 @@ If the daemon has Basic Auth configured (`-auth-user` plus
 `-auth-password`/`$SANDMAN_AUTH_PASSWORD`), the browser prompts for it and
 every page read, embedded asset, and promotion call requires the same
 credentials. In opt-in `rbac` mode, authentication covers the API and cookie
-sessions require CSRF and same-origin checks; the dashboard login UI is not
+sessions require CSRF and same-origin checks; the Sandman Console login UI is not
 yet implemented, and per-resource permission checks for dataset-page and
 promotion routes are not yet wired (see
 [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access)
@@ -83,7 +83,7 @@ preview) do not mutate state.
 ### Profiling
 
 `GET /api/v1/datasets/profile` (also `client.DatasetProfile`) returns a
-bounded, deterministic profile of one resolved revision. The dashboard view
+bounded, deterministic profile of one resolved revision. The Sandman Console view
 does not add a separate Profile tab in schema version 1; call the endpoint
 directly or through the Go/Python clients.
 
@@ -193,7 +193,7 @@ existing guarded promotion endpoints ([promotion.md](promotion.md)).
    notifies or replays downstream pipelines. The page states this explicitly
    and renders downstream `inconsistent` warnings; `downstreamTriggered` is
    `false` on the record.
-4. **Read-only fallback.** If the dashboard session cannot write (for example
+4. **Read-only fallback.** If the Sandman Console session cannot write (for example
    auth failure or read-only mode), the plan remains
    visible while apply is disabled and the equivalent copyable
    `sandman promote apply ...` / `sandman promote rollback ...` command is
@@ -239,7 +239,7 @@ accessibility behavior, checked by the web tests:
 | --- | --- |
 | `400` on a dataset read | Missing `repo`/`ref`/`path`, invalid bound or offset, invalid prefix/sort, or cross-repo `base`; correct the query. |
 | `401 unauthorized` | Daemon authentication is enabled (Basic Auth or opt-in `rbac` session/Bearer) and the browser/API call did not authenticate. |
-| `403 forbidden` on apply | Cross-origin browser request, CSRF/origin denial on a cookie session, or read-only dashboard mode. Route-level permission checks for promotion are not yet wired; use the CLI fallback or a same-origin authenticated session. |
+| `403 forbidden` on apply | Cross-origin browser request, CSRF/origin denial on a cookie session, or read-only Sandman Console mode. Route-level permission checks for promotion are not yet wired; use the CLI fallback or a same-origin authenticated session. |
 | `404` | Repository, revision, or file path does not exist at the resolved revision. |
 | `409` on promotion apply | Destination head moved, plan is stale, or the idempotency key was reused for a different request. Preview a fresh plan; for an existing key inspect `GET /api/v1/promotions/by-key/{key}`. |
 | `422` on promotion apply | Validation/evidence policy refused the promotion; inspect the returned validation/blocking details before retrying. |
