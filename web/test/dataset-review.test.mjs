@@ -564,8 +564,10 @@ test("legacy changed-files and diff payloads remain compatible", () => {
 });
 
 test("dataset view wires the unified compare endpoint and renders sections in model order", () => {
-  const src = readFileSync(path.join(ROOT, "web/views/Dataset.js"), "utf8");
-  assert.match(src, /comparisonQueryPath\(/);
+  const view = readFileSync(path.join(ROOT, "web/views/Dataset.js"), "utf8");
+  const src = readFileSync(path.join(ROOT, "web/views/DatasetComparison.js"), "utf8");
+  assert.match(view, /DatasetComparison/);
+  assert.match(src, /comparisonRequestPaths\(/);
   assert.match(src, /comparisonModel\(/);
   assert.match(src, /v-for="section in review\.sections"/);
   assert.match(src, /section\.gaps/);

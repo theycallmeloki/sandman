@@ -124,12 +124,23 @@ function visibleInnerText(node) {
     .trim();
 }
 
-const datasetSource = read("web/views/Dataset.js");
-const datasetTemplates = extractTemplates(datasetSource);
+const DATASET_VIEW_FILES = [
+  "web/views/Dataset.js",
+  "web/views/DatasetShell.js",
+  "web/views/DatasetInvestigation.js",
+  "web/views/DatasetComparison.js",
+  "web/views/DatasetPromotion.js",
+  "web/views/DatasetQuality.js",
+];
+const datasetSources = DATASET_VIEW_FILES.map(read);
+const datasetSource = datasetSources.join("\n");
+const datasetTemplates = datasetSources.flatMap(extractTemplates);
 
 test("dataset page templates render no unsafe HTML and label every control", () => {
-  assert.equal(datasetTemplates.length, 2, "expected PlanDetails and Dataset templates");
-  assert.doesNotMatch(datasetSource, /v-html\s*=/, "dataset page must never render API/file content as HTML");
+  assert.equal(datasetTemplates.length, 7, "expected Dataset, shell, investigation, comparison, promotion/plan, and quality templates");
+  for (const src of datasetSources) {
+    assert.doesNotMatch(src, /v-html\s*=/, "dataset page must never render API/file content as HTML");
+  }
 
   const forms = [];
   const controls = [];
@@ -191,8 +202,9 @@ test("dataset page templates render no unsafe HTML and label every control", () 
 });
 
 test("dataset preview image guard excludes SVG and oversized raw images", () => {
-  assert.match(datasetSource, /ct\s*!==\s*["']image\/svg\+xml["']/, "SVG must not render as active image content");
-  assert.match(datasetSource, /file\.size\s*<=\s*2\s*\*\s*1024\s*\*\s*1024/, "image preview must stay bounded to 2 MiB");
+  const previewSource = read("web/views/Dataset.js");
+  assert.match(previewSource, /ct\s*!==\s*["']image\/svg\+xml["']/, "SVG must not render as active image content");
+  assert.match(previewSource, /file\.size\s*<=\s*2\s*\*\s*1024\s*\*\s*1024/, "image preview must stay bounded to 2 MiB");
 });
 
 test("EvaTabs implements accessible tab semantics and roving keyboard focus", () => {

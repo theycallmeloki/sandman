@@ -1369,3 +1369,93 @@ export function comparisonModel(doc, opts) {
     complete,
   };
 }
+
+// comparisonRequestPaths builds both read-only compare requests used by the
+// Compare tab: the unified review endpoint and the legacy changed-files/diff
+// fallback. The fallback stays wired so old servers remain usable.
+export function comparisonRequestPaths(opts) {
+  const o = opts || {};
+  const repo = String(o.repo || "");
+  const from = String(o.from || "").trim();
+  const to = String(o.to || o.defaultTo || "").trim();
+  const destination = String(o.destination || "").trim();
+  const offset = Math.max(0, parseInt(o.offset || "0", 10) || 0);
+  const mode = from ? "diff" : "changed";
+  const legacy = new URLSearchParams();
+  legacy.set("limit", "100");
+  if (offset > 0) legacy.set("offset", String(offset));
+  if (mode === "diff") {
+    legacy.set("fromRepo", repo);
+    legacy.set("fromRef", from);
+    legacy.set("toRepo", repo);
+    legacy.set("toRef", to);
+  } else {
+    legacy.set("repo", repo);
+    legacy.set("ref", to);
+  }
+  return {
+    mode,
+    legacyPath: (mode === "diff" ? "/datasets/diff?" : "/datasets/changed-files?") + legacy.toString(),
+    unifiedPath: comparisonQueryPath({ repo, ref: to, base: from, destination }),
+  };
+}
+
+// Presentation mappings live here so the decomposed dataset components share
+// one vocabulary. They map daemon-owned state/classification values to Eva
+// display states; they never derive producer eligibility, quality outcomes,
+// or history meaning from other evidence.
+export function qualityTone(outcome) {
+  switch (outcome) {
+    case "passed": return "success";
+    case "failed": case "quarantined": case "quarantine_failed": case "unavailable": return "failure";
+    case "warned": return "queued";
+    default: return "skipped";
+  }
+}
+
+export function reviewTone(status) {
+  switch (status) {
+    case "eligible": case "affected": return "success";
+    case "changed": return "queued";
+    case "unchanged": case "none": case "not_applicable": return "skipped";
+    case "blocked": case "unknown": return "failure";
+    default: return "queued";
+  }
+}
+
+export function reviewCardTone(status) {
+  switch (status) {
+    case "eligible": case "affected": case "unchanged": return "mint";
+    case "blocked": case "unknown": return "alert";
+    case "changed": return "amber";
+    default: return "default";
+  }
+}
+
+export function changeTone(change) {
+  switch (change) {
+    case "added": return "success";
+    case "removed": return "failure";
+    case "changed": return "queued";
+    case "unchanged": return "skipped";
+    default: return "queued";
+  }
+}
+
+export function assessmentTone(assessment) {
+  if (!assessment || !assessment.available) return "skipped";
+  return assessment.productionEligible ? "success" : "failure";
+}
+
+export function assessmentLabel(assessment) {
+  if (!assessment) return "unavailable";
+  if (!assessment.available) return assessment.origin || "unavailable";
+  return assessment.classification || "assessed";
+}
+
+export function recordTone(rec) {
+  if (!rec) return "queued";
+  if (rec.status === "completed") return "success";
+  if (rec.status === "noop") return "queued";
+  return "failure";
+}
