@@ -76,7 +76,7 @@ func (d *daemon) spawnServiceJob(rec *pipelineRec) string {
 	// find it — a not-yet-registered handle would escape the cancel and
 	// keep serving (process up, external port bound) a stopped or
 	// deleted pipeline
-	rj := d.registerRunning(id, rec.Pipeline.Name)
+	rj := d.jobExecutionRegistrar().Register(id, rec.Pipeline.Name)
 	go d.runServiceJob(*rec, id, rj)
 	return id
 }
@@ -104,7 +104,7 @@ func (d *daemon) spawnServiceJob(rec *pipelineRec) string {
 // control-plane host's address, and the response is the exact served
 // file content served from the pipeline's input data.
 func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
-	defer d.unregisterRunning(id, rj)
+	defer d.jobExecutionRegistrar().Unregister(id, rj)
 	dir := d.jobDir(id)
 	outDir := filepath.Join(dir, "out")
 	serveDir := filepath.Join(dir, "serve")
@@ -117,10 +117,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 		return
 	}
 
-	rec, planErr := newJobRecForMode(pl, nil, id, execution.ModeService, jobPlanOptions{})
-	if planErr == nil && rec.ExecutionPlan != nil {
-		planErr = verifyPlanMatchesPipeline(rec, pl)
-	}
+	rec, planErr := planAndVerifyJobRecord(d.jobPlanner(), pl, nil, id, execution.ModeService, jobPlanOptions{})
 	if planErr != nil {
 		if serr := d.jobRecorder(rec).Fail("build service execution plan: "+planErr.Error(), "execution plan failure"); serr != nil {
 			log.Printf("job %s: service execution plan failure persistence: %v", rec.ID, serr)

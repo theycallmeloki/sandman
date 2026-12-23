@@ -39,6 +39,59 @@ type jobPlanOptions struct {
 	BackfillID       string
 }
 
+// jobExecutionPlanner is the narrow root-facing planning seam over
+// internal/execution. It freezes a job record's immutable plan from the
+// pipeline snapshot and bindings, validates a persisted plan on load, and
+// reconciles a frozen plan with the dispatch snapshot. It performs no
+// persistence and owns no job state.
+type jobExecutionPlanner interface {
+	NewRecord(pl pipelineRec, heads []client.Commit, id string, mode execution.PlanMode, opts jobPlanOptions) (*jobRec, error)
+	ValidateLoaded(rec *jobRec) error
+	VerifyPipeline(rec *jobRec, pl pipelineRec) error
+}
+
+// rootJobExecutionPlanner is the production adapter over the registered
+// internal/execution plan/request builders.
+type rootJobExecutionPlanner struct{}
+
+func (rootJobExecutionPlanner) NewRecord(pl pipelineRec, heads []client.Commit, id string, mode execution.PlanMode, opts jobPlanOptions) (*jobRec, error) {
+	return newJobRecForMode(pl, heads, id, mode, opts)
+}
+
+func (rootJobExecutionPlanner) ValidateLoaded(rec *jobRec) error {
+	return validateLoadedJobPlan(rec)
+}
+
+func (rootJobExecutionPlanner) VerifyPipeline(rec *jobRec, pl pipelineRec) error {
+	return verifyPlanMatchesPipeline(rec, pl)
+}
+
+// defaultJobExecutionPlanner returns the stateless production planner.
+func defaultJobExecutionPlanner() jobExecutionPlanner { return rootJobExecutionPlanner{} }
+
+// jobPlanner returns the daemon's production planner adapter.
+func (d *daemon) jobPlanner() jobExecutionPlanner { return defaultJobExecutionPlanner() }
+
+// planAndVerifyJobRecord builds one job record through planner and, when a
+// plan was frozen, reconciles it with the dispatch pipeline snapshot. The
+// record is returned even on verification failure so the caller can settle
+// it durably through normal settlement.
+func planAndVerifyJobRecord(planner jobExecutionPlanner, pl pipelineRec, heads []client.Commit, id string, mode execution.PlanMode, opts jobPlanOptions) (*jobRec, error) {
+	if planner == nil {
+		planner = defaultJobExecutionPlanner()
+	}
+	rec, err := planner.NewRecord(pl, heads, id, mode, opts)
+	if err != nil {
+		return rec, err
+	}
+	if rec != nil && rec.ExecutionPlan != nil {
+		if err := planner.VerifyPipeline(rec, pl); err != nil {
+			return rec, err
+		}
+	}
+	return rec, nil
+}
+
 // legacyPlanIdentityMissing reports whether a pipeline record predates the
 // immutable execution identity (it has no positive version or specification
 // commit). Such synthetic/legacy records cannot produce a valid schema-1
