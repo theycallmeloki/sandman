@@ -431,6 +431,7 @@ func dataPlaneCommands() []*cobra.Command {
 		newDatasetDiffCmd(),
 		newDatasetLineageCmd(),
 		newDatasetImpactCmd(),
+		newDatasetInvestigateCmd(),
 		newTraceCmd(),
 		newPromoteCmd(),
 		newHostCmd(),

@@ -5,6 +5,7 @@
 // deterministic and testable without a browser.
 
 export const DATASET_TABS = [
+  { value: "investigation", label: "Investigation" },
   { value: "browse", label: "Browse" },
   { value: "preview", label: "Preview" },
   { value: "compare", label: "Compare" },
@@ -89,6 +90,87 @@ export function datasetFileHref(repo, ref, path, rev) {
   const q = { path };
   if (rev) q.rev = rev;
   return datasetHref(repo, ref, "preview", q);
+}
+
+// ---- dataset investigation (journey) ----
+//
+// The investigation view is the dashboard's primary entry point and also a
+// dataset-page tab. Its route mirrors datasetHref: repo/ref are path segments
+// so a revision deep link is shareable, while optional focus/base/destination
+// inputs live in the hash query. Unknown/empty routes open the repo chooser.
+export const INVESTIGATE_ROUTE_RE = /^#\/investigate(?:\/([^/?#]+)\/([^/?#]+))?(?:\?(.*))?$/;
+
+export function investigateHref(repo, ref, query = {}) {
+  let href = "#/investigate";
+  const q = { ...(query || {}) };
+  if (repo && ref) {
+    href += "/" + encodeURIComponent(repo) + "/" + encodeURIComponent(ref);
+  } else {
+    if (repo) q.repo = repo;
+    if (ref) q.ref = ref;
+  }
+  const qs = encodeDatasetQuery(q);
+  return qs ? href + "?" + qs : href;
+}
+
+export function investigateRouteProps(m) {
+  const qs = (m && m[3]) || "";
+  const q = parseDatasetQuery(qs);
+  return {
+    repo: safeDecode((m && m[1]) || q.repo || ""),
+    ref: safeDecode((m && m[2]) || q.ref || ""),
+    qs,
+  };
+}
+
+// Vue reserves the `ref` vnode prop key; the view receives the revision as
+// `revision` through this mapping (same convention as datasetComponentProps).
+export function investigateComponentProps(m) {
+  const p = investigateRouteProps(m);
+  return { repo: p.repo, revision: p.ref, qs: p.qs };
+}
+
+// journeyQueryPath builds the deterministic read-only GET
+// /api/v1/datasets/journey query. Optional values are omitted; numeric bounds
+// are only sent when positive so the server default applies for 0/empty.
+export function journeyQueryPath(opts) {
+  const o = opts || {};
+  const parts = [];
+  const add = (k, v) => {
+    const s = v === undefined || v === null ? "" : String(v).trim();
+    if (s !== "") parts.push(encodeURIComponent(k) + "=" + encodeURIComponent(s));
+  };
+  add("repo", o.repo);
+  add("ref", o.ref);
+  add("base", o.base);
+  add("destination", o.destination);
+  add("job", o.job);
+  add("pipeline", o.pipeline);
+  for (const k of ["jobsLimit", "evaluationsLimit", "maxFiles", "maxRows", "maxBytes"]) {
+    const n = Number(o[k]);
+    if (Number.isFinite(n) && n > 0) add(k, Math.trunc(n));
+  }
+  return "/datasets/journey?" + parts.join("&");
+}
+
+// journeyStatusState maps the closed journey status vocabulary onto the Eva
+// status states/tone vocabulary without inventing a passing state.
+export function journeyStatusState(status) {
+  switch (String(status || "")) {
+    case "ok": return "success";
+    case "blocked": return "failure";
+    case "attention": return "queued";
+    case "unknown": return "skipped";
+    case "not_applicable": return "stopped";
+    default: return "unknown";
+  }
+}
+
+export function sortedCountEntries(counts) {
+  const c = counts && typeof counts === "object" && !Array.isArray(counts) ? counts : {};
+  return Object.entries(c)
+    .map(([key, value]) => ({ key, value: Number(value) || 0 }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
 export function formatBytes(n) {

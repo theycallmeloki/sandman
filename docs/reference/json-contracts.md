@@ -8,7 +8,7 @@ their human output. This page is the shared contract for `explain`, `doctor`,
 `check`, `storage` and `retention`, `job reproduce` and `job replay`,
 `artifacts` and `fetch`, the declarative project commands (`validate`,
 `plan`, `apply`, `status`), `backfill`, promotion (`promote plan|apply|rollback|inspect|list`),
-dataset analysis (`diff`, `lineage`, `impact`), file-level provenance (`trace`),
+dataset analysis (`investigate`, `diff`, `lineage`, `impact`), file-level provenance (`trace`),
 and versioned dataset contracts (`contract`).
 
 Additional bounded capability commands use the same envelope, schema-version,

@@ -1,0 +1,193 @@
+package cli
+
+// `sandman investigate` is the read-only CLI view over the dataset
+// investigation journey (GET /api/v1/datasets/journey). It renders the
+// fixed nine stages with their closed status, counts, reasons, gaps,
+// evidence targets, and console navigation links, or emits the versioned
+// journey document with --json. It never mutates state.
+
+import (
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+
+	"github.com/spf13/cobra"
+	"sandman/client"
+)
+
+const (
+	cliJourneyDefaultJobsLimit        = 100
+	cliJourneyDefaultEvaluationsLimit = 20
+	cliJourneyDefaultMaxFiles         = 50
+	cliJourneyDefaultMaxRows          = 500
+	cliJourneyDefaultMaxBytes         = 1048576
+)
+
+func newDatasetInvestigateCmd() *cobra.Command {
+	var asJSON bool
+	var base, destination, job, pipeline string
+	var jobsLimit, evaluationsLimit, maxFiles, maxRows, maxBytes int
+	cmd := &cobra.Command{
+		Use:   "investigate <repo@rev>",
+		Short: "show the read-only nine-stage dataset investigation journey for a revision",
+		Long: `Show the bounded, read-only dataset investigation journey for one
+resolved revision: nine fixed stages (dataset, revision, job, inputs,
+pipeline, quality, comparison, promotion, recovery_rollback) with closed
+statuses (blocked, unknown, not_applicable, attention, ok), counts,
+structured reasons, explicit gaps, read-only evidence targets, and console
+navigation links. Nothing is mutated and missing evidence is never reported
+as ok.
+
+The revision argument is repo@rev (a plain repo means its master branch).
+Use --base for an explicit same-repository comparison base, --destination
+to select the promotion destination, and --job/--pipeline to focus related
+work. Every stage lists its gaps and truncation; the top-level complete flag
+is true only when no stage reported a gap or truncation. Bounds follow the
+journey API defaults and caps; 0 selects the server default.`,
+		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProduct(cmd, asJSON, func() error {
+				checks := []struct {
+					name  string
+					value int
+				}{
+					{"--jobs-limit", jobsLimit},
+					{"--evaluations-limit", evaluationsLimit},
+					{"--max-files", maxFiles},
+					{"--max-rows", maxRows},
+					{"--max-bytes", maxBytes},
+				}
+				for _, c := range checks {
+					if c.value < 0 {
+						return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("investigate: %s must not be negative", c.name), false)
+					}
+				}
+				repo, ref, err := parseDatasetRevisionArg(args[0])
+				if err != nil {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("investigate: %w", err), false)
+				}
+				res, err := cliClient().DatasetJourney(client.DatasetJourneyQuery{
+					Repo:             repo,
+					Ref:              ref,
+					Base:             strings.TrimSpace(base),
+					Destination:      strings.TrimSpace(destination),
+					Job:              strings.TrimSpace(job),
+					Pipeline:         strings.TrimSpace(pipeline),
+					JobsLimit:        jobsLimit,
+					EvaluationsLimit: evaluationsLimit,
+					MaxFiles:         maxFiles,
+					MaxRows:          maxRows,
+					MaxBytes:         maxBytes,
+				})
+				if err != nil {
+					return fmt.Errorf("investigate: %w", err)
+				}
+				if asJSON {
+					return writeVersionedJSON(cmd.OutOrStdout(), client.DatasetJourneySchemaVersion, res)
+				}
+				printDatasetJourney(cmd.OutOrStdout(), res)
+				return nil
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON investigation journey document")
+	cmd.Flags().StringVar(&base, "base", "", "same-repository base revision to compare against")
+	cmd.Flags().StringVar(&destination, "destination", "", "promotion destination (<repo>@<branch> or branch)")
+	cmd.Flags().StringVar(&job, "job", "", "producer or output-commit job to focus")
+	cmd.Flags().StringVar(&pipeline, "pipeline", "", "related pipeline to focus")
+	cmd.Flags().IntVar(&jobsLimit, "jobs-limit", cliJourneyDefaultJobsLimit, "maximum producer/consumer jobs inspected (0 uses the server default; capped at 1000)")
+	cmd.Flags().IntVar(&evaluationsLimit, "evaluations-limit", cliJourneyDefaultEvaluationsLimit, "maximum contract evaluations inspected (0 uses the server default; capped at 100)")
+	cmd.Flags().IntVar(&maxFiles, "max-files", cliJourneyDefaultMaxFiles, "maximum files sampled for derived evidence (0 uses the server default; capped at 200)")
+	cmd.Flags().IntVar(&maxRows, "max-rows", cliJourneyDefaultMaxRows, "maximum rows sampled for derived evidence (0 uses the server default; capped at 5000)")
+	cmd.Flags().IntVar(&maxBytes, "max-bytes", cliJourneyDefaultMaxBytes, "maximum bytes read for derived evidence (0 uses the server default; capped at 8388608)")
+	productFlagErrors(cmd, &asJSON)
+	return cmd
+}
+
+func printDatasetJourney(w io.Writer, r client.DatasetJourney) {
+	var b strings.Builder
+	renderDatasetJourney(&b, r)
+	_, _ = io.WriteString(w, redactText(b.String()))
+}
+
+func cliDestinationLabel(d *client.DatasetJourneyDestination) string {
+	if d == nil {
+		return ""
+	}
+	ref := strings.TrimSpace(d.Ref)
+	if ref == "" {
+		return d.Repo
+	}
+	if strings.Contains(ref, "@") || d.Repo == "" {
+		return ref
+	}
+	return d.Repo + "@" + ref
+}
+
+func renderDatasetJourney(w io.Writer, r client.DatasetJourney) {
+	fmt.Fprintf(w, "investigate: %s\n", cliRevisionLabel(r.Subject))
+	focus := "stage=" + r.Focus.Stage
+	if r.Focus.JobID != "" {
+		focus += " job=" + r.Focus.JobID
+	}
+	if r.Focus.Pipeline != "" {
+		focus += " pipeline=" + r.Focus.Pipeline
+	}
+	fmt.Fprintf(w, "focus: %s\n", focus)
+	if r.Base != nil {
+		fmt.Fprintf(w, "base: %s\n", cliRevisionLabel(*r.Base))
+	} else {
+		fmt.Fprintf(w, "%s\n", "base: none")
+	}
+	if r.Destination != nil {
+		fmt.Fprintf(w, "destination: %s commit=%s\n", cliDestinationLabel(r.Destination), r.Destination.Commit)
+	} else {
+		fmt.Fprintf(w, "%s\n", "destination: none")
+	}
+	counts := map[string]int{}
+	for _, st := range r.Stages {
+		counts[st.Status]++
+	}
+	fmt.Fprintf(w, "complete: %t truncated: %t gaps: %d stages: %d (ok=%d attention=%d unknown=%d not_applicable=%d blocked=%d)\n",
+		r.Complete, r.Truncated, len(r.Gaps), len(r.Stages),
+		counts[client.DatasetJourneyStatusOK], counts[client.DatasetJourneyStatusAttention],
+		counts[client.DatasetJourneyStatusUnknown], counts[client.DatasetJourneyStatusNotApplicable],
+		counts[client.DatasetJourneyStatusBlocked])
+	for _, st := range r.Stages {
+		fmt.Fprintf(w, "stage %s order=%d label=%q status=%s truncated=%t summary=%q\n",
+			st.Key, st.Order, st.Label, st.Status, st.Truncated, st.Summary)
+		if len(st.Counts) > 0 {
+			keys := make([]string, 0, len(st.Counts))
+			for k := range st.Counts {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			parts := make([]string, 0, len(keys))
+			for _, k := range keys {
+				parts = append(parts, fmt.Sprintf("%s=%d", k, st.Counts[k]))
+			}
+			fmt.Fprintf(w, "  counts: %s\n", strings.Join(parts, " "))
+		}
+		for _, reason := range st.Reasons {
+			fmt.Fprintf(w, "  reason code=%s blocking=%t message=%q\n", reason.Code, reason.Blocking, reason.Message)
+		}
+		for _, g := range st.Gaps {
+			fmt.Fprintf(w, "  gap code=%s subject=%s message=%q\n", g.Code, g.Subject, g.Message)
+		}
+		for _, ev := range st.Evidence {
+			fmt.Fprintf(w, "  evidence kind=%s id=%s target=%s\n", ev.Kind, ev.ID, ev.Target)
+		}
+		for _, lk := range st.Links {
+			fmt.Fprintf(w, "  link rel=%s label=%q href=%s\n", lk.Rel, lk.Label, lk.Href)
+		}
+	}
+	if len(r.Gaps) > 0 {
+		fmt.Fprintf(w, "%s\n", "gaps:")
+		for _, g := range r.Gaps {
+			fmt.Fprintf(w, "  - %s %s: %s\n", g.Code, g.Subject, g.Message)
+		}
+	}
+}
