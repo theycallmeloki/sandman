@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/revision"
 	"sandman/internal/store"
 )
 
@@ -525,7 +526,7 @@ func (d *daemon) profileSchemaChanges(currentView, parentView map[string]store.V
 			continue
 		}
 		currentSchemas[p] = curCols
-		changes = append(changes, profileCompareSchemas(p, parCols, curCols)...)
+		changes = append(changes, revision.CompareProfileSchemas(p, parCols, curCols)...)
 	}
 	return changes, truncated
 }
@@ -549,32 +550,4 @@ func (d *daemon) profileColumnsForEntry(p, ext string, entry store.ViewEntry, ma
 	budget.bytesRead += len(data)
 	table, gaps, _ := profileTabularData(p, ext, size, data, maxRows)
 	return table.Columns, gaps, len(gaps) == 0
-}
-
-func profileCompareSchemas(p string, parent, current []client.DatasetProfileColumn) []client.DatasetProfileSchemaChange {
-	changes := []client.DatasetProfileSchemaChange{}
-	oldMap := map[string]string{}
-	for _, c := range parent {
-		oldMap[c.Name] = c.Type
-	}
-	newMap := map[string]string{}
-	for _, c := range current {
-		newMap[c.Name] = c.Type
-	}
-	for _, c := range current {
-		oldType, ok := oldMap[c.Name]
-		if !ok {
-			changes = append(changes, client.DatasetProfileSchemaChange{Path: p, Kind: "added_column", Column: c.Name, To: c.Type})
-			continue
-		}
-		if oldType != c.Type {
-			changes = append(changes, client.DatasetProfileSchemaChange{Path: p, Kind: "type_changed", Column: c.Name, From: oldType, To: c.Type})
-		}
-	}
-	for _, c := range parent {
-		if _, ok := newMap[c.Name]; !ok {
-			changes = append(changes, client.DatasetProfileSchemaChange{Path: p, Kind: "removed_column", Column: c.Name, From: c.Type})
-		}
-	}
-	return changes
 }
