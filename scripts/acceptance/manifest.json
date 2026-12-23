@@ -12,7 +12,8 @@
       "checks": [
         "install-docs-contract",
         "quickstart-local-first-once",
-        "readme-binary-install-clean-env"
+        "readme-binary-install-clean-env",
+        "installation-guide-binary-install-clean-env"
       ]
     },
     {
@@ -179,7 +180,7 @@
     {
       "id": "install-docs-contract",
       "kind": "shell",
-      "description": "Installation and README download/install commands stay consistent with release assets and updater behavior.",
+      "description": "Installation and README platform and release metadata stay consistent with release assets, updater behavior, and deploy units.",
       "command": [
         "scripts/check-binary-install-docs.sh"
       ]
@@ -197,11 +198,21 @@
     {
       "id": "readme-binary-install-clean-env",
       "kind": "go-test",
-      "description": "README binary download, checksum, install, and init -> validate -> dev --once workflow runs from a clean temporary environment with a local release-asset fixture and offline curl/docker shims.",
+      "description": "README binary download, checksum, install, and init -> validate -> dev --once workflow runs verbatim from a clean temporary environment with real curl and shell tools against a local release fixture server and an offline docker shim.",
       "packages": [
         "./internal/cli"
       ],
       "run": "^TestReadmeBinaryInstallWorkflowCleanEnv$",
+      "timeout": "5m"
+    },
+    {
+      "id": "installation-guide-binary-install-clean-env",
+      "kind": "go-test",
+      "description": "Installation guide binary download, checksum, install, and version sequence runs verbatim from a clean temporary environment with real curl and shell tools against a local release fixture server; checksum failures leave an existing destination binary untouched.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestInstallationGuideBinaryInstallCleanEnv$|^TestBinaryInstallChecksumFailureLeavesDestinationUntouched$",
       "timeout": "5m"
     },
     {

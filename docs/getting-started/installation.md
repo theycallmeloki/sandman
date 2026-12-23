@@ -37,16 +37,21 @@ matching checksum file:
 Each `.sha256` file contains the SHA-256 digest of the bare asset filename, so
 `sha256sum -c` (Linux) or `shasum -a 256 -c` (macOS) verifies it in the
 download directory. Replace `x.y.z` with the published release version (no
-leading `v`) and set `asset` to the row for your platform:
+leading `v`) and set `asset` to the row for your platform. Download the asset
+and checksum with separate `curl` invocations (`curl -O` with multiple URLs
+writes only the first to disk); the install step is guarded by checksum
+verification, so a missing, mismatched, or corrupt download aborts before
+replacing an existing `sandman` binary:
 
 ```sh
 VERSION=x.y.z
 asset=sandman-linux-amd64  # or sandman-linux-arm64, sandman-darwin-amd64, sandman-darwin-arm64
 base="https://github.com/theycallmeloki/sandman/releases/download/v$VERSION"
-curl -fsSLO "$base/$asset" "$base/$asset.sha256"
-sha256sum -c "$asset.sha256" || shasum -a 256 -c "$asset.sha256"
-mkdir -p "$HOME/.local/bin"
-install -m 0755 "$asset" "$HOME/.local/bin/sandman"
+curl -fsSLO "$base/$asset"
+curl -fsSLO "$base/$asset.sha256"
+(sha256sum -c "$asset.sha256" || shasum -a 256 -c "$asset.sha256") || \
+  { echo "checksum verification failed; not installing $asset" >&2; exit 1; }
+mkdir -p "$HOME/.local/bin" && install -m 0755 "$asset" "$HOME/.local/bin/sandman"
 export PATH="$HOME/.local/bin:$PATH"
 sandman version
 ```
