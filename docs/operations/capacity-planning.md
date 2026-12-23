@@ -191,6 +191,13 @@ and [`deploy/small-team/lab-fleet.env`](../../deploy/small-team/lab-fleet.env))
 uses the default capacity behavior; it does not require capacity history or
 placement v2/v3. Expectations for that shape:
 
+- Adding capacity is a declaration change validated and rendered offline by
+  `scripts/small-team-lab.sh --check` / `--render` (the three-worker example
+  is [`deploy/small-team/lab-fleet-add-capacity.env`](../../deploy/small-team/lab-fleet-add-capacity.env)),
+  then a new worker start. The live loopback exercise
+  (`scripts/small-team-recovery-exercise.sh`) observes
+  `workers.registered` and `workers.live` rise from 1 to 2 when a worker
+  joins and fall when it deregisters; it never mutates a live fleet.
 - Worker capacity is advertised by heartbeat and is only as current as the
   30s host TTL. Treat a worker missing or unavailable from
   `sandman host status --json` as lost capacity, not as a scheduling bug.
