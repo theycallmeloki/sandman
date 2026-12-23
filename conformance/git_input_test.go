@@ -117,8 +117,8 @@ func TestGitCloneFailure(t *testing.T) {
 	}
 	// recovery: a subsequent normal push to the same URL is the
 	// repository-becoming-cloneable signal — the failure clears and the
-	// push triggers a job (the review finding: a failed pipeline was
-	// permanently silenced — commits kept landing with zero processing)
+	// push triggers a job (previously a failed pipeline was permanently
+	// silenced — commits kept landing with zero processing).
 	if err := c.PushGitEvent(url, "master", revHex("b"), map[string]string{"README.md": "v2"}, false); err != nil {
 		t.Fatalf("recovery push errored: %v", err)
 	}

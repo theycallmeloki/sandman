@@ -21,11 +21,11 @@ func TestSymlinkOutputs(t *testing.T) {
 		Transform: &client.Transform{
 			Image: "alpine:3.21",
 			Cmd: []string{"sh", "-c", fmt.Sprintf(
-				"echo buzz > /tmp/sandman-sb054-$$; "+
+				"echo buzz > /tmp/sandman-symlink-$$; "+
 					"ln -s ${%s}/foo ${OUT}/foo; "+
 					"ln -s ${%s}/dir1/bar ${OUT}/bar; "+
 					"ln -s ${%s} ${OUT}/dir; "+
-					"ln -s /tmp/sandman-sb054-$$ ${OUT}/buzz", repo, repo, repo)},
+					"ln -s /tmp/sandman-symlink-$$ ${OUT}/buzz", repo, repo, repo)},
 		},
 		Input:     &client.Input{Repo: repo, Glob: "/*"},
 		ChunkSpec: &client.ChunkSpec{Number: 1}, // one datum carrying the whole input

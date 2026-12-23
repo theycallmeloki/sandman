@@ -96,10 +96,10 @@ func TestDeferredProcessingAcrossBranches(t *testing.T) {
 	}
 }
 
-// TestBranchInspectListDelete — branch inspect/list/delete (1-1 review
-// divergence closure): a repo's branches are enumerable and inspectable
-// by name, a non-default branch is deletable while its commits stay
-// addressable by id, and the default branch is protected.
+// TestBranchInspectListDelete — branch inspect/list/delete: a repo's
+// branches are enumerable and inspectable by name, a non-default branch is
+// deletable while its commits stay addressable by id, and the default
+// branch is protected.
 func TestBranchInspectListDelete(t *testing.T) {
 	repo := uniq(t)
 	mustRepo(t, repo)

@@ -1,7 +1,7 @@
 // Error handling and execution bounds: the error-handling command recovers
 // failing datums, and per-datum / per-job timeouts cut execution at the
-// boundary (the datum-timeout's stats-dependent assertions live in the
-// stats batch).
+// boundary (the datum-timeout's statistics-dependent assertions live in
+// the statistics tests).
 package conformance
 
 import (

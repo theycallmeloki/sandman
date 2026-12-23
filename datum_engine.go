@@ -1745,8 +1745,8 @@ func (d *daemon) mergeOutputs(jx *jobExec, datums []datum, skipped map[string]bo
 			// re-run-equivalent — produced under the same transform. Under
 			// a changed transform the carried content is stale and a fresh
 			// datum's output for the same path supersedes it (without the
-			// supersede, every partial reprocess after an update
-			// accumulated the reviewer-found v1v3 -> v1v3v3).
+			// supersede, every partial reprocess after an update accumulated
+			// duplicated output, v1v3 -> v1v3v3).
 			st := jx.dedup[dt.ID]
 			stale := st.TransformHash != "" && st.TransformHash != jx.transformHash
 			for _, f := range st.Files {
