@@ -127,11 +127,23 @@ func (s *stubDispatcher) ApplyImageDigest(rec *jobRec, jx *jobExec) {
 
 type stubOutputs struct {
 	daemonJobOutputHandler
-	startErr error
-	mergeErr error
-	repoErr  error
-	starts   int
-	merges   int
+	startErr     error
+	mergeErr     error
+	repoErr      error
+	starts       int
+	merges       int
+	abandonCalls int
+	retainCalls  int
+}
+
+func (s *stubOutputs) AbandonOutputCommit(open client.Commit, reason string) error {
+	s.abandonCalls++
+	return s.daemonJobOutputHandler.AbandonOutputCommit(open, reason)
+}
+
+func (s *stubOutputs) RetainOutputCommit(open client.Commit, outDir, reason string) error {
+	s.retainCalls++
+	return s.daemonJobOutputHandler.RetainOutputCommit(open, outDir, reason)
 }
 
 func (s *stubOutputs) StartOutputCommit(pl pipelineRec, rec *jobRec) (client.Commit, error) {
@@ -178,6 +190,9 @@ type recordingSettlement struct {
 	zeroCalls                 int
 	configured                int
 	outputFailures            []string
+	executionCalls            int
+	executionKilled           []bool
+	executionReasons          []string
 	successOutputs            int
 	statsNotifications        int
 }
@@ -210,7 +225,12 @@ func (s *recordingSettlement) MergeFailure(open client.Commit, reason string) {
 	s.outputFailures = append(s.outputFailures, reason)
 }
 func (s *recordingSettlement) ExecutionFailure(open client.Commit, killed bool, reason string, mergePartial func() bool) {
-	mergePartial()
+	s.executionCalls++
+	s.executionKilled = append(s.executionKilled, killed)
+	s.executionReasons = append(s.executionReasons, reason)
+	if mergePartial != nil {
+		mergePartial()
+	}
 }
 func (s *recordingSettlement) SuccessOutput(open client.Commit, killed bool) {
 	s.successOutputs++
