@@ -83,36 +83,50 @@ GPU_INFERENCE_HARDWARE_REQUIRE=1 make test-hardware-gpu-inference-example
 | Docker, Kubernetes, network access, cloud accounts, external services | Not required for the three reference examples or document-processing-search: drivers run host `python3`, set `PYTHONDONTWRITEBYTECODE=1`, and bind only ephemeral loopback ports. The opt-in PostgreSQL Docker workflow example requires Docker and may pull its PostgreSQL image once; it skips with a named diagnostic when unavailable unless `POSTGRES_DOCKER_EXAMPLE_REQUIRE=1`. |
 | GPU hardware or driver (NVIDIA CUDA / `nvidia-smi`) | Not required for the three reference examples, document-processing-search, or the PostgreSQL workflow: their optional GPU profiles validate declarations, placement, and deterministic unplaceable/no-fallback behavior and never fabricate GPU execution. The opt-in hardware-backed GPU inference example runs a real kernel through the CUDA Driver API when a CUDA driver/device is present and reports a named `no_gpu_runtime` skip (or fails with `GPU_INFERENCE_HARDWARE_REQUIRE=1`) otherwise; it never falls back to CPU. |
 
-Each driver emits one JSON summary and exits `0` only when every assertion
-passes; a failed assertion exits non-zero naming the failed check and
-expected/actual value. `--keep-work` retains the temporary work directory and
-daemon log for inspection; `--outcomes <path>` overrides the expected-outcomes
-manifest to verify fail-closed behavior. Scripts remove generated
-`__pycache__` directories on exit.
+Each driver emits one JSON summary. It exits `0` when every executed assertion
+passes; the opt-in PostgreSQL Docker and hardware-backed GPU drivers may exit
+`0` with a named skip when their documented prerequisite is unavailable unless
+the require option is set. A failed assertion or missing required prerequisite
+exits non-zero naming the failed check and expected/actual value. `--keep-work`
+retains the temporary work directory and daemon log for inspection;
+`--outcomes <path>` overrides the expected-outcomes manifest to verify
+fail-closed behavior. Scripts remove generated `__pycache__` directories on
+exit.
 
 ## Hardware and network caveats
 
-- **Process backend, not containers.** The examples run on the disposable
-  loopback process backend, which executes host `python3` and does not pull or
-  run the declared `python:3.12-slim` image. Real container execution remains
-  covered by the main test suites and the document-intelligence reference
-  workflow.
-- **No GPU execution.** The optional GPU profiles in the local
-  document-intelligence and distributed GPU examples declare placement labels,
-  `gpuRequest`, and resource requests, then verify `explain pipeline` and
-  `explain placement` output and confirm no job is placed without a matching
-  GPU worker. No GPU is requested from the host, no GPU kernel runs, and there
-  is no silent CPU fallback. Real GPU placement requires a registered execution
-  host advertising GPUs (`nvidia-smi` on Linux; no GPU placement on Apple
-  Silicon) and is not exercised by `make test-reference-examples`.
+- **Process backend, not containers.** The three reference examples, document
+  processing and search, and the Sandman pipelines in the PostgreSQL workflow
+  run on the disposable loopback process backend, which executes host `python3`
+  and does not pull or run the declared `python:3.12-slim` image. The
+  PostgreSQL workflow does run a real `postgres:17-alpine` container as its
+  source database, but its Sandman transform is still a host `python3` process.
+  Containerized Sandman transform execution remains covered by the main test
+  suites, not these examples.
+- **GPU execution boundaries.** The optional GPU profiles in the local
+  document-intelligence, distributed GPU inference, and document processing
+  and search examples declare placement labels, `gpuRequest`, and resource
+  requests, then verify unplaceable `explain pipeline` output (and `explain
+  placement` where the driver checks it) and confirm no job is placed without
+  a matching GPU worker. No GPU is requested
+  from the host, no GPU kernel runs, and there is no silent CPU fallback. The
+  opt-in hardware-backed GPU inference example does run a real CUDA Driver API
+  kernel, but directly from its driver rather than as a Sandman-placed GPU job,
+  and it skips with a named diagnostic and never falls back to CPU when no CUDA
+  runtime exists. Sandman GPU placement requires a registered execution host
+  advertising GPUs (`nvidia-smi` on Linux; no GPU placement on Apple Silicon)
+  and is not exercised by `make test-reference-examples`.
 - **Resources recorded, not enforced.** CPU, memory, disk, and GPU requests in
   the generated example projects are accepted and recorded; the process
   backend does not enforce them.
-- **Loopback only.** Drivers bind disposable daemons and deterministic protocol
-  fakes (PostgreSQL/S3 fakes in the data-engineering example) to ephemeral
-  loopback ports and need no outbound network access. When the checkout lives
-  under `/tmp`, scripts stage assets through a stable non-`/tmp` path so the
-  process backend's `/tmp` argument translation does not hide them.
+- **Loopback only.** Drivers bind disposable daemons, deterministic protocol
+  fakes (PostgreSQL/S3 fakes in the data-engineering example), and the search
+  API to ephemeral loopback ports. The reference examples, document search,
+  and hardware GPU inference need no outbound network access; the PostgreSQL
+  workflow may pull the PostgreSQL image once when it is absent locally. When
+  the checkout lives under `/tmp`, scripts stage assets through a stable
+  non-`/tmp` path so the process backend's `/tmp` argument translation does not
+  hide them.
 - **Deterministic oracles.** OCR uses the documented `fixture-ocr-stub-v1`
   decoder, embeddings use the `mini-embed-v1` reference oracle, and
   classification uses `keyword-classifier-v1`; these are deterministic

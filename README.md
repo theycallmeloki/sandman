@@ -35,13 +35,13 @@ sample pipeline in a container, and leaves a versioned `transform` commit with
 Start here by audience:
 
 - **Data engineering teams:** [Quickstart](docs/getting-started/quickstart.md) · [Local workflows](docs/getting-started/local-workflows.md) · [Workflows](docs/guides/workflows.md)
-- **ML and document-processing teams:** [Document ingestion](docs/guides/document-ingestion-reference.md) · [Reference application](examples/document-intelligence/README.md)
+- **ML and document-processing teams:** [Document ingestion](docs/guides/document-ingestion-reference.md) · [Reference application](examples/document-intelligence/README.md) · [Examples landing page](docs/examples/README.md)
 - **Operators and laboratories:** [Installation](docs/getting-started/installation.md) · [Operations](docs/operations/operations.md) · [Security](#security)
 
 ## Installation
 
 Sandman is a single static Go binary; `init`, `validate`, and `dev` need no
-system daemon or sudo. Download the release binary (`sandman-linux-amd64`,
+Sandman service or sudo (container steps still need a running Docker daemon). Download the release binary (`sandman-linux-amd64`,
 `sandman-linux-arm64`, `sandman-darwin-amd64`, or `sandman-darwin-arm64`) and
 its matching `.sha256` file, verify the checksum, put it on `PATH`, and run:
 
@@ -163,7 +163,7 @@ equivalent to running containers as a privileged user on that host. See
   full cluster scheduler, managed cloud hosts, or training/serving frameworks.
 
 See [Workflows](docs/guides/workflows.md), [Document ingestion](docs/guides/document-ingestion-reference.md),
-and the [document-intelligence reference application](examples/document-intelligence/README.md).
+and the [document-intelligence reference application](examples/document-intelligence/README.md). Runnable reference and opt-in real workflow examples with prerequisites, outputs, and limits are indexed on the [examples landing page](docs/examples/README.md).
 
 ## Capability maturity and limitations
 
@@ -177,8 +177,8 @@ status labels are indexed in the [documentation home](docs/README.md) and listed
 
 | Label | Current scope |
 | --- | --- |
-| **Stable** | Content-addressed [data plane](docs/reference/data-plane.md), [pipelines and DAGs](docs/guides/pipelines.md), [projects](docs/guides/project-definition.md), daemon/worker fleet, [observing](docs/guides/observing.md), [backfill](docs/guides/backfill.md)/[promotion](docs/guides/promotion.md), [operations and backup](docs/operations/operations.md), [CLI](docs/reference/cli-reference.md)/API/[SDK](docs/guides/sdk.md), and the seven source [connector](docs/connectors/README.md) guides. |
-| **Preview** | Opt-in bounded `rbac`/session/OIDC slice, [dataset replication](docs/guides/dataset-replication.md), [shared object-store](docs/operations/shared-object-storage.md) filesystem mirror, [capacity planning](docs/operations/capacity-planning.md), [disk pressure](docs/operations/disk-pressure.md), and [revision assessment](docs/guides/revision-assessment.md). |
+| **Stable** | Content-addressed [data plane](docs/reference/data-plane.md), [pipelines and DAGs](docs/guides/pipelines.md), [projects](docs/guides/project-definition.md), daemon/worker fleet, [observing](docs/guides/observing.md), [backfill](docs/guides/backfill.md)/[promotion](docs/guides/promotion.md), [operations and backup](docs/operations/operations.md), [CLI](docs/reference/cli-reference.md)/API, and the seven source [connector](docs/connectors/README.md) guides. |
+| **Preview** | Opt-in bounded `rbac`/session/OIDC slice, [deployment approvals](docs/guides/promotion.md) and risk gates, [dataset replication](docs/guides/dataset-replication.md), [shared object-store](docs/operations/shared-object-storage.md) filesystem mirror, [capacity planning](docs/operations/capacity-planning.md), [disk pressure](docs/operations/disk-pressure.md), [placement policy v2/v3 hints](docs/operations/worker-placement.md), [document-intelligence reference project](docs/guides/reference-document-intelligence.md), Python [SDK](docs/guides/sdk.md), and [revision assessment](docs/guides/revision-assessment.md). |
 | **Experimental** | [Broker adapter](docs/architecture/broker-adapter.md) and [federation prototype](docs/architecture/federated-execution-prototype.md) are Experimental. |
 | **Design** | [Approvals](docs/architecture/deployment-approvals-and-risk-gates.md), [replication trust](docs/architecture/dataset-replication-and-trust.md), [shared-object transfer](docs/architecture/shared-object-storage-and-transfer.md), [producer dispositions](docs/architecture/producer-disposition-design.md), and [identity/RBAC](docs/adr/0015-project-scoped-identity-and-access.md) are Design records; see [Feature boundaries](docs/architecture/feature-boundaries.md) for the bounded implemented slices. |
 
@@ -188,7 +188,7 @@ status labels are indexed in the [documentation home](docs/README.md) and listed
 - **Approvals:** risk gates and durable approval stages are a bounded slice; actor resolution is not wired to RBAC principals, so principal-bound approvals with distinct humans fail closed or are unusable in `rbac`/Bearer deployments (`approvals_require_identity`); cross-repository promotion is unsupported.
 - **Replication:** Preview one-way, destination-initiated pull only; no multi-writer sync, cross-installation promotion, automatic trust of source assessments, request signing/mTLS, key-rotation chain, or WAN qualification.
 - **Connectors:** source-only mirroring with static secret references, no ambient cloud identity or interactive OAuth/SSO, and provider v1 gaps; S3/PostgreSQL are L4 and no connector has L5/L6 qualification. See [Connectors](docs/connectors/README.md).
-- **GPU execution:** GPUs are counted per worker via `nvidia-smi` (`-gpu` filters schedulable devices) and require a registered execution host; no GPU placement on Apple Silicon, and an unplaced local run requesting GPUs fails. The document-intelligence GPU pipeline is declared and placeable, but deterministic tests do not execute a real GPU.
+- **GPU execution:** GPUs are counted per worker via `nvidia-smi` (`-gpu` filters schedulable devices) and require a registered execution host; no GPU placement on Apple Silicon, and an unplaced local run requesting GPUs fails. The document-intelligence GPU pipeline is declared and placeable, but deterministic tests do not execute a real GPU; the opt-in hardware GPU inference example runs a real CUDA Driver API kernel directly, outside Sandman job placement.
 - **Moving compatibility:** contract-tested from tagged-release wire/record fixtures, not retained old binaries; restoring with an old binary and in-place downgrades are unsupported or refused; restore a verified pre-upgrade backup to roll back.
 - **Deployment and scheduling:** link-local mDNS (`attach` for routed hosts), one daemon per LAN, and no multi-control-plane federation, preemption, autoscaling, or node provisioning; placement uses labels, resources, and scoring, and backfill is explicit.
 - **Artifacts and inputs:** direct `run` artifacts stay in node scratch; only declared durable job artifacts are listed/fetched; inputs are file-scoped (repo + glob) with `sandman watch`, cron, and size triggers.

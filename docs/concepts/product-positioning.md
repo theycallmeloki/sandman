@@ -229,6 +229,18 @@ Expected observable result:
   nothing; the job record, output commit, and manifest are the evidence.
 - No LAN advertisement, system service, or state outside the project is
   created by `dev`.
+- Beyond the first run, the [examples landing page](../examples/README.md)
+  indexes three deterministic process-backend reference examples and three
+  opt-in real workflow examples, each with prerequisites, outputs, and
+  limits: document processing and search (offline real Markdown/text parsing,
+  lexical index, and live loopback HTTP search API; no Docker or GPU),
+  PostgreSQL Docker (real `postgres:17-alpine` source container; skips unless
+  Docker is available or `POSTGRES_DOCKER_EXAMPLE_REQUIRE=1`), and
+  hardware-backed GPU inference (real NVIDIA CUDA Driver API kernel; skips with
+  `no_gpu_runtime` when no driver/device is present unless
+  `GPU_INFERENCE_HARDWARE_REQUIRE=1`, and never falls back to CPU). None of
+  these examples runs a containerized Sandman transform or a Sandman-placed GPU
+  job, and none is a production OCR, embedding, or model-quality claim.
 
 Do not promise a strict wall-clock time in public copy. Execution depends on
 the host and image cache; the quickstart's phase numbers are targets, not
