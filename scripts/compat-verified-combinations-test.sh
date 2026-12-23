@@ -193,6 +193,25 @@ def mutate_case_missing_group(doc):
     doc["cases"] = [{"id": "sample-case"}]
 
 
+def mutate_version2_valid(doc):
+    doc["version"] = 2
+    doc["cases"] = [{"id": "sample-case", "caseGroup": "previous-cli-current-daemon"}]
+
+
+def mutate_version2_with_bead(doc):
+    doc["version"] = 2
+    doc["cases"] = [{"id": "sample-case", "caseGroup": "previous-cli-current-daemon", "bead": "sandman-xix"}]
+
+
+def mutate_version2_bead_only(doc):
+    doc["version"] = 2
+    doc["cases"] = [{"id": "sample-case", "bead": "sandman-xix"}]
+
+
+def mutate_version3(doc):
+    doc["version"] = 3
+
+
 write_variant("results-failed", mutate_status)
 write_variant("results-manual", mutate_manual)
 write_variant("results-bad-window", mutate_window)
@@ -202,6 +221,10 @@ write_variant("results-historical-bead", mutate_case_historical_bead)
 write_variant("results-group-mismatch", mutate_case_group_mismatch)
 write_variant("results-group-invalid", mutate_case_group_invalid)
 write_variant("results-group-missing", mutate_case_missing_group)
+write_variant("results-version2-valid", mutate_version2_valid)
+write_variant("results-version2-bead", mutate_version2_with_bead)
+write_variant("results-version2-bead-only", mutate_version2_bead_only)
+write_variant("results-version3", mutate_version3)
 
 missing = os.path.join(work, "results-missing")
 os.makedirs(missing)
@@ -573,6 +596,42 @@ grep -Fq "does not match historical bead" "$work/check_case_group_mismatch.err" 
 }
 grep -Fq "caseGroup is 'sandman-xix'" "$work/check_case_group_invalid.err" || {
   echo "compat-verified-combinations-test: FAIL: invalid caseGroup error missing" >&2
+  exit 1
+}
+run_expect check_schema_ok 0 \
+  "$report" check-schema --result "$work/results/previous-release-to-current.json"
+run_expect check_schema_historical_bead 0 \
+  "$report" check-schema --result "$work/results-historical-bead/previous-release-to-current.json"
+run_expect check_schema_group_mismatch 1 \
+  "$report" check-schema --result "$work/results-group-mismatch/previous-release-to-current.json"
+run_expect check_schema_group_invalid 1 \
+  "$report" check-schema --result "$work/results-group-invalid/previous-release-to-current.json"
+run_expect check_schema_version2_valid 0 \
+  "$report" check-schema --result "$work/results-version2-valid/previous-release-to-current.json"
+run_expect check_schema_version2_bead 1 \
+  "$report" check-schema --result "$work/results-version2-bead/previous-release-to-current.json"
+run_expect check_schema_version2_bead_only 1 \
+  "$report" check-schema --result "$work/results-version2-bead-only/previous-release-to-current.json"
+run_expect check_schema_version3 1 \
+  "$report" check-schema --result "$work/results-version3/previous-release-to-current.json"
+run_expect check_result_version2_valid 0 \
+  "$report" check-result --scenario previous-release-to-current \
+    --result "$work/results-version2-valid/previous-release-to-current.json" \
+    --platform linux-amd64 --active-job-image alpine:3.21
+run_expect check_result_version2_bead 1 \
+  "$report" check-result --scenario previous-release-to-current \
+    --result "$work/results-version2-bead/previous-release-to-current.json" \
+    --platform linux-amd64 --active-job-image alpine:3.21
+grep -Fq "schema version 2 removes" "$work/check_schema_version2_bead.err" || {
+  echo "compat-verified-combinations-test: FAIL: version 2 bead rejection error missing" >&2
+  exit 1
+}
+grep -Fq "missing caseGroup (required by schema version 2)" "$work/check_schema_version2_bead_only.err" || {
+  echo "compat-verified-combinations-test: FAIL: version 2 caseGroup requirement missing" >&2
+  exit 1
+}
+grep -Fq "result version is 3" "$work/check_schema_version3.err" || {
+  echo "compat-verified-combinations-test: FAIL: unsupported version error missing" >&2
   exit 1
 }
 run_expect summary_missing_report 0 \
@@ -1001,6 +1060,12 @@ opt_in_on = wf_on(opt_in)
 assert "pull_request" not in opt_in_on
 assert "workflow_dispatch" in opt_in_on
 assert "released-binary-matrix" in (opt_in.get("jobs") or {})
+opt_in_matrix = opt_in["jobs"]["released-binary-matrix"]
+schema_step = find_step("compatibility-releases.yml:released-binary-matrix", opt_in_matrix,
+                        "Validate matrix result schema (version and caseGroup)")
+assert "compat-verified-combinations.sh check-schema" in schema_step.get("run", "")
+assert '--result "$COMPAT_RESULTS"' in schema_step.get("run", "")
+assert schema_step.get("timeout-minutes")
 
 go = load("go.yml")
 correctness = go["jobs"]["correctness"]

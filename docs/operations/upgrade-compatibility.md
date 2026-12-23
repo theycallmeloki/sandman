@@ -214,7 +214,9 @@ Qualification publishes two outputs:
    historical `bead`) while the version `2` removal remains pending. Raw
    result documents are qualification evidence only when the strict result
    check accepts them; historical bead-only cases are read through the
-   deterministic bead -> caseGroup mapping.
+   deterministic bead -> caseGroup mapping. Schema version `2` documents
+   require `caseGroup` and reject any `bead` field; unknown versions fail
+   closed.
 2. **Verified-combinations report** with format
    `sandman-verified-combinations`, version `1`: status, `generatedAt`,
    release tag, resolved support window, policy reference, platform,

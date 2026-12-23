@@ -113,7 +113,7 @@ migration remain separate follow-up work.
 
 Verified-combinations reporting is implemented in
 `scripts/compat-verified-combinations.sh` (`sandman-verified-combinations`
-version `1`, with generate/validate/check-result/summary subcommands) and
+version `1`, with generate/validate/check-result/check-schema/summary subcommands) and
 covered by the offline `scripts/compat-verified-combinations-test.sh` /
 `make test-compatibility-report` self-test (also run by
 `make test-compatibility-binary`). Release staging for a tag under
@@ -135,8 +135,11 @@ the emitter, self-test, observation fixture, docs, allowlist, and policy
 exception) remains pending and must land atomically; until it does, version
 `1` result documents with additive selection fields and additive `caseGroup`
 (alongside the historical `bead`) are the current emitter output used by the
-qualification jobs. The strict result check reads historical bead-only cases
-through the deterministic bead -> caseGroup mapping. Moving scenarios are qualified
+ qualification jobs. The strict result check reads historical bead-only cases
+ through the deterministic bead -> caseGroup mapping; schema version `2`
+ result documents require `caseGroup` and reject any historical `bead` field.
+ The released-binary matrix workflow runs the same schema check fail-closed.
+ Moving scenarios are qualified
 only by required runs that record the selected scenario/window and execute the
 required coverage; the fixed pair remains regression evidence, never
 current-release moving qualification.

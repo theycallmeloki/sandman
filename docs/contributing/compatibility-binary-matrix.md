@@ -303,7 +303,8 @@ manual/scheduled diagnosis.
 | --- | --- |
 | `generate` | Build `sandman-verified-combinations` version `1` from per-scenario result JSON (`--results-dir` or repeated `--result SCENARIO=FILE`), a selection plan (`--selection`) or explicit `--window`, required platform/active-job image, and run reference. Reports missing scenarios explicitly with status `missing`; failed/invalid results get status `fail`; explicit-manual selection is rejected for moving qualification. |
 | `validate` | Fail unless the report is well-formed, overall `status: pass`, contains every required moving scenario with resolved tags matching the recorded support window, and (with `--require-baseline`) a passing fixed baseline. |
-| `check-result` | Strict per-scenario result validation used by each matrix job (status pass, moving/fixed selection mode, support window present for moving scenarios, platform/image match, `activeJobsAvailable: true`, zero mismatches, non-zero matched cases). |
+| `check-result` | Strict per-scenario result validation used by each matrix job (status pass, moving/fixed selection mode, support window present for moving scenarios, platform/image match, `activeJobsAvailable: true`, zero mismatches, non-zero matched cases, and schema-version-aware `caseGroup`/historical `bead` validation). |
+| `check-schema` | Validate a result document's format, schema version, and per-case `caseGroup` rules only; used by the released-binary matrix workflow. Schema version `1` accepts historical bead-only cases through the mapping, while version `2` requires `caseGroup` and rejects any `bead` field. |
 | `summary` | Render the compact Markdown summary written to `GITHUB_STEP_SUMMARY`. |
 
 Report fields: `format`, `version`, `status`, `generatedAt`, `releaseTag`
@@ -402,10 +403,14 @@ Result JSON format `sandman-binary-compatibility-results` version `1`:
   Each case also carries an additive behavior `caseGroup` (one of the seven
   case groups in
   [compatibility-support-policy.md](compatibility-support-policy.md)) derived
-  deterministically from the historical case identifier. New documents emit
+  deterministically from the historical case identifier.   New documents emit
   both `caseGroup` and `bead`; readers accept historical documents that only
   have `bead` by applying the same mapping, and reject a `caseGroup` that
-  disagrees with `bead` or is outside the seven-name vocabulary.
+  disagrees with `bead` or is outside the seven-name vocabulary. Schema
+  version `2` documents require `caseGroup` and reject any `bead` field. The
+  released-binary matrix workflow validates the result schema (`check-schema`)
+  after its strict active-job/status checks, and release/nightly qualification
+  validates each scenario with `check-result`.
 - `status`: `pass` when lifecycle verification succeeded and every case matched
   its expected outcome; otherwise `fail` (harness exits non-zero).
 - `lifecycle.assets[]`: per-release role, tag, asset, URLs, `cacheHit`,

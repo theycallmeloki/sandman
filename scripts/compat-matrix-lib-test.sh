@@ -288,7 +288,7 @@ if case_group_for_bead sandman-unknown >/dev/null 2>&1; then
   echo "case_group_for_bead accepted an unknown bead" >&2
   exit 1
 fi
-case_begin "case-pass" "sandman-xix" "dim-a" "from-a" "to-a" "pass" "pass detail"
+case_begin "case-pass" "sandman-xix" "dim-a" "from-a" "to-a" "pass" "pass detail" "previous-cli-current-daemon"
 case_step printf 'short\n'
 [ "$STEP_RC" -eq 0 ]
 case_step bash -c 'printf "%040d\n" 0'
@@ -347,6 +347,7 @@ pass_case = cases["case-pass"]
 assert pass_case["outcome"] == "pass" and pass_case["matched"] is True, pass_case
 assert pass_case["caseGroup"] == "previous-cli-current-daemon", pass_case
 assert pass_case["bead"] == "sandman-xix" and pass_case["metrics"] == {"goodms": 15}, pass_case
+assert r["version"] == 1, r
 assert cases["case-expected-fail"]["caseGroup"] == "current-cli-previous-daemon", cases["case-expected-fail"]
 assert cases["case-mismatch"]["caseGroup"] == "previous-worker-current-daemon", cases["case-mismatch"]
 assert len(pass_case["steps"]) == 3, pass_case["steps"]

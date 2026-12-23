@@ -8,6 +8,8 @@
 # Each result case carries the behavior `caseGroup` (one of the seven policy
 # names) alongside the historical `bead` field. The bead -> caseGroup mapping
 # is deterministic so historical bead-only result documents remain readable.
+# Version 1 emits both fields; the atomic version 2 migration removes `bead`.
+RESULT_SCHEMA_VERSION=1
 CASE_GROUPS=(
   previous-cli-current-daemon
   current-cli-previous-daemon
@@ -80,7 +82,7 @@ result_case_group() { # caseGroup bead
   printf '%s' "$group"
 }
 
-case_begin() { # id bead dimension from to expected detail
+case_begin() { # id bead dimension from to expected detail [caseGroup]
   CASE_ID=$1
   CASE_BEAD=$2
   CASE_DIM=$3
@@ -88,6 +90,7 @@ case_begin() { # id bead dimension from to expected detail
   CASE_TO=$5
   CASE_EXPECTED=$6
   CASE_DESC=$7
+  CASE_EXPLICIT_GROUP=${8:-}
   CASE_DIR="$WORK/cases/$CASE_ID"
   mkdir -p "$CASE_DIR"
   CASE_STEPS=()
@@ -99,8 +102,8 @@ case_begin() { # id bead dimension from to expected detail
   LAST_OUT=""
   LAST_ERR=""
   LAST_CMD=""
-  if ! CASE_GROUP=$(result_case_group "" "$CASE_BEAD"); then
-    fail "unknown compatibility case bead: ${CASE_BEAD}"
+  if ! CASE_GROUP=$(result_case_group "$CASE_EXPLICIT_GROUP" "$CASE_BEAD"); then
+    fail "cannot determine compatibility caseGroup for case '${CASE_ID}' (bead '${CASE_BEAD}')"
   fi
 }
 
@@ -245,7 +248,7 @@ write_results() { # status error_message
   {
     printf '{\n'
     printf '  "format": "sandman-binary-compatibility-results",\n'
-    printf '  "version": 1,\n'
+    printf '  "version": %s,\n' "$RESULT_SCHEMA_VERSION"
     printf '  "status": "%s",\n' "$status"
     printf '  "generatedAt": "%s",\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf '  "documentation": "docs/contributing/compatibility-binary-matrix.md",\n'

@@ -13,6 +13,7 @@
 #   scripts/compat-verified-combinations.sh generate [flags]
 #   scripts/compat-verified-combinations.sh validate --report FILE [flags]
 #   scripts/compat-verified-combinations.sh check-result --scenario NAME --result FILE [flags]
+#   scripts/compat-verified-combinations.sh check-schema --result FILE
 #   scripts/compat-verified-combinations.sh summary --report FILE
 #   scripts/compat-verified-combinations.sh --help
 set -euo pipefail
@@ -35,6 +36,7 @@ POLICY_PATH = "docs/contributing/compatibility-support-policy.md"
 REPORT_FORMAT = "sandman-verified-combinations"
 REPORT_VERSION = 1
 RESULT_FORMAT = "sandman-binary-compatibility-results"
+RESULT_VERSIONS = (1, 2)
 SELECTION_FORMAT = "sandman-compat-selection"
 CASE_GROUPS = (
     "previous-cli-current-daemon",
@@ -80,6 +82,7 @@ subcommands:
   generate      build a verified-combinations report from per-scenario result JSON
   validate      fail unless a report is well-formed, pass, and complete
   check-result  validate one scenario result document strictly
+  check-schema  validate result format, schema version, and caseGroup cases only
   summary       print a Markdown summary of a report (for workflow step summaries)
 
 generate flags:
@@ -104,11 +107,14 @@ validate flags:
   --require-baseline          require a passing fixed baseline entry
   --strict                    explicit strict gate (default behavior; accepted for parity)
 
-check-result flags:
+ check-result flags:
   --scenario NAME             expected scenario
   --result FILE               result JSON path
   --platform OS-ARCH          required platform (default linux-amd64)
   --active-job-image IMAGE    required active-job image (optional if omitted)
+
+check-schema flags:
+  --result FILE               result JSON path
 
 summary flags:
   --report FILE               report JSON path
@@ -216,13 +222,24 @@ def expected_pair(scenario, window):
     return window["previous"], window["current"]
 
 
-def normalize_case_group(case):
-    """Return (caseGroup, errors) for one result case, reading historical bead-only cases."""
+def normalize_case_group(case, version=None):
+    """Return (caseGroup, errors) for one result case.
+
+    Schema version 1 emits caseGroup alongside the temporary historical bead and
+    accepts historical bead-only documents through the deterministic mapping.
+    Schema version 2 requires caseGroup and rejects any historical bead field.
+    """
     errors = []
     group = case.get("caseGroup")
+    has_bead = "bead" in case
     bead = case.get("bead")
     mapped = None
-    if bead is not None:
+    if version == 2:
+        if has_bead:
+            errors.append(
+                f"case {case.get('id')!r} carries historical bead {bead!r}, which schema version 2 removes"
+            )
+    elif bead is not None:
         if not isinstance(bead, str) or bead not in CASE_GROUP_BY_BEAD:
             errors.append(f"case {case.get('id')!r} has unknown historical bead {bead!r}")
         else:
@@ -236,12 +253,14 @@ def normalize_case_group(case):
             errors.append(
                 f"case {case.get('id')!r} caseGroup {group!r} does not match historical bead {bead!r} ({mapped!r})"
             )
+    elif version == 2:
+        errors.append(f"case {case.get('id')!r} is missing caseGroup (required by schema version 2)")
     elif mapped is None:
         errors.append(f"case {case.get('id')!r} is missing caseGroup and has no readable historical bead")
     return group if group is not None else mapped, errors
 
 
-def validate_result_cases(cases):
+def validate_result_cases(cases, version=None):
     errors = []
     if cases is None:
         return ["result cases is missing"]
@@ -259,8 +278,21 @@ def validate_result_cases(cases):
             errors.append(f"result case id is duplicated: {cid!r}")
         else:
             seen.add(cid)
-        _, case_errors = normalize_case_group(case)
+        _, case_errors = normalize_case_group(case, version)
         errors.extend(case_errors)
+    return errors
+
+
+def validate_result_schema(doc):
+    errors = []
+    if not isinstance(doc, dict):
+        return ["result document is not a JSON object"]
+    if doc.get("format") != RESULT_FORMAT:
+        errors.append(f"result format is {doc.get('format')!r}, want {RESULT_FORMAT!r}")
+    version = doc.get("version")
+    if version not in RESULT_VERSIONS or isinstance(version, bool):
+        errors.append(f"result version is {version!r}, want one of {', '.join(str(v) for v in RESULT_VERSIONS)}")
+    errors.extend(validate_result_cases(doc.get("cases"), version))
     return errors
 
 
@@ -272,8 +304,8 @@ def validate_result_doc(doc, scenario, platform, active_job_image="", window=Non
     if doc.get("format") != RESULT_FORMAT:
         errors.append(f"result format is {doc.get('format')!r}, want {RESULT_FORMAT!r}")
     version = doc.get("version")
-    if version not in (1, 2) or isinstance(version, bool):
-        errors.append(f"result version is {version!r}, want 1 or 2")
+    if version not in RESULT_VERSIONS or isinstance(version, bool):
+        errors.append(f"result version is {version!r}, want one of {', '.join(str(v) for v in RESULT_VERSIONS)}")
     if doc.get("status") != "pass":
         detail = doc.get("error")
         errors.append(f"result status is {doc.get('status')!r}, want 'pass'" + (f" ({detail})" if detail else ""))
@@ -358,7 +390,7 @@ def validate_result_doc(doc, scenario, platform, active_job_image="", window=Non
         )
         if isinstance(total, int) and total > 0 and counts_sum != total:
             errors.append("result summary pass+fail+unsupported does not equal total")
-    errors.extend(validate_result_cases(doc.get("cases")))
+    errors.extend(validate_result_cases(doc.get("cases"), version))
     return errors
 
 
@@ -779,6 +811,31 @@ def cmd_check_result(args):
     return 0
 
 
+def cmd_check_schema(args):
+    result_specs = args.result if isinstance(args.result, list) else ([args.result] if args.result else [])
+    if not result_specs:
+        fail_usage("check-schema requires --result FILE")
+    result_path = result_specs[-1]
+    try:
+        doc = load_json(result_path, "compatibility result")
+    except RuntimeError as exc:
+        print(f"compat-verified-combinations: FAIL: {exc}", file=sys.stderr)
+        return 1
+    if doc is None:
+        print(f"compat-verified-combinations: FAIL: result not found: {result_path}", file=sys.stderr)
+        return 1
+    errors = validate_result_schema(doc)
+    if errors:
+        for err in errors:
+            print(f"compat-verified-combinations: FAIL: {err}", file=sys.stderr)
+        return 1
+    print(
+        f"compat-verified-combinations: OK: schema version={doc.get('version')} "
+        f"cases={len(doc.get('cases') or [])}"
+    )
+    return 0
+
+
 def combos_text(entry):
     roles = entry.get("roles")
     if isinstance(roles, dict) and roles:
@@ -898,6 +955,8 @@ def main():
             return 2
     if args.subcommand == "check-result":
         return cmd_check_result(args)
+    if args.subcommand == "check-schema":
+        return cmd_check_schema(args)
     if args.subcommand == "summary":
         return cmd_summary(args)
     fail_usage(f"unknown subcommand: {args.subcommand}")
