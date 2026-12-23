@@ -1,6 +1,7 @@
 // Job: header (state, commits, outcome counts), paginated datum table,
 // and a log tail with optional follow.
 import { api, shortID } from "../shared.js";
+import { recoveryModel } from "../recovery.js";
 import {
   EvaAlert, EvaButton, EvaCard, EvaProgress, EvaSection, EvaStat, EvaStatus, EvaTable,
 } from "../eva/index.js";
@@ -135,10 +136,16 @@ export default {
         ["skipped", this.j.skipped, "skipped"],
       ].filter((x) => x[1] > 0);
     },
+    recoveryTone(status) {
+      if (status === "allowed") return "success";
+      if (status === "blocked" || status === "unknown") return "failure";
+      return "skipped";
+    },
   },
   computed: {
     state() { return this.j ? this.j.state : ""; },
     live() { return this.state === "running" || this.state === "queued" || this.state === "paused"; },
+    recovery() { return recoveryModel(this.j); },
   },
   template: `
     <div class="breadcrumb">
@@ -160,6 +167,42 @@ export default {
             <span class="k">output commit</span><span>{{ shortID(j.outputCommit) || "—" }}</span>
             <span class="k">outcome</span>
               <span><EvaStatus v-for="s in summary()" :key="s[0]" :state="s[2]" :label="s[1] + ' ' + s[0]" /><span v-if="!summary().length" class="muted">—</span></span>
+          </div>
+        </EvaCard>
+      </EvaSection>
+      <EvaSection v-if="recovery" title="Recovery">
+        <EvaCard :tone="recovery.promotion.status === 'blocked' || recovery.promotion.status === 'unknown' ? 'alert' : 'default'">
+          <div class="keyvals">
+            <span class="k">failure</span>
+            <span>{{ recovery.failure.category }}<span v-if="recovery.failure.reason"> — {{ recovery.failure.reason }}</span> <span class="muted">· source {{ recovery.failure.categorySource }}</span></span>
+            <span class="k">counts</span>
+            <span>total {{ recovery.counts.total }} · processed {{ recovery.counts.processed }} · recovered {{ recovery.counts.recovered }} · failed {{ recovery.counts.failed }} · skipped {{ recovery.counts.skipped }} · remaining {{ recovery.counts.remaining }}</span>
+            <span class="k">output</span>
+            <span>{{ recovery.output.state }}<span v-if="recovery.output.commit"> · commit <span class="ds-mono">{{ recovery.output.commit }}</span></span><span v-if="recovery.output.lifecycle"> · lifecycle {{ recovery.output.lifecycle }}</span><span v-if="recovery.output.publication"> · publication {{ recovery.output.publication }}</span></span>
+            <span class="k">promotion</span>
+            <span><EvaStatus :state="recoveryTone(recovery.promotion.status)" :label="recovery.promotion.status" /> · classification {{ recovery.promotion.classification }} · production eligible {{ recovery.promotion.productionEligible }} · policy {{ recovery.promotion.policy }} · destination evaluated {{ recovery.promotion.destinationEvaluated }}</span>
+            <span class="k">preserved</span>
+            <span>successful datums {{ recovery.preserved.successfulDatums }} · datum results {{ recovery.preserved.datumResults }} · manifest {{ recovery.preserved.manifestId || '—' }} · logs {{ recovery.preserved.logsAvailable ? 'available' : 'unavailable' }}</span>
+          </div>
+          <EvaAlert v-if="recovery.promotion.reasons.length" tone="warning" title="promotion reasons">
+            <div v-for="(reason, i) in recovery.promotion.reasons" :key="'reason:' + i"><b>{{ reason.code }}</b><span v-if="reason.message">: {{ reason.message }}</span></div>
+          </EvaAlert>
+          <EvaAlert v-if="recovery.promotion.warnings.length" tone="info" title="recovery warnings">
+            <div v-for="(warning, i) in recovery.promotion.warnings" :key="'warning:' + i"><b>{{ warning.code }}</b><span v-if="warning.message">: {{ warning.message }}</span></div>
+          </EvaAlert>
+          <EvaAlert v-if="recovery.preserved.quarantine" tone="warning" title="quarantine evidence">
+            <div v-if="recovery.preserved.quarantine.repository">{{ recovery.preserved.quarantine.repository }}@{{ recovery.preserved.quarantine.branch }}<span v-if="recovery.preserved.quarantine.pathPrefix">:{{ recovery.preserved.quarantine.pathPrefix }}</span></div>
+            <div v-if="recovery.preserved.quarantine.commit">commit {{ recovery.preserved.quarantine.commit }}</div>
+            <div v-if="recovery.preserved.quarantine.error">error {{ recovery.preserved.quarantine.error }}</div>
+          </EvaAlert>
+          <div v-if="recovery.suggestedActions.length">
+            <p class="muted"><b>suggested actions</b> — advisory; this page never executes them</p>
+            <ul class="recovery-actions">
+              <li v-for="(action, i) in recovery.suggestedActions" :key="'action:' + i">
+                <span>{{ action.label }}</span>: <span class="ds-mono">{{ action.command }}</span>
+                <div v-if="action.safetyNote" class="muted">{{ action.safetyNote }}</div>
+              </li>
+            </ul>
           </div>
         </EvaCard>
       </EvaSection>

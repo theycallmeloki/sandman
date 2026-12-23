@@ -130,7 +130,9 @@ organized around questions, not resource types:
   and hosts whose heartbeat has gone stale. An ALL-CLEAR empty state when
   nothing is.
 - **Jobs**: what happened? Filter by pipeline, state, and version, with
-  live progress.
+  live progress. Failed and killed jobs render the read-only recovery summary
+  (failure category/reason, counts, output state, promotion status, preserved
+  work, and copyable suggested inspection/replay commands) on their job page.
 - **Fleet**: what runs where? Execution hosts with heartbeat freshness,
   service pipelines, and the build.
 - **Dataset**: a routed revision workflow page at
@@ -140,6 +142,8 @@ organized around questions, not resource types:
   loads bounded dataset page APIs and links into pipelines/jobs. Profiling is
   available through `GET /api/v1/datasets/profile` and the client SDKs; usage
   and bounds are in [dataset-exploration.md](dataset-exploration.md).
+  Compare renders the unified eight-answer revision review with the legacy
+  changed-files table and falls back to the legacy view on older daemons.
   Promote and Rollback render the full read-only plan (blocking, warnings,
   diff, validation, provenance, downstream, delivery) and allow a confirmed,
   idempotency-keyed apply through the guarded `POST /api/v1/promotions`

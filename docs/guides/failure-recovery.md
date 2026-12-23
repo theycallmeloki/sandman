@@ -35,6 +35,11 @@ sandman explain job <job-id>             # bindings, attempts, evidence, recover
 sandman explain job <job-id> --json
 ```
 
+The browser dashboard's job page (`#/pipelines/<pipeline>/jobs/<job-id>`) also
+renders the same read-only recovery summary for failed/killed jobs from
+`GET /api/v1/jobs/{id}`; its suggested actions are shown as copyable commands
+and are never executed by the page.
+
 It is omitted for `queued`, `running`, `success`, and `skipped` jobs. An
 older daemon simply omits the field; the CLI does not fabricate a summary from
 partial evidence. The human output and `--json` values are derived from the
@@ -129,7 +134,7 @@ and `output.publication` copy the exact durable managed-commit and outcome
 values. Do not collapse them:
 
 - `complete` — a non-empty finished/retained revision that was published/retained, with no failed datums. It can still belong to a failed job (for example a post-publication egress failure), so `complete` never implies promotion is allowed.
-- `partial` — the existing partial-output predicate (job failure, output commit present, at least one processed/recovered datum, and at least one failed datum) with a usable finished/retained revision. It is true even when the partial revision was published by explicit policy.
+- `partial` — the existing partial-output predicate (job failure, output commit present, at least one processed/recovered datum, and at least one failed datum) with a usable finished/retained revision. It is true even when the partial revision was published by explicit policy or by the no-quality-block historical partial-output path.
 - `abandoned` — killed jobs, failed quality gates, empty revisions, abandoned/discarded commits, and suppressed/quarantined publications. A killed or timed-out job never has partial output, even if some datums processed before the kill.
 - `none` — no output commit was opened (for example a queued cancellation, preflight failure, or zero-output path); `promotion.status` is `not_applicable`.
 - `unknown` — the commit record or required publication evidence is missing, open, unreadable, or not yet proven; treat it fail-closed.
@@ -138,8 +143,12 @@ values. Do not collapse them:
 true while `output.state` is `abandoned` (for example a failed quality gate
 that suppresses the partial revision). `output.empty` is true for an
 explicitly empty revision. A complete, published, empty revision is still
-`abandoned`, not complete. For the lifecycle and policy rules behind these
-values, see [quality-gates.md](../reference/quality-gates.md) and the
+`abandoned`, not complete. A failed job whose only non-failed datums were
+skipped/carried has no processed/recovered datum: `output.partial` stays
+false and a finished non-empty output with failed datums falls through to
+`unknown` (fail-closed), not `partial` or `complete`; inspect the output
+commit and datum results directly. For the lifecycle and policy rules behind
+these values, see [quality-gates.md](../reference/quality-gates.md) and the
 [managed-commit disposition contract](promotion.md#durable-producer-disposition-authority-managed-outputs).
 
 ### Promotion status
@@ -360,7 +369,7 @@ the summary's `promotion.reasons[]` and then `sandman promote plan`.
 
 | Scenario | Typical `output.state` | Typical promotion outcome | Retry guidance |
 | --- | --- | --- | --- |
-| **Partial datum failure** (some datums succeeded, at least one failed) | `partial` with `lifecycle: retained`/`publication: retained` by default, or `published`/`finished` under explicit `partialOutput: publish`; `abandoned` when the quality gate fails, the commit is empty, or the explicit partial policy quarantines/abandons it | `blocked` with `producer_failed`, `partial_output`, and `not_published` unless the revision was actually published/finished; quality rejection adds `quality_rejected` | Inspect failed datums and partial commit; use failed-only replay when offered after fixing the datum cause. Carried successful outputs are validated; promoted only after a clean revision succeeds. |
+| **Partial datum failure** (some datums succeeded, at least one failed) | `partial` with `lifecycle: retained`/`publication: retained` by default when a quality block applies, or `published`/`finished` under explicit `partialOutput: publish` or the no-quality-block historical partial-output path; `abandoned` when the quality gate fails, the commit is empty, or the explicit partial policy quarantines/abandons it | `blocked` with `producer_failed`, `partial_output`, and `not_published` unless the revision was actually published/finished; quality rejection adds `quality_rejected` | Inspect failed datums and partial commit; use failed-only replay when offered after fixing the datum cause. Carried successful outputs are validated; promoted only after a clean revision succeeds. |
 | **Complete output with post-publication failure** (for example egress/statistics failure after a complete publish) | `complete` with `lifecycle: finished` and `publication: published`; failure category `publication` or `internal` | `blocked` because the producer failed (`producer_failed`), even though output is complete; no output-state inflation from the failure | Inspect logs and output commit; fix the publication/egress environment. No failed-only action is offered when `failed == 0`; a fresh run or full replay is an explicit choice. Do not promote the failed job's revision by default. |
 | **Timeout** (whole-job or phase deadline) | `abandoned` with `empty: true` (or `none` when no commit opened); timeout takes precedence over late datums, quality, quarantine, and egress | `blocked` with `producer_killed` and `timeout` when a revision exists; `not_applicable` when no revision exists (evidence-derived `reasons[]` may still be present) | Inspect `timedOut`, `timeout.*`, and `phases.timedOutPhase`. No failed-only action is offered when `failed == 0`; unfinished `remaining` datums are not selected. Raise timeout/configuration or fix slow work, then full replay or a new run. |
 | **Killed/cancelled** (explicit stop or queue cancellation) | `abandoned` with `empty: true` (running kill) or `none` (queued); never partial output | `blocked` with `producer_killed` and `producer_cancelled` when a revision exists; `not_applicable` when no output revision exists (evidence-derived `reasons[]` may still be present) | Processed datums remain evidence but are not usable partial output. `remaining` counts unfinished datums; there is no automatic resume. No failed-only action when `failed == 0`; full replay or a new run is explicit. |
