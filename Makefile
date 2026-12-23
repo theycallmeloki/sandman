@@ -60,7 +60,7 @@ test-web:
 # invariants). Bounded, deterministic, in-process; fails with the behavior
 # test name on regression. The same target runs in CI's correctness job.
 test-historical-execution:
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestBackfillBackupRestoreProgressCrossFeature|TestBackfillCancelRestartIdempotentCrossFeature|TestBackfillCrossJoinInputResolutionCrossFeature|TestBackfillEgressIsolationCrossFeature|TestBackfillEgressNeverTouchesLiveDestination|TestBackfillFrozenVersionCrossFeature|TestBackfillMetadataStaysBoundedInChunkedLayout|TestBackfillUsesFrozenVersionAfterUpdateAndRestart|TestBackupPreservesBackfillExecutionProgress|TestCacheRevisionIdentityCrossFeature|TestCancellingBackfillConvergesAcrossRestarts|TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs|TestGCManifestsEvidenceRetentionCrossFeature|TestMultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums|TestProjectApplyLostResponseCrossFeature|TestProjectApplyLostResponseRecoversFinishedOutcome|TestPromotionDeliveryCrossFeature|TestReplayDedupPreservesHistoricalOutputsCrossFeature|TestReplayPipelineUpdateCrossFeature|TestReplayVersionCacheIsolatesLiveDedupAndVersions|TestRetentionReplayCrossFeature|TestRevisionChangeNeverServesStaleBytes|TestStateOwnershipRegistryGovernsBackupExclusionsAndReset|TestWatchSimultaneousWritersConverge)$$' . ./internal/watch ./internal/cache
+	GO="$(GO)" CGO_ENABLED=0 scripts/run-test-group historical-execution
 
 # test-promotion-quality-recovery: permanent promotion/quality/recovery
 # reproduction fixtures (docs/contributing/promotion-quality-recovery-fixtures.md).
@@ -68,9 +68,7 @@ test-historical-execution:
 # assessment invariant. The same target runs in CI's correctness job and
 # release-qualify/release-check (also via qualify-promotion-quality).
 test-promotion-quality-recovery:
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestPromotionProducerEligibility|TestPromotionQualityEvidence|TestBackupSemanticConsistency|TestZeroDatumQuality|TestJobOutcome|TestPartialFailureQualityEvaluation|TestUploadCompletion|TestDeadlineCancellationPrecedence|TestManagedOutputCommitLifecycle)' . ./internal/quality ./internal/jobs
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestPromotionManagedDisposition|TestPromotionManualRevisionRemainsPromotable|TestProducerDeletionCannotBypassPromotionValidation|TestProducerDispositionPromotionInvariant|TestProducerDispositionBackfill|TestProducerDispositionUnknownFailsClosed|TestProducerDispositionRejectNewerSchemaAndMigrationFamily|TestDispositionLifecycle|TestProducerDispositionRestartRecoveryIdempotent|TestProducerDispositionStartupRecoverySkipsLegacyClosedOutputs|TestProducerDispositionDeleteJobGuardAndStateRoot|TestProducerDispositionSurvivesJobDirRemoval|TestPromotionAssessmentModelDispositionPrecedenceAndDeletion)' .
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestEvaluateDispositionGateMatrix|TestEvaluateProducerEligibilityDispositionIntegration|TestEvaluateProducerEligibilityMatrix)' ./internal/promotion
+	GO="$(GO)" CGO_ENABLED=0 scripts/run-test-group promotion-quality-recovery
 
 # test-revision-assessment-surfaces: bounded revision-assessment promotion
 # eligibility, destination-policy, and operator/SDK surface fixtures
@@ -78,7 +76,7 @@ test-promotion-quality-recovery:
 # Deterministic, in-process, no Docker/network; failures name the assessment
 # or promotion contract test.
 test-revision-assessment-surfaces:
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*|TestJobInspectRevisionAssessmentCLI|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$$' . ./internal/assessment ./internal/promotion ./internal/cli ./client
+	GO="$(GO)" CGO_ENABLED=0 scripts/run-test-group revision-assessment-surfaces
 
 # test-deep-check: bounded deep semantic consistency fixtures (docs/operations/deep-check.md).
 # Deterministic, in-process checks over the consistency engine, API route, CLI
@@ -87,10 +85,7 @@ test-revision-assessment-surfaces:
 # and nightly.
 test-deep-check:
 	@echo "==> deep-check consistency fixtures"
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestPerCheckViolations|TestDefaultDoesNotHashAndVerifyBlobsDoes|TestAllowancesAndInFlight|TestScopesAndErrors|TestExplicitJobDeletionAndBackupAllowances|TestBoundsAndDeterminism)$$' ./internal/consistency
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestDeepCheckAPIContractAndReadOnly$$' .
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestCheckDeepCLIContract$$' ./internal/cli
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestRunDrillDeepValid|TestRunDrillDeepViolationAndSkipRecordCheck)$$' ./internal/backup
+	GO="$(GO)" CGO_ENABLED=0 scripts/run-test-group deep-check
 
 # test-backup-properties: concurrent backup/write/restore property and
 # fault-injection fixtures plus restored-daemon validation (docs/operations/backup.md).
@@ -98,8 +93,7 @@ test-deep-check:
 # into release-qualify, scripts/release-check.sh, CI correctness, and nightly.
 test-backup-properties:
 	@echo "==> backup property and fault-injection fixtures"
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestBackupConcurrentWritesRestoreProperty|TestBackupCaptureBarrierConcurrentWritesStayConsistent|TestBackupCaptureAllRootsDetectMissingOrCorruptEntries|TestBackupBackfillCaptureLockAndStagingHygiene|TestBackupArchiveWalkToleratesVanishedEntries|TestBackupConcurrentBackfillRewriteStaysConsistent|TestBackupReverseReferenceOrderPreventsJobDeliverySkew|TestBackupRestoreDaemonStartupReconcileServeReplay|TestPersistenceFault[A-Za-z0-9_]*)$$' .
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^(TestSemanticVerifier.*|TestCapturePlanOrdersDependentsBeforeTargets)$$' ./internal/backup
+	GO="$(GO)" CGO_ENABLED=0 scripts/run-test-group backup-properties
 
 # test-lifecycle: deterministic seeded lifecycle property/failure campaigns and
 # curated scenarios (docs/architecture/lifecycle-models.md). The default CI profile runs
@@ -178,7 +172,7 @@ test-architecture:
 # pass/fail/unsupported outcomes.
 test-compatibility:
 	@echo "==> compatibility matrix tests"
-	CGO_ENABLED=0 scripts/run-selected-tests $(GO) test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .
+	GO="$(GO)" CGO_ENABLED=0 scripts/run-test-group compatibility
 
 # test-compatibility-lib: hermetic component self-tests for the extracted
 # compatibility libraries under scripts/lib/compat/ (common, results,

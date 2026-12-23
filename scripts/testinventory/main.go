@@ -40,6 +40,10 @@ Modes:
                     refuses to write while a selector's before/after
                     inventories disagree or a release-critical guarantee is
                     uncovered
+  --run-group ID    run the named behavioral group from the selector manifest
+                    through scripts/run-selected-tests; verifies every declared
+                    test/benchmark exists and fails closed before executing if
+                    an identity was removed, renamed, or left undeclared
 
 Options:
   --manifest FILE    selector manifest (default: scripts/test-inventory/selectors.json)
@@ -66,7 +70,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() { usage(stderr) }
 
 	var check, update bool
-	var root, manifestPath, baselinePath, guaranteesPath, goCmd string
+	var root, manifestPath, baselinePath, guaranteesPath, goCmd, runGroupID string
 	fs.BoolVar(&check, "check", false, "compare selected test inventories against baseline")
 	fs.BoolVar(&update, "update", false, "rewrite the baseline for intentional inventory changes")
 	fs.StringVar(&root, "root", ".", "repository root")
@@ -74,6 +78,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&baselinePath, "baseline", defaultBaselinePath, "baseline inventory path")
 	fs.StringVar(&guaranteesPath, "guarantees", defaultGuaranteesPath, "release-critical guarantee manifest path")
 	fs.StringVar(&goCmd, "go", "go", "go command")
+	fs.StringVar(&runGroupID, "run-group", "", "run the named behavioral test group from the selector manifest")
 
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -89,9 +94,23 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "test-inventory: --check and --update are mutually exclusive")
 		return 2
 	}
+	if runGroupID != "" && (check || update) {
+		_, _ = fmt.Fprintln(stderr, "test-inventory: --run-group cannot be combined with --check or --update")
+		return 2
+	}
 	if root == "" {
 		_, _ = fmt.Fprintln(stderr, "test-inventory: --root must not be empty")
 		return 2
+	}
+
+	if runGroupID != "" {
+		return runGroup(config{
+			root:           root,
+			manifestPath:   manifestPath,
+			baselinePath:   baselinePath,
+			guaranteesPath: guaranteesPath,
+			goCmd:          goCmd,
+		}, runGroupID, stdout, stderr)
 	}
 
 	return execute(config{

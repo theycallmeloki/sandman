@@ -94,6 +94,36 @@ func fixtureManifest() manifest {
 	}
 }
 
+func fixtureGroupManifest() manifest {
+	m := fixtureManifest()
+	m.Selectors[0].Before = nil
+	m.Groups = []groupSpec{{
+		ID:          "fixture-group",
+		Description: "Fixture behavioral group selected by identity list.",
+		Clauses: []groupClause{
+			{
+				Packages: []string{"."},
+				Tests: map[string][]string{".": {
+					"TestBehaviorAlpha",
+					"TestBehaviorBeta",
+				}},
+				Benchmarks: map[string][]string{".": {
+					"BenchmarkBehaviorOps",
+				}},
+			},
+			{
+				Packages: []string{"./internal/extra"},
+				Tests:    map[string][]string{"./internal/extra": {"TestBehaviorExtra"}},
+			},
+		},
+	}}
+	m.Selectors[0].After = &selectorExpr{
+		Selector: "make fixture-group",
+		Groups:   []string{"fixture-group"},
+	}
+	return m
+}
+
 func fixtureGuarantees() guaranteeManifest {
 	return guaranteeManifest{
 		SchemaVersion: schemaVersion,
@@ -413,6 +443,68 @@ func TestReleaseCriticalGuaranteeRenamedTestFailsClosed(t *testing.T) {
 	mustContain(t, stderr, "release-critical guarantee")
 	mustContain(t, stderr, identity(".", "TestBehaviorAlpha"))
 	mustContain(t, stderr, "missing from package")
+}
+
+func TestGroupGuaranteeOmittedOrRenamedFailsClosed(t *testing.T) {
+	root := newFixture(t)
+	writeFixtureManifest(t, root, fixtureGroupManifest())
+	if rc, _, stderr := runFixture(t, root, "--update"); rc != 0 {
+		t.Fatalf("group baseline update exited %d: %s", rc, stderr)
+	}
+
+	man := fixtureGroupManifest()
+	man.Groups[0].Clauses[0].Tests["."] = []string{"TestBehaviorBeta"}
+	writeFixtureManifest(t, root, man)
+	rc, _, stderr := runFixture(t, root, "--check")
+	if rc != 1 {
+		t.Fatalf("omitted group guarantee check exited %d, want 1; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "release-critical guarantee")
+	mustContain(t, stderr, "not selected by selector")
+	mustContain(t, stderr, identity(".", "TestBehaviorAlpha"))
+	rc, _, stderr = runFixture(t, root, "--update")
+	if rc != 1 {
+		t.Fatalf("omitted group guarantee update exited %d, want 1; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "refusing to update baseline while release-critical guarantees are uncovered")
+
+	// Renaming the live test makes the mandatory canonical identity disappear
+	// from the live tree even though the group still names it.
+	testPath := filepath.Join(root, "fixture_test.go")
+	content := string(mustReadFile(t, testPath))
+	writeTestFile(t, testPath, strings.Replace(content, "func TestLegacyAlpha", "func TestLegacyAlphaRenamed", 1))
+	man = fixtureGroupManifest()
+	delete(man.Renames, identity(".", "TestLegacyAlpha"))
+	writeFixtureManifest(t, root, man)
+	rc, _, stderr = runFixture(t, root, "--check")
+	if rc != 1 {
+		t.Fatalf("renamed group guarantee check exited %d, want 1; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "release-critical guarantee")
+	mustContain(t, stderr, "missing from package")
+	mustContain(t, stderr, identity(".", "TestBehaviorAlpha"))
+}
+
+func TestGroupRunnerFailsClosedOnMissingOrUnknownGroup(t *testing.T) {
+	root := newFixture(t)
+	man := fixtureGroupManifest()
+	man.Groups[0].Clauses[0].Tests["."] = []string{"TestBehaviorAlpha", "TestBehaviorMissing"}
+	writeFixtureManifest(t, root, man)
+
+	var stdout, stderr bytes.Buffer
+	rc := runGroup(config{root: root, manifestPath: defaultManifestPath, goCmd: "go"}, "fixture-group", &stdout, &stderr)
+	if rc != 1 {
+		t.Fatalf("missing group test exited %d, want 1; stderr:\n%s", rc, stderr.String())
+	}
+	mustContain(t, stderr.String(), "required test .::TestBehaviorMissing is missing from live tree")
+
+	stdout.Reset()
+	stderr.Reset()
+	rc = runGroup(config{root: root, manifestPath: defaultManifestPath, goCmd: "go"}, "no-such-group", &stdout, &stderr)
+	if rc != 2 {
+		t.Fatalf("unknown group exited %d, want 2; stderr:\n%s", rc, stderr.String())
+	}
+	mustContain(t, stderr.String(), "unknown group")
 }
 
 func TestMissingOrEmptyGuaranteeManifestFailsClosed(t *testing.T) {

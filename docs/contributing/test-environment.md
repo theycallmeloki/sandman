@@ -49,10 +49,15 @@ Example failure (exit 1 before any test runs):
 scripts/run-selected-tests: FAIL: -run '^TestRenamedGroup$' selected zero tests in packages: . ./internal/cli
 ```
 
-The guard's hermetic fixture self-tests cover both the zero-selection failure
-and normal pass-through paths via `make test-test-selection-guard`. Selectors
-that intentionally run a whole package without `-run`/`-bench` pass through
-unchanged.
+Bounded promotion, consistency, compatibility, and historical Make gates also
+route through `scripts/run-test-group`, which resolves a named behavioral group
+from `scripts/test-inventory/selectors.json`, verifies every declared test and
+benchmark identity exists in the live tree (failing closed before execution
+when one is removed, renamed, or left undeclared), and then invokes
+`scripts/run-selected-tests`. The guard's hermetic fixture self-tests cover
+both the zero-selection failure and normal pass-through paths via
+`make test-test-selection-guard`. Selectors that intentionally run a whole
+package without `-run`/`-bench` pass through unchanged.
 
 Intentional zero-match cases are limited to two optional exceptions:
 
