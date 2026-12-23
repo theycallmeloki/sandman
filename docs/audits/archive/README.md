@@ -147,6 +147,12 @@ The permanent reproduction fixture map remains active in the product docs:
 | --- | --- | --- |
 | [Producer-deletion promotion invariant lifecycle verification, 2026-12-22](verification/producer-deletion-promotion-invariant-2026-12-22.md) | New dated record | Bounded in-process verification on revision `c5dfe62`, with observed command results for deletion, retention/GC, daemon restart, backup/restore, backfill, docs policy, broad Go packages excluding conformance, and secret scan. |
 
+### Local-first quickstart onboarding verification
+
+| Archived record | Original path | Provenance |
+| --- | --- | --- |
+| [Local-first quickstart onboarding verification, 2026-12-23](verification/quickstart-local-first-onboarding-2026-12-23.md) | New dated record | End-to-end quickstart verification on revision `748f260` with a built CLI in fresh temporary directories: `init` -> `validate` -> `dev --once` timings and output, all six templates, JSON/clean/interactive watch behavior, Docker-unavailable preflight boundary, quickstart smoke, Go CLI tests, docs policy, and secret scan. |
+
 ### Planning and process records
 
 | Archived record | Original path | Provenance |
