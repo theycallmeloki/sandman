@@ -51,7 +51,7 @@ func TestProductNamingConsistencyAcrossSurfaces(t *testing.T) {
 	}
 	app := readNamingFile(t, "web/app.js")
 	for _, want := range []string{
-		`<h1><a href="#/flow">` + consoleName + `</a></h1>`,
+		`<h1><a href="#/investigate">` + consoleName + `</a></h1>`,
 		"<span>" + consoleName + "</span>",
 	} {
 		if !strings.Contains(app, want) {

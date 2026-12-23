@@ -223,7 +223,7 @@ func TestWebBrandingUsesSandmanConsole(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read app.js: %v", err)
 	}
-	if !strings.Contains(string(app), `<h1><a href="#/flow">Sandman Console</a></h1>`) {
+	if !strings.Contains(string(app), `<h1><a href="#/investigate">Sandman Console</a></h1>`) {
 		t.Errorf("app.js header is not branded Sandman Console")
 	}
 	if !strings.Contains(string(app), "<span>Sandman Console</span>") {

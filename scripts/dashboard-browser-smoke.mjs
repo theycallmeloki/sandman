@@ -1896,25 +1896,25 @@ async function exerciseRouteFlow(cdp, sessionId, deadline, port, baseURL, fixtur
   };
 
   // bare "#/" falls back to Flow (fresh tab / old bookmark).
-  await navigate("#/", "bare flow fallback");
+  await navigate("#/", "bare investigation fallback");
   const fallback = await waitFor(
     async () => {
       const value = await evaluate(
         cdp,
         sessionId,
         `(() => {
-          const link = document.querySelector(${JSON.stringify(`a[href="#/pipelines/${encodeURIComponent(f.pipelineName)}"]`)});
           const main = document.querySelector("main");
-          const ready = location.hash === "#/" && Boolean(link) && Boolean(main && main.querySelector(".eu-section"));
+          const view = main && main.querySelector(".investigation-view");
+          const ready = location.hash === "#/" && Boolean(view) && Boolean(view.querySelector(".eu-section"));
           return { ready, hash: location.hash };
         })()`,
       );
       return { ready: Boolean(value && value.ready), value };
     },
     deadline,
-    "bare #/ flow fallback",
+    "bare #/ investigation fallback",
   );
-  if (fallback.hash !== "#/") throw new Error(`bare flow fallback hash = ${fallback.hash}, want #/`);
+  if (fallback.hash !== "#/") throw new Error(`bare investigation fallback hash = ${fallback.hash}, want #/`);
 
   await navigate("#/dag", "dag route");
   const dag = await waitFor(
