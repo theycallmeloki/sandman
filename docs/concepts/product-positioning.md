@@ -21,6 +21,14 @@ Shortform for metadata or a CLI tagline:
 
 > Versioned data pipelines on machines you own.
 
+The full story in one line: **execution plus versioned data produces
+trustworthy outputs** — Sandman runs the container, commits the result as an
+immutable revision, and records the inputs, pipeline version, worker, and
+image digest behind it, so a file can be inspected, compared, promoted, or
+traced rather than taken on faith. The limits remain part of the story: one
+trusted team on a private LAN, explicit placement, declared inputs, and no
+Kubernetes, database, or cloud account required for the core workflow.
+
 ## Product names
 
 Use these names consistently in product and operator surfaces:
@@ -42,14 +50,28 @@ a trusted private network, with an isolated local development mode.
 
 ### Primary users
 
-- **Data and ML engineers** who already own Linux or macOS machines, Docker,
-  and possibly a GPU box, and want reproducible pipelines without standing up
-  Kubernetes, a scheduler, or a database.
-- **Small platform or research teams** running one producing team's
-  workflows on a private LAN, where a shell command, a container, a versioned
-  dataset, and an audit trail are the right level of abstraction.
-- **Operators of the fleet** who need to see what ran where, why a job is
-  waiting, and which input revision produced an output file.
+The product story is one loop: **run containerized transforms on machines the
+team owns, store every input and output as a versioned revision, and make each
+output traceable to the execution that produced it.** Each audience adopts
+that loop at a different point.
+
+- **Small data engineering teams** who already own Linux or macOS machines,
+  Docker, and possibly a GPU box, and want reproducible pipelines without
+  standing up Kubernetes, a scheduler, or a database. They get container
+  execution, revisioned datasets, and provenance at one-team scale, with
+  explicit placement and no autoscaling or preemption.
+- **ML and document-processing teams** that turn files into derived artifacts
+  (chunked text, embeddings, extracted fields, indexes) through mixed CPU and
+  GPU stages, with quality checks and quarantine. They get versioned input
+  and output commits, per-output lineage, and local or LAN workers for the
+  container steps; Sandman runs their models, it is not a training or serving
+  framework.
+- **Technical operators and laboratories** running a private-LAN control
+  plane and worker fleet on equipment they control. They need to see what ran
+  where, why a job is waiting, which input revision produced an output file,
+  and how to back up or promote a reviewed dataset; they accept a single-team
+  trust boundary with no TLS by default, no tenant isolation, and partial,
+  opt-in auth.
 
 ### Workloads that fit
 
