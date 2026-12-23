@@ -113,6 +113,8 @@ http://<daemon-host>:<port>/#/datasets/data/staging/compare?from=v1&to=staging&d
   page read; route-level permission checks for dataset-page routes remain
   partial ([feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access)).
 
+![Sandman Console Compare tab showing the revision review, changes, and provenance cards for two dataset revisions](../assets/screenshots/console-compare-revisions.png)
+
 ### API and client
 
 ```text

@@ -115,6 +115,10 @@ The read-only Sandman Console is embedded in the Sandman daemon: point a
 browser at the daemon's port (`http://<host>:4242`) and you get an
 operator console organized around questions, not resource types:
 
+![Sandman Console Fabric DAG view showing repositories and pipelines connected by solid input edges and dashed output edges](../assets/screenshots/console-dag-topology.png)
+
+![Sandman Console Fleet view listing execution hosts with addresses, placement labels, GPUs, and heartbeat freshness](../assets/screenshots/console-fleet-hosts.png)
+
 - **Flow**: is the DAG moving, and how does data flow? A pulse row
   (jobs running/queued, datums in flight, failures in the last 24h,
   pipelines in trouble), a live chain diagram built from the pipeline
