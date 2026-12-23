@@ -1007,7 +1007,7 @@ func (d *daemon) standbyIdle(rec *pipelineRec) {
 // deadlock later jobs: statistics are one-way and cannot be dropped on
 // update.
 func (d *daemon) updatePipeline(existing *pipelineRec, p client.Pipeline) error {
-	d.cancelPipelineJobs(existing.Pipeline.Name) // no old-version work may race the new head job
+	d.jobCancellation().CancelPipeline(existing.Pipeline.Name) // no old-version work may race the new head job
 	rec, err := d.applyUpdate(existing, p, d.directPipelineScope())
 	if err != nil {
 		return err
@@ -1230,7 +1230,7 @@ func (d *daemon) stopPipeline(name string) error {
 	// a paused pipeline's in-flight work stops: stopping ends active
 	// processing, so garbage collection can proceed and the
 	// paused pipeline holds no containers
-	d.cancelPipelineJobs(name)
+	d.jobCancellation().CancelPipeline(name)
 	return nil
 }
 
@@ -1641,7 +1641,7 @@ func (d *daemon) deletePipeline(name string, force, keepRepo bool) error {
 	// collection must not see a ghost running job after the delete returns.
 	d.stopCronTickers(name)     // a deleted pipeline's schedule stops
 	d.clearTriggerLedgers(name) // its trigger accumulation goes too
-	d.cancelPipelineJobs(name)
+	d.jobCancellation().CancelPipeline(name)
 	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); {
 		d.jobsMu.Lock()
 		late := 0

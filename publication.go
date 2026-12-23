@@ -272,7 +272,7 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 	// Taking it before the branch lock keeps the ordering repo -> branch.
 	unlockRepo := func() {}
 	if p.LockRepo {
-		m := d.repoLock(p.Repo)
+		m := d.jobCompletion().RepoLock(p.Repo)
 		m.Lock()
 		unlockRepo = m.Unlock
 	}
@@ -409,7 +409,7 @@ func (d *daemon) publishCommit(p *commitPublication) (client.Commit, error) {
 // onto the current head for a linear output branch.
 func (d *daemon) finishPublication(p *commitPublication, commitID string) (client.Commit, error) {
 	if p.Linear {
-		return d.finishLinear(p.Repo, p.Branch, commitID, p.Empty, p.Provenance)
+		return d.jobCompletion().FinishLinear(p.Repo, p.Branch, commitID, p.Empty, p.Provenance)
 	}
 	return d.store.FinishCommitWithProvenance(commitID, p.Description, p.Empty, p.Provenance)
 }

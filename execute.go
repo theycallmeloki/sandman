@@ -127,7 +127,7 @@ func (d *daemon) jobOutputCompleter() *jobs.Completer {
 
 func (d *daemon) jobSettlement(rec *jobRec, pl pipelineRec, outDir string) *jobs.Settlement {
 	hooks := jobs.SettlementHooks{
-		Provenance: func(inputs []string) []string { return d.provenanceFor(inputs) },
+		Provenance: func(inputs []string) []string { return d.jobCompletion().ProvenanceFor(inputs) },
 		Logf:       log.Printf,
 	}
 	settlement := jobs.NewSettlement(jobRecordAdapter{rec: rec}, d.jobRecorder(rec),
@@ -254,7 +254,7 @@ func (d *daemon) publishTerminalOutput(pl pipelineRec, rec *jobRec, outCommit cl
 	return d.jobOutputCompleter().Publish(jobs.Output{
 		Repo:       pl.Pipeline.Name,
 		Branch:     outputBranch(pl),
-		Provenance: d.provenanceFor(rec.InputCommits),
+		Provenance: d.jobCompletion().ProvenanceFor(rec.InputCommits),
 		Open:       outCommit,
 		Dir:        outDir,
 		Empty:      empty,

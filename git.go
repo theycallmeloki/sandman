@@ -291,7 +291,7 @@ func (d *daemon) gitPush(ev gitPushEvent) {
 	}
 	sort.Strings(repos)
 	for _, repo := range repos {
-		d.commitRevision(repo, ev.Branch, func(commitID string) bool {
+		d.jobCompletion().CommitRevision(repo, ev.Branch, func(commitID string) bool {
 			paths := make([]string, 0, len(ev.Files)+1)
 			for p := range ev.Files {
 				paths = append(paths, p)
@@ -456,7 +456,7 @@ func (d *daemon) gitDelta(ev gitDeltaEvent) gitDeltaOutcome {
 				d.clearPipelineFailure(b.pipeline, "delta base")
 			}
 		}
-		if d.commitRevision(repo, ev.Branch, func(commitID string) bool {
+		if d.jobCompletion().CommitRevision(repo, ev.Branch, func(commitID string) bool {
 			for _, p := range ev.Deleted {
 				if err := d.store.DeleteFile(commitID, p); err != nil {
 					// a failed write abandons the edit rather than

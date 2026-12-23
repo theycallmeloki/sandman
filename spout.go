@@ -357,7 +357,7 @@ func (d *daemon) spoutCommit(dir string, changed map[string]string, branch, repo
 		prov = []string{specCommit}
 	}
 	written := map[string]string{}
-	ok := d.commitRevision(repo, branch, func(commitID string) bool {
+	ok := d.jobCompletion().CommitRevision(repo, branch, func(commitID string) bool {
 		written = map[string]string{}
 		for _, p := range sortedStringKeys(changed) {
 			data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))

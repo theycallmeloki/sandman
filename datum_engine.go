@@ -943,7 +943,7 @@ func (d *daemon) execDatum(jx *jobExec, dt datum, worker, index int) (requeue bo
 		if attempt > tries {
 			break // all tries exhausted: finalize as failed below
 		}
-		outcome, reason, files := d.runDatumAttempt(jx, dt, index, attempt, started, worker)
+		outcome, reason, files := d.datumAttempts().RunAttempt(jx, dt, index, attempt, started, worker)
 		rec.CPUSeconds = jx.datumCPUValue(dt.ID)
 		if outcome == stateSuccess || outcome == stateRecovered {
 			// the datum's output files are already content-addressed blobs

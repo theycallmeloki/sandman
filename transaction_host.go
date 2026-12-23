@@ -120,7 +120,7 @@ func (h *daemonTxHost) ApplyUpdate(existing any, spec client.Pipeline, scope tra
 	return transactions.ApplyResult{Version: nrec.Version}, nil
 }
 
-func (h *daemonTxHost) CancelPipelineJobs(name string) { h.d.cancelPipelineJobs(name) }
+func (h *daemonTxHost) CancelPipelineJobs(name string) { h.d.jobCancellation().CancelPipeline(name) }
 
 func (h *daemonTxHost) CronTickerRunning(repo string) bool {
 	h.d.cronMu.Lock()

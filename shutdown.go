@@ -47,7 +47,7 @@ func (d *daemon) shutdownStatus() client.ShutdownStatus {
 		FinishedAt:    rt.shutdownFinishedAt,
 	}
 	rt.shutdownMu.Unlock()
-	st.InFlightJobs = d.countRunningJobs()
+	st.InFlightJobs = d.jobCancellation().CountRunning()
 	return st
 }
 
@@ -86,16 +86,17 @@ func (d *daemon) shutdownJobs(policy string, timeout time.Duration) {
 		timeout = 15 * time.Second
 	}
 	deadline := time.Now().Add(timeout)
+	cancellation := d.jobCancellation()
 	if policy == shutdownPolicyDrain {
-		for d.countRunningJobs() > 0 && time.Now().Before(deadline) {
+		for cancellation.CountRunning() > 0 && time.Now().Before(deadline) {
 			time.Sleep(25 * time.Millisecond)
 		}
 	}
-	if d.countRunningJobs() > 0 {
-		ids := d.snapshotRunningJobIDs()
+	if cancellation.CountRunning() > 0 {
+		ids := cancellation.RunningIDs()
 		var rjs []*runningJob
 		for _, id := range ids {
-			if rj, err := d.cancelJobNoWait(id); err == nil && rj != nil {
+			if rj, err := cancellation.CancelNoWait(id); err == nil && rj != nil {
 				rjs = append(rjs, rj)
 			}
 		}
@@ -103,9 +104,9 @@ func (d *daemon) shutdownJobs(policy string, timeout time.Duration) {
 		if wait <= 0 {
 			wait = time.Second
 		}
-		waitJobsSettled(rjs, wait)
+		cancellation.WaitSettled(rjs, wait)
 	}
-	for d.countRunningJobs() > 0 && time.Now().Before(deadline) {
+	for cancellation.CountRunning() > 0 && time.Now().Before(deadline) {
 		time.Sleep(25 * time.Millisecond)
 	}
 }

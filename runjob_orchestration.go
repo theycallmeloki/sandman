@@ -198,38 +198,41 @@ type jobLifecycle interface {
 // job record, prepared inputs, execution context, and dedup table the
 // orchestration flow hands it.
 type jobOrchestrator struct {
-	daemon       *daemon
-	lifecycle    jobLifecycle
-	settlements  jobSettlementFactory
-	placement    jobPlacer
-	inputs       jobInputPreparer
-	dedup        jobDedupPlanner
-	environment  jobEnvironmentProvisioner
-	outputs      jobOutputHandler
-	dispatch     jobWorkerDispatcher
-	deadline     jobDeadline
-	quality      jobQualityEvaluator
-	quota        jobQuotaAdmission
-	diskPressure jobDiskPressureGate
-	planner      jobExecutionPlanner
+	daemon      *daemon
+	lifecycle   jobLifecycle
+	settlements jobSettlementFactory
+	placement   jobPlacer
+	inputs      jobInputPreparer
+	dedup       jobDedupPlanner
+	environment jobEnvironmentProvisioner
+	outputs     jobOutputHandler
+	dispatch    jobWorkerDispatcher
+	// datumPlanning and datumExecution are the coordinated datum-phase
+	// service seams. The legacy per-phase fields above remain injectable
+	// test seams and take precedence when set.
+	datumPlanning  datumPlanningService
+	datumExecution datumExecutionService
+	deadline       jobDeadline
+	quality        jobQualityEvaluator
+	quota          jobQuotaAdmission
+	diskPressure   jobDiskPressureGate
+	planner        jobExecutionPlanner
 }
 
 func (d *daemon) newJobOrchestrator() *jobOrchestrator {
 	return &jobOrchestrator{
-		daemon:       d,
-		lifecycle:    daemonJobLifecycle{d: d},
-		settlements:  daemonJobSettlementFactory{d: d},
-		placement:    daemonJobPlacer{d: d},
-		inputs:       daemonJobInputPreparer{d: d},
-		dedup:        daemonJobDedupPlanner{d: d},
-		environment:  daemonJobEnvironmentProvisioner{d: d},
-		outputs:      daemonJobOutputHandler{d: d},
-		dispatch:     daemonJobWorkerDispatcher{d: d},
-		deadline:     daemonJobDeadline{d: d},
-		quality:      daemonJobQualityEvaluator{d: d},
-		quota:        daemonJobQuota{d: d},
-		diskPressure: daemonJobDiskPressure{d: d},
-		planner:      d.jobPlanner(),
+		daemon:         d,
+		lifecycle:      daemonJobLifecycle{d: d},
+		settlements:    daemonJobSettlementFactory{d: d},
+		placement:      daemonJobPlacer{d: d},
+		outputs:        daemonJobOutputHandler{d: d},
+		datumPlanning:  daemonDatumPlanningService{d: d},
+		datumExecution: daemonDatumExecutionService{d: d},
+		deadline:       daemonJobDeadline{d: d},
+		quality:        daemonJobQualityEvaluator{d: d},
+		quota:          daemonJobQuota{d: d},
+		diskPressure:   daemonJobDiskPressure{d: d},
+		planner:        d.jobPlanner(),
 	}
 }
 
@@ -665,7 +668,9 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	rec.PreparationStarted = now()
 	stopPreparation = armPhase("preparation", explicitTimeouts.PreparationTimeout, time.Now())
 
-	inputs, err := o.inputs.Prepare(pl, rec)
+	datumPlanner := o.datumPlanningServiceFor()
+	datumExecutor := o.datumExecutionServiceFor()
+	inputs, err := datumPlanner.Prepare(pl, rec)
 	if err != nil {
 		fail(err.Error())
 		return
@@ -768,7 +773,7 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// Dedup and replay selection over the prepared datum set. The plan
 	// holds the single shared dedup table the rest of the job reads and
 	// updates.
-	plan := o.dedup.Plan(pl, rec, inputs)
+	plan := datumPlanner.Plan(pl, rec, inputs)
 	if plan.Err != nil {
 		// Dispatch-time policy or carried-output verification failure:
 		// close the already-open output commit without executing anything.
@@ -789,7 +794,7 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// internal/jobs); the dedup table is rebuilt best-effort.
 	settlement.ConfigureOutput(plan.Table, inputs.Datums)
 
-	jx, envFailure := o.environment.Build(pl, id, outDir, outCommit.ID, inputs, plan, rj, place)
+	jx, envFailure := datumExecutor.BuildEnvironment(pl, id, outDir, outCommit.ID, inputs, plan, rj, place)
 	if envFailure != "" {
 		// validated at creation; reaching here is a provisioning failure;
 		// the empty output is still a terminal revision (provenance and
@@ -808,12 +813,12 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	// at the boundary the job is cancelled, its active containers killed,
 	// and it settles as killed with deterministic timeout evidence, never as
 	// a plain failure. The timer is stopped when the job settles.
-	failedAny := o.dispatch.Dispatch(jx, plan.Todo)
+	failedAny := datumExecutor.Dispatch(jx, plan.Todo)
 	// The datums have run (or were skipped), so the image is local and its
 	// immutable digest is observable. A remote worker reported the digest
 	// it executed directly; a local container run is resolved once here.
 	// Every terminal path below saves the record, carrying the evidence.
-	o.dispatch.ApplyImageDigest(rec, jx)
+	datumExecutor.ApplyImageDigest(rec, jx)
 
 	// Finalize the execution identity with the observed image digest and
 	// record each datum's immutable result evidence on the job (used by
@@ -1828,7 +1833,7 @@ func (s *daemonJobSettlement) ConfigureOutput(dedup map[string]datumState, datum
 		if !policy.AllowsStats() {
 			return ""
 		}
-		return s.d.writeStatsCommit(s.pl, dedup, datums, s.d.provenanceFor(s.rec.InputCommits))
+		return s.d.writeStatsCommit(s.pl, dedup, datums, s.d.jobCompletion().ProvenanceFor(s.rec.InputCommits))
 	}
 	st.Hooks.Egress = func(fin client.Commit) error { return s.d.runEgress(s.pl, fin, policy) }
 	st.Hooks.EgressContext = func(ctx context.Context, fin client.Commit) error {

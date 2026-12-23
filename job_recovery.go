@@ -15,6 +15,36 @@ import (
 	"sandman/client"
 )
 
+// jobRecoveryService is the narrow job-recovery boundary: startup stale-job
+// repair and managed-output reconciliation, background respawn, and the
+// panic wedge-breaker. The production adapter preserves the existing startup
+// ordering, idempotence, and evidence retention.
+type jobRecoveryService interface {
+	MarkStale()
+	ReconcileManagedOutputs()
+	RespawnBackgroundJobs()
+	SettlePanicked(id string)
+}
+
+// daemonJobRecovery is the production adapter over the daemon's existing
+// job recovery helpers.
+type daemonJobRecovery struct{ d *daemon }
+
+func (r daemonJobRecovery) MarkStale() { r.d.markStaleJobsFailed() }
+
+func (r daemonJobRecovery) ReconcileManagedOutputs() {
+	r.d.reconcileManagedOutputCommits()
+}
+
+func (r daemonJobRecovery) RespawnBackgroundJobs() { r.d.respawnBackgroundJobs() }
+
+func (r daemonJobRecovery) SettlePanicked(id string) { r.d.settlePanicJob(id) }
+
+// jobRecovery returns the daemon's production recovery service.
+func (d *daemon) jobRecovery() jobRecoveryService {
+	return daemonJobRecovery{d: d}
+}
+
 // markStaleJobsFailed repairs the state after a daemon restart: only
 // committed state survives a control-plane restart, so a job that was
 // running when the daemon died can never finish here (its container was
@@ -226,7 +256,7 @@ func (d *daemon) settlePanicJob(id string) {
 				Repo:       rec.Pipeline,
 				Branch:     branch,
 				Open:       client.Commit{ID: rec.OutputCommit, Repo: rec.Pipeline, Branch: branch},
-				Provenance: d.provenanceFor(rec.InputCommits),
+				Provenance: d.jobCompletion().ProvenanceFor(rec.InputCommits),
 				Empty:      true,
 				Linear:     true,
 				LockRepo:   true,

@@ -29,7 +29,7 @@ import (
 // known, and manual/killed runs never notify. A failed per-datum write
 // closes the commit empty (all-or-nothing), exactly as before.
 func (d *daemon) writeStatsCommit(pl pipelineRec, dedup map[string]datumState, datums []datum, provenance []string) string {
-	m := d.repoLock(pl.Pipeline.Name)
+	m := d.jobCompletion().RepoLock(pl.Pipeline.Name)
 	m.Lock()
 	defer m.Unlock()
 	var commitID string

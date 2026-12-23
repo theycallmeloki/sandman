@@ -8,6 +8,53 @@ import (
 	"time"
 )
 
+// jobCancellationService is the narrow cancellation boundary: live-handle
+// authority lookup, queued/running cancel semantics, batched pipeline/all
+// cancellation under one settle budget, and running-job visibility. The
+// production adapter preserves the existing daemon kill loop and shared
+// settle semantics; callers depend on this seam instead of the daemon
+// methods directly.
+type jobCancellationService interface {
+	Cancel(id string) error
+	CancelNoWait(id string) (*runningJob, error)
+	CancelPipeline(pipeline string)
+	CancelAll()
+	RunningIDs() []string
+	CountRunning() int
+	WaitSettled(rjs []*runningJob, budget time.Duration)
+}
+
+// daemonJobCancellation is the production adapter over the daemon's
+// existing cancellation helpers.
+type daemonJobCancellation struct{ d *daemon }
+
+func (c daemonJobCancellation) Cancel(id string) error { return c.d.cancelJob(id) }
+
+func (c daemonJobCancellation) CancelNoWait(id string) (*runningJob, error) {
+	return c.d.cancelJobNoWait(id)
+}
+
+func (c daemonJobCancellation) CancelPipeline(pipeline string) {
+	c.d.cancelPipelineJobs(pipeline)
+}
+
+func (c daemonJobCancellation) CancelAll() { c.d.cancelAllRunningJobs() }
+
+func (c daemonJobCancellation) RunningIDs() []string {
+	return c.d.snapshotRunningJobIDs()
+}
+
+func (c daemonJobCancellation) CountRunning() int { return c.d.countRunningJobs() }
+
+func (c daemonJobCancellation) WaitSettled(rjs []*runningJob, budget time.Duration) {
+	waitJobsSettled(rjs, budget)
+}
+
+// jobCancellation returns the daemon's production cancellation service.
+func (d *daemon) jobCancellation() jobCancellationService {
+	return daemonJobCancellation{d: d}
+}
+
 // cancelPipelineJobs cancels every in-flight job of the pipeline and
 // waits for them to settle under one shared deadline (used by update and
 // delete). Per-job sequential waits wedged the API handler when several

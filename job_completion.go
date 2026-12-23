@@ -12,6 +12,40 @@ import (
 	"sandman/internal/store"
 )
 
+// jobCompletionService is the narrow commit-completion boundary: the shared
+// commit-and-trigger tail, per-repository output linearization lock, linear
+// output finish, and derivation provenance expansion. The production adapter
+// preserves the existing publication primitive and provenance rules.
+type jobCompletionService interface {
+	CommitRevision(repo, branch string, write func(commitID string) bool, provenance []string) bool
+	RepoLock(repo string) *sync.Mutex
+	FinishLinear(repo, branch, commitID string, empty bool, provenance []string) (client.Commit, error)
+	ProvenanceFor(inputs []string) []string
+}
+
+// daemonJobCompletion is the production adapter over the daemon's existing
+// completion helpers.
+type daemonJobCompletion struct{ d *daemon }
+
+func (c daemonJobCompletion) CommitRevision(repo, branch string, write func(commitID string) bool, provenance []string) bool {
+	return c.d.commitRevision(repo, branch, write, provenance)
+}
+
+func (c daemonJobCompletion) RepoLock(repo string) *sync.Mutex { return c.d.repoLock(repo) }
+
+func (c daemonJobCompletion) FinishLinear(repo, branch, commitID string, empty bool, provenance []string) (client.Commit, error) {
+	return c.d.finishLinear(repo, branch, commitID, empty, provenance)
+}
+
+func (c daemonJobCompletion) ProvenanceFor(inputs []string) []string {
+	return c.d.provenanceFor(inputs)
+}
+
+// jobCompletion returns the daemon's production completion service.
+func (d *daemon) jobCompletion() jobCompletionService {
+	return daemonJobCompletion{d: d}
+}
+
 // commitRevision writes and finishes one revision and triggers the
 // pipelines that consume it — the shared tail of every commit-and-trigger
 // path (cron tick, size-trigger fire, spout cycle, git push). The writer

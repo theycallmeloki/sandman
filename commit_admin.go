@@ -131,11 +131,11 @@ func (d *daemon) deleteCommit(ref string) error {
 		if !hit {
 			continue
 		}
-		if rj, err := d.cancelJobNoWait(j.ID); err == nil && rj != nil {
+		if rj, err := d.jobCancellation().CancelNoWait(j.ID); err == nil && rj != nil {
 			rjs = append(rjs, rj)
 		}
 	}
-	waitJobsSettled(rjs, cancelSettleBudget)
+	d.jobCancellation().WaitSettled(rjs, cancelSettleBudget)
 	// Materialize/verify durable producer dispositions before any affected job
 	// record is removed. A persistence failure aborts before destructive edits.
 	for _, j := range d.mustListJobs() {

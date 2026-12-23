@@ -221,7 +221,7 @@ func (d *daemon) launchJob(pl pipelineRec, heads []client.Commit, propagated, id
 	go guard(func() {
 		defer func() {
 			if r := recover(); r != nil {
-				d.settlePanicJob(id)
+				d.jobRecovery().SettlePanicked(id)
 				panic(r)
 			}
 		}()
