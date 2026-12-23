@@ -812,6 +812,7 @@ func startDevHelper(t *testing.T, dir string, args ...string) *devHelperProc {
 	}
 	full := append([]string{"-test.run=^TestDevCLIHelper$", "--"}, args...)
 	cmd := exec.Command(os.Args[0], full...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	// TestMain in the helper builds the CLI binary by walking up to go.mod;
 	// run it from the module root and pass absolute project paths instead.
 	cmd.Dir = moduleRoot()
@@ -852,8 +853,25 @@ func startDevHelper(t *testing.T, dir string, args ...string) *devHelperProc {
 	}()
 	go func() { p.waitCh <- cmd.Wait() }()
 	t.Cleanup(func() {
-		if cmd.Process != nil && cmd.ProcessState == nil {
-			_ = cmd.Process.Kill()
+		if cmd.Process == nil {
+			return
+		}
+		pgid := cmd.Process.Pid
+		// The dev helper owns daemon and worker children; terminate the
+		// whole process group so a killed helper cannot leak test processes.
+		_ = syscall.Kill(-pgid, syscall.SIGTERM)
+		waited := false
+		select {
+		case <-p.waitCh:
+			waited = true
+		case <-time.After(2 * time.Second):
+		}
+		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		if !waited {
+			select {
+			case <-p.waitCh:
+			case <-time.After(time.Second):
+			}
 		}
 	})
 	return p
