@@ -80,6 +80,10 @@ preview) do not mutate state.
   reject empty segments, `.`/`..`, backslash, and NUL; missing paths return
   `404`.
 
+![Sandman Console Browse tab for a dataset revision showing the resolved commit, lifecycle, files, and the result.txt output file](../assets/screenshots/console-dataset-browse.png)
+
+![Sandman Console Preview tab showing the result.txt output file metadata and its text content](../assets/screenshots/console-dataset-preview.png)
+
 ### Profiling
 
 `GET /api/v1/datasets/profile` (also `client.DatasetProfile`) returns a

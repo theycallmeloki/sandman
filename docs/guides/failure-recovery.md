@@ -40,6 +40,8 @@ renders the same read-only recovery summary for failed/killed jobs from
 `GET /api/v1/jobs/{id}`; its suggested actions are shown as copyable commands
 and are never executed by the page.
 
+![Sandman Console job page showing the read-only recovery summary for a failed job, including failure category, counts, output state, promotion status, and suggested actions](../assets/screenshots/console-failed-job-recovery.png)
+
 It is omitted for `queued`, `running`, `success`, and `skipped` jobs. An
 older daemon simply omits the field; the CLI does not fabricate a summary from
 partial evidence. The human output and `--json` values are derived from the
