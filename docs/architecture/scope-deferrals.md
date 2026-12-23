@@ -191,23 +191,29 @@ owner for qualification.
 
 **Decision.** Do not create permanent roadmap, milestone-planning, sprint, or
 numbered audit documents as active product documentation or as a new roadmap
-tree. Keep durable decisions in ADRs, current scope in the docs home and
-boundary records, release scheduling and approvals in release tickets, and
-point-in-time planning evidence, if it still has traceability value, in the
-dated engineering archive.
+tree, and do not add inventories of completed work, closure/sign-off records,
+or new process layers. Keep durable decisions in ADRs, current scope in the
+docs home and boundary records, active work state in the issue tracker, release
+scheduling and approvals in release tickets, and point-in-time planning
+evidence, if it still has traceability value, in the dated engineering archive.
 
 **Rationale.** Active documentation describes shipped behavior, contracts,
 procedures, and durable decisions in the present tense
 ([documentation history policy](../contributing/documentation-history-policy.md)).
-Planning documents age rapidly, duplicate the authority of
+Planning documents, completed-work inventories, and closure records age
+rapidly, duplicate the authority of
 [feature boundaries](feature-boundaries.md),
-[expansion priorities](expansion-priorities.md), and the
+[expansion priorities](expansion-priorities.md), the
+[capability support matrix](../reference/capability-support-matrix.md), and the
 [qualification matrix](../contributing/qualification-matrix.md), and
 reintroduce development-process naming that the
 [naming and archive policy](../naming-and-archive-policy.md) excludes from
-current surfaces. The docs home, canonical `Status:` labels, and dated
-evidence pages already provide navigation and traceability without a separate
-roadmap commitment that the repository does not evidence.
+current surfaces. The docs home, canonical `Status:` labels, generated views,
+and dated evidence pages already provide navigation and traceability without a
+separate roadmap commitment that the repository does not evidence. The
+[documentation conventions](../documentation-conventions.md#authoritative-sources-and-ownership)
+define which source owns each status fact and where summaries link or generate
+instead of being copied.
 
 **Current posture and alternatives.** Record a durable design choice as an
 ADR under `docs/adr/`; record current implemented-versus-deferred scope in

@@ -17,6 +17,12 @@ candidate revision; observed runs belong in
 [qualification evidence](qualification-evidence.md) or a dated engineering
 archive record.
 
+This is the only active closure-criteria record. Do not create a new closure,
+sign-off, or completed-work inventory document for another area; put lasting
+rules in the owning active contract or ADR, route work state to the issue
+tracker, and keep dated evidence in the engineering archive under the
+[documentation history policy](documentation-history-policy.md).
+
 ## Closure rule
 
 An area closes only when all of the following hold on the candidate revision:

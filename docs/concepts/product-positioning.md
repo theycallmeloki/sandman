@@ -6,7 +6,10 @@ It does not add features or change runtime behavior; implementation contracts
 remain in [README](../../README.md), [quickstart.md](../getting-started/quickstart.md),
 [local-workflows.md](../getting-started/local-workflows.md), [workflows.md](../guides/workflows.md),
 [promotion.md](../guides/promotion.md), and
-[the threat model](sandman-threat-model.md).
+[the threat model](sandman-threat-model.md). Status, maturity, qualification,
+compatibility, and scope facts are owned by the sources listed in the
+[documentation conventions](../documentation-conventions.md#authoritative-sources-and-ownership),
+not by this positioning brief.
 
 ## One-sentence description
 

@@ -145,10 +145,17 @@ and inbound links atomically.
   the [engineering archive](../audits/archive/README.md) using the dated layout
   in the naming policy, or delete it to git history when it has no remaining
   evidence value.
-- Do not create new numbered or sequentially named audit documents.
+- Do not create new numbered or sequentially named audit documents,
+  completed-work inventories, closure/sign-off records, or new process layers.
 - Link the archive only as optional historical evidence; do not make archive
   paths or anchors required dependencies of tests, gates, scripts, or
   procedures.
+- State each status, maturity, qualification, compatibility, and scope fact
+  from its owning source in the
+  [documentation conventions](../documentation-conventions.md#authoritative-sources-and-ownership).
+  Prefer linking to the capability registry, feature guide, ADR, qualification
+  registry, compatibility policy, scope record, or issue over copying its
+  mutable content; generate a view only when a script owns the source.
 
 ## Generated documents
 

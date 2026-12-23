@@ -33,11 +33,16 @@ a documentation, test, or operability improvement.
   proposing a new abstraction. [Product positioning](../concepts/product-positioning.md)
   states the execution roles and non-goals; do not invent another role.
 - Do not create a permanent roadmap, milestone-planning, sprint, or numbered
-  audit/review tree. Record durable design choices as ADRs under
-  [`docs/adr/`](../adr/), current scope in the boundary and deferral records,
-  schedules and approvals in release change tickets, and dated planning
-  evidence, when it still has provenance value, in the
-  [engineering archive](../audits/archive/README.md).
+  audit/review tree, and do not add an inventory of completed work, closure or
+  sign-off record, or another process/policy layer. Record durable design
+  choices as ADRs under [`docs/adr/`](../adr/), current scope in the boundary
+  and deferral records, schedules and approvals in release change tickets,
+  and dated planning evidence, when it still has provenance value, in the
+  [engineering archive](../audits/archive/README.md). Active work state and
+  acceptance belong in the issue tracker, not mirrored into Markdown.
+- Prefer deletion, simplification, and editorial judgment over preserving a
+  document. Extracting a lasting rule into its owning contract or ADR and
+  leaving the rest to git history is usually the right change.
 - Reduce duplicate or contradictory procedures and claims instead of adding
   a page that restates them. A capability page that mixes current behavior
   with a larger proposal must separate or split the boundary per the
@@ -92,11 +97,16 @@ narrows the proposal or routes it to the owning record instead.
       slice or full activation, names compatibility and schema/migration
       effects, and does not change a trust boundary without security review.
 - [ ] **Authority and documentation.** Current guarantees live in one active
-      behavior-named document or ADR. Any docs change follows the
+      behavior-named document or ADR, and status/evidence facts use the source
+      model in the
+      [documentation conventions](../documentation-conventions.md#authoritative-sources-and-ownership);
+      summaries link to or are generated from the owning source rather than
+      duplicating mutable counts, levels, or work status. Any docs change
+      follows the
       [documentation history policy](documentation-history-policy.md),
       [naming and archive policy](../naming-and-archive-policy.md), and
-      [link checking](link-checking.md) rules. No new process document is
-      added unless the route below explicitly approves it.
+      [link checking](link-checking.md) rules. No new process document or
+      process layer is added unless the route below explicitly approves it.
 - [ ] **Evidence and qualification.** The proposal names the deterministic
       tests, benchmark provenance, operator baseline, or security review it
       will add, the qualification level it targets under
@@ -126,9 +136,10 @@ narrows the proposal or routes it to the owning record instead.
   highest level whose required evidence exists in the repository. A design
   record, a happy-path test, a manual stopwatch procedure, or CI wiring alone
   does not promote a level. Update `docs/qualification-registry.json` and
-  regenerate the matrix in the same change when evidence changes. The current
-  registry records 23 features, 5 at L5, and none at L6; check the generated
-  matrix rather than restating levels in a proposal.
+  regenerate the matrix in the same change when evidence changes. Link the
+  [qualification matrix](qualification-matrix.md) and
+  [capability support matrix](../reference/capability-support-matrix.md)
+  instead of restating current counts or levels in a proposal or summary.
 - **Preserve contracts and recovery.** Additive schema fields, migrations,
   backup/restore, mixed-version compatibility, state ownership, retention,
   and deep-check coverage are part of the evidence for any stateful change.
@@ -164,7 +175,7 @@ narrows the proposal or routes it to the owning record instead.
 | Replace the embedded read-only console with a frontend SPA or full browser administration surface without a measured usability/accessibility gap and accepted build/asset-trust design. | Reject or narrow to bounded API/console fixes | The CLI/API/SDK/MCP surfaces are authoritative; a redesign adds frontend, supply-chain, accessibility, and qualification cost. |
 | Rewrite the daemon, state, or orchestration architecture because one benchmark is unrun or single-sample. | Reject | An evidence gap is not a measured structural bottleneck; use incremental extraction, schema versions, migration, and measured optimization first. |
 | Add a new connector family without a recurring owner-backed source, compatible secret/TLS and checkpoint model, bounded limits, deterministic tests, and evidence budget. | Reject or defer | Connector families are source-only and already have shared limits and qualification gaps; no connector has clean-environment or release evidence. |
-| Add a process report for one review or session, duplicate feature-boundaries or qualification content on a new page, or link an archive record as current authority. | Reject | Active docs state current guarantees once; point-in-time narrative belongs in git history or the frozen archive, never as a second authority. |
+| Add a process report for one review or session, an inventory of completed work, a closure/sign-off page, another process or policy layer, duplicate feature-boundaries or qualification content on a new page, or link an archive record as current authority. | Reject | Active docs state current guarantees once; completed status is derived from the registry, matrix, boundaries, and issue tracker; point-in-time narrative belongs in git history or the frozen archive, never as a second authority. Prefer deleting or simplifying over adding a page. |
 
 ## Reopening a deferred area or adding a process document
 
@@ -190,9 +201,9 @@ narrows the proposal or routes it to the owning record instead.
 
 ### Adding a new process document
 
-The default is **no new process document**. First route the content to an
-existing active policy, an ADR, a release change ticket, or the engineering
-archive:
+The default is **no new process document** and no new process layer. First
+route the content to an existing active policy, an ADR, a release change
+ticket, the issue tracker, or the engineering archive:
 
 - a durable design choice → numbered ADR under `docs/adr/`;
 - current scope → [feature boundaries](../architecture/feature-boundaries.md)
@@ -236,9 +247,13 @@ boundary, or documentation default remains in force.
 - **Documentation history and archive policy.** Active documentation states
   current guarantees in the present tense with one authority and no
   development-history terms; durable decisions go to ADRs, dated evidence to
-  the frozen archive, and no new numbered audit or planning series is created.
-  Archive links are optional historical evidence, never required authority
-  for a current rule.
+  the frozen archive, and no new numbered audit, completed-work inventory,
+  closure, or planning series is created. Archive links are optional
+  historical evidence, never required authority for a current rule. The
+  [documentation conventions](../documentation-conventions.md#authoritative-sources-and-ownership)
+  own the source model: capability registry, feature guide, ADR, qualification
+  registry/evidence, compatibility policy, scope records, and issue tracker.
+  Summaries link to or are generated from those sources rather than copied.
 - **This policy is not an approval record.** It does not promote a
   qualification level, activate a deferred area, or authorize new process
   documentation by itself. It routes a proposal through the existing review

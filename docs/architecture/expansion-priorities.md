@@ -474,6 +474,10 @@ supported path; require the prerequisites above before any federation spike.
 - Owners use role names from [runbook-alerts.md](../operations/runbook-alerts.md) and the
   release/security docs; personal names and approval dates belong in the
   release change ticket, not this repository.
+- No roadmap, milestone-planning, sprint, numbered audit, completed-work
+  inventory, closure/sign-off, or additional process or policy document is
+  created; see [scope deferral 4](scope-deferrals.md#4-roadmap-and-milestone-planning-documents)
+  and the [documentation history policy](../contributing/documentation-history-policy.md).
 
 ## Re-evaluation rule
 
