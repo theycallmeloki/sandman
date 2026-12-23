@@ -1,5 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { accessSync, constants, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { isLocalDashboardURL, parseCDPBuffer } from "../../scripts/dashboard-browser-smoke.mjs";
 
 test("browser harness allows only the exact loopback dashboard origin", () => {
@@ -46,4 +51,115 @@ test("browser harness ignores empty segments and preserves a trailing partial me
   const { messages, rest } = parseCDPBuffer(Buffer.alloc(0), buffer);
   assert.deepEqual(messages, [{ id: 2 }]);
   assert.equal(rest.toString("utf8"), '{"id":3');
+});
+
+test("browser harness CLI rejects bad arguments and missing browser without skipping", () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  const script = path.join(root, "scripts", "dashboard-browser-smoke.mjs");
+  const env = { ...process.env };
+  for (const key of ["CHROME_BIN", "SANDMAN_BIN", "BROWSER_SMOKE_TIMEOUT_MS"]) delete env[key];
+  const run = (args, extraEnv = {}) =>
+    spawnSync(process.execPath, [script, ...args], { cwd: root, env: { ...env, ...extraEnv }, encoding: "utf8", timeout: 30000 });
+
+  const help = run(["--help"]);
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /--timeout-ms N/);
+
+  for (const bad of ["0", "-5", "nope"]) {
+    const res = run(["--timeout-ms", bad]);
+    assert.equal(res.status, 2, `--timeout-ms ${bad}: ${res.stderr}`);
+    assert.match(res.stderr, /--timeout-ms requires a positive number/);
+  }
+
+  const unknown = run(["--not-a-flag"]);
+  assert.equal(unknown.status, 2, unknown.stderr);
+  assert.match(unknown.stderr, /unknown argument: --not-a-flag/);
+
+  const missing = run(["--chrome", "/nonexistent/sandman-browser-smoke-chrome"], {
+    CHROME_BIN: "",
+  });
+  assert.equal(missing.status, 2, missing.stderr);
+  assert.match(missing.stderr, /Chrome\/Chromium not found/);
+});
+
+test("test-browser-smoke Make target bounds timeout and skip/fail policies deterministically", (t) => {
+  if (process.platform === "win32") return t.skip("POSIX shell/Make semantics");
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  const findOnPath = (name) => {
+    for (const dir of (process.env.PATH || "").split(path.delimiter)) {
+      if (!dir) continue;
+      const candidate = path.join(dir, name);
+      try {
+        accessSync(candidate, constants.X_OK);
+        if (statSync(candidate).isFile()) return candidate;
+      } catch {}
+    }
+    return "";
+  };
+  const makePath = process.env.MAKE || findOnPath("make");
+  if (!makePath) return t.skip("make not found on PATH");
+  const shellTools = ["uname", "sed", "grep"].map((name) => [name, findOnPath(name)]);
+  if (shellTools.some(([, resolved]) => !resolved)) return t.skip("make shell prerequisites not found on PATH");
+
+  const tmp = mkdtempSync(path.join(tmpdir(), "sandman-browser-smoke-policy-"));
+  const binDir = path.join(tmp, "bin");
+  const emptyDir = path.join(tmp, "empty");
+  mkdirSync(binDir);
+  mkdirSync(emptyDir);
+  for (const [name, resolved] of shellTools) {
+    symlinkSync(resolved, path.join(binDir, name));
+    symlinkSync(resolved, path.join(emptyDir, name));
+  }
+  symlinkSync(process.execPath, path.join(binDir, "node"));
+
+  const baseEnv = { ...process.env, VERSION: "0.0.1" };
+  for (const key of [
+    "CHROME_BIN",
+    "SANDMAN_BIN",
+    "GO",
+    "BROWSER_SMOKE_TIMEOUT_MS",
+    "BROWSER_SMOKE_REQUIRE",
+    "SANDMAN_BROWSER_SMOKE_REQUIRE",
+  ]) {
+    delete baseEnv[key];
+  }
+  const runMake = (extraEnv = {}, args = [], pathValue = binDir) =>
+    spawnSync(makePath, [...args, "test-browser-smoke"], {
+      cwd: root,
+      env: { ...baseEnv, ...extraEnv, PATH: pathValue },
+      encoding: "utf8",
+      timeout: 30000,
+    });
+
+  try {
+    for (const bad of ["0", "abc"]) {
+      const res = runMake({ BROWSER_SMOKE_TIMEOUT_MS: bad });
+      assert.notEqual(res.status, 0, `BROWSER_SMOKE_TIMEOUT_MS=${bad}: ${res.stdout}\n${res.stderr}`);
+      assert.match(res.stderr, /BROWSER_SMOKE_TIMEOUT_MS must be a positive integer/);
+    }
+
+    const noNode = runMake({}, [], emptyDir);
+    assert.notEqual(noNode.status, 0, noNode.stdout + noNode.stderr);
+    assert.match(noNode.stderr, /node not found on PATH/);
+
+    const skip = runMake();
+    assert.equal(skip.status, 0, skip.stdout + skip.stderr);
+    assert.match(skip.stdout, /test-browser-smoke: SKIP: Chrome\/Chromium not found/);
+
+    const requireEnv = runMake({ SANDMAN_BROWSER_SMOKE_REQUIRE: "1" });
+    assert.notEqual(requireEnv.status, 0, requireEnv.stdout + requireEnv.stderr);
+    assert.match(requireEnv.stderr, /Chrome\/Chromium not found/);
+    assert.doesNotMatch(requireEnv.stdout + requireEnv.stderr, /test-browser-smoke: SKIP/);
+
+    const requireVar = runMake({}, ["BROWSER_SMOKE_REQUIRE=1"]);
+    assert.notEqual(requireVar.status, 0, requireVar.stdout + requireVar.stderr);
+    assert.match(requireVar.stderr, /Chrome\/Chromium not found/);
+
+    const badChrome = runMake({ CHROME_BIN: "/nonexistent/sandman-browser-smoke-chrome" });
+    assert.notEqual(badChrome.status, 0, badChrome.stdout + badChrome.stderr);
+    assert.match(badChrome.stderr, /CHROME_BIN is not executable/);
+    assert.doesNotMatch(badChrome.stdout + badChrome.stderr, /test-browser-smoke: SKIP/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
