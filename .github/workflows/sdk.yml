@@ -91,33 +91,13 @@ jobs:
           done)
           (cd dist/sdk && sha256sum -c *.sha256)
 
-      - name: Install wheel and smoke test
-        timeout-minutes: 5
+      - name: Verify clean-environment installs
+        timeout-minutes: 10
+        env:
+          SANDMAN_SDK_DIST_DIR: ${{ github.workspace }}/dist/sdk
         run: |
           set -euo pipefail
-          python -m venv /tmp/sandman-sdk-venv
-          timeout 5m /tmp/sandman-sdk-venv/bin/python -m pip install --upgrade pip
-          timeout 5m /tmp/sandman-sdk-venv/bin/python -m pip install --no-index --no-deps dist/sdk/*.whl
-          timeout 1m /tmp/sandman-sdk-venv/bin/python - <<'PY'
-          import importlib.metadata
-          import sys
-          import sandman
-          from sandman.extras import to_dataframe
-          assert "pandas" not in sys.modules
-          assert "pyarrow" not in sys.modules
-          assert importlib.metadata.version("sandman-pipelines") == sandman.__version__
-          assert hasattr(sandman, "AsyncSandman")
-          print("installed wheel smoke test ok", sandman.__version__)
-          PY
-
-      - name: Install sdist and smoke test
-        timeout-minutes: 5
-        run: |
-          set -euo pipefail
-          python -m venv /tmp/sandman-sdk-sdist-venv
-          timeout 5m /tmp/sandman-sdk-sdist-venv/bin/python -m pip install --upgrade pip
-          timeout 5m /tmp/sandman-sdk-sdist-venv/bin/python -m pip install --no-deps dist/sdk/*.tar.gz
-          timeout 1m /tmp/sandman-sdk-sdist-venv/bin/python -c "import importlib.metadata, sandman; assert importlib.metadata.version('sandman-pipelines') == sandman.__version__; print('installed sdist smoke test ok', sandman.__version__)"
+          timeout 10m scripts/verify-sdk-clean-env.sh
 
       - name: Upload SDK artifacts
         uses: actions/upload-artifact@v4

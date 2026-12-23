@@ -36,6 +36,19 @@ builds both artifacts, verifies their metadata and `.sha256` checksums, installs
 the wheel into a clean virtual environment, and imports the package without
 pandas or PyArrow installed.
 
+Run the bounded clean-environment verification locally or in CI from the
+repository root:
+
+```sh
+scripts/verify-sdk-clean-env.sh
+```
+
+It builds (or reuses `SANDMAN_SDK_DIST_DIR`) the wheel and sdist, verifies
+their checksums and README install instructions, installs the wheel offline and
+the sdist into clean virtual environments, and checks the `sandman-pipelines`
+distribution identity, version match, `from sandman import Sandman`, base
+import without pandas/PyArrow, and extras metadata/behavior.
+
 ## Sync client
 
 ```python

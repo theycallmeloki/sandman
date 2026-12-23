@@ -46,6 +46,16 @@ before installing:
 sha256sum -c sandman_pipelines-0.1.0-py3-none-any.whl.sha256
 ```
 
+Run the bounded clean-environment verification from the repository root to
+build (or reuse `SANDMAN_SDK_DIST_DIR`) the wheel and sdist, verify their
+checksums and README instructions, install the wheel and sdist into clean
+virtual environments, and check distribution identity, version, imports, and
+extras behavior offline:
+
+```sh
+scripts/verify-sdk-clean-env.sh
+```
+
 ```python
 from sandman import Sandman
 

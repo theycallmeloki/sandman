@@ -379,6 +379,12 @@ check-binary-install-docs:
 binary-install-docs-test:
 	scripts/check-binary-install-docs-test.sh
 
+# verify-sdk-clean-env: bounded clean-environment verification of built Python
+# SDK artifacts and documented installation identity/extras behavior.
+.PHONY: verify-sdk-clean-env
+verify-sdk-clean-env:
+	scripts/verify-sdk-clean-env.sh
+
 # check-test-inventory: verify the selected behavioral test inventory for the
 # qualification/CI selector manifest (scripts/test-inventory/selectors.json)
 # against the committed baseline. Lists tests with "go test -list" (no test
