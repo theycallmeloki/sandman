@@ -334,7 +334,7 @@ func cmdDaemon(args []string) {
 		log.Fatalf("sandmand: create spec repo: %v", err)
 	}
 	pruneOrphans(*name)
-	d.markStaleJobsFailed() // jobs running in a previous daemon died with it
+	d.jobRecovery().MarkStale() // jobs running in a previous daemon died with it
 	// One ordered recovery pass: transactions roll back, indexes rebuild
 	// (the subscriber index sees the final fleet), orphan records surface,
 	// background work resumes, operation journals replay, trigger

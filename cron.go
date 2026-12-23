@@ -175,7 +175,7 @@ func (d *daemon) restartCronTickers() {
 // accumulate.
 func (d *daemon) cronTick(repo string, overwrite bool) {
 	name := time.Now().UTC().Format(time.RFC3339Nano)
-	d.commitRevision(repo, defaultBranch, func(commitID string) bool {
+	d.jobCompletion().CommitRevision(repo, defaultBranch, func(commitID string) bool {
 		if overwrite {
 			if view, err := d.store.ResolveViewByID(commitID); err == nil {
 				for p := range view {

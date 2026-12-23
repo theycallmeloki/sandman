@@ -732,7 +732,7 @@ func (d *daemon) fireWorkerDrainDeadline(name, expectedDeadline string) {
 
 func (d *daemon) cancelWorkerDrainJobs(host string, ids []string) {
 	for _, id := range ids {
-		if _, err := d.cancelJobNoWait(id); err != nil {
+		if _, err := d.jobCancellation().CancelNoWait(id); err != nil {
 			// A job may have settled between lease snapshot and cancel; a
 			// missing job is already terminal, never a drain failure.
 			log.Printf("worker drain %q: cancel job %q: %v", host, id, err)

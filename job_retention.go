@@ -8,18 +8,42 @@ import (
 	"os"
 )
 
-// deleteJob removes a job's record. Deleting a job — even one whose
+// jobRetentionService is the narrow explicit-deletion boundary: cancelling
+// in-flight work, guarding durable producer disposition before destructive
+// removal, removing job logs/scratch/artifacts/indexes, and observing the
+// deletion. The production adapter preserves the existing ordering.
+type jobRetentionService interface {
+	Delete(id string) error
+}
+
+// daemonJobRetention is the production adapter over the daemon's explicit
+// job-deletion path.
+type daemonJobRetention struct{ d *daemon }
+
+func (r daemonJobRetention) Delete(id string) error { return r.d.deleteJobDirect(id) }
+
+// jobRetention returns the daemon's production retention service.
+func (d *daemon) jobRetentionService() jobRetentionService {
+	return daemonJobRetention{d: d}
+}
+
+// deleteJob is the retention-service adapter for explicit job deletion.
+func (d *daemon) deleteJob(id string) error {
+	return d.jobRetentionService().Delete(id)
+}
+
+// deleteJobDirect removes a job's record. Deleting a job — even one whose
 // execution is still running — must not leave its output commit stuck
 // open: the job is first cancelled so its in-flight work settles and the
 // output revision is finalized with whatever output was produced so far,
 // then the job's record and logs are removed. A deleted job is no longer
 // inspectable, and its output commit transitions to the finished state
 // within a short window after the deletion.
-func (d *daemon) deleteJob(id string) error {
+func (d *daemon) deleteJobDirect(id string) error {
 	if _, err := d.inspectJob(id); err != nil {
 		return err
 	}
-	if err := d.cancelJob(id); err != nil {
+	if err := d.jobCancellation().Cancel(id); err != nil {
 		return err
 	}
 	rec, _ := d.loadJobRec(id)

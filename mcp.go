@@ -1655,7 +1655,7 @@ func (s *mcpServer) registerTools() {
 		if !ok || jobID == "" {
 			return nil, fmt.Errorf("invalid arguments: job_id is required")
 		}
-		settling, err := runBoundedTool(func() error { return d.cancelJob(jobID) })
+		settling, err := runBoundedTool(func() error { return d.jobCancellation().Cancel(jobID) })
 		if err != nil {
 			return nil, err
 		}

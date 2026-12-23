@@ -1664,7 +1664,7 @@ func (d *daemon) cancelJobH(w http.ResponseWriter, r *http.Request) error {
 	if err := d.authorizeJob(r, permJobControl, r.PathValue("id")); err != nil {
 		return err
 	}
-	if err := d.cancelJob(r.PathValue("id")); err != nil {
+	if err := d.jobCancellation().Cancel(r.PathValue("id")); err != nil {
 		return err
 	}
 	writeJSON(w, map[string]string{"ok": "true"})
@@ -1675,7 +1675,7 @@ func (d *daemon) deleteJobH(w http.ResponseWriter, r *http.Request) error {
 	if err := d.authorizeJob(r, permJobControl, r.PathValue("id")); err != nil {
 		return err
 	}
-	if err := d.deleteJob(r.PathValue("id")); err != nil {
+	if err := d.jobRetentionService().Delete(r.PathValue("id")); err != nil {
 		return err
 	}
 	writeJSON(w, map[string]string{"ok": "true"})
