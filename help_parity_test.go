@@ -236,12 +236,21 @@ func exampleFlagKnown(cmd *cobra.Command, token string) bool {
 
 func validateExampleLine(t *testing.T, root *cobra.Command, owner, line string) {
 	t.Helper()
-	if !strings.HasPrefix(line, "  sandman ") {
-		t.Errorf("%s example line %q must start with two spaces and `sandman `", owner, line)
-		return
-	}
 	if strings.ContainsAny(line, "\t\r") || strings.TrimRight(line, " ") != line {
 		t.Errorf("%s example line %q has unsupported whitespace", owner, line)
+		return
+	}
+	if strings.HasPrefix(line, "  # ") {
+		return
+	}
+	if strings.HasPrefix(line, "  cd ") {
+		if len(strings.Fields(line)) != 2 {
+			t.Errorf("%s example line %q must be a single `cd <dir>` navigation", owner, line)
+		}
+		return
+	}
+	if !strings.HasPrefix(line, "  sandman ") {
+		t.Errorf("%s example line %q must start with two spaces and `sandman `, `cd `, or `# `", owner, line)
 		return
 	}
 	cmd, path, rest, err := resolveExampleLine(root, line)

@@ -24,5 +24,5 @@ sandman dev --once
 ```
 
 Edit `data/corpus.jsonl` and run `sandman dev` to watch and republish changes.
-Promote to another control plane with `sandman plan --context prod` and
-`sandman apply --context prod` after adding a `prod` context.
+Promote to another control plane with `sandman plan sandman.yaml --context prod`
+and `sandman apply sandman.yaml --context prod` after adding a `prod` context.

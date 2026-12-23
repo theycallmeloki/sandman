@@ -335,15 +335,15 @@ var commandRegistryData = withCommandExamples([]CommandMetadata{
 // same text.
 var commandExampleData = map[string]string{
 	// Getting started.
-	"init": `  sandman init python-etl ./my-project
+	"init": `  sandman init python-etl demo
   sandman init document-ocr ./ocr --name ocr-demo --non-interactive`,
 	"validate": `  sandman validate sandman.yaml
   sandman validate sandman.yaml --json`,
-	"plan": `  sandman plan sandman.yaml
-  sandman plan sandman.yaml --json`,
-	"apply": `  sandman apply sandman.yaml
-  sandman apply sandman.yaml --idempotency-key <key>`,
-	"dev": `  sandman dev sandman.yaml
+	"plan": `  sandman plan sandman.yaml --context prod
+  sandman plan sandman.yaml --context prod --json`,
+	"apply": `  sandman apply sandman.yaml --context prod
+  sandman apply sandman.yaml --context prod --idempotency-key <key>`,
+	"dev": `  sandman dev --once
   sandman dev --once --clean sandman.yaml`,
 	"status": `  sandman status
   sandman status sandman.yaml --json`,
