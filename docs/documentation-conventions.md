@@ -206,4 +206,3 @@ Review triggers and required updates:
 - [JSON output and scripting contracts](reference/json-contracts.md)
 - [Feature boundaries](architecture/feature-boundaries.md)
 - [Evidence and qualification levels](contributing/qualification-levels.md)
-- [Docs tree reachability audit](audits/docs-tree-reachability-audit.md)

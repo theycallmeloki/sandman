@@ -76,6 +76,27 @@ pure or only needs narrow data/callbacks belongs in an internal package; the
 root adapter should call it. The files and symbols listed in the extraction
 guard above are denied at the root so extraction does not silently regress.
 
+### Deferred extraction candidates
+
+These root files remain in `package main` until a deliberate dependency seam
+is designed; do not move them mechanically:
+
+- **Placement scoring** (`placement_*.go`, `locality_cost.go`): the file split
+  is behavior-preserving, but extracting the pure engine into a new
+  `internal/placement` package is deferred. History, locality, and object-store
+  inputs need a placement-local seam, stored-explain validation stays with the
+  HTTP surface, and `hostRegistry` snapshot/lease methods and daemon adapters
+  must remain in `package main`. Fleet-scale latency remains unmeasured;
+  placement benchmarks are synthetic whole-function measurements.
+- **Type-coupled leaves**: `job_phases.go` (neutral timestamps into
+  `internal/jobs`), `zero_datum.go` (neutral outcome input plus persistence
+  schema tests), `worker_exec_json.go` (wire DTO/codec into
+  `internal/execution`), and `promotion_managed_commits.go` (formatter).
+- **New-owner decisions**: host telemetry (`hoststats*.go`) needs a deliberate
+  `internal/hoststats` package with build-tag parity, and the text protocol
+  (`capabilities.go`, `protocol.go`) needs a protocol package or injected
+  version contract. Neither is a mechanical move.
+
 ## Where new helpers belong
 
 Prefer the existing package that owns the behavior:

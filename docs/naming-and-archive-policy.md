@@ -9,10 +9,9 @@ it.
 
 This policy defines the boundary between **current product surfaces**, which
 name behavior, and the **engineering archive**, which preserves development
-history. The evidence-backed inventory and batch plan for existing violations
-are in
-[repository terminology inventory](audits/repository-terminology-inventory.md);
-this policy is the rule those migrations follow.
+history. Behavior-naming migration batches are complete and temporary
+allowlist entries have been retired; only the permanent exemptions in
+section 6.3 remain. This policy is the rule current product surfaces follow.
 
 ## 1. The rule
 
@@ -281,7 +280,5 @@ product surface:
   and public/private review.
 - [Public/private boundary policy](contributing/public-private-boundary.md) —
   applies to active docs and the archive alike.
-- [Repository terminology inventory](audits/repository-terminology-inventory.md)
-  — inventory of existing violations, behavior-name mapping, and batch order.
 - [Correctness invariants](architecture/correctness-invariants.md) — normative behavior
   contracts that audit records must link to, not replace.

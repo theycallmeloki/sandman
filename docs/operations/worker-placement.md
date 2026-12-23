@@ -38,6 +38,13 @@ stored and rendered decisions cannot drift:
 | [`placement_score.go`](../../placement_score.go) | `EvaluatePlacement` orchestration (overrides, constraints, scoring, cross-candidate normalization, ranking, explain assembly) plus `hostRegistry` snapshot/decision/pick/lease methods and daemon request/input adapters. |
 | [`placement_explain.go`](../../placement_explain.go) | Stored-decision validation and the explain HTTP handler; never re-scores. |
 
+These files remain in module-root `package main`. Extracting the pure scoring
+engine into an `internal/placement` package is a deferred boundary decision
+(see [package boundaries](../contributing/package-boundaries.md)); registry
+and lease methods, daemon adapters, and stored-explain validation stay in the
+root. Fleet-scale placement latency is not measured; placement benchmarks are
+synthetic whole-function measurements.
+
 Deterministic parity, fail-closed, explain, and tie-break tests live in
 `placement_scoring_parity_test.go`, `placement_eligibility_resources_test.go`,
 `placement_layout_parity_test.go`, `placement_v2_test.go`,
