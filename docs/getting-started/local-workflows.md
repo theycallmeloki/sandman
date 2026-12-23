@@ -77,6 +77,10 @@ remote endpoints private, `plan`/`apply` to a context, explicitly publishing
 sample data with `sandman put`, verifying remote execution, and clean
 shutdown are owned by
 [installation.md](installation.md#deploy-a-project-to-a-distributed-control-plane).
+Moving an existing project to a second checkout and remote control plane,
+including secret requirements, image/placement checks, data paths, conflicts,
+and output verification, is documented in
+[project-definition.md](../guides/project-definition.md#local-to-remote-project-portability).
 Service-managed units, remote workers, discovery, and GPUs are earlier sections
 of [installation.md](installation.md).
 

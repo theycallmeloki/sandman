@@ -16,6 +16,17 @@
       ]
     },
     {
+      "id": "project-portability",
+      "question": "Can a local project be checked out elsewhere and moved to a remote authenticated control plane without losing identity, data, or leaking secrets?",
+      "docs": [
+        "docs/guides/project-definition.md",
+        "docs/getting-started/local-workflows.md"
+      ],
+      "checks": [
+        "project-portability-journey"
+      ]
+    },
+    {
       "id": "readme-commands",
       "question": "Do the commands shown in README and getting-started help actually run as documented?",
       "docs": [
@@ -379,6 +390,16 @@
         "./internal/cli"
       ],
       "run": "^TestBackupRestoreStateProcedureAcceptance$",
+      "timeout": "5m"
+    },
+    {
+      "id": "project-portability-journey",
+      "kind": "go-test",
+      "description": "Local dev, checkout elsewhere, authenticated remote context/secret/image/placement evaluation, deployment preview, explicit data transfer, remote execution, output comparison, idempotent reapply, and secret-leakage checks run through the CLI.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestProjectPortabilityLocalToRemoteJourney$",
       "timeout": "5m"
     }
   ]
