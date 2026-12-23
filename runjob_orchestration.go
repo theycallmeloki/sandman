@@ -211,6 +211,7 @@ type jobOrchestrator struct {
 	quality      jobQualityEvaluator
 	quota        jobQuotaAdmission
 	diskPressure jobDiskPressureGate
+	planner      jobExecutionPlanner
 }
 
 func (d *daemon) newJobOrchestrator() *jobOrchestrator {
@@ -228,7 +229,17 @@ func (d *daemon) newJobOrchestrator() *jobOrchestrator {
 		quality:      daemonJobQualityEvaluator{d: d},
 		quota:        daemonJobQuota{d: d},
 		diskPressure: daemonJobDiskPressure{d: d},
+		planner:      d.jobPlanner(),
 	}
+}
+
+// executionPlanner returns the planner seam, defaulting to the production
+// adapter when an orchestrator is assembled directly in a test.
+func (o *jobOrchestrator) executionPlanner() jobExecutionPlanner {
+	if o.planner != nil {
+		return o.planner
+	}
+	return defaultJobExecutionPlanner()
 }
 
 // Run executes one job's orchestration flow in its required order:
@@ -245,11 +256,12 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 	dir := o.lifecycle.JobDir(id)
 	outDir := filepath.Join(dir, "out")
 
+	planner := o.executionPlanner()
 	rec := pre
 	var planErr error
 	if rec == nil {
-		rec, planErr = newJobRecForMode(pl, heads, id, execution.ModeNormal, jobPlanOptions{})
-	} else if err := validateLoadedJobPlan(rec); err != nil {
+		rec, planErr = planner.NewRecord(pl, heads, id, execution.ModeNormal, jobPlanOptions{})
+	} else if err := planner.ValidateLoaded(rec); err != nil {
 		planErr = err
 	}
 	if rec == nil {
@@ -260,7 +272,7 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 			Transform: pl.Pipeline.Transform, Input: pl.Pipeline.Input}
 	}
 	if planErr == nil && rec.ExecutionPlan != nil {
-		if err := verifyPlanMatchesPipeline(rec, pl); err != nil {
+		if err := planner.VerifyPipeline(rec, pl); err != nil {
 			planErr = err
 		} else {
 			// Dispatch uses the plan's frozen output branch.

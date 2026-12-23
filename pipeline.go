@@ -771,69 +771,75 @@ func (d *daemon) spawnJob(rec *pipelineRec, heads []client.Commit, propagated, i
 		log.Printf("pipeline %s: not starting job %s during graceful shutdown", rec.Pipeline.Name, id)
 		return id
 	}
-	// Opt-in context-pack preflight: a pipeline declaring requires refuses
-	// to dispatch unless its pack's subject meets every applicable
-	// requirement at this moment. The refusal is a failed job record for
-	// this input pairing (no execution, no output commit), so it is
-	// durable and observable; the pipeline itself stays running so a later
-	// input or a corrected pack is evaluated afresh. A propagated upstream
-	// failure never executes this stage, so it is not gated.
-	if propagated == "" && rec.Pipeline.Requires != nil {
-		if detail := d.contextRequirementReason(rec.Pipeline.Requires); detail != "" {
-			jr := pre
-			if jr == nil {
-				var perr error
-				jr, perr = newJobRecForMode(*rec, heads, id, execution.ModeNormal, jobPlanOptions{})
-				if perr != nil || (jr.ExecutionPlan == nil && !legacyPlanIdentityMissing(*rec)) {
-					if perr == nil {
-						perr = fmt.Errorf("execution plan was not built")
-					}
-					if err := d.jobRecorder(jr).Fail("build execution plan: "+perr.Error(), "execution plan failure"); err != nil {
-						log.Printf("job %s: execution plan failure persistence: %v", jr.ID, err)
-					}
-					return id
-				}
-			}
-			if err := d.jobRecorder(jr).Fail(reasonContextRequirement+": "+detail, "context preflight failure"); err != nil {
-				// persistJob logged and recorded the pipeline failure; the
-				// refused job is not dispatched.
-				log.Printf("job %s: context preflight failure persistence: %v", jr.ID, err)
-			}
-			return id
-		}
+	if !d.jobContextPreflight(rec, heads, propagated, id, pre) {
+		return id
 	}
-	if rec.Pipeline.Standby {
-		rt := d.runtime()
-		rt.standbyMu.Lock()
-		rt.standbyActive[rec.Pipeline.Name]++
-		if rec.State != stateRunning {
-			rec.State = stateRunning
-			if err := d.persistPipeline(rec, "standby activation"); err != nil {
-				// persistPipeline logged the failed write; the job still
-				// proceeds with the in-memory running state.
-				log.Printf("pipeline %s: standby activation persistence: %v", rec.Pipeline.Name, err)
-			}
-		}
-		rt.standbyMu.Unlock()
-	}
+	d.activateStandbyJob(rec)
 	// the running handle is registered before the goroutine starts, so a
 	// cancel arriving the instant the job spawns can always find it — a
 	// not-yet-scheduled goroutine would otherwise escape the cancel and
 	// run the old version indefinitely
-	rj := d.registerRunning(id, rec.Pipeline.Name)
-	go guard(func() {
-		// a panic must not abandon the job with a forever-"running"
-		// record: settle it failed first (the wedge-breaker), then let
-		// the guard log the stack
-		defer func() {
-			if r := recover(); r != nil {
-				d.settlePanicJob(id)
-				panic(r)
-			}
-		}()
-		d.runJob(*rec, heads, id, propagated, pre, rj)
-	})
+	registrar := d.jobExecutionRegistrar()
+	rj := registrar.Register(id, rec.Pipeline.Name)
+	registrar.Launch(*rec, heads, propagated, id, pre, rj)
 	return id
+}
+
+// jobContextPreflight evaluates the opt-in context-pack requirement before
+// dispatch. A refusal is a failed job record for this input pairing (no
+// execution, no output commit), so it is durable and observable; the
+// pipeline itself stays running so a later input or a corrected pack is
+// evaluated afresh. A propagated upstream failure never executes this
+// stage, so it is not gated. It reports whether the job may be registered.
+func (d *daemon) jobContextPreflight(rec *pipelineRec, heads []client.Commit, propagated, id string, pre *jobRec) bool {
+	if propagated != "" || rec.Pipeline.Requires == nil {
+		return true
+	}
+	detail := d.contextRequirementReason(rec.Pipeline.Requires)
+	if detail == "" {
+		return true
+	}
+	jr := pre
+	if jr == nil {
+		var perr error
+		jr, perr = d.jobPlanner().NewRecord(*rec, heads, id, execution.ModeNormal, jobPlanOptions{})
+		if perr != nil || (jr.ExecutionPlan == nil && !legacyPlanIdentityMissing(*rec)) {
+			if perr == nil {
+				perr = fmt.Errorf("execution plan was not built")
+			}
+			if err := d.jobRecorder(jr).Fail("build execution plan: "+perr.Error(), "execution plan failure"); err != nil {
+				log.Printf("job %s: execution plan failure persistence: %v", jr.ID, err)
+			}
+			return false
+		}
+	}
+	if err := d.jobRecorder(jr).Fail(reasonContextRequirement+": "+detail, "context preflight failure"); err != nil {
+		// persistJob logged and recorded the pipeline failure; the
+		// refused job is not dispatched.
+		log.Printf("job %s: context preflight failure persistence: %v", jr.ID, err)
+	}
+	return false
+}
+
+// activateStandbyJob counts a standby pipeline's activation and moves it to
+// running synchronously before the job is registered, so a settling
+// predecessor can never observe quiescence while a new job is on its way.
+func (d *daemon) activateStandbyJob(rec *pipelineRec) {
+	if !rec.Pipeline.Standby {
+		return
+	}
+	rt := d.runtime()
+	rt.standbyMu.Lock()
+	rt.standbyActive[rec.Pipeline.Name]++
+	if rec.State != stateRunning {
+		rec.State = stateRunning
+		if err := d.persistPipeline(rec, "standby activation"); err != nil {
+			// persistPipeline logged the failed write; the job still
+			// proceeds with the in-memory running state.
+			log.Printf("pipeline %s: standby activation persistence: %v", rec.Pipeline.Name, err)
+		}
+	}
+	rt.standbyMu.Unlock()
 }
 
 // standbySettle is runJob's defer: it decrements the pipeline's activation

@@ -73,7 +73,7 @@ func (d *daemon) spawnSpoutJob(rec *pipelineRec, fresh bool) string {
 	// spout spawns can always find it — a not-yet-registered handle
 	// would escape the cancel and keep running (container up, cycles
 	// committing) against a stopped or deleted pipeline
-	rj := d.registerRunning(id, rec.Pipeline.Name)
+	rj := d.jobExecutionRegistrar().Register(id, rec.Pipeline.Name)
 	log.Printf("spout %s: spawn job %s (fresh=%v)", rec.Pipeline.Name, id, fresh)
 	go d.runSpoutJob(*rec, id, rj)
 	return id
@@ -89,7 +89,7 @@ func (d *daemon) spawnSpoutJob(rec *pipelineRec, fresh bool) string {
 // rj is the pre-registered running handle (spawnSpoutJob) and is
 // unregistered on every exit, including the early MkdirAll failure.
 func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
-	defer d.unregisterRunning(id, rj)
+	defer d.jobExecutionRegistrar().Unregister(id, rj)
 	defer d.standbySettle(pl.Pipeline.Name)
 	dir := d.jobDir(id)
 	outDir := filepath.Join(dir, "out")
@@ -100,10 +100,7 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 		return
 	}
 
-	rec, planErr := newJobRecForMode(pl, nil, id, execution.ModeSpout, jobPlanOptions{})
-	if planErr == nil && rec.ExecutionPlan != nil {
-		planErr = verifyPlanMatchesPipeline(rec, pl)
-	}
+	rec, planErr := planAndVerifyJobRecord(d.jobPlanner(), pl, nil, id, execution.ModeSpout, jobPlanOptions{})
 	if planErr != nil {
 		if serr := d.jobRecorder(rec).Fail("build spout execution plan: "+planErr.Error(), "execution plan failure"); serr != nil {
 			log.Printf("job %s: spout execution plan failure persistence: %v", rec.ID, serr)

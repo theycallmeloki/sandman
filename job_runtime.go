@@ -184,6 +184,51 @@ func (rj *runningJob) containerNames() []string {
 	return names
 }
 
+// jobExecutionRegistrar is the narrow root-facing seam for registering a
+// job in the live running registry and launching its orchestration. The
+// handle is registered before the launch goroutine starts so cancellation
+// can always find it; unregister signals settlement.
+type jobExecutionRegistrar interface {
+	Register(id, pipeline string) *runningJob
+	Unregister(id string, rj *runningJob)
+	Launch(pl pipelineRec, heads []client.Commit, propagated, id string, pre *jobRec, rj *runningJob)
+}
+
+// daemonJobRegistrar is the production registrar adapter over the daemon's
+// live running map and guarded runJob launch.
+type daemonJobRegistrar struct{ d *daemon }
+
+func (d *daemon) jobExecutionRegistrar() jobExecutionRegistrar {
+	return daemonJobRegistrar{d: d}
+}
+
+func (r daemonJobRegistrar) Register(id, pipeline string) *runningJob {
+	return r.d.registerRunning(id, pipeline)
+}
+
+func (r daemonJobRegistrar) Unregister(id string, rj *runningJob) {
+	r.d.unregisterRunning(id, rj)
+}
+
+func (r daemonJobRegistrar) Launch(pl pipelineRec, heads []client.Commit, propagated, id string, pre *jobRec, rj *runningJob) {
+	r.d.launchJob(pl, heads, propagated, id, pre, rj)
+}
+
+// launchJob starts runJob in a guarded goroutine: a panic must not abandon
+// the job with a forever-"running" record, so it settles the job failed
+// first (the wedge-breaker), then lets the guard log the stack.
+func (d *daemon) launchJob(pl pipelineRec, heads []client.Commit, propagated, id string, pre *jobRec, rj *runningJob) {
+	go guard(func() {
+		defer func() {
+			if r := recover(); r != nil {
+				d.settlePanicJob(id)
+				panic(r)
+			}
+		}()
+		d.runJob(pl, heads, id, propagated, pre, rj)
+	})
+}
+
 // registerRunning puts a job in the live registry (d.running, under
 // d.jobsMu). The handle exists from spawn to settlement: a cancel
 // arriving in that window finds it, and waitJobSettled/countRunningJobs
