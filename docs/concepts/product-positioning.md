@@ -262,6 +262,8 @@ with Docker, add CPU or GPU workers on your network, and trace every output
 back to its inputs and execution. The same single static binary runs the
 daemon control plane and the workers.
 
+Next: [Install](#installation) · [Quickstart](docs/getting-started/quickstart.md) · [Investigate a revision](#inspect-and-investigate) · [Documentation](#documentation) · [Examples](docs/examples/README.md) · [Security](#security)
+
 ![Terminal demo: sandman init, validate, and dev --once run the python-etl sample and produce a transform output commit with clean.csv and summary.json](docs/assets/readme-demo.svg)
 
 ```sh
@@ -461,10 +463,17 @@ same operation.
   album, or brand in-jokes that delay the value proposition.
 - **Keep the hero/demo asset compact and local**: a broad, short terminal or
   screenshot asset in the repo, with alt text that names the commands and the
-  observable result rather than a generated filename.
+  observable result rather than a generated filename. Keep the terminal demo
+  as the primary first-screen visual and place the decorative hero
+  illustration below the first commands; keep the hero PNG compressed (width
+  at most 1000px and palette-optimized) so the download stays small.
 - **State the daemon-and-worker shape near the top**: one static binary for a
   control plane and workers, one control plane per LAN by default, with the
   isolated loopback `dev` path called out separately.
+- **Put navigation before illustration**: title, one-sentence description, and
+  a compact next-links line come before any image; the first executable
+  command block follows a single compact terminal demo, never stacked large
+  screenshots.
 - **Name the command that produces the first result** (`sandman dev --once`)
   and the artifact it leaves (`transform` commit with files). "Ten minutes"
   may be used only as a target alongside the quickstart caveat; never as a

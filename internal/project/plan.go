@@ -511,6 +511,7 @@ func diffPipelineFields(desired, live client.Pipeline) []string {
 		{"service", desired.Service, live.Service},
 		{"egress", desired.Egress, live.Egress},
 		{"requires", desired.Requires, live.Requires},
+		{"quality", desired.Quality, live.Quality},
 	}
 	var changed []string
 	for _, f := range fields {

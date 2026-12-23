@@ -45,7 +45,7 @@ logs, `--once` exit codes, `DevSummary` and streaming events, and lifecycle
 and crash recovery are owned by
 [Local dev environment](../reference/local-dev.md).
 
-To run the local template, see [quickstart.md](quickstart.md#run-it).
+To run the local template, see [quickstart.md](quickstart.md#1-generate-and-run).
 
 ## Deployment contexts (`--context`)
 

@@ -140,7 +140,7 @@ operator console organized around questions, not resource types:
   Job and datum pages also render the read-only incremental execution
   explanation (cache policy, execution identity, conserved counts and
   by-reason totals, bounded datum reason codes with evidence links,
-  observed-vs-inferred provenance, `insufficient_history` for missing,
+  observed-vs-inferred-vs-unknown provenance, `insufficient_history` for missing,
   pruned, truncated or ambiguous predecessor evidence, history-scan
   truncation, transfer cache availability, and explicit
   unavailable/truncated/gap states) from the same API document as

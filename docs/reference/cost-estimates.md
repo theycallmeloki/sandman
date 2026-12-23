@@ -8,10 +8,11 @@ documents and backfill records without mutating either, keep measured usage
 strictly separate from estimates, and echo the effective assumptions so an
 estimate is reproducible and auditable.
 
-These are estimates, not provider invoices or quotes. Every report records
-which assumption fields were defaulted, and unavailable measured inputs make
-the affected cost components (and the total) explicitly unavailable instead
-of reporting a fabricated zero.
+ These are estimates, not provider invoices or quotes. Persisted measured usage
+ is observed evidence; each monetary figure is an inferred estimate under the
+ echoed assumptions; missing or unmeasured inputs stay unknown/incomplete
+ rather than a fabricated zero. Every report records which assumption fields
+ were defaulted.
 
 ## Query interface
 

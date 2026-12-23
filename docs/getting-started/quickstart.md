@@ -1,10 +1,13 @@
-# Quickstart: run your first project locally
+# Quickstart: run, inspect, and investigate a local project
 
-Status: Stable — local-first first-run journey from an empty directory to a completed pipeline run.
+Status: Stable — local-first walkthrough from an empty directory through a completed run, revision comparison, failed quality, and blocked promotion.
 
-`sandman init` scaffolds one of six offline templates, `sandman validate` checks
-`sandman.yaml` strictly offline, and `sandman dev --once` runs the primary
-pipeline once in an isolated local environment, then stops cleanly. No daemon is required.
+This walkthrough is one continuous story over the `python-etl` customer-orders
+sample: generate a project, run it locally, inspect the output, modify an
+order, rerun, explain the repeated work, compare revisions, add a failing
+quality gate, and inspect the blocked promotion and recovery options. For the
+one-shot form (`sandman init` -> `sandman validate` -> `sandman dev --once`)
+see the [README](../../README.md#run-your-first-pipeline).
 
 ## Prerequisites
 
@@ -18,74 +21,174 @@ pipeline once in an isolated local environment, then stops cleanly. No daemon is
   for offline runs.
 - Loopback port `14242` free, or pass `--port 0` (ephemeral) or `--port N`
   (`dev` binds `127.0.0.1` only). Use a fresh directory with no prior `.sandman/dev/`.
+- `jq` to capture job and commit ids below; you can instead read the same values
+  from the indented JSON and set the shell variables manually.
 
-## Run it
+## 1. Generate and run
 
-From an empty directory:
+From an empty directory, start the long-running local session in terminal 1
+and leave it running (Ctrl-C stops cleanly):
 
 ```sh
 sandman init python-etl python-etl-demo
 cd python-etl-demo
 sandman validate sandman.yaml
-sandman dev --once
+sandman dev
 ```
 
-Each command exits `0`. `init` creates seven project files (including
-`sandman.yaml` and `data/orders.csv`); `validate` checks it locally; `dev --once`
-publishes the sample input to `raw@master`, applies the project, runs
-`transform` to success, and stops everything (default wait `5m`, `--timeout`).
-
-## Expected output
-
-Absolute paths and runtime IDs vary. `sandman init` lists the created files
-(abbreviated here) and prints:
+`init` creates seven project files (including `sandman.yaml` and
+`data/orders.csv`), `validate` checks them offline, and `dev` starts an isolated
+loopback control plane and local `cpu` worker, publishes `raw@master:orders.csv`,
+applies the project, and runs `transform`. Expect the banner and job lines:
 
 ```text
-Initialized python-etl project python-etl-demo in /home/you/python-etl-demo
-Sample data:
-  raw@master:orders.csv
-Next steps:
-  cd /home/you/python-etl-demo
-  sandman dev --once
+project: python-etl-demo (/home/you/python-etl-demo)
+context: dev (127.0.0.1:14242)
+dashboard: http://127.0.0.1:14242/
+worker: sandman-dev-python-etl-demo labels=cpu
+primary pipeline: transform
+bootstrap: published=1 skipped=0 createdRepos=0
+applied: transaction ... createdRepos=1 createdPipelines=1 updatedPipelines=0
+job <job-id> transform running
+job <job-id> transform success output=<commit-1>
 ```
 
-`sandman validate sandman.yaml` prints (abbreviated here):
+Exit `0` from `dev --once` means the job and cleanup succeeded; `dev` keeps
+the session up and watches `sandman.yaml` and `data/`. Dev-owned state and logs
+stay under `.sandman/dev/` (gitignored).
+
+## 2. Inspect the first revision
+
+In terminal 2, from the same project directory:
+
+```sh
+ADDR=127.0.0.1:14242
+sandman ls transform@master --addr "$ADDR"
+sandman get transform@master:summary.json --addr "$ADDR"
+sandman investigate transform@master --addr "$ADDR"
+JOB1=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[0].id')
+COMMIT1=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[0].outputCommit')
+```
+
+Expected outcomes:
+
+- `ls` lists `clean.csv` and `summary.json` with sizes.
+- `get` prints `{"inputFiles": 1, "rowsRead": 5, "rowsWritten": 4, "totalAmount": 272.5}`.
+- `investigate` prints the nine-stage journey with `complete: false`,
+  `gaps: 2`, and `stages: 9 (ok=4 attention=0 unknown=2 not_applicable=3 blocked=0)`:
+  quality is `unknown` (no quality policy or report exists), comparison is
+  `unknown` (no base revision on the first run), and promotion is `ok` for
+  the current `transform@master` head. The two gaps name the missing cost
+  estimate and quality evidence; nothing is reported as `ok` without evidence.
+
+## 3. Modify an order and rerun
+
+With `sandman dev` still running, mark an order paid and append one more:
+
+```sh
+perl -pi -e 's/1002,globex,89\.00,pending/1002,globex,89.00,paid/' data/orders.csv
+echo "1006,initech,10.00,paid" >> data/orders.csv
+```
+
+The dev watcher publishes a new immutable commit to `raw@master` and starts a
+new `transform` job for the unchanged pipeline version. Wait for the next
+`job ... transform success output=<commit-2>` line in terminal 1, then:
+
+```sh
+sandman get transform@master:summary.json --addr "$ADDR"
+JOB2=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[-1].id')
+COMMIT2=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[-1].outputCommit')
+```
+
+Expected summary: `inputFiles: 1`, `rowsRead: 6`, `rowsWritten: 5`,
+`totalAmount: 282.5`.
+
+## 4. Explain repeated work and compare revisions
+
+```sh
+sandman explain job "$JOB2" --addr "$ADDR"
+sandman compare "transform@$COMMIT1" "transform@$COMMIT2" --addr "$ADDR"
+```
+
+Expected outcomes:
+
+- `explain job` shows the observed execution facts (pipeline `transform`
+  version 1, input commit, output commit, worker, image digest) and an
+  `incremental` block with `counts: total=1 processed=1 ... skipped=0` and
+  `by reason: cache_miss_input_changed=1`; the datum is `processed` with
+  `previousJob=<job-1>` and `provenance=observed`. Transfer-cache counts are
+  explicitly unavailable because no worker transfer-cache evidence is
+  recorded for this job.
+- `compare` reports `changes: status=changed` with `modified=2` (`clean.csv`
+  and `summary.json`), `inputs: status=changed` for `raw_files` from the old
+  input commit to the new one, `quality: status=not_applicable` with
+  `reason no_quality_evidence`, and `cost: status=unknown` with explicit
+  `cost_estimate_unavailable` gaps rather than a fabricated zero. Promotion
+  stays `eligible` for the successful head.
+
+## 5. Simulate failed quality and blocked promotion
+
+Add a quality gate that the two-file output cannot satisfy. In `sandman.yaml`,
+under the `transform` pipeline (for example next to `placement: cpu`), add:
+
+```yaml
+    quality:
+      minFiles: 3
+```
+
+The dev watcher validates and applies the new pipeline version, then runs a
+job that fails the quality gate. If the watcher has not applied it, run
+`sandman apply sandman.yaml --context dev` explicitly. Wait for the failure
+line in terminal 1:
 
 ```text
-ok: sandman.yaml
-  project:   python-etl-demo (sandman/v1)
-  repos:     1
-  inputs:    1
-  pipelines: 1
+job <job-id> transform failure output=<commit-3> reason=quality gate failed: output quarantined at quarantine@master:.quarantine (commit <quarantine-commit>): failed checks: minFiles (output has 2 file(s); at least 3 required)
 ```
 
-`sandman dev --once` prints six progress phases followed by the summary and
-output location (abbreviated here):
+Capture the failed job and its abandoned output commit, then inspect them:
 
-```text
-phase 1/6 preflight: checking project and prerequisites
-phase 2/6 start: launching local control plane at 127.0.0.1:14242 and worker sandman-dev-python-etl-demo labels=cpu
-job: <job-id> transform success output=<output-commit>
-cleanup: daemonStopped=true workerStopped=true stateRemoved=false
-output: transform@master commit <output-commit> files=clean.csv, summary.json
+```sh
+JOB3=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="failure")] | sort_by(.finished) | .[-1].id')
+FAILED=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="failure")] | sort_by(.finished) | .[-1].outputCommit')
+sandman explain job "$JOB3" --addr "$ADDR"
+sandman investigate "transform@$FAILED" --addr "$ADDR"
+sandman promote plan "transform@$FAILED" --to transform@master --addr "$ADDR"
 ```
 
-Exit `0` means the job and cleanup succeeded. Dev-owned state and logs stay
-under `.sandman/dev/` (gitignored); the lock and session files are removed, and
-`--clean` removes dev-owned paths on clean exit. `--json` emits one `DevSummary`
-document instead of progress lines.
+Expected outcomes:
 
-## Verify the quickstart offline
+- `explain job` reports `state: failure`, `outcome=failed`,
+  `publication=quarantined/abandoned`, `promotion: blocked`, and a `recovery`
+  block naming the failure, the abandoned output commit, the preserved
+  quarantine commit, and no automatic retry action.
+- `investigate` reports `stage job`, `stage quality`, and `stage promotion`
+  as `blocked`; `stage comparison` as `unknown` with explicit gaps;
+  `stage recovery_rollback` as `ok` with replay and rollback links; and
+  `complete: false` with the remaining cost-estimate gaps. Missing evidence
+  is never converted to `ok`.
+- `promote plan` exits `1` and prints `applyable=false` with
+  `blocking: validation_failed: required validation checks failed
+  (minFiles, producer:<job-id>)` and `classification=quality_rejected`;
+  the failed revision cannot become promotable by accident. This walkthrough
+  does not rewrite history or apply the blocked plan; recover by fixing the
+  quality expectation or input, rerunning, and reviewing a fresh plan.
 
-`make test-local-first-smoke` runs `init` -> `validate` -> `dev --once` with a
-docker CLI shim, isolated `HOME`/state, and no real Docker or network (requires
-`python3`).
+## Verify offline
+
+`make test-local-first-smoke` runs the documented `init` -> `validate` ->
+`dev --once` path with a docker CLI shim, isolated `HOME`/state, and no real
+Docker or network (requires `python3`). The investigation walkthrough is
+covered by the acceptance tests wired into `scripts/acceptance/manifest.json`.
 
 ## Next steps
 
 - **All documentation:** [documentation-catalogue.md](../reference/documentation-catalogue.md)
   is the generated index of every active guide, reference, operation,
   architecture, connector, example, ADR, and contributor page.
+- **Investigation contract:** [dataset-analysis.md](../guides/dataset-analysis.md),
+  [revision-comparison-and-promotion.md](../guides/revision-comparison-and-promotion.md),
+  [quality-gates.md](../reference/quality-gates.md), and
+  [failure-recovery.md](../guides/failure-recovery.md).
 - **Full local reference:** [templates.md](../reference/templates.md) (templates,
   `init`), [local-dev.md](../reference/local-dev.md) (`dev` flags, watch, logs,
   JSON events), [deployment-contexts.md](../reference/deployment-contexts.md)
