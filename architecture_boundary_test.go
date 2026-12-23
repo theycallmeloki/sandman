@@ -30,6 +30,67 @@ var architectureBoundaryPackages = []string{
 	"internal/watch",
 }
 
+// packageImportAllowlist pins the exact sandman/* imports each extracted
+// domain package may use. These packages own narrow seams: client is the
+// shared wire-type leaf, store is the persistence owner, and the others must
+// not reach back up into API surfaces, execution, connectors, or scheduler
+// packages that would couple a pure derivation to a runtime adapter.
+var packageImportAllowlist = map[string]map[string]bool{
+	"internal/revision": {
+		"sandman/client":              true,
+		"sandman/internal/assessment": true,
+		"sandman/internal/provenance": true,
+		"sandman/internal/store":      true,
+	},
+	"internal/execution": {
+		"sandman/client":         true,
+		"sandman/internal/store": true,
+	},
+	"internal/store": {
+		"sandman/client":                  true,
+		"sandman/internal/stateinventory": true,
+	},
+	"internal/connectors": {
+		"sandman/client":                  true,
+		"sandman/internal/store":          true,
+		"sandman/internal/stateinventory": true,
+	},
+}
+
+// packageForbiddenImports keeps read-only derivations and persistence code
+// from acquiring HTTP handlers or process-control runtime seams. Source
+// connectors may speak HTTP by design, but must not spawn processes.
+var packageForbiddenImports = map[string]map[string]bool{
+	"internal/revision": {
+		"net/http": true,
+		"os/exec":  true,
+	},
+	"internal/execution": {
+		"net/http": true,
+		"net":      true,
+		"os/exec":  true,
+	},
+	"internal/store": {
+		"net/http": true,
+		"net":      true,
+		"os/exec":  true,
+	},
+	"internal/connectors": {
+		"os/exec": true,
+	},
+}
+
+// serviceRuntimeImportAllowlist pins the root service-pipeline adapter's
+// module imports. Service process/proxy runtime stays at the root and
+// consumes execution planning and store state through their narrow APIs; it
+// must not reach into connectors, scheduler, revision, or other runtime
+// subsystems directly.
+var serviceRuntimeImportAllowlist = map[string]bool{
+	"sandman/client":             true,
+	"sandman/internal/execution": true,
+	"sandman/internal/store":     true,
+}
+
 // immutableSchemaVars are compile-time schema trees in internal/project.
 // They are built once during package initialization and never mutated.
 var immutableSchemaVars = map[string]bool{
@@ -135,6 +196,69 @@ func TestArchitectureBoundaryImportDirections(t *testing.T) {
 	}
 }
 
+// TestArchitectureBoundaryPackageDependencies enforces the exact module
+// dependency seams for revision, execution, store, and connectors, and keeps
+// runtime/API imports out of the pure and persistence packages.
+func TestArchitectureBoundaryPackageDependencies(t *testing.T) {
+	checked := 0
+	for dir, allowed := range packageImportAllowlist {
+		forbidden := packageForbiddenImports[dir]
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatalf("read %s: %v", dir, err)
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			rel := path.Join(dir, name)
+			src, err := os.ReadFile(filepath.FromSlash(rel))
+			if err != nil {
+				t.Fatalf("read %s: %v", rel, err)
+			}
+			checked++
+			for _, violation := range packageCouplingViolations(rel, src, allowed, forbidden) {
+				t.Errorf("%s: %s", rel, violation)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no guarded package production Go files found")
+	}
+}
+
+// TestArchitectureBoundaryExecutionService pins the root service-pipeline
+// runtime seam to the service adapter files and their narrow imports.
+func TestArchitectureBoundaryExecutionService(t *testing.T) {
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatalf("read root package: %v", err)
+	}
+	checked := 0
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		base := strings.TrimSuffix(name, ".go")
+		if base != "service" && !strings.HasPrefix(base, "service_") {
+			continue
+		}
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		checked++
+		for _, violation := range serviceRuntimeViolations(name, src) {
+			t.Errorf("%s: %s", name, violation)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no root service runtime Go files found")
+	}
+}
+
 // TestArchitectureBoundaryRootExtraction keeps low-level helpers out of the
 // root package after extraction. Moved helper files and declarations belong
 // in their internal package; root code should keep only binary/daemon wiring.
@@ -228,6 +352,122 @@ func TestArchitectureBoundaryRejectsForbiddenImports(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			assertArchitectureViolations(t, importBoundaryViolations(tc.rel, []byte(tc.src)), tc.want)
+		})
+	}
+}
+
+func TestArchitectureBoundaryRejectsPackageCoupling(t *testing.T) {
+	cases := []struct {
+		name      string
+		rel       string
+		src       string
+		allowed   map[string]bool
+		forbidden map[string]bool
+		want      string
+	}{
+		{
+			name:    "revision imports execution",
+			rel:     "internal/revision/example.go",
+			src:     "package revision\nimport \"sandman/internal/execution\"\n",
+			allowed: packageImportAllowlist["internal/revision"],
+			want:    "internal/revision may import only",
+		},
+		{
+			name:    "revision imports connectors",
+			rel:     "internal/revision/example.go",
+			src:     "package revision\nimport \"sandman/internal/connectors\"\n",
+			allowed: packageImportAllowlist["internal/revision"],
+			want:    "internal/revision may import only",
+		},
+		{
+			name:      "revision imports net/http",
+			rel:       "internal/revision/example.go",
+			src:       "package revision\nimport \"net/http\"\n",
+			allowed:   packageImportAllowlist["internal/revision"],
+			forbidden: packageForbiddenImports["internal/revision"],
+			want:      "internal/revision boundary forbids",
+		},
+		{
+			name:    "execution imports connectors",
+			rel:     "internal/execution/example.go",
+			src:     "package execution\nimport \"sandman/internal/connectors\"\n",
+			allowed: packageImportAllowlist["internal/execution"],
+			want:    "internal/execution may import only",
+		},
+		{
+			name:      "execution imports os/exec",
+			rel:       "internal/execution/example.go",
+			src:       "package execution\nimport \"os/exec\"\n",
+			allowed:   packageImportAllowlist["internal/execution"],
+			forbidden: packageForbiddenImports["internal/execution"],
+			want:      "internal/execution boundary forbids",
+		},
+		{
+			name:    "store imports connectors",
+			rel:     "internal/store/example.go",
+			src:     "package store\nimport \"sandman/internal/connectors\"\n",
+			allowed: packageImportAllowlist["internal/store"],
+			want:    "internal/store may import only",
+		},
+		{
+			name:    "connectors import revision",
+			rel:     "internal/connectors/example.go",
+			src:     "package connectors\nimport \"sandman/internal/revision\"\n",
+			allowed: packageImportAllowlist["internal/connectors"],
+			want:    "internal/connectors may import only",
+		},
+		{
+			name:    "connectors may import store and client",
+			rel:     "internal/connectors/example.go",
+			src:     "package connectors\nimport (\n\t\"sandman/client\"\n\trepostore \"sandman/internal/store\"\n)\n",
+			allowed: packageImportAllowlist["internal/connectors"],
+			want:    "",
+		},
+		{
+			name:      "connectors refuse process execution",
+			rel:       "internal/connectors/example.go",
+			src:       "package connectors\nimport \"os/exec\"\n",
+			allowed:   packageImportAllowlist["internal/connectors"],
+			forbidden: packageForbiddenImports["internal/connectors"],
+			want:      "internal/connectors boundary forbids",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertArchitectureViolations(t, packageCouplingViolations(tc.rel, []byte(tc.src), tc.allowed, tc.forbidden), tc.want)
+		})
+	}
+}
+
+func TestArchitectureBoundaryRejectsServiceCoupling(t *testing.T) {
+	cases := []struct {
+		name string
+		rel  string
+		src  string
+		want string
+	}{
+		{
+			name: "service runtime imports connectors",
+			rel:  "service.go",
+			src:  "package main\nimport \"sandman/internal/connectors\"\n",
+			want: "service pipeline runtime may import only",
+		},
+		{
+			name: "service runtime imports scheduler",
+			rel:  "service_proxy.go",
+			src:  "package main\nimport \"sandman/internal/scheduler\"\n",
+			want: "service pipeline runtime may import only",
+		},
+		{
+			name: "service runtime imports allowed seams",
+			rel:  "service.go",
+			src:  "package main\nimport (\n\t\"sandman/client\"\n\t\"sandman/internal/execution\"\n\t\"sandman/internal/store\"\n)\n",
+			want: "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertArchitectureViolations(t, serviceRuntimeViolations(tc.rel, []byte(tc.src)), tc.want)
 		})
 	}
 }
@@ -356,6 +596,52 @@ func importBoundaryViolations(rel string, src []byte) []string {
 		case isRoot && strings.HasPrefix(importPath, "sandman/") &&
 			importPath != "sandman/client" && !strings.HasPrefix(importPath, "sandman/internal/"):
 			violations = append(violations, "forbidden import "+strconv.Quote(importPath)+": root package may import only sandman/client and sandman/internal/...")
+		}
+	}
+	return violations
+}
+
+func packageCouplingViolations(rel string, src []byte, allowed, forbidden map[string]bool) []string {
+	dir := path.Dir(rel)
+	if dir == "." {
+		dir = ""
+	}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.ImportsOnly)
+	if err != nil {
+		return []string{"parse: " + err.Error()}
+	}
+	var violations []string
+	for _, imp := range file.Imports {
+		importPath, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			continue
+		}
+		if forbidden[importPath] {
+			violations = append(violations, "forbidden import "+strconv.Quote(importPath)+": "+dir+" boundary forbids "+importPath)
+			continue
+		}
+		if strings.HasPrefix(importPath, "sandman/") && !allowed[importPath] {
+			violations = append(violations, "forbidden import "+strconv.Quote(importPath)+": "+dir+" may import only the allowlisted sandman packages")
+		}
+	}
+	return violations
+}
+
+func serviceRuntimeViolations(rel string, src []byte) []string {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, parser.ImportsOnly)
+	if err != nil {
+		return []string{"parse: " + err.Error()}
+	}
+	var violations []string
+	for _, imp := range file.Imports {
+		importPath, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			continue
+		}
+		if strings.HasPrefix(importPath, "sandman/") && !serviceRuntimeImportAllowlist[importPath] {
+			violations = append(violations, "forbidden import "+strconv.Quote(importPath)+": service pipeline runtime may import only sandman/client, sandman/internal/execution, and sandman/internal/store")
 		}
 	}
 	return violations
