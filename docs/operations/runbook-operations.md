@@ -643,7 +643,7 @@ promote levels from a passing local check alone.
 
 Current operator procedures live in this runbook and the active runbooks; approval
 roles are in [operations.md](operations.md#owners-and-approvals). The
-point-in-time acceptance checklist, verification evidence (B1-B10 fixtures,
+point-in-time acceptance checklist, verification evidence (fixtures,
 benchmarks, compatibility matrix, and explicit limitations), scope/provenance,
 and deferrals are preserved as frozen historical records in the archived
 [acceptance record](../audits/archive/third/acceptance.md),

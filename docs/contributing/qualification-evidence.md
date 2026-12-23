@@ -1,5 +1,9 @@
 # Real daemon/CLI and multi-machine/mixed-version qualification evidence
 
+Status: Historical — dated L3/L4 qualification evidence; the
+[`qualification-registry.json`](../qualification-registry.json) remains the
+source of truth for qualification levels.
+
 This document records the L3/L4 qualification evidence collected on
 2026-12-21 from actual `sandman` daemon/CLI processes, isolated operator
 workflows, multi-process worker fleets, and mixed-version compatibility tests.
