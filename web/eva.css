@@ -20,10 +20,10 @@
   --killed: #b78cff;
   --skipped: #7d7068;
   --glow: rgba(240, 135, 36, 0.42);
-  --eva-mono: "Share Tech Mono", ui-monospace, monospace;
-  --eva-telop: "Barlow Condensed", sans-serif;
-  --eva-display: "League Gothic", sans-serif;
-  --eva-serif: "Newsreader", Georgia, serif;
+  --eva-mono: "Share Tech Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --eva-telop: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  --eva-display: "League Gothic", "Arial Narrow", Impact, sans-serif;
+  --eva-serif: "Newsreader", Georgia, "Times New Roman", serif;
 }
 
 body {

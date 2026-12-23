@@ -336,8 +336,8 @@ Flow, DAG, Attention, Jobs, Fleet, and Dataset questions. The dataset page is
 read-only except for the guarded promotion/rollback apply, and it explicitly
 lacks a dashboard login UI and complete per-resource RBAC checks. A redesign
 would introduce a frontend build and expanded supply-chain dependency (the
-current console vendors Vue 3 into its embedded assets; webfonts still
-load from Google Fonts at runtime), browser/accessibility test and
+current console vendors Vue 3 and its webfonts into its embedded assets),
+browser/accessibility test and
 qualification work, asset lifecycle handling, and duplicated API/UI churn
 without evidence that the current operator contract is inadequate.
 
