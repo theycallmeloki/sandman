@@ -236,14 +236,6 @@ func revisionLabelOrNone(r *client.DatasetRevisionRef) string {
 	return cliRevisionLabel(*r)
 }
 
-func revisionPinnedArg(r client.DatasetRevisionRef) string {
-	ref := r.Commit
-	if ref == "" {
-		ref = r.Ref
-	}
-	return r.Repo + "@" + ref
-}
-
 func renderRevisionAssessmentSide(w io.Writer, label string, s *client.AssessmentSummary) {
 	if s == nil {
 		fmt.Fprintf(w, "  assessment %s: (none)\n", label)
@@ -698,13 +690,13 @@ func renderRevisionTopGaps(w io.Writer, gaps []client.DatasetGap) {
 func renderRevisionNextSteps(w io.Writer, r client.RevisionComparison) {
 	explainPrintln(w, "next steps:")
 	if r.Base != nil {
-		fmt.Fprintf(w, "  sandman diff %s %s\n", revisionPinnedArg(*r.Base), revisionPinnedArg(r.Head))
+		fmt.Fprintf(w, "  sandman diff %s %s\n", r.Base.PinnedArg(), r.Head.PinnedArg())
 	}
-	fmt.Fprintf(w, "  sandman lineage %s\n", revisionPinnedArg(r.Head))
-	fmt.Fprintf(w, "  sandman impact %s\n", revisionPinnedArg(r.Head))
+	fmt.Fprintf(w, "  sandman lineage %s\n", r.Head.PinnedArg())
+	fmt.Fprintf(w, "  sandman impact %s\n", r.Head.PinnedArg())
 	fmt.Fprintf(w, "  sandman explain commit %s\n", r.Head.Commit)
 	if r.Answers.Promotion.Destination != nil {
 		fmt.Fprintf(w, "  sandman promote plan %s --to %s\n",
-			revisionPinnedArg(r.Head), r.Answers.Promotion.Destination.Ref)
+			r.Head.PinnedArg(), r.Answers.Promotion.Destination.Ref)
 	}
 }

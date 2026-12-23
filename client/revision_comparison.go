@@ -525,6 +525,16 @@ type RevisionComparisonDownstream struct {
 	Destination *RevisionComparisonDownstreamDestination `json:"destination"`
 }
 
+// PinnedArg renders the immutable repo@commit argument for a resolved
+// revision, falling back to the caller reference when no commit is present.
+func (r DatasetRevisionRef) PinnedArg() string {
+	ref := r.Commit
+	if ref == "" {
+		ref = r.Ref
+	}
+	return r.Repo + "@" + ref
+}
+
 // RevisionCompare requests GET /api/v1/datasets/compare.
 func (c *Client) RevisionCompare(q RevisionComparisonQuery) (RevisionComparison, error) {
 	v := url.Values{}
