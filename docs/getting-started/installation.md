@@ -460,11 +460,12 @@ pipeline's crashed state naming the missing capacity, with no silent
 
 ## Updating the binary
 
-- **Self-update:** `sandman update` checks GitHub releases and installs the
-  latest published build over the binary that is running (so an install
-  outside `/usr/local/bin`, such as a macOS `~/.local/bin` or a Homebrew
-  prefix, updates in place rather than growing a second copy); `--check`
-  reports without installing. `$SANDMAN_UPDATE_PATH` overrides the target.
+- **Self-update:** `sandman update` checks core `vX.Y.Z` GitHub releases
+  (ignoring `sdk-v*` SDK releases) and installs the latest published build
+  over the binary that is running (so an install outside `/usr/local/bin`,
+  such as a macOS `~/.local/bin` or a Homebrew prefix, updates in place rather
+  than growing a second copy); `--check` reports without installing.
+  `$SANDMAN_UPDATE_PATH` overrides the target.
 - **Release install:** `sudo make install-release VERSION=<version>` (no
   leading `v`) installs the newest published release binary instead of
   building, with no Go toolchain needed on the target. The download goes to

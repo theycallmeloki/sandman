@@ -459,16 +459,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+          # release-notes.sh selects the previous core vX.Y.Z tag itself,
+          # skipping sdk-v* and other non-core tags.
           args=(
             --current-ref "$GITHUB_REF_NAME"
             --repository "${{ github.repository }}"
             --verified-combinations release-report/compat-verified-combinations.json
             --output /tmp/notes.txt
           )
-          if [ -n "$prev" ]; then
-            args+=(--previous-ref "$prev")
-          fi
           if ! ./scripts/release-notes.sh "${args[@]}"; then
             echo "release notes generation failed" >&2
             exit 1

@@ -362,7 +362,13 @@ GitHub release body with these stable sections, always present in this order:
 | `Verified configurations` | The compatibility combinations verified for the release, rendered by `scripts/compat-verified-combinations.sh summary` from the verified-combinations report. |
 | `Full change history` | The full compare link (`https://github.com/<owner>/<repo>/compare/<previous>...<current>`). |
 
-Commits between the previous release tag and the current tag (excluding merges)
+`.github/workflows/release.yml` triggers only on core `vX.Y.Z` tags; SDK
+`sdk-v*` tags are handled by `.github/workflows/sdk.yml` and are ignored by
+core release-note and version discovery. When `--previous-ref` is omitted,
+`scripts/release-notes.sh` selects the newest reachable core `vX.Y.Z` tag and
+skips `sdk-v*` and other non-core tags.
+
+Commits between the previous core release tag and the current tag (excluding merges)
 are classified deterministically:
 
 1. **Explicit override.** `--override TARGET=CATEGORY` matches one commit by

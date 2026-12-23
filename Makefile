@@ -820,15 +820,20 @@ endif
 
 # VERSION is baked into the binary as main.Version, so a source-built
 # daemon reports the tag it came from instead of main.go's 0.0.1 default.
-# It defaults to git describe --tags --always (leading v stripped), which
-# pins the nearest tag plus commit distance when several tags share one
-# revision. An explicit `make VERSION=...` or environment value wins.
-# A source tarball (install.sh fetches the archive, which has no .git) has
-# no tags to describe: fall back to the latest published release tag, then
-# to 0.0.1 when the network is unavailable too.
-VERSION ?= $(shell git describe --tags --always 2>/dev/null | sed 's/^v//')
+# Core version discovery accepts only vX.Y.Z release tags (ignoring sdk-v*
+# SDK release tags and other non-core tags). It defaults to git describe over
+# matching v* tags with the leading v stripped, pinning the nearest core tag
+# plus commit distance when several tags share one revision. An explicit
+# `make VERSION=...` or environment value wins. A source tarball (install.sh
+# fetches the archive, which has no .git) has no tags to describe: fall back
+# to the newest core vX.Y.Z GitHub release, then to 0.0.1 when the network is
+# unavailable too.
+VERSION ?= $(shell git describe --tags --always --match 'v*' 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+-g[0-9a-f]+)?$$' | sed 's/^v//')
 ifeq ($(VERSION),)
-VERSION := $(shell curl -fsSL --max-time 5 https://api.github.com/repos/theycallmeloki/sandman/releases/latest 2>/dev/null | grep -m1 '"tag_name"' | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/' | sed 's/^v//')
+VERSION := $(shell git tag --merged HEAD --sort=-creatordate 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$$' | head -n1 | sed 's/^v//')
+endif
+ifeq ($(VERSION),)
+VERSION := $(shell curl -fsSL --max-time 5 'https://api.github.com/repos/theycallmeloki/sandman/releases?per_page=100' 2>/dev/null | grep -o '"tag_name": *"[^"]*"' | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$$' | head -n1 | sed 's/^v//')
 endif
 ifeq ($(VERSION),)
 VERSION := 0.0.1

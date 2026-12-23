@@ -9,10 +9,10 @@ planning, scheduling, promotion policy, or quality decisions.
 
 ## Install
 
-The distribution is named **`sandman-pipelines`**; the import package remains
-**`sandman`**, so existing imports such as `from sandman import Sandman` keep
-working. The bare `sandman` name on PyPI belongs to an unrelated project, so
-this package uses the distinctive `sandman-pipelines` distribution name.
+The distribution name is **`sandman-pipelines`**; the import package is
+**`sandman`**, so imports such as `from sandman import Sandman` work unchanged.
+The bare `sandman` distribution name on public indexes belongs to an unrelated
+project and is not this SDK.
 
 The base package has no required third-party dependencies (Python 3.10+).
 Install from a repository checkout using the repository-relative path:
@@ -26,9 +26,19 @@ pip install "./sdk/python[data]"         # pandas + PyArrow helpers
 
 Optional extras declared in `sdk/python/pyproject.toml`: `pandas`
 (`pandas>=2.0`), `pyarrow` (`pyarrow>=14`), `data` (both), and `dev`
-(contributor tools). Installing the extras by distribution name uses the same
-extras: `pip install "sandman-pipelines[pandas]"` when installing a release
-artifact or a package index that hosts the distribution.
+(contributor tools). Install extras from the same checkout path, for example
+`pip install "./sdk/python[pandas]"`.
+
+Public package index availability for `sandman-pipelines` is not confirmed;
+install from a checkout or a released artifact until the index listing is
+verified. Released wheel and sdist artifacts are attached to GitHub releases
+tagged `sdk-v*`; install them by filename, for example:
+
+```sh
+sha256sum -c sandman_pipelines-0.1.0-py3-none-any.whl.sha256
+pip install ./sandman_pipelines-0.1.0-py3-none-any.whl
+pip install "./sandman_pipelines-0.1.0-py3-none-any.whl[pandas]"
+```
 
 Packaging builds a wheel and source distribution with `python -m build
 sdk/python` (from the repository root). The packaging CI job runs unit tests,
@@ -298,7 +308,10 @@ verifies wheel/sdist metadata and their `.sha256` checksums, and installs the
 wheel for an import smoke test on every `sdk/python/**` change. Pushing a tag
 matching `sdk-v*` (for example `sdk-v0.1.0`) verifies that the tag matches
 `src/sandman/_version.py` and publishes the artifacts plus per-file `.sha256`
-checksums as a GitHub release. Verify a downloaded artifact before installing:
+checksums as a GitHub release. `sdk-v*` tags are a separate tag family from
+core `vX.Y.Z` releases: core release workflows, version discovery, and
+`sandman update` ignore SDK tags and SDK releases. Verify a downloaded artifact
+before installing:
 
 ```sh
 sha256sum -c sandman_pipelines-0.1.0-py3-none-any.whl.sha256

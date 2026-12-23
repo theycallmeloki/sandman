@@ -4,12 +4,10 @@ Typed synchronous and asynchronous Python client for the Sandman HTTP JSON API.
 
 ## Install
 
-The distribution is published as **`sandman-pipelines`**; the import package is
-**`sandman`**, so existing imports such as `from sandman import Sandman` keep
-working. The bare `sandman` distribution name on PyPI belongs to an unrelated
-project, so this package uses the distinctive `sandman-pipelines` name
-(checked against PyPI on 2026-12-23: `sandman` exists; `sandman-pipelines` is
-unclaimed).
+The distribution name is **`sandman-pipelines`**; the import package is
+**`sandman`**, so imports such as `from sandman import Sandman` work unchanged.
+The bare `sandman` distribution name on public indexes belongs to an unrelated
+project and is not this SDK.
 
 The base install has no third-party dependencies. Install from a repository
 checkout (run from the repository root, or adjust the path):
@@ -31,16 +29,19 @@ helpers' dependencies:
 | `data` | `pandas>=2.0`, `pyarrow>=14` | both helpers |
 | `dev` | pytest, pytest-asyncio, respx, ruff, mypy, build, twine | contributor tooling and packaging checks |
 
-When installing a released wheel or sdist instead of the checkout, use the
-artifact filename in place of `./sdk/python`:
+Public package index availability for `sandman-pipelines` is not confirmed;
+install from a checkout or a released wheel/sdist artifact until the index
+listing is verified. Released artifacts are attached to GitHub releases tagged
+`sdk-v*`. To install a released wheel or sdist instead of the checkout, use
+the artifact filename in place of `./sdk/python`:
 
 ```sh
 pip install sandman_pipelines-0.1.0-py3-none-any.whl
 pip install "./sandman_pipelines-0.1.0-py3-none-any.whl[pandas]"
 ```
 
-Release artifacts are published with a per-file `.sha256` checksum; verify
-before installing:
+Release artifacts ship with a per-file `.sha256` checksum; verify before
+installing:
 
 ```sh
 sha256sum -c sandman_pipelines-0.1.0-py3-none-any.whl.sha256

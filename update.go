@@ -196,8 +196,33 @@ func cmpVersions(a, b string) int {
 }
 
 type ghRelease struct {
-	TagName string    `json:"tag_name"`
-	Assets  []ghAsset `json:"assets"`
+	TagName    string    `json:"tag_name"`
+	Draft      bool      `json:"draft"`
+	Prerelease bool      `json:"prerelease"`
+	Assets     []ghAsset `json:"assets"`
+}
+
+// coreReleaseTag reports whether tag is a core release tag: vX.Y.Z only.
+// SDK releases use sdk-v* and other tags are not core update targets.
+func coreReleaseTag(tag string) bool {
+	if !strings.HasPrefix(tag, "v") {
+		return false
+	}
+	parts := strings.Split(tag[1:], ".")
+	if len(parts) != 3 {
+		return false
+	}
+	for _, part := range parts {
+		if part == "" {
+			return false
+		}
+		for i := range len(part) {
+			if part[i] < '0' || part[i] > '9' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 type ghAsset struct {
@@ -205,34 +230,72 @@ type ghAsset struct {
 	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
-// latestRelease fetches the newest tagged release from GitHub.
-func latestRelease() (*ghRelease, error) {
-	url := fmt.Sprintf("%s/%s/%s/releases/latest", updateAPIBase, updateOwner, updateRepo)
+// fetchJSON decodes the GitHub API response at url into dst, mapping 404 to
+// errNoReleases and returning bounded error text for other failures.
+func fetchJSON(url string, dst interface{}) error {
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	req.Header.Set("User-Agent", "sandman-update/"+Version)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("checking %s: %v", url, err)
+		return fmt.Errorf("checking %s: %v", url, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, errNoReleases
+		return errNoReleases
 	}
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-		return nil, fmt.Errorf("GitHub returned %s: %s", resp.Status, strings.TrimSpace(string(b)))
+		return fmt.Errorf("GitHub returned %s: %s", resp.Status, strings.TrimSpace(string(b)))
 	}
+	if err := json.NewDecoder(resp.Body).Decode(dst); err != nil {
+		return fmt.Errorf("decoding release: %v", err)
+	}
+	return nil
+}
+
+// latestCoreRelease scans the release list for the newest non-draft,
+// non-prerelease core vX.Y.Z release, ignoring SDK sdk-v* releases.
+func latestCoreRelease() (*ghRelease, error) {
+	url := fmt.Sprintf("%s/%s/%s/releases?per_page=100", updateAPIBase, updateOwner, updateRepo)
+	var rels []ghRelease
+	if err := fetchJSON(url, &rels); err != nil {
+		return nil, err
+	}
+	var best *ghRelease
+	for i := range rels {
+		rel := &rels[i]
+		if rel.Draft || rel.Prerelease || !coreReleaseTag(rel.TagName) {
+			continue
+		}
+		if best == nil || cmpVersions(strings.TrimPrefix(rel.TagName, "v"), strings.TrimPrefix(best.TagName, "v")) > 0 {
+			best = rel
+		}
+	}
+	if best == nil {
+		return nil, errNoReleases
+	}
+	return best, nil
+}
+
+// latestRelease fetches the newest core tagged release from GitHub. GitHub's
+// repository-wide /releases/latest can point at an SDK (sdk-v*) release, so a
+// non-core latest falls back to scanning the release list for core tags.
+func latestRelease() (*ghRelease, error) {
+	url := fmt.Sprintf("%s/%s/%s/releases/latest", updateAPIBase, updateOwner, updateRepo)
 	var rel ghRelease
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return nil, fmt.Errorf("decoding release: %v", err)
+	if err := fetchJSON(url, &rel); err != nil {
+		return nil, err
 	}
 	if rel.TagName == "" {
 		return nil, fmt.Errorf("no releases found (repo %s/%s has none yet)", updateOwner, updateRepo)
+	}
+	if !coreReleaseTag(rel.TagName) {
+		return latestCoreRelease()
 	}
 	return &rel, nil
 }

@@ -36,7 +36,7 @@ usage() {
 usage: scripts/release-notes.sh [options]
 
   --previous-ref REF             previous release tag or commit
-                                 (default: previous tag reachable from current)
+                                 (default: newest reachable core vX.Y.Z tag)
   --current-ref REF              current release tag or commit (default: HEAD)
   --repository OWNER/REPO        GitHub repository for commit and compare links
                                  (default: origin remote)
@@ -165,7 +165,8 @@ if [ "$self_check" -eq 0 ]; then
     exit 1
   fi
   if [ -z "$prev_ref" ]; then
-    prev_ref=$(git describe --tags --abbrev=0 "${current_ref}^" 2>/dev/null || true)
+    # Previous core release only: skip sdk-v* SDK tags and other non-core tags.
+    prev_ref=$(git tag --merged "${current_ref}^" --sort=-creatordate 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1 || true)
   fi
   if [ -n "$prev_ref" ] && ! git rev-parse --verify "${prev_ref}^{commit}" >/dev/null 2>&1; then
     echo "release-notes: FAIL: previous ref is not a commit: $prev_ref" >&2

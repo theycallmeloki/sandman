@@ -542,11 +542,17 @@ the durable schema decision is
 ## Cutting a release
 
 The release workflow (`.github/workflows/release.yml`) builds and publishes
-on every pushed `v*` tag, with no manual build or upload:
+core releases on every pushed `vX.Y.Z` tag, with no manual build or upload:
 
 ```sh
 git tag v<version> && git push origin v<version>
 ```
+
+Core release tags are `vX.Y.Z` only. Python SDK releases use a separate
+`sdk-v*` tag family and `.github/workflows/sdk.yml`; SDK tags never trigger a
+core release. Core version discovery (Makefile `VERSION`), `sandman update`,
+and release-note previous-tag selection accept only `vX.Y.Z` tags and skip
+`sdk-v*` and other non-core tags.
 
 Before publish, the workflow runs:
 

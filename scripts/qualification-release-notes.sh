@@ -78,7 +78,7 @@ fi
 
 if [ -z "$previous" ]; then
   if [ -z "$prev_ref" ]; then
-    prev_ref=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+    prev_ref=$(git tag --merged HEAD^ --sort=-creatordate 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1 || true)
   fi
   if [ -n "$prev_ref" ] && git cat-file -e "${prev_ref}:docs/qualification-registry.json" 2>/dev/null; then
     tmp_prev=$(mktemp)

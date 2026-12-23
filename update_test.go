@@ -272,6 +272,68 @@ func TestLatestRelease(t *testing.T) {
 		t.Fatalf("good: rel=%+v err=%v", rel, err)
 	}
 }
+func TestCoreReleaseTag(t *testing.T) {
+	for _, ok := range []string{"v0.0.1", "v1.2.3", "v10.20.30"} {
+		if !coreReleaseTag(ok) {
+			t.Errorf("coreReleaseTag(%q): want true", ok)
+		}
+	}
+	for _, bad := range []string{
+		"", "0.1.0", "sdk-v0.1.0", "v1.2", "v1.2.3.4", "v1.2.3-rc1",
+		"v1.2.x", "v-1.2.3", "v1..3", "vv1.2.3",
+	} {
+		if coreReleaseTag(bad) {
+			t.Errorf("coreReleaseTag(%q): want false", bad)
+		}
+	}
+}
+
+// The repository-wide GitHub latest release can be an SDK sdk-v* release that
+// sorts newer than the newest core release; update must ignore it and scan the
+// release list for the newest core vX.Y.Z release.
+func TestLatestReleaseIgnoresSDKRelease(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/releases/latest"):
+			_, _ = w.Write([]byte(`{"tag_name": "sdk-v0.2.0", "assets": [{"name": "sandman_pipelines-0.2.0-py3-none-any.whl"}]}`))
+		case strings.HasSuffix(r.URL.Path, "/releases") && r.URL.Query().Get("per_page") == "100":
+			_, _ = w.Write([]byte(`[
+				{"tag_name": "sdk-v0.2.0"},
+				{"tag_name": "v0.3.0", "assets": [{"name": "sandman-linux-amd64", "browser_download_url": "https://example.invalid/bin"}]},
+				{"tag_name": "v0.2.9"},
+				{"tag_name": "v9.9.9", "draft": true},
+				{"tag_name": "v8.8.8", "prerelease": true},
+				{"tag_name": "v0.4.0-rc1"}
+			]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	updateAPIBase = ts.URL
+	defer func() { updateAPIBase = "https://api.github.com/repos" }()
+
+	rel, err := latestRelease()
+	if err != nil || rel.TagName != "v0.3.0" {
+		t.Fatalf("mixed releases: rel=%+v err=%v, want v0.3.0", rel, err)
+	}
+
+	onlySDK := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/releases/latest"):
+			_, _ = w.Write([]byte(`{"tag_name": "sdk-v9.9.9"}`))
+		case strings.HasSuffix(r.URL.Path, "/releases"):
+			_, _ = w.Write([]byte(`[{"tag_name": "sdk-v9.9.9"}, {"tag_name": "sdk-v0.2.0"}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer onlySDK.Close()
+	updateAPIBase = onlySDK.URL
+	if _, err := latestRelease(); err != errNoReleases {
+		t.Fatalf("only SDK releases: err=%v, want errNoReleases", err)
+	}
+}
 
 func TestInstallRelease(t *testing.T) {
 	bin := []byte("the new sandman binary")
@@ -362,5 +424,23 @@ func TestCmdUpdateCheck(t *testing.T) {
 	updateAPIBase = newer.URL
 	if out := capture(func() { cmdUpdate([]string{"--check"}) }); !strings.Contains(out, "new version available: v9.9.9") {
 		t.Fatalf("newer output = %q", out)
+	}
+
+	// newer SDK release marked repository-wide latest must not be selected as
+	// the core update target; the core release list still wins.
+	mixed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/releases/latest"):
+			_, _ = w.Write([]byte(`{"tag_name": "sdk-v9.9.9"}`))
+		case strings.HasSuffix(r.URL.Path, "/releases"):
+			_, _ = w.Write([]byte(`[{"tag_name": "sdk-v9.9.9"}, {"tag_name": "v0.0.2"}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mixed.Close()
+	updateAPIBase = mixed.URL
+	if out := capture(func() { cmdUpdate([]string{"--check"}) }); !strings.Contains(out, "new version available: v0.0.2") || strings.Contains(out, "sdk-v9.9.9") {
+		t.Fatalf("mixed SDK-latest output = %q", out)
 	}
 }
