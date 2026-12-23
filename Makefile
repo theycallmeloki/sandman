@@ -362,6 +362,76 @@ test-distributed-gpu-inference:
 	CGO_ENABLED=0 $(GO) build -trimpath -o "$$tmp/sandman" . || exit 1; \
 	SANDMAN_BIN="$$tmp/sandman" scripts/distributed-gpu-inference-example-test.sh
 
+# test-document-processing-search-example: bounded deterministic end-to-end
+# exercise of examples/document-processing-search (pinned Markdown/text corpus,
+# real text extraction, deterministic chunking, content-addressed lexical
+# index, sandbox extract/chunk/index pipeline with quality contracts and
+# promotion, live loopback HTTP search API with atomic bad-index reload, and an
+# optional GPU placement declaration that reports an explicit skip when no GPU
+# worker exists). Offline by design: no Docker, network, GPU, or external
+# trust. Builds a fresh CLI binary into a temp directory so an installed
+# sandman cannot mask the checkout, then runs
+# scripts/document-processing-search-example-test.sh. Requires python3.
+# Deterministic default gates are unchanged; this target is opt-in.
+DOCUMENT_PROCESSING_SEARCH_EXAMPLE_ARGS ?=
+.PHONY: test-document-processing-search-example
+test-document-processing-search-example:
+	@set -e; \
+	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/sandman-doc-search-example.XXXXXX") || exit 1; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	echo "==> document-processing-search example (offline deterministic)"; \
+	CGO_ENABLED=0 $(GO) build -trimpath -o "$$tmp/sandman" . || exit 1; \
+	SANDMAN_BIN="$$tmp/sandman" scripts/document-processing-search-example-test.sh $(DOCUMENT_PROCESSING_SEARCH_EXAMPLE_ARGS)
+
+# test-postgres-docker-example: opt-in end-to-end exercise of
+# examples/postgres-docker-workflow against a disposable real PostgreSQL
+# container (default postgres:17-alpine) and a disposable loopback
+# process-backend daemon. Docker is strictly opt-in: when the Docker CLI,
+# daemon, or PostgreSQL image is unavailable the driver reports a named SKIP
+# diagnostic and exits 0 by default. Set POSTGRES_DOCKER_EXAMPLE_REQUIRE=1
+# (or pass POSTGRES_DOCKER_EXAMPLE_ARGS=--require-docker) to fail closed
+# instead; CI's postgres-docker-example job sets the require policy. Building
+# the PostgreSQL image may pull it once (the only network access); all other
+# checks fail closed. Builds a fresh CLI binary into a temp directory so an
+# installed sandman cannot mask the checkout, then runs
+# scripts/postgres-docker-example-test.sh. Requires python3. Deterministic
+# default gates are unchanged; this target is opt-in.
+POSTGRES_DOCKER_EXAMPLE_REQUIRE ?= 0
+POSTGRES_DOCKER_EXAMPLE_ARGS ?=
+.PHONY: test-postgres-docker-example
+test-postgres-docker-example:
+	@set -e; \
+	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/sandman-postgres-docker-example.XXXXXX") || exit 1; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	echo "==> postgres-docker workflow example (opt-in; require=$(POSTGRES_DOCKER_EXAMPLE_REQUIRE))"; \
+	CGO_ENABLED=0 $(GO) build -trimpath -o "$$tmp/sandman" . || exit 1; \
+	SANDMAN_BIN="$$tmp/sandman" POSTGRES_DOCKER_EXAMPLE_REQUIRE="$(POSTGRES_DOCKER_EXAMPLE_REQUIRE)" scripts/postgres-docker-example-test.sh $(POSTGRES_DOCKER_EXAMPLE_ARGS)
+
+# test-hardware-gpu-inference-example: opt-in hardware-backed GPU inference
+# exercise of examples/hardware-gpu-inference. Runs a small quantized integer
+# neural layer on a real NVIDIA device through the CUDA Driver API (embedded
+# PTX kernel, no third-party Python package, no CPU fallback) and verifies the
+# result matches the pure-Python reference and pinned expected outcomes; the
+# generated Sandman project declaration (placement: gpu, gpu request 1) is
+# validated offline. Strictly opt-in: when the CUDA driver or a device is
+# unavailable the driver reports a named no_gpu_runtime SKIP diagnostic and
+# exits 0 by default. Set GPU_INFERENCE_HARDWARE_REQUIRE=1 (or pass
+# GPU_INFERENCE_HARDWARE_ARGS=--require-gpu) to fail closed instead. Builds a
+# fresh CLI binary into a temp directory and runs
+# scripts/hardware-gpu-inference-example-test.sh. Requires python3. No Docker,
+# network, or external model service is used. Deterministic default gates are
+# unchanged; this target is opt-in.
+GPU_INFERENCE_HARDWARE_REQUIRE ?= 0
+GPU_INFERENCE_HARDWARE_ARGS ?=
+.PHONY: test-hardware-gpu-inference-example
+test-hardware-gpu-inference-example:
+	@set -e; \
+	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/sandman-hardware-gpu-inference.XXXXXX") || exit 1; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	echo "==> hardware GPU inference example (opt-in; require=$(GPU_INFERENCE_HARDWARE_REQUIRE))"; \
+	CGO_ENABLED=0 $(GO) build -trimpath -o "$$tmp/sandman" . || exit 1; \
+	SANDMAN_BIN="$$tmp/sandman" GPU_INFERENCE_HARDWARE_REQUIRE="$(GPU_INFERENCE_HARDWARE_REQUIRE)" scripts/hardware-gpu-inference-example-test.sh $(GPU_INFERENCE_HARDWARE_ARGS)
+
 # test-reference-examples: bounded deterministic verification of the three
 # checked-in reference examples (docs/examples/README.md). Builds one fresh
 # temporary CLI binary and runs the local document-intelligence,

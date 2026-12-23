@@ -16,6 +16,19 @@ account, an external OCR/model/database/S3 service, or a GPU.
 | Data engineering | Incremental PostgreSQL cursor ingestion through a deterministic fake protocol server, transformation, schema-change reset recovery, quality failure/quarantine/recovery, and promotion; optional S3 declaration validation. | [examples/data-engineering](../../examples/data-engineering/README.md) | [specification](data-engineering-example-specification.md) | `make test-data-engineering-example` |
 | Distributed GPU inference | Parallel fixture inference, an intentional datum failure and failed-only pipeline-update retry, whole-commit aggregation, CPU/process placement, and an optional GPU placement declaration. | [examples/distributed-gpu-inference](../../examples/distributed-gpu-inference/README.md) | [specification](distributed-gpu-example-specification.md) | `make test-distributed-gpu-inference` |
 
+## Opt-in real workflow examples
+
+Three additional end-to-end workflow examples are opt-in: they are not part of
+`make test`, `make test-reference-examples`, or the deterministic
+release-qualification gate, and each has its own Make target and CI job in
+`.github/workflows/examples.yml`.
+
+| Example | What it demonstrates | Implementation | Verification | Prerequisites and skip behavior |
+| --- | --- | --- | --- | --- |
+| Document processing and search | Real Markdown/plain-text corpus through ingestion, real text extraction, deterministic chunking, a content-addressed lexical search index, sandbox pipelines with quality contracts, promotion, a live loopback HTTP search API with atomic bad-index reload, and an optional GPU placement declaration. | [examples/document-processing-search](../../examples/document-processing-search/README.md) | `make test-document-processing-search-example` | Offline and deterministic; no Docker, network, GPU, or external service. Optional hardware/network omissions are reported as named JSON `skips` entries, and CI runs it on every push and pull request. |
+| PostgreSQL Docker workflow | Real PostgreSQL container (`postgres:17-alpine` by default) through schema and least-privilege role assertions, incremental cursor ingestion, transformation, quality failure/quarantine/recovery, promotion, and audit checks. | [examples/postgres-docker-workflow](../../examples/postgres-docker-workflow/README.md) | `make test-postgres-docker-example` | Docker CLI/daemon and the PostgreSQL image (pulled once if absent; the only permitted network access). Reports a named `SKIP` diagnostic and exits 0 when unavailable unless `POSTGRES_DOCKER_EXAMPLE_REQUIRE=1`; CI sets the require policy. |
+| Hardware-backed GPU inference | Real quantized integer neural layer executed on an NVIDIA GPU through the CUDA Driver API with an embedded PTX kernel, exact CPU-reference parity and determinism checks, pinned outputs digest, and an offline-validated Sandman `placement: gpu` project declaration. | [examples/hardware-gpu-inference](../../examples/hardware-gpu-inference/README.md) | `make test-hardware-gpu-inference-example` | NVIDIA driver (`libcuda`) and a CUDA device; no Docker, network, or third-party Python package. Reports a named `no_gpu_runtime` skip diagnostic and exits 0 when unavailable unless `GPU_INFERENCE_HARDWARE_REQUIRE=1`; no CPU fallback. CI defaults to the skip on hosted runners and can target a GPU runner. |
+
 The local document-intelligence example reuses the checked-in fixtures, stage
 scripts, quality checks, and deterministic model artifacts of the shared
 [document-intelligence reference application](../../examples/document-intelligence/README.md)
@@ -49,6 +62,17 @@ python3 examples/local-document-intelligence/run_example.py \
   --sandman ./sandman --json
 ```
 
+Run the opt-in real workflow examples with their own targets (not part of
+`test-reference-examples`):
+
+```sh
+make test-document-processing-search-example
+make test-postgres-docker-example
+POSTGRES_DOCKER_EXAMPLE_REQUIRE=1 make test-postgres-docker-example
+make test-hardware-gpu-inference-example
+GPU_INFERENCE_HARDWARE_REQUIRE=1 make test-hardware-gpu-inference-example
+```
+
 ## Prerequisites and skip/fail behavior
 
 | Requirement | Behavior |
@@ -56,8 +80,8 @@ python3 examples/local-document-intelligence/run_example.py \
 | Go toolchain matching `go.mod` | Required to build the temporary CLI; a toolchain or build failure exits non-zero and names the failing target. |
 | `python3` (standard library only) | Required; `make test-reference-examples` and each example target fail closed with a named diagnostic when `python3` is absent. No example silently skips. |
 | POSIX utilities and free loopback ports | Required by the drivers and scripts; a port conflict fails the affected example with a named diagnostic. |
-| Docker, Kubernetes, network access, cloud accounts, external services | Not required and not used. Drivers run host `python3`, set `PYTHONDONTWRITEBYTECODE=1`, and bind only ephemeral loopback ports. |
-| GPU hardware or driver (`nvidia-smi`) | Not required. Optional GPU profiles validate declarations, placement, and deterministic unplaceable/no-fallback behavior; they never execute a GPU kernel or fabricate GPU execution. |
+| Docker, Kubernetes, network access, cloud accounts, external services | Not required for the three reference examples or document-processing-search: drivers run host `python3`, set `PYTHONDONTWRITEBYTECODE=1`, and bind only ephemeral loopback ports. The opt-in PostgreSQL Docker workflow example requires Docker and may pull its PostgreSQL image once; it skips with a named diagnostic when unavailable unless `POSTGRES_DOCKER_EXAMPLE_REQUIRE=1`. |
+| GPU hardware or driver (NVIDIA CUDA / `nvidia-smi`) | Not required for the three reference examples, document-processing-search, or the PostgreSQL workflow: their optional GPU profiles validate declarations, placement, and deterministic unplaceable/no-fallback behavior and never fabricate GPU execution. The opt-in hardware-backed GPU inference example runs a real kernel through the CUDA Driver API when a CUDA driver/device is present and reports a named `no_gpu_runtime` skip (or fails with `GPU_INFERENCE_HARDWARE_REQUIRE=1`) otherwise; it never falls back to CPU. |
 
 Each driver emits one JSON summary and exits `0` only when every assertion
 passes; a failed assertion exits non-zero naming the failed check and

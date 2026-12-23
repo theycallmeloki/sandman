@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "records": [
+    {"id": "rec-01", "features": [1, 2, -1, 0]},
+    {"id": "rec-02", "features": [4, -3, 2, 1]},
+    {"id": "rec-03", "features": [-2, 5, 0, -4]},
+    {"id": "rec-04", "features": [0, 0, 0, 0]},
+    {"id": "rec-05", "features": [3, 3, -5, 2]},
+    {"id": "rec-06", "features": [-4, -1, 4, 5]}
+  ]
+}

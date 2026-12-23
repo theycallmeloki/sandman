@@ -31,7 +31,22 @@ instead. No other check is ever skipped.
 
 ## Run
 
-From the repository root:
+From the repository root, the opt-in Make target builds a fresh temporary
+`sandman` binary (so an installed binary cannot mask the checkout) and runs the
+driver. By default it preserves the skip behavior above; set
+`POSTGRES_DOCKER_EXAMPLE_REQUIRE=1` to require Docker and fail closed:
+
+```sh
+make test-postgres-docker-example
+POSTGRES_DOCKER_EXAMPLE_REQUIRE=1 make test-postgres-docker-example
+```
+
+The target is not part of `make test` or the deterministic
+release-qualification gate. CI runs it in `.github/workflows/examples.yml` with
+`POSTGRES_DOCKER_EXAMPLE_REQUIRE=1` on a Docker-capable runner, so a missing
+daemon or image pull failure fails the job instead of skipping.
+
+The wrapper and driver are also usable directly with an existing binary:
 
 ```sh
 SANDMAN_BIN=./sandman scripts/postgres-docker-example-test.sh
@@ -127,8 +142,5 @@ run_example.py                         Docker/daemon driver and verifier
 Supporting entry point:
 [`scripts/postgres-docker-example-test.sh`](../../scripts/postgres-docker-example-test.sh).
 
-Parent wiring (not changed here): add a `test-postgres-docker-example` Make
-target that builds a fresh temporary `sandman` binary and runs
-`scripts/postgres-docker-example-test.sh` with `SANDMAN_BIN` set, and list the
-opt-in example in docs/examples/README.md if desired. The script is also
-usable directly with an existing binary.
+Make target: `test-postgres-docker-example` (documented above and listed in
+[`docs/examples/README.md`](../../docs/examples/README.md)).

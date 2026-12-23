@@ -1,0 +1,12 @@
+{
+  "name": "quantized-linear-relu-v1",
+  "inputDim": 4,
+  "outputDim": 3,
+  "weights": [
+    [3, -2, 5, 1],
+    [-1, 4, 2, -3],
+    [2, 1, -4, 6]
+  ],
+  "bias": [1, -2, 3],
+  "arithmetic": "signed int32, exact; ReLU after linear layer; argmax label with lowest index on ties"
+}

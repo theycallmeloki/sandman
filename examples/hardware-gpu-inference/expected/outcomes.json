@@ -1,0 +1,70 @@
+{
+  "labels": [
+    2,
+    0,
+    1,
+    2,
+    2,
+    0
+  ],
+  "model": "quantized-linear-relu-v1",
+  "name": "hardware-gpu-inference",
+  "outputs": [
+    {
+      "id": "rec-01",
+      "label": 2,
+      "logits": [
+        0,
+        3,
+        11
+      ]
+    },
+    {
+      "id": "rec-02",
+      "label": 0,
+      "logits": [
+        30,
+        0,
+        6
+      ]
+    },
+    {
+      "id": "rec-03",
+      "label": 1,
+      "logits": [
+        0,
+        32,
+        0
+      ]
+    },
+    {
+      "id": "rec-04",
+      "label": 2,
+      "logits": [
+        1,
+        0,
+        3
+      ]
+    },
+    {
+      "id": "rec-05",
+      "label": 2,
+      "logits": [
+        0,
+        0,
+        44
+      ]
+    },
+    {
+      "id": "rec-06",
+      "label": 0,
+      "logits": [
+        16,
+        0,
+        8
+      ]
+    }
+  ],
+  "outputsSha256": "7a974219f5f1ff1d53c99c760cead62a50b3d986c93f340dfc65bcbc2d8c9cc6",
+  "schemaVersion": 1
+}
