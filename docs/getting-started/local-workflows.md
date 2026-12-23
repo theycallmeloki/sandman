@@ -81,6 +81,31 @@ Moving an existing project to a second checkout and remote control plane,
 including secret requirements, image/placement checks, data paths, conflicts,
 and output verification, is documented in
 [project-definition.md](../guides/project-definition.md#local-to-remote-project-portability).
+Context selection (`--context`, `--contexts-file`, or `--environment`) also
+works on the portability helper commands — `secret`, `put`, `get`, `ls`,
+`cat`, `logs`, `pipeline extract`, and `explain` — using `./sandman.yaml` and
+`./.sandman/contexts.yaml` from the checkout directory; without a context they
+keep their `--addr`/`--auth-*` forms.
+
+### Portability operator checklist
+
+- [ ] Copy only portable project files and declared data; exclude
+  `.sandman/dev/`, temporary files, and any secret value.
+- [ ] Keep the project `name` unchanged and configure the remote context with
+  `authPasswordEnv` or `authPasswordFile`, never a literal credential.
+- [ ] Validate locally, then create required secrets out of band on the remote
+  plane with `sandman secret create ... --context <remote>`.
+- [ ] Confirm the remote host image/labels/placement and that a matching worker
+  is registered.
+- [ ] Preview with `plan --context <remote>`, apply with
+  `apply --context <remote>`, and confirm a rerun is `noChanges: true`.
+- [ ] Publish declared data paths explicitly, then verify `status` is
+  `in-sync`, outputs match local dev, and no command output or project/context
+  file contains credentials or secret values.
+
+The full checklist, error ordering, and automated journey reference live in
+[project-definition.md](../guides/project-definition.md#local-to-remote-project-portability).
+
 Service-managed units, remote workers, discovery, and GPUs are earlier sections
 of [installation.md](installation.md).
 

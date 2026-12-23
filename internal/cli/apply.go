@@ -7,6 +7,7 @@ package cli
 // lost response discovers the original result instead of compensating it.
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -58,6 +59,10 @@ func newApplyCmd() *cobra.Command {
 				}
 				res, err := project.ApplyPlanWithOptions(c, p, pl, applyOpts)
 				if err != nil {
+					var missing *project.MissingSecretsError
+					if errors.As(err, &missing) && ctxSummary != nil {
+						return fmt.Errorf("apply: %w (create them with `sandman secret create <name> <json-file> --context %s`)", err, ctxSummary.Name)
+					}
 					return fmt.Errorf("apply: %w", err)
 				}
 				res.Context = ctxSummary

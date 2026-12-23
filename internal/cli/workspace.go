@@ -726,12 +726,7 @@ func applyWorkspaceBindingsToContexts(contextsFile, projectName string, bindings
 		if err != nil {
 			return results, err
 		}
-		var c *client.Client
-		if resolved.AuthConfigured {
-			c = client.New(resolved.Address, client.WithBasicAuth(resolved.AuthUser, resolved.AuthPassword))
-		} else {
-			c = client.New(resolved.Address)
-		}
+		c := clientFromResolvedContext(resolved)
 		detail, err := c.PutWorkspace(def)
 		if err != nil {
 			return results, err

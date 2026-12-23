@@ -6,11 +6,13 @@ package cli
 // default). Without --context, existing addr/auth/env behavior is unchanged.
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -29,10 +31,38 @@ const (
 
 var contextAddrAuthFlagNames = []string{"addr", "auth-user", "auth-password", "auth-password-file"}
 
-// attachProjectContextFlags registers --context and --contexts-file on a
-// project command. It is called by plan/apply/status project commands; the
-// shared top-level status command must call it too so project status accepts
-// the same flags.
+// contextSecrets holds credential material resolved from deployment contexts
+// (passwords and their Basic Auth tokens) so shared redaction scrubs it from
+// JSON envelopes, errors, and diagnostics exactly like ambient credentials.
+var (
+	contextSecretsMu sync.Mutex
+	contextSecrets   []string
+)
+
+func rememberKnownSecret(s string) {
+	if s == "" {
+		return
+	}
+	contextSecretsMu.Lock()
+	defer contextSecretsMu.Unlock()
+	for _, existing := range contextSecrets {
+		if existing == s {
+			return
+		}
+	}
+	contextSecrets = append(contextSecrets, s)
+}
+
+func rememberedKnownSecrets() []string {
+	contextSecretsMu.Lock()
+	defer contextSecretsMu.Unlock()
+	return append([]string(nil), contextSecrets...)
+}
+
+// attachProjectContextFlags registers --context, --contexts-file, and
+// --environment on a command. Project commands (plan/apply/status) use it
+// with their project file; data commands (secret, transfer, logs, explain,
+// pipeline extract) use it with the default ./sandman.yaml in the checkout.
 func attachProjectContextFlags(cmd *cobra.Command) {
 	if cmd == nil || cmd.Flags().Lookup(contextFlagName) != nil {
 		return
@@ -256,17 +286,64 @@ func projectClientForContext(cmd *cobra.Command, projectFile, projectName string
 		}
 		return nil, nil, failProduct(cmd, jsonMode, code, 1, 0, err, false)
 	}
-	var c *client.Client
-	if resolved.AuthConfigured {
-		c = client.New(resolved.Address, client.WithBasicAuth(resolved.AuthUser, resolved.AuthPassword))
-	} else {
-		c = client.New(resolved.Address)
-	}
+	c := clientFromResolvedContext(resolved)
 	summary := resolved.Summary()
 	summary.Workspace = workspaceName
 	summary.Environment = environmentName
 	summary.EnvironmentSource = environmentSource
 	return c, &summary, nil
+}
+
+// clientFromResolvedContext builds a fresh client solely from a resolved
+// context and registers its password material for redaction. No ambient
+// address or credentials are consulted.
+func clientFromResolvedContext(resolved *project.ResolvedContext) *client.Client {
+	if resolved == nil {
+		return client.New("")
+	}
+	if resolved.AuthConfigured {
+		rememberKnownSecret(resolved.AuthPassword)
+		if resolved.AuthUser != "" && resolved.AuthPassword != "" {
+			rememberKnownSecret(base64.StdEncoding.EncodeToString([]byte(resolved.AuthUser + ":" + resolved.AuthPassword)))
+		}
+		return client.New(resolved.Address, client.WithBasicAuth(resolved.AuthUser, resolved.AuthPassword))
+	}
+	return client.New(resolved.Address)
+}
+
+// resolveCommandContext selects the client for a non-project command run in a
+// project checkout. Without --context/--environment it returns the existing
+// cliClient(). With one selected, the project definition defaults to
+// ./sandman.yaml and the contexts file to ./.sandman/contexts.yaml; the
+// selected context's address/auth/project assertion apply exactly as for
+// plan/apply/status, and SANDMAN_ADDR/SANDMAN_AUTH_* are ignored.
+func resolveCommandContext(cmd *cobra.Command, jsonMode bool) (*client.Client, *project.ContextSummary, error) {
+	opts := projectContextOptionsFor(cmd)
+	if !opts.Selected && !opts.EnvironmentSet {
+		return cliClient(), nil, nil
+	}
+	projectFile := "sandman.yaml"
+	projectName := ""
+	if p, rep := project.ParseFile(projectFile); rep != nil && rep.Valid && p != nil {
+		projectName = p.Name
+	}
+	return projectClientForContext(cmd, projectFile, projectName, opts, jsonMode)
+}
+
+// commandClientForContext resolves and returns a client for a command's Run
+// body, terminating with the shared error rendering/exit code on failure.
+func commandClientForContext(cmd *cobra.Command, jsonMode bool) *client.Client {
+	c, _, err := resolveCommandContext(cmd, jsonMode)
+	if err == nil {
+		return c
+	}
+	var pe *productError
+	if errors.As(err, &pe) && pe.reported {
+		exitFunc(ExitCode(err))
+		return nil
+	}
+	abortProductErr(cmd, cmd.Name(), err, "", jsonMode)
+	return nil
 }
 
 func renderContextLine(w io.Writer, summary *project.ContextSummary) {
