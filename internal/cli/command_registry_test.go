@@ -222,6 +222,12 @@ func TestGettingStartedGroupExampleSeparatesLocalAndDeployment(t *testing.T) {
 		t.Fatalf("getting-started example should have local and deployment blocks:\n%s", g.Example)
 	}
 	local, deploy := blocks[0], blocks[1]
+	if !strings.Contains(local, "Docker") {
+		t.Errorf("local development example missing Docker prerequisite:\n%s", local)
+	}
+	if !strings.Contains(deploy, "prod") || !strings.Contains(deploy, ".sandman/contexts.yaml") {
+		t.Errorf("deployment example missing prod context prerequisite:\n%s", deploy)
+	}
 	for _, want := range []string{
 		"sandman init python-etl demo",
 		"cd demo",

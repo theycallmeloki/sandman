@@ -91,8 +91,8 @@ sandman cat in@master:data.csv                 # files to stdout
 sandman watch ./data in@master:data            # mirror a local dir as immutable commits (watch.md)
 sandman validate sandman.yaml                  # validate a declarative project file (project-definition.md)
 sandman dev --once                             # isolated local control plane and worker
-sandman plan sandman.yaml --context prod       # dry-run project create/update/secret/drift plan for a running control plane
-sandman apply sandman.yaml --context prod      # apply a validated project in one transaction
+sandman plan sandman.yaml --context prod       # dry-run plan for a running control plane (requires prod context)
+sandman apply sandman.yaml --context prod      # apply a validated project in one transaction (requires prod context)
 sandman status [project] [--json]              # fleet one-glance, or project drift/health status
 sandman contract validate -f orders.json       # strict local dataset contract validation (dataset-contracts.md)
 sandman contract apply -f orders.json          # immutable version assignment for a dataset contract
