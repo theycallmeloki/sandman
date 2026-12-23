@@ -1,0 +1,25 @@
+{
+  "apiVersion": "sandman.contracts/v1",
+  "kind": "DatasetContract",
+  "name": "orders-curated",
+  "description": "Curated order rows for the data-engineering example.",
+  "format": {"type": "jsonl"},
+  "schema": {
+    "fields": [
+      {"name": "schemaVersion", "type": "int64", "constraints": {"enum": [1]}},
+      {"name": "orderId", "type": "int64", "constraints": {"minimum": 1}},
+      {"name": "customerId", "type": "string", "constraints": {"minLength": 1, "maxLength": 16}},
+      {"name": "status", "type": "string", "constraints": {"enum": ["new", "paid", "shipped", "cancelled"]}},
+      {"name": "currency", "type": "string", "constraints": {"enum": ["USD"]}},
+      {"name": "amountCents", "type": "int64", "constraints": {"minimum": 1}},
+      {"name": "updatedAt", "type": "string", "constraints": {"pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"}}
+    ],
+    "primaryKey": ["orderId"]
+  },
+  "compatibility": {"mode": "backward"},
+  "expectations": {
+    "recordCount": {"min": 1, "max": 100},
+    "maxNullRatio": 0,
+    "fieldExpectations": {"orderId": {"unique": true}}
+  }
+}
