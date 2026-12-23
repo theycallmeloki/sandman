@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Run the central user-visible acceptance suite (scripts/acceptance/manifest.json).
+#
+# Usage:
+#   scripts/acceptance-suite [--list] [--question ID] [--dry-run]
+#   scripts/acceptance-suite --help
+set -euo pipefail
+
+cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [ -d "${HOME}/.local/bin" ]; then
+  PATH="${HOME}/.local/bin:${PATH}"
+  export PATH
+fi
+: "${GOTOOLCHAIN:=go1.26.5}"
+export GOTOOLCHAIN
+
+exec go run ./scripts/acceptancesuite "$@"

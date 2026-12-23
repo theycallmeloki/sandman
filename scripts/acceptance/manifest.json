@@ -1,0 +1,340 @@
+{
+  "schemaVersion": 1,
+  "kind": "sandman-user-acceptance-suite",
+  "questions": [
+    {
+      "id": "clean-install",
+      "question": "Can a new user install Sandman and complete a first run in a clean directory?",
+      "docs": [
+        "docs/getting-started/installation.md",
+        "docs/getting-started/quickstart.md"
+      ],
+      "checks": [
+        "install-docs-contract",
+        "quickstart-local-first-once"
+      ]
+    },
+    {
+      "id": "readme-commands",
+      "question": "Do the commands shown in README and getting-started help actually run as documented?",
+      "docs": [
+        "README.md",
+        "docs/getting-started/quickstart.md",
+        "docs/getting-started/local-workflows.md"
+      ],
+      "checks": [
+        "install-docs-contract",
+        "quickstart-local-first-once",
+        "quickstart-help-sequence-local",
+        "quickstart-help-sequence-deploy"
+      ]
+    },
+    {
+      "id": "incremental-edit-rerun",
+      "question": "When I edit my project or data and rerun, does Sandman apply only the new work and keep prior results?",
+      "docs": [
+        "docs/getting-started/progression-guide.md",
+        "docs/getting-started/local-workflows.md"
+      ],
+      "checks": [
+        "dev-once-rerun-and-clean",
+        "dev-watch-edit-rerun"
+      ]
+    },
+    {
+      "id": "failed-job-recovery",
+      "question": "When a job fails, can I see what failed, what was preserved, and how to recover safely?",
+      "docs": [
+        "docs/guides/failure-recovery.md",
+        "docs/guides/reproduce-replay.md"
+      ],
+      "checks": [
+        "failure-recovery-cross-surface",
+        "dev-once-failed-job-summary"
+      ]
+    },
+    {
+      "id": "output-diff-explanation",
+      "question": "After a rerun, can I explain what changed between two outputs across API, CLI, and dashboard?",
+      "docs": [
+        "docs/guides/revision-comparison-and-promotion.md",
+        "docs/getting-started/progression-guide.md"
+      ],
+      "checks": [
+        "revision-comparison-cross-surface",
+        "revision-comparison-surface-parity"
+      ]
+    },
+    {
+      "id": "failed-promotion-blocked",
+      "question": "Can a failed, partial, or deleted producer output ever become promotable by accident?",
+      "docs": [
+        "docs/architecture/correctness-invariants.md",
+        "docs/guides/promotion.md",
+        "docs/contributing/promotion-quality-recovery-fixtures.md"
+      ],
+      "checks": [
+        "failed-run-not-promotable",
+        "deleted-producer-not-promotable",
+        "failed-promotion-invariant-matrix",
+        "promotion-gate-matrix"
+      ]
+    },
+    {
+      "id": "upgrade",
+      "question": "Can an existing install upgrade its binary and state without breaking the running system?",
+      "docs": [
+        "docs/operations/rolling-upgrades.md",
+        "docs/operations/upgrade-compatibility.md",
+        "docs/operations/upgrade-recovery.md"
+      ],
+      "checks": [
+        "rolling-upgrade-smoke",
+        "self-update-install-and-check",
+        "previous-release-state-migration"
+      ]
+    },
+    {
+      "id": "offline-dashboard",
+      "question": "Does the dashboard still load and render without any external network access?",
+      "docs": [
+        "docs/guides/observing.md"
+      ],
+      "checks": [
+        "dashboard-assets-offline"
+      ]
+    },
+    {
+      "id": "backup-restore",
+      "question": "Can I back up and restore safely, including interrupted work and verification?",
+      "docs": [
+        "docs/operations/backup.md",
+        "docs/operations/deep-check.md"
+      ],
+      "checks": [
+        "backup-restore-properties",
+        "backup-restore-daemon-replay",
+        "backup-verify-corruption",
+        "backup-semantic-verifier"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "install-docs-contract",
+      "kind": "shell",
+      "description": "Installation and README download/install commands stay consistent with release assets and updater behavior.",
+      "command": [
+        "scripts/check-binary-install-docs.sh"
+      ]
+    },
+    {
+      "id": "quickstart-local-first-once",
+      "kind": "go-test",
+      "description": "Documented init -> validate -> dev --once path runs from an empty directory in an isolated environment.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestQuickstartLocalFirstOnce$",
+      "timeout": "5m"
+    },
+    {
+      "id": "quickstart-help-sequence-local",
+      "kind": "go-test",
+      "description": "Authoritative getting-started local help command lines execute with their documented prerequisites.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestQuickstartHelpSequenceLocalWithPrerequisites$",
+      "timeout": "5m"
+    },
+    {
+      "id": "quickstart-help-sequence-deploy",
+      "kind": "go-test",
+      "description": "Authoritative getting-started plan/apply help sequence executes against a configured control-plane context.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestQuickstartHelpSequenceDeployWithPrerequisites$",
+      "timeout": "5m"
+    },
+    {
+      "id": "dev-once-rerun-and-clean",
+      "kind": "go-test",
+      "description": "A second dev --once run reuses successful work, reports skipped bootstrap, and --clean resets dev-owned state.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestDevOnceProcessRunnerBootstrapAndClean$",
+      "timeout": "5m"
+    },
+    {
+      "id": "dev-watch-edit-rerun",
+      "kind": "go-test",
+      "description": "Editing the project definition or sample data while dev runs applies the change and triggers a new job without restart.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestDevWatchReloadSignalAndIsolation$",
+      "timeout": "5m"
+    },
+    {
+      "id": "failure-recovery-cross-surface",
+      "kind": "go-test",
+      "description": "A real failed local-process job exposes the same recovery guidance through API, client, CLI human/JSON, and dashboard evidence.",
+      "packages": [
+        "."
+      ],
+      "run": "^TestFailureRecoveryLocalProcessCrossSurfaceAcceptance$",
+      "timeout": "5m"
+    },
+    {
+      "id": "dev-once-failed-job-summary",
+      "kind": "go-test",
+      "description": "dev --once surfaces a failed job, preserved diagnostics, and nonzero exit with a fix-and-rerun hint.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestDevOnceFailedJobSummaryAndExit$",
+      "timeout": "5m"
+    },
+    {
+      "id": "revision-comparison-cross-surface",
+      "kind": "go-test",
+      "description": "A real rerun comparison explains changes and promotion state identically through API, client, CLI, and dashboard mapping.",
+      "packages": [
+        "."
+      ],
+      "run": "^TestRevisionComparisonLocalProcessCrossSurfaceAcceptance$",
+      "timeout": "5m"
+    },
+    {
+      "id": "revision-comparison-surface-parity",
+      "kind": "go-test",
+      "description": "Revision comparison answers stay consistent across CLI, client, API, and dashboard wire shapes.",
+      "packages": [
+        "."
+      ],
+      "run": "^(TestRevisionCompareCrossSurfaceAPIClientCLIParity|TestRevisionComparisonDashboardFixtureMatchesClientWireShape)$",
+      "timeout": "5m"
+    },
+    {
+      "id": "failed-run-not-promotable",
+      "kind": "go-test",
+      "description": "Failed or deleted producer output cannot become promotable through deletion or overwrite of disposition authority.",
+      "packages": [
+        "."
+      ],
+      "run": "^(TestProducerDeletionCannotBypassPromotionValidation|TestPromotionManagedDispositionDeletionDoesNotImproveEligibility)$",
+      "timeout": "5m"
+    },
+    {
+      "id": "deleted-producer-not-promotable",
+      "kind": "go-test",
+      "description": "Producer disposition promotion invariants hold across lifecycle, deletion, and legacy backfill variants.",
+      "packages": [
+        "."
+      ],
+      "run": "^TestProducerDispositionPromotionInvariantMatrix$",
+      "timeout": "5m"
+    },
+    {
+      "id": "failed-promotion-invariant-matrix",
+      "kind": "go-test",
+      "description": "The promotion eligibility matrix fails closed for failed, partial, deleted, and missing evidence producer states.",
+      "packages": [
+        "./internal/promotion"
+      ],
+      "run": "^TestPromotionAssessmentEligibilityMatrix$",
+      "timeout": "5m"
+    },
+    {
+      "id": "promotion-gate-matrix",
+      "kind": "go-test",
+      "description": "Promotion gate evaluation fails closed on producer disposition and freshness evidence.",
+      "packages": [
+        "./internal/promotion"
+      ],
+      "run": "^TestEvaluateDispositionGateMatrix$",
+      "timeout": "5m"
+    },
+    {
+      "id": "rolling-upgrade-smoke",
+      "kind": "shell",
+      "description": "The rolling worker upgrade script drains, replaces, verifies, and rolls back workers in order with stubs.",
+      "command": [
+        "scripts/rolling-upgrade-smoke.sh"
+      ]
+    },
+    {
+      "id": "self-update-install-and-check",
+      "kind": "go-test",
+      "description": "Self-update verifies checksums, stages atomically, installs a release, and reports update checks correctly.",
+      "packages": [
+        "."
+      ],
+      "run": "^(TestInstallRelease|TestInstallReleaseChecksumMismatch|TestCmdUpdateCheck)$",
+      "timeout": "5m"
+    },
+    {
+      "id": "previous-release-state-migration",
+      "kind": "go-test",
+      "description": "Previous-release state fixtures load and migrate forward to the current record schemas.",
+      "packages": [
+        "."
+      ],
+      "run": "^TestPreviousReleaseStateFixturesLoadAndMigrate$",
+      "timeout": "5m"
+    },
+    {
+      "id": "dashboard-assets-offline",
+      "kind": "go-test",
+      "description": "Dashboard HTML, scripts, and vendored fonts have no external runtime URLs and are served with correct MIME and caching.",
+      "packages": [
+        "."
+      ],
+      "run": "^(TestExternalRuntimeURLGuard|TestWebAssetsHaveNoExternalRuntimeURLs|TestWebFontsVendoredLocally|TestWebVendorAssetsServedWithMimeAndCache)$",
+      "timeout": "5m"
+    },
+    {
+      "id": "backup-restore-properties",
+      "kind": "go-test",
+      "description": "Concurrent backup and restore properties preserve a consistent recoverable state.",
+      "packages": [
+        "."
+      ],
+      "run": "^TestBackupConcurrentWritesRestoreProperty$",
+      "timeout": "5m"
+    },
+    {
+      "id": "backup-restore-daemon-replay",
+      "kind": "go-test",
+      "description": "A restored daemon reconciles, serves, and replays interrupted work from the restored state.",
+      "packages": [
+        "."
+      ],
+      "run": "^TestBackupRestoreDaemonStartupReconcileServeReplay$",
+      "timeout": "5m"
+    },
+    {
+      "id": "backup-verify-corruption",
+      "kind": "go-test",
+      "description": "Backup verification detects corrupt and missing archive entries instead of silently accepting them.",
+      "packages": [
+        "."
+      ],
+      "run": "^TestBackupVerifyDetectsCorruptAndMissingEntries$",
+      "timeout": "5m"
+    },
+    {
+      "id": "backup-semantic-verifier",
+      "kind": "go-test",
+      "description": "Semantic verification and capture-plan ordering protect restored dataset integrity.",
+      "packages": [
+        "./internal/backup"
+      ],
+      "run": "^(TestSemanticVerifierValidArchive|TestSemanticVerifierValidatesDispositions|TestCapturePlanOrdersDependentsBeforeTargets)$",
+      "timeout": "5m"
+    }
+  ]
+}
