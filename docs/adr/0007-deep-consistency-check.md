@@ -680,10 +680,10 @@ subjects/remediation and deterministic ordering.
    documents remain unchanged; session/state-ownership registry guards still
    pass without adding new state roots.
 
-### 12. Implementation slices
+### 12. Implementation stages
 
-Implementation is expected in independently testable
-slices; this ADR does not change code:
+Implementation is organized in independently testable stages; this ADR does
+not change code:
 
 1. **S1 — Pure graph model and checks.** Add `internal/consistency` types
    (node/edge IDs, finding/check/report structs with schemaVersion 1),

@@ -228,9 +228,9 @@ Apply these checks to every change that adds or edits documentation:
   with the term or path, reason, owner, affected consumers, and removal
   condition. Terminology exceptions also live in
   `scripts/terminology-allowlist.txt`.
-- A temporary exception may keep a legacy active path or historical term while
-  a migration is in progress. It never makes a historical record authoritative
-  for current behavior and is removed when its owning migration lands.
+- A documented exception may keep a legacy active path or historical term. It
+  never makes a historical record authoritative for current behavior and is
+  removed when its recorded removal condition is met.
 - Designated historical-evidence pages already listed in the docs home may
   remain active with a `Historical` status. This is not a precedent for adding
   new investigation, recheck, sprint, or audit records outside the archive.

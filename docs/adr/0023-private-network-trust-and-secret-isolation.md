@@ -139,7 +139,7 @@ deadline behavior for side-effecting transforms.
   for the current single-team deployment; the trusted-LAN model with optional
   HTTP auth and shared worker token is documented with its residual risk.
 - **Claim partial RBAC route coverage is full authorization.** Rejected
-  because unwired routes remain reachable; the bounded slice must report its
+  because unwired routes remain reachable; the partial implementation must report its
   gaps explicitly.
 - **Include secrets in backups or job manifests for convenience.** Rejected
   because backups are copied off-host and manifests/diagnostics are broadly

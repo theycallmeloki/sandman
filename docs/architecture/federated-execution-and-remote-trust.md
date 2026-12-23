@@ -1,21 +1,19 @@
 # Federated workload execution and remote trust/placement policies
 
 Status: Design — design contract for federated workload execution and remote
-trust/placement policies (documentation only). No runtime, wire, schema, state,
-qualification-level, or milestone changes are included. Implementation is
-**deferred and not scheduled** under the expansion ranking and the
-threat-model activation triggers below. A bounded in-memory, in-process
-fake-peer prototype is documented in
+trust/placement policies. Implementation is **deferred and not scheduled**
+under the expansion ranking and the threat-model activation triggers below. An
+in-memory, in-process fake-peer prototype is documented in
 [federated-execution-prototype.md](federated-execution-prototype.md); it
-adds no live federation, durable state, network listener, or qualification
+provides no live federation, durable state, network listener, or qualification
 and does not change this deferral
 ([feature-boundaries.md](feature-boundaries.md#federated-execution)).
 
 - Date: 2026-12-21
 - Scope: Federated workload execution and remote trust/placement policies
   design.
-- Evidence baseline: repository tree at `7e45a3d`, plus the checked-in
-  qualification, design, ranking, and benchmark documents and tests cited throughout.
+- Evidence: repository tree at `7e45a3d`, plus the checked-in qualification,
+  design, ranking, and benchmark documents and tests cited throughout.
 - Related:
   [`expansion-priorities.md`](expansion-priorities.md),
   [`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md),
@@ -115,7 +113,7 @@ Core decisions:
    multi-host/live-cluster and adversarial security qualification; current
    evidence is single-host/loopback/stub and does not qualify it.
 
-## Context and evidence baseline
+## Context and evidence
 
 ### What exists today
 
@@ -128,7 +126,7 @@ Core decisions:
 | Quotas and admission | Durable config/reservations under `quotas/` enforce fleet → workspace → environment → project → pipeline scopes for CPU, memory, disk, concurrency, and GPUs with `refuse` or `queue` admission. Reservations release on every terminal path and reconcile on restart ([`quotas.md`](../operations/quotas.md)). Accounting is single-control-plane. |
 | Input transfer and cache | Inputs move worker ← control plane over HTTP streaming `/api/v1/objects/<digest>` with 64 KiB buffers, per-part/full SHA-256 and size verification, atomic publication, and a rebuildable local worker cache (default disabled, 1 GiB default cap). Cache hints and `cacheRef` are advisory with full reship fallback ([`worker-cache.md`](../reference/worker-cache.md), [`streaming-transfer.md`](../contributing/streaming-transfer.md), [`ADR 0014`](../adr/0014-transfer-and-locality-decision.md)). |
 | Remote dispatch and secrets | `runRemoteAttempt` builds `execRequest` with `Env` including pipeline customization and secret env bindings, ships input sides, calls worker `POST /exec`, and records the worker-observed image digest. Secret file mounts stay control-plane-local and are deliberately not shipped. The exec call is bounded by `DatumTimeout` or a 1 hour cap; shipped logs are capped at 16 MiB ([`datum_engine.go`](../../datum_engine.go), [`worker.go`](../../worker.go)). |
-| Security baseline | Single-team trusted LAN with explicit auth modes: optional HTTP Basic Auth, an opt-in bounded `rbac`/session/OIDC slice with partial route authorization, optional shared `SANDMAN_WORKER_TOKEN`; no TLS by default; no per-worker identity/mTLS; no complete RBAC/tenancy; workspace/environment ownership is a scope, not an authorization boundary; mutation/security audit records actor attribution where wired; `/exec` is token-gated at most, over cleartext ([`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md), [`workspace-model.md`](../concepts/workspace-model.md), [`feature-boundaries.md`](feature-boundaries.md#identity-and-access)). |
+| Security baseline | Single-team trusted LAN with explicit auth modes: optional HTTP Basic Auth, an opt-in `rbac`/session/OIDC implementation with partial route authorization, optional shared `SANDMAN_WORKER_TOKEN`; no TLS by default; no per-worker identity/mTLS; no complete RBAC/tenancy; workspace/environment ownership is a scope, not an authorization boundary; mutation/security audit records actor attribution where wired; `/exec` is token-gated at most, over cleartext ([`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md), [`workspace-model.md`](../concepts/workspace-model.md), [`feature-boundaries.md`](feature-boundaries.md#identity-and-access)). |
 | Network posture | `deploy/k8s/networkpolicy.yaml` denies ingress in the `sandman` namespace and allows only TCP 80 to the hook, and explicitly does not cover `hostNetwork: true` privileged worker pods. Worker 9595 is protected only by an init-container nftables rule or host firewall; 4242 is peer-CIDR restricted by host rule ([`../deploy/k8s/README.md`](../../deploy/k8s/README.md), [`../deploy/ops/README.md`](../../deploy/ops/README.md)). |
 | Persistence, backup, retention | Every top-level state root must be declared in `internal/stateinventory`; backups are single-installation and exclude secrets; restore is manual; retention/GC and reset are registry-driven ([`state-ownership.md`](../operations/state-ownership.md), [`backup.md`](../operations/backup.md), [`storage-retention.md`](../operations/storage-retention.md)). |
 | Correctness boundaries | Locks are in-process daemon locks, not cross-daemon or cross-repo; there is no cross-daemon coordination or cross-repo/cross-daemon atomicity ([`correctness-invariants.md`](correctness-invariants.md)). The event bus explicitly excludes cross-daemon federation/ordering ([`ADR 0012`](../adr/0012-event-bus.md)); broker adapters are not a distributed broker. |
@@ -143,7 +141,7 @@ Core decisions:
   fleet bearer secret, worker `/exec` has no per-caller authorization, and
   there is no TLS ([`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md),
   [`workertoken.go`](../../workertoken.go)).
-- No complete tenant/principal authorization. The bounded opt-in `rbac` slice
+- No complete tenant/principal authorization. The opt-in `rbac` implementation
   covers local principals, scoped role bindings, and partial route
   authorization, but workspace/environment ownership still does not isolate
   data, secrets, jobs, workers, networks, or storage; the bounded in-memory
@@ -279,7 +277,7 @@ Rules:
   ([`workspace-model.md`](../concepts/workspace-model.md), [`ADR 0013`](../adr/0013-workspace-environments.md)).
   Federation requires the complete principal/scoped-token model (or an
   explicitly reviewed equivalent) so a job or worker can be tied to a
-  tenant/project and a scoped permission; the bounded opt-in `rbac` slice
+  tenant/project and a scoped permission; the opt-in `rbac` implementation
   implements local principals/service tokens/role bindings with partial
   route coverage, not the complete tenant/project enforcement needed here.
   Either a job's workspace/tenant binding and the grant must both allow the
@@ -1004,7 +1002,7 @@ Primary grounding for this record:
   and replication deferrals; qualification limits).
 - Design contracts: [`ADR 0013`](../adr/0013-workspace-environments.md),
   [`workspace-model.md`](../concepts/workspace-model.md) (ownership versus
-  authz; full identity/RBAC deferred, bounded opt-in `rbac` with partial route
+  authz; full identity/RBAC deferred, opt-in `rbac` with partial route
   coverage), [`ADR 0008`](../adr/0008-source-connectors.md),
   [`ADR 0011`](../adr/0011-dataset-contracts.md),
   [`ADR 0012`](../adr/0012-event-bus.md) (non-goals).

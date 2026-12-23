@@ -5,8 +5,8 @@ storage and worker-to-worker object transfer; the shared read/peer transports
 below are not implemented and remain gated. The
 implementation gates in [ADR 0014](../adr/0014-transfer-and-locality-decision.md)
 remain in force; this document defines the bounded architecture to use
-*if and when* those gates are satisfied. A bounded slice implementing only
-the opt-in **filesystem** backend abstraction and daemon-written local-CAS
+*if and when* those gates are satisfied. An opt-in implementation of only
+the **filesystem** backend abstraction and daemon-written local-CAS
 mirror migration/verify/rollback (no worker direct read, peer transport,
 capability negotiation, or cloud driver) is documented in
 [shared-object-storage.md](../operations/shared-object-storage.md) and
@@ -62,7 +62,7 @@ store, never become publication authorities for peers, and never share
 daemon state files. Nothing in this design authorizes implementation before
 the evidence and security gates below are met.
 
-## Context and evidence baseline
+## Context and evidence
 
 ### What exists today
 
@@ -800,7 +800,7 @@ declaration. The migration is an additive, capability-negotiated rollout.
   bound reads for normal workloads; non-job raw readers are out of scope
   unless coordinated through the control plane.
 - **Deferred:** per-worker identity/mTLS and access-control policy (required
-  before peer production rollout; the bounded opt-in `rbac` slice is not
+  before peer production rollout; the opt-in `rbac` implementation is not
   complete per-repo/worker authorization); per-repo tenant-scoped store
   authorization; a shared read/peer transport, capability negotiation, or
   live cloud mirror driver (the filesystem backend/migration slice exists);
@@ -824,7 +824,7 @@ declaration. The migration is an additive, capability-negotiated rollout.
 3. **Authorization scope:** is one read-only credential for all mirrored
    objects acceptable under the trusted single-team model, or is per-repo/
    per-worker scoped access required before any rollout? This depends on the
-   bounded opt-in `rbac` slice being extended to complete route/resource
+   opt-in `rbac` implementation being extended to complete route/resource
    authorization and per-worker identity (both still deferred/incomplete).
 4. **GC/read coordination:** is bounded grace plus existing active-job
    protection sufficient for shared-store reads, or are durable read

@@ -318,8 +318,8 @@ strength of the fixed-pair observation.
   `sandman-binary-compatibility-results` version 2 with `caseGroup`, `scenario`,
   `supportWindow`, `selection`, and `baseline`; the observation document moves
   to version 2 with `outcomes[].caseGroup`; version 1 documents are rejected as
-  moving-qualification evidence; the temporary tracker-identifier `bead` field
-  and its policy exception are removed in the same atomic change.
+  moving-qualification evidence; the version `2` change also removes the
+  `bead` field and its policy exception.
 - **Qualification gating and reporting:** required moving scenarios run in
   nightly and release qualification on `linux-amd64` with Docker active-job
   cases executed; any mismatch, missing required scenario, failed asset
@@ -401,8 +401,8 @@ and scenario entry points must be recorded in
 1. Implement moving-mode release discovery/window resolution, fixture
    provenance handling, and parameterized scenario expectations in the harness.
 2. Implement all six scenarios and seven case-group names with schema version
-   2 result/observation documents; atomically remove the temporary `bead`
-   field and policy exception.
+   2 result/observation documents; remove the `bead` field and policy
+   exception in the same change.
 3. Extend the offline self-test for moving paths while preserving fixed
    baseline coverage and bounded runtime.
 4. Wire required moving scenarios into nightly and release qualification with

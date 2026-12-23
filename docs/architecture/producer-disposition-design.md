@@ -1,11 +1,12 @@
 # Durable minimal producer disposition: design and schema
 
 Status: Design — design and schema contract for the durable producer-disposition
-record and lifecycle (documentation only). This document specifies the durable
+record and lifecycle. This document specifies the durable
 producer-disposition record, its storage lifecycle, its write points, its
 migration/backfill behavior, and the promotion-plan/apply eligibility contract.
-It does not describe an implemented feature yet. Historical implementation/test
-planning and review questions are preserved in the frozen [planning
+Implementation status is tracked by the authoritative provenance and lifecycle
+contracts. Historical implementation/test planning and review questions are
+preserved in the frozen [planning
 record](../audits/archive/planning/producer-disposition-implementation-plan-2026-12-21.md).
 
 Related contracts: [revision assessment](../guides/revision-assessment.md) and

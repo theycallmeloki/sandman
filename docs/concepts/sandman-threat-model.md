@@ -7,17 +7,17 @@ full identity, RBAC, and tenancy**, the seven conditions that make that
 deferral acceptable, and the risks that remain. It is not a claim that the
 fabric is safe on an untrusted network.
 
-> Bounded implementation update (2026-12-22): the tree now has opt-in `rbac`
-> mode with local principals/service accounts/hashed tokens/scoped role
-> bindings, in-memory local and OIDC browser sessions, OIDC provider
-> configuration, invitations/lifecycle, and actor-attributed mutation/security
-> audit; fail-closed promotion risk gates and durable approvals; an opt-in
-> daemon-written filesystem object mirror; bounded pull replication; a
-> memory-only federation prototype; and opt-in capacity history/forecast plus
-> placement v2/v3. These are bounded slices with explicit gaps (partial route
-> authorization, no daemon TLS, no per-worker identity/mTLS, no live
-> federation/cloud/WAN, no physical tenancy) and do **not** remove any of the
-> seven conditions or activate a deferred boundary. See
+> Current implementation: opt-in `rbac` mode with local principals/service
+> accounts/hashed tokens/scoped role bindings, in-memory local and OIDC
+> browser sessions, OIDC provider configuration, invitations/lifecycle, and
+> actor-attributed mutation/security audit; fail-closed promotion risk gates
+> and durable approvals; an opt-in daemon-written filesystem object mirror;
+> bounded pull replication; a memory-only federation prototype; and opt-in
+> capacity history/forecast plus placement v2/v3. These implementations carry
+> explicit gaps (partial route authorization, no daemon TLS, no per-worker
+> identity/mTLS, no live federation/cloud/WAN, no physical tenancy) and do
+> **not** remove any of the seven conditions or activate a deferred boundary.
+> See
 > [../feature-boundaries.md](../architecture/feature-boundaries.md) and the
 > [authentication](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional).
 

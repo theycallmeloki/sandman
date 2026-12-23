@@ -9,9 +9,8 @@ it.
 
 This policy defines the boundary between **current product surfaces**, which
 name behavior, and the **engineering archive**, which preserves development
-history. Behavior-naming migration batches are complete and temporary
-allowlist entries have been retired; only the permanent exemptions in
-section 6.3 remain. This policy is the rule current product surfaces follow.
+history. Only the narrow, documented exceptions in section 6.3 remain. This
+policy is the rule current product surfaces follow.
 
 ## 1. The rule
 
@@ -133,12 +132,12 @@ personal data; keep that material out of the repository entirely.
 
 ## 6. Migration, compatibility, and exceptions
 
-### 6.1 Migration is atomic across callers
+### 6.1 Renames are atomic across callers
 
-The inventory's batches (B2 archive moves; B3 normative audit-doc renames and
-policy anchors; B4 bead/milestone labels in docs/ADRs/comments; B5 test
-renames; B6 Make/CI/benchmark renames; B7 residual process names) are
-coordination units, not independent find-and-replace passes. For every rename:
+Cover the archive moves, normative-doc renames and policy anchors, subject and
+comment labels, test renames, Make/CI/benchmark renames, and residual process
+names in coordinated changes, not independent find-and-replace passes. For
+every rename:
 
 - **Docs and anchors:** update every Markdown link and heading anchor, code
   comment, script, and doc cross-reference in the same change. A rename that
@@ -212,34 +211,17 @@ Active user docs and product CLI/description strings are checked by
 `scripts/check-terminology.sh`, wired into
 `scripts/check-lifecycle-docs-policy.sh`. Its path and term-class allowlist
 in `scripts/terminology-allowlist.txt` records the rationale, owner, and
-removal condition for each permanent exemption or temporary transition item;
-entries are removed as their owning migration batch lands.
+removal condition for each remaining exemption.
 
 Each exception records the exact term and path, the reason, the owner, the
 affected consumers, and the removal condition or date. The table below records
-permanent exceptions and the temporary transition items currently tracking to
-a removal condition; temporary ones are removed by the end of the owning
-migration batch and noted in that change. Exceptions never permit credentials,
-private endpoints, personal data, or private tracker identifiers.
+the remaining exceptions. Exceptions never permit credentials, private
+endpoints, personal data, or private tracker identifiers.
 
 | Term | Path/scope | Reason | Owner | Removal condition |
 | --- | --- | --- | --- | --- |
-| `"bead"` compatibility-matrix field | `scripts/lib/compat/results.sh`, `scripts/compat-verified-combinations.sh`, `scripts/compat-matrix-test.sh`, `testdata/compatibility/`, `docs/contributing/compatibility-binary-matrix.md` | Additive `caseGroup` emission and deterministic historical reader have landed; the temporary `bead` emission remains for version `1` compatibility until the atomic version `2` removal | repository maintainer / B4 owner | Removed with the version `2` schema migration after `caseGroup` coverage is complete |
+| `"bead"` compatibility-matrix field | `scripts/lib/compat/results.sh`, `scripts/compat-verified-combinations.sh`, `scripts/compat-matrix-test.sh`, `testdata/compatibility/`, `docs/contributing/compatibility-binary-matrix.md` | Version `1` result documents emit both `caseGroup` and the historical `bead` field; deterministic historical readers keep bead-only result documents readable | repository maintainer | Removed with the version `2` schema migration after `caseGroup` coverage is complete |
 | Archive historical terms | `docs/audits/archive/**` | Frozen engineering evidence, not active naming | repository maintainer | Permanent (archive is exempt from active naming sweeps) |
-
-The B6 Make/CI rename landing 2026-12-22 records the following old-to-new
-workflow job mapping in the change: nightly/release `m10-qualification` ->
-`promotion-qualification`, and `m11-qualification` ->
-`consistency-qualification`. These are scheduled/tag-triggered workflow jobs,
-not branch-protection checks, so no compatibility job is retained; the
-required PR status check name (`correctness` in `.github/workflows/go.yml`)
-is unchanged. The temporary pre-migration Make target aliases
-(`test-third-audit`, `test-fourth-audit`, `qualify-m10`, `qualify-m11`,
-`benchmark-m11`) and the `M11_BENCH_TIMEOUT` fallback were retired on
-2026-12-22: the behavior-named targets were announced in the v0.3.62 release
-notes, no active docs, tests, scripts, or workflows invoked the old names, and
-the current compatibility timeout variable is `QUALIFICATION_BENCH_TIMEOUT`.
-No temporary Make target aliases remain.
 
 ## 7. Review checklist
 

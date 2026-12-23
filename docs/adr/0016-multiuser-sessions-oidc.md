@@ -1,7 +1,7 @@
 # ADR 0016: Multi-user sessions, OIDC integration, and isolation boundaries
 
-- Status: Proposed design contract; a bounded implementation slice
-  is recorded under "Bounded implementation status" below.
+- Status: Proposed design contract; a partial opt-in implementation is
+  recorded under "Bounded implementation status" below.
   The remaining gaps and activation gate are still in force; this is not
   an approval to claim full isolation or production multi-tenancy.
 - Date: 2026-12-22
@@ -24,8 +24,8 @@
 
 ## Summary and decision
 
-This ADR extends [ADR 0015](0015-project-scoped-identity-and-access.md) and the bounded
-identity/RBAC slice already present in this tree (local operator principals,
+This ADR extends [ADR 0015](0015-project-scoped-identity-and-access.md) and the
+partial identity/RBAC implementation already present (local operator principals,
 service accounts, hashed tokens, scoped role bindings, audit attribution,
 and ephemeral local sessions) with **OIDC login, browser sessions, user
 lifecycle, and the remaining isolation boundaries**. It closes the design
@@ -77,7 +77,7 @@ The decision is:
    isolation.** Workspace is the primary authorization boundary;
    environment/project scopes narrow grants; cross-project operations require
    every involved scope; cross-workspace operations are denied except for
-   instance-admin-audited recovery. The current bounded slice enforces this
+   instance-admin-audited recovery. The current opt-in implementation enforces this
    only on a subset of routes: a complete route inventory and authorization
    chokepoint coverage is a prerequisite before claiming the boundary.
    TLS/network, worker/Docker, state/backup, and privileged-transform gaps
@@ -103,10 +103,10 @@ or complete route authorization is a false-isolation failure mode.
 
 ## Context and evidence
 
-### Implemented baseline in this tree
+### Implemented baseline
 
-The current tree contains a bounded identity/RBAC implementation plus the
-bounded OIDC/session/lifecycle slice recorded under "Bounded implementation
+The current implementation provides identity/RBAC plus the
+OIDC/session/lifecycle implementation recorded under "Bounded implementation
 status" below:
 
 - `identity.go` defines the three auth modes (`disabled`, `legacy-basic`,
@@ -139,7 +139,7 @@ status" below:
   and creates `identity/principals`, `identity/tokens`, and
   `workspaces/access.json`.
 
-### Remaining gaps after the bounded slice
+### Remaining gaps
 
 The earlier design-baseline gaps (no OIDC, no cookie session/CSRF, no
 idle/rotation/list/logout-all, no invite/suspend/tombstone lifecycle, and no
@@ -1093,7 +1093,7 @@ Before any implementation claims this design, at minimum:
 
 ## Bounded implementation status
 
-This tree implements a bounded, opt-in operational slice of this design.
+This implementation is an opt-in operational subset of this design.
 It is additive and remains gated on explicit `rbac` mode plus
 instance-admin provider/invite configuration; `disabled` and
 `legacy-basic` behavior is unchanged and the OIDC/invite/provider
@@ -1206,15 +1206,15 @@ Explicitly deferred / not implemented in this slice:
 
 ## Decision record and owners
 
-- **Decision:** the full design contract remains proposed, while a bounded
-  opt-in implementation slice is recorded in
+- **Decision:** the full design contract remains proposed, while a partial
+  opt-in implementation is recorded in
   [Bounded implementation status](#bounded-implementation-status)
   and [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access).
   ADR 0015's activation dependency remains operative until the threat-model
   trigger is recorded and the activation checklist is satisfied; do not claim
   full OIDC/isolation production qualification.
-- **Evidence baseline:** repository worktree at `d2c7d33` plus checked-in
-  implementation/tests/docs cited above. No new runtime behavior is claimed.
+- **Evidence:** repository worktree at `d2c7d33` plus checked-in
+  implementation/tests/docs cited above.
 - **Activation owners:** security reviewer/owner + release owner +
   architecture owner, with data/pipeline owner input for workspace/project
   scopes and operations on-call for TLS/proxy/IdP deployment; approval roles

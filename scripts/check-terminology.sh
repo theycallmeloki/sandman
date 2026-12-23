@@ -13,13 +13,13 @@
 #     strings and CLI descriptions are checked without flagging pending
 #     development comments.
 #
-# Historical/archive records, generated documents, policy definitions, ADR
-# design records, and current regression maps have explicit, per-path and
-# per-term-class allowlist entries in scripts/terminology-allowlist.txt with
-# rationale, owner, and removal condition. Product semantics that merely share
-# words (mutation/promotion/security/federation audit, Backblaze B2, P1/P2
-# tiers, PGM/PPM formats, data batches, job phases, schema/protocol versions)
-# are not matched by the narrow patterns.
+# Historical/archive records, policy definitions, generated documents, and
+# dated historical benchmark evidence have explicit path exemptions in
+# scripts/terminology-allowlist.txt with rationale, owner, and removal
+# condition. Product semantics that merely share words
+# (mutation/promotion/security/federation audit, Backblaze B2, P1/P2 tiers,
+# PGM/PPM formats, data batches, job phases, schema/protocol versions) are not
+# matched by the narrow patterns.
 #
 # Usage:
 #   scripts/check-terminology.sh [--root DIR] [--allowlist FILE]

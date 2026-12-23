@@ -22,7 +22,7 @@ case_dir=""
 case_no=0
 
 # Fixture allowlist using stable policy categories so the self-test does not
-# depend on temporary per-document entries that shrink as migrations land.
+# depend on repository-specific allowlist rows.
 TEST_ALLOWLIST="$tmp/terminology-allowlist.txt"
 cat > "$TEST_ALLOWLIST" <<'EOF'
 *	docs/audits/**	Archive and analysis evidence may quote historical terms.	maintainer	Permanent

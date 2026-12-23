@@ -588,7 +588,7 @@ apply/bind/check/drift tests in `internal/cli/contracts_test.go`. The
   `quality.contract` contracts are resolved directly during the job quality
   hook rather than falling back to selector bindings.
 - Connector `evaluateOnSync` policy and workspace/environment RBAC scoping
-  described as follow-ups in ADR 0011 are not implemented in this tree;
+  described as follow-ups in ADR 0011 are not implemented;
   connector sync publishes commits and contract evaluation is on-demand or
   quality-hook driven.
 - Evaluation operates on readability-bounded immutable views; Parquet/Arrow

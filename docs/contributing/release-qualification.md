@@ -194,14 +194,10 @@ publishing and `make release-qualify`; CI correctness, nightly, and
 step. It excludes `benchmark-smoke` because timing-based smoke budgets belong
 in the dedicated CI/smoke gate, and excludes full benchmarks and conformance.
 
-The pre-migration Make target aliases and the legacy milestone timeout
-override were retired after the behavior-named targets were announced and no
-active docs, tests, scripts, or workflows invoked them; their retirement is
-recorded in
-[naming-and-archive-policy.md](../naming-and-archive-policy.md#63-exception-rules).
-The renamed nightly/release qualification jobs are not required PR checks;
-the required PR status check remains `correctness` in
-`.github/workflows/go.yml`.
+Behavior-named Make targets and `QUALIFICATION_BENCH_TIMEOUT` are the current
+names; no pre-migration aliases remain. The nightly/release qualification jobs
+are not required PR checks; the required PR status check remains
+`correctness` in `.github/workflows/go.yml`.
 
 `make test-historical-execution` and `make test-promotion-quality-recovery`
 use named behavioral groups in `scripts/test-inventory/selectors.json` (not
@@ -502,7 +498,7 @@ timeout, a 25-minute job timeout, `RACE_TIMEOUT=10m`, and `fail-fast: false`):
 | `cli-smoke` | `./cli/...` | docker-gated CLI smoke (self-skips without Docker) |
 
 The package list is verified against `go list ./...`; all listed packages
-exist in this tree. The conformance suite remains excluded from race because
+exist. The conformance suite remains excluded from race because
 it exceeds a practical CI budget under `-race`; nightly and correctness jobs
 keep their existing coverage.
 

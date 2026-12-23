@@ -1,14 +1,14 @@
 # Deployment approvals and risk gates
 
 Status: Design — design contract for multi-stage deployment approvals and
-deterministic risk gates; a bounded implementation slice exists (deterministic
-risk gates, durable approval requests/decisions/consumption under `approvals/`,
+deterministic risk gates. An opt-in implementation exists (deterministic risk
+gates, durable approval requests/decisions/consumption under `approvals/`,
 API/CLI/events/audit, fail-closed `approvals_require_identity`). Approval actor
 identity is only partially wired to RBAC principals; see
-[feature-boundaries.md](feature-boundaries.md#approvals-and-risk-gates). No
-qualification-level change. Date: 2026-12-21. Evidence baseline: repository
-tree at commit `7e45a3d` plus the checked-in qualification,
-reference-application, and operations benchmark evidence cited below.
+[feature-boundaries.md](feature-boundaries.md#approvals-and-risk-gates).
+Date: 2026-12-21. Evidence: repository tree at commit `7e45a3d` plus the
+checked-in qualification, reference-application, and operations benchmark
+evidence cited below.
 
 Related: [ADR 0004](../adr/0004-dataset-promotion.md) (promotion plan/apply/
 rollback/audit), [ADR 0009](../adr/0009-revision-assessment.md) (production
@@ -65,7 +65,7 @@ Key decisions:
   [ADR 0016](../adr/0016-multiuser-sessions-oidc.md), listed as the first
   deferred prerequisite in
   [expansion-priorities.md](expansion-priorities.md#decision-summary). The
-  bounded opt-in `rbac` slice now implements local principals, scoped role
+  opt-in `rbac` implementation provides local principals, scoped role
   bindings, service tokens, sessions/OIDC, and partial route authorization,
   but approval actor resolution is still wired only to the legacy HTTP Basic
   compatibility principal (one operator) and not to RBAC session/token
@@ -81,7 +81,7 @@ Key decisions:
   `expectedDestinationHead`/`expectedPlanHash` checks, unlock direct pushes
   to protected branches, or skip rollback restore-evidence checks.
 
-## Current gates and constraints (evidence baseline)
+## Current gates and constraints
 
 The design must compose with the contracts already checked in:
 
@@ -97,16 +97,17 @@ The design must compose with the contracts already checked in:
 | Rollback and downstream policies ([promotion.md](../guides/promotion.md#rollback-downstream-policies), [rollback-runbook.md](../operations/rollback-runbook.md#choose-a-downstream-policy)) | Rollback uses the same plan/apply/CAS/idempotency/audit path; `none`/`recompute`/`restore` have distinct side effects; `restore` refuses before mutation when evidence is missing; no downstream notification for rollback. | Rollback requires its own approval bound to the rollback plan and policy; `recompute`/`restore` can trigger elevated risk requirements; approvals do not propagate to downstream pipelines. |
 | Workflow invariants ([workflow-invariants.md](../contributing/workflow-invariants.md#stages-and-asserted-invariants), [workflow-invariants.md](../contributing/workflow-invariants.md#intermediate-boundary-fault-matrix)) | Long-chain and boundary-fault harnesses assert exactly-once promotion/rollback across stale heads, after-CAS crashes, retries, restore, and replay. | Approval consumption must be crash-safe and replay-safe; same-key retries must not require or create a second approval, and restored state must not duplicate consumption. |
 | Events and webhooks ([events.md](../reference/events.md#webhook-delivery-semantics), [adr/0012-event-bus.md](../adr/0012-event-bus.md#2-event-envelope-and-type-registry)) | Durable, redacted, additive event types; `promotion.completed`/`promotion.rolled_back`; optional actor with `principal`; at-least-once webhooks with deterministic event IDs and idempotency keys; no secrets. | Additive `approval.*` events can notify external approval tooling, but the event bus is never the source of truth and approvals cannot be derived from or authorized by events. |
-| Workspace boundary ([workspace-model.md](../concepts/workspace-model.md#identity-rbac-and-multi-tenancy-boundary)) | Workspace ownership is operational scope, not authorization; the bounded opt-in `rbac` slice exposes partial route authorization, while `disabled`/`legacy-basic` remain single-principal/trusted-LAN modes; mutation audit records actor/scope/decision where auth is wired. | Configured principal-based approval stages still depend on full approval actor-resolver wiring to RBAC session/token principals; otherwise they fail closed. Risk-gate evaluation itself cannot rely on ownership as an access control. |
+| Workspace boundary ([workspace-model.md](../concepts/workspace-model.md#identity-rbac-and-multi-tenancy-boundary)) | Workspace ownership is operational scope, not authorization; the opt-in `rbac` implementation exposes partial route authorization, while `disabled`/`legacy-basic` remain single-principal/trusted-LAN modes; mutation audit records actor/scope/decision where auth is wired. | Configured principal-based approval stages still depend on full approval actor-resolver wiring to RBAC session/token principals; otherwise they fail closed. Risk-gate evaluation itself cannot rely on ownership as an access control. |
 | Threat model ([sandman-threat-model.md](../concepts/sandman-threat-model.md#the-seven-deferral-conditions-2026-11-24-memo), [sandman-threat-model.md](../concepts/sandman-threat-model.md#when-full-rbactenancy-becomes-required)) | Tenancy/RBAC deferred only while seven conditions hold; principal-level audit attribution is an explicit trigger. | Approvals are not a substitute for RBAC; the identity prerequisite is governed by the same deferral conditions and triggers. |
 | Audit/usage surfaces ([state-ownership.md](../operations/state-ownership.md#daemon-state-directory-state), [usage-attribution.md](../reference/usage-attribution.md#storage-and-immutability)) | Mutation audit is best-effort, value-free observability; usage is measured/derived job and pipeline attribution with explicit unknown values and no principal fields. | Approval state transitions need authoritative durable records, not best-effort audit alone. Usage accounting is unchanged and cannot fabricate principal or monetary attribution. |
 
 Qualification, reference-application, and benchmark evidence boundaries constrain what this design may claim:
-[qualification-matrix.md](../contributing/qualification-matrix.md#summary) records all 23
-implemented features with 0 at L6, `auth-security-secrets` at L3 with no
-independent security audit, and bounded L4/L5 evidence for promotion/
-operator flows; the clean-environment operator baseline covers six
-workflows and does not include approval workflows
+per-feature qualification levels and evidence are authoritative in the
+[qualification matrix](../contributing/qualification-matrix.md#summary) and
+[qualification evidence](../contributing/qualification-evidence.md#explicit-limitations);
+no feature carries an L6 claim, and auth/security/secrets has no independent
+security audit. The clean-environment operator baseline covers six workflows
+and does not include approval workflows
 ([operator-experience-metrics.md](../contributing/operator-experience-metrics.md#metric-definitions),
 [clean-environment-qualification.md](../contributing/clean-environment-qualification.md));
 Reference-application evidence is same-repository branch CAS promotion
@@ -132,14 +133,14 @@ ownership labels and from the existing self-declared override actor.
 | Approver | Approves or rejects one active stage of one approval request. | Authenticated principal with an explicit approval permission (proposed additive permission `promote.approve`, granted workspace- or environment-scoped) plus any stage role/permission constraint. Separate principals satisfy quorum; one principal cannot fill multiple required slots unless policy explicitly allows it (default: disallow). Must differ from the requester and any override actor. Service principals may approve only when explicitly granted; `system` and `worker` principals can never satisfy a human approval stage. |
 | Policy owner (`owner`/`admin`) | Declares environment risk-gate and approval-stage policy; may cancel/revoke pending requests; may configure `allowOverride`. | Workspace/environment policy changes require the ADR 0013 owner/admin permission and are audited. Policy owners cannot silently bypass their own declarations; a policy/workspace version change invalidates affected pending approvals through the policy hash. |
 | System reconciler | Evaluates deterministic risk gates, expires stale requests, emits reconciliation events, and runs existing promotion/rollback paths. | Cannot approve human stages, cannot invent approvals, and cannot move a branch except through the existing guarded promotion/rollback apply contract. |
-| Viewer / auditor | Reads redacted approval status, decisions, risk findings, and promotion audit manifests. | Read-only; complete workspace/environment authorization filtering follows the pending route-inventory work (bounded `rbac` authorization is partial). |
+| Viewer / auditor | Reads redacted approval status, decisions, risk findings, and promotion audit manifests. | Read-only; complete workspace/environment authorization filtering follows the pending route-inventory work (`rbac` authorization is partial). |
 
 ### Dependency on project-scoped identity (hard prerequisite)
 
 The full multi-principal approval actor model is not yet wired to RBAC
 principals:
 
-- The bounded opt-in `rbac` slice exists (local operator/service principals,
+- The opt-in `rbac` implementation exists (local operator/service principals,
   salted password and token hashes, scoped workspace/environment/project role
   bindings, in-memory sessions/OIDC, and partial route authorization), but
   approval request/decision/cancel/revoke actor resolution still falls back to
@@ -689,9 +690,9 @@ deferred; the documented API/CLI slice is implemented as recorded in
      or cannot prove distinct requester/approver accountability in
      `rbac`/Bearer deployments; the legacy compatibility principal cannot
      satisfy multi-principal policy.
-- **No qualification claim:** the bounded implementation slice does not
-  change the qualification matrix, milestone status, expansion ranking dispositions,
-  or claim a production-ready/qualified multi-stage approval capability. Full
+- **No qualification claim:** the implementation does not change the
+  qualification matrix, expansion ranking dispositions, or claim a
+  production-ready/qualified multi-stage approval capability. Full
   multi-stage approvals remain gated behind complete identity/actor
   resolution and qualification; this document specifies the full contract
   without reopening the deferral.
@@ -700,7 +701,7 @@ deferred; the documented API/CLI slice is implemented as recorded in
 
 - Implementing full RBAC/route authorization, OIDC/forward-proxy
   authentication, or complete scoped principal attribution in this ADR (the
-  bounded opt-in `rbac` slice is separate).
+  opt-in `rbac` implementation is separate).
 - Cross-repository, cross-environment, cross-workspace, or cross-daemon
   promotion/approval tokens, replication, or federated execution.
 - Deployment execution/orchestration (Kubernetes rollouts, service rollout,
@@ -764,7 +765,7 @@ deferred; the documented API/CLI slice is implemented as recorded in
 7. **Break-glass:** Whether a policy-scoped, time-bounded, audited emergency
    path is ever acceptable, and if so how it avoids becoming an unreviewed
    bypass; current design has none.
-8. **Cross-repository/multi-target deployments:** Whether a later milestone
+8. **Cross-repository/multi-target deployments:** Whether a later release
    needs coordinated approval across several repositories inside one
    environment or across environments; current constraints make each
    promotion independent.

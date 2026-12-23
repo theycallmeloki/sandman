@@ -1,18 +1,17 @@
 # Capacity management and predictive scheduling
 
 Status: Design — design record for advanced capacity management and predictive
-scheduling; a bounded implementation slice (opt-in capacity
-history/forecast/diagnosis under `capacity/`, `placement-policy-v2` predictive
-headroom, and `placement-policy-v3` modeled locality) is documented in
+scheduling. The opt-in implementation (capacity history/forecast/diagnosis
+under `capacity/`, `placement-policy-v2` predictive headroom, and
+`placement-policy-v3` modeled locality) is documented in
 [capacity-planning.md](../operations/capacity-planning.md) and
-[feature-boundaries.md](feature-boundaries.md#capacity-management). This document
-does not itself implement runtime, API, schema, state-inventory, migration,
-cluster, or qualification-level changes; higher bets remain deferred.
+[feature-boundaries.md](feature-boundaries.md#capacity-management). Higher
+capacity bets remain deferred.
 
 - Date: 2026-12-21
 - Scope: Capacity history, forecast, diagnosis, and opt-in predictive
   placement design.
-- Evidence baseline: the worktree at `7e45a3d` plus the checked-in design,
+- Evidence: the worktree at `7e45a3d` plus the checked-in design,
   benchmark artifacts, and qualification evidence cited below.
 - Owner roles: `platform-on-call` + `storage-on-call`; workload requirements
   reviewed by data owner + pipeline owner. Approval follows the capacity/quota/
@@ -85,22 +84,23 @@ The design makes these choices:
    [expansion-priorities.md](expansion-priorities.md) and
    [ADR 0014](../adr/0014-transfer-and-locality-decision.md).
 
-The bounded slice described here is implemented and documented in
+The opt-in implementation is documented in
 [capacity-planning.md](../operations/capacity-planning.md); this Design
-record remains the contract for its scope and does not promote any feature's
-qualification level (L6 remains unearned for all features, and an operator
-baseline plus release review evidence are still required before any higher
-claim).
+record remains the contract for its scope. Current qualification levels are
+authoritative in the
+[qualification matrix](../contributing/qualification-matrix.md#summary); an
+operator baseline plus release review evidence are still required before any
+higher claim.
 
 ## Evidence and constraints from the existing tree
 
 | Existing contract / evidence | What it establishes | Design consequence |
 | --- | --- | --- |
-| [expansion-priorities.md](expansion-priorities.md) | Ranks advanced capacity management first and selects only a bounded single-control-plane history/diagnosis scope; explicitly defers full identity/RBAC, shared read storage, replication, federation, and autoscaling (bounded opt-in slices for these are recorded in [feature-boundaries.md](feature-boundaries.md)). | Keep this design inside the existing daemon, state root, worker fleet, and trust boundary. Do not imply deferred bets. |
+| [expansion-priorities.md](expansion-priorities.md) | Ranks advanced capacity management first and selects only a bounded single-control-plane history/diagnosis scope; explicitly defers full identity/RBAC, shared read storage, replication, federation, and autoscaling (opt-in partial implementations for these are recorded in [feature-boundaries.md](feature-boundaries.md)). | Keep this design inside the existing daemon, state root, worker fleet, and trust boundary. Do not imply deferred bets. |
 | [capacity-planning.md](../operations/capacity-planning.md) and `capacity.go` | Capacity report is a pure point-in-time projection from capacity/health/quota/disk-pressure/host snapshots. It emits threshold forecasts with `trend: "unknown: no historical samples"`, always lists `trend.history` missing without history, and never fabricates missing metrics as zero. | Preserve the pure builder and explicit `unknown`/`missing` contract. Add history as an explicit input, not an implicit daemon global. |
 | [benchmarks.md](../contributing/benchmarks.md#operations-benchmarks) | Audited operation fixtures include usage queries over 5,000 jobs (913.5 ms single-sample on `/tmp` tmpfs, 178.83 MB shared peak RSS) and explicitly caveat single-sample tmpfs captures. | Bound report/history work; do not scan all job history during a capacity sample; measure new paths separately and preserve provenance caveats. |
 | [benchmark-history.md](../contributing/benchmark-history.md) | Checked-in history stops at `v0.3.25`; no current-release capture. Full large-scale baselines ran on a near-full ext4; operations full captures ran on tmpfs; samples are single observations. | Evaluation must not claim release-over-release capacity trends or forecast accuracy from these artifacts alone. |
-| [qualification-levels.md](../contributing/qualification-levels.md), [qualification-matrix.md](../contributing/qualification-matrix.md), [qualification-evidence.md](../contributing/qualification-evidence.md) | 23 features: 5 at L5, 0 at L6. `worker-fleet-placement-draining` is L4 without live-cluster/`worker-1` evidence; `streaming-transfer-service-spout` is L4 with full 50 GiB/8 GiB and 100 GiB/1M-file runs unrun; `quotas-notifications` is L4; `observability-diagnostics` is L5 for bounded workflows with manual/stopwatch limits. | Treat all fleet/multi-host/large-scale behavior as unproven until separately qualified. Capacity diagnosis needs its own baseline before any higher level claim. |
+| [qualification-levels.md](../contributing/qualification-levels.md), [qualification-matrix.md](../contributing/qualification-matrix.md), [qualification-evidence.md](../contributing/qualification-evidence.md) | Per-feature levels and evidence are authoritative in the qualification matrix and evidence pages; no feature has L6, the live worker-node/live-cluster baselines remain unrun, and full transfer scales are unrun. | Treat all fleet/multi-host/large-scale behavior as unproven until separately qualified. Capacity diagnosis needs its own baseline before any higher level claim. |
 | [operator-experience-metrics.md](../contributing/operator-experience-metrics.md), [qualification-evidence.md](../contributing/qualification-evidence.md) E18 | Clean-environment baseline covers 6 workflows / 15 commands (first run, queue diagnosis, failed datum, stale-head recovery, promotion, restore), 3 samples, process backend, loopback sandbox; no capacity or fleet diagnosis workflow. | Add a capacity-diagnosis operator workflow with its own bounded capture; do not overclaim existing L5 coverage. |
 | [quotas.md](../operations/quotas.md) | Hard admission limits at fleet, workspace, environment, project, and pipeline scopes; overrides with priority and specificity; refuse/queue modes; durable reservations under `quotas/`; stale terminal/missing reservations dropped on restart; release on every terminal path. | Reuse this as the only quota/reservation authority. Do not predict around a refusal or reserve capacity in history. |
 | [disk-pressure.md](../operations/disk-pressure.md) | Opt-in threshold state machine with hysteresis, `unknown` state, critical admission pause, safe reclaim with fault recording, and existing health/alert/metrics surfaces. | Capacity forecasts read disk-pressure thresholds/config; they never replace the state machine or auto-pause admissions. |
@@ -112,7 +112,7 @@ claim).
 | [usage-attribution.md](../reference/usage-attribution.md), [usage-reports.md](../reference/usage-reports.md), [cost-estimates.md](../reference/cost-estimates.md) | Usage separates measured, derived, and unknown values; container CPU can be unknown; GPU seconds are allocated wall time, not kernel utilization; cost estimates use explicit assumptions and mark unavailable components instead of zero. | Do not fabricate utilization, energy, or cost from estimates; diagnosis may cite measured usage and cost only as explicitly labeled evidence. |
 | [sustained-workload.md](../contributing/sustained-workload.md) | Bounded one-, two-, and three-cycle process-backend campaigns pass; multi-day campaign, resource growth, containers, and multi-host behavior remain unrun. | Forecast history should not claim multi-day accuracy before a dedicated campaign exists. |
 | [state-ownership.md](../operations/state-ownership.md), [migrations.md](../operations/migrations.md), [backup.md](../operations/backup.md), [compatibility.md](../reference/compatibility.md) | Every daemon root must be declared in `internal/stateinventory`; backups/reset/retention/GC consume the registry; ordered migration families refuse newer unknown state; rollback across migration boundaries requires a verified pre-upgrade backup; old/new worker/CLI contracts are additive and explicit about absence. | A history store requires a declared root, backup/restore/reset/retention rules, a migration baseline, strict schema refusal, and compatibility tests. Do not create undeclared state. |
-| [workspace-model.md](../concepts/workspace-model.md) | Workspaces/environments are ownership/configuration scopes; complete per-principal authorization and tenant isolation are deferred, while a bounded opt-in `rbac` slice exists with partial route coverage. Quotas consume environment declarations and `workspace`/`workspace/environment` scopes. | Capacity/diagnosis scope filtering is ownership-based, not authorization; capacity routes are not yet in the complete RBAC route inventory, so never present capacity reports as tenant-isolated data. |
+| [workspace-model.md](../concepts/workspace-model.md) | Workspaces/environments are ownership/configuration scopes; complete per-principal authorization and tenant isolation are deferred, while an opt-in `rbac` implementation exists with partial route coverage. Quotas consume environment declarations and `workspace`/`workspace/environment` scopes. | Capacity/diagnosis scope filtering is ownership-based, not authorization; capacity routes are not yet in the complete RBAC route inventory, so never present capacity reports as tenant-isolated data. |
 
 ## Goals, non-goals, and assumptions
 
@@ -155,7 +155,7 @@ claim).
   features do not depend on or reopen those options.
 - **No new identity, RBAC, tenant isolation, or per-user quota model added by
   this design.** Workspace/environment scopes remain ownership/accounting
-  scopes; the separate bounded opt-in `rbac` slice provides partial route
+  scopes; the separate opt-in `rbac` implementation provides partial route
   authorization. Capacity responses remain redacted and ownership-filtered,
   not authorized per
   principal.
@@ -582,7 +582,7 @@ codes and evidence only; they never execute mutations and never include
 credentials, free-form shell text, or automatic remediation. Workspace-scoped
 operators see ownership-filtered capacity/diagnosis evidence; complete
 per-principal authorization and cross-workspace denial remain deferred behind
-the partial route inventory (a bounded opt-in `rbac` slice exists;
+the partial route inventory (an opt-in `rbac` implementation exists;
 [feature-boundaries.md](feature-boundaries.md#identity-and-access)).
 
 ## Placement integration and fail-closed behavior
@@ -759,7 +759,7 @@ The following invariants are mandatory for implementation and tests:
 | Shared distributed object storage / worker-to-worker transfer | **Deferred** | Not needed by capacity design; locality scheduling remains the transport-unchanged path. | ADR 0014 decision gates: measured multi-host bottleneck, qualified full-scale transfer, operational/security review, read-lease/fallback/identity work. |
 | External metrics/TSDB or cloud cost/energy optimizer | **Deferred** | No external source of truth, no cost/energy scheduling, no provider API. | Separate design with auth/data-sharing review, query cost/failure semantics, and measured need; local history remains bounded. |
 | Automatic forecast-driven admission pause/preemption/reclaim changes | **Deferred** | Existing disk-pressure critical pause and safe reclaim remain; forecasts do not trigger mutations. | Separate safety decision with false-positive analysis, hysteresis, rollback, and operator approval; never silently change admission. |
-| Identity/RBAC/per-tenant capacity authorization | **Deferred (full scope)** | Capacity/diagnosis routes are ownership-filtered only; the separate bounded opt-in `rbac` slice provides scoped tokens and 401/403 authorization on wired routes, but capacity routes are not yet in that complete inventory and there is no tenant isolation. | Complete ADR 0013/0015/0016 route inventory and capacity authorization parity, audit attribution, security review, and threat-model triggers. |
+| Identity/RBAC/per-tenant capacity authorization | **Deferred (full scope)** | Capacity/diagnosis routes are ownership-filtered only; the separate opt-in `rbac` implementation provides scoped tokens and 401/403 authorization on wired routes, but capacity routes are not yet in that complete inventory and there is no tenant isolation. | Complete ADR 0013/0015/0016 route inventory and capacity authorization parity, audit attribution, security review, and threat-model triggers. |
 | Worker-reported real disk/kernel/link telemetry | **Deferred** | Phase 1 uses existing registry/reservation/health/cache inputs only; no new worker protocol requirement. | Additive capability negotiation, mixed-version compatibility tests, redaction/security review, and measurement showing need. |
 
 Single-control-plane wording is explicit: workers may be separate processes or
@@ -956,7 +956,7 @@ paths, workspace/project/pipeline names, job IDs, digests, or secret values.
    environment quota scope and ownership filters; state-family migration
    interruption/downgrade refusal and backup-before-upgrade.
 
-### Bounded evidence and evaluation runs (bounded slice; full-scale qualification pending)
+### Evidence and evaluation runs (full-scale qualification pending)
 
 - **Reference workload scenarios:** use the document-intelligence shape
   (CPU/GPU/serve roles, explicit requests, missing GPU worker queue, drain/
@@ -1052,31 +1052,29 @@ paths, workspace/project/pipeline names, job IDs, digests, or secret values.
    alert catalog, or are report/doctor warnings and existing alerts sufficient?
 8. What backup retention/size guidance is needed when capacity history is
    included in backups for long-running installations?
-9. Now that a bounded opt-in `rbac` slice exists, when should capacity
-   history/diagnosis get principal-scoped access and complete route
-   authorization rather than ownership filtering only?
+9. Now that opt-in `rbac` is implemented, when should capacity history/
+   diagnosis get principal-scoped access and complete route authorization
+   rather than ownership filtering only?
 10. If autoscaling or federation is ever proposed, which separate ADR and
     safety gates govern it, and how will capacity forecasts be consumed
     without becoming an implicit admission/control authority?
 
-## Consequences and next actions
+## Implementation state and next actions
 
-- No runtime, schema, state, migration, API, qualification-registry, or
-  milestone change is made by this document. It records the bounded design
-  and keeps all deferred bets deferred.
-- If the bounded implementation is scheduled, its first change must add the
-  state-inventory root and migration family, strict config validation,
-  bounded history sampling/retention, additive report/history/diagnosis APIs
-  and CLI, deterministic tests for missing/unknown cases, and updates to the
-  affected contracts ([capacity-planning.md](../operations/capacity-planning.md),
-  [state-ownership.md](../operations/state-ownership.md), [json-contracts.md](../reference/json-contracts.md),
-  [metrics.md](../operations/metrics.md), [runbook-operations.md](../operations/runbook-operations.md),
-  [runbook-alerts.md](../operations/runbook-alerts.md), and any new operator baseline).
-  Those files are not edited here.
-- `placement-policy-v2` should be evaluated behind the opt-in config with
-  v1 goldens unchanged, explicit explain evidence, and no admission/lease
-  behavior changes; defaulting or weight changes require a new policy version
-  and measured evidence.
+- The implemented opt-in scope includes the state-inventory root and migration
+  family, strict config validation, bounded history sampling/retention,
+  additive report/history/diagnosis APIs and CLI, and deterministic tests for
+  missing/unknown cases, documented in
+  [capacity-planning.md](../operations/capacity-planning.md),
+  [state-ownership.md](../operations/state-ownership.md),
+  [json-contracts.md](../reference/json-contracts.md),
+  [metrics.md](../operations/metrics.md),
+  [runbook-operations.md](../operations/runbook-operations.md), and
+  [runbook-alerts.md](../operations/runbook-alerts.md).
+- `placement-policy-v2` is evaluated behind the opt-in config with v1 goldens
+  unchanged, explicit explain evidence, and no admission/lease behavior
+  changes; defaulting or weight changes require a new policy version and
+  measured evidence.
 - Keep the deferred boundaries intact (no autoscaling, federation, shared
   storage, identity/RBAC, or external metrics service) until their recorded
   triggers and prerequisites exist.
