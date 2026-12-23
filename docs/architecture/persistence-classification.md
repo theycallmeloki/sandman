@@ -1,7 +1,7 @@
 # Persistence write classification
 
-This document is the audit inventory for sandman's on-disk persistence calls
-(audit finding 3.1). The filesystem state directory is the source of truth;
+This document classifies sandman's on-disk persistence calls. The filesystem
+state directory is the source of truth;
 there is no external database. Every persistence call is classified as one of:
 
 - **Authoritative** — durable control-plane state. Losing or ignoring a failed
