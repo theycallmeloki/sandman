@@ -47,10 +47,11 @@ CASE_GROUPS = (
     "previous-state-backup-current-daemon",
     "current-state-backup-previous-binary",
 )
-# Deterministic mapping from the historical tracker-bead case field to the
-# behavior caseGroup. Historical version-1 result documents that only carry
-# `bead` remain readable through this mapping; new version-2 documents emit
-# `caseGroup` only and reject any `bead` field.
+# Isolated historical version-1 reader table: deterministic mapping from the
+# retired tracker-bead case field to the behavior caseGroup. Only read-only
+# validation of historical version-1 result documents uses it; current
+# scenario declarations pass `caseGroup` directly with no tracker lookup, and
+# version-2 documents emit `caseGroup` only and reject any `bead` field.
 CASE_GROUP_BY_BEAD = {
     "sandman-xix": "previous-cli-current-daemon",
     "sandman-ajr": "current-cli-previous-daemon",

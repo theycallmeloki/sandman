@@ -1713,8 +1713,8 @@ workers = r["lifecycle"]["workers"]
 assert len(workers) == 7, [w["role"] for w in workers]
 worker_by_role = {w["role"]: w for w in workers}
 expected_workers = {
-    "w-prev-4nk": ("current", "v0.3.30", "0.3.30", "prev-worker"),
-    "w-curr-ihj": ("previous", "v0.3.31", "0.3.31", "curr-worker"),
+    "w-prev-worker": ("current", "v0.3.30", "0.3.30", "prev-worker"),
+    "w-curr-worker": ("previous", "v0.3.31", "0.3.31", "curr-worker"),
     "w-roll-prev-a": ("roll-current", "v0.3.30", "0.3.30", "roll-prev-a"),
     "w-roll-prev-b": ("roll-current", "v0.3.30", "0.3.30", "roll-prev-b"),
     "w-roll-curr": ("roll-current", "v0.3.31", "0.3.31", "roll-curr"),

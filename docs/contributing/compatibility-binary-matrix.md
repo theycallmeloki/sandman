@@ -116,7 +116,7 @@ functions and state only (no traps, no shell-mode changes at source time):
 | File | Responsibility |
 | --- | --- |
 | `scripts/lib/compat/common.sh` | `log`/`fail`, JSON escaping/arrays, required-tool and SHA helpers, `clean_cli_env` environment stripping, `run_bounded`. |
-| `scripts/lib/compat/results.sh` | Case context and `case_begin`/`case_step`/`case_metric`/`case_finish` capture, assertion helpers, result fragments, summary counters, and the version-2 result JSON writer (`write_results`). |
+| `scripts/lib/compat/results.sh` | Case context and `case_begin`/`case_step`/`case_metric`/`case_finish` capture with caseGroup-only declarations, assertion helpers, result fragments, summary counters, and the version-2 result JSON writer (`write_results`). |
 | `scripts/lib/compat/artifacts.sh` | Pinned release-fixture readers, download/cache, double digest verification (published checksum and pinned fixture), asset lifecycle fragments, and fail-closed `fail_lifecycle`. |
 | `scripts/lib/compat/environment.sh` | Isolated workspace/cleanup, port allocation, daemon/worker process lifecycle, host/HTTP/job polling, active-job Docker preflight (image inspection only), metadata family bump, and CLI/local step wrappers. |
 | `scripts/lib/compat/scenarios/cli-daemon.sh` | Previous CLI -> current daemon and current CLI -> previous daemon cases. |
@@ -127,10 +127,18 @@ functions and state only (no traps, no shell-mode changes at source time):
 
 The extraction is behavior-preserving: CLI flags/help/exit codes, all 43 case
 IDs/order/outcomes, shared fixture lifetimes, and lifecycle counts are
-unchanged. The version 2 result schema emits the behavior `caseGroup` and no
-`bead` field; the reader maps a historical version 1 bead to its
-deterministic caseGroup and validates consistency when both fields are
-present. Scenario filtering and pair-dependent capability/version predicates
+unchanged. Current scenario modules declare only the behavioral case group:
+
+```sh
+case_begin "<id>" "<caseGroup>" "<dimension>" "<from>" "<to>" "<expectedOutcome>" "<detail>"
+```
+
+Ordinary execution validates that `caseGroup` against the seven behavior names
+and performs no tracker lookup or reconciliation. The version 2 result schema
+emits `caseGroup` only and no `bead` field. Historical version 1 `bead` ->
+`caseGroup` conversion is isolated to the read-only report validator
+(`scripts/compat-verified-combinations.sh`) so old result documents remain
+readable. Scenario filtering and pair-dependent capability/version predicates
 remain separate future work.
 
 Hermetic tests cover the seams at two depths without network, Docker, released
@@ -397,15 +405,16 @@ Result JSON format `sandman-binary-compatibility-results` version `2`:
   historical baseline, otherwise `null`), `releaseBaseUrl`,
   `releaseFixturesDir`, `workDir`, `workDirRetained`, `activeJobImage`,
   `activeJobsAvailable` (and `activeJobsUnavailableReason` when false).
-  Each case carries a behavior `caseGroup` (one of the seven case groups in
-  [compatibility-support-policy.md](compatibility-support-policy.md)) derived
-  deterministically from the historical case identifier. New documents emit
-  `caseGroup` only and no `bead` field. Readers accept historical version `1`
-  documents that only have `bead` by applying the same mapping, and reject a
-  `caseGroup` that disagrees with `bead` or is outside the seven-name
-  vocabulary. Schema version `2` documents require `caseGroup` and reject any
-  `bead` field. The released-binary matrix workflow requires schema version
-  `2`, validates the result schema (`check-schema`) after its strict
+  Each case carries the behavior `caseGroup` (one of the seven case groups in
+  [compatibility-support-policy.md](compatibility-support-policy.md)) declared
+  directly by its scenario module; no tracker identifier is declared or
+  reconciled during ordinary execution. New documents emit `caseGroup` only
+  and no `bead` field. Readers accept historical version `1` documents that
+  only have `bead` through the isolated mapping in the report validator, and
+  reject a `caseGroup` that disagrees with `bead` or is outside the
+  seven-name vocabulary. Schema version `2` documents require `caseGroup` and
+  reject any `bead` field. The released-binary matrix workflow requires schema
+  version `2`, validates the result schema (`check-schema`) after its strict
   active-job/status checks, and release/nightly qualification validates each
   scenario with `check-result`.
 - `status`: `pass` when lifecycle verification succeeded and every case matched
