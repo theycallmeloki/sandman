@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "columns": [
+    {"ordinal": 1, "name": "id", "type": "int4", "typeOid": 23, "typeSize": 4, "typeModifier": -1},
+    {"ordinal": 2, "name": "updated_at", "type": "timestamptz", "typeOid": 1184, "typeSize": 8, "typeModifier": -1},
+    {"ordinal": 3, "name": "customer_id", "type": "text", "typeOid": 25, "typeSize": -1, "typeModifier": -1},
+    {"ordinal": 4, "name": "status", "type": "text", "typeOid": 25, "typeSize": -1, "typeModifier": -1},
+    {"ordinal": 5, "name": "amount_cents", "type": "int8", "typeOid": 20, "typeSize": 8, "typeModifier": -1}
+  ],
+  "rows": [
+    ["1001", "2026-01-05T09:00:00Z", "cust-01", "paid", "1250"],
+    ["1002", "2026-01-06T09:00:00Z", "cust-02", "paid", "4999"],
+    ["1003", "2026-01-05T09:10:00Z", "cust-01", "shipped", "3050"],
+    ["1004", "2026-01-05T09:15:00Z", "cust-03", "cancelled", "999"],
+    ["1005", "2026-01-06T09:05:00Z", "cust-04", "new", "0"]
+  ]
+}

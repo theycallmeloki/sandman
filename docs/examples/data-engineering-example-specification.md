@@ -167,10 +167,11 @@ file for every new connection, so the driver can atomically replace the
 fixture between connector runs without restarting the daemon or source.
 
 The connector writes cursor-mode rows by primary-key hash shard
-(`sha256('[{"type":"number","value":"<id>"}]')` first byte modulo 16). For the
-fixture IDs: `1001` and `1002` → shard `06`; `1003` → shard `15`; `1004` →
-shard `04`; `1005` → shard `02`. Only non-empty shards are materialized and
-listed in the manifest.
+(`sha256('[{"type":"number","value":"<id>"}]')` first four digest bytes
+interpreted as a big-endian unsigned 32-bit integer modulo 16, equivalently
+the fourth digest byte modulo 16). For the fixture IDs: `1001` and `1004` →
+shard `12`; `1002` → shard `03`; `1003` → shard `02`; `1005` → shard `15`.
+Only non-empty shards are materialized and listed in the manifest.
 
 ### 3.2 Proposed fake PostgreSQL server contract
 
@@ -268,13 +269,13 @@ waits for downstream jobs with `sandman flush commit orders-raw@master
 
 | Step | Source state | Expected connector result |
 | --- | --- | --- |
-| Initial baseline | v1, int4 | `state: succeeded`, `targetCommit` non-empty, `branchHeadBefore: ""`, `counts.rows: 4`, `counts.added: 4`, `counts.files: 3`; raw tree digest `89118c3e1482ccc3c0eda758fb0d1b0f8f1d8e85d8bf3ebf768d6a90204f0ce3`. |
+| Initial baseline | v1, int4 | `state: succeeded`, `targetCommit` non-empty, `branchHeadBefore: ""`, `counts.rows: 4`, `counts.added: 4`, `counts.files: 3`; raw tree digest `74b2c678cf96809a25a5585aaafd85e3dd5af2ebaa3d59e5bf3b990af76c13ed`. |
 | No-op rerun | v1 unchanged | `state: succeeded`, `targetCommit: ""` (no new commit), branch head and checkpoint unchanged. |
 | Schema-change failure | schema change, int8 | CLI exits 1; run record `state: failed`, `error.code: schema_changed`, `error.retryable: false`, `targetCommit: ""`; `connector status` checkpoint `committedHead` remains the v1 raw commit; no downstream job is triggered and no branch moves. |
 | Checkpoint reset | schema change, int8 | `sandman connector reset-checkpoint orders-postgres --confirm --json` returns status with empty checkpoint `committedHead` and `committedManifestDigest`; reset history records the prior values; produced commits remain. |
-| Fresh baseline | schema change, int8 | `state: succeeded`, `branchHeadBefore` equal to the v1 raw commit, new `targetCommit`; `counts.rows: 4`, `counts.added: 4`, `counts.files: 3`; raw tree digest `c40f766346d9d8db36ccad17cced11f0d1ab93847ffcf4ded191059a23224eb6`; schema fingerprint and manifest digest change, shard files are byte-identical to v1. |
-| Incremental failure run | quality failure, int8 | `state: succeeded`, `targetCommit` non-empty, `branchHeadBefore` equal to the fresh baseline commit; `counts.rows: 2`, `counts.added: 1`, `counts.modified: 1`, `counts.files: 2`; raw tree digest `389cc3ca17e4cc2fdc166a646375702f99d2e3e695e2091275953fc34511af7e`. |
-| Incremental recovery run | recovered, int8 | `state: succeeded`, `targetCommit` non-empty; `counts.rows: 1`, `counts.added: 0`, `counts.modified: 1`, `counts.files: 1`; raw tree digest `bcb8ee4504834f5a89e7fd590adc29c4201e38958d11162ceea4cf41d3978b0f`. |
+| Fresh baseline | schema change, int8 | `state: succeeded`, `branchHeadBefore` equal to the v1 raw commit, new `targetCommit`; `counts.rows: 4`, `counts.added: 4`, `counts.files: 3`; raw tree digest `0b08cd7e4ad657a43221c4c8b30b003e2ef96d25613cf35db163b9a1086de6f2`; schema fingerprint and manifest digest change, shard files are byte-identical to v1. |
+| Incremental failure run | quality failure, int8 | `state: succeeded`, `targetCommit` non-empty, `branchHeadBefore` equal to the fresh baseline commit; `counts.rows: 2`, `counts.added: 1`, `counts.modified: 1`, `counts.files: 2`; raw tree digest `358d535da32355310370ba9d4fb854f05c7993c6dac274682d132abc132e3cd1`. |
+| Incremental recovery run | recovered, int8 | `state: succeeded`, `targetCommit` non-empty; `counts.rows: 1`, `counts.added: 0`, `counts.modified: 1`, `counts.files: 1`; raw tree digest `966a2c798f7eb547d0b4cd70509c9d2e490faa81734f83835e735bceb1cd9d08`. |
 
 Schema-change investigation uses read-only connector commands:
 
@@ -476,10 +477,10 @@ content.
 2. Write `orders-state-v1.json` to the fake server fixture path and run
    `sandman connector run orders-postgres --wait --json`; wait with
    `sandman flush commit orders-raw@master --timeout 5m`.
-3. Assert raw tree digest `89118c3e...`, a successful `curate` job with all
+3. Assert raw tree digest `74b2c678...`, a successful `curate` job with all
    three raw shard datums processed, passing quality report checks
    `minFiles`/`minDatums`/`maxFailureRatio`/`requiredPaths`/`orders-quality`,
-   and curated tree digest `45b83d3a69029ea1343dfa57b5e6dbb1f1cf4f7678969f6eeb904fd58af467d9`.
+   and curated tree digest `30bd66a4b9f2a123cc9b75fd99befdb9e856448cf167ec04c32b8f62db6d7095`.
 4. Run the path-scoped contract check on `curate@candidate` (4 records).
 5. Bootstrap the destination branch from the verified candidate because
    promotion requires an existing destination branch with a finished head:
@@ -515,8 +516,8 @@ content.
 
    Assert the reset status has empty checkpoint head/manifest, the next run
    succeeds with `branchHeadBefore` equal to the prior raw head and raw tree
-   digest `c40f7663...`, and the curated candidate tree digest remains
-   `45b83d3a...`. A downstream `curate` job may skip unchanged datums and
+   digest `0b08cd7e...`, and the curated candidate tree digest remains
+   `30bd66a4...`. A downstream `curate` job may skip unchanged datums and
    carry output forward; it must settle without a quality failure and leave
    `curate@master` at v1.
 
@@ -527,7 +528,7 @@ content.
    `amount_cents: 0` at `2026-01-06T09:05:00Z`.
 2. Run the connector; assert the incremental run succeeds with `counts.rows:
    2`, `counts.added: 1`, `counts.modified: 1`, `counts.files: 2`, and raw
-   tree digest `389cc3ca...`; wait for the `curate` job to settle.
+   tree digest `358d535d...`; wait for the `curate` job to settle.
 3. Expected failure and quarantine behavior:
    - The `curate` job settles `failure` with `quality.state:
      "quarantined"`, `quality.passed: false`, `quality.quarantined: true`, and
@@ -541,7 +542,7 @@ content.
    - The quarantine commit contains the full staged curated output under
      `.quarantine/orders/shard-*.jsonl` (four files including the bad shard);
      the payload tree digest after stripping `.quarantine/` is
-     `c40c8d360e854d606264209c245d5fb7e2d48e9c3815d1c6a62fbddeb142e195`.
+     `619f1d46ceeff69cee57efdac728621af37958bb68777ee5dee8e4e718c59b66`.
      `curate@candidate` and `curate@master` remain at v1, no downstream job is
      triggered, and the promoted branch does not move.
 4. Investigation is read-only and must not disable checks or edit
@@ -577,10 +578,10 @@ content.
    ```
 
    The cursor run picks only changed row `1005` (`counts.rows: 1`,
-   `counts.modified: 1`, `counts.files: 1`, raw tree digest `bcb8ee45...`).
+   `counts.modified: 1`, `counts.files: 1`, raw tree digest `966a2c79...`).
    The new `curate` candidate has five valid rows, passes `orders-quality`
    with `quality.state: "passed"`, `failedChecks: []`, and curated tree digest
-   `8c525937d96f857ac697fe8b346e25000b8c4cef813238a54ad2539be7284a99`.
+   `64d7938ac605a41b0af240523ecc21dc9555bbdf1e07d985242333c553c90cf5`.
 
 ### 6.4 Phase 4 — contract check, promotion plan/apply, and audit
 
@@ -610,7 +611,7 @@ content.
    `destination.resultingHead` and `resultRevision` equal to the v2 commit,
    and a passed validation outcome with no required failed/unavailable checks.
 3. Assert `curate@master` resolves to the v2 commit and its tree digest is
-   `8c525937...`. Inspect the audit record with `sandman promote inspect
+   `64d7938a...`. Inspect the audit record with `sandman promote inspect
    <promotion-id> --json` and list records with `sandman promote list
    --destination curate@master --json`; both must show the completed promotion.
 4. Optional post-promotion rollback, outside the default driver path, follows
@@ -633,18 +634,18 @@ are canonical UTF-8/LF JSON/JSONL.
 
 | State | Schema fingerprint | Manifest SHA-256 | Raw tree SHA-256 | Present shards (SHA-256) |
 | --- | --- | --- | --- | --- |
-| v1 (int4) | `808c8f54...72bf0a1` | `584f3024ae9a803443cfb9e08bb62c4ad3476924d6d4122059ed0f792b7107ec` | `89118c3e1482ccc3c0eda758fb0d1b0f8f1d8e85d8bf3ebf768d6a90204f0ce3` | `04` `cbba3491...8cf9c0`; `06` `c5516eda...72781a4`; `15` `3b5bc69a...9289423` |
-| schema change (int8) | `efdfbe8a...b77c6c8` | `67f1d1a670b2165a86f0464b3bf88e9de5ceac32ba2bed12873f324ba9ef0632` | `c40f766346d9d8db36ccad17cced11f0d1ab93847ffcf4ded191059a23224eb6` | identical shard files |
-| quality failure (int8) | `efdfbe8a...b77c6c8` | `e31755f80859148893302e01945563e20403d968f9c0ce6054f0e1e5752d96a0` | `389cc3ca17e4cc2fdc166a646375702f99d2e3e695e2091275953fc34511af7e` | `02` `6493bcb6...d743f`; `04` `cbba3491...8cf9c0`; `06` `d5fbf3d5...fbc75d2`; `15` `3b5bc69a...9289423` |
-| recovered (int8) | `efdfbe8a...b77c6c8` | `68df033c872a180dd6f0601ddb6c20130dc4c74e3b9f68a02987c4b7a8f74a77` | `bcb8ee4504834f5a89e7fd590adc29c4201e38958d11162ceea4cf41d3978b0f` | `02` `424d9900...73e63ae3`; `04`/`06`/`15` unchanged |
+| v1 (int4) | `808c8f54...72bf0a1` | `1aac44caa7fab24d54faa62c0bf5ce38ca6872cc4fc9ce2e6b7b179e8d908bcf` | `74b2c678cf96809a25a5585aaafd85e3dd5af2ebaa3d59e5bf3b990af76c13ed` | `02` `3b5bc69a...289423`; `03` `c97973a2...071497`; `12` `c9c4ab1a...84350f` |
+| schema change (int8) | `efdfbe8a...b77c6c8` | `4c65a451d8b618b81daed71603599876540329e90071374575a22ec10bc0342d` | `0b08cd7e4ad657a43221c4c8b30b003e2ef96d25613cf35db163b9a1086de6f2` | identical shard files |
+| quality failure (int8) | `efdfbe8a...b77c6c8` | `164799a7fb7bced676541d10dcb96de15c68ee9c8383cdf9cfd6a94efd71bebd` | `358d535da32355310370ba9d4fb854f05c7993c6dac274682d132abc132e3cd1` | `02` `3b5bc69a...289423`; `03` `0eab5e09...8f2cc3`; `12` `c9c4ab1a...84350f`; `15` `6493bcb6...0c743f` |
+| recovered (int8) | `efdfbe8a...b77c6c8` | `3dd5a273f7e8a9918feb9decffed79c5e51efb493974da17549f3ab543eab2e9` | `966a2c798f7eb547d0b4cd70509c9d2e490faa81734f83835e735bceb1cd9d08` | `15` `424d9900...e63ae3`; `02`/`03`/`12` unchanged |
 
 ### 7.2 Curated dataset and quarantine digests
 
 | State | Files | Curated tree SHA-256 | Records |
 | --- | --- | --- | --- |
-| v1 | `orders/shard-04.jsonl` (`de46d77b...c28da1f`), `orders/shard-06.jsonl` (`8746b0a8...d11801d`), `orders/shard-15.jsonl` (`3c54e50c...a29a608`) | `45b83d3a69029ea1343dfa57b5e6dbb1f1cf4f7678969f6eeb904fd58af467d9` | 4 |
-| quality failure staged/quarantine payload | `orders/shard-02.jsonl` (`9ef09400...ba0b5b4c`), `orders/shard-04.jsonl` unchanged, `orders/shard-06.jsonl` (`2e665cf5...bee1701`), `orders/shard-15.jsonl` unchanged | `c40c8d360e854d606264209c245d5fb7e2d48e9c3815d1c6a62fbddeb142e195` | 5 (rejected) |
-| v2 recovered | `orders/shard-02.jsonl` (`287c3542...7162154`), `orders/shard-04.jsonl` unchanged, `orders/shard-06.jsonl` unchanged from failure state, `orders/shard-15.jsonl` unchanged | `8c525937d96f857ac697fe8b346e25000b8c4cef813238a54ad2539be7284a99` | 5 |
+| v1 | `orders/shard-02.jsonl` (`3c54e50c...29a608`), `orders/shard-03.jsonl` (`35dffa08...92be9e`), `orders/shard-12.jsonl` (`daa16096...13556d`) | `30bd66a4b9f2a123cc9b75fd99befdb9e856448cf167ec04c32b8f62db6d7095` | 4 |
+| quality failure staged/quarantine payload | `orders/shard-02.jsonl` unchanged, `orders/shard-03.jsonl` (`624d4c6b...11f877`), `orders/shard-12.jsonl` unchanged, `orders/shard-15.jsonl` (`9ef09400...0b5b4c`) | `619f1d46ceeff69cee57efdac728621af37958bb68777ee5dee8e4e718c59b66` | 5 (rejected) |
+| v2 recovered | `orders/shard-02.jsonl` unchanged, `orders/shard-03.jsonl` unchanged from failure state, `orders/shard-12.jsonl` unchanged, `orders/shard-15.jsonl` (`287c3542...162154`) | `64d7938ac605a41b0af240523ecc21dc9555bbdf1e07d985242333c553c90cf5` | 5 |
 
 The quarantine commit lives on `quarantine@quarantine-out` under
 `.quarantine`; stripping the `.quarantine/` prefix yields the staged payload
@@ -655,12 +656,12 @@ tree digest above.
 | Check | Expected |
 | --- | --- |
 | Connector schema change | Run `state: failed`, `error.code: schema_changed`, `retryable: false`, empty `targetCommit`; checkpoint head unchanged; no downstream job/branch move. |
-| Connector reset recovery | Reset returns empty checkpoint head/manifest and records reset history; next run succeeds as fresh baseline with new raw tree digest `c40f7663...` and 4 rows. |
-| Incremental raw run | Quality-failure state run succeeds with 2 rows (1 added, 1 modified) and raw tree digest `389cc3ca...`; recovery state run succeeds with 1 modified row and raw tree digest `bcb8ee45...`. |
-| Failed quality job | `state: failure`; `quality.state: "quarantined"`, `passed: false`, `quarantined: true`; `failedChecks` includes `orders-quality`; logs include `check_orders: orderId=1005 amount_not_positive (0 <= 0)` and `check_orders: FAILED with 1 error(s)`; quarantine commit on `quarantine@quarantine-out` with payload digest `c40c8d36...`; `curate@candidate` and `curate@master` unchanged; `recovery.failure.category: "quality_rejected"`, `recovery.promotion.status: "blocked"` with `quality_rejected` reason. |
+| Connector reset recovery | Reset returns empty checkpoint head/manifest and records reset history; next run succeeds as fresh baseline with new raw tree digest `0b08cd7e...` and 4 rows. |
+| Incremental raw run | Quality-failure state run succeeds with 2 rows (1 added, 1 modified) and raw tree digest `358d535d...`; recovery state run succeeds with 1 modified row and raw tree digest `966a2c79...`. |
+| Failed quality job | `state: failure`; `quality.state: "quarantined"`, `passed: false`, `quarantined: true`; `failedChecks` includes `orders-quality`; logs include `check_orders: orderId=1005 amount_not_positive (0 <= 0)` and `check_orders: FAILED with 1 error(s)`; quarantine commit on `quarantine@quarantine-out` with payload digest `619f1d46...`; `curate@candidate` and `curate@master` unchanged; `recovery.failure.category: "quality_rejected"`, `recovery.promotion.status: "blocked"` with `quality_rejected` reason. |
 | Quarantine contract check | `contract check quarantine@quarantine-out --contract orders-curated --path '.quarantine/orders/*.jsonl' --json` reports `outcome: "fail"`, `complete: true`, schema check `failed`, `schema_constraint_violation` on `amountCents`. |
 | Passing quality and contract | Recovered `curate` job `state: success`; quality report checks pass; contract check on `curate@candidate` reports `pass`, `complete: true`, `gaps: []`, format/schema/compatibility/expectations passed, drift skipped, `profile.records: 5`; contract hash `8c06739d...f883d`. |
-| Promotion | Plan `applyable: true`, `blocking: []`, `expectedDestinationHead` v1, `resultRevision` v2, `validation.outcome: "passed"`; apply `status: "completed"`, `result.applied: true`, `result.branchMoved: true`, prior head v1, resulting head/resultRevision v2; audit inspect/list show the record; `curate@master` tree digest `8c525937...`. |
+| Promotion | Plan `applyable: true`, `blocking: []`, `expectedDestinationHead` v1, `resultRevision` v2, `validation.outcome: "passed"`; apply `status: "completed"`, `result.applied: true`, `result.branchMoved: true`, prior head v1, resulting head/resultRevision v2; audit inspect/list show the record; `curate@master` tree digest `64d7938a...`. |
 
 ### 7.4 Proposed expected-outcomes manifest
 
@@ -679,32 +680,32 @@ values above in stable JSON, for example:
   },
   "states": {
     "v1": {
-      "rawTreeSha256": "89118c3e1482ccc3c0eda758fb0d1b0f8f1d8e85d8bf3ebf768d6a90204f0ce3",
-      "rawManifestSha256": "584f3024ae9a803443cfb9e08bb62c4ad3476924d6d4122059ed0f792b7107ec",
-      "curatedTreeSha256": "45b83d3a69029ea1343dfa57b5e6dbb1f1cf4f7678969f6eeb904fd58af467d9"
+      "rawTreeSha256": "74b2c678cf96809a25a5585aaafd85e3dd5af2ebaa3d59e5bf3b990af76c13ed",
+      "rawManifestSha256": "1aac44caa7fab24d54faa62c0bf5ce38ca6872cc4fc9ce2e6b7b179e8d908bcf",
+      "curatedTreeSha256": "30bd66a4b9f2a123cc9b75fd99befdb9e856448cf167ec04c32b8f62db6d7095"
     },
     "schemaChange": {
-      "rawTreeSha256": "c40f766346d9d8db36ccad17cced11f0d1ab93847ffcf4ded191059a23224eb6",
-      "rawManifestSha256": "67f1d1a670b2165a86f0464b3bf88e9de5ceac32ba2bed12873f324ba9ef0632",
+      "rawTreeSha256": "0b08cd7e4ad657a43221c4c8b30b003e2ef96d25613cf35db163b9a1086de6f2",
+      "rawManifestSha256": "4c65a451d8b618b81daed71603599876540329e90071374575a22ec10bc0342d",
       "schemaFingerprint": "efdfbe8a04c9493ca1f9d4d04258277f82e2fc3021093ac01ae914d3db77c6c8"
     },
     "qualityFailure": {
-      "rawTreeSha256": "389cc3ca17e4cc2fdc166a646375702f99d2e3e695e2091275953fc34511af7e",
-      "stagedTreeSha256": "c40c8d360e854d606264209c245d5fb7e2d48e9c3815d1c6a62fbddeb142e195",
+      "rawTreeSha256": "358d535da32355310370ba9d4fb854f05c7993c6dac274682d132abc132e3cd1",
+      "stagedTreeSha256": "619f1d46ceeff69cee57efdac728621af37958bb68777ee5dee8e4e718c59b66",
       "failedOrderId": 1005,
       "failureReason": "amount_not_positive",
       "failureLine": "check_orders: orderId=1005 amount_not_positive (0 <= 0)"
     },
     "recovered": {
-      "rawTreeSha256": "bcb8ee4504834f5a89e7fd590adc29c4201e38958d11162ceea4cf41d3978b0f",
-      "curatedTreeSha256": "8c525937d96f857ac697fe8b346e25000b8c4cef813238a54ad2539be7284a99"
+      "rawTreeSha256": "966a2c798f7eb547d0b4cd70509c9d2e490faa81734f83835e735bceb1cd9d08",
+      "curatedTreeSha256": "64d7938ac605a41b0af240523ecc21dc9555bbdf1e07d985242333c553c90cf5"
     }
   },
   "quarantine": {
     "repository": "quarantine",
     "branch": "quarantine-out",
     "pathPrefix": ".quarantine",
-    "payloadTreeSha256": "c40c8d360e854d606264209c245d5fb7e2d48e9c3815d1c6a62fbddeb142e195"
+    "payloadTreeSha256": "619f1d46ceeff69cee57efdac728621af37958bb68777ee5dee8e4e718c59b66"
   }
 }
 ```
@@ -773,9 +774,9 @@ expected optional raw tree digests are:
 
 | State | Optional S3 raw tree SHA-256 |
 | --- | --- |
-| v1 | `a11eabf947d1ad81bde4568f90baf579825f7e7d0f3221031bb65f23c045bd36` |
-| quality failure | `e132efd8df89526d700a4c85002280a5a2709b6ee6af154503780f7893382c71` |
-| recovered | `4dd2b3fc68c008fb25e7e7a23e0fe8bbe54af2e594714b9ad78b2b806ceac74e` |
+| v1 | `f79204c09770283ca42896d6fb287cfc9dba9115ff649735be9fe6c39f0f98b0` |
+| quality failure | `c0e52350393c26bb83c933e6b64454e57c82bfd13a182e01ddbb1841e6c45f5d` |
+| recovered | `f3e18b034952cdb3a82dc8169a69139c62e062d7aa760de1e4dc236b53fd26bb` |
 
 Curated tree digests, curated record content, quality reports, contract
 reports, and promotion semantics are identical to the PostgreSQL profile.
