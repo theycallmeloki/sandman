@@ -18,11 +18,13 @@ The promotion/quality/recovery fixtures and the immutable revision-assessment
 fixtures are ordinary Go tests in the root and focused packages
 (`internal/quality`, `internal/jobs`, `internal/promotion`, `internal/assessment`). Every fixture
 name states its behavior or invariant; `make test-promotion-quality-recovery`
-selects the promotion, quality, recovery, and zero-datum fixtures via an
-explicit bounded behavior-name regex in `Makefile`, and
+selects the promotion, quality, recovery, and zero-datum fixtures via the
+`promotion-quality-recovery` behavioral group in
+`scripts/test-inventory/selectors.json`, and
 `make test-revision-assessment-surfaces` selects the revision-assessment
 persistence/classification, promotion/destination-policy, and operator/SDK
-surface fixtures. `make qualify-promotion-quality` aggregates both bounded
+surface fixtures via the `revision-assessment-surfaces` group.
+`make qualify-promotion-quality` aggregates both bounded
 suites. They do not require Docker, Kubernetes, network access, or external
 services. `-count=1` defeats the test cache, so a cached pass cannot hide a
 regression.
@@ -44,23 +46,14 @@ make qualify-promotion-quality
 
 # Promotion, quality, and recovery permanent fixtures
 make test-promotion-quality-recovery
-# equivalent direct invocation (bounded, deterministic, in-process):
-CGO_ENABLED=0 scripts/run-selected-tests go test -count=1 -timeout 5m \
-  -run '^(TestPromotionProducerEligibility|TestPromotionQualityEvidence|TestBackupSemanticConsistency|TestZeroDatumQuality|TestJobOutcome|TestPartialFailureQualityEvaluation|TestUploadCompletion|TestDeadlineCancellationPrecedence|TestManagedOutputCommitLifecycle)' \
-  . ./internal/quality ./internal/jobs
-CGO_ENABLED=0 scripts/run-selected-tests go test -count=1 -timeout 5m \
-  -run '^(TestPromotionManagedDisposition|TestPromotionManualRevisionRemainsPromotable|TestProducerDeletionCannotBypassPromotionValidation|TestProducerDispositionPromotionInvariant|TestProducerDispositionBackfill|TestProducerDispositionUnknownFailsClosed|TestProducerDispositionRejectNewerSchemaAndMigrationFamily|TestDispositionLifecycle|TestProducerDispositionRestartRecoveryIdempotent|TestProducerDispositionStartupRecoverySkipsLegacyClosedOutputs|TestProducerDispositionDeleteJobGuardAndStateRoot|TestProducerDispositionSurvivesJobDirRemoval|TestPromotionAssessmentModelDispositionPrecedenceAndDeletion)' \
-  .
-CGO_ENABLED=0 scripts/run-selected-tests go test -count=1 -timeout 5m \
-  -run '^(TestEvaluateDispositionGateMatrix|TestEvaluateProducerEligibilityDispositionIntegration|TestEvaluateProducerEligibilityMatrix)' \
-  ./internal/promotion
+# equivalent direct invocation (bounded, deterministic, in-process; resolves the
+# behavioral group and exact identities from scripts/test-inventory/selectors.json):
+GO=go scripts/run-test-group promotion-quality-recovery
 
 # Revision-assessment persistence/classification, promotion/destination-policy,
 # and operator/SDK surfaces
 make test-revision-assessment-surfaces
-CGO_ENABLED=0 go test -count=1 -timeout 5m \
-  -run '^(TestRevisionAssessment.*|TestJobInspectRevisionAssessmentCLI|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$' \
-  . ./internal/assessment ./internal/promotion ./internal/cli ./client
+GO=go scripts/run-test-group revision-assessment-surfaces
 
 # Broader existing suites covering the same contracts
 CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestBackup' .
@@ -125,9 +118,10 @@ therefore `make qualify-promotion-quality`):
 | Job inspect, explain job, and explain commit expose bounded persisted/legacy/absent/external/aggregate assessment summaries without silently substituting a derived decision for a referenced missing/corrupt/mismatched record. | `TestRevisionAssessmentInspectExplainPersisted`, `TestRevisionAssessmentInspectExplainLegacyAbsenceAndUnavailable`, `TestRevisionAssessmentExplainCommitExternalAndAggregate` | `assessment_surfaces_test.go` |
 | CLI and Go SDK render the additive assessment summary JSON shape, human absence line, and redact credential-shaped sentinel values in assessment reasons/messages. | `TestJobInspectRevisionAssessmentCLI`, `TestRevisionAssessmentCLIRedaction`, `TestRevisionAssessmentSummaryJSONShape` | `internal/cli/assessment_test.go`, `client/assessment_test.go` |
 
-`make test-revision-assessment-surfaces` matches `TestRevisionAssessment.*`,
-`TestJobInspectRevisionAssessmentCLI`, and the listed promotion/destination-policy
-names, so every fixture in the tables above is selected by that bounded gate.
+`make test-revision-assessment-surfaces` selects the `revision-assessment-surfaces`
+behavioral group's exact `TestRevisionAssessment*`, `TestJobInspectRevisionAssessmentCLI`,
+and listed promotion/destination-policy identities, so every fixture in the
+tables above is selected by that bounded gate.
 
 ## Boundaries
 

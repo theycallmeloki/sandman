@@ -22,9 +22,9 @@ authoritative for gate commands, failure labels, and CI/release wiring.
 | Gate | Make target | Underlying bounded command | Failure label / evidence |
 |---|---|---|---|
 | Lifecycle/state docs policy | `make check-lifecycle-docs-policy` | `scripts/check-lifecycle-docs-policy.sh` (static doc/link checks plus targeted Go sync guards) | `lifecycle-docs-policy: FAIL: ...` naming the missing doc/link/anchor or failing guard |
-| Historical-execution cross-feature fixtures | `make test-historical-execution` | bounded behavior-name selector in `Makefile` across `. ./internal/watch ./internal/cache` (24 selected tests; `CGO_ENABLED=0 scripts/run-selected-tests go test -count=1 -timeout 5m -run '^(...)$'` with the exact pattern in `Makefile`) | failing behavior test name names the interaction/invariant |
-| Promotion, quality, recovery, and producer-disposition fixtures | `make test-promotion-quality-recovery` | three bounded `CGO_ENABLED=0 scripts/run-selected-tests go test -count=1 -timeout 5m -run '...'` invocations: the existing promotion/quality/recovery selector over `. ./internal/quality ./internal/jobs`; producer-disposition promotion invariant matrix/lifecycle/legacy-backfill, managed deletion eligibility, manual-revision, and plan/apply parity tests over `.`; and disposition/promotion component matrices over `./internal/promotion` (94 selected tests; exact patterns in `Makefile`) | failing behavior test or assessment-invariant name names the contract |
-| Promotion-quality qualification (revision-assessment plus promotion/operator surfaces) | `make qualify-promotion-quality` | aggregate target: `make test-promotion-quality-recovery` plus bounded `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^(TestRevisionAssessment.*\|TestJobInspectRevisionAssessmentCLI\|TestPromotionEligibilityConsumesPersistedAssessment\|TestPromotionAssessmentFailClosed\|TestPromotionPlanProducerAssessmentFieldsJSONShape\|TestPromotionDestinationPolicyMatrix\|TestPromotionPersistedAssessmentQualityAnchorTamper\|TestDestinationPromotionPolicyMatrix\|TestPromotionAssessmentEligibilityMatrix)$' . ./internal/assessment ./internal/promotion ./internal/cli ./client` (assessment promotion/destination-policy and inspect/explain/promote-plan CLI/SDK surfaces; [promotion-quality-recovery-fixtures.md](promotion-quality-recovery-fixtures.md#revision-assessment-promotion-and-operator-surfaces)) | failing `TestPromotion...`, `TestRevisionAssessment...`, `TestBackupSemanticConsistency...`, `TestDeadlineCancellationPrecedence...`, or `TestPromotionDestinationPolicyMatrix`/`TestDestinationPromotionPolicyMatrix` name names the contract/surface |
+| Historical-execution cross-feature fixtures | `make test-historical-execution` | `scripts/run-test-group historical-execution` reads the `historical-execution` behavioral group in `scripts/test-inventory/selectors.json` across `. ./internal/watch ./internal/cache` (24 selected tests; declared identities are verified before execution through `scripts/run-selected-tests`) | failing behavior test name names the interaction/invariant |
+| Promotion, quality, recovery, and producer-disposition fixtures | `make test-promotion-quality-recovery` | `scripts/run-test-group promotion-quality-recovery` reads the `promotion-quality-recovery` behavioral group in `scripts/test-inventory/selectors.json`: promotion/quality/recovery over `. ./internal/quality ./internal/jobs`; producer-disposition lifecycle/backfill/parity over `.`; and disposition/promotion component matrices over `./internal/promotion` (70 selected tests; each declared identity is verified before execution through `scripts/run-selected-tests`) | failing behavior test or assessment-invariant name names the contract |
+| Promotion-quality qualification (revision-assessment plus promotion/operator surfaces) | `make qualify-promotion-quality` | aggregate target: `make test-promotion-quality-recovery` plus `make test-revision-assessment-surfaces` (`scripts/run-test-group revision-assessment-surfaces`, the `revision-assessment-surfaces` behavioral group in `scripts/test-inventory/selectors.json`; 24 selected tests covering assessment promotion/destination-policy and inspect/explain/promote-plan CLI/SDK surfaces; [promotion-quality-recovery-fixtures.md](promotion-quality-recovery-fixtures.md#revision-assessment-promotion-and-operator-surfaces)) | failing `TestPromotion...`, `TestRevisionAssessment...`, `TestBackupSemanticConsistency...`, `TestDeadlineCancellationPrecedence...`, or `TestPromotionDestinationPolicyMatrix`/`TestDestinationPromotionPolicyMatrix` name names the contract/surface |
 | Consistency qualification (deep-check, backup properties, compatibility, released-binary self-test, qualification benchmark) | `make qualify-consistency` | aggregate target: `make test-deep-check test-backup-properties test-compatibility test-compatibility-binary benchmark-qualification` (`benchmark-qualification` depends on `benchmark-budgets`; `make test-workflow-invariants` runs separately in release qualification and publishing) | failing make target/test name and non-zero exit |
 | Deep-check consistency fixtures | `make test-deep-check` | bounded tests in `./internal/consistency` (`TestPerCheckViolations`, `TestDefaultDoesNotHashAndVerifyBlobsDoes`, `TestAllowancesAndInFlight`, `TestScopesAndErrors`, `TestExplicitJobDeletionAndBackupAllowances`, `TestBoundsAndDeterminism`), `TestDeepCheckAPIContractAndReadOnly` in `.`, `TestCheckDeepCLIContract` in `./internal/cli`, and `TestRunDrillDeepValid`/`TestRunDrillDeepViolationAndSkipRecordCheck` in `./internal/backup`, each `-count=1 -timeout 5m` | failing `TestPerCheck...`/`TestDeepCheck...`/`TestCheckDeep...`/`TestRunDrillDeep...` name names the contract |
 | Backup property and fault-injection fixtures | `make test-backup-properties` | bounded tests in `.` (`TestBackupConcurrentWritesRestoreProperty`, capture barrier/all-roots/backfill/archive/reverse-reference/restored-daemon properties, and `TestPersistenceFault*`) plus `TestSemanticVerifier*`/`TestCapturePlanOrdersDependentsBeforeTargets` in `./internal/backup`, each `-count=1 -timeout 5m` | failing property/fault test name names the concurrent backup, restore, or boundary invariant |
@@ -34,7 +34,7 @@ authoritative for gate commands, failure labels, and CI/release wiring.
 | JSON output contracts | `make test-json-contracts` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run 'JSONContract' . ./client ./internal/cli ./internal/project` | failing contract test name and package |
 | Dataset contract and drift fixtures | `make test-contracts` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestDatasetContractFixture' . ./internal/contracts` (`testdata/contracts/expected-outcomes.json`, [dataset-contracts.md](../guides/dataset-contracts.md)) | failing `TestDatasetContractFixture...` name names the parse/conformance/compatibility/drift/API case |
 | Architecture boundaries | `make test-architecture` | `CGO_ENABLED=0 go test -count=1 -timeout 5m -run '^TestArchitectureBoundary' .` | forbidden import / internal package independence / root helper re-accumulation / mutable package state offender |
-| Mixed-version compatibility matrix | `make test-compatibility` | `go test -count=1 -timeout 5m -run '^TestCompatibilityMatrix' .` (old/new CLI/daemon/worker wire contracts, state/backup fixtures, expected outcomes in `testdata/compatibility/expected-outcomes.json`) | failing matrix or compatibility contract test name |
+| Mixed-version compatibility matrix | `make test-compatibility` | `scripts/run-test-group compatibility` (the `compatibility` behavioral group in `scripts/test-inventory/selectors.json`; old/new CLI/daemon/worker wire contracts, state/backup fixtures, expected outcomes in `testdata/compatibility/expected-outcomes.json`; declared identities verified before execution through `scripts/run-selected-tests`) | failing matrix or compatibility contract test name |
 | Compatibility harness library self-test | `make test-compatibility-lib` | `scripts/compat-matrix-lib-test.sh` and `scripts/compat-matrix-lib-components-test.sh` hermetic seam/component tests for the extracted `scripts/lib/compat/*` libraries (common, results, artifacts, environment, scenarios) and `scripts/compat-matrix.sh` orchestration wiring (local `file://` assets, stub processes/servers/Docker; no network/Docker/Go; also run first by `scripts/compat-matrix-test.sh`) | failing library seam/component assertion (JSON/escaping, artifact fixture/checksum/cache/tamper failure matrix, result schema/truncation, stub daemon/worker/HTTP/polling/cleanup, Docker preflight, scenario inventory/wiring) |
 | Released-binary compatibility harness self-test | `make test-compatibility-binary` | `scripts/compat-matrix-test.sh` offline deterministic self-test (runs the extracted-library seam/component tests, release-discovery/selection, and verified-combinations self-tests first; then fake release assets and stub binaries exercise download verification, lifecycle, active-job cases, and result JSON; no network/Docker) | failing harness/library/report/staging/workflow-config self-test assertion and explicit case/lifecycle result |
 | Verified-combinations report self-test | `make test-compatibility-report` | `scripts/compat-verified-combinations-test.sh` offline deterministic self-test for `scripts/compat-verified-combinations.sh`, `scripts/compat-release-stage.sh`, summary/publication shape, and release/nightly workflow configuration using mock release metadata and `file://` assets (no GitHub network or Docker) | failing report generation/validation, failed/missing fail-closed or active-job mismatch, staging fail-closed, summary/publication shape, or workflow wiring assertion |
@@ -54,7 +54,13 @@ nightly, and release workflows runs through `scripts/run-selected-tests`
 wrapper lists the selection with `go test -list` first and fails closed with
 `run-selected-tests: FAIL: ... selected zero tests` (or `zero benchmarks`)
 before executing tests when a selector matches nothing, so a renamed or
-mistyped required test group cannot pass as an empty run. The "Underlying
+mistyped required test group cannot pass as an empty run. The promotion,
+consistency, compatibility, and historical Make gates route through
+`scripts/run-test-group`, which resolves a named behavioral group from
+`scripts/test-inventory/selectors.json`, verifies every declared test and
+benchmark identity exists in the live tree (failing closed before execution
+when an identity was removed, renamed, or left undeclared), then executes the
+generated selection through `scripts/run-selected-tests`. The "Underlying
 bounded command" column shows the command whose selection is guarded.
 
 ## Release-critical guarantee matrix
@@ -69,9 +75,11 @@ mandatory test disappears from the live tree (removed or renamed), is omitted
 from its owning selector, or if the guarantee manifest is missing, malformed,
 empty, or references an unknown selector. `scripts/testinventory/guarantee_selection_test.go`
 (`make test-test-inventory`) additionally proves the guarantee manifest, Make
-recipe patterns, `scripts/run-selected-tests` guarding, and committed
-inventory baseline agree; `scripts/run-selected-tests` then fails closed if a
-gate selector matches zero tests before executing any test.
+recipe behavioral groups, `scripts/run-selected-tests` guarding, and committed
+inventory baseline agree; `scripts/run-test-group` fails closed before
+execution when any declared group identity is omitted or renamed, and
+`scripts/run-selected-tests` then fails closed if a gate selector matches zero
+tests before executing any test.
 
 | Guarantee | Mandatory tests (package::test) | Owning selector / gate | Enforcement wiring |
 |---|---|---|---|
@@ -85,7 +93,7 @@ gate selector matches zero tests before executing any test.
 Guarantee IDs, descriptions, owning selectors, gates, and mandatory test
 identities live only in `scripts/test-inventory/guarantees.json`; this table
 mirrors that manifest for readers. When a mandatory test is intentionally
-moved or renamed, update the test, the owning selector regex in `Makefile`,
+moved or renamed, update the test, the owning behavioral group and selector in
 `scripts/test-inventory/selectors.json`, run `scripts/check-test-inventory
 --update` for the baseline, and update the guarantee manifest in the same
 change; the guard refuses to update while a guarantee is uncovered.
@@ -196,12 +204,13 @@ the required PR status check remains `correctness` in
 `.github/workflows/go.yml`.
 
 `make test-historical-execution` and `make test-promotion-quality-recovery`
-use explicit bounded behavior-name regexes in `Makefile` (not broad prefixes),
-so adding a required fixture means adding its behavior name to the selector.
-`make test-revision-assessment-surfaces` is likewise an explicit bounded regex
-over the assessment promotion/destination-policy and inspect/explain/CLI/SDK
-tests; `make qualify-promotion-quality` aggregates both existing targets
-without duplicating their definitions.
+use named behavioral groups in `scripts/test-inventory/selectors.json` (not
+broad prefixes), so adding a required fixture means adding its exact package
+and behavior name to the owning group. `make test-revision-assessment-surfaces`
+is likewise an explicit behavioral group over the assessment
+promotion/destination-policy and inspect/explain/CLI/SDK tests;
+`make qualify-promotion-quality` aggregates both existing targets without
+duplicating their definitions.
 
 ## Release-check command
 
@@ -516,10 +525,12 @@ Latency expectations:
 
 - Follow the make target's explicit selector: the historical-execution,
   promotion-quality-recovery, revision-assessment-surfaces, deep-check,
-  backup-properties, workflow-invariants, and JSON/architecture/compatibility
-  targets each use an explicit bounded regex in `Makefile`. Add a new test's
-  behavior name to the owning target's regex rather than scanning the full
-  suite. When the test is mandatory for a release-critical guarantee, also add
+  backup-properties, and compatibility targets use named behavioral groups in
+  `scripts/test-inventory/selectors.json` via `scripts/run-test-group`; the
+  workflow-invariants and JSON/architecture targets use explicit bounded
+  regexes in `Makefile`. Add a new test's exact package and behavior name to
+  the owning group (or regex) rather than scanning the full suite. When the
+  test is mandatory for a release-critical guarantee, also add
   its package and behavior identity to `scripts/test-inventory/guarantees.json`
   and the guarantee matrix above; `make check-test-inventory` fails closed if
   a mandatory test is omitted, removed, or renamed. `make qualify-promotion-quality` and `make qualify-consistency`

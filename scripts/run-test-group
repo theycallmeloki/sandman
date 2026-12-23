@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Run a named behavioral test group from scripts/test-inventory/selectors.json.
+#
+# Usage:
+#   scripts/run-test-group <group-id>
+#
+# The selector manifest owns the exact test and benchmark identities for each
+# group. This wrapper resolves the group through scripts/testinventory, which
+# verifies every declared identity exists in the live tree, fails closed if a
+# required test or benchmark was removed, renamed, or left undeclared, and
+# executes the generated selection through scripts/run-selected-tests so the
+# zero-selection guard still applies. Make targets stay free of long
+# hand-maintained -run regexes.
+set -euo pipefail
+
+cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [ -d "${HOME}/.local/bin" ]; then
+  PATH="${HOME}/.local/bin:${PATH}"
+  export PATH
+fi
+: "${GOTOOLCHAIN:=go1.26.5}"
+export GOTOOLCHAIN
+
+if [ "$#" -ne 1 ]; then
+  sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  exit 2
+fi
+
+exec "${GO:-go}" run ./scripts/testinventory --run-group "$1" --go "${GO:-go}"

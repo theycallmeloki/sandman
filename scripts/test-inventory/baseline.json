@@ -2,6 +2,18 @@
   "schemaVersion": 1,
   "kind": "sandman-selected-test-inventory-baseline",
   "selectors": {
+    "compatibility": {
+      "tests": [
+        ".::TestCompatibilityMatrixExpectedOutcomes",
+        ".::TestCompatibilityMatrixMixedHostRegistrationAndWorkerToken",
+        ".::TestCompatibilityMatrixMixedWorkerDaemonWireContracts",
+        ".::TestCompatibilityMatrixNewCLIAgainstOldDaemonCapabilities",
+        ".::TestCompatibilityMatrixOldCLIHTTPEndpointsAndBodiesAcceptedByCurrentDaemon",
+        ".::TestCompatibilityMatrixOldCLITextHandshakeWithCurrentDaemon",
+        ".::TestCompatibilityMatrixWorkerTokenIsAdditiveHeader"
+      ],
+      "benchmarks": []
+    },
     "consistency-qualification": {
       "tests": [
         "./internal/backup::TestCapturePlanOrdersDependentsBeforeTargets",

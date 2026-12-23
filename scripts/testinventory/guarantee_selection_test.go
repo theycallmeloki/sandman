@@ -73,37 +73,48 @@ func TestPromotionQualityGuaranteeSelection(t *testing.T) {
 			recipe = makefileTargetRecipe(t, string(makefile), target)
 			recipes[target] = recipe
 		}
-		if !strings.Contains(recipe, "scripts/run-selected-tests") {
-			t.Fatalf("make %s is not guarded by scripts/run-selected-tests", target)
+		if strings.Contains(recipe, "-run '") {
+			t.Fatalf("make %s still embeds a hand-maintained -run selector: %s", target, recipe)
 		}
-		patterns := makefileRunPatterns(t, recipe)
-		compiled := make([]*regexp.Regexp, 0, len(patterns))
-		for _, pattern := range patterns {
-			re, err := regexp.Compile(pattern)
-			if err != nil {
-				t.Fatalf("compile Makefile selector %q: %v", pattern, err)
-			}
-			compiled = append(compiled, re)
+		groupIDs := makefileGroupIDs(t, recipe)
+		if len(groupIDs) == 0 {
+			t.Fatalf("make %s must select a named group through scripts/run-test-group", target)
 		}
-		for _, testIdentity := range g.Tests {
-			_, name, err := splitIdentity(testIdentity)
-			if err != nil {
-				t.Fatalf("guarantee %q: %v", g.ID, err)
-			}
-			selected := false
-			for _, re := range compiled {
-				if re.MatchString(name) {
-					selected = true
-					break
+		selectorGroups := map[string]struct{}{}
+		for _, sel := range man.Selectors {
+			if sel.ID == g.Selector {
+				for _, groupID := range sel.After.Groups {
+					selectorGroups[groupID] = struct{}{}
 				}
 			}
-			if !selected {
-				t.Fatalf("make %s selector does not match required regression %s", target, testIdentity)
+		}
+		gateTests := map[string]struct{}{}
+		for _, groupID := range groupIDs {
+			if _, ok := selectorGroups[groupID]; !ok {
+				t.Fatalf("make %s group %q is not referenced by owning selector %q", target, groupID, g.Selector)
+			}
+			for _, testIdentity := range groupTestIdentities(t, man, groupID) {
+				gateTests[testIdentity] = struct{}{}
+			}
+		}
+		for _, testIdentity := range g.Tests {
+			if _, ok := gateTests[testIdentity]; !ok {
+				t.Fatalf("make %s group selector does not include required regression %s", target, testIdentity)
 			}
 			if !baselineContains(t, root, g.Selector, testIdentity) {
 				t.Fatalf("%s inventory baseline is missing %s", g.Selector, testIdentity)
 			}
 		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "scripts", "run-test-group")); err != nil {
+		t.Fatalf("scripts/run-test-group is missing: %v", err)
+	}
+	runnerSource, err := os.ReadFile(filepath.Join(root, "scripts", "testinventory", "group_runner.go"))
+	if err != nil {
+		t.Fatalf("read group runner: %v", err)
+	}
+	if !strings.Contains(string(runnerSource), "scripts") || !strings.Contains(string(runnerSource), "run-selected-tests") {
+		t.Fatalf("group runner does not route execution through scripts/run-selected-tests")
 	}
 }
 
@@ -133,17 +144,37 @@ func makefileTargetRecipe(t *testing.T, makefile, target string) string {
 	return strings.Join(recipe, "\n")
 }
 
-func makefileRunPatterns(t *testing.T, recipe string) []string {
+func makefileGroupIDs(t *testing.T, recipe string) []string {
 	t.Helper()
-	matches := regexp.MustCompile(`-run '([^']+)'`).FindAllStringSubmatch(recipe, -1)
-	if len(matches) == 0 {
-		t.Fatalf("recipe has no -run selector: %s", recipe)
-	}
-	patterns := make([]string, 0, len(matches))
+	matches := regexp.MustCompile(`scripts/run-test-group\s+([a-z0-9_.-]+)`).FindAllStringSubmatch(recipe, -1)
+	groups := make([]string, 0, len(matches))
 	for _, m := range matches {
-		patterns = append(patterns, m[1])
+		groups = append(groups, m[1])
 	}
-	return patterns
+	return groups
+}
+
+func groupTestIdentities(t *testing.T, man *manifest, groupID string) []string {
+	t.Helper()
+	var ids []string
+	found := false
+	for _, g := range man.Groups {
+		if g.ID != groupID {
+			continue
+		}
+		found = true
+		for _, c := range g.Clauses {
+			for pkg, names := range c.Tests {
+				for _, name := range names {
+					ids = append(ids, identity(pkg, name))
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("selector manifest has no group %q", groupID)
+	}
+	return ids
 }
 
 func baselineContains(t *testing.T, root, selector, testIdentity string) bool {

@@ -25,6 +25,7 @@ type manifest struct {
 	SchemaVersion int               `json:"schemaVersion"`
 	Kind          string            `json:"kind"`
 	Renames       map[string]string `json:"renames"`
+	Groups        []groupSpec       `json:"groups,omitempty"`
 	Selectors     []selectorSpec    `json:"selectors"`
 }
 
@@ -36,7 +37,24 @@ type selectorSpec struct {
 
 type selectorExpr struct {
 	Selector string   `json:"selector"`
-	Clauses  []clause `json:"clauses"`
+	Clauses  []clause `json:"clauses,omitempty"`
+	Groups   []string `json:"groups,omitempty"`
+}
+
+// groupSpec is a stable, named behavioral test group. Its clauses declare the
+// exact test and benchmark identities to run per package; the manifest-driven
+// runner derives the Go -run/-bench patterns from those declarations instead
+// of keeping long hand-maintained regexes in the Makefile.
+type groupSpec struct {
+	ID          string        `json:"id"`
+	Description string        `json:"description"`
+	Clauses     []groupClause `json:"clauses"`
+}
+
+type groupClause struct {
+	Packages   []string            `json:"packages"`
+	Tests      map[string][]string `json:"tests,omitempty"`
+	Benchmarks map[string][]string `json:"benchmarks,omitempty"`
 }
 
 type clause struct {
@@ -81,13 +99,14 @@ type universe struct {
 }
 
 type packageUniverse struct {
-	pkg              string
-	rawTests         []string
-	rawBenchmarks    []string
-	rawToCanonical   map[string]string
-	canonicalTests   []string
-	canonicalBench   []string
-	canonicalTestSet map[string]struct{}
+	pkg               string
+	rawTests          []string
+	rawBenchmarks     []string
+	rawToCanonical    map[string]string
+	canonicalTests    []string
+	canonicalBench    []string
+	canonicalTestSet  map[string]struct{}
+	canonicalBenchSet map[string]struct{}
 }
 
 type selection struct {
@@ -138,8 +157,9 @@ func execute(cfg config, stdout, stderr io.Writer) int {
 	}
 	var migrations []migrationFailure
 
+	groups := man.groupMap()
 	for _, sel := range selectors {
-		after, err := evaluate(sel.After, u, false)
+		after, err := evaluate(sel.After, u, groups, false)
 		if err != nil {
 			fmt.Fprintf(stderr, "test-inventory: selector %q: %v\n", sel.ID, err)
 			return 2
@@ -150,7 +170,7 @@ func execute(cfg config, stdout, stderr io.Writer) int {
 			benchmarks: after.benchmarks,
 		}
 		if sel.Before != nil {
-			before, err := evaluate(sel.Before, u, true)
+			before, err := evaluate(sel.Before, u, groups, true)
 			if err != nil {
 				fmt.Fprintf(stderr, "test-inventory: selector %q: %v\n", sel.ID, err)
 				return 2
@@ -463,6 +483,48 @@ func (m *manifest) validate() error {
 
 	seenIDs := map[string]struct{}{}
 	allPackages := map[string]struct{}{}
+	groupIDs := map[string]struct{}{}
+	for i := range m.Groups {
+		g := &m.Groups[i]
+		if !validSelectorID(g.ID) {
+			return fmt.Errorf("group #%d has invalid id %q", i, g.ID)
+		}
+		if _, dup := groupIDs[g.ID]; dup {
+			return fmt.Errorf("duplicate group id %q", g.ID)
+		}
+		groupIDs[g.ID] = struct{}{}
+		if strings.TrimSpace(g.Description) == "" {
+			return fmt.Errorf("group %q has an empty description", g.ID)
+		}
+		if len(g.Clauses) == 0 {
+			return fmt.Errorf("group %q has no clauses", g.ID)
+		}
+		for ci, c := range g.Clauses {
+			if len(c.Packages) == 0 {
+				return fmt.Errorf("group %q clause #%d has no packages", g.ID, ci)
+			}
+			clausePackages := map[string]struct{}{}
+			for _, pkg := range c.Packages {
+				if err := validatePackage(pkg); err != nil {
+					return fmt.Errorf("group %q clause #%d: %w", g.ID, ci, err)
+				}
+				if _, dup := clausePackages[pkg]; dup {
+					return fmt.Errorf("group %q clause #%d repeats package %q", g.ID, ci, pkg)
+				}
+				clausePackages[pkg] = struct{}{}
+				allPackages[pkg] = struct{}{}
+			}
+			if len(c.Tests) == 0 && len(c.Benchmarks) == 0 {
+				return fmt.Errorf("group %q clause #%d declares neither tests nor benchmarks", g.ID, ci)
+			}
+			if err := validateGroupNames(g.ID, ci, "tests", c.Tests, clausePackages, "test"); err != nil {
+				return err
+			}
+			if err := validateGroupNames(g.ID, ci, "benchmarks", c.Benchmarks, clausePackages, "benchmark"); err != nil {
+				return err
+			}
+		}
+	}
 	for i := range m.Selectors {
 		sel := &m.Selectors[i]
 		if !validSelectorID(sel.ID) {
@@ -475,11 +537,11 @@ func (m *manifest) validate() error {
 		if sel.After == nil {
 			return fmt.Errorf("selector %q is missing after", sel.ID)
 		}
-		if err := validateExpr(sel.ID, "after", sel.After, allPackages); err != nil {
+		if err := validateExpr(sel.ID, "after", sel.After, groupIDs, allPackages); err != nil {
 			return err
 		}
 		if sel.Before != nil {
-			if err := validateExpr(sel.ID, "before", sel.Before, allPackages); err != nil {
+			if err := validateExpr(sel.ID, "before", sel.Before, groupIDs, allPackages); err != nil {
 				return err
 			}
 		}
@@ -523,12 +585,48 @@ func (m *manifest) validate() error {
 	return nil
 }
 
-func validateExpr(selID, label string, expr *selectorExpr, allPackages map[string]struct{}) error {
+func validateGroupNames(groupID string, clauseIndex int, field string, entries map[string][]string, packages map[string]struct{}, wantKind string) error {
+	for pkg, names := range entries {
+		if _, ok := packages[pkg]; !ok {
+			return fmt.Errorf("group %q clause #%d %s package %q is not listed in clause packages", groupID, clauseIndex, field, pkg)
+		}
+		seen := map[string]struct{}{}
+		for _, name := range names {
+			if !isIdentifier(name) {
+				return fmt.Errorf("group %q clause #%d %s for %q has invalid name %q", groupID, clauseIndex, field, pkg, name)
+			}
+			kind, ok := nameKind(name)
+			if !ok || kind != wantKind {
+				return fmt.Errorf("group %q clause #%d %s for %q entry %q is not a %s", groupID, clauseIndex, field, pkg, name, wantKind)
+			}
+			if _, dup := seen[name]; dup {
+				return fmt.Errorf("group %q clause #%d %s for %q repeats %q", groupID, clauseIndex, field, pkg, name)
+			}
+			seen[name] = struct{}{}
+		}
+	}
+	return nil
+}
+
+func validateExpr(selID, label string, expr *selectorExpr, groupIDs map[string]struct{}, allPackages map[string]struct{}) error {
 	if strings.TrimSpace(expr.Selector) == "" {
 		return fmt.Errorf("selector %q %s has an empty selector label", selID, label)
 	}
-	if len(expr.Clauses) == 0 {
-		return fmt.Errorf("selector %q %s has no clauses", selID, label)
+	if len(expr.Clauses) == 0 && len(expr.Groups) == 0 {
+		return fmt.Errorf("selector %q %s has no clauses or groups", selID, label)
+	}
+	if label == "before" && len(expr.Groups) > 0 {
+		return fmt.Errorf("selector %q %s uses groups, which are only supported in after selectors", selID, label)
+	}
+	seenGroups := map[string]struct{}{}
+	for _, groupID := range expr.Groups {
+		if _, dup := seenGroups[groupID]; dup {
+			return fmt.Errorf("selector %q %s repeats group %q", selID, label, groupID)
+		}
+		seenGroups[groupID] = struct{}{}
+		if _, ok := groupIDs[groupID]; !ok {
+			return fmt.Errorf("selector %q %s references group %q not present in manifest", selID, label, groupID)
+		}
 	}
 	for i, c := range expr.Clauses {
 		if len(c.Packages) == 0 {
@@ -644,6 +742,13 @@ func (m *manifest) packages() []string {
 			return
 		}
 		for _, c := range expr.Clauses {
+			for _, pkg := range c.Packages {
+				set[pkg] = struct{}{}
+			}
+		}
+	}
+	for i := range m.Groups {
+		for _, c := range m.Groups[i].Clauses {
 			for _, pkg := range c.Packages {
 				set[pkg] = struct{}{}
 			}
@@ -779,6 +884,10 @@ func buildUniverse(root, goCmd string, packages []string, renames map[string]str
 			pu.rawToCanonical[raw] = canon
 		}
 		pu.canonicalBench = sortedMapKeys(canonBench)
+		pu.canonicalBenchSet = make(map[string]struct{}, len(canonBench))
+		for name := range canonBench {
+			pu.canonicalBenchSet[name] = struct{}{}
+		}
 		u.packages[pkg] = pu
 	}
 	return u, nil
@@ -833,7 +942,15 @@ func withEnv(env []string, key, value string) []string {
 	return append(out, prefix+value)
 }
 
-func evaluate(expr *selectorExpr, u *universe, raw bool) (*selection, error) {
+func (m *manifest) groupMap() map[string]*groupSpec {
+	groups := make(map[string]*groupSpec, len(m.Groups))
+	for i := range m.Groups {
+		groups[m.Groups[i].ID] = &m.Groups[i]
+	}
+	return groups
+}
+
+func evaluate(expr *selectorExpr, u *universe, groups map[string]*groupSpec, raw bool) (*selection, error) {
 	out := newSelection()
 	for ci, c := range expr.Clauses {
 		var runRe, benchRe *regexp.Regexp
@@ -890,6 +1007,38 @@ func evaluate(expr *selectorExpr, u *universe, raw bool) (*selection, error) {
 							out.benchmarks[identity(pkg, canon)] = struct{}{}
 						}
 					}
+				}
+			}
+		}
+	}
+	for _, groupID := range expr.Groups {
+		g, ok := groups[groupID]
+		if !ok {
+			return nil, fmt.Errorf("references unknown group %q", groupID)
+		}
+		for _, c := range g.Clauses {
+			for pkg, names := range c.Tests {
+				pu, ok := u.packages[pkg]
+				if !ok {
+					return nil, fmt.Errorf("group %q references package %q that was not listed", groupID, pkg)
+				}
+				for _, name := range names {
+					if _, exists := pu.canonicalTestSet[name]; !exists {
+						continue
+					}
+					out.tests[identity(pkg, name)] = struct{}{}
+				}
+			}
+			for pkg, names := range c.Benchmarks {
+				pu, ok := u.packages[pkg]
+				if !ok {
+					return nil, fmt.Errorf("group %q references package %q that was not listed", groupID, pkg)
+				}
+				for _, name := range names {
+					if _, exists := pu.canonicalBenchSet[name]; !exists {
+						continue
+					}
+					out.benchmarks[identity(pkg, name)] = struct{}{}
 				}
 			}
 		}

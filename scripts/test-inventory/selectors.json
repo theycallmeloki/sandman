@@ -2,141 +2,176 @@
   "schemaVersion": 1,
   "kind": "sandman-selected-test-inventory-selectors",
   "renames": {},
+  "groups": [
+    {
+      "id": "deep-check",
+      "description": "Bounded deep-check consistency fixtures: engine findings/allowances/bounds, API contract/read-only, CLI contract, and restore-drill --deep.",
+      "clauses": [
+        {
+          "packages": ["./internal/consistency"],
+          "tests": {
+            "./internal/consistency": ["TestAllowancesAndInFlight", "TestBoundsAndDeterminism", "TestDefaultDoesNotHashAndVerifyBlobsDoes", "TestExplicitJobDeletionAndBackupAllowances", "TestPerCheckViolations", "TestScopesAndErrors"]
+          }
+        },
+        {
+          "packages": ["."],
+          "tests": {
+            ".": ["TestDeepCheckAPIContractAndReadOnly"]
+          }
+        },
+        {
+          "packages": ["./internal/cli"],
+          "tests": {
+            "./internal/cli": ["TestCheckDeepCLIContract"]
+          }
+        },
+        {
+          "packages": ["./internal/backup"],
+          "tests": {
+            "./internal/backup": ["TestRunDrillDeepValid", "TestRunDrillDeepViolationAndSkipRecordCheck"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "backup-properties",
+      "description": "Concurrent backup/write/restore property and fault-injection fixtures plus restored-daemon validation.",
+      "clauses": [
+        {
+          "packages": ["."],
+          "tests": {
+            ".": ["TestBackupArchiveWalkToleratesVanishedEntries", "TestBackupBackfillCaptureLockAndStagingHygiene", "TestBackupCaptureAllRootsDetectMissingOrCorruptEntries", "TestBackupCaptureBarrierConcurrentWritesStayConsistent", "TestBackupConcurrentBackfillRewriteStaysConsistent", "TestBackupConcurrentWritesRestoreProperty", "TestBackupRestoreDaemonStartupReconcileServeReplay", "TestBackupReverseReferenceOrderPreventsJobDeliverySkew", "TestPersistenceFaultBackupInterruptedAndShortWrites", "TestPersistenceFaultBackupMetadataReadFailure", "TestPersistenceFaultMetadataReadFailure", "TestPersistenceFaultPartialWriteScratchIgnored", "TestPersistenceFaultTransactionStagingWriteAndRename", "TestPersistenceFaultTriggerLedgerWriteAndRename", "TestPersistenceFaultUnavailableJobsDirRecoversAfterRestart"]
+          }
+        },
+        {
+          "packages": ["./internal/backup"],
+          "tests": {
+            "./internal/backup": ["TestCapturePlanOrdersDependentsBeforeTargets", "TestSemanticVerifierAcceptsOrderedCaptureExtras", "TestSemanticVerifierAllowsLegitimateRetentionAndDeletion", "TestSemanticVerifierDetectsRandomizedReferenceCorruption", "TestSemanticVerifierDetectsReferenceCorruption", "TestSemanticVerifierRejectsPendingDeliveryAfterCommitDelete", "TestSemanticVerifierValidArchive", "TestSemanticVerifierValidatesDispositions"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "compatibility",
+      "description": "Mixed-version compatibility contract/matrix tests covering old/new CLI, daemon, worker wire contracts, state/backup fixtures, and expected outcomes.",
+      "clauses": [
+        {
+          "packages": ["."],
+          "tests": {
+            ".": ["TestCompatibilityMatrixExpectedOutcomes", "TestCompatibilityMatrixMixedHostRegistrationAndWorkerToken", "TestCompatibilityMatrixMixedWorkerDaemonWireContracts", "TestCompatibilityMatrixNewCLIAgainstOldDaemonCapabilities", "TestCompatibilityMatrixOldCLIHTTPEndpointsAndBodiesAcceptedByCurrentDaemon", "TestCompatibilityMatrixOldCLITextHandshakeWithCurrentDaemon", "TestCompatibilityMatrixWorkerTokenIsAdditiveHeader"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "benchmark-qualification",
+      "description": "Bounded qualification benchmark profile and transfer fault qualification scenarios.",
+      "clauses": [
+        {
+          "packages": ["."],
+          "tests": {
+            ".": ["TestTransferQualificationBackpressure", "TestTransferQualificationCacheReclamation", "TestTransferQualificationCancellation", "TestTransferQualificationDiskPressureRecovery", "TestTransferQualificationFairness", "TestTransferQualificationSlowNetwork", "TestTransferQualificationWorkerInterruption"]
+          }
+        },
+        {
+          "packages": ["."],
+          "benchmarks": {
+            ".": ["BenchmarkIndexQuery", "BenchmarkLargeObjectTransfer", "BenchmarkOperationsMatrix", "BenchmarkPublicationRecoveryIndexed", "BenchmarkRepositoryStartupIndexed", "BenchmarkSmallFileTransfer"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "historical-execution",
+      "description": "Permanent historical-execution reproduction fixtures and the cross-feature matrix, including watch/cache invariants.",
+      "clauses": [
+        {
+          "packages": [".", "./internal/cache", "./internal/watch"],
+          "tests": {
+            ".": ["TestBackfillBackupRestoreProgressCrossFeature", "TestBackfillCancelRestartIdempotentCrossFeature", "TestBackfillCrossJoinInputResolutionCrossFeature", "TestBackfillEgressIsolationCrossFeature", "TestBackfillEgressNeverTouchesLiveDestination", "TestBackfillFrozenVersionCrossFeature", "TestBackfillMetadataStaysBoundedInChunkedLayout", "TestBackfillUsesFrozenVersionAfterUpdateAndRestart", "TestBackupPreservesBackfillExecutionProgress", "TestCacheRevisionIdentityCrossFeature", "TestCancellingBackfillConvergesAcrossRestarts", "TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs", "TestGCManifestsEvidenceRetentionCrossFeature", "TestMultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums", "TestProjectApplyLostResponseCrossFeature", "TestProjectApplyLostResponseRecoversFinishedOutcome", "TestPromotionDeliveryCrossFeature", "TestReplayDedupPreservesHistoricalOutputsCrossFeature", "TestReplayPipelineUpdateCrossFeature", "TestReplayVersionCacheIsolatesLiveDedupAndVersions", "TestRetentionReplayCrossFeature", "TestStateOwnershipRegistryGovernsBackupExclusionsAndReset"],
+            "./internal/cache": ["TestRevisionChangeNeverServesStaleBytes"],
+            "./internal/watch": ["TestWatchSimultaneousWritersConverge"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "promotion-quality-recovery",
+      "description": "Permanent promotion, quality, and recovery investigation fixtures (producer eligibility, disposition, lifecycle, and recovery).",
+      "clauses": [
+        {
+          "packages": [".", "./internal/jobs", "./internal/quality"],
+          "tests": {
+            ".": ["TestBackupSemanticConsistencyCaptureReferenceSkewFaultsAreRefused", "TestBackupSemanticConsistencyConcurrentJobFinishIsConsistent", "TestBackupSemanticConsistencyDanglingJobOutputFixture", "TestBackupSemanticConsistencyScheduleVerifiesSemanticInconsistency", "TestDeadlineCancellationPrecedenceCancelDuringSlowQualityCheckPropagatesSettlement", "TestDeadlineCancellationPrecedenceDeadlineDuringSlowFailingQualityCheckSettlesTimeout", "TestJobOutcomeIndependentDimensions", "TestJobOutcomeLegacyDerivedOnRead", "TestJobOutcomeManifestAndWireContract", "TestManagedOutputCommitLifecycleManagedCommitDiagnosticsAcrossHealthGCAndPromotion", "TestManagedOutputCommitLifecycleManagedCommitDiscardCleanupIsNonDestructive", "TestManagedOutputCommitLifecycleManagedCommitRetainedPartialRecoveryUploadsStagedOutput", "TestManagedOutputCommitLifecycleRejectedQualityJobAbandonsManagedOutputCommit", "TestManagedOutputCommitLifecycleStartupRecoveryAbandonsTerminalRejectedOpenCommit", "TestPartialFailureQualityEvaluationBeforePublication", "TestPromotionProducerEligibilityAuditedOverride", "TestPromotionProducerEligibilityFailedProducerFixtureBlockedByDefault", "TestPromotionProducerEligibilityStateMatrix", "TestPromotionQualityEvidenceContractPersistedAndPlanEvidence", "TestPromotionQualityEvidenceFailureTaxonomyAndApply", "TestPromotionQualityEvidenceParitySharedVerifier", "TestPromotionQualityEvidenceRetainedBlocksWhenJobRecordMissing", "TestPromotionQualityEvidenceRetainedSurvivesRetentionAndGC", "TestUploadCompletionCrashWindowsAndCommitFinish", "TestUploadCompletionPersistenceFailureFixture", "TestUploadCompletionReconciliationOutcomes", "TestZeroDatumQualityFixtures"],
+            "./internal/jobs": ["TestDeadlineCancellationPrecedenceSettlementDeadlineBeforePublicationPublishesEmptyKilledRevision", "TestDeadlineCancellationPrecedenceSettlementDeadlinePrecedenceOverEgressFailure"],
+            "./internal/quality": ["TestDeadlineCancellationPrecedenceCustomCheckCancellationPropagates", "TestDeadlineCancellationPrecedenceCustomCheckTimeoutBoundedByJobDeadline"]
+          }
+        },
+        {
+          "packages": ["."],
+          "tests": {
+            ".": ["TestDispositionLifecycleBackupVerifyRestoreAndMissingDispositionFailClosed", "TestDispositionLifecycleDeleteJobGuardPreservesAndMaterializesAuthority", "TestDispositionLifecyclePathAndSymlinkDenied", "TestDispositionLifecycleResetWipesDispositionsAndCorruptAborts", "TestDispositionLifecycleRetentionAndGCPreserveDispositionAuthority", "TestDispositionLifecycleUnreadableDispositionDefersBlobGCAndReports", "TestProducerDeletionCannotBypassPromotionValidation", "TestProducerDispositionBackfillAbandoned", "TestProducerDispositionBackfillComplete", "TestProducerDispositionBackfillDoesNotRewriteValidRecord", "TestProducerDispositionBackfillFailed", "TestProducerDispositionBackfillHTTPRouteBounded", "TestProducerDispositionBackfillIdempotentAcrossRestart", "TestProducerDispositionBackfillManualCommitNotFabricated", "TestProducerDispositionBackfillMissingProducerNegativeEvidence", "TestProducerDispositionBackfillMissingProducerWritesUnknown", "TestProducerDispositionBackfillPartial", "TestProducerDispositionBackfillPartialBatchAndResume", "TestProducerDispositionBackfillPreservesSettlementRecord", "TestProducerDispositionBackfillStartupBoundedAndResponsive", "TestProducerDispositionDeleteJobGuardAndStateRoot", "TestProducerDispositionPromotionInvariantAcrossLifecycle", "TestProducerDispositionPromotionInvariantLegacyBackfill", "TestProducerDispositionPromotionInvariantMatrix", "TestProducerDispositionRejectNewerSchemaAndMigrationFamily", "TestProducerDispositionRestartRecoveryIdempotent", "TestProducerDispositionStartupRecoverySkipsLegacyClosedOutputs", "TestProducerDispositionSurvivesJobDirRemoval", "TestProducerDispositionUnknownFailsClosed", "TestPromotionAssessmentModelDispositionPrecedenceAndDeletion", "TestPromotionManagedDispositionAnchorMismatchAndMultipleProducers", "TestPromotionManagedDispositionDeletionDoesNotImproveEligibility", "TestPromotionManagedDispositionEligibilityMatrix", "TestPromotionManagedDispositionOverrideAndPolicy", "TestPromotionManagedDispositionPlanApplyParity", "TestPromotionManualRevisionRemainsPromotable"]
+          }
+        },
+        {
+          "packages": ["./internal/promotion"],
+          "tests": {
+            "./internal/promotion": ["TestEvaluateDispositionGateMatrix", "TestEvaluateProducerEligibilityDispositionIntegration", "TestEvaluateProducerEligibilityMatrix"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "revision-assessment-surfaces",
+      "description": "Bounded revision-assessment promotion eligibility, destination-policy, and operator/SDK surface fixtures.",
+      "clauses": [
+        {
+          "packages": [".", "./client", "./internal/assessment", "./internal/cli", "./internal/promotion"],
+          "tests": {
+            ".": ["TestPromotionAssessmentFailClosed", "TestPromotionDestinationPolicyMatrix", "TestPromotionEligibilityConsumesPersistedAssessment", "TestPromotionPersistedAssessmentQualityAnchorTamper", "TestPromotionPlanProducerAssessmentFieldsJSONShape", "TestRevisionAssessmentClassificationMatrixCrossFeature", "TestRevisionAssessmentExecutionFailure", "TestRevisionAssessmentExplainCommitExternalAndAggregate", "TestRevisionAssessmentInspectExplainLegacyAbsenceAndUnavailable", "TestRevisionAssessmentInspectExplainPersisted", "TestRevisionAssessmentMissingEvidence", "TestRevisionAssessmentPartialFailure", "TestRevisionAssessmentQualityRejected", "TestRevisionAssessmentQualitySuccessProductionReady", "TestRevisionAssessmentSuccessPersistedAndImmutable", "TestRevisionAssessmentZeroDatumNoOutput"],
+            "./client": ["TestRevisionAssessmentSummaryJSONShape"],
+            "./internal/assessment": ["TestRevisionAssessmentClassificationMatrix", "TestRevisionAssessmentClassificationPrecedenceAndReasonSorting", "TestRevisionAssessmentSealDecodeAndTamperDetection"],
+            "./internal/cli": ["TestJobInspectRevisionAssessmentCLI", "TestRevisionAssessmentCLIRedaction"],
+            "./internal/promotion": ["TestDestinationPromotionPolicyMatrix", "TestPromotionAssessmentEligibilityMatrix"]
+          }
+        }
+      ]
+    }
+  ],
   "selectors": [
+    {
+      "id": "compatibility",
+      "after": {
+        "selector": "make test-compatibility (Makefile; .github/workflows/go.yml correctness, nightly/release consistency-qualification, scripts/release-check.sh)",
+        "groups": ["compatibility"]
+      }
+    },
     {
       "id": "consistency-qualification",
       "after": {
         "selector": "make qualify-consistency = test-deep-check + test-backup-properties + test-compatibility + test-compatibility-binary + benchmark-qualification (Makefile; nightly/release consistency-qualification; scripts/release-check.sh)",
-        "clauses": [
-          {
-            "packages": [
-              "./internal/consistency"
-            ],
-            "run": "^(TestPerCheckViolations|TestDefaultDoesNotHashAndVerifyBlobsDoes|TestAllowancesAndInFlight|TestScopesAndErrors|TestExplicitJobDeletionAndBackupAllowances|TestBoundsAndDeterminism)$"
-          },
-          {
-            "packages": [
-              "."
-            ],
-            "run": "^TestDeepCheckAPIContractAndReadOnly$"
-          },
-          {
-            "packages": [
-              "./internal/cli"
-            ],
-            "run": "^TestCheckDeepCLIContract$"
-          },
-          {
-            "packages": [
-              "./internal/backup"
-            ],
-            "run": "^(TestRunDrillDeepValid|TestRunDrillDeepViolationAndSkipRecordCheck)$"
-          },
-          {
-            "packages": [
-              "."
-            ],
-            "run": "^(TestBackupConcurrentWritesRestoreProperty|TestBackupCaptureBarrierConcurrentWritesStayConsistent|TestBackupCaptureAllRootsDetectMissingOrCorruptEntries|TestBackupBackfillCaptureLockAndStagingHygiene|TestBackupArchiveWalkToleratesVanishedEntries|TestBackupConcurrentBackfillRewriteStaysConsistent|TestBackupReverseReferenceOrderPreventsJobDeliverySkew|TestBackupRestoreDaemonStartupReconcileServeReplay|TestPersistenceFault[A-Za-z0-9_]*)$"
-          },
-          {
-            "packages": [
-              "./internal/backup"
-            ],
-            "run": "^(TestSemanticVerifier.*|TestCapturePlanOrdersDependentsBeforeTargets)$"
-          },
-          {
-            "packages": [
-              "."
-            ],
-            "run": "^TestCompatibilityMatrix"
-          },
-          {
-            "packages": [
-              "."
-            ],
-            "run": "^TestTransferQualification"
-          },
-          {
-            "packages": [
-              "."
-            ],
-            "bench": "^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed|IndexQuery|OperationsMatrix)$"
-          }
-        ]
+        "groups": ["deep-check", "backup-properties", "compatibility", "benchmark-qualification"]
       }
     },
     {
       "id": "historical-execution",
       "after": {
         "selector": "make test-historical-execution (Makefile; .github/workflows/go.yml correctness; scripts/release-check.sh)",
-        "clauses": [
-          {
-            "packages": [
-              ".",
-              "./internal/cache",
-              "./internal/watch"
-            ],
-            "run": "^(TestBackfillBackupRestoreProgressCrossFeature|TestBackfillCancelRestartIdempotentCrossFeature|TestBackfillCrossJoinInputResolutionCrossFeature|TestBackfillEgressIsolationCrossFeature|TestBackfillEgressNeverTouchesLiveDestination|TestBackfillFrozenVersionCrossFeature|TestBackfillMetadataStaysBoundedInChunkedLayout|TestBackfillUsesFrozenVersionAfterUpdateAndRestart|TestBackupPreservesBackfillExecutionProgress|TestCacheRevisionIdentityCrossFeature|TestCancellingBackfillConvergesAcrossRestarts|TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs|TestGCManifestsEvidenceRetentionCrossFeature|TestMultiInputBackfillRejectsMissingSideAndProcessesExpectedDatums|TestProjectApplyLostResponseCrossFeature|TestProjectApplyLostResponseRecoversFinishedOutcome|TestPromotionDeliveryCrossFeature|TestReplayDedupPreservesHistoricalOutputsCrossFeature|TestReplayPipelineUpdateCrossFeature|TestReplayVersionCacheIsolatesLiveDedupAndVersions|TestRetentionReplayCrossFeature|TestRevisionChangeNeverServesStaleBytes|TestStateOwnershipRegistryGovernsBackupExclusionsAndReset|TestWatchSimultaneousWritersConverge)$"
-          }
-        ]
+        "groups": ["historical-execution"]
       }
     },
     {
       "id": "promotion-quality",
       "after": {
         "selector": "make qualify-promotion-quality = test-promotion-quality-recovery + test-revision-assessment-surfaces (Makefile; .github/workflows/go.yml correctness, nightly/release promotion-qualification; scripts/release-check.sh)",
-        "clauses": [
-          {
-            "packages": [
-              ".",
-              "./internal/jobs",
-              "./internal/quality"
-            ],
-            "run": "^(TestPromotionProducerEligibility|TestPromotionQualityEvidence|TestBackupSemanticConsistency|TestZeroDatumQuality|TestJobOutcome|TestPartialFailureQualityEvaluation|TestUploadCompletion|TestDeadlineCancellationPrecedence|TestManagedOutputCommitLifecycle)"
-          },
-          {
-            "packages": [
-              "."
-            ],
-            "run": "^(TestPromotionManagedDisposition|TestPromotionManualRevisionRemainsPromotable|TestProducerDeletionCannotBypassPromotionValidation|TestProducerDispositionPromotionInvariant|TestProducerDispositionBackfill|TestProducerDispositionUnknownFailsClosed|TestProducerDispositionRejectNewerSchemaAndMigrationFamily|TestDispositionLifecycle|TestProducerDispositionRestartRecoveryIdempotent|TestProducerDispositionStartupRecoverySkipsLegacyClosedOutputs|TestProducerDispositionDeleteJobGuardAndStateRoot|TestProducerDispositionSurvivesJobDirRemoval|TestPromotionAssessmentModelDispositionPrecedenceAndDeletion)"
-          },
-          {
-            "packages": [
-              "./internal/promotion"
-            ],
-            "run": "^(TestEvaluateDispositionGateMatrix|TestEvaluateProducerEligibilityDispositionIntegration|TestEvaluateProducerEligibilityMatrix)"
-          },
-          {
-            "packages": [
-              ".",
-              "./client",
-              "./internal/assessment",
-              "./internal/cli",
-              "./internal/promotion"
-            ],
-            "run": "^(TestRevisionAssessment.*|TestJobInspectRevisionAssessmentCLI|TestPromotionEligibilityConsumesPersistedAssessment|TestPromotionAssessmentFailClosed|TestPromotionPlanProducerAssessmentFieldsJSONShape|TestPromotionDestinationPolicyMatrix|TestPromotionPersistedAssessmentQualityAnchorTamper|TestDestinationPromotionPolicyMatrix|TestPromotionAssessmentEligibilityMatrix)$"
-          }
-        ]
+        "groups": ["promotion-quality-recovery", "revision-assessment-surfaces"]
       }
     },
     {
       "id": "qualification-benchmark",
       "after": {
         "selector": "make benchmark-qualification (Makefile; .github/workflows/go.yml correctness, nightly consistency-qualification; scripts/release-check.sh)",
-        "clauses": [
-          {
-            "packages": [
-              "."
-            ],
-            "run": "^TestTransferQualification"
-          },
-          {
-            "packages": [
-              "."
-            ],
-            "bench": "^Benchmark(LargeObjectTransfer|SmallFileTransfer|PublicationRecoveryIndexed|RepositoryStartupIndexed|IndexQuery|OperationsMatrix)$"
-          }
-        ]
+        "groups": ["benchmark-qualification"]
       }
     }
   ]
