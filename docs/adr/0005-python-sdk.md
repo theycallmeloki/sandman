@@ -40,7 +40,10 @@ workflow, and the test strategy for beads `.3.21` through `.3.26`.
 ### 1. Package and module layout
 
 The SDK lives in the repository under `sdk/python/` as an independently
-installable Python distribution whose **import package is `sandman`**:
+installable Python distribution named **`sandman-pipelines`** whose **import
+package is `sandman`**. The distribution name is distinctive because the bare
+`sandman` name on PyPI is already claimed by an unrelated project; keeping the
+import package `sandman` preserves `from sandman import Sandman`:
 
 ```text
 sdk/python/
@@ -139,7 +142,7 @@ Rules:
 
 - Importing a helper without its extra raises `MissingOptionalDependencyError`
   (a `ConfigurationError`) whose message names the exact install command,
-  for example `pip install 'sandman[pandas]'`. The error must not be raised
+  for example `pip install 'sandman-pipelines[pandas]'`. The error must not be raised
   at `import sandman` time.
 - `py.typed` is shipped and public functions have inline type annotations.
 

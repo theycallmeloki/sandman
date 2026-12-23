@@ -3,10 +3,14 @@ requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
 
 [project]
-name = "sandman"
+# Distribution name is distinctive because the bare "sandman" name on PyPI
+# belongs to an unrelated project. The import package remains "sandman" so
+# callers keep `from sandman import Sandman`.
+name = "sandman-pipelines"
 dynamic = ["version"]
-description = "Typed Python SDK for the Sandman data orchestration control plane"
+description = "Typed Python SDK for the Sandman data orchestration control plane (import package: sandman)"
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = []
 classifiers = [
@@ -17,6 +21,7 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Typing :: Typed",
+  "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 
 [project.optional-dependencies]
@@ -38,6 +43,15 @@ path = "src/sandman/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sandman"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "/src",
+  "/tests",
+  "/examples",
+  "/README.md",
+  "/pyproject.toml",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

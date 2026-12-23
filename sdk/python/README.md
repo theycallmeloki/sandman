@@ -2,14 +2,48 @@
 
 Typed synchronous and asynchronous Python client for the Sandman HTTP JSON API.
 
-The base install has no third-party dependencies. Optional DataFrame helpers are
-available through extras:
+## Install
+
+The distribution is published as **`sandman-pipelines`**; the import package is
+**`sandman`**, so existing imports such as `from sandman import Sandman` keep
+working. The bare `sandman` distribution name on PyPI belongs to an unrelated
+project, so this package uses the distinctive `sandman-pipelines` name
+(checked against PyPI on 2026-12-23: `sandman` exists; `sandman-pipelines` is
+unclaimed).
+
+The base install has no third-party dependencies. Install from a repository
+checkout (run from the repository root, or adjust the path):
 
 ```sh
-pip install sandman                 # base client (stdlib only)
-pip install "sandman[pandas]"       # pandas helpers
-pip install "sandman[pyarrow]"      # PyArrow helpers
-pip install "sandman[data]"         # both
+pip install ./sdk/python                 # base client (stdlib only)
+pip install "./sdk/python[pandas]"       # pandas helpers
+pip install "./sdk/python[pyarrow]"      # PyArrow helpers
+pip install "./sdk/python[data]"         # pandas + PyArrow helpers
+```
+
+The optional extras declared in `pyproject.toml` install only the DataFrame
+helpers' dependencies:
+
+| Extra | Installs | Enables |
+| --- | --- | --- |
+| `pandas` | `pandas>=2.0` | `sandman.extras.to_dataframe` |
+| `pyarrow` | `pyarrow>=14` | `sandman.extras.to_arrow_table` |
+| `data` | `pandas>=2.0`, `pyarrow>=14` | both helpers |
+| `dev` | pytest, pytest-asyncio, respx, ruff, mypy, build, twine | contributor tooling and packaging checks |
+
+When installing a released wheel or sdist instead of the checkout, use the
+artifact filename in place of `./sdk/python`:
+
+```sh
+pip install sandman_pipelines-0.1.0-py3-none-any.whl
+pip install "./sandman_pipelines-0.1.0-py3-none-any.whl[pandas]"
+```
+
+Release artifacts are published with a per-file `.sha256` checksum; verify
+before installing:
+
+```sh
+sha256sum -c sandman_pipelines-0.1.0-py3-none-any.whl.sha256
 ```
 
 ```python
@@ -22,9 +56,9 @@ with Sandman("127.0.0.1:4242") as client:
     print(repo.head().id)
 ```
 
- See [docs/guides/sdk.md](../../docs/guides/sdk.md) for the API guide, async usage, typed
- errors, streaming, replay/backfill/promotion/quality namespaces, and the
- version compatibility policy.
+See [docs/guides/sdk.md](../../docs/guides/sdk.md) for the API guide, async usage, typed
+errors, streaming, replay/backfill/promotion/quality namespaces, and the
+version compatibility policy.
 
 ## Tests
 
