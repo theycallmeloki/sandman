@@ -206,41 +206,13 @@ image cache.
 ### Add a production context
 
 The seeded `.sandman/contexts.yaml` contains only the local `dev` context and
-a commented `prod` example. Deployment contexts are local, secret-free
-endpoint descriptions; they are unrelated to `sandman context` context packs.
-Add a real `prod` entry before using `--context prod`:
-
-```yaml
-apiVersion: sandman.contexts/v1
-kind: Contexts
-contexts:
-  dev:
-    address: 127.0.0.1:14242
-    project: python-etl-demo
-  prod:
-    address: 10.0.0.5:4242
-    project: python-etl-demo
-    authUser: sandman
-    authPasswordEnv: SANDMAN_PROD_PASSWORD
-```
-
-Use `authPasswordEnv` (a shell identifier whose value is read at use time) or
-`authPasswordFile` (a readable regular file, relative paths resolved against
-the contexts file directory) when the control plane enables HTTP Basic Auth.
-Never put a literal password or token in this file; literal credential fields
-are rejected as invalid configuration. The `project` field, when present,
-must equal the `name` in `sandman.yaml`.
-
-`--context <name>` may be combined with `--contexts-file <path>` (default:
-`.sandman/contexts.yaml` beside the project file). It must not be combined
-with `--addr`, `--auth-user`, `--auth-password`, or `--auth-password-file`;
-that is a `usage_error` (exit `2`). With `--context`, the selected context is
-the single source of address, expected project, and auth, and `SANDMAN_ADDR`
-and `SANDMAN_AUTH_*` are ignored except for a password variable explicitly
-named by the context. Workspace/environment bindings, `--environment`, and
-`--environment-map` are covered in
-[local-workflows.md](local-workflows.md) and
-[workspace-model.md](../concepts/workspace-model.md).
+a commented `prod` example. Add a real `prod` entry pointing at the control
+plane before using `--context prod`; contexts are local, secret-free endpoint
+descriptions, unrelated to `sandman context` context packs. The file schema,
+auth sources (`authPasswordEnv`/`authPasswordFile`), project assertion,
+context/flag exclusivity, and workspace/environment bindings are owned by
+[deployment-contexts.md](../reference/deployment-contexts.md). Never put a
+literal password or token in the contexts file.
 
 ### Start a control plane and worker
 

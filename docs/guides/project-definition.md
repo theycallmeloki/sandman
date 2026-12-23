@@ -463,7 +463,7 @@ existing contexts file.
   resources continue to resolve to the implicit `default/default`
   workspace/environment.
 See [workspace-model.md](../concepts/workspace-model.md) for the workspace ownership and
-identity/RBAC boundary, [local-workflows.md](../getting-started/local-workflows.md) for the
+identity/RBAC boundary, [deployment-contexts.md](../reference/deployment-contexts.md) for the
 binding file schema and migration commands, and
 [quotas.md](../operations/quotas.md), [storage-retention.md](../operations/storage-retention.md),
 [promotion.md](promotion.md) for the environment-scoped feature rules.

@@ -20,6 +20,7 @@ This document is the single entry point for:
 
 Related contracts:
 [project-definition.md](../guides/project-definition.md),
+[deployment-contexts.md](../reference/deployment-contexts.md),
 [local-workflows.md](../getting-started/local-workflows.md),
 [quickstart.md](../getting-started/quickstart.md),
 [quotas.md](../operations/quotas.md),
@@ -37,7 +38,7 @@ Related contracts:
 | --- | --- | --- |
 | Workspace/environment definition schema (`sandman.workspaces/v1`) | **Implemented** — strict offline/online validation, canonical hash, versioned records | This document, [workspace.schema.json](../workspace.schema.json) |
 | Exclusive repository/pipeline/deployment ownership index | **Implemented** — explicit owners, implicit `default/default`, adoption, delete protection | This document, [state-ownership.md](../operations/state-ownership.md) |
-| Project `.sandman/workspace.yaml` bindings and `--environment` selection | **Implemented** — contexts keep endpoints/auth; bindings are secret-free | [local-workflows.md](../getting-started/local-workflows.md), [quickstart.md](../getting-started/quickstart.md) |
+| Project `.sandman/workspace.yaml` bindings and `--environment` selection | **Implemented** — contexts keep endpoints/auth; bindings are secret-free | [deployment-contexts.md](../reference/deployment-contexts.md), [quickstart.md](../getting-started/quickstart.md) |
 | Environment-scoped promotion policies, branch protection, quotas, retention, health | **Implemented** within the listed feature boundaries | [promotion.md](../guides/promotion.md), [quotas.md](../operations/quotas.md), [storage-retention.md](../operations/storage-retention.md), this document |
 | Declarative environment config, attribution/budget, contracts/quality/jobs policies | **Declared and validated only** — no runtime consumption yet | This document |
 | Per-principal identity, roles, role bindings, scoped service tokens, local/OIDC sessions, invitations/lifecycle, security audit | **Implemented as a bounded, opt-in `rbac` slice** — local operator principals, token-only service accounts, hashed service tokens, scoped role bindings, in-memory sessions, OIDC authorization-code+PKCE providers, invites/lifecycle/identity links, value-free security audit; **not** full coverage or production qualification | [authentication](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional), [ADR 0015](../adr/0015-project-scoped-identity-and-access.md), [ADR 0016](../adr/0016-multiuser-sessions-oidc.md), [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access) |
@@ -223,7 +224,7 @@ environments:
   using each context's resolved address/auth.
 
 The complete precedence, schema, conflict, and migration rules are in
-[local-workflows.md](../getting-started/local-workflows.md#migrating-contexts-to-workspace-bindings)
+[deployment-contexts.md](../reference/deployment-contexts.md#migrating-contexts-to-workspace-bindings)
 and [project-definition.md](../guides/project-definition.md#workspace-and-environment-bindings).
 
 ## Environment-scoped feature integration
