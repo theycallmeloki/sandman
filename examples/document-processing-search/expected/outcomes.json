@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "example": "document-processing-search",
+  "snapshot": {
+    "documents": [
+      "deployment-checklist",
+      "incident-review",
+      "onboarding-guide",
+      "search-design"
+    ],
+    "treeSha256": "f37b35cdcec6fa6d9ccdf714899c38c3a4e671b396d2312e838a1a889cd905e6",
+    "titles": {
+      "deployment-checklist": "Deployment Checklist",
+      "incident-review": "Incident Review: Cache Eviction Storm",
+      "onboarding-guide": "Welcome to the team onboarding guide.",
+      "search-design": "Search Index Design"
+    }
+  },
+  "stages": {
+    "extract": "520823f42a67fe489f4dcb897d4237f8985c8b4aa2afab80f60e11d31ea67488",
+    "chunk": "80b8ad9a2b670f30c53981c26bd801da54f974836b9e016384fab0a940e080a9",
+    "index": "fe615d03342be3400cd6a48c257d07df6f38f1ed22194fef1d2e5f7f35034cf7"
+  },
+  "index": {
+    "indexFormat": "lexical-index-v1",
+    "documentCount": 4,
+    "chunkCount": 17,
+    "termCount": 347,
+    "indexDigest": "711111bcbc0d5150d2bd34e6f5b6d107b82f6ca35ebc4d866ff99598b65fc9e0",
+    "indexCommit": "711111bcbc0d5150d2bd34e6f5b6d107b82f6ca35ebc4d866ff99598b65fc9e0"
+  },
+  "search": {
+    "k": 5,
+    "queries": [
+      {
+        "query": "canary rollout health check",
+        "topDocument": "deployment-checklist",
+        "topOrdinal": 0,
+        "topScore": 0.35479,
+        "totalMatches": 7
+      },
+      {
+        "query": "cache eviction latency retry",
+        "topDocument": "incident-review",
+        "topOrdinal": 3,
+        "topScore": 0.349201,
+        "totalMatches": 5
+      },
+      {
+        "query": "inverted index ranking tokenization",
+        "topDocument": "search-design",
+        "topOrdinal": 0,
+        "topScore": 0.214771,
+        "totalMatches": 5
+      },
+      {
+        "query": "VPN access request laptop",
+        "topDocument": "onboarding-guide",
+        "topOrdinal": 0,
+        "topScore": 0.470412,
+        "totalMatches": 4
+      },
+      {
+        "query": "rollback latency",
+        "topDocument": "deployment-checklist",
+        "topOrdinal": 2,
+        "topScore": 0.183284,
+        "totalMatches": 8
+      }
+    ],
+    "minScoreQuery": {
+      "query": "cache eviction latency retry",
+      "minScore": 0.2,
+      "totalMatches": 4,
+      "topDocument": "incident-review",
+      "topScore": 0.349201
+    },
+    "stopwordQuery": "the and of",
+    "scoreTolerance": 1e-06
+  }
+}

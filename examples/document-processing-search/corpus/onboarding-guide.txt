@@ -1,0 +1,21 @@
+Welcome to the team onboarding guide.
+
+Your first day starts with laptop pickup at the service desk. Bring a photo
+identifier and collect your access badge at the same time. After you receive
+the laptop, submit an access request for the source host, the issue tracker,
+and the documentation wiki.
+
+Connect to the office network using the VPN client and confirm that your
+workspace directories sync before you leave the building. Your mentor will
+schedule a short walkthrough of the deployment checklist and the incident
+review process during the first week.
+
+Please do not store credentials in plain files or share accounts with other
+team members. Every service account request needs a named owner and an
+expiry date. If you suspect a secret was exposed, report it to the security
+desk immediately and rotate the credential.
+
+By the end of the first month you should be able to run a local build, open a
+review request, join the on-call shadow rotation, and explain how the team
+handles rollback and postmortem follow-up. Ask your mentor if any step is
+unclear; the guide is meant to be updated whenever a process changes.
