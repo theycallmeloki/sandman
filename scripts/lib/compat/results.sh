@@ -4,6 +4,28 @@
 # Owns case context/step/metric capture, assertion helpers, result fragments,
 # summary counters, and the version-1 result JSON document. Sourced by the
 # harness; defines functions and initial result state only (no traps/options).
+#
+# Each result case carries the behavior `caseGroup` (one of the seven policy
+# names) alongside the historical `bead` field. The bead -> caseGroup mapping
+# is deterministic so historical bead-only result documents remain readable.
+CASE_GROUPS=(
+  previous-cli-current-daemon
+  current-cli-previous-daemon
+  previous-worker-current-daemon
+  current-worker-previous-daemon
+  mixed-fleet-rolling-upgrade
+  previous-state-backup-current-daemon
+  current-state-backup-previous-binary
+)
+declare -A CASE_GROUP_BY_BEAD=(
+  [sandman-xix]=previous-cli-current-daemon
+  [sandman-ajr]=current-cli-previous-daemon
+  [sandman-4nk]=previous-worker-current-daemon
+  [sandman-ihj]=current-worker-previous-daemon
+  [sandman-837]=mixed-fleet-rolling-upgrade
+  [sandman-z0f]=previous-state-backup-current-daemon
+  [sandman-1hh]=current-state-backup-previous-binary
+)
 CASE_FILES=()
 CASE_INDEX=0
 CASE_COUNT=0
@@ -17,6 +39,46 @@ declare -A CASE_METRICS=()
 CASE_METRIC_KEYS=()
 
 # ---- case/result helpers --------------------------------------------------
+
+case_group_valid() {
+  local candidate=$1 group
+  for group in "${CASE_GROUPS[@]}"; do
+    [ "$candidate" = "$group" ] && return 0
+  done
+  return 1
+}
+
+case_group_for_bead() { # bead
+  local bead=$1 group=${CASE_GROUP_BY_BEAD[$1]:-}
+  if [ -z "$group" ]; then
+    log "unknown compatibility case bead '${bead}'; cannot derive caseGroup"
+    return 1
+  fi
+  printf '%s' "$group"
+}
+
+result_case_group() { # caseGroup bead
+  local group=${1:-} bead=${2:-} mapped=""
+  if [ -n "$group" ] && ! case_group_valid "$group"; then
+    log "invalid compatibility caseGroup '${group}'"
+    return 1
+  fi
+  if [ -n "$bead" ]; then
+    mapped=$(case_group_for_bead "$bead") || return 1
+  fi
+  if [ -n "$group" ] && [ -n "$mapped" ] && [ "$group" != "$mapped" ]; then
+    log "caseGroup '${group}' does not match historical bead '${bead}' (${mapped})"
+    return 1
+  fi
+  if [ -z "$group" ]; then
+    group=$mapped
+  fi
+  if [ -z "$group" ]; then
+    log "case has neither caseGroup nor a mappable historical bead"
+    return 1
+  fi
+  printf '%s' "$group"
+}
 
 case_begin() { # id bead dimension from to expected detail
   CASE_ID=$1
@@ -37,6 +99,9 @@ case_begin() { # id bead dimension from to expected detail
   LAST_OUT=""
   LAST_ERR=""
   LAST_CMD=""
+  if ! CASE_GROUP=$(result_case_group "" "$CASE_BEAD"); then
+    fail "unknown compatibility case bead: ${CASE_BEAD}"
+  fi
 }
 
 case_metric() { # key value
@@ -97,9 +162,14 @@ record_case_result() { # id bead dimension from to expected detail actual matche
     COUNT_MISMATCH=$((COUNT_MISMATCH + 1))
     log "case ${id}: expected outcome ${expected}, got ${actual} (mismatch)"
   fi
+  local group
+  if ! group=$(result_case_group "${CASE_GROUP:-}" "$bead"); then
+    fail "cannot determine caseGroup for case ${id}"
+  fi
   {
     printf '{\n'
     printf '  "id": "%s",\n' "$id"
+    printf '  "caseGroup": "%s",\n' "$group"
     printf '  "bead": "%s",\n' "$bead"
     printf '  "dimension": "%s",\n' "$dim"
     printf '  "from": "%s",\n' "$(json_escape "$from")"

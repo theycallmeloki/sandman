@@ -36,6 +36,28 @@ REPORT_FORMAT = "sandman-verified-combinations"
 REPORT_VERSION = 1
 RESULT_FORMAT = "sandman-binary-compatibility-results"
 SELECTION_FORMAT = "sandman-compat-selection"
+CASE_GROUPS = (
+    "previous-cli-current-daemon",
+    "current-cli-previous-daemon",
+    "previous-worker-current-daemon",
+    "current-worker-previous-daemon",
+    "mixed-fleet-rolling-upgrade",
+    "previous-state-backup-current-daemon",
+    "current-state-backup-previous-binary",
+)
+# Deterministic mapping from the historical tracker-bead case field to the
+# behavior caseGroup. Historical result documents that only carry `bead`
+# remain readable; new documents emit `caseGroup` (and must agree with `bead`
+# while the historical field is still present).
+CASE_GROUP_BY_BEAD = {
+    "sandman-xix": "previous-cli-current-daemon",
+    "sandman-ajr": "current-cli-previous-daemon",
+    "sandman-4nk": "previous-worker-current-daemon",
+    "sandman-ihj": "current-worker-previous-daemon",
+    "sandman-837": "mixed-fleet-rolling-upgrade",
+    "sandman-z0f": "previous-state-backup-current-daemon",
+    "sandman-1hh": "current-state-backup-previous-binary",
+}
 BASELINE_SCENARIO = "fixed-historical-regression-pair"
 BASELINE_ID = "fixed-baseline-v0.3.30-v0.3.31"
 BASELINE_PREVIOUS = "v0.3.30"
@@ -194,6 +216,54 @@ def expected_pair(scenario, window):
     return window["previous"], window["current"]
 
 
+def normalize_case_group(case):
+    """Return (caseGroup, errors) for one result case, reading historical bead-only cases."""
+    errors = []
+    group = case.get("caseGroup")
+    bead = case.get("bead")
+    mapped = None
+    if bead is not None:
+        if not isinstance(bead, str) or bead not in CASE_GROUP_BY_BEAD:
+            errors.append(f"case {case.get('id')!r} has unknown historical bead {bead!r}")
+        else:
+            mapped = CASE_GROUP_BY_BEAD[bead]
+    if group is not None:
+        if not isinstance(group, str) or group not in CASE_GROUPS:
+            errors.append(
+                f"case {case.get('id')!r} caseGroup is {group!r}, want one of {', '.join(CASE_GROUPS)}"
+            )
+        elif mapped is not None and group != mapped:
+            errors.append(
+                f"case {case.get('id')!r} caseGroup {group!r} does not match historical bead {bead!r} ({mapped!r})"
+            )
+    elif mapped is None:
+        errors.append(f"case {case.get('id')!r} is missing caseGroup and has no readable historical bead")
+    return group if group is not None else mapped, errors
+
+
+def validate_result_cases(cases):
+    errors = []
+    if cases is None:
+        return ["result cases is missing"]
+    if not isinstance(cases, list):
+        return ["result cases is not a list"]
+    seen = set()
+    for case in cases:
+        if not isinstance(case, dict):
+            errors.append(f"result case is not an object: {case!r}")
+            continue
+        cid = case.get("id")
+        if not isinstance(cid, str) or not cid:
+            errors.append(f"result case id is invalid: {cid!r}")
+        elif cid in seen:
+            errors.append(f"result case id is duplicated: {cid!r}")
+        else:
+            seen.add(cid)
+        _, case_errors = normalize_case_group(case)
+        errors.extend(case_errors)
+    return errors
+
+
 def validate_result_doc(doc, scenario, platform, active_job_image="", window=None, require_window=True):
     """Return a list of contract errors for one compatibility result document."""
     errors = []
@@ -288,6 +358,7 @@ def validate_result_doc(doc, scenario, platform, active_job_image="", window=Non
         )
         if isinstance(total, int) and total > 0 and counts_sum != total:
             errors.append("result summary pass+fail+unsupported does not equal total")
+    errors.extend(validate_result_cases(doc.get("cases")))
     return errors
 
 

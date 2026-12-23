@@ -59,7 +59,13 @@ def moving_doc(scenario, prev, curr):
         "activeJobImage": "alpine:3.21",
         "activeJobsAvailable": True,
         "summary": dict(summary),
-        "cases": [],
+        "cases": [
+            {
+                "id": "sample-case",
+                "caseGroup": "previous-cli-current-daemon",
+                "bead": "sandman-xix",
+            }
+        ],
     }
 
 
@@ -86,7 +92,13 @@ baseline = {
     "activeJobImage": "alpine:3.21",
     "activeJobsAvailable": True,
     "summary": dict(summary),
-    "cases": [],
+    "cases": [
+        {
+            "id": "sample-case",
+            "caseGroup": "previous-cli-current-daemon",
+            "bead": "sandman-xix",
+        }
+    ],
 }
 with open(os.path.join(base, "fixed-historical-regression-pair.json"), "w", encoding="utf-8") as fh:
     json.dump(baseline, fh, indent=2)
@@ -165,11 +177,31 @@ def mutate_active_image(doc):
     doc["activeJobImage"] = "alpine:3.20"
 
 
+def mutate_case_historical_bead(doc):
+    doc["cases"] = [{"id": "sample-case", "bead": "sandman-837"}]
+
+
+def mutate_case_group_mismatch(doc):
+    doc["cases"] = [{"id": "sample-case", "caseGroup": "current-cli-previous-daemon", "bead": "sandman-xix"}]
+
+
+def mutate_case_group_invalid(doc):
+    doc["cases"] = [{"id": "sample-case", "caseGroup": "sandman-xix"}]
+
+
+def mutate_case_missing_group(doc):
+    doc["cases"] = [{"id": "sample-case"}]
+
+
 write_variant("results-failed", mutate_status)
 write_variant("results-manual", mutate_manual)
 write_variant("results-bad-window", mutate_window)
 write_variant("results-no-active-jobs", mutate_active_jobs)
 write_variant("results-bad-image", mutate_active_image)
+write_variant("results-historical-bead", mutate_case_historical_bead)
+write_variant("results-group-mismatch", mutate_case_group_mismatch)
+write_variant("results-group-invalid", mutate_case_group_invalid)
+write_variant("results-group-missing", mutate_case_missing_group)
 
 missing = os.path.join(work, "results-missing")
 os.makedirs(missing)
@@ -519,6 +551,30 @@ run_expect check_failed_result 1 \
   "$report" check-result --scenario previous-release-to-current \
     --result "$work/results-failed/previous-release-to-current.json" \
     --platform linux-amd64 --active-job-image alpine:3.21
+run_expect check_historical_bead_result 0 \
+  "$report" check-result --scenario previous-release-to-current \
+    --result "$work/results-historical-bead/previous-release-to-current.json" \
+    --platform linux-amd64 --active-job-image alpine:3.21
+run_expect check_case_group_mismatch 1 \
+  "$report" check-result --scenario previous-release-to-current \
+    --result "$work/results-group-mismatch/previous-release-to-current.json" \
+    --platform linux-amd64 --active-job-image alpine:3.21
+run_expect check_case_group_invalid 1 \
+  "$report" check-result --scenario previous-release-to-current \
+    --result "$work/results-group-invalid/previous-release-to-current.json" \
+    --platform linux-amd64 --active-job-image alpine:3.21
+run_expect check_case_group_missing 1 \
+  "$report" check-result --scenario previous-release-to-current \
+    --result "$work/results-group-missing/previous-release-to-current.json" \
+    --platform linux-amd64 --active-job-image alpine:3.21
+grep -Fq "does not match historical bead" "$work/check_case_group_mismatch.err" || {
+  echo "compat-verified-combinations-test: FAIL: mismatch error missing" >&2
+  exit 1
+}
+grep -Fq "caseGroup is 'sandman-xix'" "$work/check_case_group_invalid.err" || {
+  echo "compat-verified-combinations-test: FAIL: invalid caseGroup error missing" >&2
+  exit 1
+}
 run_expect summary_missing_report 0 \
   "$report" summary --report "$work/report-missing.json"
 run_expect summary_failed_report 0 \

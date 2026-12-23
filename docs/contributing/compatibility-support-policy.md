@@ -99,7 +99,9 @@ through `--scenario`, `--fixed-baseline`, explicit tag overrides, and
 `--print-selection`. Result documents now record `scenario`, `selection`,
 `supportWindow`, and `baseline` additively while still emitting schema version
 `1` with the temporary `bead` case field (see
-[naming-and-archive-policy.md](../naming-and-archive-policy.md)). The default
+[naming-and-archive-policy.md](../naming-and-archive-policy.md)). Each case
+also emits the behavior `caseGroup` additively; readers map historical
+bead-only cases deterministically and reject inconsistent or unknown groups. The default
 invocation and the explicit fixed pair remain the fixed historical regression
 baseline. The harness itself is a thin CLI over the sourced libraries in
 `scripts/lib/compat/` (common, results, artifacts, environment, and five
@@ -128,11 +130,13 @@ the report artifact on every outcome. The pull-request `correctness` job
 remains deterministic, offline, and bounded, and the opt-in
 `compatibility-releases.yml` fixed-pair workflow remains available.
 
-The result schema version `2` migration (replacing `bead` with `caseGroup`
-across the emitter, self-test, observation fixture, docs, allowlist, and
-policy exception) remains pending and must land atomically; until it does,
-version `1` result documents with additive selection fields are the current
-emitter output used by the qualification jobs. Moving scenarios are qualified
+The result schema version `2` removal of the temporary `bead` field (across
+the emitter, self-test, observation fixture, docs, allowlist, and policy
+exception) remains pending and must land atomically; until it does, version
+`1` result documents with additive selection fields and additive `caseGroup`
+(alongside the historical `bead`) are the current emitter output used by the
+qualification jobs. The strict result check reads historical bead-only cases
+through the deterministic bead -> caseGroup mapping. Moving scenarios are qualified
 only by required runs that record the selected scenario/window and execute the
 required coverage; the fixed pair remains regression evidence, never
 current-release moving qualification.
@@ -382,13 +386,18 @@ The existing released-binary result document is format
 `releaseBaseUrl`, `releaseFixturesDir`, `workDir`, `workDirRetained`,
 `activeJobImage`, `activeJobsAvailable` (and its reason when false),
 `lifecycle` (assets, daemons, workers, isolation), `cases`, and `summary`.
-Each case currently records `id`, `bead`, `dimension`, `from`, `to`,
-`expectedOutcome`, `outcome`, `matched`, optional `metrics`, `detail`, and
-ordered `steps`.
+Each case records `id`, `caseGroup`, `bead` (temporary historical field),
+`dimension`, `from`, `to`, `expectedOutcome`, `outcome`, `matched`, optional
+`metrics`, `detail`, and ordered `steps`. `caseGroup` is one of the seven
+vocabulary names in section 3.1; historical documents with only `bead` are
+readable through the deterministic bead -> caseGroup mapping, and a document
+whose `caseGroup` and `bead` disagree fails validation.
 
-This policy does not change the current emitters, tests, fixtures, or
-workflows. Until the atomic schema migration lands, those consumers continue
-to produce and validate version `1` with the temporary `bead` field, which
+This policy does not remove the temporary `bead` field or change the
+version `1` envelope; the additive `caseGroup` field and historical reader
+are implemented in the emitter, validator, tests, fixture, and docs. Until
+the atomic version `2` migration lands, those consumers continue to produce
+version `1` with both `caseGroup` and the temporary `bead` field, which
 remains a recorded exception in
 [naming-and-archive-policy.md](../naming-and-archive-policy.md); the active
 documentation already labels case groups by behavior and has no terminology
@@ -421,9 +430,12 @@ row:
 - `documentation` points to the current documentation paths
   (`docs/contributing/compatibility-binary-matrix.md` and
   `docs/contributing/compatibility-support-policy.md`).
-- Version `1` documents are rejected as moving-qualification evidence; the
-  harness does not emit both `bead` and `caseGroup` indefinitely and does not
-  accept tracker identifiers in new fields.
+- Version `1` documents are rejected as moving-qualification evidence once
+  this migration is complete; the harness does not emit both `bead` and
+  `caseGroup` indefinitely and does not accept tracker identifiers in new
+  fields. During the additive transition, version `1` documents emit
+  `caseGroup` alongside `bead`, and the reader accepts historical bead-only
+  documents via the deterministic mapping.
 - The observation document format `sandman-binary-matrix-observation` moves
   to version `2` in the same change: `outcomes[].caseGroup` replaces
   `outcomes[].bead`, and provenance records scenario, support window, and
@@ -471,9 +483,9 @@ limitations offline against fixture data.
   flags, environment variables, persisted state paths, or schema identifiers
   for terminology cleanup; those are compatibility surfaces with their own
   versioning rules.
-- When the atomic schema migration lands, remove the compatibility `bead`
-  exception row in the same change; the compatibility documentation no longer
-  has a temporary `bead-id` allowlist entry.
+- When the atomic version `2` removal of `bead` lands, remove the
+  compatibility `bead` exception row in the same change; the compatibility
+  documentation no longer has a temporary `bead-id` allowlist entry.
 
 ## 6. Compatibility guarantees and non-goals
 

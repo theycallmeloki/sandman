@@ -161,9 +161,11 @@ coordination units, not independent find-and-replace passes. For every rename:
   fields, testdata, test assertions, and docs atomically. When
   `docs/qualification-registry.json` or its paths change, regenerate
   `docs/qualification-matrix.json`/`.md` and pass
-  `scripts/qualification-matrix.sh --check`. When the compatibility matrix's
-  `"bead"` field changes, update `scripts/compat-matrix.sh`,
-  `scripts/compat-matrix-test.sh` allowed sets, testdata, and
+  `scripts/qualification-matrix.sh --check`. The compatibility matrix now
+  emits `caseGroup` additively and reads historical bead-only results through
+  the deterministic mapping; removing the temporary `"bead"` field must update
+  `scripts/lib/compat/results.sh`, `scripts/compat-verified-combinations.sh`,
+  the matrix and self-tests, testdata, and
   [`compatibility-binary-matrix.md`](contributing/compatibility-binary-matrix.md) together.
 - **Benchmarks and budgets:** rename the benchmark function, workloads,
   artifact filenames, budget YAML (`scripts/benchmark-budgets/*.yaml`),
@@ -223,7 +225,7 @@ private endpoints, personal data, or private tracker identifiers.
 
 | Term | Path/scope | Reason | Owner | Removal condition |
 | --- | --- | --- | --- | --- |
-| `"bead"` compatibility-matrix field | `scripts/compat-matrix.sh`, `scripts/compat-matrix-test.sh`, `testdata/compatibility/`, `docs/contributing/compatibility-binary-matrix.md` | Existing generated testdata and allowed-set assertion; must migrate atomically with schema/additivity decision | repository maintainer / B4 owner | Removed or replaced by behavior field (`caseGroup`/`matrixGroup`) with compatibility note |
+| `"bead"` compatibility-matrix field | `scripts/lib/compat/results.sh`, `scripts/compat-verified-combinations.sh`, `scripts/compat-matrix-test.sh`, `testdata/compatibility/`, `docs/contributing/compatibility-binary-matrix.md` | Additive `caseGroup` emission and deterministic historical reader have landed; the temporary `bead` emission remains for version `1` compatibility until the atomic version `2` removal | repository maintainer / B4 owner | Removed with the version `2` schema migration after `caseGroup` coverage is complete |
 | Archive historical terms | `docs/audits/archive/**` | Frozen engineering evidence, not active naming | repository maintainer | Permanent (archive is exempt from active naming sweeps) |
 
 The B6 Make/CI rename landing 2026-12-22 records the following old-to-new
