@@ -1,0 +1,132 @@
+package client
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestDatasetJourneyClientQueryAndJSONShape(t *testing.T) {
+	var gotPath string
+	var gotQuery map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotQuery = map[string]string{}
+		for k := range r.URL.Query() {
+			gotQuery[k] = r.URL.Query().Get(k)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/api/v1/datasets/journey" {
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "not found"})
+			return
+		}
+		if r.URL.Query().Get("ref") == "missing" {
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "revision not found"})
+			return
+		}
+		base := DatasetRevisionRef{Repo: "data", Ref: "master", Kind: "branch", Commit: "1111111111111111", Branch: "master"}
+		_ = json.NewEncoder(w).Encode(DatasetJourney{
+			SchemaVersion: DatasetJourneySchemaVersion,
+			Subject:       DatasetRevisionRef{Repo: "data", Ref: "master", Kind: "branch", Commit: "2222222222222222", Branch: "master"},
+			Base:          &base,
+			Destination:   &DatasetJourneyDestination{Repo: "data", Ref: "data@master", Commit: "2222222222222222"},
+			Focus:         DatasetJourneyFocus{Stage: "dataset"},
+			Stages: []DatasetJourneyStage{{
+				Key: "dataset", Order: 1, Label: "Dataset", Status: DatasetJourneyStatusOK,
+				Summary: "ok", Counts: map[string]int64{"files": 1},
+				Reasons: []DatasetJourneyReason{{Code: "branch_moved", Blocking: false, Message: "moved"}},
+				Gaps:    []DatasetGap{}, Links: []DatasetJourneyLink{}, Evidence: []DatasetJourneyEvidence{},
+			}},
+			Gaps: []DatasetGap{}, Truncated: false, Complete: true,
+		})
+	}))
+	defer srv.Close()
+	c := New(strings.TrimPrefix(srv.URL, "http://"))
+
+	doc, err := c.DatasetJourney(DatasetJourneyQuery{
+		Repo: "data", Ref: "master", Base: "1111111111111111", Destination: "data@master",
+		Job: "job-1", Pipeline: "p", JobsLimit: 10, EvaluationsLimit: 5,
+		MaxFiles: 20, MaxRows: 100, MaxBytes: 2048,
+	})
+	if err != nil {
+		t.Fatalf("DatasetJourney: %v", err)
+	}
+	if gotPath != "/api/v1/datasets/journey" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	wantQuery := map[string]string{
+		"repo": "data", "ref": "master", "base": "1111111111111111", "destination": "data@master",
+		"job": "job-1", "pipeline": "p", "jobsLimit": "10", "evaluationsLimit": "5",
+		"maxFiles": "20", "maxRows": "100", "maxBytes": "2048",
+	}
+	for k, want := range wantQuery {
+		if gotQuery[k] != want {
+			t.Fatalf("query %s = %q, want %q", k, gotQuery[k], want)
+		}
+	}
+	if doc.SchemaVersion != DatasetJourneySchemaVersion || len(doc.Stages) != 1 ||
+		doc.Stages[0].Key != DatasetJourneyStageDataset || doc.Stages[0].Status != DatasetJourneyStatusOK ||
+		doc.Base == nil || doc.Base.Commit != "1111111111111111" || doc.Destination == nil {
+		t.Fatalf("decoded journey = %+v", doc)
+	}
+	if _, err := c.DatasetJourney(DatasetJourneyQuery{Repo: "data", Ref: "missing"}); err == nil {
+		t.Fatal("missing revision should error")
+	}
+}
+
+func TestExplainJobClientDecodesIncrementalBlock(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/api/v1/explain/job/j1" {
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "not found"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(ExplainJob{
+			ID: "j1", Pipeline: "p", State: "success",
+			DatumResults:  []ManifestDatumResult{},
+			InputBindings: []ExplainInputBinding{}, InputCommits: []string{},
+			Blockers: []string{}, Dependencies: []ExplainDependency{},
+			Incremental: &JobIncremental{
+				SchemaVersion: IncrementalSchemaVersion,
+				Available:     true,
+				CachePolicy:   IncrementalCachePolicy{Mode: "live"},
+				Counts: IncrementalCounts{
+					Total: 1, Skipped: 1,
+					ByReason: []IncrementalReasonCount{{Code: IncrementalReasonLiveDedupHit, Count: 1}},
+				},
+				Datums: []IncrementalDatum{{
+					DatumID: "a.txt", Outcome: IncrementalOutcomeSkipped,
+					ReasonCode: IncrementalReasonLiveDedupHit, Source: "live_dedup",
+					MismatchFields: []string{},
+					Evidence:       []IncrementalEvidence{{Kind: "job", ID: "j1", Target: "/api/v1/explain/job/j1"}},
+				}},
+				TransferCache: IncrementalTransferCache{
+					Available: false, Known: false, Source: "none",
+					Gaps: []DatasetGap{{Code: "worker_cache_evidence_unavailable", Subject: "transferCache", Message: "unavailable"}},
+				},
+				Gaps: []DatasetGap{}, Complete: true,
+			},
+		})
+	}))
+	defer srv.Close()
+	c := New(strings.TrimPrefix(srv.URL, "http://"))
+	got, err := c.ExplainJob("j1")
+	if err != nil {
+		t.Fatalf("ExplainJob: %v", err)
+	}
+	if got.Incremental == nil || !got.Incremental.Available || got.Incremental.Counts.Total != 1 ||
+		len(got.Incremental.Datums) != 1 || got.Incremental.Datums[0].ReasonCode != IncrementalReasonLiveDedupHit {
+		t.Fatalf("incremental = %+v", got.Incremental)
+	}
+	if got.Incremental.TransferCache.Hits != nil || len(got.Incremental.TransferCache.Gaps) != 1 {
+		t.Fatalf("transfer cache = %+v", got.Incremental.TransferCache)
+	}
+	if _, err := c.ExplainJob("missing"); err == nil {
+		t.Fatal("missing job should error")
+	}
+}

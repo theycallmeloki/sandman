@@ -884,6 +884,7 @@ func (d *daemon) explainJob(id string) (client.ExplainJob, error) {
 		}
 	}
 	allJobs, _ := d.scanJobRecsBounded()
+	out.Incremental = d.buildJobIncrementalWithJobs(rec, pl, allJobs)
 	snaps := d.snapshotHosts()
 	bindings, deps, blockers := d.explainJobBlockers(rec, pl, allJobs, snaps)
 	out.InputBindings = bindings
