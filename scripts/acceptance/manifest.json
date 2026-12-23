@@ -13,7 +13,8 @@
         "install-docs-contract",
         "quickstart-local-first-once",
         "readme-binary-install-clean-env",
-        "installation-guide-binary-install-clean-env"
+        "installation-guide-binary-install-clean-env",
+        "real-binary-install-failure-safety"
       ]
     },
     {
@@ -60,7 +61,7 @@
     },
     {
       "id": "incremental-explanation",
-      "question": "After an incremental rerun, can I explain why each datum was processed, skipped, or carried across the API, client, and CLI?",
+      "question": "After an incremental rerun, can I explain why each datum was processed, skipped, or carried across the API, client, and CLI, and see explicit uncertainty when history is insufficient or truncated?",
       "docs": [
         "docs/reference/json-contracts.md",
         "docs/guides/observing.md"
@@ -68,7 +69,8 @@
       "checks": [
         "incremental-explanation-api",
         "incremental-explanation-client",
-        "incremental-explanation-cli"
+        "incremental-explanation-cli",
+        "incremental-history-uncertainty"
       ]
     },
     {
@@ -97,9 +99,10 @@
     },
     {
       "id": "dataset-investigation",
-      "question": "Can I investigate a dataset revision and see dataset, job, quality, comparison, promotion, and recovery evidence across API and CLI?",
+      "question": "Can I investigate a dataset revision against one pinned snapshot and see dataset, job, quality, comparison, promotion, and recovery evidence across API and CLI?",
       "docs": [
         "docs/guides/dataset-analysis.md",
+        "docs/reference/dataset-analysis-contracts.md",
         "docs/reference/dataset-page-api.md",
         "docs/guides/dataset-exploration.md"
       ],
@@ -107,7 +110,8 @@
         "dataset-investigation-api",
         "dataset-investigation-client",
         "dataset-investigation-cli",
-        "dataset-investigation-scenario"
+        "dataset-investigation-scenario",
+        "dataset-investigation-snapshot-immutability"
       ]
     },
     {
@@ -177,6 +181,20 @@
         "backup-semantic-verifier",
         "backup-restore-state-procedure"
       ]
+    },
+    {
+      "id": "documentation-entrypoints",
+      "question": "Can I find the current workflows, commands, and limits from the documentation home and command guide without broken links or stale content?",
+      "docs": [
+        "docs/README.md",
+        "docs/reference/command-guide.md"
+      ],
+      "checks": [
+        "docs-home-links-and-policy",
+        "documentation-catalogue-current",
+        "command-guide-help-parity",
+        "docs-home-product-naming"
+      ]
     }
   ],
   "checks": [
@@ -206,6 +224,74 @@
         "./internal/cli"
       ],
       "run": "^TestReadmeBinaryInstallWorkflowCleanEnv$",
+      "timeout": "5m"
+    },
+    {
+      "id": "real-binary-install-failure-safety",
+      "kind": "go-test",
+      "description": "Two-URL checksum bypass attempts and corrupt/mismatched release artifacts fail closed without overwriting an existing destination binary.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^(TestLegacyTwoURLCurlInstallFailsChecksum|TestBinaryInstallChecksumFailureLeavesDestinationUntouched)$",
+      "timeout": "5m"
+    },
+    {
+      "id": "incremental-history-uncertainty",
+      "kind": "go-test",
+      "description": "Future, concurrent, replayed, pruned, and truncated history cannot rewrite earlier explanations and surfaces explicit insufficient-history gaps.",
+      "packages": [
+        "."
+      ],
+      "run": "^(TestIncrementalExplainFutureJobDoesNotMutateEarlierJob|TestIncrementalHistoricalExplanationImmutability|TestIncrementalConcurrentAndEqualTimestampNonAttribution|TestIncrementalReplayBackfillNamespaceIsolation|TestIncrementalRecordedEvidenceWinsAndProvenance|TestIncrementalPrunedAndTruncatedHistoryGaps|TestIncrementalExplainScanTruncationBoundary)$",
+      "timeout": "5m"
+    },
+    {
+      "id": "dataset-investigation-snapshot-immutability",
+      "kind": "go-test",
+      "description": "Dataset investigation pins one subject/base snapshot per request, keeps facts stable across branch advance or rebase, and reports moved or deleted snapshots as explicit gaps.",
+      "packages": [
+        "."
+      ],
+      "run": "^(TestDatasetJourneyBranchAdvanceKeepsResolvedSnapshot|TestDatasetJourneyFactsMatchPinnedCommitAfterAdvance|TestDatasetJourneyMultipleBranchAdvancesDuringRequest|TestDatasetJourneyMissingBaseAndDeletedBaseRef|TestDatasetJourneyDeletedSubjectBranchIsExplicitGap|TestDatasetJourneyDestinationMovementIsExplicitGap|TestDatasetJourneyRebasedSubjectKeepsSnapshotParent|TestJourneyResolvedContextInvariants)$",
+      "timeout": "5m"
+    },
+    {
+      "id": "docs-home-links-and-policy",
+      "kind": "shell",
+      "description": "Documentation home, command guide, and active docs keep valid relative links, heading anchors, and current product terminology.",
+      "command": [
+        "scripts/check-lifecycle-docs-policy.sh",
+        "--static-only"
+      ]
+    },
+    {
+      "id": "documentation-catalogue-current",
+      "kind": "shell",
+      "description": "The generated documentation catalogue indexed from the docs home is current with the active docs tree.",
+      "command": [
+        "scripts/documentation-catalogue.sh",
+        "--check"
+      ]
+    },
+    {
+      "id": "command-guide-help-parity",
+      "kind": "go-test",
+      "description": "The command guide and CLI help surface agree on top-level parity, descriptions, synopses, examples, and undocumented verbs.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^(TestCLIHelpCommandDescriptionsAndSynopses|TestCLIHelpGeneratedCommandsHaveDescriptionsAndExamples|TestCLIHelpTopLevelParity|TestCLIHelpUndocumentedProjectAndMCPVerbsStayUnknown)$",
+      "timeout": "5m"
+    },
+    {
+      "id": "docs-home-product-naming",
+      "kind": "go-test",
+      "description": "Product naming and the documentation home heading, links, and public surfaces stay consistent with the documented product identity.",
+      "packages": [
+        "."
+      ],
+      "run": "^TestProductNamingConsistencyAcrossSurfaces$",
       "timeout": "5m"
     },
     {

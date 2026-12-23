@@ -26,9 +26,8 @@ that verify it. It is an index, not a second contract:
   [`recovery-indexes.md`](../operations/recovery-indexes.md), and
   [`persistence-classification.md`](../architecture/persistence-classification.md).
 
-The point-in-time analyses under `docs/audits/` (including the test/CI naming
-and docs-reachability inventories) and the frozen engineering archive are
-historical, non-authoritative references; they do not define current coverage.
+The frozen engineering archive under `docs/audits/archive/` is historical,
+non-authoritative reference material; it does not define current coverage.
 The detailed fixture maps retain their existing reference labels under the
 terminology allowlist; this map refers to contracts and tests by their active
 behavior names.
@@ -61,6 +60,8 @@ release-blocking.
 | `make test-lifecycle` | Deterministic seeded lifecycle campaigns and curated scenarios in `./internal/lifecycle` (default CI bounds: seeds 1–32, 64 steps, 30s per-campaign ceiling, 5m timeout). | CI `correctness`; `make release-qualify`; `scripts/release-check.sh`. |
 | `make test-workflow-invariants` | Long-chain workflow, intermediate boundary fault matrix, retained-revision/provenance/restore companion (3 selected tests). | CI `correctness`; nightly `consistency-qualification`; release workflow `consistency-qualification`; `make release-qualify`; `scripts/release-check.sh`. |
 | `make test-historical-execution` | 24 selected behavior-name tests in `. ./internal/watch ./internal/cache`: historical-execution cross-feature matrix, compact reproduction fixtures, and package-local watch/cache invariants. | CI `correctness`; `make release-qualify`; `scripts/release-check.sh`. |
+| `make test-investigation-correctness` | 17 selected behavior-name tests in `. ./internal/cli`: pinned dataset journey snapshots (branch advance, rebase, moved/deleted gaps) and historical incremental attribution immutability/uncertainty (future/concurrent/replay isolation, recorded evidence, truncation gaps). | CI `correctness`; `make release-qualify`; `scripts/release-check.sh`; release-critical guarantees in `scripts/test-inventory/guarantees.json`. |
+| `make test-install-release-discovery` | 8 selected behavior-name tests in `. ./internal/cli`: real binary install/checksum failure paths against local release fixtures and separate core/SDK tag discovery for Makefile, updater, and workflows. | Same wiring as `make test-investigation-correctness`. |
 | `make qualify-promotion-quality` | Aggregate of `make test-promotion-quality-recovery` (94 selected tests in `. ./internal/quality ./internal/jobs ./internal/promotion`) and `make test-revision-assessment-surfaces` (24 selected tests in `. ./internal/assessment ./internal/promotion ./internal/cli ./client`). | CI `correctness`; nightly `promotion-qualification`; release workflow `promotion-qualification`; `make release-qualify`; `scripts/release-check.sh`. |
 | `make test-compatibility`, `make test-compatibility-lib`, and `make test-compatibility-binary` | `TestCompatibilityMatrix*` mixed-version wire/record/backup fixtures (7 selected tests), the extracted `scripts/lib/compat/*` hermetic library seam/component self-tests (`scripts/compat-matrix-lib-test.sh`, `scripts/compat-matrix-lib-components-test.sh`), and the offline released-binary harness self-test. | CI `correctness`; nightly `consistency-qualification`; `make qualify-consistency`; `make release-qualify`; `scripts/release-check.sh`; release workflow `consistency-qualification`. |
 | `make benchmark-qualification`, `make benchmark-budgets`, `make benchmark-smoke`, `make test-benchmark-history` | Bounded qualification benchmark profile and transfer-fault scenarios, budget config validation, bounded smoke profile, and benchmark-history tool tests. | CI `correctness` runs qualification, budgets, smoke, and history; nightly `consistency-qualification` runs qualification and history; `make qualify-consistency`, `make release-qualify`, and `scripts/release-check.sh` validate budgets/qualification/history; release workflow `consistency-qualification` runs `make qualify-consistency` plus benchmark history. |
@@ -241,11 +242,10 @@ callers and do not delete a test merely because it is cited more than once.
   `make test-historical-execution` selects `TestPromotionDeliveryCrossFeature`
   and `TestWatchSimultaneousWritersConverge`.
 
-## Documentation redirects and cleanup applied
+## Related documentation boundaries
 
 - [`historical-execution-regressions.md`](historical-execution-regressions.md)
-  now points to this canonical map at the top and replaces its stale
-  "no user-facing promote command exists yet" boundary with the current
+  points to this canonical map at the top and uses the current
   `sandman promote` surface (`docs/guides/promotion.md`).
 - [`historical-execution-fixtures.md`](historical-execution-fixtures.md),
   [`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md),
@@ -255,15 +255,14 @@ callers and do not delete a test merely because it is cited more than once.
   fixture, harness, and gate-command maps.
 - `promotion-quality-recovery-fixtures.md` includes `TestJobInspectRevisionAssessmentCLI`
   in the bounded revision-assessment surface selector.
-- Point-in-time audits under `docs/audits/` and the frozen
-  `docs/audits/archive/` remain unmodified; they are historical records, not
+- The frozen `docs/audits/archive/` records are historical records, not
   current coverage authority.
 
 ## Maintenance checks
 
-- Test names and files in this map were verified against the Go test
-  declarations in the tree; selector and documentation cleanup edits adjust
-  bounded selectors and references only and do not change Go test assertions.
+- Test names and files in this map are kept aligned with the Go test
+  declarations in the tree; selector and documentation changes adjust bounded
+  selectors and references only and do not change Go test assertions.
 - Run `make check-lifecycle-docs-policy` (or
   `scripts/check-lifecycle-docs-policy.sh --static-only` when Go is
   unavailable) for relative links, heading anchors, terminology, and the

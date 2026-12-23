@@ -177,6 +177,74 @@ func groupTestIdentities(t *testing.T, man *manifest, groupID string) []string {
 	return ids
 }
 
+func TestInvestigationAndInstallReleaseGuaranteeSelection(t *testing.T) {
+	root := filepath.Join("..", "..")
+	man, err := loadManifest(filepath.Join(root, defaultManifestPath))
+	if err != nil {
+		t.Fatalf("load selector manifest: %v", err)
+	}
+	gm, err := loadGuarantees(filepath.Join(root, defaultGuaranteesPath))
+	if err != nil {
+		t.Fatalf("load guarantee manifest: %v", err)
+	}
+	if err := validateGuarantees(gm, man); err != nil {
+		t.Fatalf("validate guarantee manifest: %v", err)
+	}
+	required := map[string][]string{
+		"investigation-snapshot-immutability": {
+			".::TestDatasetJourneyBranchAdvanceKeepsResolvedSnapshot",
+			".::TestDatasetJourneyFactsMatchPinnedCommitAfterAdvance",
+			".::TestDatasetJourneyMultipleBranchAdvancesDuringRequest",
+			".::TestDatasetJourneyRebasedSubjectKeepsSnapshotParent",
+			".::TestJourneyResolvedContextInvariants",
+		},
+		"historical-attribution-immutability-uncertainty": {
+			".::TestIncrementalExplainFutureJobDoesNotMutateEarlierJob",
+			".::TestIncrementalHistoricalExplanationImmutability",
+			".::TestIncrementalConcurrentAndEqualTimestampNonAttribution",
+			".::TestIncrementalReplayBackfillNamespaceIsolation",
+			".::TestIncrementalRecordedEvidenceWinsAndProvenance",
+			".::TestIncrementalPrunedAndTruncatedHistoryGaps",
+			".::TestIncrementalExplainScanTruncationBoundary",
+			"./internal/cli::TestIncrementalCLIUnknownHistoryAndProvenance",
+		},
+		"real-binary-install": {
+			"./internal/cli::TestReadmeBinaryInstallWorkflowCleanEnv",
+			"./internal/cli::TestInstallationGuideBinaryInstallCleanEnv",
+			"./internal/cli::TestBinaryInstallChecksumFailureLeavesDestinationUntouched",
+			"./internal/cli::TestLegacyTwoURLCurlInstallFailsChecksum",
+		},
+		"core-sdk-release-discovery": {
+			".::TestMakefileVersionDiscoveryMixedTags",
+			".::TestWorkflowTagFamilies",
+			".::TestCoreReleaseTag",
+			".::TestLatestReleaseIgnoresSDKRelease",
+		},
+	}
+	byID := map[string]guarantee{}
+	for _, g := range gm.Guarantees {
+		byID[g.ID] = g
+	}
+	for guaranteeID, identities := range required {
+		g, ok := byID[guaranteeID]
+		if !ok {
+			t.Fatalf("release-critical guarantee manifest is missing %q", guaranteeID)
+		}
+		mapped := map[string]struct{}{}
+		for _, testIdentity := range g.Tests {
+			mapped[testIdentity] = struct{}{}
+		}
+		for _, testIdentity := range identities {
+			if _, ok := mapped[testIdentity]; !ok {
+				t.Fatalf("guarantee %q does not map required regression %s", guaranteeID, testIdentity)
+			}
+			if !baselineContains(t, root, g.Selector, testIdentity) {
+				t.Fatalf("%s inventory baseline is missing %s", g.Selector, testIdentity)
+			}
+		}
+	}
+}
+
 func baselineContains(t *testing.T, root, selector, testIdentity string) bool {
 	t.Helper()
 	base, exists, err := loadBaseline(filepath.Join(root, defaultBaselinePath))

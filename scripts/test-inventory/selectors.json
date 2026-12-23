@@ -122,6 +122,32 @@
       ]
     },
     {
+      "id": "investigation-correctness",
+      "description": "Investigation snapshot immutability and historical incremental attribution immutability/uncertainty fixtures.",
+      "clauses": [
+        {
+          "packages": [".", "./internal/cli"],
+          "tests": {
+            ".": ["TestDatasetJourneyBranchAdvanceKeepsResolvedSnapshot", "TestDatasetJourneyFactsMatchPinnedCommitAfterAdvance", "TestDatasetJourneyMultipleBranchAdvancesDuringRequest", "TestDatasetJourneyMissingBaseAndDeletedBaseRef", "TestDatasetJourneyDeletedSubjectBranchIsExplicitGap", "TestDatasetJourneyDestinationMovementIsExplicitGap", "TestDatasetJourneyRebasedSubjectKeepsSnapshotParent", "TestJourneyResolvedContextInvariants", "TestIncrementalExplainFutureJobDoesNotMutateEarlierJob", "TestIncrementalHistoricalExplanationImmutability", "TestIncrementalConcurrentAndEqualTimestampNonAttribution", "TestIncrementalReplayBackfillNamespaceIsolation", "TestIncrementalRecordedEvidenceWinsAndProvenance", "TestIncrementalPrunedAndTruncatedHistoryGaps", "TestIncrementalExplainScanTruncationBoundary", "TestIncrementalExplainHistoricalIdentityMismatchAndFailClosed"],
+            "./internal/cli": ["TestIncrementalCLIUnknownHistoryAndProvenance"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "install-release-discovery",
+      "description": "Real binary installation and separate core/SDK release discovery fixtures.",
+      "clauses": [
+        {
+          "packages": [".", "./internal/cli"],
+          "tests": {
+            ".": ["TestMakefileVersionDiscoveryMixedTags", "TestWorkflowTagFamilies", "TestCoreReleaseTag", "TestLatestReleaseIgnoresSDKRelease"],
+            "./internal/cli": ["TestReadmeBinaryInstallWorkflowCleanEnv", "TestInstallationGuideBinaryInstallCleanEnv", "TestBinaryInstallChecksumFailureLeavesDestinationUntouched", "TestLegacyTwoURLCurlInstallFailsChecksum"]
+          }
+        }
+      ]
+    },
+    {
       "id": "revision-assessment-surfaces",
       "description": "Bounded revision-assessment promotion eligibility, destination-policy, and operator/SDK surface fixtures.",
       "clauses": [
@@ -158,6 +184,20 @@
       "after": {
         "selector": "make test-historical-execution (Makefile; .github/workflows/go.yml correctness; scripts/release-check.sh)",
         "groups": ["historical-execution"]
+      }
+    },
+    {
+      "id": "install-release-discovery",
+      "after": {
+        "selector": "make test-install-release-discovery (Makefile; .github/workflows/go.yml correctness; scripts/release-check.sh)",
+        "groups": ["install-release-discovery"]
+      }
+    },
+    {
+      "id": "investigation-correctness",
+      "after": {
+        "selector": "make test-investigation-correctness (Makefile; .github/workflows/go.yml correctness; scripts/release-check.sh)",
+        "groups": ["investigation-correctness"]
       }
     },
     {

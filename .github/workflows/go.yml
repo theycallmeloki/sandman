@@ -166,6 +166,16 @@ jobs:
       - name: Historical-execution reproductions and cross-feature suite
         run: make test-historical-execution
 
+      # Investigation snapshot immutability and historical incremental
+      # attribution immutability/uncertainty fixtures (bounded, in-process).
+      - name: Investigation snapshot and historical attribution fixtures
+        run: make test-investigation-correctness
+
+      # Real binary installation and separate core/SDK release discovery
+      # fixtures (offline local release/git fixtures).
+      - name: Binary install and release discovery fixtures
+        run: make test-install-release-discovery
+
       # Promotion-quality qualification gate (docs/contributing/release-qualification.md):
       # permanent promotion, quality, and recovery fixtures, the immutable
       # revision-assessment suite, and the revision-assessment

@@ -23,6 +23,8 @@ authoritative for gate commands, failure labels, and CI/release wiring.
 |---|---|---|---|
 | Lifecycle/state docs policy | `make check-lifecycle-docs-policy` | `scripts/check-lifecycle-docs-policy.sh` (static doc/link checks plus targeted Go sync guards) | `lifecycle-docs-policy: FAIL: ...` naming the missing doc/link/anchor or failing guard |
 | Historical-execution cross-feature fixtures | `make test-historical-execution` | `scripts/run-test-group historical-execution` reads the `historical-execution` behavioral group in `scripts/test-inventory/selectors.json` across `. ./internal/watch ./internal/cache` (24 selected tests; declared identities are verified before execution through `scripts/run-selected-tests`) | failing behavior test name names the interaction/invariant |
+| Investigation snapshot and historical attribution fixtures | `make test-investigation-correctness` | `scripts/run-test-group investigation-correctness` reads the `investigation-correctness` behavioral group in `scripts/test-inventory/selectors.json` across `. ./internal/cli` (17 selected tests for pinned journey snapshots and historical incremental attribution immutability/uncertainty; declared identities are verified before execution through `scripts/run-selected-tests`) | failing snapshot/attribution behavior test name |
+| Binary installation and release discovery fixtures | `make test-install-release-discovery` | `scripts/run-test-group install-release-discovery` reads the `install-release-discovery` behavioral group in `scripts/test-inventory/selectors.json` across `. ./internal/cli` (8 selected tests for real binary install/checksum failure paths and core/SDK release discovery; offline local fixtures only) | failing install or release-discovery behavior test name |
 | Promotion, quality, recovery, and producer-disposition fixtures | `make test-promotion-quality-recovery` | `scripts/run-test-group promotion-quality-recovery` reads the `promotion-quality-recovery` behavioral group in `scripts/test-inventory/selectors.json`: promotion/quality/recovery over `. ./internal/quality ./internal/jobs`; producer-disposition lifecycle/backfill/parity over `.`; and disposition/promotion component matrices over `./internal/promotion` (70 selected tests; each declared identity is verified before execution through `scripts/run-selected-tests`) | failing behavior test or assessment-invariant name names the contract |
 | Promotion-quality qualification (revision-assessment plus promotion/operator surfaces) | `make qualify-promotion-quality` | aggregate target: `make test-promotion-quality-recovery` plus `make test-revision-assessment-surfaces` (`scripts/run-test-group revision-assessment-surfaces`, the `revision-assessment-surfaces` behavioral group in `scripts/test-inventory/selectors.json`; 24 selected tests covering assessment promotion/destination-policy and inspect/explain/promote-plan CLI/SDK surfaces; [promotion-quality-recovery-fixtures.md](promotion-quality-recovery-fixtures.md#revision-assessment-promotion-and-operator-surfaces)) | failing `TestPromotion...`, `TestRevisionAssessment...`, `TestBackupSemanticConsistency...`, `TestDeadlineCancellationPrecedence...`, or `TestPromotionDestinationPolicyMatrix`/`TestDestinationPromotionPolicyMatrix` name names the contract/surface |
 | Consistency qualification (deep-check, backup properties, compatibility, released-binary self-test, qualification benchmark) | `make qualify-consistency` | aggregate target: `make test-deep-check test-backup-properties test-compatibility test-compatibility-binary benchmark-qualification` (`benchmark-qualification` depends on `benchmark-budgets`; `make test-workflow-invariants` runs separately in release qualification and publishing) | failing make target/test name and non-zero exit |
@@ -65,7 +67,8 @@ bounded command" column shows the command whose selection is guarded.
 
 ## Release-critical guarantee matrix
 
-Release-critical promotion, disposition, and recovery guarantees are mapped
+Release-critical promotion, disposition, recovery, investigation, attribution,
+installation, and release-discovery guarantees are mapped
 to mandatory behavior tests in
 [`scripts/test-inventory/guarantees.json`](../../scripts/test-inventory/guarantees.json).
 Each guarantee names its owning selector in
@@ -89,6 +92,10 @@ tests before executing any test.
 | Promotion plan and apply agree | `.::TestPromotionManagedDispositionPlanApplyParity`; `.::TestPromotionManagedDispositionEligibilityMatrix`; `./internal/promotion::TestEvaluateProducerEligibilityDispositionIntegration`; `.::TestPromotionQualityEvidenceParitySharedVerifier` | `promotion-quality` / `make test-promotion-quality-recovery` (inside `make qualify-promotion-quality`) | Same guard and gate wiring as above |
 | Recovery preserves disposition authority | `.::TestDispositionLifecycleBackupVerifyRestoreAndMissingDispositionFailClosed`; `.::TestDispositionLifecycleDeleteJobGuardPreservesAndMaterializesAuthority`; `.::TestDispositionLifecycleRetentionAndGCPreserveDispositionAuthority`; `.::TestDispositionLifecycleResetWipesDispositionsAndCorruptAborts`; `.::TestProducerDispositionRestartRecoveryIdempotent`; `.::TestProducerDispositionStartupRecoverySkipsLegacyClosedOutputs`; `.::TestProducerDispositionSurvivesJobDirRemoval` | `promotion-quality` / `make test-promotion-quality-recovery` (inside `make qualify-promotion-quality`) | Same guard and gate wiring as above |
 | Backup and restore preserve promotion eligibility | `.::TestDispositionLifecycleBackupVerifyRestoreAndMissingDispositionFailClosed`; `.::TestBackupSemanticConsistencyDanglingJobOutputFixture`; `.::TestPromotionManagedDispositionEligibilityMatrix` | `promotion-quality` / `make test-promotion-quality-recovery` (inside `make qualify-promotion-quality`) | Same guard and gate wiring as above |
+| Investigation snapshot stays immutable | `.::TestDatasetJourneyBranchAdvanceKeepsResolvedSnapshot`; `.::TestDatasetJourneyFactsMatchPinnedCommitAfterAdvance`; `.::TestDatasetJourneyMultipleBranchAdvancesDuringRequest`; `.::TestDatasetJourneyMissingBaseAndDeletedBaseRef`; `.::TestDatasetJourneyDeletedSubjectBranchIsExplicitGap`; `.::TestDatasetJourneyDestinationMovementIsExplicitGap`; `.::TestDatasetJourneyRebasedSubjectKeepsSnapshotParent`; `.::TestJourneyResolvedContextInvariants` | `investigation-correctness` / `make test-investigation-correctness` | `check-test-inventory`; `make test-test-inventory`; CI `correctness`; `make release-qualify`; `scripts/release-check.sh` |
+| Historical attribution stays immutable and uncertainty explicit | `.::TestIncrementalExplainFutureJobDoesNotMutateEarlierJob`; `.::TestIncrementalHistoricalExplanationImmutability`; `.::TestIncrementalConcurrentAndEqualTimestampNonAttribution`; `.::TestIncrementalReplayBackfillNamespaceIsolation`; `.::TestIncrementalRecordedEvidenceWinsAndProvenance`; `.::TestIncrementalPrunedAndTruncatedHistoryGaps`; `.::TestIncrementalExplainScanTruncationBoundary`; `.::TestIncrementalExplainHistoricalIdentityMismatchAndFailClosed`; `./internal/cli::TestIncrementalCLIUnknownHistoryAndProvenance` | `investigation-correctness` / `make test-investigation-correctness` | Same guard and gate wiring as above |
+| Real binary install and checksum failure safety | `./internal/cli::TestReadmeBinaryInstallWorkflowCleanEnv`; `./internal/cli::TestInstallationGuideBinaryInstallCleanEnv`; `./internal/cli::TestBinaryInstallChecksumFailureLeavesDestinationUntouched`; `./internal/cli::TestLegacyTwoURLCurlInstallFailsChecksum` | `install-release-discovery` / `make test-install-release-discovery` | Same guard and gate wiring as above |
+| Core and SDK release discovery remain separate | `.::TestMakefileVersionDiscoveryMixedTags`; `.::TestWorkflowTagFamilies`; `.::TestCoreReleaseTag`; `.::TestLatestReleaseIgnoresSDKRelease` | `install-release-discovery` / `make test-install-release-discovery` | Same guard and gate wiring as above |
 
 Guarantee IDs, descriptions, owning selectors, gates, and mandatory test
 identities live only in `scripts/test-inventory/guarantees.json`; this table
@@ -166,7 +173,9 @@ Release qualification also gates the declared feature qualification levels:
  qualification instead of silently re-labeling features.
 
  `make release-qualify` runs the deterministic gate set:
-lifecycle/state docs policy, historical-execution, promotion-quality
+lifecycle/state docs policy, historical-execution, investigation snapshot and
+historical attribution fixtures, binary installation and release discovery
+fixtures, promotion-quality
 qualification (`make qualify-promotion-quality`), consistency qualification
 (`make qualify-consistency`: deep-check fixtures, backup property/fault-
 injection fixtures, compatibility matrix, released-binary compatibility
@@ -199,7 +208,8 @@ names; no pre-migration aliases remain. The nightly/release qualification jobs
 are not required PR checks; the required PR status check remains
 `correctness` in `.github/workflows/go.yml`.
 
-`make test-historical-execution` and `make test-promotion-quality-recovery`
+`make test-historical-execution`, `make test-investigation-correctness`,
+`make test-install-release-discovery`, and `make test-promotion-quality-recovery`
 use named behavioral groups in `scripts/test-inventory/selectors.json` (not
 broad prefixes), so adding a required fixture means adding its exact package
 and behavior name to the owning group. `make test-revision-assessment-surfaces`

@@ -118,6 +118,23 @@ test-browser-smoke:
 test-historical-execution:
 	GO="$(GO)" CGO_ENABLED=0 scripts/run-test-group historical-execution
 
+# test-investigation-correctness: investigation snapshot immutability and
+# historical incremental attribution immutability/uncertainty fixtures.
+# Bounded, deterministic, in-process; failures name the snapshot or
+# attribution invariant.
+.PHONY: test-investigation-correctness
+test-investigation-correctness:
+	@echo "==> investigation snapshot and historical attribution fixtures"
+	GO="$(GO)" CGO_ENABLED=0 scripts/run-test-group investigation-correctness
+
+# test-install-release-discovery: real binary installation and separate
+# core/SDK release discovery fixtures. Bounded and offline (local fixture
+# servers and git repositories only).
+.PHONY: test-install-release-discovery
+test-install-release-discovery:
+	@echo "==> binary install and release discovery fixtures"
+	GO="$(GO)" CGO_ENABLED=0 scripts/run-test-group install-release-discovery
+
 # test-promotion-quality-recovery: permanent promotion/quality/recovery
 # reproduction fixtures (docs/contributing/promotion-quality-recovery-fixtures.md).
 # Bounded, deterministic, in-process; a failure names the behavior test or
@@ -648,7 +665,9 @@ qualify-consistency: test-deep-check test-backup-properties test-compatibility t
 
 # release-qualify: run the bounded deterministic release qualification gates
 # locally (the same gates wired into CI and scripts/release-check.sh):
-# lifecycle docs policy, historical-execution fixtures, promotion-quality
+# lifecycle docs policy, historical-execution fixtures, investigation snapshot
+# and historical attribution fixtures, binary installation and release
+# discovery fixtures, promotion-quality
 # qualification (promotion/quality/recovery fixtures plus revision-assessment
 # surfaces via qualify-promotion-quality), consistency qualification
 # (deep-check, backup property/fault-injection fixtures, compatibility matrix,
@@ -668,7 +687,7 @@ qualify-consistency: test-deep-check test-backup-properties test-compatibility t
 # `make test-compatibility-releases` or the compatibility-releases workflow
 # for the real released-binary matrix, and CI/nightly for the docker-backed
 # conformance shards.
-release-qualify: check-lifecycle-docs-policy test-historical-execution qualify-promotion-quality qualify-consistency test-contracts test-lifecycle test-workflow-invariants test-local-first-smoke test-json-contracts test-architecture test-reference-document-intelligence test-reference-examples test-benchmark-history test-release-notes check-qualification-registry check-qualification-matrix check-capability-support-matrix check-test-inventory
+release-qualify: check-lifecycle-docs-policy test-historical-execution test-investigation-correctness test-install-release-discovery qualify-promotion-quality qualify-consistency test-contracts test-lifecycle test-workflow-invariants test-local-first-smoke test-json-contracts test-architecture test-reference-document-intelligence test-reference-examples test-benchmark-history test-release-notes check-qualification-registry check-qualification-matrix check-capability-support-matrix check-test-inventory
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and
