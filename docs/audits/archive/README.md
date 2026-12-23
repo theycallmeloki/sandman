@@ -153,6 +153,12 @@ The permanent reproduction fixture map remains active in the product docs:
 | --- | --- | --- |
 | [README positioning, structure, and length verification, 2026-12-23](verification/readme-positioning-structure-2026-12-23.md) | New dated record | Static verification on revision `748f260`, with observed README line-count, character, outline, positioning, docs policy, link, terminology, matrix, hygiene, secret-scan, and CLI help/docs results. |
 
+### Local-first quickstart onboarding verification
+
+| Archived record | Original path | Provenance |
+| --- | --- | --- |
+| [Local-first quickstart onboarding verification, 2026-12-23](verification/quickstart-local-first-onboarding-2026-12-23.md) | New dated record | End-to-end quickstart verification on revision `748f260` with a built CLI in fresh temporary directories: `init` -> `validate` -> `dev --once` timings and output, all six templates, JSON/clean/interactive watch behavior, Docker-unavailable preflight boundary, quickstart smoke, Go CLI tests, docs policy, and secret scan. |
+
 ### Planning and process records
 
 | Archived record | Original path | Provenance |

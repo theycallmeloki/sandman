@@ -328,9 +328,10 @@ The default project file is `./sandman.yaml`. `dev` never prompts.
 
 `dev` always targets its isolated local environment and takes no `--context`
 flag. `--port` overrides only the running environment; the seeded
-`.sandman/contexts.yaml` is never rewritten. If the override differs from the
-context's port, `dev` prints a warning that `--context dev` clients must use
-the same address or the context file must be edited.
+`.sandman/contexts.yaml` is never rewritten. In long-running mode, if the
+override differs from the context's port, the ready banner (and the `ready`
+JSON event) includes a warning that `--context dev` clients must use the same
+address or the context file must be edited.
 
 ### Preflight (before any child starts)
 
@@ -1108,7 +1109,7 @@ inside the generated project directory.
 | `dev`: `prerequisite failed: docker is required ...` | A placed pipeline or GPU request requires a worker, and the `docker` CLI is missing from `PATH` (`docker CLI not found on PATH`), or the daemon is unavailable (`container runtime unavailable: docker version failed`). The message names the placement labels and images and tells you to start Docker, ensure images are present or pullable, and re-run `sandman dev --once`. Preflight fails before starting children. |
 | `dev`: `startup failed` or `dev: apply`/`bootstrap`/`start primary pipeline` with `logs:` | The daemon or worker exited before ready, or apply/bootstrap/pipeline start failed. The error includes log tails when available and the daemon/worker/dev log paths plus an inspect/fix/re-run hint. Read `.sandman/dev/logs/daemon.log`, `worker.log`, and `dev.log`. |
 | `dev` fails preflight on missing image at job run | The worker container backend needs `python:3.12-slim` (for templates) or the configured image. Pre-pull it on the Docker host; template transforms do not pull images. The failed summary prints `next steps` with the log paths. |
-| `dev` busy port | Explicit port held on `127.0.0.1`: use `--port 0` or another `--port N`; update `.sandman/contexts.yaml` dev address if `--context dev` clients must match. `dev` warns when the override differs from the context file. |
+| `dev` busy port | Explicit port held on `127.0.0.1`: use `--port 0` or another `--port N`; update `.sandman/contexts.yaml` dev address if `--context dev` clients must match. Long-running `dev` warns in its ready banner when the override differs from the context file. |
 | `dev` lock error | One session per project. A dead recorded process is recovered automatically; an alive unverified pid is refused with the pid and manual cleanup step. Stop the active session or use a separate project. |
 | `dev` stops: `child exited unexpectedly` | Daemon or worker died; the other child is stopped, lock cleaned, and the child's log tail is reported. Inspect `.sandman/dev/logs/daemon.log`, `worker.log`, and `dev.log`. |
 | `--context` is `not_found` | `prod` is commented out in the seeded contexts file, the name is misspelled, or the contexts file is missing. Add the entry or pass `--contexts-file`. Error message lists available contexts. |

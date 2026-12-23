@@ -527,9 +527,11 @@ Useful dev flags: `--port N` (override the control-plane loopback port; `0`
 for ephemeral), `--worker-port N` (0 = ephemeral), `--runner container|process`
 (daemon local runner for pipelines without placement; placed pipelines still
 use the worker container backend), `--timeout D` (`--once` wait, default
-`5m`), `--once`, `--clean`, and `--json`. If `--port` differs from the port
-in the `dev` context, `dev` prints a warning that `--context dev` clients must
-use the same address or the context file must be edited.
+`5m`), `--once`, `--clean`, and `--json`. In long-running mode, if `--port`
+differs from the port in the `dev` context, the ready banner (and the `ready`
+JSON event) includes a warning that `--context dev` clients must use the same
+address or the context file must be edited; `--once` still prints the
+effective address in its summary.
 
 ## Run on another control plane (optional)
 
@@ -556,7 +558,7 @@ must stay private.
 | `dev` fails with `prerequisite failed: docker is required ...` | A placed pipeline or GPU request needs the worker container backend, and `docker` is missing, not on `PATH`, or `docker version` failed. The message names the placement labels and images and says to start the Docker daemon; install/start Docker and re-run. This preflight failure starts no child processes. |
 | `dev` fails with `startup failed: ...; logs: daemon=... worker=... dev=...` | The daemon or worker exited before becoming ready, or apply/bootstrap could not complete. The error includes the child log tail and log paths; inspect the named `.sandman/dev/logs/` files, fix the cause, and re-run `sandman dev`. |
 | `dev` job fails because the image is missing | The worker container backend needs `python:3.12-slim` for templates (or the configured image). Pre-pull it on the Docker host, or run where the image is available and reachable; the templates do not pull images themselves. The failure summary's `next steps` names the log paths. |
-| `dev` fails: daemon port `127.0.0.1:14242` unavailable | Another process holds the default port. Use `--port 0` (ephemeral) or `--port N`, and update the `dev` context address if `--context dev` clients need to match. `dev` warns when the override differs from the context file. |
+| `dev` fails: daemon port `127.0.0.1:14242` unavailable | Another process holds the default port. Use `--port 0` (ephemeral) or `--port N`, and update the `dev` context address if `--context dev` clients need to match. Long-running `dev` warns in its ready banner when the override differs from the context file. |
 | A second `sandman dev` fails in the same project | The exclusive lock at `.sandman/dev/run/lock` is held by an active session. Stop the first session, or use a separate project directory. A stale lock whose recorded process is dead is recovered automatically; an unverifiable live lock is refused with the pid and manual cleanup step. |
 | `--context prod` or remote deployment issues | See [installation.md](installation.md#deploy-a-project-to-a-distributed-control-plane) and [local-workflows.md](local-workflows.md#troubleshooting-and-diagnostics). |
 | `status` shows `waiting: missing finished revision` or `branch "master" has no head` | The input branch has no commit yet. Publish the sample input with `sandman put`. Once the job succeeds and the local file matches deployed state, status reports `status: in-sync`. |
