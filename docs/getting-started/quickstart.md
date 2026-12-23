@@ -1,6 +1,6 @@
 # Quickstart: init, validate, and run your first project locally
 
-The primary first-run path is three commands from an empty directory:
+The primary first-run path is four commands from an empty directory:
 
 ```sh
 sandman init python-etl python-etl-demo
@@ -28,9 +28,20 @@ boundary see [workspace-model.md](../concepts/workspace-model.md). For the proje
 schema and command semantics see
 [project-definition.md](../guides/project-definition.md), and for shared JSON
 conventions see [json-contracts.md](../reference/json-contracts.md).
-Dataset promotion (`sandman promote`, a same-repository branch pointer move)
-is a separate workflow documented in [promotion.md](../guides/promotion.md); deploying
-`sandman.yaml` to another control plane is `sandman apply --context <name>`.
+The local-first quickstart does not run `plan` or `apply`; `sandman dev`
+manages the isolated local environment. To deploy the same `sandman.yaml`
+to a running control plane, add a `prod` context to `.sandman/contexts.yaml`
+and run:
+
+```sh
+sandman plan sandman.yaml --context prod
+sandman apply sandman.yaml --context prod
+```
+
+`plan` only reads live state; `apply` creates or updates the declared
+repositories and pipelines in one deployment transaction. Dataset promotion
+(`sandman promote`, a same-repository branch pointer move) is a separate
+workflow documented in [promotion.md](../guides/promotion.md).
 
 ## Local-first quickstart
 

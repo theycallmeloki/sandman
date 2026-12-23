@@ -58,11 +58,16 @@ var commandGroupInfo = []CommandGroupInfo{
 	{
 		ID:      GroupGettingStarted,
 		Title:   "Getting started",
-		Summary: "Scaffold, validate, and run a local project; inspect status and context.",
-		Example: "  sandman init python-etl ./my-project\n" +
-			"  sandman validate ./my-project/sandman.yaml\n" +
-			"  sandman plan ./my-project/sandman.yaml\n" +
-			"  sandman dev ./my-project/sandman.yaml",
+		Summary: "Scaffold, validate, and run a local project; deploy to a control plane; inspect status and context.",
+		Example: "  # Local development\n" +
+			"  sandman init python-etl demo\n" +
+			"  cd demo\n" +
+			"  sandman validate sandman.yaml\n" +
+			"  sandman dev --once\n" +
+			"\n" +
+			"  # Deploy to a running control plane (configure a prod context first)\n" +
+			"  sandman plan sandman.yaml --context prod\n" +
+			"  sandman apply sandman.yaml --context prod",
 	},
 	{
 		ID:      GroupDevelopingPipelines,

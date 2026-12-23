@@ -193,14 +193,56 @@ func TestCommandRegistryHighUseExamples(t *testing.T) {
 			if strings.TrimSpace(line) == "" {
 				continue
 			}
+			if strings.HasPrefix(line, "  # ") || strings.HasPrefix(line, "  cd ") {
+				continue
+			}
 			if !strings.HasPrefix(line, "  sandman ") {
-				t.Errorf("group %q example line %q must start with two spaces and 'sandman '", g.ID, line)
+				t.Errorf("group %q example line %q must start with two spaces and 'sandman ', 'cd ', or '# '", g.ID, line)
 			}
 		}
 	}
 	for path := range commandExampleData {
 		if _, ok := DefaultCommandRegistry.Lookup(path); !ok {
 			t.Errorf("commandExampleData has stale path %q", path)
+		}
+	}
+}
+
+// TestGettingStartedGroupExampleSeparatesLocalAndDeployment pins the
+// onboarding help sequence: local development runs init -> validate -> dev
+// --once, while plan/apply target a running control plane through a named
+// context instead of appearing as a local step.
+func TestGettingStartedGroupExampleSeparatesLocalAndDeployment(t *testing.T) {
+	g, ok := DefaultCommandRegistry.Group(GroupGettingStarted)
+	if !ok {
+		t.Fatalf("missing getting-started group")
+	}
+	blocks := strings.Split(strings.TrimSpace(g.Example), "\n\n")
+	if len(blocks) != 2 {
+		t.Fatalf("getting-started example should have local and deployment blocks:\n%s", g.Example)
+	}
+	local, deploy := blocks[0], blocks[1]
+	for _, want := range []string{
+		"sandman init python-etl demo",
+		"cd demo",
+		"sandman validate sandman.yaml",
+		"sandman dev --once",
+	} {
+		if !strings.Contains(local, want) {
+			t.Errorf("local development example missing %q:\n%s", want, local)
+		}
+	}
+	for _, unwanted := range []string{"sandman plan", "sandman apply"} {
+		if strings.Contains(local, unwanted) {
+			t.Errorf("local development example must not include %q:\n%s", unwanted, local)
+		}
+	}
+	for _, want := range []string{
+		"sandman plan sandman.yaml --context prod",
+		"sandman apply sandman.yaml --context prod",
+	} {
+		if !strings.Contains(deploy, want) {
+			t.Errorf("deployment example missing %q:\n%s", want, deploy)
 		}
 	}
 }
