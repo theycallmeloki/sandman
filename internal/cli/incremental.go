@@ -61,10 +61,13 @@ func incrementalEvidenceText(evidence []client.IncrementalEvidence) string {
 }
 
 func incrementalDatumLine(d client.IncrementalDatum) string {
-	line := fmt.Sprintf("    - datum %s outcome=%s reason=%s source=%s",
-		d.DatumID, d.Outcome, d.ReasonCode, d.Source)
+	line := fmt.Sprintf("    - datum %s outcome=%s reason=%s source=%s provenance=%s",
+		d.DatumID, d.Outcome, d.ReasonCode, d.Source, d.Provenance)
 	if d.InputHash != "" {
 		line += " inputHash=" + d.InputHash
+	}
+	if d.PreviousJobID != "" {
+		line += " previousJob=" + d.PreviousJobID
 	}
 	if d.PreviousOutcome != "" {
 		line += " previousOutcome=" + d.PreviousOutcome
@@ -93,6 +96,7 @@ func printJobIncremental(w io.Writer, r *client.JobIncremental) {
 	explainPrintln(w, "incremental:")
 	explainPrintln(w, redactText(fmt.Sprintf("  available: %t complete: %t datumsTruncated: %t",
 		r.Available, r.Complete, r.DatumsTruncated)))
+	explainPrintln(w, fmt.Sprintf("  history: scanTruncated=%t", r.HistoryScanTruncated))
 
 	policy := "  cache policy: mode=" + r.CachePolicy.Mode
 	if r.CachePolicy.Namespace != "" {
@@ -169,10 +173,13 @@ func printDatumIncremental(w io.Writer, d *client.IncrementalDatum) {
 	if d == nil {
 		return
 	}
-	line := fmt.Sprintf("  incremental: outcome=%s reason=%s source=%s",
-		d.Outcome, d.ReasonCode, d.Source)
+	line := fmt.Sprintf("  incremental: outcome=%s reason=%s source=%s provenance=%s",
+		d.Outcome, d.ReasonCode, d.Source, d.Provenance)
 	if d.InputHash != "" {
 		line += " inputHash=" + d.InputHash
+	}
+	if d.PreviousJobID != "" {
+		line += " previousJob=" + d.PreviousJobID
 	}
 	if d.PreviousOutcome != "" {
 		line += " previousOutcome=" + d.PreviousOutcome

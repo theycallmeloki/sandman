@@ -236,6 +236,23 @@ type datumState struct {
 	// failed-only replay instead of executed by this job.
 	CarriedFromJob          string `json:"carriedFromJob,omitempty"`
 	CarriedFromOutputCommit string `json:"carriedFromOutputCommit,omitempty"`
+	// CacheDecision is the durable cache/reuse decision observed when this
+	// datum was planned for execution (reason code, source, prior evidence
+	// and identity mismatch fields). It is written once with the datum
+	// result; legacy records without it fall back to reconstructed history
+	// marked as inferred provenance.
+	CacheDecision *datumCacheDecision `json:"cacheDecision,omitempty"`
+}
+
+// datumCacheDecision records the execution-time incremental cache decision
+// for one datum. Reason and Source use the closed incremental vocabulary.
+type datumCacheDecision struct {
+	Reason               string   `json:"reason"`
+	Source               string   `json:"source"`
+	PreviousOutcome      string   `json:"previousOutcome,omitempty"`
+	PreviousOutputCommit string   `json:"previousOutputCommit,omitempty"`
+	PriorJobID           string   `json:"priorJobId,omitempty"`
+	MismatchFields       []string `json:"mismatchFields,omitempty"`
 }
 
 // fileRef points at stored content: a relative path and its sha256.

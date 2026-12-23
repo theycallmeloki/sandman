@@ -110,9 +110,10 @@ func TestExplainJobClientDecodesIncrementalBlock(t *testing.T) {
 			InputBindings: []ExplainInputBinding{}, InputCommits: []string{},
 			Blockers: []string{}, Dependencies: []ExplainDependency{},
 			Incremental: &JobIncremental{
-				SchemaVersion: IncrementalSchemaVersion,
-				Available:     true,
-				CachePolicy:   IncrementalCachePolicy{Mode: "live"},
+				SchemaVersion:        IncrementalSchemaVersion,
+				Available:            true,
+				HistoryScanTruncated: true,
+				CachePolicy:          IncrementalCachePolicy{Mode: "live"},
 				Counts: IncrementalCounts{
 					Total: 1, Skipped: 1,
 					ByReason: []IncrementalReasonCount{{Code: IncrementalReasonLiveDedupHit, Count: 1}},
@@ -120,6 +121,7 @@ func TestExplainJobClientDecodesIncrementalBlock(t *testing.T) {
 				Datums: []IncrementalDatum{{
 					DatumID: "a.txt", Outcome: IncrementalOutcomeSkipped,
 					ReasonCode: IncrementalReasonLiveDedupHit, Source: "live_dedup",
+					Provenance: IncrementalProvenanceObserved, PreviousJobID: "j0",
 					MismatchFields: []string{},
 					Evidence:       []IncrementalEvidence{{Kind: "job", ID: "j1", Target: "/api/v1/explain/job/j1"}},
 				}},
@@ -137,9 +139,26 @@ func TestExplainJobClientDecodesIncrementalBlock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExplainJob: %v", err)
 	}
-	if got.Incremental == nil || !got.Incremental.Available || got.Incremental.Counts.Total != 1 ||
-		len(got.Incremental.Datums) != 1 || got.Incremental.Datums[0].ReasonCode != IncrementalReasonLiveDedupHit {
+	if got.Incremental == nil || !got.Incremental.Available || !got.Incremental.HistoryScanTruncated ||
+		got.Incremental.Counts.Total != 1 ||
+		len(got.Incremental.Datums) != 1 || got.Incremental.Datums[0].ReasonCode != IncrementalReasonLiveDedupHit ||
+		got.Incremental.Datums[0].Provenance != IncrementalProvenanceObserved ||
+		got.Incremental.Datums[0].PreviousJobID != "j0" {
 		t.Fatalf("incremental = %+v", got.Incremental)
+	}
+	wire, err := json.Marshal(got.Incremental)
+	if err != nil {
+		t.Fatalf("marshal incremental: %v", err)
+	}
+	for _, field := range []string{`"provenance":"observed"`, `"previousJobId":"j0"`, `"historyScanTruncated":true`} {
+		if !strings.Contains(string(wire), field) {
+			t.Fatalf("incremental wire JSON missing %s: %s", field, wire)
+		}
+	}
+	// Additive vocabulary constants are stable.
+	if IncrementalReasonInsufficientHistory != "insufficient_history" ||
+		IncrementalProvenanceInferred != "inferred" || IncrementalProvenanceUnknown != "unknown" {
+		t.Fatal("incremental additive vocabulary changed")
 	}
 	if got.Incremental.TransferCache.Hits != nil || len(got.Incremental.TransferCache.Gaps) != 1 {
 		t.Fatalf("transfer cache = %+v", got.Incremental.TransferCache)

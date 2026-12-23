@@ -100,9 +100,10 @@ export default {
             <span class="k">outcome</span><span class="ds-mono">{{ incremental.outcome || "—" }}</span>
             <span class="k">reason code</span><span class="ds-mono">{{ incremental.reasonCode || "—" }}</span>
             <span class="k">source</span><span>{{ incremental.source || "—" }}</span>
+            <span class="k">provenance</span><span>{{ incremental.provenance || "—" }}</span>
             <span class="k">input hash</span><span class="ds-mono">{{ incremental.inputHash || "—" }}</span>
             <span class="k">previous</span>
-            <span>{{ incremental.previousOutcome || "—" }}<span v-if="incremental.previousOutputCommit"> · commit <span class="ds-mono">{{ incremental.previousOutputCommit }}</span></span></span>
+            <span><span v-if="incremental.previousJobId">job <span class="ds-mono">{{ incremental.previousJobId }}</span> · </span>{{ incremental.previousOutcome || "—" }}<span v-if="incremental.previousOutputCommit"> · commit <span class="ds-mono">{{ incremental.previousOutputCommit }}</span></span></span>
             <span class="k">carried from</span>
             <span>{{ incremental.carriedFromJob || "—" }}<span v-if="incremental.carriedFromOutputCommit"> · commit <span class="ds-mono">{{ incremental.carriedFromOutputCommit }}</span></span></span>
             <span class="k">mismatch fields</span><span>{{ (incremental.mismatchFields || []).join(", ") || "—" }}</span>

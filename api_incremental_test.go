@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"sandman/client"
+	"sandman/internal/store"
 )
 
 func incrementalTestPipeline(t *testing.T, d *daemon, name string) {
@@ -47,8 +50,8 @@ func TestIncrementalExplainNewDatumAndDeterministicJSON(t *testing.T) {
 		DatumStates: map[string]string{"a.txt": stateSuccess, "b.txt": stateSuccess},
 		Processed:   2,
 		DatumResults: map[string]datumState{
-			"a.txt": {Hash: "ha", Outcome: stateSuccess, OutputCommit: "out-1"},
-			"b.txt": {Hash: "hb", Outcome: stateSuccess, OutputCommit: "out-1"},
+			"a.txt": {Hash: "ha", Outcome: stateSuccess, OutputCommit: "out-1", CacheDecision: &datumCacheDecision{Reason: client.IncrementalReasonNewDatum, Source: "cache"}},
+			"b.txt": {Hash: "hb", Outcome: stateSuccess, OutputCommit: "out-1", CacheDecision: &datumCacheDecision{Reason: client.IncrementalReasonNewDatum, Source: "cache"}},
 		},
 	}
 	incrementalTestJob(t, d, rec)
@@ -286,6 +289,7 @@ func TestIncrementalExplainHistoricalIdentityMismatchAndFailClosed(t *testing.T)
 	policy := client.HistoricalSideEffectPolicy("replay-orig")
 	prior := &jobRec{
 		ID: "j-hist-prior", Pipeline: "hist", State: stateSuccess, Version: 1,
+		BackfillID: "bf-1", SideEffects: &policy,
 		Started: "2026-01-01T00:00:00Z", Finished: "2026-01-01T00:00:01Z",
 		DatumIDs: []string{"a.txt"}, DatumStates: map[string]string{"a.txt": stateSuccess}, Processed: 1,
 		DatumResults: map[string]datumState{
@@ -364,14 +368,14 @@ func TestIncrementalTruncationAndDatumInfo(t *testing.T) {
 		id := "d" + string(rune('0'+i/100)) + string(rune('0'+(i/10)%10)) + string(rune('0'+i%10))
 		ids = append(ids, id)
 		states[id] = stateSuccess
-		results[id] = datumState{Hash: "h" + id, Outcome: stateSuccess}
+		results[id] = datumState{Hash: "h" + id, Outcome: stateSuccess, CacheDecision: &datumCacheDecision{Reason: client.IncrementalReasonNewDatum, Source: "cache"}}
 	}
 	rec := &jobRec{
 		ID: "j-big", Pipeline: "big", State: stateSuccess, Version: 1,
 		Started: "2026-01-01T00:00:00Z", Finished: "2026-01-01T00:00:01Z",
 		DatumIDs: ids, DatumStates: states, DatumResults: results, Processed: len(ids),
 	}
-	inc := d.buildJobIncrementalWithJobs(rec, nil, nil)
+	inc := d.buildJobIncrementalWithJobs(rec, nil, nil, false)
 	if !inc.DatumsTruncated || len(inc.Datums) != incrementalDatumsLimit {
 		t.Fatalf("truncation = %t len=%d", inc.DatumsTruncated, len(inc.Datums))
 	}
@@ -391,5 +395,620 @@ func TestIncrementalTruncationAndDatumInfo(t *testing.T) {
 	if info.Incremental == nil || info.Incremental.DatumID != ids[0] ||
 		info.Incremental.ReasonCode != client.IncrementalReasonNewDatum {
 		t.Fatalf("datum info incremental = %+v", info.Incremental)
+	}
+}
+
+// TestIncrementalExplainFutureJobDoesNotMutateEarlierJob is the Stream B
+// historical-evidence regression: explaining Job A (Jan 1) must not change
+// when a later Job B (Jan 2) on the same pipeline is recorded, and Job A
+// must never cite Job B's output as its previous output. The test uses
+// explicit timestamps only (no wall-clock timing).
+func TestIncrementalExplainFutureJobDoesNotMutateEarlierJob(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	incrementalTestPipeline(t, d, "future")
+	a := &jobRec{
+		ID: "job-a", Pipeline: "future", State: stateSuccess, Version: 1, OutputCommit: "out-a",
+		Started: "2026-01-01T00:00:00Z", ExecutionStarted: "2026-01-01T00:00:00Z", Finished: "2026-01-01T00:00:10Z",
+		DatumIDs: []string{"a.txt"}, DatumStates: map[string]string{"a.txt": stateSuccess}, Processed: 1,
+		DatumResults: map[string]datumState{
+			"a.txt": {Hash: "ha", Outcome: stateSuccess, OutputCommit: "out-a"},
+		},
+	}
+	incrementalTestJob(t, d, a)
+	before, err := d.explainJob("job-a")
+	if err != nil {
+		t.Fatalf("explain job-a before: %v", err)
+	}
+	da := incrementalFindDatum(before.Incremental, "a.txt")
+	if da == nil {
+		t.Fatal("job-a datum explanation missing before")
+	}
+	beforeReason := da.ReasonCode
+	beforePrevCommit := da.PreviousOutputCommit
+
+	b := &jobRec{
+		ID: "job-b", Pipeline: "future", State: stateSuccess, Version: 1, OutputCommit: "out-b",
+		Started: "2026-01-02T00:00:00Z", ExecutionStarted: "2026-01-02T00:00:00Z", Finished: "2026-01-02T00:00:10Z",
+		DatumIDs: []string{"a.txt"}, DatumStates: map[string]string{"a.txt": stateSuccess}, Processed: 1,
+		DatumResults: map[string]datumState{
+			"a.txt": {Hash: "hb", Outcome: stateSuccess, OutputCommit: "out-b"},
+		},
+	}
+	incrementalTestJob(t, d, b)
+	after, err := d.explainJob("job-a")
+	if err != nil {
+		t.Fatalf("explain job-a after: %v", err)
+	}
+	da = incrementalFindDatum(after.Incremental, "a.txt")
+	if da == nil {
+		t.Fatal("job-a datum explanation missing after")
+	}
+	if da.ReasonCode != beforeReason {
+		t.Fatalf("job-a reason mutated after later job: before=%q after=%q", beforeReason, da.ReasonCode)
+	}
+	if da.PreviousOutputCommit != beforePrevCommit || da.PreviousOutputCommit == "out-b" {
+		t.Fatalf("job-a previous output mutated after later job: before=%q after=%q", beforePrevCommit, da.PreviousOutputCommit)
+	}
+}
+
+func incrementalTestNewJob(id, pipeline, hash, output, started, finished string) *jobRec {
+	return &jobRec{
+		ID: id, Pipeline: pipeline, State: stateSuccess, Version: 1, OutputCommit: output,
+		Started: started, ExecutionStarted: started, Finished: finished,
+		DatumIDs: []string{"a.txt"}, DatumStates: map[string]string{"a.txt": stateSuccess}, Processed: 1,
+		DatumResults: map[string]datumState{
+			"a.txt": {Hash: hash, Outcome: stateSuccess, OutputCommit: output},
+		},
+	}
+}
+
+func incrementalTestJobJSON(t *testing.T, d *daemon, id string) string {
+	t.Helper()
+	out, err := d.explainJob(id)
+	if err != nil {
+		t.Fatalf("explain %s: %v", id, err)
+	}
+	b, err := json.Marshal(out.Incremental)
+	if err != nil {
+		t.Fatalf("marshal incremental %s: %v", id, err)
+	}
+	return string(b)
+}
+
+func TestIncrementalHistoricalExplanationImmutability(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	incrementalTestPipeline(t, d, "immutable")
+
+	recorded := incrementalTestNewJob("job-a", "immutable", "ha", "out-a",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:10Z")
+	recorded.DatumResults["a.txt"] = datumState{
+		Hash: "ha", Outcome: stateSuccess, OutputCommit: "out-a",
+		CacheDecision: &datumCacheDecision{Reason: client.IncrementalReasonNewDatum, Source: "cache"},
+	}
+	incrementalTestJob(t, d, recorded)
+
+	before := incrementalTestJobJSON(t, d, "job-a")
+	beforeAgain := incrementalTestJobJSON(t, d, "job-a")
+	if before != beforeAgain {
+		t.Fatal("explaining job-a is not deterministic")
+	}
+
+	// A later job on the same pipeline with a changed hash must not rewrite
+	// job-a's reason, previous output, or evidence.
+	b := incrementalTestNewJob("job-b", "immutable", "hb", "out-b",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	incrementalTestJob(t, d, b)
+
+	after := incrementalTestJobJSON(t, d, "job-a")
+	if after != before {
+		t.Fatalf("job-a incremental explanation mutated after job-b:\nbefore=%s\nafter=%s", before, after)
+	}
+	res, err := d.explainJob("job-a")
+	if err != nil {
+		t.Fatalf("explain job-a: %v", err)
+	}
+	da := incrementalFindDatum(res.Incremental, "a.txt")
+	if da == nil || da.ReasonCode != client.IncrementalReasonNewDatum ||
+		da.Provenance != client.IncrementalProvenanceObserved ||
+		da.PreviousOutputCommit != "" || da.PreviousJobID != "" {
+		t.Fatalf("job-a datum = %+v", da)
+	}
+	for _, ev := range da.Evidence {
+		if ev.ID == "job-b" {
+			t.Fatalf("job-a evidence cites future job-b: %+v", da.Evidence)
+		}
+	}
+
+	// An unrecorded legacy job similarly must not change after a future
+	// job appears; absence of evidence stays honest rather than becoming a
+	// future-derived cache miss.
+	legacy := incrementalTestNewJob("job-legacy-a", "immutable", "hl", "out-la",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:10Z")
+	incrementalTestJob(t, d, legacy)
+	legacyBefore := incrementalTestJobJSON(t, d, "job-legacy-a")
+	future := incrementalTestNewJob("job-legacy-b", "immutable", "hl2", "out-lb",
+		"2026-01-03T00:00:00Z", "2026-01-03T00:00:10Z")
+	incrementalTestJob(t, d, future)
+	legacyAfter := incrementalTestJobJSON(t, d, "job-legacy-a")
+	if legacyAfter != legacyBefore {
+		t.Fatalf("legacy job explanation mutated after future job:\nbefore=%s\nafter=%s", legacyBefore, legacyAfter)
+	}
+	res, err = d.explainJob("job-legacy-a")
+	if err != nil {
+		t.Fatalf("explain legacy: %v", err)
+	}
+	if got := incrementalFindDatum(res.Incremental, "a.txt"); got == nil ||
+		got.ReasonCode != client.IncrementalReasonInsufficientHistory ||
+		got.Provenance != client.IncrementalProvenanceUnknown || got.PreviousOutputCommit != "" {
+		t.Fatalf("legacy datum = %+v", got)
+	}
+}
+
+func TestIncrementalConcurrentAndEqualTimestampNonAttribution(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	incrementalTestPipeline(t, d, "conc")
+
+	// Overlapping executions: neither may become the other's predecessor.
+	a := incrementalTestNewJob("job-a", "conc", "ha", "out-a",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:10Z")
+	b := incrementalTestNewJob("job-b", "conc", "hb", "out-b",
+		"2026-01-01T00:00:05Z", "2026-01-01T00:00:15Z")
+	incrementalTestJob(t, d, a)
+	incrementalTestJob(t, d, b)
+	for _, id := range []string{"job-a", "job-b"} {
+		other := "job-b"
+		if id == "job-b" {
+			other = "job-a"
+		}
+		res, err := d.explainJob(id)
+		if err != nil {
+			t.Fatalf("explain %s: %v", id, err)
+		}
+		got := incrementalFindDatum(res.Incremental, "a.txt")
+		if got == nil || got.PreviousJobID == other || got.PreviousOutputCommit == "out-a" || got.PreviousOutputCommit == "out-b" {
+			t.Fatalf("%s attributed concurrent %s as predecessor: %+v", id, other, got)
+		}
+		if got.ReasonCode == client.IncrementalReasonCacheMissInputChanged {
+			t.Fatalf("%s derived cache miss from concurrent job: %+v", id, got)
+		}
+	}
+
+	// Equal timestamp boundaries are also non-predecessors.
+	eqA := incrementalTestNewJob("job-ega", "conc", "h1", "out-eqa",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	eqB := incrementalTestNewJob("job-egb", "conc", "h2", "out-egb",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	incrementalTestJob(t, d, eqA)
+	incrementalTestJob(t, d, eqB)
+	res, err := d.explainJob("job-egb")
+	if err != nil {
+		t.Fatalf("explain equal boundary: %v", err)
+	}
+	if got := incrementalFindDatum(res.Incremental, "a.txt"); got == nil ||
+		got.PreviousOutputCommit == "out-eqa" || got.PreviousJobID == "job-ega" {
+		t.Fatalf("equal-timestamp job attributed predecessor: %+v", got)
+	}
+
+	// Deterministic tie handling among two eligible predecessors: both
+	// finish at the same instant; ordering is finish, start, then id, so
+	// the lexicographically later id wins deterministically.
+	c1 := incrementalTestNewJob("job-c1", "conc", "hc1", "out-c1",
+		"2026-01-03T00:00:00Z", "2026-01-03T00:00:01Z")
+	c2 := incrementalTestNewJob("job-c2", "conc", "hc2", "out-c2",
+		"2026-01-03T00:00:00Z", "2026-01-03T00:00:01Z")
+	cur := incrementalTestNewJob("job-cur", "conc", "hcur", "out-cur",
+		"2026-01-04T00:00:00Z", "2026-01-04T00:00:01Z")
+	incrementalTestJob(t, d, c1)
+	incrementalTestJob(t, d, c2)
+	incrementalTestJob(t, d, cur)
+	first := incrementalTestJobJSON(t, d, "job-cur")
+	second := incrementalTestJobJSON(t, d, "job-cur")
+	if first != second {
+		t.Fatal("tie-broken predecessor selection is not deterministic")
+	}
+	res, err = d.explainJob("job-cur")
+	if err != nil {
+		t.Fatalf("explain tie: %v", err)
+	}
+	got := incrementalFindDatum(res.Incremental, "a.txt")
+	if got == nil || got.PreviousJobID != "job-c2" || got.PreviousOutputCommit != "out-c2" ||
+		got.ReasonCode != client.IncrementalReasonCacheMissInputChanged ||
+		got.Provenance != client.IncrementalProvenanceInferred {
+		t.Fatalf("deterministic tie predecessor = %+v", got)
+	}
+}
+
+func TestIncrementalReplayBackfillNamespaceIsolation(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	incrementalTestPipeline(t, d, "iso")
+
+	live := incrementalTestNewJob("job-live", "iso", "h1", "out-live",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:10Z")
+	incrementalTestJob(t, d, live)
+
+	policy := client.HistoricalSideEffectPolicy("replay-job-live")
+	replay := incrementalTestNewJob("job-replay", "iso", "h2", "out-replay",
+		"2026-01-01T12:00:00Z", "2026-01-01T12:00:10Z")
+	replay.ReplayOf = "job-live"
+	replay.ReplayMode = client.ReplayModeFull
+	replay.SideEffects = &policy
+	incrementalTestJob(t, d, replay)
+
+	bfPolicy := client.HistoricalSideEffectPolicy("backfill-dest")
+	backfill := incrementalTestNewJob("job-bf-live", "iso", "h3", "out-bf",
+		"2026-01-01T18:00:00Z", "2026-01-01T18:00:10Z")
+	backfill.BackfillID = "bf-1"
+	backfill.SideEffects = &bfPolicy
+	incrementalTestJob(t, d, backfill)
+
+	cur := incrementalTestNewJob("job-live-cur", "iso", "h4", "out-cur",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	incrementalTestJob(t, d, cur)
+
+	res, err := d.explainJob("job-live-cur")
+	if err != nil {
+		t.Fatalf("explain live current: %v", err)
+	}
+	got := incrementalFindDatum(res.Incremental, "a.txt")
+	if got == nil || got.PreviousJobID != "job-live" || got.PreviousOutputCommit != "out-live" ||
+		got.ReasonCode != client.IncrementalReasonCacheMissInputChanged {
+		t.Fatalf("live predecessor distorted by replay/backfill: %+v", got)
+	}
+
+	// Replay explanation is owned by replay selection, never by live history.
+	replayRes, err := d.explainJob("job-replay")
+	if err != nil {
+		t.Fatalf("explain replay: %v", err)
+	}
+	if got := incrementalFindDatum(replayRes.Incremental, "a.txt"); got == nil ||
+		got.ReasonCode != client.IncrementalReasonReplayForceExecute ||
+		got.Provenance != client.IncrementalProvenanceObserved || got.PreviousJobID == "job-live" {
+		t.Fatalf("replay datum = %+v", got)
+	}
+
+	// A historical backfill uses its own namespace and never the live table.
+	bf1 := incrementalTestNewJob("job-bf-1", "iso", "hb1", "out-bf1",
+		"2026-01-03T00:00:00Z", "2026-01-03T00:00:10Z")
+	bf1.BackfillID = "bf-2"
+	bf1.SideEffects = &bfPolicy
+	incrementalTestJob(t, d, bf1)
+	bf2 := incrementalTestNewJob("job-bf-2", "iso", "hb2", "out-bf2",
+		"2026-01-04T00:00:00Z", "2026-01-04T00:00:10Z")
+	bf2.BackfillID = "bf-2"
+	bf2.SideEffects = &bfPolicy
+	incrementalTestJob(t, d, bf2)
+	bfRes, err := d.explainJob("job-bf-2")
+	if err != nil {
+		t.Fatalf("explain backfill: %v", err)
+	}
+	if got := incrementalFindDatum(bfRes.Incremental, "a.txt"); got == nil ||
+		got.PreviousJobID != "job-bf-1" || got.PreviousOutputCommit != "out-bf1" {
+		t.Fatalf("backfill namespace predecessor = %+v", got)
+	}
+
+	// A different backfill id is a different namespace and must not leak in.
+	otherBF := incrementalTestNewJob("job-bf-other", "iso", "hother", "out-other",
+		"2026-01-03T12:00:00Z", "2026-01-03T12:00:10Z")
+	otherBF.BackfillID = "bf-other"
+	otherBF.SideEffects = &bfPolicy
+	incrementalTestJob(t, d, otherBF)
+	bf3 := incrementalTestNewJob("job-bf-3", "iso", "hb3", "out-bf3",
+		"2026-01-05T00:00:00Z", "2026-01-05T00:00:10Z")
+	bf3.BackfillID = "bf-2"
+	bf3.SideEffects = &bfPolicy
+	incrementalTestJob(t, d, bf3)
+	bfRes, err = d.explainJob("job-bf-3")
+	if err != nil {
+		t.Fatalf("explain backfill 3: %v", err)
+	}
+	if got := incrementalFindDatum(bfRes.Incremental, "a.txt"); got == nil ||
+		got.PreviousJobID != "job-bf-2" || got.PreviousOutputCommit != "out-bf2" {
+		t.Fatalf("backfill cross-namespace predecessor = %+v", got)
+	}
+}
+
+func TestIncrementalRecordedEvidenceWinsAndProvenance(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	incrementalTestPipeline(t, d, "prov")
+
+	prior := incrementalTestNewJob("job-p", "prov", "hp", "out-p",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:10Z")
+	incrementalTestJob(t, d, prior)
+
+	cur := incrementalTestNewJob("job-c", "prov", "hc", "out-c",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	cur.DatumIDs = []string{"a.txt", "b.txt"}
+	cur.DatumStates = map[string]string{"a.txt": stateSuccess, "b.txt": stateSuccess}
+	cur.Processed = 2
+	cur.DatumResults = map[string]datumState{
+		"a.txt": {Hash: "hc", Outcome: stateSuccess, OutputCommit: "out-c",
+			CacheDecision: &datumCacheDecision{Reason: client.IncrementalReasonCacheMissInputChanged, Source: "cache",
+				PreviousOutcome: stateSuccess, PreviousOutputCommit: "out-p", PriorJobID: "job-p"}},
+		// Recorded new_datum wins even though a predecessor exists in history.
+		"b.txt": {Hash: "hb", Outcome: stateSuccess, OutputCommit: "out-c",
+			CacheDecision: &datumCacheDecision{Reason: client.IncrementalReasonNewDatum, Source: "cache"}},
+	}
+	incrementalTestJob(t, d, cur)
+	res, err := d.explainJob("job-c")
+	if err != nil {
+		t.Fatalf("explain recorded: %v", err)
+	}
+	a := incrementalFindDatum(res.Incremental, "a.txt")
+	if a == nil || a.ReasonCode != client.IncrementalReasonCacheMissInputChanged ||
+		a.Provenance != client.IncrementalProvenanceObserved ||
+		a.PreviousJobID != "job-p" || a.PreviousOutputCommit != "out-p" {
+		t.Fatalf("recorded datum a = %+v", a)
+	}
+	b := incrementalFindDatum(res.Incremental, "b.txt")
+	if b == nil || b.ReasonCode != client.IncrementalReasonNewDatum ||
+		b.Provenance != client.IncrementalProvenanceObserved || b.PreviousJobID != "" {
+		t.Fatalf("recorded datum b = %+v", b)
+	}
+	if !res.Incremental.Complete || len(res.Incremental.Gaps) != 0 {
+		t.Fatalf("recorded explanation gaps = %+v complete=%t", res.Incremental.Gaps, res.Incremental.Complete)
+	}
+
+	// Reconstruction from durable history keeps explicit inferred provenance.
+	legacyCur := incrementalTestNewJob("job-legacy-c", "prov", "hc2", "out-lc",
+		"2026-01-03T00:00:00Z", "2026-01-03T00:00:10Z")
+	incrementalTestJob(t, d, legacyCur)
+	res, err = d.explainJob("job-legacy-c")
+	if err != nil {
+		t.Fatalf("explain inferred: %v", err)
+	}
+	got := incrementalFindDatum(res.Incremental, "a.txt")
+	if got == nil || got.ReasonCode != client.IncrementalReasonCacheMissInputChanged ||
+		got.Provenance != client.IncrementalProvenanceInferred || got.PreviousJobID != "job-c" {
+		t.Fatalf("inferred datum = %+v", got)
+	}
+
+	// Unknown/insufficient history is explicit with unknown provenance.
+	legacySkipped := &jobRec{
+		ID: "job-skip", Pipeline: "prov", State: stateSuccess, Version: 1,
+		Started: "2026-01-04T00:00:00Z", Finished: "2026-01-04T00:00:10Z",
+		DatumIDs: []string{"s.txt"}, DatumStates: map[string]string{"s.txt": stateSkipped}, Skipped: 1,
+		DatumResults: map[string]datumState{"s.txt": {Hash: "", Outcome: stateSkipped}},
+	}
+	incrementalTestJob(t, d, legacySkipped)
+	res, err = d.explainJob("job-skip")
+	if err != nil {
+		t.Fatalf("explain skipped unknown: %v", err)
+	}
+	if got := incrementalFindDatum(res.Incremental, "s.txt"); got == nil ||
+		got.ReasonCode != client.IncrementalReasonUnknown ||
+		got.Provenance != client.IncrementalProvenanceUnknown || res.Incremental.Complete {
+		t.Fatalf("unknown skipped datum = %+v complete=%t", got, res.Incremental.Complete)
+	}
+}
+
+func TestIncrementalPrunedAndTruncatedHistoryGaps(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	incrementalTestPipeline(t, d, "gaps")
+
+	prior := incrementalTestNewJob("job-prior", "gaps", "h1", "out-p",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:10Z")
+	cur := incrementalTestNewJob("job-cur", "gaps", "h2", "out-c",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	incrementalTestJob(t, d, prior)
+	incrementalTestJob(t, d, cur)
+
+	res, err := d.explainJob("job-cur")
+	if err != nil {
+		t.Fatalf("explain before prune: %v", err)
+	}
+	if got := incrementalFindDatum(res.Incremental, "a.txt"); got == nil ||
+		got.ReasonCode != client.IncrementalReasonCacheMissInputChanged ||
+		got.Provenance != client.IncrementalProvenanceInferred {
+		t.Fatalf("pre-prune datum = %+v", got)
+	}
+
+	// Prune the predecessor record. Unrecorded absence must not become new_datum.
+	if err := os.RemoveAll(d.jobDir("job-prior")); err != nil {
+		t.Fatalf("remove prior job: %v", err)
+	}
+	first := incrementalTestJobJSON(t, d, "job-cur")
+	second := incrementalTestJobJSON(t, d, "job-cur")
+	if first != second {
+		t.Fatal("pruned-history explanation is not deterministic")
+	}
+	res, err = d.explainJob("job-cur")
+	if err != nil {
+		t.Fatalf("explain after prune: %v", err)
+	}
+	got := incrementalFindDatum(res.Incremental, "a.txt")
+	if got == nil || got.ReasonCode != client.IncrementalReasonInsufficientHistory ||
+		got.Provenance != client.IncrementalProvenanceUnknown || res.Incremental.Complete {
+		t.Fatalf("pruned-history datum = %+v complete=%t", got, res.Incremental.Complete)
+	}
+	if len(res.Incremental.Gaps) == 0 {
+		t.Fatal("pruned history produced no explicit gap")
+	}
+	foundGap := false
+	for _, g := range res.Incremental.Gaps {
+		if g.Code == "cache_reason_unavailable" && g.Subject == "a.txt" {
+			foundGap = true
+		}
+	}
+	if !foundGap {
+		t.Fatalf("pruned history gaps = %+v", res.Incremental.Gaps)
+	}
+
+	// Scanner truncation indicator propagates into explicit gaps and never
+	// yields new_datum from missing scan coverage.
+	inc := d.buildJobIncrementalWithJobs(cur, nil, []jobRec{*cur}, true)
+	if !inc.HistoryScanTruncated {
+		t.Fatal("historyScanTruncated was not propagated")
+	}
+	got = incrementalFindDatum(inc, "a.txt")
+	if got == nil || got.ReasonCode != client.IncrementalReasonInsufficientHistory ||
+		got.Provenance != client.IncrementalProvenanceUnknown || inc.Complete {
+		t.Fatalf("truncated-history datum = %+v complete=%t", got, inc.Complete)
+	}
+	gapCodes := map[string]bool{}
+	for _, g := range inc.Gaps {
+		gapCodes[g.Code] = true
+	}
+	if !gapCodes["history_scan_truncated"] || !gapCodes["cache_reason_unavailable"] {
+		t.Fatalf("truncated-history gaps = %+v", inc.Gaps)
+	}
+
+	// Truncated history with a scanned prior still exposes the job gap and
+	// marks reconstruction incomplete.
+	inc = d.buildJobIncrementalWithJobs(cur, nil, []jobRec{*prior, *cur}, true)
+	if !inc.HistoryScanTruncated || inc.Complete {
+		t.Fatalf("truncated history with prior: trunc=%t complete=%t gaps=%+v", inc.HistoryScanTruncated, inc.Complete, inc.Gaps)
+	}
+	gapCodes = map[string]bool{}
+	for _, g := range inc.Gaps {
+		gapCodes[g.Code] = true
+	}
+	if !gapCodes["history_scan_truncated"] {
+		t.Fatalf("truncated-history-with-prior gaps = %+v", inc.Gaps)
+	}
+	if got := incrementalFindDatum(inc, "a.txt"); got == nil ||
+		got.Provenance != client.IncrementalProvenanceInferred {
+		t.Fatalf("truncated-history-with-prior datum = %+v", got)
+	}
+
+	// Missing current execution timestamps cannot order history honestly.
+	untimed := incrementalTestNewJob("job-untimed", "gaps", "h3", "out-u", "", "")
+	incrementalTestJob(t, d, untimed)
+	res, err = d.explainJob("job-untimed")
+	if err != nil {
+		t.Fatalf("explain untimed: %v", err)
+	}
+	if got := incrementalFindDatum(res.Incremental, "a.txt"); got == nil ||
+		got.ReasonCode != client.IncrementalReasonInsufficientHistory ||
+		got.Provenance != client.IncrementalProvenanceUnknown {
+		t.Fatalf("untimed datum = %+v", got)
+	}
+}
+
+func TestIncrementalExplainScanTruncationBoundary(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	incrementalTestPipeline(t, d, "boundary")
+	prior := incrementalTestNewJob("job-prior", "boundary", "h1", "out-p",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:10Z")
+	cur := incrementalTestNewJob("job-cur", "boundary", "h2", "out-c",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	incrementalTestJob(t, d, prior)
+	incrementalTestJob(t, d, cur)
+
+	// Fill the job directory past the bounded scan cap with unrelated jobs.
+	for i := 0; i <= explainMaxJobScan; i++ {
+		id := "filler-" + string(rune('a'+i%26)) + "-" + itoaForTest(i)
+		dir := filepath.Join(d.state, "jobs", id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(&jobRec{ID: id, Pipeline: "other", State: stateSuccess,
+			Started: "2025-01-01T00:00:00Z", Finished: "2025-01-01T00:00:01Z"})
+		if err := os.WriteFile(filepath.Join(dir, "job.json"), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first := incrementalTestJobJSON(t, d, "job-cur")
+	second := incrementalTestJobJSON(t, d, "job-cur")
+	if first != second {
+		t.Fatal("scan-boundary explanation is not deterministic")
+	}
+	res, err := d.explainJob("job-cur")
+	if err != nil {
+		t.Fatalf("explain boundary: %v", err)
+	}
+	inc := res.Incremental
+	if !inc.HistoryScanTruncated {
+		t.Fatal("bounded scan truncation indicator was not propagated to explain")
+	}
+	got := incrementalFindDatum(inc, "a.txt")
+	if got == nil || got.ReasonCode == client.IncrementalReasonNewDatum {
+		t.Fatalf("truncated scan inferred new_datum: %+v", got)
+	}
+	if got.ReasonCode != client.IncrementalReasonInsufficientHistory &&
+		got.ReasonCode != client.IncrementalReasonCacheMissInputChanged {
+		t.Fatalf("truncated scan datum = %+v", got)
+	}
+	foundGap := false
+	for _, g := range inc.Gaps {
+		if g.Code == "history_scan_truncated" {
+			foundGap = true
+		}
+	}
+	if !foundGap || inc.Complete {
+		t.Fatalf("truncated scan gaps = %+v complete=%t", inc.Gaps, inc.Complete)
+	}
+}
+
+func itoaForTest(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(buf[i:])
+}
+
+func TestIncrementalPlannerRecordsExecutionTimeDecisions(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	incrementalTestPipeline(t, d, "planner")
+	pl, err := d.loadPipeline("planner")
+	if err != nil {
+		t.Fatalf("load pipeline: %v", err)
+	}
+	if err := d.saveDedup("planner", map[string]datumState{
+		"d1": {Hash: "h1", Outcome: stateSuccess, OutputCommit: "out-old"},
+	}); err != nil {
+		t.Fatalf("save dedup: %v", err)
+	}
+	rec := &jobRec{
+		ID: "plan-cur", Pipeline: "planner", State: stateSuccess, Version: 1,
+		Started: "2026-01-02T00:00:00Z", ExecutionStarted: "2026-01-02T00:00:00Z",
+	}
+	inputs := &preparedJobInputs{
+		Sides:  []client.Input{{Name: "in"}},
+		Views:  map[string]map[string]store.ViewEntry{},
+		Datums: []datum{{ID: "d1", Hash: "h2"}, {ID: "d2", Hash: "h3"}},
+	}
+	plan := daemonJobDedupPlanner{d: d}.Plan(*pl, rec, inputs)
+	if plan.Err != nil {
+		t.Fatalf("plan: %v", plan.Err)
+	}
+	dec := plan.Decisions["d1"]
+	if dec.Reason != client.IncrementalReasonCacheMissInputChanged || dec.Source != "cache" ||
+		dec.PreviousOutcome != stateSuccess || dec.PreviousOutputCommit != "out-old" {
+		t.Fatalf("d1 recorded decision = %+v", dec)
+	}
+	if dec := plan.Decisions["d2"]; dec.Reason != client.IncrementalReasonNewDatum || dec.Source != "cache" {
+		t.Fatalf("d2 recorded decision = %+v", dec)
+	}
+
+	// A matching successful cache entry records the skip decision.
+	if err := d.saveDedup("planner", map[string]datumState{
+		"d1": {Hash: "h1", Outcome: stateSuccess, OutputCommit: "out-old"},
+	}); err != nil {
+		t.Fatalf("save dedup skip: %v", err)
+	}
+	rec2 := &jobRec{
+		ID: "plan-skip", Pipeline: "planner", State: stateSuccess, Version: 1,
+		Started: "2026-01-03T00:00:00Z", ExecutionStarted: "2026-01-03T00:00:00Z",
+	}
+	plan = daemonJobDedupPlanner{d: d}.Plan(*pl, rec2, &preparedJobInputs{
+		Sides:  []client.Input{{Name: "in"}},
+		Views:  map[string]map[string]store.ViewEntry{},
+		Datums: []datum{{ID: "d1", Hash: "h1"}},
+	})
+	if plan.Err != nil {
+		t.Fatalf("plan skip: %v", plan.Err)
+	}
+	dec = plan.Decisions["d1"]
+	if dec.Reason != client.IncrementalReasonLiveDedupHit || dec.Source != "live_dedup" ||
+		dec.PreviousOutputCommit != "out-old" {
+		t.Fatalf("d1 skip decision = %+v", dec)
 	}
 }

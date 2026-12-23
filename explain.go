@@ -883,8 +883,8 @@ func (d *daemon) explainJob(id string) (client.ExplainJob, error) {
 			out.PlanComparison = compareJobPlanToManifest(rec, m)
 		}
 	}
-	allJobs, _ := d.scanJobRecsBounded()
-	out.Incremental = d.buildJobIncrementalWithJobs(rec, pl, allJobs)
+	allJobs, scanTruncated := d.scanJobRecsBounded()
+	out.Incremental = d.buildJobIncrementalWithJobs(rec, pl, allJobs, scanTruncated)
 	snaps := d.snapshotHosts()
 	bindings, deps, blockers := d.explainJobBlockers(rec, pl, allJobs, snaps)
 	out.InputBindings = bindings
