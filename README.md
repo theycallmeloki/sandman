@@ -1,6 +1,7 @@
 # Sandman
 
 <img width="1402" height="1122" alt="Sandman hero illustration" src="docs/assets/sandman-hero.png" />
+>entersandman.jpg
 
 Sandman runs versioned data pipelines across machines you own: start locally
 with Docker, add CPU or GPU workers on your network, and trace every output
