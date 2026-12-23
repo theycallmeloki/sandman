@@ -110,6 +110,9 @@ commit_file "chore: drop temporary flag" "" toggle.go "package fixture"
 drop_sha=$(git -C "$fixture" rev-parse HEAD)
 commit_file "Remove legacy flag" "" legacy.go "package fixture"
 commit_file "fix: note old state unsupported" "" oldstate.go "package fixture"
+# Intervening SDK release tag: previous-tag selection must skip sdk-v* and
+# still compare against the previous core vX.Y.Z tag.
+git -C "$fixture" tag sdk-v0.9.0
 git -C "$fixture" tag v1.1.0
 
 # ---- qualification and verified-combinations report fixtures --------------
@@ -493,6 +496,18 @@ assert (
 ), history
 print("release-notes-test: empty range validated")
 PY
+
+# ---- default previous-tag selection skips intervening sdk-v* tag --------
+run_expect notes_default_prev 0 \
+  "$fixture/scripts/release-notes.sh" \
+    --current-ref v1.1.0 --repository owner/repo --skip-qualification \
+    --output "$work/notes-default-prev.md"
+grep -Fq -- "Full change history link (compare): [v1.0.0...v1.1.0](https://github.com/owner/repo/compare/v1.0.0...v1.1.0)" \
+  "$work/notes-default-prev.md" || {
+  echo "release-notes-test: FAIL: default previous-tag selection did not skip sdk-v tags" >&2
+  cat "$work/notes-default-prev.md" >&2
+  exit 1
+}
 
 # ---- explicit --compare-url override --------------------------------------
 run_expect notes_compare_url 0 \
