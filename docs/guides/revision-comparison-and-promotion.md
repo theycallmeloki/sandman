@@ -358,7 +358,7 @@ decision. See [revision-assessment.md](revision-assessment.md).
   into eligibility. Managed output promotion eligibility also requires valid
   durable producer disposition evidence; deleting a producer job, manifest,
   commit, or disposition record never improves eligibility. See
-  [promotion.md](promotion.md#producer-execution-eligibility-c1) and
+  [promotion.md](promotion.md) and
   [correctness-invariants.md](../architecture/correctness-invariants.md#producer-disposition-authority-and-retention).
 
 ### Downstream impact — `downstream`

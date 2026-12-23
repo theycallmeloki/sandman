@@ -97,7 +97,10 @@ map to those canonical labels during migration.
 | [Local document-intelligence example specification](examples/local-document-intelligence-specification.md) | Design | Single-machine PDF-to-embedding example with deterministic expected results, failure/recovery, optional GPU placement, and rollback. |
 | [Local document-intelligence example](../examples/local-document-intelligence/README.md) | Current | Reproducible Example A implementation, expected outcomes, failure/quarantine drill, incremental update, promotion, and rollback. |
 | [Data-engineering example specification](examples/data-engineering-example-specification.md) | Design | Example B incremental ingestion, transformation, schema/quality checks, promotion, and schema-change/failed-quality recovery. |
+| [Data-engineering example](../examples/data-engineering/README.md) | Current | Reproducible Example B implementation with fake PostgreSQL/S3 connectors, recovery drills and automated verification. |
 | [Distributed GPU example specification](examples/distributed-gpu-example-specification.md) | Design | Example C parallel inference, CPU/GPU placement, partial failure/retry, aggregation, and deterministic CPU fallback. |
+| [Distributed GPU example](../examples/distributed-gpu-inference/README.md) | Current | Reproducible Example C implementation with CPU/process profile, failed-only retry, aggregation and GPU explain-only profile. |
+| [Revision comparison and promotion workflow](guides/revision-comparison-and-promotion.md) | Current | Operator guide for comparing revisions, interpreting evidence and using results before promotion. |
 
 ### SDK
 
