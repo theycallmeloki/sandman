@@ -2,8 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-12-17
-- Beads: `sandman-9j9.2.1`, `sandman-9j9.2.2`, `sandman-9j9.2.3`,
-  `sandman-9j9.2.6`, `sandman-9j9.2.7` (M6 execution identity)
+- Scope: Immutable per-job execution plan and mode-specific defaults,
+  execution identity, and plan validation.
 - Related: [`0001-input-binding-late-binding-replay.md`](0001-input-binding-late-binding-replay.md)
   (input bindings, replay identity, manifest preservation)
 
@@ -213,8 +213,7 @@ input/bindings onto the existing `execution.Request` shape (deep-copied), and
 `Plan.ClientSideEffectPolicy()` projects the side-effect controls onto the
 existing persisted policy shape; existing `internal/execution` APIs are
 unchanged. Wiring execution creation through these builders is the follow-up
-tranche (`sandman-9j9.2.4`/`.2.5`); until then existing flows keep their
-current behavior and remain compatible.
+tranche described under Consequences and enforcement.
 
 ### 7. Versioning and compatibility
 
@@ -282,7 +281,7 @@ current behavior and remain compatible.
     `TestPlanFailedOnlySortsSelection` (`plan_test.go`,
     `plan_contract_test.go`) cover validation errors, unknown fields,
     round-trip determinism, ordering, immutability, and error redaction.
-- Wiring (`sandman-9j9.2.4`/`.2.5`): every job-creation path (trigger, manual
+- Wiring: every job-creation path (trigger, manual
   run, transaction head job, replay/failed-only, backfill, service, spout,
   and startup/head scheduling) constructs its plan via `BuildPlan`/mode
   builder and persists it as `executionPlan` with its deterministic

@@ -1,12 +1,12 @@
 # ADR 0012: Durable structured event bus with IDs, cursors, replay, retry, and delivery guarantees
 
 - Status: Accepted (implemented: durable event emission at commit, job,
-  quality, promotion, backfill, worker, and backup lifecycle boundaries by
-  `sandman-29x`; cursor reads/replay, SSE stream, durable subscriptions,
-  webhook retry/dedup/dead-letter delivery, and Python/Go client iterators
-  by `sandman-ebj`)
+  quality, promotion, backfill, worker, and backup lifecycle boundaries;
+  cursor reads/replay, SSE stream, durable subscriptions,
+  webhook retry/dedup/dead-letter delivery, and Python/Go client iterators)
 - Date: 2026-12-19
-- Bead: `sandman-jyr` (parent `sandman-v99`, M12)
+- Scope: Durable structured event bus with IDs, cursors, replay, retry, and
+  delivery guarantees.
 - Related: [`0004-dataset-promotion.md`](0004-dataset-promotion.md),
   [`0008-source-connectors.md`](0008-source-connectors.md),
   [`0011-dataset-contracts.md`](0011-dataset-contracts.md),

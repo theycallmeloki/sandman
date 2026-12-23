@@ -5,10 +5,11 @@ identity, security, replication, federation, and capacity (documentation only;
 no runtime, schema, API, state, qualification-level, or milestone changes in
 this refresh). Date:
 2026-12-22. Evidence baseline: repository tree at commit `1923bd2` (merged by
-`add829c`) plus the checked-in M11/M12/M13/M14 evidence cited below.
+`add829c`) plus the checked-in qualification, reference-application, ranking,
+and operations benchmark evidence cited below.
 
 This record consolidates what is **implemented today** against the proposed
-M13 designs, including the bounded slices that have landed since the original
+expansion designs, including the bounded slices that have landed since the original
 design record. It does not implement a deferred item, promote a qualification
 level, close a deferred full-qualification claim, or replace the
 [threat model](../concepts/sandman-threat-model.md), the
@@ -58,7 +59,7 @@ directory, shared by the deployment, and workers that attach to one control
 plane on a private LAN. The operative boundary remains the seven deferral
 conditions and triggers in
 [the threat model](../concepts/sandman-threat-model.md#the-seven-deferral-conditions-2026-11-24-memo).
-The implemented M13 slices are additive, default-off or opt-in (RBAC, OIDC
+The implemented expansion slices are additive, default-off or opt-in (RBAC, OIDC
 configuration, worker cache, capacity history, object-store mirror, replication
 links), and none of them activates a deferred trust boundary or qualifies a
 multi-host deployment.
@@ -115,7 +116,7 @@ multi-host deployment.
   strict same-origin `Origin`/`Sec-Fetch-Site` checks; Bearer clients are
   exempt; conflicting credential schemes are rejected ([identity.go](../../identity.go),
   [api_identity.go](../../api_identity.go),
-  [adr/0016-multiuser-sessions-oidc.md](../adr/0016-multiuser-sessions-oidc.md#bounded-implementation-status-sandman-5uu)).
+  [adr/0016-multiuser-sessions-oidc.md](../adr/0016-multiuser-sessions-oidc.md#bounded-implementation-status)).
 - Bounded OIDC integration (disabled until configured by an
   instance-admin under `rbac`): non-secret provider records under
   `identity/providers/` with secret-store `clientSecretRef`, strict HTTPS
@@ -129,7 +130,7 @@ multi-host deployment.
   bindings; optional RP-initiated logout redirect runs after local revocation.
   Passwords and OIDC ID/access/refresh tokens are never persisted or audited
   ([api_oidc.go](../../api_oidc.go), [api_identity.go](../../api_identity.go),
-  [adr/0016-multiuser-sessions-oidc.md](../adr/0016-multiuser-sessions-oidc.md#bounded-implementation-status-sandman-5uu)).
+  [adr/0016-multiuser-sessions-oidc.md](../adr/0016-multiuser-sessions-oidc.md#bounded-implementation-status)).
 - Invitations and lifecycle: one-time hashed `inv_...` invites (72h default /
   7d maximum, public rate-limited redemption, generic `404` for invalid/used),
   suspend/restore/tombstone-delete with self-suspension rejection and
@@ -178,12 +179,12 @@ multi-host deployment.
   per-request authentication, and partial-invite/role workflow gaps. No
   external security audit/adversarial qualification has been recorded
   ([authentication](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional),
-  [adr/0016-multiuser-sessions-oidc.md](../adr/0016-multiuser-sessions-oidc.md#bounded-implementation-status-sandman-5uu)).
+  [adr/0016-multiuser-sessions-oidc.md](../adr/0016-multiuser-sessions-oidc.md#bounded-implementation-status)).
 - [ADR 0015](../adr/0015-project-scoped-identity-and-access.md)'s full production design and
   [ADR 0016](../adr/0016-multiuser-sessions-oidc.md)'s activation gate remain
   in force. Principal-bound approvals need an authenticated actor, and that
   actor wiring remains partial (see below).
-- M13 keeps identity/project-scoped access as the first deferred prerequisite
+- The expansion ranking keeps identity/project-scoped access as the first deferred prerequisite
   for complete approvals, replication, and federation enforcement
   ([ranking §2](expansion-priorities.md#2-deferred-identity--project-scoped-access)).
   The bounded `rbac`/session/OIDC slice does not convert the ranking's full
@@ -590,7 +591,7 @@ architecture owner + data owner, with security reviewer review
   durable enrollments/grants/offers/leases/quotas/audit, live protocol
   endpoints, network listener, TLS/mTLS transport, discovery, remote peer
   execution, secret payload delivery, or qualified remote execution. The
-  prototype's scenarios and tests do not satisfy M13 activation triggers,
+  prototype's scenarios and tests do not satisfy the expansion activation triggers,
   threat-model updates, multi-host/live-cluster qualification, or independent
   security review ([federated-execution-prototype.md](federated-execution-prototype.md#security-boundaries-and-non-goals)).
 
@@ -735,7 +736,7 @@ requirements; approval per the capacity/quota/disk row in
 
 ## Qualification and single-host limits
 
-These limits constrain every claim in this document and in the M13 designs:
+These limits constrain every claim in this document and in the expansion designs:
 
 - [qualification-matrix.md](../contributing/qualification-matrix.md#summary): 23 features
   registered, all with executable evidence, but only 5 at L5 and **0 at L6**;
@@ -774,7 +775,7 @@ These limits constrain every claim in this document and in the M13 designs:
   one-/two-/three-cycle smoke campaigns do not establish multi-day soak,
   throughput, or release qualification
   ([sustained-workload.md](../contributing/sustained-workload.md#prerequisites-limits-and-non-claims)).
-- Benchmark history stops at `v0.3.25`; M6/M14 captures are single-sample on
+- Benchmark history stops at `v0.3.25`; large-scale and operations captures are single-sample on
   near-full ext4 or `/tmp` tmpfs and are not clean-runner release trends
   (archived [verification evidence](../audits/archive/fourth/verification-evidence.md#explicit-limitations-and-deferred-items),
   [benchmark-history.md](../contributing/benchmark-history.md)).
@@ -827,7 +828,7 @@ These limits constrain every claim in this document and in the M13 designs:
   projections with explicit unknown/gap states, and locality savings are
   modeled estimates.
 - No qualification promotion, independent security audit, or
-  production-readiness claim from any M13 design or bounded implementation;
+  production-readiness claim from any expansion design or bounded implementation;
   all L6 claims remain unearned and single-host/loopback limits apply.
 - The operative security boundary remains the seven deferral conditions in
   the [threat model](../concepts/sandman-threat-model.md#the-seven-deferral-conditions-2026-11-24-memo).
@@ -847,6 +848,6 @@ These limits constrain every claim in this document and in the M13 designs:
 
 This record is re-evaluated when new checked-in evidence satisfies an
 activation trigger, or when the threat model, ADR 0013 §6, ADR 0014,
-ADR 0015/0016, the M13 ranking, or a qualification gap changes. Update the
+ADR 0015/0016, the expansion ranking, or a qualification gap changes. Update the
 relevant contract/ADR, qualification evidence, and this boundary record
 together; absence of a new decision does not approve a deferred bet.

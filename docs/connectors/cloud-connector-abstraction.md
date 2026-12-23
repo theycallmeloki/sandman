@@ -9,9 +9,8 @@ operator configuration, compatibility, limits, failures, and migration
 notes.
 
 - Date: 2026-12-19
-- Bead: `sandman-e1z` (M12 cloud connectors extension design); implementation
-  bead `sandman-hca`
-- Parent: `sandman-v99` (M12 adoption and integration)
+- Scope: Shared cloud object-storage connector abstraction design and
+  implementation.
 - Related:
   [`adr/0008-source-connectors.md`](../adr/0008-source-connectors.md) (connector
   framework, durable checkpoints, immutable revision protocol, extension
@@ -103,7 +102,7 @@ provider driver (s3, gcs, azure_blob, ...)
 ```
 
 The illustrative Go contracts (exact package/type names are fixed by the
-implementation bead):
+implementation):
 
 ```go
 type ObjectStoreDriver interface {
@@ -270,7 +269,7 @@ closed per type; a change to shared envelope semantics would require a
 connector schema version change.
 
 Illustrative declarations (field names/exact spelling are fixed by the
-implementation bead; all credentials are secret references):
+implementation; all credentials are secret references):
 
 ```yaml
 apiVersion: sandman.connectors/v1

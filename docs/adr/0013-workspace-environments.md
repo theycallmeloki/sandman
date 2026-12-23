@@ -5,7 +5,7 @@
   [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access));
   complete RBAC/authorization coverage and physical tenancy remain deferred.
 - Date: 2026-12-19
-- Bead: `sandman-8lv` (parent `sandman-v99`, M12)
+- Scope: Explicit project workspaces and environments (dev/staging/prod).
 - Related: [`0003-project-workflow-ux.md`](0003-project-workflow-ux.md),
   [`0004-dataset-promotion.md`](0004-dataset-promotion.md),
   [`0008-source-connectors.md`](0008-source-connectors.md),

@@ -2,7 +2,8 @@
 
 - Status: Accepted (implemented: `internal/contracts`, `api_contracts.go`, `internal/cli/contracts.go`)
 - Date: 2026-12-19
-- Bead: `sandman-5hz` (parent `sandman-v99`, M12)
+- Scope: Versioned dataset contracts, compatibility, expectations, and drift
+  detection.
 - Related: [`0004-dataset-promotion.md`](0004-dataset-promotion.md),
   [`0008-source-connectors.md`](0008-source-connectors.md),
   [`../quality-gates.md`](../reference/quality-gates.md),

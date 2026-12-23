@@ -1,8 +1,9 @@
 # ADR 0007: Deep semantic consistency graph checking
 
-- Status: Accepted (design contract; implementation tracked by `sandman-1bl`)
+- Status: Accepted (design contract; implementation covers consistency graph
+  model, daemon collector, API, and report surfaces)
 - Date: 2026-12-19
-- Bead: `sandman-5r1` (M11-DEEP-1)
+- Scope: Deep semantic consistency graph checking and evidence allowances.
 - Related: [`0001-input-binding-late-binding-replay.md`](0001-input-binding-late-binding-replay.md)
   (input bindings, manifests, replay), [`0002-immutable-execution-plan.md`](0002-immutable-execution-plan.md)
   (execution plan identity), [`0004-dataset-promotion.md`](0004-dataset-promotion.md)
@@ -131,7 +132,7 @@ validated).
 
 | Edge type | From | To | Requiredness / meaning |
 |---|---|---|---|
-| `ref_points_to` | `ref:<repo>/<branch>` | `commit:<repo>/<id>` | Required; target must exist in the same repo and be finished. Empty ref file is invalid; refs never point at open commits (A4). |
+| `ref_points_to` | `ref:<repo>/<branch>` | `commit:<repo>/<id>` | Required; target must exist in the same repo and be finished. Empty ref file is invalid; refs never point at open commits. |
 | `commit_parent` | `commit:<repo>/<id>` | `commit:<repo>/<parent>` | Required when `parentId` non-empty; same repo, acyclic, and finished (an open commit's parent is the finished head it opened on). |
 | `commit_provenance` | `commit:<repo>/<id>` | `commit:<target>` | Required when recorded; target exists (uniquely resolved by commit id), is finished, and is not the commit itself. Cycle detection is bounded. |
 | `commit_blob` | commit file op | `blob:<sha>` | Required for every non-delete op with non-empty `sha`; SHA is 64 lowercase hex; blob exists and byte size matches op size (content digest only with `--verify-blobs`). |
@@ -681,7 +682,7 @@ subjects/remediation and deterministic ordering.
 
 ### 12. Implementation slices
 
-Implementation is expected under `sandman-1bl` in independently testable
+Implementation is expected in independently testable
 slices; this ADR does not change code:
 
 1. **S1 — Pure graph model and checks.** Add `internal/consistency` types

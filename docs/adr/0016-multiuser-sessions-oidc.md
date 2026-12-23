@@ -1,11 +1,11 @@
 # ADR 0016: Multi-user sessions, OIDC integration, and isolation boundaries
 
 - Status: Proposed design contract; a bounded implementation slice
-  (sandman-5uu) is recorded under "Bounded implementation status" below.
+  is recorded under "Bounded implementation status" below.
   The remaining gaps and activation gate are still in force; this is not
   an approval to claim full isolation or production multi-tenancy.
 - Date: 2026-12-22
-- Bead: `sandman-71e` (M13 identity/session follow-on design)
+- Scope: Multi-user sessions, OIDC integration, and isolation boundaries.
 - Related:
   [`0015-project-scoped-identity-and-access.md`](0015-project-scoped-identity-and-access.md) (ADR 0015),
   [`feature-boundaries.md`](../architecture/feature-boundaries.md),
@@ -815,7 +815,7 @@ Behavioral contracts:
   backed up. Reset wipes identity/access state as before and requires
   instance-admin/local bootstrap recovery; `stateinventory` and
   `state-ownership` documentation must be updated in the implementation
-  bead (not in this docs-only ADR).
+  change (not in this docs-only ADR).
 - Additive ownership metadata for secrets/connectors/contracts and managed
   binding source markers follows the existing migration additive rules;
   no raw hand-editing of state is supported. Restoring an older backup must
@@ -983,7 +983,7 @@ Compatibility guarantees:
   multi-daemon SSO session replication, or cross-workspace/cross-daemon
   identity federation.
 - No custom-role/ABAC/policy language, explicit deny rules, group nesting,
-  or runtime approval/risk-gate workflow (separate M13 approvals design).
+  or runtime approval/risk-gate workflow (separate approvals design record).
 - No physical multi-tenant isolation, per-worker identity, worker mTLS,
   authenticated text protocol, worker `/service` auth, network namespace/
   container isolation redesign, or Docker-socket mediation.
@@ -1091,7 +1091,7 @@ Before any implementation claims this design, at minimum:
   worker tokens and Basic/Bearer headers in responses/errors/audit/events/
   reports; file modes 0700/0600; no query/body/headers in records.
 
-## Bounded implementation status (sandman-5uu)
+## Bounded implementation status
 
 This tree implements a bounded, opt-in operational slice of this design.
 It is additive and remains gated on explicit `rbac` mode plus
@@ -1208,7 +1208,7 @@ Explicitly deferred / not implemented in this slice:
 
 - **Decision:** the full design contract remains proposed, while a bounded
   opt-in implementation slice is recorded in
-  [Bounded implementation status](#bounded-implementation-status-sandman-5uu)
+  [Bounded implementation status](#bounded-implementation-status)
   and [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access).
   ADR 0015's activation dependency remains operative until the threat-model
   trigger is recorded and the activation checklist is satisfied; do not claim

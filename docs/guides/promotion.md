@@ -277,7 +277,7 @@ checks. An empty source adds blocking `source_empty` unless `allowEmpty` is
 true (which adds an `allowEmpty` warning). Open destination commits produce a
 warning; finishing them after the branch moves requires rebase.
 
-### Producer execution eligibility (C1)
+### Producer execution eligibility
 
 Promotion planning enforces execution eligibility for every producer job that
 contributed to the source revision. Eligibility is routed through the
@@ -313,7 +313,8 @@ states are blocked and add required validation checks (`kind: "producer"`,
 Plan/apply APIs expose the producer's `state`, datum counts, `partialOutput`,
 `eligible`, `blockingReasons`, `qualityState`, and expected `qualityContract`
 in `provenance.producerJobs[]`. These fields are projections of the revision
-assessment decision, and existing C1/C2/C5 refusal codes are preserved.
+assessment decision, and existing producer eligibility, quality evidence, and
+outcome refusal codes are preserved.
 Additive assessment evidence on each producer job carries `assessmentOrigin`
 (`persisted` or `legacy_derived`), `assessmentId` / `assessmentHash` for the
 persisted immutable record, `classification`, and `productionEligible`.
@@ -542,7 +543,7 @@ moves without durable audit evidence. The override is part of the request
 hash and recomputed plan hash (`expectedPlanHash` pins it); reusing an
 idempotency key with a different override is `idempotency_conflict` (409).
 
-### Quality evidence contract and durability (C2)
+### Quality evidence contract and durability
 
 A pipeline that declares a `quality` block produces an expected quality
 contract bound to the producing execution/revision identity:

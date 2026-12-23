@@ -2,17 +2,14 @@
 
 - Status: Accepted
 - Date: 2026-12-17
-- Bead: `sandman-9j9.3.8`
-- Implemented by: `sandman-9j9.3.9` (plan), `sandman-9j9.3.10` (apply +
-  audit), `sandman-9j9.3.11` (rollback), `sandman-9j9.3.12` (CLI/JSON
-  contracts), `sandman-9j9.3.13` (promotion × downstream/conflict tests);
-  quality integration `sandman-9j9.3.18`
+- Scope: Dataset promotion — plan, apply, rollback, audited override, and
+  quality/CLI integration.
 - Related: [`0001-input-binding-late-binding-replay.md`](0001-input-binding-late-binding-replay.md)
   (watched-branch identity, bindings, manifests), [`0002-immutable-execution-plan.md`](0002-immutable-execution-plan.md)
   (frozen execution intent), historical-execution regression combination 11
   and the explicit branch-promotion boundary in
   [`../historical-execution-regressions.md`](../contributing/historical-execution-regressions.md),
-  deployment idempotency B3 (`sandman-9j9.1.13`–`.1.15`),
+  deployment idempotency,
   [`../json-contracts.md`](../reference/json-contracts.md), and the state ownership
   contract in [`../state-ownership.md`](../operations/state-ownership.md).
 
@@ -57,9 +54,8 @@ manifest that survives crashes and lost responses. Rollback must restore
 the recorded prior revision safely without replaying unintended history.
 
 This ADR fixes the promotion model, schemas, preconditions, reconciliation,
-triggers, CLI/API surfaces, and the required test matrix for
-`sandman-9j9.3.9`–`.3.13`. It does not define the project quality
-expectation schema or check execution (those are `sandman-9j9.3.14`–`.3.19`);
+triggers, CLI/API surfaces, quality integration, and the required test matrix.
+It does not define the project quality expectation schema or check execution;
 promotion consumes their recorded outcomes.
 
 ## Decision
@@ -257,7 +253,7 @@ without scanning unbounded history:
 #### 3.4 Quality validation outcomes
 
 Promotion does not define or execute quality checks itself. It consumes the
-quality expectation/check outcomes owned by `sandman-9j9.3.14`–`.3.19`
+recorded quality expectation/check outcomes
 (built-in metrics such as `minFiles`, `minDatums`, `maxFailureRatio`,
 `requiredPaths`, custom check outcomes, and quarantine state). The
 validation collector is read-only: it reads recorded quality evaluation
@@ -306,7 +302,7 @@ Aggregation rules:
 
 Quality rules/check identifiers are owned by the quality schema; promotion
 only requires each check to expose a stable outcome and safe evidence refs.
-This keeps promotion validation testable before and after `.3.18` lands.
+This keeps promotion validation testable before and after quality integration lands.
 
 #### 3.5 Downstream impact and delivery preview
 
@@ -1089,7 +1085,7 @@ keeping existing `error.code` categories:
 | Connection refused/reset/timeout/EOF/5xx ambiguous | `daemon_unreachable` (5xx classified by HTTP status as `api_error` while still naming retry key) | 1 |
 | Other command failure | `operation_failed` | 1 |
 
-`sandman-9j9.3.12` owns updating `docs/reference/json-contracts.md`,
+Implementations update `docs/reference/json-contracts.md`,
 `docs/guides/workflows.md`, help text, and contract tests for these exact fields
 and envelopes.
 
@@ -1139,8 +1135,8 @@ both new and replayed success so idempotent retries share one contract.
 
 ### 8. Implementation boundaries
 
-The design maps onto existing components as follows; implementation beads
-own the code and tests, this ADR owns the contract:
+The design maps onto existing components as follows; implementation
+owns the code and tests, this ADR owns the contract:
 
 | Component | Responsibility |
 | --- | --- |
@@ -1151,24 +1147,24 @@ own the code and tests, this ADR owns the contract:
 | recovery | New promotion record reconciler for `open`/`applied` records per §4.5; runs startup alongside existing publication/retarget/transaction reconciliation; never auto-applies, never compensates an applied CAS. |
 | `internal/stateinventory` | Declare the new `promotions` authoritative root (backup included, restore extract, no retention, reset wipe, GC protected, consistency/diagnostics, schema v1) and regenerate `docs/operations/state-ownership.md` in the implementation change. |
 | `internal/dag` / pipeline inspection | Reuse static graph/downstream propagation for impact preview; publish/subscription predicate mirrors delivery subscriber matching; no new graph model. |
-| quality subsystem (`.3.14`–`.3.19`) | Owns expectation schema, built-in/custom checks, persisted evaluation outcomes and quarantine state. Promotion reads outcomes/evidence only and records check IDs/status/evidence in plan/audit. |
+| Quality subsystem | Owns expectation schema, built-in/custom checks, persisted evaluation outcomes and quarantine state. Promotion reads outcomes/evidence only and records check IDs/status/evidence in plan/audit. |
 | `client` | Wire types (`PromotionPlan`, `PromotionRecord`, `PromotionList`, request/response types, `PromotionError`/conflict fields), `PromotePlan`, `ApplyPromotion`, `InspectPromotion`, `GetPromotionByKey`, `ListPromotions`; extend error decoding for promotion codes. |
-| `internal/cli` | `promote` command group (`promote.go`), human/JSON rendering from one report value, flags, generated idempotency key reporting, `json_contracts.go` schema constants/additive envelope fields; `.3.12` docs updates. |
-| `.3.13` tests | Promotion × delivery/conflict/lost-response cross-feature tests and any needed store/recovery fault hooks (see matrix §9). |
+| `internal/cli` | `promote` command group (`promote.go`), human/JSON rendering from one report value, flags, generated idempotency key reporting, `json_contracts.go` schema constants/additive envelope fields; documentation updates. |
+| Cross-feature tests | Promotion × delivery/conflict/lost-response cross-feature tests and any needed store/recovery fault hooks (see matrix §9). |
 
 No implementation may add a second delivery model, a promotion-specific job
 spawner, or a hidden branch-creation shortcut. All line numbers/paths should
 be treated as ownership guidance, not a substitute for reading current code
 when implementing.
 
-### 9. Required test matrix (`sandman-9j9.3.9`–`.3.13`)
+### 9. Required test matrix
 
-These are **planned contract tests** for the implementation beads (not
+These are **planned contract tests** (not
 existing or measured results). Implementers may refine names, but each
 behavior must be covered deterministically with isolated fixtures (temporary
 state dir, fake/real daemon as appropriate), no retries/`continue-on-error`.
 
-#### `.3.9` Promote plan dry-run and impact preview
+#### Promote plan dry-run and impact preview
 
 | Planned test | Scenario and required assertions |
 | --- | --- |
@@ -1180,7 +1176,7 @@ state dir, fake/real daemon as appropriate), no retries/`continue-on-error`.
 | `TestPromotePlanCLIJSONContract` | `promote plan --json` emits exact `PromotionPlan` shape/schemaVersion on stdout; `applyable:false` prints plan then `validation_failed` envelope on stderr exit 1; missing refs/evidence emits structured envelope; human output renders same values; usage errors exit 2; redaction sentinel absent from stdout/stderr. |
 | `TestPromotePlanRollbackPreview` | After a completed promotion, rollback plan (`--dry-run`/API action rollback) resolves latest active promotion, target `rollbackRevision`, diff from current head to target, validation on target, `willTrigger:false`, action `none`, deterministic/read-only; no promotion/rollback state mutation. |
 
-#### `.3.10` Atomic apply and audit manifest
+#### Atomic apply and audit manifest
 
 | Planned test | Scenario and required assertions |
 | --- | --- |
@@ -1192,7 +1188,7 @@ state dir, fake/real daemon as appropriate), no retries/`continue-on-error`.
 | `TestPromoteApplyCrashRecoveryAndLostResponse` | Fault-inject before record persist, after `open` before CAS, after CAS before `applied`, after `applied` before delivery record, after delivery record before consume, after consume before `completed`; restart recovery: open+unchanged head → `aborted`; open/applied+head==result → ensures delivery and finalizes `completed` exactly once; no branch compensation; retry same key returns recorded outcome and never duplicates jobs; `GET /promotions/by-key/{key}` discovers result. |
 | `TestPromoteApplyNoOpAndSubmission` | No-op record shape/status; `noop` does not create delivery or jobs; `source_evidence_unavailable` on missing blob does not create ref move; audit list/inspect return schemaVersion 1; mutation audit log has entry for apply only. |
 
-#### `.3.11` Rollback to prior destination revision
+#### Rollback to prior destination revision
 
 | Planned test | Scenario and required assertions |
 | --- | --- |
@@ -1202,7 +1198,7 @@ state dir, fake/real daemon as appropriate), no retries/`continue-on-error`.
 | `TestPromoteRollbackLostResponseAndAudit` | Crash after rollback CAS before terminal save: recovery marks completed without re-moving; retry same key returns replayed completed; crash before CAS open → aborted; rollback audit file records prior/result heads and timestamp; `DeleteCommit` of rollback target makes rollback unavailable/evidence error, not a wrong ref move. |
 | `TestPromoteRollbackDoesNotReplayDownstream` | Seed delivered delivery for restored revision A and promotion B delivery; rollback B→A creates no delivery record, no jobs, leaves existing delivery records/ledger untouched; pending delivery for B remains governed by delivery recovery, not replayed/duplicated by rollback. |
 
-#### `.3.12` CLI JSON contracts, help text, and docs
+#### CLI JSON contracts, help text, and docs
 
 | Planned test | Scenario and required assertions |
 | --- | --- |
@@ -1211,7 +1207,7 @@ state dir, fake/real daemon as appropriate), no retries/`continue-on-error`.
 | `TestPromoteHumanRenderingMatchesJSON` | Human and JSON outputs derive from same plan/record; human shows refs/commits, diff/size deltas, provenance, validation, downstream reasons, expected/result/rollback revisions, applyability/blocking, replay/audit id; help text states safety preconditions (`--expect-head`, stale preconditions, validation policy, rollback no downstream). |
 | `TestPromoteDocsJSONContracts` (or doc-sync guard) | `docs/reference/json-contracts.md` and `docs/guides/workflows.md` promotion sections match constants/field names/error codes/exit codes; contract tests cover every command path from §6. |
 
-#### `.3.13` Promotion × downstream delivery, conflict, and lost-response tests
+#### Promotion × downstream delivery, conflict, and lost-response tests
 
 | Planned test | Scenario and required assertions |
 | --- | --- |
@@ -1273,8 +1269,8 @@ state dir, fake/real daemon as appropriate), no retries/`continue-on-error`.
   records; missing evidence is explicit and gates apply according to policy.
 - Implementation must add the `promotions` state-inventory root and keep
   `docs/operations/state-ownership.md`, `docs/reference/json-contracts.md`, `docs/guides/workflows.md`,
-  CLI help, and contract tests in sync (`.3.10`/`.3.12`). This ADR does not
+  CLI help, and contract tests in sync. This ADR does not
   modify code or shared docs.
-- The `.3.13` matrix (plus existing `TestPromotionDeliveryCrossFeature`
+- The cross-feature matrix (plus existing `TestPromotionDeliveryCrossFeature`
   and retarget/delivery tests) must pass before the promotion contract is
   considered complete.

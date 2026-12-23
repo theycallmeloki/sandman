@@ -5,10 +5,10 @@ and CPU/GPU placement declarations; OCR is a fixture decoder stub and actual
 GPU execution is not claimed by the reference test.
 
 This page documents the deterministic document-intelligence reference
-components for PDF/image ingestion and extraction (bead `sandman-6au`),
+components for PDF/image ingestion and extraction,
 normalization, chunking, and CPU-reference/GPU-placed embeddings with model
-versions (bead `sandman-gtz`), and search indexing, quality/quarantine,
-promotion/rollback, and live search serving (bead `sandman-p7y`), aligned
+versions, and search indexing, quality/quarantine,
+promotion/rollback, and live search serving, aligned
 with the broader contract in
 [reference-document-intelligence.md](reference-document-intelligence.md) and
 the project schema in [project-definition.md](project-definition.md).
@@ -211,7 +211,7 @@ The script performs bounded, real checks:
 
 The full daemon promotion/rollback/serving fixture lives in the root Go
 tests (`go test -run '^TestReferenceDocumentIntelligence' -count=1 .`), as
-described in the `sandman-p7y` section above.
+described in the search-index and serving section above.
 
 All daemon state, logs, and temporary trees are under a `mktemp` directory
 outside the repository and cleaned up by an `EXIT` trap.
@@ -285,7 +285,7 @@ and a GPU host with NVIDIA runtime):
    a deployment-side sanity check (the pipeline's quality block runs the same
    contract automatically).
 
-## Normalization, chunking, and embeddings (bead `sandman-gtz`)
+## Normalization, chunking, and embeddings
 
 The reference stages continue the data flow after extraction:
 
@@ -357,7 +357,7 @@ back to CPU.
   artifact-tamper failure, GPU placement explains, dedup skip counts, and the
   v1→v2 pipeline switch.
 
-## Search index, quality/quarantine, promotion/rollback, and serving (bead `sandman-p7y`)
+## Search index, quality/quarantine, promotion/rollback, and serving
 
 The reference stages continue after embeddings with a deterministic index
 build and a long-lived search HTTP service:
@@ -499,7 +499,7 @@ reload).
   `search-index` and the live `search-api` service, along with their quality,
   quarantine, promotion/rollback, and serving fixtures, are implemented in
   this slice. The S3/MinIO connector and failure-drill lanes remain tracked
-  by the other beads in
+  by the other slices in
   [reference-document-intelligence.md](reference-document-intelligence.md)
   and are not claimed here. Promotion/rollback behavior is the real Sandman
   promotion/rollback implementation exercised through the reference workflow

@@ -8,7 +8,8 @@
   and gated (see
   [feature-boundaries.md](../architecture/feature-boundaries.md#shared-object-storage-and-worker-transfer)).
 - Date: 2026-12-21
-- Bead: `sandman-fsl`
+- Scope: Transfer and locality architecture decision, with bounded
+  qualification evidence.
 - Related: [`streaming-transfer.md`](../contributing/streaming-transfer.md),
   [`worker-cache.md`](../reference/worker-cache.md),
   [`worker-placement.md`](../operations/worker-placement.md),
@@ -58,7 +59,7 @@ The three options are not mutually exclusive. The recommended sequence is:
    after worker identity/transport hardening and peer-protocol failure tests.
 
 This is a **decision note only**. No runtime behavior, wire contract,
-configuration, or production code changes are part of `sandman-fsl`.
+configuration, or production code changes are part of this decision note.
 
 ## Scope, evidence standard, and non-claims
 
@@ -100,13 +101,13 @@ smoke result into a multi-host or full-scale claim.
 
 | Evidence | What was measured | Representative result | Caveats and what it does **not** show |
 |---|---|---|---|
-| `BenchmarkWorkerInputTransfer` full M6 baseline (10 GiB, 16 files, 64 MiB chunks) | Legacy JSON/base64 inline `shipFile.Data` shipment over loopback, old path without container or worker-disk materialization | 106,068.84 ms wall; 96.54 MiB/s; 1,030.31 MB process peak RSS; ~14.32 GB write syscalls (~1.33× payload base64/JSON); 0 disk writes in the capture | In-memory JSON path, single loopback host, no streaming materialization or cgroup limit; its peak RSS motivated the streaming target; it is **not** a 50 GiB result |
+| `BenchmarkWorkerInputTransfer` full baseline (10 GiB, 16 files, 64 MiB chunks) | Legacy JSON/base64 inline `shipFile.Data` shipment over loopback, old path without container or worker-disk materialization | 106,068.84 ms wall; 96.54 MiB/s; 1,030.31 MB process peak RSS; ~14.32 GB write syscalls (~1.33× payload base64/JSON); 0 disk writes in the capture | In-memory JSON path, single loopback host, no streaming materialization or cgroup limit; its peak RSS motivated the streaming target; it is **not** a 50 GiB result |
 | Legacy inline optimization (64 MiB, 4 × 16 MiB shipments) | `execOnHost` streamed JSON/base64 writer; before/after comparison | 628.3 ms vs 694.3 ms; 101.9 MiB/s vs 92.17 MiB/s; peak RSS 155.8 MB vs 234.4 MB; ~89.5 MB wire bytes per 64 MiB payload | Receiver still decodes base64 JSON; not the streaming-parts contract; loopback |
 | `BenchmarkStreamingWorkerMaterialization` (1 GiB, scaled) | Streaming materialization of 256 content-addressed 4 MiB parts with per-part/full SHA-256 and exact size verification | 2,498 ms; 409.86 MB/s; 16.08 MB total allocations (`16,864,664 B/op`); 0.5625 MiB `VmHWM` delta; PASS | Scaled tmpfs fixture on a 436 GiB host; no enforced 8 GiB cgroup, no container transform, no 50 GiB fixture; **not** a 50 GiB qualification |
 | `BenchmarkLargeObjectTransfer` smoke (64 MiB) | Production HTTP streaming upload/download via the real commit/store path, bounded staging and atomic CAS rename | op 125.7 ms; upload 75.9 ms (~843.5 MiB/s); download 46.1 ms (~1,388.5 MiB/s); peak RSS 25.6 MB (delta 4.9 MB); 1 object; 9 metadata files / 2,133 B; 0 staging residue | Generated loopback source on tmpfs; no NIC/WAN; no 100 GiB run (full preflight requires non-tmpfs and failed on `/tmp` by design) |
 | `BenchmarkSmallFileTransfer` smoke (1,000 × 256 B) | Production HTTP streaming upload, commit/per-file metadata, spot-check downloads | op 473.8 ms; upload 440.3 ms + admin 30.9 ms; p50/p95 upload latency 0.416/0.662 ms; 2,110.8 files/s; peak RSS 27.5 MB; metadata 45 files / 361.5 B per file (141.22% of payload); 0 residue | Loopback tmpfs; 256 B payload is metadata-dominated; 1M-file full run is unrun; single-revision 1M-file open-commit path is a separate metadata-scaling risk |
 | Bounded transfer fault suite (`TestTransferQualification*`) | Worker drain/interruption, slow network, backpressure, fairness, cancellation, cache LRU/reship, disk-pressure recovery | All passed in 0.353 s; upload reads and download writes ≤ 64 KiB; drain keeps in-flight work and returns `503 worker_draining` for new work; cache eviction + `cacheRef` miss + full reship; disk-pressure recovery preserves committed/active state | Deterministic loopback/in-process shims with 8–512 KiB payloads; no packet loss, DNS failure, TCP resets, real ENOSPC, or multi-host WAN |
-| Streaming worker target (50 GiB / 8 GiB) | Design target for bounded-memory streaming transform and worker materialization | Targets only (no 50 GiB run recorded) | Must be qualified by `sandman-9j9.3.33`; scaled results must never be reported as the 50 GiB pass |
+| Streaming worker target (50 GiB / 8 GiB) | Design target for bounded-memory streaming transform and worker materialization | Targets only (no 50 GiB run recorded) | Must be qualified by the transfer qualification work; scaled results must never be reported as the 50 GiB pass |
 
 Related evidence lives in
 [`benchmarks.md`](../contributing/benchmarks.md#transfer-qualification-fixtures-100-gib-object--1m-small-files),
@@ -510,7 +511,7 @@ The next steps are ordered so each one produces evidence for the next:
      do not rely on the design target.
 2. **Complete unrun transfer qualification on a qualified runner.**
    - Run the 50 GiB / 8 GiB cgroup worker-streaming qualification
-     (`sandman-9j9.3.33`) and the 100 GiB large-object / 1M-file fixtures on
+     and the 100 GiB large-object / 1M-file fixtures on
      a non-tmpfs local ext4/NVMe host with recorded provenance, free
      bytes/inodes, page-cache state, and JSONL artifacts.
    - Add a multi-host/WAN qualification (real link or throttled remote worker)

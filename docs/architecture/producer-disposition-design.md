@@ -532,7 +532,7 @@ Entry{
 }
 ```
 
-Registration obligations for the implementation beads:
+Registration obligations for the implementation:
 
 - Add `RootDispositions` to `RequiredDaemonRoots()` and ensure
   `TestStateOwnershipRegistryGuard` passes (every
@@ -800,7 +800,7 @@ non-terminal producers as `producer_running`/`producer_queued` as today.
   rewrites sealed records. It uses a bounded scan of jobs/commits; no full
   repository content copy or wall-clock value is embedded.
 
-### 6.2 Backfill algorithm (A4)
+### 6.2 Backfill algorithm
 
 For every commit record with `managedJobId` (or legacy managed commit
 lifecycle fields) under `repos/`:
@@ -1156,7 +1156,7 @@ plumbing rather than adding mutation endpoints):
 - **Zero-datum success:** no output commit → no record; job/assessment state
   says `no_output`/`zero_datum_empty`, promotion requires `allowEmpty` as
   today.
-- **Partial output with no quality policy (A1):** disposition `partial`,
+- **Partial output with no quality policy:** disposition `partial`,
   `publication: retained` or `suppressed` as settled, blocking
   `partial_output` + `producer_failed`; after job deletion the same disposition
   remains and promotion still refuses (or at minimum returns

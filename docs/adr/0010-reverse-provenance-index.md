@@ -1,8 +1,8 @@
 # ADR 0010: Durable reverse provenance index
 
-- Status: Accepted (derived projection writes, deterministic rebuild/backfill, corruption recovery, and format migration via lazy rebuild implemented under `sandman-g9o`; consumer/query integration remains additive)
+- Status: Accepted (derived projection writes, deterministic rebuild/backfill, corruption recovery, and format migration via lazy rebuild implemented; consumer/query integration remains additive)
 - Date: 2026-12-19
-- Bead: `sandman-v3d` (M11 reverse provenance index)
+- Scope: Durable reverse provenance index for revision-to-source and evidence queries.
 - Related:
   [`0001-input-binding-late-binding-replay.md`](0001-input-binding-late-binding-replay.md)
   (bindings, manifests, commit derivation),
@@ -50,7 +50,7 @@ reassembled by directory scans and per-query reads:
   evidence gaps, not just the smallest job id; a missing/corrupt evidence
   record must be reported, never silently treated as absent producer.
 
-M11 requires provenance/query indexes that remove historical scans and meet
+The provenance index contract requires query indexes that remove historical scans and meet
 benchmark fixtures, while preserving the invariant that derived indexes are
 never authoritative: job records, commits, quality evidence, manifests,
 artifacts, assessments, pipelines, and connector state remain the sources of
@@ -86,7 +86,7 @@ update path, self-healing rebuild/backfill, and stable query contracts.
   rebuildable, excluded from backups, rebuilt on restore, wiped by reset,
   GC-protected). No new top-level root and no authoritative migration are
   required. The root description in `internal/stateinventory` is updated in
-  the implementation bead to name both `jobs.jsonl` and `provenance.jsonl`.
+  the implementation to name both `jobs.jsonl` and `provenance.jsonl`.
 - **Compatibility of storage:** the file lives beside `jobs.jsonl` and uses
   the same append-only, checksummed-log pattern with a versioned header. An
   older binary that does not know the file ignores it and never interprets it
@@ -269,7 +269,7 @@ afterwards and never turns an authoritative success into a failure. The
 projection is exposed through one internal API:
 
 ```go
-// Exact package/type names are fixed by the implementation bead.
+// Exact package/type names are fixed by the implementation.
 type Index interface {
     Lookup(ctx context.Context, repo, commit string, opts LookupOptions) (RevisionProvenance, error)
     Rebuild(ctx context.Context, opts RebuildOptions) (RebuildReport, error)
@@ -477,7 +477,7 @@ type RevisionProvenance struct {
   posting-list query derived from `producers[].inputCommits` (future/short
   term) to answer “which outputs consumed this input commit?” for rollback
   impact; it never performs history scans after rebuild. The primary contract
-  is output-commit keyed, matching the Bead scope.
+  is output-commit keyed, matching the index scope.
 - `BatchLookup(repo, commits)` returns entries in requested order with the
   same completeness rules; bounded count per call.
 - `Status` returns format/projection/classifier versions, entry count,
@@ -490,7 +490,7 @@ type RevisionProvenance struct {
 existing promotion/lineage/impact/trace/explain responses only where helpful;
 existing endpoints keep their current contracts and source their producer
 lookup from the index. Read-only status/rebuild endpoints are added by the
-implementation bead (`GET /api/v1/provenance/status`,
+implementation (`GET /api/v1/provenance/status`,
 `POST /api/v1/provenance/rebuild` with idempotency/audit behavior matching
 other maintenance mutations; rebuild is derived-state maintenance). Existing
 `lineage`/`impact`/`trace` public shapes remain unchanged.
@@ -630,7 +630,7 @@ other maintenance mutations; rebuild is derived-state maintenance). Existing
     the repository benchmark docs per existing convention;
   - redaction/sentinel tests ensuring no secret/env values reach index lines,
     queries, gaps, or logs; source commitments include names/hashes/ids only.
-- Ordering under M11: index format + pure projection + durable writer/hook
+- Ordering: index format + pure projection + durable writer/hook
   integration + query endpoint and lineage/promotion consumers first;
   rebuild/backfill + integrity verification/staleness repair +
   promotion/rollback integration and benchmark fixtures next; connector

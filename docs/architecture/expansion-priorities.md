@@ -4,10 +4,11 @@ Status: Stable — current decision record ranking expansion bets and deferrals
 (documentation only; no runtime, schema, qualification-level, or milestone
 changes). Date: 2026-12-21. Evidence
 baseline: repository tree at decision commit `7c9534f` plus the checked-in
-M11/M12/M13/M14 evidence cited below.
+qualification, reference-application, ranking, and benchmark evidence cited
+below.
 
-This record ranks the M13 expansion bets using the checked-in M11
-workload/operator/benchmark/qualification evidence and the M12
+This record ranks the expansion bets using the checked-in
+workload/operator/benchmark/qualification evidence and the
 reference-application evidence, and states which bet is selected for a
 bounded next step and which are explicitly deferred. It does not reopen any
 deferral already recorded in the archived
@@ -50,7 +51,7 @@ follow the [product proposal guardrails](../contributing/product-guardrails.md).
 
 ## Evidence used for the ranking
 
-### M12 reference-application evidence
+### Reference-application evidence
 
 The document-intelligence reference application is the concrete production
 shape used to judge expansion value, not a micro-benchmark:
@@ -78,7 +79,7 @@ shape used to judge expansion value, not a micro-benchmark:
   object store or cross-installation replica path in the reference deployment
   ([reference-document-intelligence.md](../guides/reference-document-intelligence.md#2-inputs-fixtures-and-ingestion)).
 
-### M11/M13/M14 workload, operator, benchmark, and qualification evidence
+### Workload, operator, benchmark, and qualification evidence
 
 - **Capacity/quota/disk/placement surfaces are implemented and bounded; the
   original evidence baseline had no capacity history, and the bounded
@@ -112,7 +113,7 @@ shape used to judge expansion value, not a micro-benchmark:
   [qualification-evidence.md](../contributing/qualification-evidence.md) E14,
   [adr/0014-transfer-and-locality-decision.md](../adr/0014-transfer-and-locality-decision.md)).
 - **Benchmark history is not a clean-runner release trend.** Captures are
-  single-sample; full M6 baselines ran on a near-full ext4; operations benchmark
+  single-sample; full large-scale baselines ran on a near-full ext4; operations benchmark
   full captures ran on `/tmp` tmpfs; checked-in history stops at `v0.3.25`
   with no current-release capture
   ([benchmark-history.md](../contributing/benchmark-history.md),
