@@ -388,10 +388,7 @@ configured retry policy; a rebalance never advances an uncommitted batch.
 
 ## Failure modes and redaction
 
-Runs settle with a structured error code, `retryable` flag, redacted message,
-safe checkpoint state, and an incremented failure counter. Repeated failures
-can auto-pause the connector per `policy.pauseAfterConsecutiveFailures` (0
-disables; resume explicitly).
+Runs settle with a structured error code, `retryable` flag, redacted message, safe checkpoint state, and an incremented failure counter; repeated failures can auto-pause per `policy.pauseAfterConsecutiveFailures` (0 disables; resume explicitly).
 
 | Code | Retryable | Typical cause and operator action |
 |---|---|---|

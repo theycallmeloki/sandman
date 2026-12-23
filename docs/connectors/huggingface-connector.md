@@ -72,10 +72,7 @@ limits:
   maxBytes: 8GiB
 ```
 
-Create the referenced secret out of band, validate with `sandman connector
-validate <file> --json`, then create with `sandman connector create <file>`
-and run with `sandman connector run <name>`. `connector status`, `connector
-runs`, and `connector inspect` expose only redacted state and secret outcomes.
+Create the referenced secret out of band, then validate with `sandman connector validate <file> --json`, create with `sandman connector create <file>`, and run with `sandman connector run <name>`; `connector status`, `connector runs`, and `connector inspect` expose only redacted state and secret outcomes.
 
 ## Configuration
 
@@ -316,10 +313,7 @@ provider-specific payload in `sourceCheckpoint` is a flat string map:
 
 ## Failure modes
 
-Runs settle with a structured error code, `retryable` flag, redacted message,
-unchanged checkpoint on failure, and an incremented failure counter. Repeated
-failures can auto-pause the connector per
-`policy.pauseAfterConsecutiveFailures` (0 disables; resume explicitly).
+Runs settle with a structured error code, `retryable` flag, redacted message, unchanged checkpoint on failure, and an incremented failure counter; repeated failures can auto-pause per `policy.pauseAfterConsecutiveFailures` (0 disables; resume explicitly).
 
 | Code | Retryable | Typical cause and operator action |
 |---|---|---|

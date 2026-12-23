@@ -59,69 +59,10 @@ MCP tools are served by the Sandman daemon (`daemon -context-pack <dir>` over
 
 ## Findings
 
-1. **The command surface is broad but grouped by user intention.** The audit
-   found no dead top-level commands requiring removal; `ps` is a documented
-   alias of `job list` and `status` is the one-glance entry point. Top-level
-   help groups commands into the five help groups above. Removing or renaming
-   commands would break operator scripts, so discoverability improvements
-   should stay additive.
-2. **Project and MCP discovery references are explicit.** There is no
-   top-level `project` or `mcp` verb. Project workflows use the top-level
-   commands listed above, and the daemon-served MCP surface is documented in
-   [context-packs.md](../guides/context-packs.md). Help and docs must not advertise
-   unavailable verbs.
-3. **New features are easy to miss from top-level help.** Deep consistency
-   checking (`check --deep`), rollback downstream policies
-   (`promote rollback --downstream`), restore-drill deep checks
-   (`backup restore-drill --deep`), source/connector designs, promotion
-   approvals, qualification gates, and dataset page APIs are documented in
-   feature docs and command help but not all are discoverable from the root
-   command list.
-4. **Diagnosis flow requires knowing `doctor` vs `check`.** `doctor` gives the
-   aggregate health report with automation exit status; `check` reports
-   persistence/recovery findings and supports `--deep` logical verification.
-   Operators can confuse the two without a pointer in help/docs.
-5. **JSON envelope behavior is consistent.** Commands with `--json` emit the
-   documented schema and structured error envelope; `job reproduce`
-   intentionally differs because its stdout is already a JSON document and
-   its error envelope is JSON even without `--json`. Keep documenting that
-   exception near the command.
-6. **Long command names are grouped well enough.** `backup restore-drill`,
-   `disk-pressure`, and `shutdown-status` are verbose but unambiguous;
-   aliases would add surface area without clear benefit.
+- The command surface is grouped into the five `sandman --help` groups above; `ps` is a documented alias of `job list` and `status` is the one-glance entry point.
+- `sandman` exposes no `project` or `mcp` verb: project workflows use the top-level commands above, and MCP is daemon-served ([context-packs.md](../guides/context-packs.md)).
+- Deep checks, rollback downstream policies, promote approvals, restore-drill deep checks, connectors, qualification gates, and dataset page APIs live in their owning feature docs; [cli-reference.md](cli-reference.md) covers syntax and flags.
+- `doctor` gives the aggregate health report with an automation exit status; `check` reports persistence/recovery findings and supports `--deep` logical verification.
+- Commands with `--json` emit the documented schema and structured error envelope; `job reproduce` emits JSON directly on both success and error.
 
-## Actions taken
-
-- Added this inventory and workflow-to-doc map so operators can navigate from
-  workflow need to command and reference.
-- Reconciled the inventory with the executable command registry: the help
-  group table lists every registered top-level command under its `sandman
-  --help` group, and the workflow map lists only available commands and
-  verbs, with links to the command reference, examples, and feature docs.
-- Corrected stale command references: project definitions use the top-level
-  `init`, `validate`, `plan`, `apply`, `dev`, and `status` commands (no
-  `project` verb), MCP is daemon-served via `daemon -context-pack` (no `mcp`
-  verb), and the MCP documentation link now points to
-  [context-packs.md](../guides/context-packs.md).
-- Documented new commands/options in their feature docs and JSON contracts:
-  `promote rollback --downstream`, `promote approval`, `check --deep`,
-  `backup restore-drill --deep`, dataset page APIs, qualification
-  registry/matrix checks, and released-binary compatibility targets.
-- Kept help text and command names backward-compatible; no flags or output
-  shapes were removed. For discoverability improvements that add text only,
-  prefer adding cross-links to existing `Short`/`Long` text and docs rather
-  than introducing duplicate commands.
-- Recommended follow-up for the docs site: mirror the five grouped help
-  sections (`getting-started`, `developing-pipelines`, `working-with-data`,
-  `releasing-data`, `operating-sandman`) and link each to
-  [cli-reference.md](cli-reference.md) and the worked examples, while keeping
-  command names stable for scripts that parse help output.
-
-## Verification
-
-- Audited top-level and subcommand help against `docs/reference/json-contracts.md`,
-  the executable command registry, and the feature docs above.
-- The CLI help tests check this inventory's command names and relative links
-  against the executable command list.
-- No CLI behavior or output contract changed in this audit; existing JSON
-  contract, command, and help tests remain green.
+Command names, flags, help groups, and JSON shapes remain backward-compatible; see [json-contracts.md](json-contracts.md) for output contracts.
