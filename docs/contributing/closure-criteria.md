@@ -288,8 +288,6 @@ strength of the fixed-pair observation.
   and negotiation procedures.
 - [Release qualification gates](release-qualification.md) — required gate
   inventory, blocking semantics, and CI/release wiring.
-- [Compatibility workflow, harness, and release-job inventory](../audits/compatibility-workflow-inventory.md)
-  is a point-in-time analysis of the current gap, not a normative contract.
 
 ### Closure criteria
 

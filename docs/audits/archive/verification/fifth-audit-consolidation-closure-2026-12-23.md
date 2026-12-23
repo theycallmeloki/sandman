@@ -22,7 +22,7 @@ criterion; it does not claim unrun external or hardware results.
 | Three polished end-to-end examples are reproducible and automated | Pass | [Reference examples verification](reference-examples-2026-12-23.md): Example A local document-intelligence, Example B data-engineering and Example C distributed GPU inference run via bounded targets, intentional failure drills and deterministic summaries. |
 | Unified revision comparison and recovery UX are accepted | Pass | [Revision comparison and recovery UX acceptance](revision-comparison-recovery-ux-2026-12-23.md): API/client/CLI/dashboard flows, evidence/gaps and read-only dashboard recovery view. |
 | Code organization and architecture boundaries are maintained | Pass | Contract/placement/jobs extractions, promotion consolidation, compatibility harness component split, root helper moves, architecture import/root-extraction guards and contributor package-boundary guidance. |
-| Deferrals and future proposal scope are explicit | Pass | [Scope deferrals](../../../architecture/scope-deferrals.md), [product guardrails](../../../contributing/product-guardrails.md), [cycle scope audit](../../cycle-scope-and-deferral-audit.md), and published support/deployment boundaries. |
+| Deferrals and future proposal scope are explicit | Pass | [Scope deferrals](../../../architecture/scope-deferrals.md), [product guardrails](../../../contributing/product-guardrails.md), and published support/deployment boundaries. |
 
 ## Consolidation verification matrix
 
