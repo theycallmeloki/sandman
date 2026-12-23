@@ -1,8 +1,8 @@
 package main
 
-// Immutable per-job reproducibility manifests (sandman-q9y.3.1). Every
-// terminal job record carries a redacted manifest that answers what ran,
-// which input revisions and image digest were consumed, which pipeline
+// Immutable per-job reproducibility manifests. Every terminal job record
+// carries a redacted manifest that answers what ran, which input revisions
+// and image digest were consumed, which pipeline
 // version was active, which worker executed it, and what it produced.
 //
 // The manifest is embedded in the durable job record (job.json) so it is

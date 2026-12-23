@@ -1,7 +1,7 @@
 package main
 
-// Explicit job artifacts (sandman-q9y.3.6). A job declares its artifact set
-// through POST /api/v1/jobs/{id}/artifacts (declared relative output paths
+// Explicit job artifacts. A job declares its artifact set through
+// POST /api/v1/jobs/{id}/artifacts (declared relative output paths
 // or an artifact directory); the daemon captures those files into durable,
 // content-addressed storage under <state>/artifacts/<job>/, records a
 // manifest with relative path, size, SHA-256 digest, content type and

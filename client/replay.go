@@ -6,9 +6,9 @@ import (
 )
 
 // ReproduceSchemaVersion is the schema version of the exported
-// reproducibility manifest document (sandman-q9y.3.2). Version 1 wraps the
-// immutable per-job manifest together with the explicit list of fields the
-// exporter could not observe. The schema is documented in
+// reproducibility manifest document. Version 1 wraps the immutable per-job
+// manifest together with the explicit list of fields the exporter could not
+// observe. The schema is documented in
 // docs/guides/reproduce-replay.md.
 const ReproduceSchemaVersion = 1
 

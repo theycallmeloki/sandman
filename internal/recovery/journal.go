@@ -1,6 +1,6 @@
 package recovery
 
-// Multi-step operation journal (sandman-wcb.8.1, sandman-wcb.8.2).
+// Multi-step operation journal.
 //
 // Publication, branch retarget, and transaction finishing are multi-step
 // operations: an intent, one or more durable side effects, then a terminal

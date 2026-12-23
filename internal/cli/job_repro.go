@@ -1,6 +1,6 @@
 package cli
 
-// CLI verbs for job reproduce and replay (sandman-q9y.3.2/.3.3/.3.4).
+// CLI verbs for job reproduce and replay.
 // Registration lives in registerJobReproCommands so cli.go's newJobCmd()
 // can attach the subcommands; tests construct a job command and call this
 // helper directly until that call is wired.

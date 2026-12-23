@@ -1,6 +1,6 @@
 package main
 
-// Operational health model (M2 P1): one daemon-side computation behind
+// Operational health model: one daemon-side computation behind
 // GET /api/v1/health, `sandman check`, `sandman doctor`, and the web
 // dashboard. Every indicator comes from durable metadata, in-memory
 // counters, or small read-only scans of the delivery/transaction/repo

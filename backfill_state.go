@@ -1,8 +1,8 @@
 package main
 
-// Bounded state operations over the chunked backfill layout
-// (sandman-9j9.2.24). Callers must hold backfillStateMu for mutations; the
-// storage layer performs every file replacement atomically.
+// Bounded state operations over the chunked backfill layout. Callers must
+// hold backfillStateMu for mutations; the storage layer performs every file
+// replacement atomically.
 
 import (
 	"errors"

@@ -1,6 +1,6 @@
 package cli
 
-// CLI command registry and metadata model (sandman-4c0g.5.2).
+// CLI command registry and metadata model.
 //
 // The registry is the single source of truth for the user-facing command
 // surface: user-intention groups, command paths/names and synopses,
@@ -132,7 +132,7 @@ type CommandMetadata struct {
 	// and for the root command.
 	Group CommandGroup
 	// Short is Cobra's one-line description. Empty is kept empty for the
-	// known baseline gaps so E3/E4 can fill them deliberately.
+	// known baseline gaps so they can be filled deliberately.
 	Short string
 	// Long is Cobra's long description.
 	Long string

@@ -1,10 +1,9 @@
 package main
 
-// HTTP routes for job reproduce (inspection/export) and replay
-// (sandman-q9y.3.2/.3.3/.3.4). Registration lives in
-// registerReplayRoutes so api.go's route table can call it from the
-// daemon's mux; tests exercise the same function directly until that call
-// is wired.
+// HTTP routes for job reproduce (inspection/export) and replay. Registration
+// lives in registerReplayRoutes so api.go's route table can call it from the
+// daemon's mux; tests exercise the same function directly until that call is
+// wired.
 
 import (
 	"fmt"

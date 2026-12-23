@@ -94,7 +94,7 @@ type commitDelivery = publication.Record
 
 // publicationFault (runtimeState) is the crash-injection seam: tests
 // replace it to stop publication at a durability boundary. Production
-// leaves it nil. The delivery bead's crash harness can reuse the same
+// leaves it nil. Crash-injection harnesses can reuse the same
 // boundaries.
 
 const (

@@ -1,6 +1,6 @@
 package main
 
-// Operational alert state (M2 ops hardening): one catalog of named alerts
+// Operational alert state: one catalog of named alerts
 // shared by GET /api/v1/health, GET /api/v1/metrics, and the dashboard's
 // Attention view. Every alert carries a stable code, actionable severity,
 // a reason with counts/names only (never secrets or host-private paths),
