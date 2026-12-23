@@ -1,4 +1,7 @@
-# Staged rollout and rollback drill (M9 `.5.12`)
+# Staged rollout and rollback drill
+
+Status: Historical — executed test-environment drill record, observed
+2026-12-19.
 
 This report records the executed test-environment drill for
 [`scripts/rollout-rollback-drill.sh`](../../scripts/rollout-rollback-drill.sh).

@@ -139,7 +139,7 @@ package functions; the orchestrator holds no second copy of job state.
 ## Adjacent extracted boundaries
 
 `runJob` remains the coordination boundary for one dispatched job; the
-second-audit guarantees around it are owned by adjacent packages and are
+correctness guarantees around it are owned by adjacent packages and are
 normative in [correctness-invariants.md](correctness-invariants.md):
 
 - **Input binding and execution requests**: frozen per-leaf bindings and

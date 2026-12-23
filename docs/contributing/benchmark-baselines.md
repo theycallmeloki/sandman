@@ -1,5 +1,8 @@
 # Benchmark baselines (dated evidence)
 
+Status: Historical — dated measured baselines retained for traceability; the
+reproducible methodology and budgets remain in [`benchmarks.md`](benchmarks.md).
+
 This document records sanitized dated measured baselines for the large-scale
 qualification scenarios in [`benchmarks.md`](benchmarks.md). The reproducible
 harness, workloads, commands, structured metrics schema, and budget rules are
