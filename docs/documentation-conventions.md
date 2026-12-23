@@ -17,6 +17,27 @@ carries one of the maturity labels below. Frozen records under
 `docs/audits/archive/` are exempt from adding metadata; they remain
 `Historical` evidence.
 
+## Authoritative sources and ownership
+
+Each fact has one owning source. Other pages link to it or generate a view
+from it; they do not restate mutable status, counts, levels, or support claims.
+
+| Question | Authoritative source | Derived views and summaries |
+| --- | --- | --- |
+| What capabilities exist, and what is their maturity, activation, supported environments, restrictions, recovery, and compatibility guarantee? | [`docs/capability-support-matrix.json`](capability-support-matrix.json) (capability registry) | [`capability-support-matrix.md`](reference/capability-support-matrix.md) is generated from the JSON; the docs home and feature pages link to it rather than copying its fields. |
+| How do I use or operate a capability, and what are its current limits and failure procedure? | The behavior-named feature guide or contract page under `docs/guides/`, `docs/reference/`, or `docs/operations/` | Intro paragraphs and other guides link to the owning page; do not duplicate its procedure or limit tables. |
+| Why is a durable design or boundary this way? | An accepted ADR under [`docs/adr/`](adr/) | Design pages, feature boundaries, and guides cite the ADR; they do not restate its rationale as a second authority. |
+| What qualification level and evidence does a feature have? | [`docs/qualification-registry.json`](qualification-registry.json) for the recorded level; [`docs/contributing/qualification-evidence.md`](contributing/qualification-evidence.md) and the archive for dated supporting evidence | [`qualification-matrix.md`](contributing/qualification-matrix.md) and `qualification-matrix.json` are generated from the registry. Dated evidence is supporting detail, never the status source. |
+| What compatibility promise, support window, and migration path apply? | [`compatibility-support-policy.md`](contributing/compatibility-support-policy.md) and [`compatibility.md`](reference/compatibility.md) | Capability pages link to the policy instead of restating windows or version rules. |
+| What is deferred, planned, or currently being worked on? | [`scope-deferrals.md`](architecture/scope-deferrals.md), [`feature-boundaries.md`](architecture/feature-boundaries.md), and [`expansion-priorities.md`](architecture/expansion-priorities.md) for scope; the issue tracker for work item state, assignment, and acceptance | Issues record transient work status and are not durable authority for current behavior. Land durable outcomes in the owning contract, ADR, or registry and close the issue; do not mirror issue state into Markdown. |
+
+Ownership follows the owning document: capability and contract owners maintain
+the registry entry and feature guide together, the architecture owner maintains
+ADRs, the release owner maintains qualification and compatibility policy, and
+the documentation maintainer owns navigation and docs-home consistency. When a
+fact changes, update the authoritative source and regenerate or fix its derived
+views in the same change rather than editing multiple summaries.
+
 ## Maturity labels
 
 Every capability document carries exactly one label. Do not claim a higher

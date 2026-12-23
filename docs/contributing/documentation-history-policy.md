@@ -39,6 +39,12 @@ the current tree.
   commit, toolchain, observed command result — is allowed in active documents
   when kept neutral and factual under the naming policy. It does not make the
   surrounding page a contract if the page is labeled `Historical`.
+- Ownership of each status and evidence fact follows the source model in the
+  [documentation conventions](../documentation-conventions.md#authoritative-sources-and-ownership):
+  the capability registry and generated support matrix, feature guides, ADRs,
+  the qualification registry and evidence, the compatibility policy, scope
+  records, and the issue tracker. Other pages link to those sources or generate
+  a view from them instead of restating their mutable contents.
 
 The [docs home](../README.md) `Status:` labels and the inline metadata
 convention make the authority explicit: `Stable` and `Preview` pages are
@@ -66,12 +72,14 @@ records. The [public/private boundary](public-private-boundary.md) applies to
 the archive as well as to active docs; never archive credentials, private
 endpoints, customer or business data, or personal data.
 
-### 2.1 Stop creating new numbered audit documents
+### 2.1 Stop creating audit, inventory-of-completed-work, and closure documents
 
-Do not create new numbered or sequentially named audit documents for future
-reviews, and do not start a new numbered review series under active docs or in
-the archive just to hold a report. A review, audit, or investigation is a
-development activity, not a product surface:
+Do not create new numbered or sequentially named audit documents, point-in-time
+inventories of completed work, closure or sign-off records, or new numbered
+review series under active docs or in the archive just to hold a report. Do not
+add another process or policy layer when an existing policy, checklist, ADR, or
+release ticket can carry the rule. A review, audit, inventory, closure check,
+or investigation is a development activity, not a product surface:
 
 1. If the work changes behavior, update the owning active behavior or contract
    document and its tests.
@@ -82,6 +90,12 @@ development activity, not a product surface:
    Do not leave a report in the active reading path.
 4. If nothing lasting remains, keep the record in git history and the pull
    request; do not add a permanent document.
+
+A completed-work inventory, closure status list, or summary of a review is
+derived state, not authority: the qualification registry, capability support
+matrix, feature boundaries, and issue tracker already own it. When a summary
+is still useful, generate it from its source or link to the owning source
+rather than writing a new page that will drift.
 
 Do not name an active document, heading, or anchor after a review ordinal,
 milestone or gate code, finding or batch label, tracker identifier, sprint, or
@@ -163,7 +177,9 @@ Apply these checks to every change that adds or edits documentation:
 - [ ] Lasting guarantees were extracted to an active behavior-named document
       or ADR, with executable assertions updated where applicable.
 - [ ] No new numbered or sequentially named audit document, review series,
-      planning record, or sprint narrative was added to active docs.
+      planning record, sprint narrative, inventory-of-completed-work, or
+      closure record was added to active docs, and no new process layer was
+      added when an existing policy or ticket carries the rule.
 - [ ] Point-in-time investigation, audit, recheck, acceptance, or planning
       records are in the engineering archive or deleted to git history;
       archived records are frozen and follow the dated archive layout.
