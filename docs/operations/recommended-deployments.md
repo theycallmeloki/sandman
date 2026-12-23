@@ -44,13 +44,17 @@ container execution, and the declared image available locally or pullable
 from its registry. No Kubernetes, external database, message broker, cloud
 account, or identity provider is required.
 
-**Recommended uses.** First-run scaffolding and validation, one-team pipeline
-development and batch processing, dataset exploration and promotion,
-reproducibility and replay, backup/restore drills, and single-host CPU/GPU
-work with explicit placement. See the
-[quickstart](../getting-started/quickstart.md),
-[local workflows](../getting-started/local-workflows.md), and
-[installation guide](../getting-started/installation.md#requirements).
+ **Recommended uses.** First-run scaffolding and validation, one-team pipeline
+ development and batch processing, dataset exploration and promotion,
+ reproducibility and replay, backup/restore drills, and single-host CPU/GPU
+ work with explicit placement. See the
+ [quickstart](../getting-started/quickstart.md),
+ [local workflows](../getting-started/local-workflows.md), and
+ [installation guide](../getting-started/installation.md#requirements). The
+ [examples landing page](../examples/README.md) indexes deterministic reference
+ examples plus opt-in real workflow examples (offline document processing and
+ search, PostgreSQL in Docker, and hardware GPU inference), with their
+ prerequisites, outputs, skip behavior, and limits.
 
 **Required controls and assumptions.**
 

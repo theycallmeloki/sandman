@@ -14,9 +14,9 @@ is required beyond an installed NVIDIA driver and device.
 
 ## Requirements and skip behavior
 
-- An NVIDIA driver providing `libcuda.so.1` (Linux), `libcuda.dylib` (macOS), or
-  `libcuda.dll` (Windows) and at least one CUDA device. The PTX kernel targets
-  `sm_52` and is JIT-compiled by the driver for the local device.
+- An NVIDIA driver providing `libcuda.so.1` (Linux) or `libcuda.dylib` (macOS)
+  and at least one CUDA device. The PTX kernel targets `sm_52` and is
+  JIT-compiled by the driver for the local device.
 - Python 3 (standard library only), a built `sandman` CLI, and POSIX utilities
   (Windows-native hosts are not exercised by the Make wrapper).
 - No Docker, network, cloud account, external model service, or pre-existing

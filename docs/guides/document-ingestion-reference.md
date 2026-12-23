@@ -514,7 +514,11 @@ reload).
   tolerance measurements are not performed by
   `scripts/document-intelligence-reference-test.sh` (the CPU overlay runs the
   exact reference oracle).
-- **No GPU execution in the test.** The GPU pipeline's declaration and
-  placement plan are validated by the no-worker sandbox check; actual GPU
-  execution and container resource enforcement are not exercised by
-  `scripts/document-intelligence-reference-test.sh`.
+ - **No GPU execution in the test.** The GPU pipeline's declaration and
+   placement plan are validated by the no-worker sandbox check; actual GPU
+   execution and container resource enforcement are not exercised by
+   `scripts/document-intelligence-reference-test.sh`. For a real NVIDIA CUDA
+   kernel run directly through the driver API (not a Sandman-placed GPU job),
+   see the opt-in
+   [hardware-backed GPU inference example](../../examples/hardware-gpu-inference/README.md),
+   which skips without a CUDA runtime and never falls back to CPU.

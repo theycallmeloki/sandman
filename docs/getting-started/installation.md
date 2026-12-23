@@ -446,9 +446,12 @@ pins the machine class; `-gpu <index>` on the worker filters which of its
 devices are schedulable, e.g. reserving one GPU for another workload). Like
 an unsatisfiable label, a GPU request no host can satisfy surfaces as the
 pipeline's crashed state naming the missing capacity, with no silent
-fallback. GPU work requires a registered execution host: a local (unplaced)
-run requesting GPUs fails provisioning explicitly. The fleet view shows
-each host's devices with their allocation state.
+ fallback. GPU work requires a registered execution host: a local (unplaced)
+ run requesting GPUs fails provisioning explicitly. The fleet view shows
+ each host's devices with their allocation state. For a real CUDA kernel
+ executed directly through the driver API outside Sandman placement, see the
+ opt-in [hardware-backed GPU inference example](../../examples/hardware-gpu-inference/README.md);
+ it skips without a CUDA driver or device and never falls back to CPU.
 
 ## Updating the binary
 

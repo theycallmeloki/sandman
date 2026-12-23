@@ -5,7 +5,7 @@ Start with the journey that matches what you are trying to do. The root [README]
 ## Get started
 
 - **First run:** [Quickstart](getting-started/quickstart.md) · [Installation and fleet setup](getting-started/installation.md) · [Progression guide](getting-started/progression-guide.md) · [Local project workflows](getting-started/local-workflows.md)
-- **Runnable examples:** [Reference examples](examples/README.md) · [Local document-intelligence](../examples/local-document-intelligence/README.md) ([spec](examples/local-document-intelligence-specification.md)) · [Data engineering](../examples/data-engineering/README.md) ([spec](examples/data-engineering-example-specification.md)) · [Distributed GPU inference](../examples/distributed-gpu-inference/README.md) ([spec](examples/distributed-gpu-example-specification.md))
+- **Runnable examples:** [Examples landing page](examples/README.md) · [Local document-intelligence](../examples/local-document-intelligence/README.md) ([spec](examples/local-document-intelligence-specification.md)) · [Data engineering](../examples/data-engineering/README.md) ([spec](examples/data-engineering-example-specification.md)) · [Distributed GPU inference](../examples/distributed-gpu-inference/README.md) ([spec](examples/distributed-gpu-example-specification.md)) · [Document processing and search (opt-in)](../examples/document-processing-search/README.md) · [PostgreSQL Docker workflow (opt-in)](../examples/postgres-docker-workflow/README.md) · [Hardware-backed GPU inference (opt-in)](../examples/hardware-gpu-inference/README.md)
 
 ## Learn
 
