@@ -94,7 +94,7 @@ by the threat model's seven deferral conditions.
 **Recommended uses.** One team's shared pipelines, connectors, scheduled
 triggers, dataset promotion with approval policy, health/diagnostics, and
 backup scheduling on a private network the team controls. See the
-[installation guide](../getting-started/installation.md#build-and-install-the-daemon),
+[installation guide](../getting-started/installation.md#service-managed-installation),
 [operations](operations.md), and [observability/metrics](metrics.md).
 
 **Required security controls.**

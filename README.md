@@ -3,9 +3,8 @@
 <img width="1402" height="1122" alt="Sandman hero illustration" src="docs/assets/sandman-hero.png" />
 
 Sandman runs versioned data pipelines across machines you own: start locally
-with Docker, add CPU or GPU workers on your network, and trace every output
-back to its inputs and execution. The same single static binary runs the
-daemon control plane and the workers.
+with Docker, add CPU or GPU workers, and trace every output back to its inputs
+and execution. One static binary runs the daemon control plane and workers.
 
 ![Terminal demo: sandman init, validate, and dev --once run the python-etl sample and produce a transform output commit with clean.csv and summary.json](docs/assets/readme-demo.svg)
 
@@ -39,33 +38,41 @@ Sandman is a single static Go binary; `init`, `validate`, and `dev` need no
 system daemon or sudo. You need Linux or macOS, Docker, and the project's
 declared image available locally or pullable from a registry.
 
+Download the release binary (`sandman-linux-amd64`, `sandman-linux-arm64`,
+`sandman-darwin-amd64`, or `sandman-darwin-arm64`) and its matching `.sha256`
+file, verify the checksum, put it on `PATH`, and run:
+
 ```sh
-make build     # build ./sandman
+VERSION=x.y.z  # published release, no leading v
+asset=sandman-linux-amd64  # or sandman-linux-arm64, -darwin-amd64, -darwin-arm64
+base="https://github.com/theycallmeloki/sandman/releases/download/v$VERSION"
+curl -fsSLO "$base/$asset" "$base/$asset.sha256"
+sha256sum -c "$asset.sha256" || shasum -a 256 -c "$asset.sha256"
+mkdir -p "$HOME/.local/bin" && install -m 0755 "$asset" "$HOME/.local/bin/sandman"
+export PATH="$HOME/.local/bin:$PATH"  # add to your shell profile
+sandman init python-etl python-etl-demo && cd python-etl-demo
+sandman validate sandman.yaml && sandman dev --once
 ```
 
-Put `./sandman` on `PATH` and run the quickstart below. For service-managed
-installs or workers on other machines, see [Installation](docs/getting-started/installation.md)
-for `make install`/service units, `SANDMAN_WORKER_TOKEN`, multi-host discovery
-and ports, macOS notes, GPU prerequisites, and updates.
+Source build (Go 1.26.5 and make): `make build` creates `./sandman`, or
+`CGO_ENABLED=0 go build -o sandman .`. For service-managed installs, workers
+on other machines, `SANDMAN_WORKER_TOKEN`, discovery, ports, macOS, GPU, and
+updates, see [Installation](docs/getting-started/installation.md).
 
 ## Run your first pipeline
 
-The four commands above are the complete local-first path: `init` scaffolds
-one of six offline templates, `validate` checks `sandman.yaml` strictly
-offline, and `dev --once` starts an isolated loopback control plane and local
-`cpu` worker under `.sandman/dev/`, publishes the sample input, applies the project, runs `transform` to success, and stops both children.
-
-Expected result: exit `0`, a finished `transform` output commit containing
-`clean.csv` and `summary.json` (the `python-etl` sample reports 5 rows read,
-4 written, total amount 272.5), and state/logs under `.sandman/dev/`. A cold
-host needs network access to pull `python:3.12-slim`; `dev` checks `docker
-version` first.
-
-Run `sandman dev` to keep the control plane and worker running and watch
-`sandman.yaml` and `data/`; use the printed banner address for `sandman ls`,
-`sandman get`, and `sandman trace`. Use `sandman dev --clean` to start fresh.
-See [Quickstart](docs/getting-started/quickstart.md), [Local workflows](docs/getting-started/local-workflows.md),
-and [Project definition](docs/guides/project-definition.md).
+`init` scaffolds one of six offline templates, `validate` checks
+`sandman.yaml` strictly offline, and `dev --once` starts an isolated loopback
+control plane and local `cpu` worker under `.sandman/dev/`, publishes the
+sample input, applies the project, runs `transform`, and stops both. Expect
+exit `0`, a `transform` commit with `clean.csv` and `summary.json` (5 rows
+read, 4 written, total 272.5), and state/logs under `.sandman/dev/`. A cold
+host pulls `python:3.12-slim`; `dev` checks `docker version` first. Run
+`sandman dev` to keep it running and watch `sandman.yaml` and `data/`; use
+the banner address for `sandman ls`, `get`, and `trace`, or `--clean` to
+reset. See [Quickstart](docs/getting-started/quickstart.md),
+[Local workflows](docs/getting-started/local-workflows.md), and
+[Project definition](docs/guides/project-definition.md).
 
 ## Why Sandman
 
@@ -80,14 +87,11 @@ revisions, managed pipeline triggers, and per-output traceability.
 | Cloud-managed pipelines | Managed infrastructure, scaling, and hosted services. | Data and execution stay on machines the team owns; no cloud account or managed control plane is required for the core workflow. |
 | Notebook or ad-hoc scripts | Fast iteration while developing. | Repeatable execution identity (pipeline version, input commits, image digest, worker), revisioned outputs, comparison, promotion, and backfill. |
 
-The core workflow needs no Kubernetes, external database, message broker,
-separate scheduler service, cloud account, object store, or identity
-provider; the embedded daemon control plane owns placement, and one daemon
-per LAN is the normal shape. S3/object-storage connectors, external OIDC, and
-published service ports are optional integrations. The tradeoff is intentional:
-Sandman is smaller and more inspectable than a cluster orchestrator, and assumes
-a trusted private network, explicit placement, and container transforms. See
-[Product positioning](docs/concepts/product-positioning.md) for target users and workloads.
+The core workflow needs no Kubernetes, database, broker, cloud account, object
+store, or identity provider; the embedded daemon owns placement, one daemon
+per LAN. S3 connectors, external OIDC, and published service ports are
+optional. Sandman is smaller than a cluster orchestrator and assumes a trusted
+private network, explicit placement, and container transforms. See [Product positioning](docs/concepts/product-positioning.md).
 
 ## How it works
 
@@ -130,11 +134,9 @@ Execution roles are distinct:
   `/exec` requests. It has no control-plane duties, does not serve the job
   protocol for `sandman run <node>`, and does not schedule the fleet itself.
 - **External infrastructure:** Linux or macOS, the binary, Docker, and the
-  declared image are required; multi-machine use adds a reachable private LAN.
-  See [Installation](docs/getting-started/installation.md) for mDNS discovery, `attach` or
-  static `-control` on routed hosts, service units, and ports. Kubernetes,
-  databases, brokers, cloud accounts, object stores, and identity providers
-  are not required for the core workflow.
+  declared image; multi-machine use adds a private LAN. See
+  [Installation](docs/getting-started/installation.md) for discovery, `attach`,
+  and ports; no Kubernetes, database, broker, cloud, or identity provider.
 
 `apply` deploys a project, `promote` moves a same-repository branch pointer,
 and `put` transfers data. The daemon serves the JSON API, dashboard, and
@@ -158,8 +160,7 @@ equivalent to running containers as a privileged user on that host. See
 - Dataset exploration, promotion, and rollback; long-lived service pipelines
   consuming a promoted dataset; ad-hoc debugging with `sandman run`.
 - Not a fit for hostile/multi-tenant networks, strict tenant isolation, a
-  full cluster scheduler with preemption/autoscaling/node provisioning,
-  managed cloud hosts, or training/serving frameworks themselves.
+  full cluster scheduler, managed cloud hosts, or training/serving frameworks.
 
 See [Workflows](docs/guides/workflows.md), [Document ingestion](docs/guides/document-ingestion-reference.md),
 and the [document-intelligence reference application](examples/document-intelligence/README.md).
@@ -236,8 +237,7 @@ HTTP surface, and optional `SANDMAN_WORKER_TOKEN` (a shared plaintext secret)
 gates worker registration, cache/object routes, and `/exec` (worker `/service`
 has no token check), but the text job protocol is outside HTTP auth, there is
 no daemon TLS, no per-worker identity/mTLS, no complete route authorization,
-and no physical tenant isolation. Workspaces and environments scope ownership
-and configuration, not tenancy. Keep ports 4242 and worker exec ports private.
+and no physical tenant isolation. Keep ports 4242 and worker exec ports private.
 
 Secrets live in the control plane's secret store, never in `sandman.yaml`;
 backups omit secret material. See the [threat model](docs/concepts/sandman-threat-model.md),
