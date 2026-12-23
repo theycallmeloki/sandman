@@ -79,9 +79,12 @@ Intentional zero-match cases are limited to two optional exceptions:
 ## Browser offline dashboard smoke
 
 `scripts/dashboard-browser-smoke.mjs` is a bounded, dependency-free browser
-harness for the embedded dashboard. It requires Node 18+, a daemon binary
-(built with Go unless `SANDMAN_BIN` is set), and Chrome/Chromium (resolved
-from `--chrome`, `CHROME_BIN`, or `PATH`). It starts:
+harness for the embedded dashboard and remains the single Make/CI entrypoint.
+It composes reusable modules under `scripts/browser/` (`harness`, `fixtures`,
+`navigation`, `investigation`, `comparison`, `recovery`, `promotion`, and
+`accessibility`). It requires Node 18+, a daemon binary (built with Go unless
+`SANDMAN_BIN` is set), and Chrome/Chromium (resolved from `--chrome`,
+`CHROME_BIN`, or `PATH`). It starts:
 
 - an isolated loopback daemon on an ephemeral `127.0.0.1` port with a
   temporary state directory, `-runner process`, and `-no-mdns`;
@@ -123,7 +126,9 @@ the harness and passes the resolved browser via `--chrome`:
   Chrome fails instead of masking the gate.
 - **Always failing:** an invalid `CHROME_BIN` path, missing `node`, daemon
   build failure, smoke assertion failure, or timeout exits non-zero and never
-  skips.
+  skips. Subprocess spawn/denial errors (missing interpreter, `ENOENT`,
+  `EACCES`) are reported directly with the underlying error instead of a
+  generic timeout or shell assertion failure.
 - **Bounds:** the harness keeps its default 45s internal deadline
   (`--timeout-ms`, overridable with `BROWSER_SMOKE_TIMEOUT_MS`); the target
   also wraps it in `timeout(1)` at `BROWSER_SMOKE_TIMEOUT_MS / 1000 + 15`
@@ -132,7 +137,9 @@ the harness and passes the resolved browser via `--chrome`:
   unchanged.
 
 The dependency-free helper tests (`web/test/browser-harness.test.mjs`) run
-with `make test-web` and do not require a browser or daemon binary.
+with `make test-web` and do not require a browser or daemon binary; they cover
+origin/CDP parsing, CLI argument handling, spawn/denial diagnostics, and the
+Make target's bounded skip/fail policy.
 
 ## Network and port assumptions
 

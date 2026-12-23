@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { accessSync, chmodSync, constants, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,8 +58,18 @@ test("browser harness CLI rejects bad arguments and missing browser without skip
   const script = path.join(root, "scripts", "dashboard-browser-smoke.mjs");
   const env = { ...process.env };
   for (const key of ["CHROME_BIN", "SANDMAN_BIN", "BROWSER_SMOKE_TIMEOUT_MS"]) delete env[key];
-  const run = (args, extraEnv = {}) =>
-    spawnSync(process.execPath, [script, ...args], { cwd: root, env: { ...env, ...extraEnv }, encoding: "utf8", timeout: 30000 });
+  const run = (args, extraEnv = {}) => {
+    const res = spawnSync(process.execPath, [script, ...args], {
+      cwd: root,
+      env: { ...env, ...extraEnv },
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    if (res.error) {
+      assert.fail(`spawning browser harness failed: ${res.error.code || ""} ${res.error.message}`);
+    }
+    return res;
+  };
 
   const help = run(["--help"]);
   assert.equal(help.status, 0, help.stderr);
@@ -80,6 +90,67 @@ test("browser harness CLI rejects bad arguments and missing browser without skip
   });
   assert.equal(missing.status, 2, missing.stderr);
   assert.match(missing.stderr, /Chrome\/Chromium not found/);
+});
+
+test("browser harness surfaces subprocess spawn and denial errors directly", (t) => {
+  if (process.platform === "win32") return t.skip("POSIX executable/shebang semantics");
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  const script = path.join(root, "scripts", "dashboard-browser-smoke.mjs");
+  const tmp = mkdtempSync(path.join(tmpdir(), "sandman-browser-spawn-diag-"));
+  const env = { ...process.env };
+  for (const key of ["CHROME_BIN", "SANDMAN_BIN", "BROWSER_SMOKE_TIMEOUT_MS"]) delete env[key];
+  const run = (args) => {
+    const res = spawnSync(process.execPath, [script, ...args], {
+      cwd: root,
+      env,
+      encoding: "utf8",
+      timeout: 15000,
+    });
+    if (res.error) assert.fail(`spawning browser harness failed: ${res.error.code || ""} ${res.error.message}`);
+    return res;
+  };
+  const writeExecutable = (name, content, mode = 0o755) => {
+    const file = path.join(tmp, name);
+    writeFileSync(file, content, { mode });
+    chmodSync(file, mode);
+    return file;
+  };
+
+  try {
+    const fakeDaemon = writeExecutable(
+      "fake-daemon.cjs",
+      `#!${process.execPath}
+const http = require("node:http");
+const args = process.argv.slice(2);
+const port = Number(args[args.indexOf("-port") + 1]);
+const srv = http.createServer((req, res) => {
+  res.setHeader("content-type", "application/json");
+  res.end(JSON.stringify({ version: "fixture" }));
+});
+srv.listen(port, "127.0.0.1");
+process.on("SIGTERM", () => srv.close(() => process.exit(0)));
+`,
+    );
+    const badInterpreter = writeExecutable(
+      "fake-chrome",
+      "#!/nonexistent/sandman-browser-smoke-interpreter\n",
+    );
+
+    const spawnFailure = run(["--bin", fakeDaemon, "--chrome", badInterpreter, "--timeout-ms", "5000"]);
+    assert.equal(spawnFailure.status, 2, spawnFailure.stdout + spawnFailure.stderr);
+    assert.match(spawnFailure.stderr, /Chrome\/Chromium spawn failed:/);
+    assert.match(spawnFailure.stderr, /ENOENT|no such file/i);
+    assert.doesNotMatch(spawnFailure.stderr, /timed out waiting|Chrome exited/);
+
+    const denied = writeExecutable("denied-chrome", "#!/bin/sh\n", 0o644);
+    const denial = run(["--bin", fakeDaemon, "--chrome", denied, "--timeout-ms", "5000"]);
+    assert.equal(denial.status, 2, denial.stdout + denial.stderr);
+    assert.match(denial.stderr, /Chrome\/Chromium not found or not executable:/);
+    assert.match(denial.stderr, new RegExp(denied.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.doesNotMatch(denial.stderr, /timed out waiting|Chrome exited/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test("test-browser-smoke Make target bounds timeout and skip/fail policies deterministically", (t) => {
