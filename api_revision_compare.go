@@ -20,6 +20,8 @@ import (
 	"sandman/internal/assessment"
 	"sandman/internal/promotion"
 	"sandman/internal/provenance"
+	"sandman/internal/revision"
+	"sandman/internal/store"
 )
 
 const (
@@ -96,24 +98,15 @@ func (d *daemon) revisionCompareH(w http.ResponseWriter, r *http.Request) error 
 }
 
 func (d *daemon) revisionCompare(p revisionComparisonParams) (client.RevisionComparison, error) {
-	head, err := d.resolveDatasetRevision(p.repo, p.ref)
+	pair, err := revision.ResolvePair(&revisionComparisonResolver{d: d}, p.repo, p.ref, p.base)
 	if err != nil {
 		return client.RevisionComparison{}, err
 	}
-	baseRef, hasBase, baseSource, _, err := d.datasetResolveBase(head, p.base)
-	if err != nil {
-		return client.RevisionComparison{}, err
-	}
+	head := datasetResolvedRevision{Ref: pair.Head.Ref, Rec: pair.Head.Rec}
+	baseSource := pair.BaseSource
 	var baseResolved *datasetResolvedRevision
-	if hasBase {
-		rec, lerr := d.store.LoadCommit(head.Ref.Repo, baseRef.Commit)
-		if lerr != nil {
-			return client.RevisionComparison{}, internal("base commit %q could not be read: %v", baseRef.Commit, lerr)
-		}
-		br := datasetResolvedRevision{Ref: baseRef, Rec: rec}
-		baseResolved = &br
-	} else {
-		baseSource = "none"
+	if pair.Base != nil {
+		baseResolved = &datasetResolvedRevision{Ref: pair.Base.Ref, Rec: pair.Base.Rec}
 	}
 
 	headSide := d.loadComparisonSide(head)
@@ -147,7 +140,7 @@ func (d *daemon) revisionCompare(p revisionComparisonParams) (client.RevisionCom
 		Gaps: []client.DatasetGap{},
 	}
 	if baseSide != nil {
-		baseCopy := baseSide.resolved.Ref
+		baseCopy := baseSide.Resolved.Ref
 		out.Base = &baseCopy
 	}
 	out.Answers = client.RevisionComparisonAnswers{
@@ -167,7 +160,7 @@ func comparisonAssessmentSide(side *revisionComparisonSide) *client.AssessmentSu
 	if side == nil {
 		return nil
 	}
-	return side.assessment
+	return side.Assessment
 }
 
 func finalizeRevisionComparison(out client.RevisionComparison) client.RevisionComparison {
@@ -187,311 +180,132 @@ func finalizeRevisionComparison(out client.RevisionComparison) client.RevisionCo
 	collect(out.Answers.Cost.RevisionComparisonAnswer)
 	collect(out.Answers.Promotion.RevisionComparisonAnswer)
 	collect(out.Answers.Downstream.RevisionComparisonAnswer)
-	out.Gaps = datasetPageNormalizeGaps(gaps)
+	out.Gaps = revision.NormalizeGaps(gaps)
 	out.Truncated = truncated
 	out.Complete = len(out.Gaps) == 0 && !out.Truncated
 	return out
 }
 
-// ---- shared normalization and evidence helpers ----
+// ---- revision resolution and side-loading adapters ----
 
-func comparisonNormalizeReasons(in []client.RevisionComparisonReason) []client.RevisionComparisonReason {
-	seen := map[string]bool{}
-	out := make([]client.RevisionComparisonReason, 0, len(in))
-	for _, r := range in {
-		if r.Code == "" && r.Message == "" {
-			continue
-		}
-		key := r.Code + "\x00" + r.Message
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		out = append(out, r)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Code != out[j].Code {
-			return out[i].Code < out[j].Code
-		}
-		return out[i].Message < out[j].Message
-	})
-	return out
-}
+type revisionComparisonResolver struct{ d *daemon }
 
-func comparisonNormalizeEvidence(in []client.RevisionComparisonEvidence) []client.RevisionComparisonEvidence {
-	seen := map[string]bool{}
-	out := make([]client.RevisionComparisonEvidence, 0, len(in))
-	for _, e := range in {
-		if e.Kind == "" || e.Target == "" {
-			continue
-		}
-		key := e.Kind + "\x00" + e.ID + "\x00" + e.Target
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		out = append(out, e)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Kind != out[j].Kind {
-			return out[i].Kind < out[j].Kind
-		}
-		if out[i].ID != out[j].ID {
-			return out[i].ID < out[j].ID
-		}
-		return out[i].Target < out[j].Target
-	})
-	return out
-}
-
-func comparisonEvidence(kind, id, path string, values url.Values) client.RevisionComparisonEvidence {
-	target := path
-	if len(values) > 0 {
-		target += "?" + values.Encode()
-	}
-	return client.RevisionComparisonEvidence{Kind: kind, ID: id, Target: target}
-}
-
-func comparisonAppendReason(ans *client.RevisionComparisonAnswer, code, message string) {
-	ans.Reasons = append(ans.Reasons, client.RevisionComparisonReason{Code: code, Message: message})
-}
-
-func comparisonFinalizeAnswer(ans *client.RevisionComparisonAnswer) {
-	ans.Reasons = comparisonNormalizeReasons(ans.Reasons)
-	ans.Evidence = comparisonNormalizeEvidence(ans.Evidence)
-	ans.Gaps = datasetPageNormalizeGaps(ans.Gaps)
-	ans.Complete = len(ans.Gaps) == 0 && !ans.Truncated
-}
-
-func comparisonGapPresent(gaps []client.DatasetGap, code string) bool {
-	for _, g := range gaps {
-		if g.Code == code {
-			return true
-		}
-	}
-	return false
-}
-
-func comparisonIntsEqual(a, b []int) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func comparisonSortedSet(items []string) []string {
-	seen := map[string]bool{}
-	out := make([]string, 0, len(items))
-	for _, s := range items {
-		if s == "" || seen[s] {
-			continue
-		}
-		seen[s] = true
-		out = append(out, s)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func comparisonSetDifference(left, right []string) []string {
-	rightSet := map[string]bool{}
-	for _, s := range right {
-		rightSet[s] = true
-	}
-	out := []string{}
-	for _, s := range comparisonSortedSet(left) {
-		if !rightSet[s] {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-func comparisonSetIntersection(left, right []string) []string {
-	rightSet := map[string]bool{}
-	for _, s := range right {
-		rightSet[s] = true
-	}
-	out := []string{}
-	for _, s := range comparisonSortedSet(left) {
-		if rightSet[s] {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-// ---- revision side context ----
-
-type revisionComparisonSide struct {
-	resolved   datasetResolvedRevision
-	prov       provenance.RevisionProvenance
-	provOK     bool
-	provGaps   []client.DatasetGap
-	jobRecs    map[string]*jobRec
-	assessment *client.AssessmentSummary
-}
-
-func (d *daemon) loadComparisonSide(resolved datasetResolvedRevision) *revisionComparisonSide {
-	side := &revisionComparisonSide{resolved: resolved, jobRecs: map[string]*jobRec{}}
-	rev, err := d.lookupProvenanceReadOnly(resolved.Ref.Repo, resolved.Ref.Commit)
+func (r *revisionComparisonResolver) ResolveRevision(repo, ref string) (revision.ResolvedRevision, error) {
+	res, err := r.d.resolveDatasetRevision(repo, ref)
 	if err != nil {
-		side.provGaps = []client.DatasetGap{{
-			Code:    "provenance_unavailable",
-			Subject: resolved.Ref.Commit,
-			Message: err.Error(),
-		}}
-	} else {
-		side.provOK = true
-		side.prov = rev
-		for _, g := range rev.Gaps {
-			side.provGaps = append(side.provGaps, client.DatasetGap{Code: g.Code, Subject: g.Subject, Message: g.Message})
-		}
-		for _, p := range rev.Producers {
-			kind := p.Kind
-			if kind == "" {
-				kind = "job"
-			}
-			if kind != "job" || p.JobID == "" {
-				continue
-			}
-			rec, lerr := d.loadJobRec(p.JobID)
-			if lerr == nil {
-				side.jobRecs[p.JobID] = rec
-			}
-		}
+		return revision.ResolvedRevision{}, err
 	}
-	side.provGaps = datasetPageNormalizeGaps(side.provGaps)
-	side.assessment = d.comparisonSideAssessment(side)
-	return side
+	return revision.ResolvedRevision{Ref: res.Ref, Rec: res.Rec}, nil
 }
 
-func comparisonAssessmentExternal(s *client.AssessmentSummary) bool {
-	return s != nil && (s.Origin == client.AssessmentOriginExternal || s.Classification == "external")
+func (r *revisionComparisonResolver) ResolveBase(head revision.ResolvedRevision, baseRaw string) (revision.BaseResolution, error) {
+	ref, hasBase, source, _, err := r.d.datasetResolveBase(datasetResolvedRevision{Ref: head.Ref, Rec: head.Rec}, baseRaw)
+	if err != nil {
+		return revision.BaseResolution{}, err
+	}
+	return revision.BaseResolution{Ref: ref, HasBase: hasBase, Source: source}, nil
 }
 
-func normalizeAssessmentSummary(s *client.AssessmentSummary) {
-	if s == nil {
-		return
+func (r *revisionComparisonResolver) LoadCommit(repo, commit string) (*store.CommitRec, error) {
+	rec, err := r.d.store.LoadCommit(repo, commit)
+	if err != nil {
+		return nil, internal("base commit %q could not be read: %v", commit, err)
 	}
-	if s.Reasons == nil {
-		s.Reasons = []client.AssessmentReason{}
-	}
-	if s.Warnings == nil {
-		s.Warnings = []client.AssessmentWarning{}
-	}
+	return rec, nil
 }
 
-func comparisonAssessmentFromProvenanceProducer(p provenance.Producer) *client.AssessmentSummary {
-	origin := p.Assessment.Origin
-	if origin == "" {
-		origin = client.AssessmentOriginAbsent
-	}
-	classification := p.Assessment.Classification
-	if classification == "" {
-		classification = assessment.ClassificationUnverified
-	}
-	rulesVersion := p.Assessment.RulesVersion
-	if rulesVersion == 0 {
-		rulesVersion = assessment.RulesVersion
-	}
-	reasons := make([]client.AssessmentReason, 0, len(p.Assessment.Reasons))
-	for _, r := range p.Assessment.Reasons {
-		reasons = append(reasons, client.AssessmentReason{
-			Code: r.Code, Blocking: !p.Assessment.ProductionEligible, Message: r.Message,
-		})
-	}
-	if len(reasons) == 0 && !p.Assessment.Available {
-		reasons = append(reasons, client.AssessmentReason{
-			Code: "assessment_unavailable", Blocking: true, Message: "producer assessment is unavailable",
-		})
-	}
-	return &client.AssessmentSummary{
-		Available:          p.Assessment.Available,
-		Origin:             origin,
-		Persisted:          origin == client.AssessmentOriginPersisted,
-		ID:                 p.Assessment.ID,
-		AssessmentHash:     p.Assessment.AssessmentHash,
-		RulesVersion:       rulesVersion,
-		Classification:     classification,
-		ProductionEligible: p.Assessment.ProductionEligible,
-		Reasons:            reasons,
-		Warnings:           []client.AssessmentWarning{},
-	}
+type revisionComparisonSource struct {
+	d    *daemon
+	jobs map[string]*jobRec
 }
 
-func (d *daemon) comparisonMissingProducerAssessment(jobID, commit string, disp *client.DispositionSummary) *client.AssessmentSummary {
-	acq := d.acquireRevisionAssessment(producerAssessmentSubject{JobID: jobID, OutputCommit: commit})
+func (s *revisionComparisonSource) Provenance(repo, commit string) (provenance.RevisionProvenance, error) {
+	return s.d.lookupProvenanceReadOnly(repo, commit)
+}
+
+func (s *revisionComparisonSource) JobRecord(jobID string) (*revision.JobRecord, error) {
+	rec, err := s.d.loadJobRec(jobID)
+	if err != nil {
+		return nil, err
+	}
+	s.jobs[jobID] = rec
+	return &revision.JobRecord{
+		ID:             rec.ID,
+		Pipeline:       rec.Pipeline,
+		State:          rec.State,
+		OutputCommit:   rec.OutputCommit,
+		Version:        rec.Version,
+		SpecCommit:     rec.SpecCommit,
+		Worker:         rec.Worker,
+		WorkerKind:     rec.WorkerKind,
+		WorkerLabels:   rec.WorkerLabels,
+		Manifest:       rec.Manifest,
+		AssessmentID:   rec.AssessmentID,
+		AssessmentHash: rec.AssessmentHash,
+		Usage:          rec.Usage,
+	}, nil
+}
+
+func (s *revisionComparisonSource) cachedJob(jobID string) *jobRec {
+	if rec := s.jobs[jobID]; rec != nil {
+		return rec
+	}
+	rec, err := s.d.loadJobRec(jobID)
+	if err != nil {
+		return nil
+	}
+	s.jobs[jobID] = rec
+	return rec
+}
+
+func (s *revisionComparisonSource) JobAssessment(jobID string) *client.AssessmentSummary {
+	rec := s.cachedJob(jobID)
+	if rec == nil {
+		return nil
+	}
+	return s.d.assessmentSummaryForJobRec(rec)
+}
+
+func (s *revisionComparisonSource) PersistedAssessment(jobID, commit string) *client.AssessmentSummary {
+	acq := s.d.acquireRevisionAssessment(producerAssessmentSubject{JobID: jobID, OutputCommit: commit})
 	if acq.Status == revisionAssessmentLoaded {
 		return assessmentSummaryFromDocument(acq.Assessment, client.AssessmentOriginPersisted, true)
 	}
-	code := assessmentSurfaceUnavailable
-	message := "producer job record is unavailable"
-	if disp != nil {
-		if disp.Origin == client.DispositionOriginPersisted && disp.Reason.Code != "" && disp.Reason.Code != "producer_complete" {
-			code = disp.Reason.Code
-			message = "producer job record is unavailable; durable producer disposition reports " + code
-		} else if disp.Origin == client.DispositionOriginPersisted {
-			code = dispositionSurfaceRecordDeletedCode
-			message = "producer job record is unavailable; durable producer disposition is preserved"
-		} else if disp.Reason.Code != "" {
-			code = disp.Reason.Code
-			message = "producer job record is unavailable; " + disp.Reason.Message
-		}
-	}
-	return assessmentUnavailableSummary(code, message)
+	return nil
 }
 
-func (d *daemon) comparisonSideAssessment(side *revisionComparisonSide) *client.AssessmentSummary {
-	rec := side.resolved.Rec
-	disp := d.dispositionSummaryForCommitRec(rec)
-	if !side.provOK {
-		s := assessmentUnavailableSummary("provenance_unavailable", "revision provenance is unavailable")
-		s.Disposition = disp
-		normalizeAssessmentSummary(s)
-		return s
-	}
-	var summaries []*client.AssessmentSummary
-	for _, p := range side.prov.Producers {
-		kind := p.Kind
-		if kind == "" {
-			kind = "job"
-		}
-		if kind != "job" || p.JobID == "" {
-			summaries = append(summaries, comparisonAssessmentFromProvenanceProducer(p))
-			continue
-		}
-		if job := side.jobRecs[p.JobID]; job != nil {
-			s := d.assessmentSummaryForJobRec(job)
-			if s == nil {
-				s = assessmentUnavailableSummary(assessmentSurfaceUnavailable,
-					"producer job is not terminal; assessment is unavailable")
-			}
-			summaries = append(summaries, s)
-			continue
-		}
-		summaries = append(summaries, d.comparisonMissingProducerAssessment(p.JobID, side.resolved.Ref.Commit, disp))
-	}
-	var out *client.AssessmentSummary
-	switch {
-	case len(summaries) == 0:
-		out = d.assessmentSummaryNoProducerJob(rec, side.resolved.Ref.Commit, disp)
-	case len(summaries) == 1:
-		cp := *summaries[0]
-		out = &cp
-	default:
-		out = aggregateAssessmentSummaries(summaries)
-	}
-	if disp != nil {
-		out.Disposition = disp
-	}
-	normalizeAssessmentSummary(out)
-	return out
+func (s *revisionComparisonSource) Disposition(rec *store.CommitRec) *client.DispositionSummary {
+	return s.d.dispositionSummaryForCommitRec(rec)
+}
+
+func (s *revisionComparisonSource) NoProducerAssessment(rec *store.CommitRec, commit string, disp *client.DispositionSummary) *client.AssessmentSummary {
+	return s.d.assessmentSummaryNoProducerJob(rec, commit, disp)
+}
+
+type revisionComparisonCommitChecker struct{ d *daemon }
+
+func (c revisionComparisonCommitChecker) CommitExists(commitID string) bool {
+	_, err := c.d.store.LoadCommitByID(commitID)
+	return err == nil
+}
+
+type revisionComparisonSide = revision.Side
+
+func (d *daemon) loadComparisonSide(resolved datasetResolvedRevision) *revisionComparisonSide {
+	src := &revisionComparisonSource{d: d, jobs: map[string]*jobRec{}}
+	return revision.LoadSide(src, revision.ResolvedRevision{Ref: resolved.Ref, Rec: resolved.Rec})
+}
+
+func comparisonDatasetResolved(r revision.ResolvedRevision) datasetResolvedRevision {
+	return datasetResolvedRevision{Ref: r.Ref, Rec: r.Rec}
+}
+
+func (d *daemon) buildComparisonInputs(head, base *revisionComparisonSide, p revisionComparisonParams) client.RevisionComparisonInputs {
+	return revision.BuildInputs(head, base, p.jobsLimit, revisionComparisonCommitChecker{d: d})
+}
+
+func (d *daemon) buildComparisonPipeline(head, base *revisionComparisonSide, p revisionComparisonParams) client.RevisionComparisonPipeline {
+	return revision.BuildPipeline(head, base, p.jobsLimit)
 }
 
 // ---- Q1 whatChanged ----
@@ -502,33 +316,33 @@ func (d *daemon) buildComparisonWhatChanged(head, base *revisionComparisonSide, 
 	}
 	if base == nil {
 		out.Status = client.RevisionComparisonStatusNotApplicable
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "no_base", "no base revision was resolved")
-		comparisonFinalizeAnswer(&out.RevisionComparisonAnswer)
+		revision.AppendReason(&out.RevisionComparisonAnswer, "no_base", "no base revision was resolved")
+		revision.FinalizeAnswer(&out.RevisionComparisonAnswer)
 		return out
 	}
 	diffTarget := url.Values{}
-	diffTarget.Set("fromRepo", head.resolved.Ref.Repo)
-	diffTarget.Set("fromRef", base.resolved.Ref.Commit)
-	diffTarget.Set("toRepo", head.resolved.Ref.Repo)
-	diffTarget.Set("toRef", head.resolved.Ref.Commit)
+	diffTarget.Set("fromRepo", head.Resolved.Ref.Repo)
+	diffTarget.Set("fromRef", base.Resolved.Ref.Commit)
+	diffTarget.Set("toRepo", head.Resolved.Ref.Repo)
+	diffTarget.Set("toRef", head.Resolved.Ref.Commit)
 	out.Evidence = append(out.Evidence,
-		comparisonEvidence("diff", base.resolved.Ref.Commit+".."+head.resolved.Ref.Commit, "/api/v1/datasets/diff", diffTarget))
+		revision.Evidence("diff", base.Resolved.Ref.Commit+".."+head.Resolved.Ref.Commit, "/api/v1/datasets/diff", diffTarget))
 	changedTarget := url.Values{}
-	changedTarget.Set("repo", head.resolved.Ref.Repo)
-	changedTarget.Set("ref", head.resolved.Ref.Commit)
-	changedTarget.Set("base", base.resolved.Ref.Commit)
+	changedTarget.Set("repo", head.Resolved.Ref.Repo)
+	changedTarget.Set("ref", head.Resolved.Ref.Commit)
+	changedTarget.Set("base", base.Resolved.Ref.Commit)
 	out.Evidence = append(out.Evidence,
-		comparisonEvidence("changed-files", head.resolved.Ref.Commit, "/api/v1/datasets/changed-files", changedTarget))
+		revision.Evidence("changed-files", head.Resolved.Ref.Commit, "/api/v1/datasets/changed-files", changedTarget))
 
-	diff, err := d.datasetDiff(head.resolved.Ref.Repo, base.resolved.Ref.Commit, head.resolved.Ref.Repo, head.resolved.Ref.Commit, 1, 0)
+	diff, err := d.datasetDiff(head.Resolved.Ref.Repo, base.Resolved.Ref.Commit, head.Resolved.Ref.Repo, head.Resolved.Ref.Commit, 1, 0)
 	if err != nil {
 		out.Status = client.RevisionComparisonStatusUnknown
 		out.Gaps = append(out.Gaps, client.DatasetGap{
-			Code: "view_unavailable", Subject: head.resolved.Ref.Commit,
+			Code: "view_unavailable", Subject: head.Resolved.Ref.Commit,
 			Message: fmt.Sprintf("revision diff could not be resolved: %v", err),
 		})
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "diff_unavailable", "revision file diff evidence is unavailable")
-		comparisonFinalizeAnswer(&out.RevisionComparisonAnswer)
+		revision.AppendReason(&out.RevisionComparisonAnswer, "diff_unavailable", "revision file diff evidence is unavailable")
+		revision.FinalizeAnswer(&out.RevisionComparisonAnswer)
 		return out
 	}
 	out.Summary = diff.Summary
@@ -537,749 +351,8 @@ func (d *daemon) buildComparisonWhatChanged(head, base *revisionComparisonSide, 
 	} else {
 		out.Status = client.RevisionComparisonStatusUnchanged
 	}
-	comparisonFinalizeAnswer(&out.RevisionComparisonAnswer)
+	revision.FinalizeAnswer(&out.RevisionComparisonAnswer)
 	return out
-}
-
-// ---- Q2 inputs ----
-
-func comparisonCommitmentFromProvenance(c provenance.SourceCommitment) client.RevisionComparisonCommitment {
-	path := append([]int{}, c.Path...)
-	if path == nil {
-		path = []int{}
-	}
-	return client.RevisionComparisonCommitment{
-		Kind:                   c.Kind,
-		Path:                   path,
-		Key:                    c.Key,
-		Name:                   c.Name,
-		Repo:                   c.Repo,
-		Branch:                 c.Branch,
-		Commit:                 c.Commit,
-		Connector:              c.Connector,
-		Version:                c.Version,
-		SpecHash:               c.SpecHash,
-		SourceIdentityHash:     c.SourceIdentityHash,
-		RunID:                  c.RunID,
-		ManifestDigest:         c.ManifestDigest,
-		BeforeCheckpointDigest: c.BeforeCheckpointDigest,
-		AfterCheckpointDigest:  c.AfterCheckpointDigest,
-	}
-}
-
-func comparisonCommitmentIdentity(pipeline string, c client.RevisionComparisonCommitment) string {
-	kind := c.Kind
-	if kind == "" {
-		kind = "input"
-	}
-	pathParts := make([]string, len(c.Path))
-	for i, v := range c.Path {
-		pathParts[i] = strconv.Itoa(v)
-	}
-	return strings.Join([]string{
-		pipeline, kind, c.Connector, c.Repo, c.Branch, c.Key, c.Name, strings.Join(pathParts, ","),
-	}, "\x00")
-}
-
-type comparisonCommitmentEntry struct {
-	pipeline   string
-	commitment client.RevisionComparisonCommitment
-}
-
-func comparisonCommitmentMap(side *client.RevisionComparisonInputSide) map[string]comparisonCommitmentEntry {
-	out := map[string]comparisonCommitmentEntry{}
-	if side == nil {
-		return out
-	}
-	seen := map[string]int{}
-	for _, p := range side.Producers {
-		for _, c := range p.SourceCommitments {
-			ident := comparisonCommitmentIdentity(p.Pipeline, c)
-			n := seen[ident]
-			seen[ident] = n + 1
-			out[ident+"\x00"+strconv.Itoa(n)] = comparisonCommitmentEntry{pipeline: p.Pipeline, commitment: c}
-		}
-	}
-	return out
-}
-
-func comparisonCommitmentChangedFields(base, head client.RevisionComparisonCommitment) []string {
-	fields := []struct {
-		name string
-		eq   bool
-	}{
-		{"kind", base.Kind == head.Kind},
-		{"path", comparisonIntsEqual(base.Path, head.Path)},
-		{"key", base.Key == head.Key},
-		{"name", base.Name == head.Name},
-		{"repo", base.Repo == head.Repo},
-		{"branch", base.Branch == head.Branch},
-		{"commit", base.Commit == head.Commit},
-		{"connector", base.Connector == head.Connector},
-		{"version", base.Version == head.Version},
-		{"specHash", base.SpecHash == head.SpecHash},
-		{"sourceIdentityHash", base.SourceIdentityHash == head.SourceIdentityHash},
-		{"runId", base.RunID == head.RunID},
-		{"manifestDigest", base.ManifestDigest == head.ManifestDigest},
-		{"beforeCheckpointDigest", base.BeforeCheckpointDigest == head.BeforeCheckpointDigest},
-		{"afterCheckpointDigest", base.AfterCheckpointDigest == head.AfterCheckpointDigest},
-	}
-	changed := []string{}
-	for _, f := range fields {
-		if !f.eq {
-			changed = append(changed, f.name)
-		}
-	}
-	return changed
-}
-
-func (d *daemon) buildComparisonInputs(head, base *revisionComparisonSide, p revisionComparisonParams) client.RevisionComparisonInputs {
-	out := client.RevisionComparisonInputs{
-		Head:           client.RevisionComparisonInputSide{Producers: []client.RevisionComparisonProducer{}, InputCommits: []string{}},
-		Changes:        []client.RevisionComparisonInputChange{},
-		ChangedCommits: []client.RevisionComparisonCommitChange{},
-		MissingCommits: []string{},
-	}
-	headSide, headGaps := comparisonInputSideFor(d, head, p.jobsLimit)
-	out.Head = headSide
-	out.Gaps = append(out.Gaps, headGaps...)
-	var baseSide client.RevisionComparisonInputSide
-	var baseGaps []client.DatasetGap
-	if base != nil {
-		baseSide, baseGaps = comparisonInputSideFor(d, base, p.jobsLimit)
-		out.Base = &baseSide
-		out.Gaps = append(out.Gaps, baseGaps...)
-	}
-	if comparisonGapPresent(out.Gaps, "producer_jobs_truncated") {
-		out.Truncated = true
-	}
-	missingSet := map[string]bool{}
-	for _, g := range out.Gaps {
-		if g.Code == "missing_input_commit" && g.Subject != "" {
-			missingSet[g.Subject] = true
-		}
-	}
-	for id := range missingSet {
-		out.MissingCommits = append(out.MissingCommits, id)
-	}
-	sort.Strings(out.MissingCommits)
-
-	out.Evidence = append(out.Evidence, comparisonEvidence("provenance", head.resolved.Ref.Commit,
-		"/api/v1/repos/"+url.PathEscape(head.resolved.Ref.Repo)+"/commits/"+url.PathEscape(head.resolved.Ref.Commit)+"/provenance", url.Values{}))
-	for _, pr := range headSide.Producers {
-		if pr.JobID != "" && pr.ManifestAvailable && pr.ManifestID != "" {
-			out.Evidence = append(out.Evidence, comparisonEvidence("manifest", pr.JobID,
-				"/api/v1/jobs/"+url.PathEscape(pr.JobID)+"/manifest", url.Values{}))
-		}
-	}
-	if base != nil {
-		out.Evidence = append(out.Evidence, comparisonEvidence("provenance", base.resolved.Ref.Commit,
-			"/api/v1/repos/"+url.PathEscape(base.resolved.Ref.Repo)+"/commits/"+url.PathEscape(base.resolved.Ref.Commit)+"/provenance", url.Values{}))
-		for _, pr := range baseSide.Producers {
-			if pr.JobID != "" && pr.ManifestAvailable && pr.ManifestID != "" {
-				out.Evidence = append(out.Evidence, comparisonEvidence("manifest", pr.JobID,
-					"/api/v1/jobs/"+url.PathEscape(pr.JobID)+"/manifest", url.Values{}))
-			}
-		}
-	}
-
-	if base == nil {
-		out.Status = client.RevisionComparisonStatusNotApplicable
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "no_base", "no base revision was resolved")
-		comparisonFinalizeAnswer(&out.RevisionComparisonAnswer)
-		return out
-	}
-
-	// Producer presence changes (without job identity, so a re-run of the
-	// same pipeline does not look like an input change by itself).
-	baseProducerKeys := comparisonProducerPresenceSet(baseSide.Producers)
-	headProducerKeys := comparisonProducerPresenceSet(headSide.Producers)
-	producerChanges := comparisonSetDifference(baseProducerKeys, headProducerKeys)
-	producerAdded := comparisonSetDifference(headProducerKeys, baseProducerKeys)
-	for _, key := range producerChanges {
-		parts := strings.SplitN(key, "\x00", 3)
-		out.Changes = append(out.Changes, client.RevisionComparisonInputChange{
-			Pipeline: parts[1], Kind: "producer", Path: []int{}, Change: "removed", ChangedFields: []string{},
-		})
-	}
-	for _, key := range producerAdded {
-		parts := strings.SplitN(key, "\x00", 3)
-		out.Changes = append(out.Changes, client.RevisionComparisonInputChange{
-			Pipeline: parts[1], Kind: "producer", Path: []int{}, Change: "added", ChangedFields: []string{},
-		})
-	}
-
-	baseMap := comparisonCommitmentMap(&baseSide)
-	headMap := comparisonCommitmentMap(&headSide)
-	keySet := map[string]bool{}
-	for k := range baseMap {
-		keySet[k] = true
-	}
-	for k := range headMap {
-		keySet[k] = true
-	}
-	keys := make([]string, 0, len(keySet))
-	for k := range keySet {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		be, bok := baseMap[key]
-		he, hok := headMap[key]
-		var change client.RevisionComparisonInputChange
-		change.Path = []int{}
-		change.ChangedFields = []string{}
-		switch {
-		case !bok && hok:
-			change.Change = "added"
-			change.Pipeline = he.pipeline
-		case bok && !hok:
-			change.Change = "removed"
-			change.Pipeline = be.pipeline
-		default:
-			cf := comparisonCommitmentChangedFields(be.commitment, he.commitment)
-			change.Pipeline = he.pipeline
-			change.ChangedFields = cf
-			if len(cf) == 0 {
-				change.Change = "unchanged"
-			} else {
-				change.Change = "changed"
-			}
-		}
-		pick := he.commitment
-		if !hok {
-			pick = be.commitment
-		}
-		change.Kind = pick.Kind
-		if change.Kind == "" {
-			change.Kind = "input"
-		}
-		change.Path = append([]int{}, pick.Path...)
-		if change.Path == nil {
-			change.Path = []int{}
-		}
-		change.Key = pick.Key
-		change.Name = pick.Name
-		change.Repo = pick.Repo
-		change.Branch = pick.Branch
-		change.Connector = pick.Connector
-		if bok {
-			cp := be.commitment
-			cp.Path = append([]int{}, cp.Path...)
-			if cp.Path == nil {
-				cp.Path = []int{}
-			}
-			change.Base = &cp
-		}
-		if hok {
-			cp := he.commitment
-			cp.Path = append([]int{}, cp.Path...)
-			if cp.Path == nil {
-				cp.Path = []int{}
-			}
-			change.Head = &cp
-		}
-		out.Changes = append(out.Changes, change)
-	}
-	sort.SliceStable(out.Changes, func(i, j int) bool {
-		a, b := out.Changes[i], out.Changes[j]
-		if a.Pipeline != b.Pipeline {
-			return a.Pipeline < b.Pipeline
-		}
-		if a.Kind != b.Kind {
-			return a.Kind < b.Kind
-		}
-		if a.Key != b.Key {
-			return a.Key < b.Key
-		}
-		if a.Name != b.Name {
-			return a.Name < b.Name
-		}
-		if a.Repo != b.Repo {
-			return a.Repo < b.Repo
-		}
-		if a.Branch != b.Branch {
-			return a.Branch < b.Branch
-		}
-		return a.Change < b.Change
-	})
-
-	baseCommits := map[string]bool{}
-	for _, id := range baseSide.InputCommits {
-		baseCommits[id] = true
-	}
-	headCommits := map[string]bool{}
-	for _, id := range headSide.InputCommits {
-		headCommits[id] = true
-	}
-	commitSet := map[string]bool{}
-	for id := range baseCommits {
-		commitSet[id] = true
-	}
-	for id := range headCommits {
-		commitSet[id] = true
-	}
-	commits := make([]string, 0, len(commitSet))
-	for id := range commitSet {
-		commits = append(commits, id)
-	}
-	sort.Strings(commits)
-	for _, id := range commits {
-		switch {
-		case baseCommits[id] && !headCommits[id]:
-			out.ChangedCommits = append(out.ChangedCommits, client.RevisionComparisonCommitChange{Commit: id, Change: "removed"})
-		case !baseCommits[id] && headCommits[id]:
-			out.ChangedCommits = append(out.ChangedCommits, client.RevisionComparisonCommitChange{Commit: id, Change: "added"})
-		}
-	}
-
-	unresolved := false
-	for _, g := range out.Gaps {
-		if comparisonInputsCriticalGap(g.Code) {
-			unresolved = true
-			break
-		}
-	}
-	if unresolved {
-		out.Status = client.RevisionComparisonStatusUnknown
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "input_evidence_incomplete", "producer or input evidence is unavailable or truncated")
-	} else if len(headSide.Producers) == 0 && len(baseSide.Producers) == 0 {
-		out.Status = client.RevisionComparisonStatusNotApplicable
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "no_producers", "neither revision has recorded producers")
-	} else if comparisonInputsChanged(out.Changes, out.ChangedCommits) {
-		out.Status = client.RevisionComparisonStatusChanged
-	} else {
-		out.Status = client.RevisionComparisonStatusUnchanged
-	}
-	comparisonFinalizeAnswer(&out.RevisionComparisonAnswer)
-	return out
-}
-
-// comparisonInputSideFor is a small daemon-bound wrapper so the input side
-// builder can check missing input commits against the store.
-func comparisonInputSideFor(d *daemon, side *revisionComparisonSide, jobsLimit int) (client.RevisionComparisonInputSide, []client.DatasetGap) {
-	out := client.RevisionComparisonInputSide{
-		Producers:    []client.RevisionComparisonProducer{},
-		InputCommits: []string{},
-	}
-	if side == nil {
-		return out, nil
-	}
-	gaps := append([]client.DatasetGap{}, side.provGaps...)
-	if !side.provOK {
-		return out, gaps
-	}
-	producers := side.prov.Producers
-	if len(producers) > jobsLimit {
-		gaps = append(gaps, client.DatasetGap{
-			Code:    "producer_jobs_truncated",
-			Subject: side.resolved.Ref.Commit,
-			Message: fmt.Sprintf("producer list truncated at %d of %d", jobsLimit, len(producers)),
-		})
-		producers = producers[:jobsLimit]
-	}
-	commitSet := map[string]bool{}
-	for _, p := range producers {
-		origin := p.Kind
-		if origin == "" {
-			origin = "job"
-		}
-		commitments := make([]client.RevisionComparisonCommitment, 0, len(p.SourceCommitments))
-		for _, c := range p.SourceCommitments {
-			cm := comparisonCommitmentFromProvenance(c)
-			if cm.Commit != "" {
-				commitSet[cm.Commit] = true
-			}
-			commitments = append(commitments, cm)
-		}
-		inputCommits := append([]string{}, p.InputCommits...)
-		if inputCommits == nil {
-			inputCommits = []string{}
-		}
-		for _, id := range inputCommits {
-			if id != "" {
-				commitSet[id] = true
-			}
-		}
-		out.Producers = append(out.Producers, client.RevisionComparisonProducer{
-			Origin:             origin,
-			JobID:              p.JobID,
-			Pipeline:           p.Pipeline,
-			PipelineVersion:    p.PipelineVersion,
-			PipelineVersionRef: p.PipelineVersionRef,
-			SpecCommit:         p.SpecCommit,
-			OutputCommit:       p.OutputCommit,
-			State:              p.State,
-			ManifestID:         p.ManifestID,
-			ManifestAvailable:  p.ManifestAvailable,
-			SourceCommitments:  commitments,
-			InputCommits:       inputCommits,
-		})
-	}
-	commits := make([]string, 0, len(commitSet))
-	for id := range commitSet {
-		commits = append(commits, id)
-	}
-	sort.Strings(commits)
-	out.InputCommits = commits
-	for _, id := range commits {
-		if _, err := d.store.LoadCommitByID(id); err != nil {
-			gaps = append(gaps, client.DatasetGap{
-				Code:    "missing_input_commit",
-				Subject: id,
-				Message: fmt.Sprintf("input commit %s referenced by revision %s is not present", id, side.resolved.Ref.Commit),
-			})
-		}
-	}
-	return out, gaps
-}
-
-func comparisonInputsCriticalGap(code string) bool {
-	switch code {
-	case "provenance_unavailable", "missing_producer_job", "job_record_unreadable",
-		"commit_record_missing", "commit_provenance_incomplete",
-		"missing_input_commit", "missing_input_bindings", "producer_jobs_truncated":
-		return true
-	default:
-		return false
-	}
-}
-
-func comparisonInputsChanged(changes []client.RevisionComparisonInputChange, commits []client.RevisionComparisonCommitChange) bool {
-	if len(commits) > 0 {
-		return true
-	}
-	for _, c := range changes {
-		if c.Change != "unchanged" {
-			return true
-		}
-	}
-	return false
-}
-
-func comparisonProducerPresenceSet(producers []client.RevisionComparisonProducer) []string {
-	counts := map[string]int{}
-	out := []string{}
-	for _, p := range producers {
-		base := p.Origin + "\x00" + p.Pipeline
-		n := counts[base]
-		counts[base] = n + 1
-		out = append(out, base+"\x00"+strconv.Itoa(n))
-	}
-	sort.Strings(out)
-	return out
-}
-
-// ---- Q3 pipeline ----
-
-var comparisonPipelineFields = []string{
-	"pipeline", "pipelineVersion", "pipelineVersionRef", "specCommit",
-	"pipelineVersionAvailable", "pipelineVersionDigest",
-	"executionPlanHash", "executionPlanAvailable", "executionPlanMode",
-	"executionIdentityKey", "image", "imageDigest",
-	"manifestId", "manifestAvailable", "manifestDigest",
-	"transformHash", "worker", "workerKind", "workerLabels",
-}
-
-func comparisonPipelineFieldValue(p *client.RevisionComparisonPipelineProducer, field string) string {
-	if p == nil {
-		return ""
-	}
-	switch field {
-	case "pipeline":
-		return p.Pipeline
-	case "pipelineVersion":
-		return strconv.Itoa(p.PipelineVersion)
-	case "pipelineVersionRef":
-		return p.PipelineVersionRef
-	case "specCommit":
-		return p.SpecCommit
-	case "pipelineVersionAvailable":
-		return strconv.FormatBool(p.PipelineVersionAvailable)
-	case "pipelineVersionDigest":
-		return p.PipelineVersionDigest
-	case "executionPlanHash":
-		return p.ExecutionPlanHash
-	case "executionPlanAvailable":
-		return strconv.FormatBool(p.ExecutionPlanAvailable)
-	case "executionPlanMode":
-		return p.ExecutionPlanMode
-	case "executionIdentityKey":
-		return p.ExecutionIdentityKey
-	case "image":
-		return p.Image
-	case "imageDigest":
-		return p.ImageDigest
-	case "manifestId":
-		return p.ManifestID
-	case "manifestAvailable":
-		return strconv.FormatBool(p.ManifestAvailable)
-	case "manifestDigest":
-		return p.ManifestDigest
-	case "transformHash":
-		return p.TransformHash
-	case "worker":
-		return p.Worker
-	case "workerKind":
-		return p.WorkerKind
-	case "workerLabels":
-		return strings.Join(p.WorkerLabels, ",")
-	default:
-		return ""
-	}
-}
-
-func (d *daemon) comparisonPipelineSide(side *revisionComparisonSide, jobsLimit int) (client.RevisionComparisonPipelineSide, []client.DatasetGap) {
-	out := client.RevisionComparisonPipelineSide{Producers: []client.RevisionComparisonPipelineProducer{}}
-	if side == nil {
-		return out, nil
-	}
-	gaps := append([]client.DatasetGap{}, side.provGaps...)
-	if !side.provOK {
-		return out, gaps
-	}
-	producers := side.prov.Producers
-	if len(producers) > jobsLimit {
-		gaps = append(gaps, client.DatasetGap{
-			Code:    "producer_jobs_truncated",
-			Subject: side.resolved.Ref.Commit,
-			Message: fmt.Sprintf("producer list truncated at %d of %d", jobsLimit, len(producers)),
-		})
-		producers = producers[:jobsLimit]
-	}
-	for _, p := range producers {
-		origin := p.Kind
-		if origin == "" {
-			origin = "job"
-		}
-		digest := ""
-		if p.PipelineVersionDigest != nil {
-			digest = *p.PipelineVersionDigest
-		}
-		imageDigest := ""
-		if p.ImageDigest != nil {
-			imageDigest = *p.ImageDigest
-		}
-		manifestDigest := ""
-		if p.ManifestDigest != nil {
-			manifestDigest = *p.ManifestDigest
-		}
-		transformHash := ""
-		worker := ""
-		workerKind := ""
-		workerLabels := []string{}
-		if rec := side.jobRecs[p.JobID]; rec != nil && p.JobID != "" {
-			if rec.Manifest != nil {
-				transformHash = rec.Manifest.Transform.Hash
-				if rec.Manifest.Worker.Identity != "" {
-					worker = rec.Manifest.Worker.Identity
-				} else {
-					worker = rec.Worker
-				}
-				if rec.Manifest.Worker.Kind != "" {
-					workerKind = rec.Manifest.Worker.Kind
-				} else {
-					workerKind = rec.WorkerKind
-				}
-				workerLabels = append([]string{}, rec.Manifest.Worker.Labels...)
-			} else {
-				worker = rec.Worker
-				workerKind = rec.WorkerKind
-				workerLabels = append([]string{}, rec.WorkerLabels...)
-			}
-		}
-		workerLabels = promotionNormalizeStrings(workerLabels)
-		out.Producers = append(out.Producers, client.RevisionComparisonPipelineProducer{
-			Origin:                   origin,
-			JobID:                    p.JobID,
-			Pipeline:                 p.Pipeline,
-			PipelineVersion:          p.PipelineVersion,
-			PipelineVersionRef:       p.PipelineVersionRef,
-			SpecCommit:               p.SpecCommit,
-			OutputCommit:             p.OutputCommit,
-			PipelineVersionAvailable: p.PipelineVersionAvailable,
-			PipelineVersionDigest:    digest,
-			ExecutionPlanHash:        p.ExecutionPlanHash,
-			ExecutionPlanAvailable:   p.ExecutionPlanAvailable,
-			ExecutionPlanMode:        p.ExecutionPlanMode,
-			ExecutionIdentityKey:     p.ExecutionIdentityKey,
-			Image:                    p.Image,
-			ImageDigest:              imageDigest,
-			ManifestID:               p.ManifestID,
-			ManifestAvailable:        p.ManifestAvailable,
-			ManifestDigest:           manifestDigest,
-			TransformHash:            transformHash,
-			Worker:                   worker,
-			WorkerKind:               workerKind,
-			WorkerLabels:             workerLabels,
-		})
-	}
-	return out, gaps
-}
-
-func comparisonPipelineProducerMap(side *client.RevisionComparisonPipelineSide) map[string]client.RevisionComparisonPipelineProducer {
-	out := map[string]client.RevisionComparisonPipelineProducer{}
-	if side == nil {
-		return out
-	}
-	counts := map[string]int{}
-	for _, p := range side.Producers {
-		base := p.Origin + "\x00" + p.Pipeline
-		n := counts[base]
-		counts[base] = n + 1
-		out[base+"\x00"+strconv.Itoa(n)] = p
-	}
-	return out
-}
-
-func comparisonPipelineCriticalGap(code string) bool {
-	switch code {
-	case "provenance_unavailable", "commit_record_missing", "commit_provenance_incomplete",
-		"missing_producer_job", "job_record_unreadable", "pipeline_version_unavailable",
-		"manifest_missing", "execution_plan_missing", "producer_output_mismatch",
-		"producer_jobs_truncated":
-		return true
-	default:
-		return false
-	}
-}
-
-func (d *daemon) buildComparisonPipeline(head, base *revisionComparisonSide, p revisionComparisonParams) client.RevisionComparisonPipeline {
-	out := client.RevisionComparisonPipeline{
-		Head:    client.RevisionComparisonPipelineSide{Producers: []client.RevisionComparisonPipelineProducer{}},
-		Changes: []client.RevisionComparisonPipelineChange{},
-	}
-	headSide, headGaps := d.comparisonPipelineSide(head, p.jobsLimit)
-	out.Head = headSide
-	out.Gaps = append(out.Gaps, headGaps...)
-	var baseSide client.RevisionComparisonPipelineSide
-	if base != nil {
-		var baseGaps []client.DatasetGap
-		baseSide, baseGaps = d.comparisonPipelineSide(base, p.jobsLimit)
-		out.Base = &baseSide
-		out.Gaps = append(out.Gaps, baseGaps...)
-	}
-	if comparisonGapPresent(out.Gaps, "producer_jobs_truncated") {
-		out.Truncated = true
-	}
-	for _, side := range []*revisionComparisonSide{head, base} {
-		if side == nil {
-			continue
-		}
-		out.Evidence = append(out.Evidence, comparisonEvidence("provenance", side.resolved.Ref.Commit,
-			"/api/v1/repos/"+url.PathEscape(side.resolved.Ref.Repo)+"/commits/"+url.PathEscape(side.resolved.Ref.Commit)+"/provenance", url.Values{}))
-	}
-	for _, pr := range append(append([]client.RevisionComparisonPipelineProducer{}, baseSide.Producers...), headSide.Producers...) {
-		if pr.JobID == "" {
-			continue
-		}
-		out.Evidence = append(out.Evidence, comparisonEvidence("job", pr.JobID,
-			"/api/v1/jobs/"+url.PathEscape(pr.JobID), url.Values{}))
-		if pr.ManifestAvailable && pr.ManifestID != "" {
-			out.Evidence = append(out.Evidence, comparisonEvidence("manifest", pr.JobID,
-				"/api/v1/jobs/"+url.PathEscape(pr.JobID)+"/manifest", url.Values{}))
-		}
-	}
-
-	if base == nil {
-		out.Status = client.RevisionComparisonStatusNotApplicable
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "no_base", "no base revision was resolved")
-		comparisonFinalizeAnswer(&out.RevisionComparisonAnswer)
-		return out
-	}
-	baseMap := comparisonPipelineProducerMap(&baseSide)
-	headMap := comparisonPipelineProducerMap(&headSide)
-	keySet := map[string]bool{}
-	for k := range baseMap {
-		keySet[k] = true
-	}
-	for k := range headMap {
-		keySet[k] = true
-	}
-	keys := make([]string, 0, len(keySet))
-	for k := range keySet {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		be, bok := baseMap[key]
-		he, hok := headMap[key]
-		var bp, hp *client.RevisionComparisonPipelineProducer
-		if bok {
-			cp := be
-			bp = &cp
-		}
-		if hok {
-			cp := he
-			hp = &cp
-		}
-		change := client.RevisionComparisonPipelineChange{
-			ChangedFields: []string{},
-			Fields:        []client.RevisionComparisonPipelineField{},
-			Base:          bp,
-			Head:          hp,
-		}
-		if bok {
-			change.Origin = be.Origin
-			change.Pipeline = be.Pipeline
-		}
-		if hok {
-			change.Origin = he.Origin
-			change.Pipeline = he.Pipeline
-		}
-		for _, field := range comparisonPipelineFields {
-			bv := comparisonPipelineFieldValue(bp, field)
-			hv := comparisonPipelineFieldValue(hp, field)
-			changed := bv != hv
-			change.Fields = append(change.Fields, client.RevisionComparisonPipelineField{
-				Field: field, Base: bv, Head: hv, Changed: changed,
-			})
-			if changed {
-				change.ChangedFields = append(change.ChangedFields, field)
-			}
-		}
-		switch {
-		case !bok && hok:
-			change.Change = "added"
-		case bok && !hok:
-			change.Change = "removed"
-		case len(change.ChangedFields) > 0:
-			change.Change = "changed"
-		default:
-			change.Change = "unchanged"
-		}
-		out.Changes = append(out.Changes, change)
-	}
-
-	unresolved := false
-	for _, g := range out.Gaps {
-		if comparisonPipelineCriticalGap(g.Code) {
-			unresolved = true
-			break
-		}
-	}
-	if unresolved {
-		out.Status = client.RevisionComparisonStatusUnknown
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "pipeline_evidence_incomplete", "pipeline identity evidence is unavailable or truncated")
-	} else if len(headSide.Producers) == 0 && len(baseSide.Producers) == 0 {
-		out.Status = client.RevisionComparisonStatusNotApplicable
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "no_producers", "neither revision has recorded producers")
-	} else if comparisonPipelineChanged(out.Changes) {
-		out.Status = client.RevisionComparisonStatusChanged
-	} else {
-		out.Status = client.RevisionComparisonStatusUnchanged
-	}
-	comparisonFinalizeAnswer(&out.RevisionComparisonAnswer)
-	return out
-}
-
-func comparisonPipelineChanged(changes []client.RevisionComparisonPipelineChange) bool {
-	for _, c := range changes {
-		if c.Change != "unchanged" {
-			return true
-		}
-	}
-	return false
 }
 
 // ---- Q4 schema ----
@@ -1509,7 +582,7 @@ func (d *daemon) buildComparisonSchema(head, base *revisionComparisonSide, p rev
 			Formats:       []client.RevisionComparisonSchemaFormatDelta{},
 		},
 	}
-	headProf := d.comparisonProfile(head.resolved, p.maxFiles, p.maxRows, p.maxBytes)
+	headProf := d.comparisonProfile(comparisonDatasetResolved(head.Resolved), p.maxFiles, p.maxRows, p.maxBytes)
 	out.Head = headProf.side
 	out.Gaps = append(out.Gaps, headProf.gaps...)
 	if headProf.truncated {
@@ -1524,18 +597,18 @@ func (d *daemon) buildComparisonSchema(head, base *revisionComparisonSide, p rev
 		v.Set("maxBytes", strconv.Itoa(p.maxBytes))
 		return v
 	}
-	out.Evidence = append(out.Evidence, comparisonEvidence("profile", head.resolved.Ref.Commit,
-		"/api/v1/datasets/profile", evidenceValues(head.resolved)))
+	out.Evidence = append(out.Evidence, revision.Evidence("profile", head.Resolved.Ref.Commit,
+		"/api/v1/datasets/profile", evidenceValues(comparisonDatasetResolved(head.Resolved))))
 	var baseProf comparisonProfileResult
 	if base != nil {
-		baseProf = d.comparisonProfile(base.resolved, p.maxFiles, p.maxRows, p.maxBytes)
+		baseProf = d.comparisonProfile(comparisonDatasetResolved(base.Resolved), p.maxFiles, p.maxRows, p.maxBytes)
 		out.Base = &baseProf.side
 		out.Gaps = append(out.Gaps, baseProf.gaps...)
 		if baseProf.truncated {
 			out.Truncated = true
 		}
-		out.Evidence = append(out.Evidence, comparisonEvidence("profile", base.resolved.Ref.Commit,
-			"/api/v1/datasets/profile", evidenceValues(base.resolved)))
+		out.Evidence = append(out.Evidence, revision.Evidence("profile", base.Resolved.Ref.Commit,
+			"/api/v1/datasets/profile", evidenceValues(comparisonDatasetResolved(base.Resolved))))
 		_, delta, deltaGaps, deltaTrunc := comparisonSchemaSide(baseProf, headProf)
 		out.Delta = delta
 		out.Gaps = append(out.Gaps, deltaGaps...)
@@ -1546,8 +619,8 @@ func (d *daemon) buildComparisonSchema(head, base *revisionComparisonSide, p rev
 
 	if base == nil {
 		out.Status = client.RevisionComparisonStatusNotApplicable
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "no_base", "no base revision was resolved")
-		comparisonFinalizeAnswer(&out.RevisionComparisonAnswer)
+		revision.AppendReason(&out.RevisionComparisonAnswer, "no_base", "no base revision was resolved")
+		revision.FinalizeAnswer(&out.RevisionComparisonAnswer)
 		return out
 	}
 	headTabular := out.Head.Summary.TabularFiles
@@ -1557,19 +630,19 @@ func (d *daemon) buildComparisonSchema(head, base *revisionComparisonSide, p rev
 	}
 	if !baseProf.viewOK || !headProf.viewOK {
 		out.Status = client.RevisionComparisonStatusUnknown
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "profile_unavailable", "revision profile view is unavailable")
+		revision.AppendReason(&out.RevisionComparisonAnswer, "profile_unavailable", "revision profile view is unavailable")
 	} else if headTabular == 0 && baseTabular == 0 {
 		out.Status = client.RevisionComparisonStatusNotApplicable
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "no_tabular_files", "neither revision has CSV/TSV tabular files to compare")
+		revision.AppendReason(&out.RevisionComparisonAnswer, "no_tabular_files", "neither revision has CSV/TSV tabular files to compare")
 	} else if out.Truncated || len(out.Gaps) > 0 {
 		out.Status = client.RevisionComparisonStatusUnknown
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "profile_incomplete", "schema profiling evidence is incomplete or truncated")
+		revision.AppendReason(&out.RevisionComparisonAnswer, "profile_incomplete", "schema profiling evidence is incomplete or truncated")
 	} else if comparisonSchemaChanged(out.Delta) {
 		out.Status = client.RevisionComparisonStatusChanged
 	} else {
 		out.Status = client.RevisionComparisonStatusUnchanged
 	}
-	comparisonFinalizeAnswer(&out.RevisionComparisonAnswer)
+	revision.FinalizeAnswer(&out.RevisionComparisonAnswer)
 	return out
 }
 
@@ -1714,10 +787,10 @@ func (d *daemon) comparisonQualitySide(side *revisionComparisonSide, p revisionC
 	if side == nil {
 		return client.DatasetQuality{}, nil, true
 	}
-	doc, _, err := d.datasetQualityForResolved(side.resolved, p.jobsLimit, comparisonQualityEvaluationsLimit)
+	doc, _, err := d.datasetQualityForResolved(comparisonDatasetResolved(side.Resolved), p.jobsLimit, comparisonQualityEvaluationsLimit)
 	if err != nil {
 		gap := client.DatasetGap{
-			Code: "quality_unavailable", Subject: side.resolved.Ref.Commit,
+			Code: "quality_unavailable", Subject: side.Resolved.Ref.Commit,
 			Message: fmt.Sprintf("quality evidence is unavailable: %v", err),
 		}
 		return client.DatasetQuality{}, []client.DatasetGap{gap}, false
@@ -1759,22 +832,22 @@ func (d *daemon) buildComparisonQuality(head, base *revisionComparisonSide, p re
 		return v
 	}
 	addSideEvidence := func(resolved datasetResolvedRevision, doc client.DatasetQuality) {
-		out.Evidence = append(out.Evidence, comparisonEvidence("quality", resolved.Ref.Commit,
+		out.Evidence = append(out.Evidence, revision.Evidence("quality", resolved.Ref.Commit,
 			"/api/v1/datasets/quality", qualityValues(resolved)))
 		for _, pj := range doc.ProducerJobs {
 			if pj.JobID != "" && pj.Quality.ReportAvailable {
-				out.Evidence = append(out.Evidence, comparisonEvidence("job-quality", pj.JobID,
+				out.Evidence = append(out.Evidence, revision.Evidence("job-quality", pj.JobID,
 					"/api/v1/jobs/"+url.PathEscape(pj.JobID)+"/quality", url.Values{}))
 			}
 		}
 		for _, ev := range doc.ContractEvaluations {
 			if ev.EvaluationID != "" {
-				out.Evidence = append(out.Evidence, comparisonEvidence("contract-evaluation", ev.EvaluationID,
+				out.Evidence = append(out.Evidence, revision.Evidence("contract-evaluation", ev.EvaluationID,
 					"/api/v1/contracts/evaluations/"+url.PathEscape(ev.EvaluationID), url.Values{}))
 			}
 		}
 	}
-	addSideEvidence(head.resolved, headDoc)
+	addSideEvidence(comparisonDatasetResolved(head.Resolved), headDoc)
 
 	var baseDoc client.DatasetQuality
 	baseOK := false
@@ -1786,12 +859,12 @@ func (d *daemon) buildComparisonQuality(head, base *revisionComparisonSide, p re
 		if baseDoc.Truncated {
 			out.Truncated = true
 		}
-		addSideEvidence(base.resolved, baseDoc)
+		addSideEvidence(comparisonDatasetResolved(base.Resolved), baseDoc)
 	}
 	if base == nil {
 		out.Status = client.RevisionComparisonStatusNotApplicable
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "no_base", "no base revision was resolved")
-		comparisonFinalizeAnswer(&out.RevisionComparisonAnswer)
+		revision.AppendReason(&out.RevisionComparisonAnswer, "no_base", "no base revision was resolved")
+		revision.FinalizeAnswer(&out.RevisionComparisonAnswer)
 		return out
 	}
 
@@ -1936,17 +1009,17 @@ func (d *daemon) buildComparisonQuality(head, base *revisionComparisonSide, p re
 	case !headOK || !baseOK || baseDoc.Outcome == "unavailable" || headDoc.Outcome == "unavailable" ||
 		out.Truncated || len(out.Gaps) > 0:
 		out.Status = client.RevisionComparisonStatusUnknown
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "quality_evidence_incomplete", "quality or contract evidence is unavailable or truncated")
+		revision.AppendReason(&out.RevisionComparisonAnswer, "quality_evidence_incomplete", "quality or contract evidence is unavailable or truncated")
 	case noEvidence:
 		out.Status = client.RevisionComparisonStatusNotApplicable
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "no_quality_evidence", "neither revision has quality policy or contract evidence")
+		revision.AppendReason(&out.RevisionComparisonAnswer, "no_quality_evidence", "neither revision has quality policy or contract evidence")
 	case out.Delta.OutcomeChanged || anyProducerChange || anyContractChange ||
 		out.Delta.FindingsDelta != (client.RevisionComparisonQualityFindingDelta{}):
 		out.Status = client.RevisionComparisonStatusChanged
 	default:
 		out.Status = client.RevisionComparisonStatusUnchanged
 	}
-	comparisonFinalizeAnswer(&out.RevisionComparisonAnswer)
+	revision.FinalizeAnswer(&out.RevisionComparisonAnswer)
 	return out
 }
 
@@ -1973,15 +1046,15 @@ func (d *daemon) comparisonCostSide(side *revisionComparisonSide, assumptions cl
 		return out, nil, 0
 	}
 	gaps := []client.DatasetGap{}
-	if !side.provOK {
+	if !side.ProvOK {
 		gaps = append(gaps, client.DatasetGap{
-			Code: "provenance_unavailable", Subject: side.resolved.Ref.Commit,
+			Code: "provenance_unavailable", Subject: side.Resolved.Ref.Commit,
 			Message: "revision provenance is unavailable; producer cost evidence cannot be resolved",
 		})
 		out.Estimate = costUnavailableBreakdown("provenance_unavailable")
 		return out, gaps, 0
 	}
-	producers := side.prov.Producers
+	producers := side.Prov.Producers
 	jobProducerCount := 0
 	for _, p := range producers {
 		kind := p.Kind
@@ -1995,7 +1068,7 @@ func (d *daemon) comparisonCostSide(side *revisionComparisonSide, assumptions cl
 	if len(producers) > costReportMaxItems {
 		out.Truncated = true
 		gaps = append(gaps, client.DatasetGap{
-			Code: "cost_producers_truncated", Subject: side.resolved.Ref.Commit,
+			Code: "cost_producers_truncated", Subject: side.Resolved.Ref.Commit,
 			Message: fmt.Sprintf("producer cost aggregation stopped after %d producers", costReportMaxItems),
 		})
 		producers = producers[:costReportMaxItems]
@@ -2035,11 +1108,11 @@ func (d *daemon) comparisonCostSide(side *revisionComparisonSide, assumptions cl
 			JobID:    p.JobID,
 			Pipeline: p.Pipeline,
 			State:    p.State,
-			Revision: side.resolved.Ref.Commit,
+			Revision: side.Resolved.Ref.Commit,
 		}
-		rec := side.jobRecs[p.JobID]
+		rec, recOK := side.Jobs[p.JobID]
 		var item client.CostEstimateItem
-		if rec == nil {
+		if !recOK {
 			item = costItemFromJobUsage(assumptions, meta, nil, costJobRecordMissingReason)
 			out.MissingUsageJobs = append(out.MissingUsageJobs, p.JobID)
 			gaps = append(gaps, client.DatasetGap{
@@ -2073,7 +1146,7 @@ func (d *daemon) comparisonCostSide(side *revisionComparisonSide, assumptions cl
 		if len(out.Items) >= costReportMaxItems {
 			out.Truncated = true
 			gaps = append(gaps, client.DatasetGap{
-				Code: "cost_items_truncated", Subject: side.resolved.Ref.Commit,
+				Code: "cost_items_truncated", Subject: side.Resolved.Ref.Commit,
 				Message: fmt.Sprintf("cost items truncated after %d jobs", costReportMaxItems),
 			})
 			continue
@@ -2176,7 +1249,7 @@ func (d *daemon) buildComparisonCost(head, base *revisionComparisonSide, p revis
 			}
 			v := url.Values{}
 			v.Set("target", "job:"+item.JobID)
-			out.Evidence = append(out.Evidence, comparisonEvidence("cost-estimate", item.JobID,
+			out.Evidence = append(out.Evidence, revision.Evidence("cost-estimate", item.JobID,
 				"/api/v1/cost/estimate", v))
 		}
 		pipelines := []string{}
@@ -2188,7 +1261,7 @@ func (d *daemon) buildComparisonCost(head, base *revisionComparisonSide, p revis
 		for _, pipeline := range promotionNormalizeStrings(pipelines) {
 			v := url.Values{}
 			v.Set("pipeline", pipeline)
-			out.Evidence = append(out.Evidence, comparisonEvidence("usage", pipeline, "/api/v1/usage", v))
+			out.Evidence = append(out.Evidence, revision.Evidence("usage", pipeline, "/api/v1/usage", v))
 		}
 	}
 	addEvidence(headSide)
@@ -2214,19 +1287,19 @@ func (d *daemon) buildComparisonCost(head, base *revisionComparisonSide, p revis
 	switch {
 	case base == nil:
 		out.Status = client.RevisionComparisonStatusNotApplicable
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "no_base", "no base revision was resolved")
+		revision.AppendReason(&out.RevisionComparisonAnswer, "no_base", "no base revision was resolved")
 	case headJobs == 0 && baseJobs == 0:
 		out.Status = client.RevisionComparisonStatusNotApplicable
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "no_producing_jobs", "neither revision has producing jobs with usage")
+		revision.AppendReason(&out.RevisionComparisonAnswer, "no_producing_jobs", "neither revision has producing jobs with usage")
 	case !headSide.Complete || !baseSide.Complete:
 		out.Status = client.RevisionComparisonStatusUnknown
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "cost_evidence_incomplete", "usage or cost estimate evidence is unavailable or incomplete")
+		revision.AppendReason(&out.RevisionComparisonAnswer, "cost_evidence_incomplete", "usage or cost estimate evidence is unavailable or incomplete")
 	case comparisonCostChanged(out.Delta):
 		out.Status = client.RevisionComparisonStatusChanged
 	default:
 		out.Status = client.RevisionComparisonStatusUnchanged
 	}
-	comparisonFinalizeAnswer(&out.RevisionComparisonAnswer)
+	revision.FinalizeAnswer(&out.RevisionComparisonAnswer)
 	return out
 }
 
@@ -2368,52 +1441,52 @@ func (d *daemon) buildComparisonPromotion(head, base *revisionComparisonSide, de
 		out.HeadClassification = headAssess.Classification
 		out.HeadProductionEligible = headAssess.ProductionEligible
 	}
-	out.Evidence = append(out.Evidence, comparisonEvidence("provenance", head.resolved.Ref.Commit,
-		"/api/v1/repos/"+url.PathEscape(head.resolved.Ref.Repo)+"/commits/"+url.PathEscape(head.resolved.Ref.Commit)+"/provenance", url.Values{}))
+	out.Evidence = append(out.Evidence, revision.Evidence("provenance", head.Resolved.Ref.Commit,
+		"/api/v1/repos/"+url.PathEscape(head.Resolved.Ref.Repo)+"/commits/"+url.PathEscape(head.Resolved.Ref.Commit)+"/provenance", url.Values{}))
 	if base != nil {
-		out.Evidence = append(out.Evidence, comparisonEvidence("provenance", base.resolved.Ref.Commit,
-			"/api/v1/repos/"+url.PathEscape(base.resolved.Ref.Repo)+"/commits/"+url.PathEscape(base.resolved.Ref.Commit)+"/provenance", url.Values{}))
+		out.Evidence = append(out.Evidence, revision.Evidence("provenance", base.Resolved.Ref.Commit,
+			"/api/v1/repos/"+url.PathEscape(base.Resolved.Ref.Repo)+"/commits/"+url.PathEscape(base.Resolved.Ref.Commit)+"/provenance", url.Values{}))
 	}
 	if dest != nil {
-		out.Evidence = append(out.Evidence, comparisonEvidence("promotion-plan", dest.PlanHash,
+		out.Evidence = append(out.Evidence, revision.Evidence("promotion-plan", dest.PlanHash,
 			"/api/v1/promotions/plan", url.Values{}))
 		if dest.Applyable {
-			comparisonAppendReason(&out.RevisionComparisonAnswer, "destination_applyable", comparisonDestinationApplyableReason)
+			revision.AppendReason(&out.RevisionComparisonAnswer, "destination_applyable", comparisonDestinationApplyableReason)
 		} else {
-			comparisonAppendReason(&out.RevisionComparisonAnswer, "destination_blocked", comparisonDestinationBlockedReason)
+			revision.AppendReason(&out.RevisionComparisonAnswer, "destination_blocked", comparisonDestinationBlockedReason)
 		}
 	}
 
 	unknown := false
 	if headAssess == nil {
 		unknown = true
-	} else if !headAssess.Available && !comparisonAssessmentExternal(headAssess) {
+	} else if !headAssess.Available && !revision.AssessmentExternal(headAssess) {
 		unknown = true
 		out.Gaps = append(out.Gaps, client.DatasetGap{
-			Code: "assessment_unavailable", Subject: head.resolved.Ref.Commit,
+			Code: "assessment_unavailable", Subject: head.Resolved.Ref.Commit,
 			Message: "head revision assessment evidence is unavailable",
 		})
 	}
-	if base != nil && baseAssess != nil && !baseAssess.Available && !comparisonAssessmentExternal(baseAssess) {
+	if base != nil && baseAssess != nil && !baseAssess.Available && !revision.AssessmentExternal(baseAssess) {
 		unknown = true
 		out.Gaps = append(out.Gaps, client.DatasetGap{
-			Code: "assessment_unavailable", Subject: base.resolved.Ref.Commit,
+			Code: "assessment_unavailable", Subject: base.Resolved.Ref.Commit,
 			Message: "base revision assessment evidence is unavailable",
 		})
 	}
 	switch {
-	case comparisonAssessmentExternal(headAssess):
+	case revision.AssessmentExternal(headAssess):
 		out.Status = client.RevisionComparisonStatusNotApplicable
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "external_unassessed", "head revision has no producing job and is not assessed")
+		revision.AppendReason(&out.RevisionComparisonAnswer, "external_unassessed", "head revision has no producing job and is not assessed")
 	case unknown || headAssess == nil || !headAssess.Available:
 		out.Status = client.RevisionComparisonStatusUnknown
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "assessment_unavailable", "revision assessment evidence is unavailable")
+		revision.AppendReason(&out.RevisionComparisonAnswer, "assessment_unavailable", "revision assessment evidence is unavailable")
 	case headAssess.Classification == assessment.ClassificationProductionReady && headAssess.ProductionEligible:
 		out.Status = client.RevisionComparisonStatusEligible
 	default:
 		out.Status = client.RevisionComparisonStatusBlocked
 	}
-	comparisonFinalizeAnswer(&out.RevisionComparisonAnswer)
+	revision.FinalizeAnswer(&out.RevisionComparisonAnswer)
 	return out
 }
 
@@ -2423,16 +1496,16 @@ const comparisonImpactIncompleteWarningMarker = "has no stored input definition 
 
 func comparisonDownstreamSide(d *daemon, side *revisionComparisonSide, p revisionComparisonParams) (client.RevisionComparisonDownstreamSide, []client.DatasetGap, bool, bool) {
 	out := client.RevisionComparisonDownstreamSide{
-		Revision:          side.resolved.Ref,
-		EffectiveBranch:   datasetEffectiveBranch(side.resolved.Ref.Branch),
+		Revision:          side.Resolved.Ref,
+		EffectiveBranch:   datasetEffectiveBranch(side.Resolved.Ref.Branch),
 		AffectedPipelines: []client.ImpactPipeline{},
 		AffectedBranches:  []string{},
 		Warnings:          []string{},
 	}
-	impact, err := d.datasetImpactForResolved(side.resolved, p.jobsLimit)
+	impact, err := d.datasetImpactForResolved(comparisonDatasetResolved(side.Resolved), p.jobsLimit)
 	if err != nil {
 		return out, []client.DatasetGap{{
-			Code: "impact_unavailable", Subject: side.resolved.Ref.Commit,
+			Code: "impact_unavailable", Subject: side.Resolved.Ref.Commit,
 			Message: fmt.Sprintf("downstream impact is unavailable: %v", err),
 		}}, false, true
 	}
@@ -2461,7 +1534,7 @@ func comparisonDownstreamSide(d *daemon, side *revisionComparisonSide, p revisio
 		if strings.Contains(w, comparisonImpactIncompleteWarningMarker) {
 			incomplete = true
 			gaps = append(gaps, client.DatasetGap{
-				Code: "incomplete_pipeline_definition", Subject: side.resolved.Ref.Commit,
+				Code: "incomplete_pipeline_definition", Subject: side.Resolved.Ref.Commit,
 				Message: w,
 			})
 		}
@@ -2474,7 +1547,7 @@ func comparisonImpactSet(pipelines []client.ImpactPipeline) []string {
 	for _, p := range pipelines {
 		names = append(names, p.Pipeline)
 	}
-	return comparisonSortedSet(names)
+	return revision.SortedSet(names)
 }
 
 func (d *daemon) buildComparisonDownstream(head, base *revisionComparisonSide, dest *client.RevisionComparisonDestinationPlan, p revisionComparisonParams) client.RevisionComparisonDownstream {
@@ -2503,12 +1576,12 @@ func (d *daemon) buildComparisonDownstream(head, base *revisionComparisonSide, d
 	}
 	addSideEvidence := func(resolved datasetResolvedRevision) {
 		v := impactValues(resolved)
-		out.Evidence = append(out.Evidence, comparisonEvidence("impact", resolved.Ref.Commit,
+		out.Evidence = append(out.Evidence, revision.Evidence("impact", resolved.Ref.Commit,
 			"/api/v1/datasets/impact", v))
-		out.Evidence = append(out.Evidence, comparisonEvidence("consumers", resolved.Ref.Commit,
+		out.Evidence = append(out.Evidence, revision.Evidence("consumers", resolved.Ref.Commit,
 			"/api/v1/datasets/consumers", v))
 	}
-	addSideEvidence(head.resolved)
+	addSideEvidence(comparisonDatasetResolved(head.Resolved))
 	var baseSide client.RevisionComparisonDownstreamSide
 	baseIncomplete := false
 	if base != nil {
@@ -2519,7 +1592,7 @@ func (d *daemon) buildComparisonDownstream(head, base *revisionComparisonSide, d
 		if baseSide.Truncated {
 			out.Truncated = true
 		}
-		addSideEvidence(base.resolved)
+		addSideEvidence(comparisonDatasetResolved(base.Resolved))
 	}
 	if dest != nil {
 		out.Destination = &client.RevisionComparisonDownstreamDestination{
@@ -2530,28 +1603,28 @@ func (d *daemon) buildComparisonDownstream(head, base *revisionComparisonSide, d
 			DeliveryReason: dest.Delivery.Reason,
 			Notify:         dest.Delivery.Notify,
 		}
-		out.Evidence = append(out.Evidence, comparisonEvidence("promotion-plan", dest.PlanHash,
+		out.Evidence = append(out.Evidence, revision.Evidence("promotion-plan", dest.PlanHash,
 			"/api/v1/promotions/plan", url.Values{}))
 	}
 
 	if base != nil {
 		basePipes := comparisonImpactSet(baseSide.AffectedPipelines)
 		headPipes := comparisonImpactSet(headSide.AffectedPipelines)
-		out.Delta.PipelinesAdded = comparisonSetDifference(headPipes, basePipes)
-		out.Delta.PipelinesRemoved = comparisonSetDifference(basePipes, headPipes)
-		out.Delta.PipelinesRetained = comparisonSetIntersection(basePipes, headPipes)
-		baseBranches := comparisonSortedSet(baseSide.AffectedBranches)
-		headBranches := comparisonSortedSet(headSide.AffectedBranches)
-		out.Delta.BranchesAdded = comparisonSetDifference(headBranches, baseBranches)
-		out.Delta.BranchesRemoved = comparisonSetDifference(baseBranches, headBranches)
-		out.Delta.BranchesRetained = comparisonSetIntersection(baseBranches, headBranches)
+		out.Delta.PipelinesAdded = revision.SetDifference(headPipes, basePipes)
+		out.Delta.PipelinesRemoved = revision.SetDifference(basePipes, headPipes)
+		out.Delta.PipelinesRetained = revision.SetIntersection(basePipes, headPipes)
+		baseBranches := revision.SortedSet(baseSide.AffectedBranches)
+		headBranches := revision.SortedSet(headSide.AffectedBranches)
+		out.Delta.BranchesAdded = revision.SetDifference(headBranches, baseBranches)
+		out.Delta.BranchesRemoved = revision.SetDifference(baseBranches, headBranches)
+		out.Delta.BranchesRetained = revision.SetIntersection(baseBranches, headBranches)
 		out.Delta.AffectedJobsDelta = headSide.Summary.AffectedJobs - baseSide.Summary.AffectedJobs
 		out.Delta.SameEffectiveBranch = baseSide.Revision.Repo == headSide.Revision.Repo &&
 			baseSide.EffectiveBranch == headSide.EffectiveBranch
 		out.Delta.StaticPipelineSetsEqual = len(out.Delta.PipelinesAdded) == 0 && len(out.Delta.PipelinesRemoved) == 0
 		if out.Delta.SameEffectiveBranch {
 			out.Delta.Note = comparisonBranchScopedConsumerNote
-			comparisonAppendReason(&out.RevisionComparisonAnswer, "branch_scoped_consumer_matching", comparisonBranchScopedConsumerNote)
+			revision.AppendReason(&out.RevisionComparisonAnswer, "branch_scoped_consumer_matching", comparisonBranchScopedConsumerNote)
 		}
 	}
 
@@ -2559,12 +1632,12 @@ func (d *daemon) buildComparisonDownstream(head, base *revisionComparisonSide, d
 	switch {
 	case incomplete:
 		out.Status = client.RevisionComparisonStatusUnknown
-		comparisonAppendReason(&out.RevisionComparisonAnswer, "downstream_evidence_incomplete", "downstream impact evidence is unavailable, truncated, or incomplete")
+		revision.AppendReason(&out.RevisionComparisonAnswer, "downstream_evidence_incomplete", "downstream impact evidence is unavailable, truncated, or incomplete")
 	case len(headSide.AffectedPipelines) > 0:
 		out.Status = client.RevisionComparisonStatusAffected
 	default:
 		out.Status = client.RevisionComparisonStatusNone
 	}
-	comparisonFinalizeAnswer(&out.RevisionComparisonAnswer)
+	revision.FinalizeAnswer(&out.RevisionComparisonAnswer)
 	return out
 }

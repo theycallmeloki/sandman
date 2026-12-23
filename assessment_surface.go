@@ -11,6 +11,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/assessment"
+	"sandman/internal/revision"
 	"sandman/internal/store"
 )
 
@@ -22,20 +23,7 @@ const (
 )
 
 func assessmentUnavailableSummary(code, message string) *client.AssessmentSummary {
-	return &client.AssessmentSummary{
-		Available:          false,
-		Origin:             client.AssessmentOriginAbsent,
-		Persisted:          false,
-		RulesVersion:       assessment.RulesVersion,
-		Classification:     assessment.ClassificationUnverified,
-		ProductionEligible: false,
-		Reasons: []client.AssessmentReason{{
-			Code:     code,
-			Blocking: true,
-			Message:  message,
-		}},
-		Warnings: []client.AssessmentWarning{},
-	}
+	return revision.UnavailableSummary(code, message)
 }
 
 func assessmentSummaryFromDocument(a *assessment.Assessment, origin string, persisted bool) *client.AssessmentSummary {
@@ -214,77 +202,5 @@ func (d *daemon) assessmentSummaryNoProducerJob(cm *store.CommitRec, commitID st
 }
 
 func aggregateAssessmentSummaries(summaries []*client.AssessmentSummary) *client.AssessmentSummary {
-	normalized := make([]*client.AssessmentSummary, 0, len(summaries))
-	for _, s := range summaries {
-		if s == nil {
-			s = assessmentUnavailableSummary(assessmentSurfaceUnavailable, "producer assessment is unavailable")
-		}
-		normalized = append(normalized, s)
-	}
-	inputs := make([]assessment.ProducerAggregateInput, 0, len(normalized))
-	rulesVersion := 0
-	reasons := []client.AssessmentReason{}
-	warnings := []client.AssessmentWarning{}
-	seenReasons := map[string]bool{}
-	seenWarnings := map[string]bool{}
-	for _, s := range normalized {
-		inputs = append(inputs, assessment.ProducerAggregateInput{
-			Classification:     s.Classification,
-			Available:          s.Available,
-			ProductionEligible: s.ProductionEligible,
-			Persisted:          s.Persisted,
-		})
-		if s.Available && s.RulesVersion > rulesVersion {
-			rulesVersion = s.RulesVersion
-		}
-		for _, r := range s.Reasons {
-			key := r.Code + "\x00" + r.Message
-			if !seenReasons[key] {
-				seenReasons[key] = true
-				reasons = append(reasons, r)
-			}
-		}
-		for _, w := range s.Warnings {
-			key := w.Code + "\x00" + w.Message
-			if !seenWarnings[key] {
-				seenWarnings[key] = true
-				warnings = append(warnings, w)
-			}
-		}
-	}
-	agg := assessment.AggregateProducers(inputs)
-	if rulesVersion == 0 {
-		rulesVersion = assessment.RulesVersion
-	}
-	origin := client.AssessmentOriginAbsent
-	if agg.AllAvailable && agg.AllPersisted {
-		origin = client.AssessmentOriginPersisted
-	} else if agg.AllAvailable && agg.AnyAvailable {
-		origin = client.AssessmentOriginLegacyDerived
-	}
-	sort.Slice(reasons, func(i, j int) bool {
-		if reasons[i].Code != reasons[j].Code {
-			return reasons[i].Code < reasons[j].Code
-		}
-		if reasons[i].Message != reasons[j].Message {
-			return reasons[i].Message < reasons[j].Message
-		}
-		return !reasons[i].Blocking && reasons[j].Blocking
-	})
-	sort.Slice(warnings, func(i, j int) bool {
-		if warnings[i].Code != warnings[j].Code {
-			return warnings[i].Code < warnings[j].Code
-		}
-		return warnings[i].Message < warnings[j].Message
-	})
-	return &client.AssessmentSummary{
-		Available:          agg.AllAvailable,
-		Origin:             origin,
-		Persisted:          agg.AllAvailable && agg.AllPersisted,
-		RulesVersion:       rulesVersion,
-		Classification:     agg.Classification,
-		ProductionEligible: agg.ProductionEligible,
-		Reasons:            reasons,
-		Warnings:           warnings,
-	}
+	return revision.AggregateAssessmentSummaries(summaries)
 }
